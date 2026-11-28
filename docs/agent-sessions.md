@@ -286,6 +286,10 @@ SolidTrace reads the record from the file that `solidtrace review final` writes:
 
 An agent reads the Review records with two MCP tools ([MCP](mcp.md)): `list_review_records` lists the newest record of each PR, as the page does, and `get_review_record` reads one record with the rounds of its PR. It gives the findings in pages of 30, and `findings_from` and `findings_limit` select a page. Only the first page has the PR body, and it cuts a body of more than 16,000 characters (`pr_body_cut` is `true`). The Review record page shows all of it. A token with `mcp:read` can call both. To compare the reviews of many PRs, an agent lists the records, then reads each one, page by page, until `next_findings_from` is `null`.
 
+## Build a spec end to end: autobuild
+
+`/solidtrace:autobuild` builds the spec or the task of the conversation, the newest one that the person wrote, approved or asked for, with no more input. `/solidtrace:autobuild <task>` builds that task. The agent runs pstack's poteto-mode in Autopilot-full, locally: one feature branch from the current branch, one worktree for each ticket, and nothing pushed or merged. After each ticket, it runs `code-review` on the ticket's commits and fixes its findings. At the end, it runs `open-pr local`, and the final reply gives the local PR file, the result of each review, and what stays open. It needs pstack, which `setup-solidtrace-skills` installs.
+
 ## Prove a PR with screenshots and videos: Evidence files
 
 `open-pr` and `update-pr` upload the screenshots and videos that prove the PR, for example the screenshots and the videos of a verify-solidtrace run. The Evidence section of the PR body has one link for each file, as **Screenshot: <caption>** or **Video: <caption>**. A reviewer on GitHub or Bitbucket clicks the link and sees the file in Console after sign-in. The files are not public, and the forge token needs no write scope ([ADR 0025](adr/0025-evidence-files-are-kept-by-eventstore-and-shown-by-console.md)).
