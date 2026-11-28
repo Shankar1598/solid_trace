@@ -360,6 +360,10 @@ _Avoid_: factory config, factory.yaml
 The file `.solidtrace/factory.toml` in a repository that says how the **Factory** works on it: the machine kind, the setup command, the named check commands, the extra hosts that agents can reach, the time limits of an **Execution** and more patterns that a work-in-progress save leaves out. The **Dispatcher** reads it from the default branch only, from the **Project**'s folder first and then from the root, when it starts each Execution, so a change applies after a person merges it. A file with an error fails the **Run** with the reason.
 _Avoid_: factory config, factory.yaml, Factory settings (those are in the Dispatcher)
 
+**Factory memory**:
+The memory files that the **Runs** of a **Project** keep for its later Runs, as Claude Code keeps its auto memory on a local machine: one Markdown file for each memory, at most 200 files of at most 64 KiB each. The **Dispatcher** keeps each version of each file with its writer (the **Execution** of a Run, or a person) and makes the `MEMORY.md` index from the files. Each Execution starts with the current files. Each member of the **Organization** reads, adds, changes and deletes them in **Console**, and a change applies to the next Execution. Local sessions do not read or write it.
+_Avoid_: agent memory, shared memory, MEMORY.md (that is only the index), CLAUDE.md (that is in the repository)
+
 **Checkpoint**:
 The work-in-progress save of an **Execution** that the wrapper pushes to the **Run**'s WIP ref at an interval (5 minutes unless the operator sets another), only when the work changed. A machine lost with no notice loses only the work after the last checkpoint, and a new Execution restores it.
 _Avoid_: autosave, backup

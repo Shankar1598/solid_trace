@@ -152,6 +152,9 @@ type Run struct {
 	// ClosedAt is when the Run was closed (nil while it is not closed). A
 	// Closed Run cannot continue, and keeps its last State.
 	ClosedAt *time.Time `json:"closed_at,omitempty"`
+	// Memory are the versions of the Factory memory that the Run wrote,
+	// oldest first, with no text. Only the read of one Run gives them.
+	Memory []MemoryVersion `json:"memory,omitempty"`
 	// URL is the Run's page in Console.
 	URL string `json:"url"`
 }
@@ -1071,6 +1074,141 @@ type UpdateSchedule struct {
 // Schedules is the answer of a list of schedules, by Project and name.
 type Schedules struct {
 	Schedules []Schedule `json:"schedules"`
+}
+
+// The limits of a Project's Factory memory. A memory file has a plain
+// name that ends in .md and is not MemoryIndex.
+const (
+	MaxMemoryFiles    = 200
+	MaxMemoryFileSize = 64 << 10
+	MaxMemoryName     = 255
+	// MemoryIndex is the index that the Dispatcher makes from the memory
+	// files at each read. Nobody writes it.
+	MemoryIndex = "MEMORY.md"
+)
+
+// The kinds of a MemoryWriter.
+const (
+	MemoryWriterRun    = "run"
+	MemoryWriterPerson = "person"
+)
+
+// MemoryWriter is who wrote a version of a memory file: an Execution of a
+// Run (Kind MemoryWriterRun), or a person in Console or over MCP (Kind
+// MemoryWriterPerson).
+type MemoryWriter struct {
+	Kind        string  `json:"kind"`
+	RunID       string  `json:"run_id,omitempty"`
+	ExecutionID string  `json:"execution_id,omitempty"`
+	Person      *Person `json:"person,omitempty"`
+}
+
+// MemoryVersion is one version of a memory file. Each change makes a
+// new version. A delete is a version with Deleted and no text. Nothing
+// changes the history.
+type MemoryVersion struct {
+	// Project is the slug that the Factory settings last saw.
+	Project string `json:"project"`
+	Name    string `json:"name"`
+	Version int    `json:"version"`
+	Deleted bool   `json:"deleted,omitempty"`
+	// Text is the file's text (only the read of one memory file gives it).
+	Text string `json:"text,omitempty"`
+	// Hash is the hex SHA-256 of the text ("" for a delete).
+	Hash      string       `json:"hash"`
+	WrittenAt time.Time    `json:"written_at"`
+	Writer    MemoryWriter `json:"writer"`
+	// BaseVersion is the version that the writer started from (0 for a
+	// file that the writer did not have).
+	BaseVersion int `json:"base_version"`
+}
+
+// MemoryFile is the current version of one memory file.
+type MemoryFile struct {
+	Project string `json:"project"`
+	Name    string `json:"name"`
+	// Description is the description in the file's frontmatter, else the
+	// first line of the file that is not empty.
+	Description string `json:"description"`
+	Version     int    `json:"version"`
+	Hash        string `json:"hash"`
+	// Text is the file's text (the list does not give it).
+	Text string `json:"text,omitempty"`
+	// AddedAt and AddedBy are of the first version after the last delete.
+	AddedAt   time.Time    `json:"added_at"`
+	AddedBy   MemoryWriter `json:"added_by"`
+	ChangedAt time.Time    `json:"changed_at"`
+	ChangedBy MemoryWriter `json:"changed_by"`
+	// TwoWriters is true when the writer of the current version did not
+	// start from the version before it: two writers changed the file, and
+	// the history keeps the two versions. A person's save clears it.
+	TwoWriters bool `json:"two_writers"`
+}
+
+// MemoryList is the answer of a list of the Factory memory of the
+// Organization's Projects, or of one Project, by Project and name.
+type MemoryList struct {
+	Files []MemoryFile `json:"files"`
+	// Index is the made MemoryIndex of the Project of the filter ("" with
+	// no filter).
+	Index string `json:"index,omitempty"`
+}
+
+// Memory is the answer of the read of one memory file: its current
+// version (nil after a delete), and each version with its text, newest
+// first.
+type Memory struct {
+	Current *MemoryFile     `json:"current"`
+	History []MemoryVersion `json:"history"`
+}
+
+// SaveMemory is the body of a new memory file (Name and Text), or of a
+// change to a memory file (Text only). A person's change starts from the
+// current version.
+type SaveMemory struct {
+	Name string `json:"name,omitempty"`
+	Text string `json:"text"`
+}
+
+// MemoryDownload is the answer of the wrapper's memory call: the current
+// memory files of the Execution's Project with their text, by name, and
+// the made MemoryIndex.
+type MemoryDownload struct {
+	Files []MemoryFile `json:"files"`
+	Index string       `json:"index"`
+}
+
+// MemoryChange is one change in the wrapper's save call: a new text of
+// the file, or a delete (Delete true and no text). BaseVersion is the
+// version that the wrapper restored or last saved (0 for a new file).
+type MemoryChange struct {
+	Name        string `json:"name"`
+	BaseVersion int    `json:"base_version"`
+	Text        string `json:"text,omitempty"`
+	Delete      bool   `json:"delete,omitempty"`
+}
+
+// MemorySave is the body of the wrapper's save call.
+type MemorySave struct {
+	Files []MemoryChange `json:"files"`
+}
+
+// MemorySaved is the answer of the wrapper's save call: one result for
+// each change, in the same order.
+type MemorySaved struct {
+	Files []MemorySaveResult `json:"files"`
+}
+
+// MemorySaveResult is the result of one change: the version that is now
+// current, or Error, which says why the Dispatcher refused the change. A
+// change with the same hash as the current version, from the current
+// version or from its base, makes no new version. Thus a retry after a
+// lost answer gets the same version.
+type MemorySaveResult struct {
+	Name    string `json:"name"`
+	Version int    `json:"version,omitempty"`
+	Hash    string `json:"hash,omitempty"`
+	Error   string `json:"error,omitempty"`
 }
 
 // Runs is the answer of a list, newest first.

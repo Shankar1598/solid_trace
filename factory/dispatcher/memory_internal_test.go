@@ -1,0 +1,466 @@
+package dispatcher
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/solidtrace/cli/dispatcherapi"
+	"github.com/solidtrace/factory/internal/recorder"
+)
+
+// memoryWorld has the Projects shop (id 42) and search (id 43) of the
+// Organization example (id 7), each with Factory settings, the Runs r1
+// (shop, Executions e-1 and e-2) and r3 (search, Execution e-3), and the
+// member Ana with the token stk_ana.
+type memoryWorld struct {
+	*adminWorld
+	executions map[string]storedExecution
+}
+
+func newMemoryWorld(t *testing.T) *memoryWorld {
+	t.Helper()
+	w := &memoryWorld{adminWorld: newAdminWorld(t), executions: map[string]storedExecution{}}
+	// The Dispatcher's own token lists the Projects through the MCP server.
+	w.solidTrace.Token(adminCallerToken, recorder.Answer{Sub: "1", Scope: "run_events:write mcp:read",
+		Organizations: []recorder.Organization{{ID: 7, Slug: "example", Name: "Example", Role: "admin"}}})
+	w.person("stk_ana", "member")
+	now := w.clock()
+	for _, project := range []struct {
+		id   int64
+		slug string
+	}{{42, "shop"}, {43, "search"}} {
+		w.solidTrace.SetProject("example", recorder.Project{ID: project.id, Slug: project.slug, Name: project.slug})
+		id := map[int64]string{42: "42", 43: "43"}[project.id]
+		if err := w.d.store.saveSettings("7", id, project.slug, dispatcherapi.SaveFactorySettings{
+			Repository: "bitbucket.org/example/" + project.slug, BaseBranch: "main"}, "", nil,
+			person{id: "1", name: "Admin"}, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for run, executions := range map[string][]string{"r1": {"e-1", "e-2"}, "r3": {"e-3"}} {
+		projectID, slug := "42", "shop"
+		if run == "r3" {
+			projectID, slug = "43", "search"
+		}
+		if err := w.d.store.insertRun(storedRun{Run: dispatcherapi.Run{ID: run, Organization: "example",
+			Project: slug, Prompt: "Fix the cart", State: dispatcherapi.StateQueued, CreatedAt: now},
+			organizationID: "7", projectID: projectID}); err != nil {
+			t.Fatal(err)
+		}
+		// The wrapper check gives the memory calls the Execution as the
+		// store reads it.
+		for _, id := range executions {
+			w.executions[id] = storedExecution{id: id, runID: run, organizationID: "7", projectID: projectID}
+		}
+	}
+	return w
+}
+
+// save is the wrapper's save call of the Execution.
+func (w *memoryWorld) save(execution string, changes ...dispatcherapi.MemoryChange) []dispatcherapi.MemorySaveResult {
+	w.t.Helper()
+	body, _ := json.Marshal(dispatcherapi.MemorySave{Files: changes})
+	rec := httptest.NewRecorder()
+	w.d.saveMemory(rec, httptest.NewRequest("POST", "/save", bytes.NewReader(body)), w.executions[execution])
+	if rec.Code != http.StatusOK {
+		w.t.Fatalf("the save call: %d %s", rec.Code, rec.Body)
+	}
+	var saved dispatcherapi.MemorySaved
+	if err := json.Unmarshal(rec.Body.Bytes(), &saved); err != nil {
+		w.t.Fatal(err)
+	}
+	return saved.Files
+}
+
+// saveOne saves one change and fails the test on a refusal.
+func (w *memoryWorld) saveOne(execution string, change dispatcherapi.MemoryChange) dispatcherapi.MemorySaveResult {
+	w.t.Helper()
+	result := w.save(execution, change)[0]
+	if result.Error != "" {
+		w.t.Fatalf("the save of %s was refused: %s", change.Name, result.Error)
+	}
+	return result
+}
+
+// download is the wrapper's memory call of the Execution.
+func (w *memoryWorld) download(execution string) dispatcherapi.MemoryDownload {
+	w.t.Helper()
+	rec := httptest.NewRecorder()
+	w.d.downloadMemory(rec, httptest.NewRequest("POST", "/memory", nil), w.executions[execution])
+	if rec.Code != http.StatusOK {
+		w.t.Fatalf("the memory call: %d %s", rec.Code, rec.Body)
+	}
+	var download dispatcherapi.MemoryDownload
+	if err := json.Unmarshal(rec.Body.Bytes(), &download); err != nil {
+		w.t.Fatal(err)
+	}
+	return download
+}
+
+// api calls the Dispatcher's API with the token.
+func (w *memoryWorld) api(token, method, path string, body any) *httptest.ResponseRecorder {
+	w.t.Helper()
+	var reader *bytes.Reader
+	if body != nil {
+		b, _ := json.Marshal(body)
+		reader = bytes.NewReader(b)
+	} else {
+		reader = bytes.NewReader(nil)
+	}
+	req := httptest.NewRequest(method, dispatcherapi.Path+path, reader)
+	req.Header.Set("Authorization", "Bearer "+token)
+	rec := httptest.NewRecorder()
+	w.d.Handler().ServeHTTP(rec, req)
+	return rec
+}
+
+// memory reads one memory file as Ana.
+func (w *memoryWorld) memory(project, name string) dispatcherapi.Memory {
+	w.t.Helper()
+	rec := w.api("stk_ana", "GET", "/projects/"+project+"/memory/"+name, nil)
+	if rec.Code != http.StatusOK {
+		w.t.Fatalf("read %s/%s: %d %s", project, name, rec.Code, rec.Body)
+	}
+	var m dispatcherapi.Memory
+	if err := json.Unmarshal(rec.Body.Bytes(), &m); err != nil {
+		w.t.Fatal(err)
+	}
+	return m
+}
+
+func change(name string, base int, s string) dispatcherapi.MemoryChange {
+	return dispatcherapi.MemoryChange{Name: name, BaseVersion: base, Text: s}
+}
+
+func TestANewMemoryFileOfARunIsInTheNextExecutionsDownloadWithItsRun(t *testing.T) {
+	w := newMemoryWorld(t)
+	result := w.saveOne("e-1", change("db.md", 0, "---\nname: Database\ndescription: run make dbz first\n---\nRun `make dbz`.\n"))
+	if result.Version != 1 || result.Hash != dispatcherapi.TextSHA256("---\nname: Database\ndescription: run make dbz first\n---\nRun `make dbz`.\n") {
+		t.Errorf("the save gives %+v, want version 1 with the text's hash", result)
+	}
+
+	got := w.download("e-2")
+	if len(got.Files) != 1 {
+		t.Fatalf("the next Execution downloads %+v, want db.md", got.Files)
+	}
+	f := got.Files[0]
+	if f.Name != "db.md" || f.Version != 1 || !strings.Contains(f.Text, "make dbz") || f.Project != "shop" ||
+		f.ChangedBy.Kind != "run" || f.ChangedBy.RunID != "r1" || f.ChangedBy.ExecutionID != "e-1" || f.TwoWriters {
+		t.Errorf("the downloaded file is %+v", f)
+	}
+	if want := "- [Database](db.md) — run make dbz first\n"; got.Index != want {
+		t.Errorf("MEMORY.md is %q, want %q", got.Index, want)
+	}
+
+	rec := w.api("stk_ana", "GET", "/memory", nil)
+	var list dispatcherapi.MemoryList
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil || rec.Code != http.StatusOK {
+		t.Fatalf("the list: %d %s", rec.Code, rec.Body)
+	}
+	if len(list.Files) != 1 || list.Files[0].AddedBy.RunID != "r1" || list.Files[0].Text != "" ||
+		list.Files[0].Description != "run make dbz first" || list.Index != "" {
+		t.Errorf("the Organization's list is %+v, want db.md of r1 with no text and no index", list)
+	}
+}
+
+func TestAChangeFromTheCurrentVersionIsTheNextVersionWithNoMark(t *testing.T) {
+	w := newMemoryWorld(t)
+	w.saveOne("e-1", change("db.md", 0, "one"))
+	w.advance(time.Minute)
+	if r := w.saveOne("e-2", change("db.md", 1, "two")); r.Version != 2 {
+		t.Fatalf("the change gives version %d, want 2", r.Version)
+	}
+	m := w.memory("shop", "db.md")
+	if m.Current == nil || m.Current.Text != "two" || m.Current.TwoWriters || m.Current.Version != 2 ||
+		m.Current.ChangedBy.ExecutionID != "e-2" || m.Current.AddedBy.ExecutionID != "e-1" ||
+		!m.Current.AddedAt.Before(m.Current.ChangedAt) {
+		t.Errorf("the current file is %+v", m.Current)
+	}
+	if len(m.History) != 2 || m.History[0].Text != "two" || m.History[1].Text != "one" || m.History[0].BaseVersion != 1 {
+		t.Errorf("the history is %+v, want versions 2 and 1, newest first", m.History)
+	}
+}
+
+func TestTwoWritersOnTheSameBaseKeepBothVersionsAndMarkTheFileUntilAPersonSavesIt(t *testing.T) {
+	w := newMemoryWorld(t)
+	w.saveOne("e-1", change("db.md", 0, "one"))
+	w.saveOne("e-1", change("db.md", 1, "from e-1"))
+	if r := w.saveOne("e-2", change("db.md", 1, "from e-2")); r.Version != 3 {
+		t.Fatalf("the second writer gets version %d, want 3", r.Version)
+	}
+	m := w.memory("shop", "db.md")
+	if m.Current.Text != "from e-2" || !m.Current.TwoWriters {
+		t.Errorf("the current file is %+v, want the second writer's text with the mark", m.Current)
+	}
+	if len(m.History) != 3 || m.History[1].Text != "from e-1" {
+		t.Errorf("the history is %+v, want the first writer's version kept", m.History)
+	}
+
+	// A person who saves the same text accepts it, and that clears the mark.
+	rec := w.api("stk_ana", "PUT", "/projects/shop/memory/db.md", dispatcherapi.SaveMemory{Text: "from e-2"})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("Ana's save: %d %s", rec.Code, rec.Body)
+	}
+	m = w.memory("shop", "db.md")
+	if m.Current.TwoWriters || m.Current.Version != 4 || m.Current.ChangedBy.Person == nil ||
+		m.Current.ChangedBy.Person.Name != "stk_ana@example.com" {
+		t.Errorf("after Ana's save the current file is %+v, want version 4 by Ana with no mark", m.Current)
+	}
+}
+
+func TestTwoRunsThatAddDifferentFilesAtTheSameTimeBothGetIntoMemoryMd(t *testing.T) {
+	w := newMemoryWorld(t)
+	w.saveOne("e-1", change("a.md", 0, "alpha"))
+	w.saveOne("e-2", change("b.md", 0, "beta"))
+	got := w.download("e-2")
+	if want := "- [a.md](a.md) — alpha\n- [b.md](b.md) — beta\n"; got.Index != want {
+		t.Errorf("MEMORY.md is %q, want %q", got.Index, want)
+	}
+	for _, f := range got.Files {
+		if f.TwoWriters {
+			t.Errorf("%s has the mark of two writers", f.Name)
+		}
+	}
+}
+
+func TestTheSameSaveTwiceMakesOneVersion(t *testing.T) {
+	w := newMemoryWorld(t)
+	first := w.saveOne("e-1", change("db.md", 0, "one"))
+	again := w.saveOne("e-1", change("db.md", 0, "one"))
+	if again != first {
+		t.Errorf("the retry of a new file gives %+v, want %+v", again, first)
+	}
+	w.saveOne("e-1", change("db.md", 1, "two"))
+	if r := w.saveOne("e-1", change("db.md", 1, "two")); r.Version != 2 {
+		t.Errorf("the retry of a change gives version %d, want 2", r.Version)
+	}
+	if h := w.memory("shop", "db.md").History; len(h) != 2 {
+		t.Errorf("the history has %d versions, want 2", len(h))
+	}
+}
+
+func TestADeleteLeavesTheHistoryAndACreateAgainIsAddedWithNoMark(t *testing.T) {
+	w := newMemoryWorld(t)
+	w.saveOne("e-1", change("db.md", 0, "one"))
+	del := dispatcherapi.MemoryChange{Name: "db.md", BaseVersion: 1, Delete: true}
+	if r := w.saveOne("e-1", del); r.Version != 2 || r.Hash != "" {
+		t.Fatalf("the delete gives %+v, want version 2 with no hash", r)
+	}
+	if r := w.saveOne("e-1", del); r.Version != 2 {
+		t.Errorf("a second delete gives version %d, want 2", r.Version)
+	}
+	if got := w.download("e-2"); len(got.Files) != 0 || got.Index != "" {
+		t.Errorf("after the delete the download is %+v, want no file", got)
+	}
+	m := w.memory("shop", "db.md")
+	if m.Current != nil || len(m.History) != 2 || !m.History[0].Deleted {
+		t.Errorf("after the delete the file is %+v, want no current version and the delete in its history", m)
+	}
+
+	w.advance(time.Minute)
+	if r := w.saveOne("e-2", change("db.md", 0, "again")); r.Version != 3 {
+		t.Fatalf("the create again gives version %d, want 3", r.Version)
+	}
+	m = w.memory("shop", "db.md")
+	if m.Current == nil || m.Current.TwoWriters || m.Current.Version != 3 || m.Current.AddedBy.ExecutionID != "e-2" ||
+		!m.Current.AddedAt.Equal(m.Current.ChangedAt) {
+		t.Errorf("after the create again the file is %+v, want version 3, added by e-2, with no mark", m.Current)
+	}
+}
+
+func TestEachLimitIsRefusedWithItsReasonAndTheOtherChangesAreSaved(t *testing.T) {
+	w := newMemoryWorld(t)
+	for _, c := range []struct {
+		change dispatcherapi.MemoryChange
+		reason string
+	}{
+		{change("notes.txt", 0, "x"), "must end in .md"},
+		{change(".md", 0, "x"), "must end in .md"},
+		{change("MEMORY.md", 0, "x"), "is the index"},
+		{change("memory.md", 0, "x"), "is the index"},
+		{change("a/b.md", 0, "x"), "one plain file name"},
+		{change("../b.md", 0, "x"), "one plain file name"},
+		{change(".hidden.md", 0, "x"), "one plain file name"},
+		{change(strings.Repeat("a", 253)+".md", 0, "x"), "at most 255 bytes"},
+		{change("big.md", 0, strings.Repeat("x", 64<<10+1)), "more than the limit of 65536"},
+		{change("db.md", 3, "x"), "not a version of the file"},
+		{dispatcherapi.MemoryChange{Name: "gone.md", Delete: true}, "has no file gone.md"},
+		{dispatcherapi.MemoryChange{Name: "db.md", Delete: true, Text: "x"}, "has no text"},
+	} {
+		results := w.save("e-1", c.change, change("ok.md", 0, "kept"))
+		if !strings.Contains(results[0].Error, c.reason) || results[0].Version != 0 {
+			t.Errorf("%s: the result is %+v, want a refusal with %q", c.change.Name, results[0], c.reason)
+		}
+		if results[1].Error != "" || results[1].Version != 1 {
+			t.Errorf("%s: the other change of the save gives %+v, want version 1", c.change.Name, results[1])
+		}
+	}
+	if r := w.saveOne("e-1", change("max.md", 0, strings.Repeat("x", 64<<10))); r.Version != 1 {
+		t.Errorf("a file of 64 KiB gives %+v, want version 1", r)
+	}
+
+	// The Project has ok.md and max.md: 198 more files fill it.
+	var many []dispatcherapi.MemoryChange
+	for i := range 198 {
+		many = append(many, change(fmt.Sprintf("f%03d.md", i), 0, "x"))
+	}
+	for _, r := range w.save("e-1", append(many, change("over.md", 0, "x"))...)[:198] {
+		if r.Error != "" {
+			t.Fatalf("a file up to the limit is refused: %+v", r)
+		}
+	}
+	if r := w.save("e-1", change("over.md", 0, "x"))[0]; !strings.Contains(r.Error, "has 200 memory files") {
+		t.Errorf("the 201st file gives %+v, want a refusal at 200 files", r)
+	}
+	if r := w.save("e-1", change("ok.md", 1, "changed"))[0]; r.Error != "" || r.Version != 2 {
+		t.Errorf("a change at the limit gives %+v, want version 2", r)
+	}
+}
+
+func TestARunReachesOnlyTheMemoryOfItsOwnProject(t *testing.T) {
+	w := newMemoryWorld(t)
+	w.saveOne("e-1", change("db.md", 0, "shop only"))
+	if got := w.download("e-3"); len(got.Files) != 0 {
+		t.Errorf("an Execution of search downloads %+v, want nothing of shop", got.Files)
+	}
+	// The same name in search is a file of its own.
+	if r := w.saveOne("e-3", change("db.md", 0, "search only")); r.Version != 1 {
+		t.Errorf("search's db.md gets version %d, want 1", r.Version)
+	}
+	if m := w.memory("shop", "db.md"); m.Current.Text != "shop only" || len(m.History) != 1 {
+		t.Errorf("shop's db.md is %+v, want its one version", m)
+	}
+	w.saveOne("e-1", change("other.md", 0, "x"))
+	rec := w.api("stk_ana", "GET", "/projects/search/memory/other.md", nil)
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("shop's other.md read in search: %d %s, want 404", rec.Code, rec.Body)
+	}
+	if rec := w.api("stk_ana", "PUT", "/projects/search/memory/other.md", dispatcherapi.SaveMemory{Text: "y"}); rec.Code != http.StatusNotFound {
+		t.Errorf("shop's other.md changed in search: %d %s, want 404", rec.Code, rec.Body)
+	}
+}
+
+func TestMemoryMdIsMadeFromTheFrontmatterOrTheFirstLine(t *testing.T) {
+	files := []dispatcherapi.MemoryFile{
+		{Name: "db.md", Text: "---\nname: \"Database setup\"\ndescription: 'Run make dbz before the tests'\ntype: project\n---\n\nBody\n"},
+		{Name: "no frontmatter.md", Text: "\n\n  # Deploy needs make delta  \nMore\n"},
+		{Name: "open.md", Text: "---\nname: never closed\n"},
+		{Name: "title only.md", Text: "---\nname: Only a title\n---\nThe body line\n"},
+		{Name: "empty.md", Text: ""},
+	}
+	want := "- [Database setup](db.md) — Run make dbz before the tests\n" +
+		"- [no frontmatter.md](<no frontmatter.md>) — # Deploy needs make delta\n" +
+		"- [open.md](open.md) — ---\n" +
+		"- [Only a title](<title only.md>) — The body line\n" +
+		"- [empty.md](empty.md)\n"
+	if got := memoryIndex(files); got != want {
+		t.Errorf("MEMORY.md is\n%s\nwant\n%s", got, want)
+	}
+}
+
+func TestAPersonAddsChangesAndDeletesAMemoryFileInConsole(t *testing.T) {
+	w := newMemoryWorld(t)
+	rec := w.api("stk_ana", "POST", "/projects/shop/memory", dispatcherapi.SaveMemory{Name: "a.md", Text: "first"})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("the create: %d %s", rec.Code, rec.Body)
+	}
+	if rec := w.api("stk_ana", "POST", "/projects/shop/memory", dispatcherapi.SaveMemory{Name: "a.md", Text: "x"}); rec.Code != http.StatusConflict {
+		t.Errorf("a second create of a.md: %d %s, want 409", rec.Code, rec.Body)
+	}
+	if rec := w.api("stk_ana", "POST", "/projects/shop/memory", dispatcherapi.SaveMemory{Name: "MEMORY.md", Text: "x"}); rec.Code != http.StatusBadRequest {
+		t.Errorf("a create of MEMORY.md: %d %s, want 400", rec.Code, rec.Body)
+	}
+	rec = w.api("stk_ana", "PUT", "/projects/shop/memory/a.md", dispatcherapi.SaveMemory{Text: "second"})
+	var m dispatcherapi.Memory
+	if err := json.Unmarshal(rec.Body.Bytes(), &m); err != nil || rec.Code != http.StatusOK {
+		t.Fatalf("the update: %d %s", rec.Code, rec.Body)
+	}
+	if m.Current.Text != "second" || len(m.History) != 2 || m.History[0].Writer.Kind != "person" ||
+		m.History[0].Writer.Person.ID != "100" {
+		t.Errorf("after the update the file is %+v", m)
+	}
+
+	rec = w.api("stk_ana", "GET", "/memory?project=shop", nil)
+	var list dispatcherapi.MemoryList
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil || rec.Code != http.StatusOK {
+		t.Fatalf("the list: %d %s", rec.Code, rec.Body)
+	}
+	if len(list.Files) != 1 || list.Index != "- [a.md](a.md) — second\n" {
+		t.Errorf("the list of shop is %+v", list)
+	}
+
+	rec = w.api("stk_ana", "DELETE", "/projects/shop/memory/a.md", nil)
+	if err := json.Unmarshal(rec.Body.Bytes(), &m); err != nil || rec.Code != http.StatusOK {
+		t.Fatalf("the delete: %d %s", rec.Code, rec.Body)
+	}
+	if m.Current != nil || len(m.History) != 3 || !m.History[0].Deleted {
+		t.Errorf("after the delete the file is %+v", m)
+	}
+	if rec := w.api("stk_ana", "DELETE", "/projects/shop/memory/a.md", nil); rec.Code != http.StatusNotFound {
+		t.Errorf("a second delete: %d %s, want 404", rec.Code, rec.Body)
+	}
+	if rec := w.api("stk_ana", "POST", "/projects/shop/memory", dispatcherapi.SaveMemory{Name: "a.md", Text: "back"}); rec.Code != http.StatusCreated {
+		t.Errorf("a create after the delete: %d %s, want 201", rec.Code, rec.Body)
+	}
+	if m := w.memory("shop", "a.md"); m.Current.TwoWriters || m.Current.Version != 4 {
+		t.Errorf("after the create again the file is %+v, want version 4 with no mark", m.Current)
+	}
+	if rec := w.api("stk_ana", "GET", "/projects/nope/memory/a.md", nil); rec.Code != http.StatusNotFound {
+		t.Errorf("a Project that SolidTrace does not have: %d %s, want 404", rec.Code, rec.Body)
+	}
+}
+
+func TestAPersonOfAnotherOrganizationGetsNoMemory(t *testing.T) {
+	w := newMemoryWorld(t)
+	w.saveOne("e-1", change("db.md", 0, "one"))
+	w.solidTrace.Token("stk_other", recorder.Answer{Sub: "200", Username: "eve@other.example", Scope: "factory",
+		Organizations: []recorder.Organization{{ID: 8, Slug: "other", Name: "Other", Role: "admin"}}})
+	for _, c := range []struct{ method, path string }{
+		{"GET", "/memory"}, {"GET", "/projects/shop/memory/db.md"}, {"DELETE", "/projects/shop/memory/db.md"},
+	} {
+		if rec := w.api("stk_other", c.method, c.path, nil); rec.Code != http.StatusForbidden {
+			t.Errorf("%s %s by another Organization: %d %s, want 403", c.method, c.path, rec.Code, rec.Body)
+		}
+	}
+	if rec := w.api("", "GET", "/memory", nil); rec.Code != http.StatusUnauthorized {
+		t.Errorf("no token: %d, want 401", rec.Code)
+	}
+}
+
+func TestTheRunDetailListsTheMemoryVersionsThatTheRunWrote(t *testing.T) {
+	w := newMemoryWorld(t)
+	w.saveOne("e-1", change("db.md", 0, "one"))
+	w.advance(time.Second)
+	w.saveOne("e-2", dispatcherapi.MemoryChange{Name: "db.md", BaseVersion: 1, Delete: true})
+	w.saveOne("e-3", change("other.md", 0, "search"))
+	w.api("stk_ana", "POST", "/projects/shop/memory", dispatcherapi.SaveMemory{Name: "by-ana.md", Text: "x"})
+
+	rec := w.api("stk_ana", "GET", "/runs/r1", nil)
+	var run dispatcherapi.Run
+	if err := json.Unmarshal(rec.Body.Bytes(), &run); err != nil || rec.Code != http.StatusOK {
+		t.Fatalf("the Run: %d %s", rec.Code, rec.Body)
+	}
+	if len(run.Memory) != 2 || run.Memory[0].Name != "db.md" || run.Memory[0].Version != 1 ||
+		run.Memory[0].Writer.ExecutionID != "e-1" || run.Memory[0].Text != "" || run.Memory[0].Project != "shop" ||
+		!run.Memory[1].Deleted || run.Memory[1].Writer.ExecutionID != "e-2" {
+		t.Errorf("the Run's memory is %+v, want db.md version 1 by e-1 and its delete by e-2", run.Memory)
+	}
+}
+
+func TestASaveOfAnExecutionWhoseProjectHasNoFactorySettingsGets409(t *testing.T) {
+	w := newMemoryWorld(t)
+	e := w.executions["e-1"]
+	e.projectID = "99"
+	body, _ := json.Marshal(dispatcherapi.MemorySave{Files: []dispatcherapi.MemoryChange{change("db.md", 0, "x")}})
+	rec := httptest.NewRecorder()
+	w.d.saveMemory(rec, httptest.NewRequest("POST", "/save", bytes.NewReader(body)), e)
+	if rec.Code != http.StatusConflict {
+		t.Errorf("a save to a Project with no Factory settings: %d %s, want 409", rec.Code, rec.Body)
+	}
+}

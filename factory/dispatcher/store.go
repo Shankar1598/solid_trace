@@ -430,6 +430,28 @@ var migrations = []string{
 	// The sender of a 'Factory' Integration (deferred ticket 06): only its
 	// deliveries can have the attributes of an Issue or a Monitor Run.
 	`ALTER TABLE senders ADD COLUMN factory INTEGER NOT NULL DEFAULT 0;`,
+
+	// The Factory memory: each version of each memory file of a Project.
+	// A delete is a version with text NULL and hash ''. writer_kind is run
+	// (writer_run and writer_execution) or person (writer_user_*).
+	// base_version is the version that the writer started from (0 is
+	// none). Nothing changes a row.
+	`CREATE TABLE memory_versions (
+		project_id TEXT NOT NULL REFERENCES factory_settings (project_id) ON DELETE CASCADE,
+		name TEXT NOT NULL,
+		version INTEGER NOT NULL,
+		text TEXT,
+		hash TEXT NOT NULL,
+		written_at INTEGER NOT NULL,
+		writer_kind TEXT NOT NULL,
+		writer_run TEXT NOT NULL DEFAULT '',
+		writer_execution TEXT NOT NULL DEFAULT '',
+		writer_user_id TEXT NOT NULL DEFAULT '',
+		writer_user_name TEXT NOT NULL DEFAULT '',
+		base_version INTEGER NOT NULL,
+		PRIMARY KEY (project_id, name, version)
+	);
+	CREATE INDEX memory_versions_by_run ON memory_versions (writer_run, written_at) WHERE writer_run != '';`,
 }
 
 // store is the Dispatcher's SQLite database.
