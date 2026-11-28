@@ -18,7 +18,7 @@ module McpTools
     argument :name, MemoryTool::NAME, required: true
 
     def run
-      memory_answer(dispatcher_answer(:get, memory_path(file_name)))
+      memory_answer(dispatcher_answer { |memory| memory.file(project.slug, file_name) })
     end
   end
 end

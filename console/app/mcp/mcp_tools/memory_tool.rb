@@ -22,16 +22,14 @@ module McpTools
 
     private
 
-    # A call to the Dispatcher's API: the parsed answer. It raises what the
-    # Dispatcher raises (Dispatcher::Refused, Dispatcher::Unavailable).
-    def dispatcher_call(method, path, body: nil)
-      Dispatcher.new(user: user, organization: organization).request(method, "/api/v1#{path}", body: body)
+    def factory_memory
+      @factory_memory ||= FactoryMemory.new(user: user, organization: organization)
     end
 
-    # The same call, with a tool error in place of what the Dispatcher
-    # raises, with what the Dispatcher said.
-    def dispatcher_answer(method, path, body: nil)
-      dispatcher_call(method, path, body: body)
+    # The block's call to the Dispatcher, with a tool error in place of
+    # what the Dispatcher raises, with what the Dispatcher said.
+    def dispatcher_answer
+      yield factory_memory
     rescue Dispatcher::Refused, Dispatcher::Unavailable => e
       raise ToolError, e.message
     end
@@ -42,10 +40,6 @@ module McpTools
       Array(rows).map do |row|
         row.merge("link" => links.memory_file(organization, row["project"], row["name"], version: (row["version"] if version)))
       end
-    end
-
-    def memory_path(name = nil)
-      "/projects/#{ERB::Util.url_encode(project.slug)}/memory#{"/#{ERB::Util.url_encode(name)}" if name}"
     end
 
     def file_name

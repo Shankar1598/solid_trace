@@ -23,7 +23,7 @@ module McpTools
 
     def run
       slug = arguments[:project].present? ? project.slug : nil
-      answer = dispatcher_answer(:get, slug ? "/memory?#{{ project: slug }.to_query}" : "/memory")
+      answer = dispatcher_answer { |memory| memory.list(project: slug) }
       json(answer.merge("files" => with_memory_links(answer["files"])), link: links.factory_memory(organization, project: slug))
     end
   end

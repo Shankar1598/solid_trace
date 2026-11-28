@@ -44,12 +44,8 @@ module McpTools
     # page. The Dispatcher not answering does not fail the read of the Run:
     # memory is then null, with memory_error saying why.
     def run_memory(id)
-      answer = dispatcher_call(:get, "/runs/#{ERB::Util.url_encode(id)}")
-      { memory: with_memory_links(answer["memory"], version: true) }
-    rescue Dispatcher::Refused => e
-      # A Run that the Dispatcher does not have, such as one from before it kept the Run, wrote no memory.
-      e.status == 404 ? { memory: [] } : { memory: nil, memory_error: e.message }
-    rescue Dispatcher::Unavailable => e
+      { memory: with_memory_links(factory_memory.run_versions(id), version: true) }
+    rescue Dispatcher::Refused, Dispatcher::Unavailable => e
       { memory: nil, memory_error: e.message }
     end
   end

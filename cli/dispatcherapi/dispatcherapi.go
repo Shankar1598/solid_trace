@@ -1195,11 +1195,17 @@ type Memory struct {
 }
 
 // SaveMemory is the body of a new memory file (Name and Text), or of a
-// change to a memory file (Text only). A person's change starts from the
-// current version.
+// change to a memory file (Text, and BaseVersion if given). A person's
+// change starts from the current version.
 type SaveMemory struct {
 	Name string `json:"name,omitempty"`
 	Text string `json:"text"`
+	// BaseVersion is the version that the person opened, for a change.
+	// When it is not the current version, the Dispatcher refuses the
+	// change with 409, so that the change does not replace a newer
+	// version that the person did not see. Without it, the change
+	// replaces the current version.
+	BaseVersion *int `json:"base_version,omitempty"`
 }
 
 // MemoryDownload is the answer of the wrapper's memory call: the current

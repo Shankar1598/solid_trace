@@ -1,22 +1,24 @@
 import { test, expect, type Page } from '@playwright/test'
-import { writeFileSync } from 'node:fs'
 import { ADMIN, ORG, PROJECT } from '../support/data'
-import { factoryFlow, rails } from '../support/factoryFlow'
+import { factoryFlow } from '../support/factoryFlow'
 
 // Coding agents › Factory memory, with the real Dispatcher and the real
 // wrapper (the flow stack) against this stack's Console and EventStore.
 // A Run's scripted Claude Code saves db.md in its memory folder. Then a
 // person opens the sidebar entry, filters to the Project, sees db.md with
-// the Run's link, edits it (version 2 by the person) and deletes it (it
-// leaves the list, and its history stays). The Run page lists db.md.
-// The second test times the list page with 3 Projects × 200 files against
-// the Review records page.
+// the Run's link, and edits it (version 2 by the person). A save from a
+// version that another tab changed is refused, and the form keeps its
+// text. Then the person deletes the file (it leaves the list, and its
+// history stays). The Run page lists db.md.
+// factory-memory-perf.spec.ts times the list page with 600 files.
 
 const ENTRY = 'flows.example/flowteam/*'
 const flow = factoryFlow('factory-memory', ENTRY)
 const REPOSITORY = `bitbucket.org/example/${PROJECT}`
 const DB = '---\nname: db\ndescription: the tests need make dbz first\n---\nRun make dbz before the tests.\n'
 const EDITED = '---\nname: db\ndescription: the tests need make dbz first\n---\nRun make dbz, then make test.\n'
+const OTHER_TAB = '---\nname: db\ndescription: the tests need make dbz first\n---\nRun make dbz, then make test -j4.\n'
+const STALE = '---\nname: db\ndescription: the tests need make dbz first\n---\nRun make dbz, then make test -v.\n'
 
 const { solidtrace, signIn, control } = flow
 const admin = () => flow.machine('admin')
@@ -111,6 +113,23 @@ test('a person sees what a Run saved in the Factory memory, edits it and deletes
   await expect(page.locator('[data-diff] [data-line="added"]')).toHaveText(['+Run make dbz, then make test.'])
   await shot(page, 'file-with-history')
 
+  // A save from a version that is not current: another tab saved version 3 after this tab opened version 2.
+  await page.getByRole('button', { name: 'Edit' }).click()
+  const other = await page.context().newPage()
+  await other.goto(page.url())
+  await other.getByRole('button', { name: 'Edit' }).click()
+  await other.getByRole('textbox', { name: 'Text' }).fill(OTHER_TAB)
+  await other.getByRole('button', { name: 'Save' }).click()
+  await expect(other.locator('[data-memory-text]')).toHaveText(OTHER_TAB.trimEnd())
+  await other.close()
+  await page.getByRole('textbox', { name: 'Text' }).fill(STALE)
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect(page.locator('[data-error="memory"]')).toHaveText('The file changed since you opened it: version 3 is current')
+  await expect(page.getByRole('textbox', { name: 'Text' })).toHaveValue(STALE)
+  await expect(history).toHaveCount(3)
+  await page.getByRole('button', { name: 'Cancel' }).click()
+  await expect(page.locator('[data-memory-text]')).toHaveText(OTHER_TAB.trimEnd())
+
   // The version that a URL opens.
   await page.goto(`/${ORG}/factory_memory/${PROJECT}/db.md?version=1`)
   await expect(page.locator('[data-section="version"]')).toHaveAttribute('data-version-open', '1')
@@ -124,7 +143,7 @@ test('a person sees what a Run saved in the Factory memory, edits it and deletes
   await expect(page.locator(`tr[data-memory="${PROJECT}/db.md"]`)).toHaveCount(0)
   await page.goto(`/${ORG}/factory_memory/${PROJECT}/db.md`)
   await expect(page.locator('[data-mark="deleted"]')).toBeVisible()
-  await expect(history).toHaveCount(3)
+  await expect(history).toHaveCount(4)
   await expect(history.nth(0)).toContainText('Deleted')
 
   // The Run page lists the version that the Run wrote, with its link.
@@ -133,76 +152,4 @@ test('a person sees what a Run saved in the Factory memory, edits it and deletes
   await expect(memory.getByRole('link', { name: 'db.md' })).toHaveAttribute('href', `/${ORG}/factory_memory/${PROJECT}/db.md?version=1`)
   await memory.getByRole('link', { name: 'db.md' }).click()
   await expect(page.locator('[data-section="version"]')).toHaveAttribute('data-version-open', '1')
-})
-
-// The time of Console's controller action, from its Server-Timing header.
-async function serverTime(page: Page, path: string): Promise<number> {
-  const response = await page.request.get(path)
-  expect(response.status(), path).toBe(200)
-  const timing = response.headers()['server-timing'] ?? ''
-  const action = timing.split(',').map(s => s.trim()).find(s => s.startsWith('process_action.action_controller'))
-  return Number(action!.match(/dur=([\d.]+)/)![1])
-}
-
-const median = (values: number[]) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)]
-
-test('the list page answers within 300 ms with 3 Projects of 200 files each', async ({ page }, testInfo) => {
-  test.setTimeout(180_000)
-  const dispatcher = ['--dispatcher', stack().dispatcher_url]
-  const slugs = [PROJECT, `${PROJECT}-memory-2`, `${PROJECT}-memory-3`]
-  rails(`
-    org = Organization.find_by!(slug: ${JSON.stringify(ORG)})
-    ${JSON.stringify(slugs.slice(1))}.each { |slug| org.projects.find_or_create_by!(slug: slug) { |p| p.name = slug } }
-  `)
-  for (const slug of slugs.slice(1)) {
-    const r = solidtrace(admin(), ['projects', 'set', slug, '--repository', `bitbucket.org/example/${slug}`, '--connection', 'forge', ...dispatcher])
-    expect(r.code, r.out + r.err).toBe(0)
-  }
-  // 600 files through the Dispatcher's API, 8 at a time, with one factory token of the admin.
-  const made = rails(`
-    org = Organization.find_by!(slug: ${JSON.stringify(ORG)})
-    token = Oauth::ConsoleToken.issue(user: User.find_by!(email: ${JSON.stringify(ADMIN.email)}), organization: org)
-    base = InstanceSetting.current.dispatcher_url.chomp("/")
-    jobs = Queue.new
-    ${JSON.stringify(slugs)}.each { |slug| 200.times { |i| jobs << [slug, format("note-%03d.md", i)] } }
-    jobs.close
-    codes = Queue.new
-    Array.new(8) do
-      Thread.new do
-        Net::HTTP.start(URI(base).host, URI(base).port) do |http|
-          while (job = jobs.pop)
-            slug, name = job
-            text = "---\\nname: #{name}\\ndescription: Fact #{name} of #{slug}, which a Run learned\\n---\\n" + ("A line of the memory.\\n" * 40)
-            request = Net::HTTP::Post.new("/api/v1/projects/#{slug}/memory", "Authorization" => "Bearer #{token}", "Content-Type" => "application/json")
-            request.body = { name: name, text: text }.to_json
-            codes << http.request(request).code
-          end
-        end
-      end
-    end.each(&:join)
-    print Array.new(codes.size) { codes.pop }.tally.to_json
-  `)
-  writeFileSync(testInfo.outputPath('creates.json'), made)
-  expect(JSON.parse(made)).toEqual({ 201: 600 })
-
-  await page.goto(`/${ORG}/factory_memory`)
-  await expect(page.locator('tr[data-memory]')).toHaveCount(600)
-  await shot(page, 'list-600')
-
-  // The baseline first: the Review records page on the same stack.
-  const times = async (path: string) => {
-    await serverTime(page, path)
-    const all: number[] = []
-    for (let i = 0; i < 5; i++) all.push(await serverTime(page, path))
-    return all
-  }
-  const reviewRecords = await times(`/${ORG}/review_records`)
-  const memoryList = await times(`/${ORG}/factory_memory`)
-  const memoryFiltered = await times(`/${ORG}/factory_memory?project=${PROJECT}`)
-  const report = { review_records_ms: reviewRecords, factory_memory_ms: memoryList, factory_memory_filtered_ms: memoryFiltered,
-    medians: { review_records: median(reviewRecords), factory_memory: median(memoryList), factory_memory_filtered: median(memoryFiltered) } }
-  writeFileSync(testInfo.outputPath('perf.json'), JSON.stringify(report, null, 2))
-  console.log(`perf: ${JSON.stringify(report)}`)
-  expect(median(memoryList)).toBeLessThan(300)
-  expect(median(memoryFiltered)).toBeLessThan(300)
 })

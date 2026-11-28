@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { WarningNotice } from '@/components/WarningNotice'
 import {
   actorText,
   checkText,
@@ -21,7 +22,7 @@ import {
   type RunRow,
   type RunTakeOver,
 } from '@/lib/runs'
-import { changeText, type MemoryVersion } from '@/lib/factoryMemory'
+import { runChange, type MemoryVersion, type WithPath } from '@/lib/factoryMemory'
 
 interface RunProps {
   event_store: { available: boolean; error?: string }
@@ -37,7 +38,7 @@ interface RunProps {
   list_path: string
   stop: { can: boolean; path: string; sent_state: string | null }
   /** The versions of the Factory memory that the Run wrote, oldest first; only while the Factory is on. */
-  memory?: { versions: (MemoryVersion & { path: string })[]; error: string | null }
+  memory?: { versions: WithPath<MemoryVersion>[]; error: string | null }
 }
 
 function when(time: string | null): string {
@@ -101,12 +102,7 @@ export default function RunShow({ run: view }: { run: RunProps }) {
 function Memory({ memory }: { memory: NonNullable<RunProps['memory']> }) {
   return (
     <Section title="Memory">
-      {memory.error && (
-        <div role="alert" className="flex items-start gap-2 text-warning">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
-          The Dispatcher did not give the Run's Factory memory: {memory.error}
-        </div>
-      )}
+      {memory.error && <WarningNotice notice="dispatcher-error">The Dispatcher did not give the Run's Factory memory: {memory.error}</WarningNotice>}
       {!memory.error && memory.versions.length === 0 && <None text="This Run wrote no Factory memory." />}
       {memory.versions.length > 0 && (
         <div className="overflow-x-auto border">
@@ -124,7 +120,7 @@ function Memory({ memory }: { memory: NonNullable<RunProps['memory']> }) {
                 <TableRow key={`${version.project}/${version.name}/${version.version}`} data-memory={version.name}>
                   <TableCell><Link href={version.path} className="font-mono text-xs underline underline-offset-2">{version.name}</Link></TableCell>
                   <TableCell className="font-mono text-xs">{version.version}</TableCell>
-                  <TableCell>{changeText(version)}</TableCell>
+                  <TableCell>{runChange(version)}</TableCell>
                   <TableCell className="font-mono text-xs whitespace-nowrap max-sm:hidden">{when(version.written_at)}</TableCell>
                 </TableRow>
               ))}

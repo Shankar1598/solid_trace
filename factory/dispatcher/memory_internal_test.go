@@ -698,3 +698,31 @@ func TestAMemoryCallOfARunWithNoProjectIDIsRefused(t *testing.T) {
 		t.Errorf("the save call of a Run with no Project id: %d %s, want 409", rec.Code, rec.Body)
 	}
 }
+
+func TestAPersonsChangeFromAVersionThatIsNotCurrentIsRefused(t *testing.T) {
+	w := newMemoryWorld(t)
+	w.saveOne("e-1", change("db.md", 0, "one"))
+	opened := 1
+	if rec := w.api("stk_ana", "PUT", "/projects/shop/memory/db.md",
+		dispatcherapi.SaveMemory{Text: "Ana's", BaseVersion: &opened}); rec.Code != http.StatusOK {
+		t.Fatalf("Ana's change from the current version 1: %d %s, want 200", rec.Code, rec.Body)
+	}
+	// A Run changes the file after Ana opened version 2.
+	w.saveOne("e-2", change("db.md", 2, "from e-2"))
+	opened = 2
+	rec := w.api("stk_ana", "PUT", "/projects/shop/memory/db.md", dispatcherapi.SaveMemory{Text: "Ana's again", BaseVersion: &opened})
+	if rec.Code != http.StatusConflict ||
+		!strings.Contains(rec.Body.String(), "the file changed since you opened it: version 3 is current") {
+		t.Fatalf("Ana's change from version 2: %d %s, want 409 with the current version", rec.Code, rec.Body)
+	}
+	if m := w.memory("shop", "db.md"); m.Current.Version != 3 || m.Current.Text != "from e-2" {
+		t.Errorf("after the refusal the file is %+v, want the Run's version 3", m.Current)
+	}
+	// Without base_version, as the MCP tool sends it, the change replaces the current version.
+	if rec := w.api("stk_ana", "PUT", "/projects/shop/memory/db.md", dispatcherapi.SaveMemory{Text: "Ana's again"}); rec.Code != http.StatusOK {
+		t.Fatalf("Ana's change with no base version: %d %s, want 200", rec.Code, rec.Body)
+	}
+	if m := w.memory("shop", "db.md"); m.Current.Version != 4 || m.Current.Text != "Ana's again" {
+		t.Errorf("after the change with no base version the file is %+v, want version 4", m.Current)
+	}
+}

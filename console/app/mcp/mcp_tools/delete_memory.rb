@@ -20,7 +20,7 @@ module McpTools
     argument :name, MemoryTool::NAME, required: true
 
     def run
-      memory_answer(dispatcher_answer(:delete, memory_path(file_name)))
+      memory_answer(dispatcher_answer { |memory| memory.delete(project.slug, file_name) })
     end
   end
 end

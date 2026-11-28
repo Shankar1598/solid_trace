@@ -63,19 +63,21 @@ class FactoryMemoryControllerTest < ActionDispatch::IntegrationTest
     token && token.user == @member && token.organization == @organization
   end
 
-  test "the list has each file of the Organization's Projects, and the Projects of the filter, with the member's token" do
-    stub_dispatcher(:get, "/memory", body: { files: [ file("db.md", two_writers: true), file("ci.md", project: "admin") ] })
+  test "the list has each file of the Organization's Projects with its page, and the Projects of the filter, with the member's token" do
+    # gone: a Project deleted in Console, whose Factory settings stay in the Dispatcher.
+    stub_dispatcher(:get, "/memory", body: { files: [ file("db.md", two_writers: true), file("ci.md", project: "admin"), file("old.md", project: "gone") ] })
     sign_in_as(@member)
 
     view = props("/acme/factory_memory", "FactoryMemory/Index")["factory_memory"]
 
     assert_requested(:get, "#{DISPATCHER}/api/v1/memory") { |request| as_member?(request) }
-    assert_equal [ [ "shop", "db.md", true ], [ "admin", "ci.md", false ] ], view["files"].map { |f| f.values_at("project", "name", "two_writers") }
+    assert_equal [ [ "shop", "db.md", true, "/acme/factory_memory/shop/db.md" ], [ "admin", "ci.md", false, "/acme/factory_memory/admin/ci.md" ] ],
+      view["files"].map { |f| f.values_at("project", "name", "two_writers", "path") }
     assert_equal "run_1", view["files"].first.dig("changed_by", "run_id")
     assert_equal [ "Admin", "Shop" ], view["projects"].map { |p| p["name"] }
     assert_nil view["filter"]
     assert_nil view["index"]
-    assert_equal "/acme/factory_memory", view["create_path"]
+    assert_equal "/acme/factory_memory", view["list_path"]
   end
 
   test "the filter asks for the Project's files and gives its made MEMORY.md" do
@@ -109,10 +111,27 @@ class FactoryMemoryControllerTest < ActionDispatch::IntegrationTest
     assert_equal "db notes.md", view["name"]
     assert_equal({ "name" => "Shop", "slug" => "shop" }, view["project"])
     assert_equal "two", view.dig("current", "text")
-    assert_equal [ [ 2, "two" ], [ 1, "one" ] ], view["history"].map { |v| v.values_at("version", "text") }
+    assert_equal [ [ 2, "two", "/acme/factory_memory/shop/db%20notes.md?version=2" ], [ 1, "one", "/acme/factory_memory/shop/db%20notes.md?version=1" ] ],
+      view["history"].map { |v| v.values_at("version", "text", "path") }
     assert_equal 1, view["version"]
     assert_equal "/acme/factory_memory/shop/db%20notes.md", view["path"]
-    assert_equal "/acme/factory_memory?project=shop", view["list_path"]
+    assert_equal "/acme/factory_memory", view["list_path"]
+    assert_equal "/acme/factory_memory?project=shop", view["project_list_path"]
+  end
+
+  test "a browser's request of a file's URL, which ends in .md, gets the page" do
+    stub_dispatcher(:get, "/projects/shop/memory/db.md", body: { current: file("db.md", text: "x"), history: [ version(1) ] })
+    sign_in_as(@member)
+
+    # The page's Vite tags with no entries, so that the test does not build the frontend.
+    ViteRuby.instance.manifest.stub(:resolve_entries, { scripts: [], imports: [], stylesheets: [] }) do
+      get "/acme/factory_memory/shop/db.md"
+    end
+
+    assert_response :success
+    assert_equal "text/html", response.media_type
+    page = Nokogiri::HTML(response.body).at_css("[data-page]")
+    assert_equal "FactoryMemory/Show", JSON.parse(page["data-page"].start_with?("{") ? page["data-page"] : page.text)["component"]
   end
 
   test "a deleted file's page has no current version and keeps the history; a name the Project never had is 404" do
@@ -141,13 +160,14 @@ class FactoryMemoryControllerTest < ActionDispatch::IntegrationTest
     assert_equal "Added db.md.", flash[:notice]
   end
 
-  test "add shows the Dispatcher's refusal of a name that exists, of a Project with no Factory settings, and of a bad name" do
+  test "add shows the Dispatcher's refusal of a name that exists, of a Project with no Factory settings, of a bad name, and of a Project that it does not have" do
     stub_dispatcher(:get, "/memory?project=shop", body: { files: [], index: "" })
     sign_in_as(@member)
     {
       409 => "the Factory memory of shop has a file db.md: change it instead",
       422 => "shop has no Factory settings",
       400 => "a memory file name ends in .md",
+      404 => "no Project shop",
     }.each do |status, error|
       stub_dispatcher(:post, "/projects/shop/memory", status: status, error: error)
 
@@ -159,31 +179,63 @@ class FactoryMemoryControllerTest < ActionDispatch::IntegrationTest
     end
   end
 
-  test "edit sends the text as a new version by the member, and goes back to the file" do
-    stub_dispatcher(:put, "/projects/shop/memory/db.md", request: { "text" => "Run make dbz, then make test." },
+  test "edit sends the text and the version that the member opened as a new version by the member, and goes back to the file" do
+    stub_dispatcher(:put, "/projects/shop/memory/db.md", request: { "text" => "Run make dbz, then make test.", "base_version" => 1 },
       body: { current: file("db.md", version: 2), history: [ version(2), version(1) ] })
     sign_in_as(@member)
 
-    patch "/acme/factory_memory/shop/db.md", params: { text: "Run make dbz, then make test." }
+    patch "/acme/factory_memory/shop/db.md", params: { text: "Run make dbz, then make test.", base_version: 1 }
 
     assert_requested(:put, "#{DISPATCHER}/api/v1/projects/shop/memory/db.md") { |request| as_member?(request) }
     assert_redirected_to "/acme/factory_memory/shop/db.md"
     assert_equal "Saved db.md.", flash[:notice]
   end
 
-  test "edit shows a refusal of a text over the limits, and an edit of a file that is gone is 404" do
-    stub_dispatcher(:put, "/projects/shop/memory/db.md", status: 400, error: "a memory file is at most 65536 bytes")
-    stub_dispatcher(:put, "/projects/shop/memory/gone.md", status: 404, error: "no file")
+  test "edit shows a refusal of a text over the limits, of a file that changed since the member opened it, and of a file deleted since then" do
+    stub_dispatcher(:get, "/projects/shop/memory/db.md", body: { current: file("db.md", version: 3, text: "x"), history: [ version(3), version(2), version(1) ] })
+    stub_dispatcher(:get, "/projects/shop/memory/gone.md", body: { current: nil, history: [ version(2, deleted: true), version(1) ] })
+    sign_in_as(@member)
+    {
+      [ "db.md", 400, "a memory file is at most 65536 bytes" ] => { text: "x" * 70_000 },
+      [ "db.md", 409, "the file changed since you opened it: version 3 is current" ] => { text: "x", base_version: 2 },
+      [ "gone.md", 404, "the Factory memory of shop has no file \"gone.md\"" ] => { text: "x" },
+    }.each do |(name, status, error), params|
+      stub_dispatcher(:put, "/projects/shop/memory/#{name}", status: status, error: error)
+
+      patch "/acme/factory_memory/shop/#{name}", params: params, headers: inertia
+
+      assert_redirected_to "/acme/factory_memory/shop/#{name}"
+      follow_redirect!(headers: inertia)
+      assert_equal "FactoryMemory/Show", response.parsed_body["component"]
+      assert_equal error.upcase_first, response.parsed_body.dig("props", "errors", "memory")
+    end
+  end
+
+  test "add and edit show a Dispatcher that fails or does not answer as the form's error, so that the form keeps its text" do
+    stub_dispatcher(:get, "/memory?project=shop", body: { files: [], index: "" })
     stub_dispatcher(:get, "/projects/shop/memory/db.md", body: { current: file("db.md", text: "x"), history: [ version(1) ] })
     sign_in_as(@member)
+    writes = [
+      [ :post, "/projects/shop/memory", -> { post "/acme/factory_memory", params: { project: "shop", name: "db.md", text: "x" }, headers: inertia },
+        "/acme/factory_memory?project=shop" ],
+      [ :put, "/projects/shop/memory/db.md", -> { patch "/acme/factory_memory/shop/db.md", params: { text: "x" }, headers: inertia },
+        "/acme/factory_memory/shop/db.md" ]
+    ]
+    writes.each do |method, path, write, back|
+      {
+        ->(stub) { stub.to_return(status: 500, headers: { "Content-Type" => "application/json" }, body: { error: "database is locked" }.to_json) } =>
+          /\AThe Dispatcher did not save the Factory memory: database is locked\z/,
+        ->(stub) { stub.to_timeout } => /\AThe Dispatcher did not save the Factory memory: The Dispatcher at .* did not answer in time/,
+      }.each do |failure, why|
+        failure.call(stub_request(method, "#{DISPATCHER}/api/v1#{path}"))
 
-    patch "/acme/factory_memory/shop/db.md", params: { text: "x" * 70_000 }, headers: inertia
-    assert_redirected_to "/acme/factory_memory/shop/db.md"
-    follow_redirect!(headers: inertia)
-    assert_equal "A memory file is at most 65536 bytes", response.parsed_body.dig("props", "errors", "memory")
+        write.call
 
-    patch "/acme/factory_memory/shop/gone.md", params: { text: "x" }
-    assert_response :not_found
+        assert_redirected_to back
+        follow_redirect!(headers: inertia)
+        assert_match why, response.parsed_body.dig("props", "errors", "memory")
+      end
+    end
   end
 
   test "delete deletes the file and goes to the Project's list; a Dispatcher that does not answer is an alert" do

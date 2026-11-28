@@ -1,8 +1,9 @@
-import { Link, router, useForm, usePage } from '@inertiajs/react'
+import { Link, router, useForm } from '@inertiajs/react'
 import { format } from 'date-fns'
-import { AlertTriangle, BrainCircuit, Plus } from 'lucide-react'
+import { BrainCircuit, Plus } from 'lucide-react'
 import { useState } from 'react'
 import DashboardLayout from '@/components/layouts/DashboardLayout'
+import { MemoryWriterLink } from '@/components/MemoryWriterLink'
 import { PageHeader } from '@/components/PageHeader'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -12,18 +13,19 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Textarea } from '@/components/ui/textarea'
-import { memoryFilePath, writerRunPath, writerText, type MemoryFile, type MemoryWriter } from '@/lib/factoryMemory'
-import type { SharedProps } from '@/types'
+import { WarningNotice } from '@/components/WarningNotice'
+import type { MemoryFile, WithPath } from '@/lib/factoryMemory'
 
 interface FactoryMemoryProps {
   projects: { name: string; slug: string }[]
   /** The Project of the filter, or null for all. */
   filter: string | null
-  files: MemoryFile[]
+  files: WithPath<MemoryFile>[]
   /** The made MEMORY.md of the filtered Project. */
   index: string | null
   error: string | null
-  create_path: string
+  /** The list with no filter. The add posts to it. */
+  list_path: string
 }
 
 const ALL = '__all'
@@ -49,12 +51,7 @@ export default function FactoryMemoryIndex({ factory_memory: view }: { factory_m
       <div className="space-y-4">
         {adding && <AddFile view={view} onCancel={() => setAdding(false)} />}
         <Filter view={view} />
-        {view.error && (
-          <div role="alert" className="flex items-start gap-2 border border-warning/40 px-3 py-2 text-sm" data-notice="dispatcher-error">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden />
-            <span>{view.error}</span>
-          </div>
-        )}
+        {view.error && <WarningNotice notice="dispatcher-error">{view.error}</WarningNotice>}
         {!view.error && (view.files.length === 0 ? <NoFiles filtered={view.filter !== null} /> : <Files view={view} />)}
         {view.filter && view.index !== null && <MadeIndex index={view.index} />}
       </div>
@@ -63,8 +60,7 @@ export default function FactoryMemoryIndex({ factory_memory: view }: { factory_m
 }
 
 function Filter({ view }: { view: FactoryMemoryProps }) {
-  const { current_org } = usePage<SharedProps>().props
-  const path = `/${current_org?.slug ?? ''}/factory_memory`
+  const path = view.list_path
   const items: Record<string, string> = Object.fromEntries([[ALL, 'All Projects'], ...view.projects.map(p => [p.slug, p.name])])
   const visit = (slug: string | null) => router.visit(slug ? `${path}?project=${encodeURIComponent(slug)}` : path)
   return (
@@ -97,20 +93,11 @@ function NoFiles({ filtered }: { filtered: boolean }) {
   )
 }
 
-function Writer({ writer, slug }: { writer: MemoryWriter; slug: string }) {
-  const runPath = writerRunPath(slug, writer)
-  return runPath
-    ? <Link href={runPath} className="font-mono text-xs underline underline-offset-2" data-writer="run">{writerText(writer)}</Link>
-    : <span data-writer="person">{writerText(writer)}</span>
-}
-
 function when(time: string): string {
   return format(new Date(time), 'MMM d, HH:mm')
 }
 
 function Files({ view }: { view: FactoryMemoryProps }) {
-  const { current_org } = usePage<SharedProps>().props
-  const slug = current_org?.slug ?? ''
   const projectNames = Object.fromEntries(view.projects.map(p => [p.slug, p.name]))
   return (
     <div className="overflow-x-auto border">
@@ -129,7 +116,7 @@ function Files({ view }: { view: FactoryMemoryProps }) {
             <TableRow key={`${file.project}/${file.name}`} data-memory={`${file.project}/${file.name}`}>
               <TableCell className="max-w-md align-top">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <Link href={memoryFilePath(slug, file.project, file.name)} className="font-mono text-sm font-medium underline-offset-2 hover:underline">
+                  <Link href={file.path} className="font-mono text-sm font-medium underline-offset-2 hover:underline">
                     {file.name}
                   </Link>
                   {file.two_writers && <Badge variant="warn" data-mark="two-writers" title="Two writers changed this file from different versions. Save it to clear the mark.">Changed by two writers</Badge>}
@@ -140,13 +127,13 @@ function Files({ view }: { view: FactoryMemoryProps }) {
               <TableCell className="align-top text-sm max-lg:hidden">{projectNames[file.project] ?? file.project}</TableCell>
               <TableCell className="align-top text-xs max-md:hidden">
                 <time dateTime={file.added_at} className="font-mono whitespace-nowrap">{when(file.added_at)}</time>
-                <div className="text-muted-foreground"><Writer writer={file.added_by} slug={slug} /></div>
+                <div className="text-muted-foreground"><MemoryWriterLink writer={file.added_by} /></div>
               </TableCell>
               <TableCell className="align-top font-mono text-xs whitespace-nowrap">
                 <time dateTime={file.changed_at}>{when(file.changed_at)}</time>
                 <div className="font-sans text-muted-foreground">Version {file.version}</div>
               </TableCell>
-              <TableCell className="align-top text-sm max-md:hidden" data-cell="last-writer"><Writer writer={file.changed_by} slug={slug} /></TableCell>
+              <TableCell className="align-top text-sm max-md:hidden" data-cell="last-writer"><MemoryWriterLink writer={file.changed_by} /></TableCell>
             </TableRow>
           ))}
         </TableBody>
@@ -175,7 +162,7 @@ function AddFile({ view, onCancel }: { view: FactoryMemoryProps; onCancel: () =>
   const items: Record<string, string> = Object.fromEntries(view.projects.map(p => [p.slug, p.name]))
   const submit = (event: React.FormEvent) => {
     event.preventDefault()
-    form.post(view.create_path, { preserveState: 'errors', preserveScroll: true })
+    form.post(view.list_path, { preserveState: 'errors', preserveScroll: true })
   }
   return (
     <Card data-section="add-memory">

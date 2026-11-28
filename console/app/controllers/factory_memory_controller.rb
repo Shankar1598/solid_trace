@@ -11,11 +11,6 @@
 class FactoryMemoryController < ApplicationController
   layout "dashboard"
 
-  # The Dispatcher's statuses for a write that it refuses: a name or text
-  # that is not valid (400), a name that exists (409), and a Project with no
-  # Factory settings or with 200 files (422). The form shows its text.
-  FORM_ERRORS = [ 400, 409, 422 ].freeze
-
   # A file's URL ends in .md, which Rails would take as the format of a
   # browser's request. Each answer is a page or a redirect.
   before_action { request.format = :html }
@@ -23,12 +18,20 @@ class FactoryMemoryController < ApplicationController
   before_action { raise ActiveRecord::RecordNotFound unless Dispatcher.on? }
   before_action :set_project, except: :index
 
+  # The files of the Organization's Projects, or of the filter's Project
+  # with its made MEMORY.md. A file of a Project that is not in Console
+  # (deleted there, while its Factory settings stay in the Dispatcher) is
+  # not listed: its page would be 404.
   def index
-    project = @current_org.projects.where(agent: false).find_by!(slug: params[:project]) if params[:project].present?
-    answer = dispatcher(:get, project ? "/memory?#{{ project: project.slug }.to_query}" : "/memory")
+    project = @current_org.factory_projects.find_by!(slug: params[:project]) if params[:project].present?
+    projects = @current_org.factory_project_choices
+    slugs = projects.to_set { |p| p[:slug] }
+    read = FactoryMemory::Result.of { memory.list(project: project&.slug) }
+    files = Array(read.answer&.dig("files")).select { |f| slugs.include?(f["project"]) }
     render inertia: "FactoryMemory/Index", props: { factory_memory: {
-      projects: projects, filter: project&.slug, files: answer["files"] || [], index: answer["index"],
-      error: answer["error"], create_path: factory_memory_path(org_slug: @current_org.slug),
+      projects: projects, filter: project&.slug, index: read.answer&.dig("index"), error: read.error,
+      files: files.map { |f| f.merge("path" => file_path(f["name"], project: f["project"])) },
+      list_path: list_path,
     } }
   end
 
@@ -36,78 +39,76 @@ class FactoryMemoryController < ApplicationController
   # with its text, newest first. version is the version that the URL opens.
   # 404 for a name that the Project never had.
   def show
-    answer = dispatcher(:get, memory_path(params[:name]))
-    raise ActiveRecord::RecordNotFound if answer["status"] == 404
+    read = FactoryMemory::Result.of { memory.file(@project.slug, params[:name]) }
+    raise ActiveRecord::RecordNotFound if read.status == 404
 
+    history = Array(read.answer&.dig("history")).map { |v| v.merge("path" => file_path(params[:name], version: v["version"])) }
     render inertia: "FactoryMemory/Show", props: { memory_file: {
       project: { name: @project.name, slug: @project.slug }, name: params[:name],
-      current: answer["current"], history: answer["history"] || [], error: answer["error"],
-      version: params[:version].to_s.match?(/\A[1-9]\d{0,8}\z/) ? params[:version].to_i : nil,
-      list_path: factory_memory_path(org_slug: @current_org.slug, project: @project.slug),
-      path: file_path(params[:name]),
+      current: read.answer&.dig("current"), history: history, error: read.error, version: version_param(:version),
+      list_path: list_path, project_list_path: list_path(project: @project.slug), path: file_path(params[:name]),
     } }
   end
 
   def create
     name = params[:name].to_s
-    write(factory_memory_path(org_slug: @current_org.slug, project: @project.slug), "Added #{name}.", file_path(name)) do
-      [ :post, memory_path, { name: name, text: params[:text].to_s } ]
+    write(back: list_path(project: @project.slug), done: file_path(name), notice: "Added #{name}.") do
+      memory.create(@project.slug, name: name, text: params[:text].to_s)
     end
   end
 
+  # A new version by the member. With base_version (the version that the
+  # member opened), the Dispatcher refuses it when a writer changed the file
+  # since then.
   def update
-    write(file_path(params[:name]), "Saved #{params[:name]}.") { [ :put, memory_path(params[:name]), { text: params[:text].to_s } ] }
+    write(back: file_path(params[:name]), notice: "Saved #{params[:name]}.") do
+      memory.update(@project.slug, params[:name], text: params[:text].to_s, base_version: version_param(:base_version))
+    end
   end
 
   def destroy
-    write(file_path(params[:name]), "Deleted #{params[:name]}. Its history stays.",
-      factory_memory_path(org_slug: @current_org.slug, project: @project.slug)) { [ :delete, memory_path(params[:name]), nil ] }
+    write(back: file_path(params[:name]), done: list_path(project: @project.slug), form: false,
+      notice: "Deleted #{params[:name]}. Its history stays.") do
+      memory.delete(@project.slug, params[:name])
+    end
   end
 
   private
 
   def set_project
-    @project = @current_org.projects.where(agent: false).find_by!(slug: params[:project])
+    @project = @current_org.factory_projects.find_by!(slug: params[:project])
   end
 
-  def projects
-    @current_org.projects.where(agent: false).order(:name).map { |p| { name: p.name, slug: p.slug } }
+  def memory
+    @memory ||= FactoryMemory.new(user: current_user, organization: @current_org)
   end
 
-  def memory_path(name = nil)
-    "/projects/#{ERB::Util.url_encode(@project.slug)}/memory#{"/#{ERB::Util.url_encode(name)}" if name}"
+  def list_path(project: nil)
+    factory_memory_path(org_slug: @current_org.slug, project: project)
   end
 
-  def file_path(name)
-    factory_memory_file_path(org_slug: @current_org.slug, project: @project.slug, name: name)
+  def file_path(name, project: @project.slug, version: nil)
+    factory_memory_file_path(org_slug: @current_org.slug, project: project, name: name, version: version)
   end
 
-  # A read: the Dispatcher's answer, or { "error", "status" } when it
-  # refuses or does not answer, for the page to show.
-  def dispatcher(method, path)
-    Dispatcher.new(user: current_user, organization: @current_org).request(method, "/api/v1#{path}")
-  rescue Dispatcher::Refused => e
-    { "error" => FactorySettings.message(e), "status" => e.status }
-  rescue Dispatcher::Unavailable => e
-    { "error" => e.message }
+  # A version number in the request, or nil for none that is valid.
+  def version_param(key)
+    params[key].to_s.match?(/\A[1-9]\d{0,8}\z/) ? params[key].to_i : nil
   end
 
-  # A write from the block's [method, path, body]. It goes to done, or back
-  # to back with the Dispatcher's refusal as the form's error, so that the
-  # person keeps their text.
-  def write(back, notice, done = back)
-    method, path, body = yield
-    Dispatcher.new(user: current_user, organization: @current_org).request(method, "/api/v1#{path}", body: body)
+  # The block's write. It goes to done with notice. When the Dispatcher
+  # refuses the write or does not answer, it goes to back with why: as the
+  # form's error with form, so that the form stays open with the member's
+  # text, else as an alert.
+  def write(back:, notice:, done: back, form: true)
+    yield
     redirect_to done, notice: notice
-  rescue Dispatcher::Refused => e
-    raise ActiveRecord::RecordNotFound if e.status == 404 && method != :post
-
-    if FORM_ERRORS.include?(e.status)
-      redirect_to back, inertia: { errors: { memory: FactorySettings.message(e) } }
+  rescue Dispatcher::Refused, Dispatcher::Unavailable => e
+    why = if e.is_a?(Dispatcher::Refused) && e.status < 500
+      FactorySettings.message(e)
     else
-      redirect_to back, alert: "The Dispatcher did not save the Factory memory: #{e.message}"
+      "The Dispatcher did not save the Factory memory: #{e.message}"
     end
-  rescue Dispatcher::Unavailable => e
-    redirect_to back, alert: "The Dispatcher did not save the Factory memory: #{e.message}"
+    form ? redirect_to(back, inertia: { errors: { memory: why } }) : redirect_to(back, alert: why)
   end
 end

@@ -32,6 +32,9 @@ type memoryWrite struct {
 	// create is a person's new file: the file must have no current
 	// version. A person's change and delete need a current version.
 	create bool
+	// opened is the version that a person opened for a change (nil when
+	// not given). A change is refused when it is not the current version.
+	opened *int
 	writer dispatcherapi.MemoryWriter
 }
 
@@ -69,6 +72,14 @@ type invalidMemory string
 
 func (i invalidMemory) Error() string { return string(i) }
 
+// changedSinceOpened refuses a person's change of a file whose current
+// version is not the version that the person opened: the current version.
+type changedSinceOpened int
+
+func (c changedSinceOpened) Error() string {
+	return fmt.Sprintf("the file changed since you opened it: version %d is current", int(c))
+}
+
 // memoryResult is the version that a write made or found, or the refusal
 // of the write.
 type memoryResult struct {
@@ -102,6 +113,8 @@ func decideMemoryWrite(head *memoryHead, w memoryWrite, hash string, repeat, fil
 			return refuse(errMemoryExists)
 		case !w.create && !live:
 			return refuse(errNotFound)
+		case w.opened != nil && *w.opened != current:
+			return refuse(changedSinceOpened(current))
 		}
 		base = current
 	}
@@ -385,14 +398,15 @@ func (d *Dispatcher) createMemory(w http.ResponseWriter, r *http.Request, p pers
 
 func (d *Dispatcher) updateMemory(w http.ResponseWriter, r *http.Request, p person) {
 	var save dispatcherapi.SaveMemory
-	if !decode(w, r, &save, "the body must be a JSON object with text") {
+	if !decode(w, r, &save, "the body must be a JSON object with text, and base_version if given") {
 		return
 	}
 	if save.Name != "" && save.Name != r.PathValue("name") {
 		writeProblem(w, http.StatusBadRequest, "a change cannot give a memory file a new name")
 		return
 	}
-	d.writeMemory(w, r, p, http.StatusOK, memoryWrite{name: r.PathValue("name"), text: save.Text})
+	d.writeMemory(w, r, p, http.StatusOK, memoryWrite{name: r.PathValue("name"), text: save.Text,
+		opened: save.BaseVersion})
 }
 
 func (d *Dispatcher) deleteMemory(w http.ResponseWriter, r *http.Request, p person) {
@@ -415,6 +429,7 @@ func (d *Dispatcher) writeMemory(w http.ResponseWriter, r *http.Request, p perso
 	}
 	var invalid invalidMemory
 	var wrong problem
+	var changed changedSinceOpened
 	switch {
 	case errors.Is(err, errNoSettings):
 		writeProblem(w, http.StatusUnprocessableEntity, noSettings(project.slug))
@@ -423,6 +438,8 @@ func (d *Dispatcher) writeMemory(w http.ResponseWriter, r *http.Request, p perso
 	case errors.Is(err, errMemoryExists):
 		writeProblem(w, http.StatusConflict, "the Factory memory of "+project.slug+" has a file "+write.name+
 			": change it instead")
+	case errors.As(err, &changed):
+		writeProblem(w, http.StatusConflict, changed.Error())
 	case errors.Is(err, errNotFound):
 		writeProblem(w, http.StatusNotFound, noMemory(project.slug, write.name))
 	case errors.As(err, &wrong):

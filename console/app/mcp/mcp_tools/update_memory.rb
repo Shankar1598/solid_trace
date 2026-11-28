@@ -21,7 +21,7 @@ module McpTools
     argument :text, MemoryTool::TEXT, required: true
 
     def run
-      memory_answer(dispatcher_answer(:put, memory_path(file_name), body: { text: arguments[:text].to_s }))
+      memory_answer(dispatcher_answer { |memory| memory.update(project.slug, file_name, text: arguments[:text].to_s) })
     end
   end
 end

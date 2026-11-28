@@ -539,6 +539,20 @@ class RunPageTest < ActionDispatch::IntegrationTest
     assert_equal "done", view.dig("run", "state")
   end
 
+  test "the Memory list says why when the Dispatcher refuses the Run with a status other than 404" do
+    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    stub_run
+    stub_evidence("evidence/report.md", "Fixed.", "text/markdown")
+    sign_in_as(@member)
+
+    { 403 => "the person is not a member of acme", 500 => "database is locked" }.each do |status, error|
+      stub_request(:get, "#{DISPATCHER}/api/v1/runs/run_1")
+        .to_return(status: status, headers: { "Content-Type" => "application/json" }, body: { error: error }.to_json)
+
+      assert_equal({ "versions" => [], "error" => error.upcase_first }, page["memory"])
+    end
+  end
+
   test "a member who is not in the Organization gets 404 for the page, the Evidence and the stop" do
     InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
     sign_in_as(create(:user))
