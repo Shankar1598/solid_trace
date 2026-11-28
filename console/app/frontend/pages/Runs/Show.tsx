@@ -21,6 +21,7 @@ import {
   type RunRow,
   type RunTakeOver,
 } from '@/lib/runs'
+import { changeText, type MemoryVersion } from '@/lib/factoryMemory'
 
 interface RunProps {
   event_store: { available: boolean; error?: string }
@@ -35,6 +36,8 @@ interface RunProps {
   commands: { message: string; take_over: string; stop: string }
   list_path: string
   stop: { can: boolean; path: string; sent_state: string | null }
+  /** The versions of the Factory memory that the Run wrote, oldest first; only while the Factory is on. */
+  memory?: { versions: (MemoryVersion & { path: string })[]; error: string | null }
 }
 
 function when(time: string | null): string {
@@ -86,11 +89,50 @@ export default function RunShow({ run: view }: { run: RunProps }) {
         <Facts view={view} />
         <Executions executions={view.executions} />
         {view.report ? <Report report={view.report} /> : <Section title="Report"><None text="No report yet." /></Section>}
+        {view.memory && <Memory memory={view.memory} />}
         <Events title="Interventions" events={view.interventions} empty="No person steered this Run." />
         <Events title="Events" events={view.events} empty="No events." />
         <Commands commands={view.commands} />
       </div>}
     </DashboardLayout>
+  )
+}
+
+function Memory({ memory }: { memory: NonNullable<RunProps['memory']> }) {
+  return (
+    <Section title="Memory">
+      {memory.error && (
+        <div role="alert" className="flex items-start gap-2 text-warning">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+          The Dispatcher did not give the Run's Factory memory: {memory.error}
+        </div>
+      )}
+      {!memory.error && memory.versions.length === 0 && <None text="This Run wrote no Factory memory." />}
+      {memory.versions.length > 0 && (
+        <div className="overflow-x-auto border">
+          <Table aria-label="Memory">
+            <TableHeader>
+              <TableRow>
+                <TableHead>File</TableHead>
+                <TableHead>Version</TableHead>
+                <TableHead>Change</TableHead>
+                <TableHead className="max-sm:hidden">Written</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {memory.versions.map(version => (
+                <TableRow key={`${version.project}/${version.name}/${version.version}`} data-memory={version.name}>
+                  <TableCell><Link href={version.path} className="font-mono text-xs underline underline-offset-2">{version.name}</Link></TableCell>
+                  <TableCell className="font-mono text-xs">{version.version}</TableCell>
+                  <TableCell>{changeText(version)}</TableCell>
+                  <TableCell className="font-mono text-xs whitespace-nowrap max-sm:hidden">{when(version.written_at)}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      )}
+    </Section>
   )
 }
 

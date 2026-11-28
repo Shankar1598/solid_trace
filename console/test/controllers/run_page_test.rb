@@ -26,6 +26,9 @@ class RunPageTest < ActionDispatch::IntegrationTest
     @project = AgentSessionsSettings.turn_on(organization: @organization, user: @admin,
       entries: [ "github.com/acme/shop" ], confirmed: "1").project
     travel_to Time.utc(2026, 10, 3, 12, 0, 0)
+    # The Dispatcher's Run, for its Factory memory, while the Factory is on: none unless a test says so.
+    stub_request(:get, "#{DISPATCHER}/api/v1/runs/run_1")
+      .to_return(status: 404, headers: { "Content-Type" => "application/json" }, body: { error: "no Run run_1" }.to_json)
   end
 
   def snapshot(state, reason: "", pr: { "url" => "", "outcome" => "" }, executions: 1)
@@ -497,6 +500,43 @@ class RunPageTest < ActionDispatch::IntegrationTest
     post stop_run_path(org_slug: "acme", id: "run_1")
 
     assert_response :not_found
+  end
+
+  test "the Memory list has each version of the Factory memory that the Run wrote, with a link to that version" do
+    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    stub_run
+    stub_evidence("evidence/report.md", "Fixed.", "text/markdown")
+    writer = { kind: "run", run_id: "run_1", execution_id: "x1" }
+    stub_request(:get, "#{DISPATCHER}/api/v1/runs/run_1").to_return(status: 200, headers: { "Content-Type" => "application/json" },
+      body: { id: "run_1", memory: [
+        { project: "shop", name: "db notes.md", version: 1, hash: "h1", written_at: "2026-10-03T10:20:00Z", writer: writer, base_version: 0 },
+        { project: "shop", name: "old.md", version: 3, deleted: true, hash: "", written_at: "2026-10-03T10:21:00Z", writer: writer, base_version: 2 }
+      ] }.to_json)
+    sign_in_as(@member)
+
+    memory = page["memory"]
+
+    assert_nil memory["error"]
+    assert_equal [ [ "db notes.md", 1, nil ], [ "old.md", 3, true ] ], memory["versions"].map { |v| v.values_at("name", "version", "deleted") }
+    assert_equal [ "/acme/factory_memory/shop/db%20notes.md?version=1", "/acme/factory_memory/shop/old.md?version=3" ],
+      memory["versions"].map { |v| v["path"] }
+  end
+
+  test "the Memory list is empty for a Run that the Dispatcher does not have, says why when the Dispatcher fails, and is not there with the Factory off" do
+    stub_run
+    stub_evidence("evidence/report.md", "Fixed.", "text/markdown")
+    sign_in_as(@member)
+
+    assert_not page.key?("memory")
+
+    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    assert_equal({ "versions" => [], "error" => nil }, page["memory"])
+
+    stub_request(:get, "#{DISPATCHER}/api/v1/runs/run_1").to_timeout
+    view = page
+    assert_equal [], view.dig("memory", "versions")
+    assert_match "did not answer in time", view.dig("memory", "error")
+    assert_equal "done", view.dig("run", "state")
   end
 
   test "a member who is not in the Organization gets 404 for the page, the Evidence and the stop" do

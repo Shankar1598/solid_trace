@@ -35,6 +35,7 @@ class RunsController < ApplicationController
     props[:list_path] = runs_path(org_slug: slug)
     props[:stop] = { can: Dispatcher.on? && view.stoppable?, path: stop_run_path(org_slug: slug, id: params[:id]),
                      sent_state: flash[:run_state].presence }
+    props[:memory] = memory(params[:id]) if Dispatcher.on?
     render inertia: "Runs/Show", props: { run: props }
   end
 
@@ -76,6 +77,24 @@ class RunsController < ApplicationController
   end
 
   private
+
+  # The versions of the Factory memory that the Run wrote, oldest first,
+  # each with the path of its version on its file's page, from the
+  # Dispatcher's Run. A Run that the Dispatcher does not have wrote none.
+  # The Dispatcher not answering does not fail the page: error says why.
+  def memory(id)
+    answer = Dispatcher.new(user: current_user, organization: @current_org)
+      .request(:get, "/api/v1/runs/#{ERB::Util.url_encode(id)}")
+    versions = Array(answer.is_a?(Hash) ? answer["memory"] : nil).map do |version|
+      version.merge("path" => factory_memory_file_path(org_slug: @current_org.slug, project: version["project"],
+        name: version["name"], version: version["version"]))
+    end
+    { versions: versions, error: nil }
+  rescue Dispatcher::Refused => e
+    { versions: [], error: e.status == 404 ? nil : e.message }
+  rescue Dispatcher::Unavailable => e
+    { versions: [], error: e.message }
+  end
 
   # The URL's range, or the default one when it names none that can be read.
   def range
