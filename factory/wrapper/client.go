@@ -32,8 +32,9 @@ type answer struct {
 	body    []byte
 }
 
-// maxAnswer is the largest answer that a call reads, but the memory
-// download (maxMemoryAnswer).
+// maxAnswer is the largest answer that a call reads. The two memory calls,
+// the download (memory) and the save (saveMemory), read at most
+// maxMemoryAnswer.
 const maxAnswer = 8 << 20
 
 func (c *client) call(ctx context.Context, verb string, body any) (answer, error) {
@@ -130,7 +131,8 @@ func (c *client) callAgain(ctx context.Context, verb string, body any, tries int
 	return c.callAgainWithin(ctx, verb, body, tries, maxAnswer)
 }
 
-// callAgainWithin is callAgain, with at most limit bytes of the answer.
+// callAgainWithin is callAgain, and reads at most limit bytes of each
+// answer.
 func (c *client) callAgainWithin(ctx context.Context, verb string, body any, tries int, limit int64) (answer, error) {
 	var last error
 	for try := 0; try < tries; try++ {

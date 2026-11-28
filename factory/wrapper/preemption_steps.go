@@ -202,8 +202,14 @@ func (e *execution) halt(ctx context.Context, reason string) {
 	e.endProcedure(ctx)
 }
 
-// endPreempted is step 4: the end call, with what was saved.
+// endPreempted is step 4: the save of the Factory memory, then the end
+// call, with what was saved. The memory save comes after the last upload,
+// so that a slow Dispatcher does not take the transcript's time, and
+// before the end call, after which the Dispatcher refuses it.
 func (e *execution) endPreempted(ctx context.Context, p dispatcherapi.Preemption) {
+	saving, cancel := context.WithTimeout(ctx, memorySaveLimit)
+	e.memory.save(saving)
+	cancel()
 	if len(p.Skipped) > maxSkipped {
 		p.Problems = append(p.Problems, fmt.Sprintf("the save left out %d more files", len(p.Skipped)-maxSkipped))
 		p.Skipped = p.Skipped[:maxSkipped]

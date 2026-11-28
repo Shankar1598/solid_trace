@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/solidtrace/cli/dispatcherapi"
 	"github.com/solidtrace/factory/internal/factorytest"
@@ -89,10 +90,13 @@ func memoryText(t *testing.T, p *factorytest.Person, name string) string {
 
 // Each end that is not the usual one saves the memory before its end
 // call: after the end call, the Dispatcher refuses the memory calls of
-// the Execution.
+// the Execution. The agent writes the file after the stop or the
+// preemption starts, and the wrappers make no upload pass during the
+// Execution, so only the last pass can save the file.
 func TestAStopAndAPreemptionSaveTheMemoryBeforeTheEndCall(t *testing.T) {
 	t.Run("stop", func(t *testing.T) {
 		env, ana := newEnv(t)
+		env.Runner.UploadsEvery(time.Hour)
 		here, reached := marker(t)
 		// The agent writes the file after the stop's interrupt: only the
 		// last save sends it.
@@ -111,8 +115,10 @@ func TestAStopAndAPreemptionSaveTheMemoryBeforeTheEndCall(t *testing.T) {
 	})
 	t.Run("preemption", func(t *testing.T) {
 		env, ana := newEnv(t)
+		env.Runner.UploadsEvery(time.Hour)
 		step, working := ready(t)
-		env.Runner.Agent(takeTask, initLine(t), saveMemoryStep("db.md", dbMemory), step, reply, awaitInterrupt,
+		// The agent writes the file after the halt's interrupt.
+		env.Runner.Agent(takeTask, initLine(t), step, reply, awaitInterrupt, saveMemoryStep("db.md", dbMemory),
 			interruptLine, errorResult, exitWhenStdinCloses)
 		id := start(t, env, ana, "Fix the cart")
 		working()
@@ -125,6 +131,31 @@ func TestAStopAndAPreemptionSaveTheMemoryBeforeTheEndCall(t *testing.T) {
 			t.Errorf("after the preemption, db.md is %q", got)
 		}
 	})
+}
+
+// As root, the wrapper restores the memory folder and its files for the
+// run user: the agent owns them, and its change of a restored file is
+// saved.
+func TestTheRunUserOwnsTheRestoredMemoryAndChangesIt(t *testing.T) {
+	needsRoot(t)
+	env, ana := newEnv(t)
+	if got := ana.API("POST", "/api/v1/projects/shop/memory", map[string]string{"name": "db.md",
+		"text": dbMemory}); got.Status != 201 {
+		t.Fatalf("a person's new memory file: %d %s", got.Status, got.Body)
+	}
+	env.Runner.Agent(takeTask, initLine(t),
+		shell(`cd "$`+fakeharness.EnvMemoryDir+`" && stat -c 'owner %u' . db.md MEMORY.md >&2 && printf 'changed' > db.md`),
+		reportStep("--outcome", "done", "--summary", "Changed"), reply, result, waitForEnd)
+	id := start(t, env, ana, "Fix the cart")
+	x := onlyExecution(t, waitFor(t, env, ana, id, dispatcherapi.StateDone))
+
+	out := env.Runner.Fake.Output(x.ID)
+	if want := strings.Repeat("owner "+env.Runner.RunUser().Uid+"\n", 3); !strings.Contains(out, want) {
+		t.Errorf("the memory folder, db.md and MEMORY.md are not the run user's (want %q):\n%s", want, out)
+	}
+	if got := memoryText(t, ana, "db.md"); got != "changed" {
+		t.Errorf("after the agent's change, db.md is %q", got)
+	}
 }
 
 // A take-over gets the memory folder in its settings, and the Project's

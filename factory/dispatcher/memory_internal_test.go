@@ -637,10 +637,10 @@ func TestTheSaveCallBody(t *testing.T) {
 	over := append([]byte(`{"files":[{"name":"a.md","base_version":0,"text":"`),
 		bytes.Repeat([]byte("x"), dispatcherapi.MaxMemorySave)...)
 	over = append(over, `"}]}`...)
-	tooMany, _ := json.Marshal(dispatcherapi.MemorySave{Files: make([]dispatcherapi.MemoryChange, 2*dispatcherapi.MaxMemoryFiles+1)})
+	tooMany, _ := json.Marshal(dispatcherapi.MemorySave{Files: make([]dispatcherapi.MemoryChange, dispatcherapi.MaxMemoryChanges+1)})
 	for name, body := range map[string][]byte{
 		"a body over the limit":    over,
-		"401 changes":              tooMany,
+		"too many changes":         tooMany,
 		"JSON that does not parse": []byte(`{"files":[`),
 		"an unknown field":         []byte(`{"files":[],"extra":1}`),
 	} {

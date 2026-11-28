@@ -1094,15 +1094,29 @@ const (
 	// in M2's probe), so a longer index hides its last files from the Run.
 	MaxMemoryIndex = 24000
 	// MaxMemorySave is the largest body of the wrapper's save call: each
-	// file at its limit with JSON escapes, and the deletes. The wrapper
-	// sends a larger save in more calls.
-	MaxMemorySave = MaxMemoryFiles*(2*MaxMemoryFileSize) + 1<<20
+	// file at its limit as JSON writes usual text (jsonEscapeUsual), and
+	// 1 MB for the names, the base versions and the deletes. The wrapper
+	// sends a larger save in more calls. One change at the most escapes
+	// (JSONEscapeMost × MaxMemoryFileSize) is much smaller, so each change
+	// goes in a call.
+	MaxMemorySave = MaxMemoryFiles*(jsonEscapeUsual*MaxMemoryFileSize) + 1<<20
 	// MaxMemoryChanges is the most changes of one save call.
 	MaxMemoryChanges = 2 * MaxMemoryFiles
 	// MemoryIndex is the index that the Dispatcher makes from the memory
 	// files at each read. Nobody writes it.
 	MemoryIndex = "MEMORY.md"
 )
+
+// JSONEscapeMost is the most bytes that Go's encoding/json writes for one
+// byte of UTF-8 text: it writes < > & and most control characters as 6
+// bytes (\u003c).
+const JSONEscapeMost = 6
+
+// jsonEscapeUsual is the most bytes that Go's encoding/json writes for one
+// byte of text with no < > & and no control characters other than \n \r
+// \t: " \ and those three are 2 bytes (\"), and U+2028 and U+2029 are 6
+// bytes for 3.
+const jsonEscapeUsual = 2
 
 // The kinds of a MemoryWriter.
 const (

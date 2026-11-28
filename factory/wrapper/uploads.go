@@ -54,7 +54,7 @@ type uploads struct {
 	every      time.Duration
 	log        io.Writer
 	capturer   *capture.Capturer
-	// memory is the Factory memory, which each pass saves.
+	// memory is the Factory memory, which each pass saves (nil for none).
 	memory *memorySync
 
 	mu sync.Mutex
@@ -228,10 +228,11 @@ func (u *uploads) close() {
 // during the Execution, sends the last bytes of each file, and gives how
 // many bytes of the current Agent session's transcript SolidTrace has.
 // It fails when SolidTrace has less of the transcript than the disk, or
-// does not have an evidence/ file as it is on disk.
+// does not have an evidence/ file as it is on disk. It does not save the
+// Factory memory: the end step does (endPreempted).
 func (u *uploads) last(ctx context.Context) (*uint64, error) {
 	u.stopLoop()
-	u.pass(ctx, true)
+	u.uploadSessions(ctx, true)
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -329,13 +330,19 @@ func (r ctxReader) Read(p []byte) (int, error) {
 	return r.r.Read(p)
 }
 
-// pass is one save of the Factory memory, and one upload of each of the
-// Run's Agent sessions on disk. An Agent session id that the Run does not
-// have (a /clear) is added first. final sends each file that is not
-// .jsonl at once. Before prepare there is no project directory, so there
-// is nothing to send.
+// pass is one upload of the Agent sessions, then one save of the Factory
+// memory. The save comes second, so that a slow Dispatcher does not take
+// the time of the uploads.
 func (u *uploads) pass(ctx context.Context, final bool) {
+	u.uploadSessions(ctx, final)
 	u.memory.save(ctx)
+}
+
+// uploadSessions is one upload of each of the Run's Agent sessions on
+// disk. An Agent session id that the Run does not have (a /clear) is
+// added first. final sends each file that is not .jsonl at once. Before
+// prepare there is no project directory, so there is nothing to send.
+func (u *uploads) uploadSessions(ctx context.Context, final bool) {
 	dir := u.root()
 	if dir == nil {
 		return

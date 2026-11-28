@@ -289,26 +289,26 @@ const EnvMemoryDir = "FAKE_HARNESS_MEMORY_DIR"
 // the auto memory folder of the --settings.
 func (h *harness) stepEnv() []string {
 	env := os.Environ()
-	if dir := h.settings().AutoMemoryDirectory; dir != "" {
-		env = append(env, EnvMemoryDir+"="+dir)
+	var settings struct {
+		AutoMemoryDirectory string `json:"autoMemoryDirectory"`
+	}
+	if h.readSettings(&settings) == nil && settings.AutoMemoryDirectory != "" {
+		env = append(env, EnvMemoryDir+"="+settings.AutoMemoryDirectory)
 	}
 	return env
 }
 
-// settings is the auto memory folder of the --settings: a file, or the
-// JSON text. runStopHooks reads the hooks.
-func (h *harness) settings() (s struct {
-	AutoMemoryDirectory string `json:"autoMemoryDirectory"`
-}) {
+// readSettings decodes the --settings into v: a file, or the JSON text.
+// With no --settings, it leaves v as it is.
+func (h *harness) readSettings(v any) error {
 	if h.flags.settings == "" {
-		return s
+		return nil
 	}
 	b, err := os.ReadFile(h.flags.settings)
 	if err != nil {
 		b = []byte(h.flags.settings) // --settings can be the JSON text
 	}
-	_ = json.Unmarshal(b, &s)
-	return s
+	return json.Unmarshal(b, v)
 }
 
 // openTranscript makes the transcript directory, as Claude Code does:
@@ -527,10 +527,6 @@ func (h *harness) runStopHooks(active bool, stderr io.Writer) (reason string, re
 	if h.flags.settings == "" {
 		return "", false
 	}
-	b, err := os.ReadFile(h.flags.settings)
-	if err != nil {
-		b = []byte(h.flags.settings) // --settings can be the JSON text
-	}
 	var settings struct {
 		Hooks struct {
 			Stop []struct {
@@ -541,7 +537,7 @@ func (h *harness) runStopHooks(active bool, stderr io.Writer) (reason string, re
 			} `json:"Stop"`
 		} `json:"hooks"`
 	}
-	if err := json.Unmarshal(b, &settings); err != nil {
+	if err := h.readSettings(&settings); err != nil {
 		fmt.Fprintln(stderr, "fake harness: the --settings are not JSON:", err)
 		return "", false
 	}

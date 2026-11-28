@@ -28,11 +28,10 @@ import (
 // image's one sudoers rule), through ssh on a VM, or docker exec on the
 // local factory stack.
 //
-// In the interactive form there is no stream: the Stop hook is not
-// installed (it never refuses during a take-over; the settings file has
-// only the memory folder), the idle limit does
-// not apply (no output event comes; only the total limit counts), and
-// AskUserQuestion stays, because a person is there. A report through the
+// In the interactive form there is no stream: the harness's settings have
+// no Stop hook (the hook never refuses during a take-over), the idle limit
+// does not apply (no output event comes; only the total limit counts),
+// and AskUserQuestion stays, because a person is there. A report through the
 // agent's socket still works: the end of the interactive Agent session
 // ends the Execution, and the Dispatcher sets the Run's state from the
 // report.
@@ -116,12 +115,11 @@ func (e *execution) setupTakeOver(ctx context.Context, environ []string) error {
 }
 
 // interactiveArgs is the command line of the interactive form: the same
-// Agent session, in bypass mode, with the settings of the memory folder
-// and no Stop hook, with AskUserQuestion, and with SolidTrace's MCP server
-// for an Issue or a Monitor Run. With no
-// transcript of the Agent session on the machine (no Execution before
-// started its harness), the session starts with its id and the Run's
-// task as its first message.
+// Agent session, in bypass mode, with the harness's settings (no Stop
+// hook), with AskUserQuestion, and with SolidTrace's MCP server for an
+// Issue or a Monitor Run. With no transcript of the Agent session on the
+// machine (no Execution before started its harness), the session starts
+// with its id and the Run's task as its first message.
 func (e *execution) interactiveArgs() []string {
 	args := []string{"--permission-mode", "bypassPermissions", "--settings", e.cfg.harnessSettings()}
 	if e.task.MCP != nil {

@@ -188,13 +188,13 @@ func StopHook(stdin io.Reader, stdout, stderr io.Writer, getenv func(string) str
 	return 0
 }
 
-// installStopHook writes the harness's settings with the Stop hook and the
-// memory folder, and a new run state file. Both are outside the checkout, in the Execution's
-// directory (root's). The hook runs as the run user: it reads the
-// settings (0440) and changes the run state file (0660), both root's in
-// the run user's group. The run user cannot put another file in their
-// place. The run state is not a secret, and the hook is the agent's own
-// guard, so a change of it by the agent gives it nothing.
+// installStopHook writes the harness's settings (writeSettings) with the
+// Stop hook, and a new run state file. Both are outside the checkout, in
+// the Execution's directory (root's). The hook runs as the run user: it
+// reads the settings (0440) and changes the run state file (0660), both
+// root's in the run user's group. The run user cannot put another file in
+// their place. The run state is not a secret, and the hook is the agent's
+// own guard, so a change of it by the agent gives it nothing.
 func (e *execution) installStopHook() error {
 	program, err := ownProgram()
 	if err != nil {
