@@ -21,8 +21,8 @@ import (
 // index.
 
 // maxMemoryBody is the largest body of the wrapper's save call: each
-// file at its limit, with JSON escapes.
-const maxMemoryBody = 2*dispatcherapi.MaxMemoryFiles*(2*dispatcherapi.MaxMemoryFileSize) + maxBody
+// file at its limit with JSON escapes, and the deletes.
+const maxMemoryBody = dispatcherapi.MaxMemoryFiles*(2*dispatcherapi.MaxMemoryFileSize) + maxBody
 
 // memoryOp is the kind of a write.
 type memoryOp int
