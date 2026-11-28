@@ -23,7 +23,9 @@ class RunsController < ApplicationController
   # The Run page: one Run of the Agent Project from its run events. 404
   # when the Organization has no Agent Project or EventStore has no event
   # of the Run. After a stop, the state that the Dispatcher answered shows
-  # until the stop event comes from EventStore.
+  # until the stop event comes from EventStore. The Factory memory that the
+  # Run wrote (run_memory) loads after the page shows, so a slow Dispatcher
+  # does not hold the page.
   def show
     view = RunView.new(organization: @current_org, id: params[:id])
     raise ActiveRecord::RecordNotFound unless view.found?
@@ -35,7 +37,8 @@ class RunsController < ApplicationController
     props[:list_path] = runs_path(org_slug: slug)
     props[:stop] = { can: Dispatcher.on? && view.stoppable?, path: stop_run_path(org_slug: slug, id: params[:id]),
                      sent_state: flash[:run_state].presence }
-    render inertia: "Runs/Show", props: { run: props }
+    render inertia: "Runs/Show", props: { run: props,
+                                          run_memory: Dispatcher.on? ? InertiaRails.defer { memory(params[:id]) } : nil }
   end
 
   # One Evidence file that a report of the Run names, from its Agent
@@ -76,6 +79,18 @@ class RunsController < ApplicationController
   end
 
   private
+
+  # The versions of the Factory memory that the Run wrote, oldest first,
+  # each with the path of its version on its file's page. The Dispatcher
+  # not answering does not fail the page: error says why.
+  def memory(id)
+    result = FactoryMemory::Result.of { FactoryMemory.new(user: current_user, organization: @current_org).run_versions(id) }
+    versions = Array(result.answer).map do |version|
+      version.merge("path" => factory_memory_file_path(org_slug: @current_org.slug, project: version["project"],
+        name: version["name"], version: version["version"]))
+    end
+    { versions: versions, error: result.error }
+  end
 
   # The URL's range, or the default one when it names none that can be read.
   def range

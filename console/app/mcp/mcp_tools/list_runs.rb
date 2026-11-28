@@ -52,7 +52,7 @@ module McpTools
     def factory_project
       return if arguments[:project].blank?
 
-      @factory_project ||= organization.projects.where(agent: false).find_by(slug: arguments[:project].to_s) ||
+      @factory_project ||= organization.factory_projects.find_by(slug: arguments[:project].to_s) ||
         raise(ToolError, "No Project #{arguments[:project]} in #{organization.slug}. list_projects lists them.")
     end
   end

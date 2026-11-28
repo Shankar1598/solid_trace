@@ -1,6 +1,7 @@
 package factorytest
 
 import (
+	"cmp"
 	"context"
 	"crypto"
 	"crypto/rand"
@@ -182,13 +183,15 @@ type Runner struct {
 	executions []string
 	// kinds are the machine kinds that the Dispatcher asked for, by
 	// Execution.
-	kinds     map[string]string
-	harness   string
-	runUser   *user.User
-	broken    bool
-	noDocker  bool
-	pathFirst string
-	before    func(execution string)
+	kinds    map[string]string
+	harness  string
+	runUser  *user.User
+	broken   bool
+	noDocker bool
+	// uploadEvery is the wrappers' upload interval (0: UploadEvery).
+	uploadEvery time.Duration
+	pathFirst   string
+	before      func(execution string)
 	// held is true while the Runner has no machine (HoldMachines), and
 	// waiting are the wrappers that wait for one.
 	held    bool
@@ -319,6 +322,15 @@ func (r *Runner) NoDocker() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.noDocker = true
+}
+
+// UploadsEvery makes d the upload interval of the next Executions'
+// wrappers. A test that must see what only the last upload pass sends
+// gives a d that no Execution reaches.
+func (r *Runner) UploadsEvery(d time.Duration) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.uploadEvery = d
 }
 
 // Harness is the scripted harness program (Claude Code's place).
@@ -471,6 +483,7 @@ func (r *Runner) Dispatch(ctx context.Context, x dispatcher.RunnerExecution) (st
 	if r.noDocker {
 		docker = filepath.Join(r.dir, "no-docker", dockerName)
 	}
+	uploadEvery := cmp.Or(r.uploadEvery, UploadEvery)
 	r.mu.Unlock()
 	if program == "" {
 		program = r.Harness()
@@ -503,7 +516,7 @@ func (r *Runner) Dispatch(ctx context.Context, x dispatcher.RunnerExecution) (st
 		"PATH=" + path,
 		// The agent's solidtrace has no sign-in of a person.
 		"SOLIDTRACE_CONFIG_DIR=" + filepath.Join(r.dir, "agent-config"),
-		wrapper.EnvUploadEvery + "=" + UploadEvery.String(),
+		wrapper.EnvUploadEvery + "=" + uploadEvery.String(),
 		// Each Execution is on a machine of its own, with GCE's Machine
 		// notice.
 		wrapper.EnvMachineNotice + "=gce",

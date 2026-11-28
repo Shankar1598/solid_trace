@@ -54,6 +54,8 @@ type uploads struct {
 	every      time.Duration
 	log        io.Writer
 	capturer   *capture.Capturer
+	// memory is the Factory memory, which each pass saves (nil for none).
+	memory *memorySync
 
 	mu sync.Mutex
 	// dir is projectDir, open from before the run user's first process.
@@ -69,9 +71,9 @@ type uploads struct {
 	stopOnce sync.Once
 }
 
-func newUploads(cfg config, c *client, task dispatcherapi.Task, log io.Writer) *uploads {
+func newUploads(cfg config, c *client, task dispatcherapi.Task, log io.Writer, memory *memorySync) *uploads {
 	u := &uploads{client: c, task: task, projectDir: cfg.projectDir(), every: cfg.uploadEvery, log: log,
-		token: task.Uploads, refused: map[string]bool{}}
+		token: task.Uploads, refused: map[string]bool{}, memory: memory}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.Proxy = http.ProxyFromEnvironment
 	u.capturer = &capture.Capturer{
@@ -187,7 +189,7 @@ func (u *uploads) start() {
 			case <-ctx.Done():
 				return
 			case <-tick.C:
-				u.pass(ctx, false)
+				u.pass(ctx)
 			}
 		}
 	}()
@@ -205,12 +207,17 @@ func (u *uploads) stopLoop() {
 }
 
 // finish stops the uploads during the Execution and sends the last bytes
-// of each file, within finalWait or until ctx ends.
+// of each file, within finalWait, then saves the Factory memory, within
+// endMemoryWait. Each step stops when ctx ends. The save has its own time,
+// so a slow upload does not take it.
 func (u *uploads) finish(ctx context.Context) {
 	u.stopLoop()
-	ctx, cancel := context.WithTimeout(ctx, finalWait)
+	uploading, cancel := context.WithTimeout(ctx, finalWait)
+	u.uploadSessions(uploading, true)
+	cancel()
+	saving, cancel := context.WithTimeout(ctx, endMemoryWait)
 	defer cancel()
-	u.pass(ctx, true)
+	u.memory.save(saving, memoryTries)
 }
 
 // close closes the project directory. It comes after the last upload of
@@ -226,10 +233,11 @@ func (u *uploads) close() {
 // during the Execution, sends the last bytes of each file, and gives how
 // many bytes of the current Agent session's transcript SolidTrace has.
 // It fails when SolidTrace has less of the transcript than the disk, or
-// does not have an evidence/ file as it is on disk.
+// does not have an evidence/ file as it is on disk. It does not save the
+// Factory memory: the end step does (endPreempted).
 func (u *uploads) last(ctx context.Context) (*uint64, error) {
 	u.stopLoop()
-	u.pass(ctx, true)
+	u.uploadSessions(ctx, true)
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -327,11 +335,22 @@ func (r ctxReader) Read(p []byte) (int, error) {
 	return r.r.Read(p)
 }
 
-// pass is one upload of each of the Run's Agent sessions on disk. An
-// Agent session id that the Run does not have (a /clear) is added first.
-// final sends each file that is not .jsonl at once. Before prepare there
-// is no project directory, so there is nothing to send.
-func (u *uploads) pass(ctx context.Context, final bool) {
+// pass is one upload of the Agent sessions during the Execution, then one
+// save of the Factory memory with one try, within passMemoryWait. The
+// save comes second and is short, so that a slow Dispatcher does not take
+// the time of the uploads.
+func (u *uploads) pass(ctx context.Context) {
+	u.uploadSessions(ctx, false)
+	saving, cancel := context.WithTimeout(ctx, passMemoryWait)
+	defer cancel()
+	u.memory.save(saving, 1)
+}
+
+// uploadSessions is one upload of each of the Run's Agent sessions on
+// disk. An Agent session id that the Run does not have (a /clear) is
+// added first. final sends each file that is not .jsonl at once. Before
+// prepare there is no project directory, so there is nothing to send.
+func (u *uploads) uploadSessions(ctx context.Context, final bool) {
 	dir := u.root()
 	if dir == nil {
 		return

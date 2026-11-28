@@ -59,6 +59,13 @@ describe('the sidebar entry of a page', () => {
     expect(orgSwitchUrl('/acme/runs?project=shop', 'meta')).toBe('/meta/runs')
   })
 
+  it('is Factory memory for the list, its filter and each file', () => {
+    expect(navSection('/acme/factory_memory')).toBe('factory_memory')
+    expect(navSection('/acme/factory_memory?project=shop')).toBe('factory_memory')
+    expect(navSection('/acme/factory_memory/shop/db%20notes.md?version=2')).toBe('factory_memory')
+    expect(orgSwitchUrl('/acme/factory_memory/shop/db.md', 'meta')).toBe('/meta/factory_memory')
+  })
+
   it('is Projects for the list, a new Project and a Project\'s page', () => {
     expect(navSection('/acme/projects')).toBe('projects')
     expect(navSection('/acme/projects/new')).toBe('projects')
@@ -147,6 +154,14 @@ describe('the sidebar entries', () => {
     expect(labels(true)).not.toContain('Agent sessions')
     expect(labels(true)).not.toContain('Review records')
     expect(labels(true)).not.toContain('Evidence files')
+  })
+
+  it('have no Factory memory entry with the Factory off, and have it after Evidence files with the Factory on', () => {
+    expect(codingAgents().children.map(c => c.label)).not.toContain('Factory memory')
+    const on = sidebarItems('acme', true).find((e): e is SidebarGroup => 'children' in e)!
+    expect(on.children.map(c => c.label)).toEqual(['Agent sessions', 'Review records', 'Evidence files', 'Factory memory'])
+    expect(on.children[3]).toEqual({ section: 'factory_memory', label: 'Factory memory', href: '/acme/factory_memory' })
+    expect(labels(true)).not.toContain('Factory memory')
   })
 
   it('light the group\'s child of each of its pages', () => {

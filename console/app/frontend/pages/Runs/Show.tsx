@@ -1,4 +1,4 @@
-import { Link, router } from '@inertiajs/react'
+import { Deferred, Link, router } from '@inertiajs/react'
 import { format } from 'date-fns'
 import { AlertTriangle, Square } from 'lucide-react'
 import DashboardLayout from '@/components/layouts/DashboardLayout'
@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { WarningNotice } from '@/components/WarningNotice'
 import {
   actorText,
   checkText,
@@ -21,6 +22,7 @@ import {
   type RunRow,
   type RunTakeOver,
 } from '@/lib/runs'
+import { runChange, type MemoryVersion, type WithPath } from '@/lib/factoryMemory'
 
 interface RunProps {
   event_store: { available: boolean; error?: string }
@@ -37,6 +39,12 @@ interface RunProps {
   stop: { can: boolean; path: string; sent_state: string | null }
 }
 
+/** The versions of the Factory memory that the Run wrote, oldest first. */
+interface RunMemory {
+  versions: WithPath<MemoryVersion>[]
+  error: string | null
+}
+
 function when(time: string | null): string {
   return time ? format(new Date(time), 'MMM d, HH:mm:ss') : '-'
 }
@@ -50,7 +58,11 @@ function None({ text = 'None' }: { text?: string }) {
  * and interventions, the last report with its checks and Evidence, its
  * Agent sessions, the CLI commands and the Stop button.
  */
-export default function RunShow({ run: view }: { run: RunProps }) {
+export default function RunShow({ run: view, run_memory }: {
+  run: RunProps
+  /** Loads after the page shows; null while the Factory is off. */
+  run_memory?: RunMemory | null
+}) {
   const run = view.run
   return (
     <DashboardLayout>
@@ -86,11 +98,47 @@ export default function RunShow({ run: view }: { run: RunProps }) {
         <Facts view={view} />
         <Executions executions={view.executions} />
         {view.report ? <Report report={view.report} /> : <Section title="Report"><None text="No report yet." /></Section>}
+        <Deferred data="run_memory" fallback={<Section title="Memory"><None text="Loading the Factory memory…" /></Section>}>
+          {run_memory ? <Memory memory={run_memory} /> : <></>}
+        </Deferred>
         <Events title="Interventions" events={view.interventions} empty="No person steered this Run." />
         <Events title="Events" events={view.events} empty="No events." />
         <Commands commands={view.commands} />
       </div>}
     </DashboardLayout>
+  )
+}
+
+function Memory({ memory }: { memory: RunMemory }) {
+  return (
+    <Section title="Memory">
+      {memory.error && <WarningNotice notice="dispatcher-error">The Dispatcher did not give the Run's Factory memory: {memory.error}</WarningNotice>}
+      {!memory.error && memory.versions.length === 0 && <None text="This Run wrote no Factory memory." />}
+      {memory.versions.length > 0 && (
+        <div className="overflow-x-auto border">
+          <Table aria-label="Memory">
+            <TableHeader>
+              <TableRow>
+                <TableHead>File</TableHead>
+                <TableHead>Version</TableHead>
+                <TableHead>Change</TableHead>
+                <TableHead className="max-sm:hidden">Written</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {memory.versions.map(version => (
+                <TableRow key={`${version.project}/${version.name}/${version.version}`} data-memory={version.name}>
+                  <TableCell><Link href={version.path} className="font-mono text-xs underline underline-offset-2">{version.name}</Link></TableCell>
+                  <TableCell className="font-mono text-xs">{version.version}</TableCell>
+                  <TableCell>{runChange(version)}</TableCell>
+                  <TableCell className="font-mono text-xs whitespace-nowrap max-sm:hidden">{when(version.written_at)}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      )}
+    </Section>
   )
 }
 

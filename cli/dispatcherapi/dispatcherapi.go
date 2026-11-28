@@ -152,6 +152,9 @@ type Run struct {
 	// ClosedAt is when the Run was closed (nil while it is not closed). A
 	// Closed Run cannot continue, and keeps its last State.
 	ClosedAt *time.Time `json:"closed_at,omitempty"`
+	// Memory are the versions of the Factory memory that the Run wrote,
+	// oldest first, with no text. Only the read of one Run gives them.
+	Memory []MemoryVersion `json:"memory,omitempty"`
 	// URL is the Run's page in Console.
 	URL string `json:"url"`
 }
@@ -771,6 +774,10 @@ type ExecutionEnd struct {
 	// that the harness gave, for EndUsageLimit (nil: the harness gave
 	// none).
 	UsageLimitResetsAt *time.Time `json:"usage_limit_resets_at,omitempty"`
+	// Memory are the problems of the Factory memory in the Execution:
+	// each memory file that the wrapper did not save, with the reason, and
+	// a download that failed.
+	Memory []string `json:"memory,omitempty"`
 }
 
 // AccountSwitched is the answer to a switch of a Run's account: the Run,
@@ -1071,6 +1078,211 @@ type UpdateSchedule struct {
 // Schedules is the answer of a list of schedules, by Project and name.
 type Schedules struct {
 	Schedules []Schedule `json:"schedules"`
+}
+
+// The limits of a Project's Factory memory. A memory file has a plain
+// name that ends in .md and is not MemoryIndex.
+const (
+	MaxMemoryFiles    = 200
+	MaxMemoryFileSize = 64 << 10
+	// MaxMemoryName is short, so that each file's line of the made
+	// MemoryIndex has its full link and some of its description in
+	// MaxMemoryIndex/MaxMemoryFiles bytes.
+	MaxMemoryName = 64
+	// MaxMemoryIndex is the largest made MemoryIndex. Claude Code loads
+	// only about the first 24.4 KB of MEMORY.md (measured with 200 files),
+	// so a longer index hides its last files from the Run.
+	MaxMemoryIndex = 24000
+	// MaxMemorySave is the largest body of the wrapper's save call: each
+	// file at its limit as JSON writes usual text (jsonEscapeUsual), and
+	// 1 MB for the names, the base versions and the deletes. The wrapper
+	// sends a larger save in more calls. One change at the most escapes
+	// (JSONEscapeMost × MaxMemoryFileSize) is much smaller, so each change
+	// goes in a call.
+	MaxMemorySave = MaxMemoryFiles*(jsonEscapeUsual*MaxMemoryFileSize) + 1<<20
+	// MaxMemoryChanges is the most changes of one save call.
+	MaxMemoryChanges = 2 * MaxMemoryFiles
+	// MaxRunMemoryVersions is the most versions that one Run writes. It
+	// keeps an agent that rewrites its files at each upload pass from
+	// filling the Dispatcher's disk: a Run writes at most about
+	// MaxRunMemoryVersions × MaxMemoryFileSize (128 MB). A usual Run writes
+	// tens of versions, and 2000 lets a Run rewrite each of 200 files 10
+	// times.
+	MaxRunMemoryVersions = 2000
+	// MaxPersonMemoryVersions is the most versions that one person writes
+	// in one Project in a rolling day (the 24 hours before the write). It
+	// keeps an agent with the person's MCP token that writes in a loop
+	// from filling the Dispatcher's disk: a person writes at most about
+	// MaxPersonMemoryVersions × MaxMemoryFileSize (64 MB) in a Project in
+	// a day. A person who edits in Console writes tens of versions in a
+	// day, and 1000 lets the person's agent rewrite each of 200 files 5
+	// times.
+	MaxPersonMemoryVersions = 1000
+	// MaxMemoryHistory is the most versions that the read of one memory
+	// file gives, newest first: at most MaxMemoryHistory ×
+	// MaxMemoryFileSize (6.4 MB) of text, which the file's page and an MCP
+	// answer can show.
+	MaxMemoryHistory = 100
+	// MemoryIndex is the index that the Dispatcher makes from the memory
+	// files at each read. Nobody writes it.
+	MemoryIndex = "MEMORY.md"
+)
+
+// JSONEscapeMost is the most bytes that Go's encoding/json writes for one
+// byte of UTF-8 text: it writes < > & and most control characters as 6
+// bytes (\u003c).
+const JSONEscapeMost = 6
+
+// jsonEscapeUsual is the most bytes that Go's encoding/json writes for one
+// byte of text with no < > & and no control characters other than \n \r
+// \t: " \ and those three are 2 bytes (\"), and U+2028 and U+2029 are 6
+// bytes for 3.
+const jsonEscapeUsual = 2
+
+// The kinds of a MemoryWriter.
+const (
+	MemoryWriterRun    = "run"
+	MemoryWriterPerson = "person"
+)
+
+// MemoryWriter is who wrote a version of a memory file: an Execution of a
+// Run (Kind MemoryWriterRun), or a person in Console or over MCP (Kind
+// MemoryWriterPerson).
+type MemoryWriter struct {
+	Kind        string  `json:"kind"`
+	RunID       string  `json:"run_id,omitempty"`
+	ExecutionID string  `json:"execution_id,omitempty"`
+	Person      *Person `json:"person,omitempty"`
+}
+
+// MemoryVersion is one version of a memory file. Each change makes a
+// new version. A delete is a version with Deleted and no text. Nothing
+// changes the history.
+type MemoryVersion struct {
+	// Project is the slug that the Factory settings last saw.
+	Project string `json:"project"`
+	Name    string `json:"name"`
+	Version int    `json:"version"`
+	Deleted bool   `json:"deleted,omitempty"`
+	// Text is the file's text (only the read of one memory file gives it).
+	Text string `json:"text,omitempty"`
+	// Hash is the hex SHA-256 of the text ("" for a delete).
+	Hash      string       `json:"hash"`
+	WrittenAt time.Time    `json:"written_at"`
+	Writer    MemoryWriter `json:"writer"`
+	// BaseVersion is the version that the writer started from (0 for a
+	// file that the writer did not have).
+	BaseVersion int `json:"base_version"`
+}
+
+// MemoryFile is the current version of one memory file.
+type MemoryFile struct {
+	// Project is the slug that the Factory settings last saw, and
+	// ProjectID the SolidTrace Project id.
+	Project   string `json:"project"`
+	ProjectID string `json:"project_id"`
+	Name      string `json:"name"`
+	// Description is the description in the file's frontmatter, else the
+	// first line of the file that is not empty.
+	Description string `json:"description"`
+	Version     int    `json:"version"`
+	Hash        string `json:"hash"`
+	// Text is the file's text (the list does not give it).
+	Text string `json:"text,omitempty"`
+	// AddedAt and AddedBy are of the first version after the last delete.
+	AddedAt   time.Time    `json:"added_at"`
+	AddedBy   MemoryWriter `json:"added_by"`
+	ChangedAt time.Time    `json:"changed_at"`
+	ChangedBy MemoryWriter `json:"changed_by"`
+	// TwoWriters is the mark of two writers: a writer changed the file
+	// from a version that was not the current one, and the history keeps
+	// the two versions. A Run's later change keeps the mark. A person's
+	// save clears it.
+	TwoWriters bool `json:"two_writers"`
+}
+
+// MemoryList is the answer of a list of the Factory memory of the
+// Organization's Projects, or of one Project, by Project and name.
+type MemoryList struct {
+	Files []MemoryFile `json:"files"`
+	// Index is the made MemoryIndex of the Project of the filter ("" with
+	// no filter).
+	Index string `json:"index,omitempty"`
+}
+
+// Memory is the answer of the read of one memory file: its current
+// version (nil after a delete), and its newest versions with their text,
+// newest first, at most MaxMemoryHistory.
+type Memory struct {
+	Current *MemoryFile     `json:"current"`
+	History []MemoryVersion `json:"history"`
+	// OlderVersions is true when the file has versions that are older
+	// than the versions of History.
+	OlderVersions bool `json:"older_versions,omitempty"`
+}
+
+// SaveMemory is the body of a new memory file (Name and Text), or of a
+// change to a memory file (Text, and BaseVersion if given). A person's
+// change starts from the current version.
+type SaveMemory struct {
+	Name string `json:"name,omitempty"`
+	Text string `json:"text"`
+	// BaseVersion is the version that the person opened, for a change.
+	// When it is not the current version, the Dispatcher refuses the
+	// change with 409, so that the change does not replace a newer
+	// version that the person did not see. Without it, the change
+	// replaces the current version.
+	BaseVersion *int `json:"base_version,omitempty"`
+}
+
+// MemoryDownload is the answer of the wrapper's memory call: the current
+// memory files of the Execution's Project with their text, by name, and
+// the made MemoryIndex.
+type MemoryDownload struct {
+	Files []MemoryFile `json:"files"`
+	Index string       `json:"index"`
+}
+
+// MemoryChange is one change in the wrapper's save call: a new text of
+// the file, or a delete (Delete true and no text). BaseVersion is the
+// version that the wrapper restored or last saved (0 for a new file).
+type MemoryChange struct {
+	Name        string `json:"name"`
+	BaseVersion int    `json:"base_version"`
+	Text        string `json:"text,omitempty"`
+	Delete      bool   `json:"delete,omitempty"`
+}
+
+// MemorySave is the body of the wrapper's save call.
+type MemorySave struct {
+	Files []MemoryChange `json:"files"`
+}
+
+// MemorySaved is the answer of the wrapper's save call: one result for
+// each change, in the same order, and ProjectFiles, the number of current
+// files of the Project after the save. Other writers change that number,
+// so the wrapper takes it from each answer.
+type MemorySaved struct {
+	Files        []MemorySaveResult `json:"files"`
+	ProjectFiles int                `json:"project_files"`
+}
+
+// MemorySaveResult is the result of one change: the version that the
+// change made or found, or Error, which says why the Dispatcher refused
+// the change. A change that is the Execution's last change of the file,
+// from the same base, and a change with the text of the current version,
+// make no new version. Thus a retry after a lost answer gets the same
+// version. A
+// delete from a version that is not the current one is refused, and so
+// is a change of a file that was deleted after its base version.
+type MemorySaveResult struct {
+	Name    string `json:"name"`
+	Version int    `json:"version,omitempty"`
+	Hash    string `json:"hash,omitempty"`
+	Error   string `json:"error,omitempty"`
+	// TryAgain is true when the change can go again with no change: the
+	// Project has MaxMemoryFiles files, and a delete can make room.
+	TryAgain bool `json:"try_again,omitempty"`
 }
 
 // Runs is the answer of a list, newest first.

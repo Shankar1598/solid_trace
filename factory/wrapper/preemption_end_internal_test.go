@@ -81,6 +81,36 @@ func TestTheEndCallAfterThePreemptionNamesAtMostMaxSkippedFiles(t *testing.T) {
 
 // A report on the agent's socket after the preempting marker is refused
 // before the wrapper sends it: the Dispatcher gets no report call.
+// The end call after the preemption comes after the save of the Factory
+// memory, and lists the memory problems.
+func TestTheEndCallAfterThePreemptionSavesTheMemoryAndListsItsProblems(t *testing.T) {
+	e, d := executionWithDispatcher(t, &fakeBoundary{emptyAfter: 1})
+	m, fake, dir, _ := memoryOf(t)
+	e.memory = m
+	if err := m.restore(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	writeMemoryFile(t, filepath.Join(dir, "ok.md"), "ok")
+	writeMemoryFile(t, filepath.Join(dir, "notes.txt"), "not markdown")
+
+	e.endPreempted(context.Background(), dispatcherapi.Preemption{Reason: dispatcherapi.EndPreempted})
+
+	ends := d.got("end")
+	if len(ends) != 1 {
+		t.Fatalf("%d end calls, want 1", len(ends))
+	}
+	var end dispatcherapi.ExecutionEnd
+	if err := json.Unmarshal(ends[0], &end); err != nil {
+		t.Fatalf("the end call %s: %v", ends[0], err)
+	}
+	if want := []string{"notes.txt: not saved: a memory file is a .md file"}; !slices.Equal(end.Memory, want) {
+		t.Errorf("the end call's memory problems are %q, want %q", end.Memory, want)
+	}
+	if got := changeNames(fake.lastSave()); !slices.Equal(got, []string{"ok.md"}) {
+		t.Errorf("the save sent %v, want ok.md", got)
+	}
+}
+
 func TestAReportAfterTheMarkerDoesNotGoToTheDispatcher(t *testing.T) {
 	e, d := executionWithDispatcher(t, &fakeBoundary{emptyAfter: 1})
 	e.setMarker(dispatcherapi.EndPreempted)

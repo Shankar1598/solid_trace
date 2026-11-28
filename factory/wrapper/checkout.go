@@ -91,6 +91,9 @@ func (e *execution) setup(ctx context.Context, environ []string) error {
 	if err := e.uploads.prepare(e.runUser); err != nil {
 		return fmt.Errorf("make the project directory: %w", err)
 	}
+	if err := e.memory.restore(ctx); err != nil {
+		return err
+	}
 	branch := e.task.Branch
 	_, code, err := e.git(ctx, environ, "", "ls-remote", "--exit-code", "--heads", "--", e.task.CloneURL, "refs/heads/"+branch)
 	pushed := err == nil

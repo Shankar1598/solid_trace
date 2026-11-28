@@ -54,7 +54,7 @@ class RunsView
 
     {
       on: true, range: TransactionsView.range_h(range), filters: filters, event_store: event_store,
-      rows: rows, more: answer&.dig("more") || false, projects: projects, states: STATES,
+      rows: rows, more: answer&.dig("more") || false, projects: organization.factory_project_choices, states: STATES,
     }
   end
 
@@ -63,12 +63,6 @@ class RunsView
   # actor, pr, executions, active, closed).
   def rows
     Array(answer&.dig("runs"))
-  end
-
-  # The choices of the Project filter: the Organization's Projects but the
-  # Agent Project.
-  def projects
-    organization.projects.where(agent: false).order(:name).map { |p| { name: p.name, slug: p.slug } }
   end
 
   private

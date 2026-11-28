@@ -124,6 +124,17 @@ module McpTools
         @needs_sql_queries || false
       end
 
+      # A tool listed only while the Factory is on (the Dispatcher URL is
+      # set, Dispatcher.on?), such as list_memories, which reads the
+      # Dispatcher.
+      def needs_factory!
+        @needs_factory = true
+      end
+
+      def needs_factory?
+        @needs_factory || false
+      end
+
       # An argument listed only while SQL queries are on, such as
       # create_monitor's sql. note, which needs the description given before,
       # is added to the tool's description only while they are on.
@@ -176,7 +187,8 @@ module McpTools
 
       # Whether the server lists the tool now.
       def listed?
-        !needs_sql_queries? || InstanceSetting.current.sql_queries_enabled?
+        (!needs_sql_queries? || InstanceSetting.current.sql_queries_enabled?) &&
+          (!needs_factory? || Dispatcher.on?)
       end
 
       private

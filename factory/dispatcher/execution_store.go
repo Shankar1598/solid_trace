@@ -508,6 +508,9 @@ func (s *store) endExecution(id string, end dispatcherapi.ExecutionEnd, at time.
 	if end.ContainerStep != "" {
 		details["execution.container_step"] = end.ContainerStep
 	}
+	if len(end.Memory) > 0 {
+		details["execution.memory"] = end.Memory
+	}
 	if err := recordEvent(tx, at, runID, eventExecutionEnded, details); err != nil {
 		return err
 	}

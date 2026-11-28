@@ -4,6 +4,7 @@ module McpTools
   # One Run, as its Run page shows it (RunDetail).
   class GetRun < Base
     include RunTool
+    include MemoryTool
 
     description <<~TEXT.squish
       Reads one Run of an Organization from its run events in the Agent Project, and links to its Run page.
@@ -14,6 +15,10 @@ module McpTools
       outcome, summary, question, the checks that the factory's tool ran (command, result pass or fail,
       exit_status, time, output_tail) and the Evidence paths. events lists each run event in order, with its kind,
       state, actor, message and details, its other Attributes, which show the interventions.
+      While the Factory is on, memory lists the versions of the Factory memory that the Run wrote, oldest first.
+      Each version has its Project, name, version, deleted, hash, writer, written_at, and a link to the version on the page of the file.
+      A version has no text: get_memory reads the text.
+      memory is null, with memory_error, when the Dispatcher does not answer.
       list_runs lists the Runs. No tool starts, messages or stops a Run.
     TEXT
     read_only!
@@ -27,7 +32,21 @@ module McpTools
       answer = EventStore.run!(project_id: agent_project.id, run_id: id)
       raise ToolError, "No Run #{id} in #{organization.slug}. list_runs lists them." unless answer.is_a?(Hash) && answer["run"]
 
-      json(RunDetail.new(answer).to_h, link: links.run(organization, id))
+      detail = RunDetail.new(answer).to_h
+      detail = detail.merge(run_memory(id)) if Dispatcher.on?
+      json(detail, link: links.run(organization, id))
+    end
+
+    private
+
+    # The versions of the Factory memory that the Run wrote, from the
+    # Dispatcher, oldest first, each with a link to its version on its file's
+    # page. The Dispatcher not answering does not fail the read of the Run:
+    # memory is then null, with memory_error saying why.
+    def run_memory(id)
+      { memory: with_memory_links(factory_memory.run_versions(id), version: true) }
+    rescue Dispatcher::Refused, Dispatcher::Unavailable => e
+      { memory: nil, memory_error: e.message }
     end
   end
 end

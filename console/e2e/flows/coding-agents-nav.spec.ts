@@ -30,6 +30,9 @@ test('the Coding agents group opens, closes, keeps the choice, and lights only t
 
   await heading.click()
   await expect(heading).toHaveAttribute('aria-expanded', 'true')
+  // The Factory is off here (no Dispatcher URL), so its Factory memory entry is not in the group.
+  await expect(nav.getByRole('link', { name: 'Evidence files' })).toBeVisible()
+  await expect(nav.getByRole('link', { name: 'Factory memory' })).toHaveCount(0)
   await records.click()
   await expect(page).toHaveURL(new RegExp(`/${ORG}/review_records$`))
   await expect(page).toHaveTitle('Review records · SolidTrace')

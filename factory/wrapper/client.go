@@ -32,16 +32,22 @@ type answer struct {
 	body    []byte
 }
 
+// maxAnswer is the largest answer that a call reads. The two memory calls,
+// the download (memory) and the save (saveMemory), read at most
+// maxMemoryAnswer.
+const maxAnswer = 8 << 20
+
 func (c *client) call(ctx context.Context, verb string, body any) (answer, error) {
-	return c.send(ctx, c.http, verb, body)
+	return c.send(ctx, c.http, verb, body, maxAnswer)
 }
 
 // callPR is the pr call, with the longer limit of prHTTP.
 func (c *client) callPR(ctx context.Context, text dispatcherapi.PRText) (answer, error) {
-	return c.send(ctx, c.prHTTP, "pr", text)
+	return c.send(ctx, c.prHTTP, "pr", text, maxAnswer)
 }
 
-func (c *client) send(ctx context.Context, h *http.Client, verb string, body any) (answer, error) {
+// send sends one call, and reads at most limit bytes of its answer.
+func (c *client) send(ctx context.Context, h *http.Client, verb string, body any, limit int64) (answer, error) {
 	identity, err := os.ReadFile(c.identityFile)
 	if err != nil {
 		return answer{}, fmt.Errorf("read the workload identity: %w", err)
@@ -63,7 +69,7 @@ func (c *client) send(ctx context.Context, h *http.Client, verb string, body any
 		return answer{}, fmt.Errorf("reach the Dispatcher: %w", err)
 	}
 	defer resp.Body.Close()
-	b, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	b, err := io.ReadAll(io.LimitReader(resp.Body, limit))
 	if err != nil {
 		return answer{}, err
 	}
@@ -122,6 +128,12 @@ func (c *client) end(ctx context.Context, end dispatcherapi.ExecutionEnd) (strin
 // each try: again when the Dispatcher cannot be reached or answers 5xx.
 // It gives the first 2xx answer, or the error.
 func (c *client) callAgain(ctx context.Context, verb string, body any, tries int) (answer, error) {
+	return c.callAgainWithin(ctx, verb, body, tries, maxAnswer)
+}
+
+// callAgainWithin is callAgain, and reads at most limit bytes of each
+// answer.
+func (c *client) callAgainWithin(ctx context.Context, verb string, body any, tries int, limit int64) (answer, error) {
 	var last error
 	for try := 0; try < tries; try++ {
 		if try > 0 {
@@ -131,7 +143,7 @@ func (c *client) callAgain(ctx context.Context, verb string, body any, tries int
 			case <-time.After(time.Duration(try) * time.Second):
 			}
 		}
-		a, err := c.call(ctx, verb, body)
+		a, err := c.send(ctx, c.http, verb, body, limit)
 		if err == nil && a.status/100 != 5 {
 			return a, a.err(verb)
 		}

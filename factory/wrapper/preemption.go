@@ -21,7 +21,8 @@ import (
 //     result, then the end procedure with haltEndWait.
 //  3. The save of the work (saveLimit) and the last upload of the
 //     transcript and evidence/ (lastUploadLimit), together.
-//  4. The end call, which reports what was saved, best effort.
+//  4. The save of the Factory memory (memorySaveLimit), then the end
+//     call, which reports what was saved, best effort.
 //
 // The handler ends at hardLimit after the notice at the latest, also when
 // a step does not return: it goes on at each limit.
@@ -33,6 +34,7 @@ const (
 	haltEndWait       = 1 * time.Second
 	saveLimit         = 60 * time.Second
 	lastUploadLimit   = 10 * time.Second
+	memorySaveLimit   = 10 * time.Second
 	hardLimit         = 100 * time.Second
 )
 

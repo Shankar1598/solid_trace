@@ -57,6 +57,7 @@ func interactive(f flags, stdin io.Reader, stdout, stderr io.Writer, getenv func
 		case typed && strings.HasPrefix(line, "!"):
 			cmd := exec.Command("sh", "-c", line[1:])
 			cmd.Dir = cwd
+			cmd.Env = h.stepEnv()
 			out, err := cmd.CombinedOutput()
 			screen(strings.TrimRight(string(out), "\n"))
 			if err != nil {

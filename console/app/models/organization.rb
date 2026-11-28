@@ -6,6 +6,9 @@ class Organization < ApplicationRecord
   # Admin turns on Agent sessions (AgentSessionsSettings). Only it has
   # captured repositories.
   has_one :agent_project, -> { where(agent: true) }, class_name: "Project"
+  # The Projects that a Run can work in: each Project but the Agent Project,
+  # by name. The Runs and Factory memory pages filter by them.
+  has_many :factory_projects, -> { where(agent: false).order(:name) }, class_name: "Project"
   has_many :organization_users, -> { kept }, class_name: "OrganizationUser", dependent: :restrict_with_error
   has_many :all_organization_users, class_name: "OrganizationUser", dependent: :restrict_with_error
   has_many :users, through: :organization_users
@@ -50,6 +53,11 @@ class Organization < ApplicationRecord
   # slug that is one of them would be hidden behind that page's routes.
   def self.top_level_paths
     Rails.application.routes.routes.filter_map { |route| route.path.spec.to_s[%r{\A/([a-z0-9_-]+)}, 1] }.to_set
+  end
+
+  # The choices of the Project filter of the Runs and Factory memory pages.
+  def factory_project_choices
+    factory_projects.map { |p| { name: p.name, slug: p.slug } }
   end
 
   # Makes user a member of this Organization, as its admin.

@@ -74,6 +74,19 @@ module McpTools
       url("/#{organization.slug}/runs/#{ERB::Util.url_encode(run_id)}")
     end
 
+    # The Factory memory page, with the Project filter if given.
+    def factory_memory(organization, project: nil)
+      search = { project: project.presence }.compact
+      url("/#{organization.slug}/factory_memory#{"?#{search.to_query}" if search.any?}")
+    end
+
+    # One Factory memory file's page, opened at one version with version.
+    def memory_file(organization, project, name, version: nil)
+      search = { version: version }.compact
+      url("/#{organization.slug}/factory_memory/#{ERB::Util.url_encode(project)}/#{ERB::Util.url_encode(name)}" \
+          "#{"?#{search.to_query}" if search.any?}")
+    end
+
     # The Agent sessions page with a TimeRange, its filters (person,
     # repository, project, run) and its order (sort, direction) in its
     # query string, as the page reads its URL.

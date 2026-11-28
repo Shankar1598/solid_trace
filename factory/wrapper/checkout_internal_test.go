@@ -62,7 +62,8 @@ func setupExecution(t *testing.T, cfg config, log *bytes.Buffer, task dispatcher
 	if err := os.Mkdir(cfg.dir, 0o711); err != nil {
 		t.Fatal(err)
 	}
-	e := &execution{cfg: cfg, log: log, task: task, boundary: startBoundary{}, uploads: &uploads{projectDir: cfg.projectDir()}}
+	e := &execution{cfg: cfg, log: log, task: task, boundary: startBoundary{}, uploads: &uploads{projectDir: cfg.projectDir()},
+		memory: emptyMemory(t, cfg, log)}
 	t.Cleanup(e.uploads.close)
 	return e
 }

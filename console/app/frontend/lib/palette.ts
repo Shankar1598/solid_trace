@@ -62,7 +62,7 @@ export function paletteGroups(context: PaletteContext): PaletteGroup[] {
   return [...groups].map(([group, items]) => ({ group, items }))
 }
 
-/** The "Pages" group: the Organization's pages. The Runs page is the Factory's, so it is here only with the factory on. */
+/** The "Pages" group: the Organization's pages. The Runs and Factory memory pages are the Factory's, so they are here only with the factory on. */
 export const pageItems: PaletteSource = ({ orgSlug, factoryOn }) => {
   if (!orgSlug) return []
   const page = (id: string, label: string, path: string): PaletteItem => ({ id: `page/${id}`, group: 'Pages', label, href: `/${orgSlug}/${path}` })
@@ -74,7 +74,7 @@ export const pageItems: PaletteSource = ({ orgSlug, factoryOn }) => {
     page('agent_sessions', 'Agent sessions', 'agent_sessions'),
     page('review_records', 'Review records', 'review_records'),
     page('evidence', 'Evidence files', 'evidence'),
-    ...(factoryOn ? [page('runs', 'Runs', 'runs')] : []),
+    ...(factoryOn ? [page('factory_memory', 'Factory memory', 'factory_memory'), page('runs', 'Runs', 'runs')] : []),
     page('projects', 'Projects', 'projects'),
     page('settings', 'Settings', 'settings/organization'),
   ]

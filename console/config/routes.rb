@@ -104,6 +104,13 @@ Rails.application.routes.draw do
     get "evidence", to: "evidence_files#index", as: :evidence_files
     get "evidence/:id", to: "evidence_files#show", as: :evidence_file, constraints: { id: /\h{8}-\h{4}-\h{4}-\h{4}-\h{12}/ }
     get "evidence/:id/file", to: "evidence_file_bytes#show", as: :evidence_file_bytes, constraints: { id: /\h{8}-\h{4}-\h{4}-\h{4}-\h{12}/ }
+    get "factory_memory", to: "factory_memory#index", as: :factory_memory
+    post "factory_memory", to: "factory_memory#create"
+    scope "factory_memory/:project", constraints: { project: %r{[^/]+}, name: %r{[^/]+} }, format: false do
+      get ":name", to: "factory_memory#show", as: :factory_memory_file
+      patch ":name", to: "factory_memory#update"
+      delete ":name", to: "factory_memory#destroy"
+    end
     get "runs", to: "runs#index", as: :runs
     get "runs/:id", to: "runs#show", as: :run, constraints: { id: /[A-Za-z0-9_-]{1,64}/ }
     get "runs/:id/evidence", to: "runs#evidence", as: :run_evidence, constraints: { id: /[A-Za-z0-9_-]{1,64}/ }

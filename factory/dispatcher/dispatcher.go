@@ -230,6 +230,11 @@ func Open(config Config, options Options) (*Dispatcher, error) {
 	mux.HandleFunc("DELETE "+dispatcherapi.Path+"/schedules/{id}", d.person(d.deleteSchedule))
 	mux.HandleFunc("POST "+dispatcherapi.Path+"/schedules/{id}/pause", d.person(d.pauseSchedule))
 	mux.HandleFunc("POST "+dispatcherapi.Path+"/schedules/{id}/continue", d.person(d.continueSchedule))
+	mux.HandleFunc("GET "+dispatcherapi.Path+"/memory", d.person(d.listMemory))
+	mux.HandleFunc("POST "+dispatcherapi.Path+"/projects/{project}/memory", d.person(d.createMemory))
+	mux.HandleFunc("GET "+dispatcherapi.Path+"/projects/{project}/memory/{name}", d.person(d.getMemory))
+	mux.HandleFunc("PUT "+dispatcherapi.Path+"/projects/{project}/memory/{name}", d.person(d.updateMemory))
+	mux.HandleFunc("DELETE "+dispatcherapi.Path+"/projects/{project}/memory/{name}", d.person(d.deleteMemory))
 	mux.HandleFunc("GET "+dispatcherapi.Path+"/status", d.status)
 	if d.runner != nil {
 		d.identity = &identityCheck{jwksURL: d.runner.JWKSURL(), http: options.HTTP, now: options.Now}
@@ -242,6 +247,8 @@ func Open(config Config, options Options) (*Dispatcher, error) {
 		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/commands", d.wrapper(d.commands))
 		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/message", d.wrapper(d.messageEvent))
 		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/compare-end", d.wrapper(d.compareEnd))
+		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/memory", d.wrapper(d.downloadMemory))
+		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/memory/save", d.wrapper(d.saveMemory))
 	}
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusNotFound, "no such path: "+r.Method+" "+r.URL.Path)
@@ -457,6 +464,9 @@ func (d *Dispatcher) getRun(w http.ResponseWriter, r *http.Request, p person) {
 	}
 	if err == nil {
 		run.Executions, err = d.store.executionsOf(run.ID)
+	}
+	if err == nil {
+		run.Memory, err = d.store.runMemory(run.ID)
 	}
 	if err != nil {
 		d.serverError(w, "read a Run", err)

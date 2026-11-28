@@ -72,6 +72,59 @@ class DispatcherTest < ActiveSupport::TestCase
     server&.close
   end
 
+  # A Dispatcher at a real server that takes each request and never
+  # answers. The block gets a lambda that gives the methods of the
+  # requests that came since its last call.
+  def with_silent_dispatcher
+    server = TCPServer.new("127.0.0.1", 0)
+    requests = Queue.new
+    held = []
+    listen = Thread.new do
+      loop do
+        client = server.accept
+        held << client
+        requests << client.readpartial(4096).lines.first.split.first
+      end
+    end
+    listen.report_on_exception = false
+    WebMock.allow_net_connect!
+    InstanceSetting.current.update!(dispatcher_url: "http://127.0.0.1:#{server.addr[1]}")
+    yield(lambda do
+      sleep 0.1
+      Array.new(requests.size) { requests.pop }
+    end)
+  ensure
+    WebMock.disable_net_connect!
+    listen&.kill
+    held&.each(&:close)
+    server&.close
+  end
+
+  # Net::HTTP sends a GET, PUT or DELETE again after a read timeout. A
+  # write, and a call with the short limits, go once.
+  test "after a read timeout a GET goes again, and a write or a call with the short limits does not" do
+    with_silent_dispatcher do |sent|
+      quick = { read_timeout: 0.3 }
+      { [ :get, quick ] => %w[GET GET], [ :put, quick ] => %w[PUT], [ :delete, quick ] => %w[DELETE],
+        [ :get, Dispatcher::SHORT.merge(quick) ] => %w[GET] }.each do |(method, limits), want|
+        assert_raises(Dispatcher::Unavailable) do
+          Dispatcher.new(user: @user, organization: @organization, limits: limits).request(method, "/api/v1/runs/r-1")
+        end
+        assert_equal want, sent.call, "#{method} with #{limits}"
+      end
+    end
+  end
+
+  # The Run page and get_run show the Run also when the Dispatcher does not answer.
+  test "the read of a Run's Factory memory gives up after the short limits" do
+    with_silent_dispatcher do |sent|
+      started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      assert_raises(Dispatcher::Unavailable) { FactoryMemory.new(user: @user, organization: @organization).run_versions("r-1") }
+      assert_in_delta Dispatcher::SHORT[:read_timeout], Process.clock_gettime(Process::CLOCK_MONOTONIC) - started, 1
+      assert_equal %w[GET], sent.call
+    end
+  end
+
   test "with no Dispatcher URL a call raises Unavailable and sends nothing" do
     InstanceSetting.current.update!(dispatcher_url: nil)
     any = stub_request(:any, /.*/)

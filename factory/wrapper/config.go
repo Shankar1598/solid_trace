@@ -297,6 +297,11 @@ func (c config) socket() string  { return filepath.Join(c.dir, "agent.sock") }
 func (c config) runState() string        { return filepath.Join(c.dir, "run-state.json") }
 func (c config) harnessSettings() string { return filepath.Join(c.dir, "harness-settings.json") }
 
+// memoryDir is the folder of the Factory memory: Claude Code's
+// autoMemoryDirectory. It is in the run user's home, outside the project
+// directory, so the upload of the Agent session does not send it.
+func (c config) memoryDir() string { return filepath.Join(c.home, "factory-memory") }
+
 // projectDir is the Claude Code project directory of the Run: its Agent
 // sessions and its evidence/.
 func (c config) projectDir() string { return filepath.Join(c.claudeConfig, "projects", c.projectName) }
