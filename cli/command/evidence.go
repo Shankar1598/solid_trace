@@ -14,7 +14,10 @@ import (
 	"github.com/solidtrace/cli/agentapi"
 )
 
-var evidenceLimit = fmt.Sprintf("%d MiB", agentapi.MaxEvidenceBytes>>20)
+var (
+	evidenceLimit = fmt.Sprintf("%d MiB", agentapi.MaxEvidenceBytes>>20)
+	markdownLimit = fmt.Sprintf("%d MiB", agentapi.MaxMarkdownEvidenceBytes>>20)
+)
 
 func evidence(ctx context.Context, args []string, env Env) int {
 	if len(args) == 0 || args[0] != "add" {

@@ -134,7 +134,7 @@ func (f *AgentAPI) addEvidence(w http.ResponseWriter, r *http.Request) {
 	}
 	if contentType == "text/markdown" && len(body) > MarkdownLimit {
 		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]any{
-			"error": fmt.Sprintf("A Markdown Evidence file is at most 1 MiB; this one has %d bytes.", len(body))})
+			"error": fmt.Sprintf("A Markdown Evidence file is at most %d MiB; this one has %d bytes.", MarkdownLimit>>20, len(body))})
 		return
 	}
 	id := evidenceID(sessionID, body)

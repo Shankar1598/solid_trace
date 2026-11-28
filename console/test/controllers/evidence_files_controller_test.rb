@@ -159,7 +159,7 @@ class EvidenceFilesControllerTest < ActionDispatch::IntegrationTest
 
     assert_response :ok
     assert_equal "p" * 84, response.body
-    assert_equal "image/png", response.media_type
+    assert_equal "image/png", response.headers["Content-Type"]
     assert_equal "nosniff", response.headers["X-Content-Type-Options"]
     assert_equal "sandbox", response.headers["Content-Security-Policy"]
     assert_equal "inline", response.headers["Content-Disposition"]

@@ -66,13 +66,13 @@ type evidenceType struct {
 // with the stored type, so no type is one that a browser runs, as SVG or
 // HTML: an HTML body is kept as Markdown text.
 var evidenceTypes = []evidenceType{
-	{"image/png", "png", "PNG", MaxEvidenceFileBytes, prefix("\x89PNG\r\n\x1a\n")},
-	{"image/jpeg", "jpg", "JPEG", MaxEvidenceFileBytes, prefix("\xff\xd8\xff")},
-	{"image/gif", "gif", "GIF", MaxEvidenceFileBytes, func(b []byte) bool { return prefix("GIF87a")(b) || prefix("GIF89a")(b) }},
-	{"image/webp", "webp", "WebP", MaxEvidenceFileBytes, func(b []byte) bool { return len(b) >= 12 && prefix("RIFF")(b) && string(b[8:12]) == "WEBP" }},
-	{"video/mp4", "mp4", "MP4", MaxEvidenceFileBytes, isMP4},
-	{"video/webm", "webm", "WebM", MaxEvidenceFileBytes, isWebM},
-	{"text/markdown", "md", "Markdown", 1 << 20, isText},
+	{contentType: "image/png", extension: "png", name: "PNG", maxBytes: MaxEvidenceFileBytes, matches: prefix("\x89PNG\r\n\x1a\n")},
+	{contentType: "image/jpeg", extension: "jpg", name: "JPEG", maxBytes: MaxEvidenceFileBytes, matches: prefix("\xff\xd8\xff")},
+	{contentType: "image/gif", extension: "gif", name: "GIF", maxBytes: MaxEvidenceFileBytes, matches: func(b []byte) bool { return prefix("GIF87a")(b) || prefix("GIF89a")(b) }},
+	{contentType: "image/webp", extension: "webp", name: "WebP", maxBytes: MaxEvidenceFileBytes, matches: func(b []byte) bool { return len(b) >= 12 && prefix("RIFF")(b) && string(b[8:12]) == "WEBP" }},
+	{contentType: "video/mp4", extension: "mp4", name: "MP4", maxBytes: MaxEvidenceFileBytes, matches: isMP4},
+	{contentType: "video/webm", extension: "webm", name: "WebM", maxBytes: MaxEvidenceFileBytes, matches: isWebM},
+	{contentType: "text/markdown", extension: "md", name: "Markdown", maxBytes: 1 << 20, matches: isText},
 }
 
 func prefix(magic string) func([]byte) bool {
