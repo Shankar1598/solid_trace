@@ -6,8 +6,6 @@ class EvidenceFile < ApplicationRecord
   belongs_to :organization
   belongs_to :uploaded_by_user, class_name: "User", optional: true
 
-  LIST_LIMIT = 500
-
   scope :newest_first, -> { order(created_at: :desc, id: :desc) }
 
   def self.list_rows

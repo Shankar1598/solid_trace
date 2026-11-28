@@ -214,6 +214,14 @@ class EventStore
       post!("#{base_url}/api/#{project_id}/agent-sessions", body, read_timeout: read_timeout, open_timeout: 3)
     end
 
+    # The Agent sessions of session_ids (at most 500) that an Agent Project
+    # has, as EventStore's POST /agent-sessions/by-id answers them:
+    # {"agent_sessions" => [...], each a row of agent_sessions!}, latest
+    # activity first. Raises Unavailable as transactions! does.
+    def agent_sessions_by_id!(project_id:, session_ids:, read_timeout: 10)
+      post!("#{base_url}/api/#{project_id}/agent-sessions/by-id", { session_ids: session_ids }, read_timeout: read_timeout, open_timeout: 3)
+    end
+
     # One Agent session of an Agent Project, as EventStore's POST
     # /agent-sessions/:id answers it: {"agent_session" => its totals, as a
     # row of agent_sessions!, "subagents", "steps" => one page of the
