@@ -222,6 +222,7 @@ func (e *execution) endPreempted(ctx context.Context, p dispatcherapi.Preemption
 	}
 	end.ContainerStep = e.containerStep
 	e.mu.Unlock()
+	end.Memory = e.memory.problems()
 	_, err := e.client.end(ctx, end)
 	if err != nil {
 		fmt.Fprintln(e.log, "wrapper: the end call after the preemption:", err)

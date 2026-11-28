@@ -171,6 +171,7 @@ func execute(ctx context.Context, cfg *config, boundary killBoundary, runUser ru
 		return 2, "", nil
 	}
 	e := newExecution(ctx, *cfg, c, task, stderr, boundary, runUser)
+	defer e.memory.close()
 	e.environ = environ
 	e.kept = kept
 	// The preempting marker also stops the setup and the work.
@@ -231,8 +232,10 @@ func execute(ctx context.Context, cfg *config, boundary killBoundary, runUser ru
 
 func newExecution(ctx context.Context, cfg config, c *client, task dispatcherapi.Task, log io.Writer,
 	boundary killBoundary, runUser runUser) *execution {
+	memory := newMemorySync(cfg, c, runUser, log)
 	e := &execution{cfg: cfg, client: c, task: task, log: log, boundary: boundary, runUser: runUser,
-		needsPerson: make(chan struct{}, 1), interrupts: make(chan struct{}, 1), uploads: newUploads(cfg, c, task, log), inbox: newInbox(),
+		needsPerson: make(chan struct{}, 1), interrupts: make(chan struct{}, 1), memory: memory,
+		uploads: newUploads(cfg, c, task, log, memory), inbox: newInbox(),
 		clock:   realClock{},
 		results: make(chan struct{}, 1), followed: make(chan struct{}), finished: make(chan struct{}),
 		preempted: make(chan struct{})}
@@ -318,6 +321,8 @@ type execution struct {
 	// inbox holds the messages of the Execution (messages.go).
 	inbox   *inbox
 	uploads *uploads
+	// memory is the Factory memory of the Run's Project (memory.go).
+	memory *memorySync
 	// stdin is the harness's stdin: a pipe of the wrapper's own, on which
 	// the interrupt sets a write deadline. writeStdin and writeStdinLocked
 	// are the one path of a write to it. writing is the one lock of the
@@ -430,6 +435,7 @@ func (e *execution) run(ctx context.Context, environ []string) dispatcherapi.Exe
 	}
 	end.ContainerStep = e.containerStep
 	e.mu.Unlock()
+	end.Memory = e.memory.problems()
 	return end
 }
 

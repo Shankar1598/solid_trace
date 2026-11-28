@@ -188,8 +188,8 @@ func StopHook(stdin io.Reader, stdout, stderr io.Writer, getenv func(string) str
 	return 0
 }
 
-// installStopHook writes the harness's settings with the Stop hook, and a
-// new run state file. Both are outside the checkout, in the Execution's
+// installStopHook writes the harness's settings with the Stop hook and the
+// memory folder, and a new run state file. Both are outside the checkout, in the Execution's
 // directory (root's). The hook runs as the run user: it reads the
 // settings (0440) and changes the run state file (0660), both root's in
 // the run user's group. The run user cannot put another file in their
@@ -200,14 +200,10 @@ func (e *execution) installStopHook() error {
 	if err != nil {
 		return fmt.Errorf("find the wrapper's program for the Stop hook: %w", err)
 	}
-	settings, _ := json.Marshal(map[string]any{"hooks": map[string]any{"Stop": []any{map[string]any{
-		"hooks": []any{map[string]any{"type": "command", "command": shellQuote(program) + " " + StopHookCommand,
-			"timeout": stopHookTimeout}}}}}})
-	if err := os.WriteFile(e.cfg.harnessSettings(), settings, 0o600); err != nil {
-		return fmt.Errorf("write the harness's settings: %w", err)
-	}
-	if err := e.runUser.share(e.cfg.harnessSettings(), 0o440); err != nil {
-		return fmt.Errorf("write the harness's settings: %w", err)
+	hooks := map[string]any{"Stop": []any{map[string]any{"hooks": []any{map[string]any{"type": "command",
+		"command": shellQuote(program) + " " + StopHookCommand, "timeout": stopHookTimeout}}}}}
+	if err := e.writeSettings(hooks); err != nil {
+		return err
 	}
 	if err := os.Remove(e.cfg.runState()); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("remove the old run state: %w", err)
@@ -217,6 +213,28 @@ func (e *execution) installStopHook() error {
 	}
 	if err := e.runUser.share(e.cfg.runState(), 0o660); err != nil {
 		return fmt.Errorf("write the run state: %w", err)
+	}
+	return nil
+}
+
+// writeSettings writes the harness's settings file: the hooks (nil for
+// none), and the folder of the Factory memory. The file is root's, and
+// the run user reads it (0440).
+func (e *execution) writeSettings(hooks map[string]any) error {
+	settings := map[string]any{"autoMemoryDirectory": e.cfg.memoryDir()}
+	if hooks != nil {
+		settings["hooks"] = hooks
+	}
+	b, _ := json.Marshal(settings)
+	// The file of the Execution before (a take-over) is 0440.
+	if err := os.Remove(e.cfg.harnessSettings()); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("write the harness's settings: %w", err)
+	}
+	if err := os.WriteFile(e.cfg.harnessSettings(), b, 0o600); err != nil {
+		return fmt.Errorf("write the harness's settings: %w", err)
+	}
+	if err := e.runUser.share(e.cfg.harnessSettings(), 0o440); err != nil {
+		return fmt.Errorf("write the harness's settings: %w", err)
 	}
 	return nil
 }

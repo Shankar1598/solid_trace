@@ -54,6 +54,8 @@ type uploads struct {
 	every      time.Duration
 	log        io.Writer
 	capturer   *capture.Capturer
+	// memory is the Factory memory, which each pass saves.
+	memory *memorySync
 
 	mu sync.Mutex
 	// dir is projectDir, open from before the run user's first process.
@@ -69,9 +71,9 @@ type uploads struct {
 	stopOnce sync.Once
 }
 
-func newUploads(cfg config, c *client, task dispatcherapi.Task, log io.Writer) *uploads {
+func newUploads(cfg config, c *client, task dispatcherapi.Task, log io.Writer, memory *memorySync) *uploads {
 	u := &uploads{client: c, task: task, projectDir: cfg.projectDir(), every: cfg.uploadEvery, log: log,
-		token: task.Uploads, refused: map[string]bool{}}
+		token: task.Uploads, refused: map[string]bool{}, memory: memory}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.Proxy = http.ProxyFromEnvironment
 	u.capturer = &capture.Capturer{
@@ -327,11 +329,13 @@ func (r ctxReader) Read(p []byte) (int, error) {
 	return r.r.Read(p)
 }
 
-// pass is one upload of each of the Run's Agent sessions on disk. An
-// Agent session id that the Run does not have (a /clear) is added first.
-// final sends each file that is not .jsonl at once. Before prepare there
-// is no project directory, so there is nothing to send.
+// pass is one save of the Factory memory, and one upload of each of the
+// Run's Agent sessions on disk. An Agent session id that the Run does not
+// have (a /clear) is added first. final sends each file that is not
+// .jsonl at once. Before prepare there is no project directory, so there
+// is nothing to send.
 func (u *uploads) pass(ctx context.Context, final bool) {
+	u.memory.save(ctx)
 	dir := u.root()
 	if dir == nil {
 		return
