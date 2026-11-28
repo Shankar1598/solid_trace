@@ -91,6 +91,17 @@ class EvidenceFilesControllerTest < ActionDispatch::IntegrationTest
     assert_equal({ "available" => true }, view["event_store"])
   end
 
+  test "two files of a session that came at the same time keep one order, by id" do
+    at = Time.utc(2026, 11, 26, 12, 0, 0)
+    evidence(LATER_SHOT, session: LATER, created_at: at)
+    evidence(REPORT, session: LATER, created_at: at)
+    sign_in_as(@member)
+
+    view = inertia_page(evidence_files_path(org_slug: "acme"), "EvidenceFiles/Index")
+
+    assert_equal [ REPORT, LATER_SHOT ], view["groups"].first["files"].map { |file| file["id"] }
+  end
+
   test "a session that EventStore has not stored yet has no facts" do
     project = AgentSessionsSettings.turn_on(organization: @organization, user: @admin, entries: [ "github.com/acme/shop" ], confirmed: "1").project
     stub_request(:post, "#{EventStore.base_url}/api/#{project.id}/agent-sessions/by-id")
