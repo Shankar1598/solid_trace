@@ -30,7 +30,11 @@ var evidenceTypes = []struct {
 	{"image/webp", func(b []byte) bool { return len(b) >= 12 && prefix("RIFF")(b) && string(b[8:12]) == "WEBP" }},
 	{"video/mp4", isMP4},
 	{"video/webm", isWebM},
+	{"text/markdown", func(b []byte) bool { return bytes.IndexByte(b, 0) < 0 && utf8.Valid(b) }},
 }
+
+// MarkdownLimit is the largest Markdown Evidence file, as EventStore keeps.
+const MarkdownLimit = 1 << 20
 
 func prefix(magic string) func([]byte) bool {
 	return func(b []byte) bool { return bytes.HasPrefix(b, []byte(magic)) }
@@ -125,7 +129,12 @@ func (f *AgentAPI) addEvidence(w http.ResponseWriter, r *http.Request) {
 	contentType, known := evidenceType(body)
 	if coding := r.Header.Get("Content-Encoding"); !known || (coding != "" && coding != "identity") {
 		writeJSON(w, http.StatusUnsupportedMediaType, map[string]any{
-			"error": "An Evidence file is a PNG, JPEG, WebP or GIF image, or an MP4 or WebM video, sent as its bytes with no Content-Encoding."})
+			"error": "An Evidence file is a PNG, JPEG, WebP or GIF image, an MP4 or WebM video, or a Markdown text file in UTF-8, sent as its bytes with no Content-Encoding."})
+		return
+	}
+	if contentType == "text/markdown" && len(body) > MarkdownLimit {
+		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]any{
+			"error": fmt.Sprintf("A Markdown Evidence file is at most 1 MiB; this one has %d bytes.", len(body))})
 		return
 	}
 	id := evidenceID(sessionID, body)

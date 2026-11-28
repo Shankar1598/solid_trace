@@ -96,7 +96,7 @@ func evidenceProblem(err error) string {
 	case http.StatusNotFound:
 		return "this SolidTrace server is too old for Evidence files: ask the operator to upgrade it"
 	case http.StatusUnsupportedMediaType:
-		return "SolidTrace keeps only PNG, JPEG, WebP and GIF images and MP4 and WebM videos as Evidence files"
+		return "SolidTrace keeps only PNG, JPEG, WebP and GIF images, MP4 and WebM videos, and Markdown text files in UTF-8 as Evidence files"
 	case http.StatusRequestEntityTooLarge:
 		return cmp.Or(refused.Message, "the file is too large: an Evidence file is at most "+evidenceLimit)
 	case http.StatusBadRequest, http.StatusForbidden:
