@@ -6,10 +6,10 @@ module McpTools
   # that is told when the Organization's Monitors are not running, and when
   # they run again.
   class SetMonitorStatusIntegration < Base
-    description "Chooses the Organization's Monitor status Integration: the one Integration that is told when its Monitors are " \
-                "not running (a failed run, or runs held for 10 minutes), and when they run again. It must be a Slack, PagerDuty " \
-                "or email Integration; list_integrations gives their ids and the current choice. null chooses None. " \
-                "Each Monitor's own Integrations get none of these messages."
+    description "Chooses the Organization's Monitor status Integration. This Integration is told when the Organization's Monitors " \
+                "are not running (a failed run, or runs held for 10 minutes), and when they run again. " \
+                "It must be a Slack, PagerDuty or email Integration. list_integrations gives their ids and the current choice. " \
+                "null chooses None. Each Monitor's own Integrations get none of these messages."
     writes!
     takes_organization
     argument :integration_id, { type: [ "integer", "null" ], description: "The Integration's id, or null for None." }, required: true
