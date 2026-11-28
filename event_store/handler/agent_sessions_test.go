@@ -2,6 +2,7 @@ package handler_test
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http/httptest"
 	"slices"
@@ -13,15 +14,18 @@ import (
 	"github.com/google/uuid"
 	"github.com/solidtrace/event_store/handler"
 	"github.com/solidtrace/event_store/models"
+	"github.com/solidtrace/event_store/pkg/logger"
 	"github.com/solidtrace/event_store/storage"
 )
 
 // fakeAgentSessionReader records the filter of each read of the list and
-// the ids of each read of totals, and has the Agent sessions of totals.
+// the ids of each read of totals, and has the Agent sessions of totals. A
+// read of totals fails with err when it is set.
 type fakeAgentSessionReader struct {
 	filters []storage.AgentSessionFilter
 	asked   [][]uuid.UUID
 	totals  []storage.AgentSessionTotals
+	err     error
 }
 
 func (f *fakeAgentSessionReader) AgentSessionList(_ context.Context, _ uint32, filter storage.AgentSessionFilter) ([]storage.AgentSessionTotals, error) {
@@ -39,6 +43,9 @@ func (f *fakeAgentSessionReader) AgentSessionFactoryProjects(context.Context, ui
 
 func (f *fakeAgentSessionReader) AgentSessionTotals(_ context.Context, _ uint32, ids ...uuid.UUID) ([]storage.AgentSessionTotals, error) {
 	f.asked = append(f.asked, ids)
+	if f.err != nil {
+		return nil, f.err
+	}
 	var found []storage.AgentSessionTotals
 	for _, t := range f.totals {
 		if slices.Contains(ids, t.SessionID) {
@@ -166,5 +173,24 @@ func TestTheAgentSessionsByIDAreTheRowsOfTheIDsThatTheProjectHas(t *testing.T) {
 	}
 	if len(reader.asked) != 1 || !slices.Equal(reader.asked[0], []uuid.UUID{stored, missing}) {
 		t.Fatalf("Expected one read of the two ids, got %v", reader.asked)
+	}
+}
+
+// When the read of the Agent sessions by id fails, the answer is 500 with
+// no rows, not 200.
+func TestTheAgentSessionsByIDAnswer500WhenTheReadFails(t *testing.T) {
+	logger.Init()
+	reader := &fakeAgentSessionReader{err: errors.New("clickhouse: connection refused")}
+	app := fiber.New()
+	handler.RegisterAgentQueryRoutes(app, handler.NewAgentSessionsHandler(reader))
+	req := httptest.NewRequest("POST", "/api/7/agent-sessions/by-id", strings.NewReader(`{"session_ids":["`+uuid.NewString()+`"]}`))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := app.Test(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	answer, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != 500 || string(answer) != `{"error":"Internal error"}` {
+		t.Fatalf("Expected 500 with the internal error, got %d: %s", resp.StatusCode, answer)
 	}
 }
