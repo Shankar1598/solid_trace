@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -15,10 +16,12 @@ import (
 	"github.com/solidtrace/event_store/storage"
 )
 
-// fakeAgentSessionReader records the filter of each read of the list,
-// and has no Agent sessions.
+// fakeAgentSessionReader records the filter of each read of the list and
+// the ids of each read of totals, and has the Agent sessions of totals.
 type fakeAgentSessionReader struct {
 	filters []storage.AgentSessionFilter
+	asked   [][]uuid.UUID
+	totals  []storage.AgentSessionTotals
 }
 
 func (f *fakeAgentSessionReader) AgentSessionList(_ context.Context, _ uint32, filter storage.AgentSessionFilter) ([]storage.AgentSessionTotals, error) {
@@ -34,8 +37,15 @@ func (f *fakeAgentSessionReader) AgentSessionFactoryProjects(context.Context, ui
 	return nil, nil
 }
 
-func (f *fakeAgentSessionReader) AgentSessionTotals(context.Context, uint32, ...uuid.UUID) ([]storage.AgentSessionTotals, error) {
-	return nil, nil
+func (f *fakeAgentSessionReader) AgentSessionTotals(_ context.Context, _ uint32, ids ...uuid.UUID) ([]storage.AgentSessionTotals, error) {
+	f.asked = append(f.asked, ids)
+	var found []storage.AgentSessionTotals
+	for _, t := range f.totals {
+		if slices.Contains(ids, t.SessionID) {
+			found = append(found, t)
+		}
+	}
+	return found, nil
 }
 
 func (f *fakeAgentSessionReader) AgentSessionTimeline(context.Context, uint32, storage.AgentSessionTotals, storage.AgentTimelinePage) ([]storage.AgentTimelineStep, error) {
@@ -101,5 +111,60 @@ func TestTheAgentSessionsListTakesASortAndADirection(t *testing.T) {
 				t.Fatalf("Expected one read with the order %+v, got %+v", c.order, reader.filters)
 			}
 		})
+	}
+}
+
+// The Agent sessions by id: the row of each id that the Project has, and
+// none for an id with no upload. A bad id or too many ids get 400 with no
+// read.
+func TestTheAgentSessionsByIDAreTheRowsOfTheIDsThatTheProjectHas(t *testing.T) {
+	stored, missing := uuid.New(), uuid.New()
+	reader := &fakeAgentSessionReader{totals: []storage.AgentSessionTotals{
+		{SessionID: stored, Title: "Group Evidence by session", UserID: 4, Repository: "github.com/acme/shop", Folder: "/work/shop"},
+	}}
+	app := fiber.New()
+	handler.RegisterAgentQueryRoutes(app, handler.NewAgentSessionsHandler(reader))
+	post := func(body string) (int, string) {
+		req := httptest.NewRequest("POST", "/api/7/agent-sessions/by-id", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := app.Test(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		answer, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(answer)
+	}
+
+	status, body := post(`{"session_ids":["` + stored.String() + `","` + missing.String() + `"]}`)
+	if status != 200 {
+		t.Fatalf("Expected 200, got %d: %s", status, body)
+	}
+	for _, part := range []string{`"id":"` + stored.String() + `"`, `"title":"Group Evidence by session"`, `"user_id":4`,
+		`"repository":"github.com/acme/shop"`, `"folder":"/work/shop"`} {
+		if !strings.Contains(body, part) {
+			t.Fatalf("Expected %s in the answer, got %s", part, body)
+		}
+	}
+	if strings.Contains(body, missing.String()) {
+		t.Fatalf("Expected no row for the id with no upload, got %s", body)
+	}
+
+	if status, body := post(`{"session_ids":[]}`); status != 200 || body != `{"agent_sessions":[]}` {
+		t.Fatalf("Expected no rows for no ids, got %d: %s", status, body)
+	}
+	tooMany := make([]string, 501)
+	for i := range tooMany {
+		tooMany[i] = `"` + uuid.NewString() + `"`
+	}
+	for body, errorText := range map[string]string{
+		`{"session_ids":["cart"]}`:                             "each session_id must be a UUID",
+		`{"session_ids":[` + strings.Join(tooMany, ",") + `]}`: "give at most 500 session_ids",
+	} {
+		if status, answer := post(body); status != 400 || !strings.Contains(answer, errorText) {
+			t.Fatalf("Expected 400 with %q, got %d: %s", errorText, status, answer)
+		}
+	}
+	if len(reader.asked) != 1 || !slices.Equal(reader.asked[0], []uuid.UUID{stored, missing}) {
+		t.Fatalf("Expected one read of the two ids, got %v", reader.asked)
 	}
 }
