@@ -323,6 +323,12 @@ Console streams the bytes from EventStore with `Range`, so a video can seek. It 
 
 **Coding agents** → **Evidence files** lists the Evidence files of the Organization, the newest first: a small image or a video mark, the caption, the type, the size, the Agent session, the uploader and the date. A deleted file shows **deleted**. The page of each Agent session lists the Evidence files of that Agent session. The page of each Review record lists the Evidence files of the Agent sessions of all the rounds of its PR. On both pages, a click opens a file in a popup: the image fits the window, a video has its speed control, and the popup shows the whole caption, "n of N", the previous and the next file (← and →, or the buttons) and **Open page**. Esc closes it. A click with Ctrl, Cmd, Shift or the middle button opens the file's page.
 
+### Prove a change of a session: prove-it
+
+`/solidtrace:prove-it` proves the change of the current session, before a PR. The agent writes each behavior that the change adds or changes as a claim. It picks the verification skill of the session that fits the claims, the repository's own first (in SolidTrace, `verify-solidtrace`), else Claude Code's `run` skill, and runs it. It uploads the screenshots and the videos of the run as Evidence files, with the same rules as `open-pr`. A file that shows a failure uploads too, with a caption that starts `Fails:`. The reply gives each claim with **Passes**, **Fails** or **Not proved**, the links of its files, and its text proof: the command and the lines of its output. Text gets no link, because Evidence files are images and videos only. The agent changes no code: the person decides each fix.
+
+`/solidtrace:prove-it <words>` names what to prove, or the skill to use.
+
 ### Evidence Retention
 
 An Admin sets **Evidence Retention (days)** on **Settings** → **Agent sessions**: how many whole days the Agent Project keeps each Evidence file. The default is 90, from 1 to 3650. Each other member reads it there. Over MCP, `update_project` sets it as `evidence_retention_days` on the Agent Project. A change applies to the files that are already there.
