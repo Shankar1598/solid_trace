@@ -114,6 +114,6 @@ Run the command of step 4.4 again, with the same `--round`, with `--pr-body "$di
 solidtrace review final "$dir/record.json"
 ```
 
-It checks the record, and writes it to the folder of this Agent session, where the capture uploads it with the session. It prints the round, the counts and the path of the file on one line. When it refuses the record (exit 1), fix what it names and run it again. When it fails for another reason, for example no Agent session, say so in the final reply, with the path of `$dir/record.json`.
+It checks the record, and writes it to the folder of this Agent session, where the capture uploads it with the session. It prints the round, the counts and the path of the file on one line. When the CLI is signed in, a second line gives `link:` and the Review record's page in Console, which shows the record once the capture uploads it. When it refuses the record (exit 1), fix what it names and run it again. When it fails for another reason, for example no Agent session, say so in the final reply, with the path of `$dir/record.json`.
 
-Then give the PR's URL, or in local mode the file's path, and a short summary of the findings. Do not write the record's JSON in the reply.
+Then give the PR's URL, or in local mode the file's path, the Review record's link from the `link:` line, and a short summary of the findings. With no `link:` line, say that the CLI is not signed in, so the reply has no link to the Review record. Do not write the record's JSON in the reply.

@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -70,7 +71,26 @@ func reviewFinal(args []string, env Env) int {
 		}
 	}
 	fmt.Fprintf(env.Stdout, "record: round %d, %d findings, %d fixed, kept in %s\n", record.Round, len(record.Findings), fixed, path)
+	if link := recordLink(env, record, sessionID); link != "" {
+		fmt.Fprintf(env.Stdout, "link: %s\n", link)
+	}
 	return 0
+}
+
+// recordLink is the Console page of the record's PR, which shows its
+// newest round once the capture uploads it: the key is the PR, or the
+// Agent session for a record with no PR, as EventStore keys it. With no
+// sign-in, there is no link.
+func recordLink(env Env, record review.Record, sessionID string) string {
+	c, err := env.store().Load()
+	if err != nil || c.InstanceURL == "" || c.Organization == nil {
+		return ""
+	}
+	key := sessionID
+	if record.PR != nil && *record.PR != "" {
+		key = *record.PR
+	}
+	return strings.TrimRight(c.InstanceURL, "/") + "/" + url.PathEscape(c.Organization.Slug) + "/review_records/record?key=" + url.QueryEscape(key)
 }
 
 // newest is the path of the file that changed last: of the copies of a
