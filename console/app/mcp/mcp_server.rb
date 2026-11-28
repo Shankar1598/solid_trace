@@ -47,6 +47,11 @@ module McpServer
     McpTools::GetReviewRecord,
     McpTools::ListRuns,
     McpTools::GetRun,
+    McpTools::ListMemories,
+    McpTools::GetMemory,
+    McpTools::CreateMemory,
+    McpTools::UpdateMemory,
+    McpTools::DeleteMemory,
     McpTools::UpdateIssue,
     McpTools::AddComment,
     McpTools::CreateProject,
@@ -78,6 +83,11 @@ module McpServer
     An answer ends with a link to the Console page that shows it, for the user to open.
   TEXT
 
+  # The instructions' line for the tools that exist only while the Factory is on.
+  FACTORY_INSTRUCTIONS = <<~TEXT
+    list_memories lists the Factory memory that the Runs of each Project keep, get_memory reads one file with its history, and create_memory, update_memory and delete_memory change it as you do on the Factory memory page.
+  TEXT
+
   # A server for one request, with the tools listed now: one that needs SQL
   # queries, or an argument that does, only while they're on. request_url
   # is the address the request reached Console at, which the tools' links
@@ -102,6 +112,7 @@ module McpServer
     tools = tools.select(&:read_only?) if read_only || project
     tools = tools.select(&:reads_one_project?) if project
     instructions = INSTRUCTIONS
+    instructions += FACTORY_INSTRUCTIONS if Dispatcher.on?
     instructions += "This token reads only the Project #{project.slug} in #{organization.slug}.\n" if project
     MCP::Server.new(
       name: "solidtrace",

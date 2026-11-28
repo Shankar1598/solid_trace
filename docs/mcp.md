@@ -202,7 +202,17 @@ These read the [Review records](agent-sessions.md#read-the-review-records) in th
 These read the run events in the Organization's Agent Project, so they need Agent sessions turned on. They only read: no MCP tool starts, messages or stops a Run.
 
 - `list_runs`: an Organization's Runs with a run event in `range` (`30d` when left out) or `from` and `to`, as the Runs page lists them: Active Runs first, then the latest. Each Run has its state and reason, Project, repository, folder, trigger, title, actor, PR and outcome, its count of Executions, and a link to its Run page. `project` (a Project's slug) and `state` filter, as the page's filters do, and the answer links to the page with them. `limit` is 100 when left out, and 500 at most.
-- `get_run`: one Run, as its Run page shows it: its fields with the base branch, each Execution (start, end, duration, the reason it ended, exit code, account, VM), the last report with its checks (pass or fail, with the end of their output) and Evidence paths, and each run event with its actor and details.
+- `get_run`: one Run, as its Run page shows it: its fields with the base branch, each Execution (start, end, duration, the reason it ended, exit code, account, VM), the last report with its checks (pass or fail, with the end of their output) and Evidence paths, and each run event with its actor and details. While the Factory is on, it also has `memory`: the versions of the [Factory memory](../GLOSSARY.md) that the Run wrote, oldest first, each with its Project, name, version, writer, time and a link to its file's page, but not its text. `memory` is `null`, with `memory_error`, when the Dispatcher does not answer.
+
+**Factory memory**
+
+These call the Dispatcher, so they exist only while the Factory is on (Settings → Instance has a Dispatcher URL). They do what a member does on the Factory memory page: each member of the Organization can read, add, change and delete. A change applies to the next Execution of any Run of the Project, and the history keeps every version. `project` is a Project's slug, and a Project needs Factory settings to have memory. A file's `name` is one plain file name of at most 64 bytes that ends in `.md` (letters, digits, spaces and `. _ -`), never `MEMORY.md`, which the Dispatcher makes from the files. A Project has at most 200 files of at most 64 KiB each. `list_memories` and `get_memory` only read, so a token with `mcp:read` can call them. A token that reads only one Project cannot call them.
+
+- `list_memories`: the files of an Organization's Factory memory, as the page lists them, or of one Project with `project`: each file has its Project, name, description, version, hash, `added_at` and `added_by`, `changed_at` and `changed_by`, `two_writers` (two writers changed it from different versions, until a person saves it), and a link to its page. A writer is a Run (`run_id` and `execution_id`) or a person. With `project`, the answer also has `index`, the `MEMORY.md` that the Dispatcher makes from the Project's files. The text is not in the list.
+- `get_memory`: one file: `current`, with its text (`null` after a delete), and `history`, each version with its text, newest first. A deleted file keeps its history.
+- `create_memory`: adds a file with `name` and `text`, as you. It is refused when the file exists.
+- `update_memory`: gives a file a new text, as you. It is a new version, and it clears `two_writers`. It is refused when the file is not current.
+- `delete_memory`: deletes a file, as you. The history keeps it, and `create_memory` can add the name again.
 
 **Admin**
 
