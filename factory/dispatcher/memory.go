@@ -97,12 +97,19 @@ var errFileLimit = problem(fmt.Sprintf("the Project has %d memory files, the mos
 var errRunVersions = problem(fmt.Sprintf("the Run wrote %d versions of the Factory memory, the most that "+
 	"one Run can write", dispatcherapi.MaxRunMemoryVersions))
 
+// errPersonVersions refuses a version of a person who wrote the most
+// versions of the Project in the last day.
+var errPersonVersions = problem(fmt.Sprintf("you wrote %d versions of the Factory memory of this Project in "+
+	"the last 24 hours, the most that one person can write in a day: try again later",
+	dispatcherapi.MaxPersonMemoryVersions))
+
 // decideMemoryWrite applies the rules of a write to the file whose
 // highest version is head (nil for none). hash is the write's hash.
 // repeat is the version that the write repeats (memoryRepeat, 0 for
 // none). files is the number of current files of the Project, and written
-// the number of versions that the writer's Run wrote (0 for a person). It
-// gives the version to add (nil for none) and the result.
+// the number of versions that the writer wrote: a Run's writer in all
+// the Run, a person in the Project in the last day. It gives the version
+// to add (nil for none) and the result.
 func decideMemoryWrite(head *memoryHead, w memoryWrite, hash string, repeat, files, written int) (*memoryHead, memoryResult) {
 	refuse := func(err error) (*memoryHead, memoryResult) { return nil, memoryResult{refusal: err} }
 
@@ -159,7 +166,9 @@ func decideMemoryWrite(head *memoryHead, w memoryWrite, hash string, repeat, fil
 		return nil, memoryResult{version: current, hash: hash}
 	case !w.delete && !live && files >= dispatcherapi.MaxMemoryFiles:
 		return refuse(errFileLimit)
-	case written >= dispatcherapi.MaxRunMemoryVersions:
+	case w.byPerson() && written >= dispatcherapi.MaxPersonMemoryVersions:
+		return refuse(errPersonVersions)
+	case !w.byPerson() && written >= dispatcherapi.MaxRunMemoryVersions:
 		return refuse(errRunVersions)
 	}
 

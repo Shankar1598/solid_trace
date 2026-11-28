@@ -454,7 +454,8 @@ var migrations = []string{
 		text TEXT,
 		PRIMARY KEY (project_id, name, version)
 	);
-	CREATE INDEX memory_versions_by_run ON memory_versions (writer_run, written_at);`,
+	CREATE INDEX memory_versions_by_run ON memory_versions (writer_run, written_at);
+	CREATE INDEX memory_versions_by_person ON memory_versions (project_id, writer_user_id, written_at);`,
 }
 
 // store is the Dispatcher's SQLite database.

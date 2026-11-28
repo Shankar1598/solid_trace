@@ -1109,6 +1109,15 @@ const (
 	// tens of versions, and 2000 lets a Run rewrite each of 200 files 10
 	// times.
 	MaxRunMemoryVersions = 2000
+	// MaxPersonMemoryVersions is the most versions that one person writes
+	// in one Project in a rolling day (the 24 hours before the write). It
+	// keeps an agent with the person's MCP token that writes in a loop
+	// from filling the Dispatcher's disk: a person writes at most about
+	// MaxPersonMemoryVersions × MaxMemoryFileSize (64 MB) in a Project in
+	// a day. A person who edits in Console writes tens of versions in a
+	// day, and 1000 lets the person's agent rewrite each of 200 files 5
+	// times.
+	MaxPersonMemoryVersions = 1000
 	// MaxMemoryHistory is the most versions that the read of one memory
 	// file gives, newest first: at most MaxMemoryHistory ×
 	// MaxMemoryFileSize (6.4 MB) of text, which the file's page and an MCP

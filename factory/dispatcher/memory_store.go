@@ -59,12 +59,19 @@ func (s *store) saveMemory(organizationID, projectID string, writes []memoryWrit
 		WHERE m.project_id = ? AND m.hash != ''`, projectID, projectID).Scan(&files); err != nil {
 		return nil, err
 	}
-	// written is the number of versions that the Run of the writer wrote
-	// (0 for a person).
+	// written is the number of versions that the writer wrote: the Run of
+	// a Run's writer in all, a person in the Project in the last day.
 	var written int
-	if len(writes) > 0 && writes[0].writer.RunID != "" {
-		if err := tx.QueryRow(`SELECT COUNT(*) FROM memory_versions WHERE writer_run = ?`,
-			writes[0].writer.RunID).Scan(&written); err != nil {
+	if len(writes) > 0 {
+		var err error
+		switch w := writes[0].writer; {
+		case w.RunID != "":
+			err = tx.QueryRow(`SELECT COUNT(*) FROM memory_versions WHERE writer_run = ?`, w.RunID).Scan(&written)
+		case w.Person != nil:
+			err = tx.QueryRow(`SELECT COUNT(*) FROM memory_versions WHERE project_id = ? AND writer_user_id = ?
+				AND written_at > ?`, projectID, w.Person.ID, at.Add(-24*time.Hour).UnixMicro()).Scan(&written)
+		}
+		if err != nil {
 			return nil, err
 		}
 	}
@@ -103,9 +110,7 @@ func (s *store) saveMemory(organizationID, projectID string, writes []memoryWrit
 				next.twoWriters}, writerArgs(write.writer)...)...); err != nil {
 			return nil, err
 		}
-		if write.writer.RunID != "" {
-			written++
-		}
+		written++
 		switch {
 		case next.deleted():
 			files--

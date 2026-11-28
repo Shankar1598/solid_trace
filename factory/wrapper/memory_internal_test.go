@@ -37,6 +37,9 @@ type fakeMemory struct {
 	lose int
 	// tryAgain gives each refusal TryAgain.
 	tryAgain bool
+	// limit is the most files: as the Dispatcher, the fake refuses an add
+	// above it with TryAgain (0 for no limit).
+	limit int
 	// requests is the number of calls that the fake got.
 	requests int
 }
@@ -70,6 +73,8 @@ func (f *fakeMemory) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			switch {
 			case f.refuse[c.Name] != "":
 				result.Error, result.TryAgain = f.refuse[c.Name], f.tryAgain
+			case f.limit > 0 && !c.Delete && f.files[c.Name].Version == 0 && len(f.files) >= f.limit:
+				result.Error, result.TryAgain = fileLimit, true
 			case c.Delete:
 				result.Version = f.files[c.Name].Version + 1
 				delete(f.files, c.Name)
@@ -705,6 +710,64 @@ func TestAtTheLimitOfFilesTheDeleteGoesFirstAndARefusedAddGoesAgain(t *testing.T
 	}
 	if got := m.problems(); got != nil {
 		t.Errorf("problems %q, want none", got)
+	}
+}
+
+// The Project has 195 files, and another writer adds 5 after the
+// restore. A hostile agent writes 1,000 new files of 64 KB. Each save
+// sends at most one call, with at most the adds that the Project has
+// room for as the wrapper knows it. An add that the Dispatcher refuses at
+// the limit goes again only after a delete.
+func TestAtTheLimitOfFilesASaveSendsOnlyTheAddsThatTheProjectHasRoomFor(t *testing.T) {
+	var files []dispatcherapi.MemoryFile
+	for i := range dispatcherapi.MaxMemoryFiles - 5 {
+		files = append(files, dispatcherapi.MemoryFile{Name: fmt.Sprintf("f%03d.md", i), Text: "x", Version: 1})
+	}
+	m, fake, dir, _ := memoryOf(t, files...)
+	fake.limit = dispatcherapi.MaxMemoryFiles
+	if err := m.restore(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	fake.mu.Lock()
+	for i := range 5 {
+		name := fmt.Sprintf("other%d.md", i)
+		fake.files[name] = dispatcherapi.MemoryFile{Name: name, Text: "y", Version: 1, Hash: dispatcherapi.TextSHA256("y")}
+	}
+	fake.mu.Unlock()
+	text := strings.Repeat("x", dispatcherapi.MaxMemoryFileSize)
+	for i := range 1000 {
+		writeMemoryFile(t, filepath.Join(dir, fmt.Sprintf("n%04d.md", i)), text)
+	}
+
+	m.save(context.Background(), memoryTries)
+
+	if got := changeNames(fake.lastSave()); fake.calls() != 1 || len(got) != 5 || fake.sizes[0] > dispatcherapi.MaxMemorySave {
+		t.Fatalf("the first save sent %d calls, the last with %d changes, want one call with the 5 adds that the "+
+			"Project has room for", fake.calls(), len(got))
+	}
+	problems := m.problems()
+	if len(problems) != maxMemoryNotes || problems[0] != "n0000.md: not saved: "+fileLimit ||
+		problems[maxMemoryNotes-1] != "981 more memory files were not saved" {
+		t.Errorf("problems %q, want the limit of files for each new file", problems)
+	}
+	m.save(context.Background(), memoryTries)
+	if fake.calls() != 1 {
+		t.Errorf("the second save sent a call, want none: the Project has no room")
+	}
+	if err := os.Remove(filepath.Join(dir, "f000.md")); err != nil {
+		t.Fatal(err)
+	}
+	m.save(context.Background(), memoryTries)
+	if got := changeNames(fake.lastSave()); fake.calls() != 2 || !slices.Equal(got, []string{"f000.md", "n0000.md"}) {
+		t.Errorf("after the delete, %d calls, the last with %v, want a call with the delete and one add",
+			fake.calls(), got)
+	}
+	if got := fake.file("n0000.md"); got.Text != text {
+		t.Errorf("the fake has n0000.md of %d bytes, want it saved", len(got.Text))
+	}
+	m.save(context.Background(), memoryTries)
+	if fake.calls() != 2 {
+		t.Errorf("a save after the add sent a call, want none: the Project has no room")
 	}
 }
 

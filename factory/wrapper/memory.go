@@ -74,6 +74,12 @@ const deleteHash = "delete"
 // has no Factory memory. No later call can work.
 var errMemoryEnded = errors.New("the Dispatcher refuses the memory calls of this Execution")
 
+// fileLimit is the problem of an add when the Project has the most
+// files: the Dispatcher's refusal, which the wrapper also gives to an add
+// that it does not send.
+var fileLimit = fmt.Sprintf("the Project has %d memory files, the most that it can have",
+	dispatcherapi.MaxMemoryFiles)
+
 // memoryFileState is what the wrapper knows of one memory file.
 type memoryFileState struct {
 	// version and hash are the Dispatcher's current version of the file,
@@ -95,6 +101,10 @@ type memoryFileState struct {
 	note string
 }
 
+// added tells if a change of the file adds a file to the Project: the
+// Dispatcher has no current version of it.
+func (s *memoryFileState) added() bool { return s.version == 0 || s.hash == deleteHash }
+
 // memorySync syncs the memory folder with the Dispatcher.
 type memorySync struct {
 	client  *client
@@ -110,6 +120,12 @@ type memorySync struct {
 	root *os.Root
 	// files are the files of the folder and of the Dispatcher, by name.
 	files map[string]*memoryFileState
+	// projectFiles is the number of current files of the Project, as the
+	// last download and the save answers after it tell. Another writer
+	// can change the number. A save sends at most the adds that the
+	// Project has room for, so a hostile agent that writes many files
+	// does not send them at each save.
+	projectFiles int
 	// restoreNotes are the problems of the restore, and saveNote the
 	// problem of the last save ("" for none).
 	restoreNotes []string
@@ -137,6 +153,7 @@ func (m *memorySync) restore(ctx context.Context) error {
 		m.root = nil
 	}
 	m.files, m.restoreNotes, m.saveNote, m.ended = map[string]*memoryFileState{}, nil, "", false
+	m.projectFiles = 0
 	// What an earlier Execution left, or a link that the agent put in
 	// place of the folder, goes.
 	if err := removeAll(m.dir); err != nil {
@@ -160,6 +177,7 @@ func (m *memorySync) restore(ctx context.Context) error {
 		}
 		return nil
 	}
+	m.projectFiles = len(download.Files)
 	for _, f := range download.Files {
 		if err := m.write(f.Name, f.Text); err != nil {
 			m.noteRestore(f.Name + ": not restored: " + err.Error())
@@ -301,6 +319,7 @@ func (m *memorySync) learnUnanswered(ctx context.Context, tries int) {
 	if err != nil {
 		return // The next save tries again.
 	}
+	m.projectFiles = len(download.Files)
 	current := map[string]dispatcherapi.MemoryFile{}
 	for _, f := range download.Files {
 		current[f.Name] = f
@@ -322,8 +341,11 @@ func (m *memorySync) learnUnanswered(ctx context.Context, tries int) {
 
 // changes reads the folder, and gives the changes to send: the deletes
 // first, so that a delete makes room for an add at the limit of files,
-// then by name. A file that the wrapper cannot send gets a note, and a
-// file that leaves the folder loses its note.
+// then by name. The adds are at most the room of the Project
+// (projectFiles) and of the deletes: an add above them gets the note of
+// the limit, and goes at a save that has room for it. A file that the
+// wrapper cannot send gets a note, and a file that leaves the folder
+// loses its note.
 func (m *memorySync) changes() ([]memoryChange, error) {
 	entries, err := fs.ReadDir(m.root.FS(), ".")
 	if err != nil {
@@ -332,8 +354,21 @@ func (m *memorySync) changes() ([]memoryChange, error) {
 	var changes []memoryChange
 	present := map[string]bool{}
 	for _, entry := range entries {
+		present[entry.Name()] = true
+	}
+	for name, s := range m.files {
+		switch {
+		case present[name] || s.refused == deleteHash:
+		case s.added():
+			m.setNote(&s.note, "")
+		default:
+			changes = append(changes, memoryChange{dispatcherapi.MemoryChange{Name: name, BaseVersion: s.version,
+				Delete: true}, deleteHash})
+		}
+	}
+	room := dispatcherapi.MaxMemoryFiles - m.projectFiles + len(changes)
+	for _, entry := range entries {
 		name := entry.Name()
-		present[name] = true
 		// The index that the Dispatcher makes, and a hidden file, such as
 		// a temporary file of a write, are not memory files.
 		if strings.EqualFold(name, dispatcherapi.MemoryIndex) || strings.HasPrefix(name, ".") {
@@ -346,23 +381,18 @@ func (m *memorySync) changes() ([]memoryChange, error) {
 			continue
 		}
 		hash := dispatcherapi.TextSHA256(text)
-		switch hash {
-		case s.hash:
+		switch {
+		case hash == s.hash:
 			m.setNote(&s.note, "")
-		case s.refused:
+		case hash == s.refused:
+		case s.added() && room <= 0:
+			m.setNote(&s.note, name+": not saved: "+fileLimit)
 		default:
+			if s.added() {
+				room--
+			}
 			changes = append(changes, memoryChange{dispatcherapi.MemoryChange{Name: name, BaseVersion: s.version,
 				Text: text}, hash})
-		}
-	}
-	for name, s := range m.files {
-		switch {
-		case present[name] || s.refused == deleteHash:
-		case s.version == 0 || s.hash == deleteHash:
-			m.setNote(&s.note, "")
-		default:
-			changes = append(changes, memoryChange{dispatcherapi.MemoryChange{Name: name, BaseVersion: s.version,
-				Delete: true}, deleteHash})
 		}
 	}
 	slices.SortFunc(changes, func(a, b memoryChange) int {
@@ -444,8 +474,10 @@ func memoryBatches(changes []memoryChange) [][]memoryChange {
 
 // send is one save call, and records its results. A change that the
 // Dispatcher refuses goes again only when it changes, except a change
-// that the Dispatcher can take later (TryAgain), which goes at the next
-// save.
+// that the Dispatcher can take later (TryAgain). A TryAgain answer tells
+// that the Project has the most files, and the wrapper counts only the
+// deletes of the call as room: thus a refused add goes again only at a
+// save that can have room for it.
 func (m *memorySync) send(ctx context.Context, batch []memoryChange, tries int) error {
 	save := dispatcherapi.MemorySave{Files: make([]dispatcherapi.MemoryChange, len(batch))}
 	for i, c := range batch {
@@ -464,22 +496,33 @@ func (m *memorySync) send(ctx context.Context, batch []memoryChange, tries int) 
 	if err != nil {
 		return err // The next save learns the results (learnUnanswered).
 	}
+	full, deleted := false, 0
 	for i, r := range saved.Files {
 		c, s := batch[i], m.files[batch[i].Name]
 		s.unanswered = ""
 		switch {
 		case r.Error != "":
-			if !r.TryAgain {
+			if r.TryAgain {
+				full = true
+			} else {
 				s.refused = c.hash
 			}
 			m.setNote(&s.note, c.Name+": not saved: "+r.Error)
 		case c.Delete:
 			s.version, s.hash, s.refused = r.Version, deleteHash, ""
+			deleted++
+			m.projectFiles--
 			m.setNote(&s.note, "")
 		default:
+			if s.added() {
+				m.projectFiles++
+			}
 			s.version, s.hash, s.refused = r.Version, c.hash, ""
 			m.setNote(&s.note, "")
 		}
+	}
+	if full {
+		m.projectFiles = dispatcherapi.MaxMemoryFiles - deleted
 	}
 	return nil
 }
