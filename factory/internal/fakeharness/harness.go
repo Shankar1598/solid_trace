@@ -280,6 +280,37 @@ type harness struct {
 	messages   []map[string]any // the messages read, in order
 }
 
+// EnvMemoryDir names the auto memory folder (autoMemoryDirectory of the
+// --settings) in the environment of each program that a step runs, as
+// Claude Code tells the agent where its memory is.
+const EnvMemoryDir = "FAKE_HARNESS_MEMORY_DIR"
+
+// stepEnv is the environment of a step's program: the Harness's own, and
+// the auto memory folder of the --settings.
+func (h *harness) stepEnv() []string {
+	env := os.Environ()
+	if dir := h.settings().AutoMemoryDirectory; dir != "" {
+		env = append(env, EnvMemoryDir+"="+dir)
+	}
+	return env
+}
+
+// settings is the auto memory folder of the --settings: a file, or the
+// JSON text. runStopHooks reads the hooks.
+func (h *harness) settings() (s struct {
+	AutoMemoryDirectory string `json:"autoMemoryDirectory"`
+}) {
+	if h.flags.settings == "" {
+		return s
+	}
+	b, err := os.ReadFile(h.flags.settings)
+	if err != nil {
+		b = []byte(h.flags.settings) // --settings can be the JSON text
+	}
+	_ = json.Unmarshal(b, &s)
+	return s
+}
+
 // openTranscript makes the transcript directory, as Claude Code does:
 // <config dir>/projects/<project dir name>/<session id>.jsonl, and the
 // <session id>/ directory beside it.
@@ -704,6 +735,7 @@ func (h *harness) run(line map[string]any, stderr io.Writer) {
 	}
 	cmd := exec.Command(args[0], args[1:]...)
 	cmd.Dir = h.cwd
+	cmd.Env = h.stepEnv()
 	cmd.Stdout, cmd.Stderr = stderr, stderr
 	if err := cmd.Run(); err != nil {
 		fmt.Fprintf(stderr, "fake harness: run %s: %v\n", strings.Join(args, " "), err)
@@ -727,6 +759,7 @@ func (h *harness) tool(line map[string]any, stderr io.Writer) bool {
 	}
 	cmd := exec.Command(args[0], args[1:]...)
 	cmd.Dir = h.cwd
+	cmd.Env = h.stepEnv()
 	cmd.Stdout, cmd.Stderr = stderr, stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := cmd.Start(); err != nil {
