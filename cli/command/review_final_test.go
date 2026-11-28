@@ -14,6 +14,7 @@ import (
 
 	"github.com/solidtrace/cli/capture"
 	"github.com/solidtrace/cli/command"
+	"github.com/solidtrace/cli/credentials"
 )
 
 // finalSession is an Agent session with its main transcript in a Claude
@@ -287,5 +288,29 @@ func TestTheFinalReplyOfOpenPRWritesTheRecordFile(t *testing.T) {
 	code := command.Run(context.Background(), args[1:], command.Env{Stdout: &stdout, Stderr: &stderr, ClaudeProjectsDir: projects, ClaudeSessionID: finalSession})
 	if got, _ := os.ReadFile(recordFile(project, 2, "local:/tmp/pr.md")); code != 0 || string(got) != finalRecord {
 		t.Fatalf("Expected the skill's command to write the record file, got exit %d: %s", code, stderr.String())
+	}
+}
+
+func TestReviewFinalSignedInGivesTheLinkOfTheRecordsPageByItsPROrItsAgentSession(t *testing.T) {
+	config := t.TempDir()
+	if err := (credentials.Store{Dir: config}).Save(credentials.Credentials{InstanceURL: "https://console.example.com/",
+		Organization: &credentials.Organization{Name: "Acme", Slug: "acme"}}); err != nil {
+		t.Fatal(err)
+	}
+	noPR := strings.Replace(finalRecord, `"pr":"local:/tmp/pr.md"`, `"pr":null`, 1)
+	for _, c := range []struct{ name, record, want string }{
+		{"a PR", finalRecord, "https://console.example.com/acme/review_records/record?key=local%3A%2Ftmp%2Fpr.md"},
+		{"no PR", noPR, "https://console.example.com/acme/review_records/record?key=" + finalSession},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			projects, _ := finalProjects(t)
+			var stdout, stderr bytes.Buffer
+			code := command.Run(context.Background(), []string{"review", "final", writeText(t, "record.json", c.record)},
+				command.Env{Stdout: &stdout, Stderr: &stderr, ClaudeProjectsDir: projects, ClaudeSessionID: finalSession, ConfigDir: config})
+			lines := strings.Split(strings.TrimSpace(stdout.String()), "\n")
+			if code != 0 || len(lines) != 2 || !strings.HasPrefix(lines[0], "record: round 2,") || lines[1] != "link: "+c.want {
+				t.Fatalf("exit %d\nstdout: %s\nstderr: %s\nwant the record line, then link: %s", code, stdout.String(), stderr.String(), c.want)
+			}
+		})
 	}
 }
