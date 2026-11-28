@@ -774,6 +774,10 @@ type ExecutionEnd struct {
 	// that the harness gave, for EndUsageLimit (nil: the harness gave
 	// none).
 	UsageLimitResetsAt *time.Time `json:"usage_limit_resets_at,omitempty"`
+	// Memory are the problems of the Factory memory in the Execution:
+	// each memory file that the wrapper did not save, with the reason, and
+	// a download that failed.
+	Memory []string `json:"memory,omitempty"`
 }
 
 // AccountSwitched is the answer to a switch of a Run's account: the Run,
@@ -1082,6 +1086,12 @@ const (
 	MaxMemoryFiles    = 200
 	MaxMemoryFileSize = 64 << 10
 	MaxMemoryName     = 255
+	// MaxMemorySave is the largest body of the wrapper's save call: each
+	// file at its limit with JSON escapes, and the deletes. The wrapper
+	// sends a larger save in more calls.
+	MaxMemorySave = MaxMemoryFiles*(2*MaxMemoryFileSize) + 1<<20
+	// MaxMemoryChanges is the most changes of one save call.
+	MaxMemoryChanges = 2 * MaxMemoryFiles
 	// MemoryIndex is the index that the Dispatcher makes from the memory
 	// files at each read. Nobody writes it.
 	MemoryIndex = "MEMORY.md"

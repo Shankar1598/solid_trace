@@ -20,10 +20,6 @@ import (
 // index, from the files at each read, so no two writers change one
 // index.
 
-// maxMemoryBody is the largest body of the wrapper's save call: each
-// file at its limit with JSON escapes, and the deletes.
-const maxMemoryBody = dispatcherapi.MaxMemoryFiles*(2*dispatcherapi.MaxMemoryFileSize) + maxBody
-
 // memoryWrite is one write of a memory file: a new text, or a delete.
 type memoryWrite struct {
 	name   string
@@ -277,16 +273,16 @@ func (d *Dispatcher) saveMemory(w http.ResponseWriter, r *http.Request, e stored
 		return
 	}
 	var save dispatcherapi.MemorySave
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxMemoryBody))
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, dispatcherapi.MaxMemorySave))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&save); err != nil {
 		writeProblem(w, http.StatusBadRequest, "the body must be a JSON object with files, each with name, "+
 			"base_version, and text or delete")
 		return
 	}
-	if len(save.Files) > 2*dispatcherapi.MaxMemoryFiles {
+	if len(save.Files) > dispatcherapi.MaxMemoryChanges {
 		writeProblem(w, http.StatusBadRequest, fmt.Sprintf("a save has at most %d changes",
-			2*dispatcherapi.MaxMemoryFiles))
+			dispatcherapi.MaxMemoryChanges))
 		return
 	}
 	writer := dispatcherapi.MemoryWriter{Kind: dispatcherapi.MemoryWriterRun, RunID: e.runID, ExecutionID: e.id}
