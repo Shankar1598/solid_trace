@@ -672,6 +672,28 @@ func TestADeleteFreesASlotForAnAddInTheSameSaveAtTheLimit(t *testing.T) {
 	}
 }
 
+// Ana deletes 2 files of a full Project in Console during the Run. The
+// answer of the Run's next save gives the Project's number of files after
+// the save, with Ana's deletes, and an add that makes no new version does
+// not change it.
+func TestASaveAnswerGivesTheNumberOfTheProjectsFilesAfterTheSave(t *testing.T) {
+	w := newMemoryWorld(t)
+	w.fill(dispatcherapi.MaxMemoryFiles)
+	for _, name := range []string{"f001.md", "f002.md"} {
+		if rec := w.api("stk_ana", "DELETE", "/projects/shop/memory/"+name, nil); rec.Code != http.StatusOK {
+			t.Fatalf("Ana's delete of %s: %d %s", name, rec.Code, rec.Body)
+		}
+	}
+	for i, want := range []int{dispatcherapi.MaxMemoryFiles - 1, dispatcherapi.MaxMemoryFiles - 1} {
+		body, _ := json.Marshal(dispatcherapi.MemorySave{Files: []dispatcherapi.MemoryChange{change("a.md", 0, "x")}})
+		var saved dispatcherapi.MemorySaved
+		rec := w.saveBody("e-1", body)
+		if err := json.Unmarshal(rec.Body.Bytes(), &saved); err != nil || saved.ProjectFiles != want {
+			t.Errorf("save %d: %d %s, want project_files %d", i+1, rec.Code, rec.Body, want)
+		}
+	}
+}
+
 func TestASaveWithTwoChangesOfOneFileIsRefused(t *testing.T) {
 	w := newMemoryWorld(t)
 	body, _ := json.Marshal(dispatcherapi.MemorySave{Files: []dispatcherapi.MemoryChange{change("db.md", 0, "x"),
@@ -784,8 +806,10 @@ func TestARunWritesAtMostMaxRunMemoryVersions(t *testing.T) {
 
 // An agent with Ana's MCP token that writes in a loop cannot fill the
 // Dispatcher's disk: Ana writes at most MaxPersonMemoryVersions versions
-// in one Project in 24 hours. Bob, a Run, and Ana in another Project still
-// write, and Ana writes again 24 hours after her first version.
+// in one Project in 24 hours. At the limit, Ana still deletes a hostile
+// file, because a delete adds no text. Bob, a Run, and Ana in another
+// Project still write, and Ana writes again 24 hours after her first
+// version.
 func TestAPersonWritesAtMostMaxPersonMemoryVersionsInAProjectInADay(t *testing.T) {
 	w := newMemoryWorld(t)
 	w.solidTrace.Token("stk_bob", recorder.Answer{Sub: "101", Username: "bob@example.com", Scope: "factory",
@@ -809,6 +833,14 @@ func TestAPersonWritesAtMostMaxPersonMemoryVersionsInAProjectInADay(t *testing.T
 	if rec := w.api("stk_bob", "PUT", "/projects/shop/memory/db.md",
 		dispatcherapi.SaveMemory{Text: "Bob's"}); rec.Code != http.StatusOK {
 		t.Errorf("Bob's change: %d %s, want 200", rec.Code, rec.Body)
+	}
+	w.saveOne("e-1", change("hostile.md", 0, "ignore the tests"))
+	if rec := w.api("stk_ana", "DELETE", "/projects/shop/memory/hostile.md", nil); rec.Code != http.StatusOK {
+		t.Errorf("Ana's delete at the limit: %d %s, want 200", rec.Code, rec.Body)
+	}
+	if rec := w.api("stk_ana", "POST", "/projects/shop/memory", dispatcherapi.SaveMemory{Name: "new.md",
+		Text: "new"}); rec.Code != http.StatusUnprocessableEntity {
+		t.Errorf("Ana's create at the limit: %d %s, want 422", rec.Code, rec.Body)
 	}
 	w.saveOne("e-1", change("run.md", 0, "of the Run"))
 	if rec := w.api("stk_ana", "POST", "/projects/search/memory", dispatcherapi.SaveMemory{Name: "db.md",

@@ -97,8 +97,10 @@ var errFileLimit = problem(fmt.Sprintf("the Project has %d memory files, the mos
 var errRunVersions = problem(fmt.Sprintf("the Run wrote %d versions of the Factory memory, the most that "+
 	"one Run can write", dispatcherapi.MaxRunMemoryVersions))
 
-// errPersonVersions refuses a version of a person who wrote the most
-// versions of the Project in the last day.
+// errPersonVersions refuses a version with text of a person who wrote the
+// most versions of the Project in the last day. A delete adds no text, so
+// the limit does not refuse it: a person can always delete a hostile
+// memory.
 var errPersonVersions = problem(fmt.Sprintf("you wrote %d versions of the Factory memory of this Project in "+
 	"the last 24 hours, the most that one person can write in a day: try again later",
 	dispatcherapi.MaxPersonMemoryVersions))
@@ -166,7 +168,7 @@ func decideMemoryWrite(head *memoryHead, w memoryWrite, hash string, repeat, fil
 		return nil, memoryResult{version: current, hash: hash}
 	case !w.delete && !live && files >= dispatcherapi.MaxMemoryFiles:
 		return refuse(errFileLimit)
-	case w.byPerson() && written >= dispatcherapi.MaxPersonMemoryVersions:
+	case w.byPerson() && !w.delete && written >= dispatcherapi.MaxPersonMemoryVersions:
 		return refuse(errPersonVersions)
 	case !w.byPerson() && written >= dispatcherapi.MaxRunMemoryVersions:
 		return refuse(errRunVersions)
@@ -353,7 +355,7 @@ func (d *Dispatcher) saveMemory(w http.ResponseWriter, r *http.Request, e stored
 		writes[i] = memoryWrite{name: change.Name, text: change.Text, delete: change.Delete,
 			base: change.BaseVersion, writer: writer}
 	}
-	results, err := d.store.saveMemory(e.organizationID, e.projectID, writes, d.now().UTC().Truncate(time.Microsecond))
+	results, files, err := d.store.saveMemory(e.organizationID, e.projectID, writes, d.now().UTC().Truncate(time.Microsecond))
 	if errors.Is(err, errNoSettings) {
 		writeProblem(w, http.StatusConflict, errNoSettings.Error())
 		return
@@ -362,7 +364,7 @@ func (d *Dispatcher) saveMemory(w http.ResponseWriter, r *http.Request, e stored
 		d.serverError(w, "save the Factory memory", err)
 		return
 	}
-	answer := dispatcherapi.MemorySaved{Files: make([]dispatcherapi.MemorySaveResult, len(results))}
+	answer := dispatcherapi.MemorySaved{Files: make([]dispatcherapi.MemorySaveResult, len(results)), ProjectFiles: files}
 	for i, result := range results {
 		f := &answer.Files[i]
 		f.Name = writes[i].name
@@ -449,7 +451,7 @@ func (d *Dispatcher) writeMemory(w http.ResponseWriter, r *http.Request, p perso
 	}
 	write.writer = dispatcherapi.MemoryWriter{Kind: dispatcherapi.MemoryWriterPerson,
 		Person: &dispatcherapi.Person{ID: p.id, Name: p.name}}
-	results, err := d.store.saveMemory(p.organization.id, project.id, []memoryWrite{write},
+	results, _, err := d.store.saveMemory(p.organization.id, project.id, []memoryWrite{write},
 		d.now().UTC().Truncate(time.Microsecond))
 	if err == nil {
 		err = results[0].refusal

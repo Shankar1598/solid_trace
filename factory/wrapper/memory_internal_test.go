@@ -89,6 +89,7 @@ func (f *fakeMemory) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			saved.Files = append(saved.Files, result)
 		}
+		saved.ProjectFiles = len(f.files)
 		if f.lose > 0 {
 			f.lose--
 			writeProblem(w, http.StatusBadGateway, "the answer is lost")
@@ -714,10 +715,11 @@ func TestAtTheLimitOfFilesTheDeleteGoesFirstAndARefusedAddGoesAgain(t *testing.T
 }
 
 // The Project has 195 files, and another writer adds 5 after the
-// restore. A hostile agent writes 1,000 new files of 64 KB. Each save
-// sends at most one call, with at most the adds that the Project has
-// room for as the wrapper knows it. An add that the Dispatcher refuses at
-// the limit goes again only after a delete.
+// restore. A hostile agent deletes 2 files and writes 1,000 new files of
+// 64 KB. Each save sends at most one call, with at most the adds that the
+// Project has room for as the wrapper knows it, and at least one add as a
+// probe. The Dispatcher applies the deletes before the adds, so after
+// the adds that it refuses at the limit, the Project has no room.
 func TestAtTheLimitOfFilesASaveSendsOnlyTheAddsThatTheProjectHasRoomFor(t *testing.T) {
 	var files []dispatcherapi.MemoryFile
 	for i := range dispatcherapi.MaxMemoryFiles - 5 {
@@ -734,6 +736,11 @@ func TestAtTheLimitOfFilesASaveSendsOnlyTheAddsThatTheProjectHasRoomFor(t *testi
 		fake.files[name] = dispatcherapi.MemoryFile{Name: name, Text: "y", Version: 1, Hash: dispatcherapi.TextSHA256("y")}
 	}
 	fake.mu.Unlock()
+	for _, name := range []string{"f000.md", "f001.md"} {
+		if err := os.Remove(filepath.Join(dir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
 	text := strings.Repeat("x", dispatcherapi.MaxMemoryFileSize)
 	for i := range 1000 {
 		writeMemoryFile(t, filepath.Join(dir, fmt.Sprintf("n%04d.md", i)), text)
@@ -741,33 +748,116 @@ func TestAtTheLimitOfFilesASaveSendsOnlyTheAddsThatTheProjectHasRoomFor(t *testi
 
 	m.save(context.Background(), memoryTries)
 
-	if got := changeNames(fake.lastSave()); fake.calls() != 1 || len(got) != 5 || fake.sizes[0] > dispatcherapi.MaxMemorySave {
-		t.Fatalf("the first save sent %d calls, the last with %d changes, want one call with the 5 adds that the "+
-			"Project has room for", fake.calls(), len(got))
+	if got := changeNames(fake.lastSave()); fake.calls() != 1 || len(got) != 9 || fake.sizes[0] > dispatcherapi.MaxMemorySave {
+		t.Fatalf("the first save sent %d calls, the last with %d changes, want one call with the 2 deletes and "+
+			"the 7 adds that the Project has room for", fake.calls(), len(got))
 	}
 	problems := m.problems()
-	if len(problems) != maxMemoryNotes || problems[0] != "n0000.md: not saved: "+fileLimit ||
-		problems[maxMemoryNotes-1] != "981 more memory files were not saved" {
-		t.Errorf("problems %q, want the limit of files for each new file", problems)
+	if len(problems) != maxMemoryNotes || problems[0] != "n0002.md: not saved: "+fileLimit ||
+		problems[maxMemoryNotes-1] != fmt.Sprintf("%d more memory files were not saved", 998-maxMemoryNotes+1) {
+		t.Errorf("problems %q, want the limit of files for each new file that the Project has no room for", problems)
 	}
 	m.save(context.Background(), memoryTries)
-	if fake.calls() != 1 {
-		t.Errorf("the second save sent a call, want none: the Project has no room")
+	if got := changeNames(fake.lastSave()); fake.calls() != 2 || !slices.Equal(got, []string{"n0002.md"}) {
+		t.Errorf("the second save sent %d calls, the last with %v, want one call with one add: the probe",
+			fake.calls(), got)
 	}
-	if err := os.Remove(filepath.Join(dir, "f000.md")); err != nil {
+	if err := os.Remove(filepath.Join(dir, "f002.md")); err != nil {
 		t.Fatal(err)
 	}
 	m.save(context.Background(), memoryTries)
-	if got := changeNames(fake.lastSave()); fake.calls() != 2 || !slices.Equal(got, []string{"f000.md", "n0000.md"}) {
+	if got := changeNames(fake.lastSave()); fake.calls() != 3 || !slices.Equal(got, []string{"f002.md", "n0002.md"}) {
 		t.Errorf("after the delete, %d calls, the last with %v, want a call with the delete and one add",
 			fake.calls(), got)
 	}
-	if got := fake.file("n0000.md"); got.Text != text {
-		t.Errorf("the fake has n0000.md of %d bytes, want it saved", len(got.Text))
+	if got := fake.file("n0002.md"); got.Text != text {
+		t.Errorf("the fake has n0002.md of %d bytes, want it saved", len(got.Text))
 	}
 	m.save(context.Background(), memoryTries)
-	if fake.calls() != 2 {
-		t.Errorf("a save after the add sent a call, want none: the Project has no room")
+	if got := changeNames(fake.lastSave()); fake.calls() != 4 || !slices.Equal(got, []string{"n0003.md"}) {
+		t.Errorf("a save after the add sent %d calls, the last with %v, want one call with the probe",
+			fake.calls(), got)
+	}
+}
+
+// The Project has the most files, and the agent writes 3 new files. Ana
+// deletes 3 files in Console during the Run. The probe finds the room,
+// and the answer's number of files lets the next save send the other
+// adds.
+func TestWhenAPersonDeletesFilesDuringTheRunTheAgentsAddsAreSaved(t *testing.T) {
+	var files []dispatcherapi.MemoryFile
+	for i := range dispatcherapi.MaxMemoryFiles {
+		files = append(files, dispatcherapi.MemoryFile{Name: fmt.Sprintf("f%03d.md", i), Text: "x", Version: 1})
+	}
+	m, fake, dir, _ := memoryOf(t, files...)
+	fake.limit = dispatcherapi.MaxMemoryFiles
+	if err := m.restore(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"a.md", "b.md", "c.md"} {
+		writeMemoryFile(t, filepath.Join(dir, name), "fact of "+name)
+	}
+	m.save(context.Background(), memoryTries)
+	if got := changeNames(fake.lastSave()); !slices.Equal(got, []string{"a.md"}) || fake.file("a.md").Version != 0 {
+		t.Fatalf("the first save sent %v, want the probe a.md, which the full Project refuses", got)
+	}
+
+	fake.mu.Lock()
+	for _, name := range []string{"f000.md", "f001.md", "f002.md"} {
+		delete(fake.files, name)
+	}
+	fake.mu.Unlock()
+	m.save(context.Background(), memoryTries)
+	m.save(context.Background(), memoryTries)
+
+	if got := changeNames(fake.lastSave()); fake.calls() != 3 || !slices.Equal(got, []string{"b.md", "c.md"}) {
+		t.Errorf("%d calls, the last with %v, want the probe a.md, then b.md and c.md in one call", fake.calls(), got)
+	}
+	for _, name := range []string{"a.md", "b.md", "c.md"} {
+		if got := fake.file(name); got.Text != "fact of "+name {
+			t.Errorf("the fake has %s %+v, want it saved", name, got)
+		}
+	}
+	if got := m.problems(); got != nil {
+		t.Errorf("problems %q, want none", got)
+	}
+}
+
+// Another writer adds x.md, and the wrapper learns of it from a download
+// after a lost answer. The agent's add of x.md with the same text makes
+// no file, so the Project keeps its room for 2 more adds.
+func TestAnAddThatMakesNoFileDoesNotTakeRoom(t *testing.T) {
+	var files []dispatcherapi.MemoryFile
+	for i := range dispatcherapi.MaxMemoryFiles - 4 {
+		files = append(files, dispatcherapi.MemoryFile{Name: fmt.Sprintf("f%03d.md", i), Text: "x", Version: 1})
+	}
+	m, fake, dir, _ := memoryOf(t, files...)
+	fake.limit = dispatcherapi.MaxMemoryFiles
+	if err := m.restore(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	writeMemoryFile(t, filepath.Join(dir, "a.md"), "fact")
+	fake.lose = memoryTries
+	m.save(context.Background(), memoryTries)
+	fake.mu.Lock()
+	fake.files["x.md"] = dispatcherapi.MemoryFile{Name: "x.md", Text: "same", Version: 1,
+		Hash: dispatcherapi.TextSHA256("same")}
+	fake.mu.Unlock()
+	writeMemoryFile(t, filepath.Join(dir, "x.md"), "same")
+	m.save(context.Background(), memoryTries)
+	if got := changeNames(fake.lastSave()); !slices.Equal(got, []string{"x.md"}) || fake.file("x.md").Version != 1 {
+		t.Fatalf("the save sent %v, want x.md, which makes no new version", got)
+	}
+
+	writeMemoryFile(t, filepath.Join(dir, "b.md"), "fact b")
+	writeMemoryFile(t, filepath.Join(dir, "c.md"), "fact c")
+	m.save(context.Background(), memoryTries)
+
+	if got := changeNames(fake.lastSave()); !slices.Equal(got, []string{"b.md", "c.md"}) {
+		t.Errorf("the save sent %v, want b.md and c.md: the Project has room for 2", got)
+	}
+	if got := m.problems(); got != nil {
+		t.Errorf("problems %q, want none", got)
 	}
 }
 

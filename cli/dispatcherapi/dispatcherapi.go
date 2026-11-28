@@ -1259,9 +1259,12 @@ type MemorySave struct {
 }
 
 // MemorySaved is the answer of the wrapper's save call: one result for
-// each change, in the same order.
+// each change, in the same order, and ProjectFiles, the number of current
+// files of the Project after the save. Other writers change that number,
+// so the wrapper takes it from each answer.
 type MemorySaved struct {
-	Files []MemorySaveResult `json:"files"`
+	Files        []MemorySaveResult `json:"files"`
+	ProjectFiles int                `json:"project_files"`
 }
 
 // MemorySaveResult is the result of one change: the version that the

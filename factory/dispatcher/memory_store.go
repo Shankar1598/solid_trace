@@ -35,32 +35,34 @@ var errNoSettings = errors.New("the Project has no Factory settings")
 // Project in one transaction: the deletes first, then the other writes,
 // each in its order. Thus a delete makes room for an add of the same save
 // at the limit of files. Each write gets its result at its index, or the
-// refusal of the write. The writes have one writer and one write of each
-// name. Only a database error or a Project with no Factory settings
+// refusal of the write. It also gives the number of current files of the
+// Project after the writes. The writes have one writer and one write of
+// each name. Only a database error or a Project with no Factory settings
 // refuses all of them.
-func (s *store) saveMemory(organizationID, projectID string, writes []memoryWrite, at time.Time) ([]memoryResult, error) {
+func (s *store) saveMemory(organizationID, projectID string, writes []memoryWrite, at time.Time) ([]memoryResult, int, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer tx.Rollback()
 	var found int
 	err = tx.QueryRow(`SELECT 1 FROM factory_settings WHERE organization_id = ? AND project_id = ?`,
 		organizationID, projectID).Scan(&found)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, errNoSettings
+		return nil, 0, errNoSettings
 	}
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	var files int
 	if err := tx.QueryRow(`SELECT COUNT(*) FROM memory_versions m JOIN (SELECT name, MAX(version) AS version
 		FROM memory_versions WHERE project_id = ? GROUP BY name) c USING (name, version)
 		WHERE m.project_id = ? AND m.hash != ''`, projectID, projectID).Scan(&files); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	// written is the number of versions that the writer wrote: the Run of
-	// a Run's writer in all, a person in the Project in the last day.
+	// a Run's writer in all, a person in the Project in the last day. A
+	// person's delete adds no text, so it does not count.
 	var written int
 	if len(writes) > 0 {
 		var err error
@@ -69,10 +71,10 @@ func (s *store) saveMemory(organizationID, projectID string, writes []memoryWrit
 			err = tx.QueryRow(`SELECT COUNT(*) FROM memory_versions WHERE writer_run = ?`, w.RunID).Scan(&written)
 		case w.Person != nil:
 			err = tx.QueryRow(`SELECT COUNT(*) FROM memory_versions WHERE project_id = ? AND writer_user_id = ?
-				AND written_at > ?`, projectID, w.Person.ID, at.Add(-24*time.Hour).UnixMicro()).Scan(&written)
+				AND written_at > ? AND hash != ''`, projectID, w.Person.ID, at.Add(-24*time.Hour).UnixMicro()).Scan(&written)
 		}
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 	}
 	order := make([]int, 0, len(writes))
@@ -88,12 +90,12 @@ func (s *store) saveMemory(organizationID, projectID string, writes []memoryWrit
 		write := writes[i]
 		head, err := memoryHeadOf(tx, projectID, write.name)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		hash := write.hash()
 		repeat, err := memoryRepeat(tx, projectID, write, hash)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		next, result := decideMemoryWrite(head, write, hash, repeat, files, written)
 		results[i] = result
@@ -108,7 +110,7 @@ func (s *store) saveMemory(organizationID, projectID string, writes []memoryWrit
 			base_version, two_writers, `+writerColumns("")+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			append([]any{projectID, write.name, next.version, text, next.hash, at.UnixMicro(), next.base,
 				next.twoWriters}, writerArgs(write.writer)...)...); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		written++
 		switch {
@@ -118,7 +120,7 @@ func (s *store) saveMemory(organizationID, projectID string, writes []memoryWrit
 			files++
 		}
 	}
-	return results, tx.Commit()
+	return results, files, tx.Commit()
 }
 
 // memoryHeadOf reads the highest version of the file name (nil when the

@@ -80,7 +80,7 @@ func BenchmarkMemoryCallAt200FilesOf64KiB(b *testing.B) {
 		writes = append(writes, memoryWrite{name: fmt.Sprintf("memory-%03d.md", i), text: text,
 			writer: dispatcherapi.MemoryWriter{Kind: dispatcherapi.MemoryWriterRun, RunID: "r1", ExecutionID: "e-1"}})
 	}
-	results, err := d.store.saveMemory("7", "42", writes, time.Now())
+	results, _, err := d.store.saveMemory("7", "42", writes, time.Now())
 	if err != nil || results[len(results)-1].version != 1 {
 		b.Fatalf("fill the memory: %v %+v", err, results[len(results)-1])
 	}
