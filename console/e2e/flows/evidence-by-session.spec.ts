@@ -1,0 +1,161 @@
+import { test, expect, type Page } from '@playwright/test'
+import { execFileSync } from 'node:child_process'
+import { resolve } from 'node:path'
+import { shortSession, type FixtureSession } from '../support/agentTranscripts'
+import { ADMIN, MEMBER, ORG } from '../support/data'
+import { watchErrors } from '../support/screens'
+import { newContext } from '../support/video'
+
+const RUN = Date.now().toString(36)
+const ENTRY = 'flows.example/flowteam/*'
+const REPOSITORY = `flows.example/flowteam/by-session-${RUN}`
+const TOKEN_NAME = `e2e evidence by session ${RUN}`
+const INGEST_URL = process.env.E2E_INGEST_URL ?? 'http://localhost:4000'
+const consoleDir = resolve(__dirname, '../..')
+
+const REPORT = `# Flow report ${RUN}
+
+- **3** flows passed
+- No error
+
+| Flow | Result |
+| --- | --- |
+| list | passed |
+
+<b data-raw>raw HTML</b>
+`
+
+const rails = (code: string) => execFileSync('mise', ['exec', '--', 'bin/rails', 'runner', code], {
+  cwd: consoleDir, stdio: 'pipe', timeout: 120_000,
+}).toString().trim()
+
+const usage = { input: 10, output: 20, cacheRead: 0, cacheWrite: 0 }
+const older = shortSession('/work/shop', 'Prove the cart page', usage)
+const newer = shortSession('/work/shop', 'Prove the flow report', usage)
+let token = ''
+
+test.beforeAll(() => {
+  token = rails(`
+    org = Organization.find_by!(slug: ${JSON.stringify(ORG)})
+    admin = User.find_by!(email: ${JSON.stringify(ADMIN.email)})
+    project = org.agent_project
+    result = if project
+      AgentSessionsSettings.save(project: project, user: admin, entries: project.captured_repositories | [${JSON.stringify(ENTRY)}], confirmed: true)
+    else
+      AgentSessionsSettings.turn_on(organization: org, user: admin, entries: [${JSON.stringify(ENTRY)}], confirmed: true)
+    end
+    raise result.errors.inspect unless result.done?
+    print ApiToken.issue!(user: admin, name: ${JSON.stringify(TOKEN_NAME)}, scopes: ["sessions:write"], organization_id: org.id).last
+  `)
+})
+
+test.afterAll(() => {
+  rails(`ApiToken.where(name: ${JSON.stringify(TOKEN_NAME)}).delete_all`)
+})
+
+async function ingest(session: FixtureSession, path: string, query: Record<string, string>, body: Buffer) {
+  const answer = await fetch(`${INGEST_URL}/api/agent/v1/agent-sessions/${session.id}/${path}?${new URLSearchParams(query)}`, {
+    method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: new Uint8Array(body),
+  })
+  const text = await answer.text()
+  expect(answer.status, text).toBeLessThan(300)
+  return JSON.parse(text)
+}
+
+async function upload(session: FixtureSession, caption: string, body: Buffer) {
+  const [transcript, lines] = Object.entries(session.files)[0]
+  await ingest(session, 'files', { path: transcript, version: '1', offset: '0', harness: 'claude-code', repository: REPOSITORY }, Buffer.from(lines))
+  return ingest(session, 'evidence', { caption }, body)
+}
+
+const shot = (page: Page, name: string) => page.screenshot({ path: test.info().outputPath(`${name}.png`), animations: 'disabled' })
+
+test('the Evidence files page shows one block for each Agent session, and a Markdown file as Markdown', async ({ browser }) => {
+  test.setTimeout(120_000)
+  const maker = await browser.newContext({ viewport: { width: 320, height: 200 } })
+  const canvas = await maker.newPage()
+  await canvas.setContent('<body style="margin:0;background:#235;height:100vh"></body>')
+  const png = await canvas.screenshot()
+  await maker.close()
+
+  const cart = await upload(older, 'Cart page', png)
+  const report = await upload(newer, 'Flow report', Buffer.from(REPORT))
+  const list = await upload(newer, 'List after the change', png)
+  expect([cart.content_type, report.content_type, list.content_type]).toEqual(['image/png', 'text/markdown', 'image/png'])
+
+  const member = await newContext(browser, { storageState: { cookies: [], origins: [] } })
+  const page = await member.newPage()
+  const errors = watchErrors(page)
+  await page.goto('/login')
+  await page.fill('input[type=email]', MEMBER.email)
+  await page.fill('input[type=password]', MEMBER.password)
+  await page.click('button[type=submit]')
+  await expect(page).not.toHaveURL(/\/login/)
+
+  const blockOf = (session: FixtureSession) => page.locator(`[data-session="${session.id}"]`)
+  // EventStore parses the transcripts after the upload, so the facts of a session can come later.
+  await expect(async () => {
+    await page.goto(`/${ORG}/evidence`)
+    await expect(blockOf(newer).locator('[data-session-facts]')).toContainText(REPOSITORY, { timeout: 1_000 })
+    await expect(blockOf(older).locator('[data-session-facts]')).toContainText(REPOSITORY, { timeout: 1_000 })
+  }).toPass({ timeout: 30_000 })
+
+  const order = await page.locator('[data-session]').evaluateAll(blocks => blocks.map(b => b.getAttribute('data-session')))
+  expect(order.indexOf(newer.id)).toBeGreaterThanOrEqual(0)
+  expect(order.indexOf(newer.id)).toBeLessThan(order.indexOf(older.id))
+  const newerTiles = blockOf(newer).locator('[data-evidence-file]')
+  expect(await newerTiles.evaluateAll(tiles => tiles.map(t => t.getAttribute('data-evidence-file')))).toEqual([report.id, list.id])
+  await expect(blockOf(newer).locator('[data-session-facts]')).toContainText('2 files')
+  await expect(blockOf(older).locator('[data-session-facts]')).toContainText('1 file')
+  await expect(blockOf(newer).locator(`[data-evidence-file="${report.id}"] [data-mark="text"]`)).toBeVisible()
+  await expect(blockOf(newer).getByRole('link', { name: 'Text: Flow report' })).toBeVisible()
+  await shot(page, 'evidence-by-session-desktop')
+
+  await blockOf(newer).getByRole('link', { name: 'Text: Flow report' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Text: Flow report' })
+  await expect(dialog).toBeVisible()
+  const text = dialog.locator('[data-evidence="text"]')
+  await expect(text.getByRole('heading', { level: 1 })).toHaveText(`Flow report ${RUN}`)
+  await expect(text.locator('strong')).toHaveText('3')
+  await expect(text.getByRole('cell', { name: 'passed' })).toBeVisible()
+  await expect(text.locator('[data-raw]')).toHaveCount(0)
+  const width = await text.evaluate(el => {
+    const probe = document.createElement('div')
+    probe.style.width = '72ch'
+    el.appendChild(probe)
+    const limit = probe.getBoundingClientRect().width
+    probe.remove()
+    return { panel: el.getBoundingClientRect().width, limit }
+  })
+  expect(width.panel).toBeLessThanOrEqual(width.limit + 1)
+  await expect(dialog.locator('[data-position]')).toHaveText('1 of 2')
+  await shot(page, 'evidence-markdown-popup')
+
+  await dialog.getByRole('button', { name: 'Next Evidence file' }).click()
+  const last = page.getByRole('dialog', { name: 'Screenshot: List after the change' })
+  await expect(last.locator('[data-position]')).toHaveText('2 of 2')
+  await expect(last.getByRole('button', { name: 'Next Evidence file' })).toBeDisabled()
+  await page.keyboard.press('ArrowRight')
+  await expect(last.locator('[data-position]')).toHaveText('2 of 2')
+  await expect(page.getByRole('dialog', { name: 'Screenshot: Cart page' })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+
+  await page.goto(`/${ORG}/evidence/${report.id}`)
+  await expect(page.locator('[data-evidence="text"]').getByRole('heading', { level: 1 })).toHaveText(`Flow report ${RUN}`)
+  await shot(page, 'evidence-markdown-page')
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto(`/${ORG}/evidence`)
+  await expect(blockOf(newer)).toBeVisible()
+  const phone = await page.evaluate(id => {
+    const block = document.querySelector(`[data-session="${id}"]`)!
+    const title = block.querySelector('[data-session-title]')!.getBoundingClientRect()
+    const time = block.querySelector('[data-newest]')!.getBoundingClientRect()
+    const tiles = [...block.querySelectorAll('[data-evidence-file]')].map(t => t.getBoundingClientRect().top)
+    return { sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth, timeBelowTitle: time.top >= title.bottom, tilesInOneRow: tiles[0] === tiles[1] }
+  }, newer.id)
+  expect(phone).toEqual({ sideways: 0, timeBelowTitle: true, tilesInOneRow: true })
+  await shot(page, 'evidence-by-session-phone')
+  expect(errors).toEqual([])
+  await member.close()
+})
