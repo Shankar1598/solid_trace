@@ -28,8 +28,10 @@ interface MemoryFileProps {
   name: string
   /** The file as it is now, with its text; null after a delete. */
   current: MemoryFile | null
-  /** Each version with its text and the path of its version on this page, newest first. */
+  /** The newest versions with their text and the path of their version on this page, newest first. */
   history: WithPath<MemoryVersion>[]
+  /** True when the file has versions that are older than history. */
+  older_versions: boolean
   /** The version that the URL opens, or null for the newest. */
   version: number | null
   error: string | null
@@ -187,6 +189,11 @@ function History({ view }: { view: MemoryFileProps }) {
               </TableBody>
             </Table>
           </div>
+          {view.older_versions && (
+            <p className="mt-2 text-xs text-muted-foreground" data-notice="older-versions">
+              This file has older versions. The history shows only the newest {view.history.length}.
+            </p>
+          )}
         </CardContent>
       </Card>
       {open && <VersionDiff row={open} />}

@@ -1,4 +1,4 @@
-import { Link, router } from '@inertiajs/react'
+import { Deferred, Link, router } from '@inertiajs/react'
 import { format } from 'date-fns'
 import { AlertTriangle, Square } from 'lucide-react'
 import DashboardLayout from '@/components/layouts/DashboardLayout'
@@ -37,8 +37,12 @@ interface RunProps {
   commands: { message: string; take_over: string; stop: string }
   list_path: string
   stop: { can: boolean; path: string; sent_state: string | null }
-  /** The versions of the Factory memory that the Run wrote, oldest first; only while the Factory is on. */
-  memory?: { versions: WithPath<MemoryVersion>[]; error: string | null }
+}
+
+/** The versions of the Factory memory that the Run wrote, oldest first. */
+interface RunMemory {
+  versions: WithPath<MemoryVersion>[]
+  error: string | null
 }
 
 function when(time: string | null): string {
@@ -54,7 +58,11 @@ function None({ text = 'None' }: { text?: string }) {
  * and interventions, the last report with its checks and Evidence, its
  * Agent sessions, the CLI commands and the Stop button.
  */
-export default function RunShow({ run: view }: { run: RunProps }) {
+export default function RunShow({ run: view, run_memory }: {
+  run: RunProps
+  /** Loads after the page shows; null while the Factory is off. */
+  run_memory?: RunMemory | null
+}) {
   const run = view.run
   return (
     <DashboardLayout>
@@ -90,7 +98,9 @@ export default function RunShow({ run: view }: { run: RunProps }) {
         <Facts view={view} />
         <Executions executions={view.executions} />
         {view.report ? <Report report={view.report} /> : <Section title="Report"><None text="No report yet." /></Section>}
-        {view.memory && <Memory memory={view.memory} />}
+        <Deferred data="run_memory" fallback={<Section title="Memory"><None text="Loading the Factory memory…" /></Section>}>
+          {run_memory ? <Memory memory={run_memory} /> : <></>}
+        </Deferred>
         <Events title="Interventions" events={view.interventions} empty="No person steered this Run." />
         <Events title="Events" events={view.events} empty="No events." />
         <Commands commands={view.commands} />
@@ -99,7 +109,7 @@ export default function RunShow({ run: view }: { run: RunProps }) {
   )
 }
 
-function Memory({ memory }: { memory: NonNullable<RunProps['memory']> }) {
+function Memory({ memory }: { memory: RunMemory }) {
   return (
     <Section title="Memory">
       {memory.error && <WarningNotice notice="dispatcher-error">The Dispatcher did not give the Run's Factory memory: {memory.error}</WarningNotice>}

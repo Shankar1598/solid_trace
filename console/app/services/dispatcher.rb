@@ -33,6 +33,9 @@ class Dispatcher
 
   OPEN_TIMEOUT = 3
   READ_TIMEOUT = 10
+  # The limits of a call that must not hold a page or an MCP answer for
+  # long: a short wait, and no second request after a timeout.
+  SHORT = { open_timeout: 1, read_timeout: 3, max_retries: 0 }.freeze
   STATUS_PATH = "/api/v1/status"
 
   # Whether the Dispatcher URL is set. Without it, Console shows no part of
@@ -41,10 +44,13 @@ class Dispatcher
     settings.dispatcher_url.present?
   end
 
-  def initialize(user:, organization:, settings: InstanceSetting.current)
+  # limits are Net::HTTP's open_timeout, read_timeout and max_retries
+  # (SHORT, or the defaults).
+  def initialize(user:, organization:, settings: InstanceSetting.current, limits: {})
     @user = user
     @organization = organization
     @url = settings.dispatcher_url
+    @limits = { open_timeout: OPEN_TIMEOUT, read_timeout: READ_TIMEOUT }.merge(limits)
   end
 
   # The answer to method on path (with body as JSON, if given), parsed.
@@ -78,8 +84,11 @@ class Dispatcher
       request["Content-Type"] = "application/json"
       request.body = body.to_json
     end
-    response = Net::HTTP.start(uri.hostname, uri.port, use_ssl: uri.scheme == "https",
-                               open_timeout: OPEN_TIMEOUT, read_timeout: READ_TIMEOUT) do |http|
+    # Net::HTTP sends a GET, PUT or DELETE again after a timeout. A write
+    # goes once: the second request would get the answer to a write that
+    # the first one made.
+    limits = method == :get ? @limits : { max_retries: 0 }.merge(@limits)
+    response = Net::HTTP.start(uri.hostname, uri.port, use_ssl: uri.scheme == "https", **limits) do |http|
       http.request(request)
     end
     [ response.code.to_i, parse(response) ]

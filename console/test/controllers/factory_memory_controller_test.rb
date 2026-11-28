@@ -34,8 +34,12 @@ class FactoryMemoryControllerTest < ActionDispatch::IntegrationTest
     { kind: "run", run_id: "run_1", execution_id: "x1" }
   end
 
-  def file(name, project: "shop", version: 1, text: nil, two_writers: false)
-    { project: project, name: name, description: "Run make dbz first", version: version, hash: "h#{version}", text: text,
+  # project_id is the id of the Organization's Project of the slug project,
+  # unless a test gives it.
+  def file(name, project: "shop", project_id: nil, version: 1, text: nil, two_writers: false)
+    project_id ||= @organization.projects.find_by(slug: project)&.id.to_s
+    { project: project, project_id: project_id, name: name, description: "Run make dbz first", version: version,
+      hash: "h#{version}", text: text,
       added_at: "2026-11-27T10:00:00Z", added_by: run_writer, changed_at: "2026-11-28T10:00:00Z", changed_by: run_writer,
       two_writers: two_writers }.compact
   end
@@ -64,8 +68,10 @@ class FactoryMemoryControllerTest < ActionDispatch::IntegrationTest
   end
 
   test "the list has each file of the Organization's Projects with its page, and the Projects of the filter, with the member's token" do
-    # gone: a Project deleted in Console, whose Factory settings stay in the Dispatcher.
-    stub_dispatcher(:get, "/memory", body: { files: [ file("db.md", two_writers: true), file("ci.md", project: "admin"), file("old.md", project: "gone") ] })
+    # gone: a Project deleted in Console, whose Factory settings stay in the Dispatcher. old.md: of a deleted
+    # Project whose slug the Project shop took. ci.md: of admin, which had the slug ops when the Dispatcher saw it.
+    stub_dispatcher(:get, "/memory", body: { files: [ file("db.md", two_writers: true), file("ci.md", project: "ops", project_id: Project.find_by!(slug: "admin").id.to_s),
+                                                      file("old.md", project: "gone", project_id: "999999"), file("old.md", project: "shop", project_id: "999998") ] })
     sign_in_as(@member)
 
     view = props("/acme/factory_memory", "FactoryMemory/Index")["factory_memory"]
@@ -114,9 +120,18 @@ class FactoryMemoryControllerTest < ActionDispatch::IntegrationTest
     assert_equal [ [ 2, "two", "/acme/factory_memory/shop/db%20notes.md?version=2" ], [ 1, "one", "/acme/factory_memory/shop/db%20notes.md?version=1" ] ],
       view["history"].map { |v| v.values_at("version", "text", "path") }
     assert_equal 1, view["version"]
+    assert_equal false, view["older_versions"]
     assert_equal "/acme/factory_memory/shop/db%20notes.md", view["path"]
     assert_equal "/acme/factory_memory", view["list_path"]
     assert_equal "/acme/factory_memory?project=shop", view["project_list_path"]
+  end
+
+  test "a file's page says when the file has versions older than the history that the Dispatcher gives" do
+    stub_dispatcher(:get, "/projects/shop/memory/db.md",
+      body: { current: file("db.md", version: 101, text: "x"), history: [ version(101), version(100) ], older_versions: true })
+    sign_in_as(@member)
+
+    assert props("/acme/factory_memory/shop/db.md", "FactoryMemory/Show").dig("memory_file", "older_versions")
   end
 
   test "a browser's request of a file's URL, which ends in .md, gets the page" do
@@ -172,6 +187,22 @@ class FactoryMemoryControllerTest < ActionDispatch::IntegrationTest
       stub_dispatcher(:post, "/projects/shop/memory", status: status, error: error)
 
       post "/acme/factory_memory", params: { project: "shop", name: "db.md", text: "x" }, headers: inertia
+
+      assert_redirected_to "/acme/factory_memory?project=shop"
+      follow_redirect!(headers: inertia)
+      assert_equal error.upcase_first, response.parsed_body.dig("props", "errors", "memory")
+    end
+  end
+
+  # Console has no path for such a name: it goes to the Dispatcher, which says what is wrong.
+  [ "", "notes/db.md" ].each do |name|
+    test "add of the name #{name.inspect} shows the Dispatcher's refusal as the form's error" do
+      error = "the name #{name.inspect} of a memory file must end in .md, such as testing.md"
+      stub_dispatcher(:post, "/projects/shop/memory", status: 400, error: error)
+      stub_dispatcher(:get, "/memory?project=shop", body: { files: [], index: "" })
+      sign_in_as(@member)
+
+      post "/acme/factory_memory", params: { project: "shop", name: name, text: "x" }, headers: inertia
 
       assert_redirected_to "/acme/factory_memory?project=shop"
       follow_redirect!(headers: inertia)

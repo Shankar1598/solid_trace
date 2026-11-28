@@ -61,6 +61,12 @@ describe('the history of a memory file', () => {
     // Two Runs added the same file: version 2 replaced version 1.
     expect(rows([version(2, 0), version(1, 0)])[0]).toEqual([2, 'Changed', 'from no file', 1])
   })
+
+  it('says what the oldest version of a cut history did from its base version', () => {
+    expect(rows([version(102, 101), version(101, 100)])[1]).toEqual([101, 'Changed', null, null])
+    expect(rows([version(102, 101), version(101, 0)])[1]).toEqual([101, 'Added', null, null])
+    expect(rows([version(102, 101), version(101, 100, true)])[1]).toEqual([101, 'Deleted', null, null])
+  })
 })
 
 describe('a memory file', () => {

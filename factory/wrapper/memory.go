@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 	"unicode/utf8"
 
 	"github.com/solidtrace/cli/dispatcherapi"
@@ -30,10 +31,29 @@ import (
 // not stop the Execution: the end call lists them (ExecutionEnd.Memory),
 // and the Run's execution_ended event shows them.
 
-// memoryTries is how many times the wrapper sends a memory call when the
-// Dispatcher cannot be reached or answers 5xx. A save is idempotent, so a
-// retry makes no second version.
+// memoryTries is how many times the wrapper sends a memory call of the
+// restore, of the end and of the preemption when the Dispatcher cannot be
+// reached or answers 5xx. A save is idempotent, so a retry makes no
+// second version.
 const memoryTries = 3
+
+// During the Execution, the save of an upload pass has one try and
+// passMemoryWait: a Dispatcher that does not answer then stops the
+// uploads of the transcript for at most passMemoryWait, and what the save
+// does not send goes at the next pass. A save usually takes much less
+// than a second. The save of the end has endMemoryWait, after the last
+// upload: time for a slow answer and a second try after a call that
+// timed out (30 s).
+const (
+	passMemoryWait = 10 * time.Second
+	endMemoryWait  = time.Minute
+)
+
+// noMemoryIndex is MEMORY.md when the download of the Factory memory
+// failed: the agent then knows that the empty folder is not an empty
+// memory.
+const noMemoryIndex = "The Factory memory did not load in this Execution. The Factory memory can have files " +
+	"that are not in this folder.\n"
 
 // maxMemoryAnswer is the largest answer of a memory call: the download
 // of each file at its limit and of the made MEMORY.md at its limit, as
@@ -58,7 +78,10 @@ var errMemoryEnded = errors.New("the Dispatcher refuses the memory calls of this
 type memoryFileState struct {
 	// version and hash are the Dispatcher's current version of the file,
 	// as this Execution knows it: the version that it restored or saved
-	// last, and the hash of its text. Version 0 is no current version.
+	// last, and the hash of its text ("delete" after a delete). Version 0
+	// is no version. An add after a delete goes from the version of the
+	// delete, so the Dispatcher does not take it as a repeat of an add
+	// before the delete.
 	version int
 	hash    string
 	// refused is the hash of the change ("delete" for a delete) whose
@@ -87,9 +110,10 @@ type memorySync struct {
 	root *os.Root
 	// files are the files of the folder and of the Dispatcher, by name.
 	files map[string]*memoryFileState
-	// downloadNote and saveNote are the problems of the download and of
-	// the last save ("" for none).
-	downloadNote, saveNote string
+	// restoreNotes are the problems of the restore, and saveNote the
+	// problem of the last save ("" for none).
+	restoreNotes []string
+	saveNote     string
 	// ended is true after a 409.
 	ended bool
 }
@@ -103,7 +127,8 @@ func newMemorySync(cfg config, c *client, r runUser, log io.Writer) *memorySync 
 // when no process of the run user runs: before the first one, or after
 // the end of the Execution that a take-over follows. So the agent cannot
 // change the folder while root writes in it. Only an error of the folder
-// stops the Execution: with no download the folder stays empty.
+// stops the Execution: with no download the folder has only a MEMORY.md
+// that says so (noMemoryIndex).
 func (m *memorySync) restore(ctx context.Context) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -111,7 +136,7 @@ func (m *memorySync) restore(ctx context.Context) error {
 		m.root.Close()
 		m.root = nil
 	}
-	m.files, m.downloadNote, m.saveNote, m.ended = map[string]*memoryFileState{}, "", "", false
+	m.files, m.restoreNotes, m.saveNote, m.ended = map[string]*memoryFileState{}, nil, "", false
 	// What an earlier Execution left, or a link that the agent put in
 	// place of the folder, goes.
 	if err := removeAll(m.dir); err != nil {
@@ -125,27 +150,41 @@ func (m *memorySync) restore(ctx context.Context) error {
 		return fmt.Errorf("open the memory folder: %w", err)
 	}
 	m.root = root
-	download, err := m.client.memory(ctx)
+	download, err := m.client.memory(ctx, memoryTries)
 	if err != nil {
-		m.setNote(&m.downloadNote, "the download of the Factory memory failed, so the harness started with no memory: "+
+		m.noteRestore("the download of the Factory memory failed, so the harness started with no memory: " +
 			err.Error())
 		m.ended = errors.Is(err, errMemoryEnded)
+		if !m.ended {
+			m.writeIndex(noMemoryIndex)
+		}
 		return nil
 	}
 	for _, f := range download.Files {
 		if err := m.write(f.Name, f.Text); err != nil {
-			m.setNote(&m.file(f.Name).note, f.Name+": not restored: "+err.Error())
+			m.noteRestore(f.Name + ": not restored: " + err.Error())
 			continue
 		}
 		s := m.file(f.Name)
 		s.version, s.hash = f.Version, f.Hash
 	}
 	if download.Index != "" {
-		if err := m.write(dispatcherapi.MemoryIndex, download.Index); err != nil {
-			m.setNote(&m.file(dispatcherapi.MemoryIndex).note, dispatcherapi.MemoryIndex+": not restored: "+err.Error())
-		}
+		m.writeIndex(download.Index)
 	}
 	return nil
+}
+
+// writeIndex writes MEMORY.md, which the wrapper never sends.
+func (m *memorySync) writeIndex(text string) {
+	if err := m.write(dispatcherapi.MemoryIndex, text); err != nil {
+		m.noteRestore(dispatcherapi.MemoryIndex + ": not restored: " + err.Error())
+	}
+}
+
+// noteRestore adds a problem of the restore, and logs it.
+func (m *memorySync) noteRestore(text string) {
+	fmt.Fprintln(m.log, "wrapper: memory:", text)
+	m.restoreNotes = append(m.restoreNotes, text)
 }
 
 // file is the state of the file name, which it adds when there is none.
@@ -198,10 +237,11 @@ type memoryChange struct {
 }
 
 // save sends each memory file that changed since the restore or the last
-// save, and a delete of each file that is gone. It never sends MEMORY.md.
-// Before the restore, after a 409, and with no memory sync (nil), it does
-// nothing.
-func (m *memorySync) save(ctx context.Context) {
+// save, and a delete of each file that is gone, with tries for each call.
+// It never sends MEMORY.md. Each change that it does not send before ctx
+// ends gets a note. Before the restore, after a 409, and with no memory
+// sync (nil), it does nothing.
+func (m *memorySync) save(ctx context.Context, tries int) {
 	if m == nil {
 		return
 	}
@@ -210,23 +250,38 @@ func (m *memorySync) save(ctx context.Context) {
 	if m.root == nil || m.ended {
 		return
 	}
-	m.learnUnanswered(ctx)
+	m.learnUnanswered(ctx, tries)
 	changes, err := m.changes()
 	if err != nil {
 		m.setNote(&m.saveNote, "read the memory folder: "+err.Error())
 		return
 	}
-	for _, batch := range memoryBatches(changes) {
+	batches := memoryBatches(changes)
+	for i, batch := range batches {
 		if ctx.Err() != nil {
+			m.noteNoTime(batches[i:])
 			return
 		}
-		if err := m.send(ctx, batch); err != nil {
+		if err := m.send(ctx, batch, tries); err != nil {
 			m.setNote(&m.saveNote, "a save of the Factory memory failed: "+err.Error())
 			m.ended = errors.Is(err, errMemoryEnded)
+			if ctx.Err() != nil {
+				m.noteNoTime(batches[i:])
+			}
 			return
 		}
 	}
 	m.setNote(&m.saveNote, "")
+}
+
+// noteNoTime gives each change of the batches the note that the save had
+// no time for it.
+func (m *memorySync) noteNoTime(batches [][]memoryChange) {
+	for _, batch := range batches {
+		for _, c := range batch {
+			m.setNote(&m.files[c.Name].note, c.Name+": not saved: the time for the save of the Factory memory ended")
+		}
+	}
 }
 
 // learnUnanswered finds the result of each change of a save call that got
@@ -234,7 +289,7 @@ func (m *memorySync) save(ctx context.Context) {
 // of each file whose hash is the hash that the wrapper sent. Else the next
 // change of the file goes from an old base: the Dispatcher marks it as a
 // change of two writers, and refuses a delete.
-func (m *memorySync) learnUnanswered(ctx context.Context) {
+func (m *memorySync) learnUnanswered(ctx context.Context, tries int) {
 	unanswered := false
 	for _, s := range m.files {
 		unanswered = unanswered || s.unanswered != ""
@@ -242,7 +297,7 @@ func (m *memorySync) learnUnanswered(ctx context.Context) {
 	if !unanswered {
 		return
 	}
-	download, err := m.client.memory(ctx)
+	download, err := m.client.memory(ctx, tries)
 	if err != nil {
 		return // The next save tries again.
 	}
@@ -265,8 +320,10 @@ func (m *memorySync) learnUnanswered(ctx context.Context) {
 	}
 }
 
-// changes reads the folder, and gives the changes to send. A file that
-// the wrapper cannot send gets a note.
+// changes reads the folder, and gives the changes to send: the deletes
+// first, so that a delete makes room for an add at the limit of files,
+// then by name. A file that the wrapper cannot send gets a note, and a
+// file that leaves the folder loses its note.
 func (m *memorySync) changes() ([]memoryChange, error) {
 	entries, err := fs.ReadDir(m.root.FS(), ".")
 	if err != nil {
@@ -299,13 +356,24 @@ func (m *memorySync) changes() ([]memoryChange, error) {
 		}
 	}
 	for name, s := range m.files {
-		if present[name] || s.version == 0 || s.refused == deleteHash {
-			continue
+		switch {
+		case present[name] || s.refused == deleteHash:
+		case s.version == 0 || s.hash == deleteHash:
+			m.setNote(&s.note, "")
+		default:
+			changes = append(changes, memoryChange{dispatcherapi.MemoryChange{Name: name, BaseVersion: s.version,
+				Delete: true}, deleteHash})
 		}
-		changes = append(changes, memoryChange{dispatcherapi.MemoryChange{Name: name, BaseVersion: s.version,
-			Delete: true}, deleteHash})
 	}
-	slices.SortFunc(changes, func(a, b memoryChange) int { return strings.Compare(a.Name, b.Name) })
+	slices.SortFunc(changes, func(a, b memoryChange) int {
+		switch {
+		case a.Delete && !b.Delete:
+			return -1
+		case b.Delete && !a.Delete:
+			return 1
+		}
+		return strings.Compare(a.Name, b.Name)
+	})
 	return changes, nil
 }
 
@@ -374,8 +442,11 @@ func memoryBatches(changes []memoryChange) [][]memoryChange {
 	return batches
 }
 
-// send is one save call, and records its results.
-func (m *memorySync) send(ctx context.Context, batch []memoryChange) error {
+// send is one save call, and records its results. A change that the
+// Dispatcher refuses goes again only when it changes, except a change
+// that the Dispatcher can take later (TryAgain), which goes at the next
+// save.
+func (m *memorySync) send(ctx context.Context, batch []memoryChange, tries int) error {
 	save := dispatcherapi.MemorySave{Files: make([]dispatcherapi.MemoryChange, len(batch))}
 	for i, c := range batch {
 		save.Files[i] = c.MemoryChange
@@ -383,7 +454,7 @@ func (m *memorySync) send(ctx context.Context, batch []memoryChange) error {
 	for _, c := range batch {
 		m.files[c.Name].unanswered = c.hash
 	}
-	saved, err := m.client.saveMemory(ctx, save)
+	saved, err := m.client.saveMemory(ctx, save, tries)
 	if errors.Is(err, errMemoryEnded) {
 		return err
 	}
@@ -398,10 +469,13 @@ func (m *memorySync) send(ctx context.Context, batch []memoryChange) error {
 		s.unanswered = ""
 		switch {
 		case r.Error != "":
-			s.refused = c.hash
+			if !r.TryAgain {
+				s.refused = c.hash
+			}
 			m.setNote(&s.note, c.Name+": not saved: "+r.Error)
 		case c.Delete:
-			delete(m.files, c.Name)
+			s.version, s.hash, s.refused = r.Version, deleteHash, ""
+			m.setNote(&s.note, "")
 		default:
 			s.version, s.hash, s.refused = r.Version, c.hash, ""
 			m.setNote(&s.note, "")
@@ -423,11 +497,9 @@ func (m *memorySync) setNote(note *string, text string) {
 func (m *memorySync) problems() []string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	var list []string
-	for _, note := range []string{m.downloadNote, m.saveNote} {
-		if note != "" {
-			list = append(list, note)
-		}
+	list := slices.Clone(m.restoreNotes)
+	if m.saveNote != "" {
+		list = append(list, m.saveNote)
 	}
 	for _, s := range m.files {
 		if s.note != "" {
@@ -452,9 +524,9 @@ func (m *memorySync) close() {
 }
 
 // memory is the download call: the Project's current memory.
-func (c *client) memory(ctx context.Context) (dispatcherapi.MemoryDownload, error) {
+func (c *client) memory(ctx context.Context, tries int) (dispatcherapi.MemoryDownload, error) {
 	var download dispatcherapi.MemoryDownload
-	a, err := c.memoryCall(ctx, "memory", struct{}{})
+	a, err := c.memoryCall(ctx, "memory", struct{}{}, tries)
 	if err == nil {
 		err = json.Unmarshal(a.body, &download)
 	}
@@ -462,17 +534,17 @@ func (c *client) memory(ctx context.Context) (dispatcherapi.MemoryDownload, erro
 }
 
 // saveMemory is one save call.
-func (c *client) saveMemory(ctx context.Context, save dispatcherapi.MemorySave) (dispatcherapi.MemorySaved, error) {
+func (c *client) saveMemory(ctx context.Context, save dispatcherapi.MemorySave, tries int) (dispatcherapi.MemorySaved, error) {
 	var saved dispatcherapi.MemorySaved
-	a, err := c.memoryCall(ctx, "memory/save", save)
+	a, err := c.memoryCall(ctx, "memory/save", save, tries)
 	if err == nil {
 		err = json.Unmarshal(a.body, &saved)
 	}
 	return saved, err
 }
 
-func (c *client) memoryCall(ctx context.Context, verb string, body any) (answer, error) {
-	a, err := c.callAgainWithin(ctx, verb, body, memoryTries, maxMemoryAnswer)
+func (c *client) memoryCall(ctx context.Context, verb string, body any, tries int) (answer, error) {
+	a, err := c.callAgainWithin(ctx, verb, body, tries, maxMemoryAnswer)
 	if a.status == http.StatusConflict {
 		return a, fmt.Errorf("%w: %s", errMemoryEnded, a.message)
 	}

@@ -208,7 +208,7 @@ func (e *execution) halt(ctx context.Context, reason string) {
 // before the end call, after which the Dispatcher refuses it.
 func (e *execution) endPreempted(ctx context.Context, p dispatcherapi.Preemption) {
 	saving, cancel := context.WithTimeout(ctx, memorySaveLimit)
-	e.memory.save(saving)
+	e.memory.save(saving, memoryTries)
 	cancel()
 	if len(p.Skipped) > maxSkipped {
 		p.Problems = append(p.Problems, fmt.Sprintf("the save left out %d more files", len(p.Skipped)-maxSkipped))

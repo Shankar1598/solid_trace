@@ -65,7 +65,7 @@ export type Change = 'Added' | 'Changed' | 'Deleted'
 /** One version in a file's history, with what it did to the file. */
 export interface HistoryRow<V extends MemoryVersion = MemoryVersion> {
   version: V
-  /** The version just before it (version − 1), or null for the first version. */
+  /** The version just before it (version − 1), or null for the first version and for the oldest version of a cut history. */
   before: V | null
   /** Added after no file or a delete, Deleted, or Changed. */
   change: Change
@@ -77,12 +77,17 @@ export interface HistoryRow<V extends MemoryVersion = MemoryVersion> {
   from: string | null
 }
 
-/** The rows of a history, newest first as the Dispatcher gives it. */
+/**
+ * The rows of a history, newest first as the Dispatcher gives it. The
+ * Dispatcher gives only the newest versions, so the oldest row can have no
+ * version before it in the history: its change then comes from its base
+ * version, as on the Run page.
+ */
 export function historyRows<V extends MemoryVersion>(history: V[]): HistoryRow<V>[] {
   const byVersion = new Map(history.map(v => [v.version, v]))
   return history.map(version => {
     const before = byVersion.get(version.version - 1) ?? null
-    const change: Change = version.deleted ? 'Deleted' : !before || before.deleted ? 'Added' : 'Changed'
+    const change: Change = before ? (version.deleted ? 'Deleted' : before.deleted ? 'Added' : 'Changed') : runChange(version)
     const stale = change === 'Changed' && version.base_version !== version.version - 1
     const from = stale ? (version.base_version === 0 ? 'from no file' : `from version ${version.base_version}`) : null
     return { version, before, change, from }

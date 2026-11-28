@@ -94,6 +94,15 @@ class RunPageTest < ActionDispatch::IntegrationTest
     response.parsed_body.dig("props", "run")
   end
 
+  # The Factory memory that the Run wrote, which the page loads after it
+  # shows (a deferred prop).
+  def run_memory
+    get run_path(org_slug: "acme", id: "run_1"), headers: { "X-Inertia" => "true", "X-Inertia-Version" => ViteRuby.digest,
+      "X-Inertia-Partial-Component" => "Runs/Show", "X-Inertia-Partial-Data" => "run_memory" }
+    assert_response :success
+    response.parsed_body.dig("props", "run_memory")
+  end
+
   test "a member sees each field of the Run from its events" do
     stub_run
     report = stub_evidence("evidence/report.md", "# Report\n\nFixed the total.\n\nThe whole text.\n", "text/markdown; charset=utf-8")
@@ -514,7 +523,7 @@ class RunPageTest < ActionDispatch::IntegrationTest
       ] }.to_json)
     sign_in_as(@member)
 
-    memory = page["memory"]
+    memory = run_memory
 
     assert_nil memory["error"]
     assert_equal [ [ "db notes.md", 1, nil ], [ "old.md", 3, true ] ], memory["versions"].map { |v| v.values_at("name", "version", "deleted") }
@@ -527,16 +536,29 @@ class RunPageTest < ActionDispatch::IntegrationTest
     stub_evidence("evidence/report.md", "Fixed.", "text/markdown")
     sign_in_as(@member)
 
-    assert_not page.key?("memory")
+    page
+    assert_nil response.parsed_body["props"].fetch("run_memory")
 
     InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
-    assert_equal({ "versions" => [], "error" => nil }, page["memory"])
+    assert_equal({ "versions" => [], "error" => nil }, run_memory)
 
     stub_request(:get, "#{DISPATCHER}/api/v1/runs/run_1").to_timeout
-    view = page
-    assert_equal [], view.dig("memory", "versions")
-    assert_match "did not answer in time", view.dig("memory", "error")
-    assert_equal "done", view.dig("run", "state")
+    memory = run_memory
+    assert_equal [], memory["versions"]
+    assert_match "did not answer in time", memory["error"]
+  end
+
+  test "the page does not wait for the Dispatcher: the Factory memory loads after the page shows" do
+    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    stub_run
+    stub_evidence("evidence/report.md", "Fixed.", "text/markdown")
+    dispatcher = stub_request(:get, "#{DISPATCHER}/api/v1/runs/run_1").to_timeout
+    sign_in_as(@member)
+
+    assert_equal "done", page.dig("run", "state")
+    assert_not response.parsed_body["props"].key?("run_memory")
+    assert_equal [ "run_memory" ], response.parsed_body.dig("deferredProps", "default")
+    assert_not_requested dispatcher
   end
 
   test "the Memory list says why when the Dispatcher refuses the Run with a status other than 404" do
@@ -549,7 +571,7 @@ class RunPageTest < ActionDispatch::IntegrationTest
       stub_request(:get, "#{DISPATCHER}/api/v1/runs/run_1")
         .to_return(status: status, headers: { "Content-Type" => "application/json" }, body: { error: error }.to_json)
 
-      assert_equal({ "versions" => [], "error" => error.upcase_first }, page["memory"])
+      assert_equal({ "versions" => [], "error" => error.upcase_first }, run_memory)
     end
   end
 

@@ -35,11 +35,16 @@ type fakeMemory struct {
 	// lose is how many save calls get a 502 in place of their answer, after
 	// the fake stored them.
 	lose int
+	// tryAgain gives each refusal TryAgain.
+	tryAgain bool
+	// requests is the number of calls that the fake got.
+	requests int
 }
 
 func (f *fakeMemory) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.requests++
 	if f.status != 0 {
 		writeProblem(w, f.status, "the fake Dispatcher refuses")
 		return
@@ -64,7 +69,7 @@ func (f *fakeMemory) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			result := dispatcherapi.MemorySaveResult{Name: c.Name}
 			switch {
 			case f.refuse[c.Name] != "":
-				result.Error = f.refuse[c.Name]
+				result.Error, result.TryAgain = f.refuse[c.Name], f.tryAgain
 			case c.Delete:
 				result.Version = f.files[c.Name].Version + 1
 				delete(f.files, c.Name)
@@ -105,6 +110,13 @@ func (f *fakeMemory) file(name string) dispatcherapi.MemoryFile {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.files[name]
+}
+
+// tries is the number of calls that the fake got, also the refused ones.
+func (f *fakeMemory) tries() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.requests
 }
 
 func (f *fakeMemory) calls() int {
@@ -212,7 +224,7 @@ func TestAChangedFileIsSentWithItsBaseAndANewFileWithBase0(t *testing.T) {
 	writeMemoryFile(t, filepath.Join(dir, "db.md"), "two")
 	writeMemoryFile(t, filepath.Join(dir, "new.md"), "new")
 
-	m.save(context.Background())
+	m.save(context.Background(), memoryTries)
 
 	got := fake.lastSave()
 	want := []dispatcherapi.MemoryChange{{Name: "db.md", BaseVersion: 3, Text: "two"}, {Name: "new.md", Text: "new"}}
@@ -230,7 +242,7 @@ func TestADeletedFileIsSentAsADeleteFromItsBase(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	m.save(context.Background())
+	m.save(context.Background(), memoryTries)
 
 	want := []dispatcherapi.MemoryChange{{Name: "db.md", BaseVersion: 2, Delete: true}}
 	if got := fake.lastSave(); !slices.Equal(got, want) {
@@ -247,11 +259,11 @@ func TestMemoryMdIsNeverSent(t *testing.T) {
 	writeMemoryFile(t, filepath.Join(dir, "MEMORY.md"), "- [db](db.md) — changed by Claude Code\n- [x](x.md)\n")
 	writeMemoryFile(t, filepath.Join(dir, "x.md"), "x")
 
-	m.save(context.Background())
+	m.save(context.Background(), memoryTries)
 	if err := os.Remove(filepath.Join(dir, "MEMORY.md")); err != nil {
 		t.Fatal(err)
 	}
-	m.save(context.Background())
+	m.save(context.Background(), memoryTries)
 
 	for _, save := range fake.saves {
 		if slices.Contains(changeNames(save), "MEMORY.md") {
@@ -284,7 +296,7 @@ func TestALinkInTheFolderIsNotFollowed(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	m.save(context.Background())
+	m.save(context.Background(), memoryTries)
 
 	for _, save := range fake.saves {
 		for _, c := range save {
@@ -307,20 +319,20 @@ func TestASecondEndPassSendsNothingNew(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeMemoryFile(t, filepath.Join(dir, "db.md"), "one")
-	m.save(context.Background())
+	m.save(context.Background(), memoryTries)
 	if fake.calls() != 1 {
 		t.Fatalf("%d save calls, want 1", fake.calls())
 	}
 
-	m.save(context.Background())
-	m.save(context.Background())
+	m.save(context.Background(), memoryTries)
+	m.save(context.Background(), memoryTries)
 
 	if fake.calls() != 1 {
 		t.Errorf("%d save calls after two passes with no change, want 1: %+v", fake.calls(), fake.saves)
 	}
 	// The next change goes from the version that the save made.
 	writeMemoryFile(t, filepath.Join(dir, "db.md"), "two")
-	m.save(context.Background())
+	m.save(context.Background(), memoryTries)
 	want := []dispatcherapi.MemoryChange{{Name: "db.md", BaseVersion: 1, Text: "two"}}
 	if got := fake.lastSave(); !slices.Equal(got, want) {
 		t.Errorf("the save sent %+v, want %+v", got, want)
@@ -337,7 +349,7 @@ func TestAFileOverTheLimitsIsNotSentAndTheEndCallSaysSo(t *testing.T) {
 	writeMemoryFile(t, filepath.Join(dir, "binary.md"), "\xff\xfe")
 	writeMemoryFile(t, filepath.Join(dir, "ok.md"), "ok")
 
-	m.save(context.Background())
+	m.save(context.Background(), memoryTries)
 
 	if got := changeNames(fake.lastSave()); !slices.Equal(got, []string{"ok.md"}) {
 		t.Errorf("the save sent %v, want ok.md only", got)
@@ -351,7 +363,7 @@ func TestAFileOverTheLimitsIsNotSentAndTheEndCallSaysSo(t *testing.T) {
 	}
 	// A file that gets under the limit is saved, and its problem goes.
 	writeMemoryFile(t, filepath.Join(dir, "big.md"), "small now")
-	m.save(context.Background())
+	m.save(context.Background(), memoryTries)
 	if strings.Contains(strings.Join(m.problems(), "\n"), "big.md") {
 		t.Errorf("the problem of big.md stays after its save: %q", m.problems())
 	}
@@ -365,8 +377,8 @@ func TestARefusedChangeIsReportedAndGoesAgainOnlyWhenItChanges(t *testing.T) {
 	}
 	writeMemoryFile(t, filepath.Join(dir, "bad name!.md"), "one")
 
-	m.save(context.Background())
-	m.save(context.Background())
+	m.save(context.Background(), memoryTries)
+	m.save(context.Background(), memoryTries)
 
 	if fake.calls() != 1 {
 		t.Errorf("%d save calls, want 1: the same refused change went again", fake.calls())
@@ -375,13 +387,16 @@ func TestARefusedChangeIsReportedAndGoesAgainOnlyWhenItChanges(t *testing.T) {
 		t.Errorf("problems %q", got)
 	}
 	writeMemoryFile(t, filepath.Join(dir, "bad name!.md"), "two")
-	m.save(context.Background())
+	m.save(context.Background(), memoryTries)
 	if fake.calls() != 2 {
 		t.Errorf("%d save calls, want 2: a changed file goes again", fake.calls())
 	}
 }
 
-func TestAFailedDownloadLeavesTheFolderEmptyAndTheEndCallSaysSo(t *testing.T) {
+// With no download, the folder has only a MEMORY.md that says so: the
+// agent can tell it from a Project with no memory. The save never sends
+// that MEMORY.md.
+func TestAFailedDownloadLeavesAMemoryMdThatSaysSoAndTheEndCallSaysSo(t *testing.T) {
 	m, fake, dir, _ := memoryOf(t, dispatcherapi.MemoryFile{Name: "db.md", Text: "one", Version: 1})
 	fake.status = http.StatusBadGateway
 
@@ -390,8 +405,12 @@ func TestAFailedDownloadLeavesTheFolderEmptyAndTheEndCallSaysSo(t *testing.T) {
 	}
 
 	entries, err := os.ReadDir(dir)
-	if err != nil || len(entries) != 0 {
-		t.Errorf("the folder has %d files (%v), want an empty folder", len(entries), err)
+	if err != nil || len(entries) != 1 || entries[0].Name() != dispatcherapi.MemoryIndex {
+		t.Errorf("the folder has %v (%v), want only MEMORY.md", entries, err)
+	}
+	if got := readMemoryFile(t, filepath.Join(dir, dispatcherapi.MemoryIndex)); !strings.Contains(got,
+		"The Factory memory did not load in this Execution") {
+		t.Errorf("MEMORY.md is %q, want the line that the memory did not load", got)
 	}
 	problems := m.problems()
 	if len(problems) != 1 || !strings.Contains(problems[0], "the download of the Factory memory failed") ||
@@ -401,7 +420,7 @@ func TestAFailedDownloadLeavesTheFolderEmptyAndTheEndCallSaysSo(t *testing.T) {
 	// The saves work when the Dispatcher answers again.
 	fake.status = 0
 	writeMemoryFile(t, filepath.Join(dir, "new.md"), "new")
-	m.save(context.Background())
+	m.save(context.Background(), memoryTries)
 	if got := changeNames(fake.lastSave()); !slices.Equal(got, []string{"new.md"}) {
 		t.Errorf("the save sent %v, want new.md", got)
 	}
@@ -415,9 +434,9 @@ func TestAfterA409NoSaveGoes(t *testing.T) {
 	writeMemoryFile(t, filepath.Join(dir, "db.md"), "one")
 	fake.status = http.StatusConflict
 
-	m.save(context.Background())
+	m.save(context.Background(), memoryTries)
 	fake.status = 0
-	m.save(context.Background())
+	m.save(context.Background(), memoryTries)
 
 	if fake.calls() != 0 {
 		t.Errorf("%d save calls after the 409, want 0", fake.calls())
@@ -439,7 +458,7 @@ func TestASaveAtTheLimitGoesInCallsUnderTheBodyLimit(t *testing.T) {
 		writeMemoryFile(t, filepath.Join(dir, "f"+string(rune('a'+i/26))+string(rune('a'+i%26))+".md"), text)
 	}
 
-	m.save(context.Background())
+	m.save(context.Background(), memoryTries)
 
 	if fake.calls() < 2 {
 		t.Fatalf("%d save calls, want more than 1 for %d bytes of JSON", fake.calls(), 6*dispatcherapi.MaxMemoryFiles*len(text))
@@ -564,7 +583,7 @@ func TestAfterALostSaveAnswerTheNextChangeGoesFromTheStoredVersion(t *testing.T)
 			}
 			writeMemoryFile(t, filepath.Join(dir, "db.md"), "two")
 			fake.lose = memoryTries
-			m.save(context.Background())
+			m.save(context.Background(), memoryTries)
 			if got := fake.file("db.md"); got.Version != 3 || got.Text != "two" {
 				t.Fatalf("the fake has %+v, want version 3", got)
 			}
@@ -573,7 +592,7 @@ func TestAfterALostSaveAnswerTheNextChangeGoesFromTheStoredVersion(t *testing.T)
 			}
 
 			c.change(t, dir)
-			m.save(context.Background())
+			m.save(context.Background(), memoryTries)
 
 			if got := fake.lastSave(); !slices.Equal(got, []dispatcherapi.MemoryChange{c.want}) {
 				t.Errorf("the save sent %+v, want %+v", got, c.want)
@@ -596,8 +615,8 @@ func TestARefusedDeleteGoesAgainOnlyWhenTheFileComesBack(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	m.save(context.Background())
-	m.save(context.Background())
+	m.save(context.Background(), memoryTries)
+	m.save(context.Background(), memoryTries)
 
 	if fake.calls() != 1 {
 		t.Errorf("%d save calls, want 1: the refused delete went again", fake.calls())
@@ -607,7 +626,9 @@ func TestARefusedDeleteGoesAgainOnlyWhenTheFileComesBack(t *testing.T) {
 	}
 }
 
-func TestAfterADeleteTheFileIsANewFile(t *testing.T) {
+// An add after a delete goes from the version of the delete, so the
+// Dispatcher does not take it as a repeat of the add before the delete.
+func TestAnAddAfterADeleteGoesFromTheVersionOfTheDelete(t *testing.T) {
 	m, fake, dir, _ := memoryOf(t, dispatcherapi.MemoryFile{Name: "db.md", Text: "one", Version: 2})
 	if err := m.restore(context.Background()); err != nil {
 		t.Fatal(err)
@@ -615,16 +636,16 @@ func TestAfterADeleteTheFileIsANewFile(t *testing.T) {
 	if err := os.Remove(filepath.Join(dir, "db.md")); err != nil {
 		t.Fatal(err)
 	}
-	m.save(context.Background())
-	m.save(context.Background())
+	m.save(context.Background(), memoryTries)
+	m.save(context.Background(), memoryTries)
 	if fake.calls() != 1 {
 		t.Fatalf("%d save calls, want 1 delete", fake.calls())
 	}
 
 	writeMemoryFile(t, filepath.Join(dir, "db.md"), "back")
-	m.save(context.Background())
+	m.save(context.Background(), memoryTries)
 
-	want := []dispatcherapi.MemoryChange{{Name: "db.md", Text: "back"}}
+	want := []dispatcherapi.MemoryChange{{Name: "db.md", BaseVersion: 3, Text: "back"}}
 	if got := fake.lastSave(); !slices.Equal(got, want) {
 		t.Errorf("the save sent %+v, want %+v", got, want)
 	}
@@ -639,7 +660,7 @@ func TestTheEndCallListsAtMostMaxMemoryNotesProblems(t *testing.T) {
 		writeMemoryFile(t, filepath.Join(dir, fmt.Sprintf("f%02d.txt", i)), "not markdown")
 	}
 
-	m.save(context.Background())
+	m.save(context.Background(), memoryTries)
 
 	got := m.problems()
 	if len(got) != maxMemoryNotes || got[0] != "f00.txt: not saved: a memory file is a .md file" ||
@@ -651,5 +672,103 @@ func TestTheEndCallListsAtMostMaxMemoryNotesProblems(t *testing.T) {
 
 // An uploads with no memory sync, as some tests make, saves no memory.
 func TestAPassWithNoMemorySyncSavesNothing(t *testing.T) {
-	(&uploads{}).pass(context.Background(), true)
+	(&uploads{}).finish(context.Background())
+}
+
+// At the limit of files, the agent deletes z.md and adds a.md in one pass.
+// The delete goes first. An add that the Dispatcher refuses at the limit
+// goes again at the next save, with no change.
+func TestAtTheLimitOfFilesTheDeleteGoesFirstAndARefusedAddGoesAgain(t *testing.T) {
+	m, fake, dir, _ := memoryOf(t, dispatcherapi.MemoryFile{Name: "z.md", Text: "old", Version: 1})
+	if err := m.restore(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(dir, "z.md")); err != nil {
+		t.Fatal(err)
+	}
+	writeMemoryFile(t, filepath.Join(dir, "a.md"), "new fact")
+	fake.refuse["a.md"] = "the Project has 200 memory files, the most that it can have"
+	fake.tryAgain = true
+
+	m.save(context.Background(), memoryTries)
+
+	if got := changeNames(fake.lastSave()); !slices.Equal(got, []string{"z.md", "a.md"}) {
+		t.Errorf("the save sent %v, want the delete of z.md first", got)
+	}
+	if got := m.problems(); !slices.Equal(got, []string{"a.md: not saved: " + fake.refuse["a.md"]}) {
+		t.Errorf("problems %q, want the refusal of a.md", got)
+	}
+	delete(fake.refuse, "a.md")
+	m.save(context.Background(), memoryTries)
+	if got := fake.file("a.md"); got.Text != "new fact" {
+		t.Errorf("the fake has a.md %+v, want it saved at the next save", got)
+	}
+	if got := m.problems(); got != nil {
+		t.Errorf("problems %q, want none", got)
+	}
+}
+
+// The save of the end gets a context that ended (the upload took the
+// time). It sends nothing, and the end call lists each changed file.
+func TestEachFileThatASaveHasNoTimeForIsInTheEndCall(t *testing.T) {
+	m, fake, dir, _ := memoryOf(t, dispatcherapi.MemoryFile{Name: "old.md", Text: "one", Version: 1})
+	if err := m.restore(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	writeMemoryFile(t, filepath.Join(dir, "db.md"), "Run make dbz first.")
+	if err := os.Remove(filepath.Join(dir, "old.md")); err != nil {
+		t.Fatal(err)
+	}
+	ended, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	m.save(ended, memoryTries)
+
+	want := []string{"db.md: not saved: the time for the save of the Factory memory ended",
+		"old.md: not saved: the time for the save of the Factory memory ended"}
+	if got := m.problems(); fake.calls() != 0 || !slices.Equal(got, want) {
+		t.Errorf("%d save calls and problems %q, want no call and %q", fake.calls(), got, want)
+	}
+	m.save(context.Background(), memoryTries)
+	if got := m.problems(); got != nil {
+		t.Errorf("after a save with time, problems %q, want none", got)
+	}
+}
+
+// The agent writes notes.txt, which the wrapper does not save, then
+// renames it to notes.md. The end call does not list notes.txt, a file
+// that is gone.
+func TestTheNoteOfAFileGoesWhenTheFileLeavesTheFolder(t *testing.T) {
+	m, fake, dir, _ := memoryOf(t)
+	if err := m.restore(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	writeMemoryFile(t, filepath.Join(dir, "notes.txt"), "Run make dbz first.")
+	m.save(context.Background(), memoryTries)
+	if got := m.problems(); len(got) != 1 || !strings.HasPrefix(got[0], "notes.txt: not saved") {
+		t.Fatalf("problems %q, want the note of notes.txt", got)
+	}
+	if err := os.Rename(filepath.Join(dir, "notes.txt"), filepath.Join(dir, "notes.md")); err != nil {
+		t.Fatal(err)
+	}
+	m.save(context.Background(), memoryTries)
+	if got := m.problems(); fake.file("notes.md").Text != "Run make dbz first." || got != nil {
+		t.Errorf("notes.md is %+v and problems %q, want notes.md saved and no problem", fake.file("notes.md"), got)
+	}
+}
+
+// A Dispatcher that does not answer stops a pass of the uploads for at
+// most passMemoryWait: the save of a pass has one try.
+func TestTheSaveOfAPassHasOneTry(t *testing.T) {
+	m, fake, dir, _ := memoryOf(t)
+	if err := m.restore(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	writeMemoryFile(t, filepath.Join(dir, "db.md"), "one")
+	fake.status = http.StatusBadGateway
+	before := fake.tries()
+	(&uploads{memory: m}).pass(context.Background())
+	if got := fake.tries() - before; got != 1 {
+		t.Errorf("the pass sent %d calls, want 1", got)
+	}
 }

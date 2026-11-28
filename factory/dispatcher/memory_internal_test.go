@@ -653,18 +653,176 @@ func TestTheSaveCallBody(t *testing.T) {
 	}
 }
 
+// The wrapper sorts the changes by name, so an add can come before the
+// delete that makes room for it. The Dispatcher applies the deletes first.
 func TestADeleteFreesASlotForAnAddInTheSameSaveAtTheLimit(t *testing.T) {
 	w := newMemoryWorld(t)
 	w.fill(dispatcherapi.MaxMemoryFiles)
-	results := w.save("e-1", dispatcherapi.MemoryChange{Name: "f000.md", BaseVersion: 1, Delete: true},
-		change("new.md", 0, "x"))
-	for _, r := range results {
-		if r.Error != "" {
-			t.Errorf("at the limit, a delete and an add give %+v", results)
-		}
+	if r := w.save("e-1", change("a.md", 0, "x"))[0]; !strings.Contains(r.Error, "has 200 memory files") || !r.TryAgain {
+		t.Errorf("an add at the limit gives %+v, want a refusal that can go again", r)
+	}
+	results := w.save("e-1", change("a.md", 0, "x"),
+		dispatcherapi.MemoryChange{Name: "f000.md", BaseVersion: 1, Delete: true})
+	if results[0].Name != "a.md" || results[0].Version != 1 || results[0].Error != "" ||
+		results[1].Name != "f000.md" || results[1].Version != 2 || results[1].Error != "" {
+		t.Errorf("at the limit, an add and a delete give %+v, want each saved, at its index", results)
 	}
 	if got := w.download("e-2"); len(got.Files) != dispatcherapi.MaxMemoryFiles {
 		t.Errorf("the download has %d files, want %d", len(got.Files), dispatcherapi.MaxMemoryFiles)
+	}
+}
+
+func TestASaveWithTwoChangesOfOneFileIsRefused(t *testing.T) {
+	w := newMemoryWorld(t)
+	body, _ := json.Marshal(dispatcherapi.MemorySave{Files: []dispatcherapi.MemoryChange{change("db.md", 0, "x"),
+		{Name: "db.md", Delete: true}}})
+	if rec := w.saveBody("e-1", body); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "has two") {
+		t.Errorf("a save with two changes of db.md: %d %s, want 400", rec.Code, rec.Body)
+	}
+}
+
+// The agent adds db.md, deletes it, and adds it again with the same text.
+// The add again is a new version, not a repeat of the first add.
+func TestAnAddAgainAfterTheExecutionsDeleteIsCurrent(t *testing.T) {
+	w := newMemoryWorld(t)
+	w.saveOne("e-1", change("db.md", 0, "one"))
+	w.saveOne("e-1", dispatcherapi.MemoryChange{Name: "db.md", BaseVersion: 1, Delete: true})
+	if r := w.saveOne("e-1", change("db.md", 0, "one")); r.Version != 3 {
+		t.Errorf("the add again gives version %d, want 3", r.Version)
+	}
+	if got := w.download("e-2"); len(got.Files) != 1 || got.Files[0].Version != 3 {
+		t.Errorf("the next download has %+v, want db.md at version 3", got.Files)
+	}
+}
+
+// Ana deletes the Run's db.md. The wrapper's delete of the file then finds
+// version 2, Ana's delete, and the add again goes from version 2. An add
+// from version 0, as a retry of the first add after a lost answer, gets
+// the stored version 1: a retry does not revert Ana's delete.
+func TestAnAddAgainAfterAPersonsDeleteIsCurrentAndARetryIsNot(t *testing.T) {
+	w := newMemoryWorld(t)
+	w.saveOne("e-1", change("db.md", 0, "one"))
+	if rec := w.api("stk_ana", "DELETE", "/projects/shop/memory/db.md", nil); rec.Code != http.StatusOK {
+		t.Fatalf("Ana's delete: %d %s", rec.Code, rec.Body)
+	}
+	if r := w.saveOne("e-1", change("db.md", 0, "one")); r.Version != 1 {
+		t.Errorf("the retry of the first add gives version %d, want 1", r.Version)
+	}
+	if got := w.download("e-2"); len(got.Files) != 0 {
+		t.Errorf("after the retry the download has %+v, want no file", got.Files)
+	}
+	if r := w.saveOne("e-1", dispatcherapi.MemoryChange{Name: "db.md", BaseVersion: 1, Delete: true}); r.Version != 2 {
+		t.Errorf("the wrapper's delete gives version %d, want Ana's version 2", r.Version)
+	}
+	if r := w.saveOne("e-1", change("db.md", 2, "one")); r.Version != 3 {
+		t.Errorf("the add again gives version %d, want 3", r.Version)
+	}
+	if got := w.download("e-2"); len(got.Files) != 1 || got.Files[0].Version != 3 {
+		t.Errorf("the next download has %+v, want db.md at version 3", got.Files)
+	}
+}
+
+// Console's HTTP client sends a PUT again when the answer does not come
+// in time. The second PUT gives the version that the first made, also
+// after a Run's change, and not a 409.
+func TestAPersonsChangeSentAgainGetsTheVersionThatItMade(t *testing.T) {
+	w := newMemoryWorld(t)
+	w.saveOne("e-1", change("db.md", 0, "one"))
+	opened := 1
+	save := dispatcherapi.SaveMemory{Text: "Ana's", BaseVersion: &opened}
+	for _, attempt := range []string{"the first PUT", "the PUT again"} {
+		if rec := w.api("stk_ana", "PUT", "/projects/shop/memory/db.md", save); rec.Code != http.StatusOK {
+			t.Fatalf("%s: %d %s, want 200", attempt, rec.Code, rec.Body)
+		}
+	}
+	w.saveOne("e-2", change("db.md", 2, "from e-2"))
+	if rec := w.api("stk_ana", "PUT", "/projects/shop/memory/db.md", save); rec.Code != http.StatusOK {
+		t.Errorf("the PUT again after a Run's change: %d %s, want 200", rec.Code, rec.Body)
+	}
+	if m := w.memory("shop", "db.md"); len(m.History) != 3 || m.Current.Text != "from e-2" {
+		t.Errorf("the file is %+v with %d versions, want the Run's version 3", m.Current, len(m.History))
+	}
+	other := dispatcherapi.SaveMemory{Text: "Ana's other text", BaseVersion: &opened}
+	if rec := w.api("stk_ana", "PUT", "/projects/shop/memory/db.md", other); rec.Code != http.StatusConflict {
+		t.Errorf("a new change from version 1: %d %s, want 409", rec.Code, rec.Body)
+	}
+}
+
+// An agent that rewrites its files at each pass cannot fill the
+// Dispatcher's disk: a Run writes at most MaxRunMemoryVersions versions,
+// in all its Executions. A person and another Run still write.
+func TestARunWritesAtMostMaxRunMemoryVersions(t *testing.T) {
+	w := newMemoryWorld(t)
+	w.fill(dispatcherapi.MaxMemoryFiles)
+	for pass := 2; pass <= dispatcherapi.MaxRunMemoryVersions/dispatcherapi.MaxMemoryFiles; pass++ {
+		var changes []dispatcherapi.MemoryChange
+		for i := range dispatcherapi.MaxMemoryFiles {
+			changes = append(changes, change(fmt.Sprintf("f%03d.md", i), pass-1, fmt.Sprint(pass)))
+		}
+		for _, r := range w.save("e-1", changes...) {
+			if r.Error != "" {
+				t.Fatalf("pass %d: %+v", pass, r)
+			}
+		}
+	}
+	for _, execution := range []string{"e-1", "e-2"} {
+		r := w.save(execution, change("f000.md", 10, "one more"))[0]
+		if !strings.Contains(r.Error, "the Run wrote 2000 versions") || r.TryAgain {
+			t.Errorf("a change of %s after 2000 versions gives %+v, want a refusal", execution, r)
+		}
+	}
+	if r := w.save("e-1", change("f000.md", 9, "10"))[0]; r.Error != "" || r.Version != 10 {
+		t.Errorf("a retry of the last change after 2000 versions gives %+v, want the stored version 10", r)
+	}
+	w.saveOne("e-3", change("search.md", 0, "of search"))
+	opened := 10
+	if rec := w.api("stk_ana", "PUT", "/projects/shop/memory/f000.md",
+		dispatcherapi.SaveMemory{Text: "Ana's", BaseVersion: &opened}); rec.Code != http.StatusOK {
+		t.Errorf("Ana's change: %d %s, want 200", rec.Code, rec.Body)
+	}
+}
+
+func TestTheReadOfAFileGivesItsNewestVersionsAndSaysThatOlderOnesExist(t *testing.T) {
+	w := newMemoryWorld(t)
+	for v := range dispatcherapi.MaxMemoryHistory {
+		w.saveOne("e-1", change("db.md", v, fmt.Sprint(v+1)))
+	}
+	if m := w.memory("shop", "db.md"); len(m.History) != dispatcherapi.MaxMemoryHistory || m.OlderVersions {
+		t.Errorf("with 100 versions the read gives %d versions and older_versions %v, want 100 and false",
+			len(m.History), m.OlderVersions)
+	}
+	w.saveOne("e-1", change("db.md", dispatcherapi.MaxMemoryHistory, "101"))
+	m := w.memory("shop", "db.md")
+	if len(m.History) != dispatcherapi.MaxMemoryHistory || !m.OlderVersions || m.History[0].Version != 101 ||
+		m.History[len(m.History)-1].Version != 2 {
+		t.Errorf("with 101 versions the read gives versions %d to %d and older_versions %v, want 101 to 2 and true",
+			m.History[0].Version, m.History[len(m.History)-1].Version, m.OlderVersions)
+	}
+}
+
+// The Project shop (id 42) is deleted in SolidTrace, and its Factory
+// settings stay. A new Project gets the slug shop (id 99). Each listed
+// file has its Project's id, so Console can tell the two apart.
+func TestEachListedFileHasTheIdOfItsProject(t *testing.T) {
+	w := newMemoryWorld(t)
+	w.saveOne("e-1", change("old.md", 0, "from the deleted shop"))
+	w.solidTrace.DeleteProject("example", 42)
+	w.solidTrace.SetProject("example", recorder.Project{ID: 99, Slug: "shop", Name: "shop"})
+	if err := w.d.store.saveSettings("7", "99", "shop", dispatcherapi.SaveFactorySettings{
+		Repository: "bitbucket.org/example/shop2", BaseBranch: "main"}, "", nil,
+		person{id: "1", name: "Admin"}, w.clock()); err != nil {
+		t.Fatal(err)
+	}
+	rec := w.api("stk_ana", "GET", "/memory", nil)
+	var list dispatcherapi.MemoryList
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil || rec.Code != http.StatusOK {
+		t.Fatalf("the list: %d %s", rec.Code, rec.Body)
+	}
+	if len(list.Files) != 1 || list.Files[0].Project != "shop" || list.Files[0].ProjectID != "42" {
+		t.Errorf("the list gives %+v, want old.md of the Project id 42", list.Files)
+	}
+	if got := w.download("e-1"); len(got.Files) != 1 || got.Files[0].ProjectID != "42" {
+		t.Errorf("the download gives %+v, want old.md of the Project id 42", got.Files)
 	}
 }
 

@@ -2,6 +2,7 @@ package wrapper_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -185,5 +186,54 @@ func TestATakeOverRestoresTheCurrentMemoryAndSavesItsChanges(t *testing.T) {
 
 	if got := memoryText(t, ana, "person.md"); got != "Ben says 7 percent." {
 		t.Errorf("after the take-over, person.md is %q", got)
+	}
+}
+
+// The agent saves db.md, deletes it, and saves it again with the same
+// text, with upload passes between the steps. The Project's memory has
+// db.md at the end.
+func TestAFileThatTheAgentDeletesAndSavesAgainIsInTheMemory(t *testing.T) {
+	env, ana := newEnv(t)
+	env.Runner.UploadsEvery(200 * time.Millisecond)
+	pause := shell(`sleep 1`)
+	env.Runner.Agent(takeTask, initLine(t), saveMemoryStep("db.md", dbMemory), pause,
+		shell(`rm "$`+fakeharness.EnvMemoryDir+`/db.md"`), pause,
+		saveMemoryStep("db.md", dbMemory), pause,
+		reportStep("--outcome", "done", "--summary", "Saved"), reply, result, waitForEnd)
+	id := start(t, env, ana, "Find how the tests run")
+	waitFor(t, env, ana, id, dispatcherapi.StateDone)
+
+	if got := memoryText(t, ana, "db.md"); got != dbMemory {
+		t.Errorf("db.md is %q in the Project's memory, want the text that the agent saved again", got)
+	}
+	if ended := awaitEvent(t, env, id, "execution_ended"); ended["execution.memory"] != nil {
+		t.Errorf("the end event has the memory problems %v", ended["execution.memory"])
+	}
+}
+
+// The Project has 200 memory files. In one pass the agent deletes z000.md
+// and adds a.md. The delete makes room for the add.
+func TestAnAddBesideADeleteAtTheLimitOfFilesIsSaved(t *testing.T) {
+	env, ana := newEnv(t)
+	for i := range dispatcherapi.MaxMemoryFiles {
+		if got := ana.API("POST", "/api/v1/projects/shop/memory", map[string]string{
+			"name": fmt.Sprintf("z%03d.md", i), "text": "x"}); got.Status != 201 {
+			t.Fatalf("create %d: %d %s", i, got.Status, got.Body)
+		}
+	}
+	env.Runner.Agent(takeTask, initLine(t),
+		shell(`rm "$`+fakeharness.EnvMemoryDir+`/z000.md" && printf 'new fact' > "$`+fakeharness.EnvMemoryDir+`/a.md"`),
+		shell(`sleep 1`), reportStep("--outcome", "done", "--summary", "Saved"), reply, result, waitForEnd)
+	id := start(t, env, ana, "Find how the tests run")
+	waitFor(t, env, ana, id, dispatcherapi.StateDone)
+
+	if got := memoryText(t, ana, "a.md"); got != "new fact" {
+		t.Errorf("a.md is %q in the Project's memory, want the agent's text", got)
+	}
+	if got := memoryText(t, ana, "z000.md"); got != "" {
+		t.Errorf("z000.md is %q, want it deleted", got)
+	}
+	if ended := awaitEvent(t, env, id, "execution_ended"); ended["execution.memory"] != nil {
+		t.Errorf("the end event has the memory problems %v", ended["execution.memory"])
 	}
 }

@@ -189,7 +189,7 @@ func (u *uploads) start() {
 			case <-ctx.Done():
 				return
 			case <-tick.C:
-				u.pass(ctx, false)
+				u.pass(ctx)
 			}
 		}
 	}()
@@ -207,12 +207,17 @@ func (u *uploads) stopLoop() {
 }
 
 // finish stops the uploads during the Execution and sends the last bytes
-// of each file, within finalWait or until ctx ends.
+// of each file, within finalWait, then saves the Factory memory, within
+// endMemoryWait. Each step stops when ctx ends. The save has its own time,
+// so a slow upload does not take it.
 func (u *uploads) finish(ctx context.Context) {
 	u.stopLoop()
-	ctx, cancel := context.WithTimeout(ctx, finalWait)
+	uploading, cancel := context.WithTimeout(ctx, finalWait)
+	u.uploadSessions(uploading, true)
+	cancel()
+	saving, cancel := context.WithTimeout(ctx, endMemoryWait)
 	defer cancel()
-	u.pass(ctx, true)
+	u.memory.save(saving, memoryTries)
 }
 
 // close closes the project directory. It comes after the last upload of
@@ -330,12 +335,15 @@ func (r ctxReader) Read(p []byte) (int, error) {
 	return r.r.Read(p)
 }
 
-// pass is one upload of the Agent sessions, then one save of the Factory
-// memory. The save comes second, so that a slow Dispatcher does not take
+// pass is one upload of the Agent sessions during the Execution, then one
+// save of the Factory memory with one try, within passMemoryWait. The
+// save comes second and is short, so that a slow Dispatcher does not take
 // the time of the uploads.
-func (u *uploads) pass(ctx context.Context, final bool) {
-	u.uploadSessions(ctx, final)
-	u.memory.save(ctx)
+func (u *uploads) pass(ctx context.Context) {
+	u.uploadSessions(ctx, false)
+	saving, cancel := context.WithTimeout(ctx, passMemoryWait)
+	defer cancel()
+	u.memory.save(saving, 1)
 }
 
 // uploadSessions is one upload of each of the Run's Agent sessions on

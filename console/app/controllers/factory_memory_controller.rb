@@ -18,26 +18,23 @@ class FactoryMemoryController < ApplicationController
   before_action { raise ActiveRecord::RecordNotFound unless Dispatcher.on? }
   before_action :set_project, except: :index
 
-  # The files of the Organization's Projects, or of the filter's Project
-  # with its made MEMORY.md. A file of a Project that is not in Console
-  # (deleted there, while its Factory settings stay in the Dispatcher) is
-  # not listed: its page would be 404.
+  # The files of the Organization's Factory Projects (FactoryMemory#list),
+  # or of the filter's Project with its made MEMORY.md.
   def index
     project = @current_org.factory_projects.find_by!(slug: params[:project]) if params[:project].present?
-    projects = @current_org.factory_project_choices
-    slugs = projects.to_set { |p| p[:slug] }
     read = FactoryMemory::Result.of { memory.list(project: project&.slug) }
-    files = Array(read.answer&.dig("files")).select { |f| slugs.include?(f["project"]) }
+    files = Array(read.answer&.dig("files"))
     render inertia: "FactoryMemory/Index", props: { factory_memory: {
-      projects: projects, filter: project&.slug, index: read.answer&.dig("index"), error: read.error,
-      files: files.map { |f| f.merge("path" => file_path(f["name"], project: f["project"])) },
+      projects: @current_org.factory_project_choices, filter: project&.slug, index: read.answer&.dig("index"),
+      error: read.error, files: files.map { |f| f.merge("path" => file_path(f["name"], project: f["project"])) },
       list_path: list_path,
     } }
   end
 
-  # One file: its current version (null after a delete) and each version
-  # with its text, newest first. version is the version that the URL opens.
-  # 404 for a name that the Project never had.
+  # One file: its current version (null after a delete) and its newest
+  # versions with their text, newest first (older_versions when the file
+  # has more). version is the version that the URL opens. 404 for a name
+  # that the Project never had.
   def show
     read = FactoryMemory::Result.of { memory.file(@project.slug, params[:name]) }
     raise ActiveRecord::RecordNotFound if read.status == 404
@@ -45,15 +42,19 @@ class FactoryMemoryController < ApplicationController
     history = Array(read.answer&.dig("history")).map { |v| v.merge("path" => file_path(params[:name], version: v["version"])) }
     render inertia: "FactoryMemory/Show", props: { memory_file: {
       project: { name: @project.name, slug: @project.slug }, name: params[:name],
-      current: read.answer&.dig("current"), history: history, error: read.error, version: version_param(:version),
+      current: read.answer&.dig("current"), history: history, older_versions: read.answer&.dig("older_versions") == true,
+      error: read.error, version: version_param(:version),
       list_path: list_path, project_list_path: list_path(project: @project.slug), path: file_path(params[:name]),
     } }
   end
 
+  # The path of the new file comes after the save: the Dispatcher refuses
+  # a name that has no path, such as notes/db.md, with the reason.
   def create
     name = params[:name].to_s
-    write(back: list_path(project: @project.slug), done: file_path(name), notice: "Added #{name}.") do
+    write(back: list_path(project: @project.slug), notice: "Added #{name}.") do
       memory.create(@project.slug, name: name, text: params[:text].to_s)
+      file_path(name)
     end
   end
 
@@ -63,13 +64,14 @@ class FactoryMemoryController < ApplicationController
   def update
     write(back: file_path(params[:name]), notice: "Saved #{params[:name]}.") do
       memory.update(@project.slug, params[:name], text: params[:text].to_s, base_version: version_param(:base_version))
+      file_path(params[:name])
     end
   end
 
   def destroy
-    write(back: file_path(params[:name]), done: list_path(project: @project.slug), form: false,
-      notice: "Deleted #{params[:name]}. Its history stays.") do
+    write(back: file_path(params[:name]), form: false, notice: "Deleted #{params[:name]}. Its history stays.") do
       memory.delete(@project.slug, params[:name])
+      list_path(project: @project.slug)
     end
   end
 
@@ -96,13 +98,12 @@ class FactoryMemoryController < ApplicationController
     params[key].to_s.match?(/\A[1-9]\d{0,8}\z/) ? params[key].to_i : nil
   end
 
-  # The block's write. It goes to done with notice. When the Dispatcher
-  # refuses the write or does not answer, it goes to back with why: as the
-  # form's error with form, so that the form stays open with the member's
-  # text, else as an alert.
-  def write(back:, notice:, done: back, form: true)
-    yield
-    redirect_to done, notice: notice
+  # The block's write, which gives the path to go to with notice. When the
+  # Dispatcher refuses the write or does not answer, it goes to back with
+  # why: as the form's error with form, so that the form stays open with
+  # the member's text, else as an alert.
+  def write(back:, notice:, form: true)
+    redirect_to yield, notice: notice
   rescue Dispatcher::Refused, Dispatcher::Unavailable => e
     why = if e.is_a?(Dispatcher::Refused) && e.status < 500
       FactorySettings.message(e)

@@ -42,7 +42,8 @@ class McpMemoryToolsTest < ActiveSupport::TestCase
   end
 
   test "list_memories lists the Organization's files with a link each, and links to the page" do
-    asked = stub_dispatcher(:get, "/memory", body: { files: [ file("db.md"), file("with space.md", project: "shop") ] })
+    shop = create(:project, organization: @acme, name: "Shop", slug: "shop")
+    asked = stub_dispatcher(:get, "/memory", body: { files: [ file("db.md"), file("with space.md", project: "shop", project_id: shop.id.to_s) ] })
 
     got = call_tool(:list_memories, user: @user)
 
@@ -54,6 +55,16 @@ class McpMemoryToolsTest < ActiveSupport::TestCase
     assert_equal({ "kind" => "run", "run_id" => "r1", "execution_id" => "x1" }, got.json["files"].first["changed_by"])
     assert_nil got.json["index"]
     assert_equal "http://console.test/acme/factory_memory", got.link
+  end
+
+  # The Dispatcher keeps the files of a Project that SolidTrace deleted, also when a new Project takes its slug.
+  test "list_memories lists only the files of the Organization's current Factory Projects, as the page does" do
+    stub_dispatcher(:get, "/memory", body: { files: [ file("db.md"), file("old.md", project: "checkout", project_id: "999999"),
+                                                      file("gone.md", project: "gone", project_id: "999998") ] })
+
+    got = call_tool(:list_memories, user: @user)
+
+    assert_equal [ [ "checkout", "db.md" ] ], got.json["files"].map { |f| f.values_at("project", "name") }
   end
 
   test "list_memories with a Project asks for it, gives the made MEMORY.md, and keeps the filter in the link" do
@@ -255,8 +266,11 @@ class McpMemoryToolsTest < ActiveSupport::TestCase
     { kind: "person", person: { id: "7", name: "Ana" } }
   end
 
-  def file(name, project: "checkout", version: 1, text: nil)
-    { project: project, name: name, description: "Facts", version: version, hash: "h#{version}", text: text,
+  # project_id is the id of the Organization's Project of the slug project,
+  # unless a test gives it.
+  def file(name, project: "checkout", project_id: nil, version: 1, text: nil)
+    project_id ||= @acme.projects.find_by(slug: project)&.id.to_s
+    { project: project, project_id: project_id, name: name, description: "Facts", version: version, hash: "h#{version}", text: text,
       added_at: "2026-11-27T10:00:00Z", added_by: run_writer, changed_at: "2026-11-28T10:00:00Z", changed_by: run_writer,
       two_writers: false }.compact
   end

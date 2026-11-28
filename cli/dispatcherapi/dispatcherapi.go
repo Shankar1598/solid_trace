@@ -1102,6 +1102,18 @@ const (
 	MaxMemorySave = MaxMemoryFiles*(jsonEscapeUsual*MaxMemoryFileSize) + 1<<20
 	// MaxMemoryChanges is the most changes of one save call.
 	MaxMemoryChanges = 2 * MaxMemoryFiles
+	// MaxRunMemoryVersions is the most versions that one Run writes. It
+	// keeps an agent that rewrites its files at each upload pass from
+	// filling the Dispatcher's disk: a Run writes at most about
+	// MaxRunMemoryVersions × MaxMemoryFileSize (128 MB). A usual Run writes
+	// tens of versions, and 2000 lets a Run rewrite each of 200 files 10
+	// times.
+	MaxRunMemoryVersions = 2000
+	// MaxMemoryHistory is the most versions that the read of one memory
+	// file gives, newest first: at most MaxMemoryHistory ×
+	// MaxMemoryFileSize (6.4 MB) of text, which the file's page and an MCP
+	// answer can show.
+	MaxMemoryHistory = 100
 	// MemoryIndex is the index that the Dispatcher makes from the memory
 	// files at each read. Nobody writes it.
 	MemoryIndex = "MEMORY.md"
@@ -1156,8 +1168,11 @@ type MemoryVersion struct {
 
 // MemoryFile is the current version of one memory file.
 type MemoryFile struct {
-	Project string `json:"project"`
-	Name    string `json:"name"`
+	// Project is the slug that the Factory settings last saw, and
+	// ProjectID the SolidTrace Project id.
+	Project   string `json:"project"`
+	ProjectID string `json:"project_id"`
+	Name      string `json:"name"`
 	// Description is the description in the file's frontmatter, else the
 	// first line of the file that is not empty.
 	Description string `json:"description"`
@@ -1187,11 +1202,14 @@ type MemoryList struct {
 }
 
 // Memory is the answer of the read of one memory file: its current
-// version (nil after a delete), and each version with its text, newest
-// first.
+// version (nil after a delete), and its newest versions with their text,
+// newest first, at most MaxMemoryHistory.
 type Memory struct {
 	Current *MemoryFile     `json:"current"`
 	History []MemoryVersion `json:"history"`
+	// OlderVersions is true when the file has versions that are older
+	// than the versions of History.
+	OlderVersions bool `json:"older_versions,omitempty"`
 }
 
 // SaveMemory is the body of a new memory file (Name and Text), or of a
@@ -1239,9 +1257,10 @@ type MemorySaved struct {
 
 // MemorySaveResult is the result of one change: the version that the
 // change made or found, or Error, which says why the Dispatcher refused
-// the change. A change that the Execution saved before from the same
-// base, and a change with the text of the current version, make no new
-// version. Thus a retry after a lost answer gets the same version. A
+// the change. A change that is the Execution's last change of the file,
+// from the same base, and a change with the text of the current version,
+// make no new version. Thus a retry after a lost answer gets the same
+// version. A
 // delete from a version that is not the current one is refused, and so
 // is a change of a file that was deleted after its base version.
 type MemorySaveResult struct {
@@ -1249,6 +1268,9 @@ type MemorySaveResult struct {
 	Version int    `json:"version,omitempty"`
 	Hash    string `json:"hash,omitempty"`
 	Error   string `json:"error,omitempty"`
+	// TryAgain is true when the change can go again with no change: the
+	// Project has MaxMemoryFiles files, and a delete can make room.
+	TryAgain bool `json:"try_again,omitempty"`
 }
 
 // Runs is the answer of a list, newest first.

@@ -21,13 +21,25 @@ class FactoryMemory
   end
 
   def initialize(user:, organization:)
+    @user = user
+    @organization = organization
     @dispatcher = Dispatcher.new(user: user, organization: organization)
   end
 
-  # The current files of the Organization's Projects, or of one Project
-  # with its made MEMORY.md (index).
+  # The current files of the Organization's Factory Projects, or of one
+  # Project with its made MEMORY.md (index). The Dispatcher keeps the
+  # files of a Project that SolidTrace deleted, because its Factory
+  # settings stay, also when a new Project takes the slug. So only a file
+  # whose Project id is a current Factory Project's is listed, with that
+  # Project's slug.
   def list(project: nil)
-    call(:get, project ? "/memory?#{{ project: project }.to_query}" : "/memory")
+    answer = call(:get, project ? "/memory?#{{ project: project }.to_query}" : "/memory")
+    slugs = @organization.factory_projects.to_h { |p| [ p.id.to_s, p.slug ] }
+    files = Array(answer["files"]).filter_map do |file|
+      slug = slugs[file["project_id"].to_s]
+      file.merge("project" => slug) if slug
+    end
+    answer.merge("files" => files)
   end
 
   # One file: its current version (nil after a delete) and its history.
@@ -50,9 +62,12 @@ class FactoryMemory
   end
 
   # The versions of the Factory memory that the Run wrote, oldest first,
-  # with no text. A Run that the Dispatcher does not have wrote none.
+  # with no text. A Run that the Dispatcher does not have wrote none. The
+  # call has the short limits (Dispatcher::SHORT): the Run page and
+  # get_run show the Run also when the Dispatcher does not answer.
   def run_versions(run_id)
-    answer = call(:get, "/runs/#{ERB::Util.url_encode(run_id)}")
+    answer = Dispatcher.new(user: @user, organization: @organization, limits: Dispatcher::SHORT)
+      .request(:get, "/api/v1/runs/#{ERB::Util.url_encode(run_id)}")
     Array(answer.is_a?(Hash) ? answer["memory"] : nil)
   rescue Dispatcher::Refused => e
     raise unless e.status == 404

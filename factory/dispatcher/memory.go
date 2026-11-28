@@ -88,20 +88,37 @@ type memoryResult struct {
 	refusal error
 }
 
+// errFileLimit refuses a new file of a Project that has the most files.
+// The change can go again after a delete.
+var errFileLimit = problem(fmt.Sprintf("the Project has %d memory files, the most that it can have",
+	dispatcherapi.MaxMemoryFiles))
+
+// errRunVersions refuses a version of a Run that wrote the most versions.
+var errRunVersions = problem(fmt.Sprintf("the Run wrote %d versions of the Factory memory, the most that "+
+	"one Run can write", dispatcherapi.MaxRunMemoryVersions))
+
 // decideMemoryWrite applies the rules of a write to the file whose
 // highest version is head (nil for none). hash is the write's hash.
-// repeat is the version that the same Execution wrote before from the
-// same base with the same hash (0 for none). files is the number of
-// current files of the Project. It gives the version to add (nil for
-// none) and the result.
-func decideMemoryWrite(head *memoryHead, w memoryWrite, hash string, repeat, files int) (*memoryHead, memoryResult) {
+// repeat is the version that the write repeats (memoryRepeat, 0 for
+// none). files is the number of current files of the Project, and written
+// the number of versions that the writer's Run wrote (0 for a person). It
+// gives the version to add (nil for none) and the result.
+func decideMemoryWrite(head *memoryHead, w memoryWrite, hash string, repeat, files, written int) (*memoryHead, memoryResult) {
 	refuse := func(err error) (*memoryHead, memoryResult) { return nil, memoryResult{refusal: err} }
 
-	// 1. The checks, and the base. A person starts from the current
-	// version, thus a person's base is never stale.
+	// 1. The checks. A repeat of a stored write gets the stored version
+	// and adds nothing, also when other versions came after it. Thus a
+	// retry after a lost answer does not revert the change of another
+	// writer.
 	if why := w.check(); why != "" {
 		return refuse(invalidMemory(why))
 	}
+	if repeat != 0 {
+		return nil, memoryResult{version: repeat, hash: hash}
+	}
+
+	// 2. The base. A person starts from the current version, thus a
+	// person's base is never stale.
 	current, live := 0, false
 	if head != nil {
 		current, live = head.version, !head.deleted()
@@ -123,13 +140,6 @@ func decideMemoryWrite(head *memoryHead, w memoryWrite, hash string, repeat, fil
 	}
 	stale := base != current
 
-	// 2. A repeat of a stored write gets the stored version and adds
-	// nothing, also when other versions came after it. Thus a retry after
-	// a lost answer does not revert the change of another writer.
-	if repeat != 0 {
-		return nil, memoryResult{version: repeat, hash: hash}
-	}
-
 	// 3. The writes that add nothing, and the refusals that keep a newer
 	// version current.
 	switch {
@@ -148,8 +158,9 @@ func decideMemoryWrite(head *memoryHead, w memoryWrite, hash string, repeat, fil
 		// the mark of two writers adds a version, which clears the mark.
 		return nil, memoryResult{version: current, hash: hash}
 	case !w.delete && !live && files >= dispatcherapi.MaxMemoryFiles:
-		return refuse(problem(fmt.Sprintf("the Project has %d memory files, the most that it can have",
-			dispatcherapi.MaxMemoryFiles)))
+		return refuse(errFileLimit)
+	case written >= dispatcherapi.MaxRunMemoryVersions:
+		return refuse(errRunVersions)
 	}
 
 	// 4. The new version. A change from a stale base gets the mark of two
@@ -322,7 +333,14 @@ func (d *Dispatcher) saveMemory(w http.ResponseWriter, r *http.Request, e stored
 	}
 	writer := dispatcherapi.MemoryWriter{Kind: dispatcherapi.MemoryWriterRun, RunID: e.runID, ExecutionID: e.id}
 	writes := make([]memoryWrite, len(save.Files))
+	names := map[string]bool{}
 	for i, change := range save.Files {
+		if names[change.Name] {
+			writeProblem(w, http.StatusBadRequest, "a save has at most one change of each file: "+
+				quote(change.Name)+" has two")
+			return
+		}
+		names[change.Name] = true
 		writes[i] = memoryWrite{name: change.Name, text: change.Text, delete: change.Delete,
 			base: change.BaseVersion, writer: writer}
 	}
@@ -343,7 +361,7 @@ func (d *Dispatcher) saveMemory(w http.ResponseWriter, r *http.Request, e stored
 		case errors.Is(result.refusal, errNotFound):
 			f.Error = "the Factory memory has no file " + f.Name
 		case result.refusal != nil:
-			f.Error = result.refusal.Error()
+			f.Error, f.TryAgain = result.refusal.Error(), errors.Is(result.refusal, errFileLimit)
 		default:
 			f.Version, f.Hash = result.version, result.hash
 		}
@@ -452,7 +470,7 @@ func (d *Dispatcher) writeMemory(w http.ResponseWriter, r *http.Request, p perso
 }
 
 func (d *Dispatcher) answerMemory(w http.ResponseWriter, status int, p person, project solidTraceProject, name string) {
-	history, err := d.store.memoryHistory(p.organization.id, project.id, name)
+	history, older, err := d.store.memoryHistory(p.organization.id, project.id, name)
 	var files []dispatcherapi.MemoryFile
 	if err == nil {
 		files, err = d.store.memoryFiles(p.organization.id, project.id, name)
@@ -465,7 +483,7 @@ func (d *Dispatcher) answerMemory(w http.ResponseWriter, status int, p person, p
 		writeProblem(w, http.StatusNotFound, noMemory(project.slug, name))
 		return
 	}
-	memory := dispatcherapi.Memory{History: history}
+	memory := dispatcherapi.Memory{History: history, OlderVersions: older}
 	if len(files) == 1 {
 		memory.Current = &files[0]
 	}
