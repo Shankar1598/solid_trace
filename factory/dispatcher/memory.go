@@ -24,96 +24,131 @@ import (
 // file at its limit with JSON escapes, and the deletes.
 const maxMemoryBody = dispatcherapi.MaxMemoryFiles*(2*dispatcherapi.MaxMemoryFileSize) + maxBody
 
-// memoryOp is the kind of a write.
-type memoryOp int
-
-const (
-	// opChange is the wrapper's change from its base version.
-	opChange memoryOp = iota
-	// opCreate is a person's new file: the file has no current version.
-	opCreate
-	// opUpdate and opDelete are a person's change and delete of the
-	// current version.
-	opUpdate
-	opDelete
-)
-
-// memoryWrite is one write of a memory file.
+// memoryWrite is one write of a memory file: a new text, or a delete.
 type memoryWrite struct {
-	name string
-	op   memoryOp
-	// base is the version that the wrapper started from (opChange only:
-	// a person starts from the current version).
-	base   int
+	name   string
 	text   string
 	delete bool
+	// base is the version that the wrapper started from. A person's
+	// write starts from the current version.
+	base int
+	// create is a person's new file: the file must have no current
+	// version. A person's change and delete need a current version.
+	create bool
 	writer dispatcherapi.MemoryWriter
 }
 
-// memoryResult is the current version after a write, or the problem
-// that refused it.
+func (w memoryWrite) byPerson() bool { return w.writer.Kind == dispatcherapi.MemoryWriterPerson }
+
+// hash is the hash of the version that the write makes ("" for a delete).
+func (w memoryWrite) hash() string {
+	if w.delete {
+		return ""
+	}
+	return dispatcherapi.TextSHA256(w.text)
+}
+
+// check says what is wrong with the name, the text or the base of the
+// write ("" for nothing). The wrapper's save and a person's write use
+// this one check.
+func (w memoryWrite) check() string {
+	if why := checkMemoryName(w.name); why != "" {
+		return why
+	}
+	switch {
+	case w.delete && w.text != "":
+		return "a delete of " + w.name + " has no text"
+	case w.base < 0:
+		return "the base version of " + w.name + " must be 0 or more"
+	case len(w.text) > dispatcherapi.MaxMemoryFileSize:
+		return fmt.Sprintf("the memory file %s has %d bytes, more than the limit of %d", w.name, len(w.text),
+			dispatcherapi.MaxMemoryFileSize)
+	}
+	return ""
+}
+
+// invalidMemory refuses a write whose name, text or base is not valid.
+type invalidMemory string
+
+func (i invalidMemory) Error() string { return string(i) }
+
+// memoryResult is the version that a write made or found, or the refusal
+// of the write.
 type memoryResult struct {
 	version int
 	hash    string
-	problem error
+	refusal error
 }
 
 // decideMemoryWrite applies the rules of a write to the file whose
-// highest version is head (nil for none), with files current files in
-// the Project. It gives the version to add (nil for none) and the result:
-//
-//   - A write never waits and is never lost. A write from a base that is
-//     not the current version still becomes the current version, and the
-//     file gets the mark of two writers (see twoWriters).
-//   - A write with the same hash as the current version, from the current
-//     version or from its base, adds nothing: a retry after a lost answer
-//     gets the same version. A person's save of a file with the mark of
-//     two writers always adds a version, which clears the mark.
-//   - A delete of a deleted file adds nothing.
-func decideMemoryWrite(head *memoryHead, w memoryWrite, files int) (*memoryHead, memoryResult) {
-	refuse := func(err error) (*memoryHead, memoryResult) { return nil, memoryResult{problem: err} }
-	live := head != nil && !head.deleted()
+// highest version is head (nil for none). hash is the write's hash.
+// repeat is the version that the same Execution wrote before from the
+// same base with the same hash (0 for none). files is the number of
+// current files of the Project. It gives the version to add (nil for
+// none) and the result.
+func decideMemoryWrite(head *memoryHead, w memoryWrite, hash string, repeat, files int) (*memoryHead, memoryResult) {
+	refuse := func(err error) (*memoryHead, memoryResult) { return nil, memoryResult{refusal: err} }
+
+	// 1. The checks, and the base. A person starts from the current
+	// version, thus a person's base is never stale.
+	if why := w.check(); why != "" {
+		return refuse(invalidMemory(why))
+	}
+	current, live := 0, false
+	if head != nil {
+		current, live = head.version, !head.deleted()
+	}
 	base := w.base
-	switch {
-	case w.op == opCreate && live:
-		return refuse(errMemoryExists)
-	case (w.op == opUpdate || w.op == opDelete) && !live:
-		return refuse(errNotFound)
-	case w.op != opChange && head != nil:
-		base = head.version
-	case head == nil && base != 0, head != nil && base > head.version:
+	if w.byPerson() {
+		switch {
+		case w.create && live:
+			return refuse(errMemoryExists)
+		case !w.create && !live:
+			return refuse(errNotFound)
+		}
+		base = current
+	}
+	if base > current {
 		return refuse(problem(fmt.Sprintf("the base version %d of %s is not a version of the file", base, w.name)))
 	}
-	hash := ""
-	if !w.delete {
-		hash = dispatcherapi.TextSHA256(w.text)
+	stale := base != current
+
+	// 2. A repeat of a stored write gets the stored version and adds
+	// nothing, also when other versions came after it. Thus a retry after
+	// a lost answer does not revert the change of another writer.
+	if repeat != 0 {
+		return nil, memoryResult{version: repeat, hash: hash}
 	}
-	if w.delete && head == nil {
+
+	// 3. The writes that add nothing, and the refusals that keep a newer
+	// version current.
+	switch {
+	case w.delete && head == nil:
 		return refuse(errNotFound)
-	}
-	if w.delete && head.deleted() {
-		return nil, memoryResult{version: head.version}
-	}
-	if head != nil && head.hash == hash && (base == head.version || base == head.base) &&
-		(w.op == opChange || !twoWriters(*head)) {
-		return nil, memoryResult{version: head.version, hash: hash}
-	}
-	if !w.delete && !live && files >= dispatcherapi.MaxMemoryFiles {
+	case w.delete && !live:
+		return nil, memoryResult{version: current}
+	case w.delete && stale:
+		return refuse(problem(fmt.Sprintf("%s changed after the base version %d: version %d is current, "+
+			"and a delete would hide that change", w.name, base, current)))
+	case head != nil && !live && stale && base != 0:
+		return refuse(problem(fmt.Sprintf("%s was deleted after the base version %d, in version %d",
+			w.name, base, current)))
+	case live && hash == head.hash && !(w.byPerson() && head.twoWriters):
+		// The text of the current version. A person's save of a file with
+		// the mark of two writers adds a version, which clears the mark.
+		return nil, memoryResult{version: current, hash: hash}
+	case !w.delete && !live && files >= dispatcherapi.MaxMemoryFiles:
 		return refuse(problem(fmt.Sprintf("the Project has %d memory files, the most that it can have",
 			dispatcherapi.MaxMemoryFiles)))
 	}
-	next := memoryHead{version: 1, base: base, hash: hash}
-	if head != nil {
-		next.version = head.version + 1
-	}
-	return &next, memoryResult{version: next.version, hash: hash}
-}
 
-// twoWriters is true when the writer of version h did not start from the
-// version before it. A writer that did not have the file (base 0) after
-// a delete started from the delete.
-func twoWriters(h memoryHead) bool {
-	return h.base < h.version-1 && !(h.base == 0 && h.afterDelete)
+	// 4. The new version. A change from a stale base gets the mark of two
+	// writers. A Run's change of a file with the mark keeps the mark, until
+	// a person saves the file. A delete has no mark, because the file is
+	// not current.
+	next := memoryHead{version: current + 1, base: base, hash: hash,
+		twoWriters: live && !w.delete && (stale || head.twoWriters && !w.byPerson())}
+	return &next, memoryResult{version: next.version, hash: hash}
 }
 
 // checkMemoryName says what is wrong with a memory file's name ("" for
@@ -133,16 +168,6 @@ func checkMemoryName(name string) string {
 		}):
 		return "the name " + quote(name) + " of a memory file must be one plain file name, of letters, digits, " +
 			"spaces and . _ -, that does not start with . or a space"
-	}
-	return ""
-}
-
-// checkMemoryText says what is wrong with the text of a memory file (""
-// for nothing).
-func checkMemoryText(name, text string) string {
-	if len(text) > dispatcherapi.MaxMemoryFileSize {
-		return fmt.Sprintf("the memory file %s has %d bytes, more than the limit of %d", name, len(text),
-			dispatcherapi.MaxMemoryFileSize)
 	}
 	return ""
 }
@@ -214,9 +239,28 @@ func memoryIndex(files []dispatcherapi.MemoryFile) string {
 	return b.String()
 }
 
+// memoryExecution refuses a memory call of an Execution that ended, or of
+// a Run with no SolidTrace Project id: with no Project id, the read of
+// the memory would give each Project of the Organization. It answers the
+// request itself when it refuses.
+func memoryExecution(w http.ResponseWriter, e storedExecution) bool {
+	switch {
+	case e.state == dispatcherapi.ExecutionEnded:
+		writeProblem(w, http.StatusConflict, errEnded.Error())
+	case e.projectID == "":
+		writeProblem(w, http.StatusConflict, "the Run has no SolidTrace Project id")
+	default:
+		return true
+	}
+	return false
+}
+
 // downloadMemory is the wrapper's memory call: the current memory of the
 // Execution's Project, and the made MEMORY.md.
 func (d *Dispatcher) downloadMemory(w http.ResponseWriter, _ *http.Request, e storedExecution) {
+	if !memoryExecution(w, e) {
+		return
+	}
 	files, err := d.store.memoryFiles(e.organizationID, e.projectID, "")
 	if err != nil {
 		d.serverError(w, "read the Factory memory", err)
@@ -229,6 +273,9 @@ func (d *Dispatcher) downloadMemory(w http.ResponseWriter, _ *http.Request, e st
 // that the agent changed or deleted, each from its base version. Each
 // change gets its result.
 func (d *Dispatcher) saveMemory(w http.ResponseWriter, r *http.Request, e storedExecution) {
+	if !memoryExecution(w, e) {
+		return
+	}
 	var save dispatcherapi.MemorySave
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxMemoryBody))
 	decoder.DisallowUnknownFields()
@@ -243,28 +290,10 @@ func (d *Dispatcher) saveMemory(w http.ResponseWriter, r *http.Request, e stored
 		return
 	}
 	writer := dispatcherapi.MemoryWriter{Kind: dispatcherapi.MemoryWriterRun, RunID: e.runID, ExecutionID: e.id}
-	answer := dispatcherapi.MemorySaved{Files: make([]dispatcherapi.MemorySaveResult, len(save.Files))}
-	var writes []memoryWrite
-	var at []int
+	writes := make([]memoryWrite, len(save.Files))
 	for i, change := range save.Files {
-		answer.Files[i].Name = change.Name
-		why := checkMemoryName(change.Name)
-		switch {
-		case why != "":
-		case change.Delete && change.Text != "":
-			why = "a delete of " + change.Name + " has no text"
-		case change.BaseVersion < 0:
-			why = "the base version of " + change.Name + " must be 0 or more"
-		default:
-			why = checkMemoryText(change.Name, change.Text)
-		}
-		if why != "" {
-			answer.Files[i].Error = why
-			continue
-		}
-		writes = append(writes, memoryWrite{name: change.Name, op: opChange, base: change.BaseVersion,
-			text: change.Text, delete: change.Delete, writer: writer})
-		at = append(at, i)
+		writes[i] = memoryWrite{name: change.Name, text: change.Text, delete: change.Delete,
+			base: change.BaseVersion, writer: writer}
 	}
 	results, err := d.store.saveMemory(e.organizationID, e.projectID, writes, d.now().UTC().Truncate(time.Microsecond))
 	if errors.Is(err, errNoSettings) {
@@ -275,13 +304,15 @@ func (d *Dispatcher) saveMemory(w http.ResponseWriter, r *http.Request, e stored
 		d.serverError(w, "save the Factory memory", err)
 		return
 	}
-	for j, result := range results {
-		f := &answer.Files[at[j]]
+	answer := dispatcherapi.MemorySaved{Files: make([]dispatcherapi.MemorySaveResult, len(results))}
+	for i, result := range results {
+		f := &answer.Files[i]
+		f.Name = writes[i].name
 		switch {
-		case errors.Is(result.problem, errNotFound):
+		case errors.Is(result.refusal, errNotFound):
 			f.Error = "the Factory memory has no file " + f.Name
-		case result.problem != nil:
-			f.Error = result.problem.Error()
+		case result.refusal != nil:
+			f.Error = result.refusal.Error()
 		default:
 			f.Version, f.Hash = result.version, result.hash
 		}
@@ -331,7 +362,7 @@ func (d *Dispatcher) createMemory(w http.ResponseWriter, r *http.Request, p pers
 	if !decode(w, r, &save, "the body must be a JSON object with name and text") {
 		return
 	}
-	d.writeMemory(w, r, p, http.StatusCreated, memoryWrite{name: save.Name, op: opCreate, text: save.Text})
+	d.writeMemory(w, r, p, http.StatusCreated, memoryWrite{name: save.Name, text: save.Text, create: true})
 }
 
 func (d *Dispatcher) updateMemory(w http.ResponseWriter, r *http.Request, p person) {
@@ -343,24 +374,16 @@ func (d *Dispatcher) updateMemory(w http.ResponseWriter, r *http.Request, p pers
 		writeProblem(w, http.StatusBadRequest, "a change cannot give a memory file a new name")
 		return
 	}
-	d.writeMemory(w, r, p, http.StatusOK, memoryWrite{name: r.PathValue("name"), op: opUpdate, text: save.Text})
+	d.writeMemory(w, r, p, http.StatusOK, memoryWrite{name: r.PathValue("name"), text: save.Text})
 }
 
 func (d *Dispatcher) deleteMemory(w http.ResponseWriter, r *http.Request, p person) {
-	d.writeMemory(w, r, p, http.StatusOK, memoryWrite{name: r.PathValue("name"), op: opDelete, delete: true})
+	d.writeMemory(w, r, p, http.StatusOK, memoryWrite{name: r.PathValue("name"), delete: true})
 }
 
 // writeMemory applies a person's write to the request's {project}, and
 // answers with the file.
 func (d *Dispatcher) writeMemory(w http.ResponseWriter, r *http.Request, p person, status int, write memoryWrite) {
-	why := checkMemoryName(write.name)
-	if why == "" {
-		why = checkMemoryText(write.name, write.text)
-	}
-	if why != "" {
-		writeProblem(w, http.StatusBadRequest, why)
-		return
-	}
 	project, ok := d.project(w, r, p)
 	if !ok {
 		return
@@ -370,12 +393,15 @@ func (d *Dispatcher) writeMemory(w http.ResponseWriter, r *http.Request, p perso
 	results, err := d.store.saveMemory(p.organization.id, project.id, []memoryWrite{write},
 		d.now().UTC().Truncate(time.Microsecond))
 	if err == nil {
-		err = results[0].problem
+		err = results[0].refusal
 	}
+	var invalid invalidMemory
 	var wrong problem
 	switch {
 	case errors.Is(err, errNoSettings):
 		writeProblem(w, http.StatusUnprocessableEntity, noSettings(project.slug))
+	case errors.As(err, &invalid):
+		writeProblem(w, http.StatusBadRequest, string(invalid))
 	case errors.Is(err, errMemoryExists):
 		writeProblem(w, http.StatusConflict, "the Factory memory of "+project.slug+" has a file "+write.name+
 			": change it instead")

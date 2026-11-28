@@ -1139,9 +1139,10 @@ type MemoryFile struct {
 	AddedBy   MemoryWriter `json:"added_by"`
 	ChangedAt time.Time    `json:"changed_at"`
 	ChangedBy MemoryWriter `json:"changed_by"`
-	// TwoWriters is true when the writer of the current version did not
-	// start from the version before it: two writers changed the file, and
-	// the history keeps the two versions. A person's save clears it.
+	// TwoWriters is the mark of two writers: a writer changed the file
+	// from a version that was not the current one, and the history keeps
+	// the two versions. A Run's later change keeps the mark. A person's
+	// save clears it.
 	TwoWriters bool `json:"two_writers"`
 }
 
@@ -1199,11 +1200,13 @@ type MemorySaved struct {
 	Files []MemorySaveResult `json:"files"`
 }
 
-// MemorySaveResult is the result of one change: the version that is now
-// current, or Error, which says why the Dispatcher refused the change. A
-// change with the same hash as the current version, from the current
-// version or from its base, makes no new version. Thus a retry after a
-// lost answer gets the same version.
+// MemorySaveResult is the result of one change: the version that the
+// change made or found, or Error, which says why the Dispatcher refused
+// the change. A change that the Execution saved before from the same
+// base, and a change with the text of the current version, make no new
+// version. Thus a retry after a lost answer gets the same version. A
+// delete from a version that is not the current one is refused, and so
+// is a change of a file that was deleted after its base version.
 type MemorySaveResult struct {
 	Name    string `json:"name"`
 	Version int    `json:"version,omitempty"`

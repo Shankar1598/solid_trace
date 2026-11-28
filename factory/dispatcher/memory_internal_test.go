@@ -464,3 +464,199 @@ func TestASaveOfAnExecutionWhoseProjectHasNoFactorySettingsGets409(t *testing.T)
 		t.Errorf("a save to a Project with no Factory settings: %d %s, want 409", rec.Code, rec.Body)
 	}
 }
+
+// saveBody calls the wrapper's save call of the Execution with the body.
+func (w *memoryWorld) saveBody(execution string, body []byte) *httptest.ResponseRecorder {
+	rec := httptest.NewRecorder()
+	w.d.saveMemory(rec, httptest.NewRequest("POST", "/save", bytes.NewReader(body)), w.executions[execution])
+	return rec
+}
+
+// fill saves n new files f000.md, f001.md, … from e-1.
+func (w *memoryWorld) fill(n int) {
+	w.t.Helper()
+	var many []dispatcherapi.MemoryChange
+	for i := range n {
+		many = append(many, change(fmt.Sprintf("f%03d.md", i), 0, "x"))
+	}
+	for _, r := range w.save("e-1", many...) {
+		if r.Error != "" || r.Version != 1 {
+			w.t.Fatalf("a file up to the limit gives %+v", r)
+		}
+	}
+}
+
+func TestARetryAfterALostAnswerGetsItsVersionAndDoesNotRevertALaterWrite(t *testing.T) {
+	w := newMemoryWorld(t)
+	w.saveOne("e-1", change("db.md", 0, "one"))
+	w.saveOne("e-1", change("db.md", 1, "from e-1"))
+	w.saveOne("e-2", change("db.md", 2, "from e-2"))
+	// The answer of e-1's save of version 2 was lost: e-1 sends it again.
+	if r := w.saveOne("e-1", change("db.md", 1, "from e-1")); r.Version != 2 {
+		t.Errorf("the retry gives version %d, want 2", r.Version)
+	}
+	if m := w.memory("shop", "db.md"); m.Current.Text != "from e-2" || len(m.History) != 3 || m.Current.TwoWriters {
+		t.Errorf("after the retry the file is %+v, want e-2's version 3 with no mark", m)
+	}
+
+	del := dispatcherapi.MemoryChange{Name: "db.md", BaseVersion: 3, Delete: true}
+	w.saveOne("e-1", del)
+	w.saveOne("e-2", change("db.md", 0, "again"))
+	if r := w.saveOne("e-1", del); r.Version != 4 {
+		t.Errorf("the retry of the delete gives version %d, want 4", r.Version)
+	}
+	if m := w.memory("shop", "db.md"); m.Current == nil || m.Current.Text != "again" || len(m.History) != 5 {
+		t.Errorf("after the retry of the delete the file is %+v, want e-2's version 5", m)
+	}
+}
+
+func TestADeleteFromAStaleBaseIsRefusedAndTheNewerVersionStaysCurrent(t *testing.T) {
+	w := newMemoryWorld(t)
+	w.saveOne("e-1", change("db.md", 0, "one"))
+	w.saveOne("e-2", change("db.md", 1, "a fact of e-2"))
+	r := w.save("e-1", dispatcherapi.MemoryChange{Name: "db.md", BaseVersion: 1, Delete: true})[0]
+	if !strings.Contains(r.Error, "version 2 is current") || r.Version != 0 {
+		t.Errorf("a delete from version 1 gives %+v, want a refusal that names version 2", r)
+	}
+	if m := w.memory("shop", "db.md"); m.Current == nil || m.Current.Text != "a fact of e-2" || len(m.History) != 2 {
+		t.Errorf("after the refused delete the file is %+v, want e-2's version 2", m)
+	}
+}
+
+func TestAChangeOfAFileThatAPersonDeletedAfterItsBaseIsRefused(t *testing.T) {
+	w := newMemoryWorld(t)
+	w.saveOne("e-1", change("push.md", 0, "always push to main"))
+	if rec := w.api("stk_ana", "DELETE", "/projects/shop/memory/push.md", nil); rec.Code != http.StatusOK {
+		t.Fatalf("Ana's delete: %d %s", rec.Code, rec.Body)
+	}
+	r := w.save("e-2", change("push.md", 1, "always push to main, also on Fridays"))[0]
+	if !strings.Contains(r.Error, "was deleted after the base version 1") || r.Version != 0 {
+		t.Errorf("a change from version 1 gives %+v, want a refusal", r)
+	}
+	if got := w.download("e-2"); len(got.Files) != 0 {
+		t.Errorf("after the refused change the download is %+v, want no file", got.Files)
+	}
+}
+
+func TestTheMarkOfTwoWritersStaysUntilAPersonSavesTheFile(t *testing.T) {
+	w := newMemoryWorld(t)
+	w.saveOne("e-1", change("db.md", 0, "one"))
+	w.saveOne("e-1", change("db.md", 1, "from e-1"))
+	w.saveOne("e-2", change("db.md", 1, "from e-2"))
+	// A later Run's change from the current version keeps the mark.
+	if r := w.saveOne("e-2", change("db.md", 3, "later")); r.Version != 4 {
+		t.Fatalf("the later change gives version %d, want 4", r.Version)
+	}
+	if m := w.memory("shop", "db.md"); !m.Current.TwoWriters {
+		t.Errorf("after a Run's change of a marked file the file is %+v, want the mark", m.Current)
+	}
+	if rec := w.api("stk_ana", "PUT", "/projects/shop/memory/db.md", dispatcherapi.SaveMemory{Text: "Ana's"}); rec.Code != http.StatusOK {
+		t.Fatalf("Ana's save: %d %s", rec.Code, rec.Body)
+	}
+	w.saveOne("e-1", change("db.md", 5, "after Ana"))
+	if m := w.memory("shop", "db.md"); m.Current.TwoWriters || m.Current.Version != 6 {
+		t.Errorf("after Ana's save and a Run's change the file is %+v, want version 6 with no mark", m.Current)
+	}
+}
+
+func TestTheSameTextAsTheCurrentVersionAddsNoVersion(t *testing.T) {
+	w := newMemoryWorld(t)
+	w.saveOne("e-1", change("db.md", 0, "one"))
+	if r := w.saveOne("e-2", change("db.md", 1, "one")); r.Version != 1 {
+		t.Errorf("another Execution's save of the same text gives version %d, want 1", r.Version)
+	}
+	if rec := w.api("stk_ana", "PUT", "/projects/shop/memory/db.md", dispatcherapi.SaveMemory{Text: "one"}); rec.Code != http.StatusOK {
+		t.Fatalf("Ana's save: %d %s", rec.Code, rec.Body)
+	}
+	if h := w.memory("shop", "db.md").History; len(h) != 1 {
+		t.Errorf("the history has %d versions, want 1", len(h))
+	}
+}
+
+func TestABaseVersionAboveTheCurrentVersionIsRefused(t *testing.T) {
+	w := newMemoryWorld(t)
+	w.saveOne("e-1", change("db.md", 0, "one"))
+	if r := w.save("e-1", change("db.md", 2, "two"))[0]; !strings.Contains(r.Error, "not a version of the file") {
+		t.Errorf("a change from version 2 gives %+v, want a refusal", r)
+	}
+	if h := w.memory("shop", "db.md").History; len(h) != 1 {
+		t.Errorf("the history has %d versions, want 1", len(h))
+	}
+}
+
+func TestTheSaveCallBody(t *testing.T) {
+	w := newMemoryWorld(t)
+	var full []dispatcherapi.MemoryChange
+	for i := range dispatcherapi.MaxMemoryFiles {
+		full = append(full, change(fmt.Sprintf("f%03d.md", i), 0, strings.Repeat("x", dispatcherapi.MaxMemoryFileSize)))
+	}
+	for _, r := range w.save("e-1", full...) {
+		if r.Error != "" || r.Version != 1 {
+			t.Fatalf("a save of 200 files of 64 KiB gives %+v for a file, want version 1", r)
+		}
+	}
+
+	over := append([]byte(`{"files":[{"name":"a.md","base_version":0,"text":"`),
+		bytes.Repeat([]byte("x"), maxMemoryBody)...)
+	over = append(over, `"}]}`...)
+	tooMany, _ := json.Marshal(dispatcherapi.MemorySave{Files: make([]dispatcherapi.MemoryChange, 2*dispatcherapi.MaxMemoryFiles+1)})
+	for name, body := range map[string][]byte{
+		"a body over the limit":    over,
+		"401 changes":              tooMany,
+		"JSON that does not parse": []byte(`{"files":[`),
+		"an unknown field":         []byte(`{"files":[],"extra":1}`),
+	} {
+		if rec := w.saveBody("e-2", body); rec.Code != http.StatusBadRequest {
+			t.Errorf("%s: %d %s, want 400", name, rec.Code, rec.Body)
+		}
+	}
+	if r := w.save("e-2", change("new.md", -1, "x"))[0]; !strings.Contains(r.Error, "must be 0 or more") {
+		t.Errorf("a negative base version gives %+v, want a refusal", r)
+	}
+}
+
+func TestADeleteFreesASlotForAnAddInTheSameSaveAtTheLimit(t *testing.T) {
+	w := newMemoryWorld(t)
+	w.fill(dispatcherapi.MaxMemoryFiles)
+	results := w.save("e-1", dispatcherapi.MemoryChange{Name: "f000.md", BaseVersion: 1, Delete: true},
+		change("new.md", 0, "x"))
+	for _, r := range results {
+		if r.Error != "" {
+			t.Errorf("at the limit, a delete and an add give %+v", results)
+		}
+	}
+	if got := w.download("e-2"); len(got.Files) != dispatcherapi.MaxMemoryFiles {
+		t.Errorf("the download has %d files, want %d", len(got.Files), dispatcherapi.MaxMemoryFiles)
+	}
+}
+
+func TestAPersonsCreateWithNoFactorySettingsOrAtTheLimitGets422(t *testing.T) {
+	w := newMemoryWorld(t)
+	w.solidTrace.SetProject("example", recorder.Project{ID: 44, Slug: "blog", Name: "blog"})
+	if rec := w.api("stk_ana", "POST", "/projects/blog/memory", dispatcherapi.SaveMemory{Name: "a.md", Text: "x"}); rec.Code != http.StatusUnprocessableEntity {
+		t.Errorf("a create in a Project with no Factory settings: %d %s, want 422", rec.Code, rec.Body)
+	}
+	w.fill(dispatcherapi.MaxMemoryFiles)
+	if rec := w.api("stk_ana", "POST", "/projects/shop/memory", dispatcherapi.SaveMemory{Name: "a.md", Text: "x"}); rec.Code != http.StatusUnprocessableEntity ||
+		!strings.Contains(rec.Body.String(), "has 200 memory files") {
+		t.Errorf("a create at 200 files: %d %s, want 422", rec.Code, rec.Body)
+	}
+}
+
+func TestAMemoryCallOfARunWithNoProjectIDIsRefused(t *testing.T) {
+	w := newMemoryWorld(t)
+	w.saveOne("e-3", change("search.md", 0, "of search"))
+	e := w.executions["e-1"]
+	e.projectID = ""
+	rec := httptest.NewRecorder()
+	w.d.downloadMemory(rec, httptest.NewRequest("POST", "/memory", nil), e)
+	if rec.Code != http.StatusConflict || strings.Contains(rec.Body.String(), "search.md") {
+		t.Errorf("the memory call of a Run with no Project id: %d %s, want 409", rec.Code, rec.Body)
+	}
+	body, _ := json.Marshal(dispatcherapi.MemorySave{Files: []dispatcherapi.MemoryChange{change("db.md", 0, "x")}})
+	rec = httptest.NewRecorder()
+	w.d.saveMemory(rec, httptest.NewRequest("POST", "/save", bytes.NewReader(body)), e)
+	if rec.Code != http.StatusConflict {
+		t.Errorf("the save call of a Run with no Project id: %d %s, want 409", rec.Code, rec.Body)
+	}
+}

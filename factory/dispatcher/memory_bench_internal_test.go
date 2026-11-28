@@ -77,7 +77,7 @@ func BenchmarkMemoryCallAt200FilesOf64KiB(b *testing.B) {
 		head := fmt.Sprintf("---\nname: Memory %03d\ndescription: what Run %03d learned\n---\n", i, i)
 		text := head + strings.Repeat(line, (dispatcherapi.MaxMemoryFileSize-len(head))/len(line))
 		text += strings.Repeat("x", dispatcherapi.MaxMemoryFileSize-len(text))
-		writes = append(writes, memoryWrite{name: fmt.Sprintf("memory-%03d.md", i), op: opChange, text: text,
+		writes = append(writes, memoryWrite{name: fmt.Sprintf("memory-%03d.md", i), text: text,
 			writer: dispatcherapi.MemoryWriter{Kind: dispatcherapi.MemoryWriterRun, RunID: "r1", ExecutionID: "e-1"}})
 	}
 	results, err := d.store.saveMemory("7", "42", writes, time.Now())

@@ -3,6 +3,7 @@ package dispatcher
 import (
 	"database/sql"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/solidtrace/cli/dispatcherapi"
@@ -12,12 +13,13 @@ import (
 // row of memory_versions, and no row changes. The current version of a
 // file is its highest version. The rules of a write are in memory.go.
 
-// memoryHead is the highest version of one memory file.
+// memoryHead is a version of one memory file: the highest version, or
+// the version that a write adds.
 type memoryHead struct {
 	version, base int
 	hash          string
-	// afterDelete is true when the version before it is a delete.
-	afterDelete bool
+	// twoWriters is the mark of two writers (see decideMemoryWrite).
+	twoWriters bool
 }
 
 func (h memoryHead) deleted() bool { return h.hash == "" }
@@ -30,8 +32,9 @@ var errMemoryExists = errors.New("the memory file exists")
 var errNoSettings = errors.New("the Project has no Factory settings")
 
 // saveMemory applies the writes to the memory of the Organization's
-// Project in one transaction, in order. Each write gets its result, or
-// a problem that refuses it. Only a database error refuses all of them.
+// Project in one transaction, in order. Each write gets its result at
+// its index, or the refusal of the write. Only a database error or a
+// Project with no Factory settings refuses all of them.
 func (s *store) saveMemory(organizationID, projectID string, writes []memoryWrite, at time.Time) ([]memoryResult, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -59,7 +62,12 @@ func (s *store) saveMemory(organizationID, projectID string, writes []memoryWrit
 		if err != nil {
 			return nil, err
 		}
-		next, result := decideMemoryWrite(head, write, files)
+		hash := write.hash()
+		repeat, err := memoryRepeat(tx, projectID, write, hash)
+		if err != nil {
+			return nil, err
+		}
+		next, result := decideMemoryWrite(head, write, hash, repeat, files)
 		results[i] = result
 		if next == nil {
 			continue
@@ -68,11 +76,10 @@ func (s *store) saveMemory(organizationID, projectID string, writes []memoryWrit
 		if !next.deleted() {
 			text = &write.text
 		}
-		w := write.writer
 		if _, err := tx.Exec(`INSERT INTO memory_versions (project_id, name, version, text, hash, written_at,
-			writer_kind, writer_run, writer_execution, writer_user_id, writer_user_name, base_version)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, projectID, write.name, next.version, text, next.hash,
-			at.UnixMicro(), w.Kind, w.RunID, w.ExecutionID, personID(w), personName(w), next.base); err != nil {
+			base_version, two_writers, `+writerColumns("")+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			append([]any{projectID, write.name, next.version, text, next.hash, at.UnixMicro(), next.base,
+				next.twoWriters}, writerArgs(write.writer)...)...); err != nil {
 			return nil, err
 		}
 		switch {
@@ -89,34 +96,65 @@ func (s *store) saveMemory(organizationID, projectID string, writes []memoryWrit
 // file has no version).
 func memoryHeadOf(tx *sql.Tx, projectID, name string) (*memoryHead, error) {
 	var h memoryHead
-	err := tx.QueryRow(`SELECT c.version, c.base_version, c.hash, COALESCE(p.hash = '', 0) FROM memory_versions c
-		LEFT JOIN memory_versions p ON p.project_id = c.project_id AND p.name = c.name AND p.version = c.version - 1
-		WHERE c.project_id = ? AND c.name = ? ORDER BY c.version DESC LIMIT 1`, projectID, name).
-		Scan(&h.version, &h.base, &h.hash, &h.afterDelete)
+	err := tx.QueryRow(`SELECT version, base_version, hash, two_writers FROM memory_versions
+		WHERE project_id = ? AND name = ? ORDER BY version DESC LIMIT 1`, projectID, name).
+		Scan(&h.version, &h.base, &h.hash, &h.twoWriters)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	return &h, err
 }
 
-func personID(w dispatcherapi.MemoryWriter) string {
-	if w.Person == nil {
-		return ""
+// memoryRepeat reads the version that the write's Execution wrote before
+// from the same base with the same hash (0 for none, and for a person's
+// write).
+func memoryRepeat(tx *sql.Tx, projectID string, w memoryWrite, hash string) (int, error) {
+	if w.writer.ExecutionID == "" {
+		return 0, nil
 	}
-	return w.Person.ID
+	var version int
+	err := tx.QueryRow(`SELECT version FROM memory_versions WHERE project_id = ? AND name = ?
+		AND writer_execution = ? AND base_version = ? AND hash = ? ORDER BY version LIMIT 1`,
+		projectID, w.name, w.writer.ExecutionID, w.base, hash).Scan(&version)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	return version, err
 }
 
-func personName(w dispatcherapi.MemoryWriter) string {
-	if w.Person == nil {
-		return ""
+// writerFields are the columns of a version's writer, in the order of
+// writerArgs and writerRow.dest.
+var writerFields = []string{"writer_kind", "writer_run", "writer_execution", "writer_user_id", "writer_user_name"}
+
+// writerColumns lists the writer's columns of the table ("" for no
+// table name).
+func writerColumns(table string) string {
+	if table == "" {
+		return strings.Join(writerFields, ", ")
 	}
-	return w.Person.Name
+	return table + "." + strings.Join(writerFields, ", "+table+".")
 }
 
-func scanWriter(kind, run, execution, userID, userName string) dispatcherapi.MemoryWriter {
-	w := dispatcherapi.MemoryWriter{Kind: kind, RunID: run, ExecutionID: execution}
-	if kind == dispatcherapi.MemoryWriterPerson {
-		w.Person = &dispatcherapi.Person{ID: userID, Name: userName}
+func writerArgs(w dispatcherapi.MemoryWriter) []any {
+	var writerPersonID, writerPersonName string
+	if w.Person != nil {
+		writerPersonID, writerPersonName = w.Person.ID, w.Person.Name
+	}
+	return []any{w.Kind, w.RunID, w.ExecutionID, writerPersonID, writerPersonName}
+}
+
+// writerRow is a writer as its columns keep it.
+type writerRow struct{ kind, run, execution, userID, userName string }
+
+// dest gives the scan targets of the writer's columns.
+func (r *writerRow) dest() []any {
+	return []any{&r.kind, &r.run, &r.execution, &r.userID, &r.userName}
+}
+
+func (r writerRow) writer() dispatcherapi.MemoryWriter {
+	w := dispatcherapi.MemoryWriter{Kind: r.kind, RunID: r.run, ExecutionID: r.execution}
+	if r.kind == dispatcherapi.MemoryWriterPerson {
+		w.Person = &dispatcherapi.Person{ID: r.userID, Name: r.userName}
 	}
 	return w
 }
@@ -130,12 +168,11 @@ func (s *store) memoryFiles(organizationID, projectID, name string) ([]dispatche
 			FROM memory_versions m JOIN factory_settings fs ON fs.project_id = m.project_id
 			WHERE fs.organization_id = ? AND (? = '' OR m.project_id = ?) AND (? = '' OR m.name = ?)
 			GROUP BY m.project_id, m.name)
-		SELECT fs.project_slug, c.name, c.version, c.text, c.hash, c.written_at, c.base_version,
-			COALESCE(p.hash = '', 0), `+writerColumns("c")+`, a.written_at, `+writerColumns("a")+`
+		SELECT fs.project_slug, c.name, c.version, c.text, c.hash, c.written_at, c.two_writers,
+			`+writerColumns("c")+`, a.written_at, `+writerColumns("a")+`
 		FROM cur JOIN memory_versions c ON c.project_id = cur.project_id AND c.name = cur.name
 			AND c.version = cur.version
 		JOIN factory_settings fs ON fs.project_id = c.project_id
-		LEFT JOIN memory_versions p ON p.project_id = c.project_id AND p.name = c.name AND p.version = c.version - 1
 		JOIN memory_versions a ON a.project_id = c.project_id AND a.name = c.name AND a.version =
 			(SELECT COALESCE(MAX(d.version), 0) + 1 FROM memory_versions d
 			WHERE d.project_id = c.project_id AND d.name = c.name AND d.hash = '')
@@ -149,25 +186,19 @@ func (s *store) memoryFiles(organizationID, projectID, name string) ([]dispatche
 	for rows.Next() {
 		var f dispatcherapi.MemoryFile
 		var changed, added int64
-		var base int
-		var afterDelete bool
-		var c, a [5]string
-		if err := rows.Scan(&f.Project, &f.Name, &f.Version, &f.Text, &f.Hash, &changed, &base, &afterDelete,
-			&c[0], &c[1], &c[2], &c[3], &c[4], &added, &a[0], &a[1], &a[2], &a[3], &a[4]); err != nil {
+		var changedBy, addedBy writerRow
+		dest := append([]any{&f.Project, &f.Name, &f.Version, &f.Text, &f.Hash, &changed, &f.TwoWriters},
+			changedBy.dest()...)
+		dest = append(append(dest, &added), addedBy.dest()...)
+		if err := rows.Scan(dest...); err != nil {
 			return nil, err
 		}
 		f.ChangedAt, f.AddedAt = time.UnixMicro(changed).UTC(), time.UnixMicro(added).UTC()
-		f.ChangedBy, f.AddedBy = scanWriter(c[0], c[1], c[2], c[3], c[4]), scanWriter(a[0], a[1], a[2], a[3], a[4])
-		f.TwoWriters = twoWriters(memoryHead{version: f.Version, base: base, hash: f.Hash, afterDelete: afterDelete})
+		f.ChangedBy, f.AddedBy = changedBy.writer(), addedBy.writer()
 		_, f.Description = describeMemory(f.Name, f.Text)
 		files = append(files, f)
 	}
 	return files, rows.Err()
-}
-
-func writerColumns(table string) string {
-	return table + ".writer_kind, " + table + ".writer_run, " + table + ".writer_execution, " + table +
-		".writer_user_id, " + table + ".writer_user_name"
 }
 
 // memoryHistory reads each version of the file name of the
@@ -200,14 +231,14 @@ func (s *store) memoryVersions(where string, withText bool, args ...any) ([]disp
 	for rows.Next() {
 		var v dispatcherapi.MemoryVersion
 		var written int64
-		var w [5]string
-		if err := rows.Scan(&v.Project, &v.Name, &v.Version, &v.Text, &v.Hash, &written, &v.BaseVersion,
-			&w[0], &w[1], &w[2], &w[3], &w[4]); err != nil {
+		var writer writerRow
+		if err := rows.Scan(append([]any{&v.Project, &v.Name, &v.Version, &v.Text, &v.Hash, &written,
+			&v.BaseVersion}, writer.dest()...)...); err != nil {
 			return nil, err
 		}
 		v.Deleted = v.Hash == ""
 		v.WrittenAt = time.UnixMicro(written).UTC()
-		v.Writer = scanWriter(w[0], w[1], w[2], w[3], w[4])
+		v.Writer = writer.writer()
 		versions = append(versions, v)
 	}
 	return versions, rows.Err()
