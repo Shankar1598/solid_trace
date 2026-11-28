@@ -87,12 +87,13 @@ describe('a recent Query on one line', () => {
 describe('the Pages group', () => {
   const labels = (factoryOn: boolean) => pageItems({ ...context, factoryOn }).map(i => i.label)
 
-  it('has no Runs page while the factory is off: no Dispatcher URL is set', () => {
+  it('has no Runs or Factory memory page while the factory is off: no Dispatcher URL is set', () => {
     expect(labels(false)).toEqual(['Overview', 'Issues', 'Dashboards', 'Monitors', 'Agent sessions', 'Review records', 'Evidence files', 'Projects', 'Settings'])
   })
 
-  it('has the Runs page, after Agent sessions, once the factory is on', () => {
-    expect(labels(true)).toEqual(['Overview', 'Issues', 'Dashboards', 'Monitors', 'Agent sessions', 'Review records', 'Evidence files', 'Runs', 'Projects', 'Settings'])
+  it('has the Factory memory page after Evidence files, and the Runs page, once the factory is on', () => {
+    expect(labels(true)).toEqual(['Overview', 'Issues', 'Dashboards', 'Monitors', 'Agent sessions', 'Review records', 'Evidence files', 'Factory memory', 'Runs', 'Projects', 'Settings'])
+    expect(pageItems({ ...context, factoryOn: true }).find(i => i.label === 'Factory memory')?.href).toBe('/acme/factory_memory')
   })
 
   it('has no pages with no Organization', () => {

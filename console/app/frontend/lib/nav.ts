@@ -1,7 +1,7 @@
 // Which sidebar entry a page belongs to, from its path alone: the search is
 // left out, since a Query in it can hold any text, such as "/issues".
 
-export type NavSection = 'overview' | 'issues' | 'logs' | 'performance' | 'dashboards' | 'monitors' | 'agent_sessions' | 'review_records' | 'evidence' | 'runs' | 'projects' | 'settings'
+export type NavSection = 'overview' | 'issues' | 'logs' | 'performance' | 'dashboards' | 'monitors' | 'agent_sessions' | 'review_records' | 'evidence' | 'factory_memory' | 'runs' | 'projects' | 'settings'
 
 export type SidebarGroupId = 'coding_agents'
 
@@ -11,7 +11,7 @@ export type SidebarGroup = { group: SidebarGroupId; label: string; children: Sid
 
 export type SidebarEntry = SidebarLink | SidebarGroup
 
-/** The sidebar's entries, in order, for the Organization `slug`. Runs is the Factory's: with no Dispatcher URL (factoryOn false) there is no Runs entry. */
+/** The sidebar's entries, in order, for the Organization `slug`. Runs and Factory memory are the Factory's: with no Dispatcher URL (factoryOn false) neither entry is there. */
 export function sidebarItems(slug: string, factoryOn: boolean): SidebarEntry[] {
   const link = (section: NavSection, label: string, path: string = section): SidebarLink => ({ section, label, href: `/${slug}/${path}` })
   return [
@@ -28,6 +28,7 @@ export function sidebarItems(slug: string, factoryOn: boolean): SidebarEntry[] {
         link('agent_sessions', 'Agent sessions'),
         link('review_records', 'Review records'),
         link('evidence', 'Evidence files'),
+        ...(factoryOn ? [link('factory_memory', 'Factory memory')] : []),
       ],
     },
     ...(factoryOn ? [link('runs', 'Runs')] : []),
@@ -54,6 +55,7 @@ export function navSection(url: string): NavSection | null {
     case 'agent_sessions':
     case 'review_records':
     case 'evidence':
+    case 'factory_memory':
     case 'runs':
     case 'settings':
       return first
