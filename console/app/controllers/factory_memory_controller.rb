@@ -16,6 +16,9 @@ class FactoryMemoryController < ApplicationController
   # Factory settings or with 200 files (422). The form shows its text.
   FORM_ERRORS = [ 400, 409, 422 ].freeze
 
+  # A file's URL ends in .md, which Rails would take as the format of a
+  # browser's request. Each answer is a page or a redirect.
+  before_action { request.format = :html }
   before_action :set_current_org
   before_action { raise ActiveRecord::RecordNotFound unless Dispatcher.on? }
   before_action :set_project, except: :index
