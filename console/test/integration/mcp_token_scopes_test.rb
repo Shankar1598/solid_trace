@@ -141,7 +141,7 @@ class McpTokenScopesTest < ActionDispatch::IntegrationTest
     assert_includes names, "whoami"
     assert_includes names, "query_logs"
     assert_includes names, "get_issue"
-    %w[create_dashboard update_issue add_comment rotate_key delete_monitor run_monitor invite_member].each do |name|
+    %w[create_dashboard update_issue add_comment rotate_key delete_monitor run_monitor invite_member set_monitor_status_integration].each do |name|
       assert_not_includes names, name
     end
     assert tools.all? { |tool| tool.dig("annotations", "readOnlyHint") == true }

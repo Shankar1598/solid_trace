@@ -95,7 +95,7 @@ class McpMonitorToolsTest < ActiveSupport::TestCase
     answer = call_tool(:set_monitor_status_integration, user: @user, integration_id: @slack.id)
     assert_not answer.error?, answer.text
     assert_equal @slack, @acme.reload.monitor_status_integration
-    expected = { "id" => @slack.id, "name" => "Alerts", "provider" => "slack" }
+    expected = { "id" => @slack.id, "name" => "Alerts", "provider" => "slack", "enabled" => true }
     assert_equal expected, answer.json["monitor_status_integration"]
     assert_equal "http://console.test/acme/settings/organization", answer.link
     assert_equal expected, call_tool(:list_integrations, user: @user).json["monitor_status_integration"]

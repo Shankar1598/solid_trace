@@ -5,8 +5,9 @@ module McpTools
   # Monitor form offers them, and its Monitor status Integration.
   class ListIntegrations < Base
     description "Lists the Organization's Integrations, which Monitors tell what they find: id, name, provider and whether " \
-                "it's enabled. create_monitor and update_monitor take their ids as integration_ids. Also the Monitor status " \
-                "Integration, which is told when the Organization's Monitors are not running (null for None; set_monitor_status_integration chooses it)."
+                "it's enabled. create_monitor and update_monitor take their ids as integration_ids. " \
+                "It also gives the Monitor status Integration, which is told when the Organization's Monitors are not running. " \
+                "It is null for None, and set_monitor_status_integration chooses it."
     read_only!
     takes_organization
 
