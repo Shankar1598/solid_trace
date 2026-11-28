@@ -442,7 +442,6 @@ func (m *memorySync) problems() []string {
 	return list
 }
 
-// close closes the memory folder.
 func (m *memorySync) close() {
 	m.mu.Lock()
 	defer m.mu.Unlock()

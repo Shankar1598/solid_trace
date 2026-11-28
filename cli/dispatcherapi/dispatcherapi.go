@@ -1090,8 +1090,8 @@ const (
 	// MaxMemoryIndex/MaxMemoryFiles bytes.
 	MaxMemoryName = 64
 	// MaxMemoryIndex is the largest made MemoryIndex. Claude Code loads
-	// only about the first 24.4 KB of MEMORY.md (measured with 200 files
-	// in M2's probe), so a longer index hides its last files from the Run.
+	// only about the first 24.4 KB of MEMORY.md (measured with 200 files),
+	// so a longer index hides its last files from the Run.
 	MaxMemoryIndex = 24000
 	// MaxMemorySave is the largest body of the wrapper's save call: each
 	// file at its limit as JSON writes usual text (jsonEscapeUsual), and
