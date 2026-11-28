@@ -11,6 +11,7 @@ class EvidenceFilesControllerTest < ActionDispatch::IntegrationTest
   SHOT = "6f1e3a5c-2b4d-4f6a-8c0e-3d5b7f9a1c4e"
   VIDEO = "9e1f3a5c-2b4d-4f6a-8c0e-3d5b7f9a1c4e"
   OTHER = "1a2b3c4d-2b4d-4f6a-8c0e-3d5b7f9a1c4e"
+  REPORT = "4c2d1e3f-2b4d-4f6a-8c0e-3d5b7f9a1c4e"
 
   setup do
     @organization = create(:organization, slug: "acme")
@@ -164,6 +165,22 @@ class EvidenceFilesControllerTest < ActionDispatch::IntegrationTest
     assert_equal "inline", response.headers["Content-Disposition"]
     assert_equal "bytes", response.headers["Accept-Ranges"]
     assert_equal "84", response.headers["Content-Length"]
+  end
+
+  test "the bytes of a Markdown file are UTF-8 text, with the headers that keep them from running as a page" do
+    text = "# Flow report\n\n✓ passed\n"
+    evidence(REPORT, content_type: "text/markdown", byte_size: text.bytesize)
+    stub_request(:get, content_url(REPORT))
+      .to_return(status: 200, headers: { "Content-Type" => "text/markdown", "Content-Length" => text.bytesize.to_s }, body: text)
+    sign_in_as(@member)
+
+    get evidence_file_bytes_path(org_slug: "acme", id: REPORT)
+
+    assert_response :ok
+    assert_equal "text/markdown; charset=utf-8", response.headers["Content-Type"]
+    assert_equal text, response.body.force_encoding(Encoding::UTF_8)
+    assert_equal "nosniff", response.headers["X-Content-Type-Options"]
+    assert_equal "sandbox", response.headers["Content-Security-Policy"]
   end
 
   test "the browser keeps the bytes, and gets 304 for its ETag without a read from EventStore" do
