@@ -38,7 +38,7 @@ const screens = [
 // Console and Dispatcher URLs), or EventStore's query port.
 const ALONE = [
   'agent-sessions', 'dashboard-sql', 'demo', 'email-settings', 'factory-integration', 'instance-settings',
-  'factory-memory-sync', 'make-organization', 'mcp-oauth', 'mcp-oauth-client', 'palette', 'passkeys', 'runs', 'sign-up-closed',
+  'factory-memory', 'factory-memory-sync', 'make-organization', 'mcp-oauth', 'mcp-oauth-client', 'palette', 'passkeys', 'runs', 'sign-up-closed',
   'trace-retention', 'ui-pass',
   // Its second test cuts EventStore's query port, and runs only with the port's switch.
   ...(process.env.E2E_QUERY_PORT_SWITCH ? ['monitor-status'] : []),
