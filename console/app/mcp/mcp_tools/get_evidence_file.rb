@@ -7,8 +7,6 @@ module McpTools
   # cuts an answer past 25,000 tokens.
   class GetEvidenceFile < Base
     TEXT_CHARS = 40_000
-    # The largest Markdown file that EventStore keeps.
-    MOST_TEXT_BYTES = 1 << 20
 
     description <<~TEXT.squish
       Reads one Evidence file of an Organization, and links to its page. evidence_file has id, caption, content_type,
@@ -28,7 +26,7 @@ module McpTools
     def run
       file = organization.evidence_files.find(arguments[:id].to_s.strip.downcase)
       answer = { evidence_file: file.listed }
-      answer.merge!(text_page(text_of(file))) if file.content_type == "text/markdown" && !file.deleted?
+      answer.merge!(text_page(text_of(file))) if file.markdown? && !file.deleted?
       json(answer.as_json, link: links.evidence_file(organization, file.id))
     end
 
@@ -42,6 +40,7 @@ module McpTools
 
     # The file's bytes from EventStore, as the bytes route reads them, as
     # UTF-8 text: EventStore keeps a Markdown file only when it is UTF-8.
+    # The read stops past the file's byte_size, which EventStore wrote.
     def text_of(file)
       body = +""
       EventStore.evidence_content(id: file.id) do |answer|
@@ -49,7 +48,7 @@ module McpTools
 
         answer.read_body do |chunk|
           body << chunk
-          raise EventStore::Unavailable, "Evidence file #{file.id} has more than #{MOST_TEXT_BYTES} bytes" if body.bytesize > MOST_TEXT_BYTES
+          raise EventStore::Unavailable, "Evidence file #{file.id} has more than its #{file.byte_size} bytes" if body.bytesize > file.byte_size
         end
       end
       body.force_encoding(Encoding::UTF_8).scrub

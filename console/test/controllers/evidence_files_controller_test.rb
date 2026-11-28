@@ -121,7 +121,7 @@ class EvidenceFilesControllerTest < ActionDispatch::IntegrationTest
     stub_request(:post, by_id).to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: { agent_sessions: [] }.to_json)
     sign_in_as(@member)
 
-    view = stub_const(EvidenceFilesView, :LIMIT, 1) { inertia_page(evidence_files_path(org_slug: "acme"), "EvidenceFiles/Index") }
+    view = stub_const(EvidenceFilesView, :MOST_SESSIONS, 1) { inertia_page(evidence_files_path(org_slug: "acme"), "EvidenceFiles/Index") }
 
     assert_equal [ LATER ], view["groups"].map { |group| group["session_id"] }
     assert view["more"]
@@ -132,7 +132,7 @@ class EvidenceFilesControllerTest < ActionDispatch::IntegrationTest
     evidence(LATER_SHOT, session: LATER, created_at: Time.utc(2026, 11, 26, 11, 30, 0))
     sign_in_as(@member)
 
-    view = stub_const(EvidenceFilesView, :LIMIT, 2) { inertia_page(evidence_files_path(org_slug: "acme"), "EvidenceFiles/Index") }
+    view = stub_const(EvidenceFilesView, :MOST_SESSIONS, 2) { inertia_page(evidence_files_path(org_slug: "acme"), "EvidenceFiles/Index") }
 
     assert_equal [ LATER, SESSION ], view["groups"].map { |group| group["session_id"] }
     assert_not view["more"]

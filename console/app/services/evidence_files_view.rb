@@ -2,22 +2,23 @@
 
 # The Evidence files of an Organization by Agent session, as a member sees
 # them on the Evidence files page: the limit Agent sessions with the
-# newest uploads (LIMIT on the page, fewer for list_evidence_files),
-# newest first, each with all its files in upload order, its facts from
-# EventStore and its Review record. A session's facts are
-# nil when EventStore cannot answer, or has not stored the session yet.
+# newest uploads (at most MOST_SESSIONS), newest first, each with all its
+# files in upload order, its facts from EventStore and its Review record.
+# A session's facts are nil when EventStore cannot answer, or has not
+# stored the session yet. review_records_known is false when EventStore
+# cannot give the Review records: then a nil review_record says nothing.
 class EvidenceFilesView
   include EventStoreView
 
-  LIMIT = 100
+  MOST_SESSIONS = 100
 
-  def initialize(organization:, limit: LIMIT)
+  def initialize(organization:, limit: MOST_SESSIONS)
     @organization = organization
     @limit = limit
   end
 
   def to_h
-    { groups: groups, more: newest_uploads.size > limit, event_store: event_store }
+    { groups: groups, more: newest_uploads.size > limit, review_records_known: !records.nil?, event_store: event_store }
   end
 
   private
@@ -26,10 +27,15 @@ class EvidenceFilesView
 
   def groups
     files = EvidenceFile.of_sessions(organization, session_ids).group_by { |file| file[:agent_session_id] }
-    records = ReviewRecordsView.of_sessions(organization: organization, session_ids: session_ids) || {}
     shown_newest_uploads.map do |id, newest_at|
-      { session_id: id, session: sessions[id], review_record: records[id], newest_at: newest_at, files: files.fetch(id, []) }
+      { session_id: id, session: sessions[id], review_record: records&.dig(id), newest_at: newest_at, files: files.fetch(id, []) }
     end
+  end
+
+  def records
+    return @records if defined?(@records)
+
+    @records = ReviewRecordsView.of_sessions(organization: organization, session_ids: session_ids)
   end
 
   # [session id, the time of its newest upload] pairs, the newest upload

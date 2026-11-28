@@ -66,8 +66,30 @@ class McpEvidenceFileToolsTest < ActiveSupport::TestCase
     assert_nil first["review_record"]
     assert_equal "http://console.test/acme/agent_sessions/#{LATER}", later["link"]
     assert_equal false, got.json["more"]
+    assert_equal true, got.json["review_records_known"]
     assert_equal({ "available" => true }, got.json["event_store"])
     assert_equal "http://console.test/acme/evidence", got.link
+  end
+
+  test "when EventStore cannot give the Review records, list_evidence_files says that a null review_record says nothing" do
+    stub_sessions(sessions: [])
+    stub_request(:post, "#{EventStore.base_url}/api/#{@agent.id}/review-records/sessions").to_return(status: 500, body: "{}")
+
+    got = call_tool(:list_evidence_files, user: @member)
+
+    assert_not got.error?
+    assert_equal false, got.json["review_records_known"]
+    assert_equal [ nil, nil ], got.json["agent_sessions"].pluck("review_record")
+  end
+
+  test "list_evidence_files lists 20 Agent sessions when no limit is given" do
+    stub_sessions(sessions: [])
+    21.times { |n| evidence(format("%08x-0000-4000-8000-000000000000", n), session: format("%08x-1111-4000-8000-000000000000", n)) }
+
+    got = call_tool(:list_evidence_files, user: @member)
+
+    assert_equal McpTools::ListEvidenceFiles::DEFAULT_LIMIT, got.json["agent_sessions"].size
+    assert got.json["more"]
   end
 
   test "list_evidence_files takes a limit of Agent sessions, says that there are more, and refuses a limit out of its range" do
@@ -125,6 +147,7 @@ class McpEvidenceFileToolsTest < ActiveSupport::TestCase
 
   test "get_evidence_file gives a long text in pages" do
     text = "é" * (McpTools::GetEvidenceFile::TEXT_CHARS + 5)
+    EvidenceFile.where(id: REPORT).update_all(byte_size: text.bytesize)
     stub_content(REPORT, text)
 
     first = call_tool(:get_evidence_file, user: @member, id: REPORT).json
@@ -133,6 +156,17 @@ class McpEvidenceFileToolsTest < ActiveSupport::TestCase
     assert_equal [ McpTools::GetEvidenceFile::TEXT_CHARS, text.size, McpTools::GetEvidenceFile::TEXT_CHARS ],
       [ first["text"].size, first["text_chars"], first["next_text_from"] ]
     assert_equal [ "é" * 5, nil ], last.values_at("text", "next_text_from")
+    past = call_tool(:get_evidence_file, user: @member, id: REPORT, text_from: text.size + 10).json
+    assert_equal [ "", text.size, nil ], past.values_at("text", "text_chars", "next_text_from")
+  end
+
+  test "get_evidence_file stops a read that gives more bytes than the file has" do
+    stub_content(REPORT, "a" * 31)
+
+    got = call_tool(:get_evidence_file, user: @member, id: REPORT)
+
+    assert got.error?
+    assert_equal "EventStore is unavailable. Try again shortly.", got.text
   end
 
   test "get_evidence_file answers an image's facts and link only, and does not read its bytes" do

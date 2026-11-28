@@ -24,6 +24,10 @@ class EvidenceFile < ApplicationRecord
     deleted_at.present?
   end
 
+  def markdown?
+    content_type == "text/markdown"
+  end
+
   def listed
     {
       id: id, caption: caption, content_type: content_type, byte_size: byte_size, agent_session_id: agent_session_id,

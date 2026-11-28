@@ -13,16 +13,16 @@ module McpTools
       prove their PRs, by Agent session, as the Evidence files page shows them. The Agent session with the newest upload
       comes first, at most limit Agent sessions, each with all its files in upload order, the oldest first. Each Agent
       session has session_id, session (its title, person or Run, repository and folder; null when EventStore cannot give
-      them), review_record (id, pr and round of its Review record; null when it has none), newest_at (the time of its
+      them), review_record (id, pr and round of its Review record; null when it has none, or when review_records_known is false), newest_at (the time of its
       newest upload), link (its Agent session page) and files. Each file has id, caption, content_type (image/png,
       image/jpeg, image/webp, image/gif, video/mp4, video/webm or text/markdown), byte_size, uploaded_by, created_at (the
       upload time), deleted_at (the time Evidence Retention deleted it; null when it is not deleted) and link (its page).
-      more is true when the limit left some Agent sessions out. event_store says whether EventStore gave the facts of the
+      more is true when the limit left some Agent sessions out. review_records_known is false when EventStore cannot give the Review records. event_store says whether EventStore gave the facts of the
       Agent sessions, and if not, why. get_evidence_file reads one file, with the text of a Markdown file.
     TEXT
     read_only!
     takes_organization
-    argument :limit, { type: "integer", minimum: 1, maximum: EvidenceFilesView::LIMIT,
+    argument :limit, { type: "integer", minimum: 1, maximum: EvidenceFilesView::MOST_SESSIONS,
                        description: "The most Agent sessions in the answer, #{DEFAULT_LIMIT} when left out." }
 
     def run
@@ -31,16 +31,16 @@ module McpTools
         files = group[:files].map { |file| file.except(:agent_session_id).merge(link: links.evidence_file(organization, file[:id])) }
         group.merge(link: links.agent_session(organization, group[:session_id]), files: files)
       end
-      json({ agent_sessions: sessions, more: view[:more], event_store: view[:event_store] }.as_json, link: links.evidence_files(organization))
+      json({ agent_sessions: sessions, more: view[:more], review_records_known: view[:review_records_known], event_store: view[:event_store] }.as_json, link: links.evidence_files(organization))
     end
 
     private
 
     def limit
       given = arguments[:limit] || DEFAULT_LIMIT
-      return given if given.is_a?(Integer) && given.between?(1, EvidenceFilesView::LIMIT)
+      return given if given.is_a?(Integer) && given.between?(1, EvidenceFilesView::MOST_SESSIONS)
 
-      raise ToolError, "limit must be a whole number from 1 to #{EvidenceFilesView::LIMIT}."
+      raise ToolError, "limit must be a whole number from 1 to #{EvidenceFilesView::MOST_SESSIONS}."
     end
   end
 end
