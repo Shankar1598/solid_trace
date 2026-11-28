@@ -1085,7 +1085,14 @@ type Schedules struct {
 const (
 	MaxMemoryFiles    = 200
 	MaxMemoryFileSize = 64 << 10
-	MaxMemoryName     = 255
+	// MaxMemoryName is short, so that each file's line of the made
+	// MemoryIndex has its full link and some of its description in
+	// MaxMemoryIndex/MaxMemoryFiles bytes.
+	MaxMemoryName = 64
+	// MaxMemoryIndex is the largest made MemoryIndex. Claude Code loads
+	// only about the first 24.4 KB of MEMORY.md (measured with 200 files
+	// in M2's probe), so a longer index hides its last files from the Run.
+	MaxMemoryIndex = 24000
 	// MaxMemorySave is the largest body of the wrapper's save call: each
 	// file at its limit with JSON escapes, and the deletes. The wrapper
 	// sends a larger save in more calls.

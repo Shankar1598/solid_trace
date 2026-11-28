@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/solidtrace/cli/dispatcherapi"
 )
@@ -217,7 +218,10 @@ func frontmatter(text string) (map[string]string, string) {
 }
 
 // memoryIndex makes MEMORY.md from the current files of one Project, in
-// name order: one line for each file.
+// name order: one line for each file. Each line has at most
+// memoryLineSize bytes, so the index stays in MaxMemoryIndex. The link is
+// never cut. The title gets at most half of the bytes that the link
+// leaves, and the description gets the rest.
 func memoryIndex(files []dispatcherapi.MemoryFile) string {
 	var b strings.Builder
 	for _, f := range files {
@@ -226,13 +230,31 @@ func memoryIndex(files []dispatcherapi.MemoryFile) string {
 		if strings.Contains(link, " ") {
 			link = "<" + link + ">"
 		}
+		room := memoryLineSize - len("- []() — \n") - len(link)
+		title = cutText(title, room/2)
 		b.WriteString("- [" + title + "](" + link + ")")
 		if description != "" {
-			b.WriteString(" — " + description)
+			b.WriteString(" — " + cutText(description, room-len(title)))
 		}
 		b.WriteString("\n")
 	}
 	return b.String()
+}
+
+// memoryLineSize is the most bytes of one line of the made MEMORY.md.
+const memoryLineSize = dispatcherapi.MaxMemoryIndex / dispatcherapi.MaxMemoryFiles
+
+// cutText gives the start of s in at most size bytes, at a rune boundary.
+// A cut text ends in "…".
+func cutText(s string, size int) string {
+	if len(s) <= size {
+		return s
+	}
+	size -= len("…")
+	for size > 0 && !utf8.RuneStart(s[size]) {
+		size--
+	}
+	return s[:max(size, 0)] + "…"
 }
 
 // memoryExecution refuses a memory call of an Execution that ended, or of

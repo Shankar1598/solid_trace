@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/solidtrace/cli/dispatcherapi"
 	"github.com/solidtrace/factory/internal/recorder"
@@ -287,7 +288,8 @@ func TestEachLimitIsRefusedWithItsReasonAndTheOtherChangesAreSaved(t *testing.T)
 		{change("a/b.md", 0, "x"), "one plain file name"},
 		{change("../b.md", 0, "x"), "one plain file name"},
 		{change(".hidden.md", 0, "x"), "one plain file name"},
-		{change(strings.Repeat("a", 253)+".md", 0, "x"), "at most 255 bytes"},
+		{change(strings.Repeat("a", dispatcherapi.MaxMemoryName-2)+".md", 0, "x"),
+			fmt.Sprintf("at most %d bytes", dispatcherapi.MaxMemoryName)},
 		{change("big.md", 0, strings.Repeat("x", 64<<10+1)), "more than the limit of 65536"},
 		{change("db.md", 3, "x"), "not a version of the file"},
 		{dispatcherapi.MemoryChange{Name: "gone.md", Delete: true}, "has no file gone.md"},
@@ -361,6 +363,42 @@ func TestMemoryMdIsMadeFromTheFrontmatterOrTheFirstLine(t *testing.T) {
 		"- [empty.md](empty.md)\n"
 	if got := memoryIndex(files); got != want {
 		t.Errorf("MEMORY.md is\n%s\nwant\n%s", got, want)
+	}
+}
+
+// Claude Code loads only the start of a long MEMORY.md. At the limits,
+// with long names, titles and descriptions, the made index stays in
+// MaxMemoryIndex, and each line keeps its full link.
+func TestMemoryMdAtTheLimitsStaysInWhatClaudeCodeLoads(t *testing.T) {
+	var files []dispatcherapi.MemoryFile
+	for i := range dispatcherapi.MaxMemoryFiles {
+		// A space makes the link <name>, 2 bytes more.
+		name := fmt.Sprintf("%03d ", i) + strings.Repeat("n", dispatcherapi.MaxMemoryName-len("000 .md")) + ".md"
+		files = append(files, dispatcherapi.MemoryFile{Name: name, Text: "---\nname: " + strings.Repeat("Tïtle ", 40) +
+			"\ndescription: " + strings.Repeat("Run make dbz é ", 40) + "\n---\nBody\n"})
+	}
+
+	index := memoryIndex(files)
+
+	if len(index) > dispatcherapi.MaxMemoryIndex {
+		t.Errorf("MEMORY.md has %d bytes, more than %d", len(index), dispatcherapi.MaxMemoryIndex)
+	}
+	lines := strings.Split(strings.TrimSuffix(index, "\n"), "\n")
+	if len(lines) != dispatcherapi.MaxMemoryFiles {
+		t.Fatalf("MEMORY.md has %d lines, want %d", len(lines), dispatcherapi.MaxMemoryFiles)
+	}
+	for i, line := range lines {
+		title, rest, _ := strings.Cut(strings.TrimPrefix(line, "- ["), "](<"+files[i].Name+">) — ")
+		if !utf8.ValidString(line) || !strings.HasPrefix(title, "Tïtle") || !strings.HasSuffix(title, "…") ||
+			!strings.HasPrefix(rest, "Run make dbz") || !strings.HasSuffix(rest, "…") {
+			t.Fatalf("line %d is %q: want the cut title, the full link and the cut description", i, line)
+		}
+	}
+	// A short name leaves more of the line to the description.
+	short := memoryIndex([]dispatcherapi.MemoryFile{{Name: "db.md", Text: "---\nname: db\ndescription: " +
+		strings.Repeat("x", 200) + "\n---\n"}})
+	if want := "- [db](db.md) — " + strings.Repeat("x", 120-len("- [db](db.md) — \n")-len("…")) + "…\n"; short != want {
+		t.Errorf("the line of db.md is %q, want %q", short, want)
 	}
 }
 
