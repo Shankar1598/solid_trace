@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { evidenceDeletedText, evidenceFileOfLink, evidenceTitle, evidenceBytesPath, evidencePath, isPlainClick, readSpeed, saveSpeed, type EvidenceFile } from './evidenceFiles'
+import { evidenceDeletedText, evidenceFileOfLink, evidenceTitle, evidenceBytesPath, evidencePath, isPlainClick, isText, isVideo, readSpeed, saveSpeed, type EvidenceFile } from './evidenceFiles'
 import type { StorageLike } from './recentQueries'
 
 function memoryStorage(): StorageLike {
@@ -59,6 +59,16 @@ describe('an Evidence file', () => {
     expect(evidenceTitle(file('video/webm', 'Checkout'))).toBe('Video: Checkout')
     expect(evidenceTitle(file('image/png'))).toBe('Screenshot')
     expect(evidenceTitle(file('video/webm'))).toBe('Video')
+    expect(evidenceTitle(file('text/markdown', 'Flow report'))).toBe('Text: Flow report')
+    expect(evidenceTitle(file('text/markdown; charset=utf-8'))).toBe('Text')
+  })
+
+  it('is text for each text type, and only for those', () => {
+    expect(isText(file('text/markdown'))).toBe(true)
+    expect(isText(file('text/markdown; charset=utf-8'))).toBe(true)
+    expect(isText(file('text/plain'))).toBe(true)
+    for (const type of ['image/png', 'video/webm', 'application/json', 'image/svg+xml']) expect(isText(file(type))).toBe(false)
+    expect(isVideo(file('text/markdown'))).toBe(false)
   })
 })
 

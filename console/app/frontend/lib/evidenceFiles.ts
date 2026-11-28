@@ -1,4 +1,5 @@
 import type { StorageLike } from './recentQueries'
+import type { SessionReviewRecord } from './reviewRecords'
 
 export interface EvidenceFile {
   id: string
@@ -11,14 +12,43 @@ export interface EvidenceFile {
   deleted_at: string | null
 }
 
+/** The facts of an Agent session that EventStore gives, for the header of its group. */
+export interface EvidenceSession {
+  title: string | null
+  /** The person, or the Run, as the Agent sessions list names it. */
+  who: string
+  repository: string | null
+  folder: string | null
+}
+
+/** One Agent session of the Evidence files page, with its files. */
+export interface EvidenceSessionGroup {
+  session_id: string
+  /** Null when EventStore cannot answer, or has not stored the session yet. */
+  session: EvidenceSession | null
+  review_record: SessionReviewRecord | null
+  newest_at: string
+  /** In upload order, the oldest first. */
+  files: EvidenceFile[]
+}
+
+export interface EvidenceFilesProps {
+  groups: EvidenceSessionGroup[]
+  more: boolean
+  event_store: { available: boolean; error?: string }
+}
+
 export const evidencePath = (slug: string, id: string) => `/${slug}/evidence/${id}`
 
 export const evidenceBytesPath = (slug: string, id: string) => `${evidencePath(slug, id)}/file`
 
 export const isVideo = (file: EvidenceFile) => file.content_type.startsWith('video/')
 
+/** A Markdown file: EventStore keeps a text body as text/markdown. */
+export const isText = (file: EvidenceFile) => file.content_type.startsWith('text/')
+
 export function evidenceTitle(file: EvidenceFile): string {
-  const kind = isVideo(file) ? 'Video' : 'Screenshot'
+  const kind = isVideo(file) ? 'Video' : isText(file) ? 'Text' : 'Screenshot'
   return file.caption ? `${kind}: ${file.caption}` : kind
 }
 

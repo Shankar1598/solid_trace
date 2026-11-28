@@ -2,10 +2,11 @@ import { Link, usePage } from '@inertiajs/react'
 import { ChevronLeft, ChevronRight, ImageOff } from 'lucide-react'
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { Button, buttonVariants } from '@/components/ui/button'
+import { Markdown } from '@/components/Markdown'
 import { Card, CardContent } from '@/components/ui/card'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Segmented } from '@/components/ui/segmented'
-import { evidenceBytesPath, evidenceDeletedText, evidencePath, evidenceTitle, isVideo, readSpeed, saveSpeed, SPEEDS, type EvidenceFile, type Speed } from '@/lib/evidenceFiles'
+import { evidenceBytesPath, evidenceDeletedText, evidencePath, evidenceTitle, isText, isVideo, readSpeed, saveSpeed, SPEEDS, type EvidenceFile, type Speed } from '@/lib/evidenceFiles'
 import { browserStorage } from '@/lib/recentQueries'
 import { cn } from '@/lib/utils'
 import type { SharedProps } from '@/types'
@@ -33,6 +34,36 @@ export function EvidencePlayer({ src, title, className }: { src: string; title: 
   )
 }
 
+/**
+ * The text of a Markdown Evidence file, read from its bytes path, shown as
+ * the PR body shows Markdown, in a panel of at most 72 characters a line.
+ */
+export function EvidenceText({ src, className }: { src: string; className?: string }) {
+  const [read, setRead] = useState<{ text: string } | 'loading' | 'failed'>('loading')
+  useEffect(() => {
+    const abort = new AbortController()
+    setRead('loading')
+    fetch(src, { signal: abort.signal, credentials: 'same-origin' })
+      .then(answer => {
+        if (!answer.ok) throw new Error(`${answer.status}`)
+        return answer.text()
+      })
+      .then(text => setRead({ text }))
+      .catch(() => {
+        if (!abort.signal.aborted) setRead('failed')
+      })
+    return () => abort.abort()
+  }, [src])
+  if (read === 'loading') return <p className="text-sm text-muted-foreground" data-evidence-text="loading">Loading the text.</p>
+  if (read === 'failed') return <p className="text-sm text-destructive" data-evidence-text="error">Console cannot read the text of this file. Try again shortly.</p>
+  return (
+    // The panel scrolls with the keys too, so it takes the focus.
+    <div tabIndex={0} className={cn('w-full max-w-[72ch] border p-4 focus-visible:outline-2 focus-visible:outline-ring', className)} data-evidence="text">
+      <Markdown text={read.text} className="text-sm" />
+    </div>
+  )
+}
+
 /** The notice of an Evidence file that Evidence Retention deleted. */
 export function EvidenceDeletedNotice({ createdAt, deletedAt }: { createdAt: string; deletedAt: string }) {
   return (
@@ -47,8 +78,9 @@ export function EvidenceDeletedNotice({ createdAt, deletedAt }: { createdAt: str
 
 /**
  * The popup of one Evidence file of `files`, the one whose id is `openId`:
- * the image fit to the window, the video with its speed control, or the
- * notice of a deleted file; its whole caption; and the previous and the
+ * the image fit to the window, the video with its speed control, the text
+ * of a Markdown file, which scrolls in its panel, or the notice of a
+ * deleted file; its whole caption; and the previous and the
  * next file (the buttons, or ← and →). Esc closes it. "Open page" opens the
  * file's own page.
  */
@@ -92,7 +124,9 @@ export function EvidenceViewer({ files, openId, onOpenChange }: {
               ? <EvidenceDeletedNotice createdAt={file.created_at} deletedAt={file.deleted_at} />
               : isVideo(file)
                 ? <EvidencePlayer key={file.id} src={evidenceBytesPath(slug, file.id)} title={evidenceTitle(file)} className="max-h-[calc(100dvh-14rem)]" />
-                : <img key={file.id} src={evidenceBytesPath(slug, file.id)} alt={evidenceTitle(file)} className="max-h-[calc(100dvh-12rem)] max-w-full border object-contain" data-evidence="image" />}
+                : isText(file)
+                  ? <EvidenceText key={file.id} src={evidenceBytesPath(slug, file.id)} className="max-h-[calc(100dvh-12rem)] overflow-y-auto" />
+                  : <img key={file.id} src={evidenceBytesPath(slug, file.id)} alt={evidenceTitle(file)} className="max-h-[calc(100dvh-12rem)] max-w-full border object-contain" data-evidence="image" />}
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2">
             {/* A button at the end stays focusable, so the focus stays in the popup for the arrows. */}
