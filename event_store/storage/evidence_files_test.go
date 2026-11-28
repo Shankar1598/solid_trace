@@ -20,7 +20,7 @@ import (
 	"github.com/solidtrace/event_store/pkg/logger"
 )
 
-func TestTheTypeOfAnEvidenceFileIsFoundFromItsFirstBytes(t *testing.T) {
+func TestTheTypeOfAnEvidenceFileIsFoundFromItsBytes(t *testing.T) {
 	for _, c := range []struct {
 		name, head, want string
 	}{
@@ -38,9 +38,14 @@ func TestTheTypeOfAnEvidenceFileIsFoundFromItsFirstBytes(t *testing.T) {
 		{"QuickTime", "\x00\x00\x00\x14ftypqt  \x00\x00\x02\x00qt  ", ""},
 		{"an ftyp box longer than the bytes", "\x00\x00\x01\x00ftypisom", ""},
 		{"a RIFF that is not WebP", "RIFF\x24\x00\x00\x00WAVEfmt ", ""},
-		{"SVG", `<svg xmlns="http://www.w3.org/2000/svg">`, ""},
-		{"HTML", "<!doctype html>", ""},
-		{"PDF", "%PDF-1.7", ""},
+		{"Markdown", "# Flow report\n\n- 3 passed, 0 failed: ✓\n", "text/markdown"},
+		{"a CLI transcript", "$ go test ./...\nok  \tgithub.com/solidtrace/cli\t0.4s\n", "text/markdown"},
+		{"SVG, which is text: kept as Markdown, never served as SVG", `<svg xmlns="http://www.w3.org/2000/svg">`, "text/markdown"},
+		{"HTML, which is text: kept as Markdown, never served as HTML", "<!doctype html>", "text/markdown"},
+		{"a GIF whose bytes are also valid UTF-8", "GIF89a;", "image/gif"},
+		{"binary that is not UTF-8", "%PDF-1.7\n\xe2\xe3\xcf\xd3", ""},
+		{"text with a NUL byte", "# Report\x00\n", ""},
+		{"UTF-16 text, which has NUL bytes", "\xff\xfe#\x00 \x00R\x00", ""},
 		{"empty", "", ""},
 	} {
 		var got string

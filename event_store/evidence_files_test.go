@@ -143,20 +143,39 @@ func TestEvidenceFileUpload(t *testing.T) {
 		}
 	})
 
+	t.Run("a Markdown file is stored as text/markdown and read back as it was, and an HTML file is kept as Markdown", func(t *testing.T) {
+		for _, text := range []string{
+			"# Flow report\n\n| Flow | Result |\n|---|---|\n| evidence-files | ✓ passed |\n",
+			"<!doctype html><script>alert(1)</script>",
+		} {
+			answer := uploadEvidence(t, env, o.secret, laptopSession, "Flow report", []byte(text), nil)
+			expectStatus(t, answer, 201)
+			if answer.body["content_type"] != "text/markdown" || answer.body["byte_size"] != float64(len(text)) {
+				t.Fatalf("Expected text/markdown of %d bytes, got %s", len(text), answer.raw)
+			}
+			resp, body := readEvidence(t, env, "/evidence/"+answer.body["id"].(string)+"/content", nil)
+			if resp.StatusCode != 200 || resp.Header.Get("Content-Type") != "text/markdown" || string(body) != text {
+				t.Errorf("Expected 200 with the text as text/markdown, got %d of %q: %q", resp.StatusCode, resp.Header.Get("Content-Type"), body)
+			}
+		}
+	})
+
 	t.Run("a file that is not one of the types is refused with 415, whatever its Content-Type says", func(t *testing.T) {
 		for name, c := range map[string]struct {
-			body    string
+			body    []byte
 			headers map[string]string
 		}{
-			"SVG":                      {`<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>`, nil},
-			"HTML":                     {"<!doctype html><script>alert(1)</script>", nil},
-			"HTML sent as a PNG":       {"<html><body>shot.png</body></html>", map[string]string{"Content-Type": "image/png"}},
-			"Matroska":                 {"\x1a\x45\xdf\xa3\x9f\x42\x86\x81\x01\x42\x82\x88matroska", nil},
-			"HEIC":                     {"\x00\x00\x00\x18ftypheic\x00\x00\x00\x00mif1heic", nil},
-			"a PNG with gzip encoding": {pngBytes, map[string]string{"Content-Encoding": "gzip"}},
+			"binary that is not UTF-8":    {evidenceOf("%PDF-1.7\n", 500), nil},
+			"binary sent as a PNG":        {evidenceOf("%PDF-1.7\n", 500), map[string]string{"Content-Type": "image/png"}},
+			"text with a NUL byte":        {[]byte("# Report\n\x00\n"), nil},
+			"Matroska":                    {evidenceOf("\x1a\x45\xdf\xa3\x9f\x42\x86\x81\x01\x42\x82\x88matroska", 500), nil},
+			"HEIC":                        {evidenceOf("\x00\x00\x00\x18ftypheic\x00\x00\x00\x00mif1heic", 500), nil},
+			"a PNG with gzip encoding":    {evidenceOf(pngBytes, 500), map[string]string{"Content-Encoding": "gzip"}},
+			"Markdown with gzip encoding": {[]byte("# Report\n"), map[string]string{"Content-Encoding": "gzip"}},
 		} {
-			if answer := uploadEvidence(t, env, o.secret, laptopSession, "", evidenceOf(c.body, 500), c.headers); answer.status != 415 {
-				t.Errorf("%s: expected 415, got %d: %s", name, answer.status, answer.raw)
+			answer := uploadEvidence(t, env, o.secret, laptopSession, "", c.body, c.headers)
+			if answer.status != 415 || !strings.Contains(answer.raw, "or a Markdown text file in UTF-8") {
+				t.Errorf("%s: expected 415 that names Markdown, got %d: %s", name, answer.status, answer.raw)
 			}
 		}
 	})
@@ -165,6 +184,15 @@ func TestEvidenceFileUpload(t *testing.T) {
 		expectStatus(t, uploadEvidence(t, env, o.secret, laptopSession, "", evidenceOf(pngBytes, storage.MaxEvidenceFileBytes), nil), 201)
 		expectStatus(t, uploadEvidence(t, env, o.secret, laptopSession, "", evidenceOf(pngBytes, storage.MaxEvidenceFileBytes+1), nil), 413)
 		expectStatus(t, uploadEvidence(t, env, o.secret, laptopSession, "", nil, nil), 400)
+	})
+
+	t.Run("a Markdown file of 1 MiB is stored, and one byte more is refused with 413", func(t *testing.T) {
+		text := func(size int) []byte { return []byte("# Report\n" + strings.Repeat("a", size-len("# Report\n"))) }
+		expectStatus(t, uploadEvidence(t, env, o.secret, laptopSession, "", text(1<<20), nil), 201)
+		answer := uploadEvidence(t, env, o.secret, laptopSession, "", text(1<<20+1), nil)
+		if want := "A Markdown Evidence file is at most 1 MiB; this one has 1048577 bytes."; answer.status != 413 || answer.body["error"] != want {
+			t.Errorf("Expected 413 %q, got %d: %s", want, answer.status, answer.raw)
+		}
 	})
 
 	t.Run("the same file again to the same Agent session answers 200 with the same row, and stores nothing", func(t *testing.T) {
