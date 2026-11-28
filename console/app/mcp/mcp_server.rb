@@ -85,7 +85,8 @@ module McpServer
 
   # The instructions' line for the tools that exist only while the Factory is on.
   FACTORY_INSTRUCTIONS = <<~TEXT
-    list_memories lists the Factory memory that the Runs of each Project keep, get_memory reads one file with its history, and create_memory, update_memory and delete_memory change it as you do on the Factory memory page.
+    list_memories lists the Factory memory that the Runs of each Project keep, and get_memory reads one file with its history.
+    create_memory, update_memory and delete_memory change the files, as a person does on the Factory memory page.
   TEXT
 
   # A server for one request, with the tools listed now: one that needs SQL

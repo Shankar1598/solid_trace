@@ -4,6 +4,7 @@ module McpTools
   # One Run, as its Run page shows it (RunDetail).
   class GetRun < Base
     include RunTool
+    include MemoryTool
 
     description <<~TEXT.squish
       Reads one Run of an Organization from its run events in the Agent Project, and links to its Run page.
@@ -14,9 +15,10 @@ module McpTools
       outcome, summary, question, the checks that the factory's tool ran (command, result pass or fail,
       exit_status, time, output_tail) and the Evidence paths. events lists each run event in order, with its kind,
       state, actor, message and details, its other Attributes, which show the interventions.
-      While the Factory is on, memory lists the versions of the Factory memory that the Run wrote, oldest first
-      (Project, name, version, deleted, hash, writer, written_at, and a link to the file's page), without their text:
-      get_memory reads it. memory is null, with memory_error, when the Dispatcher does not answer.
+      While the Factory is on, memory lists the versions of the Factory memory that the Run wrote, oldest first.
+      Each version has its Project, name, version, deleted, hash, writer, written_at, and a link to the version on the page of the file.
+      A version has no text: get_memory reads the text.
+      memory is null, with memory_error, when the Dispatcher does not answer.
       list_runs lists the Runs. No tool starts, messages or stops a Run.
     TEXT
     read_only!
@@ -38,19 +40,16 @@ module McpTools
     private
 
     # The versions of the Factory memory that the Run wrote, from the
-    # Dispatcher, oldest first, each with a link to its file's page. The
-    # Dispatcher not answering does not fail the read of the Run: memory is
-    # then null, with memory_error saying why.
+    # Dispatcher, oldest first, each with a link to its version on its file's
+    # page. The Dispatcher not answering does not fail the read of the Run:
+    # memory is then null, with memory_error saying why.
     def run_memory(id)
-      answer = Dispatcher.new(user: user, organization: organization).request(:get, "/api/v1/runs/#{ERB::Util.url_encode(id)}")
-      versions = Array(answer["memory"]).map do |version|
-        version.merge("link" => links.memory_file(organization, version["project"], version["name"]))
-      end
-      { memory: versions }
-    rescue Dispatcher::Refused, Dispatcher::Unavailable => e
+      answer = dispatcher_call(:get, "/runs/#{ERB::Util.url_encode(id)}")
+      { memory: with_memory_links(answer["memory"], version: true) }
+    rescue Dispatcher::Refused => e
       # A Run that the Dispatcher does not have, such as one from before it kept the Run, wrote no memory.
-      return { memory: [] } if e.is_a?(Dispatcher::Refused) && e.status == 404
-
+      e.status == 404 ? { memory: [] } : { memory: nil, memory_error: e.message }
+    rescue Dispatcher::Unavailable => e
       { memory: nil, memory_error: e.message }
     end
   end

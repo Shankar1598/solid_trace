@@ -80,9 +80,11 @@ module McpTools
       url("/#{organization.slug}/factory_memory#{"?#{search.to_query}" if search.any?}")
     end
 
-    # One Factory memory file's page.
-    def memory_file(organization, project, name)
-      url("/#{organization.slug}/factory_memory/#{ERB::Util.url_encode(project)}/#{ERB::Util.url_encode(name)}")
+    # One Factory memory file's page, opened at one version with version.
+    def memory_file(organization, project, name, version: nil)
+      search = { version: version }.compact
+      url("/#{organization.slug}/factory_memory/#{ERB::Util.url_encode(project)}/#{ERB::Util.url_encode(name)}" \
+          "#{"?#{search.to_query}" if search.any?}")
     end
 
     # The Agent sessions page with a TimeRange, its filters (person,

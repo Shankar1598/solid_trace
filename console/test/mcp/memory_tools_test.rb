@@ -176,11 +176,9 @@ class McpMemoryToolsTest < ActiveSupport::TestCase
     assert_match "did not answer in time", got.text
   end
 
-  test "get_run has the versions that the Run wrote, with a link to each file's page, while the Factory is on" do
+  test "get_run has the versions that the Run wrote, with a link to each version on its file's page, while the Factory is on" do
     agent = create(:project, organization: @acme, name: "Agent sessions", slug: "agent-sessions", agent: true)
-    stub_request(:get, "#{EventStore.base_url}/api/#{agent.id}/runs/r1")
-      .to_return(status: 200, headers: { "Content-Type" => "application/json" },
-                 body: { run: { "id" => "r1", "seq" => 1, "time" => "2026-11-15T11:00:00Z", "kind" => "created", "state" => "done" }, events: [] }.to_json)
+    stub_run(agent, "r1")
     asked = stub_dispatcher(:get, "/runs/r1", body: { id: "r1", memory: [ version("db.md", 1, text: nil), version("db.md", 2, text: nil) ] })
 
     got = call_tool(:get_run, user: @user, run: "r1")
@@ -188,36 +186,44 @@ class McpMemoryToolsTest < ActiveSupport::TestCase
     assert_not got.error?
     assert_requested asked
     assert_equal [ [ "db.md", 1 ], [ "db.md", 2 ] ], got.json["memory"].map { |v| v.values_at("name", "version") }
-    assert_equal "http://console.test/acme/factory_memory/checkout/db.md", got.json["memory"].first["link"]
+    assert_equal [ "http://console.test/acme/factory_memory/checkout/db.md?version=1",
+                   "http://console.test/acme/factory_memory/checkout/db.md?version=2" ], got.json["memory"].map { |v| v["link"] }
     assert_equal "http://console.test/acme/runs/r1", got.link
   end
 
   test "get_run has an empty memory for a Run that wrote none or that the Dispatcher does not have, and null when it does not answer" do
     agent = create(:project, organization: @acme, name: "Agent sessions", slug: "agent-sessions", agent: true)
-    %w[r1 r2 r3].each do |id|
-      stub_request(:get, "#{EventStore.base_url}/api/#{agent.id}/runs/#{id}")
-        .to_return(status: 200, headers: { "Content-Type" => "application/json" },
-                   body: { run: { "id" => id, "seq" => 1, "time" => "2026-11-15T11:00:00Z", "kind" => "created", "state" => "done" }, events: [] }.to_json)
-    end
+    %w[r1 r2 r3 r4].each { |id| stub_run(agent, id) }
     stub_dispatcher(:get, "/runs/r1", body: { id: "r1" })
     stub_dispatcher(:get, "/runs/r2", status: 404, error: "no such Run")
     stub_request(:get, "#{DISPATCHER}/api/v1/runs/r3").to_return(status: 500, body: { error: "boom" }.to_json)
+    stub_request(:get, "#{DISPATCHER}/api/v1/runs/r4").to_timeout
 
-    none, unknown, failed = %w[r1 r2 r3].map { |id| call_tool(:get_run, user: @user, run: id) }
+    none, unknown, failed, silent = %w[r1 r2 r3 r4].map { |id| call_tool(:get_run, user: @user, run: id) }
 
     assert_equal [], none.json["memory"]
     assert_equal [], unknown.json["memory"]
     assert_not failed.error?
     assert_nil failed.json["memory"]
     assert_equal "boom", failed.json["memory_error"]
+    assert_not silent.error?
+    assert_nil silent.json["memory"]
+    assert_match "did not answer in time", silent.json["memory_error"]
+  end
+
+  test "the server instructions name the memory tools only while the Factory is on" do
+    on = McpServer.build(user: @user, request_url: CONSOLE_URL).instructions
+    InstanceSetting.current.update!(dispatcher_url: nil)
+    off = McpServer.build(user: @user, request_url: CONSOLE_URL).instructions
+
+    TOOLS.each { |tool| assert_includes on, tool }
+    TOOLS.each { |tool| assert_not_includes off, tool }
   end
 
   test "get_run has no memory with no Dispatcher URL, and calls no Dispatcher" do
     InstanceSetting.current.update!(dispatcher_url: nil)
     agent = create(:project, organization: @acme, name: "Agent sessions", slug: "agent-sessions", agent: true)
-    stub_request(:get, "#{EventStore.base_url}/api/#{agent.id}/runs/r1")
-      .to_return(status: 200, headers: { "Content-Type" => "application/json" },
-                 body: { run: { "id" => "r1", "seq" => 1, "time" => "2026-11-15T11:00:00Z", "kind" => "created", "state" => "done" }, events: [] }.to_json)
+    stub_run(agent, "r1")
 
     got = call_tool(:get_run, user: @user, run: "r1")
 
@@ -226,6 +232,13 @@ class McpMemoryToolsTest < ActiveSupport::TestCase
   end
 
   private
+
+  # The Agent Project's run events for Run id: one created event, in the state done.
+  def stub_run(agent, id)
+    stub_request(:get, "#{EventStore.base_url}/api/#{agent.id}/runs/#{id}")
+      .to_return(status: 200, headers: { "Content-Type" => "application/json" },
+                 body: { run: { "id" => id, "seq" => 1, "time" => "2026-11-15T11:00:00Z", "kind" => "created", "state" => "done" }, events: [] }.to_json)
+  end
 
   # A stub of the Dispatcher's /api/v1 path. request is the JSON body that it must get.
   def stub_dispatcher(method, path, body: nil, status: 200, error: nil, request: nil)

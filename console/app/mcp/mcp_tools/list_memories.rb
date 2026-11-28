@@ -7,25 +7,24 @@ module McpTools
     include MemoryTool
 
     description <<~TEXT.squish
-      Lists the Factory memory of an Organization: the memory files that the Runs of each Project keep for their later
-      Runs, as the Factory memory page lists them. Each file has its Project, name, description, version, hash,
-      added_at and added_by (the first version after its last delete), changed_at and changed_by, two_writers (true
-      when two writers changed it from different versions, until a person saves it), and a link to its page. A writer
-      is a Run (run_id and execution_id) or a person. The text is not in the list: get_memory reads it, with the
-      history. With project, the answer also has index, the MEMORY.md that the Dispatcher makes from the Project's files.
-      Each Project has at most 200 files. A Project needs Factory settings to have memory.
+      Lists the Factory memory of an Organization. It is the memory files that the Runs of each Project keep for their later Runs. The Factory memory page lists them in the same way.
+      Each file has these fields: Project, name, description, version, hash, added_at, added_by, changed_at, changed_by, two_writers and a link to its page.
+      added_at and added_by tell the first version after the last delete of the file.
+      two_writers is true when two writers changed the file from different versions. It stays true until a person saves the file.
+      A writer is a Run (run_id and execution_id) or a person.
+      The list has no text: get_memory reads the text, with the history.
+      With project, the answer also has index. This is the MEMORY.md that the Dispatcher makes from the files of the Project.
+      A Project has at most 200 files. A Project needs Factory settings to have memory.
     TEXT
     read_only!
+    needs_factory!
     takes_organization
     argument :project, { type: "string", description: "A Project's slug: only its files, and its made MEMORY.md. list_projects lists them." }
 
     def run
       slug = arguments[:project].present? ? project.slug : nil
-      answer = dispatcher(:get, slug ? "/memory?#{{ project: slug }.to_query}" : "/memory")
-      files = Array(answer["files"]).map do |file|
-        file.merge("link" => links.memory_file(organization, file["project"], file["name"]))
-      end
-      json(answer.merge("files" => files), link: links.factory_memory(organization, project: slug))
+      answer = dispatcher_answer(:get, slug ? "/memory?#{{ project: slug }.to_query}" : "/memory")
+      json(answer.merge("files" => with_memory_links(answer["files"])), link: links.factory_memory(organization, project: slug))
     end
   end
 end

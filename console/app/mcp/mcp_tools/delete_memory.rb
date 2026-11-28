@@ -7,17 +7,20 @@ module McpTools
     include MemoryTool
 
     description <<~TEXT.squish
-      Deletes a file of a Project's Factory memory, as you. It applies at once: no later Execution gets the file. The
-      delete is a version of the file, so the history keeps the file and its text (get_memory reads it), and
-      create_memory can add the name again. The answer is the file's history, with current null. It is refused when
-      the file is not current.
+      Deletes a file of a Project's Factory memory. The owner of the token is the writer.
+      The delete applies at once: no later Execution gets the file.
+      The delete is a version of the file, so the history keeps the file and its text. get_memory reads them.
+      create_memory can add the name again.
+      The answer is the history of the file, with current null.
+      The tool refuses a file that is not current.
     TEXT
     destructive!
+    needs_factory!
     takes_project
     argument :name, MemoryTool::NAME, required: true
 
     def run
-      memory_answer(dispatcher(:delete, memory_path(file_name)))
+      memory_answer(dispatcher_answer(:delete, memory_path(file_name)))
     end
   end
 end
