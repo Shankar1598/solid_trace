@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, wri
 import { join, relative, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { ADMIN, ORG, PROJECT } from './data'
+import { consoleDir, INGEST_URL, rails } from './rails'
 import { newContext } from './video'
 
 // The factory's Seam 5 flows (runs.spec.ts, factory-integration.spec.ts):
@@ -13,14 +14,6 @@ import { newContext } from './video'
 // Runner, the Harness, the Forge and the Tracker), starts it, and gives the
 // flow the real `solidtrace` CLI, signed in with the device flow, and the
 // flow stack's control API.
-
-export const INGEST_URL = process.env.E2E_INGEST_URL ?? 'http://localhost:4000'
-export const consoleDir = resolve(__dirname, '../..')
-
-/** Runs Ruby in the dev Console and answers what it prints. */
-export const rails = (code: string) => execFileSync('mise', ['exec', '--', 'bin/rails', 'runner', code], {
-  cwd: consoleDir, stdio: 'pipe', timeout: 120_000,
-}).toString().trim()
 
 /** The flow stack: its Dispatcher's URL, its control API and the fake Forge's token. */
 export type Stack = { dispatcher_url: string; control_url: string; forge_token: string }

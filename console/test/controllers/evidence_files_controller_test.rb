@@ -57,8 +57,9 @@ class EvidenceFilesControllerTest < ActionDispatch::IntegrationTest
 
   test "a member sees the Evidence files by Agent session: the newest upload first, and the files of each in upload order" do
     project = AgentSessionsSettings.turn_on(organization: @organization, user: @admin, entries: [ "github.com/acme/shop" ], confirmed: "1").project
-    evidence(REPORT, session: LATER, content_type: "text/markdown", caption: "Flow report", created_at: Time.utc(2026, 11, 26, 9, 0, 0))
+    # The newer file goes in first, so the rows are not stored in upload order.
     evidence(LATER_SHOT, session: LATER, created_at: Time.utc(2026, 11, 26, 11, 30, 0))
+    evidence(REPORT, session: LATER, content_type: "text/markdown", caption: "Flow report", created_at: Time.utc(2026, 11, 26, 9, 0, 0))
     facts = stub_request(:post, "#{EventStore.base_url}/api/#{project.id}/agent-sessions/by-id")
       .with(body: { session_ids: [ LATER, SESSION ] }.to_json)
       .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: { agent_sessions: [
@@ -80,8 +81,10 @@ class EvidenceFilesControllerTest < ActionDispatch::IntegrationTest
     assert_equal [ SHOT, VIDEO ], first["files"].map { |file| file["id"] }
     assert_equal [ "Flow report", "text/markdown", "Ada" ], later["files"].first.values_at("caption", "content_type", "uploaded_by")
     assert_equal "2026-11-26T11:30:00.000Z", later["newest_at"]
-    assert_equal({ "title" => "Group Evidence by session", "who" => "Ada", "repository" => "github.com/acme/shop", "folder" => "/work/shop" }, later["session"])
-    assert_equal({ "title" => nil, "who" => "Run run_42 (shop)", "repository" => nil, "folder" => "/work/shop" }, first["session"])
+    assert_equal({ "title" => "Group Evidence by session", "person" => { "id" => @admin.id, "name" => "Ada" }, "run" => nil,
+                   "repository" => "github.com/acme/shop", "folder" => "/work/shop" }, later["session"])
+    assert_equal({ "title" => nil, "person" => nil, "run" => { "id" => "run_42", "project" => "shop" }, "repository" => nil, "folder" => "/work/shop" },
+      first["session"])
     assert_equal({ "id" => "r1", "pr" => "https://github.com/acme/shop/pull/7", "round" => 2 }, later["review_record"])
     assert_nil first["review_record"]
     assert_not view["more"]
@@ -100,14 +103,28 @@ class EvidenceFilesControllerTest < ActionDispatch::IntegrationTest
     assert_nil group["session"]
   end
 
-  test "the page shows the sessions with the newest uploads up to its limit, and says that there are more" do
+  test "the page shows the sessions with the newest uploads up to its limit, asks EventStore for those only, and says that there are more" do
+    project = AgentSessionsSettings.turn_on(organization: @organization, user: @admin, entries: [ "github.com/acme/shop" ], confirmed: "1").project
     evidence(LATER_SHOT, session: LATER, created_at: Time.utc(2026, 11, 26, 11, 30, 0))
+    by_id = "#{EventStore.base_url}/api/#{project.id}/agent-sessions/by-id"
+    stub_request(:post, by_id).to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: { agent_sessions: [] }.to_json)
     sign_in_as(@member)
 
     view = stub_const(EvidenceFilesView, :LIMIT, 1) { inertia_page(evidence_files_path(org_slug: "acme"), "EvidenceFiles/Index") }
 
     assert_equal [ LATER ], view["groups"].map { |group| group["session_id"] }
     assert view["more"]
+    assert_requested(:post, by_id, times: 1) { |request| JSON.parse(request.body) == { "session_ids" => [ LATER ] } }
+  end
+
+  test "with exactly as many sessions as its limit, the page shows them all and does not say that there are more" do
+    evidence(LATER_SHOT, session: LATER, created_at: Time.utc(2026, 11, 26, 11, 30, 0))
+    sign_in_as(@member)
+
+    view = stub_const(EvidenceFilesView, :LIMIT, 2) { inertia_page(evidence_files_path(org_slug: "acme"), "EvidenceFiles/Index") }
+
+    assert_equal [ LATER, SESSION ], view["groups"].map { |group| group["session_id"] }
+    assert_not view["more"]
   end
 
   test "when EventStore cannot answer, the page shows the groups with no facts, and why" do

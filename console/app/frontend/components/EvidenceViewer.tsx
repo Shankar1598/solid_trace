@@ -6,7 +6,7 @@ import { Markdown } from '@/components/Markdown'
 import { Card, CardContent } from '@/components/ui/card'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Segmented } from '@/components/ui/segmented'
-import { evidenceBytesPath, evidenceDeletedText, evidencePath, evidenceTitle, isText, isVideo, readSpeed, saveSpeed, SPEEDS, type EvidenceFile, type Speed } from '@/lib/evidenceFiles'
+import { evidenceBytesPath, evidenceDeletedText, evidenceKind, evidencePath, evidenceTitle, readSpeed, saveSpeed, SPEEDS, type EvidenceFile, type Speed } from '@/lib/evidenceFiles'
 import { browserStorage } from '@/lib/recentQueries'
 import { cn } from '@/lib/utils'
 import type { SharedProps } from '@/types'
@@ -14,7 +14,7 @@ import type { SharedProps } from '@/types'
 const SPEED_OPTIONS = SPEEDS.map(speed => ({ value: speed, label: `${speed}x` }))
 
 /** A video of an Evidence file, with the speed control. The speed is kept for the next video. */
-export function EvidencePlayer({ src, title, className }: { src: string; title: string; className?: string }) {
+function EvidencePlayer({ src, title, className }: { src: string; title: string; className?: string }) {
   const video = useRef<HTMLVideoElement>(null)
   const [speed, setSpeed] = useState(() => readSpeed(browserStorage()))
   useEffect(() => {
@@ -38,7 +38,7 @@ export function EvidencePlayer({ src, title, className }: { src: string; title: 
  * The text of a Markdown Evidence file, read from its bytes path, shown as
  * the PR body shows Markdown, in a panel of at most 72 characters a line.
  */
-export function EvidenceText({ src, className }: { src: string; className?: string }) {
+function EvidenceText({ src, className }: { src: string; className?: string }) {
   const [read, setRead] = useState<{ text: string } | 'loading' | 'failed'>('loading')
   useEffect(() => {
     const abort = new AbortController()
@@ -65,7 +65,7 @@ export function EvidenceText({ src, className }: { src: string; className?: stri
 }
 
 /** The notice of an Evidence file that Evidence Retention deleted. */
-export function EvidenceDeletedNotice({ createdAt, deletedAt }: { createdAt: string; deletedAt: string }) {
+function EvidenceDeletedNotice({ createdAt, deletedAt }: { createdAt: string; deletedAt: string }) {
   return (
     <Card className="border-dashed" data-notice="evidence-deleted">
       <CardContent className="flex items-center gap-2 py-6 text-sm text-muted-foreground">
@@ -74,6 +74,28 @@ export function EvidenceDeletedNotice({ createdAt, deletedAt }: { createdAt: str
       </CardContent>
     </Card>
   )
+}
+
+const FIT = {
+  popup: { video: 'max-h-[calc(100dvh-14rem)]', text: 'max-h-[calc(100dvh-12rem)] overflow-y-auto', image: 'max-h-[calc(100dvh-12rem)]' },
+  page: { video: 'max-h-[75vh]', text: '', image: 'max-h-[75vh]' },
+} as const
+
+/**
+ * What an Evidence file shows, by its kind: the notice of a deleted file,
+ * the video with its speed control, the text of a Markdown file, or the
+ * image. In the popup each fits the window; on the file's page, the page.
+ */
+export function EvidenceBody({ file, fit }: { file: EvidenceFile; fit: keyof typeof FIT }) {
+  const slug = usePage<SharedProps>().props.current_org?.slug ?? ''
+  const src = evidenceBytesPath(slug, file.id)
+  const shown = evidenceKind(file)
+  switch (shown.kind) {
+    case 'deleted': return <EvidenceDeletedNotice createdAt={file.created_at} deletedAt={shown.deletedAt} />
+    case 'video': return <EvidencePlayer src={src} title={evidenceTitle(file)} className={FIT[fit].video} />
+    case 'text': return <EvidenceText src={src} className={FIT[fit].text} />
+    case 'image': return <img src={src} alt={evidenceTitle(file)} className={cn('max-w-full border object-contain', FIT[fit].image)} data-evidence="image" />
+  }
 }
 
 /**
@@ -98,8 +120,8 @@ export function EvidenceViewer({ files, openId, onOpenChange }: {
     if (to) onOpenChange(to.id)
   }
   const keys = (e: KeyboardEvent) => {
-    // A video's own controls take the arrows to seek.
-    if ((e.target as HTMLElement).closest('video')) return
+    // A video's own controls take the arrows to seek, and the text panel takes them to scroll.
+    if ((e.target as HTMLElement).closest('video, [data-evidence="text"]')) return
     if (e.key === 'ArrowLeft') move(-1)
     else if (e.key === 'ArrowRight') move(1)
     else return
@@ -120,13 +142,7 @@ export function EvidenceViewer({ files, openId, onOpenChange }: {
             <DialogDescription data-position>{index + 1} of {files.length}</DialogDescription>
           </DialogHeader>
           <div className="flex min-h-0 justify-center">
-            {file.deleted_at
-              ? <EvidenceDeletedNotice createdAt={file.created_at} deletedAt={file.deleted_at} />
-              : isVideo(file)
-                ? <EvidencePlayer key={file.id} src={evidenceBytesPath(slug, file.id)} title={evidenceTitle(file)} className="max-h-[calc(100dvh-14rem)]" />
-                : isText(file)
-                  ? <EvidenceText key={file.id} src={evidenceBytesPath(slug, file.id)} className="max-h-[calc(100dvh-12rem)] overflow-y-auto" />
-                  : <img key={file.id} src={evidenceBytesPath(slug, file.id)} alt={evidenceTitle(file)} className="max-h-[calc(100dvh-12rem)] max-w-full border object-contain" data-evidence="image" />}
+            <EvidenceBody key={file.id} file={file} fit="popup" />
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2">
             {/* A button at the end stays focusable, so the focus stays in the popup for the arrows. */}

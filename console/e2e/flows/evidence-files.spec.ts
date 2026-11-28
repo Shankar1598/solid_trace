@@ -2,9 +2,9 @@ import { test, expect, type Browser, type BrowserContext, type Locator, type Pag
 import { execFileSync } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
-import { resolve } from 'node:path'
 import { shortSession } from '../support/agentTranscripts'
 import { ADMIN, MEMBER, ORG } from '../support/data'
+import { INGEST_URL, rails } from '../support/rails'
 import { expectFits, watchErrors } from '../support/screens'
 import { newContext } from '../support/video'
 
@@ -15,12 +15,6 @@ const TOKEN_NAME = `e2e evidence files ${RUN}`
 const OTHER_ORG = `flow-evidence-${RUN}`
 const DELETED = randomUUID()
 const OUTSIDER = { email: `flow-evidence-${RUN}@solidtrace.local`, password: 'password-1' }
-const INGEST_URL = process.env.E2E_INGEST_URL ?? 'http://localhost:4000'
-const consoleDir = resolve(__dirname, '../..')
-
-const rails = (code: string) => execFileSync('mise', ['exec', '--', 'bin/rails', 'runner', code], {
-  cwd: consoleDir, stdio: 'pipe', timeout: 120_000,
-}).toString().trim()
 
 const session = shortSession('/work/shop', 'Prove the cart page with a screenshot and a video', { input: 10, output: 20, cacheRead: 0, cacheWrite: 0 })
 let token = ''
@@ -191,7 +185,7 @@ test('a member opens Evidence files after sign-in, plays the video at 0.5x, and 
   const files = page.getByRole('region', { name: 'Evidence files' })
   await expect(async () => {
     await page.goto(`/${ORG}/agent_sessions/${session.id}`)
-    await expect(files.getByRole('link')).toHaveText(['Video: Checkout', 'Screenshot: Cart page', 'Screenshot: Old screen'], { timeout: 1_000 })
+    await expect(files.getByRole('link')).toHaveText(['Screenshot: Old screen', 'Screenshot: Cart page', 'Video: Checkout'], { timeout: 1_000 })
   }).toPass({ timeout: 30_000 })
   await expectMarks(files.locator(`[data-evidence-file="${video.json.id}"]`), 'video')
   await expectMarks(files.locator(`[data-evidence-file="${DELETED}"]`), 'deleted')

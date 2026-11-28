@@ -86,7 +86,7 @@ class ReviewRecordsControllerTest < ActionDispatch::IntegrationTest
     assert_equal [], view["evidence_files"]
   end
 
-  test "a record's page lists the Evidence files of the Agent sessions of all its PR's rounds, newest first, and no other" do
+  test "a record's page lists the Evidence files of the Agent sessions of all its PR's rounds, in upload order, and no other" do
     project = turn_on
     first_round = "1c6c2f1e-6a51-4c8e-9a3d-0f6d1c2b3a41"
     other_session = "2c6c2f1e-6a51-4c8e-9a3d-0f6d1c2b3a41"
@@ -109,8 +109,8 @@ class ReviewRecordsControllerTest < ActionDispatch::IntegrationTest
 
     view = inertia_page(review_record_path(org_slug: "acme", id: RECORD), "ReviewRecords/Show")["review_record"]
 
-    assert_equal [ [ "2f000000-0000-4f6a-8c0e-3d5b7f9a1c4e", first_round ], [ "1f000000-0000-4f6a-8c0e-3d5b7f9a1c4e", SESSION ],
-                   [ "3f000000-0000-4f6a-8c0e-3d5b7f9a1c4e", first_round ] ],
+    assert_equal [ [ "3f000000-0000-4f6a-8c0e-3d5b7f9a1c4e", first_round ], [ "1f000000-0000-4f6a-8c0e-3d5b7f9a1c4e", SESSION ],
+                   [ "2f000000-0000-4f6a-8c0e-3d5b7f9a1c4e", first_round ] ],
       view["evidence_files"].map { |f| f.values_at("id", "agent_session_id") }
     assert_equal [ "Cart page", "video/webm", nil ], view["evidence_files"][1].values_at("caption", "content_type", "uploaded_by")
   end

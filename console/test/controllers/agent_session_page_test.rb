@@ -112,9 +112,10 @@ class AgentSessionPageTest < ActionDispatch::IntegrationTest
     assert_equal record.stringify_keys, props["review_record"]
   end
 
-  test "the page lists the Agent session's Evidence files, the newest first, and not another session's or Organization's" do
+  test "the page lists the Agent session's Evidence files in upload order, and not another session's or Organization's" do
     other = create(:organization, slug: "globex")
-    [ [ "1a2b3c4d-0000-4f6a-8c0e-3d5b7f9a1c4e", @organization, CART, 1.hour.ago ], [ "2a2b3c4d-0000-4f6a-8c0e-3d5b7f9a1c4e", @organization, CART, 1.minute.ago ],
+    # The newer file goes in first, so the rows are not stored in upload order.
+    [ [ "2a2b3c4d-0000-4f6a-8c0e-3d5b7f9a1c4e", @organization, CART, 1.minute.ago ], [ "1a2b3c4d-0000-4f6a-8c0e-3d5b7f9a1c4e", @organization, CART, 1.hour.ago ],
       [ "3a2b3c4d-0000-4f6a-8c0e-3d5b7f9a1c4e", @organization, PARENT, Time.current ], [ "4a2b3c4d-0000-4f6a-8c0e-3d5b7f9a1c4e", other, CART, Time.current ] ]
       .each do |id, organization, session, at|
         EvidenceFile.insert!({ id: id, organization_id: organization.id, agent_session_id: session, sha256: id, content_type: "image/png",
@@ -126,7 +127,7 @@ class AgentSessionPageTest < ActionDispatch::IntegrationTest
     sign_in_as(@member)
     page(CART.upcase)
 
-    assert_equal [ "2a2b3c4d-0000-4f6a-8c0e-3d5b7f9a1c4e", "1a2b3c4d-0000-4f6a-8c0e-3d5b7f9a1c4e" ], props["evidence_files"].map { |f| f["id"] }
+    assert_equal [ "1a2b3c4d-0000-4f6a-8c0e-3d5b7f9a1c4e", "2a2b3c4d-0000-4f6a-8c0e-3d5b7f9a1c4e" ], props["evidence_files"].map { |f| f["id"] }
     assert_equal [ "image/png", "Ada" ], props["evidence_files"].first.values_at("content_type", "uploaded_by")
   end
 

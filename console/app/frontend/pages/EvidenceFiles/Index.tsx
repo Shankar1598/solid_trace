@@ -6,7 +6,7 @@ import { EvidenceStrip } from '@/components/EvidenceFileList'
 import DashboardLayout from '@/components/layouts/DashboardLayout'
 import { PageHeader } from '@/components/PageHeader'
 import { Card, CardContent } from '@/components/ui/card'
-import { agentSessionPath } from '@/lib/agentSessions'
+import { agentSessionPath, whoText } from '@/lib/agentSessions'
 import type { EvidenceFilesProps, EvidenceSessionGroup } from '@/lib/evidenceFiles'
 import { sessionRecordPath } from '@/lib/reviewRecords'
 import type { SharedProps } from '@/types'
@@ -76,7 +76,7 @@ function SessionBlock({ group, slug, openId, onOpenChange }: {
           </time>
         </div>
         <div className="flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-muted-foreground" data-session-facts>
-          {session && <span>{session.who}</span>}
+          {session && <span>{whoText(session)}</span>}
           {place && <span className="min-w-0 truncate font-mono">{place}</span>}
           {record && (
             <Link href={sessionRecordPath(slug, record)} className="text-foreground underline underline-offset-2" data-review-record-link>

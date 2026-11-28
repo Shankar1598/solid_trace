@@ -1,17 +1,14 @@
 import { test, expect, type Page } from '@playwright/test'
-import { execFileSync } from 'node:child_process'
-import { resolve } from 'node:path'
 import { shortSession, type FixtureSession } from '../support/agentTranscripts'
 import { ADMIN, MEMBER, ORG } from '../support/data'
-import { watchErrors } from '../support/screens'
+import { INGEST_URL, rails } from '../support/rails'
+import { failedLoad, watchErrors } from '../support/screens'
 import { newContext } from '../support/video'
 
 const RUN = Date.now().toString(36)
 const ENTRY = 'flows.example/flowteam/*'
 const REPOSITORY = `flows.example/flowteam/by-session-${RUN}`
 const TOKEN_NAME = `e2e evidence by session ${RUN}`
-const INGEST_URL = process.env.E2E_INGEST_URL ?? 'http://localhost:4000'
-const consoleDir = resolve(__dirname, '../..')
 
 const REPORT = `# Flow report ${RUN}
 
@@ -24,10 +21,6 @@ const REPORT = `# Flow report ${RUN}
 
 <b data-raw>raw HTML</b>
 `
-
-const rails = (code: string) => execFileSync('mise', ['exec', '--', 'bin/rails', 'runner', code], {
-  cwd: consoleDir, stdio: 'pipe', timeout: 120_000,
-}).toString().trim()
 
 const usage = { input: 10, output: 20, cacheRead: 0, cacheWrite: 0 }
 const older = shortSession('/work/shop', 'Prove the cart page', usage)
@@ -85,7 +78,7 @@ test('the Evidence files page shows one block for each Agent session, and a Mark
 
   const member = await newContext(browser, { storageState: { cookies: [], origins: [] } })
   const page = await member.newPage()
-  const errors = watchErrors(page)
+  const errors = watchErrors(page, [failedLoad(500)])
   await page.goto('/login')
   await page.fill('input[type=email]', MEMBER.email)
   await page.fill('input[type=password]', MEMBER.password)
@@ -130,6 +123,10 @@ test('the Evidence files page shows one block for each Agent session, and a Mark
   expect(width.panel).toBeLessThanOrEqual(width.limit + 1)
   await expect(dialog.locator('[data-position]')).toHaveText('1 of 2')
   await shot(page, 'evidence-markdown-popup')
+  // In the focused text panel, the arrows scroll the text and do not move to another file.
+  await text.focus()
+  await page.keyboard.press('ArrowRight')
+  await expect(dialog.locator('[data-position]')).toHaveText('1 of 2')
 
   await dialog.getByRole('button', { name: 'Next Evidence file' }).click()
   const last = page.getByRole('dialog', { name: 'Screenshot: List after the change' })
@@ -143,6 +140,13 @@ test('the Evidence files page shows one block for each Agent session, and a Mark
   await page.goto(`/${ORG}/evidence/${report.id}`)
   await expect(page.locator('[data-evidence="text"]').getByRole('heading', { level: 1 })).toHaveText(`Flow report ${RUN}`)
   await shot(page, 'evidence-markdown-page')
+
+  // When Console cannot give the text, the page says so and shows no Markdown.
+  await page.route(`**/${ORG}/evidence/${report.id}/file`, route => route.fulfill({ status: 500, body: 'boom' }))
+  await page.reload()
+  await expect(page.locator('[data-evidence-text="error"]')).toHaveText('Console cannot read the text of this file. Try again shortly.')
+  await expect(page.locator('[data-evidence="text"]')).toHaveCount(0)
+  await page.unroute(`**/${ORG}/evidence/${report.id}/file`)
 
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto(`/${ORG}/evidence`)

@@ -2,24 +2,25 @@ import { usePage } from '@inertiajs/react'
 import { FileText, Film, ImageOff } from 'lucide-react'
 import { EvidenceViewer } from '@/components/EvidenceViewer'
 import { cn } from '@/lib/utils'
-import { evidenceBytesPath, evidencePath, evidenceTitle, isPlainClick, isText, isVideo, type EvidenceFile } from '@/lib/evidenceFiles'
+import { evidenceBytesPath, evidenceKind, evidencePath, evidenceTitle, isPlainClick, type EvidenceFile } from '@/lib/evidenceFiles'
 import { bytesText } from '@/lib/overview'
 import type { SharedProps } from '@/types'
 
 export function EvidenceThumb({ file, className }: { file: EvidenceFile; className?: string }) {
   const slug = usePage<SharedProps>().props.current_org?.slug ?? ''
   const mark = cn('flex items-center justify-center bg-muted text-muted-foreground', className)
-  if (file.deleted_at) return <span className={mark} title="Deleted" data-mark="deleted"><ImageOff className="h-4 w-4" aria-hidden /></span>
-  if (isVideo(file)) return <span className={mark} title="Video" data-mark="video"><Film className="h-4 w-4" aria-hidden /></span>
-  if (isText(file)) {
-    return (
-      <span className={cn(mark, 'flex-col gap-1')} title="Text" data-mark="text">
-        <FileText className="h-4 w-4" aria-hidden />
-        <span className="font-mono text-xs">{bytesText(file.byte_size)}</span>
-      </span>
-    )
+  switch (evidenceKind(file).kind) {
+    case 'deleted': return <span className={mark} title="Deleted" data-mark="deleted"><ImageOff className="h-4 w-4" aria-hidden /></span>
+    case 'video': return <span className={mark} title="Video" data-mark="video"><Film className="h-4 w-4" aria-hidden /></span>
+    case 'text':
+      return (
+        <span className={cn(mark, 'flex-col gap-1')} title="Text" data-mark="text">
+          <FileText className="h-4 w-4" aria-hidden />
+          <span className="font-mono text-xs">{bytesText(file.byte_size)}</span>
+        </span>
+      )
+    case 'image': return <img src={evidenceBytesPath(slug, file.id)} alt="" loading="lazy" className={cn('bg-muted object-cover', className)} />
   }
-  return <img src={evidenceBytesPath(slug, file.id)} alt="" loading="lazy" className={cn('bg-muted object-cover', className)} />
 }
 
 /**

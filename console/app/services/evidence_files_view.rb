@@ -15,7 +15,7 @@ class EvidenceFilesView
   end
 
   def to_h
-    { groups: groups, more: newest.size > LIMIT, event_store: event_store }
+    { groups: groups, more: newest_uploads.size > LIMIT, event_store: event_store }
   end
 
   private
@@ -23,40 +23,37 @@ class EvidenceFilesView
   attr_reader :organization
 
   def groups
-    files = organization.evidence_files.where(agent_session_id: session_ids).includes(:uploaded_by_user)
-      .order(:created_at, :id).group_by(&:agent_session_id)
+    files = EvidenceFile.of_sessions(organization, session_ids).group_by { |file| file[:agent_session_id] }
     records = ReviewRecordsView.of_sessions(organization: organization, session_ids: session_ids) || {}
-    newest.first(LIMIT).map do |id, newest_at|
-      { session_id: id, session: sessions[id], review_record: records[id], newest_at: newest_at, files: files.fetch(id, []).map(&:listed) }
+    shown_newest_uploads.map do |id, newest_at|
+      { session_id: id, session: sessions[id], review_record: records[id], newest_at: newest_at, files: files.fetch(id, []) }
     end
   end
 
-  # [session id, the time of its newest upload], newest first: one more
-  # than LIMIT, for more.
-  def newest
-    @newest ||= organization.evidence_files.group(:agent_session_id)
+  # [session id, the time of its newest upload] pairs, the newest upload
+  # first: one more than LIMIT, for more.
+  def newest_uploads
+    @newest_uploads ||= organization.evidence_files.group(:agent_session_id)
       .order(Arel.sql("MAX(created_at) DESC"), agent_session_id: :desc)
       .limit(LIMIT + 1).maximum(:created_at).to_a
   end
 
-  def session_ids
-    newest.first(LIMIT).map(&:first)
+  # The pairs of the sessions that the page shows.
+  def shown_newest_uploads
+    newest_uploads.first(LIMIT)
   end
 
-  # The facts of each session that EventStore has, by its id.
+  def session_ids
+    shown_newest_uploads.map(&:first)
+  end
+
+  # The facts of each session that EventStore has, by its id. The page
+  # names the person or the Run from person and run, as the Agent sessions
+  # list does.
   def sessions
     @sessions ||= AgentSessionsView.named_rows(Array(answer&.dig("agent_sessions"))).to_h do |row|
-      [ row["id"], { title: row["title"].presence, who: who(row), repository: row["repository"].presence, folder: row["folder"].presence } ]
+      [ row["id"], { title: row["title"].presence, person: row["person"], run: row["run"], repository: row["repository"].presence, folder: row["folder"].presence } ]
     end
-  end
-
-  # The person or the Run of a session, as the Agent sessions list names it
-  # (whoText).
-  def who(row)
-    run = row["run"]
-    return run[:project] ? "Run #{run[:id]} (#{run[:project]})" : "Run #{run[:id]}" if run
-
-    row.dig("person", :name) || "Unknown"
   end
 
   def answer
