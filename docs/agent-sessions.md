@@ -323,6 +323,8 @@ Console streams the bytes from EventStore with `Range`, so a video can seek. It 
 
 **Coding agents** → **Evidence files** shows a block for each of the 100 Agent sessions with the newest uploads, the newest first: the title of the Agent session, the person or the Run, the repository, the link to its Review record, and its files in upload order. Each file shows a small image, or a video, text or deleted mark, and its caption. A Markdown file shows as Markdown, in a panel of at most 72 characters a line. The page of each Agent session lists the Evidence files of that Agent session, in upload order. The page of each Review record lists the Evidence files of the Agent sessions of all the rounds of its PR, in upload order. On each of these pages, a click opens a file in a popup: the image fits the window, a video has its speed control, the text of a Markdown file scrolls in its panel, and the popup shows the whole caption, "n of N", the previous and the next file (← and →, or the buttons) and **Open page**. Esc closes it. A click with Ctrl, Cmd, Shift or the middle button opens the file's page.
 
+Over MCP, `list_evidence_files` lists the Evidence files by Agent session, as the Evidence files page does, and `get_evidence_file` reads one, with the text of a Markdown file ([MCP tools](mcp.md#tools)).
+
 ### Evidence Retention
 
 An Admin sets **Evidence Retention (days)** on **Settings** → **Agent sessions**: how many whole days the Agent Project keeps each Evidence file. The default is 90, from 1 to 3650. Each other member reads it there. Over MCP, `update_project` sets it as `evidence_retention_days` on the Agent Project. A change applies to the files that are already there.
