@@ -304,7 +304,7 @@ solidtrace evidence add evidence/review-records-list.png --caption "The Review r
 
 - **The Agent session** is `--session`, else `CLAUDE_CODE_SESSION_ID`, which Claude Code sets in its Bash tool. With neither, the command exits 1 before it uploads.
 - **The caption** is at most 200 characters. It applies to each file of the call, so the skills upload each file in its own call.
-- **The types** are PNG, JPEG, WebP and GIF images, and MP4 and WebM videos. EventStore finds the type from the bytes, not from the file name, and refuses each other type, such as SVG or HTML. A file is at most 32 MiB.
+- **The types** are PNG, JPEG, WebP and GIF images, MP4 and WebM videos, and Markdown text files. EventStore finds the type from the bytes, not from the file name. A body that is valid UTF-8 with no NUL byte, and is no image or video, is a Markdown file. EventStore refuses each other body, such as a PDF. It keeps an SVG or HTML file as Markdown text, and Console never serves it as SVG or HTML. A file is at most 32 MiB, and a Markdown file at most 1 MiB.
 - **A file that fails** prints its error. The command continues with the next file, and exits 1 at the end.
 - **The same file again** to the same Agent session gives the same link.
 - **An older server** answers 404, and the command says `this SolidTrace server is too old for Evidence files: ask the operator to upgrade it`.
