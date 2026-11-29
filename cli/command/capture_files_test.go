@@ -435,7 +435,7 @@ func TestCaptureSendsAReviewRecordFileInTheSameHookCallAndARoundWrittenAgainAsAN
 			t.Fatalf("review final: exit %d: %s", code, w.stderr)
 		}
 		_, path, _ := strings.Cut(w.stdout.String()[before:], "kept in ")
-		path = strings.TrimSpace(path)
+		path, _, _ = strings.Cut(path, "\n")
 		rel, err := filepath.Rel(w.projectsDir(), path)
 		if err != nil {
 			t.Fatal(err)

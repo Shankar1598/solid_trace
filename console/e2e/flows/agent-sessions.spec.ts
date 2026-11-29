@@ -548,7 +548,8 @@ test('the record file of an open-pr Agent session, or the final reply of an olde
   const second = openPrSession(shopDir, { exampleRecord: example, record: round2, minutesAgo: 10 })
   capture(reviewer, first, shopDir)
   const draft = reviewRecord(pr, 2, 230)
-  expect(reviewFinal(reviewer, second, shopDir, draft)).toMatch(new RegExp(`^record: round 2, 230 findings, 228 fixed, kept in .*/${second.id}/solidtrace/review-records/round-2-[0-9a-f]{12}\\.json$`))
+  const recordKey = encodeURIComponent(pr).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  expect(reviewFinal(reviewer, second, shopDir, draft)).toMatch(new RegExp(`^record: round 2, 230 findings, 228 fixed, kept in .*/${second.id}/solidtrace/review-records/round-2-[0-9a-f]{12}\\.json\nlink: \\S+/review_records/record\\?key=${recordKey}$`))
   capture(reviewer, second, shopDir, 'Stop')
   const captureOutsideTheCapturedRepositories = () => {
     const elsewherePr = `https://github.example/other/notes-${RUN}/pull/1`
