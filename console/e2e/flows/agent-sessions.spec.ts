@@ -555,7 +555,7 @@ test('the record file of an open-pr Agent session, or the final reply of an olde
     const elsewherePr = `https://github.example/other/notes-${RUN}/pull/1`
     const elsewhereDir = gitRepository(`${ELSEWHERE}-records`)
     const elsewhere = openPrSession(elsewhereDir, { exampleRecord: example, record: reviewRecord(elsewherePr, 1, 4), minutesAgo: 5 })
-    const kept = reviewFinal(reviewer, elsewhere, elsewhereDir, reviewRecord(elsewherePr, 1, 4)).split('kept in ')[1]
+    const kept = reviewFinal(reviewer, elsewhere, elsewhereDir, reviewRecord(elsewherePr, 1, 4)).split('kept in ')[1].split('\n')[0]
     expect(existsSync(kept), kept).toBe(true)
     capture(reviewer, elsewhere, elsewhereDir, 'Stop')
     return elsewherePr
