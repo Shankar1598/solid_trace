@@ -89,10 +89,16 @@ class McpMonitorToolsTest < ActiveSupport::TestCase
     assert_equal "http://console.test/acme/settings/integrations", answer.link
   end
 
-  test "a member's set_monitor_status_integration chooses a Slack, PagerDuty or email Integration, or None, and list_integrations answers it" do
+  test "an admin's set_monitor_status_integration chooses a Slack, PagerDuty or email Integration, or None, and list_integrations answers it" do
+    admin = create(:user)
+    create(:organization_user, organization: @acme, user: admin, role: :admin)
     assert_nil call_tool(:list_integrations, user: @user).json["monitor_status_integration"], "None at first"
 
-    answer = call_tool(:set_monitor_status_integration, user: @user, integration_id: @slack.id)
+    refused = call_tool(:set_monitor_status_integration, user: @user, integration_id: @slack.id)
+    assert_equal "Only an Organization admin can choose the Monitor status Integration.", refused.text, "a member is refused"
+    assert_nil @acme.reload.monitor_status_integration_id
+
+    answer = call_tool(:set_monitor_status_integration, user: admin, integration_id: @slack.id)
     assert_not answer.error?, answer.text
     assert_equal @slack, @acme.reload.monitor_status_integration
     expected = { "id" => @slack.id, "name" => "Alerts", "provider" => "slack", "enabled" => true }
@@ -100,7 +106,7 @@ class McpMonitorToolsTest < ActiveSupport::TestCase
     assert_equal "http://console.test/acme/settings/organization", answer.link
     assert_equal expected, call_tool(:list_integrations, user: @user).json["monitor_status_integration"]
 
-    answer = call_tool(:set_monitor_status_integration, user: @user, integration_id: nil)
+    answer = call_tool(:set_monitor_status_integration, user: admin, integration_id: nil)
     assert_not answer.error?, answer.text
     assert_nil @acme.reload.monitor_status_integration_id
     assert_nil answer.json["monitor_status_integration"]
@@ -108,6 +114,7 @@ class McpMonitorToolsTest < ActiveSupport::TestCase
 
   test "set_monitor_status_integration refuses the Factory provider, another Organization's Integration and no id, and keeps the choice" do
     @acme.update!(monitor_status_integration: @slack)
+    @acme.organization_users.find_by!(user: @user).update!(role: :admin)
     fixer = @acme.integrations.create!(provider: "factory", name: "Fixer")
 
     [ fixer.id, @their_integration.id, 999_999 ].each do |id|

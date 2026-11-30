@@ -24,9 +24,11 @@ interface RequireTwoFactor {
 
 // The Monitor status Integration (OrganizationSettingsController): the one
 // chosen, or null, and those that can be chosen. The Factory provider is not
-// one. after_minutes: how long a Monitor is not running before it is told.
+// one. can_change: whether the viewer is an admin, who alone chooses it.
+// after_minutes: how long a Monitor is not running before it is told.
 interface MonitorStatusSetting {
   integration_id: number | null
+  can_change: boolean
   options: IntegrationOption[]
   after_minutes: number
 }
@@ -129,7 +131,7 @@ function MonitorStatusCard({ organization, setting }: { organization: Organizati
         </p>
         <div className="max-w-sm space-y-2">
           <Label htmlFor="monitorStatusIntegration">Integration</Label>
-          <Select value={value} onValueChange={change} items={items}>
+          <Select value={value} onValueChange={change} items={items} disabled={!setting.can_change}>
             <SelectTrigger id="monitorStatusIntegration" data-monitor-status-integration>
               <SelectValue />
             </SelectTrigger>
@@ -143,6 +145,7 @@ function MonitorStatusCard({ organization, setting }: { organization: Organizati
         <p className="text-muted-foreground">
           Slack, PagerDuty and email Integrations only. With None, the Monitors list still shows each Monitor that is not running.
         </p>
+        {!setting.can_change && <p className="text-muted-foreground">Only an admin can change this.</p>}
       </CardContent>
     </Card>
   )
