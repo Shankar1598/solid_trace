@@ -37,13 +37,13 @@ Settle the design first: the shape of the change. For a large change, then ask f
 For a small change (one or two files), ask poteto-mode for a design, and stop it before it builds:
 
 ```
-/pstack:poteto-mode show the time zone on the Logs page. Done when a test shows it. Show me the design first, and change no code yet.
+/pstack:poteto-mode add a Copy link button to the order page. Done when a test clicks it and finds the link on the clipboard. Show me the design first, and change no code yet.
 ```
 
 For a large change, such as a new feature or a change to many modules, settle the design with architect:
 
 ```
-/pstack:architect Slack alerts when a Monitor fails
+/pstack:architect email reminders for unpaid invoices
 ```
 
 Architect traces each part of the system that the change touches. It sketches two shapes for the change (types, signatures, and modules) and picks one. When you agree on the design, ask for the plan:
