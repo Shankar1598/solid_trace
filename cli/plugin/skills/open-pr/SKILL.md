@@ -9,6 +9,15 @@ The person typed this command, so push the branch and open the PR without asking
 
 **Local mode.** When the arguments include `local` (`$ARGUMENTS`), do every step but do not push and do not open a PR. Step 7 writes the PR to a file instead. Use it to test this skill, or to read the PR before it goes out. To test `update-pr local` after it, write feedback in the feedback file ([platforms.md](platforms.md), The local PR file).
 
+**Unattended mode.** When the arguments include `unattended`, ask the person nothing and do not stop. `autobuild` runs this skill so, and the person reads the PR before it merges. Where a step says to ask, do this instead:
+
+- **Step 1, a tree that is not clean:** commit the files that this session changed, with explicit paths. When other files are changed, stop and ask, because they are not yours.
+- **Step 2, the sessions:** use the current session and each `strong` session, or the sessions that the sub-agent names.
+- **Step 3.1, the deep review:** run it, unless a skip rule of step 3.1 applies. Do not skip it, and do not ask to skip it, to save usage.
+- **Steps 3.3 and 5, the findings for the person:** do not wait. Keep your decision on each `high` finding. Do not fix an `ask` finding: it stays open, and the PR lists it in **Check these before you merge**. In `deep-review`, take the intent from the spec and the commits.
+
+The final reply starts with **Decided for you**: the sessions that you used and the ones you left out, and each `ask` finding that is open. The person decides them with `update-pr`.
+
 ## 1. Check the branch
 
 - The branch is not the base branch. The base branch is the one the person names, else the remote's default branch (`git remote show origin`). Run `git fetch origin <base>`, and use `origin/<base>` as `<base>` in every later step, so that the diff holds only this branch's work. In local mode, use the local base branch: the person may not have pushed it.

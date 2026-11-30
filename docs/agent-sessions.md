@@ -288,7 +288,7 @@ An agent reads the Review records with two MCP tools ([MCP](mcp.md)): `list_revi
 
 ## Build a spec end to end: autobuild
 
-`/solidtrace:autobuild` builds the spec or the task of the conversation, the newest one that the person wrote, approved or asked for, with no more input. `/solidtrace:autobuild <task>` builds that task. The agent runs pstack's poteto-mode in Autopilot-full, locally: one feature branch from the current branch, one worktree for each ticket, and nothing pushed or merged. After each ticket, it runs `code-review` on the ticket's commits and fixes its findings. At the end, it runs `open-pr local`, and the final reply gives the local PR file, the result of each review, and what stays open. It needs pstack, which `setup-solidtrace-skills` installs.
+`/solidtrace:autobuild` builds the spec or the task of the conversation, the newest one that the person wrote, approved or asked for, with no more input. `/solidtrace:autobuild <task>` builds that task. The agent runs pstack's poteto-mode in Autopilot-full, locally: one feature branch from the current branch, one worktree for each ticket, and nothing pushed or merged. After each ticket, it runs `code-review` on the ticket's commits and fixes its findings. At the end, it runs `open-pr local unattended`, which asks nothing. It uses the current session and the `strong` sessions in the record, runs the full final review, and keeps each `ask` finding open in the PR. The final reply starts with these decisions, then gives the local PR file, the result of each review, and what stays open. The person decides the open findings with `update-pr`. It needs pstack, which `setup-solidtrace-skills` installs.
 
 ## Prove a PR with screenshots and videos: Evidence files
 
