@@ -2,7 +2,7 @@
 
 # The Evidence files of an Organization by Agent session, as a member sees
 # them on the Evidence files page: the limit Agent sessions with the
-# newest uploads (at most MOST_SESSIONS), newest first, each with all its
+# newest uploads (PAGE_SIZE when left out), newest first, each with all its
 # files in upload order, its facts from EventStore and its Review record.
 # With before, the page starts after that Cursor. older is the Cursor of
 # the next page, nil on the last page.
@@ -12,6 +12,8 @@
 class EvidenceFilesView
   include EventStoreView
 
+  PAGE_SIZE = 20
+  # The most Agent sessions that an MCP client can ask for in one answer.
   MOST_SESSIONS = 100
 
   CURSOR_TEXT = /\A(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z)_(\h{8}-\h{4}-\h{4}-\h{4}-\h{12})\z/
@@ -43,7 +45,7 @@ class EvidenceFilesView
   # Rails wrote leaves out a zero fraction. Padded, both compare exactly.
   NEWEST = "substr(MAX(created_at) || '.000000', 1, 26)"
 
-  def initialize(organization:, limit: MOST_SESSIONS, before: nil)
+  def initialize(organization:, limit: PAGE_SIZE, before: nil)
     @organization = organization
     @limit = limit
     @before = before

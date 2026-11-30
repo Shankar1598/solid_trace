@@ -204,12 +204,12 @@ test('the Evidence files page shows one block for each Agent session, and a Mark
 })
 
 test('a member pages to older Agent sessions and back to the newest', async ({ page }) => {
-  // 101 old sessions, so the 100 of a page leave at least one for an older page. Each has one
+  // 21 old sessions, so the 20 of a page leave at least one for an older page. Each has one
   // Markdown file, whose tile fetches no bytes: EventStore has none for these rows.
   const KEY = `evidence/paging-${RUN}/`
   rails(`
     org = Organization.find_by!(slug: ${JSON.stringify(ORG)})
-    rows = Array.new(101) do |n|
+    rows = Array.new(21) do |n|
       { id: SecureRandom.uuid, organization_id: org.id, agent_session_id: SecureRandom.uuid, sha256: SecureRandom.hex(32),
         content_type: "text/markdown", byte_size: 84, storage_key: ${JSON.stringify(KEY)} + "#{n}.md", created_at: Time.utc(2001, 1, 1) + n.minutes }
     end
@@ -218,7 +218,7 @@ test('a member pages to older Agent sessions and back to the newest', async ({ p
   try {
     const errors = watchErrors(page)
     await page.goto(`/${ORG}/evidence`)
-    await expect(page.locator('[data-session]')).toHaveCount(100)
+    await expect(page.locator('[data-session]')).toHaveCount(20)
     const first = await page.locator('[data-session]').evaluateAll(blocks => blocks.map(b => b.getAttribute('data-session')))
     await expect(page.locator('[data-notice="older-page"]')).toHaveCount(0)
 

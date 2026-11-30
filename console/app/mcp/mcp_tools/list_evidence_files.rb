@@ -3,10 +3,9 @@
 module McpTools
   # The Evidence files of an Organization by Agent session, as its Evidence
   # files page shows them (EvidenceFilesView), for at most limit Agent
-  # sessions. An MCP client reads only so much of one answer, so the
-  # sessions are fewer than the page's.
+  # sessions: as many as a page shows when left out.
   class ListEvidenceFiles < Base
-    DEFAULT_LIMIT = 20
+    DEFAULT_LIMIT = EvidenceFilesView::PAGE_SIZE
 
     description <<~TEXT.squish
       Lists an Organization's Evidence files: the screenshots, videos and Markdown text files that agents uploaded to
