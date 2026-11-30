@@ -1,52 +1,81 @@
 ---
 name: tutorial
-description: A short introduction to the skills of the SolidTrace plugin, to pstack and /pstack:poteto-mode, and to /pstack:poteto-help for questions. Use when the person is new to the plugin, or asks which skill to use.
+description: A short tutorial. Set up the SolidTrace skills, build a first change with /solidtrace:autobuild, and learn when to skip the deep review. Use when the person is new to the plugin.
 disable-model-invocation: true
 ---
 
 # Tutorial
 
-Give the person a short introduction. Do no other work, and start no skill.
+Give the person the tutorial below, as written. Do no other work, and start no skill.
 
-## 1. Check the state
+Before you give it, run `ls -d ~/.claude/plugins/cache/*/pstack/*/ 2>/dev/null | sort -V | tail -1`. When it gives a folder, pstack is installed. Then replace step 1 with one line: "Step 1 is done. pstack is installed."
 
-Run `ls -d ~/.claude/plugins/cache/*/pstack/*/ 2>/dev/null | sort -V | tail -1`. When it gives no folder, pstack is not installed. Then, in the introduction, say once that `/solidtrace:setup-solidtrace-skills` installs it, and that `/solidtrace:autobuild` stops without it. When pstack is installed, say nothing about it.
+When the person typed a question after the command, answer it first in one or two sentences, then give the tutorial.
 
-## 2. Give the introduction
+---
 
-Write it in your words, in this order, in at most 50 lines. When the person typed words after the command, answer them first, with the part below that fits, and then give the rest in short.
+## Build your first change with autobuild
 
-**The SolidTrace skills.** One line for each. Give the command as the person types it.
+In this tutorial, you set up the skills, and then you let `/solidtrace:autobuild` build a change and open its PR.
 
-| Command | When to use it |
-| --- | --- |
-| `/solidtrace:setup-solidtrace-skills` | Once. It installs pstack, sets up its models, and installs `/wait-what` and `deslop`, for this repository or for you. Start a new session after it. |
-| `/solidtrace:code-review` | After each step of a feature. Focused reviewers find problems, and the agent records each decision. |
-| `/solidtrace:deep-review` | Before a big PR. Several models try to break the whole branch, and only the findings that a run proves stay. |
-| `/solidtrace:prove-it` | Before a PR. It proves the change with the repository's verification skill and gives links to the screenshots and videos. |
-| `/solidtrace:open-pr` | When the branch is done. It runs the final review, pushes the branch and opens the PR, with the record of the review. `open-pr local` writes a local PR. |
-| `/solidtrace:update-pr` | When the PR gets comments or a check fails. You approve each fix, and it replies to each comment. |
-| `/solidtrace:try-pr <PR>` | To try a PR. It starts the dev stack of the PR in its own worktree. `try-pr done <PR>` stops it. |
-| `/solidtrace:autobuild` | To build a spec or a task end to end with no more input. It runs poteto-mode, a code-review after each ticket, and open-pr at the end. |
-| `/solidtrace:beta-pr-review-canvas <PR>` | Beta. It makes an HTML page that walks a reviewer through a PR. |
+### 1. Set up the skills, one time
 
-**The main workflow.** Give it more space than the table:
+Type:
 
-1. Decide what to build with the agent in the chat, or write the design doc.
-2. Run `/solidtrace:autobuild`. It builds what you decided, with a code-review after each ticket, and opens the PR with no more questions.
-3. For a small or very simple task, add `skip deep review`, such as `/solidtrace:autobuild skip deep review`. The deep review in open-pr takes the most time and tokens, and a small change seldom needs it.
-4. Read the PR. Run `/solidtrace:update-pr` for each round of comments.
+```
+/solidtrace:setup-solidtrace-skills
+```
 
-For work by hand: build with `/pstack:poteto-mode`, `/solidtrace:code-review` after each step, `/solidtrace:prove-it`, then `/solidtrace:open-pr`.
+It asks if the setup is for this repository or for you. Then it installs pstack, asks you for a reasoning budget, and installs the `/wait-what` and `deslop` skills. At the end, you see one line for each part, such as `pstack: installed`.
 
-**pstack.** A plugin of engineering skills. It makes the agent find the smallest change, prove that it works, and review its work. Tell the person:
+Start a new Claude Code session. A running session does not load new skills.
 
-- `/pstack:setup-pstack` sets the model and the reasoning budget for each role. A smaller budget uses fewer tokens.
-- `/pstack:poteto-mode <goal>` starts a task. It picks a playbook (bug fix, feature, refactoring and more) and follows its steps. Give the goal and how to know that it is done. Do not give a list of skills.
-- Use poteto-mode for work that needs care. For a small question, ask with no command, because poteto-mode starts subagents and uses more tokens.
+### 2. Decide what to build
 
-Give one example prompt, such as `/pstack:poteto-mode The sign-in page gives a 500 when the email has a space. Done when a test shows the bug, and passes after the fix.`
+Tell the agent in the chat what you want, and talk until you agree on it. For a bigger change, ask the agent to write a design doc, and read it.
 
-**Questions.** `/pstack:poteto-help <question>` answers a question about pstack: setup, which skill or playbook fits a task, and what to do when a run goes wrong. It gives a prompt to send and does not start the work. For a question about a SolidTrace skill, ask in the chat, or open its `SKILL.md` in the plugin.
+You are ready when the agent can say what it will build, and how you will know that it works.
 
-End with one line: `/solidtrace:tutorial` gives this again.
+### 3. Run autobuild
+
+Type:
+
+```
+/solidtrace:autobuild
+```
+
+Autobuild builds what you agreed on in step 2. It splits the work into tickets, does a code review after each ticket, and fixes the findings. At the end, it does the final review and opens the PR. It asks you no questions.
+
+When it is done, you see the PR link, the review result of each ticket, and the findings that it kept open for you.
+
+### 4. Skip the deep review for a small change
+
+The deep review is part of the final review. Many models try to break the full branch. It uses the most time and tokens of the run.
+
+For a small or simple change, skip it:
+
+```
+/solidtrace:autobuild skip deep review
+```
+
+Skip it for a one-file fix, a text or style change, or a small config change. Keep it when the change touches many files, data, money, security, or code that runs at the same time as other code. Autobuild skips it by itself when the change has only docs or tests.
+
+### 5. Close the PR
+
+Read the PR. The **Check these before you merge** part lists the findings that need your decision. When the PR gets comments or a check fails, type:
+
+```
+/solidtrace:update-pr
+```
+
+It shows each comment with its opinion. It fixes only what you approve, and it replies to each comment.
+
+### When you are stuck
+
+Ask pstack:
+
+```
+/pstack:poteto-help <your question>
+```
+
+It tells you which skill fits, and gives you a prompt to send. To see this tutorial again, type `/solidtrace:tutorial`.

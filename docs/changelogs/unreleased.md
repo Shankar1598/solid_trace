@@ -4,4 +4,4 @@ The notes of the changes since v0.27.1. At the next tag, rename this file to `<t
 
 ## Added
 
-- **`/solidtrace:tutorial`** gives a short introduction to the skills of the plugin, to pstack's `/pstack:poteto-mode`, and to `/pstack:poteto-help` for questions.
+- **`/solidtrace:tutorial`** is a short tutorial: set up the skills, build a change with `/solidtrace:autobuild`, and when to skip the deep review.
