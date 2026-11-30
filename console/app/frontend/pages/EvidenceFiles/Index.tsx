@@ -22,7 +22,7 @@ export default function EvidenceFilesIndex({ groups, older, before_at, review_re
       <PageHeader title="Evidence files" description={DESCRIPTION} />
       {before_at && (
         <p className="mb-4 flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground" data-notice="older-page">
-          <span>Agent sessions with their newest upload before {format(new Date(before_at), 'MMM d, HH:mm')}.</span>
+          <span>Agent sessions with their newest upload at or before {format(new Date(before_at), 'MMM d, yyyy, HH:mm:ss')}.</span>
           <Link href={evidenceListPath(slug)} className="text-foreground underline underline-offset-2">Newest sessions</Link>
         </p>
       )}
@@ -40,31 +40,31 @@ export default function EvidenceFilesIndex({ groups, older, before_at, review_re
       )}
       {groups.length === 0 && before_at && <p className="text-sm text-muted-foreground" data-notice="no-older-sessions">No older Agent sessions.</p>}
       {groups.length === 0 && !before_at && (
-          <Card className="border-dashed" data-notice="no-evidence-files">
-            <CardContent className="flex flex-col items-center justify-center py-12 text-center">
-              <Images className="mb-4 h-12 w-12 text-muted-foreground opacity-50" aria-hidden />
-              <h2 className="text-lg font-medium">No Evidence files</h2>
-              <p className="max-w-md text-sm text-muted-foreground">
-                To add a file, run <code className="font-mono text-xs">solidtrace evidence add FILE --caption TEXT</code>.
-                The open-pr and update-pr skills of the solidtrace plugin do this for the checks of a PR.
-              </p>
-            </CardContent>
-          </Card>
+        <Card className="border-dashed" data-notice="no-evidence-files">
+          <CardContent className="flex flex-col items-center justify-center py-12 text-center">
+            <Images className="mb-4 h-12 w-12 text-muted-foreground opacity-50" aria-hidden />
+            <h2 className="text-lg font-medium">No Evidence files</h2>
+            <p className="max-w-md text-sm text-muted-foreground">
+              To add a file, run <code className="font-mono text-xs">solidtrace evidence add FILE --caption TEXT</code>.
+              The open-pr and update-pr skills of the solidtrace plugin do this for the checks of a PR.
+            </p>
+          </CardContent>
+        </Card>
       )}
       {groups.length > 0 && (
-          <div className="space-y-4">
-            <div className="border-t">
-              {groups.map(group => (
-                <SessionBlock key={group.session_id} group={group} slug={slug} openId={openId} onOpenChange={setOpenId} />
-              ))}
-            </div>
-            {older && (
-              <Link href={evidenceListPath(slug, older)} className="inline-flex items-center gap-1 text-sm underline underline-offset-2" data-action="older-sessions">
-                Older sessions
-                <ChevronRight className="h-4 w-4" aria-hidden />
-              </Link>
-            )}
+        <div className="space-y-4">
+          <div className="border-t">
+            {groups.map(group => (
+              <SessionBlock key={group.session_id} group={group} slug={slug} openId={openId} onOpenChange={setOpenId} />
+            ))}
           </div>
+          {older && (
+            <Link href={evidenceListPath(slug, older)} className="inline-flex items-center gap-1 text-sm underline underline-offset-2" data-action="older-sessions">
+              Older sessions
+              <ChevronRight className="h-4 w-4" aria-hidden />
+            </Link>
+          )}
+        </div>
       )}
     </DashboardLayout>
   )

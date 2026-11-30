@@ -106,16 +106,17 @@ class McpEvidenceFileToolsTest < ActiveSupport::TestCase
     end
   end
 
-  test "list_evidence_files gives the next Agent sessions after older, and no older on the last page" do
+  test "list_evidence_files gives the next Agent sessions after next_before, and no next_before on the last page" do
     stub_sessions(sessions: [])
 
     first = call_tool(:list_evidence_files, user: @member, limit: 1)
-    second = call_tool(:list_evidence_files, user: @member, limit: 1, before: first.json["older"])
+    second = call_tool(:list_evidence_files, user: @member, limit: 1, before: first.json["next_before"])
 
     assert_equal [ LATER ], first.json["agent_sessions"].pluck("session_id")
     assert_equal [ SESSION ], second.json["agent_sessions"].pluck("session_id")
     assert_equal false, second.json["more"]
-    assert_nil second.json["older"]
+    assert_nil second.json["next_before"]
+    assert_equal [ LATER ], call_tool(:list_evidence_files, user: @member, limit: 1, before: "").json["agent_sessions"].pluck("session_id")
   end
 
   test "list_evidence_files refuses a before that no answer gave" do
@@ -123,7 +124,7 @@ class McpEvidenceFileToolsTest < ActiveSupport::TestCase
     response = server.handle({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "list_evidence_files", arguments: { before: "yesterday" } } })
 
     assert response.dig(:result, :isError)
-    assert_match "before must be the older of an earlier list_evidence_files answer", response.dig(:result, :content, 0, :text)
+    assert_match "before must be the next_before of an earlier list_evidence_files answer", response.dig(:result, :content, 0, :text)
   end
 
   test "when EventStore cannot answer, list_evidence_files still lists the files, with no facts of their sessions, and says why" do

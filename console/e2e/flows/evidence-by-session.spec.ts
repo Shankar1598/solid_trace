@@ -179,13 +179,13 @@ test('a member pages to older Agent sessions and back to the newest', async ({ p
   try {
     const errors = watchErrors(page)
     await page.goto(`/${ORG}/evidence`)
+    await expect(page.locator('[data-session]')).toHaveCount(100)
     const first = await page.locator('[data-session]').evaluateAll(blocks => blocks.map(b => b.getAttribute('data-session')))
-    expect(first).toHaveLength(100)
     await expect(page.locator('[data-notice="older-page"]')).toHaveCount(0)
 
     await page.locator('[data-action="older-sessions"]').click()
     await expect(page).toHaveURL(/[?&]before=/)
-    await expect(page.locator('[data-notice="older-page"]')).toContainText('Agent sessions with their newest upload before')
+    await expect(page.locator('[data-notice="older-page"]')).toContainText('Agent sessions with their newest upload at or before')
     const second = await page.locator('[data-session]').evaluateAll(blocks => blocks.map(b => b.getAttribute('data-session')))
     expect(second.length).toBeGreaterThan(0)
     expect(second.filter(id => first.includes(id))).toEqual([])
@@ -194,6 +194,11 @@ test('a member pages to older Agent sessions and back to the newest', async ({ p
     await page.locator('[data-notice="older-page"]').getByRole('link', { name: 'Newest sessions' }).click()
     await expect(page.locator('[data-notice="older-page"]')).toHaveCount(0)
     await expect(page.locator('[data-session]').first()).toHaveAttribute('data-session', first[0]!)
+
+    // A cursor older than every upload: the page says so, and shows no first-run help.
+    await page.goto(`/${ORG}/evidence?before=2000-01-01T00:00:00.000000Z_00000000-0000-4000-8000-000000000000`)
+    await expect(page.locator('[data-notice="no-older-sessions"]')).toHaveText('No older Agent sessions.')
+    await expect(page.locator('[data-notice="no-evidence-files"]')).toHaveCount(0)
     expect(errors).toEqual([])
   } finally {
     rails(`EvidenceFile.where("storage_key LIKE ?", ${JSON.stringify(KEY + '%')}).delete_all`)
