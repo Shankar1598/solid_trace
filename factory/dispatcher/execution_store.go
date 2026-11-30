@@ -1,6 +1,7 @@
 package dispatcher
 
 import (
+	"context"
 	"crypto/rand"
 	"database/sql"
 	"errors"
@@ -756,7 +757,15 @@ func (s *store) requeueExecution(id, reason string, at time.Time) (bool, error) 
 // executionsOf reads a Run's Executions, oldest first. The fake clock can give two
 // Executions the same dispatch time: rowid keeps the order in which they were made.
 func (s *store) executionsOf(runID string) ([]dispatcherapi.Execution, error) {
-	rows, err := s.db.Query(`SELECT id, state, dispatched_at, started_at, ended_at, task_delivered_at, end_reason,
+	return executionsIn(context.Background(), s.db, runID)
+}
+
+// executionsIn reads a Run's Executions with q, a database or a connection in
+// a transaction.
+func executionsIn(ctx context.Context, q interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}, runID string) ([]dispatcherapi.Execution, error) {
+	rows, err := q.QueryContext(ctx, `SELECT id, state, dispatched_at, started_at, ended_at, task_delivered_at, end_reason,
 		exit_code, background_tasks_killed, account, form, vm, attach, taken_over_by_id, taken_over_by_name
 		FROM executions WHERE run_id = ? ORDER BY dispatched_at, rowid`, runID)
 	if err != nil {

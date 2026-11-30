@@ -96,10 +96,7 @@ func (d *Dispatcher) takeOverRun(w http.ResponseWriter, r *http.Request, p perso
 	if queued {
 		d.wakeDispatch()
 	}
-	run, err := d.store.run(p.organization.id, id)
-	if err == nil {
-		run.Executions, err = d.store.executionsOf(id)
-	}
+	run, err := d.store.runWithExecutions(p.organization.id, id)
 	if err != nil {
 		d.serverError(w, "read the Run", err)
 		return

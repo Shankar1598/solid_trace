@@ -323,14 +323,9 @@ func TestATakeOverIsRefusedForAQueuedRunAndForARunThatATakeOverQueued(t *testing
 	env.Runner.Agent(takeTask, initLine(t), done("Fixed the tax."), reply, result, waitForEnd)
 	env.Clock.Advance(time.Hour)
 	run, _ := takeOverTerminal(t, env, ana, id)
-	if by := run.Executions[1].TakenOverBy; by == nil || by.Name != "ben@example.com" {
-		t.Errorf("the take-over Execution is by %+v, want Ben", by)
+	if by := run.Executions[1].TakenOverBy; by == nil || by.Name != "ben@example.com" || run.Reason != "taken over by ben@example.com" {
+		t.Errorf("the take-over Execution is by %+v (%s), want Ben", by, run.Reason)
 	}
-	// The Run's reason changes after its Execution runs, so the test waits
-	// for it.
-	waitUntil(t, "the Run's reason says that Ben took it over", func() bool {
-		return getRun(t, ana, id).Reason == "taken over by ben@example.com"
-	})
 }
 
 func TestATakeOverExecutionThatDoesNotStartMakesTheRunWaitOnAPersonWithTheReason(t *testing.T) {

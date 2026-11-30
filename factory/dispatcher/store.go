@@ -1,6 +1,7 @@
 package dispatcher
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -644,6 +645,34 @@ func (s *store) run(organizationID, id string) (dispatcherapi.Run, error) {
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, errNotFound
 	}
+	return r, err
+}
+
+// runWithExecutions reads one Run of the Organization and its Executions in
+// one read transaction. With two reads, a take-over that starts between them
+// gives a queued Run with a running take-over Execution.
+func (s *store) runWithExecutions(organizationID, id string) (dispatcherapi.Run, error) {
+	ctx := context.Background()
+	conn, err := s.db.Conn(ctx)
+	if err != nil {
+		return dispatcherapi.Run{}, err
+	}
+	defer conn.Close()
+	// BEGIN DEFERRED takes no write lock (the database's default is
+	// IMMEDIATE), and its first read fixes the snapshot of both reads.
+	if _, err := conn.ExecContext(ctx, "BEGIN DEFERRED"); err != nil {
+		return dispatcherapi.Run{}, err
+	}
+	defer func() { _, _ = conn.ExecContext(ctx, "ROLLBACK") }() // a read transaction has nothing to keep
+	r, err := scanRun(conn.QueryRowContext(ctx, `SELECT `+runColumns+` FROM runs WHERE organization_id = ? AND id = ?`,
+		organizationID, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return r, errNotFound
+	}
+	if err != nil {
+		return r, err
+	}
+	r.Executions, err = executionsIn(ctx, conn, r.ID)
 	return r, err
 }
 
