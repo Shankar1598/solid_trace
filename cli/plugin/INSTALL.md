@@ -142,3 +142,4 @@ When the setup is done, tell the person:
 
 1. Restart Claude Code. A running session does not load a new plugin.
 2. Optional: to add the review skills (pstack, `/wait-what` and `deslop`), run `/solidtrace:setup-solidtrace-skills` in Claude Code after the restart.
+3. To learn the skills, run `/solidtrace:tutorial`.
