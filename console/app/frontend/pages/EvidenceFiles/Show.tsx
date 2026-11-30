@@ -1,12 +1,12 @@
 import { Link, usePage } from '@inertiajs/react'
 import { format } from 'date-fns'
 import type { ReactNode } from 'react'
-import { EvidenceDeletedNotice, EvidencePlayer } from '@/components/EvidenceViewer'
+import { EvidenceBody } from '@/components/EvidenceViewer'
 import DashboardLayout from '@/components/layouts/DashboardLayout'
 import { PageHeader } from '@/components/PageHeader'
 import { Card, CardContent } from '@/components/ui/card'
 import { agentSessionPath } from '@/lib/agentSessions'
-import { evidenceBytesPath, evidenceTitle, isVideo, type EvidenceFile } from '@/lib/evidenceFiles'
+import { evidenceTitle, type EvidenceFile } from '@/lib/evidenceFiles'
 import { bytesText } from '@/lib/overview'
 import { sessionRecordPath, type SessionReviewRecord } from '@/lib/reviewRecords'
 import type { SharedProps } from '@/types'
@@ -20,7 +20,6 @@ type EvidenceFileProps = EvidenceFile & {
 export default function EvidenceFileShow({ evidence_file: file }: { evidence_file: EvidenceFileProps }) {
   const slug = usePage<SharedProps>().props.current_org?.slug ?? ''
   const title = evidenceTitle(file)
-  const src = evidenceBytesPath(slug, file.id)
   return (
     <DashboardLayout>
       <PageHeader
@@ -29,11 +28,7 @@ export default function EvidenceFileShow({ evidence_file: file }: { evidence_fil
         tabTitle={title}
       />
       <div className="space-y-4">
-        {file.deleted_at
-          ? <EvidenceDeletedNotice createdAt={file.created_at} deletedAt={file.deleted_at} />
-          : isVideo(file)
-            ? <EvidencePlayer src={src} title={title} className="max-h-[75vh]" />
-            : <img src={src} alt={title} className="max-h-[75vh] max-w-full border object-contain" data-evidence="image" />}
+        <EvidenceBody file={file} fit="page" />
         <Facts file={file} slug={slug} />
       </div>
     </DashboardLayout>

@@ -2,9 +2,9 @@ import { test, expect, type Browser, type BrowserContext, type Locator, type Pag
 import { execFileSync } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
-import { resolve } from 'node:path'
 import { shortSession } from '../support/agentTranscripts'
 import { ADMIN, MEMBER, ORG } from '../support/data'
+import { INGEST_URL, rails } from '../support/rails'
 import { expectFits, watchErrors } from '../support/screens'
 import { newContext } from '../support/video'
 
@@ -15,12 +15,6 @@ const TOKEN_NAME = `e2e evidence files ${RUN}`
 const OTHER_ORG = `flow-evidence-${RUN}`
 const DELETED = randomUUID()
 const OUTSIDER = { email: `flow-evidence-${RUN}@solidtrace.local`, password: 'password-1' }
-const INGEST_URL = process.env.E2E_INGEST_URL ?? 'http://localhost:4000'
-const consoleDir = resolve(__dirname, '../..')
-
-const rails = (code: string) => execFileSync('mise', ['exec', '--', 'bin/rails', 'runner', code], {
-  cwd: consoleDir, stdio: 'pipe', timeout: 120_000,
-}).toString().trim()
 
 const session = shortSession('/work/shop', 'Prove the cart page with a screenshot and a video', { input: 10, output: 20, cacheRead: 0, cacheWrite: 0 })
 let token = ''
@@ -191,7 +185,7 @@ test('a member opens Evidence files after sign-in, plays the video at 0.5x, and 
   const files = page.getByRole('region', { name: 'Evidence files' })
   await expect(async () => {
     await page.goto(`/${ORG}/agent_sessions/${session.id}`)
-    await expect(files.getByRole('link')).toHaveText(['Video: Checkout', 'Screenshot: Cart page', 'Screenshot: Old screen'], { timeout: 1_000 })
+    await expect(files.getByRole('link')).toHaveText(['Screenshot: Old screen', 'Screenshot: Cart page', 'Video: Checkout'], { timeout: 1_000 })
   }).toPass({ timeout: 30_000 })
   await expectMarks(files.locator(`[data-evidence-file="${video.json.id}"]`), 'video')
   await expectMarks(files.locator(`[data-evidence-file="${DELETED}"]`), 'deleted')
@@ -204,17 +198,15 @@ test('a member opens Evidence files after sign-in, plays the video at 0.5x, and 
   await expect(page).toHaveURL(`${origin}${imagePath}`)
 
   await page.goto(`/${ORG}/evidence`)
-  const rows = page.getByRole('table', { name: 'Evidence files' }).locator('tbody tr')
-  const ids = await rows.evaluateAll(trs => trs.map(tr => tr.getAttribute('data-evidence-file')))
-  expect(ids.indexOf(video.json.id)).toBeGreaterThanOrEqual(0)
-  expect(ids.indexOf(video.json.id)).toBeLessThan(ids.indexOf(image.json.id))
-  expect(ids.indexOf(image.json.id)).toBeLessThan(ids.indexOf(DELETED))
-  const row = (id: string) => page.locator(`tbody tr[data-evidence-file="${id}"]`)
-  await expectMarks(row(video.json.id), 'video')
-  await expectMarks(row(DELETED), 'deleted')
-  await expect(row(DELETED).locator('[data-badge="deleted"]')).toHaveText('deleted')
-  await expect(row(image.json.id).locator('[data-badge="deleted"]')).toHaveCount(0)
-  await expect(row(image.json.id).locator('img')).toHaveCount(1)
+  const block = page.locator(`[data-session="${session.id}"]`)
+  const tile = (id: string) => block.locator(`[data-evidence-file="${id}"]`)
+  await expect(block.locator('[data-evidence-file]')).toHaveCount(3)
+  const ids = await block.locator('[data-evidence-file]').evaluateAll(tiles => tiles.map(li => li.getAttribute('data-evidence-file')))
+  expect(ids).toEqual([DELETED, image.json.id, video.json.id])
+  await expect(block.locator('[data-session-facts]')).toContainText('3 files')
+  await expectMarks(tile(video.json.id), 'video')
+  await expectMarks(tile(DELETED), 'deleted')
+  await expect(tile(image.json.id).locator('img')).toHaveCount(1)
   const nav = page.getByRole('navigation', { name: 'Main' })
   await expect(nav.getByRole('button', { name: 'Coding agents' })).toHaveAttribute('aria-expanded', 'true')
   await expect(nav.locator('[aria-current="page"]')).toHaveText('Evidence files')
@@ -241,7 +233,7 @@ test('a member opens Evidence files after sign-in, plays the video at 0.5x, and 
     await page.goto(deletedPath)
     await gateShot(page, theme, 'deleted-page')
     await page.goto(`/${ORG}/evidence`)
-    await expect(rows.first()).toBeVisible()
+    await expect(block).toBeVisible()
     await gateShot(page, theme, 'list')
     await page.goto(`/${ORG}/agent_sessions/${session.id}`)
     await files.scrollIntoViewIfNeeded()
@@ -252,18 +244,11 @@ test('a member opens Evidence files after sign-in, plays the video at 0.5x, and 
   for (const theme of ['light', 'dark']) {
     await page.evaluate(scheme => localStorage.setItem('theme', scheme), theme)
     await page.goto(`/${ORG}/evidence`)
-    const phoneRow = row(image.json.id)
-    await expect(phoneRow.getByRole('link', { name: 'Screenshot: Cart page' })).toBeVisible()
-    await expect(phoneRow.locator('[data-cell="phone-facts"] time')).toBeVisible()
-    for (const line of await phoneRow.locator('[data-cell="phone-facts"] > div').all()) await expectFits(line)
-    const fits = await page.evaluate(() => {
-      const table = document.querySelector('[data-slot="table-container"]')!
-      const time = document.querySelector('[data-cell="phone-facts"] time')!.getBoundingClientRect()
-      return { page: document.documentElement.scrollWidth - document.documentElement.clientWidth, table: table.scrollWidth - table.clientWidth, timeRight: time.right }
-    })
-    writeFileSync(test.info().outputPath(`phone-fit-${theme}.json`), JSON.stringify(fits))
-    expect(fits).toEqual({ page: 0, table: 0, timeRight: expect.any(Number) })
-    expect(fits.timeRight).toBeLessThanOrEqual(390)
+    await expect(tile(image.json.id).getByRole('link', { name: 'Screenshot: Cart page' })).toBeVisible()
+    await expectFits(block.locator('[data-session-facts]'))
+    const sideways = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+    writeFileSync(test.info().outputPath(`phone-fit-${theme}.json`), JSON.stringify({ sideways }))
+    expect(sideways).toBe(0)
     await gateShot(page, theme, 'list-phone')
   }
 

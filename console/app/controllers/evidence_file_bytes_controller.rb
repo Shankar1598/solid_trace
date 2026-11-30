@@ -27,7 +27,7 @@ class EvidenceFileBytesController < ApplicationController
   def stream_bytes(file)
     stream = EvidenceFileStream.open(id: file.id, range: request.headers["Range"])
     response.status = stream.status
-    response.headers.merge!("Content-Type" => file.content_type, "Content-Disposition" => "inline", **stream.headers)
+    response.headers.merge!("Content-Type" => served_type(file), "Content-Disposition" => "inline", **stream.headers)
     self.response_body = stream
   rescue EvidenceFileStream::OutsideTheFile => e
     plain_answer("Range Not Satisfiable", :range_not_satisfiable, "Content-Range" => e.content_range)
@@ -36,6 +36,11 @@ class EvidenceFileBytesController < ApplicationController
   rescue EventStore::Unavailable => e
     Rails.logger.error("Evidence file bytes: #{e.message}")
     plain_answer("EventStore can't read the Evidence file. Try again shortly.", :bad_gateway)
+  end
+
+  # EventStore keeps a text file only when it is UTF-8.
+  def served_type(file)
+    file.content_type.start_with?("text/") ? "#{file.content_type}; charset=utf-8" : file.content_type
   end
 
   def plain_answer(text, status, headers = {})

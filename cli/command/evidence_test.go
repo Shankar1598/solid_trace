@@ -30,7 +30,7 @@ func (w *world) lines() []string {
 	return strings.Split(strings.TrimSpace(w.stdout.String()), "\n")
 }
 
-var evidenceLine = regexp.MustCompile(`^https://console\.example\.com/acme/evidence/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12} ((?:image|video)/[a-z0-9]+) ([0-9]+ (?:B|KB)|[0-9]+\.[0-9] MB)$`)
+var evidenceLine = regexp.MustCompile(`^https://console\.example\.com/acme/evidence/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12} ((?:image|video|text)/[a-z0-9]+) ([0-9]+ (?:B|KB)|[0-9]+\.[0-9] MB)$`)
 
 func TestEvidenceAddUploadsEachFileToTheSessionOfClaudeCodeAndPrintsItsLink(t *testing.T) {
 	w := newWorld(t, acme)
@@ -40,23 +40,24 @@ func TestEvidenceAddUploadsEachFileToTheSessionOfClaudeCodeAndPrintsItsLink(t *t
 	w.claudeSession = "0b6f3c1e-8d2a-4c5b-9e7f-1a2b3c4d5e6f"
 	shot := w.evidenceFile("shot.png", pngHead, 86000)
 	video := w.evidenceFile("flow.webm", webmHead, 3_500_000)
+	report := w.evidenceFile("report.md", "# Flow report\n", 2000)
 
-	if code := w.run("evidence", "add", shot, video, "--caption", "Review records list"); code != 0 {
+	if code := w.run("evidence", "add", shot, video, report, "--caption", "Review records list"); code != 0 {
 		t.Fatalf("exit %d\nstderr: %s", code, w.stderr)
 	}
 	lines := w.lines()
-	if len(lines) != 2 {
-		t.Fatalf("stdout: %q, want 2 lines", lines)
+	if len(lines) != 3 {
+		t.Fatalf("stdout: %q, want 3 lines", lines)
 	}
-	for i, want := range [][2]string{{"image/png", "84 KB"}, {"video/webm", "3.3 MB"}} {
+	for i, want := range [][2]string{{"image/png", "84 KB"}, {"video/webm", "3.3 MB"}, {"text/markdown", "2 KB"}} {
 		m := evidenceLine.FindStringSubmatch(lines[i])
 		if m == nil || m[1] != want[0] || m[2] != want[1] {
 			t.Errorf("line %d: %q, want the link, %s and %s", i+1, lines[i], want[0], want[1])
 		}
 	}
 	stored := w.agent.StoredEvidence()
-	if len(stored) != 2 {
-		t.Fatalf("stored: %d files, want 2", len(stored))
+	if len(stored) != 3 {
+		t.Fatalf("stored: %d files, want 3", len(stored))
 	}
 	for _, file := range stored {
 		if file.SessionID != w.claudeSession || file.Caption != "Review records list" {
@@ -118,7 +119,7 @@ func TestEvidenceAddGoesOnAfterAFileThatFailsAndExits1(t *testing.T) {
 	w.signIn()
 	w.stdout = &syncBuffer{}
 	w.claudeSession = "0b6f3c1e-8d2a-4c5b-9e7f-1a2b3c4d5e6f"
-	page := w.evidenceFile("page.svg", "<svg xmlns='http://www.w3.org/2000/svg'/>", 60)
+	page := w.evidenceFile("page.pdf", "%PDF-1.7\n\xe2\xe3\xcf\xd3", 60)
 	missing := filepath.Join(t.TempDir(), "gone.png")
 	shot := w.evidenceFile("shot.png", pngHead, 100)
 
@@ -130,12 +131,26 @@ func TestEvidenceAddGoesOnAfterAFileThatFailsAndExits1(t *testing.T) {
 	}
 	stderr := w.stderr.String()
 	for _, want := range []string{
-		page + ": SolidTrace keeps only PNG, JPEG, WebP and GIF images and MP4 and WebM videos as Evidence files",
+		page + ": SolidTrace keeps only PNG, JPEG, WebP and GIF images, MP4 and WebM videos, and Markdown text files in UTF-8 as Evidence files",
 		missing + ": ",
 	} {
 		if !strings.Contains(stderr, want) {
 			t.Errorf("stderr: %q, want %q", stderr, want)
 		}
+	}
+}
+
+func TestEvidenceAddOfAMarkdownFileOver1MiBPrintsTheLimitThatTheServerGives(t *testing.T) {
+	w := newWorld(t, acme)
+	w.signIn()
+	w.claudeSession = "0b6f3c1e-8d2a-4c5b-9e7f-1a2b3c4d5e6f"
+	report := w.evidenceFile("report.md", "# Report\n", fake.MarkdownLimit+1)
+
+	if code := w.run("evidence", "add", report); code != 1 {
+		t.Fatalf("exit %d, want 1\nstderr: %s", code, w.stderr)
+	}
+	if want := report + ": A Markdown Evidence file is at most 1 MiB; this one has 1048577 bytes."; !strings.Contains(w.stderr.String(), want) {
+		t.Errorf("stderr: %q, want %q", w.stderr, want)
 	}
 }
 

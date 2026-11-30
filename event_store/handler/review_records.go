@@ -2,7 +2,6 @@ package handler
 
 import (
 	"context"
-	"fmt"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
@@ -217,22 +216,9 @@ func (h *ReviewRecordsHandler) OfSessions(c *fiber.Ctx) error {
 	if err != nil {
 		return c.Status(400).JSON(fiber.Map{"error": "the Project id must be a number"})
 	}
-	var req struct {
-		SessionIDs []string `json:"session_ids"`
-	}
-	if err := c.BodyParser(&req); err != nil {
-		return c.Status(400).JSON(fiber.Map{"error": "the body must be JSON"})
-	}
-	if len(req.SessionIDs) > agentSessionsLimit {
-		return c.Status(400).JSON(fiber.Map{"error": fmt.Sprintf("give at most %d session_ids", agentSessionsLimit)})
-	}
-	ids := make([]uuid.UUID, 0, len(req.SessionIDs))
-	for _, s := range req.SessionIDs {
-		id, err := uuid.Parse(s)
-		if err != nil {
-			return c.Status(400).JSON(fiber.Map{"error": "each session_id must be a UUID"})
-		}
-		ids = append(ids, id)
+	ids, problem := parseSessionIDs(c)
+	if problem != "" {
+		return c.Status(400).JSON(fiber.Map{"error": problem})
 	}
 	answer := map[string]sessionReviewRecord{}
 	if len(ids) == 0 {

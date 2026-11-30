@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
@@ -42,6 +43,8 @@ func NewAgentSessionsHandler(sessions AgentSessionReader) *AgentSessionsHandler 
 // are.
 func RegisterAgentQueryRoutes(app *fiber.App, h *AgentSessionsHandler) {
 	app.Post("/api/:project_id/agent-sessions", h.List)
+	// Before :session_id, which would take "by-id" as an id.
+	app.Post("/api/:project_id/agent-sessions/by-id", h.ByID)
 	app.Post("/api/:project_id/agent-sessions/:session_id", h.Show)
 	app.Post("/api/:project_id/agent-sessions/:session_id/line", h.RawLine)
 }
@@ -189,6 +192,66 @@ func (h *AgentSessionsHandler) List(c *fiber.Ctx) error {
 		answer.AgentSessions = append(answer.AgentSessions, agentSessionRowOf(s))
 	}
 	return c.JSON(answer)
+}
+
+// ByID answers POST /api/:project_id/agent-sessions/by-id: the row of each
+// Agent session of session_ids that the Agent Project has, as List gives
+// it, the latest activity first. A session with no upload is not in the
+// answer. It takes at most agentSessionsLimit ids.
+func (h *AgentSessionsHandler) ByID(c *fiber.Ctx) error {
+	projectID, err := parseProjectID(c)
+	if err != nil {
+		return c.Status(400).JSON(fiber.Map{"error": "the Project id must be a number"})
+	}
+	ids, problem := parseSessionIDs(c)
+	if problem != "" {
+		return c.Status(400).JSON(fiber.Map{"error": problem})
+	}
+	rows := []agentSessionRow{}
+	if len(ids) == 0 {
+		return c.JSON(fiber.Map{"agent_sessions": rows})
+	}
+
+	ctx, cancel := context.WithTimeout(storage.TagRead(c.UserContext(), projectID, storage.ReadAgentSessions), agentSessionsByIDTimeout)
+	defer cancel()
+	sessions, err := h.sessions.AgentSessionTotals(ctx, projectID, ids...)
+	if err != nil {
+		logger.L.Error("Reading the Agent sessions by id failed", "project_id", projectID, "error", err)
+		return c.Status(500).JSON(fiber.Map{"error": "Internal error"})
+	}
+	for _, s := range sessions {
+		rows = append(rows, agentSessionRowOf(s))
+	}
+	return c.JSON(fiber.Map{"agent_sessions": rows})
+}
+
+// agentSessionsByIDTimeout bounds ByID's read. Console waits 10 s for it
+// (AgentSessionsView::TIMEOUT_SECONDS), so ClickHouse stops the read when
+// Console has stopped waiting, and a slow ClickHouse does not collect reads
+// that no one waits for.
+const agentSessionsByIDTimeout = 10 * time.Second
+
+// parseSessionIDs reads the body {"session_ids": [...]}: at most
+// agentSessionsLimit UUIDs. With a bad body it gives the reason.
+func parseSessionIDs(c *fiber.Ctx) ([]uuid.UUID, string) {
+	var req struct {
+		SessionIDs []string `json:"session_ids"`
+	}
+	if err := c.BodyParser(&req); err != nil {
+		return nil, "the body must be JSON"
+	}
+	if len(req.SessionIDs) > agentSessionsLimit {
+		return nil, fmt.Sprintf("give at most %d session_ids", agentSessionsLimit)
+	}
+	ids := make([]uuid.UUID, 0, len(req.SessionIDs))
+	for _, s := range req.SessionIDs {
+		id, err := uuid.Parse(s)
+		if err != nil {
+			return nil, "each session_id must be a UUID"
+		}
+		ids = append(ids, id)
+	}
+	return ids, ""
 }
 
 // sumAgentSessions sums the totals of sessions.

@@ -309,7 +309,7 @@ The record of a PR's reviews that the `open-pr` and `update-pr` skills write to 
 _Avoid_: PR record, review report, findings record
 
 **Evidence file**:
-One screenshot or video that an agent uploads with `solidtrace evidence add` to prove a PR: a PNG, JPEG, WebP or GIF image, or an MP4 or WebM video, of at most 32 MiB. It belongs to the **Agent session** that uploaded it. EventStore keeps it, and the PR body links to its page in **Console**, which each member of the **Organization** can open after sign-in. **Evidence Retention** deletes it.
+A screenshot, a video, or a Markdown text file that an agent uploads with `solidtrace evidence add` to prove a PR: a PNG, JPEG, WebP or GIF image, or an MP4 or WebM video, of at most 32 MiB, or a Markdown text file in UTF-8, of at most 1 MiB. It belongs to the **Agent session** that uploaded it. EventStore keeps it, and the PR body links to its page in **Console**, which each member of the **Organization** can open after sign-in. **Evidence Retention** deletes it.
 _Avoid_: attachment, artifact, upload, screenshot (alone), Evidence (alone), a file of a **Run**'s **Evidence**
 
 **Evidence Retention**:
@@ -445,4 +445,4 @@ _Avoid_: command, mention, slash command
 - "session" was being used for a coding agent's conversation as well as a signed-in browser; resolved: **Session** stays the signed-in browser, and an agent's conversation is an **Agent session**.
 - "run" was being used for one time an agent works on a machine and for the whole piece of work across stops; resolved: the whole piece of work is a **Run**, and each time it works on a machine is an **Execution**. A **Monitor**'s run and a **Chart** run are plain verbs, not a **Run**.
 - "checkpoint" was being used for a **Processing cursor** and for the factory's save on an interval; resolved: a **Checkpoint** is only the factory's save, and EventStore's position in its stored Events stays the **Processing cursor**.
-- "evidence" was being used for what a **Run** shows to prove its work, and for the screenshots and videos that prove a PR; resolved: a Run's checks and attached files are its **Evidence**, a screenshot or a video that an agent uploads with `solidtrace evidence add` is an **Evidence file**, and the Evidence section of a PR body is a heading of the body, not a term.
+- "evidence" was being used for what a **Run** shows to prove its work, and for the screenshots, videos and Markdown text files that prove a PR; resolved: a Run's checks and attached files are its **Evidence**, a screenshot, a video or a Markdown text file that an agent uploads with `solidtrace evidence add` is an **Evidence file**, and the Evidence section of a PR body is a heading of the body, not a term.

@@ -1,92 +1,98 @@
 import { Link, usePage } from '@inertiajs/react'
 import { format } from 'date-fns'
-import { Images } from 'lucide-react'
-import { EvidenceThumb } from '@/components/EvidenceFileList'
+import { AlertTriangle, Images } from 'lucide-react'
+import { useState } from 'react'
+import { EvidenceStrip } from '@/components/EvidenceFileList'
 import DashboardLayout from '@/components/layouts/DashboardLayout'
 import { PageHeader } from '@/components/PageHeader'
-import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { agentSessionPath } from '@/lib/agentSessions'
-import { evidencePath, evidenceTitle, type EvidenceFile } from '@/lib/evidenceFiles'
-import { bytesText } from '@/lib/overview'
+import { agentSessionPath, whoText } from '@/lib/agentSessions'
+import type { EvidenceFilesProps, EvidenceSessionGroup } from '@/lib/evidenceFiles'
+import { sessionRecordPath } from '@/lib/reviewRecords'
 import type { SharedProps } from '@/types'
 
-type EvidenceFilesProps = { rows: EvidenceFile[]; more: boolean }
+const DESCRIPTION = 'The screenshots, videos and Markdown files that agents uploaded to prove their PRs, by Agent session, newest first.'
 
-const DESCRIPTION = 'The screenshots and videos that agents uploaded to prove their PRs, newest first.'
-
-export default function EvidenceFilesIndex({ evidence_files: view }: { evidence_files: EvidenceFilesProps }) {
+export default function EvidenceFilesIndex({ groups, more, review_records_known, event_store }: EvidenceFilesProps) {
   const slug = usePage<SharedProps>().props.current_org?.slug ?? ''
+  // One open file for the page: each session's popup finds it only in its own files.
+  const [openId, setOpenId] = useState<string | null>(null)
   return (
     <DashboardLayout>
       <PageHeader title="Evidence files" description={DESCRIPTION} />
-      {view.rows.length === 0
+      {!event_store.available && (
+        <div role="alert" className="mb-4 flex items-start gap-2 border border-warning/40 px-3 py-2 text-sm" data-notice="event-store-error">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden />
+          <span>{event_store.error}</span>
+        </div>
+      )}
+      {event_store.available && !review_records_known && groups.length > 0 && (
+        <div role="alert" className="mb-4 flex items-start gap-2 border border-warning/40 px-3 py-2 text-sm" data-notice="review-records-unknown">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden />
+          <span>EventStore cannot give the Review records now, so no session shows its Review record. Try again shortly.</span>
+        </div>
+      )}
+      {groups.length === 0
         ? (
           <Card className="border-dashed" data-notice="no-evidence-files">
             <CardContent className="flex flex-col items-center justify-center py-12 text-center">
               <Images className="mb-4 h-12 w-12 text-muted-foreground opacity-50" aria-hidden />
               <h2 className="text-lg font-medium">No Evidence files</h2>
               <p className="max-w-md text-sm text-muted-foreground">
-                The open-pr and update-pr skills of the solidtrace plugin upload the screenshots and videos of their checks with solidtrace evidence add. They show here.
+                To add a file, run <code className="font-mono text-xs">solidtrace evidence add FILE --caption TEXT</code>.
+                The open-pr and update-pr skills of the solidtrace plugin do this for the checks of a PR.
               </p>
             </CardContent>
           </Card>
         )
         : (
-          <div className="space-y-2">
-            <div className="overflow-x-auto border">
-              <Table aria-label="Evidence files">
-                <TableHeader>
-                  <TableRow>
-                    <TableHead className="w-20"><span className="sr-only">Preview</span></TableHead>
-                    <TableHead>Caption</TableHead>
-                    <TableHead className="max-md:hidden">Type</TableHead>
-                    <TableHead className="text-right max-md:hidden">Size</TableHead>
-                    <TableHead className="max-md:hidden">Agent session</TableHead>
-                    <TableHead className="max-md:hidden">Uploaded by</TableHead>
-                    <TableHead className="max-md:hidden">Uploaded</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {view.rows.map(file => (
-                    <TableRow key={file.id} data-evidence-file={file.id}>
-                      <TableCell><EvidenceThumb file={file} className="h-10 w-16" /></TableCell>
-                      <TableCell className="max-w-64 md:max-w-md" data-cell="caption">
-                        <Link href={evidencePath(slug, file.id)} className="block truncate font-medium underline-offset-2 hover:underline" title={evidenceTitle(file)}>
-                          {evidenceTitle(file)}
-                        </Link>
-                        {file.deleted_at && <Badge variant="neutral" data-badge="deleted">deleted</Badge>}
-                        <div className="mt-1 space-y-0.5 font-mono text-xs text-muted-foreground md:hidden" data-cell="phone-facts">
-                          <div className="flex gap-2"><UploadedAt file={file} /><SessionLink file={file} slug={slug} /></div>
-                          <div className="truncate">{file.content_type} · {bytesText(file.byte_size)}</div>
-                        </div>
-                      </TableCell>
-                      <TableCell className="font-mono text-xs max-md:hidden" data-cell="type">{file.content_type}</TableCell>
-                      <TableCell className="text-right font-mono text-xs tabular-nums whitespace-nowrap max-md:hidden" data-cell="size">{bytesText(file.byte_size)}</TableCell>
-                      <TableCell className="max-md:hidden"><SessionLink file={file} slug={slug} /></TableCell>
-                      <TableCell className="text-xs max-md:hidden">{file.uploaded_by ?? <span className="text-muted-foreground">Deleted user</span>}</TableCell>
-                      <TableCell className="font-mono text-xs whitespace-nowrap max-md:hidden" data-cell="uploaded"><UploadedAt file={file} /></TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+          <div className="space-y-4">
+            <div className="border-t">
+              {groups.map(group => (
+                <SessionBlock key={group.session_id} group={group} slug={slug} openId={openId} onOpenChange={setOpenId} />
+              ))}
             </div>
-            {view.more && <p className="text-xs text-muted-foreground">The {view.rows.length.toLocaleString()} newest Evidence files.</p>}
+            {more && <p className="text-xs text-muted-foreground">The {groups.length.toLocaleString()} Agent sessions with the newest uploads.</p>}
           </div>
         )}
     </DashboardLayout>
   )
 }
 
-function UploadedAt({ file }: { file: EvidenceFile }) {
-  return <time dateTime={file.created_at}>{format(new Date(file.created_at), 'MMM d, HH:mm')}</time>
-}
-
-function SessionLink({ file, slug }: { file: EvidenceFile; slug: string }) {
+function SessionBlock({ group, slug, openId, onOpenChange }: {
+  group: EvidenceSessionGroup
+  slug: string
+  openId: string | null
+  onOpenChange: (id: string | null) => void
+}) {
+  const { session, review_record: record, files } = group
+  const title = session?.title
+  const place = session?.repository ?? session?.folder
   return (
-    <Link href={agentSessionPath(slug, file.agent_session_id)} className="font-mono text-xs text-foreground underline underline-offset-2">
-      {file.agent_session_id.slice(0, 8)}
-    </Link>
+    <section aria-label={title ?? group.session_id} className="space-y-3 border-b py-4" data-session={group.session_id}>
+      <div className="space-y-1">
+        <div className="flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
+          <h2 className="min-w-0 truncate text-sm font-semibold" data-session-title>
+            <Link href={agentSessionPath(slug, group.session_id)} title={title ?? group.session_id} className="underline-offset-2 hover:underline">
+              {title ?? <span className="font-mono text-xs font-normal">{group.session_id.slice(0, 8)}</span>}
+            </Link>
+          </h2>
+          <time dateTime={group.newest_at} className="shrink-0 font-mono text-xs text-muted-foreground" data-newest>
+            {format(new Date(group.newest_at), 'MMM d, HH:mm')}
+          </time>
+        </div>
+        <div className="flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-muted-foreground" data-session-facts>
+          {session && <span>{whoText(session)}</span>}
+          {place && <span className="min-w-0 truncate font-mono">{place}</span>}
+          {record && (
+            <Link href={sessionRecordPath(slug, record)} className="text-foreground underline underline-offset-2" data-review-record-link>
+              Review record, round {record.round}
+            </Link>
+          )}
+          <span>{files.length === 1 ? '1 file' : `${files.length} files`}</span>
+        </div>
+      </div>
+      <EvidenceStrip files={files} openId={openId} onOpenChange={onOpenChange} />
+    </section>
   )
 }

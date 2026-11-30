@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { evidenceDeletedText, evidenceFileOfLink, evidenceTitle, evidenceBytesPath, evidencePath, isPlainClick, readSpeed, saveSpeed, type EvidenceFile } from './evidenceFiles'
+import { evidenceDeletedText, evidenceFileOfLink, evidenceKind, evidenceTitle, evidenceBytesPath, evidencePath, isPlainClick, readSpeed, saveSpeed, type EvidenceFile } from './evidenceFiles'
 import type { StorageLike } from './recentQueries'
 
 function memoryStorage(): StorageLike {
@@ -59,6 +59,24 @@ describe('an Evidence file', () => {
     expect(evidenceTitle(file('video/webm', 'Checkout'))).toBe('Video: Checkout')
     expect(evidenceTitle(file('image/png'))).toBe('Screenshot')
     expect(evidenceTitle(file('video/webm'))).toBe('Video')
+    expect(evidenceTitle(file('text/markdown', 'Flow report'))).toBe('Text: Flow report')
+    expect(evidenceTitle(file('text/markdown; charset=utf-8'))).toBe('Text')
+  })
+
+  it('shows as a video for each video type, as text for each text type, and else as an image', () => {
+    for (const type of ['video/webm', 'video/mp4']) expect(evidenceKind(file(type))).toEqual({ kind: 'video' })
+    for (const type of ['text/markdown', 'text/markdown; charset=utf-8', 'text/plain']) expect(evidenceKind(file(type))).toEqual({ kind: 'text' })
+    for (const type of ['image/png', 'image/svg+xml', 'application/json']) expect(evidenceKind(file(type))).toEqual({ kind: 'image' })
+  })
+
+  it('shows as the notice of its delete once Evidence Retention deleted it, whatever its type', () => {
+    for (const type of ['image/png', 'video/webm', 'text/markdown']) {
+      expect(evidenceKind({ ...file(type), deleted_at: '2026-11-26T12:00:00Z' })).toEqual({ kind: 'deleted', deletedAt: '2026-11-26T12:00:00Z' })
+    }
+  })
+
+  it('keeps the name of what it was once it is deleted', () => {
+    expect(evidenceTitle({ ...file('video/webm', 'Checkout'), deleted_at: '2026-11-26T12:00:00Z' })).toBe('Video: Checkout')
   })
 })
 

@@ -27,8 +27,9 @@ const evidenceTimeout = 10 * time.Minute
 
 // UploadEvidenceFile stores one Evidence file of an Agent session: the body
 // is its bytes, and the query can give a caption. The type is found from
-// the first bytes: PNG, JPEG, WebP, GIF, MP4 or WebM, else 415. A file over
-// 32 MiB gets 413. An Agent session that another person uploaded gets 403,
+// the bytes: PNG, JPEG, WebP, GIF, MP4 or WebM, else Markdown when the
+// bytes are text, else 415. A file over 32 MiB, or a Markdown file over
+// 1 MiB, gets 413. An Agent session that another person uploaded gets 403,
 // as UploadAgentFile answers. The file can come before its Agent session.
 //
 // 201 answers the new file's id, its Console URL, its type and its size.
@@ -64,7 +65,11 @@ func (h *AgentHandler) UploadEvidenceFile(c *fiber.Ctx) error {
 	contentType, known := storage.EvidenceContentType(body)
 	if coding, err := contentCoding(c.Get(fiber.HeaderContentEncoding)); err != nil || coding != "" || !known {
 		return c.Status(fiber.StatusUnsupportedMediaType).JSON(fiber.Map{
-			"error": "An Evidence file is a PNG, JPEG, WebP or GIF image, or an MP4 or WebM video, sent as its bytes with no Content-Encoding."})
+			"error": "An Evidence file is a PNG, JPEG, WebP or GIF image, an MP4 or WebM video, or a Markdown text file in UTF-8, sent as its bytes with no Content-Encoding."})
+	}
+	if len(body) > contentType.MaxBytes() {
+		return c.Status(fiber.StatusRequestEntityTooLarge).JSON(fiber.Map{
+			"error": fmt.Sprintf("A %s Evidence file is at most %d MiB; this one has %d bytes.", contentType.Name(), contentType.MaxBytes()>>20, len(body))})
 	}
 
 	ctx, cancel := context.WithTimeout(c.UserContext(), evidenceTimeout)

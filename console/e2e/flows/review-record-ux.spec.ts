@@ -119,8 +119,9 @@ test('an Evidence file opens in a popup, and the Review record page shows the PR
 
   await uploadTranscript(withBody)
   await uploadTranscript(oldStyle)
-  const image = await ingest(withBody, 'evidence', { caption: 'Cart page' }, png)
+  // The strip is in upload order, so the video comes first.
   const video = await ingest(withBody, 'evidence', { caption: 'Checkout, with the coupon field and the total that it changes' }, webm)
+  const image = await ingest(withBody, 'evidence', { caption: 'Cart page' }, png)
   const body = [
     '## What changes', '', 'The cart page shows the **total** with the discount.', '',
     '## Evidence', '', `- [Screenshot: Cart page](${image.url})`, `- [Video: Checkout](${video.url})`, '- [The spec](https://example.com/spec)', '',

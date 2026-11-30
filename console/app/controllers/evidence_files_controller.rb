@@ -6,10 +6,7 @@ class EvidenceFilesController < ApplicationController
   before_action :set_current_org
 
   def index
-    rows = @current_org.evidence_files.limit(EvidenceFile::LIST_LIMIT + 1).list_rows
-    render inertia: "EvidenceFiles/Index", props: {
-      evidence_files: { rows: rows.first(EvidenceFile::LIST_LIMIT), more: rows.size > EvidenceFile::LIST_LIMIT },
-    }
+    render inertia: "EvidenceFiles/Index", props: EvidenceFilesView.new(organization: @current_org).to_h
   end
 
   def show

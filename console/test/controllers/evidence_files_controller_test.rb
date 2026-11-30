@@ -11,6 +11,9 @@ class EvidenceFilesControllerTest < ActionDispatch::IntegrationTest
   SHOT = "6f1e3a5c-2b4d-4f6a-8c0e-3d5b7f9a1c4e"
   VIDEO = "9e1f3a5c-2b4d-4f6a-8c0e-3d5b7f9a1c4e"
   OTHER = "1a2b3c4d-2b4d-4f6a-8c0e-3d5b7f9a1c4e"
+  REPORT = "4c2d1e3f-2b4d-4f6a-8c0e-3d5b7f9a1c4e"
+  LATER = "7d4e2a1b-6a51-4c8e-9a3d-0f6d1c2b3a41"
+  LATER_SHOT = "8a1b2c3d-2b4d-4f6a-8c0e-3d5b7f9a1c4e"
 
   setup do
     @organization = create(:organization, slug: "acme")
@@ -29,9 +32,9 @@ class EvidenceFilesControllerTest < ActionDispatch::IntegrationTest
       .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: { sessions: {} }.to_json)
   end
 
-  def evidence(id, organization: @organization, content_type: "image/png", byte_size: 84, caption: nil, created_at: Time.current, deleted_at: nil)
+  def evidence(id, organization: @organization, session: SESSION, content_type: "image/png", byte_size: 84, caption: nil, created_at: Time.current, deleted_at: nil)
     EvidenceFile.insert!({
-      id: id, organization_id: organization.id, agent_session_id: SESSION, sha256: sha256(id), caption: caption,
+      id: id, organization_id: organization.id, agent_session_id: session, sha256: sha256(id), caption: caption,
       content_type: content_type, byte_size: byte_size, storage_key: "evidence/org=#{organization.id}/#{id}.png",
       uploaded_by_user_id: @admin.id, created_at: created_at, deleted_at: deleted_at,
     })
@@ -52,24 +55,114 @@ class EvidenceFilesControllerTest < ActionDispatch::IntegrationTest
     "#{EventStore.base_url}/evidence/#{id}/content"
   end
 
-  test "a member sees the Organization's Evidence files, the newest first" do
+  test "a member sees the Evidence files by Agent session: the newest upload first, and the files of each in upload order" do
+    project = AgentSessionsSettings.turn_on(organization: @organization, user: @admin, entries: [ "github.com/acme/shop" ], confirmed: "1").project
+    # The newer file goes in first, so the rows are not stored in upload order.
+    evidence(LATER_SHOT, session: LATER, created_at: Time.utc(2026, 11, 26, 11, 30, 0))
+    evidence(REPORT, session: LATER, content_type: "text/markdown", caption: "Flow report", created_at: Time.utc(2026, 11, 26, 9, 0, 0))
+    facts = stub_request(:post, "#{EventStore.base_url}/api/#{project.id}/agent-sessions/by-id")
+      .with(body: { session_ids: [ LATER, SESSION ] }.to_json)
+      .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: { agent_sessions: [
+        { id: LATER, title: "Group Evidence by session", user_id: @admin.id, repository: "github.com/acme/shop", folder: "/work/shop", run_id: "" },
+        { id: SESSION, title: "", user_id: 0, repository: "", folder: "/work/shop", run_id: "run_42", project: "shop" }
+      ] }.to_json)
+    stub_request(:post, "#{EventStore.base_url}/api/#{project.id}/review-records/sessions")
+      .with(body: hash_including(session_ids: [ LATER, SESSION ]))
+      .to_return(status: 200, headers: { "Content-Type" => "application/json" },
+                 body: { sessions: { LATER => { id: "r1", pr: "https://github.com/acme/shop/pull/7", round: 2 } } }.to_json)
     sign_in_as(@member)
 
-    view = inertia_page(evidence_files_path(org_slug: "acme"), "EvidenceFiles/Index")["evidence_files"]
+    view = inertia_page(evidence_files_path(org_slug: "acme"), "EvidenceFiles/Index")
 
-    assert_equal [ VIDEO, SHOT ], view["rows"].map { |row| row["id"] }
-    assert_equal [ "Cart page", "image/png", 84, SESSION, "Ada", nil ],
-      view["rows"].last.values_at("caption", "content_type", "byte_size", "agent_session_id", "uploaded_by", "deleted_at")
+    assert_requested facts
+    assert_equal [ LATER, SESSION ], view["groups"].map { |group| group["session_id"] }
+    later, first = view["groups"]
+    assert_equal [ REPORT, LATER_SHOT ], later["files"].map { |file| file["id"] }
+    assert_equal [ SHOT, VIDEO ], first["files"].map { |file| file["id"] }
+    assert_equal [ "Flow report", "text/markdown", "Ada" ], later["files"].first.values_at("caption", "content_type", "uploaded_by")
+    assert_equal "2026-11-26T11:30:00.000Z", later["newest_at"]
+    assert_equal({ "title" => "Group Evidence by session", "person" => { "id" => @admin.id, "name" => "Ada" }, "run" => nil,
+                   "repository" => "github.com/acme/shop", "folder" => "/work/shop" }, later["session"])
+    assert_equal({ "title" => nil, "person" => nil, "run" => { "id" => "run_42", "project" => "shop" }, "repository" => nil, "folder" => "/work/shop" },
+      first["session"])
+    assert_equal({ "id" => "r1", "pr" => "https://github.com/acme/shop/pull/7", "round" => 2 }, later["review_record"])
+    assert_nil first["review_record"]
+    assert_not view["more"]
+    assert_equal({ "available" => true }, view["event_store"])
+  end
+
+  test "two files of a session that came at the same time keep one order, by id" do
+    at = Time.utc(2026, 11, 26, 12, 0, 0)
+    evidence(LATER_SHOT, session: LATER, created_at: at)
+    evidence(REPORT, session: LATER, created_at: at)
+    sign_in_as(@member)
+
+    view = inertia_page(evidence_files_path(org_slug: "acme"), "EvidenceFiles/Index")
+
+    assert_equal [ REPORT, LATER_SHOT ], view["groups"].first["files"].map { |file| file["id"] }
+  end
+
+  test "a session that EventStore has not stored yet has no facts" do
+    project = AgentSessionsSettings.turn_on(organization: @organization, user: @admin, entries: [ "github.com/acme/shop" ], confirmed: "1").project
+    stub_request(:post, "#{EventStore.base_url}/api/#{project.id}/agent-sessions/by-id")
+      .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: { agent_sessions: [] }.to_json)
+    sign_in_as(@member)
+
+    group = inertia_page(evidence_files_path(org_slug: "acme"), "EvidenceFiles/Index")["groups"].sole
+
+    assert_equal SESSION, group["session_id"]
+    assert_nil group["session"]
+  end
+
+  test "the page shows the sessions with the newest uploads up to its limit, asks EventStore for those only, and says that there are more" do
+    project = AgentSessionsSettings.turn_on(organization: @organization, user: @admin, entries: [ "github.com/acme/shop" ], confirmed: "1").project
+    evidence(LATER_SHOT, session: LATER, created_at: Time.utc(2026, 11, 26, 11, 30, 0))
+    by_id = "#{EventStore.base_url}/api/#{project.id}/agent-sessions/by-id"
+    stub_request(:post, by_id).to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: { agent_sessions: [] }.to_json)
+    sign_in_as(@member)
+
+    view = stub_const(EvidenceFilesView, :MOST_SESSIONS, 1) { inertia_page(evidence_files_path(org_slug: "acme"), "EvidenceFiles/Index") }
+
+    assert_equal [ LATER ], view["groups"].map { |group| group["session_id"] }
+    assert view["more"]
+    assert_requested(:post, by_id, times: 1) { |request| JSON.parse(request.body) == { "session_ids" => [ LATER ] } }
+  end
+
+  test "with exactly as many sessions as its limit, the page shows them all and does not say that there are more" do
+    evidence(LATER_SHOT, session: LATER, created_at: Time.utc(2026, 11, 26, 11, 30, 0))
+    sign_in_as(@member)
+
+    view = stub_const(EvidenceFilesView, :MOST_SESSIONS, 2) { inertia_page(evidence_files_path(org_slug: "acme"), "EvidenceFiles/Index") }
+
+    assert_equal [ LATER, SESSION ], view["groups"].map { |group| group["session_id"] }
     assert_not view["more"]
   end
 
-  test "the list shows at most its limit of files, and says that there are more" do
+  test "when EventStore cannot answer, the page shows the groups with no facts, and why" do
+    project = AgentSessionsSettings.turn_on(organization: @organization, user: @admin, entries: [ "github.com/acme/shop" ], confirmed: "1").project
+    stub_request(:post, "#{EventStore.base_url}/api/#{project.id}/agent-sessions/by-id").to_raise(Errno::ECONNREFUSED)
+    stub_request(:post, "#{EventStore.base_url}/api/#{project.id}/review-records/sessions").to_raise(Errno::ECONNREFUSED)
     sign_in_as(@member)
 
-    view = stub_const(EvidenceFile, :LIST_LIMIT, 1) { inertia_page(evidence_files_path(org_slug: "acme"), "EvidenceFiles/Index")["evidence_files"] }
+    view = inertia_page(evidence_files_path(org_slug: "acme"), "EvidenceFiles/Index")
 
-    assert_equal [ VIDEO ], view["rows"].map { |row| row["id"] }
-    assert view["more"]
+    group = view["groups"].sole
+    assert_equal [ SESSION, nil, nil, [ SHOT, VIDEO ] ], [ group["session_id"], group["session"], group["review_record"], group["files"].map { |file| file["id"] } ]
+    assert_equal false, view.dig("event_store", "available")
+    assert_match(/\AEventStore can't read the Agent sessions: /, view.dig("event_store", "error"))
+  end
+
+  test "when only the Review records cannot be read, the page says that it does not know them" do
+    project = AgentSessionsSettings.turn_on(organization: @organization, user: @admin, entries: [ "github.com/acme/shop" ], confirmed: "1").project
+    stub_request(:post, "#{EventStore.base_url}/api/#{project.id}/agent-sessions/by-id")
+      .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: { agent_sessions: [] }.to_json)
+    stub_request(:post, "#{EventStore.base_url}/api/#{project.id}/review-records/sessions").to_raise(Errno::ECONNREFUSED)
+    sign_in_as(@member)
+
+    view = inertia_page(evidence_files_path(org_slug: "acme"), "EvidenceFiles/Index")
+
+    assert_equal [ true, false ], [ view.dig("event_store", "available"), view["review_records_known"] ]
+    assert_nil view["groups"].sole["review_record"]
   end
 
   test "a member opens a file's page, with the Review record of its Agent session" do
@@ -144,7 +237,7 @@ class EvidenceFilesControllerTest < ActionDispatch::IntegrationTest
     assert_response :not_found
     get evidence_file_bytes_path(org_slug: "acme", id: OTHER)
     assert_response :not_found
-    assert_equal [ VIDEO, SHOT ], inertia_page(evidence_files_path(org_slug: "acme"), "EvidenceFiles/Index").dig("evidence_files", "rows").map { |row| row["id"] }
+    assert_equal [ [ SHOT, VIDEO ] ], inertia_page(evidence_files_path(org_slug: "acme"), "EvidenceFiles/Index")["groups"].map { |group| group["files"].map { |file| file["id"] } }
 
     assert_not_requested bytes
   end
@@ -158,12 +251,28 @@ class EvidenceFilesControllerTest < ActionDispatch::IntegrationTest
 
     assert_response :ok
     assert_equal "p" * 84, response.body
-    assert_equal "image/png", response.media_type
+    assert_equal "image/png", response.headers["Content-Type"]
     assert_equal "nosniff", response.headers["X-Content-Type-Options"]
     assert_equal "sandbox", response.headers["Content-Security-Policy"]
     assert_equal "inline", response.headers["Content-Disposition"]
     assert_equal "bytes", response.headers["Accept-Ranges"]
     assert_equal "84", response.headers["Content-Length"]
+  end
+
+  test "the bytes of a Markdown file are UTF-8 text, with the headers that keep them from running as a page" do
+    text = "# Flow report\n\n✓ passed\n"
+    evidence(REPORT, content_type: "text/markdown", byte_size: text.bytesize)
+    stub_request(:get, content_url(REPORT))
+      .to_return(status: 200, headers: { "Content-Type" => "text/markdown", "Content-Length" => text.bytesize.to_s }, body: text)
+    sign_in_as(@member)
+
+    get evidence_file_bytes_path(org_slug: "acme", id: REPORT)
+
+    assert_response :ok
+    assert_equal "text/markdown; charset=utf-8", response.headers["Content-Type"]
+    assert_equal text, response.body.force_encoding(Encoding::UTF_8)
+    assert_equal "nosniff", response.headers["X-Content-Type-Options"]
+    assert_equal "sandbox", response.headers["Content-Security-Policy"]
   end
 
   test "the browser keeps the bytes, and gets 304 for its ETag without a read from EventStore" do

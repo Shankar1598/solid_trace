@@ -348,7 +348,8 @@ Usage:
   solidtrace evidence add FILE... [--caption TEXT] [--session ID]
       Upload each FILE as an Evidence file of the Agent session: a PNG,
       JPEG, WebP or GIF image, or an MP4 or WebM video, of at most ` + evidenceLimit + `,
-      that proves a PR. The Agent session is --session, else
+      or a Markdown text file in UTF-8 (for example a test report) of at
+      most ` + markdownLimit + `, that proves a PR. The Agent session is --session, else
       ` + ClaudeSessionEnv + `, which Claude Code sets. --caption (at most
       ` + strconv.Itoa(agentapi.MaxEvidenceCaption) + ` characters) goes with each FILE. For each FILE it prints one
       line: the link to the file's page in Console, the type and the size.

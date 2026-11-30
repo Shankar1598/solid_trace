@@ -219,6 +219,9 @@ func (c *Client) uploadClient(ctx context.Context, size int) (context.Context, c
 
 const MaxEvidenceBytes = 32 << 20
 
+// MaxMarkdownEvidenceBytes is the most bytes of a Markdown Evidence file.
+const MaxMarkdownEvidenceBytes = 1 << 20
+
 // MaxEvidenceCaption is the most characters (runes) of the caption of an
 // Evidence file.
 const MaxEvidenceCaption = 200

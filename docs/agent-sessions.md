@@ -308,7 +308,7 @@ solidtrace evidence add evidence/review-records-list.png --caption "The Review r
 
 - **The Agent session** is `--session`, else `CLAUDE_CODE_SESSION_ID`, which Claude Code sets in its Bash tool. With neither, the command exits 1 before it uploads.
 - **The caption** is at most 200 characters. It applies to each file of the call, so the skills upload each file in its own call.
-- **The types** are PNG, JPEG, WebP and GIF images, and MP4 and WebM videos. EventStore finds the type from the bytes, not from the file name, and refuses each other type, such as SVG or HTML. A file is at most 32 MiB.
+- **The types** are PNG, JPEG, WebP and GIF images, MP4 and WebM videos, and Markdown text files. EventStore finds the type from the bytes, not from the file name. A body that is valid UTF-8 with no NUL byte, and is no image or video, is a Markdown file. EventStore refuses each other body, such as a PDF. It keeps an SVG or HTML file as Markdown text, and Console never serves it as SVG or HTML. A file is at most 32 MiB, and a Markdown file at most 1 MiB.
 - **A file that fails** prints its error. The command continues with the next file, and exits 1 at the end.
 - **The same file again** to the same Agent session gives the same link.
 - **An older server** answers 404, and the command says `this SolidTrace server is too old for Evidence files: ask the operator to upgrade it`.
@@ -325,7 +325,9 @@ The link opens `/<org>/evidence/<id>` in Console. A person who is not signed in 
 
 Console streams the bytes from EventStore with `Range`, so a video can seek. It sends the stored `Content-Type`, with `X-Content-Type-Options: nosniff`, `Content-Security-Policy: sandbox`, `Content-Disposition: inline` and `Cache-Control: private`.
 
-**Coding agents** → **Evidence files** lists the Evidence files of the Organization, the newest first: a small image or a video mark, the caption, the type, the size, the Agent session, the uploader and the date. A deleted file shows **deleted**. The page of each Agent session lists the Evidence files of that Agent session. The page of each Review record lists the Evidence files of the Agent sessions of all the rounds of its PR. On both pages, a click opens a file in a popup: the image fits the window, a video has its speed control, and the popup shows the whole caption, "n of N", the previous and the next file (← and →, or the buttons) and **Open page**. Esc closes it. A click with Ctrl, Cmd, Shift or the middle button opens the file's page.
+**Coding agents** → **Evidence files** shows a block for each of the 100 Agent sessions with the newest uploads, the newest first: the title of the Agent session, the person or the Run, the repository, the link to its Review record, and its files in upload order. Each file shows a small image, or a video, text or deleted mark, and its caption. A Markdown file shows as Markdown, in a panel of at most 72 characters a line. The page of each Agent session lists the Evidence files of that Agent session, in upload order. The page of each Review record lists the Evidence files of the Agent sessions of all the rounds of its PR, in upload order. On each of these pages, a click opens a file in a popup: the image fits the window, a video has its speed control, the text of a Markdown file scrolls in its panel, and the popup shows the whole caption, "n of N", the previous and the next file (← and →, or the buttons) and **Open page**. Esc closes it. A click with Ctrl, Cmd, Shift or the middle button opens the file's page.
+
+Over MCP, `list_evidence_files` lists the Evidence files by Agent session, as the Evidence files page does, and `get_evidence_file` reads one, with the text of a Markdown file ([MCP tools](mcp.md#tools)).
 
 ### Prove a change of a session: prove-it
 

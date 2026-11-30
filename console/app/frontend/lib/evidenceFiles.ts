@@ -1,4 +1,6 @@
+import type { AgentSessionRow } from './agentSessions'
 import type { StorageLike } from './recentQueries'
+import type { SessionReviewRecord } from './reviewRecords'
 
 export interface EvidenceFile {
   id: string
@@ -11,14 +13,55 @@ export interface EvidenceFile {
   deleted_at: string | null
 }
 
+/** The facts of an Agent session that EventStore gives, for the header of its group. */
+export type EvidenceSession = Pick<AgentSessionRow, 'person' | 'run'> & {
+  title: string | null
+  repository: string | null
+  folder: string | null
+}
+
+/** One Agent session of the Evidence files page, with its files. */
+export interface EvidenceSessionGroup {
+  session_id: string
+  /** Null when EventStore cannot answer, or has not stored the session yet. */
+  session: EvidenceSession | null
+  review_record: SessionReviewRecord | null
+  newest_at: string
+  /** In upload order, the oldest first. */
+  files: EvidenceFile[]
+}
+
+export interface EvidenceFilesProps {
+  groups: EvidenceSessionGroup[]
+  more: boolean
+  /** False when EventStore cannot give the Review records: then no session shows one. */
+  review_records_known: boolean
+  event_store: { available: boolean; error?: string }
+}
+
 export const evidencePath = (slug: string, id: string) => `/${slug}/evidence/${id}`
 
 export const evidenceBytesPath = (slug: string, id: string) => `${evidencePath(slug, id)}/file`
 
-export const isVideo = (file: EvidenceFile) => file.content_type.startsWith('video/')
+/**
+ * What an Evidence file shows: the notice of a file that Evidence Retention
+ * deleted, a video, the text of a Markdown file (EventStore keeps a text
+ * body as text/markdown), or else an image.
+ */
+export type EvidenceKind = { kind: 'deleted'; deletedAt: string } | { kind: StoredKind }
 
+type StoredKind = 'video' | 'text' | 'image'
+
+const kindOfType = (type: string): StoredKind => type.startsWith('video/') ? 'video' : type.startsWith('text/') ? 'text' : 'image'
+
+export const evidenceKind = (file: Pick<EvidenceFile, 'content_type' | 'deleted_at'>): EvidenceKind =>
+  file.deleted_at ? { kind: 'deleted', deletedAt: file.deleted_at } : { kind: kindOfType(file.content_type) }
+
+const KIND_NAMES: Record<StoredKind, string> = { video: 'Video', text: 'Text', image: 'Screenshot' }
+
+/** The name of a file by its kind and its caption, as the PR body names it. A deleted file keeps the name of what it was. */
 export function evidenceTitle(file: EvidenceFile): string {
-  const kind = isVideo(file) ? 'Video' : 'Screenshot'
+  const kind = KIND_NAMES[kindOfType(file.content_type)]
   return file.caption ? `${kind}: ${file.caption}` : kind
 }
 

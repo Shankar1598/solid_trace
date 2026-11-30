@@ -52,6 +52,7 @@ module McpTools
       "ProjectKey" => [ "key", "get_project_setup" ],
       "OrganizationUser" => [ "member", "list_members" ],
       "LogTransformVersion" => [ "Log transform version", "get_log_transform" ],
+      "EvidenceFile" => [ "Evidence file", "list_evidence_files" ],
     }.freeze
 
     class << self

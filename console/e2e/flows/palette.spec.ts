@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { ORG, PROJECT } from '../support/data'
-import { rails } from '../support/factoryFlow'
+import { rails } from '../support/rails'
 import { expectEditorText, last24h, openLogs, runBy, settled } from '../support/logs'
 import { failedLoad, watchErrors } from '../support/screens'
 
