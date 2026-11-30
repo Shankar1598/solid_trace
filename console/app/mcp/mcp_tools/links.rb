@@ -140,6 +140,10 @@ module McpTools
       url(routes.monitors_path(org_slug: organization.slug))
     end
 
+    def organization_settings(organization)
+      url(routes.organization_path(org_slug: organization.slug))
+    end
+
     def integrations(organization)
       url(routes.integrations_path(org_slug: organization.slug))
     end

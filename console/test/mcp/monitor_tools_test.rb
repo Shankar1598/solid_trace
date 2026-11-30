@@ -89,6 +89,43 @@ class McpMonitorToolsTest < ActiveSupport::TestCase
     assert_equal "http://console.test/acme/settings/integrations", answer.link
   end
 
+  test "an admin's set_monitor_status_integration chooses a Slack, PagerDuty or email Integration, or None, and list_integrations answers it" do
+    admin = create(:user)
+    create(:organization_user, organization: @acme, user: admin, role: :admin)
+    assert_nil call_tool(:list_integrations, user: @user).json["monitor_status_integration"], "None at first"
+
+    refused = call_tool(:set_monitor_status_integration, user: @user, integration_id: @slack.id)
+    assert_equal "Only an Organization admin can choose the Monitor status Integration.", refused.text, "a member is refused"
+    assert_nil @acme.reload.monitor_status_integration_id
+
+    answer = call_tool(:set_monitor_status_integration, user: admin, integration_id: @slack.id)
+    assert_not answer.error?, answer.text
+    assert_equal @slack, @acme.reload.monitor_status_integration
+    expected = { "id" => @slack.id, "name" => "Alerts", "provider" => "slack", "enabled" => true }
+    assert_equal expected, answer.json["monitor_status_integration"]
+    assert_equal "http://console.test/acme/settings/organization", answer.link
+    assert_equal expected, call_tool(:list_integrations, user: @user).json["monitor_status_integration"]
+
+    answer = call_tool(:set_monitor_status_integration, user: admin, integration_id: nil)
+    assert_not answer.error?, answer.text
+    assert_nil @acme.reload.monitor_status_integration_id
+    assert_nil answer.json["monitor_status_integration"]
+  end
+
+  test "set_monitor_status_integration refuses the Factory provider, another Organization's Integration and no id, and keeps the choice" do
+    @acme.update!(monitor_status_integration: @slack)
+    @acme.organization_users.find_by!(user: @user).update!(role: :admin)
+    fixer = @acme.integrations.create!(provider: "factory", name: "Fixer")
+
+    [ fixer.id, @their_integration.id, 999_999 ].each do |id|
+      refused = call_tool(:set_monitor_status_integration, user: @user, integration_id: id)
+      assert refused.error?, id.to_s
+      assert_equal "Not saved: Monitor status integration must be a Slack, PagerDuty or email Integration of this Organization.", refused.text
+    end
+    assert call_tool(:set_monitor_status_integration, user: @user).error?, "integration_id is required: null, not left out, chooses None"
+    assert_equal @slack, @acme.reload.monitor_status_integration
+  end
+
   # Saving
 
   test "create_monitor makes a Monitor with its Integrations once EventStore has checked its Query, linking to it" do

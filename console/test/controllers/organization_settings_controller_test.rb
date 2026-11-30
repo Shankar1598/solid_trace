@@ -37,7 +37,8 @@ class OrganizationSettingsControllerTest < ActionDispatch::IntegrationTest
     assert_equal "new-slug", @organization.reload.slug
   end
 
-  test "a member chooses the Monitor status Integration from the Slack, PagerDuty and email ones, or None" do
+  test "an admin chooses the Monitor status Integration from the Slack, PagerDuty and email ones, or None" do
+    @organization.organization_users.find_by!(user: @user).update!(role: :admin)
     slack = @organization.integrations.create!(provider: "slack", name: "Ops", settings: { "webhook_url" => "https://hooks.slack.com/x" })
     factory = @organization.integrations.create!(provider: "factory", name: "Fixer")
 
@@ -46,6 +47,7 @@ class OrganizationSettingsControllerTest < ActionDispatch::IntegrationTest
     assert_nil setting["integration_id"]
     assert_equal [ "Ops" ], setting["options"].map { |option| option["name"] }
     assert_equal 2, setting["after_minutes"], "the card says how long a Monitor does not run before it is told"
+    assert setting["can_change"]
 
     patch organization_path(org_slug: @organization.slug), params: { organization: { monitor_status_integration_id: slack.id } }
     assert_equal slack, @organization.reload.monitor_status_integration
@@ -57,7 +59,19 @@ class OrganizationSettingsControllerTest < ActionDispatch::IntegrationTest
     assert_nil @organization.reload.monitor_status_integration_id
   end
 
+  test "a member sees the Monitor status Integration and can't change it" do
+    slack = @organization.integrations.create!(provider: "slack", name: "Ops", settings: { "webhook_url" => "https://hooks.slack.com/x" })
+
+    get organization_path(org_slug: @organization.slug)
+    assert_not inertia_props.dig("monitor_status", "can_change")
+
+    patch organization_path(org_slug: @organization.slug), params: { organization: { monitor_status_integration_id: slack.id } }
+    assert_equal "Only an admin can choose the Monitor status Integration.", flash[:alert]
+    assert_nil @organization.reload.monitor_status_integration_id
+  end
+
   test "an id that names no Integration is an error on the setting" do
+    @organization.organization_users.find_by!(user: @user).update!(role: :admin)
     [ "0", "abc", "999999" ].each do |value|
       patch organization_path(org_slug: @organization.slug), params: { organization: { monitor_status_integration_id: value } }
       assert_response :redirect, "#{value.inspect} is refused as the form's error, not with a 500"

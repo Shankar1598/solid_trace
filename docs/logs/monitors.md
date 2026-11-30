@@ -176,7 +176,7 @@ An email to the Integration's recipients, with the subject "[SolidTrace] " and t
 
 A Monitor is **not running** from its first failed run, or from the start of a hold that lasts 10 minutes. A shorter hold does not make it not running. A run that compares makes it run again. The Monitors list shows "Not running since" and the time beside each Monitor that is on and not running.
 
-An Organization can choose one **Monitor status Integration** in Settings → Organization → Monitor status: a Slack, PagerDuty or email Integration, or None. The Factory provider is not in the list, as a message about Monitors that do not run must not start a Run. Deleting the chosen Integration sets the setting to None. Each Monitor's own Integrations get none of these messages.
+An admin of an Organization can choose one **Monitor status Integration** in Settings → Organization → Monitor status: a Slack, PagerDuty or email Integration, or None. The Factory provider is not in the list, as a message about Monitors that do not run must not start a Run. Deleting the chosen Integration sets the setting to None. Each Monitor's own Integrations get none of these messages. Over MCP, `list_integrations` answers the choice and `set_monitor_status_integration` changes it ([The MCP server](../mcp.md)).
 
 Every minute, Console checks the Monitors of each Organization that has a Monitor status Integration:
 

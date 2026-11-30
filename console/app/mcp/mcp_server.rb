@@ -38,6 +38,7 @@ module McpServer
     McpTools::DeleteMonitor,
     McpTools::RunMonitor,
     McpTools::ListIntegrations,
+    McpTools::SetMonitorStatusIntegration,
     McpTools::ListIssues,
     McpTools::GetIssue,
     McpTools::GetTrace,

@@ -65,10 +65,15 @@ class Organization < ApplicationRecord
     organization_users.create!(user: user, role: :admin)
   end
 
+  # Whether user is an admin of this Organization.
+  def admin?(user)
+    organization_users.find_by(user: user)&.admin? || false
+  end
+
   # Whether user may turn Require two-factor on or off: an admin of this
   # Organization who has Two-factor, so no one requires what they lack.
   def can_require_two_factor?(user)
-    user.two_factor? && organization_users.find_by(user: user)&.admin? || false
+    user.two_factor? && admin?(user)
   end
 
   # How many members, Invited ones too, Require two-factor would ask to set
