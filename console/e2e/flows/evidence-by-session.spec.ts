@@ -145,6 +145,22 @@ test('the Evidence files page shows one block for each Agent session, and a Mark
   await expect(page.getByRole('dialog', { name: 'Screenshot: Cart page' })).toHaveCount(0)
   await page.keyboard.press('Escape')
 
+  // A text taller than the popup scrolls in its panel, above Previous and Next.
+  const long = Array.from({ length: 200 }, (_, n) => `- line ${n}`).join('\n')
+  await page.route(`**/${ORG}/evidence/${report.id}/file`, route => route.fulfill({ status: 200, contentType: 'text/markdown; charset=utf-8', body: long }))
+  await blockOf(newer).getByRole('link', { name: 'Text: Flow report' }).click()
+  const tall = dialog.locator('[data-evidence="text"]')
+  await expect(tall).toContainText('line 199')
+  const fit = await dialog.evaluate(popup => {
+    const panel = popup.querySelector('[data-evidence="text"]')!
+    const next = popup.querySelector('[aria-label="Next Evidence file"]')!
+    return { scrolls: panel.scrollHeight > panel.clientHeight, aboveButtons: panel.getBoundingClientRect().bottom <= next.getBoundingClientRect().top, popupScrolls: popup.scrollHeight > popup.clientHeight }
+  })
+  expect(fit).toEqual({ scrolls: true, aboveButtons: true, popupScrolls: false })
+  expect(await place(dialog)).toEqual(onText)
+  await page.keyboard.press('Escape')
+  await page.unroute(`**/${ORG}/evidence/${report.id}/file`)
+
   await page.goto(`/${ORG}/evidence/${report.id}`)
   await expect(page.locator('[data-evidence="text"]').getByRole('heading', { level: 1 })).toHaveText(`Flow report ${RUN}`)
   await shot(page, 'evidence-markdown-page')

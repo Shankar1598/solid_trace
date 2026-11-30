@@ -13,7 +13,11 @@ import type { SharedProps } from '@/types'
 
 const SPEED_OPTIONS = SPEEDS.map(speed => ({ value: speed, label: `${speed}x` }))
 
-/** A video of an Evidence file, with the speed control. The speed is kept for the next video. */
+/**
+ * A video of an Evidence file, with the speed control under it. The speed
+ * is kept for the next video. className caps the two together, and the
+ * video shrinks to fit.
+ */
 function EvidencePlayer({ src, title, className }: { src: string; title: string; className?: string }) {
   const video = useRef<HTMLVideoElement>(null)
   const [speed, setSpeed] = useState(() => readSpeed(browserStorage()))
@@ -27,8 +31,8 @@ function EvidencePlayer({ src, title, className }: { src: string; title: string;
     setSpeed(next)
   }
   return (
-    <div className="space-y-2">
-      <video ref={video} src={src} controls preload="metadata" aria-label={title} className={cn('max-w-full border bg-black', className)} data-evidence="video" />
+    <div className={cn('flex min-h-0 flex-col items-center gap-2', className)}>
+      <video ref={video} src={src} controls preload="metadata" aria-label={title} className="min-h-0 max-w-full border bg-black" data-evidence="video" />
       <Segmented label="Speed" value={speed} options={SPEED_OPTIONS} onChange={change} />
     </div>
   )
@@ -77,7 +81,7 @@ function EvidenceDeletedNotice({ createdAt, deletedAt }: { createdAt: string; de
 }
 
 const FIT = {
-  popup: { video: 'max-h-[calc(100dvh-14rem)]', text: 'max-h-full overflow-y-auto', image: 'max-h-full' },
+  popup: { video: 'max-h-full', text: 'max-h-full overflow-y-auto', image: 'max-h-full' },
   page: { video: 'max-h-[75vh]', text: '', image: 'max-h-[75vh]' },
 } as const
 
@@ -142,7 +146,8 @@ export function EvidenceViewer({ files, openId, onOpenChange }: {
             <DialogTitle className="whitespace-pre-wrap [overflow-wrap:anywhere]">{evidenceTitle(file)}</DialogTitle>
             <DialogDescription data-position>{index + 1} of {files.length}</DialogDescription>
           </DialogHeader>
-          <div className="flex min-h-0 flex-1 items-center justify-center">
+          {/* The file fits the space left by the caption, and at least 10rem: below that, the popup scrolls. */}
+          <div className="flex min-h-40 flex-1 items-center justify-center">
             <EvidenceBody key={file.id} file={file} fit="popup" />
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2">
