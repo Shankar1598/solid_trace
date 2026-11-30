@@ -107,7 +107,7 @@ export function EvidenceBody({ file, fit }: { file: EvidenceFile; fit: keyof typ
  * the image fit to the window, the video with its speed control, the text
  * of a Markdown file, which scrolls in its panel, or the notice of a
  * deleted file; its whole caption; and the previous and the
- * next file (the buttons, or ← and →). Esc closes it. "Open page" opens the
+ * next file (the buttons, or ← and →). Esc closes it. "More info" opens the
  * file's own page.
  */
 export function EvidenceViewer({ files, openId, onOpenChange }: {
@@ -150,9 +150,10 @@ export function EvidenceViewer({ files, openId, onOpenChange }: {
           <div className="flex min-h-40 flex-1 items-center justify-center">
             <EvidenceBody key={file.id} file={file} fit="popup" />
           </div>
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          {/* Previous and Next in the centre, More info at the right. */}
+          <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
             {/* A button at the end stays focusable, so the focus stays in the popup for the arrows. */}
-            <div className="flex items-center gap-2">
+            <div className="col-start-2 flex items-center gap-2">
               <Button variant="outline" size="sm" onClick={() => move(-1)} disabled={index === 0} focusableWhenDisabled
                 className="data-disabled:opacity-50" aria-label="Previous Evidence file">
                 <ChevronLeft aria-hidden /> Previous
@@ -162,7 +163,7 @@ export function EvidenceViewer({ files, openId, onOpenChange }: {
                 Next <ChevronRight aria-hidden />
               </Button>
             </div>
-            <Link href={evidencePath(slug, file.id)} className={buttonVariants({ variant: 'outline', size: 'sm' })} data-open-page>Open page</Link>
+            <Link href={evidencePath(slug, file.id)} className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'justify-self-end')} data-open-page>More info</Link>
           </div>
         </DialogContent>
       )}
