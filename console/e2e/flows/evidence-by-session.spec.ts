@@ -134,15 +134,17 @@ test('the Evidence files page shows one block for each Agent session, and a Mark
     next: (await popup.getByRole('button', { name: 'Next Evidence file' }).boundingBox())?.y,
   })
   const onText = await place(dialog)
-  // Previous and Next are in the centre of the popup, and More info is at its right.
+  // Previous and Next are in the centre of the popup, and More info is at its right edge, inside the padding.
   const footer = await dialog.evaluate(popup => {
+    const style = getComputedStyle(popup)
+    const PADDING = parseFloat(style.paddingRight) + parseFloat(style.borderRightWidth)
     const box = (el: Element | null) => el!.getBoundingClientRect()
     const popupBox = box(popup)
-    const buttons = box(popup.querySelector('[aria-label="Previous Evidence file"]')!.parentElement)
+    const nav = box(popup.querySelector('[data-evidence-nav]'))
     const info = box(popup.querySelector('[data-open-page]'))
     return {
-      centred: Math.abs((buttons.left + buttons.right) / 2 - (popupBox.left + popupBox.right) / 2) <= 1,
-      infoAtRight: popupBox.right - info.right < 32,
+      centred: Math.abs((nav.left + nav.right) / 2 - (popupBox.left + popupBox.right) / 2) <= 1,
+      infoAtRight: Math.abs(popupBox.right - PADDING - info.right) <= 1,
     }
   })
   expect(footer).toEqual({ centred: true, infoAtRight: true })

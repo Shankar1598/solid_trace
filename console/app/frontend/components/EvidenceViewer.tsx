@@ -150,10 +150,10 @@ export function EvidenceViewer({ files, openId, onOpenChange }: {
           <div className="flex min-h-40 flex-1 items-center justify-center">
             <EvidenceBody key={file.id} file={file} fit="popup" />
           </div>
-          {/* Previous and Next in the centre, More info at the right. */}
-          <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+          {/* Previous and Next in the centre, More info at the right; on a phone, More info under them. */}
+          <div className="flex flex-col items-center gap-2 sm:grid sm:grid-cols-[1fr_auto_1fr]">
             {/* A button at the end stays focusable, so the focus stays in the popup for the arrows. */}
-            <div className="col-start-2 flex items-center gap-2">
+            <div className="flex items-center gap-2 sm:col-start-2" data-evidence-nav>
               <Button variant="outline" size="sm" onClick={() => move(-1)} disabled={index === 0} focusableWhenDisabled
                 className="data-disabled:opacity-50" aria-label="Previous Evidence file">
                 <ChevronLeft aria-hidden /> Previous
@@ -163,7 +163,7 @@ export function EvidenceViewer({ files, openId, onOpenChange }: {
                 Next <ChevronRight aria-hidden />
               </Button>
             </div>
-            <Link href={evidencePath(slug, file.id)} className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'justify-self-end')} data-open-page>More info</Link>
+            <Link href={evidencePath(slug, file.id)} className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'sm:justify-self-end')} data-open-page>More info</Link>
           </div>
         </DialogContent>
       )}

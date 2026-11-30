@@ -280,6 +280,22 @@ test('an Evidence file opens in a popup, and the Review record page shows the PR
   })
   expect(phone).toEqual({ left: true, right: true, across: 0 })
   expect(await across()).toBe(0)
+  // On a narrow phone, Previous and Next stay in the centre, and More info is centred under them.
+  await page.setViewportSize({ width: 360, height: 800 })
+  const footer = await dialog.evaluate(popup => {
+    const box = (el: Element | null) => el!.getBoundingClientRect()
+    const middle = (b: DOMRect) => (b.left + b.right) / 2
+    const popupBox = box(popup)
+    const nav = box(popup.querySelector('[data-evidence-nav]'))
+    const info = box(popup.querySelector('[data-open-page]'))
+    return {
+      navCentred: Math.abs(middle(nav) - middle(popupBox)) <= 1,
+      infoCentred: Math.abs(middle(info) - middle(popupBox)) <= 1,
+      infoUnderNav: info.top >= nav.bottom,
+    }
+  })
+  expect(footer).toEqual({ navCentred: true, infoCentred: true, infoUnderNav: true })
+  await page.setViewportSize({ width: 390, height: 844 })
   // Tab goes round the popup: the video's own controls (Chrome draws their
   // ring), the speeds, the buttons and More info. The focus never leaves it,
   // and a button shows its ring. A Tab past the last control first focuses
