@@ -128,9 +128,17 @@ test('the Evidence files page shows one block for each Agent session, and a Mark
   await page.keyboard.press('ArrowRight')
   await expect(dialog.locator('[data-position]')).toHaveText('1 of 2')
 
+  // The popup keeps its height and its buttons in place when Next moves from the text to a small image.
+  const place = async (popup: typeof dialog) => ({
+    box: await popup.boundingBox(),
+    next: (await popup.getByRole('button', { name: 'Next Evidence file' }).boundingBox())?.y,
+  })
+  const onText = await place(dialog)
   await dialog.getByRole('button', { name: 'Next Evidence file' }).click()
   const last = page.getByRole('dialog', { name: 'Screenshot: List after the change' })
   await expect(last.locator('[data-position]')).toHaveText('2 of 2')
+  await expect(last.locator('[data-evidence="image"]')).toBeVisible()
+  expect(await place(last)).toEqual(onText)
   await expect(last.getByRole('button', { name: 'Next Evidence file' })).toBeDisabled()
   await page.keyboard.press('ArrowRight')
   await expect(last.locator('[data-position]')).toHaveText('2 of 2')

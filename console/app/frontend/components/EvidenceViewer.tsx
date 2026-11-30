@@ -77,7 +77,7 @@ function EvidenceDeletedNotice({ createdAt, deletedAt }: { createdAt: string; de
 }
 
 const FIT = {
-  popup: { video: 'max-h-[calc(100dvh-14rem)]', text: 'max-h-[calc(100dvh-12rem)] overflow-y-auto', image: 'max-h-[calc(100dvh-12rem)]' },
+  popup: { video: 'max-h-[calc(100dvh-14rem)]', text: 'max-h-full overflow-y-auto', image: 'max-h-full' },
   page: { video: 'max-h-[75vh]', text: '', image: 'max-h-[75vh]' },
 } as const
 
@@ -134,14 +134,15 @@ export function EvidenceViewer({ files, openId, onOpenChange }: {
           onKeyDown={keys}
           // The first focus goes to Next, not to a video, so ← and → move between the files when the popup opens.
           initialFocus={next}
-          className="flex max-h-[calc(100dvh-2rem)] flex-col overflow-y-auto sm:max-w-[min(72rem,calc(100%-2rem))]"
+          // One height for every file, so Previous and Next stay where they are.
+          className="flex h-[calc(100dvh-2rem)] flex-col overflow-y-auto sm:max-w-[min(72rem,calc(100%-2rem))]"
           data-evidence-viewer={file.id}
         >
           <DialogHeader className="pr-8">
             <DialogTitle className="whitespace-pre-wrap [overflow-wrap:anywhere]">{evidenceTitle(file)}</DialogTitle>
             <DialogDescription data-position>{index + 1} of {files.length}</DialogDescription>
           </DialogHeader>
-          <div className="flex min-h-0 justify-center">
+          <div className="flex min-h-0 flex-1 items-center justify-center">
             <EvidenceBody key={file.id} file={file} fit="popup" />
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2">
