@@ -9,7 +9,9 @@ The plugin holds no instance URL and no secret. It needs:
 1. The `solidtrace` CLI on your `PATH`, from the same SolidTrace release (its `install.sh`).
 2. `solidtrace login`, once. Console's capture setup page gives the full command.
 
-To install the plugin, add the marketplace at the repository root (`.claude-plugin/marketplace.json`) at your release's tag. Claude Code clones only the `.claude-plugin` and `cli/plugin` folders. Console's capture setup page gives the commands with your instance's release:
+Console's capture setup page gives one command that installs the CLI and the plugin, and signs in. If the command fails, the page gives a prompt to paste into Claude Code. Claude Code then does the steps of [INSTALL.md](INSTALL.md), the install guide for agents.
+
+To install the plugin yourself, add the marketplace at the repository root (`.claude-plugin/marketplace.json`) at your release's tag. Claude Code clones only the `.claude-plugin` and `cli/plugin` folders. Console's capture setup page gives the commands with your instance's release:
 
 ```bash
 claude plugin marketplace add Shankar1598/solid_trace#<tag> --sparse .claude-plugin cli/plugin

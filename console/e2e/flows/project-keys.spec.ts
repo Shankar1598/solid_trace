@@ -46,7 +46,7 @@ test("an admin generates a key-less Project's key and sees its DSN", async ({ pa
   expect(errors).toEqual([])
 })
 
-test("an admin goes from Capture setup's telemetry step to the Agent Project, generates its one key, and the step fills it in", async ({ page }) => {
+test("an admin goes from Capture setup's telemetry section to the Agent Project, generates its one key, and the section fills it in", async ({ page }) => {
   const errors = watchErrors(page)
   const telemetry = page.locator('#telemetry')
   await page.goto(`/${ORG}/settings/agent_sessions/setup`)

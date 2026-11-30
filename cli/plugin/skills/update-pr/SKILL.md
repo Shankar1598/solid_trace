@@ -74,7 +74,7 @@ Reply to each piece of feedback from step 2 (Reply to feedback). Start each repl
 
 ## 8. Write the record of this round
 
-Follow three parts of `open-pr/SKILL.md`: "Find the sessions of this feature", the record (not the push) of "Start the record and the push at the same time", and "Check the record". The sessions are those of the earlier rounds and this one. Pass `--round <N>` to `solidtrace review record`.
+Follow three parts of `open-pr/SKILL.md`: "Find the sessions of this feature", the record (not the push) of "Start the record and the push at the same time", and "Check the record". The sessions are those of the earlier rounds and this one. In `$dir/sessions-used.json`, the `why` of a session of an earlier round is `in the record of round <N>`, with the first round that has it. Pass `--round <N>` to `solidtrace review record`.
 
 ## 9. Update the PR
 

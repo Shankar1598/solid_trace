@@ -39,6 +39,40 @@ class CaptureSetupTest < ActiveSupport::TestCase
     end
   end
 
+  test "a release's setup command and install prompt take the script and the guide at its tag, and give the tag and both URLs" do
+    page = props("v0.28.0")
+
+    assert_equal "curl -fsSL https://raw.githubusercontent.com/Shankar1598/solid_trace/v0.28.0/cli/setup-claude-code.sh | " \
+                 "SOLIDTRACE_VERSION=v0.28.0 SOLIDTRACE_CONSOLE_URL=https://solidtrace.example.com " \
+                 "SOLIDTRACE_INGEST_URL=https://solidtrace.example.com:4443 sh",
+                 page[:setup_command]
+    assert_includes page[:install_prompt], "https://raw.githubusercontent.com/Shankar1598/solid_trace/v0.28.0/cli/plugin/INSTALL.md"
+    assert_includes page[:install_prompt], "version v0.28.0,"
+    assert_includes page[:install_prompt], "Console URL https://solidtrace.example.com,"
+    assert_includes page[:install_prompt], "Ingest URL https://solidtrace.example.com:4443."
+    assert_equal "/solidtrace:setup-solidtrace-skills", page[:skills_command]
+  end
+
+  # With no SOLIDTRACE_VERSION, the script installs the newest release.
+  test "a development build's setup command and install prompt take the script and the guide of main, with no version" do
+    page = props("dev")
+
+    assert_equal "curl -fsSL https://raw.githubusercontent.com/Shankar1598/solid_trace/main/cli/setup-claude-code.sh | " \
+                 "SOLIDTRACE_CONSOLE_URL=https://solidtrace.example.com SOLIDTRACE_INGEST_URL=https://solidtrace.example.com:4443 sh",
+                 page[:setup_command]
+    assert_includes page[:install_prompt], "https://raw.githubusercontent.com/Shankar1598/solid_trace/main/cli/plugin/INSTALL.md"
+    assert_includes page[:install_prompt], "version the newest release,"
+    assert_not_includes page[:install_prompt], "dev"
+  end
+
+  # The command goes to sh: a URL with a shell character stays one word.
+  test "the setup command quotes a URL for the shell" do
+    page = CaptureSetup.props(organization: @organization, version: "v0.28.0",
+                              console_url: "https://solidtrace.example.com", ingest_url: "https://x.example.com/$(id)")
+
+    assert_includes page[:setup_command], "SOLIDTRACE_INGEST_URL=https://x.example.com/\\$\\(id\\) sh"
+  end
+
   private
 
   def props(version)

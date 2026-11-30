@@ -1,8 +1,12 @@
 # frozen_string_literal: true
 
-# What the capture setup page gives an engineer or an Admin: the install
-# command of the `solidtrace` CLI and the plugin for the instance's version,
-# the managed-settings snippet that installs the plugin on each machine, the
+require "shellwords"
+
+# What the capture setup page gives an engineer or an Admin: one command
+# that installs the `solidtrace` CLI and the plugin and signs in, a prompt
+# that tells Claude Code to do the install when that command fails, the
+# install commands one by one for the instance's version, the
+# managed-settings snippet that installs the plugin on each machine, the
 # `login` command for this instance, the captured repositories, and the
 # settings that send Claude Code's telemetry to the Agent Project.
 #
@@ -10,10 +14,12 @@
 # release job's `cli` job, cli/internal/releasefiles). The plugin comes from
 # the marketplace file at the repository root, at the release's tag. An
 # instance that runs no release (a development build) gets the newest
-# release's CLI and the plugin of main.
+# release's CLI and the plugin of main. The setup script and the install
+# guide come from the repository at the same ref as the marketplace.
 module CaptureSetup
   REPOSITORY = "Shankar1598/solid_trace"
   RELEASES = "https://github.com/#{REPOSITORY}/releases".freeze
+  RAW = "https://raw.githubusercontent.com/#{REPOSITORY}".freeze
   # Claude Code clones only these folders of the repository.
   SPARSE_PATHS = [ ".claude-plugin", "cli/plugin" ].freeze
   # A release's tag, as the release workflow builds the images from.
@@ -24,7 +30,10 @@ module CaptureSetup
   STATUS_COMMAND = "solidtrace capture status"
   # It says "enabled" for the plugin when the install worked.
   PLUGIN_CHECK_COMMAND = "claude plugin list"
-  NOT_A_RELEASE = "This instance runs %{version}, which is not a release, so the commands use the CLI of the newest release and the plugin of main."
+  # The plugin's skill that installs the plugins of the review skills.
+  SKILLS_COMMAND = "/solidtrace:setup-solidtrace-skills"
+  NOT_A_RELEASE = "This instance runs %{version}, which is not a release. So the commands install the newest release, " \
+                  "and the plugin commands step by step add the plugin of main."
   KEY_PLACEHOLDER = "<key>"
 
   module_function
@@ -40,6 +49,9 @@ module CaptureSetup
       captured_repositories: project&.captured_repositories || [],
       version: version,
       version_note: (format(NOT_A_RELEASE, version: version) unless release?(version)),
+      setup_command: setup_command(source, console_url, ingest_url),
+      install_prompt: install_prompt(source, console_url, ingest_url),
+      skills_command: SKILLS_COMMAND,
       install_command: "curl -fsSL #{files}/install.sh | sh",
       plugin_commands: plugin_commands(source),
       plugin_check_command: PLUGIN_CHECK_COMMAND,
@@ -48,6 +60,33 @@ module CaptureSetup
       status_command: STATUS_COMMAND,
       telemetry: project && telemetry(project, source, ingest_url),
     }
+  end
+
+  # cli/setup-claude-code.sh with the three values that it reads. With no
+  # SOLIDTRACE_VERSION, the script of main installs the newest release.
+  def setup_command(source, console_url, ingest_url)
+    env = {
+      SOLIDTRACE_VERSION: source[:ref],
+      SOLIDTRACE_CONSOLE_URL: console_url,
+      SOLIDTRACE_INGEST_URL: ingest_url,
+    }.compact.map { |name, value| "#{name}=#{Shellwords.escape(value)}" }
+    "curl -fsSL #{repository_files(source)}/cli/setup-claude-code.sh | #{env.join(" ")} sh"
+  end
+
+  # What an engineer pastes into Claude Code when the setup command fails:
+  # Claude Code reads cli/plugin/INSTALL.md and does its steps with these
+  # values.
+  def install_prompt(source, console_url, ingest_url)
+    "Set up SolidTrace capture for Claude Code on this machine. " \
+      "Read #{repository_files(source)}/cli/plugin/INSTALL.md and do its steps with these values: " \
+      "version #{source[:ref] || "the newest release"}, Console URL #{console_url}, Ingest URL #{ingest_url}. " \
+      "Tell me when I must do a step myself."
+  end
+
+  # The repository's files at the marketplace's ref: the release's tag, or
+  # main.
+  def repository_files(source)
+    "#{RAW}/#{source[:ref] || "main"}"
   end
 
   # Each member reads the key, as the keys of other Projects (ADR 0023).

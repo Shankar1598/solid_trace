@@ -243,7 +243,7 @@ func TestThePluginsHoldNoInstanceURLAndNoSecret(t *testing.T) {
 // publicHosts are the public forges, with their subdomains. A host that
 // cannot be an instance (localhost, or a name of the reserved example and
 // test domains) and a file URL are allowed too.
-var publicHosts = []string{"github.com", "bitbucket.org", "bytebucket.org", "gitlab.com"}
+var publicHosts = []string{"github.com", "githubusercontent.com", "bitbucket.org", "bytebucket.org", "gitlab.com"}
 
 func publicURL(u string) bool {
 	// A URL in a shell string can run into an escape, such as \n.
@@ -267,6 +267,7 @@ func TestAPublicURLIsAForgeOrCannotBeAnInstance(t *testing.T) {
 	for u, want := range map[string]bool{
 		"https://api.bitbucket.org/2.0/repositories":    true,
 		"https://cli.github.com)":                       true,
+		"https://raw.githubusercontent.com/o/r/v1/x.sh": true,
 		"https://gitlab.com/example-team/app":           true,
 		"https://avatar.example/a.png":                  true,
 		"http://localhost:1":                            true,
