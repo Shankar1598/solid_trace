@@ -163,3 +163,39 @@ test('the Evidence files page shows one block for each Agent session, and a Mark
   expect(errors).toEqual([])
   await member.close()
 })
+
+test('a member pages to older Agent sessions and back to the newest', async ({ page }) => {
+  // 101 old sessions, so the 100 of a page leave at least one for an older page. Each has one
+  // Markdown file, whose tile fetches no bytes: EventStore has none for these rows.
+  const KEY = `evidence/paging-${RUN}/`
+  rails(`
+    org = Organization.find_by!(slug: ${JSON.stringify(ORG)})
+    rows = Array.new(101) do |n|
+      { id: SecureRandom.uuid, organization_id: org.id, agent_session_id: SecureRandom.uuid, sha256: SecureRandom.hex(32),
+        content_type: "text/markdown", byte_size: 84, storage_key: ${JSON.stringify(KEY)} + "#{n}.md", created_at: Time.utc(2001, 1, 1) + n.minutes }
+    end
+    EvidenceFile.insert_all!(rows)
+  `)
+  try {
+    const errors = watchErrors(page)
+    await page.goto(`/${ORG}/evidence`)
+    const first = await page.locator('[data-session]').evaluateAll(blocks => blocks.map(b => b.getAttribute('data-session')))
+    expect(first).toHaveLength(100)
+    await expect(page.locator('[data-notice="older-page"]')).toHaveCount(0)
+
+    await page.locator('[data-action="older-sessions"]').click()
+    await expect(page).toHaveURL(/[?&]before=/)
+    await expect(page.locator('[data-notice="older-page"]')).toContainText('Agent sessions with their newest upload before')
+    const second = await page.locator('[data-session]').evaluateAll(blocks => blocks.map(b => b.getAttribute('data-session')))
+    expect(second.length).toBeGreaterThan(0)
+    expect(second.filter(id => first.includes(id))).toEqual([])
+    await shot(page, 'evidence-older-page')
+
+    await page.locator('[data-notice="older-page"]').getByRole('link', { name: 'Newest sessions' }).click()
+    await expect(page.locator('[data-notice="older-page"]')).toHaveCount(0)
+    await expect(page.locator('[data-session]').first()).toHaveAttribute('data-session', first[0]!)
+    expect(errors).toEqual([])
+  } finally {
+    rails(`EvidenceFile.where("storage_key LIKE ?", ${JSON.stringify(KEY + '%')}).delete_all`)
+  }
+})

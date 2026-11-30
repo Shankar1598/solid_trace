@@ -1,25 +1,31 @@
 import { Link, usePage } from '@inertiajs/react'
 import { format } from 'date-fns'
-import { AlertTriangle, Images } from 'lucide-react'
+import { AlertTriangle, ChevronRight, Images } from 'lucide-react'
 import { useState } from 'react'
 import { EvidenceStrip } from '@/components/EvidenceFileList'
 import DashboardLayout from '@/components/layouts/DashboardLayout'
 import { PageHeader } from '@/components/PageHeader'
 import { Card, CardContent } from '@/components/ui/card'
 import { agentSessionPath, whoText } from '@/lib/agentSessions'
-import type { EvidenceFilesProps, EvidenceSessionGroup } from '@/lib/evidenceFiles'
+import { evidenceListPath, type EvidenceFilesProps, type EvidenceSessionGroup } from '@/lib/evidenceFiles'
 import { sessionRecordPath } from '@/lib/reviewRecords'
 import type { SharedProps } from '@/types'
 
 const DESCRIPTION = 'The screenshots, videos and Markdown files that agents uploaded to prove their PRs, by Agent session, newest first.'
 
-export default function EvidenceFilesIndex({ groups, more, review_records_known, event_store }: EvidenceFilesProps) {
+export default function EvidenceFilesIndex({ groups, older, before_at, review_records_known, event_store }: EvidenceFilesProps) {
   const slug = usePage<SharedProps>().props.current_org?.slug ?? ''
   // One open file for the page: each session's popup finds it only in its own files.
   const [openId, setOpenId] = useState<string | null>(null)
   return (
     <DashboardLayout>
       <PageHeader title="Evidence files" description={DESCRIPTION} />
+      {before_at && (
+        <p className="mb-4 flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground" data-notice="older-page">
+          <span>Agent sessions with their newest upload before {format(new Date(before_at), 'MMM d, HH:mm')}.</span>
+          <Link href={evidenceListPath(slug)} className="text-foreground underline underline-offset-2">Newest sessions</Link>
+        </p>
+      )}
       {!event_store.available && (
         <div role="alert" className="mb-4 flex items-start gap-2 border border-warning/40 px-3 py-2 text-sm" data-notice="event-store-error">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden />
@@ -32,8 +38,8 @@ export default function EvidenceFilesIndex({ groups, more, review_records_known,
           <span>EventStore cannot give the Review records now, so no session shows its Review record. Try again shortly.</span>
         </div>
       )}
-      {groups.length === 0
-        ? (
+      {groups.length === 0 && before_at && <p className="text-sm text-muted-foreground" data-notice="no-older-sessions">No older Agent sessions.</p>}
+      {groups.length === 0 && !before_at && (
           <Card className="border-dashed" data-notice="no-evidence-files">
             <CardContent className="flex flex-col items-center justify-center py-12 text-center">
               <Images className="mb-4 h-12 w-12 text-muted-foreground opacity-50" aria-hidden />
@@ -44,17 +50,22 @@ export default function EvidenceFilesIndex({ groups, more, review_records_known,
               </p>
             </CardContent>
           </Card>
-        )
-        : (
+      )}
+      {groups.length > 0 && (
           <div className="space-y-4">
             <div className="border-t">
               {groups.map(group => (
                 <SessionBlock key={group.session_id} group={group} slug={slug} openId={openId} onOpenChange={setOpenId} />
               ))}
             </div>
-            {more && <p className="text-xs text-muted-foreground">The {groups.length.toLocaleString()} Agent sessions with the newest uploads.</p>}
+            {older && (
+              <Link href={evidenceListPath(slug, older)} className="inline-flex items-center gap-1 text-sm underline underline-offset-2" data-action="older-sessions">
+                Older sessions
+                <ChevronRight className="h-4 w-4" aria-hidden />
+              </Link>
+            )}
           </div>
-        )}
+      )}
     </DashboardLayout>
   )
 }
