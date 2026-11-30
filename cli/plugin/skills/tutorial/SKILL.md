@@ -14,7 +14,7 @@ Run `ls -d ~/.claude/plugins/cache/*/pstack/*/ 2>/dev/null | sort -V | tail -1`.
 
 ## 2. Give the introduction
 
-Write it in your words, in this order, in at most 40 lines. When the person typed words after the command, answer them first, with the part below that fits, and then give the rest in short.
+Write it in your words, in this order, in at most 50 lines. When the person typed words after the command, answer them first, with the part below that fits, and then give the rest in short.
 
 **The SolidTrace skills.** One line for each. Give the command as the person types it.
 
@@ -30,7 +30,14 @@ Write it in your words, in this order, in at most 40 lines. When the person type
 | `/solidtrace:autobuild` | To build a spec or a task end to end with no more input. It runs poteto-mode, a code-review after each ticket, and open-pr at the end. |
 | `/solidtrace:beta-pr-review-canvas <PR>` | Beta. It makes an HTML page that walks a reviewer through a PR. |
 
-A usual path: build with `/pstack:poteto-mode`, `/solidtrace:code-review` after each step, `/solidtrace:prove-it`, then `/solidtrace:open-pr`, then `/solidtrace:update-pr` for each round of comments.
+**The main workflow.** Give it more space than the table:
+
+1. Decide what to build with the agent in the chat, or write the design doc.
+2. Run `/solidtrace:autobuild`. It builds what you decided, with a code-review after each ticket, and opens the PR with no more questions.
+3. For a small or very simple task, add `skip deep review`, such as `/solidtrace:autobuild skip deep review`. The deep review in open-pr takes the most time and tokens, and a small change seldom needs it.
+4. Read the PR. Run `/solidtrace:update-pr` for each round of comments.
+
+For work by hand: build with `/pstack:poteto-mode`, `/solidtrace:code-review` after each step, `/solidtrace:prove-it`, then `/solidtrace:open-pr`.
 
 **pstack.** A plugin of engineering skills. It makes the agent find the smallest change, prove that it works, and review its work. Tell the person:
 
