@@ -83,7 +83,9 @@ class EvidenceFilesView
     @newest_uploads ||= begin
       sessions = organization.evidence_files.group(:agent_session_id)
       if before
-        sessions = sessions.having("#{NEWEST} < :at OR (#{NEWEST} = :at AND agent_session_id < :id)", at: before.stored_at, id: before.session_id)
+        # Each row of a session after the cursor is at or before its time, so
+        # the index on created_at skips the newer rows before the grouping.
+        sessions = sessions.where("created_at <= ?", before.stored_at).having("#{NEWEST} < :at OR (#{NEWEST} = :at AND agent_session_id < :id)", at: before.stored_at, id: before.session_id)
       end
       sessions.order(Arel.sql("#{NEWEST} DESC"), agent_session_id: :desc).limit(limit + 1).maximum(:created_at).to_a
     end
