@@ -12,7 +12,7 @@ The person typed this command, so push the branch and open the PR without asking
 **Unattended mode.** When the arguments include `unattended`, ask the person nothing and do not stop. `autobuild` runs this skill so, and the person reads the PR before it merges. Where a step says to ask, do this instead:
 
 - **Step 1, a tree that is not clean:** commit the files that this session changed, with explicit paths. When other files are changed, stop and ask, because they are not yours.
-- **Step 2, the sessions:** use the current session and each `strong` session, or the sessions that the sub-agent names.
+- **Step 2, the sessions:** use the current session, each `strong` session, and each session that the sub-agent finds `related`.
 - **Step 3.1, the deep review:** run it, unless a skip rule of step 3.1 applies. Do not skip it, and do not ask to skip it, to save usage.
 - **Steps 3.3 and 5, the findings for the person:** do not wait. Keep your decision on each `high` finding. Do not fix an `ask` finding: it stays open, and the PR lists it in **Check these before you merge**. In `deep-review`, take the intent from the spec and the commits.
 
@@ -28,10 +28,18 @@ Make a folder for this PR's files: `dir=$(mktemp -d)`.
 
 ## 2. Find the sessions of this feature
 
-A feature often spans several sessions. Run `solidtrace review sessions --base <base> --session ${CLAUDE_SESSION_ID} > "$dir/sessions.json"`.
+A feature often spans several sessions. Run `solidtrace review sessions --base <base> --session ${CLAUDE_SESSION_ID} > "$dir/sessions.json"`. When it lists only the current session, run it again with `--all --days 3`.
 
-- **Other sessions are listed.** Show the person a numbered list: the title, the dates, and the links (for example "3 of the PR's commits, 7 of its files"). The current session and each `strong` session are selected. Ask the person in one message which sessions to add or remove. Continue with the sessions that the person confirms.
-- **Only the current session is listed.** Run the command again with `--all --days 3`. Spawn one sub-agent on the `sessions` role of `${CLAUDE_SKILL_DIR}/../code-review/models.md`, with the PR's commit subjects and the listed titles and dates, to name the sessions that are about the same work. When it names some, ask the person as above. When it names none, continue with the current session and ask nothing.
+Use the current session and each `strong` session (it made a commit of the PR), and do not ask about them. When no other session is listed, continue.
+
+The other sessions are only candidates: the CLI lists each session that changed a file of the PR, also when it did other work with that file, and `--all` lists each session in the repository. Spawn one sub-agent on the `sessions` role of `${CLAUDE_SKILL_DIR}/../code-review/models.md`. Give it the PR's commit subjects, its changed files (`git diff --name-only <base>...HEAD`), and the id, title, dates and links of each candidate. It replies with one line for each candidate: the id, `related`, `unrelated` or `unsure`, and the reason in a few words. A session is `related` only when its title or its links show the same work as the commits and the files.
+
+- **Each candidate is `unrelated`.** Continue, and ask nothing.
+- **Some are `related` or `unsure`.** Show the person a numbered list of only these sessions: the title, the dates, the links (for example "3 of the PR's commits, 7 of its files"), and the sub-agent's reason. The `related` ones are selected. Ask the person in one message which sessions to add or remove. Continue with the sessions that the person confirms.
+
+Write the sessions that you use to `$dir/sessions-used.json`, as a list of `{"id": "...", "why": "..."}`. `why` says in a few words why the session is in the record: `the current session`, `made 3 of the PR's commits`, or the sub-agent's reason, with `the person added it` or `the person kept it` when the person chose. The record's story gives each session with its reason.
+
+In the final reply, give the count of candidates that the sub-agent found `unrelated`.
 
 ## 3. Final review
 
@@ -52,7 +60,7 @@ You read two other skills' files here, and their `${CLAUDE_SKILL_DIR}` is not re
 - **The record.** Run the digest in a later message than your last block, because Claude Code writes a message to the transcript only when its tool calls end. Then:
   1. Run `solidtrace review digest` with one `--session ID` for each confirmed session, `> "$dir/digest.json"`.
   2. Run `solidtrace review record --digest "$dir/digest.json" > "$dir/record0.json"`. This is the mechanical part of the record.
-  3. Spawn one sub-agent with `subagent_type: "solidtrace:record-writer"`, which can only read files, on the `record` role of `${CLAUDE_SKILL_DIR}/../code-review/models.md`. Its prompt is the text of [record.md](record.md), then the two paths to read: `$dir/digest.json` and `$dir/record0.json`. It replies with the notes. Write them to `$dir/notes.json`.
+  3. Spawn one sub-agent with `subagent_type: "solidtrace:record-writer"`, which can only read files, on the `record` role of `${CLAUDE_SKILL_DIR}/../code-review/models.md`. Its prompt is the text of [record.md](record.md), then the three paths to read: `$dir/digest.json`, `$dir/record0.json` and `$dir/sessions-used.json`. It replies with the notes. Write them to `$dir/notes.json`.
   4. Run `solidtrace review record --digest "$dir/digest.json" --notes "$dir/notes.json" --round 1 > "$dir/record.json"`. When it refuses a note (exit 1), send the sub-agent the error, and wait for new notes. After two refusals, write the record with no notes: `solidtrace review record --digest "$dir/digest.json" --round 1 > "$dir/record.json"`. Use this command, not the one with `--notes`, when step 8 runs the command of this step again, and say in the final reply which notes were refused.
 - **The push.** Run `git push -u origin HEAD`, and wait for its result. When it fails, stop before step 7: tell the person why, and do not open a PR on an older remote head. In local mode, skip it.
 
