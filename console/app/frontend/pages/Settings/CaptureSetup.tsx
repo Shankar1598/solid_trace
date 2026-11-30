@@ -163,7 +163,10 @@ export default function SettingsCaptureSetup(props: CaptureSetupProps) {
           copy={{ text: props.install_prompt, what: 'Install prompt', label: 'Copy prompt' }}
         >
           <p className="whitespace-pre-wrap break-words border bg-muted/40 p-3 text-sm leading-6">{props.install_prompt}</p>
-          <Help>Paste it into Claude Code on the machine.</Help>
+          <Help>
+            Paste it into Claude Code on the machine. If the machine cannot reach <Code>raw.githubusercontent.com</Code>, the command and the prompt both
+            fail: use "Install step by step" below.
+          </Help>
         </Method>
       </FormSection>
 
