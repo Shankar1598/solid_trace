@@ -104,7 +104,7 @@ Do only the part that failed, and the parts after it.
 
 ## 3. Sign in
 
-Run `solidtrace capture status`. If `solidtrace` is not on `PATH` yet, use its full path, such as `~/.local/bin/solidtrace`. If it shows `✓ Sign-in`, go to step 4.
+Run `solidtrace capture status`. If `solidtrace` is not on `PATH` yet, use its full path, such as `~/.local/bin/solidtrace`, in this step's commands, also in the line that you give the person. If it shows `✓ Sign-in`, go to step 4.
 
 `solidtrace login` waits until the person approves the sign-in in Console, so do not run it yourself. Ask the person to type this line in Claude Code. The `!` runs it in this session, and the person sees its output:
 
