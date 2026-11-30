@@ -1,7 +1,8 @@
 import { test, expect, type Page } from '@playwright/test'
 import { writeFileSync } from 'node:fs'
 import { ADMIN, ORG, PROJECT } from '../support/data'
-import { factoryFlow, rails } from '../support/factoryFlow'
+import { factoryFlow } from '../support/factoryFlow'
+import { rails } from '../support/rails'
 
 // A probe, not a regular flow: the server time of the Factory memory list
 // with 3 Projects × 200 files, against the Review records page on the same

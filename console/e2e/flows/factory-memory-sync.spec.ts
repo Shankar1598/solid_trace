@@ -1,7 +1,8 @@
 import { test, expect } from '@playwright/test'
 import { writeFileSync } from 'node:fs'
 import { ADMIN, ORG, PROJECT } from '../support/data'
-import { factoryFlow, rails } from '../support/factoryFlow'
+import { factoryFlow } from '../support/factoryFlow'
+import { rails } from '../support/rails'
 
 // The Factory memory through the real Dispatcher and the real wrapper,
 // against this stack's Console and EventStore (the flow stack). The
