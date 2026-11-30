@@ -194,7 +194,7 @@ test('a member opens Evidence files after sign-in, plays the video at 0.5x, and 
   await files.getByRole('link', { name: 'Screenshot: Cart page' }).click()
   await expect(page.getByRole('dialog', { name: 'Screenshot: Cart page' })).toBeVisible()
   await expect(page).toHaveURL(`${origin}/${ORG}/agent_sessions/${session.id}`)
-  await page.getByRole('dialog').getByRole('link', { name: 'Open page' }).click()
+  await page.getByRole('dialog').getByRole('link', { name: 'More info' }).click()
   await expect(page).toHaveURL(`${origin}${imagePath}`)
 
   await page.goto(`/${ORG}/evidence`)

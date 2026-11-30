@@ -3,10 +3,9 @@
 module McpTools
   # The Evidence files of an Organization by Agent session, as its Evidence
   # files page shows them (EvidenceFilesView), for at most limit Agent
-  # sessions. An MCP client reads only so much of one answer, so the
-  # sessions are fewer than the page's.
+  # sessions: as many as a page shows when left out.
   class ListEvidenceFiles < Base
-    DEFAULT_LIMIT = 20
+    DEFAULT_LIMIT = EvidenceFilesView::PAGE_SIZE
 
     description <<~TEXT.squish
       Lists an Organization's Evidence files: the screenshots, videos and Markdown text files that agents uploaded to
@@ -17,24 +16,34 @@ module McpTools
       newest upload), link (its Agent session page) and files. Each file has id, caption, content_type (image/png,
       image/jpeg, image/webp, image/gif, video/mp4, video/webm or text/markdown), byte_size, uploaded_by, created_at (the
       upload time), deleted_at (the time Evidence Retention deleted it; null when it is not deleted) and link (its page).
-      more is true when the limit left some Agent sessions out. review_records_known is false when EventStore cannot give the Review records. event_store says whether EventStore gave the facts of the
+      more is true when the limit left some Agent sessions out, and then next_before is the before that gives the next ones
+      (null on the last page). review_records_known is false when EventStore cannot give the Review records. event_store says whether EventStore gave the facts of the
       Agent sessions, and if not, why. get_evidence_file reads one file, with the text of a Markdown file.
     TEXT
     read_only!
     takes_organization
     argument :limit, { type: "integer", minimum: 1, maximum: EvidenceFilesView::MOST_SESSIONS,
                        description: "The most Agent sessions in the answer, #{DEFAULT_LIMIT} when left out." }
+    argument :before, { type: "string",
+                        description: "The next_before of an earlier answer: lists the Agent sessions after the ones that answer gave." }
 
     def run
-      view = EvidenceFilesView.new(organization: organization, limit: limit).to_h
+      view = EvidenceFilesView.new(organization: organization, limit: limit, before: before).to_h
       sessions = view[:groups].map do |group|
         files = group[:files].map { |file| file.except(:agent_session_id).merge(link: links.evidence_file(organization, file[:id])) }
         group.merge(link: links.agent_session(organization, group[:session_id]), files: files)
       end
-      json({ agent_sessions: sessions, more: view[:more], review_records_known: view[:review_records_known], event_store: view[:event_store] }.as_json, link: links.evidence_files(organization))
+      json({ agent_sessions: sessions, more: !view[:older].nil?, next_before: view[:older], review_records_known: view[:review_records_known], event_store: view[:event_store] }.as_json, link: links.evidence_files(organization))
     end
 
     private
+
+    def before
+      return nil if arguments[:before].blank?
+
+      EvidenceFilesView::Cursor.parse(arguments[:before]) or
+        raise ToolError, "before must be the next_before of an earlier list_evidence_files answer."
+    end
 
     def limit
       given = arguments[:limit] || DEFAULT_LIMIT

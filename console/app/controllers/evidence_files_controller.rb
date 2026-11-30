@@ -6,7 +6,7 @@ class EvidenceFilesController < ApplicationController
   before_action :set_current_org
 
   def index
-    render inertia: "EvidenceFiles/Index", props: EvidenceFilesView.new(organization: @current_org).to_h
+    render inertia: "EvidenceFiles/Index", props: EvidenceFilesView.new(organization: @current_org, before: before).to_h
   end
 
   def show
@@ -19,5 +19,15 @@ class EvidenceFilesController < ApplicationController
         list_path: evidence_files_path(org_slug: @current_org.slug),
       ),
     }
+  end
+
+  private
+
+  # The Cursor of an older page. A before that no page gave answers 404, as
+  # an unknown page does.
+  def before
+    return nil if params[:before].blank?
+
+    EvidenceFilesView::Cursor.parse(params[:before]) || raise(ActiveRecord::RecordNotFound)
   end
 end

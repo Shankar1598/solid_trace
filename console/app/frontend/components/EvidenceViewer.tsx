@@ -13,7 +13,11 @@ import type { SharedProps } from '@/types'
 
 const SPEED_OPTIONS = SPEEDS.map(speed => ({ value: speed, label: `${speed}x` }))
 
-/** A video of an Evidence file, with the speed control. The speed is kept for the next video. */
+/**
+ * A video of an Evidence file, with the speed control under it. The speed
+ * is kept for the next video. className caps the two together, and the
+ * video shrinks to fit.
+ */
 function EvidencePlayer({ src, title, className }: { src: string; title: string; className?: string }) {
   const video = useRef<HTMLVideoElement>(null)
   const [speed, setSpeed] = useState(() => readSpeed(browserStorage()))
@@ -27,8 +31,8 @@ function EvidencePlayer({ src, title, className }: { src: string; title: string;
     setSpeed(next)
   }
   return (
-    <div className="space-y-2">
-      <video ref={video} src={src} controls preload="metadata" aria-label={title} className={cn('max-w-full border bg-black', className)} data-evidence="video" />
+    <div className={cn('flex min-h-0 flex-col items-center gap-2', className)}>
+      <video ref={video} src={src} controls preload="metadata" aria-label={title} className="min-h-0 max-w-full border bg-black" data-evidence="video" />
       <Segmented label="Speed" value={speed} options={SPEED_OPTIONS} onChange={change} />
     </div>
   )
@@ -77,7 +81,7 @@ function EvidenceDeletedNotice({ createdAt, deletedAt }: { createdAt: string; de
 }
 
 const FIT = {
-  popup: { video: 'max-h-[calc(100dvh-14rem)]', text: 'max-h-[calc(100dvh-12rem)] overflow-y-auto', image: 'max-h-[calc(100dvh-12rem)]' },
+  popup: { video: 'max-h-full', text: 'max-h-full overflow-y-auto', image: 'max-h-full' },
   page: { video: 'max-h-[75vh]', text: '', image: 'max-h-[75vh]' },
 } as const
 
@@ -103,7 +107,7 @@ export function EvidenceBody({ file, fit }: { file: EvidenceFile; fit: keyof typ
  * the image fit to the window, the video with its speed control, the text
  * of a Markdown file, which scrolls in its panel, or the notice of a
  * deleted file; its whole caption; and the previous and the
- * next file (the buttons, or ← and →). Esc closes it. "Open page" opens the
+ * next file (the buttons, or ← and →). Esc closes it. "More info" opens the
  * file's own page.
  */
 export function EvidenceViewer({ files, openId, onOpenChange }: {
@@ -134,19 +138,22 @@ export function EvidenceViewer({ files, openId, onOpenChange }: {
           onKeyDown={keys}
           // The first focus goes to Next, not to a video, so ← and → move between the files when the popup opens.
           initialFocus={next}
-          className="flex max-h-[calc(100dvh-2rem)] flex-col overflow-y-auto sm:max-w-[min(72rem,calc(100%-2rem))]"
+          // One height for every file, so Previous and Next stay where they are.
+          className="flex h-[calc(100dvh-2rem)] flex-col overflow-y-auto sm:max-w-[min(72rem,calc(100%-2rem))]"
           data-evidence-viewer={file.id}
         >
           <DialogHeader className="pr-8">
             <DialogTitle className="whitespace-pre-wrap [overflow-wrap:anywhere]">{evidenceTitle(file)}</DialogTitle>
             <DialogDescription data-position>{index + 1} of {files.length}</DialogDescription>
           </DialogHeader>
-          <div className="flex min-h-0 justify-center">
+          {/* The file fits the space left by the caption, and at least 10rem: below that, the popup scrolls. */}
+          <div className="flex min-h-40 flex-1 items-center justify-center">
             <EvidenceBody key={file.id} file={file} fit="popup" />
           </div>
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          {/* Previous and Next in the centre, More info at the right; on a phone, More info under them. */}
+          <div className="flex flex-col items-center gap-2 sm:grid sm:grid-cols-[1fr_auto_1fr]">
             {/* A button at the end stays focusable, so the focus stays in the popup for the arrows. */}
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 sm:col-start-2" data-evidence-nav>
               <Button variant="outline" size="sm" onClick={() => move(-1)} disabled={index === 0} focusableWhenDisabled
                 className="data-disabled:opacity-50" aria-label="Previous Evidence file">
                 <ChevronLeft aria-hidden /> Previous
@@ -156,7 +163,7 @@ export function EvidenceViewer({ files, openId, onOpenChange }: {
                 Next <ChevronRight aria-hidden />
               </Button>
             </div>
-            <Link href={evidencePath(slug, file.id)} className={buttonVariants({ variant: 'outline', size: 'sm' })} data-open-page>Open page</Link>
+            <Link href={evidencePath(slug, file.id)} className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'sm:justify-self-end')} data-open-page>More info</Link>
           </div>
         </DialogContent>
       )}

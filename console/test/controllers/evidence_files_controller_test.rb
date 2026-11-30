@@ -14,6 +14,8 @@ class EvidenceFilesControllerTest < ActionDispatch::IntegrationTest
   REPORT = "4c2d1e3f-2b4d-4f6a-8c0e-3d5b7f9a1c4e"
   LATER = "7d4e2a1b-6a51-4c8e-9a3d-0f6d1c2b3a41"
   LATER_SHOT = "8a1b2c3d-2b4d-4f6a-8c0e-3d5b7f9a1c4e"
+  TIE = "0a000000-6a51-4c8e-9a3d-0f6d1c2b3a41"
+  TIE_SHOT = "0a1b2c3d-2b4d-4f6a-8c0e-3d5b7f9a1c4e"
 
   setup do
     @organization = create(:organization, slug: "acme")
@@ -87,7 +89,7 @@ class EvidenceFilesControllerTest < ActionDispatch::IntegrationTest
       first["session"])
     assert_equal({ "id" => "r1", "pr" => "https://github.com/acme/shop/pull/7", "round" => 2 }, later["review_record"])
     assert_nil first["review_record"]
-    assert_not view["more"]
+    assert_nil view["older"]
     assert_equal({ "available" => true }, view["event_store"])
   end
 
@@ -114,28 +116,62 @@ class EvidenceFilesControllerTest < ActionDispatch::IntegrationTest
     assert_nil group["session"]
   end
 
-  test "the page shows the sessions with the newest uploads up to its limit, asks EventStore for those only, and says that there are more" do
+  test "the page shows the sessions with the newest uploads up to its limit, asks EventStore for those only, and gives the cursor of the older ones" do
     project = AgentSessionsSettings.turn_on(organization: @organization, user: @admin, entries: [ "github.com/acme/shop" ], confirmed: "1").project
     evidence(LATER_SHOT, session: LATER, created_at: Time.utc(2026, 11, 26, 11, 30, 0))
     by_id = "#{EventStore.base_url}/api/#{project.id}/agent-sessions/by-id"
     stub_request(:post, by_id).to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: { agent_sessions: [] }.to_json)
     sign_in_as(@member)
 
-    view = stub_const(EvidenceFilesView, :MOST_SESSIONS, 1) { inertia_page(evidence_files_path(org_slug: "acme"), "EvidenceFiles/Index") }
+    view = stub_const(EvidenceFilesView, :PAGE_SIZE, 1) { inertia_page(evidence_files_path(org_slug: "acme"), "EvidenceFiles/Index") }
 
     assert_equal [ LATER ], view["groups"].map { |group| group["session_id"] }
-    assert view["more"]
+    assert view["older"]
     assert_requested(:post, by_id, times: 1) { |request| JSON.parse(request.body) == { "session_ids" => [ LATER ] } }
   end
 
-  test "with exactly as many sessions as its limit, the page shows them all and does not say that there are more" do
+  test "with exactly as many sessions as its limit, the page shows them all and has no older page" do
     evidence(LATER_SHOT, session: LATER, created_at: Time.utc(2026, 11, 26, 11, 30, 0))
     sign_in_as(@member)
 
-    view = stub_const(EvidenceFilesView, :MOST_SESSIONS, 2) { inertia_page(evidence_files_path(org_slug: "acme"), "EvidenceFiles/Index") }
+    view = stub_const(EvidenceFilesView, :PAGE_SIZE, 2) { inertia_page(evidence_files_path(org_slug: "acme"), "EvidenceFiles/Index") }
 
     assert_equal [ LATER, SESSION ], view["groups"].map { |group| group["session_id"] }
-    assert_not view["more"]
+    assert_nil view["older"]
+    assert_nil view["before_at"]
+  end
+
+  test "older pages give each session once, in order, also across a tie of a Rails row and an EventStore row" do
+    evidence(LATER_SHOT, session: LATER, created_at: Time.utc(2026, 11, 26, 11, 30, 0))
+    # EventStore writes six fraction digits, where Rails leaves out a zero fraction: the same time as VIDEO's.
+    EvidenceFile.connection.execute(<<~SQL)
+      INSERT INTO evidence_files (id, organization_id, agent_session_id, sha256, content_type, byte_size, storage_key, created_at)
+      VALUES ('#{TIE_SHOT}', #{@organization.id}, '#{TIE}', '#{sha256(TIE_SHOT)}', 'image/png', 84, 'evidence/tie.png', '2026-11-26 11:00:00.000000')
+    SQL
+    sign_in_as(@member)
+
+    pages = stub_const(EvidenceFilesView, :PAGE_SIZE, 1) do
+      before = nil
+      Array.new(3) do
+        view = inertia_page(evidence_files_path(org_slug: "acme", before: before), "EvidenceFiles/Index")
+        before = view["older"]
+        view
+      end
+    end
+
+    assert_equal [ [ LATER ], [ SESSION ], [ TIE ] ], pages.map { |view| view["groups"].map { |group| group["session_id"] } }
+    assert_nil pages.last["older"]
+    assert_nil pages.first["before_at"]
+    assert_equal [ "2026-11-26T11:30:00.000Z", "2026-11-26T11:00:00.000Z" ], pages.drop(1).map { |view| view["before_at"] }
+  end
+
+  test "a before that no page gave answers 404" do
+    sign_in_as(@member)
+
+    [ "yesterday", "2026-11-26T11:00:00Z_#{SESSION}", "2026-13-45T11:00:00.000000Z_#{SESSION}" ].each do |before|
+      get evidence_files_path(org_slug: "acme", before: before)
+      assert_response :not_found, before
+    end
   end
 
   test "when EventStore cannot answer, the page shows the groups with no facts, and why" do
