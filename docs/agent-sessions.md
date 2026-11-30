@@ -34,13 +34,20 @@ If your team uses Claude Code's [managed settings](https://docs.claude.com/en/do
 
 Claude Code gets the plugin when it starts on a machine, and the plugin runs from the next start. Each engineer must still install the CLI and sign in (steps 1 and 3 below).
 
-Step 5 of the Capture setup page gives a managed-settings block that also sends Claude Code's telemetry. See [Send Claude Code's telemetry to SolidTrace](#send-claude-codes-telemetry-to-solidtrace).
+The telemetry section of the Capture setup page gives a managed-settings block that also sends Claude Code's telemetry. See [Send Claude Code's telemetry to SolidTrace](#send-claude-codes-telemetry-to-solidtrace).
 
 ## For engineers: turn on capture
 
-**Settings → Agent sessions → Capture setup** in Console gives each command with your instance's version and addresses filled in. Each member of the Organization can open it. The CLI sends tokens only over HTTPS, or to a loopback address. So when the Ingest URL is `http://` and Console is on `https://`, the page gives ingest's HTTPS address, `https://<ingest host>:4443`, where Caddy serves ingest.
+**Settings → Agent sessions → Capture setup** in Console gives the setup with your instance's version and addresses filled in. Each member of the Organization can open it, and its **Copy link** button copies its address for an Admin to send. The page gives two methods:
 
-Or run the setup script. It asks no questions. It installs or upgrades the CLI and the `solidtrace` plugin, which has capture and [the review skills](#record-what-each-review-found-the-review-skills). It adds the SolidTrace marketplace from GitHub at the release's tag. When the marketplace is at a different tag, or is the marketplace file of v0.24.3 and earlier, the script removes it first. That also removes the `solidtrace-skills` plugin of v0.24.3 and earlier, because `solidtrace` now has the same skills. Run it again to upgrade. At the same release, it changes nothing. It uses the newest release, or the release in `SOLIDTRACE_VERSION`:
+- **Run one command.** Copy it, and run it in a terminal on the machine. It is the setup script below, with `SOLIDTRACE_VERSION`, `SOLIDTRACE_CONSOLE_URL` and `SOLIDTRACE_INGEST_URL` set. It installs the CLI and the plugin, and then opens Console for you to approve the sign-in.
+- **If the command fails, ask Claude Code.** Copy the prompt, and paste it into Claude Code on the machine. The prompt gives the version and the two URLs, and tells Claude Code to do the steps of the install guide for agents, [`cli/plugin/INSTALL.md`](../cli/plugin/INSTALL.md), at your instance's release tag. Claude Code asks you to type the sign-in command, because the sign-in waits for your approval.
+
+Then restart Claude Code, and run `solidtrace capture status` (step 4). The page also has each step below, under **Install step by step**.
+
+The CLI sends tokens only over HTTPS, or to a loopback address. So when the Ingest URL is `http://` and Console is on `https://`, the page gives ingest's HTTPS address, `https://<ingest host>:4443`, where Caddy serves ingest.
+
+The setup script asks no questions. It installs or upgrades the CLI and the `solidtrace` plugin, which has capture and [the review skills](#record-what-each-review-found-the-review-skills). It adds the SolidTrace marketplace from GitHub at the release's tag. When the marketplace is at a different tag, or is the marketplace file of v0.24.3 and earlier, the script removes it first. That also removes the `solidtrace-skills` plugin of v0.24.3 and earlier, because `solidtrace` now has the same skills. Run it again to upgrade. At the same release, it changes nothing. It uses the newest release, or the release in `SOLIDTRACE_VERSION`:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Shankar1598/solid_trace/main/cli/setup-claude-code.sh | sh
@@ -361,7 +368,7 @@ The records do not hold the text of a prompt or a reply (Claude Code sends `<RED
 ### Turn it on
 
 1. An Admin opens the Agent Project's page in **Projects** and clicks **Generate a key**. The Agent Project can have only one key. Each member of the Organization can read it.
-2. Open **Settings → Agent sessions → Capture setup**, step 5, **Send telemetry (optional)**. It gives the settings with your instance's Ingest URL and the key filled in.
+2. Open **Settings → Agent sessions → Capture setup**, section **Send telemetry (optional)**. It gives the settings with your instance's Ingest URL and the key filled in.
 3. Add the `env` block to `~/.claude/settings.json` on each machine:
 
    ```json
