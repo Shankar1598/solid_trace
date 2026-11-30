@@ -68,6 +68,18 @@ Autobuild builds the design or the plan from step 2. It asks you no questions. I
 
 When it is done, you see the PR link, the review result of each ticket, and the findings that it kept open for you.
 
+Autobuild expands your command into a pstack prompt. It runs as if you typed:
+
+```
+/pstack:poteto-mode <your design or plan> using autopilot full and verify your work
+```
+
+Then it adds these rules:
+
+- It builds on one feature branch from your current branch, with each ticket in its own worktree. It pushes nothing before the PR, and it merges nothing. You merge.
+- After each ticket, it proves the ticket in the real app and runs `/solidtrace:code-review` on the ticket's commits.
+- At the end, it runs `/solidtrace:open-pr unattended`, or `/solidtrace:open-pr local unattended` for a local PR.
+
 ### 4. What autobuild records, and the PR
 
 Each review writes its findings into your Agent session, with the decision on each finding: fix, dispute, defer, or ask you. The final review adds the fixes, and the problems that the reviews missed. Together, they make the **Review record** of the PR. The Agent session uploads to SolidTrace, and the Review record shows in Console.
