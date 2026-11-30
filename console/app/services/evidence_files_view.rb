@@ -46,7 +46,6 @@ class EvidenceFilesView
       .limit(limit + 1).maximum(:created_at).to_a
   end
 
-  # The pairs of the sessions that the page shows.
   def shown_newest_uploads
     newest_uploads.first(limit)
   end
