@@ -33,11 +33,17 @@ export interface EvidenceSessionGroup {
 
 export interface EvidenceFilesProps {
   groups: EvidenceSessionGroup[]
-  more: boolean
+  /** The before of the next page, with older sessions. Null on the last page. */
+  older: string | null
+  /** The newest upload that this page starts before. Null on the first page. */
+  before_at: string | null
   /** False when EventStore cannot give the Review records: then no session shows one. */
   review_records_known: boolean
   event_store: { available: boolean; error?: string }
 }
+
+export const evidenceListPath = (slug: string, before?: string | null) =>
+  before ? `/${slug}/evidence?${new URLSearchParams({ before })}` : `/${slug}/evidence`
 
 export const evidencePath = (slug: string, id: string) => `/${slug}/evidence/${id}`
 
