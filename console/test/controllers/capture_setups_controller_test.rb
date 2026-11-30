@@ -41,6 +41,20 @@ class CaptureSetupsControllerTest < ActionDispatch::IntegrationTest
     assert page["on"]
   end
 
+  test "a member reads the one setup command and the install prompt, with the release's tag and the instance's URLs" do
+    sign_in_as(@member)
+
+    page = setup_page
+
+    assert_equal "curl -fsSL https://raw.githubusercontent.com/Shankar1598/solid_trace/v0.19.0/cli/setup-claude-code.sh | " \
+                 "SOLIDTRACE_VERSION=v0.19.0 SOLIDTRACE_CONSOLE_URL=https://solidtrace.example.com " \
+                 "SOLIDTRACE_INGEST_URL=https://solidtrace.example.com:4443 sh",
+                 page["setup_command"]
+    assert_includes page["install_prompt"], "https://raw.githubusercontent.com/Shankar1598/solid_trace/v0.19.0/cli/plugin/INSTALL.md"
+    assert_includes page["install_prompt"], "Console URL https://solidtrace.example.com, Ingest URL https://solidtrace.example.com:4443."
+    assert_equal "/solidtrace:setup-solidtrace-skills", page["skills_command"]
+  end
+
   # The marketplace file is in the repository: Claude Code clones only
   # .claude-plugin and the plugin's folder, at the release's tag.
   test "the plugin install commands add the repository's marketplace at the release's tag and install solidtrace@solidtrace" do
@@ -78,15 +92,21 @@ class CaptureSetupsControllerTest < ActionDispatch::IntegrationTest
     assert_equal "Shankar1598/solid_trace", source["repo"]
     assert_not source.key?("ref")
     assert page["version_note"].present?
+    assert_equal "curl -fsSL https://raw.githubusercontent.com/Shankar1598/solid_trace/main/cli/setup-claude-code.sh | " \
+                 "SOLIDTRACE_CONSOLE_URL=https://solidtrace.example.com SOLIDTRACE_INGEST_URL=https://solidtrace.example.com:4443 sh",
+                 page["setup_command"]
+    assert_includes page["install_prompt"], "https://raw.githubusercontent.com/Shankar1598/solid_trace/main/cli/plugin/INSTALL.md"
   end
 
-  test "with an http:// Ingest URL and an https:// Console, the login command and step 5 use ingest's HTTPS address" do
+  test "with an http:// Ingest URL and an https:// Console, the login command, the setup command and the telemetry section use ingest's HTTPS address" do
     InstanceSetting.current.update!(console_url: "https://solidtrace.example.com", ingest_url: "http://solidtrace.example.com:4000")
     create(:project_key, project: turn_on([ "github.com/acme/shop" ]).project)
     sign_in_as(@member)
 
     page = setup_page
     assert_equal "solidtrace login --ingest-url https://solidtrace.example.com:4443 https://solidtrace.example.com", page["login_command"]
+    assert_includes page["setup_command"], "SOLIDTRACE_INGEST_URL=https://solidtrace.example.com:4443 sh"
+    assert_includes page["install_prompt"], "Ingest URL https://solidtrace.example.com:4443."
     assert_includes page["telemetry"].to_json, "https://solidtrace.example.com:4443"
   end
 
@@ -98,7 +118,7 @@ class CaptureSetupsControllerTest < ActionDispatch::IntegrationTest
                  with_env("CONSOLE_URL" => nil, "PUBLIC_INGEST_URL" => nil) { setup_page["login_command"] }
   end
 
-  test "step 5 sends Claude Code's telemetry to the Ingest URL with the Agent Project's key, which each member reads" do
+  test "the telemetry section sends Claude Code's telemetry to the Ingest URL with the Agent Project's key, which each member reads" do
     key = create(:project_key, project: turn_on([ "github.com/acme/shop" ]).project)
     sign_in_as(@member)
 
@@ -116,7 +136,7 @@ class CaptureSetupsControllerTest < ActionDispatch::IntegrationTest
     assert telemetry["has_key"]
   end
 
-  test "step 5's managed settings also push the plugin, as step 2's do, so an Admin pastes one block" do
+  test "the telemetry managed settings also push the plugin, as the plugin managed settings do, so an Admin pastes one block" do
     create(:project_key, project: turn_on([ "github.com/acme/shop" ]).project)
     sign_in_as(@admin)
 
@@ -126,7 +146,7 @@ class CaptureSetupsControllerTest < ActionDispatch::IntegrationTest
     assert_equal JSON.parse(page["managed_settings"]), managed.except("env")
   end
 
-  test "with no key yet, step 5 shows <key> and links to the Agent Project's page, where an Admin makes it" do
+  test "with no key yet, the telemetry section shows <key> and links to the Agent Project's page, where an Admin makes it" do
     project = turn_on([ "github.com/acme/shop" ]).project
     sign_in_as(@member)
 
