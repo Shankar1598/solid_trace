@@ -348,6 +348,19 @@ func waitForLog(t *testing.T, env *factorytest.Env, part string) string {
 
 const gaveUp = "the Dispatcher gave it up"
 
+// waitForLogCount waits up to 10 s until the Dispatcher's log has part n
+// times.
+func waitForLogCount(t *testing.T, env *factorytest.Env, part string, n int) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for strings.Count(env.Logs(), part) < n {
+		if time.Now().After(deadline) {
+			t.Fatalf("the Dispatcher's log has %q %d times, want %d:\n%s", part, strings.Count(env.Logs(), part), n, env.Logs())
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
 func TestAStepOfADeletedTicketIsGivenUpAtOnce(t *testing.T) {
 	env, ana := trackerEnv(t)
 	wait, open := gate(t)
@@ -385,7 +398,10 @@ func TestAStepThatFailsForADayIsGivenUp(t *testing.T) {
 	}
 
 	env.Clock.Advance(24 * time.Hour)
-	waitForLog(t, env, gaveUp)
+	// The Run has two steps with a comment, started and done. The loop
+	// gives up the first, then tries the second at once: the comments stay
+	// refused until it gave up both.
+	waitForLogCount(t, env, gaveUp, 2)
 	env.Tracker.AcceptComments("board", "T-1")
 	time.Sleep(1500 * time.Millisecond)
 	if got := env.Tracker.Comments("board"); len(got) != 0 {
