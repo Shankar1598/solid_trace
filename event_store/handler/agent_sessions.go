@@ -212,7 +212,7 @@ func (h *AgentSessionsHandler) ByID(c *fiber.Ctx) error {
 		return c.JSON(fiber.Map{"agent_sessions": rows})
 	}
 
-	ctx, cancel := context.WithTimeout(storage.TagRead(c.UserContext(), projectID, storage.ReadAgentSessions), agentSessionsTimeout)
+	ctx, cancel := context.WithTimeout(storage.TagRead(c.UserContext(), projectID, storage.ReadAgentSessions), agentSessionsByIDTimeout)
 	defer cancel()
 	sessions, err := h.sessions.AgentSessionTotals(ctx, projectID, ids...)
 	if err != nil {
@@ -224,6 +224,12 @@ func (h *AgentSessionsHandler) ByID(c *fiber.Ctx) error {
 	}
 	return c.JSON(fiber.Map{"agent_sessions": rows})
 }
+
+// agentSessionsByIDTimeout bounds ByID's read. Console waits 10 s for it
+// (AgentSessionsView::TIMEOUT_SECONDS), so ClickHouse stops the read when
+// Console has stopped waiting, and a slow ClickHouse does not collect reads
+// that no one waits for.
+const agentSessionsByIDTimeout = 10 * time.Second
 
 // parseSessionIDs reads the body {"session_ids": [...]}: at most
 // agentSessionsLimit UUIDs. With a bad body it gives the reason.

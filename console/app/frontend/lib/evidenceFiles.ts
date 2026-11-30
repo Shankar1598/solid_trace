@@ -34,6 +34,8 @@ export interface EvidenceSessionGroup {
 export interface EvidenceFilesProps {
   groups: EvidenceSessionGroup[]
   more: boolean
+  /** False when EventStore cannot give the Review records: then no session shows one. */
+  review_records_known: boolean
   event_store: { available: boolean; error?: string }
 }
 

@@ -152,6 +152,19 @@ class EvidenceFilesControllerTest < ActionDispatch::IntegrationTest
     assert_match(/\AEventStore can't read the Agent sessions: /, view.dig("event_store", "error"))
   end
 
+  test "when only the Review records cannot be read, the page says that it does not know them" do
+    project = AgentSessionsSettings.turn_on(organization: @organization, user: @admin, entries: [ "github.com/acme/shop" ], confirmed: "1").project
+    stub_request(:post, "#{EventStore.base_url}/api/#{project.id}/agent-sessions/by-id")
+      .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: { agent_sessions: [] }.to_json)
+    stub_request(:post, "#{EventStore.base_url}/api/#{project.id}/review-records/sessions").to_raise(Errno::ECONNREFUSED)
+    sign_in_as(@member)
+
+    view = inertia_page(evidence_files_path(org_slug: "acme"), "EvidenceFiles/Index")
+
+    assert_equal [ true, false ], [ view.dig("event_store", "available"), view["review_records_known"] ]
+    assert_nil view["groups"].sole["review_record"]
+  end
+
   test "a member opens a file's page, with the Review record of its Agent session" do
     project = AgentSessionsSettings.turn_on(organization: @organization, user: @admin, entries: [ "github.com/acme/shop" ], confirmed: "1").project
     asked = stub_request(:post, "#{EventStore.base_url}/api/#{project.id}/review-records/sessions")

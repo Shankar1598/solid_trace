@@ -13,7 +13,7 @@ import type { SharedProps } from '@/types'
 
 const DESCRIPTION = 'The screenshots, videos and Markdown files that agents uploaded to prove their PRs, by Agent session, newest first.'
 
-export default function EvidenceFilesIndex({ groups, more, event_store }: EvidenceFilesProps) {
+export default function EvidenceFilesIndex({ groups, more, review_records_known, event_store }: EvidenceFilesProps) {
   const slug = usePage<SharedProps>().props.current_org?.slug ?? ''
   // One open file for the page: each session's popup finds it only in its own files.
   const [openId, setOpenId] = useState<string | null>(null)
@@ -24,6 +24,12 @@ export default function EvidenceFilesIndex({ groups, more, event_store }: Eviden
         <div role="alert" className="mb-4 flex items-start gap-2 border border-warning/40 px-3 py-2 text-sm" data-notice="event-store-error">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden />
           <span>{event_store.error}</span>
+        </div>
+      )}
+      {event_store.available && !review_records_known && groups.length > 0 && (
+        <div role="alert" className="mb-4 flex items-start gap-2 border border-warning/40 px-3 py-2 text-sm" data-notice="review-records-unknown">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden />
+          <span>EventStore cannot give the Review records now, so no session shows its Review record. Try again shortly.</span>
         </div>
       )}
       {groups.length === 0
