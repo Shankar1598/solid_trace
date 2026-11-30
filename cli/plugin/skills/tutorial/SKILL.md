@@ -16,7 +16,7 @@ When the person typed a question after the command, answer it first in one or tw
 
 ## Build your first change with autobuild
 
-In this tutorial, you set up the skills, plan a change, and let `/solidtrace:autobuild` build it and open its PR.
+In this tutorial, you set up the skills, design a change, and let `/solidtrace:autobuild` build it and open its PR.
 
 ### 1. Set up the skills, one time
 
@@ -30,11 +30,31 @@ It asks if the setup is for this repository or for you. Then it installs pstack,
 
 Start a new Claude Code session. A running session does not load new skills.
 
-### 2. Plan the change
+### 2. Design the change
 
-Tell the agent in the chat what you want. Talk until you agree on what to build. For a bigger change, ask the agent to write a design doc, and read it before you go on.
+Settle the design first: the shape of the change. For a large change, then ask for the plan: the steps that build the design, each with a check. Use pstack for both.
 
-The plan is ready when the agent can say what it will build, and how you will know that it works.
+For a small change (one or two files), ask poteto-mode for a design, and stop it before it builds:
+
+```
+/pstack:poteto-mode show the time zone on the Logs page. Done when a test shows it. Show me the design first, and change no code yet.
+```
+
+For a large change, such as a new feature or a change to many modules, settle the design with architect:
+
+```
+/pstack:architect Slack alerts when a Monitor fails
+```
+
+Architect traces each part of the system that the change touches. It sketches two shapes for the change (types, signatures, and modules) and picks one. When you agree on the design, ask for the plan:
+
+```
+/pstack:poteto-mode write the plan for this design
+```
+
+It writes the plan and does not build it.
+
+Read the design and the plan, and talk with the agent until you agree. You are ready when the agent can say what it will build, and how you will know that it works. Keep the same session for step 3, because autobuild builds the newest design or plan of the conversation.
 
 ### 3. Start autobuild
 
@@ -44,7 +64,7 @@ Type:
 /solidtrace:autobuild
 ```
 
-Autobuild builds the plan from step 2. It asks you no questions. It splits the work into tickets, does a code review after each ticket, and fixes the findings. At the end, it does the final review and opens the PR.
+Autobuild builds the design or the plan from step 2. It asks you no questions. It splits the work into tickets, does a code review after each ticket, and fixes the findings. At the end, it does the final review and opens the PR.
 
 When it is done, you see the PR link, the review result of each ticket, and the findings that it kept open for you.
 
