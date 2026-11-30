@@ -56,7 +56,7 @@ test('an engineer copies the one setup command, the install prompt and the page 
   // The commands one by one stay closed until a click.
   const login = page.getByText(/^solidtrace login --ingest-url /)
   await expect(login).toBeHidden()
-  await page.getByText('Install step by step').click()
+  await page.getByText('Install step by step', { exact: true }).click()
   await expect(login).toBeVisible()
   expect(errors).toEqual([])
 })
