@@ -1,0 +1,201 @@
+package main
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// fakeClaude is a claude that keeps its marketplace and plugin in files
+// of $STATE: marketplace holds the marketplace's ref, plugin the ref of
+// the installed plugin. A file fails-<ref> holds the number of adds at
+// ref that fail. Each call goes to $STATE/calls.
+const fakeClaude = `#!/bin/sh
+echo "claude $*" >>"$STATE/calls"
+m="$STATE/marketplace"
+p="$STATE/plugin"
+case "$*" in
+"plugin marketplace list --json")
+  if [ -f "$m" ]; then
+    ref="$(cat "$m")"
+    printf '[\n  {\n    "name": "solidtrace",\n    "source": "github",\n    "repo": "Shankar1598/solid_trace",\n'
+    [ -z "$ref" ] || printf '    "ref": "%s",\n' "$ref"
+    printf '    "installLocation": "/home/a/.claude/plugins/marketplaces/solidtrace"\n  }\n]\n'
+  else
+    echo "[]"
+  fi ;;
+"plugin marketplace remove solidtrace") rm -f "$m" "$p" ;;
+"plugin marketplace add "*)
+  ref=""
+  case "$4" in *"#"*) ref="${4#*#}" ;; esac
+  n="$(cat "$STATE/fails-$ref" 2>/dev/null || echo 0)"
+  if [ "$n" -gt 0 ]; then
+    echo $((n - 1)) >"$STATE/fails-$ref"
+    echo "Failed to clone the marketplace" >&2
+    exit 1
+  fi
+  printf '%s' "$ref" >"$m" ;;
+"plugin list") [ ! -f "$p" ] || echo "  solidtrace@solidtrace" ;;
+"plugin install solidtrace@solidtrace" | "plugin update solidtrace@solidtrace")
+  [ -f "$m" ] || exit 1
+  cp "$m" "$p" ;;
+esac
+`
+
+// setupWorld is a machine with fake tools for setup-claude-code.sh. Its
+// marketplace and plugin are at oldRef ("": no ref) when installed.
+type setupWorld struct {
+	t     *testing.T
+	state string
+	env   []string
+}
+
+func newSetupWorld(t *testing.T, oldRef string, installed bool) *setupWorld {
+	t.Helper()
+	root := t.TempDir()
+	w := &setupWorld{t: t, state: filepath.Join(root, "state")}
+	tools := filepath.Join(root, "tools")
+	bin := filepath.Join(root, "bin")
+	for _, dir := range []string{w.state, tools, bin, filepath.Join(root, "home")} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for path, body := range map[string]string{
+		filepath.Join(tools, "claude"): fakeClaude,
+		// install.sh is a script that does nothing; the other downloads
+		// only check that a file is there.
+		filepath.Join(tools, "curl"):  "#!/bin/sh\ncase \"$*\" in *install.sh*) echo 'exit 0' ;; esac\n",
+		filepath.Join(tools, "sleep"): "#!/bin/sh\necho \"sleep $*\" >>\"$STATE/calls\"\n",
+		filepath.Join(bin, "solidtrace"): "#!/bin/sh\ncase \"$1\" in version) echo " + oldRef + " ;; " +
+			"capture) echo '  ✓ Sign-in  signed in' ;; esac\n",
+	} {
+		if err := os.WriteFile(path, []byte(body), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if installed {
+		w.write("marketplace", oldRef)
+		w.write("plugin", oldRef)
+	}
+	w.env = []string{
+		"PATH=" + tools + string(os.PathListSeparator) + os.Getenv("PATH"),
+		"HOME=" + filepath.Join(root, "home"),
+		"STATE=" + w.state,
+		"SOLIDTRACE_VERSION=v0.28.0",
+		"SOLIDTRACE_INSTALL_DIR=" + bin,
+		"BITBUCKET_TOKEN=x",
+	}
+	return w
+}
+
+func (w *setupWorld) write(name, text string) {
+	w.t.Helper()
+	if err := os.WriteFile(filepath.Join(w.state, name), []byte(text), 0o600); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+// read gives the content of a state file, and false when it is not there.
+func (w *setupWorld) read(name string) (string, bool) {
+	data, err := os.ReadFile(filepath.Join(w.state, name))
+	return string(data), err == nil
+}
+
+// setup runs setup-claude-code.sh, and gives its output and its error.
+func (w *setupWorld) setup() (string, error) {
+	w.t.Helper()
+	cmd := exec.Command("sh", filepath.Join("..", "..", "setup-claude-code.sh"))
+	cmd.Env = w.env
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
+func (w *setupWorld) calls(prefix string) int {
+	data, _ := w.read("calls")
+	n := 0
+	for _, line := range strings.Split(data, "\n") {
+		if strings.HasPrefix(line, prefix) {
+			n++
+		}
+	}
+	return n
+}
+
+func TestSetupAddsTheOldMarketplaceAgainWhenItCannotAddTheNewOne(t *testing.T) {
+	for _, c := range []struct{ name, oldRef, from string }{
+		{"at a tag", "v0.27.0", "Shankar1598/solid_trace#v0.27.0"},
+		{"with no ref", "", "Shankar1598/solid_trace"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := newSetupWorld(t, c.oldRef, true)
+			w.write("fails-v0.28.0", "99")
+
+			out, err := w.setup()
+			if err == nil {
+				t.Fatalf("setup passed:\n%s", out)
+			}
+			want := "setup: could not add the solidtrace marketplace at v0.28.0. The marketplace and the solidtrace plugin are again from " + c.from + "."
+			if !strings.Contains(out, want) {
+				t.Errorf("the output does not have %q:\n%s", want, out)
+			}
+			if got := w.calls("claude plugin marketplace add Shankar1598/solid_trace#v0.28.0 "); got != 3 {
+				t.Errorf("%d adds at v0.28.0, want 3", got)
+			}
+			if got := w.calls("sleep 5"); got != 2 {
+				t.Errorf("%d waits, want 2", got)
+			}
+			for _, name := range []string{"marketplace", "plugin"} {
+				if got, ok := w.read(name); !ok || got != c.oldRef {
+					t.Errorf("%s: %q (there: %v), want %q", name, got, ok, c.oldRef)
+				}
+			}
+		})
+	}
+}
+
+func TestSetupSaysThatThePluginIsNotInstalledWhenTheOldMarketplaceFailsToo(t *testing.T) {
+	w := newSetupWorld(t, "v0.27.0", true)
+	w.write("fails-v0.28.0", "99")
+	w.write("fails-v0.27.0", "99")
+
+	out, err := w.setup()
+	if err == nil {
+		t.Fatalf("setup passed:\n%s", out)
+	}
+	if want := "The solidtrace plugin is not installed. Run this script again."; !strings.Contains(out, want) {
+		t.Errorf("the output does not have %q:\n%s", want, out)
+	}
+}
+
+func TestSetupAddsTheMarketplaceAtTheSecondTry(t *testing.T) {
+	w := newSetupWorld(t, "v0.27.0", true)
+	w.write("fails-v0.28.0", "1")
+
+	if out, err := w.setup(); err != nil {
+		t.Fatalf("setup: %v\n%s", err, out)
+	}
+	for _, name := range []string{"marketplace", "plugin"} {
+		if got, _ := w.read(name); got != "v0.28.0" {
+			t.Errorf("%s: %q, want v0.28.0", name, got)
+		}
+	}
+}
+
+func TestSetupWithNoMarketplaceFailsWhenItCannotAddIt(t *testing.T) {
+	w := newSetupWorld(t, "", false)
+	w.write("fails-v0.28.0", "99")
+
+	out, err := w.setup()
+	if err == nil {
+		t.Fatalf("setup passed:\n%s", out)
+	}
+	if want := "setup: could not add the solidtrace marketplace at v0.28.0. Run this script again."; !strings.Contains(out, want) {
+		t.Errorf("the output does not have %q:\n%s", want, out)
+	}
+	if _, ok := w.read("marketplace"); ok {
+		t.Error("a marketplace is there")
+	}
+}

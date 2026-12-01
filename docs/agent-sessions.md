@@ -119,6 +119,7 @@ How it works:
 - The capture installs only a release tag (`vX.Y.Z`) that is newer than this `solidtrace`. It never installs an older release. A build from a checkout (`dev`), on either side, does not update.
 - The capture tries at most one time each hour. When two captures run at the same time, only one tries.
 - The update is the setup script of the instance's release, with the folder of the running `solidtrace` as `SOLIDTRACE_INSTALL_DIR`. It moves the CLI, the marketplace and the plugin together. Its output goes to `capture.log` in the solidtrace config directory.
+- The script tries to add the marketplace at the new release 3 times. When all 3 fail, it adds the marketplace and the plugin again at the old release, so the hooks continue to run capture. The CLI is at the new release then, so the plugin moves at the next release of your instance, or when you run the setup script again.
 - A running `solidtrace` keeps its file: the install renames the new file over the old one.
 - The new plugin loads in the next Claude Code session, or after `/reload-plugins`.
 

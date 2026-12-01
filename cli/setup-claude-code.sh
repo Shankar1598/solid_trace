@@ -68,17 +68,19 @@ main() {
   # the plugin's. It does not add a marketplace of the same name at another
   # tag, so a move to a new tag removes the marketplace first. That also
   # removes its plugins (also solidtrace-skills, of v0.24.3 and earlier), and
-  # the plugin keeps no data.
+  # the plugin keeps no data. When the add at the new tag fails, the script
+  # adds the old marketplace and the plugin again: with no plugin, no hook
+  # starts solidtrace, so auto-update cannot repair the machine.
   if marketplace_at_tag; then
     info "The SolidTrace marketplace is at $VERSION already"
   else
-    if claude plugin marketplace list --json </dev/null 2>/dev/null | marketplace_object | grep -q .; then
+    old="$(claude plugin marketplace list --json </dev/null 2>/dev/null | marketplace_object || true)"
+    if [ -n "$old" ]; then
       info "Removing the SolidTrace marketplace and its plugins, to add it at $VERSION"
       claude plugin marketplace remove "$MARKETPLACE" </dev/null || fail "could not remove the $MARKETPLACE marketplace"
     fi
     info "Adding the SolidTrace marketplace at $VERSION"
-    claude plugin marketplace add "$REPOSITORY#$VERSION" --sparse .claude-plugin cli/plugin </dev/null \
-      || fail "could not add the $MARKETPLACE marketplace"
+    add_marketplace "$REPOSITORY#$VERSION" || restore_marketplace "$old"
   fi
 
   info "Installing the solidtrace plugin"
@@ -123,6 +125,40 @@ todo() { TODO="$TODO  - $1
 # {"name":"solidtrace","source":"github","repo":"o/n","ref":"v0.25.0",...
 marketplace_object() {
   tr -d ' \n' | tr '}' '\n' | grep -E "\"name\":\"$MARKETPLACE\"(,|\$)"
+}
+
+# field NAME reads a line of marketplace_object and prints the text value of
+# NAME, such as the repo or the ref.
+field() {
+  sed -n "s/.*\"$1\":\"\([^\"]*\)\".*/\1/p"
+}
+
+# add_marketplace SOURCE adds the marketplace MARKETPLACE from SOURCE, such
+# as owner/name#v0.25.0. A clone from GitHub can fail for a short time, so it
+# tries 3 times.
+add_marketplace() {
+  tries=1
+  until claude plugin marketplace add "$1" --sparse .claude-plugin cli/plugin </dev/null; do
+    [ "$tries" -lt 3 ] || return 1
+    info "Could not add the marketplace from $1 (try $tries of 3). Trying again in 5 seconds"
+    tries=$((tries + 1))
+    sleep 5
+  done
+}
+
+# restore_marketplace OLD runs after the add at VERSION failed. It adds the
+# marketplace OLD (a line of marketplace_object, or empty when there was
+# none) again, installs the plugin from it, and stops the script.
+restore_marketplace() {
+  repo="$(printf '%s\n' "$1" | field repo)"
+  [ -n "$repo" ] || fail "could not add the $MARKETPLACE marketplace at $VERSION. Run this script again."
+  ref="$(printf '%s\n' "$1" | field ref)"
+  from="$repo${ref:+#$ref}"
+  info "Adding the SolidTrace marketplace again from $from"
+  if add_marketplace "$from" && claude plugin install "solidtrace@$MARKETPLACE" </dev/null; then
+    fail "could not add the $MARKETPLACE marketplace at $VERSION. The marketplace and the solidtrace plugin are again from $from. Run this script again later."
+  fi
+  fail "could not add the $MARKETPLACE marketplace at $VERSION, and could not add it again from $from. The solidtrace plugin is not installed. Run this script again."
 }
 
 # marketplace_at_tag is true when the marketplace MARKETPLACE is REPOSITORY
