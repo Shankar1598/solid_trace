@@ -63,6 +63,8 @@ type AgentConfig struct {
 	// Totals reads the totals of Agent sessions for the totals call.
 	Totals   AgentTotals
 	Evidence EvidenceFiles
+	// ReviewRecords reads the Review records for the review records call.
+	ReviewRecords AgentReviewRecords
 	// ConsoleURL is Console's URL when the Console URL instance setting is
 	// not set, as CONSOLE_URL gives it. The handler cleans it as Console's
 	// PublicUrls.clean does: no spaces around it, no slash at its end.
@@ -85,10 +87,12 @@ type AgentHandler struct {
 	runEvents   RunEventsIngest
 	totals      AgentTotals
 	evidence    EvidenceFiles
-	consoleURL  string
-	clock       clock.Clock
-	version     string
-	minimum     *clientVersion
+	// reviewRecords reads the Review records of the Agent Project.
+	reviewRecords AgentReviewRecords
+	consoleURL    string
+	clock         clock.Clock
+	version       string
+	minimum       *clientVersion
 	// redaction gives the Redaction patterns that each unit goes through
 	// before it is stored.
 	redaction *redaction.Follower
@@ -99,20 +103,21 @@ type AgentHandler struct {
 // NewAgentHandler returns the agent ingest API of cfg.
 func NewAgentHandler(cfg AgentConfig) *AgentHandler {
 	return &AgentHandler{
-		tokens:      cfg.Tokens,
-		settings:    cfg.Settings,
-		files:       cfg.Files,
-		notifyFiles: cfg.NotifyFiles,
-		downloads:   cfg.Downloads,
-		runEvents:   cfg.RunEvents,
-		totals:      cfg.Totals,
-		evidence:    cfg.Evidence,
-		consoleURL:  strings.TrimRight(strings.TrimSpace(cfg.ConsoleURL), "/"),
-		clock:       cfg.Clock,
-		version:     cfg.Version,
-		minimum:     minimumClientVersion(cfg.Version),
-		redaction:   redaction.NewFollower(cfg.Settings.RedactionPatterns),
-		reading:     downloadLimit{people: map[int64]struct{}{}},
+		tokens:        cfg.Tokens,
+		settings:      cfg.Settings,
+		files:         cfg.Files,
+		notifyFiles:   cfg.NotifyFiles,
+		downloads:     cfg.Downloads,
+		runEvents:     cfg.RunEvents,
+		totals:        cfg.Totals,
+		evidence:      cfg.Evidence,
+		reviewRecords: cfg.ReviewRecords,
+		consoleURL:    strings.TrimRight(strings.TrimSpace(cfg.ConsoleURL), "/"),
+		clock:         cfg.Clock,
+		version:       cfg.Version,
+		minimum:       minimumClientVersion(cfg.Version),
+		redaction:     redaction.NewFollower(cfg.Settings.RedactionPatterns),
+		reading:       downloadLimit{people: map[int64]struct{}{}},
 	}
 }
 
@@ -125,6 +130,7 @@ func RegisterAgentRoutes(app *fiber.App, h *AgentHandler) {
 	api.Post("/agent-sessions/:session_id/evidence", h.requireScope(ScopeSessionsWrite), h.UploadEvidenceFile)
 	api.Get("/agent-sessions/:session_id/download", h.requireScope(ScopeSessionsDownload, ScopeSessionsRead), h.DownloadAgentSession)
 	api.Get("/agent-session-totals", h.requireScope(ScopeSessionsRead), h.AgentSessionTotals)
+	api.Get("/review-records", h.requireScope(ScopeSessionsDownload, ScopeSessionsRead), h.AgentReviewRecords)
 	api.Post("/run-events", h.requireScope(ScopeRunEventsWrite), h.SendRunEvents)
 }
 
