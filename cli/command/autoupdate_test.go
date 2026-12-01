@@ -223,6 +223,18 @@ func TestAutoUpdateOnAndOffAndCaptureStatus(t *testing.T) {
 	}
 }
 
+func TestCaptureStatusShowsAutoUpdateAlsoWhenNotSignedIn(t *testing.T) {
+	w := newWorld(t, acme)
+	w.autoUpdate("on")
+	if code := w.run("capture", "status"); code != 1 {
+		t.Fatalf("capture status: exit %d, want 1\n%s", code, w.stdout)
+	}
+	want := "Auto-update: on. No update now: the version of the instance is not known (this solidtrace is v0.19.0, the instance is -)."
+	if out := w.stdout.String(); !strings.Contains(out, "✗ Sign-in") || !strings.Contains(out, want) {
+		t.Errorf("status, want %q:\n%s", want, out)
+	}
+}
+
 func TestAutoUpdateRefusesOtherArguments(t *testing.T) {
 	for _, args := range [][]string{{}, {"yes"}, {"on", "off"}} {
 		w := newWorld(t)

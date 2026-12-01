@@ -75,6 +75,7 @@ func captureStatus(ctx context.Context, args []string, env Env) int {
 		}
 		fmt.Fprintln(out, "Capture is off: no Agent session uploads from this machine. Do each step marked ✗.")
 		printSteps(out, steps)
+		fmt.Fprintf(out, "\n%s\n", autoUpdateLine(env, ""))
 		return 1
 	}
 	org := ""

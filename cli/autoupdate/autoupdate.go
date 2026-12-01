@@ -37,6 +37,7 @@ type Reason string
 const (
 	Off           Reason = "auto-update is off"
 	NotARelease   Reason = "this solidtrace is not a release build"
+	ServerUnknown Reason = "the version of the instance is not known"
 	ServerNoTag   Reason = "the instance did not send a release tag as its version"
 	NotNewer      Reason = "the instance's release is not newer than this solidtrace"
 	TriedRecently Reason = "the last try was less than 1 hour ago"
@@ -57,6 +58,9 @@ func Decide(s State, cli, server string, now time.Time) (string, Reason) {
 	have, ok := parse(cli)
 	if !ok {
 		return "", NotARelease
+	}
+	if server == "" {
+		return "", ServerUnknown
 	}
 	want, ok := parse(server)
 	if !ok {

@@ -25,7 +25,7 @@ func TestDecide(t *testing.T) {
 		{"off", autoupdate.State{}, "v0.27.0", "v0.28.0", "", autoupdate.Off},
 		{"dev build", on, "dev", "v0.28.0", "", autoupdate.NotARelease},
 		{"dev server", on, "v0.27.0", "dev", "", autoupdate.ServerNoTag},
-		{"no header", on, "v0.27.0", "", "", autoupdate.ServerNoTag},
+		{"no header", on, "v0.27.0", "", "", autoupdate.ServerUnknown},
 		{"no v", on, "v0.27.0", "0.28.0", "", autoupdate.ServerNoTag},
 		{"pre-release", on, "v0.27.0", "v0.28.0-rc1", "", autoupdate.ServerNoTag},
 		{"shell text", on, "v0.27.0", "v0.28.0;rm -rf ~", "", autoupdate.ServerNoTag},
