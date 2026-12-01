@@ -51,7 +51,12 @@ LEVELS = ["low", "medium", "high", "xhigh", "max"]
 ALIASES = ["opus", "sonnet", "haiku", "fable"]
 REVIEW_SKILL = re.compile(r"(^|:)(review|interrogate)$|-review$")
 SKILL_LINE = "Base directory for this skill: "
-SKILL_FILE = re.compile(r"/solidtrace/[^/]+/skills/")  # a file of a solidtrace plugin with a version (T6)
+# B4: a read of a solidtrace skill's SKILL.md starts a span. A Read call: its file_path. A Bash
+# call: its text has a .../solidtrace/<version>/skills path and names SKILL.md, because the leads
+# write `cd <skills>; cat deep-review/SKILL.md` and `P=<skills>; cat $P/deep-review/SKILL.md`.
+SKILL_MD_FILE = re.compile(r"/solidtrace/[^/]+/skills/.*SKILL\.md$")
+SKILLS_DIR_TEXT = re.compile(r"/solidtrace/[^/\s'\"]+/skills\b")
+SKILL_MD_TEXT = re.compile(r"\bSKILL\.md\b")
 CACHE_PATH = re.compile(r"/plugins/cache/([^/]+)/([^/]+)/([^/]+)/skills/([^/\s]+)")
 BLOCK_CALL = re.compile(r"\bsolidtrace\s+review\s+(block|fixed)\b")
 FENCE = re.compile(r"```solidtrace-findings\n(.*?)\n```", re.S)
@@ -766,8 +771,8 @@ def expected_roles(lead):
 def span_cost(s, writer, end_time, prev_block_time):
     """The B4 span of a block, as this check reads the plan: it starts at the latest of a
     review start (a Skill call or a typed command of a review skill), a 'Base directory for
-    this skill:' line of a solidtrace skill, a Read call of a file under
-    .../solidtrace/<version>/skills/ (T6's path rule; the time of the Read call), and the
+    this skill:' line of a solidtrace skill, a read of a solidtrace skill's SKILL.md (a Read
+    or a Bash call, see SKILL_MD_FILE; at the time of the call's assistant line), and the
     writer's accepted block before it, in the block's transcript; it ends at the result line of the block's call. Tokens: the assistant
     lines of that transcript with start <= timestamp <= end, and every line of each subagent
     transcript whose first line is in the span, each message.id once."""
@@ -777,7 +782,10 @@ def span_cost(s, writer, end_time, prev_block_time):
     for u in tool_uses(lines):
         if u["name"] == "Skill" and REVIEW_SKILL.search(u["input"].get("skill", "")) and ts(u["time"]) <= end:
             starts.append(ts(u["time"]))
-        if u["name"] == "Read" and SKILL_FILE.search(u["input"].get("file_path", "")) and ts(u["time"]) <= end:
+        cmd = u["input"].get("command", "") if u["name"] == "Bash" else ""
+        reads_skill = (u["name"] == "Read" and SKILL_MD_FILE.search(u["input"].get("file_path", ""))) or \
+            (cmd and SKILLS_DIR_TEXT.search(cmd) and SKILL_MD_TEXT.search(cmd))
+        if reads_skill and ts(u["time"]) <= end:
             starts.append(ts(u["time"]))
     for l in lines:
         if l.get("type") == "user":
@@ -1022,20 +1030,30 @@ def check_record(run, s, calls, cli):
 def check_b3(run, s, cli, env, m):
     ev = run / "evidence"
     out = []
-    # The CLI's flag, on this run's digest.
+    # The CLI's flag, on this run's digest. notes_by says who wrote the notes, so the CLI
+    # refuses --notes-by with no --notes; the smallest notes file gives the notes.
+    notes = ev / "notes-min.json"
+    notes.write_text(json.dumps({"story": {"started_from": "", "changes": [], "reviews": [], "after_review": [], "sessions": []},
+                                 "events": [], "findings": [], "confirmations": [], "confidence": {}}))
+    plugin = m.get("plugin_version") if m.get("scenario") == "open-pr" else None
+    want_nb = {"model": "sonnet", "effort": "medium", "plugin": plugin}
     cases, ok = [], True
-    for val, want in (("sonnet medium", 0), ("sonnet", 1), ("gpt high", 1), (None, 0)):
-        args = [str(cli), "review", "record", "--digest", str(ev / "digest.json")] + (["--notes-by", val] if val else [])
+    for with_notes, val, want in ((True, "sonnet medium", want_nb), (True, "sonnet", "refused"), (True, "gpt high", "refused"),
+                                  (True, None, None), (False, "sonnet medium", "refused"), (False, None, None)):
+        args = [str(cli), "review", "record", "--digest", str(ev / "digest.json")] + (["--notes", str(notes)] if with_notes else []) \
+            + (["--notes-by", val] if val else [])
         r = subprocess.run(args, env=env, capture_output=True, text=True)
-        good = (r.returncode == 0) == (want == 0)
-        if good and r.returncode == 0:
-            nb = json.loads(r.stdout).get("notes_by", "absent")
-            good = nb is None if val is None else (isinstance(nb, dict) and nb.get("model") == "sonnet" and nb.get("effort") == "medium")
-            detail = f"notes_by {json.dumps(nb)[:80]}"
+        if want == "refused":
+            good, detail = r.returncode != 0, (r.stderr.strip().splitlines() or [""])[0][:120]
+        elif r.returncode != 0:
+            good, detail = False, (r.stderr.strip().splitlines() or [""])[0][:120]
         else:
-            detail = (r.stderr.strip().splitlines() or [""])[0][:120]
+            nb = json.loads(r.stdout).get("notes_by", "absent")
+            good, detail = nb == want, f"notes_by {json.dumps(nb)}"
         ok &= good
-        cases.append(f"    {'ok ' if good else 'BAD'} --notes-by {val!r}: exit {r.returncode}, want {'0' if want == 0 else 'not 0'}  {detail}")
+        name = f"{'--notes F' if with_notes else 'no --notes'}, {'--notes-by ' + repr(val) if val else 'no --notes-by'}"
+        cases.append(f"    {'ok ' if good else 'BAD'} {name}: exit {r.returncode}, want "
+                     f"{'not 0' if want == 'refused' else '0 and notes_by ' + json.dumps(want)}  {detail}")
     out.append(("PASS" if ok else "FAIL", "B3-cli", f"{sum(c.startswith('    ok') for c in cases)} of {len(cases)} cases as the plan says"))
     out += [("", "", c) for c in cases]
     # The record that open-pr wrote with review final.
