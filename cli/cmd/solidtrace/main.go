@@ -42,6 +42,7 @@ func main() {
 		AgentSocket:     os.Getenv(agentsocket.Env),
 		ClaudeSessionID: os.Getenv(command.ClaudeSessionEnv),
 		StartClaude:     startClaude,
+		Update:          update,
 	}
 	if home, err := os.UserHomeDir(); err == nil || os.Getenv("CLAUDE_CONFIG_DIR") != "" {
 		env.ClaudeProjectsDir = command.ClaudeProjectsDir(os.Getenv, home)

@@ -71,6 +71,9 @@ func Decide(s State, cli, server string, now time.Time) (string, Reason) {
 	return server, ""
 }
 
+// IsTag is true when s is a release tag vX.Y.Z.
+func IsTag(s string) bool { return tagPattern.MatchString(s) }
+
 func parse(tag string) ([3]int, bool) {
 	m := tagPattern.FindStringSubmatch(tag)
 	if m == nil {
