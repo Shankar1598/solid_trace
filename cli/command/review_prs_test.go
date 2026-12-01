@@ -30,6 +30,45 @@ func gitHubCommitJSON(name, at, message string, parents ...string) string {
 		sha(name), text, at, strings.Join(ps, ","))
 }
 
+// graphCommit is a commit of a fake forge's branch, by its name.
+type graphCommit struct {
+	name, at, message string
+	parents           []string
+}
+
+func gitHubJSON(c graphCommit) string {
+	return gitHubCommitJSON(c.name, c.at, c.message, c.parents...)
+}
+
+// notHeldBy gives the commits of branch (newest first) that the commit
+// merge (a full hash) does not hold, in the same order, as a forge gives
+// the commits of a branch after a commit.
+func notHeldBy(branch []graphCommit, merge string) []graphCommit {
+	byHash := map[string]graphCommit{}
+	for _, c := range branch {
+		byHash[sha(c.name)] = c
+	}
+	held := map[string]bool{}
+	var hold func(hash string)
+	hold = func(hash string) {
+		if held[hash] {
+			return
+		}
+		held[hash] = true
+		for _, p := range byHash[hash].parents {
+			hold(sha(p))
+		}
+	}
+	hold(merge)
+	var out []graphCommit
+	for _, c := range branch {
+		if !held[sha(c.name)] {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
 func gitHubPRJSON(number int, title, state, base, mergedAt, merge string) string {
 	merged := "null"
 	if mergedAt != "" {
@@ -78,20 +117,6 @@ func shopOnGitHub(t *testing.T) *httptest.Server {
 		// PR 11: merged into release as m11, whose checks GitHub refuses.
 		repo + "/pulls/11":         gitHubPRJSON(11, "Drop the cookie", "closed", "release", "2026-11-12T10:00:00Z", "m11"),
 		repo + "/pulls/11/commits": "[" + gitHubCommitJSON("e1", "2026-11-12T09:00:00Z", "Drop the cookie", "b0") + "]",
-		repo + "/commits?sha=release": "[" + gitHubCommitJSON("m11", "2026-11-12T10:00:00Z", "Merge PR 11", "v9", "e1") + "," +
-			gitHubCommitJSON("v9", "2026-11-05T10:00:00Z", "Release 9", "b0") + "]",
-		// main, newest first. f1 is a commit of a branch that does not
-		// hold m7, so its red check does not count.
-		repo + "/commits?sha=main": "[" + strings.Join([]string{
-			gitHubCommitJSON("x5", "2026-11-11T12:00:00Z", "Five", "x4"),
-			gitHubCommitJSON("x4", "2026-11-11T11:00:00Z", "Four", "m10"),
-			gitHubCommitJSON("m10", "2026-11-11T10:00:00Z", "Merge PR 10", "x3", "d1"),
-			gitHubCommitJSON("x3", "2026-11-10T14:00:00Z", "Three", "x2"),
-			gitHubCommitJSON("x2", "2026-11-10T13:00:00Z", "Two", "x1"),
-			gitHubCommitJSON("x1", "2026-11-10T12:00:00Z", "One", "m7"),
-			gitHubCommitJSON("f1", "2026-11-10T11:00:00Z", "Feature", "b0"),
-			gitHubCommitJSON("m7", "2026-11-10T10:00:00Z", "Merge PR 7", "b0", "c4"),
-		}, ",") + "]",
 		repo + "/commits/" + sha("m7") + "/check-runs": checkRunsJSON(checkRun("Go", "completed", "success"),
 			checkRun("CLI", "completed", "failure"), checkRun("Old", "completed", "cancelled")),
 		repo + "/commits/" + sha("f1") + "/check-runs": checkRunsJSON(checkRun("Feature", "completed", "failure")),
@@ -101,6 +126,24 @@ func shopOnGitHub(t *testing.T) *httptest.Server {
 			checkRun("CLI", "completed", "success")),
 	}
 	refuse := map[string]bool{repo + "/commits/" + sha("m11") + "/check-runs": true}
+	// The branches, newest first. f1 is a commit of a branch that does not
+	// hold m7, so its red check does not count.
+	branches := map[string][]graphCommit{
+		"release": {
+			{"m11", "2026-11-12T10:00:00Z", "Merge PR 11", []string{"v9", "e1"}},
+			{"v9", "2026-11-05T10:00:00Z", "Release 9", []string{"b0"}},
+		},
+		"main": {
+			{"x5", "2026-11-11T12:00:00Z", "Five", []string{"x4"}},
+			{"x4", "2026-11-11T11:00:00Z", "Four", []string{"m10"}},
+			{"m10", "2026-11-11T10:00:00Z", "Merge PR 10", []string{"x3", "d1"}},
+			{"x3", "2026-11-10T14:00:00Z", "Three", []string{"x2"}},
+			{"x2", "2026-11-10T13:00:00Z", "Two", []string{"x1"}},
+			{"x1", "2026-11-10T12:00:00Z", "One", []string{"m7"}},
+			{"f1", "2026-11-10T11:00:00Z", "Feature", []string{"b0"}},
+			{"m7", "2026-11-10T10:00:00Z", "Merge PR 7", []string{"b0", "c4"}},
+		},
+	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer gh-secret" {
 			w.WriteHeader(401)
@@ -111,13 +154,19 @@ func shopOnGitHub(t *testing.T) *httptest.Server {
 			fmt.Fprint(w, `{"message":"Resource not accessible by integration"}`)
 			return
 		}
-		key := r.URL.Path
-		if key == repo+"/commits" {
-			key += "?sha=" + r.URL.Query().Get("sha")
-		}
-		body, ok := answers[key]
+		body, ok := answers[r.URL.Path]
+		compare, isCompare := strings.CutPrefix(r.URL.Path, repo+"/compare/")
 		switch {
 		case ok:
+		case isCompare:
+			// GitHub's compare gives the commits ahead, oldest first.
+			merge, branch, _ := strings.Cut(compare, "...")
+			ahead := notHeldBy(branches[branch], merge)
+			var commits []string
+			for i := len(ahead) - 1; i >= 0; i-- {
+				commits = append(commits, gitHubJSON(ahead[i]))
+			}
+			body = `{"status":"ahead","commits":[` + strings.Join(commits, ",") + `]}`
 		case strings.HasSuffix(r.URL.Path, "/check-runs"):
 			body = noChecks
 		case strings.HasSuffix(r.URL.Path, "/status"):
@@ -346,5 +395,106 @@ func TestReviewPRsRefusesARemoteOnAnotherForge(t *testing.T) {
 	git(t, w.cwd, "remote", "set-url", "origin", "git@gitlab.com:acme/shop.git")
 	if code := w.run("review", "prs"); code != 1 || !strings.Contains(w.stderr.String(), "github.com and bitbucket.org") {
 		t.Errorf("Expected exit 1 that names the known forges, got %d: %q", code, w.stderr)
+	}
+}
+
+func bitbucketJSON(c graphCommit) string {
+	var ps []string
+	for _, p := range c.parents {
+		ps = append(ps, fmt.Sprintf(`{"hash":%q}`, sha(p)))
+	}
+	text, _ := json.Marshal(c.message)
+	return fmt.Sprintf(`{"hash":%q,"date":%q,"message":%s,"parents":[%s]}`, sha(c.name), c.at, text, strings.Join(ps, ","))
+}
+
+// shopOnBitbucket is a fake Bitbucket API of bitbucket.org/acme/shop with
+// PR 268, merged into release/v2026.21 as m268. PR 269 merged later as
+// m269. Its branch has f1 and f2, which are days older than m268, and
+// Bitbucket lists them right after m269. It keeps the exclude of each read
+// of the branch's commits.
+func shopOnBitbucket(t *testing.T, excludes *[]string) *httptest.Server {
+	repo := "/2.0/repositories/acme/shop"
+	merge := graphCommit{"m268", "2026-11-10T10:00:00+00:00", "Merged in fix/cart (pull request #268)", []string{"b0", "p1"}}
+	// release/v2026.21, newest first, in the order of Bitbucket.
+	branch := []graphCommit{
+		{"x1", "2026-11-10T12:00:00+00:00", "Bump the version", []string{"m269"}},
+		{"m269", "2026-11-10T11:00:00+00:00", "Merged in feature/coupon (pull request #269)", []string{"m268", "f2"}},
+		{"f2", "2026-11-05T10:00:00+00:00", "Check the coupon", []string{"f1"}},
+		{"f1", "2026-11-04T10:00:00+00:00", "Add the coupon", []string{"b0"}},
+		merge,
+		{"p1", "2026-11-09T15:00:00+00:00", "Fix the cart", []string{"b0"}},
+		{"b0", "2026-11-01T10:00:00+00:00", "Start", nil},
+	}
+	statuses := map[string]string{
+		sha("m268"): `{"name":"Build","url":"https://ci.acme.test/1","state":"FAILED"}`,
+		sha("f1"):   `{"name":"Build","url":"https://ci.acme.test/2","state":"SUCCESSFUL"}`,
+		sha("f2"):   `{"name":"Build","url":"https://ci.acme.test/3","state":"SUCCESSFUL"}`,
+		sha("m269"): `{"name":"Build","url":"https://ci.acme.test/4","state":"FAILED"}`,
+		sha("x1"):   `{"name":"Build","url":"https://ci.acme.test/5","state":"SUCCESSFUL"}`,
+	}
+	answers := map[string]string{
+		repo + "/pullrequests/268": `{"id":268,"title":"Fix the cart","state":"MERGED",
+			"merge_commit":{"hash":"` + forge.Short(sha("m268")) + `"},"created_on":"2026-11-09T14:00:00+00:00",
+			"destination":{"branch":{"name":"release/v2026.21"}},"source":{"commit":{"hash":"` + forge.Short(sha("p1")) + `"}},
+			"links":{"html":{"href":"https://bitbucket.org/acme/shop/pull-requests/268"}}}`,
+		repo + "/commit/" + forge.Short(sha("m268")): bitbucketJSON(merge),
+		repo + "/pullrequests/268/commits":           `{"values":[` + bitbucketJSON(merge) + "," + bitbucketJSON(branch[5]) + `]}`,
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer bb-secret" {
+			w.WriteHeader(401)
+			return
+		}
+		hash, isStatuses := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, repo+"/commit/"), "/statuses")
+		body, ok := answers[r.URL.Path]
+		switch {
+		case r.URL.Path == repo+"/commits/release/v2026.21":
+			commits := branch
+			if exclude := r.URL.Query().Get("exclude"); exclude != "" {
+				*excludes = append(*excludes, exclude)
+				commits = notHeldBy(branch, exclude)
+			}
+			var values []string
+			for _, c := range commits {
+				values = append(values, bitbucketJSON(c))
+			}
+			body = `{"values":[` + strings.Join(values, ",") + `]}`
+		case isStatuses:
+			body = `{"values":[` + statuses[hash] + `]}`
+		case !ok:
+			w.WriteHeader(404)
+			return
+		}
+		fmt.Fprint(w, body)
+	}))
+	t.Cleanup(server.Close)
+	return server
+}
+
+func TestReviewPRsFindsTheMergeOnBitbucketWhenALaterBranchHasOlderCommits(t *testing.T) {
+	w := newWorld(t, acme)
+	w.signIn()
+	w.stdout, w.stderr = &syncBuffer{}, &syncBuffer{}
+	w.cwd = t.TempDir()
+	git(t, w.cwd, "init", "-q")
+	git(t, w.cwd, "remote", "add", "origin", "git@bitbucket.org:acme/shop.git")
+	var excludes []string
+	w.forges = forge.Config{BitbucketAPI: shopOnBitbucket(t, &excludes).URL + "/2.0", BitbucketToken: "bb-secret"}
+	pr := "https://bitbucket.org/acme/shop/pull-requests/268"
+	w.agent.Set(func(a *fake.AgentAPI) {
+		a.ReviewRecords = []map[string]any{{"pr": pr, "title": "Fix the cart", "round": 1, "stored_at": "2026-11-09T16:00:00Z",
+			"record": map[string]any{"version": 2, "pr": pr, "round": 1, "reviews": []map[string]any{reviewJSON("2026-11-09T15:30:00Z", "p1")}}}}
+	})
+	if code := w.run("review", "prs"); code != 0 {
+		t.Fatalf("Expected exit 0, got %d\nstdout: %s\nstderr: %s", code, w.stdout, w.stderr)
+	}
+	// f1 and f2 are green, but they do not hold m268.
+	want := "  CI on release/v2026.21 after the merge: red at m26800000000 on 2026-11-10 10:00 UTC: Build\n" +
+		"    Green again at x10000000000 on 2026-11-10 12:00 UTC\n"
+	if got := w.stdout.String(); !strings.HasSuffix(got, want) {
+		t.Errorf("Expected the output to end with\n%s\ngot\n%s", want, got)
+	}
+	if fmt.Sprint(excludes) != "["+sha("m268")+"]" {
+		t.Errorf("Expected one read of the branch with exclude=%s, got %v", sha("m268"), excludes)
 	}
 }

@@ -80,10 +80,12 @@ type Forge interface {
 	// PRCommits are the PR's commits, newest first, without the PR's
 	// merge commit.
 	PRCommits(ctx context.Context, number int) ([]Commit, error)
-	// BranchCommitsSince are at most max commits of branch from since,
-	// oldest first. They are the commits that the branch holds, also
-	// those of the branches merged into it.
-	BranchCommitsSince(ctx context.Context, branch string, since time.Time, max int) ([]Commit, error)
+	// CommitsAfter gives the commits of branch that the commit merge does
+	// not hold, oldest first (each parent before its children), at most
+	// max: the oldest max. The merge commit itself is not in the list. A
+	// forge that cannot give the oldest max gives an error when there are
+	// more.
+	CommitsAfter(ctx context.Context, branch, merge string, max int) ([]Commit, error)
 	// Checks are the CI checks of the commit hash.
 	Checks(ctx context.Context, hash string) ([]Check, error)
 }

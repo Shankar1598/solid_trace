@@ -137,28 +137,52 @@ func TestBitbucketPRCommitsLeaveOutTheMergeCommitAndFollowThePages(t *testing.T)
 	}
 }
 
-func TestBitbucketBranchCommitsStopAtSinceAndComeOldestFirst(t *testing.T) {
+func TestBitbucketCommitsAfterExcludeTheMergeAndComeOldestFirst(t *testing.T) {
+	merge := "bad7b945bf0eb5ce0a4a1669c1e17b385c5ab332"
 	fg, _ := bitbucketForge(t, map[string]string{
-		bitbucketRepo + "/commits/release%2Fv2026.21?pagelen=100": `{"pagelen":2,"values":[
-			{"hash":"cccc","date":"2026-11-30T13:11:30+00:00","message":"Third\n","parents":[{"hash":"bbbb"}]},
-			{"hash":"bbbb","date":"2026-11-28T10:00:00+00:00","message":"Second\n","parents":[{"hash":"aaaa"}]}],
-			"next":"{base}/repositories/acme/shop/commits/release/v2026.21?pagelen=100&page=2"}`,
-		bitbucketRepo + "/commits/release/v2026.21?pagelen=100&page=2": `{"pagelen":2,"values":[
-			{"hash":"aaaa","date":"2026-11-27T10:38:12+00:00","message":"First\n","parents":[{"hash":"0000"}]},
-			{"hash":"0000","date":"2026-11-27T09:00:00+00:00","message":"Before\n","parents":[]}],
-			"next":"{base}/repositories/acme/shop/commits/release/v2026.21?pagelen=100&page=3"}`,
+		// Bitbucket gives newest first. bbbb is from a branch merged into
+		// cccc, so it comes after cccc, with its older date.
+		bitbucketRepo + "/commits/release%2Fv2026.21?exclude=" + merge + "&pagelen=100": `{"pagelen":2,"values":[
+			{"hash":"dddd","date":"2026-11-30T13:11:30+00:00","message":"Fourth\n","parents":[{"hash":"cccc"}]},
+			{"hash":"cccc","date":"2026-11-28T10:00:00+00:00","message":"Third\n","parents":[{"hash":"aaaa"},{"hash":"bbbb"}]}],
+			"next":"{base}/repositories/acme/shop/commits/release%2Fv2026.21?exclude=` + merge + `&pagelen=100&page=2"}`,
+		bitbucketRepo + "/commits/release%2Fv2026.21?exclude=" + merge + "&pagelen=100&page=2": `{"pagelen":2,"values":[
+			{"hash":"bbbb","date":"2026-11-20T09:00:00+00:00","message":"Second\n","parents":[{"hash":"0000"}]},
+			{"hash":"aaaa","date":"2026-11-27T10:40:00+00:00","message":"First\n","parents":[{"hash":"` + merge + `"}]}]}`,
 	}, forge.Config{})
-	since := time.Date(2026, 11, 27, 10, 38, 12, 0, time.UTC)
-	commits, err := fg.BranchCommitsSince(context.Background(), "release/v2026.21", since, 30)
+	commits, err := fg.CommitsAfter(context.Background(), "release/v2026.21", merge, 30)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := hashes(commits); got != "aaaa bbbb cccc" {
-		t.Errorf("Expected aaaa bbbb cccc, got %s", got)
+	if got := hashes(commits); got != "aaaa bbbb cccc dddd" || commits[0].Parents[0] != merge {
+		t.Errorf("Expected aaaa bbbb cccc dddd, oldest first, got %s", got)
 	}
-	commits, _ = fg.BranchCommitsSince(context.Background(), "release/v2026.21", since, 2)
-	if got := hashes(commits); got != "bbbb cccc" {
-		t.Errorf("Expected the newest 2, got %s", got)
+	// With more than max, the newest max are not the commits after the
+	// merge, so they are an error.
+	_, err = fg.CommitsAfter(context.Background(), "release/v2026.21", merge, 3)
+	if err == nil || !strings.Contains(err.Error(), "release/v2026.21 has more than 3 commits after the merge commit") {
+		t.Errorf("Expected an error for more than 3 commits, got %v", err)
+	}
+}
+
+func TestGitHubCommitsAfterReadTheCompareOfTheMergeWithTheBranch(t *testing.T) {
+	merge := "0b1d792bc7d8da083204213b349fbe474cae3123"
+	fg, _ := gitHubForge(t, map[string]string{
+		gitHubRepo + "/compare/" + merge + "...release%2Fv2?per_page=250": `{"status":"ahead","ahead_by":3,"commits":[
+			{"sha":"aaaa","commit":{"message":"One","committer":{"date":"2026-11-30T21:00:00Z"}},"parents":[{"sha":"` + merge + `"}]},
+			{"sha":"bbbb","commit":{"message":"Two\n\nBody","committer":{"date":"2026-11-30T22:00:00Z"}},"parents":[{"sha":"aaaa"}]},
+			{"sha":"cccc","commit":{"message":"Three","committer":{"date":"2026-11-30T23:00:00Z"}},"parents":[{"sha":"bbbb"}]}]}`,
+	})
+	commits, err := fg.CommitsAfter(context.Background(), "release/v2", merge, 250)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := hashes(commits); got != "aaaa bbbb cccc" || commits[1].Subject != "Two" || commits[0].Parents[0] != merge {
+		t.Errorf("Expected aaaa bbbb cccc, oldest first, got %s", got)
+	}
+	commits, _ = fg.CommitsAfter(context.Background(), "release/v2", merge, 2)
+	if got := hashes(commits); got != "aaaa bbbb" {
+		t.Errorf("Expected the oldest 2, got %s", got)
 	}
 }
 

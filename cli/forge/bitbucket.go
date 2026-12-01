@@ -148,19 +148,29 @@ func (b *bitbucket) PRCommits(ctx context.Context, number int) ([]Commit, error)
 	return commits, err
 }
 
-// BranchCommitsSince reads the branch's commits newest first, until one is
-// older than since or max are read.
-func (b *bitbucket) BranchCommitsSince(ctx context.Context, branch string, since time.Time, max int) ([]Commit, error) {
+// CommitsAfter reads the branch's commits that merge does not hold. Bitbucket
+// gives them newest first, so the oldest max are known only at the end of
+// the list: more than max is an error.
+func (b *bitbucket) CommitsAfter(ctx context.Context, branch, merge string, max int) ([]Commit, error) {
+	call := "read the commits of " + branch + " after " + Short(merge)
 	var commits []Commit
-	err := bitbucketPages(ctx, b, "read the commits of "+branch,
-		fmt.Sprintf("%s/commits/%s?pagelen=100", b.repo, url.PathEscape(branch)), func(c bitbucketCommit) bool {
-			if c.Date.Before(since) || len(commits) == max {
-				return false
-			}
-			commits = append(commits, c.commit())
-			return true
-		})
-	return reverse(commits), err
+	more := false
+	err := bitbucketPages(ctx, b, call, fmt.Sprintf("%s/commits/%s?exclude=%s&pagelen=100",
+		b.repo, url.PathEscape(branch), url.QueryEscape(merge)), func(c bitbucketCommit) bool {
+		if len(commits) == max {
+			more = true
+			return false
+		}
+		commits = append(commits, c.commit())
+		return true
+	})
+	if err != nil {
+		return nil, err
+	}
+	if more {
+		return nil, fmt.Errorf("%s: %s has more than %d commits after the merge commit", call, branch, max)
+	}
+	return reverse(commits), nil
 }
 
 var bitbucketCheckStates = map[string]CheckState{"SUCCESSFUL": Green, "FAILED": Red, "INPROGRESS": Running}

@@ -16,15 +16,9 @@ import (
 	"github.com/solidtrace/cli/forge"
 )
 
-// The read of the target branch's commits, to find the merge commit's
-// line: at most branchCommitsLimit commits, from branchCommitsMargin before
-// the merge. The merge commit's own date can be before the time of the
-// merge: GitHub dated one merge commit 1 s before its merged_at, and a
-// merge that was made on a machine and pushed later is older still.
-const (
-	branchCommitsLimit  = 500
-	branchCommitsMargin = 24 * time.Hour
-)
+// branchCommitsLimit is the most commits after the merge commit that the
+// read of the target branch gives. GitHub's compare gives at most 250.
+const branchCommitsLimit = 250
 
 // reviewPRs shows what happened to each PR of the current repository that
 // has a Review record, after its last review: the merge, the commits that
@@ -199,7 +193,7 @@ func prFacts(ctx context.Context, fg forge.Forge, prefix string, creds credentia
 		return result
 	}
 	var ci ciFacts
-	branch, err := fg.BranchCommitsSince(ctx, pr.Base, pr.Merge.At.Add(-branchCommitsMargin), branchCommitsLimit)
+	branch, err := fg.CommitsAfter(ctx, pr.Base, pr.Merge.Hash, branchCommitsLimit)
 	if err != nil {
 		ci = ciFacts{Result: ciUnknown, Reason: err.Error()}
 	} else {

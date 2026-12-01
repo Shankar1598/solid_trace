@@ -110,15 +110,19 @@ func (g *gitHub) PRCommits(ctx context.Context, number int) ([]Commit, error) {
 	return out, nil
 }
 
-func (g *gitHub) BranchCommitsSince(ctx context.Context, branch string, since time.Time, max int) ([]Commit, error) {
-	query := url.Values{"sha": {branch}, "since": {since.UTC().Format(time.RFC3339)}, "per_page": {"100"}}
-	commits, err := gitHubPages[gitHubCommit](ctx, g, "read the commits of "+branch, g.repo+"/commits?"+query.Encode(), max)
-	if err != nil {
+// CommitsAfter reads the compare of merge with branch. Its commits are the
+// oldest 250 that branch has and merge does not, oldest first.
+func (g *gitHub) CommitsAfter(ctx context.Context, branch, merge string, max int) ([]Commit, error) {
+	var compare struct {
+		Commits []gitHubCommit `json:"commits"`
+	}
+	if _, err := g.get(ctx, "read the commits of "+branch+" after "+Short(merge),
+		fmt.Sprintf("%s/compare/%s...%s?per_page=250", g.repo, url.PathEscape(merge), url.PathEscape(branch)), &compare); err != nil {
 		return nil, err
 	}
-	out := make([]Commit, len(commits))
-	for i, c := range commits {
-		out[len(commits)-1-i] = c.commit()
+	var out []Commit
+	for _, c := range compare.Commits[:min(len(compare.Commits), max)] {
+		out = append(out, c.commit())
 	}
 	return out, nil
 }

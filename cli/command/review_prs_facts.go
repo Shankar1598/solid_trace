@@ -133,10 +133,11 @@ type ciFacts struct {
 	Reason       string
 }
 
-// onTheMergesLine keeps the branch commits (oldest first) that hold the
-// merge commit: the merge commit, and each later commit with a parent that
-// holds it. A commit of a branch that was merged in later, but that does
-// not hold the merge, is left out: its checks ran without the PR.
+// onTheMergesLine keeps the branch commits (oldest first, the merge commit
+// first) that hold the merge commit: the merge commit, and each later
+// commit with a parent that holds it. A commit of a branch that was merged
+// in later, but that does not hold the merge, is left out: its checks ran
+// without the PR.
 func onTheMergesLine(commits []forge.Commit, merge string) []forge.Commit {
 	holds := map[string]bool{}
 	var line []forge.Commit
@@ -153,18 +154,15 @@ func onTheMergesLine(commits []forge.Commit, merge string) []forge.Commit {
 	return line
 }
 
-// ciAfterMerge walks the target branch's commits (oldest first) from the
-// merge commit, at most ciWalkLimit of them, and reads the checks of each
+// ciAfterMerge walks the merge commit and the target branch's commits after
+// it (oldest first), at most ciWalkLimit of them, and reads the checks of each
 // with checks. It skips a commit with no checks. The first commit with
 // checks gives the result: red when one check is red, running when one
 // still runs, else green. After red, it looks for the first later commit
 // whose checks are all green. A failed read of checks gives unknown, or
 // ends the search for green.
-func ciAfterMerge(merge forge.Commit, branch string, commits []forge.Commit, checks func(hash string) ([]forge.Check, error)) ciFacts {
-	line := onTheMergesLine(commits, merge.Hash)
-	if len(line) == 0 {
-		return ciFacts{Result: ciUnknown, Reason: "the merge commit " + forge.Short(merge.Hash) + " is not in the commits of " + branch}
-	}
+func ciAfterMerge(merge forge.Commit, branch string, after []forge.Commit, checks func(hash string) ([]forge.Check, error)) ciFacts {
+	line := onTheMergesLine(append([]forge.Commit{merge}, after...), merge.Hash)
 	facts := ciFacts{Result: ciNone, Reason: "no CI status on " + branch}
 	for _, c := range line[:min(len(line), ciWalkLimit)] {
 		found, err := checks(c.Hash)
