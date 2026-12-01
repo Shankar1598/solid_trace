@@ -55,6 +55,8 @@ curl -fsSL https://raw.githubusercontent.com/Shankar1598/solid_trace/main/cli/se
 
 When the machine has no sign-in, the script signs in if you give `SOLIDTRACE_CONSOLE_URL` and `SOLIDTRACE_INGEST_URL` (from the Capture setup page). If you do not give them, it tells you to do step 3. The script does not set the Bitbucket token. If the token is not set, the script tells you how to set it.
 
+To keep this machine at the release of your instance, give `SOLIDTRACE_AUTO_UPDATE=1`. The script then turns on [auto-update](#auto-update).
+
 1. Install the `solidtrace` CLI. The script checks the SHA-256 of the file before it installs it in `~/.local/bin`:
 
    ```bash
@@ -100,6 +102,27 @@ When the machine has no sign-in, the script signs in if you give `SOLIDTRACE_CON
 - The SSH and HTTPS remotes of a repository give the same name. The SSH-only hosts of a service give the name of its web host: `git@ssh.bitbucket.org:ws/repo.git` is `bitbucket.org/ws/repo`, and `ssh://git@ssh.github.com:443/acme/shop.git` is `github.com/acme/shop`.
 - The CLI gets the list from SolidTrace and keeps it for at most 10 minutes. With no list, it uploads nothing.
 - SolidTrace removes the credentials that its Redaction patterns match before it stores an Agent session.
+
+### Auto-update
+
+With auto-update, this machine keeps the `solidtrace` CLI and the `solidtrace` plugin at the release of your SolidTrace instance. You do not run a command or set a timer. It is off until you turn it on:
+
+```bash
+solidtrace auto-update on
+```
+
+`solidtrace auto-update off` turns it off. `solidtrace capture status` shows the setting, and what the next capture does.
+
+How it works:
+
+- Each answer of the instance has its release in the `SolidTrace-Version` header. After each upload, the background capture compares that release with its own version. The upload does not wait for the update, and an update problem does not make the upload fail.
+- The capture installs only a release tag (`vX.Y.Z`) that is newer than this `solidtrace`. It never installs an older release. A build from a checkout (`dev`), on either side, does not update.
+- The capture tries at most one time each hour. When two captures run at the same time, only one tries.
+- The update is the setup script of the instance's release, with the folder of the running `solidtrace` as `SOLIDTRACE_INSTALL_DIR`. It moves the CLI, the marketplace and the plugin together. Its output goes to `capture.log` in the solidtrace config directory.
+- A running `solidtrace` keeps its file: the install renames the new file over the old one.
+- The new plugin loads in the next Claude Code session, or after `/reload-plugins`.
+
+When your Admin pushes the plugin with managed settings, the Admin controls the marketplace. Do not turn on auto-update there.
 
 ## Read the Agent sessions
 

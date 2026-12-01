@@ -22,3 +22,5 @@ claude plugin list
 `claude plugin list` must show `solidtrace@solidtrace` as enabled.
 
 `solidtrace capture status` tells you if capture works on this machine: it checks the sign-in, this plugin, the captured repositories list and the uploads, and counts the Agent sessions on this machine as uploaded, not captured, failed or not checked yet. `--all` lists each Agent session. A failure goes to `capture.log` in the solidtrace config directory.
+
+`solidtrace auto-update on` keeps the CLI and this plugin at the release of your SolidTrace instance: after each upload, when the instance's release is newer, the background capture runs the setup script of that release (at most one time each hour). The new plugin loads in the next session, or after `/reload-plugins`. `solidtrace auto-update off` turns it off. See [Auto-update](../../docs/agent-sessions.md#auto-update).
