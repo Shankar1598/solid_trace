@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/solidtrace/cli/autoupdate"
 	"github.com/solidtrace/cli/internal/fake"
 )
 
@@ -156,6 +157,74 @@ func TestAutoUpdateRunsAfterTheSessionStartSweep(t *testing.T) {
 	w.startSession(w.gitRepo("origin=https://bitbucket.org/acme/shop.git"))
 	if !slices.Equal(w.updates, []string{"v0.20.0"}) {
 		t.Fatalf("updates: %v, want [v0.20.0]\nlog: %s", w.updates, w.captureLog())
+	}
+}
+
+func TestAutoUpdateInstallsNothingWhenItCannotWriteTheTry(t *testing.T) {
+	// Without the time of the try, a failed install tries again at each
+	// capture.
+	if os.Geteuid() == 0 {
+		t.Skip("root writes into a read-only folder")
+	}
+	w := newWorld(t, acme)
+	s := w.capturedSession()
+	w.autoUpdate("on")
+	s.write("", "{\"n\":1}\n")
+	s.stop()
+	// The log file is there before its folder becomes read-only.
+	if f, err := os.OpenFile(filepath.Join(w.dir, "capture.log"), os.O_CREATE|os.O_WRONLY, 0o600); err != nil {
+		t.Fatal(err)
+	} else {
+		f.Close()
+	}
+	if err := os.Chmod(w.dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(w.dir, 0o700) })
+
+	w.instanceAt("v0.20.0")
+	s.add("", "{\"n\":2}\n")
+	s.stop()
+	if len(w.updates) != 0 {
+		t.Fatalf("updates with no written try: %v", w.updates)
+	}
+	if log := w.captureLog(); !strings.Contains(log, "auto-update: ") || !strings.Contains(log, "permission denied") {
+		t.Errorf("the log does not say that the try could not be written:\n%s", log)
+	}
+}
+
+func TestAnAutoUpdateSettingThatCannotBeRead(t *testing.T) {
+	w := newWorld(t, acme)
+	s := w.capturedSession()
+	w.instanceAt("v0.20.0")
+	file := filepath.Join(w.dir, "auto-update.json")
+	if err := os.WriteFile(file, []byte(`{"enabled":tr`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	s.write("", "{\"n\":1}\n")
+	s.stop()
+	if got := s.stored(s.main()); got != "{\"n\":1}\n" {
+		t.Fatalf("stored: %q\nlog: %s", got, w.captureLog())
+	}
+	if len(w.updates) != 0 {
+		t.Fatalf("updates with a setting that cannot be read: %v", w.updates)
+	}
+	if want := "auto-update: " + file + ": "; !strings.Contains(w.captureLog(), want) {
+		t.Errorf("the log does not have %q:\n%s", want, w.captureLog())
+	}
+
+	if out := w.status(); !strings.Contains(out, "Auto-update: the setting could not be read: "+file) {
+		t.Errorf("status:\n%s", out)
+	}
+	if out := w.autoUpdate("off"); out != "Auto-update is off.\n" {
+		t.Errorf("auto-update off: %q", out)
+	}
+	if st, err := autoupdate.Read(w.dir); err != nil || st.Enabled {
+		t.Errorf("the setting after off: %+v, %v", st, err)
+	}
+	if out := w.status(); !strings.Contains(out, "Auto-update: off.") {
+		t.Errorf("status after off:\n%s", out)
 	}
 }
 
