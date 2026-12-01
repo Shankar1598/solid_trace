@@ -50,19 +50,6 @@ main() {
   RELEASE_URL="https://github.com/$REPOSITORY/releases/download/$VERSION"
   info "SolidTrace $VERSION (now: $("$ST" version 2>/dev/null || echo "no solidtrace in $BIN_DIR"))"
 
-  info "Installing the solidtrace CLI in $BIN_DIR"
-  curl -fsSL "$RELEASE_URL/install.sh" | SOLIDTRACE_VERSION="$VERSION" SOLIDTRACE_INSTALL_DIR="$BIN_DIR" sh \
-    || fail "the CLI install failed"
-  if [ "${SOLIDTRACE_AUTO_UPDATE:-}" = 1 ]; then
-    info "Turning on auto-update"
-    "$ST" auto-update on 2>/dev/null \
-      || todo "solidtrace $VERSION has no auto-update. Use a newer release, then run: $ST auto-update on"
-  fi
-  case ":$PATH:" in
-    *":$BIN_DIR:"*) ;;
-    *) todo "Add $BIN_DIR to PATH, so that the solidtrace plugin finds solidtrace." ;;
-  esac
-
   # The marketplace is the file .claude-plugin/marketplace.json of the
   # repository at the release's tag. Claude Code clones only that folder and
   # the plugin's. It does not add a marketplace of the same name at another
@@ -85,6 +72,22 @@ main() {
 
   info "Installing the solidtrace plugin"
   install_plugin "solidtrace@$MARKETPLACE"
+
+  # The CLI comes after the marketplace and the plugin. When they fail, the
+  # script stops with the old CLI, so auto-update sees an older solidtrace
+  # and tries the whole update again at its next try.
+  info "Installing the solidtrace CLI in $BIN_DIR"
+  curl -fsSL "$RELEASE_URL/install.sh" | SOLIDTRACE_VERSION="$VERSION" SOLIDTRACE_INSTALL_DIR="$BIN_DIR" sh \
+    || fail "the CLI install failed"
+  if [ "${SOLIDTRACE_AUTO_UPDATE:-}" = 1 ]; then
+    info "Turning on auto-update"
+    "$ST" auto-update on 2>/dev/null \
+      || todo "solidtrace $VERSION has no auto-update. Use a newer release, then run: $ST auto-update on"
+  fi
+  case ":$PATH:" in
+    *":$BIN_DIR:"*) ;;
+    *) todo "Add $BIN_DIR to PATH, so that the solidtrace plugin finds solidtrace." ;;
+  esac
   if [ -z "${BITBUCKET_TOKEN:-}" ] && ! grep -qs '"BITBUCKET_TOKEN"' "$CLAUDE_SETTINGS"; then
     todo "On bitbucket.org, open-pr and update-pr need BITBUCKET_EMAIL and BITBUCKET_TOKEN in env of $CLAUDE_SETTINGS (an Atlassian API token with the scopes read:user:bitbucket, read:repository:bitbucket, read:pullrequest:bitbucket and write:pullrequest:bitbucket). GitHub needs no token."
   fi
