@@ -6,7 +6,7 @@ function step(role: string, text: string, more: Partial<TimelineStep> = {}): Tim
   offset += 100
   return {
     id: `s${offset}`, time: '2026-10-02T11:00:00Z', path: 'session.jsonl', version: 1, offset, line: 'user', role, text,
-    tokens: null, cost_usd: null, cut: false, from: { kind: role === 'assistant' ? 'agent' : role }, ...more,
+    tokens: null, cost_usd: null, cut: false, place: `p${offset}`, from: { kind: role === 'assistant' ? 'agent' : role }, ...more,
   }
 }
 

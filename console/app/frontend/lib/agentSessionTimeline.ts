@@ -33,6 +33,8 @@ export interface TimelineStep {
   /** The text was cut at the Log limits; the raw line has all of it. */
   cut: boolean
   from: StepFrom
+  /** The step's place in the timeline. A link to a message starts the timeline at it. */
+  place: string
 }
 
 export interface TimelineSubagent {

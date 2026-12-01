@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { ADMIN, MEMBER, ORG } from '../support/data'
-import { EFFORT, fakeAnthropicKey, longSession, MODEL, openPrSession, shortSession, SUBAGENT_EFFORT, SUBAGENT_MODEL, writeSession, type FixtureSession } from '../support/agentTranscripts'
+import { EFFORT, fakeAnthropicKey, longSession, manyMessagesSession, MODEL, openPrSession, shortSession, SUBAGENT_EFFORT, SUBAGENT_MODEL, writeSession, type FixtureSession } from '../support/agentTranscripts'
 import { expectFits, shoot, watchErrors } from '../support/screens'
 import { newContext } from '../support/video'
 
@@ -760,4 +760,74 @@ test('the Agent session page gives the command that resumes it on another machin
   await memberPage.context().close()
 
   expect(errors).toEqual([])
+})
+
+test('Copy link on a message far into a long Agent session opens the timeline at that message, for another member too', async ({ page, browser, baseURL }) => {
+  test.setTimeout(180_000)
+  const errors = watchErrors(page)
+  const origin = new URL(baseURL!).origin
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin })
+  const laptop = machine('link')
+  await page.goto(`/${ORG}/agent_sessions`)
+  await signIn(page, laptop, origin)
+  const dir = gitRepository(`flows.example/flowteam/link-${RUN}`)
+  // 250 turns are 500 steps: the link to Message 110 (step 219) is on the second page, and its own page of 200 has a next page.
+  const session = manyMessagesSession(dir, 250, { input: 2, output: 3, cacheRead: 4, cacheWrite: 5 })
+  capture(laptop, session, dir)
+
+  await expect(async () => {
+    await page.goto(`/${ORG}/agent_sessions`)
+    expect(await rowIds(page)).toContain(session.id)
+  }).toPass({ timeout: 90_000, intervals: [1_000, 2_000, 3_000] })
+  await page.goto(`/${ORG}/agent_sessions/${session.id}`)
+  const main = page.locator('[data-transcript="main"]')
+  const message = (p: Page, text: string) => p.locator('[data-transcript="main"] [data-step="person"]').filter({ hasText: text })
+  await expect(message(page, 'Message 001')).toBeVisible()
+  await expect(message(page, 'Message 110')).toHaveCount(0)
+  await main.getByRole('button', { name: 'Load more steps' }).click()
+  await expect(message(page, 'Message 110')).toBeVisible()
+
+  await page.evaluate(() => navigator.clipboard.writeText(''))
+  await message(page, 'Message 110').getByRole('button', { name: 'Copy link to this message' }).click()
+  await expect(page.getByText('Link copied').first()).toBeVisible()
+  const link = await page.evaluate(() => navigator.clipboard.readText())
+  expect(link).toMatch(new RegExp(`^${origin}/${ORG}/agent_sessions/${session.id}\\?step=[A-Za-z0-9_-]+$`))
+
+  // Another member opens the link: the timeline starts at the message, which is marked and in view.
+  const member = await signedInPage(browser, MEMBER)
+  const memberErrors = watchErrors(member)
+  await member.goto(link)
+  const linked = member.locator('[data-linked]')
+  await expect(linked).toHaveCount(1)
+  await expect(linked).toContainText('Message 110')
+  await expect(linked).toHaveClass(/ring-2/)
+  await expect(linked).toBeInViewport()
+  await expect(member.locator('[data-transcript="main"] [data-step]').first()).toContainText('Message 110')
+  await expect(message(member, 'Message 001')).toHaveCount(0)
+  const notice = member.locator('[data-notice="linked-step"]')
+  await expect(notice).toContainText('The timeline starts at a linked message.')
+  await member.screenshot({ path: test.info().outputPath('linked-message.png'), animations: 'disabled' })
+
+  // The later steps still load in pages.
+  await expect(message(member, 'Message 250')).toHaveCount(0)
+  await member.locator('[data-transcript="main"]').getByRole('button', { name: 'Load more steps' }).click()
+  await expect(message(member, 'Message 250')).toHaveCount(1)
+
+  await notice.getByRole('link', { name: 'Show from the start' }).click()
+  await expect(member).toHaveURL(`${origin}/${ORG}/agent_sessions/${session.id}`)
+  await expect(member.locator('[data-transcript="main"] [data-step]').first()).toContainText('Message 001')
+  await expect(member.locator('[data-linked]')).toHaveCount(0)
+  await expect(member.locator('[data-notice="linked-step"]')).toHaveCount(0)
+
+  // A choice of the order leaves the linked view too.
+  await member.goto(link)
+  await expect(member.locator('[data-linked]')).toHaveCount(1)
+  await member.getByRole('button', { name: 'Newest first' }).click()
+  await expect(member).toHaveURL(`${origin}/${ORG}/agent_sessions/${session.id}`)
+  await expect(member.locator('[data-transcript="main"]')).toHaveAttribute('data-order', 'newest')
+  await expect(member.locator('[data-transcript="main"] [data-step]').first()).toContainText('Reply 250')
+  await member.context().close()
+
+  expect(errors).toEqual([])
+  expect(memberErrors).toEqual([])
 })
