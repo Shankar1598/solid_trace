@@ -65,8 +65,8 @@ const (
 // Skill, Trigger and Args; delegate sets Text (the subagent's description
 // and prompt); findings sets Findings, and Error when the block is not
 // valid JSON (Findings is then null), Writer for a block of a subagent's
-// transcript, and Plugin; edit sets Tool and File; commit sets Command, and
-// ReviewFindings from the message's Review-Findings trailers.
+// transcript, Plugin and Cost; edit sets Tool and File; commit sets
+// Command, and ReviewFindings from the message's Review-Findings trailers.
 type Entry struct {
 	Seq      int             `json:"seq"`
 	Session  string          `json:"session"`
@@ -85,6 +85,7 @@ type Entry struct {
 	// block, and "" when it is not known.
 	Writer  string `json:"writer,omitempty"`
 	Plugin  string `json:"plugin,omitempty"`
+	Cost    *Cost  `json:"cost,omitempty"`
 	Tool    string `json:"tool,omitempty"`
 	File    string `json:"file,omitempty"`
 	Command string `json:"command,omitempty"`
@@ -96,6 +97,8 @@ type Entry struct {
 	// fromCall is true for a block from the output of solidtrace review
 	// block or solidtrace review fixed.
 	fromCall bool
+	// spanStart is the start of the span of a findings entry's Cost.
+	spanStart time.Time
 }
 
 // DefaultSkills matches the names of the usual review skills: a name whose
@@ -184,8 +187,9 @@ func Read(r io.Reader, id string, skills *regexp.Regexp, subagents ...Subagent) 
 	sources := [][]Entry{main}
 	reviewed := b.reviewedAt
 	var subagentReview time.Time
+	spends := []transcriptSpend{b.ctx.spend}
 	for _, s := range subagents {
-		found, err := subagentBlocks(s.Transcript, s.ID)
+		found, spend, err := subagentBlocks(s.Transcript, s.ID)
 		if err != nil {
 			return Digest{}, err
 		}
@@ -193,6 +197,10 @@ func Read(r io.Reader, id string, skills *regexp.Regexp, subagents ...Subagent) 
 			subagentReview = times[0]
 		}
 		sources = append(sources, found)
+		spends = append(spends, spend)
+	}
+	for i, events := range sources {
+		setCosts(events, spends[i], spends[1:])
 	}
 	events := withoutCopies(mergeByTime(sources))
 	// A review that ran only in a subagent starts the review of the
@@ -224,18 +232,22 @@ func Read(r io.Reader, id string, skills *regexp.Regexp, subagents ...Subagent) 
 
 // subagentBlocks are the findings entries of the solidtrace review block
 // and solidtrace review fixed commands in a subagent's transcript, with
-// the subagent's agent id as their writer.
-func subagentBlocks(r io.Reader, id string) ([]Entry, error) {
+// the subagent's agent id as their writer, and what the subagent spent.
+func subagentBlocks(r io.Reader, id string) ([]Entry, transcriptSpend, error) {
 	calls := map[string]blockCall{}
-	var plugin pluginVersion
+	var ctx blockContext
 	var out []Entry
 	err := eachLine(r, func(l line) {
-		plugin.see(l)
+		ctx.clock(l)
+		ctx.see(l)
 		n := len(out)
-		defer func() { plugin.mark(out[n:]) }()
+		defer func() { ctx.mark(out[n:]) }()
 		var m message
 		if json.Unmarshal(l.Message, &m) != nil {
 			return
+		}
+		if l.Type == "assistant" {
+			ctx.count(m)
 		}
 		writer := id
 		if l.AgentID != "" {
@@ -255,7 +267,7 @@ func subagentBlocks(r io.Reader, id string) ([]Entry, error) {
 			}
 		}
 	})
-	return out, err
+	return out, ctx.spend, err
 }
 
 // blockCall is a Bash tool use that runs solidtrace review block or
@@ -453,6 +465,9 @@ func (o *origin) notAPerson() bool { return o != nil && o.Kind != "" && o.Kind !
 type message struct {
 	Model   string          `json:"model"`
 	Content json.RawMessage `json:"content"`
+	// An assistant message has an id and its usage.
+	ID    string `json:"id"`
+	Usage usage  `json:"usage"`
 }
 
 type block struct {
@@ -500,19 +515,20 @@ type builder struct {
 	edits    map[string]int
 	rejected map[int]bool
 	paths    paths
-	plugin   pluginVersion
+	ctx      blockContext
 }
 
 func (b *builder) add(l line) {
 	b.titles.add(l)
+	b.ctx.clock(l)
 	// A compact summary is Claude Code's own retelling of the session, and it
 	// can quote a findings block or a hand-back.
 	if l.IsSidechain || l.IsCompactSummary {
 		return
 	}
-	b.plugin.see(l)
+	b.ctx.see(l)
 	n := len(b.events)
-	defer func() { b.plugin.mark(b.events[n:]) }()
+	defer func() { b.ctx.mark(b.events[n:]) }()
 	if b.session == "" {
 		b.session = l.SessionID
 	}
@@ -526,8 +542,12 @@ func (b *builder) add(l line) {
 	switch l.Type {
 	case "assistant":
 		var m message
+		if json.Unmarshal(l.Message, &m) != nil {
+			return
+		}
+		b.ctx.count(m)
 		// A <synthetic> message is Claude Code's own, such as an API error.
-		if json.Unmarshal(l.Message, &m) != nil || m.Model == "<synthetic>" {
+		if m.Model == "<synthetic>" {
 			return
 		}
 		for _, bl := range blocksOf(m.Content) {
@@ -679,6 +699,7 @@ func (b *builder) person(l line, text string) {
 func (b *builder) reviewStart(l line, skill string, trigger Trigger, args string) {
 	b.markReviewed()
 	b.reviews++
+	b.ctx.startSpan()
 	e := newEntry(l, KindReviewStart)
 	e.Skill, e.Trigger, e.Args = skill, trigger, strings.TrimSpace(args)
 	b.events = append(b.events, e)

@@ -76,10 +76,10 @@ type Story struct {
 }
 
 // RecordReview is one run of a review. Base and Head are the commits of
-// the run's block when each is a full hash, and Plugin is the version of
-// the solidtrace plugin that ran the review. A run from a review start with
-// no block has no block_run, stage, step, base, head, plugin, reviewers or
-// verifier.
+// the run's block when each is a full hash, Plugin is the version of the
+// solidtrace plugin that ran the review, and Cost is the time and the
+// tokens of the run. A run from a review start with no block has no
+// block_run, stage, step, base, head, plugin, cost, reviewers or verifier.
 type RecordReview struct {
 	Run       int             `json:"run"`
 	BlockRun  *int            `json:"block_run"`
@@ -94,6 +94,7 @@ type RecordReview struct {
 	Base      *string         `json:"base"`
 	Head      *string         `json:"head"`
 	Plugin    *string         `json:"plugin"`
+	Cost      *Cost           `json:"cost"`
 	Reviewers json.RawMessage `json:"reviewers"`
 	Verifier  json.RawMessage `json:"verifier"`
 }
@@ -395,7 +396,7 @@ func (b *recordBuilder) newRun(rv RecordReview) int {
 func (b *recordBuilder) runBlock(e Entry, rb recordBlock) {
 	run := b.newRun(RecordReview{BlockRun: rb.Run, Session: e.Session, Writer: e.Writer, Skill: rb.Skill,
 		Trigger: rb.Trigger, Stage: rb.Stage, Step: rb.Step, Skipped: rb.Skipped, Start: e.UUID,
-		Base: b.commit(e, "base", rb.Base), Head: b.commit(e, "head", rb.Head), Plugin: textOrNil(e.Plugin),
+		Base: b.commit(e, "base", rb.Base), Head: b.commit(e, "head", rb.Head), Plugin: textOrNil(e.Plugin), Cost: e.Cost,
 		Reviewers: nullIfEmpty(rb.Reviewers), Verifier: nullIfEmpty(rb.Verifier)})
 	if rb.Run != nil {
 		k := runKey{e.Session, e.Writer, *rb.Run}

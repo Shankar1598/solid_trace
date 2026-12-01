@@ -23,7 +23,8 @@ import (
 const recordDigest = `{"sessions": [{"id": "s1", "title": "Parser"}, {"id": "s2", "title": "Docs"}], "reviews": 2, "events": [
  {"seq": 0, "session": "s1", "uuid": "u-task", "time": "2026-11-03T08:00:00Z", "kind": "task", "text": "Build the parser."},
  {"seq": 1, "session": "s1", "uuid": "u-start", "time": "2026-11-03T08:01:00Z", "kind": "review_start", "skill": "solidtrace-skills:code-review", "trigger": "person"},
- {"seq": 2, "session": "s1", "uuid": "u-b1", "time": "2026-11-03T08:02:00Z", "kind": "findings", "plugin": "0.24.3", "findings":
+ {"seq": 2, "session": "s1", "uuid": "u-b1", "time": "2026-11-03T08:02:00Z", "kind": "findings", "plugin": "0.24.3",
+  "cost": {"seconds": 60, "input_tokens": 1, "output_tokens": 2, "cache_read_tokens": 3, "cache_creation_tokens": 4}, "findings":
   {"version": 2, "run": 1, "skill": "code-review", "trigger": "person", "stage": "step", "step": "parser-01", "base": "` + hashA + `", "head": "` + hashB + `",
    "reviewers": [{"name": "bugs", "model": "opus", "effort": "high"}], "verifier": {"model": "opus", "effort": "high"},
    "findings": [
@@ -171,6 +172,16 @@ func TestReviewRecordBuildsTheMechanicalPartOfTheRecord(t *testing.T) {
 	}
 	if !reflect.DeepEqual(reviews, wantReviews) {
 		t.Errorf("reviews:\n%s\nwant\n%s", strings.Join(reviews, "\n"), strings.Join(wantReviews, "\n"))
+	}
+	// A block run copies the cost of its block. A run from a review start
+	// with no block has none.
+	runs := record["reviews"].([]any)
+	wantCost := map[string]any{"seconds": 60.0, "input_tokens": 1.0, "output_tokens": 2.0, "cache_read_tokens": 3.0, "cache_creation_tokens": 4.0}
+	if got := runs[0].(map[string]any)["cost"]; !reflect.DeepEqual(got, wantCost) {
+		t.Errorf("run 1 cost: %v", got)
+	}
+	if got, ok := runs[3].(map[string]any)["cost"]; !ok || got != nil {
+		t.Errorf("run 4 cost: %v %v", got, ok)
 	}
 	want := map[string]struct {
 		outcome string

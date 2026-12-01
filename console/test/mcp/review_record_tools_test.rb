@@ -236,7 +236,8 @@ class McpReviewRecordToolsTest < ActiveSupport::TestCase
       version: 2, sessions: [ { id: SESSION, title: "Cart page" } ], pr: PR, pr_body: "## Cart page\n\nAdds a cart page.", round: 2,
       story: { started_from: "Add a <b>cart</b> page…" },
       reviews: [ { run: 1, skill: "code-review", stage: "step", step: "cart page", base: "0123456789abcdef0123456789abcdef01234567",
-                   head: "89abcdef0123456789abcdef0123456789abcdef", plugin: "0.28.0" } ],
+                   head: "89abcdef0123456789abcdef0123456789abcdef", plugin: "0.28.0",
+                   cost: { seconds: 240, input_tokens: 12, output_tokens: 3400, cache_read_tokens: 560_000, cache_creation_tokens: 7800 } } ],
       findings: Array.new(findings) { |i| { id: "F#{i + 1}", found_by: { kind: "reviewer", name: "tests" }, title: "Finding #{i + 1}", outcome: "fixed" } },
       confirmations: [ { id: "C1", run: 1, ask: "Confirm the deploy order.", given: true } ],
     })

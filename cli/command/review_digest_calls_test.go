@@ -342,3 +342,103 @@ func TestReviewDigestGivesEachBlockThePluginVersionOfTheLatestSkillLoadOfItsTran
 		t.Fatalf("plugins: %v\nwant %v\n%s", plugins, want, stdout)
 	}
 }
+
+// spent sets the message id and the usage of an assistant line, as each
+// line of one message repeats them.
+func spent(l map[string]any, id string, tokens int) map[string]any {
+	m := l["message"].(map[string]any)
+	m["id"] = id
+	m["usage"] = map[string]any{"input_tokens": tokens, "output_tokens": 2 * tokens,
+		"cache_read_input_tokens": 3 * tokens, "cache_creation_input_tokens": 4 * tokens}
+	return l
+}
+
+// costs are the cost of each findings event of a digest, by its uuid.
+func costs(d digest) map[string]any {
+	out := map[string]any{}
+	for _, e := range d.Events {
+		if e["kind"] == "findings" {
+			out[e["uuid"].(string)] = e["cost"]
+		}
+	}
+	return out
+}
+
+func cost(seconds, tokens int) map[string]any {
+	return map[string]any{"seconds": float64(seconds), "input_tokens": float64(tokens), "output_tokens": float64(2 * tokens),
+		"cache_read_tokens": float64(3 * tokens), "cache_creation_tokens": float64(4 * tokens)}
+}
+
+func TestReviewDigestGivesEachBlockTheTimeAndTheTokensOfItsSpan(t *testing.T) {
+	projects := t.TempDir()
+	folder := filepath.Join(projects, "-work")
+	at := func(l map[string]any, time string) map[string]any { return in(l, "s-1", "2026-11-03T08:"+time+"Z") }
+	writeLines(t, filepath.Join(folder, "s-1.jsonl"),
+		at(userLine("m-task", "Build the parser."), "00:00"),
+		at(spent(assistantLine("m-before", text("I build it.")), "msg-0", 1000), "00:30"),
+		// The span starts at the review start, and its own message counts.
+		at(spent(assistantLine("m-start", toolUse("Skill", map[string]any{"skill": "code-review"})), "msg-s", 20), "01:00"),
+		// Two messages of three lines each: each counts once.
+		at(spent(assistantLine("m-1a", map[string]any{"type": "thinking", "thinking": "x"}), "msg-1", 10), "02:00"),
+		at(spent(assistantLine("m-1b", text("I start the reviewer.")), "msg-1", 10), "02:01"),
+		at(spent(assistantLine("m-1c", toolUse("Agent", map[string]any{"prompt": "Review it."})), "msg-1", 10), "02:02"),
+		at(spent(assistantLine("m-2a", map[string]any{"type": "thinking", "thinking": "y"}), "msg-2", 1), "03:00"),
+		at(spent(assistantLine("m-2b", text("I record the block.")), "msg-2", 1), "03:01"),
+		at(spent(assistantLine("m-2c", bash("t-b", "solidtrace review block <<'EOF'\n"+callRunBlock+"\nEOF")), "msg-2", 1), "03:02"),
+		at(userLine("m-block", []map[string]any{toolResult("t-b", fenced(callRunBlock), false)}), "04:00"),
+		// The next span starts at the block before it.
+		at(spent(assistantLine("m-3", bash("t-u", "solidtrace review fixed HEAD")), "msg-3", 7), "05:00"),
+		at(userLine("m-update", []map[string]any{toolResult("t-u", fenced(callUpdateBlock), false)}), "05:30"),
+	)
+	subagent := func(id, first string, tokens int) {
+		writeLines(t, filepath.Join(folder, "s-1", "subagents", "agent-"+id+".jsonl"),
+			subagentLine(userLine(id+"-prompt", "Review it."), id, "2026-11-03T08:"+first+"Z"),
+			subagentLine(spent(assistantLine(id+"-1", text("A finding.")), id+"-msg", tokens), id, "2026-11-03T08:"+first+"Z"),
+			subagentLine(spent(assistantLine(id+"-2", text("Done.")), id+"-msg", tokens), id, "2026-11-03T08:"+first+"Z"),
+		)
+	}
+	// A subagent that started before the span is not in its cost, and one
+	// that started in the span is.
+	subagent("early", "00:40", 500)
+	subagent("late", "02:30", 100)
+
+	code, stdout, stderr := runDigest(t, command.Env{ClaudeProjectsDir: projects}, "--session", "s-1")
+
+	if code != 0 {
+		t.Fatalf("exit %d\n%s", code, stderr)
+	}
+	want := map[string]any{"m-block": cost(180, 20+10+1+100), "m-update": cost(90, 7)}
+	if got := costs(decodeDigest(t, stdout)); !reflect.DeepEqual(got, want) {
+		t.Fatalf("costs: %v\nwant %v", got, want)
+	}
+}
+
+func TestReviewDigestStartsASpanAtTheFirstLineOrAtARunOfAnInstalledSkill(t *testing.T) {
+	skills := "/home/x/.claude/plugins/cache/solidtrace/solidtrace/0.28.0/skills/"
+	at := func(l map[string]any, time string) map[string]any { return in(l, "s-1", "2026-11-03T09:"+time+"Z") }
+	path := transcript(t,
+		at(userLine("u-task", "Build the parser."), "00:00"),
+		at(spent(assistantLine("a-work", text("Built.")), "msg-1", 5), "00:10"),
+		// A Read of a skill file that is not SKILL.md, and a load from
+		// --plugin-dir, do not start a span.
+		at(assistantLine("a-findings", toolUse("Read", map[string]any{"file_path": skills + "code-review/findings.md"})), "00:12"),
+		skillLoaded("u-dir", "/work/cli/plugin/skills/code-review", "2026-11-03T09:00:14Z"),
+		at(spent(assistantLine("a-block", bash("t-b", "solidtrace review block <<'EOF'\n"+callRunBlock+"\nEOF")), "msg-2", 3), "00:20"),
+		at(userLine("u-block", []map[string]any{toolResult("t-b", fenced(callRunBlock), false)}), "00:30"),
+		at(spent(assistantLine("a-other", text("Next, the deep review.")), "msg-3", 100), "00:40"),
+		// A cat of a SKILL.md starts a span at its call.
+		at(spent(assistantLine("a-cat", bash("t-cat", "cat "+skills+"deep-review/SKILL.md")), "msg-4", 2), "01:00"),
+		at(spent(assistantLine("a-block2", bash("t-b2", "solidtrace review block <<'EOF'\n"+callRunBlock+"\nEOF")), "msg-5", 1), "01:10"),
+		at(userLine("u-block2", []map[string]any{toolResult("t-b2", fenced(callRunBlock), false)}), "01:30"),
+	)
+
+	code, stdout, stderr := runDigest(t, command.Env{}, "--file", path)
+
+	if code != 0 {
+		t.Fatalf("exit %d\n%s", code, stderr)
+	}
+	want := map[string]any{"u-block": cost(30, 5+3), "u-block2": cost(30, 2+1)}
+	if got := costs(decodeDigest(t, stdout)); !reflect.DeepEqual(got, want) {
+		t.Fatalf("costs: %v\nwant %v", got, want)
+	}
+}
