@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { ORG } from '../support/data'
 import { expectEditorText, holdSqlQueries, releaseSqlQueries } from '../support/logs'
-import { watchErrors } from '../support/screens'
+import { failedLoad, watchErrors } from '../support/screens'
 
 // Threshold monitors with SQL on the form, with SQL queries on: a member
 // switches a Threshold monitor to SQL, which opens with the Query's readable
@@ -12,8 +12,10 @@ import { watchErrors } from '../support/screens'
 test.beforeAll(() => { holdSqlQueries() })
 test.afterAll(() => { releaseSqlQueries() })
 
-// The groups preview answers SQL that does not run with a 422, which the browser logs.
-const REFUSED_PREVIEW = /status of 422 \(Unprocessable Content\)/
+// The groups preview sends the SQL as it is typed, and only EventStore can
+// say that it does not run. Console gives EventStore's refusal as a 400, as
+// the Logs explorer's SQL run does, and the browser logs it.
+const REFUSED_PREVIEW = failedLoad(400)
 
 test('a member makes a Threshold monitor with SQL on the form, previews it, saves it and sees it in the list', async ({ page }) => {
   test.setTimeout(120_000)
@@ -55,8 +57,11 @@ test('a member makes a Threshold monitor with SQL on the form, previews it, save
   await expect(page.locator('[data-monitor-preview]')).toHaveCount(0)
   await expect(page.getByText('There is no chart: the SQL reads one range')).toBeVisible()
 
-  // SQL that does not run: saving gives ClickHouse's message at the SQL editor.
+  // SQL that does not run: the preview gives ClickHouse's message in place of
+  // the groups, and saving gives it at the SQL editor. The flow waits for the
+  // preview, so that its refusal comes each time, not only when saving is slow.
   await box.fill('SELECT levl, count() AS n FROM logs GROUP BY levl')
+  await expect(wouldFire.getByRole('alert')).toContainText('levl')
   await page.getByRole('button', { name: 'Create monitor' }).click()
   await expect(page.locator('[data-monitor-sql]').getByRole('alert').filter({ hasText: /^SQL can't run: / })).toBeVisible()
 

@@ -69,14 +69,24 @@ test('Logs sent to two Projects show in the band and the rates, over Today and 7
   await expect(page.getByRole('heading', { name: 'Overview', level: 1 })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Today' })).toHaveAttribute('aria-pressed', 'true')
 
-  // Ingest counts are written about once a second, and Log processing
-  // stores the Logs about as often.
+  // Ingest counts are written about once a second, for the seconds that
+  // have ended, and Log processing stores the Logs and then their Source
+  // counts about as often, each at its own time. The page reads them when it
+  // loads, and the band already has the Organization's older Logs. So the
+  // page loads again until the second Project, which is new in this run,
+  // shows all three: its 20 Logs received, when the last one arrived, and
+  // the bytes kept.
   const band = page.locator('[data-section="band"]')
+  const projects = page.locator('[data-section="projects"]')
+  const secondRow = projects.locator(`[data-project="${secondSlug}"]`)
   await expect(async () => {
     await page.reload()
-    await expect(band.locator('[data-step="received"]')).toContainText('Logs')
-    await expect(band.locator('[data-step="stored"]')).not.toContainText(/^Stored\s*0 B/)
+    await expect(secondRow.locator('td').nth(1)).toHaveText('20', { timeout: 1000 })
+    await expect(secondRow).toContainText(/ago/, { timeout: 1000 })
+    await expect(secondRow.locator('td').nth(3)).not.toHaveText('0 B', { timeout: 1000 })
   }).toPass({ timeout: 20_000 })
+  await expect(band.locator('[data-step="received"]')).toContainText('Logs')
+  await expect(band.locator('[data-step="stored"]')).not.toContainText(/^Stored\s*0 B/)
   await expect(band.getByText('Received', { exact: true })).toBeVisible()
   await expect(band.locator('[data-step="kept"]')).toContainText(/Kept\s*\d/)
   await expect(band.getByText('Stored', { exact: true })).toBeVisible()
@@ -97,7 +107,6 @@ test('Logs sent to two Projects show in the band and the rates, over Today and 7
     await expect(daily.locator(`[data-chart="${chart}"] [data-chart-table] tbody tr`)).toHaveCount(1)
   }
   await expect(daily.locator('[data-chart="logs"] [data-chart-legend]')).toContainText(second)
-  const projects = page.locator('[data-section="projects"]')
   for (const slug of [PROJECT, secondSlug]) {
     await expect(projects.locator(`[data-project="${slug}"]`)).toContainText(/ago/)
     await expect(projects.locator(`[data-project="${slug}"] [data-stale]`)).toHaveCount(0)

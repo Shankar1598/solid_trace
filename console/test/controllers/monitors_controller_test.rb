@@ -686,6 +686,19 @@ class MonitorsControllerTest < ActionDispatch::IntegrationTest
     assert_not_requested(:post, %r{/logs/})
   end
 
+  # The form previews the SQL as it is typed, and only EventStore can say
+  # that it does not run. The flow monitors-sql.spec.ts expects this 400.
+  test "the groups preview of SQL that does not run gives EventStore's refusal as a 400, as the explorer's SQL run does" do
+    InstanceSetting.current.update!(sql_queries_enabled: true)
+    refusal = "Unknown expression identifier `levl` in scope SELECT levl, count() AS n FROM logs GROUP BY levl."
+    stub_request(:post, "#{@base_url}/api/#{@project.id}/logs/sql").to_return(status: 400, body: { error: refusal }.to_json)
+
+    answer = preview_groups(language: "sql", query: "SELECT levl, count() AS n FROM logs GROUP BY levl")
+
+    assert_response :bad_request
+    assert_equal refusal, answer["error"]
+  end
+
   test "the groups preview won't run on another Organization's Project, or past the chart runs Console allows" do
     preview_groups(project_id: @foreign_project.id)
     assert_response :not_found
