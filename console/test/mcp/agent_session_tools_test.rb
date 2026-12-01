@@ -201,6 +201,21 @@ class McpAgentSessionToolsTest < ActiveSupport::TestCase
     assert_requested found
   end
 
+  test "get_agent_session reads the page from a step's place, and refuses a step that does not start it or comes with a cursor" do
+    stub_session
+    stub_request(:post, "#{EventStore.base_url}/api/#{@agent.id}/agent-sessions/#{CART}").with(body: hash_including("from" => "p9"))
+      .to_return(status: 200, headers: { "Content-Type" => "application/json" },
+                 body: { agent_session: row(CART, user_id: @member.id, cost: 0.01), subagents: [],
+                         steps: [ step("assistant", "Done.", place: "p9") ], next_cursor: nil }.to_json)
+
+    got = call_tool(:get_agent_session, user: @member, agent_session: CART, step: "p9")
+    assert_not got.error?
+    assert_equal [ [ "Done.", "p9" ] ], got.json["steps"].map { |s| s.values_at("text", "place") }
+
+    assert_match "No step p8 in this timeline", call_tool(:get_agent_session, user: @member, agent_session: CART, step: "p8").text
+    assert_match "not both", call_tool(:get_agent_session, user: @member, agent_session: CART, step: "p9", cursor: "c2").text
+  end
+
   test "get_agent_session says when the Agent Project has no such Agent session" do
     stub_session(status: 404)
 

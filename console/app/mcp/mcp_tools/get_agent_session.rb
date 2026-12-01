@@ -17,8 +17,8 @@ module McpTools
       last times. steps is one page of the timeline of the main transcript, or of the subagent transcript at path,
       in time order: each step has its time, role, from (kind person, agent, tool, not from a person or system, and
       the person's name when known), text (a tool call's input JSON), tool_name, tool_use_id, subagent_id, model,
-      effort (of a reply, as high; left out when it has none), tokens, cost_usd, and cut (true when the text was cut
-      to fit). next_cursor reads the page after it, null after the last. With search, steps holds only the steps whose text has it, with any case, from all the transcripts
+      effort (of a reply, as high; left out when it has none), tokens, cost_usd, cut (true when the text was cut
+      to fit), and place (step reads the page from that step). next_cursor reads the page after it, null after the last. With search, steps holds only the steps whose text has it, with any case, from all the transcripts
       when no path is given. resume_warning says when the record is cut or partial, so a resume can fail.
     TEXT
     read_only!
@@ -26,6 +26,8 @@ module McpTools
     argument :agent_session, { type: "string", description: "The Agent session's id, a UUID. list_agent_sessions lists them." }, required: true
     argument :path, { type: "string", description: "A subagent's transcript, as subagents gives its path. The main transcript when left out." }
     argument :cursor, { type: "string", description: "The next_cursor of the page before, to read the page after it." }
+    argument :step, { type: "string", description: "The place of a step, to read the page from that step, the step first. " \
+                                                   "A Console link to a message gives it as its step parameter." }
     argument :search, { type: "string", maxLength: 1000, description: "Only the steps whose text has this text, with any case." }
     argument :limit, { type: "integer", minimum: 1, maximum: MOST, description: "The most steps on the page, #{DEFAULT_LIMIT} when left out." }
 
@@ -33,12 +35,15 @@ module McpTools
       id = arguments[:agent_session].to_s
       raise ToolError, "#{id} is not an Agent session id. list_agent_sessions lists them." unless SESSION_ID.match?(id)
 
+      raise ToolError, "Give step or cursor, not both." if arguments[:step].present? && arguments[:cursor].present?
+
       agent_project
       view = AgentSessionView.new(organization: organization, id: id, path: arguments[:path], cursor: arguments[:cursor],
-        search: arguments[:search], limit: arguments[:limit] || DEFAULT_LIMIT)
+        from: arguments[:step], search: arguments[:search], limit: arguments[:limit] || DEFAULT_LIMIT)
       raise ToolError, not_found(id, view.path) unless view.found?
 
       require_event_store!(view)
+      raise ToolError, "No step #{view.from} in this timeline. Each step of get_agent_session has its place." unless view.from_found?
       json(view.to_h.except(:event_store), link: links.agent_session(organization, id))
     end
 

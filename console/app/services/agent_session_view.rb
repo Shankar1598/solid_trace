@@ -28,19 +28,21 @@ class AgentSessionView
   STEP_KINDS = { "person" => "person", "assistant" => "agent", "tool" => "tool",
                  "not from a person" => "not from a person", "system" => "system" }.freeze
 
-  attr_reader :organization, :id, :path, :cursor, :search, :limit, :order
+  attr_reader :organization, :id, :path, :cursor, :from, :search, :limit, :order
 
   # path is the subagent transcript whose timeline the page gives, nil for
-  # the main transcript; cursor, the next_cursor of the page before.
+  # the main transcript; cursor, the next_cursor of the page before. from,
+  # the place of a step: the page starts at that step, in the oldest order.
   # search, if given, keeps the steps whose text has it, with any case;
   # with no path, from all the Agent session's transcripts. limit is the
   # most steps on the page, EventStore's default (200) when nil. order is
   # one of ORDERS; another value is the oldest first.
-  def initialize(organization:, id:, path: nil, cursor: nil, search: nil, limit: nil, order: nil)
+  def initialize(organization:, id:, path: nil, cursor: nil, from: nil, search: nil, limit: nil, order: nil)
     @organization = organization
     @id = id
     @path = path.presence
     @cursor = cursor.presence
+    @from = from.presence
     @search = search.to_s.strip.presence
     @limit = limit
     @order = ORDERS.include?(order.to_s) ? order.to_s : nil
@@ -98,14 +100,20 @@ class AgentSessionView
   end
 
   def steps
-    Array(answer&.dig("steps")).map { |step| step.merge("from" => from(step["role"])) }
+    Array(answer&.dig("steps")).map { |step| step.merge("from" => author(step["role"])) }
+  end
+
+  # False when from is set and the page does not start at that step:
+  # EventStore refused it, or the timeline has no such step.
+  def from_found?
+    from.nil? || steps.first&.dig("place") == from
   end
 
   private
 
   # Whom a step is from: its kind, and for a person message the person's
   # name when the page knows it.
-  def from(role)
+  def author(role)
     kind = STEP_KINDS.fetch(role.to_s, role.to_s)
     return { kind: kind } unless kind == "person"
 
@@ -115,7 +123,7 @@ class AgentSessionView
 
   def answer
     event_store_answer("Agent session") do
-      EventStore.agent_session!(project_id: project.id, id: id, path: path, cursor: cursor, search: search, limit: limit,
+      EventStore.agent_session!(project_id: project.id, id: id, path: path, cursor: cursor, from: from, search: search, limit: limit,
         order: order, read_timeout: TIMEOUT_SECONDS)
     rescue EventStore::NotFound
       @not_found = true
