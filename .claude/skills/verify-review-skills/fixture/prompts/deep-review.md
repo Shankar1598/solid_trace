@@ -1,0 +1,1 @@
+/solidtrace:deep-review The branch `paging`, from its merge base with `main`. The intent is in `docs/spec.md`: keyset paging, where each record shows exactly once across pages, and a bad limit raises ValueError.

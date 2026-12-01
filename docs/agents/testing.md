@@ -83,6 +83,13 @@ E2E_QUERY_PORT_SWITCH=$PWD/console/e2e/query-port-switch .claude/skills/verify-s
 console/e2e/query-port-switch off
 ```
 
+The review skills take values of the Review record from what Claude Code writes in its transcripts: the effort in a shell and on each line, the model, the skill line with the plugin version, and the token counts. A Claude Code update can change them. The `verify-review-skills` skill has a contract check of these facts (F1 to F6 of `.scratch/review-record-fields/plan.md`). It runs the real Claude Code under your own Claude login, in a git repository outside the checkout, and takes less than a minute. Run it after each Claude Code update on the dev box, and before each release (record its result in the Release record). CI does not run it. A change to the review skills or to `cli/review/` also needs a review run of that skill (`run`, 10 to 30 minutes), which checks the blocks and the record of a real headless review:
+
+```bash
+.claude/skills/verify-review-skills/bin/verify-review contract
+.claude/skills/verify-review-skills/bin/verify-review run --label <name>
+```
+
 If Vite stops with `ENOSPC` on a `watch`, the inotify watch limit is used up, not the disk. Restart Vite with `CHOKIDAR_USEPOLLING=1` set, and it polls instead of watching.
 
 Each release has its changelog, `docs/changelogs/<tag>.md`: the GitHub release's notes, then a "Release record" section saying what was tagged, the migrations and config changes, and the tests run. Before tagging, find the "Tests" run of the commit to tag (`gh run list --workflow tests.yml --commit <sha>`). Each job must be green. Record the run's link and the time of each job there (`gh run view <run id> --json jobs --jq '.jobs[] | "\(.name): \(.conclusion), \(.startedAt) to \(.completedAt)"'`), and the local checks that you ran in addition. The release commit also sets `version` in `cli/plugin/.claude-plugin/plugin.json` to the tag without its `v`, such as `0.25.0`. A Go test fails when that version is not the newest changelog's, and the release job fails when it is not the tag's.

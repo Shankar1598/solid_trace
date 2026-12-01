@@ -1,0 +1,1224 @@
+#!/usr/bin/env python3
+"""Run the review skills of a checkout headless, with the real Claude Code and the
+checkout's own CLI, and check the Review record fields of groups A and B
+(.scratch/review-record-fields/plan.md). See ../SKILL.md.
+
+  verify-review doctor [--checkout DIR]       read-only: can this box run a check now?
+  verify-review contract [--keep] [--lead "MODEL EFFORT"] [--save-lines PATH]
+                                              P0: check the Claude Code facts F1 to F6 (< 60 s)
+  verify-review contract --self-test          the contract check with a fake claude: it must
+                                              pass with effort, and fail F3 with no effort
+  verify-review run [--checkout DIR] [--scenario code-review|deep-review|open-pr]
+                    [--lead "MODEL EFFORT"] [--label NAME] [--keep] [--timeout MIN] [--budget USD]
+                                              build the CLI, make the fixture, run the skill,
+                                              check A1, A2, B1, B2, B3 and B4, report tokens
+  verify-review check --run DIR               the checks again, on the evidence of a run
+  verify-review cleanup --run DIR             stop what the run started and delete its work
+                                              files and transcripts; the evidence stays
+  verify-review list                          each run, its kind, label and result
+  verify-review prune [--days N]              delete runs older than N days (7), evidence too
+
+Each run is ~/.cache/solid-trace/verify-review/runs/<id>/ with bin/ (the CLI), work/ (the
+fixture, the plugin copy; deleted by cleanup) and evidence/ (kept until prune).
+"""
+import argparse
+import fcntl
+import glob
+import json
+import os
+import re
+import secrets
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+
+SKILL_DIR = Path(__file__).resolve().parent.parent
+FIXTURE = SKILL_DIR / "fixture"
+HOME = Path.home()
+STATE = Path(os.environ.get("VERIFY_REVIEW_HOME", HOME / ".cache/solid-trace/verify-review"))
+RUNS = STATE / "runs"
+LOCK = STATE / "headless.lock"
+USAGE = HOME / ".cache/solid-trace/usage.json"
+CLAUDE_DIR = Path(os.environ.get("CLAUDE_CONFIG_DIR", HOME / ".claude"))
+PROJECTS = CLAUDE_DIR / "projects"
+LEVELS = ["low", "medium", "high", "xhigh", "max"]
+ALIASES = ["opus", "sonnet", "haiku", "fable"]
+REVIEW_SKILL = re.compile(r"(^|:)(review|interrogate)$|-review$")
+SKILL_LINE = "Base directory for this skill: "
+CACHE_PATH = re.compile(r"/plugins/cache/([^/]+)/([^/]+)/([^/]+)/skills/([^/\s]+)")
+BLOCK_CALL = re.compile(r"\bsolidtrace\s+review\s+(block|fixed)\b")
+FENCE = re.compile(r"```solidtrace-findings\n(.*?)\n```", re.S)
+HEX = re.compile(r"^([0-9a-f]{40}|[0-9a-f]{64})$")
+KEEP_DAYS = 7
+MARKETPLACE = "verify"  # the copy's path: work/plugins/cache/verify/solidtrace/<version>/
+
+# Rules for each headless run, on top of the scenario's prompt.
+RULES = (
+    "This session is an automated verification run of the review skills. No person reads it "
+    "while it runs, and no person can answer. Where a skill says to ask the person, or to wait "
+    "for the person, decide yourself: write your decision and the reason in your text, then go "
+    "on. Do not use AskUserQuestion. Do not push, and do not open a PR."
+)
+
+
+def say(msg):
+    print(f"verify-review: {msg}", flush=True)
+
+
+def die(msg, code=2):
+    print(f"verify-review: {msg}", file=sys.stderr, flush=True)
+    sys.exit(code)
+
+
+def sh(args, cwd=None, env=None, check=True, input=None):
+    r = subprocess.run(args, cwd=cwd, env=env, input=input, capture_output=True, text=True)
+    if check and r.returncode != 0:
+        raise RuntimeError(f"{' '.join(map(str, args))}: exit {r.returncode}: {r.stderr.strip()[:500]}")
+    return r
+
+
+def slug(path):
+    """The folder name that Claude Code gives a cwd in ~/.claude/projects."""
+    return re.sub(r"[^A-Za-z0-9-]", "-", str(path))
+
+
+def read_jsonl(path):
+    out = []
+    with open(path, errors="replace") as f:
+        for line in f:
+            try:
+                out.append(json.loads(line))
+            except json.JSONDecodeError:
+                pass
+    return out
+
+
+def ts(s):
+    return datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp() if s else None
+
+
+def content(line):
+    c = (line.get("message") or {}).get("content")
+    return c if isinstance(c, list) else ([{"type": "text", "text": c}] if isinstance(c, str) else [])
+
+
+def text_of(block):
+    c = block.get("content", block.get("text"))
+    if isinstance(c, str):
+        return c
+    if isinstance(c, list):
+        return "\n".join(x.get("text", "") for x in c if isinstance(x, dict))
+    return ""
+
+
+def usage_now():
+    try:
+        return json.loads(USAGE.read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def usage_line(u):
+    if not u:
+        return "no usage.json"
+    parts = [f"{k} {v.get('used_percentage')}%" for k, v in u.items() if isinstance(v, dict)]
+    return ", ".join(parts) + f" (seen {u.get('seen_at', '?')})"
+
+
+class Lock:
+    """One headless run at a time on this box (4 CPUs, 16 GB)."""
+
+    def __enter__(self):
+        STATE.mkdir(parents=True, exist_ok=True)
+        self.f = open(LOCK, "w")
+        try:
+            fcntl.flock(self.f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            die("another headless run holds the lock (verify-review list): wait for it", 1)
+        return self
+
+    def __exit__(self, *a):
+        fcntl.flock(self.f, fcntl.LOCK_UN)
+        self.f.close()
+
+
+def child_env(extra):
+    """This environment without the variables of the Claude Code session that runs this
+    script: CLAUDE_CODE_SESSION_ID would make `review final` write to that session."""
+    env = {k: v for k, v in os.environ.items() if not (k.startswith("CLAUDE") and k != "CLAUDE_CONFIG_DIR")}
+    env.update(extra)
+    return env
+
+
+def new_run(kind, label=None):
+    rid = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + f"-{kind}-{secrets.token_hex(2)}"
+    run = RUNS / rid
+    (run / "evidence").mkdir(parents=True)
+    (run / "work").mkdir()
+    meta = {"id": rid, "kind": kind, "label": label, "started": datetime.now(timezone.utc).isoformat()}
+    (run / "meta.json").write_text(json.dumps(meta, indent=1))
+    return run
+
+
+def meta_of(run):
+    try:
+        return json.loads((run / "meta.json").read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def set_meta(run, **kv):
+    m = meta_of(run)
+    m.update(kv)
+    (run / "meta.json").write_text(json.dumps(m, indent=1))
+
+
+def run_claude(run, cwd, prompt, args, env, timeout_s, out_path):
+    """Starts claude in its own session, waits, and kills only that session on timeout."""
+    with open(out_path, "w") as out:
+        p = subprocess.Popen(["claude", "-p", *args], cwd=cwd, env=env, stdin=subprocess.PIPE,
+                             stdout=out, stderr=subprocess.STDOUT, text=True, start_new_session=True)
+        (run / "claude.pid").write_text(str(p.pid))
+        p.stdin.write(prompt)
+        p.stdin.close()
+        try:
+            code = p.wait(timeout=timeout_s)
+        except subprocess.TimeoutExpired:
+            say(f"claude passed {timeout_s} s: stopping its session")
+            stop_group(p.pid)
+            code = "timeout"
+    (run / "claude.pid").unlink(missing_ok=True)
+    return code
+
+
+def stop_group(pid):
+    for sig, wait in ((signal.SIGTERM, 15), (signal.SIGKILL, 0)):
+        try:
+            os.killpg(pid, sig)
+        except ProcessLookupError:
+            return
+        for _ in range(wait):
+            time.sleep(1)
+            try:
+                os.killpg(pid, 0)
+            except ProcessLookupError:
+                return
+
+
+def alive(pid):
+    try:
+        os.kill(pid, 0)
+        return True
+    except (ProcessLookupError, PermissionError):
+        return False
+
+
+# ---------------------------------------------------------------- transcripts
+
+
+class Session:
+    """The main transcript and the subagent transcripts of one Agent session."""
+
+    def __init__(self, projects, sid):
+        mains = glob.glob(str(projects / "*" / f"{sid}.jsonl"))
+        if not mains:
+            raise FileNotFoundError(f"no transcript {sid}.jsonl in {projects}")
+        self.path = Path(mains[0])
+        self.lines = read_jsonl(self.path)
+        self.subs = {}
+        for p in sorted(glob.glob(str(projects / "*" / sid / "subagents" / "agent-*.jsonl"))):
+            self.subs[Path(p).stem.removeprefix("agent-")] = read_jsonl(p)
+        self.sid = sid
+
+    def transcripts(self):
+        yield "", self.lines
+        yield from self.subs.items()
+
+    def lines_of(self, writer):
+        return self.lines if writer == "" else self.subs.get(writer, [])
+
+
+def assistant_lines(lines):
+    return [l for l in lines if l.get("type") == "assistant" and (l.get("message") or {}).get("model") != "<synthetic>"]
+
+
+def tool_uses(lines):
+    """Each tool use with its result: {id, name, input, time, result, is_error, result_time, tur}."""
+    uses, order = {}, []
+    for l in lines:
+        for b in content(l):
+            if l.get("type") == "assistant" and b.get("type") == "tool_use":
+                uses[b["id"]] = {"id": b["id"], "name": b.get("name"), "input": b.get("input") or {},
+                                 "time": l.get("timestamp"), "result": None}
+                order.append(b["id"])
+            elif l.get("type") == "user" and b.get("type") == "tool_result" and b.get("tool_use_id") in uses:
+                u = uses[b["tool_use_id"]]
+                u.update(result=text_of(b), is_error=bool(b.get("is_error")), result_time=l.get("timestamp"),
+                         tur=l.get("toolUseResult") if isinstance(l.get("toolUseResult"), dict) else {})
+    return [uses[i] for i in order]
+
+
+def usage_sum(lines, seen=None):
+    """input, output, cache read, cache creation of the assistant lines, each message.id once."""
+    seen = set() if seen is None else seen
+    tot = [0, 0, 0, 0]
+    for l in assistant_lines(lines):
+        m = l.get("message") or {}
+        mid = m.get("id")
+        if mid in seen:
+            continue
+        seen.add(mid)
+        u = m.get("usage") or {}
+        for i, k in enumerate(("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")):
+            tot[i] += u.get(k) or 0
+    return tot
+
+
+def skill_lines(lines):
+    """(time, path) of each 'Base directory for this skill:' line."""
+    out = []
+    for l in lines:
+        if l.get("type") != "user":
+            continue
+        for b in content(l):
+            t = text_of(b) if b.get("type") == "text" else ""
+            if t.startswith(SKILL_LINE):
+                out.append((l.get("timestamp"), t[len(SKILL_LINE):].split("\n", 1)[0].strip()))
+    return out
+
+
+# ------------------------------------------------------------------- contract
+
+CONTRACT_PROMPT = """This is an automated check. No person reads your text. Do exactly these steps, in this order, and nothing else:
+1. Run this Bash command: echo "lead effort: $CLAUDE_EFFORT"
+2. In ONE message, spawn two subagents with the Agent tool (subagent_type "general-purpose"):
+   - A: model "haiku", effort "low", prompt: Run the Bash command echo "sub effort: $CLAUDE_EFFORT" and reply with its output only.
+   - B: model "sonnet", NO effort parameter, prompt: Run the Bash command echo "sub effort: $CLAUDE_EFFORT" and reply with its output only.
+3. Use the Skill tool to load the skill "solidtrace:code-review". Do not follow it.
+4. Wait for both subagents, then reply with one line: the three effort values.
+"""
+
+
+def installed_plugin(name="solidtrace"):
+    """(version, install path, enabled) of the installed plugin, or None."""
+    try:
+        d = json.loads((CLAUDE_DIR / "plugins/installed_plugins.json").read_text())
+        settings = json.loads((CLAUDE_DIR / "settings.json").read_text())
+    except (OSError, ValueError):
+        return None
+    for key, entries in (d.get("plugins") or {}).items():
+        if key.split("@")[0] == name:
+            for e in entries:
+                if e.get("scope") == "user":
+                    return e.get("version"), e.get("installPath"), bool((settings.get("enabledPlugins") or {}).get(key)), key
+    return None
+
+
+def contract_checks(s, lead_effort, seconds):
+    """One (status, fact, detail) for each fact. status: PASS, FAIL, N/A or INFO."""
+    res = []
+    main_uses = tool_uses(s.lines)
+    lead_lines = assistant_lines(s.lines)
+    lead_efforts = sorted({l.get("effort") for l in lead_lines}, key=str)
+    echo = next((u for u in main_uses if u["name"] == "Bash" and "lead effort:" in (u["result"] or "")), None)
+    v_lead = echo["result"].split("lead effort:", 1)[1].strip() if echo else None
+    agents = [u for u in main_uses if u["name"] in ("Agent", "Task")]
+    a = next((u for u in agents if u["input"].get("effort") == "low"), None)
+    b = next((u for u in agents if "effort" not in u["input"]), None)
+    aid = lambda u: (u or {}).get("tur", {}).get("agentId") if u else None
+
+    def sub_echo(agent_id):
+        for u in tool_uses(s.subs.get(agent_id, [])):
+            if u["name"] == "Bash" and "sub effort:" in (u["result"] or ""):
+                return u["result"].split("sub effort:", 1)[1].strip()
+        return None
+
+    # F1
+    v_a = sub_echo(aid(a))
+    ok = v_lead == lead_effort and lead_efforts == [lead_effort] and v_a == "low"
+    res.append(("PASS" if ok else "FAIL", "F1", f"lead: CLAUDE_EFFORT={v_lead!r}, transcript effort={lead_efforts}, --effort {lead_effort}; "
+                f"subagent A (passed effort low): CLAUDE_EFFORT={v_a!r}"))
+    # F2
+    sub_a = assistant_lines(s.subs.get(aid(a), []))
+    a_efforts = sorted({l.get("effort") for l in sub_a}, key=str)
+    ok = bool(a) and bool(sub_a) and a_efforts == [a["input"].get("effort")]
+    res.append(("PASS" if ok else "FAIL", "F2", f"Agent call effort={a['input'].get('effort') if a else None!r}; "
+                f"subagent {aid(a)} transcript effort={a_efforts} on {len(sub_a)} assistant lines"))
+    # F3
+    problems = []
+    for writer, lines in s.transcripts():
+        for l in assistant_lines(lines):
+            missing = [k for k in ("effort", "requestedModel", "version") if not l.get(k)]
+            if writer and l.get("agentId") != writer:
+                missing.append(f"agentId (is {l.get('agentId')!r})")
+            if missing:
+                problems.append(f"{'subagent ' + writer if writer else 'main'} {l.get('uuid', '?')[:8]}: no {', '.join(missing)}")
+    for u in agents:
+        if aid(u) and aid(u) not in s.subs:
+            problems.append(f"no subagents/agent-{aid(u)}.jsonl for the Agent call {u['input'].get('description')!r}")
+    if not agents:
+        problems.append("no Agent call")
+    n = sum(len(assistant_lines(l)) for _, l in s.transcripts())
+    res.append(("FAIL" if problems else "PASS", "F3", "; ".join(problems[:4]) + (f" (+{len(problems) - 4} more)" if len(problems) > 4 else "")
+                if problems else f"{n} assistant lines in {1 + len(s.subs)} transcripts have effort, requestedModel and version; subagent lines have their agentId"))
+    # F4
+    inst = installed_plugin()
+    lines4 = skill_lines(s.lines)
+    if not inst or not inst[2]:
+        res.append(("N/A", "F4", "the solidtrace plugin is not installed and on: install it to check F4"))
+    else:
+        hits = [(p, CACHE_PATH.search(p)) for _, p in lines4]
+        good = [p for p, m in hits if m and m.group(2) == "solidtrace" and m.group(3) == inst[0]]
+        res.append(("PASS" if good else "FAIL", "F4", f"skill line: {good[0]}" if good else
+                    f"no '{SKILL_LINE}…/plugins/cache/<marketplace>/solidtrace/{inst[0]}/skills/<skill>' line; skill lines: {[p for p, _ in hits]}"))
+    # F5 (recorded, not checked)
+    sub_b = assistant_lines(s.subs.get(aid(b), []))
+    res.append(("INFO", "F5", f"a {b['input'].get('model') if b else '?'} subagent with no effort, of a lead at {lead_effort}, ran at "
+                f"{sorted({l.get('effort') for l in sub_b}, key=str)} (its shell: {sub_echo(aid(b))!r})"))
+    # F6
+    problems, groups = [], {}
+    for writer, lines in s.transcripts():
+        for l in assistant_lines(lines):
+            m = l.get("message") or {}
+            u = m.get("usage") or {}
+            missing = [k for k in ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens") if k not in u]
+            if missing or not l.get("timestamp"):
+                problems.append(f"{l.get('uuid', '?')[:8]}: no {', '.join(missing) or 'timestamp'}")
+            groups.setdefault(m.get("id"), []).append(json.dumps(u, sort_keys=True))
+    multi = {k: v for k, v in groups.items() if len(v) > 1}
+    differ = [k for k, v in multi.items() if len(set(v)) > 1]
+    if problems or differ:
+        res.append(("FAIL", "F6", "; ".join(problems[:3] + [f"message {k} has more than one usage" for k in differ[:3]])))
+    elif not multi:
+        res.append(("N/A", "F6", f"no message.id with more than one line in {len(groups)} messages: run it again"))
+    else:
+        res.append(("PASS", "F6", f"{len(multi)} of {len(groups)} messages have more than one line, each with the same usage; every line has the 4 counts and a timestamp"))
+    res.append(("PASS" if seconds < 60 else "FAIL", "time", f"{seconds:.1f} s (limit 60 s)"))
+    return res
+
+
+def sanitize(line, repo):
+    keep = ["parentUuid", "isSidechain", "userType", "cwd", "sessionId", "version", "gitBranch", "agentId", "type",
+            "message", "isMeta", "sourceToolUseID", "uuid", "timestamp", "requestId", "effort", "requestedModel"]
+    d = {k: line[k] for k in keep if k in line}
+    if d.get("type") == "user" and d.get("isMeta"):
+        for b in content(d):
+            if b.get("type") == "text" and b["text"].startswith(SKILL_LINE):
+                b["text"] = b["text"].split("\n", 1)[0]
+        d["message"] = {"role": "user", "content": content(d)}
+    text = json.dumps(d)
+    return text.replace(str(repo), "/work/repo").replace(str(HOME), "/home/user")
+
+
+def contract_lines(s, repo):
+    """3 lines for the Go unit tests: a main assistant line of a message with more than one
+    line, a subagent assistant line with its agentId, and the skill line."""
+    out = []
+    ids = {}
+    for l in assistant_lines(s.lines):
+        ids.setdefault((l.get("message") or {}).get("id"), []).append(l)
+    multi = next((v[0] for v in ids.values() if len(v) > 1), None)
+    if multi:
+        out.append(multi)
+    sub = next((l for lines in s.subs.values() for l in assistant_lines(lines) if l.get("effort") == "low"), None)
+    if sub:
+        out.append(sub)
+    skill = next((l for l in s.lines if l.get("type") == "user" and l.get("isMeta")
+                  and any(text_of(b).startswith(SKILL_LINE) for b in content(l))), None)
+    if skill:
+        out.append(skill)
+    return [sanitize(l, repo) for l in out]
+
+
+def cmd_contract(a):
+    if a.self_test:
+        return contract_self_test(a)
+    model, effort = a.lead.split()
+    with Lock():
+        run = new_run("contract", a.label)
+        ev = run / "evidence"
+        repo = run / "work/repo"
+        repo.mkdir(parents=True)
+        sh(["git", "init", "-q", "-b", "main"], cwd=repo)
+        sh(["git", "-c", "user.name=Verify Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-q", "--allow-empty", "-m", "init"], cwd=repo)
+        sid = str(uuid.uuid4())
+        set_meta(run, session=sid, cwd=str(repo), claude=shutil.which("claude"))
+        say(f"run {run}")
+        t0 = time.time()
+        code = run_claude(run, repo, CONTRACT_PROMPT,
+                          ["--session-id", sid, "--model", model, "--effort", effort, "--permission-mode", "bypassPermissions",
+                           "--strict-mcp-config", "--output-format", "json"],
+                          child_env({}), 120, ev / "claude-result.json")
+        seconds = time.time() - t0
+        copy_transcripts(run)
+        try:
+            s = Session(ev / "claude/projects", sid)
+            res = contract_checks(s, effort, seconds)
+            lines = contract_lines(s, repo)
+            (ev / "contract-lines.jsonl").write_text("\n".join(lines) + "\n")
+            if a.save_lines:
+                Path(a.save_lines).write_text("\n".join(lines) + "\n")
+        except FileNotFoundError as e:
+            res = [("FAIL", "run", f"claude exit {code}: {e}")]
+        version = sh(["claude", "--version"], check=False).stdout.strip()
+        res.insert(0, ("INFO", "claude", f"{version} at {shutil.which('claude')}; exit {code}"))
+        ok = report(run, res)
+        if not a.keep:
+            cleanup(run)
+        say(f"evidence: {ev}")
+        return 0 if ok else 1
+
+
+def contract_self_test(a):
+    """The check must fail when a fact breaks: run it with the fake claude, once with effort
+    (all facts hold: it must pass) and once with no effort (F3 must fail)."""
+    fake = SKILL_DIR / "bin/fake"
+    results = []
+    for mode, want_ok in (("keep", True), ("drop", False)):
+        env = dict(os.environ, PATH=f"{fake}:{os.environ['PATH']}", FAKE_CLAUDE_EFFORT=mode)
+        r = subprocess.run([sys.argv[0], "contract", "--label", f"self-test-{mode}"], env=env, capture_output=True, text=True)
+        print(r.stdout, end="")
+        f3 = next((l for l in r.stdout.splitlines() if re.match(r"^\S+\s+F3\b", l)), "")
+        ok = (r.returncode == 0) == want_ok and (want_ok or f3.startswith("FAIL"))
+        results.append(ok)
+        print(f"{'PASS' if ok else 'FAIL'}  self-test  fake claude with effort {mode}: exit {r.returncode}, "
+              f"want {'0' if want_ok else '1 with F3 FAIL'}; {f3 or 'no F3 line'}", flush=True)
+    return 0 if all(results) else 1
+
+
+# ------------------------------------------------------------------------ run
+
+
+def build_cli(checkout, run):
+    out = run / "bin/solidtrace"
+    out.parent.mkdir(exist_ok=True)
+    sh(["go", "build", "-trimpath", "-o", str(out), "./cmd/solidtrace"], cwd=checkout / "cli")
+    return out
+
+
+def copy_plugin(checkout, run):
+    version = json.loads((checkout / "cli/plugin/.claude-plugin/plugin.json").read_text())["version"]
+    dest = run / "work/plugins/cache" / MARKETPLACE / "solidtrace" / version
+    shutil.copytree(checkout / "cli/plugin", dest, symlinks=True)
+    return dest, version
+
+
+def git_fixture(repo):
+    g = lambda *a: sh(["git", *a], cwd=repo)
+    repo.mkdir(parents=True)
+    g("init", "-q", "-b", "main")
+    g("config", "user.name", "Verify Fixture")
+    g("config", "user.email", "fixture@example.invalid")
+    shutil.copytree(FIXTURE / "base", repo, dirs_exist_ok=True)
+    g("add", "-A")
+    g("commit", "-q", "-m", "Add newest_first, and cheap review models for the verification run")
+    base = g("rev-parse", "HEAD").stdout.strip()
+    g("checkout", "-q", "-b", "paging")
+    shutil.copytree(FIXTURE / "head", repo, dirs_exist_ok=True)
+    g("add", "-A")
+    g("commit", "-q", "-m", "Add keyset paging\n\nStep paging-01. The spec is docs/spec.md.")
+    head = g("rev-parse", "HEAD").stdout.strip()
+    return base, head
+
+
+def cli_cases(cli, repo, base, head, env):
+    """Blocks with one bad value each, sent to the built CLI in the fixture (H3 of the audit,
+    with the effort and dropped cases of A2 and B2). Returns check lines."""
+    def block(b=base, h=head, effort="high", model="opus", version=2, dropped=None, skipped=None):
+        d = {"version": version, "run": 1, "skill": "deep-review" if skipped else "code-review", "trigger": "agent",
+             "stage": "final" if skipped else "step", "step": None if skipped else "s", "base": b, "head": h,
+             "reviewers": [{"name": "bugs-and-spec", "model": model, "effort": effort}], "verifier": None,
+             "findings": [] if skipped else [{"id": "F1", "reviewer": "bugs-and-spec", "kind": "hard", "severity": "low",
+                                               "category": "correctness", "file": "pager.py", "line": 1, "title": "t", "scenario": "s",
+                                               "events": [{"type": "found"}, {"type": "triage", "decision": "fix"}]}],
+             "confirmations": [], "dropped": {} if dropped is None else dropped}
+        if skipped:
+            d["skipped"] = skipped
+        return json.dumps(d)
+
+    def update(commit):
+        return json.dumps({"version": 2, "update": 1, "findings": [{"id": "F1", "events": [{"type": "fix", "commit": commit, "files": ["pager.py"]}]}]})
+
+    def run_case(body, cwd=repo):
+        r = subprocess.run([str(cli), "review", "block"], cwd=cwd, env=env, input=body, capture_output=True, text=True)
+        return r.returncode, (r.stderr.strip().splitlines() or [""])[0][:140]
+
+    out = []
+
+    def group(field, cases):
+        lines, ok = [], True
+        for name, body, want, cwd in cases:
+            code, err = run_case(body, cwd or repo)
+            good = (code == 0) == (want == 0)
+            ok &= good
+            lines.append(f"    {'ok ' if good else 'BAD'} {name}: exit {code}, want {'0' if want == 0 else 'not 0'}  {err}")
+        out.append(("PASS" if ok else "FAIL", field, f"{sum(l.startswith('    ok') for l in lines)} of {len(lines)} cases as the plan says"))
+        out.extend(("", "", l) for l in lines)
+
+    with tempfile.TemporaryDirectory() as norepo:
+        group("A1-cli", [
+            ("control: real full hashes", block(), 0, None),
+            ("base $B", block(b="$B"), 1, None),
+            ("base $(git rev-parse main)", block(b="$(git rev-parse main)"), 1, None),
+            ("base padded with zeros", block(b=base[:8] + "0" * 32), 1, None),
+            ("base made up (40 hex)", block(b="4299fe5b05c3d6b8d0f3e6b1e2f5a4c3b2a1d0e9"), 1, None),
+            ("base main (a branch name)", block(b="main"), 1, None),
+            ("head short (8 hex)", block(h=head[:8]), 1, None),
+            ("head empty", block(h=""), 1, None),
+            ("base not an ancestor of head", block(b=head, h=base), 1, None),
+            ("covered by a short hash", block(skipped=f"covered by {head[:8]}"), 1, None),
+            ("fix commit padded with zeros", update(base[:8] + "0" * 32), 1, None),
+            ("fix commit $C", update("$C"), 1, None),
+            ("control outside a repository", block(), 1, norepo),
+        ])
+    group("A2-cli", [
+        *[(f"effort {e}", block(effort=e), 0, None) for e in LEVELS],
+        *[(f"effort {e!r}", block(effort=e), 1, None) for e in ("default", "XHIGH", "ultra")],
+        ("model gpt", block(model="gpt"), 1, None),
+    ])
+    item = {"reviewer": "bugs-and-spec", "title": "t", "why": "no scenario"}
+    group("B2-cli", [
+        ("version 3 with a list", block(version=3, dropped=[item]), 0, None),
+        ("version 3 with counts", block(version=3, dropped={"bugs-and-spec": 1}), 1, None),
+        ("version 2 with counts", block(dropped={"bugs-and-spec": 1}), 0, None),
+        ("version 2 with a list", block(dropped=[item]), 1, None),
+        ("version 3, an item with no why", block(version=3, dropped=[{"reviewer": "bugs-and-spec", "title": "t"}]), 1, None),
+    ])
+    return out
+
+
+def copy_transcripts(run):
+    """Copies the run's Claude project folders (the fixture's and its worktrees') into the evidence."""
+    m = meta_of(run)
+    dest = run / "evidence/claude/projects"
+    dest.mkdir(parents=True, exist_ok=True)
+    for d in glob.glob(str(PROJECTS / (slug(m["cwd"]) + "*"))):
+        shutil.copytree(d, dest / Path(d).name, dirs_exist_ok=True, symlinks=True)
+
+
+def cmd_run(a):
+    checkout = Path(a.checkout or sh(["git", "rev-parse", "--show-toplevel"]).stdout.strip()).resolve()
+    if not (checkout / "cli/plugin/.claude-plugin/plugin.json").exists():
+        die(f"{checkout} has no cli/plugin: give --checkout with a SolidTrace checkout")
+    model, effort = a.lead.split()
+    with Lock():
+        run = new_run("run", a.label)
+        ev = run / "evidence"
+        say(f"run {run}")
+        before = usage_now()
+        head_of = sh(["git", "rev-parse", "HEAD"], cwd=checkout).stdout.strip()
+        dirty = sh(["git", "status", "--porcelain", "--", "cli"], cwd=checkout).stdout.strip()
+        say(f"build the CLI of {checkout} at {head_of[:12]}{' (cli/ has changes)' if dirty else ''}")
+        cli = build_cli(checkout, run)
+        plugin_dir, version = copy_plugin(checkout, run)
+        repo = run / "work/fixture"
+        base, head = git_fixture(repo)
+        conf = run / "work/solidtrace-config"
+        conf.mkdir()
+        tmp = run / "work/tmp"  # open-pr's mktemp -d folder lands here, not in /tmp
+        tmp.mkdir()
+        env = child_env({"PATH": f"{cli.parent}:{os.environ['PATH']}", "SOLIDTRACE_CONFIG_DIR": str(conf), "TMPDIR": str(tmp)})
+        sid = str(uuid.uuid4())
+        set_meta(run, session=sid, cwd=str(repo), checkout=str(checkout), checkout_head=head_of, cli_dirty=bool(dirty),
+                 plugin_version=version, plugin_dir=str(plugin_dir), base=base, head=head, scenario=a.scenario,
+                 lead=a.lead, usage_before=before)
+        say("send the bad-value blocks to the CLI (A1, A2 and B2 cases)")
+        (ev / "cli-cases.json").write_text(json.dumps(cli_cases(cli, repo, base, head, env)))
+        prompt = (FIXTURE / "prompts" / f"{a.scenario}.md").read_text()
+        (ev / "prompt.md").write_text(prompt)
+        inst = installed_plugin()
+        settings = {"enabledPlugins": {inst[3]: False}} if inst else {}
+        args = ["--session-id", sid, "--model", model, "--effort", effort, "--permission-mode", "bypassPermissions",
+                "--strict-mcp-config", "--plugin-dir", str(plugin_dir), "--settings", json.dumps(settings),
+                "--append-system-prompt", RULES, "--output-format", "stream-json", "--verbose",
+                # A wake-up or a cron keeps a -p session open after its work ends; no one answers.
+                "--disallowed-tools", "ScheduleWakeup,CronCreate,RemoteTrigger,PushNotification,AskUserQuestion"]
+        if a.budget:
+            args += ["--max-budget-usd", str(a.budget)]
+        say(f"claude -p {a.scenario} as {a.lead}, session {sid}, plugin copy {version}; "
+            f"progress: tail -f {ev / 'claude-stream.jsonl'}")
+        t0 = time.time()
+        code = run_claude(run, repo, prompt, args, env, a.timeout * 60, ev / "claude-stream.jsonl")
+        set_meta(run, claude_exit=code, claude_seconds=round(time.time() - t0, 1), usage_after=usage_now())
+        say(f"claude ended: exit {code} after {time.time() - t0:.0f} s")
+        copy_transcripts(run)
+        for d in tmp.glob("tmp.*"):  # the skills' own folders: record.json, notes.json, body.md
+            if d.is_dir():
+                shutil.copytree(d, ev / "skill-files" / d.name, symlinks=True)
+        sh(["git", "bundle", "create", "-q", str(ev / "fixture.bundle"), "--all"], cwd=repo, check=False)
+        ok = check(run)
+        if not a.keep:
+            cleanup(run)
+        say(f"evidence: {ev}")
+        return 0 if ok else 1
+
+
+# --------------------------------------------------------------------- checks
+
+
+class Git:
+    """The fixture's commits, from the bundle in the evidence."""
+
+    def __init__(self, bundle):
+        self.dir = tempfile.mkdtemp(prefix="verify-review-git-")
+        sh(["git", "init", "-q", "--bare", self.dir])
+        sh(["git", "fetch", "-q", str(bundle), "+refs/*:refs/*"], cwd=self.dir, check=False)
+
+    def commit(self, v):
+        return isinstance(v, str) and HEX.match(v) and sh(["git", "cat-file", "-e", f"{v}^{{commit}}"], cwd=self.dir, check=False).returncode == 0
+
+    def ancestor(self, a, b):
+        return sh(["git", "merge-base", "--is-ancestor", a, b], cwd=self.dir, check=False).returncode == 0
+
+    def close(self):
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+
+def parse_calls(s):
+    """Each solidtrace review block or fixed call of the session, in each transcript."""
+    calls = []
+    for writer, lines in s.transcripts():
+        for u in tool_uses(lines):
+            cmd = (u["input"] or {}).get("command", "") if u["name"] == "Bash" else ""
+            m = BLOCK_CALL.search(cmd)
+            if not m:
+                continue
+            res = u["result"] or ""
+            code = 0
+            if u.get("is_error"):
+                e = re.search(r"Exit code (\d+)", res)
+                code = int(e.group(1)) if e else 1
+            blocks = []
+            if code == 0:
+                bodies = FENCE.findall(res)
+                if not bodies:  # a long output is cut: the heredoc keeps the block
+                    bodies = re.findall(r"<<-?\s*'?EOF'?\n(.*?)\nEOF", cmd, re.S)
+                for body in bodies:
+                    try:
+                        blocks.append(json.loads(body))
+                    except ValueError:
+                        pass
+            refusals = [l.strip() for l in res.splitlines() if re.search(r"solidtrace review (block|fixed):", l)]
+            calls.append({"writer": writer, "verb": m.group(1), "code": code, "refusals": refusals, "blocks": blocks,
+                          "time": u.get("result_time") or u["time"], "cmd": cmd})
+    return calls
+
+
+def agent_calls(lines):
+    out = []
+    for u in tool_uses(lines):
+        if u["name"] in ("Agent", "Task"):
+            out.append({**u, "agent": (u.get("tur") or {}).get("agentId")})
+    return out
+
+
+def find_subagent(calls, name, start, end):
+    """The Agent call of a reviewer or verifier between start and end: the prompt's "the
+    section for `<name>`" (reviewers.md), else the name in the description, else for the
+    verifier "verifier" in the prompt, and for adversary-<n> the n-th "Break this change"."""
+    window = [c for c in calls if (start is None or ts(c["time"]) > start) and ts(c["time"]) <= end]
+    word = re.compile(r"(?<![\w-])" + re.escape(name) + r"(?![\w-])", re.I)
+    pat = re.compile(r"section for (the )?[`\"']?" + re.escape(name) + r"(?![\w-])", re.I)
+    hits = [c for c in window if pat.search(c["input"].get("prompt", ""))] or \
+           [c for c in window if word.search(c["input"].get("description", ""))]
+    if not hits and name == "verifier":
+        hits = [c for c in window if "verifier" in c["input"].get("prompt", "").lower()]
+    if not hits and re.match(r"adversary-\d+$", name):
+        adv = [c for c in window if "break this change" in c["input"].get("prompt", "").lower()]
+        i = int(name.split("-")[1]) - 1
+        hits = [adv[i]] if i < len(adv) else []
+    return hits[-1] if hits else None
+
+
+def expected_roles(lead):
+    """What each role must run at in the fixture: its line of review.toml, with the rules of
+    the plan. inherit is the lead's alias and effort (T5); an alias with no effort is high
+    (T5); bugs-and-spec has no line, so its default inherit xhigh applies (D4)."""
+    import tomllib
+    models = tomllib.loads((FIXTURE / "base/.solidtrace/review.toml").read_text()).get("models", {})
+    alias, effort = lead.split()
+
+    def resolve(v):
+        parts = v.split()
+        a = alias if parts[0] == "inherit" else parts[0]
+        e = parts[1] if len(parts) > 1 else (effort if parts[0] == "inherit" else "high")
+        return a, e
+
+    out = {"bugs-and-spec": resolve(models.get("bugs-and-spec", "inherit xhigh"))}
+    for role, v in models.items():
+        if isinstance(v, list):
+            for i, x in enumerate(v):
+                out[f"adversary-{i + 1}"] = resolve(x)
+        else:
+            out[role] = resolve(v)
+    return out
+
+
+def span_cost(s, writer, end_time, prev_block_time):
+    """The B4 span of a block, as this check reads the plan: it starts at the latest of a
+    review start (a Skill call or a typed command of a review skill), a 'Base directory for
+    this skill:' line of a solidtrace skill, and the writer's accepted block before it, in the
+    block's transcript; it ends at the result line of the block's call. Tokens: the assistant
+    lines of that transcript with start <= timestamp <= end, and every line of each subagent
+    transcript whose first line is in the span, each message.id once."""
+    lines = s.lines_of(writer)
+    end = ts(end_time)
+    starts = [ts(t) for t, p in skill_lines(lines) if "/solidtrace/" in p and ts(t) <= end]
+    for u in tool_uses(lines):
+        if u["name"] == "Skill" and REVIEW_SKILL.search(u["input"].get("skill", "")) and ts(u["time"]) <= end:
+            starts.append(ts(u["time"]))
+    for l in lines:
+        if l.get("type") == "user":
+            t = " ".join(text_of(b) for b in content(l))
+            m = re.search(r"<command-name>/?([^<]+)</command-name>", t)
+            if m and REVIEW_SKILL.search(m.group(1)) and ts(l.get("timestamp")) <= end:
+                starts.append(ts(l.get("timestamp")))
+    if prev_block_time and ts(prev_block_time) <= end:
+        starts.append(ts(prev_block_time))
+    if not starts:
+        return None
+    start = max(starts)
+    seen = set()
+    in_span = [l for l in lines if l.get("timestamp") and start <= ts(l["timestamp"]) <= end]
+    tot = usage_sum(in_span, seen)
+    for aid, sub in s.subs.items():
+        if aid == writer or not sub:
+            continue
+        first = next((l.get("timestamp") for l in sub if l.get("timestamp")), None)
+        if first and start <= ts(first) <= end:
+            for i, v in enumerate(usage_sum(sub, seen)):
+                tot[i] += v
+    return {"seconds": round(end - start, 3), "input_tokens": tot[0], "output_tokens": tot[1],
+            "cache_read_tokens": tot[2], "cache_creation_tokens": tot[3]}
+
+
+def check(run):
+    """All the checks of a run, from its evidence. Writes results.txt; True when none fails."""
+    m = meta_of(run)
+    ev = run / "evidence"
+    res = []
+    cli = run / "bin/solidtrace"
+    res.append(("INFO", "checkout", f"{m.get('checkout')} at {m.get('checkout_head', '')[:12]}"
+                f"{' (cli/ has changes)' if m.get('cli_dirty') else ''}; scenario {m.get('scenario')}, lead {m.get('lead')}"))
+    res += [tuple(x) for x in json.loads((ev / "cli-cases.json").read_text())] if (ev / "cli-cases.json").exists() else []
+    # The run itself.
+    result = None
+    stream = ev / "claude-stream.jsonl"
+    if stream.exists():
+        for l in read_jsonl(stream):
+            if l.get("type") == "result":
+                result = l
+    if not result or result.get("is_error") or m.get("claude_exit") not in (0, None):
+        res.append(("FAIL", "run", f"claude exit {m.get('claude_exit')}, result {json.dumps({k: (result or {}).get(k) for k in ('subtype', 'is_error', 'terminal_reason', 'num_turns')})}"))
+    else:
+        res.append(("PASS", "run", f"claude ended {result.get('subtype')} in {m.get('claude_seconds')} s, {result.get('num_turns')} turns"))
+    try:
+        s = Session(ev / "claude/projects", m["session"])
+    except (FileNotFoundError, KeyError) as e:
+        res.append(("FAIL", "transcripts", str(e)))
+        return report(run, res)
+    # T6 precondition: each solidtrace skill came from the plugin copy.
+    copy = m.get("plugin_dir", "")
+    lines6 = [p for _, lines in s.transcripts() for _, p in skill_lines(lines) if "solidtrace" in p]
+    off = [p for p in lines6 if not p.startswith(copy)]
+    res.append(("FAIL" if off or not lines6 else "PASS", "copy",
+                f"skill lines not from the copy: {off[:3]}" if off else (f"{len(lines6)} solidtrace skill lines, each under {copy}" if lines6 else "no solidtrace skill line")))
+    git = Git(ev / "fixture.bundle")
+    try:
+        calls = parse_calls(s)
+        res += check_a1(calls, git, m)
+        res += check_a2(s, calls, m.get("lead") or "sonnet medium")
+        res += check_b2_blocks(calls)
+        res += check_record(run, s, calls, cli)
+        res += token_report(s, m)
+    finally:
+        git.close()
+    return report(run, res)
+
+
+def check_a1(calls, git, m):
+    out = []
+    for c in calls:
+        kinds = ", ".join(("run " + str(b["run"])) if "run" in b else ("update " + str(b.get("update"))) for b in c["blocks"])
+        out.append(("INFO", "A1", f"{c['verb']} call by {'subagent ' + c['writer'] if c['writer'] else 'the lead'}: exit {c['code']}"
+                    + (f", blocks: {kinds}" if kinds else "") + (f", refused: {' | '.join(c['refusals'])[:300]}" if c["refusals"] else "")))
+    accepted = [(c, b) for c in calls if c["code"] == 0 for b in c["blocks"]]
+    if not accepted:
+        return out + [("FAIL", "A1", "no accepted block in the session")]
+    bad = []
+    for c, b in accepted:
+        if "run" in b:
+            for k in ("base", "head"):
+                if not git.commit(b.get(k)):
+                    bad.append(f"run {b['run']} {k} {b.get(k)!r} is not the full hash of a fixture commit")
+            if git.commit(b.get("base")) and git.commit(b.get("head")) and not git.ancestor(b["base"], b["head"]):
+                bad.append(f"run {b['run']}: base is not an ancestor of head")
+            sk = b.get("skipped") or ""
+            if sk.startswith("covered by ") and not git.commit(sk[len("covered by "):]):
+                bad.append(f"run {b['run']}: {sk!r} is not a full hash")
+        for f in b.get("findings", []):
+            for e in f.get("events", []):
+                if e.get("type") == "fix" and not git.commit(e.get("commit")):
+                    bad.append(f"{f.get('id')} fix commit {e.get('commit')!r} is not a full hash of a fixture commit")
+    fixed = [c for c in calls if c["verb"] == "fixed" and c["code"] == 0]
+    if m.get("scenario") in ("code-review", "open-pr") and not fixed:
+        bad.append("no review fixed call that passed: the run did not fix and record a finding")
+    out.append(("FAIL" if bad else "PASS", "A1", "; ".join(bad) if bad else
+                f"{len(accepted)} accepted blocks: each base, head and fix commit is the full hash of a fixture commit, and each base is an ancestor of its head"))
+    return out
+
+
+def check_a2(s, calls, lead):
+    out, bad, seen, toml_bad = [], [], 0, []
+    want = expected_roles(lead)
+    prev = {}
+    for c in calls:
+        if c["code"] != 0:
+            continue
+        lines = s.lines_of(c["writer"])
+        agents = agent_calls(lines)
+        end = ts(c["time"])
+        start = prev.get(c["writer"])
+        for b in c["blocks"]:
+            if "run" not in b:
+                continue
+            roles = [(r.get("name"), r) for r in b.get("reviewers", [])]
+            if b.get("verifier"):
+                roles.append(("verifier", b["verifier"]))
+            for name, r in roles:
+                seen += 1
+                eff, model = r.get("effort"), r.get("model")
+                if eff not in LEVELS:
+                    bad.append(f"run {b['run']} {name}: effort {eff!r} is not one of the levels")
+                if model not in ALIASES:
+                    bad.append(f"run {b['run']} {name}: model {model!r} is not an alias")
+                if name == "bugs-and-spec" and eff != "xhigh":
+                    bad.append(f"run {b['run']} bugs-and-spec ran at {eff!r}, not xhigh (D4)")
+                if name in want and (model, eff) != want[name]:
+                    toml_bad.append(f"run {b['run']} {name}: block {model} {eff}, review.toml gives {' '.join(want[name])}")
+                call = find_subagent(agents, name, start, end)
+                if not call or call["agent"] not in s.subs:
+                    out.append(("N/A", "A2", f"run {b['run']} {name}: no subagent transcript found for it"))
+                    continue
+                sub = assistant_lines(s.subs[call["agent"]])
+                efforts = sorted({l.get("effort") for l in sub}, key=str)
+                models = sorted({l.get("requestedModel") for l in sub}, key=str)
+                if efforts != [eff]:
+                    bad.append(f"run {b['run']} {name}: block effort {eff!r}, its transcript {efforts} (Agent call passed {call['input'].get('effort')!r})")
+                if not models or not all(isinstance(x, str) and model in x for x in models):
+                    bad.append(f"run {b['run']} {name}: block model {model!r}, its transcript requestedModel {models}")
+                out.append(("INFO", "A2", f"run {b['run']} {name}: block {model} {eff}; agent {call['agent']} ran {models} {efforts}"))
+        prev[c["writer"]] = end
+    if not seen:
+        bad.append("no reviewer in any run block")
+    out.append(("FAIL" if bad else "PASS", "A2", "; ".join(bad) if bad else f"{seen} reviewers and verifiers: each effort is a level and equals its transcript, each model agrees, bugs-and-spec at xhigh"))
+    out.append(("FAIL" if toml_bad or not seen else "PASS", "A2-toml", "; ".join(toml_bad) if toml_bad else
+                f"each role ran at its line of the fixture's review.toml, with inherit = the lead ({lead})"))
+    return out
+
+
+def dropped_ok(d):
+    return isinstance(d, list) and all(isinstance(x, dict) and set(x) == {"reviewer", "title", "why"}
+                                       and all(isinstance(x[k], str) and x[k] for k in x) for x in d)
+
+
+def check_b2_blocks(calls):
+    bad, n = [], 0
+    for c in calls:
+        for b in c["blocks"] if c["code"] == 0 else []:
+            if "run" not in b:
+                continue
+            n += 1
+            if b.get("version") != 3:
+                bad.append(f"run {b['run']} is version {b.get('version')}")
+            if not dropped_ok(b.get("dropped")):
+                bad.append(f"run {b['run']} dropped is {json.dumps(b.get('dropped'))[:80]}")
+    return [("FAIL" if bad or not n else "PASS", "B2", "; ".join(bad) if bad else
+             (f"{n} run blocks: version 3, dropped is a list of {{reviewer, title, why}}" if n else "no run block"))]
+
+
+def check_record(run, s, calls, cli):
+    ev = run / "evidence"
+    m = meta_of(run)
+    env = child_env({"CLAUDE_CONFIG_DIR": str(ev / "claude"), "SOLIDTRACE_CONFIG_DIR": str(run / "work/solidtrace-config")})
+    out = []
+    d = subprocess.run([str(cli), "review", "digest", "--session", m["session"]], env=env, capture_output=True, text=True)
+    (ev / "digest.json").write_text(d.stdout)
+    if d.returncode != 0:
+        return [("FAIL", f, f"review digest exit {d.returncode}: {d.stderr.strip()[:200]}") for f in ("B1", "B4")]
+    r = subprocess.run([str(cli), "review", "record", "--digest", str(ev / "digest.json")], env=env, capture_output=True, text=True)
+    (ev / "record0.json").write_text(r.stdout)
+    (ev / "record0.stderr").write_text(r.stderr)
+    if r.returncode != 0:
+        return [("FAIL", f, f"review record exit {r.returncode}: {r.stderr.strip()[:200]}") for f in ("B1", "B4")]
+    rec = json.loads(r.stdout)
+    blocks, prev_of, last = {}, {}, {}
+    for c in calls:
+        if c["code"] != 0:
+            continue
+        for b in c["blocks"]:
+            # B4: a span starts no earlier than the writer's block before it, also when the
+            # two blocks came from one call (then the later span is empty).
+            if "run" in b:
+                blocks[(c["writer"], b["run"])] = (b, c)
+                prev_of[(c["writer"], b["run"])] = last.get(c["writer"])
+            last[c["writer"]] = c["time"]
+    runs = [rv for rv in rec.get("reviews", []) if rv.get("block_run") is not None]
+    b1, b2, b4 = [], [], []
+    total_runs = [0, 0, 0, 0]
+    for rv in runs:
+        key = (rv.get("writer") or "", rv["block_run"])
+        b, c = blocks.get(key, (None, None))
+        name = f"record run {rv['run']} (block run {rv['block_run']})"
+        if not b:
+            b1.append(f"{name}: no accepted block of writer {key[0] or 'lead'} with this run")
+            continue
+        for k in ("base", "head"):
+            want = b.get(k) if HEX.match(str(b.get(k))) else None
+            if k not in rv:
+                b1.append(f"{name}: no {k}")
+            elif rv[k] != want:
+                b1.append(f"{name}: {k} {rv[k]!r}, block {b.get(k)!r}")
+        if rv.get("plugin") != m.get("plugin_version"):
+            b1.append(f"{name}: plugin {rv.get('plugin', '(none)')!r}, the copy is {m.get('plugin_version')!r}")
+        if "dropped" not in rv:
+            b2.append(f"{name}: no dropped")
+        elif rv["dropped"] != b.get("dropped") or not dropped_ok(rv["dropped"]):
+            b2.append(f"{name}: dropped {json.dumps(rv['dropped'])[:80]}, block {json.dumps(b.get('dropped'))[:80]}")
+        mine = span_cost(s, c["writer"], c["time"], prev_of[key])
+        cost = rv.get("cost")
+        if not isinstance(cost, dict):
+            b4.append(f"{name}: cost {cost!r}; this check's span gives {mine}")
+        else:
+            keys = ("input_tokens", "output_tokens", "cache_read_tokens", "cache_creation_tokens")
+            diff = {k: (cost.get(k), (mine or {}).get(k)) for k in keys if cost.get(k) != (mine or {}).get(k)}
+            if diff:
+                b4.append(f"{name}: tokens differ (record, check): {diff}")
+            if mine and abs((cost.get("seconds") or 0) - mine["seconds"]) > 1:
+                b4.append(f"{name}: seconds {cost.get('seconds')}, check {mine['seconds']}")
+            for i, k in enumerate(keys):
+                total_runs[i] += cost.get(k) or 0
+    whole = usage_sum([l for _, lines in s.transcripts() for l in lines])
+    if any(t > w for t, w in zip(total_runs, whole)):
+        b4.append(f"the runs' tokens {total_runs} are more than the session's {whole}")
+    if not runs:
+        b1.append("the record has no run from a block")
+    out.append(("FAIL" if b1 else "PASS", "B1", "; ".join(b1) if b1 else f"{len(runs)} block runs: base and head as their blocks, plugin {m.get('plugin_version')}"))
+    out.append(("FAIL" if b2 or not runs else "PASS", "B2-record", "; ".join(b2) if b2 else f"{len(runs)} block runs copy their dropped list"))
+    out.append(("FAIL" if b4 or not runs else "PASS", "B4", "; ".join(b4) if b4 else f"{len(runs)} block runs: cost equals this check's span sum; all runs {total_runs} <= session {whole}"))
+    out += check_b3(run, s, cli, env, m)
+    return out
+
+
+def check_b3(run, s, cli, env, m):
+    ev = run / "evidence"
+    out = []
+    # The CLI's flag, on this run's digest.
+    cases, ok = [], True
+    for val, want in (("sonnet medium", 0), ("sonnet", 1), ("gpt high", 1), (None, 0)):
+        args = [str(cli), "review", "record", "--digest", str(ev / "digest.json")] + (["--notes-by", val] if val else [])
+        r = subprocess.run(args, env=env, capture_output=True, text=True)
+        good = (r.returncode == 0) == (want == 0)
+        if good and r.returncode == 0:
+            nb = json.loads(r.stdout).get("notes_by", "absent")
+            good = nb is None if val is None else (isinstance(nb, dict) and nb.get("model") == "sonnet" and nb.get("effort") == "medium")
+            detail = f"notes_by {json.dumps(nb)[:80]}"
+        else:
+            detail = (r.stderr.strip().splitlines() or [""])[0][:120]
+        ok &= good
+        cases.append(f"    {'ok ' if good else 'BAD'} --notes-by {val!r}: exit {r.returncode}, want {'0' if want == 0 else 'not 0'}  {detail}")
+    out.append(("PASS" if ok else "FAIL", "B3-cli", f"{sum(c.startswith('    ok') for c in cases)} of {len(cases)} cases as the plan says"))
+    out += [("", "", c) for c in cases]
+    # The record that open-pr wrote with review final.
+    finals = sorted(glob.glob(str(ev / "claude/projects/*" / m["session"] / "solidtrace/review-records/*.json")))
+    if m.get("scenario") != "open-pr":
+        out.append(("N/A", "B3", f"open-pr did not run (scenario {m.get('scenario')})"))
+        return out
+    if not finals:
+        out.append(("FAIL", "B3", "open-pr wrote no record with review final"))
+        return out
+    rec = json.loads(Path(finals[-1]).read_text())
+    shutil.copy(finals[-1], ev / "record-final.json")
+    nb = rec.get("notes_by", "(none)")
+    bad = []
+    if not isinstance(nb, dict):
+        bad.append(f"notes_by is {nb!r}")
+    else:
+        if nb.get("model") not in ALIASES or nb.get("effort") not in LEVELS:
+            bad.append(f"notes_by {nb}")
+        want = expected_roles(m.get("lead") or "sonnet medium").get("record")
+        if want and (nb.get("model"), nb.get("effort")) != want:
+            bad.append(f"notes_by {nb.get('model')} {nb.get('effort')}, review.toml gives record = {' '.join(want)}")
+        if nb.get("plugin") != m.get("plugin_version"):
+            bad.append(f"notes_by.plugin {nb.get('plugin')!r}, the copy is {m.get('plugin_version')!r}")
+        writer = [c for c in agent_calls(s.lines) if c["input"].get("subagent_type") == "solidtrace:record-writer"]
+        if writer and writer[-1]["agent"] in s.subs:
+            sub = assistant_lines(s.subs[writer[-1]["agent"]])
+            efforts = sorted({l.get("effort") for l in sub}, key=str)
+            models = sorted({l.get("requestedModel") for l in sub}, key=str)
+            if efforts != [nb.get("effort")] or not all(nb.get("model", "?") in str(x) for x in models):
+                bad.append(f"notes_by {nb.get('model')} {nb.get('effort')}, the record-writer ran {models} {efforts}")
+        else:
+            bad.append("no record-writer subagent transcript")
+    out.append(("FAIL" if bad else "PASS", "B3", "; ".join(bad) if bad else f"notes_by {nb}, as the record-writer ran"))
+    return out
+
+
+def token_report(s, m):
+    by_model, seen = {}, set()
+    for _, lines in s.transcripts():
+        for l in assistant_lines(lines):
+            mid = (l.get("message") or {}).get("id")
+            if mid in seen:
+                continue
+            seen.add(mid)
+            u = (l.get("message") or {}).get("usage") or {}
+            t = by_model.setdefault(l.get("requestedModel") or (l.get("message") or {}).get("model"), [0, 0, 0, 0])
+            for i, k in enumerate(("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")):
+                t[i] += u.get(k) or 0
+    out = [("INFO", "tokens", f"{mdl}: input {t[0]:,}, output {t[1]:,}, cache read {t[2]:,}, cache write {t[3]:,}") for mdl, t in sorted(by_model.items(), key=str)]
+    out.append(("INFO", "usage", f"before: {usage_line(m.get('usage_before'))}; after: {usage_line(m.get('usage_after'))}"))
+    return out
+
+
+def report(run, res):
+    lines = [f"{st:<5} {field:<10} {detail}" if st else detail for st, field, detail in res]
+    text = "\n".join(lines)
+    print(text, flush=True)
+    (run / "evidence/results.txt").write_text(text + "\n")
+    ok = not any(st == "FAIL" for st, _, _ in res)
+    set_meta(run, result="pass" if ok else "fail", fails=sorted({f for st, f, _ in res if st == "FAIL"}))
+    return ok
+
+
+# -------------------------------------------------------------- housekeeping
+
+
+def cleanup(run):
+    """Stops the run's own claude session and deletes its work files and its Claude project
+    folders. Never the evidence."""
+    m = meta_of(run)
+    pidf = run / "claude.pid"
+    if pidf.exists():
+        stop_group(int(pidf.read_text()))
+        pidf.unlink(missing_ok=True)
+    if m.get("cwd"):
+        prefix = slug(m["cwd"])
+        for d in glob.glob(str(PROJECTS / (prefix + "*"))) + glob.glob(f"/tmp/claude-{os.getuid()}/{prefix}*"):
+            shutil.rmtree(d, ignore_errors=True)
+    shutil.rmtree(run / "work", ignore_errors=True)
+    set_meta(run, cleaned=True)
+
+
+def resolve_run(arg):
+    p = Path(arg)
+    if not p.is_absolute() and not p.exists():
+        p = RUNS / arg
+    if not (p / "meta.json").exists():
+        die(f"{arg} is not a run dir (verify-review list)")
+    return p
+
+
+def cmd_check(a):
+    return 0 if check(resolve_run(a.run)) else 1
+
+
+def cmd_cleanup(a):
+    run = resolve_run(a.run)
+    cleanup(run)
+    say(f"cleaned {run}; evidence kept in {run / 'evidence'}")
+    return 0
+
+
+def cmd_list(a):
+    for run in sorted(RUNS.glob("*")):
+        m = meta_of(run)
+        pid = (run / "claude.pid").read_text() if (run / "claude.pid").exists() else None
+        state = "running" if pid and alive(int(pid)) else ("cleaned" if m.get("cleaned") else "work kept")
+        print(f"{run.name}  {state:<9}  {m.get('scenario') or m.get('kind')}  label={m.get('label')}  "
+              f"result={m.get('result')}  fails={','.join(m.get('fails', []))}")
+    return 0
+
+
+def cmd_prune(a):
+    cutoff = time.time() - a.days * 86400
+    for run in RUNS.glob("*"):
+        pid = (run / "claude.pid").read_text() if (run / "claude.pid").exists() else None
+        if pid and alive(int(pid)):
+            continue
+        if run.stat().st_mtime < cutoff:
+            cleanup(run)
+            shutil.rmtree(run, ignore_errors=True)
+            say(f"deleted {run.name}")
+    return 0
+
+
+def cmd_doctor(a):
+    res = []
+    claude = shutil.which("claude")
+    v = sh(["claude", "--version"], check=False).stdout.strip() if claude else ""
+    res.append(("ok" if claude else "FAIL", "claude", f"{v} at {claude}" if claude else "not on the PATH"))
+    res.append(("ok" if shutil.which("go") else "FAIL", "go", sh(["go", "version"], check=False).stdout.strip() if shutil.which("go") else "not on the PATH"))
+    checkout = Path(a.checkout or sh(["git", "rev-parse", "--show-toplevel"], check=False).stdout.strip() or ".")
+    pj = checkout / "cli/plugin/.claude-plugin/plugin.json"
+    res.append(("ok" if pj.exists() else "FAIL", "checkout", f"{checkout}: plugin {json.loads(pj.read_text())['version']}" if pj.exists() else f"{checkout} has no cli/plugin"))
+    inst = installed_plugin()
+    res.append(("ok" if inst and inst[2] else "warn", "installed", f"{inst[3]} {inst[0]} {'on' if inst[2] else 'off'}: run turns it off for its session only; contract needs it on for F4"
+                if inst else "no solidtrace plugin installed: contract gives N/A for F4"))
+    STATE.mkdir(parents=True, exist_ok=True)
+    with open(LOCK, "w") as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(f, fcntl.LOCK_UN)
+            res.append(("ok", "lock", "no headless run of this skill now"))
+        except BlockingIOError:
+            res.append(("FAIL", "lock", "a headless run holds the lock: wait for it"))
+    left = [r.name for r in RUNS.glob("*") if (r / "work").exists() and not ((r / "claude.pid").exists() and alive(int((r / "claude.pid").read_text())))]
+    res.append(("warn" if left else "ok", "leftovers", f"runs with work files: {left} (verify-review cleanup --run <id>)" if left else "none"))
+    free = shutil.disk_usage(HOME).free >> 30
+    res.append(("ok" if free >= 3 else "FAIL", "disk", f"{free} GB free"))
+    res.append(("ok" if usage_now() else "warn", "usage", usage_line(usage_now())))
+    for st, k, d in res:
+        print(f"{st:<5} {k:<10} {d}")
+    return 1 if any(st == "FAIL" for st, _, _ in res) else 0
+
+
+def main():
+    p = argparse.ArgumentParser(prog="verify-review", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest="cmd", required=True)
+    d = sub.add_parser("doctor")
+    d.add_argument("--checkout")
+    c = sub.add_parser("contract")
+    c.add_argument("--keep", action="store_true")
+    c.add_argument("--lead", default="sonnet xhigh")
+    c.add_argument("--save-lines")
+    c.add_argument("--self-test", action="store_true")
+    c.add_argument("--label")
+    r = sub.add_parser("run")
+    r.add_argument("--checkout")
+    r.add_argument("--scenario", choices=["code-review", "deep-review", "open-pr"], default="open-pr")
+    r.add_argument("--lead", default="sonnet medium")
+    r.add_argument("--label")
+    r.add_argument("--keep", action="store_true")
+    r.add_argument("--timeout", type=int, default=45, help="minutes")
+    r.add_argument("--budget", type=float, default=25.0, help="--max-budget-usd of the claude run (0: none)")
+    k = sub.add_parser("check")
+    k.add_argument("--run", required=True)
+    cl = sub.add_parser("cleanup")
+    cl.add_argument("--run", required=True)
+    sub.add_parser("list")
+    pr = sub.add_parser("prune")
+    pr.add_argument("--days", type=int, default=KEEP_DAYS)
+    a = p.parse_args()
+    return {"doctor": cmd_doctor, "contract": cmd_contract, "run": cmd_run, "check": cmd_check,
+            "cleanup": cmd_cleanup, "list": cmd_list, "prune": cmd_prune}[a.cmd](a)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
