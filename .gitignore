@@ -44,3 +44,4 @@ local/*
 
 # Private tracker: its own repository, cloned here (see docs/agents/issue-tracker.md)
 /.scratch/
+__pycache__/
