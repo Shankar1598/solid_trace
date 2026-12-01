@@ -48,6 +48,11 @@ main() {
   curl -fsSIL -o /dev/null "https://raw.githubusercontent.com/$REPOSITORY/$VERSION/.claude-plugin/marketplace.json" \
     || fail "$VERSION has no .claude-plugin/marketplace.json, so this script cannot add its plugin: use a newer release"
   RELEASE_URL="https://github.com/$REPOSITORY/releases/download/$VERSION"
+  # The release workflow publishes the CLI some minutes after the tag. Stop
+  # before the plugin moves, so that the plugin and the CLI stay at one
+  # release.
+  curl -fsSIL -o /dev/null "$RELEASE_URL/install.sh" \
+    || fail "$VERSION has no published install.sh yet. Try again when its release is published"
   info "SolidTrace $VERSION (now: $("$ST" version 2>/dev/null || echo "no solidtrace in $BIN_DIR"))"
 
   # The marketplace is the file .claude-plugin/marketplace.json of the
@@ -58,6 +63,7 @@ main() {
   # the plugin keeps no data. When the add at the new tag fails, the script
   # adds the old marketplace and the plugin again: with no plugin, no hook
   # starts solidtrace, so auto-update cannot repair the machine.
+  old=""
   if marketplace_at_tag; then
     info "The SolidTrace marketplace is at $VERSION already"
   else
@@ -67,11 +73,16 @@ main() {
       claude plugin marketplace remove "$MARKETPLACE" </dev/null || fail "could not remove the $MARKETPLACE marketplace"
     fi
     info "Adding the SolidTrace marketplace at $VERSION"
-    add_marketplace "$REPOSITORY#$VERSION" || restore_marketplace "$old"
+    add_marketplace "$REPOSITORY#$VERSION" \
+      || restore_marketplace "$old" "could not add the $MARKETPLACE marketplace at $VERSION"
   fi
 
   info "Installing the solidtrace plugin"
-  install_plugin "solidtrace@$MARKETPLACE"
+  if ! install_plugin "solidtrace@$MARKETPLACE"; then
+    [ -n "$old" ] || fail "could not install solidtrace@$MARKETPLACE"
+    claude plugin marketplace remove "$MARKETPLACE" </dev/null || true
+    restore_marketplace "$old" "could not install solidtrace@$MARKETPLACE at $VERSION"
+  fi
 
   # The CLI comes after the marketplace and the plugin. When they fail, the
   # script stops with the old CLI, so auto-update sees an older solidtrace
@@ -149,19 +160,20 @@ add_marketplace() {
   done
 }
 
-# restore_marketplace OLD runs after the add at VERSION failed. It adds the
-# marketplace OLD (a line of marketplace_object, or empty when there was
-# none) again, installs the plugin from it, and stops the script.
+# restore_marketplace OLD WHY runs after the move to VERSION failed for the
+# reason WHY. It adds the marketplace OLD (a line of marketplace_object, or
+# empty when there was none) again, installs the plugin from it, and stops
+# the script.
 restore_marketplace() {
   repo="$(printf '%s\n' "$1" | field repo)"
-  [ -n "$repo" ] || fail "could not add the $MARKETPLACE marketplace at $VERSION. Run this script again."
+  [ -n "$repo" ] || fail "$2. Run this script again."
   ref="$(printf '%s\n' "$1" | field ref)"
   from="$repo${ref:+#$ref}"
   info "Adding the SolidTrace marketplace again from $from"
   if add_marketplace "$from" && claude plugin install "solidtrace@$MARKETPLACE" </dev/null; then
-    fail "could not add the $MARKETPLACE marketplace at $VERSION. The marketplace and the solidtrace plugin are again from $from. Run this script again later."
+    fail "$2. The marketplace and the solidtrace plugin are again from $from. Run this script again later."
   fi
-  fail "could not add the $MARKETPLACE marketplace at $VERSION, and could not add it again from $from. The solidtrace plugin is not installed. Run this script again."
+  fail "$2, and could not add the marketplace again from $from. The solidtrace plugin is not installed. Run this script again."
 }
 
 # marketplace_at_tag is true when the marketplace MARKETPLACE is REPOSITORY
@@ -177,12 +189,12 @@ plugin_installed() {
 }
 
 # install_plugin NAME installs the plugin NAME, or updates it to the
-# marketplace's version.
+# marketplace's version. It fails when claude fails.
 install_plugin() {
   if plugin_installed "$1"; then
-    claude plugin update "$1" </dev/null || fail "could not update $1"
+    claude plugin update "$1" </dev/null
   else
-    claude plugin install "$1" </dev/null || fail "could not install $1"
+    claude plugin install "$1" </dev/null
   fi
 }
 
