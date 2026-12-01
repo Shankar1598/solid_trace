@@ -1035,7 +1035,13 @@ def check_b3(run, s, cli, env, m):
     notes = ev / "notes-min.json"
     notes.write_text(json.dumps({"story": {"started_from": "", "changes": [], "reviews": [], "after_review": [], "sessions": []},
                                  "events": [], "findings": [], "confirmations": [], "confidence": {}}))
-    plugin = m.get("plugin_version") if m.get("scenario") == "open-pr" else None
+    # notes_by.plugin is the version of the latest versioned solidtrace skill load of the
+    # digest, of any skill (B1's rule: a skill line, or a Read of a file under the skills
+    # folder); null when there is none, as with --plugin-dir cli/plugin.
+    loads = [(t, p) for t, p in skill_lines(s.lines)] + \
+            [(u["time"], u["input"].get("file_path", "")) for u in tool_uses(s.lines) if u["name"] == "Read"]
+    versions = [(ts(t), mt.group(1)) for t, p in loads if t and (mt := re.search(r"/solidtrace/([^/]+)/skills/", p))]
+    plugin = max(versions)[1] if versions else None
     want_nb = {"model": "sonnet", "effort": "medium", "plugin": plugin}
     cases, ok = [], True
     for with_notes, val, want in ((True, "sonnet medium", want_nb), (True, "sonnet", "refused"), (True, "gpt high", "refused"),

@@ -7,7 +7,7 @@
 - `B1`: each run from a block has `base` and `head` (copied when they are full hashes, else null, T7) and `plugin` (the version in the skill line before the block, T6).
 - `B2-record`: each run from a block has the block's `dropped` list (null for a version 2 block).
 - `B4`: each run from a block has `cost` `{seconds, input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens}`, equal to the span sum of this check.
-- `B3`: the record has `notes_by` `{model, effort, plugin}`, as the record-writer ran; `--notes-by` on `review record` needs `--notes` (a record with no notes has `notes_by: null`).
+- `B3`: the record has `notes_by` `{model, effort, plugin}`, as the record-writer ran; `--notes-by` on `review record` needs `--notes` (a record with no notes has `notes_by: null`). `plugin` is the version of the latest versioned solidtrace skill load in the digest, of any skill (B1's rule). It is null only when the digest has no such load, as with `--plugin-dir cli/plugin`.
 - `copy`: each skill line names the plugin copy.
 
 ## How to get to it (user POV)
