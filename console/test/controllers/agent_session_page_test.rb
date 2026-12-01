@@ -125,6 +125,17 @@ class AgentSessionPageTest < ActionDispatch::IntegrationTest
     end
   end
 
+  test "a link to a message reads EventStore once when it cannot answer" do
+    stub_session(user_id: @admin.id)
+    down = stub_request(:post, "#{EventStore.base_url}/api/#{@project.id}/agent-sessions/#{CART}").with(body: hash_including("from" => "p9"))
+      .to_return(status: 503, body: "down")
+    sign_in_as(@member)
+
+    get agent_session_path(org_slug: "acme", id: CART, step: "p9"), headers: { "X-Inertia" => "true", "X-Inertia-Version" => ViteRuby.digest }
+    assert_not props.dig("event_store", "available")
+    assert_requested down, times: 1
+  end
+
   test "the page links the Agent session's Review record, and has none for a session that made none" do
     stub_session(user_id: @admin.id)
     sign_in_as(@member)

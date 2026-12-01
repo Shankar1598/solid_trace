@@ -23,6 +23,7 @@ import {
   fetchTimelinePage,
   fromText,
   groupTools,
+  inMainTranscript,
   inOrder,
   isCommand,
   isCompactionSummary,
@@ -359,7 +360,8 @@ function Transcript({ base, path, subagents, first }: { base: string; path?: str
   // A subagent's own subagents show inside it, so the main timeline shows
   // only those that no call names.
   const show = useContext(Show)
-  const items = showItems(timelineItems(steps, path ? subagents.filter(s => s.tool_use_id) : subagents, cursor === null, order), show)
+  const linked = useContext(LinkedStep)
+  const items = showItems(timelineItems(steps, path ? subagents.filter(s => s.tool_use_id) : subagents, cursor === null, order), show, linked)
   return (
     <div className="space-y-2" data-transcript={path ?? 'main'} data-order={order}>
       {!loaded && !error && (
@@ -491,7 +493,7 @@ function Message({ step, output }: { step: TimelineStep; output?: TimelineStep }
   const text = messageText(step.text)
   if (!text) return null
   const title = (
-    <StepTitle step={step} label={fromText(step.from)} subagentBadge={!inSubagent} link={inSubagent ? undefined : step.place}
+    <StepTitle step={step} label={fromText(step.from)} subagentBadge={!inSubagent} link={inMainTranscript(step) ? step.place : undefined}
       icon={kind === 'agent' ? <Bot className="h-3.5 w-3.5" aria-hidden /> : null} />
   )
   if (kind === 'person') {

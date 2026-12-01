@@ -35,15 +35,17 @@ module McpTools
       id = arguments[:agent_session].to_s
       raise ToolError, "#{id} is not an Agent session id. list_agent_sessions lists them." unless SESSION_ID.match?(id)
 
-      raise ToolError, "Give step or cursor, not both." if arguments[:step].present? && arguments[:cursor].present?
+      if arguments[:step].present? && (arguments[:cursor].present? || arguments[:search].present?)
+        raise ToolError, "Give step with no cursor and no search."
+      end
 
       agent_project
       view = AgentSessionView.new(organization: organization, id: id, path: arguments[:path], cursor: arguments[:cursor],
-        from: arguments[:step], search: arguments[:search], limit: arguments[:limit] || DEFAULT_LIMIT)
+        place: arguments[:step], search: arguments[:search], limit: arguments[:limit] || DEFAULT_LIMIT)
       raise ToolError, not_found(id, view.path) unless view.found?
 
       require_event_store!(view)
-      raise ToolError, "No step #{view.from} in this timeline. Each step of get_agent_session has its place." unless view.from_found?
+      raise ToolError, "This timeline has no step at the place #{view.place}. Use the place of a step that get_agent_session gave." unless view.place_found?
       json(view.to_h.except(:event_store), link: links.agent_session(organization, id))
     end
 

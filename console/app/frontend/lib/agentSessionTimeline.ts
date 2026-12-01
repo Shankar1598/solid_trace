@@ -297,14 +297,24 @@ export const isThinking = (s: TimelineStep) => s.line.endsWith('/thinking')
 
 /**
  * The items that the choices show. With no tool calls, a tool call that
- * started a subagent stays, as the page shows it as that subagent.
+ * started a subagent stays, as the page shows it as that subagent. The
+ * linked step, the place that a link names, always stays.
  */
-export function showItems(items: TimelineItem[], show: TimelineShow): TimelineItem[] {
+export function showItems(items: TimelineItem[], show: TimelineShow, linked: string | null = null): TimelineItem[] {
   return items.filter(item => {
-    if (item.kind === 'step') return show.thinking || !isThinking(item.step)
+    if (item.kind === 'step') return show.thinking || !isThinking(item.step) || item.step.place === linked
     if (item.kind === 'tool') return show.tools || !!item.subagent
     return true
   })
+}
+
+/**
+ * True for a step of the main transcript, which is at the top of the
+ * Agent session's folder. A link to a message names only such a step,
+ * because the page opens the main timeline at it.
+ */
+export function inMainTranscript(step: Pick<TimelineStep, 'path'>): boolean {
+  return !step.path.includes('/')
 }
 
 /** What the main agent asked of a subagent, from the tool call that started it. */

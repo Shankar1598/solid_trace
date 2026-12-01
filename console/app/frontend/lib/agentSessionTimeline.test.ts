@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addPage, commandOutput, compactionSummaryText, fromText, groupTools, inOrder, isCompactionSummary, linePath, messageText, rawLineText, showItems, spanText, stripAnsi, subagentBrief, timelineItems, timelinePath, toolCounts, toolSummary, type ShownItem, type TimelineItem, type TimelineStep, type TimelineSubagent, type ToolItem } from './agentSessionTimeline'
+import { addPage, commandOutput, compactionSummaryText, fromText, groupTools, inMainTranscript, inOrder, isCompactionSummary, linePath, messageText, rawLineText, showItems, spanText, stripAnsi, subagentBrief, timelineItems, timelinePath, toolCounts, toolSummary, type ShownItem, type TimelineItem, type TimelineStep, type TimelineSubagent, type ToolItem } from './agentSessionTimeline'
 
 let offset = 0
 function step(role: string, text: string, more: Partial<TimelineStep> = {}): TimelineStep {
@@ -206,6 +206,10 @@ describe('showItems', () => {
   it('hides the thinking, and the tool calls but not one that started a subagent', () => {
     expect(showItems(items, { tools: false, thinking: false })).toEqual([person, agent, reply])
   })
+
+  it('keeps the linked step, also when its kind is hidden', () => {
+    expect(showItems(items, { tools: false, thinking: false }, thinking.step.place)).toEqual([person, thinking, agent, reply])
+  })
 })
 
 describe('subagentBrief', () => {
@@ -361,5 +365,13 @@ describe('the compaction summary', () => {
     expect(shown).toContain('**Tools used before summary**')
     expect(shown).toContain('Read, Bash')
     expect(shown).toContain('Plan')
+  })
+})
+
+describe('inMainTranscript', () => {
+  it('is true for the main transcript only, so a message in a subagent gets no link', () => {
+    expect(inMainTranscript({ path: 'session.jsonl' })).toBe(true)
+    expect(inMainTranscript({ path: 'session/subagents/agent-a1.jsonl' })).toBe(false)
+    expect(inMainTranscript({ path: 'subagents/agent-a1.jsonl' })).toBe(false)
   })
 })
