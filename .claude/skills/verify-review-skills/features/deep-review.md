@@ -19,5 +19,6 @@
 
 ## Gotchas
 
-- The adversaries run with `isolation: "worktree"` in the fixture, so their worktrees are under `work/fixture/.claude/worktrees/`, and Claude Code can make more project folders whose names start with the fixture's slug. `cleanup` deletes them all.
+- The adversaries run with `isolation: "worktree"` in the fixture, so their worktrees are under `work/fixture/.claude/worktrees/`. Their transcripts are in the lead's `<session>/subagents/` folder, as the other subagents' are (measured on 2.1.326: one project folder for the run). `cleanup` deletes every project folder whose name starts with the fixture's slug, in case a later version makes more.
+- In the baseline of 2026-12-01, the lead recorded the deep-review block and the ha-and-infrastructure block in one `review block` call. See the B4 gotcha in [open-pr-record.md](open-pr-record.md).
 - When the code review fixed both seeds first, the adversaries can find nothing. An empty `findings` with a `dropped` list is still a valid proof of B2.

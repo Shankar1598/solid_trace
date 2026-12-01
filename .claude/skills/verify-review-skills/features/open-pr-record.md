@@ -27,5 +27,6 @@
 ## Gotchas
 
 - `review digest` runs on the copies in `evidence/claude/` (`CLAUDE_CONFIG_DIR` points there), so `check --run` gives the same result after cleanup.
-- The `B4` span: it starts at the latest of a review skill start, a solidtrace skill line, and the writer's block before it, in the block's transcript; it ends at the result line of the block's call. It counts the assistant lines of that transcript in the span, and all lines of each subagent transcript whose first line is in the span, each `message.id` once. Settle a different reading with the plan's owner before you change it.
+- The `B4` span: it starts at the latest of a review skill start (a Skill call or a typed command whose name matches the digest's default review pattern), a solidtrace skill line, and the writer's accepted block before it (a run or an update block), in the block's transcript; it ends at the result line of the block's call. A Read of a file under `…/skills/` does not start a span. It counts the assistant lines of that transcript with start <= timestamp <= end, and all lines of each subagent transcript whose first line is in the span, each `message.id` once. Settle a different reading with the plan's owner before you change it.
+- When two blocks come from one call, the second block's span is empty (cost 0), and the first block gets the tokens of both reviews.
 - `open-pr` in local mode writes the PR to a file in the fixture and skips the push. `unattended` makes it decide each question itself.

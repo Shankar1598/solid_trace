@@ -25,4 +25,5 @@
 
 - The reviewers find the two seeds almost always, so the run fixes and calls `review fixed`. When a run finds nothing, `A1` fails with "no review fixed call": look at the lead's text in `claude-stream.jsonl`.
 - A refused block is part of the user path: the `INFO A1` line shows the refusal, and the next call shows what the agent did after it (the plan's open question for A1).
-- `A2` gives `N/A` for a reviewer whose Agent prompt does not say "the section for `<name>`".
+- `A2` gives `N/A` for a reviewer that no Agent call before the block names (in the prompt's "the section for `<name>`", or in the description).
+- The lead can record the code-review block after the open-pr blocks (baseline of 2026-12-01: its first `review block` shared a command with a `review fixed` that failed, so the call failed and the block was lost). Then the B4 span of that block starts at the block before it, and is short.

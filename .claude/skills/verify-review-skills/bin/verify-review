@@ -705,7 +705,8 @@ def parse_calls(s):
                     except ValueError:
                         pass
             refusals = [l.strip() for l in res.splitlines() if re.search(r"solidtrace review (block|fixed):", l)]
-            calls.append({"writer": writer, "verb": m.group(1), "code": code, "refusals": refusals, "blocks": blocks,
+            verb = "+".join(dict.fromkeys(BLOCK_CALL.findall(cmd)))
+            calls.append({"writer": writer, "verb": verb, "code": code, "refusals": refusals, "blocks": blocks,
                           "time": u.get("result_time") or u["time"], "cmd": cmd})
     return calls
 
@@ -718,11 +719,12 @@ def agent_calls(lines):
     return out
 
 
-def find_subagent(calls, name, start, end):
-    """The Agent call of a reviewer or verifier between start and end: the prompt's "the
-    section for `<name>`" (reviewers.md), else the name in the description, else for the
-    verifier "verifier" in the prompt, and for adversary-<n> the n-th "Break this change"."""
-    window = [c for c in calls if (start is None or ts(c["time"]) > start) and ts(c["time"]) <= end]
+def find_subagent(calls, name, end):
+    """The latest Agent call of a reviewer or verifier before the block (a lead can record a
+    block late, after other reviews): the prompt's "the section for `<name>`" (reviewers.md),
+    else the name in the description, else for the verifier "verifier" in the prompt, and
+    for adversary-<n> the n-th "Break this change"."""
+    window = [c for c in calls if ts(c["time"]) <= end]
     word = re.compile(r"(?<![\w-])" + re.escape(name) + r"(?![\w-])", re.I)
     pat = re.compile(r"section for (the )?[`\"']?" + re.escape(name) + r"(?![\w-])", re.I)
     hits = [c for c in window if pat.search(c["input"].get("prompt", ""))] or \
@@ -866,7 +868,7 @@ def check_a1(calls, git, m):
             for e in f.get("events", []):
                 if e.get("type") == "fix" and not git.commit(e.get("commit")):
                     bad.append(f"{f.get('id')} fix commit {e.get('commit')!r} is not a full hash of a fixture commit")
-    fixed = [c for c in calls if c["verb"] == "fixed" and c["code"] == 0]
+    fixed = [c for c in calls if "fixed" in c["verb"] and c["code"] == 0]
     if m.get("scenario") in ("code-review", "open-pr") and not fixed:
         bad.append("no review fixed call that passed: the run did not fix and record a finding")
     out.append(("FAIL" if bad else "PASS", "A1", "; ".join(bad) if bad else
@@ -877,14 +879,12 @@ def check_a1(calls, git, m):
 def check_a2(s, calls, lead):
     out, bad, seen, toml_bad = [], [], 0, []
     want = expected_roles(lead)
-    prev = {}
     for c in calls:
         if c["code"] != 0:
             continue
         lines = s.lines_of(c["writer"])
         agents = agent_calls(lines)
         end = ts(c["time"])
-        start = prev.get(c["writer"])
         for b in c["blocks"]:
             if "run" not in b:
                 continue
@@ -902,7 +902,7 @@ def check_a2(s, calls, lead):
                     bad.append(f"run {b['run']} bugs-and-spec ran at {eff!r}, not xhigh (D4)")
                 if name in want and (model, eff) != want[name]:
                     toml_bad.append(f"run {b['run']} {name}: block {model} {eff}, review.toml gives {' '.join(want[name])}")
-                call = find_subagent(agents, name, start, end)
+                call = find_subagent(agents, name, end)
                 if not call or call["agent"] not in s.subs:
                     out.append(("N/A", "A2", f"run {b['run']} {name}: no subagent transcript found for it"))
                     continue
@@ -914,7 +914,6 @@ def check_a2(s, calls, lead):
                 if not models or not all(isinstance(x, str) and model in x for x in models):
                     bad.append(f"run {b['run']} {name}: block model {model!r}, its transcript requestedModel {models}")
                 out.append(("INFO", "A2", f"run {b['run']} {name}: block {model} {eff}; agent {call['agent']} ran {models} {efforts}"))
-        prev[c["writer"]] = end
     if not seen:
         bad.append("no reviewer in any run block")
     out.append(("FAIL" if bad else "PASS", "A2", "; ".join(bad) if bad else f"{seen} reviewers and verifiers: each effort is a level and equals its transcript, each model agrees, bugs-and-spec at xhigh"))
