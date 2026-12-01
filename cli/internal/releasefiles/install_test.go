@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -59,12 +60,15 @@ func TestTheInstallScriptInstallsTheBinaryOfThisMachine(t *testing.T) {
 
 func TestTheInstallScriptReplacesASolidtraceThatRuns(t *testing.T) {
 	// Auto-update installs from a running solidtrace capture. A write into
-	// the file of a running program fails with "Text file busy".
+	// the file of a running program fails with "Text file busy". The
+	// download is on another filesystem than the install folder, as /tmp
+	// often is, so a move of it copies its bytes.
 	dist := release(t)
 	dir := filepath.Join(t.TempDir(), "bin")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	t.Setenv("TMPDIR", otherFilesystem(t, dir))
 	sleep, err := exec.LookPath("sleep")
 	if err != nil {
 		t.Skip("no sleep on PATH")
@@ -96,6 +100,22 @@ func TestTheInstallScriptReplacesASolidtraceThatRuns(t *testing.T) {
 	if len(entries) != 1 {
 		t.Errorf("the install folder has more than solidtrace: %v", entries)
 	}
+}
+
+// otherFilesystem makes a folder in /dev/shm when /dev/shm is another
+// filesystem than dir, and skips the test when it is not.
+func otherFilesystem(t *testing.T, dir string) string {
+	t.Helper()
+	var a, b syscall.Stat_t
+	if syscall.Stat(dir, &a) != nil || syscall.Stat("/dev/shm", &b) != nil || a.Dev == b.Dev {
+		t.Skip("this machine has no /dev/shm on another filesystem than " + dir)
+	}
+	tmp, err := os.MkdirTemp("/dev/shm", "solidtrace-install-")
+	if err != nil {
+		t.Skip("cannot make a folder in /dev/shm: " + err.Error())
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(tmp) })
+	return tmp
 }
 
 func TestTheInstallScriptRefusesABinaryWhoseSHA256DoesNotMatch(t *testing.T) {
