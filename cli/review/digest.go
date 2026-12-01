@@ -24,11 +24,16 @@ import (
 type Digest struct {
 	Sessions []SessionTitle `json:"sessions"`
 	Reviews  int            `json:"reviews"`
-	Events   []Entry        `json:"events"`
-	// A Digest from Read also keeps all the events of its session, and the
-	// times of its start and of its first review, for Merge.
-	all             []Entry
-	start, reviewed time.Time
+	// Plugin is the version of the solidtrace plugin of the latest skill
+	// load in the main transcripts, as a block's Plugin, and "" when it is
+	// not known.
+	Plugin string  `json:"plugin,omitempty"`
+	Events []Entry `json:"events"`
+	// A Digest from Read also keeps all the events of its session, the
+	// times of its start and of its first review, and the time of its
+	// Plugin, for Merge.
+	all                       []Entry
+	start, reviewed, pluginAt time.Time
 }
 
 // SessionTitle is an Agent session of a Digest.
@@ -226,9 +231,11 @@ func Read(r io.Reader, id string, skills *regexp.Regexp, subagents ...Subagent) 
 	d := Digest{
 		Sessions: []SessionTitle{{ID: id, Title: b.titles.title()}},
 		Reviews:  b.reviews,
+		Plugin:   b.ctx.version,
 		all:      events,
 		start:    b.start,
 		reviewed: reviewed,
+		pluginAt: b.ctx.versionAt,
 	}
 	d.Events = Merge(Digest{Sessions: d.Sessions, Events: d.timeline(false)}).Events
 	return d, nil
@@ -351,7 +358,8 @@ func withoutCopies(events []Entry) []Entry {
 // session's own events in the order of its transcript, and the events of
 // an earlier Digest first when their times are equal. A session that
 // starts after the first review of a Digest keeps all its events, also
-// those from before a review of its own.
+// those from before a review of its own. Its Plugin is that of the latest
+// skill load.
 func Merge(digests ...Digest) Digest {
 	var first time.Time
 	for _, d := range digests {
@@ -361,9 +369,13 @@ func Merge(digests ...Digest) Digest {
 	}
 	all := Digest{Sessions: []SessionTitle{}, Events: []Entry{}}
 	sources := make([][]Entry, len(digests))
+	var pluginAt time.Time
 	for i, d := range digests {
 		all.Sessions = append(all.Sessions, d.Sessions...)
 		all.Reviews += d.Reviews
+		if d.pluginAt.After(pluginAt) {
+			all.Plugin, pluginAt = d.Plugin, d.pluginAt
+		}
 		sources[i] = d.timeline(!first.IsZero() && d.start.After(first))
 	}
 	for _, e := range mergeByTime(sources) {

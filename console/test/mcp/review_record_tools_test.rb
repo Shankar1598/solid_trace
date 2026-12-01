@@ -234,6 +234,7 @@ class McpReviewRecordToolsTest < ActiveSupport::TestCase
   def record_json(findings: 0)
     JSON.pretty_generate({
       version: 2, sessions: [ { id: SESSION, title: "Cart page" } ], pr: PR, pr_body: "## Cart page\n\nAdds a cart page.", round: 2,
+      notes_by: { model: "sonnet", effort: "medium", plugin: "0.28.0" },
       story: { started_from: "Add a <b>cart</b> page…" },
       reviews: [ { run: 1, skill: "code-review", stage: "step", step: "cart page", base: "0123456789abcdef0123456789abcdef01234567",
                    head: "89abcdef0123456789abcdef0123456789abcdef", plugin: "0.28.0",

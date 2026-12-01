@@ -20,6 +20,7 @@ type Record struct {
 	PR            *string              `json:"pr"`
 	PRBody        string               `json:"pr_body,omitempty"`
 	Round         int                  `json:"round"`
+	NotesBy       *NotesBy             `json:"notes_by"`
 	Story         Story                `json:"story"`
 	Reviews       []RecordReview       `json:"reviews"`
 	Findings      []RecordFinding      `json:"findings"`
@@ -64,6 +65,26 @@ func ReadFinal(data []byte) (Record, error) {
 		return Record{}, fmt.Errorf("round %d is more than %d", r.Round, uint32(math.MaxUint32))
 	}
 	return r, nil
+}
+
+// NotesBy is the model and the effort that wrote the notes of a record,
+// and the version of the solidtrace plugin of the latest skill load (nil
+// when it is not known).
+type NotesBy struct {
+	Model  string  `json:"model"`
+	Effort string  `json:"effort"`
+	Plugin *string `json:"plugin"`
+}
+
+// ParseNotesBy reads "<model> <effort>", which a block's model and effort
+// can be.
+func ParseNotesBy(value string) (NotesBy, error) {
+	f := strings.Fields(value)
+	if len(f) != 2 || !slices.Contains(blockModels, f[0]) || !slices.Contains(blockEfforts, f[1]) {
+		return NotesBy{}, fmt.Errorf("%q is not \"<model> <effort>\": the model is one of %s, and the effort one of %s",
+			value, strings.Join(blockModels, ", "), strings.Join(blockEfforts, ", "))
+	}
+	return NotesBy{Model: f[0], Effort: f[1]}, nil
 }
 
 // Story is what the record tells in words. Only the notes give it.
@@ -176,7 +197,10 @@ func (e *NotesError) Error() string { return strings.Join(e.Problems, "\n") }
 type RecordOptions struct {
 	// Notes is the JSON of the notes, or nil for the mechanical part only.
 	Notes []byte
-	PR    *string
+	// NotesBy is the model and the effort that wrote the notes, or nil
+	// when they are not known.
+	NotesBy *NotesBy
+	PR      *string
 	// PRBody is the PR body in Markdown, or "" for none.
 	PRBody string
 	// Round is 1 or more.
@@ -202,6 +226,11 @@ func BuildRecord(digestJSON []byte, opts RecordOptions) (Record, []string, error
 	if opts.Notes != nil {
 		if problems := b.notes(opts.Notes); len(problems) > 0 {
 			return Record{}, nil, &NotesError{Problems: problems}
+		}
+		if opts.NotesBy != nil {
+			by := *opts.NotesBy
+			by.Plugin = textOrNil(d.Plugin)
+			b.r.NotesBy = &by
 		}
 	}
 	b.finish()

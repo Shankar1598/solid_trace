@@ -124,10 +124,14 @@ func TestReviewFinalTakesTheRecordThatReviewRecordPrints(t *testing.T) {
 	projects, _ := finalProjects(t)
 	var record bytes.Buffer
 	digest := writeText(t, "digest.json", recordDigest)
-	if code := command.Run(context.Background(), []string{"review", "record", "--digest", digest, "--notes", writeText(t, "notes.json", recordNotes), "--round", "3",
+	if code := command.Run(context.Background(), []string{"review", "record", "--digest", digest, "--notes", writeText(t, "notes.json", recordNotes), "--notes-by", "sonnet medium", "--round", "3",
 		"--pr-body", writeText(t, "body.md", "## What changes\n")},
 		command.Env{Stdout: &record, Stderr: &bytes.Buffer{}}); code != 0 {
 		t.Fatalf("review record: exit %d", code)
+	}
+
+	if !strings.Contains(record.String(), `"notes_by": {`) {
+		t.Fatalf("the record has no notes_by:\n%s", record.String())
 	}
 
 	code, out, stderr := runFinal(t, projects, record.String())

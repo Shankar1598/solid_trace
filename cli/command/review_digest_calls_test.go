@@ -414,6 +414,44 @@ func TestReviewDigestGivesEachBlockThePluginVersionOfTheLatestSkillLoadOfItsTran
 	}
 }
 
+func TestReviewDigestGivesThePluginOfTheLatestSkillLoadOfItsSessions(t *testing.T) {
+	projects := t.TempDir()
+	folder := filepath.Join(projects, "-work")
+	load := func(session, folder, at string) map[string]any {
+		return in(skillLoaded("m-"+session, folder, at), session, at)
+	}
+	installed := "/home/x/.claude/plugins/cache/solidtrace/solidtrace/%s/skills/open-pr"
+	writeLines(t, filepath.Join(folder, "s-1.jsonl"), load("s-1", fmt.Sprintf(installed, "0.24.3"), "2026-11-03T08:03:00Z"))
+	writeLines(t, filepath.Join(folder, "s-2.jsonl"), load("s-2", fmt.Sprintf(installed, "0.25.0"), "2026-11-03T08:02:00Z"))
+	// The latest load of s-3 is from the repository's plugin folder, which
+	// has no version.
+	writeLines(t, filepath.Join(folder, "s-3.jsonl"), load("s-3", fmt.Sprintf(installed, "0.25.0"), "2026-11-03T08:01:00Z"),
+		in(skillLoaded("m-s-3-dir", "/work/cli/plugin/skills/open-pr", "2026-11-03T08:04:00Z"), "s-3", "2026-11-03T08:04:00Z"))
+
+	for _, c := range []struct {
+		sessions []string
+		want     string
+	}{
+		{[]string{"s-2"}, "0.25.0"},
+		{[]string{"s-1", "s-2"}, "0.24.3"},
+		{[]string{"s-2", "s-1"}, "0.24.3"},
+		{[]string{"s-1", "s-3"}, ""},
+	} {
+		var args []string
+		for _, s := range c.sessions {
+			args = append(args, "--session", s)
+		}
+		code, stdout, stderr := runDigest(t, command.Env{ClaudeProjectsDir: projects}, args...)
+
+		if code != 0 {
+			t.Fatalf("%v: exit %d\n%s", c.sessions, code, stderr)
+		}
+		if got := decodeDigest(t, stdout).Plugin; got != c.want {
+			t.Errorf("%v: plugin %q, want %q", c.sessions, got, c.want)
+		}
+	}
+}
+
 // spent sets the message id and the usage of an assistant line, as each
 // line of one message repeats them.
 func spent(l map[string]any, id string, tokens int) map[string]any {

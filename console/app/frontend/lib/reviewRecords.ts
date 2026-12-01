@@ -97,6 +97,8 @@ export type ReviewRecord = {
   /** The PR body in Markdown. Records from plugin 0.24 and earlier do not have it. */
   pr_body?: string | null
   round?: number
+  /** The model, the effort and the plugin version that wrote the notes. Records from older CLIs do not have it. */
+  notes_by?: { model: string; effort: string; plugin: string | null } | null
   sessions?: { id: string; title?: string }[] | null
   story?: Story | null
   reviews?: RecordReview[] | null

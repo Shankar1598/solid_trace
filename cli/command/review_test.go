@@ -28,6 +28,7 @@ type digest struct {
 		Title string `json:"title"`
 	} `json:"sessions"`
 	Reviews int              `json:"reviews"`
+	Plugin  string           `json:"plugin"`
 	Events  []map[string]any `json:"events"`
 }
 

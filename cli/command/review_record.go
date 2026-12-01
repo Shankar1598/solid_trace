@@ -18,6 +18,7 @@ func reviewRecord(args []string, env Env) int {
 	flags.SetOutput(env.Stderr)
 	digestPath := flags.String("digest", "", "the path of the digest JSON (from review digest)")
 	notesPath := flags.String("notes", "", "the path of the notes JSON")
+	notesBy := flags.String("notes-by", "", `the model and the effort that wrote the notes, as "<model> <effort>" (default: null)`)
 	pr := flags.String("pr", "", "the PR's URL (default: null)")
 	prBodyPath := flags.String("pr-body", "", "the path of the PR body, to keep in the record (default: none)")
 	round := flags.Int("round", 1, "the record's round: 1 for open-pr, one more for each update-pr")
@@ -35,6 +36,18 @@ func reviewRecord(args []string, env Env) int {
 		return 2
 	}
 	opts := review.RecordOptions{Round: *round}
+	if *notesBy != "" {
+		if *notesPath == "" {
+			fmt.Fprintln(env.Stderr, "solidtrace review record: give --notes-by with --notes: a record with no notes has no writer of its notes")
+			return 2
+		}
+		by, err := review.ParseNotesBy(*notesBy)
+		if err != nil {
+			fmt.Fprintf(env.Stderr, "solidtrace review record: --notes-by %v\n", err)
+			return 2
+		}
+		opts.NotesBy = &by
+	}
 	if *notesPath != "" {
 		if opts.Notes, err = os.ReadFile(*notesPath); err != nil {
 			fmt.Fprintf(env.Stderr, "solidtrace review record: %v\n", err)

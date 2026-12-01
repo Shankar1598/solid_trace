@@ -286,6 +286,66 @@ func TestReviewRecordWithNotesPassesReviewCheck(t *testing.T) {
 	}
 }
 
+func TestReviewRecordGivesTheWriterOfItsNotes(t *testing.T) {
+	digest := writeText(t, "digest.json", strings.Replace(recordDigest, `"reviews": 2,`, `"reviews": 2, "plugin": "0.28.0",`, 1))
+	notes := writeText(t, "notes.json", recordNotes)
+	for _, c := range []struct {
+		name string
+		args []string
+		want any
+	}{
+		{"notes and --notes-by", []string{"--notes", notes, "--notes-by", "sonnet medium"},
+			map[string]any{"model": "sonnet", "effort": "medium", "plugin": "0.28.0"}},
+		// An older open-pr does not give --notes-by.
+		{"notes with no --notes-by", []string{"--notes", notes}, nil},
+		{"no notes and no --notes-by", nil, nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			code, record, stderr := runRecord(t, append([]string{"--digest", digest}, c.args...)...)
+
+			if code != 0 {
+				t.Fatalf("exit %d\n%s", code, stderr)
+			}
+			if got, ok := record["notes_by"]; !ok || !reflect.DeepEqual(got, c.want) {
+				t.Fatalf("notes_by: %v %v, want %v", got, ok, c.want)
+			}
+		})
+	}
+}
+
+func TestReviewRecordGivesNoPluginOfTheNotesWhenTheDigestHasNone(t *testing.T) {
+	code, record, stderr := runRecord(t, "--digest", writeText(t, "digest.json", recordDigest),
+		"--notes", writeText(t, "notes.json", recordNotes), "--notes-by", "opus xhigh")
+
+	want := map[string]any{"model": "opus", "effort": "xhigh", "plugin": nil}
+	if code != 0 || !reflect.DeepEqual(record["notes_by"], want) {
+		t.Fatalf("exit %d, notes_by %v\n%s", code, record["notes_by"], stderr)
+	}
+}
+
+func TestReviewRecordRefusesANotesByThatIsNotAModelAndAnEffortOrHasNoNotes(t *testing.T) {
+	digest := writeText(t, "digest.json", recordDigest)
+	notes := writeText(t, "notes.json", recordNotes)
+	for _, c := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"no effort", []string{"--notes", notes, "--notes-by", "sonnet"}, `--notes-by "sonnet" is not "<model> <effort>"`},
+		{"a model gpt", []string{"--notes", notes, "--notes-by", "gpt high"}, `--notes-by "gpt high" is not "<model> <effort>"`},
+		{"an effort default", []string{"--notes", notes, "--notes-by", "sonnet default"}, `--notes-by "sonnet default" is not`},
+		{"no notes", []string{"--notes-by", "sonnet medium"}, "give --notes-by with --notes"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			code, _, stderr := runRecord(t, append([]string{"--digest", digest}, c.args...)...)
+
+			if code != 2 || !strings.HasPrefix(stderr, "solidtrace review record: ") || !strings.Contains(stderr, c.want) {
+				t.Fatalf("exit %d\n%s", code, stderr)
+			}
+		})
+	}
+}
+
 func TestReviewRecordSetsThePRAndTheRound(t *testing.T) {
 	code, record, stderr := runRecord(t, "--digest", writeText(t, "digest.json", recordDigest),
 		"--pr", "https://example.com/pr/7", "--round", "3")

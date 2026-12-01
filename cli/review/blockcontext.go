@@ -69,6 +69,8 @@ type transcriptSpend struct {
 // agent can cat them, with no load); and the start of the block's span.
 type blockContext struct {
 	version string
+	// versionAt is the time of the line that gave version.
+	versionAt time.Time
 	// start is the time of the span's start, and now of the latest line.
 	start, now time.Time
 	spend      transcriptSpend
@@ -108,7 +110,7 @@ func (c *blockContext) see(l line) {
 		}
 		path, _, _ = strings.Cut(path, "\n")
 		if v := loadedSkill.FindStringSubmatch(strings.TrimSpace(path)); v != nil {
-			c.version = v[1]
+			c.version, c.versionAt = v[1], c.now
 			if v[1] != "" {
 				c.startSpan()
 			}
@@ -121,7 +123,7 @@ func (c *blockContext) see(l line) {
 				continue
 			}
 			if all := installedSkills.FindAllSubmatch(bl.Input, -1); len(all) > 0 {
-				c.version = string(all[len(all)-1][1])
+				c.version, c.versionAt = string(all[len(all)-1][1]), c.now
 			}
 			if (bl.Name == "Read" || bl.Name == "Bash") && installedSkillFile.Match(bl.Input) {
 				c.startSpan()
