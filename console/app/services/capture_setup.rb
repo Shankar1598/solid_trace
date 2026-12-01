@@ -62,10 +62,12 @@ module CaptureSetup
     }
   end
 
-  # cli/setup-claude-code.sh with the three values that it reads. With no
+  # cli/setup-claude-code.sh with the values that it reads. With no
   # SOLIDTRACE_VERSION, the script of main installs the newest release.
+  # Auto-update is on, so the machine follows this instance's release.
   def setup_command(source, console_url, ingest_url)
     env = {
+      SOLIDTRACE_AUTO_UPDATE: "1",
       SOLIDTRACE_VERSION: source[:ref],
       SOLIDTRACE_CONSOLE_URL: console_url,
       SOLIDTRACE_INGEST_URL: ingest_url,
@@ -80,6 +82,7 @@ module CaptureSetup
     "Set up SolidTrace capture for Claude Code on this machine. " \
       "Read #{repository_files(source)}/cli/plugin/INSTALL.md and do its steps with these values: " \
       "version #{source[:ref] || "the newest release"}, Console URL #{console_url}, Ingest URL #{ingest_url}. " \
+      "Turn on auto-update. " \
       "Tell me when I must do a step myself."
   end
 

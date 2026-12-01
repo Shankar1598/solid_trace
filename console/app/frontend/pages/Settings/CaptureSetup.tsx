@@ -153,6 +153,7 @@ export default function SettingsCaptureSetup(props: CaptureSetupProps) {
           <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
             <li>It installs the <Code>solidtrace</Code> CLI in <Code>~/.local/bin</Code>, after a check of its SHA-256.</li>
             <li>It adds the <Code>solidtrace</Code> plugin at {release}.</li>
+            <li>It turns on auto-update: after an upload, when this instance runs a newer release, the CLI installs that release, at most once each hour. <Code>solidtrace auto-update off</Code> turns it off.</li>
             <li>It opens Console in the browser, where you approve the sign-in. With no browser, it gives a code for the device page.</li>
           </ul>
         </Method>
