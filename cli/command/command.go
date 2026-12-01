@@ -56,6 +56,10 @@ type Env struct {
 	// StartClaude starts Claude Code (claude) with args in dir, in place
 	// of this process, for `resume`. Nil means that the machine cannot.
 	StartClaude func(dir string, args []string) error
+	// Update installs the release tag on this machine (the setup script:
+	// the CLI, the marketplace and the plugin), with its output on log,
+	// for auto-update. Nil means that the machine cannot.
+	Update func(ctx context.Context, tag string, log io.Writer) error
 }
 
 var usage = `solidtrace: the SolidTrace agent CLI.
@@ -81,6 +85,18 @@ Usage:
       the uploads) as done or not done, with what to do, and a count of the
       Agent sessions on this machine as uploaded, not captured, failed or
       not checked yet. --all lists each Agent session.
+  solidtrace auto-update on|off
+      Turn auto-update on or off on this machine (default off). When it
+      is on, the background capture compares the release of your
+      SolidTrace instance with this solidtrace after each upload. When the
+      instance's release is newer, the capture runs the setup script of
+      that release, in the folder of this solidtrace: it installs the
+      solidtrace CLI, the marketplace and the solidtrace plugin of that
+      release. It tries at most one time each hour, and never installs an
+      older release or a build that is not a release. Its output goes to
+      capture.log in the config directory. The new plugin loads in the
+      next Claude Code session, or after /reload-plugins. capture status
+      shows the setting.
   solidtrace resume SESSION_ID [--print] [-- CLAUDE_ARGS...]
       Continue an Agent session of your Organization. Run it in a
       checkout of the repository of the Agent session. When this machine
@@ -377,6 +393,8 @@ func Run(ctx context.Context, args []string, env Env) int {
 			return detachHook(env)
 		}
 		return captureHook(ctx, env)
+	case "auto-update":
+		return autoUpdateCommand(args[1:], env)
 	case "start":
 		return start(ctx, args[1:], env)
 	case "runs":

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -42,6 +43,10 @@ type world struct {
 	started [][]string
 	// tmp is TMPDIR of resume ("" before the first resume).
 	tmp string
+	// updates are the release tags that auto-update installed, and
+	// updateErr is the answer of each install.
+	updates   []string
+	updateErr error
 }
 
 type syncBuffer struct {
@@ -130,6 +135,11 @@ func (w *world) env() command.Env {
 		StartClaude: func(dir string, args []string) error {
 			w.started = append(w.started, append([]string{dir}, args...))
 			return nil
+		},
+		Update: func(_ context.Context, tag string, log io.Writer) error {
+			w.updates = append(w.updates, tag)
+			fmt.Fprintf(log, "setup: installing %s\n", tag)
+			return w.updateErr
 		},
 	}
 }

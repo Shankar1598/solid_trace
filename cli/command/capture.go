@@ -21,13 +21,16 @@ const LogFile = "capture.log"
 const logLimit = 1 << 20
 
 // captureHook uploads the new bytes of the Agent session that the hook
-// input on stdin names. It is a hook of Claude Code, so it never fails to
-// the hook: a failure goes to the local log only, and the exit code is 0.
+// input on stdin names, then does auto-update. It is a hook of Claude
+// Code, so it never fails to the hook: a failure goes to the local log
+// only, and the exit code is 0.
 func captureHook(ctx context.Context, env Env) int {
 	log := &localLog{path: filepath.Join(env.ConfigDir, LogFile), now: env}
-	if err := runCapture(ctx, env, log); err != nil {
+	server, err := runCapture(ctx, env, log)
+	if err != nil {
 		log.Printf("%v", err)
 	}
+	autoUpdate(ctx, env, log, server)
 	return 0
 }
 
@@ -70,26 +73,29 @@ func readHookInput(env Env) (capture.Input, error) {
 	return in, nil
 }
 
-func runCapture(ctx context.Context, env Env, log *localLog) error {
+// runCapture uploads, and gives the server's version that the answers
+// had ("": no answer had one), also when the upload failed.
+func runCapture(ctx context.Context, env Env, log *localLog) (string, error) {
 	in, err := readHookInput(env)
 	if err != nil {
-		return err
+		return "", err
 	}
 	c, err := env.capturer(log)
 	if err != nil {
-		return fmt.Errorf("capture %s: %w", in.SessionID, err)
+		return "", fmt.Errorf("capture %s: %w", in.SessionID, err)
 	}
 	if in.HookEventName == capture.SessionStart {
 		if !filepath.IsAbs(in.TranscriptPath) {
-			return fmt.Errorf("sweep: the transcript path %q is not absolute", in.TranscriptPath)
+			return "", fmt.Errorf("sweep: the transcript path %q is not absolute", in.TranscriptPath)
 		}
 		// <projects>/<project>/<id>.jsonl
-		return c.Sweep(ctx, filepath.Dir(filepath.Dir(in.TranscriptPath)))
+		err := c.Sweep(ctx, filepath.Dir(filepath.Dir(in.TranscriptPath)))
+		return c.API.ServerVersion(), err
 	}
 	if err := c.Capture(ctx, in); err != nil {
-		return fmt.Errorf("capture %s: %w", in.SessionID, err)
+		return c.API.ServerVersion(), fmt.Errorf("capture %s: %w", in.SessionID, err)
 	}
-	return nil
+	return c.API.ServerVersion(), nil
 }
 
 // capturer is the Capturer of the stored sign-in.

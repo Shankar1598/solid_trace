@@ -127,6 +127,7 @@ func captureStatus(ctx context.Context, args []string, env Env) int {
 		fmt.Fprintf(out, "Capture works: the Agent sessions in the captured repositories of %s upload from this machine.\n", org)
 	}
 	printSteps(out, steps)
+	fmt.Fprintf(out, "\n%s\n", autoUpdateLine(env, client.ServerVersion()))
 
 	if entries != nil {
 		fmt.Fprintf(out, "\nCaptured repositories of %s:\n", org)
