@@ -41,6 +41,7 @@ func main() {
 		Detach:          detach,
 		AgentSocket:     os.Getenv(agentsocket.Env),
 		ClaudeSessionID: os.Getenv(command.ClaudeSessionEnv),
+		ClaudeEffort:    os.Getenv("CLAUDE_EFFORT"),
 		StartClaude:     startClaude,
 		Update:          update,
 	}

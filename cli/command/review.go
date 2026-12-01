@@ -35,9 +35,11 @@ func reviewCommand(ctx context.Context, args []string, env Env) int {
 			return reviewRecord(args[1:], env)
 		case "final":
 			return reviewFinal(args[1:], env)
+		case "models":
+			return reviewModels(ctx, args[1:], env)
 		}
 	}
-	fmt.Fprintln(env.Stderr, "solidtrace review: give digest, sessions, check, fixed, block, record or final")
+	fmt.Fprintln(env.Stderr, "solidtrace review: give digest, sessions, check, fixed, block, record, final or models")
 	return 2
 }
 

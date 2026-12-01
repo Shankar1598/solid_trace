@@ -49,6 +49,10 @@ type Env struct {
 	// AgentSocket is the path of the agent's socket inside a Run (""
 	// outside one), for `report`.
 	AgentSocket string
+	// ClaudeEffort is CLAUDE_EFFORT, which Claude Code sets in the
+	// environment of its Bash tool: the effort of the agent that runs the
+	// shell, for `review models`.
+	ClaudeEffort string
 	// ClaudeSessionID is ClaudeSessionEnv, which Claude Code sets in
 	// the environment of its Bash tool: the Agent session of `evidence
 	// add`.
@@ -363,6 +367,18 @@ Usage:
       findings, or has a round below 1 or above 4294967295; when there is
       no Agent session, or it has no transcript; or when a folder of the
       path is a symbolic link, or the write fails.
+  solidtrace review models
+      Print the model and the effort of each role of the review skills,
+      one line each: <role> <model> <effort>, and deep-review[<n>]
+      <model> <effort> for each adversary. The values come from [models]
+      of .solidtrace/review.toml at the git top level of the current
+      folder, else from the defaults. A value that is not valid gives the
+      default, with a line on stderr. inherit is the model alias of the
+      latest assistant line of the transcript of ` + ClaudeSessionEnv + `
+      (inherit when there is none), and, for a value with no effort,
+      CLAUDE_EFFORT (high when it is empty). A model with no effort runs
+      at high. The sessions role has an effort only when its value has
+      one.
   solidtrace evidence add FILE... [--caption TEXT] [--session ID]
       Upload each FILE as an Evidence file of the Agent session: a PNG,
       JPEG, WebP or GIF image, or an MP4 or WebM video, of at most ` + evidenceLimit + `,

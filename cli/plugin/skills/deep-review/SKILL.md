@@ -14,11 +14,11 @@ The scope is what the person names. Else it is the branch diff from its merge ba
 
 ## 2. Break it
 
-Spawn one adversary for each entry of the `deep-review` role in `${CLAUDE_SKILL_DIR}/../code-review/models.md`, all in one message, with the `model` and `effort` of its entry, as that file says. Give each `isolation: "worktree"`, so that its repros do not touch your checkout. A new worktree can start from another commit, so each prompt starts with `git checkout --detach <HEAD from step 1>`. Copy the scope's uncommitted changes into each worktree. Give each the scope, the intent, and this brief:
+Run `solidtrace review models`. Spawn one adversary for each of its `deep-review[<n>]` lines, all in one message, with the `model` and `effort` of that line, as `${CLAUDE_SKILL_DIR}/../code-review/models.md` says. Give each `isolation: "worktree"`, so that its repros do not touch your checkout. A new worktree can start from another commit, so each prompt starts with `git checkout --detach <HEAD from step 1>`. Copy the scope's uncommitted changes into each worktree. Give each the scope, the intent, and this brief:
 
 > Break this change. Prove each finding with a run against the real code: a failing test, a repro script, or command output that shows the wrong behavior. Keep repros in your own worktree, and do not commit or push. Report each finding with a title, the file and line, the exact command, the output it printed, and the output that the intent needs. Report only what you ran. That leaves out style, naming, structure, and risks that need a future change to matter. No findings is a valid result. Then give the count of things you tried and dropped.
 
-Run each finding's command again yourself, on your own build of HEAD. Keep a finding when its output shows a failure that breaks the intent. Merge findings that have the same root cause: the first adversary that found it is `reviewer`, and the others go in `also`. Name the adversaries `adversary-1`, `adversary-2` and on, in the order of the role's list.
+Run each finding's command again yourself, on your own build of HEAD. Keep a finding when its output shows a failure that breaks the intent. Merge findings that have the same root cause: the first adversary that found it is `reviewer`, and the others go in `also`. Name the adversaries `adversary-1`, `adversary-2` and on, in the order of the `deep-review[<n>]` lines.
 
 Done when every adversary has returned, and every kept finding failed again in your own run.
 

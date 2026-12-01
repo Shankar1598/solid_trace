@@ -39,7 +39,7 @@ Spawn these in one message, so they run at the same time:
 | `tests` | the step changes code or tests |
 | `code-quality` | the step changes code |
 
-Pass each reviewer's `model` and `effort` as [models.md](models.md) says.
+Run `solidtrace review models` one time. Pass each reviewer the `model` and `effort` of its line, as [models.md](models.md) says.
 
 Each prompt gives the diff command, the commit list, the changed files, the rule sections mapped to that reviewer, and this line: "Read `${CLAUDE_SKILL_DIR}/reviewers.md`, follow its contract and the section for `<reviewer>`." Add the spec's full text for `bugs-and-spec`.
 
@@ -61,7 +61,7 @@ Done when every finding has one decision. A decision that changes later goes in 
 
 ## 5. Verify what you reject
 
-Send every `dispute` and `trivial` finding to a verifier. Pass each verifier the `model` and `effort` of the `verifier` role, as [models.md](models.md) says. Spawn one verifier for up to 10 findings, and one more for each 10 above that, all in one message. Each prompt gives the diff command, the findings as the reviewers wrote them, your decision and `why` for each, the spec's text, and this line: "Read `${CLAUDE_SKILL_DIR}/reviewers.md` and follow the section for the verifier."
+Send every `dispute` and `trivial` finding to a verifier. Pass each verifier the `model` and `effort` of the `verifier` line of `solidtrace review models`, as [models.md](models.md) says. Spawn one verifier for up to 10 findings, and one more for each 10 above that, all in one message. Each prompt gives the diff command, the findings as the reviewers wrote them, your decision and `why` for each, the spec's text, and this line: "Read `${CLAUDE_SKILL_DIR}/reviewers.md` and follow the section for the verifier."
 
 When the verifier pushes back, decide again: `fix` or `ask`. Do not dispute a finding that the verifier pushed back on.
 
