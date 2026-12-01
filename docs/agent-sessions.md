@@ -254,7 +254,7 @@ The `solidtrace` plugin also has the review skills. They review a change in two 
 
   When the branch already has an open PR, `open-pr` stops and points to `update-pr`. `/solidtrace:open-pr local` does all of this, but does not push. It writes the PR to `solidtrace-pr/<branch>.md` in the repository's Git folder, and the record gets `"pr": "local:<path>"`. Use it to test the skills, or to read the PR before it goes out.
 
-  While the branch pushes, `solidtrace review record` builds the mechanical part of the record from the digest: the runs, the ids, each finding's events, the fixes and the outcomes. A Sonnet subagent that can only read files adds notes: the story, what the person said, and what the reviews missed. The CLI merges the notes and works out the outcomes again. Each finding keeps its events in time order:
+  While the branch pushes, `solidtrace review record` builds the mechanical part of the record from the digest: the runs, the ids, each finding's events, the fixes and the outcomes. Each run keeps the `base` and the `head` of its block when each is the full hash of a commit, and `plugin`, the version of the `solidtrace` plugin whose skill the transcript of the block loaded last. Else the value is `null`, and for a base or a head the command gives a warning. A Sonnet subagent that can only read files adds notes: the story, what the person said, and what the reviews missed. The CLI merges the notes and works out the outcomes again. Each finding keeps its events in time order:
   - what the reviewer found;
   - the agent's decision, and the verifier's verdict;
   - what the person said, and what the agent then found and changed;

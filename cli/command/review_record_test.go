@@ -23,8 +23,8 @@ import (
 const recordDigest = `{"sessions": [{"id": "s1", "title": "Parser"}, {"id": "s2", "title": "Docs"}], "reviews": 2, "events": [
  {"seq": 0, "session": "s1", "uuid": "u-task", "time": "2026-11-03T08:00:00Z", "kind": "task", "text": "Build the parser."},
  {"seq": 1, "session": "s1", "uuid": "u-start", "time": "2026-11-03T08:01:00Z", "kind": "review_start", "skill": "solidtrace-skills:code-review", "trigger": "person"},
- {"seq": 2, "session": "s1", "uuid": "u-b1", "time": "2026-11-03T08:02:00Z", "kind": "findings", "findings":
-  {"version": 2, "run": 1, "skill": "code-review", "trigger": "person", "stage": "step", "step": "parser-01", "base": "a", "head": "b",
+ {"seq": 2, "session": "s1", "uuid": "u-b1", "time": "2026-11-03T08:02:00Z", "kind": "findings", "plugin": "0.24.3", "findings":
+  {"version": 2, "run": 1, "skill": "code-review", "trigger": "person", "stage": "step", "step": "parser-01", "base": "` + hashA + `", "head": "` + hashB + `",
    "reviewers": [{"name": "bugs", "model": "opus", "effort": "high"}], "verifier": {"model": "opus", "effort": "high"},
    "findings": [
     {"id": "F1", "reviewer": "bugs", "kind": "hard", "severity": "high", "category": "correctness", "file": "a.go", "line": 3, "title": "No cap", "scenario": "s",
@@ -42,7 +42,7 @@ const recordDigest = `{"sessions": [{"id": "s1", "title": "Parser"}, {"id": "s2"
      "events": [{"type": "found"}, {"type": "triage", "decision": "ask", "why": "the person decides"}]}],
    "confirmations": [{"id": "C1", "reviewer": "tests", "ask": "run the tests"}], "dropped": {"bugs": 0}}},
  {"seq": 3, "session": "s1", "uuid": "u-b2", "time": "2026-11-03T08:03:00Z", "kind": "findings", "writer": "a1", "findings":
-  {"version": 2, "run": 1, "skill": "code-review", "trigger": "agent", "stage": "step", "step": "parser-02", "base": "b", "head": "c",
+  {"version": 2, "run": 1, "skill": "code-review", "trigger": "agent", "stage": "step", "step": "parser-02", "base": "` + hashB + `", "head": "` + hashA + `",
    "reviewers": [{"name": "tests", "model": "sonnet", "effort": "high"}], "verifier": null,
    "findings": [{"id": "F1", "reviewer": "tests", "kind": "hard", "severity": "medium", "category": "test-gap", "file": "b.go", "line": null, "title": "No test", "scenario": "s",
      "events": [{"type": "found"}, {"type": "triage", "decision": "fix"}]}],
@@ -51,7 +51,7 @@ const recordDigest = `{"sessions": [{"id": "s1", "title": "Parser"}, {"id": "s2"
  {"seq": 5, "session": "s1", "uuid": "u-upd", "time": "2026-11-03T08:05:00Z", "kind": "findings", "writer": "a1", "findings":
   {"version": 2, "update": 1, "findings": [{"id": "F1", "events": [{"type": "fix", "commit": "` + hashA + `", "files": ["b_test.go"]}]}]}},
  {"seq": 6, "session": "s1", "uuid": "u-b3", "time": "2026-11-03T08:06:00Z", "kind": "findings", "findings":
-  {"version": 2, "run": 2, "skill": "code-review", "trigger": "agent", "stage": "step", "step": "parser-03", "base": "c", "head": "d",
+  {"version": 2, "run": 2, "skill": "code-review", "trigger": "agent", "stage": "step", "step": "parser-03", "base": "` + hashA + `", "head": "` + hashB + `",
    "reviewers": [{"name": "bugs", "model": "opus", "effort": "high"}], "verifier": null,
    "findings": [
     {"id": "F2", "reviewer": "bugs", "kind": "judgement", "severity": "medium", "category": "design", "file": "a.go", "line": null, "title": "A name", "scenario": "s",
@@ -65,7 +65,7 @@ const recordDigest = `{"sessions": [{"id": "s1", "title": "Parser"}, {"id": "s2"
  {"seq": 9, "session": "s1", "uuid": "u-person", "time": "2026-11-03T08:09:00Z", "kind": "person", "text": "Ignore F6. Have you tested the cap?"},
  {"seq": 10, "session": "s1", "uuid": "u-report", "time": "2026-11-03T08:10:00Z", "kind": "subagent_report", "text": "The cap has no test."},
  {"seq": 11, "session": "s2", "uuid": "u-s2-block", "time": "2026-11-03T08:11:00Z", "kind": "findings", "findings":
-  {"version": 2, "run": 1, "skill": "code-review", "trigger": "agent", "stage": "step", "step": "docs-01", "base": "d", "head": "e",
+  {"version": 2, "run": 1, "skill": "code-review", "trigger": "agent", "stage": "step", "step": "docs-01", "base": "` + hashB + `", "head": "` + hashA + `",
    "reviewers": [{"name": "bugs", "model": "opus", "effort": "high"}], "verifier": null,
    "findings": [{"id": "F1", "reviewer": "bugs", "kind": "hard", "severity": "low", "category": "spec", "file": "d.md", "line": 1, "title": "t", "scenario": "s",
      "events": [{"type": "found"}, {"type": "triage", "decision": "trivial", "why": "a typo"}]}],
@@ -157,14 +157,17 @@ func TestReviewRecordBuildsTheMechanicalPartOfTheRecord(t *testing.T) {
 	var reviews []string
 	for _, rv := range record["reviews"].([]any) {
 		rv := rv.(map[string]any)
-		reviews = append(reviews, fmt.Sprintf("%v %v %v %q %v %v %v", rv["run"], rv["block_run"], rv["session"], rv["writer"], rv["skill"], rv["step"], rv["start"]))
+		reviews = append(reviews, fmt.Sprintf("%v %v %v %q %v %v %v %.7v %.7v %v", rv["run"], rv["block_run"], rv["session"], rv["writer"],
+			rv["skill"], rv["step"], rv["start"], rv["base"], rv["head"], rv["plugin"]))
 	}
+	// The record copies the base and the head of each block, and the plugin
+	// of its digest entry. A run from a review start with no block has none.
 	wantReviews := []string{
-		`1 1 s1 "" code-review parser-01 u-b1`,
-		`2 1 s1 "a1" code-review parser-02 u-b2`,
-		`3 2 s1 "" code-review parser-03 u-b3`,
-		`4 <nil> s1 "" pstack:interrogate <nil> u-start2`,
-		`5 1 s2 "" code-review docs-01 u-s2-block`,
+		`1 1 s1 "" code-review parser-01 u-b1 0123456 89abcde 0.24.3`,
+		`2 1 s1 "a1" code-review parser-02 u-b2 89abcde 0123456 <nil>`,
+		`3 2 s1 "" code-review parser-03 u-b3 0123456 89abcde <nil>`,
+		`4 <nil> s1 "" pstack:interrogate <nil> u-start2 <nil> <nil> <nil>`,
+		`5 1 s2 "" code-review docs-01 u-s2-block 89abcde 0123456 <nil>`,
 	}
 	if !reflect.DeepEqual(reviews, wantReviews) {
 		t.Errorf("reviews:\n%s\nwant\n%s", strings.Join(reviews, "\n"), strings.Join(wantReviews, "\n"))
@@ -399,6 +402,25 @@ func TestReviewRecordWarnsOfABlockThatItCannotPlace(t *testing.T) {
 	}
 	if f := recordFinding(t, record, "2.F1"); f["outcome"] != "open" {
 		t.Errorf("2.F1: %v", f)
+	}
+}
+
+func TestReviewRecordGivesNullForABaseOrHeadThatIsNotAFullHash(t *testing.T) {
+	digest := decodeJSON(t, recordDigest)
+	block := digestEvent(digest, 2)["findings"].(map[string]any)
+	block["base"], block["head"] = "main", hashB[:12]
+	path := writeJSON(t, filepath.Join(t.TempDir(), "digest.json"), digest)
+
+	code, record, stderr := runRecord(t, "--digest", path)
+
+	want := "solidtrace review record: warning: the block u-b1 has the base \"main\", which is not the full hash of a commit: the record gives null\n" +
+		"solidtrace review record: warning: the block u-b1 has the head \"89abcdef0123\", which is not the full hash of a commit: the record gives null\n"
+	if code != 0 || stderr != want {
+		t.Fatalf("exit %d\nstderr: %s", code, stderr)
+	}
+	run := record["reviews"].([]any)[0].(map[string]any)
+	if run["base"] != nil || run["head"] != nil || run["plugin"] != "0.24.3" {
+		t.Errorf("run 1: %v", run)
 	}
 }
 

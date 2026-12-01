@@ -64,8 +64,8 @@ const (
 // task, person, agent_text and subagent_report set Text; review_start sets
 // Skill, Trigger and Args; delegate sets Text (the subagent's description
 // and prompt); findings sets Findings, and Error when the block is not
-// valid JSON (Findings is then null), and Writer for a block of a
-// subagent's transcript; edit sets Tool and File; commit sets Command, and
+// valid JSON (Findings is then null), Writer for a block of a subagent's
+// transcript, and Plugin; edit sets Tool and File; commit sets Command, and
 // ReviewFindings from the message's Review-Findings trailers.
 type Entry struct {
 	Seq      int             `json:"seq"`
@@ -80,8 +80,11 @@ type Entry struct {
 	Findings json.RawMessage `json:"findings,omitempty"`
 	Error    string          `json:"error,omitempty"`
 	// Writer is the agent id of the subagent whose transcript has the
-	// block, and "" for the main transcript.
+	// block, and "" for the main transcript. Plugin is the version of the
+	// solidtrace plugin that the block's transcript loaded last before the
+	// block, and "" when it is not known.
 	Writer  string `json:"writer,omitempty"`
+	Plugin  string `json:"plugin,omitempty"`
 	Tool    string `json:"tool,omitempty"`
 	File    string `json:"file,omitempty"`
 	Command string `json:"command,omitempty"`
@@ -224,8 +227,12 @@ func Read(r io.Reader, id string, skills *regexp.Regexp, subagents ...Subagent) 
 // the subagent's agent id as their writer.
 func subagentBlocks(r io.Reader, id string) ([]Entry, error) {
 	calls := map[string]blockCall{}
+	var plugin pluginVersion
 	var out []Entry
 	err := eachLine(r, func(l line) {
+		plugin.see(l)
+		n := len(out)
+		defer func() { plugin.mark(out[n:]) }()
 		var m message
 		if json.Unmarshal(l.Message, &m) != nil {
 			return
@@ -493,6 +500,7 @@ type builder struct {
 	edits    map[string]int
 	rejected map[int]bool
 	paths    paths
+	plugin   pluginVersion
 }
 
 func (b *builder) add(l line) {
@@ -502,6 +510,9 @@ func (b *builder) add(l line) {
 	if l.IsSidechain || l.IsCompactSummary {
 		return
 	}
+	b.plugin.see(l)
+	n := len(b.events)
+	defer func() { b.plugin.mark(b.events[n:]) }()
 	if b.session == "" {
 		b.session = l.SessionID
 	}

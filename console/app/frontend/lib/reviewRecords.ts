@@ -75,6 +75,10 @@ export type RecordReview = {
   stage?: string | null
   step?: string | null
   skipped?: string | null
+  /** The full hashes of the run's commits, and the version of the solidtrace plugin that ran it. Records from older CLIs do not have them. */
+  base?: string | null
+  head?: string | null
+  plugin?: string | null
   reviewers?: { name?: string; model?: string; effort?: string }[] | null
   verifier?: { model?: string; effort?: string } | null
 }

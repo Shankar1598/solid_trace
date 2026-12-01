@@ -283,3 +283,62 @@ func TestReviewDigestStartsTheReviewAtTheEarliestFirstBlockOfASubagent(t *testin
 		t.Fatalf("events: %v\nwant %v\n%s", got, want, stdout)
 	}
 }
+
+// skillLoaded is the line that Claude Code adds when the skill in folder
+// loads.
+func skillLoaded(uuid, folder, at string) map[string]any {
+	l := in(userLine(uuid, []map[string]any{text("Base directory for this skill: " + folder + "\n\n# A skill")}), "s-1", at)
+	l["isMeta"] = true
+	return l
+}
+
+// blockCall is the lines of a solidtrace review block call in the main
+// transcript of s-1, with its result at uuid.
+func blockCall(uuid, at string) []map[string]any {
+	return []map[string]any{
+		in(assistantLine("a-"+uuid, bash("t-"+uuid, "solidtrace review block <<'EOF'\n"+callRunBlock+"\nEOF")), "s-1", at),
+		in(userLine(uuid, []map[string]any{toolResult("t-"+uuid, fenced(callRunBlock), false)}), "s-1", at),
+	}
+}
+
+func TestReviewDigestGivesEachBlockThePluginVersionOfTheLatestSkillLoadOfItsTranscript(t *testing.T) {
+	projects := t.TempDir()
+	folder := filepath.Join(projects, "-work")
+	lines := []map[string]any{in(userLine("m-task", "Build the parser."), "s-1", "2026-11-03T08:00:00Z")}
+	lines = append(lines, blockCall("m-none", "2026-11-03T08:01:00Z")...)
+	lines = append(lines, skillLoaded("m-load", "/home/x/.claude/plugins/cache/solidtrace/solidtrace/0.24.3/skills/code-review", "2026-11-03T08:02:00Z"),
+		skillLoaded("m-other", "/home/x/.claude/plugins/cache/cursor-plugins/pstack/0.15.46/skills/poteto-mode", "2026-11-03T08:02:10Z"))
+	lines = append(lines, blockCall("m-installed", "2026-11-03T08:03:00Z")...)
+	lines = append(lines, skillLoaded("m-dir", "/work/cli/plugin/skills/code-review", "2026-11-03T08:04:00Z"))
+	lines = append(lines, blockCall("m-plugin-dir", "2026-11-03T08:05:00Z")...)
+	writeLines(t, filepath.Join(folder, "s-1.jsonl"), lines...)
+	// A subagent reads the files of the skill, with Read or cat: its plugin
+	// is the version of their folder. A Read in the repository's plugin
+	// folder is not a run.
+	read := func(uuid, path, at string) map[string]any {
+		return subagentLine(assistantLine(uuid, toolUse("Read", map[string]any{"file_path": path})), "a1", at)
+	}
+	writeLines(t, filepath.Join(folder, "s-1", "subagents", "agent-a1.jsonl"),
+		read("x-read", "/home/x/.claude/plugins/cache/solidtrace/solidtrace-skills/0.24.1/skills/deep-review/SKILL.md", "2026-11-03T08:05:50Z"),
+		subagentLine(assistantLine("x-cat", bash("t-cat", "cat /home/x/.claude/plugins/cache/solidtrace/solidtrace-skills/0.24.2/skills/deep-review/SKILL.md")), "a1", "2026-11-03T08:06:00Z"),
+		read("x-edit", "/work/cli/plugin/skills/deep-review/SKILL.md", "2026-11-03T08:06:10Z"),
+		subagentLine(assistantLine("x-call", bash("t-x", "solidtrace review block <<'EOF'\n"+callRunBlock+"\nEOF")), "a1", "2026-11-03T08:07:00Z"),
+		subagentLine(userLine("x-out", []map[string]any{toolResult("t-x", fenced(callRunBlock), false)}), "a1", "2026-11-03T08:07:00Z"),
+	)
+
+	code, stdout, stderr := runDigest(t, command.Env{ClaudeProjectsDir: projects}, "--session", "s-1")
+
+	if code != 0 {
+		t.Fatalf("exit %d\n%s", code, stderr)
+	}
+	plugins := map[string]any{}
+	for _, e := range decodeDigest(t, stdout).Events {
+		if e["kind"] == "findings" {
+			plugins[e["uuid"].(string)] = e["plugin"]
+		}
+	}
+	want := map[string]any{"m-none": nil, "m-installed": "0.24.3", "m-plugin-dir": nil, "x-out": "0.24.2"}
+	if !reflect.DeepEqual(plugins, want) {
+		t.Fatalf("plugins: %v\nwant %v\n%s", plugins, want, stdout)
+	}
+}

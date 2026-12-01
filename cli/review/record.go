@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -74,8 +75,11 @@ type Story struct {
 	Sessions    []string `json:"sessions"`
 }
 
-// RecordReview is one run of a review. A run from a review start with no
-// block has no block_run, stage, step, reviewers or verifier.
+// RecordReview is one run of a review. Base and Head are the commits of
+// the run's block when each is a full hash, and Plugin is the version of
+// the solidtrace plugin that ran the review. A run from a review start with
+// no block has no block_run, stage, step, base, head, plugin, reviewers or
+// verifier.
 type RecordReview struct {
 	Run       int             `json:"run"`
 	BlockRun  *int            `json:"block_run"`
@@ -87,6 +91,9 @@ type RecordReview struct {
 	Step      *string         `json:"step"`
 	Skipped   *string         `json:"skipped"`
 	Start     string          `json:"start"`
+	Base      *string         `json:"base"`
+	Head      *string         `json:"head"`
+	Plugin    *string         `json:"plugin"`
 	Reviewers json.RawMessage `json:"reviewers"`
 	Verifier  json.RawMessage `json:"verifier"`
 }
@@ -265,6 +272,8 @@ type recordBlock struct {
 	Stage     *string         `json:"stage"`
 	Step      *string         `json:"step"`
 	Skipped   *string         `json:"skipped"`
+	Base      json.RawMessage `json:"base"`
+	Head      json.RawMessage `json:"head"`
 	Reviewers json.RawMessage `json:"reviewers"`
 	Verifier  json.RawMessage `json:"verifier"`
 	Findings  []struct {
@@ -386,6 +395,7 @@ func (b *recordBuilder) newRun(rv RecordReview) int {
 func (b *recordBuilder) runBlock(e Entry, rb recordBlock) {
 	run := b.newRun(RecordReview{BlockRun: rb.Run, Session: e.Session, Writer: e.Writer, Skill: rb.Skill,
 		Trigger: rb.Trigger, Stage: rb.Stage, Step: rb.Step, Skipped: rb.Skipped, Start: e.UUID,
+		Base: b.commit(e, "base", rb.Base), Head: b.commit(e, "head", rb.Head), Plugin: textOrNil(e.Plugin),
 		Reviewers: nullIfEmpty(rb.Reviewers), Verifier: nullIfEmpty(rb.Verifier)})
 	if rb.Run != nil {
 		k := runKey{e.Session, e.Writer, *rb.Run}
@@ -429,6 +439,25 @@ func (b *recordBuilder) runBlock(e Entry, rb recordBlock) {
 			ID: fmt.Sprintf("%d.%s", run, c.ID), Run: run, Reviewer: c.Reviewer, Ask: c.Ask, Evidence: []string{},
 		})
 	}
+}
+
+// fullHash is the full hash of a git commit: SHA-1 or SHA-256.
+var fullHash = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
+
+// commit is the value of the field of the block e when it is the full hash
+// of a commit. Else it is nil, with a warning: a value such as main or $B
+// names no fixed commit.
+func (b *recordBuilder) commit(e Entry, field string, raw json.RawMessage) *string {
+	var hash string
+	if json.Unmarshal(raw, &hash) == nil && fullHash.MatchString(hash) {
+		return &hash
+	}
+	value := string(raw)
+	if len(raw) == 0 {
+		value = "none"
+	}
+	b.warn("the block %s has the %s %s, which is not the full hash of a commit: the record gives null", e.UUID, field, value)
+	return nil
 }
 
 func (b *recordBuilder) update(e Entry, rb recordBlock) {

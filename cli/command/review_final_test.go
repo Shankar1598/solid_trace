@@ -107,6 +107,19 @@ func TestReviewFinalTakesARecordOfRound1WithNoPRAndNoFindings(t *testing.T) {
 	}
 }
 
+func TestReviewFinalTakesARunFromAnOlderCLIWithNoBaseHeadOrPlugin(t *testing.T) {
+	projects, project := finalProjects(t)
+	record := `{"version":2,"sessions":[],"pr":null,"round":1,"story":{"started_from":"s","changes":[],"reviews":[],"after_review":[],"sessions":[]},` +
+		`"reviews":[{"run":1,"block_run":1,"session":"s1","writer":"","skill":"code-review","trigger":"agent","stage":"step","step":"s-01",` +
+		`"skipped":null,"start":"u-b1","reviewers":[],"verifier":null}],"findings":[],"confirmations":[]}`
+
+	code, out, stderr := runFinal(t, projects, record)
+
+	if code != 0 || stderr != "" || out != "record: round 1, 0 findings, 0 fixed, kept in "+recordFile(project, 1, "")+"\n" {
+		t.Fatalf("exit %d\nstdout: %s\nstderr: %s", code, out, stderr)
+	}
+}
+
 func TestReviewFinalTakesTheRecordThatReviewRecordPrints(t *testing.T) {
 	projects, _ := finalProjects(t)
 	var record bytes.Buffer
