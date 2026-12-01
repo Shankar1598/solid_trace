@@ -19,7 +19,7 @@ var defaultModels = []struct {
 	role  string
 	value any // a string, or a []string for deep-review
 }{
-	{"bugs-and-spec", "inherit xhigh"},
+	{"bugs-and-spec", "inherit high"},
 	{"tests", "inherit"},
 	{"code-quality", "sonnet high"},
 	{"verifier", "inherit"},

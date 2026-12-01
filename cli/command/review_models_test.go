@@ -55,7 +55,7 @@ func TestReviewModelsGivesTheDefaultsWithTheSessionsModelAndEffort(t *testing.T)
 	code, stdout, stderr := runModels(t, home, "medium", "")
 
 	want := lines(
-		"bugs-and-spec opus xhigh",
+		"bugs-and-spec opus high",
 		"tests opus medium",
 		"code-quality sonnet high",
 		"verifier opus medium",
@@ -96,7 +96,7 @@ bugs-and-spec = "haiku low"
 	code, stdout, stderr := runModels(t, home, "max", config)
 
 	want := lines(
-		"bugs-and-spec fable xhigh",
+		"bugs-and-spec fable high",
 		"tests sonnet high",
 		"code-quality sonnet high",
 		"verifier fable xhigh",
@@ -129,7 +129,7 @@ func TestReviewModelsGivesInheritWhenTheSessionHasNoTranscript(t *testing.T) {
 	if code != 0 || stderr != "" {
 		t.Fatalf("exit %d\n%s", code, stderr)
 	}
-	for _, want := range []string{"bugs-and-spec inherit xhigh\n", "tests inherit high\n", "deep-review[1] opus xhigh\n", "sessions inherit\n"} {
+	for _, want := range []string{"bugs-and-spec inherit high\n", "tests inherit high\n", "deep-review[1] opus xhigh\n", "sessions inherit\n"} {
 		if !strings.Contains(stdout, want) {
 			t.Errorf("no %q in\n%s", want, stdout)
 		}

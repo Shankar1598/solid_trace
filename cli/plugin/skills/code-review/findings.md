@@ -6,7 +6,7 @@ Each review records one block with `solidtrace review block`, which checks the b
 solidtrace review block <<'EOF'
 {"version": 3, "run": 3, "skill": "code-review", "trigger": "agent", "stage": "step", "step": "otlp-03",
  "base": "<commit>", "head": "<git rev-parse HEAD>",
- "reviewers": [{"name": "bugs-and-spec", "model": "opus", "effort": "xhigh"},
+ "reviewers": [{"name": "bugs-and-spec", "model": "opus", "effort": "high"},
                {"name": "code-quality", "model": "sonnet", "effort": "high"}],
  "verifier": {"model": "opus", "effort": "xhigh"},
  "findings": [

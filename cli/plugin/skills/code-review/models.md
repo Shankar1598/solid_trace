@@ -6,7 +6,7 @@ The repository can set the model and effort of each role in `.solidtrace/review.
 
 ```toml
 [models]
-bugs-and-spec = "inherit xhigh"
+bugs-and-spec = "inherit high"
 tests = "inherit"
 code-quality = "sonnet high"
 verifier = "inherit"
@@ -21,7 +21,7 @@ Each value is a model alias (`opus`, `sonnet`, `haiku` or `fable`) and an option
 
 | Role | Default | Used by |
 |---|---|---|
-| `bugs-and-spec` | `inherit xhigh` | code-review |
+| `bugs-and-spec` | `inherit high` | code-review |
 | `tests` | `inherit` | code-review |
 | `code-quality` | `sonnet high` | code-review |
 | `verifier` | `inherit` | code-review, update-pr |

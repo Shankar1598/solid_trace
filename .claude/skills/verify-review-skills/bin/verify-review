@@ -747,7 +747,7 @@ def find_subagent(calls, name, end):
 def expected_roles(lead):
     """What each role must run at in the fixture: its line of review.toml, with the rules of
     the plan. inherit is the lead's alias and effort (T5); an alias with no effort is high
-    (T5); bugs-and-spec has no line, so its default inherit xhigh applies (D4)."""
+    (T5); bugs-and-spec has no line, so its default inherit high applies (D4)."""
     import tomllib
     models = tomllib.loads((FIXTURE / "base/.solidtrace/review.toml").read_text()).get("models", {})
     alias, effort = lead.split()
@@ -758,7 +758,7 @@ def expected_roles(lead):
         e = parts[1] if len(parts) > 1 else (effort if parts[0] == "inherit" else "high")
         return a, e
 
-    out = {"bugs-and-spec": resolve(models.get("bugs-and-spec", "inherit xhigh"))}
+    out = {"bugs-and-spec": resolve(models.get("bugs-and-spec", "inherit high"))}
     for role, v in models.items():
         if isinstance(v, list):
             for i, x in enumerate(v):
@@ -910,8 +910,8 @@ def check_a2(s, calls, lead):
                     bad.append(f"run {b['run']} {name}: effort {eff!r} is not one of the levels")
                 if model not in ALIASES:
                     bad.append(f"run {b['run']} {name}: model {model!r} is not an alias")
-                if name == "bugs-and-spec" and eff != "xhigh":
-                    bad.append(f"run {b['run']} bugs-and-spec ran at {eff!r}, not xhigh (D4)")
+                if name == "bugs-and-spec" and eff != "high":
+                    bad.append(f"run {b['run']} bugs-and-spec ran at {eff!r}, not high (D4)")
                 if name in want and (model, eff) != want[name]:
                     toml_bad.append(f"run {b['run']} {name}: block {model} {eff}, review.toml gives {' '.join(want[name])}")
                 call = find_subagent(agents, name, end)
@@ -928,7 +928,7 @@ def check_a2(s, calls, lead):
                 out.append(("INFO", "A2", f"run {b['run']} {name}: block {model} {eff}; agent {call['agent']} ran {models} {efforts}"))
     if not seen:
         bad.append("no reviewer in any run block")
-    out.append(("FAIL" if bad else "PASS", "A2", "; ".join(bad) if bad else f"{seen} reviewers and verifiers: each effort is a level and equals its transcript, each model agrees, bugs-and-spec at xhigh"))
+    out.append(("FAIL" if bad else "PASS", "A2", "; ".join(bad) if bad else f"{seen} reviewers and verifiers: each effort is a level and equals its transcript, each model agrees, bugs-and-spec at high"))
     out.append(("FAIL" if toml_bad or not seen else "PASS", "A2-toml", "; ".join(toml_bad) if toml_bad else
                 f"each role ran at its line of the fixture's review.toml, with inherit = the lead ({lead})"))
     return out
