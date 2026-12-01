@@ -125,7 +125,10 @@ func (c *blockContext) see(l line) {
 			if all := installedSkills.FindAllSubmatch(bl.Input, -1); len(all) > 0 {
 				c.version, c.versionAt = string(all[len(all)-1][1]), c.now
 			}
-			if (bl.Name == "Read" || bl.Name == "Bash") && installedSkillFile.Match(bl.Input) {
+			// A Bash call can give the folder and the file apart, as in
+			// cd <skills>; cat deep-review/SKILL.md.
+			if bl.Name == "Read" && installedSkillFile.Match(bl.Input) ||
+				bl.Name == "Bash" && installedSkills.Match(bl.Input) && bytes.Contains(bl.Input, []byte("SKILL.md")) {
 				c.startSpan()
 			}
 		}

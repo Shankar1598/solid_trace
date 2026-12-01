@@ -551,3 +551,44 @@ func TestReviewDigestStartsASpanAtTheFirstLineOrAtARunOfAnInstalledSkill(t *test
 		t.Fatalf("costs: %v\nwant %v", got, want)
 	}
 }
+
+func TestReviewDigestStartsASpanAtABashCallThatNamesAnInstalledSkillsFolderAndASKILLmd(t *testing.T) {
+	skills := "/home/u/.claude/plugins/cache/m/solidtrace/0.27.1/skills"
+	for _, c := range []struct {
+		name, command string
+		starts        bool
+	}{
+		{"a cd to the folder", "cd " + skills + "; cat deep-review/SKILL.md", true},
+		{"the folder in a variable", "P=" + skills + "; cat $P/deep-review/SKILL.md", true},
+		{"other files of a skill", "B=" + skills + "/code-review; cat $B/models.md $B/findings.md", false},
+		{"a file that is not SKILL.md", "cat " + skills + "/open-pr/record.md", false},
+		{"a folder with no version", "cat cli/plugin/skills/deep-review/SKILL.md", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			at := func(l map[string]any, time string) map[string]any { return in(l, "s-1", "2026-11-03T09:"+time+"Z") }
+			path := transcript(t,
+				at(userLine("u-task", "Build the parser."), "00:00"),
+				at(spent(assistantLine("a-block", bash("t-b", "solidtrace review block <<'EOF'\n"+callRunBlock+"\nEOF")), "msg-1", 3), "00:20"),
+				at(userLine("u-block", []map[string]any{toolResult("t-b", fenced(callRunBlock), false)}), "00:30"),
+				at(spent(assistantLine("a-other", text("Next, the deep review.")), "msg-2", 100), "00:40"),
+				at(spent(assistantLine("a-cmd", bash("t-cmd", c.command)), "msg-3", 2), "01:00"),
+				at(spent(assistantLine("a-block2", bash("t-b2", "solidtrace review block <<'EOF'\n"+callRunBlock+"\nEOF")), "msg-4", 1), "01:10"),
+				at(userLine("u-block2", []map[string]any{toolResult("t-b2", fenced(callRunBlock), false)}), "01:30"),
+			)
+
+			code, stdout, stderr := runDigest(t, command.Env{}, "--file", path)
+
+			if code != 0 {
+				t.Fatalf("exit %d\n%s", code, stderr)
+			}
+			// With no start at the call, the span starts at the block before it.
+			want := cost(60, 100+2+1)
+			if c.starts {
+				want = cost(30, 2+1)
+			}
+			if got := costs(decodeDigest(t, stdout))["u-block2"]; !reflect.DeepEqual(got, want) {
+				t.Fatalf("cost: %v\nwant %v", got, want)
+			}
+		})
+	}
+}
