@@ -12,6 +12,10 @@
 #   SOLIDTRACE_CONSOLE_URL and SOLIDTRACE_INGEST_URL   sign in when this
 #                           machine has no sign-in (Console's Capture setup
 #                           page gives both)
+#   SOLIDTRACE_AUTO_UPDATE=1  turn on auto-update: after each upload, the
+#                           background capture installs the release of your
+#                           SolidTrace instance when it is newer (see
+#                           solidtrace auto-update)
 
 set -eu
 
@@ -49,6 +53,11 @@ main() {
   info "Installing the solidtrace CLI in $BIN_DIR"
   curl -fsSL "$RELEASE_URL/install.sh" | SOLIDTRACE_VERSION="$VERSION" SOLIDTRACE_INSTALL_DIR="$BIN_DIR" sh \
     || fail "the CLI install failed"
+  if [ "${SOLIDTRACE_AUTO_UPDATE:-}" = 1 ]; then
+    info "Turning on auto-update"
+    "$ST" auto-update on 2>/dev/null \
+      || todo "solidtrace $VERSION has no auto-update. Use a newer release, then run: $ST auto-update on"
+  fi
   case ":$PATH:" in
     *":$BIN_DIR:"*) ;;
     *) todo "Add $BIN_DIR to PATH, so that the solidtrace plugin finds solidtrace." ;;
