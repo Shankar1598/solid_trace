@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/solidtrace/cli/capture"
+	"github.com/solidtrace/cli/credentials"
 	"github.com/solidtrace/cli/review"
 )
 
@@ -83,12 +84,22 @@ func reviewFinal(args []string, env Env) int {
 // sign-in, there is no link.
 func recordLink(env Env, record review.Record, sessionID string) string {
 	c, err := env.store().Load()
-	if err != nil || c.InstanceURL == "" || c.Organization == nil {
+	if err != nil {
 		return ""
 	}
 	key := sessionID
 	if record.PR != nil && *record.PR != "" {
 		key = *record.PR
+	}
+	return recordPage(c, key)
+}
+
+// recordPage is the Console page of the Review records of key, a PR or an
+// Agent session, in the sign-in's Organization. "" when the sign-in has no
+// Organization.
+func recordPage(c credentials.Credentials, key string) string {
+	if c.InstanceURL == "" || c.Organization == nil {
+		return ""
 	}
 	return strings.TrimRight(c.InstanceURL, "/") + "/" + url.PathEscape(c.Organization.Slug) + "/review_records/record?key=" + url.QueryEscape(key)
 }

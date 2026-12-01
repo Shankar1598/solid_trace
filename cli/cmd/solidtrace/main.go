@@ -16,6 +16,7 @@ import (
 
 	"github.com/solidtrace/cli/agentsocket"
 	"github.com/solidtrace/cli/command"
+	"github.com/solidtrace/cli/forge"
 	"github.com/solidtrace/cli/version"
 )
 
@@ -44,6 +45,11 @@ func main() {
 		ClaudeEffort:    os.Getenv("CLAUDE_EFFORT"),
 		StartClaude:     startClaude,
 		Update:          update,
+		Forges: forge.Config{
+			GitHubToken:    func() string { return forge.GitHubToken(os.Getenv) },
+			BitbucketEmail: os.Getenv("BITBUCKET_EMAIL"),
+			BitbucketToken: os.Getenv("BITBUCKET_TOKEN"),
+		},
 	}
 	if home, err := os.UserHomeDir(); err == nil || os.Getenv("CLAUDE_CONFIG_DIR") != "" {
 		env.ClaudeProjectsDir = command.ClaudeProjectsDir(os.Getenv, home)

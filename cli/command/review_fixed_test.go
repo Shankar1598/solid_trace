@@ -185,13 +185,13 @@ func TestReviewUsageListsEachVerb(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	command.Run(context.Background(), []string{"--help"}, command.Env{Stdout: &stdout, Stderr: &stderr})
 	for _, want := range []string{"solidtrace review check --digest PATH --record PATH", "solidtrace review fixed [COMMIT]",
-		"solidtrace review block\n", "solidtrace review final FILE [--session ID]\n", "solidtrace review models\n", "solidtrace review record --digest PATH [--notes PATH] [--pr URL] [--pr-body FILE] [--round N]"} {
+		"solidtrace review block\n", "solidtrace review final FILE [--session ID]\n", "solidtrace review models\n", "solidtrace review prs [--days N] [--json]\n", "solidtrace review record --digest PATH [--notes PATH] [--pr URL] [--pr-body FILE] [--round N]"} {
 		if !strings.Contains(stdout.String(), want) {
 			t.Errorf("the usage has no %q", want)
 		}
 	}
 	command.Run(context.Background(), []string{"review"}, command.Env{Stdout: &stdout, Stderr: &stderr})
-	if !strings.Contains(stderr.String(), "give digest, sessions, check, fixed, block, record, final or models") {
+	if !strings.Contains(stderr.String(), "give digest, sessions, check, fixed, block, record, final, models or prs") {
 		t.Errorf("review with no verb: %s", stderr.String())
 	}
 }

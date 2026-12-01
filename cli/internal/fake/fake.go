@@ -500,6 +500,11 @@ type AgentAPI struct {
 	// OlderServer answers /files as a server older than resume: 403 to
 	// another person's Agent session.
 	OlderServer bool
+	// ReviewRecords are the items of the review records call, before the
+	// filter by pr_prefix. NoReviewRecords answers 404 to the call, as a
+	// server older than it.
+	ReviewRecords   []map[string]any
+	NoReviewRecords bool
 
 	evidence      map[string]*EvidenceFile
 	evidenceOrder []string
@@ -599,6 +604,7 @@ func NewAgentAPI(oauth *OAuth) *AgentAPI {
 	mux.HandleFunc("POST /api/agent/v1/agent-sessions/{id}/files", f.upload)
 	mux.HandleFunc("POST /api/agent/v1/agent-sessions/{id}/evidence", f.addEvidence)
 	mux.HandleFunc("GET /api/agent/v1/agent-sessions/{id}/download", f.download)
+	mux.HandleFunc("GET /api/agent/v1/review-records", f.reviewRecords)
 	f.Server = httptest.NewServer(mux)
 	return f
 }
@@ -666,6 +672,33 @@ func (f *AgentAPI) capturedRepositories(w http.ResponseWriter, r *http.Request) 
 		"organization":          map[string]any{"name": org.Name, "slug": org.Slug},
 		"captured_repositories": repositories,
 	})
+}
+
+// reviewRecords answers the review records call: the items of
+// ReviewRecords whose pr starts with pr_prefix, the case not counted.
+func (f *AgentAPI) reviewRecords(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	records, older := f.ReviewRecords, f.NoReviewRecords
+	f.mu.Unlock()
+	if older {
+		http.NotFound(w, r)
+		return
+	}
+	if f.check(w, r) == nil {
+		return
+	}
+	prefix := strings.ToLower(r.URL.Query().Get("pr_prefix"))
+	if !strings.HasPrefix(prefix, "https://") {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "Send pr_prefix."})
+		return
+	}
+	kept := []map[string]any{}
+	for _, record := range records {
+		if pr, _ := record["pr"].(string); strings.HasPrefix(strings.ToLower(pr), prefix) {
+			kept = append(kept, record)
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"review_records": kept, "more": false})
 }
 
 // olderThan compares solidtrace/<version> with minimum (major.minor.patch).

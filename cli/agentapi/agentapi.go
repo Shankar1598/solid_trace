@@ -255,6 +255,37 @@ func (c *Client) AddEvidence(ctx context.Context, sessionID, caption string, dat
 	return answer, err
 }
 
+// ReviewRecord is the newest round of the Review record of one PR, as the
+// review records call gives it.
+type ReviewRecord struct {
+	PR                    string    `json:"pr"`
+	Title                 string    `json:"title"`
+	Round                 int       `json:"round"`
+	StoredAt              time.Time `json:"stored_at"`
+	Findings              int       `json:"findings"`
+	Fixed                 int       `json:"fixed"`
+	Missed                int       `json:"missed"`
+	ConfirmationsNotGiven int       `json:"confirmations_not_given"`
+	// Record is the record's JSON, null when the server no longer has it.
+	Record json.RawMessage `json:"record"`
+}
+
+// ReviewRecords is the answer of the review records call: at most 100
+// PRs, the PR stored last first. More is true when the server has more.
+type ReviewRecords struct {
+	ReviewRecords []ReviewRecord `json:"review_records"`
+	More          bool           `json:"more"`
+}
+
+// ReviewRecords gets the newest Review record of each PR whose URL starts
+// with prPrefix. It needs a token with sessions:download. A server older
+// than the call answers 404.
+func (c *Client) ReviewRecords(ctx context.Context, prPrefix string) (ReviewRecords, error) {
+	var answer ReviewRecords
+	err := c.getJSON(ctx, "/review-records?pr_prefix="+url.QueryEscape(prPrefix), &answer)
+	return answer, err
+}
+
 type requestBody struct {
 	data     []byte
 	encoding string
