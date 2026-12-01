@@ -51,6 +51,7 @@ LEVELS = ["low", "medium", "high", "xhigh", "max"]
 ALIASES = ["opus", "sonnet", "haiku", "fable"]
 REVIEW_SKILL = re.compile(r"(^|:)(review|interrogate)$|-review$")
 SKILL_LINE = "Base directory for this skill: "
+SKILL_FILE = re.compile(r"/solidtrace/[^/]+/skills/")  # a file of a solidtrace plugin with a version (T6)
 CACHE_PATH = re.compile(r"/plugins/cache/([^/]+)/([^/]+)/([^/]+)/skills/([^/\s]+)")
 BLOCK_CALL = re.compile(r"\bsolidtrace\s+review\s+(block|fixed)\b")
 FENCE = re.compile(r"```solidtrace-findings\n(.*?)\n```", re.S)
@@ -765,8 +766,9 @@ def expected_roles(lead):
 def span_cost(s, writer, end_time, prev_block_time):
     """The B4 span of a block, as this check reads the plan: it starts at the latest of a
     review start (a Skill call or a typed command of a review skill), a 'Base directory for
-    this skill:' line of a solidtrace skill, and the writer's accepted block before it, in the
-    block's transcript; it ends at the result line of the block's call. Tokens: the assistant
+    this skill:' line of a solidtrace skill, a Read call of a file under
+    .../solidtrace/<version>/skills/ (T6's path rule; the time of the Read call), and the
+    writer's accepted block before it, in the block's transcript; it ends at the result line of the block's call. Tokens: the assistant
     lines of that transcript with start <= timestamp <= end, and every line of each subagent
     transcript whose first line is in the span, each message.id once."""
     lines = s.lines_of(writer)
@@ -774,6 +776,8 @@ def span_cost(s, writer, end_time, prev_block_time):
     starts = [ts(t) for t, p in skill_lines(lines) if "/solidtrace/" in p and ts(t) <= end]
     for u in tool_uses(lines):
         if u["name"] == "Skill" and REVIEW_SKILL.search(u["input"].get("skill", "")) and ts(u["time"]) <= end:
+            starts.append(ts(u["time"]))
+        if u["name"] == "Read" and SKILL_FILE.search(u["input"].get("file_path", "")) and ts(u["time"]) <= end:
             starts.append(ts(u["time"]))
     for l in lines:
         if l.get("type") == "user":

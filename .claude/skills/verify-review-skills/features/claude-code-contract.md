@@ -8,7 +8,7 @@ The Review record takes its values from what Claude Code writes: the effort in a
 - `F2`: each assistant line of the subagent transcript has the effort that its Agent call passed.
 - `F3`: each assistant line of each transcript has `effort`, `requestedModel` and `version`; subagent lines have their `agentId`; each Agent call has `<session>/subagents/agent-<id>.jsonl`.
 - `F4`: the line `Base directory for this skill: …/plugins/cache/<marketplace>/solidtrace/<installed version>/skills/<skill>`.
-- `F5` (INFO): the effort of a Sonnet subagent with no effort. On 2026-12-01 (2.1.326), with a lead at `xhigh`, it ran at `xhigh`, not `medium` as the plan's F5 says.
+- `F5` (INFO): the effort of a Sonnet subagent with no effort. It depends on how the lead runs: on 2026-12-01 (2.1.326) it took the lead's effort under a `claude -p` lead (`xhigh` and `medium`), and ran at `medium` under an interactive `xhigh` session. No code depends on it, because A2 refuses `default`.
 - `F6`: each assistant line has the 4 usage counts and a timestamp; all lines of one `message.id` repeat the same usage.
 - `time`: the check takes less than 60 s.
 - `self-test`: the check fails when a fact breaks.
