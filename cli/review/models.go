@@ -19,7 +19,7 @@ var defaultModels = []struct {
 	role  string
 	value any // a string, or a []string for deep-review
 }{
-	{"bugs-and-spec", "inherit high"},
+	{"bugs-and-spec", "inherit high+"},
 	{"tests", "inherit"},
 	{"code-quality", "sonnet high"},
 	{"verifier", "inherit"},
@@ -52,9 +52,10 @@ type Inherit struct {
 // ReviewModels gives the model and the effort of each role: its value in
 // the [models] table of the review.toml text config, else its default. A
 // value that is not valid gives the default, with a problem. inherit is
-// the session's alias and, when the value has no effort, its effort. A
-// model with no effort runs at high, but the sessions role gets an effort
-// only from its value.
+// the session's alias and, when the value has no effort, its effort. An
+// effort with +, such as high+, is that effort or the session's, the
+// higher of the two. A model with no effort runs at high, but the sessions
+// role gets an effort only from its value.
 func ReviewModels(config string, s Inherit) ([]RoleModel, []string) {
 	if !slices.Contains(blockEfforts, s.Effort) {
 		s.Effort = "high"
@@ -88,8 +89,12 @@ func ReviewModels(config string, s Inherit) ([]RoleModel, []string) {
 }
 
 // setting is one value of a role: a model alias or inherit, and an effort
-// ("" when the value has none).
-type setting struct{ model, effort string }
+// ("" when the value has none). atLeast is the + of an effort such as
+// high+: the session's effort when it is higher.
+type setting struct {
+	model, effort string
+	atLeast       bool
+}
 
 // parseSettings gives the settings of a role's value: a string, or a list
 // of one or more strings. ok is false when a setting is not valid.
@@ -105,7 +110,7 @@ func parseSettings(v any) (settings []setting, ok bool) {
 		f := strings.Fields(value)
 		switch len(f) {
 		case 2:
-			s.effort = f[1]
+			s.effort, s.atLeast = strings.CutSuffix(f[1], "+")
 			fallthrough
 		case 1:
 			s.model = f[0]
@@ -113,7 +118,7 @@ func parseSettings(v any) (settings []setting, ok bool) {
 			return nil, false
 		}
 		if s.model != "inherit" && !slices.Contains(blockModels, s.model) ||
-			s.effort != "" && !slices.Contains(blockEfforts, s.effort) {
+			(s.effort != "" || s.atLeast) && !slices.Contains(blockEfforts, s.effort) {
 			return nil, false
 		}
 		settings = append(settings, s)
@@ -127,6 +132,10 @@ func (v setting) resolve(role string, effortOnlyFromValue bool, s Inherit) RoleM
 		r.Model = s.Alias
 	}
 	switch {
+	case v.atLeast:
+		if slices.Index(blockEfforts, s.Effort) > slices.Index(blockEfforts, v.effort) {
+			r.Effort = s.Effort
+		}
 	case v.effort != "" || effortOnlyFromValue:
 	case v.model == "inherit":
 		r.Effort = s.Effort

@@ -1,5 +1,5 @@
 # Cheap models for the verification run. bugs-and-spec has no line, so its
-# default applies (D4 sets it to "inherit high"). tests = "inherit" checks T5.
+# default applies (D4 sets it to "inherit high+"). tests = "inherit" checks T5.
 [models]
 tests = "inherit"
 code-quality = "sonnet low"

@@ -5,7 +5,7 @@
 ## Sub-features
 
 - `A1`: each accepted block has full hashes of fixture commits for base, head and each fix commit, and base is an ancestor of head; `review fixed` ran and passed.
-- `A2`: each reviewer's and the verifier's effort and model equal its subagent transcript; `tests = "inherit"` gives the lead's model and `$CLAUDE_EFFORT` (T5); `code-quality = "sonnet low"` gives `sonnet low`; `bugs-and-spec` has no line and runs at `high` (D4).
+- `A2`: each reviewer's and the verifier's effort and model equal its subagent transcript; `tests = "inherit"` gives the lead's model and `$CLAUDE_EFFORT` (T5); `code-quality = "sonnet low"` gives `sonnet low`; `bugs-and-spec` has no line and runs at the lead's effort or `high`, the higher (D4).
 - `B2`: the block is version 3, with `dropped` as a list.
 - `B1`, `B4`: the record of the session gives each block run its base, head, plugin and cost (see [open-pr-record.md](open-pr-record.md)).
 
@@ -17,7 +17,7 @@
 
 - `"$VR" run --scenario code-review --label <pr>` as a background command. It takes about 5 to 15 minutes.
 - Pass for A1: `A1-cli` and `A1` `PASS`, and an `INFO A1` line for a `fixed` call with exit 0.
-- Pass for A2: `A2-cli` and `A2` `PASS`; the `INFO A2` lines show `tests` at the lead's effort (`medium`), `code-quality` and `verifier` at `sonnet low`, and `bugs-and-spec` at `high`.
+- Pass for A2: `A2-cli` and `A2` `PASS`; the `INFO A2` lines show `tests` at the lead's effort (`medium`), `code-quality` and `verifier` at `sonnet low`, and `bugs-and-spec` at `high` (the lead is at `medium`).
 - Pass for B2 (this skill's part): `B2` `PASS`.
 - Proof: `results.txt`, the transcripts in `evidence/claude/projects/`, and `fixture.bundle` (`git clone` it and `git log --format='%H %s%n%(trailers)'` shows the fix commit and its `Review-Findings` trailer).
 

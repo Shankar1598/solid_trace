@@ -96,7 +96,7 @@ bugs-and-spec = "haiku low"
 	code, stdout, stderr := runModels(t, home, "max", config)
 
 	want := lines(
-		"bugs-and-spec fable high",
+		"bugs-and-spec fable max",
 		"tests sonnet high",
 		"code-quality sonnet high",
 		"verifier fable xhigh",
