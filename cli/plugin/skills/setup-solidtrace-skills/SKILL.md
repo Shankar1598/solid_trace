@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Set up the SolidTrace skills
 
-The skills of this plugin need no other skills. When they are installed, `open-pr` cleans up the branch with the `deslop` skill before its final review, and `open-pr` and `update-pr` write the PR body with the `/wait-what` skill and pstack's `technical-writing` skill. This skill installs pstack, sets up its models, and installs `/wait-what` and `deslop`.
+The skills of this plugin need no other skills. When they are installed, `open-pr` cleans up the branch with the `deslop` skill before its final review, `open-pr` and `update-pr` write the PR body with the `/wait-what` skill and pstack's `technical-writing` skill, and `walk-dont-run` gives each item with `/wait-what`. This skill installs pstack, sets up its models, and installs `/wait-what` and `deslop`.
 
 Do the steps in order. When a step finds its part already there, it changes nothing.
 
