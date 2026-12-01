@@ -133,6 +133,22 @@ export function shortSession(cwd: string, text: string, usage: Usage, start = mi
 }
 
 /**
+ * An Agent session of count turns: each a person message `Message <n>`
+ * (from 001) and the reply `Reply <n>`, so its timeline has more than one
+ * page when 2 * count is more than 200 steps.
+ */
+export function manyMessagesSession(cwd: string, count: number, usage: Usage): FixtureSession {
+  const id = randomUUID()
+  const main = new Transcript(id, cwd, minutesAgo(20))
+  for (let n = 1; n <= count; n++) {
+    const num = String(n).padStart(3, '0')
+    main.person(`Message ${num}`)
+    main.reply([{ type: 'text', text: `Reply ${num}` }], usage)
+  }
+  return { id, files: { [`${id}.jsonl`]: main.text() } }
+}
+
+/**
  * The long Agent session: a person message with a secret, an Agent tool call
  * whose subagent has its own transcript, and a Bash call whose output is
  * past the Log limit of 64 KiB, with a second secret and an end marker

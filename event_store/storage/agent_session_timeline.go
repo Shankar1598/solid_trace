@@ -69,6 +69,9 @@ type AgentTimelinePage struct {
 	Paths []string
 	// After, if set, is the place of the last step of the page before.
 	After *AgentTimelineCursor
+	// From, if set, is the place of the first step of the page: the page
+	// starts at that step, the step included.
+	From *AgentTimelineCursor
 	// Newest gives the steps in the reverse order, the newest first, so
 	// that the first page is the end of the timeline and each page after
 	// it is older.
@@ -133,6 +136,9 @@ func (s *ClickHouseLogs) AgentSessionTimeline(ctx context.Context, projectID uin
 	if page.After != nil {
 		a := page.After
 		inner += fmt.Sprintf(" AND (%s) %s (%s, %s, %d, %d)", place, past, chsql.Time(a.Time), chsql.String(a.Path), a.Version, a.Offset)
+	}
+	if f := page.From; f != nil {
+		inner += fmt.Sprintf(" AND (%s) %s= (%s, %s, %d, %d)", place, past, chsql.Time(f.Time), chsql.String(f.Path), f.Version, f.Offset)
 	}
 	// The ids of the page first, so that the messages of the other steps
 	// are not read.

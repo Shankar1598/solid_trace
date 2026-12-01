@@ -40,6 +40,9 @@ type agentSessionRequest struct {
 	// "newest", the newest step first: then the first page is the end of
 	// the timeline, and a cursor gives the older steps before it.
 	Order string `json:"order"`
+	// From, if set, is the place of a step: the page starts at that step,
+	// the step included. Only with no cursor and the oldest order.
+	From string `json:"from"`
 }
 
 type (
@@ -81,6 +84,9 @@ type (
 		// Author is who said a person message of a Run's Agent session; nil
 		// on any other step, and on each step of another Agent session.
 		Author *storage.AgentAuthor `json:"author,omitempty"`
+		// Place names the step in the timeline: a page's from gives the
+		// timeline from it.
+		Place string `json:"place"`
 	}
 	agentStepTokens struct {
 		Input      uint64 `json:"input"`
@@ -122,13 +128,12 @@ func (h *AgentSessionsHandler) Show(c *fiber.Ctx) error {
 	if limit == 0 {
 		limit = agentTimelineDefault
 	}
-	var after *storage.AgentTimelineCursor
-	if req.Cursor != "" {
-		after = &storage.AgentTimelineCursor{}
-		raw, err := base64.RawURLEncoding.DecodeString(req.Cursor)
-		if err != nil || json.Unmarshal(raw, after) != nil {
-			return c.Status(400).JSON(fiber.Map{"error": "the cursor is not one that a page gave"})
-		}
+	if req.From != "" && (req.Cursor != "" || req.Order == "newest") {
+		return c.Status(400).JSON(fiber.Map{"error": "from goes only with no cursor and the oldest order"})
+	}
+	after, ok := placeFrom(req.Cursor)
+	if !ok {
+		return c.Status(400).JSON(fiber.Map{"error": "the cursor is not one that a page gave"})
 	}
 
 	ctx, cancel := context.WithTimeout(storage.TagRead(c.UserContext(), projectID, storage.ReadAgentSession), agentSessionsTimeout)
@@ -145,6 +150,12 @@ func (h *AgentSessionsHandler) Show(c *fiber.Ctx) error {
 		return c.Status(404).JSON(fiber.Map{"error": "no such Agent session"})
 	}
 	session := found[0]
+	// After the lookup, so that an Agent session that the Project does not
+	// have is a 404 also with a bad from.
+	from, ok := placeFrom(req.From)
+	if !ok {
+		return c.Status(400).JSON(fiber.Map{"error": "from is not the place of a step"})
+	}
 
 	var paths []string
 	for _, f := range session.Files {
@@ -159,7 +170,7 @@ func (h *AgentSessionsHandler) Show(c *fiber.Ctx) error {
 	if req.Path != "" && len(paths) == 0 {
 		return c.Status(404).JSON(fiber.Map{"error": "the Agent session has no such transcript"})
 	}
-	steps, err := h.sessions.AgentSessionTimeline(ctx, projectID, session, storage.AgentTimelinePage{Paths: paths, After: after, Limit: limit, Search: req.Search,
+	steps, err := h.sessions.AgentSessionTimeline(ctx, projectID, session, storage.AgentTimelinePage{Paths: paths, After: after, From: from, Limit: limit, Search: req.Search,
 		Newest: req.Order == "newest"})
 	if err != nil {
 		return fail("timeline", err)
@@ -179,8 +190,7 @@ func (h *AgentSessionsHandler) Show(c *fiber.Ctx) error {
 	}
 	if len(steps) > limit {
 		steps = steps[:limit]
-		raw, _ := json.Marshal(steps[limit-1].CursorOf())
-		answer.NextCursor = base64.RawURLEncoding.EncodeToString(raw)
+		answer.NextCursor = placeOf(steps[limit-1])
 	}
 	var authors map[string]storage.AgentAuthor
 	if session.RunID != "" {
@@ -192,7 +202,7 @@ func (h *AgentSessionsHandler) Show(c *fiber.Ctx) error {
 		step := agentStep{
 			ID: s.ID.String(), Time: s.Time, Path: s.Path, Version: s.Version, Offset: s.Offset, Line: s.Line, Role: s.Role,
 			Text: s.Text, ToolName: s.ToolName, ToolUseID: s.ToolUseID, SubagentID: s.SubagentID, Model: s.Model,
-			Effort: s.Effort, Level: s.Level, CostUSD: s.CostUSD, Cut: s.Cut,
+			Effort: s.Effort, Level: s.Level, CostUSD: s.CostUSD, Cut: s.Cut, Place: placeOf(s),
 		}
 		if t := s.Tokens; t != nil {
 			step.Tokens = &agentStepTokens{Input: t.Input, Output: t.Output, CacheRead: t.CacheRead, CacheWrite: t.CacheWrite}
@@ -209,6 +219,27 @@ func (h *AgentSessionsHandler) Show(c *fiber.Ctx) error {
 		answer.Steps = append(answer.Steps, step)
 	}
 	return c.JSON(answer)
+}
+
+// placeOf is the place of a step, as a cursor and a from give it:
+// base64url of its storage.AgentTimelineCursor as JSON.
+func placeOf(s storage.AgentTimelineStep) string {
+	raw, _ := json.Marshal(s.CursorOf())
+	return base64.RawURLEncoding.EncodeToString(raw)
+}
+
+// placeFrom reads a place that placeOf gave; nil for "", and false when
+// it is not one.
+func placeFrom(place string) (*storage.AgentTimelineCursor, bool) {
+	if place == "" {
+		return nil, true
+	}
+	cursor := &storage.AgentTimelineCursor{}
+	raw, err := base64.RawURLEncoding.DecodeString(place)
+	if err != nil || json.Unmarshal(raw, cursor) != nil {
+		return nil, false
+	}
+	return cursor, true
 }
 
 // agentPeopleLimit is the most person messages of one Agent session that

@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { addPage, commandOutput, compactionSummaryText, fromText, groupTools, inOrder, isCompactionSummary, linePath, messageText, rawLineText, showItems, spanText, stripAnsi, subagentBrief, timelineItems, timelinePath, toolCounts, toolSummary, type ShownItem, type TimelineItem, type TimelineStep, type TimelineSubagent, type ToolItem } from './agentSessionTimeline'
+import { addPage, commandOutput, compactionSummaryText, fromText, groupTools, inMainTranscript, inOrder, isCompactionSummary, linePath, messageText, rawLineText, showItems, spanText, stripAnsi, subagentBrief, timelineItems, timelinePath, toolCounts, toolSummary, type ShownItem, type TimelineItem, type TimelineStep, type TimelineSubagent, type ToolItem } from './agentSessionTimeline'
 
 let offset = 0
 function step(role: string, text: string, more: Partial<TimelineStep> = {}): TimelineStep {
   offset += 100
   return {
     id: `s${offset}`, time: '2026-10-02T11:00:00Z', path: 'session.jsonl', version: 1, offset, line: 'user', role, text,
-    tokens: null, cost_usd: null, cut: false, from: { kind: role === 'assistant' ? 'agent' : role }, ...more,
+    tokens: null, cost_usd: null, cut: false, place: `p${offset}`, from: { kind: role === 'assistant' ? 'agent' : role }, ...more,
   }
 }
 
@@ -206,6 +206,10 @@ describe('showItems', () => {
   it('hides the thinking, and the tool calls but not one that started a subagent', () => {
     expect(showItems(items, { tools: false, thinking: false })).toEqual([person, agent, reply])
   })
+
+  it('keeps the linked step, also when its kind is hidden', () => {
+    expect(showItems(items, { tools: false, thinking: false }, thinking.step.place)).toEqual([person, thinking, agent, reply])
+  })
 })
 
 describe('subagentBrief', () => {
@@ -361,5 +365,31 @@ describe('the compaction summary', () => {
     expect(shown).toContain('**Tools used before summary**')
     expect(shown).toContain('Read, Bash')
     expect(shown).toContain('Plan')
+  })
+})
+
+describe('inMainTranscript', () => {
+  it('is true for the main transcript only, so a message in a subagent gets no link', () => {
+    expect(inMainTranscript({ path: 'session.jsonl' })).toBe(true)
+    expect(inMainTranscript({ path: 'session/subagents/agent-a1.jsonl' })).toBe(false)
+    expect(inMainTranscript({ path: 'subagents/agent-a1.jsonl' })).toBe(false)
+  })
+})
+
+describe('timelineItems from a linked step', () => {
+  it('starts at the linked step: a subagent that no call names, from before it, does not show', () => {
+    const linked = step('person', 'Message 150', { time: '2026-10-02T12:00:00Z' })
+    const reply = step('assistant', 'Reply 150', { time: '2026-10-02T12:00:01Z', line: 'assistant/text' })
+    const early = { ...subagent(), tool_use_id: '', first: '2026-10-02T10:05:00Z', last: '2026-10-02T10:06:00Z' }
+    expect(timelineItems([linked, reply], [early], false, 'oldest', linked.place)).toEqual([
+      { kind: 'step', step: linked }, { kind: 'step', step: reply },
+    ])
+  })
+
+  it('shows a linked slash command input, which is else one with its command', () => {
+    const input = step('person', '/compact', { time: '2026-10-02T12:00:00Z' })
+    const command = step('person', '<command-name>/compact</command-name>', { time: '2026-10-02T12:00:01Z' })
+    expect(timelineItems([input, command], [], true, 'oldest', input.place).map(i => i.kind === 'step' && i.step.place))
+      .toEqual([input.place, command.place])
   })
 })

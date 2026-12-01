@@ -31,9 +31,16 @@ class AgentSessionsController < ApplicationController
   # The Agent session page: the header and the first page of the timeline
   # of one Agent session of the Agent Project, and its Evidence files. 404
   # when the Organization has no Agent Project or EventStore has no such
-  # Agent session.
+  # Agent session. With step, the place of a step (a link to a message),
+  # the timeline starts at that step, and linked_step is its place.
   def show
-    view = AgentSessionView.new(organization: @current_org, id: params[:id])
+    view = AgentSessionView.new(organization: @current_org, id: params[:id], place: params[:step])
+    # A link to a step that the main timeline does not have gives the
+    # timeline from its start. When EventStore cannot answer, a second
+    # read only waits again.
+    if view.found? && !view.place_found? && view.event_store[:available]
+      view = AgentSessionView.new(organization: @current_org, id: params[:id])
+    end
     raise ActiveRecord::RecordNotFound unless view.found?
 
     slug = @current_org.slug
@@ -48,6 +55,7 @@ class AgentSessionsController < ApplicationController
       review_record: records&.dig(params[:id].downcase),
       review_record_known: !records.nil?,
       evidence_files: EvidenceFile.of_sessions(@current_org, [ params[:id] ]),
+      linked_step: view.place,
     )
     render inertia: "AgentSessions/Show", props: { agent_session: props }
   end

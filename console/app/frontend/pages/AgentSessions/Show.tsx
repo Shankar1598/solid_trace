@@ -1,6 +1,6 @@
-import { Link, usePage } from '@inertiajs/react'
+import { Link, router, usePage } from '@inertiajs/react'
 import { format } from 'date-fns'
-import { AlertTriangle, Bot, ChevronDown, ChevronRight, Copy, Wrench } from 'lucide-react'
+import { AlertTriangle, Bot, ChevronDown, ChevronRight, Copy, Link as LinkIcon, Wrench } from 'lucide-react'
 import { createContext, useContext, useEffect, useState } from 'react'
 import { AgentSessionSearch } from '@/components/AgentSessionSearch'
 import { copyText } from '@/components/copyText'
@@ -23,6 +23,7 @@ import {
   fetchTimelinePage,
   fromText,
   groupTools,
+  inMainTranscript,
   inOrder,
   isCommand,
   isCompactionSummary,
@@ -65,6 +66,8 @@ interface AgentSessionProps {
   /** False when EventStore could not say whether it has one. */
   review_record_known: boolean
   evidence_files: EvidenceFile[]
+  /** The place of the step that the page's link names: the timeline starts at it. Null for none. */
+  linked_step: string | null
 }
 
 /** The URL of the raw lines of this Agent session, for 'Show full'. */
@@ -78,6 +81,9 @@ const Order = createContext<TimelineOrder>('oldest')
 
 /** True inside a subagent's own timeline, whose steps need no subagent badge. */
 const InSubagent = createContext(false)
+
+/** The place of the linked step, which the timeline marks; null for none. */
+const LinkedStep = createContext<string | null>(null)
 
 const SHOW_KEY = 'solid-trace.agent-session.show'
 
@@ -121,6 +127,11 @@ export default function AgentSessionShow({ agent_session: view }: { agent_sessio
   const [search, setSearch] = useState<string | null>(null)
   const [choices, setChoices] = useState(readChoices)
   const [evidence, setEvidence] = useState<string | null>(null)
+  const linked = view.linked_step
+  const fromStart = usePage().url.split('?')[0]
+  // A link to a message shows the timeline from it in the oldest order, and does not change the kept order.
+  const order = linked ? 'oldest' : choices.order
+  useEffect(() => { if (linked) document.querySelector('[data-linked]')?.scrollIntoView({ block: 'center' }) }, [])
   const show: TimelineShow = { tools: choices.tools, thinking: choices.thinking }
   const change = (next: Partial<Choices>) => {
     const all = { ...choices, ...next }
@@ -167,16 +178,26 @@ export default function AgentSessionShow({ agent_session: view }: { agent_sessio
           />
           {search === null
             ? (
-              <Order.Provider value={choices.order}>
+              <Order.Provider value={order}>
               <Show.Provider value={show}>
+              <LinkedStep.Provider value={linked}>
                 <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs" data-section="timeline-show">
-                  <Segmented label="Order of the steps" value={choices.order} options={ORDERS} onChange={order => change({ order })} />
+                  <Segmented label="Order of the steps" value={order} options={ORDERS} onChange={next => {
+                    change({ order: next })
+                    if (linked) router.visit(fromStart)
+                  }} />
                   <Toggle id="show-tools" label="Show tool calls" checked={show.tools} onChange={tools => change({ tools })} />
                   <Toggle id="show-thinking" label="Show agent thinking" checked={show.thinking} onChange={thinking => change({ thinking })} />
                 </div>
-                {/* The page comes with the first page of the oldest order; the newest order loads its own. */}
-                <Transcript key={choices.order} base={view.timeline_path} subagents={view.subagents}
-                  first={choices.order === 'oldest' ? { steps: view.steps, next_cursor: view.next_cursor } : null} />
+                {linked && (
+                  <p className="text-sm text-muted-foreground" data-notice="linked-step">
+                    The timeline starts at a linked message. <Link href={fromStart} className="underline underline-offset-2">Show from the start</Link>
+                  </p>
+                )}
+                {/* The page comes with the first page of the oldest order, from the linked step if any; the newest order loads its own. */}
+                <Transcript key={order} base={view.timeline_path} subagents={view.subagents}
+                  first={order === 'oldest' ? { steps: view.steps, next_cursor: view.next_cursor } : null} />
+              </LinkedStep.Provider>
               </Show.Provider>
               </Order.Provider>
             )
@@ -339,7 +360,8 @@ function Transcript({ base, path, subagents, first }: { base: string; path?: str
   // A subagent's own subagents show inside it, so the main timeline shows
   // only those that no call names.
   const show = useContext(Show)
-  const items = showItems(timelineItems(steps, path ? subagents.filter(s => s.tool_use_id) : subagents, cursor === null, order), show)
+  const linked = useContext(LinkedStep)
+  const items = showItems(timelineItems(steps, path ? subagents.filter(s => s.tool_use_id) : subagents, cursor === null, order, path ? null : linked), show, linked)
   return (
     <div className="space-y-2" data-transcript={path ?? 'main'} data-order={order}>
       {!loaded && !error && (
@@ -465,17 +487,19 @@ function ToolCall({ tool, base, subagents }: { tool: ToolItem; base: string; sub
  */
 function Message({ step, output }: { step: TimelineStep; output?: TimelineStep }) {
   const inSubagent = useContext(InSubagent)
+  const linked = useContext(LinkedStep) === step.place || undefined
+  const ring = linked ? ' ring-2 ring-primary' : ''
   const kind = step.from.kind
   const text = messageText(step.text)
   if (!text) return null
   const title = (
-    <StepTitle step={step} label={fromText(step.from)} subagentBadge={!inSubagent}
+    <StepTitle step={step} label={fromText(step.from)} subagentBadge={!inSubagent} link={inMainTranscript(step) ? step.place : undefined}
       icon={kind === 'agent' ? <Bot className="h-3.5 w-3.5" aria-hidden /> : null} />
   )
   if (kind === 'person') {
     const command = isCommand(step)
     return (
-      <div className="border border-l-4 border-primary/40 border-l-primary bg-primary/10" data-step={kind} data-command={command || undefined}>
+      <div className={`border border-l-4 border-primary/40 border-l-primary bg-primary/10${ring}`} data-step={kind} data-linked={linked} data-command={command || undefined}>
         {title}
         <div className="px-3 pb-3">
           {command ? <pre className="max-w-full whitespace-pre-wrap break-words font-mono text-sm">{text}</pre> : <Text step={step} text={text} />}
@@ -486,7 +510,7 @@ function Message({ step, output }: { step: TimelineStep; output?: TimelineStep }
   }
   if (kind === 'agent' && isThinking(step)) {
     return (
-      <div className="ml-3 border-l-2 border-muted-foreground/30 text-muted-foreground" data-step={kind} data-thinking>
+      <div className={`ml-3 border-l-2 border-muted-foreground/30 text-muted-foreground${ring}`} data-step={kind} data-linked={linked} data-thinking>
         {title}
         <div className="px-3 pb-1"><Text step={step} text={text} markdown /></div>
       </div>
@@ -494,7 +518,7 @@ function Message({ step, output }: { step: TimelineStep; output?: TimelineStep }
   }
   if (kind === 'agent') {
     return (
-      <div className="border" data-step={kind}>
+      <div className={`border${ring}`} data-step={kind} data-linked={linked}>
         {title}
         <div className="px-3 pb-3"><Text step={step} text={text} markdown /></div>
       </div>
@@ -502,7 +526,7 @@ function Message({ step, output }: { step: TimelineStep; output?: TimelineStep }
   }
   if (isCompactionSummary(step)) return <CompactionSummary step={step} />
   return (
-    <div className="border border-dashed text-muted-foreground" data-step={kind}>
+    <div className={`border border-dashed text-muted-foreground${ring}`} data-step={kind} data-linked={linked}>
       {title}
       <div className="px-3 pb-2"><Text step={step} text={text} short={300} /></div>
     </div>
@@ -549,7 +573,10 @@ function CompactionSummary({ step }: { step: TimelineStep }) {
   )
 }
 
-function StepTitle({ step, label, icon, subagentBadge = true }: { step: TimelineStep; label: string; icon: React.ReactNode; subagentBadge?: boolean }) {
+/** The header row of a message. With link, the step's place, a button copies a link to the message. */
+function StepTitle({ step, label, icon, subagentBadge = true, link }: {
+  step: TimelineStep; label: string; icon: React.ReactNode; subagentBadge?: boolean; link?: string
+}) {
   const model = modelText(step.model, step.effort)
   return (
     <div className="flex flex-wrap items-center gap-2 px-3 py-1.5 text-xs">
@@ -564,6 +591,12 @@ function StepTitle({ step, label, icon, subagentBadge = true }: { step: Timeline
         <span className="font-mono text-muted-foreground" title={`${step.tokens.input} input, ${step.tokens.output} output, ${step.tokens.cache_read} cache read, ${step.tokens.cache_write} cache write`}>
           {stepTokensText(step)}
         </span>
+      )}
+      {link && (
+        <Button variant="ghost" size="icon-xs" className="ml-auto" aria-label="Copy link to this message" title="Copy link to this message"
+          onClick={() => copyText(`${location.origin}${location.pathname}?step=${encodeURIComponent(link)}`, 'Link')}>
+          <LinkIcon aria-hidden />
+        </Button>
       )}
     </div>
   )

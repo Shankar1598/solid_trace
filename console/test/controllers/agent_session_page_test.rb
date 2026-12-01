@@ -97,6 +97,45 @@ class AgentSessionPageTest < ActionDispatch::IntegrationTest
     assert_equal "/acme/agent_sessions/#{PARENT}", view["parent_path"]
   end
 
+  test "a link to a message starts the timeline at its step, and a step that EventStore refuses or does not start at gives the start" do
+    stub_session(user_id: @admin.id)
+    url = "#{EventStore.base_url}/api/#{@project.id}/agent-sessions/#{CART}"
+    json = { "Content-Type" => "application/json" }
+    stub_request(:post, url).with(body: hash_including("from" => "p9"))
+      .to_return(status: 200, headers: json, body: { agent_session: header(user_id: @admin.id), subagents: [],
+                                                     steps: [ step("assistant", "Done.", place: "p9") ], next_cursor: "c9" }.to_json)
+    stub_request(:post, url).with(body: hash_including("from" => "p8"))
+      .to_return(status: 200, headers: json, body: { agent_session: header(user_id: @admin.id), subagents: [],
+                                                     steps: [ step("assistant", "Later.", place: "p9") ], next_cursor: nil }.to_json)
+    stub_request(:post, url).with(body: hash_including("from" => "nope"))
+      .to_return(status: 400, headers: json, body: { error: "from is not the place of a step" }.to_json)
+    sign_in_as(@member)
+    inertia = { "X-Inertia" => "true", "X-Inertia-Version" => ViteRuby.digest }
+
+    get agent_session_path(org_slug: "acme", id: CART, step: "p9"), headers: inertia
+    assert_equal "p9", props["linked_step"]
+    assert_equal [ "Done." ], props["steps"].pluck("text")
+    assert_equal "c9", props["next_cursor"]
+
+    [ "p8", "nope" ].each do |place|
+      get agent_session_path(org_slug: "acme", id: CART, step: place), headers: inertia
+      assert_nil props["linked_step"], place
+      assert_equal "Add a cart page", props["steps"].first["text"], place
+      assert props.dig("event_store", "available"), place
+    end
+  end
+
+  test "a link to a message reads EventStore once when it cannot answer" do
+    stub_session(user_id: @admin.id)
+    down = stub_request(:post, "#{EventStore.base_url}/api/#{@project.id}/agent-sessions/#{CART}").with(body: hash_including("from" => "p9"))
+      .to_return(status: 503, body: "down")
+    sign_in_as(@member)
+
+    get agent_session_path(org_slug: "acme", id: CART, step: "p9"), headers: { "X-Inertia" => "true", "X-Inertia-Version" => ViteRuby.digest }
+    assert_not props.dig("event_store", "available")
+    assert_requested down, times: 1
+  end
+
   test "the page links the Agent session's Review record, and has none for a session that made none" do
     stub_session(user_id: @admin.id)
     sign_in_as(@member)
