@@ -1,0 +1,111 @@
+#!/usr/bin/env python3
+"""A fake `claude` for `verify-review contract --self-test`. It answers the contract prompt
+with no model: it writes a transcript of the same shape as Claude Code 2.1.326 (a lead, two
+subagents, a skill line), and prints the JSON result.
+
+FAKE_CLAUDE_EFFORT=keep writes `effort` on each assistant line, so every fact holds.
+FAKE_CLAUDE_EFFORT=drop writes no `effort`, so F3 must fail.
+`claude --version` prints a fake version.
+"""
+import json
+import os
+import re
+import sys
+import uuid
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+if "--version" in sys.argv:
+    print("0.0.0 (fake claude for verify-review)")
+    sys.exit(0)
+
+
+def arg(name, default=None):
+    return sys.argv[sys.argv.index(name) + 1] if name in sys.argv else default
+
+
+sys.stdin.read()
+keep = os.environ.get("FAKE_CLAUDE_EFFORT", "keep") == "keep"
+sid = arg("--session-id") or str(uuid.uuid4())
+lead_effort = arg("--effort", "high")
+model = {"sonnet": "claude-sonnet-5-5", "haiku": "claude-haiku-5-5", "opus": "claude-opus-5-5"}
+cwd = os.getcwd()
+home = Path(os.environ.get("CLAUDE_CONFIG_DIR", Path.home() / ".claude"))
+folder = home / "projects" / re.sub(r"[^A-Za-z0-9-]", "-", cwd)
+(folder / sid / "subagents").mkdir(parents=True, exist_ok=True)
+clock = datetime.now(timezone.utc)
+
+
+def now():
+    global clock
+    clock += timedelta(milliseconds=50)
+    return clock.isoformat().replace("+00:00", "Z")
+
+
+def base(agent=None):
+    d = {"type": None, "uuid": str(uuid.uuid4()), "timestamp": now(), "sessionId": sid, "version": "2.1.326", "cwd": cwd}
+    if agent:
+        d.update(agentId=agent, isSidechain=True)
+    return d
+
+
+usage = {"input_tokens": 3, "output_tokens": 40, "cache_read_input_tokens": 1000, "cache_creation_input_tokens": 200}
+
+
+def assistant(mid, blocks_, mdl, effort, agent=None):
+    out = []
+    for b in blocks_:
+        d = base(agent)
+        d.update(type="assistant", requestedModel=mdl,
+                 message={"id": mid, "model": mdl, "role": "assistant", "type": "message", "content": [b], "usage": usage})
+        if keep:
+            d["effort"] = effort
+        out.append(d)
+    return out
+
+
+def result(tool_id, text, tur=None, agent=None):
+    d = base(agent)
+    d.update(type="user", message={"role": "user", "content": [{"type": "tool_result", "tool_use_id": tool_id, "content": text}]})
+    if tur:
+        d["toolUseResult"] = tur
+    return d
+
+
+def subagent(agent, mdl, effort):
+    lines = [dict(base(agent), type="user", message={"role": "user", "content": "Run the Bash command echo ..."})]
+    lines += assistant(f"msg_{agent}_1", [{"type": "tool_use", "id": f"tu_{agent}", "name": "Bash", "input": {"command": 'echo "sub effort: $CLAUDE_EFFORT"'}}], mdl, effort, agent)
+    lines.append(result(f"tu_{agent}", f"sub effort: {effort}", {"stdout": f"sub effort: {effort}"}, agent))
+    lines += assistant(f"msg_{agent}_2", [{"type": "text", "text": effort}], mdl, effort, agent)
+    (folder / sid / "subagents" / f"agent-{agent}.jsonl").write_text("".join(json.dumps(l) + "\n" for l in lines))
+
+
+lead = model[arg("--model", "sonnet")]
+a_id, b_id = "a" + uuid.uuid4().hex[:16], "a" + uuid.uuid4().hex[:16]
+plugins = home / "plugins/installed_plugins.json"
+install = "/nowhere/plugins/cache/solidtrace/solidtrace/0.0.0"
+try:
+    for key, entries in json.loads(plugins.read_text())["plugins"].items():
+        if key.split("@")[0] == "solidtrace":
+            install = next(e["installPath"] for e in entries if e.get("scope") == "user")
+except (OSError, ValueError, KeyError, StopIteration):
+    pass
+
+main = [dict(base(), type="user", message={"role": "user", "content": "This is an automated check."})]
+main += assistant("msg_1", [{"type": "tool_use", "id": "tu_1", "name": "Bash", "input": {"command": 'echo "lead effort: $CLAUDE_EFFORT"'}}], lead, lead_effort)
+main.append(result("tu_1", f"lead effort: {lead_effort}", {"stdout": f"lead effort: {lead_effort}"}))
+main += assistant("msg_2", [
+    {"type": "tool_use", "id": "tu_a", "name": "Agent", "input": {"description": "A", "subagent_type": "general-purpose", "model": "haiku", "effort": "low", "prompt": "Run ..."}},
+    {"type": "tool_use", "id": "tu_b", "name": "Agent", "input": {"description": "B", "subagent_type": "general-purpose", "model": "sonnet", "prompt": "Run ..."}},
+], lead, lead_effort)
+main.append(result("tu_a", "Async agent launched successfully.", {"isAsync": True, "status": "async_launched", "agentId": a_id}))
+main.append(result("tu_b", "Async agent launched successfully.", {"isAsync": True, "status": "async_launched", "agentId": b_id}))
+subagent(a_id, model["haiku"], "low")
+subagent(b_id, model["sonnet"], "medium")
+main += assistant("msg_3", [{"type": "tool_use", "id": "tu_s", "name": "Skill", "input": {"skill": "solidtrace:code-review"}}], lead, lead_effort)
+main.append(result("tu_s", "Launching skill: solidtrace:code-review", {"success": True}))
+main.append(dict(base(), type="user", isMeta=True, sourceToolUseID="tu_s",
+                 message={"role": "user", "content": [{"type": "text", "text": f"Base directory for this skill: {install}/skills/code-review\n\n# Code review"}]}))
+main += assistant("msg_4", [{"type": "text", "text": f"{lead_effort}, low, medium"}], lead, lead_effort)
+(folder / f"{sid}.jsonl").write_text("".join(json.dumps(l) + "\n" for l in main))
+print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "session_id": sid, "result": f"{lead_effort}, low, medium"}))

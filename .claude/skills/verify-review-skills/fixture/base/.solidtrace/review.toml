@@ -1,0 +1,11 @@
+# Cheap models for the verification run. bugs-and-spec has no line, so its
+# default applies (D4 sets it to "inherit xhigh"). tests = "inherit" checks T5.
+[models]
+tests = "inherit"
+code-quality = "sonnet low"
+verifier = "sonnet low"
+ha-and-infrastructure = "haiku low"
+security = "haiku low"
+deep-review = ["sonnet medium", "sonnet medium"]
+record = "sonnet low"
+sessions = "haiku low"
