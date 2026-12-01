@@ -45,31 +45,13 @@ func autoUpdateCommand(args []string, env Env) int {
 	return 0
 }
 
-// autoUpdate installs the instance's release server when Decide gives
-// one. It writes the try before the install, so a failed install waits
-// autoupdate.Interval. A problem goes to the log only.
-func autoUpdate(ctx context.Context, env Env, log *localLog, server string) {
+// updateAfterCapture installs the instance's release server when
+// claimUpdate gives one. A problem goes to the log only.
+func updateAfterCapture(ctx context.Context, env Env, log *localLog, server string) {
 	if env.Update == nil {
 		return
 	}
-	unlock, err := autoupdate.Lock(env.ConfigDir)
-	if errors.Is(err, autoupdate.ErrBusy) {
-		return
-	}
-	if err != nil {
-		log.Printf("auto-update: %v", err)
-		return
-	}
-	s, err := autoupdate.Read(env.ConfigDir)
-	tag := ""
-	if err == nil {
-		tag, _ = autoupdate.Decide(s, env.Version, server, env.Now())
-	}
-	if tag != "" {
-		s.LastTry = env.Now()
-		err = autoupdate.Write(env.ConfigDir, s)
-	}
-	unlock()
+	tag, err := claimUpdate(env, server)
 	if err != nil {
 		log.Printf("auto-update: %v", err)
 		return
@@ -83,6 +65,34 @@ func autoUpdate(ctx context.Context, env Env, log *localLog, server string) {
 		return
 	}
 	log.Printf("auto-update: installed %s. The new plugin loads in the next Claude Code session, or after /reload-plugins.", tag)
+}
+
+// claimUpdate gives the release to install now ("": none), from the
+// setting and the instance's version server. It writes the time of the
+// try before it gives a release, so a failed install waits
+// autoupdate.Interval. While another process holds the lock, it gives "".
+func claimUpdate(env Env, server string) (string, error) {
+	unlock, err := autoupdate.Lock(env.ConfigDir)
+	if errors.Is(err, autoupdate.ErrBusy) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	defer unlock()
+	s, err := autoupdate.Read(env.ConfigDir)
+	if err != nil {
+		return "", err
+	}
+	tag, _ := autoupdate.Decide(s, env.Version, server, env.Now())
+	if tag == "" {
+		return "", nil
+	}
+	s.LastTry = env.Now()
+	if err := autoupdate.Write(env.ConfigDir, s); err != nil {
+		return "", err
+	}
+	return tag, nil
 }
 
 // autoUpdateLine is the line of `capture status` about auto-update, with

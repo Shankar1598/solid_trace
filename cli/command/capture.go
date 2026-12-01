@@ -30,7 +30,7 @@ func captureHook(ctx context.Context, env Env) int {
 	if err != nil {
 		log.Printf("%v", err)
 	}
-	autoUpdate(ctx, env, log, server)
+	updateAfterCapture(ctx, env, log, server)
 	return 0
 }
 
@@ -84,18 +84,18 @@ func runCapture(ctx context.Context, env Env, log *localLog) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("capture %s: %w", in.SessionID, err)
 	}
-	if in.HookEventName == capture.SessionStart {
-		if !filepath.IsAbs(in.TranscriptPath) {
-			return "", fmt.Errorf("sweep: the transcript path %q is not absolute", in.TranscriptPath)
+	switch {
+	case in.HookEventName != capture.SessionStart:
+		if err = c.Capture(ctx, in); err != nil {
+			err = fmt.Errorf("capture %s: %w", in.SessionID, err)
 		}
+	case !filepath.IsAbs(in.TranscriptPath):
+		err = fmt.Errorf("sweep: the transcript path %q is not absolute", in.TranscriptPath)
+	default:
 		// <projects>/<project>/<id>.jsonl
-		err := c.Sweep(ctx, filepath.Dir(filepath.Dir(in.TranscriptPath)))
-		return c.API.ServerVersion(), err
+		err = c.Sweep(ctx, filepath.Dir(filepath.Dir(in.TranscriptPath)))
 	}
-	if err := c.Capture(ctx, in); err != nil {
-		return c.API.ServerVersion(), fmt.Errorf("capture %s: %w", in.SessionID, err)
-	}
-	return c.API.ServerVersion(), nil
+	return c.API.ServerVersion(), err
 }
 
 // capturer is the Capturer of the stored sign-in.
