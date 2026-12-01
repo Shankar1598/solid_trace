@@ -82,8 +82,15 @@ if [ "$got" != "$want" ]; then
 fi
 
 mkdir -p "$install_dir"
-chmod 755 "$tmp/$binary"
-mv -f "$tmp/$binary" "$install_dir/solidtrace"
+# Copy the binary to a new file in the install folder, then rename it over
+# the old one. A rename in one folder is atomic: a solidtrace that runs
+# keeps its old file, and a hook that starts solidtrace never gets a part
+# of the new one.
+staged="$install_dir/.solidtrace.$$"
+trap 'rm -rf "$tmp"; rm -f "$staged"' EXIT
+cp "$tmp/$binary" "$staged"
+chmod 755 "$staged"
+mv -f "$staged" "$install_dir/solidtrace"
 echo "Installed solidtrace $version in $install_dir/solidtrace."
 case ":$PATH:" in
   *":$install_dir:"*) ;;

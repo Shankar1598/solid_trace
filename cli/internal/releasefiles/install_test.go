@@ -15,13 +15,20 @@ import (
 // from dist, and returns the install directory, its output and its error.
 func installFrom(t *testing.T, dist string) (string, string, error) {
 	t.Helper()
+	dir := filepath.Join(t.TempDir(), "bin")
+	out, err := installInto(t, dist, dir)
+	return dir, out, err
+}
+
+// installInto runs the release's install.sh into dir.
+func installInto(t *testing.T, dist, dir string) (string, error) {
+	t.Helper()
 	server := httptest.NewServer(http.FileServer(http.Dir(dist)))
 	t.Cleanup(server.Close)
-	dir := filepath.Join(t.TempDir(), "bin")
 	cmd := exec.Command("sh", filepath.Join(dist, "install.sh"))
 	cmd.Env = append(os.Environ(), "SOLIDTRACE_DOWNLOAD_URL="+server.URL, "SOLIDTRACE_INSTALL_DIR="+dir)
 	out, err := cmd.CombinedOutput()
-	return dir, string(out), err
+	return string(out), err
 }
 
 func thisBinary() string {
@@ -47,6 +54,47 @@ func TestTheInstallScriptInstallsTheBinaryOfThisMachine(t *testing.T) {
 	}
 	if !strings.Contains(out, "v0.19.0") {
 		t.Fatalf("output does not name the version: %s", out)
+	}
+}
+
+func TestTheInstallScriptReplacesASolidtraceThatRuns(t *testing.T) {
+	// Auto-update installs from a running solidtrace capture. A write into
+	// the file of a running program fails with "Text file busy".
+	dist := release(t)
+	dir := filepath.Join(t.TempDir(), "bin")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sleep, err := exec.LookPath("sleep")
+	if err != nil {
+		t.Skip("no sleep on PATH")
+	}
+	program, err := os.ReadFile(sleep)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "solidtrace"), program, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	running := exec.Command(filepath.Join(dir, "solidtrace"), "30")
+	if err := running.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = running.Process.Kill(); _ = running.Wait() })
+
+	out, err := installInto(t, dist, dir)
+	if err != nil {
+		t.Fatalf("install: %v\n%s", err, out)
+	}
+	if got, _ := os.ReadFile(filepath.Join(dir, "solidtrace")); string(got) != "binary "+thisBinary() {
+		t.Fatalf("installed %q", got)
+	}
+	if running.ProcessState != nil {
+		t.Fatal("the running solidtrace stopped")
+	}
+	entries, _ := os.ReadDir(dir)
+	if len(entries) != 1 {
+		t.Errorf("the install folder has more than solidtrace: %v", entries)
 	}
 }
 
