@@ -1,8 +1,9 @@
 // Package agentapi is the client of SolidTrace's agent ingest API, on the
 // ingest listener at /api/agent/v1. Each call sends the CLI's version in
 // the User-Agent and the sign-in's access token. A 401 gets one refresh of
-// the token and one more try. When the server's version header differs
-// from the CLI's version, the client writes one warning line, once.
+// the token and one more try. The client keeps the server's version
+// header. When it differs from the CLI's version, the client writes one
+// warning line, once.
 package agentapi
 
 import (
@@ -44,6 +45,8 @@ type Client struct {
 	Warnings io.Writer
 
 	warnOnce sync.Once
+	mu       sync.Mutex
+	server   string
 }
 
 // Organization is the Organization that the token acts in.
@@ -384,10 +387,24 @@ func (c *Client) send(ctx context.Context, hc *http.Client, method, path string,
 	return resp, nil
 }
 
-// checkVersion writes one warning line, once, when the server's version
-// differs from the CLI's. No header gives no warning.
+// ServerVersion is the version header of the server's last answer that
+// had one ("": none had one).
+func (c *Client) ServerVersion() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.server
+}
+
+// checkVersion keeps the server's version, and writes one warning line,
+// once, when it differs from the CLI's. No header gives no warning.
 func (c *Client) checkVersion(server string) {
-	if server == "" || c.Warnings == nil || normal(server) == normal(c.Version) {
+	if server == "" {
+		return
+	}
+	c.mu.Lock()
+	c.server = server
+	c.mu.Unlock()
+	if c.Warnings == nil || normal(server) == normal(c.Version) {
 		return
 	}
 	c.warnOnce.Do(func() {
