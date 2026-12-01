@@ -34,7 +34,7 @@ Give the JSON in a heredoc, as here, so the transcript keeps the whole block eve
 - `skill`: `code-review`, `deep-review` or `update-pr`. `trigger`: `person` when the person asked for this review, `agent` when you started it, `open-pr` in the final stage, `update-pr` for the security review of PR feedback fixes.
 - `stage`: `step`, `final`, or `pr` for the feedback on an open PR. `step`: the step's name. In the final stage, it is `null` for `deep-review`, and the reviewer's name (`ha-and-infrastructure` or `security`) for the others. In the `pr` stage, it is `round <N>` for the feedback, and `security` for its security review.
 - `reviewers` is `[]` on an `update-pr` feedback block, where each finding has `"reviewer": "pr-feedback"` and its own `found_by`.
-- `reviewers` and `verifier`: the `model` and `effort` that each one ran on, as [models.md](models.md) says. `verifier` is `null` when no finding went to a verifier.
+- `reviewers` and `verifier`: the `model` and `effort` that you passed to each one, as [models.md](models.md) says. `verifier` is `null` when no finding went to a verifier.
 - `skipped`: only on a `deep-review` block that did not run, with `"findings": []`, `"confirmations": []` and `"dropped": {}`. It says why: `no code` (the diff changes only docs, tests or test data), `person`, or `covered by <head>`.
 - `kind`, `severity` and `category`: as the reviewer gave them (see `reviewers.md`). `line` is `null` when no one line applies.
 - `also`: the other reviewers that found the same root cause, when you merged their findings into this one. Leave it out when no other reviewer found it.

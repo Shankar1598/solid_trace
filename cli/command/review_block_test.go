@@ -151,6 +151,24 @@ func blockEvent(b map[string]any, finding, event int) map[string]any {
 	return blockFinding(b, finding)["events"].([]any)[event].(map[string]any)
 }
 
+func reviewerEffort(effort string) func(b map[string]any) {
+	return func(b map[string]any) { b["reviewers"].([]any)[0].(map[string]any)["effort"] = effort }
+}
+
+func TestReviewBlockTakesEachEffortLevel(t *testing.T) {
+	repo := blockRepository(t)
+	for _, effort := range []string{"low", "medium", "high", "xhigh", "max"} {
+		block := spoilBlock(t, validRunBlock, func(b map[string]any) {
+			reviewerEffort(effort)(b)
+			b["verifier"].(map[string]any)["effort"] = effort
+		})
+
+		if code, _, stderr := runBlockCommand(t, repo, block); code != 0 {
+			t.Errorf("effort %q: exit %d: %s", effort, code, stderr)
+		}
+	}
+}
+
 func TestReviewBlockNamesEachProblem(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -173,6 +191,17 @@ func TestReviewBlockNamesEachProblem(t *testing.T) {
 		{"a reviewer with no effort", validRunBlock, func(b map[string]any) {
 			delete(b["reviewers"].([]any)[0].(map[string]any), "effort")
 		}, `reviewers[0]: no "effort"`},
+		{"a reviewer effort default", validRunBlock, reviewerEffort("default"),
+			`reviewers[0].effort: "default" is not one of low, medium, high, xhigh, max`},
+		{"an empty reviewer effort", validRunBlock, reviewerEffort(""), `reviewers[0].effort: "" is not one of low, medium, high, xhigh, max`},
+		{"a reviewer effort in capitals", validRunBlock, reviewerEffort("XHIGH"), `reviewers[0].effort: "XHIGH" is not one of low, medium, high, xhigh, max`},
+		{"a reviewer effort ultra", validRunBlock, reviewerEffort("ultra"), `reviewers[0].effort: "ultra" is not one of low, medium, high, xhigh, max`},
+		{"a verifier effort default", validRunBlock, func(b map[string]any) { b["verifier"].(map[string]any)["effort"] = "default" },
+			`verifier.effort: "default" is not one of low, medium, high, xhigh, max`},
+		{"a reviewer model gpt", validRunBlock, func(b map[string]any) { b["reviewers"].([]any)[0].(map[string]any)["model"] = "gpt" },
+			`reviewers[0].model: "gpt" is not one of opus, sonnet, haiku, fable`},
+		{"a verifier model gpt", validRunBlock, func(b map[string]any) { b["verifier"].(map[string]any)["model"] = "gpt" },
+			`verifier.model: "gpt" is not one of opus, sonnet, haiku, fable`},
 		{"a verifier with a name", validRunBlock, func(b map[string]any) { b["verifier"].(map[string]any)["name"] = "v" },
 			`verifier: the field "name" is not known`},
 		{"a wrong skipped", validRunBlock, func(b map[string]any) { b["skipped"] = "no time" },

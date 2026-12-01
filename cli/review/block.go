@@ -22,6 +22,8 @@ var (
 	categories      = []string{"correctness", "spec", "security", "availability", "performance", "data-loss", "test-gap", "design", "other"}
 	verdicts        = []string{"CONFIRMED", "PLAUSIBLE", "REFUTED"}
 	blockFoundBy    = []string{"person", "reviewer", "test"} // not agent: only the record's writer finds an agent finding
+	blockModels     = []string{"opus", "sonnet", "haiku", "fable"}
+	blockEfforts    = []string{"low", "medium", "high", "xhigh", "max"}
 	runEventTypes   = []string{"found", "refound", "triage", "verify", "fix"}
 	updateEventKind = []string{"triage", "fix"}
 )
@@ -272,14 +274,12 @@ func (c *blockChecker) runBlock(v map[string]any) {
 	for i, r := range c.list(m, "", "reviewers") {
 		path := fmt.Sprintf("reviewers[%d]", i)
 		r, _ := c.object(path, r, []string{"name", "model", "effort"}, nil)
-		for _, k := range []string{"name", "model", "effort"} {
-			c.text(r, path+".", k, false)
-		}
+		c.text(r, path+".", "name", false)
+		c.modelAndEffort(r, path+".")
 	}
 	if verifier := m["verifier"]; verifier != nil {
 		r, _ := c.object("verifier", verifier, []string{"model", "effort"}, nil)
-		c.text(r, "verifier.", "model", false)
-		c.text(r, "verifier.", "effort", false)
+		c.modelAndEffort(r, "verifier.")
 	}
 	if skipped, ok := m["skipped"]; ok {
 		s, _ := skipped.(string)
@@ -313,6 +313,13 @@ func (c *blockChecker) runBlock(v map[string]any) {
 			c.integer(d, "dropped.", name, 0, false)
 		}
 	}
+}
+
+// modelAndEffort checks the model and the effort that the skill passed to
+// a reviewer or the verifier.
+func (c *blockChecker) modelAndEffort(m map[string]any, path string) {
+	c.oneOf(m, path, "model", blockModels)
+	c.oneOf(m, path, "effort", blockEfforts)
 }
 
 func (c *blockChecker) updateBlock(v map[string]any) {

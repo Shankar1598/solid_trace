@@ -4,14 +4,14 @@ The repository can set the model and effort of each role in `.solidtrace/review.
 
 ```toml
 [models]
-bugs-and-spec = "inherit"
+bugs-and-spec = "inherit xhigh"
 tests = "inherit"
 code-quality = "sonnet high"
 verifier = "inherit"
 ha-and-infrastructure = "inherit"
 security = "inherit"
 deep-review = ["opus xhigh", "opus xhigh", "opus xhigh"]
-record = "sonnet"
+record = "sonnet medium"
 sessions = "haiku"
 ```
 
@@ -19,16 +19,16 @@ Each value is a model alias (`opus`, `sonnet`, `haiku` or `fable`) and an option
 
 | Role | Default | Used by |
 |---|---|---|
-| `bugs-and-spec` | `inherit` | code-review |
+| `bugs-and-spec` | `inherit xhigh` | code-review |
 | `tests` | `inherit` | code-review |
 | `code-quality` | `sonnet high` | code-review |
 | `verifier` | `inherit` | code-review, update-pr |
 | `ha-and-infrastructure` | `inherit` | open-pr |
 | `security` | `inherit` | open-pr, update-pr |
 | `deep-review` | `["opus xhigh", "opus xhigh", "opus xhigh"]` | deep-review |
-| `record` | `sonnet` | open-pr, update-pr |
+| `record` | `sonnet medium` | open-pr, update-pr |
 | `sessions` | `haiku` | open-pr, update-pr |
 
-When you spawn a role, pass its alias as `model` (no `model` for `inherit`) and its effort as `effort` (no `effort` when the value has none). In the block, write the alias that ran (for `inherit`, this session's alias) and the effort that you passed, or `default`.
+Each time you spawn a role, pass `model` and `effort`. For `inherit`, the model is this session's alias. The effort is the effort of the value. For `inherit` with no effort, it is the output of `echo "$CLAUDE_EFFORT"` (run it once; `high` when it prints nothing). For a model with no effort, it is `high`. In the block, write the alias and the effort that you passed, never `default`. The `sessions` role is the one exception: pass its alias as `model`, and pass `effort` only when its value has one.
 
 A value that is not valid, such as an unknown alias, uses the default. Say so in your reply.

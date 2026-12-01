@@ -272,10 +272,10 @@ The repository can set the model and effort of each role in `.solidtrace/review.
 [models]
 code-quality = "sonnet high"
 deep-review = ["opus xhigh", "opus xhigh", "opus xhigh"]
-record = "sonnet"
+record = "sonnet medium"
 ```
 
-The roles are `bugs-and-spec`, `tests`, `code-quality`, `verifier`, `ha-and-infrastructure`, `security`, `deep-review`, `record` and `sessions`. `inherit` is the session's model. A role with no line keeps its default. The defaults are the values above, `haiku` for `sessions`, and `inherit` for the other roles. Each block records the model and effort that ran, so a team can compare them.
+The roles are `bugs-and-spec`, `tests`, `code-quality`, `verifier`, `ha-and-infrastructure`, `security`, `deep-review`, `record` and `sessions`. `inherit` is the session's model. A role with no line keeps its default. The defaults are the values above, `haiku` for `sessions`, `inherit xhigh` for `bugs-and-spec`, and `inherit` for the other roles. `inherit` with no effort runs at the session's effort. Each block records the model and effort that the skill passed to each reviewer, so a team can compare them.
 
 A feature often spans several Agent sessions. Before the record, `open-pr` runs `solidtrace review sessions`, which lists the sessions on this machine that made one of the PR's commits (`strong`), checked out its branch, or changed one of its files. The person confirms the list. When no other session has a link, a Haiku subagent reads the titles of the recent sessions in the repository, and the person confirms only the ones it names.
 
