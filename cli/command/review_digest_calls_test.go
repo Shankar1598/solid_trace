@@ -2,6 +2,7 @@ package command_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -41,7 +42,7 @@ func TestReviewDigestTakesTheBlocksThatTheReviewCommandsPrinted(t *testing.T) {
 		userLine("u-block", []map[string]any{toolResult("t-block", fenced(callRunBlock), false)}),
 		assistantLine("a-text", text("The review is recorded.")),
 		assistantLine("a-fail", bash("t-fail", "/home/x/bin/solidtrace review fixed")),
-		userLine("u-fail", []map[string]any{toolResult("t-fail", "Exit code 1\n"+fenced(callUpdateBlock), true)}),
+		userLine("u-fail", []map[string]any{toolResult("t-fail", "Exit code 1\nsolidtrace review fixed: the commit HEAD has no Review-Findings trailer", true)}),
 		assistantLine("a-fixed", bash("t-fixed", "git commit -q -m x && ~/go/bin/solidtrace review fixed HEAD")),
 		userLine("u-fixed", []map[string]any{toolResult("t-fixed", []map[string]any{text(fenced(callUpdateBlock))}, false)}),
 		assistantLine("a-echo", bash("t-echo", "echo 'solidtrace review block'")),
@@ -227,7 +228,7 @@ func TestReviewDigestTakesOnlyTheBlockCallsOfASubagentThatDidNotFail(t *testing.
 		subagentLine(assistantLine("x-cat", bash("t-cat", "cat notes.md")), "a1", "2026-11-03T08:01:00Z"),
 		subagentLine(userLine("x-cat-out", []map[string]any{toolResult("t-cat", fenced(callRunBlock), false)}), "a1", "2026-11-03T08:01:10Z"),
 		subagentLine(assistantLine("x-fail", bash("t-fail", "solidtrace review block <<'EOF'\n"+callRunBlock+"\nEOF")), "a1", "2026-11-03T08:02:00Z"),
-		subagentLine(userLine("x-fail-out", []map[string]any{toolResult("t-fail", "Exit code 1\n"+fenced(callRunBlock), true)}), "a1", "2026-11-03T08:02:10Z"),
+		subagentLine(userLine("x-fail-out", []map[string]any{toolResult("t-fail", "Exit code 1\nsolidtrace review block: head: is empty", true)}), "a1", "2026-11-03T08:02:10Z"),
 		subagentLine(assistantLine("x-big", bash("t-big", "solidtrace review block <<'EOF'\n"+big+"\nEOF")), "a1", "2026-11-03T08:03:00Z"),
 		subagentLine(userLine("x-big-out", []map[string]any{toolResult("t-big", persisted("```solidtrace-findings\n{\"ver"), false)}), "a1", "2026-11-03T08:03:10Z"),
 	)
@@ -245,6 +246,76 @@ func TestReviewDigestTakesOnlyTheBlockCallsOfASubagentThatDidNotFail(t *testing.
 	json.Unmarshal([]byte(big), &v)
 	if !reflect.DeepEqual(d.Events[1]["findings"], v) {
 		t.Errorf("block: %v", d.Events[1])
+	}
+}
+
+func TestReviewDigestTakesTheBlocksThatACallPrintedThenTheRestOfItsStdin(t *testing.T) {
+	const (
+		base = "ffc4595591ae9877df1dcd76c955e7f59838b1f1"
+		head = "31f14ba89ab48f34dc5335d119d18c15ca2e3a2d"
+	)
+	typed := `{"version":2,"run":1,"base":"$B","head":"$(git rev-parse HEAD)"}`
+	checked := `{"version":2,"run":1,"base":"` + base + `","head":"` + head + `"}`
+	second := `{"version":2,"run":2,"findings":[{"id":"F2"}]}`
+	// The shell expands the values of an unquoted heredoc, so the block that
+	// the CLI checked and printed is not the text of the call.
+	unquoted := "B=$(git merge-base main HEAD); echo $B; solidtrace review block <<EOF\n" + typed + "\nEOF"
+	calls := []struct {
+		uuid, command, output string
+		failed                bool
+		want                  []string
+	}{
+		{"dollar", unquoted, base + "\n" + fenced(checked), false, []string{checked}},
+		{"quoted", "solidtrace review block <<'EOF'\n" + callRunBlock + "\nEOF", fenced(callRunBlock), false, []string{callRunBlock}},
+		// Claude Code cut the output in the second block.
+		{"cut", "solidtrace review block <<'EOF'\n" + callRunBlock + "\nEOF\nsolidtrace review block <<'EOF'\n" + second + "\nEOF",
+			persisted(fenced(callRunBlock) + "```solidtrace-findings\n{\"ver"), false, []string{callRunBlock, second}},
+		// review fixed failed after review block printed its block.
+		{"fixed-failed", unquoted + "\ngit commit -q -m x && solidtrace review fixed",
+			"Exit code 1\n" + base + "\n" + fenced(checked) + "solidtrace review fixed: the commit " + head + " has no Review-Findings trailer", true, []string{checked}},
+		{"refused", unquoted, "Exit code 1\n" + base + "\nsolidtrace review block: base: \"$B\" is not a commit of this repository", true, nil},
+	}
+	projects := t.TempDir()
+	folder := filepath.Join(projects, "-work")
+	at := func(i int) string { return fmt.Sprintf("2026-11-03T08:%02d:00Z", 10+i) }
+	mainLines := []map[string]any{in(userLine("m-task", "Build the parser."), "s-1", "2026-11-03T08:00:00Z")}
+	var subagentLines []map[string]any
+	for i, c := range calls {
+		mainLines = append(mainLines,
+			in(assistantLine("a-m-"+c.uuid, bash("t-m-"+c.uuid, c.command)), "s-1", at(i)),
+			in(userLine("m-"+c.uuid, []map[string]any{toolResult("t-m-"+c.uuid, c.output, c.failed)}), "s-1", at(i)))
+		subagentLines = append(subagentLines,
+			subagentLine(assistantLine("a-x-"+c.uuid, bash("t-x-"+c.uuid, c.command)), "a1", at(i)),
+			subagentLine(userLine("x-"+c.uuid, []map[string]any{toolResult("t-x-"+c.uuid, c.output, c.failed)}), "a1", at(i)))
+	}
+	writeLines(t, filepath.Join(folder, "s-1.jsonl"), mainLines...)
+	writeLines(t, filepath.Join(folder, "s-1", "subagents", "agent-a1.jsonl"), subagentLines...)
+
+	code, stdout, stderr := runDigest(t, command.Env{ClaudeProjectsDir: projects}, "--session", "s-1")
+
+	if code != 0 {
+		t.Fatalf("exit %d\n%s", code, stderr)
+	}
+	got := map[string][]any{}
+	for _, e := range decodeDigest(t, stdout).Events {
+		if e["kind"] == "findings" {
+			if e["error"] != nil {
+				t.Errorf("%s: %v", e["uuid"], e["error"])
+			}
+			got[e["uuid"].(string)] = append(got[e["uuid"].(string)], e["findings"])
+		}
+	}
+	want := map[string][]any{}
+	for _, c := range calls {
+		for _, block := range c.want {
+			var v any
+			json.Unmarshal([]byte(block), &v)
+			want["m-"+c.uuid] = append(want["m-"+c.uuid], v)
+			want["x-"+c.uuid] = append(want["x-"+c.uuid], v)
+		}
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("blocks: %v\nwant %v", got, want)
 	}
 }
 

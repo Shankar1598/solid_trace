@@ -132,6 +132,10 @@ const (
 
 const findingsFence = "```solidtrace-findings"
 
+// noClosingFence is the error of a block that has no closing fence, such
+// as the end of an output that Claude Code cut.
+const noClosingFence = "the solidtrace-findings block has no closing ```"
+
 // editTools are the tools that change a file, with the input field that
 // names the file.
 var editTools = map[string]string{
@@ -259,7 +263,7 @@ func subagentBlocks(r io.Reader, id string) ([]Entry, transcriptSpend, error) {
 					calls[bl.ID] = call
 				}
 			}
-			if call, ok := calls[bl.ToolUseID]; ok && l.Type == "user" && bl.Type == "tool_result" && !bl.IsError {
+			if call, ok := calls[bl.ToolUseID]; ok && l.Type == "user" && bl.Type == "tool_result" {
 				for _, e := range call.entries(l, bl) {
 					e.Writer = writer
 					out = append(out, e)
@@ -290,21 +294,29 @@ func blockCallOf(bl block) (blockCall, bool) {
 	return blockCall{bodies: bodies, block: isBlock}, ok
 }
 
-// entries are the findings entries of a block call that did not fail, at
-// the line of its result: the blocks of its stdin, else those of its
-// output. A review block call that gives no block is an entry with an
-// error, so that the record does not lose its run with no word. review
+// entries are the findings entries of a block call, at the line of its
+// result: the complete blocks of its output, in order. The CLI prints a
+// block only after its checks pass, so these are the checked blocks, with
+// the values that the shell expanded. Claude Code keeps only the start of
+// a long output, so the stdin bodies after the printed blocks give the
+// rest, but not for a failed call: its stdin can hold a refused block. A
+// review block call that did not fail and gives no block is an entry with
+// an error, so that the record does not lose its run with no word. review
 // fixed prints nothing for a commit with no trailers.
 func (c blockCall) entries(l line, result block) []Entry {
-	var found []Entry
-	for _, body := range c.bodies {
-		found = append(found, blockEntry(l, []byte(body)))
+	text, _ := contentText(result.Content)
+	found := findings(l, text)
+	printed := found
+	if n := len(found); n > 0 && found[n-1].Error == noClosingFence {
+		printed = found[:n-1]
 	}
-	if len(c.bodies) == 0 {
-		text, _ := contentText(result.Content)
-		found = findings(l, text)
+	if !result.IsError && len(printed) < len(c.bodies) {
+		found = printed
+		for _, body := range c.bodies[len(printed):] {
+			found = append(found, blockEntry(l, []byte(body)))
+		}
 	}
-	if len(found) == 0 && c.block {
+	if len(found) == 0 && c.block && !result.IsError {
 		e := newEntry(l, KindFindings)
 		e.Findings, e.Error = json.RawMessage("null"), "the output of the solidtrace review command has no solidtrace-findings block"
 		found = []Entry{e}
@@ -759,10 +771,10 @@ func (b *builder) toolResult(l line, bl block) {
 		}
 	}
 	if call, ok := b.blockCalls[bl.ToolUseID]; ok {
-		// A call that failed printed no block.
-		if !bl.IsError {
+		found := call.entries(l, bl)
+		if !bl.IsError || len(found) > 0 {
 			b.markReviewed()
-			b.events = append(b.events, call.entries(l, bl)...)
+			b.events = append(b.events, found...)
 		}
 		return
 	}
@@ -837,7 +849,7 @@ func findings(l line, text string) []Entry {
 		}
 		if end < 0 {
 			e := newEntry(l, KindFindings)
-			e.Findings, e.Error = json.RawMessage("null"), "the solidtrace-findings block has no closing ```"
+			e.Findings, e.Error = json.RawMessage("null"), noClosingFence
 			return append(out, e)
 		}
 		i = end

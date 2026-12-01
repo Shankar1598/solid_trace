@@ -276,13 +276,15 @@ Usage:
       matches --skills (by default a name whose last part is review or
       interrogate, or ends in -review), that a person or the agent starts,
       or a solidtrace-findings block. A block comes from a solidtrace
-      review block or solidtrace review fixed command that did not fail
-      (from the heredoc or here-string that review block reads, else from
-      the output; a command that gives no block is a block with an
-      error), and from the agent's text or a subagent's report. With
-      --session, the digest also reads the session's subagent transcripts
-      (<projects>/*/ID/subagents/*.jsonl), and takes from them only the
-      blocks of those two commands. Each block of a subagent has its
+      review block or solidtrace review fixed command (the whole blocks
+      that it printed; when a command that did not fail printed fewer
+      than the heredocs or here-strings that review block reads, the
+      rest from these; a command that did not fail and gives no block is
+      a block with an error), and from the agent's text or a subagent's
+      report. With --session, the digest also reads the session's
+      subagent transcripts (<projects>/*/ID/subagents/*.jsonl), and
+      takes from them only the blocks of those two commands, by the same
+      rule. Each block of a subagent has its
       agent id as its writer (no writer is the main transcript). A block
       in a text or a report that is the same JSON as the block of a
       command in the same session is not in the digest again.
