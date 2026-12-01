@@ -26,13 +26,13 @@ Every reviewer follows the contract. Then it follows the section for its own nam
 ### Coverage
 <one line: what you walked through>
 ### Dropped
-<the count of findings you dropped because you could not give a scenario>
+- <title>: <one line: why you dropped it>
 ```
 
 - **hard**: a broken rule, or a defect you can trace. **judgement**: a heuristic, such as a code smell.
 - **Severity.** `high`: it breaks the intent for a user, or loses or exposes data. `medium`: it does so in a case a user can reach, but not often. `low`: it is real, and the harm is small.
 - **Category**: `correctness`, `spec`, `security`, `availability`, `performance`, `data-loss`, `test-gap`, `design` or `other`.
-- Every finding has a scenario. Drop a finding when you cannot give one.
+- Every finding has a scenario. Drop a finding when you cannot give one, and list it under Dropped.
 - Write "none" under an empty heading.
 
 ## bugs-and-spec

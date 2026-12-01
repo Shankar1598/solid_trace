@@ -12,7 +12,7 @@ import (
 )
 
 // The values that a solidtrace-findings block (code-review/findings.md,
-// version 2) can give.
+// version 3) can give.
 var (
 	blockSkills     = []string{"code-review", "deep-review", "update-pr"}
 	blockTriggers   = []string{"person", "agent", "open-pr", "update-pr"}
@@ -251,19 +251,28 @@ func (c *blockChecker) block(v any) {
 	}
 }
 
-func (c *blockChecker) version(m map[string]any) {
-	if v, ok := m["version"]; ok {
-		if n, isNumber := v.(json.Number); !isNumber || n.String() != "2" {
-			c.problem("version", "%s is not 2", show(v))
-		}
+// version gives the version of the block: 3, or 2 from a plugin that is
+// older than the CLI. It gives 0 when the version is not one of them.
+func (c *blockChecker) version(m map[string]any) int {
+	v, ok := m["version"]
+	if !ok {
+		return 0
 	}
+	switch n, _ := v.(json.Number); n {
+	case "2":
+		return 2
+	case "3":
+		return 3
+	}
+	c.problem("version", "%s is not 2 or 3", show(v))
+	return 0
 }
 
 func (c *blockChecker) runBlock(v map[string]any) {
 	m, _ := c.object("the block", v,
 		[]string{"version", "run", "skill", "trigger", "stage", "step", "base", "head", "reviewers", "verifier", "findings", "confirmations", "dropped"},
 		[]string{"skipped"})
-	c.version(m)
+	version := c.version(m)
 	c.integer(m, "", "run", 1, false)
 	c.oneOf(m, "", "skill", blockSkills)
 	c.oneOf(m, "", "trigger", blockTriggers)
@@ -299,19 +308,38 @@ func (c *blockChecker) runBlock(v map[string]any) {
 		c.text(r, path+".", "reviewer", false)
 		c.text(r, path+".", "ask", false)
 	}
-	if dropped, ok := m["dropped"]; ok {
-		d, isObject := dropped.(map[string]any)
-		if !isObject {
-			c.problem("dropped", "is not an object")
+	switch version {
+	case 3:
+		for i, item := range c.list(m, "", "dropped") {
+			path := fmt.Sprintf("dropped[%d]", i)
+			r, _ := c.object(path, item, []string{"reviewer", "title", "why"}, nil)
+			for _, k := range []string{"reviewer", "title", "why"} {
+				c.text(r, path+".", k, false)
+			}
 		}
-		names := make([]string, 0, len(d))
-		for name := range d {
-			names = append(names, name)
-		}
-		slices.Sort(names)
-		for _, name := range names {
-			c.integer(d, "dropped.", name, 0, false)
-		}
+	case 2:
+		c.droppedCounts(m)
+	}
+}
+
+// droppedCounts checks the dropped of a block of version 2: the count of
+// findings that each reviewer dropped.
+func (c *blockChecker) droppedCounts(m map[string]any) {
+	dropped, ok := m["dropped"]
+	if !ok {
+		return
+	}
+	d, isObject := dropped.(map[string]any)
+	if !isObject {
+		c.problem("dropped", "is not an object")
+	}
+	names := make([]string, 0, len(d))
+	for name := range d {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	for _, name := range names {
+		c.integer(d, "dropped.", name, 0, false)
 	}
 }
 

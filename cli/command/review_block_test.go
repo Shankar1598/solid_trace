@@ -60,7 +60,7 @@ const (
 	hashA = "0123456789abcdef0123456789abcdef01234567"
 	hashB = "89abcdef0123456789abcdef0123456789abcdef"
 	// validRunBlock has each field of a run block, on several lines.
-	validRunBlock = `{"version": 2, "run": 3, "skill": "code-review", "trigger": "agent", "stage": "step", "step": "otlp-03",
+	validRunBlock = `{"version": 3, "run": 3, "skill": "code-review", "trigger": "agent", "stage": "step", "step": "otlp-03",
  "base": "` + hashA + `", "head": "` + hashB + `",
  "reviewers": [{"name": "bugs-and-spec", "model": "opus", "effort": "xhigh"}],
  "verifier": {"model": "opus", "effort": "xhigh"},
@@ -75,8 +75,13 @@ const (
               {"type": "verify", "verdict": "CONFIRMED", "pushed_back": true, "why": "w"},
               {"type": "triage", "decision": "fix", "why": "w", "tradeoffs": "t", "approved_by": "author"}]}],
  "confirmations": [{"id": "C1", "reviewer": "tests", "ask": "run the tests"}],
+ "dropped": [{"reviewer": "bugs-and-spec", "title": "A nil map", "why": "no input reaches it"}]}`
+	// validRunBlockV2 is a run block of version 2, from a plugin that is
+	// older than the CLI: dropped gives a count for each reviewer.
+	validRunBlockV2 = `{"version": 2, "run": 1, "skill": "code-review", "trigger": "agent", "stage": "step", "step": "otlp-03",
+ "base": "` + hashA + `", "head": "` + hashB + `", "reviewers": [], "verifier": null, "findings": [], "confirmations": [],
  "dropped": {"bugs-and-spec": 0}}`
-	validUpdateBlock = `{"version": 2, "update": 1, "findings": [
+	validUpdateBlock = `{"version": 3, "update": 1, "findings": [
  {"id": "F12", "events": [{"type": "triage", "decision": "fix", "why": "w"},
                           {"type": "fix", "commit": "` + hashB + `", "files": ["a.go"]}]}]}`
 )
@@ -84,7 +89,12 @@ const (
 func TestReviewBlockPrintsAValidBlockAsOneFencedLine(t *testing.T) {
 	repo := blockRepository(t)
 	base, head, _ := blockCommits(repo)
-	for name, block := range map[string]string{"a run block": validRunBlock, "an update block": validUpdateBlock} {
+	blocks := map[string]string{
+		"a run block": validRunBlock, "an update block": validUpdateBlock,
+		"a run block of version 2":     validRunBlockV2,
+		"an update block of version 2": strings.Replace(validUpdateBlock, `"version": 3`, `"version": 2`, 1),
+	}
+	for name, block := range blocks {
 		t.Run(name, func(t *testing.T) {
 			code, out, stderr := runBlockCommand(t, repo, block)
 
@@ -100,7 +110,7 @@ func TestReviewBlockPrintsAValidBlockAsOneFencedLine(t *testing.T) {
 		})
 	}
 	_, out, _ := runBlockCommand(t, repo, validRunBlock)
-	if !strings.Contains(out, `"No <cap> & no back-off"`) || !strings.HasPrefix(out, "```solidtrace-findings\n{\"version\":2,\"run\":3,") {
+	if !strings.Contains(out, `"No <cap> & no back-off"`) || !strings.HasPrefix(out, "```solidtrace-findings\n{\"version\":3,\"run\":3,") {
 		t.Fatalf("the block does not keep its key order and its text:\n%s", out)
 	}
 }
@@ -108,8 +118,8 @@ func TestReviewBlockPrintsAValidBlockAsOneFencedLine(t *testing.T) {
 func TestReviewBlockTakesASkippedDeepReview(t *testing.T) {
 	repo := blockRepository(t)
 	for _, skipped := range []string{"covered by " + hashB, "person", "no code"} {
-		block := `{"version": 2, "run": 1, "skill": "deep-review", "trigger": "open-pr", "stage": "final", "step": null,
-		 "base": "` + hashA + `", "head": "` + hashB + `", "reviewers": [], "verifier": null, "findings": [], "confirmations": [], "dropped": {},
+		block := `{"version": 3, "run": 1, "skill": "deep-review", "trigger": "open-pr", "stage": "final", "step": null,
+		 "base": "` + hashA + `", "head": "` + hashB + `", "reviewers": [], "verifier": null, "findings": [], "confirmations": [], "dropped": [],
 		 "skipped": "` + skipped + `"}`
 
 		if code, _, stderr := runBlockCommand(t, repo, block); code != 0 {
@@ -179,7 +189,7 @@ func TestReviewBlockNamesEachProblem(t *testing.T) {
 		{"a field that is not known", validRunBlock, func(b map[string]any) { b["reviwers"] = []any{} },
 			`the block: the field "reviwers" is not known`},
 		{"a missing field", validRunBlock, func(b map[string]any) { delete(b, "head") }, `the block: no "head"`},
-		{"version 1", validRunBlock, func(b map[string]any) { b["version"] = 1 }, "version: 1 is not 2"},
+		{"version 1", validRunBlock, func(b map[string]any) { b["version"] = 1 }, "version: 1 is not 2 or 3"},
 		{"run 0", validRunBlock, func(b map[string]any) { b["run"] = 0 }, "run: 0 is not an integer of 1 or more"},
 		{"an unknown skill", validRunBlock, func(b map[string]any) { b["skill"] = "review" },
 			`skill: "review" is not one of code-review, deep-review, update-pr`},
@@ -206,8 +216,16 @@ func TestReviewBlockNamesEachProblem(t *testing.T) {
 			`verifier: the field "name" is not known`},
 		{"a wrong skipped", validRunBlock, func(b map[string]any) { b["skipped"] = "no time" },
 			`skipped: "no time" is not "no code", "person" or "covered by <head>"`},
-		{"a dropped count below 0", validRunBlock, func(b map[string]any) { b["dropped"] = map[string]any{"tests": -1} },
+		{"a dropped count below 0", validRunBlockV2, func(b map[string]any) { b["dropped"] = map[string]any{"tests": -1} },
 			"dropped.tests: -1 is not an integer of 0 or more"},
+		{"version 3 with dropped counts", validRunBlock, func(b map[string]any) { b["dropped"] = map[string]any{"tests": 1} },
+			"dropped: is not a list"},
+		{"a dropped finding with no why", validRunBlock, func(b map[string]any) { delete(b["dropped"].([]any)[0].(map[string]any), "why") },
+			`dropped[0]: no "why"`},
+		{"a dropped finding with an empty title", validRunBlock, func(b map[string]any) { b["dropped"].([]any)[0].(map[string]any)["title"] = "" },
+			"dropped[0].title: is empty"},
+		{"a dropped finding with a scenario", validRunBlock, func(b map[string]any) { b["dropped"].([]any)[0].(map[string]any)["scenario"] = "s" },
+			`dropped[0]: the field "scenario" is not known`},
 		{"a finding id that is not F<n>", validRunBlock, func(b map[string]any) { blockFinding(b, 0)["id"] = "7" },
 			`findings[0].id: "7" is not of the form F<n>`},
 		{"a finding id twice", validRunBlock, func(b map[string]any) { blockFinding(b, 1)["id"] = "F7" },
@@ -263,7 +281,7 @@ func TestReviewBlockNamesEachProblem(t *testing.T) {
 			"findings[0].events[1].files[0]: is empty"},
 		{"a file that is a number", validUpdateBlock, func(b map[string]any) { blockEvent(b, 0, 1)["files"] = []any{1} },
 			"findings[0].events[1].files[0]: is not a string"},
-		{"a dropped that is a list", validRunBlock, func(b map[string]any) { b["dropped"] = []any{} }, "dropped: is not an object"},
+		{"version 2 with a dropped list", validRunBlockV2, func(b map[string]any) { b["dropped"] = []any{} }, "dropped: is not an object"},
 		{"a found_by self that is text", validRunBlock, func(b map[string]any) { blockFinding(b, 1)["found_by"].(map[string]any)["self"] = "yes" },
 			"findings[1].found_by.self: is not true or false"},
 		{"update 0", validUpdateBlock, func(b map[string]any) { b["update"] = 0 }, "update: 0 is not an integer of 1 or more"},

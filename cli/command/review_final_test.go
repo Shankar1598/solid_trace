@@ -143,7 +143,7 @@ func TestReviewFinalRefusesWhatIsNotARecordOfVersion2AndWritesNothing(t *testing
 		"JSON with no end":   {finalRecord[:len(finalRecord)-1], "not a review record"},
 		"version 1":          {strings.Replace(finalRecord, `"version":2`, `"version":1`, 1), "version 1 is not 2"},
 		"no version":         {`{"round":1}`, "version 0 is not 2"},
-		"a findings block":   {validUpdateBlock, `not a review record: json: unknown field "update"`},
+		"a findings block":   {strings.Replace(validUpdateBlock, `"version": 3`, `"version": 2`, 1), `not a review record: json: unknown field "update"`},
 		"an unknown field":   {strings.Replace(finalRecord, `"round":2`, `"round":2,"rnd":2`, 1), `unknown field "rnd"`},
 		"two records":        {finalRecord + finalRecord, "text after the record"},
 		"a list":             {`[2]`, "not a review record"},

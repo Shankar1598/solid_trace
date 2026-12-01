@@ -81,6 +81,8 @@ export type RecordReview = {
   plugin?: string | null
   /** The time and the tokens of the run. Records from older CLIs do not have it. */
   cost?: { seconds: number; input_tokens: number; output_tokens: number; cache_read_tokens: number; cache_creation_tokens: number } | null
+  /** Each finding that the run's reviewers dropped. Records from older CLIs, and runs from blocks of version 2, do not have it. */
+  dropped?: { reviewer: string; title: string; why: string }[] | null
   reviewers?: { name?: string; model?: string; effort?: string }[] | null
   verifier?: { model?: string; effort?: string } | null
 }

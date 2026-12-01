@@ -46,7 +46,7 @@ func fixBlock(run int, hash string, files []string, ids ...string) any {
 		findings = append(findings, map[string]any{"id": id, "events": []any{
 			map[string]any{"type": "fix", "commit": hash, "files": toAny(files)}}})
 	}
-	return map[string]any{"version": float64(2), "update": float64(run), "findings": findings}
+	return map[string]any{"version": float64(3), "update": float64(run), "findings": findings}
 }
 
 func toAny(s []string) []any {

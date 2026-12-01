@@ -94,7 +94,7 @@ func reviewFixed(ctx context.Context, args []string, env Env) int {
 		}
 		i := slices.IndexFunc(blocks, func(b *updateBlock) bool { return b.Update == run })
 		if i < 0 {
-			blocks = append(blocks, &updateBlock{Version: 2, Update: run, Findings: []updateFinding{}})
+			blocks = append(blocks, &updateBlock{Version: 3, Update: run, Findings: []updateFinding{}})
 			i = len(blocks) - 1
 		}
 		b := blocks[i]

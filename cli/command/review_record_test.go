@@ -25,7 +25,7 @@ const recordDigest = `{"sessions": [{"id": "s1", "title": "Parser"}, {"id": "s2"
  {"seq": 1, "session": "s1", "uuid": "u-start", "time": "2026-11-03T08:01:00Z", "kind": "review_start", "skill": "solidtrace-skills:code-review", "trigger": "person"},
  {"seq": 2, "session": "s1", "uuid": "u-b1", "time": "2026-11-03T08:02:00Z", "kind": "findings", "plugin": "0.24.3",
   "cost": {"seconds": 60, "input_tokens": 1, "output_tokens": 2, "cache_read_tokens": 3, "cache_creation_tokens": 4}, "findings":
-  {"version": 2, "run": 1, "skill": "code-review", "trigger": "person", "stage": "step", "step": "parser-01", "base": "` + hashA + `", "head": "` + hashB + `",
+  {"version": 3, "run": 1, "skill": "code-review", "trigger": "person", "stage": "step", "step": "parser-01", "base": "` + hashA + `", "head": "` + hashB + `",
    "reviewers": [{"name": "bugs", "model": "opus", "effort": "high"}], "verifier": {"model": "opus", "effort": "high"},
    "findings": [
     {"id": "F1", "reviewer": "bugs", "kind": "hard", "severity": "high", "category": "correctness", "file": "a.go", "line": 3, "title": "No cap", "scenario": "s",
@@ -41,7 +41,8 @@ const recordDigest = `{"sessions": [{"id": "s1", "title": "Parser"}, {"id": "s2"
                 {"type": "verify", "verdict": "CONFIRMED", "pushed_back": true, "why": "real"}]},
     {"id": "F6", "reviewer": "bugs", "kind": "hard", "severity": "low", "category": "other", "file": null, "line": null, "title": "t6", "scenario": "s",
      "events": [{"type": "found"}, {"type": "triage", "decision": "ask", "why": "the person decides"}]}],
-   "confirmations": [{"id": "C1", "reviewer": "tests", "ask": "run the tests"}], "dropped": {"bugs": 0}}},
+   "confirmations": [{"id": "C1", "reviewer": "tests", "ask": "run the tests"}],
+   "dropped": [{"reviewer": "bugs", "title": "A nil map", "why": "no input reaches it"}]}},
  {"seq": 3, "session": "s1", "uuid": "u-b2", "time": "2026-11-03T08:03:00Z", "kind": "findings", "writer": "a1", "findings":
   {"version": 2, "run": 1, "skill": "code-review", "trigger": "agent", "stage": "step", "step": "parser-02", "base": "` + hashB + `", "head": "` + hashA + `",
    "reviewers": [{"name": "tests", "model": "sonnet", "effort": "high"}], "verifier": null,
@@ -182,6 +183,17 @@ func TestReviewRecordBuildsTheMechanicalPartOfTheRecord(t *testing.T) {
 	}
 	if got, ok := runs[3].(map[string]any)["cost"]; !ok || got != nil {
 		t.Errorf("run 4 cost: %v %v", got, ok)
+	}
+	// A block of version 3 gives its dropped list. A block of version 2
+	// gives only counts, and a run from a review start has no block: null.
+	wantDropped := []any{map[string]any{"reviewer": "bugs", "title": "A nil map", "why": "no input reaches it"}}
+	if got := runs[0].(map[string]any)["dropped"]; !reflect.DeepEqual(got, wantDropped) {
+		t.Errorf("run 1 dropped: %v", got)
+	}
+	for _, i := range []int{1, 3} {
+		if got, ok := runs[i].(map[string]any)["dropped"]; !ok || got != nil {
+			t.Errorf("run %d dropped: %v %v", i+1, got, ok)
+		}
 	}
 	want := map[string]struct {
 		outcome string

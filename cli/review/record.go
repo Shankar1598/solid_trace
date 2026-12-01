@@ -77,9 +77,11 @@ type Story struct {
 
 // RecordReview is one run of a review. Base and Head are the commits of
 // the run's block when each is a full hash, Plugin is the version of the
-// solidtrace plugin that ran the review, and Cost is the time and the
-// tokens of the run. A run from a review start with no block has no
-// block_run, stage, step, base, head, plugin, cost, reviewers or verifier.
+// solidtrace plugin that ran the review, Cost is the time and the tokens
+// of the run, and Dropped is the list of findings that the run dropped
+// (null for a block of version 2, which gives only counts). A run from a
+// review start with no block has no block_run, stage, step, base, head,
+// plugin, cost, reviewers, verifier or dropped.
 type RecordReview struct {
 	Run       int             `json:"run"`
 	BlockRun  *int            `json:"block_run"`
@@ -97,6 +99,7 @@ type RecordReview struct {
 	Cost      *Cost           `json:"cost"`
 	Reviewers json.RawMessage `json:"reviewers"`
 	Verifier  json.RawMessage `json:"verifier"`
+	Dropped   json.RawMessage `json:"dropped"`
 }
 
 // RecordFinding is one finding of the record, with all its events.
@@ -277,6 +280,7 @@ type recordBlock struct {
 	Head      json.RawMessage `json:"head"`
 	Reviewers json.RawMessage `json:"reviewers"`
 	Verifier  json.RawMessage `json:"verifier"`
+	Dropped   json.RawMessage `json:"dropped"`
 	Findings  []struct {
 		ID       string             `json:"id"`
 		Reviewer string             `json:"reviewer"`
@@ -397,7 +401,7 @@ func (b *recordBuilder) runBlock(e Entry, rb recordBlock) {
 	run := b.newRun(RecordReview{BlockRun: rb.Run, Session: e.Session, Writer: e.Writer, Skill: rb.Skill,
 		Trigger: rb.Trigger, Stage: rb.Stage, Step: rb.Step, Skipped: rb.Skipped, Start: e.UUID,
 		Base: b.commit(e, "base", rb.Base), Head: b.commit(e, "head", rb.Head), Plugin: textOrNil(e.Plugin), Cost: e.Cost,
-		Reviewers: nullIfEmpty(rb.Reviewers), Verifier: nullIfEmpty(rb.Verifier)})
+		Reviewers: nullIfEmpty(rb.Reviewers), Verifier: nullIfEmpty(rb.Verifier), Dropped: droppedList(rb.Dropped)})
 	if rb.Run != nil {
 		k := runKey{e.Session, e.Writer, *rb.Run}
 		if _, ok := b.runs[k]; ok {
@@ -598,6 +602,15 @@ func boolPtr(v bool) *bool { return &v }
 func filesOf(files []string) *[]string {
 	out := append([]string{}, files...)
 	return &out
+}
+
+// droppedList is the dropped of a block when it is a list (version 3),
+// and null for the counts of version 2.
+func droppedList(raw json.RawMessage) json.RawMessage {
+	if t := bytes.TrimSpace(raw); len(t) > 0 && t[0] == '[' {
+		return raw
+	}
+	return json.RawMessage("null")
 }
 
 func nullIfEmpty(raw json.RawMessage) json.RawMessage {
