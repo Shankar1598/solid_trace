@@ -33,7 +33,8 @@ type timelineStep struct {
 		CacheRead  uint64 `json:"cache_read"`
 		CacheWrite uint64 `json:"cache_write"`
 	} `json:"tokens"`
-	Cut bool `json:"cut"`
+	Cut   bool   `json:"cut"`
+	Place string `json:"place"`
 }
 
 type timelineSubagent struct {
@@ -431,5 +432,54 @@ func TestAPageThatHoldsTheLastStepGivesNoCursor(t *testing.T) {
 	expectTexts(t, "the last page", stepTexts(answer.Steps), []string{"person: Two"})
 	if answer.NextCursor != "" {
 		t.Errorf("Expected no next_cursor on the last page, got %q", answer.NextCursor)
+	}
+}
+
+func TestAPageFromTheLinkedStepStartsAtThatStep(t *testing.T) {
+	env := setupTestEnv(t)
+	defer env.Cleanup()
+	env.Clock.Set(time.Date(2026, 10, 2, 12, 0, 0, 0, time.UTC))
+	o := newAgentOrganization(t, env)
+
+	var lines []string
+	start := time.Date(2026, 10, 2, 11, 0, 0, 0, time.UTC)
+	for i := 0; i < 25; i++ {
+		// Two lines at each second: the place must tell them apart.
+		at := start.Add(time.Duration(i/2) * time.Second).Format(time.RFC3339)
+		lines = append(lines, personAt(fmt.Sprintf("u%d", i), at, fmt.Sprintf("Message %02d", i)))
+	}
+	expectStatus(t, uploadUnit(t, env, o.secret, laptopSession, unitUpload{path: "session.jsonl", body: jsonl(lines...)}), 200)
+	env.ProcessAgentFiles(t)
+
+	second := readTimeline(t, env, o.project, laptopSession, map[string]any{"limit": 10, "cursor": readTimeline(t, env, o.project, laptopSession, map[string]any{"limit": 10}).NextCursor})
+	linked := second.Steps[3]
+	if linked.Text != "Message 13" || linked.Place == "" {
+		t.Fatalf("Expected Message 13 with a place, got %+v", linked)
+	}
+
+	page := readTimeline(t, env, o.project, laptopSession, map[string]any{"limit": 10, "from": linked.Place})
+	expectTexts(t, "the page from the linked step", stepTexts(page.Steps), []string{
+		"person: Message 13", "person: Message 14", "person: Message 15", "person: Message 16", "person: Message 17",
+		"person: Message 18", "person: Message 19", "person: Message 20", "person: Message 21", "person: Message 22",
+	})
+	if page.Steps[0].Place != linked.Place {
+		t.Errorf("Expected the first step to have the linked place %q, got %q", linked.Place, page.Steps[0].Place)
+	}
+	rest := readTimeline(t, env, o.project, laptopSession, map[string]any{"limit": 10, "cursor": page.NextCursor})
+	expectTexts(t, "the page after it", stepTexts(rest.Steps), []string{"person: Message 23", "person: Message 24"})
+
+	cases := []struct {
+		name string
+		body map[string]any
+	}{
+		{"from and a cursor", map[string]any{"from": linked.Place, "cursor": page.NextCursor}},
+		{"from and the newest order", map[string]any{"from": linked.Place, "order": "newest"}},
+		{"a bad from", map[string]any{"from": "nope"}},
+	}
+	for _, c := range cases {
+		status, raw := postQueryApp(t, env, fmt.Sprintf("/api/%d/agent-sessions/%s", o.project, laptopSession), c.body)
+		if status != 400 {
+			t.Errorf("%s: expected 400, got %d: %s", c.name, status, raw)
+		}
 	}
 }
