@@ -43,14 +43,13 @@ class CaptureSetupTest < ActiveSupport::TestCase
     page = props("v0.28.0")
 
     assert_equal "curl -fsSL https://raw.githubusercontent.com/Shankar1598/solid_trace/v0.28.0/cli/setup-claude-code.sh | " \
-                 "SOLIDTRACE_AUTO_UPDATE=1 SOLIDTRACE_VERSION=v0.28.0 SOLIDTRACE_CONSOLE_URL=https://solidtrace.example.com " \
+                 "SOLIDTRACE_VERSION=v0.28.0 SOLIDTRACE_CONSOLE_URL=https://solidtrace.example.com " \
                  "SOLIDTRACE_INGEST_URL=https://solidtrace.example.com:4443 sh",
                  page[:setup_command]
     assert_includes page[:install_prompt], "https://raw.githubusercontent.com/Shankar1598/solid_trace/v0.28.0/cli/plugin/INSTALL.md"
     assert_includes page[:install_prompt], "version v0.28.0,"
     assert_includes page[:install_prompt], "Console URL https://solidtrace.example.com,"
     assert_includes page[:install_prompt], "Ingest URL https://solidtrace.example.com:4443."
-    assert_includes page[:install_prompt], "Turn on auto-update."
     assert_equal "/solidtrace:setup-solidtrace-skills", page[:skills_command]
   end
 
@@ -59,11 +58,20 @@ class CaptureSetupTest < ActiveSupport::TestCase
     page = props("dev")
 
     assert_equal "curl -fsSL https://raw.githubusercontent.com/Shankar1598/solid_trace/main/cli/setup-claude-code.sh | " \
-                 "SOLIDTRACE_AUTO_UPDATE=1 SOLIDTRACE_CONSOLE_URL=https://solidtrace.example.com SOLIDTRACE_INGEST_URL=https://solidtrace.example.com:4443 sh",
+                 "SOLIDTRACE_CONSOLE_URL=https://solidtrace.example.com SOLIDTRACE_INGEST_URL=https://solidtrace.example.com:4443 sh",
                  page[:setup_command]
     assert_includes page[:install_prompt], "https://raw.githubusercontent.com/Shankar1598/solid_trace/main/cli/plugin/INSTALL.md"
     assert_includes page[:install_prompt], "version the newest release,"
     assert_not_includes page[:install_prompt], "dev"
+  end
+
+  # Auto-update lets the releases run code with no person present, so the
+  # person turns it on.
+  test "the setup command and the install prompt leave auto-update off" do
+    page = props("v0.28.0")
+
+    assert_not_includes page[:setup_command], "SOLIDTRACE_AUTO_UPDATE"
+    assert_not_includes page[:install_prompt], "auto-update"
   end
 
   # The command goes to sh: a URL with a shell character stays one word.

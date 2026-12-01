@@ -40,8 +40,8 @@ The telemetry section of the Capture setup page gives a managed-settings block t
 
 **Settings → Agent sessions → Capture setup** in Console gives the setup with your instance's version and addresses filled in. Each member of the Organization can open it, and its **Copy link** button copies its address for an Admin to send. The page gives two methods:
 
-- **Run one command.** Copy it, and run it in a terminal on the machine. It is the setup script below, with `SOLIDTRACE_AUTO_UPDATE=1`, `SOLIDTRACE_VERSION`, `SOLIDTRACE_CONSOLE_URL` and `SOLIDTRACE_INGEST_URL` set. It installs the CLI and the plugin, turns on [auto-update](#auto-update), and then opens Console for you to approve the sign-in.
-- **If the command fails, ask Claude Code.** Copy the prompt, and paste it into Claude Code on the machine. The prompt gives the version and the two URLs, asks for auto-update, and tells Claude Code to do the steps of the install guide for agents, [`cli/plugin/INSTALL.md`](../cli/plugin/INSTALL.md), at your instance's release tag. Claude Code asks you to type the sign-in command, because the sign-in waits for your approval.
+- **Run one command.** Copy it, and run it in a terminal on the machine. It is the setup script below, with `SOLIDTRACE_VERSION`, `SOLIDTRACE_CONSOLE_URL` and `SOLIDTRACE_INGEST_URL` set. It installs the CLI and the plugin, and then opens Console for you to approve the sign-in.
+- **If the command fails, ask Claude Code.** Copy the prompt, and paste it into Claude Code on the machine. The prompt gives the version and the two URLs, and tells Claude Code to do the steps of the install guide for agents, [`cli/plugin/INSTALL.md`](../cli/plugin/INSTALL.md), at your instance's release tag. Claude Code asks you to type the sign-in command, because the sign-in waits for your approval.
 
 Then restart Claude Code, and run `solidtrace capture status` (step 4). The page also has each step below, under **Install step by step**.
 
@@ -105,7 +105,7 @@ To keep this machine at the release of your instance, give `SOLIDTRACE_AUTO_UPDA
 
 ### Auto-update
 
-With auto-update, this machine keeps the `solidtrace` CLI and the `solidtrace` plugin at the release of your SolidTrace instance. You do not run a command or set a timer. The command of the Capture setup page turns it on. The setup script with no `SOLIDTRACE_AUTO_UPDATE=1` leaves it off, and this command turns it on:
+With auto-update, this machine keeps the `solidtrace` CLI and the `solidtrace` plugin at the release of your SolidTrace instance. You do not run a command or set a timer. It is off until you turn it on:
 
 ```bash
 solidtrace auto-update on
