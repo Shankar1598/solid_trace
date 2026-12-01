@@ -43,7 +43,7 @@ In the final reply, give the count of candidates that the sub-agent found `unrel
 
 ## 3. Final review
 
-Each fix can add a new fault, so the reviews here run on the final diff, and security runs last. The diff is `git diff <base>...HEAD`.
+Each fix can add a new fault, so the reviews here run on the final diff, and security runs last. The diff is `git diff <base>...HEAD`, so the `base` of a block on this diff is `git merge-base <base> HEAD`.
 
 **Clean up first.** Before the reviews, run the `deslop` skill on the diff, so that the reviews read the code that ships. Skip it when the diff changes no code. Its file is the first that exists of `"$(git rev-parse --show-toplevel)/.claude/skills/deslop/SKILL.md"` and `~/.claude/skills/deslop/SKILL.md`. Read it and follow it, with `<base>` as its base. Run the tests that cover the files that you changed, and commit them with explicit paths and the subject `Clean up the branch before the final review`. With nothing to remove, commit nothing. When neither file exists, skip the cleanup, and say in the final reply that `/solidtrace:setup-solidtrace-skills` installs `deslop`.
 

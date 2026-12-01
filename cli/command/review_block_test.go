@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
+	"os/exec"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -11,19 +14,54 @@ import (
 	"github.com/solidtrace/cli/command"
 )
 
-func runBlockCommand(t *testing.T, stdin string) (int, string, string) {
+// runBlockCommand runs review block in dir. In a blockRepository, the
+// made-up hashes hashA and hashB of stdin become its base and head.
+func runBlockCommand(t *testing.T, dir, stdin string) (int, string, string) {
 	t.Helper()
+	if base, head, err := blockCommits(dir); err == nil {
+		stdin = strings.NewReplacer(hashA, base, hashB, head).Replace(stdin)
+	}
 	var stdout, stderr bytes.Buffer
 	code := command.Run(context.Background(), []string{"review", "block"},
-		command.Env{Stdin: strings.NewReader(stdin), Stdout: &stdout, Stderr: &stderr})
+		command.Env{Dir: dir, Stdin: strings.NewReader(stdin), Stdout: &stdout, Stderr: &stderr})
 	return code, stdout.String(), stderr.String()
+}
+
+// blockRepository makes a repository with the commit base, then the
+// commit head on main, and the commit side on the branch side from base.
+func blockRepository(t *testing.T) string {
+	t.Helper()
+	repo := tempDir(t)
+	git(t, repo, "init", "-q", "-b", "main")
+	for _, c := range []struct{ file, message string }{{"a.go", "base"}, {"b.go", "head"}} {
+		writeFile(t, filepath.Join(repo, c.file), c.message+"\n")
+		git(t, repo, "add", ".")
+		git(t, repo, "commit", "-q", "-m", c.message)
+	}
+	git(t, repo, "checkout", "-q", "-b", "side", "HEAD~1")
+	writeFile(t, filepath.Join(repo, "c.go"), "side\n")
+	git(t, repo, "add", ".")
+	git(t, repo, "commit", "-q", "-m", "side")
+	git(t, repo, "checkout", "-q", "main")
+	return repo
+}
+
+// blockCommits gives the hashes of base and head in a blockRepository.
+func blockCommits(dir string) (base, head string, err error) {
+	out, err := exec.Command("git", "-C", dir, "rev-parse", "main~1", "main").Output()
+	hashes := strings.Fields(string(out))
+	if err != nil || len(hashes) != 2 {
+		return "", "", fmt.Errorf("no commits: %v", err)
+	}
+	return hashes[0], hashes[1], nil
 }
 
 const (
 	hashA = "0123456789abcdef0123456789abcdef01234567"
+	hashB = "89abcdef0123456789abcdef0123456789abcdef"
 	// validRunBlock has each field of a run block, on several lines.
 	validRunBlock = `{"version": 2, "run": 3, "skill": "code-review", "trigger": "agent", "stage": "step", "step": "otlp-03",
- "base": "abc", "head": "def",
+ "base": "` + hashA + `", "head": "` + hashB + `",
  "reviewers": [{"name": "bugs-and-spec", "model": "opus", "effort": "xhigh"}],
  "verifier": {"model": "opus", "effort": "xhigh"},
  "findings": [
@@ -40,38 +78,41 @@ const (
  "dropped": {"bugs-and-spec": 0}}`
 	validUpdateBlock = `{"version": 2, "update": 1, "findings": [
  {"id": "F12", "events": [{"type": "triage", "decision": "fix", "why": "w"},
-                          {"type": "fix", "commit": "` + hashA + `", "files": ["a.go"]}]}]}`
+                          {"type": "fix", "commit": "` + hashB + `", "files": ["a.go"]}]}]}`
 )
 
 func TestReviewBlockPrintsAValidBlockAsOneFencedLine(t *testing.T) {
+	repo := blockRepository(t)
+	base, head, _ := blockCommits(repo)
 	for name, block := range map[string]string{"a run block": validRunBlock, "an update block": validUpdateBlock} {
 		t.Run(name, func(t *testing.T) {
-			code, out, stderr := runBlockCommand(t, block)
+			code, out, stderr := runBlockCommand(t, repo, block)
 
 			if code != 0 || stderr != "" {
 				t.Fatalf("exit %d: %s", code, stderr)
 			}
 			got := fixedBlocks(t, out)
 			var want any
-			json.Unmarshal([]byte(block), &want)
+			json.Unmarshal([]byte(strings.NewReplacer(hashA, base, hashB, head).Replace(block)), &want)
 			if !reflect.DeepEqual(got, []any{want}) {
 				t.Fatalf("block:\n%s", out)
 			}
 		})
 	}
-	_, out, _ := runBlockCommand(t, validRunBlock)
+	_, out, _ := runBlockCommand(t, repo, validRunBlock)
 	if !strings.Contains(out, `"No <cap> & no back-off"`) || !strings.HasPrefix(out, "```solidtrace-findings\n{\"version\":2,\"run\":3,") {
 		t.Fatalf("the block does not keep its key order and its text:\n%s", out)
 	}
 }
 
 func TestReviewBlockTakesASkippedDeepReview(t *testing.T) {
-	for _, skipped := range []string{"covered by " + hashA, "person", "no code"} {
+	repo := blockRepository(t)
+	for _, skipped := range []string{"covered by " + hashB, "person", "no code"} {
 		block := `{"version": 2, "run": 1, "skill": "deep-review", "trigger": "open-pr", "stage": "final", "step": null,
-		 "base": "a", "head": "b", "reviewers": [], "verifier": null, "findings": [], "confirmations": [], "dropped": {},
+		 "base": "` + hashA + `", "head": "` + hashB + `", "reviewers": [], "verifier": null, "findings": [], "confirmations": [], "dropped": {},
 		 "skipped": "` + skipped + `"}`
 
-		if code, _, stderr := runBlockCommand(t, block); code != 0 {
+		if code, _, stderr := runBlockCommand(t, repo, block); code != 0 {
 			t.Errorf("skipped %q: exit %d: %s", skipped, code, stderr)
 		}
 	}
@@ -80,10 +121,11 @@ func TestReviewBlockTakesASkippedDeepReview(t *testing.T) {
 func TestReviewBlockReadsAtMostOneMiBOfStdin(t *testing.T) {
 	pad := func(n int) string { return validUpdateBlock + strings.Repeat(" ", n-len(validUpdateBlock)) }
 
-	if code, _, stderr := runBlockCommand(t, pad(1<<20)); code != 0 {
+	repo := blockRepository(t)
+	if code, _, stderr := runBlockCommand(t, repo, pad(1<<20)); code != 0 {
 		t.Fatalf("1 MiB: exit %d: %s", code, stderr)
 	}
-	code, out, stderr := runBlockCommand(t, pad(1<<20+1))
+	code, out, stderr := runBlockCommand(t, repo, pad(1<<20+1))
 	if code != 1 || out != "" || stderr != "solidtrace review block: the block is more than 1048576 bytes\n" {
 		t.Fatalf("1 MiB and 1 byte: exit %d\nstdout: %s\nstderr: %s", code, out, stderr)
 	}
@@ -182,8 +224,8 @@ func TestReviewBlockNamesEachProblem(t *testing.T) {
 		{"an update block with a found event", validUpdateBlock, func(b map[string]any) {
 			blockFinding(b, 0)["events"] = []any{map[string]any{"type": "found"}}
 		}, `findings[0].events[0].type: "found" is not one of triage, fix`},
-		{"an update block with a short hash", validUpdateBlock, func(b map[string]any) { blockEvent(b, 0, 1)["commit"] = "0123456" },
-			`findings[0].events[1].commit: "0123456" is not the full hash of a commit`},
+		{"a fix commit that is not text", validUpdateBlock, func(b map[string]any) { blockEvent(b, 0, 1)["commit"] = 7 },
+			"findings[0].events[1].commit: is not a string"},
 		{"a fix with no files", validUpdateBlock, func(b map[string]any) { delete(blockEvent(b, 0, 1), "files") },
 			`findings[0].events[1]: no "files"`},
 		{"an update block with no findings", validUpdateBlock, func(b map[string]any) { b["findings"] = []any{} },
@@ -197,9 +239,12 @@ func TestReviewBlockNamesEachProblem(t *testing.T) {
 			"findings[1].found_by.self: is not true or false"},
 		{"update 0", validUpdateBlock, func(b map[string]any) { b["update"] = 0 }, "update: 0 is not an integer of 1 or more"},
 	}
+	// A problem of the format comes before the check of the commits, so the
+	// folder needs no repository.
+	dir := tempDir(t)
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			code, out, stderr := runBlockCommand(t, spoilBlock(t, c.block, c.spoil))
+			code, out, stderr := runBlockCommand(t, dir, spoilBlock(t, c.block, c.spoil))
 
 			if code != 1 || out != "" {
 				t.Errorf("exit %d, want 1\nstdout: %s", code, out)
@@ -217,7 +262,7 @@ func TestReviewBlockGivesEachProblemOnItsOwnLine(t *testing.T) {
 		blockFinding(b, 0)["kind"] = "soft"
 	})
 
-	code, _, stderr := runBlockCommand(t, block)
+	code, _, stderr := runBlockCommand(t, tempDir(t), block)
 
 	if code != 1 || strings.Count(stderr, "solidtrace review block: ") != 2 {
 		t.Fatalf("exit %d\n%s", code, stderr)
@@ -234,7 +279,7 @@ func TestReviewBlockRefusesInputThatIsNotOneObject(t *testing.T) {
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
-			code, out, stderr := runBlockCommand(t, c.stdin)
+			code, out, stderr := runBlockCommand(t, tempDir(t), c.stdin)
 			if code != 1 || out != "" || !strings.Contains(stderr, c.want) {
 				t.Fatalf("exit %d\nstdout: %s\nstderr: %s\nwant %q", code, out, stderr, c.want)
 			}
@@ -244,5 +289,58 @@ func TestReviewBlockRefusesInputThatIsNotOneObject(t *testing.T) {
 	if code := command.Run(context.Background(), []string{"review", "block", "x.json"},
 		command.Env{Stdin: strings.NewReader(validUpdateBlock), Stdout: &stdout, Stderr: &stderr}); code != 2 {
 		t.Fatalf("an argument: exit %d", code)
+	}
+}
+
+func TestReviewBlockRefusesACommitValueThatIsNotTheFullHashOfACommit(t *testing.T) {
+	repo := blockRepository(t)
+	base, head, _ := blockCommits(repo)
+	side := git(t, repo, "rev-parse", "side")
+	padded := func(hash string) string { return hash[:8] + strings.Repeat("0", 32) }
+	run := func(base, head string) func(b map[string]any) {
+		return func(b map[string]any) { b["base"], b["head"] = base, head }
+	}
+	fix := func(commit string) func(b map[string]any) {
+		return func(b map[string]any) { blockEvent(b, 0, 1)["commit"] = commit }
+	}
+	cases := []struct {
+		name     string
+		block    string
+		spoil    func(b map[string]any)
+		path     string
+		fullHash string // the hash that the line gives, when git resolves the value
+	}{
+		{"a base that is a shell variable", validRunBlock, run("$B", head), "base", ""},
+		{"a base that is a command", validRunBlock, run("$(git rev-parse main)", head), "base", ""},
+		{"a base padded with zeros", validRunBlock, run(padded(base), head), "base", ""},
+		{"a made-up base", validRunBlock, run("4299fe5b05c3d6b8d0f3e6b1e2f5a4c3b2a1d0e9", head), "base", ""},
+		{"a base that is a branch", validRunBlock, run("main", head), "base", head},
+		{"a short head", validRunBlock, run(base, head[:8]), "head", head},
+		{"an empty head", validRunBlock, run(base, ""), "head", ""},
+		{"a base that is not an ancestor of head", validRunBlock, run(side, head), "base", ""},
+		{"a covered by that is not a commit", validRunBlock, func(b map[string]any) { b["skipped"] = "covered by HEAD~5" }, "skipped", ""},
+		{"a fix commit padded with zeros", validUpdateBlock, fix(padded(head)), "findings[0].events[1].commit", ""},
+		{"a fix commit that is a shell variable", validUpdateBlock, fix("$C"), "findings[0].events[1].commit", ""},
+		{"a short fix commit", validUpdateBlock, fix(head[:7]), "findings[0].events[1].commit", head},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			code, out, stderr := runBlockCommand(t, repo, spoilBlock(t, c.block, c.spoil))
+
+			if code != 1 || out != "" || !strings.Contains(stderr, "solidtrace review block: "+c.path+": ") {
+				t.Fatalf("exit %d, want 1 and a line for %s\nstdout: %s\nstderr: %s", code, c.path, out, stderr)
+			}
+			if c.fullHash != "" && !strings.Contains(stderr, c.fullHash) {
+				t.Fatalf("the line does not give the full hash %s:\n%s", c.fullHash, stderr)
+			}
+		})
+	}
+}
+
+func TestReviewBlockFailsOutsideARepository(t *testing.T) {
+	code, out, stderr := runBlockCommand(t, tempDir(t), validRunBlock)
+
+	if code != 1 || out != "" || !strings.Contains(stderr, "not a git repository") {
+		t.Fatalf("exit %d\nstdout: %s\nstderr: %s", code, out, stderr)
 	}
 }

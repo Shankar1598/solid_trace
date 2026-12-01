@@ -10,7 +10,7 @@ Several adversaries try to break the change. A finding counts only when a run pr
 
 ## 1. Frame
 
-The scope is what the person names. Else it is the branch diff from its merge base with the base branch, through the working tree. Write the intent in two or three sentences, from the person's messages, the commits and the PR description. Ask the person when the intent is not clear. Note the base and `git rev-parse HEAD`.
+The scope is what the person names. Else it is the branch diff from its merge base with the base branch, through the working tree. Write the intent in two or three sentences, from the person's messages, the commits and the PR description. Ask the person when the intent is not clear. Note the base and the head as full hashes, as `${CLAUDE_SKILL_DIR}/../code-review/findings.md` says.
 
 ## 2. Break it
 

@@ -30,7 +30,7 @@ func reviewCommand(ctx context.Context, args []string, env Env) int {
 		case "fixed":
 			return reviewFixed(ctx, args[1:], env)
 		case "block":
-			return reviewBlock(args[1:], env)
+			return reviewBlock(ctx, args[1:], env)
 		case "record":
 			return reviewRecord(args[1:], env)
 		case "final":

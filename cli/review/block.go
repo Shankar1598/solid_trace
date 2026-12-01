@@ -29,7 +29,6 @@ var (
 var (
 	findingID      = regexp.MustCompile(`^F[1-9][0-9]*$`)
 	confirmationID = regexp.MustCompile(`^C[1-9][0-9]*$`)
-	commitHash     = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
 )
 
 // CheckBlock checks one solidtrace-findings block, a run block or an
@@ -57,6 +56,40 @@ func CheckBlock(data []byte) (json.RawMessage, []string) {
 	var compact bytes.Buffer
 	_ = json.Compact(&compact, data)
 	return bytes.TrimSpace(compact.Bytes()), nil
+}
+
+// A BlockCommit is a value of a block that names a commit, with the path
+// of its field.
+type BlockCommit struct {
+	Path, Value string
+}
+
+// BlockCommits gives the values of a block that CheckBlock accepted that
+// name a commit: base, head, the commit of a skip "covered by <commit>",
+// and the commit of each fix event.
+func BlockCommits(block json.RawMessage) []BlockCommit {
+	var b struct {
+		Base, Head, Skipped string
+		Findings            []struct {
+			Events []struct{ Type, Commit string }
+		}
+	}
+	_ = json.Unmarshal(block, &b)
+	var commits []BlockCommit
+	if b.Base != "" { // an update block has no base and no head
+		commits = append(commits, BlockCommit{"base", b.Base}, BlockCommit{"head", b.Head})
+	}
+	if commit, ok := strings.CutPrefix(b.Skipped, "covered by "); ok {
+		commits = append(commits, BlockCommit{"skipped", commit})
+	}
+	for i, f := range b.Findings {
+		for j, e := range f.Events {
+			if e.Type == "fix" {
+				commits = append(commits, BlockCommit{fmt.Sprintf("findings[%d].events[%d].commit", i, j), e.Commit})
+			}
+		}
+	}
+	return commits
 }
 
 // FenceBlock is compact block JSON as one fenced solidtrace-findings
@@ -393,11 +426,7 @@ func (c *blockChecker) event(path string, v any, types []string) {
 		c.text(m, in, "why", false)
 	case "fix":
 		c.object(path, m, []string{"type", "commit", "files"}, nil)
-		if commit, ok := m["commit"]; ok {
-			if s, _ := commit.(string); !commitHash.MatchString(s) {
-				c.problem(in+"commit", "%s is not the full hash of a commit", show(commit))
-			}
-		}
+		c.text(m, in, "commit", false)
 		c.texts(m, in, "files")
 	}
 }

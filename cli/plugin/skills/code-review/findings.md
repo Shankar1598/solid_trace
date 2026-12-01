@@ -27,8 +27,9 @@ solidtrace review block <<'EOF'
 EOF
 ````
 
-Give the JSON in a heredoc, as here, so the transcript keeps the whole block even when the output is cut. Run `review block` and `review fixed` with their output to the transcript: not into a pipe, a file or a `$(…)`, because the digest reads what they print. When the command refuses the block, fix what it names and run it again.
+Give the JSON in a heredoc, as here, so the transcript keeps the whole block even when the output is cut. Run `review block` and `review fixed` with their output to the transcript: not into a pipe, a file or a `$(…)`, because the digest reads what they print. When the command refuses the block, fix what it names and run it again. It refuses a commit value that is not the full hash of a commit of this repository: when it gives the full hash, write that hash. When it says that `base` is not an ancestor of `head`, write the output of `git merge-base <base> HEAD` as `base`.
 
+- `base` and `head`: the full hashes that `git rev-parse <base>` and `git rev-parse HEAD` print, written as text. For a diff `<base>...HEAD`, `base` is `git merge-base <base> HEAD`. The quoted heredoc does not expand `$(…)` or a variable.
 - `run`: 1 for the first block in this transcript, then 2, 3 and so on. `run` and the ids count only in this transcript. Another session or a subagent starts again at 1, and the record makes them unique.
 - `skill`: `code-review`, `deep-review` or `update-pr`. `trigger`: `person` when the person asked for this review, `agent` when you started it, `open-pr` in the final stage, `update-pr` for the security review of PR feedback fixes.
 - `stage`: `step`, `final`, or `pr` for the feedback on an open PR. `step`: the step's name. In the final stage, it is `null` for `deep-review`, and the reviewer's name (`ha-and-infrastructure` or `security`) for the others. In the `pr` stage, it is `round <N>` for the feedback, and `security` for its security review.
