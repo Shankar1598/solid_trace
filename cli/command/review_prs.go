@@ -17,8 +17,10 @@ import (
 )
 
 // branchCommitsLimit is the most commits after the merge commit that the
-// read of the target branch gives. GitHub's compare gives at most 250.
-const branchCommitsLimit = 250
+// read of the target branch gives. Bitbucket gives them newest first, so
+// it reads all of them, at most 10 pages, to get the oldest. GitHub's
+// compare gives the oldest 250.
+const branchCommitsLimit = 1000
 
 // reviewPRs shows what happened to each PR of the current repository that
 // has a Review record, after its last review: the merge, the commits that
