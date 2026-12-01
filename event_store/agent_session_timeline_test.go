@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 // One Agent session's page (spec, The agent ingest API: the read
@@ -481,5 +483,9 @@ func TestAPageFromTheLinkedStepStartsAtThatStep(t *testing.T) {
 		if status != 400 {
 			t.Errorf("%s: expected 400, got %d: %s", c.name, status, raw)
 		}
+	}
+	// An Agent session that the Project does not have is a 404, also with a bad from.
+	if status, raw := postQueryApp(t, env, fmt.Sprintf("/api/%d/agent-sessions/%s", o.project, uuid.New()), map[string]any{"from": "nope"}); status != 404 {
+		t.Errorf("an unknown Agent session with a bad from: expected 404, got %d: %s", status, raw)
 	}
 }

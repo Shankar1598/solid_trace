@@ -73,16 +73,19 @@ const isResult = (s: TimelineStep) => s.role === 'tool'
  * steps reach it, or at the end when the end is loaded. In the oldest
  * order the end is loaded when `done` (no page is left); in the newest
  * order the end is always loaded, and a subagent before the first loaded
- * step waits until its page loads, or `done`.
+ * step waits until its page loads, or `done`. With `linked`, the place of
+ * the step that a link names, the steps start at that step, so a subagent
+ * before them does not show, and the linked step shows also when it is the
+ * input of a slash command.
  */
-export function timelineItems(steps: TimelineStep[], subagents: TimelineSubagent[], done: boolean, order: TimelineOrder = 'oldest'): TimelineItem[] {
+export function timelineItems(steps: TimelineStep[], subagents: TimelineSubagent[], done: boolean, order: TimelineOrder = 'oldest', linked: string | null = null): TimelineItem[] {
   const calls = new Set(steps.filter(isCall).map(s => s.tool_use_id))
   const results = new Map<string, TimelineStep>()
   for (const s of steps) if (isResult(s) && s.tool_use_id && calls.has(s.tool_use_id)) results.set(s.tool_use_id, s)
   const byCall = new Map(subagents.filter(s => s.tool_use_id).map(s => [s.tool_use_id, s]))
   const byAgent = new Map(subagents.map(s => [s.agent_id, s]))
   let loose = subagents.filter(s => !s.tool_use_id).sort((a, b) => a.first.localeCompare(b.first))
-  if (order === 'newest' && !done) {
+  if ((order === 'newest' && !done) || linked) {
     const start = steps.length > 0 ? Date.parse(steps[0].time) : Infinity
     loose = loose.filter(s => Date.parse(s.first) >= start)
   }
@@ -93,7 +96,7 @@ export function timelineItems(steps: TimelineStep[], subagents: TimelineSubagent
       items.push({ kind: 'subagent', subagent: loose.shift()! })
     }
   }
-  const inputs = commandInputs(steps)
+  const inputs = commandInputs(steps, linked)
   // The last slash command that its output can join: until a person
   // message, an agent's step or a tool call comes after it.
   let command: Extract<TimelineItem, { kind: 'step' }> | null = null
@@ -419,13 +422,14 @@ const INPUT_BEFORE_COMMAND_MS = 10_000
  * writes what the person typed (`/compact`) and then the command in its
  * tags, so the command shows once. The input is a person message that is
  * the same command, at most INPUT_BEFORE_COMMAND_MS before the command,
- * with no person message, agent step or tool call between them.
+ * with no person message, agent step or tool call between them. The
+ * linked step is never an input, so it shows.
  */
-function commandInputs(steps: TimelineStep[]): Set<string> {
+function commandInputs(steps: TimelineStep[], linked: string | null): Set<string> {
   const inputs = new Set<string>()
   const words = (text: string) => text.replace(/\s+/g, ' ').trim()
   steps.forEach((s, i) => {
-    if (s.from.kind !== 'person' || isCommand(s) || commandOutput(s) !== null || !s.text.trim().startsWith('/')) return
+    if (s.place === linked || s.from.kind !== 'person' || isCommand(s) || commandOutput(s) !== null || !s.text.trim().startsWith('/')) return
     for (const next of steps.slice(i + 1)) {
       if (Date.parse(next.time) - Date.parse(s.time) > INPUT_BEFORE_COMMAND_MS) return
       if (isCommand(next)) {

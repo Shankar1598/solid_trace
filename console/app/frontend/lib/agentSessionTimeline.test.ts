@@ -375,3 +375,21 @@ describe('inMainTranscript', () => {
     expect(inMainTranscript({ path: 'subagents/agent-a1.jsonl' })).toBe(false)
   })
 })
+
+describe('timelineItems from a linked step', () => {
+  it('starts at the linked step: a subagent that no call names, from before it, does not show', () => {
+    const linked = step('person', 'Message 150', { time: '2026-10-02T12:00:00Z' })
+    const reply = step('assistant', 'Reply 150', { time: '2026-10-02T12:00:01Z', line: 'assistant/text' })
+    const early = { ...subagent(), tool_use_id: '', first: '2026-10-02T10:05:00Z', last: '2026-10-02T10:06:00Z' }
+    expect(timelineItems([linked, reply], [early], false, 'oldest', linked.place)).toEqual([
+      { kind: 'step', step: linked }, { kind: 'step', step: reply },
+    ])
+  })
+
+  it('shows a linked slash command input, which is else one with its command', () => {
+    const input = step('person', '/compact', { time: '2026-10-02T12:00:00Z' })
+    const command = step('person', '<command-name>/compact</command-name>', { time: '2026-10-02T12:00:01Z' })
+    expect(timelineItems([input, command], [], true, 'oldest', input.place).map(i => i.kind === 'step' && i.step.place))
+      .toEqual([input.place, command.place])
+  })
+})

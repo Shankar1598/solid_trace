@@ -361,7 +361,7 @@ function Transcript({ base, path, subagents, first }: { base: string; path?: str
   // only those that no call names.
   const show = useContext(Show)
   const linked = useContext(LinkedStep)
-  const items = showItems(timelineItems(steps, path ? subagents.filter(s => s.tool_use_id) : subagents, cursor === null, order), show, linked)
+  const items = showItems(timelineItems(steps, path ? subagents.filter(s => s.tool_use_id) : subagents, cursor === null, order, path ? null : linked), show, linked)
   return (
     <div className="space-y-2" data-transcript={path ?? 'main'} data-order={order}>
       {!loaded && !error && (

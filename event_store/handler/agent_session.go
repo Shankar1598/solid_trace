@@ -135,10 +135,6 @@ func (h *AgentSessionsHandler) Show(c *fiber.Ctx) error {
 	if !ok {
 		return c.Status(400).JSON(fiber.Map{"error": "the cursor is not one that a page gave"})
 	}
-	from, ok := placeFrom(req.From)
-	if !ok {
-		return c.Status(400).JSON(fiber.Map{"error": "from is not the place of a step"})
-	}
 
 	ctx, cancel := context.WithTimeout(storage.TagRead(c.UserContext(), projectID, storage.ReadAgentSession), agentSessionsTimeout)
 	defer cancel()
@@ -154,6 +150,12 @@ func (h *AgentSessionsHandler) Show(c *fiber.Ctx) error {
 		return c.Status(404).JSON(fiber.Map{"error": "no such Agent session"})
 	}
 	session := found[0]
+	// After the lookup, so that an Agent session that the Project does not
+	// have is a 404 also with a bad from.
+	from, ok := placeFrom(req.From)
+	if !ok {
+		return c.Status(400).JSON(fiber.Map{"error": "from is not the place of a step"})
+	}
 
 	var paths []string
 	for _, f := range session.Files {
