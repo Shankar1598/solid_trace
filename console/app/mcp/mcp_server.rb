@@ -50,6 +50,7 @@ module McpServer
     McpTools::GetEvidenceFile,
     McpTools::ListRuns,
     McpTools::GetRun,
+    McpTools::StartRun,
     McpTools::ListMemories,
     McpTools::GetMemory,
     McpTools::CreateMemory,
@@ -91,6 +92,7 @@ module McpServer
   FACTORY_INSTRUCTIONS = <<~TEXT
     list_memories lists the Factory memory that the Runs of each Project keep, and get_memory reads one file with its history.
     create_memory, update_memory and delete_memory change the files, as a person does on the Factory memory page.
+    start_run starts a Run of a Project, also in a terminal that you attach to (interactive).
   TEXT
 
   # A server for one request, with the tools listed now: one that needs SQL

@@ -6,9 +6,13 @@ require "webmock/minitest"
 # list_runs and get_run: the Runs of an Organization and one Run, read from
 # the run events in its Agent Project, as the Runs page and the Run page
 # show them. EventStore's answers are stubbed in the shape of its POST
-# /api/:project_id/runs and GET /api/:project_id/runs/:run_id.
+# /api/:project_id/runs and GET /api/:project_id/runs/:run_id. start_run
+# starts a Run through the Dispatcher, whose answers are stubbed in the
+# shape of cli/dispatcherapi.
 class McpRunToolsTest < ActiveSupport::TestCase
   include McpTestHelper
+
+  DISPATCHER = "http://10.100.0.3:8080"
 
   setup do
     @user = create(:user)
@@ -165,11 +169,76 @@ class McpRunToolsTest < ActiveSupport::TestCase
     assert_match "EventStore", got.text
   end
 
-  test "both tools only read, and no tool starts, messages or stops a Run" do
+  test "both tools only read, and start_run is the one tool that changes a Run" do
     assert McpTools::ListRuns.read_only?
     assert McpTools::GetRun.read_only?
     run_tools = McpServer::TOOLS.map(&:name_value).grep(/run/)
-    assert_equal %w[get_run list_runs run_monitor run_sql], run_tools.sort
+    assert_equal %w[get_run list_runs run_monitor run_sql start_run], run_tools.sort
+  end
+
+  test "get_run gives each Execution's form, and the attach command of a take-over" do
+    stub_run("r1", summary("r1", state: "taken_over", kind: "execution_started", executions: 2),
+      [ event(1, "2026-11-15T10:00:00Z", "execution_started", "execution.id" => "x1", "execution.vm" => "vm-a"),
+        event(2, "2026-11-15T10:05:00Z", "execution_ended", "execution.id" => "x1", "execution.reason" => "taken over"),
+        event(3, "2026-11-15T10:05:01Z", "take_over", "actor.name" => "Bo"),
+        event(4, "2026-11-15T10:05:02Z", "execution_started", "execution.id" => "x2", "execution.vm" => "vm-a",
+              "execution.form" => "interactive", "execution.attach" => "ssh vm-a -t hc connect") ])
+
+    got = call_tool(:get_run, user: @user, run: "r1")
+
+    assert_equal [ [ "x1", "headless", nil ], [ "x2", "interactive", "ssh vm-a -t hc connect" ] ],
+      got.json["executions"].map { |e| e.values_at("id", "form", "attach") }
+  end
+
+  test "start_run is listed only while the Factory is on, and not to a token that only reads or reads one Project" do
+    assert_not_includes listed_tools.map { |tool| tool[:name] }, "start_run"
+
+    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    read = McpServer.build(user: @user, request_url: CONSOLE_URL, read_only: true).handle(
+      { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} })[:result][:tools].map { |tool| tool[:name] }
+    limited = McpServer.build(user: @user, request_url: CONSOLE_URL, project: @checkout).handle(
+      { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} })[:result][:tools].map { |tool| tool[:name] }
+
+    assert_includes listed_tools.map { |tool| tool[:name] }, "start_run"
+    assert_not_includes read, "start_run"
+    assert_not_includes limited, "start_run"
+  end
+
+  test "start_run starts a Run as the user, headless or interactive, and links to its Run page" do
+    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    queued = { "id" => "r9", "state" => "queued", "reason" => "", "project" => "checkout", "prompt" => "Fix the cart" }
+    headless = stub_dispatcher_start({ "project" => "checkout", "prompt" => "Fix the cart", "interactive" => false }, queued)
+    interactive = stub_dispatcher_start(
+      { "project" => "checkout", "prompt" => "Fix the cart", "branch" => "release/2.0", "interactive" => true },
+      queued.merge("reason" => "queued to start in a terminal for Ana"))
+
+    first = call_tool(:start_run, user: @user, project: "checkout", prompt: "Fix the cart")
+    second = call_tool(:start_run, user: @user, project: "checkout", prompt: "Fix the cart", branch: "release/2.0", interactive: true)
+
+    assert_requested headless
+    assert_requested interactive
+    assert_equal [ "r9", "queued", "" ], first.json.values_at("id", "state", "reason")
+    assert_equal "queued to start in a terminal for Ana", second.json["reason"]
+    assert_equal "http://console.test/acme/runs/r9", first.link
+    assert_requested(:post, "#{DISPATCHER}/api/v1/runs", times: 2) do |request|
+      token = Oauth::ConsoleToken.find_live(request.headers["Authorization"].to_s.delete_prefix("Bearer "))
+      token && token.user == @user && token.organization == @acme
+    end
+  end
+
+  test "start_run gives the Dispatcher's refusal as a tool error, and refuses another Organization's Project with no call" do
+    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    stub_request(:post, "#{DISPATCHER}/api/v1/runs").to_return(status: 400, headers: { "Content-Type" => "application/json" },
+      body: { error: "the prompt is 65537 bytes; it is at most 64 KiB (65536 bytes)" }.to_json)
+
+    long = call_tool(:start_run, user: @user, project: "checkout", prompt: "x" * 65_537)
+    theirs = call_tool(:start_run, user: @user, project: "secret", prompt: "Fix it")
+
+    assert long.error?
+    assert_match "The prompt is 65537 bytes; it is at most 64 KiB", long.text
+    assert theirs.error?
+    assert_match "No Project secret", theirs.text
+    assert_requested :post, "#{DISPATCHER}/api/v1/runs", times: 1
   end
 
   private
@@ -199,6 +268,12 @@ class McpRunToolsTest < ActiveSupport::TestCase
     stub_request(:post, "#{EventStore.base_url}/api/#{@agent.id}/runs")
       .with(body: ->(sent) { JSON.parse(sent).compact == body.stringify_keys.merge("limit" => filters[:limit] || 100).compact })
       .to_return(status: 200, body: { runs: runs, more: more }.to_json, headers: { "Content-Type" => "application/json" })
+  end
+
+  # The Dispatcher's start, as cli/dispatcherapi's StartRun and Run give it.
+  def stub_dispatcher_start(request, run)
+    stub_request(:post, "#{DISPATCHER}/api/v1/runs").with { |sent| JSON.parse(sent.body) == request }
+      .to_return(status: 201, headers: { "Content-Type" => "application/json" }, body: run.to_json)
   end
 
   def stub_run(id, run, events)

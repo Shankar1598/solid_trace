@@ -8,7 +8,9 @@
 # event_store/storage/runs.go). Some kinds also carry these Attributes:
 #
 #   - each event: run.base_branch, when the Run has one
-#   - execution_started: execution.id, execution.account, execution.vm
+#   - execution_started: execution.id, execution.account, execution.vm,
+#     and for a take-over execution.form (interactive) and
+#     execution.attach (the command that attaches a person to its terminal)
 #   - execution_ended: execution.id, execution.reason, execution.exit_code,
 #     execution.account, execution.vm, execution.container_step (what the
 #     end's container step did, such as "skipped: no Docker (docker) on the
@@ -47,14 +49,18 @@ class RunDetail
   end
 
   # Each Execution in the order it started: its start and end, duration,
-  # the reason it ended, its exit code, account, VM, and who started it.
+  # the reason it ended, its exit code, account, VM, who started it, its
+  # form (headless, or interactive for a take-over) and the command that
+  # attaches a person to an interactive Execution's terminal (nil for a
+  # headless one), as the Run page shows them.
   def executions
     by_id = {}
     @events.each do |event|
       a = attributes(event)
       next unless [ EXECUTION_STARTED, EXECUTION_ENDED ].include?(a["event.kind"]) && a["execution.id"].present?
 
-      execution = by_id[a["execution.id"]] ||= { "id" => a["execution.id"], "started_at" => nil, "ended_at" => nil }
+      execution = by_id[a["execution.id"]] ||= { "id" => a["execution.id"], "started_at" => nil, "ended_at" => nil,
+                                                 "form" => "headless", "attach" => nil }
       if a["event.kind"] == EXECUTION_STARTED
         execution["started_at"] = time(event["time"])
         execution["actor"] = actor(a)
@@ -65,6 +71,8 @@ class RunDetail
       end
       execution["account"] = a["execution.account"] if a["execution.account"]
       execution["vm"] = a["execution.vm"] if a["execution.vm"]
+      execution["form"] = a["execution.form"] if a["execution.form"].present?
+      execution["attach"] = a["execution.attach"] if a["execution.attach"].present?
     end
     by_id.values.map { |execution| execution.merge("duration_seconds" => duration(execution)) }
   end
