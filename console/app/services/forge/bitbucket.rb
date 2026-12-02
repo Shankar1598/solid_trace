@@ -1,8 +1,9 @@
 # frozen_string_literal: true
 
 module Forge
-  # Reads a PR on Bitbucket Cloud with the 2.0 API. With an email, the token is an Atlassian API token for Basic auth;
-  # else it is an access token for Bearer auth.
+  # Reads a PR on Bitbucket Cloud with the 2.0 API. With an email, the token
+  # is an Atlassian API token for Basic auth; else it is an access token for
+  # Bearer auth.
   class Bitbucket
     NAME = "Bitbucket"
     API = "https://api.bitbucket.org/2.0"
