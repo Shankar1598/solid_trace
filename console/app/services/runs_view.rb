@@ -49,12 +49,14 @@ class RunsView
     organization.agent_project
   end
 
+  # The page shows no report, so its rows have no summary and question.
   def to_h
     return { on: false } unless project
 
     {
       on: true, range: TransactionsView.range_h(range), filters: filters, event_store: event_store,
-      rows: rows, more: answer&.dig("more") || false, projects: organization.factory_project_choices, states: STATES,
+      rows: rows.map { |row| row.except("summary", "question") }, more: answer&.dig("more") || false,
+      projects: organization.factory_project_choices, states: STATES,
     }
   end
 

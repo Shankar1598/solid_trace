@@ -15,7 +15,9 @@ module McpTools
       each Run with a run event in the range, as its last event shows it, Active Runs first, then the latest.
       Each row has the Run's id, state and its reason, Project, repository, folder, trigger, title, the actor who
       started it, its PR (url, and outcome merged or declined, empty while open), the count of Executions,
-      active and closed, last_event_at and a link to its Run page. more says whether the limit left Runs out.
+      active and closed, last_event_at and a link to its Run page. A Run that waits on a person because its agent
+      asked a question also has that report's summary and question, the agent's own text; no other Run has them.
+      more says whether the limit left Runs out.
       get_run reads one Run. No tool starts, messages or stops a Run.
     TEXT
     read_only!

@@ -22,7 +22,8 @@ class McpRunToolsTest < ActiveSupport::TestCase
 
   test "list_runs lists the Runs of the last 30 days with state, Project and PR, and links to the Runs page" do
     asked = stub_runs(from: "2026-10-16T12:00:00.000Z", to: "2026-11-15T12:00:00.000Z",
-                      runs: [ summary("r1", state: "waiting_on_person", reason: "needs a person", active: true),
+                      runs: [ summary("r1", state: "waiting_on_person", reason: "needs a person", active: true)
+                                .merge("summary" => "Two price rules fit.", "question" => "Which rule wins?"),
                               summary("r2", state: "done", pr: { "url" => "https://bitbucket.org/acme/shop/pull-requests/9", "outcome" => "merged" },
                                             closed: true) ])
 
@@ -36,6 +37,8 @@ class McpRunToolsTest < ActiveSupport::TestCase
     assert_equal({ "url" => "https://bitbucket.org/acme/shop/pull-requests/9", "outcome" => "merged" }, second["pr"])
     assert_equal [ "Fix the cart total", "cli", "bitbucket.org/acme/shop", "web", { "kind" => "person", "id" => "7", "name" => "Ana" }, 1 ],
       first.values_at("title", "trigger", "repository", "folder", "actor", "executions")
+    assert_equal [ "Two price rules fit.", "Which rule wins?" ], first.values_at("summary", "question")
+    assert_not second.key?("question")
     assert_equal "2026-11-15T11:00:00.000Z", first["last_event_at"]
     assert_equal "http://console.test/acme/runs/r1", first["link"]
     assert_equal false, got.json["more"]
