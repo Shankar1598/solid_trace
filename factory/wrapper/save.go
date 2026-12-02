@@ -153,7 +153,8 @@ type saveMode struct {
 	// skipUnchanged saves nothing when the last save has the same work.
 	skipUnchanged bool
 	// skipUntouched saves nothing when no save was made and the checkout
-	// is as the clone made it.
+	// is as the clone made it, with no untracked file that a save leaves
+	// out.
 	skipUntouched bool
 	// inBoundary runs the git commands in the kill boundary.
 	inBoundary bool
@@ -216,7 +217,7 @@ func (s *wipSaver) run(ctx context.Context, mode saveMode) (savedWork, bool, err
 	}
 	unchanged := mode.skipUnchanged && root.key() == s.last
 	untouched := mode.skipUntouched && s.last == "" && root.tree == root.headTree && root.head == e.startTip &&
-		!root.subsChanged()
+		!root.subsChanged() && !root.leftOutWork()
 	if unchanged || untouched {
 		return savedWork{}, false, nil
 	}
@@ -268,8 +269,11 @@ type repoSave struct {
 	// the working tree. recorded is the commit that the parent's HEAD
 	// records for a submodule.
 	head, headTree, tree, recorded string
-	skipped                        []string
-	subs                           []*repoSave
+	// skipped are the files that the save leaves out: the ignored ones,
+	// and leftOut, the untracked ones that are too large or that git
+	// cannot add.
+	skipped, leftOut []string
+	subs             []*repoSave
 	// notSaved is why a submodule is not saved ("": it is).
 	notSaved string
 	commit   string
@@ -303,10 +307,16 @@ func (r *repoSave) subsChanged() bool {
 	return slices.ContainsFunc(r.subs, func(sub *repoSave) bool { return sub.notSaved != "" || sub.changed() })
 }
 
+// leftOutWork tells if the save of r or of a submodule leaves out an
+// untracked file that is not ignored.
+func (r *repoSave) leftOutWork() bool {
+	return len(r.leftOut) > 0 || slices.ContainsFunc(r.subs, (*repoSave).leftOutWork)
+}
+
 // allSkipped are the files that the save of r and of its submodules left
 // out, as paths in the checkout.
 func (r *repoSave) allSkipped() []string {
-	out := slices.Clone(r.skipped)
+	out := append(slices.Clone(r.skipped), r.leftOut...)
 	for _, sub := range r.subs {
 		out = append(out, sub.allSkipped()...)
 	}
@@ -407,7 +417,7 @@ func (s *wipSaver) snapshot(ctx context.Context, git gitCommand, r *repoSave, de
 		}
 		r.skipped = append(r.skipped, prefix+name)
 	}
-	var keep []byte
+	var keep []string
 	var total int64
 	full := false
 	for _, name := range splitNUL(untracked) {
@@ -419,21 +429,21 @@ func (s *wipSaver) snapshot(ctx context.Context, git gitCommand, r *repoSave, de
 		// A folder is a repository of its own in the working tree.
 		if strings.HasSuffix(name, "/") || size > untrackedFileLimit || full || total+size > untrackedTotalLimit {
 			full = full || size <= untrackedFileLimit && total+size > untrackedTotalLimit
-			r.skipped = append(r.skipped, prefix+name)
+			r.leftOut = append(r.leftOut, prefix+name)
 			continue
 		}
 		total += size
-		keep = append(append(keep, name...), 0)
+		keep = append(keep, name)
 	}
 	if _, err := run(nil, "add", "--update"); err != nil {
 		return err
 	}
-	if len(keep) > 0 {
-		// The agent works during a checkpoint: with --remove, a file that
-		// went after the list is passed over, not an error as in git add.
-		if _, err := run(keep, "update-index", "--add", "--remove", "-z", "--stdin"); err != nil {
-			return err
-		}
+	notAdded, err := addUntracked(ctx, keep, run)
+	if err != nil {
+		return err
+	}
+	for _, name := range notAdded {
+		r.leftOut = append(r.leftOut, prefix+name)
 	}
 	if err := s.submodules(ctx, git, r, depth); err != nil {
 		return err
@@ -444,6 +454,33 @@ func (s *wipSaver) snapshot(ctx context.Context, git gitCommand, r *repoSave, de
 	}
 	r.tree = strings.TrimSpace(tree)
 	return nil
+}
+
+// addUntracked adds the untracked files names to the save's index with
+// run, and gives those that git cannot add, such as a file that the run
+// user cannot read (a container wrote it). git adds all the files of a
+// call or none: it halves the files of a call that fails, to find them.
+func addUntracked(ctx context.Context, names []string, run func(stdin []byte, args ...string) (string, error)) ([]string, error) {
+	if len(names) == 0 {
+		return nil, nil
+	}
+	// The agent works during a checkpoint: with --remove, a file that
+	// went after the list is passed over, not an error as in git add.
+	_, err := run([]byte(strings.Join(names, "\x00")+"\x00"), "update-index", "--add", "--remove", "-z", "--stdin")
+	switch {
+	case err == nil:
+		return nil, nil
+	case ctx.Err() != nil:
+		return nil, err
+	case len(names) == 1:
+		return names, nil
+	}
+	first, err := addUntracked(ctx, names[:len(names)/2], run)
+	if err != nil {
+		return nil, err
+	}
+	second, err := addUntracked(ctx, names[len(names)/2:], run)
+	return append(first, second...), err
 }
 
 // prepare makes the save's own folder in the Execution's directory: root

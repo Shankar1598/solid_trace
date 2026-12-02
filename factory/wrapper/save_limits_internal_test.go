@@ -103,3 +103,28 @@ func TestASaveLeavesOutEachUntrackedFileAfter50MiB(t *testing.T) {
 		t.Errorf("the save names as left out %q, want %q (files %v)", saved.Skipped, want, files)
 	}
 }
+
+// An untracked file that git cannot read, as a container can write it, is
+// a file that the save leaves out, and does not stop the save.
+func TestASaveLeavesOutAnUntrackedFileThatGitCannotRead(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root reads each file")
+	}
+	e, remote := savingExecution(t, map[string]string{"app.txt": "one\n"}, nil)
+	writeFiles(t, e.checkout, map[string]string{"a.txt": "a\n", "locked": "x\n", "m.txt": "m\n", "z.txt": "z\n"})
+	if err := os.Chmod(filepath.Join(e.checkout, "locked"), 0); err != nil {
+		t.Fatal(err)
+	}
+
+	saved, err := e.saver.save(context.Background(), dispatcherapi.EndPreempted)
+	if err != nil {
+		t.Fatalf("the save: %v", err)
+	}
+
+	if got, want := savedFiles(t, remote), []string{"a.txt", "app.txt", "m.txt", "z.txt"}; !slices.Equal(got, want) {
+		t.Errorf("the save has %q, want %q", got, want)
+	}
+	if !slices.Equal(saved.Skipped, []string{"locked"}) {
+		t.Errorf("the save names %q as left out, want locked", saved.Skipped)
+	}
+}
