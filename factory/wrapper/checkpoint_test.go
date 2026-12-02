@@ -43,7 +43,7 @@ func wipRefOf(t *testing.T, env *factorytest.Env, ref, old string) string {
 }
 
 var reasonOf = regexp.MustCompile(`^WIP \[skip ci\]: saved by the factory at \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ, ` +
-	`Run (\S+), Execution (\S+), reason ([a-z ]+)\. Not reviewed\.$`)
+	`Run (\S+), Execution (\S+), reason ([a-z -]+)\. Not reviewed\.$`)
 
 // wipReason checks the WIP commit's message and gives its reason.
 func wipReason(t *testing.T, env *factorytest.Env, commit, run, execution string) string {

@@ -376,10 +376,10 @@ type execution struct {
 	// restoring is true from the start of a restarted Execution's setup
 	// (the task has a Restore) until its harness or its take-over's
 	// terminal starts: no save and no push to the WIP ref replaces the
-	// lost Execution's save, which the
-	// WIP ref then keeps for the next Execution. Before the harness, the
-	// checkout has no work of the agent's: a save of a clone, or of a
-	// restore that did not end, would put a wrong save on the forge.
+	// lost Execution's save, which the WIP ref then keeps for the next
+	// Execution. Before the harness, the checkout has no work of the
+	// agent's: a save of a clone, or of a restore that did not end, would
+	// put a wrong save on the forge.
 	restoring atomic.Bool
 	// prMu holds one pr call at a time, and the push before the end until
 	// a pr call's push ended. pushedTip is the commit that the last pr
@@ -430,13 +430,14 @@ func (e *execution) run(ctx context.Context, environ []string) dispatcherapi.Exe
 		}
 		end.Error += failed
 	}
-	saved := ""
+	saveParent := ""
 	if e.interactive() {
-		var failed string
-		saved, failed = e.saveTakeOver()
-		addError(failed)
+		var err error
+		if saveParent, err = e.saveTakeOver(); err != nil {
+			addError(err.Error())
+		}
 	}
-	addError(e.push(environ, saved))
+	addError(e.push(environ, saveParent))
 	e.removeSecrets()
 	// The output stream is read to its end now: the last
 	// background_tasks_changed event counts, also when the harness wrote

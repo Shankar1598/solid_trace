@@ -41,8 +41,8 @@ type workSaver interface {
 	// checkpoint saves the work when it changed since the last save,
 	// and is true when it pushed.
 	checkpoint(ctx context.Context) (savedWork, bool, error)
-	// takeOverEnded is the checkpoint at the end of a take-over, after
-	// the end procedure.
+	// takeOverEnded is the save at the end of a take-over, after the end
+	// procedure, and is true when it pushed.
 	takeOverEnded(ctx context.Context) (savedWork, bool, error)
 	// lastCheckpoint is the time of the last checkpoint (zero: none).
 	lastCheckpoint() time.Time

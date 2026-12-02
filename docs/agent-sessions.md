@@ -779,7 +779,7 @@ A take-over does not restart by itself: when its machine is preempted or stops, 
 
 ### The restore after a take-over
 
-The Execution after a take-over also restores the save that the take-over made at its end, in the same way: the changes that the person did not commit are in the working tree, not staged, and a person's push after the save wins. Its first message says who took the Run over, when the take-over ended, what is back, and the files that the save left out. When the take-over changed nothing, there is no save and no message about it. If the machine of that Execution is lost before it saves, the Execution after it restores the take-over's save.
+The Execution after a take-over also restores the save that the take-over made at its end, in the same way: the changes that the person did not commit are in the working tree, not staged, and a person's push after the save wins. Its first message says who took the Run over, when the take-over ended, what is back, and the files that the save left out. When the person committed all the work, the save has no changes, and the first message says so; the save still keeps the commits if their push at the end fails. When the save at the end failed, the Execution restores the last checkpoint of the take-over, and the first message says that the changes after that checkpoint are not back. When the take-over changed nothing, there is no save and no message about it. If the machine of that Execution is lost before it saves, the Execution after it restores the take-over's save.
 
 ## Try the factory with mock data
 

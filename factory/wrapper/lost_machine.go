@@ -56,6 +56,9 @@ type foundSave struct {
 	reason         string
 	leftOut        []string
 	submodules     bool
+	// changed is true when the save's tree is not its parent's: the save
+	// has changes that were not committed.
+	changed bool
 }
 
 // restoreWork restores the save of the lost machine into the checkout,
@@ -193,11 +196,17 @@ func (e *execution) findSave(ctx context.Context, environ []string, ref string, 
 		return nil, err
 	}
 	save.commit, save.at, save.reason, save.leftOut = strings.TrimSpace(id), m[1], m[4], leftOut(body)
-	tree, _, err := e.git(ctx, environ, e.checkout, "ls-tree", "-r", "-z", save.commit)
+	trees, _, err := e.git(ctx, environ, e.checkout, "rev-parse", save.commit+"^{tree}", save.parent+"^{tree}")
 	if err != nil {
 		return nil, err
 	}
-	for _, entry := range splitNUL(tree) {
+	tree, parentTree, _ := strings.Cut(strings.TrimSpace(trees), "\n")
+	save.changed = tree != parentTree
+	entries, _, err := e.git(ctx, environ, e.checkout, "ls-tree", "-r", "-z", save.commit)
+	if err != nil {
+		return nil, err
+	}
+	for _, entry := range splitNUL(entries) {
 		if strings.HasPrefix(entry, "160000 ") {
 			save.submodules = true
 		}
@@ -243,20 +252,29 @@ func leftOut(body string) []string {
 // The parts of the first message after a lost machine or a take-over.
 
 func (e *execution) restored(r *dispatcherapi.Restore, s *foundSave, ref string) string {
-	when := map[string]string{reasonCheckpoint: "at the last checkpoint",
-		reasonTakeOverEnded: "at the end of the take-over"}[s.reason]
-	if when == "" {
-		when = "when the machine went"
+	var text string
+	switch {
+	case r.Reason != dispatcherapi.TakeOverEnded || s.reason != dispatcherapi.TakeOverEnded:
+		// The save is older than the end of the last Execution.
+		when := map[string]string{reasonCheckpoint: "at the last checkpoint",
+			dispatcherapi.TakeOverEnded: "at the end of the take-over"}[s.reason]
+		if when == "" {
+			when = "when the machine went"
+		}
+		text = fmt.Sprintf("Your work is back as the factory saved it at %s, %s. Changes after the save are not "+
+			"back.", s.at, when)
+	case s.changed:
+		text = fmt.Sprintf("The work that %s did not commit in the take-over is back, as the factory saved it at "+
+			"the end of the take-over (%s).", r.By, s.at)
+	default:
+		text = fmt.Sprintf("%s committed all the work of the take-over: the save at its end (%s) has no changes "+
+			"that were not committed.", r.By, s.at)
 	}
-	text := fmt.Sprintf("Your work is back as the factory saved it at %s, %s.", s.at, when)
-	if r.Reason == dispatcherapi.TakeOverEnded {
-		text = fmt.Sprintf("The work that %s did not commit in the take-over is back, as the factory saved it at %s.",
-			r.By, s.at)
-	}
-	text += fmt.Sprintf(" The branch %s is at %s, the commit that was HEAD at the save, and the changes after that "+
-		"commit are in the working tree, not staged.", e.task.Branch, short(s.parent))
-	if r.Reason != dispatcherapi.TakeOverEnded {
-		text += " Changes after the save are not back."
+	text += fmt.Sprintf(" The branch %s is at %s, the commit that was HEAD at the save", e.task.Branch, short(s.parent))
+	if s.changed {
+		text += ", and the changes after that commit are in the working tree, not staged."
+	} else {
+		text += "."
 	}
 	if len(s.leftOut) > 0 {
 		text += " The save left out these files, so they are not back: " + strings.Join(s.leftOut, ", ") + "."

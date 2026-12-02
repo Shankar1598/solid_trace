@@ -16,6 +16,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/solidtrace/cli/dispatcherapi"
 )
 
 // The work-in-progress save (the spec's V4) and the checkpoint (V5). One
@@ -33,12 +35,10 @@ import (
 // the halt removed the boundary. The push is the wrapper's, as the push
 // before the end is, with the forge token in a header.
 
-// reasonCheckpoint is the reason of a checkpoint's save, and
-// reasonTakeOverEnded of the save at the end of a take-over.
-const (
-	reasonCheckpoint    = "checkpoint"
-	reasonTakeOverEnded = "take-over ended"
-)
+// reasonCheckpoint is the reason of a checkpoint's save. The other saves
+// have the reason of their end: dispatcherapi.EndPreempted,
+// dispatcherapi.EndMachineStopped or dispatcherapi.TakeOverEnded.
+const reasonCheckpoint = "checkpoint"
 
 // The limits of the untracked files that a save keeps: each file of
 // untrackedFileLimit or less, until untrackedTotalLimit in total. The save
@@ -146,29 +146,47 @@ func (s *wipSaver) lastCheckpoint() time.Time {
 	return s.at
 }
 
+// saveMode is how a caller saves.
+type saveMode struct {
+	// reason is the reason in the WIP commit's message.
+	reason string
+	// ifChanged saves nothing when the work is as the last save has it.
+	// ifWork saves nothing when no save was made and the checkout is as
+	// the clone made it.
+	ifChanged, ifWork bool
+	// inBoundary runs the git commands in the kill boundary.
+	inBoundary bool
+}
+
 // save is the preemption handler's save. It always pushes.
 func (s *wipSaver) save(ctx context.Context, reason string) (savedWork, error) {
-	saved, _, err := s.run(ctx, reason, false, false)
+	saved, _, err := s.run(ctx, saveMode{reason: reason})
 	return saved, err
 }
 
 // checkpoint saves the work when it changed since the last save. It is
-// true when it pushed.
+// true when it pushed. It runs while the agent works, so its git commands
+// are in the kill boundary.
 func (s *wipSaver) checkpoint(ctx context.Context) (savedWork, bool, error) {
-	return s.run(ctx, reasonCheckpoint, true, true)
+	saved, pushed, err := s.run(ctx, saveMode{reason: reasonCheckpoint, ifChanged: true, ifWork: true, inBoundary: true})
+	if pushed {
+		s.atMu.Lock()
+		s.at = s.e.clock.Now()
+		s.atMu.Unlock()
+	}
+	return saved, pushed, err
 }
 
-// takeOverEnded is the save at the end of a take-over, after the end
-// procedure: as the checkpoint, it saves only when the work changed since
-// the last save, and is true when it pushed.
+// takeOverEnded is the save at the end of a take-over, and is true when it
+// pushed. It saves also when a checkpoint saved the same work: the restore
+// takes this save's reason as the proof that the save has all the work of
+// the take-over. It runs after the end procedure, which removed the kill
+// boundary: no process of the take-over runs then.
 func (s *wipSaver) takeOverEnded(ctx context.Context) (savedWork, bool, error) {
-	return s.run(ctx, reasonTakeOverEnded, true, false)
+	return s.run(ctx, saveMode{reason: dispatcherapi.TakeOverEnded, ifWork: true})
 }
 
-// run saves the work. With onlyChanged, it does not save work that did
-// not change since the last save, and gives the parent of that save. Its
-// git commands run in the kill boundary when inBoundary.
-func (s *wipSaver) run(ctx context.Context, reason string, onlyChanged, inBoundary bool) (savedWork, bool, error) {
+func (s *wipSaver) run(ctx context.Context, mode saveMode) (savedWork, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	e := s.e
@@ -182,7 +200,7 @@ func (s *wipSaver) run(ctx context.Context, reason string, onlyChanged, inBounda
 	if err != nil {
 		return savedWork{}, false, err
 	}
-	git := s.gitCommand(inBoundary)
+	git := s.gitCommand(mode.inBoundary)
 	root := &repoSave{work: e.checkout, gitDir: filepath.Join(e.checkout, ".git"), pushURL: e.task.CloneURL}
 	defer root.remove()
 	if info, err := os.Lstat(root.gitDir); err != nil || !info.IsDir() {
@@ -191,17 +209,13 @@ func (s *wipSaver) run(ctx context.Context, reason string, onlyChanged, inBounda
 	if err := s.snapshot(ctx, git, root, 0); err != nil {
 		return savedWork{}, false, err
 	}
-	key := root.key()
-	if onlyChanged && key == s.last {
-		// The WIP ref holds this work: its HEAD is the save's parent.
-		return savedWork{parent: root.head}, false, nil
-	}
-	if onlyChanged && s.last == "" && root.tree == root.headTree && root.head == e.startTip && !root.subsChanged() {
+	untouched := s.last == "" && root.tree == root.headTree && root.head == e.startTip && !root.subsChanged()
+	if mode.ifChanged && root.key() == s.last || mode.ifWork && untouched {
 		return savedWork{}, false, nil
 	}
 	now := e.clock.Now().UTC().Truncate(time.Second)
 	message := fmt.Sprintf("WIP [skip ci]: saved by the factory at %s, Run %s, Execution %s, reason %s. Not reviewed.",
-		now.Format(time.RFC3339), e.task.RunID, e.task.ExecutionID, reason)
+		now.Format(time.RFC3339), e.task.RunID, e.task.ExecutionID, mode.reason)
 	var skipped []string
 	// The submodules first, then the checkout, each to the same ref name.
 	var saveSubs func(r *repoSave)
@@ -230,11 +244,6 @@ func (s *wipSaver) run(ctx context.Context, reason string, onlyChanged, inBounda
 	// The key after the pushes has each submodule push that failed, so
 	// that the next checkpoint tries it again.
 	s.last = root.key()
-	if reason == reasonCheckpoint {
-		s.atMu.Lock()
-		s.at = e.clock.Now()
-		s.atMu.Unlock()
-	}
 	return savedWork{Commit: root.commit, Skipped: skipped, parent: root.head}, true, nil
 }
 

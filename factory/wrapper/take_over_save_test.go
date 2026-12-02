@@ -1,6 +1,8 @@
 package wrapper_test
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -173,5 +175,122 @@ func TestASecondTakeOverGetsTheFirstTakeOversSaveAndSavesItsOwnWork(t *testing.T
 	waitFor(t, env, ana, id, dispatcherapi.StateDone)
 	if got := seen("file-person.txt"); got != "mine\nmore\n" {
 		t.Errorf("person.txt after the second take-over: %q", got)
+	}
+}
+
+// personCommits is the person's commit of cart.txt in the take-over's
+// terminal, and a change after it that the person does not commit.
+const personCommits = "echo fixed >cart.txt && git add cart.txt && git commit -q -m 'Fix the cart' && echo mine >person.txt"
+
+// A push to the Run's branch during a take-over makes the push of the
+// person's commit at its end fail. The WIP ref keeps the save at the end,
+// which has the commit: the push does not replace it with the branch's
+// tip. The next Execution finds the save, and the other push wins.
+func TestAFailedPushAtTheEndOfATakeOverKeepsTheSave(t *testing.T) {
+	env, ana := newEnv(t)
+	id, terminal := takeOverWith(t, env, ana, personCommits)
+	theirs := env.Forge.Push("example/shop", "agent/"+id, map[string]string{"other.txt": "theirs\n"}, "A person's fix")
+	look, seen := lookStep(t, env, "person.txt", "other.txt")
+	env.Runner.Agent(takeTask, initLine(t), look, done("Added the test."), reply, result, waitForEnd)
+	env.Runner.HoldMachines()
+	send(t, env, ana, id, "Add a test for the cart")
+
+	leave(t, env, terminal)
+	run := waitForRestart(t, env, ana, id)
+	ref := "refs/agent-wip/" + id
+	wip, _ := env.Forge.Ref("example/shop", ref)
+	if reason := wipReason(t, env, wip, id, run.Executions[1].ID); reason != dispatcherapi.TakeOverEnded {
+		t.Errorf("%s has the reason %q, want the save at the end of the take-over", ref, reason)
+	}
+	for name, want := range map[string]string{"cart.txt": "fixed\n", "person.txt": "mine\n"} {
+		if got, _ := env.Forge.File("example/shop", wip, name); got != want {
+			t.Errorf("%s in the save: %q, want %q", name, got, want)
+		}
+	}
+	if got := run.Executions[1].EndReason; !strings.Contains(got, "its commits are in the work-in-progress save") {
+		t.Errorf("the take-over ended with %q, want the failed push", got)
+	}
+	env.Runner.GiveMachines()
+
+	waitFor(t, env, ana, id, dispatcherapi.StateDone)
+	if head := strings.TrimSpace(seen("head")); head != theirs {
+		t.Errorf("HEAD of the next Execution is %s, want the other push %s", head, theirs)
+	}
+	if got, _ := env.Forge.Ref("example/shop", ref+"-kept"); got != wip {
+		t.Errorf("%s-kept on the Forge is %q, want the save %s", ref, got, wip)
+	}
+	for _, text := range []string{"a person pushed", wip} {
+		if !transcriptHas(t, env, text) {
+			t.Errorf("the first message does not say %q", text)
+		}
+	}
+}
+
+// A forge that refuses the save at the end of a take-over: the end call
+// says so, and the push of the person's commit still goes.
+func TestAFailedSaveAtTheEndOfATakeOverIsInTheEndAndThePushStillGoes(t *testing.T) {
+	env, ana := newEnv(t)
+	id, terminal := takeOverWith(t, env, ana, personCommits)
+	env.Forge.RefuseRefsOutsideBranches("example/shop")
+
+	leave(t, env, terminal)
+
+	run := waitFor(t, env, ana, id, dispatcherapi.StateWaitingOnPerson)
+	if got := run.Executions[1].EndReason; !strings.Contains(got, "the save of the take-over's work that was not committed failed") {
+		t.Errorf("the take-over ended with %q, want the failed save", got)
+	}
+	if got, _ := env.Forge.File("example/shop", "agent/"+id, "cart.txt"); got != "fixed\n" {
+		t.Errorf("cart.txt on the Run's branch: %q, want the person's commit", got)
+	}
+}
+
+// A take-over that ends before its terminal starts saves nothing: the WIP
+// ref keeps the save that its setup restored, and the end call has no
+// failed save.
+func TestATakeOverThatEndsInItsSetupSavesNothing(t *testing.T) {
+	env, ana := newEnv(t)
+	id, first := takeOverWith(t, env, ana, "echo mine >person.txt")
+	leave(t, env, first)
+	waitFor(t, env, ana, id, dispatcherapi.StateWaitingOnPerson)
+	ref := "refs/agent-wip/" + id
+	wip, _ := env.Forge.Ref("example/shop", ref)
+	// The setup command of the second take-over waits until the stop.
+	waiting := filepath.Join(env.Runner.SharedDir("setup-"+filepath.Base(t.TempDir())), "waiting")
+	env.Forge.Push("example/shop", "main", map[string]string{factoryFile(""): `setup = "touch ` + waiting + ` && sleep 300"`},
+		"A setup command")
+
+	takeOverIdleCLI(t, env, ana, id)
+	waitUntil(t, "the setup command", func() bool {
+		_, err := os.Stat(waiting)
+		return err == nil
+	})
+	if got := ana.CLI("stop", "--dispatcher", env.URL(), id); got.Code != 0 {
+		t.Fatalf("solidtrace stop: exit %d: %s", got.Code, got.Stderr)
+	}
+
+	run := waitFor(t, env, ana, id, dispatcherapi.StateStopped)
+	if got := run.Executions[2].EndReason; got != dispatcherapi.EndStopped {
+		t.Errorf("the second take-over ended with %q, want %q", got, dispatcherapi.EndStopped)
+	}
+	if got, _ := env.Forge.Ref("example/shop", ref); got != wip {
+		t.Errorf("%s is %s, want the first take-over's save %s", ref, got, wip)
+	}
+}
+
+// A take-over whose setup made no checkout saves nothing, and the end
+// call has no failed save.
+func TestATakeOverWithNoCheckoutSavesNothing(t *testing.T) {
+	env, ana := newEnv(t)
+	env.Runner.Agent(takeTask, initLine(t), done("Fixed."), reply, result, waitForEnd)
+	id := start(t, env, ana, "Fix the cart")
+	waitFor(t, env, ana, id, dispatcherapi.StateDone)
+	env.Forge.RefuseGit("example/shop")
+
+	takeOverIdleCLI(t, env, ana, id)
+
+	run := waitFor(t, env, ana, id, dispatcherapi.StateWaitingOnPerson)
+	got := run.Executions[1].EndReason
+	if !strings.HasPrefix(got, dispatcherapi.EndSetupFailed) || strings.Contains(got, "save") {
+		t.Errorf("the take-over ended with %q, want a failed setup and no failed save", got)
 	}
 }
