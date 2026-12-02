@@ -89,7 +89,7 @@ func continueFromTerminalToPR(t *testing.T, env *factorytest.Env, ana *factoryte
 	if strings.Contains(seen("log"), "WIP") {
 		t.Errorf("a WIP commit is in the branch's history:\n%s", seen("log"))
 	}
-	for _, text := range []string{message, "The work that ana@example.com did not commit in the take-over is back"} {
+	for _, text := range []string{message, "The work that was not committed at the end of the take-over by ana@example.com is back"} {
 		if !transcriptHas(t, env, text) {
 			t.Errorf("the headless Execution's first message does not say %q", text)
 		}

@@ -108,6 +108,9 @@ func (e *execution) setupTakeOver(ctx context.Context, environ []string) error {
 		return fmt.Errorf("find the tip of the Run's branch: %w", err)
 	}
 	e.startTip = strings.TrimSpace(tip)
+	if e.kept.remoteTip != nil {
+		e.remoteTip.Store(e.kept.remoteTip)
+	}
 	e.workDir = filepath.Join(checkout, folder)
 	if info, err := os.Stat(e.workDir); err != nil || !info.IsDir() {
 		return fmt.Errorf("the checkout has no folder %s, the Project's folder", folder)
@@ -238,6 +241,12 @@ func (e *execution) runInteractive(environ []string) dispatcherapi.ExecutionEnd 
 		e.beginEnd(dispatcherapi.EndHandedBack, "", true)
 	}
 	code := e.waitForTerminal(address)
+	if code == nil {
+		// The terminal ran: the end call has an exit code
+		// (dispatcherapi.ExecutionEnd).
+		unknown := -1
+		code = &unknown
+	}
 	e.killAll()
 	e.mu.Lock()
 	if e.kill != nil {
@@ -254,10 +263,11 @@ func (e *execution) runInteractive(environ []string) dispatcherapi.ExecutionEnd 
 // saveTakeOver saves the work in the checkout to the Run's WIP ref at the
 // end of a take-over, after the end procedure and before the push. The
 // Run's next Execution restores it (dispatcherapi.TakeOverEnded): else the
-// work that the person did not commit goes with the checkout. A setup that
-// made no checkout, or a restore before the terminal started, saves
-// nothing: the WIP ref keeps its save. It gives the parent of the save
-// ("": no save).
+// work that the person did not commit goes with the checkout. So does the
+// work of the headless agent, when the take-over kept its checkout and the
+// terminal did not start. A setup that made no checkout, or a new checkout
+// in which no terminal started, saves nothing: the WIP ref keeps its save.
+// It gives the parent of the save ("": no save).
 func (e *execution) saveTakeOver() (parent string, err error) {
 	if e.checkout == "" || e.restoring.Load() {
 		return "", nil

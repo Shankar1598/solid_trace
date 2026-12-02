@@ -37,9 +37,9 @@ const (
 // writes each file before the run user's first process (the first git
 // call), and after it writes in no folder of the run user's.
 func (e *execution) setup(ctx context.Context, environ []string) error {
-	// A save before the harness starts must not replace the lost
-	// Execution's save (e.restoring).
-	e.restoring.Store(e.task.Restore != nil)
+	// A save before the harness or the terminal starts must not replace an
+	// older save (e.restoring).
+	e.restoring.Store(e.task.Restore != nil || e.interactive())
 	repository, err := checkRepository(e.task.Repository)
 	if err != nil {
 		return err
@@ -130,6 +130,7 @@ func (e *execution) setup(ctx context.Context, environ []string) error {
 		return fmt.Errorf("find the start of the Run's branch %s: %w", branch, err)
 	}
 	e.startTip = strings.TrimSpace(tip)
+	e.remoteTip.Store(e.startTip)
 	// After a lost machine, the saved work comes back before the setup
 	// command and the harness (lost_machine.go).
 	if err := e.restoreWork(ctx, environ, pushed); err != nil {
@@ -247,7 +248,7 @@ func (e *execution) push(environ []string, saved string) string {
 	if err != nil {
 		return e.pushFailed(fmt.Sprintf("the push before the end: %v", err))
 	}
-	if tip == e.startTip || tip == e.pushedTip {
+	if tip == e.startTip || tip == e.remoteTip.Load() {
 		return ""
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), pushWait)
@@ -257,6 +258,10 @@ func (e *execution) push(environ []string, saved string) string {
 		return e.pushFailed(fmt.Sprintf("the push before the end: %v", err))
 	}
 	defer done()
+	// A branch that a restore put behind the remote has nothing to push.
+	if remote, ok := e.remoteTip.Load().(string); ok && run("merge-base", "--is-ancestor", tip, remote) == nil {
+		return ""
+	}
 	branch := "refs/heads/" + e.task.Branch
 	err = run("push", "--quiet", "--no-verify", "--", e.task.CloneURL, tip+":"+branch)
 	if err != nil {
@@ -267,6 +272,7 @@ func (e *execution) push(environ []string, saved string) string {
 		err = run("push", "--quiet", "--no-verify", "--", e.task.CloneURL, tip+":"+branch)
 	}
 	if err == nil {
+		e.remoteTip.Store(tip)
 		return ""
 	}
 	if e.restoring.Load() {
@@ -308,7 +314,7 @@ func (e *execution) pushForPR(ctx context.Context, environ []string) error {
 	if err := run("push", "--quiet", "--no-verify", "--", e.task.CloneURL, tip+":refs/heads/"+e.task.Branch); err != nil {
 		return fmt.Errorf("the push of the Run's branch %s failed (pull, merge and try again): %w", e.task.Branch, err)
 	}
-	e.pushedTip = tip
+	e.remoteTip.Store(tip)
 	return nil
 }
 

@@ -777,7 +777,7 @@ A submodule with changes saves to the same ref name in its own repository. A sub
 
 For a forge that refuses refs outside `refs/heads`, the operator sets `DISPATCHER_WIP_REFS=refs/heads/agent-wip`: the saves then go to `refs/heads/agent-wip/<run id>`. The Dispatcher deletes the ref when the Run closes.
 
-The save message also names the files that the save left out, below its first line.
+Below its first line, the save message has the commits of the Run's branch that the checkout knew at the save, and it names the files that the save left out. A restore uses the commits to find whether a person pushed after the save.
 
 ### The restart after a lost machine
 
@@ -786,8 +786,10 @@ When the machine of a headless Execution is preempted, stops, or goes with no no
 The new Execution restores the last save of the lost Execution before the agent starts:
 
 - The Run's branch is at the commit that was HEAD at the save, so commits that were not pushed come back, and the push at the end pushes them. The working tree is equal to the save, and the changes are not staged. No WIP commit is in the branch's history.
-- If a person pushed to the Run's branch after the save, the person's push wins: there is no restore, and the Execution starts from the branch. The save is then the ref `refs/factory/saved-work` in the checkout, and the agent takes what it still needs from it. The wrapper also pushes the save to `refs/agent-wip/<run id>-kept`, because the next save replaces the WIP ref; the Dispatcher deletes that ref with the WIP ref when the Run closes. If that push fails, the setup fails, and a message continues the Run.
-- The restore uses only a save of the lost Executions. A save of an Execution that ended for another reason is old work, and does not come back.
+- If the Run's branch has commits that came after the save (a person's push, or the push of an Execution whose machine or wrapper was lost), they win: there is no restore, and the Execution starts from the branch. The save is then the ref `refs/factory/saved-work` in the checkout, and the agent takes what it still needs from it. The wrapper also pushes the save to `refs/agent-wip/<run id>-kept`, because the next save replaces the WIP ref; the Dispatcher deletes that ref with the WIP ref when the Run closes. If that push fails, the setup fails, and a message continues the Run.
+- If nobody pushed after the save, but the forge's branch has commits that HEAD at the save did not have, the work comes back. This occurs when a pushed commit was amended or rebased, or when HEAD was on another branch at the save. The first message names `origin/<branch>` and its commit, to merge before the PR: the forge refuses the push of the branch until then. A commit that the checkout had only fetched counts as known at the save.
+- The restore uses a save of the lost Executions, and of a take-over before them. A save of an Execution that ended for another reason is old work, and does not come back. An Execution that ended before its harness or its terminal started did no work, so the restore also looks before it.
+- An Execution whose wrapper ended with no end call is as a lost machine here, when a take-over comes before it: the restore looks before it, and the first message says that the wrapper ended.
 - If the restore cannot fetch the save, the setup fails and the Run fails, with the save still on the forge. A message continues the Run, and that Execution restores the save.
 - Submodules are as the clone gives them: their saved changes stay in their own repositories' WIP refs.
 - Until the agent starts, the new Execution makes no save. If its machine also goes during the setup, the WIP ref keeps the lost Execution's save, and the next Execution restores it.
@@ -798,7 +800,11 @@ A take-over does not restart by itself: when its machine is preempted or stops, 
 
 ### The restore after a take-over
 
-The Execution after a take-over also restores the save that the take-over made at its end, in the same way: the changes that the person did not commit are in the working tree, not staged, and a person's push after the save wins. Its first message says who took the Run over, when the take-over ended, what is back, and the files that the save left out. When the person committed all the work, the save has no changes, and the first message says so; the save still keeps the commits if their push at the end fails. When the save at the end failed, the Execution restores the last checkpoint of the take-over, and the first message says that the changes after that checkpoint are not back. When the take-over changed nothing, there is no save and no message about it. If the machine of that Execution is lost before it saves, the Execution after it restores the take-over's save.
+The Execution after a take-over also restores the save that the take-over made at its end, in the same way: the changes that the person did not commit are in the working tree, not staged, and a person's push after the save wins. Its first message says who took the Run over, when the take-over ended, what is back, and the files that the save left out. When all the work was committed or discarded, the save has no changes, and the first message says that there were no changes that were not committed. The save still keeps the commits if their push at the end fails. When the only change is a file that the save leaves out, the first message names the file.
+
+When the save at the end failed, the first message says so. The Execution restores the last checkpoint of the take-over, or an older save, and the first message says that the changes after that save are not back. With no save, it says that no saved work is back. The same is true when the wrapper of the take-over ended with no end call.
+
+When the take-over changed nothing, there is no save and no message about it. The take-over's save stays the one to restore until an Execution does work: the Execution after it can be stopped, taken over or fail in its setup, or its machine or its wrapper can go before it saves. A take-over whose terminal does not start saves the work of the agent in the checkout that it continues, and the next Execution restores that save.
 
 ## Try the factory with mock data
 

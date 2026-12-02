@@ -17,17 +17,21 @@ import (
 // puts the work-in-progress save W back into the new checkout: the Run's
 // branch at W's parent P (the HEAD at the save), the working tree equal
 // to W's tree, and the changes not staged. So no WIP commit is in the
-// branch's history. When the remote branch has commits that P does not
-// have (a person pushed), the person's push wins: no restore, and the
-// first message says where the saved work is. The first message also
-// says when the machine went and what did not come back.
+// branch's history. When the remote branch is at a commit that P does not
+// have and that is not one of W's tips (execution.branchTips), a person
+// pushed, and the person's push wins: no restore, and the first message
+// says where the saved work is. With one of W's tips, nobody pushed: the
+// work amended or rebased pushed commits, or HEAD was on another branch at
+// the save. The work comes back, and the first message says that the
+// remote branch has other commits. The first message also says when the
+// machine went and what did not come back.
 //
 // After a take-over the restore is the same (dispatcherapi.TakeOverEnded):
 // at its end, the wrapper saved the work that the person did not commit
 // (saveTakeOver).
 //
-// The restore uses only a save that one of the lost Executions made: a
-// save of an older Execution is not the Run's last work. Each git
+// The restore uses only a save that one of the Restore's Executions made:
+// a save of an older Execution is not the Run's last work. Each git
 // command runs as the run user in the kill boundary, before the agent's
 // first process, in the clone that the setup made.
 
@@ -53,12 +57,18 @@ const restoreRetryWait = 2 * time.Second
 type foundSave struct {
 	commit, parent string
 	at             string
-	reason         string
-	leftOut        []string
-	submodules     bool
+	// execution made the save.
+	execution, reason string
+	// tips are the branchTips at the save.
+	tips       []string
+	leftOut    []string
+	submodules bool
 	// changed is true when the save's tree is not its parent's: the save
 	// has changes that were not committed.
 	changed bool
+	// otherTip is the tip of the remote branch that the restored branch
+	// does not have ("": it has it).
+	otherTip string
 }
 
 // restoreWork restores the save of the lost machine into the checkout,
@@ -81,16 +91,21 @@ func (e *execution) restoreWork(ctx context.Context, environ []string, pushed bo
 		return fmt.Errorf("restore the work-in-progress save from %s: %w", ref, err)
 	}
 	if save == nil {
-		// A take-over that saved nothing at its end left no work that
-		// was not committed.
-		if r.Reason != dispatcherapi.TakeOverEnded {
+		switch {
+		case r.SaveFailed:
+			e.lostNote = lostNote(r, e.notRestored("the save at the end of the take-over failed, or was not made"))
+		case r.Reason != dispatcherapi.TakeOverEnded:
 			e.lostNote = lostNote(r, e.notRestored("no save of the lost Execution is in "+ref))
 		}
+		// Else the take-over left no work that was not committed.
 		return nil
 	}
 	if pushed {
 		_, code, err := e.git(ctx, environ, e.checkout, "merge-base", "--is-ancestor", e.startTip, save.parent)
-		if code == 1 {
+		switch {
+		case code == 1 && slices.Contains(save.tips, e.startTip):
+			save.otherTip = e.startTip
+		case code == 1:
 			fmt.Fprintf(e.log, "wrapper: a person pushed to %s after the save %s: no restore\n", e.task.Branch, save.commit)
 			// The next save replaces the WIP ref, so the save goes to a ref
 			// that no save replaces.
@@ -100,8 +115,7 @@ func (e *execution) restoreWork(ctx context.Context, environ []string, pushed bo
 			}
 			e.lostNote = lostNote(r, e.personPushed(save, kept))
 			return nil
-		}
-		if err != nil {
+		case err != nil:
 			return fmt.Errorf("compare the Run's branch with the save: %w", err)
 		}
 	}
@@ -195,7 +209,8 @@ func (e *execution) findSave(ctx context.Context, environ []string, ref string, 
 	if err != nil {
 		return nil, err
 	}
-	save.commit, save.at, save.reason, save.leftOut = strings.TrimSpace(id), m[1], m[4], leftOut(body)
+	save.commit, save.at, save.execution, save.reason = strings.TrimSpace(id), m[1], m[3], m[4]
+	save.tips, save.leftOut = tips(body), leftOut(body)
 	trees, _, err := e.git(ctx, environ, e.checkout, "rev-parse", save.commit+"^{tree}", save.parent+"^{tree}")
 	if err != nil {
 		return nil, err
@@ -230,6 +245,14 @@ func (e *execution) gitTwice(ctx context.Context, environ []string, args ...stri
 	return e.git(ctx, environ, e.checkout, args...)
 }
 
+// tips are the commits of a WIP commit's message after tipsHeading. A
+// wrapper from before v0.28.0 wrote none.
+func tips(body string) []string {
+	body, _, _ = strings.Cut(body, "\n"+leftOutHeading+"\n")
+	_, list, _ := strings.Cut(body, "\n"+tipsHeading)
+	return strings.Fields(list)
+}
+
 // leftOut are the names of a WIP commit's message after leftOutHeading.
 func leftOut(body string) []string {
 	_, list, ok := strings.Cut(body, "\n"+leftOutHeading+"\n")
@@ -254,32 +277,46 @@ func leftOut(body string) []string {
 func (e *execution) restored(r *dispatcherapi.Restore, s *foundSave, ref string) string {
 	// endSave: the save is the one at the end of the take-over that ended
 	// the last Execution, so it has all the work of that take-over.
-	endSave := r.Reason == dispatcherapi.TakeOverEnded && s.reason == dispatcherapi.TakeOverEnded
+	endSave := r.Reason == dispatcherapi.TakeOverEnded && s.reason == dispatcherapi.TakeOverEnded &&
+		s.execution == r.Executions[0]
 	var text string
 	switch {
 	case !endSave:
 		when := map[string]string{reasonCheckpoint: "at the last checkpoint",
 			dispatcherapi.TakeOverEnded: "at the end of the take-over"}[s.reason]
-		if when == "" {
+		switch {
+		case when == "":
 			when = "when the machine went"
+		case r.Reason == dispatcherapi.TakeOverEnded && s.execution != r.Executions[0]:
+			when = "before that take-over"
 		}
-		text = fmt.Sprintf("Your work is back as the factory saved it at %s, %s. Changes after the save are not "+
+		if r.SaveFailed {
+			text = "The save at the end of the take-over failed, or was not made. "
+		}
+		text += fmt.Sprintf("Your work is back as the factory saved it at %s, %s. Changes after the save are not "+
 			"back.", s.at, when)
 	case s.changed:
-		text = fmt.Sprintf("The work that %s did not commit in the take-over is back, as the factory saved it at "+
-			"the end of the take-over (%s).", r.By, s.at)
-	case len(s.leftOut) > 0:
-		text = fmt.Sprintf("The save at the end of the take-over by %s (%s) has no changes that were not "+
-			"committed, other than the files that it left out.", r.By, s.at)
+		text = fmt.Sprintf("The work that was not committed at the end of the take-over by %s is back, as the factory "+
+			"saved it (%s).", r.By, s.at)
 	default:
-		text = fmt.Sprintf("%s committed all the work of the take-over: the save at its end (%s) has no changes "+
-			"that were not committed.", r.By, s.at)
+		text = fmt.Sprintf("The save at the end of the take-over by %s (%s) has no changes that were not committed",
+			r.By, s.at)
+		if len(s.leftOut) > 0 {
+			text += ", other than the files that it left out"
+		}
+		text += "."
 	}
 	text += fmt.Sprintf(" The branch %s is at %s, the commit that was HEAD at the save", e.task.Branch, short(s.parent))
 	if s.changed {
 		text += ", and the changes after that commit are in the working tree, not staged."
 	} else {
 		text += "."
+	}
+	if s.otherTip != "" {
+		text += fmt.Sprintf(" Nobody pushed after the save, but origin/%s is at %s, with commits that the restored "+
+			"branch does not have: for example, they were amended or rebased, or HEAD was on another branch at the "+
+			"save. Merge origin/%s before you open the PR: the forge refuses a push with no merge.", e.task.Branch,
+			short(s.otherTip), e.task.Branch)
 	}
 	if len(s.leftOut) > 0 {
 		text += " The save left out these files, so they are not back: " + strings.Join(s.leftOut, ", ") + "."
@@ -292,9 +329,9 @@ func (e *execution) restored(r *dispatcherapi.Restore, s *foundSave, ref string)
 }
 
 func (e *execution) personPushed(s *foundSave, kept string) string {
-	return fmt.Sprintf("The saved work is not back: a person pushed to the branch %s after the save, and a "+
-		"person's push wins. The checkout is the branch as it is on the remote. The saved work (from %s) is the "+
-		"commit %s: the ref %s in this checkout, and %s on the remote. Look at it with "+
+	return fmt.Sprintf("The saved work is not back: the branch %s has commits that came after the save (a person "+
+		"pushed, or the last Execution did), and they win. The checkout is the branch as it is on the remote. The saved "+
+		"work (from %s) is the commit %s: the ref %s in this checkout, and %s on the remote. Look at it with "+
 		"'git diff HEAD %s', and take what is still necessary.", e.task.Branch, s.at, s.commit, savedWorkRef,
 		kept, savedWorkRef)
 }
@@ -312,15 +349,18 @@ func lostNote(r *dispatcherapi.Restore, back string) string {
 			".gitignore excludes are gone: make them again if the work needs them.", r.By,
 			r.LostAt.UTC().Format(time.RFC3339), back)
 	}
-	how := map[string]string{dispatcherapi.EndPreempted: "was preempted (the cloud took it back)",
-		dispatcherapi.EndMachineStopped: "stopped", dispatcherapi.MachineLost: "was lost with no notice"}[r.Reason]
-	if how == "" {
-		how = "went (" + r.Reason + ")"
+	what := map[string]string{dispatcherapi.EndPreempted: "the machine of this Run's last Execution was preempted (the " +
+		"cloud took it back)",
+		dispatcherapi.EndMachineStopped: "the machine of this Run's last Execution stopped",
+		dispatcherapi.MachineLost:       "the machine of this Run's last Execution was lost with no notice",
+		dispatcherapi.WrapperLost:       "the wrapper of this Run's last Execution ended with no end call"}[r.Reason]
+	if what == "" {
+		what = "the machine of this Run's last Execution went (" + r.Reason + ")"
 	}
-	return fmt.Sprintf("A message from the factory: the machine of this Run's last Execution %s at %s. This is a "+
+	return fmt.Sprintf("A message from the factory: %s at %s. This is a "+
 		"new Execution on a new machine. %s Containers, background processes, caches and the files that "+
 		".gitignore excludes are gone: make them again if the work needs them. The last tool call possibly did not "+
-		"finish: look at its result before you continue.", how, r.LostAt.UTC().Format(time.RFC3339), back)
+		"finish: look at its result before you continue.", what, r.LostAt.UTC().Format(time.RFC3339), back)
 }
 
 // short is the first 12 characters of a commit id.

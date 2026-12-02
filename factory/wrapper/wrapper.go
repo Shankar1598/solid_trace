@@ -123,6 +123,8 @@ func Main(ctx context.Context, getenv func(string) string, environ []string, std
 // setup.
 type keptWork struct {
 	projectDir *os.Root
+	// remoteTip is that Execution's remoteTip.
+	remoteTip any
 }
 
 // cleanUp deletes what a take-over did not use: the workspace and the
@@ -222,7 +224,7 @@ func execute(ctx context.Context, cfg *config, boundary killBoundary, runUser ru
 				}
 				return 0, next, &keptWork{}
 			}
-			return 0, next, &keptWork{projectDir: e.uploads.root()}
+			return 0, next, &keptWork{projectDir: e.uploads.root(), remoteTip: e.remoteTip.Load()}
 		}
 		// The preemption handler has the end.
 		<-e.preempted
@@ -375,19 +377,23 @@ type execution struct {
 	// lostNote is the first message's text after a lost machine or a
 	// take-over (restoreWork): what is back and what is not ("": none).
 	lostNote string
-	// restoring is true from the start of a restarted Execution's setup
-	// (the task has a Restore) until its harness or its take-over's
-	// terminal starts: no save and no push to the WIP ref replaces the
-	// lost Execution's save, which the WIP ref then keeps for the next
+	// restoring is true from the start of the setup of a restarted
+	// Execution (the task has a Restore) or of a take-over, until its
+	// harness or its terminal starts: no save and no push to the WIP ref
+	// replaces an older save, which the WIP ref then keeps for the next
 	// Execution. Before the harness, the checkout has no work of the
-	// agent's: a save of a clone, or of a restore that did not end, would
-	// put a wrong save on the forge.
+	// agent's or of a person: a save of a clone, or of a restore that did
+	// not end, would put a wrong save on the forge. It stays false for a
+	// take-over that keeps the checkout of the Execution before: that
+	// checkout has work.
 	restoring atomic.Bool
 	// prMu holds one pr call at a time, and the push before the end until
-	// a pr call's push ended. pushedTip is the commit that the last pr
-	// call pushed.
-	prMu      sync.Mutex
-	pushedTip string
+	// a pr call's push ended.
+	prMu sync.Mutex
+	// remoteTip is the tip of the Run's branch on the remote (a string),
+	// as the wrapper last cloned or pushed it on this machine: startTip,
+	// then the commit of each push of a pr call or before the end.
+	remoteTip atomic.Value
 	// kept is what the Execution that this take-over follows left on the
 	// machine (nil: this is the allocation's first Execution).
 	kept *keptWork
@@ -439,6 +445,7 @@ func (e *execution) run(ctx context.Context, environ []string) dispatcherapi.Exe
 	if e.interactive() {
 		var err error
 		if saveParent, err = e.saveTakeOver(); err != nil {
+			end.SaveFailed = true
 			addError(err.Error())
 		}
 	}

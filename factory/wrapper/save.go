@@ -120,12 +120,12 @@ func (e *execution) checkpoints(ctx context.Context, start time.Time) {
 	}
 }
 
-// wipSaver is the work-in-progress save of an Execution's checkout.
-// errRestoring is the refusal of a save before a restarted Execution's
-// harness starts (execution.restoring).
-var errRestoring = errors.New("the harness of this restarted Execution did not start: the work-in-progress ref " +
-	"keeps the lost Execution's save for the next Execution")
+// errRestoring is the refusal of a save before the harness or the terminal
+// of a restarted Execution or of a take-over starts (execution.restoring).
+var errRestoring = errors.New("no harness and no terminal of this Execution started: the work-in-progress ref " +
+	"keeps its save for the next Execution")
 
+// wipSaver is the work-in-progress save of an Execution's checkout.
 type wipSaver struct {
 	e *execution
 	// mu holds one save at a time: a checkpoint's push never comes after
@@ -246,7 +246,7 @@ func (s *wipSaver) run(ctx context.Context, mode saveMode) (savedWork, bool, err
 	skipped = append(root.allSkipped(), skipped...)
 	// The checkout's commit names what the save left out, so that a
 	// restore can say what did not come back.
-	if err := s.commitAndPush(ctx, git, root, message+leftOutText(skipped), ref, now); err != nil {
+	if err := s.commitAndPush(ctx, git, root, message+tipsText(e.branchTips())+leftOutText(skipped), ref, now); err != nil {
 		return savedWork{}, false, err
 	}
 	// The key after the pushes has each submodule push that failed, so
@@ -728,6 +728,42 @@ func leftOutText(skipped []string) string {
 		b.WriteString(name + "\n")
 	}
 	return b.String()
+}
+
+// branchTips are the commits that the Run's branch on the remote can be at
+// when only this machine pushes it: the tip that the wrapper cloned or
+// pushed last, the tip that the checkout's own push or fetch found, and
+// the tip of the branch in the checkout, which the push before the end
+// pushes. It runs no git (readRef).
+func (e *execution) branchTips() []string {
+	var tips []string
+	add := func(id string) {
+		if objectID(id) && !slices.Contains(tips, id) {
+			tips = append(tips, id)
+		}
+	}
+	if tip, ok := e.remoteTip.Load().(string); ok {
+		add(tip)
+	}
+	for _, ref := range []string{"refs/remotes/origin/", "refs/heads/"} {
+		if id, err := readRef(filepath.Join(e.checkout, ".git"), ref+e.task.Branch); err == nil {
+			add(id)
+		}
+	}
+	return tips
+}
+
+// tipsHeading starts the line of a WIP commit's message that has the
+// branchTips at the save.
+const tipsHeading = "The Run's branch on the remote: "
+
+// tipsText is the line of a WIP commit's message that has tips ("" when
+// there are none).
+func tipsText(tips []string) string {
+	if len(tips) == 0 {
+		return ""
+	}
+	return "\n\n" + tipsHeading + strings.Join(tips, " ")
 }
 
 // splitNUL splits git's -z output.

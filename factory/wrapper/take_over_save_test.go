@@ -48,7 +48,7 @@ func TestTheWorkThatAPersonDidNotCommitInATakeOverIsBackInTheNextExecution(t *te
 		t.Errorf("a WIP commit is in the branch's history:\n%s", log)
 	}
 	for _, text := range []string{"the take-over of this Run by ana@example.com ended",
-		"The work that ana@example.com did not commit in the take-over is back", "big.bin", goneWords} {
+		"The work that was not committed at the end of the take-over by ana@example.com is back", "big.bin", goneWords} {
 		if !transcriptHas(t, env, text) {
 			t.Errorf("the first message of the next Execution does not say %q", text)
 		}
@@ -227,8 +227,9 @@ func TestAFailedPushAtTheEndOfATakeOverKeepsTheSave(t *testing.T) {
 }
 
 // A forge that refuses the save at the end of a take-over: the end call
-// says so, and the push of the person's commit still goes.
-func TestAFailedSaveAtTheEndOfATakeOverIsInTheEndAndThePushStillGoes(t *testing.T) {
+// says so, and the push of the person's commit still goes. The first
+// message of the next Execution says that the work is not back.
+func TestAFailedSaveAtTheEndOfATakeOverIsInTheEndAndInTheFirstMessageAndThePushStillGoes(t *testing.T) {
 	env, ana := newEnv(t)
 	id, terminal := takeOverWith(t, env, ana, personCommits)
 	env.Forge.RefuseRefsOutsideBranches("example/shop")
@@ -242,38 +243,194 @@ func TestAFailedSaveAtTheEndOfATakeOverIsInTheEndAndThePushStillGoes(t *testing.
 	if got, _ := env.Forge.File("example/shop", "agent/"+id, "cart.txt"); got != "fixed\n" {
 		t.Errorf("cart.txt on the Run's branch: %q, want the person's commit", got)
 	}
+	look, seen := lookStep(t, env, "cart.txt", "person.txt")
+	env.Runner.Agent(takeTask, initLine(t), look, done("Added the test."), reply, result, waitForEnd)
+	sendContinued(t, env, ana, id, "Add a test for the cart")
+	waitFor(t, env, ana, id, dispatcherapi.StateDone)
+	if got := seen("file-cart.txt"); got != "fixed\n" {
+		t.Errorf("cart.txt in the next Execution: %q, want the person's commit", got)
+	}
+	if !transcriptHas(t, env, "No saved work is back: the save at the end of the take-over failed") {
+		t.Errorf("person.txt is %q, and the first message does not say that it is not back", seen("file-person.txt"))
+	}
+}
+
+// setupThatWaitsOnce pushes a factory file whose setup command waits at
+// its first run only. It gives a wait until that run waits.
+func setupThatWaitsOnce(t *testing.T, env *factorytest.Env) (waits func()) {
+	t.Helper()
+	waiting := filepath.Join(env.Runner.SharedDir("setup-"+filepath.Base(t.TempDir())), "waiting")
+	env.Forge.Push("example/shop", "main", map[string]string{
+		factoryFile(""): `setup = "test -e ` + waiting + ` || { touch ` + waiting + ` && sleep 300; }"`,
+	}, "A setup command")
+	return func() {
+		t.Helper()
+		waitUntil(t, "the setup command", func() bool {
+			_, err := os.Stat(waiting)
+			return err == nil
+		})
+	}
+}
+
+// stopInTheSetup stops the Run while the setup command of its Execution n
+// waits, and checks that the Execution ended so.
+func stopInTheSetup(t *testing.T, env *factorytest.Env, ana *factorytest.Person, id string, n int) {
+	t.Helper()
+	if got := ana.CLI("stop", "--dispatcher", env.URL(), id); got.Code != 0 {
+		t.Fatalf("solidtrace stop: exit %d: %s", got.Code, got.Stderr)
+	}
+	waitUntil(t, "the end of the stopped Execution", func() bool {
+		executions := getRun(t, ana, id).Executions
+		return len(executions) == n && executions[n-1].State == dispatcherapi.ExecutionEnded
+	})
+	if got := getRun(t, ana, id).Executions[n-1].EndReason; got != dispatcherapi.EndStopped {
+		t.Errorf("the Execution that was stopped in its setup ended with %q, want %q", got, dispatcherapi.EndStopped)
+	}
+}
+
+// expectThePersonsFileBack sends a message to the stopped Run, and checks
+// that its next Execution has the work of the take-over.
+func expectThePersonsFileBack(t *testing.T, env *factorytest.Env, ana *factorytest.Person, id string) {
+	t.Helper()
+	look, seen := lookStep(t, env, "person.txt")
+	env.Runner.Agent(takeTask, initLine(t), look, done("Added the test."), reply, result, waitForEnd)
+	sendContinued(t, env, ana, id, "Add a test for the cart")
+	waitFor(t, env, ana, id, dispatcherapi.StateDone)
+	if got := seen("file-person.txt"); got != "mine\n" {
+		t.Errorf("person.txt in the next Execution: %q, want the work of the take-over", got)
+	}
 }
 
 // A take-over that ends before its terminal starts saves nothing: the WIP
 // ref keeps the save that its setup restored, and the end call has no
-// failed save.
-func TestATakeOverThatEndsInItsSetupSavesNothing(t *testing.T) {
+// failed save. The next Execution restores that save.
+func TestATakeOverThatEndsInItsSetupSavesNothingAndTheNextExecutionRestoresTheSaveBefore(t *testing.T) {
 	env, ana := newEnv(t)
 	id, first := takeOverWith(t, env, ana, "echo mine >person.txt")
 	leave(t, env, first)
 	waitFor(t, env, ana, id, dispatcherapi.StateWaitingOnPerson)
 	ref := "refs/agent-wip/" + id
 	wip, _ := env.Forge.Ref("example/shop", ref)
-	// The setup command of the second take-over waits until the stop.
-	waiting := filepath.Join(env.Runner.SharedDir("setup-"+filepath.Base(t.TempDir())), "waiting")
-	env.Forge.Push("example/shop", "main", map[string]string{factoryFile(""): `setup = "touch ` + waiting + ` && sleep 300"`},
-		"A setup command")
+	setupWaits := setupThatWaitsOnce(t, env)
 
 	takeOverIdleCLI(t, env, ana, id)
-	waitUntil(t, "the setup command", func() bool {
-		_, err := os.Stat(waiting)
-		return err == nil
-	})
-	if got := ana.CLI("stop", "--dispatcher", env.URL(), id); got.Code != 0 {
-		t.Fatalf("solidtrace stop: exit %d: %s", got.Code, got.Stderr)
-	}
+	setupWaits()
+	stopInTheSetup(t, env, ana, id, 3)
 
-	run := waitFor(t, env, ana, id, dispatcherapi.StateStopped)
-	if got := run.Executions[2].EndReason; got != dispatcherapi.EndStopped {
-		t.Errorf("the second take-over ended with %q, want %q", got, dispatcherapi.EndStopped)
-	}
 	if got, _ := env.Forge.Ref("example/shop", ref); got != wip {
 		t.Errorf("%s is %s, want the first take-over's save %s", ref, got, wip)
+	}
+	expectThePersonsFileBack(t, env, ana, id)
+}
+
+// A headless Execution that is stopped in its setup did no work: the
+// Execution after it restores the save of the take-over before.
+func TestAStopInTheSetupAfterAHandBackKeepsTheWorkOfTheTakeOver(t *testing.T) {
+	env, ana := newEnv(t)
+	id, _ := takeOverWith(t, env, ana, "echo mine >person.txt")
+	setupWaits := setupThatWaitsOnce(t, env)
+
+	handBack(t, env, ana, id, "Go on")
+	setupWaits()
+	stopInTheSetup(t, env, ana, id, 3)
+
+	expectThePersonsFileBack(t, env, ana, id)
+}
+
+// A take-over of a headless Execution in its setup gets the save of the
+// take-over before, and saves the work of both at its end.
+func TestATakeOverInTheSetupAfterAHandBackGetsTheWorkOfTheTakeOverBefore(t *testing.T) {
+	env, ana := newEnv(t)
+	id, _ := takeOverWith(t, env, ana, "echo mine >person.txt")
+	setupWaits := setupThatWaitsOnce(t, env)
+
+	handBack(t, env, ana, id, "Go on")
+	setupWaits()
+	takeOverCLI(t, env, ana, id)
+	second, err := env.Runner.TakeOver.WaitForTerminal(2, 30*time.Second)
+	if err == nil {
+		_, err = env.Runner.TakeOver.WaitForScreen(second, `"subtype":"init"`, 30*time.Second)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	screen := typeLine(t, env, second, "!cat person.txt && echo more >>person.txt && echo typed", "typed")
+	if !strings.Contains(screen, "mine") {
+		t.Errorf("the second take-over's checkout has no person.txt of the first:\n%s", screen)
+	}
+	leave(t, env, second)
+	waitUntil(t, "the end of the second take-over", func() bool {
+		executions := getRun(t, ana, id).Executions
+		return len(executions) >= 4 && executions[3].State == dispatcherapi.ExecutionEnded
+	})
+	wip, _ := env.Forge.Ref("example/shop", "refs/agent-wip/"+id)
+	if got, _ := env.Forge.File("example/shop", wip, "person.txt"); got != "mine\nmore\n" {
+		t.Errorf("person.txt in the second take-over's save: %q", got)
+	}
+}
+
+// A take-over of a running Run whose terminal does not start saves the
+// headless agent's work in the kept checkout, and the next Execution
+// restores it.
+func TestTheWorkOfTheAgentIsBackAfterATakeOverWhoseTerminalDoesNotStart(t *testing.T) {
+	env, ana := newEnv(t)
+	step, stepped := agentShell(t, env, "echo agent >agent.txt")
+	env.Runner.Agent(takeTask, initLine(t), step, inToolCall, interrupted, thenEOF)
+	id := start(t, env, ana, "Fix the cart")
+	stepped()
+	dir := env.Runner.TakeOver.Dir()
+	if err := os.Chmod(dir, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(dir, 0o777) })
+
+	takeOverCLI(t, env, ana, id)
+	run := waitFor(t, env, ana, id, dispatcherapi.StateWaitingOnPerson)
+
+	if got := run.Executions[1].EndReason; !strings.HasPrefix(got, dispatcherapi.EndSetupFailed) {
+		t.Fatalf("the take-over ended with %q, want a failed setup", got)
+	}
+	look, seen := lookStep(t, env, "agent.txt")
+	env.Runner.Agent(takeTask, initLine(t), look, done("Added the test."), reply, result, waitForEnd)
+	sendContinued(t, env, ana, id, "Add a test for the cart")
+	waitFor(t, env, ana, id, dispatcherapi.StateDone)
+	if got := seen("file-agent.txt"); got != "agent\n" {
+		t.Errorf("agent.txt in the next Execution: %q, want the headless agent's work", got)
+	}
+}
+
+// With no push of a person after the save, the work comes back also when
+// the remote branch has commits that HEAD at the save does not have: the
+// person amended a pushed commit, or left HEAD on another branch. The
+// first message names the remote branch to merge.
+func TestTheWorkIsBackWhenTheRemoteBranchHasOnlyOtherCommitsOfTheTakeOver(t *testing.T) {
+	const commit = "echo fixed >cart.txt && git add cart.txt && git commit -q -m 'Fix the cart' && "
+	for name, command := range map[string]string{
+		"an amended commit that was pushed": commit + "git push -q && git commit -q --amend -m 'Fix the cart total' && " +
+			"echo mine >person.txt",
+		"HEAD on another branch": commit + "git checkout -q -b try origin/main && echo mine >person.txt",
+	} {
+		t.Run(name, func(t *testing.T) {
+			env, ana := newEnv(t)
+			id, terminal := takeOverWith(t, env, ana, command)
+			look, seen := lookStep(t, env, "person.txt")
+			env.Runner.Agent(takeTask, initLine(t), look, done("Added the test."), reply, result, waitForEnd)
+			send(t, env, ana, id, "Add a test for the cart")
+
+			leave(t, env, terminal)
+
+			waitFor(t, env, ana, id, dispatcherapi.StateDone)
+			if status, file := seen("status"), seen("file-person.txt"); status != "?? person.txt\n" || file != "mine\n" {
+				t.Errorf("the next Execution's checkout: status %q, person.txt %q; want person.txt back", status, file)
+			}
+			if got, _ := env.Forge.File("example/shop", "agent/"+id, "cart.txt"); got != "fixed\n" {
+				t.Errorf("cart.txt on the Run's branch: %q, want the pushed commit", got)
+			}
+			if transcriptHas(t, env, "a person pushed") ||
+				!transcriptHas(t, env, "Merge origin/agent/"+id+" before you open the PR") {
+				t.Errorf("the first message says that a person pushed, or does not name the branch to merge")
+			}
+		})
 	}
 }
 
