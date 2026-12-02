@@ -116,7 +116,7 @@ export function ApiTokens() {
       <CardContent className="space-y-6 pb-6">
         <form onSubmit={make} className="flex flex-col gap-4">
           <div className="flex flex-wrap items-end gap-3">
-            <div className="space-y-2">
+            <div className="flex flex-col gap-2">
               <Label htmlFor="api-token-name">Token name</Label>
               <Input
                 id="api-token-name"
@@ -126,7 +126,7 @@ export function ApiTokens() {
                 className="w-64"
               />
             </div>
-            <div className="space-y-2">
+            <div className="flex flex-col gap-2">
               <Label>Organization</Label>
               <Select
                 value={form.organizationId || EACH}
@@ -140,7 +140,7 @@ export function ApiTokens() {
                 </SelectContent>
               </Select>
             </div>
-            <div className="space-y-2">
+            <div className="flex flex-col gap-2">
               <Label>Expiry</Label>
               <Select value={form.expiry} onValueChange={(value) => set({ expiry: String(value ?? DEFAULT_EXPIRY) })} items={EXPIRY_CHOICES}>
                 <SelectTrigger className="w-36" aria-label="Expiry"><SelectValue /></SelectTrigger>
@@ -320,7 +320,7 @@ function DispatcherToken({ choice, onMade }: { choice: DispatcherChoice; onMade:
         </p>
       </div>
       <div className="flex flex-wrap items-end gap-3">
-        <div className="space-y-2">
+        <div className="flex flex-col gap-2">
           <Label>Organization</Label>
           <Select
             value={organizationId}
@@ -333,7 +333,7 @@ function DispatcherToken({ choice, onMade }: { choice: DispatcherChoice; onMade:
             </SelectContent>
           </Select>
         </div>
-        <div className="space-y-2">
+        <div className="flex flex-col gap-2">
           <Label>Expiry</Label>
           <Select value={expiry} onValueChange={(value) => setExpiry(String(value ?? DEFAULT_EXPIRY))} items={EXPIRY_CHOICES}>
             <SelectTrigger className="w-36" aria-label="Expiry of the Dispatcher's token"><SelectValue /></SelectTrigger>
