@@ -53,9 +53,10 @@ const maxOpenCalls = 100
 
 // maxDeliveries is the most deliveries with no attachment that the state
 // keeps for an Agent session: one that a crash stopped never has one.
-// maxKeptText is the most bytes of an id, a tool's name or a time that the
-// state keeps. Both bound what one upload can add to the state, which each
-// range decodes.
+// maxKeptText is the most bytes of a call's id or tool name, or of a
+// delivery's uuid or time, that the state keeps. Both bound what an upload
+// adds to the calls and the deliveries of the state, which each range
+// decodes.
 const (
 	maxDeliveries = 100
 	maxKeptText   = 256
