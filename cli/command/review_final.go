@@ -52,16 +52,13 @@ func reviewFinal(args []string, env Env) int {
 	if !ok {
 		return fail(errors.New(noAgentSession))
 	}
-	transcript, err := sessionTranscript(env.ClaudeProjectsDir, sessionID)
-	if several := (severalTranscripts{}); errors.As(err, &several) {
-		transcript, err = newest(several.paths)
-	}
+	transcript, err := newestTranscript(env.ClaudeProjectsDir, sessionID)
 	if err != nil {
 		return fail(err)
 	}
 	projectFolder := filepath.Dir(transcript)
 	path := filepath.Join(projectFolder, sessionID, capture.WrittenWholeFolder, "review-records", recordFileName(record))
-	if err := writeRecord(projectFolder, path, data); err != nil {
+	if err := writeWhole(projectFolder, path, data); err != nil {
 		return fail(err)
 	}
 	fixed := 0
@@ -91,6 +88,16 @@ func recordLink(env Env, record review.Record, sessionID string) string {
 		key = *record.PR
 	}
 	return strings.TrimRight(c.InstanceURL, "/") + "/" + url.PathEscape(c.Organization.Slug) + "/review_records/record?key=" + url.QueryEscape(key)
+}
+
+// newestTranscript is the main transcript of the Agent session id: of
+// several, the one that changed last.
+func newestTranscript(projects, id string) (string, error) {
+	transcript, err := sessionTranscript(projects, id)
+	if several := (severalTranscripts{}); errors.As(err, &several) {
+		return newest(several.paths)
+	}
+	return transcript, err
 }
 
 // newest is the path of the file that changed last: of the copies of a
@@ -144,7 +151,7 @@ func recordFileName(r review.Record) string {
 
 // makeFolders makes each folder from base down to folder that is not
 // there. A part that is a symbolic link or not a folder is an error: the
-// capture does not walk into a link, so a record through it never uploads.
+// capture does not walk into a link, so a file through it never uploads.
 func makeFolders(base, folder string) error {
 	rel, err := filepath.Rel(base, folder)
 	if err != nil {
@@ -153,12 +160,12 @@ func makeFolders(base, folder string) error {
 	at := base
 	for _, part := range strings.Split(rel, string(filepath.Separator)) {
 		at = filepath.Join(at, part)
+		// Another process can make the folder at the same time.
+		if err := os.Mkdir(at, 0o700); err != nil && !os.IsExist(err) {
+			return err
+		}
 		info, err := os.Lstat(at)
 		switch {
-		case os.IsNotExist(err):
-			if err := os.Mkdir(at, 0o700); err != nil {
-				return err
-			}
 		case err != nil:
 			return err
 		case info.Mode()&os.ModeSymlink != 0:
@@ -170,15 +177,15 @@ func makeFolders(base, folder string) error {
 	return nil
 }
 
-// writeRecord writes data to path with a rename, so that the capture never
+// writeWhole writes data to path with a rename, so that the capture never
 // reads a part of it. The temporary file is in the Claude project folder,
 // outside the Agent session's folder, so that the capture does not upload
 // it.
-func writeRecord(projectFolder, path string, data []byte) error {
+func writeWhole(projectFolder, path string, data []byte) error {
 	if err := makeFolders(projectFolder, filepath.Dir(path)); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(projectFolder, ".solidtrace-review-record-*")
+	tmp, err := os.CreateTemp(projectFolder, ".solidtrace-*")
 	if err != nil {
 		return err
 	}
