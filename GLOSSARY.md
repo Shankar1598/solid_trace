@@ -392,6 +392,10 @@ _Avoid_: root cause analysis, RCA, diagnosis
 A person's move from steering a **Run** by messages to working in its **Agent session** at a terminal. It continues the same Agent session in a new **Execution**. A person can also start a Run in a take-over: then no headless Execution runs first, and the Agent session starts at the terminal with the Run's prompt.
 _Avoid_: attach, hijack
 
+**Hand-back**:
+The end of a **Take-over** in which the person gives the **Run** back to the agent, with a message or none. The work that the person did not commit is saved, and a headless **Execution** continues the same **Agent session** with that work and the message, to its report and PR. Only the person who took the Run over, or an Admin, can hand it back.
+_Avoid_: release, detach, give back (alone)
+
 **Schedule**:
 A **Project**'s trigger in the **Dispatcher** that starts a **Run** with its prompt at each fire time of its five-field cron expression, in its time zone. A member makes it, and can pause and continue it. A fire time while its last Run is an **Active Run** starts no Run.
 _Avoid_: cron job, timer, scheduled task
