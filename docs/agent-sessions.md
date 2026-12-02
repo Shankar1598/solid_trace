@@ -154,12 +154,12 @@ solidtrace task list
 ```
 
 - **The commands** are `task add TITLE [--start]`, `task start ID`, `task done ID`, `task drop ID` and `task list [--json]`, each with `[--session ID]`. The Agent session is `--session`, else `CLAUDE_CODE_SESSION_ID`, which Claude Code sets in its Bash tool. With neither, the command exits 1. A wrong call exits 2.
-- **The output** of a change is one line for the task: the id, the state (`queued`, `in_progress`, `done` or `dropped`) and the title, as `t1 done Read the parser`. `task list` prints each task, the done and dropped ones too, or `no tasks`. `--json` prints the object of the file.
-- **The same command again** changes nothing. `task add` with exactly the title of a task that is queued or in progress gives that task, and `--start` starts it. `task start` also reopens a task that is done or dropped.
-- **More than one task** can be in progress, because subagents have the id of the same Agent session. A lock keeps two changes at the same time from a lost write.
+- **The output** of a change is one line for the Agent task: the id, the state (`queued`, `in_progress`, `done` or `dropped`) and the title, as `t1 done Read the parser`. `task list` prints each Agent task, the done and dropped ones too, or `no tasks`. `--json` prints the object of the file.
+- **The same command again** changes nothing. `task add` with exactly the title of an Agent task that is queued or in progress gives that one, and `--start` starts it. `task start` also reopens an Agent task that is done or dropped.
+- **More than one Agent task** can be in progress, because subagents have the id of the same Agent session. A lock keeps two changes at the same time from a lost write.
 - **A title** is one line of at most 200 characters, with no control character. The command collapses white space.
-- **The file** is `<session id>/solidtrace/tasks.json` in the Claude project folder of the Agent session, at most 64 KiB. A change that would make it larger is refused, and the old file stays. A command does not overwrite a file that is not a task list of version 1.
-- **The upload**: the file uploads with the Agent session. Outside a Run, each change starts the background capture, and does not wait for it. In a Run, the wrapper uploads the file.
+- **The file** is `<session id>/solidtrace/tasks.json` in the Claude project folder of the Agent session, at most 64 KiB. A change that would make it larger is refused, and the old file stays. A command does not overwrite a file that is not a list of version 1.
+- **The upload**: the file uploads with the Agent session, as its other files do ([What uploads, and when](#what-uploads-and-when)). In a Run, the wrapper uploads it each 5 seconds.
 
 The list is the agent's claim of its work. SolidTrace does not check it.
 

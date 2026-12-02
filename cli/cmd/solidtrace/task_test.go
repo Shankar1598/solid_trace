@@ -25,9 +25,8 @@ func TestTwentyProcessesThatAddAtOnceGiveTwentyTasks(t *testing.T) {
 	}
 	task := func(args ...string) *exec.Cmd {
 		cmd := exec.Command(self, append([]string{"task"}, args...)...)
-		// The socket makes it a Run, so no background capture starts.
 		cmd.Env = append(os.Environ(), "SOLIDTRACE_TEST_MAIN=1", "CLAUDE_CONFIG_DIR="+config, "SOLIDTRACE_CONFIG_DIR="+t.TempDir(),
-			"CLAUDE_CODE_SESSION_ID="+session, "SOLIDTRACE_AGENT_SOCKET=/no.sock")
+			"CLAUDE_CODE_SESSION_ID="+session)
 		return cmd
 	}
 

@@ -49,6 +49,9 @@ func captureHook(ctx context.Context, env Env) int {
 func detachHook(env Env) int {
 	log := &localLog{path: filepath.Join(env.ConfigDir, LogFile), now: env}
 	in, err := readHookInput(env)
+	if err == nil && env.Detach == nil {
+		err = fmt.Errorf("capture: this machine cannot start a background capture")
+	}
 	if err == nil {
 		start, claimErr := capture.ClaimStart(env.ConfigDir, in, env.Now)
 		if claimErr != nil {
@@ -57,25 +60,17 @@ func detachHook(env Env) int {
 		if !start {
 			return 0
 		}
-		err = detachCapture(env, in)
+		// Only the four fields, which are all that the background capture
+		// needs.
+		data, _ := json.Marshal(in)
+		if err = env.Detach(data); err != nil {
+			err = fmt.Errorf("capture %s: start in the background: %w", in.SessionID, err)
+		}
 	}
 	if err != nil {
 		log.Printf("%v", err)
 	}
 	return 0
-}
-
-// detachCapture starts `solidtrace capture` in the background with only the
-// four fields of in, which are all that it needs.
-func detachCapture(env Env, in capture.Input) error {
-	if env.Detach == nil {
-		return fmt.Errorf("capture: this machine cannot start a background capture")
-	}
-	data, _ := json.Marshal(in)
-	if err := env.Detach(data); err != nil {
-		return fmt.Errorf("capture %s: start in the background: %w", in.SessionID, err)
-	}
-	return nil
 }
 
 // readHookInput reads the four fields of the hook input. The input of

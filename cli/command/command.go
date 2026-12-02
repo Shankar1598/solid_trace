@@ -44,10 +44,10 @@ type Env struct {
 	ClaudeProjectsDir string
 	// Detach starts `solidtrace capture` in the background with input on
 	// its stdin, and does not wait for it. The hook of the plugin
-	// (`capture --detach`) and the `task` commands use it.
+	// (`capture --detach`) uses it.
 	Detach func(input []byte) error
 	// AgentSocket is the path of the agent's socket inside a Run (""
-	// outside one), for `report` and the `task` commands.
+	// outside one), for `report`.
 	AgentSocket string
 	// ClaudeEffort is CLAUDE_EFFORT, which Claude Code sets in the
 	// environment of its Bash tool: the effort of the agent that runs the
@@ -405,17 +405,16 @@ Usage:
       Agent session is --session, else ` + ClaudeSessionEnv + `, which
       Claude Code sets. The list is
       <project folder>/<Agent session>/solidtrace/tasks.json, which uploads
-      with the Agent session. add gives the open task (queued or in progress) with
-      TITLE when there is one, and --start starts it. start also reopens a
-      task that is done or dropped. TITLE is one line of at most ` + strconv.Itoa(maxTaskTitle) + `
-      characters. Each command prints the task as <id> <state> <title>,
-      and changes nothing when it runs again. list prints each task,
-      and --json prints the file's object. Outside a Run, a change starts
-      the background capture. Exit 1 when there is no Agent session, or it
-      has no transcript; when there is no task ID, or TITLE is not valid;
-      when the file would be more than ` + strconv.Itoa(taskFileLimit) + ` bytes, or is not a task
-      list of version 1; or when a part of the path is a symbolic link, or
-      the write fails.
+      with the Agent session. add gives the open Agent task (queued or in
+      progress) with TITLE when there is one, and --start starts it. start
+      also reopens an Agent task that is done or dropped. TITLE is one line
+      of at most ` + strconv.Itoa(maxTaskTitle) + ` characters. Each command prints the Agent task
+      as <id> <state> <title>, and changes nothing when it runs again. list
+      prints each Agent task, and --json prints the file's object. Exit 1
+      when there is no Agent session, or it has no transcript; when there
+      is no Agent task ID, or TITLE is not valid; when the file would be
+      more than ` + strconv.Itoa(taskFileLimit) + ` bytes, or is not a list of version 1; or when
+      a change finds a symbolic link in the path, or the write fails.
   solidtrace evidence add FILE... [--caption TEXT] [--session ID]
       Upload each FILE as an Evidence file of the Agent session: a PNG,
       JPEG, WebP or GIF image, or an MP4 or WebM video, of at most ` + evidenceLimit + `,

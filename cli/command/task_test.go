@@ -3,8 +3,8 @@ package command_test
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,23 +14,19 @@ import (
 	"github.com/solidtrace/cli/command"
 )
 
-// taskWorld is the Agent session finalSession, with a clock that a test sets
-// and the inputs of the background captures that the commands started.
+// taskWorld is the Agent session finalSession, with a clock that a test sets.
 type taskWorld struct {
-	t        *testing.T
-	project  string
-	env      command.Env
-	now      time.Time
-	captures []string
+	t       *testing.T
+	project string
+	env     command.Env
+	now     time.Time
 }
 
 func newTaskWorld(t *testing.T) *taskWorld {
 	t.Helper()
 	projects, project := finalProjects(t)
 	w := &taskWorld{t: t, project: project, now: time.Date(2026, 12, 2, 9, 0, 0, 0, time.FixedZone("", 3600))}
-	w.env = command.Env{ClaudeProjectsDir: projects, ClaudeSessionID: finalSession, ConfigDir: t.TempDir(), Dir: "/home/ann/shop",
-		Now:    func() time.Time { return w.now },
-		Detach: func(input []byte) error { w.captures = append(w.captures, string(input)); return nil }}
+	w.env = command.Env{ClaudeProjectsDir: projects, ClaudeSessionID: finalSession, Now: func() time.Time { return w.now }}
 	return w
 }
 
@@ -111,7 +107,7 @@ func TestTaskListGivesTheObjectOfTheFileAsJSON(t *testing.T) {
 }`, "list", "--json")
 }
 
-func TestATaskCommandRunTwoTimesGivesOneResultAndOneCapture(t *testing.T) {
+func TestATaskCommandRunTwoTimesGivesOneResult(t *testing.T) {
 	for _, c := range []struct {
 		name   string
 		before [][]string
@@ -122,6 +118,7 @@ func TestATaskCommandRunTwoTimesGivesOneResultAndOneCapture(t *testing.T) {
 		{"add --start", nil, []string{"add", "A", "--start"}, "t1 in_progress A"},
 		{"add --start of a queued task", [][]string{{"add", "A"}}, []string{"add", "A", "--start"}, "t1 in_progress A"},
 		{"add of the title of a done task", [][]string{{"add", "A"}, {"done", "t1"}}, []string{"add", "A"}, "t2 queued A"},
+		{"add of the title of a dropped task", [][]string{{"add", "A"}, {"drop", "t1"}}, []string{"add", "A"}, "t2 queued A"},
 		{"start", [][]string{{"add", "A"}}, []string{"start", "t1"}, "t1 in_progress A"},
 		{"start of a done task", [][]string{{"add", "A"}, {"done", "t1"}}, []string{"start", "t1"}, "t1 in_progress A"},
 		{"start of a dropped task", [][]string{{"add", "A"}, {"drop", "t1"}}, []string{"start", "t1"}, "t1 in_progress A"},
@@ -133,7 +130,6 @@ func TestATaskCommandRunTwoTimesGivesOneResultAndOneCapture(t *testing.T) {
 			for _, args := range c.before {
 				w.run(args...)
 			}
-			w.captures = nil
 
 			w.must(c.want, c.args...)
 			first := readFile(t, w.file())
@@ -143,8 +139,8 @@ func TestATaskCommandRunTwoTimesGivesOneResultAndOneCapture(t *testing.T) {
 			if got := readFile(t, w.file()); got != first {
 				t.Errorf("the second call changed the file from\n%s\nto\n%s", first, got)
 			}
-			if len(w.captures) != 1 {
-				t.Errorf("Expected a capture for the change only, got %v", w.captures)
+			if _, out, _ := w.run("list"); !strings.HasSuffix(out, c.want+"\n") {
+				t.Errorf("the list has\n%s\nwant %s at the end", out, c.want)
 			}
 		})
 	}
@@ -158,48 +154,42 @@ func TestAddOfATaskInProgressLeavesItInProgress(t *testing.T) {
 	w.must("t1 in_progress A\nt2 in_progress B", "list")
 }
 
-func TestATaskChangeOutsideARunStartsACaptureThatUploadsTheFile(t *testing.T) {
+func TestATaskChangeUploadsWithTheNextCaptureOfItsAgentSession(t *testing.T) {
 	w := newWorld(t, acme)
 	w.signIn()
 	s := w.session(w.gitRepo("origin=https://bitbucket.org/acme/shop.git"))
 	s.write("", "{\"n\":1}\n")
-	w.claudeSession, w.cwd = s.id, s.cwd
+	w.claudeSession = s.id
 	for _, title := range []string{"A", "B"} {
-		var input []byte
-		env := w.env()
-		env.Detach = func(in []byte) error { input = in; return nil }
-		if code := command.Run(context.Background(), []string{"task", "add", title}, env); code != 0 {
+		if code := command.Run(context.Background(), []string{"task", "add", title}, w.env()); code != 0 {
 			t.Fatalf("exit %d: %s", code, w.stderr)
 		}
-		env = w.env()
-		env.Stdin = bytes.NewReader(input)
-		command.Run(context.Background(), []string{"capture"}, env)
+		s.hook("PostToolUse")
 
 		if got, want := s.stored(s.id+"/solidtrace/tasks.json"), readFile(t, s.file("solidtrace/tasks.json")); got != want {
 			t.Fatalf("after %s the server has %q, want %q\ncapture.log: %s", title, got, want, w.captureLog())
 		}
 	}
-	if len(w.slept) != 0 {
-		t.Errorf("the capture waited %v", w.slept)
-	}
 }
 
-func TestATaskCommandStartsNoCaptureInARunOrForAList(t *testing.T) {
-	w := newTaskWorld(t)
-	w.run("list")
-	w.env.AgentSocket = "/run/agent.sock"
-	w.must("t1 queued A", "add", "A")
-	if len(w.captures) != 0 {
-		t.Errorf("Expected no capture, got %v", w.captures)
-	}
-}
-
-func TestATaskCommandPassesWhenTheCaptureDoesNotStart(t *testing.T) {
-	w := newTaskWorld(t)
-	w.env.Detach = func([]byte) error { return errors.New("fork: no memory") }
-	w.must("t1 queued A", "add", "A")
-	if log := readFile(t, filepath.Join(w.env.ConfigDir, "capture.log")); !strings.Contains(log, "fork: no memory") {
-		t.Errorf("Expected the failure in the local log, got %q", log)
+func TestFirstTasksOfAnAgentSessionAtTheSameTimeAreBothAdded(t *testing.T) {
+	for range 50 {
+		w := newTaskWorld(t)
+		failed := make(chan string, 4)
+		for i := range cap(failed) {
+			go func() {
+				var stderr bytes.Buffer
+				env := w.env
+				env.Stdout, env.Stderr = io.Discard, &stderr
+				command.Run(context.Background(), []string{"task", "add", fmt.Sprint("Step ", i)}, env)
+				failed <- stderr.String()
+			}()
+		}
+		for range cap(failed) {
+			if text := <-failed; text != "" {
+				t.Fatal(text)
+			}
+		}
 	}
 }
 
@@ -219,7 +209,7 @@ func TestATaskCommandRefusesAWrongCall(t *testing.T) {
 	for _, args := range [][]string{{}, {"wait"}, {"add"}, {"add", "two", "words"}, {"add", "A", "--json"}, {"start"}, {"done", "t1", "t2"}, {"drop"}, {"list", "t1"}} {
 		w.refused(2, "", args...)
 	}
-	w.refused(1, `no task "t1"`, "start", "t1")
+	w.refused(1, `no Agent task "t1"`, "start", "t1")
 	if _, err := os.Stat(w.file()); !os.IsNotExist(err) {
 		t.Errorf("Expected no file, got %v", err)
 	}
@@ -232,6 +222,9 @@ func TestATaskCommandNeedsAnAgentSession(t *testing.T) {
 		w.refused(1, "no Agent session: run this from Claude Code, or give --session", args...)
 	}
 	w.must("t1 queued A", "add", "A", "--session", finalSession)
+	w.must("t1 in_progress A", "start", "t1", "--session", finalSession)
+	w.must("t1 done A", "done", "t1", "--session", finalSession)
+	w.must("t1 dropped A", "drop", "t1", "--session", finalSession)
 	other := "0b6c2f1e-6a51-4c8e-9a3d-0f6d1c2b3a41"
 	w.refused(1, "no transcript of the Agent session "+other, "list", "--session", other)
 }
@@ -299,11 +292,16 @@ func TestAFileThatIsNotAListOfVersion1IsNotOverwritten(t *testing.T) {
 	w.must("t2 queued B", "add", "B")
 }
 
-func TestATaskCommandRefusesASymbolicLinkInThePath(t *testing.T) {
+func TestATaskChangeRefusesASymbolicLinkInThePath(t *testing.T) {
+	const list = `{"version":1,"next":1,"tasks":[]}`
 	for _, link := range []string{"", "solidtrace", "solidtrace/tasks.json"} {
 		t.Run("<id>/"+link, func(t *testing.T) {
 			w := newTaskWorld(t)
 			target := t.TempDir()
+			if link == "solidtrace/tasks.json" {
+				target = filepath.Join(target, "list.json")
+				writeFile(t, target, list)
+			}
 			at := filepath.Join(w.project, finalSession, link)
 			if err := os.MkdirAll(filepath.Dir(at), 0o700); err != nil {
 				t.Fatal(err)
@@ -314,9 +312,29 @@ func TestATaskCommandRefusesASymbolicLinkInThePath(t *testing.T) {
 
 			w.refused(1, at+" is a symbolic link", "add", "A")
 
-			if entries, err := os.ReadDir(target); err != nil || len(entries) != 0 {
+			if link == "solidtrace/tasks.json" {
+				if got := readFile(t, target); got != list {
+					t.Errorf("the link's target changed to %s", got)
+				}
+			} else if entries, err := os.ReadDir(target); err != nil || len(entries) != 0 {
 				t.Errorf("Expected nothing in the link's target, got %v, %v", entries, err)
 			}
 		})
+	}
+}
+
+func TestATaskCommandUsesTheNewestOfSeveralTranscripts(t *testing.T) {
+	w := newTaskWorld(t)
+	copied := filepath.Join(filepath.Dir(w.project), "-home-ann-shop-worktree")
+	writeFile(t, filepath.Join(copied, finalSession+".jsonl"), "{}\n")
+	later := time.Now().Add(time.Hour)
+	if err := os.Chtimes(filepath.Join(copied, finalSession+".jsonl"), later, later); err != nil {
+		t.Fatal(err)
+	}
+
+	w.must("t1 queued A", "add", "A")
+
+	if _, err := os.Stat(filepath.Join(copied, finalSession, "solidtrace", "tasks.json")); err != nil {
+		t.Error(err)
 	}
 }

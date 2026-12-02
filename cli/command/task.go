@@ -117,7 +117,7 @@ func taskMove(verb, state string, args []string, env Env) int {
 				return t, t.move(state, now), nil
 			}
 		}
-		return nil, false, fmt.Errorf("no task %q: solidtrace task list gives the ids", positional[0])
+		return nil, false, fmt.Errorf("no Agent task %q: solidtrace task list gives the ids", positional[0])
 	})
 }
 
@@ -169,9 +169,10 @@ func taskFile(transcript, sessionID string) string {
 	return filepath.Join(filepath.Dir(transcript), sessionID, capture.WrittenWholeFolder, "tasks.json")
 }
 
-// changeTasks runs change on the list of the Agent session, and writes the
-// list when change changed it. Then it prints the task and, outside a Run,
-// starts the background capture. In a Run, the wrapper uploads the file.
+// changeTasks runs change on the list of the Agent session, writes the list
+// when change changed it, and prints the Agent task. It starts no upload:
+// outside a Run, the PostToolUse hook of the same Bash call does, and in a
+// Run, the wrapper does.
 func changeTasks(verb, session string, env Env, change func(*taskList, time.Time) (*agentTask, bool, error)) int {
 	fail := func(err error) int {
 		fmt.Fprintf(env.Stderr, "solidtrace %s: %v\n", verb, err)
@@ -185,8 +186,8 @@ func changeTasks(verb, session string, env Env, change func(*taskList, time.Time
 	if err := makeFolders(projectFolder, filepath.Dir(path)); err != nil {
 		return fail(err)
 	}
-	// The lock is on the folder: a lock file in it would upload with the
-	// Agent session.
+	// The lock is on the folder, so it must be there first: a lock file in it
+	// would upload with the Agent session.
 	unlock, err := lockFolder(filepath.Dir(path))
 	if err != nil {
 		return fail(err)
@@ -212,27 +213,9 @@ func changeTasks(verb, session string, env Env, change func(*taskList, time.Time
 		if err := writeWhole(projectFolder, path, data); err != nil {
 			return fail(err)
 		}
-		if env.AgentSocket == "" {
-			captureTasks(env, sessionID, transcript)
-		}
 	}
 	fmt.Fprintln(env.Stdout, task)
 	return 0
-}
-
-// captureTasks starts the background capture of the Agent session. The input
-// names no hook event: PostToolUse does not wait for a capture that runs now,
-// Stop waits for the end of the turn, SessionStart is a sweep, and SessionEnd
-// sends files that can still change.
-func captureTasks(env Env, sessionID, transcript string) {
-	cwd := env.Dir
-	if cwd == "" {
-		cwd, _ = os.Getwd()
-	}
-	if err := detachCapture(env, capture.Input{SessionID: sessionID, TranscriptPath: transcript, Cwd: cwd}); err != nil {
-		log := &localLog{path: filepath.Join(env.ConfigDir, LogFile), now: env}
-		log.Printf("%v", err)
-	}
 }
 
 // lockFolder waits for the exclusive lock of the folder at path.
