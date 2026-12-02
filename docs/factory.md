@@ -178,7 +178,7 @@ docker compose exec dispatcher dispatcher accounts remove alice@example.com
 4. Make each agent VM from the image, with the tag `factory-agent` and the service account with no roles. Put [`nomad/client.hcl`](../factory/reference/nomad/client.hcl) at `/etc/nomad.d/client.hcl`, with the server's address and the node pool.
 5. On the server VM, make an introduction token for the VM: `nomad node intro create -node-name VM_NAME -ttl 10m`. Put it in the file `client/intro_token.jwt` of the client's data directory, readable by root only. Do not put it in the metadata. The client registers, and `nomad node status` shows it as `ready` in its node pool.
 
-The Dispatcher and the agent CLI of an agent VM must be of the same release, or the CLI at most three minor releases older. The Dispatcher refuses an older CLI with a message that names the minimum. A wrapper from before v0.28.0 does not know the hand-back: until you bake the image again, the Dispatcher refuses the hand-back of its take-overs.
+The Dispatcher and the agent CLI of an agent VM must be of the same release, or the CLI at most three minor releases older. The Dispatcher refuses an older CLI with a message that names the minimum. A wrapper from before v0.28.0 does not know the hand-back. The Dispatcher refuses the hand-back of its take-overs. Bake the image again to use the hand-back.
 
 ### 10. Connect the forge and a Project
 
