@@ -655,6 +655,20 @@ func (p *Person) RunCLI(dir, stdin string, args ...string) Result {
 	return p.runCLI(dir, stdin, nil, args...)
 }
 
+// shortSleep is the CLI's wait in the tests: at most 20 ms, so that a
+// retry does not wait its full time, and the poll of 'start --interactive'
+// does not read the Run with no pause.
+func shortSleep(ctx context.Context, d time.Duration) error {
+	timer := time.NewTimer(min(d, 20*time.Millisecond))
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
+}
+
 // runCLI is RunCLI with change applied to the CLI's environment.
 func (p *Person) runCLI(dir, stdin string, change func(*command.Env), args ...string) Result {
 	var stdout, stderr bytes.Buffer
@@ -666,7 +680,7 @@ func (p *Person) runCLI(dir, stdin string, change func(*command.Env), args ...st
 		ConfigDir: p.configDir,
 		HTTP:      &http.Client{Timeout: 10 * time.Second},
 		Now:       p.env.Clock.Now,
-		Sleep:     func(context.Context, time.Duration) error { return nil },
+		Sleep:     shortSleep,
 		Version:   p.Version,
 	}
 	if change != nil {

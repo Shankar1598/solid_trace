@@ -73,16 +73,14 @@ func start(ctx context.Context, args []string, env Env) int {
 	}
 	fmt.Fprintf(env.Stdout, "Run %s is queued to start in a terminal.\n%s\n", run.ID, run.URL)
 	fmt.Fprintln(env.Stdout, "Waiting until its Execution runs (Ctrl-C stops the wait, not the Run).")
-	for reason := run.Reason; run.State == dispatcherapi.StateQueued; {
-		time.Sleep(takeOverPoll)
-		if run, err = client.Get(ctx, run.ID); err != nil {
-			fmt.Fprintf(env.Stderr, "solidtrace start: %v\n", err)
-			return 1
-		}
-		if run.State == dispatcherapi.StateQueued && run.Reason != reason {
-			reason = run.Reason
-			fmt.Fprintf(env.Stdout, "The Run is queued (%s).\n", reason)
-		}
+	run, err = waitUntilStarted(ctx, env, client, run)
+	switch {
+	case errors.Is(err, context.Canceled):
+		fmt.Fprintf(env.Stderr, "solidtrace start: the wait stopped, and the Run goes on.\n%s\n", run.URL)
+		return 1
+	case err != nil:
+		fmt.Fprintf(env.Stderr, "solidtrace start: %v\n", err)
+		return 1
 	}
 	if run.State != dispatcherapi.StateTakenOver {
 		fmt.Fprintf(env.Stderr, "solidtrace start: the Run is %s, not taken over (%s)\n", run.State, run.Reason)
@@ -91,6 +89,27 @@ func start(ctx context.Context, args []string, env Env) int {
 	printTakenOver(env.Stdout, run, "starts")
 	fmt.Fprintln(env.Stdout, "The terminal is ready when the Execution's setup ends: the clone and the setup command.")
 	return 0
+}
+
+// waitUntilStarted reads the queued Run every takeOverPoll until it is not
+// queued, and gives it. It prints each new reason of the queued Run.
+func waitUntilStarted(ctx context.Context, env Env, client *dispatcherapi.Client,
+	run dispatcherapi.Run) (dispatcherapi.Run, error) {
+	for reason := run.Reason; run.State == dispatcherapi.StateQueued; {
+		if err := env.Sleep(ctx, takeOverPoll); err != nil {
+			return run, err
+		}
+		read, err := client.Get(ctx, run.ID)
+		if err != nil {
+			return run, err
+		}
+		run = read
+		if run.State == dispatcherapi.StateQueued && run.Reason != reason {
+			reason = run.Reason
+			fmt.Fprintf(env.Stdout, "The Run is queued (%s).\n", reason)
+		}
+	}
+	return run, nil
 }
 
 // stop stops a Run.
