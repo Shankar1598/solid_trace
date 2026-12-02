@@ -733,7 +733,7 @@ The Dispatcher sends each run event at least once, so a `closed` event can come 
 
 Console makes the Dashboard one time, when it first sees Factory settings of the Organization: when an Admin saves them in a Project's Factory section; at the next read of a Factory section that has settings (a save with the CLI or the API does not pass Console); or at the first read of the Runs page that finds a Run. It needs the Agent Project, so an Organization with none gets it at a later read. After that, Console never makes it again, also when a member deletes it. Any member can change or delete the Dashboard.
 
-**Take over** a running Run with `solidtrace take-over <run id>`. The Run's agent stops, and its Agent session continues in a terminal on the same VM, in a new Execution. The command prints the VM and the command to attach, from the Dispatcher's Take-over setting (`DISPATCHER_TAKE_OVER_ATTACH`, such as ssh to the VM, then `sudo -u <run user> hc connect`). During the take-over, the Stop hook does not ask for a report, and only the total limit applies, not the idle limit. A message to the Run is kept, and starts a new Execution when the take-over ends. When you leave the Agent session with no report, the Run waits on a person with the reason "take-over ended with no report". A report of done gives done.
+**Take over** a running Run with `solidtrace take-over <run id>`. The Run's agent stops, and its Agent session continues in a terminal on the same VM, in a new Execution. The command prints the VM and the command to attach, from the Dispatcher's Take-over setting (`DISPATCHER_TAKE_OVER_ATTACH`, such as ssh to the VM, then `sudo -u <run user> hc connect`). During the take-over, the Stop hook does not ask for a report, and only the total limit applies, not the idle limit. A message to the Run is kept, and starts a new Execution when the take-over ends. When you leave the Agent session with no report, the Run waits on a person with the reason "take-over ended with no report". A report of done gives done. At the end of the take-over, the wrapper saves the work that you did not commit, and the Run's next Execution restores it (see the work-in-progress save below).
 
 You can also take over a Run that waits on a person, is done, failed or stopped. The Run is queued, then taken over: a new Execution in the take-over form continues its Agent session in a terminal on a new VM. When that Execution runs, the Run page shows the VM and the command to attach. If the take-over Execution cannot start, the Run waits on a person with the reason "the take-over ended: …". A stop before it starts ends the take-over. A Run that waits on an account limit refuses a take-over, with the reset time: take it over when it runs again. A Closed Run refuses a take-over.
 
@@ -745,8 +745,9 @@ An agent machine can go during an Execution: a Spot VM that the cloud takes back
 
 - **The checkpoint:** every 5 minutes, only when the work changed since the last save. It runs on standard VMs too. The operator changes the interval with `DISPATCHER_CHECKPOINT_INTERVAL` (a duration, such as `10m`); `0` turns the checkpoint off.
 - **The preemption save:** when the machine goes with a notice, after the agent stops.
+- **The save at the end of a take-over:** when the take-over ends, after its processes stop, only when the work changed since the last save.
 
-A save is a commit of the working tree, with the Run's HEAD as its parent, and the message "WIP [skip ci]: saved by the factory at <UTC time>, Run <id>, Execution <id>, reason <checkpoint|preempted|machine stopped>. Not reviewed." Commits that are not pushed go with it: when the push of the Run's branch fails at a preemption (for example, a person pushed to the branch), the WIP ref keeps the save. The save does not change the agent's index, HEAD or branch, and it does not run the hooks or the programs of the checkout's git configuration.
+A save is a commit of the working tree, with the Run's HEAD as its parent, and the message "WIP [skip ci]: saved by the factory at <UTC time>, Run <id>, Execution <id>, reason <checkpoint|preempted|machine stopped|take-over ended>. Not reviewed." Commits that are not pushed go with it: when the push of the Run's branch fails at a preemption (for example, a person pushed to the branch), the WIP ref keeps the save. The save does not change the agent's index, HEAD or branch, and it does not run the hooks or the programs of the checkout's git configuration.
 
 A save leaves out these files, and the preemption event names them:
 
@@ -775,6 +776,10 @@ The new Execution restores the last save of the lost Execution before the agent 
 The first message of the new Execution says when the machine went, what is back, the files that the save left out, that containers, background processes, caches and ignored files are gone, and that the last tool call possibly did not finish.
 
 A take-over does not restart by itself: when its machine is preempted or stops, the Run waits on a person with the reason "the take-over ended: preempted" (or "machine stopped"), also when messages are kept. The next Execution restores the save in the same way.
+
+### The restore after a take-over
+
+The Execution after a take-over also restores the save that the take-over made at its end, in the same way: the changes that the person did not commit are in the working tree, not staged, and a person's push after the save wins. Its first message says who took the Run over, when the take-over ended, what is back, and the files that the save left out. When the take-over changed nothing, there is no save and no message about it. If the machine of that Execution is lost before it saves, the Execution after it restores the take-over's save.
 
 ## Try the factory with mock data
 
