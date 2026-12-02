@@ -44,10 +44,10 @@ type Env struct {
 	ClaudeProjectsDir string
 	// Detach starts `solidtrace capture` in the background with input on
 	// its stdin, and does not wait for it. The hook of the plugin
-	// (`capture --detach`) uses it.
+	// (`capture --detach`) and the `task` commands use it.
 	Detach func(input []byte) error
 	// AgentSocket is the path of the agent's socket inside a Run (""
-	// outside one), for `report`.
+	// outside one), for `report` and the `task` commands.
 	AgentSocket string
 	// ClaudeEffort is CLAUDE_EFFORT, which Claude Code sets in the
 	// environment of its Bash tool: the effort of the agent that runs the
@@ -395,6 +395,27 @@ Usage:
       CLAUDE_EFFORT (high when it is empty). A model with no effort runs
       at high. The sessions role has an effort only when its value has
       one.
+  solidtrace task add TITLE [--start] [--session ID]
+  solidtrace task start ID [--session ID]
+  solidtrace task done ID [--session ID]
+  solidtrace task drop ID [--session ID]
+  solidtrace task list [--json] [--session ID]
+      Keep the list of the Agent tasks of the Agent session: the steps of
+      its work, which its agent and its subagents add, start and end. The
+      Agent session is --session, else ` + ClaudeSessionEnv + `, which
+      Claude Code sets. The list is
+      <project folder>/<Agent session>/solidtrace/tasks.json, which uploads
+      with the Agent session. add gives the open task (queued or in progress) with
+      TITLE when there is one, and --start starts it. start also reopens a
+      task that is done or dropped. TITLE is one line of at most ` + strconv.Itoa(maxTaskTitle) + `
+      characters. Each command prints the task as <id> <state> <title>,
+      and changes nothing when it runs again. list prints each task,
+      and --json prints the file's object. Outside a Run, a change starts
+      the background capture. Exit 1 when there is no Agent session, or it
+      has no transcript; when there is no task ID, or TITLE is not valid;
+      when the file would be more than ` + strconv.Itoa(taskFileLimit) + ` bytes, or is not a task
+      list of version 1; or when a part of the path is a symbolic link, or
+      the write fails.
   solidtrace evidence add FILE... [--caption TEXT] [--session ID]
       Upload each FILE as an Evidence file of the Agent session: a PNG,
       JPEG, WebP or GIF image, or an MP4 or WebM video, of at most ` + evidenceLimit + `,
@@ -461,6 +482,8 @@ func Run(ctx context.Context, args []string, env Env) int {
 		return pr(ctx, args[1:], env)
 	case "review":
 		return reviewCommand(ctx, args[1:], env)
+	case "task":
+		return taskCommand(args[1:], env)
 	case "evidence":
 		return evidence(ctx, args[1:], env)
 	case "resume":
