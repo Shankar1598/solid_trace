@@ -30,6 +30,8 @@ import { rails } from '../support/rails'
 // same session id. A Run that the member starts in a terminal (the CLI's
 // --interactive, and the MCP tool start_run) has one Execution, the
 // member's take-over: get_run and the Run page give its attach command.
+// The MCP tool hand_back_run gives it back: the take-over ends, and a
+// headless Execution continues the Agent session to its report.
 
 const ENTRY = 'flows.example/flowteam/*'
 const INGEST_URL = process.env.E2E_INGEST_URL ?? 'http://localhost:4000'
@@ -337,6 +339,13 @@ test('a member starts a Run in a terminal with the CLI and over MCP; get_run and
     await memberPage.goto(`/${ORG}/runs`)
     await expect(memberPage.locator(`tr[data-run="${runId}"]`)).toContainText('Taken over')
 
+    // The flow stack's take-overs share one hc core on this host: the
+    // next one starts when this one ended.
+    const stopped = solidtrace(member(), ['stop', '--dispatcher', stack().dispatcher_url, runId])
+    expect(stopped.code, stopped.out + stopped.err + flowstackLog()).toBe(0)
+    await expect.poll(async () => (await tool('get_run', { run: runId })).executions.map((e: { reason: string | null }) => e.reason),
+      { message: 'the stop ends the take-over', timeout: 60_000 }).toEqual(['stopped'])
+
     // start_run with interactive starts the same kind of Run, and get_run then gives its attach command.
     const viaMcp = await tool('start_run', { project: PROJECT, prompt: `Fix the cart in a terminal ${RUN}`, interactive: true })
     runIds.push(viaMcp.id)
@@ -347,6 +356,30 @@ test('a member starts a Run in a terminal with the CLI and over MCP; get_run and
       return [got.run.state, ...got.executions.map((e: { form: string; attach: string | null }) => [e.form, Boolean(e.attach)])]
     }, { message: `get_run gives the take-over Execution of the Run that start_run started\n${flowstackLog()}`, timeout: 60_000 })
       .toEqual(['taken_over', ['interactive', true]])
+
+    // hand_back_run gives the Run back to the agent: the take-over ends,
+    // and a headless Execution continues the Agent session to its report.
+    const line = (fields: object) => JSON.stringify({ session_id: '', uuid: '', ...fields })
+    await control('POST', '/agent', {
+      lines: [JSON.stringify({ fake: 'await_message' }),
+        line({ type: 'system', subtype: 'init', cwd: '', permissionMode: '', model: 'claude-haiku-5-5', tools: ['Bash'] }),
+        JSON.stringify({ fake: 'run', args: ['solidtrace', 'report', '--outcome', 'done', '--summary', 'Handed back'] }),
+        line({ type: 'assistant', parent_tool_use_id: null, message: { id: 'msg_01HandBack', type: 'message', role: 'assistant',
+          model: 'claude-haiku-5-5', stop_reason: 'end_turn', content: [{ type: 'text', text: 'Done.' }] } }),
+        line({ type: 'result', subtype: 'success', is_error: false, num_turns: 1, result: 'Done.', stop_reason: 'end_turn',
+          total_cost_usd: 0 }),
+        JSON.stringify({ fake: 'await_message' })],
+    })
+    const handedBack = await tool('hand_back_run', { run: viaMcp.id, message: `Open the PR ${RUN}` })
+    expect(handedBack.id).toBe(viaMcp.id)
+    await expect.poll(async () => {
+      const got = await tool('get_run', { run: viaMcp.id })
+      return [got.run.state, ...got.executions.map((e: { form: string; reason: string | null }) => [e.form, e.reason])]
+    }, { message: `the hand-back ends the take-over, and a headless Execution reports\n${flowstackLog()}`, timeout: 90_000 })
+      .toEqual(['done', ['interactive', 'handed back'], ['headless', 'reported']])
+    await memberPage.goto(`/${ORG}/runs/${viaMcp.id}`)
+    await expect(memberPage.locator('[data-section="events"] [data-event="hand_back"]')).toHaveCount(1)
+    await expect(memberPage.locator('[data-execution]')).toHaveCount(2)
   } finally {
     for (const id of runIds) solidtrace(member(), ['stop', '--dispatcher', stack().dispatcher_url, id])
     rails(`ApiToken.where(name: ${JSON.stringify(tokenName)}).delete_all`)
