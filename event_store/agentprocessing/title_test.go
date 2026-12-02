@@ -268,6 +268,7 @@ func stepOf(t *testing.T, units ...storage.AgentFileUnit) storage.CurrentStep {
 
 func TestTheCurrentStepOfAnAgentSession(t *testing.T) {
 	const main = "session.jsonl"
+	const lostNote = "A message from the factory: the machine of this Run's last Execution stopped at 2026-11-20T10:00:00Z. This is a new Execution on a new machine."
 	long := strings.Repeat("a", 200)
 	cases := []struct {
 		name  string
@@ -296,17 +297,24 @@ func TestTheCurrentStepOfAnAgentSession(t *testing.T) {
 			person("Fix the cart"),
 			`{"type":"user","isCompactSummary":true,"timestamp":"2026-11-20T10:00:06Z","message":{"role":"user","content":"This conversation continues"}}`,
 			person("<local-command-stdout>Compacted</local-command-stdout>"),
-		}, storage.CurrentStep{PersonMessage: "Fix the cart", LastLineKind: "user"}},
+		}, storage.CurrentStep{PersonMessage: "Fix the cart", LastLineKind: "user/command_output"}},
 		{"the first message of a Run gives its task, with no note of the factory's commands", []string{
 			person("You work in a SolidTrace factory Run. Use these commands:\n- 'solidtrace check' runs the checks.\n\nThe task:\n\nFix the cart"),
 		}, storage.CurrentStep{PersonMessage: "Fix the cart", LastLineKind: "user"}},
+		{"the first message of a Run after a lost machine gives its task, with no note", []string{
+			person("You work in a SolidTrace factory Run. Use these commands:\n\nThe task:\n\nFix the cart\n\n" + lostNote),
+		}, storage.CurrentStep{PersonMessage: "Fix the cart", LastLineKind: "user"}},
+		{"the note of a lost machine is not a person message", []string{person("Fix the cart"), person(lostNote)},
+			storage.CurrentStep{PersonMessage: "Fix the cart", LastLineKind: "user"}},
+		{"a person's text that has only a part of the note's start stays", []string{person("A message from the factory: stop")},
+			storage.CurrentStep{PersonMessage: "A message from the factory: stop", LastLineKind: "user"}},
 		{"a person's text with the marker of a task stays", []string{person("Fix the cart\nThe task:\n\nAnd the docs")},
 			storage.CurrentStep{PersonMessage: "Fix the cart The task: And the docs", LastLineKind: "user"}},
 		{"a note of the factory's commands with no end stays", []string{person("You work in a SolidTrace factory Run. Fix the cart")},
 			storage.CurrentStep{PersonMessage: "You work in a SolidTrace factory Run. Fix the cart", LastLineKind: "user"}},
 		{"the marker of an interruption is not a person message", []string{
 			person("Fix the cart"), userBlocks(textBlock("[Request interrupted by user]")), userBlocks(textBlock("[Request interrupted by user for tool use]")),
-		}, storage.CurrentStep{PersonMessage: "Fix the cart", LastLineKind: "user/text"}},
+		}, storage.CurrentStep{PersonMessage: "Fix the cart", LastLineKind: "user/interruption"}},
 		{"a person message that starts with the marker stays", []string{
 			person("[Request interrupted by user] Why?"),
 		}, storage.CurrentStep{PersonMessage: "[Request interrupted by user] Why?", LastLineKind: "user"}},

@@ -32,6 +32,8 @@ const LINE_KIND_TEXT: Record<string, string> = {
   user: 'Got a message',
   'user/text': 'Got a message',
   'user/image': 'Got a message',
+  'user/interruption': 'Interrupted',
+  'user/command_output': 'Ran a local command',
   'attachment/queued_command': 'Got a message',
   'queue-operation': 'Got a message',
   'system/stop_hook_summary': 'Turn ended',

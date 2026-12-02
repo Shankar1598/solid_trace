@@ -70,6 +70,8 @@ describe('lineKindText', () => {
   it.each([
     ['assistant/tool_use', 'Called a tool'],
     ['assistant/server_tool_use', 'Called a tool'],
+    ['user/interruption', 'Interrupted'],
+    ['user/command_output', 'Ran a local command'],
     ['user/tool_result', 'Got a tool result'],
     ['assistant/text', 'Wrote text'],
     ['assistant/thinking', 'Thinking'],

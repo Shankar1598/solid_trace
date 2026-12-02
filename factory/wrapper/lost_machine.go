@@ -265,7 +265,9 @@ func (e *execution) notRestored(why string) string {
 		" as it is on the remote, or a new branch: the changes that were not pushed are not back."
 }
 
-// lostNote is the first message after a lost machine.
+// lostNote is the first message after a lost machine. EventStore reads its
+// start, so that the title and the current step of the Agent session do not
+// show it as a message of a person (runTask).
 func lostNote(r *dispatcherapi.Restore, back string) string {
 	how := map[string]string{dispatcherapi.EndPreempted: "was preempted (the cloud took it back)",
 		dispatcherapi.EndMachineStopped: "stopped", dispatcherapi.MachineLost: "was lost with no notice"}[r.Reason]

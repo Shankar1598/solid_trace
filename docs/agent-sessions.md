@@ -145,7 +145,7 @@ The title of an Agent session is the one that Claude Code shows for it:
 
 1. The last name that a person gave it with `/rename`. A later `/rename` replaces an earlier one.
 2. Else the last title that Claude Code made for it. Claude Code writes a new title as the Agent session goes on, so the title can change.
-3. Else the start of its first person message, on one line. For the Agent session of a Run, this is the start of the task, with no note of the factory's commands. A slash command shows as the command and its arguments, and a shell command as `!` and the command.
+3. Else the start of its first person message, on one line. For the Agent session of a Run, this is the start of the task, with no note that the factory adds. A slash command shows as the command and its arguments, and a shell command as `!` and the command.
 4. Else the Agent session has no title, and the pages show the start of its id, in grey.
 
 Only the main transcript gives the title: a subagent's title lines do not change it. A long title is cut with "…" in the list; hold the pointer on it to read all of it. On a phone, the title is the main text of the row, with the person or the Run, the start and the repository below it.
@@ -196,7 +196,7 @@ An agent can do the same over MCP: `query_logs` on the Agent Project runs a Quer
 
 An agent reads the Agent sessions with two MCP tools ([MCP](mcp.md)): `list_agent_sessions` lists them, each with its title and its current step, with the filters of the Agent sessions page, and `get_agent_session` reads one Agent session's header and its timeline in pages, or searches it. A token with `mcp:read` can call both. `list_agent_sessions` gives at most 50 Agent sessions, or the `limit` that the agent sets, at most 200, with the totals of all of them. Its `sort` (`last`, `start`, `tokens` or `cost`) and `direction` (`desc` or `asc`) sort them as the page's headings do, before the limit: `sort: cost` gives the most expensive Agent sessions first. When it says `more`, the agent narrows the range or filters by person or repository.
 
-The current step (`current_step`) tells what an Agent session works on now, so the agent does not have to read the transcript. It has the last person message, the last agent text, the last tool call with its description, and the kind of the last line with a timestamp. The kind `system/stop_hook_summary`, `system/turn_duration` or `system/away_summary` means that the turn ended. They come from the main transcript only, after the Redaction patterns, and each text is one line of at most 200 characters.
+The current step (`current_step`) tells what an Agent session works on now, so the agent does not have to read the transcript. It has the last person message, the last agent text, the last tool call with its description, and the kind of the last line with a timestamp. The kind `system/stop_hook_summary`, `system/turn_duration` or `system/away_summary` means that the turn ended. The kind `user/interruption` means that a person stopped the turn, and `user/command_output` is the output of a local command, such as a slash command. An interruption or an output that SolidTrace parsed before it kept these kinds has the kind `user` or `user/text`. They come from the main transcript only, after the Redaction patterns, and each text is one line of at most 200 characters.
 
 ## Resume an Agent session on another machine
 
