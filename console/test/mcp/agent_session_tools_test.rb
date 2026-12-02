@@ -217,6 +217,12 @@ class McpAgentSessionToolsTest < ActiveSupport::TestCase
     assert_nil older["next_cursor"]
   end
 
+  test "get_agent_session tells the caller to give order newest again with the cursor" do
+    description = listed_tools(user: @member).find { |tool| tool[:name] == "get_agent_session" }[:description]
+
+    assert_match(/give order newest with it again/, description)
+  end
+
   test "get_agent_session sends no order when it is left out" do
     stub_session
 
@@ -229,7 +235,7 @@ class McpAgentSessionToolsTest < ActiveSupport::TestCase
     stub_session
 
     assert call_tool(:get_agent_session, user: @member, agent_session: CART, order: "sideways").error?
-    assert_match "oldest order only", call_tool(:get_agent_session, user: @member, agent_session: CART, step: "p9", order: "newest").text
+    assert_match "no order newest", call_tool(:get_agent_session, user: @member, agent_session: CART, step: "p9", order: "newest").text
     assert_not_requested :post, %r{/agent-sessions}
   end
 
@@ -243,10 +249,13 @@ class McpAgentSessionToolsTest < ActiveSupport::TestCase
     got = call_tool(:get_agent_session, user: @member, agent_session: CART, step: "p9")
     assert_not got.error?
     assert_equal [ [ "Done.", "p9" ] ], got.json["steps"].map { |s| s.values_at("text", "place") }
+    oldest = call_tool(:get_agent_session, user: @member, agent_session: CART, step: "p9", order: "oldest")
+    assert_equal got.json["steps"], oldest.json["steps"]
+    assert_requested(:post, "#{EventStore.base_url}/api/#{@agent.id}/agent-sessions/#{CART}", body: hash_including("order" => "oldest"))
 
     assert_match "no step at the place p8", call_tool(:get_agent_session, user: @member, agent_session: CART, step: "p8").text
-    assert_match "no cursor and no search", call_tool(:get_agent_session, user: @member, agent_session: CART, step: "p9", cursor: "c2").text
-    assert_match "no cursor and no search", call_tool(:get_agent_session, user: @member, agent_session: CART, step: "p9", search: "cart").text
+    assert_match "no cursor, no search", call_tool(:get_agent_session, user: @member, agent_session: CART, step: "p9", cursor: "c2").text
+    assert_match "no cursor, no search", call_tool(:get_agent_session, user: @member, agent_session: CART, step: "p9", search: "cart").text
   end
 
   test "get_agent_session says when the Agent Project has no such Agent session" do

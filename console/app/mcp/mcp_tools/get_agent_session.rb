@@ -22,8 +22,8 @@ module McpTools
       the person's name when known), text (a tool call's input JSON), tool_name, tool_use_id, subagent_id, model,
       effort (of a reply, as high; left out when it has none), tokens, cost_usd, cut (true when the text was cut
       to fit), and place (step reads the page from that step). next_cursor reads the page after it, null after the last.
-      With order newest, the newest step is first, the first page is the end of the timeline, and next_cursor reads
-      the older page (give order newest with it again). With search, steps holds only the steps whose text has it,
+      With order newest, the newest step is first, and the first page is the end of the timeline. next_cursor then
+      reads the older page: give order newest with it again. With search, steps holds only the steps whose text has it,
       with any case, from all the transcripts when no path is given. resume_warning says when the record is cut or
       partial, so a resume can fail.
     TEXT
@@ -43,10 +43,9 @@ module McpTools
       id = arguments[:agent_session].to_s
       raise ToolError, "#{id} is not an Agent session id. list_agent_sessions lists them." unless SESSION_ID.match?(id)
 
-      if arguments[:step].present? && (arguments[:cursor].present? || arguments[:search].present?)
-        raise ToolError, "Give step with no cursor and no search."
+      if arguments[:step].present? && (arguments[:cursor].present? || arguments[:search].present? || arguments[:order] == "newest")
+        raise ToolError, "Give step with no cursor, no search and no order newest."
       end
-      raise ToolError, "Give step with the oldest order only." if arguments[:step].present? && arguments[:order] == "newest"
 
       agent_project
       view = AgentSessionView.new(organization: organization, id: id, path: arguments[:path], cursor: arguments[:cursor],
