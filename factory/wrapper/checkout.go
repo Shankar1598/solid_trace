@@ -219,9 +219,9 @@ func (e *execution) writeGitConfig(secrets string) error {
 	return e.runUser.give(path)
 }
 
-// sshBases are the bases of the forge's git URLs over ssh: the scp form and
-// the ssh form, on the forge's host and on its SSH-only host (Bitbucket has
-// ssh.bitbucket.org, with the same repositories).
+// sshBases are the bases of the forge's git URLs over ssh, in the scp form
+// and the ssh form. They are for the host and for its SSH-only host:
+// Bitbucket, the one Forge, has ssh.bitbucket.org with the same repositories.
 func sshBases(host string) []string {
 	return []string{"git@" + host + ":", "ssh://git@" + host + "/",
 		"git@ssh." + host + ":", "ssh://git@ssh." + host + "/"}

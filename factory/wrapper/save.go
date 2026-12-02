@@ -586,8 +586,8 @@ func (e *execution) submoduleURL(raw, parent string) (string, error) {
 	}
 	u := raw
 	host, _, _ := strings.Cut(e.task.Repository, "/")
-	for _, ssh := range sshBases(host) {
-		if rest, ok := strings.CutPrefix(u, ssh); ok {
+	for _, base := range sshBases(host) {
+		if rest, ok := strings.CutPrefix(u, base); ok {
 			u = gitURL + "/" + rest
 		}
 	}

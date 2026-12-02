@@ -203,12 +203,12 @@ git_settings() {
   git config --system --unset-all credential.helper || true
   for host in github.com bitbucket.org; do
     git config --system --unset-all "url.https://$host/.insteadOf" || true
-    # ssh.<host> is the forge's SSH-only host, with the same repositories.
-    for ssh in "$host" "ssh.$host"; do
-      git config --system --add "url.https://$host/.insteadOf" "git@$ssh:"
-      git config --system --add "url.https://$host/.insteadOf" "ssh://git@$ssh/"
-    done
+    git config --system --add "url.https://$host/.insteadOf" "git@$host:"
+    git config --system --add "url.https://$host/.insteadOf" "ssh://git@$host/"
   done
+  # Bitbucket's SSH-only host has the same repositories.
+  git config --system --add "url.https://bitbucket.org/.insteadOf" "git@ssh.bitbucket.org:"
+  git config --system --add "url.https://bitbucket.org/.insteadOf" "ssh://git@ssh.bitbucket.org/"
 }
 
 # Tools read HTTPS_PROXY. NO_PROXY has the Dispatcher's host (its private listener,
