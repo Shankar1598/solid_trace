@@ -447,11 +447,13 @@ type Restore struct {
 const TakeOverEnded = "take-over ended"
 
 // TaskRequest is the body of the wrapper's task call: the machine that
-// the Execution runs on, and the command that attaches a person to a
-// take-over there.
+// the Execution runs on, the command that attaches a person to a
+// take-over there, and the wrapper's version. A wrapper from before the
+// hand-back sends no version, and does not know the hand-back command.
 type TaskRequest struct {
-	VM     string `json:"vm,omitempty"`
-	Attach string `json:"attach,omitempty"`
+	VM      string `json:"vm,omitempty"`
+	Attach  string `json:"attach,omitempty"`
+	Version string `json:"version,omitempty"`
 }
 
 // EndAnswer is the Dispatcher's answer to an end call. TakeOver is the id
@@ -516,6 +518,11 @@ const (
 	// stopped, and the Execution continues; with none, the Execution ends
 	// with the reason EndInterrupted.
 	CommandInterrupt = "interrupt"
+	// CommandHandBack: the person who took the Run over handed it back.
+	// End the take-over Execution with the reason EndHandedBack. The Run
+	// keeps the hand-back's message, and a headless Execution continues
+	// the Agent session.
+	CommandHandBack = "hand_back"
 )
 
 // Command is one command to the wrapper of an Execution.
@@ -712,6 +719,9 @@ const (
 	// EndInterrupted: a person interrupted the agent with no message. The
 	// Run waits on a person.
 	EndInterrupted = "interrupted"
+	// EndHandedBack: the person handed the taken-over Run back. The Run
+	// is queued with the hand-back's message.
+	EndHandedBack = "handed back"
 	// EndUsageLimit: the harness's result reported the usage limit of the
 	// Execution's account. The end call has the reset time when the
 	// harness gave one. The account is not free until then, and the Run
@@ -814,6 +824,13 @@ type StartRun struct {
 	// Execution is in the interactive form, and the agent works on the
 	// prompt in a terminal that the person attaches to.
 	Interactive bool `json:"interactive,omitempty"`
+}
+
+// HandBack is the body of a hand-back of a taken-over Run. Text is an
+// optional message to the agent. With none, the Dispatcher keeps a
+// default message that tells the agent to continue the task.
+type HandBack struct {
+	Text string `json:"text,omitempty"`
 }
 
 // FactorySettings are a Project's Factory settings, as the Dispatcher
@@ -1405,6 +1422,15 @@ func (c *Client) Stop(ctx context.Context, id string) (Run, error) {
 func (c *Client) TakeOver(ctx context.Context, id string) (Run, error) {
 	var run Run
 	err := c.call(ctx, http.MethodPost, "/runs/"+url.PathEscape(id)+"/take-over", nil, &run)
+	return run, err
+}
+
+// HandBack hands a taken-over Run back, with the message text or none:
+// the take-over ends, and a headless Execution continues the Agent
+// session with the message.
+func (c *Client) HandBack(ctx context.Context, id, text string) (Run, error) {
+	var run Run
+	err := c.call(ctx, http.MethodPost, "/runs/"+url.PathEscape(id)+"/hand-back", HandBack{Text: text}, &run)
 	return run, err
 }
 

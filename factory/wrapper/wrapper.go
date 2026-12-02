@@ -40,6 +40,7 @@ import (
 
 	"github.com/solidtrace/cli/agentsocket"
 	"github.com/solidtrace/cli/dispatcherapi"
+	"github.com/solidtrace/cli/version"
 	"github.com/solidtrace/factory/internal/killboundary"
 )
 
@@ -147,7 +148,8 @@ func execute(ctx context.Context, cfg *config, boundary killBoundary, runUser ru
 	if kept != nil {
 		tries = endTries
 	}
-	task, err := c.task(ctx, dispatcherapi.TaskRequest{VM: cfg.vm, Attach: cfg.attachCommand(runUser.name)}, tries)
+	task, err := c.task(ctx, dispatcherapi.TaskRequest{VM: cfg.vm, Attach: cfg.attachCommand(runUser.name),
+		Version: version.Version}, tries)
 	if err != nil {
 		fmt.Fprintln(stderr, "wrapper:", err)
 		boundary.Remove(emptyWait)

@@ -457,6 +457,11 @@ var migrations = []string{
 	);
 	CREATE INDEX memory_versions_by_run ON memory_versions (writer_run, written_at);
 	CREATE INDEX memory_versions_by_person ON memory_versions (project_id, writer_user_id, written_at);`,
+
+	// wrapper_version is the version that the Execution's wrapper gave
+	// in its task call ('' is a wrapper from before the hand-back, which
+	// does not know the hand-back command).
+	`ALTER TABLE executions ADD COLUMN wrapper_version TEXT NOT NULL DEFAULT '';`,
 }
 
 // store is the Dispatcher's SQLite database.

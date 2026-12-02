@@ -185,13 +185,15 @@ type startedRun struct {
 	restore *dispatcherapi.Restore
 }
 
-// setPlace keeps the machine of an Execution that has not ended, and the
-// command that attaches a person to a take-over there, as the wrapper's
-// task call gives them. An empty value changes nothing.
+// setPlace keeps the machine of an Execution that has not ended, the
+// command that attaches a person to a take-over there, and the wrapper's
+// version, as the wrapper's task call gives them. An empty value changes
+// nothing.
 func (s *store) setPlace(id string, place dispatcherapi.TaskRequest) error {
 	_, err := s.db.Exec(`UPDATE executions SET vm = CASE WHEN ? != '' THEN ? ELSE vm END,
-		attach = CASE WHEN ? != '' THEN ? ELSE attach END WHERE id = ? AND state != ?`,
-		place.VM, place.VM, place.Attach, place.Attach, id, dispatcherapi.ExecutionEnded)
+		attach = CASE WHEN ? != '' THEN ? ELSE attach END,
+		wrapper_version = CASE WHEN ? != '' THEN ? ELSE wrapper_version END WHERE id = ? AND state != ?`,
+		place.VM, place.VM, place.Attach, place.Attach, place.Version, place.Version, id, dispatcherapi.ExecutionEnded)
 	return err
 }
 
@@ -390,10 +392,16 @@ func (s *store) endExecution(id string, end dispatcherapi.ExecutionEnd, at time.
 	// does not start again by itself: the Run waits on the person (V8).
 	lost := lostReason(end.Reason)
 	inARow := 0
+	// A hand-back queues the Run with its message however the take-over
+	// ends, but at a stop.
+	handed := false
 	switch {
 	case form == dispatcherapi.FormInteractive:
 		from = dispatcherapi.StateTakenOver
 		runState, reason, question, summary = takeOverOutcome(last, end)
+		if handed, err = handedBack(tx, id); err != nil {
+			return err
+		}
 		if lost != "" {
 			runState, reason, question = dispatcherapi.StateWaitingOnPerson, reasonTakeOverEnded+lost, ""
 		}
@@ -416,16 +424,19 @@ func (s *store) endExecution(id string, end dispatcherapi.ExecutionEnd, at time.
 	}
 	// Messages do not queue a Run whose machine went: a restart delivers
 	// them, and neither a take-over nor a Run that lost too many machines
-	// starts again by itself.
+	// starts again by itself. A handed-back take-over does.
 	again := false
-	if lost == "" {
+	if lost == "" || handed {
 		if again, err = continueForMessages(tx, runID, id, from, runState, returned, at); err != nil {
 			return err
 		}
 	}
 	if again {
 		runState, reason, question, summary = dispatcherapi.StateQueued, reasonSentAgain, "", ""
-		if form == dispatcherapi.FormInteractive {
+		switch {
+		case handed:
+			reason = reasonHandedBack
+		case form == dispatcherapi.FormInteractive:
 			reason = reasonMessagesAfterTakeOver
 		}
 	}
@@ -649,15 +660,25 @@ func (s *store) endWithNoCall(id, reason string, exitCode *int, lost string, at 
 		// take-over queued, when its take-over Execution did not start:
 		// then no agent ran and no person attached, so the messages that
 		// the Run kept while queued start a new Execution, as after the
-		// end of a take-over.
+		// end of a take-over. A hand-back queues the Run with its
+		// message, as the end call does: the save holds the Execution's
+		// id, so the next Execution restores it.
 		runState, runReason := dispatcherapi.StateWaitingOnPerson, reasonTakeOverEnded+reason
-		if !started {
-			again, err := continueForMessages(tx, runID, id, dispatcherapi.StateQueued, runState, returned, at)
+		handed, err := handedBack(tx, id)
+		if err != nil {
+			return false, err
+		}
+		if handed || !started {
+			from, queuedReason := dispatcherapi.StateQueued, reasonMessagesAfterTakeOver
+			if handed {
+				from, queuedReason = dispatcherapi.StateTakenOver, reasonHandedBack
+			}
+			again, err := continueForMessages(tx, runID, id, from, runState, returned, at)
 			if err != nil {
 				return false, err
 			}
 			if again {
-				runState, runReason = dispatcherapi.StateQueued, reasonMessagesAfterTakeOver
+				runState, runReason = dispatcherapi.StateQueued, queuedReason
 			}
 		}
 		if _, err := tx.Exec(`UPDATE runs SET state = ?, reason = ?, question = '', summary = '', take_over_by_id = '',

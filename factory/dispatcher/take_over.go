@@ -173,9 +173,12 @@ func (s *store) takeOver(organizationID, runID string, by actor, newID string, a
 	if err != nil {
 		return false, err
 	}
+	// The same wrapper starts the take-over Execution: until its task
+	// call, it has the headless Execution's wrapper version.
 	if _, err := tx.Exec(`INSERT INTO executions (id, run_id, state, dispatched_at, account, workload, factory_file,
-		vm, attach, form, taken_over_by_id, taken_over_by_name, after_execution)
-		SELECT ?, run_id, ?, ?, account, workload, factory_file, vm, attach, ?, ?, ?, id FROM executions WHERE id = ?`,
+		vm, attach, wrapper_version, form, taken_over_by_id, taken_over_by_name, after_execution)
+		SELECT ?, run_id, ?, ?, account, workload, factory_file, vm, attach, wrapper_version, ?, ?, ?, id FROM executions
+		WHERE id = ?`,
 		newID, dispatcherapi.ExecutionDispatched, at.UnixMicro(), dispatcherapi.FormInteractive, by.id, by.name,
 		headless); err != nil {
 		return false, err
