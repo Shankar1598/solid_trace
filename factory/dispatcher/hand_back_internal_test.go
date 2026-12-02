@@ -397,3 +397,38 @@ func TestAnIdleCallAfterAHandBackKeepsOnlyThePersonsMessage(t *testing.T) {
 		t.Errorf("the hand-back commands %+v, want only Ana's", got)
 	}
 }
+
+// The idle call gives its hand-back command to the commands call that
+// already waits: the command does not wait for the end of that call.
+func TestTheIdleCallWakesTheCommandsCallThatWaits(t *testing.T) {
+	w := newAdminWorld(t)
+	handBackPeople(w)
+	takenOverRun(t, w, "0.28.0")
+	e, err := w.d.store.execution("t-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	polled := httptest.NewRecorder()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		w.d.commands(polled, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"after":0}`)), e)
+	}()
+	// The commands call must read that there is no command, and wait.
+	time.Sleep(200 * time.Millisecond)
+
+	idle := httptest.NewRecorder()
+	w.d.takeOverIdle(idle, httptest.NewRequest(http.MethodPost, "/", nil), e)
+
+	if idle.Code != http.StatusNoContent {
+		t.Fatalf("the idle call: %d %s", idle.Code, idle.Body)
+	}
+	select {
+	case <-done:
+	case <-time.After(pollWait / 2):
+		t.Fatalf("the commands call still waits %s after the idle call", pollWait/2)
+	}
+	if !strings.Contains(polled.Body.String(), `"kind":"hand_back","idle_limit":true`) {
+		t.Errorf("the commands call gave %s, want the hand-back of the idle limit", polled.Body)
+	}
+}
