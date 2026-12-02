@@ -3,13 +3,13 @@
 # What each agent of an Organization works on now, as a member sees it on
 # the Fleet page: a row for each Active Run, and a row for each Agent
 # session of no Active Run with activity in the last 24 hours. A Run's row
-# has the current step of its Agent session with the latest activity. The
-# Runs that wait on a person come first, then the latest activity first.
-# While the Factory is off, no Run is read, so the Agent sessions of Runs
-# have rows of their own.
+# has the current step and the Agent tasks of its Agent session with the
+# latest activity. The Runs that wait on a person come first, then the
+# latest activity first. While the Factory is off, no Run is read, so the
+# Agent sessions of Runs have rows of their own.
 #
-# The question and the current step of a row are text of an agent or a
-# person: data, for a page to show as plain text.
+# The question, the current step and the Agent tasks of a row are text of an
+# agent or a person: data, for a page to show as plain text.
 class FleetView
   include EventStoreView
 
@@ -64,7 +64,7 @@ class FleetView
       session = sessions[run["id"]]&.max_by { |s| Time.iso8601(s["last"]) }
       {
         kind: "run", id: run["id"], title: run["title"].to_s, person: nil, run: { id: run["id"], project: run["project"].presence },
-        repository: run["repository"], folder: run["folder"], current_step: session&.dig("current_step"),
+        repository: run["repository"], folder: run["folder"], current_step: session&.dig("current_step"), task_list: session&.dig("task_list"),
         last: [ run["time"], session&.dig("last") ].compact.max_by { |time| Time.iso8601(time) },
         state: run["state"], reason: run["reason"], question: run["question"],
       }
@@ -75,7 +75,7 @@ class FleetView
     active = active_runs.to_set { |run| run["id"] }
     own = Array(answer&.dig(:sessions)).reject { |session| active.include?(session["run_id"]) }
     AgentSessionsView.named_rows(own).map do |session|
-      { kind: "agent_session", **session.slice("id", "title", "person", "run", "repository", "folder", "current_step", "last").symbolize_keys }
+      { kind: "agent_session", **session.slice("id", "title", "person", "run", "repository", "folder", "current_step", "task_list", "last").symbolize_keys }
     end
   end
 

@@ -1,7 +1,7 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { lineKindText, type FleetRow } from '@/lib/fleet'
+import { lineKindText, type FleetRow, type TaskList } from '@/lib/fleet'
 import { FleetTable } from './FleetTable'
 
 const SESSION = '0b6c2f1e-6a51-4c8e-9a3d-0f6d1c2b3a41'
@@ -78,6 +78,20 @@ describe('the Fleet table', () => {
     expect(text({ agent_text: 'x', person_message: '<script>1</script>' })).toContain('&lt;script&gt;1&lt;/script&gt;')
     expect(html({ ...run, question: '<script>1</script>' })).toContain('&lt;script&gt;1&lt;/script&gt;')
     expect(text({ agent_text: 'https://evil.example' })).not.toContain('href="https://evil.example')
+  })
+
+  it('shows the Agent tasks as text in each group, beside the current step, and only in a row that has them', () => {
+    const task_list: TaskList = {
+      queued: 1, in_progress: 1, done: 1, dropped: 0, current: [{ title: '<b>Parse</b> https://evil.example', started_at: '2026-12-02T11:48:00Z' }], changed_at: '2026-12-02T11:55:00Z',
+    }
+    const step = { agent_text: 'I read the price rules.', last_line_kind: 'assistant/text' }
+    const pages = { needs_you: html({ ...run, task_list }), working: html({ ...session, current_step: step, task_list }), quiet: html({ ...session, ...old, current_step: step, task_list }) }
+    for (const [group, page] of Object.entries(pages)) {
+      for (const text of ['Agent&#x27;s list: 1 of 3 done', '&lt;b&gt;Parse&lt;/b&gt; https://evil.example', 'for 12 minutes']) expect(groupHtml(page, group)).toContain(text)
+      expect(page).not.toContain('href="https://evil.example')
+    }
+    for (const group of ['working', 'quiet'] as const) expect(groupHtml(pages[group], group)).toContain('I read the price rules.')
+    expect(html({ ...session, current_step: step })).not.toContain('task-list')
   })
 
   it('names the Run of an Agent session with no link while the Factory is off', () => {

@@ -12,6 +12,10 @@ class FleetControllerTest < ActionDispatch::IntegrationTest
   include IntegrationTestHelper
 
   STEP = { "agent_text" => "Reading <b>the cart</b>", "last_line_kind" => "assistant/text" }.freeze
+  TASK_LIST = {
+    "queued" => 1, "in_progress" => 1, "done" => 0, "dropped" => 0, "changed_at" => "2026-10-03T09:00:00Z", "last_done" => [],
+    "current" => [ { "title" => "Fix <b>the cart</b>", "started_at" => "2026-10-03T09:00:00Z" } ],
+  }.freeze
 
   DAY = { "from" => "2026-10-02T12:00:00.000Z", "to" => "2026-10-03T12:00:00.000Z" }.freeze
 
@@ -38,10 +42,11 @@ class FleetControllerTest < ActionDispatch::IntegrationTest
     }
   end
 
-  def session_row(title, last: "2026-10-03T09:00:00Z", run_id: "", step: STEP)
+  def session_row(title, last: "2026-10-03T09:00:00Z", run_id: "", step: STEP, task_list: nil)
     {
       id: SecureRandom.uuid, title: title, first: "2026-10-03T08:00:00Z", last: last, user_id: run_id.empty? ? @member.id : 0,
       repository: "github.com/acme/shop", folder: "", run_id: run_id, project: run_id.empty? ? "" : "shop", current_step: step,
+      task_list: task_list,
     }.compact
   end
 
@@ -105,6 +110,19 @@ class FleetControllerTest < ActionDispatch::IntegrationTest
     assert_equal [ "Run r1", "Run queued", "of a Run that ended" ], titles(view)
     assert_equal [ STEP, "2026-10-03T11:30:00Z" ], view["rows"].first.values_at("current_step", "last")
     assert_equal({ "id" => "r0", "project" => "shop" }, view["rows"].last["run"])
+  end
+
+  test "a row has the Agent tasks of its Agent session, and a Run's row those of the Agent session that gives its step" do
+    project = turn_on
+    stub_runs(project, run_row("r1"), run_row("r2"))
+    stub_sessions(project, session_row("with a list", last: "2026-10-03T11:50:00Z", task_list: TASK_LIST), session_row("with none", last: "2026-10-03T11:40:00Z"),
+      session_row("first", run_id: "r1", last: "2026-10-03T11:20:00Z", task_list: TASK_LIST.merge("queued" => 9)),
+      session_row("second", run_id: "r1", last: "2026-10-03T11:30:00Z", task_list: TASK_LIST),
+      session_row("first", run_id: "r2", last: "2026-10-03T11:00:00Z", task_list: TASK_LIST), session_row("second", run_id: "r2", last: "2026-10-03T11:10:00Z"))
+    sign_in_as(@member)
+
+    assert_equal [ [ "with a list", TASK_LIST ], [ "with none", nil ], [ "Run r1", TASK_LIST ], [ "Run r2", nil ] ],
+      page["rows"].map { |row| row.values_at("title", "task_list") }
   end
 
   test "an Active Run with no Agent session in the last day has the step of its older one" do
