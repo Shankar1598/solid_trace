@@ -1,0 +1,146 @@
+import { test, expect } from '@playwright/test'
+import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { resolve } from 'node:path'
+import { shortSession, type FixtureSession } from '../support/agentTranscripts'
+import { ADMIN, ORG } from '../support/data'
+import { watchErrors } from '../support/screens'
+
+// The PR states: the State column of the Review records list, the State
+// line of the Review record page, and the forge tokens on Settings → Agent
+// sessions. The flow uploads three Agent sessions with a Review record each,
+// as the capture does, and puts in the PR states that PullRequestStatesJob
+// keeps. The PRs are on a host that no forge adapter knows, so no run of the
+// job calls a forge.
+
+const RUN = Date.now().toString(36)
+const ENTRY = 'flows.example/flowteam/*'
+const REPOSITORY = `flows.example/flowteam/pr-states-${RUN}`
+const TOKEN_NAME = `e2e pr states ${RUN}`
+const INGEST_URL = process.env.E2E_INGEST_URL ?? 'http://localhost:4000'
+const PR = (n: number) => `https://github.example/flowteam/pr-states-${RUN}/pull/${n}`
+const MERGED_PR = PR(1)
+const OPEN_PR = PR(2)
+const NO_STATE_PR = PR(3)
+const MERGE = '0123456789abcdef0123456789abcdef01234567'
+const ERROR = 'read PR 2: GitHub answered 404 (the PR is not there, or the token cannot read its repository)'
+const consoleDir = resolve(__dirname, '../..')
+
+const rails = (code: string) => execFileSync('mise', ['exec', '--', 'bin/rails', 'runner', code], {
+  cwd: consoleDir, stdio: 'pipe', timeout: 120_000,
+}).toString().trim()
+
+const usage = { input: 10, output: 20, cacheRead: 0, cacheWrite: 0 }
+const sessions = [MERGED_PR, OPEN_PR, NO_STATE_PR].map(pr => ({ pr, session: shortSession('/work/shop', `Open the PR ${pr}`, usage) }))
+let token = ''
+
+const findProject = `Organization.find_by!(slug: ${JSON.stringify(ORG)}).agent_project`
+
+test.beforeAll(() => {
+  token = rails(`
+    org = Organization.find_by!(slug: ${JSON.stringify(ORG)})
+    admin = User.find_by!(email: ${JSON.stringify(ADMIN.email)})
+    project = org.agent_project
+    result = if project
+      AgentSessionsSettings.save(project: project, user: admin, entries: project.captured_repositories | [${JSON.stringify(ENTRY)}], confirmed: true)
+    else
+      AgentSessionsSettings.turn_on(organization: org, user: admin, entries: [${JSON.stringify(ENTRY)}], confirmed: true)
+    end
+    raise result.errors.inspect unless result.done?
+    project = result.project
+    project.pull_request_states.create!(url: PullRequestState.url_key(${JSON.stringify(MERGED_PR)}), state: "merged", base: "main",
+      merge_commit: ${JSON.stringify(MERGE)}, closed_at: Time.utc(2026, 11, 30, 10), checked_at: Time.current)
+    project.pull_request_states.create!(url: PullRequestState.url_key(${JSON.stringify(OPEN_PR)}), state: "open", base: "main",
+      checked_at: Time.utc(2026, 12, 1, 9), error: ${JSON.stringify(ERROR)})
+    print ApiToken.issue!(user: admin, name: ${JSON.stringify(TOKEN_NAME)}, scopes: ["sessions:write"], organization_id: org.id).last
+  `)
+})
+
+test.afterAll(() => {
+  rails(`
+    ApiToken.where(name: ${JSON.stringify(TOKEN_NAME)}).delete_all
+    project = ${findProject}
+    project.pull_request_states.where("url LIKE ?", "%pr-states-${RUN}%").delete_all
+    project.update!(bitbucket_token: nil, bitbucket_email: nil, github_token: nil)
+  `)
+})
+
+async function ingest(session: FixtureSession, query: Record<string, string>, body: string) {
+  const answer = await fetch(`${INGEST_URL}/api/agent/v1/agent-sessions/${session.id}/files?${new URLSearchParams(query)}`, {
+    method: 'POST', headers: { Authorization: `Bearer ${token}` }, body,
+  })
+  expect(answer.status, await answer.text()).toBeLessThan(300)
+}
+
+const fileQuery = (path: string) => ({ path, version: '1', offset: '0', harness: 'claude-code', repository: REPOSITORY })
+
+/** Uploads the session's transcript, and the record as the file that solidtrace review final writes. */
+async function uploadWithRecord(session: FixtureSession, pr: string) {
+  const [transcript, lines] = Object.entries(session.files)[0]
+  await ingest(session, fileQuery(transcript), lines)
+  const record = JSON.stringify({
+    version: 2, sessions: [{ id: session.id, title: `PR states ${RUN}` }], pr, round: 1,
+    story: { started_from: 'The person asked for a cart page.', changes: [], reviews: [], after_review: [], sessions: [] },
+    reviews: [], findings: [], confirmations: [],
+  })
+  const path = `${session.id}/solidtrace/review-records/round-1-${createHash('sha256').update(pr).digest('hex').slice(0, 12)}.json`
+  await ingest(session, { ...fileQuery(path), content_hash: createHash('sha256').update(record).digest('hex') }, record)
+}
+
+test('the Review records pages show the PR state, and an Admin saves the forge tokens', async ({ page }) => {
+  test.setTimeout(120_000)
+  const errors = watchErrors(page)
+  for (const { pr, session } of sessions) await uploadWithRecord(session, pr)
+
+  // The list: a State column, empty for a PR with no state.
+  const row = (pr: string) => page.locator(`[data-review-record="${pr}"]`)
+  await expect(async () => {
+    await page.goto(`/${ORG}/review_records`)
+    await expect(row(NO_STATE_PR)).toBeVisible({ timeout: 1_000 })
+  }).toPass({ timeout: 30_000 })
+  await expect(page.getByRole('columnheader', { name: 'State' })).toBeVisible()
+  await expect(row(MERGED_PR).locator('[data-cell="state"]')).toHaveText('Merged')
+  await expect(row(OPEN_PR).locator('[data-cell="state"]')).toHaveText('Open')
+  await expect(row(NO_STATE_PR).locator('[data-cell="state"]')).toHaveText('')
+  await page.screenshot({ path: test.info().outputPath('list.png') })
+
+  // The record page: one State line, and the error of the last read.
+  await row(MERGED_PR).getByRole('link', { name: MERGED_PR }).click()
+  await expect(page.locator('[data-fact="pr-state"]')).toHaveText(/^Merged into main at .+ as 0123456789ab$/)
+  await page.goto(`/${ORG}/review_records/record?${new URLSearchParams({ key: OPEN_PR })}`)
+  await expect(page.locator('[data-fact="pr-state"]')).toContainText('Open (checked ')
+  await expect(page.locator('[data-fact="pr-state-error"]')).toHaveText(ERROR)
+  await page.screenshot({ path: test.info().outputPath('record.png') })
+  await page.goto(`/${ORG}/review_records/record?${new URLSearchParams({ key: NO_STATE_PR })}`)
+  await expect(page.locator('[data-section="review-record-header"]')).toBeVisible()
+  await expect(page.locator('[data-fact="pr-state"]')).toHaveCount(0)
+
+  // Settings → Agent sessions: the tokens are saved, and the page says only whether each is set.
+  await page.goto(`/${ORG}/settings/agent_sessions`)
+  const section = page.locator('[data-section="pr-states"]')
+  await expect(section.locator('[data-fact="pr-states-read"]')).toContainText(/Last good read: .+\. \d+ PRs? ha(s|ve) an error\./)
+  const github = section.locator('[data-forge="github"]')
+  const bitbucket = section.locator('[data-forge="bitbucket"]')
+  await expect(github.locator('[data-fact="token-status"]')).toHaveText('Not set. Console reads the PRs of public repositories only.')
+
+  await github.getByLabel('Token', { exact: true }).fill(`gh-flow-secret-${RUN}`)
+  await github.getByRole('button', { name: 'Save' }).click()
+  await expect(github.locator('[data-fact="token-status"]')).toHaveText('Set.')
+  await expect(github.getByLabel('New token')).toHaveValue('')
+
+  await bitbucket.getByLabel('Email (only for a person\'s API token)').fill('ada@flows.example')
+  await bitbucket.getByLabel('Token', { exact: true }).fill(`bb-flow-secret-${RUN}`)
+  await bitbucket.getByRole('button', { name: 'Save' }).click()
+  await expect(bitbucket.locator('[data-fact="token-status"]')).toHaveText('Set. With the email ada@flows.example (Basic auth).')
+  await page.screenshot({ path: test.info().outputPath('settings.png') })
+
+  await page.reload()
+  expect(await page.content()).not.toContain('flow-secret')
+  expect(rails(`p = ${findProject}; print [p.github_token, p.bitbucket_token, p.bitbucket_email].join(" ")`))
+    .toBe(`gh-flow-secret-${RUN} bb-flow-secret-${RUN} ada@flows.example`)
+
+  await bitbucket.getByRole('button', { name: 'Remove' }).click()
+  await expect(bitbucket.locator('[data-fact="token-status"]')).toHaveText('Not set. Console does not read the Bitbucket PRs.')
+  await expect(github.locator('[data-fact="token-status"]')).toHaveText('Set.')
+  expect(errors).toEqual([])
+})
