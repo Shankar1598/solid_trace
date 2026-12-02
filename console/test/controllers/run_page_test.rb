@@ -125,6 +125,7 @@ class RunPageTest < ActionDispatch::IntegrationTest
     assert_equal [ SESSION ], view["agent_sessions"].map { |s| s["id"] }
     assert_equal agent_session_path(org_slug: "acme", id: SESSION), view["agent_sessions"].first["path"]
     assert_equal({ "message" => "solidtrace message run_1 \"<your message>\"", "take_over" => "solidtrace take-over run_1",
+                   "hand_back" => "solidtrace hand-back run_1 \"<your message>\"",
                    "stop" => "solidtrace stop run_1" }, view["commands"])
     assert_requested report
   end
@@ -213,6 +214,25 @@ class RunPageTest < ActionDispatch::IntegrationTest
 
     assert_equal [ [ "message_accepted", "Cy" ], [ "stop", "Dee" ], [ "take_over", "Ana" ] ],
       interventions.map { |e| [ e["kind"], e.dig("actor", "name") ] }
+  end
+
+  # As in the closing totals: the take-over of an interactive start is how
+  # the Run starts. EventStore gives run.started_interactive as a JSON true.
+  test "the take-over of an interactive start is an event but not an intervention, and a later take-over is one" do
+    ana = { kind: "person", id: "7", name: "Ana" }
+    list = [
+      event(1, "2026-10-03T10:00:00Z", "created", "queued", actor: ana),
+      event(2, "2026-10-03T10:00:01Z", "take_over", "queued", actor: ana, "run.started_interactive" => true),
+      event(3, "2026-10-03T11:00:00Z", "take_over", "queued", actor: ana, "run.continued_from" => "waiting_on_person")
+    ]
+    stub_run(list)
+    sign_in_as(@member)
+
+    view = page
+
+    assert_equal [ [ "take_over", false ], [ "take_over", true ] ],
+      view["events"].last(2).map { |e| [ e["kind"], e["intervention"] ] }
+    assert_equal [ 3 ], view["interventions"].map { |e| e["seq"] }
   end
 
   # The Dispatcher's own switch of an account is not a person's intervention,

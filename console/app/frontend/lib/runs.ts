@@ -177,7 +177,7 @@ export function durationText(seconds: number): string {
   return `${s}s`
 }
 
-const KIND_TEXT: Record<string, string> = { take_over: 'Take-over', pr_opened: 'PR opened', pr_outcome: 'PR outcome' }
+const KIND_TEXT: Record<string, string> = { take_over: 'Take-over', hand_back: 'Hand-back', pr_opened: 'PR opened', pr_outcome: 'PR outcome' }
 
 /** A run event's kind in sentence case. */
 export function eventKindText(kind: string): string {

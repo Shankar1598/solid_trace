@@ -34,7 +34,7 @@ interface RunProps {
   report: RunReport | null
   agent_sessions: { id: string; path: string }[]
   take_over: RunTakeOver | null
-  commands: { message: string; take_over: string; stop: string }
+  commands: { message: string; take_over: string; hand_back: string; stop: string }
   list_path: string
   stop: { can: boolean; path: string; sent_state: string | null }
 }
@@ -344,7 +344,10 @@ function Events({ title, events, empty }: { title: string; events: RunEvent[]; e
 }
 
 function Commands({ commands }: { commands: RunProps['commands'] }) {
-  const rows: [string, string][] = [['Message the Run', commands.message], ['Take over the Run', commands.take_over], ['Stop the Run', commands.stop]]
+  const rows: [string, string][] = [
+    ['Message the Run', commands.message], ['Take over the Run', commands.take_over],
+    ['Hand the Run back', commands.hand_back], ['Stop the Run', commands.stop],
+  ]
   return (
     <Section title="CLI commands">
       <dl className="grid gap-x-6 gap-y-2 sm:grid-cols-[10rem_1fr]">

@@ -19,7 +19,8 @@ class RunView
   # The event kinds that are a person's (or a sender's) intervention, each
   # with its actor (story 90). An event that the Dispatcher itself makes, as
   # the switch to a free account, is not an intervention: the closing totals
-  # (totals.interventions) do not count it.
+  # (totals.interventions) do not count it. Nor is the take-over of an
+  # interactive start.
   INTERVENTIONS = %w[message_accepted interrupt stop take_over account_switched continue].freeze
   DISPATCHER = "dispatcher"
   # The states from which a stop applies (the Run model's transitions).
@@ -91,7 +92,7 @@ class RunView
       kind = a["event.kind"].to_s
       {
         seq: a["run.seq"]&.to_i, time: log["time"], kind: kind, state: a["run.state"], reason: a["run.reason"].presence,
-        actor: actor(a), intervention: INTERVENTIONS.include?(kind) && a["actor.kind"] != DISPATCHER, detail: detail(kind, a),
+        actor: actor(a), intervention: intervention?(kind, a), detail: detail(kind, a),
       }
     end
   end
@@ -183,6 +184,13 @@ class RunView
     DETAILS[kind] && attributes[DETAILS[kind]].presence
   end
 
+  # The take-over of an interactive start is how the Run starts, not an
+  # intervention, as in the closing totals. EventStore gives
+  # run.started_interactive as a JSON true.
+  def intervention?(kind, attributes)
+    INTERVENTIONS.include?(kind) && attributes["actor.kind"] != DISPATCHER && attributes["run.started_interactive"] != true
+  end
+
   def actor(attributes)
     { kind: attributes["actor.kind"].to_s, id: attributes["actor.id"].to_s, name: attributes["actor.name"].to_s }
   end
@@ -209,7 +217,8 @@ class RunView
   end
 
   def commands
-    { message: "solidtrace message #{id} \"<your message>\"", take_over: "solidtrace take-over #{id}", stop: "solidtrace stop #{id}" }
+    { message: "solidtrace message #{id} \"<your message>\"", take_over: "solidtrace take-over #{id}",
+      hand_back: "solidtrace hand-back #{id} \"<your message>\"", stop: "solidtrace stop #{id}" }
   end
 
   def report_h(paths)
