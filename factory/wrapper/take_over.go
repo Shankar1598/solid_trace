@@ -33,10 +33,9 @@ import (
 // no Stop hook (the hook never refuses during a take-over), the idle limit
 // counts from hc's status of the terminal (idleSince) and ends the
 // take-over as a hand-back (endIdle), and AskUserQuestion stays, because
-// a person is there. A report through the
-// agent's socket still works: the end of the interactive Agent session
-// ends the Execution, and the Dispatcher sets the Run's state from the
-// report.
+// a person is there. A report through the agent's socket still works: the
+// end of the interactive Agent session ends the Execution, and the
+// Dispatcher sets the Run's state from the report.
 
 // HarnessEnvCommand is the wrapper program's command that starts the
 // harness with the environment of a file: the hc terminal runs it, so
