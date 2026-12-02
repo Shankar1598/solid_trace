@@ -21,8 +21,11 @@ module McpTools
       in time order: each step has its time, role, from (kind person, agent, tool, not from a person or system, and
       the person's name when known), text (a tool call's input JSON), tool_name, tool_use_id, subagent_id, model,
       effort (of a reply, as high; left out when it has none), tokens, cost_usd, cut (true when the text was cut
-      to fit), and place (step reads the page from that step). next_cursor reads the page after it, null after the last. With search, steps holds only the steps whose text has it, with any case, from all the transcripts
-      when no path is given. resume_warning says when the record is cut or partial, so a resume can fail.
+      to fit), and place (step reads the page from that step). next_cursor reads the page after it, null after the last.
+      With order newest, the newest step is first, the first page is the end of the timeline, and next_cursor reads
+      the older page (give order newest with it again). With search, steps holds only the steps whose text has it,
+      with any case, from all the transcripts when no path is given. resume_warning says when the record is cut or
+      partial, so a resume can fail.
     TEXT
     read_only!
     takes_organization
@@ -31,6 +34,8 @@ module McpTools
     argument :cursor, { type: "string", description: "The next_cursor of the page before, to read the page after it." }
     argument :step, { type: "string", description: "The place of a step, to read the page from that step, the step first. " \
                                                    "A Console link to a message gives it as its step parameter." }
+    argument :order, { type: "string", enum: AgentSessionView::ORDERS,
+                       description: "oldest (the default), the oldest step first, or newest, the newest step first. newest goes with no step." }
     argument :search, { type: "string", maxLength: 1000, description: "Only the steps whose text has this text, with any case." }
     argument :limit, { type: "integer", minimum: 1, maximum: MOST, description: "The most steps on the page, #{DEFAULT_LIMIT} when left out." }
 
@@ -41,10 +46,11 @@ module McpTools
       if arguments[:step].present? && (arguments[:cursor].present? || arguments[:search].present?)
         raise ToolError, "Give step with no cursor and no search."
       end
+      raise ToolError, "Give step with the oldest order only." if arguments[:step].present? && arguments[:order] == "newest"
 
       agent_project
       view = AgentSessionView.new(organization: organization, id: id, path: arguments[:path], cursor: arguments[:cursor],
-        place: arguments[:step], search: arguments[:search], limit: arguments[:limit] || DEFAULT_LIMIT)
+        place: arguments[:step], search: arguments[:search], limit: arguments[:limit] || DEFAULT_LIMIT, order: arguments[:order])
       raise ToolError, not_found(id, view.path) unless view.found?
 
       require_event_store!(view)

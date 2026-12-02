@@ -206,6 +206,33 @@ class McpAgentSessionToolsTest < ActiveSupport::TestCase
     assert_requested found
   end
 
+  test "get_agent_session reads the newest step first, and the older page with the cursor" do
+    stub_page(with: { order: "newest", limit: 2 }, steps: [ "Done.", "cart.go" ], next_cursor: "c2")
+    stub_page(with: { order: "newest", limit: 2, cursor: "c2" }, steps: [ "Add a cart page" ], next_cursor: "")
+
+    last = call_tool(:get_agent_session, user: @member, agent_session: CART, order: "newest", limit: 2).json
+    older = call_tool(:get_agent_session, user: @member, agent_session: CART, order: "newest", limit: 2, cursor: last["next_cursor"]).json
+
+    assert_equal [ [ "Done.", "cart.go" ], [ "Add a cart page" ] ], [ last, older ].map { |page| page["steps"].pluck("text") }
+    assert_nil older["next_cursor"]
+  end
+
+  test "get_agent_session sends no order when it is left out" do
+    stub_session
+
+    assert_not call_tool(:get_agent_session, user: @member, agent_session: CART).error?
+
+    assert_requested(:post, "#{EventStore.base_url}/api/#{@agent.id}/agent-sessions/#{CART}") { |request| !JSON.parse(request.body).key?("order") }
+  end
+
+  test "get_agent_session refuses an order that is not one, and a step with the newest order" do
+    stub_session
+
+    assert call_tool(:get_agent_session, user: @member, agent_session: CART, order: "sideways").error?
+    assert_match "oldest order only", call_tool(:get_agent_session, user: @member, agent_session: CART, step: "p9", order: "newest").text
+    assert_not_requested :post, %r{/agent-sessions}
+  end
+
   test "get_agent_session reads the page from a step's place, and refuses a step that does not start it or comes with a cursor or a search" do
     stub_session
     stub_request(:post, "#{EventStore.base_url}/api/#{@agent.id}/agent-sessions/#{CART}").with(body: hash_including("from" => "p9"))
@@ -291,6 +318,13 @@ class McpAgentSessionToolsTest < ActiveSupport::TestCase
   def step(role, text, **more)
     { id: SecureRandom.uuid, time: "2026-10-02T11:00:00Z", path: "session.jsonl", version: 1, offset: 0, line: "user",
       role: role, text: text, tokens: nil, cost_usd: nil, cut: false }.merge(more)
+  end
+
+  def stub_page(with:, steps:, next_cursor:)
+    stub_request(:post, "#{EventStore.base_url}/api/#{@agent.id}/agent-sessions/#{CART}").with(body: with)
+      .to_return(status: 200, headers: { "Content-Type" => "application/json" },
+                 body: { agent_session: row(CART, user_id: @member.id, cost: 0.01), subagents: [],
+                         steps: steps.map { |text| step("assistant", text) }, next_cursor: next_cursor }.to_json)
   end
 
   def stub_session(body: {}, status: 200)
