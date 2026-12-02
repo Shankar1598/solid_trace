@@ -127,6 +127,23 @@ func TestATakeOverThatWorksForLongerThanTheIdleLimitDoesNotEnd(t *testing.T) {
 	idleEnd(t, env, ana, id, terminal, "30m0s")
 }
 
+// A turn that starts and ends between two reads of hc leaves the status
+// idle, with a new status_ms: the idle limit counts from that change.
+func TestATurnBetweenTwoReadsOfTheStatusMovesTheStartOfTheIdleTime(t *testing.T) {
+	env, ana := newEnv(t)
+	id, terminal := startInTerminal(t, env, ana)
+	setStatus(t, env, terminal, "idle")
+	env.Clock.Advance(20 * time.Minute)
+	time.Sleep(settle)
+	setStatus(t, env, terminal, "idle")
+	env.Clock.Advance(20 * time.Minute)
+	stillTakenOver(t, env, ana, id, terminal, "20 minutes after the turn")
+
+	env.Runner.Agent(takeTask, initLine(t), done("Continued."), reply, result, waitForEnd)
+	env.Clock.Advance(10 * time.Minute)
+	idleEnd(t, env, ana, id, terminal, "30m0s")
+}
+
 // With no status from hc, a new line of the transcript is the work: the
 // take-over is idle when its transcript has no new line for the idle
 // limit.
