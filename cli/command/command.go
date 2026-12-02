@@ -116,12 +116,18 @@ Usage:
       command and its folder, and does not start Claude Code. A download
       needs a sign-in with sessions:download. With an older sign-in, run
       solidtrace login again.
-  solidtrace start [--project PROJECT] [--branch BRANCH] [--dispatcher URL] PROMPT
+  solidtrace start [--project PROJECT] [--branch BRANCH] [--interactive] [--dispatcher URL]
+          PROMPT
       Start a Run: an agent works on PROMPT with the Factory settings of
       PROJECT. With no --project, the Project is the one whose Factory
       settings name the current git repository and a folder that holds
       the current folder (the deepest folder wins). It prints the Run's
-      id and its link in Console. The first Dispatcher verb needs
+      id and its link in Console. With --interactive, the Run starts in
+      a terminal that you attach to, with no headless agent first: the
+      agent works on PROMPT there. The command waits until the Run's
+      Execution runs, and prints the machine and the command that
+      attaches you. When you leave the Agent session, the Run ends as a
+      take-over does. The first Dispatcher verb needs
       --dispatcher with the Dispatcher's URL, which your operator gives;
       later verbs use the same URL.
   solidtrace stop [--dispatcher URL] RUN_ID

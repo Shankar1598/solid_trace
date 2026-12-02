@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"text/tabwriter"
+	"time"
 
 	"github.com/solidtrace/cli/dispatcherapi"
 )
@@ -21,12 +22,20 @@ import (
 // dispatcherFile keeps the Dispatcher URL that --dispatcher last gave.
 const dispatcherFile = "dispatcher.json"
 
-// start makes a queued Run with a Project and a prompt.
+// takeOverPoll is the time between two reads of a Run that an
+// interactive start waits on.
+const takeOverPoll = time.Second
+
+// start makes a queued Run with a Project and a prompt. With
+// --interactive, the Run starts in the person's take-over: the command
+// waits until its Execution runs, and prints the command that attaches
+// the person.
 func start(ctx context.Context, args []string, env Env) int {
 	flags := flag.NewFlagSet("start", flag.ContinueOnError)
 	flags.SetOutput(env.Stderr)
 	project := flags.String("project", "", "the Project whose Factory settings the Run uses")
 	branch := flags.String("branch", "", "the base branch of the Run (default: the Project's default base branch, else the repository's default branch)")
+	interactive := flags.Bool("interactive", false, "start the Run in a terminal that you attach to, with no headless agent first")
 	dispatcherURL := flags.String("dispatcher", "", "the Dispatcher's URL (kept for the next commands)")
 	prompt, ok := parseInterspersed(flags, args)
 	if !ok {
@@ -52,12 +61,35 @@ func start(ctx context.Context, args []string, env Env) int {
 		fmt.Fprintf(env.Stdout, "Project %s, from its Factory settings for %s.\n", found.Project,
 			strings.TrimSuffix(found.Repository+"/"+found.Folder, "/"))
 	}
-	run, err := client.Start(ctx, dispatcherapi.StartRun{Project: *project, Prompt: text, Branch: *branch})
+	run, err := client.Start(ctx, dispatcherapi.StartRun{Project: *project, Prompt: text, Branch: *branch,
+		Interactive: *interactive})
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "solidtrace start: %v\n", err)
 		return 1
 	}
-	fmt.Fprintf(env.Stdout, "Run %s is queued.\n%s\n", run.ID, run.URL)
+	if !*interactive {
+		fmt.Fprintf(env.Stdout, "Run %s is queued.\n%s\n", run.ID, run.URL)
+		return 0
+	}
+	fmt.Fprintf(env.Stdout, "Run %s is queued to start in a terminal.\n%s\n", run.ID, run.URL)
+	fmt.Fprintln(env.Stdout, "Waiting until its Execution runs (Ctrl-C stops the wait, not the Run).")
+	for reason := run.Reason; run.State == dispatcherapi.StateQueued; {
+		time.Sleep(takeOverPoll)
+		if run, err = client.Get(ctx, run.ID); err != nil {
+			fmt.Fprintf(env.Stderr, "solidtrace start: %v\n", err)
+			return 1
+		}
+		if run.State == dispatcherapi.StateQueued && run.Reason != reason {
+			reason = run.Reason
+			fmt.Fprintf(env.Stdout, "The Run is queued (%s).\n", reason)
+		}
+	}
+	if run.State != dispatcherapi.StateTakenOver {
+		fmt.Fprintf(env.Stderr, "solidtrace start: the Run is %s, not taken over (%s)\n", run.State, run.Reason)
+		return 1
+	}
+	printTakenOver(env.Stdout, run, "starts")
+	fmt.Fprintln(env.Stdout, "The terminal is ready when the Execution's setup ends: the clone and the setup command.")
 	return 0
 }
 
@@ -149,14 +181,21 @@ func takeOver(ctx context.Context, args []string, env Env) int {
 			"that attaches you.\n%s\n", run.URL)
 		return 0
 	}
+	printTakenOver(env.Stdout, run, "continues")
+	fmt.Fprintf(env.Stdout, "The terminal is ready when the Run page shows the take-over Execution as running.\n%s\n", run.URL)
+	return 0
+}
+
+// printTakenOver prints the machine of a taken-over Run's take-over
+// Execution (its last Execution), where its Agent session starts or
+// continues, and the command that attaches the person there.
+func printTakenOver(w io.Writer, run dispatcherapi.Run, session string) {
 	var e dispatcherapi.Execution
 	if n := len(run.Executions); n > 0 {
 		e = run.Executions[n-1]
 	}
-	fmt.Fprintf(env.Stdout, "Run %s is taken over. Its Agent session continues in a terminal on %s.\n", run.ID, e.VM)
-	fmt.Fprintf(env.Stdout, "Attach with:\n  %s\n", e.Attach)
-	fmt.Fprintf(env.Stdout, "The terminal is ready when the Run page shows the take-over Execution as running.\n%s\n", run.URL)
-	return 0
+	fmt.Fprintf(w, "Run %s is taken over. Its Agent session %s in a terminal on %s.\n", run.ID, session, e.VM)
+	fmt.Fprintf(w, "Attach with:\n  %s\n", e.Attach)
 }
 
 // message sends a message to a Run.
