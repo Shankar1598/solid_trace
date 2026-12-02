@@ -5,7 +5,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -103,5 +107,138 @@ func TestTheHookStartsNothingForInputThatIsNotJSON(t *testing.T) {
 	}
 	if log := w.captureLog(); !strings.Contains(log, "not JSON") {
 		t.Fatalf("capture.log = %q", log)
+	}
+}
+
+// toolUse runs the plugin's hook after a tool call, and tells whether it
+// started a capture.
+func (s *agentSession) toolUse() bool {
+	s.w.t.Helper()
+	return s.starts("PostToolUse", map[string]any{"tool_name": "Bash"})
+}
+
+func (s *agentSession) starts(event string, extra map[string]any) bool {
+	s.w.t.Helper()
+	started := false
+	code := s.detachHook(event, extra, func([]byte) error { started = true; return nil })
+	if code != 0 {
+		s.w.t.Fatalf("exit %d, want 0", code)
+	}
+	return started
+}
+
+func TestPostToolUseStartsOneCaptureIn30SecondsForEachAgentSession(t *testing.T) {
+	w := newWorld(t, acme)
+	repo := w.gitRepo("origin=https://bitbucket.org/acme/shop.git")
+	s := w.sessionWithID(crashedID, repo)
+	other := w.sessionWithID(otherID, repo)
+
+	if !s.toolUse() {
+		t.Fatal("the first tool call started no capture")
+	}
+	w.clock.Add(29 * time.Second)
+	if s.toolUse() {
+		t.Error("a second capture started in 30 seconds")
+	}
+	if !other.toolUse() {
+		t.Error("another Agent session started no capture")
+	}
+	for _, event := range []string{"Stop", "SubagentStop", "SessionEnd", "SessionStart"} {
+		if !s.starts(event, nil) {
+			t.Errorf("%s started no capture", event)
+		}
+	}
+	w.clock.Add(time.Second)
+	if !s.toolUse() {
+		t.Error("no capture started after 30 seconds")
+	}
+	// A clock that went back must not stop the captures.
+	w.clock.Add(-time.Hour)
+	if !s.toolUse() {
+		t.Error("no capture started after the clock went back")
+	}
+}
+
+func TestPostToolUseReplacesABrokenTimeStampAndRemovesOldOnes(t *testing.T) {
+	w := newWorld(t, acme)
+	repo := w.gitRepo("origin=https://bitbucket.org/acme/shop.git")
+	s := w.sessionWithID(crashedID, repo)
+	other := w.sessionWithID(otherID, repo)
+	stamp := filepath.Join(w.dir, "capture", "tool-use", s.id)
+
+	other.toolUse()
+	w.clock.Add(time.Minute)
+	if err := os.WriteFile(stamp, []byte("2026-"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !s.toolUse() || s.toolUse() {
+		t.Error("want one capture after a broken time stamp, and none after that")
+	}
+	if entries, err := os.ReadDir(filepath.Dir(stamp)); err != nil || len(entries) != 1 || entries[0].Name() != s.id {
+		t.Errorf("time stamps: %v, %v; want only the one that limits", entries, err)
+	}
+}
+
+func TestToolCallsAtTheSameTimeStartOneCapture(t *testing.T) {
+	w := newWorld(t, acme)
+	s := w.session(w.gitRepo("origin=https://bitbucket.org/acme/shop.git"))
+
+	var started atomic.Int32
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			s.detachHook("PostToolUse", nil, func([]byte) error { started.Add(1); return nil })
+		})
+	}
+	wg.Wait()
+	if n := started.Load(); n != 1 {
+		t.Errorf("captures started: %d, want 1", n)
+	}
+}
+
+func TestPostToolUseWithALargeToolResultStartsACapture(t *testing.T) {
+	w := newWorld(t, acme)
+	s := w.session(w.gitRepo("origin=https://bitbucket.org/acme/shop.git"))
+
+	if !s.starts("PostToolUse", map[string]any{"tool_response": strings.Repeat("x", 8<<20)}) {
+		t.Errorf("no capture started; log: %s", w.captureLog())
+	}
+}
+
+func TestACaptureOfPostToolUseDoesNotDisturbACaptureThatHoldsTheLock(t *testing.T) {
+	w := newWorld(t, acme)
+	w.signIn()
+	s := w.session(w.gitRepo("origin=https://bitbucket.org/acme/shop.git"))
+	s.write("", "{\"n\":1}\n")
+
+	release := w.holdLock(s.id)
+	start := time.Now()
+	s.hook("PostToolUse")
+	if d := time.Since(start); d > 10*time.Second {
+		t.Errorf("the capture waited %s for the other capture", d)
+	}
+	if n := len(w.agent.AllRequests()); n != 0 {
+		t.Errorf("the capture sent %d requests", n)
+	}
+
+	release()
+	s.hook("PostToolUse")
+	if got := s.stored(s.main()); got != "{\"n\":1}\n" {
+		t.Errorf("stored after the lock was free: %q\nlog: %s", got, w.captureLog())
+	}
+}
+
+func TestPostToolUseOutsideACapturedRepositoryWritesNoLogLine(t *testing.T) {
+	w := newWorld(t, acme)
+	w.signIn()
+	s := w.session(w.gitRepo("origin=https://github.com/someone/private.git"))
+	s.write("", "{\"secret\":1}\n")
+
+	s.hook("PostToolUse")
+	if requests := w.agent.AllRequests(); len(requests) != 0 {
+		t.Errorf("capture sent %d requests for an Agent session that is not captured", len(requests))
+	}
+	if log := w.captureLog(); log != "" {
+		t.Errorf("log: %s", log)
 	}
 }

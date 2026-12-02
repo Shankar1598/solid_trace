@@ -127,7 +127,7 @@ func (c *Capturer) one(ctx context.Context, in Input, list []string, p *pass) er
 		return err
 	}
 	if !ok {
-		if !p.sweep {
+		if !p.sweep && in.HookEventName != PostToolUse {
 			c.Log("%s: not in the captured repositories (%s), nothing sent", in.SessionID, start)
 		}
 		c.record(in.SessionID, Record{Status: NotInList, StartDir: start})
@@ -139,9 +139,11 @@ func (c *Capturer) one(ctx context.Context, in Input, list []string, p *pass) er
 		return nil
 	}
 
-	unlock, err := c.lock(ctx, in.SessionID, !p.sweep)
+	// The next PostToolUse, or the Stop, sends what is left.
+	wait := !p.sweep && in.HookEventName != PostToolUse
+	unlock, err := c.lock(ctx, in.SessionID, wait)
 	if errors.Is(err, errBusy) {
-		// A hook's call uploads it now.
+		// Another call uploads it now.
 		return nil
 	}
 	if err != nil {
