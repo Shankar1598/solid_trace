@@ -291,6 +291,9 @@ func TestTheCurrentStepOfAnAgentSession(t *testing.T) {
 			`{"type":"user","isCompactSummary":true,"timestamp":"2026-11-20T10:00:06Z","message":{"role":"user","content":"This conversation continues"}}`,
 			person("<local-command-stdout>Compacted</local-command-stdout>"),
 		}, storage.CurrentStep{PersonMessage: "Fix the cart", LastLineKind: "user"}},
+		{"the first message of a Run gives its task, with no note of the factory's commands", []string{
+			person("You work in a SolidTrace factory Run. Use these commands:\n- 'solidtrace check' runs the checks.\n\nThe task:\n\nFix the cart"),
+		}, storage.CurrentStep{PersonMessage: "Fix the cart", LastLineKind: "user"}},
 		{"the marker of an interruption is not a person message", []string{
 			person("Fix the cart"), userBlocks(textBlock("[Request interrupted by user]")), userBlocks(textBlock("[Request interrupted by user for tool use]")),
 		}, storage.CurrentStep{PersonMessage: "Fix the cart", LastLineKind: "user/text"}},

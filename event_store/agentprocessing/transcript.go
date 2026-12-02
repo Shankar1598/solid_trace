@@ -505,7 +505,7 @@ func lineObject(raw []byte, toolNames map[string]string, subagent bool) (map[str
 	if role == rolePerson {
 		facts.titleKind, facts.title = storage.AgentTitleFirstMessage, personText(text.String(), maxFirstMessageRunes)
 		if !isInterruption(text.String()) {
-			facts.step.PersonMessage = personText(text.String(), maxStepRunes)
+			facts.step.PersonMessage = personText(runTask(text.String()), maxStepRunes)
 		}
 	}
 	// A line with no text, as Claude Code's own records, has its kind as
@@ -573,6 +573,20 @@ func isCommandOutput(text string) bool {
 		}
 	}
 	return false
+}
+
+// runTask is the task of the first message of a Run. The wrapper puts its
+// note of the factory's commands before it (commandsNote in
+// factory/wrapper/wrapper.go). Any other text stays as it is.
+func runTask(text string) string {
+	if !strings.HasPrefix(text, "You work in a SolidTrace factory Run.") {
+		return text
+	}
+	_, task, ok := strings.Cut(text, "\nThe task:\n\n")
+	if !ok {
+		return text
+	}
+	return task
 }
 
 // isInterruption is true for the marker that Claude Code writes as a user
