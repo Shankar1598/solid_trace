@@ -42,6 +42,23 @@ describe('the Fleet table', () => {
     expect(page).not.toContain('href="https://evil.example')
   })
 
+  it.each([
+    ['question', "The agent's question", 'Which rule wins?'],
+    ['agent-text', "The agent's text", 'I read the price rules.'],
+    ['tool-call', "The agent's tool call", 'Bash Run the tests'],
+    ['person-message', "The person's message", 'Fix the prices'],
+    ['last-line', 'Last line', 'Called a tool'],
+  ])('labels the %s as %s', (name, label, text) => {
+    const page = html({
+      ...run, current_step: {
+        agent_text: 'I read the price rules.', tool_call: { name: 'Bash', description: 'Run the tests' }, person_message: 'Fix the prices',
+        last_line_kind: 'assistant/tool_use',
+      },
+    })
+    const shown = page.match(new RegExp(`data-text="${name}"[^>]*>(.*?)</div>`))![1]
+    expect(shown.replace(/<\/span>/, '</span> ').replace(/<[^>]*>/g, '').replace(/&#x27;/g, "'")).toBe(`${label} ${text}`)
+  })
+
   it('names the Run of an Agent session with no link while the Factory is off', () => {
     const page = html({ ...session, person: null, run: { id: 'run_1', project: 'shop' } }, false)
     expect(page).toContain('Run run_1 (shop)')
@@ -50,10 +67,28 @@ describe('the Fleet table', () => {
 })
 
 describe('lineKindText', () => {
-  it('reads as a short state, and a kind that the page does not know stays as it is', () => {
-    expect(lineKindText('assistant/tool_use')).toBe('Called a tool')
-    expect(lineKindText('system/turn_duration')).toBe('Turn ended')
-    expect(lineKindText('attachment/todo')).toBe('attachment/todo')
-    expect(lineKindText('constructor')).toBe('constructor')
+  it.each([
+    ['assistant/tool_use', 'Called a tool'],
+    ['assistant/server_tool_use', 'Called a tool'],
+    ['user/tool_result', 'Got a tool result'],
+    ['assistant/text', 'Wrote text'],
+    ['assistant/thinking', 'Thinking'],
+    ['api-request', 'Called the model'],
+    ['user', 'Got a message'],
+    ['user/text', 'Got a message'],
+    ['user/image', 'Got a message'],
+    ['attachment/queued_command', 'Got a message'],
+    ['queue-operation', 'Got a message'],
+    ['system/stop_hook_summary', 'Turn ended'],
+    ['system/turn_duration', 'Turn ended'],
+    ['system/away_summary', 'Turn ended'],
+    ['system/informational', 'Claude Code note'],
+    ['system/local_command', 'Ran a local command'],
+    ['system/compact_boundary', 'Context compacted'],
+    // A kind that the page does not know stays as it is.
+    ['attachment/todo', 'attachment/todo'],
+    ['constructor', 'constructor'],
+  ])('reads %s as "%s"', (kind, text) => {
+    expect(lineKindText(kind)).toBe(text)
   })
 })

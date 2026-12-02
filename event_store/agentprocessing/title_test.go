@@ -87,6 +87,9 @@ func TestTheTitleOfAnAgentSession(t *testing.T) {
 		{"the first message of a Run gives its task, with no note of the factory's commands", []string{
 			person("You work in a SolidTrace factory Run. Use these commands:\n- 'solidtrace check' runs the checks.\n\nThe task:\n\nFix the cart"),
 		}, "Fix the cart"},
+		{"a person's text with the marker of a task stays", []string{person("Fix the cart\nThe task:\n\nAnd the docs")}, "Fix the cart The task: And the docs"},
+		{"a note of the factory's commands with no end stays", []string{person("You work in a SolidTrace factory Run. Fix the cart")},
+			"You work in a SolidTrace factory Run. Fix the cart"},
 		{"no title and no person message", []string{`{"type":"system","subtype":"x","content":"Started"}`}, ""},
 	}
 	for _, c := range cases {
@@ -297,6 +300,10 @@ func TestTheCurrentStepOfAnAgentSession(t *testing.T) {
 		{"the first message of a Run gives its task, with no note of the factory's commands", []string{
 			person("You work in a SolidTrace factory Run. Use these commands:\n- 'solidtrace check' runs the checks.\n\nThe task:\n\nFix the cart"),
 		}, storage.CurrentStep{PersonMessage: "Fix the cart", LastLineKind: "user"}},
+		{"a person's text with the marker of a task stays", []string{person("Fix the cart\nThe task:\n\nAnd the docs")},
+			storage.CurrentStep{PersonMessage: "Fix the cart The task: And the docs", LastLineKind: "user"}},
+		{"a note of the factory's commands with no end stays", []string{person("You work in a SolidTrace factory Run. Fix the cart")},
+			storage.CurrentStep{PersonMessage: "You work in a SolidTrace factory Run. Fix the cart", LastLineKind: "user"}},
 		{"the marker of an interruption is not a person message", []string{
 			person("Fix the cart"), userBlocks(textBlock("[Request interrupted by user]")), userBlocks(textBlock("[Request interrupted by user for tool use]")),
 		}, storage.CurrentStep{PersonMessage: "Fix the cart", LastLineKind: "user/text"}},
@@ -312,6 +319,9 @@ func TestTheCurrentStepOfAnAgentSession(t *testing.T) {
 		}, storage.CurrentStep{PersonMessage: "Fix the cart", LastLineKind: "user"}},
 		{"a line with no timestamp is not the last line", append([]string{person("Fix the cart")}, untimed...),
 			storage.CurrentStep{PersonMessage: "Fix the cart", LastLineKind: "user"}},
+		{"the end of a turn", []string{
+			agentLine(textBlock("Done.")), `{"type":"system","subtype":"stop_hook_summary","timestamp":"2026-11-20T10:00:07Z"}`,
+		}, storage.CurrentStep{AgentText: "Done.", LastLineKind: "system/stop_hook_summary"}},
 		{"a text of 200 characters stays", []string{person(long)}, storage.CurrentStep{PersonMessage: long, LastLineKind: "user"}},
 		{"a text over 200 characters is cut", []string{
 			person(long + "a"), agentLine(textBlock(long + "é")), agentLine(toolBlock("Bash", `{"description":"`+long+`a"}`)),

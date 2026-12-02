@@ -109,7 +109,7 @@ class FleetControllerTest < ActionDispatch::IntegrationTest
 
   test "an Active Run with no Agent session in the last day has the step of its older one" do
     project = turn_on
-    stub_runs(project, run_row("idle", state: "waiting_on_person", time: "2026-09-20T10:00:00Z"), run_row("queued", state: "queued", executions: 0),
+    runs = stub_runs(project, run_row("idle", state: "waiting_on_person", time: "2026-09-20T10:00:00Z"), run_row("queued", state: "queued", executions: 0),
       run_row("over", state: "done", active: false))
     sessions = stub_sessions(project, session_row("of idle", run_id: "idle", last: "2026-09-20T09:59:00Z"), body: DAY.merge("also_runs" => [ "idle" ]))
     sign_in_as(@member)
@@ -117,6 +117,7 @@ class FleetControllerTest < ActionDispatch::IntegrationTest
     view = page
 
     assert_requested sessions, times: 1
+    assert_requested runs.with(body: hash_including("from" => "2026-09-03T12:00:00.000Z", "to" => DAY["to"])), times: 1
     assert_equal [ [ "Run idle", STEP ], [ "Run queued", nil ] ], view["rows"].map { |row| row.values_at("title", "current_step") }
   end
 
@@ -195,6 +196,12 @@ class FleetControllerTest < ActionDispatch::IntegrationTest
 
     assert_equal [ false, true, agent_session_settings_path(org_slug: "acme") ], page.values_at("on", "can_turn_on", "settings_path")
     assert_not_requested :post, %r{/api/}
+  end
+
+  test "with Agent sessions off, a member cannot turn them on" do
+    sign_in_as(@member)
+
+    assert_equal [ false, false ], page.values_at("on", "can_turn_on")
   end
 
   test "someone outside the Organization gets 404" do

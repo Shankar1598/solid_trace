@@ -378,7 +378,7 @@ func (s *ClickHouseLogs) AgentSessionList(ctx context.Context, projectID uint32,
 	inDays, inRange := `day >= toDate(?)`, `max(last_time) >= ? AND min(first_time) <= ?`
 	daysArgs, rangeArgs := []any{f.From.Add(-time.Hour)}, []any{f.From, f.To}
 	if len(f.AlsoRuns) > 0 {
-		inDays, inRange = `(`+inDays+` OR run_id IN ?)`, inRange+` OR any(run_id) IN ?`
+		inDays, inRange = `(`+inDays+` OR run_id IN ?)`, `(`+inRange+` OR any(run_id) IN ?)`
 		daysArgs, rangeArgs = append(daysArgs, f.AlsoRuns), append(rangeArgs, f.AlsoRuns)
 	}
 	selected := `SELECT session_id FROM agent_sessions WHERE project_id = ? AND ` + inDays

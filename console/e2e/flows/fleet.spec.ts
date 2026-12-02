@@ -17,6 +17,8 @@ const ENTRY = 'flows.example/flowteam/*'
 const flow = factoryFlow('fleet', ENTRY)
 const RUN = flow.run
 const { solidtrace, signIn, control } = flow
+/** The Runs that the test started, which it ends also when it fails. */
+const started: string[] = []
 const claude = join(flow.work, 'claude')
 
 const json = JSON.stringify
@@ -29,6 +31,13 @@ const reply = (text: string) => json({
 test.beforeAll(async ({ baseURL }) => {
   test.setTimeout(420_000)
   await flow.start(baseURL!)
+})
+
+test.afterEach(() => {
+  for (const run of started) {
+    const r = solidtrace(flow.machine('admin'), ['stop', '--dispatcher', flow.stack().dispatcher_url, run])
+    expect.soft(r.code, r.out + r.err + flow.log()).toBe(0)
+  }
 })
 
 test.afterAll(async () => {
@@ -49,9 +58,11 @@ test('the Fleet page shows each Run and local Agent session with its current ste
   expect(r.code, r.out + r.err).toBe(0)
   const start = async (prompt: string, lines: string[]) => {
     await control('POST', '/agent', { lines })
-    const started = solidtrace(admin, ['start', '--project', PROJECT, ...dispatcher, prompt])
-    expect(started.code, started.out + started.err + flow.log()).toBe(0)
-    return started.out.match(/^Run (\S+) is queued\.$/m)![1]
+    const r = solidtrace(admin, ['start', '--project', PROJECT, ...dispatcher, prompt])
+    expect(r.code, r.out + r.err + flow.log()).toBe(0)
+    const id = r.out.match(/^Run (\S+) is queued\.$/m)![1]
+    started.push(id)
+    return id
   }
 
   // The first Run asks a person; the second one works until it is stopped.
@@ -123,6 +134,5 @@ test('the Fleet page shows each Run and local Agent session with its current ste
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.screenshot({ path: testInfo.outputPath('fleet-after-upload.png'), animations: 'disabled' })
 
-  solidtrace(admin, ['stop', ...dispatcher, working])
   expect(errors).toEqual([])
 })

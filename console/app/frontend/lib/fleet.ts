@@ -28,11 +28,18 @@ const LINE_KIND_TEXT: Record<string, string> = {
   'user/tool_result': 'Got a tool result',
   'assistant/text': 'Wrote text',
   'assistant/thinking': 'Thinking',
+  'api-request': 'Called the model',
   user: 'Got a message',
   'user/text': 'Got a message',
+  'user/image': 'Got a message',
   'attachment/queued_command': 'Got a message',
+  'queue-operation': 'Got a message',
+  'system/stop_hook_summary': 'Turn ended',
   'system/turn_duration': 'Turn ended',
   'system/away_summary': 'Turn ended',
+  'system/informational': 'Claude Code note',
+  'system/local_command': 'Ran a local command',
+  'system/compact_boundary': 'Context compacted',
 }
 
 /** The kind of the last line as a short state; a kind this page does not know stays as it is. */
