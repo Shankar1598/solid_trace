@@ -17,8 +17,6 @@ var handedBackLine = regexp.MustCompile(`(?m)^Run (\S+) is handed back\. The tak
 // continuedRun is a Run that a person started in a terminal, and that a
 // headless Execution continued to its PR after the take-over ended.
 type continuedRun struct {
-	env      *factorytest.Env
-	ana      *factorytest.Person
 	id       string
 	terminal string
 	run      dispatcherapi.Run
@@ -61,7 +59,7 @@ func startInTerminal(t *testing.T, env *factorytest.Env, ana *factorytest.Person
 // It also checks that the Run is done with its PR, from its branch, with
 // person.txt.
 func continueFromTerminalToPR(t *testing.T, env *factorytest.Env, ana *factorytest.Person, typed, message string,
-	end func(env *factorytest.Env, ana *factorytest.Person, id, terminal string)) continuedRun {
+	end func(id, terminal string)) continuedRun {
 	t.Helper()
 	id, terminal := startInTerminal(t, env, ana, `"subtype":"init"`)
 	if _, ok := env.Forge.Ref("example/shop", "refs/heads/agent/"+id); ok {
@@ -75,7 +73,7 @@ func continueFromTerminalToPR(t *testing.T, env *factorytest.Env, ana *factoryte
 		recorded(out, "pr", `solidtrace pr --title "Fix the cart total"`), done("Opened the PR."), reply, result,
 		waitForEnd)
 
-	end(env, ana, id, terminal)
+	end(id, terminal)
 
 	run := waitFor(t, env, ana, id, dispatcherapi.StateDone)
 	if len(run.Executions) != 2 || run.Executions[1].Form != dispatcherapi.FormHeadless {
@@ -104,7 +102,7 @@ func continueFromTerminalToPR(t *testing.T, env *factorytest.Env, ana *factoryte
 	if got, _ := env.Forge.File("example/shop", "agent/"+id, "person.txt"); got != "mine\n" {
 		t.Errorf("person.txt on the PR's branch: %q, want the person's change", got)
 	}
-	return continuedRun{env: env, ana: ana, id: id, terminal: terminal, run: run, seen: seen}
+	return continuedRun{id: id, terminal: terminal, run: run, seen: seen}
 }
 
 // handBack hands the Run back with message through the CLI.
@@ -124,17 +122,17 @@ func handBack(t *testing.T, env *factorytest.Env, ana *factorytest.Person, id, m
 func TestAHandBackEndsTheTakeOverAndAHeadlessExecutionContinuesWithTheWorkAndOpensThePR(t *testing.T) {
 	env, ana := newEnv(t)
 	c := continueFromTerminalToPR(t, env, ana, "echo mine >person.txt", "Open the PR",
-		func(env *factorytest.Env, ana *factorytest.Person, id, _ string) {
+		func(id, _ string) {
 			handBack(t, env, ana, id, "Open the PR")
 		})
 
 	if e := c.run.Executions[0]; e.EndReason != dispatcherapi.EndHandedBack {
 		t.Errorf("the take-over ended with %q, want handed back", e.EndReason)
 	}
-	if !c.env.Runner.TakeOver.Finished(c.terminal) {
+	if !env.Runner.TakeOver.Finished(c.terminal) {
 		t.Error("the take-over's harness still runs after the hand-back")
 	}
-	if ev := waitForEvent(t, c.env, c.id, "hand_back"); ev["actor.name"] != "ana@example.com" ||
+	if ev := waitForEvent(t, env, c.id, "hand_back"); ev["actor.name"] != "ana@example.com" ||
 		ev["execution.id"] != c.run.Executions[0].ID {
 		t.Errorf("the hand_back event: %v", ev)
 	}

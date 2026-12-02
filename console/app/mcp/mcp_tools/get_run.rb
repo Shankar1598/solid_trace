@@ -17,8 +17,8 @@ module McpTools
       result pass or fail, exit_status, time, output_tail) and the Evidence paths. events lists each run event in
       order, with its kind, state, actor, message and details, its other Attributes, which show the interventions.
       While the Factory is on, memory lists the versions of the Factory memory that the Run wrote, oldest first.
-      Each version has its Project, name, version, deleted, hash, writer, written_at, and a link to the version on
-      the page of the file. A version has no text: get_memory reads the text.
+      Each version has its Project, name, version, deleted, hash, writer, written_at, and a link to the version on the page of the file.
+      A version has no text: get_memory reads the text.
       memory is null, with memory_error, when the Dispatcher does not answer.
       list_runs lists the Runs, start_run starts one, and hand_back_run hands a taken-over Run back. No tool messages
       or stops a Run.

@@ -84,8 +84,7 @@ func TestAnInteractiveStartRunsTheFirstExecutionInATerminalWithThePromptAsTheFir
 // and opens the PR. The take-over of the start is not an intervention.
 func TestAfterAnInteractiveStartAHeadlessExecutionResumesTheSessionWithTheWorkAndOpensThePR(t *testing.T) {
 	env, ana := newEnv(t)
-	c := continueFromTerminalToPR(t, env, ana, personCommits, "Open the PR", func(env *factorytest.Env,
-		ana *factorytest.Person, id, terminal string) {
+	c := continueFromTerminalToPR(t, env, ana, personCommits, "Open the PR", func(id, terminal string) {
 		leave(t, env, terminal)
 		waitFor(t, env, ana, id, dispatcherapi.StateWaitingOnPerson)
 		if got, _ := env.Forge.File("example/shop", "agent/"+id, "cart.txt"); got != "fixed\n" {
@@ -93,7 +92,7 @@ func TestAfterAnInteractiveStartAHeadlessExecutionResumesTheSessionWithTheWorkAn
 		}
 		sendContinued(t, env, ana, id, "Open the PR")
 	})
-	env, id := c.env, c.id
+	id := c.id
 
 	// The resume downloads the Agent session that the terminal uploaded.
 	if n := env.SolidTrace.Downloads(); n != 1 {

@@ -127,12 +127,9 @@ func (d *Dispatcher) handBackRun(w http.ResponseWriter, r *http.Request, p perso
 }
 
 // handBack hands a taken-over Run of the Organization back, in one
-// transaction. The Run keeps the message text, or the default message
-// when text is empty. The running take-over Execution gets one hand-back
-// command, with the hand-back event. A second hand-back keeps its text as
-// a message, and adds no command. Only the person who took the Run over,
-// or an Admin, can hand it back. It gives errNotFound, a
-// *notHandBackable or a *notMessageable.
+// transaction (addHandBack). Only the person who took the Run over, or an
+// Admin, can hand it back. It gives errNotFound, a *notHandBackable or a
+// *notMessageable.
 func (s *store) handBack(organizationID, runID string, by actor, admin bool, text string, at time.Time) error {
 	tx, err := s.db.Begin()
 	if err != nil {

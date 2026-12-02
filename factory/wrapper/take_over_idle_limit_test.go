@@ -67,7 +67,7 @@ func TestATakeOverIdleForTheIdleLimitEndsAsAHandBackAndAHeadlessExecutionContinu
 	env.Forge.Push("example/shop", "main", map[string]string{factoryFile(""): "[limits]\nidle = \"5m\""},
 		"A short idle limit")
 	c := continueFromTerminalToPR(t, env, ana, "echo mine >person.txt", leftMessage,
-		func(env *factorytest.Env, ana *factorytest.Person, id, terminal string) {
+		func(id, terminal string) {
 			setStatus(t, env, terminal, "idle")
 			env.Clock.Advance(5*time.Minute - time.Second)
 			stillTakenOver(t, env, ana, id, terminal, "4m59s")
