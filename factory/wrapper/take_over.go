@@ -228,12 +228,12 @@ func (e *execution) runInteractive(environ []string) dispatcherapi.ExecutionEnd 
 		e.kill = time.AfterFunc(endWait, e.killAll)
 	}
 	stop := e.stopTerminal
-	handBack := e.handBackDue && !ending
+	endAsHandBack := e.handBackDue && !ending
 	e.mu.Unlock()
 	if ending {
 		go stop()
 	}
-	if handBack {
+	if endAsHandBack {
 		e.beginEnd(dispatcherapi.EndHandedBack, "", true)
 	}
 	code := e.waitForTerminal(address)
