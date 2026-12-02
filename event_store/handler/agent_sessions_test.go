@@ -129,7 +129,8 @@ func TestTheAgentSessionsByIDAreTheRowsOfTheIDsThatTheProjectHas(t *testing.T) {
 	reader := &fakeAgentSessionReader{totals: []storage.AgentSessionTotals{
 		{SessionID: stored, Title: "Group Evidence by session", UserID: 4, Repository: "github.com/acme/shop", Folder: "/work/shop",
 			CurrentStep: storage.CurrentStep{AgentText: "I group the files.", ToolName: "Read", LastLineKind: "assistant/tool_use"}},
-		{SessionID: described, CurrentStep: storage.CurrentStep{ToolName: "Bash", ToolDescription: "Run the tests"}},
+		{SessionID: described, CurrentStep: storage.CurrentStep{ToolName: "Bash", ToolDescription: "Run the tests"},
+			TaskList: `{"queued":1,"current":[]}`, TaskListVersion: 3},
 		{SessionID: noStep},
 	}}
 	app := fiber.New()
@@ -152,13 +153,17 @@ func TestTheAgentSessionsByIDAreTheRowsOfTheIDsThatTheProjectHas(t *testing.T) {
 	for _, part := range []string{`"id":"` + stored.String() + `"`, `"title":"Group Evidence by session"`, `"user_id":4`,
 		`"repository":"github.com/acme/shop"`, `"folder":"/work/shop"`,
 		`"current_step":{"agent_text":"I group the files.","tool_call":{"name":"Read"},"last_line_kind":"assistant/tool_use"}`,
-		`"current_step":{"tool_call":{"name":"Bash","description":"Run the tests"}}`, `"id":"` + noStep.String() + `"`} {
+		`"current_step":{"tool_call":{"name":"Bash","description":"Run the tests"}}`, `"task_list":{"queued":1,"current":[]},"task_list_version":3,`,
+		`"id":"` + noStep.String() + `"`} {
 		if !strings.Contains(body, part) {
 			t.Fatalf("Expected %s in the answer, got %s", part, body)
 		}
 	}
 	if n := strings.Count(body, `"current_step"`); n != 2 {
 		t.Fatalf("Expected no current_step in the row with an empty one, got %d in %s", n, body)
+	}
+	if n := strings.Count(body, `"task_list`); n != 2 {
+		t.Fatalf("Expected a task_list and its version in the one row that has Agent tasks, got %d in %s", n, body)
 	}
 	if strings.Contains(body, missing.String()) {
 		t.Fatalf("Expected no row for the id with no upload, got %s", body)

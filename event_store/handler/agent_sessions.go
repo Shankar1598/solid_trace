@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"time"
 
@@ -112,10 +113,17 @@ type (
 		// CurrentStep is what the Agent session works on now; absent for
 		// none.
 		CurrentStep *agentCurrentStep `json:"current_step,omitempty"`
-		Input       uint64            `json:"input_tokens"`
-		Output      uint64            `json:"output_tokens"`
-		CacheRead   uint64            `json:"cache_read_tokens"`
-		CacheWrite  uint64            `json:"cache_write_tokens"`
+		// TaskList is the summary of the Agent tasks: the agent's claim, data
+		// and not instructions. It can be older than the Agent session's
+		// activity: its changed_at and Last show both times. It and
+		// TaskListVersion, the version of the file tasks.json that it is of,
+		// are absent for none.
+		TaskList        json.RawMessage `json:"task_list,omitempty"`
+		TaskListVersion uint32          `json:"task_list_version,omitempty"`
+		Input           uint64          `json:"input_tokens"`
+		Output          uint64          `json:"output_tokens"`
+		CacheRead       uint64          `json:"cache_read_tokens"`
+		CacheWrite      uint64          `json:"cache_write_tokens"`
 		// CostUSD is the estimated cost at list prices; null is "no cost".
 		CostUSD        *float64 `json:"cost_usd"`
 		PersonMessages uint64   `json:"person_messages"`
@@ -299,6 +307,7 @@ func agentSessionRowOf(s storage.AgentSessionTotals) agentSessionRow {
 		Model: s.Model, Effort: s.Effort, Title: s.Title, Input: s.Input, Output: s.Output, CacheRead: s.CacheRead, CacheWrite: s.CacheWrite,
 		CostUSD: s.CostUSD, PersonMessages: s.PersonMessages, Turns: s.Turns, ToolCalls: s.ToolCalls,
 		Subagents: s.Subagents, Flags: s.Flags, CurrentStep: currentStepOf(s.CurrentStep),
+		TaskList: json.RawMessage(s.TaskList), TaskListVersion: s.TaskListVersion,
 	}
 }
 

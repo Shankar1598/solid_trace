@@ -104,6 +104,15 @@ var agentSessionCurrentStepMigration = clickHouseMigration{version: 11206, state
 		ADD COLUMN IF NOT EXISTS last_line_kind SimpleAggregateFunction(max, Tuple(UInt64, String))`,
 }}
 
+// agentSessionTaskListMigration adds the Agent tasks of each Agent session:
+// the summary of one version of its tasks.json, as JSON, in that file's own
+// row. A version of the file does not change, so each row of it has the
+// same value. The rows of other files, the rows from before it, and a
+// version that is not a list have "", which is "none".
+var agentSessionTaskListMigration = clickHouseMigration{version: 11207, statements: []string{
+	`ALTER TABLE agent_sessions ADD COLUMN IF NOT EXISTS task_list SimpleAggregateFunction(max, String)`,
+}}
+
 // The kinds of an AgentTitle: a higher kind wins over a lower one.
 const (
 	// AgentTitleFirstMessage is the start of the first person message.
@@ -208,6 +217,9 @@ type AgentSessionDay struct {
 	// file. Only the main transcript has one.
 	CurrentStep     CurrentStep
 	CurrentStepEnds CurrentStepEnds
+	// TaskList is the summary of the Agent tasks in the file, as JSON, ""
+	// for none. Only the Agent session's tasks.json has one.
+	TaskList string
 }
 
 // IsSubagentFile is true for the transcript of a subagent, which Claude
@@ -236,7 +248,7 @@ func (s *ClickHouseLogs) insertAgentSessions(ctx context.Context, projectID uint
 		first_time, last_time, user_id, harness, repository, folder, run_id, factory_project, parent_session_id,
 		input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, price_cost_usd, replies, unpriced_replies,
 		last_reply, last_cost_state, person_messages, turns, tool_calls, has_start, flags, title, last_reply_effort,
-		last_person_message, last_agent_text, last_tool_call, last_line_kind)`)
+		last_person_message, last_agent_text, last_tool_call, last_line_kind, task_list)`)
 	if err != nil {
 		return err
 	}
@@ -253,7 +265,8 @@ func (s *ClickHouseLogs) insertAgentSessions(ctx context.Context, projectID uint
 			d.Replies, d.UnpricedReplies, []any{d.LastReplyEnd, d.LastModel}, []any{d.LastCostStateEnd, d.TotalCostUSD},
 			d.PersonMessages, d.Turns, d.ToolCalls, hasStart, d.Flags, []any{d.Title.Kind, d.Title.Order, d.Title.Text},
 			[]any{d.LastReplyEnd, d.LastEffort}, []any{ends.PersonMessage, step.PersonMessage}, []any{ends.AgentText, step.AgentText},
-			[]any{ends.ToolCall, step.ToolName, step.ToolDescription}, []any{ends.LastLineKind, step.LastLineKind}); err != nil {
+			[]any{ends.ToolCall, step.ToolName, step.ToolDescription}, []any{ends.LastLineKind, step.LastLineKind},
+			d.TaskList); err != nil {
 			return err
 		}
 	}
@@ -282,7 +295,11 @@ type AgentSessionTotals struct {
 	Title string
 	// CurrentStep is the current step of the main transcript. It is zero
 	// when the server parsed all its lines before the current step.
-	CurrentStep                          CurrentStep
+	CurrentStep CurrentStep
+	// TaskList is the summary of the Agent tasks, as JSON, "" for none, and
+	// TaskListVersion the version of the file that it is of.
+	TaskList                             string
+	TaskListVersion                      uint32
 	Input, Output, CacheRead, CacheWrite uint64
 	// CostUSD is the estimated cost: the main transcript's last
 	// cost-state line's totalCostUSD when it comes after the last reply
@@ -326,6 +343,7 @@ type agentFileTotals struct {
 	firstDay, lastDay                    time.Time
 	title                                string
 	step                                 CurrentStep
+	taskList                             string
 }
 
 // AgentSessionTotals reads the totals of a Project's Agent sessions,
@@ -458,7 +476,8 @@ func (s *ClickHouseLogs) agentSessionTotals(ctx context.Context, projectID uint3
 		sum(person_messages), sum(turns), sum(tool_calls), max(has_start), groupBitOr(flags), min(day), max(day),
 		tupleElement(max(title), 3), tupleElement(max(last_reply_effort), 2),
 		tupleElement(max(last_person_message), 2), tupleElement(max(last_agent_text), 2),
-		tupleElement(max(last_tool_call), 2), tupleElement(max(last_tool_call), 3), tupleElement(max(last_line_kind), 2)
+		tupleElement(max(last_tool_call), 2), tupleElement(max(last_tool_call), 3), tupleElement(max(last_line_kind), 2),
+		max(task_list)
 		FROM agent_sessions WHERE project_id = ?` + condition + ` GROUP BY session_id, path, version ORDER BY session_id, path, version`
 	rows, err := s.conn.Query(ctx, query, append([]any{projectID}, conditionArgs...)...)
 	if err != nil {
@@ -482,7 +501,8 @@ func (s *ClickHouseLogs) agentSessionTotals(ctx context.Context, projectID uint3
 			&t.Folder, &t.RunID, &t.Project, &t.ParentSessionID, &f.input, &f.output, &f.cacheRead, &f.cacheWrite,
 			&f.priceCost, &f.replies, &f.unpriced, &f.replyEnd, &f.model, &f.costEnd, &f.stateCost,
 			&f.person, &f.turns, &f.toolCalls, &hasStart, &bits, &f.firstDay, &f.lastDay, &f.title, &f.effort,
-			&f.step.PersonMessage, &f.step.AgentText, &f.step.ToolName, &f.step.ToolDescription, &f.step.LastLineKind); err != nil {
+			&f.step.PersonMessage, &f.step.AgentText, &f.step.ToolName, &f.step.ToolDescription, &f.step.LastLineKind,
+			&f.taskList); err != nil {
 			return nil, fmt.Errorf("read agent sessions: %w", err)
 		}
 		t.UserID, f.hasStart = int64(userID), hasStart != 0
@@ -628,6 +648,9 @@ func sumAgentFiles(t *AgentSessionTotals, files []agentFileTotals, flags uint8) 
 		t.PersonMessages, t.Turns, t.ToolCalls = t.PersonMessages+f.person, t.Turns+f.turns, t.ToolCalls+f.toolCalls
 		priceCost, replies, unpriced = priceCost+f.priceCost, replies+f.replies, unpriced+f.unpriced
 		partial = partial || !f.hasStart
+		if f.taskList != "" {
+			t.TaskList, t.TaskListVersion = f.taskList, f.version
+		}
 		if IsMainTranscript(f.path) && (main == nil || f.last.After(main.last)) {
 			main = f
 		}

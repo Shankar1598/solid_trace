@@ -41,16 +41,18 @@ type listedAgentSession struct {
 		} `json:"tool_call"`
 		LastLineKind string `json:"last_line_kind"`
 	} `json:"current_step"`
-	Input          uint64   `json:"input_tokens"`
-	Output         uint64   `json:"output_tokens"`
-	CacheRead      uint64   `json:"cache_read_tokens"`
-	CacheWrite     uint64   `json:"cache_write_tokens"`
-	CostUSD        *float64 `json:"cost_usd"`
-	PersonMessages uint64   `json:"person_messages"`
-	Turns          uint64   `json:"turns"`
-	ToolCalls      uint64   `json:"tool_calls"`
-	Subagents      int      `json:"subagents"`
-	Flags          []string `json:"flags"`
+	TaskList        json.RawMessage `json:"task_list"`
+	TaskListVersion uint32          `json:"task_list_version"`
+	Input           uint64          `json:"input_tokens"`
+	Output          uint64          `json:"output_tokens"`
+	CacheRead       uint64          `json:"cache_read_tokens"`
+	CacheWrite      uint64          `json:"cache_write_tokens"`
+	CostUSD         *float64        `json:"cost_usd"`
+	PersonMessages  uint64          `json:"person_messages"`
+	Turns           uint64          `json:"turns"`
+	ToolCalls       uint64          `json:"tool_calls"`
+	Subagents       int             `json:"subagents"`
+	Flags           []string        `json:"flags"`
 }
 
 type agentSessionsAnswer struct {
@@ -401,7 +403,8 @@ func TestTheAgentSessionsListOfAMonthOfTenEngineersAnswersInLessThanTwoSeconds(t
 			if(n % 3 = 0, tuple(toUInt8(1), toUInt64(800000), concat('Session ', toString(s))), tuple(toUInt8(0), toUInt64(0), '')) AS title,
 			tuple(toUInt64(900000), 'high') AS last_reply_effort,
 			tuple(toUInt64(800000), repeat('p', 200)) AS last_person_message, tuple(toUInt64(900000), repeat('a', 200)) AS last_agent_text,
-			tuple(toUInt64(900000), 'Bash', repeat('d', 200)) AS last_tool_call, tuple(toUInt64(900000), 'assistant/tool_use') AS last_line_kind
+			tuple(toUInt64(900000), 'Bash', repeat('d', 200)) AS last_tool_call, tuple(toUInt64(900000), 'assistant/tool_use') AS last_line_kind,
+			if(n % 3 = 0, concat('"', repeat('t', 1600), '"'), '') AS task_list
 		FROM (SELECT number AS n, intDiv(number, 3) AS s,
 			toDateTime64(?, 6, 'UTC') + toIntervalSecond(intDiv(intDiv(number, 3) * 2592000, ?)) AS at
 			FROM numbers(?))`, projectID, engineers, start, sessions, sessions*3)
