@@ -23,9 +23,70 @@ class PullRequestStateTest < ActiveSupport::TestCase
       closed_at: Time.utc(2026, 11, 30, 10), checked_at: Time.utc(2026, 12, 1, 9))
 
     assert_equal({ "state" => "merged", "base" => "main", "merge_commit" => "a" * 40, "closed_at" => "2026-11-30T10:00:00Z",
-                   "checked_at" => "2026-12-01T09:00:00Z", "error" => nil }, PullRequestState.answer(@project, PR))
+                   "checked_at" => "2026-12-01T09:00:00Z", "error" => nil, "after_review" => nil }, PullRequestState.answer(@project, PR))
     assert_nil PullRequestState.answer(@project, "https://github.com/acme/shop/pull/1")
     assert_nil PullRequestState.answer(@project, "")
+  end
+
+  test "the answer gives after_review as the job wrote it" do
+    after_review = { "status" => "known", "reviewed_head" => "b" * 40,
+                     "commits" => [ { "hash" => "c" * 40, "at" => "2026-12-01T08:00:00Z", "subject" => "Fix the list" } ] }
+    @project.pull_request_states.create!(url: PullRequestState.url_key(PR), state: "open", after_review: after_review)
+
+    assert_equal after_review, PullRequestState.answer(@project, PR)["after_review"]
+  end
+
+  # After the review
+
+  def commit(sha, at: Time.utc(2026, 12, 1, 8), subject: "A change", parents: [ "0" * 40 ])
+    Forge::Commit.new(sha: sha, at: at, subject: subject, parents: parents)
+  end
+
+  test "the reviewed head is the head of the run with the latest start, of the runs that have a head" do
+    record = { "reviews" => [
+      { "start" => "2026-12-01T09:00:00Z", "head" => "a" * 40 },
+      { "start" => "2026-12-01T11:00:00.5Z", "head" => "b" * 40 },
+      { "start" => "2026-12-01T12:00:00Z", "head" => nil },
+      { "start" => "2026-12-01T13:00:00Z" },
+      { "start" => "2026-12-01T10:00:00Z", "head" => "c" * 40 }
+    ] }
+
+    assert_equal "b" * 40, PullRequestState.reviewed_head(record)
+    assert_nil PullRequestState.reviewed_head({ "reviews" => [ { "start" => "2026-12-01T09:00:00Z", "head" => nil } ] })
+    assert_nil PullRequestState.reviewed_head({})
+    assert_nil PullRequestState.reviewed_head(nil)
+  end
+
+  test "the commits after the reviewed head are known, oldest first, with no merge commit" do
+    commits = [
+      commit("a" * 40, subject: "Before the review"),
+      commit("b" * 40, subject: "Reviewed"),
+      commit("c" * 40, at: Time.utc(2026, 12, 1, 9, 30), subject: "Fix the list"),
+      commit("d" * 40, subject: "Merge main", parents: [ "c" * 40, "9" * 40 ]),
+      commit("e" * 40, at: Time.parse("2026-12-01T12:00:00+02:00"), subject: "Fix the page"),
+      commit("f" * 40, subject: "The PR's merge commit")
+    ]
+
+    after = PullRequestState.after_review("b" * 12, commits, merge_commit: "f" * 40)
+
+    assert_equal({ "status" => "known", "reviewed_head" => "b" * 12, "commits" => [
+      { "hash" => "c" * 40, "at" => "2026-12-01T09:30:00Z", "subject" => "Fix the list" },
+      { "hash" => "e" * 40, "at" => "2026-12-01T10:00:00Z", "subject" => "Fix the page" }
+    ] }, after)
+    assert_equal [], PullRequestState.after_review("f" * 40, commits.first(5) + [ commit("f" * 40) ])["commits"]
+  end
+
+  test "a reviewed head that the PR no longer has is a rebase or a force-push, with no commits and no fallback by date" do
+    commits = [ commit("a" * 40), commit("c" * 40, at: Time.utc(2030, 1, 1)) ]
+
+    assert_equal({ "status" => "head_not_in_pr", "reviewed_head" => "b" * 40, "commits" => [] },
+      PullRequestState.after_review("b" * 40, commits))
+    assert_equal "head_not_in_pr", PullRequestState.after_review("a" * 6, commits)["status"], "a hash of 6 characters matches nothing"
+  end
+
+  test "a record with no reviewed head gives no commits" do
+    assert_equal({ "status" => "no_reviewed_head", "reviewed_head" => nil, "commits" => [] },
+      PullRequestState.after_review(nil, [ commit("a" * 40) ]))
   end
 
   test "a state is open, merged or closed, or none before the first good read" do

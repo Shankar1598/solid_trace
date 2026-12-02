@@ -14,6 +14,11 @@ module Forge
   # time of the merge or of the close, nil for an open PR.
   PullRequest = Data.define(:state, :base, :merge_commit, :closed_at)
 
+  # One commit of a PR. sha is the full hash, at the commit's time (UTC),
+  # subject the first line of its message, and parents the full hashes of
+  # its parents.
+  Commit = Data.define(:sha, :at, :subject, :parents)
+
   # A PR that an adapter knows. url is its row's url
   # (PullRequestState.url_key); repo is owner/name on the forge.
   Link = Data.define(:url, :adapter, :repo, :number)
