@@ -28,6 +28,7 @@ describe('eventKindText', () => {
   it('names each event kind in sentence case', () => {
     expect(eventKindText('execution_started')).toBe('Execution started')
     expect(eventKindText('take_over')).toBe('Take-over')
+    expect(eventKindText('hand_back')).toBe('Hand-back')
     expect(eventKindText('pr_opened')).toBe('PR opened')
     expect(eventKindText('stop')).toBe('Stop')
   })

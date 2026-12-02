@@ -132,8 +132,8 @@ class OauthBrowserSignInTest < ActionDispatch::IntegrationTest
     assert_equal "localhost", props.dig("client", "redirect_host")
     assert_equal "This program runs on a computer. Approve only if you started it.", props["loopback_warning"]
     assert_equal [ "Beta", "Acme" ], props["organizations"].map { |organization| organization["name"] }
-    assert_equal [ "Use the MCP server as you, in Beta: read its Logs and Issues, and change its Dashboards, " \
-                   "Monitors, Issues and Projects as your role allows." ], props["organizations"].first["scopes"]
+    assert_equal [ "Use the MCP server as you, in Beta: read its Logs and Issues, change its Dashboards, " \
+                   "Monitors, Issues and Projects, and start and hand back Runs, as your role allows." ], props["organizations"].first["scopes"]
     assert_equal "You can revoke this in Settings → User.", props["revoke_hint"]
   end
 

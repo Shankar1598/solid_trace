@@ -312,8 +312,8 @@ class OauthDeviceFlowTest < ActionDispatch::IntegrationTest
     assert_equal asked_at.iso8601, props["asked_at"]
     assert_equal PROGRAM_ADDRESS, props["asked_from"]
     assert_equal [ { "id" => @acme.id, "name" => "Acme", "slug" => "acme",
-                     "scopes" => [ "Use the MCP server as you, in Acme: read its Logs and Issues, and change its " \
-                                   "Dashboards, Monitors, Issues and Projects as your role allows." ],
+                     "scopes" => [ "Use the MCP server as you, in Acme: read its Logs and Issues, change its " \
+                                   "Dashboards, Monitors, Issues and Projects, and start and hand back Runs, as your role allows." ],
                      "two_factor_note" => nil, "capture_notice" => nil } ], props["organizations"]
     assert_nil props["no_organization"]
     assert_equal "You can revoke this in Settings → User.", props["revoke_hint"]

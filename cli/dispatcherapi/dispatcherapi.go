@@ -105,6 +105,19 @@ func TextSHA256(text string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// CommandsNote starts the first message of each Agent session that an
+// Execution starts (not of a resume, which has it): the factory's commands
+// that the agent uses in each Run, from the CLI, a ticket, a schedule or a
+// webhook.
+const CommandsNote = "You work in a SolidTrace factory Run. Use these commands:\n" +
+	"- 'solidtrace check' runs the checks of the repository's factory file; 'solidtrace check COMMAND' runs " +
+	"COMMAND as a check. Each check is Evidence of the Run.\n" +
+	"- 'solidtrace pr --title TEXT --description TEXT' pushes the commits of the Run's branch and opens its PR; " +
+	"a later call changes the title or the description. Commit your changes first. Open the PR only in this way.\n" +
+	"- 'solidtrace report --outcome done|needs-a-person|failed --summary TEXT' reports the end of your work. " +
+	"With needs-a-person, also give --question TEXT.\n\n" +
+	"The task:\n\n"
+
 // ActorTracker is the kind of a Run's starter that is a tracker user.
 const ActorTracker = "tracker"
 
@@ -415,32 +428,54 @@ type Task struct {
 	// the person types in the terminal.
 	Form string `json:"form,omitempty"`
 	// Restore is set when the machine of the Run's last Execution was
-	// lost: the wrapper restores the work-in-progress save into the new
-	// checkout (nil: no restore).
+	// lost, or when the last Execution was a take-over: the wrapper
+	// restores the work-in-progress save into the new checkout (nil: no
+	// restore).
 	Restore *Restore `json:"restore,omitempty"`
 }
 
 // Restore tells a new Execution that the machine of the Run's last
-// Execution was lost (the spec's V6).
+// Execution was lost (the spec's V6), or that a take-over ended.
 type Restore struct {
 	// Reason is EndPreempted, EndMachineStopped or MachineLost: why the
-	// last machine went.
+	// last machine went. It is TakeOverEnded when the last Execution was
+	// a take-over that ended for another reason, and WrapperLost when its
+	// wrapper ended with no end call.
 	Reason string `json:"reason"`
 	// LostAt is when the last Execution ended.
 	LostAt time.Time `json:"lost_at"`
-	// Executions are the lost Executions, newest first, after the last
-	// Execution that ended for another reason. The wrapper restores a
-	// work-in-progress save only when one of them made it: a save of an
-	// older Execution is not the Run's last work.
+	// Executions are the Executions whose save the new Execution can
+	// restore, newest first: each one after the last Execution that
+	// worked and whose end kept its work, and that Execution when it was
+	// a take-over. The wrapper restores a work-in-progress save only when
+	// one of them made it: a save of an older Execution is not the Run's
+	// last work.
 	Executions []string `json:"executions"`
+	// By is the name of the person who took the Run over, when Reason is
+	// TakeOverEnded.
+	By string `json:"by,omitempty"`
+	// SaveFailed is true when Reason is TakeOverEnded, and the take-over
+	// made no save of its work at its end: the save failed, or the
+	// wrapper ended with no end call.
+	SaveFailed bool `json:"save_failed,omitempty"`
 }
 
+// TakeOverEnded is the Restore reason after a take-over: at its end, the
+// wrapper saved the work that the person did not commit.
+const TakeOverEnded = "take-over ended"
+
+// WrapperLost is the Restore reason after a headless Execution whose
+// wrapper ended with no end call.
+const WrapperLost = "wrapper lost"
+
 // TaskRequest is the body of the wrapper's task call: the machine that
-// the Execution runs on, and the command that attaches a person to a
-// take-over there.
+// the Execution runs on, the command that attaches a person to a
+// take-over there, and the wrapper's version. A wrapper from before the
+// hand-back sends no version, and does not know the hand-back command.
 type TaskRequest struct {
-	VM     string `json:"vm,omitempty"`
-	Attach string `json:"attach,omitempty"`
+	VM      string `json:"vm,omitempty"`
+	Attach  string `json:"attach,omitempty"`
+	Version string `json:"version,omitempty"`
 }
 
 // EndAnswer is the Dispatcher's answer to an end call. TakeOver is the id
@@ -464,10 +499,11 @@ const (
 
 // Limits are the time limits of an Execution, in seconds. At a limit, the
 // wrapper interrupts the agent and ends the Execution with the reason
-// EndTimeout. 0 is the default limit.
+// EndTimeout. A take-over at its idle limit ends as a hand-back
+// (EndHandedBack), unless it has a report. 0 is the default limit.
 type Limits struct {
 	// IdleSeconds is the longest time with no event on the harness's
-	// output stream.
+	// output stream, or in a take-over, with no work in the terminal.
 	IdleSeconds int64 `json:"idle_seconds"`
 	// TotalSeconds is the longest time of the Execution, from its task
 	// call.
@@ -505,6 +541,12 @@ const (
 	// stopped, and the Execution continues; with none, the Execution ends
 	// with the reason EndInterrupted.
 	CommandInterrupt = "interrupt"
+	// CommandHandBack: the person who took the Run over handed it back,
+	// or the take-over was idle for its idle limit (IdleLimit). End the
+	// take-over Execution with the reason EndHandedBack. The Run keeps the
+	// hand-back's message, and a headless Execution continues the Agent
+	// session.
+	CommandHandBack = "hand_back"
 )
 
 // Command is one command to the wrapper of an Execution.
@@ -515,6 +557,10 @@ type Command struct {
 	// Message is the message of a CommandMessage, or of a
 	// CommandInterrupt that has one.
 	Message *Message `json:"message,omitempty"`
+	// IdleLimit is true on the CommandHandBack of the wrapper's idle call:
+	// the take-over was idle for its idle limit, and no person handed the
+	// Run back first.
+	IdleLimit bool `json:"idle_limit,omitempty"`
 }
 
 // Interrupt is the body of an interrupt of a running Run. Text is an
@@ -701,6 +747,10 @@ const (
 	// EndInterrupted: a person interrupted the agent with no message. The
 	// Run waits on a person.
 	EndInterrupted = "interrupted"
+	// EndHandedBack: the person handed the taken-over Run back, or the
+	// take-over was idle for its idle limit (Error says so). The Run is
+	// queued with the hand-back's message.
+	EndHandedBack = "handed back"
 	// EndUsageLimit: the harness's result reported the usage limit of the
 	// Execution's account. The end call has the reset time when the
 	// harness gave one. The account is not free until then, and the Run
@@ -752,7 +802,9 @@ type ExecutionEnd struct {
 	// before the end (for each reason), or which limit passed, for
 	// EndTimeout.
 	Error string `json:"error,omitempty"`
-	// ExitCode is the harness's exit code (nil: the harness did not run).
+	// ExitCode is the harness's exit code, and -1 when it is not known
+	// (nil: the harness did not run). In the interactive form, it is the
+	// exit code of the terminal's program.
 	ExitCode        *int       `json:"exit_code,omitempty"`
 	TaskDeliveredAt *time.Time `json:"task_delivered_at,omitempty"`
 	// BackgroundTasksKilled is the count of the agent's background tasks
@@ -778,6 +830,10 @@ type ExecutionEnd struct {
 	// each memory file that the wrapper did not save, with the reason, and
 	// a download that failed.
 	Memory []string `json:"memory,omitempty"`
+	// SaveFailed is true when the save at the end of a take-over failed.
+	// A Dispatcher from before it refuses the body (the wrapper then
+	// sends the end call with no SaveFailed).
+	SaveFailed bool `json:"save_failed,omitempty"`
 }
 
 // AccountSwitched is the answer to a switch of a Run's account: the Run,
@@ -799,6 +855,17 @@ type StartRun struct {
 	// Branch is the Run's base branch ("" is the Project's default base
 	// branch, else the repository's default branch).
 	Branch string `json:"branch,omitempty"`
+	// Interactive starts the Run in a take-over by the person: its first
+	// Execution is in the interactive form, and the agent works on the
+	// prompt in a terminal that the person attaches to.
+	Interactive bool `json:"interactive,omitempty"`
+}
+
+// HandBack is the body of a hand-back of a taken-over Run. Text is an
+// optional message to the agent. With none, the Dispatcher keeps a
+// default message that tells the agent to continue the task.
+type HandBack struct {
+	Text string `json:"text,omitempty"`
 }
 
 // FactorySettings are a Project's Factory settings, as the Dispatcher
@@ -1390,6 +1457,15 @@ func (c *Client) Stop(ctx context.Context, id string) (Run, error) {
 func (c *Client) TakeOver(ctx context.Context, id string) (Run, error) {
 	var run Run
 	err := c.call(ctx, http.MethodPost, "/runs/"+url.PathEscape(id)+"/take-over", nil, &run)
+	return run, err
+}
+
+// HandBack hands a taken-over Run back, with the message text or none:
+// the take-over ends, and a headless Execution continues the Agent
+// session with the message.
+func (c *Client) HandBack(ctx context.Context, id, text string) (Run, error) {
+	var run Run
+	err := c.call(ctx, http.MethodPost, "/runs/"+url.PathEscape(id)+"/hand-back", HandBack{Text: text}, &run)
 	return run, err
 }
 

@@ -25,6 +25,11 @@ import (
 // Run is taken over. A Run that waits on an account limit refuses a
 // take-over, with the reset time: no account can run it before then.
 //
+// A person's start with interactive set queues the new Run in the same
+// way: its first Execution is the person's take-over, and the agent's
+// first message in the terminal has the factory's commands and the Run's
+// prompt.
+//
 // A take-over Execution's end sets the Run's state from a report made
 // during it; with none, the Run waits on a person. Messages to a
 // taken-over Run are kept, and queue the Run when the take-over ends.
@@ -40,6 +45,12 @@ const reasonMessagesAfterTakeOver = "messages came during the take-over: a new E
 // queued, until its take-over Execution starts.
 func reasonQueuedForTakeOver(by string) string {
 	return "queued for the take-over by " + by + ": a new Execution continues the Agent session in a terminal"
+}
+
+// reasonQueuedToStartInATerminal is the reason of a Run that a person
+// started in a take-over, until its first Execution starts.
+func reasonQueuedToStartInATerminal(by string) string {
+	return "queued to start in a terminal for " + by
 }
 
 // notTakeOverable is the error of a take-over of a Run that cannot be

@@ -16,6 +16,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/solidtrace/cli/dispatcherapi"
 )
 
 // The work-in-progress save (the spec's V4) and the checkpoint (V5). One
@@ -33,7 +35,9 @@ import (
 // the halt removed the boundary. The push is the wrapper's, as the push
 // before the end is, with the forge token in a header.
 
-// reasonCheckpoint is the reason of a checkpoint's save.
+// reasonCheckpoint is the reason of a checkpoint's save. The other saves
+// have the reason of their end: dispatcherapi.EndPreempted,
+// dispatcherapi.EndMachineStopped or dispatcherapi.TakeOverEnded.
 const reasonCheckpoint = "checkpoint"
 
 // The limits of the untracked files that a save keeps: each file of
@@ -116,12 +120,12 @@ func (e *execution) checkpoints(ctx context.Context, start time.Time) {
 	}
 }
 
-// wipSaver is the work-in-progress save of an Execution's checkout.
-// errRestoring is the refusal of a save before a restarted Execution's
-// harness starts (execution.restoring).
-var errRestoring = errors.New("the harness of this restarted Execution did not start: the work-in-progress ref " +
-	"keeps the lost Execution's save for the next Execution")
+// errRestoring is the refusal of a save before the harness or the terminal
+// of a restarted Execution or of a take-over starts (execution.restoring).
+var errRestoring = errors.New("no harness and no terminal of this Execution started: the work-in-progress ref " +
+	"keeps its save for the next Execution")
 
+// wipSaver is the work-in-progress save of an Execution's checkout.
 type wipSaver struct {
 	e *execution
 	// mu holds one save at a time: a checkpoint's push never comes after
@@ -142,19 +146,53 @@ func (s *wipSaver) lastCheckpoint() time.Time {
 	return s.at
 }
 
+// saveMode is how a caller saves.
+type saveMode struct {
+	// reason is the reason in the WIP commit's message.
+	reason string
+	// skipUnchanged saves nothing when the last save has the same work.
+	skipUnchanged bool
+	// skipUntouched saves nothing when no save was made and the checkout
+	// is as the clone made it, with no untracked file that a save leaves
+	// out.
+	skipUntouched bool
+	// inBoundary runs the git commands in the kill boundary.
+	inBoundary bool
+}
+
 // save is the preemption handler's save. It always pushes.
 func (s *wipSaver) save(ctx context.Context, reason string) (savedWork, error) {
-	saved, _, err := s.run(ctx, reason, false)
+	saved, _, err := s.run(ctx, saveMode{reason: reason})
 	return saved, err
 }
 
 // checkpoint saves the work when it changed since the last save. It is
-// true when it pushed.
+// true when it pushed. It runs while the agent works, so its git commands
+// are in the kill boundary.
 func (s *wipSaver) checkpoint(ctx context.Context) (savedWork, bool, error) {
-	return s.run(ctx, reasonCheckpoint, true)
+	saved, pushed, err := s.run(ctx, saveMode{reason: reasonCheckpoint, skipUnchanged: true, skipUntouched: true,
+		inBoundary: true})
+	if pushed {
+		s.atMu.Lock()
+		s.at = s.e.clock.Now()
+		s.atMu.Unlock()
+	}
+	return saved, pushed, err
 }
 
-func (s *wipSaver) run(ctx context.Context, reason string, checkpoint bool) (savedWork, bool, error) {
+// takeOverEnded is the save at the end of a take-over, and is true when it
+// pushed. It saves also when a checkpoint saved the same work: the restore
+// takes this save's reason as the proof that the save has all the work of
+// the take-over. It runs after the end procedure, which removed the kill
+// boundary: no process of the take-over runs then.
+func (s *wipSaver) takeOverEnded(ctx context.Context) (savedWork, bool, error) {
+	return s.run(ctx, saveMode{reason: dispatcherapi.TakeOverEnded, skipUntouched: true})
+}
+
+// run saves the work in the checkout and its submodules to the Run's WIP
+// ref, unless mode skips it. It is true when it pushed, and the saved
+// work has the agent's HEAD as its parent.
+func (s *wipSaver) run(ctx context.Context, mode saveMode) (savedWork, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	e := s.e
@@ -168,7 +206,7 @@ func (s *wipSaver) run(ctx context.Context, reason string, checkpoint bool) (sav
 	if err != nil {
 		return savedWork{}, false, err
 	}
-	git := s.gitCommand(checkpoint)
+	git := s.gitCommand(mode.inBoundary)
 	root := &repoSave{work: e.checkout, gitDir: filepath.Join(e.checkout, ".git"), pushURL: e.task.CloneURL}
 	defer root.remove()
 	if info, err := os.Lstat(root.gitDir); err != nil || !info.IsDir() {
@@ -177,13 +215,15 @@ func (s *wipSaver) run(ctx context.Context, reason string, checkpoint bool) (sav
 	if err := s.snapshot(ctx, git, root, 0); err != nil {
 		return savedWork{}, false, err
 	}
-	key := root.key()
-	if checkpoint && (key == s.last || s.last == "" && root.tree == root.headTree && root.head == e.startTip && !root.subsChanged()) {
+	unchanged := mode.skipUnchanged && root.key() == s.last
+	untouched := mode.skipUntouched && s.last == "" && root.tree == root.headTree && root.head == e.startTip &&
+		!root.subsChanged() && !root.leftOutWork()
+	if unchanged || untouched {
 		return savedWork{}, false, nil
 	}
 	now := e.clock.Now().UTC().Truncate(time.Second)
 	message := fmt.Sprintf("WIP [skip ci]: saved by the factory at %s, Run %s, Execution %s, reason %s. Not reviewed.",
-		now.Format(time.RFC3339), e.task.RunID, e.task.ExecutionID, reason)
+		now.Format(time.RFC3339), e.task.RunID, e.task.ExecutionID, mode.reason)
 	var skipped []string
 	// The submodules first, then the checkout, each to the same ref name.
 	var saveSubs func(r *repoSave)
@@ -206,17 +246,12 @@ func (s *wipSaver) run(ctx context.Context, reason string, checkpoint bool) (sav
 	skipped = append(root.allSkipped(), skipped...)
 	// The checkout's commit names what the save left out, so that a
 	// restore can say what did not come back.
-	if err := s.commitAndPush(ctx, git, root, message+leftOutText(skipped), ref, now); err != nil {
+	if err := s.commitAndPush(ctx, git, root, message+tipsText(e.branchTips())+leftOutText(skipped), ref, now); err != nil {
 		return savedWork{}, false, err
 	}
 	// The key after the pushes has each submodule push that failed, so
 	// that the next checkpoint tries it again.
 	s.last = root.key()
-	if checkpoint {
-		s.atMu.Lock()
-		s.at = e.clock.Now()
-		s.atMu.Unlock()
-	}
 	return savedWork{Commit: root.commit, Skipped: skipped, parent: root.head}, true, nil
 }
 
@@ -234,8 +269,11 @@ type repoSave struct {
 	// the working tree. recorded is the commit that the parent's HEAD
 	// records for a submodule.
 	head, headTree, tree, recorded string
-	skipped                        []string
-	subs                           []*repoSave
+	// skipped are the files that the save leaves out: the ignored ones,
+	// and leftOut, the untracked ones that are too large or that git
+	// cannot add.
+	skipped, leftOut []string
+	subs             []*repoSave
 	// notSaved is why a submodule is not saved ("": it is).
 	notSaved string
 	commit   string
@@ -269,10 +307,16 @@ func (r *repoSave) subsChanged() bool {
 	return slices.ContainsFunc(r.subs, func(sub *repoSave) bool { return sub.notSaved != "" || sub.changed() })
 }
 
+// leftOutWork tells if the save of r or of a submodule leaves out an
+// untracked file that is not ignored.
+func (r *repoSave) leftOutWork() bool {
+	return len(r.leftOut) > 0 || slices.ContainsFunc(r.subs, (*repoSave).leftOutWork)
+}
+
 // allSkipped are the files that the save of r and of its submodules left
 // out, as paths in the checkout.
 func (r *repoSave) allSkipped() []string {
-	out := slices.Clone(r.skipped)
+	out := append(slices.Clone(r.skipped), r.leftOut...)
 	for _, sub := range r.subs {
 		out = append(out, sub.allSkipped()...)
 	}
@@ -373,7 +417,7 @@ func (s *wipSaver) snapshot(ctx context.Context, git gitCommand, r *repoSave, de
 		}
 		r.skipped = append(r.skipped, prefix+name)
 	}
-	var keep []byte
+	var keep []string
 	var total int64
 	full := false
 	for _, name := range splitNUL(untracked) {
@@ -385,21 +429,21 @@ func (s *wipSaver) snapshot(ctx context.Context, git gitCommand, r *repoSave, de
 		// A folder is a repository of its own in the working tree.
 		if strings.HasSuffix(name, "/") || size > untrackedFileLimit || full || total+size > untrackedTotalLimit {
 			full = full || size <= untrackedFileLimit && total+size > untrackedTotalLimit
-			r.skipped = append(r.skipped, prefix+name)
+			r.leftOut = append(r.leftOut, prefix+name)
 			continue
 		}
 		total += size
-		keep = append(append(keep, name...), 0)
+		keep = append(keep, name)
 	}
 	if _, err := run(nil, "add", "--update"); err != nil {
 		return err
 	}
-	if len(keep) > 0 {
-		// The agent works during a checkpoint: with --remove, a file that
-		// went after the list is passed over, not an error as in git add.
-		if _, err := run(keep, "update-index", "--add", "--remove", "-z", "--stdin"); err != nil {
-			return err
-		}
+	notAdded, err := addUntracked(ctx, keep, run)
+	if err != nil {
+		return err
+	}
+	for _, name := range notAdded {
+		r.leftOut = append(r.leftOut, prefix+name)
 	}
 	if err := s.submodules(ctx, git, r, depth); err != nil {
 		return err
@@ -410,6 +454,33 @@ func (s *wipSaver) snapshot(ctx context.Context, git gitCommand, r *repoSave, de
 	}
 	r.tree = strings.TrimSpace(tree)
 	return nil
+}
+
+// addUntracked adds the untracked files names to the save's index with
+// run, and gives those that git cannot add, such as a file that the run
+// user cannot read (a container wrote it). git adds all the files of a
+// call or none: it halves the files of a call that fails, to find them.
+func addUntracked(ctx context.Context, names []string, run func(stdin []byte, args ...string) (string, error)) ([]string, error) {
+	if len(names) == 0 {
+		return nil, nil
+	}
+	// The agent works during a checkpoint: with --remove, a file that
+	// went after the list is passed over, not an error as in git add.
+	_, err := run([]byte(strings.Join(names, "\x00")+"\x00"), "update-index", "--add", "--remove", "-z", "--stdin")
+	switch {
+	case err == nil:
+		return nil, nil
+	case ctx.Err() != nil:
+		return nil, err
+	case len(names) == 1:
+		return names, nil
+	}
+	first, err := addUntracked(ctx, names[:len(names)/2], run)
+	if err != nil {
+		return nil, err
+	}
+	second, err := addUntracked(ctx, names[len(names)/2:], run)
+	return append(first, second...), err
 }
 
 // prepare makes the save's own folder in the Execution's directory: root
@@ -657,6 +728,42 @@ func leftOutText(skipped []string) string {
 		b.WriteString(name + "\n")
 	}
 	return b.String()
+}
+
+// branchTips are the commits that the Run's branch on the remote can be at
+// when only this machine pushes it: the tip that the wrapper cloned or
+// pushed last, the tip that the checkout's own push or fetch found, and
+// the tip of the branch in the checkout, which the push before the end
+// pushes. It runs no git (readRef).
+func (e *execution) branchTips() []string {
+	var tips []string
+	add := func(id string) {
+		if objectID(id) && !slices.Contains(tips, id) {
+			tips = append(tips, id)
+		}
+	}
+	if tip, ok := e.remoteTip.Load().(string); ok {
+		add(tip)
+	}
+	for _, ref := range []string{"refs/remotes/origin/", "refs/heads/"} {
+		if id, err := readRef(filepath.Join(e.checkout, ".git"), ref+e.task.Branch); err == nil {
+			add(id)
+		}
+	}
+	return tips
+}
+
+// tipsHeading starts the line of a WIP commit's message that has the
+// branchTips at the save.
+const tipsHeading = "The Run's branch on the remote: "
+
+// tipsText is the line of a WIP commit's message that has tips ("" when
+// there are none).
+func tipsText(tips []string) string {
+	if len(tips) == 0 {
+		return ""
+	}
+	return "\n\n" + tipsHeading + strings.Join(tips, " ")
 }
 
 // splitNUL splits git's -z output.

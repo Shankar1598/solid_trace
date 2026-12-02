@@ -40,6 +40,7 @@ import (
 
 	"github.com/solidtrace/cli/agentsocket"
 	"github.com/solidtrace/cli/dispatcherapi"
+	"github.com/solidtrace/cli/version"
 	"github.com/solidtrace/factory/internal/killboundary"
 )
 
@@ -122,6 +123,8 @@ func Main(ctx context.Context, getenv func(string) string, environ []string, std
 // setup.
 type keptWork struct {
 	projectDir *os.Root
+	// remoteTip is that Execution's remoteTip.
+	remoteTip any
 }
 
 // cleanUp deletes what a take-over did not use: the workspace and the
@@ -147,7 +150,8 @@ func execute(ctx context.Context, cfg *config, boundary killBoundary, runUser ru
 	if kept != nil {
 		tries = endTries
 	}
-	task, err := c.task(ctx, dispatcherapi.TaskRequest{VM: cfg.vm, Attach: cfg.attachCommand(runUser.name)}, tries)
+	task, err := c.task(ctx, dispatcherapi.TaskRequest{VM: cfg.vm, Attach: cfg.attachCommand(runUser.name),
+		Version: version.Version}, tries)
 	if err != nil {
 		fmt.Fprintln(stderr, "wrapper:", err)
 		boundary.Remove(emptyWait)
@@ -220,7 +224,7 @@ func execute(ctx context.Context, cfg *config, boundary killBoundary, runUser ru
 				}
 				return 0, next, &keptWork{}
 			}
-			return 0, next, &keptWork{projectDir: e.uploads.root()}
+			return 0, next, &keptWork{projectDir: e.uploads.root(), remoteTip: e.remoteTip.Load()}
 		}
 		// The preemption handler has the end.
 		<-e.preempted
@@ -370,21 +374,26 @@ type execution struct {
 	// resumed is true when the task resumes the Agent session and the
 	// restore put its transcript back: the harness gets --resume.
 	resumed bool
-	// lostNote is the first message's text after a lost machine
-	// (restoreWork): what is back and what is not ("": no lost machine).
+	// lostNote is the first message's text after a lost machine or a
+	// take-over (restoreWork): what is back and what is not ("": none).
 	lostNote string
-	// restoring is true from the start of a restarted Execution's setup
-	// (the task has a Restore) until its harness starts: no save and no
-	// push to the WIP ref replaces the lost Execution's save, which the
-	// WIP ref then keeps for the next Execution. Before the harness, the
-	// checkout has no work of the agent's: a save of a clone, or of a
-	// restore that did not end, would put a wrong save on the forge.
+	// restoring is true from the start of the setup of a restarted
+	// Execution (the task has a Restore) or of a take-over, until its
+	// harness or its terminal starts: no save and no push to the WIP ref
+	// replaces an older save, which the WIP ref then keeps for the next
+	// Execution. Before the harness, the checkout has no work of the
+	// agent's or of a person: a save of a clone, or of a restore that did
+	// not end, would put a wrong save on the forge. It stays false for a
+	// take-over that keeps the checkout of the Execution before: that
+	// checkout has work.
 	restoring atomic.Bool
 	// prMu holds one pr call at a time, and the push before the end until
-	// a pr call's push ended. pushedTip is the commit that the last pr
-	// call pushed.
-	prMu      sync.Mutex
-	pushedTip string
+	// a pr call's push ended.
+	prMu sync.Mutex
+	// remoteTip is the tip of the Run's branch on the remote (a string),
+	// as the wrapper last cloned or pushed it on this machine: startTip,
+	// then the commit of each push of a pr call or before the end.
+	remoteTip atomic.Value
 	// kept is what the Execution that this take-over follows left on the
 	// machine (nil: this is the allocation's first Execution).
 	kept *keptWork
@@ -394,6 +403,9 @@ type execution struct {
 	// stopTerminal ends the interactive form's terminal (nil: the
 	// headless form, or no terminal yet). The end calls it, under mu.
 	stopTerminal func()
+	// handBackDue is true when the hand-back command came before the
+	// terminal started (handBack). Under mu.
+	handBackDue bool
 	// coreEnv is the environment of the hc commands (the interactive
 	// form): the run user's names and home, and no secret.
 	coreEnv []string
@@ -416,15 +428,28 @@ func (e *execution) run(ctx context.Context, environ []string) dispatcherapi.Exe
 	if !e.owner.CompareAndSwap(ownerNone, ownerEnd) {
 		return end
 	}
-	// Before the end: each commit that is not pushed, and no secret file.
-	// After the end call: no workspace and no home of the run user,
-	// unless a take-over follows on this machine (execute).
-	if failed := e.push(environ, ""); failed != "" {
+	// Before the end: the save of a take-over's work, each commit that is
+	// not pushed, and no secret file. After the end call: no workspace and
+	// no home of the run user, unless a take-over follows on this machine
+	// (execute).
+	addError := func(failed string) {
+		if failed == "" {
+			return
+		}
 		if end.Error != "" {
 			end.Error += "; "
 		}
 		end.Error += failed
 	}
+	saveParent := ""
+	if e.interactive() {
+		var err error
+		if saveParent, err = e.saveTakeOver(); err != nil {
+			end.SaveFailed = true
+			addError(err.Error())
+		}
+	}
+	addError(e.push(environ, saveParent))
 	e.removeSecrets()
 	// The output stream is read to its end now: the last
 	// background_tasks_changed event counts, also when the harness wrote
@@ -798,19 +823,6 @@ func writeProblem(w http.ResponseWriter, status int, message string) {
 	_ = json.NewEncoder(w).Encode(dispatcherapi.Problem{Error: message})
 }
 
-// commandsNote starts the first message of each Agent session that an
-// Execution starts (not of a resume, which has it): the factory's commands
-// that the agent uses in each Run, from the CLI, a ticket, a schedule or a
-// webhook.
-const commandsNote = "You work in a SolidTrace factory Run. Use these commands:\n" +
-	"- 'solidtrace check' runs the checks of the repository's factory file; 'solidtrace check COMMAND' runs " +
-	"COMMAND as a check. Each check is Evidence of the Run.\n" +
-	"- 'solidtrace pr --title TEXT --description TEXT' pushes the commits of the Run's branch and opens its PR; " +
-	"a later call changes the title or the description. Commit your changes first. Open the PR only in this way.\n" +
-	"- 'solidtrace report --outcome done|needs-a-person|failed --summary TEXT' reports the end of your work. " +
-	"With needs-a-person, also give --question TEXT.\n\n" +
-	"The task:\n\n"
-
 // headless is the command line of the headless form of Claude Code.
 func (e *execution) headless() []string {
 	args := []string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
@@ -917,12 +929,12 @@ func (e *execution) follow(stdout *os.File, exited <-chan struct{}) dispatcherap
 	// place of the prompt when the Agent session resumes, else after it.
 	text := e.task.Prompt
 	if !e.resumed {
-		text = commandsNote + text
+		text = dispatcherapi.CommandsNote + text
 	}
 	if e.lostNote != "" {
 		text = e.lostNote
 		if !e.resumed {
-			text = commandsNote + e.task.Prompt + "\n\n" + e.lostNote
+			text = dispatcherapi.CommandsNote + e.task.Prompt + "\n\n" + e.lostNote
 		}
 	}
 	message, _ := json.Marshal(map[string]any{"type": "user", "uuid": taskUUID, "session_id": "",

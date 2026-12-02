@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -30,11 +31,11 @@ import (
 //
 // In the interactive form there is no stream: the harness's settings have
 // no Stop hook (the hook never refuses during a take-over), the idle limit
-// does not apply (no output event comes; only the total limit counts),
-// and AskUserQuestion stays, because a person is there. A report through the
-// agent's socket still works: the end of the interactive Agent session
-// ends the Execution, and the Dispatcher sets the Run's state from the
-// report.
+// counts from hc's status of the terminal (idleSince) and ends the
+// take-over as a hand-back (endIdle), and AskUserQuestion stays, because
+// a person is there. A report through the agent's socket still works: the
+// end of the interactive Agent session ends the Execution, and the
+// Dispatcher sets the Run's state from the report.
 
 // HarnessEnvCommand is the wrapper program's command that starts the
 // harness with the environment of a file: the hc terminal runs it, so
@@ -107,6 +108,9 @@ func (e *execution) setupTakeOver(ctx context.Context, environ []string) error {
 		return fmt.Errorf("find the tip of the Run's branch: %w", err)
 	}
 	e.startTip = strings.TrimSpace(tip)
+	if e.kept.remoteTip != nil {
+		e.remoteTip.Store(e.kept.remoteTip)
+	}
 	e.workDir = filepath.Join(checkout, folder)
 	if info, err := os.Stat(e.workDir); err != nil || !info.IsDir() {
 		return fmt.Errorf("the checkout has no folder %s, the Project's folder", folder)
@@ -119,7 +123,8 @@ func (e *execution) setupTakeOver(ctx context.Context, environ []string) error {
 // hook), with AskUserQuestion, and with SolidTrace's MCP server for an
 // Issue or a Monitor Run. With no transcript of the Agent session on the
 // machine (no Execution before started its harness), the session starts
-// with its id and the Run's task as its first message.
+// with its id, and its first message is that of a headless Execution: the
+// factory's commands and the Run's task.
 func (e *execution) interactiveArgs() []string {
 	args := []string{"--permission-mode", "bypassPermissions", "--settings", e.cfg.harnessSettings()}
 	if e.task.MCP != nil {
@@ -128,10 +133,11 @@ func (e *execution) interactiveArgs() []string {
 	if _, err := e.uploads.root().Stat(e.task.SessionID + ".jsonl"); err == nil {
 		return append(args, "--resume", e.task.SessionID)
 	}
-	// The Agent session starts here: its first message is the Run's task.
 	args = append(args, "--session-id", e.task.SessionID)
 	if e.task.Prompt != "" {
-		args = append(args, "--", e.task.Prompt)
+		// One argument: with a prompt of 64 KiB, it is below Linux's limit
+		// of 128 KiB for an argument.
+		args = append(args, "--", dispatcherapi.CommandsNote+e.task.Prompt)
 	}
 	return args
 }
@@ -212,6 +218,9 @@ func (e *execution) runInteractive(environ []string) dispatcherapi.ExecutionEnd 
 	// The start of the end ends the terminal's program; the kill after
 	// endWait ends what is left, the core too.
 	e.mu.Lock()
+	// The person works now: the saves of the take-over replace the save
+	// that the setup restored.
+	e.restoring.Store(false)
 	e.stopTerminal = func() {
 		if out, err := e.hc("kill", address); err != nil {
 			fmt.Fprintf(e.log, "wrapper: hc kill %s: %v: %s\n", address, err, lastLines(out, 5))
@@ -223,11 +232,21 @@ func (e *execution) runInteractive(environ []string) dispatcherapi.ExecutionEnd 
 		e.kill = time.AfterFunc(endWait, e.killAll)
 	}
 	stop := e.stopTerminal
+	endAsHandBack := e.handBackDue && !ending
 	e.mu.Unlock()
 	if ending {
 		go stop()
 	}
+	if endAsHandBack {
+		e.beginEnd(dispatcherapi.EndHandedBack, "", true)
+	}
 	code := e.waitForTerminal(address)
+	if code == nil {
+		// The terminal ran: the end call has an exit code
+		// (dispatcherapi.ExecutionEnd).
+		unknown := -1
+		code = &unknown
+	}
 	e.killAll()
 	e.mu.Lock()
 	if e.kill != nil {
@@ -241,21 +260,141 @@ func (e *execution) runInteractive(environ []string) dispatcherapi.ExecutionEnd 
 	return dispatcherapi.ExecutionEnd{Reason: reason, Error: why, ExitCode: code}
 }
 
+// saveTakeOver saves the work in the checkout to the Run's WIP ref at the
+// end of a take-over, after the end procedure and before the push. The
+// Run's next Execution restores it (dispatcherapi.TakeOverEnded): else the
+// work that the person did not commit goes with the checkout. So does the
+// work of the headless agent, when the take-over kept its checkout and the
+// terminal did not start. A setup that made no checkout, or a new checkout
+// in which no terminal started, saves nothing: the WIP ref keeps its save.
+// It gives the parent of the save ("": no save).
+func (e *execution) saveTakeOver() (parent string, err error) {
+	if e.checkout == "" || e.restoring.Load() {
+		return "", nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), checkpointWait)
+	defer cancel()
+	saved, pushed, err := e.saver.takeOverEnded(ctx)
+	if err != nil {
+		return "", fmt.Errorf("the save of the take-over's work that was not committed failed: %w", err)
+	}
+	if pushed {
+		fmt.Fprintf(e.log, "wrapper: the end of the take-over saved the work in %s (%d files left out)\n", saved.Commit,
+			len(saved.Skipped))
+	}
+	return saved.parent, nil
+}
+
+// handBack ends the take-over at the hand-back command, as at a stop, with
+// the end's error why. The save, the push and the end call follow. Before
+// the terminal starts, the end waits for it: an end of the setup would
+// save nothing (saveTakeOver). The headless agent's work in the checkout
+// would then go with the machine.
+func (e *execution) handBack(why string) {
+	e.mu.Lock()
+	started := e.stopTerminal != nil
+	e.handBackDue = !started
+	e.mu.Unlock()
+	if started {
+		e.beginEnd(dispatcherapi.EndHandedBack, why, true)
+	}
+}
+
+// idleWhy is the end's error of a take-over that was idle for limit.
+func idleWhy(limit time.Duration) string {
+	return fmt.Sprintf("the take-over was idle for %s (the idle limit)", limit)
+}
+
+// hcTerminal is what the wrapper reads of hc get --json. Status is the
+// program's own status (null when it said none), and StatusMS is when its
+// state last changed, in ms since the epoch.
+type hcTerminal struct {
+	State    string `json:"state"`
+	ExitCode *int   `json:"exit_code"`
+	Status   *struct {
+		State string `json:"state"`
+	} `json:"status"`
+	StatusMS *int64 `json:"status_ms"`
+}
+
+// idleSince gives last, the time of the take-over's last work, moved by
+// the terminal t at now: to now when its program works (the state
+// working), to the time of its last state change, or with no status, to
+// now when the transcript grew from size. A long tool call stays working,
+// so it is no idle time. It also gives the transcript's size.
+func (e *execution) idleSince(t hcTerminal, last, now time.Time, size int64) (time.Time, int64) {
+	switch {
+	case t.Status != nil && t.Status.State == "working":
+		return now, size
+	case t.Status != nil:
+		if t.StatusMS != nil {
+			if changed := time.UnixMilli(*t.StatusMS); changed.After(last) {
+				return changed, size
+			}
+		}
+		return last, size
+	}
+	if n := e.transcriptSize(); n != size {
+		return now, n
+	}
+	return last, size
+}
+
+// transcriptSize is the size of the Agent session's transcript (-1: none).
+func (e *execution) transcriptSize() int64 {
+	if root := e.uploads.root(); root != nil {
+		if info, err := root.Stat(e.task.SessionID + ".jsonl"); err == nil {
+			return info.Size()
+		}
+	}
+	return -1
+}
+
+// endIdle ends a take-over that was idle for limit. The idle call hands
+// the Run back with the default message of a person who left. The
+// hand-back command of the call (IdleLimit) then ends the take-over as at
+// a hand-back: the save, the push and the end call follow, and a headless
+// Execution continues. A conflict means that the idle limit does not
+// continue the Run (it is closed or stopped, or the take-over has a
+// report): the take-over ends with EndTimeout. It gives
+// an error when the Dispatcher gave no answer, or one that is not final
+// (5xx, 401): the next tick calls again.
+func (e *execution) endIdle(limit time.Duration) error {
+	ctx, cancel := context.WithTimeout(context.Background(), hcWait)
+	defer cancel()
+	a, err := e.client.call(ctx, "idle", struct{}{})
+	switch {
+	case err != nil:
+		return err
+	case a.status/100 == 2:
+	case a.status == http.StatusNotFound:
+		// A Dispatcher from before the idle limit of a take-over: the
+		// take-over stays until its total limit.
+		fmt.Fprintln(e.log, "wrapper: the take-over is idle, but the Dispatcher does not know the idle call:", a.err("idle"))
+	case a.status == http.StatusConflict:
+		fmt.Fprintln(e.log, "wrapper: the take-over is idle:", a.err("idle"))
+		e.beginEnd(dispatcherapi.EndTimeout, idleWhy(limit), true)
+	default:
+		return a.err("idle")
+	}
+	return nil
+}
+
 // waitForTerminal waits until the terminal's program ended, and gives its
-// exit code (nil when the core is gone, as after the end's kill).
+// exit code (nil when the core is gone, as after the end's kill). It ends
+// the take-over when it is idle for the idle limit (endIdle).
 func (e *execution) waitForTerminal(address string) *int {
 	tick := time.NewTicker(e.cfg.limitEvery)
 	defer tick.Stop()
+	limit, last, size := e.task.Limits.Idle(), e.cfg.clock(), e.transcriptSize()
+	idleDone, idleFailing := false, false
 	for failures := 0; ; <-tick.C {
 		// After the cgroup kill, no program of the terminal is left.
 		if e.killed.Load() {
 			return nil
 		}
 		out, err := e.hc("get", "--json", address)
-		var t struct {
-			State    string `json:"state"`
-			ExitCode *int   `json:"exit_code"`
-		}
+		var t hcTerminal
 		if err == nil {
 			err = decodeJSON(out, &t)
 		}
@@ -269,6 +408,16 @@ func (e *execution) waitForTerminal(address string) *int {
 		failures = 0
 		if t.State == "finished" {
 			return t.ExitCode
+		}
+		now := e.cfg.clock()
+		last, size = e.idleSince(t, last, now, size)
+		if !idleDone && now.Sub(last) >= limit {
+			err := e.endIdle(limit)
+			// One line for each outage, not one for each try.
+			if err != nil && !idleFailing {
+				fmt.Fprintln(e.log, "wrapper: the idle call failed; the wrapper tries again:", err)
+			}
+			idleDone, idleFailing = err == nil, err != nil
 		}
 	}
 }

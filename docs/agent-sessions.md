@@ -687,7 +687,7 @@ Each Execution gets one subscription account of the pool: the free account with 
 
 ## The first message of a Run's Agent session
 
-The wrapper puts the factory's commands before the task in the first message of each Agent session that an Execution starts, for each Run: `solidtrace check` (the checks of the factory file, or `solidtrace check COMMAND`), `solidtrace pr --title TEXT --description TEXT` (push the Run's branch and open its PR) and `solidtrace report --outcome done|needs-a-person|failed --summary TEXT`. A resume of the Agent session does not give them again. An Issue or a Monitor Run also gets its standing task.
+The wrapper puts the factory's commands before the task in the first message of each Agent session that an Execution starts, for each Run and in both forms (headless and in a terminal): `solidtrace check` (the checks of the factory file, or `solidtrace check COMMAND`), `solidtrace pr --title TEXT --description TEXT` (push the Run's branch and open its PR) and `solidtrace report --outcome done|needs-a-person|failed --summary TEXT`. A resume of the Agent session does not give them again. An Issue or a Monitor Run also gets its standing task.
 
 ## Read the Runs
 
@@ -713,7 +713,7 @@ The Run page shows one Run from its run events:
 The `closed` run event of a Run carries its totals, so that you can measure the factory with a Query or a Chart on the Agent Project:
 
 - `totals.seconds_to_first_execution` and `totals.seconds_to_pr_opened` (from the trigger), and `totals.seconds_from_pr_opened_to_outcome`. A time is absent when its step did not occur: a Run that closed after 30 days with no activity and no PR has no PR times.
-- `totals.interventions.total`, and `totals.interventions.message`, `.interrupt`, `.stop`, `.take_over`, `.account_switch` and `.continue`. They count what people (and senders, forge users and tracker users) did, not what the Dispatcher did by itself, such as an account switch at a usage limit. A message that continues the Run is a message and a continue; the total counts it one time.
+- `totals.interventions.total`, and `totals.interventions.message`, `.interrupt`, `.stop`, `.take_over`, `.account_switch` and `.continue`. They count what people (and senders, forge users and tracker users) did, not what the Dispatcher did by itself, such as an account switch at a usage limit. The take-over of a Run that started in a terminal (`solidtrace start --interactive`) is how the Run starts, not an intervention. A message that continues the Run is a message and a continue; the total counts it one time.
 - `totals.restarts`: the automatic restarts after a lost machine. `run.executions` counts all the Executions.
 - `totals.agent_sessions`, `totals.tokens.input`, `totals.tokens.output`, `totals.tokens.cache_read`, `totals.tokens.cache_write`, `totals.cost_usd` and `totals.no_cost`: the sums of the Run's Agent sessions, as the Agent sessions page shows them, also for a take-over. `totals.cost_usd` is absent when no Agent session has a cost; `totals.no_cost` counts the Agent sessions with no cost.
 - `totals.complete` is false when SolidTrace had not yet read all the uploads of the Run's Agent sessions at the close, or did not answer. The Run closes and does not wait.
@@ -733,9 +733,29 @@ The Dispatcher sends each run event at least once, so a `closed` event can come 
 
 Console makes the Dashboard one time, when it first sees Factory settings of the Organization: when an Admin saves them in a Project's Factory section; at the next read of a Factory section that has settings (a save with the CLI or the API does not pass Console); or at the first read of the Runs page that finds a Run. It needs the Agent Project, so an Organization with none gets it at a later read. After that, Console never makes it again, also when a member deletes it. Any member can change or delete the Dashboard.
 
-**Take over** a running Run with `solidtrace take-over <run id>`. The Run's agent stops, and its Agent session continues in a terminal on the same VM, in a new Execution. The command prints the VM and the command to attach, from the Dispatcher's Take-over setting (`DISPATCHER_TAKE_OVER_ATTACH`, such as ssh to the VM, then `sudo -u <run user> hc connect`). During the take-over, the Stop hook does not ask for a report, and only the total limit applies, not the idle limit. A message to the Run is kept, and starts a new Execution when the take-over ends. When you leave the Agent session with no report, the Run waits on a person with the reason "take-over ended with no report". A report of done gives done.
+**Take over** a running Run with `solidtrace take-over <run id>`. The Run's agent stops, and its Agent session continues in a terminal on the same VM, in a new Execution. The command prints the VM and the command to attach, from the Dispatcher's Take-over setting (`DISPATCHER_TAKE_OVER_ATTACH`, such as ssh to the VM, then `sudo -u <run user> hc connect`). During the take-over, the Stop hook does not ask for a report. A message to the Run is kept, and starts a new Execution when the take-over ends. When you leave the Agent session with no report, the Run waits on a person with the reason "take-over ended with no report". A report of done gives done. At the end of the take-over, the wrapper saves the work that you did not commit, and the Run's next Execution restores it (see the work-in-progress save below).
 
 You can also take over a Run that waits on a person, is done, failed or stopped. The Run is queued, then taken over: a new Execution in the take-over form continues its Agent session in a terminal on a new VM. When that Execution runs, the Run page shows the VM and the command to attach. If the take-over Execution cannot start, the Run waits on a person with the reason "the take-over ended: …". A stop before it starts ends the take-over. A Run that waits on an account limit refuses a take-over, with the reset time: take it over when it runs again. A Closed Run refuses a take-over.
+
+**Start a Run in a take-over** with `solidtrace start --interactive --project <project> "<prompt>"`, or with the MCP tool `start_run` and `interactive` true. No headless Execution runs first. The Run is queued with the reason "queued to start in a terminal for <you>", and its first Execution is your take-over, on a new VM. Its Agent session starts in the terminal, and its first message is the factory's commands and the prompt, so the agent works on the task before you attach. The command prints the Run's id and its link, waits until the Execution runs, and then prints the VM and the command to attach. The wait goes on when some reads of the Run get no answer. When 30 reads in a row get no answer, or the Dispatcher refuses a read, the command stops with the link of the Run, and the Run goes on. Over MCP, `get_run` gives that command (`attach` of the interactive Execution) when the Run is taken over. Then the take-over is as above: when you leave the Agent session with no report, the Run waits on a person, and a message continues it in a headless Execution. A prompt is at most 64 KiB, for each start. For a longer plan, commit the plan to the repository, and give a short prompt that names it.
+
+**Hand the Run back** to the agent with `solidtrace hand-back <run id> ["<message>"]`, or with the MCP tool `hand_back_run`. The take-over ends as at a stop. The terminal closes, the wrapper saves the work that you did not commit, and it pushes your commits. Then the Run is queued with the reason "handed back: a new Execution continues the Agent session". A headless Execution continues the same Agent session, normally on another VM. It has the saved work, and your message is its first message. It works to its report and PR. With no message, the agent gets "<you> handed the Run back: continue the task, and report when it is done." Only the person who took the Run over, or an Admin, can hand it back. The hand-back event shows on the Run page. A second hand-back keeps its message for the agent, and changes nothing more. A stop has priority over a hand-back. The take-over can end in another way first, for example when you leave the Agent session or its machine goes. Then the hand-back's message still queues the Run, and this is not a restart after a lost machine. The Dispatcher refuses a hand-back until the take-over has started. Hand the Run back when its terminal runs. A hand-back that comes during the take-over's setup waits until the terminal starts. The Dispatcher also refuses the hand-back when the take-over's wrapper is from before v0.28.0. Then send a message, and leave the Agent session.
+
+**The idle limit of a take-over.** A take-over that you leave does not hold its VM until the total limit. The idle limit of the factory file applies to it. The default is 30 minutes. When the take-over is idle for that limit and has no report, it ends as a hand-back:
+
+- The agent gets the message "<you> left the take-over: continue the task, and report when it is done."
+- The wrapper saves the work that you did not commit, and pushes your commits.
+- A headless Execution continues the same Agent session to its report and PR.
+- The take-over's Execution has the end reason "handed back: the take-over was idle for 30m0s (the idle limit)".
+- The hand-back event and the message have the actor Dispatcher. They are not interventions in the Run's totals.
+
+The wrapper reads Claude Code's status from hc. The take-over is idle when that status is not working, and did not change for the idle limit. A long tool call, such as a test suite of 40 minutes, keeps the status working. So that time is not idle. When hc gives no status, the take-over is idle when its transcript has no new line for the idle limit. hc does not tell when you type. So 30 minutes of typing with no message sent is also idle time.
+
+If the take-over already has a report when it is idle for the limit, it ends with the outcome of that report: `done`, `needs-a-person` with its question, or `failed`. No headless Execution continues the Run. Its Execution has the end reason "timeout: the take-over was idle for 30m0s (the idle limit)". Two things still continue the Run: your hand-back, and a message that the Run kept during the take-over. A report counts until a newer one replaces it. So if you gave the agent more work after its report and left, the old report counts: send a message, or take the Run over again.
+
+If the agent asked you a question with no report and you left, the headless agent decides itself. If the Run is stopped or closed, the idle take-over ends, and the Run does not continue. When the wrapper cannot reach the Dispatcher, the take-over continues, and the wrapper tries again. Each take-over has this limit, also a take-over of a Run that started headless. To work in the Run again, take it over again. If you handed the Run back first, your message goes to the agent, not the default message.
+
+A wrapper from before v0.28.0 does not end an idle take-over. A wrapper of v0.28.0 with an older Dispatcher also does not.
 
 **Stop** ends a Run that goes wrong. It shows only when Settings → Instance has the Dispatcher's URL, and only on a Run that can stop (queued, running, taken over, or waiting on a person or an account limit). Console sends the stop to the Dispatcher as you, with a factory token that lasts 5 minutes. The page shows the state that the Dispatcher gives at once; the stop event shows when it arrives from the Dispatcher.
 
@@ -745,19 +765,21 @@ An agent machine can go during an Execution: a Spot VM that the cloud takes back
 
 - **The checkpoint:** every 5 minutes, only when the work changed since the last save. It runs on standard VMs too. The operator changes the interval with `DISPATCHER_CHECKPOINT_INTERVAL` (a duration, such as `10m`); `0` turns the checkpoint off.
 - **The preemption save:** when the machine goes with a notice, after the agent stops.
+- **The save at the end of a take-over:** when the take-over ends, after its processes stop, only when the work changed since the last save. A file that the save leaves out is a change also, so that the next agent is told of it. A file that is ignored is not.
 
-A save is a commit of the working tree, with the Run's HEAD as its parent, and the message "WIP [skip ci]: saved by the factory at <UTC time>, Run <id>, Execution <id>, reason <checkpoint|preempted|machine stopped>. Not reviewed." Commits that are not pushed go with it: when the push of the Run's branch fails at a preemption (for example, a person pushed to the branch), the WIP ref keeps the save. The save does not change the agent's index, HEAD or branch, and it does not run the hooks or the programs of the checkout's git configuration.
+A save is a commit of the working tree, with the Run's HEAD as its parent, and the message "WIP [skip ci]: saved by the factory at <UTC time>, Run <id>, Execution <id>, reason <checkpoint|preempted|machine stopped|take-over ended>. Not reviewed." Commits that are not pushed go with it: when the push of the Run's branch fails at a preemption (for example, a person pushed to the branch), the WIP ref keeps the save. The save does not change the agent's index, HEAD or branch, and it does not run the hooks or the programs of the checkout's git configuration.
 
 A save leaves out these files, and the preemption event names them:
 
 - the files that `.gitignore` or `.git/info/exclude` excludes, and the factory file's `save_exclude` patterns;
-- each untracked file over 5 MiB, and each untracked file after the first 50 MiB of untracked files.
+- each untracked file over 5 MiB, and each untracked file after the first 50 MiB of untracked files;
+- each untracked file that the wrapper cannot read.
 
 A submodule with changes saves to the same ref name in its own repository. A submodule with changes whose URL is not on the forge, or that the push cannot reach, is not saved; the preemption event names it, and the next checkpoint tries the push again. A submodule with no changes is not a part of the save. The secret files of a Run and the wrapper's state files are outside the checkout, so a save never has them.
 
 For a forge that refuses refs outside `refs/heads`, the operator sets `DISPATCHER_WIP_REFS=refs/heads/agent-wip`: the saves then go to `refs/heads/agent-wip/<run id>`. The Dispatcher deletes the ref when the Run closes.
 
-The save message also names the files that the save left out, below its first line.
+Below its first line, the save message has the commits of the Run's branch that the checkout knew at the save, and it names the files that the save left out. A restore uses the commits to find whether a person pushed after the save.
 
 ### The restart after a lost machine
 
@@ -766,15 +788,25 @@ When the machine of a headless Execution is preempted, stops, or goes with no no
 The new Execution restores the last save of the lost Execution before the agent starts:
 
 - The Run's branch is at the commit that was HEAD at the save, so commits that were not pushed come back, and the push at the end pushes them. The working tree is equal to the save, and the changes are not staged. No WIP commit is in the branch's history.
-- If a person pushed to the Run's branch after the save, the person's push wins: there is no restore, and the Execution starts from the branch. The save is then the ref `refs/factory/saved-work` in the checkout, and the agent takes what it still needs from it. The wrapper also pushes the save to `refs/agent-wip/<run id>-kept`, because the next save replaces the WIP ref; the Dispatcher deletes that ref with the WIP ref when the Run closes. If that push fails, the setup fails, and a message continues the Run.
-- The restore uses only a save of the lost Executions. A save of an Execution that ended for another reason is old work, and does not come back.
+- If the Run's branch has commits that came after the save (a person's push, or the push of an Execution whose machine or wrapper was lost), they win: there is no restore, and the Execution starts from the branch. The save is then the ref `refs/factory/saved-work` in the checkout, and the agent takes what it still needs from it. The wrapper also pushes the save to `refs/agent-wip/<run id>-kept`, because the next save replaces the WIP ref; the Dispatcher deletes that ref with the WIP ref when the Run closes. If that push fails, the setup fails, and a message continues the Run.
+- If nobody pushed after the save, but the forge's branch has commits that HEAD at the save did not have, the work comes back. This occurs when a pushed commit was amended or rebased, or when HEAD was on another branch at the save. The first message names `origin/<branch>` and its commit, to merge before the PR: the forge refuses the push of the branch until then. A commit that the checkout had only fetched counts as known at the save.
+- The restore uses a save of the lost Executions, and of a take-over before them. A save of an Execution that ended for another reason is old work, and does not come back. An Execution that ended before its harness or its terminal started did no work, so the restore also looks before it.
+- An Execution whose wrapper ended with no end call is as a lost machine here, when a take-over comes before it: the restore looks before it, and the first message says that the wrapper ended.
 - If the restore cannot fetch the save, the setup fails and the Run fails, with the save still on the forge. A message continues the Run, and that Execution restores the save.
 - Submodules are as the clone gives them: their saved changes stay in their own repositories' WIP refs.
 - Until the agent starts, the new Execution makes no save. If its machine also goes during the setup, the WIP ref keeps the lost Execution's save, and the next Execution restores it.
 
 The first message of the new Execution says when the machine went, what is back, the files that the save left out, that containers, background processes, caches and ignored files are gone, and that the last tool call possibly did not finish.
 
-A take-over does not restart by itself: when its machine is preempted or stops, the Run waits on a person with the reason "the take-over ended: preempted" (or "machine stopped"), also when messages are kept. The next Execution restores the save in the same way.
+A take-over does not restart by itself: when its machine is preempted or stops, the Run waits on a person with the reason "the take-over ended: preempted" (or "machine stopped"), also when messages are kept. After a hand-back, the Run is queued with the hand-back's message. The next Execution restores the save in the same way.
+
+### The restore after a take-over
+
+The Execution after a take-over also restores the save that the take-over made at its end, in the same way: the changes that the person did not commit are in the working tree, not staged, and a person's push after the save wins. Its first message says who took the Run over, when the take-over ended, what is back, and the files that the save left out. When all the work was committed or discarded, the save has no changes, and the first message says that there were no changes that were not committed. The save still keeps the commits if their push at the end fails. When the only change is a file that the save leaves out, the first message names the file.
+
+When the save at the end failed, the first message says so. The Execution restores the last checkpoint of the take-over, or an older save, and the first message says that the changes after that save are not back. With no save, it says that no saved work is back. The same is true when the wrapper of the take-over ended with no end call.
+
+When the take-over changed nothing, there is no save and no message about it. The take-over's save stays the one to restore until an Execution does work: the Execution after it can be stopped, taken over or fail in its setup, or its machine or its wrapper can go before it saves. A take-over whose terminal does not start saves the work of the agent in the checkout that it continues, and the next Execution restores that save.
 
 ## Try the factory with mock data
 

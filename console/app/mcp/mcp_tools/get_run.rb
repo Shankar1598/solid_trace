@@ -11,15 +11,17 @@ module McpTools
       run has its fields as its last event shows them: state and reason, Project, repository, folder, base_branch,
       trigger, title, actor, PR (url and outcome), the count of Executions, active, closed and last_event_at.
       executions lists each Execution in order: started_at, ended_at, duration_seconds, the reason it ended,
-      exit_code, account, VM and the actor who started it. report is the last report, null when there is none:
-      outcome, summary, question, the checks that the factory's tool ran (command, result pass or fail,
-      exit_status, time, output_tail) and the Evidence paths. events lists each run event in order, with its kind,
-      state, actor, message and details, its other Attributes, which show the interventions.
+      exit_code, account, VM, the actor who started it, its form (headless, or interactive for a take-over) and,
+      for an interactive Execution, attach: the command that attaches a person to its terminal. report is the last
+      report, null when there is none: outcome, summary, question, the checks that the factory's tool ran (command,
+      result pass or fail, exit_status, time, output_tail) and the Evidence paths. events lists each run event in
+      order, with its kind, state, actor, message and details, its other Attributes, which show the interventions.
       While the Factory is on, memory lists the versions of the Factory memory that the Run wrote, oldest first.
       Each version has its Project, name, version, deleted, hash, writer, written_at, and a link to the version on the page of the file.
       A version has no text: get_memory reads the text.
       memory is null, with memory_error, when the Dispatcher does not answer.
-      list_runs lists the Runs. No tool starts, messages or stops a Run.
+      list_runs lists the Runs, start_run starts one, and hand_back_run hands a taken-over Run back. No tool messages
+      or stops a Run.
     TEXT
     read_only!
     takes_organization

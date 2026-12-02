@@ -260,9 +260,9 @@ const maxPlace = 1024
 // checkPlace refuses a machine name or an attach command that the Run
 // page cannot show as one line of text.
 func checkPlace(p dispatcherapi.TaskRequest) string {
-	for _, v := range []string{p.VM, p.Attach} {
+	for _, v := range []string{p.VM, p.Attach, p.Version} {
 		if len(v) > maxPlace || !utf8.ValidString(v) || strings.ContainsAny(v, "\n\r\x00") {
-			return "vm and attach must be one line of UTF-8 text of at most 1 KiB"
+			return "vm, attach and version must be one line of UTF-8 text of at most 1 KiB"
 		}
 	}
 	return ""
@@ -344,7 +344,7 @@ func (d *Dispatcher) end(w http.ResponseWriter, r *http.Request, e storedExecuti
 	case dispatcherapi.EndReported, dispatcherapi.EndNoReport, dispatcherapi.EndHarnessExited,
 		dispatcherapi.EndSetupFailed, dispatcherapi.EndPreempted, dispatcherapi.EndMachineStopped,
 		dispatcherapi.EndStopped, dispatcherapi.EndTimeout, dispatcherapi.EndInterrupted, dispatcherapi.EndUsageLimit,
-		dispatcherapi.EndTakenOver, dispatcherapi.EndSessionEnded:
+		dispatcherapi.EndTakenOver, dispatcherapi.EndSessionEnded, dispatcherapi.EndHandedBack:
 	default:
 		writeProblem(w, http.StatusBadRequest, "no end reason "+quote(end.Reason))
 		return

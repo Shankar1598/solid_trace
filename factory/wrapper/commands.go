@@ -66,6 +66,12 @@ func (e *execution) pollCommands(ctx context.Context) {
 				// The usual end procedure; the end call's answer names the
 				// take-over Execution, which starts on this machine.
 				e.beginEnd(dispatcherapi.EndTakenOver, "", true)
+			case dispatcherapi.CommandHandBack:
+				why := ""
+				if c.IdleLimit {
+					why = idleWhy(e.task.Limits.Idle())
+				}
+				e.handBack(why)
 			case dispatcherapi.CommandMessage:
 				if c.Message != nil {
 					e.takeMessage(*c.Message, c.Seq)

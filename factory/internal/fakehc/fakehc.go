@@ -10,7 +10,8 @@
 //	hc server status --json             prints {"pid","holders":[{"pid"}]}
 //	hc run --bg --json [--name N] [--cwd D] [--no-notify] -- ARGV...
 //	                                    starts ARGV in a new terminal; prints {"address":"t1"}
-//	hc get --json T                     prints {"address","state":"live"|"finished","exit_code"}
+//	hc get --json T                     prints {"address","state":"live"|"finished","exit_code",
+//	                                    "status":{"app","state"}|null,"status_ms"}
 //	hc kill T                           ends T's program (SIGTERM), and waits for it
 //
 // The core is a process, as the real one: hc server start starts it,
@@ -134,6 +135,27 @@ func (h *HC) Type(address, line string) error {
 		err = cerr
 	}
 	return err
+}
+
+// SetStatus sets the program's status that hc get gives: its state
+// (idle, working, done, blocked or error), changed at at. With no
+// SetStatus, the status is null, as for a program that said none.
+func (h *HC) SetStatus(address, state string, at time.Time) error {
+	b, err := json.Marshal(terminalStatus{State: state, MS: at.UnixMilli()})
+	if err != nil {
+		return err
+	}
+	tmp := filepath.Join(h.dir, address, "status.tmp")
+	if err := os.WriteFile(tmp, b, 0o666); err != nil {
+		return err
+	}
+	return os.Rename(tmp, filepath.Join(h.dir, address, "status"))
+}
+
+// terminalStatus is the file of SetStatus.
+type terminalStatus struct {
+	State string `json:"state"`
+	MS    int64  `json:"ms"`
 }
 
 // Leave closes the program's stdin, as a person who leaves the harness.
@@ -366,7 +388,12 @@ func get(dir string, args []string, stdout io.Writer) error {
 	if _, err := os.Stat(tdir); err != nil {
 		return fmt.Errorf("not_found: no terminal %s", t)
 	}
-	state := map[string]any{"address": t, "state": "live", "exit_code": nil}
+	state := map[string]any{"address": t, "state": "live", "exit_code": nil, "status": nil, "status_ms": nil}
+	var status terminalStatus
+	if b, err := os.ReadFile(filepath.Join(tdir, "status")); err == nil && json.Unmarshal(b, &status) == nil {
+		state["status"] = map[string]any{"app": "claude-code", "state": status.State}
+		state["status_ms"] = status.MS
+	}
 	if b, err := os.ReadFile(filepath.Join(tdir, "exit")); err == nil {
 		code, _ := strconv.Atoi(strings.TrimSpace(string(b)))
 		state["state"], state["exit_code"] = "finished", code

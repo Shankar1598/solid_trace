@@ -61,8 +61,8 @@ module Oauth
       Scope.new(
         name: MCP,
         resource_path: Issuer::MCP_PATH,
-        text: "Use the MCP server as you, in %{organization}: read its Logs and Issues, and change its Dashboards, " \
-              "Monitors, Issues and Projects as your role allows.",
+        text: "Use the MCP server as you, in %{organization}: read its Logs and Issues, change its Dashboards, " \
+              "Monitors, Issues and Projects, and start and hand back Runs, as your role allows.",
         oauth: true, person: true,
       ),
       Scope.new(

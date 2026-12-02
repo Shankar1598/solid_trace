@@ -21,8 +21,9 @@ import (
 //   - totals.interventions.total and totals.interventions.<kind> for
 //     message, interrupt, stop, take_over, account_switch and continue:
 //     the events of a person, a sender, a forge user or a tracker user,
-//     not the Dispatcher's own. A message that continues a Run is a
-//     message and a continue; the total counts each event one time;
+//     not the Dispatcher's own, and not the take-over of an interactive
+//     start, which is how the Run starts. A message that continues a Run
+//     is a message and a continue; the total counts each event one time;
 //   - totals.restarts: the automatic restarts after a lost machine (the
 //     snapshot's run.executions counts the Executions);
 //   - totals.agent_sessions, totals.tokens.input, .output, .cache_read,
@@ -88,7 +89,7 @@ func countsOf(kind string, event map[string]any) []string {
 		}
 	}
 	name, ok := interventionKinds[kind]
-	if !ok || event["actor.kind"] == actorDispatcher {
+	if !ok || event["actor.kind"] == actorDispatcher || event["run.started_interactive"] == true {
 		return nil
 	}
 	names := []string{countIntervention, name}

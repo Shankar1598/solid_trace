@@ -129,7 +129,8 @@ func TestASavePushesTheWorkAndLeavesTheAgentsIndexHeadAndBranchAsTheyAre(t *test
 }
 
 var wipMessage = regexp.MustCompile(`^WIP \[skip ci\]: saved by the factory at (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ), ` +
-	`Run run1, Execution ex1, reason (checkpoint|preempted|machine stopped)\. Not reviewed\.$`)
+	`Run run1, Execution ex1, reason (checkpoint|preempted|machine stopped)\. Not reviewed\.` +
+	`\n\nThe Run's branch on the remote: [0-9a-f]{40}$`)
 
 func TestTheWIPCommitMessageHasTheTimeTheRunTheExecutionTheReasonAndSkipCI(t *testing.T) {
 	for _, reason := range []string{dispatcherapi.EndPreempted, dispatcherapi.EndMachineStopped, reasonCheckpoint} {

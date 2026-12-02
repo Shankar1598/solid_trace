@@ -110,7 +110,7 @@ func (s *store) markPlaced(id string, at time.Time) error {
 	if err != nil {
 		return err
 	}
-	details := actor{kind: actorDispatcher, name: "Dispatcher"}.details()
+	details := dispatcherActor.details()
 	details["execution.id"] = id
 	if err := recordEvent(tx, at, runID, eventQueued, details); err != nil {
 		return err

@@ -116,12 +116,18 @@ Usage:
       command and its folder, and does not start Claude Code. A download
       needs a sign-in with sessions:download. With an older sign-in, run
       solidtrace login again.
-  solidtrace start [--project PROJECT] [--branch BRANCH] [--dispatcher URL] PROMPT
+  solidtrace start [--project PROJECT] [--branch BRANCH] [--interactive] [--dispatcher URL]
+          PROMPT
       Start a Run: an agent works on PROMPT with the Factory settings of
       PROJECT. With no --project, the Project is the one whose Factory
       settings name the current git repository and a folder that holds
       the current folder (the deepest folder wins). It prints the Run's
-      id and its link in Console. The first Dispatcher verb needs
+      id and its link in Console. With --interactive, the Run starts in
+      a terminal that you attach to, with no headless agent first: the
+      agent works on PROMPT there. The command waits until the Run's
+      Execution runs, and prints the machine and the command that
+      attaches you. When you leave the Agent session, the Run ends as a
+      take-over does. The first Dispatcher verb needs
       --dispatcher with the Dispatcher's URL, which your operator gives;
       later verbs use the same URL.
   solidtrace stop [--dispatcher URL] RUN_ID
@@ -154,11 +160,20 @@ Usage:
       prints the machine and the command that attaches you (for example
       in the Herdr app). When you leave the Agent session, a report that
       you made in it sets the Run's state; with no report, the Run waits
-      on a person. A Run that waits on a person, is done, failed or
+      on a person. To give the Run back to the agent, use hand-back.
+      A Run that waits on a person, is done, failed or
       stopped is queued: a new Execution continues its Agent session in a
       terminal on a new machine, and the Run page shows the machine and
       the command that attaches you. A Run that waits on an account
       limit refuses it, with the reset time.
+  solidtrace hand-back [--dispatcher URL] RUN_ID [MESSAGE]
+      Hand a taken-over Run back to the agent. The take-over ends as at
+      a stop: the work that you did not commit is saved, and your
+      commits are pushed. Then the Run is queued, and a headless
+      Execution continues the same Agent session with MESSAGE, with the
+      saved work restored, to its report and PR. With no MESSAGE, the
+      agent is told to continue the task. Only the person who took the
+      Run over, or an Admin, can hand it back.
   solidtrace runs list [--dispatcher URL]
       List the Runs of your Organization, newest first.
   solidtrace runs get [--dispatcher URL] RUN_ID
@@ -425,6 +440,8 @@ func Run(ctx context.Context, args []string, env Env) int {
 		return message(ctx, args[1:], env)
 	case "take-over":
 		return takeOver(ctx, args[1:], env)
+	case "hand-back":
+		return handBack(ctx, args[1:], env)
 	case "interrupt":
 		return interrupt(ctx, args[1:], env)
 	case "projects":

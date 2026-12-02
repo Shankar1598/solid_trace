@@ -209,6 +209,7 @@ func Open(config Config, options Options) (*Dispatcher, error) {
 	mux.HandleFunc("POST "+dispatcherapi.Path+"/runs/{id}/stop", d.person(d.stopRun))
 	mux.HandleFunc("POST "+dispatcherapi.Path+"/runs/{id}/messages", d.person(d.sendMessage))
 	mux.HandleFunc("POST "+dispatcherapi.Path+"/runs/{id}/take-over", d.person(d.takeOverRun))
+	mux.HandleFunc("POST "+dispatcherapi.Path+"/runs/{id}/hand-back", d.person(d.handBackRun))
 	mux.HandleFunc("POST "+dispatcherapi.Path+"/runs/{id}/interrupt", d.person(d.interruptRun))
 	mux.HandleFunc("POST "+dispatcherapi.Path+"/runs/{id}/switch-account", d.person(d.switchAccount))
 	mux.HandleFunc("GET "+dispatcherapi.Path+"/projects", d.person(d.listSettings))
@@ -244,6 +245,7 @@ func Open(config Config, options Options) (*Dispatcher, error) {
 		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/token", d.wrapper(d.token))
 		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/end", d.wrapper(d.end))
 		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/preempting", d.wrapper(d.preempting))
+		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/idle", d.wrapper(d.takeOverIdle))
 		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/commands", d.wrapper(d.commands))
 		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/message", d.wrapper(d.messageEvent))
 		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/compare-end", d.wrapper(d.compareEnd))
@@ -419,6 +421,10 @@ func (d *Dispatcher) startRun(w http.ResponseWriter, r *http.Request, p person) 
 		writeProblem(w, http.StatusBadRequest, "a Run needs a project and a prompt")
 		return
 	}
+	if problem := longPrompt(start.Prompt); problem != "" {
+		writeProblem(w, http.StatusBadRequest, problem)
+		return
+	}
 	branch, ok := cleanBranch(start.Branch)
 	if !ok {
 		writeProblem(w, http.StatusBadRequest, "the branch must be a branch name, such as main or release/2.0, not "+quote(start.Branch))
@@ -447,6 +453,10 @@ func (d *Dispatcher) startRun(w http.ResponseWriter, r *http.Request, p person) 
 		folder:         settings.Folder,
 		baseBranch:     branch,
 		trigger:        triggerPerson,
+	}
+	if start.Interactive {
+		run.takeOverBy = actor{kind: actorPerson, id: p.id, name: p.name}
+		run.Reason = reasonQueuedToStartInATerminal(p.name)
 	}
 	if err := d.store.insertRun(run); err != nil {
 		d.serverError(w, "start a Run", err)

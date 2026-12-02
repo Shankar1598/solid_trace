@@ -178,7 +178,7 @@ docker compose exec dispatcher dispatcher accounts remove alice@example.com
 4. Make each agent VM from the image, with the tag `factory-agent` and the service account with no roles. Put [`nomad/client.hcl`](../factory/reference/nomad/client.hcl) at `/etc/nomad.d/client.hcl`, with the server's address and the node pool.
 5. On the server VM, make an introduction token for the VM: `nomad node intro create -node-name VM_NAME -ttl 10m`. Put it in the file `client/intro_token.jwt` of the client's data directory, readable by root only. Do not put it in the metadata. The client registers, and `nomad node status` shows it as `ready` in its node pool.
 
-The Dispatcher and the agent CLI of an agent VM must be of the same release, or the CLI at most three minor releases older. The Dispatcher refuses an older CLI with a message that names the minimum.
+The Dispatcher and the agent CLI of an agent VM must be of the same release, or the CLI at most three minor releases older. The Dispatcher refuses an older CLI with a message that names the minimum. A wrapper from before v0.28.0 does not know the hand-back. The Dispatcher refuses the hand-back of its take-overs. Bake the image again to use the hand-back. From v0.28.0, a take-over that is idle for the factory file's idle limit (30 minutes by default) ends, and its VM is free for other Runs. It ends as a hand-back, or with the outcome of its report when it has one. Before, a take-over that a person left held its VM until the total limit (8 hours by default). An older wrapper, or a wrapper with an older Dispatcher, keeps the take-over until the total limit.
 
 ### 10. Connect the forge and a Project
 
