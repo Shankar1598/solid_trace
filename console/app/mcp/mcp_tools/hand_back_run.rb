@@ -10,7 +10,8 @@ module McpTools
       session with message, with the saved work restored, to its report and PR. With no message, the agent is told
       to continue the task. Only the person who took the Run over, or an Admin, can hand it back. A second hand-back
       keeps its message for the agent. The answer is the Run, with the link to its Run page. The tool refuses a Run
-      that is not taken_over, and a take-over whose wrapper is from before the hand-back.
+      that is not taken_over, a take-over that has not started, and a take-over whose wrapper is from before the
+      hand-back.
     TEXT
     writes!(open_world: true)
     needs_factory!
