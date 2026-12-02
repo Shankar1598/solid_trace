@@ -2,6 +2,7 @@ package agentprocessing
 
 import (
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -207,6 +208,113 @@ func TestTheTitleOfAnAgentSession(t *testing.T) {
 		logs, _, _, _ := parseUnits([]storage.AgentFileUnit{unitOf(main, 0, customTitle("Factory build"))}, 30, parseState{})
 		if len(logs[0]) != 1 || logs[0][0].Message != "Factory build" {
 			t.Errorf("Expected one Log with the message %q, got %+v", "Factory build", logs[0])
+		}
+	})
+}
+
+// The current step of an Agent session: the last person message, the last
+// agent text, the last tool call and the kind of the last line with a time
+// of its own, of the main transcript only.
+
+func agentLine(blocks string) string {
+	return `{"type":"assistant","uuid":"a","timestamp":"2026-11-20T10:00:05Z","message":{"id":"m","role":"assistant","model":"claude-opus-5-5","content":[` + blocks + `]}}`
+}
+
+func textBlock(text string) string {
+	return `{"type":"text","text":` + string(quote(text)) + `}`
+}
+
+func toolBlock(name, input string) string {
+	return `{"type":"tool_use","id":"toolu_1","name":"` + name + `","input":` + input + `}`
+}
+
+// stepOf parses the units in one range and gives the current step of the
+// main transcript's row.
+func stepOf(t *testing.T, units ...storage.AgentFileUnit) storage.CurrentStep {
+	t.Helper()
+	_, days, _, _ := parseUnits(units, 30, parseState{})
+	for _, d := range days {
+		if d.Path == "session.jsonl" {
+			return d.CurrentStep
+		}
+	}
+	t.Fatalf("Expected a row of the main transcript, got %+v", days)
+	return storage.CurrentStep{}
+}
+
+func TestTheCurrentStepOfAnAgentSession(t *testing.T) {
+	const main = "session.jsonl"
+	long := strings.Repeat("a", 200)
+	cases := []struct {
+		name  string
+		lines []string
+		want  storage.CurrentStep
+	}{
+		{"the last of each value", []string{
+			person("Fix the cart"), agentLine(textBlock("I read the cart.")), agentLine(toolBlock("Bash", `{"command":"ls","description":"List the files"}`)),
+			person("And the\n\ncheckout"), agentLine(textBlock("First.") + "," + textBlock("I fix\nthe checkout.")),
+			agentLine(toolBlock("Bash", `{"command":"go test","description":"Run the tests"}`)),
+		}, storage.CurrentStep{PersonMessage: "And the checkout", AgentText: "I fix the checkout.", ToolName: "Bash",
+			ToolDescription: "Run the tests", LastLine: "assistant/tool_use"}},
+		{"a tool call with no description gives its name only", []string{
+			agentLine(toolBlock("Bash", `{"description":"Run the tests"}`)), agentLine(toolBlock("Read", `{"file_path":"cart.go"}`)),
+		}, storage.CurrentStep{ToolName: "Read", LastLine: "assistant/tool_use"}},
+		{"a description that is not a string is none", []string{agentLine(toolBlock("Plan", `{"description":["x"]}`))},
+			storage.CurrentStep{ToolName: "Plan", LastLine: "assistant/tool_use"}},
+		{"a server-side tool call is a tool call", []string{agentLine(`{"type":"server_tool_use","id":"s","name":"web_search","input":{}}`)},
+			storage.CurrentStep{ToolName: "web_search", LastLine: "assistant/server_tool_use"}},
+		{"thinking is not agent text", []string{agentLine(textBlock("Done.")), agentLine(`{"type":"thinking","thinking":"Hmm"}`)},
+			storage.CurrentStep{AgentText: "Done.", LastLine: "assistant/thinking"}},
+		{"a slash command as the page shows it", []string{
+			person("<command-name>/review</command-name>\n<command-args>the cart PR</command-args>"),
+		}, storage.CurrentStep{PersonMessage: "/review the cart PR", LastLine: "user"}},
+		{"a compaction summary and the output of a command are not person messages", []string{
+			person("Fix the cart"),
+			`{"type":"user","isCompactSummary":true,"timestamp":"2026-11-20T10:00:06Z","message":{"role":"user","content":"This conversation continues"}}`,
+			person("<local-command-stdout>Compacted</local-command-stdout>"),
+		}, storage.CurrentStep{PersonMessage: "Fix the cart", LastLine: "user"}},
+		{"a sidechain line changes nothing", []string{
+			person("Fix the cart"),
+			strings.Replace(agentLine(textBlock("Found it.")+","+toolBlock("Read", `{}`)), "{", `{"isSidechain":true,`, 1),
+		}, storage.CurrentStep{PersonMessage: "Fix the cart", LastLine: "user"}},
+		{"a line with no timestamp is not the last line", append([]string{person("Fix the cart")}, untimed...),
+			storage.CurrentStep{PersonMessage: "Fix the cart", LastLine: "user"}},
+		{"a text of 200 characters stays", []string{person(long)}, storage.CurrentStep{PersonMessage: long, LastLine: "user"}},
+		{"a text over 200 characters is cut", []string{
+			person(long + "a"), agentLine(textBlock(long + "é")), agentLine(toolBlock("Bash", `{"description":"`+long+`a"}`)),
+		}, storage.CurrentStep{PersonMessage: long[:199] + "…", AgentText: long[:199] + "…", ToolName: "Bash",
+			ToolDescription: long[:199] + "…", LastLine: "assistant/tool_use"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := stepOf(t, unitOf(main, 0, c.lines...)); got != c.want {
+				t.Errorf("Expected %+v, got %+v", c.want, got)
+			}
+		})
+	}
+
+	t.Run("a subagent's transcript changes nothing", func(t *testing.T) {
+		units := []storage.AgentFileUnit{
+			unitOf(main, 0, person("Fix the cart")),
+			unitOf("subagents/agent-a1.jsonl", 0, person("Read the cart"), agentLine(textBlock("Found it.")), agentLine(toolBlock("Read", `{}`))),
+		}
+		if got, want := stepOf(t, units...), (storage.CurrentStep{PersonMessage: "Fix the cart", LastLine: "user"}); got != want {
+			t.Errorf("Expected %+v, got %+v", want, got)
+		}
+		_, days, _, _ := parseUnits(units, 30, parseState{})
+		for _, d := range days {
+			if d.Path != main && d.CurrentStep != (storage.CurrentStep{}) {
+				t.Errorf("Expected no current step of the subagent's transcript, got %+v", d.CurrentStep)
+			}
+		}
+	})
+
+	t.Run("a range parsed again gives the same rows", func(t *testing.T) {
+		units := []storage.AgentFileUnit{unitOf(main, 0, person("Fix the cart"), agentLine(textBlock("Done.")), agentLine(toolBlock("Read", `{}`)))}
+		_, first, _, _ := parseUnits(units, 30, parseState{})
+		_, again, _, _ := parseUnits(units, 30, parseState{})
+		if !reflect.DeepEqual(first, again) {
+			t.Errorf("Expected %+v, got %+v", first, again)
 		}
 	})
 }

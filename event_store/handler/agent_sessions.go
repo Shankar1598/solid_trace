@@ -104,11 +104,14 @@ type (
 		Effort string `json:"effort"`
 		// Title is the title of the Agent session (storage.AgentTitle),
 		// "" for none.
-		Title      string `json:"title"`
-		Input      uint64 `json:"input_tokens"`
-		Output     uint64 `json:"output_tokens"`
-		CacheRead  uint64 `json:"cache_read_tokens"`
-		CacheWrite uint64 `json:"cache_write_tokens"`
+		Title string `json:"title"`
+		// CurrentStep is what the Agent session works on now; absent for
+		// none.
+		CurrentStep *agentCurrentStep `json:"current_step,omitempty"`
+		Input       uint64            `json:"input_tokens"`
+		Output      uint64            `json:"output_tokens"`
+		CacheRead   uint64            `json:"cache_read_tokens"`
+		CacheWrite  uint64            `json:"cache_write_tokens"`
 		// CostUSD is the estimated cost at list prices; null is "no cost".
 		CostUSD        *float64 `json:"cost_usd"`
 		PersonMessages uint64   `json:"person_messages"`
@@ -116,6 +119,17 @@ type (
 		ToolCalls      uint64   `json:"tool_calls"`
 		Subagents      int      `json:"subagents"`
 		Flags          []string `json:"flags"`
+	}
+	// agentCurrentStep is a storage.CurrentStep, with no empty field.
+	agentCurrentStep struct {
+		PersonMessage string         `json:"person_message,omitempty"`
+		AgentText     string         `json:"agent_text,omitempty"`
+		ToolCall      *agentToolCall `json:"tool_call,omitempty"`
+		LastLine      string         `json:"last_line,omitempty"`
+	}
+	agentToolCall struct {
+		Name        string `json:"name"`
+		Description string `json:"description,omitempty"`
 	}
 	agentSessionsTotals struct {
 		AgentSessions int    `json:"agent_sessions"`
@@ -277,6 +291,17 @@ func agentSessionRowOf(s storage.AgentSessionTotals) agentSessionRow {
 		Repository: s.Repository, Folder: s.Folder, RunID: s.RunID, Project: s.Project, ParentSessionID: s.ParentSessionID,
 		Model: s.Model, Effort: s.Effort, Title: s.Title, Input: s.Input, Output: s.Output, CacheRead: s.CacheRead, CacheWrite: s.CacheWrite,
 		CostUSD: s.CostUSD, PersonMessages: s.PersonMessages, Turns: s.Turns, ToolCalls: s.ToolCalls,
-		Subagents: s.Subagents, Flags: s.Flags,
+		Subagents: s.Subagents, Flags: s.Flags, CurrentStep: currentStepOf(s.CurrentStep),
 	}
+}
+
+func currentStepOf(s storage.CurrentStep) *agentCurrentStep {
+	if s == (storage.CurrentStep{}) {
+		return nil
+	}
+	step := &agentCurrentStep{PersonMessage: s.PersonMessage, AgentText: s.AgentText, LastLine: s.LastLine}
+	if s.ToolName != "" {
+		step.ToolCall = &agentToolCall{Name: s.ToolName, Description: s.ToolDescription}
+	}
+	return step
 }

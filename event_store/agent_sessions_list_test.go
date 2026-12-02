@@ -21,29 +21,36 @@ const (
 )
 
 type listedAgentSession struct {
-	ID              string   `json:"id"`
-	First           string   `json:"first"`
-	Last            string   `json:"last"`
-	UserID          int64    `json:"user_id"`
-	Harness         string   `json:"harness"`
-	Repository      string   `json:"repository"`
-	Folder          string   `json:"folder"`
-	RunID           string   `json:"run_id"`
-	Project         string   `json:"project"`
-	ParentSessionID string   `json:"parent_session_id"`
-	Model           string   `json:"model"`
-	Effort          string   `json:"effort"`
-	Title           string   `json:"title"`
-	Input           uint64   `json:"input_tokens"`
-	Output          uint64   `json:"output_tokens"`
-	CacheRead       uint64   `json:"cache_read_tokens"`
-	CacheWrite      uint64   `json:"cache_write_tokens"`
-	CostUSD         *float64 `json:"cost_usd"`
-	PersonMessages  uint64   `json:"person_messages"`
-	Turns           uint64   `json:"turns"`
-	ToolCalls       uint64   `json:"tool_calls"`
-	Subagents       int      `json:"subagents"`
-	Flags           []string `json:"flags"`
+	ID              string `json:"id"`
+	First           string `json:"first"`
+	Last            string `json:"last"`
+	UserID          int64  `json:"user_id"`
+	Harness         string `json:"harness"`
+	Repository      string `json:"repository"`
+	Folder          string `json:"folder"`
+	RunID           string `json:"run_id"`
+	Project         string `json:"project"`
+	ParentSessionID string `json:"parent_session_id"`
+	Model           string `json:"model"`
+	Effort          string `json:"effort"`
+	Title           string `json:"title"`
+	CurrentStep     *struct {
+		PersonMessage string `json:"person_message"`
+		ToolCall      struct {
+			Name string `json:"name"`
+		} `json:"tool_call"`
+		LastLine string `json:"last_line"`
+	} `json:"current_step"`
+	Input          uint64   `json:"input_tokens"`
+	Output         uint64   `json:"output_tokens"`
+	CacheRead      uint64   `json:"cache_read_tokens"`
+	CacheWrite     uint64   `json:"cache_write_tokens"`
+	CostUSD        *float64 `json:"cost_usd"`
+	PersonMessages uint64   `json:"person_messages"`
+	Turns          uint64   `json:"turns"`
+	ToolCalls      uint64   `json:"tool_calls"`
+	Subagents      int      `json:"subagents"`
+	Flags          []string `json:"flags"`
 }
 
 type agentSessionsAnswer struct {
@@ -159,6 +166,9 @@ func TestTheAgentSessionsListGivesTheAgentSessionsOfTheRangeLatestFirstWithTheir
 		cart.Input != 10 || cart.Output != 50 || cart.CacheRead != 1000 || cart.CacheWrite != 100 ||
 		cart.PersonMessages != 1 || cart.ToolCalls != 1 || cart.CostUSD == nil || math.Abs(*cart.CostUSD-0.00174) > 1e-12 {
 		t.Errorf("Unexpected row of the cart Agent session %+v", cart)
+	}
+	if s := cart.CurrentStep; s == nil || s.PersonMessage != "Add a cart page" || s.ToolCall.Name != "Read" || s.LastLine != "user/tool_result" {
+		t.Errorf("Unexpected current step of the cart Agent session %+v", s)
 	}
 	run := answer.AgentSessions[0]
 	if run.RunID != "run_42" || run.Project != "shop" || run.CostUSD != nil || run.Flags == nil {
@@ -353,7 +363,9 @@ func TestTheAgentSessionsListOfAMonthOfTenEngineersAnswersInLessThanTwoSeconds(t
 			if(n % 3 = 0, 12, 0) AS person_messages, if(n % 3 = 0, 10, 0) AS turns, 150 AS tool_calls,
 			1 AS has_start, 0 AS flags,
 			if(n % 3 = 0, tuple(toUInt8(1), toUInt64(800000), concat('Session ', toString(s))), tuple(toUInt8(0), toUInt64(0), '')) AS title,
-			tuple(toUInt64(900000), 'high') AS last_reply_effort
+			tuple(toUInt64(900000), 'high') AS last_reply_effort,
+			tuple(toUInt64(800000), repeat('p', 200)) AS last_person_message, tuple(toUInt64(900000), repeat('a', 200)) AS last_agent_text,
+			tuple(toUInt64(900000), 'Bash', repeat('d', 200)) AS last_tool_call, tuple(toUInt64(900000), 'assistant/tool_use') AS last_line
 		FROM (SELECT number AS n, intDiv(number, 3) AS s,
 			toDateTime64(?, 6, 'UTC') + toIntervalSecond(intDiv(intDiv(number, 3) * 2592000, ?)) AS at
 			FROM numbers(?))`, projectID, engineers, start, sessions, sessions*3)

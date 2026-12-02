@@ -141,6 +141,31 @@ func (t *sessionTotals) addLine(unit storage.AgentFileUnit, end uint64, object m
 			row.Title = title
 		}
 	}
+	if _, sidechain := object["agent.sidechain"]; !sidechain && storage.IsMainTranscript(unit.Path) {
+		step := f.step
+		if timed {
+			step.LastLine = oneLine(line, maxStepRunes)
+		}
+		row.addStep(end, step)
+	}
+}
+
+// addStep adds what a line that ends at end gives to the current step: the
+// latest line of the file with a value gives it.
+func (d *sessionDay) addStep(end uint64, step storage.CurrentStep) {
+	last, ends := &d.CurrentStep, &d.CurrentStepEnds
+	if step.PersonMessage != "" && end > ends.PersonMessage {
+		ends.PersonMessage, last.PersonMessage = end, step.PersonMessage
+	}
+	if step.AgentText != "" && end > ends.AgentText {
+		ends.AgentText, last.AgentText = end, step.AgentText
+	}
+	if step.ToolName != "" && end > ends.ToolCall {
+		ends.ToolCall, last.ToolName, last.ToolDescription = end, step.ToolName, step.ToolDescription
+	}
+	if step.LastLine != "" && end > ends.LastLine {
+		ends.LastLine, last.LastLine = end, step.LastLine
+	}
 }
 
 // days are the rows of the range, in a fixed order, so that a range

@@ -143,6 +143,8 @@ type lineFacts struct {
 	// (storage.AgentTitle) and its text, "" for none.
 	titleKind uint8
 	title     string
+	// What the line gives to the current step, without its LastLine.
+	step storage.CurrentStep
 	// An assistant line of the main transcript that ends a PR's final
 	// reply: its Review record, with no place yet.
 	reviewRecord *storage.ReviewRecord
@@ -401,6 +403,9 @@ func lineObject(raw []byte, toolNames map[string]string, subagent bool) (map[str
 				switch b.Type {
 				case "text":
 					text.WriteString(b.Text)
+					if line.Type == "assistant" && strings.TrimSpace(b.Text) != "" {
+						facts.step.AgentText = oneLine(b.Text, maxStepRunes)
+					}
 					if body, ok := lastReviewRecordBlock(b.Text); ok {
 						recordBodies = append(recordBodies, body)
 					}
@@ -417,6 +422,7 @@ func lineObject(raw []byte, toolNames map[string]string, subagent bool) (map[str
 					set("agent.tool_name", b.Name)
 					set("agent.tool_use_id", b.ID)
 					toolNames[b.ID] = b.Name
+					facts.step.ToolName, facts.step.ToolDescription = oneLine(b.Name, maxStepRunes), toolDescription(b.Input)
 				case "tool_result":
 					role = "tool"
 					rs, rb := contentOf(b.Content)
@@ -493,7 +499,8 @@ func lineObject(raw []byte, toolNames map[string]string, subagent bool) (map[str
 		role = roleNotPerson
 	}
 	if role == rolePerson {
-		facts.titleKind, facts.title = storage.AgentTitleFirstMessage, personTitle(text.String())
+		facts.titleKind, facts.title = storage.AgentTitleFirstMessage, personText(text.String(), maxFirstMessageRunes)
+		facts.step.PersonMessage = personText(text.String(), maxStepRunes)
 	}
 	// A line with no text, as Claude Code's own records, has its kind as
 	// its message, so that it is not an empty Log.
@@ -511,31 +518,43 @@ func lineObject(raw []byte, toolNames map[string]string, subagent bool) (map[str
 }
 
 // maxTitleRunes is the most characters of a title that Claude Code or a
-// person gives, and maxFirstMessageRunes of a title from the first person
-// message: a short start of it.
+// person gives, maxFirstMessageRunes of a title from the first person
+// message (a short start of it), and maxStepRunes of a text of the current
+// step.
 const (
 	maxTitleRunes        = 200
 	maxFirstMessageRunes = 80
+	maxStepRunes         = 200
 )
 
-// personTitle is the title that a person message gives: its start, as the
-// Agent session page shows the message, on one line. The tags that Claude
-// Code adds to a slash command go, and the command and its arguments stay.
-// A shell command (`! ls`) is "!" and the command. The output of a local
-// command is Claude Code's, so it gives "".
-func personTitle(text string) string {
+// personText is the start of a person message, as the Agent session page
+// shows the message, on one line of at most limit characters. The tags
+// that Claude Code adds to a slash command go, and the command and its
+// arguments stay. A shell command (`! ls`) is "!" and the command. The
+// output of a local command is Claude Code's, so it gives "".
+func personText(text string, limit int) string {
 	if command, ok := tagText(text, "command-name"); ok {
 		args, _ := tagText(text, "command-args")
-		return oneLine(command+" "+args, maxFirstMessageRunes)
+		return oneLine(command+" "+args, limit)
 	}
 	if command, ok := tagText(text, "bash-input"); ok {
-		return oneLine("! "+command, maxFirstMessageRunes)
+		return oneLine("! "+command, limit)
 	}
 	if isCommandOutput(text) {
 		return ""
 	}
 	text = strings.NewReplacer("<system-reminder>", "", "</system-reminder>", "").Replace(text)
-	return oneLine(text, maxFirstMessageRunes)
+	return oneLine(text, limit)
+}
+
+// toolDescription is the description that the agent gave a tool call in
+// its input, "" for none.
+func toolDescription(input json.RawMessage) string {
+	var i struct {
+		Description json.RawMessage `json:"description"`
+	}
+	_ = json.Unmarshal(input, &i)
+	return oneLine(stringOf(i.Description), maxStepRunes)
 }
 
 // isCommandOutput is true for the output of a slash command, which Claude
@@ -561,14 +580,14 @@ func tagText(text, name string) (string, bool) {
 }
 
 // oneLine is text with each run of white space as one space, cut to at
-// most limit characters with "…" at the end.
+// most limit characters, the "…" at its end included.
 func oneLine(text string, limit int) string {
 	text = strings.Join(strings.Fields(text), " ")
 	runes := []rune(text)
 	if len(runes) <= limit {
 		return text
 	}
-	return strings.TrimSpace(string(runes[:limit])) + "…"
+	return strings.TrimSpace(string(runes[:limit-1])) + "…"
 }
 
 // addSource adds where the Log comes from: the repository as its service,

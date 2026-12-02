@@ -127,7 +127,8 @@ func TestTheAgentSessionsListTakesASortAndADirection(t *testing.T) {
 func TestTheAgentSessionsByIDAreTheRowsOfTheIDsThatTheProjectHas(t *testing.T) {
 	stored, missing := uuid.New(), uuid.New()
 	reader := &fakeAgentSessionReader{totals: []storage.AgentSessionTotals{
-		{SessionID: stored, Title: "Group Evidence by session", UserID: 4, Repository: "github.com/acme/shop", Folder: "/work/shop"},
+		{SessionID: stored, Title: "Group Evidence by session", UserID: 4, Repository: "github.com/acme/shop", Folder: "/work/shop",
+			CurrentStep: storage.CurrentStep{AgentText: "I group the files.", ToolName: "Read", LastLine: "assistant/tool_use"}},
 	}}
 	app := fiber.New()
 	handler.RegisterAgentQueryRoutes(app, handler.NewAgentSessionsHandler(reader))
@@ -147,7 +148,8 @@ func TestTheAgentSessionsByIDAreTheRowsOfTheIDsThatTheProjectHas(t *testing.T) {
 		t.Fatalf("Expected 200, got %d: %s", status, body)
 	}
 	for _, part := range []string{`"id":"` + stored.String() + `"`, `"title":"Group Evidence by session"`, `"user_id":4`,
-		`"repository":"github.com/acme/shop"`, `"folder":"/work/shop"`} {
+		`"repository":"github.com/acme/shop"`, `"folder":"/work/shop"`,
+		`"current_step":{"agent_text":"I group the files.","tool_call":{"name":"Read"},"last_line":"assistant/tool_use"}`} {
 		if !strings.Contains(body, part) {
 			t.Fatalf("Expected %s in the answer, got %s", part, body)
 		}
