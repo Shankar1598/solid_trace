@@ -10,8 +10,9 @@ import { factoryFlow } from '../support/factoryFlow'
 
 // Coding agents › Fleet, with the real Dispatcher, wrapper and capture (see
 // factoryFlow.ts): a Run that waits on a person, a Run that works, and a
-// local Agent session each have a row with the current step, and the rows
-// change after a new upload with no page reload.
+// local Agent session each have a row with the current step, the local one
+// has its Agent tasks too, and the rows change after a new upload with no
+// page reload.
 
 const ENTRY = 'flows.example/flowteam/*'
 const flow = factoryFlow('fleet', ENTRY)
@@ -44,7 +45,7 @@ test.afterAll(async () => {
   await flow.stop()
 })
 
-test('the Fleet page shows each Run and local Agent session with its current step, and its rows change with no reload', async ({ page, baseURL }, testInfo) => {
+test('the Fleet page shows each Run and local Agent session with its current step and its Agent tasks, and its rows change with no reload', async ({ page, baseURL }, testInfo) => {
   test.setTimeout(300_000)
   const errors = watchErrors(page)
   const admin = flow.machine('admin')
@@ -128,9 +129,33 @@ test('the Fleet page shows each Run and local Agent session with its current ste
   lines.push(block({ type: 'text', text: 'I read the tax table.' }),
     block({ type: 'tool_use', id: 'toolu_fleet', name: 'Bash', input: { command: 'bin/test', description: 'Run <i>the tax tests</i>' } }))
   capture({ id: local.id, files: { [file]: lines.join('\n') + '\n' } })
+  const taskList = row(local.id).locator('[data-text="task-list"]')
+  await expect(taskList).toHaveCount(0)
   const call = row(local.id).locator('[data-text="tool-call"]')
   await expect(call).toContainText('Run <i>the tax tests</i>', { timeout: 60_000 })
   await expect(call.locator('i')).toHaveCount(0)
+
+  // The agent keeps Agent tasks, and each upload of them changes the row.
+  const task = (...args: string[]) => {
+    const r = solidtrace({ ...admin, env: { ...admin.env, CLAUDE_CONFIG_DIR: claude } }, ['task', ...args, '--session', local.id])
+    expect(r.code, r.out + r.err).toBe(0)
+  }
+  const upload = () => capture({ id: local.id, files: { [file]: lines.join('\n') + '\n' } })
+  task('add', 'Read the tax table', '--start')
+  task('add', 'Fix <b>the parse test</b>')
+  task('add', 'Write the tests')
+  upload()
+  await expect(taskList).toContainText("Agent's list: 0 of 3 done", { timeout: 60_000 })
+  await expect(taskList).toContainText('Read the tax table')
+  await expect(taskList).toContainText('for a few seconds')
+  task('done', 't1')
+  task('start', 't2')
+  task('drop', 't3')
+  upload()
+  await expect(taskList).toContainText("Agent's list: 1 of 2 done", { timeout: 60_000 })
+  await expect(taskList).toContainText('Fix <b>the parse test</b>')
+  await expect(taskList.locator('b')).toHaveCount(0)
+  await expect(call).toBeVisible()
   expect(await page.evaluate(() => document.body.dataset.sameDocument)).toBe('yes')
 
   await page.setViewportSize({ width: 390, height: 844 })
