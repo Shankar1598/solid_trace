@@ -11,7 +11,7 @@ SolidTrace records the Claude Code Agent sessions of an Organization's engineers
 - `sessions-list`: `/<org>/agent_sessions` has the table `Agent sessions` with `tr[data-session]` rows, the region `Totals of the rows`, and person and repository comboboxes.
 - `sessions-nav`: the sidebar's **Coding agents** group (`button` with `aria-expanded`) holds the links Fleet, Agent sessions and Review records, with others. It is open on their pages, and elsewhere stays as the viewer last left it, also after a reload. Only the link of the page has `aria-current="page"`.
 - `sessions-fleet`: `/<org>/fleet` has the table `Fleet`, with `tr[data-run]` for each Active Run and `tr[data-session]` for each other Agent session of the last 24 hours, and their current step. The rows change with no reload.
-- `sessions-tasks`: `solidtrace task add|start|done|drop|list` keeps the Agent tasks of an Agent session in `<session id>/solidtrace/tasks.json`.
+- `sessions-tasks`: `solidtrace task add|start|done|drop|list` keeps the Agent tasks of an Agent session in `<session id>/solidtrace/tasks.json`. After an upload, `list_agent_sessions` gives their summary as `task_list`, and `get_agent_session` and `get_run` give all of them as `tasks`.
 - `sessions-page`: `/<org>/agent_sessions/<id>` has `[data-section="agent-session-header"]`, `[data-step=...]` steps, `[data-subagent]` inside its `Agent` tool step, `Show full` on a cut output, and secrets as `*`.
 
 ## How to get to it (user POV)

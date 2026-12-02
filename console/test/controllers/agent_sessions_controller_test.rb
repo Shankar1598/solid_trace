@@ -47,7 +47,7 @@ class AgentSessionsControllerTest < ActionDispatch::IntegrationTest
       .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: {
         agent_sessions: [ row(RUN, user_id: @admin.id, cost: nil, run_id: "run_42", project: "shop", last: "2026-10-03T10:00:00Z",
                               title: "Fix issue 42"),
-                          row(CART, user_id: @member.id, cost: 0.00174).except(:title).merge(current_step: { agent_text: "Reading the cart" }) ],
+                          row(CART, user_id: @member.id, cost: 0.00174).except(:title).merge(current_step: { agent_text: "Reading the cart" }, task_list: { queued: 1 }, task_list_version: 2) ],
         totals: { agent_sessions: 2, input_tokens: 20, output_tokens: 100, cache_read_tokens: 2000, cache_write_tokens: 200,
                   cost_usd: 0.00174, no_cost: 1 },
         more: false, repositories: [ "github.com/acme/shop" ], projects: [ "shop" ],
@@ -80,7 +80,7 @@ class AgentSessionsControllerTest < ActionDispatch::IntegrationTest
     assert_nil run["cost_usd"]
     assert_equal [ 10, 50, 1000, 100 ], cart.values_at("input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens")
     assert_equal [ 1, 1 ], cart.values_at("person_messages", "tool_calls")
-    assert_not cart.key?("current_step"), "the page shows no current step"
+    assert_equal [], cart.keys & %w[current_step task_list task_list_version], "the page shows no current step and no Agent tasks"
     # The title of an Agent session, and "" from an EventStore that gives
     # none (an EventStore older than Console).
     assert_equal [ "Fix issue 42", "" ], [ run["title"], cart["title"] ]

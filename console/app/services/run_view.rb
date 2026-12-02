@@ -42,6 +42,12 @@ class RunView
     { form: attributes["execution.form"].presence, attach: attributes["execution.attach"].presence }.compact
   end
 
+  # The Agent sessions that the events of a Run name, in the order of their
+  # first event.
+  def self.agent_session_ids(events)
+    events.filter_map { |log| log.dig("attributes", "agent.session_id").presence }.uniq
+  end
+
   def initialize(organization:, id:)
     @organization = organization
     @id = id
@@ -67,7 +73,7 @@ class RunView
     {
       event_store: event_store, run: run, project: run_project, executions: executions, events: events,
       interventions: events.select { |e| e[:intervention] }, report: report_h(paths),
-      agent_sessions: agent_session_ids.map { |s| { id: s, path: paths.call(:agent_session, s) } },
+      agent_sessions: RunView.agent_session_ids(raw_events).map { |s| { id: s, path: paths.call(:agent_session, s) } },
       take_over: take_over, commands: commands,
     }
   end
@@ -199,12 +205,6 @@ class RunView
     slug = run["project"].presence
     found = slug && organization.projects.find_by(slug: slug)
     found ? { name: found.name, slug: found.slug } : nil
-  end
-
-  # The Agent sessions that the events name, in the order of their first
-  # event.
-  def agent_session_ids
-    raw_events.filter_map { |log| log.dig("attributes", "agent.session_id").presence }.uniq
   end
 
   def empty_run

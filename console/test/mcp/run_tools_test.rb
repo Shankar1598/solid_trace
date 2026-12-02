@@ -132,6 +132,51 @@ class McpRunToolsTest < ActiveSupport::TestCase
     assert_equal "http://console.test/acme/runs/r1", got.link
   end
 
+  CART = "0b6c2f1e-6a51-4c8e-9a3d-0f6d1c2b3a41"
+  NO_LIST = "7d1e5a90-2c4b-4f7a-8e61-5b3c9d0a2e17"
+  TASK = { "id" => "t1", "title" => "Read the parser", "state" => "queued", "added_at" => "2026-11-15T10:00:00Z" }.freeze
+
+  test "get_run gives the whole list of Agent tasks of each Agent session of the Run that has one, or why it cannot" do
+    stub_run("r1", summary("r1", state: "running", active: true),
+      [ event(1, "2026-11-15T10:00:00Z", "execution_started", "execution.id" => "x1", "agent.session_id" => CART),
+        event(2, "2026-11-15T10:10:00Z", "report", "execution.id" => "x1", "agent.session_id" => CART),
+        event(3, "2026-11-15T10:20:00Z", "execution_started", "execution.id" => "x2", "agent.session_id" => NO_LIST) ])
+    json = { "Content-Type" => "application/json" }
+    rows = stub_request(:post, "#{EventStore.base_url}/api/#{@agent.id}/agent-sessions/by-id")
+      .with(body: { session_ids: [ CART, NO_LIST ] }.to_json)
+      .to_return(status: 200, headers: json, body: { agent_sessions: [
+        { id: NO_LIST }, { id: CART, task_list: { queued: 1, changed_at: "2026-11-15T10:00:00Z" }, task_list_version: 4 }
+      ] }.to_json)
+    line = stub_request(:post, "#{EventStore.base_url}/api/#{@agent.id}/agent-sessions/#{CART}/line")
+      .with(body: { path: "#{CART}/solidtrace/tasks.json", version: 4, offset: 0 }.to_json)
+      .to_return({ status: 200, headers: json, body: { line: { version: 1, next: 2, tasks: [ TASK ] }.to_json, cut: false }.to_json },
+                 { status: 500, body: "boom" })
+
+    got = call_tool(:get_run, user: @user, run: "r1")
+
+    assert_requested rows, times: 1
+    assert_requested line, times: 1
+    assert_equal [ { "agent_session" => CART, "tasks" => { "changed_at" => "2026-11-15T10:00:00Z", "tasks" => [ TASK ] } } ], got.json["tasks"]
+
+    failed = call_tool(:get_run, user: @user, run: "r1")
+    assert_not failed.error?
+    assert_equal [ CART, nil ], failed.json["tasks"].sole.values_at("agent_session", "tasks")
+    assert_match "EventStore can't read the Agent tasks", failed.json["tasks"].sole["tasks_error"]
+  end
+
+  test "get_run answers the Run when EventStore cannot give its Agent sessions" do
+    stub_run("r1", summary("r1", state: "running", active: true),
+      [ event(1, "2026-11-15T10:00:00Z", "execution_started", "execution.id" => "x1", "agent.session_id" => CART) ])
+    stub_request(:post, "#{EventStore.base_url}/api/#{@agent.id}/agent-sessions/by-id").to_return(status: 500, body: "boom")
+
+    got = call_tool(:get_run, user: @user, run: "r1")
+
+    assert_not got.error?
+    assert_equal "r1", got.json.dig("run", "id")
+    assert_nil got.json["tasks"]
+    assert_match "EventStore can't read the Agent sessions of the Run", got.json["tasks_error"]
+  end
+
   test "get_run answers the last of two reports, and each exit code as a number or nil" do
     stub_run("r1", summary("r1", state: "done", seq: 7, kind: "report", executions: 2),
       [ event(1, "2026-11-15T10:00:00Z", "execution_started", "execution.id" => "x1"),
@@ -160,6 +205,7 @@ class McpRunToolsTest < ActiveSupport::TestCase
     got = call_tool(:get_run, user: @user, run: "r2")
     assert_nil got.json["report"]
     assert_equal [], got.json["executions"]
+    assert_equal [], got.json["tasks"]
 
     stub_request(:get, "#{EventStore.base_url}/api/#{@agent.id}/runs/nope").to_return(status: 404, body: { error: "No such Run" }.to_json)
     got = call_tool(:get_run, user: @user, run: "nope")

@@ -6,7 +6,8 @@
 # effort, the times, the tokens by kind, the estimated cost and the
 # flags), its subagents, and one page of its timeline, of the main
 # transcript or of one subagent's. The header also has the current step,
-# which only get_agent_session shows, not the page.
+# which only get_agent_session shows, not the page. The Agent tasks are not
+# in to_h: get_agent_session adds them.
 # Made here once, so that the page and the MCP server's get_agent_session
 # cannot drift.
 #
@@ -64,7 +65,7 @@ class AgentSessionView
 
   def to_h
     {
-      event_store: event_store, agent_session: header, subagents: Array(answer&.dig("subagents")),
+      event_store: event_store, agent_session: header&.except("task_list"), subagents: Array(answer&.dig("subagents")),
       cost_label: AgentSessionsView::COST_LABEL, resume_warning: resume_warning,
     }.merge(timeline_h)
   end
@@ -75,11 +76,15 @@ class AgentSessionView
     { steps: steps, next_cursor: answer&.dig("next_cursor").presence }
   end
 
+  # The Agent session's totals as EventStore gives them.
+  def session
+    answer&.dig("agent_session")
+  end
+
   # The Agent session's totals, named as a row of the Agent sessions list.
   def header
     return @header if defined?(@header)
 
-    session = answer&.dig("agent_session")
     @header = session && AgentSessionsView.named_rows([ session ]).first
   end
 
