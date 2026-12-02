@@ -234,6 +234,7 @@ func (d *Dispatcher) takeOverIdle(w http.ResponseWriter, r *http.Request, e stor
 		d.serverError(w, "hand the idle take-over back", err)
 		return
 	}
+	d.commandsAdded.wake()
 	w.WriteHeader(http.StatusNoContent)
 }
 
