@@ -144,3 +144,27 @@ func TestWithNoStatusATakeOverIsIdleWhenItsTranscriptHasNoNewLineForTheIdleLimit
 	env.Clock.Advance(10 * time.Minute)
 	idleEnd(t, env, ana, id, terminal, "30m0s")
 }
+
+// A take-over that has a report, which the person left at its prompt, ends
+// at the idle limit with the outcome of the report. No headless Execution
+// continues it.
+func TestATakeOverWithAReportEndsAtTheIdleLimitWithTheReportsOutcome(t *testing.T) {
+	env, ana := newEnv(t)
+	id, terminal := startInTerminal(t, env, ana, "Done.")
+	typeLine(t, env, terminal, `!solidtrace report --outcome done --summary "Fixed by hand." && echo reported`, "reported")
+	setStatus(t, env, terminal, "idle")
+	env.Clock.Advance(30 * time.Minute)
+
+	run := waitFor(t, env, ana, id, dispatcherapi.StateDone)
+	if run.Summary != "Fixed by hand." || len(run.Executions) != 1 {
+		t.Errorf("the Run has the summary %q and %d Executions, want the report's summary and the take-over only",
+			run.Summary, len(run.Executions))
+	}
+	want := dispatcherapi.EndTimeout + ": the take-over was idle for 30m0s (the idle limit)"
+	if got := run.Executions[0].EndReason; got != want {
+		t.Errorf("the take-over ended with %q, want %q", got, want)
+	}
+	if !env.Runner.TakeOver.Finished(terminal) {
+		t.Error("the take-over's harness still runs after the idle limit")
+	}
+}

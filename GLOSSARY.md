@@ -393,7 +393,7 @@ A person's move from steering a **Run** by messages to working in its **Agent se
 _Avoid_: attach, hijack
 
 **Hand-back**:
-The end of a **Take-over** in which the person gives the **Run** back to the agent, with a message or none. The work that the person did not commit is saved, and a headless **Execution** continues the same **Agent session** with that work and the message, to its report and PR. Only the person who took the Run over, or an Admin, can hand it back. A take-over that is idle for the idle limit also ends as a hand-back, with the message that the person left.
+The end of a **Take-over** in which the person gives the **Run** back to the agent, with a message or none. The work that the person did not commit is saved, and a headless **Execution** continues the same **Agent session** with that work and the message, to its report and PR. Only the person who took the Run over, or an Admin, can hand it back. A take-over that is idle for the idle limit, and has no report, also ends as a hand-back, with the message that the person left.
 _Avoid_: release, detach, give back (alone)
 
 **Schedule**:

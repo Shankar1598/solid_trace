@@ -54,6 +54,9 @@ const (
 	// refusedOldWrapper: the take-over's wrapper does not know the
 	// hand-back command (knowsHandBack).
 	refusedOldWrapper
+	// refusedReported: the idle take-over has a report. The end gives the
+	// Run the outcome of the report.
+	refusedReported
 )
 
 // notHandBackable is the error of a hand-back that the Dispatcher
@@ -73,6 +76,8 @@ func (e *notHandBackable) Error() string {
 	case refusedOldWrapper:
 		return "the take-over's wrapper is from before the hand-back, and does not know it: " +
 			"send a message to the Run, then leave the Agent session in the terminal"
+	case refusedReported:
+		return "the take-over has a report, so it is not handed back at its idle limit"
 	}
 	return "the Run is " + e.state + ": only a taken-over Run can be handed back"
 }
@@ -214,7 +219,9 @@ func leftMessage(by string) string {
 // factory file's idle limit. The Dispatcher hands the Run back with
 // leftMessage, and the wrapper then ends the take-over as at a hand-back.
 // The actor is the Dispatcher, so the message is no person's
-// intervention. After a person's hand-back, the call changes nothing.
+// intervention. After a person's hand-back, the call changes nothing. A
+// take-over that has a report is not handed back: the call is a conflict,
+// and the wrapper ends the take-over with the report's outcome.
 func (d *Dispatcher) takeOverIdle(w http.ResponseWriter, r *http.Request, e storedExecution) {
 	if !e.interactive() {
 		writeProblem(w, http.StatusConflict, "the Execution is not a take-over")
@@ -237,8 +244,8 @@ func (d *Dispatcher) takeOverIdle(w http.ResponseWriter, r *http.Request, e stor
 
 // handBackIdle hands back the Run of the running take-over Execution e,
 // which was idle for its idle limit. It gives errEnded, a
-// *notHandBackable when the Run is not taken over, or a *notMessageable
-// when the Run is closed.
+// *notHandBackable when the Run is not taken over or the take-over has a
+// report, or a *notMessageable when the Run is closed.
 func (s *store) handBackIdle(e storedExecution, at time.Time) error {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -246,8 +253,9 @@ func (s *store) handBackIdle(e storedExecution, at time.Time) error {
 	}
 	defer tx.Rollback()
 	var state, runState, takerName string
-	err = tx.QueryRow(`SELECT e.state, r.state, e.taken_over_by_name FROM executions e JOIN runs r ON r.id = e.run_id
-		WHERE e.id = ?`, e.id).Scan(&state, &runState, &takerName)
+	var reported bool
+	err = tx.QueryRow(`SELECT e.state, r.state, e.taken_over_by_name, e.report_outcome != '' FROM executions e
+		JOIN runs r ON r.id = e.run_id WHERE e.id = ?`, e.id).Scan(&state, &runState, &takerName, &reported)
 	if err != nil {
 		return err
 	}
@@ -256,6 +264,13 @@ func (s *store) handBackIdle(e storedExecution, at time.Time) error {
 	}
 	if runState != dispatcherapi.StateTakenOver {
 		return &notHandBackable{refusal: refusedNotTakenOver, state: runState}
+	}
+	handed, err := handedBack(tx, e.id)
+	if err != nil {
+		return err
+	}
+	if reported && !handed {
+		return &notHandBackable{refusal: refusedReported, state: runState}
 	}
 	if err := addHandBack(tx, e.organizationID, e.runID, e.id, dispatcherActor, "", leftMessage(takerName), at); err != nil {
 		return err

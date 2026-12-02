@@ -354,8 +354,9 @@ func (e *execution) transcriptSize() int64 {
 // the Run back with the default message of a person who left. The
 // hand-back command of the call (IdleLimit) then ends the take-over as at
 // a hand-back: the save, the push and the end call follow, and a headless
-// Execution continues. A conflict means that the Run does not continue
-// (it is closed or stopped): the take-over ends with EndTimeout. It gives
+// Execution continues. A conflict means that the idle limit does not
+// continue the Run (it is closed or stopped, or the take-over has a
+// report): the take-over ends with EndTimeout. It gives
 // an error when the Dispatcher gave no answer, or one that is not final
 // (5xx, 401): the next tick calls again.
 func (e *execution) endIdle(limit time.Duration) error {

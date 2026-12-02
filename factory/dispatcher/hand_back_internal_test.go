@@ -398,6 +398,115 @@ func TestAnIdleCallAfterAHandBackKeepsOnlyThePersonsMessage(t *testing.T) {
 	}
 }
 
+// A report of the take-over is the end of its work: at the idle limit,
+// the Dispatcher refuses the idle call, the wrapper ends the take-over
+// with EndTimeout, and the Run gets the report's outcome. A report asks
+// for no more work, so the Run keeps no message of its own.
+func TestAnIdleTakeOverWithAReportKeepsTheReportsOutcome(t *testing.T) {
+	for outcome, want := range map[string]dispatcherapi.Run{
+		dispatcherapi.OutcomeDone: {State: dispatcherapi.StateDone, Summary: "The PR is open."},
+		dispatcherapi.OutcomeNeedsAPerson: {State: dispatcherapi.StateWaitingOnPerson, Reason: "needs a person",
+			Question: "Which cart?", Summary: "The PR is open."},
+		dispatcherapi.OutcomeFailed: {State: dispatcherapi.StateFailed, Reason: "The PR is open.", Summary: "The PR is open."},
+	} {
+		t.Run(outcome, func(t *testing.T) {
+			w := newAdminWorld(t)
+			handBackPeople(w)
+			takenOverRun(t, w, "0.28.0")
+			s := w.d.store
+			report := dispatcherapi.Report{Outcome: outcome, Summary: "The PR is open."}
+			if outcome == dispatcherapi.OutcomeNeedsAPerson {
+				report.Question = "Which cart?"
+			}
+			idleAfterReport(t, w, report)
+			if got := keptMessages(t, s); len(got) != 0 {
+				t.Errorf("the Run keeps %q, want no message", got)
+			}
+			if got := handBackCommands(t, s); len(got) != 0 {
+				t.Errorf("the hand-back commands %+v, want none", got)
+			}
+			endIdleTakeOver(t, w)
+			got := runState(t, s, "r-1")
+			if got.State != want.State || got.Reason != want.Reason || got.Question != want.Question || got.Summary != want.Summary {
+				t.Errorf("the Run is %s (%q), question %q, summary %q, want %s (%q), %q, %q", got.State, got.Reason,
+					got.Question, got.Summary, want.State, want.Reason, want.Question, want.Summary)
+			}
+		})
+	}
+}
+
+// A message that the Run kept during the take-over still continues it.
+func TestAMessageToATakeOverWithAReportContinuesTheRunAtTheIdleLimit(t *testing.T) {
+	w := newAdminWorld(t)
+	handBackPeople(w)
+	takenOverRun(t, w, "0.28.0")
+	if _, err := w.d.store.acceptMessage("7", "r-1", ana, "Also fix the total", w.clock()); err != nil {
+		t.Fatal(err)
+	}
+	idleAfterReport(t, w, dispatcherapi.Report{Outcome: dispatcherapi.OutcomeDone, Summary: "The PR is open."})
+	endIdleTakeOver(t, w)
+	if got := runState(t, w.d.store, "r-1"); got.State != dispatcherapi.StateQueued || got.Reason != reasonMessagesAfterTakeOver {
+		t.Errorf("the Run is %s (%q), want queued for the message", got.State, got.Reason)
+	}
+}
+
+// A person's hand-back continues the Run, also after a report and when
+// the take-over is idle before it ends.
+func TestAPersonsHandBackAfterAReportContinuesTheRun(t *testing.T) {
+	w := newAdminWorld(t)
+	handBackPeople(w)
+	takenOverRun(t, w, "0.28.0")
+	s := w.d.store
+	if err := s.saveReport("t-1", dispatcherapi.Report{Outcome: dispatcherapi.OutcomeDone, Summary: "Done"}, w.clock()); err != nil {
+		t.Fatal(err)
+	}
+	if rec := handBackCall(w, "stk_ana", "r-1", `{"text":"Open the PR"}`); rec.Code != http.StatusOK {
+		t.Fatalf("the hand-back: %d %s", rec.Code, rec.Body)
+	}
+	e, err := s.execution("t-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.handBackIdle(e, w.clock()); err != nil {
+		t.Errorf("the idle call after the hand-back gives %v, want none", err)
+	}
+	if err := s.endExecution("t-1", dispatcherapi.ExecutionEnd{Reason: dispatcherapi.EndHandedBack}, w.clock()); err != nil {
+		t.Fatal(err)
+	}
+	if got := runState(t, s, "r-1"); got.State != dispatcherapi.StateQueued || got.Reason != reasonHandedBack {
+		t.Errorf("the Run is %s (%q), want queued by the hand-back", got.State, got.Reason)
+	}
+}
+
+// idleAfterReport makes the report of t-1, and then its idle call, which
+// the Dispatcher refuses with a conflict.
+func idleAfterReport(t *testing.T, w *adminWorld, report dispatcherapi.Report) {
+	t.Helper()
+	s := w.d.store
+	if err := s.saveReport("t-1", report, w.clock()); err != nil {
+		t.Fatal(err)
+	}
+	e, err := s.execution("t-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	idle := httptest.NewRecorder()
+	w.d.takeOverIdle(idle, httptest.NewRequest(http.MethodPost, "/", nil), e)
+	if idle.Code != http.StatusConflict {
+		t.Fatalf("the idle call: %d %s, want 409", idle.Code, idle.Body)
+	}
+}
+
+// endIdleTakeOver ends t-1 as the wrapper does after a conflict at the
+// idle call.
+func endIdleTakeOver(t *testing.T, w *adminWorld) {
+	t.Helper()
+	if err := w.d.store.endExecution("t-1", dispatcherapi.ExecutionEnd{Reason: dispatcherapi.EndTimeout,
+		Error: "the take-over was idle for 30m0s (the idle limit)"}, w.clock()); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // The idle call gives its hand-back command to the commands call that
 // already waits: the command does not wait for the end of that call.
 func TestTheIdleCallWakesTheCommandsCallThatWaits(t *testing.T) {

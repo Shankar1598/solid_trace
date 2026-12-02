@@ -500,7 +500,7 @@ const (
 // Limits are the time limits of an Execution, in seconds. At a limit, the
 // wrapper interrupts the agent and ends the Execution with the reason
 // EndTimeout. A take-over at its idle limit ends as a hand-back
-// (EndHandedBack). 0 is the default limit.
+// (EndHandedBack), unless it has a report. 0 is the default limit.
 type Limits struct {
 	// IdleSeconds is the longest time with no event on the harness's
 	// output stream, or in a take-over, with no work in the terminal.
