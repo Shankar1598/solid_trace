@@ -221,7 +221,28 @@ parts_are_roots_and_the_run_user_cannot_change_them() {
   [ "$(as root cat /etc/factory/image-recipe)" = "$(sha256sum <"$recipe" | cut -d' ' -f1)" ] || want "the recipe's SHA-256 in /etc/factory/image-recipe"
 }
 
+# The wrapper reads Claude Code's status of a take-over's terminal from 'hc get --json'
+# (hcTerminal in factory/wrapper/take_over.go): status with its state, and status_ms.
+# The fake hc of the wrapper's tests gives the same fields.
+hc_gives_the_terminal_status_that_the_wrapper_reads() {
+  as agent hc schema 2>/dev/null | python3 -c '
+import json, sys
+s = json.load(sys.stdin)
+schemas = s["components"]["schemas"]
+name = lambda ref: ref.rsplit("/", 1)[1]
+get = next(m for m in s["methods"] if m["name"] == "terminal.get")
+props = schemas[name(get["result"]["schema"]["$ref"])]["properties"]
+for field in ("state", "status", "status_ms"):
+    assert field in props, "hc get gives no " + field
+status = schemas[name(next(x["$ref"] for x in props["status"]["anyOf"] if "$ref" in x))]
+state = status["properties"]["state"]
+assert "working" in state.get("enum", []) or "working" in state.get("description", ""), \
+    "the status has no state working: " + json.dumps(state)
+' || want "hc get with status_ms, and a status whose states have working"
+}
+
 check "each part is at its pinned version: Claude Code, hc, the wrapper and the agent CLI" each_part_is_at_its_pinned_version
+check "hc get gives the terminal's status that the wrapper reads: its state, and status_ms" hc_gives_the_terminal_status_that_the_wrapper_reads
 check "root owns each part, and the run user cannot change one" parts_are_roots_and_the_run_user_cannot_change_them
 
 # --- The run user and the sudoers rule ---------------------------------------------------
