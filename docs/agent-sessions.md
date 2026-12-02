@@ -341,25 +341,6 @@ An Admin saves the tokens in **Settings** → **Agent sessions** → **PR states
 
 The instance must reach `api.bitbucket.org` and `api.github.com` on port 443.
 
-### Check the PRs after their review
-
-Run `solidtrace review prs` in a checkout of the repository, for example one time each week. The command finds the forge from the `origin` remote: github.com or bitbucket.org. It shows each PR of the repository whose newest round is from the last 30 days (`--days N` changes this). For each PR, it shows:
-
-- the PR's state (open, merged or closed), and its Review record with a link to its page;
-- for a merged PR, the target branch, the merge commit and the time of the merge;
-- the commits that came after the last review, which no review saw. The last review is the run with the latest start that has a `head`. When the PR no longer has that commit (after a rebase or a force-push), or the record has no `head` (a record from a CLI older than v0.27.2), the command shows the commits after the time when SolidTrace stored the newest round;
-- for a merged PR, the CI of the target branch after the merge. The command reads the checks of the commits from the merge commit on, at most 30, and skips a commit with no checks. A commit of another branch that does not hold the merge commit does not count. The first commit with checks gives **green**, **red** (with its red checks, and the first later commit that is all green, if one is), or **running**. With no checks in those commits, it shows **no CI status**. When the forge refuses a read, it shows **unknown** with the reason.
-
-`--json` prints the same facts as one JSON array, one object for each PR. When the forge refuses one PR, the command shows the error in that PR's block, shows the other PRs, and exits 1.
-
-The command needs:
-
-- the sign-in of `solidtrace login`, which has the `sessions:download` scope. It reads the records with `GET /api/agent/v1/review-records`. A SolidTrace server older than the command answers 404, and the command says to upgrade the server;
-- on github.com, `GH_TOKEN`, else `GITHUB_TOKEN`, else the token of `gh auth token`. With none, it reads a public repository with no token;
-- on bitbucket.org, `BITBUCKET_TOKEN`. With `BITBUCKET_EMAIL`, it is an Atlassian API token for Basic auth, else an access token. A token that can read the repository is sufficient: the command reads the build statuses of commits, not Pipelines.
-
-The command stores nothing: it reads the forge from your machine, and does not send what it finds to SolidTrace.
-
 ## Build a spec end to end: autobuild
 
 `/solidtrace:autobuild` builds the spec or the task of the conversation, the newest one that the person wrote, approved or asked for, with no more input. `/solidtrace:autobuild <task>` builds that task. `/solidtrace:autobuild use local pr` writes a local PR, as `open-pr local` does. The agent runs pstack's poteto-mode in Autopilot-full, locally: one feature branch from the current branch, one worktree for each ticket, and nothing pushed or merged until the end. After each ticket, it runs `code-review` on the ticket's commits and fixes its findings. At the end, it runs `open-pr unattended`, which pushes the branch, opens the PR and asks nothing. It uses the current session and the `strong` sessions in the record, runs the full final review, and keeps each `ask` finding open in the PR. The final reply starts with these decisions, then gives the PR, the result of each review, and what stays open. The person decides the open findings with `update-pr`. It needs pstack, which `setup-solidtrace-skills` installs.

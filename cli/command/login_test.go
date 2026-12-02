@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/solidtrace/cli/command"
-	"github.com/solidtrace/cli/forge"
 	"github.com/solidtrace/cli/internal/fake"
 )
 
@@ -48,8 +47,6 @@ type world struct {
 	// updateErr is the answer of each install.
 	updates   []string
 	updateErr error
-	// forges are the forge URLs and tokens of review prs.
-	forges forge.Config
 }
 
 type syncBuffer struct {
@@ -144,7 +141,6 @@ func (w *world) env() command.Env {
 			fmt.Fprintf(log, "setup: installing %s\n", tag)
 			return w.updateErr
 		},
-		Forges: w.forges,
 	}
 }
 

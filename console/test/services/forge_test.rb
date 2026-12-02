@@ -5,7 +5,7 @@ require "webmock/minitest"
 
 # The forge adapters: which PR URLs they know, and what they read from
 # Bitbucket Cloud's and GitHub's answers, stubbed in the shape of their
-# APIs (cli/forge/forge_test.go has the same shapes).
+# APIs.
 class ForgeTest < ActiveSupport::TestCase
   BITBUCKET_PR = "https://api.bitbucket.org/2.0/repositories/acme/shop/pullrequests/7"
   GITHUB_PR = "https://api.github.com/repos/acme/shop/pulls/7"

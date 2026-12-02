@@ -146,8 +146,7 @@ func run(ctx context.Context, cfg *config.Config) {
 	handler.RegisterAgentRoutes(app, handler.NewAgentHandler(handler.AgentConfig{
 		Tokens: agentTokens, Settings: consoleSettings, Files: pebbleWriter, NotifyFiles: agentFileProcessor.Notify,
 		Downloads: clickHouse, RunEvents: ingestService, Totals: clickHouseLogs, Evidence: evidenceFiles,
-		ReviewRecords: clickHouseLogs,
-		ConsoleURL:    os.Getenv("CONSOLE_URL"), Clock: clock.System{}, Version: serverVersion(),
+		ConsoleURL: os.Getenv("CONSOLE_URL"), Clock: clock.System{}, Version: serverVersion(),
 	}))
 
 	// The query routes are served once the ClickHouse start has passed.

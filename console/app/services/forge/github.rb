@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 module Forge
-  # Reads a PR on GitHub with the REST API, as cli/forge/github.go does.
+  # Reads a PR on GitHub with the REST API.
   # With no token, it reads a public repository.
   class Github
     NAME = "GitHub"

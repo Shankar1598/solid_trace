@@ -13,7 +13,6 @@ import (
 
 	"github.com/solidtrace/cli/agentapi"
 	"github.com/solidtrace/cli/credentials"
-	"github.com/solidtrace/cli/forge"
 	"github.com/solidtrace/cli/signin"
 )
 
@@ -65,9 +64,6 @@ type Env struct {
 	// the CLI, the marketplace and the plugin), with its output on log,
 	// for auto-update. Nil means that the machine cannot.
 	Update func(ctx context.Context, tag string, log io.Writer) error
-	// Forges are the forge API URLs and tokens of `review prs`. Its HTTP
-	// client is HTTP when it has none.
-	Forges forge.Config
 }
 
 var usage = `solidtrace: the SolidTrace agent CLI.
@@ -383,19 +379,6 @@ Usage:
       CLAUDE_EFFORT (high when it is empty). A model with no effort runs
       at high. The sessions role has an effort only when its value has
       one.
-  solidtrace review prs [--days N] [--json]
-      Show what happened to each PR of the repository of the current
-      folder (its origin remote, on github.com or bitbucket.org) that has
-      a Review record whose newest round is from the last N days (default
-      30), after its last review: whether it merged, into which branch
-      and when; the commits that no review saw; and the CI of the target
-      branch after the merge (green, red and green again, running, or no
-      CI status). It reads the Review records with the sign-in, and the
-      forge with GH_TOKEN, GITHUB_TOKEN or gh auth token on github.com,
-      and with BITBUCKET_TOKEN (and BITBUCKET_EMAIL for an Atlassian API
-      token) on bitbucket.org. It stores nothing. --json prints one JSON
-      array with one object for each PR. Exit 1 when a PR fails, after
-      the others.
   solidtrace evidence add FILE... [--caption TEXT] [--session ID]
       Upload each FILE as an Evidence file of the Agent session: a PNG,
       JPEG, WebP or GIF image, or an MP4 or WebM video, of at most ` + evidenceLimit + `,
