@@ -11,13 +11,14 @@ import (
 )
 
 // The hand-back. The person who took a Run over, or an Admin, gives the
-// Run back to the agent. The Run keeps the hand-back's message (or a
-// default message) as a message to a taken-over Run, and the take-over
-// Execution gets the hand-back command. Its wrapper ends the take-over as
-// at a stop: the save of the work that the person did not commit, the
-// push and the end call. The end queues the Run with the kept messages,
-// and a headless Execution continues the same Agent session, with the
-// save restored (restoreOf).
+// Run back to the agent. The Run keeps the hand-back's message as a
+// message to a taken-over Run. With no message, it keeps a default
+// message. The take-over Execution gets the hand-back command. Its
+// wrapper ends the take-over as at a stop. It saves the work that the
+// person did not commit, pushes, and makes the end call. The end queues
+// the Run with the kept messages (handBackQueues). A headless Execution
+// then continues the same Agent session, and restores the save
+// (restoreOf).
 
 // eventHandBack is the hand-back event: its actor is the person.
 const eventHandBack = "hand_back"
@@ -31,27 +32,55 @@ func handBackMessage(by string) string {
 	return by + " handed the Run back: continue the task, and report when it is done."
 }
 
+// knowsHandBack is true when a wrapper knows the hand-back command. A
+// wrapper from before the hand-back gives no version in its task call.
+func knowsHandBack(wrapperVersion string) bool { return wrapperVersion != "" }
+
+// handBackRefusal is why the Dispatcher refuses a hand-back.
+type handBackRefusal int
+
+const (
+	// refusedNotTakenOver: the Run is not taken over.
+	refusedNotTakenOver handBackRefusal = iota
+	// refusedOtherPerson: the person did not take the Run over, and is
+	// not an Admin.
+	refusedOtherPerson
+	// refusedNotStarted: the wrapper of the take-over Execution has not
+	// started it. A hand-back then could end the take-over before the
+	// headless agent's work is in its checkout, and save nothing.
+	refusedNotStarted
+	// refusedOldWrapper: the take-over's wrapper does not know the
+	// hand-back command (knowsHandBack).
+	refusedOldWrapper
+)
+
 // notHandBackable is the error of a hand-back that the Dispatcher
-// refuses.
+// refuses. state is the Run's state, and by is the person who took the
+// Run over.
 type notHandBackable struct {
-	state string
-	// by is the person who took the Run over, when the person who hands
-	// it back is another person and no Admin.
-	by string
-	// oldWrapper is true when the take-over Execution's wrapper does not
-	// know the hand-back command.
-	oldWrapper bool
+	refusal   handBackRefusal
+	state, by string
 }
 
 func (e *notHandBackable) Error() string {
-	switch {
-	case e.by != "":
+	switch e.refusal {
+	case refusedOtherPerson:
 		return "only " + e.by + ", who took the Run over, or an Admin can hand it back"
-	case e.oldWrapper:
+	case refusedNotStarted:
+		return "the take-over has not started: hand the Run back when its terminal runs"
+	case refusedOldWrapper:
 		return "the take-over's wrapper is from before the hand-back, and does not know it: " +
 			"send a message to the Run, then leave the Agent session in the terminal"
 	}
 	return "the Run is " + e.state + ": only a taken-over Run can be handed back"
+}
+
+// status is the HTTP status of the refusal.
+func (e *notHandBackable) status() int {
+	if e.refusal == refusedOtherPerson {
+		return http.StatusForbidden
+	}
+	return http.StatusConflict
 }
 
 // handBackRun is a person's hand-back of a taken-over Run, with a message
@@ -76,11 +105,8 @@ func (d *Dispatcher) handBackRun(w http.ResponseWriter, r *http.Request, p perso
 	case errors.Is(err, errNotFound):
 		writeProblem(w, http.StatusNotFound, "no Run "+id+" in this Organization")
 		return
-	case errors.As(err, &refused) && refused.by != "":
-		writeProblem(w, http.StatusForbidden, refused.Error())
-		return
 	case errors.As(err, &refused):
-		writeProblem(w, http.StatusConflict, refused.Error())
+		writeProblem(w, refused.status(), refused.Error())
 		return
 	case errors.As(err, &closed):
 		writeProblem(w, http.StatusConflict, closed.Error())
@@ -99,10 +125,10 @@ func (d *Dispatcher) handBackRun(w http.ResponseWriter, r *http.Request, p perso
 }
 
 // handBack hands a taken-over Run of the Organization back, in one
-// transaction: the Run keeps the message text (with none, the default
-// message), and the live take-over Execution gets one hand-back command,
-// with the hand-back event. A second hand-back keeps its text as a
-// message, and adds no command. Only the person who took the Run over,
+// transaction. The Run keeps the message text, or the default message
+// when text is empty. The running take-over Execution gets one hand-back
+// command, with the hand-back event. A second hand-back keeps its text as
+// a message, and adds no command. Only the person who took the Run over,
 // or an Admin, can hand it back. It gives errNotFound, a
 // *notHandBackable or a *notMessageable.
 func (s *store) handBack(organizationID, runID string, by actor, admin bool, text string, at time.Time) error {
@@ -121,29 +147,33 @@ func (s *store) handBack(organizationID, runID string, by actor, admin bool, tex
 		return err
 	}
 	if state != dispatcherapi.StateTakenOver {
-		return &notHandBackable{state: state}
+		return &notHandBackable{refusal: refusedNotTakenOver, state: state}
 	}
-	var execution, takerID, takerName, version string
-	var handedBack bool
-	err = tx.QueryRow(`SELECT id, taken_over_by_id, taken_over_by_name, wrapper_version, EXISTS (SELECT 1 FROM commands c
-		WHERE c.execution_id = e.id AND c.kind = ?) FROM executions e WHERE run_id = ? AND form = ? AND state != ?
-		ORDER BY dispatched_at DESC, rowid DESC LIMIT 1`, dispatcherapi.CommandHandBack, runID,
+	var execution, executionState, takerID, takerName, version string
+	err = tx.QueryRow(`SELECT id, state, taken_over_by_id, taken_over_by_name, wrapper_version FROM executions
+		WHERE run_id = ? AND form = ? AND state != ? ORDER BY dispatched_at DESC, rowid DESC LIMIT 1`, runID,
 		dispatcherapi.FormInteractive, dispatcherapi.ExecutionEnded).
-		Scan(&execution, &takerID, &takerName, &version, &handedBack)
+		Scan(&execution, &executionState, &takerID, &takerName, &version)
 	if errors.Is(err, sql.ErrNoRows) {
-		return &notHandBackable{state: state}
+		return &notHandBackable{refusal: refusedNotTakenOver, state: state}
 	}
 	if err != nil {
 		return err
 	}
-	if !admin && by.id != takerID {
-		return &notHandBackable{state: state, by: takerName}
+	switch {
+	case !admin && by.id != takerID:
+		return &notHandBackable{refusal: refusedOtherPerson, state: state, by: takerName}
+	case executionState != dispatcherapi.ExecutionRunning:
+		return &notHandBackable{refusal: refusedNotStarted, state: state}
+	case !knowsHandBack(version):
+		return &notHandBackable{refusal: refusedOldWrapper, state: state}
 	}
-	if version == "" {
-		return &notHandBackable{state: state, oldWrapper: true}
+	handed, err := handedBack(tx, execution)
+	if err != nil {
+		return err
 	}
 	if text == "" {
-		if handedBack {
+		if handed {
 			return nil
 		}
 		text = handBackMessage(by.name)
@@ -152,7 +182,7 @@ func (s *store) handBack(organizationID, runID string, by actor, admin bool, tex
 	if err != nil {
 		return err
 	}
-	if !handedBack {
+	if !handed {
 		if _, err := tx.Exec(`INSERT INTO commands (execution_id, kind, created_at) VALUES (?, ?, ?)`, execution,
 			dispatcherapi.CommandHandBack, at.UnixMicro()); err != nil {
 			return err
@@ -173,4 +203,24 @@ func handedBack(tx *sql.Tx, executionID string) (bool, error) {
 	err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM commands WHERE execution_id = ? AND kind = ?)`, executionID,
 		dispatcherapi.CommandHandBack).Scan(&found)
 	return found, err
+}
+
+// handBackQueues decides, in the end's transaction, if the end of the
+// take-over Execution id is a hand-back that queues its Run. With a
+// hand-back command, the kept messages queue the Run from taken over to
+// state (continueForMessages), however the take-over ended. This is also
+// true when its machine went: the person's hand-back queues the Run, so
+// it is not a restart after a lost machine. It gives reasonHandedBack, or
+// "" when the Execution has no hand-back command or the Run does not
+// continue (for example, after a stop).
+func handBackQueues(tx *sql.Tx, runID, id, state string, returned []string, at time.Time) (string, error) {
+	handed, err := handedBack(tx, id)
+	if err != nil || !handed {
+		return "", err
+	}
+	again, err := continueForMessages(tx, runID, id, dispatcherapi.StateTakenOver, state, returned, at)
+	if err != nil || !again {
+		return "", err
+	}
+	return reasonHandedBack, nil
 }

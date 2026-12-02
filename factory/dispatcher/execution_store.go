@@ -392,16 +392,10 @@ func (s *store) endExecution(id string, end dispatcherapi.ExecutionEnd, at time.
 	// does not start again by itself: the Run waits on the person (V8).
 	lost := lostReason(end.Reason)
 	inARow := 0
-	// A hand-back queues the Run with its message however the take-over
-	// ends, but at a stop.
-	handed := false
 	switch {
 	case form == dispatcherapi.FormInteractive:
 		from = dispatcherapi.StateTakenOver
 		runState, reason, question, summary = takeOverOutcome(last, end)
-		if handed, err = handedBack(tx, id); err != nil {
-			return err
-		}
 		if lost != "" {
 			runState, reason, question = dispatcherapi.StateWaitingOnPerson, reasonTakeOverEnded+lost, ""
 		}
@@ -422,23 +416,30 @@ func (s *store) endExecution(id string, end dispatcherapi.ExecutionEnd, at time.
 	if err != nil {
 		return err
 	}
-	// Messages do not queue a Run whose machine went: a restart delivers
-	// them, and neither a take-over nor a Run that lost too many machines
-	// starts again by itself. A handed-back take-over does.
-	again := false
-	if lost == "" || handed {
-		if again, err = continueForMessages(tx, runID, id, from, runState, returned, at); err != nil {
+	// A hand-back queues the Run with its message, also when the machine
+	// went. Other messages do not queue a Run whose machine went. A
+	// restart delivers them, and neither a take-over nor a Run that lost
+	// too many machines starts again by itself.
+	queuedReason := ""
+	if form == dispatcherapi.FormInteractive {
+		if queuedReason, err = handBackQueues(tx, runID, id, runState, returned, at); err != nil {
 			return err
 		}
 	}
-	if again {
-		runState, reason, question, summary = dispatcherapi.StateQueued, reasonSentAgain, "", ""
-		switch {
-		case handed:
-			reason = reasonHandedBack
-		case form == dispatcherapi.FormInteractive:
-			reason = reasonMessagesAfterTakeOver
+	if queuedReason == "" && lost == "" {
+		again, err := continueForMessages(tx, runID, id, from, runState, returned, at)
+		if err != nil {
+			return err
 		}
+		switch {
+		case again && form == dispatcherapi.FormInteractive:
+			queuedReason = reasonMessagesAfterTakeOver
+		case again:
+			queuedReason = reasonSentAgain
+		}
+	}
+	if queuedReason != "" {
+		runState, reason, question, summary = dispatcherapi.StateQueued, queuedReason, "", ""
 	}
 	var delivered sql.NullInt64
 	if end.TaskDeliveredAt != nil {
@@ -490,7 +491,10 @@ func (s *store) endExecution(id string, end dispatcherapi.ExecutionEnd, at time.
 	if changed == 0 {
 		nextAccount = ""
 	}
-	if lost != "" && changed > 0 && runState == dispatcherapi.StateQueued {
+	// Only a headless Execution restarts after a lost machine.
+	restarted := form != dispatcherapi.FormInteractive && lost != "" && changed > 0 &&
+		runState == dispatcherapi.StateQueued
+	if restarted {
 		if err := markRestarted(tx, id); err != nil {
 			return err
 		}
@@ -504,7 +508,7 @@ func (s *store) endExecution(id string, end dispatcherapi.ExecutionEnd, at time.
 		if form != dispatcherapi.FormInteractive {
 			details["preemption.lost_in_a_row"] = inARow
 		}
-		details["preemption.restart"] = changed > 0 && runState == dispatcherapi.StateQueued
+		details["preemption.restart"] = restarted
 		if err := recordEvent(tx, at, runID, eventPreemption, details); err != nil {
 			return err
 		}
@@ -661,25 +665,24 @@ func (s *store) endWithNoCall(id, reason string, exitCode *int, lost string, at 
 		// then no agent ran and no person attached, so the messages that
 		// the Run kept while queued start a new Execution, as after the
 		// end of a take-over. A hand-back queues the Run with its
-		// message, as the end call does: the save holds the Execution's
-		// id, so the next Execution restores it.
+		// message, as at the end call. The save holds the Execution's id,
+		// so the next Execution restores it.
 		runState, runReason := dispatcherapi.StateWaitingOnPerson, reasonTakeOverEnded+reason
-		handed, err := handedBack(tx, id)
+		queuedReason, err := handBackQueues(tx, runID, id, runState, returned, at)
 		if err != nil {
 			return false, err
 		}
-		if handed || !started {
-			from, queuedReason := dispatcherapi.StateQueued, reasonMessagesAfterTakeOver
-			if handed {
-				from, queuedReason = dispatcherapi.StateTakenOver, reasonHandedBack
-			}
-			again, err := continueForMessages(tx, runID, id, from, runState, returned, at)
+		if queuedReason == "" && !started {
+			again, err := continueForMessages(tx, runID, id, dispatcherapi.StateQueued, runState, returned, at)
 			if err != nil {
 				return false, err
 			}
 			if again {
-				runState, runReason = dispatcherapi.StateQueued, queuedReason
+				queuedReason = reasonMessagesAfterTakeOver
 			}
+		}
+		if queuedReason != "" {
+			runState, runReason = dispatcherapi.StateQueued, queuedReason
 		}
 		if _, err := tx.Exec(`UPDATE runs SET state = ?, reason = ?, question = '', summary = '', take_over_by_id = '',
 			take_over_by_name = '' WHERE id = ? AND (state = ? OR (state = ? AND NOT ?))`,

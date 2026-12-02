@@ -2,11 +2,13 @@ package dispatcher
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/solidtrace/cli/dispatcherapi"
 	"github.com/solidtrace/factory/internal/recorder"
@@ -30,16 +32,18 @@ func handBackPeople(w *adminWorld) {
 	}
 }
 
-// takenOverRun makes the Run r-1, whose headless Execution e-1 Ana took
-// over: the take-over Execution t-1 runs, and its wrapper gave version.
-func takenOverRun(t *testing.T, w *adminWorld, version string) {
+// takeOverDispatched makes the Run r-1, whose headless Execution e-1 Ana
+// took over. The wrapper of e-1 gave the version 0.28.0, and e-1 ended.
+// The take-over Execution t-1 is dispatched: its wrapper made no task
+// call.
+func takeOverDispatched(t *testing.T, w *adminWorld) {
 	t.Helper()
 	s := w.d.store
 	startedExecution(t, w)
 	if _, err := s.db.Exec(`UPDATE executions SET workload = 'w-1' WHERE id = 'e-1'`); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.setPlace("e-1", dispatcherapi.TaskRequest{Version: version}); err != nil {
+	if err := s.setPlace("e-1", dispatcherapi.TaskRequest{Version: "0.28.0"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.takeOver("7", "r-1", ana, "t-1", w.clock()); err != nil {
@@ -48,10 +52,18 @@ func takenOverRun(t *testing.T, w *adminWorld, version string) {
 	if err := s.endExecution("e-1", dispatcherapi.ExecutionEnd{Reason: dispatcherapi.EndTakenOver}, w.clock()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.startExecution("t-1", w.clock(), defaultLimits); err != nil {
+}
+
+// takenOverRun is takeOverDispatched, then the task call of t-1, whose
+// wrapper gives version. As in the task call, the place comes first.
+func takenOverRun(t *testing.T, w *adminWorld, version string) {
+	t.Helper()
+	takeOverDispatched(t, w)
+	s := w.d.store
+	if err := s.setPlace("t-1", dispatcherapi.TaskRequest{Version: version}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.setPlace("t-1", dispatcherapi.TaskRequest{Version: version}); err != nil {
+	if _, err := s.startExecution("t-1", w.clock(), defaultLimits); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -157,62 +169,134 @@ func TestOnlyThePersonWhoTookTheRunOverOrAnAdminCanHandItBackAndOneCommandGoesTo
 	}
 }
 
-func TestAHandBackIsRefusedForNoRunARunThatIsNotTakenOverAndAWrapperFromBefore(t *testing.T) {
+// A take-over Execution that has not started is refused, also when the
+// headless Execution's wrapper knows the hand-back: the hand-back reads the
+// version that the take-over's own task call gives. Before that call, a
+// hand-back could stop the take-over's setup before the headless agent's
+// work is in the checkout, and the end would save nothing.
+func TestAHandBackIsRefused(t *testing.T) {
 	for name, c := range map[string]struct {
-		run, version string
-		takeOver     bool
-		status       int
-		says         string
+		run    string
+		setup  func(*testing.T, *adminWorld)
+		body   string
+		status int
+		says   string
 	}{
-		"no Run":                {run: "r-9", version: "0.28.0", takeOver: true, status: http.StatusNotFound, says: "no Run r-9"},
-		"a running Run":         {run: "r-1", status: http.StatusConflict, says: "the Run is running: only a taken-over Run"},
-		"a wrapper from before": {run: "r-1", takeOver: true, status: http.StatusConflict, says: "from before the hand-back"},
+		"no Run": {run: "r-9", setup: running("0.28.0"), status: http.StatusNotFound, says: "no Run r-9"},
+		"a running Run": {run: "r-1", setup: func(t *testing.T, w *adminWorld) { startedExecution(t, w) },
+			status: http.StatusConflict, says: "the Run is running: only a taken-over Run"},
+		"a take-over that has not started": {run: "r-1", setup: takeOverDispatched, status: http.StatusConflict,
+			says: "the take-over has not started: hand the Run back when its terminal runs"},
+		"a take-over's wrapper from before": {run: "r-1", setup: running(""), status: http.StatusConflict,
+			says: "from before the hand-back"},
+		"a Run whose PR has an outcome": {run: "r-1", setup: func(t *testing.T, w *adminWorld) {
+			running("0.28.0")(t, w)
+			if _, err := w.d.store.db.Exec(`UPDATE runs SET pr_outcome = 'merged' WHERE id = 'r-1'`); err != nil {
+				t.Fatal(err)
+			}
+		}, status: http.StatusConflict, says: "the Run is closed"},
+		"a message over 64 KiB": {run: "r-1", setup: running("0.28.0"),
+			body: `{"text":"` + strings.Repeat("a", dispatcherapi.MaxMessage+1) + `"}`, status: http.StatusBadRequest,
+			says: "a message can have at most 64 KiB"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newAdminWorld(t)
 			handBackPeople(w)
-			if c.takeOver {
-				takenOverRun(t, w, c.version)
-			} else {
-				startedExecution(t, w)
+			c.setup(t, w)
+			body := c.body
+			if body == "" {
+				body = `{"text":"Go on"}`
 			}
-			rec := handBackCall(w, "stk_ana", c.run, `{"text":"Go on"}`)
+			rec := handBackCall(w, "stk_ana", c.run, body)
 			if rec.Code != c.status || !strings.Contains(rec.Body.String(), c.says) {
 				t.Errorf("the hand-back: %d %s, want %d that says %q", rec.Code, rec.Body, c.status, c.says)
 			}
 			if n := count(t, w.d.store, `SELECT count(*) FROM messages`); n != 0 {
 				t.Errorf("the refused hand-back kept %d messages", n)
 			}
+			if n := count(t, w.d.store, `SELECT count(*) FROM commands WHERE kind = ?`,
+				dispatcherapi.CommandHandBack); n != 0 {
+				t.Errorf("the refused hand-back added %d hand-back commands", n)
+			}
 		})
 	}
 }
 
-// A wrapper that ends with no end call after a hand-back (it saved, then
-// failed): the Run is queued with the hand-back's message, as at the end
-// call. With no hand-back, the Run waits on a person.
-func TestATakeOverThatEndsWithNoEndCallAfterAHandBackQueuesTheRun(t *testing.T) {
-	for name, hand := range map[string]bool{"a hand-back": true, "no hand-back": false} {
-		t.Run(name, func(t *testing.T) {
-			w := newAdminWorld(t)
-			handBackPeople(w)
-			takenOverRun(t, w, "0.28.0")
-			s := w.d.store
-			if hand {
-				if rec := handBackCall(w, "stk_ana", "r-1", ""); rec.Code != http.StatusOK {
-					t.Fatalf("the hand-back: %d %s", rec.Code, rec.Body)
+// running is takenOverRun with version, as a set-up of a table case.
+func running(version string) func(*testing.T, *adminWorld) {
+	return func(t *testing.T, w *adminWorld) { takenOverRun(t, w, version) }
+}
+
+// An Admin's first hand-back of Ana's take-over: the default message and
+// the hand_back event name the Admin.
+func TestAnAdminsHandBackNamesTheAdmin(t *testing.T) {
+	w := newAdminWorld(t)
+	handBackPeople(w)
+	takenOverRun(t, w, "0.28.0")
+	if rec := handBackCall(w, "stk_dana", "r-1", ""); rec.Code != http.StatusOK {
+		t.Fatalf("the Admin's hand-back: %d %s", rec.Code, rec.Body)
+	}
+	want := []string{"dana@example.com handed the Run back: continue the task, and report when it is done."}
+	if got := keptMessages(t, w.d.store); !slices.Equal(got, want) {
+		t.Errorf("the Run keeps %q, want %q", got, want)
+	}
+	if n := count(t, w.d.store, `SELECT count(*) FROM outbox WHERE body LIKE '%"event.kind":"hand_back"%'
+		AND body LIKE '%"actor.name":"dana@example.com"%' AND body LIKE '%"actor.id":"203"%'`); n != 1 {
+		t.Errorf("%d hand_back events of Dana, want 1", n)
+	}
+}
+
+// Each end of a take-over after a hand-back queues the Run with the
+// hand-back's message, on the end call and with no end call. A lost
+// machine is no restart then: the person's hand-back queues the Run. With
+// no hand-back, the Run waits on a person.
+func TestEachEndOfAHandedBackTakeOverQueuesTheRunAndIsNoRestart(t *testing.T) {
+	code := 1
+	for name, end := range map[string]func(*store, time.Time) error{
+		"the end call": func(s *store, at time.Time) error {
+			return s.endExecution("t-1", dispatcherapi.ExecutionEnd{Reason: dispatcherapi.EndHandedBack}, at)
+		},
+		"the end call of a preempted machine": func(s *store, at time.Time) error {
+			return s.endExecution("t-1", dispatcherapi.ExecutionEnd{Reason: dispatcherapi.EndPreempted}, at)
+		},
+		"no end call, after the save": func(s *store, at time.Time) error {
+			_, err := s.failExecution("t-1", "the wrapper exited with code 1", &code, at)
+			return err
+		},
+		"no end call, from a lost machine": func(s *store, at time.Time) error {
+			_, err := s.loseMachine("t-1", at)
+			return err
+		},
+	} {
+		for _, hand := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s, hand-back %v", name, hand), func(t *testing.T) {
+				w := newAdminWorld(t)
+				handBackPeople(w)
+				takenOverRun(t, w, "0.28.0")
+				s := w.d.store
+				if hand {
+					if rec := handBackCall(w, "stk_ana", "r-1", ""); rec.Code != http.StatusOK {
+						t.Fatalf("the hand-back: %d %s", rec.Code, rec.Body)
+					}
 				}
-			}
-			code := 1
-			if ended, err := s.failExecution("t-1", "the wrapper exited with code 1", &code, w.clock()); !ended || err != nil {
-				t.Fatalf("the end with no end call: %v %v", ended, err)
-			}
-			got := runState(t, s, "r-1")
-			switch {
-			case hand && (got.State != dispatcherapi.StateQueued || got.Reason != reasonHandedBack):
-				t.Errorf("the Run is %s (%q), want queued by the hand-back", got.State, got.Reason)
-			case !hand && got.State != dispatcherapi.StateWaitingOnPerson:
-				t.Errorf("the Run is %s (%q), want it to wait on a person", got.State, got.Reason)
-			}
-		})
+				if err := end(s, w.clock()); err != nil {
+					t.Fatal(err)
+				}
+				got := runState(t, s, "r-1")
+				switch {
+				case hand && (got.State != dispatcherapi.StateQueued || got.Reason != reasonHandedBack):
+					t.Errorf("the Run is %s (%q), want queued by the hand-back", got.State, got.Reason)
+				case !hand && got.State != dispatcherapi.StateWaitingOnPerson:
+					t.Errorf("the Run is %s (%q), want it to wait on a person", got.State, got.Reason)
+				}
+				if n := count(t, s, `SELECT count(*) FROM outbox WHERE body LIKE '%"preemption.restart":true%'
+					OR body LIKE '%"machine_lost.restart":true%'`); n != 0 {
+					t.Errorf("%d events of a restart after a lost machine, want none", n)
+				}
+				if n := count(t, s, `SELECT count(*) FROM executions WHERE lost_restarted = 1`); n != 0 {
+					t.Errorf("%d Executions count as restarted, want none", n)
+				}
+			})
+		}
 	}
 }
