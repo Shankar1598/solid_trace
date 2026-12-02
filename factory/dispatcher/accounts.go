@@ -324,7 +324,7 @@ func (s *store) continueWaitingRuns(now time.Time) (int, error) {
 			reasonAccountFree, id); err != nil {
 			return 0, err
 		}
-		details := actor{kind: actorDispatcher, name: "Dispatcher"}.details()
+		details := dispatcherActor.details()
 		details["run.continued_from"] = dispatcherapi.StateWaitingOnAccountLimit
 		if err := recordEvent(tx, now, id, eventQueued, details); err != nil {
 			return 0, err

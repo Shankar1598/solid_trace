@@ -260,8 +260,7 @@ func (s *store) handBackIdle(e storedExecution, at time.Time) error {
 	if runState != dispatcherapi.StateTakenOver {
 		return &notHandBackable{refusal: refusedNotTakenOver, state: runState}
 	}
-	by := actor{kind: actorDispatcher, name: "Dispatcher"}
-	if err := addHandBack(tx, e.organizationID, e.runID, e.id, by, "", leftMessage(takerName), at); err != nil {
+	if err := addHandBack(tx, e.organizationID, e.runID, e.id, dispatcherActor, "", leftMessage(takerName), at); err != nil {
 		return err
 	}
 	return s.commit(tx)

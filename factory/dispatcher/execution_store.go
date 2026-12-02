@@ -101,7 +101,7 @@ func (s *store) addExecution(runID, id string, at time.Time) (bool, error) {
 	}
 	// The last run event of a Run that waits for a VM must carry the
 	// reason: the Console pages read it from the run events.
-	details := actor{kind: actorDispatcher, name: "Dispatcher"}.details()
+	details := dispatcherActor.details()
 	details["execution.id"] = id
 	if err := recordEvent(tx, at, runID, eventQueued, details); err != nil {
 		return false, err
@@ -532,7 +532,7 @@ func (s *store) endExecution(id string, end dispatcherapi.ExecutionEnd, at time.
 	}
 	// A restart stays on its account: that is no switch.
 	if nextAccount != "" && nextAccount != account {
-		switched := actor{kind: actorDispatcher, name: "Dispatcher"}.details()
+		switched := dispatcherActor.details()
 		switched["account.old"], switched["account.new"] = account, nextAccount
 		if err := recordEvent(tx, at, runID, eventAccountSwitched, switched); err != nil {
 			return err

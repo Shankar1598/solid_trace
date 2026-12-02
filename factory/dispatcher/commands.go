@@ -51,8 +51,12 @@ const pollWait = 20 * time.Second
 // Dispatcher) who stopped the Run.
 const eventStop = "stop"
 
-// actorDispatcher is the actor kind of the backstop's stop.
+// actorDispatcher is the actor kind of the Dispatcher's own interventions,
+// such as the backstop's stop.
 const actorDispatcher = "dispatcher"
+
+// dispatcherActor is the Dispatcher as the actor of an event.
+var dispatcherActor = actor{kind: actorDispatcher, name: "Dispatcher"}
 
 // stoppable are the states that a stop changes to stopped.
 var stoppable = []string{dispatcherapi.StateQueued, dispatcherapi.StateRunning, dispatcherapi.StateWaitingOnPerson,
@@ -392,9 +396,8 @@ func (s *store) backstopStop(executionID string, at time.Time) error {
 		executionID).Scan(&runID, &state); err != nil {
 		return err
 	}
-	by := actor{kind: actorDispatcher, name: "Dispatcher"}
 	reason := "stopped by the Dispatcher: the Execution passed its total limit plus 15 minutes"
-	if err := stopInTx(tx, runID, by, reason, slices.Contains(stoppable, state), at); err != nil {
+	if err := stopInTx(tx, runID, dispatcherActor, reason, slices.Contains(stoppable, state), at); err != nil {
 		return err
 	}
 	return s.commit(tx)
