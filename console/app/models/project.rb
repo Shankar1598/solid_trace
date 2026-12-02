@@ -20,6 +20,14 @@ class Project < ApplicationRecord
   has_many :log_transform_versions, dependent: :delete_all
   # The Agent Project's confirms of the capture notice.
   has_many :capture_confirmations, dependent: :delete_all
+  # The state of each PR of the Agent Project's Review records
+  # (PullRequestStatesJob).
+  has_many :pull_request_states, dependent: :delete_all
+
+  # The tokens with which PullRequestStatesJob reads the PRs on Bitbucket
+  # Cloud and on GitHub, encrypted with keys derived from SECRET_KEY_BASE
+  # (ADR 0015). No page and no answer shows them.
+  encrypts :bitbucket_token, :github_token
 
   EVIDENCE_RETENTION_MAX_DAYS = 3650
 
@@ -30,6 +38,7 @@ class Project < ApplicationRecord
 
   before_validation :generate_slug, on: :create
   normalizes :description, with: ->(description) { description.strip.presence }
+  normalizes :bitbucket_token, :github_token, :bitbucket_email, with: ->(value) { value.strip.presence }
   # Each entry without spaces or a .git ending, its host in lower case, and
   # each entry once.
   normalizes :captured_repositories, with: ->(entries) {
@@ -76,6 +85,23 @@ class Project < ApplicationRecord
 
   def platform
     "ruby"
+  end
+
+  # A forge token (bitbucket_token or github_token), or nil when none is
+  # saved or the saved one does not decrypt: it does not once
+  # SECRET_KEY_BASE has changed, and then an Admin saves it again.
+  def readable_forge_token(attribute)
+    public_send(attribute)
+  rescue ActiveRecord::Encryption::Errors::Decryption
+    nil
+  end
+
+  # :set, :unreadable or :none, for the settings page, which never shows a
+  # token.
+  def forge_token_status(attribute)
+    return :none if read_attribute_before_type_cast(attribute).blank?
+
+    readable_forge_token(attribute) ? :set : :unreadable
   end
 
   # The Project's current Log transform: its newest version, or nil before

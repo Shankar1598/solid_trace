@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_26_180000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_02_100100) do
   create_table "action_text_rich_texts", force: :cascade do |t|
     t.text "body"
     t.datetime "created_at", null: false
@@ -488,9 +488,26 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_26_180000) do
     t.boolean "agent", default: false, null: false
     t.json "captured_repositories", default: [], null: false
     t.integer "evidence_retention_days", default: 90, null: false
+    t.text "bitbucket_token"
+    t.string "bitbucket_email"
+    t.text "github_token"
     t.index ["organization_id"], name: "index_projects_on_organization_id"
     t.index ["organization_id"], name: "index_projects_one_agent_project", unique: true, where: "agent"
     t.index ["slug"], name: "index_projects_on_slug"
+  end
+
+  create_table "pull_request_states", force: :cascade do |t|
+    t.integer "project_id", null: false
+    t.string "url", null: false
+    t.string "state"
+    t.string "base"
+    t.string "merge_commit"
+    t.datetime "closed_at"
+    t.datetime "checked_at"
+    t.text "error"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["project_id", "url"], name: "index_pull_request_states_on_project_id_and_url", unique: true
   end
 
   create_table "recovery_codes", force: :cascade do |t|
@@ -579,6 +596,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_26_180000) do
   add_foreign_key "project_keys", "projects"
   add_foreign_key "project_seen_cursors", "projects"
   add_foreign_key "projects", "organizations"
+  add_foreign_key "pull_request_states", "projects", on_delete: :cascade
   add_foreign_key "recovery_codes", "users"
   add_foreign_key "sessions", "users"
 end
