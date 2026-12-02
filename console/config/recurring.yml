@@ -28,6 +28,11 @@ tasks: &tasks
     class: MonitorStatusJob
     schedule: "30 * * * * *"
 
+  # The state of the PRs of the Review records, from their forge.
+  pull_request_states:
+    class: PullRequestStatesJob
+    schedule: every 10 minutes
+
   maintenance_notification_cleanup:
     class: "Maintenance::NotificationCleanupJob"
     schedule: at 3am every day
