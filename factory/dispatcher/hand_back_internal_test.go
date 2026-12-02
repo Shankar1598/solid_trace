@@ -337,9 +337,8 @@ func TestAnIdleTakeOverIsHandedBackWithTheMessageThatThePersonLeft(t *testing.T)
 			if got := keptMessages(t, s); !slices.Equal(got, want) {
 				t.Errorf("the Run keeps %q, want %q", got, want)
 			}
-			if n := count(t, s, `SELECT count(*) FROM commands WHERE execution_id = 't-1' AND kind = ?`,
-				dispatcherapi.CommandHandBack); n != 1 {
-				t.Errorf("%d hand-back commands, want 1", n)
+			if got := handBackCommands(t, s); len(got) != 1 || !got[0].IdleLimit {
+				t.Errorf("the hand-back commands %+v, want one of the idle limit", got)
 			}
 			if n := count(t, s, `SELECT count(*) FROM outbox WHERE body LIKE '%"event.kind":"hand_back"%'
 				AND body LIKE '%"actor.kind":"dispatcher"%'`); n != 1 {
@@ -361,8 +360,21 @@ func TestAnIdleTakeOverIsHandedBackWithTheMessageThatThePersonLeft(t *testing.T)
 	}
 }
 
+// handBackCommands are the hand-back commands of the take-over t-1, as the
+// wrapper gets them.
+func handBackCommands(t *testing.T, s *store) []dispatcherapi.Command {
+	t.Helper()
+	list, err := commandsIn(s.db, "t-1", 0, dispatcherapi.CommandHandBack)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return list
+}
+
 // After a person's hand-back, the idle call keeps no message of its own:
-// the person's message goes to the agent.
+// the person's message goes to the agent. The one hand-back command is the
+// person's, so the take-over does not end with the idle limit as its
+// error.
 func TestAnIdleCallAfterAHandBackKeepsOnlyThePersonsMessage(t *testing.T) {
 	w := newAdminWorld(t)
 	handBackPeople(w)
@@ -380,5 +392,8 @@ func TestAnIdleCallAfterAHandBackKeepsOnlyThePersonsMessage(t *testing.T) {
 	}
 	if got := keptMessages(t, s); !slices.Equal(got, []string{"Open the PR"}) {
 		t.Errorf("the Run keeps %q, want only Ana's message", got)
+	}
+	if got := handBackCommands(t, s); len(got) != 1 || got[0].IdleLimit {
+		t.Errorf("the hand-back commands %+v, want only Ana's", got)
 	}
 }

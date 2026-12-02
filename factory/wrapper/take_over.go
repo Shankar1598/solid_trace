@@ -274,20 +274,24 @@ func (e *execution) saveTakeOver() (parent string, err error) {
 	return saved.parent, nil
 }
 
-// handBack ends the take-over at the hand-back command, as at a stop. The
-// save, the push and the end call follow. Before the terminal starts, the
-// end waits for it: an end of the setup would save nothing
-// (saveTakeOver). The headless agent's work in the checkout would then go
-// with the machine.
-func (e *execution) handBack() {
+// handBack ends the take-over at the hand-back command, as at a stop, with
+// the end's error why. The save, the push and the end call follow. Before
+// the terminal starts, the end waits for it: an end of the setup would
+// save nothing (saveTakeOver). The headless agent's work in the checkout
+// would then go with the machine.
+func (e *execution) handBack(why string) {
 	e.mu.Lock()
 	started := e.stopTerminal != nil
 	e.handBackDue = !started
-	why := e.idleWhy
 	e.mu.Unlock()
 	if started {
 		e.beginEnd(dispatcherapi.EndHandedBack, why, true)
 	}
+}
+
+// idleWhy is the end's error of a take-over that was idle for limit.
+func idleWhy(limit time.Duration) string {
+	return fmt.Sprintf("the take-over was idle for %s (the idle limit)", limit)
 }
 
 // hcTerminal is what the wrapper reads of hc get --json. Status is the
@@ -336,41 +340,32 @@ func (e *execution) transcriptSize() int64 {
 }
 
 // endIdle ends a take-over that was idle for limit. The idle call hands
-// the Run back with the default message of a person who left, and the
-// take-over ends as at a hand-back: the save, the push and the end call
-// follow, and a headless Execution continues. It gives false when the
-// Dispatcher did not answer: the next tick calls again.
-func (e *execution) endIdle(limit time.Duration) bool {
-	why := fmt.Sprintf("the take-over was idle for %s (the idle limit)", limit)
-	// The hand-back command can come before the answer: it has the same
-	// reason.
-	e.mu.Lock()
-	e.idleWhy = why
-	e.mu.Unlock()
+// the Run back with the default message of a person who left. The
+// hand-back command of the call (IdleLimit) then ends the take-over as at
+// a hand-back: the save, the push and the end call follow, and a headless
+// Execution continues. A conflict means that the Run does not continue
+// (it is closed or stopped): the take-over ends with EndTimeout. It gives
+// an error when the Dispatcher gave no answer, or one that is not final
+// (5xx, 401): the next tick calls again.
+func (e *execution) endIdle(limit time.Duration) error {
 	ctx, cancel := context.WithTimeout(context.Background(), hcWait)
 	defer cancel()
 	a, err := e.client.call(ctx, "idle", struct{}{})
-	if err == nil && a.status/100 == 2 {
-		e.handBack()
-		return true
-	}
-	e.mu.Lock()
-	e.idleWhy = ""
-	e.mu.Unlock()
 	switch {
 	case err != nil:
-		return false
+		return err
+	case a.status/100 == 2:
 	case a.status == http.StatusNotFound:
 		// A Dispatcher from before the idle limit of a take-over: the
 		// take-over stays until its total limit, as before.
 		fmt.Fprintln(e.log, "wrapper: the take-over is idle, but the Dispatcher does not know the idle call:", a.err("idle"))
-	default:
-		// The Run does not continue (it is closed or stopped): the
-		// take-over ends.
+	case a.status == http.StatusConflict:
 		fmt.Fprintln(e.log, "wrapper: the take-over is idle:", a.err("idle"))
-		e.beginEnd(dispatcherapi.EndTimeout, why, true)
+		e.beginEnd(dispatcherapi.EndTimeout, idleWhy(limit), true)
+	default:
+		return a.err("idle")
 	}
-	return true
+	return nil
 }
 
 // waitForTerminal waits until the terminal's program ended, and gives its
@@ -379,7 +374,8 @@ func (e *execution) endIdle(limit time.Duration) bool {
 func (e *execution) waitForTerminal(address string) *int {
 	tick := time.NewTicker(e.cfg.limitEvery)
 	defer tick.Stop()
-	limit, last, size, idleDone := e.task.Limits.Idle(), e.cfg.clock(), e.transcriptSize(), false
+	limit, last, size := e.task.Limits.Idle(), e.cfg.clock(), e.transcriptSize()
+	idleDone, idleFailing := false, false
 	for failures := 0; ; <-tick.C {
 		// After the cgroup kill, no program of the terminal is left.
 		if e.killed.Load() {
@@ -404,7 +400,12 @@ func (e *execution) waitForTerminal(address string) *int {
 		now := e.cfg.clock()
 		last, size = e.idleSince(t, last, now, size)
 		if !idleDone && now.Sub(last) >= limit {
-			idleDone = e.endIdle(limit)
+			err := e.endIdle(limit)
+			// One line for each outage, not one for each try.
+			if err != nil && !idleFailing {
+				fmt.Fprintln(e.log, "wrapper: the idle call failed; the wrapper tries again:", err)
+			}
+			idleDone, idleFailing = err == nil, err != nil
 		}
 	}
 }

@@ -499,7 +499,7 @@ type querier interface {
 // first, with the message of each message command and of each interrupt
 // that has one. Kinds limit them to those kinds (none is each kind).
 func commandsIn(q querier, executionID string, after int64, kinds ...string) ([]dispatcherapi.Command, error) {
-	rows, err := q.Query(`SELECT c.seq, c.kind, COALESCE(m.id, ''), COALESCE(m.text, '') FROM commands c
+	rows, err := q.Query(`SELECT c.seq, c.kind, c.idle_limit, COALESCE(m.id, ''), COALESCE(m.text, '') FROM commands c
 		LEFT JOIN messages m ON c.message_id != '' AND m.id = c.message_id
 		WHERE c.execution_id = ? AND c.seq > ? ORDER BY c.seq`, executionID, after)
 	if err != nil {
@@ -510,7 +510,7 @@ func commandsIn(q querier, executionID string, after int64, kinds ...string) ([]
 	for rows.Next() {
 		var c dispatcherapi.Command
 		var m dispatcherapi.Message
-		if err := rows.Scan(&c.Seq, &c.Kind, &m.ID, &m.Text); err != nil {
+		if err := rows.Scan(&c.Seq, &c.Kind, &c.IdleLimit, &m.ID, &m.Text); err != nil {
 			return nil, err
 		}
 		if len(kinds) > 0 && !slices.Contains(kinds, c.Kind) {

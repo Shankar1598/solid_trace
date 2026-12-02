@@ -180,7 +180,8 @@ func (s *store) handBack(organizationID, runID string, by actor, admin bool, tex
 // and the take-over Execution gets one hand-back command, with the
 // hand-back event. A second hand-back keeps its text, and adds no
 // command. An empty text keeps def at the first hand-back, and nothing
-// after it.
+// after it. The Dispatcher is the actor only at the idle limit, so its
+// command has IdleLimit.
 func addHandBack(tx *sql.Tx, organizationID, runID, execution string, by actor, text, def string, at time.Time) error {
 	handed, err := handedBack(tx, execution)
 	if err != nil {
@@ -196,8 +197,8 @@ func addHandBack(tx *sql.Tx, organizationID, runID, execution string, by actor, 
 	if err != nil || handed {
 		return err
 	}
-	if _, err := tx.Exec(`INSERT INTO commands (execution_id, kind, created_at) VALUES (?, ?, ?)`, execution,
-		dispatcherapi.CommandHandBack, at.UnixMicro()); err != nil {
+	if _, err := tx.Exec(`INSERT INTO commands (execution_id, kind, created_at, idle_limit) VALUES (?, ?, ?, ?)`,
+		execution, dispatcherapi.CommandHandBack, at.UnixMicro(), by.kind == actorDispatcher); err != nil {
 		return err
 	}
 	details := by.details()

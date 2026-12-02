@@ -462,6 +462,10 @@ var migrations = []string{
 	// in its task call. A wrapper from before the hand-back gives none
 	// (knowsHandBack).
 	`ALTER TABLE executions ADD COLUMN wrapper_version TEXT NOT NULL DEFAULT '';`,
+
+	// idle_limit is 1 on the hand-back command of the wrapper's idle call
+	// (dispatcherapi.Command.IdleLimit).
+	`ALTER TABLE commands ADD COLUMN idle_limit INTEGER NOT NULL DEFAULT 0;`,
 }
 
 // store is the Dispatcher's SQLite database.

@@ -67,7 +67,11 @@ func (e *execution) pollCommands(ctx context.Context) {
 				// take-over Execution, which starts on this machine.
 				e.beginEnd(dispatcherapi.EndTakenOver, "", true)
 			case dispatcherapi.CommandHandBack:
-				e.handBack()
+				why := ""
+				if c.IdleLimit {
+					why = idleWhy(e.task.Limits.Idle())
+				}
+				e.handBack(why)
 			case dispatcherapi.CommandMessage:
 				if c.Message != nil {
 					e.takeMessage(*c.Message, c.Seq)

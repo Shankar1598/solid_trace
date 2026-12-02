@@ -519,10 +519,11 @@ const (
 	// stopped, and the Execution continues; with none, the Execution ends
 	// with the reason EndInterrupted.
 	CommandInterrupt = "interrupt"
-	// CommandHandBack: the person who took the Run over handed it back.
-	// End the take-over Execution with the reason EndHandedBack. The Run
-	// keeps the hand-back's message, and a headless Execution continues
-	// the Agent session.
+	// CommandHandBack: the person who took the Run over handed it back,
+	// or the take-over was idle for its idle limit (IdleLimit). End the
+	// take-over Execution with the reason EndHandedBack. The Run keeps the
+	// hand-back's message, and a headless Execution continues the Agent
+	// session.
 	CommandHandBack = "hand_back"
 )
 
@@ -534,6 +535,10 @@ type Command struct {
 	// Message is the message of a CommandMessage, or of a
 	// CommandInterrupt that has one.
 	Message *Message `json:"message,omitempty"`
+	// IdleLimit is true on the CommandHandBack of the wrapper's idle call:
+	// the take-over was idle for its idle limit, and no person handed the
+	// Run back first.
+	IdleLimit bool `json:"idle_limit,omitempty"`
 }
 
 // Interrupt is the body of an interrupt of a running Run. Text is an
