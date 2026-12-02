@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/solidtrace/cli/agentapi"
+	"github.com/solidtrace/cli/agenttask"
 	"github.com/solidtrace/cli/credentials"
 	"github.com/solidtrace/cli/signin"
 )
@@ -408,12 +409,12 @@ Usage:
       with the Agent session. add gives the open Agent task (queued or in
       progress) with TITLE when there is one, and --start starts it. start
       also reopens an Agent task that is done or dropped. TITLE is one line
-      of at most ` + strconv.Itoa(maxTaskTitle) + ` characters. Each command prints the Agent task
+      of at most ` + strconv.Itoa(agenttask.MaxTitle) + ` characters. Each command prints the Agent task
       as <id> <state> <title>, and changes nothing when it runs again. list
       prints each Agent task, and --json prints the file's object. Exit 1
       when there is no Agent session, or it has no transcript; when there
       is no Agent task ID, or TITLE is not valid; when the file would be
-      more than ` + strconv.Itoa(taskFileLimit) + ` bytes, or is not a list of version 1; or when
+      more than ` + strconv.Itoa(agenttask.FileLimit) + ` bytes, or is not a list of version 1; or when
       a change finds a symbolic link in the path, or the write fails.
   solidtrace evidence add FILE... [--caption TEXT] [--session ID]
       Upload each FILE as an Evidence file of the Agent session: a PNG,

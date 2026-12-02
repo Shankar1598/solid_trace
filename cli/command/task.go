@@ -1,57 +1,17 @@
 package command
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
-	"strings"
 	"syscall"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
-	"github.com/solidtrace/cli/capture"
+	"github.com/solidtrace/cli/agenttask"
 )
-
-// The states of an Agent task.
-const (
-	taskQueued     = "queued"
-	taskInProgress = "in_progress"
-	taskDone       = "done"
-	taskDropped    = "dropped"
-)
-
-const (
-	maxTaskTitle = 200
-	// taskFileLimit is the most bytes of tasks.json.
-	taskFileLimit = 64 << 10
-)
-
-// taskList is tasks.json, the Agent tasks of one Agent session. The file is
-// compact JSON on one line with a newline at the end, so that EventStore can
-// read all of it as one raw line.
-type taskList struct {
-	Version int `json:"version"`
-	// Next is the number of the next task.
-	Next  int         `json:"next"`
-	Tasks []agentTask `json:"tasks"`
-}
-
-type agentTask struct {
-	ID        string    `json:"id"`
-	Title     string    `json:"title"`
-	State     string    `json:"state"`
-	AddedAt   time.Time `json:"added_at"`
-	StartedAt time.Time `json:"started_at,omitzero"`
-	EndedAt   time.Time `json:"ended_at,omitzero"`
-}
-
-func (t agentTask) String() string { return t.ID + " " + t.State + " " + t.Title }
 
 func taskCommand(args []string, env Env) int {
 	if len(args) > 0 {
@@ -59,11 +19,11 @@ func taskCommand(args []string, env Env) int {
 		case "add":
 			return taskAdd(args[1:], env)
 		case "start":
-			return taskMove("start", taskInProgress, args[1:], env)
+			return taskMove("start", agenttask.InProgress, args[1:], env)
 		case "done":
-			return taskMove("done", taskDone, args[1:], env)
+			return taskMove("done", agenttask.Done, args[1:], env)
 		case "drop":
-			return taskMove("drop", taskDropped, args[1:], env)
+			return taskMove("drop", agenttask.Dropped, args[1:], env)
 		case "list":
 			return taskListing(args[1:], env)
 		}
@@ -85,14 +45,14 @@ func taskAdd(args []string, env Env) int {
 		fmt.Fprintln(env.Stderr, "solidtrace task add: give one title in quotes: task add TITLE [--start] [--session ID]")
 		return 2
 	}
-	title, err := taskTitle(positional[0])
+	title, err := agenttask.Title(positional[0])
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "solidtrace task add: %v\n", err)
 		return 1
 	}
-	return changeTasks("task add", *session, env, func(l *taskList, now time.Time) (*agentTask, bool, error) {
-		t, changed := l.add(title, now)
-		if *start && t.move(taskInProgress, now) {
+	return changeTasks("task add", *session, env, func(l *agenttask.List, now time.Time) (*agenttask.Task, bool, error) {
+		t, changed := l.Add(title, now)
+		if *start && t.Move(agenttask.InProgress, now) {
 			changed = true
 		}
 		return t, changed, nil
@@ -111,10 +71,10 @@ func taskMove(verb, state string, args []string, env Env) int {
 		fmt.Fprintf(env.Stderr, "solidtrace task %s: give one task: task %s ID [--session ID]\n", verb, verb)
 		return 2
 	}
-	return changeTasks("task "+verb, *session, env, func(l *taskList, now time.Time) (*agentTask, bool, error) {
+	return changeTasks("task "+verb, *session, env, func(l *agenttask.List, now time.Time) (*agenttask.Task, bool, error) {
 		for i := range l.Tasks {
 			if t := &l.Tasks[i]; t.ID == positional[0] {
-				return t, t.move(state, now), nil
+				return t, t.Move(state, now), nil
 			}
 		}
 		return nil, false, fmt.Errorf("no Agent task %q: solidtrace task list gives the ids", positional[0])
@@ -135,9 +95,9 @@ func taskListing(args []string, env Env) int {
 		return 2
 	}
 	transcript, sessionID, err := taskSession(*session, env)
-	var list taskList
+	var list agenttask.List
 	if err == nil {
-		list, err = readTasks(taskFile(transcript, sessionID))
+		list, err = agenttask.Read(agenttask.File(transcript, sessionID))
 	}
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "solidtrace task list: %v\n", err)
@@ -165,15 +125,11 @@ func taskSession(flagValue string, env Env) (transcript, sessionID string, err e
 	return transcript, sessionID, err
 }
 
-func taskFile(transcript, sessionID string) string {
-	return filepath.Join(filepath.Dir(transcript), sessionID, capture.WrittenWholeFolder, "tasks.json")
-}
-
 // changeTasks runs change on the list of the Agent session, writes the list
 // when change changed it, and prints the Agent task. It starts no upload:
 // outside a Run, the PostToolUse hook of the same Bash call does, and in a
 // Run, the wrapper does.
-func changeTasks(verb, session string, env Env, change func(*taskList, time.Time) (*agentTask, bool, error)) int {
+func changeTasks(verb, session string, env Env, change func(*agenttask.List, time.Time) (*agenttask.Task, bool, error)) int {
 	fail := func(err error) int {
 		fmt.Fprintf(env.Stderr, "solidtrace %s: %v\n", verb, err)
 		return 1
@@ -182,7 +138,7 @@ func changeTasks(verb, session string, env Env, change func(*taskList, time.Time
 	if err != nil {
 		return fail(err)
 	}
-	projectFolder, path := filepath.Dir(transcript), taskFile(transcript, sessionID)
+	projectFolder, path := filepath.Dir(transcript), agenttask.File(transcript, sessionID)
 	if err := makeFolders(projectFolder, filepath.Dir(path)); err != nil {
 		return fail(err)
 	}
@@ -193,7 +149,7 @@ func changeTasks(verb, session string, env Env, change func(*taskList, time.Time
 		return fail(err)
 	}
 	defer unlock()
-	list, err := readTasks(path)
+	list, err := agenttask.Read(path)
 	if err != nil {
 		return fail(err)
 	}
@@ -207,8 +163,8 @@ func changeTasks(verb, session string, env Env, change func(*taskList, time.Time
 			return fail(err)
 		}
 		data = append(data, '\n')
-		if len(data) > taskFileLimit {
-			return fail(fmt.Errorf("%s would be %d bytes, and the limit is %d: nothing changed", path, len(data), taskFileLimit))
+		if len(data) > agenttask.FileLimit {
+			return fail(fmt.Errorf("%s would be %d bytes, and the limit is %d: nothing changed", path, len(data), agenttask.FileLimit))
 		}
 		if err := writeWhole(projectFolder, path, data); err != nil {
 			return fail(err)
@@ -235,125 +191,4 @@ func lockFolder(path string) (unlock func(), err error) {
 		return nil, fmt.Errorf("lock %s: %w", path, err)
 	}
 	return func() { f.Close() }, nil
-}
-
-// readTasks reads the list at path; no file is an empty list.
-func readTasks(path string) (taskList, error) {
-	list := taskList{Version: 1, Next: 1, Tasks: []agentTask{}}
-	info, err := os.Lstat(path)
-	if os.IsNotExist(err) {
-		return list, nil
-	}
-	if err != nil {
-		return list, err
-	}
-	if !info.Mode().IsRegular() {
-		return list, fmt.Errorf("%s is a symbolic link or not a file: the capture does not upload it", path)
-	}
-	bad := func(err error) (taskList, error) {
-		return taskList{}, fmt.Errorf("%s is not a task list of version 1: %w", path, err)
-	}
-	if info.Size() > taskFileLimit {
-		return bad(fmt.Errorf("it is more than %d bytes", taskFileLimit))
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return list, err
-	}
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.DisallowUnknownFields()
-	list = taskList{}
-	if err := dec.Decode(&list); err != nil {
-		return bad(err)
-	}
-	if _, err := dec.Token(); err != io.EOF {
-		return bad(errors.New("text after the list"))
-	}
-	if err := list.check(); err != nil {
-		return bad(err)
-	}
-	return list, nil
-}
-
-func (l taskList) check() error {
-	if l.Version != 1 {
-		return fmt.Errorf("its version is %d", l.Version)
-	}
-	if l.Tasks == nil {
-		return errors.New("it has no tasks")
-	}
-	seen := map[string]bool{}
-	for _, t := range l.Tasks {
-		var n int
-		_, err := fmt.Sscanf(t.ID, "t%d", &n)
-		if err != nil || t.ID != taskID(n) || n < 1 || n >= l.Next || seen[t.ID] {
-			return fmt.Errorf("the task id %q is not valid", t.ID)
-		}
-		seen[t.ID] = true
-		switch t.State {
-		case taskQueued, taskInProgress, taskDone, taskDropped:
-		default:
-			return fmt.Errorf("the state %q of %s is not known", t.State, t.ID)
-		}
-		title, err := taskTitle(t.Title)
-		if err == nil && title != t.Title {
-			err = errors.New("a title is one line")
-		}
-		if err != nil {
-			return fmt.Errorf("%s: %w", t.ID, err)
-		}
-		if t.AddedAt.IsZero() {
-			return fmt.Errorf("%s has no added_at", t.ID)
-		}
-	}
-	if l.Next < 1 {
-		return fmt.Errorf("next is %d", l.Next)
-	}
-	return nil
-}
-
-func taskID(n int) string { return fmt.Sprintf("t%d", n) }
-
-// taskTitle is text as a title: one line, with white space collapsed.
-func taskTitle(text string) (string, error) {
-	title := strings.Join(strings.Fields(text), " ")
-	switch {
-	case title == "":
-		return "", errors.New("the title is empty")
-	case !utf8.ValidString(title):
-		return "", errors.New("the title is not UTF-8")
-	case strings.ContainsFunc(title, unicode.IsControl):
-		return "", errors.New("the title has a control character")
-	}
-	if n := utf8.RuneCountInString(title); n > maxTaskTitle {
-		return "", fmt.Errorf("the title has %d characters, and the limit is %d", n, maxTaskTitle)
-	}
-	return title, nil
-}
-
-// add gives the task with title that is queued or in progress, else it adds
-// one; true when it added it.
-func (l *taskList) add(title string, now time.Time) (*agentTask, bool) {
-	for i := range l.Tasks {
-		if t := &l.Tasks[i]; t.Title == title && (t.State == taskQueued || t.State == taskInProgress) {
-			return t, false
-		}
-	}
-	l.Tasks = append(l.Tasks, agentTask{ID: taskID(l.Next), Title: title, State: taskQueued, AddedAt: now})
-	l.Next++
-	return &l.Tasks[len(l.Tasks)-1], true
-}
-
-// move sets the state of t; false when t has that state.
-func (t *agentTask) move(state string, now time.Time) bool {
-	if t.State == state {
-		return false
-	}
-	t.State = state
-	if state == taskInProgress {
-		t.StartedAt, t.EndedAt = now, time.Time{}
-	} else {
-		t.EndedAt = now
-	}
-	return true
 }
