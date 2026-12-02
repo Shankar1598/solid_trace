@@ -129,10 +129,14 @@ test('the Evidence files page shows one block for each Agent session, and a Mark
   await expect(dialog.locator('[data-position]')).toHaveText('1 of 2')
 
   // The popup keeps its height and its buttons in place when Next moves from the text to a small image.
-  const place = async (popup: typeof dialog) => ({
-    box: await popup.boundingBox(),
-    next: (await popup.getByRole('button', { name: 'Next Evidence file' }).boundingBox())?.y,
-  })
+  // The popup zooms in when it opens, so it is measured after its animations end.
+  const place = async (popup: typeof dialog) => {
+    await popup.evaluate(el => Promise.all(el.getAnimations({ subtree: true }).map(a => a.finished.catch(() => undefined))))
+    return {
+      box: await popup.boundingBox(),
+      next: (await popup.getByRole('button', { name: 'Next Evidence file' }).boundingBox())?.y,
+    }
+  }
   const onText = await place(dialog)
   // Previous and Next are in the centre of the popup, and More info is at its right edge, inside the padding.
   const footer = await dialog.evaluate(popup => {
