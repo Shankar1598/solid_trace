@@ -206,6 +206,9 @@ git_settings() {
     git config --system --add "url.https://$host/.insteadOf" "git@$host:"
     git config --system --add "url.https://$host/.insteadOf" "ssh://git@$host/"
   done
+  # Bitbucket's SSH-only host has the same repositories.
+  git config --system --add "url.https://bitbucket.org/.insteadOf" "git@ssh.bitbucket.org:"
+  git config --system --add "url.https://bitbucket.org/.insteadOf" "ssh://git@ssh.bitbucket.org/"
 }
 
 # Tools read HTTPS_PROXY. NO_PROXY has the Dispatcher's host (its private listener,

@@ -14,7 +14,7 @@
 | The run user `agent`: not root, in the `docker` group, with no password | | |
 | The access group (default `factory-access`), with no member | | |
 | The one sudoers rule | `/etc/sudoers.d/factory-take-over` | |
-| git: no credential helper of the system, and git over ssh to GitHub and Bitbucket rewritten to HTTPS | `/etc/gitconfig` | |
+| git: no credential helper of the system, and git over ssh to GitHub and Bitbucket (also `ssh.bitbucket.org`) rewritten to HTTPS | `/etc/gitconfig` | |
 | The proxy settings | `/etc/factory/proxy.env`, `/etc/environment`, and a systemd drop-in for `docker.service` and `nomad.service` | |
 | The Nomad client's settings for the Runner's job: `raw_exec` on, `max_kill_timeout = "120s"` | `/etc/nomad.d/factory.hcl` | |
 | The directory of the Executions | `/var/lib/factory/executions`, mode 711, owned by root | |

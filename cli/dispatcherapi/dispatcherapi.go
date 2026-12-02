@@ -352,9 +352,9 @@ type Task struct {
 	// Branch is the Run's branch, agent/<run id> (RunBranch). The first
 	// Execution makes it from BaseBranch; later Executions check it out.
 	Branch string `json:"branch"`
-	// GitURL is the base of the forge's HTTPS clone URLs. git over ssh to
-	// the repository's host (git@host: and ssh://git@host/) is rewritten
-	// to it, for submodules and private gems too.
+	// GitURL is the base of the forge's HTTPS clone URLs. The wrapper
+	// rewrites git over ssh to it, for submodules and private gems too.
+	// The ssh hosts are the repository's host and ssh.<host>.
 	GitURL string `json:"git_url"`
 	// ForgeUsername and ForgeToken are what the git credential helper
 	// gives git ("" token: the Project names no connection).
