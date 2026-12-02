@@ -32,6 +32,9 @@ import (
 // Harness is the name of the coding agent that the server records.
 const Harness = "claude-code"
 
+// Stop is the hook event at the end of a turn.
+const Stop = "Stop"
+
 // SessionEnd is the hook event at the end of an Agent session.
 const SessionEnd = "SessionEnd"
 
@@ -48,6 +51,38 @@ type Input struct {
 	TranscriptPath string `json:"transcript_path"`
 	Cwd            string `json:"cwd"`
 	HookEventName  string `json:"hook_event_name"`
+}
+
+// Decode reads the fields of in from a JSON object, in any order, and stops
+// when it has all of them.
+func (in *Input) Decode(d *json.Decoder) error {
+	missing := map[string]*string{
+		"session_id": &in.SessionID, "transcript_path": &in.TranscriptPath, "cwd": &in.Cwd, "hook_event_name": &in.HookEventName,
+	}
+	if start, err := d.Token(); err != nil {
+		return err
+	} else if start != json.Delim('{') {
+		return fmt.Errorf("%v in place of an object", start)
+	}
+	for len(missing) > 0 && d.More() {
+		name, err := d.Token()
+		if err != nil {
+			return err
+		}
+		var value any = new(json.RawMessage)
+		if field, ok := missing[name.(string)]; ok {
+			value = field
+			delete(missing, name.(string))
+		}
+		if err := d.Decode(value); err != nil {
+			return err
+		}
+	}
+	if len(missing) > 0 {
+		_, err := d.Token() // the end of the object
+		return err
+	}
+	return nil
 }
 
 // Capturer uploads Agent sessions with one sign-in.

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -243,6 +244,112 @@ func TestPostToolUseWithALargeToolResultStartsACapture(t *testing.T) {
 
 	if !s.starts("PostToolUse", map[string]any{"tool_response": strings.Repeat("x", 8<<20)}) {
 		t.Errorf("no capture started; log: %s", w.captureLog())
+	}
+}
+
+// hookInput is a hook input with its fields in the order that is given.
+func hookInput(fields ...string) string { return "{" + strings.Join(fields, ",") + "}" }
+
+// countingReader counts the bytes that were read.
+type countingReader struct {
+	r io.Reader
+	n int
+}
+
+func (c *countingReader) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.n += n
+	return n, err
+}
+
+func TestTheHookFindsItsFieldsInAnyOrderAndReadsAllOfItsInput(t *testing.T) {
+	w := newWorld(t, acme)
+	s := w.session(w.gitRepo("origin=https://bitbucket.org/acme/shop.git"))
+	id, path := `"session_id":"`+s.id+`"`, `"transcript_path":"`+s.file("")+`"`
+	cwd, event := `"cwd":"`+s.cwd+`"`, `"hook_event_name":"Stop"`
+	result := `"tool_response":{"cwd":"/other","file":["` + strings.Repeat("x", 1<<20) + `"]}`
+	want := hookInput(id, path, cwd, event)
+	for name, input := range map[string]string{
+		"the result last":          hookInput(id, path, cwd, event, result),
+		"the result first":         hookInput(result, event, cwd, path, id),
+		"the result in the middle": hookInput(id, path, cwd, result, event),
+		// The writer must get no broken pipe, whatever the rest is.
+		"a rest that is not JSON": strings.TrimSuffix(want, "}") + strings.Repeat("x", 1<<20),
+	} {
+		stdin := &countingReader{r: strings.NewReader(input)}
+		env := w.env()
+		env.Stdin = stdin
+		var started []string
+		env.Detach = func(in []byte) error { started = append(started, string(in)); return nil }
+		command.Run(context.Background(), []string{"capture", "--detach"}, env)
+		if len(started) != 1 || started[0] != want {
+			t.Errorf("%s: started %q, want one capture with %q", name, started, want)
+		}
+		if stdin.n != len(input) {
+			t.Errorf("%s: read %d of %d bytes", name, stdin.n, len(input))
+		}
+	}
+}
+
+func TestTheHookStartsNothingForInputThatIsCut(t *testing.T) {
+	w := newWorld(t, acme)
+	s := w.session(w.gitRepo("origin=https://bitbucket.org/acme/shop.git"))
+	for _, input := range []string{"", `["x"]`, `{"session_id":"` + s.id + `"`, `{"session_id":"` + s.id + `","tool_response":"x`} {
+		env := w.env()
+		env.Stdin = strings.NewReader(input)
+		env.Detach = func([]byte) error { t.Errorf("%q started a capture", input); return nil }
+		command.Run(context.Background(), []string{"capture", "--detach"}, env)
+		if log := w.captureLog(); !strings.Contains(log, "not JSON") {
+			t.Errorf("%q: log %q", input, log)
+		}
+	}
+}
+
+// Claude Code writes the lines that end a turn after the hooks of Stop
+// return.
+func TestTheCaptureOfStopWaitsForTheLinesThatEndTheTurn(t *testing.T) {
+	w := newWorld(t, acme)
+	w.signIn()
+	s := w.session(w.gitRepo("origin=https://bitbucket.org/acme/shop.git"))
+	s.write("", "{\"n\":1}\n")
+	input := []byte(hookInput(`"session_id":"`+s.id+`"`, `"transcript_path":"`+s.file("")+`"`, `"cwd":"`+s.cwd+`"`, `"hook_event_name":"Stop"`))
+
+	env := w.env()
+	env.Stdin = bytes.NewReader(input)
+	env.Sleep = func(context.Context, time.Duration) error {
+		t.Error("the hook itself waited")
+		return nil
+	}
+	env.Detach = func([]byte) error { return nil }
+	command.Run(context.Background(), []string{"capture", "--detach"}, env)
+
+	env.Stdin = bytes.NewReader(input)
+	var slept []time.Duration
+	env.Sleep = func(_ context.Context, d time.Duration) error {
+		slept = append(slept, d)
+		s.add("", "{\"type\":\"system\",\"subtype\":\"turn_duration\"}\n")
+		return nil
+	}
+	command.Run(context.Background(), []string{"capture"}, env)
+	if got, want := s.stored(s.main()), "{\"n\":1}\n{\"type\":\"system\",\"subtype\":\"turn_duration\"}\n"; got != want {
+		t.Errorf("stored %q, want %q; log: %s", got, want, w.captureLog())
+	}
+	if len(slept) != 1 || slept[0] != 500*time.Millisecond {
+		t.Errorf("waits: %v, want one of 500 ms", slept)
+	}
+}
+
+func TestOnlyTheCaptureOfStopWaits(t *testing.T) {
+	w := newWorld(t, acme)
+	w.signIn()
+	s := w.session(w.gitRepo("origin=https://bitbucket.org/acme/shop.git"))
+	s.write("", "{\"n\":1}\n")
+	w.slept = nil
+	for _, event := range []string{"PostToolUse", "SubagentStop", "SessionEnd", "SessionStart"} {
+		s.hook(event)
+	}
+	if len(w.slept) != 0 {
+		t.Errorf("waits: %v, want none", w.slept)
 	}
 }
 
