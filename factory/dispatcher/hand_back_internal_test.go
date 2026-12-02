@@ -2,6 +2,7 @@ package dispatcher
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -298,5 +299,86 @@ func TestEachEndOfAHandedBackTakeOverQueuesTheRunAndIsNoRestart(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// A take-over that was idle for its idle limit: the wrapper's idle call
+// hands the Run back with the message that Ana left, and the end queues
+// the Run, on the end call and with no end call. The Dispatcher is the
+// actor, so the message is no intervention. A second idle call (the
+// wrapper's retry) keeps no second message.
+func TestAnIdleTakeOverIsHandedBackWithTheMessageThatThePersonLeft(t *testing.T) {
+	code := 1
+	for name, end := range map[string]func(*store, time.Time) error{
+		"the end call": func(s *store, at time.Time) error {
+			return s.endExecution("t-1", dispatcherapi.ExecutionEnd{Reason: dispatcherapi.EndHandedBack,
+				Error: "the take-over was idle for 30m0s (the idle limit)"}, at)
+		},
+		"no end call, after the save": func(s *store, at time.Time) error {
+			_, err := s.failExecution("t-1", "the wrapper exited with code 1", &code, at)
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newAdminWorld(t)
+			handBackPeople(w)
+			takenOverRun(t, w, "0.28.0")
+			s := w.d.store
+			e, err := s.execution("t-1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			for range 2 {
+				if err := s.handBackIdle(e, w.clock()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			want := []string{"ana@example.com left the take-over: continue the task, and report when it is done."}
+			if got := keptMessages(t, s); !slices.Equal(got, want) {
+				t.Errorf("the Run keeps %q, want %q", got, want)
+			}
+			if n := count(t, s, `SELECT count(*) FROM commands WHERE execution_id = 't-1' AND kind = ?`,
+				dispatcherapi.CommandHandBack); n != 1 {
+				t.Errorf("%d hand-back commands, want 1", n)
+			}
+			if n := count(t, s, `SELECT count(*) FROM outbox WHERE body LIKE '%"event.kind":"hand_back"%'
+				AND body LIKE '%"actor.kind":"dispatcher"%'`); n != 1 {
+				t.Errorf("%d hand_back events of the Dispatcher, want 1", n)
+			}
+			if n := count(t, s, `SELECT count(*) FROM run_counts WHERE run_id = 'r-1' AND name = 'message'`); n != 0 {
+				t.Errorf("the message of the idle take-over counts as %d interventions, want none", n)
+			}
+			if err := end(s, w.clock()); err != nil {
+				t.Fatal(err)
+			}
+			if got := runState(t, s, "r-1"); got.State != dispatcherapi.StateQueued || got.Reason != reasonHandedBack {
+				t.Errorf("the Run is %s (%q), want queued by the hand-back", got.State, got.Reason)
+			}
+			if err := s.handBackIdle(e, w.clock()); !errors.Is(err, errEnded) {
+				t.Errorf("an idle call after the end gives %v, want errEnded", err)
+			}
+		})
+	}
+}
+
+// After a person's hand-back, the idle call keeps no message of its own:
+// the person's message goes to the agent.
+func TestAnIdleCallAfterAHandBackKeepsOnlyThePersonsMessage(t *testing.T) {
+	w := newAdminWorld(t)
+	handBackPeople(w)
+	takenOverRun(t, w, "0.28.0")
+	s := w.d.store
+	if rec := handBackCall(w, "stk_ana", "r-1", `{"text":"Open the PR"}`); rec.Code != http.StatusOK {
+		t.Fatalf("the hand-back: %d %s", rec.Code, rec.Body)
+	}
+	e, err := s.execution("t-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.handBackIdle(e, w.clock()); err != nil {
+		t.Fatal(err)
+	}
+	if got := keptMessages(t, s); !slices.Equal(got, []string{"Open the PR"}) {
+		t.Errorf("the Run keeps %q, want only Ana's message", got)
 	}
 }

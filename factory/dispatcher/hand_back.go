@@ -18,9 +18,11 @@ import (
 // person did not commit, pushes, and makes the end call. The end queues
 // the Run with the kept messages (handBackQueues). A headless Execution
 // then continues the same Agent session, and restores the save
-// (restoreOf).
+// (restoreOf). A take-over that is idle for the factory file's idle limit
+// ends as a hand-back with a default message (takeOverIdle).
 
-// eventHandBack is the hand-back event: its actor is the person.
+// eventHandBack is the hand-back event: its actor is the person, or the
+// Dispatcher at the idle limit.
 const eventHandBack = "hand_back"
 
 // reasonHandedBack is the reason of a Run that a hand-back queued, when
@@ -168,6 +170,18 @@ func (s *store) handBack(organizationID, runID string, by actor, admin bool, tex
 	case !knowsHandBack(version):
 		return &notHandBackable{refusal: refusedOldWrapper, state: state}
 	}
+	if err := addHandBack(tx, organizationID, runID, execution, by, text, handBackMessage(by.name), at); err != nil {
+		return err
+	}
+	return s.commit(tx)
+}
+
+// addHandBack hands the Run back in tx: the Run keeps text as a message,
+// and the take-over Execution gets one hand-back command, with the
+// hand-back event. A second hand-back keeps its text, and adds no
+// command. An empty text keeps def at the first hand-back, and nothing
+// after it.
+func addHandBack(tx *sql.Tx, organizationID, runID, execution string, by actor, text, def string, at time.Time) error {
 	handed, err := handedBack(tx, execution)
 	if err != nil {
 		return err
@@ -176,23 +190,77 @@ func (s *store) handBack(organizationID, runID string, by actor, admin bool, tex
 		if handed {
 			return nil
 		}
-		text = handBackMessage(by.name)
+		text = def
 	}
 	accepted, err := acceptMessageIn(tx, organizationID, runID, by, text, at, nil)
+	if err != nil || handed {
+		return err
+	}
+	if _, err := tx.Exec(`INSERT INTO commands (execution_id, kind, created_at) VALUES (?, ?, ?)`, execution,
+		dispatcherapi.CommandHandBack, at.UnixMicro()); err != nil {
+		return err
+	}
+	details := by.details()
+	details["execution.id"] = execution
+	details["message.id"] = accepted.ID
+	return recordEvent(tx, at, runID, eventHandBack, details)
+}
+
+// leftMessage is the message of a take-over that was idle for its idle
+// limit: by is the person who took the Run over.
+func leftMessage(by string) string {
+	return by + " left the take-over: continue the task, and report when it is done."
+}
+
+// takeOverIdle is the wrapper's idle call: the take-over was idle for the
+// factory file's idle limit. The Dispatcher hands the Run back with
+// leftMessage, and the wrapper then ends the take-over as at a hand-back.
+// The actor is the Dispatcher, so the message is no person's
+// intervention. After a person's hand-back, the call changes nothing.
+func (d *Dispatcher) takeOverIdle(w http.ResponseWriter, r *http.Request, e storedExecution) {
+	if !e.interactive() {
+		writeProblem(w, http.StatusConflict, "the Execution is not a take-over")
+		return
+	}
+	err := d.store.handBackIdle(e, d.now())
+	var refused *notHandBackable
+	var closed *notMessageable
+	switch {
+	case errors.Is(err, errEnded), errors.As(err, &refused), errors.As(err, &closed):
+		writeProblem(w, http.StatusConflict, err.Error())
+		return
+	case err != nil:
+		d.serverError(w, "hand the idle take-over back", err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// handBackIdle hands back the Run of the running take-over Execution e,
+// which was idle for its idle limit. It gives errEnded, a
+// *notHandBackable when the Run is not taken over, or a *notMessageable
+// when the Run is closed.
+func (s *store) handBackIdle(e storedExecution, at time.Time) error {
+	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
-	if !handed {
-		if _, err := tx.Exec(`INSERT INTO commands (execution_id, kind, created_at) VALUES (?, ?, ?)`, execution,
-			dispatcherapi.CommandHandBack, at.UnixMicro()); err != nil {
-			return err
-		}
-		details := by.details()
-		details["execution.id"] = execution
-		details["message.id"] = accepted.ID
-		if err := recordEvent(tx, at, runID, eventHandBack, details); err != nil {
-			return err
-		}
+	defer tx.Rollback()
+	var state, runState, takerName string
+	err = tx.QueryRow(`SELECT e.state, r.state, e.taken_over_by_name FROM executions e JOIN runs r ON r.id = e.run_id
+		WHERE e.id = ?`, e.id).Scan(&state, &runState, &takerName)
+	if err != nil {
+		return err
+	}
+	if state != dispatcherapi.ExecutionRunning {
+		return errEnded
+	}
+	if runState != dispatcherapi.StateTakenOver {
+		return &notHandBackable{refusal: refusedNotTakenOver, state: runState}
+	}
+	by := actor{kind: actorDispatcher, name: "Dispatcher"}
+	if err := addHandBack(tx, e.organizationID, e.runID, e.id, by, "", leftMessage(takerName), at); err != nil {
+		return err
 	}
 	return s.commit(tx)
 }

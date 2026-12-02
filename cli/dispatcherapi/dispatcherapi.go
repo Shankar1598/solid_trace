@@ -477,10 +477,11 @@ const (
 
 // Limits are the time limits of an Execution, in seconds. At a limit, the
 // wrapper interrupts the agent and ends the Execution with the reason
-// EndTimeout. 0 is the default limit.
+// EndTimeout. A take-over at its idle limit ends as a hand-back
+// (EndHandedBack). 0 is the default limit.
 type Limits struct {
 	// IdleSeconds is the longest time with no event on the harness's
-	// output stream.
+	// output stream, or in a take-over, with no work in the terminal.
 	IdleSeconds int64 `json:"idle_seconds"`
 	// TotalSeconds is the longest time of the Execution, from its task
 	// call.
@@ -719,8 +720,9 @@ const (
 	// EndInterrupted: a person interrupted the agent with no message. The
 	// Run waits on a person.
 	EndInterrupted = "interrupted"
-	// EndHandedBack: the person handed the taken-over Run back. The Run
-	// is queued with the hand-back's message.
+	// EndHandedBack: the person handed the taken-over Run back, or the
+	// take-over was idle for its idle limit (Error says so). The Run is
+	// queued with the hand-back's message.
 	EndHandedBack = "handed back"
 	// EndUsageLimit: the harness's result reported the usage limit of the
 	// Execution's account. The end call has the reset time when the
