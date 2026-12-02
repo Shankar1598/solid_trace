@@ -370,12 +370,13 @@ type execution struct {
 	// resumed is true when the task resumes the Agent session and the
 	// restore put its transcript back: the harness gets --resume.
 	resumed bool
-	// lostNote is the first message's text after a lost machine
-	// (restoreWork): what is back and what is not ("": no lost machine).
+	// lostNote is the first message's text after a lost machine or a
+	// take-over (restoreWork): what is back and what is not ("": none).
 	lostNote string
 	// restoring is true from the start of a restarted Execution's setup
-	// (the task has a Restore) until its harness starts: no save and no
-	// push to the WIP ref replaces the lost Execution's save, which the
+	// (the task has a Restore) until its harness or its take-over's
+	// terminal starts: no save and no push to the WIP ref replaces the
+	// lost Execution's save, which the
 	// WIP ref then keeps for the next Execution. Before the harness, the
 	// checkout has no work of the agent's: a save of a clone, or of a
 	// restore that did not end, would put a wrong save on the forge.
@@ -416,15 +417,26 @@ func (e *execution) run(ctx context.Context, environ []string) dispatcherapi.Exe
 	if !e.owner.CompareAndSwap(ownerNone, ownerEnd) {
 		return end
 	}
-	// Before the end: each commit that is not pushed, and no secret file.
-	// After the end call: no workspace and no home of the run user,
-	// unless a take-over follows on this machine (execute).
-	if failed := e.push(environ, ""); failed != "" {
+	// Before the end: the save of a take-over's work, each commit that is
+	// not pushed, and no secret file. After the end call: no workspace and
+	// no home of the run user, unless a take-over follows on this machine
+	// (execute).
+	addError := func(failed string) {
+		if failed == "" {
+			return
+		}
 		if end.Error != "" {
 			end.Error += "; "
 		}
 		end.Error += failed
 	}
+	saved := ""
+	if e.interactive() {
+		var failed string
+		saved, failed = e.saveTakeOver()
+		addError(failed)
+	}
+	addError(e.push(environ, saved))
 	e.removeSecrets()
 	// The output stream is read to its end now: the last
 	// background_tasks_changed event counts, also when the harness wrote

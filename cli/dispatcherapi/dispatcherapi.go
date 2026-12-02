@@ -415,25 +415,36 @@ type Task struct {
 	// the person types in the terminal.
 	Form string `json:"form,omitempty"`
 	// Restore is set when the machine of the Run's last Execution was
-	// lost: the wrapper restores the work-in-progress save into the new
-	// checkout (nil: no restore).
+	// lost, or when the last Execution was a take-over: the wrapper
+	// restores the work-in-progress save into the new checkout (nil: no
+	// restore).
 	Restore *Restore `json:"restore,omitempty"`
 }
 
 // Restore tells a new Execution that the machine of the Run's last
-// Execution was lost (the spec's V6).
+// Execution was lost (the spec's V6), or that a take-over ended.
 type Restore struct {
 	// Reason is EndPreempted, EndMachineStopped or MachineLost: why the
-	// last machine went.
+	// last machine went. It is TakeOverEnded when the last Execution was
+	// a take-over that ended for another reason.
 	Reason string `json:"reason"`
 	// LostAt is when the last Execution ended.
 	LostAt time.Time `json:"lost_at"`
-	// Executions are the lost Executions, newest first, after the last
-	// Execution that ended for another reason. The wrapper restores a
-	// work-in-progress save only when one of them made it: a save of an
-	// older Execution is not the Run's last work.
+	// Executions are the Executions whose save the new Execution can
+	// restore, newest first: the lost Executions after the last Execution
+	// that ended for another reason, and that Execution when it was a
+	// take-over. The wrapper restores a work-in-progress save only when
+	// one of them made it: a save of an older Execution is not the Run's
+	// last work.
 	Executions []string `json:"executions"`
+	// By is the name of the person who took the Run over, when Reason is
+	// TakeOverEnded.
+	By string `json:"by,omitempty"`
 }
+
+// TakeOverEnded is the Restore reason after a take-over: at its end, the
+// wrapper saved the work that the person did not commit.
+const TakeOverEnded = "take-over ended"
 
 // TaskRequest is the body of the wrapper's task call: the machine that
 // the Execution runs on, and the command that attaches a person to a

@@ -212,6 +212,9 @@ func (e *execution) runInteractive(environ []string) dispatcherapi.ExecutionEnd 
 	// The start of the end ends the terminal's program; the kill after
 	// endWait ends what is left, the core too.
 	e.mu.Lock()
+	// The person works now: the saves of the take-over replace the save
+	// that the setup restored.
+	e.restoring.Store(false)
 	e.stopTerminal = func() {
 		if out, err := e.hc("kill", address); err != nil {
 			fmt.Fprintf(e.log, "wrapper: hc kill %s: %v: %s\n", address, err, lastLines(out, 5))
@@ -239,6 +242,31 @@ func (e *execution) runInteractive(environ []string) dispatcherapi.ExecutionEnd 
 	reason, why := e.endReason, e.endError
 	e.mu.Unlock()
 	return dispatcherapi.ExecutionEnd{Reason: reason, Error: why, ExitCode: code}
+}
+
+// saveTakeOver saves the work in the checkout to the Run's WIP ref at the
+// end of a take-over, after the end procedure and before the push, when
+// it changed since the last save. The Run's next Execution restores it
+// (dispatcherapi.TakeOverEnded): else the work that the person did not
+// commit goes with the checkout. A setup that made no checkout, or a
+// restore before the terminal started, saves nothing: the WIP ref keeps
+// its save. It gives the parent of the save that the WIP ref holds ("":
+// none), and the text of a failure ("": none).
+func (e *execution) saveTakeOver() (parent, failed string) {
+	if e.checkout == "" || e.restoring.Load() {
+		return "", ""
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), checkpointWait)
+	defer cancel()
+	saved, pushed, err := e.saver.takeOverEnded(ctx)
+	if err != nil {
+		return "", "the save of the take-over's work that was not committed failed: " + err.Error()
+	}
+	if pushed {
+		fmt.Fprintf(e.log, "wrapper: the end of the take-over saved the work in %s (%d files left out)\n", saved.Commit,
+			len(saved.Skipped))
+	}
+	return saved.parent, ""
 }
 
 // waitForTerminal waits until the terminal's program ended, and gives its

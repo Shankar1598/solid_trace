@@ -1,0 +1,177 @@
+package wrapper_test
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/solidtrace/cli/dispatcherapi"
+	"github.com/solidtrace/factory/internal/factorytest"
+)
+
+// The save at the end of a take-over and its restore in the Run's next
+// Execution, through the Dispatcher, the wrappers and the fake Forge.
+
+// takeOverWith takes a running Run over as ana, and runs command in the
+// take-over's terminal as the person.
+func takeOverWith(t *testing.T, env *factorytest.Env, ana *factorytest.Person, command string) (id, terminal string) {
+	t.Helper()
+	id = inToolCallRun(t, env, ana)
+	takeOverCLI(t, env, ana, id)
+	_, terminal = takeOverTerminal(t, env, ana, id)
+	typeLine(t, env, terminal, "!"+command+" && echo typed", "typed")
+	return id, terminal
+}
+
+func TestTheWorkThatAPersonDidNotCommitInATakeOverIsBackInTheNextExecution(t *testing.T) {
+	env, ana := newEnv(t)
+	id, terminal := takeOverWith(t, env, ana,
+		"echo changed >>README.md && echo mine >person.txt && head -c 6000000 /dev/zero >big.bin")
+	look, seen := lookStep(t, env, "README.md", "person.txt")
+	env.Runner.Agent(takeTask, initLine(t), look, done("Added the test."), reply, result, waitForEnd)
+	send(t, env, ana, id, "Add a test for the cart")
+
+	leave(t, env, terminal)
+
+	waitFor(t, env, ana, id, dispatcherapi.StateDone)
+	if got, want := seen("status"), " M README.md\n?? person.txt\n"; got != want {
+		t.Errorf("the status of the next Execution:\n%s\nwant:\n%s", got, want)
+	}
+	for name, want := range map[string]string{"README.md": "# example/shop\nchanged\n", "person.txt": "mine\n"} {
+		if got := seen("file-" + name); got != want {
+			t.Errorf("%s in the next Execution: %q, want %q", name, got, want)
+		}
+	}
+	if log := seen("log"); strings.Contains(log, "WIP") {
+		t.Errorf("a WIP commit is in the branch's history:\n%s", log)
+	}
+	for _, text := range []string{"the take-over of this Run by ana@example.com ended",
+		"The work that ana@example.com did not commit in the take-over is back", "big.bin", goneWords} {
+		if !transcriptHas(t, env, text) {
+			t.Errorf("the first message of the next Execution does not say %q", text)
+		}
+	}
+	if transcriptHas(t, env, "machine of this Run's last Execution") {
+		t.Error("the first message after a take-over says that a machine went")
+	}
+}
+
+// A take-over that changed nothing makes no save, and the next Execution
+// gets no note.
+func TestATakeOverWithNoChangeSavesNothing(t *testing.T) {
+	env, ana := newEnv(t)
+	id, terminal := takeOverWith(t, env, ana, "true")
+	look, seen := lookStep(t, env)
+	env.Runner.Agent(takeTask, initLine(t), look, done("Added the test."), reply, result, waitForEnd)
+	send(t, env, ana, id, "Add a test for the cart")
+
+	leave(t, env, terminal)
+
+	waitFor(t, env, ana, id, dispatcherapi.StateDone)
+	if status := seen("status"); status != "" {
+		t.Errorf("the status of the next Execution:\n%s", status)
+	}
+	if wip, ok := env.Forge.Ref("example/shop", "refs/agent-wip/"+id); ok {
+		t.Errorf("a take-over with no change saved %s", wip)
+	}
+	for _, text := range []string{"take-over of this Run", "No saved work is back"} {
+		if transcriptHas(t, env, text) {
+			t.Errorf("the first message of the next Execution says %q", text)
+		}
+	}
+}
+
+// A person's push to the Run's branch after the take-over's save wins:
+// the next Execution starts from the branch, and the first message says
+// where the saved work is.
+func TestAPersonsPushAfterTheTakeOversSaveWinsOverTheSavedWork(t *testing.T) {
+	env, ana := newEnv(t)
+	id, terminal := takeOverWith(t, env, ana, "echo mine >person.txt")
+	look, seen := lookStep(t, env, "person.txt", "other.txt")
+	env.Runner.Agent(takeTask, initLine(t), look, done("Added the test."), reply, result, waitForEnd)
+	env.Runner.HoldMachines()
+	send(t, env, ana, id, "Add a test for the cart")
+
+	leave(t, env, terminal)
+	ref := "refs/agent-wip/" + id
+	wip := wipRefOf(t, env, ref, "")
+	waitForRestart(t, env, ana, id)
+	pushed := env.Forge.Push("example/shop", "agent/"+id, map[string]string{"other.txt": "theirs\n"}, "A person's fix")
+	env.Runner.GiveMachines()
+
+	waitFor(t, env, ana, id, dispatcherapi.StateDone)
+	if head := strings.TrimSpace(seen("head")); head != pushed {
+		t.Errorf("HEAD of the next Execution is %s, want the person's push %s", head, pushed)
+	}
+	if status, file := seen("status"), seen("file-person.txt"); status != "" || file != "" {
+		t.Errorf("the saved work went into the checkout over the person's push: status %q, person.txt %q", status, file)
+	}
+	if got, _ := env.Forge.Ref("example/shop", ref+"-kept"); got != wip {
+		t.Errorf("%s-kept on the Forge is %q, want the save %s", ref, got, wip)
+	}
+	for _, text := range []string{"take-over of this Run", "a person pushed", wip} {
+		if !transcriptHas(t, env, text) {
+			t.Errorf("the first message does not say %q", text)
+		}
+	}
+}
+
+// The Execution after a take-over loses its machine before it saves: the
+// Execution after it restores the take-over's save, the newest save.
+func TestALostMachineAfterATakeOverRestoresTheTakeOversSave(t *testing.T) {
+	env, ana := newEnv(t)
+	id, terminal := takeOverWith(t, env, ana, "echo mine >person.txt")
+	env.Runner.Agent(takeTask, initLine(t), waitForever(t, env))
+	look, seen := lookStep(t, env, "person.txt")
+	env.Runner.Agent(takeTask, initLine(t), look, done("Added the test."), reply, result, waitForEnd)
+	send(t, env, ana, id, "Add a test for the cart")
+	leave(t, env, terminal)
+
+	if err := env.Runner.Fake.LoseMachine(runningExecution(t, ana, id, 3)); err != nil {
+		t.Fatal(err)
+	}
+
+	waitFor(t, env, ana, id, dispatcherapi.StateDone)
+	if got := seen("file-person.txt"); got != "mine\n" {
+		t.Errorf("person.txt after the lost machine: %q", got)
+	}
+	for _, text := range []string{"was lost with no notice", "at the end of the take-over"} {
+		if !transcriptHas(t, env, text) {
+			t.Errorf("the first message after the lost machine does not say %q", text)
+		}
+	}
+}
+
+// A take-over of a Run that waits on a person after a take-over starts on
+// a new machine with the first take-over's save, and saves its own work at
+// its end.
+func TestASecondTakeOverGetsTheFirstTakeOversSaveAndSavesItsOwnWork(t *testing.T) {
+	env, ana := newEnv(t)
+	id, first := takeOverWith(t, env, ana, "echo mine >person.txt")
+	leave(t, env, first)
+	waitFor(t, env, ana, id, dispatcherapi.StateWaitingOnPerson)
+
+	takeOverIdleCLI(t, env, ana, id)
+	takeOverRuns(t, env, ana, id)
+	second, err := env.Runner.TakeOver.WaitForTerminal(2, 30*time.Second)
+	if err == nil {
+		_, err = env.Runner.TakeOver.WaitForScreen(second, `"subtype":"init"`, 30*time.Second)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	screen := typeLine(t, env, second, "!cat person.txt && echo more >>person.txt && echo typed", "typed")
+	if !strings.Contains(screen, "mine") {
+		t.Errorf("the second take-over's checkout has no person.txt of the first:\n%s", screen)
+	}
+	look, seen := lookStep(t, env, "person.txt")
+	env.Runner.Agent(takeTask, initLine(t), look, done("Added the test."), reply, result, waitForEnd)
+	send(t, env, ana, id, "Add a test for the cart")
+
+	leave(t, env, second)
+
+	waitFor(t, env, ana, id, dispatcherapi.StateDone)
+	if got := seen("file-person.txt"); got != "mine\nmore\n" {
+		t.Errorf("person.txt after the second take-over: %q", got)
+	}
+}
