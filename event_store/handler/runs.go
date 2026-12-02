@@ -67,7 +67,8 @@ type runsRequest struct {
 // Active Runs first, then latest event first, at most limit rows. project
 // and state filter on the last event. With waiting_reports, a Run that
 // waits on a person for its last report has the report's summary and
-// question, cut to storage.ReportTextLimit.
+// question, cut to storage.ReportTextLimit. When only that read fails, no
+// Run has them, and the answer says reports_missing.
 func (h *RunsHandler) List(c *fiber.Ctx) error {
 	projectID, err := parseProjectID(c)
 	if err != nil {
@@ -109,13 +110,17 @@ func (h *RunsHandler) List(c *fiber.Ctx) error {
 	if more {
 		runs = runs[:limit]
 	}
+	answer := fiber.Map{"runs": runs, "more": more}
 	if req.WaitingReports {
 		if err := h.runs.AddWaitingReports(ctx, projectID, runs, to); err != nil {
 			logger.L.Error("Reading the reports of waiting Runs failed", "project_id", projectID, "error", err)
-			return c.Status(500).JSON(fiber.Map{"error": "Internal error"})
+			for i := range runs {
+				runs[i].Summary, runs[i].Question = "", ""
+			}
+			answer["reports_missing"] = true
 		}
 	}
-	return c.JSON(fiber.Map{"runs": runs, "more": more})
+	return c.JSON(answer)
 }
 
 // Run answers GET /api/:project_id/runs/:run_id: the Run as its last event

@@ -2,6 +2,7 @@ package handler_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http/httptest"
@@ -96,14 +97,14 @@ func TestRunsListValidatesTheRequest(t *testing.T) {
 func TestRunsListReadsTheWaitingReportsOfThePageWhenAsked(t *testing.T) {
 	cases := []struct {
 		name, body string
-		status     int
 		reports    [][]string
 		fail       error
-		text       string
+		questions  []string
+		missing    bool
 	}{
-		{"asked", `{"limit":2,"waiting_reports":true}`, 200, [][]string{{"r1", "r2"}}, nil, `"question":"r2?"`},
-		{"not asked", `{"limit":2}`, 200, nil, nil, `"id":"r2"`},
-		{"asked, and the read fails", `{"waiting_reports":true}`, 500, [][]string{{"r1", "r2", "r3"}}, errors.New("no answer"), "Internal error"},
+		{"asked", `{"limit":2,"waiting_reports":true}`, [][]string{{"r1", "r2"}}, nil, []string{"r1?", "r2?"}, false},
+		{"not asked", `{"limit":2}`, nil, nil, []string{"", ""}, false},
+		{"asked, and the read fails", `{"waiting_reports":true}`, [][]string{{"r1", "r2", "r3"}}, errors.New("no answer"), []string{"", "", ""}, true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -114,9 +115,19 @@ func TestRunsListReadsTheWaitingReportsOfThePageWhenAsked(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			body, _ := io.ReadAll(resp.Body)
-			if resp.StatusCode != c.status || !strings.Contains(string(body), c.text) {
-				t.Fatalf("Expected %d with %s, got %d: %s", c.status, c.text, resp.StatusCode, body)
+			var answer struct {
+				Runs    []storage.RunSummary `json:"runs"`
+				Missing *bool                `json:"reports_missing"`
+			}
+			if err := json.NewDecoder(resp.Body).Decode(&answer); err != nil || resp.StatusCode != 200 {
+				t.Fatalf("Expected 200 with the Runs, got %d, %v", resp.StatusCode, err)
+			}
+			questions := []string{}
+			for _, run := range answer.Runs {
+				questions = append(questions, run.Question)
+			}
+			if !reflect.DeepEqual(questions, c.questions) || (answer.Missing != nil) != c.missing || (c.missing && !*answer.Missing) {
+				t.Fatalf("Expected the questions %q, reports_missing %t, got %+v", c.questions, c.missing, answer)
 			}
 			if !reflect.DeepEqual(reader.reports, c.reports) {
 				t.Fatalf("Expected the report reads %v, got %v", c.reports, reader.reports)
