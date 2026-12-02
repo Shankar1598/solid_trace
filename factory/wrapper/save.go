@@ -574,7 +574,7 @@ func submoduleGitDir(work string) (string, bool) {
 }
 
 // submoduleURL is the clone URL of a submodule, from its URL in
-// .gitmodules: git over ssh to the repository's host is rewritten to the
+// .gitmodules: git over ssh to the forge (sshBases) is rewritten to the
 // forge's git URL, as the run user's git configuration does, and a
 // relative URL is relative to the parent's URL. The forge token goes
 // only to the forge, and no push goes to a local path: a submodule whose
@@ -586,7 +586,7 @@ func (e *execution) submoduleURL(raw, parent string) (string, error) {
 	}
 	u := raw
 	host, _, _ := strings.Cut(e.task.Repository, "/")
-	for _, ssh := range []string{"git@" + host + ":", "ssh://git@" + host + "/"} {
+	for _, ssh := range sshBases(host) {
 		if rest, ok := strings.CutPrefix(u, ssh); ok {
 			u = gitURL + "/" + rest
 		}

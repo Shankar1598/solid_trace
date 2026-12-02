@@ -203,8 +203,11 @@ git_settings() {
   git config --system --unset-all credential.helper || true
   for host in github.com bitbucket.org; do
     git config --system --unset-all "url.https://$host/.insteadOf" || true
-    git config --system --add "url.https://$host/.insteadOf" "git@$host:"
-    git config --system --add "url.https://$host/.insteadOf" "ssh://git@$host/"
+    # ssh.<host> is the forge's SSH-only host, with the same repositories.
+    for ssh in "$host" "ssh.$host"; do
+      git config --system --add "url.https://$host/.insteadOf" "git@$ssh:"
+      git config --system --add "url.https://$host/.insteadOf" "ssh://git@$ssh/"
+    done
   done
 }
 

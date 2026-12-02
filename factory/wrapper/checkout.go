@@ -197,9 +197,10 @@ func (e *execution) writeGitConfig(secrets string) error {
 	}
 	if gitURL != "" {
 		host, _, _ := strings.Cut(e.task.Repository, "/")
-		b.WriteString("[url \"" + gitURL + "/\"]\n" +
-			"\tinsteadOf = " + gitValue("git@"+host+":") + "\n" +
-			"\tinsteadOf = " + gitValue("ssh://git@"+host+"/") + "\n")
+		b.WriteString("[url \"" + gitURL + "/\"]\n")
+		for _, base := range sshBases(host) {
+			b.WriteString("\tinsteadOf = " + gitValue(base) + "\n")
+		}
 	}
 	b.WriteString("[user]\n\tname = " + gitValue(commitName) + "\n\temail = " + gitValue(commitEmail) + "\n")
 	// The run user's own file in its home: no secret is in it.
@@ -216,6 +217,14 @@ func (e *execution) writeGitConfig(secrets string) error {
 		return err
 	}
 	return e.runUser.give(path)
+}
+
+// sshBases are the bases of the forge's git URLs over ssh: the scp form and
+// the ssh form, on the forge's host and on its SSH-only host (Bitbucket has
+// ssh.bitbucket.org, with the same repositories).
+func sshBases(host string) []string {
+	return []string{"git@" + host + ":", "ssh://git@" + host + "/",
+		"git@ssh." + host + ":", "ssh://git@ssh." + host + "/"}
 }
 
 // gitValue is s as a value in a git configuration file.

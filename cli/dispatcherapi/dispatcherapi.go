@@ -353,8 +353,9 @@ type Task struct {
 	// Execution makes it from BaseBranch; later Executions check it out.
 	Branch string `json:"branch"`
 	// GitURL is the base of the forge's HTTPS clone URLs. git over ssh to
-	// the repository's host (git@host: and ssh://git@host/) is rewritten
-	// to it, for submodules and private gems too.
+	// the repository's host or to its SSH-only host (git@host:,
+	// ssh://git@host/, git@ssh.host: and ssh://git@ssh.host/) is
+	// rewritten to it, for submodules and private gems too.
 	GitURL string `json:"git_url"`
 	// ForgeUsername and ForgeToken are what the git credential helper
 	// gives git ("" token: the Project names no connection).
