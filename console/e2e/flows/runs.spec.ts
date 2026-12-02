@@ -30,8 +30,10 @@ import { rails } from '../support/rails'
 // same session id. A Run that the member starts in a terminal (the CLI's
 // --interactive, and the MCP tool start_run) has one Execution, the
 // member's take-over: get_run and the Run page give its attach command.
-// The MCP tool hand_back_run gives it back: the take-over ends, and a
-// headless Execution continues the Agent session to its report.
+// The member changes a file in the terminal with no commit, and the MCP
+// tool hand_back_run gives the Run back. The take-over ends, and a
+// headless Execution continues the Agent session with the change, opens
+// the PR, and reports.
 
 const ENTRY = 'flows.example/flowteam/*'
 const INGEST_URL = process.env.E2E_INGEST_URL ?? 'http://localhost:4000'
@@ -347,6 +349,7 @@ test('a member starts a Run in a terminal with the CLI and over MCP; get_run and
       { message: 'the stop ends the take-over', timeout: 60_000 }).toEqual(['stopped'])
 
     // start_run with interactive starts the same kind of Run, and get_run then gives its attach command.
+    const terminalsBefore: number = (await control('GET', '/terminals')).terminals.length
     const viaMcp = await tool('start_run', { project: PROJECT, prompt: `Fix the cart in a terminal ${RUN}`, interactive: true })
     runIds.push(viaMcp.id)
     expect(viaMcp.state).toBe('queued')
@@ -357,13 +360,19 @@ test('a member starts a Run in a terminal with the CLI and over MCP; get_run and
     }, { message: `get_run gives the take-over Execution of the Run that start_run started\n${flowstackLog()}`, timeout: 60_000 })
       .toEqual(['taken_over', ['interactive', true]])
 
+    // The member makes person.txt in the terminal, and does not commit it.
+    await control('POST', `/terminals/${terminalsBefore + 1}/type`, { line: '!echo mine >person.txt && echo typed', want: 'typed' })
+
     // hand_back_run gives the Run back to the agent: the take-over ends,
-    // and a headless Execution continues the Agent session to its report.
+    // and a headless Execution continues the Agent session. It has
+    // person.txt, not committed, and commits it, opens the PR and reports.
     const line = (fields: object) => JSON.stringify({ session_id: '', uuid: '', ...fields })
+    const continues = `seen="$(git status --porcelain) | $(cat person.txt)" && git add person.txt && git commit -q -m 'Add person.txt' && ` +
+      `solidtrace pr --title 'Fix the cart in a terminal' && solidtrace report --outcome done --summary "$seen"`
     await control('POST', '/agent', {
       lines: [JSON.stringify({ fake: 'await_message' }),
         line({ type: 'system', subtype: 'init', cwd: '', permissionMode: '', model: 'claude-haiku-5-5', tools: ['Bash'] }),
-        JSON.stringify({ fake: 'run', args: ['solidtrace', 'report', '--outcome', 'done', '--summary', 'Handed back'] }),
+        JSON.stringify({ fake: 'run', args: ['sh', '-c', continues] }),
         line({ type: 'assistant', parent_tool_use_id: null, message: { id: 'msg_01HandBack', type: 'message', role: 'assistant',
           model: 'claude-haiku-5-5', stop_reason: 'end_turn', content: [{ type: 'text', text: 'Done.' }] } }),
         line({ type: 'result', subtype: 'success', is_error: false, num_turns: 1, result: 'Done.', stop_reason: 'end_turn',
@@ -377,6 +386,9 @@ test('a member starts a Run in a terminal with the CLI and over MCP; get_run and
       return [got.run.state, ...got.executions.map((e: { form: string; reason: string | null }) => [e.form, e.reason])]
     }, { message: `the hand-back ends the take-over, and a headless Execution reports\n${flowstackLog()}`, timeout: 90_000 })
       .toEqual(['done', ['interactive', 'handed back'], ['headless', 'reported']])
+    const handedOn = await tool('get_run', { run: viaMcp.id })
+    expect(handedOn.report.summary, 'the headless Execution has person.txt, not committed').toBe('?? person.txt | mine')
+    expect(handedOn.run.pr.url, 'the Run has its PR').toBeTruthy()
     await memberPage.goto(`/${ORG}/runs/${viaMcp.id}`)
     await expect(memberPage.locator('[data-section="events"] [data-event="hand_back"]')).toHaveCount(1)
     await expect(memberPage.locator('[data-execution]')).toHaveCount(2)

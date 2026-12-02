@@ -20,6 +20,10 @@
 //	POST /agent {"lines": [...]}            the harness script of the next Execution
 //	GET  /executions                        the Executions that the Runner started
 //	GET  /executions/<id>/output            what the Execution's wrapper wrote (its log)
+//	GET  /terminals                         the take-over terminals that hc run started, oldest first
+//	POST /terminals/<n>/type {"line": "...", "want": "..."}
+//	                                        types a line into the nth terminal (from 1), as the person,
+//	                                        when its harness started, and waits until its screen holds want
 //	GET  /child-tokens                      each child token that Console made, with its scopes,
 //	                                        Agent sessions and Project limit
 //
@@ -120,6 +124,34 @@ func controlAPI(env *factorytest.Env, children *childTokens) http.Handler {
 	mux.HandleFunc("GET /executions/{id}/output", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		io.WriteString(w, env.Runner.Fake.Output(r.PathValue("id")))
+	})
+	mux.HandleFunc("GET /terminals", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, map[string]any{"terminals": env.Runner.TakeOver.Terminals()})
+	})
+	mux.HandleFunc("POST /terminals/{n}/type", func(w http.ResponseWriter, r *http.Request) {
+		var body struct{ Line, Want string }
+		n, err := strconv.Atoi(r.PathValue("n"))
+		if err != nil || n < 1 || json.NewDecoder(r.Body).Decode(&body) != nil || body.Line == "" {
+			http.Error(w, `give a terminal number from 1, and {"line": "...", "want": "..."}`, http.StatusBadRequest)
+			return
+		}
+		hc := env.Runner.TakeOver
+		terminal, err := hc.WaitForTerminal(n, time.Minute)
+		if err == nil {
+			_, err = hc.WaitForScreen(terminal, `"subtype":"init"`, time.Minute)
+		}
+		if err == nil {
+			err = hc.Type(terminal, body.Line)
+		}
+		screen := ""
+		if err == nil {
+			screen, err = hc.WaitForScreen(terminal, body.Want, time.Minute)
+		}
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusGatewayTimeout)
+			return
+		}
+		writeJSON(w, map[string]any{"screen": screen})
 	})
 	mux.HandleFunc("GET /child-tokens", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, map[string]any{"child_tokens": children.list()})
