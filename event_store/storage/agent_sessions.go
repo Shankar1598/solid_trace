@@ -222,6 +222,11 @@ type AgentSessionDay struct {
 	TaskList string
 }
 
+// AgentTaskListFile is the end of the path of the file where solidtrace task
+// keeps the Agent tasks of an Agent session (cli/command/task.go). Each
+// change of the list that uploads is a version of the file.
+const AgentTaskListFile = "/solidtrace/tasks.json"
+
 // IsSubagentFile is true for the transcript of a subagent, which Claude
 // Code writes under subagents/ in the Agent session's folder.
 func IsSubagentFile(path string) bool {
@@ -468,7 +473,7 @@ func (s *ClickHouseLogs) agentSessionValues(ctx context.Context, column string, 
 // that the condition selects, in the order. The condition's args follow
 // the Project.
 func (s *ClickHouseLogs) agentSessionTotals(ctx context.Context, projectID uint32, order AgentSessionOrder, condition string, conditionArgs ...any) ([]AgentSessionTotals, error) {
-	query := `SELECT session_id, path, version, min(first_time), max(last_time), any(user_id), any(harness),
+	query := `SELECT session_id, path, max(version) AS newest, min(first_time), max(last_time), any(user_id), any(harness),
 		any(repository), any(folder), any(run_id), any(factory_project), max(parent_session_id), sum(input_tokens),
 		sum(output_tokens), sum(cache_read_tokens), sum(cache_write_tokens), sum(price_cost_usd), sum(replies),
 		sum(unpriced_replies), tupleElement(max(last_reply), 1), tupleElement(max(last_reply), 2),
@@ -477,8 +482,8 @@ func (s *ClickHouseLogs) agentSessionTotals(ctx context.Context, projectID uint3
 		tupleElement(max(title), 3), tupleElement(max(last_reply_effort), 2),
 		tupleElement(max(last_person_message), 2), tupleElement(max(last_agent_text), 2),
 		tupleElement(max(last_tool_call), 2), tupleElement(max(last_tool_call), 3), tupleElement(max(last_line_kind), 2),
-		max(task_list)
-		FROM agent_sessions WHERE project_id = ?` + condition + ` GROUP BY session_id, path, version ORDER BY session_id, path, version`
+		argMax(task_list, version)
+		FROM agent_sessions WHERE project_id = ?` + condition + ` GROUP BY session_id, path, if(endsWith(path, '` + AgentTaskListFile + `'), 0, version) ORDER BY session_id, path, newest`
 	rows, err := s.conn.Query(ctx, query, append([]any{projectID}, conditionArgs...)...)
 	if err != nil {
 		return nil, fmt.Errorf("read agent sessions: %w", err)

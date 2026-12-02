@@ -8,15 +8,11 @@ import (
 	"github.com/solidtrace/event_store/storage"
 )
 
-// taskListFile is the file in an Agent session's own folder where solidtrace
-// task keeps the session's Agent tasks (cli/command/task.go).
-const taskListFile = "/solidtrace/tasks.json"
-
-// taskListVersion is the version of the file that the parse reads, and
+// taskListFormat is the version of the list that the parse reads, and
 // taskListLimit is the most bytes of the file.
 const (
-	taskListVersion = 1
-	taskListLimit   = 64 << 10
+	taskListFormat = 1
+	taskListLimit  = 64 << 10
 )
 
 // taskListTasks is the most Agent tasks in each list of a taskListSummary.
@@ -62,12 +58,12 @@ type currentTask struct {
 // another unit, a cut file, or a file that is not a list of version 1 with
 // an Agent task.
 func taskListOfFile(unit storage.AgentFileUnit) string {
-	if unit.Path != unit.SessionID.String()+taskListFile || unit.Offset != 0 || unit.Size > uint64(len(unit.Bytes)) ||
+	if unit.Path != unit.SessionID.String()+storage.AgentTaskListFile || unit.Offset != 0 || unit.Size > uint64(len(unit.Bytes)) ||
 		len(unit.Bytes) > taskListLimit {
 		return ""
 	}
 	var list taskListJSON
-	if json.Unmarshal(unit.Bytes, &list) != nil || list.Version != taskListVersion || len(list.Tasks) == 0 {
+	if json.Unmarshal(unit.Bytes, &list) != nil || list.Version != taskListFormat || len(list.Tasks) == 0 {
 		return ""
 	}
 	slices.SortStableFunc(list.Tasks, func(a, b taskJSON) int { return b.EndedAt.Compare(a.EndedAt) })

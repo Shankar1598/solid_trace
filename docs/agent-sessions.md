@@ -160,7 +160,6 @@ solidtrace task list
 - **A title** is one line of at most 200 characters, with no control character. The command collapses white space.
 - **The file** is `<session id>/solidtrace/tasks.json` in the Claude project folder of the Agent session, at most 64 KiB. A change that would make it larger is refused, and the old file stays. A command does not overwrite a file that is not a list of version 1.
 - **The upload**: the file uploads with the Agent session, as its other files do ([What uploads, and when](#what-uploads-and-when)). In a Run, the wrapper uploads it each 5 seconds.
-
 - **Over MCP**: `list_agent_sessions` gives a summary of the list, and `get_agent_session` and `get_run` give all of it, also after the Agent session ended ([MCP](mcp.md#tools)). Console does not show it. The list is that of the newest version of the file. A file that is cut, is not valid JSON, is not of version 1 or has no Agent task gives no list.
 
 The list is the agent's claim of its work. SolidTrace does not check it.

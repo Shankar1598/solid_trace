@@ -216,7 +216,7 @@ class McpAgentSessionToolsTest < ActiveSupport::TestCase
     assert_requested asked
     assert_equal TASK_LIST, got.json.dig("agent_session", "task_list")
     assert_not got.json["agent_session"].key?("task_list_version")
-    assert_equal({ "changed_at" => "2026-10-02T11:00:00Z", "tasks" => [ TASK ] }, got.json["tasks"])
+    assert_equal [ TASK ], got.json["tasks"]
     assert_not got.json.key?("tasks_error")
   end
 
@@ -236,7 +236,7 @@ class McpAgentSessionToolsTest < ActiveSupport::TestCase
       { status: 404, headers: json, body: { error: "the Agent session has no such line" }.to_json } => "no such line",
       { status: 400, headers: json, body: { error: "path is required" }.to_json } => "path is required",
       { status: 200, headers: json, body: { line: "{", cut: false }.to_json } => "Agent tasks",
-      { status: 200, headers: json, body: { line: "{}", cut: true }.to_json } => "does not hold the whole file" }.each do |answer, reason|
+      { status: 200, headers: json, body: { line: "{}", cut: true }.to_json } => "does not hold the whole list" }.each do |answer, reason|
       stub_request(:post, "#{EventStore.base_url}/api/#{@agent.id}/agent-sessions/#{CART}/line").to_return(**answer)
 
       got = call_tool(:get_agent_session, user: @member, agent_session: CART)

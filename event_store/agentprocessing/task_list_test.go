@@ -69,7 +69,7 @@ func TestATasksFileOfTheAgentSessionGivesItsSummaryInItsOwnRow(t *testing.T) {
 func TestTheSummaryOfAgentTasksHasTheLastThreeInProgressAndDone(t *testing.T) {
 	long := strings.Repeat("a", 201)
 	body := taskListBody(
-		task("t1", "one", "in_progress", "01", ""), task("t2", "two", "in_progress", "04", ""), task("t3", "three", "in_progress", "02", ""),
+		task("t1", "one", "in_progress", "01", ""), task("t2", "two\n"+long, "in_progress", "04", ""), task("t3", "three", "in_progress", "02", ""),
 		task("t4", "four", "in_progress", "03", ""), task("t5", "five", "done", "", "20"), task("t6", "six", "done", "05", "50"),
 		task("t7", "seven", "done", "", "30"), task("t8", long, "done", "", "40"), task("t9", "nine", "dropped", "", "55"),
 		task("t10", "ten", "queued", "", ""),
@@ -82,7 +82,7 @@ func TestTheSummaryOfAgentTasksHasTheLastThreeInProgressAndDone(t *testing.T) {
 	for _, c := range got.Current {
 		current = append(current, c.Title)
 	}
-	if !reflect.DeepEqual(current, []string{"two", "four", "three"}) || !reflect.DeepEqual(got.LastDone, []string{"six", long[:199] + "…", "seven"}) {
+	if !reflect.DeepEqual(current, []string{("two " + long)[:199] + "…", "four", "three"}) || !reflect.DeepEqual(got.LastDone, []string{"six", long[:199] + "…", "seven"}) {
 		t.Errorf("Expected the last three of each, the last first, with each title cut to 200 characters, got %v and %v", current, got.LastDone)
 	}
 	if got.Queued != 1 || got.InProgress != 4 || got.Done != 4 || got.Dropped != 1 {
@@ -90,6 +90,13 @@ func TestTheSummaryOfAgentTasksHasTheLastThreeInProgressAndDone(t *testing.T) {
 	}
 	if got.ChangedAt.Format("15:04:05.00") != "10:55:00.25" {
 		t.Errorf("Expected the time of the dropped Agent task, the greatest, got %s", got.ChangedAt)
+	}
+}
+
+func TestATasksFileOfExactly64KiBIsAList(t *testing.T) {
+	body := taskListOfTwo + strings.Repeat(" ", 64<<10-len(taskListOfTwo))
+	if got := taskLists(recordFile(taskListPath, 1, body))[taskListPath+" 1"]; got != taskListOfTwoSummary {
+		t.Errorf("Expected the summary, got %q", got)
 	}
 }
 
