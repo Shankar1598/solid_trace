@@ -205,6 +205,36 @@ func takeOver(ctx context.Context, args []string, env Env) int {
 	return 0
 }
 
+// handBack hands a taken-over Run back to the agent, with a message or
+// none.
+func handBack(ctx context.Context, args []string, env Env) int {
+	flags := flag.NewFlagSet("hand-back", flag.ContinueOnError)
+	flags.SetOutput(env.Stderr)
+	dispatcherURL := flags.String("dispatcher", "", "the Dispatcher's URL (kept for the next commands)")
+	positional, ok := parseInterspersed(flags, args)
+	if !ok {
+		return 2
+	}
+	if len(positional) == 0 {
+		fmt.Fprintln(env.Stderr, "solidtrace hand-back: give a RUN_ID, and a message if you have one")
+		return 2
+	}
+	text := strings.TrimSpace(strings.Join(positional[1:], " "))
+	client, err := env.dispatcher(*dispatcherURL)
+	if err != nil {
+		fmt.Fprintf(env.Stderr, "solidtrace hand-back: %v\n", err)
+		return 1
+	}
+	run, err := client.HandBack(ctx, positional[0], text)
+	if err != nil {
+		fmt.Fprintf(env.Stderr, "solidtrace hand-back: %v\n", err)
+		return 1
+	}
+	fmt.Fprintf(env.Stdout, "Run %s is handed back. The take-over ends, and a new Execution continues its Agent "+
+		"session with the message.\n%s\n", run.ID, run.URL)
+	return 0
+}
+
 // printTakenOver prints the machine of a taken-over Run's take-over
 // Execution (its last Execution), where its Agent session starts or
 // continues, and the command that attaches the person there.
