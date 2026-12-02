@@ -26,6 +26,32 @@ type continuedRun struct {
 	seen func(name string) string
 }
 
+// startInteractive starts a Run in a terminal for Ana, and gives its id.
+func startInteractive(t *testing.T, env *factorytest.Env, ana *factorytest.Person) string {
+	t.Helper()
+	got := ana.CLI("start", "--dispatcher", env.URL(), "--project", "shop", "--interactive", "Fix the cart total")
+	m := startedInATerminalLine.FindStringSubmatch(got.Stdout)
+	if got.Code != 0 || m == nil {
+		t.Fatalf("solidtrace start --interactive: exit %d\n%s%s", got.Code, got.Stdout, got.Stderr)
+	}
+	return m[1]
+}
+
+// startInTerminal starts a Run in a terminal for Ana, and gives the Run's
+// id and the terminal, when the harness's screen shows screen.
+func startInTerminal(t *testing.T, env *factorytest.Env, ana *factorytest.Person, screen string) (id, terminal string) {
+	t.Helper()
+	id = startInteractive(t, env, ana)
+	terminal, err := env.Runner.TakeOver.WaitForTerminal(1, 30*time.Second)
+	if err == nil {
+		_, err = env.Runner.TakeOver.WaitForScreen(terminal, screen, 30*time.Second)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id, terminal
+}
+
 // continueFromTerminalToPR starts a Run in a terminal, where the person
 // types typed. typed makes person.txt, and does not commit it. end ends
 // the take-over, and gives the message to the agent. The headless
@@ -37,21 +63,9 @@ type continuedRun struct {
 func continueFromTerminalToPR(t *testing.T, env *factorytest.Env, ana *factorytest.Person, typed, message string,
 	end func(env *factorytest.Env, ana *factorytest.Person, id, terminal string)) continuedRun {
 	t.Helper()
-	got := ana.CLI("start", "--dispatcher", env.URL(), "--project", "shop", "--interactive", "Fix the cart total")
-	m := startedInATerminalLine.FindStringSubmatch(got.Stdout)
-	if got.Code != 0 || m == nil {
-		t.Fatalf("solidtrace start --interactive: exit %d\n%s%s", got.Code, got.Stdout, got.Stderr)
-	}
-	id := m[1]
+	id, terminal := startInTerminal(t, env, ana, `"subtype":"init"`)
 	if _, ok := env.Forge.Ref("example/shop", "refs/heads/agent/"+id); ok {
 		t.Fatalf("the Run's branch is on the forge before the take-over ended")
-	}
-	terminal, err := env.Runner.TakeOver.WaitForTerminal(1, 30*time.Second)
-	if err == nil {
-		_, err = env.Runner.TakeOver.WaitForScreen(terminal, `"subtype":"init"`, 30*time.Second)
-	}
-	if err != nil {
-		t.Fatal(err)
 	}
 	session := sessionOf(t, env, id)
 	typeLine(t, env, terminal, "!"+typed+" && echo typed", "typed")
@@ -136,12 +150,7 @@ func TestAHandBackDuringTheTakeOversSetupWaitsForTheTerminal(t *testing.T) {
 	waiting, release := filepath.Join(dir, "waiting"), filepath.Join(dir, "release")
 	env.Forge.Push("example/shop", "main", map[string]string{factoryFile(""): `setup = "touch ` + waiting +
 		` && while [ ! -e ` + release + ` ]; do sleep 0.1; done"`}, "A setup command that waits")
-	got := ana.CLI("start", "--dispatcher", env.URL(), "--project", "shop", "--interactive", "Fix the cart total")
-	m := startedInATerminalLine.FindStringSubmatch(got.Stdout)
-	if got.Code != 0 || m == nil {
-		t.Fatalf("solidtrace start --interactive: exit %d\n%s%s", got.Code, got.Stdout, got.Stderr)
-	}
-	id := m[1]
+	id := startInteractive(t, env, ana)
 	waitUntil(t, "the setup command", func() bool {
 		_, err := os.Stat(waiting)
 		return err == nil

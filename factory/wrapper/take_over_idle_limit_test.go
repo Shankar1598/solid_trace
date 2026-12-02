@@ -15,25 +15,6 @@ import (
 
 const leftMessage = "ana@example.com left the take-over: continue the task, and report when it is done."
 
-// startInTerminal starts a Run in a terminal for Ana, and gives the Run's
-// id and the terminal, when the harness runs in it.
-func startInTerminal(t *testing.T, env *factorytest.Env, ana *factorytest.Person) (id, terminal string) {
-	t.Helper()
-	got := ana.CLI("start", "--dispatcher", env.URL(), "--project", "shop", "--interactive", "Fix the cart total")
-	m := startedInATerminalLine.FindStringSubmatch(got.Stdout)
-	if got.Code != 0 || m == nil {
-		t.Fatalf("solidtrace start --interactive: exit %d\n%s%s", got.Code, got.Stdout, got.Stderr)
-	}
-	terminal, err := env.Runner.TakeOver.WaitForTerminal(1, 30*time.Second)
-	if err == nil {
-		_, err = env.Runner.TakeOver.WaitForScreen(terminal, "Done.", 30*time.Second)
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	return m[1], terminal
-}
-
 // setStatus sets the status of the terminal's program, as Claude Code
 // reports it to hc, changed now. The wrapper reads it before the clock
 // moves.
@@ -114,7 +95,7 @@ func TestATakeOverIdleForTheIdleLimitEndsAsAHandBackAndAHeadlessExecutionContinu
 // to idle, the idle limit counts from that change.
 func TestATakeOverThatWorksForLongerThanTheIdleLimitDoesNotEnd(t *testing.T) {
 	env, ana := newEnv(t)
-	id, terminal := startInTerminal(t, env, ana)
+	id, terminal := startInTerminal(t, env, ana, "Done.")
 	setStatus(t, env, terminal, "working")
 	env.Clock.Advance(45 * time.Minute)
 	stillTakenOver(t, env, ana, id, terminal, "45 minutes of work")
@@ -131,7 +112,7 @@ func TestATakeOverThatWorksForLongerThanTheIdleLimitDoesNotEnd(t *testing.T) {
 // idle, with a new status_ms: the idle limit counts from that change.
 func TestATurnBetweenTwoReadsOfTheStatusMovesTheStartOfTheIdleTime(t *testing.T) {
 	env, ana := newEnv(t)
-	id, terminal := startInTerminal(t, env, ana)
+	id, terminal := startInTerminal(t, env, ana, "Done.")
 	setStatus(t, env, terminal, "idle")
 	env.Clock.Advance(20 * time.Minute)
 	time.Sleep(settle)
@@ -149,7 +130,7 @@ func TestATurnBetweenTwoReadsOfTheStatusMovesTheStartOfTheIdleTime(t *testing.T)
 // limit.
 func TestWithNoStatusATakeOverIsIdleWhenItsTranscriptHasNoNewLineForTheIdleLimit(t *testing.T) {
 	env, ana := newEnv(t)
-	id, terminal := startInTerminal(t, env, ana)
+	id, terminal := startInTerminal(t, env, ana, "Done.")
 	env.Clock.Advance(20 * time.Minute)
 	if err := env.Runner.TakeOver.Type(terminal, "Why does the cart fail?"); err != nil {
 		t.Fatal(err)
