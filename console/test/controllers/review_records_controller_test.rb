@@ -64,6 +64,23 @@ class ReviewRecordsControllerTest < ActionDispatch::IntegrationTest
       listed.values_at("pr", "round", "findings", "fixed", "missed", "confirmations_not_given", "earlier", "session_id")
   end
 
+  test "the list and the record page give the state of the PR from its forge" do
+    project = turn_on
+    project.pull_request_states.create!(url: PR, state: "closed", base: "main", closed_at: Time.utc(2026, 11, 29, 9),
+      checked_at: Time.utc(2026, 12, 1, 9), error: "read PR 7: GitHub answered 404")
+    stub_request(:post, "#{EventStore.base_url}/api/#{project.id}/review-records")
+      .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: { review_records: [ row.merge(earlier: 0) ], more: false }.to_json)
+    stub_request(:post, "#{EventStore.base_url}/api/#{project.id}/review-records/record")
+      .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: { review_record: row, record: record_json, rounds: [] }.to_json)
+    sign_in_as(@member)
+
+    listed = inertia_page(review_records_path(org_slug: "acme"), "ReviewRecords/Index").dig("review_records", "rows").sole
+    shown = inertia_page(review_record_path(org_slug: "acme", key: PR), "ReviewRecords/Show").dig("review_record", "pr_state")
+
+    assert_equal [ "closed", "2026-11-29T09:00:00Z" ], listed["pr_state"].values_at("state", "closed_at")
+    assert_equal [ "closed", "main", "read PR 7: GitHub answered 404" ], shown.values_at("state", "base", "error")
+  end
+
   test "a member opens the newest record of a PR by its key, with its JSON and the rounds of the PR" do
     project = turn_on
     asked = stub_request(:post, "#{EventStore.base_url}/api/#{project.id}/review-records/record")

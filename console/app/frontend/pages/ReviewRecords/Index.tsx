@@ -7,7 +7,7 @@ import { buttonVariants } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { agentSessionPath } from '@/lib/agentSessions'
-import { prHref, recordPath, type ListedReviewRecord } from '@/lib/reviewRecords'
+import { prHref, prStateLabel, recordPath, type ListedReviewRecord } from '@/lib/reviewRecords'
 import type { SharedProps } from '@/types'
 
 type ReviewRecordsProps =
@@ -82,6 +82,7 @@ function RecordsList({ view }: { view: Extract<ReviewRecordsProps, { on: true }>
           <TableHeader>
             <TableRow>
               <TableHead>PR</TableHead>
+              <TableHead>State</TableHead>
               <TableHead className="text-right">Round</TableHead>
               <TableHead className="max-md:hidden">Stored</TableHead>
               <TableHead className="text-right">Findings</TableHead>
@@ -104,6 +105,9 @@ function RecordsList({ view }: { view: Extract<ReviewRecordsProps, { on: true }>
                       Open the PR
                     </a>
                   )}
+                </TableCell>
+                <TableCell className="text-xs whitespace-nowrap" data-cell="state" title={row.pr_state?.error ?? undefined}>
+                  {prStateLabel(row.pr_state)}
                 </TableCell>
                 <TableCell className="text-right font-mono text-xs tabular-nums" data-cell="round">
                   {row.round}

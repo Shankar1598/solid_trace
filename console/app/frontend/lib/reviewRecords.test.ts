@@ -1,5 +1,30 @@
 import { describe, expect, it } from 'vitest'
-import { decisionsOf, eventWords, foundByText, givenText, missedByTheReviews, prHref, recordPath, reviewersText, runHasNoData, sessionRecordPath } from './reviewRecords'
+import {
+  decisionsOf, eventWords, foundByText, givenText, missedByTheReviews, prHref, prStateLabel, prStateLine, recordPath, reviewersText, runHasNoData,
+  sessionRecordPath,
+} from './reviewRecords'
+
+describe('the state of a PR', () => {
+  const none = { state: null, base: null, merge_commit: null, closed_at: null, checked_at: null, error: null }
+  const time = (iso: string) => `<${iso}>`
+
+  it('is a label of the list, and none when no state is known', () => {
+    expect(prStateLabel({ ...none, state: 'merged' })).toBe('Merged')
+    expect(prStateLabel({ ...none, state: 'open' })).toBe('Open')
+    expect(prStateLabel({ ...none, state: 'closed' })).toBe('Closed')
+    expect(prStateLabel({ ...none, error: 'read PR 7: GitHub answered 404' })).toBe('')
+    expect(prStateLabel(null)).toBe('')
+  })
+
+  it('is one line of the record page', () => {
+    expect(prStateLine({ ...none, state: 'merged', base: 'main', closed_at: '2026-11-30T10:00:00Z', merge_commit: '0123456789abcdef0123' }, time))
+      .toBe('Merged into main at <2026-11-30T10:00:00Z> as 0123456789ab')
+    expect(prStateLine({ ...none, state: 'merged' }, time)).toBe('Merged')
+    expect(prStateLine({ ...none, state: 'closed', closed_at: '2026-11-29T09:00:00Z' }, time)).toBe('Closed at <2026-11-29T09:00:00Z>')
+    expect(prStateLine({ ...none, state: 'open', checked_at: '2026-12-01T09:00:00Z' }, time)).toBe('Open (checked <2026-12-01T09:00:00Z>)')
+    expect(prStateLine({ ...none, error: 'boom' }, time)).toBeNull()
+  })
+})
 
 describe('the link of a PR', () => {
   it('is the PR\'s web address', () => {

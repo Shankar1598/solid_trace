@@ -40,7 +40,14 @@ class ReviewRecordView
   end
 
   def to_h
-    { event_store: event_store, review_record: review_record, record: record, rounds: rounds }
+    { event_store: event_store, review_record: review_record, record: record, rounds: rounds, pr_state: pr_state }
+  end
+
+  # The state of the record's PR from its forge (PullRequestState#answer),
+  # nil when no state is kept.
+  def pr_state
+    pr = review_record&.dig("pr")
+    pr.present? ? PullRequestState.answer(project, pr) : nil
   end
 
   # The record's row, with the place of its file or line; nil when EventStore did

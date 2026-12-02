@@ -16,9 +16,13 @@ module McpTools
       its newest record (the highest round), the PR stored last first, at most limit rows. Each row has key (the PR, or
       the Agent session id of a record with no PR), id, pr ("" when no PR opened, local:<path> in local mode), round,
       stored_at, title (of the record's first session), findings, fixed, missed (found by a person, an agent or a test
-      run, not by a reviewer), confirmations_not_given, earlier (how many older records the PR has), session_id, and a
-      link to its page. more is true when the limit left some PRs out. get_review_record reads one record, with its
-      findings in pages.
+      run, not by a reviewer), confirmations_not_given, earlier (how many older records the PR has), session_id,
+      pr_state, and a link to its page. pr_state is the PR's state on its forge (Bitbucket Cloud or GitHub), as Console
+      read it at most 10 minutes ago: state (open, merged or closed; null before the first good read), base (the target
+      branch), merge_commit (the full hash, of a merged PR only), closed_at (the time of the merge or the close),
+      checked_at (the last good read) and error (the last failed read, null after a good read); pr_state is null when
+      Console keeps no state of the PR. more is true when the limit left some PRs out. get_review_record reads one
+      record, with its findings in pages.
     TEXT
     read_only!
     takes_organization
@@ -32,7 +36,7 @@ module McpTools
 
       records = rows.map do |row|
         row.slice("key", "id", "pr", "round", "stored_at", "title", "findings", "fixed", "missed", "confirmations_not_given", "earlier",
-          "session_id").merge("link" => links.review_record(organization, key: row["key"]))
+          "session_id", "pr_state").merge("link" => links.review_record(organization, key: row["key"]))
       end
       json({ review_records: records, more: view.more }, link: links.review_records(organization))
     end

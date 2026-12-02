@@ -24,8 +24,55 @@ export type ReviewRecordRow = {
   confirmations_not_given: number
 }
 
-/** A row of the list: the newest record of a PR, and how many records of it are older. */
-export type ListedReviewRecord = ReviewRecordRow & { earlier: number }
+/**
+ * A PR's state on its forge, as Console read it last (PullRequestStatesJob,
+ * every 10 minutes). state is null before the first good read; error is the
+ * last failed read, null after a good read.
+ */
+export type PrState = {
+  state: 'open' | 'merged' | 'closed' | null
+  base: string | null
+  /** The full hash, of a merged PR only. */
+  merge_commit: string | null
+  /** The time of the merge or of the close. */
+  closed_at: string | null
+  /** The time of the last good read. */
+  checked_at: string | null
+  error: string | null
+}
+
+/** A row of the list: the newest record of a PR, how many records of it are older, and the PR's state (null when none is kept). */
+export type ListedReviewRecord = ReviewRecordRow & { earlier: number; pr_state: PrState | null }
+
+const PR_STATE_LABELS = { open: 'Open', merged: 'Merged', closed: 'Closed' } as const
+
+/** The State column of the list: Open, Merged or Closed, or "" when no state is known. */
+export function prStateLabel(prState: PrState | null | undefined): string {
+  return prState?.state ? PR_STATE_LABELS[prState.state] : ''
+}
+
+/**
+ * The state line of the record page: "Merged into main at <time> as
+ * <12 characters of the hash>", "Closed at <time>" or "Open (checked
+ * <time>)". null when no state is known. time formats an ISO time.
+ */
+export function prStateLine(prState: PrState | null | undefined, time: (iso: string) => string): string | null {
+  switch (prState?.state) {
+    case 'merged':
+      return [
+        'Merged',
+        prState.base && `into ${prState.base}`,
+        prState.closed_at && `at ${time(prState.closed_at)}`,
+        prState.merge_commit && `as ${prState.merge_commit.slice(0, 12)}`,
+      ].filter(Boolean).join(' ')
+    case 'closed':
+      return prState.closed_at ? `Closed at ${time(prState.closed_at)}` : 'Closed'
+    case 'open':
+      return prState.checked_at ? `Open (checked ${time(prState.checked_at)})` : 'Open'
+    default:
+      return null
+  }
+}
 
 /** The Review record of an Agent session, for the link to its page: the one the server stored last of the session's own. */
 export type SessionReviewRecord = { id: string; pr: string; round: number }

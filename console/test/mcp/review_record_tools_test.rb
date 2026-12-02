@@ -86,6 +86,22 @@ class McpReviewRecordToolsTest < ActiveSupport::TestCase
     assert_equal "http://console.test/acme/review_records/record?key=https%3A%2F%2Fgithub.com%2Facme%2Fshop%2Fpull%2F7", got.link
   end
 
+  test "both tools give the state of the PR from its forge, and null for a PR with no state" do
+    @agent.pull_request_states.create!(url: PR, state: "merged", base: "main", merge_commit: "a" * 40,
+      closed_at: Time.utc(2026, 11, 30, 10), checked_at: Time.utc(2026, 12, 1, 9))
+    other = "https://github.com/acme/shop/pull/8"
+    stub_list(body: { limit: 50 }, rows: [ row.merge(earlier: 0), row(key: other, pr: other).merge(earlier: 0) ])
+    stub_record(body: { key: PR }, record: record_json)
+    state = { "state" => "merged", "base" => "main", "merge_commit" => "a" * 40, "closed_at" => "2026-11-30T10:00:00Z",
+              "checked_at" => "2026-12-01T09:00:00Z", "error" => nil }
+
+    listed = call_tool(:list_review_records, user: @member).json["review_records"]
+    got = call_tool(:get_review_record, user: @member, pr: PR)
+
+    assert_equal [ state, nil ], listed.pluck("pr_state")
+    assert_equal state, got.json["pr_state"]
+  end
+
   test "get_review_record answers the page of findings that findings_from and findings_limit give" do
     stub_record(body: { key: PR }, record: record_json(findings: 75))
 

@@ -32,7 +32,7 @@ module McpTools
       findings_from (0, the first, when left out). findings_total is the number of findings in the record.
       next_findings_from is the findings_from of the next page, or null after the last page: to read all the findings,
       call again with findings_from set to it until it is null. rounds lists all the records of the PR, newest first,
-      this one too. A pr_body of more than #{PR_BODY_CHARS} characters is cut to its first #{PR_BODY_CHARS}, with pr_body_cut true
+      this one too. pr_state is the PR's state on its forge, as list_review_records gives it, or null. A pr_body of more than #{PR_BODY_CHARS} characters is cut to its first #{PR_BODY_CHARS}, with pr_body_cut true
       and pr_body_chars the length of the whole body; the Review record page shows all of it.
     TEXT
     read_only!
@@ -61,7 +61,7 @@ module McpTools
       cut = from.zero? && body.is_a?(String) && body.size > PR_BODY_CHARS
       page["pr_body"] = body.first(PR_BODY_CHARS) if cut
       answer = { review_record: view.review_record, record: page, findings_total: findings.size,
-                 next_findings_from: (after if after < findings.size), rounds: view.rounds }
+                 next_findings_from: (after if after < findings.size), rounds: view.rounds, pr_state: view.pr_state }
       answer.merge!(pr_body_cut: true, pr_body_chars: body.size) if cut
       json(answer, link: links.review_record(organization, key: pr, id: id))
     end

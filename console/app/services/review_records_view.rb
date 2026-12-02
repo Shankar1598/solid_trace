@@ -54,9 +54,14 @@ class ReviewRecordsView
 
   # A row for each PR: its newest record's key, id, place, PR ("" for
   # none), round, stored_at, title, findings, fixed, missed,
-  # confirmations_not_given, and earlier.
+  # confirmations_not_given, earlier, and pr_state: the PR's state from its
+  # forge (PullRequestState#answer), nil when no state is kept.
   def rows
-    Array(answer&.dig("review_records"))
+    @rows ||= begin
+      rows = Array(answer&.dig("review_records"))
+      states = PullRequestState.answers(project, rows.map { |row| row["pr"] })
+      rows.map { |row| row.merge("pr_state" => states[PullRequestState.url_key(row["pr"])]) }
+    end
   end
 
   # Whether the limit left some PRs out of the rows.

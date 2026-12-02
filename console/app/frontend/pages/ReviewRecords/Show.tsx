@@ -18,10 +18,12 @@ import {
   givenText,
   missedByTheReviews,
   prHref,
+  prStateLine,
   recordPath,
   reviewersText,
   runHasNoData,
   type RecordFinding,
+  type PrState,
   type RecordReview,
   type ReviewRecord,
   type ReviewRecordRow,
@@ -36,6 +38,7 @@ type ReviewRecordProps = {
   rounds: ReviewRound[]
   list_path: string
   evidence_files: EvidenceFile[]
+  pr_state: PrState | null
 }
 
 const OUTCOME_BADGES: Record<string, 'ok' | 'warn' | 'error' | 'neutral' | 'info'> = {
@@ -73,7 +76,7 @@ export default function ReviewRecordShow({ review_record: view }: { review_recor
       )}
       {row && record && (
         <div className="space-y-6">
-          <Header row={row} />
+          <Header row={row} prState={view.pr_state} />
           <EvidenceFileList files={view.evidence_files} openId={evidence} onOpenChange={setEvidence} />
           <PRBody body={record.pr_body} files={view.evidence_files} onOpenEvidence={setEvidence} />
           <Story record={record} />
@@ -96,13 +99,20 @@ function Section({ title, name, children }: { title: string; name: string; child
   )
 }
 
-function Header({ row }: { row: ReviewRecordRow }) {
+function Header({ row, prState }: { row: ReviewRecordRow; prState: PrState | null }) {
   const { current_org } = usePage<SharedProps>().props
   const href = prHref(row.pr)
+  const stateLine = prStateLine(prState, iso => format(new Date(iso), 'MMM d, yyyy HH:mm'))
   const facts: [string, ReactNode][] = [
     ['PR', href
       ? <a href={href} target="_blank" rel="noreferrer noopener" className="break-all underline underline-offset-2">{row.pr}</a>
       : <span className="break-all">{row.pr || <span className="text-muted-foreground">No PR opened</span>}</span>],
+    ...(prState ? [['State', (
+      <span data-fact="pr-state">
+        {stateLine ?? <span className="text-muted-foreground">Not known</span>}
+        {prState.error && <span className="block text-xs text-destructive" data-fact="pr-state-error">{prState.error}</span>}
+      </span>
+    )] as [string, ReactNode]] : []),
     ['Stored', <time dateTime={row.stored_at}>{format(new Date(row.stored_at), 'MMM d, yyyy HH:mm')}</time>],
     ['Agent session', <Link href={agentSessionPath(current_org?.slug ?? '', row.session_id)} className="font-mono text-xs underline underline-offset-2">{row.session_id}</Link>],
     ['Findings', `${row.findings} (${row.fixed} fixed, ${row.missed} missed by the reviews)`],
