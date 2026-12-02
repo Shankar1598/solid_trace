@@ -89,6 +89,21 @@ var agentSessionEffortMigration = clickHouseMigration{version: 11203, statements
 	`ALTER TABLE agent_sessions ADD COLUMN IF NOT EXISTS last_reply_effort SimpleAggregateFunction(max, Tuple(UInt64, String))`,
 }}
 
+// agentSessionCurrentStepMigration adds the current step of each main
+// transcript (CurrentStep) as (end offset, value) tuples, so that a part
+// merge keeps the value of the latest line that gives one. The value of
+// last_tool_call is the tool's name and the call's description. A row from
+// before it has the default tuples, at offset 0, which are "none". The
+// parse does not parse an Agent session again, so an old Agent session has
+// no current step until new lines of it are parsed.
+var agentSessionCurrentStepMigration = clickHouseMigration{version: 11206, statements: []string{
+	`ALTER TABLE agent_sessions
+		ADD COLUMN IF NOT EXISTS last_person_message SimpleAggregateFunction(max, Tuple(UInt64, String)),
+		ADD COLUMN IF NOT EXISTS last_agent_text SimpleAggregateFunction(max, Tuple(UInt64, String)),
+		ADD COLUMN IF NOT EXISTS last_tool_call SimpleAggregateFunction(max, Tuple(UInt64, String, String)),
+		ADD COLUMN IF NOT EXISTS last_line_kind SimpleAggregateFunction(max, Tuple(UInt64, String))`,
+}}
+
 // The kinds of an AgentTitle: a higher kind wins over a lower one.
 const (
 	// AgentTitleFirstMessage is the start of the first person message.
@@ -124,6 +139,27 @@ func (t AgentTitle) After(u AgentTitle) bool {
 		return t.Order > u.Order
 	}
 	return t.Text > u.Text
+}
+
+// CurrentStep is what an Agent session works on now, as the latest lines
+// of its main transcript give it. A subagent's lines give nothing. Each
+// text is one line; "" is none.
+type CurrentStep struct {
+	PersonMessage string
+	// AgentText is the last text of a reply, not its thinking.
+	AgentText string
+	// ToolDescription is the description in the input of the last tool
+	// call, "" when that call has none.
+	ToolName, ToolDescription string
+	// LastLineKind is the kind of the last line with a time of its own, as
+	// assistant/tool_use.
+	LastLineKind string
+}
+
+// CurrentStepEnds are the end offsets of the lines that give the values of
+// a CurrentStep; 0 is none.
+type CurrentStepEnds struct {
+	PersonMessage, AgentText, ToolCall, LastLineKind uint64
 }
 
 // NoActivity is the last time of a transcript's row with no line that has
@@ -168,6 +204,10 @@ type AgentSessionDay struct {
 	// Title is the title that the lines of the range give the file. Only
 	// the main transcript has one.
 	Title AgentTitle
+	// CurrentStep is the current step that the lines of the range give the
+	// file. Only the main transcript has one.
+	CurrentStep     CurrentStep
+	CurrentStepEnds CurrentStepEnds
 }
 
 // IsSubagentFile is true for the transcript of a subagent, which Claude
@@ -195,7 +235,8 @@ func (s *ClickHouseLogs) insertAgentSessions(ctx context.Context, projectID uint
 	block, err := s.conn.PrepareBatch(ctx, `INSERT INTO agent_sessions (project_id, day, session_id, path, version,
 		first_time, last_time, user_id, harness, repository, folder, run_id, factory_project, parent_session_id,
 		input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, price_cost_usd, replies, unpriced_replies,
-		last_reply, last_cost_state, person_messages, turns, tool_calls, has_start, flags, title, last_reply_effort)`)
+		last_reply, last_cost_state, person_messages, turns, tool_calls, has_start, flags, title, last_reply_effort,
+		last_person_message, last_agent_text, last_tool_call, last_line_kind)`)
 	if err != nil {
 		return err
 	}
@@ -205,12 +246,14 @@ func (s *ClickHouseLogs) insertAgentSessions(ctx context.Context, projectID uint
 		if d.HasStart {
 			hasStart = 1
 		}
+		step, ends := d.CurrentStep, d.CurrentStepEnds
 		if err := block.Append(projectID, LogDay(d.Day), d.SessionID, d.Path, d.Version, d.First.UTC(), d.Last.UTC(),
 			uint64(d.Session.UserID), d.Session.Harness, d.Session.Repository, d.Session.Folder, d.Session.RunID,
 			d.Session.Project, d.Session.ParentSessionID, d.Input, d.Output, d.CacheRead, d.CacheWrite, d.PriceCost,
 			d.Replies, d.UnpricedReplies, []any{d.LastReplyEnd, d.LastModel}, []any{d.LastCostStateEnd, d.TotalCostUSD},
 			d.PersonMessages, d.Turns, d.ToolCalls, hasStart, d.Flags, []any{d.Title.Kind, d.Title.Order, d.Title.Text},
-			[]any{d.LastReplyEnd, d.LastEffort}); err != nil {
+			[]any{d.LastReplyEnd, d.LastEffort}, []any{ends.PersonMessage, step.PersonMessage}, []any{ends.AgentText, step.AgentText},
+			[]any{ends.ToolCall, step.ToolName, step.ToolDescription}, []any{ends.LastLineKind, step.LastLineKind}); err != nil {
 			return err
 		}
 	}
@@ -236,7 +279,10 @@ type AgentSessionTotals struct {
 	Model  string
 	Effort string
 	// Title is the title of the main transcript (AgentTitle), "" for none.
-	Title                                string
+	Title string
+	// CurrentStep is the current step of the main transcript. It is zero
+	// when the server parsed all its lines before the current step.
+	CurrentStep                          CurrentStep
 	Input, Output, CacheRead, CacheWrite uint64
 	// CostUSD is the estimated cost: the main transcript's last
 	// cost-state line's totalCostUSD when it comes after the last reply
@@ -279,6 +325,7 @@ type agentFileTotals struct {
 	hasStart                             bool
 	firstDay, lastDay                    time.Time
 	title                                string
+	step                                 CurrentStep
 }
 
 // AgentSessionTotals reads the totals of a Project's Agent sessions,
@@ -307,6 +354,9 @@ type AgentSessionFilter struct {
 	Project string
 	// Run is AgentSessionsOfRuns, AgentSessionsOfNoRun, or "" for both.
 	Run string
+	// AlsoRuns are the ids of Runs whose Agent sessions the list has with
+	// any activity time. The other filters select from these too.
+	AlsoRuns []string
 	// Order is the order of the list. It selects nothing.
 	Order AgentSessionOrder
 }
@@ -323,9 +373,16 @@ const (
 func (s *ClickHouseLogs) AgentSessionList(ctx context.Context, projectID uint32, f AgentSessionFilter) ([]AgentSessionTotals, error) {
 	// A line's time is at most one hour after the time when the server
 	// stored it (normalise.Receipt), so a line in the range is on a day
-	// from the day of From less one hour. The read gets only those days.
-	selected := `SELECT session_id FROM agent_sessions WHERE project_id = ? AND day >= toDate(?)`
-	args := []any{projectID, f.From.Add(-time.Hour)}
+	// from the day of From less one hour. The read gets only those days, and
+	// each day of AlsoRuns.
+	inDays, inRange := `day >= toDate(?)`, `max(last_time) >= ? AND min(first_time) <= ?`
+	daysArgs, rangeArgs := []any{f.From.Add(-time.Hour)}, []any{f.From, f.To}
+	if len(f.AlsoRuns) > 0 {
+		inDays, inRange = `(`+inDays+` OR run_id IN ?)`, `(`+inRange+` OR any(run_id) IN ?)`
+		daysArgs, rangeArgs = append(daysArgs, f.AlsoRuns), append(rangeArgs, f.AlsoRuns)
+	}
+	selected := `SELECT session_id FROM agent_sessions WHERE project_id = ? AND ` + inDays
+	args := append([]any{projectID}, daysArgs...)
 	if f.UserID != 0 {
 		selected += ` AND user_id = ?`
 		args = append(args, uint64(f.UserID))
@@ -350,8 +407,8 @@ func (s *ClickHouseLogs) AgentSessionList(ctx context.Context, projectID uint32,
 	// time when the server stored it, which is not activity. A transcript's
 	// row with no timed line has NoActivity as its last time, so it is in no
 	// range.
-	selected += ` AND endsWith(path, '.jsonl') GROUP BY session_id, day, path, version HAVING max(last_time) >= ? AND min(first_time) <= ?`
-	args = append(args, f.From, f.To)
+	selected += ` AND endsWith(path, '.jsonl') GROUP BY session_id, day, path, version HAVING ` + inRange
+	args = append(args, rangeArgs...)
 	return s.agentSessionTotals(ctx, projectID, f.Order, ` AND session_id IN (`+selected+`)`, args...)
 }
 
@@ -399,7 +456,9 @@ func (s *ClickHouseLogs) agentSessionTotals(ctx context.Context, projectID uint3
 		sum(unpriced_replies), tupleElement(max(last_reply), 1), tupleElement(max(last_reply), 2),
 		tupleElement(max(last_cost_state), 1), tupleElement(max(last_cost_state), 2),
 		sum(person_messages), sum(turns), sum(tool_calls), max(has_start), groupBitOr(flags), min(day), max(day),
-		tupleElement(max(title), 3), tupleElement(max(last_reply_effort), 2)
+		tupleElement(max(title), 3), tupleElement(max(last_reply_effort), 2),
+		tupleElement(max(last_person_message), 2), tupleElement(max(last_agent_text), 2),
+		tupleElement(max(last_tool_call), 2), tupleElement(max(last_tool_call), 3), tupleElement(max(last_line_kind), 2)
 		FROM agent_sessions WHERE project_id = ?` + condition + ` GROUP BY session_id, path, version ORDER BY session_id, path, version`
 	rows, err := s.conn.Query(ctx, query, append([]any{projectID}, conditionArgs...)...)
 	if err != nil {
@@ -422,7 +481,8 @@ func (s *ClickHouseLogs) agentSessionTotals(ctx context.Context, projectID uint3
 		if err := rows.Scan(&t.SessionID, &f.path, &f.version, &f.first, &f.last, &userID, &t.Harness, &t.Repository,
 			&t.Folder, &t.RunID, &t.Project, &t.ParentSessionID, &f.input, &f.output, &f.cacheRead, &f.cacheWrite,
 			&f.priceCost, &f.replies, &f.unpriced, &f.replyEnd, &f.model, &f.costEnd, &f.stateCost,
-			&f.person, &f.turns, &f.toolCalls, &hasStart, &bits, &f.firstDay, &f.lastDay, &f.title, &f.effort); err != nil {
+			&f.person, &f.turns, &f.toolCalls, &hasStart, &bits, &f.firstDay, &f.lastDay, &f.title, &f.effort,
+			&f.step.PersonMessage, &f.step.AgentText, &f.step.ToolName, &f.step.ToolDescription, &f.step.LastLineKind); err != nil {
 			return nil, fmt.Errorf("read agent sessions: %w", err)
 		}
 		t.UserID, f.hasStart = int64(userID), hasStart != 0
@@ -580,7 +640,7 @@ func sumAgentFiles(t *AgentSessionTotals, files []agentFileTotals, flags uint8) 
 		t.CostUSD = &priceCost
 	}
 	if main != nil {
-		t.Model, t.Effort, t.Title = main.model, main.effort, main.title
+		t.Model, t.Effort, t.Title, t.CurrentStep = main.model, main.effort, main.title, main.step
 	}
 	t.Flags = agentSessionFlags(flags, partial)
 }

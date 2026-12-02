@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/solidtrace/cli/agentapi"
 	"github.com/solidtrace/cli/capture"
@@ -19,6 +20,12 @@ const LogFile = "capture.log"
 
 // logLimit is the size at which the log moves to capture.log.1.
 const logLimit = 1 << 20
+
+// stopWait is how long the background capture of Stop waits before it reads
+// the transcript. Claude Code writes the lines that end the turn
+// (stop_hook_summary and turn_duration) after the hooks of Stop return, about
+// 60 to 70 ms later. With no wait they go only with the next turn.
+const stopWait = 500 * time.Millisecond
 
 // captureHook uploads the new bytes of the Agent session that the hook
 // input on stdin names, then does auto-update. It is a hook of Claude
@@ -35,9 +42,10 @@ func captureHook(ctx context.Context, env Env) int {
 }
 
 // detachHook is the plugin's hook: it reads the hook input, starts
-// `solidtrace capture` in the background with it, and returns at once. So
-// a hook never makes Claude Code wait for the network. It sends no request
-// itself, and it exits 0 also when the start fails (the local log says why).
+// `solidtrace capture` in the background with it when that is due, and
+// returns at once. So a hook never makes Claude Code wait for the network.
+// It sends no request itself, and it exits 0 also when the start fails (the
+// local log says why).
 func detachHook(env Env) int {
 	log := &localLog{path: filepath.Join(env.ConfigDir, LogFile), now: env}
 	in, err := readHookInput(env)
@@ -45,8 +53,15 @@ func detachHook(env Env) int {
 		err = fmt.Errorf("capture: this machine cannot start a background capture")
 	}
 	if err == nil {
-		// Only the four fields: the hook input of Stop also holds the
-		// last reply, which the background capture does not need.
+		start, claimErr := capture.ClaimStart(env.ConfigDir, in, env.Now)
+		if claimErr != nil {
+			log.Printf("capture %s: keep the time of the start: %v", in.SessionID, claimErr)
+		}
+		if !start {
+			return 0
+		}
+		// Only the four fields, which are all that the background capture
+		// needs.
 		data, _ := json.Marshal(in)
 		if err = env.Detach(data); err != nil {
 			err = fmt.Errorf("capture %s: start in the background: %w", in.SessionID, err)
@@ -58,16 +73,21 @@ func detachHook(env Env) int {
 	return 0
 }
 
+// readHookInput reads the four fields of the hook input. The input of
+// PostToolUse also has the tool's result, with whole files and base64
+// images, so it can have many MiB. The parse stops at the last of the four,
+// which Claude Code writes before the result, and the rest is read and
+// dropped, so that the writer gets no broken pipe.
 func readHookInput(env Env) (capture.Input, error) {
 	var in capture.Input
 	if env.Stdin == nil {
 		return in, fmt.Errorf("capture: no hook input")
 	}
-	data, err := io.ReadAll(io.LimitReader(env.Stdin, 1<<20))
-	if err != nil {
-		return in, fmt.Errorf("capture: read the hook input: %w", err)
+	err := in.Decode(json.NewDecoder(env.Stdin))
+	if _, readErr := io.Copy(io.Discard, env.Stdin); readErr != nil {
+		return in, fmt.Errorf("capture: read the hook input: %w", readErr)
 	}
-	if err := json.Unmarshal(data, &in); err != nil {
+	if err != nil {
 		return in, fmt.Errorf("capture: the hook input is not JSON: %w", err)
 	}
 	return in, nil
@@ -86,6 +106,11 @@ func runCapture(ctx context.Context, env Env, log *localLog) (string, error) {
 	}
 	switch {
 	case in.HookEventName != capture.SessionStart:
+		if in.HookEventName == capture.Stop {
+			if err := env.Sleep(ctx, stopWait); err != nil {
+				return "", fmt.Errorf("capture %s: %w", in.SessionID, err)
+			}
+		}
 		if err = c.Capture(ctx, in); err != nil {
 			err = fmt.Errorf("capture %s: %w", in.SessionID, err)
 		}

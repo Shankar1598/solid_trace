@@ -226,7 +226,7 @@ func TestEachHookOfThePluginStartsCaptureInTheBackground(t *testing.T) {
 		}
 	}
 	slices.Sort(events)
-	if !slices.Equal(events, []string{"SessionEnd", "SessionStart", "Stop", "SubagentStop"}) {
+	if !slices.Equal(events, []string{"PostToolUse", "SessionEnd", "SessionStart", "Stop", "SubagentStop"}) {
 		t.Fatalf("events: %v", events)
 	}
 }

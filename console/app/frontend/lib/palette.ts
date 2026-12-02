@@ -71,6 +71,7 @@ export const pageItems: PaletteSource = ({ orgSlug, factoryOn }) => {
     page('issues', 'Issues', 'issues'),
     page('dashboards', 'Dashboards', 'dashboards'),
     page('monitors', 'Monitors', 'monitors'),
+    page('fleet', 'Fleet', 'fleet'),
     page('agent_sessions', 'Agent sessions', 'agent_sessions'),
     page('review_records', 'Review records', 'review_records'),
     page('evidence', 'Evidence files', 'evidence'),

@@ -1,7 +1,9 @@
 package storage
 
 import (
+	"context"
 	"testing"
+	"time"
 
 	"github.com/solidtrace/event_store/models"
 )
@@ -42,5 +44,18 @@ func TestRunSummaryOfActiveAndClosed(t *testing.T) {
 				t.Fatalf("Expected Active=%v Closed=%v, got Active=%v Closed=%v", c.active, c.closed, r.Active, r.Closed)
 			}
 		})
+	}
+}
+
+// With no Run that waits for a report, there is no read: this
+// ClickHouseLogs has no connection to read from.
+func TestAddWaitingReportsReadsNothingWhenNoRunWaits(t *testing.T) {
+	runs := []RunSummary{
+		{ID: "r1", State: "running"},
+		{ID: "r2", State: "waiting_on_person", Reason: "interrupted"},
+		{ID: "r3", State: "waiting_on_person", Reason: "needs a person", Closed: true},
+	}
+	if err := (&ClickHouseLogs{}).AddWaitingReports(context.Background(), 7, runs, time.Now()); err != nil {
+		t.Fatal(err)
 	}
 }

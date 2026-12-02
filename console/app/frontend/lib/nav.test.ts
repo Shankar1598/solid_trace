@@ -28,6 +28,11 @@ describe('the sidebar entry of a page', () => {
     expect(navSection('/acme/projects/shop/logs?q=/monitors')).toBe('logs')
   })
 
+  it('is Fleet for the Fleet page', () => {
+    expect(navSection('/acme/fleet')).toBe('fleet')
+    expect(orgSwitchUrl('/acme/fleet', 'meta')).toBe('/meta/fleet')
+  })
+
   it('is Agent sessions for the list, and not for the settings page of Agent sessions', () => {
     expect(navSection('/acme/agent_sessions')).toBe('agent_sessions')
     expect(navSection('/acme/agent_sessions?range=30d&run=none')).toBe('agent_sessions')
@@ -145,8 +150,9 @@ describe('the sidebar entries', () => {
     expect(sidebarItems('acme', true).find(e => e.label === 'Runs')).toEqual({ section: 'runs', label: 'Runs', href: '/acme/runs' })
   })
 
-  it('group Agent sessions, Review records and Evidence files under Coding agents, and nowhere else', () => {
+  it('group Fleet, Agent sessions, Review records and Evidence files under Coding agents, and nowhere else', () => {
     expect(codingAgents().children).toEqual([
+      { section: 'fleet', label: 'Fleet', href: '/acme/fleet' },
       { section: 'agent_sessions', label: 'Agent sessions', href: '/acme/agent_sessions' },
       { section: 'review_records', label: 'Review records', href: '/acme/review_records' },
       { section: 'evidence', label: 'Evidence files', href: '/acme/evidence' },
@@ -159,14 +165,15 @@ describe('the sidebar entries', () => {
   it('have no Factory memory entry with the Factory off, and have it after Evidence files with the Factory on', () => {
     expect(codingAgents().children.map(c => c.label)).not.toContain('Factory memory')
     const on = sidebarItems('acme', true).find((e): e is SidebarGroup => 'children' in e)!
-    expect(on.children.map(c => c.label)).toEqual(['Agent sessions', 'Review records', 'Evidence files', 'Factory memory'])
-    expect(on.children[3]).toEqual({ section: 'factory_memory', label: 'Factory memory', href: '/acme/factory_memory' })
+    expect(on.children.map(c => c.label)).toEqual(['Fleet', 'Agent sessions', 'Review records', 'Evidence files', 'Factory memory'])
+    expect(on.children[4]).toEqual({ section: 'factory_memory', label: 'Factory memory', href: '/acme/factory_memory' })
     expect(labels(true)).not.toContain('Factory memory')
   })
 
   it('light the group\'s child of each of its pages', () => {
     const children = codingAgents().children
     const lit = (url: string) => children.filter(c => c.section === navSection(url)).map(c => c.label)
+    expect(lit('/acme/fleet')).toEqual(['Fleet'])
     expect(lit('/acme/agent_sessions?range=30d')).toEqual(['Agent sessions'])
     expect(lit('/acme/agent_sessions/abc')).toEqual(['Agent sessions'])
     expect(lit('/acme/review_records')).toEqual(['Review records'])

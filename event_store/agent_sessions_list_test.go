@@ -21,29 +21,36 @@ const (
 )
 
 type listedAgentSession struct {
-	ID              string   `json:"id"`
-	First           string   `json:"first"`
-	Last            string   `json:"last"`
-	UserID          int64    `json:"user_id"`
-	Harness         string   `json:"harness"`
-	Repository      string   `json:"repository"`
-	Folder          string   `json:"folder"`
-	RunID           string   `json:"run_id"`
-	Project         string   `json:"project"`
-	ParentSessionID string   `json:"parent_session_id"`
-	Model           string   `json:"model"`
-	Effort          string   `json:"effort"`
-	Title           string   `json:"title"`
-	Input           uint64   `json:"input_tokens"`
-	Output          uint64   `json:"output_tokens"`
-	CacheRead       uint64   `json:"cache_read_tokens"`
-	CacheWrite      uint64   `json:"cache_write_tokens"`
-	CostUSD         *float64 `json:"cost_usd"`
-	PersonMessages  uint64   `json:"person_messages"`
-	Turns           uint64   `json:"turns"`
-	ToolCalls       uint64   `json:"tool_calls"`
-	Subagents       int      `json:"subagents"`
-	Flags           []string `json:"flags"`
+	ID              string `json:"id"`
+	First           string `json:"first"`
+	Last            string `json:"last"`
+	UserID          int64  `json:"user_id"`
+	Harness         string `json:"harness"`
+	Repository      string `json:"repository"`
+	Folder          string `json:"folder"`
+	RunID           string `json:"run_id"`
+	Project         string `json:"project"`
+	ParentSessionID string `json:"parent_session_id"`
+	Model           string `json:"model"`
+	Effort          string `json:"effort"`
+	Title           string `json:"title"`
+	CurrentStep     *struct {
+		PersonMessage string `json:"person_message"`
+		ToolCall      struct {
+			Name string `json:"name"`
+		} `json:"tool_call"`
+		LastLineKind string `json:"last_line_kind"`
+	} `json:"current_step"`
+	Input          uint64   `json:"input_tokens"`
+	Output         uint64   `json:"output_tokens"`
+	CacheRead      uint64   `json:"cache_read_tokens"`
+	CacheWrite     uint64   `json:"cache_write_tokens"`
+	CostUSD        *float64 `json:"cost_usd"`
+	PersonMessages uint64   `json:"person_messages"`
+	Turns          uint64   `json:"turns"`
+	ToolCalls      uint64   `json:"tool_calls"`
+	Subagents      int      `json:"subagents"`
+	Flags          []string `json:"flags"`
 }
 
 type agentSessionsAnswer struct {
@@ -160,6 +167,9 @@ func TestTheAgentSessionsListGivesTheAgentSessionsOfTheRangeLatestFirstWithTheir
 		cart.PersonMessages != 1 || cart.ToolCalls != 1 || cart.CostUSD == nil || math.Abs(*cart.CostUSD-0.00174) > 1e-12 {
 		t.Errorf("Unexpected row of the cart Agent session %+v", cart)
 	}
+	if s := cart.CurrentStep; s == nil || s.PersonMessage != "Add a cart page" || s.ToolCall.Name != "Read" || s.LastLineKind != "user/tool_result" {
+		t.Errorf("Unexpected current step of the cart Agent session %+v", s)
+	}
 	run := answer.AgentSessions[0]
 	if run.RunID != "run_42" || run.Project != "shop" || run.CostUSD != nil || run.Flags == nil {
 		t.Errorf("Expected the Run's row with no cost and a list of flags, got %+v", run)
@@ -262,6 +272,42 @@ func TestTheAgentSessionsFiltersSelectThePersonTheRepositoryTheProjectAndTheRun(
 	})
 }
 
+func TestAlsoRunsAddsTheAgentSessionsOfRunsWithAnyActivityTime(t *testing.T) {
+	env := setupTestEnv(t)
+	defer env.Cleanup()
+	f := newAgentSessionsFixture(t, env)
+	const idleSession, otherSession = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", "1b2c3d4e-5f6a-4b7c-9d8e-0f1a2b3c4d5e"
+	runSecret, _ := f.rows.apiToken(apiTokenRow{user: f.user, organization: f.organization, scopes: []string{"sessions:write"},
+		sessionIDs: []string{idleSession, otherSession}})
+	env.Clock.Set(time.Date(2026, 9, 10, 12, 0, 0, 0, time.UTC))
+	for session, run := range map[string]string{idleSession: "run_idle", otherSession: "run_other"} {
+		expectStatus(t, uploadUnit(t, env, runSecret, session, unitUpload{path: "session.jsonl", runID: run, project: "shop", body: jsonl(
+			personAt("i1", "2026-09-10T10:00:00Z", "Wait for a person"),
+		)}), 200)
+	}
+	env.ProcessAgentFiles(t)
+
+	for _, c := range []struct {
+		name    string
+		filters map[string]any
+		want    []string
+	}{
+		{"no Run", map[string]any{}, []string{runSession, apiSession, laptopSession}},
+		{"a Run with old activity, and not another one", map[string]any{"also_runs": []string{"run_idle"}},
+			[]string{runSession, apiSession, laptopSession, idleSession}},
+		{"a Run with activity in the range, one time", map[string]any{"also_runs": []string{"run_42", "run_idle"}},
+			[]string{runSession, apiSession, laptopSession, idleSession}},
+		{"a filter selects from these too", map[string]any{"also_runs": []string{"run_idle"}, "project": "blog"}, []string{}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			answer := listAgentSessions(t, env, f.project, withFilters(c.filters))
+			if got := listedIDs(answer); !slices.Equal(got, c.want) || answer.Totals.AgentSessions != len(c.want) {
+				t.Errorf("Expected %v and their totals, got %v %+v", c.want, got, answer.Totals)
+			}
+		})
+	}
+}
+
 // wideSession is an Agent session that starts before the others of the
 // fixture and has the latest activity, with the most tokens and a model
 // with no price, so no cost.
@@ -353,7 +399,9 @@ func TestTheAgentSessionsListOfAMonthOfTenEngineersAnswersInLessThanTwoSeconds(t
 			if(n % 3 = 0, 12, 0) AS person_messages, if(n % 3 = 0, 10, 0) AS turns, 150 AS tool_calls,
 			1 AS has_start, 0 AS flags,
 			if(n % 3 = 0, tuple(toUInt8(1), toUInt64(800000), concat('Session ', toString(s))), tuple(toUInt8(0), toUInt64(0), '')) AS title,
-			tuple(toUInt64(900000), 'high') AS last_reply_effort
+			tuple(toUInt64(900000), 'high') AS last_reply_effort,
+			tuple(toUInt64(800000), repeat('p', 200)) AS last_person_message, tuple(toUInt64(900000), repeat('a', 200)) AS last_agent_text,
+			tuple(toUInt64(900000), 'Bash', repeat('d', 200)) AS last_tool_call, tuple(toUInt64(900000), 'assistant/tool_use') AS last_line_kind
 		FROM (SELECT number AS n, intDiv(number, 3) AS s,
 			toDateTime64(?, 6, 'UTC') + toIntervalSecond(intDiv(intDiv(number, 3) * 2592000, ?)) AS at
 			FROM numbers(?))`, projectID, engineers, start, sessions, sessions*3)
@@ -387,11 +435,16 @@ func TestTheAgentSessionsListOfAMonthOfTenEngineersAnswersInLessThanTwoSeconds(t
 func TestTheAgentSessionsListRefusesABadRequest(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
+	tooManyRuns := make([]string, 501)
+	for i := range tooManyRuns {
+		tooManyRuns[i] = fmt.Sprintf("run_%d", i)
+	}
 
 	for _, body := range []map[string]any{
 		{},
 		{"from": "2026-10-04T00:00:00Z", "to": "2026-10-01T00:00:00Z"},
 		withFilters(map[string]any{"run": "maybe"}),
+		withFilters(map[string]any{"also_runs": tooManyRuns}),
 		withFilters(map[string]any{"limit": -1}),
 		withFilters(map[string]any{"limit": 501}),
 		withFilters(map[string]any{"sort": "title"}),

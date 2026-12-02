@@ -125,9 +125,12 @@ func TestTheAgentSessionsListTakesASortAndADirection(t *testing.T) {
 // none for an id with no upload. A bad id or too many ids get 400 with no
 // read.
 func TestTheAgentSessionsByIDAreTheRowsOfTheIDsThatTheProjectHas(t *testing.T) {
-	stored, missing := uuid.New(), uuid.New()
+	stored, described, noStep, missing := uuid.New(), uuid.New(), uuid.New(), uuid.New()
 	reader := &fakeAgentSessionReader{totals: []storage.AgentSessionTotals{
-		{SessionID: stored, Title: "Group Evidence by session", UserID: 4, Repository: "github.com/acme/shop", Folder: "/work/shop"},
+		{SessionID: stored, Title: "Group Evidence by session", UserID: 4, Repository: "github.com/acme/shop", Folder: "/work/shop",
+			CurrentStep: storage.CurrentStep{AgentText: "I group the files.", ToolName: "Read", LastLineKind: "assistant/tool_use"}},
+		{SessionID: described, CurrentStep: storage.CurrentStep{ToolName: "Bash", ToolDescription: "Run the tests"}},
+		{SessionID: noStep},
 	}}
 	app := fiber.New()
 	handler.RegisterAgentQueryRoutes(app, handler.NewAgentSessionsHandler(reader))
@@ -142,15 +145,20 @@ func TestTheAgentSessionsByIDAreTheRowsOfTheIDsThatTheProjectHas(t *testing.T) {
 		return resp.StatusCode, string(answer)
 	}
 
-	status, body := post(`{"session_ids":["` + stored.String() + `","` + missing.String() + `"]}`)
+	status, body := post(`{"session_ids":["` + stored.String() + `","` + described.String() + `","` + noStep.String() + `","` + missing.String() + `"]}`)
 	if status != 200 {
 		t.Fatalf("Expected 200, got %d: %s", status, body)
 	}
 	for _, part := range []string{`"id":"` + stored.String() + `"`, `"title":"Group Evidence by session"`, `"user_id":4`,
-		`"repository":"github.com/acme/shop"`, `"folder":"/work/shop"`} {
+		`"repository":"github.com/acme/shop"`, `"folder":"/work/shop"`,
+		`"current_step":{"agent_text":"I group the files.","tool_call":{"name":"Read"},"last_line_kind":"assistant/tool_use"}`,
+		`"current_step":{"tool_call":{"name":"Bash","description":"Run the tests"}}`, `"id":"` + noStep.String() + `"`} {
 		if !strings.Contains(body, part) {
 			t.Fatalf("Expected %s in the answer, got %s", part, body)
 		}
+	}
+	if n := strings.Count(body, `"current_step"`); n != 2 {
+		t.Fatalf("Expected no current_step in the row with an empty one, got %d in %s", n, body)
 	}
 	if strings.Contains(body, missing.String()) {
 		t.Fatalf("Expected no row for the id with no upload, got %s", body)
@@ -171,8 +179,8 @@ func TestTheAgentSessionsByIDAreTheRowsOfTheIDsThatTheProjectHas(t *testing.T) {
 			t.Fatalf("Expected 400 with %q, got %d: %s", errorText, status, answer)
 		}
 	}
-	if len(reader.asked) != 1 || !slices.Equal(reader.asked[0], []uuid.UUID{stored, missing}) {
-		t.Fatalf("Expected one read of the two ids, got %v", reader.asked)
+	if len(reader.asked) != 1 || !slices.Equal(reader.asked[0], []uuid.UUID{stored, described, noStep, missing}) {
+		t.Fatalf("Expected one read of the four ids, got %v", reader.asked)
 	}
 }
 

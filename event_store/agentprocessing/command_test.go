@@ -33,7 +33,7 @@ var shellLines = []struct {
 func TestTheOutputOfASlashCommandIsNotFromAPerson(t *testing.T) {
 	for _, c := range append(compactLines, shellLines...) {
 		t.Run(c.name, func(t *testing.T) {
-			object, _ := lineObject([]byte(c.line), map[string]string{}, false)
+			object, _ := lineObject([]byte(c.line), &openCalls{}, false)
 			var role string
 			_ = json.Unmarshal(object["agent.role"], &role)
 			if role != c.role {

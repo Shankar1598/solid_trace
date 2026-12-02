@@ -56,6 +56,7 @@ var clickHouseMigrations = []clickHouseMigration{
 	agentSessionEffortMigration,
 	filteredIngestCountsMigration,
 	reviewRecordsMigration,
+	agentSessionCurrentStepMigration,
 }
 
 // clickHousePingTimeout bounds a health check of ClickHouse.
