@@ -16,7 +16,7 @@ class McpAgentSessionToolsTest < ActiveSupport::TestCase
   STEP = { "person_message" => "Add a cart page", "tool_call" => { "name" => "Bash", "description" => "Run the tests" },
            "last_line_kind" => "assistant/tool_use" }.freeze
   TASK_LIST = { "queued" => 0, "in_progress" => 1, "done" => 0, "dropped" => 0,
-                "current" => [ { "id" => "t1", "title" => "Read <b>the parser</b>", "started_at" => "2026-10-02T11:00:00Z" } ],
+                "current" => [ { "title" => "Read <b>the parser</b>", "started_at" => "2026-10-02T11:00:00Z" } ],
                 "last_done" => [], "changed_at" => "2026-10-02T11:00:00Z" }.freeze
   TASK = { "id" => "t1", "title" => "Read <b>the parser</b>", "state" => "in_progress", "added_at" => "2026-10-02T11:00:00Z",
            "started_at" => "2026-10-02T11:00:00Z" }.freeze
@@ -218,6 +218,15 @@ class McpAgentSessionToolsTest < ActiveSupport::TestCase
     assert_not got.json["agent_session"].key?("task_list_version")
     assert_equal({ "changed_at" => "2026-10-02T11:00:00Z", "tasks" => [ TASK ] }, got.json["tasks"])
     assert_not got.json.key?("tasks_error")
+  end
+
+  test "get_agent_session gives the whole list on the page with no cursor only" do
+    stub_session(task_list: TASK_LIST, task_list_version: 3)
+
+    got = call_tool(:get_agent_session, user: @member, agent_session: CART, cursor: "c2")
+
+    assert_equal TASK_LIST, got.json.dig("agent_session", "task_list")
+    assert_not got.json.key?("tasks")
   end
 
   test "get_agent_session keeps the summary and says why when the whole list cannot be read" do

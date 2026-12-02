@@ -292,8 +292,8 @@ func TestTheAgentTasksOfAnAgentSessionAreOfTheHighestVersionOfItsFile(t *testing
 		one = `{"version":1,"next":2,"tasks":[{"id":"t1","title":"Read the parser","state":"in_progress","added_at":"2026-10-02T11:00:00Z","started_at":"2026-10-02T11:00:00Z"}]}` + "\n"
 		two = `{"version":1,"next":2,"tasks":[{"id":"t1","title":"Read <the> parser","state":"done","added_at":"2026-10-02T11:00:00Z","started_at":"2026-10-02T11:00:00Z","ended_at":"2026-10-02T11:04:00Z"}]}` + "\n"
 
-		summaryOfOne = `{"queued":0,"in_progress":1,"done":0,"dropped":0,"current":[{"id":"t1","title":"Read the parser","started_at":"2026-10-02T11:00:00Z"}],"last_done":[],"changed_at":"2026-10-02T11:00:00Z"}`
-		summaryOfTwo = `{"queued":0,"in_progress":0,"done":1,"dropped":0,"current":[],"last_done":[{"id":"t1","title":"Read \u003cthe\u003e parser","ended_at":"2026-10-02T11:04:00Z"}],"changed_at":"2026-10-02T11:04:00Z"}`
+		summaryOfOne = `{"queued":0,"in_progress":1,"done":0,"dropped":0,"current":[{"title":"Read the parser","started_at":"2026-10-02T11:00:00Z"}],"last_done":[],"changed_at":"2026-10-02T11:00:00Z"}`
+		summaryOfTwo = `{"queued":0,"in_progress":0,"done":1,"dropped":0,"current":[],"last_done":["Read \u003cthe\u003e parser"],"changed_at":"2026-10-02T11:04:00Z"}`
 	)
 	expect := func(when, summary string, version uint32) {
 		t.Helper()

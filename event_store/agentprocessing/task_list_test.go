@@ -47,8 +47,8 @@ func task(id, title, state, started, ended string) string {
 var taskListOfTwo = taskListBody(task("t1", "Read the parser", "done", "01", "02"), task("t2", "Write the tests", "in_progress", "03", ""))
 
 const taskListOfTwoSummary = `{"queued":0,"in_progress":1,"done":1,"dropped":0,` +
-	`"current":[{"id":"t2","title":"Write the tests","started_at":"2026-11-20T10:03:00.25Z"}],` +
-	`"last_done":[{"id":"t1","title":"Read the parser","ended_at":"2026-11-20T10:02:00.25Z"}],"changed_at":"2026-11-20T10:03:00.25Z"}`
+	`"current":[{"title":"Write the tests","started_at":"2026-11-20T10:03:00.25Z"}],` +
+	`"last_done":["Read the parser"],"changed_at":"2026-11-20T10:03:00.25Z"}`
 
 func TestATasksFileOfTheAgentSessionGivesItsSummaryInItsOwnRow(t *testing.T) {
 	transcript := unitOf("session.jsonl", 0, person("Fix the cart"))
@@ -78,21 +78,15 @@ func TestTheSummaryOfAgentTasksHasTheLastThreeInProgressAndDone(t *testing.T) {
 	if err := json.Unmarshal([]byte(taskLists(recordFile(taskListPath, 1, body))[taskListPath+" 1"]), &got); err != nil {
 		t.Fatal(err)
 	}
-	var current, done []string
+	var current []string
 	for _, c := range got.Current {
-		current = append(current, c.ID)
+		current = append(current, c.Title)
 	}
-	for _, d := range got.LastDone {
-		done = append(done, d.ID)
-	}
-	if !reflect.DeepEqual(current, []string{"t2", "t4", "t3"}) || !reflect.DeepEqual(done, []string{"t6", "t8", "t7"}) {
-		t.Errorf("Expected the last three of each, the last first, got %v and %v", current, done)
+	if !reflect.DeepEqual(current, []string{"two", "four", "three"}) || !reflect.DeepEqual(got.LastDone, []string{"six", long[:199] + "…", "seven"}) {
+		t.Errorf("Expected the last three of each, the last first, with each title cut to 200 characters, got %v and %v", current, got.LastDone)
 	}
 	if got.Queued != 1 || got.InProgress != 4 || got.Done != 4 || got.Dropped != 1 {
 		t.Errorf("Expected the counts of all the Agent tasks, got %+v", got)
-	}
-	if got.LastDone[1].Title != long[:199]+"…" {
-		t.Errorf("Expected the title cut to 200 characters, got %q", got.LastDone[1].Title)
 	}
 	if got.ChangedAt.Format("15:04:05.00") != "10:55:00.25" {
 		t.Errorf("Expected the time of the dropped Agent task, the greatest, got %s", got.ChangedAt)

@@ -24,42 +24,37 @@ const taskListTasks = 3
 
 // taskListJSON is the part of tasks.json that its summary reads.
 type taskListJSON struct {
-	Version int `json:"version"`
-	Tasks   []struct {
-		ID        string    `json:"id"`
-		Title     string    `json:"title"`
-		State     string    `json:"state"`
-		AddedAt   time.Time `json:"added_at"`
-		StartedAt time.Time `json:"started_at"`
-		EndedAt   time.Time `json:"ended_at"`
-	} `json:"tasks"`
+	Version int        `json:"version"`
+	Tasks   []taskJSON `json:"tasks"`
+}
+
+type taskJSON struct {
+	Title     string    `json:"title"`
+	State     string    `json:"state"`
+	AddedAt   time.Time `json:"added_at"`
+	StartedAt time.Time `json:"started_at"`
+	EndedAt   time.Time `json:"ended_at"`
 }
 
 // taskListSummary is the task_list of agent_sessions, and of the Agent
 // session's row in the Query API. The counts are of each state. Current are
 // the Agent tasks in progress, the last started first, and LastDone the
-// done ones, the last ended first: at most taskListTasks of each.
+// titles of the done ones, the last ended first: at most taskListTasks of
+// each. A list of Agent sessions has one in each row, so it is short.
 type taskListSummary struct {
 	Queued     int           `json:"queued"`
 	InProgress int           `json:"in_progress"`
 	Done       int           `json:"done"`
 	Dropped    int           `json:"dropped"`
 	Current    []currentTask `json:"current"`
-	LastDone   []doneTask    `json:"last_done"`
+	LastDone   []string      `json:"last_done"`
 	// ChangedAt is the greatest time of the list.
 	ChangedAt time.Time `json:"changed_at"`
 }
 
 type currentTask struct {
-	ID        string    `json:"id"`
 	Title     string    `json:"title"`
 	StartedAt time.Time `json:"started_at"`
-}
-
-type doneTask struct {
-	ID      string    `json:"id"`
-	Title   string    `json:"title"`
-	EndedAt time.Time `json:"ended_at"`
 }
 
 // taskListOfFile is the summary, as JSON, of unit when it is a whole file
@@ -75,17 +70,18 @@ func taskListOfFile(unit storage.AgentFileUnit) string {
 	if json.Unmarshal(unit.Bytes, &list) != nil || list.Version != taskListVersion || len(list.Tasks) == 0 {
 		return ""
 	}
-	summary := taskListSummary{Current: []currentTask{}, LastDone: []doneTask{}}
+	slices.SortStableFunc(list.Tasks, func(a, b taskJSON) int { return b.EndedAt.Compare(a.EndedAt) })
+	summary := taskListSummary{Current: []currentTask{}, LastDone: []string{}}
 	for _, t := range list.Tasks {
 		switch t.State {
 		case "queued":
 			summary.Queued++
 		case "in_progress":
 			summary.InProgress++
-			summary.Current = append(summary.Current, currentTask{t.ID, oneLine(t.Title, maxStepRunes), t.StartedAt})
+			summary.Current = append(summary.Current, currentTask{oneLine(t.Title, maxStepRunes), t.StartedAt})
 		case "done":
 			summary.Done++
-			summary.LastDone = append(summary.LastDone, doneTask{t.ID, oneLine(t.Title, maxStepRunes), t.EndedAt})
+			summary.LastDone = append(summary.LastDone, oneLine(t.Title, maxStepRunes))
 		case "dropped":
 			summary.Dropped++
 		}
@@ -96,7 +92,6 @@ func taskListOfFile(unit storage.AgentFileUnit) string {
 		}
 	}
 	slices.SortStableFunc(summary.Current, func(a, b currentTask) int { return b.StartedAt.Compare(a.StartedAt) })
-	slices.SortStableFunc(summary.LastDone, func(a, b doneTask) int { return b.EndedAt.Compare(a.EndedAt) })
 	summary.Current = summary.Current[:min(len(summary.Current), taskListTasks)]
 	summary.LastDone = summary.LastDone[:min(len(summary.LastDone), taskListTasks)]
 	body, err := json.Marshal(summary)
