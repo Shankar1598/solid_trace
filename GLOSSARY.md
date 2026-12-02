@@ -389,7 +389,7 @@ What a **Run** that an **Issue** or a **Monitor** started found: the cause of th
 _Avoid_: root cause analysis, RCA, diagnosis
 
 **Take-over**:
-A person's move from steering a **Run** by messages to working in its **Agent session** at a terminal. It continues the same Agent session in a new **Execution**.
+A person's move from steering a **Run** by messages to working in its **Agent session** at a terminal. It continues the same Agent session in a new **Execution**. A person can also start a Run in a take-over: then no headless Execution runs first, and the Agent session starts at the terminal with the Run's prompt.
 _Avoid_: attach, hijack
 
 **Schedule**:
