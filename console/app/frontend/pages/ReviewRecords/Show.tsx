@@ -12,6 +12,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { agentSessionPath } from '@/lib/agentSessions'
 import { evidenceFileOfLink, isPlainClick, type EvidenceFile } from '@/lib/evidenceFiles'
 import {
+  afterReviewLine,
   decisionsOf,
   eventWords,
   foundByText,
@@ -22,6 +23,8 @@ import {
   recordPath,
   reviewersText,
   runHasNoData,
+  shortHash,
+  type AfterReview,
   type RecordFinding,
   type PrState,
   type RecordReview,
@@ -111,6 +114,7 @@ function Header({ row, prState }: { row: ReviewRecordRow; prState: PrState | nul
       <span data-fact="pr-state">
         {stateLine ?? <span className="text-muted-foreground">Not known</span>}
         {prState.error && <span className="block text-xs text-destructive" data-fact="pr-state-error">{prState.error}</span>}
+        <AfterReviewFact afterReview={prState.after_review} />
       </span>
     )] as [string, ReactNode]] : []),
     ['Stored', <time dateTime={row.stored_at}>{format(new Date(row.stored_at), 'MMM d, yyyy HH:mm')}</time>],
@@ -129,6 +133,28 @@ function Header({ row, prState }: { row: ReviewRecordRow; prState: PrState | nul
         ))}
       </CardContent>
     </Card>
+  )
+}
+
+/** The PR's commits that no review saw, under its state: each with its short hash, its time and its subject. */
+function AfterReviewFact({ afterReview }: { afterReview: AfterReview | null }) {
+  const line = afterReviewLine(afterReview)
+  if (!afterReview || !line) return null
+  return (
+    <span className="mt-1 block" data-fact="pr-after-review">
+      After the last review: {line}
+      {afterReview.commits.length > 0 && (
+        <ul className="mt-1 space-y-0.5 text-xs" data-fact="pr-after-review-commits">
+          {afterReview.commits.map(commit => (
+            <li key={commit.hash} className="break-words">
+              <span className="font-mono">{shortHash(commit.hash)}</span>
+              {' '}<time dateTime={commit.at} className="text-muted-foreground">{format(new Date(commit.at), 'MMM d, yyyy HH:mm')}</time>
+              {' '}{commit.subject}
+            </li>
+          ))}
+        </ul>
+      )}
+    </span>
   )
 }
 

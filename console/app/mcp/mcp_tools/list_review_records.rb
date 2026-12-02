@@ -20,8 +20,12 @@ module McpTools
       pr_state, and a link to its page. pr_state is the PR's state on its forge (Bitbucket Cloud or GitHub), as Console
       read it at most 10 minutes ago: state (open, merged or closed; null before the first good read), base (the target
       branch), merge_commit (the full hash, of a merged PR only), closed_at (the time of the merge or the close),
-      checked_at (the last good read) and error (the last failed read, null after a good read); pr_state is null when
-      Console keeps no state of the PR. more is true when the limit left some PRs out. get_review_record reads one
+      checked_at (the last good read), error (the last failed read, null after a good read) and after_review (null
+      before the first read). after_review gives the PR's commits that no review saw: status known with commits (each
+      with hash, at and subject, oldest first) after reviewed_head, the head of the record's last review, with no merge
+      commit; head_not_in_pr when the PR no longer has reviewed_head (a rebase or a force-push after the review), with
+      no commits; or no_reviewed_head when the record has no head (a CLI before v0.27.2), with no commits. pr_state is
+      null when Console keeps no state of the PR. more is true when the limit left some PRs out. get_review_record reads one
       record, with its findings in pages.
     TEXT
     read_only!

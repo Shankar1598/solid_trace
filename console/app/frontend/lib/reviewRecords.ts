@@ -39,16 +39,62 @@ export type PrState = {
   /** The time of the last good read. */
   checked_at: string | null
   error: string | null
+  /** The PR's commits that no review saw, null before the first read. */
+  after_review: AfterReview | null
 }
+
+/**
+ * The PR's commits after the head of its last review, oldest first, with no
+ * merge commit. head_not_in_pr: a rebase or a force-push after the review.
+ * no_reviewed_head: a record from a CLI before v0.27.2. Only known has
+ * commits.
+ */
+export type AfterReview =
+  | { status: 'known'; reviewed_head: string; commits: AfterReviewCommit[] }
+  | { status: 'head_not_in_pr'; reviewed_head: string; commits: [] }
+  | { status: 'no_reviewed_head'; reviewed_head: null; commits: [] }
+
+export type AfterReviewCommit = { hash: string; at: string; subject: string }
 
 /** A row of the list: the newest record of a PR, how many records of it are older, and the PR's state (null when none is kept). */
 export type ListedReviewRecord = ReviewRecordRow & { earlier: number; pr_state: PrState | null }
 
 const PR_STATE_LABELS = { open: 'Open', merged: 'Merged', closed: 'Closed' } as const
 
-/** The State column of the list: Open, Merged or Closed, or "" when no state is known. */
+/**
+ * The State column of the list: Open, Merged or Closed, with " · N after
+ * review" when N commits came after the last review, or "" when no state
+ * is known.
+ */
 export function prStateLabel(prState: PrState | null | undefined): string {
-  return prState?.state ? PR_STATE_LABELS[prState.state] : ''
+  if (!prState?.state) return ''
+  const after = prState.after_review?.status === 'known' ? prState.after_review.commits.length : 0
+  return PR_STATE_LABELS[prState.state] + (after > 0 ? ` · ${after} after review` : '')
+}
+
+/** The short form of a hash on the pages. */
+export function shortHash(hash: string): string {
+  return hash.slice(0, 12)
+}
+
+/**
+ * The words after "After the last review:" on the record page. null before
+ * the first read.
+ */
+export function afterReviewLine(afterReview: AfterReview | null | undefined): string | null {
+  switch (afterReview?.status) {
+    case 'known': {
+      const n = afterReview.commits.length
+      if (n === 0) return 'no new commits'
+      return `${n} ${n === 1 ? 'commit' : 'commits'} that no review saw`
+    }
+    case 'head_not_in_pr':
+      return `the PR no longer has the reviewed head ${shortHash(afterReview.reviewed_head)}: a rebase or a force-push after the review`
+    case 'no_reviewed_head':
+      return 'not known: the Review record has no reviewed head'
+    default:
+      return null
+  }
 }
 
 /**
@@ -63,7 +109,7 @@ export function prStateLine(prState: PrState | null | undefined, time: (iso: str
         'Merged',
         prState.base && `into ${prState.base}`,
         prState.closed_at && `at ${time(prState.closed_at)}`,
-        prState.merge_commit && `as ${prState.merge_commit.slice(0, 12)}`,
+        prState.merge_commit && `as ${shortHash(prState.merge_commit)}`,
       ].filter(Boolean).join(' ')
     case 'closed':
       return prState.closed_at ? `Closed at ${time(prState.closed_at)}` : 'Closed'

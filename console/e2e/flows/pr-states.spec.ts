@@ -7,8 +7,9 @@ import { ADMIN, ORG } from '../support/data'
 import { watchErrors } from '../support/screens'
 
 // The PR states: the State column of the Review records list, the State
-// line of the Review record page, and the forge tokens on Settings → Agent
-// sessions. The flow uploads three Agent sessions with a Review record each,
+// line of the Review record page with the commits after the last review,
+// and the forge tokens on Settings → Agent sessions. The flow uploads five
+// Agent sessions with a Review record each,
 // as the capture does, and puts in the PR states that PullRequestStatesJob
 // keeps. The PRs are on a host that no forge adapter knows, so no run of the
 // job calls a forge.
@@ -22,6 +23,9 @@ const PR = (n: number) => `https://github.example/flowteam/pr-states-${RUN}/pull
 const MERGED_PR = PR(1)
 const OPEN_PR = PR(2)
 const NO_STATE_PR = PR(3)
+const NO_HEAD_PR = PR(4)
+const NO_NEW_COMMITS_PR = PR(5)
+const REVIEWED = 'b'.repeat(40)
 const MERGE = '0123456789abcdef0123456789abcdef01234567'
 const ERROR = 'read PR 2: GitHub answered 404 (the PR is not there, or the token cannot read its repository)'
 const consoleDir = resolve(__dirname, '../..')
@@ -31,7 +35,7 @@ const rails = (code: string) => execFileSync('mise', ['exec', '--', 'bin/rails',
 }).toString().trim()
 
 const usage = { input: 10, output: 20, cacheRead: 0, cacheWrite: 0 }
-const sessions = [MERGED_PR, OPEN_PR, NO_STATE_PR].map(pr => ({ pr, session: shortSession('/work/shop', `Open the PR ${pr}`, usage) }))
+const sessions = [MERGED_PR, OPEN_PR, NO_STATE_PR, NO_HEAD_PR, NO_NEW_COMMITS_PR].map(pr => ({ pr, session: shortSession('/work/shop', `Open the PR ${pr}`, usage) }))
 let token = ''
 
 const findProject = `Organization.find_by!(slug: ${JSON.stringify(ORG)}).agent_project`
@@ -48,10 +52,21 @@ test.beforeAll(() => {
     end
     raise result.errors.inspect unless result.done?
     project = result.project
+    reviewed = ${JSON.stringify(REVIEWED)}
     project.pull_request_states.create!(url: PullRequestState.url_key(${JSON.stringify(MERGED_PR)}), state: "merged", base: "main",
-      merge_commit: ${JSON.stringify(MERGE)}, closed_at: Time.utc(2026, 11, 30, 10), checked_at: Time.current)
+      merge_commit: ${JSON.stringify(MERGE)}, closed_at: Time.utc(2026, 11, 30, 10), checked_at: Time.current,
+      after_review: { status: "known", reviewed_head: reviewed, commits: [
+        { hash: "c" * 40, at: "2026-11-30T08:00:00Z", subject: "Fix the cart total" },
+        { hash: "d" * 40, at: "2026-11-30T09:00:00Z", subject: "Fix the <b>cart</b> page" },
+      ] })
     project.pull_request_states.create!(url: PullRequestState.url_key(${JSON.stringify(OPEN_PR)}), state: "open", base: "main",
-      checked_at: Time.utc(2026, 12, 1, 9), error: ${JSON.stringify(ERROR)})
+      checked_at: Time.utc(2026, 12, 1, 9), error: ${JSON.stringify(ERROR)},
+      after_review: { status: "head_not_in_pr", reviewed_head: reviewed, commits: [] })
+    project.pull_request_states.create!(url: PullRequestState.url_key(${JSON.stringify(NO_HEAD_PR)}), state: "open", base: "main",
+      checked_at: Time.current, after_review: { status: "no_reviewed_head", reviewed_head: nil, commits: [] })
+    project.pull_request_states.create!(url: PullRequestState.url_key(${JSON.stringify(NO_NEW_COMMITS_PR)}), state: "closed",
+      closed_at: Time.utc(2026, 11, 29, 9), checked_at: Time.current,
+      after_review: { status: "known", reviewed_head: reviewed, commits: [] })
     print ApiToken.issue!(user: admin, name: ${JSON.stringify(TOKEN_NAME)}, scopes: ["sessions:write"], organization_id: org.id).last
   `)
 })
@@ -99,18 +114,35 @@ test('the Review records pages show the PR state, and an Admin saves the forge t
     await expect(row(NO_STATE_PR)).toBeVisible({ timeout: 1_000 })
   }).toPass({ timeout: 30_000 })
   await expect(page.getByRole('columnheader', { name: 'State' })).toBeVisible()
-  await expect(row(MERGED_PR).locator('[data-cell="state"]')).toHaveText('Merged')
+  // " · N after review" only when commits came after the last review.
+  await expect(row(MERGED_PR).locator('[data-cell="state"]')).toHaveText('Merged · 2 after review')
   await expect(row(OPEN_PR).locator('[data-cell="state"]')).toHaveText('Open')
   await expect(row(NO_STATE_PR).locator('[data-cell="state"]')).toHaveText('')
+  await expect(row(NO_HEAD_PR).locator('[data-cell="state"]')).toHaveText('Open')
+  await expect(row(NO_NEW_COMMITS_PR).locator('[data-cell="state"]')).toHaveText('Closed')
   await page.screenshot({ path: test.info().outputPath('list.png') })
 
-  // The record page: one State line, and the error of the last read.
+  // The record page: one State line, the error of the last read, and the commits after the last review.
+  const afterReview = page.locator('[data-fact="pr-after-review"]')
   await row(MERGED_PR).getByRole('link', { name: MERGED_PR }).click()
-  await expect(page.locator('[data-fact="pr-state"]')).toHaveText(/^Merged into main at .+ as 0123456789ab$/)
+  await expect(page.locator('[data-fact="pr-state"]')).toHaveText(/^Merged into main at .+ as 0123456789ab/)
+  await expect(afterReview).toContainText('After the last review: 2 commits that no review saw')
+  const commits = afterReview.locator('[data-fact="pr-after-review-commits"] li')
+  await expect(commits).toHaveCount(2)
+  await expect(commits.nth(0)).toHaveText(/^cccccccccccc .+ Fix the cart total$/)
+  // A subject is text, never HTML.
+  await expect(commits.nth(1)).toHaveText(/^dddddddddddd .+ Fix the <b>cart<\/b> page$/)
+  await page.screenshot({ path: test.info().outputPath('record-after-review.png') })
   await page.goto(`/${ORG}/review_records/record?${new URLSearchParams({ key: OPEN_PR })}`)
   await expect(page.locator('[data-fact="pr-state"]')).toContainText('Open (checked ')
   await expect(page.locator('[data-fact="pr-state-error"]')).toHaveText(ERROR)
+  await expect(afterReview).toHaveText('After the last review: the PR no longer has the reviewed head bbbbbbbbbbbb: a rebase or a force-push after the review')
   await page.screenshot({ path: test.info().outputPath('record.png') })
+  await page.goto(`/${ORG}/review_records/record?${new URLSearchParams({ key: NO_HEAD_PR })}`)
+  await expect(afterReview).toHaveText('After the last review: not known: the Review record has no reviewed head')
+  await page.goto(`/${ORG}/review_records/record?${new URLSearchParams({ key: NO_NEW_COMMITS_PR })}`)
+  await expect(afterReview).toHaveText('After the last review: no new commits')
+  await expect(page.locator('[data-fact="pr-after-review-commits"]')).toHaveCount(0)
   await page.goto(`/${ORG}/review_records/record?${new URLSearchParams({ key: NO_STATE_PR })}`)
   await expect(page.locator('[data-section="review-record-header"]')).toBeVisible()
   await expect(page.locator('[data-fact="pr-state"]')).toHaveCount(0)

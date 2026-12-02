@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import {
-  decisionsOf, eventWords, foundByText, givenText, missedByTheReviews, prHref, prStateLabel, prStateLine, recordPath, reviewersText, runHasNoData,
+  afterReviewLine, decisionsOf, eventWords, foundByText, givenText, missedByTheReviews, prHref, prStateLabel, prStateLine, recordPath, reviewersText, runHasNoData,
   sessionRecordPath,
 } from './reviewRecords'
 
 describe('the state of a PR', () => {
-  const none = { state: null, base: null, merge_commit: null, closed_at: null, checked_at: null, error: null }
+  const none = { state: null, base: null, merge_commit: null, closed_at: null, checked_at: null, error: null, after_review: null }
   const time = (iso: string) => `<${iso}>`
 
   it('is a label of the list, and none when no state is known', () => {
@@ -23,6 +23,31 @@ describe('the state of a PR', () => {
     expect(prStateLine({ ...none, state: 'closed', closed_at: '2026-11-29T09:00:00Z' }, time)).toBe('Closed at <2026-11-29T09:00:00Z>')
     expect(prStateLine({ ...none, state: 'open', checked_at: '2026-12-01T09:00:00Z' }, time)).toBe('Open (checked <2026-12-01T09:00:00Z>)')
     expect(prStateLine({ ...none, error: 'boom' }, time)).toBeNull()
+  })
+})
+
+describe('the commits after the last review', () => {
+  const none = { state: null, base: null, merge_commit: null, closed_at: null, checked_at: null, error: null, after_review: null }
+  const reviewed = 'b'.repeat(40)
+  const commit = (hash: string) => ({ hash, at: '2026-12-01T09:00:00Z', subject: 'Fix the list' })
+
+  it('adds the count to the State column only when commits came after the review', () => {
+    const known = (n: number) => ({ status: 'known' as const, reviewed_head: reviewed, commits: Array.from({ length: n }, (_, i) => commit(String(i).repeat(40))) })
+    expect(prStateLabel({ ...none, state: 'open', after_review: known(3) })).toBe('Open · 3 after review')
+    expect(prStateLabel({ ...none, state: 'merged', after_review: known(0) })).toBe('Merged')
+    expect(prStateLabel({ ...none, state: 'open', after_review: { status: 'head_not_in_pr', reviewed_head: reviewed, commits: [] } })).toBe('Open')
+    expect(prStateLabel({ ...none, state: 'open' })).toBe('Open')
+  })
+
+  it('is one line of the record page for each case, and none before the first read', () => {
+    expect(afterReviewLine({ status: 'known', reviewed_head: reviewed, commits: [] })).toBe('no new commits')
+    expect(afterReviewLine({ status: 'known', reviewed_head: reviewed, commits: [commit('c'.repeat(40))] })).toBe('1 commit that no review saw')
+    expect(afterReviewLine({ status: 'known', reviewed_head: reviewed, commits: [commit('c'.repeat(40)), commit('d'.repeat(40))] }))
+      .toBe('2 commits that no review saw')
+    expect(afterReviewLine({ status: 'head_not_in_pr', reviewed_head: reviewed, commits: [] }))
+      .toBe('the PR no longer has the reviewed head bbbbbbbbbbbb: a rebase or a force-push after the review')
+    expect(afterReviewLine({ status: 'no_reviewed_head', reviewed_head: null, commits: [] })).toBe('not known: the Review record has no reviewed head')
+    expect(afterReviewLine(null)).toBeNull()
   })
 })
 
