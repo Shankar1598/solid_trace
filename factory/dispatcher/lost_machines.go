@@ -35,37 +35,52 @@ func lostReason(endReason string) string {
 	return ""
 }
 
+// Why the end of an Execution possibly did not save its work
+// (executions.not_saved).
+const (
+	// notSavedFailed: the save at the end of a take-over failed.
+	notSavedFailed = "save failed"
+	// notSavedNoEndCall: the Execution ended with no end call.
+	notSavedNoEndCall = "no end call"
+)
+
 // lostMachines is what a Run's ended Executions say about its lost
 // machines and its last take-over.
 type lostMachines struct {
 	// inARow counts the lost machines in a row before now.
 	inARow int
-	// restore are the Executions whose save a new Execution restores,
-	// newest first.
-	restore []string
-	// reason and at are the newest lost machine's reason and end, or
-	// TakeOverEnded and the take-over's end. by is the person of that
-	// take-over.
-	reason, by string
-	at         time.Time
+	// restorable is true when there is a lost machine or a take-over.
+	restorable bool
+	// restore is the Restore of a new Execution. Its Reason, LostAt, By
+	// and SaveFailed are of the newest of its Executions.
+	restore dispatcherapi.Restore
 }
 
 // lostMachinesOf reads the Run's ended Executions but except, newest
-// first. A lost machine counts, and its save can be restored. A lost
+// first, until one after which the WIP ref holds no work that the Run
+// lost. A lost machine counts, and its save can be restored. A lost
 // machine that did not restart the Run (a take-over, too many lost
 // machines, or a stop) ends the count: a person continued the Run after
-// it. An Execution that did
-// not start did nothing to the work, and is passed over. A setup that
-// failed (such as a restore that could not fetch the save) changed no
-// saved work, so its Run's save can still be restored; but it ends the
-// count. A take-over that ended for another reason ends both, but its
-// save can be restored: at its end, the wrapper saved the work that the
-// person did not commit. Each other end ends both: after it, the WIP ref
-// holds no work that the Run lost.
+// it. Each other Execution that started ends the count.
+//
+// An Execution that did not start its harness or its take-over's terminal
+// changed no saved work, so it is passed over, and the save of an older
+// one can be restored. (The Dispatcher knows it from the end call with no
+// exit code. A headless Execution whose setup failed is also such a one.)
+// So is an Execution whose work can be lost: its save, if it made one, or
+// else the older save, is the last work of the Run. Such are an Execution
+// with no end call, and a take-over whose save at its end failed.
+//
+// The save of a take-over can be restored: at its end, the wrapper saved
+// the work that the person did not commit. A take-over whose terminal did
+// not start also made one when it kept the checkout of the Execution that
+// it followed. A headless Execution that worked to its end call ends the
+// walk: its work is on the Run's branch, and an older save is stale.
 func lostMachinesOf(tx *sql.Tx, runID, except string) (lostMachines, error) {
 	var l lostMachines
 	rows, err := tx.Query(`SELECT id, started_at IS NOT NULL, machine_lost, lost_restarted, end_reason,
-		COALESCE(ended_at, 0), form, taken_over_by_name FROM executions WHERE run_id = ? AND id != ? AND state = ?
+		COALESCE(ended_at, 0), form, taken_over_by_name, exit_code IS NOT NULL, not_saved
+		FROM executions WHERE run_id = ? AND id != ? AND state = ?
 		ORDER BY dispatched_at DESC, rowid DESC`, runID, except, dispatcherapi.ExecutionEnded)
 	if err != nil {
 		return l, err
@@ -73,11 +88,23 @@ func lostMachinesOf(tx *sql.Tx, runID, except string) (lostMachines, error) {
 	defer rows.Close()
 	counting := true
 	for rows.Next() {
-		var id, lost, endReason, form, by string
-		var started, restarted bool
+		var id, lost, endReason, form, by, notSaved string
+		var started, restarted, worked bool
 		var ended int64
-		if err := rows.Scan(&id, &started, &lost, &restarted, &endReason, &ended, &form, &by); err != nil {
+		if err := rows.Scan(&id, &started, &lost, &restarted, &endReason, &ended, &form, &by, &worked, &notSaved); err != nil {
 			return l, err
+		}
+		takeOver := form == dispatcherapi.FormInteractive
+		// add adds the Execution, whose save can be restored.
+		add := func(reason string) {
+			if len(l.restore.Executions) == 0 {
+				l.restore.Reason, l.restore.LostAt = reason, time.UnixMicro(ended).UTC()
+				if reason == dispatcherapi.TakeOverEnded {
+					l.restore.By, l.restore.SaveFailed = by, notSaved != ""
+				}
+			}
+			l.restore.Executions = append(l.restore.Executions, id)
+			l.restorable = l.restorable || reason != dispatcherapi.WrapperLost
 		}
 		switch {
 		case lost != "":
@@ -85,19 +112,21 @@ func lostMachinesOf(tx *sql.Tx, runID, except string) (lostMachines, error) {
 			if counting {
 				l.inARow++
 			}
-			l.restore = append(l.restore, id)
-			if l.reason == "" {
-				l.reason, l.at = lost, time.UnixMicro(ended).UTC()
-			}
+			add(lost)
+			continue
 		case !started:
-		case endReason == dispatcherapi.EndSetupFailed || strings.HasPrefix(endReason, dispatcherapi.EndSetupFailed+": "):
-			counting = false
-		case form == dispatcherapi.FormInteractive:
-			l.restore = append(l.restore, id)
-			if l.reason == "" {
-				l.reason, l.at, l.by = dispatcherapi.TakeOverEnded, time.UnixMicro(ended).UTC(), by
+			continue
+		}
+		counting = false
+		switch {
+		case takeOver:
+			add(dispatcherapi.TakeOverEnded)
+			if worked && notSaved == "" {
+				return l, rows.Err()
 			}
-			return l, rows.Err()
+		case notSaved == notSavedNoEndCall:
+			add(dispatcherapi.WrapperLost)
+		case !worked, strings.HasPrefix(endReason, dispatcherapi.EndSetupFailed):
 		default:
 			return l, rows.Err()
 		}
@@ -106,13 +135,14 @@ func lostMachinesOf(tx *sql.Tx, runID, except string) (lostMachines, error) {
 }
 
 // restoreOf is the Restore of a new Execution of the Run (nil: its last
-// machines were not lost, and its last Execution was not a take-over).
+// machines were not lost, and its last Execution that worked was not a
+// take-over).
 func restoreOf(tx *sql.Tx, runID, execution string) (*dispatcherapi.Restore, error) {
 	l, err := lostMachinesOf(tx, runID, execution)
-	if err != nil || len(l.restore) == 0 {
+	if err != nil || !l.restorable {
 		return nil, err
 	}
-	return &dispatcherapi.Restore{Reason: l.reason, LostAt: l.at, Executions: l.restore, By: l.by}, nil
+	return &l.restore, nil
 }
 
 // restart is the Run's state after the headless Execution id lost its

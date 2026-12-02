@@ -466,6 +466,11 @@ var migrations = []string{
 	// idle_limit is 1 on the hand-back command of the wrapper's idle call
 	// (dispatcherapi.Command.IdleLimit).
 	`ALTER TABLE commands ADD COLUMN idle_limit INTEGER NOT NULL DEFAULT 0;`,
+
+	// not_saved is why the end of the Execution possibly did not save its
+	// work: notSavedFailed or notSavedNoEndCall ('' is an Execution that
+	// saved it, or had none).
+	`ALTER TABLE executions ADD COLUMN not_saved TEXT NOT NULL DEFAULT '';`,
 }
 
 // store is the Dispatcher's SQLite database.

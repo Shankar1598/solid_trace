@@ -112,6 +112,11 @@ const endTries = 5
 // on this machine ("" is none).
 func (c *client) end(ctx context.Context, end dispatcherapi.ExecutionEnd) (string, error) {
 	a, err := c.callAgain(ctx, "end", end, endTries)
+	if a.status == http.StatusBadRequest && end.SaveFailed {
+		// A Dispatcher from before SaveFailed refuses a body with it.
+		end.SaveFailed = false
+		a, err = c.callAgain(ctx, "end", end, endTries)
+	}
 	if err != nil {
 		return "", err
 	}

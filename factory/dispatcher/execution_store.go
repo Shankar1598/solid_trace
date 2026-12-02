@@ -180,8 +180,8 @@ type startedRun struct {
 	form string
 	// cause is the Issue or the Monitor that started the Run, if one did.
 	cause runCause
-	// restore is set when the Run's last machines were lost: the wrapper
-	// restores their work-in-progress save.
+	// restore is set when the Run's last machines were lost, or a
+	// take-over ended: the wrapper restores their work-in-progress save.
 	restore *dispatcherapi.Restore
 }
 
@@ -458,9 +458,13 @@ func (s *store) endExecution(id string, end dispatcherapi.ExecutionEnd, at time.
 	if end.Error != "" {
 		endReason += ": " + end.Error
 	}
+	notSaved := ""
+	if end.SaveFailed {
+		notSaved = notSavedFailed
+	}
 	if _, err := tx.Exec(`UPDATE executions SET state = ?, ended_at = ?, end_reason = ?, exit_code = ?,
-		task_delivered_at = ?, background_tasks_killed = ? WHERE id = ?`, dispatcherapi.ExecutionEnded, at.UnixMicro(),
-		endReason, exit, delivered, max(end.BackgroundTasksKilled, 0), id); err != nil {
+		task_delivered_at = ?, background_tasks_killed = ?, not_saved = ? WHERE id = ?`, dispatcherapi.ExecutionEnded,
+		at.UnixMicro(), endReason, exit, delivered, max(end.BackgroundTasksKilled, 0), notSaved, id); err != nil {
 		return err
 	}
 	if lost != "" {
@@ -641,9 +645,9 @@ func (s *store) endWithNoCall(id, reason string, exitCode *int, lost string, at 
 	if exitCode != nil {
 		exit = sql.NullInt64{Int64: int64(*exitCode), Valid: true}
 	}
-	err = tx.QueryRow(`UPDATE executions SET state = ?, ended_at = ?, end_reason = ?, exit_code = ?, machine_lost = ?
-		WHERE id = ? AND state != ? RETURNING run_id, started_at IS NOT NULL`, dispatcherapi.ExecutionEnded,
-		at.UnixMicro(), reason, exit, lost, id, dispatcherapi.ExecutionEnded).Scan(&runID, &started)
+	err = tx.QueryRow(`UPDATE executions SET state = ?, ended_at = ?, end_reason = ?, exit_code = ?, machine_lost = ?,
+		not_saved = ? WHERE id = ? AND state != ? RETURNING run_id, started_at IS NOT NULL`, dispatcherapi.ExecutionEnded,
+		at.UnixMicro(), reason, exit, lost, notSavedNoEndCall, id, dispatcherapi.ExecutionEnded).Scan(&runID, &started)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}

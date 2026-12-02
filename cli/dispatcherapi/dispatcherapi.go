@@ -439,25 +439,34 @@ type Task struct {
 type Restore struct {
 	// Reason is EndPreempted, EndMachineStopped or MachineLost: why the
 	// last machine went. It is TakeOverEnded when the last Execution was
-	// a take-over that ended for another reason.
+	// a take-over that ended for another reason, and WrapperLost when its
+	// wrapper ended with no end call.
 	Reason string `json:"reason"`
 	// LostAt is when the last Execution ended.
 	LostAt time.Time `json:"lost_at"`
 	// Executions are the Executions whose save the new Execution can
-	// restore, newest first: the lost Executions after the last Execution
-	// that ended for another reason, and that Execution when it was a
-	// take-over. The wrapper restores a work-in-progress save only when
+	// restore, newest first: each one after the last Execution that
+	// worked and whose end kept its work, and that Execution when it was
+	// a take-over. The wrapper restores a work-in-progress save only when
 	// one of them made it: a save of an older Execution is not the Run's
 	// last work.
 	Executions []string `json:"executions"`
 	// By is the name of the person who took the Run over, when Reason is
 	// TakeOverEnded.
 	By string `json:"by,omitempty"`
+	// SaveFailed is true when Reason is TakeOverEnded, and the take-over
+	// made no save of its work at its end: the save failed, or the
+	// wrapper ended with no end call.
+	SaveFailed bool `json:"save_failed,omitempty"`
 }
 
 // TakeOverEnded is the Restore reason after a take-over: at its end, the
 // wrapper saved the work that the person did not commit.
 const TakeOverEnded = "take-over ended"
+
+// WrapperLost is the Restore reason after a headless Execution whose
+// wrapper ended with no end call.
+const WrapperLost = "wrapper lost"
 
 // TaskRequest is the body of the wrapper's task call: the machine that
 // the Execution runs on, the command that attaches a person to a
@@ -793,7 +802,9 @@ type ExecutionEnd struct {
 	// before the end (for each reason), or which limit passed, for
 	// EndTimeout.
 	Error string `json:"error,omitempty"`
-	// ExitCode is the harness's exit code (nil: the harness did not run).
+	// ExitCode is the harness's exit code, and -1 when it is not known
+	// (nil: the harness did not run). In the interactive form, it is the
+	// exit code of the terminal's program.
 	ExitCode        *int       `json:"exit_code,omitempty"`
 	TaskDeliveredAt *time.Time `json:"task_delivered_at,omitempty"`
 	// BackgroundTasksKilled is the count of the agent's background tasks
@@ -819,6 +830,10 @@ type ExecutionEnd struct {
 	// each memory file that the wrapper did not save, with the reason, and
 	// a download that failed.
 	Memory []string `json:"memory,omitempty"`
+	// SaveFailed is true when the save at the end of a take-over failed.
+	// A Dispatcher from before it refuses the body (the wrapper then
+	// sends the end call with no SaveFailed).
+	SaveFailed bool `json:"save_failed,omitempty"`
 }
 
 // AccountSwitched is the answer to a switch of a Run's account: the Run,

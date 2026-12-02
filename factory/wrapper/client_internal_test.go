@@ -1,7 +1,13 @@
 package wrapper
 
 import (
+	"context"
+	"encoding/json"
 	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -35,5 +41,35 @@ func TestThePRCallWaitsLongerThanTheDispatchersForgeBudget(t *testing.T) {
 	}
 	if c.prHTTP.Timeout >= 4*time.Minute {
 		t.Errorf("the pr call's limit %s is not inside the agent's 4-minute pr call", c.prHTTP.Timeout)
+	}
+}
+
+// A Dispatcher from before SaveFailed refuses an end call with it. The end
+// call then goes with no SaveFailed, so that the Execution still ends.
+func TestTheEndCallGoesWithNoSaveFailedToADispatcherThatDoesNotKnowIt(t *testing.T) {
+	var got []bool
+	dispatcher := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var end dispatcherapi.ExecutionEnd
+		if err := json.NewDecoder(r.Body).Decode(&end); err != nil {
+			t.Error(err)
+		}
+		got = append(got, end.SaveFailed)
+		if end.SaveFailed {
+			w.WriteHeader(http.StatusBadRequest)
+		}
+	}))
+	defer dispatcher.Close()
+	identity := filepath.Join(t.TempDir(), "jwt")
+	if err := os.WriteFile(identity, []byte("jwt"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c := newClient(config{dispatcherURL: dispatcher.URL, execution: "ex1", identityFile: identity})
+
+	if _, err := c.end(context.Background(), dispatcherapi.ExecutionEnd{Reason: dispatcherapi.EndHandedBack,
+		SaveFailed: true}); err != nil {
+		t.Errorf("the end call: %v", err)
+	}
+	if !slices.Equal(got, []bool{true, false}) {
+		t.Errorf("the end calls had SaveFailed %v, want true, then false", got)
 	}
 }
