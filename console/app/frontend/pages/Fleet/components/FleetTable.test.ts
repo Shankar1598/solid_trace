@@ -56,7 +56,7 @@ describe('the Fleet table', () => {
       },
     })
     const shown = page.match(new RegExp(`data-text="${name}"[^>]*>(.*?)</div>`))![1]
-    expect(shown.replace(/<\/span>/, '</span> ').replace(/<[^>]*>/g, '').replace(/&#x27;/g, "'")).toBe(`${label} ${text}`)
+    expect(shown.split(/<[^>]*>/).join(' ').replace(/\s+/g, ' ').trim().replace(/&#x27;/g, "'")).toBe(`${label} ${text}`)
   })
 
   it('names the Run of an Agent session with no link while the Factory is off', () => {
