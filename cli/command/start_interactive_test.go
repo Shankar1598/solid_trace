@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -29,6 +30,14 @@ const queuedRunURL = "https://console.example.com/acme/runs/r1"
 func startInteractive(t *testing.T, sleep func(context.Context, time.Duration) error,
 	reads ...dispatcherapi.Run) (int, string, string) {
 	t.Helper()
+	return startInteractiveWith(t, sleep, nil, reads...)
+}
+
+// startInteractiveWith is startInteractive, with fail to answer the read n
+// (from 0) in place of its Run when fail gives true.
+func startInteractiveWith(t *testing.T, sleep func(context.Context, time.Duration) error,
+	fail func(w http.ResponseWriter, n int) bool, reads ...dispatcherapi.Run) (int, string, string) {
+	t.Helper()
 	queued := dispatcherapi.Run{ID: "r1", State: dispatcherapi.StateQueued, URL: queuedRunURL,
 		Reason: "queued to start in a terminal for ana@example.com"}
 	var mu sync.Mutex
@@ -41,9 +50,13 @@ func startInteractive(t *testing.T, sleep func(context.Context, time.Duration) e
 			json.NewEncoder(w).Encode(queued)
 		case r.Method == http.MethodGet && r.URL.Path == dispatcherapi.Path+"/runs/r1":
 			mu.Lock()
-			run := reads[min(n, len(reads)-1)]
+			read := n
 			n++
 			mu.Unlock()
+			if fail != nil && fail(w, read) {
+				return
+			}
+			run := reads[min(read, len(reads)-1)]
 			run.ID, run.URL = "r1", queuedRunURL
 			json.NewEncoder(w).Encode(run)
 		default:
@@ -109,5 +122,46 @@ func TestStartInteractiveStopsTheWaitWhenItsContextEnds(t *testing.T) {
 	}
 	if strings.Contains(stdout, "Attach with:") {
 		t.Errorf("the output has an attach command:\n%s", stdout)
+	}
+}
+
+// A read with no answer, or with a server error, does not end the wait: a
+// restart of the Dispatcher gives some of them.
+func TestStartInteractiveWaitsThroughReadsWithNoAnswer(t *testing.T) {
+	code, stdout, stderr := startInteractiveWith(t, noWait, func(w http.ResponseWriter, n int) bool {
+		switch n {
+		case 0:
+			panic(http.ErrAbortHandler)
+		case 1:
+			w.WriteHeader(http.StatusBadGateway)
+		case 2:
+			w.Header().Set("Content-Length", "100")
+			w.Write([]byte("{"))
+		}
+		return n < 3
+	}, dispatcherapi.Run{State: dispatcherapi.StateTakenOver,
+		Executions: []dispatcherapi.Execution{{ID: "x1", VM: "agent-vm-x1", Attach: "ssh agent-vm-x1 -t hc connect"}}})
+
+	if code != 0 || !strings.Contains(stdout, "Attach with:\n  ssh agent-vm-x1 -t hc connect\n") {
+		t.Errorf("exit %d\nstdout:\n%s\nstderr:\n%s\nwant the attach command", code, stdout, stderr)
+	}
+}
+
+// A failure that lasts, or that a new read does not help, ends the wait:
+// the command gives the error, and says that the Run goes on.
+func TestStartInteractiveSaysThatTheRunGoesOnWhenItCannotReadIt(t *testing.T) {
+	for status, reads := range map[int]int{http.StatusServiceUnavailable: 30, http.StatusForbidden: 1} {
+		got := 0
+		code, _, stderr := startInteractiveWith(t, noWait, func(w http.ResponseWriter, n int) bool {
+			got = n + 1
+			w.WriteHeader(status)
+			return true
+		})
+
+		want := fmt.Sprintf("solidtrace start: the Dispatcher answered %d\n", status) +
+			"solidtrace start: the wait stopped, and the Run goes on.\n" + queuedRunURL + "\n"
+		if code != 1 || stderr != want || got != reads {
+			t.Errorf("%d: exit %d after %d reads, stderr %q; want 1 after %d reads, %q", status, code, got, stderr, reads, want)
+		}
 	}
 }

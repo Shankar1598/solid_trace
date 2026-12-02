@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"net"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -25,6 +26,10 @@ const dispatcherFile = "dispatcher.json"
 // takeOverPoll is the time between two reads of a Run that an
 // interactive start waits on.
 const takeOverPoll = time.Second
+
+// takeOverReads is how many of those reads, one after the other, can get
+// no answer before the interactive start stops its wait.
+const takeOverReads = 30
 
 // start makes a queued Run with a Project and a prompt. With
 // --interactive, the Run starts in the person's take-over: the command
@@ -74,12 +79,11 @@ func start(ctx context.Context, args []string, env Env) int {
 	fmt.Fprintf(env.Stdout, "Run %s is queued to start in a terminal.\n%s\n", run.ID, run.URL)
 	fmt.Fprintln(env.Stdout, "Waiting until its Execution runs (Ctrl-C stops the wait, not the Run).")
 	run, err = waitUntilStarted(ctx, env, client, run)
-	switch {
-	case errors.Is(err, context.Canceled):
+	if err != nil {
+		if !errors.Is(err, context.Canceled) {
+			fmt.Fprintf(env.Stderr, "solidtrace start: %v\n", err)
+		}
 		fmt.Fprintf(env.Stderr, "solidtrace start: the wait stopped, and the Run goes on.\n%s\n", run.URL)
-		return 1
-	case err != nil:
-		fmt.Fprintf(env.Stderr, "solidtrace start: %v\n", err)
 		return 1
 	}
 	if run.State != dispatcherapi.StateTakenOver {
@@ -92,24 +96,41 @@ func start(ctx context.Context, args []string, env Env) int {
 }
 
 // waitUntilStarted reads the queued Run every takeOverPoll until it is not
-// queued, and gives it. It prints each new reason of the queued Run.
+// queued, and gives it. It prints each new reason of the queued Run. A
+// read with no answer does not end the wait, up to takeOverReads of them
+// one after the other.
 func waitUntilStarted(ctx context.Context, env Env, client *dispatcherapi.Client,
 	run dispatcherapi.Run) (dispatcherapi.Run, error) {
+	failed := 0
 	for reason := run.Reason; run.State == dispatcherapi.StateQueued; {
 		if err := env.Sleep(ctx, takeOverPoll); err != nil {
 			return run, err
 		}
 		read, err := client.Get(ctx, run.ID)
 		if err != nil {
-			return run, err
+			failed++
+			if ctx.Err() != nil || !noAnswer(err) || failed == takeOverReads {
+				return run, err
+			}
+			continue
 		}
-		run = read
+		failed, run = 0, read
 		if run.State == dispatcherapi.StateQueued && run.Reason != reason {
 			reason = run.Reason
 			fmt.Fprintf(env.Stdout, "The Run is queued (%s).\n", reason)
 		}
 	}
 	return run, nil
+}
+
+// noAnswer is true when a call got no answer from the Dispatcher, or a
+// server error, as during a restart of the Dispatcher.
+func noAnswer(err error) bool {
+	if answer, ok := errors.AsType[*dispatcherapi.Error](err); ok {
+		return answer.Status/100 == 5
+	}
+	_, network := errors.AsType[net.Error](err)
+	return network || errors.Is(err, io.ErrUnexpectedEOF)
 }
 
 // stop stops a Run.
