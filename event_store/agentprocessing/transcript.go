@@ -503,9 +503,10 @@ func lineObject(raw []byte, toolNames map[string]string, subagent bool) (map[str
 		role = roleNotPerson
 	}
 	if role == rolePerson {
-		facts.titleKind, facts.title = storage.AgentTitleFirstMessage, personText(text.String(), maxFirstMessageRunes)
-		if !isInterruption(text.String()) {
-			facts.step.PersonMessage = personText(runTask(text.String()), maxStepRunes)
+		message := runTask(text.String())
+		facts.titleKind, facts.title = storage.AgentTitleFirstMessage, personText(message, maxFirstMessageRunes)
+		if !isInterruption(message) {
+			facts.step.PersonMessage = personText(message, maxStepRunes)
 		}
 	}
 	// A line with no text, as Claude Code's own records, has its kind as

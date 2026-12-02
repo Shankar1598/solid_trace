@@ -16,8 +16,8 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// EventStore's current step gives the task after the note, and finds the
-// note by these two texts (runTask in event_store/agentprocessing).
+// EventStore's title and current step give the task after the note, and
+// find the note by these two texts (runTask in event_store/agentprocessing).
 func TestCommandsNoteHasTheStartAndTheEndThatEventStoreReads(t *testing.T) {
 	if !strings.HasPrefix(commandsNote, "You work in a SolidTrace factory Run.") || !strings.HasSuffix(commandsNote, "\nThe task:\n\n") {
 		t.Fatalf("the note: %q", commandsNote)

@@ -802,7 +802,7 @@ func writeProblem(w http.ResponseWriter, status int, message string) {
 // Execution starts (not of a resume, which has it): the factory's commands
 // that the agent uses in each Run, from the CLI, a ticket, a schedule or a
 // webhook. EventStore reads its first sentence and its end, so that the
-// current step of the Agent session shows the task (runTask).
+// title and the current step of the Agent session show the task (runTask).
 const commandsNote = "You work in a SolidTrace factory Run. Use these commands:\n" +
 	"- 'solidtrace check' runs the checks of the repository's factory file; 'solidtrace check COMMAND' runs " +
 	"COMMAND as a check. Each check is Evidence of the Run.\n" +

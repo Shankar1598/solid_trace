@@ -84,6 +84,9 @@ func TestTheTitleOfAnAgentSession(t *testing.T) {
 			`{"type":"user","isMeta":true,"timestamp":"2026-11-20T10:00:00Z","message":{"role":"user","content":"Caveat: the messages below"}}`,
 			person("Fix the cart"),
 		}, "Fix the cart"},
+		{"the first message of a Run gives its task, with no note of the factory's commands", []string{
+			person("You work in a SolidTrace factory Run. Use these commands:\n- 'solidtrace check' runs the checks.\n\nThe task:\n\nFix the cart"),
+		}, "Fix the cart"},
 		{"no title and no person message", []string{`{"type":"system","subtype":"x","content":"Started"}`}, ""},
 	}
 	for _, c := range cases {
