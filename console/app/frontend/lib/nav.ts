@@ -1,7 +1,7 @@
 // Which sidebar entry a page belongs to, from its path alone: the search is
 // left out, since a Query in it can hold any text, such as "/issues".
 
-export type NavSection = 'overview' | 'issues' | 'logs' | 'performance' | 'dashboards' | 'monitors' | 'agent_sessions' | 'review_records' | 'evidence' | 'factory_memory' | 'runs' | 'projects' | 'settings'
+export type NavSection = 'overview' | 'issues' | 'logs' | 'performance' | 'dashboards' | 'monitors' | 'fleet' | 'agent_sessions' | 'review_records' | 'evidence' | 'factory_memory' | 'runs' | 'projects' | 'settings'
 
 export type SidebarGroupId = 'coding_agents'
 
@@ -25,6 +25,7 @@ export function sidebarItems(slug: string, factoryOn: boolean): SidebarEntry[] {
       group: 'coding_agents',
       label: 'Coding agents',
       children: [
+        link('fleet', 'Fleet'),
         link('agent_sessions', 'Agent sessions'),
         link('review_records', 'Review records'),
         link('evidence', 'Evidence files'),
@@ -52,6 +53,7 @@ export function navSection(url: string): NavSection | null {
     case 'performance':
     case 'dashboards':
     case 'monitors':
+    case 'fleet':
     case 'agent_sessions':
     case 'review_records':
     case 'evidence':

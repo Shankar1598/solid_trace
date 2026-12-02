@@ -6,8 +6,8 @@ import { AgentSessionSearch } from '@/components/AgentSessionSearch'
 import DashboardLayout from '@/components/layouts/DashboardLayout'
 import { PageHeader } from '@/components/PageHeader'
 import { TimeRangePicker } from '@/components/TimeRangePicker'
+import { TurnOnAgentSessions } from '@/components/TurnOnAgentSessions'
 import { Badge } from '@/components/ui/badge'
-import { buttonVariants } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
@@ -75,27 +75,8 @@ export default function AgentSessionsIndex({ agent_sessions: view }: { agent_ses
   return (
     <DashboardLayout>
       <PageHeader title="Agent sessions" description={DESCRIPTION} />
-      {view.on ? <SessionsList view={view} /> : <TurnOn canTurnOn={view.can_turn_on} settingsPath={view.settings_path} />}
+      {view.on ? <SessionsList view={view} /> : <TurnOnAgentSessions canTurnOn={view.can_turn_on} settingsPath={view.settings_path} />}
     </DashboardLayout>
-  )
-}
-
-function TurnOn({ canTurnOn, settingsPath }: { canTurnOn: boolean; settingsPath: string }) {
-  return (
-    <Card className="border-dashed" data-notice="agent-sessions-off">
-      <CardContent className="flex flex-col items-center justify-center py-12 text-center">
-        <Bot className="mb-4 h-12 w-12 text-muted-foreground opacity-50" aria-hidden />
-        <h2 className="text-lg font-medium">Agent sessions are off</h2>
-        <p className="mb-4 max-w-md text-sm text-muted-foreground">
-          {canTurnOn
-            ? 'Turn them on in Settings → Agent sessions, with the repositories whose Agent sessions upload.'
-            : 'An Admin of this Organization turns them on in Settings → Agent sessions.'}
-        </p>
-        <Link href={settingsPath} className={buttonVariants({ variant: canTurnOn ? 'default' : 'outline' })}>
-          {canTurnOn ? 'Turn on Agent sessions' : 'Open the settings'}
-        </Link>
-      </CardContent>
-    </Card>
   )
 }
 

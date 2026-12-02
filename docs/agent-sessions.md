@@ -127,6 +127,16 @@ How it works:
 
 When your Admin pushes the plugin with managed settings, the Admin controls the marketplace. Do not turn on auto-update there.
 
+## See what each agent works on: the Fleet page
+
+Each member opens **Coding agents** → **Fleet** in the Organization's navigation. The page has a row for each Active Run, and a row for each Agent session of no Active Run with activity in the last 24 hours. The Runs that wait on a person come first, then the latest activity first. The rows change each 15 seconds while the tab is visible, with no page reload.
+
+- A row shows the title (a link to the Run page or the Agent session page), the Run (a link to its page) or the person (a link to their Agent sessions), the repository, and how long ago it last changed. A Run also shows its state and its reason, and the question of its last report while it waits on a person for it, cut to 1,000 characters.
+- The current step is the last text of the agent, its last tool call with the description, the last person message, and the kind of the last line. A Run shows the current step of its Agent session with the latest activity. An Agent session with no current step shows its title and its last activity only.
+- The texts are the agent's own and the person's own, and the page shows them as plain text. An agent's text is its claim: SolidTrace does not check it.
+- The page shows at most 500 rows, and says when some are left out. For a Run with no activity in the last 24 hours, it looks for the Agent session in the 500 Agent sessions of Runs with the latest activity in the last 30 days.
+- While the Factory is off, the page has no Run. The Agent sessions of Runs then have rows of their own.
+
 ## Read the Agent sessions
 
 Each member opens **Coding agents** → **Agent sessions** in the Organization's navigation. The page lists each Agent session with activity in the time range (7 days if you set no range), the newest activity first unless you sort by another column: the title, the start, the last activity, the person or the Run, the repository, the model and its effort (as `claude-opus-5-5 · high`), the tokens, the estimated cost, and the counts of messages and tool calls.
@@ -149,7 +159,7 @@ The activity of an Agent session is the times of its transcript lines that have 
 - Sort the list by **Start**, **Last activity**, **Tokens** or **Estimated cost**: click the column's heading. The first click shows the latest times, the most tokens or the highest cost first; a second click turns the order around. An arrow next to the heading shows the sorted column and its direction. An Agent session with no cost comes after those with a cost, in both directions. The order is in the page's URL (`sort` and `direction`), with the filters, and a change of the range or a filter keeps it.
 - The totals of tokens and estimated cost are for the Agent sessions that the filters select. The page shows the first 500 of them in its order; the totals include all of them. SolidTrace sorts all of them before it takes the 500, so the most expensive Agent sessions of the range are always on the page.
 - The model and the effort of an Agent session are those of the latest reply in its main transcript, not in a subagent's. The effort is the one that Claude Code writes on each reply (`low`, `medium`, `high`, `xhigh` or `max`), from Claude Code 2.1.296. An Agent session that SolidTrace parsed before v0.24.0 has no effort until new lines of it are parsed; its page says "Not known".
-- The current step of an Agent session shows over MCP only ([Over MCP](#over-mcp)). An Agent session that SolidTrace parsed before it kept the current step has none until new lines of it are parsed.
+- The current step of an Agent session shows on the [Fleet page](#see-what-each-agent-works-on-the-fleet-page) and over MCP ([Over MCP](#over-mcp)). An Agent session that SolidTrace parsed before it kept the current step has none until new lines of it are parsed.
 - The cost is an estimate at list prices, not an invoice. It is Claude Code's own estimate when the transcript has one after its last reply, and else the tokens at the list price of each model. An Agent session whose model has no list price has no cost, and the totals say how many Agent sessions they do not include.
 
 ### Read one Agent session
