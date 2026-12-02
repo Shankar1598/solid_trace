@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { router, usePage } from '@inertiajs/react'
 import { useAutoRefresh } from '@/components/AutoRefreshPicker'
 import DashboardLayout from '@/components/layouts/DashboardLayout'
@@ -13,11 +14,15 @@ type FleetProps =
 /**
  * The Fleet page: what each agent of the Organization works on now, from
  * its current step. It reads the rows again each 15 seconds while the tab
- * is visible, so that they change with no page reload.
+ * is visible, so that they change with no page reload. It starts no read
+ * while one runs.
  */
 export default function FleetIndex({ fleet: view }: { fleet: FleetProps }) {
   const { current_org, factory_on } = usePage<SharedProps>().props
-  useAutoRefresh('15s', view.on, () => router.reload({ only: ['fleet'] }))
+  const [reading, setReading] = useState(false)
+  useAutoRefresh('15s', view.on && !reading, () => router.reload({
+    only: ['fleet'], onStart: () => setReading(true), onFinish: () => setReading(false),
+  }))
   return (
     <DashboardLayout>
       <PageHeader title="Fleet" description="What each agent works on now. An agent's text is its own claim: SolidTrace does not check it." />

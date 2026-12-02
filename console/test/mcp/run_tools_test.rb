@@ -41,7 +41,19 @@ class McpRunToolsTest < ActiveSupport::TestCase
     assert_equal "2026-11-15T11:00:00.000Z", first["last_event_at"]
     assert_equal "http://console.test/acme/runs/r1", first["link"]
     assert_equal false, got.json["more"]
+    assert_not_includes got.json, "reports_missing"
     assert_equal "http://console.test/acme/runs?range=30d", got.link
+  end
+
+  test "list_runs says when the questions could not be read" do
+    stub_runs(from: "2026-10-16T12:00:00.000Z", to: "2026-11-15T12:00:00.000Z", reports_missing: true,
+              runs: [ summary("r1", state: "waiting_on_person", reason: "needs a person", active: true) ])
+
+    got = call_tool(:list_runs, user: @user)
+
+    assert_not got.error?
+    assert_equal [ "r1" ], got.json["runs"].map { |run| run["id"] }
+    assert_equal true, got.json["reports_missing"]
   end
 
   test "list_runs passes the Project and state filters and the range, and keeps them in the link" do
@@ -196,11 +208,11 @@ class McpRunToolsTest < ActiveSupport::TestCase
       "service" => "bitbucket.org/acme/shop", "attributes" => attributes.merge(extra) }
   end
 
-  def stub_runs(from:, to:, runs:, more: false, **filters)
+  def stub_runs(from:, to:, runs:, more: false, reports_missing: nil, **filters)
     body = { from: from, to: to, **filters }
     stub_request(:post, "#{EventStore.base_url}/api/#{@agent.id}/runs")
       .with(body: ->(sent) { JSON.parse(sent).compact == body.stringify_keys.merge("limit" => filters[:limit] || 100, "waiting_reports" => true).compact })
-      .to_return(status: 200, body: { runs: runs, more: more }.to_json, headers: { "Content-Type" => "application/json" })
+      .to_return(status: 200, body: { runs: runs, more: more, reports_missing: reports_missing }.compact.to_json, headers: { "Content-Type" => "application/json" })
   end
 
   def stub_run(id, run, events)

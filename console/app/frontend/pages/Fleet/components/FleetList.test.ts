@@ -9,7 +9,7 @@ const row: FleetRow = {
   repository: 'github.com/acme/shop', folder: '', last: '2026-12-02T11:55:00Z',
 }
 const html = (view: Partial<FleetView>, factoryOn = true) => renderToStaticMarkup(createElement(FleetList, {
-  view: { event_store: { available: true }, rows: [], more: false, ...view }, slug: 'acme', factoryOn, now: new Date('2026-12-02T12:00:00Z'),
+  view: { event_store: { available: true }, rows: [], more: false, questions_missing: false, ...view }, slug: 'acme', factoryOn, now: new Date('2026-12-02T12:00:00Z'),
 }))
 
 describe('the Fleet list', () => {
@@ -24,6 +24,11 @@ describe('the Fleet list', () => {
     expect(html({ rows: [row], more: true })).toContain('The first 1 rows. Some Runs or Agent sessions are left out.')
     expect(html({ rows: [row] })).toContain('Fix the cart')
     expect(html({ rows: [row] })).not.toContain('left out')
+  })
+
+  it('says when the questions could not be read, and only then', () => {
+    expect(html({ rows: [row], questions_missing: true })).toContain('could not be read')
+    expect(html({ rows: [row] })).not.toContain('could not be read')
   })
 
   it('shows why EventStore cannot answer, and not the empty list', () => {

@@ -33,7 +33,7 @@ class FleetView
   def to_h
     return { on: false } unless project
 
-    { on: true, event_store: event_store, rows: rows, more: more }
+    { on: true, event_store: event_store, rows: rows, more: more, questions_missing: questions_missing }
   end
 
   def rows
@@ -43,6 +43,12 @@ class FleetView
   # Whether MOST, or the limit of an EventStore read, left some rows out.
   def more
     all_rows.size > MOST || answer&.dig(:more) || false
+  end
+
+  # Whether EventStore could not read the questions of the Runs that wait on
+  # a person, so that a row with no question does not show that it has none.
+  def questions_missing
+    answer&.dig(:questions_missing) || false
   end
 
   private
@@ -83,7 +89,7 @@ class FleetView
       active = runs["runs"].select { |run| run["active"] }
       sessions = read_sessions(active)
       {
-        runs: active, sessions: sessions["agent_sessions"],
+        runs: active, sessions: sessions["agent_sessions"], questions_missing: runs["reports_missing"],
         # The Runs come Active first, so a limit left out an Active Run only
         # when each Run of the answer is Active.
         more: sessions["more"] || (runs["more"] && active.size == runs["runs"].size),

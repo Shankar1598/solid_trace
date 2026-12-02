@@ -17,7 +17,8 @@ module McpTools
       started it, its PR (url, and outcome merged or declined, empty while open), the count of Executions,
       active and closed, last_event_at and a link to its Run page. A Run that waits on a person because its agent
       asked a question also has that report's summary and question, each when the agent gave it, in the agent's own
-      text cut to 1,000 characters; no other Run has them. more says whether the limit left Runs out.
+      text cut to 1,000 characters; no other Run has them. When those texts could not be
+      read, reports_missing is true and no Run has them: get_run reads a Run's question. more says whether the limit left Runs out.
       get_run reads one Run, with the whole texts of its last report. No tool starts, messages or stops a Run.
     TEXT
     read_only!
@@ -37,7 +38,7 @@ module McpTools
         run.except("seq", "time", "kind").merge("last_event_at" => run["time"] && Time.iso8601(run["time"]).utc.iso8601(3),
           "link" => links.run(organization, run["id"]))
       end
-      json({ runs: runs, more: answer["more"] || false },
+      json({ runs: runs, more: answer["more"] || false, reports_missing: answer["reports_missing"] }.compact,
         link: links.runs(organization, range: runs_range, project: factory_project&.slug, state: arguments[:state]))
     end
 

@@ -49,9 +49,9 @@ class FleetControllerTest < ActionDispatch::IntegrationTest
     { status: 200, headers: { "Content-Type" => "application/json" }, body: body.to_json }
   end
 
-  def stub_runs(project, *runs, more: false)
+  def stub_runs(project, *runs, more: false, **also)
     stub_request(:post, "#{EventStore.base_url}/api/#{project.id}/runs")
-      .with(body: hash_including("waiting_reports" => true)).to_return(answer(runs: runs, more: more))
+      .with(body: hash_including("waiting_reports" => true)).to_return(answer(runs: runs, more: more, **also))
   end
 
   def stub_sessions(project, *sessions, more: false, body: DAY)
@@ -82,7 +82,7 @@ class FleetControllerTest < ActionDispatch::IntegrationTest
     view = page
 
     assert view.dig("event_store", "available")
-    assert_equal false, view["more"]
+    assert_equal [ false, false ], view.values_at("more", "questions_missing")
     assert_equal [ "Run waits", "newer", "older", "Run working" ], titles(view)
     waits, newer = view["rows"]
     assert_equal [ "run", "waits", "waiting_on_person", "Which rule wins?", "bitbucket.org/acme/shop", "web", "2026-10-03T07:00:00Z" ],
@@ -166,6 +166,18 @@ class FleetControllerTest < ActionDispatch::IntegrationTest
 
     stub_runs(project, run_row("r1", executions: 0), run_row("r0", active: false), more: true)
     assert_not page["more"]
+  end
+
+  test "when EventStore could not read the questions, the page has the rows and says so" do
+    project = turn_on
+    stub_runs(project, run_row("waits", state: "waiting_on_person"), reports_missing: true)
+    stub_sessions(project, session_row("local"))
+    sign_in_as(@member)
+
+    view = page
+
+    assert view.dig("event_store", "available")
+    assert_equal [ [ "Run waits", "local" ], true ], [ titles(view), view["questions_missing"] ]
   end
 
   test "while the Factory is off, no Runs are read, and the Agent session of a Run has its own row" do

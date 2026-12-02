@@ -7,6 +7,8 @@ export interface FleetView {
   event_store: { available: boolean; error?: string }
   rows: FleetRow[]
   more: boolean
+  /** Whether the questions of the Runs that wait on a person could not be read. */
+  questions_missing: boolean
 }
 
 /** The rows of the Fleet page, or why it has none. */
@@ -34,6 +36,11 @@ export function FleetList({ view, slug, factoryOn, now }: { view: FleetView; slu
   }
   return (
     <div className="space-y-2">
+      {view.questions_missing && (
+        <p role="status" className="text-xs text-muted-foreground" data-notice="questions-missing">
+          The questions of the Runs that wait on a person could not be read. Open a Run to see its question.
+        </p>
+      )}
       <FleetTable rows={view.rows} slug={slug} factoryOn={factoryOn} now={now} />
       {view.more && (
         <p className="text-xs text-muted-foreground">
