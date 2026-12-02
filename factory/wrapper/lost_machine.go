@@ -252,10 +252,12 @@ func leftOut(body string) []string {
 // The parts of the first message after a lost machine or a take-over.
 
 func (e *execution) restored(r *dispatcherapi.Restore, s *foundSave, ref string) string {
+	// endSave: the save is the one at the end of the take-over that ended
+	// the last Execution, so it has all the work of that take-over.
+	endSave := r.Reason == dispatcherapi.TakeOverEnded && s.reason == dispatcherapi.TakeOverEnded
 	var text string
 	switch {
-	case r.Reason != dispatcherapi.TakeOverEnded || s.reason != dispatcherapi.TakeOverEnded:
-		// The save is older than the end of the last Execution.
+	case !endSave:
 		when := map[string]string{reasonCheckpoint: "at the last checkpoint",
 			dispatcherapi.TakeOverEnded: "at the end of the take-over"}[s.reason]
 		if when == "" {
@@ -266,6 +268,9 @@ func (e *execution) restored(r *dispatcherapi.Restore, s *foundSave, ref string)
 	case s.changed:
 		text = fmt.Sprintf("The work that %s did not commit in the take-over is back, as the factory saved it at "+
 			"the end of the take-over (%s).", r.By, s.at)
+	case len(s.leftOut) > 0:
+		text = fmt.Sprintf("The save at the end of the take-over by %s (%s) has no changes that were not "+
+			"committed, other than the files that it left out.", r.By, s.at)
 	default:
 		text = fmt.Sprintf("%s committed all the work of the take-over: the save at its end (%s) has no changes "+
 			"that were not committed.", r.By, s.at)

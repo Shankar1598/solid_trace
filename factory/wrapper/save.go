@@ -150,10 +150,11 @@ func (s *wipSaver) lastCheckpoint() time.Time {
 type saveMode struct {
 	// reason is the reason in the WIP commit's message.
 	reason string
-	// ifChanged saves nothing when the work is as the last save has it.
-	// ifWork saves nothing when no save was made and the checkout is as
-	// the clone made it.
-	ifChanged, ifWork bool
+	// skipUnchanged saves nothing when the last save has the same work.
+	skipUnchanged bool
+	// skipUntouched saves nothing when no save was made and the checkout
+	// is as the clone made it.
+	skipUntouched bool
 	// inBoundary runs the git commands in the kill boundary.
 	inBoundary bool
 }
@@ -168,7 +169,8 @@ func (s *wipSaver) save(ctx context.Context, reason string) (savedWork, error) {
 // true when it pushed. It runs while the agent works, so its git commands
 // are in the kill boundary.
 func (s *wipSaver) checkpoint(ctx context.Context) (savedWork, bool, error) {
-	saved, pushed, err := s.run(ctx, saveMode{reason: reasonCheckpoint, ifChanged: true, ifWork: true, inBoundary: true})
+	saved, pushed, err := s.run(ctx, saveMode{reason: reasonCheckpoint, skipUnchanged: true, skipUntouched: true,
+		inBoundary: true})
 	if pushed {
 		s.atMu.Lock()
 		s.at = s.e.clock.Now()
@@ -183,9 +185,12 @@ func (s *wipSaver) checkpoint(ctx context.Context) (savedWork, bool, error) {
 // the take-over. It runs after the end procedure, which removed the kill
 // boundary: no process of the take-over runs then.
 func (s *wipSaver) takeOverEnded(ctx context.Context) (savedWork, bool, error) {
-	return s.run(ctx, saveMode{reason: dispatcherapi.TakeOverEnded, ifWork: true})
+	return s.run(ctx, saveMode{reason: dispatcherapi.TakeOverEnded, skipUntouched: true})
 }
 
+// run saves the work in the checkout and its submodules to the Run's WIP
+// ref, unless mode skips it. It is true when it pushed, and the saved
+// work has the agent's HEAD as its parent.
 func (s *wipSaver) run(ctx context.Context, mode saveMode) (savedWork, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -209,8 +214,10 @@ func (s *wipSaver) run(ctx context.Context, mode saveMode) (savedWork, bool, err
 	if err := s.snapshot(ctx, git, root, 0); err != nil {
 		return savedWork{}, false, err
 	}
-	untouched := s.last == "" && root.tree == root.headTree && root.head == e.startTip && !root.subsChanged()
-	if mode.ifChanged && root.key() == s.last || mode.ifWork && untouched {
+	unchanged := mode.skipUnchanged && root.key() == s.last
+	untouched := mode.skipUntouched && s.last == "" && root.tree == root.headTree && root.head == e.startTip &&
+		!root.subsChanged()
+	if unchanged || untouched {
 		return savedWork{}, false, nil
 	}
 	now := e.clock.Now().UTC().Truncate(time.Second)
