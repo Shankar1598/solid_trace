@@ -20,6 +20,7 @@ import {
   missedByTheReviews,
   prHref,
   prStateLine,
+  recordName,
   recordPath,
   reviewersText,
   runHasNoData,
@@ -58,7 +59,7 @@ const OUTCOME_BADGES: Record<string, 'ok' | 'warn' | 'error' | 'neutral' | 'info
 export default function ReviewRecordShow({ review_record: view }: { review_record: ReviewRecordProps }) {
   const row = view.review_record
   const record = view.record
-  const title = row ? row.pr || 'No PR' : 'Review record'
+  const title = row ? recordName(row.pr, view.pr_state) || 'No PR' : 'Review record'
   const [evidence, setEvidence] = useState<string | null>(null)
   return (
     <DashboardLayout>

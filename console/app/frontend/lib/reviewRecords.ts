@@ -30,6 +30,8 @@ export type ReviewRecordRow = {
  * last failed read, null after a good read.
  */
 export type PrState = {
+  /** The PR's title, null before the first read that kept it. */
+  title: string | null
   state: 'open' | 'merged' | 'closed' | null
   base: string | null
   /** The full hash, of a merged PR only. */
@@ -58,6 +60,11 @@ export type AfterReviewCommit = { hash: string; at: string; subject: string }
 
 /** A row of the list: the newest record of a PR, how many records of it are older, and the PR's state (null when none is kept). */
 export type ListedReviewRecord = ReviewRecordRow & { earlier: number; pr_state: PrState | null }
+
+/** The name of a record on the pages: the PR's title, else the PR itself, or "" for a record with no PR. */
+export function recordName(pr: string, prState: PrState | null | undefined): string {
+  return prState?.title || pr
+}
 
 const PR_STATE_LABELS = { open: 'Open', merged: 'Merged', closed: 'Closed' } as const
 

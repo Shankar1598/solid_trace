@@ -1,13 +1,15 @@
 # frozen_string_literal: true
 
-# Every 10 minutes (config/recurring.yml): reads from its forge the state of
-# each PR of each Agent Project's Review records, and the PR's commits that
+# Every 10 minutes (config/recurring.yml): reads from its forge the title and
+# the state of each PR of each Agent Project's Review records, and the PR's commits that
 # no review saw, and keeps them in pull_request_states, for the Review
 # records pages and the MCP server.
 #
 # It reads the PRs of the 500 PRs stored last (EventStore's limit) that a
 # forge adapter knows (Forge.link), except those that are merged or closed
-# already: a PR that opens again is not seen again. The run that first sees
+# already: a PR that opens again is not seen again, and a title that changes
+# later is not read. A merged or closed PR with no title, from before
+# Console kept it, is read one more time. The run that first sees
 # a PR merged or closed also writes its last after_review. A Bitbucket PR is
 # read only when the Agent Project has a Bitbucket token. A refusal sets the
 # error of that PR's row, and a PR with an error is read again. A rate

@@ -21,14 +21,15 @@ module Forge
     def read(link)
       call = "read PR #{link.number}"
       pr = Forge.get_json(NAME, call, "#{API}/repos/#{link.repo}/pulls/#{link.number}", headers: headers)
+      title = pr["title"].to_s
       base = pr.dig("base", "ref")
       if pr["merged_at"]
-        PullRequest.new(state: "merged", base: base, merge_commit: pr["merge_commit_sha"],
+        PullRequest.new(title: title, state: "merged", base: base, merge_commit: pr["merge_commit_sha"],
           closed_at: Forge.time(NAME, call, pr["merged_at"]))
       elsif pr["state"] == "closed"
-        PullRequest.new(state: "closed", base: base, merge_commit: nil, closed_at: Forge.time(NAME, call, pr["closed_at"]))
+        PullRequest.new(title: title, state: "closed", base: base, merge_commit: nil, closed_at: Forge.time(NAME, call, pr["closed_at"]))
       elsif pr["state"] == "open"
-        PullRequest.new(state: "open", base: base, merge_commit: nil, closed_at: nil)
+        PullRequest.new(title: title, state: "open", base: base, merge_commit: nil, closed_at: nil)
       else
         raise ReadFailed, "#{call}: #{NAME} gave the state #{pr["state"].inspect}, which Console does not know"
       end

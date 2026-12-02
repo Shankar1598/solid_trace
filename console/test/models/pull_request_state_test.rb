@@ -18,11 +18,11 @@ class PullRequestStateTest < ActiveSupport::TestCase
     assert_raises(ActiveRecord::RecordNotUnique) { @project.pull_request_states.create!(url: PullRequestState.url_key("#{PR}/")) }
   end
 
-  test "the answer of a PR gives its state, its target branch, its merge commit and its times, and nil for a PR with no row" do
-    @project.pull_request_states.create!(url: PullRequestState.url_key(PR), state: "merged", base: "main", merge_commit: "a" * 40,
+  test "the answer of a PR gives its title, its state, its target branch, its merge commit and its times, and nil for a PR with no row" do
+    @project.pull_request_states.create!(url: PullRequestState.url_key(PR), title: "Fix the cart", state: "merged", base: "main", merge_commit: "a" * 40,
       closed_at: Time.utc(2026, 11, 30, 10), checked_at: Time.utc(2026, 12, 1, 9))
 
-    assert_equal({ "state" => "merged", "base" => "main", "merge_commit" => "a" * 40, "closed_at" => "2026-11-30T10:00:00Z",
+    assert_equal({ "title" => "Fix the cart", "state" => "merged", "base" => "main", "merge_commit" => "a" * 40, "closed_at" => "2026-11-30T10:00:00Z",
                    "checked_at" => "2026-12-01T09:00:00Z", "error" => nil, "after_review" => nil }, PullRequestState.answer(@project, PR))
     assert_nil PullRequestState.answer(@project, "https://github.com/acme/shop/pull/1")
     assert_nil PullRequestState.answer(@project, "")

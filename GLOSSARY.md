@@ -313,7 +313,7 @@ The record of a PR's reviews that the `open-pr` and `update-pr` skills write to 
 _Avoid_: PR record, review report, findings record
 
 **PR state**:
-Whether the PR of a **Review record** is open, merged or closed, as **Console** read it from Bitbucket Cloud or GitHub at most 10 minutes ago, with the target branch, the merge commit and the time of the merge or the close, and the PR's commits after its **Reviewed head**. Console does not read a merged or closed PR again, unless its last read had an error.
+Whether the PR of a **Review record** is open, merged or closed, as **Console** read it from Bitbucket Cloud or GitHub at most 10 minutes ago, with the target branch, the merge commit and the time of the merge or the close, and the PR's commits after its **Reviewed head**. Console does not read a merged or closed PR again, unless its last read had an error or was before Console kept the PR's title.
 _Avoid_: PR status, PR outcome
 
 **Reviewed head**:

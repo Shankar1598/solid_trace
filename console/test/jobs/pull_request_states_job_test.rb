@@ -82,6 +82,17 @@ class PullRequestStatesJobTest < ActiveSupport::TestCase
     assert_requested open, times: 2
   end
 
+  test "a merged PR whose row has no title is read one more time, and the run keeps its title" do
+    stub_records([ "#{GITHUB}/1" ])
+    @project.pull_request_states.create!(url: "#{GITHUB}/1", state: "merged", base: "main", merge_commit: MERGE, checked_at: 1.day.ago)
+    merged = stub_forge("#{GITHUB_API}/pulls/1", { title: "Fix the cart", state: "closed", base: { ref: "main" }, merged_at: "2026-11-30T10:00:00Z", merge_commit_sha: MERGE })
+
+    2.times { PullRequestStatesJob.perform_now }
+
+    assert_requested merged, times: 1
+    assert_equal [ "Fix the cart", "merged" ], row("#{GITHUB}/1").attributes.values_at("title", "state")
+  end
+
   test "a refusal sets the error of that PR's row, keeps its last state, and the other PRs are still read" do
     stub_records([ "#{GITHUB}/1", "#{GITHUB}/2", "#{GITHUB}/3" ])
     @project.pull_request_states.create!(url: "#{GITHUB}/1", state: "open", base: "main", checked_at: 1.hour.ago)
