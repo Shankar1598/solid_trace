@@ -272,6 +272,42 @@ func TestTheAgentSessionsFiltersSelectThePersonTheRepositoryTheProjectAndTheRun(
 	})
 }
 
+func TestAlsoRunsAddsTheAgentSessionsOfRunsWithAnyActivityTime(t *testing.T) {
+	env := setupTestEnv(t)
+	defer env.Cleanup()
+	f := newAgentSessionsFixture(t, env)
+	const idleSession, otherSession = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", "1b2c3d4e-5f6a-4b7c-9d8e-0f1a2b3c4d5e"
+	runSecret, _ := f.rows.apiToken(apiTokenRow{user: f.user, organization: f.organization, scopes: []string{"sessions:write"},
+		sessionIDs: []string{idleSession, otherSession}})
+	env.Clock.Set(time.Date(2026, 9, 10, 12, 0, 0, 0, time.UTC))
+	for session, run := range map[string]string{idleSession: "run_idle", otherSession: "run_other"} {
+		expectStatus(t, uploadUnit(t, env, runSecret, session, unitUpload{path: "session.jsonl", runID: run, project: "shop", body: jsonl(
+			personAt("i1", "2026-09-10T10:00:00Z", "Wait for a person"),
+		)}), 200)
+	}
+	env.ProcessAgentFiles(t)
+
+	for _, c := range []struct {
+		name    string
+		filters map[string]any
+		want    []string
+	}{
+		{"no Run", map[string]any{}, []string{runSession, apiSession, laptopSession}},
+		{"a Run with old activity, and not another one", map[string]any{"also_runs": []string{"run_idle"}},
+			[]string{runSession, apiSession, laptopSession, idleSession}},
+		{"a Run with activity in the range, one time", map[string]any{"also_runs": []string{"run_42", "run_idle"}},
+			[]string{runSession, apiSession, laptopSession, idleSession}},
+		{"a filter selects from these too", map[string]any{"also_runs": []string{"run_idle"}, "project": "blog"}, []string{}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			answer := listAgentSessions(t, env, f.project, withFilters(c.filters))
+			if got := listedIDs(answer); !slices.Equal(got, c.want) || answer.Totals.AgentSessions != len(c.want) {
+				t.Errorf("Expected %v and their totals, got %v %+v", c.want, got, answer.Totals)
+			}
+		})
+	}
+}
+
 // wideSession is an Agent session that starts before the others of the
 // fixture and has the latest activity, with the most tokens and a model
 // with no price, so no cost.
@@ -399,11 +435,16 @@ func TestTheAgentSessionsListOfAMonthOfTenEngineersAnswersInLessThanTwoSeconds(t
 func TestTheAgentSessionsListRefusesABadRequest(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
+	tooManyRuns := make([]string, 501)
+	for i := range tooManyRuns {
+		tooManyRuns[i] = fmt.Sprintf("run_%d", i)
+	}
 
 	for _, body := range []map[string]any{
 		{},
 		{"from": "2026-10-04T00:00:00Z", "to": "2026-10-01T00:00:00Z"},
 		withFilters(map[string]any{"run": "maybe"}),
+		withFilters(map[string]any{"also_runs": tooManyRuns}),
 		withFilters(map[string]any{"limit": -1}),
 		withFilters(map[string]any{"limit": 501}),
 		withFilters(map[string]any{"sort": "title"}),

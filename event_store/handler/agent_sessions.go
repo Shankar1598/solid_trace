@@ -64,7 +64,11 @@ type agentSessionsRequest struct {
 	Repository string     `json:"repository"`
 	Project    string     `json:"project"`
 	Run        string     `json:"run"`
-	Limit      int        `json:"limit"`
+	// AlsoRuns are the ids of Runs, at most agentSessionsLimit, whose Agent
+	// sessions the answer has with any activity time, besides those of the
+	// range.
+	AlsoRuns []string `json:"also_runs"`
+	Limit    int      `json:"limit"`
 	// Sort is last (also when empty), start, tokens or cost; Direction is
 	// desc (also when empty), the latest or the largest first, or asc.
 	Sort      string `json:"sort"`
@@ -145,10 +149,10 @@ type (
 )
 
 // List answers POST /api/:project_id/agent-sessions: the Agent sessions
-// of the Agent Project that the filters select, in the order of the sort
-// and the direction (the latest activity first when they are absent), the
-// first limit rows of that order, and the totals of all that the filters
-// select.
+// of the Agent Project that the filters select, those of also_runs among
+// them, in the order of the sort and the direction (the latest activity
+// first when they are absent), the first limit rows of that order, and the
+// totals of all that the filters select.
 func (h *AgentSessionsHandler) List(c *fiber.Ctx) error {
 	projectID, err := parseProjectID(c)
 	if err != nil {
@@ -163,6 +167,9 @@ func (h *AgentSessionsHandler) List(c *fiber.Ctx) error {
 	}
 	if req.Run != "" && req.Run != storage.AgentSessionsOfRuns && req.Run != storage.AgentSessionsOfNoRun {
 		return c.Status(400).JSON(fiber.Map{"error": `run must be "run", "none" or absent`})
+	}
+	if len(req.AlsoRuns) > agentSessionsLimit {
+		return c.Status(400).JSON(fiber.Map{"error": fmt.Sprintf("give at most %d also_runs", agentSessionsLimit)})
 	}
 	if req.Limit < 0 || req.Limit > agentSessionsLimit {
 		return c.Status(400).JSON(fiber.Map{"error": "limit must be from 1 to 500"})
@@ -182,7 +189,7 @@ func (h *AgentSessionsHandler) List(c *fiber.Ctx) error {
 	defer cancel()
 	sessions, err := h.sessions.AgentSessionList(ctx, projectID, storage.AgentSessionFilter{
 		From: *req.From, To: *req.To, UserID: req.UserID, Repository: req.Repository, Project: req.Project, Run: req.Run,
-		Order: storage.AgentSessionOrder{Sort: req.Sort, Ascending: req.Direction == "asc"},
+		AlsoRuns: req.AlsoRuns, Order: storage.AgentSessionOrder{Sort: req.Sort, Ascending: req.Direction == "asc"},
 	})
 	if err != nil {
 		logger.L.Error("Reading the Agent sessions failed", "project_id", projectID, "error", err)

@@ -134,7 +134,7 @@ Each member opens **Coding agents** → **Fleet** in the Organization's navigati
 - A row shows the title (a link to the Run page or the Agent session page), the Run (a link to its page) or the person (a link to their Agent sessions), the repository, and how long ago it last changed. A Run also shows its state and its reason, and the question of its last report while it waits on a person for it, cut to 1,000 characters.
 - The current step is the last text of the agent, its last tool call with the description, the last person message, and the kind of the last line. A Run shows the current step of its Agent session with the latest activity. An Agent session with no current step shows its title and its last activity only.
 - The texts are the agent's own and the person's own, and the page shows them as plain text. An agent's text is its claim: SolidTrace does not check it.
-- The page shows at most 500 rows, and says when some are left out. For a Run with no activity in the last 24 hours, it looks for the Agent session in the 500 Agent sessions of Runs with the latest activity in the last 30 days.
+- The page shows at most 500 rows, and says when some are left out. A Run with no activity in the last 24 hours has the current step of its latest Agent session that SolidTrace keeps, unless the limit leaves it out.
 - While the Factory is off, the page has no Run. The Agent sessions of Runs then have rows of their own.
 
 ## Read the Agent sessions

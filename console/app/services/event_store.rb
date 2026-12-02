@@ -204,13 +204,15 @@ class EventStore
     # /agent-sessions answers them: {"agent_sessions" => [...] in the order
     # of sort and direction (latest activity first when nil), the first
     # limit, "totals" of all that the filters select, "more",
-    # "repositories"}. run is "run", "none" or nil; sort is last, start,
+    # "repositories"}. also_runs, at most 500 Run ids, adds the Agent
+    # sessions of these Runs with any activity time, from which the filters
+    # select too. run is "run", "none" or nil; sort is last, start,
     # tokens, cost or nil; direction is desc, asc or nil. Raises
     # Unavailable as transactions! does.
-    def agent_sessions!(project_id:, from:, to:, user_id: nil, repository: nil, project: nil, run: nil, sort: nil, direction: nil,
-                        limit: nil, read_timeout: 10)
+    def agent_sessions!(project_id:, from:, to:, user_id: nil, repository: nil, project: nil, run: nil, also_runs: nil, sort: nil,
+                        direction: nil, limit: nil, read_timeout: 10)
       body = { from: utc(from), to: utc(to), user_id: user_id, repository: repository, project: project, run: run,
-               sort: sort, direction: direction, limit: limit }.compact
+               also_runs: also_runs.presence, sort: sort, direction: direction, limit: limit }.compact
       post!("#{base_url}/api/#{project_id}/agent-sessions", body, read_timeout: read_timeout, open_timeout: 3)
     end
 

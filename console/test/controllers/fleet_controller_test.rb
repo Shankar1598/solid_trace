@@ -13,6 +13,8 @@ class FleetControllerTest < ActionDispatch::IntegrationTest
 
   STEP = { "agent_text" => "Reading <b>the cart</b>", "last_line_kind" => "assistant/text" }.freeze
 
+  DAY = { "from" => "2026-10-02T12:00:00.000Z", "to" => "2026-10-03T12:00:00.000Z" }.freeze
+
   setup do
     @organization = create(:organization, slug: "acme")
     @admin = create(:user, name: "Ada")
@@ -52,7 +54,7 @@ class FleetControllerTest < ActionDispatch::IntegrationTest
       .with(body: hash_including("waiting_reports" => true)).to_return(answer(runs: runs, more: more))
   end
 
-  def stub_sessions(project, *sessions, more: false, body: { "from" => "2026-10-02T12:00:00.000Z", "to" => "2026-10-03T12:00:00.000Z" })
+  def stub_sessions(project, *sessions, more: false, body: DAY)
     stub_request(:post, "#{EventStore.base_url}/api/#{project.id}/agent-sessions")
       .with(body: hash_including(body)).to_return(answer(agent_sessions: sessions, more: more))
   end
@@ -107,16 +109,15 @@ class FleetControllerTest < ActionDispatch::IntegrationTest
 
   test "an Active Run with no Agent session in the last day has the step of its older one" do
     project = turn_on
-    stub_runs(project, run_row("idle", state: "waiting_on_person", time: "2026-09-20T10:00:00Z"))
-    stub_sessions(project)
-    older = stub_sessions(project, session_row("of idle", run_id: "idle", last: "2026-09-20T09:59:00Z"),
-      session_row("of another Run", run_id: "other", last: "2026-09-20T09:59:00Z"), body: { "from" => "2026-09-03T12:00:00.000Z", "run" => "run" })
+    stub_runs(project, run_row("idle", state: "waiting_on_person", time: "2026-09-20T10:00:00Z"), run_row("queued", state: "queued", executions: 0),
+      run_row("over", state: "done", active: false))
+    sessions = stub_sessions(project, session_row("of idle", run_id: "idle", last: "2026-09-20T09:59:00Z"), body: DAY.merge("also_runs" => [ "idle" ]))
     sign_in_as(@member)
 
     view = page
 
-    assert_requested older
-    assert_equal [ [ "Run idle", STEP ] ], view["rows"].map { |row| row.values_at("title", "current_step") }
+    assert_requested sessions, times: 1
+    assert_equal [ [ "Run idle", STEP ], [ "Run queued", nil ] ], view["rows"].map { |row| row.values_at("title", "current_step") }
   end
 
   test "an Agent session with no current step has its title and its last activity" do

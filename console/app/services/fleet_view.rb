@@ -53,7 +53,7 @@ class FleetView
   end
 
   def run_rows
-    sessions = Array(answer&.dig(:run_sessions)).group_by { |session| session["run_id"] }
+    sessions = Array(answer&.dig(:sessions)).group_by { |session| session["run_id"] }
     active_runs.map do |run|
       session = sessions[run["id"]]&.max_by { |s| Time.iso8601(s["last"]) }
       {
@@ -81,24 +81,14 @@ class FleetView
     event_store_answer("fleet") do
       runs = Dispatcher.on? ? read_runs : { "runs" => [] }
       active = runs["runs"].select { |run| run["active"] }
-      day = read_sessions(SPAN)
+      sessions = read_sessions(active)
       {
-        runs: active, sessions: day["agent_sessions"], run_sessions: run_sessions(active, day["agent_sessions"]),
+        runs: active, sessions: sessions["agent_sessions"],
         # The Runs come Active first, so a limit left out an Active Run only
         # when each Run of the answer is Active.
-        more: day["more"] || (runs["more"] && active.size == runs["runs"].size),
+        more: sessions["more"] || (runs["more"] && active.size == runs["runs"].size),
       }
     end
-  end
-
-  # The Agent sessions of the Active Runs. A Run can be Active with no
-  # activity in SPAN, as while it waits on a person or its PR is open: only
-  # then, a second read gives the Agent sessions of Runs of the last 30 days.
-  def run_sessions(active, sessions)
-    started = active.select { |run| run["executions"].to_i.positive? }.map { |run| run["id"] }
-    return sessions if (started - sessions.map { |session| session["run_id"] }).empty?
-
-    sessions + read_sessions(RunsView::DEFAULT_SPAN, run: "run")["agent_sessions"]
   end
 
   def read_runs
@@ -106,8 +96,12 @@ class FleetView
     EventStore.runs!(project_id: project.id, from: range.from, to: range.to, waiting_reports: true, read_timeout: TIMEOUT_SECONDS)
   end
 
-  def read_sessions(span, run: nil)
-    range = AgentSessionsView.range(range: span)
-    EventStore.agent_sessions!(project_id: project.id, from: range.from, to: range.to, run: run, read_timeout: TIMEOUT_SECONDS)
+  # The Agent sessions with activity in SPAN, and those of the Active Runs:
+  # a Run can be Active with no activity in SPAN, as while it waits on a
+  # person or its PR is open.
+  def read_sessions(active)
+    started = active.select { |run| run["executions"].to_i.positive? }.map { |run| run["id"] }
+    range = AgentSessionsView.range(range: SPAN)
+    EventStore.agent_sessions!(project_id: project.id, from: range.from, to: range.to, also_runs: started, read_timeout: TIMEOUT_SECONDS)
   end
 end

@@ -354,6 +354,9 @@ type AgentSessionFilter struct {
 	Project string
 	// Run is AgentSessionsOfRuns, AgentSessionsOfNoRun, or "" for both.
 	Run string
+	// AlsoRuns are the ids of Runs whose Agent sessions the list has with
+	// any activity time. The other filters select from these too.
+	AlsoRuns []string
 	// Order is the order of the list. It selects nothing.
 	Order AgentSessionOrder
 }
@@ -370,9 +373,16 @@ const (
 func (s *ClickHouseLogs) AgentSessionList(ctx context.Context, projectID uint32, f AgentSessionFilter) ([]AgentSessionTotals, error) {
 	// A line's time is at most one hour after the time when the server
 	// stored it (normalise.Receipt), so a line in the range is on a day
-	// from the day of From less one hour. The read gets only those days.
-	selected := `SELECT session_id FROM agent_sessions WHERE project_id = ? AND day >= toDate(?)`
-	args := []any{projectID, f.From.Add(-time.Hour)}
+	// from the day of From less one hour. The read gets only those days, and
+	// each day of AlsoRuns.
+	inDays, inRange := `day >= toDate(?)`, `max(last_time) >= ? AND min(first_time) <= ?`
+	daysArgs, rangeArgs := []any{f.From.Add(-time.Hour)}, []any{f.From, f.To}
+	if len(f.AlsoRuns) > 0 {
+		inDays, inRange = `(`+inDays+` OR run_id IN ?)`, inRange+` OR any(run_id) IN ?`
+		daysArgs, rangeArgs = append(daysArgs, f.AlsoRuns), append(rangeArgs, f.AlsoRuns)
+	}
+	selected := `SELECT session_id FROM agent_sessions WHERE project_id = ? AND ` + inDays
+	args := append([]any{projectID}, daysArgs...)
 	if f.UserID != 0 {
 		selected += ` AND user_id = ?`
 		args = append(args, uint64(f.UserID))
@@ -397,8 +407,8 @@ func (s *ClickHouseLogs) AgentSessionList(ctx context.Context, projectID uint32,
 	// time when the server stored it, which is not activity. A transcript's
 	// row with no timed line has NoActivity as its last time, so it is in no
 	// range.
-	selected += ` AND endsWith(path, '.jsonl') GROUP BY session_id, day, path, version HAVING max(last_time) >= ? AND min(first_time) <= ?`
-	args = append(args, f.From, f.To)
+	selected += ` AND endsWith(path, '.jsonl') GROUP BY session_id, day, path, version HAVING ` + inRange
+	args = append(args, rangeArgs...)
 	return s.agentSessionTotals(ctx, projectID, f.Order, ` AND session_id IN (`+selected+`)`, args...)
 }
 
