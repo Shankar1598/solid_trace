@@ -29,18 +29,19 @@ module Forge
       state = STATES[pr["state"]]
       raise ReadFailed, "#{call}: #{NAME} gave the state #{pr["state"].inspect}, which Console does not know" unless state
 
+      title = pr["title"].to_s
       base = pr.dig("destination", "branch", "name")
       hash = pr.dig("merge_commit", "hash")
       if state == "merged" && hash
         # The PR gives 12 characters of the merge commit's hash, and no time.
         commit_call = "read the commit #{hash}"
         commit = get(commit_call, "#{repo}/commit/#{ERB::Util.url_encode(hash)}")
-        return PullRequest.new(state: state, base: base, merge_commit: commit["hash"],
+        return PullRequest.new(title: title, state: state, base: base, merge_commit: commit["hash"],
           closed_at: Forge.time(NAME, commit_call, commit["date"]))
       end
 
       closed_at = Forge.time(NAME, call, pr["updated_on"]) unless state == "open"
-      PullRequest.new(state: state, base: base, merge_commit: nil, closed_at: closed_at)
+      PullRequest.new(title: title, state: state, base: base, merge_commit: nil, closed_at: closed_at)
     end
 
     # The PR's commits, oldest first. Bitbucket gives them newest first, in

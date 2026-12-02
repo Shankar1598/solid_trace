@@ -89,12 +89,12 @@ class McpReviewRecordToolsTest < ActiveSupport::TestCase
   test "both tools give the state of the PR from its forge, with the commits after its last review, and null for a PR with no state" do
     after_review = { "status" => "known", "reviewed_head" => "b" * 40,
                      "commits" => [ { "hash" => "c" * 40, "at" => "2026-11-30T09:00:00Z", "subject" => "Fix the list" } ] }
-    @agent.pull_request_states.create!(url: PR, state: "merged", base: "main", merge_commit: "a" * 40,
+    @agent.pull_request_states.create!(url: PR, title: "Fix the cart", state: "merged", base: "main", merge_commit: "a" * 40,
       closed_at: Time.utc(2026, 11, 30, 10), checked_at: Time.utc(2026, 12, 1, 9), after_review: after_review)
     other = "https://github.com/acme/shop/pull/8"
     stub_list(body: { limit: 50 }, rows: [ row.merge(earlier: 0), row(key: other, pr: other).merge(earlier: 0) ])
     stub_record(body: { key: PR }, record: record_json)
-    state = { "state" => "merged", "base" => "main", "merge_commit" => "a" * 40, "closed_at" => "2026-11-30T10:00:00Z",
+    state = { "title" => "Fix the cart", "state" => "merged", "base" => "main", "merge_commit" => "a" * 40, "closed_at" => "2026-11-30T10:00:00Z",
               "checked_at" => "2026-12-01T09:00:00Z", "error" => nil, "after_review" => after_review }
 
     listed = call_tool(:list_review_records, user: @member).json["review_records"]

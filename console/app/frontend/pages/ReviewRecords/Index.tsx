@@ -7,7 +7,7 @@ import { buttonVariants } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { agentSessionPath } from '@/lib/agentSessions'
-import { prHref, prStateLabel, recordPath, type ListedReviewRecord } from '@/lib/reviewRecords'
+import { prHref, prStateLabel, recordName, recordPath, type ListedReviewRecord } from '@/lib/reviewRecords'
 import type { SharedProps } from '@/types'
 
 type ReviewRecordsProps =
@@ -97,7 +97,7 @@ function RecordsList({ view }: { view: Extract<ReviewRecordsProps, { on: true }>
               <TableRow key={row.key} data-review-record={row.key}>
                 <TableCell className="max-w-56 md:max-w-md" data-cell="pr">
                   <Link href={recordPath(path, { key: row.key })} title={row.pr || row.key} className="block truncate font-medium underline-offset-2 hover:underline">
-                    {row.pr || <span className="font-normal text-muted-foreground">No PR</span>}
+                    {recordName(row.pr, row.pr_state) || <span className="font-normal text-muted-foreground">No PR</span>}
                   </Link>
                   {row.title && <div className="truncate text-xs text-muted-foreground" title={row.title}>{row.title}</div>}
                   {prHref(row.pr) && (

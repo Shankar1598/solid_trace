@@ -46,17 +46,17 @@ class ForgeTest < ActiveSupport::TestCase
   # Bitbucket
 
   test "Bitbucket: an open PR gives its target branch, with the access token as Bearer" do
-    asked = stub_json(BITBUCKET_PR, { state: "OPEN", destination: { branch: { name: "main" } } })
+    asked = stub_json(BITBUCKET_PR, { title: "Fix the cart", state: "OPEN", destination: { branch: { name: "main" } } })
       .with(headers: { "Authorization" => "Bearer bb-token" })
 
     pr = Forge::Bitbucket.new(token: "bb-token").read(bitbucket_link)
 
     assert_requested asked
-    assert_equal Forge::PullRequest.new(state: "open", base: "main", merge_commit: nil, closed_at: nil), pr
+    assert_equal Forge::PullRequest.new(title: "Fix the cart", state: "open", base: "main", merge_commit: nil, closed_at: nil), pr
   end
 
   test "Bitbucket: a merged PR gives the full hash and the time of its merge commit, with an email as Basic auth" do
-    stub_json(BITBUCKET_PR, { state: "MERGED", destination: { branch: { name: "main" } }, merge_commit: { hash: MERGE[0, 12] },
+    stub_json(BITBUCKET_PR, { title: "Fix the cart", state: "MERGED", destination: { branch: { name: "main" } }, merge_commit: { hash: MERGE[0, 12] },
                               updated_on: "2026-11-30T12:00:00.000000+00:00" })
       .with(basic_auth: [ "ada@acme.test", "bb-token" ])
     stub_json("https://api.bitbucket.org/2.0/repositories/acme/shop/commit/#{MERGE[0, 12]}", { hash: MERGE, date: "2026-11-30T10:00:00+00:00" })
@@ -64,7 +64,7 @@ class ForgeTest < ActiveSupport::TestCase
 
     pr = Forge::Bitbucket.new(token: "bb-token", email: "ada@acme.test").read(bitbucket_link)
 
-    assert_equal Forge::PullRequest.new(state: "merged", base: "main", merge_commit: MERGE, closed_at: Time.utc(2026, 11, 30, 10)), pr
+    assert_equal Forge::PullRequest.new(title: "Fix the cart", state: "merged", base: "main", merge_commit: MERGE, closed_at: Time.utc(2026, 11, 30, 10)), pr
   end
 
   test "Bitbucket: a declined or a superseded PR is closed, at its last update" do
@@ -97,19 +97,19 @@ class ForgeTest < ActiveSupport::TestCase
   # GitHub
 
   test "GitHub: an open, a merged and a closed PR, with no token for a public repository" do
-    asked = stub_json(GITHUB_PR, { state: "open", base: { ref: "main" }, merged_at: nil, closed_at: nil })
+    asked = stub_json(GITHUB_PR, { title: "Fix the cart", state: "open", base: { ref: "main" }, merged_at: nil, closed_at: nil })
       .with { |request| !request.headers.key?("Authorization") }
-    assert_equal Forge::PullRequest.new(state: "open", base: "main", merge_commit: nil, closed_at: nil),
+    assert_equal Forge::PullRequest.new(title: "Fix the cart", state: "open", base: "main", merge_commit: nil, closed_at: nil),
       Forge::Github.for(create(:project, agent: true)).read(github_link)
     assert_requested asked
 
-    stub_json(GITHUB_PR, { state: "closed", base: { ref: "main" }, merged_at: "2026-11-30T10:00:00Z", merge_commit_sha: MERGE,
+    stub_json(GITHUB_PR, { title: "Fix the cart", state: "closed", base: { ref: "main" }, merged_at: "2026-11-30T10:00:00Z", merge_commit_sha: MERGE,
                            closed_at: "2026-11-30T10:00:00Z" })
-    assert_equal Forge::PullRequest.new(state: "merged", base: "main", merge_commit: MERGE, closed_at: Time.utc(2026, 11, 30, 10)),
+    assert_equal Forge::PullRequest.new(title: "Fix the cart", state: "merged", base: "main", merge_commit: MERGE, closed_at: Time.utc(2026, 11, 30, 10)),
       Forge::Github.new.read(github_link)
 
-    stub_json(GITHUB_PR, { state: "closed", base: { ref: "release" }, merged_at: nil, merge_commit_sha: MERGE, closed_at: "2026-11-29T09:00:00Z" })
-    assert_equal Forge::PullRequest.new(state: "closed", base: "release", merge_commit: nil, closed_at: Time.utc(2026, 11, 29, 9)),
+    stub_json(GITHUB_PR, { title: "Fix the cart", state: "closed", base: { ref: "release" }, merged_at: nil, merge_commit_sha: MERGE, closed_at: "2026-11-29T09:00:00Z" })
+    assert_equal Forge::PullRequest.new(title: "Fix the cart", state: "closed", base: "release", merge_commit: nil, closed_at: Time.utc(2026, 11, 29, 9)),
       Forge::Github.new.read(github_link)
   end
 
