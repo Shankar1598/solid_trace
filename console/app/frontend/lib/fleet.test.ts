@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { activityOf, groupOf, groupRows, QUIET_AFTER_MS, taskListText, type FleetRow, type TaskList } from './fleet'
+import { activityOf, groupOf, groupRows, QUIET_AFTER_MS, taskListText, type FleetGroup, type FleetRow, type TaskList } from './fleet'
 
 const now = new Date('2026-12-02T12:00:00Z')
 const ago = (ms: number) => new Date(now.getTime() - ms).toISOString()
@@ -66,10 +66,16 @@ describe('activityOf', () => {
 describe('taskListText', () => {
   const minute = 60_000
   const list: TaskList = { queued: 3, in_progress: 1, done: 3, dropped: 2, current: [{ title: 'Fix the parse test', started_at: ago(12 * minute) }], changed_at: ago(12 * minute) }
-  const text = (more: Partial<TaskList>, last = ago(2 * minute)) => taskListText({ task_list: { ...list, ...more }, last }, now)
+  const text = (more: Partial<TaskList>, last = ago(2 * minute), group: FleetGroup = 'working') => taskListText({ task_list: { ...list, ...more }, last }, group, now)
 
   it('leaves the dropped ones out of the counts, and says for how long the one in progress runs', () => {
     expect(text({})).toEqual({ counts: "Agent's list: 3 of 7 done", current: { title: 'Fix the parse test', span: 'for 12 minutes' } })
+  })
+
+  it('counts the time of the one in progress to the last activity where the agent does not work', () => {
+    expect(text({}, ago(5 * minute), 'needs_you')?.current?.span).toBe('for 7 minutes')
+    expect(text({}, ago(5 * minute), 'quiet')?.current?.span).toBe('for 7 minutes')
+    expect(text({}, ago(5 * minute), 'working')?.current?.span).toBe('for 12 minutes')
   })
 
   it('shows the one that started last of several in progress, and how many more there are', () => {
@@ -88,7 +94,7 @@ describe('taskListText', () => {
   })
 
   it('gives nothing for a row with no list', () => {
-    expect(taskListText({ last: ago(0) }, now)).toBeNull()
-    expect(taskListText({ last: ago(0), task_list: null }, now)).toBeNull()
+    expect(taskListText({ last: ago(0) }, 'working', now)).toBeNull()
+    expect(taskListText({ last: ago(0), task_list: null }, 'working', now)).toBeNull()
   })
 })

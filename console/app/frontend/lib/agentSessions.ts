@@ -174,11 +174,11 @@ export function costText(usd: number | null): string {
  * seconds ago" too.
  */
 export function agoText(time: string, now: Date = new Date()): string {
-  return `${spanText(time, now)} ago`
+  return `${ageText(time, now)} ago`
 }
 
 /** The time from then to now, as agoText says it: "a few seconds", "5 minutes". */
-export function spanText(time: string, now: Date): string {
+export function ageText(time: string, now: Date): string {
   const seconds = Math.max(0, (now.getTime() - Date.parse(time)) / 1000)
   if (seconds < 60) return 'a few seconds'
   return formatDistanceStrict(new Date(time), now, { roundingMethod: 'floor' })

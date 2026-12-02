@@ -85,12 +85,20 @@ describe('the Fleet table', () => {
       queued: 1, in_progress: 1, done: 1, dropped: 0, current: [{ title: '<b>Parse</b> https://evil.example', started_at: '2026-12-02T11:48:00Z' }], changed_at: '2026-12-02T11:55:00Z',
     }
     const step = { agent_text: 'I read the price rules.', last_line_kind: 'assistant/text' }
-    const pages = { needs_you: html({ ...run, task_list }), working: html({ ...session, current_step: step, task_list }), quiet: html({ ...session, ...old, current_step: step, task_list }) }
+    const earlier = { ...task_list, current: [{ ...task_list.current[0], started_at: '2026-12-02T07:30:00Z' }] }
+    const pages = { needs_you: html({ ...run, task_list }), working: html({ ...session, current_step: step, task_list }), quiet: html({ ...session, ...old, current_step: step, task_list: earlier }) }
+    // The time runs to now in Working, and to the last activity elsewhere.
+    const spans = { needs_you: 'for 7 minutes', working: 'for 12 minutes', quiet: 'for 30 minutes' }
     for (const [group, page] of Object.entries(pages)) {
-      for (const text of ['Agent&#x27;s list: 1 of 3 done', '&lt;b&gt;Parse&lt;/b&gt; https://evil.example', 'for 12 minutes']) expect(groupHtml(page, group)).toContain(text)
+      for (const text of ['Agent&#x27;s list: 1 of 3 done', '&lt;b&gt;Parse&lt;/b&gt; https://evil.example', spans[group as keyof typeof spans]]) expect(groupHtml(page, group)).toContain(text)
       expect(page).not.toContain('href="https://evil.example')
     }
-    for (const group of ['working', 'quiet'] as const) expect(groupHtml(pages[group], group)).toContain('I read the price rules.')
+    for (const group of ['working', 'quiet'] as const) {
+      const rows = groupHtml(pages[group], group)!
+      expect(rows).toContain('I read the price rules.')
+      expect(rows.match(/data-cell="step".*?<\/td>/s)?.[0]).toContain('data-text="task-list"')
+    }
+    for (const page of Object.values(pages)) expect(page.match(/data-text="task-list"/g)).toHaveLength(1)
     expect(html({ ...session, current_step: step })).not.toContain('task-list')
   })
 

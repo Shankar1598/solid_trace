@@ -66,13 +66,13 @@ function Row({ row, group, slug, factoryOn, now }: Props & { row: FleetRow; grou
         )}
         <Title row={row} slug={slug} quiet={group === 'quiet'} strong={needsYou && !(row.kind === 'run' && row.question)} />
         <Who row={row} slug={slug} factoryOn={factoryOn} group={group} />
-        {needsYou && <Tasks row={row} now={now} />}
+        {needsYou && <Tasks row={row} group={group} now={now} />}
         <div className="mt-1 text-xs text-muted-foreground sm:hidden"><Age last={row.last} now={now} group={group} /></div>
       </TableCell>
       {!needsYou && (
         <TableCell data-cell="step" className={cn('align-top whitespace-normal break-words max-sm:block max-sm:py-0.5', group === 'quiet' && 'text-muted-foreground')}>
           {group === 'working' ? <Activity row={row} /> : <AtRest row={row} />}
-          <Tasks row={row} now={now} />
+          <Tasks row={row} group={group} now={now} />
         </TableCell>
       )}
       <TableCell className="align-top text-xs whitespace-nowrap max-sm:hidden" data-cell="last"><Age last={row.last} now={now} group={group} /></TableCell>
@@ -146,8 +146,8 @@ function AtRest({ row }: { row: FleetRow }) {
 }
 
 /** The Agent tasks of the row, in one line when they fit; a long title is cut. */
-function Tasks({ row, now }: { row: FleetRow; now: Date }) {
-  const text = taskListText(row, now)
+function Tasks({ row, group, now }: { row: FleetRow; group: FleetGroup; now: Date }) {
+  const text = taskListText(row, group, now)
   if (!text) return null
   return (
     <div data-text="task-list" className="mt-0.5 flex flex-wrap gap-x-2 text-xs text-muted-foreground">

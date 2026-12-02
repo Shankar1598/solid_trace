@@ -1,6 +1,6 @@
 // The Fleet page: its rows, from FleetView, the group of each row, and how
 // its current step and its Agent tasks read.
-import { agoText, spanText, type AgentSessionRow } from './agentSessions'
+import { ageText, agoText, type AgentSessionRow } from './agentSessions'
 
 /** The current step of an Agent session. Its texts are the agent's and the person's own: plain text. */
 export interface CurrentStep {
@@ -119,19 +119,22 @@ export function activityOf(step: CurrentStep | null | undefined): { name: 'agent
 }
 
 /**
- * How the Agent tasks of a row read: the counts, with the age of the list
- * when it changed more than QUIET_AFTER_MS before the row's last activity,
- * and the Agent task in progress that started last.
+ * How the Agent tasks of a row of group read: the counts, with the age of
+ * the list when it changed more than QUIET_AFTER_MS before the row's last
+ * activity, and the Agent task in progress that started last. Its time runs
+ * to now in Working, and to the last activity in the other groups, where
+ * the agent does not work.
  */
-export function taskListText({ task_list: list, last }: Pick<FleetRow, 'task_list' | 'last'>, now: Date): { counts: string; current: { title: string; span: string } | null } | null {
+export function taskListText({ task_list: list, last }: Pick<FleetRow, 'task_list' | 'last'>, group: FleetGroup, now: Date): { counts: string; current: { title: string; span: string } | null } | null {
   if (!list) return null
-  const old = Date.parse(last) - Date.parse(list.changed_at) > QUIET_AFTER_MS
+  const stale = Date.parse(last) - Date.parse(list.changed_at) > QUIET_AFTER_MS
+  const end = group === 'working' ? now : new Date(Math.min(now.getTime(), Date.parse(last)))
   const [current] = list.current
   return {
-    counts: `Agent's list: ${list.done} of ${list.queued + list.in_progress + list.done} done${old ? `, list from ${agoText(list.changed_at, now)}` : ''}`,
+    counts: `Agent's list: ${list.done} of ${list.queued + list.in_progress + list.done} done${stale ? `, list from ${agoText(list.changed_at, now)}` : ''}`,
     current: current ? {
       title: current.title,
-      span: `for ${spanText(current.started_at, now)}${list.in_progress > 1 ? `, +${list.in_progress - 1} more` : ''}`,
+      span: `for ${ageText(current.started_at, end)}${list.in_progress > 1 ? `, +${list.in_progress - 1} more` : ''}`,
     } : null,
   }
 }
