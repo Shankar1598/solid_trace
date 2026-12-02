@@ -124,15 +124,17 @@ func TestTheDispatcherStopsAnExecutionThatPassesItsTotalLimitPlusFifteenMinutes(
 
 func TestTheIdleLimitEndsAnExecutionWhoseHarnessDoesNotReadItsTask(t *testing.T) {
 	env, ana := newEnv(t)
-	// A harness that hangs at its start and never reads stdin. The task is
-	// larger than a pipe's buffer (64 KiB), so the write of the task blocks.
+	// A harness that hangs at its start and never reads stdin. The prompt
+	// is at the Dispatcher's limit of 64 KiB, so the task's line, with its
+	// JSON and the note of the commands, is larger than a pipe's buffer
+	// (64 KiB): the write of the task blocks.
 	here := filepath.Join(t.TempDir(), "here")
 	program := filepath.Join(t.TempDir(), "claude-that-hangs")
 	if err := os.WriteFile(program, []byte("#!/bin/sh\ntouch "+here+"\nexec sleep 600\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	env.Runner.UseHarness(program)
-	id := start(t, env, ana, "Fix the cart. "+strings.Repeat("The cart loses items. ", 5000))
+	id := start(t, env, ana, ("Fix the cart. " + strings.Repeat("The cart loses items. ", 3000))[:64<<10])
 	deadline := time.Now().Add(30 * time.Second)
 	for _, err := os.Stat(here); err != nil; _, err = os.Stat(here) {
 		if time.Now().After(deadline) {
