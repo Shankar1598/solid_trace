@@ -101,7 +101,7 @@ var agentSessionCurrentStepMigration = clickHouseMigration{version: 11206, state
 		ADD COLUMN IF NOT EXISTS last_person_message SimpleAggregateFunction(max, Tuple(UInt64, String)),
 		ADD COLUMN IF NOT EXISTS last_agent_text SimpleAggregateFunction(max, Tuple(UInt64, String)),
 		ADD COLUMN IF NOT EXISTS last_tool_call SimpleAggregateFunction(max, Tuple(UInt64, String, String)),
-		ADD COLUMN IF NOT EXISTS last_line SimpleAggregateFunction(max, Tuple(UInt64, String))`,
+		ADD COLUMN IF NOT EXISTS last_line_kind SimpleAggregateFunction(max, Tuple(UInt64, String))`,
 }}
 
 // The kinds of an AgentTitle: a higher kind wins over a lower one.
@@ -151,15 +151,15 @@ type CurrentStep struct {
 	// ToolDescription is the description in the input of the last tool
 	// call, "" when that call has none.
 	ToolName, ToolDescription string
-	// LastLine is the kind of the last line with a time of its own, as
+	// LastLineKind is the kind of the last line with a time of its own, as
 	// assistant/tool_use.
-	LastLine string
+	LastLineKind string
 }
 
 // CurrentStepEnds are the end offsets of the lines that give the values of
 // a CurrentStep; 0 is none.
 type CurrentStepEnds struct {
-	PersonMessage, AgentText, ToolCall, LastLine uint64
+	PersonMessage, AgentText, ToolCall, LastLineKind uint64
 }
 
 // NoActivity is the last time of a transcript's row with no line that has
@@ -236,7 +236,7 @@ func (s *ClickHouseLogs) insertAgentSessions(ctx context.Context, projectID uint
 		first_time, last_time, user_id, harness, repository, folder, run_id, factory_project, parent_session_id,
 		input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, price_cost_usd, replies, unpriced_replies,
 		last_reply, last_cost_state, person_messages, turns, tool_calls, has_start, flags, title, last_reply_effort,
-		last_person_message, last_agent_text, last_tool_call, last_line)`)
+		last_person_message, last_agent_text, last_tool_call, last_line_kind)`)
 	if err != nil {
 		return err
 	}
@@ -253,7 +253,7 @@ func (s *ClickHouseLogs) insertAgentSessions(ctx context.Context, projectID uint
 			d.Replies, d.UnpricedReplies, []any{d.LastReplyEnd, d.LastModel}, []any{d.LastCostStateEnd, d.TotalCostUSD},
 			d.PersonMessages, d.Turns, d.ToolCalls, hasStart, d.Flags, []any{d.Title.Kind, d.Title.Order, d.Title.Text},
 			[]any{d.LastReplyEnd, d.LastEffort}, []any{ends.PersonMessage, step.PersonMessage}, []any{ends.AgentText, step.AgentText},
-			[]any{ends.ToolCall, step.ToolName, step.ToolDescription}, []any{ends.LastLine, step.LastLine}); err != nil {
+			[]any{ends.ToolCall, step.ToolName, step.ToolDescription}, []any{ends.LastLineKind, step.LastLineKind}); err != nil {
 			return err
 		}
 	}
@@ -448,7 +448,7 @@ func (s *ClickHouseLogs) agentSessionTotals(ctx context.Context, projectID uint3
 		sum(person_messages), sum(turns), sum(tool_calls), max(has_start), groupBitOr(flags), min(day), max(day),
 		tupleElement(max(title), 3), tupleElement(max(last_reply_effort), 2),
 		tupleElement(max(last_person_message), 2), tupleElement(max(last_agent_text), 2),
-		tupleElement(max(last_tool_call), 2), tupleElement(max(last_tool_call), 3), tupleElement(max(last_line), 2)
+		tupleElement(max(last_tool_call), 2), tupleElement(max(last_tool_call), 3), tupleElement(max(last_line_kind), 2)
 		FROM agent_sessions WHERE project_id = ?` + condition + ` GROUP BY session_id, path, version ORDER BY session_id, path, version`
 	rows, err := s.conn.Query(ctx, query, append([]any{projectID}, conditionArgs...)...)
 	if err != nil {
@@ -472,7 +472,7 @@ func (s *ClickHouseLogs) agentSessionTotals(ctx context.Context, projectID uint3
 			&t.Folder, &t.RunID, &t.Project, &t.ParentSessionID, &f.input, &f.output, &f.cacheRead, &f.cacheWrite,
 			&f.priceCost, &f.replies, &f.unpriced, &f.replyEnd, &f.model, &f.costEnd, &f.stateCost,
 			&f.person, &f.turns, &f.toolCalls, &hasStart, &bits, &f.firstDay, &f.lastDay, &f.title, &f.effort,
-			&f.step.PersonMessage, &f.step.AgentText, &f.step.ToolName, &f.step.ToolDescription, &f.step.LastLine); err != nil {
+			&f.step.PersonMessage, &f.step.AgentText, &f.step.ToolName, &f.step.ToolDescription, &f.step.LastLineKind); err != nil {
 			return nil, fmt.Errorf("read agent sessions: %w", err)
 		}
 		t.UserID, f.hasStart = int64(userID), hasStart != 0

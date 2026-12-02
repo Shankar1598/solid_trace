@@ -144,7 +144,7 @@ func (t *sessionTotals) addLine(unit storage.AgentFileUnit, end uint64, object m
 	if _, sidechain := object["agent.sidechain"]; !sidechain && storage.IsMainTranscript(unit.Path) {
 		step := f.step
 		if timed {
-			step.LastLine = oneLine(line, maxStepRunes)
+			step.LastLineKind = oneLine(line, maxStepRunes)
 		}
 		row.addStep(end, step)
 	}
@@ -163,8 +163,8 @@ func (d *sessionDay) addStep(end uint64, step storage.CurrentStep) {
 	if step.ToolName != "" && end > ends.ToolCall {
 		ends.ToolCall, last.ToolName, last.ToolDescription = end, step.ToolName, step.ToolDescription
 	}
-	if step.LastLine != "" && end > ends.LastLine {
-		ends.LastLine, last.LastLine = end, step.LastLine
+	if step.LastLineKind != "" && end > ends.LastLineKind {
+		ends.LastLineKind, last.LastLineKind = end, step.LastLineKind
 	}
 }
 

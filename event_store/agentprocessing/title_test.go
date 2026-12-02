@@ -101,6 +101,20 @@ func TestTheTitleOfAnAgentSession(t *testing.T) {
 		}
 	})
 
+	t.Run("a title over its limit is cut to the limit, the … included", func(t *testing.T) {
+		for _, c := range []struct {
+			line  func(string) string
+			limit int
+		}{{person, 80}, {aiTitle, 200}} {
+			full := strings.Repeat("a", c.limit)
+			for text, want := range map[string]string{full: full, full + "a": full[1:] + "…"} {
+				if got := titleOf(t, main, []storage.AgentFileUnit{unitOf(main, 0, c.line(text))}).Text; got != want {
+					t.Errorf("Expected the title %q of %d characters, got %q", want, c.limit, got)
+				}
+			}
+		}
+	})
+
 	t.Run("the order goes on in a later range of the upload", func(t *testing.T) {
 		first := unitOf(main, 0, person("Fix the cart"), customTitle("Cart fix"), aiTitle("Cart"))
 		second := unitOf(main, uint64(len(first.Bytes)), aiTitle("Cart and checkout"), customTitle("Checkout"))
@@ -220,6 +234,10 @@ func agentLine(blocks string) string {
 	return `{"type":"assistant","uuid":"a","timestamp":"2026-11-20T10:00:05Z","message":{"id":"m","role":"assistant","model":"claude-opus-5-5","content":[` + blocks + `]}}`
 }
 
+func userBlocks(blocks string) string {
+	return `{"type":"user","uuid":"p","timestamp":"2026-11-20T10:00:06Z","message":{"role":"user","content":[` + blocks + `]}}`
+}
+
 func textBlock(text string) string {
 	return `{"type":"text","text":` + string(quote(text)) + `}`
 }
@@ -255,35 +273,44 @@ func TestTheCurrentStepOfAnAgentSession(t *testing.T) {
 			person("And the\n\ncheckout"), agentLine(textBlock("First.") + "," + textBlock("I fix\nthe checkout.")),
 			agentLine(toolBlock("Bash", `{"command":"go test","description":"Run the tests"}`)),
 		}, storage.CurrentStep{PersonMessage: "And the checkout", AgentText: "I fix the checkout.", ToolName: "Bash",
-			ToolDescription: "Run the tests", LastLine: "assistant/tool_use"}},
+			ToolDescription: "Run the tests", LastLineKind: "assistant/tool_use"}},
 		{"a tool call with no description gives its name only", []string{
 			agentLine(toolBlock("Bash", `{"description":"Run the tests"}`)), agentLine(toolBlock("Read", `{"file_path":"cart.go"}`)),
-		}, storage.CurrentStep{ToolName: "Read", LastLine: "assistant/tool_use"}},
+		}, storage.CurrentStep{ToolName: "Read", LastLineKind: "assistant/tool_use"}},
 		{"a description that is not a string is none", []string{agentLine(toolBlock("Plan", `{"description":["x"]}`))},
-			storage.CurrentStep{ToolName: "Plan", LastLine: "assistant/tool_use"}},
+			storage.CurrentStep{ToolName: "Plan", LastLineKind: "assistant/tool_use"}},
 		{"a server-side tool call is a tool call", []string{agentLine(`{"type":"server_tool_use","id":"s","name":"web_search","input":{}}`)},
-			storage.CurrentStep{ToolName: "web_search", LastLine: "assistant/server_tool_use"}},
+			storage.CurrentStep{ToolName: "web_search", LastLineKind: "assistant/server_tool_use"}},
 		{"thinking is not agent text", []string{agentLine(textBlock("Done.")), agentLine(`{"type":"thinking","thinking":"Hmm"}`)},
-			storage.CurrentStep{AgentText: "Done.", LastLine: "assistant/thinking"}},
+			storage.CurrentStep{AgentText: "Done.", LastLineKind: "assistant/thinking"}},
 		{"a slash command as the page shows it", []string{
 			person("<command-name>/review</command-name>\n<command-args>the cart PR</command-args>"),
-		}, storage.CurrentStep{PersonMessage: "/review the cart PR", LastLine: "user"}},
+		}, storage.CurrentStep{PersonMessage: "/review the cart PR", LastLineKind: "user"}},
 		{"a compaction summary and the output of a command are not person messages", []string{
 			person("Fix the cart"),
 			`{"type":"user","isCompactSummary":true,"timestamp":"2026-11-20T10:00:06Z","message":{"role":"user","content":"This conversation continues"}}`,
 			person("<local-command-stdout>Compacted</local-command-stdout>"),
-		}, storage.CurrentStep{PersonMessage: "Fix the cart", LastLine: "user"}},
+		}, storage.CurrentStep{PersonMessage: "Fix the cart", LastLineKind: "user"}},
+		{"the marker of an interruption is not a person message", []string{
+			person("Fix the cart"), userBlocks(textBlock("[Request interrupted by user]")), userBlocks(textBlock("[Request interrupted by user for tool use]")),
+		}, storage.CurrentStep{PersonMessage: "Fix the cart", LastLineKind: "user/text"}},
+		{"a person message that starts with the marker stays", []string{
+			person("[Request interrupted by user] Why?"),
+		}, storage.CurrentStep{PersonMessage: "[Request interrupted by user] Why?", LastLineKind: "user"}},
+		{"a synthetic line gives no agent text", []string{
+			agentLine(textBlock("I read the cart.")), strings.Replace(agentLine(textBlock("API Error")), "claude-opus-5-5", "<synthetic>", 1),
+		}, storage.CurrentStep{AgentText: "I read the cart.", LastLineKind: "assistant/text"}},
 		{"a sidechain line changes nothing", []string{
 			person("Fix the cart"),
 			strings.Replace(agentLine(textBlock("Found it.")+","+toolBlock("Read", `{}`)), "{", `{"isSidechain":true,`, 1),
-		}, storage.CurrentStep{PersonMessage: "Fix the cart", LastLine: "user"}},
+		}, storage.CurrentStep{PersonMessage: "Fix the cart", LastLineKind: "user"}},
 		{"a line with no timestamp is not the last line", append([]string{person("Fix the cart")}, untimed...),
-			storage.CurrentStep{PersonMessage: "Fix the cart", LastLine: "user"}},
-		{"a text of 200 characters stays", []string{person(long)}, storage.CurrentStep{PersonMessage: long, LastLine: "user"}},
+			storage.CurrentStep{PersonMessage: "Fix the cart", LastLineKind: "user"}},
+		{"a text of 200 characters stays", []string{person(long)}, storage.CurrentStep{PersonMessage: long, LastLineKind: "user"}},
 		{"a text over 200 characters is cut", []string{
 			person(long + "a"), agentLine(textBlock(long + "é")), agentLine(toolBlock("Bash", `{"description":"`+long+`a"}`)),
 		}, storage.CurrentStep{PersonMessage: long[:199] + "…", AgentText: long[:199] + "…", ToolName: "Bash",
-			ToolDescription: long[:199] + "…", LastLine: "assistant/tool_use"}},
+			ToolDescription: long[:199] + "…", LastLineKind: "assistant/tool_use"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -298,7 +325,7 @@ func TestTheCurrentStepOfAnAgentSession(t *testing.T) {
 			unitOf(main, 0, person("Fix the cart")),
 			unitOf("subagents/agent-a1.jsonl", 0, person("Read the cart"), agentLine(textBlock("Found it.")), agentLine(toolBlock("Read", `{}`))),
 		}
-		if got, want := stepOf(t, units...), (storage.CurrentStep{PersonMessage: "Fix the cart", LastLine: "user"}); got != want {
+		if got, want := stepOf(t, units...), (storage.CurrentStep{PersonMessage: "Fix the cart", LastLineKind: "user"}); got != want {
 			t.Errorf("Expected %+v, got %+v", want, got)
 		}
 		_, days, _, _ := parseUnits(units, 30, parseState{})

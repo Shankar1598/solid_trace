@@ -125,6 +125,10 @@ const (
 	roleNotPerson = "not from a person"
 )
 
+// syntheticModel is the model of an assistant line that Claude Code wrote
+// itself, as for an API error: it is not a reply of the agent.
+const syntheticModel = "<synthetic>"
+
 // lineFacts is what the parse of a line gives to the other lines of the
 // range.
 type lineFacts struct {
@@ -143,7 +147,7 @@ type lineFacts struct {
 	// (storage.AgentTitle) and its text, "" for none.
 	titleKind uint8
 	title     string
-	// What the line gives to the current step, without its LastLine.
+	// What the line gives to the current step, without its LastLineKind.
 	step storage.CurrentStep
 	// An assistant line of the main transcript that ends a PR's final
 	// reply: its Review record, with no place yet.
@@ -387,7 +391,7 @@ func lineObject(raw []byte, toolNames map[string]string, subagent bool) (map[str
 				set("agent.effort", line.Effort)
 			}
 			// A synthetic message is Claude Code's own, not a request.
-			if line.Type == "assistant" && msg.Usage != nil && msg.Model != "<synthetic>" {
+			if line.Type == "assistant" && msg.Usage != nil && msg.Model != syntheticModel {
 				facts.messageID, facts.model, facts.usage = msg.ID, msg.Model, msg.Usage
 			}
 			s, blocks := contentOf(msg.Content)
@@ -403,7 +407,7 @@ func lineObject(raw []byte, toolNames map[string]string, subagent bool) (map[str
 				switch b.Type {
 				case "text":
 					text.WriteString(b.Text)
-					if line.Type == "assistant" && strings.TrimSpace(b.Text) != "" {
+					if line.Type == "assistant" && msg.Model != syntheticModel && strings.TrimSpace(b.Text) != "" {
 						facts.step.AgentText = oneLine(b.Text, maxStepRunes)
 					}
 					if body, ok := lastReviewRecordBlock(b.Text); ok {
@@ -500,7 +504,9 @@ func lineObject(raw []byte, toolNames map[string]string, subagent bool) (map[str
 	}
 	if role == rolePerson {
 		facts.titleKind, facts.title = storage.AgentTitleFirstMessage, personText(text.String(), maxFirstMessageRunes)
-		facts.step.PersonMessage = personText(text.String(), maxStepRunes)
+		if !isInterruption(text.String()) {
+			facts.step.PersonMessage = personText(text.String(), maxStepRunes)
+		}
 	}
 	// A line with no text, as Claude Code's own records, has its kind as
 	// its message, so that it is not an empty Log.
@@ -567,6 +573,14 @@ func isCommandOutput(text string) bool {
 		}
 	}
 	return false
+}
+
+// isInterruption is true for the marker that Claude Code writes as a user
+// line when a person stops a turn, as "[Request interrupted by user]" or
+// "[Request interrupted by user for tool use]".
+func isInterruption(text string) bool {
+	text = strings.TrimSpace(text)
+	return strings.HasPrefix(text, "[Request interrupted by user") && strings.HasSuffix(text, "]")
 }
 
 // tagText is the text in the first <name>…</name> of text, trimmed.

@@ -14,7 +14,7 @@ class McpAgentSessionToolsTest < ActiveSupport::TestCase
   CART = "0b6c2f1e-6a51-4c8e-9a3d-0f6d1c2b3a41"
   RUN = "7d1e5a90-2c4b-4f7a-8e61-5b3c9d0a2e17"
   STEP = { "person_message" => "Add a cart page", "tool_call" => { "name" => "Bash", "description" => "Run the tests" },
-           "last_line" => "assistant/tool_use" }.freeze
+           "last_line_kind" => "assistant/tool_use" }.freeze
 
   setup do
     @admin = create(:user, name: "Ada", email: "ada@example.com")

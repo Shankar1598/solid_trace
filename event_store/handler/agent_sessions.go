@@ -125,7 +125,7 @@ type (
 		PersonMessage string         `json:"person_message,omitempty"`
 		AgentText     string         `json:"agent_text,omitempty"`
 		ToolCall      *agentToolCall `json:"tool_call,omitempty"`
-		LastLine      string         `json:"last_line,omitempty"`
+		LastLineKind  string         `json:"last_line_kind,omitempty"`
 	}
 	agentToolCall struct {
 		Name        string `json:"name"`
@@ -299,7 +299,7 @@ func currentStepOf(s storage.CurrentStep) *agentCurrentStep {
 	if s == (storage.CurrentStep{}) {
 		return nil
 	}
-	step := &agentCurrentStep{PersonMessage: s.PersonMessage, AgentText: s.AgentText, LastLine: s.LastLine}
+	step := &agentCurrentStep{PersonMessage: s.PersonMessage, AgentText: s.AgentText, LastLineKind: s.LastLineKind}
 	if s.ToolName != "" {
 		step.ToolCall = &agentToolCall{Name: s.ToolName, Description: s.ToolDescription}
 	}
