@@ -5,9 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"maps"
 	"net/http"
+	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -82,7 +83,7 @@ func runEvent(run runSnapshot, seq int, at time.Time, kind string) map[string]an
 	}
 }
 
-// runReport is a report event that asks a person question.
+// runReport is a report event that asks a person the question.
 func runReport(run runSnapshot, seq int, at time.Time, question string) map[string]any {
 	event := runEvent(run, seq, at, "report")
 	event["report"] = map[string]any{"outcome": "needs_a_person", "summary": "Summary of: " + question, "question": question}
@@ -111,11 +112,9 @@ type runRow struct {
 		URL     string `json:"url"`
 		Outcome string `json:"outcome"`
 	} `json:"pr"`
-	Executions int    `json:"executions"`
-	Active     bool   `json:"active"`
-	Closed     bool   `json:"closed"`
-	Summary    string `json:"summary"`
-	Question   string `json:"question"`
+	Executions int  `json:"executions"`
+	Active     bool `json:"active"`
+	Closed     bool `json:"closed"`
 }
 
 type runsAnswer struct {
@@ -362,7 +361,8 @@ func TestRunsListAndOneRunFromRunEvents(t *testing.T) {
 }
 
 // A Run that waits on a person for its last report shows that report's
-// summary and question. Each other Run shows none.
+// summary and question, each cut to 1,000 characters. Each other Run has
+// neither field.
 func TestRunsListGivesTheQuestionOfAWaitingRun(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
@@ -373,59 +373,87 @@ func TestRunsListGivesTheQuestionOfAWaitingRun(t *testing.T) {
 		return runSnapshot{id: id, state: state, reason: reason, executions: 1}
 	}
 
-	const asked, again, none, continued, interrupted, closed = "asked", "again", "none", "continued", "interrupted", "closed"
+	const asked, again, none, continued, interrupted, closed, long = "asked", "again", "none", "continued", "interrupted", "closed", "long"
 	// firstWait is a report and the end that makes the Run wait for it.
-	firstWait := func(id string) []map[string]any {
+	firstWait := func(id, question string) []map[string]any {
 		return []map[string]any{
-			runReport(in(id, "running", ""), 1, ago(100), "First?"),
+			runReport(in(id, "running", ""), 1, ago(100), question),
 			runEvent(in(id, "waiting_on_person", "needs a person"), 2, ago(90), "execution_ended"),
 		}
 	}
-	var batch []map[string]any
-	for _, id := range []string{asked, again, continued, interrupted, closed} {
-		batch = append(batch, firstWait(id)...)
-	}
-	batch = append(batch,
+	longQuestion := strings.Repeat("é\n", 500)
+	batch := slices.Concat(
+		firstWait(asked, "First?"),
+
 		// Continued, and waits for the last report of the next Execution.
-		runEvent(in(again, "queued", "continued"), 3, ago(80), "message_accepted"),
-		runReport(in(again, "running", ""), 4, ago(70), "Second?"),
-		runReport(in(again, "running", ""), 5, ago(60), "Third?"),
-		runEvent(in(again, "waiting_on_person", "needs a person"), 6, ago(50), "execution_ended"),
+		firstWait(again, "First?"),
+		[]map[string]any{
+			runEvent(in(again, "queued", "continued"), 3, ago(80), "message_accepted"),
+			runReport(in(again, "running", ""), 4, ago(70), "Second?"),
+			runReport(in(again, "running", ""), 5, ago(60), "Third?"),
+			runEvent(in(again, "waiting_on_person", "needs a person"), 6, ago(50), "execution_ended"),
+		},
+
 		// The Agent Project no longer has its report.
-		runEvent(in(none, "waiting_on_person", "needs a person"), 2, ago(50), "execution_ended"),
-		runEvent(in(continued, "queued", "continued"), 3, ago(80), "message_accepted"),
+		[]map[string]any{runEvent(in(none, "waiting_on_person", "needs a person"), 2, ago(50), "execution_ended")},
+
+		firstWait(continued, "First?"),
+		[]map[string]any{runEvent(in(continued, "queued", "continued"), 3, ago(80), "message_accepted")},
+
 		// Continued, and waits for another reason than a report.
-		runEvent(in(interrupted, "queued", "continued"), 3, ago(80), "message_accepted"),
-		runEvent(in(interrupted, "waiting_on_person", "interrupted"), 4, ago(50), "execution_ended"),
-		runEvent(in(closed, "waiting_on_person", "needs a person"), 3, ago(50), "closed"),
+		firstWait(interrupted, "First?"),
+		[]map[string]any{
+			runEvent(in(interrupted, "queued", "continued"), 3, ago(80), "message_accepted"),
+			runEvent(in(interrupted, "waiting_on_person", "interrupted"), 4, ago(50), "execution_ended"),
+		},
+
+		firstWait(closed, "First?"),
+		[]map[string]any{runEvent(in(closed, "waiting_on_person", "needs a person"), 3, ago(50), "closed")},
+
+		// The question has 1,000 characters, and the summary more.
+		firstWait(long, longQuestion),
 	)
 	expectStatus(t, sendRunEvents(t, env, o.dispatcherSecret, batch...), 200)
 	env.ProcessLogs(t)
 
-	expect := func(body map[string]any, want map[string]string) {
+	type texts map[string]any
+	no := texts{}
+	report := func(question string) texts {
+		return texts{"summary": "Summary of: " + question, "question": question}
+	}
+	longReport := texts{"summary": "Summary of: " + strings.Repeat("é\n", 493) + "é…", "question": longQuestion}
+	expect := func(body map[string]any, want map[string]texts) {
 		t.Helper()
-		got := map[string]string{}
-		for _, r := range listRuns(t, env, o.project, body).Runs {
-			got[r.ID] = r.Question
-			summary := ""
-			if r.Question != "" {
-				summary = "Summary of: " + r.Question
-			}
-			if r.Summary != summary {
-				t.Errorf("Run %s: expected the summary %q, got %q", r.ID, summary, r.Summary)
-			}
+		body["waiting_reports"] = true
+		status, raw := postQueryApp(t, env, fmt.Sprintf("/api/%d/runs", o.project), body)
+		var answer struct {
+			Runs []map[string]any `json:"runs"`
 		}
-		if !maps.Equal(got, want) {
-			t.Errorf("Expected the questions %v, got %v", want, got)
+		if err := json.Unmarshal(raw, &answer); status != 200 || err != nil {
+			t.Fatalf("Expected 200 for %v, got %d: %s (%v)", body, status, raw, err)
+		}
+		got := map[string]texts{}
+		for _, row := range answer.Runs {
+			has := texts{}
+			for _, key := range []string{"summary", "question"} {
+				if text, ok := row[key]; ok {
+					has[key] = text
+				}
+			}
+			got[row["id"].(string)] = has
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("Expected the reports %v, got %v", want, got)
 		}
 	}
-	expect(map[string]any{}, map[string]string{asked: "First?", again: "Third?", none: "", continued: "", interrupted: "", closed: ""})
+	expect(map[string]any{}, map[string]texts{asked: report("First?"), again: report("Third?"), none: no, continued: no,
+		interrupted: no, closed: no, long: longReport})
 	// The report of a wait can be older than the range.
-	expect(map[string]any{"from": ago(95), "state": "waiting_on_person"},
-		map[string]string{asked: "First?", again: "Third?", none: "", interrupted: "", closed: ""})
+	expect(map[string]any{"from": ago(95), "state": "waiting_on_person"}, map[string]texts{asked: report("First?"),
+		again: report("Third?"), none: no, interrupted: no, closed: no, long: longReport})
 	// Up to a time in the past, the Run waits for its report of that time.
-	expect(map[string]any{"to": ago(85)},
-		map[string]string{asked: "First?", again: "First?", continued: "First?", interrupted: "First?", closed: "First?"})
+	expect(map[string]any{"to": ago(85)}, map[string]texts{asked: report("First?"), again: report("First?"),
+		continued: report("First?"), interrupted: report("First?"), closed: report("First?"), long: longReport})
 }
 
 // An Agent session file at a path under runs/ is also a Log in the Agent

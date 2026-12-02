@@ -2,8 +2,10 @@ package handler_test
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -15,18 +17,29 @@ import (
 	"github.com/solidtrace/event_store/storage"
 )
 
-// fakeRunReader records each read and has no Runs.
+// fakeRunReader records each read. It lists the Runs list, and gives each
+// Run of a read of the waiting reports its id as the question.
 type fakeRunReader struct {
 	lists, runs int
+	list        []storage.RunSummary
+	// reports are the ids of the Runs of each read of the waiting reports.
+	reports    [][]string
+	reportsErr error
 }
 
 func (f *fakeRunReader) RunList(context.Context, uint32, storage.RunFilter) ([]storage.RunSummary, error) {
 	f.lists++
-	return nil, nil
+	return f.list, nil
 }
 
-func (f *fakeRunReader) AddWaitingReports(context.Context, uint32, []storage.RunSummary, time.Time) error {
-	return nil
+func (f *fakeRunReader) AddWaitingReports(_ context.Context, _ uint32, runs []storage.RunSummary, _ time.Time) error {
+	ids := []string{}
+	for i := range runs {
+		ids = append(ids, runs[i].ID)
+		runs[i].Question = runs[i].ID + "?"
+	}
+	f.reports = append(f.reports, ids)
+	return f.reportsErr
 }
 
 func (f *fakeRunReader) RunEvents(context.Context, uint32, string) ([]models.Log, error) {
@@ -73,6 +86,40 @@ func TestRunsListValidatesTheRequest(t *testing.T) {
 			}
 			if wantReads := map[bool]int{true: 1, false: 0}[c.status == 200]; reader.lists != wantReads {
 				t.Fatalf("Expected %d reads of the Runs, got %d", wantReads, reader.lists)
+			}
+		})
+	}
+}
+
+// The reports of waiting Runs are read only when the request asks for them,
+// and only for the Runs that the limit keeps.
+func TestRunsListReadsTheWaitingReportsOfThePageWhenAsked(t *testing.T) {
+	cases := []struct {
+		name, body string
+		status     int
+		reports    [][]string
+		fail       error
+		text       string
+	}{
+		{"asked", `{"limit":2,"waiting_reports":true}`, 200, [][]string{{"r1", "r2"}}, nil, `"question":"r2?"`},
+		{"not asked", `{"limit":2}`, 200, nil, nil, `"id":"r2"`},
+		{"asked, and the read fails", `{"waiting_reports":true}`, 500, [][]string{{"r1", "r2", "r3"}}, errors.New("no answer"), "Internal error"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			reader := &fakeRunReader{list: []storage.RunSummary{{ID: "r1"}, {ID: "r2"}, {ID: "r3"}}, reportsErr: c.fail}
+			req := httptest.NewRequest("POST", "/api/7/runs", strings.NewReader(c.body))
+			req.Header.Set("Content-Type", "application/json")
+			resp, err := newRunsApp(reader).Test(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			body, _ := io.ReadAll(resp.Body)
+			if resp.StatusCode != c.status || !strings.Contains(string(body), c.text) {
+				t.Fatalf("Expected %d with %s, got %d: %s", c.status, c.text, resp.StatusCode, body)
+			}
+			if !reflect.DeepEqual(reader.reports, c.reports) {
+				t.Fatalf("Expected the report reads %v, got %v", c.reports, reader.reports)
 			}
 		})
 	}

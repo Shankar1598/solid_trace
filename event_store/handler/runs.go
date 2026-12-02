@@ -57,13 +57,17 @@ type runsRequest struct {
 	Project string     `json:"project"`
 	State   string     `json:"state"`
 	Limit   int        `json:"limit"`
+	// WaitingReports asks for the report's texts of each Run that waits on
+	// a person for it: a second read.
+	WaitingReports bool `json:"waiting_reports"`
 }
 
 // List answers POST /api/:project_id/runs: the last event of each Run with
 // an event in [from, to] (to defaults to now, from to 30 days before to),
 // Active Runs first, then latest event first, at most limit rows. project
-// and state filter on the last event. A Run that waits on a person for its
-// last report has the report's summary and question.
+// and state filter on the last event. With waiting_reports, a Run that
+// waits on a person for its last report has the report's summary and
+// question, cut to storage.ReportTextLimit.
 func (h *RunsHandler) List(c *fiber.Ctx) error {
 	projectID, err := parseProjectID(c)
 	if err != nil {
@@ -105,9 +109,11 @@ func (h *RunsHandler) List(c *fiber.Ctx) error {
 	if more {
 		runs = runs[:limit]
 	}
-	if err := h.runs.AddWaitingReports(ctx, projectID, runs, to); err != nil {
-		logger.L.Error("Reading the reports of waiting Runs failed", "project_id", projectID, "error", err)
-		return c.Status(500).JSON(fiber.Map{"error": "Internal error"})
+	if req.WaitingReports {
+		if err := h.runs.AddWaitingReports(ctx, projectID, runs, to); err != nil {
+			logger.L.Error("Reading the reports of waiting Runs failed", "project_id", projectID, "error", err)
+			return c.Status(500).JSON(fiber.Map{"error": "Internal error"})
+		}
 	}
 	return c.JSON(fiber.Map{"runs": runs, "more": more})
 }

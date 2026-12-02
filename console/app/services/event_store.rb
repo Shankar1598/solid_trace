@@ -278,12 +278,13 @@ class EventStore
 
     # The Runs of an Agent Project with a run event in [from, to], as
     # EventStore's POST /runs answers them: {"runs" => [...], "more"}, each
-    # Run as its last event shows it, Active Runs first. A Run that waits on
-    # a person for its last report has that report's "summary" and
-    # "question". project (a Project slug) and state select on that last
-    # event; nil selects all. Raises Unavailable as transactions! does.
-    def runs!(project_id:, from:, to:, project: nil, state: nil, limit: nil, read_timeout: 10)
-      body = { from: utc(from), to: utc(to), project: project, state: state, limit: limit }.compact
+    # Run as its last event shows it, Active Runs first. project (a Project
+    # slug) and state select on that last event; nil selects all. With
+    # waiting_reports, a Run that waits on a person for its last report has
+    # that report's "summary" and "question", each when the agent gave it and
+    # cut to 1,000 characters. Raises Unavailable as transactions! does.
+    def runs!(project_id:, from:, to:, project: nil, state: nil, limit: nil, waiting_reports: nil, read_timeout: 10)
+      body = { from: utc(from), to: utc(to), project: project, state: state, limit: limit, waiting_reports: waiting_reports }.compact
       post!("#{base_url}/api/#{project_id}/runs", body, read_timeout: read_timeout, open_timeout: 3)
     end
 

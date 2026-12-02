@@ -34,8 +34,7 @@ class RunsControllerTest < ActionDispatch::IntegrationTest
     }
   end
 
-  def stub_runs(project, body, runs: [ run_row("run_waiting", state: "waiting_on_person", active: true, reason: "needs a person")
-                                         .merge(summary: "Two price rules fit.", question: "Which rule wins?"),
+  def stub_runs(project, body, runs: [ run_row("run_waiting", state: "waiting_on_person", active: true, reason: "needs a person"),
                                        run_row("run_done", state: "done", active: false, time: "2026-10-02T10:00:00Z") ], more: false)
     stub_request(:post, "#{EventStore.base_url}/api/#{project.id}/runs")
       .with(body: hash_including(body))
@@ -57,6 +56,7 @@ class RunsControllerTest < ActionDispatch::IntegrationTest
     view = page
 
     assert_requested asked
+    assert_not_requested :post, "#{EventStore.base_url}/api/#{project.id}/runs", body: hash_including("waiting_reports" => true)
     assert view["on"]
     assert_equal "30d", view.dig("range", "span")
     waiting, done = view["rows"]
@@ -64,7 +64,6 @@ class RunsControllerTest < ActionDispatch::IntegrationTest
     assert_equal [ "waiting_on_person", "needs a person", "shop", "bitbucket.org/acme/shop", "cli", "Fix the cart total" ],
       waiting.values_at("state", "reason", "project", "repository", "trigger", "title")
     assert_equal "Ana", waiting.dig("actor", "name")
-    assert_empty waiting.keys & %w[summary question], "the page shows no report"
     assert waiting["active"]
     assert_not done["active"]
     assert_equal({ "project" => nil, "state" => nil }, view["filters"])

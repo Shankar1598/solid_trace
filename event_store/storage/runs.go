@@ -53,7 +53,7 @@ import (
 //     Monitor Run's cause report), report.checks (a list of {name,
 //     command, exit_status, time, output_tail}), report.evidence (a list
 //     of paths under evidence/ in the Agent session directory),
-//     report.delivered (the delivered-message counter), and
+//     report.delivered_messages (the delivered-message counter), and
 //     agent.session_id (the Agent session that holds the Evidence files
 //     and evidence/report.md).
 //   - preempting (the machine of an Execution goes): execution.id,
@@ -103,6 +103,9 @@ const (
 	// Dispatcher gives each other wait on a person another reason, also
 	// when a report came before it (an interrupt, a take-over that ended).
 	reasonNeedsAPerson = "needs a person"
+	// ReportTextLimit is the most characters of a report's summary or
+	// question in the Runs list, the "…" at the end of a cut included.
+	ReportTextLimit = 1000
 )
 
 // liveRunStates are the states of an Active Run: an Execution queued or
@@ -148,7 +151,8 @@ type RunSummary struct {
 	Active bool `json:"active"`
 	Closed bool `json:"closed"`
 	// Summary and Question are the agent's text in the report that the Run
-	// waits on a person for. AddWaitingReports sets them.
+	// waits on a person for, cut to ReportTextLimit. AddWaitingReports sets
+	// them.
 	Summary  string `json:"summary,omitempty"`
 	Question string `json:"question,omitempty"`
 }
@@ -244,9 +248,17 @@ func (s *ClickHouseLogs) AddWaitingReports(ctx context.Context, projectID uint32
 		if err := rows.Scan(&file, &summary, &question); err != nil {
 			return fmt.Errorf("read the reports of waiting runs: %w", err)
 		}
-		waiting[file].Summary, waiting[file].Question = summary, question
+		waiting[file].Summary, waiting[file].Question = cutReportText(summary), cutReportText(question)
 	}
 	return rows.Err()
+}
+
+func cutReportText(text string) string {
+	runes := []rune(text)
+	if len(runes) <= ReportTextLimit {
+		return text
+	}
+	return string(runes[:ReportTextLimit-1]) + "…"
 }
 
 // RunEvents are the events of one Run of a Project in run.seq order, each

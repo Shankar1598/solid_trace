@@ -38,7 +38,6 @@ class McpRunToolsTest < ActiveSupport::TestCase
     assert_equal [ "Fix the cart total", "cli", "bitbucket.org/acme/shop", "web", { "kind" => "person", "id" => "7", "name" => "Ana" }, 1 ],
       first.values_at("title", "trigger", "repository", "folder", "actor", "executions")
     assert_equal [ "Two price rules fit.", "Which rule wins?" ], first.values_at("summary", "question")
-    assert_not second.key?("question")
     assert_equal "2026-11-15T11:00:00.000Z", first["last_event_at"]
     assert_equal "http://console.test/acme/runs/r1", first["link"]
     assert_equal false, got.json["more"]
@@ -200,7 +199,7 @@ class McpRunToolsTest < ActiveSupport::TestCase
   def stub_runs(from:, to:, runs:, more: false, **filters)
     body = { from: from, to: to, **filters }
     stub_request(:post, "#{EventStore.base_url}/api/#{@agent.id}/runs")
-      .with(body: ->(sent) { JSON.parse(sent).compact == body.stringify_keys.merge("limit" => filters[:limit] || 100).compact })
+      .with(body: ->(sent) { JSON.parse(sent).compact == body.stringify_keys.merge("limit" => filters[:limit] || 100, "waiting_reports" => true).compact })
       .to_return(status: 200, body: { runs: runs, more: more }.to_json, headers: { "Content-Type" => "application/json" })
   end
 
