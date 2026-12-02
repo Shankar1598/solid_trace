@@ -397,6 +397,9 @@ type execution struct {
 	// stopTerminal ends the interactive form's terminal (nil: the
 	// headless form, or no terminal yet). The end calls it, under mu.
 	stopTerminal func()
+	// handBackDue is true when the hand-back command came before the
+	// terminal started (handBack). Under mu.
+	handBackDue bool
 	// coreEnv is the environment of the hc commands (the interactive
 	// form): the run user's names and home, and no secret.
 	coreEnv []string

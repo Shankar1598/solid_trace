@@ -226,9 +226,13 @@ func (e *execution) runInteractive(environ []string) dispatcherapi.ExecutionEnd 
 		e.kill = time.AfterFunc(endWait, e.killAll)
 	}
 	stop := e.stopTerminal
+	handBack := e.handBackDue && !ending
 	e.mu.Unlock()
 	if ending {
 		go stop()
+	}
+	if handBack {
+		e.beginEnd(dispatcherapi.EndHandedBack, "", true)
 	}
 	code := e.waitForTerminal(address)
 	e.killAll()
@@ -266,6 +270,21 @@ func (e *execution) saveTakeOver() (parent string, err error) {
 			len(saved.Skipped))
 	}
 	return saved.parent, nil
+}
+
+// handBack ends the take-over at the hand-back command, as at a stop. The
+// save, the push and the end call follow. Before the terminal starts, the
+// end waits for it: an end of the setup would save nothing
+// (saveTakeOver). The headless agent's work in the checkout would then go
+// with the machine.
+func (e *execution) handBack() {
+	e.mu.Lock()
+	started := e.stopTerminal != nil
+	e.handBackDue = !started
+	e.mu.Unlock()
+	if started {
+		e.beginEnd(dispatcherapi.EndHandedBack, "", true)
+	}
 }
 
 // waitForTerminal waits until the terminal's program ended, and gives its

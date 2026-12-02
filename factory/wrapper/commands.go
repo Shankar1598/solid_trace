@@ -67,9 +67,7 @@ func (e *execution) pollCommands(ctx context.Context) {
 				// take-over Execution, which starts on this machine.
 				e.beginEnd(dispatcherapi.EndTakenOver, "", true)
 			case dispatcherapi.CommandHandBack:
-				// The terminal ends as at a stop; the save, the push and
-				// the end call follow.
-				e.beginEnd(dispatcherapi.EndHandedBack, "", true)
+				e.handBack()
 			case dispatcherapi.CommandMessage:
 				if c.Message != nil {
 					e.takeMessage(*c.Message, c.Seq)
