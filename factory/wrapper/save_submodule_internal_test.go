@@ -269,6 +269,9 @@ func TestASubmodulesURLMustBeOnTheForge(t *testing.T) {
 	for raw, want := range map[string]string{
 		"git@bitbucket.org:example/lib.git":       "https://git.example.test/git/example/lib.git",
 		"ssh://git@bitbucket.org/example/lib.git": "https://git.example.test/git/example/lib.git",
+		// Bitbucket's SSH-only host has the same repositories.
+		"git@ssh.bitbucket.org:example/lib.git":       "https://git.example.test/git/example/lib.git",
+		"ssh://git@ssh.bitbucket.org/example/lib.git": "https://git.example.test/git/example/lib.git",
 		"../lib.git":   "https://git.example.test/git/example/lib.git",
 		"./nested.git": "https://git.example.test/git/example/shop.git/nested.git",
 		"https://git.example.test/git/other/lib.git":       "https://git.example.test/git/other/lib.git",
@@ -280,6 +283,7 @@ func TestASubmodulesURLMustBeOnTheForge(t *testing.T) {
 		"/srv/lib.git":                                     "",
 		"ext::sh -c touch% /tmp/x":                         "",
 		"git@elsewhere.example:example/lib.git":            "",
+		"git@ssh.elsewhere.example:example/lib.git":        "",
 	} {
 		got, err := e.submoduleURL(raw, parent)
 		if want == "" && err == nil {

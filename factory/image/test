@@ -315,12 +315,16 @@ no_proxy=localhost,127.0.0.1,169.254.169.254,metadata.google.internal,10.100.0.3
 }
 
 git_has_no_credential_helper_and_uses_https() {
-  local got
+  local got url
   ! as root git config --system --get-all credential.helper || want "no credential helper in the system's git configuration"
   got="$(as agent git ls-remote --get-url git@github.com:example/repo.git)"
   [ "$got" = https://github.com/example/repo.git ] || want "git over ssh rewritten to HTTPS, got: $got"
   got="$(as agent git ls-remote --get-url ssh://git@bitbucket.org/example/repo.git)"
   [ "$got" = https://bitbucket.org/example/repo.git ] || want "git over ssh rewritten to HTTPS for Bitbucket, got: $got"
+  for url in git@ssh.bitbucket.org:example/repo.git ssh://git@ssh.bitbucket.org/example/repo.git; do
+    got="$(as agent git ls-remote --get-url "$url")"
+    [ "$got" = https://bitbucket.org/example/repo.git ] || want "$url rewritten to HTTPS, got: $got"
+  done
 }
 
 nomad_client_settings_are_in_place() {

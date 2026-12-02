@@ -124,6 +124,22 @@ func TestASubmoduleWithAnSSHURLClonesOverHTTPSWithTheCredentialHelper(t *testing
 	}
 }
 
+func TestASubmoduleOnBitbucketsSSHOnlyHostClonesOverHTTPS(t *testing.T) {
+	env, ana := newEnv(t)
+	env.Forge.AddRepo("example/lib", map[string]string{"lib.rb": "lib"})
+	env.Forge.AddSubmodule("example/shop", "main", "vendor/lib", "git@ssh.bitbucket.org:example/lib.git", "example/lib")
+	env.Forge.AddRepo("example/gem", map[string]string{"gem.rb": "gem"})
+	gem := filepath.Join(t.TempDir(), "gem")
+	env.Runner.Agent(takeTask, shell(`test -f vendor/lib/lib.rb && git clone -q ssh://git@ssh.bitbucket.org/example/gem.git `+gem+
+		` && test -f `+gem+`/gem.rb && solidtrace report --outcome done --summary "Both"`), reply, result, waitForEnd)
+
+	id := start(t, env, ana, "Use the library")
+	run := waitFor(t, env, ana, id, dispatcherapi.StateDone)
+	if run.Summary != "Both" {
+		t.Errorf("the Run: %+v", run)
+	}
+}
+
 func TestTheEndDeletesTheWorkspaceTheRunUsersHomeAndTheSecretsAndKeepsTheCaches(t *testing.T) {
 	env, ana := newEnv(t)
 	env.Runner.Agent(takeTask, shell(`mkdir -p "$XDG_CACHE_HOME/gems" && echo kept > "$XDG_CACHE_HOME/gems/rack" && `+
