@@ -309,8 +309,12 @@ The record of a PR's reviews that the `open-pr` and `update-pr` skills write to 
 _Avoid_: PR record, review report, findings record
 
 **PR state**:
-Whether the PR of a **Review record** is open, merged or closed, as **Console** read it from Bitbucket Cloud or GitHub at most 10 minutes ago, with the target branch, the merge commit and the time of the merge or the close. Console does not read a merged or closed PR again.
+Whether the PR of a **Review record** is open, merged or closed, as **Console** read it from Bitbucket Cloud or GitHub at most 10 minutes ago, with the target branch, the merge commit and the time of the merge or the close, and the PR's commits after its **Reviewed head**. Console does not read a merged or closed PR again, unless its last read had an error.
 _Avoid_: PR status, PR outcome
+
+**Reviewed head**:
+The commit that the last review of a PR saw: the `head` of the review run with the latest `start`, of the runs in the PR's newest **Review record** that have a `head`. The PR's commits after it are the commits that no review saw. A record from a CLI before v0.27.2 has none.
+_Avoid_: last reviewed commit, review head
 
 **Evidence file**:
 A screenshot, a video, or a Markdown text file that an agent uploads with `solidtrace evidence add` to prove a PR: a PNG, JPEG, WebP or GIF image, or an MP4 or WebM video, of at most 32 MiB, or a Markdown text file in UTF-8, of at most 1 MiB. It belongs to the **Agent session** that uploaded it. EventStore keeps it, and the PR body links to its page in **Console**, which each member of the **Organization** can open after sign-in. **Evidence Retention** deletes it.
