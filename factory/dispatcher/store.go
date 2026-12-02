@@ -417,8 +417,8 @@ var migrations = []string{
 		PRIMARY KEY (run_id, name)
 	) WITHOUT ROWID;`,
 	// The take-over of a Run with no live Execution (ticket 62):
-	// take_over_by_* is the person whose take-over queued the Run, or who
-	// started it interactive ('' is none). The Run's next Execution is then in the interactive form,
+	// take_over_by_* is the person whose take-over queued the Run ('' is
+	// none). The Run's next Execution is then in the interactive form,
 	// and its start clears them.
 	`ALTER TABLE runs ADD COLUMN take_over_by_id TEXT NOT NULL DEFAULT '';
 	ALTER TABLE runs ADD COLUMN take_over_by_name TEXT NOT NULL DEFAULT '';`,
@@ -544,7 +544,9 @@ type storedRun struct {
 	// that started the Run, and its edit ("" for another trigger).
 	ticketConnectionID, ticketID, ticketEdit string
 	// takeOverBy is the person of an interactive start (zero for a Run
-	// that starts headless): the Run's first Execution is their take-over.
+	// that starts headless): insertRun writes them to take_over_by_*, as a
+	// take-over of a Run with no live Execution does, so the Run's first
+	// Execution is their take-over.
 	takeOverBy actor
 }
 

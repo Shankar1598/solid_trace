@@ -36,7 +36,8 @@ func longPrompt(prompt string) string {
 	if len(prompt) <= maxPrompt {
 		return ""
 	}
-	return "the prompt is " + strconv.Itoa(len(prompt)) + " bytes; it is at most 64 KiB (65536 bytes)"
+	return "the prompt is " + strconv.Itoa(len(prompt)) + " bytes; it is at most " + strconv.Itoa(maxPrompt>>10) +
+		" KiB (" + strconv.Itoa(maxPrompt) + " bytes)"
 }
 
 // genericKind is the <kind> of a sender's webhook URL. No connection has
