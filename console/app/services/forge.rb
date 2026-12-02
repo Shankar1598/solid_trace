@@ -43,6 +43,7 @@ module Forge
     403 => "the token cannot read the repository: save a token on Settings → Agent sessions",
     404 => "the PR is not there, or the token cannot read its repository",
   }.freeze
+  RATE_LIMIT_HINT = "the forge limits the rate: Console reads again in 10 minutes"
 
   # The adapter of each forge, by the host of its PRs.
   def self.adapters
@@ -78,8 +79,11 @@ module Forge
     end
     status = response.code.to_i
     unless status.between?(200, 299)
-      hint = HINTS[status]
-      raise ReadFailed.new("#{call}: #{forge} answered #{status}#{" (#{hint})" if hint}", stop: status == 429 || status >= 500)
+      # GitHub answers 403, not 429, when the hourly limit of a token, or
+      # of a read with no token, is used up.
+      limited = status == 429 || (status == 403 && response["x-ratelimit-remaining"] == "0")
+      hint = limited ? RATE_LIMIT_HINT : HINTS[status]
+      raise ReadFailed.new("#{call}: #{forge} answered #{status}#{" (#{hint})" if hint}", stop: limited || status >= 500)
     end
     JSON.parse(response.body)
   rescue JSON::ParserError

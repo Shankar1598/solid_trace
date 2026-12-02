@@ -99,7 +99,7 @@ class PullRequestStatesJobTest < ActiveSupport::TestCase
     PullRequestStatesJob.perform_now
 
     assert_not_requested second
-    assert_equal "read PR 1: GitHub answered 429", row("#{GITHUB}/1").error
+    assert_equal "read PR 1: GitHub answered 429 (the forge limits the rate: Console reads again in 10 minutes)", row("#{GITHUB}/1").error
     assert_nil row("#{GITHUB}/2")
     assert_equal "open", row("#{BITBUCKET}/3").state
   end

@@ -136,11 +136,18 @@ class ForgeTest < ActiveSupport::TestCase
   end
 
   test "a rate limit, a server failure or no answer stops the forge for this run" do
-    [ 429, 500, 503 ].each do |status|
+    [ 500, 503 ].each do |status|
       stub_json(GITHUB_PR, {}, status: status)
       failed = assert_raises(Forge::ReadFailed) { Forge::Github.new(token: "gh-token").read(github_link) }
       assert failed.stop?, status
       assert_equal "read PR 7: GitHub answered #{status}", failed.message
+    end
+
+    [ [ 429, {} ], [ 403, { "X-RateLimit-Remaining" => "0" } ] ].each do |status, headers|
+      stub_request(:get, GITHUB_PR).to_return(status: status, body: "{}", headers: headers)
+      failed = assert_raises(Forge::ReadFailed) { Forge::Github.new.read(github_link) }
+      assert failed.stop?, status
+      assert_equal "read PR 7: GitHub answered #{status} (the forge limits the rate: Console reads again in 10 minutes)", failed.message
     end
 
     stub_request(:get, GITHUB_PR).to_timeout
