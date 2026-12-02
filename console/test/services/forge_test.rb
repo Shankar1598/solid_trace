@@ -121,6 +121,55 @@ class ForgeTest < ActiveSupport::TestCase
     assert_requested asked
   end
 
+  # The commits of a PR
+
+  test "Bitbucket: the commits of a PR come oldest first, with their parents, over each page and with the token" do
+    stub_json("#{BITBUCKET_PR}/commits?pagelen=100", {
+      values: [ { hash: "c" * 40, date: "2026-12-01T10:00:00+00:00", message: "Fix the list\n\nThe body.", parents: [ { hash: "b" * 40 } ] } ],
+      next: "#{BITBUCKET_PR}/commits?pagelen=100&page=2",
+    }).with(basic_auth: [ "ada@acme.test", "bb-token" ])
+    stub_json("#{BITBUCKET_PR}/commits?pagelen=100&page=2",
+      { values: [ { hash: "b" * 40, date: "2026-12-01T07:00:00+00:00", message: "Reviewed", parents: [ { hash: "a" * 40 }, { hash: "9" * 40 } ] } ] })
+      .with(basic_auth: [ "ada@acme.test", "bb-token" ])
+
+    commits = Forge::Bitbucket.new(token: "bb-token", email: "ada@acme.test").commits(bitbucket_link)
+
+    assert_equal [ Forge::Commit.new(sha: "b" * 40, at: Time.utc(2026, 12, 1, 7), subject: "Reviewed", parents: [ "a" * 40, "9" * 40 ]),
+                   Forge::Commit.new(sha: "c" * 40, at: Time.utc(2026, 12, 1, 10), subject: "Fix the list", parents: [ "b" * 40 ]) ], commits
+  end
+
+  test "Bitbucket: a next page on another host is a failure, and the token does not go there" do
+    stub_json("#{BITBUCKET_PR}/commits?pagelen=100", { values: [], next: "https://elsewhere.test/steal" })
+
+    failed = assert_raises(Forge::ReadFailed) { Forge::Bitbucket.new(token: "bb-token").commits(bitbucket_link) }
+
+    assert_equal "read the commits of PR 7: Bitbucket gave a page that is not on https://api.bitbucket.org/2.0", failed.message
+    assert_not_requested :get, %r{elsewhere\.test}
+  end
+
+  test "GitHub: the commits of a PR come oldest first, as GitHub gives them, with the committer's time" do
+    stub_json("#{GITHUB_PR}/commits?per_page=100&page=1", [
+      { sha: "b" * 40, commit: { message: "Reviewed", committer: { date: "2026-12-01T07:00:00Z" } }, parents: [ { sha: "a" * 40 } ] },
+      { sha: "c" * 40, commit: { message: "Fix the list\n", committer: { date: "2026-12-01T10:00:00Z" } }, parents: [ { sha: "b" * 40 } ] }
+    ]).with(headers: { "Authorization" => "Bearer gh-token" })
+
+    commits = Forge::Github.new(token: "gh-token").commits(github_link)
+
+    assert_equal [ [ "b" * 40, Time.utc(2026, 12, 1, 7), "Reviewed", [ "a" * 40 ] ], [ "c" * 40, Time.utc(2026, 12, 1, 10), "Fix the list", [ "b" * 40 ] ] ],
+      commits.map { |c| [ c.sha, c.at, c.subject, c.parents ] }
+  end
+
+  test "commits in another shape are a failure of that PR only" do
+    stub_json("#{GITHUB_PR}/commits?per_page=100&page=1", { message: "not a list" })
+    failed = assert_raises(Forge::ReadFailed) { Forge::Github.new.commits(github_link) }
+    assert_equal "read the commits of PR 7: GitHub gave an answer that is not the expected JSON", failed.message
+
+    stub_json("#{GITHUB_PR}/commits?per_page=100&page=1", [ { commit: { committer: { date: "2026-12-01T07:00:00Z" } } } ])
+    failed = assert_raises(Forge::ReadFailed) { Forge::Github.new.commits(github_link) }
+    assert_equal "read the commits of PR 7: GitHub gave a commit with no hash", failed.message
+    assert_not failed.stop?
+  end
+
   # Failures
 
   test "a refusal names the call and the status, never the token, and does not stop the forge" do

@@ -42,6 +42,27 @@ module Forge
       PullRequest.new(state: state, base: base, merge_commit: nil, closed_at: closed_at)
     end
 
+    # The PR's commits, oldest first. Bitbucket gives them newest first, in
+    # pages that each give the URL of the next. The list of a merged PR also
+    # has the PR's merge commit.
+    def commits(link)
+      call = "read the commits of PR #{link.number}"
+      url = "#{API}/repositories/#{link.repo}/pullrequests/#{link.number}/commits?pagelen=100"
+      commits = []
+      while url
+        # The token goes only to the API.
+        raise ReadFailed, "#{call}: #{NAME} gave a page that is not on #{API}" unless url.is_a?(String) && url.start_with?("#{API}/")
+
+        page = get(call, url)
+        Forge.items(NAME, call, page["values"]).each do |item|
+          parents = Forge.items(NAME, call, item["parents"] || []).map { |parent| parent["hash"] }
+          commits << Forge.commit(NAME, call, sha: item["hash"], date: item["date"], message: item["message"], parents: parents)
+        end
+        url = page["next"]
+      end
+      commits.reverse
+    end
+
     private
 
     def get(call, url)

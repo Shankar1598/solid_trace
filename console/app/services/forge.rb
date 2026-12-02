@@ -97,6 +97,21 @@ module Forge
     raise ReadFailed.new("#{call}: Console cannot reach #{forge} (#{e.class})", stop: true)
   end
 
+  # The items of a list in a forge's answer, each a JSON object.
+  def self.items(forge, call, list)
+    return list if list.is_a?(Array) && list.all?(Hash)
+
+    raise ReadFailed, "#{call}: #{forge} gave an answer that is not the expected JSON"
+  end
+
+  # A Commit from the fields of a commit in a forge's answer. Its subject
+  # is the first line of message.
+  def self.commit(forge, call, sha:, date:, message:, parents:)
+    raise ReadFailed, "#{call}: #{forge} gave a commit with no hash" unless sha.is_a?(String) && sha.present?
+
+    Commit.new(sha: sha, at: time(forge, call, date), subject: message.to_s.lines.first.to_s.strip, parents: parents)
+  end
+
   # The time of an ISO 8601 text in a forge's answer.
   def self.time(forge, call, text)
     Time.iso8601(text.to_s).utc

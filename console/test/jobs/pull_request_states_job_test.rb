@@ -18,10 +18,27 @@ class PullRequestStatesJobTest < ActiveSupport::TestCase
     create(:project) # not an Agent Project: never read
   end
 
-  def stub_records(prs, project: @project)
+  # The list of the Review records of prs, and the newest record of each:
+  # with one reviewed run whose head is heads[pr], or with no head.
+  def stub_records(prs, project: @project, heads: {})
     rows = prs.map { |pr| { key: pr, pr: pr, round: 1 } }
     stub_request(:post, "#{EventStore.base_url}/api/#{project.id}/review-records")
       .to_return(status: 200, body: { review_records: rows, more: false }.to_json, headers: { "Content-Type" => "application/json" })
+    stub_request(:post, "#{EventStore.base_url}/api/#{project.id}/review-records/record").to_return do |request|
+      pr = JSON.parse(request.body)["key"]
+      record = { pr: pr, round: 1, reviews: [ { run: 1, start: "2026-12-01T08:00:00Z", head: heads[pr] } ] }
+      { status: 200, body: { review_record: { key: pr, pr: pr }, record: record.to_json, rounds: [] }.to_json,
+        headers: { "Content-Type" => "application/json" } }
+    end
+  end
+
+  # A commit as Bitbucket (hash:) or GitHub (sha:) lists it.
+  def bitbucket_commit(hash, date, message, parents: [ "0" * 40 ])
+    { hash: hash, date: date, message: message, parents: parents.map { |parent| { hash: parent } } }
+  end
+
+  def github_commit(sha, date, message, parents: [ "0" * 40 ])
+    { sha: sha, commit: { message: message, committer: { date: date } }, parents: parents.map { |parent| { sha: parent } } }
   end
 
   def stub_forge(url, body, status: 200)
@@ -124,6 +141,97 @@ class PullRequestStatesJobTest < ActiveSupport::TestCase
 
     assert_equal 0, @project.pull_request_states.count
     assert_equal "open", other.pull_request_states.sole.state
+  end
+
+  # After the review
+
+  test "an open GitHub PR keeps its commits after the reviewed head, oldest first, from all the pages, with no merge commit" do
+    reviewed = "b" * 40
+    stub_records([ "#{GITHUB}/1" ], heads: { "#{GITHUB}/1" => reviewed })
+    stub_forge("#{GITHUB_API}/pulls/1", { state: "open", base: { ref: "main" } })
+    first_page = [ github_commit("a" * 40, "2026-11-30T08:00:00Z", "Before the review"),
+                   github_commit(reviewed, "2026-12-01T07:00:00Z", "Reviewed") ] +
+      (1..97).map { |n| github_commit(n.to_s.rjust(40, "1"), "2026-12-01T09:00:00Z", "Change #{n}") } +
+      [ github_commit("d" * 40, "2026-12-01T10:00:00Z", "Merge main into the branch", parents: [ "c" * 40, "9" * 40 ]) ]
+    stub_forge("#{GITHUB_API}/pulls/1/commits?per_page=100&page=1", first_page)
+    stub_forge("#{GITHUB_API}/pulls/1/commits?per_page=100&page=2", [ github_commit("e" * 40, "2026-12-01T11:00:00+02:00", "Fix the page\n\nThe body.") ])
+
+    PullRequestStatesJob.perform_now
+
+    after_review = row("#{GITHUB}/1").after_review
+    assert_equal [ "known", reviewed, 98 ], [ after_review["status"], after_review["reviewed_head"], after_review["commits"].size ]
+    assert_equal({ "hash" => "1" * 39 + "1", "at" => "2026-12-01T09:00:00Z", "subject" => "Change 1" }, after_review["commits"].first)
+    assert_equal({ "hash" => "e" * 40, "at" => "2026-12-01T09:00:00Z", "subject" => "Fix the page" }, after_review["commits"].last)
+    assert_not_includes after_review["commits"].pluck("hash"), "d" * 40
+  end
+
+  test "the run that first sees a Bitbucket PR merged writes its last after_review, and the next run reads it no more" do
+    stub_records([ "#{BITBUCKET}/1" ], heads: { "#{BITBUCKET}/1" => "b" * 40 })
+    stub_forge("#{BITBUCKET_API}/pullrequests/1", { state: "MERGED", destination: { branch: { name: "main" } }, merge_commit: { hash: MERGE[0, 12] } })
+    stub_forge("#{BITBUCKET_API}/commit/#{MERGE[0, 12]}", { hash: MERGE, date: "2026-12-01T12:00:00+00:00" })
+    # Bitbucket gives the newest first, the PR's merge commit first of all.
+    commits = stub_forge("#{BITBUCKET_API}/pullrequests/1/commits?pagelen=100", {
+      values: [ bitbucket_commit(MERGE, "2026-12-01T12:00:00+00:00", "Merged in feature (pull request #1)", parents: [ "9" * 40, "c" * 40 ]),
+                bitbucket_commit("c" * 40, "2026-12-01T10:00:00+00:00", "Fix the list") ],
+      next: "#{BITBUCKET_API}/pullrequests/1/commits?pagelen=100&page=2",
+    })
+    stub_forge("#{BITBUCKET_API}/pullrequests/1/commits?pagelen=100&page=2",
+      { values: [ bitbucket_commit("b" * 40, "2026-12-01T07:00:00+00:00", "Reviewed"), bitbucket_commit("a" * 40, "2026-11-30T07:00:00+00:00", "First") ] })
+
+    2.times { PullRequestStatesJob.perform_now }
+
+    assert_requested commits, times: 1
+    assert_equal [ "merged", nil ], row("#{BITBUCKET}/1").attributes.values_at("state", "error")
+    assert_equal({ "status" => "known", "reviewed_head" => "b" * 40,
+                   "commits" => [ { "hash" => "c" * 40, "at" => "2026-12-01T10:00:00Z", "subject" => "Fix the list" } ] },
+      row("#{BITBUCKET}/1").after_review)
+  end
+
+  test "a PR without the reviewed head is a rebase, and a record with no head does not read the commits" do
+    stub_records([ "#{GITHUB}/1", "#{GITHUB}/2" ], heads: { "#{GITHUB}/1" => "b" * 40 })
+    stub_forge("#{GITHUB_API}/pulls/1", { state: "open", base: { ref: "main" } })
+    stub_forge("#{GITHUB_API}/pulls/1/commits?per_page=100&page=1", [ github_commit("f" * 40, "2026-12-01T09:00:00Z", "Rebased") ])
+    stub_forge("#{GITHUB_API}/pulls/2", { state: "open", base: { ref: "main" } })
+
+    PullRequestStatesJob.perform_now
+
+    assert_equal({ "status" => "head_not_in_pr", "reviewed_head" => "b" * 40, "commits" => [] }, row("#{GITHUB}/1").after_review)
+    assert_equal({ "status" => "no_reviewed_head", "reviewed_head" => nil, "commits" => [] }, row("#{GITHUB}/2").after_review)
+    assert_not_requested :get, "#{GITHUB_API}/pulls/2/commits?per_page=100&page=1"
+  end
+
+  test "a failed read of the commits keeps the state just read and the last after_review, and the PR is read again" do
+    stub_records([ "#{GITHUB}/1", "#{GITHUB}/2" ], heads: { "#{GITHUB}/1" => "b" * 40, "#{GITHUB}/2" => "b" * 40 })
+    last = { "status" => "known", "reviewed_head" => "b" * 40, "commits" => [] }
+    @project.pull_request_states.create!(url: "#{GITHUB}/1", state: "open", after_review: last)
+    merged = stub_forge("#{GITHUB_API}/pulls/1", { state: "closed", base: { ref: "main" }, merged_at: "2026-12-01T12:00:00Z", merge_commit_sha: MERGE })
+    stub_forge("#{GITHUB_API}/pulls/1/commits?per_page=100&page=1", { message: "Not Found" }, status: 404)
+    stub_forge("#{GITHUB_API}/pulls/2", { state: "open", base: { ref: "main" } })
+    second = stub_forge("#{GITHUB_API}/pulls/2/commits?per_page=100&page=1", [])
+
+    travel_to Time.utc(2026, 12, 2, 9) do
+      PullRequestStatesJob.perform_now
+    end
+
+    assert_equal [ "merged", MERGE, Time.utc(2026, 12, 2, 9), "read the commits of PR 1: GitHub answered 404 (the PR is not there, or the token cannot read its repository)", last ],
+      row("#{GITHUB}/1").attributes.values_at("state", "merge_commit", "checked_at", "error", "after_review")
+    assert_requested second
+    assert_equal "head_not_in_pr", row("#{GITHUB}/2").after_review["status"]
+
+    PullRequestStatesJob.perform_now
+    assert_requested merged, times: 2
+  end
+
+  test "a rate limit on the commits stops that forge for the run" do
+    stub_records([ "#{GITHUB}/1", "#{GITHUB}/2" ], heads: { "#{GITHUB}/1" => "b" * 40 })
+    stub_forge("#{GITHUB_API}/pulls/1", { state: "open", base: { ref: "main" } })
+    stub_request(:get, "#{GITHUB_API}/pulls/1/commits?per_page=100&page=1").to_return(status: 429, body: "{}")
+    second = stub_forge("#{GITHUB_API}/pulls/2", { state: "open", base: { ref: "main" } })
+
+    PullRequestStatesJob.perform_now
+
+    assert_equal [ "open", true ], row("#{GITHUB}/1").then { |r| [ r.state, r.error.include?("limits the rate") ] }
+    assert_not_requested second
   end
 
   test "one run at a time: a run that overlaps one still going is dropped" do

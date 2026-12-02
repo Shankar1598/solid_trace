@@ -20,7 +20,9 @@ class PullRequestState < ApplicationRecord
   validates :url, presence: true
   validates :state, inclusion: { in: STATES }, allow_nil: true
 
-  scope :done, -> { where(state: DONE) }
+  # A PR with an error is read again, so that a failed read of its commits
+  # in the run that first saw it merged or closed is not its last.
+  scope :done, -> { where(state: DONE, error: nil) }
 
   # The url of a PR's row: the PR as the Review record has it, in lower
   # case and with no "/" at the end, so that the same PR has one row.

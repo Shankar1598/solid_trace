@@ -1,15 +1,18 @@
 # frozen_string_literal: true
 
 # Every 10 minutes (config/recurring.yml): reads from its forge the state of
-# each PR of each Agent Project's Review records, and keeps it in
-# pull_request_states, for the Review records pages and the MCP server.
+# each PR of each Agent Project's Review records, and the PR's commits that
+# no review saw, and keeps them in pull_request_states, for the Review
+# records pages and the MCP server.
 #
 # It reads the PRs of the 500 PRs stored last (EventStore's limit) that a
 # forge adapter knows (Forge.link), except those that are merged or closed
-# already: a PR that opens again is not seen again. A Bitbucket PR is read
-# only when the Agent Project has a Bitbucket token. A refusal sets the
-# error of that PR's row. A rate limit, a forge failure or no answer stops
-# that forge until the next run. One PR's failure never stops the others.
+# already: a PR that opens again is not seen again. The run that first sees
+# a PR merged or closed also writes its last after_review. A Bitbucket PR is
+# read only when the Agent Project has a Bitbucket token. A refusal sets the
+# error of that PR's row, and a PR with an error is read again. A rate
+# limit, a forge failure or no answer stops that forge until the next run.
+# One PR's failure never stops the others.
 # A run reads the forge again and writes the same rows, so a second run
 # after a crash comes to the same rows.
 class PullRequestStatesJob < ApplicationJob
@@ -29,21 +32,23 @@ class PullRequestStatesJob < ApplicationJob
   private
 
   def refresh(project)
-    links = review_record_links(project)
-    done = project.pull_request_states.done.where(url: links.map(&:url)).pluck(:url).to_set
+    prs = review_record_links(project)
+    done = project.pull_request_states.done.where(url: prs.keys.map(&:url)).pluck(:url).to_set
     adapters = {}
     stopped = Set.new
-    links.each do |link|
+    prs.each do |link, pr|
       next if done.include?(link.url) || stopped.include?(link.adapter)
 
       adapter = adapters.fetch(link.adapter) { adapters[link.adapter] = link.adapter.for(project) }
       next unless adapter
 
       begin
-        pr = adapter.read(link)
-        save(project, link, **pr.to_h, checked_at: Time.current, error: nil)
+        state = { **adapter.read(link).to_h, checked_at: Time.current }
+        save(project, link, **state, after_review: after_review(project, pr, adapter, link, state[:merge_commit]), error: nil)
       rescue Forge::ReadFailed => e
-        save(project, link, error: e.message)
+        # After a good read of the PR, a failed read of its commits keeps
+        # the state that it read.
+        save(project, link, **state.to_h, error: e.message)
         stopped << link.adapter if e.stop?
       end
     end
@@ -52,10 +57,27 @@ class PullRequestStatesJob < ApplicationJob
   end
 
   # The PRs of the Agent Project's Review records that a forge adapter
-  # knows, each once.
+  # knows, each once: {Forge::Link => the PR as EventStore gives it}.
   def review_record_links(project)
     rows = EventStore.review_records!(project_id: project.id, read_timeout: EVENT_STORE_TIMEOUT_SECONDS).fetch("review_records", [])
-    rows.filter_map { |row| Forge.link(row["pr"]) }.uniq(&:url)
+    rows.filter_map { |row| (link = Forge.link(row["pr"])) && [ link, row["pr"] ] }.uniq { |link, _| link.url }.to_h
+  end
+
+  # The commits of the PR that no review saw (PullRequestState.after_review),
+  # from the head of the last review in the newest record of pr. The
+  # commits are read only when the record has a reviewed head.
+  def after_review(project, pr, adapter, link, merge_commit)
+    head = PullRequestState.reviewed_head(review_record(project, pr))
+    PullRequestState.after_review(head, head ? adapter.commits(link) : [], merge_commit: merge_commit)
+  end
+
+  # The newest Review record of pr, parsed; nil when EventStore no longer
+  # has it.
+  def review_record(project, pr)
+    json = EventStore.review_record!(project_id: project.id, key: pr, read_timeout: EVENT_STORE_TIMEOUT_SECONDS)["record"]
+    json && JSON.parse(json)
+  rescue EventStore::NotFound
+    nil
   end
 
   def save(project, link, **attributes)
