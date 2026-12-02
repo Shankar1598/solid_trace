@@ -37,7 +37,7 @@ const screens = [
 // retention, SQL queries), the factory's flow stack or demo (which set the
 // Console and Dispatcher URLs), or EventStore's query port.
 const ALONE = [
-  'agent-sessions', 'dashboard-sql', 'demo', 'email-settings', 'factory-integration', 'instance-settings',
+  'agent-sessions', 'dashboard-sql', 'demo', 'email-settings', 'factory-integration', 'fleet', 'instance-settings',
   'factory-memory', 'factory-memory-perf', 'factory-memory-sync', 'make-organization', 'mcp-oauth', 'mcp-oauth-client', 'palette', 'passkeys', 'runs', 'sign-up-closed',
   'trace-retention', 'ui-pass',
   // Its second test cuts EventStore's query port, and runs only with the port's switch.
