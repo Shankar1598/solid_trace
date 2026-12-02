@@ -169,11 +169,11 @@ class McpRunToolsTest < ActiveSupport::TestCase
     assert_match "EventStore", got.text
   end
 
-  test "both tools only read, and start_run is the one tool that changes a Run" do
+  test "both tools only read, and start_run and hand_back_run are the tools that change a Run" do
     assert McpTools::ListRuns.read_only?
     assert McpTools::GetRun.read_only?
     run_tools = McpServer::TOOLS.map(&:name_value).grep(/run/)
-    assert_equal %w[get_run list_runs run_monitor run_sql start_run], run_tools.sort
+    assert_equal %w[get_run hand_back_run list_runs run_monitor run_sql start_run], run_tools.sort
   end
 
   test "get_run gives each Execution's form, and the attach command of a take-over" do
@@ -190,8 +190,9 @@ class McpRunToolsTest < ActiveSupport::TestCase
       got.json["executions"].map { |e| e.values_at("id", "form", "attach") }
   end
 
-  test "start_run is listed only while the Factory is on, and not to a token that only reads or reads one Project" do
-    assert_not_includes listed_tools.map { |tool| tool[:name] }, "start_run"
+  test "start_run and hand_back_run are listed only while the Factory is on, and not to a token that only reads or reads one Project" do
+    writers = %w[hand_back_run start_run]
+    assert_empty listed_tools.map { |tool| tool[:name] } & writers
 
     InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
     read = McpServer.build(user: @user, request_url: CONSOLE_URL, read_only: true).handle(
@@ -199,9 +200,45 @@ class McpRunToolsTest < ActiveSupport::TestCase
     limited = McpServer.build(user: @user, request_url: CONSOLE_URL, project: @checkout).handle(
       { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} })[:result][:tools].map { |tool| tool[:name] }
 
-    assert_includes listed_tools.map { |tool| tool[:name] }, "start_run"
-    assert_not_includes read, "start_run"
-    assert_not_includes limited, "start_run"
+    assert_equal writers, (listed_tools.map { |tool| tool[:name] } & writers).sort
+    assert_empty read & writers
+    assert_empty limited & writers
+  end
+
+  test "hand_back_run hands the Run back as the user, with the message or none, and links to its Run page" do
+    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    queued = { "id" => "r9", "state" => "taken_over", "reason" => "taken over by Ana", "project" => "checkout" }
+    with_message = stub_dispatcher_hand_back("r9", { "text" => "Open the PR" }, queued)
+    no_message = stub_dispatcher_hand_back("r9", {}, queued)
+
+    first = call_tool(:hand_back_run, user: @user, run: "r9", message: "Open the PR")
+    call_tool(:hand_back_run, user: @user, run: "r9")
+    call_tool(:hand_back_run, user: @user, run: "r9", message: "  ")
+
+    assert_requested with_message
+    assert_requested no_message, times: 2
+    assert_equal [ "r9", "taken_over" ], first.json.values_at("id", "state")
+    assert_equal "http://console.test/acme/runs/r9", first.link
+    assert_requested(:post, "#{DISPATCHER}/api/v1/runs/r9/hand-back", times: 3) do |request|
+      token = Oauth::ConsoleToken.find_live(request.headers["Authorization"].to_s.delete_prefix("Bearer "))
+      token && token.user == @user && token.organization == @acme
+    end
+  end
+
+  test "hand_back_run gives the Dispatcher's refusal as a tool error, and refuses a Run id that is not one with no call" do
+    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    stub_request(:post, "#{DISPATCHER}/api/v1/runs/r9/hand-back").to_return(status: 409,
+      headers: { "Content-Type" => "application/json" },
+      body: { error: "the Run is running: only a taken-over Run can be handed back" }.to_json)
+
+    refused = call_tool(:hand_back_run, user: @user, run: "r9")
+    bad = call_tool(:hand_back_run, user: @user, run: "../stop")
+
+    assert refused.error?
+    assert_match "The Run is running: only a taken-over Run can be handed back", refused.text
+    assert bad.error?
+    assert_match "not a Run id", bad.text
+    assert_requested :post, "#{DISPATCHER}/api/v1/runs/r9/hand-back", times: 1
   end
 
   # A headless start sends no interactive field: a Dispatcher older than it
@@ -277,6 +314,11 @@ class McpRunToolsTest < ActiveSupport::TestCase
   def stub_dispatcher_start(request, run)
     stub_request(:post, "#{DISPATCHER}/api/v1/runs").with { |sent| JSON.parse(sent.body) == request }
       .to_return(status: 201, headers: { "Content-Type" => "application/json" }, body: run.to_json)
+  end
+
+  def stub_dispatcher_hand_back(id, request, run)
+    stub_request(:post, "#{DISPATCHER}/api/v1/runs/#{id}/hand-back").with { |sent| JSON.parse(sent.body) == request }
+      .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: run.to_json)
   end
 
   def stub_run(id, run, events)

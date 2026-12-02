@@ -16,7 +16,8 @@ module McpTools
       Each row has the Run's id, state and its reason, Project, repository, folder, trigger, title, the actor who
       started it, its PR (url, and outcome merged or declined, empty while open), the count of Executions,
       active and closed, last_event_at and a link to its Run page. more says whether the limit left Runs out.
-      get_run reads one Run, and start_run starts one. No tool messages or stops a Run.
+      get_run reads one Run, start_run starts one, and hand_back_run hands a taken-over Run back. No tool messages or
+      stops a Run.
     TEXT
     read_only!
     takes_organization

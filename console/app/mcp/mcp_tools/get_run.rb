@@ -20,7 +20,8 @@ module McpTools
       Each version has its Project, name, version, deleted, hash, writer, written_at, and a link to the version on
       the page of the file. A version has no text: get_memory reads the text.
       memory is null, with memory_error, when the Dispatcher does not answer.
-      list_runs lists the Runs, and start_run starts one. No tool messages or stops a Run.
+      list_runs lists the Runs, start_run starts one, and hand_back_run hands a taken-over Run back. No tool messages
+      or stops a Run.
     TEXT
     read_only!
     takes_organization

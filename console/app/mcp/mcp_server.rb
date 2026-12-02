@@ -51,6 +51,7 @@ module McpServer
     McpTools::ListRuns,
     McpTools::GetRun,
     McpTools::StartRun,
+    McpTools::HandBackRun,
     McpTools::ListMemories,
     McpTools::GetMemory,
     McpTools::CreateMemory,
@@ -92,7 +93,7 @@ module McpServer
   FACTORY_INSTRUCTIONS = <<~TEXT
     list_memories lists the Factory memory that the Runs of each Project keep, and get_memory reads one file with its history.
     create_memory, update_memory and delete_memory change the files, as a person does on the Factory memory page.
-    start_run starts a Run of a Project, also in a terminal that you attach to (interactive).
+    start_run starts a Run of a Project, also in a terminal that you attach to (interactive), and hand_back_run hands a taken-over Run back to the agent.
   TEXT
 
   # A server for one request, with the tools listed now: one that needs SQL
