@@ -120,7 +120,8 @@ func (e *execution) setupTakeOver(ctx context.Context, environ []string) error {
 // hook), with AskUserQuestion, and with SolidTrace's MCP server for an
 // Issue or a Monitor Run. With no transcript of the Agent session on the
 // machine (no Execution before started its harness), the session starts
-// with its id and the Run's task as its first message.
+// with its id, and its first message is that of a headless Execution: the
+// factory's commands and the Run's task.
 func (e *execution) interactiveArgs() []string {
 	args := []string{"--permission-mode", "bypassPermissions", "--settings", e.cfg.harnessSettings()}
 	if e.task.MCP != nil {
@@ -129,10 +130,11 @@ func (e *execution) interactiveArgs() []string {
 	if _, err := e.uploads.root().Stat(e.task.SessionID + ".jsonl"); err == nil {
 		return append(args, "--resume", e.task.SessionID)
 	}
-	// The Agent session starts here: its first message is the Run's task.
 	args = append(args, "--session-id", e.task.SessionID)
 	if e.task.Prompt != "" {
-		args = append(args, "--", e.task.Prompt)
+		// One argument: with a prompt of 64 KiB, it is below Linux's limit
+		// of 128 KiB for an argument.
+		args = append(args, "--", dispatcherapi.CommandsNote+e.task.Prompt)
 	}
 	return args
 }

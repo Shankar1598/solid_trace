@@ -17,7 +17,7 @@ module McpTools
     writes!(open_world: true)
     needs_factory!
     takes_project
-    argument :prompt, { type: "string", description: "The task of the Run, at most 64 KiB. It is the agent's first message." },
+    argument :prompt, { type: "string", description: "The task of the Run, at most 64 KiB. The agent gets it in its first message." },
              required: true
     argument :branch, { type: "string", description: "The base branch of the Run. With none, the Project's default base branch, " \
                                                      "else the repository's default branch." }

@@ -27,7 +27,8 @@ import (
 //
 // A person's start with interactive set queues the new Run in the same
 // way: its first Execution is the person's take-over, and the agent's
-// first message in the terminal is the Run's prompt.
+// first message in the terminal has the factory's commands and the Run's
+// prompt.
 //
 // A take-over Execution's end sets the Run's state from a report made
 // during it; with none, the Run waits on a person. Messages to a

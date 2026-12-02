@@ -1,6 +1,7 @@
 package wrapper_test
 
 import (
+	"encoding/json"
 	"regexp"
 	"strings"
 	"testing"
@@ -17,12 +18,14 @@ var (
 )
 
 // An interactive start runs no headless agent: the Run's first Execution
-// is the person's take-over, and its Agent session starts in the terminal
-// with the prompt as its first message.
-func TestAnInteractiveStartRunsTheFirstExecutionInATerminalWithThePromptAsTheFirstMessage(t *testing.T) {
+// is the person's take-over, and its Agent session starts in the terminal.
+// Its first message is that of a headless Run: the factory's commands,
+// then the prompt, here the longest that a start accepts.
+func TestAnInteractiveStartRunsTheFirstExecutionInATerminalWithTheCommandsAndThePromptAsTheFirstMessage(t *testing.T) {
 	env, ana := newEnv(t)
 
-	got := ana.CLI("start", "--dispatcher", env.URL(), "--project", "shop", "--interactive", "Fix the cart total")
+	prompt := "Fix the cart total" + strings.Repeat(".", 64<<10-len("Fix the cart total"))
+	got := ana.CLI("start", "--dispatcher", env.URL(), "--project", "shop", "--interactive", prompt)
 	m := startedInATerminalLine.FindStringSubmatch(got.Stdout)
 	if got.Code != 0 || m == nil {
 		t.Fatalf("solidtrace start --interactive: exit %d\n%s%s", got.Code, got.Stdout, got.Stderr)
@@ -72,9 +75,12 @@ func TestAnInteractiveStartRunsTheFirstExecutionInATerminalWithThePromptAsTheFir
 		t.Errorf("after the take-over the Run waits on a person with %q", run.Reason)
 	}
 	transcript := env.SolidTrace.Stored(sessionOf(t, env, id), sessionOf(t, env, id)+".jsonl")
-	if !strings.Contains(string(transcript), `"content":"Fix the cart total"`) {
-		t.Errorf("the transcript has no prompt:\n%s", transcript)
+	content, _ := json.Marshal(dispatcherapi.CommandsNote + prompt)
+	if !strings.Contains(string(transcript), `"content":`+string(content)) {
+		t.Errorf("the transcript's first message is not the factory's commands and the prompt:\n%.2000s", transcript)
 	}
+	checkFields(t, eventsOf(env, id, "execution_started")[0], map[string]any{
+		"message.sha256": dispatcherapi.TextSHA256(dispatcherapi.CommandsNote + prompt)})
 }
 
 // After an interactive start, the Run goes on as after a take-over. The

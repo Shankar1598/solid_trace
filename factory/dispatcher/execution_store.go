@@ -209,9 +209,10 @@ func (s *store) startExecution(id string, at time.Time, limits dispatcherapi.Lim
 		return run, err
 	}
 	defer tx.Rollback()
-	var runID, state, takenOverByID, takenOverByName string
-	if err := tx.QueryRow(`SELECT run_id, state, form, taken_over_by_id, taken_over_by_name FROM executions WHERE id = ?`,
-		id).Scan(&runID, &state, &run.form, &takenOverByID, &takenOverByName); err != nil {
+	var runID, state, takenOverByID, takenOverByName, wrapperVersion string
+	if err := tx.QueryRow(`SELECT run_id, state, form, taken_over_by_id, taken_over_by_name, wrapper_version
+		FROM executions WHERE id = ?`, id).
+		Scan(&runID, &state, &run.form, &takenOverByID, &takenOverByName, &wrapperVersion); err != nil {
 		return run, err
 	}
 	interactive := run.form == dispatcherapi.FormInteractive
@@ -299,6 +300,10 @@ func (s *store) startExecution(id string, at time.Time, limits dispatcherapi.Lim
 				text := run.prompt
 				if run.cause.any() {
 					text = run.cause.withStandingTask(text)
+				}
+				// A wrapper from before v0.28.0 gives the task alone.
+				if knowsHandBack(wrapperVersion) {
+					text = dispatcherapi.CommandsNote + text
 				}
 				details["message.id"] = dispatcherapi.TaskMessageID(id)
 				details["message.sha256"] = dispatcherapi.TextSHA256(text)
