@@ -82,7 +82,8 @@ Usage:
   solidtrace capture --detach
       The same, in the background: it reads the hook input, starts
       solidtrace capture with it, and returns at once. The hooks of the
-      SolidTrace plugin for Claude Code run this.
+      SolidTrace plugin for Claude Code run this. PostToolUse starts at
+      most one capture in 30 seconds for each Agent session.
   solidtrace capture status [--all]
       Show whether capture works on this machine: each setup step (the
       sign-in, the Claude Code plugin, the captured repositories list and

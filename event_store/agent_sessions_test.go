@@ -216,6 +216,64 @@ func TestAnInstallFromBeforeEffortGetsTheEffortColumnAtItsNextStart(t *testing.T
 	}
 }
 
+// The current step of an Agent session is the last value of its main
+// transcript over all its days. An Agent session that the server parsed
+// before the current step has none, until new lines of it are parsed.
+func TestTheCurrentStepOfAnAgentSessionOverTwoDaysAndAnUpgrade(t *testing.T) {
+	env := setupTestEnv(t)
+	defer env.Cleanup()
+	o := newAgentOrganization(t, env)
+
+	env.Clock.Set(time.Date(2026, 10, 2, 12, 0, 0, 0, time.UTC))
+	first := jsonl(
+		personAt("u1", "2026-10-02T11:00:00Z", "Add a cart page"),
+		replyAt("a1", "2026-10-02T11:00:05Z", "msg_1", "claude-opus-5-5", `{"type":"text","text":"I read the cart."}`),
+		replyAt("a2", "2026-10-02T11:00:06Z", "msg_1", "claude-opus-5-5", `{"type":"tool_use","id":"toolu_1","name":"Bash","input":{"description":"Run the tests"}}`),
+		toolResultAt("u2", "2026-10-02T11:00:07Z", "toolu_1"),
+	)
+	expectStatus(t, uploadUnit(t, env, o.secret, laptopSession, unitUpload{path: "session.jsonl", body: first}), 200)
+	want := storage.CurrentStep{PersonMessage: "Add a cart page", AgentText: "I read the cart.", ToolName: "Bash",
+		ToolDescription: "Run the tests", LastLineKind: "user/tool_result"}
+	if s := sessionTotalsOf(t, env, o.project, laptopSession); s.CurrentStep != want {
+		t.Errorf("Expected %+v, got %+v", want, s.CurrentStep)
+	}
+
+	env.Clock.Set(time.Date(2026, 10, 3, 12, 0, 0, 0, time.UTC))
+	// Each value sorts before the first day's, so only its offset makes it
+	// the last one.
+	second := jsonl(
+		personAt("u3", "2026-10-03T11:00:00Z", "Abort"),
+		replyAt("a3", "2026-10-03T11:00:01Z", "msg_2", "claude-opus-5-5", `{"type":"text","text":"Done."}`),
+		replyAt("a4", "2026-10-03T11:00:02Z", "msg_2", "claude-opus-5-5", `{"type":"tool_use","id":"toolu_2","name":"Agent","input":{}}`),
+	)
+	expectStatus(t, uploadUnit(t, env, o.secret, laptopSession, unitUpload{path: "session.jsonl", offset: len(first), body: second}), 200)
+	expectStatus(t, uploadUnit(t, env, o.secret, laptopSession, unitUpload{path: "subagents/agent-a1.jsonl", body: jsonl(
+		replyAt("s1", "2026-10-03T11:00:02Z", "msg_3", "claude-opus-5-5", `{"type":"text","text":"Found it."}`))}), 200)
+	want = storage.CurrentStep{PersonMessage: "Abort", AgentText: "Done.", ToolName: "Agent", LastLineKind: "assistant/tool_use"}
+	if s := sessionTotalsOf(t, env, o.project, laptopSession); s.CurrentStep != want {
+		t.Errorf("Expected %+v after the second day, got %+v", want, s.CurrentStep)
+	}
+
+	// The database as an install from before the current step has it.
+	for _, statement := range []string{
+		`ALTER TABLE agent_sessions DROP COLUMN last_person_message, DROP COLUMN last_agent_text, DROP COLUMN last_tool_call, DROP COLUMN last_line_kind`,
+		`DELETE FROM schema_migrations WHERE version = 11206`,
+	} {
+		if err := env.ClickHouse.Conn().Exec(context.Background(), statement); err != nil {
+			t.Fatalf("%s: %v", statement, err)
+		}
+	}
+	env.Reopen(t)
+	if s := sessionTotalsOf(t, env, o.project, laptopSession); s.CurrentStep != (storage.CurrentStep{}) {
+		t.Errorf("Expected no current step of an Agent session parsed before it, got %+v", s.CurrentStep)
+	}
+	third := jsonl(personAt("u4", "2026-10-03T11:05:00Z", "Now the docs"))
+	expectStatus(t, uploadUnit(t, env, o.secret, laptopSession, unitUpload{path: "session.jsonl", offset: len(first) + len(second), body: third}), 200)
+	if s := sessionTotalsOf(t, env, o.project, laptopSession); s.CurrentStep != (storage.CurrentStep{PersonMessage: "Now the docs", LastLineKind: "user"}) {
+		t.Errorf("Expected the current step of the new line, got %+v", s.CurrentStep)
+	}
+}
+
 func TestTheTotalsOfARunsAgentSessionCarryTheRun(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()

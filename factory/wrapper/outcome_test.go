@@ -27,6 +27,10 @@ func TestNeedsAPersonWaitsOnAPersonWithTheQuestionAndEndsTheExecutionAtOnce(t *t
 	id := start(t, env, ana, "Fix the cart")
 	run := waitFor(t, env, ana, id, dispatcherapi.StateWaitingOnPerson)
 
+	// EventStore's Runs list matches this reason (reasonNeedsAPerson).
+	if run.Reason != "needs a person" {
+		t.Errorf("reason %q", run.Reason)
+	}
 	if run.Question != "Keep the old cart API?" || run.Summary != "Two fixes are possible." {
 		t.Errorf("question %q, summary %q", run.Question, run.Summary)
 	}

@@ -78,12 +78,14 @@ class AgentSessionsView
     organization.agent_project
   end
 
+  # The page shows no current step, so its rows have none: the texts of 500
+  # rows are a large part of the page.
   def to_h
     return { on: false } unless project
 
     {
       on: true, range: TransactionsView.range_h(range), filters: filters, order: order, event_store: event_store,
-      rows: rows, totals: totals, more: more, cost_label: COST_LABEL,
+      rows: rows.map { |row| row.except("current_step") }, totals: totals, more: more, cost_label: COST_LABEL,
       people: people, projects: projects, repositories: repositories,
     }
   end

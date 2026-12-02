@@ -64,7 +64,11 @@ type agentSessionsRequest struct {
 	Repository string     `json:"repository"`
 	Project    string     `json:"project"`
 	Run        string     `json:"run"`
-	Limit      int        `json:"limit"`
+	// AlsoRuns are the ids of Runs, at most agentSessionsLimit, whose Agent
+	// sessions the answer has with any activity time, besides those of the
+	// range.
+	AlsoRuns []string `json:"also_runs"`
+	Limit    int      `json:"limit"`
 	// Sort is last (also when empty), start, tokens or cost; Direction is
 	// desc (also when empty), the latest or the largest first, or asc.
 	Sort      string `json:"sort"`
@@ -104,11 +108,14 @@ type (
 		Effort string `json:"effort"`
 		// Title is the title of the Agent session (storage.AgentTitle),
 		// "" for none.
-		Title      string `json:"title"`
-		Input      uint64 `json:"input_tokens"`
-		Output     uint64 `json:"output_tokens"`
-		CacheRead  uint64 `json:"cache_read_tokens"`
-		CacheWrite uint64 `json:"cache_write_tokens"`
+		Title string `json:"title"`
+		// CurrentStep is what the Agent session works on now; absent for
+		// none.
+		CurrentStep *agentCurrentStep `json:"current_step,omitempty"`
+		Input       uint64            `json:"input_tokens"`
+		Output      uint64            `json:"output_tokens"`
+		CacheRead   uint64            `json:"cache_read_tokens"`
+		CacheWrite  uint64            `json:"cache_write_tokens"`
 		// CostUSD is the estimated cost at list prices; null is "no cost".
 		CostUSD        *float64 `json:"cost_usd"`
 		PersonMessages uint64   `json:"person_messages"`
@@ -116,6 +123,17 @@ type (
 		ToolCalls      uint64   `json:"tool_calls"`
 		Subagents      int      `json:"subagents"`
 		Flags          []string `json:"flags"`
+	}
+	// agentCurrentStep is a storage.CurrentStep, with no empty field.
+	agentCurrentStep struct {
+		PersonMessage string         `json:"person_message,omitempty"`
+		AgentText     string         `json:"agent_text,omitempty"`
+		ToolCall      *agentToolCall `json:"tool_call,omitempty"`
+		LastLineKind  string         `json:"last_line_kind,omitempty"`
+	}
+	agentToolCall struct {
+		Name        string `json:"name"`
+		Description string `json:"description,omitempty"`
 	}
 	agentSessionsTotals struct {
 		AgentSessions int    `json:"agent_sessions"`
@@ -131,10 +149,10 @@ type (
 )
 
 // List answers POST /api/:project_id/agent-sessions: the Agent sessions
-// of the Agent Project that the filters select, in the order of the sort
-// and the direction (the latest activity first when they are absent), the
-// first limit rows of that order, and the totals of all that the filters
-// select.
+// of the Agent Project that the filters select, those of also_runs among
+// them, in the order of the sort and the direction (the latest activity
+// first when they are absent), the first limit rows of that order, and the
+// totals of all that the filters select.
 func (h *AgentSessionsHandler) List(c *fiber.Ctx) error {
 	projectID, err := parseProjectID(c)
 	if err != nil {
@@ -149,6 +167,9 @@ func (h *AgentSessionsHandler) List(c *fiber.Ctx) error {
 	}
 	if req.Run != "" && req.Run != storage.AgentSessionsOfRuns && req.Run != storage.AgentSessionsOfNoRun {
 		return c.Status(400).JSON(fiber.Map{"error": `run must be "run", "none" or absent`})
+	}
+	if len(req.AlsoRuns) > agentSessionsLimit {
+		return c.Status(400).JSON(fiber.Map{"error": fmt.Sprintf("give at most %d also_runs", agentSessionsLimit)})
 	}
 	if req.Limit < 0 || req.Limit > agentSessionsLimit {
 		return c.Status(400).JSON(fiber.Map{"error": "limit must be from 1 to 500"})
@@ -168,7 +189,7 @@ func (h *AgentSessionsHandler) List(c *fiber.Ctx) error {
 	defer cancel()
 	sessions, err := h.sessions.AgentSessionList(ctx, projectID, storage.AgentSessionFilter{
 		From: *req.From, To: *req.To, UserID: req.UserID, Repository: req.Repository, Project: req.Project, Run: req.Run,
-		Order: storage.AgentSessionOrder{Sort: req.Sort, Ascending: req.Direction == "asc"},
+		AlsoRuns: req.AlsoRuns, Order: storage.AgentSessionOrder{Sort: req.Sort, Ascending: req.Direction == "asc"},
 	})
 	if err != nil {
 		logger.L.Error("Reading the Agent sessions failed", "project_id", projectID, "error", err)
@@ -277,6 +298,17 @@ func agentSessionRowOf(s storage.AgentSessionTotals) agentSessionRow {
 		Repository: s.Repository, Folder: s.Folder, RunID: s.RunID, Project: s.Project, ParentSessionID: s.ParentSessionID,
 		Model: s.Model, Effort: s.Effort, Title: s.Title, Input: s.Input, Output: s.Output, CacheRead: s.CacheRead, CacheWrite: s.CacheWrite,
 		CostUSD: s.CostUSD, PersonMessages: s.PersonMessages, Turns: s.Turns, ToolCalls: s.ToolCalls,
-		Subagents: s.Subagents, Flags: s.Flags,
+		Subagents: s.Subagents, Flags: s.Flags, CurrentStep: currentStepOf(s.CurrentStep),
 	}
+}
+
+func currentStepOf(s storage.CurrentStep) *agentCurrentStep {
+	if s == (storage.CurrentStep{}) {
+		return nil
+	}
+	step := &agentCurrentStep{PersonMessage: s.PersonMessage, AgentText: s.AgentText, LastLineKind: s.LastLineKind}
+	if s.ToolName != "" {
+		step.ToolCall = &agentToolCall{Name: s.ToolName, Description: s.ToolDescription}
+	}
+	return step
 }

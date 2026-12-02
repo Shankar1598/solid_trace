@@ -304,6 +304,10 @@ _Avoid_: mandatory 2FA, enforced 2FA
 One conversation of one coding agent, kept as its transcript. A resume continues the same Agent session; a fork or a clear starts a new one. Its subagents are parts of it. Its title is the last name that a person gave it (`/rename`), else the last title that Claude Code made for it, else the start of its first person message.
 _Avoid_: session (alone), conversation, thread, chat
 
+**Current step**:
+What an **Agent session** works on now: its last person message, the last text of an agent's reply, its last tool call (the name, and the description when the call has one), and the kind of its last line with a timestamp. EventStore takes it from the main transcript at ingest, not from a subagent's. It is what the agent did last, not the agent's claim of what remains.
+_Avoid_: status, progress, activity, task
+
 **Review record**:
 The record of a PR's reviews that the `open-pr` and `update-pr` skills write to a file in the folder of the **Agent session** with `solidtrace review final`, at the end of the Agent session (in an older Agent session, at the end of its final reply): each review run, each finding with every decision on it and its outcome, the problems that a person, an agent or a test run found and the reviews missed, and the confirmations. Each `update-pr` writes the next round of the same PR. SolidTrace keeps it from the uploaded Agent session, and the newest round is the PR's record.
 _Avoid_: PR record, review report, findings record

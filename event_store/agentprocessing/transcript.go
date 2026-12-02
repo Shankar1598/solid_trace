@@ -125,6 +125,18 @@ const (
 	roleNotPerson = "not from a person"
 )
 
+// The kinds of the last line of two user lines that are not a message of a
+// person: Claude Code's marker of an interruption, and the output of a local
+// command. Their agent.line is that of a user line.
+const (
+	kindInterruption  = "user/interruption"
+	kindCommandOutput = "user/command_output"
+)
+
+// syntheticModel is the model of an assistant line that Claude Code wrote
+// itself, as for an API error: it is not a reply of the agent.
+const syntheticModel = "<synthetic>"
+
 // lineFacts is what the parse of a line gives to the other lines of the
 // range.
 type lineFacts struct {
@@ -143,6 +155,9 @@ type lineFacts struct {
 	// (storage.AgentTitle) and its text, "" for none.
 	titleKind uint8
 	title     string
+	// What the line gives to the current step. Its LastLineKind is "" for
+	// the kind of the line itself (agent.line).
+	step storage.CurrentStep
 	// An assistant line of the main transcript that ends a PR's final
 	// reply: its Review record, with no place yet.
 	reviewRecord *storage.ReviewRecord
@@ -178,7 +193,9 @@ func placeID(unit storage.AgentFileUnit, offset uint64) uuid.UUID {
 //   - the tokens and the cost of a reply go on the last line of its
 //     message.id in the range, as each line of the reply repeats them;
 //   - a message delivered in the middle of a turn has the time of its
-//     remove line, which comes after its queued_command attachment.
+//     remove line, which comes some lines before its queued_command
+//     attachment;
+//   - the Log of a tool's result names the tool, which only the call has.
 //
 // Claude Code writes the lines of one reply up to some seconds apart, so a
 // reply can continue in the next range. The state keeps the tokens that
@@ -187,16 +204,16 @@ func placeID(unit storage.AgentFileUnit, offset uint64) uuid.UUID {
 // none, as each line repeats the same usage. So the sum of the tokens of a
 // reply's Logs is always the usage of its last line.
 //
-// A remove line follows its attachment at once, so the mid-turn rule needs
-// an upload cut between them at the end of a range, and then the message
-// has the time of its attachment.
+// An upload can end between any two lines, and PostToolUse uploads in the
+// middle of a turn. So the state also keeps the tool calls with no result
+// yet and the deliveries with no attachment yet, and the Logs are the same
+// wherever a range ends. An attachment that comes before its remove line,
+// in an earlier range, has its own time.
 func parseUnits(units []storage.AgentFileUnit, retentionDays int, state parseState) ([][]models.Log, []storage.AgentSessionDay, []storage.ReviewRecord, parseState) {
 	state = state.clone()
 	totals := newSessionTotals(units)
 	var lines []parsedLine
 	lastLineOfReply := map[string]int{}
-	deliveredAt := map[string]json.RawMessage{}
-	toolNames := map[string]map[string]string{}
 	var records []storage.ReviewRecord
 	for i, unit := range units {
 		if r := reviewRecordOfFile(unit); r != nil {
@@ -206,9 +223,7 @@ func parseUnits(units []storage.AgentFileUnit, retentionDays int, state parseSta
 			continue
 		}
 		file := fmt.Sprintf("%s/%d/%s", unit.SessionID, unit.Version, unit.Path)
-		if toolNames[file] == nil {
-			toolNames[file] = map[string]string{}
-		}
+		calls := state.Calls[file]
 		subagent := isSubagentFile(unit.Path)
 		data := unit.Bytes
 		for start := 0; start < len(data); {
@@ -224,18 +239,20 @@ func parseUnits(units []storage.AgentFileUnit, retentionDays int, state parseSta
 			if len(bytes.TrimSpace(raw)) == 0 {
 				continue
 			}
-			line.object, line.facts = lineObject(raw, toolNames[file], subagent)
+			line.object, line.facts = lineObject(raw, &calls, subagent)
 			if f := line.facts; f.usage != nil && f.messageID != "" {
 				lastLineOfReply[file+"/"+f.messageID] = len(lines)
 			}
 			if f := line.facts; f.delivered != "" {
-				deliveredAt[unit.SessionID.String()+"/"+f.delivered] = f.deliveredAt
+				state.addDelivery(unit.SessionID.String()+"/"+f.delivered, f.deliveredAt, unit.StoredAt)
 			}
 			lines = append(lines, line)
 		}
+		state.setCalls(file, calls, unit.StoredAt)
 	}
 
 	logs := make([][]models.Log, len(units))
+	var delivered []string
 	var previous json.RawMessage
 	for i, line := range lines {
 		unit := units[line.unit]
@@ -257,8 +274,10 @@ func parseUnits(units []storage.AgentFileUnit, retentionDays int, state parseSta
 			state.addReply(object, file, f, unit.StoredAt)
 		}
 		if f.queued != "" {
-			if at, ok := deliveredAt[unit.SessionID.String()+"/"+f.queued]; ok {
-				object["time"] = at
+			message := unit.SessionID.String() + "/" + f.queued
+			if d, ok := state.Deliveries[message]; ok {
+				object["time"] = d.At
+				delivered = append(delivered, message)
 			}
 		}
 		_, timed := object["time"]
@@ -283,6 +302,9 @@ func parseUnits(units []storage.AgentFileUnit, retentionDays int, state parseSta
 		}
 		log.ID = id
 		logs[line.unit] = append(logs[line.unit], log)
+	}
+	for _, message := range delivered {
+		delete(state.Deliveries, message)
 	}
 	state.dropOld()
 	return logs, totals.days(), records, state
@@ -332,10 +354,9 @@ func keepOnStoredDay(object map[string]json.RawMessage, storedAt time.Time) {
 
 // lineObject is the Log of one line as a JSON object for normalise: the
 // text of the line as its message, and what the line is under agent, with
-// the facts that other lines need. It notes the tool of each tool call in
-// toolNames, by its id, for the result. A user line of a subagent's file is
-// not from a person.
-func lineObject(raw []byte, toolNames map[string]string, subagent bool) (map[string]json.RawMessage, lineFacts) {
+// the facts that other lines need. It notes each tool call in calls, for
+// its result. A user line of a subagent's file is not from a person.
+func lineObject(raw []byte, calls *openCalls, subagent bool) (map[string]json.RawMessage, lineFacts) {
 	object := map[string]json.RawMessage{}
 	var facts lineFacts
 	var line transcriptLine
@@ -385,7 +406,7 @@ func lineObject(raw []byte, toolNames map[string]string, subagent bool) (map[str
 				set("agent.effort", line.Effort)
 			}
 			// A synthetic message is Claude Code's own, not a request.
-			if line.Type == "assistant" && msg.Usage != nil && msg.Model != "<synthetic>" {
+			if line.Type == "assistant" && msg.Usage != nil && msg.Model != syntheticModel {
 				facts.messageID, facts.model, facts.usage = msg.ID, msg.Model, msg.Usage
 			}
 			s, blocks := contentOf(msg.Content)
@@ -401,6 +422,9 @@ func lineObject(raw []byte, toolNames map[string]string, subagent bool) (map[str
 				switch b.Type {
 				case "text":
 					text.WriteString(b.Text)
+					if line.Type == "assistant" && msg.Model != syntheticModel && strings.TrimSpace(b.Text) != "" {
+						facts.step.AgentText = oneLine(b.Text, maxStepRunes)
+					}
 					if body, ok := lastReviewRecordBlock(b.Text); ok {
 						recordBodies = append(recordBodies, body)
 					}
@@ -416,7 +440,8 @@ func lineObject(raw []byte, toolNames map[string]string, subagent bool) (map[str
 					text.Write(b.Input)
 					set("agent.tool_name", b.Name)
 					set("agent.tool_use_id", b.ID)
-					toolNames[b.ID] = b.Name
+					calls.add(b.ID, b.Name)
+					facts.step.ToolName, facts.step.ToolDescription = oneLine(b.Name, maxStepRunes), toolDescription(b.Input)
 				case "tool_result":
 					role = "tool"
 					rs, rb := contentOf(b.Content)
@@ -429,7 +454,7 @@ func lineObject(raw []byte, toolNames map[string]string, subagent bool) (map[str
 						}
 					}
 					set("agent.tool_use_id", b.ToolUseID)
-					set("agent.tool_name", toolNames[b.ToolUseID])
+					set("agent.tool_name", calls.take(b.ToolUseID))
 					set("agent.subagent_id", subagentOf(line.ToolUseResult))
 					if b.IsError {
 						level = "error"
@@ -455,7 +480,7 @@ func lineObject(raw []byte, toolNames map[string]string, subagent bool) (map[str
 				// person's message, at the time of its delivery. Claude
 				// Code also queues the notice of a background task's end
 				// and a subagent's hand-back in this way.
-				s, _ := contentOf(a.Prompt)
+				s := promptText(a.Prompt)
 				text.WriteString(s)
 				role = rolePerson
 				if line.IsSidechain || subagent || a.IsMeta || a.CommandMode == "task-notification" ||
@@ -491,9 +516,16 @@ func lineObject(raw []byte, toolNames map[string]string, subagent bool) (map[str
 		// command as a user line: the output is Claude Code's, not the
 		// person's.
 		role = roleNotPerson
+		facts.step.LastLineKind = kindCommandOutput
 	}
 	if role == rolePerson {
-		facts.titleKind, facts.title = storage.AgentTitleFirstMessage, personTitle(text.String())
+		message := runTask(text.String())
+		facts.titleKind, facts.title = storage.AgentTitleFirstMessage, personText(message, maxFirstMessageRunes)
+		if isInterruption(message) {
+			facts.step.LastLineKind = kindInterruption
+		} else {
+			facts.step.PersonMessage = personText(message, maxStepRunes)
+		}
 	}
 	// A line with no text, as Claude Code's own records, has its kind as
 	// its message, so that it is not an empty Log.
@@ -511,31 +543,43 @@ func lineObject(raw []byte, toolNames map[string]string, subagent bool) (map[str
 }
 
 // maxTitleRunes is the most characters of a title that Claude Code or a
-// person gives, and maxFirstMessageRunes of a title from the first person
-// message: a short start of it.
+// person gives, maxFirstMessageRunes of a title from the first person
+// message (a short start of it), and maxStepRunes of a text of the current
+// step.
 const (
 	maxTitleRunes        = 200
 	maxFirstMessageRunes = 80
+	maxStepRunes         = 200
 )
 
-// personTitle is the title that a person message gives: its start, as the
-// Agent session page shows the message, on one line. The tags that Claude
-// Code adds to a slash command go, and the command and its arguments stay.
-// A shell command (`! ls`) is "!" and the command. The output of a local
-// command is Claude Code's, so it gives "".
-func personTitle(text string) string {
+// personText is the start of a person message, as the Agent session page
+// shows the message, on one line of at most limit characters. The tags
+// that Claude Code adds to a slash command go, and the command and its
+// arguments stay. A shell command (`! ls`) is "!" and the command. The
+// output of a local command is Claude Code's, so it gives "".
+func personText(text string, limit int) string {
 	if command, ok := tagText(text, "command-name"); ok {
 		args, _ := tagText(text, "command-args")
-		return oneLine(command+" "+args, maxFirstMessageRunes)
+		return oneLine(command+" "+args, limit)
 	}
 	if command, ok := tagText(text, "bash-input"); ok {
-		return oneLine("! "+command, maxFirstMessageRunes)
+		return oneLine("! "+command, limit)
 	}
 	if isCommandOutput(text) {
 		return ""
 	}
 	text = strings.NewReplacer("<system-reminder>", "", "</system-reminder>", "").Replace(text)
-	return oneLine(text, maxFirstMessageRunes)
+	return oneLine(text, limit)
+}
+
+// toolDescription is the description that the agent gave a tool call in
+// its input, "" for none.
+func toolDescription(input json.RawMessage) string {
+	var i struct {
+		Description json.RawMessage `json:"description"`
+	}
+	_ = json.Unmarshal(input, &i)
+	return oneLine(stringOf(i.Description), maxStepRunes)
 }
 
 // isCommandOutput is true for the output of a slash command, which Claude
@@ -550,6 +594,49 @@ func isCommandOutput(text string) bool {
 	return false
 }
 
+// factoryNoteStarts are how the notes start that the wrapper gives the agent
+// after a lost machine, a take-over or a lost wrapper (lostNote in
+// factory/wrapper/lost_machine.go).
+var factoryNoteStarts = []string{
+	"A message from the factory: the machine of this Run's last Execution ",
+	"A message from the factory: the wrapper of this Run's last Execution ",
+	"A message from the factory: the take-over of this Run by ",
+}
+
+// runTask is the task of the first message of a Run. The wrapper puts its
+// note of the factory's commands before it (CommandsNote in
+// cli/dispatcherapi), and after a lost machine or a take-over its note of
+// that after it. When the Agent session resumes, the message is that note
+// only, with no task. Any other text stays as it is.
+func runTask(text string) string {
+	for _, start := range factoryNoteStarts {
+		if strings.HasPrefix(text, start) {
+			return ""
+		}
+	}
+	if !strings.HasPrefix(text, "You work in a SolidTrace factory Run.") {
+		return text
+	}
+	_, task, ok := strings.Cut(text, "\nThe task:\n\n")
+	if !ok {
+		return text
+	}
+	for _, start := range factoryNoteStarts {
+		if i := strings.LastIndex(task, "\n\n"+start); i >= 0 {
+			task = task[:i]
+		}
+	}
+	return task
+}
+
+// isInterruption is true for the marker that Claude Code writes as a user
+// line when a person stops a turn, as "[Request interrupted by user]" or
+// "[Request interrupted by user for tool use]".
+func isInterruption(text string) bool {
+	text = strings.TrimSpace(text)
+	return strings.HasPrefix(text, "[Request interrupted by user") && strings.HasSuffix(text, "]")
+}
+
 // tagText is the text in the first <name>…</name> of text, trimmed.
 func tagText(text, name string) (string, bool) {
 	_, after, ok := strings.Cut(text, "<"+name+">")
@@ -561,14 +648,14 @@ func tagText(text, name string) (string, bool) {
 }
 
 // oneLine is text with each run of white space as one space, cut to at
-// most limit characters with "…" at the end.
+// most limit characters, the "…" at its end included.
 func oneLine(text string, limit int) string {
 	text = strings.Join(strings.Fields(text), " ")
 	runes := []rune(text)
 	if len(runes) <= limit {
 		return text
 	}
-	return strings.TrimSpace(string(runes[:limit])) + "…"
+	return strings.TrimSpace(string(runes[:limit-1])) + "…"
 }
 
 // addSource adds where the Log comes from: the repository as its service,
@@ -617,6 +704,25 @@ func contentOf(raw json.RawMessage) (string, []contentBlock) {
 		return "", blocks
 	}
 	return "", nil
+}
+
+// promptText is the text of a queued prompt, as of a user line's content:
+// a string, or an array of blocks, of which one that is not a text gives
+// its type.
+func promptText(raw json.RawMessage) string {
+	s, blocks := contentOf(raw)
+	texts := []string{}
+	if s != "" {
+		texts = append(texts, s)
+	}
+	for _, b := range blocks {
+		if b.Type == "text" {
+			texts = append(texts, b.Text)
+		} else {
+			texts = append(texts, "["+b.Type+"]")
+		}
+	}
+	return strings.Join(texts, "\n")
 }
 
 func stringValue(raw json.RawMessage) (string, bool) {

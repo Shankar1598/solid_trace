@@ -111,7 +111,7 @@ test('the Review records pages show the PR state, and an Admin saves the forge t
   const row = (pr: string) => page.locator(`[data-review-record="${pr}"]`)
   await expect(async () => {
     await page.goto(`/${ORG}/review_records`)
-    await expect(row(NO_STATE_PR)).toBeVisible({ timeout: 1_000 })
+    for (const { pr } of sessions) await expect(row(pr)).toBeVisible({ timeout: 1_000 })
   }).toPass({ timeout: 30_000 })
   await expect(page.getByRole('columnheader', { name: 'State' })).toBeVisible()
   // " · N after review" only when commits came after the last review.

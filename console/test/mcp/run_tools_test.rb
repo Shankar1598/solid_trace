@@ -26,7 +26,8 @@ class McpRunToolsTest < ActiveSupport::TestCase
 
   test "list_runs lists the Runs of the last 30 days with state, Project and PR, and links to the Runs page" do
     asked = stub_runs(from: "2026-10-16T12:00:00.000Z", to: "2026-11-15T12:00:00.000Z",
-                      runs: [ summary("r1", state: "waiting_on_person", reason: "needs a person", active: true),
+                      runs: [ summary("r1", state: "waiting_on_person", reason: "needs a person", active: true)
+                                .merge("summary" => "Two price rules fit.", "question" => "Which rule wins?"),
                               summary("r2", state: "done", pr: { "url" => "https://bitbucket.org/acme/shop/pull-requests/9", "outcome" => "merged" },
                                             closed: true) ])
 
@@ -40,10 +41,23 @@ class McpRunToolsTest < ActiveSupport::TestCase
     assert_equal({ "url" => "https://bitbucket.org/acme/shop/pull-requests/9", "outcome" => "merged" }, second["pr"])
     assert_equal [ "Fix the cart total", "cli", "bitbucket.org/acme/shop", "web", { "kind" => "person", "id" => "7", "name" => "Ana" }, 1 ],
       first.values_at("title", "trigger", "repository", "folder", "actor", "executions")
+    assert_equal [ "Two price rules fit.", "Which rule wins?" ], first.values_at("summary", "question")
     assert_equal "2026-11-15T11:00:00.000Z", first["last_event_at"]
     assert_equal "http://console.test/acme/runs/r1", first["link"]
     assert_equal false, got.json["more"]
+    assert_not_includes got.json, "reports_missing"
     assert_equal "http://console.test/acme/runs?range=30d", got.link
+  end
+
+  test "list_runs says when the questions could not be read" do
+    stub_runs(from: "2026-10-16T12:00:00.000Z", to: "2026-11-15T12:00:00.000Z", reports_missing: true,
+              runs: [ summary("r1", state: "waiting_on_person", reason: "needs a person", active: true) ])
+
+    got = call_tool(:list_runs, user: @user)
+
+    assert_not got.error?
+    assert_equal [ "r1" ], got.json["runs"].map { |run| run["id"] }
+    assert_equal true, got.json["reports_missing"]
   end
 
   test "list_runs passes the Project and state filters and the range, and keeps them in the link" do
@@ -303,11 +317,11 @@ class McpRunToolsTest < ActiveSupport::TestCase
       "service" => "bitbucket.org/acme/shop", "attributes" => attributes.merge(extra) }
   end
 
-  def stub_runs(from:, to:, runs:, more: false, **filters)
+  def stub_runs(from:, to:, runs:, more: false, reports_missing: nil, **filters)
     body = { from: from, to: to, **filters }
     stub_request(:post, "#{EventStore.base_url}/api/#{@agent.id}/runs")
-      .with(body: ->(sent) { JSON.parse(sent).compact == body.stringify_keys.merge("limit" => filters[:limit] || 100).compact })
-      .to_return(status: 200, body: { runs: runs, more: more }.to_json, headers: { "Content-Type" => "application/json" })
+      .with(body: ->(sent) { JSON.parse(sent).compact == body.stringify_keys.merge("limit" => filters[:limit] || 100, "waiting_reports" => true).compact })
+      .to_return(status: 200, body: { runs: runs, more: more, reports_missing: reports_missing }.compact.to_json, headers: { "Content-Type" => "application/json" })
   end
 
   # The Dispatcher's start, as cli/dispatcherapi's StartRun and Run give it.

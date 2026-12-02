@@ -56,6 +56,7 @@ class RunsControllerTest < ActionDispatch::IntegrationTest
     view = page
 
     assert_requested asked
+    assert_not_requested :post, "#{EventStore.base_url}/api/#{project.id}/runs", body: hash_including("waiting_reports" => true)
     assert view["on"]
     assert_equal "30d", view.dig("range", "span")
     waiting, done = view["rows"]

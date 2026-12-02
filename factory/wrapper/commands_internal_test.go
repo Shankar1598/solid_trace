@@ -16,6 +16,14 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
+// EventStore's title and current step give the task after the note, and
+// find the note by these two texts (runTask in event_store/agentprocessing).
+func TestCommandsNoteHasTheStartAndTheEndThatEventStoreReads(t *testing.T) {
+	if !strings.HasPrefix(dispatcherapi.CommandsNote, "You work in a SolidTrace factory Run.") || !strings.HasSuffix(dispatcherapi.CommandsNote, "\nThe task:\n\n") {
+		t.Fatalf("the note: %q", dispatcherapi.CommandsNote)
+	}
+}
+
 // The wrapper asks for the commands after the last one that it got, so
 // that it does not act on a command again. A command of a kind that the
 // wrapper does not know does not end the poll: the next call must give

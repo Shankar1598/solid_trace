@@ -34,6 +34,8 @@ If your team uses Claude Code's [managed settings](https://docs.claude.com/en/do
 
 Claude Code gets the plugin when it starts on a machine, and the plugin runs from the next start. Each engineer must still install the CLI and sign in (steps 1 and 3 below).
 
+Upgrade the CLI on each machine before you move `ref` to a new release: the CLI must be at the release of the plugin or later. A CLI from before the `PostToolUse` hook does not limit it, so it starts one capture for each tool call.
+
 The telemetry section of the Capture setup page gives a managed-settings block that also sends Claude Code's telemetry. See [Send Claude Code's telemetry to SolidTrace](#send-claude-codes-telemetry-to-solidtrace).
 
 ## For engineers: turn on capture
@@ -96,7 +98,7 @@ To keep this machine at the release of your instance, give `SOLIDTRACE_AUTO_UPDA
 
 ### What uploads, and when
 
-- The plugin's hooks upload the new part of an Agent session when a turn ends (`Stop`, `SubagentStop`) and when the Agent session ends (`SessionEnd`). `SessionStart` uploads the Agent sessions that a crash or a closed terminal left. So an Agent session shows in Console after its first turn ends.
+- The plugin's hooks upload the new part of an Agent session when a turn ends (`Stop`, `SubagentStop`) and when the Agent session ends (`SessionEnd`). During a turn, a tool call that succeeds (`PostToolUse`) starts an upload, at most one time in 30 seconds for each Agent session and its subagents together. One long tool call uploads nothing until it ends, and a tool call that fails starts no upload. `SessionStart` uploads the Agent sessions that a crash or a closed terminal left. So an Agent session shows in Console after its first tool call that succeeds, or after its first turn ends.
 - A hook never makes Claude Code wait: it starts the upload in the background. A failure goes to `capture.log` in the solidtrace config directory only.
 - An Agent session uploads when the folder where Claude Code started is in a git repository (or a worktree of one) with a remote that matches a captured repository. An Agent session that starts in a folder that is not a repository does not upload, also when it works in a captured repository below that folder.
 - The SSH and HTTPS remotes of a repository give the same name. The SSH-only hosts of a service give the name of its web host: `git@ssh.bitbucket.org:ws/repo.git` is `bitbucket.org/ws/repo`, and `ssh://git@ssh.github.com:443/acme/shop.git` is `github.com/acme/shop`.
@@ -125,6 +127,20 @@ How it works:
 
 When your Admin pushes the plugin with managed settings, the Admin controls the marketplace. Do not turn on auto-update there.
 
+## See what each agent works on: the Fleet page
+
+Each member opens **Coding agents** → **Fleet** in the Organization's navigation. The page has a row for each Active Run, and a row for each Agent session of no Active Run with activity in the last 24 hours. The rows are in three groups, by what you do with them, with the latest activity first in each. The rows change each 15 seconds while the tab is visible, with no page reload.
+
+- **Needs you** has each Run that waits on a person, with the question of its last report first, cut to 1,000 characters. When SolidTrace could not read the questions, the page says so above the rows. The group is there only while the Factory is on.
+- **Working** has each Run that runs, and each Agent session with activity in the last 10 minutes whose last line did not end the turn. One line says what the agent does now: its last text when that is its last line, else the description of its last tool call. The last person message shows below when the title does not say it. A Run with no activity in the last 10 minutes has its time in amber.
+- **Quiet** has the others: a Run in another state, with its state, and an Agent session that is not at work, with why (such as `Turn ended`) and its last text, or else its last activity. The Agent session of a Run that is not Active is here. An engineer's turn that ended is here, and not in **Needs you**. A quiet Agent session whose agent gave no reply and no tool call, as after `/clear`, has no row.
+- An agent that waits for the answer to a permission prompt looks like one with a long tool call, so it can be in **Working** or **Quiet**.
+- A row shows the title (a link to the Run page or the Agent session page), the Run (a link to its page) or the person (a link to their Agent sessions), the repository (the host and the workspace are in its tooltip), and how long ago it last changed. The header counts the rows of each group.
+- The current step is the last text of the agent, its last tool call with the description, the last person message, and the kind of the last line. A Run shows the current step of its Agent session with the latest activity. An Agent session with no current step shows its title and its last activity only.
+- The texts are the agent's own and the person's own, and the page shows them as plain text. An agent's text is its claim: SolidTrace does not check it.
+- The page shows at most 500 rows, and says when some are left out. A Run with no activity in the last 24 hours has the current step of its latest Agent session that SolidTrace keeps, unless the limit leaves it out.
+- While the Factory is off, the page has no Run. The Agent sessions of Runs then have rows of their own.
+
 ## Read the Agent sessions
 
 Each member opens **Coding agents** → **Agent sessions** in the Organization's navigation. The page lists each Agent session with activity in the time range (7 days if you set no range), the newest activity first unless you sort by another column: the title, the start, the last activity, the person or the Run, the repository, the model and its effort (as `claude-opus-5-5 · high`), the tokens, the estimated cost, and the counts of messages and tool calls.
@@ -133,7 +149,7 @@ The title of an Agent session is the one that Claude Code shows for it:
 
 1. The last name that a person gave it with `/rename`. A later `/rename` replaces an earlier one.
 2. Else the last title that Claude Code made for it. Claude Code writes a new title as the Agent session goes on, so the title can change.
-3. Else the start of its first person message, on one line. A slash command shows as the command and its arguments, and a shell command as `!` and the command.
+3. Else the start of its first person message, on one line. For the Agent session of a Run, this is the start of the task, with no note that the factory adds. A slash command shows as the command and its arguments, and a shell command as `!` and the command.
 4. Else the Agent session has no title, and the pages show the start of its id, in grey.
 
 Only the main transcript gives the title: a subagent's title lines do not change it. A long title is cut with "…" in the list; hold the pointer on it to read all of it. On a phone, the title is the main text of the row, with the person or the Run, the start and the repository below it.
@@ -147,6 +163,7 @@ The activity of an Agent session is the times of its transcript lines that have 
 - Sort the list by **Start**, **Last activity**, **Tokens** or **Estimated cost**: click the column's heading. The first click shows the latest times, the most tokens or the highest cost first; a second click turns the order around. An arrow next to the heading shows the sorted column and its direction. An Agent session with no cost comes after those with a cost, in both directions. The order is in the page's URL (`sort` and `direction`), with the filters, and a change of the range or a filter keeps it.
 - The totals of tokens and estimated cost are for the Agent sessions that the filters select. The page shows the first 500 of them in its order; the totals include all of them. SolidTrace sorts all of them before it takes the 500, so the most expensive Agent sessions of the range are always on the page.
 - The model and the effort of an Agent session are those of the latest reply in its main transcript, not in a subagent's. The effort is the one that Claude Code writes on each reply (`low`, `medium`, `high`, `xhigh` or `max`), from Claude Code 2.1.296. An Agent session that SolidTrace parsed before v0.24.0 has no effort until new lines of it are parsed; its page says "Not known".
+- The current step of an Agent session shows on the [Fleet page](#see-what-each-agent-works-on-the-fleet-page) and over MCP ([Over MCP](#over-mcp)). An Agent session that SolidTrace parsed before it kept the current step has none until new lines of it are parsed.
 - The cost is an estimate at list prices, not an invoice. It is Claude Code's own estimate when the transcript has one after its last reply, and else the tokens at the list price of each model. An Agent session whose model has no list price has no cost, and the totals say how many Agent sessions they do not include.
 
 ### Read one Agent session
@@ -181,7 +198,9 @@ An agent can do the same over MCP: `query_logs` on the Agent Project runs a Quer
 
 ### Over MCP
 
-An agent reads the Agent sessions with two MCP tools ([MCP](mcp.md)): `list_agent_sessions` lists them, each with its title, with the filters of the Agent sessions page, and `get_agent_session` reads one Agent session's header and its timeline in pages, or searches it. A token with `mcp:read` can call both. `list_agent_sessions` gives at most 50 Agent sessions, or the `limit` that the agent sets, at most 200, with the totals of all of them. Its `sort` (`last`, `start`, `tokens` or `cost`) and `direction` (`desc` or `asc`) sort them as the page's headings do, before the limit: `sort: cost` gives the most expensive Agent sessions first. When it says `more`, the agent narrows the range or filters by person or repository.
+An agent reads the Agent sessions with two MCP tools ([MCP](mcp.md)): `list_agent_sessions` lists them, each with its title and its current step, with the filters of the Agent sessions page, and `get_agent_session` reads one Agent session's header and its timeline in pages, or searches it. A token with `mcp:read` can call both. `list_agent_sessions` gives at most 50 Agent sessions, or the `limit` that the agent sets, at most 200, with the totals of all of them. Its `sort` (`last`, `start`, `tokens` or `cost`) and `direction` (`desc` or `asc`) sort them as the page's headings do, before the limit: `sort: cost` gives the most expensive Agent sessions first. When it says `more`, the agent narrows the range or filters by person or repository.
+
+The current step (`current_step`) tells what an Agent session works on now, so the agent does not have to read the transcript. It has the last person message, the last agent text, the last tool call with its description, and the kind of the last line with a timestamp. The kind `system/stop_hook_summary`, `system/turn_duration` or `system/away_summary` means that the turn ended. The kind `user/interruption` means that a person stopped the turn, and `user/command_output` is the output of a local command, such as a slash command. An interruption or an output that SolidTrace parsed before it kept these kinds has the kind `user` or `user/text`. They come from the main transcript only, after the Redaction patterns, and each text is one line of at most 200 characters.
 
 ## Resume an Agent session on another machine
 

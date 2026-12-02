@@ -10,6 +10,21 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
+// EventStore's title and current step leave out the note, and find it by
+// this text (factoryNoteStarts in event_store/agentprocessing).
+func TestLostNoteHasTheStartThatEventStoreReads(t *testing.T) {
+	machine := "A message from the factory: the machine of this Run's last Execution "
+	for reason, start := range map[string]string{
+		dispatcherapi.EndPreempted: machine, dispatcherapi.EndMachineStopped: machine, dispatcherapi.MachineLost: machine, "another": machine,
+		dispatcherapi.WrapperLost:   "A message from the factory: the wrapper of this Run's last Execution ",
+		dispatcherapi.TakeOverEnded: "A message from the factory: the take-over of this Run by ",
+	} {
+		if note := lostNote(&dispatcherapi.Restore{Reason: reason}, ""); !strings.HasPrefix(note, start) {
+			t.Errorf("the note after %s: %q", reason, note)
+		}
+	}
+}
+
 // The WIP commit's message has the tips of the Run's branch, and names the
 // files that the save left out. The restore reads the same tips and names
 // back, also a name with a new line.

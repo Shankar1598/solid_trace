@@ -342,6 +342,8 @@ func (e *execution) notRestored(why string) string {
 }
 
 // lostNote is the first message after a lost machine or a take-over.
+// EventStore reads its start, so that the title and the current step of
+// the Agent session do not show it as a message of a person (runTask).
 func lostNote(r *dispatcherapi.Restore, back string) string {
 	if r.Reason == dispatcherapi.TakeOverEnded {
 		return fmt.Sprintf("A message from the factory: the take-over of this Run by %s ended at %s. This is a new "+

@@ -108,7 +108,8 @@ func TextSHA256(text string) string {
 // CommandsNote starts the first message of each Agent session that an
 // Execution starts (not of a resume, which has it): the factory's commands
 // that the agent uses in each Run, from the CLI, a ticket, a schedule or a
-// webhook.
+// webhook. EventStore reads its first sentence and its end, so that the
+// title and the current step of the Agent session show the task (runTask).
 const CommandsNote = "You work in a SolidTrace factory Run. Use these commands:\n" +
 	"- 'solidtrace check' runs the checks of the repository's factory file; 'solidtrace check COMMAND' runs " +
 	"COMMAND as a check. Each check is Evidence of the Run.\n" +

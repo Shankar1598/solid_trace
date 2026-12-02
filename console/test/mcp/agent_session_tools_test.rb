@@ -13,6 +13,8 @@ class McpAgentSessionToolsTest < ActiveSupport::TestCase
 
   CART = "0b6c2f1e-6a51-4c8e-9a3d-0f6d1c2b3a41"
   RUN = "7d1e5a90-2c4b-4f7a-8e61-5b3c9d0a2e17"
+  STEP = { "person_message" => "Add a cart page", "tool_call" => { "name" => "Bash", "description" => "Run the tests" },
+           "last_line_kind" => "assistant/tool_use" }.freeze
 
   setup do
     @admin = create(:user, name: "Ada", email: "ada@example.com")
@@ -42,6 +44,8 @@ class McpAgentSessionToolsTest < ActiveSupport::TestCase
       own.values_at("id", "run", "person", "cost_usd", "cache_read_tokens", "model", "effort")
     assert_not own.key?("user_id")
     assert_equal [ "", "Cart page" ], [ run["title"], own["title"] ]
+    assert_equal STEP, own["current_step"]
+    assert_not run.key?("current_step")
     assert_equal "http://console.test/acme/agent_sessions/#{CART}", own["link"]
     assert_equal({ "agent_sessions" => 2, "input_tokens" => 20, "output_tokens" => 100, "cache_read_tokens" => 2000,
                    "cache_write_tokens" => 200, "cost_usd" => 0.00174, "no_cost" => 1 }, got.json["totals"])
@@ -183,6 +187,7 @@ class McpAgentSessionToolsTest < ActiveSupport::TestCase
     assert_equal [ "Add a cart page", "Done.", "cart.go" ], got.json["steps"].pluck("text")
     assert_equal [ "claude-opus-5-5", "high" ], got.json["steps"].second.values_at("model", "effort")
     assert_equal "high", session["effort"]
+    assert_equal STEP, session["current_step"]
     assert_equal({ "kind" => "person", "name" => "Bob" }, got.json["steps"].first["from"])
     assert_equal "c2", got.json["next_cursor"]
     assert_equal "estimate at list prices", got.json["cost_label"]
@@ -201,6 +206,39 @@ class McpAgentSessionToolsTest < ActiveSupport::TestCase
     assert_requested found
   end
 
+  test "get_agent_session reads the newest step first, and the older page with the cursor" do
+    stub_page(with: { order: "newest", limit: 2 }, steps: [ "Done.", "cart.go" ], next_cursor: "c2")
+    stub_page(with: { order: "newest", limit: 2, cursor: "c2" }, steps: [ "Add a cart page" ], next_cursor: "")
+
+    last = call_tool(:get_agent_session, user: @member, agent_session: CART, order: "newest", limit: 2).json
+    older = call_tool(:get_agent_session, user: @member, agent_session: CART, order: "newest", limit: 2, cursor: last["next_cursor"]).json
+
+    assert_equal [ [ "Done.", "cart.go" ], [ "Add a cart page" ] ], [ last, older ].map { |page| page["steps"].pluck("text") }
+    assert_nil older["next_cursor"]
+  end
+
+  test "get_agent_session tells the caller to give order newest again with the cursor" do
+    description = listed_tools(user: @member).find { |tool| tool[:name] == "get_agent_session" }[:description]
+
+    assert_match(/give order newest with it again/, description)
+  end
+
+  test "get_agent_session sends no order when it is left out" do
+    stub_session
+
+    assert_not call_tool(:get_agent_session, user: @member, agent_session: CART).error?
+
+    assert_requested(:post, "#{EventStore.base_url}/api/#{@agent.id}/agent-sessions/#{CART}") { |request| !JSON.parse(request.body).key?("order") }
+  end
+
+  test "get_agent_session refuses an order that is not one, and a step with the newest order" do
+    stub_session
+
+    assert call_tool(:get_agent_session, user: @member, agent_session: CART, order: "sideways").error?
+    assert_match "no order newest", call_tool(:get_agent_session, user: @member, agent_session: CART, step: "p9", order: "newest").text
+    assert_not_requested :post, %r{/agent-sessions}
+  end
+
   test "get_agent_session reads the page from a step's place, and refuses a step that does not start it or comes with a cursor or a search" do
     stub_session
     stub_request(:post, "#{EventStore.base_url}/api/#{@agent.id}/agent-sessions/#{CART}").with(body: hash_including("from" => "p9"))
@@ -211,10 +249,13 @@ class McpAgentSessionToolsTest < ActiveSupport::TestCase
     got = call_tool(:get_agent_session, user: @member, agent_session: CART, step: "p9")
     assert_not got.error?
     assert_equal [ [ "Done.", "p9" ] ], got.json["steps"].map { |s| s.values_at("text", "place") }
+    oldest = call_tool(:get_agent_session, user: @member, agent_session: CART, step: "p9", order: "oldest")
+    assert_equal got.json["steps"], oldest.json["steps"]
+    assert_requested(:post, "#{EventStore.base_url}/api/#{@agent.id}/agent-sessions/#{CART}", body: hash_including("order" => "oldest"))
 
     assert_match "no step at the place p8", call_tool(:get_agent_session, user: @member, agent_session: CART, step: "p8").text
-    assert_match "no cursor and no search", call_tool(:get_agent_session, user: @member, agent_session: CART, step: "p9", cursor: "c2").text
-    assert_match "no cursor and no search", call_tool(:get_agent_session, user: @member, agent_session: CART, step: "p9", search: "cart").text
+    assert_match "no cursor, no search", call_tool(:get_agent_session, user: @member, agent_session: CART, step: "p9", cursor: "c2").text
+    assert_match "no cursor, no search", call_tool(:get_agent_session, user: @member, agent_session: CART, step: "p9", search: "cart").text
   end
 
   test "get_agent_session says when the Agent Project has no such Agent session" do
@@ -268,7 +309,7 @@ class McpAgentSessionToolsTest < ActiveSupport::TestCase
       repository: "github.com/acme/shop", folder: folder, run_id: run_id, project: project, parent_session_id: "",
       model: "claude-opus-5-5", effort: effort, input_tokens: 10, output_tokens: 50, cache_read_tokens: 1000, cache_write_tokens: 100,
       cost_usd: cost, person_messages: 1, turns: 1, tool_calls: 1, subagents: 0, flags: [],
-    }
+    }.merge(id == CART ? { current_step: STEP } : {})
   end
 
   def stub_list(from:, to:, more: false, **filters)
@@ -286,6 +327,13 @@ class McpAgentSessionToolsTest < ActiveSupport::TestCase
   def step(role, text, **more)
     { id: SecureRandom.uuid, time: "2026-10-02T11:00:00Z", path: "session.jsonl", version: 1, offset: 0, line: "user",
       role: role, text: text, tokens: nil, cost_usd: nil, cut: false }.merge(more)
+  end
+
+  def stub_page(with:, steps:, next_cursor:)
+    stub_request(:post, "#{EventStore.base_url}/api/#{@agent.id}/agent-sessions/#{CART}").with(body: with)
+      .to_return(status: 200, headers: { "Content-Type" => "application/json" },
+                 body: { agent_session: row(CART, user_id: @member.id, cost: 0.01), subagents: [],
+                         steps: steps.map { |text| step("assistant", text) }, next_cursor: next_cursor }.to_json)
   end
 
   def stub_session(body: {}, status: 200)

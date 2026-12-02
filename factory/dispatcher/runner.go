@@ -322,6 +322,8 @@ func outcome(report *dispatcherapi.Report, end dispatcherapi.ExecutionEnd) (stat
 		case dispatcherapi.OutcomeDone:
 			return dispatcherapi.StateDone, "", "", report.Summary
 		case dispatcherapi.OutcomeNeedsAPerson:
+			// EventStore's Runs list shows the question of a Run that
+			// waits with this reason (reasonNeedsAPerson).
 			return dispatcherapi.StateWaitingOnPerson, "needs a person", report.Question, report.Summary
 		case dispatcherapi.OutcomeFailed:
 			return dispatcherapi.StateFailed, report.Summary, "", report.Summary
