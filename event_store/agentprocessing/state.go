@@ -1,10 +1,12 @@
 package agentprocessing
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -48,6 +50,16 @@ type openCall struct {
 // call that a crash stopped never has a result. The calls of one reply that
 // run at the same time are some tens at most.
 const maxOpenCalls = 100
+
+// maxDeliveries is the most deliveries with no attachment that the state
+// keeps for an Agent session: one that a crash stopped never has one.
+// maxKeptText is the most bytes of an id, a tool's name or a time that the
+// state keeps. Both bound what one upload can add to the state, which each
+// range decodes.
+const (
+	maxDeliveries = 100
+	maxKeptText   = 256
+)
 
 // add notes a call, in place of the oldest one when there are maxOpenCalls.
 func (c *openCalls) add(id, name string) {
@@ -115,6 +127,7 @@ func (s parseState) clone() parseState {
 
 // setCalls keeps the open calls of a file after a unit of it.
 func (s *parseState) setCalls(file string, calls openCalls, storedAt time.Time) {
+	calls.Calls = slices.DeleteFunc(calls.Calls, func(c openCall) bool { return len(c.ID) > maxKeptText || len(c.Name) > maxKeptText })
 	if len(calls.Calls) == 0 {
 		delete(s.Calls, file)
 		return
@@ -127,7 +140,11 @@ func (s *parseState) setCalls(file string, calls openCalls, storedAt time.Time) 
 }
 
 // addDelivery keeps the delivery of a message until its attachment.
+// message is the Agent session and the message's uuid.
 func (s *parseState) addDelivery(message string, at json.RawMessage, storedAt time.Time) {
+	if len(message) > maxKeptText || len(at) > maxKeptText {
+		return
+	}
 	if s.Deliveries == nil {
 		s.Deliveries = map[string]delivery{}
 	}
@@ -166,7 +183,8 @@ func (s *parseState) addReply(object map[string]json.RawMessage, file string, f 
 }
 
 // dropOld drops what the server stored more than keptFor before the newest
-// in the state.
+// in the state, and the oldest deliveries of an Agent session that has more
+// than maxDeliveries.
 func (s *parseState) dropOld() {
 	var newest time.Time
 	see := func(storedAt time.Time) {
@@ -187,4 +205,22 @@ func (s *parseState) dropOld() {
 	maps.DeleteFunc(s.Replies, func(_ string, r openReply) bool { return old(r.StoredAt) })
 	maps.DeleteFunc(s.Calls, func(_ string, c openCalls) bool { return old(c.StoredAt) })
 	maps.DeleteFunc(s.Deliveries, func(_ string, d delivery) bool { return old(d.StoredAt) })
+
+	ofSession := map[string][]string{}
+	for message := range s.Deliveries {
+		session, _, _ := strings.Cut(message, "/")
+		ofSession[session] = append(ofSession[session], message)
+	}
+	for _, messages := range ofSession {
+		if len(messages) <= maxDeliveries {
+			continue
+		}
+		slices.SortFunc(messages, func(a, b string) int {
+			da, db := s.Deliveries[a], s.Deliveries[b]
+			return cmp.Or(da.StoredAt.Compare(db.StoredAt), strings.Compare(string(da.At), string(db.At)), strings.Compare(a, b))
+		})
+		for _, message := range messages[:len(messages)-maxDeliveries] {
+			delete(s.Deliveries, message)
+		}
+	}
 }

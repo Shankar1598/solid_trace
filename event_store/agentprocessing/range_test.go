@@ -105,6 +105,39 @@ func TestTheStateKeepsTheLatestOpenCallsOfAFile(t *testing.T) {
 	}
 }
 
+func TestTheStateKeepsTheLatestDeliveriesOfAnAgentSession(t *testing.T) {
+	removed := func(uuid, at string) string {
+		return fmt.Sprintf(`{"type":"queue-operation","operation":"remove","reason":"absorbed_mid_turn","commandUuid":%q,"timestamp":%q}`, uuid, at)
+	}
+	lines := []string{removed(strings.Repeat("x", maxKeptText+1), "2026-11-20T11:00:00Z"), removed("long", strings.Repeat("2", maxKeptText+1))}
+	for i := range maxDeliveries + 1 {
+		lines = append(lines, removed(fmt.Sprint("d", i), fmt.Sprintf("2026-11-20T10:%02d:%02dZ", i/60, i%60)))
+	}
+	_, _, _, state := parseUnits([]storage.AgentFileUnit{unitOf("session.jsonl", 0, lines...)}, 30, parseState{})
+	if len(state.Deliveries) != maxDeliveries {
+		t.Errorf("Expected %d deliveries, got %d", maxDeliveries, len(state.Deliveries))
+	}
+	for message := range state.Deliveries {
+		if strings.HasSuffix(message, "/d0") || strings.HasSuffix(message, "/long") || len(message) > maxKeptText {
+			t.Errorf("Expected no delivery %.40q", message)
+		}
+	}
+}
+
+func TestTheStateKeepsNoLongToolNameOrCallID(t *testing.T) {
+	long := strings.Repeat("x", maxKeptText+1)
+	_, _, _, state := parseUnits([]storage.AgentFileUnit{unitOf("session.jsonl", 0,
+		toolCall("ok", "Bash"), toolCall("a", long), toolCall(long, "Bash"))}, 30, parseState{})
+	for _, calls := range state.Calls {
+		if len(calls.Calls) != 1 || calls.Calls[0].ID != "ok" {
+			t.Errorf("Expected only the call ok, got %d calls", len(calls.Calls))
+		}
+	}
+	if len(state.Calls) != 1 {
+		t.Errorf("Expected the calls of one file, got %d", len(state.Calls))
+	}
+}
+
 func TestAStateStoredBeforeTheOpenCallsIsRead(t *testing.T) {
 	state, err := decodeParseState([]byte(`{"replies":{"f":{"message_id":"m","input":1,"output":2,"cache_read":0,"cache_write":0,"cost":0,"has_cost":false,"stored_at":"2026-11-20T10:00:00Z"}}}`))
 	if err != nil || state.Replies["f"].Output != 2 {
