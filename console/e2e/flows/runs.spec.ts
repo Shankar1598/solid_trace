@@ -7,6 +7,7 @@ import { MEMBER, ORG, PROJECT } from '../support/data'
 import { fakeAnthropicKey } from '../support/agentTranscripts'
 import { watchErrors } from '../support/screens'
 import { factoryFlow, filesIn, signedInPage } from '../support/factoryFlow'
+import { rails } from '../support/rails'
 
 // Seam 5: the real Dispatcher and the real wrapper against this stack's
 // Console, EventStore and ClickHouse. The flow builds the factory's flow
@@ -26,7 +27,9 @@ import { factoryFlow, filesIn, signedInPage } from '../support/factoryFlow'
 // redacted upload, and it stops working after the Execution. A message to
 // a done Run starts a second Execution on another machine: its wrapper
 // restores the Agent session from SolidTrace, and its harness resumes the
-// same session id.
+// same session id. A Run that the member starts in a terminal (the CLI's
+// --interactive, and the MCP tool start_run) has one Execution, the
+// member's take-over: get_run and the Run page give its attach command.
 
 const ENTRY = 'flows.example/flowteam/*'
 const INGEST_URL = process.env.E2E_INGEST_URL ?? 'http://localhost:4000'
@@ -278,6 +281,76 @@ test('a message to a done Run resumes its Agent session in a second Execution on
   const args = readFileSync(harnessArgs, 'utf8')
   writeFileSync(testInfo.outputPath('second-harness-args.txt'), args)
   expect(args).toContain(`--resume ${session}`)
+
+  await memberPage.context().close()
+  expect(errors).toEqual([])
+})
+
+test('a member starts a Run in a terminal with the CLI and over MCP; get_run and the Run page give the attach command', async ({ browser, baseURL }) => {
+  test.setTimeout(240_000)
+  const origin = new URL(baseURL!).origin
+  const memberPage = await signedInPage(browser, MEMBER)
+  const errors = watchErrors(memberPage)
+  const tokenName = `flow-start-run-${RUN}`
+  const secret = rails(`
+    org = Organization.find_by!(slug: ${JSON.stringify(ORG)})
+    _, secret = ApiToken.issue!(user: User.find_by!(email: ${JSON.stringify(MEMBER.email)}), name: ${JSON.stringify(tokenName)},
+                                scopes: [ Oauth::Scopes::MCP ], organization_id: org.id)
+    print secret
+  `)
+  // One tools/call over POST /mcp, as an MCP client makes it: the answer's JSON, before its Console link.
+  const tool = async (name: string, args: object) => {
+    const resp = await fetch(`${origin}/mcp`, {
+      method: 'POST',
+      headers: { Accept: 'application/json, text/event-stream', 'Content-Type': 'application/json', Authorization: `Bearer ${secret}` },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
+    })
+    const body = await resp.json()
+    const text: string = body.result.content.map((c: { text: string }) => c.text).join('\n')
+    expect(body.result.isError, text).toBeFalsy()
+    return JSON.parse(text.split('\nConsole: ')[0])
+  }
+  const executionsOf = async (runId: string) =>
+    (await tool('get_run', { run: runId })).executions.map((e: { form: string; attach: string | null }) => [e.form, e.attach])
+  const runIds: string[] = []
+
+  try {
+    // The CLI waits until the Run's only Execution runs, and prints the attach command.
+    const started = solidtrace(member(), ['start', '--interactive', '--project', PROJECT, '--dispatcher', stack().dispatcher_url,
+      `Fix the tax in a terminal ${RUN}`])
+    expect(started.code, started.out + started.err + flowstackLog()).toBe(0)
+    const runId = started.out.match(/^Run (\S+) is queued to start in a terminal\.$/m)![1]
+    runIds.push(runId)
+    const [, vm, attach] = started.out.match(/^Run \S+ is taken over\. Its Agent session starts in a terminal on (\S+)\.\nAttach with:\n {2}(.+)$/m)!
+
+    // get_run gives the one Execution: interactive, with that attach command.
+    await expect.poll(() => executionsOf(runId), { message: 'get_run gives the take-over Execution', timeout: 60_000 })
+      .toEqual([['interactive', attach]])
+
+    // The Run page shows the take-over with no headless Execution, and the Runs page its state.
+    await memberPage.goto(`/${ORG}/runs/${runId}`)
+    await expect(memberPage.locator('[data-take-over="vm"]')).toHaveText(vm)
+    await expect(memberPage.locator('[data-take-over="attach"]')).toHaveText(attach)
+    await expect(memberPage.locator('[data-execution]')).toHaveCount(1)
+    await expect(memberPage.getByText('Taken over', { exact: true }).first()).toBeVisible()
+    await expect(memberPage.locator('[data-section="events"] [data-event="take_over"]')).toHaveCount(1)
+    await memberPage.goto(`/${ORG}/runs`)
+    await expect(memberPage.locator(`tr[data-run="${runId}"]`)).toContainText('Taken over')
+
+    // start_run with interactive starts the same kind of Run, and get_run then gives its attach command.
+    const viaMcp = await tool('start_run', { project: PROJECT, prompt: `Fix the cart in a terminal ${RUN}`, interactive: true })
+    runIds.push(viaMcp.id)
+    expect(viaMcp.state).toBe('queued')
+    expect(viaMcp.reason).toContain('queued to start in a terminal for')
+    await expect.poll(async () => {
+      const got = await tool('get_run', { run: viaMcp.id })
+      return [got.run.state, ...got.executions.map((e: { form: string; attach: string | null }) => [e.form, Boolean(e.attach)])]
+    }, { message: `get_run gives the take-over Execution of the Run that start_run started\n${flowstackLog()}`, timeout: 60_000 })
+      .toEqual(['taken_over', ['interactive', true]])
+  } finally {
+    for (const id of runIds) solidtrace(member(), ['stop', '--dispatcher', stack().dispatcher_url, id])
+    rails(`ApiToken.where(name: ${JSON.stringify(tokenName)}).delete_all`)
+  }
 
   await memberPage.context().close()
   expect(errors).toEqual([])
