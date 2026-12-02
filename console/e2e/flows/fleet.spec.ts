@@ -17,7 +17,6 @@ const ENTRY = 'flows.example/flowteam/*'
 const flow = factoryFlow('fleet', ENTRY)
 const RUN = flow.run
 const { solidtrace, signIn, control } = flow
-const admin = flow.machine('admin')
 const claude = join(flow.work, 'claude')
 
 const json = JSON.stringify
@@ -39,6 +38,7 @@ test.afterAll(async () => {
 test('the Fleet page shows each Run and local Agent session with its current step, and its rows change with no reload', async ({ page, baseURL }, testInfo) => {
   test.setTimeout(300_000)
   const errors = watchErrors(page)
+  const admin = flow.machine('admin')
   await page.goto(`/${ORG}/fleet`)
   await signIn(page, admin, new URL(baseURL!).origin)
 
