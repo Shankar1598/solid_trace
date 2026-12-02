@@ -207,6 +207,9 @@ Rails.application.routes.draw do
       resources :integrations, only: [ :index, :new, :create, :edit, :update, :destroy ]
       resource :agent_session_settings, only: [ :show, :create, :update ], path: "agent_sessions", controller: "agent_session_settings" do
         patch :evidence_retention
+        # The tokens with which Console reads the PR states (PullRequestStatesJob).
+        patch :forge_token
+        delete :forge_token, action: :remove_forge_token
       end
       # How an engineer turns on capture: the CLI, the plugin, managed settings and login (CaptureSetupsController).
       resource :capture_setup, only: [ :show ], path: "agent_sessions/setup", controller: "capture_setups"

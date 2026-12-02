@@ -185,6 +185,60 @@ class AgentSessionSettingsControllerTest < ActionDispatch::IntegrationTest
     assert_equal 90, agent_project.reload.evidence_retention_days
   end
 
+  test "an Admin saves and removes the forge tokens of the PR states, and the page says only whether each is set" do
+    agent_project = turn_on_as_admin
+    sign_in_as(@admin)
+    assert_equal({ "bitbucket_token" => "none", "bitbucket_email" => nil, "github_token" => "none", "checked_at" => nil, "errors" => 0 },
+      settings_page["agent_sessions"]["pr_states"])
+
+    save_forge_token("bitbucket", token: "bb-secret-token", email: "ada@acme.test")
+    assert_redirected_to agent_session_settings_path(org_slug: @organization.slug)
+    save_forge_token("github", token: "gh-secret-token")
+    page = settings_page
+    assert_equal [ "set", "ada@acme.test", "set" ], page["agent_sessions"]["pr_states"].values_at("bitbucket_token", "bitbucket_email", "github_token")
+    assert_no_match "secret-token", response.body
+    agent_project.reload
+    assert_equal [ "bb-secret-token", "gh-secret-token" ], [ agent_project.bitbucket_token, agent_project.github_token ]
+
+    delete forge_token_agent_session_settings_path(org_slug: @organization.slug), params: { forge: "bitbucket" }, headers: inertia
+    assert_redirected_to agent_session_settings_path(org_slug: @organization.slug)
+    agent_project.reload
+    assert_equal [ nil, nil, "gh-secret-token" ], [ agent_project.bitbucket_token, agent_project.bitbucket_email, agent_project.github_token ]
+  end
+
+  test "a save with no token, or of a forge that Console does not know, is refused" do
+    agent_project = turn_on_as_admin
+    sign_in_as(@admin)
+
+    save_forge_token("github", token: " ")
+    assert_equal [ "can't be blank" ], inertia_errors["github_token"]
+    save_forge_token("gitlab", token: "x")
+    assert_equal [ "must be bitbucket or github" ], inertia_errors["forge"]
+    assert_nil agent_project.reload.github_token
+  end
+
+  test "the page gives the newest good read of the PR states and how many have an error" do
+    agent_project = turn_on_as_admin
+    agent_project.pull_request_states.create!(url: "https://github.com/acme/shop/pull/1", state: "open", checked_at: Time.utc(2026, 12, 1, 9))
+    agent_project.pull_request_states.create!(url: "https://github.com/acme/shop/pull/2", state: "open", checked_at: Time.utc(2026, 12, 2, 9),
+      error: "read PR 2: GitHub answered 404")
+    agent_project.pull_request_states.create!(url: "https://github.com/acme/shop/pull/3", error: "read PR 3: GitHub answered 401")
+    sign_in_as(@member)
+
+    assert_equal [ "2026-12-02T09:00:00Z", 2 ], settings_page["agent_sessions"]["pr_states"].values_at("checked_at", "errors")
+  end
+
+  test "a member's save or remove of a forge token is 403" do
+    agent_project = turn_on_as_admin
+    sign_in_as(@member)
+
+    save_forge_token("github", token: "gh-secret-token")
+    assert_response :forbidden
+    delete forge_token_agent_session_settings_path(org_slug: @organization.slug), params: { forge: "github" }, headers: inertia
+    assert_response :forbidden
+    assert_nil agent_project.reload.github_token
+  end
+
   test "a member runs a Query on the Agent Project's Logs, as for any Project" do
     agent_project = turn_on_as_admin
     query = stub_request(:post, "#{EventStore.base_url}/api/#{agent_project.id}/logs/query")
@@ -256,6 +310,11 @@ class AgentSessionSettingsControllerTest < ActionDispatch::IntegrationTest
   def save_evidence_retention(days)
     patch evidence_retention_agent_session_settings_path(org_slug: @organization.slug),
       params: { evidence_retention_days: days }, headers: inertia
+  end
+
+  def save_forge_token(forge, token:, email: nil)
+    patch forge_token_agent_session_settings_path(org_slug: @organization.slug),
+      params: { forge: forge, token: token, email: email }.compact, headers: inertia
   end
 
   def settings_page

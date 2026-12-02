@@ -1,4 +1,4 @@
-import { Link, useForm, usePage } from '@inertiajs/react'
+import { Link, router, useForm, usePage } from '@inertiajs/react'
 import { FormEventHandler } from 'react'
 import SettingsLayout from '@/components/layouts/SettingsLayout'
 import { PageHeader } from '@/components/PageHeader'
@@ -19,6 +19,17 @@ interface Confirmation {
   entries: string[]
 }
 
+// Whether each forge token is set (the page never gets a token), the newest
+// good read of the PR states, and how many PRs have an error.
+type TokenStatus = 'set' | 'unreadable' | 'none'
+interface PrStates {
+  bitbucket_token: TokenStatus
+  bitbucket_email: string | null
+  github_token: TokenStatus
+  checked_at: string | null
+  errors: number
+}
+
 // Organization settings → Agent sessions (AgentSessionSettingsController).
 interface AgentSessionsProps {
   agent_sessions: {
@@ -27,6 +38,7 @@ interface AgentSessionsProps {
     captured_repositories: string[]
     evidence_retention_days: number | null
     confirmations: Confirmation[]
+    pr_states: PrStates | null
   }
   notice_text: string
   can_manage: boolean
@@ -154,6 +166,8 @@ export default function SettingsAgentSessions({ agent_sessions, notice_text, can
         {!can_manage && <p className="text-xs text-muted-foreground">Only an Admin can change this list.</p>}
       </FormSection>
 
+      {agent_sessions.pr_states && <PrStatesSection path={path} states={agent_sessions.pr_states} canManage={can_manage} />}
+
       {agent_sessions.confirmations.length > 0 && (
         <FormSection className="mt-6" title="Confirms" description="Who confirmed the notice, when, and for which repositories.">
           <div className="border">
@@ -218,5 +232,121 @@ function EvidenceRetention({ path, days, canManage }: { path: string; days: numb
         </p>
       )}
     </FormSection>
+  )
+}
+
+const TOKEN_TEXT: Record<'bitbucket' | 'github', Record<TokenStatus, string>> = {
+  bitbucket: {
+    set: 'Set.',
+    unreadable: 'Set, but Console cannot read it, as its secret changed. Save it again.',
+    none: 'Not set. Console does not read the Bitbucket PRs.',
+  },
+  github: {
+    set: 'Set.',
+    unreadable: 'Set, but Console cannot read it, as its secret changed. Save it again.',
+    none: 'Not set. Console reads the PRs of public repositories only.',
+  },
+}
+
+/**
+ * The PR states: the tokens with which Console reads, every 10 minutes,
+ * whether each PR of the Review records is open, merged or closed. The page
+ * shows only whether a token is set, never the token.
+ */
+function PrStatesSection({ path, states, canManage }: { path: string; states: PrStates; canManage: boolean }) {
+  return (
+    <FormSection
+      className="mt-6"
+      title="PR states"
+      description="Every 10 minutes, Console reads from Bitbucket Cloud and GitHub whether each PR of the Review records is open, merged or closed. The Review records pages show it."
+    >
+      <div className="space-y-6" data-section="pr-states">
+        <p className="text-sm" data-fact="pr-states-read">
+          {states.checked_at
+            ? <>Last good read: <time dateTime={states.checked_at}>{new Date(states.checked_at).toLocaleString()}</time>.</>
+            : 'No good read yet.'}
+          {' '}{states.errors > 0
+            ? `${states.errors} ${states.errors === 1 ? 'PR has' : 'PRs have'} an error. Its Review record page shows it.`
+            : 'No PR has an error.'}
+        </p>
+        <ForgeToken
+          path={path}
+          forge="bitbucket"
+          title="Bitbucket token"
+          status={states.bitbucket_token}
+          email={states.bitbucket_email}
+          canManage={canManage}
+          help="A repository access token with Pull requests: Read, or a person's API token with their email."
+        />
+        <ForgeToken
+          path={path}
+          forge="github"
+          title="GitHub token"
+          status={states.github_token}
+          canManage={canManage}
+          help="A token that can read the pull requests of the repositories."
+        />
+      </div>
+    </FormSection>
+  )
+}
+
+function ForgeToken({ path, forge, title, status, email, canManage, help }: {
+  path: string
+  forge: 'bitbucket' | 'github'
+  title: string
+  status: TokenStatus
+  email?: string | null
+  canManage: boolean
+  help: string
+}) {
+  const { data, setData, patch, processing, errors, reset } = useForm({ forge, token: '', email: email ?? '' })
+  const submit: FormEventHandler = (e) => {
+    e.preventDefault()
+    patch(`${path}/forge_token`, { preserveScroll: true, onSuccess: () => reset('token') })
+  }
+  const remove = () => router.delete(`${path}/forge_token`, { data: { forge }, preserveScroll: true })
+  const formErrors = errors as Record<string, string | undefined>
+  const error = formErrors[`${forge}_token`] ?? formErrors.forge
+  return (
+    <div className="space-y-2" data-forge={forge}>
+      <h3 className="text-sm font-medium">{title}</h3>
+      <p className="text-sm" data-fact="token-status">
+        {TOKEN_TEXT[forge][status]}
+        {forge === 'bitbucket' && status !== 'none' && (email
+          ? <> With the email <span className="font-mono">{email}</span> (Basic auth).</>
+          : ' As an access token (Bearer auth).')}
+      </p>
+      {canManage ? (
+        <form onSubmit={submit} className="space-y-2">
+          {forge === 'bitbucket' && (
+            <div className="space-y-1">
+              <Label htmlFor={`${forge}_email`}>Email (only for a person's API token)</Label>
+              <Input id={`${forge}_email`} type="email" className="max-w-sm" value={data.email} onChange={(e) => setData('email', e.target.value)} />
+            </div>
+          )}
+          <div className="space-y-1">
+            <Label htmlFor={`${forge}_token`}>{status === 'none' ? 'Token' : 'New token'}</Label>
+            <div className="flex flex-wrap items-center gap-2">
+              <Input
+                id={`${forge}_token`}
+                type="password"
+                autoComplete="off"
+                className="max-w-sm"
+                value={data.token}
+                onChange={(e) => setData('token', e.target.value)}
+                aria-invalid={!!error}
+              />
+              <Button type="submit" variant="outline" disabled={processing || data.token.trim() === ''}>{processing ? 'Saving…' : 'Save'}</Button>
+              {status !== 'none' && <Button type="button" variant="ghost" onClick={remove}>Remove</Button>}
+            </div>
+          </div>
+          {error && <p className="text-sm font-medium text-destructive">The token {error}</p>}
+          <p className="text-xs text-muted-foreground">{help} The page does not show it again after the save.</p>
+        </form>
+      ) : (
+        <p className="text-xs text-muted-foreground">Only an Admin can change this.</p>
+      )}
+    </div>
   )
 }

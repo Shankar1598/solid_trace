@@ -2,7 +2,8 @@
 
 # Organization settings → Agent sessions: the turn-on of Agent sessions,
 # which makes the Organization's Agent Project, its captured repositories,
-# through AgentSessionsSettings, and its Evidence Retention. Each member
+# through AgentSessionsSettings, its Evidence Retention, and the forge
+# tokens of the PR states. Each member
 # reads the page; only the Organization's Admins turn on and save, and
 # anyone else's write is 403. Someone outside the Organization gets 404
 # (set_current_org).
@@ -13,8 +14,8 @@ class AgentSessionSettingsController < ApplicationController
   CONFIRMATIONS_SHOWN = 20
 
   before_action :set_current_org
-  before_action :require_admin, only: [ :create, :update, :evidence_retention ]
-  before_action :require_agent_project, only: [ :update, :evidence_retention ]
+  before_action :require_admin, only: [ :create, :update, :evidence_retention, :forge_token, :remove_forge_token ]
+  before_action :require_agent_project, only: [ :update, :evidence_retention, :forge_token, :remove_forge_token ]
 
   def show
     render inertia: "Settings/AgentSessions", props: page_props
@@ -35,6 +36,19 @@ class AgentSessionSettingsController < ApplicationController
   def evidence_retention
     answer AgentSessionsSettings.save_evidence_retention(project: @current_org.agent_project, days: params[:evidence_retention_days]),
       "Evidence Retention saved"
+  end
+
+  # A save of the token with which Console reads the PR states of a forge
+  # (params[:forge]: bitbucket or github). The page never shows a token
+  # again. No MCP tool saves one: a secret stays out of an API token's
+  # reach.
+  def forge_token
+    answer AgentSessionsSettings.save_forge_token(project: @current_org.agent_project, forge: params[:forge],
+      token: params[:token], email: params[:email]), "Token saved"
+  end
+
+  def remove_forge_token
+    answer AgentSessionsSettings.remove_forge_token(project: @current_org.agent_project, forge: params[:forge]), "Token removed"
   end
 
   private
@@ -80,9 +94,21 @@ class AgentSessionSettingsController < ApplicationController
         captured_repositories: project&.captured_repositories || [],
         evidence_retention_days: project&.evidence_retention_days,
         confirmations: project ? confirmations(project) : [],
+        pr_states: project && pr_states(project),
       },
       notice_text: AgentSessionsSettings::NOTICE,
       can_manage: admin?,
+    }
+  end
+
+  # Whether each forge token is set (never the token), the time of the
+  # newest good read, and how many PRs have an error.
+  def pr_states(project)
+    states = project.pull_request_states
+    {
+      bitbucket_token: project.forge_token_status(:bitbucket_token), bitbucket_email: project.bitbucket_email,
+      github_token: project.forge_token_status(:github_token),
+      checked_at: states.maximum(:checked_at)&.utc&.iso8601, errors: states.where.not(error: nil).count,
     }
   end
 

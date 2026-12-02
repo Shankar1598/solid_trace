@@ -2,7 +2,8 @@
 
 # An Admin's changes on Organization settings → Agent sessions: the turn-on,
 # which makes the Organization's Agent Project, the saves of its captured
-# repositories, and the saves of its Evidence Retention. The turn-on needs at least one captured repository. The
+# repositories, the saves of its Evidence Retention, and the saves and the
+# removes of its forge tokens (PR states). The turn-on needs at least one captured repository. The
 # turn-on, and each save that adds entries, needs the Admin's confirm of
 # NOTICE, which is recorded as a CaptureConfirmation with who, when and the
 # entries it was for. A save that only removes entries needs none. The
@@ -35,12 +36,44 @@ class AgentSessionsSettings
   end
 
   def self.save_evidence_retention(project:, days:)
-    return Result.new(project: project, errors: {}) if project.update(evidence_retention_days: days)
+    save_attributes(project, evidence_retention_days: days)
+  end
+
+  # The token of each forge whose PRs PullRequestStatesJob reads, by the
+  # name that the settings form sends.
+  FORGE_TOKENS = { "bitbucket" => :bitbucket_token, "github" => :github_token }.freeze
+
+  # A save of a forge's token, and for Bitbucket its email (none: the token
+  # is an access token for Bearer auth).
+  def self.save_forge_token(project:, forge:, token:, email: nil)
+    attribute = FORGE_TOKENS[forge]
+    return Result.new(project: project, errors: { forge: [ "must be bitbucket or github" ] }) unless attribute
+    return Result.new(project: project, errors: { attribute => [ "can't be blank" ] }) if token.to_s.strip.empty?
+
+    attributes = { attribute => token }
+    attributes[:bitbucket_email] = email if forge == "bitbucket"
+    save_attributes(project, attributes)
+  end
+
+  # A remove of a forge's token: then PullRequestStatesJob reads no
+  # Bitbucket PR, and reads GitHub with no token.
+  def self.remove_forge_token(project:, forge:)
+    attribute = FORGE_TOKENS[forge]
+    return Result.new(project: project, errors: { forge: [ "must be bitbucket or github" ] }) unless attribute
+
+    attributes = { attribute => nil }
+    attributes[:bitbucket_email] = nil if forge == "bitbucket"
+    save_attributes(project, attributes)
+  end
+
+  def self.save_attributes(project, attributes)
+    return Result.new(project: project, errors: {}) if project.update(attributes)
 
     errors = project.errors.to_hash
     project.restore_attributes
     Result.new(project: project, errors: errors)
   end
+  private_class_method :save_attributes
 
   def initialize(user:, confirmed:)
     @user = user
