@@ -13,6 +13,8 @@ class McpAgentSessionToolsTest < ActiveSupport::TestCase
 
   CART = "0b6c2f1e-6a51-4c8e-9a3d-0f6d1c2b3a41"
   RUN = "7d1e5a90-2c4b-4f7a-8e61-5b3c9d0a2e17"
+  STEP = { "person_message" => "Add a cart page", "tool_call" => { "name" => "Bash", "description" => "Run the tests" },
+           "last_line" => "assistant/tool_use" }.freeze
 
   setup do
     @admin = create(:user, name: "Ada", email: "ada@example.com")
@@ -42,6 +44,8 @@ class McpAgentSessionToolsTest < ActiveSupport::TestCase
       own.values_at("id", "run", "person", "cost_usd", "cache_read_tokens", "model", "effort")
     assert_not own.key?("user_id")
     assert_equal [ "", "Cart page" ], [ run["title"], own["title"] ]
+    assert_equal STEP, own["current_step"]
+    assert_not run.key?("current_step")
     assert_equal "http://console.test/acme/agent_sessions/#{CART}", own["link"]
     assert_equal({ "agent_sessions" => 2, "input_tokens" => 20, "output_tokens" => 100, "cache_read_tokens" => 2000,
                    "cache_write_tokens" => 200, "cost_usd" => 0.00174, "no_cost" => 1 }, got.json["totals"])
@@ -183,6 +187,7 @@ class McpAgentSessionToolsTest < ActiveSupport::TestCase
     assert_equal [ "Add a cart page", "Done.", "cart.go" ], got.json["steps"].pluck("text")
     assert_equal [ "claude-opus-5-5", "high" ], got.json["steps"].second.values_at("model", "effort")
     assert_equal "high", session["effort"]
+    assert_equal STEP, session["current_step"]
     assert_equal({ "kind" => "person", "name" => "Bob" }, got.json["steps"].first["from"])
     assert_equal "c2", got.json["next_cursor"]
     assert_equal "estimate at list prices", got.json["cost_label"]
@@ -268,7 +273,7 @@ class McpAgentSessionToolsTest < ActiveSupport::TestCase
       repository: "github.com/acme/shop", folder: folder, run_id: run_id, project: project, parent_session_id: "",
       model: "claude-opus-5-5", effort: effort, input_tokens: 10, output_tokens: 50, cache_read_tokens: 1000, cache_write_tokens: 100,
       cost_usd: cost, person_messages: 1, turns: 1, tool_calls: 1, subagents: 0, flags: [],
-    }
+    }.merge(id == CART ? { current_step: STEP } : {})
   end
 
   def stub_list(from:, to:, more: false, **filters)
