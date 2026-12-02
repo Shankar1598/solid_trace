@@ -22,7 +22,8 @@ allowed_hosts = ["api.stripe.com", "*.example.com"]
 save_exclude = ["tmp/", "*.log"]
 
 # The time limits of an Execution: with no event on the agent's output
-# stream (default 30m), and in total (default 8h). Each is 1m or more.
+# stream, or in a take-over with no work in the terminal (default 30m),
+# and in total (default 8h). Each is 1m or more.
 [limits]
 idle = "45m"
 total = "12h"
