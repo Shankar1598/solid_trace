@@ -20,6 +20,11 @@ const LogFile = "capture.log"
 // logLimit is the size at which the log moves to capture.log.1.
 const logLimit = 1 << 20
 
+// hookInputLimit is how much of the hook input capture reads. The input of
+// PostToolUse has the tool's result, with whole files and base64 images, so
+// it can have many MiB. Input over the limit is not JSON, and starts nothing.
+const hookInputLimit = 64 << 20
+
 // captureHook uploads the new bytes of the Agent session that the hook
 // input on stdin names, then does auto-update. It is a hook of Claude
 // Code, so it never fails to the hook: a failure goes to the local log
@@ -46,11 +51,11 @@ func detachHook(env Env) int {
 		err = fmt.Errorf("capture: this machine cannot start a background capture")
 	}
 	if err == nil {
-		due, dueErr := capture.Due(env.ConfigDir, in, env.Now)
-		if dueErr != nil {
-			log.Printf("capture %s: keep the time of the start: %v", in.SessionID, dueErr)
+		start, claimErr := capture.ClaimStart(env.ConfigDir, in, env.Now)
+		if claimErr != nil {
+			log.Printf("capture %s: keep the time of the start: %v", in.SessionID, claimErr)
 		}
-		if !due {
+		if !start {
 			return 0
 		}
 		// Only the four fields: the hook input of Stop also holds the last
@@ -72,8 +77,7 @@ func readHookInput(env Env) (capture.Input, error) {
 	if env.Stdin == nil {
 		return in, fmt.Errorf("capture: no hook input")
 	}
-	// PostToolUse has the tool's result, with a whole image or file.
-	data, err := io.ReadAll(io.LimitReader(env.Stdin, 64<<20))
+	data, err := io.ReadAll(io.LimitReader(env.Stdin, hookInputLimit))
 	if err != nil {
 		return in, fmt.Errorf("capture: read the hook input: %w", err)
 	}

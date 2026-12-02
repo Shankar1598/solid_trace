@@ -143,6 +143,9 @@ func TestPostToolUseStartsOneCaptureIn30SecondsForEachAgentSession(t *testing.T)
 	if !other.toolUse() {
 		t.Error("another Agent session started no capture")
 	}
+	if s.toolUse() {
+		t.Error("a capture of another Agent session ended the limit of this one")
+	}
 	for _, event := range []string{"Stop", "SubagentStop", "SessionEnd", "SessionStart"} {
 		if !s.starts(event, nil) {
 			t.Errorf("%s started no capture", event)
@@ -176,6 +179,44 @@ func TestPostToolUseReplacesABrokenTimeStampAndRemovesOldOnes(t *testing.T) {
 	}
 	if entries, err := os.ReadDir(filepath.Dir(stamp)); err != nil || len(entries) != 1 || entries[0].Name() != s.id {
 		t.Errorf("time stamps: %v, %v; want only the one that limits", entries, err)
+	}
+}
+
+func TestPostToolUseStartsACaptureWhenItCannotKeepTheTimeStamp(t *testing.T) {
+	w := newWorld(t, acme)
+	s := w.session(w.gitRepo("origin=https://bitbucket.org/acme/shop.git"))
+	dir := filepath.Join(w.dir, "capture")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "tool-use"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if !s.toolUse() {
+		t.Error("no capture started")
+	}
+	if log := w.captureLog(); !strings.Contains(log, s.id) {
+		t.Errorf("log: %q", log)
+	}
+}
+
+func TestPostToolUseDoesNotWaitForAnotherCallThatStartsACapture(t *testing.T) {
+	w := newWorld(t, acme)
+	s := w.session(w.gitRepo("origin=https://bitbucket.org/acme/shop.git"))
+
+	release := w.holdLock("tool-use")
+	start := time.Now()
+	if s.toolUse() {
+		t.Error("a capture started while another call held the lock")
+	}
+	if d := time.Since(start); d > 10*time.Second {
+		t.Errorf("the hook waited %s for the other call", d)
+	}
+
+	release()
+	if !s.toolUse() {
+		t.Error("no capture started after the lock was free")
 	}
 }
 

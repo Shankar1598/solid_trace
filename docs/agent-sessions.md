@@ -34,6 +34,8 @@ If your team uses Claude Code's [managed settings](https://docs.claude.com/en/do
 
 Claude Code gets the plugin when it starts on a machine, and the plugin runs from the next start. Each engineer must still install the CLI and sign in (steps 1 and 3 below).
 
+Upgrade the CLI on each machine before you move `ref` to a new release: the CLI must be at the release of the plugin or later. A CLI from before the `PostToolUse` hook does not limit it, so it starts one capture for each tool call.
+
 The telemetry section of the Capture setup page gives a managed-settings block that also sends Claude Code's telemetry. See [Send Claude Code's telemetry to SolidTrace](#send-claude-codes-telemetry-to-solidtrace).
 
 ## For engineers: turn on capture
@@ -96,7 +98,7 @@ To keep this machine at the release of your instance, give `SOLIDTRACE_AUTO_UPDA
 
 ### What uploads, and when
 
-- The plugin's hooks upload the new part of an Agent session when a turn ends (`Stop`, `SubagentStop`) and when the Agent session ends (`SessionEnd`). During a turn, a tool call that ends (`PostToolUse`) starts an upload, at most one time in 30 seconds for each Agent session and its subagents together. One long tool call uploads nothing until it ends. `SessionStart` uploads the Agent sessions that a crash or a closed terminal left. So an Agent session shows in Console after its first tool call, or after its first turn ends.
+- The plugin's hooks upload the new part of an Agent session when a turn ends (`Stop`, `SubagentStop`) and when the Agent session ends (`SessionEnd`). During a turn, a tool call that succeeds (`PostToolUse`) starts an upload, at most one time in 30 seconds for each Agent session and its subagents together. One long tool call uploads nothing until it ends, and a tool call that fails starts no upload. `SessionStart` uploads the Agent sessions that a crash or a closed terminal left. So an Agent session shows in Console after its first tool call that succeeds, or after its first turn ends.
 - A hook never makes Claude Code wait: it starts the upload in the background. A failure goes to `capture.log` in the solidtrace config directory only.
 - An Agent session uploads when the folder where Claude Code started is in a git repository (or a worktree of one) with a remote that matches a captured repository. An Agent session that starts in a folder that is not a repository does not upload, also when it works in a captured repository below that folder.
 - The SSH and HTTPS remotes of a repository give the same name. The SSH-only hosts of a service give the name of its web host: `git@ssh.bitbucket.org:ws/repo.git` is `bitbucket.org/ws/repo`, and `ssh://git@ssh.github.com:443/acme/shop.git` is `github.com/acme/shop`.
