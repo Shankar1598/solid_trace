@@ -34,6 +34,13 @@ class RunView
 
   attr_reader :organization, :id
 
+  # The form (interactive for a take-over) and the attach command that one
+  # run event of an Execution gives, with only the ones that it has: the
+  # fold of RunView#executions and RunDetail#executions over the events.
+  def self.execution_form(attributes)
+    { form: attributes["execution.form"].presence, attach: attributes["execution.attach"].presence }.compact
+  end
+
   def initialize(organization:, id:)
     @organization = organization
     @id = id
@@ -126,8 +133,7 @@ class RunView
                                          lost: false }
       e[:account] = a["execution.account"].presence || e[:account]
       e[:vm] = a["execution.vm"].presence || e[:vm]
-      e[:form] = a["execution.form"].presence || e[:form]
-      e[:attach] = a["execution.attach"].presence || e[:attach]
+      e.merge!(RunView.execution_form(a))
       if kind == "machine_lost"
         # The machine went with no notice: the Execution has no end event.
         e[:lost] = true

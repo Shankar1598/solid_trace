@@ -204,23 +204,26 @@ class McpRunToolsTest < ActiveSupport::TestCase
     assert_not_includes limited, "start_run"
   end
 
+  # A headless start sends no interactive field: a Dispatcher older than it
+  # refuses a body with a field that it does not know.
   test "start_run starts a Run as the user, headless or interactive, and links to its Run page" do
     InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
     queued = { "id" => "r9", "state" => "queued", "reason" => "", "project" => "checkout", "prompt" => "Fix the cart" }
-    headless = stub_dispatcher_start({ "project" => "checkout", "prompt" => "Fix the cart", "interactive" => false }, queued)
+    headless = stub_dispatcher_start({ "project" => "checkout", "prompt" => "Fix the cart" }, queued)
     interactive = stub_dispatcher_start(
       { "project" => "checkout", "prompt" => "Fix the cart", "branch" => "release/2.0", "interactive" => true },
       queued.merge("reason" => "queued to start in a terminal for Ana"))
 
     first = call_tool(:start_run, user: @user, project: "checkout", prompt: "Fix the cart")
+    call_tool(:start_run, user: @user, project: "checkout", prompt: "Fix the cart", interactive: false)
     second = call_tool(:start_run, user: @user, project: "checkout", prompt: "Fix the cart", branch: "release/2.0", interactive: true)
 
-    assert_requested headless
+    assert_requested headless, times: 2
     assert_requested interactive
     assert_equal [ "r9", "queued", "" ], first.json.values_at("id", "state", "reason")
     assert_equal "queued to start in a terminal for Ana", second.json["reason"]
     assert_equal "http://console.test/acme/runs/r9", first.link
-    assert_requested(:post, "#{DISPATCHER}/api/v1/runs", times: 2) do |request|
+    assert_requested(:post, "#{DISPATCHER}/api/v1/runs", times: 3) do |request|
       token = Oauth::ConsoleToken.find_live(request.headers["Authorization"].to_s.delete_prefix("Bearer "))
       token && token.user == @user && token.organization == @acme
     end

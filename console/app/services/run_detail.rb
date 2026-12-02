@@ -71,8 +71,7 @@ class RunDetail
       end
       execution["account"] = a["execution.account"] if a["execution.account"]
       execution["vm"] = a["execution.vm"] if a["execution.vm"]
-      execution["form"] = a["execution.form"] if a["execution.form"].present?
-      execution["attach"] = a["execution.attach"] if a["execution.attach"].present?
+      execution.merge!(RunView.execution_form(a).stringify_keys)
     end
     by_id.values.map { |execution| execution.merge("duration_seconds" => duration(execution)) }
   end
