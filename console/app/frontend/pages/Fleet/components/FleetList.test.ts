@@ -2,7 +2,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import type { FleetRow } from '@/lib/fleet'
-import { FleetList, type FleetView } from './FleetList'
+import { FleetList, FleetSummary, type FleetView } from './FleetList'
 
 const row: FleetRow = {
   kind: 'agent_session', id: '0b6c2f1e-6a51-4c8e-9a3d-0f6d1c2b3a41', title: 'Fix the cart', person: { id: 3, name: 'Ada' }, run: null,
@@ -29,6 +29,26 @@ describe('the Fleet list', () => {
   it('says when the questions could not be read, and only then', () => {
     expect(html({ rows: [row], questions_missing: true })).toContain('could not be read')
     expect(html({ rows: [row] })).not.toContain('could not be read')
+  })
+
+  it('shows the empty list when each row is one that did nothing', () => {
+    const empty: FleetRow = { ...row, last: '2026-12-01T13:00:00Z', current_step: { person_message: '/clear', last_line_kind: 'user/command_output' } }
+    expect(html({ rows: [empty] })).toContain('No agents at work')
+  })
+
+  it('counts the rows of each group in the summary', () => {
+    const run: FleetRow = { ...row, kind: 'run', run: { id: 'r', project: 'shop' }, state: 'waiting_on_person', reason: '', question: null }
+    const summary = (rows: FleetRow[], available = true, factoryOn = true) => renderToStaticMarkup(createElement(FleetSummary, {
+      view: { event_store: { available }, rows, more: false, questions_missing: false }, factoryOn, now: new Date('2026-12-02T12:00:00Z'),
+    })).replace(/<!-- -->/g, '')
+    const text = summary([run, row])
+    expect(text).toContain('1 needs you')
+    expect(text).toContain(', 1 working, 0 quiet')
+    expect(summary([run, run])).toContain('2 need you')
+    expect(summary([row])).not.toContain('text-warning')
+    expect(summary([row], true, false)).not.toContain('need you')
+    expect(summary([])).toBe('')
+    expect(summary([row], false)).toBe('')
   })
 
   it('shows why EventStore cannot answer, and not the empty list', () => {

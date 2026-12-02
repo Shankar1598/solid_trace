@@ -77,7 +77,8 @@ test('the Fleet page shows each Run and local Agent session with its current ste
   const table = page.getByRole('table', { name: 'Fleet' })
   const row = (id: string) => table.locator(`tr[data-run="${id}"], tr[data-session="${id}"]`)
   await page.goto(`/${ORG}/fleet`)
-  await expect(row(waiting)).toContainText('Waiting on a person', { timeout: 90_000 })
+  const group = (name: string) => table.locator(`tbody[data-group="${name}"]`)
+  await expect(group('needs_you').locator(`tr[data-run="${waiting}"]`)).toBeVisible({ timeout: 90_000 })
   const working = await start(`Move the order history ${RUN}`, [
     json({ fake: 'await_message' }), init, reply('I start the move of the order history.'), json({ fake: 'busy', ms: 1000, eof_code: 0 }),
   ])
@@ -101,32 +102,35 @@ test('the Fleet page shows each Run and local Agent session with its current ste
   // Each row comes with no reload: the Runs', then the local session's.
   await page.evaluate(() => { document.body.dataset.sameDocument = 'yes' })
   await expect(row(working)).toContainText('I start the move of the order history.', { timeout: 90_000 })
-  await expect(row(working)).toContainText('Running')
+  await expect(group('working').locator(`tr[data-run="${working}"]`)).toBeVisible()
   await expect(row(local.id)).toContainText('Done.', { timeout: 60_000 })
-  await expect(row(local.id).locator('[data-text="person-message"]')).toContainText('Fix the tax rates.')
+  // The title says the person's message, so it is not shown a second time.
+  await expect(row(local.id)).toContainText('Fix the tax rates.')
+  await expect(row(local.id).locator('[data-text="person-message"]')).toHaveCount(0)
   await expect(row(local.id)).toContainText('Admin User')
   // The Run that waits is first, with its question as plain text.
   const question = row(waiting).locator('[data-text="question"]')
   await expect(question).toContainText('Must the price use <b>the buyer\'s</b> currency?')
   await expect(question.locator('b')).toHaveCount(0)
-  expect(await table.locator('tbody tr').first().getAttribute('data-run')).toBe(waiting)
+  expect(await table.locator('tr[data-run], tr[data-session]').first().getAttribute('data-run')).toBe(waiting)
+  await expect(page.locator('[data-summary]')).toContainText('1 needs you')
   await page.screenshot({ path: testInfo.outputPath('fleet.png'), animations: 'disabled' })
 
   // A new upload of the local Agent session changes its row.
   const file = `${local.id}.jsonl`
   const lines = local.files[file].trimEnd().split('\n')
   const last = JSON.parse(lines.at(-1)!)
-  lines.push(json({
+  // Claude Code writes each block of a reply on its own line.
+  const block = (content: object) => json({
     ...last, uuid: randomUUID(), parentUuid: last.uuid, timestamp: new Date().toISOString(),
-    message: { ...last.message, id: `msg_${randomUUID()}`, content: [
-      { type: 'text', text: 'I read <i>the tax table</i>.' },
-      { type: 'tool_use', id: 'toolu_fleet', name: 'Bash', input: { command: 'bin/test', description: 'Run the tax tests' } },
-    ] },
-  }))
+    message: { ...last.message, id: `msg_${randomUUID()}`, content: [content] },
+  })
+  lines.push(block({ type: 'text', text: 'I read the tax table.' }),
+    block({ type: 'tool_use', id: 'toolu_fleet', name: 'Bash', input: { command: 'bin/test', description: 'Run <i>the tax tests</i>' } }))
   capture({ id: local.id, files: { [file]: lines.join('\n') + '\n' } })
-  await expect(row(local.id).locator('[data-text="agent-text"]')).toContainText('I read <i>the tax table</i>.', { timeout: 60_000 })
-  await expect(row(local.id).locator('[data-text="agent-text"] i')).toHaveCount(0)
-  await expect(row(local.id).locator('[data-text="tool-call"]')).toContainText('Run the tax tests')
+  const call = row(local.id).locator('[data-text="tool-call"]')
+  await expect(call).toContainText('Run <i>the tax tests</i>', { timeout: 60_000 })
+  await expect(call.locator('i')).toHaveCount(0)
   expect(await page.evaluate(() => document.body.dataset.sameDocument)).toBe('yes')
 
   await page.setViewportSize({ width: 390, height: 844 })

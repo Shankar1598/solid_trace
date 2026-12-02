@@ -1,6 +1,6 @@
 import { AlertTriangle, Radar } from 'lucide-react'
 import { Card, CardContent } from '@/components/ui/card'
-import type { FleetRow } from '@/lib/fleet'
+import { groupRows, type FleetRow } from '@/lib/fleet'
 import { FleetTable } from './FleetTable'
 
 export interface FleetView {
@@ -21,7 +21,8 @@ export function FleetList({ view, slug, factoryOn, now }: { view: FleetView; slu
       </div>
     )
   }
-  if (view.rows.length === 0) {
+  const groups = groupRows(view.rows, now)
+  if (groups.needs_you.length + groups.working.length + groups.quiet.length === 0) {
     return (
       <Card className="border-dashed" data-notice="no-fleet">
         <CardContent className="flex flex-col items-center justify-center py-12 text-center">
@@ -48,5 +49,18 @@ export function FleetList({ view, slug, factoryOn, now }: { view: FleetView; slu
         </p>
       )}
     </div>
+  )
+}
+
+/** How many rows each group has, so that the answer is on the first line of the page. */
+export function FleetSummary({ view, factoryOn, now }: { view: FleetView; factoryOn: boolean; now: Date }) {
+  const groups = groupRows(view.rows, now)
+  if (!view.event_store.available || view.rows.length === 0) return null
+  const { needs_you, working, quiet } = groups
+  return (
+    <p role="status" className="text-sm text-muted-foreground" data-summary>
+      {factoryOn && <><span className={needs_you.length > 0 ? 'font-medium text-warning' : undefined}>{needs_you.length} {needs_you.length === 1 ? 'needs' : 'need'} you</span>, </>}
+      {working.length} working, {quiet.length} quiet
+    </p>
   )
 }

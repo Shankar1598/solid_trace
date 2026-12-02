@@ -5,7 +5,7 @@ import DashboardLayout from '@/components/layouts/DashboardLayout'
 import { PageHeader } from '@/components/PageHeader'
 import { TurnOnAgentSessions } from '@/components/TurnOnAgentSessions'
 import type { SharedProps } from '@/types'
-import { FleetList, type FleetView } from './components/FleetList'
+import { FleetList, FleetSummary, type FleetView } from './components/FleetList'
 
 type FleetProps =
   | { on: false; can_turn_on: boolean; settings_path: string }
@@ -23,10 +23,15 @@ export default function FleetIndex({ fleet: view }: { fleet: FleetProps }) {
   useAutoRefresh('15s', view.on && !reading, () => router.reload({
     only: ['fleet'], onStart: () => setReading(true), onFinish: () => setReading(false),
   }))
+  const now = new Date()
   return (
     <DashboardLayout>
-      <PageHeader title="Fleet" description="What each agent works on now. An agent's text is its own claim: SolidTrace does not check it." />
-      {view.on ? <FleetList view={view} slug={current_org?.slug ?? ''} factoryOn={!!factory_on} now={new Date()} /> : <TurnOnAgentSessions canTurnOn={view.can_turn_on} settingsPath={view.settings_path} />}
+      <PageHeader
+        title="Fleet"
+        description="What each agent works on now. An agent's text is its own claim: SolidTrace does not check it."
+        actions={view.on && <FleetSummary view={view} factoryOn={!!factory_on} now={now} />}
+      />
+      {view.on ? <FleetList view={view} slug={current_org?.slug ?? ''} factoryOn={!!factory_on} now={now} /> : <TurnOnAgentSessions canTurnOn={view.can_turn_on} settingsPath={view.settings_path} />}
     </DashboardLayout>
   )
 }
