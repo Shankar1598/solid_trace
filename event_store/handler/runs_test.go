@@ -25,6 +25,10 @@ func (f *fakeRunReader) RunList(context.Context, uint32, storage.RunFilter) ([]s
 	return nil, nil
 }
 
+func (f *fakeRunReader) AddWaitingReports(context.Context, uint32, []storage.RunSummary, time.Time) error {
+	return nil
+}
+
 func (f *fakeRunReader) RunEvents(context.Context, uint32, string) ([]models.Log, error) {
 	f.runs++
 	return nil, nil

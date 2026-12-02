@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/solidtrace/event_store/models"
@@ -97,6 +98,11 @@ import (
 const (
 	RunEventClosed = "closed"
 	runsFilePrefix = "runs/"
+	// reasonNeedsAPerson is the run.reason of a Run that waits on a person
+	// because its last Execution's last report asked a question. The
+	// Dispatcher gives each other wait on a person another reason, also
+	// when a report came before it (an interrupt, a take-over that ended).
+	reasonNeedsAPerson = "needs a person"
 )
 
 // liveRunStates are the states of an Active Run: an Execution queued or
@@ -141,6 +147,10 @@ type RunSummary struct {
 	// A Run that is done with no PR, failed or stopped is neither.
 	Active bool `json:"active"`
 	Closed bool `json:"closed"`
+	// Summary and Question are the agent's text in the report that the Run
+	// waits on a person for. AddWaitingReports sets them.
+	Summary  string `json:"summary,omitempty"`
+	Question string `json:"question,omitempty"`
 }
 
 // RunSummaryOf reads a run event.
@@ -200,6 +210,43 @@ func (s *ClickHouseLogs) RunList(ctx context.Context, projectID uint32, f RunFil
 		return cmp.Or(b.Time.Compare(a.Time), cmp.Compare(a.ID, b.ID))
 	})
 	return runs, nil
+}
+
+// AddWaitingReports sets Summary and Question of each of runs, as RunList
+// gave them up to to, that waits on a person for its last report. A Closed
+// Run keeps its last state, but waits on no one. It reads only the report
+// events of those Runs, from each day kept (a report can be older than the
+// list's range), and makes no read when there are none.
+func (s *ClickHouseLogs) AddWaitingReports(ctx context.Context, projectID uint32, runs []RunSummary, to time.Time) error {
+	waiting := map[string]*RunSummary{}
+	var keys []string
+	for i, r := range runs {
+		if r.State == "waiting_on_person" && r.Reason == reasonNeedsAPerson && !r.Closed {
+			file := runsFilePrefix + r.ID
+			waiting[file] = &runs[i]
+			keys = append(keys, fmt.Sprintf("(%s, %s)", chsql.String(r.Repository), chsql.String(file)))
+		}
+	}
+	if len(keys) == 0 {
+		return nil
+	}
+	rows, err := s.conn.Query(ctx, fmt.Sprintf(`SELECT file, ifNull(attributes.report.summary.:String, ''), ifNull(attributes.report.question.:String, '')
+		FROM logs WHERE project_id = %d AND (service, file) IN (%s) AND time <= %s
+			AND attributes.event.kind.:String = 'report'
+		ORDER BY file, attributes.run.seq.:Float64 DESC LIMIT 1 BY file`,
+		projectID, strings.Join(keys, ", "), chsql.Time(to)))
+	if err != nil {
+		return fmt.Errorf("read the reports of waiting runs: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var file, summary, question string
+		if err := rows.Scan(&file, &summary, &question); err != nil {
+			return fmt.Errorf("read the reports of waiting runs: %w", err)
+		}
+		waiting[file].Summary, waiting[file].Question = summary, question
+	}
+	return rows.Err()
 }
 
 // RunEvents are the events of one Run of a Project in run.seq order, each
