@@ -1,0 +1,148 @@
+package wrapper_test
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/solidtrace/cli/dispatcherapi"
+	"github.com/solidtrace/factory/internal/factorytest"
+)
+
+// The idle limit of a take-over (T4): a take-over with no work in its
+// terminal for the factory file's idle limit ends as a hand-back with the
+// message that the person left, and a headless Execution continues.
+
+const leftMessage = "ana@example.com left the take-over: continue the task, and report when it is done."
+
+// startInTerminal starts a Run in a terminal for Ana, and gives the Run's
+// id and the terminal, when the harness runs in it.
+func startInTerminal(t *testing.T, env *factorytest.Env, ana *factorytest.Person) (id, terminal string) {
+	t.Helper()
+	got := ana.CLI("start", "--dispatcher", env.URL(), "--project", "shop", "--interactive", "Fix the cart total")
+	m := startedInATerminalLine.FindStringSubmatch(got.Stdout)
+	if got.Code != 0 || m == nil {
+		t.Fatalf("solidtrace start --interactive: exit %d\n%s%s", got.Code, got.Stdout, got.Stderr)
+	}
+	terminal, err := env.Runner.TakeOver.WaitForTerminal(1, 30*time.Second)
+	if err == nil {
+		_, err = env.Runner.TakeOver.WaitForScreen(terminal, "Done.", 30*time.Second)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m[1], terminal
+}
+
+// setStatus sets the status of the terminal's program, as Claude Code
+// reports it to hc, changed now. The wrapper reads it before the clock
+// moves.
+func setStatus(t *testing.T, env *factorytest.Env, terminal, state string) {
+	t.Helper()
+	if err := env.Runner.TakeOver.SetStatus(terminal, state, env.Clock.Now()); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(settle)
+}
+
+// stillTakenOver checks that the take-over did not end.
+func stillTakenOver(t *testing.T, env *factorytest.Env, ana *factorytest.Person, id, terminal, after string) {
+	t.Helper()
+	time.Sleep(settle)
+	if run := getRun(t, ana, id); run.State != dispatcherapi.StateTakenOver || env.Runner.TakeOver.Finished(terminal) {
+		t.Fatalf("after %s the Run is %s (%s): the take-over ended", after, run.State, run.Reason)
+	}
+}
+
+// idleEnd checks that the take-over ended as a hand-back at the idle
+// limit, and that a headless Execution continued with the message that
+// Ana left.
+func idleEnd(t *testing.T, env *factorytest.Env, ana *factorytest.Person, id, terminal, limit string) {
+	t.Helper()
+	run := waitFor(t, env, ana, id, dispatcherapi.StateDone)
+	if len(run.Executions) != 2 || run.Executions[1].Form != dispatcherapi.FormHeadless {
+		t.Fatalf("want the take-over, then one headless Execution: %+v", run.Executions)
+	}
+	want := dispatcherapi.EndHandedBack + ": the take-over was idle for " + limit + " (the idle limit)"
+	if got := run.Executions[0].EndReason; got != want {
+		t.Errorf("the take-over ended with %q, want %q", got, want)
+	}
+	if !env.Runner.TakeOver.Finished(terminal) {
+		t.Error("the take-over's harness still runs after the idle limit")
+	}
+	if !transcriptHas(t, env, leftMessage) {
+		t.Errorf("the headless Execution's first message does not say %q", leftMessage)
+	}
+}
+
+// The take-over is idle for the factory file's idle limit: Claude Code's
+// status is not working. The take-over ends as a hand-back: the save of
+// the work that Ana did not commit, the push and the end call follow, and
+// a headless Execution resumes the Agent session with the work and the
+// message that Ana left, and opens the PR. The message is no
+// intervention.
+func TestATakeOverIdleForTheIdleLimitEndsAsAHandBackAndAHeadlessExecutionContinuesWithTheWorkAndOpensThePR(t *testing.T) {
+	env, ana := newEnv(t)
+	env.Forge.Push("example/shop", "main", map[string]string{factoryFile(""): "[limits]\nidle = \"5m\""},
+		"A short idle limit")
+	c := continueFromTerminalToPR(t, env, ana, "echo mine >person.txt", leftMessage,
+		func(env *factorytest.Env, ana *factorytest.Person, id, terminal string) {
+			setStatus(t, env, terminal, "idle")
+			env.Clock.Advance(5*time.Minute - time.Second)
+			stillTakenOver(t, env, ana, id, terminal, "4m59s")
+			env.Clock.Advance(time.Second)
+		})
+
+	want := dispatcherapi.EndHandedBack + ": the take-over was idle for 5m0s (the idle limit)"
+	if got := c.run.Executions[0].EndReason; got != want {
+		t.Errorf("the take-over ended with %q, want %q", got, want)
+	}
+	if ev := waitForEvent(t, env, c.id, "hand_back"); ev["actor.kind"] != "dispatcher" ||
+		ev["execution.id"] != c.run.Executions[0].ID {
+		t.Errorf("the hand_back event: %v", ev)
+	}
+	prs := env.Forge.PRs("example/shop")
+	env.Forge.SetState("example/shop", prs[0].ID, "MERGED")
+	env.Clock.Advance(5 * time.Minute)
+	env.CheckClosedRuns()
+	closed := closedEvent(t, env, c.id, dispatcherapi.StateDone, "merged", "pr_merged")
+	expectInterventions(t, closed, 0, map[string]int{})
+}
+
+// A long tool call keeps Claude Code's status working: the take-over is
+// not idle, also after more than the idle limit. When the status changes
+// to idle, the idle limit counts from that change.
+func TestATakeOverThatWorksForLongerThanTheIdleLimitDoesNotEnd(t *testing.T) {
+	env, ana := newEnv(t)
+	id, terminal := startInTerminal(t, env, ana)
+	setStatus(t, env, terminal, "working")
+	env.Clock.Advance(45 * time.Minute)
+	stillTakenOver(t, env, ana, id, terminal, "45 minutes of work")
+
+	env.Runner.Agent(takeTask, initLine(t), done("Continued."), reply, result, waitForEnd)
+	setStatus(t, env, terminal, "blocked")
+	env.Clock.Advance(29 * time.Minute)
+	stillTakenOver(t, env, ana, id, terminal, "29 idle minutes")
+	env.Clock.Advance(time.Minute)
+	idleEnd(t, env, ana, id, terminal, "30m0s")
+}
+
+// With no status from hc, a new line of the transcript is the work: the
+// take-over is idle when its transcript has no new line for the idle
+// limit.
+func TestWithNoStatusATakeOverIsIdleWhenItsTranscriptHasNoNewLineForTheIdleLimit(t *testing.T) {
+	env, ana := newEnv(t)
+	id, terminal := startInTerminal(t, env, ana)
+	env.Clock.Advance(20 * time.Minute)
+	if err := env.Runner.TakeOver.Type(terminal, "Why does the cart fail?"); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, "the answer", func() bool { return strings.Count(env.Runner.TakeOver.Screen(terminal), "Done.") == 2 })
+	time.Sleep(settle)
+	env.Clock.Advance(20 * time.Minute)
+	stillTakenOver(t, env, ana, id, terminal, "20 minutes after a new line")
+
+	env.Runner.Agent(takeTask, initLine(t), done("Continued."), reply, result, waitForEnd)
+	env.Clock.Advance(10 * time.Minute)
+	idleEnd(t, env, ana, id, terminal, "30m0s")
+}

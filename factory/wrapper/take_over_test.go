@@ -422,13 +422,16 @@ func TestAReportDuringTheTakeOverSetsTheRunsStateWhenTheAgentSessionEnds(t *test
 	}
 }
 
-func TestOnlyTheTotalLimitAppliesDuringTheTakeOver(t *testing.T) {
+// A take-over has no output event: while Claude Code works, only the total
+// limit ends it.
+func TestATakeOverThatWorksEndsAtTheTotalLimit(t *testing.T) {
 	env, ana := newEnv(t)
 	id := inToolCallRun(t, env, ana)
 	takeOverCLI(t, env, ana, id)
 	_, terminal := takeOverTerminal(t, env, ana, id)
 
-	// A person reads: no output event for longer than the idle limit.
+	// A long tool call: Claude Code works for longer than the idle limit.
+	setStatus(t, env, terminal, "working")
 	env.Clock.Advance(dispatcherapi.DefaultIdleLimit + time.Minute)
 	time.Sleep(settle)
 	if run := getRun(t, ana, id); run.State != dispatcherapi.StateTakenOver || run.Executions[1].State != dispatcherapi.ExecutionRunning {

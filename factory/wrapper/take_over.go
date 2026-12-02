@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -30,8 +31,9 @@ import (
 //
 // In the interactive form there is no stream: the harness's settings have
 // no Stop hook (the hook never refuses during a take-over), the idle limit
-// does not apply (no output event comes; only the total limit counts),
-// and AskUserQuestion stays, because a person is there. A report through the
+// counts from hc's status of the terminal (idleSince) and ends the
+// take-over as a hand-back (endIdle), and AskUserQuestion stays, because
+// a person is there. A report through the
 // agent's socket still works: the end of the interactive Agent session
 // ends the Execution, and the Dispatcher sets the Run's state from the
 // report.
@@ -281,27 +283,110 @@ func (e *execution) handBack() {
 	e.mu.Lock()
 	started := e.stopTerminal != nil
 	e.handBackDue = !started
+	why := e.idleWhy
 	e.mu.Unlock()
 	if started {
-		e.beginEnd(dispatcherapi.EndHandedBack, "", true)
+		e.beginEnd(dispatcherapi.EndHandedBack, why, true)
 	}
 }
 
+// hcTerminal is what the wrapper reads of hc get --json. Status is the
+// program's own status (null when it said none), and StatusMS is when its
+// state last changed, in ms since the epoch.
+type hcTerminal struct {
+	State    string `json:"state"`
+	ExitCode *int   `json:"exit_code"`
+	Status   *struct {
+		State string `json:"state"`
+	} `json:"status"`
+	StatusMS *int64 `json:"status_ms"`
+}
+
+// idleSince gives last, the time of the take-over's last work, moved by
+// the terminal t at now: to now when its program works (the state
+// working), to the time of its last state change, or with no status, to
+// now when the transcript grew from size. A long tool call stays working,
+// so it is no idle time. It also gives the transcript's size.
+func (e *execution) idleSince(t hcTerminal, last, now time.Time, size int64) (time.Time, int64) {
+	switch {
+	case t.Status != nil && t.Status.State == "working":
+		return now, size
+	case t.Status != nil:
+		if t.StatusMS != nil {
+			if changed := time.UnixMilli(*t.StatusMS); changed.After(last) {
+				return changed, size
+			}
+		}
+		return last, size
+	}
+	if n := e.transcriptSize(); n != size {
+		return now, n
+	}
+	return last, size
+}
+
+// transcriptSize is the size of the Agent session's transcript (-1: none).
+func (e *execution) transcriptSize() int64 {
+	if root := e.uploads.root(); root != nil {
+		if info, err := root.Stat(e.task.SessionID + ".jsonl"); err == nil {
+			return info.Size()
+		}
+	}
+	return -1
+}
+
+// endIdle ends a take-over that was idle for limit. The idle call hands
+// the Run back with the default message of a person who left, and the
+// take-over ends as at a hand-back: the save, the push and the end call
+// follow, and a headless Execution continues. It gives false when the
+// Dispatcher did not answer: the next tick calls again.
+func (e *execution) endIdle(limit time.Duration) bool {
+	why := fmt.Sprintf("the take-over was idle for %s (the idle limit)", limit)
+	// The hand-back command can come before the answer: it has the same
+	// reason.
+	e.mu.Lock()
+	e.idleWhy = why
+	e.mu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), hcWait)
+	defer cancel()
+	a, err := e.client.call(ctx, "idle", struct{}{})
+	if err == nil && a.status/100 == 2 {
+		e.handBack()
+		return true
+	}
+	e.mu.Lock()
+	e.idleWhy = ""
+	e.mu.Unlock()
+	switch {
+	case err != nil:
+		return false
+	case a.status == http.StatusNotFound:
+		// A Dispatcher from before the idle limit of a take-over: the
+		// take-over stays until its total limit, as before.
+		fmt.Fprintln(e.log, "wrapper: the take-over is idle, but the Dispatcher does not know the idle call:", a.err("idle"))
+	default:
+		// The Run does not continue (it is closed or stopped): the
+		// take-over ends.
+		fmt.Fprintln(e.log, "wrapper: the take-over is idle:", a.err("idle"))
+		e.beginEnd(dispatcherapi.EndTimeout, why, true)
+	}
+	return true
+}
+
 // waitForTerminal waits until the terminal's program ended, and gives its
-// exit code (nil when the core is gone, as after the end's kill).
+// exit code (nil when the core is gone, as after the end's kill). It ends
+// the take-over when it is idle for the idle limit (endIdle).
 func (e *execution) waitForTerminal(address string) *int {
 	tick := time.NewTicker(e.cfg.limitEvery)
 	defer tick.Stop()
+	limit, last, size, idleDone := e.task.Limits.Idle(), e.cfg.clock(), e.transcriptSize(), false
 	for failures := 0; ; <-tick.C {
 		// After the cgroup kill, no program of the terminal is left.
 		if e.killed.Load() {
 			return nil
 		}
 		out, err := e.hc("get", "--json", address)
-		var t struct {
-			State    string `json:"state"`
-			ExitCode *int   `json:"exit_code"`
-		}
+		var t hcTerminal
 		if err == nil {
 			err = decodeJSON(out, &t)
 		}
@@ -315,6 +400,11 @@ func (e *execution) waitForTerminal(address string) *int {
 		failures = 0
 		if t.State == "finished" {
 			return t.ExitCode
+		}
+		now := e.cfg.clock()
+		last, size = e.idleSince(t, last, now, size)
+		if !idleDone && now.Sub(last) >= limit {
+			idleDone = e.endIdle(limit)
 		}
 	}
 }

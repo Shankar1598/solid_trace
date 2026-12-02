@@ -83,7 +83,9 @@ func TestAnInteractiveStartRunsTheFirstExecutionInATerminalWithThePromptAsTheFir
 // session of the terminal, with the work that the person did not commit,
 // and opens the PR. The take-over of the start is not an intervention.
 func TestAfterAnInteractiveStartAHeadlessExecutionResumesTheSessionWithTheWorkAndOpensThePR(t *testing.T) {
-	c := continueFromTerminalToPR(t, personCommits, func(env *factorytest.Env, ana *factorytest.Person, id, terminal string) {
+	env, ana := newEnv(t)
+	c := continueFromTerminalToPR(t, env, ana, personCommits, "Open the PR", func(env *factorytest.Env,
+		ana *factorytest.Person, id, terminal string) {
 		leave(t, env, terminal)
 		waitFor(t, env, ana, id, dispatcherapi.StateWaitingOnPerson)
 		if got, _ := env.Forge.File("example/shop", "agent/"+id, "cart.txt"); got != "fixed\n" {

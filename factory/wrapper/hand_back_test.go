@@ -28,16 +28,15 @@ type continuedRun struct {
 
 // continueFromTerminalToPR starts a Run in a terminal, where the person
 // types typed. typed makes person.txt, and does not commit it. end ends
-// the take-over, and gives the message "Open the PR" to the agent. The
-// headless Execution after it commits person.txt and opens the PR. The
-// function checks that the headless Execution resumes the Agent session
-// of the terminal with person.txt back and not committed, and with the
-// message. It also checks that the Run is done with its PR, from its
-// branch, with person.txt.
-func continueFromTerminalToPR(t *testing.T, typed string,
+// the take-over, and gives the message to the agent. The headless
+// Execution after it commits person.txt and opens the PR. The function
+// checks that the headless Execution resumes the Agent session of the
+// terminal with person.txt back and not committed, and with the message.
+// It also checks that the Run is done with its PR, from its branch, with
+// person.txt.
+func continueFromTerminalToPR(t *testing.T, env *factorytest.Env, ana *factorytest.Person, typed, message string,
 	end func(env *factorytest.Env, ana *factorytest.Person, id, terminal string)) continuedRun {
 	t.Helper()
-	env, ana := newEnv(t)
 	got := ana.CLI("start", "--dispatcher", env.URL(), "--project", "shop", "--interactive", "Fix the cart total")
 	m := startedInATerminalLine.FindStringSubmatch(got.Stdout)
 	if got.Code != 0 || m == nil {
@@ -78,7 +77,7 @@ func continueFromTerminalToPR(t *testing.T, typed string,
 	if strings.Contains(seen("log"), "WIP") {
 		t.Errorf("a WIP commit is in the branch's history:\n%s", seen("log"))
 	}
-	for _, text := range []string{"Open the PR", "The work that ana@example.com did not commit in the take-over is back"} {
+	for _, text := range []string{message, "The work that ana@example.com did not commit in the take-over is back"} {
 		if !transcriptHas(t, env, text) {
 			t.Errorf("the headless Execution's first message does not say %q", text)
 		}
@@ -109,7 +108,8 @@ func handBack(t *testing.T, env *factorytest.Env, ana *factorytest.Person, id, m
 // take-over with the save, and a headless Execution resumes the same
 // Agent session with the message and the change, and opens the PR.
 func TestAHandBackEndsTheTakeOverAndAHeadlessExecutionContinuesWithTheWorkAndOpensThePR(t *testing.T) {
-	c := continueFromTerminalToPR(t, "echo mine >person.txt",
+	env, ana := newEnv(t)
+	c := continueFromTerminalToPR(t, env, ana, "echo mine >person.txt", "Open the PR",
 		func(env *factorytest.Env, ana *factorytest.Person, id, _ string) {
 			handBack(t, env, ana, id, "Open the PR")
 		})

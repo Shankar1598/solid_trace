@@ -400,6 +400,9 @@ type execution struct {
 	// handBackDue is true when the hand-back command came before the
 	// terminal started (handBack). Under mu.
 	handBackDue bool
+	// idleWhy is the end's error of a take-over that ends at its idle
+	// limit (endIdle). Under mu.
+	idleWhy string
 	// coreEnv is the environment of the hc commands (the interactive
 	// form): the run user's names and home, and no secret.
 	coreEnv []string
