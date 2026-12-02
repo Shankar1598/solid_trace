@@ -419,6 +419,10 @@ func (d *Dispatcher) startRun(w http.ResponseWriter, r *http.Request, p person) 
 		writeProblem(w, http.StatusBadRequest, "a Run needs a project and a prompt")
 		return
 	}
+	if problem := longPrompt(start.Prompt); problem != "" {
+		writeProblem(w, http.StatusBadRequest, problem)
+		return
+	}
 	branch, ok := cleanBranch(start.Branch)
 	if !ok {
 		writeProblem(w, http.StatusBadRequest, "the branch must be a branch name, such as main or release/2.0, not "+quote(start.Branch))
@@ -447,6 +451,10 @@ func (d *Dispatcher) startRun(w http.ResponseWriter, r *http.Request, p person) 
 		folder:         settings.Folder,
 		baseBranch:     branch,
 		trigger:        triggerPerson,
+	}
+	if start.Interactive {
+		run.takeOverBy = actor{kind: actorPerson, id: p.id, name: p.name}
+		run.Reason = reasonQueuedToStartInATerminal(p.name)
 	}
 	if err := d.store.insertRun(run); err != nil {
 		d.serverError(w, "start a Run", err)

@@ -810,6 +810,10 @@ type StartRun struct {
 	// Branch is the Run's base branch ("" is the Project's default base
 	// branch, else the repository's default branch).
 	Branch string `json:"branch,omitempty"`
+	// Interactive starts the Run in a take-over by the person: its first
+	// Execution is in the interactive form, and the agent works on the
+	// prompt in a terminal that the person attaches to.
+	Interactive bool `json:"interactive,omitempty"`
 }
 
 // FactorySettings are a Project's Factory settings, as the Dispatcher

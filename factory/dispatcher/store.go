@@ -417,8 +417,8 @@ var migrations = []string{
 		PRIMARY KEY (run_id, name)
 	) WITHOUT ROWID;`,
 	// The take-over of a Run with no live Execution (ticket 62):
-	// take_over_by_* is the person whose take-over queued the Run ('' is
-	// none). The Run's next Execution is then in the interactive form,
+	// take_over_by_* is the person whose take-over queued the Run, or who
+	// started it interactive ('' is none). The Run's next Execution is then in the interactive form,
 	// and its start clears them.
 	`ALTER TABLE runs ADD COLUMN take_over_by_id TEXT NOT NULL DEFAULT '';
 	ALTER TABLE runs ADD COLUMN take_over_by_name TEXT NOT NULL DEFAULT '';`,
@@ -543,6 +543,9 @@ type storedRun struct {
 	// ticketConnectionID, ticketID and ticketEdit are the tracker ticket
 	// that started the Run, and its edit ("" for another trigger).
 	ticketConnectionID, ticketID, ticketEdit string
+	// takeOverBy is the person of an interactive start (zero for a Run
+	// that starts headless): the Run's first Execution is their take-over.
+	takeOverBy actor
 }
 
 // insertRun adds a queued Run, with its created and queued events at its
@@ -583,13 +586,13 @@ func insertRun(tx *sql.Tx, r storedRun) (bool, error) {
 	result, err := tx.Exec(`INSERT INTO runs (id, organization_id, organization_slug, project, project_id, prompt, state,
 		started_by_kind, started_by_id, started_by_name, created_at, repository, folder, base_branch, trigger_kind,
 		schedule_id, fired_at, scheduled_by_id, scheduled_by_name, title, link, attributes, dedupe_key,
-		ticket_connection_id, ticket_id, ticket_edit)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ticket_connection_id, ticket_id, ticket_edit, reason, take_over_by_id, take_over_by_name)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (schedule_id, fired_at) WHERE schedule_id != '' DO NOTHING`,
 		r.ID, r.organizationID, r.Organization, r.Project, r.projectID, r.Prompt, r.State, r.StartedBy.Kind,
 		r.StartedBy.ID, r.StartedBy.Name, r.CreatedAt.UnixMicro(), r.repository, r.folder, r.baseBranch, r.trigger,
 		r.scheduleID, firedAt, scheduledBy.ID, scheduledBy.Name, r.Title, r.Link, string(attributes), r.dedupeKey,
-		r.ticketConnectionID, r.ticketID, r.ticketEdit)
+		r.ticketConnectionID, r.ticketID, r.ticketEdit, r.Reason, r.takeOverBy.id, r.takeOverBy.name)
 	if err != nil {
 		return false, err
 	}
@@ -598,6 +601,13 @@ func insertRun(tx *sql.Tx, r storedRun) (bool, error) {
 	}
 	for _, kind := range []string{eventCreated, eventQueued} {
 		if err := recordEvent(tx, r.CreatedAt, r.ID, kind, nil); err != nil {
+			return false, err
+		}
+	}
+	if r.takeOverBy.name != "" {
+		details := r.takeOverBy.details()
+		details["run.started_interactive"] = true
+		if err := recordEvent(tx, r.CreatedAt, r.ID, eventTakeOver, details); err != nil {
 			return false, err
 		}
 	}

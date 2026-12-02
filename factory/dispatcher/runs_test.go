@@ -291,3 +291,54 @@ func TestTheRunsListGivesTheNewest100Runs(t *testing.T) {
 		t.Errorf("the list goes from %q to %q, want from the newest Run %q to \"Run 1\"", runs.Runs[0].Prompt, runs.Runs[99].Prompt, newest.Prompt)
 	}
 }
+
+func TestStartRefusesAPromptOver64KiBForEachForm(t *testing.T) {
+	env := newEnv(t)
+	ana := env.Member("Ana")
+	for _, interactive := range []bool{false, true} {
+		long := dispatcherapi.StartRun{Project: "checkout", Prompt: strings.Repeat("x", 64<<10+1), Interactive: interactive}
+		if a := ana.API("POST", "/api/v1/runs", long); a.Status != http.StatusBadRequest ||
+			!strings.Contains(string(a.Body), "it is at most 64 KiB") {
+			t.Errorf("interactive %v, a prompt of 64 KiB and 1 byte: %d %s, want 400", interactive, a.Status, a.Body)
+		}
+		full := dispatcherapi.StartRun{Project: "checkout", Prompt: strings.Repeat("x", 64<<10), Interactive: interactive}
+		if a := ana.API("POST", "/api/v1/runs", full); a.Status != http.StatusCreated {
+			t.Errorf("interactive %v, a prompt of 64 KiB: %d %s, want 201", interactive, a.Status, a.Body)
+		}
+	}
+}
+
+// An interactive start queues the new Run for the person's take-over: the
+// take-over event names the person and says that the Run started so.
+func TestAnInteractiveStartQueuesTheRunForTheTakeOverOfThePerson(t *testing.T) {
+	env := newEnv(t)
+	ana := env.Member("Ana")
+
+	var run dispatcherapi.Run
+	a := ana.API("POST", "/api/v1/runs", dispatcherapi.StartRun{Project: "checkout", Prompt: "Fix it", Interactive: true})
+	if a.Status != http.StatusCreated {
+		t.Fatalf("an interactive start: %d %s", a.Status, a.Body)
+	}
+	a.JSON(t, &run)
+	if run.State != dispatcherapi.StateQueued || run.Reason != "queued to start in a terminal for ana@example.com" {
+		t.Errorf("the Run is %s (%s)", run.State, run.Reason)
+	}
+	events := env.WaitForRunEvents(run.ID, 3)
+	var kinds []any
+	for _, ev := range events {
+		kinds = append(kinds, ev["event.kind"])
+	}
+	if len(events) != 3 || kinds[2] != "take_over" {
+		t.Fatalf("the events are %v, want created, queued and take_over", kinds)
+	}
+	if ev := events[2]; ev["actor.name"] != "ana@example.com" || ev["actor.kind"] != "person" ||
+		ev["run.started_interactive"] != true || ev["run.state"] != dispatcherapi.StateQueued {
+		t.Errorf("the take-over event: %v", ev)
+	}
+
+	var headless dispatcherapi.Run
+	ana.API("POST", "/api/v1/runs", dispatcherapi.StartRun{Project: "checkout", Prompt: "Fix it"}).JSON(t, &headless)
+	if events := env.WaitForRunEvents(headless.ID, 2); len(events) != 2 || headless.Reason != "" {
+		t.Errorf("a start that is not interactive has the reason %q and the events %v", headless.Reason, events)
+	}
+}

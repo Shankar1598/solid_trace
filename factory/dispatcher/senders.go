@@ -30,13 +30,23 @@ import (
 // truth, because the tool has no API that the Dispatcher can read (the
 // one exception to W0): a verified delivery starts the Run at once.
 
+// longPrompt says why a prompt over maxPrompt is refused ("" is not
+// over).
+func longPrompt(prompt string) string {
+	if len(prompt) <= maxPrompt {
+		return ""
+	}
+	return "the prompt is " + strconv.Itoa(len(prompt)) + " bytes; it is at most 64 KiB (65536 bytes)"
+}
+
 // genericKind is the <kind> of a sender's webhook URL. No connection has
 // it.
 const genericKind = "generic"
 
 // The limits of a sender's delivery.
 const (
-	// maxPrompt is the longest prompt of a delivery, in bytes.
+	// maxPrompt is the longest prompt of a delivery or a person's start,
+	// in bytes.
 	maxPrompt = 64 << 10
 	// deliveryWindow is the longest time between a delivery's timestamp
 	// and the Dispatcher's clock, before or after.
@@ -343,8 +353,8 @@ func readGeneric(body []byte, start *dispatcherapi.GenericWebhook) string {
 	if start.Project == "" || strings.TrimSpace(start.Prompt) == "" {
 		return "a delivery needs a project and a prompt"
 	}
-	if len(start.Prompt) > maxPrompt {
-		return "the prompt is " + strconv.Itoa(len(start.Prompt)) + " bytes; it is at most 64 KiB (65536 bytes)"
+	if problem := longPrompt(start.Prompt); problem != "" {
+		return problem
 	}
 	start.Branch = strings.TrimSpace(start.Branch)
 	if start.Branch != "" && !validBranch(start.Branch) {
