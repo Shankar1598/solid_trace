@@ -1,8 +1,8 @@
 #!/bin/sh
 # Installs or upgrades SolidTrace for Claude Code on this machine: the
 # solidtrace CLI of a release, the SolidTrace marketplace and the solidtrace
-# plugin (capture and the review skills). It asks no questions. Run it again
-# to upgrade.
+# plugin (capture and the review skills), and the pstack plugin when it is
+# not there. It asks no questions. Run it again to upgrade.
 #
 #   curl -fsSL https://raw.githubusercontent.com/Shankar1598/solid_trace/main/cli/setup-claude-code.sh | sh
 #
@@ -27,7 +27,8 @@ main() {
   BIN_DIR="${SOLIDTRACE_INSTALL_DIR:-$HOME/.local/bin}"
   ST="$BIN_DIR/solidtrace"
   CLAUDE_SETTINGS="$HOME/.claude/settings.json"
-  TODO=""
+  PSTACK="pstack@cursor-plugins"
+  SUMMARY=""
 
   command -v curl >/dev/null 2>&1 || fail "curl is necessary, and it is not on PATH"
   if ! command -v claude >/dev/null 2>&1; then
@@ -72,7 +73,7 @@ main() {
   if marketplace_at_tag; then
     info "The SolidTrace marketplace is at $VERSION already"
   else
-    old="$(claude plugin marketplace list --json </dev/null 2>/dev/null | marketplace_object || true)"
+    old="$(claude plugin marketplace list --json </dev/null 2>/dev/null | marketplace_object "$MARKETPLACE" || true)"
     if [ -n "$old" ]; then
       info "Removing the SolidTrace marketplace and its plugins, to add it at $VERSION"
       claude plugin marketplace remove "$MARKETPLACE" </dev/null || fail "could not remove the $MARKETPLACE marketplace"
@@ -95,13 +96,23 @@ main() {
   info "Installing the solidtrace CLI in $BIN_DIR"
   curl -fsSL "$RELEASE_URL/install.sh" | SOLIDTRACE_VERSION="$VERSION" SOLIDTRACE_INSTALL_DIR="$BIN_DIR" sh \
     || fail "the CLI install failed"
+
+  # The review skills use pstack, and autobuild needs it. When its install
+  # fails, the script goes on: capture matters more.
+  if plugin_installed "$PSTACK"; then
+    summary "pstack: installed already"
+  elif install_pstack; then
+    summary "pstack: installed"
+  else
+    summary "pstack: the install failed. To try again, run: claude plugin marketplace add cursor/plugins; claude plugin install $PSTACK --scope user"
+  fi
   if [ "${SOLIDTRACE_AUTO_UPDATE:-}" = 1 ]; then
     info "Turning on auto-update"
     "$ST" auto-update on 2>/dev/null \
-      || todo "solidtrace $VERSION has no auto-update. Use a newer release, then run: $ST auto-update on"
+      || summary "solidtrace $VERSION has no auto-update. Use a newer release, then run: $ST auto-update on"
   fi
   if [ -z "${BITBUCKET_TOKEN:-}" ] && ! grep -qs '"BITBUCKET_TOKEN"' "$CLAUDE_SETTINGS"; then
-    todo "On bitbucket.org, open-pr and update-pr need BITBUCKET_EMAIL and BITBUCKET_TOKEN in env of $CLAUDE_SETTINGS (an Atlassian API token with the scopes read:user:bitbucket, read:repository:bitbucket, read:pullrequest:bitbucket and write:pullrequest:bitbucket). GitHub needs no token."
+    summary "On bitbucket.org, open-pr and update-pr need BITBUCKET_EMAIL and BITBUCKET_TOKEN in env of $CLAUDE_SETTINGS (an Atlassian API token with the scopes read:user:bitbucket, read:repository:bitbucket, read:pullrequest:bitbucket and write:pullrequest:bitbucket). GitHub needs no token."
   fi
 
   # capture status exits 1 when one of its checks fails, also when this machine
@@ -117,7 +128,7 @@ main() {
       "$ST" login --ingest-url "$SOLIDTRACE_INGEST_URL" "$SOLIDTRACE_CONSOLE_URL" || fail "the sign-in failed"
     fi
   else
-    todo "Sign in with the command on Console's Settings → Agent sessions → Capture setup page: $ST login --ingest-url <Ingest URL> <Console URL>"
+    summary "Sign in with the command on Console's Settings → Agent sessions → Capture setup page: $ST login --ingest-url <Ingest URL> <Console URL>"
   fi
 
   printf '\n'
@@ -125,14 +136,12 @@ main() {
   printf '\n'
   "$ST" capture status 2>&1 | sed -n '1,8p' | sed 's/^/  /' || true
   printf '\nDone: SolidTrace %s. Run /reload-plugins in Claude Code, or start a new session: a running session does not load new plugins until then.\n' "$VERSION"
-  if [ -n "$TODO" ]; then
-    printf '\nStill to do:\n%s' "$TODO"
-  fi
+  printf '%s' "$SUMMARY"
 }
 
 info() { printf '==> %s\n' "$1"; }
 fail() { printf 'setup: %s\n' "$1" >&2; exit 1; }
-todo() { TODO="$TODO  - $1
+summary() { SUMMARY="$SUMMARY  - $1
 "; }
 
 # find_claude prints the path of a claude that is not on PATH: the first of
@@ -156,11 +165,11 @@ find_claude() {
   done | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1 | cut -d' ' -f2- | grep .
 }
 
-# marketplace_object reads `claude plugin marketplace list --json` and prints
-# the marketplace MARKETPLACE on one line, with no spaces: such as
+# marketplace_object NAME reads `claude plugin marketplace list --json` and
+# prints the marketplace NAME on one line, with no spaces: such as
 # {"name":"solidtrace","source":"github","repo":"o/n","ref":"v0.25.0",...
 marketplace_object() {
-  tr -d ' \n' | tr '}' '\n' | grep -E "\"name\":\"$MARKETPLACE\"(,|\$)"
+  tr -d ' \n' | tr '}' '\n' | grep -E "\"name\":\"$1\"(,|\$)"
 }
 
 # field NAME reads a line of marketplace_object and prints the text value of
@@ -201,13 +210,23 @@ restore_marketplace() {
 # marketplace_at_tag is true when the marketplace MARKETPLACE is REPOSITORY
 # on GitHub at the tag VERSION.
 marketplace_at_tag() {
-  claude plugin marketplace list --json </dev/null 2>/dev/null | marketplace_object \
+  claude plugin marketplace list --json </dev/null 2>/dev/null | marketplace_object "$MARKETPLACE" \
     | grep -F "\"repo\":\"$REPOSITORY\"" | grep -qF "\"ref\":\"$VERSION\""
 }
 
 # plugin_installed NAME is true when Claude Code has the plugin NAME.
 plugin_installed() {
   claude plugin list 2>/dev/null | grep -qE "(^|[[:space:]])$1\$"
+}
+
+# install_pstack adds the cursor-plugins marketplace (cursor/plugins on
+# GitHub) when it is not there, and installs pstack from it for this user.
+install_pstack() {
+  info "Installing the pstack plugin"
+  if ! claude plugin marketplace list --json </dev/null 2>/dev/null | marketplace_object cursor-plugins | grep -q .; then
+    claude plugin marketplace add cursor/plugins </dev/null || return 1
+  fi
+  claude plugin install "$PSTACK" --scope user </dev/null
 }
 
 # install_plugin NAME installs the plugin NAME, or updates it to the

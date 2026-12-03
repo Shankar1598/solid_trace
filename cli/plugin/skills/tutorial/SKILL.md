@@ -1,6 +1,6 @@
 ---
 name: tutorial
-description: A short tutorial. Set up the SolidTrace skills, plan a change, build it with /solidtrace:autobuild, see what it records and how it opens the PR, and ask /pstack:poteto-help a question. Use when the person is new to the plugin.
+description: A short tutorial. Check that pstack is installed, plan a change, build it with /solidtrace:autobuild, see what it records and how it opens the PR, and ask /pstack:poteto-help a question. Use when the person is new to the plugin.
 disable-model-invocation: true
 ---
 
@@ -16,19 +16,13 @@ When the person typed a question after the command, answer it first in one or tw
 
 ## Build your first change with autobuild
 
-In this tutorial, you set up the skills, design a change, and let `/solidtrace:autobuild` build it and open its PR.
+In this tutorial, you check that pstack is installed, design a change, and let `/solidtrace:autobuild` build it and open its PR.
 
-### 1. Set up the skills, one time
+### 1. Install pstack, one time
 
-Type:
+pstack is not installed. The setup command on Console's capture setup page (Settings → Agent sessions → Capture setup) installs it with the SolidTrace plugin. Run that command again in a terminal. Then run `/reload-plugins` in Claude Code, or start a new session. A running session does not load new plugins until then.
 
-```
-/solidtrace:setup-solidtrace-skills
-```
-
-It asks if the setup is for this repository or for you. Then it installs pstack, asks you for a reasoning budget, and installs the `/wait-what` and `deslop` skills. At the end, you see one line for each part, such as `pstack: installed`.
-
-Start a new Claude Code session. A running session does not load new skills.
+The SolidTrace plugin has its own copies of the `/wait-what` and `deslop` skills, so you do not install them.
 
 ### 2. Design the change
 

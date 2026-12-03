@@ -24,7 +24,7 @@ The prompt that sent you here gives three values. Use them where this guide show
 
 ## 1. Run the setup script
 
-The script installs or upgrades the CLI and the plugin. It asks no questions. Do not give it the two URLs: the sign-in waits for the person, so step 3 does it.
+The script installs or upgrades the CLI and the plugin, and installs the pstack plugin when it is not there. It asks no questions. Do not give it the two URLs: the sign-in waits for the person, so step 3 does it.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Shankar1598/solid_trace/<version>/cli/setup-claude-code.sh | SOLIDTRACE_VERSION=<version> sh
@@ -32,7 +32,7 @@ curl -fsSL https://raw.githubusercontent.com/Shankar1598/solid_trace/<version>/c
 
 If the prompt or the person asks for auto-update, put `SOLIDTRACE_AUTO_UPDATE=1` next to `SOLIDTRACE_VERSION=<version>`. Then the machine keeps the CLI and the plugin at the release of the instance. If you install the CLI in step 2, run `solidtrace auto-update on` after it.
 
-If the script ends with `Done`, go to step 3. If it gives a "Still to do" list, tell the person each item in it, but not the sign-in: step 3 does the sign-in.
+If the script ends with `Done`, go to step 3. Tell the person each line under `Done` that is not done, but not the sign-in: step 3 does the sign-in.
 
 If the script stops with an error (a line that starts with `setup:` or `solidtrace install:`), read the error and go to step 2.
 
@@ -104,6 +104,17 @@ The commands below run `claude`. When `claude` is not on `PATH` (for example, Cl
    claude plugin list
    ```
 
+### pstack
+
+The review skills use the pstack plugin. When `claude plugin list` has no `pstack@cursor-plugins`, install it for this user. Add the marketplace only when `claude plugin marketplace list` has no `cursor-plugins`:
+
+```bash
+claude plugin marketplace add cursor/plugins
+claude plugin install pstack@cursor-plugins --scope user
+```
+
+When this fails, tell the person, and go on: capture does not need pstack.
+
 ## 3. Sign in
 
 Steps 3 and 4 use the full path of the CLI, `~/.local/bin/solidtrace`, also in the line that you give the person: this session can have no `solidtrace` on `PATH`. Run `~/.local/bin/solidtrace capture status`. If it shows `✓ Sign-in`, go to step 4.
@@ -141,5 +152,4 @@ The setup is done only when the check of step 4 shows ✓ for the sign-in and �
 When the setup is done, tell the person:
 
 1. Run `/reload-plugins` in Claude Code, or start a new session. A running session does not load a new plugin until then.
-2. Optional: to add the review skills (pstack, `/wait-what` and `deslop`), run `/solidtrace:setup-solidtrace-skills` in Claude Code after the restart.
-3. To learn the skills, run `/solidtrace:tutorial`.
+2. To learn the skills, run `/solidtrace:tutorial`.

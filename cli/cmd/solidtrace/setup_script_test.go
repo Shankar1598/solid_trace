@@ -12,13 +12,16 @@ import (
 // of $STATE: marketplace holds the marketplace's ref, plugin the ref of
 // the installed plugin. A file fails-<ref> holds the number of adds at
 // ref that fail, and a file install-fails-<ref> makes each install at ref
-// fail. Each call goes to $STATE/calls.
+// fail. The files cursor-plugins and pstack are there when that
+// marketplace and pstack are, and a file pstack-fails makes the add of
+// cursor-plugins fail. Each call goes to $STATE/calls.
 const fakeClaude = `#!/bin/sh
 echo "claude $*" >>"$STATE/calls"
 m="$STATE/marketplace"
 p="$STATE/plugin"
 case "$*" in
 "plugin marketplace list --json")
+  [ ! -f "$STATE/cursor-plugins" ] || printf '[{"name": "cursor-plugins", "repo": "cursor/plugins"}]\n'
   if [ -f "$m" ]; then
     ref="$(cat "$m")"
     printf '[\n  {\n    "name": "solidtrace",\n    "source": "github",\n    "repo": "Shankar1598/solid_trace",\n'
@@ -28,6 +31,12 @@ case "$*" in
     echo "[]"
   fi ;;
 "plugin marketplace remove solidtrace") rm -f "$m" "$p" ;;
+"plugin marketplace add cursor/plugins")
+  [ ! -f "$STATE/pstack-fails" ] || exit 1
+  touch "$STATE/cursor-plugins" ;;
+"plugin install pstack@cursor-plugins --scope user")
+  [ -f "$STATE/cursor-plugins" ] || exit 1
+  touch "$STATE/pstack" ;;
 "plugin marketplace add "*)
   ref=""
   case "$4" in *"#"*) ref="${4#*#}" ;; esac
@@ -38,7 +47,9 @@ case "$*" in
     exit 1
   fi
   printf '%s' "$ref" >"$m" ;;
-"plugin list") [ ! -f "$p" ] || echo "  solidtrace@solidtrace" ;;
+"plugin list")
+  [ ! -f "$p" ] || echo "  solidtrace@solidtrace"
+  [ ! -f "$STATE/pstack" ] || echo "  pstack@cursor-plugins" ;;
 "plugin install solidtrace@solidtrace" | "plugin update solidtrace@solidtrace")
   [ -f "$m" ] || exit 1
   [ ! -f "$STATE/install-fails-$(cat "$m")" ] || exit 1
@@ -269,6 +280,50 @@ func TestSetupChangesNothingWhenTheReleaseIsNotPublished(t *testing.T) {
 		if got, _ := w.read(name); got != "v0.27.0" {
 			t.Errorf("%s: %q, want v0.27.0", name, got)
 		}
+	}
+}
+
+func TestSetupInstallsPstackForThisUser(t *testing.T) {
+	w := newSetupWorld(t, "v0.27.0", true)
+
+	out, err := w.setup()
+	if err != nil {
+		t.Fatalf("setup: %v\n%s", err, out)
+	}
+	if _, ok := w.read("pstack"); !ok {
+		t.Errorf("pstack is not installed:\n%s", out)
+	}
+	if !strings.Contains(out, "  - pstack: installed\n") || strings.Contains(out, "Still to do") {
+		t.Errorf("the summary does not say that pstack is installed:\n%s", out)
+	}
+
+	// A second run finds the marketplace and pstack, and changes nothing.
+	before := w.calls("claude plugin marketplace add cursor/plugins") + w.calls("claude plugin install pstack")
+	out, err = w.setup()
+	if err != nil {
+		t.Fatalf("setup again: %v\n%s", err, out)
+	}
+	if after := w.calls("claude plugin marketplace add cursor/plugins") + w.calls("claude plugin install pstack"); after != before {
+		t.Errorf("the second run added or installed pstack again (%d calls, then %d)", before, after)
+	}
+	if !strings.Contains(out, "  - pstack: installed already\n") {
+		t.Errorf("the summary of the second run:\n%s", out)
+	}
+}
+
+func TestSetupGoesOnWhenThePstackInstallFails(t *testing.T) {
+	w := newSetupWorld(t, "v0.27.0", true)
+	w.write("pstack-fails", "")
+
+	out, err := w.setup()
+	if err != nil {
+		t.Fatalf("setup failed with pstack: %v\n%s", err, out)
+	}
+	if got, _ := w.read("plugin"); got != "v0.28.0" {
+		t.Errorf("plugin: %q, want v0.28.0", got)
+	}
+	if want := "  - pstack: the install failed. To try again, run: claude plugin marketplace add cursor/plugins; claude plugin install pstack@cursor-plugins --scope user\n"; !strings.Contains(out, want) {
+		t.Errorf("the output does not have %q:\n%s", want, out)
 	}
 }
 

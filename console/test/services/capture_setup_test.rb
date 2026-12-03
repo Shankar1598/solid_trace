@@ -50,7 +50,6 @@ class CaptureSetupTest < ActiveSupport::TestCase
     assert_includes page[:install_prompt], "version v0.28.0,"
     assert_includes page[:install_prompt], "Console URL https://solidtrace.example.com,"
     assert_includes page[:install_prompt], "Ingest URL https://solidtrace.example.com:4443."
-    assert_equal "/solidtrace:setup-solidtrace-skills", page[:skills_command]
   end
 
   # With no SOLIDTRACE_VERSION, the script installs the newest release.
