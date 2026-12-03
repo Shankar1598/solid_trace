@@ -98,6 +98,7 @@ module McpServer
     create_memory, update_memory and delete_memory change the files, as a person does on the Factory memory page.
     start_run starts a Run of a Project, also in a terminal that you attach to (interactive), and hand_back_run hands a taken-over Run back to the agent.
     message_run, interrupt_run and stop_run message, interrupt and stop a Run, as the CLI does.
+    To be told when a Run needs the person or ends, run `solidtrace wait RUN_ID...` (the solidtrace CLI) as a background command, when you can run one: it ends when one of the Runs waits on a person, is done, failed or stopped, or is closed, and prints each of those Runs. Then answer or leave each Run that it printed, and run it again on the Runs that remain.
   TEXT
 
   # A server for one request, with the tools listed now: one that needs SQL
