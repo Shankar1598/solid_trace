@@ -285,10 +285,11 @@ type harness struct {
 // Claude Code tells the agent where its memory is.
 const EnvMemoryDir = "FAKE_HARNESS_MEMORY_DIR"
 
-// stepEnv is the environment of a step's program: the Harness's own, and
-// the auto memory folder of the --settings.
+// stepEnv is the environment of a step's program: the Harness's own, the
+// Agent session's id (CLAUDE_CODE_SESSION_ID, as Claude Code sets it in its
+// Bash tool), and the auto memory folder of the --settings.
 func (h *harness) stepEnv() []string {
-	env := os.Environ()
+	env := append(os.Environ(), "CLAUDE_CODE_SESSION_ID="+h.sessionID)
 	var settings struct {
 		AutoMemoryDirectory string `json:"autoMemoryDirectory"`
 	}
