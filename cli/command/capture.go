@@ -84,8 +84,9 @@ const taskListGitWait = 5 * time.Second
 
 // taskListContext prints the instruction to keep the Agent tasks as the
 // context of a SessionStart hook, when the list of captured repositories
-// that the machine keeps for the sign-in has the repository of the hook's
-// cwd in its task-list entries. It sends no request, and runs git only when
+// that the machine keeps for the sign-in has the repository of the Agent
+// session in its task-list entries: the repository where the capture finds
+// it (capture.StartDir), not the folder of a later cd. It sends no request, and runs git only when
 // the list has a task-list entry. In a Run (the wrapper's note gives the
 // instruction), and on any error, it prints nothing.
 func taskListContext(ctx context.Context, env Env, in capture.Input) {
@@ -102,7 +103,7 @@ func taskListContext(ctx context.Context, env Env, in capture.Input) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, taskListGitWait)
 	defer cancel()
-	repo, ok, err := capture.Match(ctx, in.Cwd, list.Repositories)
+	repo, ok, err := capture.Match(ctx, capture.StartDir(in.TranscriptPath, in.Cwd), list.Repositories)
 	if err != nil || !ok || !slices.ContainsFunc(list.TaskListRepositories, func(entry string) bool {
 		return capture.Matches(entry, repo.Name)
 	}) {

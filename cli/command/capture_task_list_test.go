@@ -237,3 +237,32 @@ func TestCaptureStatusShowsTheTaskListsOnOneLine(t *testing.T) {
 		})
 	}
 }
+
+// After a cd, the hook's cwd can be in another repository. The context is
+// that of the repository where the capture finds the Agent session.
+func TestSessionStartGivesTheContextOfTheRepositoryOfTheAgentSessionAfterACd(t *testing.T) {
+	for _, c := range []struct{ name, start, cd string }{
+		{"from the repository with the task list", "shop", "cart"},
+		{"into the repository with the task list", "cart", "shop"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			org := fake.Organization{Name: "Acme", Slug: "acme", Repositories: []string{"bitbucket.org/acme/*"},
+				TaskLists: []string{"bitbucket.org/acme/shop"}}
+			w := newWorld(t, org)
+			w.signIn()
+			s := w.session(w.gitRepo("origin=https://bitbucket.org/acme/" + c.start + ".git"))
+			s.write("", s.started("{\"n\":1}\n"))
+			s.stop()
+			s.cwd = w.gitRepo("origin=https://bitbucket.org/acme/" + c.cd + ".git")
+
+			out, _ := s.hookOutput("SessionStart", "compact", false)
+			if c.start == "shop" {
+				if got := instructionContext(t, out); got != agenttask.Instruction {
+					t.Errorf("the context %q", got)
+				}
+			} else if out != "" {
+				t.Errorf("the hook printed %q; want nothing", out)
+			}
+		})
+	}
+}
