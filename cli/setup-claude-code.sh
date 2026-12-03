@@ -29,9 +29,14 @@ main() {
   CLAUDE_SETTINGS="$HOME/.claude/settings.json"
   TODO=""
 
-  for tool in curl claude; do
-    command -v "$tool" >/dev/null 2>&1 || fail "$tool is necessary, and it is not on PATH"
-  done
+  command -v curl >/dev/null 2>&1 || fail "curl is necessary, and it is not on PATH"
+  if ! command -v claude >/dev/null 2>&1; then
+    found="$(find_claude)" \
+      || fail "claude is necessary. It is not on PATH, in ~/.local/bin or ~/.claude/local, or in the extensions of VS Code, Cursor or Windsurf"
+    info "Using $found: claude is not on PATH"
+    PATH="${found%/*}:$PATH"
+    export PATH
+  fi
 
   VERSION="${SOLIDTRACE_VERSION:-}"
   if [ -z "$VERSION" ]; then
@@ -129,6 +134,27 @@ info() { printf '==> %s\n' "$1"; }
 fail() { printf 'setup: %s\n' "$1" >&2; exit 1; }
 todo() { TODO="$TODO  - $1
 "; }
+
+# find_claude prints the path of a claude that is not on PATH: the first of
+# ~/.local/bin/claude and ~/.claude/local/claude, else the newest claude of
+# the Claude Code extension of an editor, by the version in the name of its
+# folder, such as anthropic.claude-code-2.1.3-linux-x64. The extension
+# does not put its claude on PATH.
+find_claude() {
+  for c in "$HOME/.local/bin/claude" "$HOME/.claude/local/claude"; do
+    if [ -f "$c" ] && [ -x "$c" ]; then
+      printf '%s\n' "$c"
+      return 0
+    fi
+  done
+  for editor in .vscode .vscode-insiders .vscode-server .cursor .cursor-server .windsurf .windsurf-server; do
+    for c in "$HOME/$editor"/extensions/anthropic.claude-code-*/resources/native-binary/claude; do
+      [ -f "$c" ] && [ -x "$c" ] || continue
+      v="${c#"$HOME/$editor/extensions/anthropic.claude-code-"}"
+      printf '%s %s\n' "${v%%[-/]*}" "$c"
+    done
+  done | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1 | cut -d' ' -f2- | grep .
+}
 
 # marketplace_object reads `claude plugin marketplace list --json` and prints
 # the marketplace MARKETPLACE on one line, with no spaces: such as

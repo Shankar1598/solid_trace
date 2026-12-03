@@ -51,14 +51,16 @@ esac
 type setupWorld struct {
 	t     *testing.T
 	state string
+	home  string
+	tools string
 	env   []string
 }
 
 func newSetupWorld(t *testing.T, oldRef string, installed bool) *setupWorld {
 	t.Helper()
 	root := t.TempDir()
-	w := &setupWorld{t: t, state: filepath.Join(root, "state")}
-	tools := filepath.Join(root, "tools")
+	w := &setupWorld{t: t, state: filepath.Join(root, "state"), home: filepath.Join(root, "home"), tools: filepath.Join(root, "tools")}
+	tools := w.tools
 	bin := filepath.Join(root, "bin")
 	for _, dir := range []string{w.state, tools, bin, filepath.Join(root, "home")} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -92,6 +94,33 @@ func newSetupWorld(t *testing.T, oldRef string, installed bool) *setupWorld {
 		"BITBUCKET_TOKEN=x",
 	}
 	return w
+}
+
+// claudeOffPath moves the fake claude to each path in HOME, as the
+// extension of an editor keeps it, and gives the script a PATH with no
+// claude. A claude in another path than want fails.
+func (w *setupWorld) claudeOffPath(want string, others ...string) {
+	w.t.Helper()
+	if _, err := os.Stat("/usr/bin/claude"); err == nil {
+		w.t.Skip("/usr/bin has a claude")
+	}
+	if err := os.Remove(filepath.Join(w.tools, "claude")); err != nil {
+		w.t.Fatal(err)
+	}
+	for _, p := range append(others, want) {
+		body := "#!/bin/sh\necho \"claude of " + p + " $*\" >>\"$STATE/calls\"\nexit 1\n"
+		if p == want {
+			body = fakeClaude
+		}
+		path := filepath.Join(w.home, p)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			w.t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o700); err != nil {
+			w.t.Fatal(err)
+		}
+	}
+	w.env[0] = "PATH=" + w.tools + ":/usr/bin:/bin"
 }
 
 func (w *setupWorld) write(name, text string) {
@@ -240,5 +269,54 @@ func TestSetupChangesNothingWhenTheReleaseIsNotPublished(t *testing.T) {
 		if got, _ := w.read(name); got != "v0.27.0" {
 			t.Errorf("%s: %q, want v0.27.0", name, got)
 		}
+	}
+}
+
+func TestSetupUsesTheNewestClaudeOfAnEditorWhenClaudeIsNotOnPATH(t *testing.T) {
+	w := newSetupWorld(t, "v0.27.0", true)
+	newest := ".cursor-server/extensions/anthropic.claude-code-10.0.1-linux-x64/resources/native-binary/claude"
+	w.claudeOffPath(newest,
+		".vscode/extensions/anthropic.claude-code-9.9.9-linux-x64/resources/native-binary/claude",
+		".vscode/extensions/anthropic.claude-code-10.0.0-linux-x64/resources/native-binary/claude")
+
+	out, err := w.setup()
+	if err != nil {
+		t.Fatalf("setup: %v\n%s", err, out)
+	}
+	if want := "==> Using " + filepath.Join(w.home, newest) + ": claude is not on PATH"; !strings.Contains(out, want) {
+		t.Errorf("the output does not have %q:\n%s", want, out)
+	}
+	if got := w.calls("claude of "); got != 0 {
+		t.Errorf("%d calls to an older claude", got)
+	}
+	if got, _ := w.read("plugin"); got != "v0.28.0" {
+		t.Errorf("plugin: %q, want v0.28.0", got)
+	}
+}
+
+func TestSetupPrefersTheClaudeOfLocalBinToTheClaudeOfAnEditor(t *testing.T) {
+	w := newSetupWorld(t, "v0.27.0", true)
+	w.claudeOffPath(".local/bin/claude",
+		".vscode/extensions/anthropic.claude-code-9.9.9-linux-x64/resources/native-binary/claude")
+
+	if out, err := w.setup(); err != nil {
+		t.Fatalf("setup: %v\n%s", err, out)
+	}
+	if got := w.calls("claude of "); got != 0 {
+		t.Errorf("%d calls to the claude of the editor", got)
+	}
+}
+
+func TestSetupWithNoClaudeSaysWhereItLooked(t *testing.T) {
+	w := newSetupWorld(t, "v0.27.0", true)
+	w.claudeOffPath(".vscode/extensions/not-claude/claude")
+
+	out, err := w.setup()
+	if err == nil {
+		t.Fatalf("setup passed:\n%s", out)
+	}
+	want := "setup: claude is necessary. It is not on PATH, in ~/.local/bin or ~/.claude/local, or in the extensions of VS Code, Cursor or Windsurf"
+	if !strings.Contains(out, want) {
+		t.Errorf("the output does not have %q:\n%s", want, out)
 	}
 }

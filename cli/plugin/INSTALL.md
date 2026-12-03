@@ -72,6 +72,8 @@ Do only the part that failed, and the parts after it.
 
 ### The plugin
 
+The commands below run `claude`. When `claude` is not on `PATH` (for example, Claude Code runs as the VS Code extension), use the first that exists of `~/.local/bin/claude` and `~/.claude/local/claude`. Else use the newest `anthropic.claude-code-<version>-<platform>/resources/native-binary/claude` (the highest `<version>`) in the `extensions` folder of `~/.vscode`, `~/.vscode-insiders`, `~/.vscode-server`, `~/.cursor`, `~/.cursor-server`, `~/.windsurf` or `~/.windsurf-server`. Write its full path in place of `claude`. The setup script does the same.
+
 1. Read the marketplaces:
 
    ```bash
