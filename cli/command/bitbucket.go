@@ -133,8 +133,9 @@ type member struct {
 }
 
 // setEnv sets each name to its value in the env object of the Claude Code
-// settings file at path. It keeps the other keys and their order, and the
-// mode of the file (0600 for a new file). It writes a temporary file and
+// settings file at path. It keeps the other keys and their order. The file
+// then holds a token, so only its owner can read it: 0600 for a new file,
+// and the old mode with no access for the group and others. It writes a temporary file and
 // renames it, so a stop leaves the old file or the new file.
 func setEnv(path string, vars [][2]string) error {
 	if real, err := filepath.EvalSymlinks(path); err == nil {
@@ -148,7 +149,7 @@ func setEnv(path string, vars [][2]string) error {
 		if err != nil {
 			return err
 		}
-		mode = info.Mode().Perm()
+		mode = info.Mode().Perm() &^ 0o077
 	case errors.Is(err, os.ErrNotExist):
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 			return err

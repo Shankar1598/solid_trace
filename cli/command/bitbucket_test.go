@@ -118,8 +118,8 @@ func TestBitbucketLoginSavesTheEmailAndTheTokenInClaudeCodesEnv(t *testing.T) {
 	if string(got) != want {
 		t.Errorf("settings.json:\n%s\nwant:\n%s", got, want)
 	}
-	if info, _ := os.Stat(settings); info.Mode().Perm() != 0o640 {
-		t.Errorf("mode %v, want 0640", info.Mode().Perm())
+	if info, _ := os.Stat(settings); info.Mode().Perm() != 0o600 {
+		t.Errorf("mode %v, want 0600: the file holds the token", info.Mode().Perm())
 	}
 	if len(run.requests) != 1 || run.requests[0].URL.Path != "/2.0/user" {
 		t.Fatalf("requests to Bitbucket: %v", run.requests)
