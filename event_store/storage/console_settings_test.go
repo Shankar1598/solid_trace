@@ -2,6 +2,7 @@ package storage
 
 import (
 	"database/sql"
+	"errors"
 	"maps"
 	"path/filepath"
 	"strings"
@@ -393,8 +394,8 @@ func TestConsoleSettings_TaskListRepositoriesAreTheAgentProjectsAndAConsoleWitho
 	}
 
 	consoleExec(t, console, `ALTER TABLE projects DROP COLUMN task_list_repositories`)
-	if got, err := settings.TaskListRepositories(1); err == nil {
-		t.Errorf("TaskListRepositories(1) = %q, want an error", got)
+	if got, err := settings.TaskListRepositories(1); !errors.Is(err, ErrNoTaskLists) {
+		t.Errorf("TaskListRepositories(1) = %q, %v; want ErrNoTaskLists", got, err)
 	}
 	if got, err := settings.CapturedRepositories(1); err != nil || strings.Join(got, ",") != "github.com/acme/*" {
 		t.Errorf("CapturedRepositories(1) = %q, %v", got, err)
