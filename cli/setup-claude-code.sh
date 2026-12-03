@@ -2,7 +2,10 @@
 # Installs or upgrades SolidTrace for Claude Code on this machine: the
 # solidtrace CLI of a release, the SolidTrace marketplace and the solidtrace
 # plugin (capture and the review skills), and the pstack plugin when it is
-# not there. It asks no questions. Run it again to upgrade.
+# not there. In a terminal, when no Bitbucket token is set, it asks one
+# question: whether you open pull requests on bitbucket.org. On yes it runs
+# solidtrace bitbucket login. Else it asks no questions. Run it again to
+# upgrade.
 #
 #   curl -fsSL https://raw.githubusercontent.com/Shankar1598/solid_trace/main/cli/setup-claude-code.sh | sh
 #
@@ -26,7 +29,7 @@ main() {
   MARKETPLACE="solidtrace"
   BIN_DIR="${SOLIDTRACE_INSTALL_DIR:-$HOME/.local/bin}"
   ST="$BIN_DIR/solidtrace"
-  CLAUDE_SETTINGS="$HOME/.claude/settings.json"
+  CLAUDE_SETTINGS="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"
   PSTACK="pstack@cursor-plugins"
   SUMMARY=""
 
@@ -111,8 +114,20 @@ main() {
     "$ST" auto-update on 2>/dev/null \
       || summary "solidtrace $VERSION has no auto-update. Use a newer release, then run: $ST auto-update on"
   fi
+  # The token goes from the terminal to settings.json through the CLI, not
+  # through an agent or a file. Through curl | sh, stdin is the script, so
+  # the question reads /dev/tty. A process with no terminal cannot open it.
   if [ -z "${BITBUCKET_TOKEN:-}" ] && ! grep -qs '"BITBUCKET_TOKEN"' "$CLAUDE_SETTINGS"; then
-    summary "On bitbucket.org, open-pr and update-pr need BITBUCKET_EMAIL and BITBUCKET_TOKEN in env of $CLAUDE_SETTINGS (an Atlassian API token with the scopes read:user:bitbucket, read:repository:bitbucket, read:pullrequest:bitbucket and write:pullrequest:bitbucket). GitHub needs no token."
+    if (: </dev/tty) 2>/dev/null; then
+      printf 'Do you open pull requests on bitbucket.org? [y/N] ' >/dev/tty
+      read -r answer </dev/tty || answer=""
+      case "$answer" in
+        [yY]*) "$ST" bitbucket login \
+          || summary "Bitbucket: the token is not saved. To try again, run in a terminal: $ST bitbucket login" ;;
+      esac
+    else
+      summary "On bitbucket.org, open-pr and update-pr need a Bitbucket API token. Run in a terminal: $ST bitbucket login. GitHub needs no token."
+    fi
   fi
 
   # capture status exits 1 when one of its checks fails, also when this machine

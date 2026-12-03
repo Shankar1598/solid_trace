@@ -24,7 +24,7 @@ The prompt that sent you here gives three values. Use them where this guide show
 
 ## 1. Run the setup script
 
-The script installs or upgrades the CLI and the plugin, and installs the pstack plugin when it is not there. It asks no questions. Do not give it the two URLs: the sign-in waits for the person, so step 3 does it.
+The script installs or upgrades the CLI and the plugin, and installs the pstack plugin when it is not there. When it runs in Claude Code, it asks no questions. Do not give it the two URLs: the sign-in waits for the person, so step 3 does it.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Shankar1598/solid_trace/<version>/cli/setup-claude-code.sh | SOLIDTRACE_VERSION=<version> sh
@@ -32,7 +32,7 @@ curl -fsSL https://raw.githubusercontent.com/Shankar1598/solid_trace/<version>/c
 
 If the prompt or the person asks for auto-update, put `SOLIDTRACE_AUTO_UPDATE=1` next to `SOLIDTRACE_VERSION=<version>`. Then the machine keeps the CLI and the plugin at the release of the instance. If you install the CLI in step 2, run `solidtrace auto-update on` after it.
 
-If the script ends with `Done`, go to step 3. Tell the person each line under `Done` that is not done, but not the sign-in: step 3 does the sign-in.
+If the script ends with `Done`, go to step 3. Tell the person each line under `Done` that is not done, but not the sign-in: step 3 does the sign-in. When a line names `solidtrace bitbucket login`, tell the person to run it in a terminal if they open pull requests on bitbucket.org. A `!` command in Claude Code has no terminal, so the command refuses it. Never ask for the Bitbucket token in the conversation or in a file.
 
 If the script stops with an error (a line that starts with `setup:` or `solidtrace install:`), read the error and go to step 2.
 

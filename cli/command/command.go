@@ -64,6 +64,9 @@ type Env struct {
 	// the CLI, the marketplace and the plugin), with its output on log,
 	// for auto-update. Nil means that the machine cannot.
 	Update func(ctx context.Context, tag string, log io.Writer) error
+	// OpenTerminal opens the person's terminal, for `bitbucket login`. Nil,
+	// or an error, means that the process has no terminal.
+	OpenTerminal func() (Terminal, error)
 }
 
 var usage = `solidtrace: the SolidTrace agent CLI.
@@ -102,6 +105,15 @@ Usage:
       capture.log in the config directory. The new plugin loads in the
       next Claude Code session, or after /reload-plugins. capture status
       shows the setting.
+  solidtrace bitbucket login
+      Save your Bitbucket email and API token, for open-pr and update-pr
+      on bitbucket.org. It tells you where to make the token, and reads
+      the email and the token (with no echo) from the terminal, not from
+      stdin. It checks them with Bitbucket, and then sets BITBUCKET_EMAIL
+      and BITBUCKET_TOKEN in env of Claude Code's settings.json
+      (CLAUDE_CONFIG_DIR, else ~/.claude). It keeps the other settings and
+      the mode of the file, and never prints the token. With no terminal
+      (such as a ! command in Claude Code), it stops: run it in a terminal.
   solidtrace resume SESSION_ID [--print] [-- CLAUDE_ARGS...]
       Continue an Agent session of your Organization. Run it in a
       checkout of the repository of the Agent session. When this machine
@@ -429,6 +441,8 @@ func Run(ctx context.Context, args []string, env Env) int {
 		return captureHook(ctx, env)
 	case "auto-update":
 		return autoUpdateCommand(args[1:], env)
+	case "bitbucket":
+		return bitbucket(ctx, args[1:], env)
 	case "start":
 		return start(ctx, args[1:], env)
 	case "runs":

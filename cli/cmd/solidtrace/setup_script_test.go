@@ -4,7 +4,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -152,6 +154,9 @@ func (w *setupWorld) setup() (string, error) {
 	w.t.Helper()
 	cmd := exec.Command("sh", filepath.Join("..", "..", "setup-claude-code.sh"))
 	cmd.Env = w.env
+	// No controlling terminal, as under curl | sh in an agent's shell: the
+	// script asks no question.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	out, err := cmd.CombinedOutput()
 	return string(out), err
 }
@@ -324,6 +329,23 @@ func TestSetupGoesOnWhenThePstackInstallFails(t *testing.T) {
 	}
 	if want := "  - pstack: the install failed. To try again, run: claude plugin marketplace add cursor/plugins; claude plugin install pstack@cursor-plugins --scope user\n"; !strings.Contains(out, want) {
 		t.Errorf("the output does not have %q:\n%s", want, out)
+	}
+}
+
+func TestSetupWithNoTerminalNamesTheBitbucketCommandInTheSummary(t *testing.T) {
+	w := newSetupWorld(t, "v0.27.0", true)
+	w.env = slices.DeleteFunc(w.env, func(v string) bool { return strings.HasPrefix(v, "BITBUCKET_TOKEN=") })
+
+	out, err := w.setup()
+	if err != nil {
+		t.Fatalf("setup: %v\n%s", err, out)
+	}
+	if want := "  - On bitbucket.org, open-pr and update-pr need a Bitbucket API token. Run in a terminal: "; !strings.Contains(out, want) ||
+		!strings.Contains(out, "/solidtrace bitbucket login.") {
+		t.Errorf("the summary does not name the Bitbucket command:\n%s", out)
+	}
+	if strings.Contains(out, "[y/N]") {
+		t.Errorf("the script asked a question with no terminal:\n%s", out)
 	}
 }
 
