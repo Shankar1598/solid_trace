@@ -54,7 +54,7 @@ class ReviewRecordsView
 
   # A row for each PR: its newest record's key, id, place, PR ("" for
   # none), round, stored_at, title, findings, fixed, missed,
-  # confirmations_not_given, earlier, and pr_state: the PR's state from its
+  # confirmations_not_given, earlier, and pr_state: the PR's title and state from its
   # forge (PullRequestState#answer), nil when no state is kept.
   def rows
     @rows ||= begin

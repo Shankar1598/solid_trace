@@ -18,7 +18,7 @@ module McpTools
       stored_at, title (of the record's first session), findings, fixed, missed (found by a person, an agent or a test
       run, not by a reviewer), confirmations_not_given, earlier (how many older records the PR has), session_id,
       pr_state, and a link to its page. pr_state is the PR's state on its forge (Bitbucket Cloud or GitHub), as Console
-      read it at most 10 minutes ago: state (open, merged or closed; null before the first good read), base (the target
+      read it at most 10 minutes ago: title (the PR's title; null before the first read that kept it), state (open, merged or closed; null before the first good read), base (the target
       branch), merge_commit (the full hash, of a merged PR only), closed_at (the time of the merge or the close),
       checked_at (the last good read), error (the last failed read, null after a good read) and after_review (null
       before the first read). after_review gives the PR's commits that no review saw: status known with commits (each

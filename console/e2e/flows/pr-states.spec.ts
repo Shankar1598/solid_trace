@@ -6,7 +6,7 @@ import { shortSession, type FixtureSession } from '../support/agentTranscripts'
 import { ADMIN, ORG } from '../support/data'
 import { watchErrors } from '../support/screens'
 
-// The PR states: the State column of the Review records list, the State
+// The PR states: the PR's title as the name of its record, the State column of the Review records list, the State
 // line of the Review record page with the commits after the last review,
 // and the forge tokens on Settings → Agent sessions. The flow uploads five
 // Agent sessions with a Review record each,
@@ -25,6 +25,7 @@ const OPEN_PR = PR(2)
 const NO_STATE_PR = PR(3)
 const NO_HEAD_PR = PR(4)
 const NO_NEW_COMMITS_PR = PR(5)
+const MERGED_TITLE = `Fix the <b>cart</b> ${RUN}`
 const REVIEWED = 'b'.repeat(40)
 const MERGE = '0123456789abcdef0123456789abcdef01234567'
 const ERROR = 'read PR 2: GitHub answered 404 (the PR is not there, or the token cannot read its repository)'
@@ -53,7 +54,7 @@ test.beforeAll(() => {
     raise result.errors.inspect unless result.done?
     project = result.project
     reviewed = ${JSON.stringify(REVIEWED)}
-    project.pull_request_states.create!(url: PullRequestState.url_key(${JSON.stringify(MERGED_PR)}), state: "merged", base: "main",
+    project.pull_request_states.create!(url: PullRequestState.url_key(${JSON.stringify(MERGED_PR)}), title: ${JSON.stringify(MERGED_TITLE)}, state: "merged", base: "main",
       merge_commit: ${JSON.stringify(MERGE)}, closed_at: Time.utc(2026, 11, 30, 10), checked_at: Time.current,
       after_review: { status: "known", reviewed_head: reviewed, commits: [
         { hash: "c" * 40, at: "2026-11-30T08:00:00Z", subject: "Fix the cart total" },
@@ -124,7 +125,11 @@ test('the Review records pages show the PR state, and an Admin saves the forge t
 
   // The record page: one State line, the error of the last read, and the commits after the last review.
   const afterReview = page.locator('[data-fact="pr-after-review"]')
-  await row(MERGED_PR).getByRole('link', { name: MERGED_PR }).click()
+  // The name of a record is its PR's title, as text, else the PR.
+  await expect(row(OPEN_PR).getByRole('link', { name: OPEN_PR })).toBeVisible()
+  await row(MERGED_PR).getByRole('link', { name: MERGED_TITLE }).click()
+  await expect(page.locator('[data-title]')).toHaveText(MERGED_TITLE)
+  await expect(page.locator('[data-section="review-record-header"]').getByRole('link', { name: MERGED_PR })).toBeVisible()
   await expect(page.locator('[data-fact="pr-state"]')).toHaveText(/^Merged into main at .+ as 0123456789ab/)
   await expect(afterReview).toContainText('After the last review: 2 commits that no review saw')
   const commits = afterReview.locator('[data-fact="pr-after-review-commits"] li')

@@ -1,12 +1,20 @@
 import { describe, expect, it } from 'vitest'
 import {
-  afterReviewLine, decisionsOf, eventWords, foundByText, givenText, missedByTheReviews, prHref, prStateLabel, prStateLine, recordPath, reviewersText, runHasNoData,
+  afterReviewLine, decisionsOf, eventWords, foundByText, givenText, missedByTheReviews, prHref, prStateLabel, prStateLine, recordName, recordPath, reviewersText, runHasNoData,
   sessionRecordPath,
 } from './reviewRecords'
 
 describe('the state of a PR', () => {
-  const none = { state: null, base: null, merge_commit: null, closed_at: null, checked_at: null, error: null, after_review: null }
+  const none = { title: null, state: null, base: null, merge_commit: null, closed_at: null, checked_at: null, error: null, after_review: null }
   const time = (iso: string) => `<${iso}>`
+
+  it('names a record by the title of its PR, else by the PR', () => {
+    const pr = 'https://github.com/acme/shop/pull/7'
+    expect(recordName(pr, { ...none, title: 'Fix the cart' })).toBe('Fix the cart')
+    expect(recordName(pr, none)).toBe(pr)
+    expect(recordName('local:/work/pr.md', null)).toBe('local:/work/pr.md')
+    expect(recordName('', null)).toBe('')
+  })
 
   it('is a label of the list, and none when no state is known', () => {
     expect(prStateLabel({ ...none, state: 'merged' })).toBe('Merged')
@@ -27,7 +35,7 @@ describe('the state of a PR', () => {
 })
 
 describe('the commits after the last review', () => {
-  const none = { state: null, base: null, merge_commit: null, closed_at: null, checked_at: null, error: null, after_review: null }
+  const none = { title: null, state: null, base: null, merge_commit: null, closed_at: null, checked_at: null, error: null, after_review: null }
   const reviewed = 'b'.repeat(40)
   const commit = (hash: string) => ({ hash, at: '2026-12-01T09:00:00Z', subject: 'Fix the list' })
 

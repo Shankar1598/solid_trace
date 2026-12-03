@@ -9,10 +9,10 @@ require "json"
 # see a forge's JSON. A failure is a ReadFailed whose text names the call
 # and the status: never a token, never an answer body.
 module Forge
-  # What a forge says of a PR now. state is "open", "merged" or "closed";
+  # What a forge says of a PR now. title is its title; state is "open", "merged" or "closed";
   # merge_commit is the full hash, of a merged PR only; closed_at is the
   # time of the merge or of the close, nil for an open PR.
-  PullRequest = Data.define(:state, :base, :merge_commit, :closed_at)
+  PullRequest = Data.define(:title, :state, :base, :merge_commit, :closed_at)
 
   # One commit of a PR. sha is the full hash, at the commit's time (UTC),
   # subject the first line of its message, and parents the full hashes of

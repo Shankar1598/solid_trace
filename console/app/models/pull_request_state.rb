@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
-# The state of one PR of an Agent Project's Review records, as its forge
-# gave it the last time that PullRequestStatesJob read it: open, merged or
+# The title and the state of one PR of an Agent Project's Review records, as
+# its forge gave them the last time that PullRequestStatesJob read it: open, merged or
 # closed (Bitbucket's DECLINED and SUPERSEDED are closed). A row with an
 # error and no state is a PR that the forge refused on each read.
 #
@@ -21,8 +21,9 @@ class PullRequestState < ApplicationRecord
   validates :state, inclusion: { in: STATES }, allow_nil: true
 
   # A PR with an error is read again, so that a failed read of its commits
-  # in the run that first saw it merged or closed is not its last.
-  scope :done, -> { where(state: DONE, error: nil) }
+  # in the run that first saw it merged or closed is not its last. So is a
+  # PR with no title: its last read was before Console kept the title.
+  scope :done, -> { where(state: DONE, error: nil).where.not(title: nil) }
 
   # The url of a PR's row: the PR as the Review record has it, in lower
   # case and with no "/" at the end, so that the same PR has one row.
@@ -46,7 +47,7 @@ class PullRequestState < ApplicationRecord
   # What the pages and the MCP server show of the row.
   def answer
     {
-      "state" => state, "base" => base, "merge_commit" => merge_commit,
+      "title" => title, "state" => state, "base" => base, "merge_commit" => merge_commit,
       "closed_at" => closed_at&.utc&.iso8601, "checked_at" => checked_at&.utc&.iso8601, "error" => error,
       "after_review" => after_review,
     }

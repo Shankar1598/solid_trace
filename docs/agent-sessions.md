@@ -358,7 +358,7 @@ In a captured repository, the record uploads with the Agent session, and SolidTr
 
 ## Read the Review records
 
-Each member opens **Coding agents** → **Review records** in the Organization's navigation. The page has one row for each PR whose `open-pr` or `update-pr` Agent session uploaded, the PR stored last first: the PR, its PR state (**Open**, **Merged** or **Closed**, with **· N after review** when N commits came after the last review, see [PR states](#pr-states)), the round, the time when SolidTrace stored it, the counts of findings, fixed findings, findings that the reviews missed and confirmations not given, and a link to its Agent session. A row shows the newest record of its PR: the highest round. Next to the round, the page says how many earlier records the PR has. A record with no PR (`"pr": null`) has a row of its own for its Agent session, named **No PR**. The page shows the 500 PRs stored last.
+Each member opens **Coding agents** → **Review records** in the Organization's navigation. The page has one row for each PR whose `open-pr` or `update-pr` Agent session uploaded, the PR stored last first: the title of the PR (the PR itself, when Console did not read its title), its PR state (**Open**, **Merged** or **Closed**, with **· N after review** when N commits came after the last review, see [PR states](#pr-states)), the round, the time when SolidTrace stored it, the counts of findings, fixed findings, findings that the reviews missed and confirmations not given, and a link to its Agent session. A row shows the newest record of its PR: the highest round. Next to the round, the page says how many earlier records the PR has. A record with no PR (`"pr": null`) has a row of its own for its Agent session, named **No PR**. The page shows the 500 PRs stored last.
 
 - A finding that the reviews missed is one that a person, an agent or a test run found (`found_by`), not a reviewer.
 - A confirmation not given is one whose `given` is false or not known.
@@ -368,7 +368,7 @@ Each Agent session that made a Review record links it: under its title on the **
 
 Click the PR to open its record. The page shows:
 
-- the PR, its round, the time it was stored, its Agent session and the counts;
+- the title of the PR, the PR, its round, the time it was stored, its Agent session and the counts;
 - the PR state: merged into the target branch at a time as a commit, closed at a time, or open with the time of the last check. When the last read of the PR failed, the page shows the error. Under it, **After the last review** shows the commits that no review saw, each with its short hash, its time and its subject (see [PR states](#pr-states));
 - the PR body, as Markdown. A link in it to an Evidence file of the record opens the file in a popup. A record from plugin 0.24 or earlier does not keep the PR body, so its page says that the record has no PR body;
 - the story of the feature;
@@ -394,11 +394,11 @@ An agent reads the Review records with two MCP tools ([MCP](mcp.md)): `list_revi
 
 ### PR states
 
-Every 10 minutes, Console reads the PR state of each PR of the Review records from its forge: open, merged or closed. It also reads the PR's commits that came after its last review, which no review saw. The Review records pages show both, and `list_review_records` and `get_review_record` give them as `pr_state`. No person runs a command for it.
+Every 10 minutes, Console reads the title and the PR state of each PR of the Review records from its forge: open, merged or closed. It also reads the PR's commits that came after its last review, which no review saw. The Review records pages show them, and `list_review_records` and `get_review_record` give them as `pr_state`. No person runs a command for it.
 
 - Console reads the PRs on bitbucket.org (`/pull-requests/<n>`) and on github.com (`/pull/<n>`) of the 500 PRs stored last. It does not read a local PR (`local:<path>`), or a PR on another host.
 - For a merged PR, Console keeps the target branch, the full hash of the merge commit and the time of the merge. For a closed PR, it keeps the time of the close. Bitbucket's declined and superseded PRs are closed.
-- Console does not read a merged or closed PR again, unless its last read had an error. So when a person opens a closed PR again, the pages continue to show it as closed.
+- Console does not read a merged or closed PR again, unless its last read had an error or was before Console kept the title. So when a person opens a closed PR again, the pages continue to show it as closed.
 - When the forge refuses a read (401, 403 or 404), the PR keeps its last PR state, and its Review record page shows the error. When the forge limits the rate, fails or does not answer, Console stops the reads of that forge, and tries again 10 minutes later.
 
 An Admin saves the tokens in **Settings** → **Agent sessions** → **PR states**. The page does not show a token again after the save. It shows the time of the last good read, and how many PRs have an error. No MCP tool saves or shows a token.
