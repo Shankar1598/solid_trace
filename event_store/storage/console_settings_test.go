@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"maps"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -370,5 +371,32 @@ func TestConsoleSettings_EvidenceRetentionIsEachAgentProjectsByOrganization(t *t
 	}
 	if want := map[int64]int{1: 7, 2: 90, 3: 0, 4: 0}; !maps.Equal(got, want) {
 		t.Errorf("EvidenceRetention() = %v, want %v", got, want)
+	}
+}
+
+func TestConsoleSettings_TaskListRepositoriesAreTheAgentProjectsAndAConsoleWithoutTheColumnFailsOnlyThem(t *testing.T) {
+	path, console := newConsoleDB(t)
+	consoleExec(t, console, `ALTER TABLE projects ADD COLUMN captured_repositories JSON DEFAULT '[]' NOT NULL`)
+	consoleExec(t, console, `ALTER TABLE projects ADD COLUMN task_list_repositories JSON DEFAULT '[]' NOT NULL`)
+	consoleExec(t, console, `INSERT INTO projects (agent, created_at, name, organization_id, slug, updated_at, captured_repositories,
+		task_list_repositories) VALUES
+		(1, datetime('now'), 'Agent sessions', 1, 'agent-sessions', datetime('now'), '["github.com/acme/*"]', '["github.com/acme/*"]'),
+		(0, datetime('now'), 'Shop', 1, 'shop', datetime('now'), '[]', '[]'),
+		(1, datetime('now'), 'Agent sessions', 2, 'agent-sessions', datetime('now'), '["github.com/beta/app"]', '[]')`)
+	settings := openConsoleSettings(t, path)
+
+	for organization, want := range map[int64]string{1: "github.com/acme/*", 2: "", 3: ""} {
+		got, err := settings.TaskListRepositories(organization)
+		if err != nil || got == nil || strings.Join(got, ",") != want {
+			t.Errorf("TaskListRepositories(%d) = %q, %v; want %q", organization, got, err, want)
+		}
+	}
+
+	consoleExec(t, console, `ALTER TABLE projects DROP COLUMN task_list_repositories`)
+	if got, err := settings.TaskListRepositories(1); err == nil {
+		t.Errorf("TaskListRepositories(1) = %q, want an error", got)
+	}
+	if got, err := settings.CapturedRepositories(1); err != nil || strings.Join(got, ",") != "github.com/acme/*" {
+		t.Errorf("CapturedRepositories(1) = %q, %v", got, err)
 	}
 }
