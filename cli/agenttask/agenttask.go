@@ -182,6 +182,23 @@ func (l *List) Add(title string, now time.Time) (*Task, bool) {
 	return &l.Tasks[len(l.Tasks)-1], true
 }
 
+// longestTime is a time with the longest JSON that a change writes: UTC to
+// the millisecond, with no zero at the end of the fraction.
+var longestTime = time.Date(9999, 12, 31, 23, 59, 59, 999e6, time.UTC)
+
+// Longest is l with each task in its longest form: dropped, with started_at
+// and ended_at. A move of a task does not make the file longer than this
+// form, so a list whose longest form fits keeps room for each later move.
+func (l List) Longest() List {
+	tasks := make([]Task, len(l.Tasks))
+	for i, t := range l.Tasks {
+		t.State, t.StartedAt, t.EndedAt = Dropped, longestTime, longestTime
+		tasks[i] = t
+	}
+	l.Tasks = tasks
+	return l
+}
+
 // Move sets the state of t; false when t has that state.
 func (t *Task) Move(state string, now time.Time) bool {
 	if t.State == state {

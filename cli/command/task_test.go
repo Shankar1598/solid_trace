@@ -246,8 +246,46 @@ func TestATaskThatWouldPassTheLimitOfTheFileIsRefusedAndTheOldFileStays(t *testi
 	if code != 1 || out != "" || !strings.Contains(stderr, "the limit is 65536") {
 		t.Fatalf("exit %d\nstdout: %s\nstderr: %s", code, out, stderr)
 	}
-	if got := readFile(t, w.file()); got != old || len(got) < 65000 || len(got) > 65536 {
+	if got := readFile(t, w.file()); got != old || len(got) > 65536 {
 		t.Errorf("Expected the old file, got %d bytes, and it had %d", len(got), len(old))
+	}
+}
+
+func TestEachTaskOfAFullListCanStillBeStartedDoneAndDropped(t *testing.T) {
+	for name, title := range map[string]func(int) string{
+		"long titles":  func(i int) string { return fmt.Sprintf("%03d %s", i, strings.Repeat("x", 196)) },
+		"short titles": func(i int) string { return fmt.Sprint(i) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newTaskWorld(t)
+			n := 0
+			for ; ; n++ {
+				if n > 2000 {
+					t.Fatal("no task was refused")
+				}
+				if code, _, _ := w.run("add", title(n)); code != 0 {
+					break
+				}
+			}
+			// The longest time that a change writes: JSON drops the zeros at
+			// the end of the fraction.
+			w.now = time.Date(2026, 12, 2, 9, 59, 59, 999_999_999, time.UTC)
+			for _, verb := range []string{"start", "done", "drop"} {
+				for i := 1; i <= n; i++ {
+					id := fmt.Sprintf("t%d", i)
+					if code, _, stderr := w.run(verb, id); code != 0 {
+						t.Fatalf("task %s %s: exit %d: %s", verb, id, code, stderr)
+					}
+					if size := len(readFile(t, w.file())); size > 65536 {
+						t.Fatalf("after task %s %s the file has %d bytes", verb, id, size)
+					}
+				}
+			}
+			// The add was refused only when the list had no room for one more task.
+			if size := len(readFile(t, w.file())); size < 65536-512 {
+				t.Errorf("Expected a full file after the moves, got %d bytes", size)
+			}
+		})
 	}
 }
 

@@ -153,6 +153,7 @@ func changeTasks(verb, session string, env Env, change func(*agenttask.List, tim
 	if err != nil {
 		return fail(err)
 	}
+	tasks := len(list.Tasks)
 	task, changed, err := change(&list, env.Now().UTC().Truncate(time.Millisecond))
 	if err != nil {
 		return fail(err)
@@ -163,8 +164,18 @@ func changeTasks(verb, session string, env Env, change func(*agenttask.List, tim
 			return fail(err)
 		}
 		data = append(data, '\n')
-		if len(data) > agenttask.FileLimit {
-			return fail(fmt.Errorf("%s would be %d bytes, and the limit is %d: nothing changed", path, len(data), agenttask.FileLimit))
+		size := len(data)
+		// Only an added task can be refused: the file keeps room for the
+		// moves of each task, so that a start, done or drop always fits.
+		if len(list.Tasks) > tasks {
+			longest, err := json.Marshal(list.Longest())
+			if err != nil {
+				return fail(err)
+			}
+			size = max(size, len(longest)+1)
+		}
+		if size > agenttask.FileLimit {
+			return fail(fmt.Errorf("%s would be %d bytes, and the limit is %d: nothing changed", path, size, agenttask.FileLimit))
 		}
 		if err := writeWhole(projectFolder, path, data); err != nil {
 			return fail(err)
