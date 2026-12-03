@@ -30,10 +30,10 @@ const dispatcherFile = "dispatcher.json"
 // interactive start waits on.
 const takeOverPoll = time.Second
 
-// takeOverReads is how many reads of a Run, one after the other, can get
-// no answer before the interactive start or 'solidtrace wait' stops its
-// wait.
-const takeOverReads = 30
+// noAnswerReads is how many reads, one after the other, can get no
+// answer before a wait on a Run stops: the wait of the interactive start,
+// and 'solidtrace wait'.
+const noAnswerReads = 30
 
 // start makes a queued Run with a Project and a prompt. With
 // --interactive, the Run starts in the person's take-over: the command
@@ -101,7 +101,7 @@ func start(ctx context.Context, args []string, env Env) int {
 
 // waitUntilStarted reads the queued Run every takeOverPoll until it is not
 // queued, and gives it. It prints each new reason of the queued Run. A
-// read with no answer does not end the wait, up to takeOverReads of them
+// read with no answer does not end the wait, up to noAnswerReads of them
 // one after the other.
 func waitUntilStarted(ctx context.Context, env Env, client *dispatcherapi.Client,
 	run dispatcherapi.Run) (dispatcherapi.Run, error) {
@@ -126,11 +126,11 @@ func waitUntilStarted(ctx context.Context, env Env, client *dispatcherapi.Client
 
 // readThroughNoAnswer calls read, and calls it again after a pause while
 // it gets no answer (noAnswer), as during a restart of the Dispatcher, up
-// to takeOverReads calls in a row.
+// to noAnswerReads calls in a row.
 func readThroughNoAnswer[T any](ctx context.Context, env Env, pause time.Duration, read func() (T, error)) (T, error) {
 	for n := 1; ; n++ {
 		v, err := read()
-		if err == nil || ctx.Err() != nil || !noAnswer(err) || n == takeOverReads {
+		if err == nil || ctx.Err() != nil || !noAnswer(err) || n == noAnswerReads {
 			return v, err
 		}
 		if err := env.Sleep(ctx, pause); err != nil {
@@ -376,10 +376,14 @@ func wait(ctx context.Context, args []string, env Env) int {
 		fmt.Fprintln(env.Stderr, "solidtrace wait: give one or more RUN_IDs")
 		return 2
 	}
+	var unique []string
 	for _, id := range ids {
 		if !runIDShape.MatchString(id) {
 			fmt.Fprintf(env.Stderr, "solidtrace wait: %q is not a Run id: give the id that runs list shows\n", id)
 			return 1
+		}
+		if !slices.Contains(unique, id) {
+			unique = append(unique, id)
 		}
 	}
 	client, err := env.dispatcher(*dispatcherURL)
@@ -387,38 +391,41 @@ func wait(ctx context.Context, args []string, env Env) int {
 		fmt.Fprintf(env.Stderr, "solidtrace wait: %v\n", err)
 		return 1
 	}
+	stop := func(err error) int {
+		if errors.Is(err, context.Canceled) {
+			fmt.Fprintln(env.Stderr, "solidtrace wait: the wait stopped, and the Runs go on.")
+		} else {
+			fmt.Fprintf(env.Stderr, "solidtrace wait: %v\n", err)
+		}
+		return 1
+	}
 	for {
-		read, err := readThroughNoAnswer(ctx, env, waitPoll, func() ([]dispatcherapi.Run, error) {
-			read := make([]dispatcherapi.Run, 0, len(ids))
-			for _, id := range ids {
+		read, readErr := readThroughNoAnswer(ctx, env, waitPoll, func() ([]dispatcherapi.Run, error) {
+			got := make([]dispatcherapi.Run, 0, len(unique))
+			for _, id := range unique {
 				run, err := client.Get(ctx, id)
 				if err != nil {
 					return nil, err
 				}
-				read = append(read, run)
+				got = append(got, run)
 			}
-			return read, nil
+			return got, nil
 		})
-		if err == nil {
-			ended := slices.DeleteFunc(read, func(r dispatcherapi.Run) bool { return !endsTheWait(r) })
-			for i, run := range ended {
-				if i > 0 {
-					fmt.Fprintln(env.Stdout)
-				}
-				printEndedRun(env.Stdout, run)
-			}
-			if len(ended) > 0 {
-				return 0
-			}
-			err = env.Sleep(ctx, waitPoll)
+		if readErr != nil {
+			return stop(readErr)
 		}
-		if errors.Is(err, context.Canceled) {
-			fmt.Fprintln(env.Stderr, "solidtrace wait: the wait stopped, and the Runs go on.")
-			return 1
+		ended := slices.DeleteFunc(read, func(r dispatcherapi.Run) bool { return !endsTheWait(r) })
+		for i, run := range ended {
+			if i > 0 {
+				fmt.Fprintln(env.Stdout)
+			}
+			printEndedRun(env.Stdout, run)
 		}
-		if err != nil {
-			fmt.Fprintf(env.Stderr, "solidtrace wait: %v\n", err)
-			return 1
+		if len(ended) > 0 {
+			return 0
+		}
+		if sleepErr := env.Sleep(ctx, waitPoll); sleepErr != nil {
+			return stop(sleepErr)
 		}
 	}
 }
@@ -434,13 +441,17 @@ func endsTheWait(r dispatcherapi.Run) bool {
 	return r.ClosedAt != nil
 }
 
+// labelWidth is the width of the label column of printEndedRun.
+const labelWidth = 10
+
 // printEndedRun prints a Run that ended the wait. The reason, the question
 // and the summary are agent text: each line after the first is indented
 // under the first, so that a line of the text cannot look like a label.
 func printEndedRun(out io.Writer, r dispatcherapi.Run) {
+	indent := "\n" + strings.Repeat(" ", labelWidth)
 	field := func(label, text string) {
 		if text != "" {
-			fmt.Fprintf(out, "%-10s%s\n", label, strings.ReplaceAll(plainText(text), "\n", "\n          "))
+			fmt.Fprintf(out, "%-*s%s\n", labelWidth, label, strings.ReplaceAll(plainText(text), "\n", indent))
 		}
 	}
 	field("Run:", r.ID)

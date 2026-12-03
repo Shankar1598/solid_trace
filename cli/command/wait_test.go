@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -122,8 +123,44 @@ func TestWaitGoesOnWhileTheRunGoesOn(t *testing.T) {
 	if code != 0 || stdout != want || d.requests("r1") != 5 {
 		t.Errorf("exit %d after %d reads\nstdout:\n%s\nstderr:\n%s\nwant:\n%s", code, d.requests("r1"), stdout, stderr, want)
 	}
-	if len(pauses) != 4 || pauses[0] != 15*time.Second {
+	if !slices.Equal(pauses, slices.Repeat([]time.Duration{15 * time.Second}, 4)) {
 		t.Errorf("pauses %v; want 4 of 15s", pauses)
+	}
+}
+
+// The same Run id given two times is read and printed one time.
+func TestWaitReadsARunIDGivenTwoTimesOneTime(t *testing.T) {
+	d := &waitDispatcher{reads: map[string][]dispatcherapi.Run{"r1": {runIn(dispatcherapi.StateDone)}}}
+	code, stdout, stderr := d.wait(t, noWait, "r1", "r1")
+
+	if code != 0 || strings.Count(stdout, "Run:      r1\n") != 1 || d.requests("r1") != 1 {
+		t.Errorf("exit %d after %d reads\nstdout:\n%s\nstderr:\n%s", code, d.requests("r1"), stdout, stderr)
+	}
+}
+
+// Two Runs that end the wait at the same read are both printed, in the
+// order of the ids.
+func TestWaitPrintsEachRunThatEndedItInTheOrderOfTheIDs(t *testing.T) {
+	d := &waitDispatcher{reads: map[string][]dispatcherapi.Run{
+		"r1": {runIn(dispatcherapi.StateRunning), runIn(dispatcherapi.StateFailed)},
+		"r2": {runIn(dispatcherapi.StateRunning), runIn(dispatcherapi.StateDone)},
+	}}
+	code, stdout, stderr := d.wait(t, noWait, "r2", "r1")
+
+	want := "Run:      r2\nState:    done\nLink:     https://console.example.com/acme/runs/r2\n\n" +
+		"Run:      r1\nState:    failed\nLink:     https://console.example.com/acme/runs/r1\n"
+	if code != 0 || stdout != want {
+		t.Errorf("exit %d\nstdout:\n%s\nstderr:\n%s\nwant:\n%s", code, stdout, stderr, want)
+	}
+}
+
+// With no RUN_ID, the command shows its usage and exits 2, before a read.
+func TestWaitWithNoRunIDShowsTheUsage(t *testing.T) {
+	d := &waitDispatcher{reads: map[string][]dispatcherapi.Run{"r1": {runIn(dispatcherapi.StateDone)}}}
+	code, stdout, stderr := d.wait(t, noWait)
+
+	if code != 2 || stdout != "" || stderr != "solidtrace wait: give one or more RUN_IDs\n" || d.requests("r1") != 0 {
+		t.Errorf("exit %d after %d reads, stdout %q, stderr %q", code, d.requests("r1"), stdout, stderr)
 	}
 }
 
@@ -145,30 +182,43 @@ func TestWaitPrintsOnlyTheRunsThatEndedIt(t *testing.T) {
 // label: a control character is escaped, and each next line is indented.
 func TestWaitPrintsAgentTextAsPlainText(t *testing.T) {
 	d := &waitDispatcher{reads: map[string][]dispatcherapi.Run{"r1": {{State: dispatcherapi.StateWaitingOnPerson,
-		Question: "Merge it?\nState:    done\x1b[2J\r"}}}}
+		Question: "Merge it?\nState:    done\x1b[2J\rYes"}}}}
 	code, stdout, _ := d.wait(t, noWait, "r1")
 
-	if code != 0 || !strings.Contains(stdout, "Question: Merge it?\n          State:    done\\x1b[2J\n") {
+	if code != 0 || !strings.Contains(stdout, "Question: Merge it?\n          State:    done\\x1b[2J\\rYes\n") {
 		t.Errorf("exit %d\nstdout:\n%q", code, stdout)
 	}
 }
 
-// A read with no answer, or with a server error, does not end the wait;
-// 30 of them in a row do. A refusal ends it at once.
+// A read with no answer, or with a server error, does not end the wait,
+// and the next read comes 15 seconds later; 30 of them in a row end the
+// wait. A refusal ends it at once. The read with no answer is the first:
+// Go's HTTP client sends a GET again by itself when a reused connection
+// closes.
 func TestWaitGoesOnThroughReadsWithNoAnswer(t *testing.T) {
 	d := &waitDispatcher{reads: map[string][]dispatcherapi.Run{"r1": {runIn(dispatcherapi.StateRunning),
 		runIn(dispatcherapi.StateRunning), runIn(dispatcherapi.StateRunning), runIn(dispatcherapi.StateDone)}},
 		fail: func(w http.ResponseWriter, _ string, n int) bool {
 			switch n {
-			case 1:
+			case 0:
 				panic(http.ErrAbortHandler)
-			case 2:
+			case 1:
 				w.WriteHeader(http.StatusBadGateway)
+				return true
 			}
-			return n == 1 || n == 2
+			return false
 		}}
-	if code, stdout, stderr := d.wait(t, noWait, "r1"); code != 0 || !strings.Contains(stdout, "State:    done\n") {
+	var pauses []time.Duration
+	record := func(_ context.Context, pause time.Duration) error {
+		pauses = append(pauses, pause)
+		return nil
+	}
+	code, stdout, stderr := d.wait(t, record, "r1")
+	if code != 0 || !strings.Contains(stdout, "State:    done\n") {
 		t.Errorf("exit %d\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
+	}
+	if !slices.Equal(pauses, slices.Repeat([]time.Duration{15 * time.Second}, 3)) {
+		t.Errorf("pauses %v; want 3 of 15s", pauses)
 	}
 
 	for status, reads := range map[int]int{http.StatusServiceUnavailable: 30, http.StatusForbidden: 1} {
@@ -177,11 +227,15 @@ func TestWaitGoesOnThroughReadsWithNoAnswer(t *testing.T) {
 				w.WriteHeader(status)
 				return true
 			}}
-		code, stdout, stderr := d.wait(t, noWait, "r1")
+		pauses = nil
+		code, stdout, stderr := d.wait(t, record, "r1")
 		if code != 1 || stdout != "" || !strings.HasPrefix(stderr, "solidtrace wait: the Dispatcher answered") ||
 			d.requests("r1") != reads {
 			t.Errorf("%d: exit %d after %d reads, stderr %q; want 1 after %d reads", status, code, d.requests("r1"),
 				stderr, reads)
+		}
+		if !slices.Equal(pauses, slices.Repeat([]time.Duration{15 * time.Second}, reads-1)) {
+			t.Errorf("%d: pauses %v; want %d of 15s", status, pauses, reads-1)
 		}
 	}
 }
@@ -213,7 +267,7 @@ func TestWaitStopsWhenItsContextEnds(t *testing.T) {
 }
 
 // A wait of 10 minutes on one Run sends at most 60 reads.
-func TestAWaitOfTenMinutesSendsAtMostSixtyReads(t *testing.T) {
+func TestWaitSendsAtMostSixtyReadsInTenMinutes(t *testing.T) {
 	d := &waitDispatcher{reads: map[string][]dispatcherapi.Run{"r1": {runIn(dispatcherapi.StateRunning)}}}
 	var waited time.Duration
 	code, _, _ := d.wait(t, func(_ context.Context, pause time.Duration) error {
@@ -226,5 +280,4 @@ func TestAWaitOfTenMinutesSendsAtMostSixtyReads(t *testing.T) {
 	if code != 1 || d.requests("r1") > 60 {
 		t.Errorf("exit %d after %d reads in 10 minutes; want 1 after at most 60", code, d.requests("r1"))
 	}
-	t.Logf("%d reads in 10 minutes", d.requests("r1"))
 }

@@ -186,11 +186,12 @@ Usage:
       seconds, the first time at once, and looks at the state, not at a
       change: a Run that already waits ends the wait at once. It prints
       each Run that ended the wait (its id, state, reason, question,
-      summary and link), and exits 0. Remove a Run that is done before
-      the next wait. A read that gets no answer does not end the wait, up
+      summary and link), and exits 0. Before the next wait, answer each
+      Run that ended the wait, or remove its id: else it ends the next
+      wait at once. A read that gets no answer does not end the wait, up
       to 30 in a row. In a Claude Code session, run it in the background
-      (the Bash tool's run_in_background): Claude Code wakes the session
-      when the command ends. Ctrl-C stops the wait, not the Runs.
+      (the Bash tool's run_in_background): Claude Code wakes the Agent
+      session when the command ends. Ctrl-C stops the wait, not the Runs.
   solidtrace runs list [--dispatcher URL]
       List the Runs of your Organization, newest first.
   solidtrace runs get [--dispatcher URL] RUN_ID
