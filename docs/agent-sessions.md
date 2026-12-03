@@ -165,6 +165,30 @@ solidtrace task list
 
 The list is the agent's claim of its work. SolidTrace does not check it.
 
+### Tell the agents to keep the list
+
+The agent of each Run is told to keep the list, in [the first message of its Agent session](#the-first-message-of-a-runs-agent-session). The agents of engineers are told only in the repositories where an Admin turned it on:
+
+1. In Console, open **Settings → Agent sessions**. The section **Task lists** has one checkbox for each captured repository.
+2. Tick the repositories, and click **Save**. Each member of the Organization can read which ones are on. A save needs no confirm, because it uploads nothing new. To turn it off, clear the checkbox and save. When you remove a repository from the captured repositories, its task list goes off too.
+
+At the start of an Agent session in such a repository (also at a resume, a `/clear` and a compaction), the plugin's `SessionStart` hook gives the agent this instruction as context:
+
+```text
+Keep a task list, so that a person can see your work at each time:
+- 'solidtrace task add TITLE' adds a task ('--start' also starts it). 'solidtrace task start ID', 'solidtrace task done ID' and 'solidtrace task drop ID' change one, and 'solidtrace task list' shows the list.
+- Add one task for each step of the work before you start it.
+- The list must be true at each time: exactly one task is in progress while you work. Start a task before its first step, and mark it done as soon as it is done.
+- When the direction changes, change the list first: add the new tasks and drop the tasks that are not needed.
+- After a compaction of the context, run 'solidtrace task list' before you continue.
+```
+
+- **No request**: the hook reads the captured repositories list that the CLI keeps on the machine ([What uploads, and when](#what-uploads-and-when)), so a change reaches a machine when the CLI gets the list again, after an upload when its copy is more than 10 minutes old. A machine with no sign-in or no kept list, or with a list that an older CLI kept, gives no instruction.
+- **The repository** is matched as capture matches it: an entry `host/workspace/*` turns it on for each repository of the workspace.
+- **An older plugin** works too, as the hook is the same `solidtrace capture --detach`. The CLI must be of this release or later.
+
+In a Run, the Stop hook also refuses a report of `done` while an Agent task is in progress, one time for each report. The agent then marks each finished task done (`solidtrace task done ID`) and drops each task that is not needed (`solidtrace task drop ID`), or does the rest of the work and reports again. A report of `needs-a-person` or `failed` is not refused.
+
 ## Read the Agent sessions
 
 Each member opens **Coding agents** → **Agent sessions** in the Organization's navigation. The page lists each Agent session with activity in the time range (7 days if you set no range), the newest activity first unless you sort by another column: the title, the start, the last activity, the person or the Run, the repository, the model and its effort (as `claude-opus-5-5 · high`), the tokens, the estimated cost, and the counts of messages and tool calls.
@@ -730,7 +754,7 @@ Each Execution gets one subscription account of the pool: the free account with 
 
 ## The first message of a Run's Agent session
 
-The wrapper puts the factory's commands before the task in the first message of each Agent session that an Execution starts, for each Run and in both forms (headless and in a terminal): `solidtrace check` (the checks of the factory file, or `solidtrace check COMMAND`), `solidtrace pr --title TEXT --description TEXT` (push the Run's branch and open its PR) and `solidtrace report --outcome done|needs-a-person|failed --summary TEXT`. A resume of the Agent session does not give them again. An Issue or a Monitor Run also gets its standing task.
+The wrapper puts the factory's commands before the task in the first message of each Agent session that an Execution starts, for each Run and in both forms (headless and in a terminal): `solidtrace check` (the checks of the factory file, or `solidtrace check COMMAND`), `solidtrace pr --title TEXT --description TEXT` (push the Run's branch and open its PR) and `solidtrace report --outcome done|needs-a-person|failed --summary TEXT`. After the commands comes the instruction to keep the [Agent tasks](#tell-the-agents-to-keep-the-list). A resume of the Agent session does not give them again. An Issue or a Monitor Run also gets its standing task.
 
 ## Read the Runs
 
