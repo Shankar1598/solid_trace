@@ -143,6 +143,53 @@ class AgentSessionSettingsControllerTest < ActionDispatch::IntegrationTest
     assert_response :not_found
   end
 
+  test "an Admin turns on the task list of a captured repository, with no confirm, and each member reads it" do
+    agent_project = turn_on_as_admin
+    sign_in_as(@admin)
+    assert_equal [], settings_page["agent_sessions"]["task_list_repositories"]
+
+    save_task_lists([ "GitHub.com/acme/shop" ])
+
+    assert_redirected_to agent_session_settings_path(org_slug: @organization.slug)
+    assert_equal [ "github.com/acme/shop" ], settings_page["agent_sessions"]["task_list_repositories"]
+    assert_equal 1, agent_project.capture_confirmations.count
+
+    save_task_lists([])
+    assert_equal [], settings_page["agent_sessions"]["task_list_repositories"]
+
+    save_task_lists([ "github.com/acme/shop" ])
+    sign_in_as(@member)
+    assert_equal [ "github.com/acme/shop" ], settings_page["agent_sessions"]["task_list_repositories"]
+    save_task_lists([])
+    assert_response :forbidden
+    assert_equal [ "github.com/acme/shop" ], agent_project.reload.task_list_repositories
+  end
+
+  test "a task list of an entry that is not captured is refused, and a removed entry loses its task list" do
+    agent_project = turn_on_as_admin
+    sign_in_as(@admin)
+
+    save_task_lists([ "github.com/acme/shop", "github.com/acme/api" ])
+    assert_equal [ "must each be a captured repository, not github.com/acme/api" ], inertia_errors["task_list_repositories"]
+    assert_equal [], agent_project.reload.task_list_repositories
+
+    save_list([ "github.com/acme/shop", "github.com/acme/api" ], confirmed: "1")
+    save_task_lists([ "github.com/acme/shop", "github.com/acme/api" ])
+    save_list([ "github.com/acme/api" ])
+
+    assert_redirected_to agent_session_settings_path(org_slug: @organization.slug)
+    assert_equal [ "github.com/acme/api" ], agent_project.reload.task_list_repositories
+  end
+
+  test "a save of the task lists before the turn-on is refused" do
+    sign_in_as(@admin)
+
+    save_task_lists([ "github.com/acme/shop" ])
+
+    assert_redirected_to agent_session_settings_path(org_slug: @organization.slug)
+    assert_equal 0, @organization.projects.count
+  end
+
   test "an Admin changes the Agent Project's Retention as for any Project" do
     agent_project = turn_on_as_admin
     sign_in_as(@admin)
@@ -305,6 +352,11 @@ class AgentSessionSettingsControllerTest < ActionDispatch::IntegrationTest
   def save_list(entries, confirmed: nil)
     patch agent_session_settings_path(org_slug: @organization.slug),
       params: { captured_repositories: entries.presence || [ "" ], confirmed: confirmed }.compact, headers: inertia
+  end
+
+  def save_task_lists(entries)
+    patch task_lists_agent_session_settings_path(org_slug: @organization.slug),
+      params: { task_list_repositories: entries.presence || [ "" ] }, headers: inertia
   end
 
   def save_evidence_retention(days)

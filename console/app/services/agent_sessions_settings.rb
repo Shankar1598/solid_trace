@@ -2,8 +2,8 @@
 
 # An Admin's changes on Organization settings → Agent sessions: the turn-on,
 # which makes the Organization's Agent Project, the saves of its captured
-# repositories, the saves of its Evidence Retention, and the saves and the
-# removes of its forge tokens (PR states). The turn-on needs at least one captured repository. The
+# repositories and of their task lists, the saves of its Evidence
+# Retention, and the saves and the removes of its forge tokens (PR states). The turn-on needs at least one captured repository. The
 # turn-on, and each save that adds entries, needs the Admin's confirm of
 # NOTICE, which is recorded as a CaptureConfirmation with who, when and the
 # entries it was for. A save that only removes entries needs none. The
@@ -33,6 +33,12 @@ class AgentSessionsSettings
 
   def self.save(project:, user:, entries:, confirmed:)
     new(user: user, confirmed: confirmed).save(project, entries)
+  end
+
+  # A save of the captured repositories whose agents are told to keep their
+  # Agent tasks. It uploads nothing new, so it needs no confirm.
+  def self.save_task_lists(project:, entries:)
+    save_attributes(project, task_list_repositories: entries)
   end
 
   def self.save_evidence_retention(project:, days:)
@@ -106,6 +112,7 @@ class AgentSessionsSettings
   def save(project, entries)
     before = project.captured_repositories
     project.captured_repositories = entries
+    project.task_list_repositories &= project.captured_repositories
     added = project.captured_repositories - before
     valid = project.valid?
     errors = {}
