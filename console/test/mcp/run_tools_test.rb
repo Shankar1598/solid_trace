@@ -391,12 +391,13 @@ class McpRunToolsTest < ActiveSupport::TestCase
     end
   end
 
-  test "the server instructions name message_run, interrupt_run, stop_run and solidtrace wait only while the Factory is on" do
+  test "the server instructions name message_run, interrupt_run, stop_run and how to use solidtrace wait only while the Factory is on" do
     off = McpServer.build(user: @user, request_url: CONSOLE_URL).instructions
     InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
     on = McpServer.build(user: @user, request_url: CONSOLE_URL).instructions
 
-    [ "message_run", "interrupt_run", "stop_run", "solidtrace wait" ].each do |name|
+    [ "message_run", "interrupt_run", "stop_run", "solidtrace wait", "as a background command", "run the wait again",
+      "Keep the id of each Run that you answered", "Take out the id of each other Run" ].each do |name|
       assert_includes on, name
       assert_not_includes off, name
     end
