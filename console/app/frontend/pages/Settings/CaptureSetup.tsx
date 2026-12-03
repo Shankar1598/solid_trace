@@ -170,10 +170,10 @@ export default function SettingsCaptureSetup(props: CaptureSetupProps) {
         </Method>
       </FormSection>
 
-      <FormSection className="mt-6" title="Check it works" description="Restart Claude Code: a running session does not load a new plugin. Then run this.">
+      <FormSection className="mt-6" title="Check it works" description="Run /reload-plugins in Claude Code, or start a new session: a running session does not load a new plugin until then. Then run this.">
         <Snippet code={props.status_command} what="Status command" />
         <Help>
-          It marks the sign-in, the plugin, the captured repositories and the uploads with ✓ or ✗, and tells you what to do for each ✗.
+          It marks the sign-in, the plugin, the captured repositories and the uploads with ✓ or ✗, and tells you what to do for each ✗. Before the first hook runs, the uploads show …: that is not a fault.
           More in the <a href={DOCS} className={LINK} target="_blank" rel="noreferrer">Agent sessions docs</a>.
         </Help>
       </FormSection>

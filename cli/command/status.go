@@ -27,10 +27,24 @@ const statusUsage = "solidtrace capture status [--all]: show whether capture wor
 
 // step is one setup step of capture, with what to do when it is not done.
 type step struct {
-	ok   bool
-	name string
-	text string
-	fix  string
+	state stepState
+	name  string
+	text  string
+	fix   string
+}
+
+// stepState is the state of a step. A step that waits is not a fault: it
+// waits for Claude Code to load the plugin.
+type stepState int
+
+const (
+	notDone stepState = iota
+	done
+	waiting
+)
+
+func (s stepState) mark() string {
+	return [...]string{notDone: "✗", done: "✓", waiting: "…"}[s]
 }
 
 // session is an Agent session on the machine with the record of its last
@@ -82,7 +96,7 @@ func captureStatus(ctx context.Context, args []string, env Env) int {
 	if creds.Organization != nil {
 		org = creds.Organization.Name
 	}
-	steps := []step{{ok: true, name: "Sign-in", text: fmt.Sprintf("signed in to %s, in the Organization %s", creds.InstanceURL, org)}, plugin}
+	steps := []step{{state: done, name: "Sign-in", text: fmt.Sprintf("signed in to %s, in the Organization %s", creds.InstanceURL, org)}, plugin}
 
 	client := &agentapi.Client{IngestURL: creds.IngestURL, HTTP: env.HTTP, Tokens: env.Source(), Version: env.Version,
 		Warnings: env.Stderr}
@@ -108,7 +122,7 @@ func captureStatus(ctx context.Context, args []string, env Env) int {
 		listStep.text = "the list is empty, so nothing uploads"
 		listStep.fix = "An Admin adds repositories in Console: Settings → Agent sessions."
 	default:
-		listStep.ok = true
+		listStep.state = done
 		listStep.text = fmt.Sprintf("SolidTrace gave the list: %s", plural(len(entries), "repository", "repositories"))
 	}
 	if list.Organization.Name != "" {
@@ -120,10 +134,12 @@ func captureStatus(ctx context.Context, args []string, env Env) int {
 	steps = append(steps, uploadsStep(sessions, sessionsErr, now, filepath.Join(env.ConfigDir, "capture.log")))
 
 	switch {
-	case !steps[1].ok || len(entries) == 0:
+	case steps[1].state != done || len(entries) == 0:
 		fmt.Fprintln(out, "Capture is off: no Agent session uploads from this machine. Do each step marked ✗.")
-	case !listStep.ok || !steps[3].ok:
+	case listStep.state != done || steps[3].state == notDone:
 		fmt.Fprintln(out, "Capture has a problem. Do each step marked ✗.")
+	case steps[3].state == waiting:
+		fmt.Fprintln(out, "Ready: run /reload-plugins in Claude Code, or start a new session, to start capture.")
 	default:
 		fmt.Fprintf(out, "Capture works: the Agent sessions in the captured repositories of %s upload from this machine.\n", org)
 	}
@@ -187,7 +203,7 @@ func pluginStep(claudeDir string) step {
 			p = c
 		}
 	}
-	s.ok = true
+	s.state = done
 	s.text = fmt.Sprintf("%s %s is installed", pluginName, p.Version)
 	if p.Scope != "user" && p.ProjectPath != "" {
 		s.text += fmt.Sprintf(", for %s only", p.ProjectPath)
@@ -234,16 +250,17 @@ func uploadsStep(sessions []session, err error, now time.Time, log string) step 
 	}
 	switch {
 	case len(sessions) == 0:
-		s.ok = true
+		s.state = done
 		s.text = "no Agent session is on this machine yet"
 	case last.IsZero():
+		s.state = waiting
 		s.text = "the hooks have not run capture on this machine yet"
-		s.fix = "Start Claude Code: the plugin's SessionStart hook checks each Agent session. Problems go to " + log + "."
+		s.fix = "They start after /reload-plugins in Claude Code, or in a new session. Problems go to " + log + "."
 	case failed > 0:
 		s.text = fmt.Sprintf("%s failed; the last capture was %s", plural(failed, "Agent session", "Agent sessions"), ago(now, last))
 		s.fix = "See \"Failed\" below and " + log + ". The next SessionStart tries them again."
 	default:
-		s.ok = true
+		s.state = done
 		s.text = "the last capture was " + ago(now, last)
 	}
 	return s
@@ -256,11 +273,7 @@ func printSteps(out io.Writer, steps []step) {
 		width = max(width, len(s.name))
 	}
 	for _, s := range steps {
-		mark := "✓"
-		if !s.ok {
-			mark = "✗"
-		}
-		fmt.Fprintf(out, "  %s %-*s  %s\n", mark, width, s.name, s.text)
+		fmt.Fprintf(out, "  %s %-*s  %s\n", s.state.mark(), width, s.name, s.text)
 		if s.fix != "" {
 			fmt.Fprintf(out, "    %-*s  %s\n", width, "", s.fix)
 		}

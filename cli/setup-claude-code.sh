@@ -124,7 +124,7 @@ main() {
   claude plugin list 2>/dev/null | grep -A3 -E "solidtrace@solidtrace\$" | sed 's/^/  /' || true
   printf '\n'
   "$ST" capture status 2>&1 | sed -n '1,8p' | sed 's/^/  /' || true
-  printf '\nDone: SolidTrace %s. Restart Claude Code: a running session does not load new plugins.\n' "$VERSION"
+  printf '\nDone: SolidTrace %s. Run /reload-plugins in Claude Code, or start a new session: a running session does not load new plugins until then.\n' "$VERSION"
   if [ -n "$TODO" ]; then
     printf '\nStill to do:\n%s' "$TODO"
   fi

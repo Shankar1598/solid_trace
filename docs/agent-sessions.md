@@ -45,7 +45,7 @@ The telemetry section of the Capture setup page gives a managed-settings block t
 - **Run one command.** Copy it, and run it in a terminal on the machine. It is the setup script below, with `SOLIDTRACE_VERSION`, `SOLIDTRACE_CONSOLE_URL` and `SOLIDTRACE_INGEST_URL` set. It installs the CLI and the plugin, and then opens Console for you to approve the sign-in.
 - **If the command fails, ask Claude Code.** Copy the prompt, and paste it into Claude Code on the machine. The prompt gives the version and the two URLs, and tells Claude Code to do the steps of the install guide for agents, [`cli/plugin/INSTALL.md`](../cli/plugin/INSTALL.md), at your instance's release tag. Claude Code asks you to type the sign-in command, because the sign-in waits for your approval.
 
-Then restart Claude Code, and run `solidtrace capture status` (step 4). The page also has each step below, under **Install step by step**.
+Then run `/reload-plugins` in Claude Code, or start a new session, and run `solidtrace capture status` (step 4). The page also has each step below, under **Install step by step**.
 
 The CLI sends tokens only over HTTPS, or to a loopback address. So when the Ingest URL is `http://` and Console is on `https://`, the page gives ingest's HTTPS address, `https://<ingest host>:4443`, where Caddy serves ingest.
 
@@ -94,7 +94,7 @@ To keep this machine at the release of your instance, give `SOLIDTRACE_AUTO_UPDA
    solidtrace capture status
    ```
 
-   It tells you if capture works on this machine. It marks each setup step with ✓ or ✗ (the sign-in, the Claude Code plugin, the captured repositories list and the uploads) and tells you what to do for each ✗. Then it counts the Agent sessions on this machine as "uploaded", "not captured", "failed" or "not checked yet", and shows the failures and the newest Agent sessions. `solidtrace capture status --all` lists each Agent session.
+   It tells you if capture works on this machine. It marks each setup step with ✓ or ✗ (the sign-in, the Claude Code plugin, the captured repositories list and the uploads) and tells you what to do for each ✗. Until the plugin's hooks run for the first time, the uploads show …, and the first line says "Ready: run /reload-plugins in Claude Code, or start a new session, to start capture." That is not a fault. Then it counts the Agent sessions on this machine as "uploaded", "not captured", "failed" or "not checked yet", and shows the failures and the newest Agent sessions. `solidtrace capture status --all` lists each Agent session.
 
 ### What uploads, and when
 

@@ -130,7 +130,7 @@ The plugin's hooks run the CLI in `~/.local/bin`, also when that folder is not o
 ~/.local/bin/solidtrace capture status
 ```
 
-`solidtrace capture status` marks each part with ✓ or ✗: the sign-in, the Claude Code plugin, the captured repositories list and the uploads. For each ✗, do what its text says, then run the check again. Some fixes are for an Admin, such as an empty captured repositories list. Tell the person about them.
+`solidtrace capture status` marks each part with ✓ or ✗: the sign-in, the Claude Code plugin, the captured repositories list and the uploads. The uploads show … until the plugin's hooks run for the first time, after the person runs `/reload-plugins` or starts a new session. That is not a fault. For each ✗, do what its text says, then run the check again. Some fixes are for an Admin, such as an empty captured repositories list. Tell the person about them.
 
 A failed upload goes to `capture.log` in the solidtrace config directory: `~/.config/solidtrace` on Linux and `~/Library/Application Support/solidtrace` on macOS.
 
@@ -140,6 +140,6 @@ The setup is done only when the check of step 4 shows ✓ for the sign-in and �
 
 When the setup is done, tell the person:
 
-1. Restart Claude Code. A running session does not load a new plugin.
+1. Run `/reload-plugins` in Claude Code, or start a new session. A running session does not load a new plugin until then.
 2. Optional: to add the review skills (pstack, `/wait-what` and `deslop`), run `/solidtrace:setup-solidtrace-skills` in Claude Code after the restart.
 3. To learn the skills, run `/solidtrace:tutorial`.

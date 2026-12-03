@@ -87,9 +87,9 @@ Usage:
   solidtrace capture status [--all]
       Show whether capture works on this machine: each setup step (the
       sign-in, the Claude Code plugin, the captured repositories list and
-      the uploads) as done or not done, with what to do, and a count of the
-      Agent sessions on this machine as uploaded, not captured, failed or
-      not checked yet. --all lists each Agent session.
+      the uploads) as done, waiting or not done, with what to do, and a
+      count of the Agent sessions on this machine as uploaded, not
+      captured, failed or not checked yet. --all lists each Agent session.
   solidtrace auto-update on|off
       Turn auto-update on or off on this machine (default off). When it
       is on, the background capture compares the release of your
