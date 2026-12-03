@@ -180,6 +180,17 @@ Usage:
       saved work restored, to its report and PR. With no MESSAGE, the
       agent is told to continue the task. Only the person who took the
       Run over, or an Admin, can hand it back.
+  solidtrace wait [--dispatcher URL] RUN_ID...
+      Wait until one or more of the Runs waits on a person, is done,
+      failed or stopped, or is closed. It reads each Run every 15
+      seconds, the first time at once, and looks at the state, not at a
+      change: a Run that already waits ends the wait at once. It prints
+      each Run that ended the wait (its id, state, reason, question,
+      summary and link), and exits 0. Remove a Run that is done before
+      the next wait. A read that gets no answer does not end the wait, up
+      to 30 in a row. In a Claude Code session, run it in the background
+      (the Bash tool's run_in_background): Claude Code wakes the session
+      when the command ends. Ctrl-C stops the wait, not the Runs.
   solidtrace runs list [--dispatcher URL]
       List the Runs of your Organization, newest first.
   solidtrace runs get [--dispatcher URL] RUN_ID
@@ -470,6 +481,8 @@ func Run(ctx context.Context, args []string, env Env) int {
 		return handBack(ctx, args[1:], env)
 	case "interrupt":
 		return interrupt(ctx, args[1:], env)
+	case "wait":
+		return wait(ctx, args[1:], env)
 	case "projects":
 		return projects(ctx, args[1:], env)
 	case "connections":
