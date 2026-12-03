@@ -33,9 +33,7 @@ module McpTools
     argument :run, { type: "string", description: "The Run's id. list_runs lists them." }, required: true
 
     def run
-      id = arguments[:run].to_s
-      raise ToolError, "#{id} is not a Run id. list_runs lists them." unless RunTool::RUN_ID.match?(id)
-
+      id = run_id
       answer = EventStore.run!(project_id: agent_project.id, run_id: id)
       raise ToolError, "No Run #{id} in #{organization.slug}. list_runs lists them." unless answer.is_a?(Hash) && answer["run"]
 

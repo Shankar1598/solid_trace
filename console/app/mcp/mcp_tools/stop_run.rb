@@ -4,6 +4,8 @@ module McpTools
   # The stop of a Run, as 'solidtrace stop' does it: the Dispatcher's stop,
   # called as the user with Console's factory token.
   class StopRun < Base
+    include RunTool
+
     description <<~TEXT.squish
       Stops a Run at once: a queued, running, taken-over or waiting Run is stopped, and its live Execution ends.
       The stop cannot be undone, but a message (message_run) continues the stopped Run in a new Execution. The answer
@@ -16,14 +18,7 @@ module McpTools
     argument :run, { type: "string", description: "The Run's id. list_runs lists them." }, required: true
 
     def run
-      id = arguments[:run].to_s
-      raise ToolError, "#{id} is not a Run id. list_runs lists them." unless RunTool::RUN_ID.match?(id)
-
-      run = Dispatcher.new(user: user, organization: organization)
-                      .request(:post, "/api/v1/runs/#{ERB::Util.url_encode(id)}/stop")
-      json(run, link: links.run(organization, id))
-    rescue Dispatcher::Refused, Dispatcher::Unavailable => e
-      raise ToolError, FactorySettings.message(e)
+      post_to_run("stop")
     end
   end
 end

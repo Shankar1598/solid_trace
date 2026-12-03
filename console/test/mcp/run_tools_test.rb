@@ -325,7 +325,7 @@ class McpRunToolsTest < ActiveSupport::TestCase
       .to_return(status: 200, headers: { "Content-Type" => "application/json" },
                  body: { id: "r9", state: "stopped", reason: "stopped by Ana", executions: [] }.to_json)
 
-    sent = call_tool(:message_run, user: @user, run: "r9", message: "Also fix the tax")
+    sent = call_tool(:message_run, user: @user, run: "r9", message: " Also fix the tax\n")
     interrupted = call_tool(:interrupt_run, user: @user, run: "r9", message: "Stop, use the cart API")
     call_tool(:interrupt_run, user: @user, run: "r9")
     stopped = call_tool(:stop_run, user: @user, run: "r9")
@@ -343,24 +343,27 @@ class McpRunToolsTest < ActiveSupport::TestCase
 
   test "message_run, interrupt_run and stop_run give the Dispatcher's refusals as tool errors, and make no call for a Run id that is not one" do
     InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
-    refuse = ->(run, verb, status, error) do
-      stub_request(:post, "#{DISPATCHER}/api/v1/runs/#{run}/#{verb}")
-        .to_return(status: status, headers: { "Content-Type" => "application/json" }, body: { error: error }.to_json)
+    refuse = ->(run, verb, status, error, sent = nil) do
+      stub = stub_request(:post, "#{DISPATCHER}/api/v1/runs/#{run}/#{verb}")
+      stub = stub.with { |request| JSON.parse(request.body) == sent } if sent
+      stub.to_return(status: status, headers: { "Content-Type" => "application/json" }, body: { error: error }.to_json)
     end
+    too_long = "x" * 65_537
     refuse.call("theirs", "messages", 404, "no Run theirs in this Organization")
     refuse.call("closed", "messages", 409, "the Run is closed (its PR is merged or declined, or it had no activity for 30 days): " \
                                             "a message cannot continue it; start a new Run")
-    refuse.call("long", "messages", 400, "a message can have at most 64 KiB")
-    refuse.call("long", "interrupt", 400, "a message can have at most 64 KiB")
+    refuse.call("long", "messages", 400, "a message can have at most 64 KiB", { "text" => too_long })
+    refuse.call("long", "interrupt", 400, "a message can have at most 64 KiB", { "text" => too_long })
+    refuse.call("blank", "messages", 400, "a message needs a text", { "text" => "" })
     refuse.call("done", "interrupt", 409, "the Run is done: it has no live Execution to interrupt")
     refuse.call("done", "stop", 409, "the Run is done: only a queued, running, taken-over or waiting Run can be stopped")
-    too_long = "x" * 65_537
 
     answers = {
       "No Run theirs in this Organization" => call_tool(:message_run, user: @user, run: "theirs", message: "Hi"),
       "The Run is closed" => call_tool(:message_run, user: @user, run: "closed", message: "Hi"),
       "A message can have at most 64 KiB" => call_tool(:message_run, user: @user, run: "long", message: too_long),
       "at most 64 KiB" => call_tool(:interrupt_run, user: @user, run: "long", message: too_long),
+      "A message needs a text" => call_tool(:message_run, user: @user, run: "blank", message: " \n "),
       "The Run is done: it has no live Execution" => call_tool(:interrupt_run, user: @user, run: "done"),
       "The Run is done: only a queued" => call_tool(:stop_run, user: @user, run: "done"),
     }
@@ -372,7 +375,31 @@ class McpRunToolsTest < ActiveSupport::TestCase
       assert_match text, answer.text
     end
     bad.each { |answer| assert_match "not a Run id", answer.text }
-    assert_requested :post, %r{\A#{DISPATCHER}/}, times: 6
+    assert_requested :post, %r{\A#{DISPATCHER}/}, times: 7
+  end
+
+  test "message_run, interrupt_run and stop_run say when the Dispatcher does not answer in time" do
+    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    stub_request(:post, %r{\A#{DISPATCHER}/api/v1/runs/r9/}).to_timeout
+
+    answers = [ call_tool(:message_run, user: @user, run: "r9", message: "Hi"), call_tool(:interrupt_run, user: @user, run: "r9"),
+                call_tool(:stop_run, user: @user, run: "r9") ]
+
+    answers.each do |answer|
+      assert answer.error?
+      assert_match "did not answer in time", answer.text
+    end
+  end
+
+  test "the server instructions name message_run, interrupt_run and stop_run only while the Factory is on" do
+    off = McpServer.build(user: @user, request_url: CONSOLE_URL).instructions
+    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    on = McpServer.build(user: @user, request_url: CONSOLE_URL).instructions
+
+    %w[message_run interrupt_run stop_run].each do |tool|
+      assert_includes on, tool
+      assert_not_includes off, tool
+    end
   end
 
   # A headless start sends no interactive field: a Dispatcher older than it

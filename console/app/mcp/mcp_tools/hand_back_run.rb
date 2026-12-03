@@ -4,6 +4,8 @@ module McpTools
   # The hand-back of a taken-over Run, as 'solidtrace hand-back' does it: the
   # Dispatcher's hand-back, called as the user with Console's factory token.
   class HandBackRun < Base
+    include RunTool
+
     description <<~TEXT.squish
       Hands a taken-over Run back to the agent. The take-over ends as at a stop: the work that was not committed is
       saved, and the commits are pushed. Then the Run is queued, and a headless Execution continues the same Agent
@@ -20,15 +22,7 @@ module McpTools
     argument :message, { type: "string", description: "A message to the agent, at most 64 KiB." }
 
     def run
-      id = arguments[:run].to_s
-      raise ToolError, "#{id} is not a Run id. list_runs lists them." unless RunTool::RUN_ID.match?(id)
-
-      body = { text: arguments[:message].to_s.strip.presence }.compact
-      run = Dispatcher.new(user: user, organization: organization)
-                      .request(:post, "/api/v1/runs/#{ERB::Util.url_encode(id)}/hand-back", body: body)
-      json(run, link: links.run(organization, id))
-    rescue Dispatcher::Refused, Dispatcher::Unavailable => e
-      raise ToolError, FactorySettings.message(e)
+      post_to_run("hand-back", { text: message_text.presence }.compact)
     end
   end
 end

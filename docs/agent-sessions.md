@@ -773,7 +773,7 @@ The Run page shows one Run from its run events:
 - While the Run is taken over: who took it over, the VM, and the command that attaches to its terminal there.
 - The **interventions**: each message, interrupt, stop, take-over, account switch and continue, with the person who did it. Below them, all the events of the Run in order.
 - The **last report**: each check with pass or fail and the last lines of its output, the files of its Evidence (an image shows on the page; click another file to download it), and `evidence/report.md` in full. A done report with no check that passed shows **no Evidence**. The report of an Issue or a Monitor Run shows its cause report.
-- Links to the Run's Agent sessions, and the CLI commands to message the Run, take it over or stop it.
+- Links to the Run's Agent sessions, and the CLI commands to message the Run, take it over or stop it. Over MCP, `message_run`, `interrupt_run` and `stop_run` message, interrupt and stop a Run.
 
 ### The totals of a Closed Run
 

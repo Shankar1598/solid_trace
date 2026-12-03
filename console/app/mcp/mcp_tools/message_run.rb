@@ -4,6 +4,8 @@ module McpTools
   # A message to a Run, as 'solidtrace message' sends it: the Dispatcher's
   # message, called as the user with Console's factory token.
   class MessageRun < Base
+    include RunTool
+
     description <<~TEXT.squish
       Sends a message to a Run's agent. What the message does depends on the Run's state. A running Run's agent gets
       it at once. A Run that waits on a person, is done, failed or stopped is queued, and a new Execution continues
@@ -18,15 +20,10 @@ module McpTools
     argument :run, { type: "string", description: "The Run's id. list_runs lists them." }, required: true
     argument :message, { type: "string", description: "The message to the agent, at most 64 KiB." }, required: true
 
+    # A blank message goes as an empty text, so that the Dispatcher refuses it
+    # with its own reason.
     def run
-      id = arguments[:run].to_s
-      raise ToolError, "#{id} is not a Run id. list_runs lists them." unless RunTool::RUN_ID.match?(id)
-
-      accepted = Dispatcher.new(user: user, organization: organization)
-                           .request(:post, "/api/v1/runs/#{ERB::Util.url_encode(id)}/messages", body: { text: arguments[:message].to_s })
-      json(accepted, link: links.run(organization, id))
-    rescue Dispatcher::Refused, Dispatcher::Unavailable => e
-      raise ToolError, FactorySettings.message(e)
+      post_to_run("messages", { text: message_text })
     end
   end
 end
