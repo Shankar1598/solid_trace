@@ -95,10 +95,6 @@ main() {
     "$ST" auto-update on 2>/dev/null \
       || todo "solidtrace $VERSION has no auto-update. Use a newer release, then run: $ST auto-update on"
   fi
-  case ":$PATH:" in
-    *":$BIN_DIR:"*) ;;
-    *) todo "Add $BIN_DIR to PATH, so that the solidtrace plugin finds solidtrace." ;;
-  esac
   if [ -z "${BITBUCKET_TOKEN:-}" ] && ! grep -qs '"BITBUCKET_TOKEN"' "$CLAUDE_SETTINGS"; then
     todo "On bitbucket.org, open-pr and update-pr need BITBUCKET_EMAIL and BITBUCKET_TOKEN in env of $CLAUDE_SETTINGS (an Atlassian API token with the scopes read:user:bitbucket, read:repository:bitbucket, read:pullrequest:bitbucket and write:pullrequest:bitbucket). GitHub needs no token."
   fi

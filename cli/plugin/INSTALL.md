@@ -62,15 +62,13 @@ Do only the part that failed, and the parts after it.
    ```
 
    If the two values are not the same, do not install the file. Stop, as the rules tell.
-4. Install the file as `solidtrace` in `~/.local/bin`, or in another folder that is on `PATH` and that the person can write:
+4. Install the file as `solidtrace` in `~/.local/bin`. The plugin finds it there, also when that folder is not on `PATH`:
 
    ```bash
    mkdir -p ~/.local/bin
    install -m 755 solidtrace-<os>-<arch> ~/.local/bin/solidtrace
    ~/.local/bin/solidtrace version
    ```
-
-5. The plugin's hooks run `solidtrace` by its name, so they find it only on `PATH`. Step 4 checks this.
 
 ### The plugin
 
@@ -106,31 +104,29 @@ Do only the part that failed, and the parts after it.
 
 ## 3. Sign in
 
-Run `solidtrace capture status`. If `solidtrace` is not on `PATH` yet, use its full path, such as `~/.local/bin/solidtrace`, in this step's commands, also in the line that you give the person. If it shows `✓ Sign-in`, go to step 4.
+Steps 3 and 4 use the full path of the CLI, `~/.local/bin/solidtrace`, also in the line that you give the person: this session can have no `solidtrace` on `PATH`. Run `~/.local/bin/solidtrace capture status`. If it shows `✓ Sign-in`, go to step 4.
 
 `solidtrace login` waits until the person approves the sign-in in Console, so do not run it yourself. Ask the person to type this line in Claude Code. The `!` runs it in this session, and the person sees its output:
 
 ```
-! solidtrace login --ingest-url <ingest-url> <console-url>
+! ~/.local/bin/solidtrace login --ingest-url <ingest-url> <console-url>
 ```
 
 On a machine with no browser (for example, a dev VM over SSH), add `--device`. The command then shows a code, and the person types it on Console's device page on another device:
 
 ```
-! solidtrace login --device --ingest-url <ingest-url> <console-url>
+! ~/.local/bin/solidtrace login --device --ingest-url <ingest-url> <console-url>
 ```
 
-If `solidtrace` is not on `PATH` yet, give the person the command with the full path. The approval page tells the person which repositories upload, and that each member of the Organization can read them. The person decides. Do not approve for them.
+The approval page tells the person which repositories upload, and that each member of the Organization can read them. The person decides. Do not approve for them.
 
 ## 4. Check
 
-The plugin's hooks run `solidtrace` by its name, with the `PATH` that Claude Code gets from the person's shell. A check with the full path can show ✓ when the hooks cannot find the CLI, and then no Agent session uploads. So run the check with the name only, in a new login shell:
+The plugin's hooks run the CLI in `~/.local/bin`, also when that folder is not on `PATH`. Run the check:
 
 ```bash
-"$SHELL" -lc 'command -v solidtrace && solidtrace capture status'
+~/.local/bin/solidtrace capture status
 ```
-
-If `command -v` finds no `solidtrace`, the setup is not done. Tell the person that the install folder (such as `~/.local/bin`) must be on `PATH`, and that you can add it in their shell's start file (such as `~/.zshrc` or `~/.bashrc`). Change the file only when the person agrees. Then run the check again.
 
 `solidtrace capture status` marks each part with ✓ or ✗: the sign-in, the Claude Code plugin, the captured repositories list and the uploads. For each ✗, do what its text says, then run the check again. Some fixes are for an Admin, such as an empty captured repositories list. Tell the person about them.
 
@@ -138,7 +134,7 @@ A failed upload goes to `capture.log` in the solidtrace config directory: `~/.co
 
 ## 5. Finish
 
-The setup is done only when the check of step 4, with the name `solidtrace` only, shows ✓ for the sign-in and ✓ for the plugin. If it does not, tell the person which part is not done, and do not tell them that the setup is done.
+The setup is done only when the check of step 4 shows ✓ for the sign-in and ✓ for the plugin. If it does not, tell the person which part is not done, and do not tell them that the setup is done.
 
 When the setup is done, tell the person:
 

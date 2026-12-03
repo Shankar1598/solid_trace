@@ -1,0 +1,21 @@
+#!/bin/sh
+# The plugin's hooks run this file, and Claude Code puts its folder on the
+# PATH of the Bash tool. It runs the solidtrace CLI that the setup script
+# installed, also when the folder of the CLI is not on PATH: the first of
+# $SOLIDTRACE_INSTALL_DIR/solidtrace, ~/.local/bin/solidtrace and a
+# solidtrace on PATH that is not in the bin folder of a plugin (such as
+# this file).
+for st in "${SOLIDTRACE_INSTALL_DIR:+$SOLIDTRACE_INSTALL_DIR/solidtrace}" "$HOME/.local/bin/solidtrace"; do
+  if [ -n "$st" ] && [ -f "$st" ] && [ -x "$st" ]; then
+    exec "$st" "$@"
+  fi
+done
+IFS=:
+for dir in $PATH; do
+  dir="${dir:-.}"
+  if [ -f "$dir/solidtrace" ] && [ -x "$dir/solidtrace" ] && [ ! -f "$dir/../.claude-plugin/plugin.json" ]; then
+    exec "$dir/solidtrace" "$@"
+  fi
+done
+echo "solidtrace: the solidtrace CLI is not installed. Run the setup command from Console: Settings → Agent sessions → Capture setup." >&2
+exit 1
