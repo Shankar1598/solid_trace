@@ -7,11 +7,13 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/solidtrace/cli/agentapi"
+	"github.com/solidtrace/cli/agenttask"
 	"github.com/solidtrace/cli/capture"
 )
 
@@ -45,10 +47,14 @@ func captureHook(ctx context.Context, env Env) int {
 // `solidtrace capture` in the background with it when that is due, and
 // returns at once. So a hook never makes Claude Code wait for the network.
 // It sends no request itself, and it exits 0 also when the start fails (the
-// local log says why).
-func detachHook(env Env) int {
+// local log says why). At SessionStart it also gives the agent the
+// instruction to keep its Agent tasks (taskListContext).
+func detachHook(ctx context.Context, env Env) int {
 	log := &localLog{path: filepath.Join(env.ConfigDir, LogFile), now: env}
 	in, err := readHookInput(env)
+	if err == nil {
+		taskListContext(ctx, env, in)
+	}
 	if err == nil && env.Detach == nil {
 		err = fmt.Errorf("capture: this machine cannot start a background capture")
 	}
@@ -71,6 +77,40 @@ func detachHook(env Env) int {
 		log.Printf("%v", err)
 	}
 	return 0
+}
+
+// taskListGitWait is the longest time that taskListContext waits for git.
+const taskListGitWait = 5 * time.Second
+
+// taskListContext prints the instruction to keep the Agent tasks as the
+// context of a SessionStart hook, when the list of captured repositories
+// that the machine keeps for the sign-in has the repository of the hook's
+// cwd in its task-list entries. It sends no request, and runs git only when
+// the list has a task-list entry. In a Run (the wrapper's note gives the
+// instruction), and on any error, it prints nothing.
+func taskListContext(ctx context.Context, env Env, in capture.Input) {
+	if in.HookEventName != capture.SessionStart || env.AgentSocket != "" {
+		return
+	}
+	creds, err := env.Source().Credentials()
+	if err != nil || creds.Organization == nil {
+		return
+	}
+	list, ok := capture.ReadCachedList(env.ConfigDir, signinName(creds.InstanceURL, creds.IngestURL, creds.Organization.Slug))
+	if !ok || len(list.TaskListRepositories) == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, taskListGitWait)
+	defer cancel()
+	repo, ok, err := capture.Match(ctx, in.Cwd, list.Repositories)
+	if err != nil || !ok || !slices.ContainsFunc(list.TaskListRepositories, func(entry string) bool {
+		return capture.Matches(entry, repo.Name)
+	}) {
+		return
+	}
+	out, _ := json.Marshal(map[string]any{"hookSpecificOutput": map[string]string{
+		"hookEventName": capture.SessionStart, "additionalContext": agenttask.Instruction}})
+	fmt.Fprintln(env.Stdout, string(out))
 }
 
 // readHookInput reads the four fields of the hook input. The input of

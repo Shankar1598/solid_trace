@@ -96,14 +96,14 @@ func captureStatus(ctx context.Context, args []string, env Env) int {
 		if creds.Organization != nil {
 			slug = creds.Organization.Slug
 		}
-		_, cached, at, ok := capture.CachedList(env.ConfigDir, signinName(creds.InstanceURL, creds.IngestURL, slug))
+		cached, ok := capture.ReadCachedList(env.ConfigDir, signinName(creds.InstanceURL, creds.IngestURL, slug))
 		if ok {
 			listStep.fix = fmt.Sprintf("The list kept on this machine is from %s. Capture uses it for %s after that time; then nothing uploads until SolidTrace answers.",
-				timeText(at), capture.ListLasts)
+				timeText(cached.FetchedAt), capture.ListLasts)
 		} else {
 			listStep.fix = "No list is kept on this machine, so nothing uploads until SolidTrace answers."
 		}
-		entries = cached
+		entries = cached.Repositories
 	case len(entries) == 0:
 		listStep.text = "the list is empty, so nothing uploads"
 		listStep.fix = "An Admin adds repositories in Console: Settings → Agent sessions."

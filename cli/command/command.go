@@ -84,7 +84,11 @@ Usage:
       The same, in the background: it reads the hook input, starts
       solidtrace capture with it, and returns at once. The hooks of the
       SolidTrace plugin for Claude Code run this. PostToolUse starts at
-      most one capture in 30 seconds for each Agent session.
+      most one capture in 30 seconds for each Agent session. At
+      SessionStart in a repository whose task list an Admin turned on, it
+      also prints the instruction to keep the Agent tasks as the agent's
+      context, from the captured repositories list kept on this machine
+      (not in a Run).
   solidtrace capture status [--all]
       Show whether capture works on this machine: each setup step (the
       sign-in, the Claude Code plugin, the captured repositories list and
@@ -445,7 +449,7 @@ func Run(ctx context.Context, args []string, env Env) int {
 			return captureStatus(ctx, args[2:], env)
 		}
 		if len(args) > 1 && args[1] == "--detach" {
-			return detachHook(env)
+			return detachHook(ctx, env)
 		}
 		return captureHook(ctx, env)
 	case "auto-update":

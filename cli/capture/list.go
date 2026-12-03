@@ -12,11 +12,15 @@ import (
 // config directory.
 const ListFile = "captured-repositories.json"
 
-type cachedList struct {
-	Signin       string    `json:"signin"`
-	FetchedAt    time.Time `json:"fetched_at"`
-	Organization string    `json:"organization"`
-	Repositories []string  `json:"captured_repositories"`
+// CachedList is the captured repositories list kept on the machine for a
+// sign-in: the Organization's slug, the entries, the task-list entries
+// (none in a file of an older CLI) and when they came.
+type CachedList struct {
+	Signin               string    `json:"signin"`
+	FetchedAt            time.Time `json:"fetched_at"`
+	Organization         string    `json:"organization"`
+	Repositories         []string  `json:"captured_repositories"`
+	TaskListRepositories []string  `json:"task_list_repositories,omitempty"`
 }
 
 // list is the captured repositories list: the cached one while it is
@@ -25,20 +29,17 @@ type cachedList struct {
 func (c *Capturer) list(ctx context.Context) ([]string, error) {
 	path := filepath.Join(c.Dir, ListFile)
 	now := c.Now()
-	if data, err := os.ReadFile(path); err == nil {
-		var cached cachedList
-		if json.Unmarshal(data, &cached) == nil && cached.Signin == c.Signin && cached.Repositories != nil {
-			if age := now.Sub(cached.FetchedAt); age >= 0 && age < ListLasts {
-				return cached.Repositories, nil
-			}
+	if cached, ok := ReadCachedList(c.Dir, c.Signin); ok {
+		if age := now.Sub(cached.FetchedAt); age >= 0 && age < ListLasts {
+			return cached.Repositories, nil
 		}
 	}
 	answer, err := c.API.CapturedRepositories(ctx)
 	if err != nil {
 		return nil, err
 	}
-	data, err := json.Marshal(cachedList{Signin: c.Signin, FetchedAt: now, Organization: answer.Organization.Slug,
-		Repositories: answer.Repositories})
+	data, err := json.Marshal(CachedList{Signin: c.Signin, FetchedAt: now, Organization: answer.Organization.Slug,
+		Repositories: answer.Repositories, TaskListRepositories: answer.TaskListRepositories})
 	if err == nil {
 		if err := writeFile(path, data); err != nil {
 			c.Log("keep the captured repositories list: %v", err)
@@ -47,16 +48,14 @@ func (c *Capturer) list(ctx context.Context) ([]string, error) {
 	return answer.Repositories, nil
 }
 
-// CachedList is the list kept on the machine for the sign-in: the
-// Organization's slug, the entries and when they came. ok is false when
-// none is kept.
-func CachedList(dir, signin string) (organization string, entries []string, fetchedAt time.Time, ok bool) {
+// ReadCachedList reads the list kept on the machine for the sign-in. ok is
+// false when none is kept.
+func ReadCachedList(dir, signin string) (list CachedList, ok bool) {
 	data, err := os.ReadFile(filepath.Join(dir, ListFile))
-	var cached cachedList
-	if err != nil || json.Unmarshal(data, &cached) != nil || cached.Signin != signin || cached.Repositories == nil {
-		return "", nil, time.Time{}, false
+	if err != nil || json.Unmarshal(data, &list) != nil || list.Signin != signin || list.Repositories == nil {
+		return CachedList{}, false
 	}
-	return cached.Organization, cached.Repositories, cached.FetchedAt, true
+	return list, true
 }
 
 // writeFile replaces a file in one step, with mode 0600.
