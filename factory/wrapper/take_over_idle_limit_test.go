@@ -23,13 +23,28 @@ func setStatus(t *testing.T, env *factorytest.Env, terminal, state string) {
 	if err := env.Runner.TakeOver.SetStatus(terminal, state, env.Clock.Now()); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(settle)
+	checked(t, env, terminal)
+}
+
+// checked waits until the wrapper did one whole check of the terminal
+// after now, or the terminal's program ended. The check is the read of hc
+// get, of the clock and of the transcript. A second new read of hc get
+// starts after the first check ended, so the first check saw the clock
+// before the test moves it. A fixed wait is too short when the wrapper is
+// slow, as with -race: the clock then moves before the wrapper starts to
+// count the idle time, and the take-over never gets idle.
+func checked(t *testing.T, env *factorytest.Env, terminal string) {
+	t.Helper()
+	n := env.Runner.TakeOver.Reads(terminal)
+	waitUntil(t, "a whole check of the terminal by the wrapper", func() bool {
+		return env.Runner.TakeOver.Reads(terminal) >= n+2 || env.Runner.TakeOver.Finished(terminal)
+	})
 }
 
 // stillTakenOver checks that the take-over did not end.
 func stillTakenOver(t *testing.T, env *factorytest.Env, ana *factorytest.Person, id, terminal, after string) {
 	t.Helper()
-	time.Sleep(settle)
+	checked(t, env, terminal)
 	if run := getRun(t, ana, id); run.State != dispatcherapi.StateTakenOver || env.Runner.TakeOver.Finished(terminal) {
 		t.Fatalf("after %s the Run is %s (%s): the take-over ended", after, run.State, run.Reason)
 	}
@@ -115,7 +130,7 @@ func TestATurnBetweenTwoReadsOfTheStatusMovesTheStartOfTheIdleTime(t *testing.T)
 	id, terminal := startInTerminal(t, env, ana, "Done.")
 	setStatus(t, env, terminal, "idle")
 	env.Clock.Advance(20 * time.Minute)
-	time.Sleep(settle)
+	checked(t, env, terminal)
 	setStatus(t, env, terminal, "idle")
 	env.Clock.Advance(20 * time.Minute)
 	stillTakenOver(t, env, ana, id, terminal, "20 minutes after the turn")
@@ -136,7 +151,7 @@ func TestWithNoStatusATakeOverIsIdleWhenItsTranscriptHasNoNewLineForTheIdleLimit
 		t.Fatal(err)
 	}
 	waitUntil(t, "the answer", func() bool { return strings.Count(env.Runner.TakeOver.Screen(terminal), "Done.") == 2 })
-	time.Sleep(settle)
+	checked(t, env, terminal)
 	env.Clock.Advance(20 * time.Minute)
 	stillTakenOver(t, env, ana, id, terminal, "20 minutes after a new line")
 

@@ -152,6 +152,17 @@ func (h *HC) SetStatus(address, state string, at time.Time) error {
 	return os.Rename(tmp, filepath.Join(h.dir, address, "status"))
 }
 
+// Reads gives the count of the hc get commands of the terminal that
+// started. A get counts before it reads the status, so a read that Reads
+// counts after SetStatus gives that status.
+func (h *HC) Reads(address string) int {
+	info, err := os.Stat(filepath.Join(h.dir, address, "reads"))
+	if err != nil {
+		return 0
+	}
+	return int(info.Size())
+}
+
 // terminalStatus is the file of SetStatus.
 type terminalStatus struct {
 	State string `json:"state"`
@@ -387,6 +398,15 @@ func get(dir string, args []string, stdout io.Writer) error {
 	tdir := filepath.Join(dir, t)
 	if _, err := os.Stat(tdir); err != nil {
 		return fmt.Errorf("not_found: no terminal %s", t)
+	}
+	// One byte for each get, for Reads.
+	reads, err := os.OpenFile(filepath.Join(tdir, "reads"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o666)
+	if err != nil {
+		return err
+	}
+	_, err = reads.Write([]byte{'.'})
+	if err := errors.Join(err, reads.Close()); err != nil {
+		return err
 	}
 	state := map[string]any{"address": t, "state": "live", "exit_code": nil, "status": nil, "status_ms": nil}
 	var status terminalStatus
