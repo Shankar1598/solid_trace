@@ -239,11 +239,13 @@ class McpRunToolsTest < ActiveSupport::TestCase
     assert_match "EventStore", got.text
   end
 
-  test "both tools only read, and start_run and hand_back_run are the tools that change a Run" do
+  test "both tools only read, and the Dispatcher's tools change a Run; only stop_run is destructive" do
     assert McpTools::ListRuns.read_only?
     assert McpTools::GetRun.read_only?
     run_tools = McpServer::TOOLS.map(&:name_value).grep(/run/)
-    assert_equal %w[get_run hand_back_run list_runs run_monitor run_sql start_run], run_tools.sort
+    assert_equal %w[get_run hand_back_run interrupt_run list_runs message_run run_monitor run_sql start_run stop_run], run_tools.sort
+    destructive = [ McpTools::MessageRun, McpTools::InterruptRun, McpTools::StopRun ].select { |tool| tool.annotations_value.destructive_hint }
+    assert_equal [ McpTools::StopRun ], destructive
   end
 
   test "get_run gives each Execution's form, and the attach command of a take-over" do
@@ -260,8 +262,8 @@ class McpRunToolsTest < ActiveSupport::TestCase
       got.json["executions"].map { |e| e.values_at("id", "form", "attach") }
   end
 
-  test "start_run and hand_back_run are listed only while the Factory is on, and not to a token that only reads or reads one Project" do
-    writers = %w[hand_back_run start_run]
+  test "the tools that change a Run are listed only while the Factory is on, and not to a token that only reads or reads one Project" do
+    writers = %w[hand_back_run interrupt_run message_run start_run stop_run]
     assert_empty listed_tools.map { |tool| tool[:name] } & writers
 
     InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
@@ -309,6 +311,68 @@ class McpRunToolsTest < ActiveSupport::TestCase
     assert bad.error?
     assert_match "not a Run id", bad.text
     assert_requested :post, "#{DISPATCHER}/api/v1/runs/r9/hand-back", times: 1
+  end
+
+  test "message_run, interrupt_run and stop_run call the Dispatcher as the user, and link to the Run page" do
+    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    message = stub_dispatcher_post("r9", "messages", { "text" => "Also fix the tax" },
+      { "id" => "m1", "run_id" => "r9", "accepted_at" => "2026-11-15T12:00:00Z", "continued" => true })
+    interrupt = stub_dispatcher_post("r9", "interrupt", { "text" => "Stop, use the cart API" },
+      { "run_id" => "r9", "execution_id" => "x1", "message_id" => "m2", "accepted_at" => "2026-11-15T12:00:00Z" })
+    bare_interrupt = stub_dispatcher_post("r9", "interrupt", {},
+      { "run_id" => "r9", "execution_id" => "x1", "accepted_at" => "2026-11-15T12:00:00Z" })
+    stop = stub_request(:post, "#{DISPATCHER}/api/v1/runs/r9/stop").with { |sent| sent.body.blank? }
+      .to_return(status: 200, headers: { "Content-Type" => "application/json" },
+                 body: { id: "r9", state: "stopped", reason: "stopped by Ana", executions: [] }.to_json)
+
+    sent = call_tool(:message_run, user: @user, run: "r9", message: "Also fix the tax")
+    interrupted = call_tool(:interrupt_run, user: @user, run: "r9", message: "Stop, use the cart API")
+    call_tool(:interrupt_run, user: @user, run: "r9")
+    stopped = call_tool(:stop_run, user: @user, run: "r9")
+
+    [ message, interrupt, bare_interrupt, stop ].each { |stub| assert_requested stub }
+    assert_equal [ "m1", true ], sent.json.values_at("id", "continued")
+    assert_equal [ "x1", "m2" ], interrupted.json.values_at("execution_id", "message_id")
+    assert_equal [ "r9", "stopped" ], stopped.json.values_at("id", "state")
+    assert_equal [ "http://console.test/acme/runs/r9" ] * 3, [ sent, interrupted, stopped ].map(&:link)
+    assert_requested(:post, %r{\A#{DISPATCHER}/api/v1/runs/r9/}, times: 4) do |request|
+      token = Oauth::ConsoleToken.find_live(request.headers["Authorization"].to_s.delete_prefix("Bearer "))
+      token && token.user == @user && token.organization == @acme
+    end
+  end
+
+  test "message_run, interrupt_run and stop_run give the Dispatcher's refusals as tool errors, and make no call for a Run id that is not one" do
+    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    refuse = ->(run, verb, status, error) do
+      stub_request(:post, "#{DISPATCHER}/api/v1/runs/#{run}/#{verb}")
+        .to_return(status: status, headers: { "Content-Type" => "application/json" }, body: { error: error }.to_json)
+    end
+    refuse.call("theirs", "messages", 404, "no Run theirs in this Organization")
+    refuse.call("closed", "messages", 409, "the Run is closed (its PR is merged or declined, or it had no activity for 30 days): " \
+                                            "a message cannot continue it; start a new Run")
+    refuse.call("long", "messages", 400, "a message can have at most 64 KiB")
+    refuse.call("long", "interrupt", 400, "a message can have at most 64 KiB")
+    refuse.call("done", "interrupt", 409, "the Run is done: it has no live Execution to interrupt")
+    refuse.call("done", "stop", 409, "the Run is done: only a queued, running, taken-over or waiting Run can be stopped")
+    too_long = "x" * 65_537
+
+    answers = {
+      "No Run theirs in this Organization" => call_tool(:message_run, user: @user, run: "theirs", message: "Hi"),
+      "The Run is closed" => call_tool(:message_run, user: @user, run: "closed", message: "Hi"),
+      "A message can have at most 64 KiB" => call_tool(:message_run, user: @user, run: "long", message: too_long),
+      "at most 64 KiB" => call_tool(:interrupt_run, user: @user, run: "long", message: too_long),
+      "The Run is done: it has no live Execution" => call_tool(:interrupt_run, user: @user, run: "done"),
+      "The Run is done: only a queued" => call_tool(:stop_run, user: @user, run: "done"),
+    }
+    bad = [ call_tool(:message_run, user: @user, run: "../stop", message: "Hi"), call_tool(:interrupt_run, user: @user, run: "a/b"),
+            call_tool(:stop_run, user: @user, run: "r 9") ]
+
+    answers.each do |text, answer|
+      assert answer.error?, text
+      assert_match text, answer.text
+    end
+    bad.each { |answer| assert_match "not a Run id", answer.text }
+    assert_requested :post, %r{\A#{DISPATCHER}/}, times: 6
   end
 
   # A headless start sends no interactive field: a Dispatcher older than it
@@ -389,6 +453,11 @@ class McpRunToolsTest < ActiveSupport::TestCase
   def stub_dispatcher_hand_back(id, request, run)
     stub_request(:post, "#{DISPATCHER}/api/v1/runs/#{id}/hand-back").with { |sent| JSON.parse(sent.body) == request }
       .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: run.to_json)
+  end
+
+  def stub_dispatcher_post(id, verb, request, answer)
+    stub_request(:post, "#{DISPATCHER}/api/v1/runs/#{id}/#{verb}").with { |sent| JSON.parse(sent.body) == request }
+      .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: answer.to_json)
   end
 
   def stub_run(id, run, events)

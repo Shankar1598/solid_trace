@@ -2,9 +2,8 @@
 
 module McpTools
   # What list_runs and get_run share: the Organization's Agent Project,
-  # whose run events hold its Runs. Both only read: start_run starts a Run,
-  # hand_back_run hands a taken-over Run back, and no MCP tool messages or
-  # stops one.
+  # whose run events hold its Runs. Both only read: the tools that change a
+  # Run call the Dispatcher.
   module RunTool
     # A Run id, as the Dispatcher makes it and EventStore reads it.
     RUN_ID = /\A[A-Za-z0-9_-]{1,64}\z/
