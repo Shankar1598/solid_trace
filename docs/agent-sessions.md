@@ -94,7 +94,7 @@ To keep this machine at the release of your instance, give `SOLIDTRACE_AUTO_UPDA
    solidtrace capture status
    ```
 
-   It tells you if capture works on this machine. It marks each setup step with ✓ or ✗ (the sign-in, the Claude Code plugin, the captured repositories list and the uploads) and tells you what to do for each ✗. Then it counts the Agent sessions on this machine as "uploaded", "not captured", "failed" or "not checked yet", and shows the failures and the newest Agent sessions. `solidtrace capture status --all` lists each Agent session.
+   It tells you if capture works on this machine. It marks each setup step with ✓ or ✗ (the sign-in, the Claude Code plugin, the captured repositories list and the uploads) and tells you what to do for each ✗. It lists the captured repositories, and on one line the repositories whose task list is on ([Tell the agents to keep the list](#tell-the-agents-to-keep-the-list)). Then it counts the Agent sessions on this machine as "uploaded", "not captured", "failed" or "not checked yet", and shows the failures and the newest Agent sessions. `solidtrace capture status --all` lists each Agent session.
 
 ### What uploads, and when
 

@@ -167,7 +167,9 @@ export default function SettingsAgentSessions({ agent_sessions, notice_text, can
         {!can_manage && <p className="text-xs text-muted-foreground">Only an Admin can change this list.</p>}
       </FormSection>
 
-      {/* A new form when a save changes the props, so that a removed entry is not sent again. */}
+      {/* The form starts again from the props when a save changes the captured entries or the task lists, so that
+          it does not send a removed entry again. The empty string divides the two lists in the key: no entry is
+          empty, so ["a"] with [] and [] with ["a"] give different keys. */}
       {agent_sessions.on && (
         <TaskLists
           key={[...saved, '', ...agent_sessions.task_list_repositories].join('\n')}

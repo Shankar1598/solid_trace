@@ -1,6 +1,7 @@
 package wrapper_test
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -341,6 +342,10 @@ func TestADoneReportWithAnAgentTaskInProgressIsRefusedOneTimeForEachReport(t *te
 		{"needs a person", []string{started,
 			reportStep("--outcome", "needs-a-person", "--summary", "Two fixes", "--question", "Which one?")}, nil,
 			dispatcherapi.StateWaitingOnPerson, nil},
+		{"failed", []string{started, reportStep("--outcome", "failed", "--summary", "No fix")}, nil,
+			dispatcherapi.StateFailed, nil},
+		{"done, then failed", []string{started, report, reportStep("--outcome", "failed", "--summary", "No fix")}, nil,
+			dispatcherapi.StateFailed, nil},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -374,37 +379,45 @@ func TestTheStopHookReadsTheAgentTasksOfItsInput(t *testing.T) {
 	}
 	five := list(task(1, "in_progress"), task(2, "done"), task(3, "in_progress"), task(4, "in_progress"),
 		task(5, "in_progress"))
+	inProgress := func(p string) error { return os.WriteFile(p, []byte(list(task(1, "in_progress"))), 0o600) }
 	cases := []struct {
 		name string
 		file func(path string) error
 		want string
+		// session is the session_id of the input ("" is the session), and
+		// relative makes the transcript_path relative to the hook's cwd.
+		session  string
+		relative bool
 	}{
-		{"no list", func(string) error { return nil }, ""},
-		{"no task in progress", func(p string) error { return os.WriteFile(p, []byte(list(task(1, "done"))), 0o600) }, ""},
-		{"a list that is not JSON", func(p string) error { return os.WriteFile(p, []byte("{not json"), 0o600) }, ""},
+		{"no list", func(string) error { return nil }, "", "", false},
+		{"no task in progress", func(p string) error { return os.WriteFile(p, []byte(list(task(1, "done"))), 0o600) }, "", "", false},
+		{"a list that is not JSON", func(p string) error { return os.WriteFile(p, []byte("{not json"), 0o600) }, "", "", false},
 		{"a list of another version", func(p string) error {
 			return os.WriteFile(p, []byte(strings.Replace(list(task(1, "in_progress")), `"version":1`, `"version":2`, 1)), 0o600)
-		}, ""},
+		}, "", "", false},
 		{"a list over 64 KiB", func(p string) error {
 			return os.WriteFile(p, []byte(list(task(1, "in_progress"))+strings.Repeat(" ", 64<<10)), 0o600)
-		}, ""},
+		}, "", "", false},
 		{"a symbolic link to a list", func(p string) error {
 			target := filepath.Join(filepath.Dir(p), "other.json")
 			if err := os.WriteFile(target, []byte(list(task(1, "in_progress"))), 0o600); err != nil {
 				return err
 			}
 			return os.Symlink(target, p)
-		}, ""},
+		}, "", "", false},
 		{"four tasks in progress", func(p string) error { return os.WriteFile(p, []byte(five), 0o600) },
 			"You reported done, but 4 Agent tasks are in progress in your task list: t1 Step 1; t3 Step 3; t4 Step 4; " +
 				"and 1 more. Run 'solidtrace task done ID' for each task that is finished, and 'solidtrace task drop ID' " +
-				"for each task that is not needed. If work remains, do it and report again."},
+				"for each task that is not needed. If work remains, do it and report again.", "", false},
+		{"a session_id with a path part", inProgress, "", "../x", false},
+		{"a relative transcript_path", inProgress, "", "", true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			dir := t.TempDir()
+			id := cmp.Or(c.session, session)
 			transcript := filepath.Join(dir, "projects", "-repo", session+".jsonl")
-			tasks := filepath.Join(filepath.Dir(transcript), session, "solidtrace", "tasks.json")
+			tasks := filepath.Join(filepath.Dir(transcript), id, "solidtrace", "tasks.json")
 			if err := os.MkdirAll(filepath.Dir(tasks), 0o700); err != nil {
 				t.Fatal(err)
 			}
@@ -415,7 +428,11 @@ func TestTheStopHookReadsTheAgentTasksOfItsInput(t *testing.T) {
 			if err := os.WriteFile(state, []byte(`{"reports":1,"report_done":true}`), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			input, _ := json.Marshal(map[string]any{"session_id": session, "transcript_path": transcript,
+			if c.relative {
+				t.Chdir(dir)
+				transcript, _ = filepath.Rel(dir, transcript)
+			}
+			input, _ := json.Marshal(map[string]any{"session_id": id, "transcript_path": transcript,
 				"hook_event_name": "Stop"})
 			stop := func() string {
 				var stdout, stderr strings.Builder

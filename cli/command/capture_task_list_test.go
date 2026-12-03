@@ -11,21 +11,23 @@ import (
 	"time"
 
 	"github.com/solidtrace/cli/agenttask"
+	"github.com/solidtrace/cli/capture"
 	"github.com/solidtrace/cli/command"
 	"github.com/solidtrace/cli/credentials"
 	"github.com/solidtrace/cli/internal/fake"
 )
 
 // hookOutput runs the plugin's hook as Claude Code does for the event (with
-// the source of a SessionStart), and gives what it printed. inRun sets the
-// agent's socket, as the wrapper does in a Run.
-func (s *agentSession) hookOutput(event, source string, inRun bool) string {
+// the source of a SessionStart), and gives what it printed and whether it
+// started the background capture. inRun sets the agent's socket, as the
+// wrapper does in a Run.
+func (s *agentSession) hookOutput(event, source string, inRun bool) (out string, detached bool) {
 	s.w.t.Helper()
 	input, _ := json.Marshal(map[string]any{"session_id": s.id, "transcript_path": s.file(""), "cwd": s.cwd,
 		"hook_event_name": event, "source": source})
 	env := s.w.env()
 	env.Stdin = bytes.NewReader(input)
-	env.Detach = func([]byte) error { return nil }
+	env.Detach = func([]byte) error { detached = true; return nil }
 	if inRun {
 		env.AgentSocket = filepath.Join(s.w.t.TempDir(), "agent.sock")
 	}
@@ -39,7 +41,7 @@ func (s *agentSession) hookOutput(event, source string, inRun bool) string {
 	if n := len(s.w.agent.AllRequests()); n != requests {
 		s.w.t.Fatalf("the hook sent %d requests; it must send none", n-requests)
 	}
-	return strings.TrimPrefix(s.w.stdout.String(), before)
+	return strings.TrimPrefix(s.w.stdout.String(), before), detached
 }
 
 // keepList makes the machine keep the captured repositories list: a
@@ -78,11 +80,15 @@ func TestSessionStartTellsTheAgentToKeepItsAgentTasksWhereTheTaskListIsOn(t *tes
 			s.keepList()
 
 			for _, source := range []string{"startup", "resume", "clear", "compact"} {
-				if got := instructionContext(t, s.hookOutput("SessionStart", source, false)); got != agenttask.Instruction {
+				out, detached := s.hookOutput("SessionStart", source, false)
+				if got := instructionContext(t, out); got != agenttask.Instruction {
 					t.Errorf("source %s: the context %q", source, got)
 				}
+				if !detached {
+					t.Errorf("source %s: the hook did not start the background capture", source)
+				}
 			}
-			if out := s.hookOutput("Stop", "", false); out != "" {
+			if out, _ := s.hookOutput("Stop", "", false); out != "" {
 				t.Errorf("Stop printed %q", out)
 			}
 		})
@@ -143,8 +149,90 @@ func TestSessionStartGivesNoContextWhereTheTaskListIsNotOn(t *testing.T) {
 				c.change(w)
 			}
 
-			if out := s.hookOutput("SessionStart", "startup", c.inRun); out != "" {
+			if out, _ := s.hookOutput("SessionStart", "startup", c.inRun); out != "" {
 				t.Errorf("the hook printed %q, want nothing", out)
+			}
+		})
+	}
+}
+
+// The hook reads the kept list also when it is too old for a capture: it
+// sends no request, and a capture gets the list again.
+func TestSessionStartGivesTheContextFromAKeptListThatIsOld(t *testing.T) {
+	org := acme
+	org.TaskLists = []string{"bitbucket.org/acme/shop"}
+	w := newWorld(t, org)
+	w.signIn()
+	s := w.session(w.gitRepo("origin=https://bitbucket.org/acme/shop.git"))
+	s.keepList()
+	w.clock.Add(capture.ListLasts + time.Minute)
+
+	out, _ := s.hookOutput("SessionStart", "startup", false)
+	if got := instructionContext(t, out); got != agenttask.Instruction {
+		t.Errorf("the context %q", got)
+	}
+}
+
+// fakeGit puts a git first on PATH that writes a marker file and fails. It
+// gives the path of the marker.
+func fakeGit(t *testing.T) string {
+	t.Helper()
+	bin := t.TempDir()
+	marker := filepath.Join(t.TempDir(), "git-ran")
+	script := "#!/bin/sh\ntouch '" + marker + "'\nexit 1\n"
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return marker
+}
+
+func TestSessionStartRunsGitOnlyWhenTheKeptListHasATaskListEntry(t *testing.T) {
+	for _, c := range []struct {
+		name      string
+		taskLists []string
+		ran       bool
+	}{
+		{"no task-list entry", nil, false},
+		{"a task-list entry", []string{"bitbucket.org/acme/shop"}, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			org := acme
+			org.TaskLists = c.taskLists
+			w := newWorld(t, org)
+			w.signIn()
+			s := w.session(w.gitRepo("origin=https://bitbucket.org/acme/shop.git"))
+			s.keepList()
+			marker := fakeGit(t)
+
+			if out, _ := s.hookOutput("SessionStart", "startup", false); out != "" {
+				t.Errorf("the hook printed %q with a git that fails", out)
+			}
+			if _, err := os.Stat(marker); (err == nil) != c.ran {
+				t.Errorf("git ran: %v, want %v", err == nil, c.ran)
+			}
+		})
+	}
+}
+
+func TestCaptureStatusShowsTheTaskListsOnOneLine(t *testing.T) {
+	for _, c := range []struct {
+		name      string
+		taskLists []string
+		want      string
+	}{
+		{"none", nil, "Task lists: none\n"},
+		{"two", []string{"bitbucket.org/acme/shop", "bitbucket.org/acme-tools/*"},
+			"Task lists: bitbucket.org/acme/shop, bitbucket.org/acme-tools/*\n"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			org := acme
+			org.TaskLists = c.taskLists
+			w := newWorld(t, org)
+			w.signIn()
+
+			if out := w.status(); !strings.Contains(out, c.want) {
+				t.Errorf("status has no %q:\n%s", c.want, out)
 			}
 		})
 	}

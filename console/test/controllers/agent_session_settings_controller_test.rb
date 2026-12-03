@@ -181,6 +181,31 @@ class AgentSessionSettingsControllerTest < ActionDispatch::IntegrationTest
     assert_equal [ "github.com/acme/api" ], agent_project.reload.task_list_repositories
   end
 
+  test "a refused save of the captured repositories shows the saved entries and task lists" do
+    agent_project = turn_on_as_admin
+    sign_in_as(@admin)
+    save_task_lists([ "github.com/acme/shop" ])
+
+    save_list([ "github.com/acme/api" ])
+
+    assert inertia_errors["confirmed"].present?
+    page = JSON.parse(response.body)["props"]["agent_sessions"]
+    assert_equal [ "github.com/acme/shop" ], page["captured_repositories"]
+    assert_equal [ "github.com/acme/shop" ], page["task_list_repositories"]
+    assert_equal [ "github.com/acme/shop" ], agent_project.reload.task_list_repositories
+  end
+
+  test "a save of the task lists checks its entries against the saved captured repositories" do
+    agent_project = turn_on_as_admin
+    stale = Project.find(agent_project.id)
+    AgentSessionsSettings.save(project: agent_project, user: @admin, entries: [ "github.com/acme/api" ], confirmed: true)
+
+    result = AgentSessionsSettings.save_task_lists(project: stale, entries: [ "github.com/acme/shop" ])
+
+    assert_not result.done?
+    assert_equal [], agent_project.reload.task_list_repositories
+  end
+
   test "a save of the task lists before the turn-on is refused" do
     sign_in_as(@admin)
 
