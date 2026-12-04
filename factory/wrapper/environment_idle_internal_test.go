@@ -2,6 +2,7 @@ package wrapper
 
 import (
 	"encoding/binary"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -18,11 +19,16 @@ var testLimits = environmentLimits{idle: time.Hour, total: 12 * time.Hour, warni
 // ticks runs the rule from start over the scans, one each minute, and
 // gives the step of each scan.
 func ticks(start time.Time, scans ...presence) []environmentStep {
+	return ticksWith(testLimits, start, scans...)
+}
+
+// ticksWith is ticks with the limits l.
+func ticksWith(l environmentLimits, start time.Time, scans ...presence) []environmentStep {
 	c := environmentClock{start: start, idleSince: start}
 	var steps []environmentStep
 	for i, p := range scans {
 		var step environmentStep
-		c, step = c.next(p, start.Add(time.Duration(i+1)*time.Minute), testLimits)
+		c, step = c.next(p, start.Add(time.Duration(i+1)*time.Minute), l)
 		steps = append(steps, step)
 	}
 	return steps
@@ -63,6 +69,58 @@ func TestADevEnvironmentWithNoOneOnItsMachineWarnsThenEndsAtItsIdleLimit(t *test
 		case step != environmentStep{}:
 			t.Errorf("minute %d: %+v, want nothing", minute, step)
 		}
+	}
+}
+
+// An idle limit or a total limit of the warning time (10 minutes) or
+// less has one warning, at the first scan with no one on the machine:
+// while a person is attached, or no idle time counts, no warning goes.
+func TestAShortLimitWarnsOnceWhenNoOneIsOnTheMachine(t *testing.T) {
+	start := time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)
+	for _, limit := range []time.Duration{5 * time.Minute, 10 * time.Minute} {
+		t.Run(span(limit), func(t *testing.T) {
+			l := environmentLimits{idle: limit, total: 12 * time.Hour, warning: 10 * time.Minute}
+			scans := append(repeat(attached, 30), repeat(suspended, 30)...)
+			scans = append(scans, repeat(nobody, int(limit/time.Minute))...)
+			steps := ticksWith(l, start, scans...)
+			for i, step := range steps {
+				minute := i + 1
+				switch {
+				case minute == 61:
+					want := fmt.Sprintf("This dev environment ends in %s: no one was attached or logged in for 1m "+
+						"(the idle limit is %s).", span(limit-time.Minute), span(limit))
+					if !strings.HasPrefix(step.warning, want) || step.end != "" {
+						t.Errorf("minute 61: %+v, want the warning %q", step, want)
+					}
+				case minute == 60+int(limit/time.Minute):
+					if !strings.HasPrefix(step.end, "the dev environment was idle for "+span(limit)) {
+						t.Errorf("minute %d: %+v, want the idle end", minute, step)
+					}
+				case step != environmentStep{}:
+					t.Errorf("minute %d: %+v, want nothing", minute, step)
+				}
+			}
+
+			l = environmentLimits{idle: time.Hour, total: limit, warning: 10 * time.Minute}
+			steps = ticksWith(l, start, repeat(attached, int(limit/time.Minute))...)
+			for i, step := range steps {
+				minute := i + 1
+				switch {
+				case minute == 1:
+					want := fmt.Sprintf("This dev environment ends in %s, at its total limit of %s.",
+						span(limit-time.Minute), span(limit))
+					if !strings.HasPrefix(step.warning, want) {
+						t.Errorf("minute 1: %+v, want the warning %q", step, want)
+					}
+				case minute == int(limit/time.Minute):
+					if step.end != "the total limit of "+span(limit)+" passed" {
+						t.Errorf("minute %d: %+v, want the total end", minute, step)
+					}
+				case step != environmentStep{}:
+					t.Errorf("minute %d: %+v, want nothing", minute, step)
+				}
+			}
+		})
 	}
 }
 

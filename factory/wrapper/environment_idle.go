@@ -72,16 +72,24 @@ func (c environmentClock) next(p presence, now time.Time, l environmentLimits) (
 	const after = " At the end, the work that you did not commit is saved, and the database state is lost."
 	var step environmentStep
 	switch {
-	case !c.warnedTotal && total >= l.total-l.warning:
+	case !c.warnedTotal && warnAt(total, l.total, l.warning):
 		c.warnedTotal = true
 		step.warning = fmt.Sprintf("This dev environment ends in %s, at its total limit of %s.", span(l.total-total),
 			span(l.total)) + after
-	case !c.warnedIdle && idle >= l.idle-l.warning:
+	case !c.warnedIdle && warnAt(idle, l.idle, l.warning):
 		c.warnedIdle = true
 		step.warning = fmt.Sprintf("This dev environment ends in %s: no one was attached or logged in for %s (the idle "+
 			"limit is %s). Attach to keep it.", span(l.idle-idle), span(idle), span(l.idle)) + after
 	}
 	return c, step
+}
+
+// warnAt tells if the time passed (of the limit) is in the warning time
+// before the limit's end. A limit of the warning time or less has its
+// warning as soon as some time passed: a person on the machine (passed
+// 0) gets no warning.
+func warnAt(passed, limit, warning time.Duration) bool {
+	return passed > 0 && passed >= limit-min(warning, limit)
 }
 
 // span is d to the second, with no zero minutes or seconds at the end:
