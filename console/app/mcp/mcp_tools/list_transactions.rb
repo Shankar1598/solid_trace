@@ -11,7 +11,9 @@ module McpTools
     }.freeze
     ENVIRONMENT = { type: "string", description: "The environment to read, such as production. Every one when left out." }.freeze
     DEFAULT_LIMIT = 50
-    # EventStore gives at most 1000 Transaction names.
+    # EventStore answers at most 1000 Transaction names (maxTransactionNames
+    # in event_store/storage/spans_performance.go), and does not say that it
+    # cut them. So 1000 names can be more.
     MOST = 1000
     COLUMNS = %i[name label sampled throughput_per_minute p50_us p95_us p99_us error_rate time_consumed_us previous change].freeze
 
@@ -20,7 +22,8 @@ module McpTools
       the most time consuming first, over a range, at most limit rows, and links to its Performance page.
       transactions is a table: columns, each with its name, and rows, one for each Transaction name, with a cell for
       each column in that order. A column with no value in any row is left out.
-      total is the count of Transaction names in the range, and more is true when the limit left some out.
+      total is the count of Transaction names in the range, at most #{MOST}: #{MOST} means #{MOST} or more.
+      more is true when the limit left some out, and when total is #{MOST}.
       The columns are name, label, sampled, how many requests were stored; throughput_per_minute, an estimate that counts each
       sampled request as 1 / its sample rate; p50_us, p95_us and p99_us of the sampled durations in microseconds;
       error_rate, the weighted share of requests whose status was sent and isn't ok;
@@ -47,8 +50,8 @@ module McpTools
 
       transactions = answer[:transactions]
       limit = arguments[:limit] || DEFAULT_LIMIT
-      answer = answer.merge(transactions: Table.of(transactions.first(limit), COLUMNS), total: transactions.size,
-        more: transactions.size > limit)
+      answer = answer.merge(transactions: Table.of(transactions.first(limit), COLUMNS, whole: %i[name]),
+        total: transactions.size, more: transactions.size > limit || transactions.size >= MOST)
       json(answer, link: links.performance(project, range: performance_range, environment: view.environment))
     end
 

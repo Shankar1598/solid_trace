@@ -36,9 +36,10 @@ class McpRunToolsTest < ActiveSupport::TestCase
     assert_not got.error?
     assert_requested asked
     first, second = got.rows("runs")
-    assert_equal %w[id state reason project title trigger actor pr_url pr_outcome executions last_event_at link summary question],
-      got.json.dig("runs", "columns").pluck("name"), "repository, folder, base branch, active and closed are for get_run"
-    assert_equal [ "r1", "waiting_on_person", "needs a person", "checkout" ], first.values_at("id", "state", "reason", "project")
+    assert_equal %w[id state reason active project title trigger actor pr_url pr_outcome executions last_event_at link summary question],
+      got.json.dig("runs", "columns").pluck("name"), "repository, folder, base branch and closed are for get_run"
+    assert_equal [ "r1", "waiting_on_person", "needs a person", true, "checkout" ], first.values_at("id", "state", "reason", "active", "project")
+    assert_equal false, second["active"]
     assert_equal [ "https://bitbucket.org/acme/shop/pull-requests/9", "merged" ], second.values_at("pr_url", "pr_outcome")
     assert_equal [ "Fix the cart total", "cli", "Ana", 1 ], first.values_at("title", "trigger", "actor", "executions")
     assert_equal [ "Two price rules fit.", "Which rule wins?" ], first.values_at("summary", "question")

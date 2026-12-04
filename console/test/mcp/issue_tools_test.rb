@@ -36,7 +36,7 @@ class McpIssueToolsTest < ActiveSupport::TestCase
       answer.rows("issues").map { |issue| issue.values_at("project", "title", "status") }
     assert_equal({ "project" => "shop", "number" => @issue.number, "title" => "NoMethodError in checkout",
                    "culprit" => "CheckoutController#create", "status" => "unresolved", "events_count" => 0,
-                   "last_seen_at" => "2026-10-03T09:00:00Z", "assignee" => "Ann" },
+                   "first_seen_at" => @issue.created_at.iso8601, "last_seen_at" => "2026-10-03T09:00:00Z", "assignee" => "Ann" },
       answer.rows("issues").last)
     assert_nil answer.rows("issues").first["assignee"]
     assert_equal "http://console.test/acme/issues?range=all", answer.link
@@ -50,7 +50,8 @@ class McpIssueToolsTest < ActiveSupport::TestCase
     answer = call_tool(:list_issues, user: @user, project: "shop", status: "unresolved", query: "NoMethod", sort: "first_seen")
 
     assert_not answer.error?
-    assert_equal [ newer.number, @issue.number ], answer.rows("issues").pluck("number")
+    assert_equal [ [ newer.number, newer.first_seen_at.iso8601 ], [ @issue.number, @issue.created_at.iso8601 ] ],
+      answer.rows("issues").map { |issue| issue.values_at("number", "first_seen_at") }, "the rows show the time that they are sorted by"
     assert_equal "http://console.test/acme/issues?project_id=#{@shop.id}&query=NoMethod&range=all&sort=first_seen&status=unresolved", answer.link
   end
 
@@ -69,7 +70,7 @@ class McpIssueToolsTest < ActiveSupport::TestCase
 
     answer = call_tool(:list_issues, user: @user)
 
-    assert_equal %w[project number title culprit status events_count last_seen_at], answer.json.dig("issues", "columns").pluck("name")
+    assert_equal %w[project number title culprit status events_count first_seen_at last_seen_at], answer.json.dig("issues", "columns").pluck("name")
     assert_equal "#{"x" * McpTools::Table::CELL_CHARS}…", answer.rows("issues").first["title"]
   end
 

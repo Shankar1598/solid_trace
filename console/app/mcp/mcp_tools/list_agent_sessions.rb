@@ -19,7 +19,7 @@ module McpTools
       each Agent session with activity in the range, latest activity first unless sort and direction say otherwise,
       as the Agent sessions page lists them, at most limit rows. agent_sessions is a table: columns, each with its name,
       and rows, one for each Agent session, with a cell for each column in that order. The columns are the id, the title (the last /rename, else the title that Claude Code gave,
-      else the start of the first person message; "" for none), first and last times, the person (an engineer's own
+      else the start of the first person message; "" in a row with no title, and no title column when no Agent session in the list has a title), first and last times, the person (an engineer's own
       Agent session) or the Run (id and Project), harness, repository, folder, parent_session_id, model, effort
       (of the reply of that model, as high), input, output, cache_read and cache_write tokens, cost_usd (an estimate at list prices), person_messages, turns,
       tool_calls, subagents, flags (such as cut or partial), current_step, task_list and link (its Agent session page). A column with no value
@@ -69,7 +69,7 @@ module McpTools
       require_event_store!(view)
 
       sessions = rows.map { |row| row.merge("link" => links.agent_session(organization, row["id"])) }
-      json({ agent_sessions: Table.of(sessions, COLUMNS), totals: view.totals, more: view.more, cost_label: AgentSessionsView::COST_LABEL,
+      json({ agent_sessions: Table.of(sessions, COLUMNS, whole: %w[id]), totals: view.totals, more: view.more, cost_label: AgentSessionsView::COST_LABEL,
              range: TransactionsView.range_h(range), filters: view.filters, order: view.order, repositories: view.repositories },
         link: links.agent_sessions(organization, range: range, filters: view.filters, order: view.order))
     end

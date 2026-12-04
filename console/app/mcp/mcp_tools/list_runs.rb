@@ -10,14 +10,14 @@ module McpTools
     DEFAULT_LIMIT = 25
     MOST = 500
     # The columns of a Run's row. get_run gives the others: repository,
-    # folder, base branch, active and closed.
-    COLUMNS = %w[id state reason project title trigger actor pr_url pr_outcome executions last_event_at link summary question].freeze
+    # folder, base branch and closed.
+    COLUMNS = %w[id state reason active project title trigger actor pr_url pr_outcome executions last_event_at link summary question].freeze
 
     description <<~TEXT.squish
       Lists an Organization's Runs, the factory's units of work, from their run events in the Agent Project:
       each Run with a run event in the range, as its last event shows it, Active Runs first, then the latest.
       runs is a table: columns, each with its name, and rows, one for each Run, with a cell for each column in that order.
-      The columns are the Run's id, state and its reason, Project, title, trigger, actor (the name of who started it),
+      The columns are the Run's id, state and its reason, active (true for an Active Run), Project, title, trigger, actor (the name of who started it),
       pr_url, pr_outcome (merged or declined, empty while open), executions (the count of Executions),
       last_event_at and link (its Run page). A column with no value in any row is left out.
       A Run that waits on a person because its agent asked a question also has that report's summary and question,
@@ -44,7 +44,7 @@ module McpTools
         run.merge("actor" => run.dig("actor", "name"), "pr_url" => run.dig("pr", "url"), "pr_outcome" => run.dig("pr", "outcome"),
           "last_event_at" => run["time"] && Time.iso8601(run["time"]).utc.iso8601(3), "link" => links.run(organization, run["id"]))
       end
-      json({ runs: Table.of(runs, COLUMNS), more: answer["more"] || false, reports_missing: answer["reports_missing"] }.compact,
+      json({ runs: Table.of(runs, COLUMNS, whole: %w[id]), more: answer["more"] || false, reports_missing: answer["reports_missing"] }.compact,
         link: links.runs(organization, range: runs_range, project: factory_project&.slug, state: arguments[:state]))
     end
 

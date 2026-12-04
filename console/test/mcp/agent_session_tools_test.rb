@@ -168,6 +168,16 @@ class McpAgentSessionToolsTest < ActiveSupport::TestCase
     assert_equal [ 0, 0 ], [ run["subagents"], own["subagents"] ], "a number stays, also when it is 0"
   end
 
+  test "list_agent_sessions has no title column when no Agent session in the list has a title" do
+    stub_list(from: "2026-09-26T12:00:00.000Z", to: "2026-10-03T12:00:00.000Z", cart_title: "")
+
+    got = call_tool(:list_agent_sessions, user: @member)
+
+    assert_not_includes got.json.dig("agent_sessions", "columns").pluck("name"), "title"
+    assert_equal [ RUN, CART ], got.rows("agent_sessions").pluck("id")
+    assert_match(/no title column when no Agent session in the list has a title/, McpTools::ListAgentSessions.description)
+  end
+
   test "list_agent_sessions says so when EventStore cannot answer" do
     stub_request(:post, "#{EventStore.base_url}/api/#{@agent.id}/agent-sessions").to_return(status: 500, body: "boom")
 
@@ -356,9 +366,9 @@ class McpAgentSessionToolsTest < ActiveSupport::TestCase
 
   private
 
-  def row(id, user_id:, cost:, run_id: "", project: "", folder: "", effort: "high")
+  def row(id, user_id:, cost:, run_id: "", project: "", folder: "", effort: "high", title: id == CART ? "Cart page" : "")
     {
-      title: id == CART ? "Cart page" : "",
+      title: title,
       id: id, first: "2026-10-02T11:00:00Z", last: "2026-10-02T11:00:06Z", user_id: user_id, harness: "claude-code",
       repository: "github.com/acme/shop", folder: folder, run_id: run_id, project: project, parent_session_id: "",
       model: "claude-opus-5-5", effort: effort, input_tokens: 10, output_tokens: 50, cache_read_tokens: 1000, cache_write_tokens: 100,
@@ -366,12 +376,12 @@ class McpAgentSessionToolsTest < ActiveSupport::TestCase
     }.merge(id == CART ? { current_step: STEP } : {})
   end
 
-  def stub_list(from:, to:, more: false, **filters)
+  def stub_list(from:, to:, more: false, cart_title: "Cart page", **filters)
     stub_request(:post, "#{EventStore.base_url}/api/#{@agent.id}/agent-sessions")
       .with(body: hash_including({ from: from, to: to }.merge(filters).stringify_keys))
       .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: {
         agent_sessions: [ row(RUN, user_id: @admin.id, cost: nil, run_id: "run_42", project: "shop", effort: ""),
-                          row(CART, user_id: @member.id, cost: 0.00174).merge(task_list: TASK_LIST, task_list_version: 3) ],
+                          row(CART, user_id: @member.id, cost: 0.00174, title: cart_title).merge(task_list: TASK_LIST, task_list_version: 3) ],
         totals: { agent_sessions: 2, input_tokens: 20, output_tokens: 100, cache_read_tokens: 2000, cache_write_tokens: 200,
                   cost_usd: 0.00174, no_cost: 1 },
         more: more, repositories: [ "github.com/acme/shop" ],

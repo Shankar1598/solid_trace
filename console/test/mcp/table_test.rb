@@ -51,5 +51,21 @@ class McpTableTest < ActiveSupport::TestCase
     table = McpTools::Table.of([ { "title" => "x" * 600, "task_list" => task_list } ], %w[title task_list])
 
     assert_equal [ [ "#{"x" * 500}…", task_list ] ], table[:rows]
+    assert_equal McpTools::Table.cell_of("x" * 600), table[:rows][0][0], "of cuts a text as compact does"
+  end
+
+  test "of does not cut the text of a column in whole, such as an id that a get tool takes" do
+    name = "GET /#{"a" * 600}"
+
+    table = McpTools::Table.of([ { name: name, label: name } ], %i[name label], whole: %i[name])
+
+    assert_equal [ [ name, "#{name[0, 500]}…" ] ], table[:rows]
+  end
+
+  test "of reads a record's string and symbol keys with string or symbol keys" do
+    records = [ { "id" => "a" }, { id: "b" } ]
+
+    assert_equal [ [ "a" ], [ "b" ] ], McpTools::Table.of(records, %i[id])[:rows]
+    assert_equal [ [ "a" ], [ "b" ] ], McpTools::Table.of(records, %w[id])[:rows]
   end
 end

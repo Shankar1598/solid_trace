@@ -41,6 +41,39 @@ class McpPerformanceToolsTest < ActiveSupport::TestCase
     assert call_tool(:list_transactions, user: @user, project: "api", limit: 1001).error?
   end
 
+  test "list_transactions gives 50 rows when limit is left out, and more is false when the limit leaves none out" do
+    stub_transactions(@api, from: "2026-10-01T12:00:00.000Z", to: "2026-10-02T12:00:00.000Z", transactions: named(60))
+
+    got = call_tool(:list_transactions, user: @user, project: "api")
+
+    assert_equal [ 50, 60, true ], [ got.rows("transactions").size, *got.json.values_at("total", "more") ]
+
+    stub_transactions(@api, from: "2026-10-01T12:00:00.000Z", to: "2026-10-02T12:00:00.000Z", transactions: named(2))
+
+    got = call_tool(:list_transactions, user: @user, project: "api", limit: 2)
+
+    assert_equal [ 2, 2, false ], [ got.rows("transactions").size, *got.json.values_at("total", "more") ]
+  end
+
+  test "list_transactions says more when EventStore gave its most names, as it does not say that it cut them" do
+    stub_transactions(@api, from: "2026-10-01T12:00:00.000Z", to: "2026-10-02T12:00:00.000Z", transactions: named(1000))
+
+    got = call_tool(:list_transactions, user: @user, project: "api", limit: 1000)
+
+    assert_equal [ 1000, 1000, true ], [ got.rows("transactions").size, *got.json.values_at("total", "more") ]
+    assert_match(/1000 means 1000 or more/, McpTools::ListTransactions.description)
+  end
+
+  test "list_transactions keeps a long name whole, as get_transaction takes it" do
+    name = "GET /#{"a" * 600}"
+    stub_transactions(@api, from: "2026-10-01T12:00:00.000Z", to: "2026-10-02T12:00:00.000Z", transactions: [ { name: name, sampled: 1 } ])
+
+    got = call_tool(:list_transactions, user: @user, project: "api")
+
+    assert_equal name, got.rows("transactions").first["name"]
+    assert_equal "#{name[0, McpTools::Table::CELL_CHARS]}…", got.rows("transactions").first["label"]
+  end
+
   test "list_transactions reads one environment over a range" do
     asked = stub_transactions(@api, from: "2026-09-25T12:00:00.000Z", to: "2026-10-02T12:00:00.000Z", environment: "production")
 
@@ -70,5 +103,12 @@ class McpPerformanceToolsTest < ActiveSupport::TestCase
     got = call_tool(:get_transaction, user: @user, project: "api", name: "OrdersController#show")
     assert got.error?
     assert_match "EventStore", got.text
+  end
+
+  private
+
+  # count Transaction names as EventStore answers them.
+  def named(count)
+    Array.new(count) { |index| { name: "Job#{index}", sampled: 1 } }
   end
 end

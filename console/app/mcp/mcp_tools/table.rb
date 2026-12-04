@@ -1,10 +1,9 @@
 # frozen_string_literal: true
 
 module McpTools
-  # A table EventStore answered, as a tool answers it: a header of its
-  # columns, at most MAX_ROWS of its rows, and how many more there are. A
-  # long cell is cut, as a Log's line cuts its message, so grouping by
-  # message stays a small answer.
+  # A table answer, {columns:, rows:}: from a table that EventStore answered
+  # (compact), or from a list tool's records (of). A long text in a cell is
+  # cut, as a Log's line cuts its message, so the answer stays small.
   module Table
     MAX_ROWS = 100
     CELL_CHARS = LogLine::MESSAGE_CHARS
@@ -32,30 +31,45 @@ module McpTools
 
     # A list tool's records as a table, {columns: [{name:}], rows:}, with
     # each key sent once: a column for each of keys, in that order, but
-    # those that have no value (nil, "", [] or {}) in any row. A long text is
-    # cut, as cell_of cuts it. An array or an object stays whole: each tool
-    # that gives one keeps its texts short.
-    def self.of(records, keys)
-      keys = keys.reject { |key| records.all? { |record| empty?(record[key]) } }
+    # those that have no value (nil, "", [] or {}) in any row. A key reads a
+    # record with string or symbol keys. A long text is cut, but not in a
+    # column of whole, such as an id that a get tool takes. An array or an
+    # object stays whole: each tool that gives one keeps its texts short.
+    def self.of(records, keys, whole: [])
+      keys = keys.reject { |key| records.all? { |record| empty?(value_of(record, key)) } }
+      whole = whole.map(&:to_s)
       { columns: keys.map { |key| { name: key.to_s } },
-        rows: records.map { |record| keys.map { |key| record[key].is_a?(String) ? LogLine.cut(record[key], CELL_CHARS) : record[key] } } }
+        rows: records.map do |record|
+          keys.map do |key|
+            value = value_of(record, key)
+            value.is_a?(String) && whole.exclude?(key.to_s) ? cut(value) : value
+          end
+        end }
     end
-
-    def self.empty?(value)
-      value.nil? || (value.respond_to?(:empty?) && value.empty?)
-    end
-    private_class_method :empty?
 
     # A string past CELL_CHARS cut with "…", and an array or an object past
     # it as its JSON, cut the same way.
     def self.cell_of(cell)
       case cell
-      when String then LogLine.cut(cell, CELL_CHARS)
+      when String then cut(cell)
       when Array, Hash
         json = JSON.generate(cell)
-        json.length > CELL_CHARS ? LogLine.cut(json, CELL_CHARS) : cell
+        json.length > CELL_CHARS ? cut(json) : cell
       else cell
       end
     end
+
+    def self.cut(text)
+      LogLine.cut(text, CELL_CHARS)
+    end
+
+    def self.value_of(record, key)
+      record.fetch(key.to_s) { record[key.to_sym] }
+    end
+
+    def self.empty?(value)
+      value.nil? || (value.respond_to?(:empty?) && value.empty?)
+    end
+    private_class_method :cut, :value_of, :empty?
   end
 end

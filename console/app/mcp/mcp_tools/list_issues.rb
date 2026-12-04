@@ -7,12 +7,12 @@ module McpTools
     include IssueTool
 
     # The columns of an Issue's row. get_issue gives the others.
-    COLUMNS = %i[project number title culprit status events_count last_seen_at assignee].freeze
+    COLUMNS = %i[project number title culprit status events_count first_seen_at last_seen_at assignee].freeze
 
     description "Lists the Organization's Issues, #{IssueList::PER_PAGE} a page, the most recently seen first, as its Issues page does. " \
                 "issues is a table: columns, each with its name, and rows, one for each Issue, with a cell for each column in that order. " \
                 "The columns are its Project and number, which get_issue takes, its title, culprit, status, events_count, " \
-                "last_seen_at and assignee (a name). A column with no value in any row is left out. " \
+                "first_seen_at, last_seen_at and assignee (a name). A column with no value in any row is left out. " \
                 "total_count is the count of Issues on all pages, and total_pages the count of pages. " \
                 "Narrow the list by project, status and text in the title."
     read_only!
@@ -36,7 +36,7 @@ module McpTools
 
       json({
         organization: organization.slug,
-        issues: Table.of(list.issues.map { |issue| issue_json(issue).merge(assignee: issue.assignee&.user&.name) }, COLUMNS),
+        issues: Table.of(list.issues.map { |issue| issue_json(issue).merge(assignee: issue.assignee&.user&.name) }, COLUMNS, whole: %i[project]),
         page: list.page,
         total_pages: list.total_pages,
         total_count: list.total_count,
