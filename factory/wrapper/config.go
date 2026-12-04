@@ -302,7 +302,7 @@ func (c config) secrets() string { return filepath.Join(c.dir, "secrets") }
 // and of the background work that it started. Root owns it; the run user
 // can read it.
 func (c config) environmentSetupLog() string { return filepath.Join(c.dir, "environment-setup.log") }
-func (c config) socket() string  { return filepath.Join(c.dir, "agent.sock") }
+func (c config) socket() string              { return filepath.Join(c.dir, "agent.sock") }
 
 // runState is the file that the wrapper and the Stop hook share, and
 // harnessSettings the harness's --settings file, which installs the hook.

@@ -321,7 +321,7 @@ func (r *Runner) renewIdentities(next time.Time) {
 // are empty, until a test puts a person there.
 func (r *Runner) MachineRoot() string { return filepath.Join(r.dir, "machine") }
 
-// Wrapper isthe wrapper program.
+// Wrapper is the wrapper program.
 func (r *Runner) Wrapper() string { return filepath.Join(r.bin, wrapperName) }
 
 // NoDocker gives the next Executions' wrappers no docker program, as on a

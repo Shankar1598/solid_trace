@@ -144,10 +144,10 @@ func (d *Dispatcher) readFactoryFile(ctx context.Context, f forge.Forge, reposit
 //	idle = "1h"
 //	total = "12h"
 type factoryFileTOML struct {
-	MachineKind  *string    `toml:"machine_kind"`
-	Setup        *string    `toml:"setup"`
-	AllowedHosts []string   `toml:"allowed_hosts"`
-	SaveExclude  []string   `toml:"save_exclude"`
+	MachineKind  *string  `toml:"machine_kind"`
+	Setup        *string  `toml:"setup"`
+	AllowedHosts []string `toml:"allowed_hosts"`
+	SaveExclude  []string `toml:"save_exclude"`
 	Limits       struct {
 		Idle  *string `toml:"idle"`
 		Total *string `toml:"total"`
