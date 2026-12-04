@@ -113,11 +113,12 @@ Make the server VM (Debian 12, 2 vCPU and 4 GB or more) and put the rules of the
    install -d -o 10001 -g 10001 -m 755 /etc/squid/factory
    install -d -m 755 /etc/solid-trace-factory
    cp factory/reference/squid/allowlist.txt /etc/solid-trace-factory/default-allowlist.txt
+   install -m 755 factory/reference/environment-vm /etc/solid-trace-factory/environment-vm
    cp factory/reference/squid/allowlist.txt /etc/squid/factory/allowlist.txt
    chown 10001:10001 /etc/squid/factory/allowlist.txt
    ```
 
-   `default-allowlist.txt` is the default allowlist of the reference configuration. Edit it for your team. The Dispatcher writes `/etc/squid/factory/allowlist.txt` as this list, plus the hosts of SolidTrace, plus the extra hosts of each repository that a Project names. It changes the file when a Project or a factory file changes.
+   `default-allowlist.txt` is the default allowlist of the reference configuration. Edit it for your team. The Dispatcher writes `/etc/squid/factory/allowlist.txt` as this list, plus the hosts of SolidTrace, plus the extra hosts of each repository that a Project names. It changes the file when a Project or a factory file changes. `environment-vm` makes and deletes the VMs of the dev environments (the section "Environment pools"). The Dispatcher's container mounts it, also when you have no environment kind.
 3. Copy [`squid/squid.conf`](../factory/reference/squid/squid.conf) to `/etc/squid/squid.conf`. Set `agent_net` to the subnet of the agent VMs. Set the `solidtrace_*` lines to the host and port of the ingest URL (`4443` with HTTPS, `4000` without), or delete them when the ingest uses port 80 or 443. The wrappers upload through Squid, and Squid refuses a request to a port that is not set here.
 4. Make Squid reload when the allowlist changes: copy the two files of [`systemd/`](../factory/reference/systemd) to `/etc/systemd/system/`, then run `systemctl enable --now squid-allowlist.path`. Restart Squid.
 
@@ -280,10 +281,10 @@ A dev environment is a person's shell on a new VM of a dev pool, with no agent. 
 1. **The kind.** Add an environment kind to `DISPATCHER_MACHINE_KINDS` as `name=memory:environment:max`, such as `dev-us-east1=30000:environment:15`. The memory is what the task reserves (all of the VM). The Dispatcher refuses a start when the kind has `max` dev environments that are not ended. Only dev environments go to an environment kind, and a task Run never does.
 2. **The node pool.** Make the Nomad node pool of the kind's name, as in step 2 (`nomad node pool apply`). Nomad registers a job only in a node pool that exists, and the pool has no node until the first dev environment.
 3. **The two commands.** Set `DISPATCHER_ENVIRONMENT_CREATE` and `DISPATCHER_ENVIRONMENT_DELETE`. The Dispatcher runs each with `sh -c`, in its container, after it replaces `{vm}` with the VM's name and `{kind}` with the kind's name. The VM's name is `env-<run id>`: lowercase letters, digits and `-`, at most 63 characters. With an environment kind and no command, the Dispatcher does not start.
-   - The Dispatcher runs the create when the dev environment is queued, and the delete when the environment ended and its Execution ended (after the wrapper saved the work): at a stop, at the idle or the total limit, after a lost machine, and after a failed start.
+   - The Dispatcher runs the create when the dev environment is queued. It runs the delete when the environment ended and its Execution ended, after the wrapper saved the work. These ends are a stop, the idle or the total limit, a lost machine, and a failed start.
    - **Exit 0 is done.** A create of a VM that exists and a delete of a VM that does not exist must exit 0. Any other exit is a failure: the Run keeps its output, and the Dispatcher runs the command again each minute until it exits 0. The first failure of each command writes a warning Log (file `dispatcher`, the attributes `factory.run` and `factory.vm`). A command runs at most 10 minutes.
    - The Dispatcher also runs, after a restart, each create and delete that did not run.
-4. **The VM.** The VM's Nomad node name must be the VM's name (Nomad's default is the host name, which is the instance's name on Google Cloud), in the node pool of the kind. The Dispatcher places the environment's Execution only on that node. Until it joins, the Run is "waiting for a VM", with the warning Log after 10 minutes. The VM's Nomad client needs an introduction token, as an agent VM does (step 9).
+4. **The VM.** The VM's Nomad node name must be the VM's name, in the node pool of the kind. Nomad's default node name is the host name, which is the instance's name on Google Cloud. The Dispatcher places the environment's Execution only on that node. Until it joins, the Run is "waiting for a VM", with the warning Log after 10 minutes. The VM's Nomad client needs an introduction token, as an agent VM does (step 9).
 
 On Google Cloud, use one regional managed instance group (MIG) for each environment kind, with the kind's name:
 
@@ -293,7 +294,7 @@ On Google Cloud, use one regional managed instance group (MIG) for each environm
 - **Its own subnet and firewall rules**, as for the agent VMs (the section "The network"), with the inbound ssh that the people's attach needs.
 - The server VM's service account needs `roles/compute.instanceAdmin.v1` on the groups (it has it already for the Autoscaler).
 
-The reference script [`environment-vm`](../factory/reference/environment-vm) makes and deletes the instance `{vm}` in the group of the kind. It calls the Compute Engine API with `curl` and the server VM's token from the metadata server: the Dispatcher's image has `curl`, and it has no `gcloud`. It waits for Google's operation, and exits 0 when the group already has the instance (create) or does not have it (delete). Copy it to `/etc/solid-trace-factory/environment-vm`, mount it in the Dispatcher's container, and set:
+The reference script [`environment-vm`](../factory/reference/environment-vm) makes and deletes the instance `{vm}` in the group of the kind. It calls the Compute Engine API with `curl` and the server VM's token from the metadata server. The Dispatcher's image has `curl`, and it has no `gcloud`. It waits for Google's operation. A create exits 0 when the group already has the instance, and a delete exits 0 when the group does not have it. A lookup that fails is a failure, not an absent instance. Step 2 of the install copies it to `/etc/solid-trace-factory/environment-vm`, and the reference `docker-compose.yml` mounts it in the Dispatcher's container. Set:
 
 ```sh
 DISPATCHER_ENVIRONMENT_CREATE=/etc/solid-trace-factory/environment-vm create {vm} {kind}

@@ -10,12 +10,13 @@
 # (the group's size changes with each). FACTORY_ENVIRONMENT_POOLS, in dispatcher.env, gives the
 # region of each kind, such as "dev-us-east1=us-east1 dev-us-west1=us-west1".
 #
-# It calls the Compute Engine API with curl and the token of the server VM's service account
-# from the metadata server: the Dispatcher's image has curl, and it has no gcloud. The service
-# account needs roles/compute.instanceAdmin.v1 on the groups.
+# It calls the Compute Engine API with curl. The token is the token of the server VM's service
+# account, from the metadata server. The Dispatcher's image has curl, and it has no gcloud. The
+# service account needs roles/compute.instanceAdmin.v1 on the groups.
 #
-# Exit 0 is done: a create of a VM that the group has and a delete of a VM that the group does
-# not have exit 0 too. Each waits for Google's operation, at most about 2 minutes.
+# Exit 0 is done. A create of a VM that the group has exits 0 too. A delete of a VM that the
+# group does not have exits 0 too. A lookup that Google does not answer is a failure. Each
+# command waits for Google's operation, at most about 2 minutes.
 set -eu
 
 op="${1:?create or delete}"
@@ -41,10 +42,15 @@ post() {
 }
 
 # The URL of the group's instance {vm} ("" when the group does not have it). The URL is there
-# also while Google makes the instance.
+# also while Google makes the instance. Only a URL of the instance {vm} counts: the script does
+# not trust the server's filter. A list that fails is a failure, not an absent VM.
 instance() {
-  post "$group/listManagedInstances?filter=name%3D%22$vm%22" '' |
-    sed -n 's/.*"instance" *: *"\([^"]*\)".*/\1/p' | head -n 1
+  if ! answer="$(post "$group/listManagedInstances?filter=name%3D%22$vm%22" '')"; then
+    echo "environment-vm: could not list the instances of the group $kind: $answer" >&2
+    return 1
+  fi
+  printf '%s\n' "$answer" | sed -n 's/.*"instance" *: *"\([^"]*\)".*/\1/p' |
+    grep -x ".*/instances/$vm" | head -n 1
 }
 
 # finish OPERATION: waits until Google's operation is done, and fails with its error.
@@ -67,7 +73,9 @@ finish() {
 
 case "$op" in
 create)
-  [ -z "$(instance)" ] || exit 0
+  # An assignment, so that set -e stops at a failed lookup.
+  url="$(instance)"
+  [ -z "$url" ] || exit 0
   finish "$(post "$group/createInstances" "{\"instances\": [{\"name\": \"$vm\"}]}")"
   ;;
 delete)
