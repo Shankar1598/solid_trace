@@ -51,7 +51,7 @@ func personTokenPurpose(organizationID, personID string) string {
 // ASCII with no space. The text never holds the token.
 func checkPersonForgeToken(token string) string {
 	if token == "" || len(token) > maxToken {
-		return "a Bitbucket token is necessary (at most 8 KiB)"
+		return "a Bitbucket token is necessary (" + atMostMaxToken + ")"
 	}
 	for i := 0; i < len(token); i++ {
 		if token[i] < '!' || token[i] > '~' {

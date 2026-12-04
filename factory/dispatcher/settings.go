@@ -3,6 +3,7 @@ package dispatcher
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"net/http"
 	"regexp"
@@ -363,8 +364,12 @@ func (d *Dispatcher) listConnections(w http.ResponseWriter, r *http.Request, p p
 	writeJSON(w, http.StatusOK, dispatcherapi.Connections{Connections: connections})
 }
 
-// maxToken is the longest token that a connection keeps.
+// maxToken is the longest token or secret that the Dispatcher takes: a
+// connection's token, a value of a Linear install, and a person's own
+// forge token. atMostMaxToken says it in an error text.
 const maxToken = 8 << 10
+
+var atMostMaxToken = fmt.Sprintf("at most %d KiB", maxToken>>10)
 
 // saveConnection makes the Organization's connection with the request's
 // {name}, or replaces its token.
@@ -390,7 +395,7 @@ func (d *Dispatcher) saveConnection(w http.ResponseWriter, r *http.Request, p pe
 			strings.Join(d.connectionKinds(), " or ")+", not "+quote(save.Kind))
 		return
 	case save.Token == "" || len(save.Token) > maxToken:
-		writeProblem(w, http.StatusBadRequest, "a connection needs its token (at most 8 KiB)")
+		writeProblem(w, http.StatusBadRequest, "a connection needs its token ("+atMostMaxToken+")")
 		return
 	}
 	made, err := d.store.saveConnection(p.organization.id, name, save.Kind, save.Token, p, d.now().UTC())
