@@ -1,18 +1,22 @@
 #!/bin/sh
 # The commands that make and delete the VM of a dev environment on the local factory stack
 # (README.md, "Dev environments on the local stack"). The Dispatcher runs them in its
-# container (DISPATCHER_ENVIRONMENT_CREATE and DISPATCHER_ENVIRONMENT_DELETE), with the
-# Docker CLI and the host's Docker socket, which only the local stack gives it:
+# container (DISPATCHER_ENVIRONMENT_CREATE and DISPATCHER_ENVIRONMENT_DELETE). It runs them
+# with the Docker CLI and the host's Docker socket. Only the local stack gives it these:
 #
 #   environment-vm create VM KIND   start an agent machine as the VM: the container
 #                                   <project>-VM, a Nomad client with the node name VM in the
 #                                   node pool KIND, behind its own firewall container
 #   environment-vm delete VM        remove the VM's containers
 #
-# The VM is the agent machine of compose.yml, made in the same way: the same two images, the
-# same firewall rules, the same Nomad introduction token, but one pair of containers for each
-# dev environment. Exit 0 is done: a create of a VM that runs and a delete of a VM that is
-# not there exit 0 too.
+# The VM is the agent machine of compose.yml, made in the same way. It has the same two
+# images, the same firewall rules and the same Nomad introduction token. But each dev
+# environment has its own pair of containers.
+#
+# Exit 0 is done. A create of a VM that is complete exits 0 too. A complete VM has its two
+# containers running, and its machine has the introduction token, which the create writes
+# last. A create after a create that stopped before that removes what it made, and makes
+# the VM again. A delete of a VM that is not there exits 0 too.
 set -eu
 
 docker=/opt/docker/bin/docker
@@ -27,11 +31,14 @@ label="factory-local.environment-of=$project"
 case "$op" in
 create)
   kind="${3:?the machine kind}"
-  if [ "$($docker inspect -f '{{.State.Running}}' "$machine" 2>/dev/null)" = true ]; then
+  if [ "$($docker inspect -f '{{.State.Running}}' "$firewall" 2>/dev/null)" = true ] &&
+    [ "$($docker inspect -f '{{.State.Running}}' "$machine" 2>/dev/null)" = true ] &&
+    $docker exec "$machine" test -s /var/lib/nomad/client/intro_token.jwt; then
     exit 0
   fi
-  # What an earlier create that failed left.
+  # What an earlier create that stopped half-way left.
   $docker rm -f "$machine" "$firewall" >/dev/null 2>&1
+  # The settings of the agent-firewall service of compose.yml: change both together.
   $docker run --detach --name "$firewall" --label "$label" --hostname "$vm" --network "${project}_factory" \
     --cap-add NET_ADMIN --env DISPATCHER_PORT=7600 --memory 32m factory-local/agent-firewall:dev >/dev/null
   for _ in $(seq 1 30); do
@@ -40,7 +47,7 @@ create)
   done
   [ "$($docker inspect -f '{{.State.Health.Status}}' "$firewall")" = healthy ] ||
     { echo "environment-vm: the firewall of $vm is not ready in 30 seconds" >&2; exit 1; }
-  # As compose.yml starts the agent machine.
+  # The settings of the agent-machine service of compose.yml: change both together.
   $docker run --detach --name "$machine" --label "$label" --network "container:$firewall" \
     --cap-add SYS_ADMIN --security-opt apparmor=unconfined --cgroupns private \
     --volume "${project}_nomad-bin:/opt/nomad/bin:ro" --memory 1536m --cpus 2 --pids-limit 2048 \
