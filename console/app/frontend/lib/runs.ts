@@ -55,9 +55,12 @@ export interface RunRow {
   closed: boolean
 }
 
+/** The kinds of a Run (RunKind in Ruby): a task Run, or a dev environment. */
+export const RUN_KINDS = { task: 'task', environment: 'environment' } as const
+
 /** True for a dev environment: a person's shell on a new VM, with no agent, report or PR. */
 export function isEnvironment(run: Pick<RunRow, 'run_kind'>): boolean {
-  return run.run_kind === 'environment'
+  return run.run_kind === RUN_KINDS.environment
 }
 
 /** One step of a dev environment's start, with its seconds from the step before (null for the first). */

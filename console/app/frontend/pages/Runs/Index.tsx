@@ -13,6 +13,7 @@ import { rangeOfAnswer, type AnsweredRange } from '@/lib/performance'
 import {
   actorText,
   isEnvironment,
+  RUN_KINDS,
   runsSearch,
   stateText,
   stateTone,
@@ -191,7 +192,7 @@ function RunsTable({ rows, more, projectNames, path }: { rows: RunRow[]; more: b
                   </Link>
                   <div className="font-mono text-xs text-muted-foreground">{row.id}</div>
                   {isEnvironment(row) && (
-                    <div className="mt-1 flex flex-wrap items-center gap-1.5" data-run-kind="environment">
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5" data-run-kind={RUN_KINDS.environment}>
                       <Badge variant="info">Dev environment</Badge>
                       {row.machine_kind && <span className="font-mono text-xs text-muted-foreground">{row.machine_kind}</span>}
                     </div>

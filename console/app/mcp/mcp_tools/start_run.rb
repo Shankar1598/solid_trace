@@ -5,8 +5,6 @@ module McpTools
   # makes it: the Dispatcher's start, called as the user with Console's
   # factory token, so the Run is the user's.
   class StartRun < Base
-    KINDS = %w[task environment].freeze
-
     description <<~TEXT.squish
       Starts a Run. kind task (the default): an agent of the factory works on prompt with the Project's Factory
       settings. kind environment: a dev environment, the shell of the owner of the token on a new VM of the
@@ -25,7 +23,7 @@ module McpTools
     writes!(open_world: true)
     needs_factory!
     takes_project
-    argument :kind, { type: "string", enum: KINDS, description: "task (the default): an agent works on prompt. " \
+    argument :kind, { type: "string", enum: RunKind::ALL, description: "task (the default): an agent works on prompt. " \
                                                                 "environment: a dev environment, your shell on a new VM." }
     argument :prompt, { type: "string", description: "The task of a task Run, at most 64 KiB. The agent gets it in its first message. " \
                                                      "A dev environment takes none." }
@@ -37,12 +35,12 @@ module McpTools
     argument :interactive, { type: "boolean", description: "Start a task Run in a terminal that you attach to. Default false." }
 
     def run
-      kind = arguments[:kind].presence || "task"
+      kind = arguments[:kind].presence || RunKind::TASK
       body = { project: project.slug, prompt: arguments[:prompt].to_s.presence, branch: arguments[:branch].to_s.presence,
                machine_kind: arguments[:machine_kind].to_s.strip.presence }.compact
       # Each only when it is not the default: a Dispatcher older than the
       # field refuses a body with a field that it does not know.
-      body[:kind] = kind unless kind == "task"
+      body[:kind] = kind unless kind == RunKind::TASK
       body[:interactive] = true if arguments[:interactive] == true
       run = Dispatcher.new(user: user, organization: organization).request(:post, "/api/v1/runs", body: body)
       json(run, link: links.run(organization, run["id"]))

@@ -47,7 +47,7 @@ class RunDetail
   # a dev environment also has its machine_kind and vm.
   def run
     fields = @summary.except("seq", "time", "kind", "run_kind")
-    fields.merge("kind" => @summary["run_kind"].presence || "task", "base_branch" => latest("run.base_branch"),
+    fields.merge("kind" => RunKind.of(@summary), "base_branch" => latest("run.base_branch"),
       "last_event_at" => time(@summary["time"]))
   end
 

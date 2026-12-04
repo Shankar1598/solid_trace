@@ -51,7 +51,6 @@ class RunView
     events.filter_map { |log| log.dig("attributes", "agent.session_id").presence }.uniq
   end
 
-  ENVIRONMENT = "environment"
   # The step that ends when the shell of a dev environment is ready
   # (dispatcherapi.StepReady).
   SHELL_READY = "shell ready"
@@ -65,7 +64,7 @@ class RunView
   # then the wrapper's start_step events (cloned, setup returned, shell
   # ready). run is a Run as EventStore gives it (run_kind, state, closed).
   def self.environment(run, events)
-    return nil unless run["run_kind"] == ENVIRONMENT
+    return nil unless RunKind.of(run) == RunKind::ENVIRONMENT
 
     steps = {}
     live = nil
