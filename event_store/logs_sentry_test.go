@@ -13,35 +13,18 @@ import (
 	"github.com/solidtrace/event_store/storage"
 )
 
-// The fixtures below are envelopes as current Sentry SDKs send them: the
-// framing of each SDK's envelope serialiser, and each SDK's log records.
-//   - sentry-ruby 7.1: Transport#serialize_envelope joins the headers and
-//     items with "\n", with no item length; LogEvent#to_h and
-//     Scope#apply_to_telemetry make the record.
-//   - sentry-javascript 11.4: serializeEnvelope, also with no item length;
-//     createLogEnvelope and _INTERNAL_captureLog make the item and records.
-//   - sentry-python 2.71 and sentry-go 0.49: each item carries its length and
-//     ends in "\n". sentry-go marshals a record's timestamp as RFC 3339.
-
-// sentryItem frames one envelope item without a length, as sentry-ruby and
-// sentry-javascript do.
 func sentryItem(header, payload string) string {
 	return "\n" + header + "\n" + payload
 }
 
-// sentryItemWithLength frames one envelope item with its length, as
-// sentry-python and sentry-go do.
 func sentryItemWithLength(header, payload string) string {
 	return "\n" + strings.TrimSuffix(header, "}") + fmt.Sprintf(`,"length":%d}`, len(payload)) + "\n" + payload
 }
 
-// logItemHeader is a log item's header for n records.
 func logItemHeader(n int) string {
 	return fmt.Sprintf(`{"type":"log","item_count":%d,"content_type":"application/vnd.sentry.items.log+json"}`, n)
 }
 
-// postEnvelope sends an envelope to Project 123 as a Sentry SDK does, and
-// expects 200.
 func postEnvelope(t *testing.T, env *TestEnv, envelope string) {
 	t.Helper()
 	req, _ := http.NewRequest("POST", "/api/123/envelope", bytes.NewBufferString(envelope))
@@ -57,8 +40,6 @@ func postEnvelope(t *testing.T, env *TestEnv, envelope string) {
 	}
 }
 
-// listedWithoutIDs returns a Project's latest Logs, newest first, with their
-// ids checked and cleared.
 func listedWithoutIDs(t *testing.T, env *TestEnv) []listedLog {
 	t.Helper()
 	logs := latestLogs(t, env, 123, 100)
@@ -75,7 +56,6 @@ func TestASentryEnvelopeWithOnlyALogItemHasItsLogsStored(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
 
-	// Two Sentry.logger calls in sentry-ruby 7.1, flushed together.
 	records := []string{
 		`{"level":"info","timestamp":1790942340.25,"trace_id":"5b8efff798038103d269b633813fc60c","span_id":"b0e6f15b45c36b12","body":"User ada has logged in!","attributes":{` +
 			`"sentry.message.template":{"value":"User %s has logged in!","type":"string"},` +
@@ -137,7 +117,6 @@ func TestAnEventAndALogItemInOneEnvelopeAreBothStored(t *testing.T) {
 	defer env.Cleanup()
 
 	eventPayload := `{"event_id":"9b7d475493954601ab7f3b599b2578cb","message":"Envelope Test","environment":"production"}`
-	// A record as sentry-go 0.49 marshals it.
 	record := `{"timestamp":"2026-10-02T11:59:00.25Z","trace_id":"5b8efff798038103d269b633813fc60c","level":"error",` +
 		`"severity_number":17,"body":"charge failed","attributes":{` +
 		`"sentry.environment":{"value":"production","type":"string"},` +
@@ -178,8 +157,6 @@ func TestTypedSentryAttributesAreListedAsPlainValues(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
 
-	// A record as sentry-javascript 11.4 sends it, with user attributes of
-	// every type, some named like JSON aliases.
 	record := `{"timestamp":1790942340.25,"level":"warn","body":"Cart total over limit",` +
 		`"trace_id":"5b8efff798038103d269b633813fc60c","severity_number":13,"attributes":{` +
 		`"duration":{"value":12,"type":"integer","unit":"millisecond"},` +

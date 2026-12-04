@@ -100,7 +100,6 @@ func (s Store) Save(c Credentials) error {
 	if err != nil {
 		return err
 	}
-	// CreateTemp makes the file with mode 0600, whatever the umask.
 	tmp, err := os.CreateTemp(s.Dir, ".credentials-*.json")
 	if err != nil {
 		return err
@@ -155,8 +154,6 @@ func (s Store) Lock(ctx context.Context) (func(), error) {
 	}
 }
 
-// makeDir makes the directory with mode 0700. A directory that exists
-// keeps its mode: the file's own mode protects the tokens.
 func (s Store) makeDir() error {
 	if s.Dir == "" {
 		return errors.New("no config directory")

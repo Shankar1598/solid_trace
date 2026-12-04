@@ -1,22 +1,18 @@
-// The Query's tokens as the editor colours them and completions read them.
-// It follows EventStore's scanner (logquery/parser/lex.go) closely enough to
-// colour a Query, but never judges one: validate does that. Tokens never span
-// lines, so the editor can read one line at a time, carrying LexState.
 import { KEYWORDS, STAGE_WORDS, TIMESPAN_UNITS, WORD_OPERATORS } from './language'
 
 export type TokenKind =
-  | 'stage' // where, summarize, sort, … as a stage's first word
-  | 'keyword' // by, asc, desc, nulls first
-  | 'operator' // ==, contains, !in, and, …
-  | 'function' // a name before (
-  | 'name' // ['bracketed name'], and logs as a Query's source
-  | 'field' // any other name
+  | 'stage'
+  | 'keyword'
+  | 'operator'
+  | 'function'
+  | 'name'
+  | 'field'
   | 'string'
   | 'number'
-  | 'timespan' // 5m, 100ms
-  | 'literal' // true, false, datetime(…)
-  | 'parameter' // $name, a Dashboard filter
-  | 'comment' // // to the end of the line
+  | 'timespan'
+  | 'literal'
+  | 'parameter'
+  | 'comment'
   | 'pipe'
   | 'punctuation'
   | 'invalid'
@@ -28,11 +24,8 @@ export interface Token {
   text: string
 }
 
-/** What the lexer carries from one token to the next, and across lines. */
 export interface LexState {
-  /** The next word opens a stage: at the start, and after each |. */
   stageStart: boolean
-  /** The last word read, for nulls first and last. */
   lastWord: string
 }
 
@@ -42,14 +35,9 @@ export function startState(): LexState {
 
 const SYMBOLS = ['==', '!=', '=~', '!~', '<=', '>=', '<', '>', '=', '+', '-', '*', '/', '%']
 const PUNCTUATION = new Set([',', '(', ')', '[', ']', '.'])
-// $ goes in a name but doesn't start one: it starts a Dashboard filter.
 const IDENT_START = /[\p{L}_]/u
 const IDENT_PART = /[\p{L}\p{N}_$]/u
 
-/**
- * Reads the token at `pos` in `line`: its kind (null for spaces) and where it
- * ends, always past `pos`. Updates `state`.
- */
 export function readToken(line: string, pos: number, state: LexState): { kind: TokenKind | null; end: number } {
   const c = line[pos]
   if (/\s/.test(c)) {
@@ -80,7 +68,6 @@ export function readToken(line: string, pos: number, state: LexState): { kind: T
     return word('parameter', identEnd(line, pos + 1))
   }
   if (IDENT_START.test(c)) return identifier(line, pos, state)
-  // !contains, !in, !startswith_cs: one operator.
   if (c === '!' && IDENT_START.test(line[pos + 1] ?? '')) {
     const end = identEnd(line, pos + 1)
     if (WORD_OPERATORS.has(line.slice(pos + 1, end))) return word('operator', end)
@@ -91,7 +78,6 @@ export function readToken(line: string, pos: number, state: LexState): { kind: T
   return word('invalid', pos + Math.max(1, String.fromCodePoint(line.codePointAt(pos)!).length))
 }
 
-/** The tokens of a whole Query, spaces left out, with offsets into `text`. */
 export function tokenize(text: string): Token[] {
   const tokens: Token[] = []
   const state = startState()
@@ -108,10 +94,6 @@ export function tokenize(text: string): Token[] {
   return tokens
 }
 
-/**
- * The Dashboard filters a Query names, as $name: their names without the $,
- * in order of first use, each once.
- */
 export function parametersOf(text: string): string[] {
   const names = new Set<string>()
   for (const token of tokenize(text)) {
@@ -130,13 +112,11 @@ function identifier(line: string, pos: number, state: LexState): { kind: TokenKi
   state.lastWord = name
 
   if (opensStage && STAGE_WORDS.has(name)) return { kind: 'stage', end }
-  // logs as the Query's source, like ['my-api'].
   if (opensStage && name === 'logs') return { kind: 'name', end }
   if (name === 'datetime' && after.startsWith('(')) {
     const close = line.indexOf(')', end)
     return { kind: 'literal', end: close < 0 ? line.length : close + 1 }
   }
-  // in ("a", "b") is an operator before a list, not a call.
   if (WORD_OPERATORS.has(name)) return { kind: 'operator', end }
   if (after.startsWith('(')) return { kind: 'function', end }
   if (name === 'true' || name === 'false') return { kind: 'literal', end }
@@ -150,7 +130,6 @@ function identEnd(line: string, pos: number): number {
   return end
 }
 
-/** Past the closing quote of the string opening at `pos`, or the end of the line. */
 function quoted(line: string, pos: number): number {
   const quote = line[pos]
   for (let i = pos + 1; i < line.length; i++) {
@@ -160,7 +139,6 @@ function quoted(line: string, pos: number): number {
   return line.length
 }
 
-/** A number, or a timespan when a unit follows it: 5m, 1.5h, 100ms. */
 function number(line: string, pos: number): [TokenKind, number] {
   let end = pos
   const digits = () => { while (end < line.length && /[0-9]/.test(line[end])) end++ }

@@ -1,26 +1,12 @@
 # frozen_string_literal: true
 
-# Un-minifies the stack frames of the frontend's errors before Console sends
-# them to its Sentry (BrowserErrorsController, docs/traces.md). The production
-# build writes a source map next to each bundle (vite.config.mts), so Console
-# needs no upload step: a frame in /vite/assets/<bundle>.js gets the file, line,
-# column and enclosing function of Console's own source.
-#
-# This also keeps an error one Issue across releases: EventStore groups by the
-# culprit, the top in-app frame's function, file and line, and a bundle's name
-# and its minified names change with each build.
 module BrowserSourceMaps
-  # The decoded maps kept, as each is read in full once: one bundle's map is
-  # about 20 MB.
   KEPT = 2
-  # Puma's threads share the maps kept.
   LOCK = Mutex.new
 
   Position = Data.define(:source, :line, :column, :function, :context_line)
 
   class << self
-    # The envelope with each event's frames un-minified, or as it is when it
-    # has none to change or can't be read: a report is never lost.
     def rewrite_envelope(body, public_dir: Rails.public_path, output_dir: ViteRuby.config.public_output_dir)
       Envelope.new(body).rewrite { |event| rewrite_event(event, public_dir, output_dir) }
     rescue StandardError => e
@@ -28,14 +14,12 @@ module BrowserSourceMaps
       body
     end
 
-    # Forgets the maps kept, as a test with other maps needs.
     def reset
       LOCK.synchronize { @maps = nil }
     end
 
     private
 
-    # The event with its frames un-minified, or nil when none changed.
     def rewrite_event(event, public_dir, output_dir)
       frames = Array(event["exception"].is_a?(Hash) ? event["exception"]["values"] : nil)
         .flat_map { |value| Array(value.is_a?(Hash) ? value.dig("stacktrace", "frames") : nil) }
@@ -59,8 +43,6 @@ module BrowserSourceMaps
       true
     end
 
-    # The map of a bundle URL of the production build, or nil for any other
-    # URL, such as Vite's dev server's.
     def map_for(url, public_dir, output_dir)
       path = URI.parse(url.to_s).path.to_s
       return unless path.match?(%r{\A/#{Regexp.escape(output_dir)}/assets/[\w.-]+\.js\z})
@@ -89,9 +71,6 @@ module BrowserSourceMaps
       @body = body.b
     end
 
-    # The envelope with each event item's payload as the block returns it,
-    # or the item as it was when the block returns nil. The envelope itself
-    # when no item changed.
     def rewrite
       io = StringIO.new(@body)
       out = +"".b
@@ -119,8 +98,6 @@ module BrowserSourceMaps
     end
   end
 
-  # One version 3 source map. Its mappings are decoded once, to the state at
-  # the start of each generated line, so a lookup decodes only its own line.
   class SourceMap
     BASE64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
       .each_char.with_index.to_h { |char, i| [ char.ord, i ] }.freeze
@@ -159,15 +136,11 @@ module BrowserSourceMaps
 
     private
 
-    # Sources as paths from Console's root, as "app/frontend/..." or
-    # "node_modules/...".
     def local_path(source, source_root, root, dir)
       full = File.expand_path(source_root.present? ? File.join(source_root, source) : source, dir)
       full.start_with?("#{root}/") ? full.delete_prefix("#{root}/") : source
     end
 
-    # For each generated line: where its segments start in the mappings, and
-    # the source, line, column and name the segments before it left.
     def index_lines
       starts = [ [ 0, 0, 0, 0, 0 ] ]
       state = [ 0, 0, 0, 0 ]
@@ -195,8 +168,6 @@ module BrowserSourceMaps
       starts
     end
 
-    # The source, line and column of the last segment of the line that starts
-    # at or before column, from the line's start state.
     def segment_at(start, column)
       offset, source, source_line, source_column, = start
       found = nil
@@ -237,25 +208,16 @@ module BrowserSourceMaps
     end
   end
 
-  # The name of the function around a position in source code, found by
-  # walking back to each unclosed "{" and reading the declaration that ends
-  # just before it: function Name(...), const Name = (...) =>, const Name =
-  # param =>, or a method name(...). An anonymous callback, such as
-  # useEffect(() => {, gives the function around it. nil when none is found,
-  # as at a module's top level.
   module EnclosingFunction
     NAME = /[A-Za-z_$][\w$]*/
-    # Each ends at the "(" of its parameters.
     WITH_PARAMETERS = [
       /\bfunction\s*\*?\s*(#{NAME})\s*(?:<[^()]*>)?\s*\(/,
       /\b(?:const|let|var)\s+(#{NAME})\s*(?::[^=]*)?=\s*(?:async\s*)?(?:function\s*\*?\s*(?:#{NAME})?\s*)?(?:<[^()]*>)?\(/,
       /(?:\A|[\s;,{}])(?:async\s+)?(?!(?:if|for|while|switch|catch|return|function|await|typeof)\b)(#{NAME})\s*\(/
     ].freeze
     ONE_PARAMETER = /\b(?:const|let|var)\s+(#{NAME})\s*=\s*(?:async\s+)?#{NAME}\s*\z/
-    # What may come between a declaration's ")" and its "{": a return type.
     TAIL = /\A\s*(?::[^;]*)?\z/
 
-    # line and column from 0.
     def self.name(content, line, column)
       lines = content.lines
       return unless lines[line]
@@ -279,10 +241,6 @@ module BrowserSourceMaps
       nil
     end
 
-    # The name whose declaration's parameter list starts at the "(" at index
-    # i, for a position inside the parameters, such as a destructured prop.
-    # Only function and const declarations: a method's form, name(, is also a
-    # call's, such as useEffect(.
     def self.parameters_of(text, i)
       line_start = text.rindex("\n", i - 1) || -1
       head = text[(line_start + 1)..i]
@@ -293,8 +251,6 @@ module BrowserSourceMaps
       nil
     end
 
-    # The name declared just before the "{" at index i, in the text from the
-    # line before.
     def self.declared_before(text, i)
       line_start = text.rindex("\n", i - 1) || -1
       previous_start = line_start.positive? ? (text.rindex("\n", line_start - 1) || -1) : line_start
@@ -312,7 +268,6 @@ module BrowserSourceMaps
       nil
     end
 
-    # The index of the ")" that closes the "(" at open, or nil.
     def self.closing(text, open)
       depth = 0
       (open...text.length).each do |i|

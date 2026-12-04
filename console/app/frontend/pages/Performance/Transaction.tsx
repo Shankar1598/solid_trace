@@ -28,17 +28,8 @@ import { cn } from '@/lib/utils'
 import type { SharedProps } from '@/types'
 import { PerformanceFilters } from './components/PerformanceFilters'
 
-// Releases the chart draws in a colour of their own; more share the last.
 const COLORED_RELEASES = 8
 
-/**
- * One Transaction over the range and environment in the URL: its p50 and
- * p95 by release, where its time goes by Span op and by group, the groups a
- * request repeats, and its slowest traces, each linking to the trace page.
- * Its numbers lead in a strip, and each part is a panel as on the
- * Overview. Console's TransactionView builds it, as it does for
- * get_transaction.
- */
 export default function PerformanceTransaction({ transaction }: { transaction: Transaction }) {
   const org = usePage<SharedProps>().props.current_org?.slug ?? ''
   const { project, summary } = transaction
@@ -184,7 +175,6 @@ export default function PerformanceTransaction({ transaction }: { transaction: T
   )
 }
 
-/** The Transaction's numbers over the range, each in full in its title. */
 function SummaryStrip({ summary }: { summary: TransactionNumbers }) {
   const stats: { label: string; text: string; exact: string; bad?: boolean }[] = [
     { label: 'Sampled', text: valueText(summary.sampled), exact: valueText(summary.sampled) },
@@ -206,12 +196,10 @@ function SummaryStrip({ summary }: { summary: TransactionNumbers }) {
   )
 }
 
-/** A number cell, the number in full in its title. */
 function Num({ exact, children }: { exact: string; children: ReactNode }) {
   return <TableCell className="text-right font-mono tabular-nums whitespace-nowrap" title={exact}>{children}</TableCell>
 }
 
-/** Self times as bars of their share. */
 function SelfTimes({ label, rows }: {
   label: string
   rows: (SelfTime & { key: string; name: string; detail?: string; title?: string })[]
@@ -247,7 +235,6 @@ function SelfTimes({ label, rows }: {
   )
 }
 
-/** p95 over time, a line per release. */
 function ReleaseChart({ releases }: { releases: ReleaseDurations[] }) {
   if (releases.length === 0) return null
   const keys = releases.map((r, i) => ({ key: `r${i}`, name: r.release || '(none)', color: `var(--chart-${Math.min(i, COLORED_RELEASES - 1) + 1})` }))

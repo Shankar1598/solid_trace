@@ -3,12 +3,6 @@
 require "test_helper"
 require "webmock/minitest"
 
-# list_runs and get_run: the Runs of an Organization and one Run, read from
-# the run events in its Agent Project, as the Runs page and the Run page
-# show them. EventStore's answers are stubbed in the shape of its POST
-# /api/:project_id/runs and GET /api/:project_id/runs/:run_id. start_run
-# starts a Run through the Dispatcher, whose answers are stubbed in the
-# shape of cli/dispatcherapi.
 class McpRunToolsTest < ActiveSupport::TestCase
   include McpTestHelper
 
@@ -403,8 +397,6 @@ class McpRunToolsTest < ActiveSupport::TestCase
     end
   end
 
-  # A headless start sends no interactive field: a Dispatcher older than it
-  # refuses a body with a field that it does not know.
   test "start_run starts a Run as the user, headless or interactive, and links to its Run page" do
     InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
     queued = { "id" => "r9", "state" => "queued", "reason" => "", "project" => "checkout", "prompt" => "Fix the cart" }
@@ -453,8 +445,6 @@ class McpRunToolsTest < ActiveSupport::TestCase
       "executions" => executions, "active" => active, "closed" => closed }
   end
 
-  # A run event as EventStore answers it: a Log with flat Attributes,
-  # with the base branch on each event and the file that ingest gives it.
   def event(seq, time, kind, extra = {})
     attributes = { "run.id" => "r1", "run.seq" => seq, "event.id" => "r1-#{seq}", "event.kind" => kind, "run.state" => "running",
                    "run.reason" => "", "factory.project" => "checkout", "repository" => "bitbucket.org/acme/shop", "folder" => "web",
@@ -472,7 +462,6 @@ class McpRunToolsTest < ActiveSupport::TestCase
       .to_return(status: 200, body: { runs: runs, more: more, reports_missing: reports_missing }.compact.to_json, headers: { "Content-Type" => "application/json" })
   end
 
-  # The Dispatcher's start, as cli/dispatcherapi's StartRun and Run give it.
   def stub_dispatcher_start(request, run)
     stub_request(:post, "#{DISPATCHER}/api/v1/runs").with { |sent| JSON.parse(sent.body) == request }
       .to_return(status: 201, headers: { "Content-Type" => "application/json" }, body: run.to_json)

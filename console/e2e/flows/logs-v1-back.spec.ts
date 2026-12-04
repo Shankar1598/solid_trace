@@ -3,9 +3,6 @@ import { PROJECT } from '../support/data'
 import { addFilter, builderRow, expectEditorText, last24h, logCount, openLogs, pickQuickRange, runBy, settled, timeRange } from '../support/logs'
 import { watchErrors } from '../support/screens'
 
-// Each run is a history entry: Back returns to the run before, its Query and
-// its range, and runs it again.
-
 test('Back returns to the previous run, its Query and its range', async ({ page }) => {
   const errors = watchErrors(page)
   await openLogs(page, last24h())
@@ -18,13 +15,11 @@ test('Back returns to the previous run, its Query and its range', async ({ page 
   const errorLogs = await logCount(page)
   const filtered = page.url()
 
-  // A range picked runs too.
   await pickQuickRange(page, '6 hrs')
   await settled(page)
   await expect(page).toHaveURL(/range=6h/)
   await expect(errorChip).toBeVisible()
 
-  // Back: the 24 h range again, with the filter.
   await page.goBack()
   await settled(page)
   expect(page.url()).toBe(filtered)
@@ -32,13 +27,11 @@ test('Back returns to the previous run, its Query and its range', async ({ page 
   await expect(errorChip).toBeVisible()
   expect(await logCount(page)).toBe(errorLogs)
 
-  // Back again: no filter.
   await page.goBack()
   await settled(page)
   await expect(where.getByRole('button', { name: /^Remove/ })).toHaveCount(0)
   expect(await logCount(page)).toBe(all)
 
-  // Forward: the filter again.
   await page.goForward()
   await settled(page)
   await expect(errorChip).toBeVisible()

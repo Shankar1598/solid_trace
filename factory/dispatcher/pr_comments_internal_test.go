@@ -12,10 +12,7 @@ func reviewer(name string) forge.Account {
 	return forge.Account{ID: "557058:" + name, UUID: "{" + name + "}", Name: name, Kind: forge.AccountPerson}
 }
 
-// A review larger than a message: the message keeps the limit, and the
-// comments that do not fit are not in it (the next trigger gives them).
 func TestAMessageOfALargeReviewKeepsTheLimitAndSaysWhatDidNotFit(t *testing.T) {
-	// 30 KiB each: the trigger and one comment fit in 64 KiB.
 	big := strings.Repeat("x", 30<<10)
 	comments := []forge.Comment{{ID: 1, Author: reviewer("Asha"), Text: "/agent " + big}}
 	for id := 2; id <= 6; id++ {
@@ -38,8 +35,6 @@ func TestAMessageOfALargeReviewKeepsTheLimitAndSaysWhatDidNotFit(t *testing.T) {
 	}
 }
 
-// A reply in a thread whose first comment is resolved is resolved; a
-// reply whose parent is not in the list keeps its own thread.
 func TestTheThreadOfAReplyIsItsFirstComment(t *testing.T) {
 	comments := []forge.Comment{
 		{ID: 1, Author: reviewer("Ravi"), Text: "Rename", File: "a.go", Line: 3, Resolved: true},

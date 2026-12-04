@@ -7,15 +7,6 @@ import { shortSession, type FixtureSession } from '../support/agentTranscripts'
 import { ADMIN, ORG } from '../support/data'
 import { watchErrors } from '../support/screens'
 
-// The Evidence file popup on the Agent session page and the Review record
-// page, the PR body on the Review record page, the row of a run with no
-// data, and the Details of a finding with long paths. The flow uploads, as
-// the capture and `solidtrace evidence add` do, an Agent session with a
-// screenshot and a video and a Review record file whose pr_body links the
-// screenshot, and a second Agent session with a record of plugin 0.24: no
-// pr_body, a run that a findings block that could not be read made, and a
-// finding whose events name long paths.
-
 const RUN = Date.now().toString(36)
 const ENTRY = 'flows.example/flowteam/*'
 const REPOSITORY = `flows.example/flowteam/record-ux-${RUN}`
@@ -77,13 +68,11 @@ async function ingest(session: FixtureSession, path: string, query: Record<strin
 
 const fileQuery = (path: string, offset = '0') => ({ path, version: '1', offset, harness: 'claude-code', repository: REPOSITORY })
 
-/** Uploads the session's transcript, as the capture does. */
 async function uploadTranscript(session: FixtureSession) {
   const [transcript, lines] = Object.entries(session.files)[0]
   await ingest(session, 'files', fileQuery(transcript), Buffer.from(lines))
 }
 
-/** Uploads the record as the file that solidtrace review final writes in the session's folder. */
 async function uploadRecord(session: FixtureSession, record: string) {
   const name = `round-1-${createHash('sha256').update(JSON.parse(record).pr).digest('hex').slice(0, 12)}.json`
   const path = `${session.id}/solidtrace/review-records/${name}`
@@ -119,7 +108,6 @@ test('an Evidence file opens in a popup, and the Review record page shows the PR
 
   await uploadTranscript(withBody)
   await uploadTranscript(oldStyle)
-  // The strip is in upload order, so the video comes first.
   const video = await ingest(withBody, 'evidence', { caption: 'Checkout, with the coupon field and the total that it changes' }, webm)
   const image = await ingest(withBody, 'evidence', { caption: 'Cart page' }, png)
   const body = [
@@ -147,7 +135,6 @@ test('an Evidence file opens in a popup, and the Review record page shows the PR
   }))
   writeFileSync(test.info().outputPath('uploads.json'), JSON.stringify({ withBody: withBody.id, oldStyle: oldStyle.id, image, video }, null, 2))
 
-  // The Agent session page: a plain click opens the popup, and the URL stays.
   const sessionPath = `/${ORG}/agent_sessions/${withBody.id}`
   const files = page.getByRole('region', { name: 'Evidence files' })
   await expect(async () => {
@@ -184,7 +171,6 @@ test('an Evidence file opens in a popup, and the Review record page shows the PR
   await expect(dialog).toHaveCount(0)
   await expect(page).toHaveURL(`${origin}${sessionPath}`)
 
-  // A popup that opens on the video: the first focus is not in the video, so → opens the next file.
   await files.getByRole('link', { name: 'Video: Checkout' }).click()
   await expect(dialog.locator('[data-position]')).toHaveText('1 of 2')
   await expect(dialog.getByRole('button', { name: 'Next Evidence file' })).toBeFocused()
@@ -193,7 +179,6 @@ test('an Evidence file opens in a popup, and the Review record page shows the PR
   await page.keyboard.press('Escape')
   await expect(dialog).toHaveCount(0)
 
-  // A click with Ctrl or Cmd opens the file's page in a new tab, as a link does.
   const [tab] = await Promise.all([
     page.context().waitForEvent('page'),
     files.getByRole('link', { name: 'Screenshot: Cart page' }).click({ modifiers: ['ControlOrMeta'] }),
@@ -202,7 +187,6 @@ test('an Evidence file opens in a popup, and the Review record page shows the PR
   await tab.close()
   await expect(dialog).toHaveCount(0)
 
-  // The Review record page with a PR body: before the Story, as Markdown.
   const recordPage = `/${ORG}/review_records/record?key=${encodeURIComponent(NEW_PR)}`
   const prBody = page.locator('[data-section="pr-body"]')
   await expect(async () => {
@@ -213,7 +197,6 @@ test('an Evidence file opens in a popup, and the Review record page shows the PR
   expect(sections.indexOf('pr-body')).toBeGreaterThan(sections.indexOf('evidence-files'))
   expect(sections.indexOf('pr-body')).toBeLessThan(sections.indexOf('story'))
   await expect(prBody.locator('strong')).toHaveText('total')
-  // Raw HTML tags are skipped, as in a Text block; the text between them stays text.
   await expect(prBody.locator('[data-raw-html], b')).toHaveCount(0)
   await expect(prBody.getByRole('link', { name: 'The spec' })).toHaveAttribute('target', '_blank')
   await prBody.getByRole('link', { name: 'Screenshot: Cart page' }).click()
@@ -223,7 +206,6 @@ test('an Evidence file opens in a popup, and the Review record page shows the PR
   await expect.poll(() => popupImage.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth)).toBeGreaterThan(0)
   await page.keyboard.press('Escape')
   await expect(dialog).toHaveCount(0)
-  // An image of the body is a link, and a link to an Evidence file opens the popup too.
   await prBody.getByRole('link', { name: 'The cart page' }).click()
   await expect(dialog).toHaveAccessibleName('Screenshot: Cart page')
   await expect(page).toHaveURL(`${origin}${recordPage}`)
@@ -239,7 +221,6 @@ test('an Evidence file opens in a popup, and the Review record page shows the PR
   await expect(dialog).toHaveCount(0)
   await prBody.screenshot({ path: test.info().outputPath('desktop-light-pr-body.png'), animations: 'disabled' })
 
-  // The Review record of plugin 0.24: no PR body, a run with no data, Details that wrap.
   await expect(async () => {
     await page.goto(`/${ORG}/review_records/record?key=${encodeURIComponent(OLD_PR)}`)
     await expect(page.getByRole('table', { name: 'Reviews' })).toBeVisible({ timeout: 1_000 })
@@ -262,7 +243,6 @@ test('an Evidence file opens in a popup, and the Review record page shows the PR
   expect(overflow, 'the Details text stays in its cell, and the table does not scroll sideways').toEqual({ cell: 0, lines: [0, 0], table: 0 })
   await page.screenshot({ path: test.info().outputPath('desktop-light-old-record.png'), animations: 'disabled', fullPage: true })
 
-  // A phone, dark: the popup and the PR body fit 390 px with no sideways scroll.
   await page.setViewportSize({ width: 390, height: 844 })
   await theme(page, 'dark')
   await page.goto(recordPage)
@@ -280,7 +260,6 @@ test('an Evidence file opens in a popup, and the Review record page shows the PR
   })
   expect(phone).toEqual({ left: true, right: true, across: 0 })
   expect(await across()).toBe(0)
-  // On a narrow phone, Previous and Next stay in the centre, and More info is centred under them.
   await page.setViewportSize({ width: 360, height: 800 })
   const footer = await dialog.evaluate(popup => {
     const box = (el: Element | null) => el!.getBoundingClientRect()
@@ -296,11 +275,8 @@ test('an Evidence file opens in a popup, and the Review record page shows the PR
   })
   expect(footer).toEqual({ navCentred: true, infoCentred: true, infoUnderNav: true })
   await page.setViewportSize({ width: 390, height: 844 })
-  // Tab goes round the popup: the video's own controls (Chrome draws their
-  // ring), the speeds, the buttons and More info. The focus never leaves it,
-  // and a button shows its ring. A Tab past the last control first focuses
-  // the popup's hidden focus guard, which sends the focus round in the next
-  // animation frame, so the focus is read after that frame, as a person sees it.
+  // A Tab past the last control first focuses the popup's hidden focus guard,
+  // which sends the focus round in the next animation frame.
   const focusOf = () => page.evaluate(async () => {
     await new Promise(requestAnimationFrame)
     const el = document.activeElement as HTMLElement

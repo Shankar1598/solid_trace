@@ -13,41 +13,12 @@ import (
 	"time"
 )
 
-// The closing totals (story 122). The closed event of a Run carries:
-//
-//   - totals.seconds_to_first_execution, totals.seconds_to_pr_opened (from
-//     the Run's trigger) and totals.seconds_from_pr_opened_to_outcome;
-//     each is absent when its event did not happen;
-//   - totals.interventions.total and totals.interventions.<kind> for
-//     message, interrupt, stop, take_over, account_switch and continue:
-//     the events of a person, a sender, a forge user or a tracker user,
-//     not the Dispatcher's own, and not the take-over of an interactive
-//     start, which is how the Run starts. A message that continues a Run
-//     is a message and a continue; the total counts each event one time;
-//   - totals.restarts: the automatic restarts after a lost machine (the
-//     snapshot's run.executions counts the Executions);
-//   - totals.agent_sessions, totals.tokens.input, .output, .cache_read,
-//     .cache_write, totals.cost_usd (absent when no Agent session has a
-//     cost) and totals.no_cost (the Agent sessions with no cost): the sums
-//     of the agent_sessions rows of the Run's Agent sessions, from
-//     SolidTrace's totals call;
-//   - totals.complete: false when the totals call did not answer, or
-//     answered that the parse has not caught up. The close does not wait.
-//
-// The snapshot of each event has the PR outcome (run.pr.outcome), the
-// trigger kind (run.trigger) and the Project (factory.project).
-
-// sessionTotalsPath is the agent ingest API's totals call.
 const sessionTotalsPath = "/api/agent/v1/agent-session-totals"
 
-// totalsTokenFor is the expiry of the totals call's child token after its
-// make. The Dispatcher revokes it after the call.
 const totalsTokenFor = 10 * time.Minute
 
-// totalsCallBudget is the longest time of the totals call.
 const totalsCallBudget = 30 * time.Second
 
-// Names of run_counts: each intervention kind, and these.
 const (
 	countIntervention   = "intervention"
 	countRestart        = "restart"
@@ -56,8 +27,6 @@ const (
 	countPROutcome      = "pr_outcome"
 )
 
-// interventionKinds are the event kinds of an intervention, with the kind
-// that the totals name.
 var interventionKinds = map[string]string{
 	eventMessageAccepted: "message",
 	eventInterrupt:       "interrupt",
@@ -66,11 +35,8 @@ var interventionKinds = map[string]string{
 	eventAccountSwitched: "account_switch",
 }
 
-// countedKinds are the kinds of totals.interventions.<kind>, in order.
 var countedKinds = []string{"message", "interrupt", "stop", "take_over", "account_switch", "continue"}
 
-// countsOf are the run_counts names that the run event of kind counts
-// as. event is the event's Attributes.
 func countsOf(kind string, event map[string]any) []string {
 	switch kind {
 	case eventExecutionStarted:
@@ -99,7 +65,6 @@ func countsOf(kind string, event map[string]any) []string {
 	return names
 }
 
-// countEvent adds the run event of kind at at to the Run's run_counts.
 func countEvent(tx *sql.Tx, at time.Time, runID, kind string, event map[string]any) error {
 	for _, name := range countsOf(kind, event) {
 		if _, err := tx.Exec(`INSERT INTO run_counts (run_id, name, n, first_at) VALUES (?, ?, 1, ?)
@@ -111,8 +76,6 @@ func countEvent(tx *sql.Tx, at time.Time, runID, kind string, event map[string]a
 	return nil
 }
 
-// closingTotals are the totals of the Run's closed event that the
-// Dispatcher keeps itself: the times and the counts, in tx.
 func closingTotals(tx *sql.Tx, runID string) (map[string]any, error) {
 	var created int64
 	if err := tx.QueryRow(`SELECT created_at FROM runs WHERE id = ?`, runID).Scan(&created); err != nil {
@@ -156,7 +119,6 @@ func closingTotals(tx *sql.Tx, runID string) (map[string]any, error) {
 	return totals, nil
 }
 
-// sessionTotals is the totals call's answer.
 type sessionTotals struct {
 	AgentSessions int      `json:"agent_sessions"`
 	Input         uint64   `json:"input_tokens"`
@@ -168,8 +130,6 @@ type sessionTotals struct {
 	Complete      bool     `json:"complete"`
 }
 
-// attributes are the totals of the closed event: totals.complete false
-// and no sums for nil (the totals call did not answer).
 func (t *sessionTotals) attributes() map[string]any {
 	if t == nil {
 		return map[string]any{"totals.complete": false}
@@ -189,11 +149,6 @@ func (t *sessionTotals) attributes() map[string]any {
 	return a
 }
 
-// runSessionTotals asks SolidTrace for the sums of the agent_sessions
-// rows of the Run's Agent sessions, with a child token that has only
-// sessions:read for them, and revokes the token after the call. It is nil
-// when SolidTrace gives no answer: a failure is a warning, and the close
-// goes on.
 func (d *Dispatcher) runSessionTotals(ctx context.Context, runID string) *sessionTotals {
 	ids, _, err := d.store.runSessions(runID)
 	if err != nil {

@@ -63,7 +63,6 @@ func reviewFixed(ctx context.Context, args []string, env Env) int {
 	if err != nil {
 		return fail(err)
 	}
-	// The first parent's diff gives the files that a merge brings in.
 	changed, err := gitOutput(ctx, dir, "show", "--diff-merges=first-parent", "--name-only", "--format=", hash)
 	if err != nil {
 		return fail(err)

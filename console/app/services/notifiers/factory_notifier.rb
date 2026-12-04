@@ -3,34 +3,9 @@
 require "openssl"
 
 module Notifiers
-  # Delivers one Notification of a 'Factory' Integration to the Dispatcher's
-  # generic signed webhook (W6), which starts a Run, or gives the Active Run
-  # of the same dedupe_key. It posts to /webhooks/generic/<sender id> under
-  # the Dispatcher's public webhook URL when Settings → Instance has one, else
-  # under the Dispatcher URL: never to a URL that a member typed.
-  #
-  # One request for each row, so for each Issue:
-  # - SolidTrace-Delivery: the Notification's id, so a retry gives the Run
-  #   that an earlier attempt started
-  # - SolidTrace-Timestamp: the Unix time of this attempt
-  # - SolidTrace-Signature: "sha256=" and the hex HMAC-SHA256, with the
-  #   sender's secret, of the timestamp, a "." and the raw body
-  # - the body: project (the slug of the Issue's or the Monitor's Project),
-  #   prompt, title, link (the Issue's page, or the Logs explorer), dedupe_key
-  #   (solid-trace-issue-<id> for an Issue, solid-trace-monitor-<id>[-<group>]
-  #   for a Monitor, with a digest of a group of more than
-  #   MAX_DEDUPE_KEY bytes), and attributes: solidtrace.notification (the kind),
-  #   solidtrace.issue_number, or solidtrace.monitor_id and
-  #   solidtrace.monitor_group
-  #
-  # Raises NotConfigured with no Dispatcher URL or no sender, Skipped for a
-  # Monitor's resolve (a Run finds a cause; a resolve has none), Refused for
-  # a 4xx other than 429, which no retry changes, and DeliveryFailed for a
-  # 429, any other status that is not 2xx, a connection error or a timeout.
   class FactoryNotifier
     include HttpDelivery
 
-    # The generic webhook's limits (factory/dispatcher/senders.go), in bytes.
     MAX_PROMPT = 64 * 1024
     MAX_TITLE = 200
     MAX_LINK = 2048

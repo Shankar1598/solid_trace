@@ -3,9 +3,6 @@ import { ORG, PROJECT } from '../support/data'
 import { openLogs, streamRows } from '../support/logs'
 import { shoot, useTheme } from '../support/screens'
 
-// Every page in the Console, for reviewing the design language as a whole.
-// Run `bin/rails db:seed dev:data` first so every page has something to show.
-
 test.beforeEach(async ({ page }, info) => { await useTheme(page, info) })
 
 const pages: [string, string][] = [
@@ -33,9 +30,6 @@ for (const [name, path] of pages) {
   })
 }
 
-// Show pages are reached through their index by the name `bin/rails
-// dev:data` gives them, so the tour shows that data rather than whatever
-// a flow test left behind.
 async function openFrom(page: Page, index: string, name: string) {
   await page.goto(index)
   await page.getByRole('link', { name, exact: true }).first().click()

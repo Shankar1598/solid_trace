@@ -14,8 +14,6 @@ import (
 	"github.com/solidtrace/cli/capture"
 )
 
-// files answers what the fake has of an Agent session, as the real
-// offsets call: the highest version of each path, its end offset and hash.
 func (f *AgentAPI) files(w http.ResponseWriter, r *http.Request) {
 	request := Request{Method: r.Method, SessionID: r.PathValue("id"), Query: r.URL.Query()}
 	defer f.record(&request)
@@ -58,8 +56,6 @@ func (f *AgentAPI) files(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"agent_session": session, "files": list})
 }
 
-// download answers the Agent session directory as a tar archive, as the
-// real download: the highest version of each path, with its PAX records.
 func (f *AgentAPI) download(w http.ResponseWriter, r *http.Request) {
 	org := f.check(w, r)
 	if org == nil {
@@ -137,10 +133,6 @@ func (f *AgentAPI) record(request *Request) {
 	f.Requests = append(f.Requests, *request)
 }
 
-// upload follows the rules of the real upload: whole lines for a .jsonl
-// file, a whole file with a hash for another, an offset at the stored end,
-// a new version from offset 0, a unit over 32 MiB as its first 32 MiB with
-// its size, and the captured repositories check.
 func (f *AgentAPI) upload(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	request := Request{Method: r.Method, SessionID: r.PathValue("id"), Query: q}
@@ -198,7 +190,6 @@ func (f *AgentAPI) upload(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusBadRequest, "The query is bad.")
 		return
 	case q.Get("run_id") != "" || q.Get("project") != "":
-		// The fake's tokens are a person's sign-in, not a Run's.
 		fail(http.StatusBadRequest, "Only a token of a Run sends run_id and project.")
 		return
 	case len(body) == 0:
@@ -276,7 +267,6 @@ func (f *AgentAPI) upload(w http.ResponseWriter, r *http.Request) {
 	answer(true)
 }
 
-// captured is the server's match of a repository with the list.
 func captured(entries []string, repository string) bool {
 	return slices.ContainsFunc(entries, func(entry string) bool { return capture.Matches(entry, repository) })
 }

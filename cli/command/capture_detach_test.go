@@ -17,8 +17,6 @@ import (
 	"github.com/solidtrace/cli/command"
 )
 
-// detachHook runs `capture --detach` as the plugin's hook does, with a
-// Detach that keeps the input that it was given.
 func (s *agentSession) detachHook(event string, extra map[string]any, detach func([]byte) error) int {
 	s.w.t.Helper()
 	input := map[string]any{
@@ -67,7 +65,6 @@ func TestTheHookStartsCaptureInTheBackgroundAndThatCaptureUploads(t *testing.T) 
 		t.Fatalf("the background capture gets %d bytes; it needs only the four fields", len(started[0]))
 	}
 
-	// The background process is `solidtrace capture` with that input.
 	env := w.env()
 	env.Stdin = bytes.NewReader(started[0])
 	if code := command.Run(context.Background(), []string{"capture"}, env); code != 0 {
@@ -111,8 +108,6 @@ func TestTheHookStartsNothingForInputThatIsNotJSON(t *testing.T) {
 	}
 }
 
-// toolUse runs the plugin's hook after a tool call, and tells whether it
-// started a capture.
 func (s *agentSession) toolUse() bool {
 	s.w.t.Helper()
 	return s.starts("PostToolUse", map[string]any{"tool_name": "Bash"})
@@ -156,7 +151,6 @@ func TestPostToolUseStartsOneCaptureIn30SecondsForEachAgentSession(t *testing.T)
 	if !s.toolUse() {
 		t.Error("no capture started after 30 seconds")
 	}
-	// A clock that went back must not stop the captures.
 	w.clock.Add(-time.Hour)
 	if !s.toolUse() {
 		t.Error("no capture started after the clock went back")
@@ -247,10 +241,8 @@ func TestPostToolUseWithALargeToolResultStartsACapture(t *testing.T) {
 	}
 }
 
-// hookInput is a hook input with its fields in the order that is given.
 func hookInput(fields ...string) string { return "{" + strings.Join(fields, ",") + "}" }
 
-// countingReader counts the bytes that were read.
 type countingReader struct {
 	r io.Reader
 	n int
@@ -273,8 +265,7 @@ func TestTheHookFindsItsFieldsInAnyOrderAndReadsAllOfItsInput(t *testing.T) {
 		"the result last":          hookInput(id, path, cwd, event, result),
 		"the result first":         hookInput(result, event, cwd, path, id),
 		"the result in the middle": hookInput(id, path, cwd, result, event),
-		// The writer must get no broken pipe, whatever the rest is.
-		"a rest that is not JSON": strings.TrimSuffix(want, "}") + strings.Repeat("x", 1<<20),
+		"a rest that is not JSON":  strings.TrimSuffix(want, "}") + strings.Repeat("x", 1<<20),
 	} {
 		stdin := &countingReader{r: strings.NewReader(input)}
 		env := w.env()

@@ -8,10 +8,6 @@ import {
 } from '@/components/ui/dropdown-menu'
 import type { LinkKind } from '@/lib/logs/explorerState'
 
-/**
- * Copy link in the explorer bar: as shown, with the run's range made
- * absolute, or live, with a relative range kept relative.
- */
 export function CopyLink({ onCopy }: { onCopy: (kind: LinkKind) => void }) {
   return (
     <DropdownMenu>

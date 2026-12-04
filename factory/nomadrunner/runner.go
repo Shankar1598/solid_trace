@@ -1,9 +1,3 @@
-// Package nomadrunner is the Runner of the MVP: Nomad. Each machine kind
-// has a parameterized batch job, in the node pool of the kind's name. An
-// Execution is one dispatch of that job, with the Run id and the first
-// Execution's id in the meta. The job reserves all the memory of the
-// machine, so one Run works on each machine. Nomad never restarts or
-// reschedules the task.
 package nomadrunner
 
 import (
@@ -23,31 +17,19 @@ import (
 	"github.com/solidtrace/factory/dispatcher"
 )
 
-// Config configures the Runner.
 type Config struct {
 	// Address is the Nomad server's HTTP API, and Token the Dispatcher's
 	// ACL token. Its policy needs, in the namespace, the capabilities
 	// submit-job, dispatch-job, read-job and list-jobs, and node read.
 	Address, Token string
-	// Namespace of the jobs ("" is "default").
-	Namespace string
-	// JobPrefix names the parameterized jobs: <JobPrefix>-<kind> (default
-	// "factory-execution").
-	JobPrefix string
-	// Kinds are the machine kinds; DefaultKind names the one for an
-	// Execution with no kind ("" is the first).
-	Kinds       []dispatcher.MachineKind
-	DefaultKind string
-	// Command and Args are the task's program on the agent machine: the
-	// wrapper.
-	Command string
-	Args    []string
-	// TakeOverAttach is the Take-over setting (the wrapper's
-	// WRAPPER_TAKE_OVER_ATTACH; "" is the wrapper's default).
+	Namespace      string
+	JobPrefix      string
+	Kinds          []dispatcher.MachineKind
+	DefaultKind    string
+	Command        string
+	Args           []string
 	TakeOverAttach string
-	// WrapperURL is the Dispatcher's private listener as the agent machine
-	// reaches it.
-	WrapperURL string
+	WrapperURL     string
 	// ExecutionsDir is the directory on the agent machine that holds the
 	// directory of each Execution, <ExecutionsDir>/<execution> (the
 	// wrapper's WRAPPER_DIR; default DefaultExecutionsDir). Root owns it
@@ -55,53 +37,41 @@ type Config struct {
 	// directory is in Nomad's data_dir (0700), which the run user cannot
 	// reach.
 	ExecutionsDir string
-	// IdentityTTL is the life of a workload identity JWT; Nomad renews it
-	// in the file before it ends (default 1 hour).
-	IdentityTTL time.Duration
-	// Log gets the Runner's warnings (default: none).
-	Log *slog.Logger
+	IdentityTTL   time.Duration
+	Log           *slog.Logger
 }
 
-// FromConfig is the Runner's configuration from the operator
-// configuration.
 func FromConfig(c dispatcher.Config, log *slog.Logger) Config {
 	return Config{
-		Address:     c.NomadAddress,
-		Token:       c.NomadToken,
-		Namespace:   c.NomadNamespace,
-		Kinds:       c.MachineKinds,
-		DefaultKind: c.DefaultMachineKind,
-		Command:     c.WrapperCommand,
-		WrapperURL:  c.WrapperURL,
-		// The template's {vm} is the Nomad node's name.
+		Address:        c.NomadAddress,
+		Token:          c.NomadToken,
+		Namespace:      c.NomadNamespace,
+		Kinds:          c.MachineKinds,
+		DefaultKind:    c.DefaultMachineKind,
+		Command:        c.WrapperCommand,
+		WrapperURL:     c.WrapperURL,
 		TakeOverAttach: c.TakeOverAttach,
 		Log:            log,
 	}
 }
 
-// The names in the job template that the wrapper and the Runner share.
 const (
-	// GroupName and TaskName are the job's one group and one task.
 	GroupName = "execution"
 	TaskName  = "wrapper"
 	// IdentityName is the task's workload identity for the Dispatcher.
 	// Nomad writes its JWT to <secrets>/nomad_<IdentityName>.jwt.
-	IdentityName = "dispatcher"
-	// MetaRun and MetaExecution are the dispatch meta.
+	IdentityName  = "dispatcher"
 	MetaRun       = "run"
 	MetaExecution = "execution"
 	// KillTimeout is the time from SIGTERM to SIGKILL when the task
 	// stops: the wrapper's end procedure and preemption handler need it.
 	// Each client's max_kill_timeout must be at least this.
-	KillTimeout = 120 * time.Second
-	// DefaultExecutionsDir is the image recipe's directory of the
-	// Executions' directories.
+	KillTimeout          = 120 * time.Second
 	DefaultExecutionsDir = "/var/lib/factory/executions"
 )
 
 var jobPrefix = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,40}$`)
 
-// Runner starts Executions as dispatches of Nomad parameterized jobs.
 type Runner struct {
 	cfg    Config
 	client *api.Client
@@ -113,24 +83,18 @@ type Runner struct {
 	changed    *sync.Cond
 	events     []dispatcher.RunnerEvent
 	registered map[string]bool
-	// executions maps each dispatched job (a workload) to its Execution.
 	executions map[string]string
-	// tracked is what the Runner knows of each Execution's allocation.
-	tracked map[string]*tracked
-	// workloads maps an allocation to its dispatched job.
-	workloads map[string]string
+	tracked    map[string]*tracked
+	workloads  map[string]string
 }
 
 type tracked struct {
 	state string
 	node  string
-	// job is the dispatched job of the Execution.
 	job   string
 	ended bool
 }
 
-// New makes the Runner and starts its watch of Nomad's allocations and
-// nodes. Close stops it.
 func New(cfg Config) (*Runner, error) {
 	if cfg.JobPrefix == "" {
 		cfg.JobPrefix = "factory-execution"
@@ -178,7 +142,6 @@ func New(cfg Config) (*Runner, error) {
 	return r, nil
 }
 
-// Close stops the watch.
 func (r *Runner) Close() {
 	r.stop()
 	r.mu.Lock()
@@ -187,12 +150,10 @@ func (r *Runner) Close() {
 	r.done.Wait()
 }
 
-// JWKSURL is Nomad's key set for workload identities.
 func (r *Runner) JWKSURL() string {
 	return strings.TrimRight(r.cfg.Address, "/") + "/.well-known/jwks.json"
 }
 
-// JobID is the parameterized job of a machine kind.
 func (r *Runner) JobID(kind string) string { return r.cfg.JobPrefix + "-" + kind }
 
 func (r *Runner) kind(name string) (dispatcher.MachineKind, bool) {
@@ -207,7 +168,6 @@ func (r *Runner) kind(name string) (dispatcher.MachineKind, bool) {
 	return dispatcher.MachineKind{}, false
 }
 
-// ours tells if a job is a dispatch of one of the Runner's jobs.
 func (r *Runner) ours(jobID string) bool {
 	parent, _, ok := strings.Cut(jobID, "/dispatch-")
 	if !ok {
@@ -221,8 +181,6 @@ func (r *Runner) ours(jobID string) bool {
 	return false
 }
 
-// Dispatch dispatches the job of the Execution's machine kind, and gives
-// the dispatched job as the workload.
 func (r *Runner) Dispatch(ctx context.Context, e dispatcher.RunnerExecution) (string, error) {
 	kind, ok := r.kind(e.MachineKind)
 	if !ok {
@@ -248,8 +206,6 @@ func (r *Runner) Dispatch(ctx context.Context, e dispatcher.RunnerExecution) (st
 	return resp.DispatchedJobID, nil
 }
 
-// register registers the kind's job, one time for each Runner, so that a
-// change of the template or of the kind applies after a restart.
 func (r *Runner) register(ctx context.Context, kind dispatcher.MachineKind) error {
 	r.mu.Lock()
 	done := r.registered[kind.Name]
@@ -266,7 +222,6 @@ func (r *Runner) register(ctx context.Context, kind dispatcher.MachineKind) erro
 	return nil
 }
 
-// job is the job template of a machine kind.
 func (r *Runner) job(kind dispatcher.MachineKind) *api.Job {
 	id := r.JobID(kind.Name)
 	job := api.NewBatchJob(id, id, "", api.JobDefaultPriority)
@@ -286,12 +241,8 @@ func (r *Runner) job(kind dispatcher.MachineKind) *api.Job {
 		"WRAPPER_EXECUTION_ID":   "${NOMAD_META_" + MetaExecution + "}",
 		"WRAPPER_IDENTITY_FILE":  "${NOMAD_SECRETS_DIR}/nomad_" + IdentityName + ".jwt",
 		"WRAPPER_DIR":            path.Join(r.cfg.ExecutionsDir, "${NOMAD_META_"+MetaExecution+"}"),
-		// The machine of a take-over, for its attach command.
-		"WRAPPER_VM": "${node.unique.name}",
-		// The end's container step: only on an agent machine, whose
-		// containers are the Run's. With no Docker there (the local
-		// stack), the wrapper skips the step.
-		"WRAPPER_DOCKER": "docker",
+		"WRAPPER_VM":             "${node.unique.name}",
+		"WRAPPER_DOCKER":         "docker",
 	}
 	if r.cfg.TakeOverAttach != "" {
 		task.Env["WRAPPER_TAKE_OVER_ATTACH"] = r.cfg.TakeOverAttach
@@ -308,10 +259,6 @@ func (r *Runner) job(kind dispatcher.MachineKind) *api.Job {
 	group := api.NewTaskGroup(GroupName, 1)
 	group.RestartPolicy = &api.RestartPolicy{Attempts: &zero, Mode: &mode}
 	group.ReschedulePolicy = &api.ReschedulePolicy{Attempts: &zero, Unlimited: &no}
-	// A lost machine's allocation is not replaced: the Dispatcher
-	// restores the Run in a new Execution. The Runner stops the job of a
-	// lost Execution (stopLost), so that its task does not continue when
-	// the machine comes back.
 	group.Disconnect = &api.DisconnectStrategy{Replace: &no}
 	group.AddTask(task)
 	job.AddTaskGroup(group)
@@ -354,8 +301,6 @@ func notFound(err error) bool {
 	return errors.As(err, &unexpected) && unexpected.StatusCode() == http.StatusNotFound
 }
 
-// Stop stops the dispatched job. Nomad sends the wrapper SIGTERM, and
-// kills the task after KillTimeout. The end comes as an event.
 func (r *Runner) Stop(ctx context.Context, workload string) error {
 	if !r.ours(workload) {
 		return fmt.Errorf("nomadrunner: %q is not a workload of the Runner", workload)
@@ -366,8 +311,6 @@ func (r *Runner) Stop(ctx context.Context, workload string) error {
 	return nil
 }
 
-// Events gives the events from number from on, and waits until there is
-// at least one or ctx ends.
 func (r *Runner) Events(ctx context.Context, from int) ([]dispatcher.RunnerEvent, error) {
 	stop := context.AfterFunc(ctx, func() {
 		r.mu.Lock()

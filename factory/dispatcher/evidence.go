@@ -13,8 +13,6 @@ import (
 	"github.com/solidtrace/factory/forge"
 )
 
-// checkEvidence checks the wrapper's part of a report: the checks and the
-// Evidence paths.
 func checkEvidence(r dispatcherapi.Report) string {
 	if len(r.Checks) > dispatcherapi.MaxChecks {
 		return fmt.Sprintf("a report has at most %d checks", dispatcherapi.MaxChecks)
@@ -40,10 +38,6 @@ func checkEvidence(r dispatcherapi.Report) string {
 	return ""
 }
 
-// doneFlags are the flags of a done Run whose last report has checks:
-// no Evidence when no check passed, and No PR when the Run has no PR. A
-// PR opens only from the Run's pushed branch, so a PR is also the proof
-// of the push.
 func doneFlags(checks []dispatcherapi.CheckResult, prID int) []string {
 	flags := []string{}
 	if !anyPassed(checks) {
@@ -64,8 +58,6 @@ func anyPassed(checks []dispatcherapi.CheckResult) bool {
 	return false
 }
 
-// runFlags gives the stored flags of a Run in state: only a done Run has
-// flags.
 func runFlags(state, stored string) []string {
 	if state != dispatcherapi.StateDone || stored == "" {
 		return nil
@@ -77,7 +69,6 @@ func runFlags(state, stored string) []string {
 	return flags
 }
 
-// jsonList is v as JSON, with "" for an empty list.
 func jsonList[T any](v []T) (string, error) {
 	if len(v) == 0 {
 		return "", nil
@@ -94,8 +85,6 @@ func unmarshalList[T any](s string, v *[]T) error {
 	return json.Unmarshal([]byte(s), v)
 }
 
-// nonNil is v, or an empty list: an event has the field also when it is
-// empty.
 func nonNil[T any](v []T) []T {
 	if v == nil {
 		return []T{}
@@ -103,8 +92,6 @@ func nonNil[T any](v []T) []T {
 	return v
 }
 
-// lastChecks gives the checks of the Run's last report, and false when
-// the Run has no report.
 func (s *store) lastChecks(runID string) ([]dispatcherapi.CheckResult, bool, error) {
 	var stored string
 	err := s.db.QueryRow(`SELECT report_checks FROM executions WHERE run_id = ? AND report_outcome != ''
@@ -120,16 +107,12 @@ func (s *store) lastChecks(runID string) ([]dispatcherapi.CheckResult, bool, err
 	return checks, true, err
 }
 
-// runLink is the Run's page in Console.
 func (s *store) runLink(config Config, runID string) (string, error) {
 	var slug string
 	err := s.db.QueryRow(`SELECT organization_slug FROM runs WHERE id = ?`, runID).Scan(&slug)
 	return config.SolidTraceURL + "/" + slug + "/runs/" + runID, err
 }
 
-// evidenceBlock is the block that the Dispatcher writes in the Run's PR
-// description, between the markers: the pass/fail list of the checks of
-// the last report and the Run's link.
 func evidenceBlock(checks []dispatcherapi.CheckResult, runLink string) string {
 	var b strings.Builder
 	b.WriteString(dispatcherapi.EvidenceStart + "\n---\n\n**Evidence** (the factory ran these checks)\n\n")
@@ -154,7 +137,6 @@ func evidenceBlock(checks []dispatcherapi.CheckResult, runLink string) string {
 	return b.String()
 }
 
-// withoutBlock is description with no Evidence block: the agent's text.
 func withoutBlock(description string) string {
 	for {
 		start := strings.Index(description, dispatcherapi.EvidenceStart)
@@ -169,9 +151,6 @@ func withoutBlock(description string) string {
 	}
 }
 
-// withBlock is the agent's text of description, then the Evidence block
-// of the Run's last report. It is the agent's text alone when the Run has
-// no report.
 func (d *Dispatcher) withBlock(runID, description string) (string, error) {
 	text := withoutBlock(description)
 	checks, reported, err := d.store.lastChecks(runID)
@@ -189,10 +168,6 @@ func (d *Dispatcher) withBlock(runID, description string) (string, error) {
 	return text + "\n\n" + block, nil
 }
 
-// writeEvidenceBlock writes the Evidence block of the Run's last report in
-// its PR's description, after a report. It keeps the text outside the
-// markers: the agent's (and a person's edits). It does nothing when the
-// Run has no PR. A failure is a warning: the report counts all the same.
 func (d *Dispatcher) writeEvidenceBlock(e storedExecution) {
 	defer d.prLocks.lock(e.runID)()
 	ctx, cancel := context.WithTimeout(context.Background(), dispatcherapi.PRBudget)
@@ -240,8 +215,6 @@ func (d *Dispatcher) writeEvidenceBlock(e storedExecution) {
 	}
 }
 
-// afterReport starts the write of the Evidence block. It does not hold
-// the report's answer: the forge can be slow.
 func (d *Dispatcher) afterReport(e storedExecution) {
 	d.loops.Add(1)
 	go func() {

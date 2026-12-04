@@ -3,10 +3,6 @@ import { Check, Search } from 'lucide-react'
 import { narrow, type PickOption } from '@/lib/logs/pick'
 import { cn } from '@/lib/utils'
 
-/**
- * The highlighted option and the keys that move it: the arrows, and Enter to
- * pick it. Nothing is highlighted at -1, so Enter goes on to submit a form.
- */
 export function useHighlight(options: PickOption[], start: number, onPick: (option: PickOption) => void) {
   const [active, setActive] = useState(start)
   const at = Math.min(active, options.length - 1)
@@ -24,15 +20,12 @@ export function useHighlight(options: PickOption[], start: number, onPick: (opti
   return { active: at, setActive, onKeyDown }
 }
 
-/** Options under their group headings, the highlighted one shaded and the chosen ones ticked. */
 export function OptionList({ options, active, onActive, onPick, chosen, empty, className }: {
   options: PickOption[]
   active: number
   onActive: (index: number) => void
   onPick: (option: PickOption) => void
-  /** Ticked, with room kept for ticks, when given. */
   chosen?: string[]
-  /** Shown when there are no options. */
   empty?: string
   className?: string
 }) {
@@ -56,7 +49,6 @@ export function OptionList({ options, active, onActive, onPick, chosen, empty, c
             aria-selected={i === active}
             aria-disabled={o.disabled || undefined}
             data-active={i === active || undefined}
-            // Keep the focus where it is, in the input typed in.
             onMouseDown={e => e.preventDefault()}
             onClick={() => !o.disabled && onPick(o)}
             onMouseMove={() => i !== active && onActive(i)}
@@ -78,11 +70,6 @@ export function OptionList({ options, active, onActive, onPick, chosen, empty, c
   )
 }
 
-/**
- * A box to type in over a list of options, narrowing it. With typed set, what's
- * typed is offered too when no option is just that, such as a Field not in the
- * Logs read.
- */
 export function PickList({ options, onPick, placeholder, typed, chosen, empty }: {
   options: PickOption[]
   onPick: (value: string) => void
@@ -113,13 +100,11 @@ export function PickList({ options, onPick, placeholder, typed, chosen, empty }:
           className="h-full min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted-foreground"
         />
       </div>
-      {/* Tall enough that a list longer than it shows part of a row at its foot, so it reads as one to scroll. */}
       <OptionList options={shown} active={active} onActive={setActive} onPick={o => onPick(o.value)} chosen={chosen} empty={empty} className="max-h-72" />
     </div>
   )
 }
 
-/** A short list to pick from with the arrows and Enter, or a click, without typing. */
 export function MenuList({ options, onPick, chosen, label }: {
   options: PickOption[]
   onPick: (value: string) => void
@@ -127,7 +112,6 @@ export function MenuList({ options, onPick, chosen, label }: {
   label: string
 }) {
   const { active, setActive, onKeyDown } = useHighlight(options, Math.max(0, options.findIndex(o => !o.disabled)), o => onPick(o.value))
-  // React's autoFocus is for form controls only.
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => box.current?.focus(), [])
   return (

@@ -12,8 +12,6 @@ import (
 	"testing"
 )
 
-// installFrom runs the release's install.sh with the release files served
-// from dist, and returns the install directory, its output and its error.
 func installFrom(t *testing.T, dist string) (string, string, error) {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "bin")
@@ -21,7 +19,6 @@ func installFrom(t *testing.T, dist string) (string, string, error) {
 	return dir, out, err
 }
 
-// installInto runs the release's install.sh into dir.
 func installInto(t *testing.T, dist, dir string) (string, error) {
 	t.Helper()
 	server := httptest.NewServer(http.FileServer(http.Dir(dist)))
@@ -102,8 +99,6 @@ func TestTheInstallScriptReplacesASolidtraceThatRuns(t *testing.T) {
 	}
 }
 
-// otherFilesystem makes a folder in /dev/shm when /dev/shm is another
-// filesystem than dir, and skips the test when it is not.
 func otherFilesystem(t *testing.T, dir string) string {
 	t.Helper()
 	var a, b syscall.Stat_t
@@ -120,7 +115,6 @@ func otherFilesystem(t *testing.T, dir string) string {
 
 func TestTheInstallScriptRefusesABinaryWhoseSHA256DoesNotMatch(t *testing.T) {
 	dist := release(t)
-	// A changed download, after the checksum file was made.
 	if err := os.WriteFile(filepath.Join(dist, thisBinary()), []byte("another binary"), 0o755); err != nil {
 		t.Fatal(err)
 	}

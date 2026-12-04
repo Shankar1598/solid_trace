@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # One Run, as its Run page shows it (RunDetail).
   class GetRun < Base
     include RunTool
     include AgentTaskTool
@@ -44,9 +43,6 @@ module McpTools
 
     private
 
-    # The Agent tasks of each Agent session of the Run that has a list. Not
-    # being able to read the Agent sessions does not fail the read of the Run:
-    # task_lists is then nil, with task_lists_error saying why.
     def run_task_lists(answer)
       ids = RunView.agent_session_ids(Array(answer["events"]))
       return { task_lists: [] } if ids.empty?
@@ -59,10 +55,6 @@ module McpTools
       { task_lists: nil, task_lists_error: "EventStore can't read the Agent sessions of the Run: #{e.message}" }
     end
 
-    # The versions of the Factory memory that the Run wrote, from the
-    # Dispatcher, oldest first, each with a link to its version on its file's
-    # page. The Dispatcher not answering does not fail the read of the Run:
-    # memory is then null, with memory_error saying why.
     def run_memory(id)
       { memory: with_memory_links(factory_memory.run_versions(id), version: true) }
     rescue Dispatcher::Refused, Dispatcher::Unavailable => e

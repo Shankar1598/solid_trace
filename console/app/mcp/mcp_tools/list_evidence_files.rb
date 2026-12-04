@@ -1,9 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # The Evidence files of an Organization by Agent session, as its Evidence
-  # files page shows them (EvidenceFilesView), for at most limit Agent
-  # sessions: as many as a page shows when left out.
   class ListEvidenceFiles < Base
     DEFAULT_LIMIT = EvidenceFilesView::PAGE_SIZE
 

@@ -16,21 +16,13 @@ import (
 	"github.com/solidtrace/factory/forge"
 )
 
-// FactoryFileName is the factory file's path in a Project's folder, and
-// at the repository's root.
 const FactoryFileName = ".solidtrace/factory.toml"
 
-// maxFactoryFile is the largest factory file that the Dispatcher reads.
 const maxFactoryFile = 64 << 10
 
-// factoryFileWait is the longest time that the read of a factory file
-// from the forge can take.
 const factoryFileWait = time.Minute
 
-// factoryFile is what the Dispatcher keeps of a Run's factory file for
-// one Execution. Its zero value is no file: the defaults.
 type factoryFile struct {
-	// Path is the path of the file in the repository ("" is none).
 	Path        string                `json:"path,omitempty"`
 	MachineKind string                `json:"machine_kind,omitempty"`
 	Setup       string                `json:"setup,omitempty"`
@@ -42,8 +34,6 @@ type factoryFile struct {
 	SaveExclude  []string             `json:"save_exclude,omitempty"`
 }
 
-// limits are the file's limits, with the default for each that it does
-// not set.
 func (f factoryFile) limits() dispatcherapi.Limits {
 	l := defaultLimits
 	if f.Limits.IdleSeconds > 0 {
@@ -55,8 +45,6 @@ func (f factoryFile) limits() dispatcherapi.Limits {
 	return l
 }
 
-// factoryFilePaths are the places of the factory file, in the order that
-// the Dispatcher looks: the Project's folder first, then the root.
 func factoryFilePaths(folder string) []string {
 	folder = strings.Trim(folder, "/")
 	if folder == "" {
@@ -65,10 +53,6 @@ func factoryFilePaths(folder string) []string {
 	return []string{path.Join(folder, FactoryFileName), FactoryFileName}
 }
 
-// readFactoryFile reads the factory file of a repository from its default
-// branch only, so that a change on a branch does not apply until a person
-// merges it. No file gives the defaults. Each error is fit for the reason
-// on a Run.
 func (d *Dispatcher) readFactoryFile(ctx context.Context, f forge.Forge, repository, folder string) (factoryFile, error) {
 	ctx, cancel := context.WithTimeout(ctx, factoryFileWait)
 	defer cancel()
@@ -88,20 +72,6 @@ func (d *Dispatcher) readFactoryFile(ctx context.Context, f forge.Forge, reposit
 	return file, nil
 }
 
-// factoryFileTOML is the factory file's TOML:
-//
-//	machine_kind = "large"
-//	setup = "bin/setup"
-//	allowed_hosts = ["api.stripe.com", "*.example.com"]
-//	save_exclude = ["tmp/", "*.log"]
-//
-//	[limits]
-//	idle = "45m"
-//	total = "12h"
-//
-//	[[checks]]
-//	name = "test"
-//	command = "go test ./..."
 type factoryFileTOML struct {
 	MachineKind  *string  `toml:"machine_kind"`
 	Setup        *string  `toml:"setup"`
@@ -117,11 +87,8 @@ type factoryFileTOML struct {
 	} `toml:"checks"`
 }
 
-// checkName is the form of a check's name.
 var checkName = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
 
-// parseFactoryFile reads and checks the file. It gives the first problem,
-// with its line where TOML gives one.
 func (d *Dispatcher) parseFactoryFile(body []byte) (factoryFile, string) {
 	if len(body) > maxFactoryFile {
 		return factoryFile{}, fmt.Sprintf("it is larger than %d KiB", maxFactoryFile>>10)
@@ -202,9 +169,6 @@ func (d *Dispatcher) parseFactoryFile(body []byte) (factoryFile, string) {
 	return f, ""
 }
 
-// checkMachineKind is the problem with a machine kind that the operator
-// did not define. A Dispatcher with no kinds (no Runner on Nomad) takes
-// each name.
 func (d *Dispatcher) checkMachineKind(name string) string {
 	if len(d.config.MachineKinds) == 0 {
 		return ""
@@ -220,13 +184,10 @@ func (d *Dispatcher) checkMachineKind(name string) string {
 		strings.Join(names, ", "))
 }
 
-// hostLabel is one part of a host name.
 var hostLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
-// squidHost gives a host of the factory file in Squid's dstdomain form:
-// *.example.com and .example.com become .example.com, which matches
-// example.com and each of its subdomains. It refuses an IP address, a
-// port, a scheme, a path and a name of one part.
+// In Squid's dstdomain form, .example.com matches example.com and each of
+// its subdomains.
 func squidHost(h string) (string, bool) {
 	h = strings.ToLower(strings.TrimSpace(h))
 	wildcard := false
@@ -244,7 +205,6 @@ func squidHost(h string) (string, bool) {
 			return "", false
 		}
 	}
-	// The last part has a letter: no IP address.
 	if strings.Trim(labels[len(labels)-1], "0123456789") == "" {
 		return "", false
 	}
@@ -254,7 +214,6 @@ func squidHost(h string) (string, bool) {
 	return h, true
 }
 
-// encodeFactoryFile is the file as the executions row keeps it.
 func encodeFactoryFile(f factoryFile) (string, error) {
 	b, err := json.Marshal(f)
 	return string(b), err

@@ -20,8 +20,6 @@ const (
 	bbToken = "ATATT-not-a-real-token"
 )
 
-// fakeTerminal answers each ReadLine with the next line, and keeps what
-// the command wrote and which reads were hidden.
 type fakeTerminal struct {
 	bytes.Buffer
 	lines  []string
@@ -40,7 +38,6 @@ func (f *fakeTerminal) ReadLine(_ context.Context, hidden bool) (string, error) 
 
 func (f *fakeTerminal) Close() error { return nil }
 
-// toServer sends each request to the test server, whatever its host.
 type toServer struct{ url *url.URL }
 
 func (s toServer) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -56,9 +53,6 @@ type bitbucketRun struct {
 	requests       []*http.Request
 }
 
-// runBitbucketLogin runs `bitbucket login` with a Claude Code config
-// directory claude, a terminal that types lines (nil: no terminal), and a
-// Bitbucket that answers status.
 func runBitbucketLogin(t *testing.T, claude string, lines []string, status int) bitbucketRun {
 	t.Helper()
 	var run bitbucketRun

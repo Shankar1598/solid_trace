@@ -21,9 +21,6 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// fakeEventWriter records written Events on a channel and assigns each a
-// UUID, as storage.PebbleWriter does. With block set, each write signals
-// entered and waits for block to close.
 type fakeEventWriter struct {
 	written chan models.Event
 	err     error
@@ -55,10 +52,6 @@ func (f *fakeEventWriter) WriteEvent(event *models.Event) error {
 func newTestService(events EventWriter) *Service {
 	return NewService(Config{Events: events, NotifyEvents: func(uint32) {}, MaxWaiting: 10})
 }
-
-// ---------------------------------------------------------------------------
-// Envelope parsing and validation
-// ---------------------------------------------------------------------------
 
 func TestServiceIngestEnvelopeRejectsInvalidEnvelopeHeader(t *testing.T) {
 	service := newTestService(nil)
@@ -132,10 +125,6 @@ func TestServiceIngestStoreRejectsInvalidJSON(t *testing.T) {
 		t.Fatalf("expected ErrInvalidEventJSON, got %v", err)
 	}
 }
-
-// ---------------------------------------------------------------------------
-// Storing Events
-// ---------------------------------------------------------------------------
 
 func sampleEventJSON() []byte {
 	event := map[string]interface{}{
@@ -300,7 +289,7 @@ func TestServiceIngestStore_CopiesRequestBody(t *testing.T) {
 	}
 	want := string(body)
 	for i := range body {
-		body[i] = 'x' // fasthttp reuses the request buffer after the handler returns
+		body[i] = 'x'
 	}
 
 	event := <-writer.written
@@ -309,18 +298,11 @@ func TestServiceIngestStore_CopiesRequestBody(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// Logs
-// ---------------------------------------------------------------------------
-
-// fakeLogWriter records written Log batches. With block set, each write
-// signals entered and waits for block to close.
 type fakeLogWriter struct {
 	written chan []models.Log
 	block   chan struct{}
 	entered chan struct{}
-	// err, if set, fails every write.
-	err error
+	err     error
 }
 
 func newFakeLogWriter() *fakeLogWriter {
@@ -346,8 +328,6 @@ func newTestLogService(events EventWriter, logs LogWriter, maxWaiting int) *Serv
 	return newRetentionTestService(events, logs, maxWaiting, FixedRetention(30))
 }
 
-// newRetentionTestService is a Service whose clock reads 2026-10-02 12:00 UTC
-// and whose Projects keep Logs as retention says.
 func newRetentionTestService(events EventWriter, logs LogWriter, maxWaiting int, retention Retention) *Service {
 	return NewService(Config{
 		Events:       events,
@@ -409,8 +389,6 @@ func TestEventsAreTurnedAwayWhileLogsFillTheWaitingLimit(t *testing.T) {
 	}
 }
 
-// projectRetention gives each Project its own Retention, as Console's
-// settings do, or fails.
 type projectRetention struct {
 	days map[uint32]int
 	err  error
@@ -424,7 +402,6 @@ func TestEachProjectsRetentionDecidesWhichLogTimesAreTooOld(t *testing.T) {
 	logs := newFakeLogWriter()
 	service := newRetentionTestService(nil, logs, 10, projectRetention{days: map[uint32]int{42: 7, 43: 14}})
 
-	// Ten days before the service's clock.
 	body := []byte(`{"message": "ten days old", "time": "2026-09-22T12:00:00Z"}`)
 	for _, projectID := range []uint32{42, 43} {
 		if _, err := service.IngestLogs(projectID, RawBody(body), false); err != nil {
@@ -453,20 +430,12 @@ func TestLogsAreNotStoredWhenTheProjectsRetentionCantBeRead(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// Sentry envelope Logs
-// ---------------------------------------------------------------------------
-
-// pythonLogItem is a log item as sentry-python 2.71 sends it: LogBatcher's
-// payload, serialised by envelope.Item with its length and a newline.
 func pythonLogItem(records ...string) string {
 	payload := `{"version": 2, "items": [` + strings.Join(records, ", ") + `]}`
 	return fmt.Sprintf(`{"type": "log", "content_type": "application/vnd.sentry.items.log+json", "item_count": %d, "length": %d}`, len(records), len(payload)) +
 		"\n" + payload + "\n"
 }
 
-// pythonRecord is one record as sentry-python 2.71 serialises a
-// sentry_sdk.logger.info call (LogBatcher._to_transport_format).
 func pythonRecord(body string) string {
 	return `{"timestamp": 1790942340.25, "level": "info", "body": "` + body + `", ` +
 		`"attributes": {` +
@@ -525,7 +494,6 @@ func TestAnEnvelopesEventAndLogItemAreBothStored(t *testing.T) {
 	envelope := pythonEnvelopeHeader +
 		fmt.Sprintf(`{"type": "event", "length": %d}`, len(eventPayload)) + "\n" + eventPayload + "\n" +
 		pythonLogItem(pythonRecord("alongside"))
-	// A waiting limit of one is enough for one envelope's Event and Logs.
 	if err := service.IngestEnvelope(42, RawBody([]byte(envelope))); err != nil {
 		t.Fatalf("IngestEnvelope: %v", err)
 	}
@@ -569,7 +537,6 @@ func TestAnEnvelopeSucceedsOnceItsEventIsStoredWhateverBecomesOfItsLogs(t *testi
 		}
 	}
 
-	// With no Event stored, a failed Log write still fails the envelope.
 	logs := newFakeLogWriter()
 	logs.err = errors.New("pebble: closed")
 	if err := newTestLogService(nil, logs, 10).IngestEnvelope(42, RawBody([]byte(pythonEnvelopeHeader+pythonLogItem(pythonRecord("lost"))))); err == nil {
@@ -635,7 +602,6 @@ func TestEnvelopeLogsAreTurnedAwayWhileEventsFillTheWaitingLimit(t *testing.T) {
 	}
 }
 
-// fakeTransactionWriter records each Transaction batch's receipt time.
 type fakeTransactionWriter struct {
 	receivedAt []time.Time
 }
@@ -645,7 +611,6 @@ func (f *fakeTransactionWriter) WriteTransactionBatch(projectID uint32, transact
 	return nil
 }
 
-// fakeIngestCountsWriter records the Ingest counts written.
 type fakeIngestCountsWriter struct {
 	counts []models.IngestCount
 }
@@ -655,7 +620,6 @@ func (f *fakeIngestCountsWriter) WriteIngestCounts(token string, counts []models
 	return nil
 }
 
-// tickingClock moves on by step each time it is read.
 type tickingClock struct {
 	*clock.Manual
 	step time.Duration
@@ -673,8 +637,6 @@ const transactionEnvelope = `{"trace":{"sample_rate":"0.5"}}` + "\n" + `{"type":
 func TestATransactionsSpansAreCountedInTheSecondItsBatchWasReceived(t *testing.T) {
 	transactions := &fakeTransactionWriter{}
 	counts := &fakeIngestCountsWriter{}
-	// Each read of the clock is 600 ms on: two reads in one request would
-	// fall in different seconds.
 	ticking := tickingClock{clock.NewManual(time.Date(2026, 10, 2, 12, 0, 0, 500_000_000, time.UTC)), 600 * time.Millisecond}
 	service := NewService(Config{
 		Transactions: transactions, NotifySpans: func(uint32) {}, IngestCounts: counts, Clock: ticking, MaxWaiting: 10,

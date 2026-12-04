@@ -14,7 +14,6 @@ import { Textarea } from '@/components/ui/textarea'
 import type { Dashboard } from '@/lib/dashboards/dashboard'
 import type { SharedProps } from '@/types'
 
-/** The Organization's Dashboards: each one's name, chart count and when it last changed. */
 export default function DashboardsIndex({ dashboards }: { dashboards: Dashboard[] }) {
   const orgSlug = usePage<SharedProps>().props.current_org?.slug ?? ''
   const [creating, setCreating] = useState(false)

@@ -26,19 +26,13 @@ import {
 interface MemoryFileProps {
   project: { name: string; slug: string }
   name: string
-  /** The file as it is now, with its text; null after a delete. */
   current: MemoryFile | null
-  /** The newest versions with their text and the path of their version on this page, newest first. */
   history: WithPath<MemoryVersion>[]
-  /** True when the file has versions that are older than history. */
   older_versions: boolean
-  /** The version that the URL opens, or null for the newest. */
   version: number | null
   error: string | null
-  /** The list with no filter, and the list of the file's Project. */
   list_path: string
   project_list_path: string
-  /** Where the edit and the delete go. */
   path: string
 }
 
@@ -46,14 +40,7 @@ function when(time: string): string {
   return format(new Date(time), 'MMM d, HH:mm:ss')
 }
 
-/**
- * The page of one Factory memory file: its text with edit and delete, its
- * history, and the diff of one version (the URL's, else the newest) to the
- * version before. The edit form stays open with its text when the
- * Dispatcher refuses the save or does not answer.
- */
 export default function FactoryMemoryShow({ memory_file: view }: { memory_file: MemoryFileProps }) {
-  // The version that the person opened to edit, or null.
   const [editing, setEditing] = useState<MemoryFile | null>(null)
   const current = view.current
   const state = fileState(current)
@@ -122,7 +109,6 @@ function Text({ current }: { current: MemoryFile }) {
 }
 
 function Edit({ opened, path, onDone }: { opened: MemoryFile; path: string; onDone: () => void }) {
-  // base_version: the Dispatcher refuses the save when a writer changed the file since the person opened it.
   const form = useForm({ text: opened.text ?? '', base_version: opened.version })
   const errors = form.errors as Record<string, string | undefined>
   const save = (event: React.FormEvent) => {

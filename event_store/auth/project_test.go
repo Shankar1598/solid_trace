@@ -7,10 +7,6 @@ import (
 	"testing"
 )
 
-// projectKeysDatabase is a Console database with the columns that
-// ValidateKey reads: Project 1 is an ordinary Project, 2 an Agent Project
-// with two Captured repositories, and 3 an Agent Project with none. Key
-// orphan has no Project row.
 func projectKeysDatabase(t *testing.T) *ProjectAuth {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "console.sqlite3")

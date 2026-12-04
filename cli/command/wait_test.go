@@ -17,10 +17,6 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// 'solidtrace wait' against a Dispatcher that answers the read n (from 0)
-// of each Run with that Run's reads[n] (the last one again after the end),
-// or with fail when it gives true.
-
 type waitDispatcher struct {
 	reads map[string][]dispatcherapi.Run
 	fail  func(w http.ResponseWriter, id string, n int) bool
@@ -35,9 +31,6 @@ func (d *waitDispatcher) requests(id string) int {
 	return d.count[id]
 }
 
-// wait runs 'solidtrace wait' signed in, with args after the command's
-// name and sleep as the CLI's wait between two reads, and gives its exit
-// code, stdout and stderr.
 func (d *waitDispatcher) wait(t *testing.T, sleep func(context.Context, time.Duration) error,
 	args ...string) (int, string, string) {
 	t.Helper()
@@ -78,8 +71,6 @@ func (d *waitDispatcher) wait(t *testing.T, sleep func(context.Context, time.Dur
 
 func runIn(state string) dispatcherapi.Run { return dispatcherapi.Run{State: state} }
 
-// Each state that ends the wait ends it at the first read: the wait looks
-// at the state, not at a change. A closed Run ends it in any state.
 func TestWaitEndsAtOnceForARunThatAlreadyWaitsOrEnded(t *testing.T) {
 	closed := time.Date(2026, 12, 1, 9, 30, 0, 0, time.UTC)
 	for name, run := range map[string]dispatcherapi.Run{
@@ -102,9 +93,6 @@ func TestWaitEndsAtOnceForARunThatAlreadyWaitsOrEnded(t *testing.T) {
 	}
 }
 
-// The states of a Run that goes on do not end the wait: it reads the Run
-// again every 15 seconds until it waits on a person, and then prints the
-// reason and the question.
 func TestWaitGoesOnWhileTheRunGoesOn(t *testing.T) {
 	asks := dispatcherapi.Run{State: dispatcherapi.StateWaitingOnPerson, Reason: "the agent asks a question",
 		Question: "Which branch do I use?"}
@@ -128,7 +116,6 @@ func TestWaitGoesOnWhileTheRunGoesOn(t *testing.T) {
 	}
 }
 
-// The same Run id given two times is read and printed one time.
 func TestWaitReadsARunIDGivenTwoTimesOneTime(t *testing.T) {
 	d := &waitDispatcher{reads: map[string][]dispatcherapi.Run{"r1": {runIn(dispatcherapi.StateDone)}}}
 	code, stdout, stderr := d.wait(t, noWait, "r1", "r1")
@@ -138,8 +125,6 @@ func TestWaitReadsARunIDGivenTwoTimesOneTime(t *testing.T) {
 	}
 }
 
-// Two Runs that end the wait at the same read are both printed, in the
-// order of the ids.
 func TestWaitPrintsEachRunThatEndedItInTheOrderOfTheIDs(t *testing.T) {
 	d := &waitDispatcher{reads: map[string][]dispatcherapi.Run{
 		"r1": {runIn(dispatcherapi.StateRunning), runIn(dispatcherapi.StateFailed)},
@@ -154,7 +139,6 @@ func TestWaitPrintsEachRunThatEndedItInTheOrderOfTheIDs(t *testing.T) {
 	}
 }
 
-// With no RUN_ID, the command shows its usage and exits 2, before a read.
 func TestWaitWithNoRunIDShowsTheUsage(t *testing.T) {
 	d := &waitDispatcher{reads: map[string][]dispatcherapi.Run{"r1": {runIn(dispatcherapi.StateDone)}}}
 	code, stdout, stderr := d.wait(t, noWait)
@@ -164,7 +148,6 @@ func TestWaitWithNoRunIDShowsTheUsage(t *testing.T) {
 	}
 }
 
-// Of two Runs, only the one that ended the wait is printed.
 func TestWaitPrintsOnlyTheRunsThatEndedIt(t *testing.T) {
 	d := &waitDispatcher{reads: map[string][]dispatcherapi.Run{
 		"r1": {runIn(dispatcherapi.StateRunning)},
@@ -178,8 +161,6 @@ func TestWaitPrintsOnlyTheRunsThatEndedIt(t *testing.T) {
 	}
 }
 
-// Agent text cannot move the terminal or add a line that looks like a
-// label: a control character is escaped, and each next line is indented.
 func TestWaitPrintsAgentTextAsPlainText(t *testing.T) {
 	d := &waitDispatcher{reads: map[string][]dispatcherapi.Run{"r1": {{State: dispatcherapi.StateWaitingOnPerson,
 		Question: "Merge it?\nState:    done\x1b[2J\rYes"}}}}
@@ -190,11 +171,6 @@ func TestWaitPrintsAgentTextAsPlainText(t *testing.T) {
 	}
 }
 
-// A read with no answer, or with a server error, does not end the wait,
-// and the next read comes 15 seconds later; 30 of them in a row end the
-// wait. A refusal ends it at once. The read with no answer is the first:
-// Go's HTTP client sends a GET again by itself when a reused connection
-// closes.
 func TestWaitGoesOnThroughReadsWithNoAnswer(t *testing.T) {
 	d := &waitDispatcher{reads: map[string][]dispatcherapi.Run{"r1": {runIn(dispatcherapi.StateRunning),
 		runIn(dispatcherapi.StateRunning), runIn(dispatcherapi.StateRunning), runIn(dispatcherapi.StateDone)}},
@@ -240,8 +216,6 @@ func TestWaitGoesOnThroughReadsWithNoAnswer(t *testing.T) {
 	}
 }
 
-// An id of the wrong shape ends the command before a read; a Run that is
-// not there ends it at the first read, with the Dispatcher's reason.
 func TestWaitRefusesARunIDOfTheWrongShapeOrARunThatIsNotThere(t *testing.T) {
 	d := &waitDispatcher{reads: map[string][]dispatcherapi.Run{"r1": {runIn(dispatcherapi.StateRunning)}}}
 	code, _, stderr := d.wait(t, noWait, "r1", "https://console.example.com/acme/runs/r2")
@@ -256,7 +230,6 @@ func TestWaitRefusesARunIDOfTheWrongShapeOrARunThatIsNotThere(t *testing.T) {
 	}
 }
 
-// Ctrl-C (a stopped context) ends the wait with exit 1, and the Runs go on.
 func TestWaitStopsWhenItsContextEnds(t *testing.T) {
 	d := &waitDispatcher{reads: map[string][]dispatcherapi.Run{"r1": {runIn(dispatcherapi.StateRunning)}}}
 	code, stdout, stderr := d.wait(t, func(context.Context, time.Duration) error { return context.Canceled }, "r1")
@@ -266,7 +239,6 @@ func TestWaitStopsWhenItsContextEnds(t *testing.T) {
 	}
 }
 
-// A wait of 10 minutes on one Run sends at most 60 reads.
 func TestWaitSendsAtMostSixtyReadsInTenMinutes(t *testing.T) {
 	d := &waitDispatcher{reads: map[string][]dispatcherapi.Run{"r1": {runIn(dispatcherapi.StateRunning)}}}
 	var waited time.Duration

@@ -9,14 +9,11 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// storedSchedule is a schedule with the ids that scope it.
 type storedSchedule struct {
 	dispatcherapi.Schedule
 	organizationID, organizationSlug, projectID string
 }
 
-// The Project's slug is the one that the Factory settings last saw. The
-// last Run is the one with the latest fire time.
 const scheduleColumns = `sc.id, sc.organization_id, sc.organization_slug, sc.project_id,
 	COALESCE(fs.project_slug, ''), sc.name, sc.cron, sc.time_zone, sc.prompt, sc.base_branch, sc.paused, sc.next_at,
 	sc.created_at, sc.created_by_id, sc.created_by_name, sc.updated_at, sc.updated_by_id, sc.updated_by_name,
@@ -46,7 +43,6 @@ func scanSchedule(row interface{ Scan(...any) error }) (storedSchedule, error) {
 	return s, err
 }
 
-// schedule reads one schedule of the Organization.
 func (s *store) schedule(organizationID, id string) (storedSchedule, error) {
 	schedule, err := scanSchedule(s.db.QueryRow(`SELECT `+scheduleColumns+scheduleFrom+
 		`WHERE sc.organization_id = ? AND sc.id = ?`, organizationID, id))
@@ -56,8 +52,6 @@ func (s *store) schedule(organizationID, id string) (storedSchedule, error) {
 	return schedule, err
 }
 
-// schedules reads the schedules of the Organization, or of its Project
-// with the id projectID ("" is each Project), by Project and name.
 func (s *store) schedules(organizationID, projectID string) ([]dispatcherapi.Schedule, error) {
 	rows, err := s.db.Query(`SELECT `+scheduleColumns+scheduleFrom+`WHERE sc.organization_id = ?
 		AND (? = '' OR sc.project_id = ?) ORDER BY 5, sc.name, sc.id`, organizationID, projectID, projectID)
@@ -76,7 +70,6 @@ func (s *store) schedules(organizationID, projectID string) ([]dispatcherapi.Sch
 	return list, rows.Err()
 }
 
-// insertSchedule adds a schedule, with its schedule_created Log.
 func (s *store) insertSchedule(sc storedSchedule, by person) error {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -98,15 +91,8 @@ func (s *store) insertSchedule(sc storedSchedule, by person) error {
 	return s.commit(tx)
 }
 
-// errNoChange is the answer of a schedule change that changes nothing.
 var errNoChange = errors.New("no change")
 
-// changeSchedule reads the schedule id of the Organization, gives it to
-// change, and writes the values that a person can change, with the Log of
-// kind, at at. All of it is one transaction, so that a change works on the
-// values of now: two changes at the same time do not undo each other, and
-// a change does not undo a fire of the schedule loop. change returns
-// errNoChange to write nothing; changeSchedule then returns nil.
 func (s *store) changeSchedule(organizationID, id, kind string, at time.Time, by person,
 	change func(sc *storedSchedule) error) error {
 	tx, err := s.db.Begin()
@@ -142,8 +128,6 @@ func (s *store) changeSchedule(organizationID, id, kind string, at time.Time, by
 	return s.commit(tx)
 }
 
-// deleteSchedule deletes a schedule, with its schedule_deleted Log. The
-// Runs that it started stay.
 func (s *store) deleteSchedule(sc storedSchedule, by person, at time.Time) error {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -164,8 +148,6 @@ func (s *store) deleteSchedule(sc storedSchedule, by person, at time.Time) error
 	return s.commit(tx)
 }
 
-// dueSchedules are the ids of the schedules whose next fire time is at
-// now or earlier, oldest first.
 func (s *store) dueSchedules(now time.Time) ([]string, error) {
 	rows, err := s.db.Query(`SELECT id FROM schedules WHERE next_at IS NOT NULL AND next_at <= ? AND paused = 0
 		ORDER BY next_at, id`, now.UnixMicro())
@@ -184,7 +166,6 @@ func (s *store) dueSchedules(now time.Time) ([]string, error) {
 	return ids, rows.Err()
 }
 
-// Kinds of the Logs of a change to a schedule (event.kind).
 const (
 	eventScheduleCreated   = "schedule_created"
 	eventScheduleUpdated   = "schedule_updated"
@@ -193,9 +174,6 @@ const (
 	eventScheduleDeleted   = "schedule_deleted"
 )
 
-// addScheduleLog adds the Log of a person's change of kind to the
-// schedule sc, at sc.UpdatedAt, in tx. It is one of the Dispatcher's own
-// Logs (no run.id).
 func addScheduleLog(tx *sql.Tx, sc storedSchedule, kind string, by person) error {
 	attrs := map[string]any{
 		"event.kind":         kind,
@@ -214,7 +192,6 @@ func addScheduleLog(tx *sql.Tx, sc storedSchedule, kind string, by person) error
 	return addOwnLog(tx, sc.UpdatedAt, "info", message, attrs)
 }
 
-// micros is the time as microseconds, or nil for none.
 func micros(at *time.Time) *int64 {
 	if at == nil {
 		return nil

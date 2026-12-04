@@ -1,20 +1,5 @@
 package harnesscontract_test
 
-// The Harness contract checks (Seam 4). They run the real Claude Code with
-// a cheap model, under the login of the person who runs them, and check
-// what the wrapper depends on. Each check that passes saves its stream in
-// factory/internal/fakeharness/streams, where the scripted Harness of
-// Seam 3 reads it.
-//
-// They are skipped in the usual suites. Run them when the pinned Claude
-// Code version (fakeharness.Version) changes, from factory/:
-//
-//	FACTORY_HARNESS_CONTRACT=1 go test -count=1 -v -timeout 15m ./internal/harnesscontract/
-//
-// FACTORY_CLAUDE names the program (default "claude" on the PATH), and
-// FACTORY_HARNESS_MODEL the model (default "haiku"). A run costs a few US
-// cents; TestMain fails it when the total is more than maxCost.
-
 import (
 	"bufio"
 	"bytes"
@@ -39,13 +24,11 @@ import (
 	"github.com/solidtrace/factory/wrapper"
 )
 
-const maxCost = 0.05 // US dollars for one run of all the checks
+const maxCost = 0.05
 
 var (
-	costMu    sync.Mutex
-	totalCost float64
-	// severalLines is true when a check saw a reply of several lines: one
-	// message id on more than one assistant line of a .jsonl.
+	costMu       sync.Mutex
+	totalCost    float64
 	severalLines bool
 )
 
@@ -60,8 +43,6 @@ func TestMain(m *testing.M) {
 			fmt.Printf("FAIL: the cost is more than %.2f US dollars\n", maxCost)
 			code = 1
 		}
-		// The parse counts a reply of several lines one time. A run of all
-		// the checks must see one such reply, or that rule is not checked.
 		if f := flag.Lookup("test.run"); f != nil && f.Value.String() == "" && !severalLines {
 			fmt.Println("FAIL: no check saw a reply of several lines in a .jsonl")
 			code = 1
@@ -72,8 +53,7 @@ func TestMain(m *testing.M) {
 
 var (
 	globalOnce sync.Once
-	madeGlobal string // the global settings file that this run made, if any
-	// oldBackups holds the backups of the global settings file before the run.
+	madeGlobal string
 	oldBackups map[string]bool
 )
 
@@ -119,9 +99,6 @@ func globalBackups(config string) []string {
 var versionOnce sync.Once
 var versionErr error
 
-// contract skips the test unless the run asks for the contract checks, and
-// gives a fresh place for one check: a git checkout with the repository's
-// own .claude settings, and a hooks directory outside it.
 func contract(t *testing.T) *place {
 	t.Helper()
 	if os.Getenv("FACTORY_HARNESS_CONTRACT") != "1" {
@@ -185,11 +162,10 @@ type place struct {
 	program, model          string
 	home, config            string
 	origin, checkout, hooks string
-	project                 string // CLAUDE_CODE_PROJECT_DIR_NAME
+	project                 string
 	sessions                []string
 }
 
-// transcriptDir is where Claude Code keeps this place's Agent sessions.
 func (p *place) transcriptDir() string { return filepath.Join(p.config, "projects", p.project) }
 
 func (p *place) cleanup() {
@@ -205,9 +181,6 @@ func (p *place) cleanup() {
 	}
 }
 
-// writeHooks writes the wrapper's Stop hook and a reduced report command.
-// The hook refuses the end of a turn until the report command ran in that
-// turn, and gives up after two refusals, as the wrapper's hook does.
 func (p *place) writeHooks() {
 	stop := `#!/bin/bash
 H="$(dirname "$0")"; IN=$(cat)
@@ -235,9 +208,6 @@ func (p *place) writeSettings(name string, v any) {
 	must(p.t, os.WriteFile(filepath.Join(p.hooks, name), b, 0o600))
 }
 
-// makeOrigin makes the repository's remote, with a README and the
-// repository's own .claude settings: a Stop hook that writes a line to a
-// file outside the checkout.
 func (p *place) makeOrigin() {
 	seed := filepath.Join(filepath.Dir(p.origin), "seed")
 	must(p.t, os.MkdirAll(filepath.Join(seed, ".claude"), 0o700))
@@ -265,8 +235,6 @@ func (p *place) git(dir string, args ...string) {
 	}
 }
 
-// paths gives the replacements for this place's local paths in a saved
-// stream. The report command reads as the factory's report command.
 func (p *place) paths() map[string]string {
 	return map[string]string{
 		filepath.Join(p.hooks, "report"): "solidtrace report",
@@ -286,7 +254,6 @@ func (p *place) hookLog(name string) []string {
 	return strings.Fields(strings.TrimSpace(string(b)))
 }
 
-// proc is one Claude Code process, driven as the wrapper drives it.
 type proc struct {
 	t       *testing.T
 	cmd     *exec.Cmd
@@ -307,8 +274,7 @@ type proc struct {
 type opts struct {
 	session, resume string
 	stopHook        bool
-	// env is added last to the environment of Claude Code.
-	env []string
+	env             []string
 }
 
 func (p *place) run(o opts) *proc {
@@ -347,8 +313,6 @@ func (p *place) run(o opts) *proc {
 			c.cmd.Wait()
 		}
 	})
-	// The cost is added at the end of the test, also after a Fatal or a
-	// kill, from the last total_cost_usd that the process gave.
 	p.t.Cleanup(c.addCost)
 	go func() {
 		sc := bufio.NewScanner(stdout)
@@ -399,7 +363,6 @@ func (c *proc) send(v map[string]any) {
 	}
 }
 
-// message writes a user message with this uuid, and gives the time.
 func (c *proc) message(uuid, text string) time.Duration {
 	c.t.Helper()
 	c.sent[uuid] = true
@@ -415,7 +378,6 @@ func (c *proc) interrupt(id string) time.Duration {
 	return time.Since(c.start)
 }
 
-// until reads events up to the first that matches.
 func (c *proc) until(what string, match func(map[string]any) bool, limit time.Duration) harnesscontract.Event {
 	c.t.Helper()
 	deadline := time.After(limit)
@@ -434,7 +396,6 @@ func (c *proc) until(what string, match func(map[string]any) bool, limit time.Du
 	}
 }
 
-// quiet reads events until none comes for d.
 func (c *proc) quiet(d time.Duration) {
 	for {
 		select {
@@ -448,7 +409,6 @@ func (c *proc) quiet(d time.Duration) {
 	}
 }
 
-// end closes stdin and gives the exit code.
 func (c *proc) end() int {
 	c.t.Helper()
 	c.closed = true
@@ -493,8 +453,6 @@ func (c *proc) all() []harnesscontract.Event {
 	return append([]harnesscontract.Event(nil), c.events...)
 }
 
-// addCost adds the cost of the process: the total_cost_usd of its last
-// result, which Claude Code gives for the whole process.
 func (c *proc) addCost() {
 	cost := processCost(c.all())
 	c.t.Logf("this process cost %.4f US dollars", cost)
@@ -503,8 +461,6 @@ func (c *proc) addCost() {
 	costMu.Unlock()
 }
 
-// save keeps the process's stream for the scripted Harness when the check
-// passes.
 func (c *proc) save(name, notes string) {
 	c.t.Cleanup(func() {
 		if c.t.Failed() {
@@ -528,7 +484,6 @@ func (c *proc) save(name, notes string) {
 	})
 }
 
-// transcript reads the Agent session's .jsonl.
 func (c *proc) transcript() []map[string]any {
 	c.t.Helper()
 	file := filepath.Join(c.place.transcriptDir(), c.session+".jsonl")
@@ -555,7 +510,6 @@ func echoOf(uuid string) func(map[string]any) bool {
 	return func(e map[string]any) bool { return e["type"] == "user" && e["uuid"] == uuid && e["isReplay"] == true }
 }
 
-// toolUse gives the first tool_use block of an assistant event, or nil.
 func toolUse(e map[string]any) map[string]any {
 	if e["type"] != "assistant" {
 		return nil
@@ -624,8 +578,6 @@ func newUUID() string {
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:])
 }
 
-// --- The checks ---
-
 // The init event of a headless Execution in bypass mode: the permission
 // mode, and the tools without AskUserQuestion (--disallowedTools).
 // The first message of an Execution: its replay echo and its user line in
@@ -636,8 +588,6 @@ func TestContractTurnWithToolCall(t *testing.T) {
 	c := p.run(opts{session: newUUID()})
 	c.save("turn-with-tool-call", "One message. The agent runs one Bash tool call (git status) and replies; one result. No Stop hook.")
 	first := newUUID()
-	// The sentence before the tool call asks for a reply of several lines:
-	// a text block and a tool_use block with one message id.
 	c.message(first, "First write one short sentence that says what you will run. Then use Bash to run `git status --short --branch` in this directory. Then reply in one sentence with the branch name.")
 	init := c.until("the init event", is("system", "init"), 90*time.Second)
 	c.until("the echo of the first message", echoOf(first), 90*time.Second)
@@ -677,11 +627,6 @@ func TestContractTurnWithToolCall(t *testing.T) {
 	c.checkReplies(lines)
 }
 
-// checkReplies checks the lines of each reply in the .jsonl: each assistant
-// event and each assistant line has a message id, the stream and the
-// .jsonl have the same ids, and the lines of one id have the same usage,
-// so that a parse that counts each message id one time (on its last line)
-// counts the reply one time.
 func (c *proc) checkReplies(lines []map[string]any) {
 	c.t.Helper()
 	problems, several := replyProblems(c.all(), lines)
@@ -695,8 +640,6 @@ func (c *proc) checkReplies(lines []map[string]any) {
 	}
 }
 
-// replyProblems gives what is wrong with the replies of a stream and its
-// .jsonl, and whether a reply has several lines in the .jsonl.
 func replyProblems(events []harnesscontract.Event, lines []map[string]any) (problems []string, several bool) {
 	streamIDs := map[string]int{}
 	for _, ev := range events {
@@ -843,8 +786,6 @@ func TestContractMessageDuringToolCall(t *testing.T) {
 	if n := count(events, is("result", "")); n != 1 {
 		t.Errorf("%d results; want one for the two messages", n)
 	}
-	// The echo of the second message holds the word BANANA. So look for it
-	// only in the replies after the echo and in the result.
 	if !answered(events, echoAt, "BANANA") {
 		t.Errorf("the agent did not answer the second message in the same turn")
 	}
@@ -956,8 +897,6 @@ func TestContractBackgroundTask(t *testing.T) {
 	} else if n := count(events[ended:], is("result", "")); n != 1 {
 		t.Errorf("%d results after the task ended; want 1, from the turn that Claude Code starts by itself", n)
 	}
-	// The wrapper's Stop hook counts the running background tasks from the
-	// tasks list of background_tasks_changed.
 	if started >= 0 && ended >= 0 {
 		task, _ := events[started].Data["task_id"].(string)
 		if !runningTasks(events[:resultAt], task, 1) {
@@ -970,8 +909,6 @@ func TestContractBackgroundTask(t *testing.T) {
 	t.Logf("events: %v; exit %d", events, code)
 }
 
-// runningTasks is true when a background_tasks_changed event in the events
-// gives n running tasks, the task among them when n > 0.
 func runningTasks(events []harnesscontract.Event, task string, n int) bool {
 	for _, ev := range events {
 		if !is("system", "background_tasks_changed")(ev.Data) {
@@ -993,14 +930,6 @@ func runningTasks(events []harnesscontract.Event, task string, n int) bool {
 	return false
 }
 
-// A resume from a restored directory, and a resume with no tool-results.
-// Execution 1 learns a code word. Then each trace of it under the config
-// directory goes away, the checkout is cloned again at the same path, and
-// only the .jsonl and the <session id>/ directory come back. Execution 2
-// resumes it, knows the code word, and makes a large tool output that
-// goes to tool-results/. That folder is deleted, and Execution 3 resumes
-// again. The first message of each Execution has the wrapper's uuid in
-// the .jsonl.
 func TestContractResume(t *testing.T) {
 	p := contract(t)
 	session := newUUID()
@@ -1013,7 +942,6 @@ func TestContractResume(t *testing.T) {
 		t.Fatalf("Execution 1: exit %d; stderr %q", code, c1.stderr.String())
 	}
 
-	// Move the Agent session away, as the end of an Execution on a VM does.
 	aside := t.TempDir()
 	jsonl := filepath.Join(p.transcriptDir(), session+".jsonl")
 	dir := filepath.Join(p.transcriptDir(), session)
@@ -1023,8 +951,6 @@ func TestContractResume(t *testing.T) {
 	}
 	must(t, os.RemoveAll(p.checkout))
 	p.clone()
-	// Restore only the .jsonl and the <session id>/ directory, as a download
-	// from SolidTrace does.
 	must(t, os.MkdirAll(p.transcriptDir(), 0o700))
 	must(t, os.Rename(filepath.Join(aside, "project", session+".jsonl"), jsonl))
 	if _, err := os.Stat(filepath.Join(aside, "project", session)); err == nil {
@@ -1072,8 +998,6 @@ func TestContractResume(t *testing.T) {
 	}
 }
 
-// answered is true when an assistant reply after the event at, or the
-// result after it, holds the word.
 func answered(events []harnesscontract.Event, at int, word string) bool {
 	if at < 0 {
 		return false
@@ -1146,8 +1070,6 @@ func TestContractSubprocessEnvScrub(t *testing.T) {
 
 		c := p.run(opts{session: newUUID(), env: []string{
 			agentsocket.Env + "=" + socket, agentsocket.EvidenceEnv + "=" + evidence,
-			// The machine's environment turns the scrub on; the wrapper's
-			// value comes last.
 			wrapper.EnvSubprocessScrub + "=1", wrapper.EnvSubprocessScrub + "=0"}})
 		c.message(newUUID(), "Use Bash to run this one command exactly as written, then reply with the word DONE: "+
 			"env >\"$"+agentsocket.EvidenceEnv+"/env.txt\" && curl -sS --unix-socket \"$"+agentsocket.Env+"\" "+

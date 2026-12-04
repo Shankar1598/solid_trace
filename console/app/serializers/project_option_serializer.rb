@@ -1,10 +1,5 @@
 # frozen_string_literal: true
 
-# A Project as the explorer's and Dashboards' Project pickers know it.
-# log_retention_days is how far back its Logs go, its own Retention or the
-# instance's default, so the time-range picker can turn away longer ranges;
-# trace_retention_days is the same for its Spans.
-# description is what it holds, for agents over MCP to pick the Project to query.
 class ProjectOptionSerializer
   def self.list(projects)
     settings = InstanceSetting.current

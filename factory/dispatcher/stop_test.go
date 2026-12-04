@@ -9,7 +9,6 @@ import (
 )
 
 func TestStopOnAQueuedRunMakesItStoppedWithNoExecutionAndAStopEventWithThePerson(t *testing.T) {
-	// No Runner: the Run stays queued.
 	env := newEnv(t)
 	ana, ben := env.Member("Ana"), env.Member("Ben")
 	id, _ := start(t, ana, "--dispatcher", env.URL(), "--project", "checkout", "Fix the flaky cart test")

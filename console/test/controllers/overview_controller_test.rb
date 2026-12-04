@@ -2,8 +2,6 @@
 
 require "test_helper"
 
-# The Overview page: an Organization's band and rates over Today, 7 or 30
-# UTC days, from EventStore's /overview, for any member.
 class OverviewControllerTest < ActionDispatch::IntegrationTest
   include IntegrationTestHelper
 
@@ -18,8 +16,6 @@ class OverviewControllerTest < ActionDispatch::IntegrationTest
     travel_to Time.utc(2026, 10, 2, 13, 0, 0)
   end
 
-  # An answer of EventStore's /overview. Every stored day has Source counts
-  # unless stored_counted_bytes says less.
   def answer(received_bytes: 4000, kept_bytes: 3000, stored_bytes: 1000, stored_counted_bytes: stored_bytes,
              since: "2026-10-02T09:00:00Z", source_counts_since: "2026-09-01")
     {
@@ -139,7 +135,6 @@ class OverviewControllerTest < ActionDispatch::IntegrationTest
     assert_equal({ "projects" => false, "logs" => true }, overview_props(overview_url(org_slug: "acme"))["empty"])
   end
 
-  # An answer's day: the Logs each Project received, by id, and the bytes.
   def day(day, logs, received_bytes: 0, stored_bytes: 0, peak: 0)
     {
       day: day, stored: { logs: 0, bytes: stored_bytes },
@@ -149,7 +144,6 @@ class OverviewControllerTest < ActionDispatch::IntegrationTest
     }
   end
 
-  # An answer's Project.
   def project(id, logs: 0, received_bytes: 0, kept_bytes: received_bytes, stored_bytes: 0, stored_counted_bytes: stored_bytes,
               all_logs: 0, oldest_day: nil, last_log_at: nil)
     {
@@ -192,7 +186,6 @@ class OverviewControllerTest < ActionDispatch::IntegrationTest
   end
 
   test "each Project wears a Chart colour in creation order, and the eighth on fold into Other" do
-    # @web and @api came first; seven more make nine.
     more = (1..7).map { |n| create(:project, organization: @organization, name: "More #{n}", created_at: Time.utc(2026, 10, 1) + n.minutes) }
     @web.update!(created_at: Time.utc(2026, 9, 1))
     @api.update!(created_at: Time.utc(2026, 9, 2))
@@ -207,7 +200,6 @@ class OverviewControllerTest < ActionDispatch::IntegrationTest
 
     daily = overview_props(overview_url(org_slug: "acme", range: "7d"))["daily"]
 
-    # Web takes the first colour though it has no Logs the first day.
     series = daily["series"]
     assert_equal [ "Web", "Api", *(1..5).map { |n| "More #{n}" }, "Other" ], series.map { |s| s["name"] }
     assert_equal [ *1..8 ], series.map { |s| s["color"] }
@@ -243,7 +235,6 @@ class OverviewControllerTest < ActionDispatch::IntegrationTest
     assert_equal [ 7, false ], web.values_at("retention_days", "retention_is_default")
     assert_equal [ "2026-09-26", { "logs" => 90, "bytes" => 1800 } ], web.values_at("oldest_day", "all_days")
     assert_equal [ "2026-10-02T12:30:00Z", false, true ], web.values_at("last_log_at", "stale", "has_logs")
-    # Api's Retention is the instance's, its last Log over an hour ago.
     assert_equal [ 45, true ], api.values_at("retention_days", "retention_is_default")
     assert_equal [ nil, 0.25, true ], api.values_at("ratio", "share", "stale")
   end
@@ -268,7 +259,6 @@ class OverviewControllerTest < ActionDispatch::IntegrationTest
       by_logs: [ source.(@api.id, "worker", "", 20, 500, 5), source.(@web.id, "web", "a.log", 10, 2500, 0) ],
       by_bytes: [ source.(@web.id, "web", "a.log", 10, 2500, 0), source.(@api.id, "worker", "", 20, 500, 5) ],
     }
-    # 35 Logs kept and 3 dropped make 38 sent; 3000 bytes kept.
     stub_request(:post, @overview_url).to_return(status: 200, body: answer.merge(sources: sources).to_json)
     sign_in_as(@member)
 

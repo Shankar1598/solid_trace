@@ -11,7 +11,6 @@ import (
 	"time"
 )
 
-// operator runs 'dispatcher accounts args...' on the server VM, with stdin.
 func operator(t *testing.T, database, stdin string, args ...string) (code int, stdout, stderr string) {
 	t.Helper()
 	var out, errs bytes.Buffer
@@ -22,8 +21,6 @@ func operator(t *testing.T, database, stdin string, args ...string) (code int, s
 	return code, out.String(), errs.String()
 }
 
-// newDatabase makes the Dispatcher's database, as the Dispatcher's first
-// start does, and gives its path.
 func newDatabase(t *testing.T) string {
 	t.Helper()
 	db := filepath.Join(t.TempDir(), "d.sqlite3")
@@ -60,7 +57,6 @@ func TestTheOperatorAddsListsAndRemovesAccountsAndTheListShowsNoToken(t *testing
 	if strings.Contains(out, "sk-ant") {
 		t.Errorf("the list shows a token:\n%s", out)
 	}
-	// The token is stored encrypted: no file of the database holds it.
 	files, _ := filepath.Glob(db + "*")
 	for _, f := range files {
 		if b, _ := os.ReadFile(f); bytes.Contains(b, []byte("ana-token")) {
@@ -96,8 +92,6 @@ func TestTheOperatorCommandRefusesAnAbsentTokenAndAnAPIKey(t *testing.T) {
 	}
 }
 
-// A first line longer than the command reads is refused, not cut to a
-// token that does not work. A line of the longest length is a token.
 func TestAddRefusesATokenLineLongerThan64KB(t *testing.T) {
 	db := newDatabase(t)
 	long := "sk-ant-oat01-" + strings.Repeat("a", 64<<10)
@@ -113,9 +107,6 @@ func TestAddRefusesATokenLineLongerThan64KB(t *testing.T) {
 	}
 }
 
-// The remove says what happens to the account's Executions: a running one
-// keeps its token, and one that has not taken its task goes back in the
-// queue.
 func TestRemoveSaysWhatHappensToTheAccountsExecutions(t *testing.T) {
 	db := newDatabase(t)
 	if code, out, errs := operator(t, db, anaToken+"\n", "add", "ana"); code != 0 {
@@ -150,8 +141,6 @@ func TestTheOperatorCommandRefusesADatabaseThatIsNotThere(t *testing.T) {
 
 func TestAddReadsTheTokenToTheEndOfItsLineAndDoesNotWaitForTheEndOfStdin(t *testing.T) {
 	db := newDatabase(t)
-	// As an operator who pastes the token and presses Enter: stdin stays
-	// open.
 	stdin, paste := io.Pipe()
 	defer paste.Close()
 	go paste.Write([]byte(anaToken + "\n"))

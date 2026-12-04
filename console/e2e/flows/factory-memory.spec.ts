@@ -2,16 +2,6 @@ import { test, expect, type Page } from '@playwright/test'
 import { ADMIN, ORG, PROJECT } from '../support/data'
 import { factoryFlow } from '../support/factoryFlow'
 
-// Coding agents › Factory memory, with the real Dispatcher and the real
-// wrapper (the flow stack) against this stack's Console and EventStore.
-// A Run's scripted Claude Code saves db.md in its memory folder. Then a
-// person opens the sidebar entry, filters to the Project, sees db.md with
-// the Run's link, and edits it (version 2 by the person). A save from a
-// version that another tab changed is refused, and the form keeps its
-// text. Then the person deletes the file (it leaves the list, and its
-// history stays). The Run page lists db.md.
-// factory-memory-perf.spec.ts times the list page with 600 files.
-
 const ENTRY = 'flows.example/flowteam/*'
 const flow = factoryFlow('factory-memory', ENTRY)
 const REPOSITORY = `bitbucket.org/example/${PROJECT}`
@@ -72,7 +62,6 @@ test('a person sees what a Run saved in the Factory memory, edits it and deletes
   await expect.poll(() => solidtrace(admin(), ['runs', 'get', ...dispatcher, runId]).out,
     { message: `Run ${runId} is done\n${flow.log()}`, timeout: 90_000, intervals: [1_000] }).toMatch(/^State:\s+done$/m)
 
-  // The sidebar entry, in the Coding agents group after Evidence files.
   await page.goto(`/${ORG}/issues`)
   const nav = page.getByRole('navigation', { name: 'Main' })
   const group = nav.getByRole('button', { name: 'Coding agents' })
@@ -84,7 +73,6 @@ test('a person sees what a Run saved in the Factory memory, edits it and deletes
   await expect(page).toHaveTitle('Factory memory · SolidTrace')
   await expect(nav.getByRole('link', { name: 'Factory memory' })).toHaveAttribute('aria-current', 'page')
 
-  // The filter, with the Project's made MEMORY.md.
   await page.getByRole('combobox', { name: 'Project' }).click()
   await page.getByRole('option', { name: 'SolidTrace Project', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`/${ORG}/factory_memory\\?project=${PROJECT}$`))
@@ -95,7 +83,6 @@ test('a person sees what a Run saved in the Factory memory, edits it and deletes
   await expect(page.locator('[data-section="memory-index"] pre')).toHaveText('- [db](db.md) — the tests need make dbz first')
   await shot(page, 'list-filtered')
 
-  // Edit: version 2 by the person.
   await row.getByRole('link', { name: 'db.md' }).click()
   await expect(page).toHaveURL(new RegExp(`/${ORG}/factory_memory/${PROJECT}/db\\.md$`))
   await expect(page.locator('[data-memory-text]')).toHaveText(DB.trimEnd())
@@ -106,14 +93,12 @@ test('a person sees what a Run saved in the Factory memory, edits it and deletes
   await expect(page.locator('[data-memory-text]')).toHaveText(EDITED.trimEnd())
   const history = page.locator('[data-section="history"] tbody tr')
   await expect(history).toHaveCount(2)
-  // The Dispatcher names a person writer as Console's token names the person: by email.
   await expect(history.nth(0).locator('[data-cell="writer"]')).toHaveText(ADMIN.email)
   await expect(history.nth(1).locator('[data-cell="writer"]')).toHaveText(`Run ${runId}`)
   await expect(page.locator('[data-diff] [data-line="removed"]')).toHaveText(['-Run make dbz before the tests.'])
   await expect(page.locator('[data-diff] [data-line="added"]')).toHaveText(['+Run make dbz, then make test.'])
   await shot(page, 'file-with-history')
 
-  // A save from a version that is not current: another tab saved version 3 after this tab opened version 2.
   await page.getByRole('button', { name: 'Edit' }).click()
   const other = await page.context().newPage()
   await other.goto(page.url())
@@ -130,12 +115,10 @@ test('a person sees what a Run saved in the Factory memory, edits it and deletes
   await page.getByRole('button', { name: 'Cancel' }).click()
   await expect(page.locator('[data-memory-text]')).toHaveText(OTHER_TAB.trimEnd())
 
-  // The version that a URL opens.
   await page.goto(`/${ORG}/factory_memory/${PROJECT}/db.md?version=1`)
   await expect(page.locator('[data-section="version"]')).toHaveAttribute('data-version-open', '1')
   await expect(page.locator('[data-diff] [data-line="removed"]')).toHaveCount(0)
 
-  // Delete: it leaves the list, and its history stays.
   page.once('dialog', dialog => dialog.accept())
   await page.getByRole('button', { name: 'Delete' }).click()
   await expect(page).toHaveURL(new RegExp(`/${ORG}/factory_memory\\?project=${PROJECT}$`))
@@ -146,7 +129,6 @@ test('a person sees what a Run saved in the Factory memory, edits it and deletes
   await expect(history).toHaveCount(4)
   await expect(history.nth(0)).toContainText('Deleted')
 
-  // The Run page lists the version that the Run wrote, with its link.
   await page.goto(`/${ORG}/runs/${runId}`)
   const memory = page.locator('[data-section="memory"]')
   await expect(memory.getByRole('link', { name: 'db.md' })).toHaveAttribute('href', `/${ORG}/factory_memory/${PROJECT}/db.md?version=1`)

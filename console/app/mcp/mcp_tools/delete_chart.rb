@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # Deletes a Chart from a Dashboard.
   class DeleteChart < Base
     include DashboardTool
 

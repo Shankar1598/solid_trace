@@ -2,7 +2,6 @@
 
 require "test_helper"
 
-# get_overview: an Organization's Overview, the sections its page shows.
 class McpOverviewToolsTest < ActiveSupport::TestCase
   include McpTestHelper
 
@@ -84,7 +83,6 @@ class McpOverviewToolsTest < ActiveSupport::TestCase
   test "get_overview answers what Today's volume, scaled to 30 days, would cost at other tools, with the prices' date" do
     band = answer[:band].merge(received: { logs: 1_000_000, bytes: 10**9, bytes_on_wire: 2**30, requests: 4 })
     projects = [ { project_id: @web.id, received: { logs: 1_000_000, bytes: 10**9 } } ]
-    # Today's whole day, so the volume is 30 times it.
     rates = answer[:rates].merge(seconds: 86_400)
     stub_request(:post, @overview_url).to_return(status: 200, body: answer.merge(band: band, projects: projects, rates: rates).to_json)
 
@@ -93,7 +91,6 @@ class McpOverviewToolsTest < ActiveSupport::TestCase
     tools = got.json["other_tools"]
     assert_equal "2026-10-24", tools["checked_on"]
     assert_equal [ 1, true ], tools["volume"].values_at("days", "scaled")
-    # 30 GB and 30 million Logs kept 30 days (the instance default); 30 GiB on the wire.
     assert_equal({ "datadog" => 115.5, "better_stack" => 4.5, "axiom" => 25.0 },
       tools["tools"].to_h { |t| [ t["key"], t["monthly_usd"] ] })
     assert_equal 3.6, tools.dig("egress", "monthly_usd")
@@ -122,8 +119,6 @@ class McpOverviewToolsTest < ActiveSupport::TestCase
   end
 
   test "get_overview answers what Today's Spans, scaled to 30 days, would cost at Datadog APM's list prices" do
-    # Today's whole day: 2 million Spans in 10 GB from Web, kept 14 days (the
-    # instance default); none from Api.
     @api = create(:project, organization: @acme, slug: "api")
     rates = answer[:rates].merge(seconds: 86_400)
     projects = [
@@ -136,8 +131,6 @@ class McpOverviewToolsTest < ActiveSupport::TestCase
 
     assert_equal [ "https://www.datadoghq.com/pricing/list/", "2026-10-27" ], apm.values_at("url", "checked_on")
     assert_equal({ "spans" => 60_000_000, "bytes" => 300 * 10**9, "hosts" => 1 }, apm["volume"])
-    # One APM host at $36, (300 − 150 included) GB × $0.10, and every Span
-    # indexed 15 days (the shortest ≥ 14): (60M − 1M included) × $2.55 / M.
     assert_equal 201.45, apm["monthly_usd"]
     assert_equal 36.0, apm["per_host_usd"]
   end

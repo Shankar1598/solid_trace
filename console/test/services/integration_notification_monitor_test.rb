@@ -4,9 +4,6 @@ require "test_helper"
 require "active_job/test_helper"
 require "webmock/minitest"
 
-# The outbox for Monitors: monitor_changed writes rows, and the tick delivers
-# them apart from Issue rows, as an ordered chain per group of a Monitor.
-# Observes only Notification rows, outbound HTTP (WebMock) and scheduled jobs.
 class IntegrationNotificationMonitorTest < ActiveSupport::TestCase
   include ActiveJob::TestHelper
   include ActiveSupport::Testing::TimeHelpers
@@ -32,7 +29,7 @@ class IntegrationNotificationMonitorTest < ActiveSupport::TestCase
 
   test "a change writes one row per active Integration of the Monitor and schedules its tick" do
     inactive = @organization.integrations.create!(provider: "slack", settings: { "webhook_url" => SLACK_URL }, active: false)
-    @organization.integrations.create!(provider: "slack", settings: { "webhook_url" => SLACK_URL }) # not the Monitor's
+    @organization.integrations.create!(provider: "slack", settings: { "webhook_url" => SLACK_URL })
     @monitor.integrations << inactive
 
     assert_difference -> { Notification.count }, 1 do

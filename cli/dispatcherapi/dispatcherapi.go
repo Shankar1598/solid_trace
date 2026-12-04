@@ -1,7 +1,6 @@
 // Package dispatcherapi is the client of the Dispatcher's private API, at
 // /api/v1 on the private listener, and the shapes of its requests and
-// answers. The Dispatcher uses the same shapes, so the two cannot differ.
-// Each call sends the sign-in's access token; a 401 gets one refresh of
+// answers. Each call sends the sign-in's access token; a 401 gets one refresh of
 // the token and one more try.
 package dispatcherapi
 
@@ -41,8 +40,7 @@ const (
 	// person switches its account. A message waits on the Run until it
 	// continues.
 	StateWaitingOnAccountLimit = "waiting_on_account_limit"
-	// StateTakenOver is a Run whose Execution a person works in (ticket
-	// 61 sets it). A message waits on the Run, in its events, and is not
+	// StateTakenOver is a Run whose Execution a person works in. A message waits on the Run, in its events, and is not
 	// typed into the terminal.
 	StateTakenOver = "taken_over"
 )
@@ -53,7 +51,7 @@ const ReasonTakeOverNoReport = "take-over ended with no report"
 
 // MachineLost is the reason of a lost machine that the Runner reports:
 // the machine went with no notice to the wrapper. With EndPreempted and
-// EndMachineStopped, it restarts the Run (the spec's V7).
+// EndMachineStopped, it restarts the Run.
 const MachineLost = "machine lost"
 
 // MaxLostInARow is how many lost machines in a row restart a Run. The
@@ -184,8 +182,7 @@ const (
 	// FlagNoPR: the Run pushed no branch, or has no open PR.
 	FlagNoPR = "No PR"
 	// FlagCauseReport: an Issue or a Monitor Run that is done with a
-	// cause report and no PR. Its standing task opens a PR only when a
-	// check proves the fix, so it has neither of the other flags.
+	// cause report and no PR.
 	FlagCauseReport = "Cause report"
 )
 
@@ -324,8 +321,7 @@ const MaxCheckText = 64 << 10
 const MaxEvidencePath = 1024
 
 // MaxChecksJSON is the most bytes that the checks of a report take in
-// JSON. With MaxEvidence paths and the summary, a report then stays below
-// the 1 MiB body that the Dispatcher reads.
+// JSON.
 const MaxChecksJSON = 512 << 10
 
 // CheckResult is the record of one check that the wrapper ran: the
@@ -355,9 +351,7 @@ type Task struct {
 	ExecutionID string `json:"execution_id"`
 	Prompt      string `json:"prompt"`
 	// MessageID is the uuid that the wrapper gives the prompt when it
-	// writes it to the harness (see TaskMessageID). The Execution's
-	// started event names it, so that the Agent session page can say that
-	// the factory said the prompt. "" from an older Dispatcher: the
+	// writes it to the harness (see TaskMessageID). "" from an older Dispatcher: the
 	// wrapper makes a uuid.
 	MessageID string `json:"message_id,omitempty"`
 	// Repository is host/workspace/name.
@@ -440,7 +434,7 @@ type Task struct {
 }
 
 // Restore tells a new Execution that the machine of the Run's last
-// Execution was lost (the spec's V6), or that a take-over ended.
+// Execution was lost, or that a take-over ended.
 type Restore struct {
 	// Reason is EndPreempted, EndMachineStopped or MachineLost: why the
 	// last machine went. It is TakeOverEnded when the last Execution was
@@ -836,8 +830,6 @@ type ExecutionEnd struct {
 	// a download that failed.
 	Memory []string `json:"memory,omitempty"`
 	// SaveFailed is true when the save at the end of a take-over failed.
-	// A Dispatcher from before it refuses the body (the wrapper then
-	// sends the end call with no SaveFailed).
 	SaveFailed bool `json:"save_failed,omitempty"`
 }
 
@@ -1157,10 +1149,7 @@ type Schedules struct {
 const (
 	MaxMemoryFiles    = 200
 	MaxMemoryFileSize = 64 << 10
-	// MaxMemoryName is short, so that each file's line of the made
-	// MemoryIndex has its full link and some of its description in
-	// MaxMemoryIndex/MaxMemoryFiles bytes.
-	MaxMemoryName = 64
+	MaxMemoryName     = 64
 	// MaxMemoryIndex is the largest made MemoryIndex. Claude Code loads
 	// only about the first 24.4 KB of MEMORY.md (measured with 200 files),
 	// so a longer index hides its last files from the Run.
@@ -1168,27 +1157,14 @@ const (
 	// MaxMemorySave is the largest body of the wrapper's save call: each
 	// file at its limit as JSON writes usual text (jsonEscapeUsual), and
 	// 1 MB for the names, the base versions and the deletes. The wrapper
-	// sends a larger save in more calls. One change at the most escapes
-	// (JSONEscapeMost × MaxMemoryFileSize) is much smaller, so each change
-	// goes in a call.
+	// sends a larger save in more calls.
 	MaxMemorySave = MaxMemoryFiles*(jsonEscapeUsual*MaxMemoryFileSize) + 1<<20
 	// MaxMemoryChanges is the most changes of one save call.
 	MaxMemoryChanges = 2 * MaxMemoryFiles
-	// MaxRunMemoryVersions is the most versions that one Run writes. It
-	// keeps an agent that rewrites its files at each upload pass from
-	// filling the Dispatcher's disk: a Run writes at most about
-	// MaxRunMemoryVersions × MaxMemoryFileSize (128 MB). A usual Run writes
-	// tens of versions, and 2000 lets a Run rewrite each of 200 files 10
-	// times.
+	// MaxRunMemoryVersions is the most versions that one Run writes.
 	MaxRunMemoryVersions = 2000
 	// MaxPersonMemoryVersions is the most versions that one person writes
-	// in one Project in a rolling day (the 24 hours before the write). It
-	// keeps an agent with the person's MCP token that writes in a loop
-	// from filling the Dispatcher's disk: a person writes at most about
-	// MaxPersonMemoryVersions × MaxMemoryFileSize (64 MB) in a Project in
-	// a day. A person who edits in Console writes tens of versions in a
-	// day, and 1000 lets the person's agent rewrite each of 200 files 5
-	// times.
+	// in one Project in a rolling day (the 24 hours before the write).
 	MaxPersonMemoryVersions = 1000
 	// MaxMemoryHistory is the most versions that the read of one memory
 	// file gives, newest first: at most MaxMemoryHistory ×
@@ -1639,8 +1615,6 @@ func (c *Client) SaveTrackerSettings(ctx context.Context, name string, save Trac
 	return connection, err
 }
 
-// call sends one request and decodes the answer into into (nil reads no
-// answer).
 func (c *Client) call(ctx context.Context, method, path string, body, into any) error {
 	var payload []byte
 	if body != nil {

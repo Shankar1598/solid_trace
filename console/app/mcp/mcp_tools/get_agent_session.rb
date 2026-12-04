@@ -1,9 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # One Agent session, as its Agent session page shows it
-  # (AgentSessionView): the header, the subagents and one page of the
-  # timeline, or of a search in it.
   class GetAgentSession < Base
     include AgentSessionTool
     include AgentTaskTool

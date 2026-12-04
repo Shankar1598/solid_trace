@@ -14,32 +14,13 @@ import (
 	"github.com/solidtrace/event_store/pkg/logger"
 )
 
-// Retention, Project deletion and the disk limit delete a (Project, day) at a
-// time: every table they clean up is partitioned by Project and UTC day, so
-// each drops whole partitions, which costs ClickHouse no rewrite.
-
-// A DayFamily is a family of tables partitioned by (Project, day) whose days
-// go together: past the family's own Retention, with their Project, and past
-// the disk limit.
 type DayFamily struct {
-	// Name is what its rows are called in messages, as "Logs".
-	Name string
-	// Tables are its tables, its main one first. The disk limit counts the
-	// main table's local disk and moves its days to the bucket, where its
-	// parts also move once local_cache_hours old (UseLocalCacheHours). The others
-	// hold what is counted from it, which takes far less and stays on local
-	// disk.
-	Tables []string
-	// TimeColumn is the main table's time, which its parts move to the
-	// bucket by.
+	Name       string
+	Tables     []string
 	TimeColumn string
-	// logs is set on LogDays alone, whose days are also in the old Log
-	// files from before the switch.
-	logs bool
+	logs       bool
 }
 
-// LogDays are a Project's Logs and what is counted from them. The Ingest
-// counts' day is the day of arrival, not the Logs' own.
 var LogDays = DayFamily{
 	Name:       "Logs",
 	Tables:     []string{"logs", "log_minute_counts", "log_key_counts", "log_ingest_counts", "log_source_counts"},
@@ -47,30 +28,21 @@ var LogDays = DayFamily{
 	logs:       true,
 }
 
-// dayFamilies are EventStore's families of day tables.
 var dayFamilies = []DayFamily{LogDays, SpanDays, AgentDays}
 
-// cleanupTimeout bounds a deletion, or a pass of the disk limit, whose moves
-// of days to the bucket can take minutes each.
 const cleanupTimeout = 30 * time.Minute
 
-// logPartition is a day table's partition of one Project's UTC day.
 type logPartition struct {
 	table string
-	// main is whether the table is its family's main one.
-	main bool
+	main  bool
 	// id is ClickHouse's ID of the partition: for a key of whole numbers
 	// and dates, their values joined by "-", as "123-20261002".
-	id        string
-	projectID uint32
-	day       time.Time
-	// localBytes is how much of the local disk its parts take; the rest of
-	// them are in the bucket.
+	id         string
+	projectID  uint32
+	day        time.Time
 	localBytes int64
 }
 
-// logPartitions lists the partitions of the families' tables that hold any
-// rows.
 func (s *ClickHouseLogs) logPartitions(ctx context.Context, families []DayFamily) ([]logPartition, error) {
 	var tables, names []string
 	main := map[string]bool{}
@@ -104,17 +76,12 @@ func (s *ClickHouseLogs) logPartitions(ctx context.Context, families []DayFamily
 	return partitions, rows.Err()
 }
 
-// logPartitionDay is how a day table's partition ID writes its day.
 const logPartitionDay = "20060102"
 
-// logPartitionID is the ID of a Project's day's partition of a day table,
-// as parseLogPartitionID reads it.
 func logPartitionID(projectID uint32, day time.Time) string {
 	return fmt.Sprintf("%d-%s", projectID, day.Format(logPartitionDay))
 }
 
-// parseLogPartitionID reads the Project and the day from the ID of a
-// partition of a day table.
 func parseLogPartitionID(id string) (uint32, time.Time, error) {
 	project, day, ok := strings.Cut(id, "-")
 	if !ok {
@@ -131,8 +98,6 @@ func parseLogPartitionID(id string) (uint32, time.Time, error) {
 	return uint32(projectID), at, nil
 }
 
-// DayProjects lists every Project that has any days of a family: of Logs,
-// in ClickHouse or the old Log files, or counts of them.
 func (s *ClickHouseLogs) DayProjects(f DayFamily) ([]uint32, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), cleanupTimeout)
 	defer cancel()
@@ -153,22 +118,15 @@ func (s *ClickHouseLogs) DayProjects(f DayFamily) ([]uint32, error) {
 	return slices.Compact(projects), nil
 }
 
-// DeleteDaysBefore deletes a Project's days of a family before that of day:
-// of Logs, with their counts and its old Log files of those days.
 func (s *ClickHouseLogs) DeleteDaysBefore(f DayFamily, projectID uint32, day time.Time) error {
 	day = LogDay(day)
 	return s.deleteDays(f, projectID, func(d time.Time) bool { return d.Before(day) })
 }
 
-// DeleteProjectDays deletes every day of a family of a Project: of Logs,
-// with their counts and its old Log files. Its Processing cursor, in
-// Pebble, stays, so that a Log batch it already stored is never stored
-// again.
 func (s *ClickHouseLogs) DeleteProjectDays(f DayFamily, projectID uint32) error {
 	return s.deleteDays(f, projectID, func(time.Time) bool { return true })
 }
 
-// deleteDays deletes the days of a family of a Project that drop selects.
 func (s *ClickHouseLogs) deleteDays(f DayFamily, projectID uint32, drop func(time.Time) bool) error {
 	ctx, cancel := context.WithTimeout(context.Background(), cleanupTimeout)
 	defer cancel()
@@ -184,14 +142,6 @@ func (s *ClickHouseLogs) deleteDays(f DayFamily, projectID uint32, drop func(tim
 	return errors.Join(err, s.deleteOldDays(projectID, drop))
 }
 
-// dropPartitions drops partitions of day tables, oldest day first. Then,
-// whether or not every drop succeeded, it changes the generations of the
-// hours of their days of Logs, so that no bin the bin cache kept of them is
-// taken again, and forgets those days' key counts kept in memory. A day of
-// another family's alone leaves both be.
-//
-// The key counts' partitions go last, under countsMu, so that no insert
-// counts a day's keys from the counts in memory while they are dropped.
 func (s *ClickHouseLogs) dropPartitions(ctx context.Context, partitions []logPartition) error {
 	if len(partitions) == 0 {
 		return nil
@@ -241,21 +191,12 @@ func (s *ClickHouseLogs) dropPartitions(ctx context.Context, partitions []logPar
 	return nil
 }
 
-// defaultDiskShare is the share of ClickHouse's local disk that Logs may
-// take when no limit is configured. Logs are the largest thing on the disk,
-// but Events, Pebble and the system share it; half leaves them room to
-// grow, and doesn't move when they do.
-const defaultDiskShare = 50 // percent
+const defaultDiskShare = 50
 
-// LogDiskLimit caps how much local disk all Projects' days take together,
-// those of every family of day tables.
 type LogDiskLimit struct {
-	// Bytes is the cap, more than 0.
 	Bytes int64
 }
 
-// DiskLimit is the disk limit: configured bytes if more than 0, else
-// defaultDiskShare of the size of ClickHouse's local disk, read now.
 func (s *ClickHouseLogs) DiskLimit(configured int64) (LogDiskLimit, error) {
 	if configured > 0 {
 		return LogDiskLimit{Bytes: configured}, nil
@@ -274,24 +215,17 @@ func (s *ClickHouseLogs) DiskLimit(configured int64) (LogDiskLimit, error) {
 	return LogDiskLimit{Bytes: size * defaultDiskShare / 100}, nil
 }
 
-// LogDayUse is how much local disk a Project's UTC day takes.
 type LogDayUse struct {
 	ProjectID uint32
 	Day       time.Time
 	Bytes     int64
 }
 
-// logDay is a Project's day on local disk, with its partitions of every day
-// table.
 type logDay struct {
 	LogDayUse
 	partitions []logPartition
 }
 
-// localLogDays groups partitions by Project and day, oldest day first and
-// then by Project, leaving out the days whose main tables' partitions are
-// wholly in the bucket. A day's size is that of those partitions alone: what
-// is counted from them takes far less, and stays on local disk.
 func localLogDays(partitions []logPartition) ([]logDay, int64) {
 	byDay := map[projectDay]*logDay{}
 	for _, p := range partitions {
@@ -318,9 +252,6 @@ func localLogDays(partitions []logPartition) ([]logDay, int64) {
 	return days, total
 }
 
-// LogDiskUse returns how much local disk each Project's day of Logs takes,
-// old Log files' local copies included, oldest day first; a day wholly in
-// the bucket is left out.
 func (s *ClickHouseLogs) LogDiskUse() ([]LogDayUse, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), cleanupTimeout)
 	defer cancel()
@@ -347,19 +278,6 @@ func (s *ClickHouseLogs) LogDiskUse() ([]LogDayUse, error) {
 	return use, nil
 }
 
-// EnforceDiskLimit keeps the families' days on local disk within limit,
-// with the local copies of the old Log files from before the switch.
-//
-// First it deletes the local copies of the oldest old files that the bucket
-// has, which reads then read there. With a bucket, it then moves the oldest
-// days of any Project there, as they would move once local_cache_hours old,
-// and deletes none: if the days on local disk are still past the limit, a
-// move failed, and it answers an error for the cleanup to try again soon.
-// Deleting would lose the day being written, the oldest left on local disk
-// once the older days are in the bucket. Without a bucket, it deletes the
-// oldest days, those of old files before the oldest partitions. A Project's
-// day goes from every family at once, each main table's partition with what
-// is counted from it.
 func (s *ClickHouseLogs) EnforceDiskLimit(limit LogDiskLimit, families []DayFamily) error {
 	if limit.Bytes <= 0 {
 		return fmt.Errorf("no Log disk limit: %d bytes", limit.Bytes)
@@ -384,8 +302,6 @@ func (s *ClickHouseLogs) EnforceDiskLimit(limit LogDiskLimit, families []DayFami
 	}
 	if s.bucket {
 		s.moveForTheDiskLimit(ctx, days, total, limit.Bytes)
-		// Measured again: a move may have failed, or the TTL moved parts
-		// meanwhile.
 		if _, _, total, err = measure(); err != nil || total <= limit.Bytes {
 			return err
 		}
@@ -416,9 +332,6 @@ func (s *ClickHouseLogs) EnforceDiskLimit(limit LogDiskLimit, families []DayFami
 	return nil
 }
 
-// moveForTheDiskLimit moves the main tables' partitions of the oldest days on
-// local disk to the bucket until those left there take no more than
-// maxBytes. A move that fails is logged, and the next day is tried.
 func (s *ClickHouseLogs) moveForTheDiskLimit(ctx context.Context, days []logDay, total, maxBytes int64) {
 	moved, failed := 0, 0
 	for _, day := range days {

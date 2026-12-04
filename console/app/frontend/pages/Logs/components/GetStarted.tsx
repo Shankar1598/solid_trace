@@ -54,16 +54,10 @@ export function TelemetryGetStarted({ captureSetupPath, hasKey, orgSlug, project
   )
 }
 
-/**
- * An empty Project's first steps, in place of the stream: snippets that send
- * its Logs, with its ingest URL and key filled in, and Send a test Log, which
- * sends one and, once it can be read, calls onSent so the page shows it.
- */
 export function GetStarted({ target, orgSlug, projectSlug, projectQuery, onSent }: {
   target: IngestTarget
   orgSlug: string
   projectSlug: string
-  /** The Project's Logs unfiltered, which a test Log is looked for in. */
   projectQuery: string
   onSent: () => void
 }) {

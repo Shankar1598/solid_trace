@@ -30,14 +30,12 @@ with_dispatcher=false
 if [ "${FACTORY_STACK_DISPATCHER:-}" = 1 ]; then
   with_dispatcher=true
   files+=(-f "$here/compose.dispatcher.yml")
-  # The Dispatcher's settings and secrets, outside the repository (mode 700).
   export FACTORY_STACK_STATE="${FACTORY_STACK_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/solidtrace-factory/$project}"
 fi
 # "-p" first: COMPOSE_PROJECT_NAME in the environment comes before the file's "name".
 compose() { docker compose -p "$project" "${files[@]}" "$@"; }
 token_file=/nomad/data/management-token
 
-# Bootstraps Nomad's ACLs one time, and prints the management token.
 management_token() {
   compose exec -T nomad sh -c </dev/null "
     if [ ! -s $token_file ]; then
@@ -53,8 +51,6 @@ nomad() {
   compose exec -T -e NOMAD_TOKEN="$token" nomad nomad "$@"
 }
 
-# Makes a Nomad introduction token for the agent machine's client (nomad/server.hcl),
-# and puts it in the client's state directory, which only root can read.
 introduce_client() {
   local jwt
   jwt="$(nomad node intro create -node-name agent-machine-1 -ttl 10m -t '{{.JWT}}' </dev/null)"
@@ -75,23 +71,17 @@ wait_for_client() {
   return 1
 }
 
-# --- The Dispatcher (FACTORY_STACK_DISPATCHER=1) ---
-
 repo="$(cd "$here/../.." && pwd)"
-# The dev SolidTrace on the host, and the Organization, Project and Admin of the set-up.
 console_url="${FACTORY_CONSOLE_URL:-http://localhost:4001}"
 ingest_url="${FACTORY_INGEST_URL:-http://host.docker.internal:4000}"
 org="${FACTORY_ORG:-solid-trace-org}"
 project_slug="${FACTORY_PROJECT:-solid-trace-project}"
 admin="${FACTORY_ADMIN:-admin@solidtrace.local}"
-# The address of Docker's bridge on the host: the Dispatcher's private listener.
 bridge_ip() { docker network inspect bridge -f '{{(index .IPAM.Config 0).Gateway}}'; }
 dispatcher_url() { echo "http://$(bridge_ip):7600"; }
 
 rails() { (cd "$repo/console" && mise exec -- bin/rails "$@"); }
 
-# Console's side (console/lib/tasks/factory_demo.rake): Agent sessions on, the Dispatcher's
-# token, and console_url. The secrets go to dispatcher.env only; state.json has no secret.
 console_up() {
   local line
   line="$(rails factory_demo:up DEMO_ORG="$org" DEMO_PROJECT="$project_slug" DEMO_ADMIN="$admin" DEMO_CONSOLE_URL="$console_url" | tail -n 1)"
@@ -109,7 +99,6 @@ console_down() {
   rm -f "$FACTORY_STACK_STATE/state.json"
 }
 
-# The Dispatcher's Nomad token, with the reference policy (docs/factory.md, step 2).
 nomad_dispatcher_token() {
   nomad acl policy apply -description "The factory Dispatcher" factory-dispatcher - <"$here/../reference/nomad/dispatcher-policy.hcl" >/dev/null
   nomad acl token create -name factory-dispatcher -policy factory-dispatcher -type client -t '{{.SecretID}}' </dev/null
@@ -156,12 +145,10 @@ wait_for_dispatcher() {
 
 dispatcher_up() {
   (umask 077 && mkdir -p "$FACTORY_STACK_STATE")
-  # The default list of the reference configuration, and the fake Forge's host.
   { cat "$here/../reference/squid/allowlist.txt"; printf '\n# The local stack: the fake Forge.\nforge\n'; } >"$FACTORY_STACK_STATE/default-allowlist.txt"
   if [ ! -e "$FACTORY_STACK_STATE/allowlist.txt" ]; then
     cp "$FACTORY_STACK_STATE/default-allowlist.txt" "$FACTORY_STACK_STATE/allowlist.txt"
   fi
-  # The Dispatcher (uid 10001) writes it in place; the directory is mode 700.
   chmod 666 "$FACTORY_STACK_STATE/allowlist.txt"
   [ -s "$FACTORY_STACK_STATE/secrets.env" ] || console_up
   touch "$FACTORY_STACK_STATE/dispatcher.env"
@@ -178,7 +165,6 @@ dispatcher_start() {
 
 case "${1:-}" in
 up)
-  # The wrapper and the agent CLI of this checkout, for the image recipe.
   "$here/../image/build" "$here/agent-machine/bin" >/dev/null
   if $with_dispatcher; then
     dispatcher_up
@@ -222,7 +208,6 @@ nomad)
   nomad "$@"
   ;;
 nomad-env)
-  # The factory network is internal, and the host has no address on it.
   [ "${FACTORY_STACK_NOMAD_API:-}" = 1 ] || { echo "stack: nomad-env needs FACTORY_STACK_NOMAD_API=1" >&2; exit 2; }
   address="$(compose port nomad-api 4646)"
   [ -n "$address" ] || { echo "stack: Nomad's HTTP API is not published" >&2; exit 1; }

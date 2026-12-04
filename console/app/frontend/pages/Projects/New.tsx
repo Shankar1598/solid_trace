@@ -20,7 +20,6 @@ export default function ProjectsNew() {
     platform: 'javascript'
   })
 
-  // Common platforms list
   const platforms = [
     { value: 'ruby', label: 'Ruby / Rails' },
     { value: 'javascript', label: 'JavaScript (Browser)' },

@@ -64,7 +64,6 @@ func TestRunsChangeStateWhileEventStoreIsDownAndTheEventsArriveInOrderLater(t *t
 
 	first, _ := start(t, ana, "--dispatcher", env.URL(), "--project", "checkout", "Fix the cart")
 	second, _ := start(t, ana, "--dispatcher", env.URL(), "--project", "search", "Fix the search")
-	// The outbox is in the database: a restart keeps the events.
 	env.Restart()
 	time.Sleep(200 * time.Millisecond)
 	if got := env.SolidTrace.RunEvents(); len(got) != 0 {

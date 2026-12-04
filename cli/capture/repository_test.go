@@ -6,8 +6,6 @@ import (
 	"github.com/solidtrace/cli/capture"
 )
 
-// A host's SSH forms and its HTTPS form give one repository name, so an
-// entry of the captured repositories matches a clone of either form.
 func TestNormaliseGivesOneNameForTheSSHAndHTTPSFormsOfAHost(t *testing.T) {
 	for _, tc := range []struct{ name, want string }{
 		{"https://bitbucket.org/ws/repo.git", "bitbucket.org/ws/repo"},

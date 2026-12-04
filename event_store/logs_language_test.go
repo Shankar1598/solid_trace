@@ -9,13 +9,10 @@ import (
 	"time"
 )
 
-// languageDay is the day the language tests' Logs are on.
 func languageAt(hour, minute int) time.Time {
 	return time.Date(2026, 10, 2, hour, minute, 0, 0, time.UTC)
 }
 
-// seedLanguageLogs stores five Logs, newest first ed, cy, bob, ada and di
-// (the day before), each hour's soon after it. It leaves the clock at 11:30.
 func seedLanguageLogs(t *testing.T, env *TestEnv) {
 	t.Helper()
 	env.Clock.Set(languageAt(10, 29))
@@ -37,7 +34,6 @@ func seedLanguageLogs(t *testing.T, env *TestEnv) {
 	env.Clock.Set(languageAt(11, 30))
 }
 
-// postLateLanguageLog adds fy, a Log of 10:45 sent at 12:05.
 func postLateLanguageLog(t *testing.T, env *TestEnv) {
 	t.Helper()
 	env.Clock.Set(languageAt(12, 5))
@@ -132,7 +128,7 @@ func TestContainsFindsTextInArrays(t *testing.T) {
 func TestWhereOnTimeNarrowsTheRangeButNeverWidensIt(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
-	seedLanguageLogs(t, env) // the clock reads 11:30
+	seedLanguageLogs(t, env)
 
 	inRange := func(query string, from, to time.Time) []string {
 		t.Helper()
@@ -151,7 +147,6 @@ func TestWhereOnTimeNarrowsTheRangeButNeverWidensIt(t *testing.T) {
 		{`where time > now() - 1h`, allTime.from, allTime.to, []string{"ed"}},
 		{`where time >= ago(2h) and time < ago(1h)`, allTime.from, allTime.to, []string{"bob", "ada"}},
 		{`where datetime(2026-10-02) > time`, allTime.from, allTime.to, []string{"di"}},
-		// Never wider than the request's range.
 		{`where time > datetime(2026-10-01)`, languageAt(10, 0), languageAt(11, 0), []string{"cy", "bob", "ada"}},
 		{`where time < datetime(2100-01-01)`, languageAt(10, 0), languageAt(10, 25), []string{"bob", "ada"}},
 		{`where time > datetime(2000-01-01) or user == "ed"`, languageAt(10, 0), languageAt(10, 25), []string{"bob", "ada"}},
@@ -167,9 +162,8 @@ func TestWhereOnTimeNarrowsTheRangeButNeverWidensIt(t *testing.T) {
 func TestAWhereOnTimeOutsideTheRangeGivesAnEmptyTableAndHistogram(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
-	seedLanguageLogs(t, env) // the clock reads 11:30
+	seedLanguageLogs(t, env)
 
-	// The where narrows the range to nothing.
 	const outside = `where time > datetime(2030-01-01)`
 	from, to := languageAt(0, 0), languageAt(13, 0)
 	check := func(when string) {
@@ -202,7 +196,6 @@ func TestAWhereOnTimeOutsideTheRangeGivesAnEmptyTableAndHistogram(t *testing.T) 
 	check("with a late Log")
 }
 
-// tableAnswer is a run's answer for a Query that returns a table.
 type tableAnswer struct {
 	Table *struct {
 		Columns []struct {
@@ -215,14 +208,11 @@ type tableAnswer struct {
 	Logs []listedLog `json:"logs"`
 }
 
-// runTable runs a Query over all time for Project 123 and returns its
-// table's column names and its rows as JSON, one row per element.
 func runTable(t *testing.T, env *TestEnv, query string) ([]string, []string) {
 	t.Helper()
 	return runTableIn(t, env, query, allTime.from, allTime.to)
 }
 
-// runTableIn is runTable over [from, to).
 func runTableIn(t *testing.T, env *TestEnv, query string, from, to time.Time) ([]string, []string) {
 	t.Helper()
 	status, raw := postQueryApp(t, env, "/api/123/logs/query", queryRequest{Query: query, From: from, To: to})
@@ -246,21 +236,17 @@ func runTableIn(t *testing.T, env *TestEnv, query string, from, to time.Time) ([
 	return columns, rows
 }
 
-// tableCase is a Query and the table it returns: its columns, and its rows
-// as JSON. unordered compares the rows in any order.
 type tableCase struct {
 	columns   string
 	rows      []string
 	unordered bool
 }
 
-// assertTables runs each Query over all time and checks its table.
 func assertTables(t *testing.T, env *TestEnv, cases map[string]tableCase, when string) {
 	t.Helper()
 	assertTablesIn(t, env, cases, allTime.from, allTime.to, when)
 }
 
-// assertTablesIn is assertTables over [from, to).
 func assertTablesIn(t *testing.T, env *TestEnv, cases map[string]tableCase, from, to time.Time, when string) {
 	t.Helper()
 	for query, want := range cases {
@@ -311,7 +297,6 @@ func TestTabularStagesReturnTables(t *testing.T) {
 	env.Reopen(t)
 	assertTables(t, env, cases, "after a restart")
 
-	// A late Log of hour 10.
 	env.Clock.Set(languageAt(12, 5))
 	postAndProcess(t, env, logJSON(t, "fy", languageAt(10, 45), map[string]any{"duration": 10, "service": "api"}))
 	assertTables(t, env, map[string]tableCase{
@@ -335,7 +320,6 @@ func TestTakeAndANewestFirstSortKeepLogRows(t *testing.T) {
 		`where duration > 100 | limit 100`: {"ed", "cy", "ada"},
 	}, "once stored")
 
-	// Pages stop at take's number of Logs.
 	pages := pageThrough(t, env, queryRequest{Query: `take 3`, From: allTime.from, To: allTime.to, Limit: 2})
 	if want := [][]string{{"ed", "cy"}, {"bob"}}; !reflect.DeepEqual(pages, want) {
 		t.Errorf("Expected take 3 in pages of 2 to give %v, got %v", want, pages)
@@ -349,7 +333,7 @@ func TestTakeAndANewestFirstSortKeepLogRows(t *testing.T) {
 func TestPastedAxiomStyleQueriesWork(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
-	seedLanguageLogs(t, env) // the clock reads 11:30
+	seedLanguageLogs(t, env)
 
 	run := func(query string, from, to time.Time) string {
 		t.Helper()
@@ -427,7 +411,6 @@ func TestValidatePlacesTheRestOfTheLanguagesMistakes(t *testing.T) {
 		}
 	}
 
-	// Valid Queries the Builder can't show.
 	for _, query := range []string{
 		`where a == 1 | summarize n = count() by b`,
 		`where a == 1 | take 10 | where b == 2`,
@@ -454,7 +437,6 @@ func TestScalarFunctionsAndSortsInTables(t *testing.T) {
 				`["bob","BOB","/health",3,200,80,80.5,-80.5,0,"80.5"]`,
 				`["cy","CY","/api/orders",2,null,300,0,-300,300,"300"]`,
 			}, false},
-		// Numbers sort before strings, and missing values go last.
 		`project message, status | sort by status asc nulls last`: {"message,status",
 			[]string{`["ada",200]`, `["ed",404]`, `["di",500]`, `["bob","200"]`, `["cy",null]`}, false},
 		`project message, status | sort by status`: {"message,status",
@@ -462,9 +444,7 @@ func TestScalarFunctionsAndSortsInTables(t *testing.T) {
 		`sort by message asc | project message, isslow = duration > 200, hasnote = isnotempty(note)`: {"message,isslow,hasnote",
 			[]string{`["ada",false,false]`, `["bob",false,false]`, `["cy",true,false]`, `["di",false,false]`, `["ed",true,true]`}, false},
 		`extend message = toupper(message) | where duration > 200 | project message`: {"message", []string{`["CY"]`, `["ED"]`}, false},
-		// Each column is worked out from the stage before, never from a
-		// column of the same name the stage makes.
-		`where message == "bob" | project a = user, user = message, message = a`: {"a,user,message", []string{`["Bob","bob",null]`}, false},
+		`where message == "bob" | project a = user, user = message, message = a`:     {"a,user,message", []string{`["Bob","bob",null]`}, false},
 		`summarize first = min(time), last = max(time), quietest = min(message)`: {"first,last,quietest",
 			[]string{`["2026-10-01T10:40:00Z","2026-10-02T11:10:00Z","ada"]`}, false},
 	}, "once stored")

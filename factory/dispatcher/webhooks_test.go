@@ -22,14 +22,12 @@ func body(t *testing.T, b fakesource.Body) []byte {
 	return raw
 }
 
-// deliver sends a signed delivery of entity with the delivery id.
 func deliver(t *testing.T, env *factorytest.Env, path, delivery, entity string) factorytest.Answer {
 	t.Helper()
 	raw := body(t, fakesource.Body{Entity: entity})
 	return env.Webhook(path, factorytest.FakeDelivery(secret, delivery, raw), raw)
 }
 
-// reconciledOf waits for a reconcile step of the connection's entity.
 func reconciledOf(t *testing.T, env *factorytest.Env, connection, entity string) fakesource.Reconcile {
 	t.Helper()
 	r, ok := env.Source.WaitFor(func(r fakesource.Reconcile) bool {
@@ -41,7 +39,6 @@ func reconciledOf(t *testing.T, env *factorytest.Env, connection, entity string)
 	return r
 }
 
-// stepsOf counts the reconcile steps of the connection's entity so far.
 func stepsOf(env *factorytest.Env, connection, entity string) int {
 	n := 0
 	for _, r := range env.Source.Reconciles() {
@@ -52,13 +49,12 @@ func stepsOf(env *factorytest.Env, connection, entity string) int {
 	return n
 }
 
-// settle gives the Dispatcher's loops time to act on what a test sent.
 func settle() { time.Sleep(200 * time.Millisecond) }
 
 func TestAValidWebhookAnswers200InLessThanASecondAndTheReconcileStepRunsAfterIt(t *testing.T) {
 	env := factorytest.New(t)
 	path := env.WebhookConnection("tickets", secret)
-	reconciledOf(t, env, "tickets", "") // the reconcile at start
+	reconciledOf(t, env, "tickets", "")
 	env.Source.Change("tickets", "T-1")
 	release := env.Source.Hold()
 	defer release()
@@ -136,9 +132,6 @@ func TestTheWebhookListenerAnswers404ToEachOtherPathAndMethodAndServesNoAPI(t *t
 	}
 }
 
-// The <kind> of a webhook URL must be the connection's kind: a delivery
-// to /webhooks/<kind A>/<connection of kind B> is not checked with B's
-// secret by kind A, and it queues no reconcile step.
 func TestAWebhookURLWhoseKindIsNotTheConnectionsKindAnswers404(t *testing.T) {
 	env := factorytest.New(t)
 	env.WebhookConnection("tickets", "secret-of-tickets")

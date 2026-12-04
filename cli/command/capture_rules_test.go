@@ -11,9 +11,6 @@ import (
 	"github.com/solidtrace/cli/command"
 )
 
-// A list that was kept for one sign-in is never used for another: after
-// the person signs in to another Organization, a repository of the first
-// Organization sends nothing.
 func TestTheListOfAnotherSignInIsNotUsed(t *testing.T) {
 	w := newWorld(t, acme, beta)
 	w.oauth.Pick = "acme"
@@ -26,7 +23,6 @@ func TestTheListOfAnotherSignInIsNotUsed(t *testing.T) {
 		t.Fatalf("not uploaded for acme; log: %s", w.captureLog())
 	}
 
-	// The list of acme is still younger than ten minutes.
 	w.clock.Add(time.Minute)
 	w.oauth.Pick = "beta"
 	w.signIn()
@@ -41,7 +37,6 @@ func TestTheListOfAnotherSignInIsNotUsed(t *testing.T) {
 	}
 }
 
-// A clock that went back must not keep a list for longer than ten minutes.
 func TestAListFromTheFutureIsNotUsed(t *testing.T) {
 	w := newWorld(t, acme)
 	w.signIn()
@@ -58,8 +53,6 @@ func TestAListFromTheFutureIsNotUsed(t *testing.T) {
 	}
 }
 
-// The hook gives an absolute transcript path. Any other path sends nothing,
-// as the path is then relative to a directory that the hook did not name.
 func TestCaptureRefusesATranscriptPathThatIsNotAbsolute(t *testing.T) {
 	w := newWorld(t, acme)
 	w.signIn()
@@ -89,9 +82,6 @@ func TestCaptureRefusesATranscriptPathThatIsNotAbsolute(t *testing.T) {
 	}
 }
 
-// The hook of one Agent session may run in a shell with GIT_DIR set. It must
-// not make the working directory of another repository look like a
-// captured one.
 func TestCaptureReadsTheRemotesOfTheWorkingDirectoryNotOfGITDIR(t *testing.T) {
 	w := newWorld(t, acme)
 	w.signIn()
@@ -107,9 +97,6 @@ func TestCaptureReadsTheRemotesOfTheWorkingDirectoryNotOfGITDIR(t *testing.T) {
 	}
 }
 
-// A cwd that is not an absolute path names no directory of its own: it
-// would be read from the directory of the hook. The start directory is the
-// first line with an absolute cwd.
 func TestTheStartDirectoryIsTheFirstAbsoluteCwdOfTheTranscript(t *testing.T) {
 	w := newWorld(t, acme)
 	w.signIn()

@@ -1,11 +1,5 @@
 # frozen_string_literal: true
 
-# The Runs page (Organization navigation): the Runs of the Organization's
-# Agent Project from their run events, over the range and the filters in
-# the URL (range=<span> or from and to, project, state), Active Runs first.
-# The default range is 30 days. RunsView builds it. The first read that finds
-# a Run makes the starter Factory Dashboard (FactoryDashboard). Each member sees it;
-# someone outside the Organization gets 404 (set_current_org).
 class RunsController < ApplicationController
   layout "dashboard"
 
@@ -15,17 +9,10 @@ class RunsController < ApplicationController
   def index
     view = RunsView.new(organization: @current_org, range: range, filters: RunsView.filters(params))
     props = view.to_h.merge(settings_path: agent_session_settings_path(org_slug: @current_org.slug))
-    # The first Run that Console sees shows that the Organization has Factory settings.
     FactoryDashboard.make_once(organization: @current_org, user: current_user) if props[:rows].present?
     render inertia: "Runs/Index", props: { runs: props }
   end
 
-  # The Run page: one Run of the Agent Project from its run events. 404
-  # when the Organization has no Agent Project or EventStore has no event
-  # of the Run. After a stop, the state that the Dispatcher answered shows
-  # until the stop event comes from EventStore. The Factory memory that the
-  # Run wrote (run_memory) loads after the page shows, so a slow Dispatcher
-  # does not hold the page.
   def show
     view = RunView.new(organization: @current_org, id: params[:id])
     raise ActiveRecord::RecordNotFound unless view.found?
@@ -41,9 +28,6 @@ class RunsController < ApplicationController
                                           run_memory: Dispatcher.on? ? InertiaRails.defer { memory(params[:id]) } : nil }
   end
 
-  # One Evidence file that a report of the Run names, from its Agent
-  # session: an image inline, each other file as a download, never sniffed.
-  # 404 for a file that no report of the Run names.
   def evidence
     view = RunView.new(organization: @current_org, id: params[:id])
     raise ActiveRecord::RecordNotFound unless view.found?
@@ -63,9 +47,6 @@ class RunsController < ApplicationController
     render plain: "EventStore can't read the Evidence file: #{e.message}", status: :service_unavailable
   end
 
-  # The Stop button: a stop of the Run through the Dispatcher, with
-  # Console's factory token for the signed-in user. 404 with no Dispatcher
-  # URL.
   def stop
     raise ActiveRecord::RecordNotFound unless Dispatcher.on?
 
@@ -80,9 +61,6 @@ class RunsController < ApplicationController
 
   private
 
-  # The versions of the Factory memory that the Run wrote, oldest first,
-  # each with the path of its version on its file's page. The Dispatcher
-  # not answering does not fail the page: error says why.
   def memory(id)
     result = FactoryMemory::Result.of { FactoryMemory.new(user: current_user, organization: @current_org).run_versions(id) }
     versions = Array(result.answer).map do |version|
@@ -92,7 +70,6 @@ class RunsController < ApplicationController
     { versions: versions, error: result.error }
   end
 
-  # The URL's range, or the default one when it names none that can be read.
   def range
     RunsView.range(range: params[:range], from: params[:from], to: params[:to])
   rescue McpTools::ToolError

@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-# The link "Forgot your password?" sends, which opens the form for a new
-# password (PasswordsController#edit).
 class PasswordsMailer < ApplicationMailer
   def reset(user)
     @user = user

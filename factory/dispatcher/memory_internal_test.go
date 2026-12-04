@@ -15,10 +15,6 @@ import (
 	"github.com/solidtrace/factory/internal/recorder"
 )
 
-// memoryWorld has the Projects shop (id 42) and search (id 43) of the
-// Organization example (id 7), each with Factory settings, the Runs r1
-// (shop, Executions e-1 and e-2) and r3 (search, Execution e-3), and the
-// member Ana with the token stk_ana.
 type memoryWorld struct {
 	*adminWorld
 	executions map[string]storedExecution
@@ -27,7 +23,6 @@ type memoryWorld struct {
 func newMemoryWorld(t *testing.T) *memoryWorld {
 	t.Helper()
 	w := &memoryWorld{adminWorld: newAdminWorld(t), executions: map[string]storedExecution{}}
-	// The Dispatcher's own token lists the Projects through the MCP server.
 	w.solidTrace.Token(adminCallerToken, recorder.Answer{Sub: "1", Scope: "run_events:write mcp:read",
 		Organizations: []recorder.Organization{{ID: 7, Slug: "example", Name: "Example", Role: "admin"}}})
 	w.person("stk_ana", "member")
@@ -54,8 +49,6 @@ func newMemoryWorld(t *testing.T) *memoryWorld {
 			organizationID: "7", projectID: projectID}); err != nil {
 			t.Fatal(err)
 		}
-		// The wrapper check gives the memory calls the Execution as the
-		// store reads it.
 		for _, id := range executions {
 			w.executions[id] = storedExecution{id: id, runID: run, organizationID: "7", projectID: projectID}
 		}
@@ -63,7 +56,6 @@ func newMemoryWorld(t *testing.T) *memoryWorld {
 	return w
 }
 
-// save is the wrapper's save call of the Execution.
 func (w *memoryWorld) save(execution string, changes ...dispatcherapi.MemoryChange) []dispatcherapi.MemorySaveResult {
 	w.t.Helper()
 	body, _ := json.Marshal(dispatcherapi.MemorySave{Files: changes})
@@ -79,7 +71,6 @@ func (w *memoryWorld) save(execution string, changes ...dispatcherapi.MemoryChan
 	return saved.Files
 }
 
-// saveOne saves one change and fails the test on a refusal.
 func (w *memoryWorld) saveOne(execution string, change dispatcherapi.MemoryChange) dispatcherapi.MemorySaveResult {
 	w.t.Helper()
 	result := w.save(execution, change)[0]
@@ -89,7 +80,6 @@ func (w *memoryWorld) saveOne(execution string, change dispatcherapi.MemoryChang
 	return result
 }
 
-// download is the wrapper's memory call of the Execution.
 func (w *memoryWorld) download(execution string) dispatcherapi.MemoryDownload {
 	w.t.Helper()
 	rec := httptest.NewRecorder()
@@ -104,7 +94,6 @@ func (w *memoryWorld) download(execution string) dispatcherapi.MemoryDownload {
 	return download
 }
 
-// api calls the Dispatcher's API with the token.
 func (w *memoryWorld) api(token, method, path string, body any) *httptest.ResponseRecorder {
 	w.t.Helper()
 	var reader *bytes.Reader
@@ -121,7 +110,6 @@ func (w *memoryWorld) api(token, method, path string, body any) *httptest.Respon
 	return rec
 }
 
-// memory reads one memory file as Ana.
 func (w *memoryWorld) memory(project, name string) dispatcherapi.Memory {
 	w.t.Helper()
 	rec := w.api("stk_ana", "GET", "/projects/"+project+"/memory/"+name, nil)
@@ -203,7 +191,6 @@ func TestTwoWritersOnTheSameBaseKeepBothVersionsAndMarkTheFileUntilAPersonSavesI
 		t.Errorf("the history is %+v, want the first writer's version kept", m.History)
 	}
 
-	// A person who saves the same text accepts it, and that clears the mark.
 	rec := w.api("stk_ana", "PUT", "/projects/shop/memory/db.md", dispatcherapi.SaveMemory{Text: "from e-2"})
 	if rec.Code != http.StatusOK {
 		t.Fatalf("Ana's save: %d %s", rec.Code, rec.Body)
@@ -307,7 +294,6 @@ func TestEachLimitIsRefusedWithItsReasonAndTheOtherChangesAreSaved(t *testing.T)
 		t.Errorf("a file of 64 KiB gives %+v, want version 1", r)
 	}
 
-	// The Project has ok.md and max.md: 198 more files fill it.
 	var many []dispatcherapi.MemoryChange
 	for i := range 198 {
 		many = append(many, change(fmt.Sprintf("f%03d.md", i), 0, "x"))
@@ -331,7 +317,6 @@ func TestARunReachesOnlyTheMemoryOfItsOwnProject(t *testing.T) {
 	if got := w.download("e-3"); len(got.Files) != 0 {
 		t.Errorf("an Execution of search downloads %+v, want nothing of shop", got.Files)
 	}
-	// The same name in search is a file of its own.
 	if r := w.saveOne("e-3", change("db.md", 0, "search only")); r.Version != 1 {
 		t.Errorf("search's db.md gets version %d, want 1", r.Version)
 	}
@@ -372,7 +357,6 @@ func TestMemoryMdIsMadeFromTheFrontmatterOrTheFirstLine(t *testing.T) {
 func TestMemoryMdAtTheLimitsStaysInWhatClaudeCodeLoads(t *testing.T) {
 	var files []dispatcherapi.MemoryFile
 	for i := range dispatcherapi.MaxMemoryFiles {
-		// A space makes the link <name>, 2 bytes more.
 		name := fmt.Sprintf("%03d ", i) + strings.Repeat("n", dispatcherapi.MaxMemoryName-len("000 .md")) + ".md"
 		files = append(files, dispatcherapi.MemoryFile{Name: name, Text: "---\nname: " + strings.Repeat("Tïtle ", 40) +
 			"\ndescription: " + strings.Repeat("Run make dbz é ", 40) + "\n---\nBody\n"})
@@ -394,7 +378,6 @@ func TestMemoryMdAtTheLimitsStaysInWhatClaudeCodeLoads(t *testing.T) {
 			t.Fatalf("line %d is %q: want the cut title, the full link and the cut description", i, line)
 		}
 	}
-	// A short name leaves more of the line to the description.
 	short := memoryIndex([]dispatcherapi.MemoryFile{{Name: "db.md", Text: "---\nname: db\ndescription: " +
 		strings.Repeat("x", 200) + "\n---\n"}})
 	if want := "- [db](db.md) — " + strings.Repeat("x", 120-len("- [db](db.md) — \n")-len("…")) + "…\n"; short != want {
@@ -503,14 +486,12 @@ func TestASaveOfAnExecutionWhoseProjectHasNoFactorySettingsGets409(t *testing.T)
 	}
 }
 
-// saveBody calls the wrapper's save call of the Execution with the body.
 func (w *memoryWorld) saveBody(execution string, body []byte) *httptest.ResponseRecorder {
 	rec := httptest.NewRecorder()
 	w.d.saveMemory(rec, httptest.NewRequest("POST", "/save", bytes.NewReader(body)), w.executions[execution])
 	return rec
 }
 
-// fill saves n new files f000.md, f001.md, … from e-1.
 func (w *memoryWorld) fill(n int) {
 	w.t.Helper()
 	var many []dispatcherapi.MemoryChange
@@ -529,7 +510,6 @@ func TestARetryAfterALostAnswerGetsItsVersionAndDoesNotRevertALaterWrite(t *test
 	w.saveOne("e-1", change("db.md", 0, "one"))
 	w.saveOne("e-1", change("db.md", 1, "from e-1"))
 	w.saveOne("e-2", change("db.md", 2, "from e-2"))
-	// The answer of e-1's save of version 2 was lost: e-1 sends it again.
 	if r := w.saveOne("e-1", change("db.md", 1, "from e-1")); r.Version != 2 {
 		t.Errorf("the retry gives version %d, want 2", r.Version)
 	}
@@ -581,7 +561,6 @@ func TestTheMarkOfTwoWritersStaysUntilAPersonSavesTheFile(t *testing.T) {
 	w.saveOne("e-1", change("db.md", 0, "one"))
 	w.saveOne("e-1", change("db.md", 1, "from e-1"))
 	w.saveOne("e-2", change("db.md", 1, "from e-2"))
-	// A later Run's change from the current version keeps the mark.
 	if r := w.saveOne("e-2", change("db.md", 3, "later")); r.Version != 4 {
 		t.Fatalf("the later change gives version %d, want 4", r.Version)
 	}
@@ -653,8 +632,6 @@ func TestTheSaveCallBody(t *testing.T) {
 	}
 }
 
-// The wrapper sorts the changes by name, so an add can come before the
-// delete that makes room for it. The Dispatcher applies the deletes first.
 func TestADeleteFreesASlotForAnAddInTheSameSaveAtTheLimit(t *testing.T) {
 	w := newMemoryWorld(t)
 	w.fill(dispatcherapi.MaxMemoryFiles)
@@ -672,10 +649,6 @@ func TestADeleteFreesASlotForAnAddInTheSameSaveAtTheLimit(t *testing.T) {
 	}
 }
 
-// Ana deletes 2 files of a full Project in Console during the Run. The
-// answer of the Run's next save gives the Project's number of files after
-// the save, with Ana's deletes, and an add that makes no new version does
-// not change it.
 func TestASaveAnswerGivesTheNumberOfTheProjectsFilesAfterTheSave(t *testing.T) {
 	w := newMemoryWorld(t)
 	w.fill(dispatcherapi.MaxMemoryFiles)
@@ -703,8 +676,6 @@ func TestASaveWithTwoChangesOfOneFileIsRefused(t *testing.T) {
 	}
 }
 
-// The agent adds db.md, deletes it, and adds it again with the same text.
-// The add again is a new version, not a repeat of the first add.
 func TestAnAddAgainAfterTheExecutionsDeleteIsCurrent(t *testing.T) {
 	w := newMemoryWorld(t)
 	w.saveOne("e-1", change("db.md", 0, "one"))
@@ -717,10 +688,6 @@ func TestAnAddAgainAfterTheExecutionsDeleteIsCurrent(t *testing.T) {
 	}
 }
 
-// Ana deletes the Run's db.md. The wrapper's delete of the file then finds
-// version 2, Ana's delete, and the add again goes from version 2. An add
-// from version 0, as a retry of the first add after a lost answer, gets
-// the stored version 1: a retry does not revert Ana's delete.
 func TestAnAddAgainAfterAPersonsDeleteIsCurrentAndARetryIsNot(t *testing.T) {
 	w := newMemoryWorld(t)
 	w.saveOne("e-1", change("db.md", 0, "one"))
@@ -744,9 +711,6 @@ func TestAnAddAgainAfterAPersonsDeleteIsCurrentAndARetryIsNot(t *testing.T) {
 	}
 }
 
-// Console's HTTP client sends a PUT again when the answer does not come
-// in time. The second PUT gives the version that the first made, also
-// after a Run's change, and not a 409.
 func TestAPersonsChangeSentAgainGetsTheVersionThatItMade(t *testing.T) {
 	w := newMemoryWorld(t)
 	w.saveOne("e-1", change("db.md", 0, "one"))
@@ -770,9 +734,6 @@ func TestAPersonsChangeSentAgainGetsTheVersionThatItMade(t *testing.T) {
 	}
 }
 
-// An agent that rewrites its files at each pass cannot fill the
-// Dispatcher's disk: a Run writes at most MaxRunMemoryVersions versions,
-// in all its Executions. A person and another Run still write.
 func TestARunWritesAtMostMaxRunMemoryVersions(t *testing.T) {
 	w := newMemoryWorld(t)
 	w.fill(dispatcherapi.MaxMemoryFiles)
@@ -804,12 +765,6 @@ func TestARunWritesAtMostMaxRunMemoryVersions(t *testing.T) {
 	}
 }
 
-// An agent with Ana's MCP token that writes in a loop cannot fill the
-// Dispatcher's disk: Ana writes at most MaxPersonMemoryVersions versions
-// in one Project in 24 hours. At the limit, Ana still deletes a hostile
-// file, because a delete adds no text. Bob, a Run, and Ana in another
-// Project still write, and Ana writes again 24 hours after her first
-// version.
 func TestAPersonWritesAtMostMaxPersonMemoryVersionsInAProjectInADay(t *testing.T) {
 	w := newMemoryWorld(t)
 	w.solidTrace.Token("stk_bob", recorder.Answer{Sub: "101", Username: "bob@example.com", Scope: "factory",
@@ -872,9 +827,6 @@ func TestTheReadOfAFileGivesItsNewestVersionsAndSaysThatOlderOnesExist(t *testin
 	}
 }
 
-// The Project shop (id 42) is deleted in SolidTrace, and its Factory
-// settings stay. A new Project gets the slug shop (id 99). Each listed
-// file has its Project's id, so Console can tell the two apart.
 func TestEachListedFileHasTheIdOfItsProject(t *testing.T) {
 	w := newMemoryWorld(t)
 	w.saveOne("e-1", change("old.md", 0, "from the deleted shop"))
@@ -937,7 +889,6 @@ func TestAPersonsChangeFromAVersionThatIsNotCurrentIsRefused(t *testing.T) {
 		dispatcherapi.SaveMemory{Text: "Ana's", BaseVersion: &opened}); rec.Code != http.StatusOK {
 		t.Fatalf("Ana's change from the current version 1: %d %s, want 200", rec.Code, rec.Body)
 	}
-	// A Run changes the file after Ana opened version 2.
 	w.saveOne("e-2", change("db.md", 2, "from e-2"))
 	opened = 2
 	rec := w.api("stk_ana", "PUT", "/projects/shop/memory/db.md", dispatcherapi.SaveMemory{Text: "Ana's again", BaseVersion: &opened})
@@ -948,7 +899,6 @@ func TestAPersonsChangeFromAVersionThatIsNotCurrentIsRefused(t *testing.T) {
 	if m := w.memory("shop", "db.md"); m.Current.Version != 3 || m.Current.Text != "from e-2" {
 		t.Errorf("after the refusal the file is %+v, want the Run's version 3", m.Current)
 	}
-	// Without base_version, as the MCP tool sends it, the change replaces the current version.
 	if rec := w.api("stk_ana", "PUT", "/projects/shop/memory/db.md", dispatcherapi.SaveMemory{Text: "Ana's again"}); rec.Code != http.StatusOK {
 		t.Fatalf("Ana's change with no base version: %d %s, want 200", rec.Code, rec.Body)
 	}

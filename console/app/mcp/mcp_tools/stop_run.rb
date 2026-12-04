@@ -1,8 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # The stop of a Run, as 'solidtrace stop' does it: the Dispatcher's stop,
-  # called as the user with Console's factory token.
   class StopRun < Base
     include RunTool
 

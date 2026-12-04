@@ -1,8 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # Makes a Dashboard in an Organization, by the user, as its Dashboards page
-  # does.
   class CreateDashboard < Base
     include DashboardTool
 

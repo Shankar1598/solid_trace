@@ -15,10 +15,6 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// handBack runs 'solidtrace hand-back' signed in, with args after the
-// command's name, against a Dispatcher that answers a hand-back of r1. It
-// gives the exit code, stdout, stderr, and the bodies of the hand-back
-// calls.
 func handBack(t *testing.T, args ...string) (int, string, string, []dispatcherapi.HandBack) {
 	t.Helper()
 	var bodies []dispatcherapi.HandBack

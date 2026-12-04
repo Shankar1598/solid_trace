@@ -3,12 +3,6 @@
 require "test_helper"
 require "puma/configuration"
 
-# A Dashboard runs up to MAX_IN_FLIGHT charts at once, and an explorer run is
-# a Query and a histogram at once. Each run holds a Puma thread until
-# EventStore answers, even after the browser aborts it, so ChartRuns caps the
-# runs under the thread count (see its test). Production must have room under
-# that cap for one Dashboard's runs and one explorer run at once, or a single
-# viewer sees Console as busy.
 class PumaTest < ActiveSupport::TestCase
   FETCH_QUEUE = Rails.root.join("app/frontend/lib/dashboards/fetchQueue.ts")
   EXPLORER_RUNS_AT_ONCE = 2

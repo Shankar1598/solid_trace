@@ -14,11 +14,6 @@ import (
 	"github.com/solidtrace/cli/internal/fake"
 )
 
-// Auto-update: after its upload, the background capture installs the
-// instance's release when the person turned auto-update on and the
-// instance is newer.
-
-// autoUpdate runs `solidtrace auto-update` with arg, and checks exit 0.
 func (w *world) autoUpdate(arg string) string {
 	w.t.Helper()
 	before := len(w.stdout.String())
@@ -28,7 +23,6 @@ func (w *world) autoUpdate(arg string) string {
 	return w.stdout.String()[before:]
 }
 
-// instanceAt makes the instance send version in each answer.
 func (w *world) instanceAt(version string) {
 	w.agent.Set(func(a *fake.AgentAPI) { a.Version = version })
 }
@@ -161,8 +155,6 @@ func TestAutoUpdateRunsAfterTheSessionStartSweep(t *testing.T) {
 }
 
 func TestAutoUpdateInstallsNothingWhenItCannotWriteTheTry(t *testing.T) {
-	// Without the time of the try, a failed install tries again at each
-	// capture.
 	if os.Geteuid() == 0 {
 		t.Skip("root writes into a read-only folder")
 	}
@@ -171,7 +163,6 @@ func TestAutoUpdateInstallsNothingWhenItCannotWriteTheTry(t *testing.T) {
 	w.autoUpdate("on")
 	s.write("", "{\"n\":1}\n")
 	s.stop()
-	// The log file is there before its folder becomes read-only.
 	if f, err := os.OpenFile(filepath.Join(w.dir, "capture.log"), os.O_CREATE|os.O_WRONLY, 0o600); err != nil {
 		t.Fatal(err)
 	} else {
@@ -266,7 +257,6 @@ func TestAutoUpdateOnAndOffAndCaptureStatus(t *testing.T) {
 	if out := w.status(); !strings.Contains(out, "Auto-update: on. The next capture installs v0.20.0, the release of the instance.") {
 		t.Errorf("status after on:\n%s", out)
 	}
-	// status warns on stderr that the instance is newer; the hook must not.
 	w.stderr = &syncBuffer{}
 
 	s.write("", "{\"n\":1}\n")

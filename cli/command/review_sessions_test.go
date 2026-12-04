@@ -65,9 +65,6 @@ func tempDir(t *testing.T) string {
 	return dir
 }
 
-// prRepository makes a repository whose branch feature/x has two commits
-// over main, with feature/x checked out, and a worktree of it outside its
-// folder.
 func prRepository(t *testing.T) (repo, worktree string) {
 	repo, worktree = tempDir(t), filepath.Join(tempDir(t), "wt")
 	git(t, repo, "init", "-q", "-b", "main")
@@ -86,7 +83,6 @@ func prRepository(t *testing.T) (repo, worktree string) {
 	return repo, worktree
 }
 
-// writeTranscript writes lines as the transcript at path.
 func writeTranscript(t *testing.T, path string, lines ...map[string]any) {
 	t.Helper()
 	var b strings.Builder
@@ -100,7 +96,6 @@ func writeTranscript(t *testing.T, path string, lines ...map[string]any) {
 	writeFile(t, path, b.String())
 }
 
-// at sets the time, the cwd and the git branch of a transcript line.
 func at(l map[string]any, time, cwd, branch string) map[string]any {
 	l["timestamp"], l["cwd"], l["gitBranch"] = time, cwd, branch
 	return l
@@ -115,15 +110,6 @@ const (
 	sOld      = "66666666-6666-4666-8666-666666666666"
 )
 
-// sessionsFixture writes the Agent sessions of the tests in a projects
-// folder:
-//   - sCommit made a commit of the PR in a subagent, and edited a PR file
-//     in a subagent's worktree that is not there now.
-//   - sBranch has lines on the PR's branch.
-//   - sWorktree edited a PR file in a worktree of the repository.
-//   - sOther edited a file of the same name in another repository.
-//   - sNoLink is in the repository and has no link.
-//   - sOld made a commit of the PR, but its transcript changed 30 days ago.
 func sessionsFixture(t *testing.T) (env command.Env, repo string) {
 	repo, worktree := prRepository(t)
 	other := tempDir(t)
@@ -329,7 +315,6 @@ func TestReviewSessionsListsASessionOfARemovedWorktreeOutsideTheRepository(t *te
 
 func TestReviewSessionsSkipsASessionWhoseTranscriptCannotBeRead(t *testing.T) {
 	env, _ := sessionsFixture(t)
-	// A folder in the place of a subagent's transcript cannot be read.
 	broken := filepath.Join(env.ClaudeProjectsDir, "-repo", sBranch, "subagents", "agent-x.jsonl")
 	if err := os.MkdirAll(broken, 0o755); err != nil {
 		t.Fatal(err)

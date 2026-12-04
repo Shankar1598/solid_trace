@@ -3,17 +3,10 @@ import { logsPath } from '../support/data'
 import { builderRow, settled } from '../support/logs'
 import { shoot, useTheme, watchErrors } from '../support/screens'
 
-// Charts in the Logs explorer, for reading by eye at both sizes in both
-// themes: a time series per service from the Builder, its Area, Bars and
-// Table forms, series of Levels, the tooltip, a series hidden (and still
-// hidden after a zoom), a drag to zoom, partial day bins, bars by service,
-// bars lying across, a single number, and loading, empty and error.
-
 test.beforeEach(async ({ page }, info) => { await useTheme(page, info) })
 
 const SOURCE = "['solid-trace-project']"
 
-/** The explorer over the last 24 h (or `hours`), fixed so runs a moment apart chart the same bins, running q. */
 async function openChart(page: Page, q: string, extra: Record<string, string> = {}, hours = 24) {
   const to = new Date(Math.floor(Date.now() / 60_000) * 60_000)
   const from = new Date(to.getTime() - hours * 3600_000)

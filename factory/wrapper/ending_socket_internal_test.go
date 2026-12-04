@@ -7,9 +7,6 @@ import (
 	"testing"
 )
 
-// After the end of the Execution started, the agent's socket refuses a
-// report: the Dispatcher gets no report call, and the Execution has no
-// report.
 func TestAfterTheEndStartedTheSocketRefusesAReport(t *testing.T) {
 	e, d := executionWithDispatcher(t, &fakeBoundary{emptyAfter: 1})
 	e.mu.Lock()
@@ -30,9 +27,6 @@ func TestAfterTheEndStartedTheSocketRefusesAReport(t *testing.T) {
 	}
 }
 
-// After the end of the Execution started, the agent's socket refuses a pr
-// call: the wrapper pushes the Run's branch at the end, and the Dispatcher
-// gets no pr call.
 func TestAfterTheEndStartedTheSocketRefusesAPRCall(t *testing.T) {
 	e, d := executionWithDispatcher(t, &fakeBoundary{emptyAfter: 1})
 	e.mu.Lock()

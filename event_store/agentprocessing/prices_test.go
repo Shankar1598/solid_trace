@@ -5,9 +5,6 @@ import (
 	"testing"
 )
 
-// One request of each model family at the list prices of the claude-api
-// skill (shared/models.md, 2026-11-03): 1000 input, 100 output and 100,000
-// cache-read tokens.
 func TestTheEstimatedCostOfEachModelFamily(t *testing.T) {
 	request := tokens{input: 1000, output: 100, cacheRead: 100_000}
 	cases := []struct {
@@ -34,16 +31,12 @@ func TestTheEstimatedCostOfEachModelFamily(t *testing.T) {
 	}
 }
 
-// Claude Haiku 5.5 has the long price for a prompt of more than 100,000
-// tokens. The prompt is the input, cache-read and cache-write tokens.
 func TestTheLongPriceStartsAbove100000PromptTokens(t *testing.T) {
 	cases := []struct {
 		prompt                          tokens
 		input, output, cacheRead, write float64
 	}{
-		// Exactly 100,000: the standard price.
 		{tokens{input: 40_000, output: 100, cacheRead: 50_000, cacheWrite5m: 10_000}, 0.10, 0.50, 0.01, 0.10 * 1.25},
-		// One more token of each kind gives the long price.
 		{tokens{input: 40_001, output: 100, cacheRead: 50_000, cacheWrite5m: 10_000}, 0.50, 2.50, 0.05, 0.50 * 1.25},
 		{tokens{input: 40_000, output: 100, cacheRead: 50_001, cacheWrite5m: 10_000}, 0.50, 2.50, 0.05, 0.50 * 1.25},
 		{tokens{input: 40_000, output: 100, cacheRead: 50_000, cacheWrite5m: 10_001}, 0.50, 2.50, 0.05, 0.50 * 1.25},

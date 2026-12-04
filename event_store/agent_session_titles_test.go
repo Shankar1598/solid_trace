@@ -7,12 +7,6 @@ import (
 	"time"
 )
 
-// The title of an Agent session (agent_sessions.title) on the Agent
-// sessions list and the Agent session page: the last /rename of the main
-// transcript, else the last title that Claude Code made, else the start of
-// the first person message. Each part of an upload adds a row, and the
-// merge of the rows keeps the title that wins.
-
 func aiTitleLine(title string) string {
 	return `{"type":"ai-title","aiTitle":"` + title + `","sessionId":"x"}`
 }
@@ -21,7 +15,6 @@ func customTitleLine(title string) string {
 	return `{"type":"custom-title","customTitle":"` + title + `","sessionId":"x"}`
 }
 
-// listedTitles are the titles of the list, by Agent session id.
 func listedTitles(t *testing.T, env *TestEnv, projectID int64) map[string]string {
 	t.Helper()
 	titles := map[string]string{}
@@ -37,8 +30,6 @@ func TestTheTitleOfAnAgentSessionUploadedInPartsIsItsLastRenameElseItsLastTitle(
 	env.Clock.Set(time.Date(2026, 10, 2, 12, 0, 0, 0, time.UTC))
 	o := newAgentOrganization(t, env)
 
-	// part uploads the next lines of the main transcript of an Agent
-	// session, after the parts before it, and parses them.
 	ends := map[string]int{}
 	part := func(session string, lines ...string) {
 		t.Helper()
@@ -91,10 +82,6 @@ func TestTheTitleOfAnAgentSessionUploadedInPartsIsItsLastRenameElseItsLastTitle(
 	expectTitles("a second rename", map[string]string{laptopSession: "Checkout work"})
 }
 
-// A live Agent session that the hooks upload in many small parts, as Claude
-// Code writes it: a part can end on an ai-title line or hold only lines with
-// no timestamp, the parts are on two stored days, and a subagent's parts come
-// between them. Its title is its last ai-title.
 func TestTheTitleOfALiveAgentSessionUploadedInManySmallPartsIsItsLastTitle(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
@@ -127,10 +114,6 @@ func TestTheTitleOfALiveAgentSessionUploadedInManySmallPartsIsItsLastTitle(t *te
 	}
 }
 
-// The cause of an Agent session of a real install with no title: its lines
-// with a title were parsed before v0.23.2, which had no titles, and the part
-// after the upgrade had no title line. The title comes with its next ai-title
-// line, which Claude Code writes at each turn.
 func TestALiveAgentSessionParsedBeforeTitlesGetsItsTitleAtItsNextTitleLine(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
@@ -149,8 +132,6 @@ func TestALiveAgentSessionParsedBeforeTitlesGetsItsTitleAtItsNextTitleLine(t *te
 		return sessionTotalsOf(t, env, o.project, laptopSession).Title
 	}
 
-	// The parse before titles: its rows have the default title, (0, 0, ''),
-	// which is "no title".
 	part(personAt("u1", "2026-10-02T11:00:00Z", "Add a cart page"), aiTitleLine("Cart page"))
 	if err := env.ClickHouse.Conn().Exec(context.Background(),
 		`ALTER TABLE agent_sessions UPDATE title = (0, 0, '') WHERE 1 SETTINGS mutations_sync = 1`); err != nil {
@@ -180,8 +161,6 @@ func TestAnInstallFromBeforeTitlesGetsTheTitleColumnAtItsNextStart(t *testing.T)
 	)}), 200)
 	env.ProcessAgentFiles(t)
 
-	// The database as an install from before titles has it: no title
-	// column, and no record of the step that adds it.
 	ctx := context.Background()
 	for _, statement := range []string{
 		`ALTER TABLE agent_sessions DROP COLUMN title`,

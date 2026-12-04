@@ -15,14 +15,8 @@ import (
 	"github.com/solidtrace/factory/internal/recorder"
 )
 
-// The hand-back through the API: who can hand a Run back, the message
-// that the Run keeps, the one hand-back command, and the Run that the end
-// of the take-over queues.
-
 var ana = actor{kind: actorPerson, id: "201", name: "ana@example.com"}
 
-// handBackPeople gives Ana (who takes the Run over) and Ben active
-// factory tokens as members of Organization 7, and Dana as an Admin.
 func handBackPeople(w *adminWorld) {
 	for _, p := range []struct{ token, sub, name, role string }{
 		{"stk_ana", ana.id, ana.name, "member"}, {"stk_ben", "202", "ben@example.com", "member"},
@@ -33,10 +27,6 @@ func handBackPeople(w *adminWorld) {
 	}
 }
 
-// takeOverDispatched makes the Run r-1, whose headless Execution e-1 Ana
-// took over. The wrapper of e-1 gave the version 0.28.0, and e-1 ended.
-// The take-over Execution t-1 is dispatched: its wrapper made no task
-// call.
 func takeOverDispatched(t *testing.T, w *adminWorld) {
 	t.Helper()
 	s := w.d.store
@@ -55,8 +45,6 @@ func takeOverDispatched(t *testing.T, w *adminWorld) {
 	}
 }
 
-// takenOverRun is takeOverDispatched, then the task call of t-1, whose
-// wrapper gives version. As in the task call, the place comes first.
 func takenOverRun(t *testing.T, w *adminWorld, version string) {
 	t.Helper()
 	takeOverDispatched(t, w)
@@ -77,8 +65,6 @@ func handBackCall(w *adminWorld, token, run, body string) *httptest.ResponseReco
 	return rec
 }
 
-// keptMessages are the texts of the messages that r-1 keeps for its next
-// Execution, oldest first.
 func keptMessages(t *testing.T, s *store) []string {
 	t.Helper()
 	rows, err := s.db.Query(`SELECT text FROM messages WHERE run_id = 'r-1' AND execution_id = '' ORDER BY seq`)
@@ -115,7 +101,6 @@ func TestOnlyThePersonWhoTookTheRunOverOrAnAdminCanHandItBackAndOneCommandGoesTo
 		t.Fatalf("Ben's refused hand-back changed the Run")
 	}
 
-	// With no body, the Run keeps the default message.
 	rec = handBackCall(w, "stk_ana", "r-1", "")
 	var run dispatcherapi.Run
 	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &run) != nil || run.ID != "r-1" {
@@ -130,8 +115,6 @@ func TestOnlyThePersonWhoTookTheRunOverOrAnAdminCanHandItBackAndOneCommandGoesTo
 		t.Errorf("%d hand_back events of Ana, want 1", n)
 	}
 
-	// A second hand-back keeps its message, and adds no command. An
-	// Admin's hand-back with no message changes nothing more.
 	if rec := handBackCall(w, "stk_ana", "r-1", `{"text":"Also fix the tax"}`); rec.Code != http.StatusOK {
 		t.Fatalf("the second hand-back: %d %s", rec.Code, rec.Body)
 	}
@@ -144,8 +127,6 @@ func TestOnlyThePersonWhoTookTheRunOverOrAnAdminCanHandItBackAndOneCommandGoesTo
 			want)
 	}
 
-	// The end of the take-over queues the Run, and its next Execution
-	// resumes the Agent session with the messages and the take-over's save.
 	if err := s.endExecution("t-1", dispatcherapi.ExecutionEnd{Reason: dispatcherapi.EndHandedBack}, w.clock()); err != nil {
 		t.Fatal(err)
 	}
@@ -170,11 +151,6 @@ func TestOnlyThePersonWhoTookTheRunOverOrAnAdminCanHandItBackAndOneCommandGoesTo
 	}
 }
 
-// A take-over Execution that has not started is refused, also when the
-// headless Execution's wrapper knows the hand-back: the hand-back reads the
-// version that the take-over's own task call gives. Before that call, a
-// hand-back could stop the take-over's setup before the headless agent's
-// work is in the checkout, and the end would save nothing.
 func TestAHandBackIsRefused(t *testing.T) {
 	for name, c := range map[string]struct {
 		run    string
@@ -223,13 +199,10 @@ func TestAHandBackIsRefused(t *testing.T) {
 	}
 }
 
-// running is takenOverRun with version, as a set-up of a table case.
 func running(version string) func(*testing.T, *adminWorld) {
 	return func(t *testing.T, w *adminWorld) { takenOverRun(t, w, version) }
 }
 
-// An Admin's first hand-back of Ana's take-over: the default message and
-// the hand_back event name the Admin.
 func TestAnAdminsHandBackNamesTheAdmin(t *testing.T) {
 	w := newAdminWorld(t)
 	handBackPeople(w)
@@ -247,10 +220,6 @@ func TestAnAdminsHandBackNamesTheAdmin(t *testing.T) {
 	}
 }
 
-// Each end of a take-over after a hand-back queues the Run with the
-// hand-back's message, on the end call and with no end call. A lost
-// machine is no restart then: the person's hand-back queues the Run. With
-// no hand-back, the Run waits on a person.
 func TestEachEndOfAHandedBackTakeOverQueuesTheRunAndIsNoRestart(t *testing.T) {
 	code := 1
 	for name, end := range map[string]func(*store, time.Time) error{
@@ -302,11 +271,6 @@ func TestEachEndOfAHandedBackTakeOverQueuesTheRunAndIsNoRestart(t *testing.T) {
 	}
 }
 
-// A take-over that was idle for its idle limit: the wrapper's idle call
-// hands the Run back with the message that Ana left, and the end queues
-// the Run, on the end call and with no end call. The Dispatcher is the
-// actor, so the message is no intervention. A second idle call (the
-// wrapper's retry) keeps no second message.
 func TestAnIdleTakeOverIsHandedBackWithTheMessageThatThePersonLeft(t *testing.T) {
 	code := 1
 	for name, end := range map[string]func(*store, time.Time) error{
@@ -360,8 +324,6 @@ func TestAnIdleTakeOverIsHandedBackWithTheMessageThatThePersonLeft(t *testing.T)
 	}
 }
 
-// handBackCommands are the hand-back commands of the take-over t-1, as the
-// wrapper gets them.
 func handBackCommands(t *testing.T, s *store) []dispatcherapi.Command {
 	t.Helper()
 	list, err := commandsIn(s.db, "t-1", 0, dispatcherapi.CommandHandBack)
@@ -371,10 +333,6 @@ func handBackCommands(t *testing.T, s *store) []dispatcherapi.Command {
 	return list
 }
 
-// After a person's hand-back, the idle call keeps no message of its own:
-// the person's message goes to the agent. The one hand-back command is the
-// person's, so the take-over does not end with the idle limit as its
-// error.
 func TestAnIdleCallAfterAHandBackKeepsOnlyThePersonsMessage(t *testing.T) {
 	w := newAdminWorld(t)
 	handBackPeople(w)
@@ -398,10 +356,6 @@ func TestAnIdleCallAfterAHandBackKeepsOnlyThePersonsMessage(t *testing.T) {
 	}
 }
 
-// A report of the take-over is the end of its work: at the idle limit,
-// the Dispatcher refuses the idle call, the wrapper ends the take-over
-// with EndTimeout, and the Run gets the report's outcome. A report asks
-// for no more work, so the Run keeps no message of its own.
 func TestAnIdleTakeOverWithAReportKeepsTheReportsOutcome(t *testing.T) {
 	for outcome, want := range map[string]dispatcherapi.Run{
 		dispatcherapi.OutcomeDone: {State: dispatcherapi.StateDone, Summary: "The PR is open."},
@@ -435,7 +389,6 @@ func TestAnIdleTakeOverWithAReportKeepsTheReportsOutcome(t *testing.T) {
 	}
 }
 
-// A message that the Run kept during the take-over still continues it.
 func TestAMessageToATakeOverWithAReportContinuesTheRunAtTheIdleLimit(t *testing.T) {
 	w := newAdminWorld(t)
 	handBackPeople(w)
@@ -450,8 +403,6 @@ func TestAMessageToATakeOverWithAReportContinuesTheRunAtTheIdleLimit(t *testing.
 	}
 }
 
-// A person's hand-back continues the Run, also after a report and when
-// the take-over is idle before it ends.
 func TestAPersonsHandBackAfterAReportContinuesTheRun(t *testing.T) {
 	w := newAdminWorld(t)
 	handBackPeople(w)
@@ -478,8 +429,6 @@ func TestAPersonsHandBackAfterAReportContinuesTheRun(t *testing.T) {
 	}
 }
 
-// idleAfterReport makes the report of t-1, and then its idle call, which
-// the Dispatcher refuses with a conflict.
 func idleAfterReport(t *testing.T, w *adminWorld, report dispatcherapi.Report) {
 	t.Helper()
 	s := w.d.store
@@ -497,8 +446,6 @@ func idleAfterReport(t *testing.T, w *adminWorld, report dispatcherapi.Report) {
 	}
 }
 
-// endIdleTakeOver ends t-1 as the wrapper does after a conflict at the
-// idle call.
 func endIdleTakeOver(t *testing.T, w *adminWorld) {
 	t.Helper()
 	if err := w.d.store.endExecution("t-1", dispatcherapi.ExecutionEnd{Reason: dispatcherapi.EndTimeout,
@@ -507,8 +454,6 @@ func endIdleTakeOver(t *testing.T, w *adminWorld) {
 	}
 }
 
-// The idle call gives its hand-back command to the commands call that
-// already waits: the command does not wait for the end of that call.
 func TestTheIdleCallWakesTheCommandsCallThatWaits(t *testing.T) {
 	w := newAdminWorld(t)
 	handBackPeople(w)
@@ -523,7 +468,6 @@ func TestTheIdleCallWakesTheCommandsCallThatWaits(t *testing.T) {
 		defer close(done)
 		w.d.commands(polled, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"after":0}`)), e)
 	}()
-	// The commands call must read that there is no command, and wait.
 	time.Sleep(200 * time.Millisecond)
 
 	idle := httptest.NewRecorder()

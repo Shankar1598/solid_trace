@@ -15,9 +15,6 @@ func runEvent(kind, state, prURL, prOutcome string) models.Log {
 	}}
 }
 
-// A Run is Active while an Execution is queued or live, while it waits on a
-// person or an account limit, or while its PR is open; Closed after a
-// closed event or a PR outcome.
 func TestRunSummaryOfActiveAndClosed(t *testing.T) {
 	cases := []struct {
 		name                        string
@@ -47,8 +44,6 @@ func TestRunSummaryOfActiveAndClosed(t *testing.T) {
 	}
 }
 
-// With no Run that waits for a report, there is no read: this
-// ClickHouseLogs has no connection to read from.
 func TestAddWaitingReportsReadsNothingWhenNoRunWaits(t *testing.T) {
 	runs := []RunSummary{
 		{ID: "r1", State: "running"},

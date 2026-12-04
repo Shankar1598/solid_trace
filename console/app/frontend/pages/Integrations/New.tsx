@@ -92,7 +92,6 @@ export default function IntegrationsNew({ providers, defaults }: IntegrationsNew
                 />
               </div>
 
-              {/* Dynamic fields based on provider */}
               {data.provider === 'slack' && (
                 <div className="space-y-6 pt-6 border-t">
                   <h3 className="text-sm font-semibold">Connection</h3>

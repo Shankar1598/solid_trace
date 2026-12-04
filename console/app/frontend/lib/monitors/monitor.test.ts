@@ -263,7 +263,6 @@ describe('ruleText', () => {
     expect(ruleText(change, false)).toContain('fires when the number rises by 50%')
     expect(ruleText({ ...monitor, notify_by_group: false }, false)).toBe(
       'Runs every minute over the last 15 minutes, and fires when the number is > 10.')
-    // Not knowing the by columns, it says what notify by group says.
     expect(ruleText(alone, null)).toContain("fires when the worst group's number")
     expect(ruleText(change, null)).toContain("fires when each group's number")
   })

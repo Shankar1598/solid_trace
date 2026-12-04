@@ -14,11 +14,6 @@ import (
 	"github.com/solidtrace/event_store/storage"
 )
 
-// AgentEvidenceHandler answers Console's read of one Evidence file of an
-// Agent session: a file that the agent put under evidence/ in the Agent
-// session directory, as the Run page shows it. Console sends the
-// Organization's Agent Project, and checks that the Run's report names the
-// file.
 type AgentEvidenceHandler struct {
 	files AgentDownloads
 }
@@ -27,24 +22,15 @@ func NewAgentEvidenceHandler(files AgentDownloads) *AgentEvidenceHandler {
 	return &AgentEvidenceHandler{files: files}
 }
 
-// RegisterAgentEvidenceRoute mounts the read of one Evidence file on the
-// loopback query listener.
 func RegisterAgentEvidenceRoute(app *fiber.App, h *AgentEvidenceHandler) {
 	app.Get("/api/:project_id/agent-sessions/:session_id/evidence", h.Show)
 }
 
 const (
 	agentEvidenceTimeout = 30 * time.Second
-	// agentEvidenceDir is the folder of the Agent session directory that
-	// holds the Evidence files.
-	agentEvidenceDir = "evidence/"
+	agentEvidenceDir     = "evidence/"
 )
 
-// Show answers GET /api/:project_id/agent-sessions/:session_id/evidence
-// ?path=evidence/<name>: the stored bytes of the highest version of that
-// path, with the media type of its name. 400 for a path that is not a
-// plain path under evidence/; 404 when the Agent session or the file is
-// not in the Project.
 func (h *AgentEvidenceHandler) Show(c *fiber.Ctx) error {
 	projectID, err := parseProjectID(c)
 	if err != nil {
@@ -87,15 +73,11 @@ func (h *AgentEvidenceHandler) Show(c *fiber.Ctx) error {
 	return c.Send(body.Bytes())
 }
 
-// evidencePath reports whether name is a clean relative path of a file
-// under evidence/.
 func evidencePath(name string) bool {
 	return strings.HasPrefix(name, agentEvidenceDir) && len(name) > len(agentEvidenceDir) &&
 		path.Clean(name) == name && !strings.Contains(name, "\x00")
 }
 
-// evidenceType is the media type of an Evidence file by its extension,
-// application/octet-stream when it has none that is known.
 func evidenceType(name string) string {
 	switch strings.ToLower(path.Ext(name)) {
 	case ".md":

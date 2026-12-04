@@ -1,8 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # A message to a Run, as 'solidtrace message' sends it: the Dispatcher's
-  # message, called as the user with Console's factory token.
   class MessageRun < Base
     include RunTool
 
@@ -20,8 +18,6 @@ module McpTools
     argument :run, { type: "string", description: "The Run's id. list_runs lists them." }, required: true
     argument :message, { type: "string", description: "The message to the agent, at most 64 KiB." }, required: true
 
-    # A blank message goes as an empty text, so that the Dispatcher refuses it
-    # with its own reason.
     def run
       post_to_run("messages", { text: message_text })
     end

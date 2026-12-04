@@ -5,12 +5,6 @@ import { join, resolve } from 'node:path'
 import { ORG, PROJECT } from '../support/data'
 import { watchErrors } from '../support/screens'
 
-// The factory demo (bin/factory-demo): the flow runs `demo up` against this
-// stack's Console and EventStore, as a person runs it against the dev
-// stack. It checks the Runs list, one Run page, the Stop button, the
-// end with Ctrl-C (the settings are put back, the Runs stay), a second
-// `demo up`, and `demo down`.
-
 const INGEST_URL = process.env.E2E_INGEST_URL ?? 'http://localhost:4000'
 
 const consoleDir = resolve(__dirname, '../..')
@@ -21,7 +15,6 @@ const rails = (code: string) => execFileSync('mise', ['exec', '--', 'bin/rails',
   cwd: consoleDir, stdio: 'pipe', timeout: 120_000,
 }).toString().trim()
 
-/** The settings and tokens that the demo changes, as they are now. */
 const demoSettings = (): { console_url: string; dispatcher_url: string; tokens: number } => JSON.parse(rails(`
   settings = InstanceSetting.current
   print({ console_url: settings.console_url.to_s, dispatcher_url: settings.dispatcher_url.to_s,
@@ -43,7 +36,6 @@ function startDemo(command: 'up' | 'down'): Demo {
   return { process: child, out: () => out, exited }
 }
 
-/** Waits until the demo's Runs run, and gives the ids of its Runs in order. */
 async function ready(d: Demo): Promise<string[]> {
   await expect.poll(() => d.out(), { message: () => `the demo is ready:\n${d.out()}`, timeout: 300_000, intervals: [500] })
     .toContain('The demo runs.')
@@ -67,8 +59,6 @@ test.beforeAll(async ({ baseURL }) => {
 })
 
 test.afterAll(async () => {
-  // A demo that the flow left running: stop it, then 'demo down' puts back
-  // what it did not.
   if (demo && demo.process.exitCode === null) {
     demo.process.kill('SIGTERM')
     await Promise.race([demo.exited, new Promise(done => setTimeout(done, 120_000))])
@@ -89,7 +79,6 @@ test('the demo starts six Runs; the Runs list and a Run page show them', async (
   expect(demo.out()).toContain(`${origin}/${ORG}/runs`)
   expect(demo.out()).toContain(`/${ORG}/projects/${PROJECT}`)
 
-  // Each Run has its state in the Runs list, from its run events.
   const states = ['Done', 'Done', 'Waiting on a person', 'Failed', 'Stopped', 'Running']
   await expect(async () => {
     await page.goto(`/${ORG}/runs`)
@@ -99,7 +88,6 @@ test('the demo starts six Runs; the Runs list and a Run page show them', async (
   }).toPass({ timeout: 90_000, intervals: [1_000, 2_000] })
   await page.screenshot({ path: join(consoleDir, 'tmp', 'demo-runs.png') })
 
-  // The first Run: a PR, two checks that passed, one Evidence file and its Agent session.
   await page.goto(`/${ORG}/runs/${runs[0]}`)
   await expect(page.getByRole('link', { name: /\/pulls?\/|pull-requests/ }).first()).toBeVisible()
   await expect(page.locator('[data-section="report"] [data-check]')).toHaveCount(2)
@@ -107,7 +95,6 @@ test('the demo starts six Runs; the Runs list and a Run page show them', async (
   await expect(page.getByRole('link', { name: 'evidence/cart-total.txt' })).toBeVisible()
   await expect(page.locator('[data-section="events"] [data-event="pr_opened"]')).toHaveCount(1)
   await expect(page.locator('[data-section="executions"] [data-execution]')).toHaveCount(1)
-  // The demo merged its PR on the fake Forge: the Run is closed.
   await expect(page.getByText('Closed', { exact: true }).first()).toBeVisible()
   await page.screenshot({ path: join(consoleDir, 'tmp', 'demo-run.png'), fullPage: true })
   const session = page.locator('dl a[href*="/agent_sessions/"]').first()
@@ -115,7 +102,6 @@ test('the demo starts six Runs; the Runs list and a Run page show them', async (
   await session.click()
   await expect(page).toHaveURL(/\/agent_sessions\//)
 
-  // The second Run has no Evidence; the third has its question.
   await page.goto(`/${ORG}/runs/${runs[1]}`)
   await expect(page.locator('[data-flag="no-evidence"]')).toBeVisible()
   await page.goto(`/${ORG}/runs/${runs[2]}`)
@@ -148,11 +134,9 @@ test('Ctrl-C puts back the settings and the Runs stay; a second up adds new Runs
   const after = demoSettings()
   expect(after).toEqual(before)
 
-  // The Runs stay in the Runs list.
   await page.goto(`/${ORG}/runs`)
   for (const id of runs) await expect(page.locator(`tr[data-run="${id}"]`)).toBeVisible()
 
-  // The second up does not fail, and adds six Runs.
   demo = startDemo('up')
   const second = await ready(demo)
   expect(second.filter(id => runs.includes(id))).toEqual([])
@@ -161,7 +145,6 @@ test('Ctrl-C puts back the settings and the Runs stay; a second up adds new Runs
     for (const id of [...runs, ...second]) await expect(page.locator(`tr[data-run="${id}"]`)).toBeVisible({ timeout: 1_000 })
   }).toPass({ timeout: 60_000, intervals: [1_000, 2_000] })
 
-  // 'demo down' from another process stops the demo and puts back the settings.
   const down = startDemo('down')
   expect(await down.exited, down.out()).toBe(0)
   expect(await demo.exited, demo.out()).toBe(0)

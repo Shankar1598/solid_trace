@@ -8,8 +8,6 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// The wrapper never sends a check or an Evidence path that the
-// Dispatcher refuses, so only a direct call reaches these rules.
 func TestCheckEvidenceRefusesWhatTheWrapperNeverSends(t *testing.T) {
 	long := strings.Repeat("x", dispatcherapi.MaxCheckText+1)
 	many := func(n int, v string) []string {
@@ -48,8 +46,6 @@ func TestCheckEvidenceRefusesWhatTheWrapperNeverSends(t *testing.T) {
 	}
 }
 
-// reportOn keeps a report with checks on the running Execution id, ends
-// it, and queues its Run again.
 func reportOn(t *testing.T, d *Dispatcher, id string, checks []dispatcherapi.CheckResult) {
 	t.Helper()
 	if err := d.store.saveReport(id, dispatcherapi.Report{Outcome: dispatcherapi.OutcomeDone, Summary: "Fixed",
@@ -65,8 +61,6 @@ func reportOn(t *testing.T, d *Dispatcher, id string, checks []dispatcherapi.Che
 	}
 }
 
-// The Evidence block in the PR has the checks of the Run's last report:
-// that of the last Execution with a report, not that of an earlier one.
 func TestTheEvidenceBlockHasTheChecksOfTheLastReportOfTheRun(t *testing.T) {
 	d, f := prWorld(t)
 	prRun(t, d, f, "7", "42", "r-1", "e-1")
@@ -80,7 +74,6 @@ func TestTheEvidenceBlockHasTheChecksOfTheLastReportOfTheRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	reportOn(t, d, "e-2", []dispatcherapi.CheckResult{{Name: "test", Command: "true", Passed: true}})
-	// A third Execution with no report does not change the block.
 	if ok, err := d.store.addExecution("r-1", "e-3", later.Add(time.Minute)); !ok || err != nil {
 		t.Fatalf("add the third Execution: %v %v", ok, err)
 	}

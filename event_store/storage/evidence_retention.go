@@ -25,19 +25,6 @@ type EvidenceSweep struct {
 	Unreferenced int
 }
 
-// DeletePastRetention runs Evidence Retention at now. retention is the
-// Evidence Retention in whole days of each Organization
-// ((*ConsoleSettings).EvidenceRetention); an Organization that is not in it
-// has DefaultEvidenceRetentionDays, and one with 0 keeps its files. For
-// each Evidence file older than that, it deletes the bytes, then sets
-// deleted_at, so a change of the setting applies to the files already
-// there. The row stays, so its link can say when the file was deleted.
-// Then it deletes each object under evidence/ that is older than a day and
-// that no row names.
-//
-// A run that stops after the delete of some bytes and before the update of
-// their rows leaves the rows as they were. The next run deletes the bytes
-// again, which are already gone, and marks the rows.
 func (e *EvidenceFiles) DeletePastRetention(ctx context.Context, now time.Time, retention map[int64]int) (EvidenceSweep, error) {
 	var sweep EvidenceSweep
 	organizations, err := e.organizationsWithFiles(ctx)

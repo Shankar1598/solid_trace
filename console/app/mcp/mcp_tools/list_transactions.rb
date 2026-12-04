@@ -1,9 +1,7 @@
 # frozen_string_literal: true
 
 module McpTools
-  # A Project's Transactions by name, as its Performance page lists them.
   class ListTransactions < Base
-    # The range argument of the Performance tools, whose default is a day.
     PERFORMANCE_RANGE = {
       type: "string",
       description: "How far back from now to read: a whole number of m, h or d, such as 1h, 24h or 7d. " \

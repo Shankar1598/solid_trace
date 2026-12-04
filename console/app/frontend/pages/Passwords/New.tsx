@@ -5,7 +5,6 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 
-// "Forgot your password?": the email a reset link is sent to.
 export default function ForgotPassword() {
   const { data, setData, post, processing } = useForm({
     email: '',

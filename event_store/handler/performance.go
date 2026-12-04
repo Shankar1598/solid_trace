@@ -13,15 +13,11 @@ import (
 	"github.com/solidtrace/event_store/storage"
 )
 
-// PerformanceReader reads a Project's Transactions. *storage.ClickHouse is
-// the production adapter.
 type PerformanceReader interface {
 	Transactions(ctx context.Context, scope storage.TransactionsScope) ([]storage.TransactionTotals, []string, error)
 	TransactionBreakdown(ctx context.Context, scope storage.TransactionScope) (storage.TransactionBreakdown, error)
 }
 
-// PerformanceHandler answers the Query API's Transactions routes: a
-// Project's Transactions by name, and one Transaction's breakdown.
 type PerformanceHandler struct {
 	spans PerformanceReader
 }
@@ -31,14 +27,10 @@ func NewPerformanceHandler(spans PerformanceReader) *PerformanceHandler {
 }
 
 const (
-	// performanceTimeout bounds a read.
-	performanceTimeout = 30 * time.Second
-	// maxPerformanceRange is the longest range a read takes.
+	performanceTimeout  = 30 * time.Second
 	maxPerformanceRange = 92 * 24 * time.Hour
 )
 
-// performanceRequest is a range, [from, to), and an environment, every one
-// when "". The Transaction route names its Transaction too.
 type performanceRequest struct {
 	Name        string    `json:"name"`
 	From        time.Time `json:"from"`
@@ -64,26 +56,19 @@ func readPerformanceRequest(c *fiber.Ctx) (uint32, performanceRequest, string) {
 
 type (
 	transactionsAnswer struct {
-		From time.Time `json:"from"`
-		To   time.Time `json:"to"`
-		// Environments are the range's, in every environment.
+		From         time.Time         `json:"from"`
+		To           time.Time         `json:"to"`
 		Environments []string          `json:"environments"`
 		Transactions []transactionsRow `json:"transactions"`
 	}
 	transactionsRow struct {
 		Name string `json:"name"`
 		transactionStats
-		// Previous are the numbers over the period of the same length
-		// before the range, null when none was sampled in it.
 		Previous *transactionStats `json:"previous"`
 	}
-	// transactionStats are a Transaction's numbers over a period.
-	// Throughput and time consumed are estimates: each request sampled
-	// counts 1 / its sample rate. The percentiles are of the sampled
-	// requests.
 	transactionStats struct {
 		Sampled        uint64  `json:"sampled"`
-		Throughput     float64 `json:"throughput"` // requests per second
+		Throughput     float64 `json:"throughput"`
 		P50Us          int64   `json:"p50_us"`
 		P95Us          int64   `json:"p95_us"`
 		P99Us          int64   `json:"p99_us"`
@@ -107,9 +92,6 @@ func statsOf(s storage.TransactionStats, period time.Duration) transactionStats 
 	return answer
 }
 
-// Transactions answers POST /api/:project_id/transactions: the Project's
-// Transaction names in the range, the most time consuming first, each with
-// its numbers then and in the period before.
 func (h *PerformanceHandler) Transactions(c *fiber.Ctx) error {
 	projectID, req, invalid := readPerformanceRequest(c)
 	if invalid != "" {
@@ -146,7 +128,6 @@ type (
 		From time.Time `json:"from"`
 		To   time.Time `json:"to"`
 		transactionStats
-		// BucketSeconds is the width of the releases' points.
 		BucketSeconds int64               `json:"bucket_seconds"`
 		Releases      []releaseAnswer     `json:"releases"`
 		Ops           []opAnswer          `json:"ops"`
@@ -167,16 +148,11 @@ type (
 		P50Us   int64     `json:"p50_us"`
 		P95Us   int64     `json:"p95_us"`
 	}
-	// opAnswer is an op's self time: its share of the Transaction's time,
-	// and how much of a request's it is on average. Both are weighted as
-	// throughput is.
 	opAnswer struct {
 		Op            string  `json:"op"`
 		Share         float64 `json:"share"`
 		AvgSelfTimeUs float64 `json:"avg_self_time_us"`
 	}
-	// groupAnswer is a group's self time, as opAnswer is an op's, with its
-	// description with literals replaced and one as sent.
 	groupAnswer struct {
 		Group         string  `json:"group"`
 		Op            string  `json:"op"`
@@ -185,9 +161,6 @@ type (
 		Share         float64 `json:"share"`
 		AvgSelfTimeUs float64 `json:"avg_self_time_us"`
 	}
-	// repeatAnswer is a group some request ran more than once: the median
-	// and the most times the sampled requests that ran it did, and how many
-	// did.
 	repeatAnswer struct {
 		Group       string  `json:"group"`
 		Op          string  `json:"op"`
@@ -207,11 +180,8 @@ type (
 	}
 )
 
-// maxGroups is the most groups a Transaction's answer lists.
 const maxGroups = 50
 
-// bucketWidths are the widths a release series' points may have; a range
-// takes the narrowest that gives it at most maxBuckets points.
 var bucketWidths = []time.Duration{
 	time.Minute, 5 * time.Minute, 15 * time.Minute, 30 * time.Minute,
 	time.Hour, 3 * time.Hour, 6 * time.Hour, 12 * time.Hour, 24 * time.Hour,
@@ -228,9 +198,6 @@ func bucketWidth(period time.Duration) time.Duration {
 	return bucketWidths[len(bucketWidths)-1]
 }
 
-// Transaction answers POST /api/:project_id/transaction: one Transaction
-// name's numbers in the range, its p50 and p95 by release, its self time
-// by op and by group, its repeated groups, and its slowest requests.
 func (h *PerformanceHandler) Transaction(c *fiber.Ctx) error {
 	projectID, req, invalid := readPerformanceRequest(c)
 	if invalid == "" && req.Name == "" {
@@ -266,7 +233,6 @@ func (h *PerformanceHandler) Transaction(c *fiber.Ctx) error {
 		answer.Releases = append(answer.Releases, release)
 	}
 
-	// Shares are of the requests' time; averages over the requests.
 	share := func(us float64) float64 {
 		if b.Totals.DurationUs == 0 {
 			return 0

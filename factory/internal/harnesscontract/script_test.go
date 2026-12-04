@@ -14,9 +14,6 @@ import (
 	"github.com/solidtrace/factory/internal/harnesscontract"
 )
 
-// A recording of the real Claude Code, as a contract check keeps it: the
-// output events with their times, the uuids of the messages that the check
-// wrote, and how the process ended.
 func sampleRecording(checkout string) harnesscontract.Recording {
 	sid := "0f0f0f0f-1111-4222-8333-444444444444"
 	ev := func(ms int, raw string) harnesscontract.Event {
@@ -72,9 +69,6 @@ func TestScriptPlaysTheRecordedEventsInOrder(t *testing.T) {
 	if code != 0 {
 		t.Errorf("exit %d; want 0, as the recorded process at stdin close", code)
 	}
-	// Each event names the uuid that the wrapper gave, and the echo of the
-	// second message comes after the tool result, as the real Claude Code
-	// gave it: a message during a tool call.
 	if events[0]["command_uuid"] != "u-1" || events[1]["user_message_uuids"].([]any)[0] != "u-1" || events[5]["command_uuid"] != "u-2" {
 		t.Errorf("events %v; want the wrapper's uuids in the lifecycle and init events", events[:6])
 	}
@@ -151,8 +145,6 @@ func TestScriptOfAProcessThatExitedBeforeStdinClosed(t *testing.T) {
 	}
 }
 
-// play runs the scripted Harness on a script, writes the messages, closes
-// stdin at the end, and gives the events, the transcript and the exit code.
 func play(t *testing.T, script []byte, messages []string) ([]map[string]any, []map[string]any, int) {
 	t.Helper()
 	dir := t.TempDir()
@@ -183,8 +175,6 @@ func play(t *testing.T, script []byte, messages []string) ([]map[string]any, []m
 		json.Unmarshal(sc.Bytes(), &e)
 		events = append(events, e)
 		if e["type"] == "result" {
-			// The rest of the stream comes after the result, then the
-			// Harness waits for stdin to close.
 			go func() { time.Sleep(time.Second); inW.Close() }()
 		}
 	}
@@ -214,7 +204,6 @@ func typesOf(events []map[string]any) []string {
 	return out
 }
 
-// steps gives the lines of a script as JSON objects.
 func steps(t *testing.T, script []byte) []map[string]any {
 	t.Helper()
 	var out []map[string]any
@@ -232,7 +221,7 @@ func TestScriptShortensTheGapAfterAResult(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		gapMS int
-		want  []float64 // the ms of each sleep step
+		want  []float64
 	}{
 		{"a gap of five seconds becomes the longest short wait", 5000, []float64{200}},
 		{"a gap of half a second becomes no wait", 500, nil},

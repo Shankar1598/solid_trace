@@ -11,7 +11,7 @@ class IssuesControllerTest < ActionDispatch::IntegrationTest
     @user = create(:user)
     @organization.users << @user
     @project = create(:project, organization: @organization)
-    @issue = create(:issue, project: @project) # This will be issue #1
+    @issue = create(:issue, project: @project)
 
     sign_in_as(@user)
   end

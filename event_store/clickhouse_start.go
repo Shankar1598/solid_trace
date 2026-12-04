@@ -24,50 +24,32 @@ import (
 	"github.com/valyala/fasthttp"
 )
 
-// After a step fails, the start waits and tries it again. The wait starts at
-// firstStepWait and doubles up to maxStepWait. Thus the start sees a ready
-// ClickHouse at most about maxStepWait late.
 const (
 	firstStepWait = time.Second
 	maxStepWait   = 10 * time.Second
 )
 
-// startStep is one step of the ClickHouse start. try, if set, runs again
-// with backoff until it passes. Then start, if set, starts a worker, and
-// stop, if set, stops it at shutdown.
 type startStep struct {
 	name        string
 	try         func() error
 	start, stop func()
 }
 
-// clickHouseStart runs the steps of EventStore's start that need ClickHouse
-// in the background, while ingest takes Logs and Events into Pebble. The
-// steps run in order, and a step runs only after the one before it passed.
-// Until the last step passes, the query port answers each read with 503
-// (handler.ErrClickHouseStarting), and /health says ClickHouse is starting.
 type clickHouseStart struct {
 	clickHouse handler.Pinger
-	// queries serves the query routes, once the last step has passed.
-	queries atomic.Pointer[fasthttp.RequestHandler]
-	// done is closed when run returns.
-	done chan struct{}
-	// stopped is closed at shutdown. After it, the start starts no step and
-	// no worker.
-	stopped chan struct{}
+	queries    atomic.Pointer[fasthttp.RequestHandler]
+	done       chan struct{}
+	stopped    chan struct{}
 
-	mu sync.Mutex
-	// failed is the error of the step that failed last, while it retries.
+	mu     sync.Mutex
 	failed error
-	// stops are those of the workers the start started, in that order.
-	stops []func()
+	stops  []func()
 }
 
 func newClickHouseStart(clickHouse handler.Pinger) *clickHouseStart {
 	return &clickHouseStart{clickHouse: clickHouse, done: make(chan struct{}), stopped: make(chan struct{})}
 }
 
-// run runs steps in order, and stops when ctx is done or at stop.
 func (s *clickHouseStart) run(ctx context.Context, steps []startStep) {
 	defer close(s.done)
 	for _, step := range steps {
@@ -83,8 +65,6 @@ func (s *clickHouseStart) run(ctx context.Context, steps []startStep) {
 	}
 }
 
-// retry runs try until it passes. It returns false if ctx is done or the
-// start stops first.
 func (s *clickHouseStart) retry(ctx context.Context, name string, try func() error) bool {
 	wait := firstStepWait
 	for {
@@ -113,7 +93,6 @@ func (s *clickHouseStart) retry(ctx context.Context, name string, try func() err
 	}
 }
 
-// begin starts a worker, unless the start has stopped, and keeps its stop.
 func (s *clickHouseStart) begin(start, stop func()) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -136,16 +115,12 @@ func (s *clickHouseStart) stopping() bool {
 	}
 }
 
-// serve makes the query port serve app's routes from now on.
 func (s *clickHouseStart) serve(app *fiber.App) {
 	queries := app.Handler()
 	s.queries.Store(&queries)
 	logger.L.Info("ClickHouse is ready: the query port answers reads")
 }
 
-// Ping is ClickHouse's ping once the start has passed, for /health. Before
-// that, it is ErrClickHouseStarting, with the error of the step that failed
-// last.
 func (s *clickHouseStart) Ping() error {
 	if s.queries.Load() == nil {
 		s.mu.Lock()
@@ -158,8 +133,6 @@ func (s *clickHouseStart) Ping() error {
 	return s.clickHouse.Ping()
 }
 
-// serveQueries gives a request on the query port to the query routes, or
-// answers 503 while ClickHouse starts.
 func (s *clickHouseStart) serveQueries(c *fiber.Ctx) error {
 	queries := s.queries.Load()
 	if queries == nil {
@@ -169,8 +142,6 @@ func (s *clickHouseStart) serveQueries(c *fiber.Ctx) error {
 	return nil
 }
 
-// stop ends the start: from now on it starts no step and no worker. It waits
-// up to wait for a step that runs. Thus the step ends before the stores close.
 func (s *clickHouseStart) stop(wait time.Duration) {
 	s.mu.Lock()
 	if !s.stopping() {
@@ -184,8 +155,6 @@ func (s *clickHouseStart) stop(wait time.Duration) {
 	}
 }
 
-// workerStops are the stops of the workers the start started, the last
-// first.
 func (s *clickHouseStart) workerStops() []func() {
 	s.mu.Lock()
 	stops := slices.Clone(s.stops)
@@ -194,9 +163,6 @@ func (s *clickHouseStart) workerStops() []func() {
 	return stops
 }
 
-// clickHouseWork is the part of EventStore that needs ClickHouse: the
-// workers that store into it, and the query routes that read it. Its steps
-// set localCache, diskLimit and logCleanup, and the routes step reads them.
 type clickHouseWork struct {
 	cfg                *config.Config
 	pebble             *storage.PebbleWriter
@@ -221,29 +187,16 @@ type clickHouseWork struct {
 	logCleanup *logprocessing.Cleanup
 }
 
-// steps are the steps of the ClickHouse start, in order. The last one makes
-// start serve the query routes.
 func (w *clickHouseWork) steps(ctx context.Context, start *clickHouseStart) []startStep {
 	return []startStep{
 		{name: "ready EventStore's database", try: func() error { return w.clickHouse.Prepare(ctx) }},
-		// The Logs from before the switch, in the DuckDB release's Log files,
-		// are read in place. This loads what prepare-clickhouse wrote. On
-		// DuckDB data it didn't prepare it fails, and the start goes no
-		// further. It runs before Log processing, which reads the Processing
-		// cursors it loads.
 		{name: "ready the Logs from before the switch to ClickHouse", try: func() error {
 			return w.logs.UseOldLogFiles(storage.OldLogFiles{
 				LogsDuckDB: w.cfg.LogsDuckDBPath,
-				// Compose mounts logs_parquet_path at ClickHouse's
-				// user_files_path, where deploy/install finds it, and
-				// bin/clickhouse-dev the development store, so ClickHouseDir
-				// is "": file() reads each file by its path in the store.
-				LocalDir: w.cfg.LogsParquetPath,
-				Bucket:   w.cfg.ObjectStore,
+				LocalDir:   w.cfg.LogsParquetPath,
+				Bucket:     w.cfg.ObjectStore,
 			})
 		}},
-		// With a bucket, the day tables' parts move there once as old as
-		// Settings → Instance says, read now and every minute.
 		{
 			start: func() {
 				w.localCache = storage.FollowLocalCacheHours(w.clickHouse, w.settings, storage.LocalCacheHoursInterval)
@@ -273,20 +226,16 @@ func (w *clickHouseWork) steps(ctx context.Context, start *clickHouseStart) []st
 					&logprocessing.Evidence{Files: w.evidenceFiles, Retention: w.settings.EvidenceRetention},
 					logprocessing.Family{Days: storage.LogDays, Retention: w.settings.ProjectLogRetention},
 					logprocessing.Family{Days: storage.SpanDays, Retention: w.settings.ProjectTraceRetention},
-					// The Agent Project's Log Retention, which its derived Logs keep too.
 					logprocessing.Family{Days: storage.AgentDays, Retention: w.settings.ProjectLogRetention})
 				w.logCleanup.Start()
 			},
 			stop: func() { w.logCleanup.Stop() },
 		},
-		// Its stop is StopFlushingIngestCounts in run, which also writes the
-		// last seconds' counts.
 		{start: w.ingest.StartFlushingIngestCounts},
 		{start: func() { start.serve(w.queryRoutes()) }},
 	}
 }
 
-// queryRoutes are the query port's routes, once ClickHouse is ready.
 func (w *clickHouseWork) queryRoutes() *fiber.App {
 	app := fiber.New(fiber.Config{
 		DisableStartupMessage: true,

@@ -5,11 +5,6 @@ import { resolve } from 'node:path'
 import { ORG } from '../support/data'
 import { watchErrors } from '../support/screens'
 
-// The Overview's Spans: a Transaction of two Spans sent to a Project shows
-// in the Spans section as received, and once Span processing stores it, as
-// stored, with the Project's trace Retention. Each run makes its own
-// Project, with a trace Retention of its own, and deletes it after.
-
 const ingest = process.env.E2E_INGEST_URL ?? 'http://localhost:4000'
 const name = `Spans ${Date.now()}`
 const slug = name.toLowerCase().replace(' ', '-')
@@ -30,7 +25,6 @@ test.afterAll(() => {
   runner(`Project.where(slug: ${JSON.stringify(slug)}).destroy_all`)
 })
 
-// A request with one query under it, as sentry-ruby frames it.
 function envelope(traceId: string): string {
   const start = Date.now() / 1000 - 5
   const transaction = {
@@ -55,8 +49,6 @@ test('a Project\'s Spans show on the Overview, received and stored, with its tra
   })
   expect(sent.ok(), await sent.text()).toBe(true)
 
-  // Ingest counts are written about once a second, and Span processing
-  // stores the Spans about as often.
   const row = page.locator(`[data-section="spans"] [data-project="${slug}"]`)
   await page.goto(`/${ORG}/overview`)
   await expect(async () => {

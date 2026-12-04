@@ -8,14 +8,6 @@ import (
 	"github.com/solidtrace/event_store/models"
 )
 
-// The Overview's reads: an Organization's Ingest counts and the parts of its
-// stored Logs. None reads logs itself.
-
-// logIngestCountsMigration makes the Ingest counts table: what arrived at
-// each Project's Log routes in each second, written by ingest's flusher.
-// Partitioned by the day of arrival, it is one of the day tables, and has
-// the logs table's dedup window, so that a write retried is counted once.
-// Its version's hundreds are the ticket that added it (Overview 01, 10xx).
 var logIngestCountsMigration = clickHouseMigration{version: 1001, statements: []string{
 	`CREATE TABLE IF NOT EXISTS log_ingest_counts (
 		project_id UInt32,
@@ -32,25 +24,16 @@ var logIngestCountsMigration = clickHouseMigration{version: 1001, statements: []
 	SETTINGS storage_policy = '` + ClickHouseStoragePolicy + `', non_replicated_deduplication_window = ` + fmt.Sprint(logsDedupWindow),
 }}
 
-// spanIngestCountsMigration counts Spans on arrival beside Logs, so that the
-// Overview answers Spans received without reading spans. SummingMergeTree
-// sums the new columns too. Traces 05, 25xx.
 var spanIngestCountsMigration = clickHouseMigration{version: 2501, statements: []string{
 	`ALTER TABLE log_ingest_counts
 		ADD COLUMN IF NOT EXISTS spans_received UInt64,
 		ADD COLUMN IF NOT EXISTS span_bytes_received UInt64`,
 }}
 
-// filteredIngestCountsMigration counts the OTLP records of the Agent
-// Project's key that are not of a Captured repository, so that an Admin
-// sees why they are not stored. Claude Code OpenTelemetry 02, after the
-// Agent session steps.
 var filteredIngestCountsMigration = clickHouseMigration{version: 11204, statements: []string{
 	`ALTER TABLE log_ingest_counts ADD COLUMN IF NOT EXISTS logs_filtered UInt64`,
 }}
 
-// WriteIngestCounts inserts Ingest counts as one block with token as its
-// dedup token, so that the same rows written again with it are dropped.
 func (s *ClickHouseLogs) WriteIngestCounts(token string, counts []models.IngestCount) error {
 	ctx := insertContext(token)
 	block, err := s.conn.PrepareBatch(ctx, `INSERT INTO log_ingest_counts
@@ -70,32 +53,21 @@ func (s *ClickHouseLogs) WriteIngestCounts(token string, counts []models.IngestC
 	return block.Send()
 }
 
-// OverviewScope is what an Overview covers: an Organization's Projects, and
-// the seconds from From up to To.
 type OverviewScope struct {
 	ProjectIDs []uint32
 	From, To   time.Time
 }
 
-// Peak is the most of something in any one second, and the first second it
-// happened in; At is zero when there was none.
 type Peak struct {
 	Count int64
 	At    time.Time
 }
 
-// IngestTotals sums a scope's Ingest counts, with the busiest second of the
-// Projects together for Logs, bytes and requests.
 type IngestTotals struct {
 	models.IngestCount
 	PeakLogs, PeakBytes, PeakRequests Peak
 }
 
-// ingestSeconds is a scope's Ingest counts summed per second, and per
-// Project when by is "project_id, ", as l, u, b, w, r, o, s and sb for
-// Spans and their bytes, and f for the filtered Logs: a second's
-// rows are summed, across Projects or the parts not yet merged, before a
-// peak is taken over them. It takes the scope's ProjectIDs, From and To.
 func ingestSeconds(by string) string {
 	return `
 		SELECT ` + by + `second, sum(logs_received) AS l, sum(logs_unreadable) AS u, sum(bytes_received) AS b,
@@ -106,13 +78,10 @@ func ingestSeconds(by string) string {
 		GROUP BY ` + by + `second`
 }
 
-// peakOf selects the most of an ingestSeconds column in one second, and
-// the second: of equal seconds the first wins.
 func peakOf(column string) string {
 	return fmt.Sprintf("toInt64(max(%[1]s)), argMax(second, (%[1]s, -toUnixTimestamp(second)))", column)
 }
 
-// settle clears a Peak's second when nothing arrived, and reads it in UTC.
 func (p *Peak) settle() {
 	if p.Count == 0 {
 		p.At = time.Time{}
@@ -121,7 +90,6 @@ func (p *Peak) settle() {
 	}
 }
 
-// IngestTotals sums the Ingest counts of a scope.
 func (s *ClickHouseLogs) IngestTotals(ctx context.Context, scope OverviewScope) (IngestTotals, error) {
 	row := s.conn.QueryRow(ctx, `
 		SELECT toInt64(sum(l)), toInt64(sum(u)), toInt64(sum(b)), toInt64(sum(w)), toInt64(sum(r)), toInt64(sum(o)),
@@ -138,8 +106,6 @@ func (s *ClickHouseLogs) IngestTotals(ctx context.Context, scope OverviewScope) 
 	return t, nil
 }
 
-// IngestCountsSince is the first second the install's Ingest counts hold,
-// from the parts' own bounds, or false when they hold none.
 func (s *ClickHouseLogs) IngestCountsSince(ctx context.Context) (time.Time, bool, error) {
 	var since time.Time
 	var parts uint64
@@ -152,9 +118,6 @@ func (s *ClickHouseLogs) IngestCountsSince(ctx context.Context) (time.Time, bool
 	return since.UTC(), parts > 0, nil
 }
 
-// StoredLogDay is what ClickHouse holds of a Project's day of Logs, by its
-// parts: bytes on local disk and in the bucket, as compressed, and the
-// bytes and count of its Logs before compression.
 type StoredLogDay struct {
 	ProjectID   uint32
 	Day         time.Time
@@ -164,25 +127,18 @@ type StoredLogDay struct {
 	RawBytes    int64
 }
 
-// localAndBucketBytes selects the bytes of a system.parts selection on
-// local disk, then in the bucket.
 const localAndBucketBytes = `
 	toInt64(sumIf(bytes_on_disk, disk_name IN (SELECT name FROM system.disks WHERE NOT is_remote))),
 	toInt64(sumIf(bytes_on_disk, disk_name IN (SELECT name FROM system.disks WHERE is_remote)))`
 
-// StoredLogDays lists the stored days of each Project of projectIDs from
-// the day of from to the day of to, by logs' parts, in no order.
 func (s *ClickHouseLogs) StoredLogDays(ctx context.Context, projectIDs []uint32, from, to time.Time) ([]StoredLogDay, error) {
 	return s.storedDays(ctx, "logs", projectIDs, from, to)
 }
 
-// StoredSpanDays lists the stored days of Spans as StoredLogDays does Logs,
-// by spans' parts, with Logs counting the day's Spans.
 func (s *ClickHouseLogs) StoredSpanDays(ctx context.Context, projectIDs []uint32, from, to time.Time) ([]StoredLogDay, error) {
 	return s.storedDays(ctx, "spans", projectIDs, from, to)
 }
 
-// storedDays lists the stored days of a Project-day table by its parts.
 func (s *ClickHouseLogs) storedDays(ctx context.Context, table string, projectIDs []uint32, from, to time.Time) ([]StoredLogDay, error) {
 	var ids []string
 	for _, projectID := range projectIDs {
@@ -218,8 +174,6 @@ func (s *ClickHouseLogs) storedDays(ctx context.Context, table string, projectID
 	return days, rows.Err()
 }
 
-// IngestLogsBetween counts the Logs received by projectIDs in the seconds
-// from from up to to.
 func (s *ClickHouseLogs) IngestLogsBetween(ctx context.Context, projectIDs []uint32, from, to time.Time) (int64, error) {
 	var logs int64
 	if err := s.conn.QueryRow(ctx, `
@@ -230,9 +184,6 @@ func (s *ClickHouseLogs) IngestLogsBetween(ctx context.Context, projectIDs []uin
 	return logs, nil
 }
 
-// HasLogs is whether any Project of projectIDs has stored Logs of any day,
-// by the logs table's parts, or Ingest counts of Logs received. Ingest
-// counts of Spans alone aren't Logs.
 func (s *ClickHouseLogs) HasLogs(ctx context.Context, projectIDs []uint32) (bool, error) {
 	var has bool
 	if err := s.conn.QueryRow(ctx, `
@@ -247,24 +198,16 @@ func (s *ClickHouseLogs) HasLogs(ctx context.Context, projectIDs []uint32) (bool
 	return has, nil
 }
 
-// IngestDay sums a day of a scope's Ingest counts, the Projects together or
-// one Project's (ProjectID is 0 for the Projects together), with its
-// busiest second for Logs.
 type IngestDay struct {
 	models.IngestCount
 	Day      time.Time
 	PeakLogs Peak
 }
 
-// IngestDays sums a scope's Ingest counts by UTC day of arrival, the
-// Projects together, in no order. A day's peak sums the Projects in each
-// second.
 func (s *ClickHouseLogs) IngestDays(ctx context.Context, scope OverviewScope) ([]IngestDay, error) {
 	return s.ingestDays(ctx, scope, false)
 }
 
-// ProjectIngestDays sums a scope's Ingest counts by Project and UTC day of
-// arrival, in no order.
 func (s *ClickHouseLogs) ProjectIngestDays(ctx context.Context, scope OverviewScope) ([]IngestDay, error) {
 	return s.ingestDays(ctx, scope, true)
 }
@@ -297,9 +240,6 @@ func (s *ClickHouseLogs) ingestDays(ctx context.Context, scope OverviewScope, by
 	return days, rows.Err()
 }
 
-// StoredProject is what ClickHouse holds of a Project's Logs across every
-// day it keeps, by logs' parts: its Logs, their bytes on local disk and in
-// the bucket, and its oldest day.
 type StoredProject struct {
 	ProjectID uint32
 	Logs      int64
@@ -307,8 +247,6 @@ type StoredProject struct {
 	OldestDay time.Time
 }
 
-// StoredProjects sums the stored Logs of each Project of projectIDs that
-// has any, across every day, in no order.
 func (s *ClickHouseLogs) StoredProjects(ctx context.Context, projectIDs []uint32) ([]StoredProject, error) {
 	rows, err := s.conn.Query(ctx, `
 		SELECT toUInt32OrZero(splitByChar('-', partition_id)[1]) AS project_id, toInt64(sum(rows)), toInt64(sum(bytes_on_disk)),
@@ -327,7 +265,6 @@ func (s *ClickHouseLogs) StoredProjects(ctx context.Context, projectIDs []uint32
 		if err := rows.Scan(&p.ProjectID, &p.Logs, &p.Bytes, &oldest); err != nil {
 			return nil, err
 		}
-		// A Project's partitions differ only in their day, so the least is its oldest.
 		if _, p.OldestDay, err = parseLogPartitionID(oldest); err != nil {
 			return nil, fmt.Errorf("oldest partition %q of Project %d's Logs: %w", oldest, p.ProjectID, err)
 		}
@@ -336,8 +273,6 @@ func (s *ClickHouseLogs) StoredProjects(ctx context.Context, projectIDs []uint32
 	return projects, rows.Err()
 }
 
-// LastLogArrivals is the second each Project of projectIDs last received a
-// Log in, by its Ingest counts, for those that have.
 func (s *ClickHouseLogs) LastLogArrivals(ctx context.Context, projectIDs []uint32) (map[uint32]time.Time, error) {
 	rows, err := s.conn.Query(ctx, `
 		SELECT project_id, max(second) FROM log_ingest_counts

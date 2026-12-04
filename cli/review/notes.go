@@ -11,7 +11,6 @@ import (
 	"strings"
 )
 
-// The values that the notes can give.
 var (
 	noteEventTypes   = []string{"person", "agent", "fix", "triage"}
 	noteFindingTypes = []string{"found", "person", "agent", "fix", "triage"}
@@ -20,7 +19,6 @@ var (
 	idFoundBy        = map[string]string{"P": "person", "A": "agent", "X": "test"}
 )
 
-// maxSaid is the most characters of a person's words in a person event.
 const maxSaid = 200
 
 type notesFile struct {
@@ -63,8 +61,6 @@ type noteEvent struct {
 	Evidence []string  `json:"evidence"`
 }
 
-// noteEventFields are the fields of each type of note event, besides
-// type, source and evidence.
 var noteEventFields = map[string][]string{
 	"found":  {},
 	"person": {"said", "asks"},
@@ -82,7 +78,6 @@ func (c *notesChecker) problem(format string, args ...any) {
 	c.problems = append(c.problems, fmt.Sprintf(format, args...))
 }
 
-// strict reads data into v, and refuses a field that v does not have.
 func strict(data []byte, v any) error {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
@@ -95,7 +90,6 @@ func strict(data []byte, v any) error {
 	return nil
 }
 
-// notes merges the notes into the record, or gives each problem of them.
 func (b *recordBuilder) notes(data []byte) []string {
 	var n notesFile
 	if err := strict(data, &n); err != nil {
@@ -206,8 +200,6 @@ func (c *notesChecker) finding(path string, raw json.RawMessage) {
 	c.b.r.Findings = append(c.b.r.Findings, f)
 }
 
-// event reads one note event of a type in types. With named, the event
-// names its finding.
 func (c *notesChecker) event(path string, raw json.RawMessage, types []string, named bool) (RecordEvent, string, bool) {
 	var fields map[string]json.RawMessage
 	var ne noteEvent
@@ -320,7 +312,6 @@ func (c *notesChecker) confirmation(path string, raw json.RawMessage) {
 	}
 }
 
-// cutSaid cuts a person's words to maxSaid characters, with "…" at the end.
 func cutSaid(s string) string {
 	runes := []rune(s)
 	if len(runes) <= maxSaid {

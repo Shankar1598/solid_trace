@@ -16,15 +16,6 @@ import (
 	"github.com/solidtrace/event_store/storage"
 )
 
-// The measured load of Agent sessions (spec, Storage), on real Claude Code
-// transcripts, as in the prototype. Real transcripts are not in the
-// repository, so the test runs only when SOLIDTRACE_AGENT_TRANSCRIPTS names
-// a directory of them, as ~/.claude/projects/<project>, for example:
-//
-//	SOLIDTRACE_AGENT_TRANSCRIPTS=~/.claude/projects/<project> go test -run TestTheMeasuredLoad .
-//
-// SOLIDTRACE_AGENT_TRANSCRIPTS_MB is how many MB of .jsonl files it reads
-// (default 300), so that the run takes less than a minute.
 func TestTheMeasuredLoadOfAgentSessionsOnRealTranscripts(t *testing.T) {
 	root := os.Getenv("SOLIDTRACE_AGENT_TRANSCRIPTS")
 	if root == "" {
@@ -44,7 +35,6 @@ func TestTheMeasuredLoadOfAgentSessionsOnRealTranscripts(t *testing.T) {
 	o := newAgentOrganization(t, env)
 	projectID := uint32(o.project)
 
-	// Each .jsonl file of an Agent session, in units of whole lines.
 	var raw int64
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".jsonl") || raw >= limit {
@@ -53,13 +43,13 @@ func TestTheMeasuredLoadOfAgentSessionsOnRealTranscripts(t *testing.T) {
 		rel, _ := filepath.Rel(root, path)
 		sessionID, err := uuid.Parse(strings.TrimSuffix(strings.SplitN(rel, string(filepath.Separator), 2)[0], ".jsonl"))
 		if err != nil {
-			return nil // not an Agent session
+			return nil
 		}
 		data, err := os.ReadFile(path)
 		if err != nil {
 			return err
 		}
-		data = data[:bytes.LastIndexByte(data, '\n')+1] // a file still being written
+		data = data[:bytes.LastIndexByte(data, '\n')+1]
 		raw += int64(len(data))
 		for offset := 0; offset < len(data); {
 			n := min(len(data)-offset, 8<<20)
@@ -109,9 +99,6 @@ func TestTheMeasuredLoadOfAgentSessionsOnRealTranscripts(t *testing.T) {
 	perGB := cpu.Seconds() / gb
 	t.Logf("%.1f MB of .jsonl: raw layer %.1f MB (%.2f times smaller); %d Logs; the parse took %.1f CPU s (%.1f CPU s a GB), %.1f s",
 		float64(raw)/1e6, float64(stored)/1e6, ratio, logs, cpu.Seconds(), perGB, wall.Seconds())
-	// The spec's measured load: 6.6 times compression on the full set (5.4
-	// on a sample with more of one large Agent session), and 12.5 to 17.3
-	// CPU seconds a GB for the parse.
 	if ratio < 5 {
 		t.Errorf("Expected the raw layer about 6 times smaller than the transcripts, got %.2f times", ratio)
 	}
@@ -120,7 +107,6 @@ func TestTheMeasuredLoadOfAgentSessionsOnRealTranscripts(t *testing.T) {
 	}
 }
 
-// cpuTime is the CPU time that this process has used, user and system.
 func cpuTime(t *testing.T) time.Duration {
 	var usage syscall.Rusage
 	if err := syscall.Getrusage(syscall.RUSAGE_SELF, &usage); err != nil {

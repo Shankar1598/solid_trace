@@ -10,29 +10,14 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// An interrupt goes to the live Execution of a running Run as an
-// interrupt command. The wrapper sends the interrupt control request, so
-// that the agent's turn (and its current tool call) stops at once. With a
-// message, the wrapper writes the message when the turn stopped, and the
-// Execution continues. With none, the Execution ends with the reason
-// interrupted, and the Run waits on a person. The interrupt's message is a
-// message of the Run (written, delivered, sent again), with the interrupt
-// event in place of its accepted event: one intervention.
-
-// eventInterrupt is the interrupt event: its actor is the person who
-// interrupted the Run.
 const eventInterrupt = "interrupt"
 
-// notInterruptible is the error of an interrupt of a Run with no live
-// Execution.
 type notInterruptible struct{ reason string }
 
 func (e *notInterruptible) Error() string { return e.reason }
 
-// interruptRun is a person's interrupt of a Run, with a message or none.
 func (d *Dispatcher) interruptRun(w http.ResponseWriter, r *http.Request, p person) {
 	var req dispatcherapi.Interrupt
-	// An empty body is an interrupt with no message.
 	if r.ContentLength != 0 && !decode(w, r, &req, "the body must be a JSON object with an optional text") {
 		return
 	}
@@ -60,9 +45,6 @@ func (d *Dispatcher) interruptRun(w http.ResponseWriter, r *http.Request, p pers
 	writeJSON(w, http.StatusOK, accepted)
 }
 
-// interruptRun gives the live Execution of a running Run of the
-// Organization an interrupt command, with the interrupt event, in one
-// transaction. A text is kept as a message of that Execution.
 func (s *store) interruptRun(organizationID, runID string, by actor, text string,
 	at time.Time) (dispatcherapi.InterruptAccepted, error) {
 	accepted := dispatcherapi.InterruptAccepted{RunID: runID, AcceptedAt: at.UTC()}

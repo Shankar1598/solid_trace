@@ -11,9 +11,6 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// Each state of an Active Run makes a schedule's last Run active: it
-// works, or it waits on a person or on an account limit. A failed Run is
-// not active.
 func TestEachStateOfAnActiveRunMakesAScheduleRunActive(t *testing.T) {
 	s := testStore(t, filepath.Join(t.TempDir(), "d.sqlite3"))
 	at := time.Date(2026, 11, 14, 9, 0, 0, 0, time.UTC)

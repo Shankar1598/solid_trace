@@ -2,11 +2,6 @@
 
 package nomadrunner_test
 
-// The Runner's tests against the Nomad of the local factory stack (Seam 3
-// with the stack's Nomad agent). They do not skip: with no stack, they
-// fail. Run them with factory/local/test-runner, which starts a stack of
-// its own, runs them, and stops it.
-
 import (
 	"context"
 	"crypto/rand"
@@ -23,12 +18,10 @@ import (
 	"github.com/solidtrace/factory/nomadrunner"
 )
 
-// stack is the local factory stack that test-runner started.
 type stack struct {
 	addr, token string
-	// machine is the agent machine's container.
-	machine string
-	api     *api.Client
+	machine     string
+	api         *api.Client
 }
 
 func theStack(t *testing.T) *stack {
@@ -55,13 +48,8 @@ func random(t *testing.T) string {
 	return hex.EncodeToString(b)
 }
 
-// options change the Runner's configuration in a test.
 type options func(*nomadrunner.Config)
 
-// runner makes a Runner whose task runs script with /bin/sh in place of
-// the wrapper, with jobs of their own. The kinds are default (the agent
-// machine's node pool, 64 MB), unless an option changes them. The
-// cleanup purges the Runner's jobs.
 func (s *stack) runner(t *testing.T, script string, opts ...options) *nomadrunner.Runner {
 	t.Helper()
 	cfg := nomadrunner.Config{
@@ -90,14 +78,12 @@ func (s *stack) runner(t *testing.T, script string, opts ...options) *nomadrunne
 	return r
 }
 
-// events reads a Runner's events for one Execution.
 type events struct {
 	t    *testing.T
 	r    *nomadrunner.Runner
 	seen int
 }
 
-// next gives the next event of execution, within timeout.
 func (e *events) next(execution string, timeout time.Duration) dispatcher.RunnerEvent {
 	e.t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
@@ -117,7 +103,6 @@ func (e *events) next(execution string, timeout time.Duration) dispatcher.Runner
 	}
 }
 
-// until gives the first event of execution in state, within timeout.
 func (e *events) until(execution, state string, timeout time.Duration) dispatcher.RunnerEvent {
 	e.t.Helper()
 	deadline := time.Now().Add(timeout)
@@ -132,7 +117,6 @@ func (e *events) until(execution, state string, timeout time.Duration) dispatche
 	}
 }
 
-// none checks that execution has no event in d.
 func (e *events) none(execution string, d time.Duration) {
 	e.t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), d)
@@ -160,7 +144,6 @@ func dispatch(t *testing.T, r *nomadrunner.Runner, run, execution, kind string) 
 	return workload
 }
 
-// allocs are the allocations of a dispatched job.
 func (s *stack) allocs(t *testing.T, job string) []*api.AllocationListStub {
 	t.Helper()
 	allocs, _, err := s.api.Jobs().Allocations(job, true, nil)
@@ -170,7 +153,6 @@ func (s *stack) allocs(t *testing.T, job string) []*api.AllocationListStub {
 	return allocs
 }
 
-// alloc is the one allocation of a dispatched job.
 func (s *stack) alloc(t *testing.T, job string) *api.AllocationListStub {
 	t.Helper()
 	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(200 * time.Millisecond) {
@@ -184,7 +166,6 @@ func (s *stack) alloc(t *testing.T, job string) *api.AllocationListStub {
 	return nil
 }
 
-// stdout is what the task wrote to stdout so far.
 func (s *stack) stdout(t *testing.T, alloc string) string {
 	t.Helper()
 	a, _, err := s.api.Allocations().Info(alloc, nil)
@@ -207,7 +188,6 @@ func (s *stack) stdout(t *testing.T, alloc string) string {
 	}
 }
 
-// waitForStdout waits until the task's stdout has want.
 func (s *stack) waitForStdout(t *testing.T, alloc, want string) string {
 	t.Helper()
 	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(200 * time.Millisecond) {
@@ -220,7 +200,6 @@ func (s *stack) waitForStdout(t *testing.T, alloc, want string) string {
 	}
 }
 
-// job reads a dispatched job.
 func (s *stack) job(t *testing.T, id string) *api.Job {
 	t.Helper()
 	job, _, err := s.api.Jobs().Info(id, nil)
@@ -230,10 +209,6 @@ func (s *stack) job(t *testing.T, id string) *api.Job {
 	return job
 }
 
-// pause stops each process of the agent machine (docker pause), so that
-// its Nomad client misses its heartbeats. resume continues it, and waits
-// until its node is ready again; the cleanup resumes it, if the test did
-// not.
 func (s *stack) pause(t *testing.T) (resume func()) {
 	t.Helper()
 	if out, err := exec.Command("docker", "pause", s.machine).CombinedOutput(); err != nil {

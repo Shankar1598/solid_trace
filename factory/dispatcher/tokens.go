@@ -15,41 +15,26 @@ import (
 	"time"
 )
 
-// FactoryScope is the scope that a person's token needs for the
-// Dispatcher's API.
 const FactoryScope = "factory"
 
-// mcpScope is the scope of a token that acts only over the MCP server.
-// SolidTrace gives it for an API token made with no scope.
 const mcpScope = "mcp"
 
-// keepFor is the longest time that the Dispatcher keeps the answer of a
-// token check: a revoked token, or a change of role, applies within it.
 const keepFor = 60 * time.Second
 
-// adminRole is the role, in SolidTrace's token check, that can do the
-// Admin actions. Each other role is a member.
 const adminRole = "admin"
 
-// person is who a token acts as, from SolidTrace's token check.
 type person struct {
 	id, name     string
 	organization organization
-	// role is the person's role in the organization.
-	role string
+	role         string
 }
 
-// admin is true for an Admin of the person's organization.
 func (p person) admin() bool { return p.role == adminRole }
 
 type organization struct {
 	id, slug string
 }
 
-// tokenCheck asks SolidTrace about a person's token, with the
-// Dispatcher's own token (RFC 7662 introspection). It keeps each accepted
-// answer for at most keepFor, and never past the token's expiry. It keeps
-// no refusal: a refused token is checked again on its next call.
 type tokenCheck struct {
 	url   string
 	token string
@@ -59,23 +44,12 @@ type tokenCheck struct {
 	mu   sync.Mutex
 	kept map[[sha256.Size]byte]keptAnswer
 
-	// own is the kept result of the check of the Dispatcher's own token.
-	// ownMu stays locked during that check, so that status calls at the
-	// same time send only one check.
 	ownMu    sync.Mutex
 	own      error
 	ownUntil time.Time
-	// org is the one Organization of the Dispatcher's own token, when a
-	// check of that token found it. A token's Organization never
-	// changes, so the Dispatcher keeps it until it stops.
-	org organization
+	org      organization
 }
 
-// ownKeepFor is the time that the Dispatcher keeps the result of the check
-// of its own token. The status call needs no token, and SolidTrace limits
-// introspection for each caller token (120 a minute) for all the
-// Organizations' calls together: without this keep, a loop of status
-// calls stops the check of each person's token.
 const ownKeepFor = 10 * time.Second
 
 type keptAnswer struct {
@@ -83,32 +57,22 @@ type keptAnswer struct {
 	until  time.Time
 }
 
-// keepLimit is the number of kept answers above which a check drops the
-// answers that are out of date.
 const keepLimit = 1000
 
-// refusal is a token that the Dispatcher does not accept: status is 401 or
-// 403.
 type refusal struct {
 	status  int
 	message string
-	// scope is set for a token without the factory scope.
-	scope bool
+	scope   bool
 }
 
 func (r *refusal) Error() string { return r.message }
 
-// errCallerRefused is SolidTrace's 401 to the Dispatcher's own token: its
-// Admin left the Organization, or someone revoked it.
 var errCallerRefused = errors.New("SolidTrace refuses the Dispatcher's own token")
 
-// callerRefused is what a person and the status call see then.
 const callerRefused = "the Dispatcher's SolidTrace token is not active: the Admin who made it may have left " +
 	"the Organization, or someone revoked it. An Admin must make a new token for the Dispatcher " +
 	"(DISPATCHER_SOLIDTRACE_TOKEN) and restart it"
 
-// introspection is the part of SolidTrace's answer that the Dispatcher
-// reads.
 type introspection struct {
 	Active        bool   `json:"active"`
 	Sub           string `json:"sub"`
@@ -122,9 +86,6 @@ type introspection struct {
 	} `json:"organizations"`
 }
 
-// check returns the person of token. A token that the Dispatcher does not
-// accept is a *refusal; errCallerRefused and other errors are a token
-// check that failed.
 func (c *tokenCheck) check(ctx context.Context, token string) (person, error) {
 	key := sha256.Sum256([]byte(token))
 	now := c.now()
@@ -159,8 +120,6 @@ func (c *tokenCheck) check(ctx context.Context, token string) (person, error) {
 	return p, nil
 }
 
-// accept checks an answer at now, and gives its person and the time until
-// which the Dispatcher can keep the answer.
 func accept(answer introspection, now time.Time) (person, time.Time, error) {
 	if !answer.Active {
 		return person{}, time.Time{}, &refusal{status: http.StatusUnauthorized,
@@ -178,7 +137,6 @@ func accept(answer introspection, now time.Time) (person, time.Time, error) {
 		}
 	}
 	scopes := strings.Fields(answer.Scope)
-	// SolidTrace gives the scope mcp for an API token made with no scope.
 	if len(scopes) == 0 || slices.Equal(scopes, []string{mcpScope}) {
 		return person{}, time.Time{}, &refusal{status: http.StatusForbidden, scope: true,
 			message: "the token acts only over the MCP server (a token made with no scope has only the mcp scope): " +
@@ -202,8 +160,6 @@ func accept(answer introspection, now time.Time) (person, time.Time, error) {
 	}, until, nil
 }
 
-// introspect asks SolidTrace about token, with the Dispatcher's own token
-// as the caller.
 func (c *tokenCheck) introspect(ctx context.Context, token string) (introspection, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.url+"/oauth/introspect",
 		strings.NewReader(url.Values{"token": {token}}.Encode()))
@@ -235,8 +191,6 @@ func (c *tokenCheck) introspect(ctx context.Context, token string) (introspectio
 	return answer, nil
 }
 
-// ownToken checks the Dispatcher's own token, and keeps the result for
-// ownKeepFor. It is nil when SolidTrace accepts the token.
 func (c *tokenCheck) ownToken(ctx context.Context) error {
 	c.ownMu.Lock()
 	defer c.ownMu.Unlock()
@@ -244,8 +198,6 @@ func (c *tokenCheck) ownToken(ctx context.Context) error {
 	if now.Before(c.ownUntil) {
 		return c.own
 	}
-	// The result is for all status calls: a caller that goes away does
-	// not stop the check.
 	c.own = c.checkOwnToken(context.WithoutCancel(ctx))
 	c.ownUntil = now.Add(ownKeepFor)
 	return c.own
@@ -265,17 +217,9 @@ func (c *tokenCheck) checkOwnToken(ctx context.Context) error {
 	return nil
 }
 
-// errOwnOrganization is a Dispatcher's own token that does not act in
-// exactly one Organization.
 var errOwnOrganization = errors.New("the Dispatcher's SolidTrace token must act in exactly one Organization: " +
 	"an Admin must make a new token for the Dispatcher (DISPATCHER_SOLIDTRACE_TOKEN) and restart it")
 
-// organization gives the Organization that the Dispatcher serves: the
-// one Organization of its own token. A token belongs to one
-// Organization, and the Dispatcher finds each Project at SolidTrace with
-// its own token, so it can serve no other Organization. It checks the
-// token at the first call only. It returns errCallerRefused when
-// SolidTrace refuses the token.
 func (c *tokenCheck) organization(ctx context.Context) (organization, error) {
 	c.ownMu.Lock()
 	defer c.ownMu.Unlock()

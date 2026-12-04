@@ -14,8 +14,6 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// followed is an Execution whose follow loop reads the output that the
-// test writes, and whose stdin lines the test reads.
 type followed struct {
 	e      *execution
 	output *os.File
@@ -40,7 +38,6 @@ func startFollow(t *testing.T) *followed {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// An exited process: follow reads its exit code at the end.
 	harness := exec.Command("true")
 	if err := harness.Run(); err != nil {
 		t.Fatal(err)
@@ -69,7 +66,6 @@ func startFollow(t *testing.T) *followed {
 	return f
 }
 
-// next is the next line on stdin.
 func (f *followed) next(t *testing.T, what string) string {
 	t.Helper()
 	select {
@@ -89,11 +85,6 @@ func interruptWith(seq int64, id, text string) dispatcherapi.Command {
 		Message: &dispatcherapi.Message{ID: id, Text: text}}
 }
 
-// A second interrupt with a message that comes after the result of the
-// first one, before that result released the messages: the result
-// releases both messages, and the second interrupt's signal then finds no
-// held message. That signal must not end the Execution: each interrupt had
-// a message, so the agent works on.
 func TestAnInterruptSignalWhoseMessageTheResultReleasedDoesNotEndTheExecution(t *testing.T) {
 	f := startFollow(t)
 	e := f.e
@@ -102,8 +93,6 @@ func TestAnInterruptSignalWhoseMessageTheResultReleasedDoesNotEndTheExecution(t 
 		t.Fatalf("stdin got %s, want the interrupt request", line)
 	}
 
-	// The test holds the run state's lock: the follow loop waits at the
-	// result (its turn count) until the test frees it.
 	state, err := os.OpenFile(e.cfg.runState(), os.O_RDWR, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -144,8 +133,6 @@ func TestAnInterruptSignalWhoseMessageTheResultReleasedDoesNotEndTheExecution(t 
 	}
 }
 
-// After the preempting marker, a person's interrupt writes nothing to
-// stdin: the halt writes the interrupt request of the preemption.
 func TestAPersonsInterruptAfterTheMarkerWritesNothing(t *testing.T) {
 	e, _ := executionWithDispatcher(t, &fakeBoundary{emptyAfter: 1})
 	path := filepath.Join(t.TempDir(), "stdin")

@@ -70,7 +70,6 @@ class IntegrationsControllerTest < ActionDispatch::IntegrationTest
     end
 
     assert_response :redirect
-    # Inertia redirect with errors
     assert_equal "is not included in the list", flash[:inertia_errors][:provider].first if flash[:inertia_errors]
   end
 

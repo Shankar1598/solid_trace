@@ -2,15 +2,8 @@ import { Switch as SwitchPrimitive } from "@base-ui/react/switch"
 
 import { cn } from "@/lib/utils"
 
-/**
- * An on/off switch for a setting that takes effect at once. It has
- * role="switch" and aria-checked, Space and Enter turn it, and a label
- * whose `for` is its `id` turns it on a click.
- */
 function Switch({ className, ...props }: SwitchPrimitive.Root.Props) {
   return (
-    // A native button, as in Checkbox, so that an `id` and a label's `for` reach the visible switch,
-    // not the visually hidden input.
     <SwitchPrimitive.Root
       nativeButton
       render={<button type="button" />}

@@ -1,5 +1,3 @@
-// Package logprocessing is Log processing: it moves the Log batches that Log
-// ingest stored in Pebble into ClickHouse's logs table.
 package logprocessing
 
 import (
@@ -17,28 +15,19 @@ import (
 )
 
 const (
-	// maxLogsPerCommit is roughly how many Logs one insert takes for a
-	// Project: whole Log batches, at least one, until they reach it.
 	maxLogsPerCommit = 10000
 	tickInterval     = time.Second
 
-	// contentRetries is how often a Project's Logs that fail on their
-	// content are retried before they are tried apart.
 	contentRetries = 3
 
 	minBackoff = 100 * time.Millisecond
 	maxBackoff = 30 * time.Second
 
-	// Every backlogInterval by the clock, Log processing names each Project
-	// whose oldest Log batch has waited longer than storage.LogProcessingLag.
 	backlogInterval = time.Minute
 )
 
-// ErrStopped is returned when Stop ends processing.
 var ErrStopped = errors.New("log processing stopped")
 
-// contentError marks Logs that can't be stored because of what they contain.
-// Every other error is a store error.
 type contentError struct{ err error }
 
 func (e contentError) Error() string { return e.err.Error() }
@@ -49,42 +38,16 @@ func isContentError(err error) bool {
 	return errors.As(err, &content)
 }
 
-// Store is ClickHouse's logs table as Log processing uses it.
-// *storage.ClickHouseLogs is the production adapter.
 type Store interface {
 	InsertLogBatches(projectID uint32, insert storage.LogInsert) error
 	TryLogBatches(projectID uint32, batches []storage.LogBatch) error
 	Ping() error
 }
 
-// Transform runs each Project's Log transform on its Logs before they are
-// stored. *logtransform.Transforms is the production adapter.
 type Transform interface {
-	// Apply returns a Project's Log batches as they are to be stored. A
-	// batch may come back with fewer Logs, or none.
 	Apply(projectID uint32, batches []storage.LogBatch) ([]storage.LogBatch, error)
 }
 
-// Processor is Log processing: one worker, separate from Event processing,
-// that reads each Project's Log batches from Pebble after its Log processing
-// cursor and inserts their Logs into ClickHouse, each Log exactly once:
-//  1. it records in Pebble the range of batches it is about to insert;
-//  2. it inserts them, with a dedup token made from the range;
-//  3. it moves the cursor, in Pebble, past the range, and deletes the
-//     batches.
-//
-// After a crash or a failed insert, the recorded range past the cursor is
-// inserted again, the same batches with the same token, and ClickHouse drops
-// whatever it already has. A crash between moving the cursor and the delete
-// leaves batches at or below the cursor, which are never read again.
-//
-// A Project whose Logs fail to store waits to be retried, with backoff, and
-// the other Projects carry on meanwhile. A store error is retried until it
-// clears and skips nothing. Logs that fail on their content are retried, then
-// tried apart, and a Log that fails on its own is skipped and logged.
-//
-// Every minute it logs each Project whose Logs have waited too long, and what
-// each Project's inserts stored.
 type Processor struct {
 	batches   *storage.PebbleWriter
 	store     Store
@@ -92,37 +55,30 @@ type Processor struct {
 	clock     clock.Clock
 
 	mu      sync.Mutex
-	pending map[uint32]struct{} // Projects that may have new Log batches
+	pending map[uint32]struct{}
 	wake    chan struct{}
 
-	// Used only by the worker.
-	failing          map[uint32]*failure // Projects whose Logs failed to store
+	failing          map[uint32]*failure
 	lastBacklogCheck time.Time
-	commits          map[uint32]*commitCounts // each Project's inserts since the last backlog check
+	commits          map[uint32]*commitCounts
 
 	*worker
 }
 
-// failure is how a Project's Logs have failed to store since they last did.
 type failure struct {
-	retryAt time.Time     // when to try the Project again
-	backoff time.Duration // the wait after the next failure
-	content int           // how many of the failures were content errors
+	retryAt time.Time
+	backoff time.Duration
+	content int
 }
 
-// commitCounts is what a Project's inserts stored since the last backlog
-// check. The commits line keeps its name, kind=log_commits, and counts
-// inserts as commits.
 type commitCounts struct {
-	commits int           // inserts that stored Logs
-	batches int           // Log batches they stored, one per ingest request
-	logs    int           // Logs in those batches, before the Log transform
-	took    time.Duration // time spent storing them, the inserts included
-	slowest time.Duration // the longest of those
+	commits int
+	batches int
+	logs    int
+	took    time.Duration
+	slowest time.Duration
 }
 
-// New constructs Log processing, which runs each Project's Log transform with
-// transform. It reads the time from clock.
 func New(batches *storage.PebbleWriter, store Store, transform Transform, clock clock.Clock) *Processor {
 	return &Processor{
 		batches:   batches,
@@ -137,9 +93,6 @@ func New(batches *storage.PebbleWriter, store Store, transform Transform, clock 
 	}
 }
 
-// Prepare runs before the worker starts, and again after an error. It
-// deletes the Log batches that a crash left in Pebble after they were stored.
-// Then it marks each Project with Log batches as pending.
 func (p *Processor) Prepare() error {
 	projects, err := p.batches.ProjectsWithLogBatches()
 	if err != nil {
@@ -160,7 +113,6 @@ func (p *Processor) Prepare() error {
 	return nil
 }
 
-// Notify marks a Project as having new Log batches and wakes the worker.
 func (p *Processor) Notify(projectID uint32) {
 	p.markPending(projectID)
 	select {
@@ -175,9 +127,6 @@ func (p *Processor) markPending(projectID uint32) {
 	p.pending[projectID] = struct{}{}
 }
 
-// takeDue takes a pending Project that isn't waiting to be retried. If every
-// pending Project is waiting, it returns the earliest retry time instead, or
-// the zero time if none is pending.
 func (p *Processor) takeDue() (projectID uint32, ok bool, retryAt time.Time) {
 	now := time.Now()
 	p.mu.Lock()
@@ -195,13 +144,10 @@ func (p *Processor) takeDue() (projectID uint32, ok bool, retryAt time.Time) {
 	return 0, false, retryAt
 }
 
-// Start runs the worker in its own goroutine.
 func (p *Processor) Start() {
 	p.start(p.run)
 }
 
-// Stop stops the worker and waits for it to exit. Batches not yet inserted
-// are processed again after a restart, from the cursor.
 func (p *Processor) Stop() {
 	p.halt()
 }
@@ -223,10 +169,6 @@ func (p *Processor) run() {
 	}
 }
 
-// ProcessUntilCaughtUp processes Log batches until no Project has new ones.
-// A Project whose Logs fail to store is retried after a backoff, and the
-// other Projects are processed while it waits. Store errors are retried until
-// they clear, so it only returns ErrStopped.
 func (p *Processor) ProcessUntilCaughtUp() error {
 	for {
 		p.checkBacklog()
@@ -247,8 +189,6 @@ func (p *Processor) ProcessUntilCaughtUp() error {
 	}
 }
 
-// waitUntil waits until t, or until a Project has new Log batches. It returns
-// false if Stop is called meanwhile.
 func (p *Processor) waitUntil(t time.Time) bool {
 	timer := time.NewTimer(time.Until(t))
 	defer timer.Stop()
@@ -261,8 +201,6 @@ func (p *Processor) waitUntil(t time.Time) bool {
 	return true
 }
 
-// processProject stores a Project's next Logs. If they fail to store, the
-// Project waits to be retried.
 func (p *Processor) processProject(projectID uint32) {
 	more, err := p.storeLogs(projectID)
 	switch {
@@ -278,8 +216,6 @@ func (p *Processor) processProject(projectID uint32) {
 	}
 }
 
-// retryLater logs a Project's failure and keeps it pending until its
-// backoff has passed. The backoff doubles with each failure.
 func (p *Processor) retryLater(projectID uint32, err error) {
 	failed := p.failing[projectID]
 	if failed == nil {
@@ -297,11 +233,6 @@ func (p *Processor) retryLater(projectID uint32, err error) {
 	p.markPending(projectID)
 }
 
-// storeLogs stores a Project's Log batches after its cursor, up to about
-// maxLogsPerCommit Logs: or, while the range it last recorded is past the
-// cursor, that range again. Once they have failed on their content
-// contentRetries times, it stores them without the Logs that fail on their
-// own. more reports whether more may be waiting.
 func (p *Processor) storeLogs(projectID uint32) (more bool, err error) {
 	cursor, err := p.batches.LogProcessingCursor(projectID)
 	if err != nil {
@@ -315,8 +246,6 @@ func (p *Processor) storeLogs(projectID uint32) (more bool, err error) {
 	if err != nil {
 		return false, fmt.Errorf("read log batches: %w", err)
 	}
-	// The recorded range may have been inserted, whole or in part: it goes
-	// again, the same batches under the same token, never a longer range.
 	again := bytes.Compare(recorded[:], cursor[:]) > 0
 	if again {
 		if kept := upTo(batches, recorded); len(kept) > 0 {
@@ -339,8 +268,6 @@ func (p *Processor) storeLogs(projectID uint32) (more bool, err error) {
 		}
 	}
 
-	// Match monitors and the Logs explorer see the Logs the Project's Log
-	// transform returns. A batch it leaves empty still moves the cursor.
 	arrived := batches
 	batches, err = p.transform.Apply(projectID, batches)
 	if err != nil {
@@ -359,22 +286,14 @@ func (p *Processor) storeLogs(projectID uint32) (more bool, err error) {
 	p.countCommit(projectID, len(batches), logs, time.Since(began))
 
 	if err := p.batches.SetLogProcessingCursor(projectID, last); err != nil {
-		// The range is stored and recorded, so it goes again with the same
-		// token, and ClickHouse drops it.
 		return false, fmt.Errorf("move log processing cursor: %w", err)
 	}
 	if err := p.batches.DeleteLogBatchesUpTo(projectID, last); err != nil {
-		// The Logs are stored and the cursor is past these batches, so they
-		// go with the next delete, or at startup.
 		logger.L.Warn("Deleting stored log batches failed", "project_id", projectID, "error", err)
 	}
-	// A range inserted again may have left later batches behind.
 	return logs >= maxLogsPerCommit || again, nil
 }
 
-// droppedLogs counts the Logs of arrived that the Log transform left out of
-// kept, by the source each arrived with. A Log keeps its id through the
-// transform.
 func droppedLogs(arrived, kept []storage.LogBatch) map[storage.LogSource]int64 {
 	logs, left := 0, 0
 	for i := range arrived {
@@ -403,7 +322,6 @@ func droppedLogs(arrived, kept []storage.LogBatch) map[storage.LogSource]int64 {
 	return dropped
 }
 
-// upTo returns the batches up to and including the one with id last.
 func upTo(batches []storage.LogBatch, last uuid.UUID) []storage.LogBatch {
 	for i, batch := range batches {
 		if bytes.Compare(batch.ID[:], last[:]) > 0 {
@@ -413,10 +331,6 @@ func upTo(batches []storage.LogBatch, last uuid.UUID) []storage.LogBatch {
 	return batches
 }
 
-// classify marks a failure to store Logs as a content error if ClickHouse
-// still answers and the failure isn't one it reports for the store itself,
-// such as a full disk or too little memory. A content error is then the
-// Logs' fault.
 func (p *Processor) classify(err error) error {
 	if err == nil || storage.StoreFailure(err) || p.store.Ping() != nil {
 		return err
@@ -424,22 +338,16 @@ func (p *Processor) classify(err error) error {
 	return contentError{err}
 }
 
-// batchedLog is a Log with the id of its Log batch.
 type batchedLog struct {
 	batchID uuid.UUID
 	log     models.Log
 }
 
-// rejectedLog is a Log that fails on its own, with how it failed.
 type rejectedLog struct {
 	batchedLog
 	err error
 }
 
-// storeApart stores the Log batches of an insert, which fail on their content
-// together, without the Logs that fail on their own. It finds those by trying
-// the Logs in halves without storing them, and skips and logs each. The
-// batches the skipped Logs leave empty still move the cursor.
 func (p *Processor) storeApart(projectID uint32, insert storage.LogInsert) error {
 	var logs []batchedLog
 	for _, batch := range insert.Batches {
@@ -480,9 +388,6 @@ func (p *Processor) storeApart(projectID uint32, insert storage.LogInsert) error
 	return nil
 }
 
-// rejectedLogs returns the Logs out of logs that fail on their own. It tries
-// logs without storing them, and if they fail on their content, it looks in
-// each half, down to single Logs. A store error, or Stop, ends the search.
 func (p *Processor) rejectedLogs(projectID uint32, logs []batchedLog) ([]rejectedLog, error) {
 	if len(logs) == 0 {
 		return nil, nil
@@ -509,7 +414,6 @@ func (p *Processor) rejectedLogs(projectID uint32, logs []batchedLog) ([]rejecte
 	return append(first, second...), nil
 }
 
-// batchesOf groups Logs back into their Log batches, in order.
 func batchesOf(logs []batchedLog) []storage.LogBatch {
 	var batches []storage.LogBatch
 	for _, l := range logs {
@@ -522,8 +426,6 @@ func batchesOf(logs []batchedLog) []storage.LogBatch {
 	return batches
 }
 
-// countCommit adds an insert that stored a Project's batches, holding logs
-// Logs, in took, to the Project's inserts since the last backlog check.
 func (p *Processor) countCommit(projectID uint32, batches, logs int, took time.Duration) {
 	c := p.commits[projectID]
 	if c == nil {
@@ -537,10 +439,6 @@ func (p *Processor) countCommit(projectID uint32, batches, logs int, took time.D
 	c.slowest = max(c.slowest, took)
 }
 
-// checkBacklog runs logBacklog and logCommits at most once per
-// backlogInterval by the clock. It is called from the processing loop, which
-// also runs while Projects wait to be retried, so a failing worker still
-// reports.
 func (p *Processor) checkBacklog() {
 	now := p.clock.Now()
 	if now.Sub(p.lastBacklogCheck) < backlogInterval {
@@ -554,10 +452,6 @@ func (p *Processor) checkBacklog() {
 	p.logBacklog(now)
 }
 
-// logCommits logs, for each Project that stored Logs over window, since the
-// last backlog check, how many inserts stored how many Log batches and Logs,
-// and how long they took. From these a reader works out inserts a second and
-// Logs an insert. The line counts inserts as commits.
 func (p *Processor) logCommits(window time.Duration) {
 	for projectID, c := range p.commits {
 		logger.L.Info("Log processing commits",
@@ -572,12 +466,6 @@ func (p *Processor) logCommits(window time.Duration) {
 	}
 }
 
-// logBacklog logs each Project whose oldest Log batch was written more than
-// storage.LogProcessingLag before now, with how far behind it is. Batches
-// leave Pebble once they are stored, so it reads Pebble alone, and reports
-// even while ClickHouse is down. It reads OldestLogBatches, one scan for
-// every Project, and not each Project's OldestWaitingLogBatch: a batch that
-// is stored but not deleted yet is in it only for some milliseconds.
 func (p *Processor) logBacklog(now time.Time) {
 	oldest, err := p.batches.OldestLogBatches()
 	if err != nil {

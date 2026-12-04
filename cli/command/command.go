@@ -1,6 +1,3 @@
-// Package command is the solidtrace command line: it reads the arguments
-// and runs one verb. Env holds everything that it reads from the machine,
-// so tests run it against fakes.
 package command
 
 import (
@@ -17,35 +14,25 @@ import (
 	"github.com/solidtrace/cli/signin"
 )
 
-// Env is the machine that the command runs on.
 type Env struct {
-	// Stdin is the hook input of `capture`, and the token of
-	// `connections set`.
 	Stdin io.Reader
 	// Dir is the current directory, in which `start` finds the Project
 	// ("" is the process's own).
-	Dir    string
-	Stdout io.Writer
-	Stderr io.Writer
-	// ConfigDir holds the credentials file.
+	Dir       string
+	Stdout    io.Writer
+	Stderr    io.Writer
 	ConfigDir string
 	HTTP      *http.Client
 	// OpenBrowser opens a URL in the person's browser. Nil means that the
 	// machine has no browser, so `login` uses the device flow.
-	OpenBrowser func(url string) error
-	// LinearAuthorizeURL is Linear's approval page for `connections add
-	// linear` ("" is LinearAuthorizeURL; the tests set a fake).
+	OpenBrowser        func(url string) error
 	LinearAuthorizeURL string
 	Now                func() time.Time
 	Sleep              func(ctx context.Context, d time.Duration) error
-	// Version is the CLI's version.
-	Version string
-	// ClaudeProjectsDir is where Claude Code keeps the transcripts, for
-	// `capture status`.
-	ClaudeProjectsDir string
+	Version            string
+	ClaudeProjectsDir  string
 	// Detach starts `solidtrace capture` in the background with input on
-	// its stdin, and does not wait for it. The hook of the plugin
-	// (`capture --detach`) uses it.
+	// its stdin, and does not wait for it.
 	Detach func(input []byte) error
 	// AgentSocket is the path of the agent's socket inside a Run (""
 	// outside one), for `report`.
@@ -540,7 +527,6 @@ func (env Env) signinClient() *signin.Client {
 	return &signin.Client{HTTP: env.HTTP, UserAgent: "solidtrace/" + env.Version, Now: env.Now, Sleep: env.Sleep}
 }
 
-// Source is the sign-in's token source on env.
 func (env Env) Source() *signin.Source {
 	return &signin.Source{Store: env.store(), Client: env.signinClient()}
 }

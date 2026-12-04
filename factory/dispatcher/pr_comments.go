@@ -16,55 +16,21 @@ import (
 	"github.com/solidtrace/factory/forge"
 )
 
-// Comments on a Run's PR continue the Run (P1 to P3, P4). A comment that
-// starts with the trigger word queues a reconcile of the PR's comments.
-// The reconcile reads the truth from the forge with the Run's own
-// connection, and acts only when:
-//   - the repository is private (a comment on a public repository never
-//     continues a Run);
-//   - the trigger comment is not resolved or deleted, and is by a
-//     person: not by a bot, an app or an access token, and not by the
-//     account that opened the PR, which is the factory's own identity.
-//
-// Each person who can comment on the private repository can continue the
-// Run: the message's actor is the Bitbucket account. The message has the
-// trigger comment first, then each other person's comment that is not
-// resolved, with its author, file, line and thread. The Run keeps the
-// edit of each comment that it got: a comment goes to the Run one time,
-// and again after an edit. On a Closed Run, the factory answers the
-// trigger comment one time: at most one answer on the PR in a day.
-
-// commentsEntityPrefix is the start of the entity of a PR's comments.
 const commentsEntityPrefix = "comments:"
 
-// publicPrefix starts the PR entity of a comments step whose webhook says
-// that the repository is public: the step then skips the PR's comments,
-// whatever the repository is at the step.
 const publicPrefix = "public:"
 
-// actorForge is the actor kind of a forge account (actor.id is its
-// account id, actor.name its name).
 const actorForge = "forge"
 
-// closedAnswerEvery is the shortest time between two answer comments on
-// the PR of a Closed Run.
 const closedAnswerEvery = 24 * time.Hour
 
-// commentTries is the number of tries of a PR's comments step that
-// fails: the webhook's step, then one at each backstop.
 const commentTries = 4
 
-// commentRetries are the PRs whose comments step failed, with the number
-// of failed tries. They are in memory only: after a restart, a new
-// trigger comment is necessary.
 type commentRetries struct {
 	mu    sync.Mutex
 	tries map[[2]string]int
 }
 
-// record counts the result of a comments step of the connection's PR
-// entity. It gives the number of failed tries, and forgets the PR after
-// a step that did not fail or after commentTries tries.
 func (r *commentRetries) record(sourceID, pr string, err error) int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -84,7 +50,6 @@ func (r *commentRetries) record(sourceID, pr string, err error) int {
 	return tries
 }
 
-// of gives the connection's PR entities whose comments step failed.
 func (r *commentRetries) of(sourceID string) []string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -98,14 +63,9 @@ func (r *commentRetries) of(sourceID string) []string {
 	return prs
 }
 
-// commentsStep runs the comments step of the PR entity, and counts a
-// failure: a failed step runs again at the connection's next backstop,
-// and after commentTries failed tries a warning says that the trigger
-// comment did not reach its Run.
 func (k bitbucketWebhooks) commentsStep(ctx context.Context, source WebhookSource, pr string) ([]string, error) {
 	changed, err := k.prComments(ctx, source, pr)
 	if ctx.Err() != nil {
-		// The Dispatcher stops: this is no failure of the step.
 		return changed, err
 	}
 	if tries := k.d.commentRetries.record(source.ID, pr, err); tries >= commentTries {
@@ -118,8 +78,6 @@ func (k bitbucketWebhooks) commentsStep(ctx context.Context, source WebhookSourc
 	return changed, err
 }
 
-// retryComments runs again each comments step of the connection that
-// failed.
 func (k bitbucketWebhooks) retryComments(ctx context.Context, source WebhookSource) {
 	for _, pr := range k.d.commentRetries.of(source.ID) {
 		if _, err := k.commentsStep(ctx, source, pr); err != nil && ctx.Err() == nil {
@@ -129,8 +87,6 @@ func (k bitbucketWebhooks) retryComments(ctx context.Context, source WebhookSour
 	}
 }
 
-// prComments reconciles the comments of the PR entity "<workspace>/<slug>#<id>"
-// (with publicPrefix, of a public repository).
 func (k bitbucketWebhooks) prComments(ctx context.Context, source WebhookSource, entity string) ([]string, error) {
 	d := k.d
 	entity, public := strings.CutPrefix(entity, publicPrefix)
@@ -153,8 +109,6 @@ func (k bitbucketWebhooks) prComments(ctx context.Context, source WebhookSource,
 		public = !private
 	}
 	if public {
-		// The comments of this time never go to the Run, also when the
-		// repository is private again.
 		comments, err := f.PRComments(ctx, repository, id)
 		if err == nil {
 			err = d.store.skipPRComments(run.id, comments, d.now().UTC())
@@ -170,7 +124,6 @@ func (k bitbucketWebhooks) prComments(ctx context.Context, source WebhookSource,
 		return nil, fmt.Errorf("the Run %s: %w", run.id, err)
 	}
 	if pr.Author.ID == "" && pr.Author.UUID == "" {
-		// With no author, the factory cannot tell its own comments.
 		return nil, fmt.Errorf("the Run %s: Bitbucket gives no author of the PR %d", run.id, id)
 	}
 	comments, err := f.PRComments(ctx, repository, id)
@@ -207,9 +160,6 @@ func (k bitbucketWebhooks) prComments(ctx context.Context, source WebhookSource,
 	return []string{commentsEntityPrefix + entity}, nil
 }
 
-// prRun is the newest Run of the Organization whose PR is the PR with id
-// in the repository <workspace>/<slug>, with its Forge and repository.
-// The Run id is "" when no Run has the PR.
 func (d *Dispatcher) prRun(organizationID, fullName string, id int) (closingRun, forge.Forge, string, error) {
 	runs, err := d.store.closingRuns(`organization_id = ? AND pr_id = ?`, organizationID, id)
 	if err != nil {
@@ -229,20 +179,12 @@ func (d *Dispatcher) prRun(organizationID, fullName string, id int) (closingRun,
 	return closingRun{}, nil, "", errors.Join(errs...)
 }
 
-// review is what the comments on a PR give a Run: the trigger comments
-// and the other comments of persons, each not resolved and not deleted,
-// and the thread of each comment.
 type review struct {
-	// triggers are the trigger comments, the oldest first.
 	triggers []forge.Comment
-	// others are the other comments, by thread and then the oldest first.
-	others []forge.Comment
-	// thread is the first comment of each comment's thread.
-	thread map[int]int
+	others   []forge.Comment
+	thread   map[int]int
 }
 
-// readReview sorts the comments of a PR whose author is own (the
-// factory's identity).
 func readReview(comments []forge.Comment, own forge.Account, word string) review {
 	byID := make(map[int]forge.Comment, len(comments))
 	for _, c := range comments {
@@ -250,8 +192,6 @@ func readReview(comments []forge.Comment, own forge.Account, word string) review
 	}
 	r := review{thread: map[int]int{}}
 	for _, c := range comments {
-		// The thread is the first comment of the chain of parents; a
-		// resolution on any comment of the chain resolves the comment.
 		root, resolved := c, c.Resolved
 		for seen := 0; root.Parent != 0 && seen < len(comments); seen++ {
 			parent, ok := byID[root.Parent]
@@ -282,7 +222,6 @@ func (r review) sortByThread(list []forge.Comment) {
 	})
 }
 
-// heading names a comment, its author, its place and its thread.
 func (r review) heading(c forge.Comment) string {
 	place := "a general comment"
 	switch {
@@ -294,17 +233,11 @@ func (r review) heading(c forge.Comment) string {
 	return fmt.Sprintf("Comment %d by %s, %s, in thread %d", c.ID, c.Author.Name, place, r.thread[c.ID])
 }
 
-// The parts of a message from PR comments.
 const (
 	othersHeading = "The other comments on the PR that are not resolved, and that the Run did not get before:"
-	// moreRoom is the room that the message keeps for the line that
-	// says how many comments did not fit.
-	moreRoom = 200
+	moreRoom      = 200
 )
 
-// message is the text of a message from the trigger comment and the
-// other comments: the trigger's text first, then each other comment that
-// fits in dispatcherapi.MaxMessage. It gives the comments that are in it.
 func (r review) message(trigger forge.Comment, others []forge.Comment) (string, []forge.Comment) {
 	var b strings.Builder
 	b.WriteString(messageText(trigger.Text))
@@ -329,33 +262,17 @@ func (r review) message(trigger forge.Comment, others []forge.Comment) (string, 
 	return b.String(), in
 }
 
-// errCommentRead is a trigger comment whose edit the Dispatcher read
-// before.
 var errCommentRead = errors.New("the comment was read before")
 
-// acceptedComments is what acceptPRComments did.
 type acceptedComments struct {
-	trigger  forge.Comment
-	accepted dispatcherapi.MessageAccepted
-	// sent is the number of other comments in the message.
-	sent int
-	// refused is the refusal of a Run that takes no message.
-	refused *notMessageable
-	// answer is true when the Closed Run's PR gets an answer comment at
-	// answeredAt, and lastAnswer is the time of the answer before it
-	// (Unix microseconds).
+	trigger                forge.Comment
+	accepted               dispatcherapi.MessageAccepted
+	sent                   int
+	refused                *notMessageable
 	answer                 bool
 	answeredAt, lastAnswer int64
 }
 
-// acceptPRComments makes the message of the trigger comments and other
-// comments that the Run did not read, and accepts it, in one
-// transaction. The newest trigger comment is the message's first part;
-// the other new trigger comments are among the other comments. Each
-// comment in the message is then read. When the Run takes no message,
-// only the trigger comments are read, and a Closed Run whose PR had no
-// answer comment in the last day gets one. It gives errCommentRead when
-// each trigger comment was read before.
 func (s *store) acceptPRComments(run closingRun, r review, more map[string]any, at time.Time) (acceptedComments,
 	error) {
 	var got acceptedComments
@@ -402,8 +319,6 @@ func (s *store) acceptPRComments(run closingRun, r review, more map[string]any, 
 		return got, err
 	}
 	got.sent = len(in)
-	// An older trigger that did not fit stays unread: the next trigger
-	// gives it.
 	done := append([]forge.Comment{got.trigger}, in...)
 	if got.refused != nil {
 		done = triggers
@@ -414,7 +329,6 @@ func (s *store) acceptPRComments(run closingRun, r review, more map[string]any, 
 	return got, s.commit(tx)
 }
 
-// markPRComments keeps the edit of each comment as read by the Run.
 func markPRComments(tx *sql.Tx, runID string, comments []forge.Comment, at time.Time) error {
 	for _, c := range comments {
 		if _, err := tx.Exec(`INSERT INTO pr_comments (run_id, comment_id, edit, read_at) VALUES (?, ?, ?, ?)
@@ -426,8 +340,6 @@ func markPRComments(tx *sql.Tx, runID string, comments []forge.Comment, at time.
 	return nil
 }
 
-// skipPRComments keeps each comment as read by the Run, and so never
-// sends it to the Run (until an edit).
 func (s *store) skipPRComments(runID string, comments []forge.Comment, at time.Time) error {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -440,7 +352,6 @@ func (s *store) skipPRComments(runID string, comments []forge.Comment, at time.T
 	return s.commit(tx)
 }
 
-// readPRComments gives the edit of each comment that the Run read.
 func readPRComments(tx *sql.Tx, runID string) (map[int]string, error) {
 	rows, err := tx.Query(`SELECT comment_id, edit FROM pr_comments WHERE run_id = ?`, runID)
 	if err != nil {
@@ -459,9 +370,6 @@ func readPRComments(tx *sql.Tx, runID string) (map[int]string, error) {
 	return read, rows.Err()
 }
 
-// answerClosed posts the answer comment of a Closed Run, as a reply to
-// the trigger comment. When the post fails, the trigger comment is unread
-// again, and the next try of the step answers it.
 func (d *Dispatcher) answerClosed(ctx context.Context, f forge.Forge, repository string, id int, runID string,
 	got acceptedComments, log []any) error {
 	link, err := d.store.runLink(d.config, runID)
@@ -474,7 +382,6 @@ func (d *Dispatcher) answerClosed(ctx context.Context, f forge.Forge, repository
 		"at most one time a day on this PR.\n\nThe Run: " + link
 	_, err = f.PostPRComment(ctx, repository, id, forge.NewComment{Text: text, Parent: got.trigger.ID})
 	if err != nil {
-		// The trigger is unread again, so that the next try answers it.
 		if _, undo := d.store.db.Exec(`UPDATE runs SET closed_answer_at = ? WHERE id = ? AND closed_answer_at = ?`,
 			got.lastAnswer, runID, got.answeredAt); undo != nil {
 			d.log.Error("could not undo the time of an answer comment", "run", runID, "error", undo)

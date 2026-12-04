@@ -15,8 +15,7 @@ type SQLiteWriter struct {
 
 func NewSQLiteWriter(path string) (*SQLiteWriter, error) {
 	// _txlock=immediate makes every transaction on this pool take SQLite's write
-	// lock at BEGIN. FindOrCreateIssue relies on it. A read-only transaction here
-	// would needlessly block writers, so use a separate pool for one.
+	// lock at BEGIN.
 	dsn := fmt.Sprintf("%s?_busy_timeout=5000&_journal_mode=WAL&_synchronous=NORMAL&_txlock=immediate", path)
 	db, err := sql.Open("sqlite3", dsn)
 	if err != nil {
@@ -34,10 +33,6 @@ func (w *SQLiteWriter) Close() error {
 	return w.db.Close()
 }
 
-// DeleteProjectIssues deletes the rows Event processing writes for a Project:
-// its Issues, their fingerprints, its Issue counter and its seen cursor, in
-// one transaction. Console deletes them with the Project; this is for a
-// deleted Project's Events that Event processing handled after that.
 func (w *SQLiteWriter) DeleteProjectIssues(projectID uint32) error {
 	tx, err := w.db.Begin()
 	if err != nil {
@@ -53,7 +48,6 @@ func (w *SQLiteWriter) DeleteProjectIssues(projectID uint32) error {
 	return tx.Commit()
 }
 
-// FindOrCreateIssueFingerprint returns the ID of the issue_fingerprint.
 func (w *SQLiteWriter) FindOrCreateIssueFingerprint(projectID uint32, fingerprint string) (int64, error) {
 	var id int64
 	err := w.db.QueryRow("SELECT id FROM issue_fingerprints WHERE project_id = ? AND fingerprint = ?", projectID, fingerprint).Scan(&id)
@@ -65,12 +59,6 @@ func (w *SQLiteWriter) FindOrCreateIssueFingerprint(projectID uint32, fingerprin
 	return 0, sql.ErrNoRows
 }
 
-// FindIssueByFingerprint checks if a fingerprint exists and returns the
-// associated issue ID plus the current issue status. This is a pure read —
-// it does not mutate Issue state. Callers (Event processing) decide whether to
-// reopen a resolved Issue.
-//
-// Returns (issueID, fingerprintID, issueStatus, found, error).
 func (w *SQLiteWriter) FindIssueByFingerprint(projectID uint32, fingerprint string) (int64, int64, int, bool, error) {
 	var fingerprintID, issueID int64
 	var issueStatus int
@@ -95,7 +83,6 @@ const findIssueByFingerprintQuery = `
 	WHERE ifp.project_id = ? AND ifp.fingerprint = ?
 `
 
-// ReopenIssue transitions a resolved Issue back to open.
 func (w *SQLiteWriter) ReopenIssue(issueID int64) error {
 	_, err := w.db.Exec(
 		"UPDATE issues SET status = 0, updated_at = ? WHERE id = ?",
@@ -104,16 +91,6 @@ func (w *SQLiteWriter) ReopenIssue(issueID int64) error {
 	return err
 }
 
-// FindOrCreateIssue returns the Issue for a fingerprint, creating the Issue
-// and its first fingerprint if none exists. created reports which happened.
-//
-// Event processing calls this only after FindIssueByFingerprint misses. Two Events
-// for a new fingerprint can both miss, so the lookup runs again inside the
-// transaction. The transaction is BEGIN IMMEDIATE (see the DSN), so it holds
-// SQLite's single write lock from the start: no other writer can create the
-// fingerprint between this lookup and the inserts.
-//
-// Returns (issueID, fingerprintID, issueStatus, created, error).
 func (w *SQLiteWriter) FindOrCreateIssue(projectID uint32, fingerprint, title, culprit, kind string) (int64, int64, int, bool, error) {
 	tx, err := w.db.Begin()
 	if err != nil {
@@ -131,7 +108,6 @@ func (w *SQLiteWriter) FindOrCreateIssue(projectID uint32, fingerprint, title, c
 		return 0, 0, 0, false, err
 	}
 
-	// 1. Get next issue number using atomic upsert
 	var issueNumber int
 	query := `
 		INSERT INTO project_issue_counters (project_id, value)
@@ -145,9 +121,7 @@ func (w *SQLiteWriter) FindOrCreateIssue(projectID uint32, fingerprint, title, c
 		return 0, 0, 0, false, fmt.Errorf("failed to generate issue number: %w", err)
 	}
 
-	// 2. Create Issue
 	now := time.Now().Format("2006-01-02 15:04:05.000000")
-	// Map kind string to integer enum
 	kindInt := 0
 	switch kind {
 	case "error":
@@ -169,7 +143,6 @@ func (w *SQLiteWriter) FindOrCreateIssue(projectID uint32, fingerprint, title, c
 		return 0, 0, 0, false, err
 	}
 
-	// 3. Create Fingerprint
 	res, err = tx.Exec(`
 		INSERT INTO issue_fingerprints (issue_id, project_id, fingerprint, created_at, updated_at)
 		VALUES (?, ?, ?, ?, ?)
@@ -190,13 +163,6 @@ func (w *SQLiteWriter) FindOrCreateIssue(projectID uint32, fingerprint, title, c
 	return issueID, fingerprintID, 0, true, nil
 }
 
-// RecordSeenEvents adds events to their Issues' times_seen, first_seen_at and
-// last_seen_at, and moves the Project's row in project_seen_cursors to
-// throughUUID, in one transaction.
-//
-// project_seen_cursors is the replay guard. Event processing moves its
-// processing cursor in Pebble after this commits, so a crash in between
-// replays the batch, and the Events at or before the guard are skipped.
 func (w *SQLiteWriter) RecordSeenEvents(projectID uint32, events []models.Event, throughUUID string) error {
 	tx, err := w.db.Begin()
 	if err != nil {
@@ -237,7 +203,6 @@ func (w *SQLiteWriter) RecordSeenEvents(projectID uint32, events []models.Event,
 	}
 
 	for issueID, s := range tallies {
-		// Rails' datetime format, so the strings compare in time order.
 		first := s.first.UTC().Format("2006-01-02 15:04:05.000000")
 		last := s.last.UTC().Format("2006-01-02 15:04:05.000000")
 		_, err := tx.Exec(`

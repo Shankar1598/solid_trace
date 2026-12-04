@@ -14,13 +14,7 @@ import (
 	"github.com/solidtrace/factory/internal/killboundary"
 )
 
-// The cgroup cases need a cgroup v2 that this process can write to: root,
-// or a delegated cgroup. Where there is none, they skip with the reason.
-// killboundary.EnvRequired makes a skip a failure: the run as root under
-// Nomad's raw_exec on the local factory stack's agent machine sets it.
 const (
-	// envRunUser names the run user: as root, the process tree then runs
-	// as that user, as the wrapper starts the harness (ticket 39).
 	envRunUser = "KILLBOUNDARY_RUN_USER"
 )
 
@@ -43,9 +37,6 @@ func open(t *testing.T, name string) *killboundary.Boundary {
 	return b
 }
 
-// tree is a shell with a child, a child in a session of its own, and a
-// child that ignores SIGTERM and SIGHUP, as an agent's tools leave them.
-// Each process writes its pid to the pids file.
 func tree(t *testing.T, b *killboundary.Boundary) (cmd *exec.Cmd, pids string) {
 	t.Helper()
 	pids = filepath.Join(t.TempDir(), "pids")

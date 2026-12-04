@@ -25,16 +25,6 @@ const evidenceCaptionLimit = 200
 
 const evidenceTimeout = 10 * time.Minute
 
-// UploadEvidenceFile stores one Evidence file of an Agent session: the body
-// is its bytes, and the query can give a caption. The type is found from
-// the bytes: PNG, JPEG, WebP, GIF, MP4 or WebM, else Markdown when the
-// bytes are text, else 415. A file over 32 MiB, or a Markdown file over
-// 1 MiB, gets 413. An Agent session that another person uploaded gets 403,
-// as UploadAgentFile answers. The file can come before its Agent session.
-//
-// 201 answers the new file's id, its Console URL, its type and its size.
-// The same bytes again to the same Agent session answer 200 with the first
-// upload's row, and store nothing.
 func (h *AgentHandler) UploadEvidenceFile(c *fiber.Ctx) error {
 	token := agentToken(c)
 	projectID, sessionID, ok, err := h.agentSessionOf(c, token)
@@ -107,9 +97,6 @@ func (h *AgentHandler) UploadEvidenceFile(c *fiber.Ctx) error {
 	})
 }
 
-// EvidenceFilesHandler serves Console's reads of Evidence files on the
-// loopback query listener. Console checks that the person is a member of
-// the file's Organization.
 type EvidenceFilesHandler struct {
 	files EvidenceFiles
 }
@@ -168,9 +155,6 @@ func (h *EvidenceFilesHandler) Show(c *fiber.Ctx) error {
 	return c.JSON(answer)
 }
 
-// Content answers GET /evidence/:id/content: the file's bytes, 200 for all
-// of them, or 206 for the one range of a Range header. 410 when Evidence
-// Retention deleted them.
 func (h *EvidenceFilesHandler) Content(c *fiber.Ctx) error {
 	file, found, err := h.find(c)
 	if err != nil || !found {
@@ -190,8 +174,6 @@ func (h *EvidenceFilesHandler) Content(c *fiber.Ctx) error {
 			c.Set(fiber.HeaderContentRange, fmt.Sprintf("bytes %d-%d/%d", r.start, r.end, file.ByteSize))
 		}
 	}
-	// The body streams after this returns, so the read's context ends when
-	// the stream closes.
 	ctx, cancel := context.WithTimeout(context.Background(), evidenceTimeout)
 	reader, err := h.files.OpenEvidenceFile(ctx, file, offset, length)
 	if err != nil {

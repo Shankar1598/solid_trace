@@ -26,7 +26,6 @@ func NewMessageQueueWriter(path string) (*MessageQueueWriter, error) {
 		return nil, err
 	}
 
-	// Use Zstd level 3 (SpeedDefault) as requested (-3 or -5).
 	packer := msgpacker.New(msgpacker.ModeZstd, msgpacker.Options{
 		ZstdLevel: zstd.SpeedFastest,
 	})

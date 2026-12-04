@@ -12,7 +12,6 @@ import {
   spanLabel,
 } from './timeRange'
 
-// Local times, so the tests read the same in any time zone.
 const now = new Date(2026, 9, 11, 15, 42, 30)
 const relative = (span: string) => ({ kind: 'relative', span }) as const
 const absolute = (from: Date, to: Date) => ({ kind: 'absolute', from, to }) as const
@@ -82,7 +81,6 @@ describe('labels', () => {
 
   it('shows seconds only in a short range whose times have them, and the year only when it is not this one', () => {
     expect(rangeLabel(absolute(new Date(2026, 9, 9, 10, 0, 15), new Date(2026, 9, 9, 10, 1, 45)), now)).toBe('Oct 9 10:00:15 – 10:01:45')
-    // Today, until now.
     expect(rangeLabel(absolute(new Date(2026, 9, 11), now), now)).toBe('Oct 11 00:00 – 15:42')
     expect(rangeLabel(absolute(new Date(2025, 11, 31, 23, 0), new Date(2026, 0, 1, 1, 0)), now)).toBe('Dec 31, 2025 23:00 – Jan 1 01:00')
   })
@@ -99,7 +97,6 @@ describe('quick ranges', () => {
     ])
     expect(QUICK_RANGES.find(q => q.label === '1 day')?.span).toBe('24h')
     expect(QUICK_RANGES.every(q => isSpan(q.span))).toBe(true)
-    // A link's span a date can't hold back from now is no span.
     expect(isSpan('3650d')).toBe(true)
     expect(isSpan('3651d')).toBe(false)
     expect(isSpan('99999999999999d')).toBe(false)

@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-# Sign-up, while InstanceSetting#sign_up_allowed?: on an install that has a
-# user, only once the operator has opened it. Otherwise people join by Invite.
 class RegistrationsController < ApplicationController
   CLOSED = "Ask an admin of your Organization to invite you."
 
@@ -15,7 +13,6 @@ class RegistrationsController < ApplicationController
   end
 
   def create
-    # Whoever signs up first set up the install, so they change its settings.
     @user = User.new(user_params.merge(instance_admin: !User.exists?))
     if @user.save
       MetaOrganization.join_first(@user)

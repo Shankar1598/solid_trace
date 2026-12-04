@@ -1,12 +1,3 @@
-// Command capture-go captures the envelope sentry-go sends for a Transaction
-// with fixed ids and times, so that each Span's self time is known. It is a
-// module of its own, outside EventStore's:
-//
-//	go run . <output file> <trace id> <parent span id>
-//
-// The Transaction is gw-api answering the HTTP call that a Span of the Rails
-// request in sentry-ruby's capture made, sampled at 5% by a TracesSampler: a
-// cache read and a query.
 package main
 
 import (
@@ -56,7 +47,6 @@ func main() {
 		}
 	}
 
-	// Sampled at 5%: try until the sampler keeps one.
 	var tx *sentry.Span
 	for tx == nil || tx.Sampled != sentry.SampledTrue {
 		tx = sentry.StartTransaction(context.Background(), "GET /rates",

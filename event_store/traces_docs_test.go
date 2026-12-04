@@ -12,11 +12,8 @@ import (
 	"github.com/gofiber/fiber/v2/middleware/adaptor"
 )
 
-// The Log transform docs/traces.md documents, which the Meta Project is also
-// seeded with: it moves a trace=<id> tag on a line into the Log's trace id.
 const traceTagTransform = "../console/config/trace_tag_log_transform.vrl"
 
-// readRepoFile reads a file of the repository by its path from event_store/.
 func readRepoFile(t *testing.T, path string) string {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.FromSlash(path))
@@ -26,8 +23,6 @@ func readRepoFile(t *testing.T, path string) string {
 	return string(raw)
 }
 
-// expectInTracesDocs fails unless docs/traces.md shows the file at path as it
-// is, so the page shows the code these tests run.
 func expectInTracesDocs(t *testing.T, path string) {
 	t.Helper()
 	docs := readRepoFile(t, "../docs/traces.md")
@@ -36,15 +31,11 @@ func expectInTracesDocs(t *testing.T, path string) {
 	}
 }
 
-// sendThroughDualTransport runs docs/traces' sender for an SDK, which sends a
-// Transaction and an Event in it, in the trace traceID, through its
-// DualTransport to sentry.io's DSN and SolidTrace's.
 func sendThroughDualTransport(t *testing.T, sdk, sentryDSN, solidTraceDSN, traceID string) {
 	t.Helper()
 	var cmd *exec.Cmd
 	switch sdk {
 	case "ruby":
-		// Console's bundle has sentry-ruby, as the root tests' db:reset needs it.
 		cmd = exec.Command("bundle", "exec", "ruby", "../docs/traces/ruby/send.rb", sentryDSN, solidTraceDSN, traceID)
 		cmd.Dir = filepath.Join("..", "console")
 	case "go":
@@ -63,10 +54,6 @@ func TestBothDualTransportsDeliverEachEnvelopeToTwoEventStores(t *testing.T) {
 	expectInTracesDocs(t, "../docs/traces/ruby/dual_transport.rb")
 	expectInTracesDocs(t, "../docs/traces/go/transport.go")
 
-	// Two EventStores, as sentry.io and SolidTrace are to an app sending to
-	// both: this one's ingest on two addresses, each with a Project's DSN.
-	// The second's envelope names the first's DSN and key, but its auth
-	// header has its own.
 	dsn := func(key string) string {
 		server := httptest.NewServer(adaptor.FiberApp(env.App))
 		t.Cleanup(server.Close)

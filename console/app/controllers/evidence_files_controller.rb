@@ -23,8 +23,6 @@ class EvidenceFilesController < ApplicationController
 
   private
 
-  # The Cursor of an older page. A before that no page gave answers 404, as
-  # an unknown page does.
   def before
     return nil if params[:before].blank?
 

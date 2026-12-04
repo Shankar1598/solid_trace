@@ -7,9 +7,6 @@ import (
 	"github.com/solidtrace/event_store/config"
 )
 
-// ConfigHandler answers the config EventStore loaded at start, for Console's
-// Settings → Instance. Secrets are answered only as whether they're set.
-// The DuckDB-era warnings and the test-only storage policy are left out.
 type ConfigHandler struct {
 	answer configAnswer
 }
@@ -31,13 +28,9 @@ type configAnswer struct {
 	ObjectStore               *objectStoreAnswer `json:"object_store"`
 	CPUProfileDir             string             `json:"cpu_profile_dir"`
 	Debug                     bool               `json:"debug"`
-	// Defaults are the file's keys whose value is EventStore's default
-	// (config.Defaults), so the page can say so.
-	Defaults []string `json:"defaults"`
+	Defaults                  []string           `json:"defaults"`
 }
 
-// diskLimitAnswer is the disk limit as configured, 0 for the default of
-// half ClickHouse's local disk, and the bytes worked out from it at start.
 type diskLimitAnswer struct {
 	ConfiguredBytes int64 `json:"configured_bytes"`
 	EffectiveBytes  int64 `json:"effective_bytes"`
@@ -61,8 +54,6 @@ type objectStoreAnswer struct {
 	SecretSet bool   `json:"secret_set"`
 }
 
-// NewConfigHandler answers cfg, with diskLimitBytes the disk limit in effect
-// (storage.ClickHouseLogs.DiskLimit).
 func NewConfigHandler(cfg *config.Config, diskLimitBytes int64) *ConfigHandler {
 	answer := configAnswer{
 		IngestPort:                cfg.Port,
@@ -102,7 +93,6 @@ func NewConfigHandler(cfg *config.Config, diskLimitBytes int64) *ConfigHandler {
 	return &ConfigHandler{answer: answer}
 }
 
-// defaultKeys lists the file's keys whose value in cfg is the default.
 func defaultKeys(cfg *config.Config) []string {
 	d := config.Defaults()
 	keys := []string{}
@@ -137,8 +127,6 @@ func defaultKeys(cfg *config.Config) []string {
 	return keys
 }
 
-// Config answers the loaded config.
-// GET /config
 func (h *ConfigHandler) Config(c *fiber.Ctx) error {
 	return c.JSON(h.answer)
 }

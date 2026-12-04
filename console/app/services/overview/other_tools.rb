@@ -1,19 +1,6 @@
 # frozen_string_literal: true
 
 class Overview
-  # The Overview's Compared with other tools: what the range's volume would
-  # cost a month at Datadog's, Better Stack's and Axiom's list prices, its
-  # Spans at Datadog APM's, and GCP's internet egress for sending the bytes
-  # on the wire to such a tool.
-  #
-  # The volume is the range's scaled to 30 days by the seconds the range has
-  # had so far (Today at 06:00 is 6 hours × 30 days / 6 hours, not a whole
-  # day's), or by its whole days before any has passed: each Project's GB and Logs
-  # received at its Retention (the instance's when it has none), and the
-  # bytes on the wire. The prices are PRICES, checked by hand on CHECKED_ON
-  # from each pricing page and updated in a release when stale; nothing is
-  # fetched. They're list prices before discounts, with no commitment; the
-  # install's own cost is left out.
   class OtherTools
     CHECKED_ON = "2026-10-24"
     DAYS = 30
@@ -21,8 +8,6 @@ class Overview
     GB = 10**9
     GIB = 2**30
 
-    # Each tool's list prices, in USD a month. A tiered price is a list of
-    # [up to this many units, price per unit]; the last tier has no limit.
     PRICES = {
       # Standard indexing, billed on-demand (no contract). Every Log is
       # indexed, at the shortest listed retention as long as the Project's;
@@ -72,17 +57,12 @@ class Overview
       index_per_million: { 7 => 1.91, 15 => 2.55, 30 => 3.75 },
     }.freeze
 
-    # Premium Tier internet egress from a European region to Europe, per GiB.
     EGRESS = {
       name: "GCP internet egress", plan: "Premium Tier, from a European region",
       url: "https://cloud.google.com/vpc/network-pricing",
       per_gib: [ [ 1_024, 0.12 ], [ 10_240, 0.11 ], [ nil, 0.08 ] ],
     }.freeze
 
-    # projects: [[received {logs, bytes}, Retention days]]; spans: [[spans
-    # {received, received_bytes}, trace Retention days]]; days: the range's
-    # whole days; seconds: those it has had so far; stored: the band's stored
-    # {bytes, raw_bytes}, whose ratio Axiom's storage is compressed by.
     def initialize(projects:, bytes_on_wire:, days:, seconds:, stored: {}, spans: [])
       raw, compressed = stored["raw_bytes"].to_i, stored["bytes"].to_i
       @compression = compressed.positive? && raw.positive? ? { ratio: raw.to_f / compressed, measured: true } : nil
@@ -123,7 +103,6 @@ class Overview
       tool(prices, cost).merge(beyond_list: @projects.any? { |p| p[:retention_days] > listed.keys.last })
     end
 
-    # Datadog APM for the Spans, nil when none arrived.
     def apm
       return if @spans.empty?
 
@@ -131,7 +110,6 @@ class Overview
       listed = APM[:index_per_million]
       spans = @spans.sum { |p| p[:spans] }
       gb = @spans.sum { |p| p[:gb] }
-      # The indexed allotment comes off each Project's Spans in proportion.
       billable = spans.positive? ? [ spans - hosts * APM[:included_indexed_per_host], 0 ].max / spans : 0
       indexed = @spans.sum do |p|
         days = listed.keys.find { |d| d >= p[:retention_days] } || listed.keys.last
@@ -159,13 +137,10 @@ class Overview
         .merge(compression: { ratio: compression[:ratio].round(1), measured: compression[:measured] })
     end
 
-    # The GB a month a Project holds when it keeps a month's GB R days.
     def gb_months(project)
       project[:gb] * project[:retention_days] / DAYS
     end
 
-    # What amount units cost over graduated tiers, each tier's units at its
-    # own price.
     def tiered(amount, tiers)
       floor = 0
       tiers.sum do |limit, price|

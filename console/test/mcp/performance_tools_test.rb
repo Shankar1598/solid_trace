@@ -2,8 +2,6 @@
 
 require "test_helper"
 
-# list_transactions and get_transaction: a Project's Transactions and one
-# Transaction's breakdown, as the Performance pages show them.
 class McpPerformanceToolsTest < ActiveSupport::TestCase
   include McpTestHelper
   include PerformanceAnswers

@@ -26,11 +26,6 @@ import {
   type PasskeyOfferHere,
 } from '@/lib/passkeys'
 
-/**
- * One of the user's Passkeys, made for host. other_host: made for a host
- * other than the Console URL's, so it can't be used, only removed, and
- * still counts as Two-factor.
- */
 export interface PasskeyRow {
   id: number
   name: string
@@ -51,20 +46,11 @@ function failed(error: unknown) {
   }
 }
 
-/**
- * Settings → User → Passkeys (PasskeysController): add one, named with a
- * default from the browser and OS, list them with when each was made and
- * last used, rename, and remove one for a code, a Passkey or a Recovery
- * code. Opened at an address other than the Console URL, it says where
- * Passkeys work instead of adding them.
- */
 export function PasskeysCard({ offer, passkeys, proof, twoFactor, returnOrganization }: {
   offer: PasskeyOfferHere
   passkeys: PasskeyRow[]
   proof: SecondStepProof
-  // Whether the user has Two-factor, which decides how adding proves it's them.
   twoFactor: boolean
-  // The slug of the Organization a first Passkey returns to, from set-up.
   returnOrganization?: string
 }) {
   const usable = offer.here && passkeysSupported()
@@ -72,8 +58,6 @@ export function PasskeysCard({ offer, passkeys, proof, twoFactor, returnOrganiza
   const [answer, setAnswer] = useState(emptyFactorProof)
   const [busy, setBusy] = useState(false)
 
-  // Adding needs proof it's the user in the same request: the typed answer,
-  // or an answer from one of their Passkeys, asked for first.
   const add = async (withPasskey: boolean) => {
     setBusy(true)
     try {
@@ -156,7 +140,6 @@ function PasskeyItem({ passkey, proof }: { passkey: PasskeyRow, proof: SecondSte
     router.patch(`/passkeys/${passkey.id}`, { name }, { preserveScroll: true, onSuccess: () => setRenaming(false) })
   }
 
-  // Proves it's the user with a code, a Recovery code or a Passkey.
   const remove: React.FormEventHandler = (e) => {
     e.preventDefault()
     removal.delete(`/passkeys/${passkey.id}`, { preserveScroll: true, onFinish: () => removal.setData(emptySecondStepAnswer) })

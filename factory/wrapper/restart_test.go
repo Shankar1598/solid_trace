@@ -14,19 +14,11 @@ import (
 	"github.com/solidtrace/factory/internal/factorytest"
 )
 
-// The restore after a lost machine (the spec's V6) and the automatic
-// restart (V7), through the Dispatcher, the wrappers and the fake Forge.
-// The steps keep their marks in folders that the run user can write: the
-// local factory stack runs these cases as root, with the run user agent.
-
-// sharedPath is a new path name in a folder that the run user can write.
 func sharedPath(t *testing.T, env *factorytest.Env, name string) string {
 	t.Helper()
 	return filepath.Join(env.Runner.SharedDir(name+"-"+filepath.Base(t.TempDir())), name)
 }
 
-// agentShell is a step that runs command in the agent's checkout, then
-// makes a mark; the wait waits for the mark.
 func agentShell(t *testing.T, env *factorytest.Env, command string) (step string, wait func()) {
 	t.Helper()
 	path := sharedPath(t, env, "done")
@@ -38,7 +30,6 @@ func agentShell(t *testing.T, env *factorytest.Env, command string) (step string
 	}
 }
 
-// agentGate is a step that waits until the test opens the gate.
 func agentGate(t *testing.T, env *factorytest.Env) (step string, open func()) {
 	t.Helper()
 	path := sharedPath(t, env, "open")
@@ -49,10 +40,6 @@ func agentGate(t *testing.T, env *factorytest.Env) (step string, open func()) {
 	}
 }
 
-// lookStep is a step that writes what the agent sees in its checkout
-// to files in a folder that the test reads: HEAD, the branch, the
-// status, the staged names, the subjects of the history, and the
-// content of names.
 func lookStep(t *testing.T, env *factorytest.Env, names ...string) (step string, look func(name string) string) {
 	t.Helper()
 	out := env.Runner.SharedDir("look-" + filepath.Base(t.TempDir()))
@@ -75,19 +62,12 @@ func lookStep(t *testing.T, env *factorytest.Env, names ...string) (step string,
 	}
 }
 
-// changeStep is a step of the first Execution: a commit that is not
-// pushed (committed.txt), then changes that are not committed: README.md
-// changed, old.txt deleted, new.txt new and staged, and notes.txt new
-// and not staged.
 func changeStep(t *testing.T, env *factorytest.Env) (step string, wait func()) {
 	return agentShell(t, env, "echo kept >committed.txt && echo old >old.txt && git add committed.txt old.txt && "+
 		"git commit -q -m 'Add the cart total' && echo changed >>README.md && rm old.txt && echo new >new.txt && "+
 		"git add new.txt && echo notes >notes.txt")
 }
 
-// waitForRestart waits until the Run is queued again after its machine
-// went, with a new Execution that waits for a machine (the test called
-// env.Runner.HoldMachines), and gives the Run.
 func waitForRestart(t *testing.T, env *factorytest.Env, p *factorytest.Person, id string) dispatcherapi.Run {
 	t.Helper()
 	var run dispatcherapi.Run
@@ -101,9 +81,6 @@ func waitForRestart(t *testing.T, env *factorytest.Env, p *factorytest.Person, i
 	return run
 }
 
-// endedAs gives the Run's state and reason that the execution_ended
-// event of the Execution records: the reason of a queued Run goes when
-// its next Execution is dispatched.
 func endedAs(t *testing.T, env *factorytest.Env, run, execution string) (state, reason string) {
 	t.Helper()
 	var ended map[string]any
@@ -121,21 +98,14 @@ func endedAs(t *testing.T, env *factorytest.Env, run, execution string) (state, 
 	return state, reason
 }
 
-// transcriptHas tells if the transcript of the Run's Agent session at
-// SolidTrace has text: the messages that the harnesses got are in it.
 func transcriptHas(t *testing.T, env *factorytest.Env, text string) bool {
 	t.Helper()
 	session := firstToken(t, env).AgentSessionIDs[0]
 	return strings.Contains(string(env.SolidTrace.Stored(session, session+".jsonl")), text)
 }
 
-// goneWords are the words of the first message after a lost machine that
-// tell what did not come back with the machine.
 const goneWords = "Containers, background processes, caches and the files that .gitignore excludes are gone"
 
-// wentAt is the part of the first message after a lost machine that
-// tells when the machine of the Run's first Execution went (RFC 3339,
-// UTC). The save's time can be the same, so the words around it count.
 func wentAt(t *testing.T, run dispatcherapi.Run) string {
 	t.Helper()
 	if run.Executions[0].EndedAt == nil {
@@ -196,16 +166,11 @@ func TestAPreemptedRunRestartsAndTheNewExecutionRestoresTheSavedWork(t *testing.
 			t.Errorf("the first message of the new Execution does not say %q", text)
 		}
 	}
-	// The commit that was not pushed is on the Forge after the new
-	// Execution's end.
 	if tip, _ := env.Forge.Ref("example/shop", "refs/heads/agent/"+id); tip != saved {
 		t.Errorf("the Run's branch on the Forge is at %s, want %s", tip, saved)
 	}
 }
 
-// A person's push to the Run's branch after the save wins: the new
-// Execution starts from the branch, and the first message says where the
-// saved work is.
 func TestAPersonsPushAfterTheSaveWinsOverTheSavedWork(t *testing.T) {
 	env, ana := newEnv(t)
 	change, changed := changeStep(t, env)
@@ -237,8 +202,6 @@ func TestAPersonsPushAfterTheSaveWinsOverTheSavedWork(t *testing.T) {
 	if saved := strings.TrimSpace(seen("saved")); saved != wip {
 		t.Errorf("the checkout's refs/factory/saved-work is %q, want the save %s", saved, wip)
 	}
-	// A checkpoint of the new Execution replaces the WIP ref: the save
-	// stays in a ref that no save replaces.
 	kept := ref + "-kept"
 	if got, _ := env.Forge.Ref("example/shop", kept); got != wip {
 		t.Errorf("%s on the Forge is %q, want the save %s", kept, got, wip)
@@ -259,17 +222,13 @@ func TestAPersonsPushAfterTheSaveWinsOverTheSavedWork(t *testing.T) {
 	}
 }
 
-// After a person's push, a save that cannot go to its kept ref fails the
-// setup: a checkpoint of the new Execution would replace the only save.
 func TestASaveThatCannotBeKeptAfterAPersonsPushFailsTheSetup(t *testing.T) {
 	env, ana := newEnv(t)
 	change, changed := changeStep(t, env)
 	env.Runner.Agent(interruptedTurn(t, change)...)
-	// The second Execution fails its setup: the harness does not start.
 	env.Runner.Agent(takeTask)
 	id := start(t, env, ana, "Fix the cart")
 	changed()
-	// The next Execution's git cannot push to the kept ref.
 	dir := env.Runner.SharedDir("no-kept-ref")
 	real, err := exec.LookPath("git")
 	if err != nil {
@@ -301,14 +260,11 @@ func TestASaveThatCannotBeKeptAfterAPersonsPushFailsTheSetup(t *testing.T) {
 	}
 }
 
-// waitForever is a step that waits until the machine goes.
 func waitForever(t *testing.T, env *factorytest.Env) string {
 	step, _ := agentGate(t, env)
 	return step
 }
 
-// runningExecution waits until the Run has n Executions and the last one
-// runs, and gives its id.
 func runningExecution(t *testing.T, ana *factorytest.Person, id string, n int) string {
 	t.Helper()
 	var last dispatcherapi.Execution
@@ -323,7 +279,6 @@ func runningExecution(t *testing.T, ana *factorytest.Person, id string, n int) s
 	return last.ID
 }
 
-// lostEvents are the Run's machine_lost events, in order.
 func lostEvents(env *factorytest.Env, id string) []map[string]any {
 	var lost []map[string]any
 	for _, ev := range env.RunEvents(id) {
@@ -362,8 +317,6 @@ func TestTheFourthLostMachineInARowFailsTheRun(t *testing.T) {
 	}
 }
 
-// A person's message continues a Run that lost too many machines: the
-// count starts again, so its next lost machine restarts it.
 func TestAPersonsContinueAfterTooManyLostMachinesStartsTheCountAgain(t *testing.T) {
 	env, ana := newEnv(t)
 	for range 5 {
@@ -398,16 +351,11 @@ func TestAPersonsContinueAfterTooManyLostMachinesStartsTheCountAgain(t *testing.
 		"machine_lost.restart": true})
 }
 
-// A setup that failed ends the count of lost machines in a row: it
-// changed no saved work, but a person continued the Run after it. Three
-// lost machines, a setup that fails, and a message: the next
-// lost machine is the first in a row, so it restarts the Run.
 func TestAFailedSetupEndsTheCountOfLostMachinesInARow(t *testing.T) {
 	env, ana := newEnv(t)
 	for range 3 {
 		env.Runner.Agent(takeTask, initLine(t), waitForever(t, env))
 	}
-	// The fourth Execution fails its setup: the forge does not answer its clone.
 	env.Runner.Agent(takeTask)
 	env.Runner.Agent(takeTask, initLine(t), waitForever(t, env))
 	env.Runner.Agent(takeTask, initLine(t), reportStep("--outcome", "done", "--summary", "Fixed"), reply, result,
@@ -429,7 +377,6 @@ func TestAFailedSetupEndsTheCountOfLostMachinesInARow(t *testing.T) {
 	for i := 1; i <= 3; i++ {
 		execution := runningExecution(t, ana, id, i)
 		if i == 3 {
-			// The forge does not answer from now on, so the setup of the fourth Execution fails.
 			if err := os.WriteFile(fails, nil, 0o666); err != nil {
 				t.Fatal(err)
 			}
@@ -464,8 +411,6 @@ func TestAFailedSetupEndsTheCountOfLostMachinesInARow(t *testing.T) {
 		"machine_lost.restart": true})
 }
 
-// A preemption that restarts the Run counts: the lost machine after it
-// is the second in a row.
 func TestAPreemptionAndALostMachineCountInARow(t *testing.T) {
 	env, ana := newEnv(t)
 	step, working := agentShell(t, env, `printf 'the cart total is right' >"$SOLIDTRACE_EVIDENCE_DIR/notes.txt"`)
@@ -524,8 +469,6 @@ func TestAnExecutionThatEndsForAnotherReasonStartsTheCountAgain(t *testing.T) {
 		"machine_lost.restart": true})
 }
 
-// The restore uses only a save of a lost Execution: a checkpoint of an
-// Execution that ended for another reason is not the Run's last work.
 func TestTheRestoreDoesNotUseASaveOfAnExecutionThatEndedForAnotherReason(t *testing.T) {
 	env, ana := newEnv(t)
 	env.Config.CheckpointInterval = 5 * time.Minute
@@ -558,9 +501,6 @@ func TestTheRestoreDoesNotUseASaveOfAnExecutionThatEndedForAnotherReason(t *test
 	}
 }
 
-// A machine that goes with no notice restarts the Run on the same
-// account, and the new Execution gets the last checkpoint back. The first
-// message names the files that the save left out.
 func TestALostMachineRestartsTheRunFromTheLastCheckpoint(t *testing.T) {
 	env, ana := newEnv(t)
 	env.Config.CheckpointInterval = 5 * time.Minute
@@ -601,9 +541,6 @@ func TestALostMachineRestartsTheRunFromTheLastCheckpoint(t *testing.T) {
 	}
 }
 
-// A machine lost before any upload: the next Execution starts a new Agent
-// session, and its first message names the factory's commands once,
-// before the task, with the note of the lost machine after the task.
 func TestTheFirstMessageAfterALostMachineWithNoUploadNamesTheFactorysCommands(t *testing.T) {
 	env, ana := newEnv(t)
 	env.Runner.Agent(takeTask, initLine(t), waitForever(t, env))
@@ -627,8 +564,6 @@ func TestTheFirstMessageAfterALostMachineWithNoUploadNamesTheFactorysCommands(t 
 	}
 }
 
-// A preemption during a take-over gives waiting on a person with the
-// reason, and no restart, also with a kept message (V8).
 func TestAPreemptionDuringATakeOverWaitsOnAPersonAndDoesNotRestart(t *testing.T) {
 	env, ana := newEnv(t)
 	id := inToolCallRun(t, env, ana)
@@ -653,8 +588,6 @@ func TestAPreemptionDuringATakeOverWaitsOnAPersonAndDoesNotRestart(t *testing.T)
 	checkFields(t, preemption, map[string]any{"execution.id": run.Executions[1].ID, "preemption.restart": false})
 }
 
-// The time that a restarted Run waits in the queue for a machine does not
-// count to the limits of its new Execution.
 func TestTheWaitForAMachineDoesNotCountToTheLimits(t *testing.T) {
 	env, ana := newEnv(t)
 	step, working := agentShell(t, env, `printf 'the cart total is right' >"$SOLIDTRACE_EVIDENCE_DIR/notes.txt"`)
@@ -676,14 +609,10 @@ func TestTheWaitForAMachineDoesNotCountToTheLimits(t *testing.T) {
 	}
 }
 
-// A restore that cannot fetch the save fails the setup, so that no
-// checkpoint of a new Execution replaces the save; a later Execution
-// restores it.
 func TestARestoreThatCannotFetchTheSaveFailsTheSetupAndALaterExecutionRestores(t *testing.T) {
 	env, ana := newEnv(t)
 	step, stepped := agentShell(t, env, "echo saved >work.txt")
 	env.Runner.Agent(interruptedTurn(t, step)...)
-	// The second Execution fails its setup: the harness does not start.
 	env.Runner.Agent(takeTask)
 	look, seen := lookStep(t, env, "work.txt")
 	env.Runner.Agent(takeTask, initLine(t), look, reportStep("--outcome", "done", "--summary", "Fixed"), reply,
@@ -721,14 +650,10 @@ func TestARestoreThatCannotFetchTheSaveFailsTheSetupAndALaterExecutionRestores(t
 	}
 }
 
-// A restarted Execution that is preempted during its restore saves
-// nothing: the WIP ref keeps the lost Execution's save, and the next
-// Execution restores it.
 func TestAPreemptionDuringTheRestoreKeepsTheLostExecutionsSave(t *testing.T) {
 	env, ana := newEnv(t)
 	step, stepped := agentShell(t, env, "echo saved >work.txt")
 	env.Runner.Agent(interruptedTurn(t, step)...)
-	// The second Execution is preempted in its restore's fetch.
 	env.Runner.Agent(takeTask)
 	look, seen := lookStep(t, env, "work.txt")
 	env.Runner.Agent(takeTask, initLine(t), look, reportStep("--outcome", "done", "--summary", "Fixed"), reply,
@@ -775,9 +700,6 @@ func TestAPreemptionDuringTheRestoreKeepsTheLostExecutionsSave(t *testing.T) {
 	}
 }
 
-// After a person's push, the save is not in the new checkout: a
-// preemption during the setup command, before the agent saw where the
-// save is, does not replace it on the forge.
 func TestAPreemptionDuringTheSetupCommandAfterAPersonsPushKeepsTheSave(t *testing.T) {
 	env, ana := newEnv(t)
 	dir := env.Runner.SharedDir("setup-gate")
@@ -787,7 +709,6 @@ func TestAPreemptionDuringTheSetupCommandAfterAPersonsPushKeepsTheSave(t *testin
 		"A factory file")
 	change, changed := changeStep(t, env)
 	env.Runner.Agent(interruptedTurn(t, change)...)
-	// The second Execution is preempted in its setup command.
 	env.Runner.Agent(takeTask)
 	look, seen := lookStep(t, env)
 	env.Runner.Agent(takeTask, initLine(t), look, reportStep("--outcome", "done", "--summary", "Fixed"), reply,
@@ -828,8 +749,6 @@ func TestAPreemptionDuringTheSetupCommandAfterAPersonsPushKeepsTheSave(t *testin
 	}
 }
 
-// A restart takes another free account when the Run's account is at its
-// usage limit, and that is no account switch.
 func TestARestartTakesAnotherAccountWhenItsAccountIsNotFree(t *testing.T) {
 	env, ana := newEnv(t)
 	env.AddAccount("pool-2", secondToken)
@@ -857,8 +776,6 @@ func TestARestartTakesAnotherAccountWhenItsAccountIsNotFree(t *testing.T) {
 	}
 }
 
-// With two free accounts, a restart stays on the Run's account, though
-// the pool's order gives the other one.
 func TestARestartStaysOnTheRunsAccountWhenItIsFree(t *testing.T) {
 	env, ana := newEnv(t)
 	env.AddAccount("pool-2", secondToken)

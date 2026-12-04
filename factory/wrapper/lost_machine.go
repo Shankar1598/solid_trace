@@ -12,70 +12,26 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// The restore after a lost machine (the spec's V6). When the machine of
-// the Run's last Execution went, the task has a Restore, and the setup
-// puts the work-in-progress save W back into the new checkout: the Run's
-// branch at W's parent P (the HEAD at the save), the working tree equal
-// to W's tree, and the changes not staged. So no WIP commit is in the
-// branch's history. When the remote branch is at a commit that P does not
-// have and that is not one of W's tips (execution.branchTips), a person
-// pushed, and the person's push wins: no restore, and the first message
-// says where the saved work is. With one of W's tips, nobody pushed: the
-// work amended or rebased pushed commits, or HEAD was on another branch at
-// the save. The work comes back, and the first message says that the
-// remote branch has other commits. The first message also says when the
-// machine went and what did not come back.
-//
-// After a take-over the restore is the same (dispatcherapi.TakeOverEnded):
-// at its end, the wrapper saved the work that the person did not commit
-// (saveTakeOver).
-//
-// The restore uses only a save that one of the Restore's Executions made:
-// a save of an older Execution is not the Run's last work. Each git
-// command runs as the run user in the kill boundary, before the agent's
-// first process, in the clone that the setup made.
-
-// savedWorkRef is the local ref of the save in the checkout, when the
-// restore does not put it in the working tree.
 const savedWorkRef = "refs/factory/saved-work"
 
-// keptSuffix makes the ref, after the WIP ref's name, that keeps the save
-// of a lost Execution when a person's push wins over it. The Forge's
-// DeleteWIP deletes it with the WIP ref.
 const keptSuffix = "-kept"
 
-// wipSubject is the first line of a WIP commit's message (see
-// wipSaver.run).
 var wipSubject = regexp.MustCompile(`^WIP \[skip ci\]: saved by the factory at (\S+), Run (\S+), Execution (\S+), ` +
 	`reason ([a-z -]+)\. Not reviewed\.$`)
 
-// restoreRetryWait is the wait before the second try of a git command
-// that reaches the forge.
 const restoreRetryWait = 2 * time.Second
 
-// foundSave is the work-in-progress save that a restore found.
 type foundSave struct {
-	commit, parent string
-	at             string
-	// execution made the save.
+	commit, parent    string
+	at                string
 	execution, reason string
-	// tips are the branchTips at the save.
-	tips       []string
-	leftOut    []string
-	submodules bool
-	// changed is true when the save's tree is not its parent's: the save
-	// has changes that were not committed.
-	changed bool
-	// otherTip is the tip of the remote branch that the restored branch
-	// does not have ("": it has it).
-	otherTip string
+	tips              []string
+	leftOut           []string
+	submodules        bool
+	changed           bool
+	otherTip          string
 }
 
-// restoreWork restores the save of the lost machine into the checkout,
-// and makes the first message's note. pushed is true when the clone is of
-// the remote Run's branch (at e.startTip). An error fails the setup: an
-// Execution that starts with no saved work while the save is on the forge
-// could overwrite the save with its first checkpoint.
 func (e *execution) restoreWork(ctx context.Context, environ []string, pushed bool) error {
 	r := e.task.Restore
 	if r == nil {
@@ -97,7 +53,6 @@ func (e *execution) restoreWork(ctx context.Context, environ []string, pushed bo
 		case r.Reason != dispatcherapi.TakeOverEnded:
 			e.lostNote = lostNote(r, e.notRestored("no save of the lost Execution is in "+ref))
 		}
-		// Else the take-over left no work that was not committed.
 		return nil
 	}
 	if pushed {
@@ -107,8 +62,6 @@ func (e *execution) restoreWork(ctx context.Context, environ []string, pushed bo
 			save.otherTip = e.startTip
 		case code == 1:
 			fmt.Fprintf(e.log, "wrapper: a person pushed to %s after the save %s: no restore\n", e.task.Branch, save.commit)
-			// The next save replaces the WIP ref, so the save goes to a ref
-			// that no save replaces.
 			kept := ref + keptSuffix
 			if err := e.keepSave(ctx, environ, save.commit, kept); err != nil {
 				return fmt.Errorf("keep the save %s in %s: %w", save.commit, kept, err)
@@ -120,12 +73,8 @@ func (e *execution) restoreWork(ctx context.Context, environ []string, pushed bo
 		}
 	}
 	for _, args := range [][]string{
-		// The branch at P, with the index and the working tree as they are.
 		{"reset", "--quiet", "--soft", save.parent},
-		// The index and the working tree equal to W: each file of the
-		// clone that W does not have goes.
 		{"read-tree", "-u", "--reset", save.commit},
-		// The index at P again: the changes after P are not staged.
 		{"reset", "--quiet", save.parent},
 		{"update-ref", "-d", savedWorkRef},
 	} {
@@ -138,9 +87,6 @@ func (e *execution) restoreWork(ctx context.Context, environ []string, pushed bo
 	return nil
 }
 
-// keepSave pushes the fetched save commit to the ref kept, in the same way
-// as the push before the end (as the wrapper's user, with no
-// configuration of the checkout), and a second time after a failure.
 func (e *execution) keepSave(ctx context.Context, environ []string, commit, kept string) error {
 	run, done, err := e.pushRepository(ctx, environ)
 	if err != nil {
@@ -159,8 +105,6 @@ func (e *execution) keepSave(ctx context.Context, environ []string, commit, kept
 	return run(push...)
 }
 
-// findSave finds the save on the forge, fetches it to savedWorkRef, and
-// gives it when one of executions made it (nil: none).
 func (e *execution) findSave(ctx context.Context, environ []string, ref string, executions []string) (*foundSave, error) {
 	out, code, err := e.gitTwice(ctx, environ, "ls-remote", "--exit-code", "origin", ref)
 	if code == 2 {
@@ -187,7 +131,6 @@ func (e *execution) findSave(ctx context.Context, environ []string, ref string, 
 		return nil, err
 	}
 	header, message, _ := strings.Cut(raw, "\n\n")
-	// A save has one parent: the HEAD at the save.
 	save := &foundSave{}
 	var parents []string
 	for _, line := range strings.Split(header, "\n") {
@@ -245,15 +188,12 @@ func (e *execution) gitTwice(ctx context.Context, environ []string, args ...stri
 	return e.git(ctx, environ, e.checkout, args...)
 }
 
-// tips are the commits of a WIP commit's message after tipsHeading. A
-// wrapper from before v0.28.0 wrote none.
 func tips(body string) []string {
 	body, _, _ = strings.Cut(body, "\n"+leftOutHeading+"\n")
 	_, list, _ := strings.Cut(body, "\n"+tipsHeading)
 	return strings.Fields(list)
 }
 
-// leftOut are the names of a WIP commit's message after leftOutHeading.
 func leftOut(body string) []string {
 	_, list, ok := strings.Cut(body, "\n"+leftOutHeading+"\n")
 	if !ok {
@@ -272,11 +212,7 @@ func leftOut(body string) []string {
 	return names
 }
 
-// The parts of the first message after a lost machine or a take-over.
-
 func (e *execution) restored(r *dispatcherapi.Restore, s *foundSave, ref string) string {
-	// endSave: the save is the one at the end of the take-over that ended
-	// the last Execution, so it has all the work of that take-over.
 	endSave := r.Reason == dispatcherapi.TakeOverEnded && s.reason == dispatcherapi.TakeOverEnded &&
 		s.execution == r.Executions[0]
 	var text string
@@ -341,9 +277,6 @@ func (e *execution) notRestored(why string) string {
 		" as it is on the remote, or a new branch: the changes that were not pushed are not back."
 }
 
-// lostNote is the first message after a lost machine or a take-over.
-// EventStore reads its start, so that the title and the current step of
-// the Agent session do not show it as a message of a person (runTask).
 func lostNote(r *dispatcherapi.Restore, back string) string {
 	if r.Reason == dispatcherapi.TakeOverEnded {
 		return fmt.Sprintf("A message from the factory: the take-over of this Run by %s ended at %s. This is a new "+
@@ -365,7 +298,6 @@ func lostNote(r *dispatcherapi.Restore, back string) string {
 		"finish: look at its result before you continue.", what, r.LostAt.UTC().Format(time.RFC3339), back)
 }
 
-// short is the first 12 characters of a commit id.
 func short(id string) string {
 	if len(id) > 12 {
 		return id[:12]

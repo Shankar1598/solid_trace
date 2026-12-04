@@ -1,8 +1,5 @@
 # frozen_string_literal: true
 
-# The operator's commands for users. No Console page or MCP tool can remove
-# a user's Two-factor, so a stolen admin Session or API token can't either:
-# a user who has lost every factor and every Recovery code asks the operator.
 namespace :users do
   desc "Remove a user's Two-factor (Authenticator app, Passkeys, Recovery codes), end their Sessions and sign out their Signed-in clients: EMAIL=<their email>"
   task reset_two_factor: :environment do

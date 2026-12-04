@@ -9,10 +9,6 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// An Admin can change the Factory settings while a Run waits. The task
-// call of a later Execution then names the Run's own repository, folder
-// and base branch, as its start kept them: never the repository of one
-// settings version and the folder of another.
 func TestTheTaskNamesTheRunsRepositoryAndFolderAfterTheSettingsChange(t *testing.T) {
 	w := newAdminWorld(t)
 	d, now := w.d, w.clock()

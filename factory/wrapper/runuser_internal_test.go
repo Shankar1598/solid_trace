@@ -8,9 +8,6 @@ import (
 	"testing"
 )
 
-// The check of the Execution's directory, for a run user that is not the
-// user of the test: the test's user owns each directory, as root does on
-// an agent machine.
 func TestTheExecutionsDirectoryMustBeReachableAndNotChangeableByTheRunUser(t *testing.T) {
 	other := 4242
 	if os.Geteuid() == other {
@@ -21,8 +18,6 @@ func TestTheExecutionsDirectoryMustBeReachableAndNotChangeableByTheRunUser(t *te
 	self := os.Getegid()
 	member := stranger
 	member.credential = &syscall.Credential{Uid: uint32(other), Gid: uint32(other), Groups: []uint32{uint32(other), uint32(self)}}
-	// The run user owns each directory (the test's user owns them): with
-	// no write bit, only the owner check refuses it.
 	owner := stranger
 	owner.uid = os.Geteuid()
 	for _, c := range []struct {
@@ -66,20 +61,15 @@ func TestTheExecutionsDirectoryMustBeReachableAndNotChangeableByTheRunUser(t *te
 		})
 	}
 
-	// The run user owns the directory: it can change its mode.
 	dir := t.TempDir()
 	if err := owner.checkDir(dir); err == nil || !strings.Contains(err.Error(), "can change") {
 		t.Errorf("a directory of the run user's: %v", err)
 	}
-	// A wrapper that is the run user has no other user to keep out.
 	if err := (runUser{name: "me", uid: os.Geteuid()}).checkDir(dir); err != nil {
 		t.Errorf("no change of user: %v", err)
 	}
 }
 
-// mkdirAll follows no link: a link in place of a directory, which the run
-// user can put there, stops it, so root makes and gives nothing in the
-// link's target.
 func TestMkdirAllRefusesALinkInPlaceOfADirectory(t *testing.T) {
 	dir, target := t.TempDir(), t.TempDir()
 	if err := os.Symlink(target, filepath.Join(dir, "claude")); err != nil {
@@ -98,9 +88,6 @@ func TestMkdirAllRefusesALinkInPlaceOfADirectory(t *testing.T) {
 	}
 }
 
-// writeSecret makes a new file: a file or a link that is at the path (the
-// run user can put one where it can write) stops it, so root writes no
-// secret to a path that the run user chose.
 func TestWriteSecretRefusesAFileOrALinkThatIsThere(t *testing.T) {
 	dir := t.TempDir()
 	target := filepath.Join(dir, "target")

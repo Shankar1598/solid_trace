@@ -17,9 +17,6 @@ import (
 	"github.com/solidtrace/cli/review"
 )
 
-// reviewFinal checks the Review record in a file and writes it to the
-// folder of its Agent session, where the capture uploads it with the
-// session's other files (ADR 0024).
 func reviewFinal(args []string, env Env) int {
 	flags := flag.NewFlagSet("review final", flag.ContinueOnError)
 	flags.SetOutput(env.Stderr)
@@ -74,10 +71,6 @@ func reviewFinal(args []string, env Env) int {
 	return 0
 }
 
-// recordLink is the Console page of the record's PR, which shows its
-// newest round once the capture uploads it: the key is the PR, or the
-// Agent session for a record with no PR, as EventStore keys it. With no
-// sign-in, there is no link.
 func recordLink(env Env, record review.Record, sessionID string) string {
 	c, err := env.store().Load()
 	if err != nil || c.InstanceURL == "" || c.Organization == nil {
@@ -90,8 +83,6 @@ func recordLink(env Env, record review.Record, sessionID string) string {
 	return strings.TrimRight(c.InstanceURL, "/") + "/" + url.PathEscape(c.Organization.Slug) + "/review_records/record?key=" + url.QueryEscape(key)
 }
 
-// newestTranscript is the main transcript of the Agent session id: of
-// several, the one that changed last.
 func newestTranscript(projects, id string) (string, error) {
 	transcript, err := sessionTranscript(projects, id)
 	if several := (severalTranscripts{}); errors.As(err, &several) {
@@ -100,8 +91,6 @@ func newestTranscript(projects, id string) (string, error) {
 	return transcript, err
 }
 
-// newest is the path of the file that changed last: of the copies of a
-// transcript, the one that Claude Code writes now.
 func newest(paths []string) (string, error) {
 	var last string
 	var at time.Time
@@ -119,8 +108,6 @@ func newest(paths []string) (string, error) {
 
 var recordLimit = fmt.Sprintf("%d MiB", capture.UnitLimit>>20)
 
-// readRecordFile reads a record of at most capture.UnitLimit bytes: the
-// capture cuts a larger file, and a cut file is no record.
 func readRecordFile(name string) ([]byte, error) {
 	f, err := os.Open(name)
 	if err != nil {
@@ -137,9 +124,6 @@ func readRecordFile(name string) ([]byte, error) {
 	return data, nil
 }
 
-// recordFileName is round-<n>-<h>.json, with <h> the first 12 hex
-// characters of the SHA-256 of the record's pr ("" for none): a round of a
-// PR written again replaces its file.
 func recordFileName(r review.Record) string {
 	var pr string
 	if r.PR != nil {
@@ -149,9 +133,6 @@ func recordFileName(r review.Record) string {
 	return fmt.Sprintf("round-%d-%s.json", r.Round, hex.EncodeToString(sum[:])[:12])
 }
 
-// makeFolders makes each folder from base down to folder that is not
-// there. A part that is a symbolic link or not a folder is an error: the
-// capture does not walk into a link, so a file through it never uploads.
 func makeFolders(base, folder string) error {
 	rel, err := filepath.Rel(base, folder)
 	if err != nil {
@@ -160,7 +141,6 @@ func makeFolders(base, folder string) error {
 	at := base
 	for _, part := range strings.Split(rel, string(filepath.Separator)) {
 		at = filepath.Join(at, part)
-		// Another process can make the folder at the same time.
 		if err := os.Mkdir(at, 0o700); err != nil && !os.IsExist(err) {
 			return err
 		}
@@ -177,10 +157,6 @@ func makeFolders(base, folder string) error {
 	return nil
 }
 
-// writeWhole writes data to path with a rename, so that the capture never
-// reads a part of it. The temporary file is in the Claude project folder,
-// outside the Agent session's folder, so that the capture does not upload
-// it.
 func writeWhole(projectFolder, path string, data []byte) error {
 	if err := makeFolders(projectFolder, filepath.Dir(path)); err != nil {
 		return err

@@ -13,13 +13,6 @@ import (
 	"github.com/solidtrace/event_store/models"
 )
 
-// flatten turns nested objects into dotted names: {"a": {"b": 1}} becomes
-// {"a.b": 1}. Arrays are values, not flattened, and a null is no value. An
-// object nested past maxDepth levels is kept whole, as a value.
-//
-// When two forms name the same Attribute, the more literal one wins: the one
-// nested fewer levels deep, and between equals, the one whose outermost keys
-// are longer. So {"a.b": 1} beats {"a": {"b": 2}} (ADR 0002).
 func flatten(object map[string]json.RawMessage) map[string]json.RawMessage {
 	f := flattener{values: make(map[string]json.RawMessage, len(object)), paths: make(map[string][]int)}
 	f.add("", nil, object)
@@ -28,8 +21,7 @@ func flatten(object map[string]json.RawMessage) map[string]json.RawMessage {
 
 type flattener struct {
 	values map[string]json.RawMessage
-	// paths holds, for each name, the lengths of the keys it was made of.
-	paths map[string][]int
+	paths  map[string][]int
 }
 
 func (f *flattener) add(prefix string, path []int, object map[string]json.RawMessage) {
@@ -55,8 +47,6 @@ func (f *flattener) add(prefix string, path []int, object map[string]json.RawMes
 	}
 }
 
-// moreLiteral tells whether a name made of keys of lengths a is a more literal
-// form than one made of keys of lengths b.
 func moreLiteral(a, b []int) bool {
 	if len(a) != len(b) {
 		return len(a) < len(b)
@@ -73,13 +63,10 @@ func isNull(raw json.RawMessage) bool {
 	return bytes.Equal(bytes.TrimSpace(raw), []byte("null"))
 }
 
-// ReservedPrefix starts the names of Attributes SolidTrace sets.
 const ReservedPrefix = "solidtrace."
 
-// truncatedAttribute marks a Log that a limit cut.
 const truncatedAttribute = ReservedPrefix + "truncated"
 
-// unreserved renames a sender's Attribute out of SolidTrace's reserved names.
 func unreserved(name string) string {
 	if strings.HasPrefix(name, ReservedPrefix) {
 		return "original." + name
@@ -87,9 +74,6 @@ func unreserved(name string) string {
 	return name
 }
 
-// setAttribute sets the Attribute name to a JSON value, in the map of the
-// value's type. A null is no value, so it sets nothing. A name over
-// maxNameBytes is dropped, and a string cut to maxStringBytes.
 func (n *normaliser) setAttribute(name string, raw json.RawMessage) {
 	raw = bytes.TrimSpace(raw)
 	if len(raw) == 0 || isNull(raw) {
@@ -137,11 +121,7 @@ func setIn[V any](m *map[string]V, name string, value V) {
 	(*m)[name] = value
 }
 
-// double returns a JSON number as a DOUBLE, unless a DOUBLE can't hold it: a
-// whole number it can't hold exactly, or a number out of its range.
 func double(number string) (float64, bool) {
-	// A DOUBLE holds every whole number of up to 15 digits exactly, and none
-	// of over 309.
 	if digits := len(strings.TrimPrefix(number, "-")); digits > 15 && !strings.ContainsAny(number, ".eE") {
 		if digits > 309 {
 			return 0, false
@@ -157,7 +137,6 @@ func double(number string) (float64, bool) {
 	return d, err == nil
 }
 
-// cut returns s, cut to maxStringBytes without splitting a character.
 func (n *normaliser) cut(s string) string {
 	if len(s) <= maxStringBytes {
 		return s
@@ -170,8 +149,6 @@ func (n *normaliser) cut(s string) string {
 	return s[:end]
 }
 
-// limitAttributes keeps the first maxAttributes Attributes in name order and
-// drops the rest, so the same Log always keeps the same ones.
 func (n *normaliser) limitAttributes() {
 	attrs := &n.log.Attributes
 	count := len(attrs.String) + len(attrs.Number) + len(attrs.Bool) + len(attrs.JSON)
@@ -190,8 +167,6 @@ func (n *normaliser) limitAttributes() {
 	}
 }
 
-// Size is about how many bytes a Log holds: its built-in fields, and its
-// Attributes' names and values.
 func Size(log models.Log) int {
 	total := len(log.Level) + len(log.Message) + len(log.Service) + len(log.Environment) + len(log.TraceID) + len(log.SpanID)
 	for name, value := range log.Attributes.String {

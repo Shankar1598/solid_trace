@@ -17,8 +17,6 @@ class IntegrationTest < ActiveSupport::TestCase
     assert_equal 5, integration.time_window_minutes
   end
 
-  # Console POSTs to a member's webhook URL, so outside development and
-  # test it must be https, never a plain-http host Console reaches.
   test "outside development and test, a webhook URL must be https" do
     build = ->(webhook_url) { @organization.integrations.build(provider: "slack", settings: { "webhook_url" => webhook_url }) }
 

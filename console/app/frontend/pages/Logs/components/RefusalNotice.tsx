@@ -6,20 +6,11 @@ import { rangeLabel } from '@/lib/timeRange'
 
 export interface RefusalNoticeProps {
   refusal: Refusal
-  /** Runs the Query over the range given. */
   onRange: (range: AbsoluteRange) => void
-  /** Adds file == <file> to the Query and runs it, or null while no filter can be added. */
   onFile: ((file: string) => void) | null
-  /** Runs the Query as written, past the budget. */
   onRunAnyway: () => void
 }
 
-/**
- * EventStore's refusal of a run, in place of results: why, how much the
- * Query would read against what it may, and ways to read less, each a button
- * that runs the narrower Query. A refusal with only a message shows only
- * that; one while another large Query runs offers no Run anyway.
- */
 export function RefusalNotice({ refusal, onRange, onFile, onRunAnyway }: RefusalNoticeProps) {
   const view = refusalView(refusal)
   const files = view.files
@@ -37,7 +28,6 @@ export function RefusalNotice({ refusal, onRange, onFile, onRunAnyway }: Refusal
               <span>Would read about <span className="font-medium">{view.estimate.bytes}</span> in {view.estimate.logs}</span>
               <span className="text-muted-foreground">A Query that matches text may read {view.estimate.budget}</span>
             </div>
-            {/* The whole bar is the read; its first part is what the budget allows. */}
             <div className="h-1.5 w-full bg-warning/50" aria-hidden>
               <div className="h-full bg-muted-foreground/60" style={{ width: `${view.estimate.budgetShare * 100}%` }} />
             </div>
@@ -70,7 +60,6 @@ export function RefusalNotice({ refusal, onRange, onFile, onRunAnyway }: Refusal
                         {detail}
                       </Button>
                     ) : (
-                      // Logs with no file: a filter on file == "" would miss them.
                       <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs">
                         <FileText className="h-3.5 w-3.5 text-muted-foreground" aria-hidden />
                         <span className={file === null ? 'italic text-muted-foreground' : 'font-mono'}>{file ?? 'no file'}</span>

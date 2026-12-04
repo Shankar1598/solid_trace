@@ -9,15 +9,10 @@ import (
 	"time"
 )
 
-// onTestDay is a time on testNow's day.
 func onTestDay(hour, minute int) time.Time {
 	return time.Date(2026, 10, 2, hour, minute, 0, 0, time.UTC)
 }
 
-// seedHourInThreeInserts stores Logs of hour 10 on testNow's day in three
-// inserts, sent at three times: file at 10:29, late at 12:05, and hot at
-// 10:29 again. late may also hold Logs before hour 10, and hot Logs of hour
-// 11.
 func seedHourInThreeInserts(t *testing.T, env *TestEnv, file, late, hot []string) {
 	t.Helper()
 	postWhileHot(t, env, file...)
@@ -27,9 +22,6 @@ func seedHourInThreeInserts(t *testing.T, env *TestEnv, file, late, hot []string
 	env.Clock.Set(onTestDay(11, 30))
 }
 
-// assertPagesOfEverySize checks that a Query over all time, paged with every
-// limit from 1 to one past its Logs, lists want, newest first, with every
-// page but the last full.
 func assertPagesOfEverySize(t *testing.T, env *TestEnv, query string, want []string) {
 	t.Helper()
 	for limit := 1; limit <= len(want)+1; limit++ {
@@ -51,9 +43,6 @@ func TestLogsAtAPagesLastTimeAreSplitByIDAcrossInserts(t *testing.T) {
 	defer env.Cleanup()
 
 	tie := onTestDay(10, 15)
-	// Each request's Logs get ids in the order sent, and each request's
-	// after the last: so at the tie, the last insert's Logs come first, then
-	// the second's, then the first's.
 	seedHourInThreeInserts(t, env,
 		[]string{
 			logJSON(t, "file old", onTestDay(10, 5), nil),
@@ -90,7 +79,6 @@ func TestPagesOfTheNewestLogsContinueInsideAnHourAndAcrossHours(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
 
-	// Hour 12 has 3 Logs, hour 11 has 5 and hour 10 has 4.
 	var logs, want []string
 	for _, hour := range []struct{ hour, count int }{{12, 3}, {11, 5}, {10, 4}} {
 		for i := range hour.count {
@@ -104,13 +92,11 @@ func TestPagesOfTheNewestLogsContinueInsideAnHourAndAcrossHours(t *testing.T) {
 
 	assertPagesOfEverySize(t, env, "", want)
 
-	// A page that needs fewer Logs than an hour has takes the newest.
 	page := runQuery(t, env, 123, queryRequest{From: allTime.from, To: allTime.to, Limit: 4})
 	if got := messages(page.Logs); !slices.Equal(got, want[:4]) || page.NextCursor == nil {
 		t.Errorf("Expected %v and a cursor, got %v", want[:4], got)
 	}
 
-	// An hour with fewer Logs than the limit lists them all, with no cursor.
 	page = runQuery(t, env, 123, queryRequest{From: onTestDay(11, 0), To: onTestDay(12, 0), Limit: 10})
 	if got := messages(page.Logs); !slices.Equal(got, want[3:8]) || page.NextCursor != nil {
 		t.Errorf("Expected %v and no cursor, got %v and %v", want[3:8], got, page.NextCursor)
@@ -125,8 +111,6 @@ func TestAConditionInSmallPagesListsTheSameLogsAsFilteringThemAll(t *testing.T) 
 	env := setupTestEnv(t)
 	defer env.Cleanup()
 
-	// In each insert, the Logs the conditions keep are older than those
-	// they drop, so a page of the newest Logs would hold none of them.
 	keep := map[string]any{"keep": true}
 	drop := map[string]any{"keep": false}
 	seedHourInThreeInserts(t, env,
@@ -169,7 +153,6 @@ func TestPagesThatSpendTheirBudgetAnswerWhatTheyFoundAndACursor(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
 
-	// Hour 12 has 1 Log, hour 11 has 3 and hour 10 has 2.
 	postWhileHot(t, env,
 		logJSON(t, "12:10", onTestDay(12, 10), nil),
 		logJSON(t, "11:30", onTestDay(11, 30), nil),
@@ -180,7 +163,6 @@ func TestPagesThatSpendTheirBudgetAnswerWhatTheyFoundAndACursor(t *testing.T) {
 	)
 	env.Clock.Set(onTestDay(12, 30))
 
-	// Every scan spends its budget on its first hour.
 	env.LogsHandler.ScanBudget = time.Nanosecond
 	pages := pageThrough(t, env, queryRequest{From: allTime.from, To: allTime.to, Limit: 2})
 	want := [][]string{{"12:10"}, {"11:30", "11:20"}, {"11:10"}, {"10:30", "10:20"}, {}}

@@ -1,12 +1,6 @@
 #!/usr/bin/env bash
-# Upgrades this install to a release: fetches the tags, checks out the
-# release and runs deploy/install, which keeps the config and the secrets.
-#
 #   bin/upgrade v0.21.1   # to this release
 #   bin/upgrade           # to the newest release
-#
-# Stops if the checkout has changes to tracked files, so that the checkout
-# does not lose them.
 
 set -euo pipefail
 

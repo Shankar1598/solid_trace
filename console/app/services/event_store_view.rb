@@ -1,10 +1,6 @@
 # frozen_string_literal: true
 
-# What a view built on one EventStore answer shares: the answer, read once,
-# nil when EventStore can't give it; event_store, whether it did and if not
-# why; and a Project as the view's props name it.
 module EventStoreView
-  # Whether EventStore answered, and if not, why.
   def event_store
     answer
     @unavailable ? { available: false, error: @unavailable } : { available: true }
@@ -12,9 +8,6 @@ module EventStoreView
 
   private
 
-  # The answer the block reads from EventStore, read once, or nil when
-  # EventStore can't answer, with @unavailable saying why it couldn't read
-  # what, such as "Transactions".
   def event_store_answer(what)
     return @answer if defined?(@answer)
 

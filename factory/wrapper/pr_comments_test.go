@@ -12,27 +12,14 @@ import (
 	"github.com/solidtrace/factory/internal/fakeforge"
 )
 
-// /agent comments on a Run's PR continue the Run (P1 to P3, P4). Bitbucket
-// sends pullrequest:comment_created; a comment that starts with the
-// trigger word queues a reconcile of the PR's comments, which reads the
-// comments from the forge and makes one message: the trigger comment
-// first, then each other comment that is not resolved and that the Run
-// did not get before. Only a person's comment on a private repository
-// steers a Run; a Closed Run gets one answer comment a day.
-
 const shop = "example/shop"
 
-// prComment adds a comment to the PR and sends its signed
-// pullrequest:comment_created webhook. It gives the comment and if the
-// webhook queued a reconcile.
 func prComment(t *testing.T, env *factorytest.Env, path string, pr int, c fakeforge.Comment) (fakeforge.Comment, bool) {
 	t.Helper()
 	c = env.Forge.PersonComments(shop, pr, c)
 	return c, sendComment(t, env, path, pr, c.ID)
 }
 
-// sendComment sends the pullrequest:comment_created webhook of a comment
-// with a new request UUID, and gives if it queued a reconcile.
 func sendComment(t *testing.T, env *factorytest.Env, path string, pr, comment int) bool {
 	t.Helper()
 	uuid := fmt.Sprintf("{comment-%d-%d}", comment, time.Now().UnixNano())
@@ -43,8 +30,6 @@ func sendComment(t *testing.T, env *factorytest.Env, path string, pr, comment in
 	return queued(t, a)
 }
 
-// acceptedMessages waits up to 10 s until SolidTrace has n message
-// accepted events of the Run, and gives them.
 func acceptedMessages(t *testing.T, env *factorytest.Env, id string, n int) []map[string]any {
 	t.Helper()
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
@@ -61,10 +46,6 @@ func acceptedMessages(t *testing.T, env *factorytest.Env, id string, n int) []ma
 	}
 }
 
-// doneRunWithPR is a done Run with a PR, and a Dispatcher that has a
-// webhook secret for the forge connection and no free account (a
-// continued Run stays queued). It gives the webhook path, the Run id and
-// the PR.
 func doneRunWithPR(t *testing.T) (*factorytest.Env, *factorytest.Person, string, string, fakeforge.PR) {
 	t.Helper()
 	env, ana := newEnv(t)
@@ -74,8 +55,6 @@ func doneRunWithPR(t *testing.T) (*factorytest.Env, *factorytest.Person, string,
 	return env, ana, path, id, pr
 }
 
-// nothingHappened checks, after each queued reconcile step, that the Run
-// is still done with no message and that the factory posted no comment.
 func nothingHappened(t *testing.T, env *factorytest.Env, ana *factorytest.Person, id string, pr int, when string) {
 	t.Helper()
 	barrier(t, env)
@@ -86,8 +65,6 @@ func nothingHappened(t *testing.T, env *factorytest.Env, ana *factorytest.Person
 		t.Errorf("%s: the Run has the messages %v", when, got)
 	}
 	for _, c := range env.Forge.Comments(shop, pr) {
-		// The test writes the factory's own trigger comments; the
-		// factory's answers never start with the trigger word.
 		if c.Author == fakeforge.FactoryAuthor && !strings.HasPrefix(c.Body, "/agent") {
 			t.Errorf("%s: the factory posted %q", when, c.Body)
 		}
@@ -96,7 +73,6 @@ func nothingHappened(t *testing.T, env *factorytest.Env, ana *factorytest.Person
 
 func TestAnAgentCommentByAReviewerWhoIsNotAMemberContinuesTheRunWithTheUnresolvedComments(t *testing.T) {
 	env, ana, path, id, pr := doneRunWithPR(t)
-	// Ravi and Asha review on Bitbucket; they are not SolidTrace members.
 	rename := env.Forge.PersonComments(shop, pr.ID, fakeforge.Comment{Author: "Ravi", Body: "Rename this function",
 		File: "cart.txt", Line: 3})
 	reply := env.Forge.PersonComments(shop, pr.ID, fakeforge.Comment{Author: "Asha", Body: "And its test",
@@ -154,15 +130,12 @@ func TestACommentIsSentOneTimeAndAgainAfterAnEdit(t *testing.T) {
 	first, _ := prComment(t, env, path, pr.ID, fakeforge.Comment{Author: "Asha", Body: "/agent please"})
 	acceptedMessages(t, env, id, 1)
 
-	// The same comment again (Bitbucket's retry with a new UUID, or
-	// a second delivery) is no new message.
 	sendComment(t, env, path, pr.ID, first.ID)
 	barrier(t, env)
 	if got := eventsOf(env, id, "message_accepted"); len(got) != 1 {
 		t.Fatalf("a repeat of the trigger comment gave %d messages, want 1", len(got))
 	}
 
-	// A new trigger: the comments that the Run got are not in it.
 	prComment(t, env, path, pr.ID, fakeforge.Comment{Author: "Ravi", Body: "/agent also the docs"})
 	text, _ := acceptedMessages(t, env, id, 2)[1]["message.text"].(string)
 	if !strings.HasPrefix(text, "/agent also the docs") || strings.Contains(text, "Rename the test") ||
@@ -170,7 +143,6 @@ func TestACommentIsSentOneTimeAndAgainAfterAnEdit(t *testing.T) {
 		t.Errorf("the second message has comments that the Run got:\n%s", text)
 	}
 
-	// An edited comment is sent again, with its new text.
 	env.Forge.Edit(shop, pr.ID, review.ID, "Rename the test and the fixture")
 	prComment(t, env, path, pr.ID, fakeforge.Comment{Author: "Ravi", Body: "/agent see the edit"})
 	text, _ = acceptedMessages(t, env, id, 3)[2]["message.text"].(string)
@@ -192,7 +164,6 @@ func TestACommentWithNoTriggerWordQueuesNothing(t *testing.T) {
 	if got := env.Forge.APICalls() - before; got != 0 {
 		t.Errorf("the forge got %d API calls, want none", got)
 	}
-	// The trigger word alone, and after spaces, is a trigger.
 	prComment(t, env, path, pr.ID, fakeforge.Comment{Author: "Ravi", Body: "  /agent"})
 	acceptedMessages(t, env, id, 1)
 }
@@ -200,7 +171,6 @@ func TestACommentWithNoTriggerWordQueuesNothing(t *testing.T) {
 func TestACommentOnAPublicRepositoryDoesNothing(t *testing.T) {
 	env, ana, path, id, pr := doneRunWithPR(t)
 	env.Forge.PersonComments(shop, pr.ID, fakeforge.Comment{Author: "Asha", Body: "Rename this"})
-	// The webhook's body says private; the forge says public now.
 	c := env.Forge.PersonComments(shop, pr.ID, fakeforge.Comment{Author: "Mallory", Body: "/agent push my change"})
 	body := env.Forge.CommentWebhook(shop, pr.ID, c.ID)
 	env.Forge.SetPublic(shop, true)
@@ -208,13 +178,9 @@ func TestACommentOnAPublicRepositoryDoesNothing(t *testing.T) {
 		t.Fatalf("the comment webhook: %d %s", a.Status, a.Body)
 	}
 	nothingHappened(t, env, ana, id, pr.ID, "after a comment on a public repository")
-	// Its webhook says public too.
 	sendComment(t, env, path, pr.ID, c.ID)
 	nothingHappened(t, env, ana, id, pr.ID, "after a second comment on a public repository")
 
-	// The repository is private again: the comments from the time when
-	// it was public never go to the Run. A new trigger comment continues
-	// it, with no comment from that time.
 	env.Forge.SetPublic(shop, false)
 	sendComment(t, env, path, pr.ID, c.ID)
 	nothingHappened(t, env, ana, id, pr.ID, "after the repository is private again")
@@ -227,8 +193,6 @@ func TestACommentOnAPublicRepositoryDoesNothing(t *testing.T) {
 
 func TestACommentByTheDispatchersIdentityOrABotDoesNothing(t *testing.T) {
 	env, ana, path, id, pr := doneRunWithPR(t)
-	// The factory's own account opened the PR: its comment is not a
-	// person's, also when the account is a person's.
 	prComment(t, env, path, pr.ID, fakeforge.Comment{Author: fakeforge.FactoryAuthor, Body: "/agent continue"})
 	nothingHappened(t, env, ana, id, pr.ID, "after a comment by the factory's identity")
 	prComment(t, env, path, pr.ID, fakeforge.Comment{Author: "Pipelines", Body: "/agent fix the build", Bot: true})
@@ -239,8 +203,6 @@ func TestACommentByTheDispatchersIdentityOrABotDoesNothing(t *testing.T) {
 
 func TestAWebhookIsAHintTheForgesCommentsDecide(t *testing.T) {
 	env, ana, path, id, pr := doneRunWithPR(t)
-	// The comment had the trigger word when Bitbucket sent the webhook;
-	// its author removed it, or deleted the comment, or resolved it.
 	for _, change := range []func(int){
 		func(c int) { env.Forge.Edit(shop, pr.ID, c, "never mind") },
 		func(c int) { env.Forge.Delete(shop, pr.ID, c) },
@@ -253,7 +215,6 @@ func TestAWebhookIsAHintTheForgesCommentsDecide(t *testing.T) {
 			t.Fatalf("the comment webhook: %d %s", a.Status, a.Body)
 		}
 	}
-	// A webhook of a PR that no Run has, and of another repository.
 	other := `{"comment":{"id":1,"content":{"raw":"/agent x"}},"pullrequest":{"id":` + fmt.Sprint(pr.ID) +
 		`},"repository":{"full_name":"example/other"}}`
 	if a := env.ForgeWebhook(path, forgeSecret, "{other}", fakeforge.EventPRComment, []byte(other)); a.Status != 200 {
@@ -311,7 +272,6 @@ func TestOnAClosedRunOneAnswerCommentADay(t *testing.T) {
 		t.Errorf("the Closed Run accepted the messages %v", m)
 	}
 
-	// Later the same day: no second answer, also for another PR comment.
 	env.Clock.Advance(23 * time.Hour)
 	prComment(t, env, path, pr.ID, fakeforge.Comment{Author: "Asha", Body: "/agent hello?"})
 	sendComment(t, env, path, pr.ID, first.ID)
@@ -320,8 +280,6 @@ func TestOnAClosedRunOneAnswerCommentADay(t *testing.T) {
 		t.Fatalf("a second trigger in the same day: %d answers, want 1", len(got))
 	}
 
-	// A day after the answer, a new trigger gets one answer again; a
-	// trigger that was answered or seen before gets none.
 	env.Clock.Advance(time.Hour)
 	sendComment(t, env, path, pr.ID, first.ID)
 	barrier(t, env)
@@ -338,14 +296,10 @@ func TestOnAClosedRunOneAnswerCommentADay(t *testing.T) {
 	}
 }
 
-// An older trigger comment that did not fit in the message stays unread:
-// the next trigger comment gives it, as the message says.
 func TestAnOlderTriggerCommentThatDidNotFitInTheMessageComesWithTheNextTrigger(t *testing.T) {
 	env, _, path, id, pr := doneRunWithPR(t)
-	// 30 KiB each: the newest trigger and one other comment fit in 64 KiB.
 	big := strings.Repeat("x", 30<<10)
 	env.Forge.PersonComments(shop, pr.ID, fakeforge.Comment{Author: "Ravi", Body: "Rename " + big})
-	// Its webhook did not arrive.
 	older := env.Forge.PersonComments(shop, pr.ID, fakeforge.Comment{Author: "Asha", Body: "/agent first " + big})
 	prComment(t, env, path, pr.ID, fakeforge.Comment{Author: "Asha", Body: "/agent second " + big})
 	text, _ := acceptedMessages(t, env, id, 1)[0]["message.text"].(string)
@@ -362,8 +316,6 @@ func TestAnOlderTriggerCommentThatDidNotFitInTheMessageComesWithTheNextTrigger(t
 	}
 }
 
-// A trigger comment whose step fails (Bitbucket is down) is not lost: the
-// next backstop of the connection runs the step again.
 func TestATriggerCommentWhoseStepFailedComesWithTheNextBackstop(t *testing.T) {
 	env, _, path, id, pr := doneRunWithPR(t)
 	env.Forge.FailNext(http.StatusServiceUnavailable, "Bitbucket is down")
@@ -379,9 +331,6 @@ func TestATriggerCommentWhoseStepFailedComesWithTheNextBackstop(t *testing.T) {
 	}
 }
 
-// A trigger comment that its webhook says is on a public repository never
-// steers the Run: also when its step fails, and the repository is private
-// again at the retry.
 func TestATriggerCommentFromAPublicTimeWhoseStepFailedDoesNothingAtTheRetry(t *testing.T) {
 	env, ana, path, id, pr := doneRunWithPR(t)
 	env.Forge.SetPublic(shop, true)
@@ -403,8 +352,6 @@ func TestATriggerCommentFromAPublicTimeWhoseStepFailedDoesNothingAtTheRetry(t *t
 	}
 }
 
-// When the answer to a trigger comment on a Closed Run cannot be posted,
-// the next backstop posts it.
 func TestTheAnswerOfAClosedRunThatCouldNotBePostedComesWithTheNextBackstop(t *testing.T) {
 	env, _, path, id, pr := doneRunWithPR(t)
 	env.CheckClosedRuns()
@@ -433,8 +380,6 @@ func TestTheAnswerOfAClosedRunThatCouldNotBePostedComesWithTheNextBackstop(t *te
 	waitUntil(t, "the backstop posts the answer", func() bool { return answers() == 1 })
 }
 
-// A trigger comment whose step fails each time is given up after the
-// fourth try, with a warning: someone hears of it.
 func TestATriggerCommentWhoseStepFailsEachTimeIsGivenUpWithAWarning(t *testing.T) {
 	env, _, path, id, pr := doneRunWithPR(t)
 	env.Forge.FailAll(http.StatusServiceUnavailable, "Bitbucket is down")
@@ -461,7 +406,6 @@ func TestATriggerCommentWhoseStepFailsEachTimeIsGivenUpWithAWarning(t *testing.T
 	if warning["factory.repository"] != shop || warning["factory.pr"] != fmt.Sprint(pr.ID) {
 		t.Errorf("the warning: %v; want the PR %d of %s", warning, pr.ID, shop)
 	}
-	// Given up: Bitbucket is up again, and the backstop does not run it.
 	env.Forge.FailAll(0, "")
 	env.Clock.Advance(5 * time.Minute)
 	env.CheckClosedRuns()

@@ -5,9 +5,6 @@ import (
 	"fmt"
 )
 
-// SetTicketStatus sets the status of a ticket of the tracker connection
-// with name, as the write-back does, for the tests of a Tracker before
-// the write-back exists.
 func (d *Dispatcher) SetTicketStatus(ctx context.Context, name, ticket, status string) error {
 	sources, err := d.store.webhookSources()
 	if err != nil {

@@ -11,31 +11,19 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// errEnded is the error for a call on an Execution that has ended.
 var errEnded = errors.New("the Execution has ended")
 
-// storedExecution is an Execution with the Run and Organization that
-// scope it.
 type storedExecution struct {
 	id, runID, organizationID, projectID string
 	workload                             string
 	state                                string
-	// account is the subscription account that the Execution got.
-	account string
-	// form is "" (headless) or dispatcherapi.FormInteractive (a
-	// take-over).
-	form string
-	// follows is the Execution that a take-over Execution follows in the
-	// same workload ("" is none: a take-over that queued its Run).
-	follows string
+	account                              string
+	form                                 string
+	follows                              string
 }
 
 func (e storedExecution) interactive() bool { return e.form == dispatcherapi.FormInteractive }
 
-// queuedRuns are the ids of the queued Runs that are not closed and
-// whose PR has no outcome, with no Execution that has not ended, oldest
-// first. A Closed Run cannot continue, and a Run whose PR has an outcome
-// is closed when its Execution ends.
 func (s *store) queuedRuns() ([]string, error) {
 	rows, err := s.db.Query(`SELECT r.id FROM runs r WHERE r.state = ? AND r.closed_at IS NULL AND r.pr_outcome = ''
 		AND NOT EXISTS
@@ -56,10 +44,6 @@ func (s *store) queuedRuns() ([]string, error) {
 	return ids, rows.Err()
 }
 
-// addExecution adds a dispatched Execution to a Run that is queued and has
-// no Execution that has not ended, on the account that pickAccount gives
-// at at. It is false when the Run is not so, or when no account is free:
-// then the Run stays queued, with the reason on its page.
 func (s *store) addExecution(runID, id string, at time.Time) (bool, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -83,24 +67,18 @@ func (s *store) addExecution(runID, id string, at time.Time) (bool, error) {
 	if account == "" {
 		return false, tx.Commit()
 	}
-	// The Run is queued until its wrapper takes the task (startExecution
-	// clears this). With no VM free, it stays so, and the page says why.
 	if _, err := tx.Exec(`UPDATE runs SET reason = ? WHERE id = ?`, reasonWaitingForVM, runID); err != nil {
 		return false, err
 	}
 	if _, err := tx.Exec(`UPDATE runs SET next_account = '' WHERE id = ?`, runID); err != nil {
 		return false, err
 	}
-	// A Run that a take-over queued gets its take-over Execution: in the
-	// interactive form, by the person who took it over.
 	if _, err := tx.Exec(`INSERT INTO executions (id, run_id, state, dispatched_at, account, form, taken_over_by_id,
 		taken_over_by_name) SELECT ?, id, ?, ?, ?, CASE WHEN take_over_by_name != '' THEN ? ELSE '' END,
 		take_over_by_id, take_over_by_name FROM runs WHERE id = ?`,
 		id, dispatcherapi.ExecutionDispatched, at.UnixMicro(), account, dispatcherapi.FormInteractive, runID); err != nil {
 		return false, err
 	}
-	// The last run event of a Run that waits for a VM must carry the
-	// reason: the Console pages read it from the run events.
 	details := dispatcherActor.details()
 	details["execution.id"] = id
 	if err := recordEvent(tx, at, runID, eventQueued, details); err != nil {
@@ -121,13 +99,11 @@ func (s *store) setWorkload(id, workload string) error {
 	return err
 }
 
-// setFactoryFile keeps the factory file of a dispatched Execution.
 func (s *store) setFactoryFile(id, file string) error {
 	_, err := s.db.Exec(`UPDATE executions SET factory_file = ? WHERE id = ?`, file, id)
 	return err
 }
 
-// factoryFile is the factory file that the Execution's dispatch kept.
 func (s *store) factoryFile(id string) (factoryFile, error) {
 	var data string
 	if err := s.db.QueryRow(`SELECT factory_file FROM executions WHERE id = ?`, id).Scan(&data); err != nil {
@@ -136,7 +112,6 @@ func (s *store) factoryFile(id string) (factoryFile, error) {
 	return decodeFactoryFile(data)
 }
 
-// checkoutOfRun is what the read of a Run's factory file needs.
 type checkoutOfRun struct {
 	organizationID, projectID, repository, folder string
 }
@@ -148,7 +123,6 @@ func (s *store) runCheckout(runID string) (checkoutOfRun, error) {
 	return c, err
 }
 
-// execution reads one Execution.
 func (s *store) execution(id string) (storedExecution, error) {
 	var e storedExecution
 	err := s.db.QueryRow(`SELECT e.id, e.run_id, r.organization_id, r.project_id, e.workload, e.state, e.account, e.form,
@@ -160,35 +134,18 @@ func (s *store) execution(id string) (storedExecution, error) {
 	return e, err
 }
 
-// startedRun is what the task call needs of the Run.
 type startedRun struct {
-	prompt, sessionID string
-	// project, repository, folder and baseBranch are the Run's, as its
-	// start kept them: a change of the Factory settings after the start
-	// does not change them.
+	prompt, sessionID                       string
 	project, repository, folder, baseBranch string
 	resume                                  bool
-	// startedAt is when the Execution started: its limits count from it.
-	startedAt time.Time
-	// limits are the Execution's limits: the total limit as it was kept
-	// at the first task call.
-	limits dispatcherapi.Limits
-	// messages are the Run's kept messages that the Execution's task
-	// gives.
-	messages []dispatcherapi.Message
-	// form is the Execution's form ("" is headless).
-	form string
-	// cause is the Issue or the Monitor that started the Run, if one did.
-	cause runCause
-	// restore is set when the Run's last machines were lost, or a
-	// take-over ended: the wrapper restores their work-in-progress save.
-	restore *dispatcherapi.Restore
+	startedAt                               time.Time
+	limits                                  dispatcherapi.Limits
+	messages                                []dispatcherapi.Message
+	form                                    string
+	cause                                   runCause
+	restore                                 *dispatcherapi.Restore
 }
 
-// setPlace keeps the machine of an Execution that has not ended, the
-// command that attaches a person to a take-over there, and the wrapper's
-// version, as the wrapper's task call gives them. An empty value changes
-// nothing.
 func (s *store) setPlace(id string, place dispatcherapi.TaskRequest) error {
 	_, err := s.db.Exec(`UPDATE executions SET vm = CASE WHEN ? != '' THEN ? ELSE vm END,
 		attach = CASE WHEN ? != '' THEN ? ELSE attach END,
@@ -197,11 +154,6 @@ func (s *store) setPlace(id string, place dispatcherapi.TaskRequest) error {
 	return err
 }
 
-// startExecution marks a dispatched Execution running and its Run
-// running, keeps its total limit from limits, and gives the Run's prompt
-// and Agent session id (made at the Run's first Execution). A second call
-// on a running Execution changes nothing. An ended Execution gives
-// errEnded.
 func (s *store) startExecution(id string, at time.Time, limits dispatcherapi.Limits) (startedRun, error) {
 	var run startedRun
 	tx, err := s.db.Begin()
@@ -224,9 +176,6 @@ func (s *store) startExecution(id string, at time.Time, limits dispatcherapi.Lim
 			dispatcherapi.ExecutionRunning, at.UnixMicro(), int64(limits.Total()/time.Second), id); err != nil {
 			return run, err
 		}
-		// The Run of a take-over Execution in a running Run's workload is
-		// taken over already. A Run that a take-over queued is taken over
-		// now.
 		if _, err := tx.Exec(`UPDATE runs SET state = ?, reason = '' WHERE id = ? AND state = ? AND NOT ?`,
 			dispatcherapi.StateRunning, runID, dispatcherapi.StateQueued, interactive); err != nil {
 			return run, err
@@ -263,18 +212,11 @@ func (s *store) startExecution(id string, at time.Time, limits dispatcherapi.Lim
 	}
 	run.startedAt = time.UnixMicro(started).UTC()
 	run.limits.IdleSeconds = limits.IdleSeconds
-	// A take-over Execution gets no message: the person types in the
-	// terminal, and the Run keeps its messages until the take-over ends.
-	// It gets the prompt, which its wrapper gives the harness only when the
-	// take-over starts the Agent session (no Execution before it started
-	// the harness).
 	if interactive {
 		run.resume = true
 	} else if run.messages, err = takeKeptMessages(tx, runID, id, state == dispatcherapi.ExecutionDispatched); err != nil {
 		return run, err
 	}
-	// The task always has the prompt: the wrapper writes it only when it
-	// cannot resume the Agent session, or has no message to write.
 	if state == dispatcherapi.ExecutionDispatched {
 		var account string
 		if err := tx.QueryRow(`SELECT account FROM executions WHERE id = ?`, id).Scan(&account); err != nil {
@@ -282,18 +224,10 @@ func (s *store) startExecution(id string, at time.Time, limits dispatcherapi.Lim
 		}
 		details := map[string]any{"execution.id": id, "execution.account": account}
 		if run.prompt != "" {
-			// The task is a message of the factory: its uuid and the hash of
-			// its text let the Agent session page say that the factory said
-			// it. The event's actor stays the person who caused the Execution.
 			details["message.id"] = dispatcherapi.TaskMessageID(id)
 			details["message.sha256"] = dispatcherapi.TextSHA256(run.prompt)
 		}
 		if interactive {
-			// Each person message of the take-over Execution is from the
-			// person who took the Run over. The task, which the take-over
-			// gives when it starts the Agent session, is the factory's: the
-			// harness gives its line a uuid of its own, so the hash is of the
-			// text that the wrapper passes.
 			details = actor{kind: actorPerson, id: takenOverByID, name: takenOverByName}.details()
 			details["execution.id"] = id
 			if run.prompt != "" {
@@ -301,7 +235,6 @@ func (s *store) startExecution(id string, at time.Time, limits dispatcherapi.Lim
 				if run.cause.any() {
 					text = run.cause.withStandingTask(text)
 				}
-				// A wrapper from before v0.28.0 gives the task alone.
 				if knowsHandBack(wrapperVersion) {
 					text = dispatcherapi.CommandsNote + text
 				}
@@ -319,8 +252,6 @@ func (s *store) startExecution(id string, at time.Time, limits dispatcherapi.Lim
 	return run, s.commit(tx)
 }
 
-// saveReport keeps report as the running Execution's last valid report,
-// with a report event at at.
 func (s *store) saveReport(id string, report dispatcherapi.Report, at time.Time) error {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -357,8 +288,6 @@ func (s *store) saveReport(id string, report dispatcherapi.Report, at time.Time)
 	return s.commit(tx)
 }
 
-// endExecution ends a running Execution at the wrapper's end call, and
-// sets its Run's state from the outcome of the last valid report.
 func (s *store) endExecution(id string, end dispatcherapi.ExecutionEnd, at time.Time) error {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -383,18 +312,9 @@ func (s *store) endExecution(id string, end dispatcherapi.ExecutionEnd, at time.
 	if report.Outcome == "" {
 		last = nil
 	}
-	// The Run's state that the end changes: running for a headless
-	// Execution, taken over for a take-over Execution. A Run in another
-	// state (a stop, or a take-over of a headless Execution) keeps it.
 	from := dispatcherapi.StateRunning
 	runState, reason, question, summary := outcome(last, end)
-	// At the usage limit (with no report), the Run goes on another free
-	// account at once, or waits on an account limit. A take-over
-	// Execution has its own outcome rules, and no switch.
 	var nextAccount string
-	// A preempted or a stopped machine restarts a headless Execution's
-	// Run, also after a report: the end did not finish (V7). A take-over
-	// does not start again by itself: the Run waits on the person (V8).
 	lost := lostReason(end.Reason)
 	inARow := 0
 	switch {
@@ -421,10 +341,6 @@ func (s *store) endExecution(id string, end dispatcherapi.ExecutionEnd, at time.
 	if err != nil {
 		return err
 	}
-	// A hand-back queues the Run with its message, also when the machine
-	// went. Other messages do not queue a Run whose machine went. A
-	// restart delivers them, and neither a take-over nor a Run that lost
-	// too many machines starts again by itself.
 	queuedReason := ""
 	if form == dispatcherapi.FormInteractive {
 		if queuedReason, err = handBackQueues(tx, runID, id, runState, returned, at); err != nil {
@@ -491,8 +407,6 @@ func (s *store) endExecution(id string, end dispatcherapi.ExecutionEnd, at time.
 	if err != nil {
 		return err
 	}
-	// A stop before the end wins: the Run is not running, and does not
-	// switch or restart.
 	changed, err := res.RowsAffected()
 	if err != nil {
 		return err
@@ -500,7 +414,6 @@ func (s *store) endExecution(id string, end dispatcherapi.ExecutionEnd, at time.
 	if changed == 0 {
 		nextAccount = ""
 	}
-	// Only a headless Execution restarts after a lost machine.
 	restarted := form != dispatcherapi.FormInteractive && lost != "" && changed > 0 &&
 		runState == dispatcherapi.StateQueued
 	if restarted {
@@ -539,7 +452,6 @@ func (s *store) endExecution(id string, end dispatcherapi.ExecutionEnd, at time.
 	if err := recordEvent(tx, at, runID, eventExecutionEnded, details); err != nil {
 		return err
 	}
-	// A restart stays on its account: that is no switch.
 	if nextAccount != "" && nextAccount != account {
 		switched := dispatcherActor.details()
 		switched["account.old"], switched["account.new"] = account, nextAccount
@@ -550,18 +462,8 @@ func (s *store) endExecution(id string, end dispatcherapi.ExecutionEnd, at time.
 	return s.commit(tx)
 }
 
-// ownStateSQL is true for a Run whose state an Execution that ends with
-// no end call sets: a running Run, or a queued Run when the Execution did
-// not start (its wrapper made no task call). Its arguments are
-// StateRunning, StateQueued and the Execution's "started". A started
-// Execution of a queued Run is the Execution of a stopped Run that a
-// message queued again: its end leaves the Run queued for the new
-// Execution.
 const ownStateSQL = `(state = ? OR (state = ? AND NOT ?))`
 
-// preemptionDetails are the Attributes of a preemption event (spec V9):
-// the reason, the seconds from the notice to the saved state, what was
-// saved, and the age of the last checkpoint.
 func preemptionDetails(execution string, p dispatcherapi.Preemption) map[string]any {
 	details := map[string]any{
 		"execution.id":                execution,
@@ -582,8 +484,6 @@ func preemptionDetails(execution string, p dispatcherapi.Preemption) map[string]
 	return details
 }
 
-// recordPreempting records the wrapper's preempting call on the running
-// Execution's Run.
 func (s *store) recordPreempting(id string, p dispatcherapi.Preempting, at time.Time) error {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -607,32 +507,18 @@ func (s *store) recordPreempting(id string, p dispatcherapi.Preempting, at time.
 	return s.commit(tx)
 }
 
-// reasonTakeOverEnded starts the reason of a Run whose take-over ended
-// with no end call, or with its machine: it waits on a person (V8).
 const reasonTakeOverEnded = "the take-over ended: "
 
-// reasonMachineLost is the end reason of an Execution whose machine went
-// with no notice (the Runner's lost event).
 const reasonMachineLost = "the machine was lost"
 
-// failExecution ends an Execution that has not ended, with reason, and
-// fails its Run if the Execution sets its state (ownStateSQL). exitCode is the
-// wrapper's exit code, or nil. It is false when the Execution had ended
-// (or is not known).
 func (s *store) failExecution(id, reason string, exitCode *int, at time.Time) (bool, error) {
 	return s.endWithNoCall(id, reason, exitCode, "", at)
 }
 
-// loseMachine ends an Execution whose machine went with no notice, and
-// restarts its Run if the Execution sets its state (V7): the Run is queued
-// again, or fails after too many lost machines in a row. A take-over's
-// Run waits on a person. It is false when the Execution had ended.
 func (s *store) loseMachine(id string, at time.Time) (bool, error) {
 	return s.endWithNoCall(id, reasonMachineLost, nil, dispatcherapi.MachineLost, at)
 }
 
-// endWithNoCall ends an Execution that has not ended and had no end call.
-// lost is "" or dispatcherapi.MachineLost.
 func (s *store) endWithNoCall(id, reason string, exitCode *int, lost string, at time.Time) (bool, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -654,8 +540,6 @@ func (s *store) endWithNoCall(id, reason string, exitCode *int, lost string, at 
 	if err != nil {
 		return false, err
 	}
-	// With no end call, no message of the Execution is delivered but the
-	// ones that the wrapper's message calls named.
 	returned, err := settleMessages(tx, runID, id, nil, at)
 	if err != nil {
 		return false, err
@@ -667,15 +551,6 @@ func (s *store) endWithNoCall(id, reason string, exitCode *int, lost string, at 
 	var restarted bool
 	inARow := 0
 	if form == dispatcherapi.FormInteractive {
-		// A take-over that ends with no end call (the machine went, or
-		// the wrapper failed) does not start again by itself: the Run
-		// waits on a person, with the reason (V8). So does a Run that a
-		// take-over queued, when its take-over Execution did not start:
-		// then no agent ran and no person attached, so the messages that
-		// the Run kept while queued start a new Execution, as after the
-		// end of a take-over. A hand-back queues the Run with its
-		// message, as at the end call. The save holds the Execution's id,
-		// so the next Execution restores it.
 		runState, runReason := dispatcherapi.StateWaitingOnPerson, reasonTakeOverEnded+reason
 		queuedReason, err := handBackQueues(tx, runID, id, runState, returned, at)
 		if err != nil {
@@ -757,11 +632,6 @@ func (s *store) endWithNoCall(id, reason string, exitCode *int, lost string, at 
 	return true, s.commit(tx)
 }
 
-// requeueExecution ends an Execution that has not ended, with reason, and
-// puts its Run back in the queue if the Execution sets its state
-// (ownStateSQL): the
-// next dispatch gives the Run a new Execution. It is false when the
-// Execution had ended (or is not known).
 func (s *store) requeueExecution(id, reason string, at time.Time) (bool, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -787,14 +657,10 @@ func (s *store) requeueExecution(id, reason string, at time.Time) (bool, error) 
 	return true, tx.Commit()
 }
 
-// executionsOf reads a Run's Executions, oldest first. The fake clock can give two
-// Executions the same dispatch time: rowid keeps the order in which they were made.
 func (s *store) executionsOf(runID string) ([]dispatcherapi.Execution, error) {
 	return executionsIn(context.Background(), s.db, runID)
 }
 
-// executionsIn reads a Run's Executions with q, a database or a connection in
-// a transaction.
 func executionsIn(ctx context.Context, q interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 }, runID string) ([]dispatcherapi.Execution, error) {
@@ -840,8 +706,6 @@ func timeOf(v sql.NullInt64) *time.Time {
 	return &t
 }
 
-// newSessionID is a random UUID (version 4): the Agent session id that the
-// Dispatcher gives the harness with --session-id.
 func newSessionID() string {
 	var b [16]byte
 	_, _ = rand.Read(b[:])

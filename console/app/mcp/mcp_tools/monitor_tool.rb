@@ -1,10 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # What the Monitor tools share: the monitor argument, the Monitor it names
-  # in the Organization, a Monitor's fields, and a Monitor as the tools answer
-  # it. Any member of the Organization can see, make, change, turn off and on,
-  # run and delete its Monitors, as in the UI.
   module MonitorTool
     extend ActiveSupport::Concern
 
@@ -83,8 +79,6 @@ module McpTools
       },
     }.freeze
 
-    # The sql argument, listed only while SQL queries are on, and what the
-    # tools' descriptions say of it then.
     SQL = {
       type: "string",
       description: "A SQL query (ClickHouse SQL) that the Monitor runs in place of a Query. Only a threshold Monitor takes it. " \
@@ -100,25 +94,18 @@ module McpTools
     SQL_NOTE = "A threshold Monitor that needs a join, a subquery, a window, or the events or spans tables takes sql in " \
                "place of query."
 
-    # The fields the Monitor takes as attributes; integration_ids is saved
-    # with them.
     ATTRIBUTES = (MONITOR_FIELDS.keys - [ :integration_ids ]).freeze
 
-    # The firing groups list_monitors names per Monitor, the groups
-    # get_monitor gives, and the runs it gives, newest first.
     FIRING_LISTED = 5
     STATES_SHOWN = 100
     RUNS_SHOWN = 10
 
     class_methods do
-      # The organization and monitor arguments, which #monitor reads.
       def takes_monitor(required: true)
         takes_organization
         argument :monitor, MONITOR, required: required
       end
 
-      # The Monitor's fields, or only those of only, with sql after query,
-      # listed only while SQL queries are on.
       def takes_monitor_fields(required: [], only: MONITOR_FIELDS.keys, note: SQL_NOTE)
         MONITOR_FIELDS.slice(*only).each do |name, schema|
           argument name, schema, required: required.include?(name)
@@ -129,14 +116,10 @@ module McpTools
 
     private
 
-    # The Monitor the monitor argument names, in #organization.
     def monitor
       @monitor ||= organization.monitors.find(arguments[:monitor])
     end
 
-    # The fields given in the arguments, as the Monitor takes them, with the
-    # Project when one is named. query or sql sets the Monitor's language,
-    # and its text.
     def monitor_attributes
       raise ToolError, "Give query or sql, not both: a Monitor runs one of them." if arguments.key?(:query) && arguments.key?(:sql)
 
@@ -147,18 +130,12 @@ module McpTools
       attributes
     end
 
-    # Refuses a new Monitor without its text: query, or sql while SQL queries
-    # are on.
     def needs_text!
       return if arguments.key?(:query) || arguments.key?(:sql)
 
       raise ToolError, InstanceSetting.current.sql_queries_enabled? ? "Give query, or sql for a Monitor that needs SQL." : "Give query."
     end
 
-    # The changes the arguments make to monitor, as #monitor_attributes
-    # gives them. A new project points a Query's source at it, as the
-    # Monitor form does, unless a query or sql is given; a SQL Monitor's
-    # SQL reads the new Project's tables as it is.
     def monitor_changes(monitor)
       changes = monitor_attributes
       if arguments.key?(:project) && !arguments.key?(:query) && !arguments.key?(:sql) && monitor.language_query?
@@ -167,18 +144,12 @@ module McpTools
       changes
     end
 
-    # Saves monitor with attributes and the integration_ids given, as the
-    # Monitor form does (LogMonitor#save_with), or raises saying why not,
-    # after refused.
     def save_monitor!(monitor, attributes, refused: "Not saved")
       return if monitor.save_with(attributes, integration_ids: arguments[:integration_ids])
 
       raise ToolError, "#{refused}: #{monitor.errors.full_messages.join('; ').delete_suffix('.')}."
     end
 
-    # A Monitor as its page knows it, with the slug of its Project, which the
-    # tools take. details adds its groups, firing first, its last runs and its
-    # Integrations.
     def monitor_json(monitor, details: false)
       json = MonitorSerializer.new(monitor, include_details: details).as_json.merge(project: monitor.project.slug)
       return json unless details

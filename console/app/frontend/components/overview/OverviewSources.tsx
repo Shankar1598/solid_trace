@@ -7,13 +7,6 @@ import { bytesText, chartColor, shareText, type Overview, type OverviewSource } 
 
 type Sources = NonNullable<Overview['sources']>
 
-/**
- * The biggest sources: the Services and files that sent the most Logs and
- * those that kept the most bytes, one ranking at a time under a switch, so
- * the panel stays narrow enough to share a row. The other ranking stays in
- * the page, hidden. A source opens the Logs explorer on its Project,
- * filtered to its Service and file, over the range's days.
- */
 export function OverviewSources({ sources, range, orgSlug }: { sources: Sources; range: Overview['range']; orgSlug: string }) {
   if (sources.by_logs.length === 0) {
     return <p className="p-3 text-sm text-muted-foreground" data-empty>No Logs kept in this range yet.</p>
@@ -119,11 +112,6 @@ function sourceTitle(s: OverviewSource): string {
   return `${s.service || 'No Service'}${s.file ? ` · ${s.file}` : ''} in ${s.project.name}`
 }
 
-/**
- * The Logs explorer on a source's Project, filtered to its Service and file
- * (isempty for a source without one, as a test of a missing Field is
- * false), over the range's whole UTC days.
- */
 export function explorerPath(orgSlug: string, s: OverviewSource, range: Overview['range']): string {
   const from = new Date(`${range.from}T00:00:00Z`)
   const to = new Date(`${range.to}T00:00:00Z`)

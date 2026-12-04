@@ -7,8 +7,6 @@ import (
 	"github.com/solidtrace/event_store/storage"
 )
 
-// OpenClickHouse is storage.NewClickHouse and Prepare, for a test that needs
-// the database ready before it goes on.
 func OpenClickHouse(cfg config.ClickHouse, bucket *config.ObjectStore) (*storage.ClickHouse, error) {
 	ch, err := storage.NewClickHouse(cfg, bucket)
 	if err != nil {

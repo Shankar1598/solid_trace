@@ -15,14 +15,6 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// Run events are Logs in the Organization's Agent Project (see the
-// Attribute names in EventStore's storage/runs.go). The store writes each
-// one to the outbox table in the same transaction as the state change
-// that it records, and the sender loop delivers the outbox to SolidTrace
-// with retries. So an event never blocks a state change, and a Run
-// changes state while SolidTrace is down.
-
-// Run event kinds. Each later kind is added where its state change is.
 const (
 	eventCreated          = "created"
 	eventQueued           = "queued"
@@ -36,20 +28,13 @@ const (
 	eventClosed           = "closed"
 )
 
-// Trigger kinds of a Run (run.trigger).
 const (
 	triggerPerson   = "person"
 	triggerSchedule = "schedule"
-	// triggerWebhook is the generic signed webhook.
-	triggerWebhook = "webhook"
-	triggerTracker = "tracker"
+	triggerWebhook  = "webhook"
+	triggerTracker  = "tracker"
 )
 
-// Actor kinds (actor.kind). A schedule is the actor of the Runs that it
-// starts, with schedule.created_by.* the member who made it. A sender of
-// the generic webhook is the actor of the Runs that it starts. The tracker
-// user who set a ticket's ready status is the actor of the Run that it
-// started.
 const (
 	actorPerson   = "person"
 	actorSchedule = dispatcherapi.ActorSchedule
@@ -57,15 +42,10 @@ const (
 	actorTracker  = dispatcherapi.ActorTracker
 )
 
-// runEventsPath is SolidTrace's (EventStore's) route for run events. A
-// token with run_events:write sends a JSON array of Logs.
 const runEventsPath = "/api/agent/v1/run-events"
 
-// maxTitle is the most runes of a Run's title.
 const maxTitle = 100
 
-// title is the Run's title: the first line of its prompt, at most
-// maxTitle runes.
 func title(prompt string) string {
 	line, _, _ := strings.Cut(strings.TrimSpace(prompt), "\n")
 	line = strings.TrimSpace(line)
@@ -75,13 +55,6 @@ func title(prompt string) string {
 	return line
 }
 
-// recordEvent adds the next run event of the Run to the outbox, in tx: a
-// snapshot of the Run's list fields after the change, and details, the
-// Attributes of the kind. The snapshot names the person who started the
-// Run in run.started_by.*, and details cannot change it. actor.* is who
-// caused the event: the person who started the Run, unless details name
-// another (an intervention names its actor). An event of an Execution
-// (with execution.id) also has the Run's Agent session id.
 func recordEvent(tx *sql.Tx, at time.Time, runID, kind string, details map[string]any) error {
 	var seq int64
 	if err := tx.QueryRow(`UPDATE runs SET seq = seq + 1 WHERE id = ? RETURNING seq`, runID).Scan(&seq); err != nil {
@@ -180,8 +153,6 @@ func addToOutbox(tx *sql.Tx, log map[string]any) error {
 	return err
 }
 
-// commit commits tx, and wakes the sender and the write-back loop: tx can
-// hold run events and write-back steps.
 func (s *store) commit(tx *sql.Tx) error {
 	if err := tx.Commit(); err != nil {
 		return err
@@ -198,8 +169,6 @@ func (s *store) wakeSender() {
 	}
 }
 
-// addWarning adds one of the Dispatcher's warning Logs to the outbox. It
-// has no run.id, so EventStore stores it with file dispatcher.
 func (s *store) addWarning(at time.Time, message string, attrs map[string]any) error {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -212,8 +181,6 @@ func (s *store) addWarning(at time.Time, message string, attrs map[string]any) e
 	return s.commit(tx)
 }
 
-// addOwnLog adds one of the Dispatcher's own Logs (no run.id) at level to
-// the outbox, in tx: a warning, or a change to a schedule.
 func addOwnLog(tx *sql.Tx, at time.Time, level, message string, attrs map[string]any) error {
 	log := map[string]any{"time": at.UTC().Format(time.RFC3339Nano), "level": level, "message": message}
 	for k, v := range attrs {
@@ -222,9 +189,6 @@ func addOwnLog(tx *sql.Tx, at time.Time, level, message string, attrs map[string
 	return addToOutbox(tx, log)
 }
 
-// warn writes a warning to the Dispatcher's log and sends it to the Agent
-// Project as a Log with file dispatcher. args are key and value pairs, as
-// for slog; each key is the Log's Attribute name.
 func (d *Dispatcher) warn(message string, args ...string) {
 	attrs := map[string]any{}
 	logArgs := make([]any, 0, len(args))
@@ -238,44 +202,31 @@ func (d *Dispatcher) warn(message string, args ...string) {
 	}
 }
 
-// starter is who starts a Run: a person, or a sender of the generic
-// webhook.
 type starter struct {
 	organization   organization
 	kind, id, name string
-	// projects are the ids of the Projects that the starter can start
-	// Runs in (nil is each Project of the Organization).
-	projects []string
+	projects       []string
 }
 
 func (p person) starter() starter {
 	return starter{organization: p.organization, kind: actorPerson, id: p.id, name: p.name}
 }
 
-// warnArgs are the Attributes of a warning about s's trigger for the
-// Project slug.
 func (s starter) warnArgs(slug string) []string {
 	return []string{"organization", s.organization.slug, "factory.project", slug,
 		"actor.kind", s.kind, "actor.id", s.id, "actor.name", s.name}
 }
 
-// The outbox's batches: at most this many Logs and bytes in one request
-// (EventStore takes up to 10 MiB).
 const (
 	maxBatchLogs  = 500
 	maxBatchBytes = 1 << 20
 )
 
-// The sender's waits after a failed send: from minEventRetry, two times
-// longer after each failure, up to Options.EventRetry (maxEventRetry by
-// default).
 const (
 	minEventRetry = 250 * time.Millisecond
 	maxEventRetry = 30 * time.Second
 )
 
-// outboxBatch is the oldest Logs of the outbox, as one JSON array, and the
-// id of the last one. It is empty when the outbox is.
 func (s *store) outboxBatch() (body []byte, last int64, err error) {
 	rows, err := s.db.Query(`SELECT id, body FROM outbox ORDER BY id LIMIT ?`, maxBatchLogs)
 	if err != nil {
@@ -310,17 +261,11 @@ func (s *store) outboxBatch() (body []byte, last int64, err error) {
 	return buf.Bytes(), last, nil
 }
 
-// sent removes the Logs up to last from the outbox.
 func (s *store) sent(last int64) error {
 	_, err := s.db.Exec(`DELETE FROM outbox WHERE id <= ?`, last)
 	return err
 }
 
-// sendLoop delivers the outbox to SolidTrace, oldest first, so each Run's
-// events arrive in run.seq order. A failure leaves the outbox as it is,
-// and the loop tries again later. SolidTrace's ingest is at least once: a
-// batch that arrived with no answer arrives again, and readers drop the
-// repeats.
 func (d *Dispatcher) sendLoop(ctx context.Context) {
 	var wait time.Duration
 	failing := false
@@ -355,7 +300,6 @@ func (d *Dispatcher) sendLoop(ctx context.Context) {
 	}
 }
 
-// sendOutbox sends the outbox in batches until it is empty.
 func (d *Dispatcher) sendOutbox(ctx context.Context) error {
 	for {
 		body, last, err := d.store.outboxBatch()

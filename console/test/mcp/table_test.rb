@@ -2,7 +2,6 @@
 
 require "test_helper"
 
-# A table EventStore answered, as the MCP server's tools answer it.
 class McpTableTest < ActiveSupport::TestCase
   COLUMNS = [ { "name" => "service", "type" => "string", "extra" => 1 }, { "name" => "count_", "type" => "number", "agg" => "count" } ].freeze
 

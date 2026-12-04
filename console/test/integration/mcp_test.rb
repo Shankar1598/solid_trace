@@ -2,7 +2,6 @@
 
 require "test_helper"
 
-# JSON-RPC to POST /mcp, as Claude Code and Cursor send it with an API token.
 class McpTest < ActionDispatch::IntegrationTest
   include IntegrationTestHelper
   include PasskeyTestHelper
@@ -147,7 +146,6 @@ class McpTest < ActionDispatch::IntegrationTest
     mcp "tools/call", name: "whoami", arguments: {}
     assert_not tool_result.first
 
-    # Once the user sets up Two-factor in Console, the token works on Acme.
     sign_in_as @user
     get new_authenticator_app_url, headers: { "X-Inertia" => "true", "X-Inertia-Version" => ViteRuby.digest }
     post authenticator_app_url, params: { code: ROTP::TOTP.new(response.parsed_body.dig("props", "secret")).at(Time.current), proof: { password: "password" } }
@@ -187,7 +185,6 @@ class McpTest < ActionDispatch::IntegrationTest
 
   private
 
-  # A tools/call's isError and text.
   def tool_result
     result = response.parsed_body["result"]
     [ result["isError"] || false, result["content"].map { |content| content["text"] }.join("\n") ]

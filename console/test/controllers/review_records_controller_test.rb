@@ -3,11 +3,6 @@
 require "test_helper"
 require "webmock/minitest"
 
-# The Review records pages (Organization navigation): the newest Review
-# record of each PR in the Organization's Agent Project, from EventStore's
-# /review-records, and one record whole, from /review-records/record. Each
-# member sees them; someone outside the Organization gets 404; with Agent
-# sessions off, the list tells how to turn them on.
 class ReviewRecordsControllerTest < ActionDispatch::IntegrationTest
   include IntegrationTestHelper
 
@@ -33,7 +28,6 @@ class ReviewRecordsControllerTest < ActionDispatch::IntegrationTest
       pr: PR, round: round, title: "Cart page", findings: 4, fixed: 2, missed: 3, confirmations_not_given: 1 }
   end
 
-  # A record as an agent writes it, with text that must stay text.
   def record_json
     { version: 2, pr: PR, pr_body: "## Cart page\n\nAdds a <b>cart</b> page.", round: 2, story: { started_from: "Add a <b>cart</b> page" },
       findings: [ { id: "1.F1", found_by: { kind: "reviewer", name: "tests" }, events: [ { type: "triage", decision: "fix" } ], outcome: "fixed" } ],

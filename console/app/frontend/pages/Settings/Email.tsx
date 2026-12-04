@@ -10,7 +10,6 @@ import { Label } from '@/components/ui/label'
 import { SharedProps } from '@/types'
 import { toast } from 'sonner'
 
-/** The install's email settings. The password is write-only: only whether one is saved, and readable. */
 interface EmailSettings {
   smtp_address: string | null
   smtp_port: number
@@ -18,14 +17,9 @@ interface EmailSettings {
   mail_from: string | null
   password_saved: boolean
   password_readable: boolean
-  /** Why Console can't send email, or null when it can. */
   problem: string | null
 }
 
-/**
- * Settings → Email, for instance admins: the SMTP server and sender Console
- * sends every Organization's email with, and a test email to check them.
- */
 export default function SettingsEmail({ settings }: { settings: EmailSettings }) {
   const { current_org, current_user } = usePage<SharedProps>().props
   const path = `/${current_org!.slug}/settings/email`
@@ -34,7 +28,6 @@ export default function SettingsEmail({ settings }: { settings: EmailSettings })
     smtp_address: settings.smtp_address ?? '',
     smtp_port: String(settings.smtp_port),
     smtp_username: settings.smtp_username ?? '',
-    // Never filled from the server: blank keeps the saved password.
     smtp_password: '',
     clear_password: false,
     mail_from: settings.mail_from ?? '',

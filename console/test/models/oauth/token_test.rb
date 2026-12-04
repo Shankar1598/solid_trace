@@ -2,8 +2,6 @@
 
 require "test_helper"
 
-# The race that the HTTP tests cannot make certain: two requests read one
-# unused refresh token, and both rotate it.
 class Oauth::TokenTest < ActiveSupport::TestCase
   setup do
     user = create(:user)

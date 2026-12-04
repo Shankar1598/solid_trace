@@ -7,11 +7,9 @@ export interface FleetView {
   event_store: { available: boolean; error?: string }
   rows: FleetRow[]
   more: boolean
-  /** Whether the questions of the Runs that wait on a person could not be read. */
   questions_missing: boolean
 }
 
-/** The rows of the Fleet page, or why it has none. */
 export function FleetList({ view, slug, factoryOn, now }: { view: FleetView; slug: string; factoryOn: boolean; now: Date }) {
   if (!view.event_store.available) {
     return (
@@ -52,7 +50,6 @@ export function FleetList({ view, slug, factoryOn, now }: { view: FleetView; slu
   )
 }
 
-/** How many rows each group has, so that the answer is on the first line of the page. */
 export function FleetSummary({ view, factoryOn, now }: { view: FleetView; factoryOn: boolean; now: Date }) {
   const groups = groupRows(view.rows, now)
   if (!view.event_store.available || view.rows.length === 0) return null

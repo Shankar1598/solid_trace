@@ -2,8 +2,6 @@
 
 require "test_helper"
 
-# A Project's Performance page, its Transactions by name, and a Transaction's
-# page, from EventStore's /transactions and /transaction, for any member.
 class PerformanceControllerTest < ActionDispatch::IntegrationTest
   include IntegrationTestHelper
   include PerformanceAnswers

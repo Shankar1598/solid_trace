@@ -10,11 +10,6 @@ import (
 	"time"
 )
 
-// The Agent sessions list and totals (spec, The agent ingest API: the
-// read endpoints for Console): the Agent sessions of the Agent Project
-// that the filters select, latest activity first, and the totals of the
-// tokens and the estimated cost of those Agent sessions.
-
 const (
 	apiSession = "5a8c1e3f-7b2d-4e6a-9c0f-1d3b5e7a9c2e"
 	oldSession = "9e1f3a5c-2b4d-4f6a-8c0e-3d5b7f9a1c4e"
@@ -92,9 +87,6 @@ func listedIDs(answer agentSessionsAnswer) []string {
 	return ids
 }
 
-// agentSessionsFixture is an Agent Project with four Agent sessions: two
-// of one person in github.com/acme/shop (one of them in September), one
-// of another person in github.com/acme/api, and a Run's in shop.
 type agentSessionsFixture struct {
 	agentOrganization
 }
@@ -188,7 +180,6 @@ func TestTheAgentSessionsListGivesTheAgentSessionsOfTheRangeLatestFirstWithTheir
 	if want := []string{"github.com/acme/api", "github.com/acme/shop"}; !slices.Equal(answer.Repositories, want) {
 		t.Errorf("Expected the repositories of the range %v, got %v", want, answer.Repositories)
 	}
-	// The Projects of the range's Runs: an engineer's own Agent session has none.
 	if want := []string{"shop"}; !slices.Equal(answer.Projects, want) {
 		t.Errorf("Expected the Projects of the range's Runs %v, got %v", want, answer.Projects)
 	}
@@ -197,7 +188,6 @@ func TestTheAgentSessionsListGivesTheAgentSessionsOfTheRangeLatestFirstWithTheir
 	if got := listedIDs(september); !slices.Equal(got, []string{oldSession}) {
 		t.Errorf("Expected only the September Agent session, got %v", got)
 	}
-	// An Agent session is in a range when it has activity in it.
 	hour := listAgentSessions(t, env, f.project, map[string]any{"from": "2026-10-03T09:30:00Z", "to": "2026-10-03T10:30:00Z"})
 	if got := listedIDs(hour); !slices.Equal(got, []string{runSession}) {
 		t.Errorf("Expected only the Run's Agent session at 10:00, got %v", got)
@@ -217,7 +207,6 @@ func TestTheAgentSessionsFiltersSelectThePersonTheRepositoryTheProjectAndTheRun(
 		{"a person", map[string]any{"user_id": f.user}, []string{runSession, laptopSession}},
 		{"another person", map[string]any{"user_id": f.otherUser}, []string{apiSession}},
 		{"a repository", map[string]any{"repository": "github.com/acme/api"}, []string{apiSession}},
-		// The Project (Runs) filter selects the Agent sessions of Runs only.
 		{"a Project of Runs", map[string]any{"project": "shop"}, []string{runSession}},
 		{"another Project", map[string]any{"project": "blog"}, []string{}},
 		{"the Agent sessions of Runs", map[string]any{"run": "run"}, []string{runSession}},
@@ -310,9 +299,6 @@ func TestAlsoRunsAddsTheAgentSessionsOfRunsWithAnyActivityTime(t *testing.T) {
 	}
 }
 
-// wideSession is an Agent session that starts before the others of the
-// fixture and has the latest activity, with the most tokens and a model
-// with no price, so no cost.
 const wideSession = "c3d4e5f6-1a2b-4c3d-8e4f-5a6b7c8d9e0f"
 
 func TestTheAgentSessionsListSortsByEachColumnInBothDirections(t *testing.T) {
@@ -326,9 +312,6 @@ func TestTheAgentSessionsListSortsByEachColumnInBothDirections(t *testing.T) {
 	)}), 200)
 	env.ProcessAgentFiles(t)
 
-	// The laptop and the api Agent sessions have the same tokens, so they
-	// go by id; the Run's and the wide one have no cost, so they come after
-	// those with a cost, in both directions, by id.
 	for _, c := range []struct {
 		sort, direction string
 		want            []string
@@ -361,8 +344,6 @@ func TestTheAgentSessionsListSortsByEachColumnInBothDirections(t *testing.T) {
 		})
 	}
 
-	// The limit takes the first rows of the order, not those of the latest
-	// activity; the totals are still of all.
 	t.Run("a limit after the sort", func(t *testing.T) {
 		answer := listAgentSessions(t, env, f.project, withFilters(map[string]any{"sort": "cost", "direction": "asc", "limit": 2}))
 		if got := listedIDs(answer); !slices.Equal(got, []string{apiSession, laptopSession}) || !answer.More || answer.Totals.AgentSessions != 4 {
@@ -375,11 +356,6 @@ func TestTheAgentSessionsListSortsByEachColumnInBothDirections(t *testing.T) {
 	})
 }
 
-// The 2-second rule (spec, Storage): if a sessions-page query takes more
-// than 2 seconds, an agent_messages table is necessary. The fixture is a
-// month of ten engineers, each with 12 Agent sessions a day of a main
-// transcript, two subagents and 40 versions of its Agent tasks. It is written as rows of agent_sessions,
-// as the parse writes them, so that it is fast to make.
 func TestTheAgentSessionsListOfAMonthOfTenEngineersAnswersInLessThanTwoSeconds(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
@@ -411,7 +387,6 @@ func TestTheAgentSessionsListOfAMonthOfTenEngineersAnswersInLessThanTwoSeconds(t
 	if err != nil {
 		t.Fatalf("Insert the month of Agent sessions: %v", err)
 	}
-	// Each Agent session also has 40 versions of its tasks.json.
 	err = env.ClickHouse.Conn().Exec(context.Background(), `INSERT INTO agent_sessions
 		(project_id, day, session_id, path, version, first_time, last_time, user_id, harness, repository, run_id, factory_project, has_start, task_list)
 		SELECT ?, toDate(at), id, concat(toString(id), '/solidtrace/tasks.json'), n % 40 + 1, at, at + toIntervalMinute(40),
@@ -473,10 +448,6 @@ func TestTheAgentSessionsListRefusesABadRequest(t *testing.T) {
 	}
 }
 
-// A line's time can be up to one hour after the time when the server
-// stored it. An Agent session stored just before midnight, with its lines
-// just after midnight, has its row on the day before them: a range that
-// starts after midnight must still list it.
 func TestTheAgentSessionsListGivesAnAgentSessionStoredOnTheDayBeforeItsLines(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
@@ -495,10 +466,6 @@ func TestTheAgentSessionsListGivesAnAgentSessionStoredOnTheDayBeforeItsLines(t *
 	}
 }
 
-// An old Agent session that uploads late, with a side file as a tool
-// result: the side file has no lines, so only its stored time is known. The
-// Agent session's times and its place in a range are the times of its
-// lines, never the upload time.
 func TestAnOldAgentSessionUploadedLateKeepsItsOwnTimesWithASideFile(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
@@ -524,8 +491,6 @@ func TestAnOldAgentSessionUploadedLateKeepsItsOwnTimesWithASideFile(t *testing.T
 	}
 }
 
-// untimedLines are lines that Claude Code writes with no timestamp: at the
-// start of a transcript, before each turn and at the end.
 var untimedLines = []string{
 	`{"type":"mode","mode":"default","sessionId":"x"}`,
 	`{"type":"permission-mode","permissionMode":"default","sessionId":"x"}`,
@@ -533,12 +498,6 @@ var untimedLines = []string{
 	`{"type":"ai-title","aiTitle":"Cart page","sessionId":"x"}`,
 }
 
-// An old Agent session uploaded again, as after its Agent Project was
-// deleted: its units start with lines that have no timestamp, and a later
-// unit has only such lines. Those lines are not activity, so the Agent
-// session keeps the times of its timed lines and is not in the range of the
-// upload. An Agent session with no timed line is in no range, and its times
-// are the time when the server stored it.
 func TestTheAgentSessionsListTakesNoActivityFromLinesWithNoTimestamp(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()

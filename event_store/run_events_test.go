@@ -13,14 +13,8 @@ import (
 	"time"
 )
 
-// The Dispatcher sends run events to the agent ingest API, and EventStore
-// stores them as Logs in the Organization's Agent Project. The Runs list
-// and the Run page read them back.
-
 const runEventsPath = "/api/agent/v1/run-events"
 
-// runEventsOrganization is an Organization with Agent sessions on and the
-// Dispatcher's token of its Admin.
 type runEventsOrganization struct {
 	agentOrganization
 	dispatcherSecret string
@@ -34,8 +28,6 @@ func newRunEventsOrganization(t *testing.T, env *TestEnv) runEventsOrganization 
 	return o
 }
 
-// sendRunEvents posts a batch of run events as the Dispatcher's sender
-// loop does.
 func sendRunEvents(t *testing.T, env *TestEnv, secret string, events ...map[string]any) agentAnswer {
 	t.Helper()
 	raw, _ := json.Marshal(events)
@@ -55,14 +47,11 @@ func sendRunEvents(t *testing.T, env *TestEnv, secret string, events ...map[stri
 	return answer
 }
 
-// runSnapshot is the Run's list fields that each of its events carries.
 type runSnapshot struct {
 	id, state, reason, title, prURL, prOutcome string
 	executions                                 int
 }
 
-// runEvent is one run event as the Dispatcher sends it: a Log in the JSON
-// Log format, with the Run's snapshot.
 func runEvent(run runSnapshot, seq int, at time.Time, kind string) map[string]any {
 	return map[string]any{
 		"time":    at.UTC().Format(time.RFC3339Nano),
@@ -83,7 +72,6 @@ func runEvent(run runSnapshot, seq int, at time.Time, kind string) map[string]an
 	}
 }
 
-// runReport is a report event that asks a person the question.
 func runReport(run runSnapshot, seq int, at time.Time, question string) map[string]any {
 	event := runEvent(run, seq, at, "report")
 	event["report"] = map[string]any{"outcome": "needs_a_person", "summary": "Summary of: " + question, "question": question}
@@ -269,13 +257,10 @@ func TestRunsListAndOneRunFromRunEvents(t *testing.T) {
 		runEvent(waiting, 2, now.Add(-1*time.Hour), "report"), runEvent(queued(waiting), 1, now.Add(-2*day), "queued"),
 		runEvent(old, 1, now.Add(-29*day), "failed"),
 	}
-	// Bo caused the waiting Run's last event: the Run is still Ana's.
 	batch[9]["actor"] = map[string]any{"kind": "person", "id": "8", "name": "Bo"}
 	expectStatus(t, sendRunEvents(t, env, o.dispatcherSecret, batch...), 200)
-	// The sender loop sends a batch again when it did not get the answer.
 	expectStatus(t, sendRunEvents(t, env, o.dispatcherSecret, batch...), 200)
 	env.ProcessLogs(t)
-	// 31 days pass: the old Run's event leaves the default range.
 	env.Clock.Set(now.Add(2 * day))
 	now = env.Clock.Now()
 
@@ -317,7 +302,6 @@ func TestRunsListAndOneRunFromRunEvents(t *testing.T) {
 		if got := runIDs(listRuns(t, env, o.project, map[string]any{"project": "search"})); len(got) != 0 {
 			t.Fatalf("Expected no Run of another Project, got %v", got)
 		}
-		// The Runs page's Project filter, alone and with 'waiting on a person'.
 		if got := runIDs(listRuns(t, env, o.project, map[string]any{"project": "checkout"})); len(got) != 5 {
 			t.Fatalf("Expected each Run of the Project in 30 days, got %v", got)
 		}
@@ -346,7 +330,6 @@ func TestRunsListAndOneRunFromRunEvents(t *testing.T) {
 		if got := eventSeqs(answer); !slices.Equal(got, []float64{1, 2, 3}) {
 			t.Fatalf("Expected events 1 to 3, got %v", got)
 		}
-		// One Run's page reads all its events, also those past 30 days.
 		_, answer = getRun(t, env, o.project, old.id)
 		if got := eventSeqs(answer); !slices.Equal(got, []float64{1}) {
 			t.Fatalf("Expected the old Run's event, got %v", got)
@@ -360,9 +343,6 @@ func TestRunsListAndOneRunFromRunEvents(t *testing.T) {
 	})
 }
 
-// A Run that waits on a person for its last report shows that report's
-// summary and question, each cut to 1,000 characters. Each other Run has
-// neither field.
 func TestRunsListGivesTheQuestionOfAWaitingRun(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
@@ -374,7 +354,6 @@ func TestRunsListGivesTheQuestionOfAWaitingRun(t *testing.T) {
 	}
 
 	const asked, again, none, continued, interrupted, closed, long = "asked", "again", "none", "continued", "interrupted", "closed", "long"
-	// firstWait is a report and the end that makes the Run wait for it.
 	firstWait := func(id, question string) []map[string]any {
 		return []map[string]any{
 			runReport(in(id, "running", ""), 1, ago(100), question),
@@ -385,7 +364,6 @@ func TestRunsListGivesTheQuestionOfAWaitingRun(t *testing.T) {
 	batch := slices.Concat(
 		firstWait(asked, "First?"),
 
-		// Continued, and waits for the last report of the next Execution.
 		firstWait(again, "First?"),
 		[]map[string]any{
 			runEvent(in(again, "queued", "continued"), 3, ago(80), "message_accepted"),
@@ -394,13 +372,11 @@ func TestRunsListGivesTheQuestionOfAWaitingRun(t *testing.T) {
 			runEvent(in(again, "waiting_on_person", "needs a person"), 6, ago(50), "execution_ended"),
 		},
 
-		// The Agent Project no longer has its report.
 		[]map[string]any{runEvent(in(none, "waiting_on_person", "needs a person"), 2, ago(50), "execution_ended")},
 
 		firstWait(continued, "First?"),
 		[]map[string]any{runEvent(in(continued, "queued", "continued"), 3, ago(80), "message_accepted")},
 
-		// Continued, and waits for another reason than a report.
 		firstWait(interrupted, "First?"),
 		[]map[string]any{
 			runEvent(in(interrupted, "queued", "continued"), 3, ago(80), "message_accepted"),
@@ -410,7 +386,6 @@ func TestRunsListGivesTheQuestionOfAWaitingRun(t *testing.T) {
 		firstWait(closed, "First?"),
 		[]map[string]any{runEvent(in(closed, "waiting_on_person", "needs a person"), 3, ago(50), "closed")},
 
-		// The question has 1,000 characters, and the summary more.
 		firstWait(long, longQuestion),
 	)
 	expectStatus(t, sendRunEvents(t, env, o.dispatcherSecret, batch...), 200)
@@ -448,16 +423,12 @@ func TestRunsListGivesTheQuestionOfAWaitingRun(t *testing.T) {
 	}
 	expect(map[string]any{}, map[string]texts{asked: report("First?"), again: report("Third?"), none: no, continued: no,
 		interrupted: no, closed: no, long: longReport})
-	// The report of a wait can be older than the range.
 	expect(map[string]any{"from": ago(95), "state": "waiting_on_person"}, map[string]texts{asked: report("First?"),
 		again: report("Third?"), none: no, interrupted: no, closed: no, long: longReport})
-	// Up to a time in the past, the Run waits for its report of that time.
 	expect(map[string]any{"to": ago(85)}, map[string]texts{asked: report("First?"), again: report("First?"),
 		continued: report("First?"), interrupted: report("First?"), closed: report("First?"), long: longReport})
 }
 
-// An Agent session file at a path under runs/ is also a Log in the Agent
-// Project, but it is not a run event: the Runs list does not show it.
 func TestAnAgentSessionFileUnderRunsIsNotARun(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()

@@ -10,9 +10,6 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// slowTracker is a Tracker whose backstop is every 5 minutes, and whose
-// list of ready tickets takes the time in delay (on the world's clock).
-// It counts the reads of each ticket's comments.
 type slowTracker struct {
 	w     *adminWorld
 	mu    sync.Mutex
@@ -24,8 +21,10 @@ func (*slowTracker) Kind() string { return "slow" }
 func (*slowTracker) Signature(http.Header, []byte) ([]byte, []byte, error) {
 	return nil, nil, nil
 }
-func (*slowTracker) Delivery(http.Header, []byte, time.Time) (Delivery, error) { return Delivery{}, nil }
-func (*slowTracker) Backstop(WebhookSource) time.Duration                      { return commentsAllEvery }
+func (*slowTracker) Delivery(http.Header, []byte, time.Time) (Delivery, error) {
+	return Delivery{}, nil
+}
+func (*slowTracker) Backstop(WebhookSource) time.Duration { return commentsAllEvery }
 func (*slowTracker) Defaults() dispatcherapi.TrackerSettings {
 	return dispatcherapi.TrackerSettings{ReadyStatus: "Ready"}
 }
@@ -47,10 +46,6 @@ func (s *slowTracker) Comments(_ context.Context, _ TrackerConnection, id string
 	return nil, nil
 }
 
-// A backstop every 5 minutes reads the comments of each ticket whose Run
-// is not Closed at each pass: also when the pass before it took longer
-// before its comments part, so that the two reads are less than 5
-// minutes apart.
 func TestABackstopEvery5MinutesReadsTheCommentsOfAStoppedRunsTicketAtEachPass(t *testing.T) {
 	w := newAdminWorld(t)
 	s := w.d.store
@@ -66,8 +61,6 @@ func TestABackstopEvery5MinutesReadsTheCommentsOfAStoppedRunsTicketAtEachPass(t 
 	}
 	tracker := &slowTracker{w: w, reads: map[string]int{}}
 	source := WebhookSource{ID: "c1", Name: "board", Kind: "slow"}
-	// Pass k waits 2 seconds for its list; pass k+1 comes 5 minutes after
-	// pass k started, and its list takes no time.
 	for i, delay := range []time.Duration{0, 2 * time.Second, 0} {
 		tracker.delay = delay
 		if _, err := w.d.reconcileTickets(context.Background(), tracker, source, ""); err != nil {
@@ -80,9 +73,6 @@ func TestABackstopEvery5MinutesReadsTheCommentsOfAStoppedRunsTicketAtEachPass(t 
 	}
 }
 
-// A comment goes to the ticket's newest Run. When that Run is Closed,
-// the comment goes to no Run: an older Run of the ticket that is not
-// Closed does not come back.
 func TestACommentGoesToNoRunWhenTheTicketsNewestRunIsClosed(t *testing.T) {
 	w := newAdminWorld(t)
 	s := w.d.store

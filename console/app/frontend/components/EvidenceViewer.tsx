@@ -13,11 +13,6 @@ import type { SharedProps } from '@/types'
 
 const SPEED_OPTIONS = SPEEDS.map(speed => ({ value: speed, label: `${speed}x` }))
 
-/**
- * A video of an Evidence file, with the speed control under it. The speed
- * is kept for the next video. className caps the two together, and the
- * video shrinks to fit.
- */
 function EvidencePlayer({ src, title, className }: { src: string; title: string; className?: string }) {
   const video = useRef<HTMLVideoElement>(null)
   const [speed, setSpeed] = useState(() => readSpeed(browserStorage()))
@@ -38,10 +33,6 @@ function EvidencePlayer({ src, title, className }: { src: string; title: string;
   )
 }
 
-/**
- * The text of a Markdown Evidence file, read from its bytes path, shown as
- * the PR body shows Markdown, in a panel of at most 72 characters a line.
- */
 function EvidenceText({ src, className }: { src: string; className?: string }) {
   const [read, setRead] = useState<{ text: string } | 'loading' | 'failed'>('loading')
   useEffect(() => {
@@ -61,14 +52,12 @@ function EvidenceText({ src, className }: { src: string; className?: string }) {
   if (read === 'loading') return <p className="text-sm text-muted-foreground" data-evidence-text="loading">Loading the text.</p>
   if (read === 'failed') return <p className="text-sm text-destructive" data-evidence-text="error">Console cannot read the text of this file. Try again shortly.</p>
   return (
-    // The panel scrolls with the keys too, so it takes the focus.
     <div tabIndex={0} className={cn('w-full max-w-[72ch] border p-4 focus-visible:outline-2 focus-visible:outline-ring', className)} data-evidence="text">
       <Markdown text={read.text} className="text-sm" />
     </div>
   )
 }
 
-/** The notice of an Evidence file that Evidence Retention deleted. */
 function EvidenceDeletedNotice({ createdAt, deletedAt }: { createdAt: string; deletedAt: string }) {
   return (
     <Card className="border-dashed" data-notice="evidence-deleted">
@@ -85,11 +74,6 @@ const FIT = {
   page: { video: 'max-h-[75vh]', text: '', image: 'max-h-[75vh]' },
 } as const
 
-/**
- * What an Evidence file shows, by its kind: the notice of a deleted file,
- * the video with its speed control, the text of a Markdown file, or the
- * image. In the popup each fits the window; on the file's page, the page.
- */
 export function EvidenceBody({ file, fit }: { file: EvidenceFile; fit: keyof typeof FIT }) {
   const slug = usePage<SharedProps>().props.current_org?.slug ?? ''
   const src = evidenceBytesPath(slug, file.id)
@@ -102,14 +86,6 @@ export function EvidenceBody({ file, fit }: { file: EvidenceFile; fit: keyof typ
   }
 }
 
-/**
- * The popup of one Evidence file of `files`, the one whose id is `openId`:
- * the image fit to the window, the video with its speed control, the text
- * of a Markdown file, which scrolls in its panel, or the notice of a
- * deleted file; its whole caption; and the previous and the
- * next file (the buttons, or ← and →). Esc closes it. "More info" opens the
- * file's own page.
- */
 export function EvidenceViewer({ files, openId, onOpenChange }: {
   files: EvidenceFile[]
   openId: string | null
@@ -124,7 +100,6 @@ export function EvidenceViewer({ files, openId, onOpenChange }: {
     if (to) onOpenChange(to.id)
   }
   const keys = (e: KeyboardEvent) => {
-    // A video's own controls take the arrows to seek, and the text panel takes them to scroll.
     if ((e.target as HTMLElement).closest('video, [data-evidence="text"]')) return
     if (e.key === 'ArrowLeft') move(-1)
     else if (e.key === 'ArrowRight') move(1)
@@ -136,9 +111,7 @@ export function EvidenceViewer({ files, openId, onOpenChange }: {
       {file && (
         <DialogContent
           onKeyDown={keys}
-          // The first focus goes to Next, not to a video, so ← and → move between the files when the popup opens.
           initialFocus={next}
-          // One height for every file, so Previous and Next stay where they are.
           className="flex h-[calc(100dvh-2rem)] flex-col overflow-y-auto sm:max-w-[min(72rem,calc(100%-2rem))]"
           data-evidence-viewer={file.id}
         >
@@ -146,13 +119,10 @@ export function EvidenceViewer({ files, openId, onOpenChange }: {
             <DialogTitle className="whitespace-pre-wrap [overflow-wrap:anywhere]">{evidenceTitle(file)}</DialogTitle>
             <DialogDescription data-position>{index + 1} of {files.length}</DialogDescription>
           </DialogHeader>
-          {/* The file fits the space left by the caption, and at least 10rem: below that, the popup scrolls. */}
           <div className="flex min-h-40 flex-1 items-center justify-center">
             <EvidenceBody key={file.id} file={file} fit="popup" />
           </div>
-          {/* Previous and Next in the centre, More info at the right; on a phone, More info under them. */}
           <div className="flex flex-col items-center gap-2 sm:grid sm:grid-cols-[1fr_auto_1fr]">
-            {/* A button at the end stays focusable, so the focus stays in the popup for the arrows. */}
             <div className="flex items-center gap-2 sm:col-start-2" data-evidence-nav>
               <Button variant="outline" size="sm" onClick={() => move(-1)} disabled={index === 0} focusableWhenDisabled
                 className="data-disabled:opacity-50" aria-label="Previous Evidence file">

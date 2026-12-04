@@ -2,10 +2,6 @@ import { test, expect } from '@playwright/test'
 import { MEMBER, ORG } from '../support/data'
 import { watchErrors } from '../support/screens'
 
-// The Overview's Storage: the seeded admin, an Instance admin, sees the
-// whole install's disk against the disk limit, the bucket, the growth and
-// the old Parquet files; a member who isn't one sees no Storage section.
-
 test('an Instance admin sees the whole install\'s Storage on the Overview', async ({ page }) => {
   const errors = watchErrors(page)
   await page.goto(`/${ORG}/overview`)

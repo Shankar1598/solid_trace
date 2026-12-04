@@ -1,6 +1,5 @@
 # frozen_string_literal: true
 
-# The per-Integration delivery tick. At most one runs at a time per Integration.
 class IntegrationNotificationProcessorJob < ApplicationJob
   queue_as :default
 

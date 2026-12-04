@@ -1,27 +1,15 @@
 # frozen_string_literal: true
 
-# An Admin's changes on Organization settings → Agent sessions: the turn-on,
-# which makes the Organization's Agent Project, the saves of its captured
-# repositories and of their task lists, the saves of its Evidence Retention,
-# and the saves and the removes of its forge tokens (PR states). The turn-on
-# needs at least one captured repository. The turn-on, and each save that
-# adds entries, needs the Admin's confirm of NOTICE, which is recorded as a
-# CaptureConfirmation with who, when and the entries it was for. A save that
-# only removes entries needs none. The caller checks that the user is an
-# Admin.
 class AgentSessionsSettings
   NOTICE = "I told the engineers whose Agent sessions in these repositories upload, " \
            "and that each member of the Organization can read them"
 
-  # The Agent Project's Retention when it is made: 6 months (story 38).
   RETENTION_DAYS = 180
 
   NAME = "Agent sessions"
   DESCRIPTION = "The Agent sessions of the Organization's Runs, and of its engineers in its captured repositories: " \
                 "one Log for each transcript line."
 
-  # project is the Agent Project, also when nothing was saved; errors is a
-  # hash of messages by field, empty when the change was saved.
   Result = Data.define(:project, :errors) do
     def done?
       errors.empty?
@@ -36,10 +24,6 @@ class AgentSessionsSettings
     new(user: user, confirmed: confirmed).save(project, entries)
   end
 
-  # A save of the captured repositories whose agents are told to keep their
-  # Agent tasks. It uploads nothing new, so it needs no confirm. The lock
-  # makes it wait for a save of the captured repositories, so that it checks
-  # its entries against the committed list.
   def self.save_task_lists(project:, entries:)
     project.with_lock { save_attributes(project, task_list_repositories: entries) }
   end
@@ -48,12 +32,8 @@ class AgentSessionsSettings
     save_attributes(project, evidence_retention_days: days)
   end
 
-  # The token of each forge whose PRs PullRequestStatesJob reads, by the
-  # name that the settings form sends.
   FORGE_TOKENS = { "bitbucket" => :bitbucket_token, "github" => :github_token }.freeze
 
-  # A save of a forge's token, and for Bitbucket its email (none: the token
-  # is an access token for Bearer auth).
   def self.save_forge_token(project:, forge:, token:, email: nil)
     attribute = FORGE_TOKENS[forge]
     return Result.new(project: project, errors: { forge: [ "must be bitbucket or github" ] }) unless attribute
@@ -64,8 +44,6 @@ class AgentSessionsSettings
     save_attributes(project, attributes)
   end
 
-  # A remove of a forge's token: then PullRequestStatesJob reads no
-  # Bitbucket PR, and reads GitHub with no token.
   def self.remove_forge_token(project:, forge:)
     attribute = FORGE_TOKENS[forge]
     return Result.new(project: project, errors: { forge: [ "must be bitbucket or github" ] }) unless attribute
@@ -112,8 +90,6 @@ class AgentSessionsSettings
     Result.new(project: organization.reload.agent_project, errors: { base: [ "Agent sessions are already on." ] })
   end
 
-  # Under the lock of the Project, so that a save of the task lists at the
-  # same time cannot keep a task list of an entry that this save removes.
   def save(project, entries)
     project.with_lock do
       before = project.captured_repositories
@@ -133,23 +109,18 @@ class AgentSessionsSettings
 
   private
 
-  # Adds the error for a missing confirm to errors.
   def check_confirm(errors)
     return if ActiveModel::Type::Boolean.new.cast(@confirmed)
 
     errors[:confirmed] = [ "is needed: confirm that you told the engineers" ]
   end
 
-  # The page shows the project of a refused change, so it gets back the
-  # saved values.
   def refused(project, errors)
     errors = project.errors.to_hash.merge(errors)
     project.restore_attributes
     Result.new(project: project, errors: errors)
   end
 
-  # The Agent Project's name, with a number when another Project's slug is
-  # agent-sessions already.
   def free_name(organization)
     taken = organization.projects.pluck(:slug)
     name = NAME

@@ -8,10 +8,6 @@ import (
 	"github.com/solidtrace/event_store/models"
 )
 
-// The join of a Run's message events to the person messages of its Agent
-// session (spec, Who said each person message). It has no database: the
-// seam is the Run's events and the person steps.
-
 var authorsAt = time.Date(2026, 11, 14, 11, 0, 0, 0, time.UTC)
 
 func authorsEvent(sec int, kind, execution, message, text, actorKind, actorName string) models.Log {
@@ -38,12 +34,9 @@ func TestAgentAuthors(t *testing.T) {
 		authorsEvent(9, "message_delivered", "x1", "m-mid", "Also check the footer", "sender", "CI bot"),
 		authorsEvent(590, "execution_started", "x2", "", "", "person", "Ana"),
 		authorsEvent(591, "message_delivered", "x2", "m-first", "Use the shop style", "person", "Ana"),
-		// No uuid of these is in the record: the hash of the text decides.
 		authorsEvent(605, "message_delivered", "x2", "w-1", "Continue", "schedule", "Nightly"),
 		authorsEvent(606, "message_delivered", "x2", "w-2", "Continue", "tracker", "Bo"),
 		authorsEvent(607, "message_written", "x2", "w-3", "Continue", "person", "Cy"),
-		// The Dispatcher writes the take-over at the take-over call, before
-		// the take-over Execution starts.
 		authorsEvent(1189, "take_over", "x3", "", "", "person", "Cy"),
 		authorsEvent(1190, "execution_started", "x3", "", "", "person", "Cy"),
 	}
@@ -77,10 +70,6 @@ func TestAgentAuthors(t *testing.T) {
 	}
 }
 
-// A take-over that starts the Agent session gives the Run's task as its
-// first person message. The interactive harness gives that line a uuid of
-// its own, so the hash of the text on the started event decides: the task
-// is the factory's, and each other line of the take-over is the person's.
 func TestAgentAuthorsGivesTheFactoryTheTaskOfATakeOverThatStartsTheAgentSession(t *testing.T) {
 	events := []models.Log{
 		authorsEvent(1189, "take_over", "x3", "", "", "person", "Cy"),

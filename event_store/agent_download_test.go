@@ -24,23 +24,15 @@ import (
 	"github.com/solidtrace/event_store/storage"
 )
 
-// The download of one Agent session directory, for a resume on another
-// machine: a tar archive of the highest version of each path, as the
-// server stored it (after Redaction), to a token with sessions:read for
-// that Agent session.
-
 func agentDownloadPath(sessionID string) string {
 	return "/api/agent/v1/agent-sessions/" + sessionID + "/download"
 }
 
-// downloadedFile is one file of a download: its bytes and what the
-// archive says of it.
 type downloadedFile struct {
 	bytes   string
 	records map[string]string
 }
 
-// download is the answer of the download call.
 type download struct {
 	status  int
 	header  http.Header
@@ -164,7 +156,6 @@ func TestAgentSessionDownload(t *testing.T) {
 
 		writeOnly, _ := o.rows.apiToken(apiTokenRow{user: o.user, organization: o.organization,
 			scopes: []string{"sessions:write"}, sessionIDs: []string{runSession}})
-		// Console never makes sessions:read with no list; a hand edit can.
 		noList, _ := o.rows.apiToken(apiTokenRow{user: o.user, organization: o.organization, scopes: []string{"sessions:read"}})
 		mcp, _ := o.rows.apiToken(apiTokenRow{user: o.user})
 		access, _, _ := o.rows.accessToken(accessTokenRow{user: o.user, organization: o.organization,
@@ -193,8 +184,6 @@ func TestAgentSessionDownload(t *testing.T) {
 				t.Errorf("%s: expected %d and no files, got %d: %s", c.name, c.status, d.status, d.raw)
 			}
 		}
-		// The token's own Agent session still downloads, in either case of
-		// its id.
 		expectDownloadStatus(t, downloadSession(t, env, otherRun, strings.ToUpper(otherSession)), 200)
 		if d := downloadSession(t, env, otherRun, otherSession); d.files["session.jsonl"].bytes != string(lines("Another Run")) {
 			t.Errorf("Expected the other Run's Agent session, got %v", d.order)
@@ -232,9 +221,6 @@ func TestAgentSessionDownload(t *testing.T) {
 	})
 }
 
-// sessions:download is for a person's sign-in and API token: it downloads,
-// and reads the files call of, each Agent session of its Organization's
-// Agent Project, and writes nothing.
 func TestAgentSessionDownloadWithSessionsDownload(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
@@ -282,8 +268,6 @@ func TestAgentSessionDownloadWithSessionsDownload(t *testing.T) {
 				t.Errorf("%s: expected the Agent session, got %d: %s", c.name, answer.status, answer.raw)
 			}
 		}
-		// Without sessions:download, another person's Agent session is
-		// still refused.
 		answer, _ := offsetsOf(t, env, o.otherSecret, laptopSession)
 		expectStatus(t, answer, 403)
 	})
@@ -330,8 +314,6 @@ func TestAgentSessionDownloadWithSessionsDownload(t *testing.T) {
 	})
 }
 
-// changingDownloads reads from ClickHouse, but its reads of the bytes fail
-// after the first file, as when Retention drops a day during a download.
 type changingDownloads struct {
 	*storage.ClickHouse
 }
@@ -361,7 +343,7 @@ func TestAgentSessionDownloadThatFailsAfterItsFirstByte(t *testing.T) {
 	req.Header.Set("Authorization", "Bearer "+reader)
 	resp, err := app.Test(req, 10000)
 	if err != nil {
-		return // The client sees the error.
+		return
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(resp.Body)
@@ -392,9 +374,6 @@ const (
 	gapSession     = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c04"
 )
 
-// transcriptText writes size bytes of .jsonl lines, about 2 KB each, of
-// words that a seeded generator picks, to w. Its text compresses about as
-// a real transcript does.
 func transcriptText(w io.Writer, seed uint64, size int) {
 	words := strings.Fields("the a function test file error return value config server request token line go " +
 		"build check path offset session agent tool result user assistant message content type run commit branch " +
@@ -424,12 +403,6 @@ func transcriptText(w io.Writer, seed uint64, size int) {
 	}
 }
 
-// TestAgentSessionDownloadMemory downloads an Agent session in the shape
-// of the prototype's largest (434 MB, 95% of it in 260 subagent files, 17
-// tool results), at a smaller size unless SOLIDTRACE_AGENT_DOWNLOAD_MB
-// sets it (434 for the prototype's size). The answer streams: the test
-// reads it over a socket and keeps only a hash of each file. The
-// download's ClickHouse query must stay within about 300 MB of memory.
 func TestAgentSessionDownloadMemory(t *testing.T) {
 	sizeMB := 48
 	if text := os.Getenv("SOLIDTRACE_AGENT_DOWNLOAD_MB"); text != "" {
@@ -478,7 +451,6 @@ func TestAgentSessionDownloadMemory(t *testing.T) {
 			}
 			expectStatus(t, uploadUnit(t, env, o.secret, laptopSession, unitUpload{path: f.path, offset: offset, body: body[offset : offset+n]}), 200)
 			offset += n
-			// Several inserts, so that the rows are in several parts.
 			if pending += n; pending > total/12 {
 				env.ProcessAgentFiles(t)
 				pending = 0
@@ -542,11 +514,6 @@ func TestAgentSessionDownloadMemory(t *testing.T) {
 		storage.AgentDownloadLogComment, started.Add(-time.Second).UnixMicro()).Scan(&memory, &query, &settings); err != nil {
 		t.Fatal(err)
 	}
-	// At this test's usual size the query uses about the same memory with
-	// the defaults, so the memory limit alone does not show that the
-	// download keeps the prototype's 434 MB Agent session within it. The
-	// settings and the read in key order that the prototype measured must
-	// be there.
 	for name, value := range map[string]string{"max_block_size": "16", "read_in_order_use_buffering": "0"} {
 		if settings[name] != value {
 			t.Errorf("Expected the download's query to read with %s = %s, got %q", name, value, settings[name])
@@ -568,7 +535,6 @@ func TestAgentSessionDownloadMemory(t *testing.T) {
 		t.Fatalf("Explain the download's query: %v", err)
 	}
 	rows.Close()
-	// ClickHouse versions name it "Read type" or "ReadType".
 	if !slices.Contains(plan, "Read type: InOrder") && !slices.Contains(plan, "ReadType: InOrder") {
 		t.Errorf("Expected the download's query to read in key order, got the plan:\n%s", strings.Join(plan, "\n"))
 	}
@@ -582,20 +548,12 @@ func TestAgentSessionDownloadMemory(t *testing.T) {
 	}
 }
 
-// TestAgentSessionDownloadThatTheClientLeaves reads the start of a large
-// download and then closes the connection, as a wrapper on a Spot VM that
-// stops. The download's ClickHouse query must stop too, and not read the
-// rest of the Agent session.
 func TestAgentSessionDownloadThatTheClientLeaves(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
 	o := newAgentOrganization(t, env)
 	reader, _ := o.rows.apiToken(apiTokenRow{user: o.user, organization: o.organization, scopes: []string{"sessions:read"},
 		sessionIDs: []string{laptopSession}})
-	// 49 MB in 96 rows: much more than the buffers between ClickHouse and
-	// the client hold. The native protocol sends the bytes with no
-	// compression.
-	// transcriptText writes lines of 2000 bytes, and a unit ends at a line.
 	const files, units, unitSize = 24, 4, 256 * 2000
 	for i := range files {
 		var content bytes.Buffer
@@ -628,7 +586,6 @@ func TestAgentSessionDownloadThatTheClientLeaves(t *testing.T) {
 	if _, err := io.ReadFull(resp.Body, make([]byte, 64<<10)); err != nil {
 		t.Fatalf("Read the start of the download: %v", err)
 	}
-	// A close before the end of the body closes the connection.
 	resp.Body.Close()
 
 	conn := env.ClickHouse.Conn()
@@ -752,8 +709,6 @@ func TestAgentSessionDownloadOfWhatIsNotWhole(t *testing.T) {
 		upload(gapSession, unitUpload{path: "session.jsonl", offset: len(first), body: middle})
 		upload(gapSession, unitUpload{path: "session.jsonl", offset: len(first) + len(middle), body: last})
 		env.ProcessAgentFiles(t)
-		// The upload rules do not leave a hole; take the middle row away to
-		// make one.
 		if err := env.ClickHouse.Conn().Exec(context.Background(),
 			"DELETE FROM agent_session_files WHERE session_id = ? AND offset = ?", gapSession, len(first)); err != nil {
 			t.Fatal(err)
@@ -797,7 +752,6 @@ func TestAgentSessionDownloadOfWhatIsNotWhole(t *testing.T) {
 
 	t.Run("after Retention drops the first days, a file is partial from the offset where it starts", func(t *testing.T) {
 		consoleExec(t, env, "UPDATE projects SET log_retention_days = 2 WHERE id = ?", o.project)
-		// With no Project left, the cleanup deletes nothing.
 		o.rows.project(o.organization)
 		at := func(day int) time.Time { return time.Date(2026, 10, day, 12, 0, 0, 0, time.UTC) }
 		env.Clock.Set(at(1))
@@ -823,8 +777,6 @@ func TestAgentSessionDownloadOfWhatIsNotWhole(t *testing.T) {
 			f.records["SOLIDTRACE.start_offset"] != fmt.Sprint(start) || f.records["SOLIDTRACE.end_offset"] != fmt.Sprint(offset) {
 			t.Errorf("Expected October 4th, partial from %d to %d, got %q %v", start, offset, f.bytes, f.records)
 		}
-		// A file that Retention dropped whole is there with no bytes,
-		// partial at its end.
 		s, ok := d.files["subagents/agent-a1.jsonl"]
 		if !ok || s.bytes != "" || s.records["SOLIDTRACE.flags"] != "partial" ||
 			s.records["SOLIDTRACE.start_offset"] != fmt.Sprint(len(subagent)) {

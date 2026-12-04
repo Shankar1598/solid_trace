@@ -17,10 +17,6 @@ import (
 	"github.com/solidtrace/factory/wrapper"
 )
 
-// The end's container step kills each running container of the machine.
-// A wrapper with no WRAPPER_DOCKER (a test, or a wrapper on a dev box) must
-// skip it, also when a docker program is on its PATH: on 2026-11-21 a test
-// with no WRAPPER_DOCKER killed each container of the dev box.
 func TestWithNoDockerProgramSetTheEndRunsNoDocker(t *testing.T) {
 	dir := t.TempDir()
 	repo := filepath.Join(dir, "repo")
@@ -30,7 +26,6 @@ func TestWithNoDockerProgramSetTheEndRunsNoDocker(t *testing.T) {
 			t.Skipf("git %v: %v\n%s", args, err, out)
 		}
 	}
-	// A docker program first on the PATH, which only records that it ran.
 	bin := filepath.Join(dir, "bin")
 	ran := filepath.Join(dir, "docker-ran")
 	if err := os.Mkdir(bin, 0o755); err != nil {
@@ -45,8 +40,6 @@ func TestWithNoDockerProgramSetTheEndRunsNoDocker(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// A task with no account token: the Execution ends before its setup,
-	// and the end procedure runs.
 	ends := make(chan dispatcherapi.ExecutionEnd, 1)
 	dispatcher := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -68,7 +61,6 @@ func TestWithNoDockerProgramSetTheEndRunsNoDocker(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// No wrapper.EnvDocker.
 	values := map[string]string{wrapper.EnvDispatcherURL: dispatcher.URL, wrapper.EnvExecution: "x1",
 		wrapper.EnvIdentityFile: identity, wrapper.EnvDir: filepath.Join(dir, "execution"),
 		wrapper.EnvHarness: filepath.Join(dir, "no-harness"), wrapper.EnvRunUser: self.Username}

@@ -17,9 +17,6 @@ var (
 	statuses = []string{"Backlog", "Ready for agent", "Agent working", "In review", "Waiting on you"}
 )
 
-// notionEnv is an Env with the Notion connection "notion" for a database
-// of the fake Notion (webhook secret secret, "" for none), and the
-// Project shop with the route "shop" of the select property Project.
 func notionEnv(t *testing.T, webhookSecret string) (*factorytest.Env, string, string) {
 	t.Helper()
 	env := factorytest.New(t)
@@ -29,7 +26,7 @@ func notionEnv(t *testing.T, webhookSecret string) (*factorytest.Env, string, st
 	path := env.NotionConnection("notion", webhookSecret, db)
 	env.Project("shop")
 	mustSaveRoutes(t, env, "shop", route("notion", "shop"))
-	settle() // the reconcile step of the new connection
+	settle()
 	return env, db, path
 }
 
@@ -70,8 +67,6 @@ func TestANotionPageSetToTheReadyStatusStartsARunThroughTheWebhook(t *testing.T)
 	}
 }
 
-// readyPage puts a page of the database in the ready status, routed to
-// shop, as Rosa. It sends no webhook.
 func readyPage(env *factorytest.Env, db, title string) string {
 	page := fakenotion.NewID()
 	env.Notion.Put(db, fakenotion.Page{ID: page, Title: title, Status: "Ready for agent",
@@ -93,8 +88,6 @@ func TestWithNoWebhookTheDispatcherPollsNotionEvery30Seconds(t *testing.T) {
 	if run.Link != fakenotion.PageURL(page) {
 		t.Errorf("the Run's link is %q, want the page's URL", run.Link)
 	}
-	// A connection with no webhook secret gets no webhooks: its poll
-	// does not warn.
 	if n := warnings(env, "no webhook announced"); n != 0 {
 		t.Errorf("the poll of a connection with no webhook secret wrote %d warnings", n)
 	}
@@ -102,15 +95,11 @@ func TestWithNoWebhookTheDispatcherPollsNotionEvery30Seconds(t *testing.T) {
 
 func TestAfterTheFirstVerifiedWebhookTheBackstopIsEvery5Minutes(t *testing.T) {
 	env, db, path := notionEnv(t, secret)
-	// A page that no route takes: it announces the webhook and starts no
-	// Run.
 	other := fakenotion.NewID()
 	env.Notion.Put(db, fakenotion.Page{ID: other, Title: "Other", Status: "Backlog"}, rosaN)
 	if a := env.NotionWebhook(path, secret, fakenotion.PageEvent(fakenotion.NewID(), "page.created", other)); a.Status != http.StatusOK {
 		t.Fatalf("the webhook: %d %s", a.Status, a.Body)
 	}
-	// The poll that was due before the webhook runs one more time; the
-	// next one is 5 minutes after it.
 	env.Clock.Advance(dispatcher.NotionPoll)
 	settle()
 
@@ -127,12 +116,9 @@ func TestAfterTheFirstVerifiedWebhookTheBackstopIsEvery5Minutes(t *testing.T) {
 	}
 	env.Clock.Advance(2 * time.Second)
 	waitForRuns(t, env, 1)
-	// The backstop found a ready page that no webhook announced.
 	env.WaitForWarning("no webhook announced")
 }
 
-// notionCalls is how many calls to the fake Notion so far start with
-// prefix ("METHOD /path").
 func notionCalls(env *factorytest.Env, prefix string) int {
 	n := 0
 	for _, call := range env.Notion.Calls() {
@@ -143,8 +129,6 @@ func notionCalls(env *factorytest.Env, prefix string) int {
 	return n
 }
 
-// waitForNotionCalls waits up to 10 s until the fake Notion has at least n
-// calls that start with prefix.
 func waitForNotionCalls(t *testing.T, env *factorytest.Env, prefix string, n int) {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
@@ -171,13 +155,11 @@ func TestTheDispatcherReadsANotionPagesContentOnlyForTheRunThatItStarts(t *testi
 	page := readyPage(env, db, "Fix the cart total")
 	query := "POST /v1/databases/" + db + "/query"
 	polls := notionCalls(env, query)
-	env.Clock.Advance(dispatcher.NotionPoll) // the poll that was due before the webhook
+	env.Clock.Advance(dispatcher.NotionPoll)
 	waitForRuns(t, env, 1)
 	if n := notionCalls(env, "GET /v1/blocks/"+page); n != 1 {
 		t.Errorf("the start of the Run read the page's content %d times, want 1", n)
 	}
-	// The page is still in the ready status, and its edit has a Run: the
-	// next poll does not read its content again.
 	blocks := notionCalls(env, "GET /v1/blocks/")
 	polls = notionCalls(env, query)
 	env.Clock.Advance(dispatcher.NotionBackstop)

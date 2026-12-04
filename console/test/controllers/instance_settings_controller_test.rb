@@ -3,15 +3,9 @@
 require "test_helper"
 require "webmock/minitest"
 
-# Settings → Instance: the install's settings. Those that apply at once (SQL
-# queries, the default Retention, log-all-reads) change here; Sign-up and
-# everything that needs a restart are shown read-only. Only an instance admin
-# sees or changes them.
 class InstanceSettingsControllerTest < ActionDispatch::IntegrationTest
   include IntegrationTestHelper
 
-  # EventStore's GET /config: the config it loaded at start, with a bucket,
-  # every secret set, and the disk limit left at half of ClickHouse's disk.
   EVENT_STORE_CONFIG = {
     "ingest_port" => "4000", "query_port" => "4100",
     "pebble_path" => "/storage/pebble", "message_queue_path" => "/storage/sqlite/message_queue.sqlite3",
@@ -289,8 +283,6 @@ class InstanceSettingsControllerTest < ActionDispatch::IntegrationTest
       response.parsed_body.dig("props", "settings", "editable", "console_url_fallback"))
   end
 
-  # ADR 0018: from the Console URL setting, else CONSOLE_URL, never the
-  # address the page was opened at.
   test "the Passkeys row says where Passkeys are offered, from the fixed Console URL alone" do
     sign_in_as(@instance_admin)
     passkeys = lambda do |setting, env|
@@ -350,8 +342,6 @@ class InstanceSettingsControllerTest < ActionDispatch::IntegrationTest
     assert_match(/no path/, response.parsed_body.dig("props", "errors", "console_url").first)
   end
 
-  # Passkeys are made for the Console URL's host (ADR 0018), so changing it
-  # strands them: the page asks first, with the counts.
   test "changing the Console URL's host while Passkeys exist for it asks first, with the counts, and saves once confirmed" do
     InstanceSetting.current.update!(console_url: "http://localhost:4001")
     2.times { make_passkey(@org_admin, "localhost") }
@@ -519,7 +509,6 @@ class InstanceSettingsControllerTest < ActionDispatch::IntegrationTest
 
   private
 
-  # EventStore's check of extra Redaction patterns, answering errors.
   def stub_pattern_check(errors = [])
     stub_request(:post, %r{/redaction-patterns/check\z}).to_return(status: 200, body: { errors: errors }.to_json,
       headers: { "Content-Type" => "application/json" })
@@ -542,7 +531,6 @@ class InstanceSettingsControllerTest < ActionDispatch::IntegrationTest
     previous.each { |key, value| ENV[key] = value }
   end
 
-  # A Passkey of user's made for host, as Settings → User adds one there.
   def make_passkey(user, host)
     user.passkeys.create!(credential_id: SecureRandom.base64(16), public_key: "public key", name: "MacBook", host: host)
   end

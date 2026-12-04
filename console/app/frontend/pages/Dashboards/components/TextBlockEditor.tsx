@@ -9,21 +9,12 @@ import { MAX_TEXT, type DashboardSection, type TextBlock } from '@/lib/dashboard
 import { saveItem } from './saveItem'
 import { SectionSelect } from './SectionSelect'
 
-/**
- * Adds a Text block, or edits one: its Markdown in a textarea with a
- * preview beside it, its optional title, and its Section when the Dashboard
- * has any. Saving posts through Inertia, which reloads the Dashboard; a block
- * put in another Section goes under that Section's charts.
- */
 export function TextBlockEditor({ block, sectionId = null, sections, orgSlug, dashboardId, search, onClose }: {
-  /** The Text block edited, or null for a new one. */
   block: TextBlock | null
-  /** The Section a new block goes in, or null for none. */
   sectionId?: number | null
   sections: DashboardSection[]
   orgSlug: string
   dashboardId: number
-  /** The Dashboard's URL search, so it keeps its range and filter values after saving. */
   search: string
   onClose: () => void
 }) {
@@ -36,7 +27,6 @@ export function TextBlockEditor({ block, sectionId = null, sections, orgSlug, da
   const save = () => {
     setSaving(true)
     setErrors({})
-    // An empty section_id is no Section.
     const data = { chart: { viz: 'text', text, title: title.trim(), section_id: section ?? '' } }
     saveItem({
       orgSlug, dashboardId, id: block?.id ?? null, search, data, onSuccess: onClose, onError: setErrors, onFinish: () => setSaving(false),

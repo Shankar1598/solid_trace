@@ -18,11 +18,6 @@ import (
 	"github.com/solidtrace/event_store/pkg/logger"
 )
 
-// TestIngestTakesLogsWhileClickHouseStarts runs EventStore's start against a
-// ClickHouse that refuses connections at first, as one that loads its tables
-// after a restart of the machine does. Ingest answers 200 from the start,
-// reads answer 503 until ClickHouse comes up, and then the Logs ingested
-// before are read from ClickHouse, with no restart of EventStore.
 func TestIngestTakesLogsWhileClickHouseStarts(t *testing.T) {
 	logger.Init()
 	resetTestDB(t)
@@ -40,7 +35,6 @@ func TestIngestTakesLogsWhileClickHouseStarts(t *testing.T) {
 	started := time.Now()
 	runEventStore(t, cfg)
 
-	// While ClickHouse refuses connections.
 	const sent = 20
 	for i := range sent {
 		status, body := waitForIngest(t, ingestURL, fmt.Sprintf(`{"message": "while ClickHouse starts %d"}`, i))
@@ -51,7 +45,6 @@ func TestIngestTakesLogsWhileClickHouseStarts(t *testing.T) {
 	if took := time.Since(started); took > 5*time.Second {
 		t.Errorf("The first 200s of Log ingest came %v after the start, more than 5 s", took)
 	}
-	// Event ingest and Transaction ingest write only into Pebble too.
 	if status, body := postRaw(t, ingestURL+"/api/123/store?sentry_key=test_public_key", "application/json", string(getSampleEventJSON())); status != 200 {
 		t.Errorf("Event ingest with ClickHouse down: expected 200, got %d: %s", status, body)
 	}
@@ -67,8 +60,6 @@ func TestIngestTakesLogsWhileClickHouseStarts(t *testing.T) {
 	if status != 503 {
 		t.Errorf("Fields with ClickHouse down: expected 503, got %d: %s", status, body)
 	}
-	// The ingest port's /health answers 200, so a load balancer keeps ingest
-	// in service. The query port's answers 503.
 	for url, want := range map[string]int{ingestURL + "/health": 200, queryURL + "/health": 503} {
 		status, body = get(t, url)
 		var health struct{ Status, Ingest, ClickHouse string }
@@ -78,13 +69,11 @@ func TestIngestTakesLogsWhileClickHouseStarts(t *testing.T) {
 		}
 	}
 
-	// ClickHouse refuses for some seconds, so the start tries again.
 	time.Sleep(time.Until(started.Add(3 * time.Second)))
 	if status, body = get(t, queryURL+"/api/123/logs/fields"); status != 503 {
 		t.Errorf("Fields 3 s after the start with ClickHouse down: expected 503, got %d: %s", status, body)
 	}
 
-	// ClickHouse comes up.
 	proxy(t, clickHouse.Address, upstream)
 	var logs []listedLog
 	deadline := time.Now().Add(60 * time.Second)
@@ -110,9 +99,6 @@ func TestIngestTakesLogsWhileClickHouseStarts(t *testing.T) {
 	}
 }
 
-// startConfig is the config of an EventStore on free ports, with its stores
-// in a new directory, its SQLite at sqlitePath and its ClickHouse at
-// clickHouse.
 func startConfig(t *testing.T, sqlitePath string, clickHouse config.ClickHouse) *config.Config {
 	t.Helper()
 	dir := t.TempDir()
@@ -130,7 +116,6 @@ func startConfig(t *testing.T, sqlitePath string, clickHouse config.ClickHouse) 
 	return cfg
 }
 
-// runEventStore runs EventStore's start with cfg until the test ends.
 func runEventStore(t *testing.T, cfg *config.Config) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -145,8 +130,6 @@ func runEventStore(t *testing.T, cfg *config.Config) {
 	})
 }
 
-// waitForIngest posts one Log to Project 123 as soon as the ingest port
-// takes connections.
 func waitForIngest(t *testing.T, ingestURL, log string) (int, string) {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
@@ -192,7 +175,6 @@ func get(t *testing.T, url string) (int, string) {
 	return resp.StatusCode, string(answer)
 }
 
-// freeAddress is a loopback address that nothing listens on now.
 func freeAddress(t *testing.T) string {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -208,8 +190,6 @@ func port(address string) string {
 	return p
 }
 
-// proxy listens on address and sends each connection on to upstream, until
-// the test ends. A connection ends when either side closes it.
 func proxy(t *testing.T, address, upstream string) {
 	t.Helper()
 	ln, err := net.Listen("tcp", address)

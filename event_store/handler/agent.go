@@ -17,32 +17,18 @@ import (
 	"github.com/solidtrace/event_store/storage"
 )
 
-// AgentAPIPath is where the agent ingest API is on the ingest listener. A
-// breaking change to it needs a new version path.
 const AgentAPIPath = "/api/agent/v1"
 
-// VersionHeader carries the server's version on each answer of the agent
-// ingest API. The solidtrace CLI prints one warning line when it differs
-// from its own.
 const VersionHeader = "SolidTrace-Version"
 
-// SupportedMinorVersions is how many minor versions before its own the
-// server accepts a solidtrace client of: after an upgrade, laptops keep an
-// older CLI until their install command or managed settings change.
 const SupportedMinorVersions = 3
 
-// ScopeSessionsWrite lets a token upload Agent sessions to its
-// Organization's Agent Project and read its captured repositories.
 const ScopeSessionsWrite = "sessions:write"
 
-// AgentTokens checks a token that a client sent (auth.Tokens).
 type AgentTokens interface {
 	Check(secret string, now time.Time) (auth.Token, bool, error)
 }
 
-// AgentSettings is what the agent ingest API reads of Console's settings
-// (storage.ConsoleSettings): an Organization's captured repositories and
-// its Agent Project, the extra Redaction patterns, and the Console URL.
 type AgentSettings interface {
 	CapturedRepositories(organizationID int64) ([]string, error)
 	TaskListRepositories(organizationID int64) ([]string, error)
@@ -51,34 +37,20 @@ type AgentSettings interface {
 	ConsoleURL() (string, error)
 }
 
-// AgentConfig is what the agent ingest API is built on.
 type AgentConfig struct {
-	Tokens   AgentTokens
-	Settings AgentSettings
-	// Files stores the units of Agent sessions' files, and NotifyFiles
-	// tells Agent file processing that a Project has new ones.
+	Tokens      AgentTokens
+	Settings    AgentSettings
 	Files       AgentFiles
 	NotifyFiles func(projectID uint32)
-	// Downloads reads the stored bytes of Agent sessions from ClickHouse.
-	Downloads AgentDownloads
-	// RunEvents stores the Dispatcher's run events as Logs.
-	RunEvents RunEventsIngest
-	// Totals reads the totals of Agent sessions for the totals call.
-	Totals   AgentTotals
-	Evidence EvidenceFiles
-	// ConsoleURL is Console's URL when the Console URL instance setting is
-	// not set, as CONSOLE_URL gives it. The handler cleans it as Console's
-	// PublicUrls.clean does: no spaces around it, no slash at its end.
-	ConsoleURL string
-	Clock      clock.Clock
-	// Version is the server's version, as SOLIDTRACE_VERSION gives it
-	// (v0.19.0). A version that is not a release, such as dev, accepts a
-	// client of each version.
-	Version string
+	Downloads   AgentDownloads
+	RunEvents   RunEventsIngest
+	Totals      AgentTotals
+	Evidence    EvidenceFiles
+	ConsoleURL  string
+	Clock       clock.Clock
+	Version     string
 }
 
-// AgentHandler serves the agent ingest API: the calls of the solidtrace CLI
-// and of the wrapper, behind the tokens that Console makes.
 type AgentHandler struct {
 	tokens      AgentTokens
 	settings    AgentSettings
@@ -92,14 +64,10 @@ type AgentHandler struct {
 	clock       clock.Clock
 	version     string
 	minimum     *clientVersion
-	// redaction gives the Redaction patterns that each unit goes through
-	// before it is stored.
-	redaction *redaction.Follower
-	// reading has the people whose download reads now.
-	reading downloadLimit
+	redaction   *redaction.Follower
+	reading     downloadLimit
 }
 
-// NewAgentHandler returns the agent ingest API of cfg.
 func NewAgentHandler(cfg AgentConfig) *AgentHandler {
 	return &AgentHandler{
 		tokens:      cfg.Tokens,
@@ -119,7 +87,6 @@ func NewAgentHandler(cfg AgentConfig) *AgentHandler {
 	}
 }
 
-// RegisterAgentRoutes mounts the agent ingest API on the ingest app.
 func RegisterAgentRoutes(app *fiber.App, h *AgentHandler) {
 	api := app.Group(AgentAPIPath, h.sendVersion, h.refuseOldClients)
 	api.Get("/captured-repositories", h.requireScope(ScopeSessionsWrite), h.CapturedRepositories)
@@ -136,9 +103,6 @@ func (h *AgentHandler) sendVersion(c *fiber.Ctx) error {
 	return c.Next()
 }
 
-// refuseOldClients answers 426 to a solidtrace client older than the
-// supported minor versions, before it checks the token: signing in again
-// does not help such a client.
 func (h *AgentHandler) refuseOldClients(c *fiber.Ctx) error {
 	if h.minimum == nil {
 		return c.Next()
@@ -156,10 +120,6 @@ func (h *AgentHandler) refuseOldClients(c *fiber.Ctx) error {
 
 const agentTokenKey = "agent_token"
 
-// requireScope checks the Bearer token and that it has one of scopes. It
-// answers 401 with no live token and 403 without such a scope (it asks
-// for the first), or when the token's Organization requires Two-factor
-// and its user has none.
 func (h *AgentHandler) requireScope(scopes ...string) fiber.Handler {
 	return func(c *fiber.Ctx) error {
 		secret := bearerToken(c)
@@ -199,15 +159,10 @@ func (h *AgentHandler) requireScope(scopes ...string) fiber.Handler {
 	}
 }
 
-// agentToken is the token that requireScope accepted.
 func agentToken(c *fiber.Ctx) auth.Token {
 	return c.Locals(agentTokenKey).(auth.Token)
 }
 
-// CapturedRepositories answers the token's Organization and the captured
-// repositories of its Agent Project: an empty list with Agent sessions off.
-// The solidtrace CLI uploads only Agent sessions in a repository that
-// matches an entry.
 func (h *AgentHandler) CapturedRepositories(c *fiber.Ctx) error {
 	token := agentToken(c)
 	entries, err := h.settings.CapturedRepositories(token.Organization.ID)
@@ -215,9 +170,6 @@ func (h *AgentHandler) CapturedRepositories(c *fiber.Ctx) error {
 		logger.L.Error("Failed to read the captured repositories", "organization_id", token.Organization.ID, "error", err)
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "The captured repositories could not be read. Try again later."})
 	}
-	// An older Console has no task lists: the agents are then not told,
-	// and the capture still works. Another failure is not an empty list,
-	// because the CLI keeps the answer.
 	taskLists, err := h.settings.TaskListRepositories(token.Organization.ID)
 	if errors.Is(err, storage.ErrNoTaskLists) {
 		taskLists = []string{}
@@ -235,7 +187,6 @@ func (h *AgentHandler) CapturedRepositories(c *fiber.Ctx) error {
 	})
 }
 
-// clientVersion is a release version, major.minor.patch.
 type clientVersion struct {
 	major, minor, patch int
 }
@@ -272,13 +223,6 @@ func (v clientVersion) less(other clientVersion) bool {
 	return v.patch < other.patch
 }
 
-// minimumClientVersion is the oldest solidtrace a server of version
-// accepts: SupportedMinorVersions minors before its own. A new major
-// version on the same API path is not a breaking change (that needs a new
-// path, such as /api/agent/v2). So while the server has fewer than
-// SupportedMinorVersions minors in its major version, it also accepts all
-// of the earlier major version, because it does not know that major's
-// last minor. Nil for a server version that is not a release.
 func minimumClientVersion(version string) *clientVersion {
 	server := parseVersion(version)
 	if server == nil {
@@ -290,9 +234,6 @@ func minimumClientVersion(version string) *clientVersion {
 	return &clientVersion{major: server.major, minor: max(server.minor-SupportedMinorVersions, 0)}
 }
 
-// solidtraceClientVersion is the version in a User-Agent that starts with
-// solidtrace/<version>, as the solidtrace CLI sends it. Nil for another
-// client, or for a version that is not a release, such as dev.
 func solidtraceClientVersion(userAgent string) *clientVersion {
 	product, _, _ := strings.Cut(strings.TrimSpace(userAgent), " ")
 	name, version, ok := strings.Cut(product, "/")

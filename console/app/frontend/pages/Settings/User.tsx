@@ -14,25 +14,16 @@ import { toast } from 'sonner'
 
 interface SettingsUserProps {
   user: User
-  // The Authenticator app once set up, or null.
   authenticator_app: { set_up_at: string } | null
-  // How many Recovery codes are unused, or null without Two-factor.
   recovery_codes_left: number | null
-  // Where Passkeys are offered and whether here, and the user's Passkeys,
-  // those for another host too.
   passkey_offer: PasskeyOfferHere
   passkeys: PasskeyRow[]
-  // The live Grants that have had a token, newest first.
   signed_in_clients: SignedInClientRow[]
-  // The Organization the set-up page sent the user from (?org=), which
-  // adding a first Passkey returns to.
   return_organization: { name: string; slug: string } | null
 }
 
 export default function SettingsUser({ user, authenticator_app, recovery_codes_left, passkey_offer, passkeys, signed_in_clients, return_organization }: SettingsUserProps) {
   const { url } = usePage()
-  // How the user can prove it's them: a code, a Recovery code (always), or
-  // one of their Passkeys for this host, on a page opened there.
   const proof: SecondStepProof = {
     authenticatorApp: !!authenticator_app,
     passkey: passkey_offer.here && passkeysSupported() && passkeys.some((passkey) => !passkey.other_host),
@@ -48,7 +39,6 @@ export default function SettingsUser({ user, authenticator_app, recovery_codes_l
 
   const submit: React.FormEventHandler = (e) => {
     e.preventDefault()
-    // Saved where the page was served: User settings live with and without an Organization.
     put(url, {
       onError: () => toast.error('Failed to update profile')
     })
@@ -112,9 +102,6 @@ export default function SettingsUser({ user, authenticator_app, recovery_codes_l
   )
 }
 
-// Two-factor: set up an Authenticator app on its own page, or remove it with
-// a code, a Passkey or a Recovery code (AuthenticatorAppsController). Passkeys
-// count as Two-factor too, and have their own card.
 function TwoFactorCard({ authenticatorApp, hasPasskeys, proof }: {
   authenticatorApp: SettingsUserProps['authenticator_app']
   hasPasskeys: boolean
@@ -180,9 +167,6 @@ function TwoFactorCard({ authenticatorApp, hasPasskeys, proof }: {
   )
 }
 
-// Recovery codes: how many are left, and a new set, which replaces the old,
-// for a code, a Passkey or a Recovery code (RecoveryCodesController). The new set is
-// shown once on its own page.
 function RecoveryCodesCard({ left, proof }: { left: number, proof: SecondStepProof }) {
   const { data, setData, post, processing } = useForm(emptySecondStepAnswer)
 

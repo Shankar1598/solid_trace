@@ -11,20 +11,11 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// A submodule with changes saves to the same ref name in its own
-// repository.
-
-// submoduleExecution is an Execution after its setup, on a clone of a
-// remote whose main has the submodule vendor/lib (../lib.git, on the
-// forge's git URL). It gives the Execution, the remote and lib's remote.
 func submoduleExecution(t *testing.T) (e *execution, remote, lib string) {
 	t.Helper()
 	return nestedSubmoduleExecution(t, 0)
 }
 
-// nestedSubmoduleExecution is submoduleExecution where lib has a
-// submodule vendor/lib of its own, and so on for the given number of
-// levels: each commit of lib has the one before it as its submodule.
 func nestedSubmoduleExecution(t *testing.T, levels int) (e *execution, remote, lib string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -56,7 +47,6 @@ func nestedSubmoduleExecution(t *testing.T, levels int) (e *execution, remote, l
 		CloneURL: "file://" + remote, Branch: dispatcherapi.RunBranch(saveRunID), BaseBranch: "main"}
 	var log bytes.Buffer
 	e = setupExecution(t, cfg, &log, task)
-	// git clones a submodule over file:// only when it is permitted.
 	e.clock, e.environ = realClock{}, append(os.Environ(), "GIT_CONFIG_COUNT=1",
 		"GIT_CONFIG_KEY_0=protocol.file.allow", "GIT_CONFIG_VALUE_0=always")
 	e.saver = newWIPSaver(e)
@@ -66,7 +56,6 @@ func nestedSubmoduleExecution(t *testing.T, levels int) (e *execution, remote, l
 	if _, err := os.Stat(filepath.Join(e.checkout, "vendor", "lib", "lib.txt")); err != nil {
 		t.Fatalf("the setup did not check out the submodule: %v\n%s", err, log.String())
 	}
-	// The forge's git URL: the setup takes only HTTPS, the save any URL.
 	e.task.GitURL = "file://" + dir
 	return e, remote, lib
 }
@@ -120,7 +109,6 @@ func TestAnUnchangedSubmoduleIsNotPushed(t *testing.T) {
 	}
 }
 
-// The save goes down three submodules: a fourth is listed as not saved.
 func TestASubmoduleDeeperThanThreeLevelsIsListedAsNotSaved(t *testing.T) {
 	e, _, _ := nestedSubmoduleExecution(t, 4)
 	deep := filepath.Join(e.checkout, "vendor", "lib", "vendor", "lib", "vendor", "lib", "vendor", "lib")
@@ -139,8 +127,6 @@ func TestASubmoduleDeeperThanThreeLevelsIsListedAsNotSaved(t *testing.T) {
 	}
 }
 
-// A submodule that the save cannot push, or whose URL is not on the
-// forge, is listed as not saved. The checkout is saved all the same.
 func TestASubmoduleThatCannotBePushedIsListedAsNotSaved(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -187,9 +173,6 @@ func TestASubmoduleThatCannotBePushedIsListedAsNotSaved(t *testing.T) {
 	}
 }
 
-// A submodule that is not on the forge, such as a public dependency, is
-// not a part of the save while it has no change: the save does not name
-// it, and it does not make a checkpoint push.
 func TestAnUnchangedSubmoduleThatIsNotOnTheForgeIsNotNamed(t *testing.T) {
 	e, remote, lib := submoduleExecution(t)
 	e.task.GitURL = "https://git.example.test/git"
@@ -224,11 +207,8 @@ func TestAnUnchangedSubmoduleThatIsNotOnTheForgeIsNotNamed(t *testing.T) {
 	}
 }
 
-// A submodule push that fails is tried again at the next checkpoint, also
-// when nothing changed after it.
 func TestTheNextCheckpointPushesASubmoduleWhosePushFailed(t *testing.T) {
 	e, _, lib := submoduleExecution(t)
-	// The remote refuses one push.
 	writeFiles(t, lib, map[string]string{"hooks/pre-receive": "#!/bin/sh\nrm -f -- \"$0\"\necho refused >&2\nexit 1\n"})
 	if err := os.Chmod(filepath.Join(lib, "hooks", "pre-receive"), 0o755); err != nil {
 		t.Fatal(err)
@@ -260,16 +240,13 @@ func TestTheNextCheckpointPushesASubmoduleWhosePushFailed(t *testing.T) {
 	}
 }
 
-// A submodule's URL is the forge's, as the run user's git configuration
-// rewrites it; a URL that is not on the forge gets no push.
 func TestASubmodulesURLMustBeOnTheForge(t *testing.T) {
 	e := &execution{task: dispatcherapi.Task{Repository: "bitbucket.org/example/shop",
 		GitURL: "https://git.example.test/git/"}}
 	parent := "https://git.example.test/git/example/shop.git"
 	for raw, want := range map[string]string{
-		"git@bitbucket.org:example/lib.git":       "https://git.example.test/git/example/lib.git",
-		"ssh://git@bitbucket.org/example/lib.git": "https://git.example.test/git/example/lib.git",
-		// Bitbucket's SSH-only host has the same repositories.
+		"git@bitbucket.org:example/lib.git":           "https://git.example.test/git/example/lib.git",
+		"ssh://git@bitbucket.org/example/lib.git":     "https://git.example.test/git/example/lib.git",
 		"git@ssh.bitbucket.org:example/lib.git":       "https://git.example.test/git/example/lib.git",
 		"ssh://git@ssh.bitbucket.org/example/lib.git": "https://git.example.test/git/example/lib.git",
 		"../lib.git":   "https://git.example.test/git/example/lib.git",

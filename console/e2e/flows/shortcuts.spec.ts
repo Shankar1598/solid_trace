@@ -3,11 +3,6 @@ import { ORG } from '../support/data'
 import { editorText, last24h, openLogs, runBy, settled, streamRows } from '../support/logs'
 import { watchErrors } from '../support/screens'
 
-// Keyboard shortcuts: ? lists them all, / focuses the Query (in the Builder,
-// opens the Where step), Cmd/Ctrl+Enter runs, Esc closes the top panel, and
-// j and k step through Logs in the inspector. Typing in a box, single keys
-// type rather than act.
-
 const sheet = (page: Page) => page.getByRole('dialog', { name: 'Keyboard shortcuts' })
 const inspector = (page: Page) => page.getByRole('complementary', { name: 'Log inspector' })
 
@@ -24,7 +19,6 @@ test('? shows a sheet of every shortcut, and Esc closes it', async ({ page }) =>
   await page.keyboard.press('Escape')
   await expect(sheet(page)).toBeHidden()
 
-  // From the palette too.
   await page.keyboard.press('Control+k')
   await page.getByLabel('Search the palette').fill('shortcuts')
   await page.getByLabel('Search the palette').press('Enter')
@@ -42,7 +36,6 @@ test('/ focuses the Query, and typing in it types rather than acts', async ({ pa
 
   await page.keyboard.press('/')
   await expect(box).toBeFocused()
-  // The / that focused it isn't typed; these are, ? and j included.
   await page.keyboard.type(' ?j')
   await expect.poll(() => editorText(box)).toBe(`${before} ?j`)
   await expect(sheet(page)).toBeHidden()

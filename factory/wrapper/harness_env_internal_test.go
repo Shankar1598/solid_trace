@@ -8,8 +8,6 @@ import (
 	"github.com/solidtrace/cli/agentsocket"
 )
 
-// The harness gets none of the wrapper's or the Runner's names, no Claude
-// credential, and only the agent's socket that the wrapper names.
 func TestTheHarnessEnvironmentHasNoWrapperRunnerOrCredentialName(t *testing.T) {
 	environ := []string{"PATH=/usr/bin", "HOME=/root", "WRAPPER_DIR=/alloc", "WRAPPER_IDENTITY=/id", "NOMAD_TOKEN=t",
 		EnvAccountToken + "=account", "ANTHROPIC_API_KEY=k", "ANTHROPIC_AUTH_TOKEN=a", agentsocket.Env + "=/old.sock"}

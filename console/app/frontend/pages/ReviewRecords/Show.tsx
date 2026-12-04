@@ -49,13 +49,6 @@ const OUTCOME_BADGES: Record<string, 'ok' | 'warn' | 'error' | 'neutral' | 'info
   fixed: 'ok', open: 'error', deferred: 'warn', disputed: 'info', ignored_by_person: 'neutral', ignored_trivial: 'neutral',
 }
 
-/**
- * One Review record: the PR body, the story of the PR, its review runs,
- * each finding with the decisions on it in order, the confirmations, and
- * the other rounds of the PR. Every text is an agent's or a PR commenter's,
- * so the page shows it as text, never as HTML. The PR body is the agent's
- * own Markdown, and shows as a Text block does (ADR 0024).
- */
 export default function ReviewRecordShow({ review_record: view }: { review_record: ReviewRecordProps }) {
   const row = view.review_record
   const record = view.record
@@ -137,7 +130,6 @@ function Header({ row, prState }: { row: ReviewRecordRow; prState: PrState | nul
   )
 }
 
-/** The PR's commits that no review saw, under its state: each with its short hash, its time and its subject. */
 function AfterReviewFact({ afterReview }: { afterReview: AfterReview | null }) {
   const line = afterReviewLine(afterReview)
   if (!afterReview || !line) return null
@@ -159,10 +151,6 @@ function AfterReviewFact({ afterReview }: { afterReview: AfterReview | null }) {
   )
 }
 
-/**
- * The PR body as Markdown. A plain click on a link to an Evidence file of
- * the record opens its popup.
- */
 function PRBody({ body, files, onOpenEvidence }: { body?: unknown; files: EvidenceFile[]; onOpenEvidence: (id: string) => void }) {
   const slug = usePage<SharedProps>().props.current_org?.slug ?? ''
   const linkClick = useCallback((href: string | undefined, e: MouseEvent<HTMLAnchorElement>) => {
@@ -238,10 +226,6 @@ function Reviews({ record }: { record: ReviewRecord }) {
   )
 }
 
-/**
- * The cells of a run after its number. A run with no data (an earlier
- * record made it from a findings block that could not be read) is one line.
- */
 function RunCells({ review }: { review: RecordReview }) {
   if (runHasNoData(review)) {
     return <TableCell colSpan={4} className="text-xs whitespace-normal text-muted-foreground" data-cell="no-data">No data: the findings block of this run could not be read.</TableCell>

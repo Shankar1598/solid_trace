@@ -3,11 +3,6 @@ import { statText, valueText } from '@/lib/charts/axis'
 import { bytesText } from '@/lib/overview'
 import { checkedText, usdText, type OtherToolEstimate, type OverviewOtherTools as OtherTools } from '@/lib/overviewOtherTools'
 
-/**
- * What the range's volume would cost a month at other tools' list prices,
- * one quiet line each with its plan and pricing page, then the egress to
- * send it there. The volume they price is named above them.
- */
 export function OverviewOtherTools({ otherTools }: { otherTools: OtherTools }) {
   const { volume } = otherTools
   return (

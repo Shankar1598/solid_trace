@@ -1,10 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # Changes the install's settings that apply at once (InstanceSetting::EDITABLE),
-  # as Settings → Instance does. For instance admins. Sign-up and the settings read at start can't
-  # change here. A Console URL on another host that strands Passkeys needs
-  # confirm_passkeys_stop_working, so an agent can't break them by accident.
   class UpdateInstanceSettings < Base
     include InstanceSettingsTool
 

@@ -13,7 +13,6 @@ class UserSettingsControllerTest < ActionDispatch::IntegrationTest
     sign_in_as(@user)
   end
 
-  # The page's form sends its fields nested under user, as a JSON body.
   test "the profile form saves the name from User settings" do
     put user_settings_url, params: { user: { name: "Ada Lovelace", email: @user.email } }, as: :json, headers: inertia
 

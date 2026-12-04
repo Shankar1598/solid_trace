@@ -21,8 +21,6 @@ const (
 		`{"type":"assistant","gitBranch":"main","message":"OK"}` + "\n"
 )
 
-// checkout is a git checkout of acme's shop, and the current folder of the
-// command.
 func (w *world) checkout() string {
 	w.t.Helper()
 	repo := w.gitRepo("origin=git@bitbucket.org:acme/shop.git")
@@ -34,8 +32,6 @@ func (w *world) checkout() string {
 	return repo
 }
 
-// inSolidTrace stores an Agent session of acme's shop in the fake, with
-// files (path: bytes).
 func (w *world) inSolidTrace(id string, s fake.Session, files map[string]string) {
 	w.t.Helper()
 	s.Harness, s.Organization = "claude-code", "acme"
@@ -54,7 +50,6 @@ func (w *world) inSolidTrace(id string, s fake.Session, files map[string]string)
 	})
 }
 
-// resume runs solidtrace resume with TMPDIR in w.tmp.
 func (w *world) resume(args ...string) int {
 	w.t.Helper()
 	if w.tmp == "" {
@@ -64,8 +59,6 @@ func (w *world) resume(args ...string) int {
 	return w.run(append([]string{"resume"}, args...)...)
 }
 
-// onThisMachine puts a transcript into the project folder of folder, as
-// Claude Code writes it: its first line has the cwd.
 func (w *world) onThisMachine(id, folder, cwd string) {
 	w.t.Helper()
 	project := w.projectFolder(folder)
@@ -78,7 +71,6 @@ func (w *world) onThisMachine(id, folder, cwd string) {
 	}
 }
 
-// entries are the names in folder, none when it is not there.
 func entries(t *testing.T, folder string) []string {
 	t.Helper()
 	list, err := os.ReadDir(folder)
@@ -92,7 +84,6 @@ func entries(t *testing.T, folder string) []string {
 	return names
 }
 
-// projectFolder is Claude Code's project folder of the folder.
 func (w *world) projectFolder(folder string) string {
 	return filepath.Join(w.projectsDir(), capture.ClaudeProjectFolder(folder))
 }
@@ -162,9 +153,6 @@ func TestResumeRefusesAPartialOrCutTranscript(t *testing.T) {
 	}
 }
 
-// The transcript is the first file of the archive ('.' sorts before '/'),
-// and resume reads no more of the download after it: a stream that fails
-// after the transcript does not stop the resume.
 func TestResumeStopsReadingTheDownloadAtTheTranscript(t *testing.T) {
 	w := newWorld(t, acme)
 	w.signIn()
@@ -246,9 +234,6 @@ func TestResumeRefusesWithWhatToDo(t *testing.T) {
 	}
 }
 
-// Another member uploads the folder of the Agent session, so it can hold
-// terminal escapes. resume refuses it before it prints it, also with
-// --print, and its message has no escape.
 func TestResumeRefusesAFolderWithATerminalEscape(t *testing.T) {
 	for _, args := range [][]string{{resumeID}, {"--print", resumeID}} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
@@ -556,8 +541,6 @@ func TestResumePrintsNothingAboutABranchThatIsNotAValidBranchName(t *testing.T) 
 	}
 }
 
-// signedInWithScope changes the Scope of the stored sign-in, as a sign-in
-// of an older solidtrace has.
 func (w *world) signedInWithScope(scope string) {
 	w.t.Helper()
 	var c map[string]any
@@ -571,13 +554,8 @@ func (w *world) signedInWithScope(scope string) {
 	}
 }
 
-// newIDShape is a random UUID (version 4) in lower case.
 var newIDShape = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 
-// forkOf checks that start is a fork of resumeID in folder: claude
-// --resume with the downloaded transcript in a folder of its own in
-// TMPDIR, --fork-session, --session-id with a new id, then after. It gives
-// the transcript's path and the new id.
 func (w *world) forkOf(start []string, folder string, after ...string) (string, string) {
 	w.t.Helper()
 	if len(start) != 6+len(after) || start[0] != folder || start[1] != "--resume" || start[3] != "--fork-session" ||
@@ -607,8 +585,6 @@ func TestResumeContinuesAnAgentSessionOfThisMachineInItsStartFolderAndAsksTheSer
 		t.Fatal(err)
 	}
 	w.onThisMachine(resumeID, start, start)
-	// It starts in the folder of the Agent session from any folder, and
-	// with no sign-in.
 	w.cwd = t.TempDir()
 
 	if code := w.resume(resumeID, "--", "-p", "Say the word"); code != 0 {
@@ -709,7 +685,6 @@ func TestResumeStartsTheForkWhenItCannotKeepItsFolderForCapture(t *testing.T) {
 	w.signIn()
 	repo := w.checkout()
 	w.inSolidTrace(resumeID, fake.Session{}, map[string]string{resumeID + ".jsonl": resumeTranscript})
-	// A file where capture keeps its records.
 	if err := os.WriteFile(filepath.Join(w.dir, "capture"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -761,8 +736,6 @@ func TestASecondResumeOfAForkOnThisMachineContinuesItInTheTargetFolder(t *testin
 		t.Fatalf("exit %d\nstderr: %s", code, w.stderr)
 	}
 	_, fork := w.forkOf(w.started[0], repo)
-	// Claude Code writes the fork into the project folder of the target
-	// folder. Its history has the cwd of the first machine.
 	w.onThisMachine(fork, repo, "/home/someone-else/checkouts/shop")
 
 	if code := w.resume(fork); code != 0 {
@@ -788,8 +761,6 @@ func TestAForkWhoseHistoryHasTheCwdOfAnotherCheckoutOnThisMachineContinuesInTheT
 		t.Fatalf("exit %d\nstderr: %s", code, w.stderr)
 	}
 	_, fork := w.forkOf(w.started[0], repo)
-	// Claude Code writes the fork into the project folder of the target
-	// folder, and its first hook runs capture.
 	w.onThisMachine(fork, repo, first)
 	w.stderr = &syncBuffer{}
 	(&agentSession{w: w, id: fork, cwd: repo, dir: w.projectFolder(repo)}).hook("SessionStart")
@@ -838,7 +809,6 @@ func TestCaptureSendsTheFirstAgentSessionAsTheParentOfEachUploadOfAFork(t *testi
 	w.stderr = &syncBuffer{}
 	before := len(w.agent.AllRequests())
 
-	// The second capture comes after the first one kept its own record.
 	session.hook("SessionStart")
 	session.hook("Stop")
 

@@ -12,9 +12,6 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// An intervention names its own actor in actor.*, but each event's
-// snapshot keeps the person who started the Run in run.started_by.*, so
-// the Runs list (the last event of each Run) shows who started it.
 func TestAnEventWithAnotherActorKeepsWhoStartedTheRunInItsSnapshot(t *testing.T) {
 	s := testStore(t, filepath.Join(t.TempDir(), "d.sqlite3"))
 	at := time.Date(2026, 11, 14, 9, 0, 0, 0, time.UTC)
@@ -59,9 +56,6 @@ func TestAnEventWithAnotherActorKeepsWhoStartedTheRunInItsSnapshot(t *testing.T)
 	}
 }
 
-// A Run's title is the first line of its prompt, at most maxTitle runes:
-// a longer line is cut to maxTitle-1 runes and an ellipsis, at a rune
-// boundary.
 func TestTheTitleIsTheFirstLineOfThePromptAtMostMaxTitleRunes(t *testing.T) {
 	exact := strings.Repeat("a", maxTitle)
 	cases := []struct{ name, prompt, want string }{
@@ -82,14 +76,11 @@ func TestTheTitleIsTheFirstLineOfThePromptAtMostMaxTitleRunes(t *testing.T) {
 	}
 }
 
-// The outbox sends its Logs in batches of at most maxBatchBytes (or one
-// Log that is larger alone), so EventStore's request limit never refuses
-// a batch, and sent removes exactly the Logs of the batch.
 func TestTheOutboxSendsBatchesOfAtMostMaxBatchBytesAndRemovesTheSentLogs(t *testing.T) {
 	s := testStore(t, filepath.Join(t.TempDir(), "d.sqlite3"))
 	at := time.Date(2026, 11, 14, 9, 0, 0, 0, time.UTC)
 	const logs = 40
-	big := strings.Repeat("x", 100<<10) // 40 Logs of 100 KiB: about 4 MiB in all.
+	big := strings.Repeat("x", 100<<10)
 	for i := 0; i < logs; i++ {
 		if err := s.addWarning(at, fmt.Sprintf("warning %d", i), map[string]any{"body": big}); err != nil {
 			t.Fatal(err)

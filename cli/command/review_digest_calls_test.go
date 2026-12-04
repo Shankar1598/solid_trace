@@ -23,7 +23,6 @@ func bash(id, command string) map[string]any {
 	return withID(toolUse("Bash", map[string]any{"command": command}), id)
 }
 
-// step is one event of a digest: its uuid, its kind and its writer.
 type step struct{ uuid, kind, writer string }
 
 func steps(d digest) []step {
@@ -86,7 +85,6 @@ func TestReviewDigestTakesTheBlocksThatTheReviewCommandsPrinted(t *testing.T) {
 	}
 }
 
-// subagentLine makes a line of a subagent's transcript.
 func subagentLine(l map[string]any, agentID, at string) map[string]any {
 	l = in(l, "s-1", at)
 	l["isSidechain"] = true
@@ -141,8 +139,6 @@ func TestReviewDigestOfASessionTakesTheBlocksOfItsSubagents(t *testing.T) {
 		t.Fatalf("exit %d\n%s", code, stderr)
 	}
 	d := decodeDigest(t, stdout)
-	// m-wait is from before the first review, and m-report's block is a copy
-	// of a1's block.
 	want := []step{
 		{"m-task", "task", ""},
 		{"m-part", "delegate", ""},
@@ -160,15 +156,12 @@ func TestReviewDigestOfASessionTakesTheBlocksOfItsSubagents(t *testing.T) {
 		}
 	}
 
-	// --file reads only the main transcript.
 	code, stdout, _ = runDigest(t, command.Env{}, "--file", filepath.Join(folder, "s-1.jsonl"))
 	if got := steps(decodeDigest(t, stdout)); code != 0 || len(got) != 5 || got[3] != (step{"m-report", "findings", ""}) {
 		t.Fatalf("--file: %v", got)
 	}
 }
 
-// persisted is the tool result of an output that is too long for Claude
-// Code: only its start is in the transcript.
 func persisted(start string) string {
 	return "<persisted-output>\nOutput too large (31.2KB). Full output saved to: /home/x/tool-results/b1.txt\n\nPreview (first 2KB):\n" +
 		start + "\n...\n</persisted-output>"
@@ -205,8 +198,6 @@ func TestReviewDigestTakesTheBlockOfAReviewBlockCallFromItsStdin(t *testing.T) {
 			t.Errorf("event %d: %v", i, d.Events[i])
 		}
 	}
-	// With no stdin, the block is in the output, and a cut or missing block
-	// is an error that the record and the check report.
 	for i, want := range map[int]string{
 		3: "the solidtrace-findings block has no closing ```",
 		4: "the output of the solidtrace review command has no solidtrace-findings block",
@@ -257,8 +248,6 @@ func TestReviewDigestTakesTheBlocksThatACallPrintedThenTheRestOfItsStdin(t *test
 	typed := `{"version":2,"run":1,"base":"$B","head":"$(git rev-parse HEAD)"}`
 	checked := `{"version":2,"run":1,"base":"` + base + `","head":"` + head + `"}`
 	second := `{"version":2,"run":2,"findings":[{"id":"F2"}]}`
-	// The shell expands the values of an unquoted heredoc, so the block that
-	// the CLI checked and printed is not the text of the call.
 	unquoted := "B=$(git merge-base main HEAD); echo $B; solidtrace review block <<EOF\n" + typed + "\nEOF"
 	calls := []struct {
 		uuid, command, output string
@@ -267,10 +256,8 @@ func TestReviewDigestTakesTheBlocksThatACallPrintedThenTheRestOfItsStdin(t *test
 	}{
 		{"dollar", unquoted, base + "\n" + fenced(checked), false, []string{checked}},
 		{"quoted", "solidtrace review block <<'EOF'\n" + callRunBlock + "\nEOF", fenced(callRunBlock), false, []string{callRunBlock}},
-		// Claude Code cut the output in the second block.
 		{"cut", "solidtrace review block <<'EOF'\n" + callRunBlock + "\nEOF\nsolidtrace review block <<'EOF'\n" + second + "\nEOF",
 			persisted(fenced(callRunBlock) + "```solidtrace-findings\n{\"ver"), false, []string{callRunBlock, second}},
-		// review fixed failed after review block printed its block.
 		{"fixed-failed", unquoted + "\ngit commit -q -m x && solidtrace review fixed",
 			"Exit code 1\n" + base + "\n" + fenced(checked) + "solidtrace review fixed: the commit " + head + " has no Review-Findings trailer", true, []string{checked}},
 		{"refused", unquoted, "Exit code 1\n" + base + "\nsolidtrace review block: base: \"$B\" is not a commit of this repository", true, nil},
@@ -328,7 +315,6 @@ func TestReviewDigestStartsTheReviewAtTheEarliestFirstBlockOfASubagent(t *testin
 		in(assistantLine("m-between", text("Part 2 is in review.")), "s-1", "2026-11-03T08:04:00Z"),
 		in(assistantLine("m-review", toolUse("Skill", map[string]any{"skill": "code-review"})), "s-1", "2026-11-03T08:06:00Z"),
 	)
-	// The files are read in name order: a1's first block is the later one.
 	writeLines(t, filepath.Join(folder, "s-1", "subagents", "agent-a1.jsonl"),
 		subagentLine(assistantLine("x-call", bash("t-x", "solidtrace review block <<'EOF'\n"+callRunBlock+"\nEOF")), "a1", "2026-11-03T08:05:00Z"),
 		subagentLine(userLine("x-out", []map[string]any{toolResult("t-x", fenced(callRunBlock), false)}), "a1", "2026-11-03T08:05:00Z"),
@@ -355,16 +341,12 @@ func TestReviewDigestStartsTheReviewAtTheEarliestFirstBlockOfASubagent(t *testin
 	}
 }
 
-// skillLoaded is the line that Claude Code adds when the skill in folder
-// loads.
 func skillLoaded(uuid, folder, at string) map[string]any {
 	l := in(userLine(uuid, []map[string]any{text("Base directory for this skill: " + folder + "\n\n# A skill")}), "s-1", at)
 	l["isMeta"] = true
 	return l
 }
 
-// blockCall is the lines of a solidtrace review block call in the main
-// transcript of s-1, with its result at uuid.
 func blockCall(uuid, at string) []map[string]any {
 	return []map[string]any{
 		in(assistantLine("a-"+uuid, bash("t-"+uuid, "solidtrace review block <<'EOF'\n"+callRunBlock+"\nEOF")), "s-1", at),
@@ -383,9 +365,6 @@ func TestReviewDigestGivesEachBlockThePluginVersionOfTheLatestSkillLoadOfItsTran
 	lines = append(lines, skillLoaded("m-dir", "/work/cli/plugin/skills/code-review", "2026-11-03T08:04:00Z"))
 	lines = append(lines, blockCall("m-plugin-dir", "2026-11-03T08:05:00Z")...)
 	writeLines(t, filepath.Join(folder, "s-1.jsonl"), lines...)
-	// A subagent reads the files of the skill, with Read or cat: its plugin
-	// is the version of their folder. A Read in the repository's plugin
-	// folder is not a run.
 	read := func(uuid, path, at string) map[string]any {
 		return subagentLine(assistantLine(uuid, toolUse("Read", map[string]any{"file_path": path})), "a1", at)
 	}
@@ -423,8 +402,6 @@ func TestReviewDigestGivesThePluginOfTheLatestSkillLoadOfItsSessions(t *testing.
 	installed := "/home/x/.claude/plugins/cache/solidtrace/solidtrace/%s/skills/open-pr"
 	writeLines(t, filepath.Join(folder, "s-1.jsonl"), load("s-1", fmt.Sprintf(installed, "0.24.3"), "2026-11-03T08:03:00Z"))
 	writeLines(t, filepath.Join(folder, "s-2.jsonl"), load("s-2", fmt.Sprintf(installed, "0.25.0"), "2026-11-03T08:02:00Z"))
-	// The latest load of s-3 is from the repository's plugin folder, which
-	// has no version.
 	writeLines(t, filepath.Join(folder, "s-3.jsonl"), load("s-3", fmt.Sprintf(installed, "0.25.0"), "2026-11-03T08:01:00Z"),
 		in(skillLoaded("m-s-3-dir", "/work/cli/plugin/skills/open-pr", "2026-11-03T08:04:00Z"), "s-3", "2026-11-03T08:04:00Z"))
 
@@ -452,8 +429,6 @@ func TestReviewDigestGivesThePluginOfTheLatestSkillLoadOfItsSessions(t *testing.
 	}
 }
 
-// spent sets the message id and the usage of an assistant line, as each
-// line of one message repeats them.
 func spent(l map[string]any, id string, tokens int) map[string]any {
 	m := l["message"].(map[string]any)
 	m["id"] = id
@@ -462,7 +437,6 @@ func spent(l map[string]any, id string, tokens int) map[string]any {
 	return l
 }
 
-// costs are the cost of each findings event of a digest, by its uuid.
 func costs(d digest) map[string]any {
 	out := map[string]any{}
 	for _, e := range d.Events {
@@ -485,9 +459,7 @@ func TestReviewDigestGivesEachBlockTheTimeAndTheTokensOfItsSpan(t *testing.T) {
 	writeLines(t, filepath.Join(folder, "s-1.jsonl"),
 		at(userLine("m-task", "Build the parser."), "00:00"),
 		at(spent(assistantLine("m-before", text("I build it.")), "msg-0", 1000), "00:30"),
-		// The span starts at the review start, and its own message counts.
 		at(spent(assistantLine("m-start", toolUse("Skill", map[string]any{"skill": "code-review"})), "msg-s", 20), "01:00"),
-		// Two messages of three lines each: each counts once.
 		at(spent(assistantLine("m-1a", map[string]any{"type": "thinking", "thinking": "x"}), "msg-1", 10), "02:00"),
 		at(spent(assistantLine("m-1b", text("I start the reviewer.")), "msg-1", 10), "02:01"),
 		at(spent(assistantLine("m-1c", toolUse("Agent", map[string]any{"prompt": "Review it."})), "msg-1", 10), "02:02"),
@@ -495,7 +467,6 @@ func TestReviewDigestGivesEachBlockTheTimeAndTheTokensOfItsSpan(t *testing.T) {
 		at(spent(assistantLine("m-2b", text("I record the block.")), "msg-2", 1), "03:01"),
 		at(spent(assistantLine("m-2c", bash("t-b", "solidtrace review block <<'EOF'\n"+callRunBlock+"\nEOF")), "msg-2", 1), "03:02"),
 		at(userLine("m-block", []map[string]any{toolResult("t-b", fenced(callRunBlock), false)}), "04:00"),
-		// The next span starts at the block before it.
 		at(spent(assistantLine("m-3", bash("t-u", "solidtrace review fixed HEAD")), "msg-3", 7), "05:00"),
 		at(userLine("m-update", []map[string]any{toolResult("t-u", fenced(callUpdateBlock), false)}), "05:30"),
 	)
@@ -506,8 +477,6 @@ func TestReviewDigestGivesEachBlockTheTimeAndTheTokensOfItsSpan(t *testing.T) {
 			subagentLine(spent(assistantLine(id+"-2", text("Done.")), id+"-msg", tokens), id, "2026-11-03T08:"+first+"Z"),
 		)
 	}
-	// A subagent that started before the span is not in its cost, and one
-	// that started in the span is.
 	subagent("early", "00:40", 500)
 	subagent("late", "02:30", 100)
 
@@ -528,14 +497,11 @@ func TestReviewDigestStartsASpanAtTheFirstLineOrAtARunOfAnInstalledSkill(t *test
 	path := transcript(t,
 		at(userLine("u-task", "Build the parser."), "00:00"),
 		at(spent(assistantLine("a-work", text("Built.")), "msg-1", 5), "00:10"),
-		// A Read of a skill file that is not SKILL.md, and a load from
-		// --plugin-dir, do not start a span.
 		at(assistantLine("a-findings", toolUse("Read", map[string]any{"file_path": skills + "code-review/findings.md"})), "00:12"),
 		skillLoaded("u-dir", "/work/cli/plugin/skills/code-review", "2026-11-03T09:00:14Z"),
 		at(spent(assistantLine("a-block", bash("t-b", "solidtrace review block <<'EOF'\n"+callRunBlock+"\nEOF")), "msg-2", 3), "00:20"),
 		at(userLine("u-block", []map[string]any{toolResult("t-b", fenced(callRunBlock), false)}), "00:30"),
 		at(spent(assistantLine("a-other", text("Next, the deep review.")), "msg-3", 100), "00:40"),
-		// A cat of a SKILL.md starts a span at its call.
 		at(spent(assistantLine("a-cat", bash("t-cat", "cat "+skills+"deep-review/SKILL.md")), "msg-4", 2), "01:00"),
 		at(spent(assistantLine("a-block2", bash("t-b2", "solidtrace review block <<'EOF'\n"+callRunBlock+"\nEOF")), "msg-5", 1), "01:10"),
 		at(userLine("u-block2", []map[string]any{toolResult("t-b2", fenced(callRunBlock), false)}), "01:30"),
@@ -581,7 +547,6 @@ func TestReviewDigestStartsASpanAtABashCallThatNamesAnInstalledSkillsFolderAndAS
 			if code != 0 {
 				t.Fatalf("exit %d\n%s", code, stderr)
 			}
-			// With no start at the call, the span starts at the block before it.
 			want := cost(60, 100+2+1)
 			if c.starts {
 				want = cost(30, 2+1)

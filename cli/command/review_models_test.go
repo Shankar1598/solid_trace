@@ -11,8 +11,6 @@ import (
 	"github.com/solidtrace/cli/command"
 )
 
-// modelsHome is a HOME whose Claude Code transcript of the session s-1
-// has assistant lines of these models, in order.
 func modelsHome(t *testing.T, models ...string) string {
 	t.Helper()
 	home := t.TempDir()
@@ -26,8 +24,6 @@ func modelsHome(t *testing.T, models ...string) string {
 	return home
 }
 
-// runModels runs review models in a folder of a new repository whose
-// review.toml is config ("" is no file).
 func runModels(t *testing.T, home, effort, config string) (int, string, string) {
 	t.Helper()
 	repo := tempDir(t)
@@ -123,7 +119,6 @@ bugs-and-spec = "haiku low"
 }
 
 func TestReviewModelsGivesInheritWhenTheSessionHasNoTranscript(t *testing.T) {
-	// An empty CLAUDE_EFFORT is high.
 	code, stdout, stderr := runModels(t, t.TempDir(), "", "[models]\nsessions = \"inherit\"\n")
 
 	if code != 0 || stderr != "" {

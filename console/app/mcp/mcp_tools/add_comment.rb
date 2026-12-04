@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # Adds a comment to an Issue as the user, as its page does.
   class AddComment < Base
     include IssueTool
 

@@ -18,14 +18,8 @@ import (
 	"github.com/solidtrace/event_store/storage"
 )
 
-// The agent ingest API's first call: the captured repositories of the
-// token's Organization. EventStore checks the token itself, from Console's
-// tables, as Console's own token check does.
-
 const capturedRepositoriesPath = "/api/agent/v1/captured-repositories"
 
-// consoleRows writes rows into Console's test database as Console's models
-// would, for the tables the token check reads.
 type consoleRows struct {
 	t   *testing.T
 	db  *sql.DB
@@ -43,7 +37,6 @@ func newConsoleRows(t *testing.T, env *TestEnv) *consoleRows {
 	return &consoleRows{t: t, db: db, now: env.Clock.Now()}
 }
 
-// railsTime is a time as Rails writes a datetime to SQLite.
 func railsTime(at time.Time) string {
 	return at.UTC().Format("2006-01-02 15:04:05.000000")
 }
@@ -82,14 +75,11 @@ func (r *consoleRows) user() int64 {
 		fmt.Sprintf("agent-user-%d@example.com", n), fmt.Sprintf("User %d", n), railsTime(r.now), railsTime(r.now))
 }
 
-// member makes user a member of organization and returns the membership.
 func (r *consoleRows) member(organization, user int64) int64 {
 	return r.insert("INSERT INTO organizations_users (organization_id, user_id, role, created_at, updated_at) VALUES (?, ?, 0, ?, ?)",
 		organization, user, railsTime(r.now), railsTime(r.now))
 }
 
-// agentProject turns Agent sessions on for organization, with entries as
-// its captured repositories.
 func (r *consoleRows) agentProject(organization int64, entries ...string) int64 {
 	n := r.next()
 	list, _ := json.Marshal(entries)
@@ -109,17 +99,15 @@ func digestOf(secret string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// apiTokenRow is an API token as ApiToken.issue! saves it.
 type apiTokenRow struct {
 	user         int64
-	organization int64 // 0: none
+	organization int64
 	scopes       []string
 	expiresAt    *time.Time
-	sessionIDs   []string // nil: no list
-	parent       int64    // 0: none; else the Dispatcher's token that made this child
+	sessionIDs   []string
+	parent       int64
 }
 
-// apiToken saves token and returns its secret and id.
 func (r *consoleRows) apiToken(token apiTokenRow) (string, int64) {
 	r.t.Helper()
 	secret := fmt.Sprintf("st_agent_ingest_test_%d", r.next())
@@ -147,8 +135,6 @@ func (r *consoleRows) apiToken(token apiTokenRow) (string, int64) {
 	return secret, id
 }
 
-// accessTokenRow is an OAuth access token under a Grant, as a sign-in of
-// `solidtrace login` makes it.
 type accessTokenRow struct {
 	user         int64
 	organization int64
@@ -157,8 +143,6 @@ type accessTokenRow struct {
 	expiresAt    time.Time
 }
 
-// accessToken saves token under a new Grant and returns its secret, the
-// token's id and the Grant's id.
 func (r *consoleRows) accessToken(token accessTokenRow) (string, int64, int64) {
 	r.t.Helper()
 	n := r.next()
@@ -177,7 +161,6 @@ func (r *consoleRows) accessToken(token accessTokenRow) (string, int64, int64) {
 	return secret, id, grant
 }
 
-// agentAnswer is one answer of the agent ingest API.
 type agentAnswer struct {
 	status  int
 	version string
@@ -310,8 +293,6 @@ func TestAgentIngestCapturedRepositories(t *testing.T) {
 	})
 
 	t.Run("a token reaches only its own Organization's list", func(t *testing.T) {
-		// The engineer is in Off too, which has no Agent Project; Other's
-		// list must never show.
 		secret, _ := rows.apiToken(apiTokenRow{user: engineer, organization: off, scopes: []string{"sessions:write"}})
 		answer := capturedRepositories(t, env, secret)
 		if got := repositoriesOf(t, answer); len(got) != 0 {
@@ -323,8 +304,6 @@ func TestAgentIngestCapturedRepositories(t *testing.T) {
 	})
 
 	t.Run("a token for an Organization that the user is not in gets 401", func(t *testing.T) {
-		// Console refuses this at save; a row that has it anyway must not
-		// reach Other's Agent Project.
 		secret, _ := rows.apiToken(apiTokenRow{user: engineer, organization: other, scopes: []string{"sessions:write"}})
 		expectStatus(t, capturedRepositories(t, env, secret), 401)
 		oauth, _, _ := rows.accessToken(accessTokenRow{user: engineer, organization: other,
@@ -333,8 +312,6 @@ func TestAgentIngestCapturedRepositories(t *testing.T) {
 	})
 
 	t.Run("a token with no Organization reaches no Organization's list", func(t *testing.T) {
-		// Console gives each token with Scopes one Organization; a row
-		// without one is refused, not read as every Organization.
 		secret, _ := rows.apiToken(apiTokenRow{user: engineer, scopes: []string{"sessions:write"}})
 		expectStatus(t, capturedRepositories(t, env, secret), 401)
 	})
@@ -367,7 +344,6 @@ func TestAgentIngestCapturedRepositories(t *testing.T) {
 	})
 
 	t.Run("Console's factory token gets 401: it is for the Dispatcher only", func(t *testing.T) {
-		// Oauth::ConsoleToken::PREFIX is "stc_".
 		expectStatus(t, capturedRepositories(t, env, "stc_eyJfcmFpbHMiOnsiZGF0YSI6eyJ1c2VyX2lkIjoxfX19--abc"), 401)
 	})
 
@@ -439,7 +415,6 @@ func TestAgentIngestCapturedRepositories(t *testing.T) {
 		repositoriesOf(t, capturedRepositories(t, env, apiSecret))
 		repositoriesOf(t, capturedRepositories(t, env, oauthSecret))
 
-		// Leaving discards the membership; the user stays in Off.
 		rows.exec("UPDATE organizations_users SET discarded_at = ? WHERE id = ?", railsTime(now), membership)
 		expectStatus(t, capturedRepositories(t, env, apiSecret), 401)
 		expectStatus(t, capturedRepositories(t, env, oauthSecret), 401)
@@ -473,7 +448,6 @@ func TestAgentIngestCapturedRepositories(t *testing.T) {
 	})
 
 	t.Run("a trailing slash on an access token's resource is the same resource", func(t *testing.T) {
-		// Oauth::Issuer.normalize_resource removes trailing slashes.
 		secret, _, _ := rows.accessToken(accessTokenRow{user: engineer, organization: acme,
 			scopes: []string{"sessions:write", "mcp"}, resource: factoryResource + "/", expiresAt: now.Add(time.Hour)})
 		if got := repositoriesOf(t, capturedRepositories(t, env, secret)); len(got) != 2 {
@@ -485,8 +459,6 @@ func TestAgentIngestCapturedRepositories(t *testing.T) {
 	})
 
 	t.Run("an access token whose resource has a query or a fragment gets 401", func(t *testing.T) {
-		// Console keeps the query and the fragment when it compares
-		// resources, so such a resource is not the factory's.
 		for _, resource := range []string{factoryResource + "?x=1", factoryResource + "#f"} {
 			secret, _, _ := rows.accessToken(accessTokenRow{user: engineer, organization: acme,
 				scopes: []string{"sessions:write"}, resource: resource, expiresAt: now.Add(time.Hour)})
@@ -498,9 +470,6 @@ func TestAgentIngestCapturedRepositories(t *testing.T) {
 	})
 
 	t.Run("an access token for another resource has no sessions:write", func(t *testing.T) {
-		// The Grant has sessions:write, but this token is for the MCP
-		// server: a token gets only its Grant's Scopes for its own
-		// resource.
 		secret, _, _ := rows.accessToken(accessTokenRow{user: engineer, organization: acme,
 			scopes: []string{"mcp", "sessions:write"}, resource: "https://console.example.com/mcp", expiresAt: now.Add(time.Hour)})
 		answer := capturedRepositories(t, env, secret)
@@ -526,7 +495,6 @@ func TestAgentIngestCapturedRepositories(t *testing.T) {
 			t.Fatalf("Expected Strict's entry once the user has Two-factor, got %v", got)
 		}
 
-		// A passkey is Two-factor too, with no authenticator.
 		holder := rows.user()
 		rows.member(strict, holder)
 		rows.insert(`INSERT INTO passkeys (user_id, credential_id, public_key, name, host, created_at, updated_at)
@@ -547,7 +515,6 @@ func TestAgentIngestCapturedRepositories(t *testing.T) {
 	})
 
 	t.Run("only the Agent Project's list is given, not another Project's", func(t *testing.T) {
-		// The ordinary Project comes first, with a value in its column.
 		mixed := rows.organization("Mixed")
 		ordinary := rows.project(mixed)
 		rows.exec(`UPDATE projects SET captured_repositories = '["github.com/mixed/ordinary"]' WHERE id = ?`, ordinary)
@@ -588,8 +555,6 @@ func TestAgentIngestClientVersions(t *testing.T) {
 		return callAgentAPI(t, app, capturedRepositoriesPath, headers)
 	}
 
-	// The server is v0.19.0: it accepts the last 3 minor versions before
-	// its own (0.16, 0.17, 0.18), its own, and newer ones.
 	for _, accepted := range []string{
 		"solidtrace/0.16.0", "solidtrace/v0.16.0", "solidtrace/0.16.9 (linux; arm64)", "solidtrace/0.18.4",
 		"solidtrace/0.19.0", "solidtrace/0.19.0-rc1", "solidtrace/0.20.0", "solidtrace/1.0.0", "solidtrace/dev",
@@ -615,15 +580,9 @@ func TestAgentIngestClientVersions(t *testing.T) {
 		}
 	}
 
-	// A too-old client hears that first, also with no token: signing in
-	// again does not help it.
 	old := callAgentAPI(t, env.App, capturedRepositoriesPath, map[string]string{"User-Agent": "solidtrace/0.15.0"})
 	expectStatus(t, old, 426)
 
-	// A new major version on the same API path is not a breaking change:
-	// until the server has 3 minors of its own major, it also accepts the
-	// earlier major, whose last minor it does not know. After that, the
-	// earlier major is too old.
 	for _, tc := range []struct {
 		server, client string
 		status         int
@@ -647,7 +606,6 @@ func TestAgentIngestClientVersions(t *testing.T) {
 		}
 	}
 
-	// A development server, which has no release version, accepts each.
 	dev := newAgentApp(t, env, "dev")
 	answer := call(dev, "solidtrace/0.1.0")
 	expectStatus(t, answer, 200)
@@ -656,14 +614,11 @@ func TestAgentIngestClientVersions(t *testing.T) {
 	}
 }
 
-// newAgentApp is an ingest app with only the agent ingest API, as a server
-// of version would serve it, on env's Console tables.
 func newAgentApp(t *testing.T, env *TestEnv, version string) *fiber.App {
 	t.Helper()
 	return newAgentAppWith(t, env, version, env.ClickHouse)
 }
 
-// newAgentAppWith is newAgentApp with downloads in place of ClickHouse.
 func newAgentAppWith(t *testing.T, env *TestEnv, version string, downloads handler.AgentDownloads) *fiber.App {
 	t.Helper()
 	tokens, err := auth.NewTokens(env.SQLitePath)

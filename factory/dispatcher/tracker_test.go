@@ -14,8 +14,6 @@ import (
 
 var rosa = faketracker.User{ID: "u-7", Name: "Rosa"}
 
-// saveRoutes saves the Factory settings of the Project as the Admin, with
-// the routes, and gives the answer.
 func saveRoutes(env *factorytest.Env, slug string, routes ...dispatcherapi.Route) factorytest.Answer {
 	if routes == nil {
 		routes = []dispatcherapi.Route{}
@@ -35,7 +33,6 @@ func route(connection, match string) dispatcherapi.Route {
 	return dispatcherapi.Route{Connection: connection, Match: match}
 }
 
-// runs lists the Organization's Runs as the Admin.
 func runs(t *testing.T, env *factorytest.Env) []dispatcherapi.Run {
 	t.Helper()
 	a := env.Admin().API("GET", "/api/v1/runs", nil)
@@ -47,7 +44,6 @@ func runs(t *testing.T, env *factorytest.Env) []dispatcherapi.Run {
 	return list.Runs
 }
 
-// waitForRuns waits up to 10 s until the Organization has n Runs.
 func waitForRuns(t *testing.T, env *factorytest.Env, n int) []dispatcherapi.Run {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
@@ -63,8 +59,6 @@ func waitForRuns(t *testing.T, env *factorytest.Env, n int) []dispatcherapi.Run 
 	}
 }
 
-// waitForComments waits up to 10 s until the connection's tickets have n
-// comments.
 func waitForComments(t *testing.T, env *factorytest.Env, connection string, n int) []faketracker.Comment {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
@@ -80,7 +74,6 @@ func waitForComments(t *testing.T, env *factorytest.Env, connection string, n in
 	}
 }
 
-// warnings counts the warning Logs whose message has text.
 func warnings(env *factorytest.Env, text string) int {
 	n := 0
 	for _, ev := range env.SolidTrace.RunEvents() {
@@ -91,8 +84,6 @@ func warnings(env *factorytest.Env, text string) int {
 	return n
 }
 
-// trackerEnv is an Env with the tracker connection "board" (webhook
-// secret secret), and the Project shop with the default route of board.
 func trackerEnv(t *testing.T) (*factorytest.Env, string) {
 	t.Helper()
 	env := factorytest.New(t)
@@ -134,7 +125,6 @@ func TestATicketSetToTheReadyStatusStartsOneRunOnItsRoutesProject(t *testing.T) 
 		t.Errorf("the created event is %v, want the tracker user Rosa as its actor, and the ticket's title and link", events[0])
 	}
 
-	// The same ticket announced again, and the backstop, start no second Run.
 	env.TrackerWebhook(path, secret, "d-2", "T-1")
 	env.Clock.Advance(faketracker.Backstop + time.Second)
 	settle()
@@ -193,8 +183,6 @@ func TestAConnectionOfAnotherOrganizationThanTheDispatchersTokenStartsNoRun(t *t
 	shop := env.Project("shop")
 	mustSaveRoutes(t, env, "shop", route("board", ""))
 
-	// The Dispatcher's token is now of another Organization, which has a
-	// Project with the same id.
 	other := recorder.Organization{ID: 8, Slug: "other", Name: "Other", Role: "admin"}
 	env.SolidTrace.SetProject(other.Slug, recorder.Project{ID: shop.ID, Slug: "web", Name: "web"})
 	env.SolidTrace.Token(factorytest.DispatcherToken, recorder.Answer{Sub: "1", Username: "dana@example.com",
@@ -251,7 +239,6 @@ func TestRoutesAreSavedByAnAdminAndReadByEachMember(t *testing.T) {
 		t.Errorf("a member reads %d %+v, want the route (board, \"\")", a.Status, shop.Routes)
 	}
 
-	// A save with no routes keeps them.
 	a = env.Admin().API("PUT", "/api/v1/projects/shop/settings", map[string]string{"repository": "bitbucket.org/example/shop"})
 	a.JSON(t, &shop)
 	if len(shop.Routes) != 1 {
@@ -284,7 +271,6 @@ func TestAReadyTicketThatNoRouteMatchesGetsOneCommentAndOneWarningForEachEdit(t 
 	}
 	env.WaitForWarning("no route")
 
-	// The same edit again: no comment, no warning.
 	env.TrackerWebhook(path, secret, "d-2", "T-9")
 	env.Clock.Advance(faketracker.Backstop + time.Second)
 	settle()
@@ -298,12 +284,10 @@ func TestAReadyTicketThatNoRouteMatchesGetsOneCommentAndOneWarningForEachEdit(t 
 		t.Errorf("a ticket with no route started %d Runs", len(list))
 	}
 
-	// A new edit that still matches no route: one more of each.
 	env.Tracker.SetRoute("board", "T-9", "Shoop")
 	env.TrackerWebhook(path, secret, "d-3", "T-9")
 	waitForComments(t, env, "board", 2)
 
-	// The right value starts the Run.
 	env.Tracker.SetRoute("board", "T-9", "Shop")
 	env.TrackerWebhook(path, secret, "d-4", "T-9")
 	if run := waitForRuns(t, env, 1)[0]; run.Project != "shop" {
@@ -325,7 +309,6 @@ func TestARouteSavedAfterTheNoRouteCommentStartsTheRunOfTheSameEdit(t *testing.T
 	}
 	env.WaitForWarning("no route")
 
-	// The Admin adds the route; the backstop starts the Run with no new edit.
 	mustSaveRoutes(t, env, "shop", route("board", ""))
 	env.Clock.Advance(faketracker.Backstop + time.Second)
 	if run := waitForRuns(t, env, 1)[0]; run.Project != "shop" {
@@ -343,7 +326,6 @@ func TestATicketWhoseCommentFailsDoesNotStopTheOtherReadyTickets(t *testing.T) {
 	mustSaveRoutes(t, env, "shop", route("board", "Shop"))
 	settle()
 
-	// A-1 comes first in the list, matches no route, and its comment fails.
 	env.Tracker.Put("board", faketracker.Ticket{ID: "A-1", Title: "Lost", Route: "Nope",
 		Status: faketracker.ReadyStatus}, rosa)
 	env.Tracker.RefuseComments("board", "A-1")
@@ -365,7 +347,6 @@ func TestATicketWithAnActiveRunStartsNoSecondRun(t *testing.T) {
 	env.TrackerWebhook(path, secret, "d-1", "T-1")
 	first := waitForRuns(t, env, 1)[0]
 
-	// A new edit of the ticket in the ready status, while the Run is queued.
 	env.Tracker.SetStatus("board", "T-1", "Backlog", rosa)
 	env.Tracker.SetStatus("board", "T-1", faketracker.ReadyStatus, rosa)
 	env.TrackerWebhook(path, secret, "d-2", "T-1")

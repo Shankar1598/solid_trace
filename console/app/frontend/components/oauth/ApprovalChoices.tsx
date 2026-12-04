@@ -3,8 +3,6 @@ import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 
-// two_factor_note: the Organization has Require two-factor and the user has
-// no Two-factor, so Approve sends them to set it up first.
 export type ApprovalOrganization = {
   id: number
   name: string
@@ -14,9 +12,6 @@ export type ApprovalOrganization = {
   capture_notice?: CaptureNotice | null
 }
 
-// The engineer's notice (CaptureNotice), for a sign-in that uploads Agent
-// sessions: which repositories upload, to which Organization, and that each
-// member reads them. closing is null when nothing uploads.
 export type CaptureNotice = {
   lead: string
   repositories: string[]
@@ -31,10 +26,6 @@ type Props = {
   onDecide: (decision: 'approve' | 'deny', organizationId: string) => void
 }
 
-// What the approval page and the device page share: the Organization picker
-// (the first is the last used one), each scope's text, the Require
-// two-factor note, and Approve and Deny. A user in no Organization sees why,
-// and only Deny.
 export default function ApprovalChoices({ organizations, no_organization, revoke_hint, processing, onDecide }: Props) {
   const [organizationId, setOrganizationId] = useState(organizations[0]?.id.toString() ?? '')
   const organization = organizations.find((o) => o.id.toString() === organizationId)

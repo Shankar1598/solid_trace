@@ -13,11 +13,6 @@ import (
 	"github.com/solidtrace/factory/internal/recorder"
 )
 
-// The API has no Admin action yet (ticket 28 adds the first ones), so
-// these tests put the Admin check in front of a small action of their own.
-// The internal package is necessary for that; the check is the same one
-// that each Admin route uses.
-
 type adminWorld struct {
 	t          *testing.T
 	solidTrace *recorder.Recorder
@@ -65,7 +60,6 @@ func (w *adminWorld) advance(d time.Duration) {
 	w.now = w.now.Add(d)
 }
 
-// person makes an active factory token with role in Organization 7.
 func (w *adminWorld) person(token, role string) {
 	w.solidTrace.Token(token, recorder.Answer{
 		Sub: "100", Username: token + "@example.com", Scope: "factory",

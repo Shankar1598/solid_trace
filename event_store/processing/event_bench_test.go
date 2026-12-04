@@ -6,8 +6,6 @@ import (
 	"testing"
 )
 
-// benchEvent is a Sentry error Event of about 4 KB: an exception with eight
-// frames, breadcrumbs, a request, contexts and tags.
 func benchEvent() []byte {
 	var frames []string
 	for i := range 8 {
@@ -34,10 +32,6 @@ func benchEvent() []byte {
 		`"sdk":{"name":"sentry.ruby.rails","version":"5.22.1"}}`)
 }
 
-// BenchmarkParseEvent times what issueWork does with an Event's JSON before
-// it looks up the Issue: parse it, and find its fingerprint and title.
-//
-//	go test -run '^$' -bench ParseEvent -benchmem -count 6 ./processing/
 func BenchmarkParseEvent(b *testing.B) {
 	raw := benchEvent()
 	b.SetBytes(int64(len(raw)))

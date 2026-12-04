@@ -1,13 +1,7 @@
 # frozen_string_literal: true
 
-# A comment on an Issue. Its author is a member (organization_user), or
-# "Factory" with a Run (run_id) for a comment that the Dispatcher adds,
-# such as an Issue Run's cause report (IssueCommentsController). A Factory
-# comment has no member, so nobody deletes it as their own.
 class Comment < ApplicationRecord
-  # The author of a Factory comment, which the Issue page and MCP show.
   FACTORY = "Factory"
-  # A Run's id, as the Run page's route takes it.
   RUN_ID = /\A[A-Za-z0-9_-]{1,64}\z/
 
   belongs_to :issue
@@ -23,7 +17,6 @@ class Comment < ApplicationRecord
   validate :one_author
   validate :organization_user_must_match_comment_organization
 
-  # Plain text as a comment's rich text: escaped, in paragraphs and lines.
   def self.html_of(text)
     ApplicationController.helpers.simple_format(ERB::Util.html_escape(text))
   end
@@ -32,7 +25,6 @@ class Comment < ApplicationRecord
     run_id.present?
   end
 
-  # The path of the Run page of a Factory comment's Run; nil for a member's.
   def run_path
     Rails.application.routes.url_helpers.run_path(run_id, org_slug: issue.project.organization.slug) if factory?
   end

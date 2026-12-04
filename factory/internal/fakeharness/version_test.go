@@ -8,8 +8,6 @@ import (
 	"github.com/solidtrace/factory/internal/fakeharness"
 )
 
-// The recorded streams are from the Claude Code version that the agent VM image
-// recipe installs. A change to one pin without the other fails here.
 func TestTheStreamsAreFromTheImageRecipesClaudeCodeVersion(t *testing.T) {
 	recipe, err := os.ReadFile("../../image/agent-vm.sh")
 	if err != nil {

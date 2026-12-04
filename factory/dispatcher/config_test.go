@@ -33,7 +33,6 @@ func TestTheOperatorSetsTheShortestIntervalOfASchedule(t *testing.T) {
 	}
 }
 
-// Each case has one wrong value; the error names it, and only it.
 func TestTheConfigurationNamesTheOneWrongForgeSetting(t *testing.T) {
 	valid := map[string]string{
 		dispatcher.EnvSolidTraceURL:   "https://console.example.com",
@@ -74,7 +73,6 @@ func TestTheConfigurationNamesTheOneWrongForgeSetting(t *testing.T) {
 			t.Errorf("the place %q: %v", place, err)
 		}
 	}
-	// With no value, the Dispatcher calls Notion's own API.
 	if c, err := dispatcher.LoadConfig("", func(k string) string { return valid[k] }); err != nil ||
 		c.NotionAPIURL != dispatcher.NotionAPIURL {
 		t.Errorf("the default Notion API is %q (%v), want %s", c.NotionAPIURL, err, dispatcher.NotionAPIURL)

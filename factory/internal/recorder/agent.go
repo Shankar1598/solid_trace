@@ -14,60 +14,46 @@ import (
 	"time"
 )
 
-// The paths of SolidTrace that the factory's Executions call: Console's
-// child tokens (with the Dispatcher's token) and the agent ingest API
-// (with a child token).
 const (
 	ChildTokensPath   = "/api/child_tokens"
 	AgentSessionsPath = "/api/agent/v1/agent-sessions/"
 )
 
-// ChildToken is one child token that the Dispatcher made.
 type ChildToken struct {
 	ID              string
 	Name            string
 	Scopes          []string
 	ExpiresAt       time.Time
 	AgentSessionIDs []string
-	// ProjectID is the token's Project limit, as the Dispatcher sent it
-	// ("" is none).
-	ProjectID string
-	Secret    string
-	Revoked   bool
+	ProjectID       string
+	Secret          string
+	Revoked         bool
 }
 
-// Upload is one upload to the agent ingest API.
 type Upload struct {
-	Session string
-	Path    string
-	Version uint32
-	Offset  uint64
-	// Token is the child token's secret that sent it.
-	Token   string
-	RunID   string
-	Project string
-	// Repository and Folder are as the query names them.
+	Session            string
+	Path               string
+	Version            uint32
+	Offset             uint64
+	Token              string
+	RunID              string
+	Project            string
 	Repository, Folder string
 	Bytes              []byte
 }
 
-// storedFile is the highest version of one path of an Agent session.
 type storedFile struct {
 	version uint32
 	hash    string
 	bytes   []byte
 }
 
-// RefuseChildTokens makes each later make of a child token get status (0
-// accepts again), as SolidTrace gives when it is down or refuses.
 func (r *Recorder) RefuseChildTokens(status int) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.refuseChildren = status
 }
 
-// RefusePath makes each later upload of path (as "evidence/notes.txt")
-// get 400, as SolidTrace gives for a path that it refuses.
 func (r *Recorder) RefusePath(path string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -77,8 +63,6 @@ func (r *Recorder) RefusePath(path string) {
 	r.refusePaths[path] = true
 }
 
-// RefuseChildTokensWith makes each later make of a child token with scope
-// get status (0 accepts again). Other child tokens are made.
 func (r *Recorder) RefuseChildTokensWith(scope string, status int) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -89,7 +73,6 @@ func (r *Recorder) RefuseChildTokensWith(scope string, status int) {
 	r.refuseScopes[scope] = status
 }
 
-// ChildTokens are the child tokens that the Dispatcher made, oldest first.
 func (r *Recorder) ChildTokens() []ChildToken {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -102,15 +85,12 @@ func (r *Recorder) ChildTokens() []ChildToken {
 	return out
 }
 
-// Uploads are the uploads that the recorder took, oldest first.
 func (r *Recorder) Uploads() []Upload {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return slices.Clone(r.uploads)
 }
 
-// Stored is what the recorder has of one path of an Agent session: the
-// bytes of its highest version (nil: none).
 func (r *Recorder) Stored(session, path string) []byte {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -125,9 +105,6 @@ func answerJSON(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-// serveChildTokens answers POST /api/child_tokens and DELETE
-// /api/child_tokens/{id} for the Dispatcher's token only, in the shapes
-// of Console's ChildTokensController.
 func (r *Recorder) serveChildTokens(w http.ResponseWriter, req *http.Request, call Call) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -185,11 +162,6 @@ func (r *Recorder) serveChildTokens(w http.ResponseWriter, req *http.Request, ca
 		"scopes": body.Scopes, "expires_at": body.ExpiresAt}, "secret": child.Secret})
 }
 
-// serveAgentSessions answers the agent ingest API's files call, upload
-// and download for a live child token that is limited to the Agent session: 401 for any
-// other token or a revoked one, 403 for an Agent session out of its
-// limits. It keeps the highest version of each path: a higher version
-// starts it again, and the same version takes the bytes at its end.
 func (r *Recorder) serveAgentSessions(w http.ResponseWriter, req *http.Request, call Call) {
 	session, rest, _ := strings.Cut(strings.TrimPrefix(req.URL.Path, AgentSessionsPath), "/")
 	token, _ := strings.CutPrefix(call.Authorization, "Bearer ")
@@ -197,8 +169,6 @@ func (r *Recorder) serveAgentSessions(w http.ResponseWriter, req *http.Request, 
 	defer r.mu.Unlock()
 	var child *ChildToken
 	for _, c := range r.children {
-		// Revoke(secret) also stops a child token, as SolidTrace's own
-		// revocation (or the Admin leaving) does.
 		if _, active := r.answers[c.Secret]; c.Secret == token && !c.Revoked && active {
 			child = c
 		}
@@ -275,41 +245,30 @@ func (r *Recorder) serveAgentSessions(w http.ResponseWriter, req *http.Request, 
 		"stored": stored})
 }
 
-// DownloadsNotReady makes the next n downloads get 503 with Retry-After
-// 1, as EventStore answers before Agent file processing has the last
-// uploads.
 func (r *Recorder) DownloadsNotReady(n int) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.notReady = n
 }
 
-// DownloadsFail makes the next n downloads get 500, as EventStore
-// answers when it cannot read the Agent session.
 func (r *Recorder) DownloadsFail(n int) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.failing = n
 }
 
-// Downloads counts the downloads that got an archive.
 func (r *Recorder) Downloads() int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.downloads
 }
 
-// Forget drops what the recorder has of an Agent session, as Retention
-// drops it.
 func (r *Recorder) Forget(session string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	delete(r.files, session)
 }
 
-// FlagFile makes the download mark the path of the Agent session with
-// flags ("partial" or "cut"), as EventStore marks a file whose start
-// Retention dropped or that has missing ranges.
 func (r *Recorder) FlagFile(session, path, flags string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -322,10 +281,6 @@ func (r *Recorder) FlagFile(session, path, flags string) {
 	r.flagged[session][path] = flags
 }
 
-// serveDownload answers the download of an Agent session as EventStore's
-// DownloadAgentSession does: a tar archive of the highest version of each
-// path, with the SOLIDTRACE PAX records; 403 with no sessions:read, 404
-// for an Agent session with no files. The caller holds mu.
 func (r *Recorder) serveDownload(w http.ResponseWriter, child *ChildToken, session string) {
 	files := r.files[session]
 	switch {
@@ -374,43 +329,31 @@ func (r *Recorder) serveDownload(w http.ResponseWriter, child *ChildToken, sessi
 	_, _ = w.Write(archive.Bytes())
 }
 
-// SessionTotalsPath is the agent ingest API's totals call.
 const SessionTotalsPath = "/api/agent/v1/agent-session-totals"
 
-// SessionTotals are the totals of one Agent session, as its agent_sessions
-// rows sum them. CostUSD nil is "no cost".
 type SessionTotals struct {
 	Input, Output, CacheRead, CacheWrite uint64
 	CostUSD                              *float64
 }
 
-// SetSessionTotals makes the totals call give totals for the Agent
-// session.
 func (r *Recorder) SetSessionTotals(session string, totals SessionTotals) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.totals[session] = totals
 }
 
-// TotalsNotComplete makes the totals call say that its totals are not
-// complete, as EventStore says before the parse has caught up.
 func (r *Recorder) TotalsNotComplete(notComplete bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.totalsNotComplete = notComplete
 }
 
-// FailTotals makes each later totals call get status (0 answers again).
 func (r *Recorder) FailTotals(status int) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.failTotals = status
 }
 
-// serveSessionTotals answers the totals call as EventStore's
-// AgentSessionTotals does: for a live child token with sessions:read, the
-// sum of the totals of the Agent sessions of agent_session_ids, each of
-// which must be in the token's list (else 403).
 func (r *Recorder) serveSessionTotals(w http.ResponseWriter, req *http.Request, call Call) {
 	token, _ := strings.CutPrefix(call.Authorization, "Bearer ")
 	r.mu.Lock()

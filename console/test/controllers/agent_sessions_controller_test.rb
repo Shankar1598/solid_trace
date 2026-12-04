@@ -3,11 +3,6 @@
 require "test_helper"
 require "webmock/minitest"
 
-# The Agent sessions page (Organization navigation): the Agent sessions of
-# the Organization's Agent Project that the filters in the URL select, with
-# the totals of their tokens and estimated cost, from EventStore's
-# /agent-sessions. Each member sees it; someone outside the Organization
-# gets 404; with Agent sessions off, it tells how to turn them on.
 class AgentSessionsControllerTest < ActionDispatch::IntegrationTest
   include IntegrationTestHelper
 
@@ -22,7 +17,6 @@ class AgentSessionsControllerTest < ActionDispatch::IntegrationTest
     create(:organization_user, organization: @organization, user: @member, role: :member)
     @shop = create(:project, organization: @organization, name: "Shop", slug: "shop")
     travel_to Time.utc(2026, 10, 3, 12, 0, 0)
-    # No Agent session has a Review record unless a test says so.
     stub_request(:post, %r{/api/\d+/review-records/sessions\z})
       .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: { sessions: {} }.to_json)
   end
@@ -81,8 +75,6 @@ class AgentSessionsControllerTest < ActionDispatch::IntegrationTest
     assert_equal [ 10, 50, 1000, 100 ], cart.values_at("input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens")
     assert_equal [ 1, 1 ], cart.values_at("person_messages", "tool_calls")
     assert_equal [], cart.keys & %w[current_step task_list task_list_version], "the page shows no current step and no Agent tasks"
-    # The title of an Agent session, and "" from an EventStore that gives
-    # none (an EventStore older than Console).
     assert_equal [ "Fix issue 42", "" ], [ run["title"], cart["title"] ]
     assert_equal({ "agent_sessions" => 2, "input_tokens" => 20, "output_tokens" => 100, "cache_read_tokens" => 2000,
                    "cache_write_tokens" => 200, "cost_usd" => 0.00174, "no_cost" => 1 }, view["totals"])
@@ -102,8 +94,6 @@ class AgentSessionsControllerTest < ActionDispatch::IntegrationTest
     assert_equal({ CART => record.stringify_keys }, page["review_records"])
     assert_requested asked
 
-    # An EventStore older than this read answers 404, and one that refuses
-    # the read 400: the list shows, with no links.
     [ [ 404, "Cannot POST" ], [ 400, { error: "give at most 500 session_ids" }.to_json ] ].each do |status, body|
       stub_request(:post, "#{EventStore.base_url}/api/#{project.id}/review-records/sessions").to_return(status: status, body: body)
       view = page
@@ -129,10 +119,7 @@ class AgentSessionsControllerTest < ActionDispatch::IntegrationTest
     assert_equal({ "person" => @member.id, "repository" => "github.com/acme/api", "project" => "shop", "run" => "run" }, view["filters"])
     assert_equal [ nil, "2026-10-02T09:00:00.000Z", "2026-10-02T10:00:00.000Z" ], view["range"].values_at("span", "from", "to")
     assert_equal [ "Ada", "Bob" ], view["people"].map { |p| p["name"] }
-    # The Projects of the range's Runs: not the Agent Project itself, nor a
-    # Project with no Runs in the range.
     assert_equal [ { "name" => "Shop", "slug" => "shop" } ], view["projects"]
-    # The repository of the filter stays a choice when the range has none of it.
     assert_equal [ "github.com/acme/api", "github.com/acme/shop" ], view["repositories"]
   end
 

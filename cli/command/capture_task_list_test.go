@@ -17,10 +17,6 @@ import (
 	"github.com/solidtrace/cli/internal/fake"
 )
 
-// hookOutput runs the plugin's hook as Claude Code does for the event (with
-// the source of a SessionStart), and gives what it printed and whether it
-// started the background capture. inRun sets the agent's socket, as the
-// wrapper does in a Run.
 func (s *agentSession) hookOutput(event, source string, inRun bool) (out string, detached bool) {
 	s.w.t.Helper()
 	input, _ := json.Marshal(map[string]any{"session_id": s.id, "transcript_path": s.file(""), "cwd": s.cwd,
@@ -44,8 +40,6 @@ func (s *agentSession) hookOutput(event, source string, inRun bool) (out string,
 	return strings.TrimPrefix(s.w.stdout.String(), before), detached
 }
 
-// keepList makes the machine keep the captured repositories list: a
-// capture of the Agent session fetches it.
 func (s *agentSession) keepList() {
 	s.w.t.Helper()
 	s.write("", "{\"n\":1}\n")
@@ -156,8 +150,6 @@ func TestSessionStartGivesNoContextWhereTheTaskListIsNotOn(t *testing.T) {
 	}
 }
 
-// The hook reads the kept list also when it is too old for a capture: it
-// sends no request, and a capture gets the list again.
 func TestSessionStartGivesTheContextFromAKeptListThatIsOld(t *testing.T) {
 	org := acme
 	org.TaskLists = []string{"bitbucket.org/acme/shop"}
@@ -173,8 +165,6 @@ func TestSessionStartGivesTheContextFromAKeptListThatIsOld(t *testing.T) {
 	}
 }
 
-// fakeGit puts a git first on PATH that writes a marker file and fails. It
-// gives the path of the marker.
 func fakeGit(t *testing.T) string {
 	t.Helper()
 	bin := t.TempDir()
@@ -238,8 +228,6 @@ func TestCaptureStatusShowsTheTaskListsOnOneLine(t *testing.T) {
 	}
 }
 
-// After a cd, the hook's cwd can be in another repository. The context is
-// that of the repository where the capture finds the Agent session.
 func TestSessionStartGivesTheContextOfTheRepositoryOfTheAgentSessionAfterACd(t *testing.T) {
 	for _, c := range []struct{ name, start, cd string }{
 		{"from the repository with the task list", "shop", "cart"},

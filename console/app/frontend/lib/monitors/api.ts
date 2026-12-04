@@ -1,20 +1,14 @@
-// Calls to Console the Monitor form makes with fetch rather than an Inertia
-// visit: the groups a Monitor comparing the change would fire now.
 import { csrfToken } from '@/lib/apiTokens'
 import { RunError, runFailure } from '@/lib/logs/api'
 import type { MonitorSettings } from './monitor'
 
-/** One group a run now would find: its columns, number, Baseline and whether it would fire. */
 export interface PreviewGroup {
   group: Record<string, unknown>
-  /** Null for no data. */
   value: number | null
-  /** Its number over the Baseline range, 0 when it had no row there; null for no data. */
   baseline: number | null
   firing: boolean
 }
 
-/** What a run now would read and find: the current range, the Baseline's, and each group. */
 export interface GroupsPreview {
   from: string
   to: string
@@ -27,16 +21,9 @@ export type PreviewSettings = Pick<MonitorSettings,
   'project_id' | 'language' | 'query' | 'compare' | 'baseline' | 'operator' | 'notify_by_group' | 'alert_on_no_data'> & {
   range_minutes: number
   threshold: number | null
-  /** Blank for none, as the form saves it. */
   minimum: string
 }
 
-/**
- * The groups a run of a Monitor with these settings, not yet saved, would
- * find now: read over both ranges and compared on the server, as a run reads
- * and compares them, so the form shows the run's own rule. A failed, timed
- * out or cut read throws a RunError saying why.
- */
 export async function fetchGroupsPreview(orgSlug: string, settings: PreviewSettings, signal?: AbortSignal): Promise<GroupsPreview> {
   let response: Response
   try {

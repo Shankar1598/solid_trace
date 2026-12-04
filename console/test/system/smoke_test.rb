@@ -10,9 +10,6 @@ class SmokeTest < ApplicationSystemTestCase
   end
 
   test "health endpoint returns healthy" do
-    # System test using Capybara's lower-level HTTP
-    # For JSON endpoints, we typically use integration tests,
-    # but this validates the endpoint is routable
     visit health_check_url
     assert page.status_code == 200
 

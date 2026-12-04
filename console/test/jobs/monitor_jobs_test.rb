@@ -4,8 +4,6 @@ require "test_helper"
 require "active_job/test_helper"
 require "webmock/minitest"
 
-# The scheduler enqueues a run of each due, enabled Monitor every minute, and
-# the run job evaluates a Monitor only while it is still due.
 class MonitorJobsTest < ActiveSupport::TestCase
   include ActiveJob::TestHelper
   include ActiveSupport::Testing::TimeHelpers

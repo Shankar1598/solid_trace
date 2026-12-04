@@ -10,13 +10,6 @@ import (
 	"time"
 )
 
-// parseState is what the parse keeps of a Project from one range to the
-// next: for each .jsonl file, by Agent session, version and path, its last
-// reply and the tokens that its Logs have had, and its tool calls with no
-// result yet; and by Agent session and uuid, each message delivered in the
-// middle of a turn whose attachment is not parsed yet. Pebble keeps it with
-// the parse cursor, so a range parsed again after a crash reads the same
-// state and makes the same Logs. The JSON names are the stored format.
 type parseState struct {
 	Replies    map[string]openReply `json:"replies,omitempty"`
 	Calls      map[string]openCalls `json:"calls,omitempty"`
@@ -34,8 +27,6 @@ type openReply struct {
 	StoredAt   time.Time `json:"stored_at"`
 }
 
-// openCalls are the tool calls of a file with no result yet, the oldest
-// first.
 type openCalls struct {
 	Calls    []openCall `json:"calls"`
 	StoredAt time.Time  `json:"stored_at"`
@@ -46,23 +37,13 @@ type openCall struct {
 	Name string `json:"name"`
 }
 
-// maxOpenCalls is the most open calls of a file that the state keeps: a
-// call that a crash stopped never has a result. The calls of one reply that
-// run at the same time are some tens at most.
 const maxOpenCalls = 100
 
-// maxDeliveries is the most deliveries with no attachment that the state
-// keeps for an Agent session: one that a crash stopped never has one.
-// maxKeptText is the most bytes of a call's id or tool name, or of a
-// delivery's uuid or time, that the state keeps. Both bound what an upload
-// adds to the calls and the deliveries of the state, which each range
-// decodes.
 const (
 	maxDeliveries = 100
 	maxKeptText   = 256
 )
 
-// add notes a call, in place of the oldest one when there are maxOpenCalls.
 func (c *openCalls) add(id, name string) {
 	if len(c.Calls) == maxOpenCalls {
 		c.Calls = slices.Delete(c.Calls, 0, 1)
@@ -70,8 +51,6 @@ func (c *openCalls) add(id, name string) {
 	c.Calls = append(c.Calls, openCall{ID: id, Name: name})
 }
 
-// take is the name of the call that a result is of, "" when it is not
-// noted. The call has its result then, so it goes.
 func (c *openCalls) take(id string) string {
 	i := slices.IndexFunc(c.Calls, func(call openCall) bool { return call.ID == id })
 	if i < 0 {
@@ -82,16 +61,11 @@ func (c *openCalls) take(id string) string {
 	return name
 }
 
-// delivery is the time of the remove line of a message delivered in the
-// middle of a turn, as a JSON string.
 type delivery struct {
 	At       json.RawMessage `json:"at"`
 	StoredAt time.Time       `json:"stored_at"`
 }
 
-// keptFor is how long the state keeps what it has of a file, or a delivery,
-// after the server stored its unit. The lines that belong together come
-// seconds apart, and a tool's result when the tool ends.
 const keptFor = 24 * time.Hour
 
 func decodeParseState(encoded []byte) (parseState, error) {
@@ -105,7 +79,6 @@ func decodeParseState(encoded []byte) (parseState, error) {
 	return s, nil
 }
 
-// encode is the stored state, nil when it is empty.
 func (s parseState) encode() ([]byte, error) {
 	if len(s.Replies) == 0 && len(s.Calls) == 0 && len(s.Deliveries) == 0 {
 		return nil, nil
@@ -126,7 +99,6 @@ func (s parseState) clone() parseState {
 	return parseState{Replies: maps.Clone(s.Replies), Calls: calls, Deliveries: maps.Clone(s.Deliveries)}
 }
 
-// setCalls keeps the open calls of a file after a unit of it.
 func (s *parseState) setCalls(file string, calls openCalls, storedAt time.Time) {
 	calls.Calls = slices.DeleteFunc(calls.Calls, func(c openCall) bool { return len(c.ID) > maxKeptText || len(c.Name) > maxKeptText })
 	if len(calls.Calls) == 0 {
@@ -140,8 +112,6 @@ func (s *parseState) setCalls(file string, calls openCalls, storedAt time.Time) 
 	s.Calls[file] = calls
 }
 
-// addDelivery keeps the delivery of a message until its attachment.
-// message is the Agent session and the message's uuid.
 func (s *parseState) addDelivery(message string, at json.RawMessage, storedAt time.Time) {
 	if len(message) > maxKeptText || len(at) > maxKeptText {
 		return
@@ -152,10 +122,6 @@ func (s *parseState) addDelivery(message string, at json.RawMessage, storedAt ti
 	s.Deliveries[message] = delivery{At: at, StoredAt: storedAt.UTC()}
 }
 
-// addReply adds to the Log of the last line in the range of a reply the
-// tokens and the cost that the reply's Logs did not have yet, and keeps
-// the reply as the file's last reply. A reply that has had all its tokens
-// gets none on this line.
 func (s *parseState) addReply(object map[string]json.RawMessage, file string, f lineFacts, storedAt time.Time) {
 	t := f.usage.tokens()
 	cost, hasCost := estimatedCost(f.model, t)
@@ -183,9 +149,6 @@ func (s *parseState) addReply(object map[string]json.RawMessage, file string, f 
 	addTokens(object, more, moreCost, hasCost)
 }
 
-// dropOld drops what the server stored more than keptFor before the newest
-// in the state, and the oldest deliveries of an Agent session that has more
-// than maxDeliveries.
 func (s *parseState) dropOld() {
 	var newest time.Time
 	see := func(storedAt time.Time) {

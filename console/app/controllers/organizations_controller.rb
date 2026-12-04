@@ -1,8 +1,5 @@
 # frozen_string_literal: true
 
-# Where a user in no Organization makes one: someone who just signed up, or
-# was archived from their only Organization. Making one makes them its admin.
-# Someone joining an existing Organization is invited by its admins instead.
 class OrganizationsController < ApplicationController
   layout "auth"
 

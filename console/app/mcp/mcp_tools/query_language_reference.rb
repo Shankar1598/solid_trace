@@ -1,9 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # The Query language's reference, docs/logs/query-language.md. The Console
-  # image is built from console/ alone, so it reads the copy in
-  # app/mcp/docs, which a test keeps the same.
   class QueryLanguageReference < Base
     DOC = Rails.root.join("app/mcp/docs/query-language.md")
 

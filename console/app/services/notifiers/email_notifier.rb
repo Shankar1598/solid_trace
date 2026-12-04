@@ -2,10 +2,6 @@
 
 module Notifiers
   class EmailNotifier
-    # +kind+ is the Notification kind and selects the mail. A batched kind
-    # lists every Issue in +issues+; the others describe +issues.first+. A
-    # kind of IntegrationNotification::MESSAGE_KINDS sends +message+, a
-    # Notifiers::Message.
     def initialize(integration, kind:, issues: [], message: nil, previous_assignee_name: nil, new_assignee_name: nil)
       @integration = integration
       @kind = kind
@@ -15,8 +11,6 @@ module Notifiers
       @new_assignee_name = new_assignee_name
     end
 
-    # Raises NotConfigured without recipients. Handing the mail to the mailer
-    # queue is success; mail delivery retries are ActionMailer's concern.
     def call
       recipients = @integration.recipients
       raise NotConfigured, "No recipients" if recipients.blank?

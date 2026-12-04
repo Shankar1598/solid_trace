@@ -6,7 +6,6 @@ import (
 	"testing"
 )
 
-// The reference configuration's example is a valid factory file.
 func TestTheExampleFactoryFileIsValid(t *testing.T) {
 	body, err := os.ReadFile("../reference/factory.toml")
 	if err != nil {
@@ -23,7 +22,6 @@ func TestTheExampleFactoryFileIsValid(t *testing.T) {
 	}
 }
 
-// limits.idle and limits.total take 1 minute or more, in whole seconds.
 func TestTheLimitsOfAFactoryFileAreOneMinuteOrMoreInWholeSeconds(t *testing.T) {
 	d := &Dispatcher{}
 	for _, c := range []struct {

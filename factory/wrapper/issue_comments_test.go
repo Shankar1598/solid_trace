@@ -14,8 +14,6 @@ import (
 	"github.com/solidtrace/factory/internal/recorder"
 )
 
-// oneIssueComment waits for the Issue's first comment, and checks that
-// no second one comes.
 func oneIssueComment(t *testing.T, env *factorytest.Env) recorder.IssueComment {
 	t.Helper()
 	waitUntil(t, "the Dispatcher commented on the Issue", func() bool { return len(env.SolidTrace.IssueComments()) > 0 })
@@ -36,8 +34,6 @@ func TestAnIssueRunsCauseReportIsACommentOnTheIssueByFactory(t *testing.T) {
 	run := waitFor(t, env, ana, id, dispatcherapi.StateDone)
 
 	c := oneIssueComment(t, env)
-	// The Dispatcher's own token: Console shows its comment as by Factory,
-	// with the Run's link.
 	if c.Token != factorytest.DispatcherToken || c.RunID != id || c.Project != "shop" || c.Issue != 7 {
 		t.Errorf("the comment is by %q for Run %q on %s#%d", c.Token, c.RunID, c.Project, c.Issue)
 	}
@@ -104,8 +100,6 @@ func TestTheCauseReportCommentNamesTheProjectByItsSlugAtTheTimeOfTheComment(t *t
 	waitUntil(t, "the Dispatcher tried to comment", func() bool {
 		return len(env.SolidTrace.CallsTo(recorder.IssueCommentsPath)) >= 1
 	})
-	// A person renames the Project in SolidTrace before the comment goes:
-	// Console finds the Project by its slug of now only.
 	shop.Slug = "store"
 	env.SolidTrace.SetProject(factorytest.Organization.Slug, shop)
 	env.SolidTrace.RefuseIssueComments(0)
@@ -160,12 +154,8 @@ func TestACommentOnAnIssueThatIsGoneIsGivenUpWithAWarning(t *testing.T) {
 	}
 }
 
-// cutNote is the line of a comment that the Dispatcher cut to Console's
-// limit.
 const cutNote = "The full text is on the Run's page: "
 
-// issueRunWithLongReport starts an Issue Run whose agent reports done with
-// the summary and the cause report, and gives the Run's comment.
 func issueRunWithLongReport(t *testing.T, summary, causeReport string) (dispatcherapi.Run, recorder.IssueComment) {
 	t.Helper()
 	env, ana := newEnv(t)
@@ -177,8 +167,6 @@ func issueRunWithLongReport(t *testing.T, summary, causeReport string) (dispatch
 	return run, oneIssueComment(t, env)
 }
 
-// checkFits checks that the comment is in Console's limit, in characters,
-// and that each cut is at a character boundary.
 func checkFits(t *testing.T, body string) {
 	t.Helper()
 	if n := utf8.RuneCountInString(body); n > recorder.MaxIssueCommentBody {
@@ -190,7 +178,6 @@ func checkFits(t *testing.T, body string) {
 }
 
 func TestALongIssueCommentIsCutToConsolesLimitAtTheSummaryFirst(t *testing.T) {
-	// 64 KiB of a 2-byte character, then a cause report that fits alone.
 	summary := strings.Repeat("é", 32<<10)
 	causeReport := "CAUSE " + strings.Repeat("c", 40_000) + " END"
 	run, c := issueRunWithLongReport(t, summary, causeReport)
@@ -208,7 +195,6 @@ func TestALongIssueCommentIsCutToConsolesLimitAtTheSummaryFirst(t *testing.T) {
 }
 
 func TestAnIssueCommentIsMeasuredInCharactersNotBytes(t *testing.T) {
-	// 124,000 bytes, but 62,000 characters: Console takes it.
 	summary := strings.Repeat("é", 32_000)
 	causeReport := strings.Repeat("ü", 30_000)
 	_, c := issueRunWithLongReport(t, summary, causeReport)
@@ -235,9 +221,6 @@ func TestALongPROpenedCommentOnTheIssueCutsTheCauseReportWhenTheSummaryIsNotEnou
 	}
 }
 
-// The check list alone can be over Console's limit: each check's command
-// can have 64 KiB. The comment is then cut at the end of the check list,
-// and still ends with the link to the Run's page.
 func TestAPROpenedCommentWhoseCheckListIsOverTheLimitIsCutToFit(t *testing.T) {
 	env, run := issueRunWithPRAndChecks(t, "true", "Fixed", "The cause", "true "+strings.Repeat("x", 40_000),
 		"true "+strings.Repeat("y", 40_000))
@@ -254,22 +237,16 @@ func TestAPROpenedCommentWhoseCheckListIsOverTheLimitIsCutToFit(t *testing.T) {
 	}
 }
 
-// issueRunWithPR starts an Issue Run whose agent commits, opens a PR, runs
-// the check command, and reports done with a cause report.
 func issueRunWithPR(t *testing.T, check string) (*factorytest.Env, dispatcherapi.Run) {
 	t.Helper()
 	return issueRunWithPRAndReport(t, check, "Fixed the rounding", cause)
 }
 
-// issueRunWithPRAndReport is issueRunWithPR with the report's summary and
-// cause report.
 func issueRunWithPRAndReport(t *testing.T, check, summary, causeReport string) (*factorytest.Env, dispatcherapi.Run) {
 	t.Helper()
 	return issueRunWithPRAndChecks(t, check, summary, causeReport)
 }
 
-// issueRunWithPRAndChecks is issueRunWithPRAndReport with a 'solidtrace
-// check COMMAND' for each of commands after the factory file's check.
 func issueRunWithPRAndChecks(t *testing.T, check, summary, causeReport string, commands ...string) (*factorytest.Env,
 	dispatcherapi.Run) {
 	t.Helper()

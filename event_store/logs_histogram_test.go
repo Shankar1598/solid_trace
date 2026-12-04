@@ -8,7 +8,6 @@ import (
 	"time"
 )
 
-// histogramRequest asks for the histogram and summary of a Query's Logs.
 type histogramRequest struct {
 	Query         string    `json:"query"`
 	From          time.Time `json:"from"`
@@ -16,8 +15,6 @@ type histogramRequest struct {
 	BucketSeconds int       `json:"bucket_seconds,omitempty"`
 }
 
-// histogramAnswer is the histogram and summary: Logs per bucket per Level,
-// and in all.
 type histogramAnswer struct {
 	BucketSeconds int `json:"bucket_seconds"`
 	Buckets       []struct {
@@ -42,15 +39,12 @@ func histogram(t *testing.T, env *TestEnv, req histogramRequest) histogramAnswer
 	return answer
 }
 
-// levelCounts are counts by Level, every Level and none present.
 func levelCounts(counts map[string]int) map[string]int {
 	all := map[string]int{"trace": 0, "debug": 0, "info": 0, "warn": 0, "error": 0, "fatal": 0, "none": 0}
 	maps.Copy(all, counts)
 	return all
 }
 
-// bucketsOf writes a histogram's buckets as "time count {levels}", leaving
-// out Levels with no Logs.
 func bucketsOf(answer histogramAnswer) []string {
 	var buckets []string
 	for _, b := range answer.Buckets {
@@ -87,7 +81,6 @@ func TestHistogramCountsLogsPerBucketAndLevelWithEmptyBuckets(t *testing.T) {
 		}
 	}
 
-	// ada and bob have no Level; di is the day before, outside the range.
 	check("once stored", "", []string{
 		"10:00:00 2 map[none:2]",
 		"10:30:00 1 map[error:1]",
@@ -95,7 +88,7 @@ func TestHistogramCountsLogsPerBucketAndLevelWithEmptyBuckets(t *testing.T) {
 		"11:30:00 0 map[]",
 	}, 4, map[string]int{"error": 2, "none": 2})
 
-	postLateLanguageLog(t, env) // fy, late at 10:45
+	postLateLanguageLog(t, env)
 	check("with a late Log", "", []string{
 		"10:00:00 2 map[none:2]",
 		"10:30:00 2 map[error:1 none:1]",
@@ -115,7 +108,6 @@ func TestHistogramCountsTheLogsARunReturns(t *testing.T) {
 	defer env.Cleanup()
 	seedLanguageLogs(t, env)
 
-	// Each Query, and the Query whose run returns the Logs it counts.
 	queries := map[string]string{
 		"":                                   "",
 		`where service == "api"`:             `where service == "api"`,
@@ -127,7 +119,6 @@ func TestHistogramCountsTheLogsARunReturns(t *testing.T) {
 		`where duration > 100 | take 1`:                                     `where duration > 100`,
 		`search "a" | project message | where message == "ed"`:              `search "a"`,
 	}
-	// From the day before, so di counts too.
 	from, to := languageAt(0, 0).AddDate(0, 0, -1), languageAt(13, 0)
 	check := func(when string) {
 		t.Helper()
@@ -157,16 +148,11 @@ func TestHistogramCountsTheLogsARunReturns(t *testing.T) {
 	check("with a late Log")
 }
 
-// An unfiltered histogram is read from counts kept by minute; one with a
-// filter, or buckets that aren't whole minutes, counts the Logs themselves.
-// Both count the same Logs, whenever they came.
 func TestAnUnfilteredHistogramCountsWhatAFilterKeepingEveryLogCounts(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
-	seedLanguageLogs(t, env) // the clock reads 11:30
+	seedLanguageLogs(t, env)
 
-	// Logs part-way into minutes, one with no Level; then Logs sent late
-	// into minutes that already have Logs, and into one that had none.
 	postAndProcess(t, env,
 		logJSON(t, "gil", languageAt(10, 10).Add(20*time.Second), map[string]any{"level": "warn"}),
 		logJSON(t, "hal", languageAt(10, 59).Add(59500*time.Millisecond), nil),
@@ -192,7 +178,6 @@ func TestAnUnfilteredHistogramCountsWhatAFilterKeepingEveryLogCounts(t *testing.
 			t.Errorf("[%s, %s) by %ds:\n unfiltered %+v\n filtered   %+v", r.From.Format(time.TimeOnly), r.To.Format(time.TimeOnly), r.BucketSeconds, got, want)
 		}
 	}
-	// Each of the nine Logs of the day is counted once.
 	if got := histogram(t, env, ranges[4]); got.Count != 9 || got.Levels["error"] != 3 || got.Levels["none"] != 4 {
 		t.Errorf("Expected 9 Logs, 3 errors and 4 with no Level, got %d %v", got.Count, got.Levels)
 	}

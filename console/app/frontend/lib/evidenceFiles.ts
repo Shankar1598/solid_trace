@@ -13,31 +13,24 @@ export interface EvidenceFile {
   deleted_at: string | null
 }
 
-/** The facts of an Agent session that EventStore gives, for the header of its group. */
 export type EvidenceSession = Pick<AgentSessionRow, 'person' | 'run'> & {
   title: string | null
   repository: string | null
   folder: string | null
 }
 
-/** One Agent session of the Evidence files page, with its files. */
 export interface EvidenceSessionGroup {
   session_id: string
-  /** Null when EventStore cannot answer, or has not stored the session yet. */
   session: EvidenceSession | null
   review_record: SessionReviewRecord | null
   newest_at: string
-  /** In upload order, the oldest first. */
   files: EvidenceFile[]
 }
 
 export interface EvidenceFilesProps {
   groups: EvidenceSessionGroup[]
-  /** The before of the next page, with older sessions. Null on the last page. */
   older: string | null
-  /** The newest upload that this page starts before. Null on the first page. */
   before_at: string | null
-  /** False when EventStore cannot give the Review records: then no session shows one. */
   review_records_known: boolean
   event_store: { available: boolean; error?: string }
 }
@@ -49,11 +42,6 @@ export const evidencePath = (slug: string, id: string) => `/${slug}/evidence/${i
 
 export const evidenceBytesPath = (slug: string, id: string) => `${evidencePath(slug, id)}/file`
 
-/**
- * What an Evidence file shows: the notice of a file that Evidence Retention
- * deleted, a video, the text of a Markdown file (EventStore keeps a text
- * body as text/markdown), or else an image.
- */
 export type EvidenceKind = { kind: 'deleted'; deletedAt: string } | { kind: StoredKind }
 
 type StoredKind = 'video' | 'text' | 'image'
@@ -65,7 +53,6 @@ export const evidenceKind = (file: Pick<EvidenceFile, 'content_type' | 'deleted_
 
 const KIND_NAMES: Record<StoredKind, string> = { video: 'Video', text: 'Text', image: 'Screenshot' }
 
-/** The name of a file by its kind and its caption, as the PR body names it. A deleted file keeps the name of what it was. */
 export function evidenceTitle(file: EvidenceFile): string {
   const kind = KIND_NAMES[kindOfType(file.content_type)]
   return file.caption ? `${kind}: ${file.caption}` : kind
@@ -81,23 +68,10 @@ export function evidenceDeletedText(createdAt: string, deletedAt: string): strin
   return `This evidence was deleted on ${DELETED_DAY.format(deleted)} by Evidence Retention, ${days} ${days === 1 ? 'day' : 'days'} after its upload.`
 }
 
-/**
- * Whether a click on a link to an Evidence file opens the popup: the main
- * button with no Cmd, Ctrl, Shift or Alt. Any other click keeps the
- * browser's way, such as a new tab.
- */
 export function isPlainClick(e: { button: number; metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; altKey: boolean; defaultPrevented: boolean }): boolean {
   return e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && !e.defaultPrevented
 }
 
-/**
- * The id of the Evidence file in `ids` whose page `href` links, in the
- * Organization `slug`, or null. The link is `<console>/<slug>/evidence/<id>`,
- * as `solidtrace evidence add` prints it, on any host: a Console can have
- * more than one address. A link from the root of this Console
- * (`/<slug>/evidence/<id>`) counts too. The path must be exactly that, with
- * an optional `/` at the end.
- */
 export function evidenceFileOfLink(href: string | undefined, slug: string, ids: string[]): string | null {
   if (!href) return null
   const absolute = /^https?:\/\//i.test(href)

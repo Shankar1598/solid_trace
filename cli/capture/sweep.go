@@ -60,8 +60,6 @@ func (c *Capturer) Sweep(ctx context.Context, projectsDir string) error {
 		if seen && unchanged(r, s) {
 			continue
 		}
-		// The sweep has no hook cwd: when no line of the transcript has a
-		// cwd, the start directory that an earlier call found is used.
 		in := Input{SessionID: s.ID, TranscriptPath: s.TranscriptPath, Cwd: r.StartDir, HookEventName: SessionStart}
 		if err := c.one(ctx, in, list, p); err != nil {
 			c.Log("sweep: %s: %v", s.ID, err)
@@ -76,9 +74,6 @@ func (c *Capturer) Sweep(ctx context.Context, projectsDir string) error {
 	return nil
 }
 
-// markFailed gives err to each Agent session that an earlier call matched
-// to a captured repository and that changed since its last upload. With no
-// list in hand the sweep cannot match the others, so their records stay.
 func (c *Capturer) markFailed(sessions []FoundSession, err error) {
 	for _, s := range sessions {
 		r, ok := RecordOf(c.Dir, s.ID)
@@ -92,15 +87,10 @@ func (c *Capturer) markFailed(sessions []FoundSession, err error) {
 	}
 }
 
-// unchanged is true when the last call uploaded the Agent session, and its
-// files did not change since then.
 func unchanged(r Record, s FoundSession) bool {
 	return r.Status == Uploaded && !r.Pending && r.Fingerprint == fingerprint(filepath.Dir(s.TranscriptPath), s.ID)
 }
 
-// stopsTheSweep is true for a failure that the next Agent session would
-// get too: no network, the sign-in, a server failure or its version. A
-// refusal of one Agent session, or a file that cannot be read, is not.
 func stopsTheSweep(err error) bool {
 	var pathErr *fs.PathError
 	if errors.As(err, &pathErr) {

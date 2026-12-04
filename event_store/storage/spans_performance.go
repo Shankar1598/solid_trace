@@ -8,53 +8,29 @@ import (
 	"github.com/ClickHouse/clickhouse-go/v2"
 )
 
-// Performance reads: a Project's Transactions by name, and one Transaction's
-// breakdown. They read segments for counts and durations, each weighted by
-// 1 / its sample rate so that a 1% sample stands for the requests it was
-// drawn from, and Spans for where the time went.
-
-// errorStatus is a segment's status that makes it an error: any the SDK sent
-// but "ok". A segment sent with none isn't one.
 const errorStatus = "status NOT IN ('', 'ok')"
 
-// TransactionsScope is a Project's Transactions over [From, To), in one
-// environment, or every one when Environment is "".
 type TransactionsScope struct {
 	ProjectID   uint32
 	From, To    time.Time
 	Environment string
 }
 
-// TransactionStats are a Transaction name's segments over a period.
 type TransactionStats struct {
-	// Sampled is how many were stored; Requests how many requests they
-	// stand for, each counted 1 / its sample rate.
-	Sampled  uint64
-	Requests float64
-	// Errors are the requests that failed, weighted as Requests are.
-	Errors float64
-	// DurationUs is the requests' time, weighted as Requests are.
-	DurationUs float64
-	// P50Us, P95Us and P99Us are percentiles of the sampled durations,
-	// unweighted.
+	Sampled             uint64
+	Requests            float64
+	Errors              float64
+	DurationUs          float64
 	P50Us, P95Us, P99Us float64
 }
 
-// TransactionTotals are a Transaction name's numbers over the range and the
-// period of the same length before it.
 type TransactionTotals struct {
 	Name              string
 	Current, Previous TransactionStats
 }
 
-// maxTransactionNames bounds the names one read answers, the most time
-// consuming first.
 const maxTransactionNames = 1000
 
-// Transactions reads a Project's Transaction names with segments in the
-// scope's range, the most time consuming first, each with its numbers over
-// the range and over the period of the same length before it. It also
-// answers the environments of the range's segments in every environment.
 func (ch *ClickHouse) Transactions(ctx context.Context, scope TransactionsScope) ([]TransactionTotals, []string, error) {
 	ctx = TagRead(ctx, scope.ProjectID, ReadTransactions)
 	previous := scope.From.Add(-scope.To.Sub(scope.From))
@@ -120,9 +96,6 @@ func (s *TransactionStats) setPercentiles(p []float64) {
 	}
 }
 
-// segmentsWhere is the condition on a Project's segments, of one
-// Transaction name unless name is "", in one environment unless
-// environment is "".
 func segmentsWhere(projectID uint32, name, environment string) (string, []any) {
 	where := "project_id = {project:UInt32} AND is_segment"
 	args := []any{clickhouse.Named("project", projectID)}
@@ -137,36 +110,22 @@ func segmentsWhere(projectID uint32, name, environment string) (string, []any) {
 	return where, args
 }
 
-// TransactionScope is one Transaction name's requests over [From, To), in
-// one environment, or every one when Environment is "".
 type TransactionScope struct {
 	ProjectID   uint32
 	Name        string
 	From, To    time.Time
 	Environment string
-	// Bucket is the width of the release series' points.
-	Bucket time.Duration
+	Bucket      time.Duration
 }
 
-// TransactionBreakdown is where one Transaction's time went.
 type TransactionBreakdown struct {
-	// Totals are its segments' numbers.
-	Totals TransactionStats
-	// Releases are its durations by its newest releases, the first seen
-	// first.
+	Totals   TransactionStats
 	Releases []ReleaseDurations
-	// Groups are its Spans' self time by group, the most first. A group
-	// has one op.
-	Groups []GroupSelfTime
-	// Repeats are the groups that repeat within a request, the most
-	// repeated first.
-	Repeats []RepeatedGroup
-	// Slowest are its slowest requests, the slowest first.
-	Slowest []SlowRequest
+	Groups   []GroupSelfTime
+	Repeats  []RepeatedGroup
+	Slowest  []SlowRequest
 }
 
-// ReleaseDurations are a release's sampled durations over the range, and in
-// each bucket of it that has any.
 type ReleaseDurations struct {
 	Release      string
 	Sampled      uint64
@@ -180,16 +139,11 @@ type ReleasePoint struct {
 	P50Us, P95Us float64
 }
 
-// GroupSelfTime is the self time of a group's Spans, weighted as requests
-// are, with one of its descriptions as sent.
 type GroupSelfTime struct {
 	Group, Op, Description string
 	SelfTimeUs             float64
 }
 
-// RepeatedGroup is a group that some request ran more than once: the median
-// and the most times a request with it ran it, and how many sampled requests
-// ran it.
 type RepeatedGroup struct {
 	Group, Op, Description string
 	Median                 float64
@@ -197,7 +151,6 @@ type RepeatedGroup struct {
 	Requests               uint64
 }
 
-// SlowRequest is one sampled request of a Transaction.
 type SlowRequest struct {
 	TraceID     string
 	Start       time.Time
@@ -207,16 +160,12 @@ type SlowRequest struct {
 	Environment string
 }
 
-// Most of each list a breakdown answers.
 const (
 	maxRepeatedGroups  = 20
 	maxSlowestRequests = 10
 	maxReleases        = 20
 )
 
-// TransactionBreakdown reads one Transaction's numbers, its durations by
-// release, its self time by group, its repeated groups and its slowest
-// requests.
 func (ch *ClickHouse) TransactionBreakdown(ctx context.Context, scope TransactionScope) (TransactionBreakdown, error) {
 	ctx = TagRead(ctx, scope.ProjectID, ReadTransaction)
 	var b TransactionBreakdown
@@ -224,14 +173,12 @@ func (ch *ClickHouse) TransactionBreakdown(ctx context.Context, scope Transactio
 	args = append(args, clickhouse.Named("from", scope.From), clickhouse.Named("to", scope.To))
 	inRange := " AND start >= {from:DateTime64(6, 'UTC')} AND start < {to:DateTime64(6, 'UTC')}"
 	segments += inRange
-	// Every row of the Transaction's requests, segments and Spans.
 	spans := "project_id = {project:UInt32} AND transaction = {transaction:String}" + inRange
 	if scope.Environment != "" {
 		spans += " AND environment = {environment:String}"
 	}
 	bucket := max(int64(scope.Bucket.Seconds()), 1)
 
-	// Its totals, each release's, and each release's by bucket.
 	rows, err := ch.conn.Query(ctx, fmt.Sprintf(`
 		SELECT grouping(release), release, count(), sum(1 / sample_rate), sum(1 / sample_rate * (%s)),
 			sum(duration_us / sample_rate), quantiles(0.5, 0.95, 0.99)(duration_us)
@@ -255,7 +202,7 @@ func (ch *ClickHouse) TransactionBreakdown(ctx context.Context, scope Transactio
 			return b, err
 		}
 		s.setPercentiles(percentiles)
-		if grouping == 1 { // the totals, grouped by no release
+		if grouping == 1 {
 			b.Totals = s
 		} else {
 			releases[release] = len(b.Releases)
@@ -266,7 +213,6 @@ func (ch *ClickHouse) TransactionBreakdown(ctx context.Context, scope Transactio
 	if err := rows.Err(); err != nil {
 		return b, err
 	}
-	// The newest releases, still the first seen first.
 	if over := len(b.Releases) - maxReleases; over > 0 {
 		b.Releases = b.Releases[over:]
 		clear(releases)
@@ -304,7 +250,6 @@ func (ch *ClickHouse) TransactionBreakdown(ctx context.Context, scope Transactio
 		return b, err
 	}
 
-	// Self time by group, its segment's included.
 	rows, err = ch.conn.Query(ctx, `
 		SELECT group_hash, any(op), any(description), sum(self_time_us / sample_rate) AS self
 		FROM spans WHERE `+spans+`
@@ -325,8 +270,6 @@ func (ch *ClickHouse) TransactionBreakdown(ctx context.Context, scope Transactio
 		return b, err
 	}
 
-	// Repeats are per request: each of a request's Spans in a group has the
-	// group's count in it.
 	rows, err = ch.conn.Query(ctx, fmt.Sprintf(`
 		SELECT group_hash, any(op), any(description), quantile(0.5)(repeats), max(repeats), count()
 		FROM (

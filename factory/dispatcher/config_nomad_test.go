@@ -84,7 +84,6 @@ func TestTheConfigurationNamesTheOneWrongNomadSetting(t *testing.T) {
 			}
 		})
 	}
-	// With no Nomad address there is no Runner, and the rest is not needed.
 	if _, err := dispatcher.LoadConfig("", nomadEnv(map[string]string{dispatcher.EnvNomadAddress: "",
 		dispatcher.EnvMachineKinds: "", dispatcher.EnvWrapperURL: ""})); err != nil {
 		t.Errorf("with no Nomad address: %v", err)

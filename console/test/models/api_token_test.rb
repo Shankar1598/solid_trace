@@ -76,8 +76,6 @@ class ApiTokenTest < ActiveSupport::TestCase
     end
   end
 
-  # A limit never points to nothing: the token goes with its Project or
-  # its Organization.
   test "a token goes with the Project of its limit and with its Organization" do
     organization = create(:organization)
     create(:organization_user, organization: organization, user: @user)
@@ -95,8 +93,6 @@ class ApiTokenTest < ActiveSupport::TestCase
     assert_not ApiToken.exists?(scoped.id)
   end
 
-  # Child tokens: issue_child! always copies the parent's user and
-  # Organization, so these go through issue! with parent: directly.
   test "a child token acts only as its parent's user, in its parent's Organization" do
     acme = create(:organization)
     beta = create(:organization)

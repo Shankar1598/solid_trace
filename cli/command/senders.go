@@ -10,7 +10,6 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// projectList is a flag that can be given more than one time.
 type projectList []string
 
 func (l *projectList) String() string { return strings.Join(*l, ",") }
@@ -20,8 +19,6 @@ func (l *projectList) Set(v string) error {
 	return nil
 }
 
-// senders is 'senders list', 'senders create NAME [--project P]...' and
-// 'senders delete ID'.
 func senders(ctx context.Context, args []string, env Env) int {
 	const use = "solidtrace senders: give list, create NAME [--project PROJECT]..., or delete SENDER_ID"
 	if len(args) == 0 || (args[0] != "list" && args[0] != "create" && args[0] != "delete") {

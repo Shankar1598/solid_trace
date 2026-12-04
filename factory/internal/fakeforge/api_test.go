@@ -35,7 +35,6 @@ func call(t *testing.T, f *fakeforge.Forge, token, method, path string, body any
 	return a
 }
 
-// get gives the value at a dotted path of a JSON object.
 func get(v any, path string) any {
 	for _, k := range strings.Split(path, ".") {
 		m, ok := v.(map[string]any)
@@ -133,8 +132,6 @@ func TestPRAndCommentsInBitbucketShapes(t *testing.T) {
 	}
 }
 
-// The list gives only open PRs with no state parameter, as Bitbucket
-// does, and applies each BBQL term that the fake knows.
 func TestPRListFiltersAsBitbucketDoes(t *testing.T) {
 	f := fakeforge.New(t)
 	f.AddRepo(repo, nil)
@@ -208,8 +205,6 @@ func TestGitNeedsTheTokenUser(t *testing.T) {
 	}
 }
 
-// A Dispatcher polls the API while the test acts as a person. Under
-// `go test -race`, this finds an answer that is encoded with no lock.
 func TestAPIAnswersAndPersonHelpersAtTheSameTime(t *testing.T) {
 	f := fakeforge.New(t)
 	f.AddRepo(repo, nil)

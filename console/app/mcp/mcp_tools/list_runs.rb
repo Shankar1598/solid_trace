@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # The Runs of an Organization, as its Runs page lists them.
   class ListRuns < Base
     include RunTool
 
@@ -52,8 +51,6 @@ module McpTools
       end
     end
 
-    # The Project of the project filter: one of the Organization's, not
-    # its Agent Project.
     def factory_project
       return if arguments[:project].blank?
 

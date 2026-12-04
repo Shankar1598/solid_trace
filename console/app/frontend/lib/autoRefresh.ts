@@ -1,5 +1,3 @@
-// How often a page over a relative range runs again: a Dashboard keeps its
-// choice for everyone, and the Logs explorer keeps the viewer's in the browser.
 import type { StorageLike } from './recentQueries'
 
 export type AutoRefresh = 'off' | '15s' | '30s' | '1m' | '5m'
@@ -11,7 +9,6 @@ export const isAutoRefresh = (value: unknown): value is AutoRefresh => AUTO_REFR
 
 const LOGS_KEY = 'solidtrace.logsAutoRefresh'
 
-/** The explorer's auto-refresh in this browser: 15s until the viewer picks another. */
 export function readLogsAutoRefresh(storage: StorageLike | null): AutoRefresh {
   try {
     const value = storage?.getItem(LOGS_KEY)
@@ -25,6 +22,5 @@ export function saveLogsAutoRefresh(storage: StorageLike | null, value: AutoRefr
   try {
     storage?.setItem(LOGS_KEY, value)
   } catch {
-    // Storage is full or blocked: the choice lasts until the page closes.
   }
 }

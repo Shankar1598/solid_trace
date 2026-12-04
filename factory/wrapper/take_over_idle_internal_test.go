@@ -15,8 +15,6 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// idleExecution is a take-over Execution whose terminal runs, with the
-// Dispatcher at url.
 func idleExecution(t *testing.T, url string) (*execution, *bytes.Buffer) {
 	t.Helper()
 	identity := filepath.Join(t.TempDir(), "identity")
@@ -36,11 +34,6 @@ func idleExecution(t *testing.T, url string) (*execution, *bytes.Buffer) {
 	return e, &log
 }
 
-// The Dispatcher's answer to the idle call: a hand-back (its command then
-// ends the take-over), an end with no hand-back when the Run does not
-// continue, and no end when the Dispatcher is from before the idle call.
-// With no answer, or with one that is not final, the take-over does not
-// end: the wrapper calls again.
 func TestAnIdleTakeOverEndsByTheDispatchersAnswerToTheIdleCall(t *testing.T) {
 	for name, c := range map[string]struct {
 		status        int
@@ -87,15 +80,9 @@ func TestAnIdleTakeOverEndsByTheDispatchersAnswerToTheIdleCall(t *testing.T) {
 	}
 }
 
-// Only the hand-back command of the idle call ends the take-over with the
-// idle limit as its error. A person's hand-back has no such error, also
-// when it comes while the idle call is open, or after an idle call that
-// did not hand the Run back.
 func TestOnlyTheIdleCallsHandBackEndsWithTheIdleLimit(t *testing.T) {
 	why := idleWhy(dispatcherapi.DefaultIdleLimit)
 	for name, c := range map[string]struct {
-		// idle is the answer to the idle call (0: no answer). during: the
-		// answer comes after the hand-back command.
 		idle      int
 		during    bool
 		idleLimit bool

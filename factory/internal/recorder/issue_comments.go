@@ -8,46 +8,30 @@ import (
 	"unicode/utf8"
 )
 
-// IssueCommentsPath is Console's API for a comment on an Issue
-// (IssueCommentsController).
 const IssueCommentsPath = "/api/issue_comments"
 
-// MaxIssueCommentBody is the longest body that Console takes, in
-// characters (IssueCommentsController::MAX_BODY).
 const MaxIssueCommentBody = 65_536
 
-// IssueComment is one comment that the factory added to an Issue.
 type IssueComment struct {
-	// Project is the Project's slug, and Issue the Issue's number.
 	Project string
 	Issue   int
 	Body    string
 	RunID   string
-	// Token is the token that sent it.
-	Token string
+	Token   string
 }
 
-// RefuseIssueComments makes each later comment get status (0 accepts
-// again), as Console gives when it is down (503) or has no such Issue
-// (404).
 func (r *Recorder) RefuseIssueComments(status int) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.refuseComments = status
 }
 
-// IssueComments are the comments that the recorder took, oldest first.
 func (r *Recorder) IssueComments() []IssueComment {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return slices.Clone(r.comments)
 }
 
-// serveIssueComments answers POST /api/issue_comments for an active
-// token with issues:comment, in the shapes of Console's answer: 401 for
-// another token, 403 with no issues:comment, 422 for a body that is not
-// the API's or is longer than MaxIssueCommentBody, and 404 for a Project
-// slug that the token's Organization does not have now.
 func (r *Recorder) serveIssueComments(w http.ResponseWriter, call Call) {
 	token, _ := strings.CutPrefix(call.Authorization, "Bearer ")
 	r.mu.Lock()
@@ -97,8 +81,6 @@ func (r *Recorder) serveIssueComments(w http.ResponseWriter, call Call) {
 		"author": map[string]any{"name": "Factory", "run": map[string]string{"id": body.RunID}}, "body": body.Body}})
 }
 
-// hasProject is true when an Organization of the token's answer has a
-// Project with slug now. The caller holds r.mu.
 func (r *Recorder) hasProject(answer Answer, slug string) bool {
 	for _, o := range answer.Organizations {
 		if slices.ContainsFunc(r.projects[o.Slug], func(p Project) bool { return p.Slug == slug }) {

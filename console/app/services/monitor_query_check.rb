@@ -1,23 +1,5 @@
 # frozen_string_literal: true
 
-# Checks, when a Monitor is saved, that EventStore can run its Query the way
-# its kind needs, and adds to the Monitor's errors on :query when it can't
-# (on :sql for a SQL Monitor, LogMonitor#text_attribute).
-#
-# - Either kind: validate says the Query has no mistakes and names no
-#   Dashboard filter ($service), which only a Dashboard's Charts fill in; a
-#   Monitor would run it as All, a value nobody chose.
-# - Threshold: the Query ends in a summarize (or count), and a dry run over
-#   the Monitor's range gives a table with exactly one number column and no
-#   time bins.
-# - Match: arming it (after_batch "") checks the Query returns Logs, and
-#   gives the ingest_cursor its runs start from, which the Monitor keeps when
-#   it has to start again (#arm?).
-# - SQL, for a Threshold monitor only: refused while SQL queries are off;
-#   else a dry run over the Monitor's range on EventStore's SQL endpoint
-#   names no Dashboard filter ({service:Array(String)}), and gives a table
-#   with exactly one number column. SQL that doesn't run gives ClickHouse's
-#   message.
 class MonitorQueryCheck
   SUMMARIZE = "must end in a summarize that gives one number per group, such as " \
     "| summarize count() by service, for a Threshold monitor to compare with its threshold"
@@ -115,7 +97,6 @@ class MonitorQueryCheck
     @monitor.arm(answer["ingest_cursor"], @now) if @monitor.arm?
   end
 
-  # EventStore's errors for the Query, each with where it starts.
   def query_errors(body)
     EventStore.mistakes(body).each { |mistake| add(mistake) }
   end

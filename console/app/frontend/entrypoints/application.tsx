@@ -19,7 +19,6 @@ createInertiaApp({
   },
   setup({ el, App, props }) {
     reportBrowserErrors((props.initialPage.props as unknown as SharedProps).browser_errors)
-    // A page that throws while it renders shows PageCrash, not a blank page.
     createRoot(el).render(
       <>
         <ErrorBoundary fallback={({ error }) => <PageCrash error={error} />}>

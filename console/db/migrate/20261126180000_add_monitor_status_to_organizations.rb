@@ -1,11 +1,5 @@
 # frozen_string_literal: true
 
-# An Organization can choose one Integration that is told when its Monitors
-# are not running, and when they run again. Each Monitor keeps since when it
-# has not run, and the Integration that was told about it. These messages are
-# about an Organization's Monitors, not about one Issue or one Monitor
-# group. So a Notification of those two kinds has neither subject.
-#
 # SQLite adds a foreign key or a check constraint by making the table again:
 # it copies the rows, drops the table and makes it from the copy. The drop
 # runs the ON DELETE actions of the tables that point at it, and so deletes

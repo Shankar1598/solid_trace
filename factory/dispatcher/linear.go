@@ -17,36 +17,18 @@ import (
 	"github.com/solidtrace/factory/linear"
 )
 
-// Linear connections (W3). An Admin installs a Linear OAuth app with
-// actor=app through the CLI ('solidtrace connections add linear'), so
-// that the factory's status changes and comments show as the app. The
-// CLI gives the approval's code; the Dispatcher exchanges it, keeps the
-// app's client secret and the tokens sealed in the connection's token,
-// and refreshes the access token (24 hours) with the rotating refresh
-// token. A connection is of one team of the workspace: the issues of
-// other teams are not its tickets. A ticket is a Linear issue; its
-// routing field is a label group, and its value is the name of the
-// issue's label in that group.
-
-// linearBackstop is how often the timer reconciles a Linear connection.
 const linearBackstop = 5 * time.Minute
 
-// linearRefreshBefore is how long before its expiry the Dispatcher
-// refreshes an access token.
 const linearRefreshBefore = 5 * time.Minute
 
-// linearCredentials are what a Linear connection's sealed token holds.
 type linearCredentials struct {
-	ClientID     string    `json:"client_id"`
-	ClientSecret string    `json:"client_secret"`
-	AccessToken  string    `json:"access_token"`
-	RefreshToken string    `json:"refresh_token"`
-	ExpiresAt    time.Time `json:"expires_at"`
-	// App is the app's own Linear user: the actor of what the factory
-	// does on Linear.
-	App linear.User `json:"app"`
-	// Team is the connection's team.
-	Team linear.Team `json:"team"`
+	ClientID     string      `json:"client_id"`
+	ClientSecret string      `json:"client_secret"`
+	AccessToken  string      `json:"access_token"`
+	RefreshToken string      `json:"refresh_token"`
+	ExpiresAt    time.Time   `json:"expires_at"`
+	App          linear.User `json:"app"`
+	Team         linear.Team `json:"team"`
 }
 
 func (c linearCredentials) app() linear.App {
@@ -57,7 +39,6 @@ func (c *linearCredentials) use(t linear.Tokens) {
 	c.AccessToken, c.RefreshToken, c.ExpiresAt = t.AccessToken, t.RefreshToken, t.ExpiresAt
 }
 
-// linearTracker is the Tracker of Linear connections.
 type linearTracker struct {
 	d   *Dispatcher
 	api linear.API
@@ -78,8 +59,6 @@ func (l *linearTracker) Signature(header http.Header, body []byte) ([]byte, []by
 	return body, signature, err
 }
 
-// Delivery refuses a webhook whose webhookTimestamp is absent or more
-// than 60 seconds from now, either way.
 func (l *linearTracker) Delivery(header http.Header, body []byte, now time.Time) (Delivery, error) {
 	w, err := linear.ParseWebhook(body)
 	if err != nil {
@@ -105,8 +84,6 @@ func (l *linearTracker) Ticket(ctx context.Context, c TrackerConnection, id stri
 		issue, err = l.api.Issue(ctx, credentials.AccessToken, id)
 		return err
 	})
-	// An issue of another team is not a ticket of the connection, though
-	// the app can read it.
 	if errors.Is(err, linear.ErrNotFound) || (err == nil && issue.Team != team) {
 		return Ticket{}, ErrNoTicket
 	}
@@ -138,11 +115,6 @@ func (l *linearTracker) Comment(ctx context.Context, c TrackerConnection, id, bo
 	})
 }
 
-// Comments lists the comments on an issue of the connection's team. Only
-// a Linear user who is not an app is an insider: a member, or a guest
-// whom the team invited. The app's own user (the connection's identity),
-// another app, a bot actor (an integration) and an external user are
-// not.
 func (l *linearTracker) Comments(ctx context.Context, c TrackerConnection, id string) ([]TicketComment, error) {
 	var comments []linear.Comment
 	var team, issueTeam, self string
@@ -187,8 +159,6 @@ func (l *linearTracker) Comments(ctx context.Context, c TrackerConnection, id st
 	return list, nil
 }
 
-// linearTicket is the ticket of an issue. Its routing value is the name
-// of its label in the label group field.
 func linearTicket(issue linear.Issue, field string) Ticket {
 	t := Ticket{ID: issue.ID, URL: issue.URL, Title: issue.Title, Body: issue.Description, Status: issue.Status}
 	for _, label := range issue.Labels {
@@ -218,10 +188,6 @@ func (l *linearTracker) lock(id string) *sync.Mutex {
 	return l.locks[id]
 }
 
-// with runs call with the credentials of the connection, with a valid
-// access token. It
-// refreshes the token first when it expires in less than
-// linearRefreshBefore, and one time more when Linear refuses it (401).
 func (l *linearTracker) with(ctx context.Context, source WebhookSource, call func(linearCredentials) error) error {
 	lock := l.lock(source.ID)
 	lock.Lock()
@@ -264,8 +230,6 @@ func (l *linearTracker) refresh(ctx context.Context, source WebhookSource, c lin
 	return c, nil
 }
 
-// installLinear makes the Organization's Linear connection with the
-// request's {name} from the code of an approval, or replaces its tokens.
 func (d *Dispatcher) installLinear(w http.ResponseWriter, r *http.Request, p person) {
 	name := r.PathValue("name")
 	if !connectionPattern.MatchString(name) {
@@ -336,9 +300,6 @@ func (d *Dispatcher) installLinear(w http.ResponseWriter, r *http.Request, p per
 	d.writeConnection(w, p.organization.id, name)
 }
 
-// linearTeam is the team of an install: the team with the key (in any
-// case), or the one team that the app reads when key is "". problem says
-// why there is none, for the Admin.
 func linearTeam(ctx context.Context, api linear.API, token, key string) (linear.Team, string, error) {
 	teams, err := api.Teams(ctx, token)
 	if err != nil {
@@ -364,7 +325,6 @@ func linearTeam(ctx context.Context, api linear.API, token, key string) (linear.
 	return teams[0], "", nil
 }
 
-// linearCredentials opens the credentials of the Linear connection id.
 func (s *store) linearCredentials(id string) (linearCredentials, error) {
 	var c linearCredentials
 	var sealed []byte
@@ -382,8 +342,6 @@ func (s *store) linearCredentials(id string) (linearCredentials, error) {
 	return c, nil
 }
 
-// saveLinearCredentials replaces the credentials of the Linear connection
-// id.
 func (s *store) saveLinearCredentials(id string, c linearCredentials) error {
 	token, err := json.Marshal(c)
 	if err != nil {

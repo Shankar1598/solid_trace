@@ -1,14 +1,8 @@
 # frozen_string_literal: true
 
-# Two-factor through Console's pages, as the user's Authenticator app would
-# answer: codes computed from the secret the set-up page shows. Needs
-# @user, and time frozen so a code's step is certain.
 module TwoFactorTestHelper
   private
 
-  # Sets up the Authenticator app as the user would, keeps the Recovery
-  # codes it shows in @recovery_codes, signs out, and moves on to the next
-  # step, as the code that confirmed it is used up. Returns the secret.
   def with_authenticator_app
     sign_in_as @user
     secret = set_up_page["secret"]
@@ -25,7 +19,6 @@ module TwoFactorTestHelper
     assert_redirected_to second_step_url
   end
 
-  # A code from another secret, so it is wrong for any step near now.
   def wrong_code(secret)
     (code_for(secret).to_i + 1).to_s.rjust(6, "0").last(6)
   end

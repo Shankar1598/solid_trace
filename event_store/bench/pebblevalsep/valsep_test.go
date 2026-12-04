@@ -1,21 +1,3 @@
-// Package pebblevalsep is a throwaway benchmark for
-// .scratch/upgrade-pebble-duckdb/issues/03: should EventStore turn on Pebble
-// value separation for Event payloads? Results are in
-// .scratch/upgrade-pebble-duckdb/research/pebble-value-separation.md.
-//
-// Every test skips unless PEBBLE_VALSEP_BENCH=1. PEBBLE_VALSEP_POLICY picks the
-// policy: off (the default), on (MinimumSize 512), on2k (MinimumSize 2048) or
-// onz (on, with zstd blob files).
-// PEBBLE_VALSEP_MB sets how much Event data TestWrite writes (default 1024).
-// PEBBLE_VALSEP_LBASE_MB replaces LBaseMaxBytes's 64 MB, to give the store the
-// levels of a larger one.
-//
-//	PEBBLE_VALSEP_BENCH=1 PEBBLE_VALSEP_POLICY=on go test -p 1 -count=1 -v -run 'TestWrite$' ./bench/pebblevalsep/
-//
-// Run one test at a time, in the order TestWrite, TestGet, TestCompact; each
-// takes under a minute. TestWrite leaves its store in
-// ~/.cache/solid-trace/pebble-valsep/<policy>[-lbase<MB>] for the other two.
-// TestTiering stands alone. TestClean deletes every store.
 package pebblevalsep
 
 import (
@@ -46,10 +28,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// policies are the value separation settings compared. "on" is what Pebble's
-// own benchmark tool uses (cmd/pebble/db.go); every generated Event is over
-// its 512 B threshold. "on2k" separates only Events of 2 KB or more. "onz" is
-// "on" with zstd for blob files written into L0–L4 (see zstdBlobs).
 var policies = map[string]func() pebble.ValueSeparationPolicy{
 	"off":  nil,
 	"on":   separateFrom(512),
@@ -66,12 +44,6 @@ func separateFrom(minimumSize int) func() pebble.ValueSeparationPolicy {
 	}
 }
 
-// zstdBlobs gives L0–L4 the Balanced compression profile, as
-// DBCompressionBalanced gives L6, so blob files are zstd, not MinLZ. A blob
-// file is compressed for the level its flush or compaction writes, and
-// Events' blob files are written by flushes, into L0. The Fast profile (L5's)
-// is not enough: its adaptive compressor keeps MinLZ unless zstd saves a
-// further 30%, and Event JSON in 4 KB blocks doesn't.
 func zstdBlobs(o *pebble.Options) {
 	for i := range 5 {
 		o.Levels[i].Compression = func() *sstable.CompressionProfile { return sstable.BalancedCompression }
@@ -79,23 +51,16 @@ func zstdBlobs(o *pebble.Options) {
 }
 
 const (
-	// payloadCount distinct payloads are generated; each write copies one
-	// and gives it its own event_id.
 	payloadCount = 8192
-	// writers is how many goroutines write, like concurrent ingest requests.
-	writers = 4
-	keyLen  = 20
+	writers      = 4
+	keyLen       = 20
 )
 
-// projectWeights spreads Events over four Projects, one much busier than
-// the rest, so Event keys grow at four places in the keyspace.
 var projectWeights = []int{55, 25, 15, 5}
 
 type env struct {
 	root, policy string
-	// lbaseMB, when set, replaces LBaseMaxBytes's 64 MB, so a small store
-	// has the levels of a larger one.
-	lbaseMB int
+	lbaseMB      int
 }
 
 func envOrSkip(t *testing.T) env {
@@ -123,7 +88,6 @@ func envOrSkip(t *testing.T) env {
 	return e
 }
 
-// name names the store: the policy, and the LBaseMaxBytes if not 64 MB.
 func (e env) name() string {
 	if e.lbaseMB != 0 {
 		return fmt.Sprintf("%s-lbase%d", e.policy, e.lbaseMB)
@@ -135,7 +99,6 @@ func (e env) storeDir() string { return filepath.Join(e.root, e.name()) }
 func (e env) keysFile() string { return filepath.Join(e.root, e.name()+".keys") }
 func (e env) userFile() string { return filepath.Join(e.root, e.name()+".user") }
 
-// open opens the store with the policy.
 func (e env) open(t *testing.T, ev *events) *pebble.DB {
 	t.Helper()
 	return openStore(t, e.storeDir(), e.policy, ev, func(o *pebble.Options) {
@@ -145,7 +108,6 @@ func (e env) open(t *testing.T, ev *events) *pebble.DB {
 	})
 }
 
-// written returns TestWrite's keys and its bytes of keys and values.
 func (e env) written(t *testing.T) ([]byte, float64) {
 	t.Helper()
 	keys, err := os.ReadFile(e.keysFile())
@@ -163,7 +125,6 @@ func (e env) written(t *testing.T) ([]byte, float64) {
 	return keys, n
 }
 
-// events records what Pebble's EventListener and Logger report.
 type events struct {
 	mu         sync.Mutex
 	stalls     int
@@ -204,7 +165,6 @@ func (ev *events) note(format string, args ...any) {
 	ev.mu.Unlock()
 }
 
-// Infof, Errorf and Fatalf make events Pebble's Logger.
 func (ev *events) Infof(format string, args ...any) {
 	ev.mu.Lock()
 	ev.messages = append(ev.messages, "info: "+fmt.Sprintf(format, args...))
@@ -216,7 +176,6 @@ func (ev *events) Fatalf(format string, args ...any) {
 	panic(fmt.Sprintf(format, args...))
 }
 
-// openStore opens Pebble with storage/pebble.go's options and the policy.
 func openStore(t *testing.T, dir, policy string, ev *events, tweak func(*pebble.Options)) *pebble.DB {
 	t.Helper()
 	opts := &pebble.Options{
@@ -247,16 +206,11 @@ type writeResult struct {
 	events    int
 	userBytes int64
 	elapsed   time.Duration
-	// keys holds every Event key, keyLen bytes each, in commit order; sums
-	// the CRC-32 of each one's value.
-	keys    []byte
-	sums    []uint32
-	latency []time.Duration
+	keys      []byte
+	sums      []uint32
+	latency   []time.Duration
 }
 
-// writeEvents writes Events until target bytes of keys and values are
-// written, the way PebbleWriter.WriteEvent does: one batch per Event, a
-// UUIDv7 key generated under a mutex, committed with NoSync.
 func writeEvents(db *pebble.DB, payloads [][]byte, target int64) writeResult {
 	var (
 		mu      sync.Mutex
@@ -327,10 +281,6 @@ func writeEvents(db *pebble.DB, payloads [][]byte, target int64) writeResult {
 	return res
 }
 
-// settle flushes the memtable and waits until no flush or compaction has
-// run for two seconds. It doesn't wait for Compact.EstimatedDebt to reach
-// zero: Event keys only grow, so L0's files don't overlap, L0's score stays
-// under 1 however many files it holds, and Pebble leaves them there.
 func settle(t *testing.T, db *pebble.DB, timeout time.Duration) time.Duration {
 	t.Helper()
 	start := time.Now()
@@ -353,14 +303,10 @@ func settle(t *testing.T, db *pebble.DB, timeout time.Duration) time.Duration {
 	return time.Since(start)
 }
 
-// amp is the write amplification and space Metrics report.
 type amp struct {
 	wal, flushed, compacted, tables, blobs uint64
 }
 
-// measure reads amp from Metrics. Pebble v2.1.7 counts a flush's blob files
-// in both BlobBytesFlushed and BlobBytesCompacted (compaction.go:3451-3454),
-// so the flushed bytes are taken out of the compacted ones.
 func measure(m *pebble.Metrics) amp {
 	a := amp{wal: m.WAL.BytesWritten, blobs: m.BlobFiles.LiveSize}
 	for _, l := range m.Levels {
@@ -404,9 +350,6 @@ func latencies(d []time.Duration) string {
 	return fmt.Sprintf("p50 %s, p99 %s, max %s", percentile(d, 0.5), percentile(d, 0.99), percentile(d, 1))
 }
 
-// TestWrite writes PEBBLE_VALSEP_MB of Events at saturation into a new
-// store, waits for compactions to settle, and reports write amplification,
-// space and throughput. It keeps the store and its keys for TestGet.
 func TestWrite(t *testing.T) {
 	e := envOrSkip(t)
 	targetMB := 1024
@@ -456,8 +399,6 @@ func TestWrite(t *testing.T) {
 	}
 }
 
-// dropPageCache asks the kernel to drop every file of dir from the page
-// cache, so the next reads go to disk.
 func dropPageCache(t *testing.T, dir string) {
 	t.Helper()
 	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
@@ -476,7 +417,6 @@ func dropPageCache(t *testing.T, dir string) {
 	}
 }
 
-// warmPageCache reads every file of dir once.
 func warmPageCache(t *testing.T, dir string) {
 	t.Helper()
 	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
@@ -496,7 +436,6 @@ func warmPageCache(t *testing.T, dir string) {
 	}
 }
 
-// timeGets times n Gets of keys picked at random from keys[lo:hi).
 func timeGets(t *testing.T, db *pebble.DB, keys []byte, lo, hi, n int, seed uint64) []time.Duration {
 	t.Helper()
 	r := rand.New(rand.NewPCG(seed, 3))
@@ -516,15 +455,10 @@ func timeGets(t *testing.T, db *pebble.DB, keys []byte, lo, hi, n int, seed uint
 	return out
 }
 
-// TestGet times point reads of TestWrite's store: recent and old Events,
-// cold (store reopened, its files dropped from the page cache) and warm
-// (files in the page cache, the default 8 MB block cache). It also times a
-// scan like EventsAfter's.
 func TestGet(t *testing.T) {
 	e := envOrSkip(t)
 	keys, _ := e.written(t)
 	n := len(keys) / keyLen
-	// Recent is the newest 5% of Events; old is the oldest half.
 	recentLo, oldHi := n-n/20, n/2
 	ev := &events{}
 
@@ -542,15 +476,11 @@ func TestGet(t *testing.T) {
 	warmPageCache(t, e.storeDir())
 	db := e.open(t, ev)
 	defer db.Close()
-	// Recent: the newest 2,000 Events, read once first, so most of their
-	// blocks are in the block cache.
 	timeGets(t, db, keys, n-2000, n, 4000, 2)
 	t.Logf("warm hot Get (newest 2,000): %s", latencies(timeGets(t, db, keys, n-2000, n, 50_000, 3)))
 	t.Logf("warm recent Get (newest 5%%): %s", latencies(timeGets(t, db, keys, recentLo, n, 50_000, 4)))
 	t.Logf("warm old Get (oldest half): %s", latencies(timeGets(t, db, keys, 0, oldHi, 50_000, 5)))
 
-	// Scan 100,000 Events of Project 1 from the middle of its range, as
-	// Event processing does with EventsAfter.
 	mid := keys[(n/2)*keyLen : (n/2+1)*keyLen]
 	lower := slices.Clone(mid)
 	binary.BigEndian.PutUint32(lower, 1)
@@ -572,10 +502,6 @@ func TestGet(t *testing.T) {
 	t.Logf("warm scan: %d Events, %s in %s, %.0f MB/s", count, mb(uint64(size)), elapsed.Round(time.Millisecond), float64(size)/(1<<20)/elapsed.Seconds())
 }
 
-// TestCompact compacts TestWrite's store down to the last level, where years
-// of writes would eventually take most Events, and reports what that wrote
-// and the space after. Then it times cold and warm Gets again. Run it after
-// TestGet: it changes the store.
 func TestCompact(t *testing.T) {
 	e := envOrSkip(t)
 	keys, user := e.written(t)
@@ -607,7 +533,6 @@ func TestCompact(t *testing.T) {
 	t.Logf("warm Get after full compaction: %s", latencies(timeGets(t, db, keys, 0, n, 50_000, 7)))
 }
 
-// dirSizes sums the sizes of dir's files by extension.
 func dirSizes(t *testing.T, dir string) string {
 	t.Helper()
 	sizes := map[string]int64{}
@@ -638,10 +563,6 @@ func dirSizes(t *testing.T, dir string) string {
 	return strings.Join(parts, ", ")
 }
 
-// TestTiering opens a store with a shared tier on a local directory, as
-// config's "local" tier kind does, writes 256 MB of Events, then compacts
-// everything, and reports where tables and blob files are. Then it reopens
-// the store and reads every Event back.
 func TestTiering(t *testing.T) {
 	e := envOrSkip(t)
 	payloads := newPayloads(payloadCount, 1)
@@ -649,9 +570,7 @@ func TestTiering(t *testing.T) {
 		name     string
 		strategy remote.CreateOnSharedStrategy
 	}{
-		// A tier with Level > 0 (storage/pebble.go): L5 and L6 on the tier.
 		{"lower", remote.CreateOnSharedLower},
-		// A tier with Level 0: every level on the tier.
 		{"all", remote.CreateOnSharedAll},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -728,7 +647,6 @@ func TestTiering(t *testing.T) {
 	}
 }
 
-// TestClean deletes every store and key file.
 func TestClean(t *testing.T) {
 	e := envOrSkip(t)
 	if err := os.RemoveAll(e.root); err != nil {

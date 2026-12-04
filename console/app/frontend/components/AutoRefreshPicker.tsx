@@ -6,7 +6,6 @@ import { AUTO_REFRESHES, AUTO_REFRESH_MS, type AutoRefresh } from '@/lib/autoRef
 const LABELS: Record<AutoRefresh, string> = { off: 'Off', '15s': '15s', '30s': '30s', '1m': '1m', '5m': '5m' }
 const ITEMS = AUTO_REFRESHES.map(value => ({ value, label: LABELS[value] }))
 
-/** Picks how often the page runs again; `paused` says why it isn't now, when on. */
 export function AutoRefreshPicker({ value, onChange, paused }: { value: AutoRefresh; onChange: (value: AutoRefresh) => void; paused?: string | null }) {
   const title = value === 'off' ? 'Auto-refresh is off' : paused ? `Auto-refresh paused: ${paused}` : `Auto-refresh every ${LABELS[value]}`
   return (
@@ -22,10 +21,6 @@ export function AutoRefreshPicker({ value, onChange, paused }: { value: AutoRefr
   )
 }
 
-/**
- * Calls `tick` every `every` while `active`, skipping ticks while the tab is
- * hidden: a page nobody sees doesn't need its answers again.
- */
 export function useAutoRefresh(every: AutoRefresh, active: boolean, tick: () => void) {
   const latest = useRef(tick)
   latest.current = tick

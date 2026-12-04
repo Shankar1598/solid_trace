@@ -6,13 +6,6 @@ import type { SharedProps } from '@/types'
 
 const ALL = '__all'
 
-/**
- * The filter row of Performance and a Transaction's page, as Issues has one:
- * the Project and environment joined, then the range. Picking one visits
- * `path` with both in its search, as the Logs explorer keeps its range, and
- * with `more`, such as the Transaction's name. `project` shows the Project
- * picker, which opens that Project's Performance in the same range.
- */
 export function PerformanceFilters({ path, project, range, environment, environments, more }: {
   path: string
   project?: string

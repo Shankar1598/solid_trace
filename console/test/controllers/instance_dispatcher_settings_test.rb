@@ -3,10 +3,6 @@
 require "test_helper"
 require "webmock/minitest"
 
-# Settings → Instance: the Dispatcher's private API URL. Only an Instance
-# admin sets it. With none, Console shows no part of the Factory that needs
-# the Dispatcher; with one, the page shows the Dispatcher's status, or a
-# clear error when the Dispatcher does not answer.
 class InstanceDispatcherSettingsTest < ActionDispatch::IntegrationTest
   include IntegrationTestHelper
   include TwoFactorTestHelper
@@ -245,7 +241,6 @@ class InstanceDispatcherSettingsTest < ActionDispatch::IntegrationTest
     response.parsed_body
   end
 
-  # The deferred dispatcher prop, as the page loads it after it shows.
   def dispatcher_prop
     get instance_settings_url(org_slug: @organization.slug), headers: partial_headers
     assert_response :success

@@ -8,19 +8,10 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// vmWaitWarning is how long a Run waits for a VM before the Dispatcher
-// writes a warning Log. A cluster that is at its maximum, or a group that
-// cannot get Spot capacity, makes Runs wait in the queue (the operator
-// guide, "Scaling").
 const vmWaitWarning = 10 * time.Minute
 
-// reasonWaitingForVM is the reason of a queued Run whose Execution is
-// with the Runner and has no machine yet.
 const reasonWaitingForVM = "waiting for a VM: the Runner has not placed the Execution on a machine yet"
 
-// warnLongVMWaits writes one warning Log for each Execution that has
-// waited more than vmWaitWarning, at the Dispatcher's clock, for the
-// Runner to give it a machine.
 func (d *Dispatcher) warnLongVMWaits() {
 	waits, err := d.store.longVMWaits(d.now().Add(-vmWaitWarning))
 	if err != nil {
@@ -44,10 +35,6 @@ func (d *Dispatcher) warnLongVMWaits() {
 
 type vmWait struct{ run, execution string }
 
-// longVMWaits are the Executions that the Runner holds with no machine,
-// that were dispatched at or before cutoff, and that have no warning yet. A take-over
-// Execution (form interactive) runs in the allocation of the Execution before it: it waits for
-// no VM.
 func (s *store) longVMWaits(cutoff time.Time) ([]vmWait, error) {
 	rows, err := s.db.Query(`SELECT run_id, id FROM executions WHERE state = ? AND form = '' AND placed_at IS NULL
 		AND wait_warned_at IS NULL AND dispatched_at <= ? ORDER BY dispatched_at, id`,
@@ -67,8 +54,6 @@ func (s *store) longVMWaits(cutoff time.Time) ([]vmWait, error) {
 	return waits, rows.Err()
 }
 
-// markVMWaitWarned records the warning of an Execution. It is false when
-// the Execution has one already, or got a machine meanwhile.
 func (s *store) markVMWaitWarned(id string, at time.Time) (bool, error) {
 	res, err := s.db.Exec(`UPDATE executions SET wait_warned_at = ? WHERE id = ? AND state = ? AND placed_at IS NULL
 		AND wait_warned_at IS NULL`, at.UnixMicro(), id, dispatcherapi.ExecutionDispatched)
@@ -79,14 +64,8 @@ func (s *store) markVMWaitWarned(id string, at time.Time) (bool, error) {
 	return n > 0, err
 }
 
-// reasonPlaced is the reason of a queued Run whose Execution the Runner
-// placed on a machine, before the wrapper takes the task.
 const reasonPlaced = "starting on a machine: the Runner placed the Execution, and the wrapper has not started it yet"
 
-// markPlaced records that the Runner gave the Execution a machine. A Run
-// that waits for a VM for it is then queued with reasonPlaced, and a
-// queued run event carries that reason: the Console pages read the
-// reason from the last run event.
 func (s *store) markPlaced(id string, at time.Time) error {
 	tx, err := s.db.Begin()
 	if err != nil {

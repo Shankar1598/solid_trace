@@ -25,13 +25,6 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// The generic signed webhook (P5): POST /webhooks/generic/<sender id>.
-// A sender is a tool that an Admin gave a secret. Its delivery is the
-// truth, because the tool has no API that the Dispatcher can read (the
-// one exception to W0): a verified delivery starts the Run at once.
-
-// longPrompt says why a prompt over maxPrompt is refused ("" is not
-// over).
 func longPrompt(prompt string) string {
 	if len(prompt) <= maxPrompt {
 		return ""
@@ -40,27 +33,18 @@ func longPrompt(prompt string) string {
 		" KiB (" + strconv.Itoa(maxPrompt) + " bytes)"
 }
 
-// genericKind is the <kind> of a sender's webhook URL. No connection has
-// it.
 const genericKind = "generic"
 
-// The limits of a sender's delivery.
 const (
-	// maxPrompt is the longest prompt of a delivery or a person's start,
-	// in bytes.
-	maxPrompt = 64 << 10
-	// deliveryWindow is the longest time between a delivery's timestamp
-	// and the Dispatcher's clock, before or after.
+	maxPrompt      = 64 << 10
 	deliveryWindow = 5 * time.Minute
 	maxLink        = 2048
 	maxDedupeKey   = 256
 	maxAttributes  = 20
 	maxAttribute   = 1024
-	// maxSenderName is the most runes of a sender's name.
-	maxSenderName = 100
+	maxSenderName  = 100
 )
 
-// attributeName is the form of the name of a Run's attribute.
 var attributeName = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,64}$`)
 
 func (d *Dispatcher) senderURL(id string) string {
@@ -84,8 +68,6 @@ func (d *Dispatcher) listSenders(w http.ResponseWriter, r *http.Request, p perso
 	writeJSON(w, http.StatusOK, senders)
 }
 
-// createSender makes a sender with a new secret, which only this answer
-// gives.
 func (d *Dispatcher) createSender(w http.ResponseWriter, r *http.Request, p person) {
 	var save dispatcherapi.SaveSender
 	if !decode(w, r, &save, "the body must be a JSON object with name and projects") {
@@ -146,8 +128,6 @@ func (d *Dispatcher) deleteSender(w http.ResponseWriter, r *http.Request, p pers
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// readWebhookBody reads a webhook's raw body, at most MaxWebhookBody. It
-// answers the request itself when it cannot.
 func readWebhookBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
 	if r.ContentLength > MaxWebhookBody {
 		writeProblem(w, http.StatusRequestEntityTooLarge, "a webhook body is at most 1 MiB")
@@ -166,9 +146,6 @@ func readWebhookBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
 	return body, true
 }
 
-// genericSignature is the hex HMAC-SHA256 of a delivery with the sender's
-// secret: of the timestamp, a "." and the raw body. It is false when the
-// delivery's signature is not that one.
 func genericSignature(secret []byte, header http.Header, body []byte) (string, bool) {
 	mac := hmac.New(sha256.New, secret)
 	mac.Write([]byte(header.Get(dispatcherapi.HeaderTimestamp) + "."))
@@ -179,11 +156,6 @@ func genericSignature(secret []byte, header http.Header, body []byte) (string, b
 	return hex.EncodeToString(want), ok && err == nil && len(secret) > 0 && hmac.Equal(want, signature)
 }
 
-// genericWebhook serves a sender's delivery. The order: 404 for no such
-// sender, 413, 401 (signature, then the timestamp window), 429 (the
-// rate limit of verified webhooks), 400 (the body), the Run of a
-// repeated delivery, 403 or 422 (the Project), and in one transaction the
-// dedupe_key, the sender's limits (429) and the start (202).
 func (d *Dispatcher) genericWebhook(w http.ResponseWriter, r *http.Request, id string) {
 	sender, secret, err := d.store.sender(id)
 	if errors.Is(err, errNotFound) {
@@ -304,13 +276,10 @@ func (d *Dispatcher) writeGeneric(w http.ResponseWriter, org organization, resul
 		URL: d.config.SolidTraceURL + "/" + org.slug + "/runs/" + result.runID, Started: result.started})
 }
 
-// retryAfter is wait in whole seconds, rounded up, at least 1.
 func retryAfter(wait time.Duration) string {
 	return strconv.Itoa(max(int(math.Ceil(wait.Seconds())), 1))
 }
 
-// ownOrganizationFailure answers a request when the Dispatcher could not
-// find the Organization of its own token.
 func (d *Dispatcher) ownOrganizationFailure(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, errCallerRefused):
@@ -325,13 +294,8 @@ func (d *Dispatcher) ownOrganizationFailure(w http.ResponseWriter, err error) {
 	}
 }
 
-// factoryAttributePrefix starts the names of the attributes that only the
-// sender of a 'Factory' Integration sends (issue_runs.go). With them, a
-// Run gets an mcp:read token for its Project and comments on an Issue.
 const factoryAttributePrefix = "solidtrace."
 
-// factoryAttribute gives the first name, in order, of the attributes that
-// start with factoryAttributePrefix.
 func factoryAttribute(attributes map[string]string) (string, bool) {
 	names := slices.Sorted(maps.Keys(attributes))
 	i := slices.IndexFunc(names, func(name string) bool { return strings.HasPrefix(name, factoryAttributePrefix) })
@@ -341,8 +305,6 @@ func factoryAttribute(attributes map[string]string) (string, bool) {
 	return names[i], true
 }
 
-// readGeneric reads and checks a delivery's body into start, in its
-// stored form, or says what is wrong.
 func readGeneric(body []byte, start *dispatcherapi.GenericWebhook) string {
 	decoder := json.NewDecoder(bytes.NewReader(body))
 	decoder.DisallowUnknownFields()

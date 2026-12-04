@@ -19,8 +19,6 @@ class EventStoreMessageProcessorJob < ApplicationJob
   private
 
   def process_message(message)
-    # The status stays as it is while the message is handled, so a crash
-    # leaves it processable for the next run.
     message.update_columns(attempts: message.attempts + 1)
 
     begin
@@ -44,7 +42,6 @@ class EventStoreMessageProcessorJob < ApplicationJob
 
     issues = Issue.where(id: issue_ids).includes(:project)
     issues.each do |issue|
-      # Trigger integration notification
       newly_created = notification_type == :issue_created
       IntegrationNotificationJob.perform_later(issue, newly_created)
     end

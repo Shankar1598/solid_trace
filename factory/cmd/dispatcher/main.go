@@ -1,9 +1,3 @@
-// Command dispatcher is the Dispatcher: one binary with SQLite, on the
-// server VM beside the Nomad server. It reads the operator configuration
-// at start, from the file that -config (or DISPATCHER_CONFIG) names and
-// from the environment, and serves the private listener. 'dispatcher
-// accounts' adds, lists and removes the subscription accounts. 'dispatcher
-// version' prints the release.
 package main
 
 import (
@@ -24,9 +18,6 @@ import (
 	"github.com/solidtrace/factory/nomadrunner"
 )
 
-// Version is the release that this binary is, such as v0.19.0. A release
-// build sets it with -ldflags "-X main.Version=v0.19.0". A build from a
-// checkout is "dev", and accepts each solidtrace CLI.
 var Version = "dev"
 
 func main() {
@@ -35,9 +26,6 @@ func main() {
 	os.Exit(command(ctx, os.Args[1:], os.Getenv, os.Stdin, os.Stdout, os.Stderr))
 }
 
-// command is 'dispatcher accounts ...', the operator command for the pool
-// of subscription accounts, 'dispatcher version', or else the Dispatcher
-// itself (run).
 func command(ctx context.Context, args []string, getenv func(string) string, stdin io.Reader,
 	stdout, stderr io.Writer) int {
 	if len(args) == 1 && args[0] == "version" {
@@ -50,8 +38,6 @@ func command(ctx context.Context, args []string, getenv func(string) string, std
 	return run(ctx, args, getenv, stderr)
 }
 
-// run starts the Dispatcher and serves until ctx ends. It returns the exit
-// code: 1 when it cannot start, 2 for a wrong command line.
 func run(ctx context.Context, args []string, getenv func(string) string, stderr io.Writer) int {
 	flags := flag.NewFlagSet("dispatcher", flag.ContinueOnError)
 	flags.SetOutput(stderr)
@@ -71,7 +57,6 @@ func run(ctx context.Context, args []string, getenv func(string) string, stderr 
 		return fail(err)
 	}
 	options := dispatcher.Options{Log: log, Version: Version}
-	// With no Nomad address there is no Runner: each Run stays queued.
 	if config.NomadAddress != "" {
 		runner, err := nomadrunner.New(nomadrunner.FromConfig(config, log))
 		if err != nil {
@@ -97,8 +82,6 @@ func run(ctx context.Context, args []string, getenv func(string) string, stderr 
 			listener.Close()
 			return fail(fmt.Errorf("listen on %s (%s): %w", config.WebhookListen, dispatcher.EnvWebhookListen, err))
 		}
-		// The webhook listener is the Dispatcher's one public path: short
-		// timeouts, so that slow senders cannot hold its connections.
 		server := &http.Server{Handler: d.WebhookHandler(), ReadHeaderTimeout: 10 * time.Second,
 			ReadTimeout: 30 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: time.Minute,
 			MaxHeaderBytes: 64 << 10}
@@ -108,8 +91,6 @@ func run(ctx context.Context, args []string, getenv func(string) string, stderr 
 			"public_url", config.WebhookURL)
 	}
 	log.Info("the Dispatcher serves the private listener", "address", listener.Addr().String())
-	// Serve ends when ctx ends (after it drained the open commands calls)
-	// or when the private listener fails.
 	failed := d.Serve(ctx, listener)
 	shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()

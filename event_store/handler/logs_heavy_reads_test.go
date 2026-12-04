@@ -59,8 +59,6 @@ func TestNoSlotsCapNoHeavyRead(t *testing.T) {
 	}
 }
 
-// The Logs explorer's user edits a large search: the read they abandoned
-// stops, and the new one takes its slot.
 func TestAUsersNewerHeavyReadReplacesTheirOlderOne(t *testing.T) {
 	from := time.Date(2026, 10, 30, 10, 0, 0, 0, time.UTC)
 	to := from.Add(2 * time.Hour)
@@ -105,8 +103,6 @@ func TestAHeavyReadNeverReplacesAnotherUsersRead(t *testing.T) {
 	}
 }
 
-// Users 7 and 8 run the same search, sharing its slot, and user 7 edits
-// theirs: stopping their read would free no slot.
 func TestAReadThatCantTakeASlotStopsNothing(t *testing.T) {
 	from := time.Date(2026, 10, 30, 10, 0, 0, 0, time.UTC)
 	to := from.Add(2 * time.Hour)
@@ -130,7 +126,6 @@ func TestAReplacedReadGivingBackItsSlotLeavesTheNewerOnesSlotHeld(t *testing.T) 
 	older, _ := reads.Replace("user 7", func() {}, 1, `search "timeout"`, from, to)
 	newer, _ := reads.Replace("user 7", func() {}, 1, `search "timeout" and "db"`, from, to)
 
-	// The older run, stopped, ends.
 	older()
 	if reads.Held() != 1 {
 		t.Errorf("Expected the newer read's slot still held, got %d held", reads.Held())

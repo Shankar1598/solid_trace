@@ -12,12 +12,8 @@ import (
 	"github.com/solidtrace/cli/review"
 )
 
-// maxStdin is the most bytes of a block or a record on stdin.
 const maxStdin = 1 << 20
 
-// readStdin parses the flags of the command name, which takes no
-// arguments, and reads at most maxStdin bytes of what on stdin. A code
-// that is not 0 is the exit code of a failure.
 func readStdin(args []string, env Env, name, what string) (data []byte, code int) {
 	flags := flag.NewFlagSet(name, flag.ContinueOnError)
 	flags.SetOutput(env.Stderr)
@@ -73,19 +69,15 @@ func reviewBlock(ctx context.Context, args []string, env Env) int {
 	return 0
 }
 
-// checkCommits gives a problem for each value of commits that is not the
-// full hash of a commit of the repository at dir, and for a base that is
-// not an ancestor of its head.
 func checkCommits(ctx context.Context, dir string, commits []review.BlockCommit) ([]string, error) {
 	if len(commits) == 0 {
 		return nil, nil
 	}
 	var names strings.Builder
 	for _, c := range commits {
-		// A new line in a value would make two input lines.
 		names.WriteString(strings.ReplaceAll(c.Value, "\n", " ") + "^{commit}\n")
 	}
-	// One git process for all the values. A value that is not a commit
+	// A value that is not a commit
 	// gives "<value>^{commit} missing" (or "ambiguous").
 	cmd := exec.CommandContext(ctx, "git", "-C", dir, "cat-file", "--batch-check=%(objectname)")
 	cmd.Stdin = strings.NewReader(names.String())
@@ -99,7 +91,7 @@ func checkCommits(ctx context.Context, dir string, commits []review.BlockCommit)
 	}
 	resolved := lines(strings.TrimRight(string(out), "\n"))
 	var problems []string
-	good := map[string]string{} // the path of each good value, to the value
+	good := map[string]string{}
 	for i, c := range commits {
 		switch hash := resolved[i]; {
 		case hash == c.Value:

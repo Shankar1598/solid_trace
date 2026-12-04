@@ -27,46 +27,26 @@ import (
 	"github.com/solidtrace/cli/signin"
 )
 
-// resumeWait is the longest time that resume waits for SolidTrace to have
-// the last uploads ready (its 503 with Retry-After), as the wrapper's
-// restore does.
 const resumeWait = 2 * time.Minute
 
-// resumeTimeout is the longest time of one download: the server's own
-// limit of one download.
 const resumeTimeout = 10 * time.Minute
 
 // resumeIDShape is an Agent session id: a UUID in lower case, as Claude
 // Code names its transcripts.
 var resumeIDShape = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
-// resumeFacts is what resume finds before it downloads: the sign-in, the
-// server's answer and this machine's checkout. refusal makes the choices
-// from it.
 type resumeFacts struct {
 	id           string
 	organization string
-	// canDownload is true when the sign-in has sessions:download.
-	canDownload bool
-	// session is nil when SolidTrace does not have the Agent session, and
-	// when the sign-in cannot ask (canDownload is false).
-	session *agentapi.AgentSession
-	// serverHas is false when SolidTrace has no transcript.
-	serverHas bool
-	// dir is the current folder.
-	dir string
-	// root is the root of the checkout of dir, "" when dir is not in a git
-	// repository.
-	root string
-	// remotes are the repositories of the checkout, as capture finds them.
-	remotes []string
-	// target is the folder of the Agent session in the checkout.
-	target string
+	canDownload  bool
+	session      *agentapi.AgentSession
+	serverHas    bool
+	dir          string
+	root         string
+	remotes      []string
+	target       string
 }
 
-// A resumeRefusal is one reason that resume does not download, with the
-// message that tells the person what to do. refusal uses the first whose
-// when is true.
 type resumeRefusal struct {
 	when    func(f resumeFacts) bool
 	message func(f resumeFacts) string
@@ -86,7 +66,6 @@ var resumeRefusals = []resumeRefusal{
 		},
 	},
 	{
-		// Another member uploaded the repository, and the refusals below print it.
 		when: func(f resumeFacts) bool { return !printable(f.session.Repository) },
 		message: func(f resumeFacts) string {
 			return fmt.Sprintf("The repository %q of the Agent session has a character that a terminal does not print.",
@@ -110,7 +89,6 @@ var resumeRefusals = []resumeRefusal{
 		},
 	},
 	{
-		// Another member uploaded the folder, and resume prints it.
 		when: func(f resumeFacts) bool { return !printable(f.session.Folder) },
 		message: func(f resumeFacts) string {
 			return fmt.Sprintf("The folder %q of the Agent session has a character that a terminal does not print.",
@@ -131,7 +109,6 @@ var resumeRefusals = []resumeRefusal{
 	},
 }
 
-// refusal is the message of the first refusal, "" when resume downloads.
 func refusal(f resumeFacts) string {
 	for _, r := range resumeRefusals {
 		if r.when(f) {
@@ -141,11 +118,6 @@ func refusal(f resumeFacts) string {
 	return ""
 }
 
-// resume continues an Agent session of this machine in the folder where it
-// started, with the same id. Else it downloads the Agent session into a
-// temporary folder and starts a fork of it: a new Agent session with the
-// history. So a download never goes into a Claude Code project folder,
-// and capture never sends another person's or a Run's transcript.
 func resume(ctx context.Context, args []string, env Env) int {
 	fail := func(code int, format string, a ...any) int {
 		fmt.Fprintf(env.Stderr, "solidtrace resume: "+format+"\n", a...)
@@ -221,10 +193,6 @@ func resume(ctx context.Context, args []string, env Env) int {
 			"solidtrace resume again.", f.target)
 	}
 	fork := newSessionID()
-	// The fork keeps the cwd of the history, which can be a folder of
-	// another machine. The record tells capture's sweep, and the next
-	// resume, that the fork starts in the target folder, and capture sends
-	// the first Agent session as the fork's parent.
 	if err := capture.SetFork(env.ConfigDir, fork, f.target, id); err != nil {
 		fmt.Fprintf(env.Stderr, "solidtrace resume: keep the folder of the Agent session for capture: %v\n", err)
 	}
@@ -233,16 +201,11 @@ func resume(ctx context.Context, args []string, env Env) int {
 	return start(f.target, []string{"--resume", transcript, "--fork-session", "--session-id", fork})
 }
 
-// localStartFolder is the folder where the Agent session started, when
-// this machine has its transcript in a Claude Code project folder and that
-// folder is on this machine. Else it is "".
 func localStartFolder(env Env, id string) (string, error) {
 	sessions, err := capture.Sessions(env.ClaudeProjectsDir)
 	if err != nil {
 		return "", fmt.Errorf("read the Claude Code projects folder: %w", err)
 	}
-	// The cwd of a fork's history can be a folder of another machine, and
-	// the record has the folder that resume started the fork in.
 	record, _ := capture.RecordOf(env.ConfigDir, id)
 	for _, s := range sessions {
 		if s.ID != id {
@@ -256,8 +219,6 @@ func localStartFolder(env Env, id string) (string, error) {
 	return "", nil
 }
 
-// newSessionID is a random UUID (version 4) in lower case, the id of a
-// fork.
 func newSessionID() string {
 	var b [16]byte
 	_, _ = rand.Read(b[:])
@@ -266,8 +227,6 @@ func newSessionID() string {
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
 }
 
-// resumeFactsOf finds the facts of resume. It asks the server only when
-// the sign-in has sessions:download.
 func resumeFactsOf(ctx context.Context, env Env, client *agentapi.Client, creds credentials.Credentials,
 	id string) (resumeFacts, error) {
 	f := resumeFacts{id: id, dir: env.Dir,
@@ -314,9 +273,7 @@ func resumeFactsOf(ctx context.Context, env Env, client *agentapi.Client, creds 
 	return f, nil
 }
 
-// downloadTranscript downloads the transcript of the Agent session into a
-// new temporary folder, out of the Claude Code projects folder, and gives
-// its path there. It writes no other file of the download. The folder
+// The folder
 // stays after a download: Claude Code reads the transcript when this
 // process is gone, and the OS deletes the folder later.
 func downloadTranscript(ctx context.Context, env Env, client *agentapi.Client, id string) (path string, err error) {
@@ -339,8 +296,6 @@ func downloadTranscript(ctx context.Context, env Env, client *agentapi.Client, i
 	if err != nil {
 		return "", err
 	}
-	// The transcript is the first <id>.jsonl of the archive. The close
-	// after it stops the download, and the server then frees its slot.
 	transcript := id + ".jsonl"
 	extracted, err := agentapi.Extract(download.Archive, root, transcript, nil)
 	download.Archive.Close()
@@ -357,15 +312,8 @@ func downloadTranscript(ctx context.Context, env Env, client *agentapi.Client, i
 	return filepath.Join(folder, transcript), nil
 }
 
-// downloadsBusy starts the message of the server's 503 when it sends as
-// many downloads as it can, to all people or to this person
-// (event_store/handler/agent_download.go). Its other 503 is for last
-// uploads that are not ready yet.
 const downloadsBusy = "The server sends as many downloads as it can now."
 
-// downloadWhenReady asks for the download, and waits while the server
-// answers 503 (the last uploads are not ready yet, or the server is busy
-// with other downloads), for at most resumeWait.
 func downloadWhenReady(ctx context.Context, env Env, client *agentapi.Client, id string) (agentapi.Download, error) {
 	ctx, cancel := context.WithTimeout(ctx, resumeTimeout)
 	hc := &http.Client{Transport: env.HTTP.Transport}
@@ -401,14 +349,11 @@ func downloadWhenReady(ctx context.Context, env Env, client *agentapi.Client, id
 	}
 }
 
-// refusedDownload is the error of a 403 from /files or /download. An
-// older server refuses another person's Agent session on both.
 func refusedDownload(answer *agentapi.Error) error {
 	return fmt.Errorf("SolidTrace refused the download (%s). An older server refuses downloads. "+
 		"Ask its operator to upgrade it.", answer.Message)
 }
 
-// cancelOnClose ends the download's context when its archive is closed.
 type cancelOnClose struct {
 	io.ReadCloser
 	cancel context.CancelFunc
@@ -419,8 +364,6 @@ func (c cancelOnClose) Close() error {
 	return c.ReadCloser.Close()
 }
 
-// lastBranch is the last git branch that the transcript names, "" when it
-// names none.
 func lastBranch(transcript string) string {
 	file, err := os.Open(transcript)
 	if err != nil {
@@ -433,7 +376,6 @@ func lastBranch(transcript string) string {
 	for {
 		line, err := r.ReadSlice('\n')
 		if errors.Is(err, bufio.ErrBufferFull) {
-			// A long line (a tool result) is read to its end, and not used.
 			for errors.Is(err, bufio.ErrBufferFull) {
 				_, err = r.ReadSlice('\n')
 			}
@@ -453,8 +395,6 @@ func lastBranch(transcript string) string {
 	}
 }
 
-// tellBranch tells the person how to get the Agent session's branch when
-// the checkout is on another branch. It does not change the checkout.
 func tellBranch(ctx context.Context, env Env, root, branch string) {
 	if !validBranch(ctx, root, branch) {
 		return
@@ -486,9 +426,6 @@ func tellBranch(ctx context.Context, env Env, root, branch string) {
 		"pushed.\n", branch, shellQuote(branch))
 }
 
-// validBranch tells if branch is a branch name by git's rules that is safe
-// to print. Another member wrote the transcript, so the name can hold
-// terminal escapes or be an option of git switch.
 func validBranch(ctx context.Context, root, branch string) bool {
 	if branch == "" || branch == "HEAD" || strings.HasPrefix(branch, "-") || !printable(branch) {
 		return false
@@ -498,13 +435,10 @@ func validBranch(ctx context.Context, root, branch string) bool {
 	return err == nil && out == branch
 }
 
-// printable tells if s is UTF-8 with only runes that a terminal prints:
-// no terminal escapes.
 func printable(s string) bool {
 	return utf8.ValidString(s) && !strings.ContainsFunc(s, func(r rune) bool { return !unicode.IsPrint(r) })
 }
 
-// shellQuote is s as one word of a POSIX shell.
 func shellQuote(s string) string {
 	if s != "" && strings.Trim(s, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_./=:@") == "" {
 		return s

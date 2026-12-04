@@ -1,6 +1,3 @@
-# Weekly PRs bumping each part's dependencies, minor and patch updates grouped
-# into one PR per part. Security fixes come as their own PRs when an advisory
-# lands, from Dependabot security updates (on in the repository's settings).
 # Console's Dockerfile names its Ruby through an ARG, which Dependabot can't
 # follow; bump .ruby-version and the ARG together by hand.
 version: 2

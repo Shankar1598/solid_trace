@@ -8,8 +8,6 @@ import (
 	"github.com/solidtrace/factory/dispatcher"
 )
 
-// The operator sets the interval of the checkpoint: 5 minutes when it
-// sets none, and 0 turns the checkpoint off.
 func TestTheOperatorSetsTheIntervalOfTheCheckpoint(t *testing.T) {
 	load := func(value string) (dispatcher.Config, error) {
 		env := map[string]string{

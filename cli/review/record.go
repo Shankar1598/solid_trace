@@ -13,7 +13,6 @@ import (
 	"strings"
 )
 
-// Record is the review record of a PR (open-pr/record.md, version 2).
 type Record struct {
 	Version       int                  `json:"version"`
 	Sessions      []SessionTitle       `json:"sessions"`
@@ -27,14 +26,8 @@ type Record struct {
 	Confirmations []RecordConfirmation `json:"confirmations"`
 }
 
-// recordVersion is the version of the record that review record prints
-// and review final takes.
 const recordVersion = 2
 
-// ReadFinal decodes data as one review record of version 2, the record
-// that open-pr and update-pr give to review final. A field that the record
-// does not have, no sessions, no findings, or a round below 1 or above
-// 4294967295 (the uint32 that EventStore keeps) is an error.
 func ReadFinal(data []byte) (Record, error) {
 	var v struct {
 		Version int `json:"version"`
@@ -67,17 +60,12 @@ func ReadFinal(data []byte) (Record, error) {
 	return r, nil
 }
 
-// NotesBy is the model and the effort that wrote the notes of a record,
-// and the version of the solidtrace plugin of the latest skill load (nil
-// when it is not known).
 type NotesBy struct {
 	Model  string  `json:"model"`
 	Effort string  `json:"effort"`
 	Plugin *string `json:"plugin"`
 }
 
-// ParseNotesBy reads "<model> <effort>", which a block's model and effort
-// can be.
 func ParseNotesBy(value string) (NotesBy, error) {
 	f := strings.Fields(value)
 	if len(f) != 2 || !slices.Contains(blockModels, f[0]) || !slices.Contains(blockEfforts, f[1]) {
@@ -87,7 +75,6 @@ func ParseNotesBy(value string) (NotesBy, error) {
 	return NotesBy{Model: f[0], Effort: f[1]}, nil
 }
 
-// Story is what the record tells in words. Only the notes give it.
 type Story struct {
 	StartedFrom string   `json:"started_from"`
 	Changes     []string `json:"changes"`
@@ -96,13 +83,6 @@ type Story struct {
 	Sessions    []string `json:"sessions"`
 }
 
-// RecordReview is one run of a review. Base and Head are the commits of
-// the run's block when each is a full hash, Plugin is the version of the
-// solidtrace plugin that ran the review, Cost is the time and the tokens
-// of the run, and Dropped is the list of findings that the run dropped
-// (null for a block of version 2, which gives only counts). A run from a
-// review start with no block has no block_run, stage, step, base, head,
-// plugin, cost, reviewers, verifier or dropped.
 type RecordReview struct {
 	Run       int             `json:"run"`
 	BlockRun  *int            `json:"block_run"`
@@ -123,7 +103,6 @@ type RecordReview struct {
 	Dropped   json.RawMessage `json:"dropped"`
 }
 
-// RecordFinding is one finding of the record, with all its events.
 type RecordFinding struct {
 	ID         string        `json:"id"`
 	BlockID    *string       `json:"block_id"`
@@ -143,7 +122,6 @@ type RecordFinding struct {
 	Confidence string        `json:"confidence"`
 }
 
-// FoundBy is who found a finding.
 type FoundBy struct {
 	Kind   string `json:"kind"`
 	Name   string `json:"name,omitempty"`
@@ -152,10 +130,6 @@ type FoundBy struct {
 	Ref    string `json:"ref,omitempty"`
 }
 
-// RecordEvent is one event of a finding. Each type sets only its own
-// fields: refound sets Run; triage sets Decision, Why, Tradeoffs and
-// ApprovedBy; verify sets Verdict, PushedBack and Why; person sets Said and
-// Asks; agent sets Found and Changed; fix sets Files and Commit.
 type RecordEvent struct {
 	Type       string          `json:"type"`
 	Run        *int            `json:"run,omitempty"`
@@ -175,8 +149,6 @@ type RecordEvent struct {
 	Evidence   []string        `json:"evidence"`
 }
 
-// RecordConfirmation is a check that a reviewer asked the developer to
-// run. Given is null until the notes say.
 type RecordConfirmation struct {
 	ID       string   `json:"id"`
 	Run      int      `json:"run"`
@@ -186,35 +158,20 @@ type RecordConfirmation struct {
 	Evidence []string `json:"evidence"`
 }
 
-// NotesError is a notes file that BuildRecord refuses, with each problem.
 type NotesError struct {
 	Problems []string
 }
 
 func (e *NotesError) Error() string { return strings.Join(e.Problems, "\n") }
 
-// RecordOptions are what BuildRecord takes besides the digest.
 type RecordOptions struct {
-	// Notes is the JSON of the notes, or nil for the mechanical part only.
-	Notes []byte
-	// NotesBy is the model and the effort that wrote the notes, or nil
-	// when they are not known.
+	Notes   []byte
 	NotesBy *NotesBy
 	PR      *string
-	// PRBody is the PR body in Markdown, or "" for none.
-	PRBody string
-	// Round is 1 or more.
-	Round int
+	PRBody  string
+	Round   int
 }
 
-// BuildRecord makes the record of a digest: its runs, each block finding
-// with its events, the events of update blocks, a fix for each finding
-// that a Review-Findings trailer names when no block gave one, the
-// confirmations and the outcomes. With notes, it adds the story, the
-// events and findings that need reading, the confirmations' given and the
-// doubt, and works out the outcomes again. The warnings are blocks that
-// the record cannot place. An error is a digest that is not valid JSON, or
-// a *NotesError.
 func BuildRecord(digestJSON []byte, opts RecordOptions) (Record, []string, error) {
 	var d Digest
 	if err := json.Unmarshal(digestJSON, &d); err != nil {
@@ -241,17 +198,11 @@ type recordBuilder struct {
 	d        Digest
 	r        Record
 	warnings []string
-	// seq is the place of each uuid in the digest.
-	seq map[string]int
-	// runs has the record's run of the latest block so far of each block
-	// run, and members the finding of each block id in each run, refound
-	// ones too.
-	runs    map[runKey]int
-	members map[memberKey]int
-	// last is the latest finding of each block id of a writer, for refound.
-	last map[writerID]int
-	// noBlock are the runs that a review start with no block gave.
-	noBlock map[int]bool
+	seq      map[string]int
+	runs     map[runKey]int
+	members  map[memberKey]int
+	last     map[writerID]int
+	noBlock  map[int]bool
 }
 
 type memberKey struct {
@@ -295,8 +246,6 @@ func (b *recordBuilder) warn(format string, args ...any) {
 	b.warnings = append(b.warnings, fmt.Sprintf(format, args...))
 }
 
-// recordBlock is the part of a findings block that the record copies. It
-// is read leniently: a block from a text was not checked.
 type recordBlock struct {
 	Run       *int            `json:"run"`
 	Update    *int            `json:"update"`
@@ -343,8 +292,6 @@ type recordBlockEvent struct {
 	Files      []string        `json:"files"`
 }
 
-// blockEvent is the record event of the block event be, of the block
-// uuid. A refound event also needs its run.
 func blockEvent(be recordBlockEvent, uuid string) RecordEvent {
 	ev := RecordEvent{Type: be.Type, Decision: be.Decision, Why: be.Why, Tradeoffs: be.Tradeoffs,
 		ApprovedBy: be.ApprovedBy, Verdict: be.Verdict, Source: "block", Evidence: []string{uuid}}
@@ -359,7 +306,6 @@ func blockEvent(be recordBlockEvent, uuid string) RecordEvent {
 
 func readBlock(raw json.RawMessage) recordBlock {
 	var rb recordBlock
-	// A field of the wrong type stays empty, and the others are read.
 	_ = json.Unmarshal(raw, &rb)
 	return rb
 }
@@ -373,9 +319,6 @@ func (b *recordBuilder) build() {
 				Trigger: textOrNil(string(e.Trigger)), Start: e.UUID})
 			b.noBlock[run] = true
 		case e.Kind == KindFindings && e.Error != "":
-			// A block cut by the output limit, or one that came back in a
-			// subagent's report, tells no skill, run or finding: it is not
-			// a run.
 			b.warn("the block %s cannot be read (%s): the record has none of its findings", e.UUID, e.Error)
 		case e.Kind == KindFindings:
 			rb := readBlock(e.Findings)
@@ -393,11 +336,6 @@ func (b *recordBuilder) build() {
 	}
 }
 
-// startsWithBlock marks each review start that a run block of its session
-// and skill follows before the session's next review start. Such a start
-// is not a run of its own: its blocks are. A block with no skill is of
-// any skill, a block that cannot be read is no block, and open-pr runs
-// deep-review with no review start.
 func (b *recordBuilder) startsWithBlock() map[int]bool {
 	open := map[string]int{}
 	marked := map[int]bool{}
@@ -475,12 +413,8 @@ func (b *recordBuilder) runBlock(e Entry, rb recordBlock) {
 	}
 }
 
-// fullHash is the full hash of a git commit: SHA-1 or SHA-256.
 var fullHash = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
 
-// commit is the value of the field of the block e when it is the full hash
-// of a commit. Else it is nil, with a warning: a value such as main or $B
-// names no fixed commit.
 func (b *recordBuilder) commit(e Entry, field string, raw json.RawMessage) *string {
 	var hash string
 	if json.Unmarshal(raw, &hash) == nil && fullHash.MatchString(hash) {
@@ -512,12 +446,6 @@ func (b *recordBuilder) update(e Entry, rb recordBlock) {
 	}
 }
 
-// trailer adds a fix event to each finding that a commit's
-// Review-Findings trailer names, when no fix covers the commit (see
-// fixCovers), such as the fix of the commit's update block from review
-// fixed. The
-// trailer's run is the latest block of that run before the commit, in the
-// main transcript of the commit's session.
 func (b *recordBuilder) trailer(e Entry, value string) {
 	blockRun, ids, err := ParseReviewFindings(value)
 	if err != nil {
@@ -549,9 +477,6 @@ func (b *recordBuilder) trailer(e Entry, value string) {
 	}
 }
 
-// runAt is the record's run of the latest block of the block run k before
-// the place at, or 0 for none. A writer can give a block run again, as an
-// older subagent with no writer of its own or a count that started again.
 func (b *recordBuilder) runAt(k runKey, at int) int {
 	run := 0
 	for _, rv := range b.r.Reviews {
@@ -562,8 +487,6 @@ func (b *recordBuilder) runAt(k runKey, at int) int {
 	return run
 }
 
-// finish puts the events of each finding in time order, by their first
-// evidence, and works out each outcome.
 func (b *recordBuilder) finish() {
 	for i := range b.r.Findings {
 		f := &b.r.Findings[i]
@@ -585,7 +508,6 @@ func (b *recordBuilder) place(e RecordEvent) int {
 	return len(b.d.Events)
 }
 
-// outcome is the first outcome of record.md that the events prove.
 func outcome(events []RecordEvent) string {
 	types := make([]string, len(events))
 	for i, e := range events {
@@ -603,7 +525,6 @@ func outcome(events []RecordEvent) string {
 			last, lastAt = e.Decision, i
 		}
 	}
-	// A push back counts only when no decision came after it.
 	for _, e := range events[lastAt+1:] {
 		pushedBack = pushedBack || e.Type == "verify" && e.PushedBack != nil && *e.PushedBack
 	}
@@ -633,8 +554,6 @@ func filesOf(files []string) *[]string {
 	return &out
 }
 
-// droppedList is the dropped of a block when it is a list (version 3),
-// and null for the counts of version 2.
 func droppedList(raw json.RawMessage) json.RawMessage {
 	if t := bytes.TrimSpace(raw); len(t) > 0 && t[0] == '[' {
 		return raw

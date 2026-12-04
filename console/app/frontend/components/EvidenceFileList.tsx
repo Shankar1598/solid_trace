@@ -23,12 +23,6 @@ export function EvidenceThumb({ file, className }: { file: EvidenceFile; classNa
   }
 }
 
-/**
- * The tiles of some Evidence files, each a link to its page, and their
- * popup. A plain click opens the file in the popup (`openId`), whose
- * Previous and Next move through these files only; a click with Cmd,
- * Ctrl, Shift or the middle button opens its page, as a link does.
- */
 export function EvidenceStrip({ files, openId, onOpenChange }: {
   files: EvidenceFile[]
   openId: string | null
@@ -60,7 +54,6 @@ export function EvidenceStrip({ files, openId, onOpenChange }: {
   )
 }
 
-/** The Evidence files of a page, as a strip under a heading. */
 export function EvidenceFileList({ files, openId, onOpenChange }: {
   files: EvidenceFile[]
   openId: string | null

@@ -3,11 +3,6 @@
 require "test_helper"
 require "webmock/minitest"
 
-# The Agent session page: the header of one Agent session of the
-# Organization's Agent Project and its timeline, from EventStore's
-# /agent-sessions/:id, with the next pages and each subagent's timeline as
-# JSON. Each member sees it; someone outside the Organization, or an Agent
-# session that the Agent Project does not have, gets 404.
 class AgentSessionPageTest < ActionDispatch::IntegrationTest
   include IntegrationTestHelper
 
@@ -22,7 +17,6 @@ class AgentSessionPageTest < ActionDispatch::IntegrationTest
     create(:organization_user, organization: @organization, user: @member, role: :member)
     travel_to Time.utc(2026, 10, 3, 12, 0, 0)
     @project = AgentSessionsSettings.turn_on(organization: @organization, user: @admin, entries: [ "github.com/acme/shop" ], confirmed: "1").project
-    # No Agent session has a Review record unless a test says so.
     stub_request(:post, %r{/api/\d+/review-records/sessions\z})
       .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: { sessions: {} }.to_json)
   end
@@ -155,7 +149,6 @@ class AgentSessionPageTest < ActionDispatch::IntegrationTest
 
   test "the page lists the Agent session's Evidence files in upload order, and not another session's or Organization's" do
     other = create(:organization, slug: "globex")
-    # The newer file goes in first, so the rows are not stored in upload order.
     [ [ "2a2b3c4d-0000-4f6a-8c0e-3d5b7f9a1c4e", @organization, CART, 1.minute.ago ], [ "1a2b3c4d-0000-4f6a-8c0e-3d5b7f9a1c4e", @organization, CART, 1.hour.ago ],
       [ "3a2b3c4d-0000-4f6a-8c0e-3d5b7f9a1c4e", @organization, PARENT, Time.current ], [ "4a2b3c4d-0000-4f6a-8c0e-3d5b7f9a1c4e", other, CART, Time.current ] ]
       .each do |id, organization, session, at|

@@ -6,7 +6,6 @@ require "active_job/test_helper"
 class EventStoreMessageProcessorJobTest < ActiveSupport::TestCase
   include ActiveJob::TestHelper
 
-  # Not a StandardError, so the job's rescue doesn't catch it, as with a killed process.
   class SimulatedCrash < Exception; end
 
   setup do

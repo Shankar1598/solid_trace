@@ -7,19 +7,10 @@ import (
 	"github.com/solidtrace/event_store/redaction"
 )
 
-// RegisterRedactionRoutes mounts the check of the extra Redaction patterns
-// on the loopback query listener, as RegisterQueryRoutes' routes are.
 func RegisterRedactionRoutes(app *fiber.App) {
 	app.Post("/redaction-patterns/check", CheckRedactionPatterns)
 }
 
-// CheckRedactionPatterns checks extra Redaction patterns before Console
-// saves them on Settings → Instance. EventStore applies them, so it checks
-// them with its own regular expression syntax (redaction.Check).
-//
-// POST /redaction-patterns/check {"patterns": [...]} answers {"errors":
-// [{"index", "pattern", "error"}]}, with index from 0, and no error when
-// each pattern can be saved.
 func CheckRedactionPatterns(c *fiber.Ctx) error {
 	var body struct {
 		Patterns []string `json:"patterns"`

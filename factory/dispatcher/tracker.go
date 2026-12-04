@@ -13,27 +13,16 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// Trackers. A tracker connection (Notion, Linear) sends webhooks as each
-// webhook source does, but the Dispatcher owns its reconcile step: the
-// kind reads the tickets, and the Dispatcher routes each ticket in the
-// ready status to a Project and starts its Run.
-
-// Tracker is one kind of tracker connection, such as Notion or Linear.
-// Kind, Signature, Delivery and Backstop are as in WebhookKind; a
-// Delivery's Entity is a ticket id ("" is the whole connection).
 type Tracker interface {
 	Kind() string
 	Signature(header http.Header, body []byte) (message, signature []byte, err error)
 	Delivery(header http.Header, body []byte, now time.Time) (Delivery, error)
 	Backstop(source WebhookSource) time.Duration
-	// Defaults are the settings of a connection that sets no value.
 	Defaults() dispatcherapi.TrackerSettings
 	// Ticket reads one ticket of the connection. ErrNoTicket is a ticket
 	// that the connection does not have (or no longer has).
 	Ticket(ctx context.Context, c TrackerConnection, id string) (Ticket, error)
-	// ReadyTickets lists the connection's tickets in its ready status.
 	ReadyTickets(ctx context.Context, c TrackerConnection) ([]Ticket, error)
-	// SetStatus sets a ticket's status.
 	SetStatus(ctx context.Context, c TrackerConnection, id, status string) error
 	// Comment posts a comment of plain text on a ticket, as the
 	// connection's own identity.
@@ -43,13 +32,10 @@ type Tracker interface {
 	Comments(ctx context.Context, c TrackerConnection, id string) ([]TicketComment, error)
 }
 
-// TicketComment is a comment on a ticket.
 type TicketComment struct {
-	ID string
-	// Edit changes at each edit of the comment's text ("" is none yet).
-	Edit string
-	Text string
-	// CreatedAt is when the author wrote the comment.
+	ID        string
+	Edit      string
+	Text      string
 	CreatedAt time.Time
 	By        TrackerUser
 	// Insider is true only for a person whom the team let in: a member,
@@ -58,58 +44,37 @@ type TicketComment struct {
 	// comment on a page that the public can see, and an author that the
 	// kind cannot read. Only an insider's comment can steer a Run.
 	Insider bool
-	// Refusal says why the comment is not an insider's.
 	Refusal string
 }
 
-// bodyReader is a Tracker whose Ticket and ReadyTickets give each ticket
-// with no Body, as a body costs many calls of the tracker's API: the
-// reconcile step reads the body only for a ticket whose Run it starts.
 type bodyReader interface {
 	ticketBody(ctx context.Context, c TrackerConnection, id string) (string, error)
 }
 
-// settingsCheck is a Tracker that checks the settings that an Admin saves.
-// It gives them in the form to keep, or an error that tells the Admin what
-// is wrong (400). The settings of a Tracker with no check have no
-// database.
 type settingsCheck interface {
 	checkSettings(dispatcherapi.TrackerSettings) (dispatcherapi.TrackerSettings, error)
 }
 
-// TrackerConnection is one connection of a Tracker, with its settings
-// (each empty value set to the kind's default).
 type TrackerConnection struct {
 	WebhookSource
 	Settings dispatcherapi.TrackerSettings
 }
 
-// Ticket is a ticket as the tracker gives it.
 type Ticket struct {
-	ID string
-	// URL is the ticket's page in the tracker.
-	URL   string
-	Title string
-	// Body is the ticket's content as plain text ("" from a bodyReader).
-	Body   string
-	Status string
-	// Route is the value of the connection's routing field ("" is none).
-	Route string
-	// Edit names the ticket's current edit: it changes at each change of
-	// the ticket, such as Linear's updatedAt. An edit starts at most one
-	// Run, and gets at most one "no route" comment.
-	Edit string
-	// StatusBy is the tracker user who last set the status.
+	ID       string
+	URL      string
+	Title    string
+	Body     string
+	Status   string
+	Route    string
+	Edit     string
 	StatusBy TrackerUser
 }
 
-// TrackerUser is a user of a tracker.
 type TrackerUser struct{ ID, Name string }
 
-// ErrNoTicket is a ticket that a tracker connection does not have.
 var ErrNoTicket = errors.New("the tracker has no such ticket")
 
-// The statuses of a kind that gives none.
 const (
 	defaultReadyStatus   = "Ready for agent"
 	defaultWorkingStatus = "Agent working"
@@ -117,8 +82,6 @@ const (
 	defaultWaitingStatus = "Waiting on you"
 )
 
-// trackerSettings fills each empty value of saved with the kind's
-// default.
 func trackerSettings(t Tracker, saved dispatcherapi.TrackerSettings) dispatcherapi.TrackerSettings {
 	defaults := t.Defaults()
 	return dispatcherapi.TrackerSettings{
@@ -131,8 +94,6 @@ func trackerSettings(t Tracker, saved dispatcherapi.TrackerSettings) dispatchera
 	}
 }
 
-// trackerKind is a Tracker as a WebhookKind, with the Dispatcher's own
-// reconcile step.
 type trackerKind struct {
 	Tracker
 	d *Dispatcher
@@ -142,9 +103,6 @@ func (k trackerKind) Reconcile(ctx context.Context, source WebhookSource, entity
 	return k.d.reconcileTickets(ctx, k.Tracker, source, entity)
 }
 
-// reconcileTickets is the reconcile step of a tracker connection: it reads
-// the ticket (or, for "", each ticket in the ready status) and acts on
-// each ready ticket. It gives the tickets where it acted.
 func (d *Dispatcher) reconcileTickets(ctx context.Context, t Tracker, source WebhookSource, entity string) ([]string, error) {
 	saved, err := d.store.trackerSettings(source.ID)
 	if err != nil {
@@ -165,8 +123,6 @@ func (d *Dispatcher) reconcileTickets(ctx context.Context, t Tracker, source Web
 	if err != nil {
 		return nil, err
 	}
-	// A ticket that fails does not stop the others: the step gives each
-	// ticket's error together, and the next backstop runs it again.
 	step := ticketStep{d: d, t: t, c: c}
 	var acted []string
 	var errs []error
@@ -182,11 +138,6 @@ func (d *Dispatcher) reconcileTickets(ctx context.Context, t Tracker, source Web
 			acted = append(acted, ticket.ID)
 		}
 	}
-	// The comments: of the ticket, or of each ticket with an Active Run
-	// (and at most every commentsAllEvery, with a Run that is not Closed).
-	// A connection whose backstop is not more frequent than that reads
-	// each ticket with a Run that is not Closed at each step: the gate
-	// would only skip passes there.
 	commented := []string{entity}
 	if entity == "" {
 		all := t.Backstop(source) >= commentsAllEvery || d.commentPasses.due(c.ID, d.now())
@@ -206,21 +157,14 @@ func (d *Dispatcher) reconcileTickets(ctx context.Context, t Tracker, source Web
 	return acted, errors.Join(errs...)
 }
 
-// ticketStep is one reconcile step of a tracker connection.
 type ticketStep struct {
-	d *Dispatcher
-	t Tracker
-	c TrackerConnection
-	// org and projects are the Dispatcher's Organization and its
-	// Projects at SolidTrace, read at the step's first need.
+	d        *Dispatcher
+	t        Tracker
+	c        TrackerConnection
 	org      organization
 	projects []solidTraceProject
 }
 
-// ready acts on a ticket in the ready status: it starts a Run on its
-// route's Project, or says that no route matches it. It does nothing for
-// a ticket that has an Active Run or a Run of its edit, and says a refusal
-// one time for each edit. It is true when it acted.
 func (s *ticketStep) ready(ctx context.Context, ticket Ticket) (bool, error) {
 	d, c := s.d, s.c
 	if seen, err := d.store.ticketRun(c.ID, ticket); err != nil || seen {
@@ -297,9 +241,6 @@ func (s *ticketStep) ready(ctx context.Context, ticket Ticket) (bool, error) {
 	return true, nil
 }
 
-// orphaned refuses the Run of a ticket whose route names a Project that
-// SolidTrace no longer has, with a warning Log, one time for each edit of
-// the ticket. It marks the Project's Factory settings orphaned.
 func (s *ticketStep) orphaned(ticket Ticket, projectID string) (bool, error) {
 	d := s.d
 	if noticed, err := d.store.ticketNoticed(s.c.ID, ticket); err != nil || noticed {
@@ -320,10 +261,6 @@ func (s *ticketStep) orphaned(ticket Ticket, projectID string) (bool, error) {
 	return true, nil
 }
 
-// noRoute posts the comment on a ready ticket that no route matches, and
-// writes a warning Log, one time for each edit of the ticket. When the
-// comment fails, it writes a warning that says so, and the next step
-// tries again.
 func (s *ticketStep) noRoute(ctx context.Context, ticket Ticket, value string) (bool, error) {
 	d, c := s.d, s.c
 	if noticed, err := d.store.ticketNoticed(c.ID, ticket); err != nil || noticed {
@@ -346,8 +283,6 @@ func (s *ticketStep) noRoute(ctx context.Context, ticket Ticket, value string) (
 	}
 	args := s.ticketArgs(ticket, "factory.routing_field", c.Settings.RoutingField, "factory.routing_value", value)
 	if err := s.t.Comment(ctx, c, ticket.ID, comment); err != nil {
-		// No notice: the next step tries the comment again, with a
-		// warning at each failure.
 		d.warn("a ready ticket matches no route, and the comment on it failed: no Run started",
 			append(args, "error", err.Error())...)
 		return false, err
@@ -359,7 +294,6 @@ func (s *ticketStep) noRoute(ctx context.Context, ticket Ticket, value string) (
 	return true, nil
 }
 
-// ticketArgs are the Attributes of a warning about a ticket, and more.
 func (s *ticketStep) ticketArgs(ticket Ticket, more ...string) []string {
 	return append([]string{"organization", s.c.organizationSlug, "factory.connection", s.c.Name,
 		"factory.connection_kind", s.c.Kind, "factory.ticket", ticket.ID, "factory.ticket_url", ticket.URL,

@@ -17,13 +17,8 @@ import { cn } from '@/lib/utils'
 import type { SharedProps } from '@/types'
 import { MonitorStatusBadge } from './components/MonitorStatusBadge'
 
-/**
- * One Monitor: what it runs and whom it tells, each group's status, and its
- * run history, with Edit, Run now, turning it off or on, and Delete.
- */
 export default function MonitorsShow({ monitor, has_by_columns }: {
   monitor: Monitor
-  /** Whether its Query has by columns, for the summary sentence; null when that can't be known. */
   has_by_columns: boolean | null
 }) {
   const orgSlug = usePage<SharedProps>().props.current_org?.slug ?? ''

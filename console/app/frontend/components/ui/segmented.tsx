@@ -7,11 +7,6 @@ export interface SegmentedOption<T extends string> {
   icon?: ComponentType<{ className?: string }>
 }
 
-/**
- * A row of pressed buttons with one on: the Mode, Chart, Viz and Kind
- * switches. Each is a tab stop that Enter or Space presses. `default` is as
- * tall as an input, for toolbars and forms; `sm` sits in a chart's header.
- */
 export function Segmented<T extends string>({ label, value, options, onChange, size = 'default', disabled, className }: {
   label: string
   value: T

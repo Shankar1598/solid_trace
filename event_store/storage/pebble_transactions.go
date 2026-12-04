@@ -13,20 +13,11 @@ import (
 	"github.com/vmihailenco/msgpack/v5"
 )
 
-// TransactionBatch is the Transactions of one envelope, stored in Pebble as
-// one entry until Span processing moves them to ClickHouse. Its id is drawn
-// as a Log batch's is, from the same floor, so a Project's batches sort in
-// write order.
 type TransactionBatch struct {
 	ID           uuid.UUID
 	Transactions []models.Transaction
 }
 
-// transactionBatchKeyspace holds every Transaction batch: the reserved
-// Project id 0, then "txns/", which sorts after the Log batches' "logs/" and
-// before Span processing's "txncursor/" and "txninsert/", apart from each.
-// A key is the keyspace, the Project id (4 bytes, big-endian), then the batch
-// id (16 bytes).
 var (
 	transactionBatchKeyspace    = append(eventKeyPrefix(0), "txns/"...)
 	transactionBatchKeyspaceEnd = append(eventKeyPrefix(0), "txns0"...)
@@ -47,9 +38,6 @@ func transactionBatchKey(projectID uint32, batchID uuid.UUID) []byte {
 	return append(transactionBatchPrefix(projectID), batchID[:]...)
 }
 
-// WriteTransactionBatch stores an envelope's Transactions, received at
-// receivedAt, as one Transaction batch, under the same mutex and id floor as
-// Log batches (WriteLogBatch).
 func (w *PebbleWriter) WriteTransactionBatch(projectID uint32, transactions []models.Transaction, receivedAt time.Time) error {
 	var buf bytes.Buffer
 	buf.WriteByte(transactionBatchFormat)
@@ -70,14 +58,9 @@ func (w *PebbleWriter) WriteTransactionBatch(projectID uint32, transactions []mo
 		batchID = nextLogBatchID(w.logBatchFloor)
 	}
 	w.logBatchFloor = batchID
-	// NoSync, as for Events and Logs.
 	return w.db.Set(transactionBatchKey(projectID, batchID), buf.Bytes(), pebble.NoSync)
 }
 
-// TransactionBatchesAfter returns a Project's Transaction batches after the
-// batch with id after, in id order, uuid.Nil starting at its first. It stops
-// once their payloads hold maxBytes or more, so it returns at least one
-// batch when there is one.
 func (w *PebbleWriter) TransactionBatchesAfter(projectID uint32, after uuid.UUID, maxBytes int) ([]TransactionBatch, error) {
 	lower := transactionBatchPrefix(projectID)
 	if after != uuid.Nil {
@@ -111,14 +94,10 @@ func (w *PebbleWriter) TransactionBatchesAfter(projectID uint32, after uuid.UUID
 	return batches, iter.Error()
 }
 
-// DeleteTransactionBatchesUpTo deletes a Project's Transaction batches up to
-// and including the batch with id upTo. NoSync, as DeleteLogBatchesUpTo.
 func (w *PebbleWriter) DeleteTransactionBatchesUpTo(projectID uint32, upTo uuid.UUID) error {
 	return w.db.DeleteRange(transactionBatchPrefix(projectID), append(transactionBatchKey(projectID, upTo), 0), pebble.NoSync)
 }
 
-// ProjectsWithTransactionBatches returns every Project that has at least one
-// Transaction batch, reading one key per Project.
 func (w *PebbleWriter) ProjectsWithTransactionBatches() ([]uint32, error) {
 	iter, err := w.db.NewIter(&pebble.IterOptions{LowerBound: transactionBatchKeyspace, UpperBound: transactionBatchKeyspaceEnd})
 	if err != nil {
@@ -134,9 +113,6 @@ func (w *PebbleWriter) ProjectsWithTransactionBatches() ([]uint32, error) {
 	return projects, iter.Error()
 }
 
-// Span processing keeps two ids per Project, as Log processing does: its
-// cursor, the last Transaction batch whose Spans are in ClickHouse, and the
-// last batch of the range it is inserting.
 func spanProcessingCursorKey(projectID uint32) []byte {
 	return binary.BigEndian.AppendUint32(append(eventKeyPrefix(0), "txncursor/"...), projectID)
 }
@@ -145,29 +121,20 @@ func spanInsertKey(projectID uint32) []byte {
 	return binary.BigEndian.AppendUint32(append(eventKeyPrefix(0), "txninsert/"...), projectID)
 }
 
-// SpanProcessingCursor returns the id of the last Transaction batch whose
-// Spans Span processing has stored for a Project, or uuid.Nil.
 func (w *PebbleWriter) SpanProcessingCursor(projectID uint32) (uuid.UUID, error) {
 	return w.logBatchID(spanProcessingCursorKey(projectID))
 }
 
-// SetSpanProcessingCursor moves a Project's Span processing cursor once its
-// range is stored. NoSync, as SetLogProcessingCursor.
 func (w *PebbleWriter) SetSpanProcessingCursor(projectID uint32, cursor uuid.UUID) error {
 	return w.db.Set(spanProcessingCursorKey(projectID), cursor[:], pebble.NoSync)
 }
 
-// RecordSpanInsert records, synced, the last batch of the range Span
-// processing is about to insert, as RecordLogInsert.
 func (w *PebbleWriter) RecordSpanInsert(projectID uint32, upTo uuid.UUID) error {
 	return w.db.Set(spanInsertKey(projectID), upTo[:], pebble.Sync)
 }
 
-// RecordedSpanInsert returns the last batch of the range Span processing
-// last recorded for a Project, or uuid.Nil.
 func (w *PebbleWriter) RecordedSpanInsert(projectID uint32) (uuid.UUID, error) {
 	return w.logBatchID(spanInsertKey(projectID))
 }
 
-// transactionBatchFormat is the first byte of every Transaction batch value.
 const transactionBatchFormat byte = 1

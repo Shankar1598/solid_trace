@@ -1,14 +1,4 @@
 #!/usr/bin/env bash
-# query-port-switch on|off: a switch between Console and EventStore's query
-# port, for e2e/flows/monitor-status.spec.ts (E2E_QUERY_PORT_SWITCH).
-#
-# Console reaches EventStore at EVENT_STORE_URL. "on" starts a socat proxy
-# on that URL's port, to the stack's query port. "off" stops the proxy and
-# its children, so each call from Console is refused.
-#
-# The query port is QUERY_PORT_TARGET, or QUERY_PORT from the meta file of
-# the verify stack in SOLIDTRACE_VERIFY_RUN. docs/agents/testing.md says how
-# to start a stack that goes through the switch.
 set -euo pipefail
 
 die() { echo "query-port-switch: $*" >&2; exit 1; }

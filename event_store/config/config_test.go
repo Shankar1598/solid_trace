@@ -10,15 +10,12 @@ import (
 	"github.com/solidtrace/event_store/config"
 )
 
-// loadFrom loads the config the way the deploy does: from the file named by
-// EVENT_STORE_CONFIG.
 func loadFrom(t *testing.T, path string) *config.Config {
 	t.Helper()
 	t.Setenv("EVENT_STORE_CONFIG", path)
 	return config.Load()
 }
 
-// writeConfig writes a config file and returns its path.
 func writeConfig(t *testing.T, yaml string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "event_store.yml")
@@ -52,8 +49,6 @@ func TestIngestPortComesFromTheConfigFile(t *testing.T) {
 	}
 }
 
-// A config written for the old deploy, whose ingest listened on a unix
-// socket behind a proxy, still loads. Ingest then listens on the default port.
 func TestConfigWithTheOldIngestSocketIngestsOnTCPPort4000(t *testing.T) {
 	cfg := loadFrom(t, writeConfig(t, "ingest_socket: /var/run/solid-trace/event_store.sock\n"))
 
@@ -62,9 +57,6 @@ func TestConfigWithTheOldIngestSocketIngestsOnTCPPort4000(t *testing.T) {
 	}
 }
 
-// EventStore no longer opens DuckDB, but a config from a DuckDB release
-// still loads. Each DuckDB key gets a warning, so the operator knows it does
-// nothing now.
 func TestTheDuckDBKeysAreIgnoredWithAWarningEach(t *testing.T) {
 	keys := []string{"duckdb_path", "logs_duckdb_path", "parquet_storage_path", "duckdb_temp_directory", "duckdb_memory_limit", "duckdb_extension_directory"}
 	cfg, err := config.LoadFile(writeConfig(t, `
@@ -100,9 +92,6 @@ func TestTheDeployConfigLoadsWithNoWarning(t *testing.T) {
 	}
 }
 
-// The start looks for the DuckDB release's logs.duckdb, which it won't start
-// on unprepared, and the Log files written before the switch, which are read
-// until Retention deletes them, where that release kept them.
 func TestTheDuckDBReleasesLogsAreLookedForWhereItKeptThem(t *testing.T) {
 	cases := []struct {
 		name, yaml        string
@@ -176,9 +165,6 @@ func TestTheBinCacheTakes64MiBUnlessTheConfigFileSays(t *testing.T) {
 	}
 }
 
-// The budget of a Query that matches text is set on Console's Settings →
-// Instance now. A config that still sets it, as v0.17.0's could, loads
-// with a warning that says so.
 func TestATextMatchBudgetInTheConfigFileIsIgnoredWithAWarning(t *testing.T) {
 	for _, value := range []string{"10240", "0", "-1"} {
 		cfg := loadFrom(t, writeConfig(t, "logs_text_match_budget_mb: "+value+"\nlogs_bin_cache_mb: 128\n"))
@@ -209,7 +195,6 @@ func TestHeavyLogReadsRunOneAtATimeBelow8CoresUnlessTheConfigFileSays(t *testing
 	}
 }
 
-// setObjectStoreKeys sets the bucket's key in the environment.
 func setObjectStoreKeys(t *testing.T) {
 	t.Helper()
 	t.Setenv("SOLIDTRACE_OBJECT_STORE_KEY_ID", "GOOG1EXAMPLE")
@@ -261,8 +246,6 @@ func TestAnS3ObjectStoreTakesItsEndpointAndPrefixFromTheFile(t *testing.T) {
 	}
 }
 
-// v0.18.0's object_store.local_cache_hours is set on Settings → Instance
-// now: a file that still sets it loads, with a warning, whatever its value.
 func TestLocalCacheHoursInTheConfigFileAreIgnoredWithAWarning(t *testing.T) {
 	setObjectStoreKeys(t)
 	for _, value := range []string{"24", "0", "-1", "many"} {
@@ -339,7 +322,6 @@ func TestWithNoConfigFileEventStoreUsesTheDevClickHouse(t *testing.T) {
 	t.Setenv("SOLIDTRACE_CLICKHOUSE_PASSWORD", "")
 	cfg := loadFrom(t, filepath.Join(t.TempDir(), "missing.yml"))
 
-	// bin/clickhouse-dev's server, whose solidtrace user has no password.
 	want := config.ClickHouse{
 		Address: "127.0.0.1:4200", Database: "solidtrace", User: "solidtrace",
 		ConfigDir: "../storage/clickhouse/conf.d",
@@ -401,7 +383,6 @@ func TestIngestKeepsAnIdleConnection10SecondsUnlessTheConfigFileSays(t *testing.
 	if got := loadFrom(t, "../../deploy/event_store.yml").IngestIdleTimeout; got != 10*time.Second {
 		t.Errorf("Default ingest idle timeout = %v, want 10s", got)
 	}
-	// Longer than a load balancer's keep-alive of 620 s.
 	if got := loadFrom(t, writeConfig(t, "ingest_idle_timeout_seconds: 660\n")).IngestIdleTimeout; got != 11*time.Minute {
 		t.Errorf("Ingest idle timeout = %v, want 11m", got)
 	}

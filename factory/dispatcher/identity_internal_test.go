@@ -19,8 +19,6 @@ import (
 	"time"
 )
 
-// testJWKS is a Runner's key set that counts its reads. While block is
-// not nil, each read waits until it is closed.
 type testJWKS struct {
 	key   *rsa.PrivateKey
 	kid   atomic.Value
@@ -119,8 +117,6 @@ func TestJWTsWithAnUnknownKeyReadTheJWKSAtMostOnceInAnInterval(t *testing.T) {
 		t.Errorf("the JWKS was read %d times after the interval, want 2", got)
 	}
 
-	// The Runner turned its keys: a JWT with the new key is valid after
-	// the interval.
 	jwks.kid.Store("k2")
 	clock.Advance(jwksInterval)
 	if _, err := check.check(ctx, jwks.sign(t, "k2", clock.Now())); err != nil {

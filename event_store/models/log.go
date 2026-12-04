@@ -9,12 +9,6 @@ import (
 	"github.com/google/uuid"
 )
 
-// Log is one normalised Log: its built-in fields and its Attributes. An empty
-// Level, Service, Environment, TraceID or SpanID means the Log has none;
-// Message is always present, possibly empty.
-//
-// The msgpack tags are the format of Log batches in Pebble. A batch can
-// outlive the process that wrote it, so don't rename them.
 type Log struct {
 	ID          uuid.UUID  `json:"id" msgpack:"id"`
 	Time        time.Time  `json:"time" msgpack:"t"`
@@ -27,20 +21,13 @@ type Log struct {
 	Attributes  Attributes `json:"attributes" msgpack:"a"`
 }
 
-// Attributes are a Log's Attributes, one map per value type. A name is in at
-// most one of the maps.
 type Attributes struct {
 	String map[string]string  `msgpack:"s,omitempty"`
 	Number map[string]float64 `msgpack:"n,omitempty"`
 	Bool   map[string]bool    `msgpack:"b,omitempty"`
-	// JSON holds arrays and objects as JSON text.
-	JSON map[string]string `msgpack:"j,omitempty"`
+	JSON   map[string]string  `msgpack:"j,omitempty"`
 }
 
-// MarshalJSONTo writes the Attributes as one JSON object, each value with its
-// own type, so a reader can't tell which map holds it. Names are sorted, as
-// encoding/json sorts a map's keys. It writes straight to the encoder, so
-// that a page of Logs builds no map per Log; json.Marshal calls it too.
 func (a Attributes) MarshalJSONTo(enc *jsontext.Encoder) error {
 	names := make([]string, 0, len(a.String)+len(a.Number)+len(a.Bool)+len(a.JSON))
 	names = slices.AppendSeq(names, maps.Keys(a.String))
@@ -57,7 +44,6 @@ func (a Attributes) MarshalJSONTo(enc *jsontext.Encoder) error {
 			return err
 		}
 		var err error
-		// A name is in one map; were it in more, the last one here wins.
 		if value, ok := a.JSON[name]; ok {
 			err = enc.WriteValue(jsontext.Value(value))
 		} else if value, ok := a.Bool[name]; ok {

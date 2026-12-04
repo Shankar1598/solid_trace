@@ -1,7 +1,3 @@
-// Package factorytest is Seam 3, the factory test environment: the real
-// Dispatcher with real SQLite in a temp dir, the SolidTrace recorder, a
-// controllable clock, and people who use the real solidtrace CLI. Tests
-// drive it from the API and the CLI, and check what a person can see.
 package factorytest
 
 import (
@@ -33,31 +29,18 @@ import (
 	"github.com/solidtrace/factory/internal/recorder"
 )
 
-// DispatcherToken is the Dispatcher's own API token at the recorder.
 const DispatcherToken = "stk_dispatcher"
 
-// Clock is a clock that moves only when a test moves it. It is the
-// Dispatcher's clock, the people's, and (with Executions) the clock of
-// the wrappers' limits on the agent machines.
 type Clock struct {
-	mu  sync.Mutex
-	now time.Time
-	// moving keeps one Advance at a time, so the machines see each time
-	// in order.
-	moving sync.Mutex
-	// machines is the file that the wrappers read their clock from (""
-	// with no Executions). held stops it at its time.
-	machines string
-	held     bool
-	// beforeMove runs at each Advance before the clock moves to the new
-	// time: the Runner renews the workload identities, as Nomad does
-	// before they expire.
+	mu         sync.Mutex
+	now        time.Time
+	moving     sync.Mutex
+	machines   string
+	held       bool
 	beforeMove func(next time.Time)
-	// real makes the clock the wall clock (RealClock).
-	real bool
+	real       bool
 }
 
-// Now is the clock's time.
 func (c *Clock) Now() time.Time {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -67,8 +50,6 @@ func (c *Clock) Now() time.Time {
 	return c.now
 }
 
-// Advance moves the clock by d, on the agent machines too. A RealClock
-// does not move.
 func (c *Clock) Advance(d time.Duration) {
 	if c.real {
 		panic("factorytest: a RealClock does not move")
@@ -90,7 +71,6 @@ func (c *Clock) Advance(d time.Duration) {
 	}
 }
 
-// writeClock writes now to the machines' clock file in one step.
 func writeClock(path string, now time.Time) {
 	if err := os.WriteFile(path+".new", []byte(now.Format(time.RFC3339Nano)), 0o600); err != nil {
 		panic("factorytest: write the machines' clock: " + err.Error())
@@ -100,69 +80,37 @@ func writeClock(path string, now time.Time) {
 	}
 }
 
-// Env is one Dispatcher and one SolidTrace.
 type Env struct {
 	t          testing.TB
 	SolidTrace *recorder.Recorder
-	// Forge is the fake Bitbucket Cloud of the Dispatcher's
-	// configuration. It has no repositories: a test adds them, such as
-	// example/<slug> for the settings that Project saves (Project adds it
-	// with the Executions option).
-	Forge  *fakeforge.Forge
-	Clock  *Clock
-	Config dispatcher.Config
-	// Version is the Dispatcher's version ("" is a build from a
-	// checkout). A change applies at the next Restart.
-	Version string
-	// Runner is the fake Runner, with the Executions option (else nil).
-	Runner *Runner
-	// Proxy is the agent machines' proxy, with the ThroughProxy option
-	// (else nil: the wrappers reach SolidTrace directly).
-	Proxy *Proxy
-	// Source is the fake webhook source: the API of each connection of
-	// kind fakesource.Kind or fakesource.OtherKind.
-	Source *fakesource.Source
-	// Tracker is the fake tracker: the API of each connection of kind
-	// faketracker.Kind.
-	Tracker *faketracker.Tracker
-	// Linear is the fake Linear of the Dispatcher's configuration.
-	Linear *fakelinear.Linear
-	// Notion is the fake Notion API of the Dispatcher's configuration:
-	// the API of each connection of kind notion. Its clock is Clock.
-	Notion *fakenotion.Notion
-	// runner is a Runner that is not the fake (WithRunner).
-	runner dispatcher.Runner
-	// http is the Dispatcher's client for SolidTrace (nil is its default).
-	http *http.Client
+	Forge      *fakeforge.Forge
+	Clock      *Clock
+	Config     dispatcher.Config
+	Version    string
+	Runner     *Runner
+	Proxy      *Proxy
+	Source     *fakesource.Source
+	Tracker    *faketracker.Tracker
+	Linear     *fakelinear.Linear
+	Notion     *fakenotion.Notion
+	runner     dispatcher.Runner
+	http       *http.Client
 
-	current atomic.Pointer[dispatcher.Dispatcher]
-	server  *httptest.Server
-	// webhooks is the Dispatcher's webhook listener.
-	webhooks *httptest.Server
-	people   int
-	logs     lockedBuffer
-	// projects counts the Projects that Project made, for their ids.
-	projects int64
-	admin    *Person
-	// afterStart are the steps of the options that need the started
-	// Dispatcher, such as its database.
-	afterStart []func()
-	// checked is the clock time of the schedule loop's last pass.
-	checked atomic.Pointer[time.Time]
-	// closeChecked is the clock time of the close loop's last pass.
+	current      atomic.Pointer[dispatcher.Dispatcher]
+	server       *httptest.Server
+	webhooks     *httptest.Server
+	people       int
+	logs         lockedBuffer
+	projects     int64
+	admin        *Person
+	afterStart   []func()
+	checked      atomic.Pointer[time.Time]
 	closeChecked atomic.Pointer[time.Time]
-	// squid is the folder of the Squid allowlist and its reloads.
-	squid string
-	// fails are the answers that the next wrapper calls of each verb get
-	// in place of the Dispatcher's (FailExecutionCalls).
-	failsMu sync.Mutex
-	fails   map[string][]int
+	squid        string
+	failsMu      sync.Mutex
+	fails        map[string][]int
 }
 
-// FailExecutionCalls gives the next wrapper calls of verb (such as "task")
-// the statuses, one for each call, in place of the Dispatcher's answer.
-// Status 0 closes the connection: the wrapper cannot reach the
-// Dispatcher. The calls after them reach the Dispatcher.
 func (e *Env) FailExecutionCalls(verb string, statuses ...int) {
 	e.failsMu.Lock()
 	defer e.failsMu.Unlock()
@@ -172,16 +120,12 @@ func (e *Env) FailExecutionCalls(verb string, statuses ...int) {
 	e.fails[verb] = append(e.fails[verb], statuses...)
 }
 
-// FailingCalls gives how many statuses of FailExecutionCalls for verb no
-// call got yet.
 func (e *Env) FailingCalls(verb string) int {
 	e.failsMu.Lock()
 	defer e.failsMu.Unlock()
 	return len(e.fails[verb])
 }
 
-// failCall answers a wrapper call with the next status of
-// FailExecutionCalls for its verb, and tells if it did.
 func (e *Env) failCall(w http.ResponseWriter, r *http.Request) bool {
 	rest, ok := strings.CutPrefix(r.URL.Path, dispatcherapi.Path+"/executions/")
 	_, verb, _ := strings.Cut(rest, "/")
@@ -204,16 +148,10 @@ func (e *Env) failCall(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 
-// MachineKinds are the operator's machine kinds in the environment's
-// configuration; the first is the default.
 var MachineKinds = []dispatcher.MachineKind{{Name: "standard", MemoryMB: 12288}, {Name: "large", MemoryMB: 28672}}
 
-// DefaultAllowlist is the operator's default allowlist in the
-// environment's configuration.
 const DefaultAllowlist = "# The default list.\napi.anthropic.com\n.bitbucket.org\n\nproxy.golang.org\n"
 
-// Allowlist is the Squid allowlist that the Dispatcher wrote ("" is
-// none), with no comment lines.
 func (e *Env) Allowlist() string {
 	data, _ := os.ReadFile(e.Config.SquidAllowlist)
 	var lines []string
@@ -225,20 +163,13 @@ func (e *Env) Allowlist() string {
 	return strings.Join(lines, "\n")
 }
 
-// SquidReloads counts the Dispatcher's runs of the reload command.
 func (e *Env) SquidReloads() int {
 	data, _ := os.ReadFile(filepath.Join(e.squid, "reloads"))
 	return strings.Count(string(data), "reload\n")
 }
 
-// scheduleEvery is the wait between two passes of the Dispatcher's
-// schedule loop in a test, so that a pass soon follows a move of the
-// clock.
 const scheduleEvery = 5 * time.Millisecond
 
-// CheckSchedules waits up to 10 s until the Dispatcher's schedule loop
-// did a pass at the clock's time now or later. So each fire time that is
-// due now has its Run, or its skip, after it.
 func (e *Env) CheckSchedules() {
 	e.t.Helper()
 	now := e.Clock.Now()
@@ -254,10 +185,6 @@ func (e *Env) CheckSchedules() {
 	}
 }
 
-// CheckClosedRuns waits up to 10 s until the Dispatcher's close loop did
-// a pass at the clock's time now or later. So each Run that is due to
-// close now is closed after it, and when 5 minutes of the clock passed
-// since the last PR check, the PRs were checked.
 func (e *Env) CheckClosedRuns() {
 	e.t.Helper()
 	now := e.Clock.Now()
@@ -273,8 +200,6 @@ func (e *Env) CheckClosedRuns() {
 	}
 }
 
-// RestartAfter stops the Dispatcher, moves the clock by d while it is
-// down, and starts it again on the same database.
 func (e *Env) RestartAfter(d time.Duration) {
 	e.t.Helper()
 	if err := e.current.Load().Close(); err != nil {
@@ -284,7 +209,6 @@ func (e *Env) RestartAfter(d time.Duration) {
 	e.start()
 }
 
-// EncryptionKey is the Dispatcher's encryption key in each Env.
 const EncryptionKey = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
 
 type lockedBuffer struct {
@@ -304,21 +228,12 @@ func (b *lockedBuffer) String() string {
 	return b.buf.String()
 }
 
-// Logs are the Dispatcher's own log lines so far (the warnings among
-// them), one text line each.
 func (e *Env) Logs() string { return e.logs.String() }
 
-// eventRetry is the longest wait of the Dispatcher's event sender between
-// two tries, so a test sees the events soon after EventStore is back.
 const eventRetry = 50 * time.Millisecond
 
-// backstopEvery is how often the Dispatcher's backstop looks for
-// Executions past their total limit, so that a test sees its stop soon
-// after it moves the clock.
 const backstopEvery = 20 * time.Millisecond
 
-// RunEvents are the run events of the Run that SolidTrace has, by run.seq,
-// each run.seq one time (a reader drops repeats).
 func (e *Env) RunEvents(runID string) []map[string]any {
 	bySeq := map[float64]map[string]any{}
 	var seqs []float64
@@ -338,9 +253,6 @@ func (e *Env) RunEvents(runID string) []map[string]any {
 	return events
 }
 
-// ArrivalSeqs are the run.seq values of the Run's events in the order
-// that they first arrived at SolidTrace. A repeat that arrives again later
-// is not in the list. A sender that sends in order gives 1, 2, ..., n.
 func (e *Env) ArrivalSeqs(runID string) []int {
 	seen := map[float64]bool{}
 	var seqs []int
@@ -355,8 +267,6 @@ func (e *Env) ArrivalSeqs(runID string) []int {
 	return seqs
 }
 
-// WaitForRunEvents waits up to 10 s until SolidTrace has at least n run
-// events of the Run, and gives them (see RunEvents).
 func (e *Env) WaitForRunEvents(runID string, n int) []map[string]any {
 	e.t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
@@ -373,8 +283,6 @@ func (e *Env) WaitForRunEvents(runID string, n int) []map[string]any {
 	}
 }
 
-// WaitForWarning waits up to 10 s for a warning Log of the Dispatcher (a
-// Log with no run.id) whose message has text, and gives it.
 func (e *Env) WaitForWarning(text string) map[string]any {
 	e.t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
@@ -391,12 +299,6 @@ func (e *Env) WaitForWarning(text string) map[string]any {
 	}
 }
 
-// Project makes a Project with slug in Organization at SolidTrace, and
-// saves its Factory settings as an Admin: repository
-// bitbucket.org/example/<slug> at the root. With Executions, the fake
-// Forge has the repository example/<slug> (a README on main), and the
-// settings name the connection ForgeConnection with the Forge's token. It
-// returns the Project.
 func (e *Env) Project(slug string) recorder.Project {
 	e.t.Helper()
 	project := e.SolidTraceProject(slug)
@@ -418,8 +320,6 @@ func (e *Env) Project(slug string) recorder.Project {
 	return project
 }
 
-// Admin is the Admin of Organization that saves the Factory settings in
-// Project.
 func (e *Env) Admin() *Person {
 	if e.admin == nil {
 		e.admin = e.PersonIn("factorytest-admin", Organization, "admin")
@@ -427,8 +327,6 @@ func (e *Env) Admin() *Person {
 	return e.admin
 }
 
-// SolidTraceProject makes a Project with slug in Organization at
-// SolidTrace only, with no Factory settings.
 func (e *Env) SolidTraceProject(slug string) recorder.Project {
 	e.projects++
 	project := recorder.Project{ID: 100 + e.projects, Slug: slug, Name: slug}
@@ -436,8 +334,6 @@ func (e *Env) SolidTraceProject(slug string) recorder.Project {
 	return project
 }
 
-// New starts the environment with the options. The test's cleanup stops
-// it.
 func New(t testing.TB, options ...Option) *Env {
 	t.Helper()
 	e := &Env{
@@ -453,8 +349,6 @@ func New(t testing.TB, options ...Option) *Env {
 	t.Cleanup(e.SolidTrace.Close)
 	e.Notion.Now = e.Clock.Now
 	e.Tracker.Now = e.Clock.Now
-	// The Dispatcher's own token: an Admin made it. Revoke it for an Admin
-	// who left the Organization.
 	e.SolidTrace.Token(DispatcherToken, recorder.Answer{
 		Sub:           "1",
 		Username:      "dana@example.com",
@@ -467,17 +361,16 @@ func New(t testing.TB, options ...Option) *Env {
 	}
 	e.squid = squid
 	e.Config = dispatcher.Config{
-		SolidTraceURL:   e.SolidTrace.URL(),
-		SolidTraceToken: DispatcherToken,
-		Database:        filepath.Join(t.TempDir(), "dispatcher.sqlite3"),
-		EncryptionKey:   EncryptionKey,
-		BitbucketAPIURL: e.Forge.APIURL(),
-		BitbucketGitURL: e.Forge.GitURL(),
-		LinearAPIURL:    e.Linear.URL(),
-		NotionAPIURL:    e.Notion.URL(),
-		WebhookURL:      PublicWebhookURL,
-		MachineKinds:    MachineKinds,
-		// Squid's place: the reload command counts the reloads.
+		SolidTraceURL:    e.SolidTrace.URL(),
+		SolidTraceToken:  DispatcherToken,
+		Database:         filepath.Join(t.TempDir(), "dispatcher.sqlite3"),
+		EncryptionKey:    EncryptionKey,
+		BitbucketAPIURL:  e.Forge.APIURL(),
+		BitbucketGitURL:  e.Forge.GitURL(),
+		LinearAPIURL:     e.Linear.URL(),
+		NotionAPIURL:     e.Notion.URL(),
+		WebhookURL:       PublicWebhookURL,
+		MachineKinds:     MachineKinds,
 		SquidAllowlist:   filepath.Join(squid, "allowlist.txt"),
 		DefaultAllowlist: filepath.Join(squid, "default-allowlist.txt"),
 		SquidReload:      "echo reload >> " + filepath.Join(squid, "reloads"),
@@ -506,9 +399,6 @@ func New(t testing.TB, options ...Option) *Env {
 
 func (e *Env) start() {
 	e.t.Helper()
-	// The dispatch loop looks at the queue often, so that a Run that
-	// waits for a free account starts soon after the clock passes a reset
-	// time or the operator adds an account.
 	options := dispatcher.Options{Now: e.Clock.Now, Version: e.Version,
 		Log: slog.New(slog.NewTextHandler(&e.logs, nil)), EventRetry: eventRetry, DispatchEvery: 50 * time.Millisecond,
 		WebhookKinds: []dispatcher.WebhookKind{e.Source.WebhookKind(), e.Source.OtherWebhookKind()}, ReconcileTick: reconcileTick,
@@ -529,11 +419,8 @@ func (e *Env) start() {
 	e.current.Store(d)
 }
 
-// URL is the Dispatcher's private listener.
 func (e *Env) URL() string { return e.server.URL }
 
-// Operator runs the operator command 'dispatcher accounts args...' on the
-// Dispatcher's database, with stdin, as an operator does on the server VM.
 func (e *Env) Operator(stdin string, args ...string) Result {
 	var stdout, stderr bytes.Buffer
 	values := map[string]string{dispatcher.EnvDatabase: e.Config.Database,
@@ -543,8 +430,6 @@ func (e *Env) Operator(stdin string, args ...string) Result {
 	return Result{Stdout: stdout.String(), Stderr: stderr.String(), Code: code}
 }
 
-// AddAccount adds a subscription account to the pool with the operator
-// command.
 func (e *Env) AddAccount(name, token string) {
 	e.t.Helper()
 	if got := e.Operator(token+"\n", "add", name); got.Code != 0 {
@@ -552,8 +437,6 @@ func (e *Env) AddAccount(name, token string) {
 	}
 }
 
-// RemoveAccount takes an account out of the pool with the operator
-// command.
 func (e *Env) RemoveAccount(name string) {
 	e.t.Helper()
 	if got := e.Operator("", "remove", name); got.Code != 0 {
@@ -561,8 +444,6 @@ func (e *Env) RemoveAccount(name string) {
 	}
 }
 
-// MarkAtLimit marks an account at its usage limit until the reset time,
-// as the Credential source does when a result reports the usage limit.
 func (e *Env) MarkAtLimit(name string, until time.Time) {
 	e.t.Helper()
 	if err := e.current.Load().MarkAtLimit(name, until); err != nil {
@@ -570,11 +451,8 @@ func (e *Env) MarkAtLimit(name string, until time.Time) {
 	}
 }
 
-// WebhookListenerURL is the Dispatcher's webhook listener (the address
-// that Caddy sends /webhooks/* to).
 func (e *Env) WebhookListenerURL() string { return e.webhooks.URL }
 
-// Restart stops the Dispatcher and starts it again on the same database.
 func (e *Env) Restart() {
 	e.t.Helper()
 	if err := e.current.Load().Close(); err != nil {
@@ -583,26 +461,20 @@ func (e *Env) Restart() {
 	e.start()
 }
 
-// Person is a SolidTrace user with a token, on a machine of their own.
 type Person struct {
-	env    *Env
-	Token  string
-	Answer recorder.Answer
-	// Version is the version of the person's solidtrace CLI.
+	env       *Env
+	Token     string
+	Answer    recorder.Answer
 	Version   string
 	configDir string
 }
 
-// Organization is the Organization of the people that Member makes.
 var Organization = recorder.Organization{ID: 7, Slug: "example", Name: "Example"}
 
-// Member makes a member of Organization with an active factory token,
-// signed in with the solidtrace CLI.
 func (e *Env) Member(name string) *Person {
 	return e.PersonIn(name, Organization, "member")
 }
 
-// PersonIn makes a person with role in org.
 func (e *Env) PersonIn(name string, org recorder.Organization, role string) *Person {
 	e.t.Helper()
 	e.people++
@@ -638,26 +510,19 @@ func (e *Env) PersonIn(name string, org recorder.Organization, role string) *Per
 	return p
 }
 
-// Result is what one CLI command printed, and its exit code.
 type Result struct {
 	Stdout, Stderr string
 	Code           int
 }
 
-// CLI runs the solidtrace CLI on the person's machine.
 func (p *Person) CLI(args ...string) Result {
 	return p.RunCLI("", "", args...)
 }
 
-// RunCLI runs the solidtrace CLI in the directory dir ("" is the test's
-// own) with stdin as its input.
 func (p *Person) RunCLI(dir, stdin string, args ...string) Result {
 	return p.runCLI(dir, stdin, nil, args...)
 }
 
-// shortSleep is the CLI's wait in the tests: at most 20 ms, so that a
-// retry does not wait its full time, and the poll of 'start --interactive'
-// does not read the Run with no pause.
 func shortSleep(ctx context.Context, d time.Duration) error {
 	timer := time.NewTimer(min(d, 20*time.Millisecond))
 	defer timer.Stop()
@@ -669,7 +534,6 @@ func shortSleep(ctx context.Context, d time.Duration) error {
 	}
 }
 
-// runCLI is RunCLI with change applied to the CLI's environment.
 func (p *Person) runCLI(dir, stdin string, change func(*command.Env), args ...string) Result {
 	var stdout, stderr bytes.Buffer
 	env := command.Env{
@@ -690,14 +554,12 @@ func (p *Person) runCLI(dir, stdin string, change func(*command.Env), args ...st
 	return Result{stdout.String(), stderr.String(), code}
 }
 
-// Answer is one answer of the Dispatcher's API.
 type Answer struct {
 	Status int
 	Header http.Header
 	Body   []byte
 }
 
-// JSON decodes the body into v.
 func (a Answer) JSON(t testing.TB, v any) {
 	t.Helper()
 	if err := json.Unmarshal(a.Body, v); err != nil {
@@ -705,21 +567,15 @@ func (a Answer) JSON(t testing.TB, v any) {
 	}
 }
 
-// API sends one request to the private listener with the person's token.
-// body nil sends no body.
 func (p *Person) API(method, path string, body any) Answer {
 	return p.env.API(p.Token, method, path, body)
 }
 
-// API sends one request to the private listener with token ("" sends no
-// Authorization). A []byte body is sent as it is; another body is sent as
-// JSON.
 func (e *Env) API(token, method, path string, body any) Answer {
 	e.t.Helper()
 	return e.APIAs("", token, method, path, body)
 }
 
-// APIAs is API with userAgent as the User-Agent ("" sends Go's own).
 func (e *Env) APIAs(userAgent, token, method, path string, body any) Answer {
 	e.t.Helper()
 	var reader io.Reader
@@ -751,22 +607,12 @@ func (e *Env) APIAs(userAgent, token, method, path string, body any) Answer {
 	return Answer{resp.StatusCode, resp.Header, answer}
 }
 
-// RealClock makes the environment's clock the wall clock, for a
-// Dispatcher that calls the real SolidTrace (AtSolidTrace): SolidTrace
-// checks the expiry of the tokens with its own clock. The clock does not
-// move, and the wrappers' limits use the wall clock too.
 func RealClock(e *Env) {
 	e.Clock.mu.Lock()
 	defer e.Clock.mu.Unlock()
 	e.Clock.real = true
 }
 
-// AtSolidTrace gives the Dispatcher a real SolidTrace in place of the
-// recorder: Console at consoleURL (the token checks, the child tokens and
-// the MCP server), EventStore's ingest at ingestURL (the run events and
-// the wrappers' uploads), and token, the Dispatcher's own API token there.
-// The recorder still runs, but the Dispatcher does not call it. Seam 5
-// (the flow stack) uses it, with RealClock.
 func AtSolidTrace(consoleURL, ingestURL, token string) Option {
 	return func(e *Env) {
 		e.Config.SolidTraceURL = consoleURL
@@ -775,7 +621,6 @@ func AtSolidTrace(consoleURL, ingestURL, token string) Option {
 	}
 }
 
-// WithHTTP gives the Dispatcher client for its calls to SolidTrace.
 func WithHTTP(client *http.Client) Option {
 	return func(e *Env) { e.http = client }
 }

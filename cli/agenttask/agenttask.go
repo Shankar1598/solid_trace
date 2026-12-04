@@ -19,10 +19,7 @@ import (
 	"github.com/solidtrace/cli/capture"
 )
 
-// Instruction tells an agent to keep its Agent tasks. A Run's agent gets it
-// in the factory's note (CommandsNote in cli/dispatcherapi), and an
-// engineer's agent from the plugin's SessionStart hook where an Admin
-// turned on its task list.
+// Instruction tells an agent to keep its Agent tasks.
 const Instruction = "Keep a task list, so that a person can see your work at each time:\n" +
 	"- 'solidtrace task add TITLE' adds a task ('--start' also starts it). 'solidtrace task start ID', " +
 	"'solidtrace task done ID' and 'solidtrace task drop ID' change one, and 'solidtrace task list' shows the list.\n" +
@@ -182,8 +179,6 @@ func (l *List) Add(title string, now time.Time) (*Task, bool) {
 	return &l.Tasks[len(l.Tasks)-1], true
 }
 
-// longestTime is a time with the longest JSON that a change writes: UTC to
-// the millisecond, with no zero at the end of the fraction.
 var longestTime = time.Date(9999, 12, 31, 23, 59, 59, 999e6, time.UTC)
 
 // Longest is l with each task in its longest form: dropped, with started_at

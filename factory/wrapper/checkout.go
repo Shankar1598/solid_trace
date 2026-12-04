@@ -16,29 +16,17 @@ import (
 	"time"
 )
 
-// pushWait is the limit of the push before the end, and pushRetryWait
-// the wait before its second try.
 const (
 	pushWait      = 2 * time.Minute
 	pushRetryWait = 2 * time.Second
 )
 
-// The git identity of the agent's commits on the run user's new home.
 const (
 	commitName  = "SolidTrace Factory"
 	commitEmail = "factory@solidtrace.invalid"
 )
 
-// setup makes the workspace, the run user's home and the caches folder
-// for the run user, writes the forge token and the git configuration
-// outside the checkout, and clones the repository into its fixed checkout
-// path as the run user, on the Run's branch: the first Execution makes
-// the branch from the base branch, and a later one checks it out. Root
-// writes each file before the run user's first process (the first git
-// call), and after it writes in no folder of the run user's.
 func (e *execution) setup(ctx context.Context, environ []string) error {
-	// A save before the harness or the terminal starts must not replace an
-	// older save (e.restoring).
 	e.restoring.Store(e.task.Restore != nil || e.interactive())
 	repository, err := checkRepository(e.task.Repository)
 	if err != nil {
@@ -63,8 +51,6 @@ func (e *execution) setup(ctx context.Context, environ []string) error {
 			return fmt.Errorf("delete what an earlier Execution left: %w", err)
 		}
 	}
-	// The secrets directory is root's: the run user reads its files and
-	// cannot change them.
 	if err := os.Mkdir(secrets, 0o700); err != nil {
 		return err
 	}
@@ -86,8 +72,6 @@ func (e *execution) setup(ctx context.Context, environ []string) error {
 	if err := e.runUser.mkdirAll(filepath.Dir(checkout)); err != nil {
 		return err
 	}
-	// Before the run user's first process: the uploads read through the
-	// open project directory.
 	if err := e.uploads.prepare(e.runUser); err != nil {
 		return fmt.Errorf("make the project directory: %w", err)
 	}
@@ -113,8 +97,6 @@ func (e *execution) setup(ctx context.Context, environ []string) error {
 	}
 	e.checkout = checkout
 	if !pushed {
-		// The Run's branch, with origin as its upstream, so that the
-		// agent's own 'git push' goes to it.
 		for _, args := range [][]string{
 			{"checkout", "--quiet", "--no-track", "-b", branch},
 			{"config", "branch." + branch + ".remote", "origin"},
@@ -131,8 +113,6 @@ func (e *execution) setup(ctx context.Context, environ []string) error {
 	}
 	e.startTip = strings.TrimSpace(tip)
 	e.remoteTip.Store(e.startTip)
-	// After a lost machine, the saved work comes back before the setup
-	// command and the harness (lost_machine.go).
 	if err := e.restoreWork(ctx, environ, pushed); err != nil {
 		return err
 	}
@@ -140,17 +120,12 @@ func (e *execution) setup(ctx context.Context, environ []string) error {
 	if info, err := os.Stat(e.workDir); err != nil || !info.IsDir() {
 		return fmt.Errorf("the repository %s has no folder %s, the Project's folder", e.task.Repository, folder)
 	}
-	// After the clone, before the setup command and the harness: the
-	// Agent session directory of the Run, so that a resume works on this
-	// machine.
 	if e.task.Resume {
 		resumed, session, err := e.uploads.restore(ctx, e.runUser)
 		if err != nil {
 			return fmt.Errorf("restore the Agent session %s: %w", e.task.SessionID, err)
 		}
 		e.resumed = resumed
-		// A new Agent session joins the Run when its transcript is not
-		// complete: the harness starts under the new id.
 		e.task.SessionID = session
 	}
 	if e.task.Setup != "" {
@@ -159,9 +134,6 @@ func (e *execution) setup(ctx context.Context, environ []string) error {
 	return nil
 }
 
-// writeGitConfig writes the run user's git configuration: the credential
-// helper with the forge token, git over ssh rewritten to HTTPS, and the
-// commit identity. The checkout's own .git/config gets none of it.
 func (e *execution) writeGitConfig(secrets string) error {
 	var b strings.Builder
 	gitURL := strings.TrimRight(e.task.GitURL, "/")
@@ -204,7 +176,6 @@ func (e *execution) writeGitConfig(secrets string) error {
 		}
 	}
 	b.WriteString("[user]\n\tname = " + gitValue(commitName) + "\n\temail = " + gitValue(commitEmail) + "\n")
-	// The run user's own file in its home: no secret is in it.
 	path := e.cfg.gitConfig()
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
@@ -228,26 +199,11 @@ func sshBases(host string) []string {
 		"git@ssh." + host + ":", "ssh://git@ssh." + host + "/"}
 }
 
-// gitValue is s as a value in a git configuration file.
 func gitValue(s string) string {
 	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(s) + `"`
 }
 
-// push pushes each commit of the Run's branch that is not on the remote,
-// before the end. It runs after the kill, as the wrapper's user, so it
-// reads nothing that the agent can change: no configuration and no hook
-// of the checkout or of the run user's home. A bare repository of the
-// wrapper borrows the checkout's objects (as data only), and pushes the
-// branch's tip to the clone URL of the task.
-//
-// When the push fails twice (a person pushed to the branch, or the forge
-// did not answer), the commits go to the Run's work-in-progress ref
-// (e.wipRef), which cannot conflict. The text that push gives then goes
-// on the end call. saved is the parent of the work-in-progress save that
-// the WIP ref holds now ("": none). When there is a save, the WIP ref
-// keeps it, and the text tells if the save has the branch's commits.
 func (e *execution) push(environ []string, saved string) string {
-	// A pr call that pushes now ends first.
 	e.prMu.Lock()
 	defer e.prMu.Unlock()
 	if e.checkout == "" {
@@ -267,7 +223,6 @@ func (e *execution) push(environ []string, saved string) string {
 		return e.pushFailed(fmt.Sprintf("the push before the end: %v", err))
 	}
 	defer done()
-	// A branch that a restore put behind the remote has nothing to push.
 	if remote, ok := e.remoteTip.Load().(string); ok && run("merge-base", "--is-ancestor", tip, remote) == nil {
 		return ""
 	}
@@ -289,7 +244,6 @@ func (e *execution) push(environ []string, saved string) string {
 	}
 	wip, werr := e.wipRef()
 	if werr == nil && saved != "" {
-		// The WIP ref keeps the save: a push of the tip would replace it.
 		if saved == tip || run("merge-base", "--is-ancestor", tip, saved) == nil {
 			return e.pushFailed(fmt.Sprintf("the push of the Run's branch before the end failed (%v); its commits are in the work-in-progress save in %s", err, wip))
 		}
@@ -304,10 +258,6 @@ func (e *execution) push(environ []string, saved string) string {
 	return e.pushFailed(fmt.Sprintf("the push of the Run's branch before the end failed (%v); its commits are in %s", err, wip))
 }
 
-// pushForPR pushes the Run's branch before a pr call, so that the forge
-// has the agent's commits: with no force, in the same way as the push
-// before the end. The caller holds e.prMu. A failure is for the agent to
-// act on, such as a person's push to the branch.
 func (e *execution) pushForPR(ctx context.Context, environ []string) error {
 	tip, err := readBranch(filepath.Join(e.checkout, ".git"), e.task.Branch)
 	if err != nil {
@@ -327,9 +277,6 @@ func (e *execution) pushForPR(ctx context.Context, environ []string) error {
 	return nil
 }
 
-// pushRepository makes the wrapper's bare repository for a push, which
-// borrows the objects of these object folders (none: the checkout's). run
-// runs git in it, and done removes it.
 func (e *execution) pushRepository(ctx context.Context, environ []string, objects ...string) (run func(args ...string) error, done func(), err error) {
 	dir, err := os.MkdirTemp(e.cfg.dir, "push-")
 	if err != nil {
@@ -340,9 +287,6 @@ func (e *execution) pushRepository(ctx context.Context, environ []string, object
 	run = func(args ...string) error {
 		cmd := exec.CommandContext(ctx, "git", args...)
 		cmd.Dir, cmd.Env = dir, env
-		// When ctx ends (the preempting marker, or pushWait), the push's
-		// process group is killed: git and its remote helper, which holds
-		// the output open. After gitWait the wait stops all the same.
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 		cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 		cmd.WaitDelay = gitWait
@@ -366,15 +310,11 @@ func (e *execution) pushRepository(ctx context.Context, environ []string, object
 	return run, done, nil
 }
 
-// pushFailed writes the push's failure to the wrapper's log, and gives it.
 func (e *execution) pushFailed(text string) string {
 	fmt.Fprintln(e.log, "wrapper:", text)
 	return text
 }
 
-// pushEnv is the environment of the wrapper's push: no git configuration
-// but the system's, and the forge token in an HTTP header, not in a
-// helper program.
 func (e *execution) pushEnv(environ []string, dir string) []string {
 	var env []string
 	for _, kv := range harnessEnv(environ, "") {
@@ -391,9 +331,6 @@ func (e *execution) pushEnv(environ []string, dir string) []string {
 	return env
 }
 
-// readBranch gives the commit of a branch in a git directory, from its
-// loose ref or its packed-refs line. It runs no git, so it reads no
-// configuration of the agent.
 func readBranch(gitDir, branch string) (string, error) {
 	if info, err := os.Lstat(gitDir); err != nil || !info.IsDir() {
 		return "", fmt.Errorf("the checkout has no .git folder")
@@ -408,11 +345,8 @@ func readBranch(gitDir, branch string) (string, error) {
 	return id, nil
 }
 
-// errNoRef is a ref that a git directory does not have.
 var errNoRef = errors.New("no such ref")
 
-// readRef gives the commit of a ref (such as refs/heads/main) in a git
-// directory, from its loose ref or its packed-refs line. It runs no git.
 func readRef(gitDir, ref string) (string, error) {
 	if info, err := os.Lstat(filepath.Join(gitDir, ref)); err == nil && info.Mode().IsRegular() {
 		b, err := os.ReadFile(filepath.Join(gitDir, ref))
@@ -434,8 +368,6 @@ func readRef(gitDir, ref string) (string, error) {
 	return "", errNoRef
 }
 
-// readHead gives the commit of HEAD in a git directory: the commit of the
-// branch that it names, or its own commit id when it is detached.
 func readHead(gitDir string) (string, error) {
 	path := filepath.Join(gitDir, "HEAD")
 	if info, err := os.Lstat(path); err != nil || !info.Mode().IsRegular() {
@@ -460,7 +392,6 @@ func readHead(gitDir string) (string, error) {
 	return id, err
 }
 
-// objectID tells if s is a SHA-1 or SHA-256 object id.
 func objectID(s string) bool {
 	if len(s) != 40 && len(s) != 64 {
 		return false
@@ -473,8 +404,6 @@ func objectID(s string) bool {
 	return true
 }
 
-// cleanUp deletes the workspace, the run user's home and the secrets after
-// the Execution. The caches stay.
 func (e *execution) cleanUp() {
 	for _, dir := range []string{e.cfg.workspace, e.cfg.home, e.cfg.secrets()} {
 		if err := removeAll(dir); err != nil {
@@ -483,16 +412,12 @@ func (e *execution) cleanUp() {
 	}
 }
 
-// removeSecrets deletes the secret files of the Execution, before its
-// end call.
 func (e *execution) removeSecrets() {
 	if err := removeAll(e.cfg.secrets()); err != nil {
 		fmt.Fprintln(e.log, "wrapper: delete after the Execution:", err)
 	}
 }
 
-// removeAll is os.RemoveAll, also of a folder that the agent made read
-// only.
 func removeAll(dir string) error {
 	if os.RemoveAll(dir) == nil {
 		return nil
@@ -506,11 +431,6 @@ func removeAll(dir string) error {
 	return os.RemoveAll(dir)
 }
 
-// gitEnv is the environment of the run user's processes (git, the setup
-// command, the checks and the harness): the run user's names, its home
-// and git configuration, and the caches folder. The harness also gets the
-// fixed Claude Code paths (uploads.claudeEnv). The fixed home comes after
-// the run user's home of the machine, so it is the HOME that counts.
 func (e *execution) gitEnv(environ []string, socket string) []string {
 	return append(e.runUser.env(harnessEnv(environ, socket)),
 		"HOME="+e.cfg.home,
@@ -518,15 +438,8 @@ func (e *execution) gitEnv(environ []string, socket string) []string {
 		"XDG_CACHE_HOME="+e.cfg.cache)
 }
 
-// gitWait is how long a git command's output can stay open after ctx
-// ended and its process group was killed.
 const gitWait = 2 * time.Second
 
-// git runs git as the run user in the Execution's kill boundary, as each
-// process of the run user: a hook that git starts is in the child cgroup,
-// and the end kills what it leaves. It gives git's output and exit code.
-// Root never runs git in the checkout: its hooks and its .git/config are
-// the agent's.
 func (e *execution) git(ctx context.Context, environ []string, dir string, args ...string) (string, int, error) {
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir = dir
@@ -548,8 +461,6 @@ func (e *execution) git(ctx context.Context, environ []string, dir string, args 
 	cmd.Stdout, cmd.Stderr = &out, &out
 	err := e.boundary.Start(cmd)
 	if err == nil {
-		// A process that git started and that holds the output open does
-		// not hold the setup.
 		if err = cmd.Wait(); errors.Is(err, exec.ErrWaitDelay) {
 			err = nil
 		}
@@ -560,9 +471,6 @@ func (e *execution) git(ctx context.Context, environ []string, dir string, args 
 	return out.String(), 0, nil
 }
 
-// projectDirName is the Claude Code project directory name of a
-// repository: the same on each machine, so that a resume finds the Agent
-// session.
 func projectDirName(repository string) string {
 	return strings.Map(func(r rune) rune {
 		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' {
@@ -572,8 +480,6 @@ func projectDirName(repository string) string {
 	}, repository)
 }
 
-// checkRepository gives repository (host/workspace/name) when each part
-// is a plain name, so that the checkout path stays in the workspace.
 func checkRepository(repository string) (string, error) {
 	parts := strings.Split(repository, "/")
 	if len(parts) < 3 || !plainParts(parts) {
@@ -582,7 +488,6 @@ func checkRepository(repository string) (string, error) {
 	return repository, nil
 }
 
-// checkFolder gives the Project's folder, "" for the root.
 func checkFolder(folder string) (string, error) {
 	if folder == "" {
 		return "", nil

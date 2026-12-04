@@ -4,8 +4,6 @@ import { cva, type VariantProps } from "class-variance-authority"
 
 import { cn } from "@/lib/utils"
 
-// One badge for every state and label: its tone says what it means, in
-// sentence case. A status (an Issue's, a Monitor's) also gets a round dot.
 const badgeVariants = cva(
   "h-5 gap-1.5 rounded-none border border-transparent px-1.5 text-xs font-medium has-data-[icon=inline-end]:pr-1 has-data-[icon=inline-start]:pl-1 [&>svg]:size-3! inline-flex items-center justify-center w-fit whitespace-nowrap shrink-0 [&>svg]:pointer-events-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] transition-colors overflow-hidden group/badge",
   {

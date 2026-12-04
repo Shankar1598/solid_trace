@@ -8,8 +8,6 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// A queued Run waits for an Execution: it is an Active Run, and 30 days
-// with no activity do not close it, also across a restart.
 func TestAQueuedRunDoesNotCloseAfter30Days(t *testing.T) {
 	env := newEnv(t)
 	ana := env.Member("Ana")

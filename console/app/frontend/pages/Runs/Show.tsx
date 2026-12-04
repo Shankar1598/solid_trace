@@ -39,7 +39,6 @@ interface RunProps {
   stop: { can: boolean; path: string; sent_state: string | null }
 }
 
-/** The versions of the Factory memory that the Run wrote, oldest first. */
 interface RunMemory {
   versions: WithPath<MemoryVersion>[]
   error: string | null
@@ -53,14 +52,8 @@ function None({ text = 'None' }: { text?: string }) {
   return <span className="text-muted-foreground">{text}</span>
 }
 
-/**
- * The Run page: one Run from its run events, with its Executions, events
- * and interventions, the last report with its checks and Evidence, its
- * Agent sessions, the CLI commands and the Stop button.
- */
 export default function RunShow({ run: view, run_memory }: {
   run: RunProps
-  /** Loads after the page shows; null while the Factory is off. */
   run_memory?: RunMemory | null
 }) {
   const run = view.run

@@ -1,8 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # Changes the install's email settings, as Settings → Email does. For
-  # instance admins.
   class UpdateEmailSettings < Base
     include EmailSettingsTool
 

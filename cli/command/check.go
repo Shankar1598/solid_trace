@@ -10,10 +10,6 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// check asks the wrapper on the agent's socket to run the factory file's
-// checks, or the command in args, and prints the records. The wrapper
-// runs the commands and keeps the records for the next report, so the
-// agent does not claim a check. It works only inside a Run.
 func check(ctx context.Context, args []string, env Env) int {
 	if len(args) > 0 && (args[0] == "-h" || args[0] == "--help") {
 		fmt.Fprintln(env.Stdout, "solidtrace check [COMMAND...]: run the factory file's checks, or COMMAND, as Evidence")
@@ -50,10 +46,6 @@ func check(ctx context.Context, args []string, env Env) int {
 	return 0
 }
 
-// checkCommand is the shell command of args. One argument is a command
-// as it is ("go test ./... && go vet ./..."). Each of more arguments is
-// one word, as the agent's shell gave it: the join quotes each word that
-// is not plain, so that the wrapper's sh -c runs the same command.
 func checkCommand(args []string) string {
 	if len(args) == 1 {
 		return strings.TrimSpace(args[0])
@@ -65,8 +57,6 @@ func checkCommand(args []string) string {
 	return strings.Join(words, " ")
 }
 
-// shellWord is a quoted as one sh word: as it is when it has only plain
-// characters, or else in single quotes.
 func shellWord(a string) string {
 	if a != "" && strings.Trim(a, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_@%+=:,./-") == "" {
 		return a

@@ -7,10 +7,6 @@ import (
 	"testing"
 )
 
-// The take-over's terminal opens Claude Code at its prompt: harness-env
-// puts the image's template keys (the onboarding done) and the trust of
-// the checkout in $CLAUDE_CONFIG_DIR/.claude.json, and keeps what the
-// headless Executions before wrote there.
 func TestTheTakeOverPutsTheTemplateAndTheTrustInClaudeJSON(t *testing.T) {
 	dir := t.TempDir()
 	template := filepath.Join(dir, "claude.json")

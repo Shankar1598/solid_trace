@@ -19,27 +19,16 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// reportFile is the file under evidence/ that each report writes: the
-// full summary, the question and the checks.
 const reportFile = "report.md"
 
-// nextReportFile, in the project directory and not under evidence/,
-// holds the text of a report until the Dispatcher accepts the report. So
-// no upload sends it.
 const nextReportFile = ".report.md.next"
 
-// check is the agent's check call: the wrapper runs the factory file's
-// checks, or the agent's command, and records each. The next report
-// sends the records. A check runs in the Execution's kill boundary, and
-// stops when the agent's call goes (the end kills the agent) or at the
-// preempting marker.
 func (e *execution) check(w http.ResponseWriter, r *http.Request, environ []string) {
 	var run dispatcherapi.CheckRun
 	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&run); err != nil {
 		writeProblem(w, http.StatusBadRequest, "the body must be a JSON object with command")
 		return
 	}
-	// The preempting marker stops a running check at once.
 	ctx, stop := context.WithCancel(r.Context())
 	defer stop()
 	defer context.AfterFunc(e.marked, stop)()
@@ -77,8 +66,6 @@ func (e *execution) check(w http.ResponseWriter, r *http.Request, environ []stri
 		}
 		result := e.runCheck(ctx, environ, c)
 		if ctx.Err() != nil {
-			// The agent went, or the marker stopped the check: the check
-			// did not end, so it is no record.
 			e.record(key, nil)
 			if e.isMarked() {
 				writeProblem(w, http.StatusConflict, errMarked.Error()+": the check stopped")
@@ -92,18 +79,12 @@ func (e *execution) check(w http.ResponseWriter, r *http.Request, environ []stri
 	_ = json.NewEncoder(w).Encode(answer)
 }
 
-// checkKey is the identity of a check: a later run of the same name and
-// command replaces its record.
 type checkKey struct{ name, command string }
 
 func (k checkKey) is(r dispatcherapi.CheckResult) bool {
 	return r.Name == k.name && r.Command == k.command
 }
 
-// hold holds a place for a run of the check key. It gives the problem
-// when the Execution has MaxChecks other checks, recorded or running, or
-// when the record of the run can make the checks larger than
-// MaxChecksJSON: the Dispatcher then refuses each report.
 func (e *execution) hold(key checkKey) string {
 	e.checksMu.Lock()
 	defer e.checksMu.Unlock()
@@ -118,8 +99,6 @@ func (e *execution) hold(key checkKey) string {
 			return fmt.Sprintf("an Execution records at most %d different checks", dispatcherapi.MaxChecks)
 		}
 	}
-	// A running check counts as its largest record; a run replaces the
-	// record of its check.
 	size := 0
 	for _, c := range e.checks {
 		if e.running[checkKey{name: c.Name, command: c.Command}] == 0 {
@@ -151,15 +130,11 @@ func (k checkKey) largest() int {
 		6*dispatcherapi.MaxCheckOutput
 }
 
-// jsonLen is the length of v in JSON, as the report sends it.
 func jsonLen(v any) int {
 	b, _ := json.Marshal(v)
 	return len(b)
 }
 
-// record lets go of a place that hold gave, and keeps result (when it
-// is not nil) as the last result of its check: a later run of the same
-// name and command replaces it in its place.
 func (e *execution) record(key checkKey, result *dispatcherapi.CheckResult) {
 	e.checksMu.Lock()
 	defer e.checksMu.Unlock()
@@ -176,8 +151,6 @@ func (e *execution) record(key checkKey, result *dispatcherapi.CheckResult) {
 	e.checks = append(e.checks, *result)
 }
 
-// runCheck runs one check with sh -c in the agent's working directory,
-// as the setup command runs, and gives its record.
 func (e *execution) runCheck(ctx context.Context, environ []string, c dispatcherapi.Check) dispatcherapi.CheckResult {
 	cmd := exec.CommandContext(ctx, "sh", "-c", c.Command)
 	cmd.Dir = e.workDir
@@ -207,8 +180,6 @@ func (e *execution) runCheck(ctx context.Context, environ []string, c dispatcher
 		StartedAt: started.UTC(), DurationMS: time.Since(started).Milliseconds(), Output: checkOutput(out.String())}
 }
 
-// checkOutput is the last MaxCheckLines lines of out, at most
-// MaxCheckOutput bytes of valid UTF-8.
 func checkOutput(out string) string {
 	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
 	if len(lines) > dispatcherapi.MaxCheckLines {
@@ -221,7 +192,6 @@ func checkOutput(out string) string {
 	return strings.ToValidUTF8(s, "")
 }
 
-// tail is a writer that keeps the last max bytes written to it.
 type tail struct {
 	max int
 	b   []byte
@@ -242,22 +212,11 @@ func (t *tail) String() string {
 	return string(t.b)
 }
 
-// addEvidence adds the wrapper's part to the agent's report: the checks,
-// the delivered-message counter, and the Evidence paths, with
-// evidence/report.md. It writes the report's text to a new file, and
-// gives commit: commit(true) puts the file in the place of
-// evidence/report.md (the Dispatcher accepted the report), and
-// commit(false) removes it. So evidence/report.md is always the text of
-// the last report that counts.
 func (e *execution) addEvidence(report *dispatcherapi.Report) (commit func(accepted bool)) {
 	e.checksMu.Lock()
 	report.Checks = slices.Clone(e.checks)
 	e.checksMu.Unlock()
 	report.DeliveredMessages = int(e.delivered.Load())
-	// The project directory is the run user's: the wrapper (root) writes
-	// in it only through the directory that it opened before the run
-	// user's first process, so a link of the agent's takes no write out
-	// of it. The run user can read the report.
 	root := e.uploads.root()
 	final := evidenceDir + "/" + reportFile
 	if err := root.WriteFile(nextReportFile, []byte(reportText(*report)), 0o644); err != nil {
@@ -275,12 +234,6 @@ func (e *execution) addEvidence(report *dispatcherapi.Report) (commit func(accep
 	}
 }
 
-// evidencePaths gives the paths of the regular files under evidence/ of
-// the project directory, as evidence/<path>, sorted, at most MaxEvidence,
-// with evidence/report.md.
-// A link is not Evidence: the upload leaves it out. A path that the
-// Dispatcher refuses (not UTF-8), or that takes more than MaxEvidencePath
-// bytes in JSON, is not Evidence either, and the log tells it.
 func evidencePaths(project fs.FS, log io.Writer) []string {
 	var paths []string
 	_ = fs.WalkDir(project, evidenceDir, func(p string, d fs.DirEntry, err error) error {
@@ -296,7 +249,6 @@ func evidencePaths(project fs.FS, log io.Writer) []string {
 		return nil
 	})
 	slices.Sort(paths)
-	// evidence/report.md is always in the list.
 	if len(paths) > dispatcherapi.MaxEvidence-1 {
 		paths = paths[:dispatcherapi.MaxEvidence-1]
 	}
@@ -305,7 +257,6 @@ func evidencePaths(project fs.FS, log io.Writer) []string {
 	return paths
 }
 
-// reportText is the text of evidence/report.md.
 func reportText(r dispatcherapi.Report) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Report: %s\n\n", strings.ReplaceAll(r.Outcome, "_", " "))

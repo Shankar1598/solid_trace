@@ -26,27 +26,14 @@ import (
 	"github.com/solidtrace/cli/version"
 )
 
-// uploadEvery is how often the wrapper uploads the Run's Agent sessions
-// during the Execution, when EnvUploadEvery does not say.
 const uploadEvery = 5 * time.Second
 
-// finalWait is the longest time of the last upload, after the harness
-// exits and before the end call.
 const finalWait = 2 * time.Minute
 
-// evidenceDir is the folder of the project directory whose files upload
-// with the Run's current Agent session (the Run page shows them).
 const evidenceDir = "evidence"
 
-// sessionFile is the name of an Agent session's transcript in the project
-// directory.
 var sessionFile = regexp.MustCompile(`^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$`)
 
-// uploads sends the Run's Agent sessions to SolidTrace's agent ingest API
-// with the Execution's child token, through the proxy of the wrapper's
-// environment (HTTPS_PROXY, HTTP_PROXY, NO_PROXY). Only the wrapper holds
-// the token: it is in memory, never in a file or in the harness's
-// environment.
 type uploads struct {
 	client     *client
 	task       dispatcherapi.Task
@@ -54,16 +41,11 @@ type uploads struct {
 	every      time.Duration
 	log        io.Writer
 	capturer   *capture.Capturer
-	// memory is the Factory memory, which each pass saves (nil for none).
-	memory *memorySync
+	memory     *memorySync
 
-	mu sync.Mutex
-	// dir is projectDir, open from before the run user's first process.
-	// It is nil until prepare: the preemption handler can start before.
-	dir   *os.Root
-	token dispatcherapi.SessionToken
-	// refused are the Agent session ids that the Dispatcher did not add
-	// to the Run: the wrapper does not ask for them again.
+	mu      sync.Mutex
+	dir     *os.Root
+	token   dispatcherapi.SessionToken
 	refused map[string]bool
 
 	stop     context.CancelFunc
@@ -86,11 +68,6 @@ func newUploads(cfg config, c *client, task dispatcherapi.Task, log io.Writer, m
 	return u
 }
 
-// prepare makes the project directory and its evidence/ folder for the
-// run user, and opens the project directory. It runs before the run
-// user's first process: each upload reads through the open directory, so
-// a link that the agent puts in place of the directory (or of a parent)
-// does not give the wrapper (root) a file of another directory.
 func (u *uploads) prepare(r runUser) error {
 	if err := r.mkdirAll(filepath.Join(u.projectDir, evidenceDir)); err != nil {
 		return err
@@ -105,22 +82,18 @@ func (u *uploads) prepare(r runUser) error {
 	return nil
 }
 
-// adopt takes the open project directory of the Execution that a
-// take-over follows on this machine, in place of prepare.
 func (u *uploads) adopt(dir *os.Root) {
 	u.mu.Lock()
 	u.dir = dir
 	u.mu.Unlock()
 }
 
-// root is the open project directory, or nil before prepare.
 func (u *uploads) root() *os.Root {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	return u.dir
 }
 
-// Token is the Execution's child token (agentapi.Tokens).
 func (u *uploads) Token(context.Context) (string, error) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
@@ -130,8 +103,6 @@ func (u *uploads) Token(context.Context) (string, error) {
 	return u.token.Token, nil
 }
 
-// Refreshed asks the Dispatcher for a new token after SolidTrace refused
-// rejected (agentapi.Tokens).
 func (u *uploads) Refreshed(ctx context.Context, rejected string) (string, error) {
 	u.mu.Lock()
 	if u.token.Token != rejected {
@@ -145,16 +116,12 @@ func (u *uploads) Refreshed(ctx context.Context, rejected string) (string, error
 	return u.Token(ctx)
 }
 
-// errRefused is the Dispatcher's refusal of a new Agent session id.
 var errRefused = errors.New("the Dispatcher refused the Agent session")
 
-// ask is the token call: it adds sessionID ("" adds none) to the Run, and
-// keeps the new token.
 func (u *uploads) ask(ctx context.Context, sessionID string) error {
 	return u.askFor(ctx, dispatcherapi.TokenRequest{AgentSessionID: sessionID})
 }
 
-// askFor is the token call with req, and keeps the new token.
 func (u *uploads) askFor(ctx context.Context, req dispatcherapi.TokenRequest) error {
 	a, err := u.client.call(ctx, "token", req)
 	if err != nil {
@@ -176,7 +143,6 @@ func (u *uploads) askFor(ctx context.Context, req dispatcherapi.TokenRequest) er
 	return nil
 }
 
-// start uploads every u.every until finish.
 func (u *uploads) start() {
 	ctx, stop := context.WithCancel(context.Background())
 	u.stop, u.done = stop, make(chan struct{})
@@ -195,8 +161,6 @@ func (u *uploads) start() {
 	}()
 }
 
-// stopLoop stops the uploads during the Execution, and waits for the
-// pass that runs.
 func (u *uploads) stopLoop() {
 	u.stopOnce.Do(func() {
 		if u.stop != nil {
@@ -206,10 +170,6 @@ func (u *uploads) stopLoop() {
 	})
 }
 
-// finish stops the uploads during the Execution and sends the last bytes
-// of each file, within finalWait, then saves the Factory memory, within
-// endMemoryWait. Each step stops when ctx ends. The save has its own time,
-// so a slow upload does not take it.
 func (u *uploads) finish(ctx context.Context) {
 	u.stopLoop()
 	uploading, cancel := context.WithTimeout(ctx, finalWait)
@@ -220,21 +180,12 @@ func (u *uploads) finish(ctx context.Context) {
 	u.memory.save(saving, memoryTries)
 }
 
-// close closes the project directory. It comes after the last upload of
-// the usual end and of the preemption handler: the handler's last upload
-// comes after finish.
 func (u *uploads) close() {
 	if dir := u.root(); dir != nil {
 		dir.Close()
 	}
 }
 
-// last is the preemption handler's last upload: it stops the uploads
-// during the Execution, sends the last bytes of each file, and gives how
-// many bytes of the current Agent session's transcript SolidTrace has.
-// It fails when SolidTrace has less of the transcript than the disk, or
-// does not have an evidence/ file as it is on disk. It does not save the
-// Factory memory: the end step does (endPreempted).
 func (u *uploads) last(ctx context.Context) (*uint64, error) {
 	u.stopLoop()
 	u.uploadSessions(ctx, true)
@@ -274,9 +225,6 @@ func (u *uploads) last(ctx context.Context) (*uint64, error) {
 	return &offset, nil
 }
 
-// missingEvidence are the evidence/ files on disk whose content SolidTrace
-// does not have (hashes: each path's content hash at SolidTrace). As the
-// upload does, it skips each file that is empty or is not regular.
 func (u *uploads) missingEvidence(ctx context.Context, hashes map[string]string) ([]string, error) {
 	var missing []string
 	err := filepath.WalkDir(filepath.Join(u.projectDir, evidenceDir), func(p string, d fs.DirEntry, err error) error {
@@ -306,8 +254,6 @@ func (u *uploads) missingEvidence(ctx context.Context, hashes map[string]string)
 	return missing, err
 }
 
-// fileHash is the content hash of the file at p, as capture gives it
-// ("" for an empty file).
 func fileHash(ctx context.Context, p string) (string, error) {
 	f, err := os.OpenFile(p, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
 	if err != nil {
@@ -322,7 +268,6 @@ func fileHash(ctx context.Context, p string) (string, error) {
 	return "sha256:" + hex.EncodeToString(h.Sum(nil)), nil
 }
 
-// ctxReader stops a read when its context ends.
 type ctxReader struct {
 	ctx context.Context
 	r   io.Reader
@@ -335,10 +280,6 @@ func (r ctxReader) Read(p []byte) (int, error) {
 	return r.r.Read(p)
 }
 
-// pass is one upload of the Agent sessions during the Execution, then one
-// save of the Factory memory with one try, within passMemoryWait. The
-// save comes second and is short, so that a slow Dispatcher does not take
-// the time of the uploads.
 func (u *uploads) pass(ctx context.Context) {
 	u.uploadSessions(ctx, false)
 	saving, cancel := context.WithTimeout(ctx, passMemoryWait)
@@ -346,10 +287,6 @@ func (u *uploads) pass(ctx context.Context) {
 	u.memory.save(saving, 1)
 }
 
-// uploadSessions is one upload of each of the Run's Agent sessions on
-// disk. An Agent session id that the Run does not have (a /clear) is
-// added first. final sends each file that is not .jsonl at once. Before
-// prepare there is no project directory, so there is nothing to send.
 func (u *uploads) uploadSessions(ctx context.Context, final bool) {
 	dir := u.root()
 	if dir == nil {
@@ -400,9 +337,6 @@ func (u *uploads) uploadSessions(ctx context.Context, final bool) {
 	}
 }
 
-// claudeEnv is what the harness's environment gets for the uploads: the
-// fixed Claude Code config and project directory, and the evidence/
-// folder.
 func (u *uploads) claudeEnv(cfg config) []string {
 	return []string{"CLAUDE_CONFIG_DIR=" + cfg.claudeConfig, "CLAUDE_CODE_PROJECT_DIR_NAME=" + cfg.projectName,
 		agentsocket.EvidenceEnv + "=" + filepath.Join(u.projectDir, evidenceDir)}

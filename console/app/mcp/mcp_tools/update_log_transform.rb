@@ -1,8 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # Saves a Project's Log transform as its newest version, as its page does
-  # (LogTransformSave). For the Organization's admins.
   class UpdateLogTransform < Base
     include LogTransformTool
 

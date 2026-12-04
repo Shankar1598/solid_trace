@@ -7,7 +7,6 @@ import (
 	"testing"
 )
 
-// answerWith is a Console that answers each request with one status and body.
 type answerWith struct {
 	status int
 	body   string

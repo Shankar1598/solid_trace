@@ -2,9 +2,6 @@
 
 require "test_helper"
 
-# The Admin tools: Projects, their setup and keys, and members. Keys and
-# invites are for the Organization's admins, as in the UI; any member makes
-# a Project and reads its setup.
 class McpAdminToolsTest < ActiveSupport::TestCase
   include McpTestHelper
   include ActionMailer::TestHelper

@@ -1,19 +1,4 @@
 #!/bin/sh
-# The agent VM image recipe (README.md). Run it as root on Debian 12 in your image
-# pipeline. It installs and sets:
-#
-# - Claude Code and hc at the pinned versions below, each checked by its SHA-256;
-# - the wrapper (/usr/local/bin/factory-wrapper) and the agent CLI (solidtrace), from
-#   FACTORY_BIN_DIR (factory/image/build makes them);
-# - Claude Code's first-run dialogs, accepted in files that root owns;
-# - the run user agent (not root, in the docker group) and the access group;
-# - the one sudoers rule: members of the access group run exactly "hc connect" as the
-#   run user, with no password;
-# - git: no credential helper of the system (the wrapper gives each Execution its
-#   own), and git over ssh rewritten to HTTPS;
-# - the proxy settings, for logins, the Docker daemon and the Nomad client;
-# - the Nomad client's settings for the Runner's job (not Nomad itself).
-#
 #   FACTORY_PROXY_URL=http://10.100.0.3:3128 FACTORY_DISPATCHER_HOST=10.100.0.3 \
 #   FACTORY_BIN_DIR=/tmp/factory-bin ./agent-vm.sh [all|system|factory]
 #
@@ -26,17 +11,6 @@
 #   FACTORY_ACCESS_GROUP     the access group, which OS Login gives to each person of
 #                            the Google group (default factory-access)
 #   FACTORY_DOWNLOAD_CACHE   a directory that keeps the downloads for the next run
-#
-# The phase "system" does all but the two binaries of this repository; the phase
-# "factory" installs them. "all" (the default) does both. An image pipeline runs "all";
-# the local stack's Dockerfile runs the two phases in two layers.
-#
-# The run user is agent, the wrapper's default (WRAPPER_RUN_USER, WRAPPER_HOME
-# /home/agent): nothing gives another name to the wrapper, so it is not a setting.
-#
-# The recipe checks each setting before it changes anything. A second run changes
-# nothing. The image has no credential of any kind: a Run gets its tokens from the
-# Dispatcher.
 set -eu
 
 CLAUDE_CODE_VERSION=2.1.325
@@ -58,16 +32,12 @@ die() {
   exit 1
 }
 
-# --- Check the settings first: a bad value never gets into a file ----------------------
-
 [ "$(id -u)" = 0 ] || die "must run as root"
 case "$phase" in
   all | system | factory) ;;
   *) die "no phase '$phase': use all, system or factory" ;;
 esac
 
-# A user or group name: lower case letters, digits, '_' and '-', at most 32 characters.
-# So a name cannot change the sudoers rule: no space, comma, '%', '=' or new line.
 is_name() {
   printf '%s' "$1" | grep -q -x -E '[a-z_][a-z0-9_-]{0,31}' && [ "$(printf '%s' "$1" | wc -l)" = 0 ]
 }
@@ -82,8 +52,6 @@ case "$access_group" in
   root | docker | sudo | adm | "$run_user") die "FACTORY_ACCESS_GROUP must not be $access_group" ;;
 esac
 
-# The proxy and the Dispatcher's host go into environment files: a host name or an IP
-# address, and a port. No user name or password: the image has no credential.
 printf '%s' "$proxy_url" | grep -q -x -E 'http://[A-Za-z0-9.-]+:[0-9]{1,5}' && [ "$(printf '%s' "$proxy_url" | wc -l)" = 0 ] ||
   die "FACTORY_PROXY_URL '$proxy_url' is not http://<host>:<port>"
 printf '%s' "$dispatcher_host" | grep -q -x -E '[A-Za-z0-9.-]+' && [ "$(printf '%s' "$dispatcher_host" | wc -l)" = 0 ] ||
@@ -96,10 +64,6 @@ fi
 [ -f "$here/files/managed-settings.json" ] && [ -f "$here/files/claude.json" ] ||
   die "no files/ beside the recipe ($here)"
 
-# --- The steps ---------------------------------------------------------------------------
-
-# Puts the file at URL $1 with the SHA-256 $2 at path $3. A file in the cache with
-# another SHA-256 is downloaded again; a download with another SHA-256 is deleted.
 download() {
   url="$1" sha="$2" path="$3"
   if [ -n "$cache" ]; then
@@ -119,7 +83,6 @@ download() {
   [ -z "$cache" ] || cp "$path" "$cached"
 }
 
-# Installs file $1 at $2, owned by root, with mode $3.
 put() { install -o root -g root -m "$3" "$1" "$2"; }
 
 packages() {
@@ -152,13 +115,10 @@ users() {
   getent group "$access_group" >/dev/null || groupadd --system "$access_group"
   getent passwd "$run_user" >/dev/null || useradd --create-home --shell /bin/bash "$run_user"
   usermod --append --groups docker "$run_user"
-  # The Nomad job gives each wrapper the directory <executions>/<execution>, which the
-  # wrapper makes: root owns each parent, and the run user can only search them.
   install -d -o root -g root -m 755 /var/lib/factory
   install -d -o root -g root -m 711 /var/lib/factory/executions
 }
 
-# The take-over rule. visudo checks the file before it goes in place.
 sudoers() {
   tmp="$(mktemp)"
   printf '%s\n' \
@@ -199,7 +159,6 @@ dialogs() {
 }
 
 git_settings() {
-  # The wrapper writes the credential helper of each Execution, for the forge's URL only.
   git config --system --unset-all credential.helper || true
   for host in github.com bitbucket.org; do
     git config --system --unset-all "url.https://$host/.insteadOf" || true
@@ -211,8 +170,6 @@ git_settings() {
   git config --system --add "url.https://bitbucket.org/.insteadOf" "ssh://git@ssh.bitbucket.org/"
 }
 
-# Tools read HTTPS_PROXY. NO_PROXY has the Dispatcher's host (its private listener,
-# which Squid refuses) and the metadata server, which stays reachable direct.
 proxy() {
   no_proxy="localhost,127.0.0.1,169.254.169.254,metadata.google.internal,$dispatcher_host"
   tmp="$(mktemp)"
@@ -233,8 +190,6 @@ proxy() {
   { grep -v '^#' /etc/factory/proxy.env; echo DISABLE_AUTOUPDATER=1; } >>/etc/environment.new
   chmod 644 /etc/environment.new
   mv /etc/environment.new /etc/environment
-  # The Docker daemon and the Nomad client (and so each task that it starts: the
-  # wrapper, the harness and its tools) get the same file from systemd.
   for unit in docker nomad; do
     install -d -o root -g root -m 755 "/etc/systemd/system/$unit.service.d"
     printf '%s\n' '# The proxy settings of the agent VM (factory/image/agent-vm.sh).' '[Service]' \
@@ -243,8 +198,6 @@ proxy() {
   done
 }
 
-# The Nomad client's settings that the Runner's job needs. The operator's own file in
-# /etc/nomad.d has the rest (servers, the node pool, the introduction token).
 nomad_settings() {
   install -d -o root -g root -m 755 /etc/nomad.d
   printf '%s\n' \
@@ -279,7 +232,6 @@ if [ "$phase" != factory ]; then
   git_settings
   proxy
   nomad_settings
-  # The recipe that made this image, so that a check can compare it.
   sha256sum <"$0" | cut -d' ' -f1 >/etc/factory/image-recipe
   chmod 644 /etc/factory/image-recipe
 fi

@@ -1,8 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # Deletes a Project's key, so nothing sends with it. For the Organization's
-  # admins.
   class DeleteKey < Base
     include ProjectKeyTool
 

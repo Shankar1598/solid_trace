@@ -38,7 +38,6 @@ class EvidenceFileBytesController < ApplicationController
     plain_answer("EventStore can't read the Evidence file. Try again shortly.", :bad_gateway)
   end
 
-  # EventStore keeps a text file only when it is UTF-8.
   def served_type(file)
     file.content_type.start_with?("text/") ? "#{file.content_type}; charset=utf-8" : file.content_type
   end

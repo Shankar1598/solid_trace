@@ -1,8 +1,5 @@
 # frozen_string_literal: true
 
-# An Organization's Dashboards. Any member can see, make, change and delete
-# them. The pages post through Inertia and are redirected; the explorer's Add
-# to dashboard posts JSON and gets JSON back.
 class DashboardsController < ApplicationController
   include DashboardView
 
@@ -59,8 +56,6 @@ class DashboardsController < ApplicationController
     redirect_to dashboards_path(org_slug: @current_org.slug), notice: "Dashboard deleted."
   end
 
-  # PATCH with layout: [{id, x, y, w, h}], the place of each chart moved or
-  # resized. All of them are saved or none.
   def layout
     places = params.permit(layout: %i[id x y w h]).fetch(:layout, [])
     charts = @dashboard.charts.index_by(&:id)
@@ -88,7 +83,6 @@ class DashboardsController < ApplicationController
     @dashboard = @current_org.dashboards.find(params[:id])
   end
 
-  # filters, when given, is the whole list, which replaces the saved one.
   def dashboard_params
     params.require(:dashboard).permit(
       :name, :description, :default_range, :auto_refresh,

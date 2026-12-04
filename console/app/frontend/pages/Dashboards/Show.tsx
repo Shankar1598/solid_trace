@@ -36,39 +36,22 @@ import { FiltersDialog } from './components/FiltersDialog'
 import { TextBlockEditor } from './components/TextBlockEditor'
 import { DeleteSectionDialog, SectionDialog, SectionHeader } from './components/Sections'
 
-/** Below this grid width (a phone) the cards stack in one column. */
 const STACK_BELOW_PX = 640
 const NO_COLUMNS = { shown: [], toggle: () => {} }
 
-/** The editor open on the page: a chart's or a Text block's, with item null to add one to the Section sectionId (null for none). */
 type ItemEditor =
   | { kind: 'chart'; item: DashboardChart | null; sectionId: number | null }
   | { kind: 'text'; item: TextBlock | null; sectionId: number | null }
 
-/** The editor of an item on the grid, which the item's viz decides. */
 const editorOf = (item: DashboardItem): ItemEditor =>
   isTextBlock(item) ? { kind: 'text', item, sectionId: item.section_id } : { kind: 'chart', item, sectionId: item.section_id }
 
 interface DashboardsShowProps {
   dashboard: Dashboard & { sections: DashboardSection[]; charts: DashboardItem[] }
   projects: ProjectOption[]
-  /** Whether the instance runs SQL queries, which SQL Charts need. */
   sql_queries_enabled: boolean
 }
 
-/**
- * A Dashboard: its charts in no Section on a grid, then each Section, a
- * header over its charts on a grid of their own. A viewer folds a Section to
- * its header, and the folds are kept in their browser only. Each chart runs
- * over the range in the URL (the
- * Dashboard's default range until another is picked) with the values of the
- * filters it names (their default values until others are picked), at most a
- * few at once. The values sit in the URL beside
- * the range; changing one runs again only the charts that name its filter.
- * Refresh runs them all again, as auto-refresh does on a relative range.
- * Edit lets the cards be dragged by their titles and resized from their
- * corners, inside their group; each move is saved.
- */
 export default function DashboardsShow({ dashboard, projects, sql_queries_enabled }: DashboardsShowProps) {
   const orgSlug = usePage<SharedProps>().props.current_org?.slug ?? ''
   const basePath = `/${orgSlug}/dashboards/${dashboard.id}`
@@ -80,15 +63,12 @@ export default function DashboardsShow({ dashboard, projects, sql_queries_enable
   const [editing, setEditing] = useState(false)
   const [editor, setEditor] = useState<ItemEditor | null>(null)
   const [deleting, setDeleting] = useState<DashboardItem | null>(null)
-  // The Section dialog: null renames none; section null adds one.
   const [sectionEditor, setSectionEditor] = useState<{ section: DashboardSection | null } | null>(null)
   const [deletingSection, setDeletingSection] = useState<DashboardSection | null>(null)
   const [folded, setFolded] = useState<ReadonlySet<number>>(() => readFolded(browserStorage(), dashboard.id))
   const [settings, setSettings] = useState(false)
   const [filtersOpen, setFiltersOpen] = useState(false)
-  // The values picked, by name; [] is All. A filter not picked has its default values.
   const [picked, setPicked] = useState<FilterValues>(() => pickedOfSearch(window.location.search, dashboard.filters))
-  // Only the values of the filters the Dashboard has now: a removed filter's go.
   const values = useMemo(() => valuesWithDefaults(dashboard.filters, picked), [dashboard.filters, picked])
   const search = searchOfRangeAndPicked(range, dashboard.filters, picked)
 
@@ -98,15 +78,12 @@ export default function DashboardsShow({ dashboard, projects, sql_queries_enable
     router.replace({ url: basePath + searchOfRangeAndPicked(next, dashboard.filters, picked), preserveState: true, preserveScroll: true })
     rerun(next)
   }
-  // The charts that name the filter run again when their values change; the run stays.
   const pickValues = (name: string, next: string[]) => {
     const nextPicked = { ...picked, [name]: next }
     setPicked(nextPicked)
     router.replace({ url: basePath + searchOfRangeAndPicked(range, dashboard.filters, nextPicked), preserveState: true, preserveScroll: true })
   }
 
-  // Auto-refresh runs a relative range again, counting from when the last run
-  // finished; an absolute range would answer the same.
   useAutoRefresh(dashboard.auto_refresh, range.kind === 'relative' && running.size === 0, () => rerun(range))
 
   const onRunning = useCallback((id: number, on: boolean) => setRunning(prev => {
@@ -126,8 +103,6 @@ export default function DashboardsShow({ dashboard, projects, sql_queries_enable
   })
 
   const { width, containerRef, mounted } = useContainerWidth()
-  // A phone shows the cards one under another and can't move them: the
-  // stacked places are never saved.
   const stacked = width < STACK_BELOW_PX
   const arranging = editing && !stacked
 
@@ -147,7 +122,6 @@ export default function DashboardsShow({ dashboard, projects, sql_queries_enable
   const projectsById = useMemo(() => new Map(projects.map(p => [p.id, p])), [projects])
   const charts = dashboard.charts
   const sections = dashboard.sections
-  // Memoized, so a grid's charts change only when the Dashboard is reloaded.
   const groups = useMemo(() => chartGroups(sections, charts), [sections, charts])
   const [unsectioned, ...sectioned] = groups
   const severalProjects = new Set(charts.flatMap(c => (isTextBlock(c) ? [] : [c.project_id]))).size > 1
@@ -206,12 +180,10 @@ export default function DashboardsShow({ dashboard, projects, sql_queries_enable
         filters={dashboard.filters} values={values} orgSlug={orgSlug} dashboardId={dashboard.id} shown={run}
         onChange={pickValues} onEdit={() => setFiltersOpen(true)}
       />
-      {/* The cards' and the chart editor's preview's table cells are tags, which need the menu. */}
       <TagMenuProvider onFilter={null} onSummarize={null} columns={NO_COLUMNS}>
       <div className="flex flex-col gap-3">
         {arranging && <p className="text-xs text-muted-foreground">Drag a chart by its title, or resize it from its bottom-right corner. Each change is saved.</p>}
 
-          {/* Hovering one time chart marks its time on the others. */}
           <HoverTimeProvider>
           <div ref={containerRef} className="flex flex-col gap-4">
             {charts.length === 0 && sections.length === 0 ? (
@@ -230,7 +202,6 @@ export default function DashboardsShow({ dashboard, projects, sql_queries_enable
                     last={i === sectioned.length - 1}
                     onToggle={() => toggleFold(section.id)}
                     onAddChart={() => {
-                      // The new chart must show, so a folded Section unfolds.
                       if (folded.has(section.id)) toggleFold(section.id)
                       setEditor({ kind: 'chart', item: null, sectionId: section.id })
                     }}

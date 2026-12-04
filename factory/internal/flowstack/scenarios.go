@@ -15,34 +15,21 @@ import (
 	"github.com/solidtrace/factory/internal/fakeharness"
 )
 
-// scenario is one Run of the demo: its prompt, the script of its scripted
-// Harness, and the state that the Run reaches.
 type scenario struct {
-	// Name says in a few words what the Run shows, for the person.
-	Name string
-	// Prompt is the Run's prompt and title.
+	Name   string
 	Prompt string
-	// Script is the lines of the Harness' stream.
 	Script []string
-	// Want is the state that the Run reaches by itself. A Run that the
-	// demo stops reaches StateStopped, and a Run that works until a
-	// person stops it stays in StateRunning.
-	Want string
-	// Stop says that the demo stops the Run when it works.
-	Stop bool
+	Want   string
+	Stop   bool
 }
 
-// Lines of the scripts of the scripted Harness (the same steps as the
-// Seam 3 tests of the wrapper).
 const (
-	takeTask   = `{"fake":"await_message"}`
-	waitForEnd = `{"fake":"await_message"}`
-	endResult  = `{"type":"result","subtype":"success","is_error":false,"num_turns":1,"result":"Done.","stop_reason":"end_turn","session_id":"","uuid":"","total_cost_usd":0}`
-	// untilStopped works until the interrupt that a stop sends.
+	takeTask     = `{"fake":"await_message"}`
+	waitForEnd   = `{"fake":"await_message"}`
+	endResult    = `{"type":"result","subtype":"success","is_error":false,"num_turns":1,"result":"Done.","stop_reason":"end_turn","session_id":"","uuid":"","total_cost_usd":0}`
 	untilStopped = `{"fake":"busy","ms":1000,"eof_code":0}`
 )
 
-// say is an assistant message with text.
 func say(text string) string {
 	b, _ := json.Marshal(map[string]any{
 		"type": "assistant", "session_id": "", "uuid": "", "parent_tool_use_id": nil,
@@ -54,8 +41,6 @@ func say(text string) string {
 	return string(b)
 }
 
-// program is a step that runs a program in the working directory, as the
-// agent's Bash tool does.
 func program(args ...string) string {
 	b, _ := json.Marshal(map[string]any{"fake": "run", "args": args})
 	return string(b)
@@ -63,7 +48,6 @@ func program(args ...string) string {
 
 func shellStep(command string) string { return program("sh", "-c", command) }
 
-// initLine is the recorded init event of the Harness.
 func initLine() (string, error) {
 	stream, err := fakeharness.Stream("turn-with-tool-call")
 	if err != nil {
@@ -78,22 +62,16 @@ func initLine() (string, error) {
 	return "", errors.New("the recorded stream has no init event")
 }
 
-// demoRepository is the files of the repository that the demo's Project
-// has on the fake Forge.
 var demoRepository = map[string]string{
 	"README.md":   "# Shop\n\nThe demo's repository on the fake Forge.\n",
 	"cart.txt":    "total: 40\ndiscount: 5\n",
 	"checkout.md": "# Checkout\n\nThe labels of the checkout page.\n",
 }
 
-// commitStep is a step in which the agent commits a change on the Run's
-// branch.
 func commitStep(message string) string {
 	return shellStep(`echo "fixed: ` + message + `" > fix.txt && git add fix.txt && git commit -q -m "` + message + `"`)
 }
 
-// scenarios is the Runs of the demo, in the order that the demo starts
-// them.
 func scenarios() ([]scenario, error) {
 	init, err := initLine()
 	if err != nil {
@@ -178,37 +156,26 @@ func scenarios() ([]scenario, error) {
 	}, nil
 }
 
-// staticToken is a person's token that the Dispatcher accepts.
 type staticToken string
 
 func (t staticToken) Token(context.Context) (string, error)             { return string(t), nil }
 func (t staticToken) Refreshed(context.Context, string) (string, error) { return string(t), nil }
 
-// stage is what the scenarios need of the demo: the Dispatcher's API as a
-// person, the Project, and the fake Runner.
 type stage struct {
-	Client  *dispatcherapi.Client
-	Project string
-	// Agent queues the script of the Harness of the next Execution.
-	Agent func(lines ...string)
-	// Dispatched lists the Executions that the Runner started.
+	Client     *dispatcherapi.Client
+	Project    string
+	Agent      func(lines ...string)
 	Dispatched func() []string
-	// Say tells the person what happens.
-	Say func(format string, args ...any)
+	Say        func(format string, args ...any)
 }
 
-// started is a Run of a scenario.
 type started struct {
 	scenario
 	ID string
 }
 
-// settleTime is the longest wait for one Run to reach its state.
 const settleTime = 90 * time.Second
 
-// Start starts the Runs one at a time, so that each script goes to its
-// own Run, and waits until each Run has its state. The demo sends the
-// stop of the Runs that it stops.
 func (s stage) Start(ctx context.Context, list []scenario) ([]started, error) {
 	var runs []started
 	for _, sc := range list {
@@ -228,8 +195,6 @@ func (s stage) Start(ctx context.Context, list []scenario) ([]started, error) {
 			if _, err := s.waitState(ctx, r, dispatcherapi.StateRunning); err != nil {
 				return runs, err
 			}
-			// Let the agent work for a short time, and upload some of its
-			// Agent session, before the person stops it.
 			if err := sleep(ctx, 3*time.Second); err != nil {
 				return runs, err
 			}
@@ -246,21 +211,14 @@ func (s stage) Start(ctx context.Context, list []scenario) ([]started, error) {
 	return runs, nil
 }
 
-// webhookSecret is the secret of the demo's forge webhook.
 const webhookSecret = "demo-webhook-secret"
 
-// MergeFirstPR merges the PR of the Run on the fake Forge and sends the
-// Dispatcher the webhook that Bitbucket sends, so that the Run closes with
-// the reason pr_merged and its closed event has the Run's totals. It
-// returns when the Dispatcher closed the Run.
 func (s stage) MergeFirstPR(ctx context.Context, env *factorytest.Env, r started) error {
 	repo := "example/" + s.Project
 	run, err := s.Client.Get(ctx, r.ID)
 	if err != nil {
 		return fmt.Errorf("get the Run %s: %w", r.ID, err)
 	}
-	// The Runs work at the same time, so the order of their PRs on the
-	// fake Forge is not the order of the Runs. Find the PR by its link.
 	prs := env.Forge.PRs(repo)
 	i := slices.IndexFunc(prs, func(pr fakeforge.PR) bool { return pr.Link == run.PRURL })
 	if run.PRURL == "" || i < 0 {
@@ -289,8 +247,6 @@ func (s stage) MergeFirstPR(ctx context.Context, env *factorytest.Env, r started
 	})
 }
 
-// waitState waits until the Run has the state, and for a state that is not
-// running, until its Executions ended.
 func (s stage) waitState(ctx context.Context, r started, state string) (dispatcherapi.Run, error) {
 	var run dispatcherapi.Run
 	var last error
@@ -314,8 +270,6 @@ func (s stage) waitState(ctx context.Context, r started, state string) (dispatch
 	return run, nil
 }
 
-// StopRunning stops each Run that has not ended, and waits until it
-// stopped, so that no Run stays in SolidTrace as running with no agent.
 func (s stage) StopRunning(ctx context.Context, runs []started) {
 	for _, r := range runs {
 		run, err := s.Client.Get(ctx, r.ID)

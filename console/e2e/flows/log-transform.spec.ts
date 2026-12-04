@@ -5,14 +5,6 @@ import { ADMIN, MEMBER, ORG } from '../support/data'
 import { expectEditorText, settled, streamRows } from '../support/logs'
 import { watchErrors } from '../support/screens'
 
-// A Project's Log transform page: an admin opens it from the Project's
-// settings, sees a mistake underlined as they type, previews the fixed
-// program on Logs they paste, saves it, finds its Attribute on a test Log,
-// and restores the earlier version; a member previews a draft of their own,
-// with no Save or Restore. Each run makes its own Project, with a key for the
-// test Log and one saved version to restore, since a test Log leaves it
-// empty no more.
-
 const slug = `flow-log-transform-${Date.now()}`
 const SEEDED = '.flow_check = "seeded"'
 const FIXED = '.flow_check = "transformed"'
@@ -38,7 +30,6 @@ const previewButton = (page: Page) => page.getByRole('button', { name: 'Preview'
 const previewResults = (page: Page) => page.getByRole('listitem', { name: 'Preview result' })
 const versionRows = (page: Page) => page.getByRole('row').filter({ has: page.getByRole('button', { name: 'View' }) })
 
-/** Opens the Project's settings, then its Log transform page from there. */
 async function openFromSettings(page: Page) {
   await page.goto(`/${ORG}/projects/${slug}`)
   await page.getByRole('link', { name: 'Open the Log transform' }).click()
@@ -46,14 +37,12 @@ async function openFromSettings(page: Page) {
   await expect(page.getByRole('heading', { name: 'Log transform' })).toBeVisible()
 }
 
-/** Switches the preview to run on pasted Logs, and pastes `text`. */
 async function pasteLogs(page: Page, text: string) {
   const runOnPasted = page.getByRole('group', { name: 'Run on' }).getByRole('button', { name: 'Pasted Logs' })
   if (await runOnPasted.getAttribute('aria-pressed') !== 'true') await runOnPasted.click()
   await page.getByLabel('Logs to preview on').fill(text)
 }
 
-/** Replaces the program's text, as a paste would. */
 async function replaceProgram(page: Page, text: string) {
   await program(page).click()
   await page.keyboard.press('Control+A')
@@ -67,13 +56,11 @@ test('an admin fixes a mistake, previews and saves the fix, finds the Attribute 
   await expectEditorText(program(page), SEEDED)
   await expect(versionRows(page)).toHaveCount(1)
 
-  // A call to a function VRL doesn't have is underlined where it is.
   await replaceProgram(page, '.flow_check = nope("transformed")')
   await expect(page.locator('.cm-lintRange-error')).toHaveText('nope')
   await expect(page.getByText('1 error', { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
 
-  // A paste that isn't JSON is refused on the page; a draft that doesn't compile previews as VRL's errors.
   await pasteLogs(page, '[{"message": "flow preview one"},]')
   await previewButton(page).click()
   await expect(page.getByText(/^The pasted Logs aren't JSON: /)).toBeVisible()
@@ -85,7 +72,6 @@ test('an admin fixes a mistake, previews and saves the fix, finds the Attribute 
   await expect(page.getByText('It compiles.')).toBeVisible()
   await expect(page.locator('.cm-lintRange-error')).toHaveCount(0)
 
-  // The fixed program previewed on the pasted Logs: each before and after, side by side, with the counts.
   await previewButton(page).click()
   await expect(page.getByText('2 Logs: 2 kept, 0 dropped, 0 failed.')).toBeVisible()
   await expect(previewResults(page)).toHaveCount(2)
@@ -95,7 +81,6 @@ test('an admin fixes a mistake, previews and saves the fix, finds the Attribute 
   await expect(one.getByRole('region', { name: 'Before' })).not.toContainText('flow_check')
   await expect(one.getByRole('region', { name: 'After' })).toContainText('"flow_check": "transformed"')
 
-  // Save asks first, saying stored Logs don't change.
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   const confirm = page.getByRole('alertdialog')
   await expect(confirm).toContainText("Logs already stored don't change.")
@@ -106,7 +91,6 @@ test('an admin fixes a mistake, previews and saves the fix, finds the Attribute 
   const failed = page.getByRole('link', { name: /^\d+$/ })
   await expect(failed).toHaveAttribute('href', /isnotnull%28solidtrace\.transform_error%29|isnotnull\(solidtrace\.transform_error\)/)
 
-  // A test Log sent after the save has the Attribute the program sets, once Log processing has stored it.
   await page.goto(`/${ORG}/projects/${slug}/logs?range=1h`)
   await page.getByRole('button', { name: 'Send a test Log' }).click()
   await expect(page.getByText(/A test Log from SolidTrace/).first()).toBeVisible({ timeout: 20_000 })
@@ -119,7 +103,6 @@ test('an admin fixes a mistake, previews and saves the fix, finds the Attribute 
   }).toPass({ timeout: 30_000 })
   await expect(inspector).toContainText('transformed')
 
-  // Restoring the earlier version saves it again as the newest.
   await page.goto(`/${ORG}/projects/${slug}/log_transform`)
   await page.getByRole('button', { name: /^Restore the version saved / }).click()
   await expect(confirm).toContainText('It is saved again as the newest version.')
@@ -148,7 +131,6 @@ test.describe('as a member', () => {
     await expect(page.getByRole('button', { name: /^Restore/ })).toHaveCount(0)
     await expect(versionRows(page).first()).toBeVisible()
 
-    // A member changes the program, checked as they type, and previews their draft on a pasted Log.
     await replaceProgram(page, MEMBER_DRAFT)
     await expect(page.getByText('It compiles.')).toBeVisible()
     await pasteLogs(page, '{"message": "flow member preview"}')

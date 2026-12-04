@@ -17,12 +17,8 @@ import (
 	"github.com/solidtrace/cli/credentials"
 )
 
-// finalSession is an Agent session with its main transcript in a Claude
-// project folder of a projects folder.
 const finalSession = "6f1c2a7e-3b4d-4e5f-8a9b-0c1d2e3f4a5b"
 
-// finalProjects is a projects folder with the transcript of finalSession;
-// it answers the projects folder and the project folder.
 func finalProjects(t *testing.T) (string, string) {
 	t.Helper()
 	projects := filepath.Join(t.TempDir(), "projects")
@@ -36,8 +32,6 @@ func finalProjects(t *testing.T) (string, string) {
 	return projects, project
 }
 
-// runFinal runs review final on a file with record in it, in the Agent
-// session finalSession of projects.
 func runFinal(t *testing.T, projects, record string, args ...string) (int, string, string) {
 	t.Helper()
 	file := writeText(t, "record.json", record)
@@ -47,14 +41,11 @@ func runFinal(t *testing.T, projects, record string, args ...string) (int, strin
 	return code, stdout.String(), stderr.String()
 }
 
-// recordFile is the path of the file of round of pr in project.
 func recordFile(project string, round int, pr string) string {
 	sum := sha256.Sum256([]byte(pr))
 	return filepath.Join(project, finalSession, "solidtrace", "review-records", fmt.Sprintf("round-%d-%s.json", round, hex.EncodeToString(sum[:])[:12]))
 }
 
-// finalRecord is a record of round 2 with three findings, two of them
-// fixed.
 const finalRecord = `{"version":2,"sessions":[{"id":"s1","title":"Parser"}],"pr":"local:/tmp/pr.md","round":2,` +
 	`"story":{"started_from":"s","changes":[],"reviews":[],"after_review":[],"sessions":[]},"reviews":[],` +
 	`"findings":[{"id":"1.F1","found_by":{"kind":"reviewer","name":"bugs"},"events":[],"outcome":"fixed","confidence":"high"},` +

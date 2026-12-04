@@ -33,7 +33,6 @@ var evidenceTypes = []struct {
 	{"text/markdown", func(b []byte) bool { return bytes.IndexByte(b, 0) < 0 && utf8.Valid(b) }},
 }
 
-// MarkdownLimit is the largest Markdown Evidence file, as EventStore keeps.
 const MarkdownLimit = 1 << 20
 
 func prefix(magic string) func([]byte) bool {
@@ -163,8 +162,6 @@ func evidenceID(sessionID string, body []byte) string {
 	return fmt.Sprintf("%x-%x-%x-%x-%x", sum[0:4], sum[4:6], sum[6:8], sum[8:10], sum[10:16])
 }
 
-// StoredEvidence are copies of the stored Evidence files, in the order of
-// their first upload.
 func (f *AgentAPI) StoredEvidence() []EvidenceFile {
 	f.mu.Lock()
 	defer f.mu.Unlock()

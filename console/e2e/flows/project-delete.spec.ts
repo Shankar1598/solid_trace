@@ -4,10 +4,6 @@ import { resolve } from 'node:path'
 import { MEMBER, ORG } from '../support/data'
 import { watchErrors } from '../support/screens'
 
-// Deleting a Project from its page, which only an Organization's admins
-// can: the button asks first, and Cancel keeps the Project. Each run makes
-// its own Project, with an Issue so that it has the rows EventStore writes.
-
 const slug = `flow-delete-${Date.now()}`
 
 const rails = (code: string) =>

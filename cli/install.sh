@@ -92,8 +92,6 @@ cp "$tmp/$binary" "$staged"
 chmod 755 "$staged"
 mv -f "$staged" "$install_dir/solidtrace"
 echo "Installed solidtrace $version in $install_dir/solidtrace."
-# The plugin finds solidtrace in ~/.local/bin, also when that folder is not
-# on PATH. It finds another folder only on PATH.
 case ":$PATH:" in
   *":$install_dir:"*) ;;
   *) [ "$install_dir" = "$HOME/.local/bin" ] \

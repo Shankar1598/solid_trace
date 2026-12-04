@@ -12,15 +12,8 @@ import (
 	"github.com/solidtrace/factory/internal/factorytest"
 )
 
-// A message, by the state of the Run (P4), for a Run with no live
-// Execution. A running Run's message is in messages_test.go.
-
-// continuedLine is what 'solidtrace message' prints for a message that
-// queues the Run.
 const continuedLine = "The Run is queued: a new Execution continues its Agent session with the message."
 
-// sessionOf is the Run's Agent session id, from its first Execution's
-// started event.
 func sessionOf(t *testing.T, env *factorytest.Env, id string) string {
 	t.Helper()
 	started := eventsOf(env, id, "execution_started")
@@ -34,8 +27,6 @@ func sessionOf(t *testing.T, env *factorytest.Env, id string) string {
 	return session
 }
 
-// sendContinued runs 'solidtrace message' for a Run that the message
-// continues, and gives the message id.
 func sendContinued(t *testing.T, env *factorytest.Env, p *factorytest.Person, id, text string) string {
 	t.Helper()
 	got := p.CLI("message", "--dispatcher", env.URL(), id, text)
@@ -47,8 +38,6 @@ func sendContinued(t *testing.T, env *factorytest.Env, p *factorytest.Person, id
 	return m[1]
 }
 
-// acceptedEvent checks the message's accepted event: the Run is queued
-// from the state from, and no Execution got the message yet.
 func acceptedEvent(t *testing.T, env *factorytest.Env, id, message, from string) {
 	t.Helper()
 	ev := waitForMessageEvent(t, env, id, message, "message_accepted")
@@ -60,9 +49,7 @@ func acceptedEvent(t *testing.T, env *factorytest.Env, id, message, from string)
 
 func TestAMessageToAQueuedRunIsInTheTaskOfItsFirstExecution(t *testing.T) {
 	env, ana := newEnv(t)
-	// No free account: the Run stays queued.
 	env.MarkAtLimit(factorytest.DefaultAccount, env.Clock.Now().Add(time.Hour))
-	// The first turn gets the task and the message.
 	env.Runner.Agent(takeTask, takeTask, initLine(t), done("Fixed both"), reply, result, waitForEnd)
 	id := start(t, env, ana, "Fix the cart")
 	time.Sleep(settle)
@@ -105,16 +92,12 @@ func TestAMessageToADoneRunResumesItsAgentSessionOnAnotherMachineOnTheRunsBranch
 	env, ana := newEnv(t)
 	out := t.TempDir()
 	env.Runner.Agent(takeTask, initLine(t), commitStep, done("First"), reply, result, waitForEnd)
-	// The second Execution's first message is the message. It records
-	// its branch, the branch's commits and the file of the first
-	// Execution.
 	env.Runner.Agent(takeTask, shell(`git rev-parse --abbrev-ref HEAD > `+out+`/branch && git log --format=%s > `+
 		out+`/log && cat cart.txt > `+out+`/cart`), done("Second"), reply, result, waitForEnd)
 	id := start(t, env, ana, "Fix the cart")
 	first := onlyExecution(t, waitFor(t, env, ana, id, dispatcherapi.StateDone))
 	session := sessionOf(t, env, id)
 	before := len(env.SolidTrace.Stored(session, session+".jsonl"))
-	// SolidTrace has the last uploads, but needs a moment to give them.
 	env.SolidTrace.DownloadsNotReady(1)
 
 	message := sendContinued(t, env, ana, id, "Also fix the tax")
@@ -137,9 +120,6 @@ func TestAMessageToADoneRunResumesItsAgentSessionOnAnotherMachineOnTheRunsBranch
 		t.Errorf("the second report must count the message only: %v", reports)
 	}
 
-	// The same Agent session continues: its transcript has the task one
-	// time, then the message, and the uploads went on from the end of
-	// the restored bytes, in the same version.
 	if env.SolidTrace.Downloads() != 1 {
 		t.Errorf("%d downloads, want 1", env.SolidTrace.Downloads())
 	}
@@ -162,8 +142,6 @@ func TestAMessageToADoneRunResumesItsAgentSessionOnAnotherMachineOnTheRunsBranch
 		t.Errorf("no upload of the transcript goes on from the restored %d bytes", before)
 	}
 
-	// The second Execution checked out the Run's branch with the first
-	// Execution's commit.
 	if b := readFile(t, out, "branch"); b != "agent/"+id {
 		t.Errorf("the second Execution is on %q, want agent/%s", b, id)
 	}
@@ -188,8 +166,7 @@ func TestAMessageContinuesARunThatWaitsOnAPersonFailedOrStopped(t *testing.T) {
 	for name, c := range map[string]struct {
 		state string
 		first []string
-		// then makes the Run reach state after the agent reached here.
-		then func(t *testing.T, env *factorytest.Env, p *factorytest.Person, id string)
+		then  func(t *testing.T, env *factorytest.Env, p *factorytest.Person, id string)
 	}{
 		"waits on a person": {dispatcherapi.StateWaitingOnPerson, []string{
 			reportStep("--outcome", "needs-a-person", "--summary", "Two fixes", "--question", "Which one?"),
@@ -248,7 +225,6 @@ func TestAMessageToARunStoppedBeforeItsFirstExecutionStartsItWithTheTaskAndTheMe
 	acceptedEvent(t, env, id, message, dispatcherapi.StateStopped)
 	env.Clock.Advance(time.Hour)
 	run := waitFor(t, env, ana, id, dispatcherapi.StateDone)
-	// No Execution started before: this one starts the Agent session.
 	if e := onlyExecution(t, run); e.TaskDeliveredAt == nil {
 		t.Errorf("the first Execution did not write the task")
 	}
@@ -262,7 +238,6 @@ func TestAMessageToARunStoppedBeforeItsFirstExecutionStartsItWithTheTaskAndTheMe
 
 func TestWithNoAgentSessionToResumeTheNewExecutionStartsItAgainWithTheTaskAndTheMessage(t *testing.T) {
 	for name, setup := range map[string]func(t *testing.T, env *factorytest.Env, p *factorytest.Person) string{
-		// The clone failed: the harness never started.
 		"no Agent session": func(t *testing.T, env *factorytest.Env, p *factorytest.Person) string {
 			env.Forge.RefuseGit("example/shop")
 			id := start(t, env, p, "Fix the cart")
@@ -270,7 +245,6 @@ func TestWithNoAgentSessionToResumeTheNewExecutionStartsItAgainWithTheTaskAndThe
 			env.Forge.AcceptGit("example/shop")
 			return id
 		},
-		// Retention dropped the start of the transcript.
 		"a partial transcript": func(t *testing.T, env *factorytest.Env, p *factorytest.Person) string {
 			env.Runner.Agent(takeTask, initLine(t), done("First"), reply, result, waitForEnd)
 			id := start(t, env, p, "Fix the cart")
@@ -283,7 +257,6 @@ func TestWithNoAgentSessionToResumeTheNewExecutionStartsItAgainWithTheTaskAndThe
 		t.Run(name, func(t *testing.T) {
 			env, ana := newEnv(t)
 			id := setup(t, env, ana)
-			// The agent gets the task again, then the message.
 			env.Runner.Agent(takeTask, takeTask, initLine(t), done("Fixed both"), reply, result, waitForEnd)
 			message := sendContinued(t, env, ana, id, "Also fix the tax")
 			waitForExecutions(t, env, ana, id, 2)
@@ -302,11 +275,6 @@ func TestWithNoAgentSessionToResumeTheNewExecutionStartsItAgainWithTheTaskAndThe
 	}
 }
 
-// The spec (The Run model): "If a resume is not possible, a new Agent
-// session joins the same Run." After a partial or cut transcript, the new
-// Execution starts the harness with a new Agent session id, which becomes
-// the Run's current Agent session. SolidTrace's copy of the old transcript
-// does not change.
 func TestAPartialOrCutTranscriptMakesANewAgentSessionJoinTheRun(t *testing.T) {
 	for _, flags := range []string{"partial", "cut"} {
 		t.Run(flags, func(t *testing.T) {
@@ -348,9 +316,6 @@ func TestAPartialOrCutTranscriptMakesANewAgentSessionJoinTheRun(t *testing.T) {
 	}
 }
 
-// A partial file that is not the transcript is not restored, but the
-// transcript is complete: the new Execution resumes the same Agent
-// session.
 func TestAPartialFileThatIsNotTheTranscriptDoesNotStopTheResume(t *testing.T) {
 	env, ana := newEnv(t)
 	env.Runner.Agent(takeTask, initLine(t), shell(`d="$CLAUDE_CONFIG_DIR/projects/$CLAUDE_CODE_PROJECT_DIR_NAME" && `+
@@ -382,8 +347,6 @@ func TestAPartialFileThatIsNotTheTranscriptDoesNotStopTheResume(t *testing.T) {
 	}
 }
 
-// With no Agent session in SolidTrace (the harness never started), the
-// new Execution keeps the Run's Agent session id.
 func TestWithNoAgentSessionInSolidTraceTheRunKeepsItsAgentSession(t *testing.T) {
 	env, ana := newEnv(t)
 	env.Forge.RefuseGit("example/shop")
@@ -401,9 +364,6 @@ func TestWithNoAgentSessionInSolidTraceTheRunKeepsItsAgentSession(t *testing.T) 
 	}
 }
 
-// A Run's agent learns the factory's commands in the first message of its
-// Agent session: a Run from the CLI too, not only an Issue Run. A resume
-// of the Agent session does not give them again.
 func TestTheFirstMessageOfARunsAgentSessionNamesTheFactorysCommands(t *testing.T) {
 	env, ana := newEnv(t)
 	env.Runner.Agent(takeTask, initLine(t), done("First"), reply, result, waitForEnd)
@@ -433,8 +393,6 @@ func TestAMessageRestartsTheThirtyDaysOfActivity(t *testing.T) {
 	id := start(t, env, ana, "Fix the cart")
 	waitFor(t, env, ana, id, dispatcherapi.StateDone)
 
-	// One hour before the close, a reviewer's message continues the Run.
-	// (Ana's sign-in of 30 days ago has ended.)
 	env.Clock.Advance(closeAfter - time.Hour)
 	env.CheckClosedRuns()
 	notClosed(t, env, ana, id, "1 hour before 30 days")
@@ -477,16 +435,12 @@ func TestARestoreThatSolidTraceCannotGiveEndsTheExecutionBeforeTheHarnessAndTheM
 		fails int
 		state string
 	}{
-		// The next Execution gets the message, and resumes.
-		"one time": {1, dispatcherapi.StateDone},
-		// The message went to two Executions: the Run fails.
+		"one time":  {1, dispatcherapi.StateDone},
 		"each time": {2, dispatcherapi.StateFailed},
 	} {
 		t.Run(name, func(t *testing.T) {
 			env, ana := newEnv(t)
 			env.Runner.Agent(takeTask, initLine(t), done("First"), reply, result, waitForEnd)
-			// Each Execution takes a script. Only an Execution that
-			// restored the Agent session starts the harness.
 			for range c.fails {
 				env.Runner.Agent(takeTask, done("Not restored"), reply, result, waitForEnd)
 			}

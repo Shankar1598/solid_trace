@@ -2,8 +2,6 @@
 
 require "test_helper"
 
-# The Members page: its invite, which MemberInvite does for it, and its
-# Invited rows, whose Invite links only admins get.
 class OrganizationUsersControllerTest < ActionDispatch::IntegrationTest
   include IntegrationTestHelper
 

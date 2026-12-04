@@ -1,9 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # A new Run of a Project, as 'solidtrace start' makes it: the Dispatcher's
-  # start, called as the user with Console's factory token, so the Run is the
-  # user's.
   class StartRun < Base
     description <<~TEXT.squish
       Starts a Run: an agent of the factory works on prompt with the Project's Factory settings. The owner of the
@@ -25,8 +22,6 @@ module McpTools
 
     def run
       body = { project: project.slug, prompt: arguments[:prompt].to_s, branch: arguments[:branch].to_s.presence }.compact
-      # Only when true: a Dispatcher older than interactive refuses a body
-      # with a field that it does not know.
       body[:interactive] = true if arguments[:interactive] == true
       run = Dispatcher.new(user: user, organization: organization).request(:post, "/api/v1/runs", body: body)
       json(run, link: links.run(organization, run["id"]))

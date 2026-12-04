@@ -17,22 +17,15 @@ import (
 	"github.com/solidtrace/cli/capture"
 )
 
-// LogFile is capture's local log in the config directory.
 const LogFile = "capture.log"
 
-// logLimit is the size at which the log moves to capture.log.1.
 const logLimit = 1 << 20
 
-// stopWait is how long the background capture of Stop waits before it reads
-// the transcript. Claude Code writes the lines that end the turn
+// Claude Code writes the lines that end the turn
 // (stop_hook_summary and turn_duration) after the hooks of Stop return, about
 // 60 to 70 ms later. With no wait they go only with the next turn.
 const stopWait = 500 * time.Millisecond
 
-// captureHook uploads the new bytes of the Agent session that the hook
-// input on stdin names, then does auto-update. It is a hook of Claude
-// Code, so it never fails to the hook: a failure goes to the local log
-// only, and the exit code is 0.
 func captureHook(ctx context.Context, env Env) int {
 	log := &localLog{path: filepath.Join(env.ConfigDir, LogFile), now: env}
 	server, err := runCapture(ctx, env, log)
@@ -43,12 +36,6 @@ func captureHook(ctx context.Context, env Env) int {
 	return 0
 }
 
-// detachHook is the plugin's hook: it reads the hook input, starts
-// `solidtrace capture` in the background with it when that is due, and
-// returns at once. So a hook never makes Claude Code wait for the network.
-// It sends no request itself, and it exits 0 also when the start fails (the
-// local log says why). At SessionStart it also gives the agent the
-// instruction to keep its Agent tasks (taskListContext).
 func detachHook(ctx context.Context, env Env) int {
 	log := &localLog{path: filepath.Join(env.ConfigDir, LogFile), now: env}
 	in, err := readHookInput(env)
@@ -66,8 +53,6 @@ func detachHook(ctx context.Context, env Env) int {
 		if !start {
 			return 0
 		}
-		// Only the four fields, which are all that the background capture
-		// needs.
 		data, _ := json.Marshal(in)
 		if err = env.Detach(data); err != nil {
 			err = fmt.Errorf("capture %s: start in the background: %w", in.SessionID, err)
@@ -79,16 +64,8 @@ func detachHook(ctx context.Context, env Env) int {
 	return 0
 }
 
-// taskListGitWait is the longest time that taskListContext waits for git.
 const taskListGitWait = 5 * time.Second
 
-// taskListContext prints the instruction to keep the Agent tasks as the
-// context of a SessionStart hook, when the list of captured repositories
-// that the machine keeps for the sign-in has the repository of the Agent
-// session in its task-list entries: the repository where the capture finds
-// it (capture.StartDir), not the folder of a later cd. It sends no request, and runs git only when
-// the list has a task-list entry. In a Run (the wrapper's note gives the
-// instruction), and on any error, it prints nothing.
 func taskListContext(ctx context.Context, env Env, in capture.Input) {
 	if in.HookEventName != capture.SessionStart || env.AgentSocket != "" {
 		return
@@ -114,7 +91,7 @@ func taskListContext(ctx context.Context, env Env, in capture.Input) {
 	fmt.Fprintln(env.Stdout, string(out))
 }
 
-// readHookInput reads the four fields of the hook input. The input of
+// The input of
 // PostToolUse also has the tool's result, with whole files and base64
 // images, so it can have many MiB. The parse stops at the last of the four,
 // which Claude Code writes before the result, and the rest is read and
@@ -134,8 +111,6 @@ func readHookInput(env Env) (capture.Input, error) {
 	return in, nil
 }
 
-// runCapture uploads, and gives the server's version that the answers
-// had ("": no answer had one), also when the upload failed.
 func runCapture(ctx context.Context, env Env, log *localLog) (string, error) {
 	in, err := readHookInput(env)
 	if err != nil {
@@ -158,13 +133,11 @@ func runCapture(ctx context.Context, env Env, log *localLog) (string, error) {
 	case !filepath.IsAbs(in.TranscriptPath):
 		err = fmt.Errorf("sweep: the transcript path %q is not absolute", in.TranscriptPath)
 	default:
-		// <projects>/<project>/<id>.jsonl
 		err = c.Sweep(ctx, filepath.Dir(filepath.Dir(in.TranscriptPath)))
 	}
 	return c.API.ServerVersion(), err
 }
 
-// capturer is the Capturer of the stored sign-in.
 func (env Env) capturer(log *localLog) (*capture.Capturer, error) {
 	source := env.Source()
 	creds, err := source.Credentials()
@@ -185,8 +158,6 @@ func signinName(instance, ingest, organization string) string {
 	return instance + " " + ingest + " " + organization
 }
 
-// localLog appends lines to capture's log. It is also the version
-// warning's writer.
 type localLog struct {
 	mu   sync.Mutex
 	path string

@@ -1,8 +1,5 @@
 # frozen_string_literal: true
 
-# An API token lets a client act as its user through the MCP server. Console
-# keeps only the SHA-256 digest of its secret and finds it by that digest.
-# Revoking a token deletes its row.
 class CreateApiTokens < ActiveRecord::Migration[8.1]
   def change
     create_table :api_tokens do |t|

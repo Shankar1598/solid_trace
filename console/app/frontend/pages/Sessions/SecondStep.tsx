@@ -6,16 +6,10 @@ import { SecondStepFields, emptySecondStepAnswer, passkeyAnswer } from '@/compon
 import { passkeysSupported } from '@/lib/passkeys'
 
 interface SecondStepProps {
-  // Whether the user has an Authenticator app.
   authenticator_app: boolean
-  // Whether one of the user's Passkeys can answer here (the Console URL).
   passkey: boolean
 }
 
-// Signing in's second step, after a right password from a user with
-// Two-factor (SecondStepsController): a code from the app, one of their
-// Passkeys, or a Recovery code. It lasts five minutes; after that, or with
-// Start over, the user signs in again.
 export default function SecondStep({ authenticator_app, passkey }: SecondStepProps) {
   const { data, setData, post, processing } = useForm(emptySecondStepAnswer)
 

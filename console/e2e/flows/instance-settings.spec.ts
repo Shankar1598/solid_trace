@@ -4,21 +4,6 @@ import { resolve } from 'node:path'
 import { MEMBER, ORG, PROJECT } from '../support/data'
 import { watchErrors } from '../support/screens'
 
-// Settings → Instance: the seeded admin, an instance admin, changes
-// log-all-reads, log-MCP-reads, the default Retention, whether Console
-// sends its own Issues and traces, the text-match budget and the Log read threads, and sees them after a reload. Log MCP reads shows checked and can't change while Log all reads
-// is on. Changing the hours on local disk asks first, saying what it does:
-// Cancel leaves it unsaved, confirming saves it. Without a bucket it can't
-// change, and says it does nothing.
-// Sign-up is read-only, and Console's environment and EventStore's config
-// (from its GET /config) show with secrets only as set or not. A member who isn't an instance admin sees no Instance link. The
-// settings are put back as they were after.
-// Console URL and Ingest URL show what a blank one uses; a Console URL with
-// the other scheme than Console's HTTPS mode is refused, and a saved Ingest
-// URL is the Project page's DSN at once. HTTPS is a restart-to-change row.
-// Changing the Console URL's host while a Passkey is made for it asks first,
-// with the counts; Cancel leaves it unsaved.
-
 const rails = (code: string) =>
   execFileSync('mise', ['exec', '--', 'bin/rails', 'runner', code], {
     cwd: resolve(__dirname, '../..'), stdio: 'pipe', timeout: 120_000,
@@ -95,7 +80,6 @@ test('an instance admin changes log-all-reads, log-MCP-reads, the default Retent
   await expect(sendIssues).not.toBeChecked()
   await expect(traceConsole).not.toBeChecked()
 
-  // Log MCP reads was saved off, which shows once Log all reads is off.
   await logAllReads.click()
   await expect(logMcpReads).not.toBeChecked()
   await expect(logMcpReads).toBeEnabled()
@@ -131,7 +115,6 @@ test('changing the hours on local disk asks first: Cancel leaves them unsaved, c
   const hours = page.getByLabel('Hours on local disk')
   await expect(hours).toHaveValue('24')
   await expect(page.getByTestId('local-cache-hours-description')).toContainText('before they move to the bucket')
-  // The dev stack's EventStore may have no bucket.
   if (await hours.isDisabled()) {
     await expect(page.getByTestId('local-cache-hours-no-bucket')).toContainText('this does nothing')
     expect(errors).toEqual([])
@@ -177,7 +160,6 @@ test('an instance admin saves Console\'s and ingest\'s URLs, and the Project pag
   await expect(consoleGroup.getByTestId('setting-PUBLIC_INGEST_URL')).toHaveCount(0)
   const otherScheme = (await https.textContent()) === 'On' ? 'http' : 'https'
 
-  // The other scheme than Console started in is refused, and nothing saves.
   await consoleUrl.fill(`${otherScheme}://console.example.com`)
   await page.getByRole('button', { name: 'Save changes' }).click()
   await expect(page.getByText('HTTPS changes only with CONSOLE_URL\'s scheme in deploy/.env and a restart')).toBeVisible()
@@ -192,7 +174,6 @@ test('an instance admin saves Console\'s and ingest\'s URLs, and the Project pag
   await page.goto(`/${ORG}/projects/${PROJECT}`)
   await expect(page.locator('input[readonly]').first()).toHaveValue(/^https:\/\/[^@/]+@ingest\.example\.com:4443\/\d+$/)
 
-  // Cleared, the DSN goes back to the fallback.
   await page.goto(`/${ORG}/settings/instance`)
   await ingestUrl.fill('')
   await page.getByRole('button', { name: 'Save changes' }).click()
@@ -205,7 +186,6 @@ test('an instance admin saves Console\'s and ingest\'s URLs, and the Project pag
 
 test('changing the Console URL\'s host while a Passkey is made for it asks first, and Cancel leaves it unsaved', async ({ page }) => {
   const errors = watchErrors(page)
-  // Passkeys are offered at the flow's origin, and one user has one there.
   const origin = new URL(process.env.E2E_BASE_URL ?? 'http://localhost:4001')
   rails(`InstanceSetting.current.update!(console_url: ${JSON.stringify(origin.origin)}); ` +
     `User.create!(name: "Flow Instance Passkey", email: ${JSON.stringify(passkeyEmail)}, password: "flow-passkey-password-1")` +

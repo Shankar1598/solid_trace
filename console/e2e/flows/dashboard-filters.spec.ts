@@ -3,12 +3,6 @@ import { ORG, PROJECT } from '../support/data'
 import { pickQuickRange } from '../support/logs'
 import { shoot, useTheme, watchErrors } from '../support/screens'
 
-// Dashboard filters: a member adds a select, a multiple select and a search
-// box in the Filters dialog, and charts that name them in their Queries. Each
-// value picked runs again only the charts that name its filter, sits in the
-// URL and survives a reload; All brings the first numbers back. Removing a
-// filter that a chart names asks first, and the chart then says so.
-
 const SOURCE = `['${PROJECT}']`
 const LEVELS = 'error\nwarn\ninfo'
 
@@ -21,8 +15,6 @@ const isData = (response: Response) => /\/charts\/\d+\/data\?/.test(response.url
 async function choose(page: Page, select: Locator, option: string) {
   await select.click()
   await page.getByRole('option', { name: option, exact: true }).click()
-  // A select opened while this popup still closes can leave this popup open
-  // and in the way, so the next step waits until it is gone.
   await expect(page.getByRole('listbox')).toHaveCount(0)
 }
 
@@ -31,7 +23,6 @@ async function chartsRan(page: Page, count: number) {
   await expect(cards(page)).toHaveCount(count)
 }
 
-/** Adds a stat chart of a Query on the dev Project, written in Query mode. */
 async function addStatChart(page: Page, title: string, query: string) {
   await page.getByRole('button', { name: 'Add chart' }).click()
   const editor = page.getByRole('dialog')
@@ -45,7 +36,6 @@ async function addStatChart(page: Page, title: string, query: string) {
   await expect(editor).toHaveCount(0)
 }
 
-/** Fills the dialog's next new filter. */
 async function addFilter(dialog: Locator, n: number, filter: { name: string; label: string; kind?: 'Search box'; multiple?: boolean; options?: string }) {
   await dialog.getByRole('button', { name: 'Add filter' }).click()
   await dialog.getByLabel(`Filter ${n} name`).fill(filter.name)
@@ -66,12 +56,10 @@ test('a member filters a Dashboard\'s charts from its filter bar, and the URL ke
   await page.getByLabel('Name').fill(name)
   await page.getByRole('button', { name: 'Create dashboard' }).click()
   await expect(page.getByRole('heading', { name })).toBeVisible()
-  // A fixed range, so each run of a chart counts the same Logs.
   const to = new Date(Math.floor(Date.now() / 60_000) * 60_000)
   const from = new Date(to.getTime() - 24 * 3600_000)
   await page.goto(`${new URL(page.url()).pathname}?from=${from.toISOString()}&to=${to.toISOString()}`)
 
-  // The Filters dialog adds a select, a multiple select and a search box.
   await page.getByRole('button', { name: 'Filters', exact: true }).click()
   const dialog = page.getByRole('dialog')
   await addFilter(dialog, 1, { name: 'level', label: 'Level', options: LEVELS })
@@ -93,7 +81,6 @@ test('a member filters a Dashboard\'s charts from its filter bar, and the URL ke
   expect(all).toBeGreaterThan(0)
   await expect(stat(page, 'Level count')).toHaveText(await stat(page, 'Total').textContent() ?? '')
 
-  // Picking error runs only the chart that names $level, with it in the URL.
   const runs: string[] = []
   page.on('request', request => { if (/\/charts\/\d+\/data\?/.test(request.url())) runs.push(request.url()) })
   let ran = page.waitForResponse(r => isData(r) && new URL(r.url()).searchParams.get('v_level') === 'error')
@@ -110,25 +97,21 @@ test('a member filters a Dashboard\'s charts from its filter bar, and the URL ke
   expect(new URL(runs[0]).searchParams.getAll('v_level')).toEqual(['error'])
   await shoot(page, 'dashboard-filters-bar')
 
-  // The chart editor's preview runs with the bar's values.
   await page.getByRole('button', { name: 'Menu for Level count' }).click()
   const preview = page.waitForRequest(r => r.method() === 'POST' && new URL(r.url()).pathname.endsWith('/charts/preview'))
   await page.getByRole('menuitem', { name: 'Edit' }).click()
   expect((await preview).postDataJSON().parameters).toEqual({ level: ['error'] })
   await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click()
 
-  // A reload keeps the value, and its chart's number.
   await page.reload()
   await chartsRan(page, 4)
   await expect(level).toHaveText(/Level: error/)
   expect(await numberOf(page, 'Level count')).toBe(errorsOnly)
 
-  // All drops the filter again.
   await choose(page, level, 'All')
   await expect(page).not.toHaveURL(/v_level=/)
   await expect.poll(() => numberOf(page, 'Level count')).toBe(all)
 
-  // A multiple select holds two levels, as a repeated key.
   ran = page.waitForResponse(r => isData(r) && new URL(r.url()).searchParams.getAll('v_levels').length === 2)
   await levels.click()
   await page.getByRole('option', { name: 'error', exact: true }).click()
@@ -141,7 +124,6 @@ test('a member filters a Dashboard\'s charts from its filter bar, and the URL ke
   await expect.poll(() => numberOf(page, 'Levels count')).toBeGreaterThan(errorsOnly)
   expect(await numberOf(page, 'Levels count')).toBeLessThan(all)
 
-  // A search box runs on Enter, and clearing it is All.
   const find = page.getByRole('textbox', { name: 'Find' })
   ran = page.waitForResponse(r => isData(r) && new URL(r.url()).searchParams.get('v_q') === 'Upstream')
   await find.fill('Upstream')
@@ -156,7 +138,6 @@ test('a member filters a Dashboard\'s charts from its filter bar, and the URL ke
   await expect(page).not.toHaveURL(/v_q=/)
   await expect.poll(() => numberOf(page, 'Found')).toBe(all)
 
-  // Removing a filter a chart names asks first; the chart then says so.
   await page.getByRole('button', { name: 'Filters', exact: true }).click()
   await dialog.getByRole('button', { name: 'Remove filter 3' }).click()
   await expect(dialog.getByRole('alert')).toContainText('Found names $q and will run it as All.')
@@ -192,7 +173,6 @@ test('a select of a field\'s values lists the dev Project\'s services when opene
   const from = new Date(to.getTime() - 24 * 3600_000)
   await page.goto(`${path}?from=${from.toISOString()}&to=${to.toISOString()}`)
 
-  // A select whose options are the dev Project's services.
   await page.getByRole('button', { name: 'Filters', exact: true }).click()
   const dialog = page.getByRole('dialog')
   await addFilter(dialog, 1, { name: 'service', label: 'Service' })
@@ -206,10 +186,8 @@ test('a select of a field\'s values lists the dev Project\'s services when opene
   await chartsRan(page, 1)
   const all = await numberOf(page, 'Service count')
   expect(all).toBeGreaterThan(0)
-  // The Dashboard opened without loading the values.
   expect(loads).toHaveLength(0)
 
-  // Opening the dropdown loads them, over the range shown.
   const service = page.locator('[data-filter-bar]').getByLabel('Service', { exact: true })
   await expect(service).toHaveText(/Service: All/)
   await service.click()
@@ -219,14 +197,12 @@ test('a select of a field\'s values lists the dev Project\'s services when opene
   expect(loads[0].searchParams.get('to')).toBe(to.toISOString())
   await shoot(page, 'dashboard-filters-field-values')
 
-  // Typing narrows them.
   const narrow = page.getByLabel("Narrow Service's values")
   await narrow.fill('bil')
   await expect(page.getByRole('option')).toHaveCount(1)
   await expect(page.getByRole('option', { name: /^billing/ })).toBeVisible()
   await narrow.fill('')
 
-  // Picking one filters the chart that names it.
   const ran = page.waitForResponse(r => isData(r) && new URL(r.url()).searchParams.get('v_service') === 'api')
   await page.getByRole('option', { name: /^api/ }).click()
   await ran
@@ -238,7 +214,6 @@ test('a select of a field\'s values lists the dev Project\'s services when opene
   expect(apiOnly).toBeGreaterThan(0)
   expect(apiOnly).toBeLessThan(all)
 
-  // Opened again over the same range it loads nothing; after the range changed, it loads again.
   await service.click()
   await expect(page.getByRole('option', { name: /^api/ })).toHaveAttribute('aria-selected', 'true')
   await page.keyboard.press('Escape')
@@ -250,7 +225,6 @@ test('a select of a field\'s values lists the dev Project\'s services when opene
   await expect(page.getByRole('option', { name: /^worker/ })).toBeVisible()
   await page.keyboard.press('Escape')
 
-  // A value from a link that isn't among the values still shows as chosen.
   await page.goto(`${path}?from=${from.toISOString()}&to=${to.toISOString()}&v_service=gone`)
   await chartsRan(page, 1)
   await expect(service).toHaveText(/Service: gone/)
@@ -289,7 +263,6 @@ test('a member makes a chart in the Builder with a filter as a chip\'s value, an
   await expect(dialog).toHaveCount(0)
   await addStatChart(page, 'Total', `${SOURCE}\n| summarize count()`)
 
-  // In the Builder, the level chip's value is the level filter, and the search is the q filter.
   await page.getByRole('button', { name: 'Add chart' }).click()
   const editor = page.getByRole('dialog')
   await choose(page, editor.getByRole('combobox', { name: 'Project' }).first(), 'SolidTrace Project')
@@ -317,7 +290,6 @@ test('a member makes a chart in the Builder with a filter as a chip\'s value, an
   const all = await numberOf(page, 'Total')
   await expect.poll(() => numberOf(page, 'Level chip')).toBe(all)
 
-  // The saved chart follows the bar.
   const ran = page.waitForResponse(r => isData(r) && new URL(r.url()).searchParams.get('v_level') === 'error')
   await choose(page, page.getByRole('combobox', { name: 'Level', exact: true }), 'error')
   await ran
@@ -327,7 +299,6 @@ test('a member makes a chart in the Builder with a filter as a chip\'s value, an
   expect(errorsOnly).toBeGreaterThan(0)
   expect(errorsOnly).toBeLessThan(all)
 
-  // Opened again, the Builder reads the filter chip and the search filter back.
   await page.getByRole('button', { name: 'Menu for Level chip' }).click()
   await page.getByRole('menuitem', { name: 'Edit' }).click()
   await expect(editor.getByRole('button', { name: 'level == $level', exact: true })).toBeVisible()
@@ -335,7 +306,6 @@ test('a member makes a chart in the Builder with a filter as a chip\'s value, an
   await editor.getByRole('button', { name: 'Cancel' }).click()
   await expect(editor).toHaveCount(0)
 
-  // A Query naming a filter the Dashboard lacks can't be saved.
   await page.getByRole('button', { name: 'Add chart' }).click()
   await choose(page, editor.getByRole('combobox', { name: 'Project' }).first(), 'SolidTrace Project')
   await editor.getByRole('group', { name: 'Edit the Query in' }).getByRole('button', { name: 'Query' }).click()
@@ -367,7 +337,6 @@ test('a filter with a default opens on it, and All picked stays All in the URL',
   const opened = `${new URL(page.url()).pathname}?from=${from.toISOString()}&to=${to.toISOString()}`
   await page.goto(opened)
 
-  // An on/off filter: a select of hide and show, hide by default.
   await page.getByRole('button', { name: 'Filters', exact: true }).click()
   const dialog = page.getByRole('dialog')
   await addFilter(dialog, 1, { name: 'noisy', label: 'Noisy', options: 'hide\nshow' })
@@ -383,7 +352,6 @@ test('a filter with a default opens on it, and All picked stays All in the URL',
   const all = await numberOf(page, 'Total')
   expect(await numberOf(page, 'Kept')).toBeLessThan(all)
 
-  // All keeps every Log, and the URL keeps All through a reload.
   await choose(page, noisy, 'All')
   await expect(page).toHaveURL(/[?&]v_noisy=(&|$)/)
   await chartsRan(page, 2)
@@ -393,7 +361,6 @@ test('a filter with a default opens on it, and All picked stays All in the URL',
   await expect(noisy).toHaveText(/Noisy: All/)
   await expect.poll(() => numberOf(page, 'Kept')).toBe(all)
 
-  // Opened with no value for it in the URL, the filter is on its default again.
   await page.goto(opened)
   await chartsRan(page, 2)
   await expect(noisy).toHaveText(/Noisy: hide/)

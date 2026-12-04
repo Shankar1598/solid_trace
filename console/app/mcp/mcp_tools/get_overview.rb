@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # An Organization's Overview, the sections its Overview page shows.
   class GetOverview < Base
     description "Answers an Organization's Overview over today, the last 7 or the last 30 whole UTC days: " \
                 "band, the Logs and bytes received (decoded, and as sent), kept by Log processing and stored by " \

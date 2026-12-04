@@ -59,7 +59,6 @@ class EvidenceFilesControllerTest < ActionDispatch::IntegrationTest
 
   test "a member sees the Evidence files by Agent session: the newest upload first, and the files of each in upload order" do
     project = AgentSessionsSettings.turn_on(organization: @organization, user: @admin, entries: [ "github.com/acme/shop" ], confirmed: "1").project
-    # The newer file goes in first, so the rows are not stored in upload order.
     evidence(LATER_SHOT, session: LATER, created_at: Time.utc(2026, 11, 26, 11, 30, 0))
     evidence(REPORT, session: LATER, content_type: "text/markdown", caption: "Flow report", created_at: Time.utc(2026, 11, 26, 9, 0, 0))
     facts = stub_request(:post, "#{EventStore.base_url}/api/#{project.id}/agent-sessions/by-id")
@@ -143,7 +142,6 @@ class EvidenceFilesControllerTest < ActionDispatch::IntegrationTest
 
   test "older pages give each session once, in order, also across a tie of a Rails row and an EventStore row" do
     evidence(LATER_SHOT, session: LATER, created_at: Time.utc(2026, 11, 26, 11, 30, 0))
-    # EventStore writes six fraction digits, where Rails leaves out a zero fraction: the same time as VIDEO's.
     EvidenceFile.connection.execute(<<~SQL)
       INSERT INTO evidence_files (id, organization_id, agent_session_id, sha256, content_type, byte_size, storage_key, created_at)
       VALUES ('#{TIE_SHOT}', #{@organization.id}, '#{TIE}', '#{sha256(TIE_SHOT)}', 'image/png', 84, 'evidence/tie.png', '2026-11-26 11:00:00.000000')

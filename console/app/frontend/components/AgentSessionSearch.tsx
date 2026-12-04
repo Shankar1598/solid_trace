@@ -3,11 +3,6 @@ import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 
-/**
- * A search box of the Agent sessions pages: the text goes to onSearch when
- * the member presses Enter or Search. With onClear, a search that ran can
- * be cleared.
- */
 export function AgentSessionSearch({ label, placeholder, onSearch, onClear, active = false }: {
   label: string
   placeholder: string

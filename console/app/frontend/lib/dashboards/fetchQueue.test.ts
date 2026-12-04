@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { MAX_IN_FLIGHT, createFetchQueue, isAbort } from './fetchQueue'
 
-/** A task that waits until the test settles it, noting its signal. */
 function held<T>() {
   const calls: { signal: AbortSignal; resolve: (value: T) => void; reject: (error: unknown) => void }[] = []
   const task = (signal: AbortSignal) => new Promise<T>((resolve, reject) => { calls.push({ signal, resolve, reject }) })
@@ -98,7 +97,6 @@ describe('the chart fetch queue', () => {
     const { calls, task } = held<string>()
     const old = ['a', 'b'].map(key => queue.run(key, task))
 
-    // Each card's cleanup cancels its own run, then each card runs again.
     queue.cancel('a')
     queue.cancel('b')
     const fresh = queue.run('a', task)

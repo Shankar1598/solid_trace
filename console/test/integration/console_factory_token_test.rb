@@ -3,12 +3,6 @@
 require "test_helper"
 require "webmock/minitest"
 
-# Console's factory token: when Console's server calls the Dispatcher for a
-# signed-in user, it sends a token that it made for that user, with only the
-# factory Scope, in the page's one Organization, that works for 5 minutes.
-# The Dispatcher checks it by introspection, as it checks each person's
-# token. These tests take the token from the call that the Dispatcher gets
-# and check it as the Dispatcher, the MCP server and introspection see it.
 class ConsoleFactoryTokenTest < ActionDispatch::IntegrationTest
   include IntegrationTestHelper
   include PasskeyTestHelper
@@ -157,9 +151,6 @@ class ConsoleFactoryTokenTest < ActionDispatch::IntegrationTest
 
   private
 
-  # Opens Settings → Instance in organization, loads the Dispatcher's status
-  # as the page does after it shows, and returns the token that the
-  # Dispatcher got.
   def token_sent_from(organization)
     before = @sent.size
     get instance_settings_url(org_slug: organization.slug), headers: inertia.merge(

@@ -38,9 +38,6 @@ module McpTools
       { text: text[from...after] || "", text_chars: text.size, next_text_from: (after if after < text.size) }
     end
 
-    # The file's bytes from EventStore, as the bytes route reads them, as
-    # UTF-8 text: EventStore keeps a Markdown file only when it is UTF-8.
-    # The read stops past the file's byte_size, which EventStore wrote.
     def text_of(file)
       body = +""
       EventStore.evidence_content(id: file.id) do |answer|

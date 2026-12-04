@@ -3,10 +3,6 @@ import { execFileSync } from 'node:child_process'
 import { resolve } from 'node:path'
 import { watchErrors } from '../support/screens'
 
-// On an install with users, sign-up is closed unless the operator opens it:
-// the sign-in page offers none, and the sign-up page says to ask for an
-// Invite. The dev database has its seeded users, so only the setting matters.
-
 const rails = (code: string) =>
   execFileSync('mise', ['exec', '--', 'bin/rails', 'runner', code], {
     cwd: resolve(__dirname, '../..'), stdio: 'pipe', timeout: 120_000,

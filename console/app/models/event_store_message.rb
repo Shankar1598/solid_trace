@@ -8,7 +8,6 @@ class EventStoreMessage < MessageQueueRecord
     failed: 3,
   }, prefix: true
 
-  # Nothing sets `processing` now; older rows stuck in it are retried too.
   scope :processable, -> { where(status: [ :pending, :processing, :failed ]).where("attempts < 5") }
 
   serialize :payload, coder: MessagePacker::WithCompression

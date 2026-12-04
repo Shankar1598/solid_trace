@@ -22,53 +22,34 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// Notion as a Tracker (W4). A Notion connection is an internal
-// integration's token, with the capabilities to read content, read
-// comments and insert comments, and the database that it reads: each page
-// of the database is a ticket. The status is the database's status
-// property, and the routing field is a select property (by default
-// "Project"). Notion's webhooks are the fast path. The poll is every 30
-// seconds while the connection has no verified webhook, and every 5
-// minutes after its first one, so an install with no public route works
-// by the poll alone.
+// A Notion internal integration needs the capabilities to read content,
+// read comments and insert comments.
 
-// The Notion kind's names and limits.
 const (
-	NotionKind = "notion"
-	// NotionAPIURL is the base of Notion's own API.
-	NotionAPIURL = "https://api.notion.com"
-	// NotionVersion is the version of Notion's API that the kind speaks.
+	NotionKind    = "notion"
+	NotionAPIURL  = "https://api.notion.com"
 	NotionVersion = "2022-06-28"
 	// NotionSignatureHeader carries "sha256=" and the hex HMAC-SHA256 of
 	// the raw body, with the subscription's verification token as the key.
 	NotionSignatureHeader = "X-Notion-Signature"
-	// NotionPoll is the backstop of a connection with no verified webhook,
-	// and NotionBackstop the backstop after its first one.
-	NotionPoll     = 30 * time.Second
-	NotionBackstop = 5 * time.Minute
+	NotionPoll            = 30 * time.Second
+	NotionBackstop        = 5 * time.Minute
 
 	notionRoutingField = "Project"
 	// notionPageSize is the most results of one list call (Notion's own
 	// limit), and notionMaxPages the most list calls of one poll.
-	notionPageSize = 100
-	notionMaxPages = 10
-	// notionMaxBlockCalls is the most calls that read one page's content,
-	// and notionMaxDepth the most levels of nested blocks.
+	notionPageSize      = 100
+	notionMaxPages      = 10
 	notionMaxBlockCalls = 25
 	notionMaxDepth      = 3
-	// notionMaxBody is the longest body of a ticket, as the longest
-	// prompt of the generic webhook.
-	notionMaxBody = 64 << 10
-	// notionMaxAnswer is the largest answer that the kind reads.
-	notionMaxAnswer = 8 << 20
+	notionMaxBody       = 64 << 10
+	notionMaxAnswer     = 8 << 20
 	// notionTextLimit is the most UTF-16 units of one rich text object,
 	// and notionMaxParts the most rich text objects of one comment.
 	notionTextLimit = 2000
 	notionMaxParts  = 100
 )
 
-// NewNotion is the Notion kind, which calls the API at apiURL ("" is
-// Notion's own) with client.
 func NewNotion(apiURL string, client *http.Client) Tracker {
 	return newNotion(apiURL, client, time.Now)
 }
@@ -82,26 +63,18 @@ func newNotion(apiURL string, client *http.Client, now func() time.Time) *notion
 }
 
 type notion struct {
-	api  string
-	http *http.Client
-	now  func() time.Time
-	// users keeps each Notion user that the kind read, by connection id
-	// and user id: each connection's integration has its own
-	// capabilities.
+	api   string
+	http  *http.Client
+	now   func() time.Time
 	mu    sync.Mutex
 	users map[[2]string]notionUser
 }
 
-// notionUser is a user's name and type (person or bot), or the time when
-// Notion refused to give them.
 type notionUser struct {
 	name, kind string
 	refused    time.Time
 }
 
-// notionUserRetry is how long the kind keeps Notion's refusal to give a
-// user: an Admin can give the integration the capability to read user
-// information.
 const notionUserRetry = 10 * time.Minute
 
 func (*notion) Kind() string { return NotionKind }
@@ -115,7 +88,6 @@ func (*notion) Signature(header http.Header, body []byte) ([]byte, []byte, error
 	return body, mac, err
 }
 
-// notionEvent is the part of a Notion webhook event that the kind reads.
 type notionEvent struct {
 	ID     string `json:"id"`
 	Entity struct {
@@ -127,9 +99,6 @@ type notionEvent struct {
 	} `json:"data"`
 }
 
-// Delivery reads an event: a page event announces that page, and a
-// comment event (comment.created) the page of the comment. Another event,
-// such as a change of the database, announces the whole connection.
 // Notion's events have no time window.
 func (*notion) Delivery(_ http.Header, body []byte, _ time.Time) (Delivery, error) {
 	var event notionEvent
@@ -164,8 +133,6 @@ func (*notion) Defaults() dispatcherapi.TrackerSettings {
 	return dispatcherapi.TrackerSettings{ReadyStatus: defaultReadyStatus, RoutingField: notionRoutingField}
 }
 
-// checkSettings keeps the database as its id: an Admin can give the id or
-// a link to the database.
 func (*notion) checkSettings(s dispatcherapi.TrackerSettings) (dispatcherapi.TrackerSettings, error) {
 	id, ok := notionDatabase(s.Database)
 	if !ok {
@@ -176,7 +143,6 @@ func (*notion) checkSettings(s dispatcherapi.TrackerSettings) (dispatcherapi.Tra
 	return s, nil
 }
 
-// verificationToken is a Notion verification token.
 var verificationToken = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 
 // setupToken reads Notion's verification request: when an Admin makes a
@@ -204,9 +170,6 @@ func (*notion) setupToken(header http.Header, body []byte) (string, bool) {
 // the dashes of Notion's own form, 8-4-4-4-12.
 var notionIDForm = regexp.MustCompile(`^(?i)(?:[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$`)
 
-// notionID gives a Notion id (with or without dashes) in Notion's own
-// form, 8-4-4-4-12 lower-case hex digits. An id with its dashes in other
-// places is no id.
 func notionID(s string) (string, bool) {
 	if !notionIDForm.MatchString(s) {
 		return "", false
@@ -233,7 +196,6 @@ func notionDatabase(s string) (string, bool) {
 	return notionID(last)
 }
 
-// notionError is an answer of Notion's API that is not a success.
 type notionError struct {
 	method, path  string
 	status        int
@@ -267,8 +229,6 @@ func notFound(err error) bool {
 	return errors.As(err, &e) && e.status == http.StatusNotFound
 }
 
-// call sends one request to Notion's API as the connection, and reads the
-// JSON answer into out.
 func (n *notion) call(ctx context.Context, c TrackerConnection, method, path string, in, out any) error {
 	var body io.Reader
 	if in != nil {
@@ -314,7 +274,6 @@ func (n *notion) call(ctx context.Context, c TrackerConnection, method, path str
 	return nil
 }
 
-// database is the id of the connection's database.
 func (*notion) database(c TrackerConnection) (string, error) {
 	if id, ok := notionID(c.Settings.Database); ok {
 		return id, nil
@@ -323,7 +282,6 @@ func (*notion) database(c TrackerConnection) (string, error) {
 		"PUT /api/v1/connections/" + c.Name + "/tracker and {\"database\": \"...\"}")
 }
 
-// notionText is a rich text object.
 type notionText struct {
 	PlainText string `json:"plain_text"`
 }
@@ -336,7 +294,6 @@ func plain(texts []notionText) string {
 	return sb.String()
 }
 
-// notionPage is the part of a page object that the kind reads.
 type notionPage struct {
 	ID             string `json:"id"`
 	URL            string `json:"url"`
@@ -347,7 +304,6 @@ type notionPage struct {
 	Parent struct {
 		DatabaseID string `json:"database_id"`
 	} `json:"parent"`
-	// PublicURL is set when the page is published to the web.
 	PublicURL  *string `json:"public_url"`
 	Archived   bool    `json:"archived"`
 	InTrash    bool    `json:"in_trash"`
@@ -371,9 +327,6 @@ func (p notionPage) types() map[string]string {
 	return types
 }
 
-// statusProperty is the name of the status property among the properties
-// (name → type): the only one of type status, else the one named
-// "Status".
 func statusProperty(types map[string]string) (string, error) {
 	var names []string
 	for name, kind := range types {
@@ -394,8 +347,6 @@ func statusProperty(types map[string]string) (string, error) {
 		strings.Join(names, ", "))
 }
 
-// page reads a page of the connection's database. A page of another
-// database, or in the trash, is ErrNoTicket.
 func (n *notion) page(ctx context.Context, c TrackerConnection, id string) (notionPage, error) {
 	db, err := n.database(c)
 	if err != nil {
@@ -482,8 +433,6 @@ func (n *notion) ReadyTickets(ctx context.Context, c TrackerConnection) ([]Ticke
 	return tickets, nil
 }
 
-// ticket is a page as a ticket, with no Body. For a page in the ready
-// status, it reads the name of the user who edited it last.
 func (n *notion) ticket(ctx context.Context, c TrackerConnection, p notionPage) (Ticket, error) {
 	id, ok := notionID(p.ID)
 	if !ok {
@@ -516,28 +465,21 @@ func (n *notion) ticket(ctx context.Context, c TrackerConnection, p notionPage) 
 	return ticket, nil
 }
 
-// ticketBody reads the page's content: the kind is a bodyReader.
 func (n *notion) ticketBody(ctx context.Context, c TrackerConnection, id string) (string, error) {
 	return n.body(ctx, c, id)
 }
 
-// user is the name of a Notion user. It is the id when the integration
-// cannot read user information.
 func (n *notion) user(ctx context.Context, c TrackerConnection, id string) string {
 	if id == "" {
 		return ""
 	}
 	u, err := n.author(ctx, c, id)
 	if err != nil {
-		return id // try again at the next read
+		return id
 	}
 	return u.name
 }
 
-// author reads a Notion user. A user that Notion refuses to give (the
-// integration cannot read user information) or does not have is a user
-// with the id as its name and no type, kept for notionUserRetry. Each
-// other failure is an error, and the next read tries again.
 func (n *notion) author(ctx context.Context, c TrackerConnection, id string) (notionUser, error) {
 	key := [2]string{c.ID, id}
 	n.mu.Lock()
@@ -565,7 +507,6 @@ func (n *notion) author(ctx context.Context, c TrackerConnection, id string) (no
 	return kept, nil
 }
 
-// notionComment is the part of a comment object that the kind reads.
 type notionComment struct {
 	ID             string       `json:"id"`
 	CreatedTime    time.Time    `json:"created_time"`
@@ -576,12 +517,7 @@ type notionComment struct {
 	} `json:"created_by"`
 }
 
-// Comments lists the open comments on a page of the connection's
-// database. Only a person is an insider: Notion gives a guest whom the
-// team invited as a person too. A bot (the integration itself, or
-// another one), an author that the integration cannot read, and each
-// comment on a page that is published to the web (public_url is set)
-// are not.
+// Notion gives a guest whom the team invited as a person too.
 func (n *notion) Comments(ctx context.Context, c TrackerConnection, id string) ([]TicketComment, error) {
 	p, err := n.page(ctx, c, id)
 	if err != nil {
@@ -643,15 +579,12 @@ func (n *notion) Comments(ctx context.Context, c TrackerConnection, id string) (
 	return list, nil
 }
 
-// notionBlock is a block of a page's content, with the text of a block
-// type that holds text.
 type notionBlock struct {
 	id, kind    string
 	hasChildren bool
 	text        string
 	checked     bool
-	// cells are the texts of a table row.
-	cells []string
+	cells       []string
 }
 
 func (b *notionBlock) UnmarshalJSON(data []byte) error {
@@ -673,7 +606,7 @@ func (b *notionBlock) UnmarshalJSON(data []byte) error {
 		Cells    [][]notionText `json:"cells"`
 	}
 	if raw, ok := all[head.Type]; ok {
-		_ = json.Unmarshal(raw, &content) // a block type with no text
+		_ = json.Unmarshal(raw, &content)
 	}
 	*b = notionBlock{id: head.ID, kind: head.Type, hasChildren: head.HasChildren, text: plain(content.RichText),
 		checked: content.Checked}
@@ -683,9 +616,6 @@ func (b *notionBlock) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// layout is true for a block that holds no text of its own and shows its
-// children: a column, a synced block, a table, or a toggle or callout with
-// no title. Its children are at its own level.
 func (b notionBlock) layout() bool {
 	switch b.kind {
 	case "column_list", "column", "synced_block", "table":
@@ -696,8 +626,6 @@ func (b notionBlock) layout() bool {
 	return false
 }
 
-// line is a block as one line of plain text: false for a block that holds
-// no text, such as an image, a column, or a child page (another ticket).
 func (b notionBlock) line() (string, bool) {
 	switch b.kind {
 	case "paragraph", "toggle", "callout":
@@ -726,9 +654,6 @@ func (b notionBlock) line() (string, bool) {
 	return "", false
 }
 
-// body is a page's content as plain text, at most notionMaxBody bytes. It
-// reads at most notionMaxBlockCalls lists of blocks and notionMaxDepth
-// levels, and ends with a note where it stopped.
 func (n *notion) body(ctx context.Context, c TrackerConnection, pageID string) (string, error) {
 	var lines []string
 	calls, size, cut := 0, 0, false
@@ -763,14 +688,11 @@ func (n *notion) body(ctx context.Context, c TrackerConnection, pageID string) (
 				switch {
 				case !b.hasChildren && (ok || b.text == ""):
 				case b.kind == "child_page" || b.kind == "child_database" || b.kind == "code":
-					// Another ticket or database, or no children.
 				case b.layout():
 					if err := walk(b.id, depth); err != nil {
 						return err
 					}
 				case !ok || depth+1 >= notionMaxDepth:
-					// A block type that the kind cannot read, or
-					// too deep.
 					cut = true
 				default:
 					if err := walk(b.id, depth+1); err != nil {
@@ -832,9 +754,6 @@ func (n *notion) Comment(ctx context.Context, c TrackerConnection, id, body stri
 	return err
 }
 
-// notionParts cuts a text into rich text objects of at most
-// notionTextLimit UTF-16 units (Notion counts its strings so), at most
-// notionMaxParts of them. A longer text ends with "…".
 func notionParts(text string) []string {
 	var parts []string
 	var part strings.Builder

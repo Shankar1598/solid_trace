@@ -1,10 +1,5 @@
 # frozen_string_literal: true
 
-# A Passkey (GLOSSARY): a credential on the user's device, made for one host,
-# the relying-party ID (the Console URL's host when it was made, ADR 0018).
-# Console keeps its credential id and public key, never a secret, and the
-# authenticator's sign count, which only grows on authenticators that keep
-# one, so a cloned credential shows up as a count that went back.
 class Passkey < ApplicationRecord
   NAME_LIMIT = 100
 
@@ -22,10 +17,6 @@ class Passkey < ApplicationRecord
   normalizes :name, with: ->(name) { name.strip }
   validates :name, presence: true, length: { maximum: NAME_LIMIT }
 
-  # The Passkey among these, made for offer's host, whose authenticator
-  # answered challenge with credential (a PublicKeyCredential's JSON), with
-  # user verification and a sign count that went up; nil when none did. It
-  # records the new sign count and when it was used.
   def self.accept(credential, challenge:, offer:)
     return unless challenge && (relying_party = offer.relying_party)
 
@@ -44,9 +35,6 @@ class Passkey < ApplicationRecord
     passkey
   end
 
-  # Yields the gem's work on credential, a browser's answer, and returns what
-  # the block returns; nil when it isn't a public-key credential or the gem
-  # refuses it (REFUSED).
   def self.read_answer(credential)
     return unless credential.is_a?(Hash) && credential["type"] == "public-key"
 

@@ -16,14 +16,12 @@ import (
 	"github.com/solidtrace/event_store/logprocessing"
 )
 
-// logCounts is the JSON route's answer.
 type logCounts struct {
 	Accepted  int `json:"accepted"`
 	Dropped   int `json:"dropped"`
 	Truncated int `json:"truncated"`
 }
 
-// listedLog is one Log as the query app lists it.
 type listedLog struct {
 	ID          string         `json:"id"`
 	Time        time.Time      `json:"time"`
@@ -36,7 +34,6 @@ type listedLog struct {
 	Attributes  map[string]any `json:"attributes"`
 }
 
-// sendLogs posts a body to a Project's JSON Log route.
 func sendLogs(t *testing.T, env *TestEnv, path, contentType, body string, headers map[string]string) *http.Response {
 	t.Helper()
 	req, _ := http.NewRequest("POST", path, bytes.NewBufferString(body))
@@ -51,7 +48,6 @@ func sendLogs(t *testing.T, env *TestEnv, path, contentType, body string, header
 	return resp
 }
 
-// postLogs sends Logs to Project 123 with its key and returns the counts.
 func postLogs(t *testing.T, env *TestEnv, contentType, body string) logCounts {
 	t.Helper()
 	resp := sendLogs(t, env, "/api/123/logs?sentry_key=test_public_key", contentType, body, nil)
@@ -71,8 +67,6 @@ func decodeLogCounts(t *testing.T, resp *http.Response) logCounts {
 	return counts
 }
 
-// latestLogs returns a Project's latest Logs from the query app, newest
-// first: a run of the empty Query over every time a Log can have.
 func latestLogs(t *testing.T, env *TestEnv, projectID uint32, limit int) []listedLog {
 	t.Helper()
 	return runQueryPages(t, env, projectID, queryRequest{From: allTime.from, To: allTime.to, Limit: limit})
@@ -137,7 +131,6 @@ func TestJSONLogIsListedWithEveryFieldAfterProcessing(t *testing.T) {
 	}
 }
 
-// messages lists the messages of Logs in the order given.
 func messages(logs []listedLog) []string {
 	out := make([]string, len(logs))
 	for i, log := range logs {
@@ -185,7 +178,6 @@ func TestNDJSONLinesAreLogsAndBadLinesDropped(t *testing.T) {
 		t.Fatalf("Expected %+v, got %+v", want, counts)
 	}
 
-	// NDJSON sent as JSON is read as NDJSON too.
 	counts = postLogs(t, env, "application/json", "{\"message\":\"three\",\"time\":\"2026-10-02T11:00:03Z\"}\n{\"message\":\"four\",\"time\":\"2026-10-02T11:00:04Z\"}\n")
 	if want := (logCounts{Accepted: 2}); counts != want {
 		t.Fatalf("Expected %+v for NDJSON labelled JSON, got %+v", want, counts)
@@ -197,7 +189,6 @@ func TestNDJSONLinesAreLogsAndBadLinesDropped(t *testing.T) {
 	}
 }
 
-// onlyLog processes a Project's Logs and returns the one Log listed.
 func onlyLog(t *testing.T, env *TestEnv) listedLog {
 	t.Helper()
 	env.ProcessLogs(t)
@@ -212,7 +203,6 @@ func TestADuplicatedNameInALogKeepsItsLastValue(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
 
-	// An array, so that the body is first checked as one JSON value.
 	counts := postLogs(t, env, "application/json", `[{
 		"message": "first", "message": "last",
 		"time": "2026-10-02T11:00:01Z",
@@ -314,7 +304,6 @@ func TestLogWithoutAUsableTimeGetsItsReceiptTime(t *testing.T) {
 			t.Errorf("Expected %q at the receipt time %v, got %v", log.Message, receivedAt, log.Time)
 		}
 	}
-	// The time it couldn't use is kept.
 	for _, log := range logs {
 		if log.Message == "bad time" && log.Attributes["original.time"] != "yesterday" {
 			t.Errorf("Expected original.time kept, got %v", log.Attributes)
@@ -477,8 +466,6 @@ func TestLogsAcknowledgedBeforeARestartAreListedAfterIt(t *testing.T) {
 	}
 }
 
-// assertStoredOnce checks that Project 123 lists each of want once, newest
-// first, and that its histogram and Fields count each Log once.
 func assertStoredOnce(t *testing.T, env *TestEnv, want []string, when string) {
 	t.Helper()
 	if got := messages(latestLogs(t, env, 123, 10)); !slices.Equal(got, want) {
@@ -498,8 +485,6 @@ func TestACrashBetweenTheInsertAndTheCursorRepeatsNothingAndLosesNothing(t *test
 	postLogs(t, env, "application/json", `{"message": "one", "time": "2026-10-02T11:00:01Z", "user": "ada"}`)
 	postLogs(t, env, "application/json", `[{"message": "two", "time": "2026-10-02T11:00:02Z", "user": "bob"}, {"message": "three", "time": "2026-10-02T11:00:03Z", "user": "cy"}]`)
 
-	// Log processing inserts both batches, and EventStore crashes before it
-	// hears back: its cursor stays where it was, and the batches in Pebble.
 	crashed := make(chan struct{})
 	env.FlakyLogs.failAfterInsert(connectionLost, func() {
 		env.FlakyLogs.goDown()
@@ -511,7 +496,6 @@ func TestACrashBetweenTheInsertAndTheCursorRepeatsNothingAndLosesNothing(t *test
 	case <-time.After(10 * time.Second):
 		t.Fatalf("Expected Log processing to insert the batches")
 	}
-	// A Log the restart waits on, which comes after the range.
 	postLogs(t, env, "application/json", `{"message": "four", "time": "2026-10-02T11:00:04Z", "user": "di"}`)
 	env.Reopen(t)
 	if err := <-done; !errors.Is(err, logprocessing.ErrStopped) {
@@ -520,7 +504,6 @@ func TestACrashBetweenTheInsertAndTheCursorRepeatsNothingAndLosesNothing(t *test
 	env.ProcessLogs(t)
 	assertStoredOnce(t, env, []string{"four", "three", "two", "one"}, "after the restart")
 
-	// Nothing is inserted again later, either.
 	postAndProcess(t, env, `{"message": "five", "time": "2026-10-02T11:00:05Z", "user": "ed"}`)
 	assertStoredOnce(t, env, []string{"five", "four", "three", "two", "one"}, "after the next insert")
 }
@@ -532,9 +515,6 @@ func TestARangeOfLogBatchesInsertedAgainIsStoredOnce(t *testing.T) {
 	postLogs(t, env, "application/json", `{"message": "one", "time": "2026-10-02T11:00:01Z", "user": "ada"}`)
 	postLogs(t, env, "application/json", `[{"message": "two", "time": "2026-10-02T11:00:02Z", "user": "bob"}, {"message": "three", "time": "2026-10-02T11:00:03Z", "user": "cy"}]`)
 
-	// ClickHouse takes the insert, but its answer is lost; a Log arrives
-	// before Log processing tries again, and the range it inserts again
-	// doesn't take it in.
 	env.FlakyLogs.failAfterInsert(connectionLost, func() {
 		postLogs(t, env, "application/json", `{"message": "four", "time": "2026-10-02T11:00:04Z", "user": "di"}`)
 	})
@@ -550,20 +530,16 @@ func TestLogsSentAfterTheClockStepsBackAreStored(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
 
-	// Each Log's own time is before every reading of the clock.
 	postLogs(t, env, "application/json", `{"message": "before", "time": "2026-10-02T09:00:01Z"}`)
 	env.ProcessLogs(t)
 	postLogs(t, env, "application/json", `{"message": "unprocessed", "time": "2026-10-02T09:00:02Z"}`)
 
-	// The clock steps back an hour while EventStore runs: one Log comes
-	// before the next processing, one after.
 	env.Clock.Set(testNow.Add(-time.Hour))
 	postLogs(t, env, "application/json", `{"message": "stepped back", "time": "2026-10-02T09:00:03Z"}`)
 	env.ProcessLogs(t)
 	postLogs(t, env, "application/json", `{"message": "processed apart", "time": "2026-10-02T09:00:04Z"}`)
 	env.ProcessLogs(t)
 
-	// It steps back again across a restart.
 	env.Clock.Set(testNow.Add(-2 * time.Hour))
 	env.Reopen(t)
 	postLogs(t, env, "application/json", `{"message": "after a restart", "time": "2026-10-02T09:00:05Z"}`)
@@ -584,8 +560,6 @@ func TestLogsAndEventsOfOneProjectDoNotMeet(t *testing.T) {
 	postLogs(t, env, "application/json", `{"message": "a Log"}`)
 	eventUUID := postEvent(t, env, divideByZero)
 
-	// Event processing and Log processing each find their own work in
-	// Pebble at startup.
 	env.Restart(t)
 	env.Process(t)
 	env.ProcessLogs(t)
@@ -600,7 +574,6 @@ func TestLogsAndEventsOfOneProjectDoNotMeet(t *testing.T) {
 		t.Errorf("Expected only the Log, got %v", got)
 	}
 
-	// With both processing cursors in place, more of each still go through.
 	secondEvent := postEvent(t, env, nilError)
 	postLogs(t, env, "application/json", `{"message": "another Log"}`)
 	env.Restart(t)
@@ -628,7 +601,6 @@ func TestLogIngestAfterTheWriterStopsIsServiceUnavailable(t *testing.T) {
 	}
 	assertRetryAfterAFewSeconds(t, resp)
 
-	// Logs in an envelope too.
 	resp = sendEncoded(t, env, "/api/123/envelope", "application/x-sentry-envelope", "", logEnvelope("too late"))
 	if resp.StatusCode != 503 {
 		body, _ := io.ReadAll(resp.Body)
@@ -637,7 +609,6 @@ func TestLogIngestAfterTheWriterStopsIsServiceUnavailable(t *testing.T) {
 	assertRetryAfterAFewSeconds(t, resp)
 }
 
-// attributesByMessage maps each listed Log's message to its Attributes.
 func attributesByMessage(logs []listedLog) map[string]map[string]any {
 	out := make(map[string]map[string]any, len(logs))
 	for _, log := range logs {
@@ -646,8 +617,6 @@ func attributesByMessage(logs []listedLog) map[string]map[string]any {
 	return out
 }
 
-// assertProjectQueries checks each Query's messages for a Project over all
-// time, newest first.
 func assertProjectQueries(t *testing.T, env *TestEnv, projectID uint32, cases map[string][]string, when string) {
 	t.Helper()
 	for query, want := range cases {
@@ -672,7 +641,6 @@ func TestALogIsFoundByEachOfItsKeysAndReadBackUnchanged(t *testing.T) {
 	}`)
 	env.ProcessLogs(t)
 
-	// Built-in fields aren't Attributes, and an array is JSON text.
 	want := map[string]any{"user": "ada", "status": 200.0, "cached": true, "roles": []any{"admin", "dev"}}
 	queries := map[string][]string{
 		`where user == "ada"`:          {"checkout"},
@@ -694,8 +662,6 @@ func TestALogIsFoundByEachOfItsKeysAndReadBackUnchanged(t *testing.T) {
 	check("after a restart")
 }
 
-// logJSON is one Log as a sender would send it: a message, a time and
-// Attributes.
 func logJSON(t *testing.T, message string, at time.Time, attributes map[string]any) string {
 	t.Helper()
 	object := map[string]any{"message": message, "time": at.Format(time.RFC3339Nano)}
@@ -709,8 +675,6 @@ func logJSON(t *testing.T, message string, at time.Time, attributes map[string]a
 	return string(raw)
 }
 
-// numberedKeys returns Attributes named <prefix>000, <prefix>001 … each with
-// value.
 func numberedKeys(prefix string, n int, value any) map[string]any {
 	attributes := make(map[string]any, n)
 	for i := range n {
@@ -723,7 +687,6 @@ func TestALogWithManyAttributesIsFoundByEachAndReadBackWhole(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
 
-	// Every built-in field, and 150 keys.
 	wide := numberedKeys("k", 150, "v")
 	wide["level"] = "info"
 	wide["service"] = "web"
@@ -733,7 +696,6 @@ func TestALogWithManyAttributesIsFoundByEachAndReadBackWhole(t *testing.T) {
 	postLogs(t, env, "application/json", logJSON(t, "wide", testNow.Add(-time.Minute), wide))
 	env.ProcessLogs(t)
 
-	// Then a Log with a new key and one of the same keys.
 	env.Clock.Advance(time.Minute)
 	postLogs(t, env, "application/json", logJSON(t, "after", testNow, map[string]any{"late": 1, "k000": "w"}))
 	env.ProcessLogs(t)
@@ -757,8 +719,6 @@ func TestALogWithManyAttributesIsFoundByEachAndReadBackWhole(t *testing.T) {
 	assertQueries(t, env, queries, "once stored")
 }
 
-// postAndProcess sends one request of Logs and processes it before the next,
-// so each is its own Log processing insert.
 func postAndProcess(t *testing.T, env *TestEnv, logs ...string) {
 	t.Helper()
 	body := "[" + strings.Join(logs, ",") + "]"
@@ -768,9 +728,6 @@ func postAndProcess(t *testing.T, env *TestEnv, logs ...string) {
 	env.ProcessLogs(t)
 }
 
-// postWhileHot sends Logs with the clock at 29 minutes past each one's hour.
-// A run of Logs of one hour is one request. It leaves the clock at the last
-// Log's hour.
 func postWhileHot(t *testing.T, env *TestEnv, logs ...string) {
 	t.Helper()
 	hourOf := func(log string) time.Time {
@@ -798,8 +755,6 @@ func TestAttributesWithAwkwardNamesAreFoundAndReadBack(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
 
-	// Names that differ only in case, a name with a quote, a NUL or a dot, a
-	// name that is a prefix of another, and one name carrying two types.
 	postAndProcess(t, env,
 		`{"message": "one", "time": "2026-10-02T11:59:00Z", "User": "a", "user": "b", "code": 5, "say \"hi\"": "q", "nul\u0000key": "n", "tags": "x", "tags.host": "h", "back`+"`"+`tick": "b", "C:\\dir": "d", "": "empty", "a..b": "dots", ".lead": "l"}`,
 		`{"message": "two", "time": "2026-10-02T11:59:01Z", "code": "E5", "tags": {"host": "h2"}}`)
@@ -858,8 +813,6 @@ func TestLateAndFutureLogsAreFoundAtOnceByTheirAttributes(t *testing.T) {
 		t.Errorf("Expected a late Log's Attributes %v, got %v", want, got)
 	}
 
-	// Each Log is found by its Attributes as soon as it is stored, whatever
-	// its time.
 	queries := map[string][]string{
 		`where user == "ada"`: {"yesterday"},
 		`where user == "eve"`: {"five hours ago"},
@@ -872,7 +825,6 @@ func TestLateAndFutureLogsAreFoundAtOnceByTheirAttributes(t *testing.T) {
 	}
 	assertQueries(t, env, queries, "with late and future Logs")
 
-	// A Project whose only Log is late lists it too.
 	seedProjectKey(t, env.SQLitePath, 456, "other_public_key")
 	resp := sendLogs(t, env, "/api/456/logs", "application/json",
 		logJSON(t, "only late", yesterday, map[string]any{"k": "v"}),
@@ -885,8 +837,6 @@ func TestLateAndFutureLogsAreFoundAtOnceByTheirAttributes(t *testing.T) {
 	assertProjectQueries(t, env, 456, map[string][]string{`where k == "v"`: {"only late"}}, "Project 456")
 }
 
-// assertListsUnchanged checks that a Project's latest Logs are still want,
-// every field and Attribute alike.
 func assertListsUnchanged(t *testing.T, env *TestEnv, projectID uint32, want []listedLog, when string) {
 	t.Helper()
 	if got := latestLogs(t, env, projectID, 100); !reflect.DeepEqual(got, want) {

@@ -1,8 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # Sends a test email with the install's email settings, as Settings → Email
-  # does. For instance admins.
   class SendTestEmail < Base
     include EmailSettingsTool
 

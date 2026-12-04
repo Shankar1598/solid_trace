@@ -4,11 +4,6 @@ require "test_helper"
 require "active_job/test_helper"
 require "webmock/minitest"
 
-# The Monitor status messages: Monitors run through MonitorEvaluation with
-# EventStore stubbed (WebMock), MonitorStatusJob runs as the recurring task
-# does, and the tick delivers. Observes the Notification rows, what the
-# Monitor status Integration and the Monitors' own Integration receive, and
-# the Monitors list's facts.
 class IntegrationNotificationMonitorStatusTest < ActiveSupport::TestCase
   include ActiveJob::TestHelper
   include ActiveSupport::Testing::TimeHelpers

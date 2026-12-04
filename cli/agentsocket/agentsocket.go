@@ -2,7 +2,7 @@
 // wrapper of an Execution serves 'solidtrace check', 'solidtrace report' and
 // 'solidtrace pr'. The agent holds no credential for the Dispatcher:
 // the wrapper adds its own Run and Execution, and sends the call with its
-// own identity. So the agent cannot report for another Run.
+// own identity.
 //
 // The protocol is HTTP over the socket, with JSON bodies.
 package agentsocket
@@ -39,8 +39,6 @@ const PRPath = "/pr"
 // CheckPath is the path of a check call on the socket.
 const CheckPath = "/check"
 
-// prTimeout is the limit of a pr call: the wrapper pushes the Run's
-// branch (at most 2 minutes) before the forge opens the PR.
 const prTimeout = 4 * time.Minute
 
 // ErrNotInARun is the error when no socket is set.

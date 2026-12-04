@@ -1,11 +1,6 @@
 import type { ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 
-/**
- * One part of a form: its title, a line about it, then its fields. A rule
- * divides it from the section before, so a form reads as a column of steps.
- * `actions` sit at the right of the title: a switch or a refresh.
- */
 export function FormSection({ id, title, description, actions, children, className }: {
   id?: string
   title: ReactNode

@@ -2,9 +2,6 @@
 
 require "test_helper"
 
-# Seam 2: the MCP server with an API token that has Scopes, one
-# Organization or an expiry, as an agent sends it. A token with no Scope
-# keeps today's meaning (mcp_test.rb).
 class McpTokenScopesTest < ActionDispatch::IntegrationTest
   include IntegrationTestHelper
   include PasskeyTestHelper
@@ -18,8 +15,6 @@ class McpTokenScopesTest < ActionDispatch::IntegrationTest
     create(:organization_user, organization: @beta, user: @user, role: :member)
     @shop = create(:project, organization: @acme, name: "Shop", slug: "shop")
   end
-
-  # Expiry, revocation and membership: 401
 
   test "a token works until its expiry, and gets 401 from that time on" do
     expires_at = 1.hour.from_now.change(usec: 0)
@@ -68,8 +63,6 @@ class McpTokenScopesTest < ActionDispatch::IntegrationTest
     assert_match 'error="invalid_token"', response.headers["WWW-Authenticate"]
   end
 
-  # An invite brings back the same membership row (MemberInvite), so the
-  # token must not come back with it.
   test "a token whose user left its Organization gets 401, also after the user is added again to it" do
     _, secret = issue(scopes: [ "mcp" ])
     membership = @user.organization_users.find_by!(organization: @acme)
@@ -89,8 +82,6 @@ class McpTokenScopesTest < ActionDispatch::IntegrationTest
     assert_response :ok
     assert_equal [ "beta" ], JSON.parse(tool_text.split("\nConsole: ").first)["organizations"].pluck("slug")
   end
-
-  # Scopes: 403
 
   test "a token with Scopes but without mcp or mcp:read gets 403 insufficient_scope" do
     [ [ "factory" ], [ "sessions:write", "run_events:write", "issues:comment" ] ].each do |scopes|
@@ -126,8 +117,6 @@ class McpTokenScopesTest < ActionDispatch::IntegrationTest
     assert response.parsed_body.dig("result", "isError")
     assert_match "This sign-in is for acme", tool_text
   end
-
-  # mcp:read
 
   test "with mcp:read, tools/list leaves out each write tool" do
     InstanceSetting.current.update!(sql_queries_enabled: true)
@@ -238,9 +227,6 @@ class McpTokenScopesTest < ActionDispatch::IntegrationTest
     end
     assert_not response.parsed_body.dig("result", "isError"), tool_text
   end
-
-  # mcp:read with a Project limit (an Issue Run's token): the server reads
-  # only that Project.
 
   test "a Project-limited token's server has only the tools that read inside one Project" do
     InstanceSetting.current.update!(sql_queries_enabled: true)
@@ -363,8 +349,6 @@ class McpTokenScopesTest < ActionDispatch::IntegrationTest
     assert target.reload.unresolved?
   end
 
-  # The Dispatcher finds the id of each Factory setting's Project with
-  # list_projects and its own token (factory/dispatcher/projects.go).
   test "the Dispatcher's token lists the Organization's Projects, and calls no write tool" do
     stub_request(:post, "#{EventStore.base_url}/volumes").to_return(status: 200, body: { projects: [] }.to_json)
     target = create(:issue, project: @shop)

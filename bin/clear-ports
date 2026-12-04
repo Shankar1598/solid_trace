@@ -1,11 +1,9 @@
 #!/usr/bin/env bash
 
-# Function to check and free a port
 check_and_free_port() {
   local port=$1
   local apps=$2
 
-  # Find PIDs using the port
   local pids=$(lsof -ti :$port)
 
   if [ -z "$pids" ]; then
@@ -28,7 +26,6 @@ check_and_free_port() {
   echo "---------------------------------------------------"
 }
 
-# Function to check and delete a file
 check_and_delete_file() {
   local file_path=$1
 

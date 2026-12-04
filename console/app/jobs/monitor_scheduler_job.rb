@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-# Every minute (config/recurring.yml): enqueues a run of each enabled Monitor
-# that is due.
 class MonitorSchedulerJob < ApplicationJob
   queue_as :default
 

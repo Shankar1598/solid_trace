@@ -9,8 +9,6 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// Runner is the interface that starts Executions on machines (Nomad in
-// the MVP; the fake Runner in Seam 3).
 type Runner interface {
 	// Dispatch starts the wrapper of an Execution. It gives the workload:
 	// the name of the one workload on the Runner that runs this
@@ -33,47 +31,32 @@ type Runner interface {
 	JWKSURL() string
 }
 
-// ErrUnknownWorkload is the error of Runner.Workload for a JWT of no
-// workload of the Runner.
 var ErrUnknownWorkload = errors.New("the JWT is of no workload of the Runner")
 
-// RunnerExecution is what the Runner needs to start an Execution.
 type RunnerExecution struct {
-	Run       string
-	Execution string
-	// MachineKind is the kind of machine that the factory file names; ""
-	// is the operator's default kind.
+	Run         string
+	Execution   string
 	MachineKind string
 }
 
-// The states of an Execution on the Runner (RunnerEvent.State).
 const (
 	RunnerPending  = "pending"
 	RunnerRunning  = "running"
-	RunnerComplete = "complete" // the wrapper exited with code 0
-	RunnerFailed   = "failed"   // the wrapper exited with another code, or did not start
-	RunnerLost     = "lost"     // the machine went with no notice
+	RunnerComplete = "complete"
+	RunnerFailed   = "failed"
+	RunnerLost     = "lost"
 )
 
-// RunnerEvent is one change of an Execution on the Runner.
 type RunnerEvent struct {
 	Execution string
-	// State is one of the Runner* states.
-	State string
-	// Ended is true when the wrapper is no longer there.
-	Ended bool
-	// Lost is true when the machine went with no notice.
-	Lost bool
-	// ExitCode is the wrapper's exit code, when it ended.
-	ExitCode int
+	State     string
+	Ended     bool
+	Lost      bool
+	ExitCode  int
 }
 
-// dispatchEvery is how often the dispatch loop looks for queued Runs when
-// nothing wakes it: a Run that waits for a free account gets one at most
-// this long after an operator adds an account or a limit's reset time.
 const dispatchEvery = 10 * time.Second
 
-// dispatchLoop starts an Execution for each queued Run. A start wakes it.
 func (d *Dispatcher) dispatchLoop(ctx context.Context) {
 	for {
 		d.dispatchQueued(ctx)
@@ -95,8 +78,6 @@ func (d *Dispatcher) wakeDispatch() {
 
 func (d *Dispatcher) dispatchQueued(ctx context.Context) {
 	d.warnLongVMWaits()
-	// A Run that waits on an account limit continues when an account is
-	// free again (at a reset time, or an account that the operator added).
 	if _, err := d.store.continueWaitingRuns(d.now()); err != nil {
 		d.log.Error("could not continue the Runs that wait on an account limit", "error", err)
 	}
@@ -113,8 +94,6 @@ func (d *Dispatcher) dispatchQueued(ctx context.Context) {
 	}
 }
 
-// dispatch makes an Execution for a queued Run and gives it to the
-// Runner. The Execution's task waits for the workload (see started).
 func (d *Dispatcher) dispatch(ctx context.Context, runID string) {
 	id := newRunID()
 	ready := make(chan struct{})
@@ -150,9 +129,6 @@ func (d *Dispatcher) dispatch(ctx context.Context, runID string) {
 	}
 }
 
-// dispatchFactoryFile reads the Run's factory file from the default
-// branch, keeps it for the Execution, and adds its extra hosts to the
-// Squid allowlist before the Execution starts.
 func (d *Dispatcher) dispatchFactoryFile(ctx context.Context, runID, executionID string) (factoryFile, error) {
 	run, err := d.store.runCheckout(runID)
 	if err != nil {
@@ -187,10 +163,6 @@ func (d *Dispatcher) dispatchFactoryFile(ctx context.Context, runID, executionID
 	if err != nil {
 		return factoryFile{}, fmt.Errorf("the Dispatcher could not keep the factory file: %w", err)
 	}
-	// With no Squid reload, an Execution that needs an extra host fails
-	// at its first call to it with a reason that does not name the
-	// allowlist. Fail it here with the cause. The next refresh tries the
-	// reload again.
 	if err := d.refreshAllowlist(); err != nil && !d.allowlist.has(file.AllowedHosts) {
 		return factoryFile{}, fmt.Errorf("the Dispatcher could not add the allowed hosts of the factory file "+
 			"to the Squid allowlist: %w", err)
@@ -198,9 +170,6 @@ func (d *Dispatcher) dispatchFactoryFile(ctx context.Context, runID, executionID
 	return file, nil
 }
 
-// watchLoop reads the Runner's events. An Execution whose wrapper is gone
-// before the wrapper's end call fails its Run: the outcome never comes
-// from a report that no end confirmed.
 func (d *Dispatcher) watchLoop(ctx context.Context) {
 	for seen := 0; ; {
 		events, err := d.runner.Events(ctx, seen)
@@ -225,8 +194,6 @@ func (d *Dispatcher) watchLoop(ctx context.Context) {
 				d.log.Info("an Execution changed state on the Runner", "execution", ev.Execution, "state", ev.State)
 				continue
 			}
-			// The Runner names the workload's first Execution. A take-over
-			// Execution in the same workload ends with it.
 			ids, err := d.store.executionsOfWorkload(ev.Execution)
 			if err != nil {
 				d.log.Error("could not read the Executions of a workload", "execution", ev.Execution, "error", err)
@@ -239,8 +206,6 @@ func (d *Dispatcher) watchLoop(ctx context.Context) {
 	}
 }
 
-// endOnTheRunner ends an Execution whose workload ended on the Runner
-// before its end call.
 func (d *Dispatcher) endOnTheRunner(id string, ev RunnerEvent) {
 	_, stopped := d.runnerStopped.LoadAndDelete(id)
 	if ev.Lost {
@@ -264,10 +229,6 @@ func (d *Dispatcher) endOnTheRunner(id string, ev RunnerEvent) {
 	d.endByDispatcher(id, fmt.Sprintf("the wrapper exited with code %d before the end of the Execution", code), &code)
 }
 
-// endByDispatcher ends an Execution that has not ended, and fails its
-// Run with reason. exitCode is the wrapper's exit code, or nil when there
-// is none (a lost machine, or a wrapper that did not start). An Execution
-// that ended already does not change.
 func (d *Dispatcher) endByDispatcher(id, reason string, exitCode *int) {
 	ended, err := d.store.failExecution(id, reason, exitCode, d.now())
 	if err != nil {
@@ -281,9 +242,6 @@ func (d *Dispatcher) endByDispatcher(id, reason string, exitCode *int) {
 	}
 }
 
-// takeOverOutcome is the Run's state at the end of a take-over Execution:
-// the outcome of a report made during the take-over, or with none,
-// waiting on a person. A stop wins, as for a headless Execution.
 func takeOverOutcome(report *dispatcherapi.Report, end dispatcherapi.ExecutionEnd) (state, reason, question, summary string) {
 	if end.Reason == dispatcherapi.EndStopped || report != nil {
 		return outcome(report, end)
@@ -299,18 +257,10 @@ func takeOverOutcome(report *dispatcherapi.Report, end dispatcherapi.ExecutionEn
 	return dispatcherapi.StateWaitingOnPerson, reason, "", ""
 }
 
-// outcome is the Run's state from the Execution's last valid report, or,
-// with none, failed with the wrapper's reason. It never reads the exit
-// code.
 func outcome(report *dispatcherapi.Report, end dispatcherapi.ExecutionEnd) (state, reason, question, summary string) {
-	// A stop is a person's choice, and wins over a report. The stop call
-	// set the Run's state already; this is the same state.
 	if end.Reason == dispatcherapi.EndStopped {
 		return dispatcherapi.StateStopped, dispatcherapi.EndStopped, "", ""
 	}
-	// An interrupt with no message is a person's choice too: the Run
-	// waits on that person, also after a report. The report's summary
-	// stays.
 	if end.Reason == dispatcherapi.EndInterrupted {
 		if report != nil {
 			summary = report.Summary
@@ -322,15 +272,11 @@ func outcome(report *dispatcherapi.Report, end dispatcherapi.ExecutionEnd) (stat
 		case dispatcherapi.OutcomeDone:
 			return dispatcherapi.StateDone, "", "", report.Summary
 		case dispatcherapi.OutcomeNeedsAPerson:
-			// EventStore's Runs list shows the question of a Run that
-			// waits with this reason (reasonNeedsAPerson).
 			return dispatcherapi.StateWaitingOnPerson, "needs a person", report.Question, report.Summary
 		case dispatcherapi.OutcomeFailed:
 			return dispatcherapi.StateFailed, report.Summary, "", report.Summary
 		}
 	}
-	// At the usage limit, the end decides the Run's account (see
-	// store.atUsageLimit). A report before it set the outcome above.
 	if end.Reason == dispatcherapi.EndUsageLimit {
 		return dispatcherapi.StateWaitingOnAccountLimit, dispatcherapi.EndUsageLimit, "", ""
 	}

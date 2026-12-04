@@ -13,16 +13,11 @@ import (
 
 func senderPurpose(id string) string { return "sender " + id }
 
-// senderProject is a Project in a sender's list: its SolidTrace id, which
-// the check uses, and its slug when the Admin gave it.
 type senderProject struct {
 	ID   string `json:"id"`
 	Slug string `json:"slug"`
 }
 
-// storedSender is a sender with its Organization and its list of
-// Projects (nil is each Project). factory is true for the sender of a
-// 'Factory' Integration (SaveSender.Factory).
 type storedSender struct {
 	dispatcherapi.Sender
 	organization organization
@@ -30,7 +25,6 @@ type storedSender struct {
 	factory      bool
 }
 
-// starter is the sender as the starter of its Runs.
 func (s storedSender) starter() starter {
 	st := starter{organization: s.organization, kind: actorSender, id: s.ID, name: s.Name}
 	if s.projects != nil {
@@ -72,7 +66,6 @@ func scanSender(row interface{ Scan(...any) error }) (storedSender, error) {
 	return s, nil
 }
 
-// insertSender keeps a new sender with its secret sealed.
 func (s *store) insertSender(sender storedSender, secret string) error {
 	projects := ""
 	if sender.projects != nil {
@@ -90,7 +83,6 @@ func (s *store) insertSender(sender storedSender, secret string) error {
 	return err
 }
 
-// senders reads the Organization's senders, by name.
 func (s *store) senders(organizationID string) ([]storedSender, error) {
 	rows, err := s.db.Query(`SELECT `+senderColumns+` FROM senders WHERE organization_id = ? ORDER BY name, id`,
 		organizationID)
@@ -109,7 +101,6 @@ func (s *store) senders(organizationID string) ([]storedSender, error) {
 	return list, rows.Err()
 }
 
-// sender reads the sender with id, and opens its secret.
 func (s *store) sender(id string) (storedSender, []byte, error) {
 	var sealed []byte
 	sender, err := scanSender(scanWith{s.db.QueryRow(`SELECT `+senderColumns+`, secret FROM senders WHERE id = ?`, id),
@@ -124,8 +115,6 @@ func (s *store) sender(id string) (storedSender, []byte, error) {
 	return sender, secret, err
 }
 
-// deleteSender deletes the Organization's sender with id, and its
-// delivery ids. Its Runs stay.
 func (s *store) deleteSender(organizationID, id string) error {
 	result, err := s.db.Exec(`DELETE FROM senders WHERE organization_id = ? AND id = ?`, organizationID, id)
 	if err != nil {
@@ -138,15 +127,11 @@ func (s *store) deleteSender(organizationID, id string) error {
 	return err
 }
 
-// senderDelivered keeps the time of the sender's last delivery with a
-// valid signature.
 func (s *store) senderDelivered(id string, at time.Time) error {
 	_, err := s.db.Exec(`UPDATE senders SET last_delivery_at = ? WHERE id = ?`, at.UnixMicro(), id)
 	return err
 }
 
-// deliveryRun gives the Run of the sender's delivery with the delivery id
-// or the signature in the last dedupeFor ("" is none).
 func deliveryRun(q interface {
 	QueryRow(string, ...any) *sql.Row
 }, senderID, delivery, signature string, at time.Time) (string, error) {
@@ -159,10 +144,8 @@ func deliveryRun(q interface {
 	return runID, err
 }
 
-// liveStates are the states of a Run with an Execution queued or live.
 var liveStates = []string{dispatcherapi.StateQueued, dispatcherapi.StateRunning}
 
-// inList is "(?, ?, ...)" for n values.
 func inList(n int) string { return "(" + strings.TrimSuffix(strings.Repeat("?, ", n), ", ") + ")" }
 
 func anys(values []string) []any {
@@ -173,24 +156,13 @@ func anys(values []string) []any {
 	return list
 }
 
-// senderStart is the result of a delivery that can start a Run.
 type senderStart struct {
-	// runID is the Run that the delivery gives; started is true when
-	// the delivery started it.
 	runID   string
 	started bool
-	// limit says which limit refused the delivery ("" is none), and wait
-	// is the time until a delivery can start a Run again.
-	limit string
-	wait  time.Duration
+	limit   string
+	wait    time.Duration
 }
 
-// startForSender starts the sender's Run r for its delivery, in one
-// transaction: a delivery id or signature that the sender sent in the
-// last dedupeFor gives that delivery's Run; an Active Run of the sender
-// with r's dedupe key gives that Run; else, the sender's limits refuse
-// it, or r starts. The delivery is kept with the Run that it gave. A
-// refused delivery is not kept, so that the sender can send it again.
 func (s *store) startForSender(r storedRun, delivery, signature string, at time.Time, starts, active int) (senderStart, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -230,9 +202,6 @@ func (s *store) startForSender(r storedRun, delivery, signature string, at time.
 	return result, s.commit(tx)
 }
 
-// senderLimits refuses a start of the sender at at when it started starts
-// Runs in the last minute, or has active Runs with an Execution queued or
-// live.
 func senderLimits(tx *sql.Tx, sender string, at time.Time, starts, active int) (senderStart, error) {
 	rows, err := tx.Query(`SELECT created_at FROM runs WHERE started_by_kind = ? AND started_by_id = ?
 		AND created_at > ? ORDER BY created_at DESC LIMIT ?`, actorSender, sender, at.Add(-time.Minute).UnixMicro(), starts)
@@ -253,7 +222,6 @@ func senderLimits(tx *sql.Tx, sender string, at time.Time, starts, active int) (
 		return senderStart{}, err
 	}
 	if len(recent) >= starts {
-		// The oldest of the last starts Runs leaves the minute first.
 		wait := time.UnixMicro(recent[len(recent)-1]).Add(time.Minute).Sub(at)
 		return senderStart{limit: "this sender started " + strconv.Itoa(starts) + " Runs in the last minute",
 			wait: wait}, nil

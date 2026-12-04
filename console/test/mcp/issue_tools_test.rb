@@ -3,9 +3,6 @@
 require "test_helper"
 require "webmock/minitest"
 
-# The Issue tools: an Organization's Issues listed as its Issues page lists
-# them, an Issue with one of its Events, resolving, assigning and commenting,
-# each answer linking to the Issue.
 class McpIssueToolsTest < ActiveSupport::TestCase
   include McpTestHelper
 
@@ -21,8 +18,6 @@ class McpIssueToolsTest < ActiveSupport::TestCase
     theirs = create(:organization, slug: "theirs")
     @their_issue = create(:issue, project: create(:project, organization: theirs, slug: "secret"), title: "Theirs")
   end
-
-  # Listing
 
   test "list_issues answers the Organization's Issues, the most recently seen first, linking to its Issues page over all time" do
     create(:issue, project: @api, title: "Timeout in api", last_seen_at: Time.utc(2026, 10, 3, 10), status: :resolved)
@@ -70,8 +65,6 @@ class McpIssueToolsTest < ActiveSupport::TestCase
     assert answer.error?
     assert_equal "No Project secret in acme. list_projects lists them.", answer.text
   end
-
-  # Reading one
 
   test "get_issue answers the Issue with its latest Event, cut short, and the Events either side, linking to the Issue" do
     stub_event_context(prev_uuid: "evt-0")
@@ -184,8 +177,6 @@ class McpIssueToolsTest < ActiveSupport::TestCase
       call_tool(:get_issue, user: @user, project: "secret", issue: @their_issue.number).text
   end
 
-  # Changing
-
   test "update_issue resolves and unresolves an Issue, linking to it" do
     answer = call_tool(:update_issue, user: @user, project: "shop", issue: @issue.number, status: "resolved")
 
@@ -255,8 +246,6 @@ class McpIssueToolsTest < ActiveSupport::TestCase
 
   private
 
-  # Answers the Issue's Event context: its Event evt-1 with the Events
-  # either side, once the Issue has a fingerprint to ask for.
   def stub_event_context(uuid: nil, prev_uuid: nil, next_uuid: nil)
     fingerprint = @issue.issue_fingerprints.first || create(:issue_fingerprint, issue: @issue)
     query = { fingerprint_ids: fingerprint.id.to_s, uuid: uuid }.compact

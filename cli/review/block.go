@@ -11,8 +11,6 @@ import (
 	"strings"
 )
 
-// The values that a solidtrace-findings block (code-review/findings.md,
-// version 3) can give.
 var (
 	blockSkills     = []string{"code-review", "deep-review", "update-pr"}
 	blockTriggers   = []string{"person", "agent", "open-pr", "update-pr"}
@@ -21,7 +19,7 @@ var (
 	severities      = []string{"high", "medium", "low"}
 	categories      = []string{"correctness", "spec", "security", "availability", "performance", "data-loss", "test-gap", "design", "other"}
 	verdicts        = []string{"CONFIRMED", "PLAUSIBLE", "REFUTED"}
-	blockFoundBy    = []string{"person", "reviewer", "test"} // not agent: only the record's writer finds an agent finding
+	blockFoundBy    = []string{"person", "reviewer", "test"}
 	blockModels     = []string{"opus", "sonnet", "haiku", "fable"}
 	blockEfforts    = []string{"low", "medium", "high", "xhigh", "max"}
 	runEventTypes   = []string{"found", "refound", "triage", "verify", "fix"}
@@ -33,10 +31,6 @@ var (
 	confirmationID = regexp.MustCompile(`^C[1-9][0-9]*$`)
 )
 
-// CheckBlock checks one solidtrace-findings block, a run block or an
-// update block, and gives it as compact JSON in its own key order. A field
-// that the format does not have is a problem, so that a typo fails at
-// once. With problems, the JSON is nil.
 func CheckBlock(data []byte) (json.RawMessage, []string) {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.UseNumber()
@@ -60,15 +54,10 @@ func CheckBlock(data []byte) (json.RawMessage, []string) {
 	return bytes.TrimSpace(compact.Bytes()), nil
 }
 
-// A BlockCommit is a value of a block that names a commit, with the path
-// of its field.
 type BlockCommit struct {
 	Path, Value string
 }
 
-// BlockCommits gives the values of a block that CheckBlock accepted that
-// name a commit: base, head, the commit of a skip "covered by <commit>",
-// and the commit of each fix event.
 func BlockCommits(block json.RawMessage) []BlockCommit {
 	var b struct {
 		Base, Head, Skipped string
@@ -78,7 +67,7 @@ func BlockCommits(block json.RawMessage) []BlockCommit {
 	}
 	_ = json.Unmarshal(block, &b)
 	var commits []BlockCommit
-	if b.Base != "" { // an update block has no base and no head
+	if b.Base != "" {
 		commits = append(commits, BlockCommit{"base", b.Base}, BlockCommit{"head", b.Head})
 	}
 	if commit, ok := strings.CutPrefix(b.Skipped, "covered by "); ok {
@@ -94,8 +83,6 @@ func BlockCommits(block json.RawMessage) []BlockCommit {
 	return commits
 }
 
-// FenceBlock is compact block JSON as one fenced solidtrace-findings
-// block, with a new line at the end.
 func FenceBlock(compact []byte) string {
 	return findingsFence + "\n" + string(compact) + "\n```\n"
 }
@@ -140,8 +127,6 @@ func (c *blockChecker) problem(path, format string, args ...any) {
 	c.problems = append(c.problems, path+": "+fmt.Sprintf(format, args...))
 }
 
-// object gives v as an object when it is one with all of required and no
-// field that is not in required or optional.
 func (c *blockChecker) object(path string, v any, required, optional []string) (map[string]any, bool) {
 	m, ok := v.(map[string]any)
 	if !ok {
@@ -165,9 +150,6 @@ func (c *blockChecker) object(path string, v any, required, optional []string) (
 	}
 	return m, true
 }
-
-// The checks of a field take the object and the key, and skip a field
-// that is not there: object already named it.
 
 func (c *blockChecker) text(m map[string]any, path, key string, nullable bool) {
 	v, ok := m[key]
@@ -194,7 +176,6 @@ func (c *blockChecker) oneOf(m map[string]any, path, key string, values []string
 	}
 }
 
-// integer checks that a field is an integer of at least least.
 func (c *blockChecker) integer(m map[string]any, path, key string, least int64, nullable bool) {
 	v, ok := m[key]
 	if !ok || v == nil && nullable {
@@ -251,8 +232,6 @@ func (c *blockChecker) block(v any) {
 	}
 }
 
-// version gives the version of the block: 3, or 2 from a plugin that is
-// older than the CLI. It gives 0 when the version is not one of them.
 func (c *blockChecker) version(m map[string]any) int {
 	v, ok := m["version"]
 	if !ok {
@@ -322,8 +301,6 @@ func (c *blockChecker) runBlock(v map[string]any) {
 	}
 }
 
-// droppedCounts checks the dropped of a block of version 2: the count of
-// findings that each reviewer dropped.
 func (c *blockChecker) droppedCounts(m map[string]any) {
 	dropped, ok := m["dropped"]
 	if !ok {
@@ -343,8 +320,6 @@ func (c *blockChecker) droppedCounts(m map[string]any) {
 	}
 }
 
-// modelAndEffort checks the model and the effort that the skill passed to
-// a reviewer or the verifier.
 func (c *blockChecker) modelAndEffort(m map[string]any, path string) {
 	c.oneOf(m, path, "model", blockModels)
 	c.oneOf(m, path, "effort", blockEfforts)
@@ -367,7 +342,6 @@ func (c *blockChecker) updateBlock(v map[string]any) {
 	}
 }
 
-// id checks the id of m, and that no other object of the block has it.
 func (c *blockChecker) id(m map[string]any, path string, pattern *regexp.Regexp, form string, seen map[string]bool) {
 	v, ok := m["id"]
 	if !ok {
@@ -417,7 +391,6 @@ func (c *blockChecker) finding(path string, v any, seen map[string]bool) {
 	}
 }
 
-// events checks the events of a finding, each of a type in types.
 func (c *blockChecker) events(m map[string]any, path string, types []string) []any {
 	events := c.list(m, path, "events")
 	if _, isList := m["events"].([]any); isList && len(events) == 0 {
@@ -466,7 +439,6 @@ func (c *blockChecker) event(path string, v any, types []string) {
 	}
 }
 
-// show is v as JSON, for a problem.
 func show(v any) string {
 	if v == nil {
 		return "null"

@@ -1,8 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # Lists an Organization's Issues, a page at a time, filtered and sorted as
-  # its Issues page does (IssueList).
   class ListIssues < Base
     include IssueTool
 
@@ -24,7 +22,6 @@ module McpTools
 
     def run
       filters = { status: arguments[:status], query: arguments[:query].presence, sort: arguments[:sort] }
-      # A token with a Project limit lists only that Project's Issues.
       filters[:project_id] = (arguments.key?(:project) ? project : limited_project)&.id
       list = IssueList.new(organization, page: arguments[:page], **filters)
 

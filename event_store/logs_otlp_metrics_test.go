@@ -8,9 +8,6 @@ import (
 	"go.opentelemetry.io/collector/pdata/pmetric/pmetricotlp"
 )
 
-// The metrics fixtures are two real Claude Code exports, scrubbed (see
-// ingest/normalise/otlp_metric_test.go). They are two exports, not one in two
-// encodings, so their metric data points and costs differ.
 var claudeCodeExportedAt = time.Date(2026, 11, 24, 12, 20, 0, 0, time.UTC)
 
 func TestOTLPMetricsAreStoredAsALogForEachDataPointAndCountedAsLogs(t *testing.T) {
@@ -23,7 +20,6 @@ func TestOTLPMetricsAreStoredAsALogForEachDataPointAndCountedAsLogs(t *testing.T
 		points      int
 		cost        string
 	}{
-		// As Claude Code sends with http/protobuf.
 		"gzip protobuf": {"application/x-protobuf", gzipped(t, protobuf), protobuf, map[string]string{"Content-Encoding": "gzip"}, 12, `["claude-haiku-5-5",0.0051069]`},
 		"JSON":          {"application/json", otlpFixture(t, "claude_code_metrics.json"), otlpFixture(t, "claude_code_metrics.json"), nil, 6, `["claude-haiku-5-5",0.00309356]`},
 	}
@@ -71,7 +67,6 @@ func TestOTLPMetricsAreStoredAsALogForEachDataPointAndCountedAsLogs(t *testing.T
 				t.Errorf("Expected claude_code.cost.usage Logs, got %v", messages(stored))
 			}
 
-			// Through the Query path, the cost adds up to the export's.
 			columns, rows := runTable(t, env, `where message == "claude_code.cost.usage" | summarize sum(metric.value) by model`)
 			if len(columns) != 2 || len(rows) != 1 || rows[0] != c.cost {
 				t.Errorf("Expected the cost %s, got %v %v", c.cost, columns, rows)

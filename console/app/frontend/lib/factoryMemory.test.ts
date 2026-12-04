@@ -24,7 +24,6 @@ describe('the diff of a version to the version before', () => {
     expect(diffLines(lines('old', 30_000), lines('new', 30_000))).toBeNull()
     expect(diffLines(lines('old', 2_001), lines('new', 2_000))).toBeNull()
     expect(performance.now() - started).toBeLessThan(1_000)
-    // The same first and last lines do not count: only the changed lines between them.
     const kept = lines('kept', 30_000)
     expect(diffLines(`${kept}\nold`, `${kept}\nnew`)).toEqual([...kept.split('\n').map(text => ({ kind: 'same', text })),
       { kind: 'removed', text: 'old' }, { kind: 'added', text: 'new' }])
@@ -58,7 +57,6 @@ describe('the history of a memory file', () => {
 
   it('says from which version a writer started when it was not the version before', () => {
     expect(rows([version(3, 1), version(2, 1), version(1, 0)])[0]).toEqual([3, 'Changed', 'from version 1', 2])
-    // Two Runs added the same file: version 2 replaced version 1.
     expect(rows([version(2, 0), version(1, 0)])[0]).toEqual([2, 'Changed', 'from no file', 1])
   })
 

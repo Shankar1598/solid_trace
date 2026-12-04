@@ -8,10 +8,6 @@ import (
 	"github.com/solidtrace/cli/capture"
 )
 
-// The cases of the Captured repositories match run here and in EventStore
-// (event_store/captured/captured_test.go): the two copies of Matches
-// cannot drift.
-
 const repositoryCasesFile = "testdata/captured-repository-cases.json"
 
 type repositoryCases struct {
@@ -55,8 +51,6 @@ func TestMatchesGivesTheResultOfEachSharedCase(t *testing.T) {
 	}
 }
 
-// Each clone's remote gives its repository, and each entry captures the
-// clone's Agent sessions as the case says.
 func TestAnEntryCapturesTheAgentSessionsOfEachSharedClone(t *testing.T) {
 	for _, clone := range readRepositoryCases(t).Clones {
 		t.Run(clone.Name, func(t *testing.T) {

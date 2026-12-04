@@ -2,7 +2,6 @@
 
 require "test_helper"
 
-# The invite email, with its Invite link to Console's URL as it is when sent.
 class OrganizationMailerTest < ActionMailer::TestCase
   include ActiveJob::TestHelper
 

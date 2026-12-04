@@ -1,9 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # Adds a Chart to a Dashboard, beside the last row of its Section (or of no
-  # Section) when there is space, else under every Chart there, unless a
-  # place is given, as the Dashboard page's Add chart does.
   class AddChart < Base
     include DashboardTool
 

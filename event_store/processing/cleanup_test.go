@@ -10,8 +10,6 @@ import (
 	"github.com/solidtrace/event_store/pkg/logger"
 )
 
-// fakeCleanupStores records the deletes the Event cleanup asks for, in order,
-// and whether batchLock was held for each.
 type fakeCleanupStores struct {
 	withEvents []uint32
 	existing   map[uint32]int
@@ -71,7 +69,6 @@ func TestCleanupDeletesTheEventsOfDeletedProjectsOnly(t *testing.T) {
 		t.Fatalf("DeleteEventsOfDeletedProjects: %v", err)
 	}
 
-	// The Events go last, so a failed step leaves the Project for the next pass.
 	want := []string{
 		"rows 1 locked", "issues 1 locked", "events 1 locked",
 		"rows 3 locked", "issues 3 locked", "events 3 locked",

@@ -10,8 +10,6 @@ import (
 	"time"
 )
 
-// fakeBoundary is a kill boundary whose cgroup is empty only after
-// emptyAfter kills.
 type fakeBoundary struct {
 	emptyAfter int
 	kills      int
@@ -30,9 +28,6 @@ func (b *fakeBoundary) Remove(time.Duration) error {
 	return nil
 }
 
-// A process can join the cgroup after the first cgroup.kill. The end
-// procedure then kills again, once, before it says that processes are
-// left.
 func TestTheEndProcedureKillsAgainWhenTheCgroupIsNotEmptyAfterTheFirstKill(t *testing.T) {
 	cases := []struct {
 		name       string

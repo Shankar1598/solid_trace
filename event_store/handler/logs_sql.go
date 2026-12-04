@@ -12,9 +12,6 @@ import (
 	"github.com/solidtrace/event_store/storage"
 )
 
-// ConsoleSettings reads what Logs need from Console: the instance settings
-// the operator sets, the budget of a Query that matches text, the threads of
-// a tagged Log read, and the slug a Project's Logs are named by in Queries.
 type ConsoleSettings interface {
 	Instance() (storage.InstanceSettings, error)
 	TextMatchBudgetBytes() (int64, error)
@@ -22,23 +19,15 @@ type ConsoleSettings interface {
 	ProjectSlug(projectID uint32) (string, error)
 }
 
-// sqlRequest is the body of a SQL run.
 type sqlRequest struct {
-	SQL            string    `json:"sql"`
-	From           time.Time `json:"from"`
-	To             time.Time `json:"to"`
-	TimeoutSeconds *float64  `json:"timeout_seconds"`
-	// Parameters are the values of the Dashboard filters the SQL names, by
-	// name. A filter without values is All.
-	Parameters map[string][]string `json:"parameters"`
-	// HoldIfIncomplete is as for a Query (queryRequest).
-	HoldIfIncomplete bool `json:"hold_if_incomplete"`
+	SQL              string              `json:"sql"`
+	From             time.Time           `json:"from"`
+	To               time.Time           `json:"to"`
+	TimeoutSeconds   *float64            `json:"timeout_seconds"`
+	Parameters       map[string][]string `json:"parameters"`
+	HoldIfIncomplete bool                `json:"hold_if_incomplete"`
 }
 
-// sqlTimeout is the timeout a SQL run gets for the timeout_seconds it asked
-// for: the SQL users' time limit at most, and when it asked for none. One
-// startRun refuses, not positive or longer than a day, is passed on for it
-// to refuse.
 func sqlTimeout(limit time.Duration, asked *float64) *float64 {
 	timeout := limit.Seconds()
 	if asked != nil && (*asked < timeout || *asked > maxTimeoutSeconds) {
@@ -47,30 +36,8 @@ func sqlTimeout(limit time.Duration, asked *float64) *float64 {
 	return &timeout
 }
 
-// simplerSQL is the advice for SQL stopped at its timeout.
 const simplerSQL = "try a shorter time range or a simpler query"
 
-// POST /api/:project_id/logs/sql
-//
-// Runs ClickHouse SQL, {"sql", "from", "to"} (RFC 3339), as written, as the
-// Project's SQL user, whose logs and events show the Project's rows of
-// [from, to) and nothing else (ADR 0003), with "timeout_seconds" and
-// "parameters" optional. "parameters" fills in the Dashboard filters the SQL
-// names as query parameters, such as {region:Array(String)}, {name:
-// [values]} as for a Query; ClickHouse binds them (ADR 0026). Only while the
-// instance's SQL queries setting is on; otherwise 403. The run stops after
-// timeout_seconds, and at the SQL users' time limit whatever it asks for.
-// Answers {"table": {"columns": [{"name", "type"}], "rows": [[…]],
-// "truncated"}, "parameters", "elapsed_ms"}, at most maxTableRows rows, with
-// the names of the filters the SQL names, in order of first use. SQL that
-// fails answers 400 with {"error"}, ClickHouse's message, which gives a
-// syntax error's position: so does SQL that reads what its user may not, or
-// changes a setting, and SQL that names a filter with a type other than
-// Array(String), String or Nullable(String). A run past its timeout answers
-// 504 with {"errors": [{"message"}]}. With "hold_if_incomplete": true, SQL
-// whose Project's Logs are not complete does not run, as for a Query: it
-// answers {"incomplete": …}. Only the Logs count, also for SQL that reads
-// events or spans.
 func (h *LogsHandler) SQL(c *fiber.Ctx) error {
 	projectID, err := parseProjectID(c)
 	if err != nil {
@@ -112,8 +79,6 @@ func (h *LogsHandler) SQL(c *fiber.Ctx) error {
 		return run.answer(c, fiber.Map{"incomplete": held})
 	}
 	result, err := h.sql.RunSQL(run.ctx, projectID, req.From, req.To, req.SQL, sqlfilter.Parameters(filters, req.Parameters), maxTableRows)
-	// Stopped, the SQL fails as the context ends or ClickHouse stops it at
-	// its time limit.
 	var sqlErr *storage.SQLError
 	isSQLErr := errors.As(err, &sqlErr)
 	if err != nil && (run.timedOut() || isSQLErr && sqlErr.Stopped) {
@@ -136,9 +101,6 @@ func (h *LogsHandler) SQL(c *fiber.Ctx) error {
 	})
 }
 
-// columnType names a ClickHouse type as a table's column types are named:
-// string, number, bool, datetime, or dynamic for the rest (maps, arrays,
-// tuples, JSON, Dynamic, intervals).
 func columnType(clickHouseType string) string {
 	t := clickHouseType
 	for _, wrapper := range []string{"LowCardinality(", "Nullable("} {
@@ -162,14 +124,6 @@ func columnType(clickHouseType string) string {
 	return "dynamic"
 }
 
-// POST /api/:project_id/logs/readable-sql
-//
-// Writes a Query, {"query", "from", "to"} as for a run, as readable SQL
-// against the logs view, to seed SQL mode: {"sql"}. Run through
-// /logs/sql with the same range, it returns the Query's rows. A Query with
-// mistakes answers 400 with {"errors": […]}, as validate lists them. It runs
-// nothing, so EventStore answers whatever the SQL queries setting; Console,
-// which only seeds SQL mode with it, refuses it while the setting is off.
 func (h *LogsHandler) ReadableSQL(c *fiber.Ctx) error {
 	projectID, err := parseProjectID(c)
 	if err != nil {

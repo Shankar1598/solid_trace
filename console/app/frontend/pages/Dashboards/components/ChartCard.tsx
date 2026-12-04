@@ -16,38 +16,22 @@ import { cn } from '@/lib/utils'
 import type { ProjectOption } from '../../Logs/components/BuilderPanel'
 import { ChartBody, type ChartRun } from './ChartBody'
 
-/** One run of every chart: the times it covers, and its number, which changes on Refresh. */
 export interface DashboardRun {
   from: Date
   to: Date
   n: number
 }
 
-/**
- * A chart of the Dashboard: its title, its run over the Dashboard's range
- * with the values of the filters its Query names, drawn as its viz, and a
- * menu to open it in the explorer, edit, duplicate or delete it. A failed run
- * shows its error here, and a name that isn't one of the Dashboard's filters
- * is said above the chart. In Edit mode the title is the handle that drags
- * the card.
- *
- * Only EventStore reads a SQL Chart's SQL, so a SQL Chart sends the values
- * of every filter, and runs again when a filter changes that its last
- * answer says the SQL names.
- */
 export function ChartCard({
   chart, project, showProject, orgSlug, run, range, filters, values, queue, editing, onRunning, onEdit, onDuplicate, onDelete,
 }: {
   chart: DashboardChart
   project: ProjectOption | undefined
-  /** Whether the header names the chart's Project: only when the Dashboard's charts read more than one. */
   showProject: boolean
   orgSlug: string
   run: DashboardRun
-  /** The range shown, for Open in explorer. */
   range: TimeRange
   filters: DashboardFilter[]
-  /** The filter bar's values; the chart sends those of the filters it names. */
   values: FilterValues
   queue: FetchQueue
   editing: boolean
@@ -58,13 +42,10 @@ export function ChartCard({
 }) {
   const [answer, setAnswer] = useState<ChartRun>({ status: 'running' })
   const sql = chart.language === 'sql'
-  // The filters a SQL Chart's SQL names, from its last answer; null before one.
   const [sqlNames, setSqlNames] = useState<string[] | null>(null)
   const parameters = sql ? filterValues(filters, values) : parametersOfChart(chart.query, filters, values)
   const valuesOfNamed = (names: string[]) => JSON.stringify(filterValues(filters.filter(f => names.includes(f.name)), values))
-  // Changes only when the values of this chart's own filters do.
   const parametersKey = sql && sqlNames ? valuesOfNamed(sqlNames) : JSON.stringify(parameters)
-  // The key a SQL Chart's first answer moves to: its values ran already, so it runs nothing.
   const ranKey = useRef<string | null>(null)
   const known = new Set(filters.map(f => f.name))
   const unknown = sql ? (sqlNames ?? []).filter(name => !known.has(name)) : unknownFilters(chart.query, filters)
@@ -97,8 +78,6 @@ export function ChartCard({
       queue.cancel(key)
       onRunning(chart.id, false)
     }
-    // A run per Refresh or range, again when the chart is saved, and when
-    // one of its filters changes.
   }, [run, chart.id, chart.updated_at, parametersKey])
 
   return (

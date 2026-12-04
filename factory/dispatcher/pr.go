@@ -14,14 +14,8 @@ import (
 	"github.com/solidtrace/factory/forge"
 )
 
-// maxPRTitle is the most runes of a PR's title.
 const maxPRTitle = 255
 
-// pr is the wrapper's pr call: it opens the Run's PR from the Run's
-// branch to its base branch through the Project's Forge, or updates the
-// title and description of the PR that the Run has. The Run records the
-// PR at once, with a PR opened event. It never merges. The wrapper pushed
-// the Run's branch before the call.
 func (d *Dispatcher) pr(w http.ResponseWriter, r *http.Request, e storedExecution) {
 	var text dispatcherapi.PRText
 	if !decode(w, r, &text, "the body must be a JSON object with title and description") {
@@ -37,11 +31,7 @@ func (d *Dispatcher) pr(w http.ResponseWriter, r *http.Request, e storedExecutio
 		writeProblem(w, http.StatusConflict, "the Execution is not running: "+errEnded.Error()+" or has not started")
 		return
 	}
-	// One pr call of a Run at a time: two first calls must not open two
-	// PRs. The pr calls of other Runs do not wait.
 	defer d.prLocks.lock(e.runID)()
-	// The forge call and its record do not stop when the wrapper goes:
-	// a PR that the forge opened is always recorded on the Run.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), dispatcherapi.PRBudget)
 	defer cancel()
 	target, err := d.store.prTarget(e.runID)
@@ -66,8 +56,6 @@ func (d *Dispatcher) pr(w http.ResponseWriter, r *http.Request, e storedExecutio
 		writeProblem(w, http.StatusConflict, err.Error())
 		return
 	}
-	// The agent's description, then the Evidence block of the last
-	// report: a new description keeps the block.
 	description := ""
 	if text.Description != "" || target.prID == 0 {
 		if description, err = d.withBlock(e.runID, text.Description); err != nil {
@@ -106,8 +94,6 @@ func (d *Dispatcher) pr(w http.ResponseWriter, r *http.Request, e storedExecutio
 	writeJSON(w, http.StatusOK, dispatcherapi.PR{ID: got.ID, URL: got.Link, Opened: true})
 }
 
-// runLocks holds one lock for each Run that has a pr call, and forgets
-// it when the last call ends.
 type runLocks struct {
 	mu   sync.Mutex
 	runs map[string]*runLock
@@ -118,7 +104,6 @@ type runLock struct {
 	users int
 }
 
-// lock locks the Run and gives the unlock.
 func (l *runLocks) lock(runID string) (unlock func()) {
 	l.mu.Lock()
 	if l.runs == nil {
@@ -158,8 +143,6 @@ func checkPRText(t dispatcherapi.PRText) string {
 	return ""
 }
 
-// prTarget is where a Run's PR goes, and the PR that it has (prID 0 =
-// none).
 type prTarget struct {
 	repository, baseBranch, prURL string
 	prID                          int
@@ -172,8 +155,6 @@ func (s *store) prTarget(runID string) (prTarget, error) {
 	return t, err
 }
 
-// savePR records the PR that the Execution's pr call opened on its Run,
-// with the PR opened event.
 func (s *store) savePR(runID, executionID string, pr forge.PR, at time.Time) error {
 	tx, err := s.db.Begin()
 	if err != nil {

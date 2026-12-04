@@ -8,8 +8,6 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// storedSettings are one Project's Factory settings with the SolidTrace
-// Project id that keys them.
 type storedSettings struct {
 	dispatcherapi.FactorySettings
 	projectID string
@@ -29,7 +27,6 @@ func scanSettings(row interface{ Scan(...any) error }) (storedSettings, error) {
 	return s, err
 }
 
-// settings reads the Factory settings of the Organization's Project.
 func (s *store) settings(organizationID, projectID string) (storedSettings, error) {
 	settings, err := scanSettings(s.db.QueryRow(`SELECT `+settingsColumns+settingsFrom+
 		`WHERE s.organization_id = ? AND s.project_id = ?`, organizationID, projectID))
@@ -44,8 +41,6 @@ func (s *store) settings(organizationID, projectID string) (storedSettings, erro
 	return settings, err
 }
 
-// allSettings reads the Factory settings of each Project of the
-// Organization, by repository and folder.
 func (s *store) allSettings(organizationID string) ([]storedSettings, error) {
 	rows, err := s.db.Query(`SELECT `+settingsColumns+settingsFrom+`WHERE s.organization_id = ?
 		ORDER BY s.repository, s.folder, s.project_slug`, organizationID)
@@ -71,10 +66,6 @@ func (s *store) allSettings(organizationID string) ([]storedSettings, error) {
 	return all, err
 }
 
-// saveSettings replaces the Factory settings of a Project, and its routes
-// unless routes is nil. A save is of a Project that SolidTrace has, so it
-// is no longer orphaned. A route that another Project has is a
-// *routeTaken.
 func (s *store) saveSettings(organizationID, projectID, slug string, save dispatcherapi.SaveFactorySettings,
 	connectionID string, routes []storedRoute, by person, at time.Time) error {
 	connection := sql.NullString{String: connectionID, Valid: connectionID != ""}
@@ -102,15 +93,12 @@ func (s *store) saveSettings(organizationID, projectID, slug string, save dispat
 	return tx.Commit()
 }
 
-// followSlug keeps the slug that SolidTrace gives now for a Project.
 func (s *store) followSlug(projectID, slug string) error {
 	_, err := s.db.Exec(`UPDATE factory_settings SET project_slug = ? WHERE project_id = ? AND project_slug != ?`,
 		slug, projectID, slug)
 	return err
 }
 
-// orphan marks the Factory settings of the Projects as orphaned, if they
-// are not orphaned yet. It returns the slugs that it marked.
 func (s *store) orphan(organizationID string, projectIDs []string, at time.Time) ([]string, error) {
 	var marked []string
 	for _, id := range projectIDs {
@@ -129,7 +117,6 @@ func (s *store) orphan(organizationID string, projectIDs []string, at time.Time)
 	return marked, nil
 }
 
-// connectionID is the id of the Organization's connection with name.
 func (s *store) connectionID(organizationID, name string) (string, error) {
 	var id string
 	err := s.db.QueryRow(`SELECT id FROM connections WHERE organization_id = ? AND name = ?`,
@@ -142,8 +129,6 @@ func (s *store) connectionID(organizationID, name string) (string, error) {
 
 func connectionPurpose(id string) string { return "connection " + id }
 
-// saveConnection makes the Organization's connection with name, or
-// replaces its kind and token. The token is sealed.
 func (s *store) saveConnection(organizationID, name, kind, token string, by person, at time.Time) (bool, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -170,18 +155,12 @@ func (s *store) saveConnection(organizationID, name, kind, token string, by pers
 	return made, tx.Commit()
 }
 
-// storedConnection is a connection with its id, which its webhook URL
-// holds.
 type storedConnection struct {
 	dispatcherapi.Connection
-	id string
-	// tracker is the saved tracker settings ("" values for the kind's
-	// defaults).
+	id      string
 	tracker dispatcherapi.TrackerSettings
 }
 
-// connections reads the Organization's connections, by name, with no
-// token and no webhook secret.
 func (s *store) connections(organizationID string) ([]storedConnection, error) {
 	rows, err := s.db.Query(`SELECT id, name, kind, updated_at, updated_by_id, updated_by_name,
 		webhook_secret IS NOT NULL, last_webhook_at, `+trackerColumns+` FROM connections WHERE organization_id = ?
@@ -209,8 +188,6 @@ func (s *store) connections(organizationID string) ([]storedConnection, error) {
 	return connections, rows.Err()
 }
 
-// connectionKind gives the id and the kind of the Organization's
-// connection with name.
 func (s *store) connectionKind(organizationID, name string) (string, string, error) {
 	var id, kind string
 	err := s.db.QueryRow(`SELECT id, kind FROM connections WHERE organization_id = ? AND name = ?`,
@@ -221,15 +198,11 @@ func (s *store) connectionKind(organizationID, name string) (string, string, err
 	return id, kind, err
 }
 
-// connectionToken opens the token of the Organization's connection with
-// name.
 func (s *store) connectionToken(organizationID, name string) (string, error) {
 	_, token, err := s.connection(organizationID, name)
 	return token, err
 }
 
-// connection gives the kind of the Organization's connection with name,
-// and opens its token. The Forge reads them for a Run.
 func (s *store) connection(organizationID, name string) (string, string, error) {
 	var id, kind string
 	var sealed []byte
@@ -245,7 +218,6 @@ func (s *store) connection(organizationID, name string) (string, string, error) 
 	return kind, string(token), err
 }
 
-// listOf is routes, or an empty list for nil: the API gives a list.
 func listOf(routes []dispatcherapi.Route) []dispatcherapi.Route {
 	if routes == nil {
 		return []dispatcherapi.Route{}

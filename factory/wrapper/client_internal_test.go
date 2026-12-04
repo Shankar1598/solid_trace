@@ -14,10 +14,6 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// The Seam 3 Dispatcher listens on loopback, which Go never sends through
-// a proxy, so the proxy test cannot see a Dispatcher client that uses the
-// proxy of the environment. On an agent machine the Dispatcher's private
-// listener is not loopback, and the image sets HTTPS_PROXY.
 func TestTheDispatcherClientUsesNoProxy(t *testing.T) {
 	c := newClient(config{dispatcherURL: "http://10.100.0.3:8090"})
 	for _, h := range []*http.Client{c.http, c.prHTTP} {
@@ -31,9 +27,6 @@ func TestTheDispatcherClientUsesNoProxy(t *testing.T) {
 	}
 }
 
-// The Dispatcher gives the forge up to PRBudget for a pr call. The
-// wrapper waits longer for the answer, or a slow forge can open a PR
-// that the agent is told failed.
 func TestThePRCallWaitsLongerThanTheDispatchersForgeBudget(t *testing.T) {
 	c := newClient(config{dispatcherURL: "http://10.100.0.3:8090"})
 	if c.prHTTP.Timeout <= dispatcherapi.PRBudget {
@@ -44,8 +37,6 @@ func TestThePRCallWaitsLongerThanTheDispatchersForgeBudget(t *testing.T) {
 	}
 }
 
-// A Dispatcher from before SaveFailed refuses an end call with it. The end
-// call then goes with no SaveFailed, so that the Execution still ends.
 func TestTheEndCallGoesWithNoSaveFailedToADispatcherThatDoesNotKnowIt(t *testing.T) {
 	var got []bool
 	dispatcher := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

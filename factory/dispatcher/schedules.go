@@ -17,34 +17,18 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// Schedules: each one starts a Run of its Project at each fire time of
-// its cron expression in its time zone. The schedule loop takes the due
-// schedules every scheduleEvery; for each, one transaction sets the next
-// fire time and queues the Run, keyed by (schedule id, fire time), so a
-// fire time gives at most one Run. A fire time missed while the
-// Dispatcher was down gives one Run at start, if it is less than
-// missedLimit old. A fire time while the schedule's last Run is active
-// gives no Run, but a warning.
-
-// scheduleEvery is the wait between two passes of the schedule loop.
 const scheduleEvery = 30 * time.Second
 
-// missedLimit is the age of a missed fire time that gives no Run.
 const missedLimit = 24 * time.Hour
 
-// activeStates are the states of an Active Run: it works, or it waits on
-// a person or on an account limit. A Run that is not closed and has an
-// open PR is active in each state: see activeRunSQL.
 var activeStates = []string{dispatcherapi.StateQueued, dispatcherapi.StateRunning, dispatcherapi.StateWaitingOnPerson,
 	dispatcherapi.StateWaitingOnAccountLimit}
 
-// The limits of a schedule's values.
 const (
 	maxScheduleName   = 100
 	maxSchedulePrompt = 64 << 10
 )
 
-// scheduleLoop takes the due schedules at once, then every scheduleEvery.
 func (d *Dispatcher) scheduleLoop(ctx context.Context) {
 	for {
 		now := d.now()
@@ -80,10 +64,6 @@ func (d *Dispatcher) fireDue(ctx context.Context, now time.Time) {
 	}
 }
 
-// fire takes the due fire times of the schedule id at now, in one
-// transaction: it sets the next fire time, and queues a Run for the
-// latest fire time that is less than missedLimit old, unless the
-// schedule's last Run is active. It returns true when it queued a Run.
 func (d *Dispatcher) fire(id string, now time.Time) (bool, error) {
 	tx, err := d.store.db.Begin()
 	if err != nil {
@@ -93,7 +73,7 @@ func (d *Dispatcher) fire(id string, now time.Time) (bool, error) {
 	sc, err := scanSchedule(tx.QueryRow(`SELECT `+scheduleColumns+scheduleFrom+
 		`WHERE sc.id = ? AND sc.paused = 0 AND sc.next_at IS NOT NULL AND sc.next_at <= ?`, id, now.UnixMicro()))
 	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil // paused, deleted or fired since the list
+		return false, nil
 	}
 	if err != nil {
 		return false, err
@@ -180,8 +160,6 @@ func (d *Dispatcher) fire(id string, now time.Time) (bool, error) {
 	return queued, nil
 }
 
-// activeRunOf is the id of an Active Run that the schedule id started,
-// or sql.ErrNoRows when it has none (see activeRunSQL).
 func activeRunOf(tx *sql.Tx, scheduleID string) (string, error) {
 	var id string
 	err := tx.QueryRow(`SELECT id FROM runs WHERE schedule_id = ? AND `+activeRunSQL()+` LIMIT 1`,
@@ -189,9 +167,6 @@ func activeRunOf(tx *sql.Tx, scheduleID string) (string, error) {
 	return id, err
 }
 
-// fireTimes gives the latest fire time at now or earlier, from nextAt on,
-// that is less than missedLimit old (zero for none), and the first fire
-// time after now (nil for none).
 func fireTimes(expr *cronexpr.Expression, loc *time.Location, nextAt, now time.Time) (time.Time, *time.Time) {
 	t := nextAt.In(loc)
 	if cutoff := now.Add(-missedLimit).In(loc); !t.After(cutoff) {
@@ -209,7 +184,6 @@ func fireTimes(expr *cronexpr.Expression, loc *time.Location, nextAt, now time.T
 	return fired.UTC(), &next
 }
 
-// nextFire is the first fire time after now (nil for none).
 func nextFire(expr *cronexpr.Expression, loc *time.Location, now time.Time) *time.Time {
 	t := nextAfter(expr, loc, now)
 	if t.IsZero() {
@@ -230,9 +204,6 @@ func nextAfter(expr *cronexpr.Expression, loc *time.Location, t time.Time) time.
 	return n
 }
 
-// repeatedClockTime is true when the clock time of t in loc came before,
-// in the hours before t, at an earlier instant: t is in the hour that
-// comes again when the clocks go back.
 func repeatedClockTime(t time.Time, loc *time.Location) bool {
 	t = t.In(loc)
 	_, offset := t.Zone()
@@ -246,7 +217,6 @@ func repeatedClockTime(t time.Time, loc *time.Location) bool {
 	return y1 == y2 && m1 == m2 && d1 == d2 && earlier.Hour() == t.Hour() && earlier.Minute() == t.Minute()
 }
 
-// parseSchedule reads a five-field cron expression and an IANA time zone.
 func parseSchedule(cron, zone string) (*cronexpr.Expression, *time.Location, error) {
 	if len(strings.Fields(cron)) != 5 {
 		return nil, nil, fmt.Errorf("the cron expression must have five fields (minute, hour, day of the month, "+
@@ -264,9 +234,6 @@ func parseSchedule(cron, zone string) (*cronexpr.Expression, *time.Location, err
 	return expr, loc, nil
 }
 
-// shortestGap is the shortest time between two fire times in the year
-// after from, at most scanFires of them; it stops at a gap shorter than
-// limit. It is 0 when there are fewer than two fire times.
 func shortestGap(expr *cronexpr.Expression, loc *time.Location, from time.Time, limit time.Duration) time.Duration {
 	const scanFires = 10000
 	t := nextAfter(expr, loc, from)
@@ -291,8 +258,6 @@ func shortestGap(expr *cronexpr.Expression, loc *time.Location, from time.Time, 
 	return shortest
 }
 
-// cleanSchedule puts a schedule's values in their stored form, or says
-// what is wrong. It gives the next fire time after now.
 func (d *Dispatcher) cleanSchedule(s *dispatcherapi.Schedule, now time.Time) (*time.Time, string) {
 	s.Name = strings.TrimSpace(s.Name)
 	if s.Name == "" || utf8.RuneCountInString(s.Name) > maxScheduleName ||
@@ -393,7 +358,6 @@ func (d *Dispatcher) getSchedule(w http.ResponseWriter, r *http.Request, p perso
 	}
 }
 
-// problem is an error of a change that the person must correct.
 type problem string
 
 func (p problem) Error() string { return string(p) }
@@ -416,7 +380,6 @@ func (d *Dispatcher) updateSchedule(w http.ResponseWriter, r *http.Request, p pe
 		if why != "" {
 			return problem(why)
 		}
-		// A new cron expression or time zone starts its fire times from now.
 		if !sc.Paused && (sc.Cron != before.Cron || sc.TimeZone != before.TimeZone) {
 			sc.NextAt = next
 		}
@@ -424,8 +387,6 @@ func (d *Dispatcher) updateSchedule(w http.ResponseWriter, r *http.Request, p pe
 	})
 }
 
-// pauseSchedule stops the schedule's fire times at once. A pause of a
-// paused schedule changes nothing.
 func (d *Dispatcher) pauseSchedule(w http.ResponseWriter, r *http.Request, p person) {
 	now := d.now().UTC().Truncate(time.Microsecond)
 	d.changeSchedule(w, r, p, eventSchedulePaused, now, func(sc *storedSchedule) error {
@@ -437,8 +398,6 @@ func (d *Dispatcher) pauseSchedule(w http.ResponseWriter, r *http.Request, p per
 	})
 }
 
-// continueSchedule starts a paused schedule's fire times again, from now:
-// the fire times of the pause give no Run.
 func (d *Dispatcher) continueSchedule(w http.ResponseWriter, r *http.Request, p person) {
 	now := d.now().UTC().Truncate(time.Microsecond)
 	d.changeSchedule(w, r, p, eventScheduleContinued, now, func(sc *storedSchedule) error {
@@ -471,8 +430,6 @@ func (d *Dispatcher) deleteSchedule(w http.ResponseWriter, r *http.Request, p pe
 	writeJSON(w, http.StatusOK, sc.Schedule)
 }
 
-// changeSchedule applies change to the schedule of the request's {id}
-// and answers the request with the schedule.
 func (d *Dispatcher) changeSchedule(w http.ResponseWriter, r *http.Request, p person, kind string, now time.Time,
 	change func(sc *storedSchedule) error) {
 	id := r.PathValue("id")
@@ -490,8 +447,6 @@ func (d *Dispatcher) changeSchedule(w http.ResponseWriter, r *http.Request, p pe
 	}
 }
 
-// findSchedule reads the schedule of the request's {id}. It answers the
-// request itself when there is none.
 func (d *Dispatcher) findSchedule(w http.ResponseWriter, r *http.Request, p person) (storedSchedule, bool) {
 	sc, err := d.store.schedule(p.organization.id, r.PathValue("id"))
 	if errors.Is(err, errNotFound) {

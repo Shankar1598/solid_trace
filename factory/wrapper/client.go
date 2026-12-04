@@ -21,32 +21,25 @@ import (
 type client struct {
 	url, execution, identityFile string
 	http                         *http.Client
-	// prHTTP is for the pr call, which waits on the forge.
-	prHTTP *http.Client
+	prHTTP                       *http.Client
 }
 
-// answer is one answer of the Dispatcher.
 type answer struct {
 	status  int
 	message string
 	body    []byte
 }
 
-// maxAnswer is the largest answer that a call reads. The two memory calls,
-// the download (memory) and the save (saveMemory), read at most
-// maxMemoryAnswer.
 const maxAnswer = 8 << 20
 
 func (c *client) call(ctx context.Context, verb string, body any) (answer, error) {
 	return c.send(ctx, c.http, verb, body, maxAnswer)
 }
 
-// callPR is the pr call, with the longer limit of prHTTP.
 func (c *client) callPR(ctx context.Context, text dispatcherapi.PRText) (answer, error) {
 	return c.send(ctx, c.prHTTP, "pr", text, maxAnswer)
 }
 
-// send sends one call, and reads at most limit bytes of its answer.
 func (c *client) send(ctx context.Context, h *http.Client, verb string, body any, limit int64) (answer, error) {
 	identity, err := os.ReadFile(c.identityFile)
 	if err != nil {
@@ -89,10 +82,6 @@ func (a answer) err(verb string) error {
 	return fmt.Errorf("the Dispatcher answered the %s call with %d: %s", verb, a.status, a.message)
 }
 
-// task is the task and secrets call. place names the machine, and the
-// command that attaches a person to a take-over there. It sends the call
-// tries times at most: again when the Dispatcher cannot be reached or
-// answers 5xx. A second task call of a started Execution changes nothing.
 func (c *client) task(ctx context.Context, place dispatcherapi.TaskRequest, tries int) (dispatcherapi.Task, error) {
 	var task dispatcherapi.Task
 	a, err := c.callAgain(ctx, "task", place, tries)
@@ -102,18 +91,11 @@ func (c *client) task(ctx context.Context, place dispatcherapi.TaskRequest, trie
 	return task, err
 }
 
-// endTries is how many times the wrapper sends its end call when the
-// Dispatcher cannot be reached or fails. A take-over's task call goes as
-// many times: it keeps the work of the Execution before it.
 const endTries = 5
 
-// end is the end call. It tries again when the Dispatcher cannot be
-// reached or answers 5xx. It gives the take-over Execution that follows
-// on this machine ("" is none).
 func (c *client) end(ctx context.Context, end dispatcherapi.ExecutionEnd) (string, error) {
 	a, err := c.callAgain(ctx, "end", end, endTries)
 	if a.status == http.StatusBadRequest && end.SaveFailed {
-		// A Dispatcher from before SaveFailed refuses a body with it.
 		end.SaveFailed = false
 		a, err = c.callAgain(ctx, "end", end, endTries)
 	}
@@ -129,15 +111,10 @@ func (c *client) end(ctx context.Context, end dispatcherapi.ExecutionEnd) (strin
 	return next.TakeOver, nil
 }
 
-// callAgain sends a call tries times at most, with a longer wait before
-// each try: again when the Dispatcher cannot be reached or answers 5xx.
-// It gives the first 2xx answer, or the error.
 func (c *client) callAgain(ctx context.Context, verb string, body any, tries int) (answer, error) {
 	return c.callAgainWithin(ctx, verb, body, tries, maxAnswer)
 }
 
-// callAgainWithin is callAgain, and reads at most limit bytes of each
-// answer.
 func (c *client) callAgainWithin(ctx context.Context, verb string, body any, tries int, limit int64) (answer, error) {
 	var last error
 	for try := 0; try < tries; try++ {

@@ -15,8 +15,6 @@ import (
 
 var queuedLine = regexp.MustCompile(`(?m)^Run (\S+) is queued\.$`)
 
-// newEnv is a factory test environment with the Projects checkout and
-// search, each with Factory settings.
 func newEnv(t *testing.T) *factorytest.Env {
 	t.Helper()
 	env := factorytest.New(t)
@@ -25,7 +23,6 @@ func newEnv(t *testing.T) *factorytest.Env {
 	return env
 }
 
-// start runs 'solidtrace start' and returns the Run id that it printed.
 func start(t *testing.T, p *factorytest.Person, args ...string) (string, factorytest.Result) {
 	t.Helper()
 	result := p.CLI(append([]string{"start"}, args...)...)
@@ -90,11 +87,9 @@ func TestTheConsoleLinkFollowsTheOrganizationsCurrentSlug(t *testing.T) {
 	ana := env.Member("Ana")
 	id, _ := start(t, ana, "--dispatcher", env.URL(), "--project", "checkout", "Fix the flaky cart test")
 
-	// An Admin changes the Organization's slug in Console.
 	renamed := ana.Answer
 	renamed.Organizations = []recorder.Organization{{ID: 7, Slug: "example-co", Name: "Example", Role: "member"}}
 	env.SolidTrace.Token(ana.Token, renamed)
-	// The Dispatcher keeps the answer of a token check for 60 seconds.
 	env.Clock.Advance(time.Minute)
 
 	link := env.SolidTrace.URL() + "/example-co/runs/" + id
@@ -308,8 +303,6 @@ func TestStartRefusesAPromptOver64KiBForEachForm(t *testing.T) {
 	}
 }
 
-// An interactive start queues the new Run for the person's take-over: the
-// take-over event names the person and says that the Run started so.
 func TestAnInteractiveStartQueuesTheRunForTheTakeOverOfThePerson(t *testing.T) {
 	env := newEnv(t)
 	ana := env.Member("Ana")

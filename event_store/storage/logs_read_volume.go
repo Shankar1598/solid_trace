@@ -10,44 +10,28 @@ import (
 	"github.com/solidtrace/event_store/pkg/chsql"
 )
 
-// LogVolume is what the counts say of a Project's Logs of a range, read
-// from Source counts and the counts by minute, never from the Logs: each
-// day's Logs and bytes by Service and file, and the share of the day's Logs
-// that the range holds.
 type LogVolume struct {
 	From, To time.Time
-	// Days are the days of the range with Source counts, oldest first.
-	Days []DayVolume
+	Days     []DayVolume
 }
 
-// DayVolume is one UTC day of a LogVolume.
 type DayVolume struct {
-	Day time.Time
-	// Sources are the whole day's Source counts, by Service and file.
+	Day     time.Time
 	Sources []SourceVolume
-	// Logs is the whole day's Logs by the counts by minute, and Share the
-	// part of them in the range: 1 for a day the range covers, else by the
-	// counts by minute, or by time for a day they hold none of.
-	Logs  int64
-	Share float64
+	Logs    int64
+	Share   float64
 }
 
-// SourceVolume is the Logs and kept bytes of one Service and file.
 type SourceVolume struct {
 	Service, File string
 	Logs, Bytes   int64
 }
 
-// MinuteLogs is how many of a Project's Logs one minute holds, by the
-// counts by minute.
 type MinuteLogs struct {
 	Minute time.Time
 	Logs   int64
 }
 
-// LogVolume reads what the counts say of a Project's Logs of [from, to). A
-// minute partly in the range counts whole. Its reads aren't tagged as Log
-// reads: they size a read rather than make one.
 func (s *ClickHouseLogs) LogVolume(ctx context.Context, projectID uint32, from, to time.Time) (LogVolume, error) {
 	from, to = storableRange(from, to)
 	volume := LogVolume{From: from, To: to}
@@ -119,9 +103,6 @@ func (s *ClickHouseLogs) LogVolume(ctx context.Context, projectID uint32, from, 
 	return volume, nil
 }
 
-// LogsByMinute reads a Project's Logs of each minute of [from, to) that
-// holds any, by the counts by minute, oldest first. A minute partly in the
-// range counts whole. Like LogVolume, its read isn't tagged.
 func (s *ClickHouseLogs) LogsByMinute(ctx context.Context, projectID uint32, from, to time.Time) ([]MinuteLogs, error) {
 	from, to = storableRange(from, to)
 	query := fmt.Sprintf(`SELECT minute, toInt64(sum(logs)) FROM log_minute_counts
@@ -143,8 +124,6 @@ func (s *ClickHouseLogs) LogsByMinute(ctx context.Context, projectID uint32, fro
 	return minutes, nil
 }
 
-// scanVolume runs a read of the counts, scanning each row, and records it
-// as the run's statement.
 func (s *ClickHouseLogs) scanVolume(ctx context.Context, query string, scan func(rows interface{ Scan(...any) error }) error) (err error) {
 	began := time.Now()
 	defer func() { recordStatement(ctx, query, began, err) }()
@@ -161,8 +140,6 @@ func (s *ClickHouseLogs) scanVolume(ctx context.Context, query string, scan func
 	return rows.Err()
 }
 
-// untagged is ctx with no ClickHouse settings, so that its statements carry
-// no read's log_comment, and the Overview doesn't count them as Log reads.
 func untagged(ctx context.Context) context.Context {
 	return clickhouse.Context(ctx, clickhouse.WithSettings(nil))
 }

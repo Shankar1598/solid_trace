@@ -19,32 +19,22 @@ import (
 	"github.com/google/uuid"
 )
 
-// MaxEvidenceFileBytes is the largest Evidence file: 32 MiB, which fits in
-// the ingest app's body limit. A type can have a lower limit (MaxBytes).
 const MaxEvidenceFileBytes = 32 << 20
 
-// EvidenceFile is a row of Console's evidence_files table, which EventStore
-// writes (ADR 0001; console/db/migrate/20261125120000_create_evidence_files.rb
-// owns its schema).
 type EvidenceFile struct {
-	ID             uuid.UUID
-	OrganizationID int64
-	AgentSessionID uuid.UUID
-	SHA256         string
-	Caption        string
-	ContentType    string
-	ByteSize       int64
-	// StorageKey is the key of the bytes in the bucket, or their path under
-	// the evidence folder: evidence/org=<id>/<id>.<ext>.
-	StorageKey string
-	// UploadedByUserID is 0 after Console deletes the user.
+	ID               uuid.UUID
+	OrganizationID   int64
+	AgentSessionID   uuid.UUID
+	SHA256           string
+	Caption          string
+	ContentType      string
+	ByteSize         int64
+	StorageKey       string
 	UploadedByUserID int64
 	CreatedAt        time.Time
 	DeletedAt        *time.Time
 }
 
-// EvidenceUpload is one upload of an Evidence file: its bytes, with the
-// type that their first bytes have (EvidenceContentType).
 type EvidenceUpload struct {
 	OrganizationID int64
 	AgentSessionID uuid.UUID
@@ -61,10 +51,7 @@ type evidenceType struct {
 	matches                      func(data []byte) bool
 }
 
-// The first type that matches is the type of the bytes, so Markdown, which
-// has no magic bytes, is last. Console serves the bytes from its own domain
-// with the stored type, so no type is one that a browser runs, as SVG or
-// HTML: an HTML body is kept as Markdown text.
+// A browser runs SVG and HTML served from Console's domain.
 var evidenceTypes = []evidenceType{
 	{contentType: "image/png", extension: "png", name: "PNG", maxBytes: MaxEvidenceFileBytes, matches: prefix("\x89PNG\r\n\x1a\n")},
 	{contentType: "image/jpeg", extension: "jpg", name: "JPEG", maxBytes: MaxEvidenceFileBytes, matches: prefix("\xff\xd8\xff")},
@@ -115,7 +102,6 @@ func isWebM(b []byte) bool {
 		bytes.Contains(head[docType:min(len(head), docType+12)], []byte("webm"))
 }
 
-// isText takes UTF-8 with no NUL byte. A binary file almost never is.
 func isText(b []byte) bool {
 	return len(b) > 0 && bytes.IndexByte(b, 0) < 0 && utf8.Valid(b)
 }
@@ -124,10 +110,8 @@ type EvidenceType struct{ t *evidenceType }
 
 func (t EvidenceType) String() string { return t.t.contentType }
 
-// Name is the short name of the type, as "PNG" or "Markdown".
 func (t EvidenceType) Name() string { return t.t.name }
 
-// MaxBytes is the largest file of the type.
 func (t EvidenceType) MaxBytes() int { return t.t.maxBytes }
 
 func EvidenceContentType(data []byte) (EvidenceType, bool) {
@@ -153,10 +137,6 @@ type EvidenceFiles struct {
 	dir    string
 }
 
-// NewEvidenceFiles keeps the rows through sqlite's write pool, and the
-// bytes in bucket, or under dir when bucket is nil. The temporary files of
-// uploads go in dir/tmp, which it empties: a file there is from an upload
-// that stopped.
 func NewEvidenceFiles(sqlite *SQLiteWriter, bucket ObjectStore, dir string) (*EvidenceFiles, error) {
 	tmp := filepath.Join(dir, "tmp")
 	if err := os.RemoveAll(tmp); err != nil {
@@ -168,12 +148,6 @@ func NewEvidenceFiles(sqlite *SQLiteWriter, bucket ObjectStore, dir string) (*Ev
 	return &EvidenceFiles{db: sqlite.db, bucket: bucket, dir: dir}, nil
 }
 
-// Add stores an uploaded Evidence file, and reports whether it is new. The
-// same bytes again to the same Agent session give the row of the first
-// upload, and store nothing, while that row is within its Organization's
-// Evidence Retention. A row past it is deleted first, as the next run of
-// Evidence Retention would delete it, and the upload gets a new row.
-// The bytes are stored before the row, so a row always has its bytes.
 func (e *EvidenceFiles) Add(ctx context.Context, upload EvidenceUpload) (EvidenceFile, bool, error) {
 	sum := sha256.Sum256(upload.Bytes)
 	hash := hex.EncodeToString(sum[:])
@@ -305,8 +279,6 @@ func (e *EvidenceFiles) EvidenceFile(ctx context.Context, id uuid.UUID) (Evidenc
 	return scanEvidenceFile(e.db.QueryRowContext(ctx, "SELECT "+evidenceColumns+" FROM evidence_files WHERE id = ?", id.String()))
 }
 
-// OpenEvidenceFile reads length bytes of file's bytes from offset. The
-// caller closes the reader.
 func (e *EvidenceFiles) OpenEvidenceFile(ctx context.Context, file EvidenceFile, offset, length int64) (io.ReadCloser, error) {
 	if e.bucket != nil {
 		return e.bucket.Get(ctx, file.StorageKey, offset, length)

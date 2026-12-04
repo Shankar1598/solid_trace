@@ -1,8 +1,5 @@
 # frozen_string_literal: true
 
-# Sections (GLOSSARY): titled groups of a Dashboard's Charts, in an order. A
-# Chart with no section_id is in no Section. When a Section is deleted, its
-# Charts stay on the Dashboard with no Section.
 class CreateDashboardSections < ActiveRecord::Migration[8.1]
   def change
     create_table :dashboard_sections do |t|

@@ -24,8 +24,6 @@ var (
 	tomlScalar    = regexp.MustCompile(`^(true|false|[+-]?[0-9][0-9_]*(\.[0-9_]+)?([eE][+-]?[0-9]+)?)`)
 )
 
-// skillProblems are the problems of the skill files in each root that is
-// there: each root holds one folder for each skill.
 func skillProblems(roots ...string) ([]string, error) {
 	var problems []string
 	for _, root := range roots {
@@ -58,8 +56,6 @@ func skillProblems(roots ...string) ([]string, error) {
 	return problems, nil
 }
 
-// skillHeadings are the step headings (## <n>. <Heading>) of the SKILL.md
-// of each skill in root, by the skill's folder name.
 func skillHeadings(root string) (map[string][]string, error) {
 	entries, err := os.ReadDir(root)
 	if err != nil {
@@ -127,8 +123,6 @@ func fileProblems(path, skill, text string, headings map[string][]string) []stri
 				add(n, "%s/SKILL.md has no step heading that starts %q", named, cutText(after, 40))
 			}
 		}
-		// A quoted text in a line that names another skill's SKILL.md is
-		// the name of one of that skill's steps.
 		var named []string
 		for _, m := range skillFileSpan.FindAllStringSubmatch(l, -1) {
 			named = append(named, m[1])
@@ -196,15 +190,11 @@ func frontmatterProblems(lines []string, skill string) []string {
 	return problems
 }
 
-// codeBlock is a fenced block of a language that the test parses: its
-// body is lines[start:end], and end is -1 when the block does not close.
 type codeBlock struct {
 	lang       string
 	start, end int
 }
 
-// codeBlocks finds the blocks by their fence lines only, so that a block
-// inside a ```` fence (an example of a reply) is found too.
 func codeBlocks(lines []string) []codeBlock {
 	var blocks []codeBlock
 	for i := 0; i < len(lines); i++ {
@@ -227,9 +217,6 @@ func codeBlocks(lines []string) []codeBlock {
 	return blocks
 }
 
-// tomlLine is true for a line that TOML can read in a small file: a blank
-// line, a comment, a [table], or key = value with a string, a number, a
-// boolean or an array of them on one line.
 func tomlLine(l string) bool {
 	l = strings.TrimSpace(l)
 	if l == "" || strings.HasPrefix(l, "#") || tomlTable.MatchString(l) {
@@ -244,7 +231,6 @@ func tomlLine(l string) bool {
 	return ok && (rest == "" || strings.HasPrefix(rest, "#"))
 }
 
-// tomlValue reads one value at the start of s, and gives the text after it.
 func tomlValue(s string) (string, bool) {
 	s = strings.TrimLeft(s, " \t")
 	switch {
