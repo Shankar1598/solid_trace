@@ -63,9 +63,10 @@ func TestADevEnvironmentStartsInATakeOverOnItsEnvironmentKind(t *testing.T) {
 	got.JSON(t, &run)
 	if run.Kind != dispatcherapi.RunEnvironment || run.MachineKind != "dev-us-east1" || run.Prompt != "" ||
 		run.State != dispatcherapi.StateQueued || run.Reason != "queued to start in a terminal for ana@example.com" ||
-		run.Title != "Dev environment on dev-us-east1 from feature/cart" {
+		run.Title != "Dev environment on dev-us-east1 from feature/cart" || run.BaseBranch != "feature/cart" {
 		t.Errorf("the Run is %+v", run)
 	}
+	first := run.ID
 
 	// With no branch, a dev environment starts from the Project's default
 	// branch.
@@ -73,10 +74,18 @@ func TestADevEnvironmentStartsInATakeOverOnItsEnvironmentKind(t *testing.T) {
 		"repository": "bitbucket.org/example/shop", "base_branch": "develop"}); a.Status != http.StatusOK {
 		t.Fatalf("save the default branch: %d %s", a.Status, a.Body)
 	}
+	env.Clock.Advance(time.Minute)
 	a = startEnvironment(ana, "dev-us-east1")
 	a.JSON(t, &run)
 	if a.Status != http.StatusCreated || run.Title != "Dev environment on dev-us-east1 from develop" {
 		t.Errorf("the start with no branch: %d %s, want the title from develop", a.Status, a.Body)
+	}
+	// solidtrace env list shows the branch that each dev environment
+	// started from, newest first.
+	list := ana.CLI("env", "list", "--dispatcher", env.URL())
+	if want := "environments[2]{id,kind,branch,state,attach}:\n  " + run.ID + ",dev-us-east1,develop,queued,\"\"\n  " +
+		first + ",dev-us-east1,feature/cart,queued,\"\"\n"; list.Code != 0 || !strings.Contains(list.Stdout, want) {
+		t.Errorf("solidtrace env list: exit %d\n%s%s\nwant %s", list.Code, list.Stdout, list.Stderr, want)
 	}
 
 	// A task Run has the kind task and no machine kind.
