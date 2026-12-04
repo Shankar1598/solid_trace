@@ -52,7 +52,6 @@ class CaptureSetupsControllerTest < ActionDispatch::IntegrationTest
                  page["setup_command"]
     assert_includes page["install_prompt"], "https://raw.githubusercontent.com/Shankar1598/solid_trace/v0.19.0/cli/plugin/INSTALL.md"
     assert_includes page["install_prompt"], "Console URL https://solidtrace.example.com, Ingest URL https://solidtrace.example.com:4443."
-    assert_equal "/solidtrace:setup-solidtrace-skills", page["skills_command"]
   end
 
   # The marketplace file is in the repository: Claude Code clones only

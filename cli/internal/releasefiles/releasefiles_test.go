@@ -221,13 +221,84 @@ func TestEachHookOfThePluginStartsCaptureInTheBackground(t *testing.T) {
 			t.Fatalf("%s: want one hook for each source: %+v", event, groups)
 		}
 		h := groups[0].Hooks[0]
-		if h.Type != "command" || h.Command != "solidtrace capture --detach" || h.Timeout <= 0 || h.Timeout > 10 {
+		if h.Type != "command" || h.Command != hookCommand || h.Timeout <= 0 || h.Timeout > 10 {
 			t.Errorf("%s: %+v", event, h)
 		}
 	}
 	slices.Sort(events)
 	if !slices.Equal(events, []string{"PostToolUse", "SessionEnd", "SessionStart", "Stop", "SubagentStop"}) {
 		t.Fatalf("events: %v", events)
+	}
+}
+
+// hookCommand is the command of each hook: the plugin's bin/solidtrace,
+// which finds the CLI also when its folder is not on PATH.
+const hookCommand = `"${CLAUDE_PLUGIN_ROOT}/bin/solidtrace" capture --detach`
+
+// runHook runs hookCommand as Claude Code does (sh -c, with
+// CLAUDE_PLUGIN_ROOT), with HOME home and PATH path, and a hook input on
+// stdin.
+func runHook(t *testing.T, home, path string) (string, error) {
+	t.Helper()
+	root, err := filepath.Abs(pluginDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("/bin/sh", "-c", hookCommand)
+	cmd.Env = []string{"HOME=" + home, "PATH=" + path, "CLAUDE_PLUGIN_ROOT=" + root}
+	cmd.Stdin = strings.NewReader(`{"hook_event_name":"Stop"}`)
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
+// fakeCLI writes a solidtrace in dir that writes its arguments and its
+// stdin to the file log.
+func fakeCLI(t *testing.T, dir, log string) {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	script := "#!/bin/sh\n{ echo \"$*\"; cat; } >" + log + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "solidtrace"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestTheHookFindsTheCLIWhenItsFolderIsNotOnPATH(t *testing.T) {
+	bin, err := filepath.Abs(filepath.Join(pluginDir, "bin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ name, cliDir string }{
+		{"in ~/.local/bin", ".local/bin"},
+		{"on PATH after the plugin's bin", "other"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			home := t.TempDir()
+			log := filepath.Join(home, "log")
+			fakeCLI(t, filepath.Join(home, c.cliDir), log)
+			// The plugin's bin is on PATH before the person's folders, as
+			// in the Bash tool of Claude Code.
+			out, err := runHook(t, home, bin+":/usr/bin:/bin:"+filepath.Join(home, "other"))
+			if err != nil {
+				t.Fatalf("hook: %v\n%s", err, out)
+			}
+			got, _ := os.ReadFile(log)
+			if want := "capture --detach\n{\"hook_event_name\":\"Stop\"}"; string(got) != want {
+				t.Errorf("the CLI got %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+func TestTheHookWithNoCLINamesTheSetupCommand(t *testing.T) {
+	out, err := runHook(t, t.TempDir(), "/usr/bin:/bin")
+	if err == nil {
+		t.Fatalf("the hook passed with no CLI:\n%s", out)
+	}
+	want := "solidtrace: the solidtrace CLI is not installed. Run the setup command from Console"
+	if !strings.HasPrefix(out, want) || strings.Count(out, "\n") != 1 {
+		t.Errorf("output %q, want one line that starts with %q", out, want)
 	}
 }
 

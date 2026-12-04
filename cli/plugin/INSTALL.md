@@ -24,7 +24,7 @@ The prompt that sent you here gives three values. Use them where this guide show
 
 ## 1. Run the setup script
 
-The script installs or upgrades the CLI and the plugin. It asks no questions. Do not give it the two URLs: the sign-in waits for the person, so step 3 does it.
+The script installs or upgrades the CLI and the plugin, and installs the pstack plugin when it is not there. When it runs in Claude Code, it asks no questions. Do not give it the two URLs: the sign-in waits for the person, so step 3 does it.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Shankar1598/solid_trace/<version>/cli/setup-claude-code.sh | SOLIDTRACE_VERSION=<version> sh
@@ -32,7 +32,7 @@ curl -fsSL https://raw.githubusercontent.com/Shankar1598/solid_trace/<version>/c
 
 If the prompt or the person asks for auto-update, put `SOLIDTRACE_AUTO_UPDATE=1` next to `SOLIDTRACE_VERSION=<version>`. Then the machine keeps the CLI and the plugin at the release of the instance. If you install the CLI in step 2, run `solidtrace auto-update on` after it.
 
-If the script ends with `Done`, go to step 3. If it gives a "Still to do" list, tell the person each item in it, but not the sign-in: step 3 does the sign-in.
+If the script ends with `Done`, go to step 3. Tell the person each line under `Done` that is not done, but not the sign-in: step 3 does the sign-in. When a line names `solidtrace bitbucket login`, tell the person to run it in a terminal if they open pull requests on bitbucket.org. A `!` command in Claude Code has no terminal, so the command refuses it. Never ask for the Bitbucket token in the conversation or in a file.
 
 If the script stops with an error (a line that starts with `setup:` or `solidtrace install:`), read the error and go to step 2.
 
@@ -62,7 +62,7 @@ Do only the part that failed, and the parts after it.
    ```
 
    If the two values are not the same, do not install the file. Stop, as the rules tell.
-4. Install the file as `solidtrace` in `~/.local/bin`, or in another folder that is on `PATH` and that the person can write:
+4. Install the file as `solidtrace` in `~/.local/bin`. The plugin finds it there, also when that folder is not on `PATH`:
 
    ```bash
    mkdir -p ~/.local/bin
@@ -70,9 +70,9 @@ Do only the part that failed, and the parts after it.
    ~/.local/bin/solidtrace version
    ```
 
-5. The plugin's hooks run `solidtrace` by its name, so they find it only on `PATH`. Step 4 checks this.
-
 ### The plugin
+
+The commands below run `claude`. When `claude` is not on `PATH` (for example, Claude Code runs as the VS Code extension), use the first that exists of `~/.local/bin/claude` and `~/.claude/local/claude`. Else use the newest `anthropic.claude-code-<version>-<platform>/resources/native-binary/claude` (the highest `<version>`) in the `extensions` folder of `~/.vscode`, `~/.vscode-insiders`, `~/.vscode-server`, `~/.cursor`, `~/.cursor-server`, `~/.windsurf` or `~/.windsurf-server`. Write its full path in place of `claude`. The setup script does the same.
 
 1. Read the marketplaces:
 
@@ -104,44 +104,52 @@ Do only the part that failed, and the parts after it.
    claude plugin list
    ```
 
+### pstack
+
+The review skills use the pstack plugin. When `claude plugin list` has no `pstack@cursor-plugins`, install it for this user. Add the marketplace only when `claude plugin marketplace list` has no `cursor-plugins`:
+
+```bash
+claude plugin marketplace add cursor/plugins
+claude plugin install pstack@cursor-plugins --scope user
+```
+
+When this fails, tell the person, and go on: capture does not need pstack.
+
 ## 3. Sign in
 
-Run `solidtrace capture status`. If `solidtrace` is not on `PATH` yet, use its full path, such as `~/.local/bin/solidtrace`, in this step's commands, also in the line that you give the person. If it shows `✓ Sign-in`, go to step 4.
+Steps 3 and 4 use the full path of the CLI, `~/.local/bin/solidtrace`, also in the line that you give the person: this session can have no `solidtrace` on `PATH`. Run `~/.local/bin/solidtrace capture status`. If it shows `✓ Sign-in`, go to step 4.
 
 `solidtrace login` waits until the person approves the sign-in in Console, so do not run it yourself. Ask the person to type this line in Claude Code. The `!` runs it in this session, and the person sees its output:
 
 ```
-! solidtrace login --ingest-url <ingest-url> <console-url>
+! ~/.local/bin/solidtrace login --ingest-url <ingest-url> <console-url>
 ```
 
 On a machine with no browser (for example, a dev VM over SSH), add `--device`. The command then shows a code, and the person types it on Console's device page on another device:
 
 ```
-! solidtrace login --device --ingest-url <ingest-url> <console-url>
+! ~/.local/bin/solidtrace login --device --ingest-url <ingest-url> <console-url>
 ```
 
-If `solidtrace` is not on `PATH` yet, give the person the command with the full path. The approval page tells the person which repositories upload, and that each member of the Organization can read them. The person decides. Do not approve for them.
+The approval page tells the person which repositories upload, and that each member of the Organization can read them. The person decides. Do not approve for them.
 
 ## 4. Check
 
-The plugin's hooks run `solidtrace` by its name, with the `PATH` that Claude Code gets from the person's shell. A check with the full path can show ✓ when the hooks cannot find the CLI, and then no Agent session uploads. So run the check with the name only, in a new login shell:
+The plugin's hooks run the CLI in `~/.local/bin`, also when that folder is not on `PATH`. Run the check:
 
 ```bash
-"$SHELL" -lc 'command -v solidtrace && solidtrace capture status'
+~/.local/bin/solidtrace capture status
 ```
 
-If `command -v` finds no `solidtrace`, the setup is not done. Tell the person that the install folder (such as `~/.local/bin`) must be on `PATH`, and that you can add it in their shell's start file (such as `~/.zshrc` or `~/.bashrc`). Change the file only when the person agrees. Then run the check again.
-
-`solidtrace capture status` marks each part with ✓ or ✗: the sign-in, the Claude Code plugin, the captured repositories list and the uploads. For each ✗, do what its text says, then run the check again. Some fixes are for an Admin, such as an empty captured repositories list. Tell the person about them.
+`solidtrace capture status` marks each part with ✓ or ✗: the sign-in, the Claude Code plugin, the captured repositories list and the uploads. The uploads show … until the plugin's hooks run for the first time, after the person runs `/reload-plugins` or starts a new session. That is not a fault. For each ✗, do what its text says, then run the check again. Some fixes are for an Admin, such as an empty captured repositories list. Tell the person about them.
 
 A failed upload goes to `capture.log` in the solidtrace config directory: `~/.config/solidtrace` on Linux and `~/Library/Application Support/solidtrace` on macOS.
 
 ## 5. Finish
 
-The setup is done only when the check of step 4, with the name `solidtrace` only, shows ✓ for the sign-in and ✓ for the plugin. If it does not, tell the person which part is not done, and do not tell them that the setup is done.
+The setup is done only when the check of step 4 shows ✓ for the sign-in and ✓ for the plugin. If it does not, tell the person which part is not done, and do not tell them that the setup is done.
 
 When the setup is done, tell the person:
 
-1. Restart Claude Code. A running session does not load a new plugin.
-2. Optional: to add the review skills (pstack, `/wait-what` and `deslop`), run `/solidtrace:setup-solidtrace-skills` in Claude Code after the restart.
-3. To learn the skills, run `/solidtrace:tutorial`.
+1. Run `/reload-plugins` in Claude Code, or start a new session. A running session does not load a new plugin until then.
+2. To learn the skills, run `/solidtrace:tutorial`.

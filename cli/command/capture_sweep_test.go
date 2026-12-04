@@ -605,6 +605,27 @@ func TestCaptureStatusChecksEachSetupStep(t *testing.T) {
 	}
 }
 
+func TestCaptureStatusBeforeTheFirstHookSaysThatCaptureIsReady(t *testing.T) {
+	w := newWorld(t, acme)
+	w.signIn()
+	w.installPlugin("")
+	// An Agent session of before the install: no hook ran for it.
+	w.sessionWithID(otherID, t.TempDir()).begin("{\"n\":1}\n")
+
+	out := w.status()
+	for _, want := range []string{
+		"Ready: run /reload-plugins in Claude Code, or start a new session, to start capture.",
+		"… Uploads", "after /reload-plugins",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("capture status has no %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "✗") || strings.Contains(out, "problem") {
+		t.Errorf("capture status shows a fault before the first hook:\n%s", out)
+	}
+}
+
 func TestCaptureStatusCountsTheAgentSessionsAndListsEachOnlyWithAll(t *testing.T) {
 	w := newWorld(t, acme)
 	w.signIn()
