@@ -289,3 +289,22 @@ func TestTheDeleteOfAnEndedDevEnvironmentRunsAfterARestart(t *testing.T) {
 		}
 	}
 }
+
+// The VM wait warning is for each Execution that the Runner dispatched,
+// also a dev environment's (form interactive). A take-over of a running
+// Run runs in the workload of the Execution before it: it waits for no
+// VM.
+func TestTheVMWaitWarningIsForEachExecutionThatTheRunnerDispatched(t *testing.T) {
+	at := time.Date(2026, 11, 14, 9, 0, 0, 0, time.UTC)
+	s := testStore(t, t.TempDir()+"/d.sqlite3")
+	environmentRun(t, s, at, false)
+	if _, err := s.db.Exec(`INSERT INTO executions (id, run_id, state, dispatched_at, form, after_execution)
+		VALUES ('e2', 'r1', ?, ?, ?, 'e1')`, dispatcherapi.ExecutionDispatched, at.UnixMicro(),
+		dispatcherapi.FormInteractive); err != nil {
+		t.Fatal(err)
+	}
+	waits, err := s.longVMWaits(at)
+	if want := []vmWait{{run: "r1", execution: "e1"}}; err != nil || !reflect.DeepEqual(waits, want) {
+		t.Errorf("the Executions that wait for a VM are %+v (%v), want %+v", waits, err, want)
+	}
+}
