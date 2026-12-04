@@ -168,6 +168,78 @@ func utmpLogin(pid int, line string) []byte {
 	return r
 }
 
+// machineFile writes body to the file path of the fake machine root.
+func machineFile(t *testing.T, root, path, body string) string {
+	t.Helper()
+	path = filepath.Join(root, path)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// shellOnPTS8 makes pts/8 (tty_nr 136:8) the controlling terminal of the
+// shell of the terminal on the fake machine, and gives the file that the
+// shell's terminal shows.
+func shellOnPTS8(t *testing.T, env *factorytest.Env, terminal string) string {
+	t.Helper()
+	b, _ := os.ReadFile(filepath.Join(env.Runner.TakeOver.Dir(), terminal, "pid"))
+	pid := strings.TrimSpace(string(b))
+	root := env.Runner.MachineRoot()
+	machineFile(t, root, filepath.Join("proc", pid, "stat"), pid+" (bash) S 1 "+pid+" "+pid+" 34824 "+pid+" 0\n")
+	return machineFile(t, root, "dev/pts/8", "")
+}
+
+// logInOnPTS7 logs Ana in on pts/7 of the fake machine, with this test's
+// process as the session's process, and gives the file that pts/7 shows.
+func logInOnPTS7(t *testing.T, env *factorytest.Env) string {
+	t.Helper()
+	root := env.Runner.MachineRoot()
+	machineFile(t, root, filepath.Join("proc", strconv.Itoa(os.Getpid()), "cmdline"), "sshd\x00")
+	machineFile(t, root, "run/utmp", string(utmpLogin(os.Getpid(), "pts/7")))
+	return machineFile(t, root, "dev/pts/7", "")
+}
+
+// The lines of the wrapper's log when the scan of the machine changes.
+const (
+	noOneLine    = "wrapper: no one is on the machine; the idle time counts"
+	pts7Line     = "wrapper: on the machine: 0 hc connect, the login sessions [pts/7]"
+	scanFailLine = "wrapper: read who is on the machine; no idle time counts until it works"
+)
+
+// waitForScan waits until the wrapper's log of the Execution has line n
+// times. Each scan of the machine that saw a change logs a line, so a
+// test knows that the wrapper saw the machine at the clock's time.
+func waitForScan(t *testing.T, env *factorytest.Env, execution, line string, n int) {
+	t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		output := env.Runner.Fake.Output(execution)
+		if strings.Count(output, line) >= n {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the wrapper's log has %q fewer than %d times:\n%s", line, n, output)
+		}
+	}
+}
+
+// waitForWarning waits until the terminal file shows the warning.
+func waitForWarning(t *testing.T, env *factorytest.Env, execution, file, warning string) {
+	t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		b, _ := os.ReadFile(file)
+		if strings.Contains(string(b), warning) {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the terminal shows %q, want %q\n%s", b, warning, env.Runner.Fake.Output(execution))
+		}
+	}
+}
+
 // With no hc connect and no login session for its idle limit, a dev
 // environment ends: first a warning to its shell and to each login
 // session, then the end, with the WIP save. A login session keeps it.
@@ -176,49 +248,27 @@ func TestADevEnvironmentWithNoOneOnItsMachineEndsAtItsIdleLimitAfterAWarning(t *
 	id, terminal := startEnvironment(t, env, ana)
 	execution := getRun(t, ana, id).Executions[0].ID
 	root := env.Runner.MachineRoot()
-	mkfile := func(path, body string) {
-		t.Helper()
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	// The shell's controlling terminal is pts/8 (tty_nr 136:8), and Ana is
-	// logged in on pts/7 with this test's process.
-	b, _ := os.ReadFile(filepath.Join(env.Runner.TakeOver.Dir(), terminal, "pid"))
-	pid := strings.TrimSpace(string(b))
-	mkfile(filepath.Join(root, "proc", pid, "stat"), pid+" (bash) S 1 "+pid+" "+pid+" 34824 "+pid+" 0\n")
-	mkfile(filepath.Join(root, "dev", "pts", "8"), "")
-	mkfile(filepath.Join(root, "dev", "pts", "7"), "")
-	mkfile(filepath.Join(root, "proc", strconv.Itoa(os.Getpid()), "cmdline"), "sshd\x00")
-	mkfile(filepath.Join(root, "run", "utmp"), string(utmpLogin(os.Getpid(), "pts/7")))
+	// The first scan after the shell is ready saw no one: the next scan is
+	// after the clock moves.
+	waitForScan(t, env, execution, noOneLine, 1)
+	shell := shellOnPTS8(t, env, terminal)
+	login := logInOnPTS7(t, env)
 
 	// Logged in for longer than the idle limit: the dev environment stays.
 	env.Clock.Advance(20 * time.Minute)
-	time.Sleep(300 * time.Millisecond)
+	waitForScan(t, env, execution, pts7Line, 1)
 	if run := getRun(t, ana, id); run.State != dispatcherapi.StateTakenOver {
 		t.Fatalf("with a login session, the dev environment is %s (%s)", run.State, run.Reason)
 	}
-	// Ana logs out: after 5 minutes (10 minutes before the end), the
-	// warning goes to the shell.
+	// Ana logs out: after 6 minutes (less than 10 minutes before the end),
+	// the warning goes to the shell.
 	if err := os.Remove(filepath.Join(root, "run", "utmp")); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(300 * time.Millisecond)
 	env.Clock.Advance(6 * time.Minute)
-	const warning = "*** SolidTrace: This dev environment ends in 9m: no one was attached or logged in for 6m"
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		b, _ := os.ReadFile(filepath.Join(root, "dev", "pts", "8"))
-		if strings.Contains(string(b), warning) {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("the shell's terminal shows %q, want the warning\n%s", b, env.Runner.Fake.Output(execution))
-		}
-	}
-	if b, _ := os.ReadFile(filepath.Join(root, "dev", "pts", "7")); len(b) != 0 {
+	waitForWarning(t, env, execution, shell,
+		"*** SolidTrace: This dev environment ends in 9m: no one was attached or logged in for 6m")
+	if b, _ := os.ReadFile(login); len(b) != 0 {
 		t.Errorf("the ended login session got %q", b)
 	}
 	typeLine(t, env, terminal, "echo work > app.txt && echo done-2", "done-2")
@@ -231,4 +281,23 @@ func TestADevEnvironmentWithNoOneOnItsMachineEndsAtItsIdleLimitAfterAWarning(t *
 	if got, ok := env.Forge.File("example/shop", "refs/agent-wip/"+id, "app.txt"); !ok || got != "work\n" {
 		t.Errorf("the WIP ref has app.txt %q (%v), want the work", got, ok)
 	}
+}
+
+// The wrapper scans the machine each 15 seconds of its clock, not at
+// each check of the limits (each 20 ms in a test): a scan reads the
+// command line of each process.
+func TestTheWrapperScansTheMachineEach15Seconds(t *testing.T) {
+	env, ana := environmentEnv(t, "")
+	id, _ := startEnvironment(t, env, ana)
+	execution := getRun(t, ana, id).Executions[0].ID
+	waitForScan(t, env, execution, noOneLine, 1)
+	logInOnPTS7(t, env)
+	time.Sleep(300 * time.Millisecond)
+	env.Clock.Advance(14 * time.Second)
+	time.Sleep(300 * time.Millisecond)
+	if output := env.Runner.Fake.Output(execution); strings.Contains(output, pts7Line) {
+		t.Errorf("the wrapper scanned the machine before 15 seconds passed:\n%s", output)
+	}
+	env.Clock.Advance(time.Second)
+	waitForScan(t, env, execution, pts7Line, 1)
 }

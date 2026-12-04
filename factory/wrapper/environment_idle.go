@@ -25,6 +25,11 @@ import (
 // people on the machine get a warning.
 const environmentWarning = 10 * time.Minute
 
+// presenceEvery is how often, on the limits' clock, the wrapper scans a
+// dev environment's machine for the people on it: a scan reads the
+// command line of each process.
+const presenceEvery = 15 * time.Second
+
 // presence is what one scan of a dev environment's machine saw.
 type presence struct {
 	// connects is the count of hc connect processes: a person is attached.

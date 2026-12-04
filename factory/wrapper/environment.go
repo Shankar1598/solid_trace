@@ -225,29 +225,64 @@ func loginShell(name string) string {
 
 // watchEnvironment ends a dev environment at its limits, which count on
 // cfg.clock: the total limit from start (the task call), and the idle
-// limit from the last time that a person was on the machine, or the
-// shell was not ready (environmentClock). Before each end, it warns the
-// people on the machine. It replaces watchLimits.
+// limit from the last time that a person was on the machine, or that no
+// idle time counted (environmentClock). No idle time counts until the
+// tick after the shell is ready, and while the scan fails. The limits
+// count each limitEvery; the scan of the machine is each presenceEvery,
+// and between two scans the last scan holds. Each change of what the
+// scan saw goes to the log. Before each end, it warns the people on the
+// machine. It replaces watchLimits.
 func (e *execution) watchEnvironment(ctx context.Context, start time.Time) {
 	limits := environmentLimits{idle: e.task.Limits.Idle(), total: e.task.Limits.Total(), warning: environmentWarning}
 	clock := environmentClock{start: start, idleSince: start}
 	tick := time.NewTicker(e.cfg.limitEvery)
 	defer tick.Stop()
-	failing := false
+	var (
+		seen    presence
+		scanErr error
+		// scanned is the clock's time of the last scan (zero: none).
+		scanned time.Time
+		// ready is true when the shell was ready at the last tick.
+		ready bool
+		// said is the last line about the people on the machine in the
+		// log.
+		said string
+	)
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
 		}
-		seen, err := e.cfg.machine.people()
-		if err != nil && !failing {
-			fmt.Fprintln(e.log, "wrapper: read who is on the machine; no idle time counts until it works:", err)
+		now := e.cfg.clock()
+		wasReady := ready
+		ready = e.shellAddress() != ""
+		if ready && (scanned.IsZero() || now.Sub(scanned) >= presenceEvery || now.Before(scanned)) {
+			seen, scanErr = e.cfg.machine.people()
+			scanned = now
 		}
-		failing = err != nil
-		seen.idleSuspended = err != nil || e.shellAddress() == ""
+		var line string
+		switch {
+		case !ready:
+			line = "the shell is not ready; no idle time counts"
+		case scanErr != nil:
+			line = "read who is on the machine; no idle time counts until it works"
+		case seen.connects == 0 && len(seen.logins) == 0:
+			line = "no one is on the machine; the idle time counts"
+		default:
+			line = fmt.Sprintf("on the machine: %d hc connect, the login sessions %v", seen.connects, seen.logins)
+		}
+		if line != said {
+			said = line
+			if ready && scanErr != nil {
+				line += ": " + scanErr.Error()
+			}
+			fmt.Fprintln(e.log, "wrapper:", line)
+		}
+		p := seen
+		p.idleSuspended = !wasReady || !ready || scanErr != nil
 		var step environmentStep
-		clock, step = clock.next(seen, e.cfg.clock(), limits)
+		clock, step = clock.next(p, now, limits)
 		if step.warning != "" {
 			e.warnPeople(step.warning, seen.logins)
 		}
