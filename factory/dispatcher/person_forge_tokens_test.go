@@ -79,7 +79,8 @@ func TestADevEnvironmentOfAPersonWithNoForgeTokenIsRefused(t *testing.T) {
 
 	a := startEnvironment(ana, "dev-us-east1")
 	if a.Status != http.StatusConflict || !strings.Contains(string(a.Body), want) {
-		t.Errorf("the start with no token: %d %s, want 409 with %q", a.Status, a.Body, want)
+		// The CLI waits for a dev environment that it started: stop here.
+		t.Fatalf("the start with no token: %d %s, want 409 with %q", a.Status, a.Body, want)
 	}
 	got := ana.CLI("env", "start", "--dispatcher", env.URL(), "--project", "shop", "--region", "us-east1")
 	if got.Code == 0 || !strings.Contains(got.Stderr+got.Stdout, want) {
