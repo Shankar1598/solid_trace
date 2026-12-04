@@ -970,6 +970,79 @@ func TestContractBackgroundTask(t *testing.T) {
 	t.Logf("events: %v; exit %d", events, code)
 }
 
+// A background subagent that starts a background command of its own, and
+// ends after the turn of the agent ended. The wrapper reads the subagent
+// and its command from background_tasks_changed (task_type local_agent, and
+// a parent_task_id), and waits for the turn that Claude Code starts by
+// itself when the subagent ends: init, then a result whose origin is the
+// notification.
+func TestContractBackgroundSubagent(t *testing.T) {
+	p := contract(t)
+	c := p.run(opts{session: newUUID()})
+	c.save("background-subagent", "The agent starts a general-purpose subagent in the background and ends its turn. The subagent starts a 15-second command as a background task of its own and ends. The turn's result comes while the subagent runs. When the subagent ends, Claude Code starts a turn by itself with its notification. The subagent's command runs after the subagent ended; at its end, Claude Code gives its notification to the subagent.")
+	c.message(newUUID(), "Use the Agent tool exactly once, with run_in_background set to true, to start a general-purpose subagent with this prompt: "+
+		"\"Use Bash with run_in_background set to true to run exactly `sleep 15 && echo finished`. Do not wait for it and do not check it. Then reply with the word STARTED.\" "+
+		"Do not wait for the subagent: end your turn at once with the word WAITING. When a notification comes later, reply with the word NOTED only.")
+	c.until("the first result", is("result", ""), 120*time.Second)
+	isNotification := func(e map[string]any) bool {
+		origin, _ := e["origin"].(map[string]any)
+		return e["type"] == "result" && origin["kind"] == "task-notification"
+	}
+	c.until("the result of a notification turn", isNotification, 120*time.Second)
+	c.quiet(30 * time.Second)
+	code := c.end()
+
+	events := c.all()
+	resultAt := index(events, is("result", ""))
+	var agent, command string
+	for _, ev := range events {
+		if !is("system", "background_tasks_changed")(ev.Data) {
+			continue
+		}
+		tasks, _ := ev.Data["tasks"].([]any)
+		for _, x := range tasks {
+			x, _ := x.(map[string]any)
+			if x["task_type"] == "local_agent" && agent == "" {
+				agent, _ = x["task_id"].(string)
+			}
+			if parent, _ := x["parent_task_id"].(string); parent != "" && parent == agent && command == "" {
+				command, _ = x["task_id"].(string)
+			}
+		}
+	}
+	if agent == "" {
+		t.Fatalf("no background_tasks_changed with a task of task_type local_agent: the Agent call did not run in the background; events %v", events)
+	}
+	if !runningTasks(events[:resultAt], agent, 1) {
+		t.Errorf("no background_tasks_changed with the one running subagent %s before the first result; events %v", agent, events[:resultAt])
+	}
+	if command == "" {
+		t.Errorf("no background_tasks_changed with a task whose parent_task_id is the subagent %s; events %v", agent, events)
+	}
+	ended := index(events, func(e map[string]any) bool {
+		return is("system", "task_notification")(e) && e["task_id"] == agent
+	})
+	if ended < resultAt {
+		t.Fatalf("no task_notification of the subagent after the first result; events %v", events)
+	}
+	// The turn that Claude Code starts by itself: an init event, then a
+	// result with the notification as its origin.
+	initAt := index(events[ended:], is("system", "init"))
+	notified := index(events[ended:], isNotification)
+	if initAt < 0 || notified < initAt {
+		t.Errorf("no init, then a result whose origin is the notification, after the subagent ended; events %v", events[ended:])
+	}
+	commandEnded := index(events, func(e map[string]any) bool {
+		return is("system", "task_notification")(e) && e["task_id"] == command
+	})
+	if commandEnded < 0 {
+		t.Errorf("no task_notification of the subagent's command %s; events %v", command, events)
+	} else if !runningTasks(events[commandEnded:], "", 0) {
+		t.Errorf("no background_tasks_changed with no running task after the command ended; events %v", events[commandEnded:])
+	}
+	t.Logf("subagent %s, its command %s; events: %v; exit %d", agent, command, events, code)
+}
+
 // runningTasks is true when a background_tasks_changed event in the events
 // gives n running tasks, the task among them when n > 0.
 func runningTasks(events []harnesscontract.Event, task string, n int) bool {
