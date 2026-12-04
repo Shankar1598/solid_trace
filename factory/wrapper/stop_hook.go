@@ -28,8 +28,9 @@ import (
 //  2. No report, and agent work runs (background subagents, and the
 //     background tasks that they started): allow the stop. It is a wait,
 //     not a refusal and not a "no report" stop. When the agent work ends,
-//     Claude Code starts a turn by itself with its notification, and the
-//     wrapper does not end the Execution before that turn (wrapper.go).
+//     Claude Code starts a turn by itself with its notification. The
+//     wrapper waits notificationTurnWait for that turn, and ends the
+//     Execution with the reason "no report" when none starts (agentWait).
 //  3. Background tasks still run: refuse one time in a turn.
 //  4. No report: refuse. After maxNoReportRefusals such refusals the hook
 //     allows the stop, and the wrapper ends the Execution with the reason

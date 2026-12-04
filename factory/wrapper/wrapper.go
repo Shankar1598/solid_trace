@@ -66,11 +66,51 @@ const writeWait = time.Second
 const outputWait = 2 * time.Second
 
 // notificationTurnWait is how long the wrapper waits, after the agent work
-// of a turn with no report ended, for the turn that Claude Code starts by
-// itself with the notification. Claude Code starts it some 20 ms after
-// the background_tasks_changed event; the wait has a wide margin for a
-// busy machine.
+// ended, for the turn that Claude Code starts by itself with the
+// notification. Claude Code starts it some 20 ms after the
+// background_tasks_changed event; the wait has a wide margin for a busy
+// machine.
 const notificationTurnWait = 10 * time.Second
+
+// agentWait is the wait of a Run's agent for its agent work: its
+// background subagents and the background tasks that they started
+// (countAgentWork). While agent work runs, and until notificationTurnWait
+// after it ended with no turn since, a result with no report does not end
+// the Execution: Claude Code starts a turn by itself with the
+// notification of the agent work.
+type agentWait struct {
+	running int // the tasks of agent work that run
+	// turnBy is the end of the wait for the notification turn after the
+	// agent work ended (zero: no such wait).
+	turnBy time.Time
+}
+
+// tasks takes the count of agent work of a background_tasks_changed event.
+// A subagent that resumes for the end of its command gives a count of 0,
+// then 1 again: the wait for the notification turn starts at the 0, and
+// the work that runs again holds the end too.
+func (w *agentWait) tasks(running int, now time.Time) {
+	if running == 0 && w.running > 0 {
+		w.turnBy = now.Add(notificationTurnWait)
+	}
+	w.running = running
+}
+
+// turnStarted ends the wait for the notification turn: a turn started.
+func (w *agentWait) turnStarted() { w.turnBy = time.Time{} }
+
+// holds tells that a result with no report must not end the Execution now.
+func (w *agentWait) holds() bool { return w.running > 0 || !w.turnBy.IsZero() }
+
+// expired tells, at a tick, that the wait for the notification turn ended
+// now with no turn, and ends it.
+func (w *agentWait) expired(now time.Time) bool {
+	if w.turnBy.IsZero() || now.Before(w.turnBy) {
+		return false
+	}
+	w.turnBy = time.Time{}
+	return true
+}
 
 // CgroupName is the name of the Execution's child cgroup, in the
 // wrapper's own cgroup.
@@ -988,12 +1028,7 @@ func (e *execution) follow(stdout *os.File, exited <-chan struct{}) dispatcherap
 	var pending string
 	var giveBackAt time.Time
 	var comparing bool
-	// agentWork is the count of background tasks that are agent work
-	// (countAgentWork). A result with no report does not end the Execution
-	// while it runs, nor before notifyBy (zero: no wait), the end of the
-	// wait for the notification turn after it ended.
-	var agentWork int
-	var notifyBy time.Time
+	var wait agentWait
 	compareDone := make(chan compared, 1)
 	// interruptBy is the end of the wait for the result of the wrapper's
 	// interrupt request (zero: no interrupt is out).
@@ -1003,11 +1038,7 @@ func (e *execution) follow(stdout *os.File, exited <-chan struct{}) dispatcherap
 	tick := time.NewTicker(e.cfg.limitEvery)
 	defer tick.Stop()
 	tryEnd := func() {
-		if pending == "" || comparing {
-			return
-		}
-		if pending == dispatcherapi.EndNoReport && (agentWork > 0 || !notifyBy.IsZero()) {
-			// The agent waits for its agent work.
+		if pending == "" || comparing || (pending == dispatcherapi.EndNoReport && wait.holds()) {
 			return
 		}
 		n, seen := e.undelivered()
@@ -1020,6 +1051,26 @@ func (e *execution) follow(stdout *os.File, exited <-chan struct{}) dispatcherap
 		giveBackAt = time.Time{}
 		comparing = true
 		go e.compareEnd(context.Background(), seen, compareDone)
+	}
+	// newTurn is a new turn's start: the turn's own result decides the end,
+	// so the end of the last result (pending) and its wait for a message's
+	// turn (giveBackAt) go. message is true for the replay echo of a
+	// message that the wrapper wrote (after the init event of its turn, or
+	// in the middle of a turn), and false for the init event of a turn,
+	// also of one that Claude Code started by itself with a notification.
+	//
+	// While a compare-and-end call is out, only a message undoes the end:
+	// the Dispatcher agrees to the end only when it has no message after
+	// the ones that the wrapper took, and an agreed end stands. Only an
+	// init event ends the wait for the notification turn: a message in the
+	// middle of a turn is not that turn.
+	newTurn := func(message bool) {
+		if !message {
+			wait.turnStarted()
+		}
+		if pending != "" && (message || !comparing) {
+			pending, giveBackAt = "", time.Time{}
+		}
 	}
 	// interruptDone is the end of an interrupt's wait (at its result, at
 	// once when no turn runs, or after interruptWait): the messages that
@@ -1060,9 +1111,7 @@ func (e *execution) follow(stdout *os.File, exited <-chan struct{}) dispatcherap
 				giveBackAt = time.Time{}
 				e.startEnd(pending, "")
 			}
-			if !notifyBy.IsZero() && !e.cfg.clock().Before(notifyBy) {
-				// The agent work ended, and no turn started for it.
-				notifyBy = time.Time{}
+			if wait.expired(e.cfg.clock()) {
 				tryEnd()
 			}
 		case c := <-compareDone:
@@ -1113,17 +1162,13 @@ func (e *execution) follow(stdout *os.File, exited <-chan struct{}) dispatcherap
 				}
 			case ev["type"] == "user" && ev["isReplay"] == true:
 				id, _ := ev["uuid"].(string)
-				if e.echo(id) && pending != "" {
-					// A new turn started for the message.
-					pending, giveBackAt = "", time.Time{}
+				if e.echo(id) {
+					newTurn(true)
 				}
 			case ev["type"] == "system" && ev["subtype"] == "background_tasks_changed":
 				tasks, _ := ev["tasks"].([]any)
 				work := countAgentWork(tasks)
-				if work == 0 && agentWork > 0 {
-					notifyBy = e.cfg.clock().Add(notificationTurnWait)
-				}
-				agentWork = work
+				wait.tasks(work, e.cfg.clock())
 				e.mu.Lock()
 				e.backgroundTasks = len(tasks)
 				e.mu.Unlock()
@@ -1131,12 +1176,7 @@ func (e *execution) follow(stdout *os.File, exited <-chan struct{}) dispatcherap
 			case ev["type"] == "system" && ev["subtype"] == "init" && offers(ev, "AskUserQuestion"):
 				e.startEnd(dispatcherapi.EndSetupFailed, "the harness offers AskUserQuestion, which no person answers in a Run")
 			case ev["type"] == "system" && ev["subtype"] == "init":
-				// A new turn started, also one that Claude Code started by
-				// itself with a notification: its own result decides.
-				notifyBy = time.Time{}
-				if pending != "" && !comparing {
-					pending, giveBackAt = "", time.Time{}
-				}
+				newTurn(false)
 			case ev["type"] == "rate_limit_event" || (ev["type"] == "assistant" && ev["error"] != nil):
 				limit.event(ev)
 			case ev["type"] == "result" && e.isMarked():
@@ -1333,15 +1373,16 @@ func (e *execution) endedEarly() (dispatcherapi.ExecutionEnd, bool) {
 }
 
 // countAgentWork is the count of the background tasks of a
-// background_tasks_changed event that are agent work: a subagent
-// (local_agent), or a task that a subagent started (it has a
-// parent_task_id). A background command that the agent itself started,
-// such as a dev server, is not agent work.
+// background_tasks_changed event that are agent work: each subagent
+// (task_type local_agent), and each task that has a parent_task_id, of
+// any task_type: a subagent started it. A background task of the agent
+// itself, such as a dev server, has no parent and is not agent work.
 func countAgentWork(tasks []any) int {
 	n := 0
 	for _, t := range tasks {
 		task, _ := t.(map[string]any)
-		if parent, _ := task["parent_task_id"].(string); task["task_type"] == "local_agent" || parent != "" {
+		_, hasParent := task["parent_task_id"]
+		if task["task_type"] == "local_agent" || hasParent {
 			n++
 		}
 	}
