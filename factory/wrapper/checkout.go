@@ -14,6 +14,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/solidtrace/cli/dispatcherapi"
 )
 
 // pushWait is the limit of the push before the end, and pushRetryWait
@@ -23,11 +25,18 @@ const (
 	pushRetryWait = 2 * time.Second
 )
 
-// The git identity of the agent's commits on the run user's new home.
-const (
-	commitName  = "SolidTrace Factory"
-	commitEmail = "factory@solidtrace.invalid"
-)
+// factoryCommitter is the git identity of the agent's commits on the run
+// user's new home.
+var factoryCommitter = dispatcherapi.Committer{Name: "SolidTrace Factory", Email: "factory@solidtrace.invalid"}
+
+// committer is the git identity of the Execution's commits and of its
+// WIP save: the person who started a dev environment, else the factory.
+func (e *execution) committer() dispatcherapi.Committer {
+	if e.task.Committer != nil {
+		return *e.task.Committer
+	}
+	return factoryCommitter
+}
 
 // setup makes the workspace, the run user's home and the caches folder
 // for the run user, writes the forge token and the git configuration
@@ -195,7 +204,7 @@ func (e *execution) writeGitConfig(secrets string) error {
 		if strings.ContainsAny(e.task.ForgeUsername, "\n\x00") {
 			return errors.New("the forge user name has a new line")
 		}
-		script := "#!/bin/sh\n# The git credential helper of the Execution: the forge connection's token.\n" +
+		script := "#!/bin/sh\n# The git credential helper of the Execution: the task's forge token.\n" +
 			"test \"$1\" = get || exit 0\n" +
 			"printf 'username=%s\\n' " + shellQuote(e.task.ForgeUsername) + "\n" +
 			"printf 'password=%s\\n' \"$(cat '" + token + "')\"\n"
@@ -214,7 +223,11 @@ func (e *execution) writeGitConfig(secrets string) error {
 			b.WriteString("\tinsteadOf = " + gitValue(base) + "\n")
 		}
 	}
-	b.WriteString("[user]\n\tname = " + gitValue(commitName) + "\n\temail = " + gitValue(commitEmail) + "\n")
+	committer := e.committer()
+	if strings.ContainsAny(committer.Name+committer.Email, "\n\r\x00") {
+		return errors.New("the task's committer has a new line")
+	}
+	b.WriteString("[user]\n\tname = " + gitValue(committer.Name) + "\n\temail = " + gitValue(committer.Email) + "\n")
 	// The run user's own file in its home: no secret is in it.
 	path := e.cfg.gitConfig()
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)

@@ -16,6 +16,7 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 	"github.com/solidtrace/factory/dispatcher"
 	"github.com/solidtrace/factory/internal/factorytest"
+	"github.com/solidtrace/factory/internal/fakeforge"
 )
 
 // Dev environments: a Run of the kind environment, whose Execution is the
@@ -33,7 +34,9 @@ func environmentEnv(t *testing.T, factoryFile string) (*factorytest.Env, *factor
 	})
 	env.Project("shop")
 	env.Forge.Push("example/shop", "main", map[string]string{".solidtrace/factory.toml": factoryFile}, "The factory file")
-	return env, env.Member("Ana")
+	ana := env.Member("Ana")
+	ana.SetForgeToken("Ana Lima")
+	return env, ana
 }
 
 var readyLine = regexp.MustCompile(`(?m)^Dev environment (\S+) is ready on (\S+)\.\nAttach with:\n  (.+)$`)
@@ -158,6 +161,60 @@ func TestADevEnvironmentIsALoginShellAndItsStopSavesTheWorkOfItsSubmodule(t *tes
 	}
 	if list := ana.CLI("env", "list"); !strings.Contains(list.Stdout, "environments[0]:") {
 		t.Errorf("solidtrace env list after the stop:\n%s", list.Stdout)
+	}
+}
+
+// pushersSince are the people who pushed to the fake Forge after the
+// first n pushes.
+func pushersSince(env *factorytest.Env, n int) []string {
+	var users []string
+	for _, p := range env.Forge.Pushes()[n:] {
+		users = append(users, p.User)
+	}
+	return users
+}
+
+// A dev environment clones, commits and saves as the person who started
+// it, with their own token. A task Run of the same person pushes with
+// the connection's token, as the factory.
+func TestOnlyADevEnvironmentWorksWithThePersonsTokenAndIdentity(t *testing.T) {
+	env, ana := environmentEnv(t, "")
+	saveSettings(t, env, "", "")
+	env.Runner.Agent(commitAndReport("work.txt")...)
+	task := start(t, env, ana, "Do the work")
+	waitFor(t, env, ana, task, dispatcherapi.StateDone)
+	pushed := env.Forge.Pushes()
+	if len(pushed) == 0 || slices.ContainsFunc(pushed, func(p fakeforge.Push) bool { return p.User != fakeforge.FactoryAuthor }) {
+		t.Errorf("the task Run's pushes are by %v, want only the factory's token", pushersSince(env, 0))
+	}
+	tip, _ := env.Forge.Ref("example/shop", "refs/heads/"+dispatcherapi.RunBranch(task))
+	if got := strings.TrimSpace(env.Forge.Git("example/shop", "log", "-1", "--format=%an <%ae>", tip)); got !=
+		"SolidTrace Factory <factory@solidtrace.invalid>" {
+		t.Errorf("the task Run's commit is by %q, want the factory", got)
+	}
+
+	id, terminal := startEnvironment(t, env, ana)
+	typeLine(t, env, terminal, "echo mine > app.txt && git add app.txt && git commit -q -m Mine && "+
+		"git log -1 --format=by-%an-%ae && echo more > more.txt", "by-Ana Lima-ana@example.com")
+	if got := ana.CLI("stop", "--dispatcher", env.URL(), id); got.Code != 0 {
+		t.Fatalf("solidtrace stop: exit %d\n%s", got.Code, got.Stderr)
+	}
+	waitFor(t, env, ana, id, dispatcherapi.StateStopped)
+	wip, ok := env.Forge.Ref("example/shop", "refs/agent-wip/"+id)
+	if !ok {
+		t.Fatalf("the dev environment's WIP save is not on the forge\n%s", env.Runner.Fake.Output(getRun(t, ana, id).Executions[0].ID))
+	}
+	if got := strings.TrimSpace(env.Forge.Git("example/shop", "log", "-2", "--format=%an <%ae>", wip)); got !=
+		"Ana Lima <ana@example.com>\nAna Lima <ana@example.com>" {
+		t.Errorf("the WIP save and the person's commit are by %q, want Ana", got)
+	}
+	if users := pushersSince(env, len(pushed)); len(users) == 0 ||
+		slices.ContainsFunc(users, func(u string) bool { return u != "ana@example.com" }) {
+		t.Errorf("the dev environment's pushes are by %v, want only Ana's token", users)
+	}
+	output := env.Runner.Fake.Output(getRun(t, ana, id).Executions[0].ID)
+	if strings.Contains(output, ana.ForgeToken()) {
+		t.Errorf("the wrapper's log holds Ana's token:\n%s", output)
 	}
 }
 
