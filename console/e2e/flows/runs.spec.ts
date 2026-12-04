@@ -416,7 +416,8 @@ test('a member starts a Run in a terminal with the CLI and over MCP; get_run and
 // none, 'solidtrace env start' is refused; the member sets it on Settings →
 // Account, which then shows only when it was set. The member's commit in
 // the shell has the member's name and email, and the stop's WIP save
-// reaches the fake Forge with the member's token, as the member.
+// reaches the fake Forge with the member's token, as the member. Clear
+// then removes the token: the card says "Not set" again.
 test('a member sets their Personal Bitbucket token, starts a dev environment over MCP, commits as themselves, and its save pushes with their token', async ({ browser, baseURL }, testInfo) => {
   test.setTimeout(180_000)
   const origin = new URL(baseURL!).origin
@@ -533,6 +534,13 @@ test('a member sets their Personal Bitbucket token, starts a dev environment ove
     expect(await memberPushes(), 'pushes with the member\'s token').toBeGreaterThan(pushesBefore)
     const wip = await control('GET', `/commits?repo=${repo}&ref=refs/agent-wip/${runId}`)
     expect(wip.authors).toEqual([`${memberName} <${MEMBER.email}>`, `${memberName} <${MEMBER.email}>`])
+
+    // Clear removes the member's Personal Bitbucket token: the card says "Not set" again, with no Clear button.
+    await memberPage.goto(`/${ORG}/settings/user`)
+    memberPage.once('dialog', dialog => dialog.accept())
+    await card.locator('[data-action="clear-forge-token"]').click()
+    await expect(card.locator('[data-fact="forge-token-state"]')).toContainText('Not set')
+    await expect(card.locator('[data-action="clear-forge-token"]')).toHaveCount(0)
   } finally {
     if (runId) solidtrace(member(), ['stop', '--dispatcher', stack().dispatcher_url, runId])
     rails(`ApiToken.where(name: ${JSON.stringify(tokenName)}).delete_all`)
