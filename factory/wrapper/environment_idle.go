@@ -31,9 +31,9 @@ type presence struct {
 	connects int
 	// logins are the terminals of the login sessions, such as pts/0.
 	logins []string
-	// waiting is true when no idle time counts: the shell is not ready,
-	// or the scan failed.
-	waiting bool
+	// idleSuspended is true when no idle time counts: the shell is not
+	// ready, or the scan failed.
+	idleSuspended bool
 }
 
 // environmentLimits are the limits of a dev environment, and the time of
@@ -58,7 +58,7 @@ type environmentStep struct{ warning, end string }
 
 // next is the clock after a scan at now that saw p, and what to do.
 func (c environmentClock) next(p presence, now time.Time, l environmentLimits) (environmentClock, environmentStep) {
-	if p.waiting || p.connects > 0 || len(p.logins) > 0 {
+	if p.idleSuspended || p.connects > 0 || len(p.logins) > 0 {
 		c.idleSince, c.warnedIdle = now, false
 	}
 	total, idle := now.Sub(c.start), now.Sub(c.idleSince)

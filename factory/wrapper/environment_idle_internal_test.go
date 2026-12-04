@@ -38,10 +38,10 @@ func repeat(p presence, n int) []presence {
 }
 
 var (
-	nobody   = presence{}
-	attached = presence{connects: 1}
-	loggedIn = presence{logins: []string{"pts/0"}}
-	waiting  = presence{waiting: true}
+	nobody    = presence{}
+	attached  = presence{connects: 1}
+	loggedIn  = presence{logins: []string{"pts/0"}}
+	suspended = presence{idleSuspended: true}
 )
 
 func TestADevEnvironmentWithNoOneOnItsMachineWarnsThenEndsAtItsIdleLimit(t *testing.T) {
@@ -71,7 +71,7 @@ func TestADevEnvironmentWithNoOneOnItsMachineWarnsThenEndsAtItsIdleLimit(t *test
 // a new warning.
 func TestAPersonOnTheMachineKeepsTheDevEnvironment(t *testing.T) {
 	start := time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)
-	for name, present := range map[string]presence{"attached": attached, "logged in": loggedIn, "waiting": waiting} {
+	for name, present := range map[string]presence{"attached": attached, "logged in": loggedIn, "idle suspended": suspended} {
 		t.Run(name, func(t *testing.T) {
 			scans := append(repeat(nobody, 55), present)
 			scans = append(scans, repeat(nobody, 60)...)

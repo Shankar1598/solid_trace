@@ -57,13 +57,13 @@ func (e *execution) workEnvironment(ctx context.Context, environ []string) dispa
 	if err := e.checkoutRun(ctx, environ); err != nil {
 		return setupFailed(err)
 	}
-	e.step(dispatcherapi.StepCloned)
+	e.reportStep(dispatcherapi.StepCloned)
 	if e.task.Setup != "" {
 		if err := e.runSetupCommand(ctx, environ); err != nil {
 			return setupFailed(err)
 		}
 	}
-	e.step(dispatcherapi.StepSetup)
+	e.reportStep(dispatcherapi.StepSetup)
 	e.setupDone = true
 	// The checkpoint saves the person's work while the shell runs: a
 	// machine can go with no notice.
@@ -73,10 +73,10 @@ func (e *execution) workEnvironment(ctx context.Context, environ []string) dispa
 	return e.runShell(environ)
 }
 
-// step tells the Dispatcher that the start step name ended now. The
+// reportStep tells the Dispatcher that the start step name ended now. The
 // Dispatcher records it as a run event. A step call that fails does not
 // stop the start.
-func (e *execution) step(name string) {
+func (e *execution) reportStep(name string) {
 	body := dispatcherapi.StartStep{Step: name, At: e.cfg.clock().UTC()}
 	ctx, cancel := context.WithTimeout(context.Background(), hcWait)
 	defer cancel()
@@ -133,7 +133,7 @@ func (e *execution) runShell(environ []string) dispatcherapi.ExecutionEnd {
 	if ending {
 		go stop()
 	} else {
-		e.step(dispatcherapi.StepReady)
+		e.reportStep(dispatcherapi.StepReady)
 	}
 	code := e.waitForShell(shell)
 	if code == nil {
@@ -274,7 +274,7 @@ func (e *execution) watchEnvironment(ctx context.Context, start time.Time) {
 			fmt.Fprintln(e.log, "wrapper: read who is on the machine; no idle time counts until it works:", err)
 		}
 		failing = err != nil
-		seen.waiting = err != nil || e.shellAddress() == ""
+		seen.idleSuspended = err != nil || e.shellAddress() == ""
 		var step environmentStep
 		clock, step = clock.next(seen, e.cfg.clock(), limits)
 		if step.warning != "" {
