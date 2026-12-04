@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -57,6 +58,18 @@ func startEnvironment(t *testing.T, env *factorytest.Env, p *factorytest.Person)
 	return m[1], terminal
 }
 
+// userShell is the login shell of the user name, as getent passwd gives
+// it.
+func userShell(t *testing.T, name string) string {
+	t.Helper()
+	out, err := exec.Command("getent", "passwd", name).Output()
+	fields := strings.Split(strings.TrimSpace(string(out)), ":")
+	if err != nil || len(fields) != 7 || fields[6] == "" {
+		t.Skipf("getent passwd %s: %v: %q", name, err, out)
+	}
+	return fields[6]
+}
+
 // eventsWait waits until the Run has n events of kind, and gives them.
 func eventsWait(t *testing.T, env *factorytest.Env, id, kind string, n int) []map[string]any {
 	t.Helper()
@@ -90,8 +103,9 @@ func TestADevEnvironmentIsALoginShellAndItsStopSavesTheWorkOfItsSubmodule(t *tes
 	}
 	var argv []string
 	b, _ := os.ReadFile(filepath.Join(env.Runner.TakeOver.Dir(), terminal, "argv"))
-	if err := json.Unmarshal(b, &argv); err != nil || len(argv) != 2 || !filepath.IsAbs(argv[0]) || argv[1] != "-l" {
-		t.Errorf("the terminal runs %q, want the run user's login shell with -l", argv)
+	if shell := userShell(t, env.Runner.RunUser().Username); json.Unmarshal(b, &argv) != nil ||
+		!slices.Equal(argv, []string{shell, "-l"}) {
+		t.Errorf("the terminal runs %q, want the run user's login shell %s with -l", argv, shell)
 	}
 	steps := eventsWait(t, env, id, "start_step", 3)
 	var names []string
