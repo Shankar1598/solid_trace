@@ -305,6 +305,20 @@ class McpRunToolsTest < ActiveSupport::TestCase
     assert_equal "execution_started", got["events"].first["kind"], "an event keeps its own kind"
   end
 
+  # An EventStore from before the dev environments gives no run_kind: each
+  # of its Runs is a task Run.
+  test "get_run and list_runs give a task Run when EventStore gives no run_kind" do
+    old = summary("r1", state: "running").except("run_kind")
+    stub_run("r1", old, [ event(1, "2026-11-15T10:00:00Z", "execution_started", "execution.id" => "x1") ])
+    stub_runs(from: "2026-10-16T12:00:00.000Z", to: "2026-11-15T12:00:00.000Z", runs: [ old ])
+
+    got = call_tool(:get_run, user: @user, run: "r1").json
+    row, = call_tool(:list_runs, user: @user).rows("runs")
+
+    assert_equal [ "task", "task" ], [ got.dig("run", "run_kind"), row["run_kind"] ]
+    assert_equal [], got.keys & %w[attach ready start_steps]
+  end
+
   test "get_run gives each Execution's form, and the attach command of a take-over" do
     stub_run("r1", summary("r1", state: "taken_over", kind: "execution_started", executions: 2),
       [ event(1, "2026-11-15T10:00:00Z", "execution_started", "execution.id" => "x1", "execution.vm" => "vm-a"),
