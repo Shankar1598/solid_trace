@@ -35,7 +35,7 @@ func TestAPersonSetsReadsAndClearsOnlyTheirOwnForgeToken(t *testing.T) {
 	if status, setAt, body := forgeTokenState(t, ana, "GET", nil); status != http.StatusOK || setAt != nil {
 		t.Fatalf("Ana's token before a set: %d %s, want no token", status, body)
 	}
-	status, setAt, body := forgeTokenState(t, ana, "PUT", map[string]string{"token": " " + secret + "\n", "name": "Ana Lima"})
+	status, setAt, body := forgeTokenState(t, ana, "PUT", map[string]string{"token": " " + secret + "\n"})
 	if status != http.StatusOK || setAt == nil || !setAt.Equal(env.Clock.Now().UTC().Truncate(time.Microsecond)) ||
 		strings.Contains(body, secret) {
 		t.Fatalf("Ana's set: %d %s, want the time of the set and no token", status, body)
@@ -90,7 +90,7 @@ func TestADevEnvironmentOfAPersonWithNoForgeTokenIsRefused(t *testing.T) {
 		http.StatusCreated {
 		t.Errorf("a task Run with no token: %d %s, want 201", a.Status, a.Body)
 	}
-	ana.SetForgeToken("")
+	ana.SetForgeToken()
 	if a := startEnvironment(ana, "dev-us-east1"); a.Status != http.StatusCreated {
 		t.Errorf("the start after the set: %d %s, want 201", a.Status, a.Body)
 	}
@@ -115,9 +115,7 @@ func TestASetOfAForgeTokenThatIsNotValidIsRefused(t *testing.T) {
 		{"a token with a space", map[string]string{"token": "ATATT secret"}, "printable ASCII with no space"},
 		{"a token with a new line", map[string]string{"token": "ATATT\nsecret"}, "printable ASCII with no space"},
 		{"a token over 8 KiB", map[string]string{"token": strings.Repeat("a", 8<<10+1)}, "at most 8 KiB"},
-		{"a name with a new line", map[string]string{"token": "ATATT-secret", "name": "Ana\nLima"}, "one line"},
-		{"a name with <", map[string]string{"token": "ATATT-secret", "name": "Ana <x@y>"}, "at most 256 bytes"},
-		{"an unknown field", map[string]string{"token": "ATATT-secret", "email": "x@y"}, "token and name"},
+		{"an unknown field", map[string]string{"token": "ATATT-secret", "name": "Ana"}, "a JSON object with token"},
 	} {
 		a := ana.API("PUT", forgeTokenPath, c.body)
 		if a.Status != http.StatusBadRequest || !strings.Contains(string(a.Body), c.want) ||

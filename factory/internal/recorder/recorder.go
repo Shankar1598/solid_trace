@@ -28,6 +28,7 @@ type Organization struct {
 type Answer struct {
 	Sub           string         `json:"sub"`
 	Username      string         `json:"username"`
+	Name          string         `json:"name,omitempty"`
 	Scope         string         `json:"scope"`
 	Exp           int64          `json:"exp,omitempty"`
 	Organizations []Organization `json:"organizations"`

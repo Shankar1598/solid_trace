@@ -107,7 +107,7 @@ curl -X POST https://console.example.com/oauth/introspect \
   -d "token=<the user's token>"
 ```
 
-An API token or an OAuth access token that works answers `active: true`, with `token_type` (`api_token` or `access_token`), `sub` (the user's id), `username` (their email), `scope`, `aud` (`<Console URL>/mcp`), `iat`, `organizations` (each with `id`, `slug`, `name` and the user's `role` now; one for an OAuth token), `limits`, and for an OAuth token also `client_id` and `exp`. Every other token, such as an expired, revoked or refresh token, answers only `active: false`. The caller must send its own API token; an OAuth access token gets a 401, because it works only at the MCP server. Introspection works also with sign-in through the browser off, and takes 120 calls a minute for each caller token.
+An API token or an OAuth access token that works answers `active: true`, with `token_type` (`api_token` or `access_token`), `sub` (the user's id), `username` (their email), `name` (their name, when they have one), `scope`, `aud` (`<Console URL>/mcp`), `iat`, `organizations` (each with `id`, `slug`, `name` and the user's `role` now; one for an OAuth token), `limits`, and for an OAuth token also `client_id` and `exp`. Every other token, such as an expired, revoked or refresh token, answers only `active: false`. The caller must send its own API token; an OAuth access token gets a 401, because it works only at the MCP server. Introspection works also with sign-in through the browser off, and takes 120 calls a minute for each caller token.
 
 ## Who the agent acts as
 

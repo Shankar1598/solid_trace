@@ -1076,12 +1076,11 @@ type Committer struct {
 const PersonForgeTokenPath = "/me/forge-token"
 
 // SetPersonForgeToken is the body of a set of the person's own forge
-// token: a Bitbucket API token of the person's Atlassian account. Name is
-// the name of the person's commits in a dev environment ("" is the
-// person's email).
+// token: a Bitbucket API token of the person's Atlassian account. The
+// commits of the person's dev environments have the name and the email
+// that SolidTrace gives for the person at each start.
 type SetPersonForgeToken struct {
 	Token string `json:"token"`
-	Name  string `json:"name,omitempty"`
 }
 
 // PersonForgeToken is the state of the person's own forge token. SetAt is

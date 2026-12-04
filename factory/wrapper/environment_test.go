@@ -35,7 +35,7 @@ func environmentEnv(t *testing.T, factoryFile string) (*factorytest.Env, *factor
 	env.Project("shop")
 	env.Forge.Push("example/shop", "main", map[string]string{".solidtrace/factory.toml": factoryFile}, "The factory file")
 	ana := env.Member("Ana")
-	ana.SetForgeToken("Ana Lima")
+	ana.SetForgeToken()
 	return env, ana
 }
 
@@ -175,8 +175,9 @@ func pushersSince(env *factorytest.Env, n int) []string {
 }
 
 // A dev environment clones, commits and saves as the person who started
-// it, with their own token. A task Run of the same person pushes with
-// the connection's token, as the factory.
+// it, with their own token, and with their name and email as Console has
+// them at the start, not at the token's set. A task Run of the same
+// person pushes with the connection's token, as the factory.
 func TestOnlyADevEnvironmentWorksWithThePersonsTokenAndIdentity(t *testing.T) {
 	env, ana := environmentEnv(t, "")
 	saveSettings(t, env, "", "")
@@ -193,9 +194,12 @@ func TestOnlyADevEnvironmentWorksWithThePersonsTokenAndIdentity(t *testing.T) {
 		t.Errorf("the task Run's commit is by %q, want the factory", got)
 	}
 
+	// Ana changes her name and email in Console after she set her token.
+	ana.Rename("Ana Lima", "ana.lima@example.com")
+	env.Clock.Advance(time.Minute)
 	id, terminal := startEnvironment(t, env, ana)
 	typeLine(t, env, terminal, "echo mine > app.txt && git add app.txt && git commit -q -m Mine && "+
-		"git log -1 --format=by-%an-%ae && echo more > more.txt", "by-Ana Lima-ana@example.com")
+		"git log -1 --format=by-%an-%ae && echo more > more.txt", "by-Ana Lima-ana.lima@example.com")
 	if got := ana.CLI("stop", "--dispatcher", env.URL(), id); got.Code != 0 {
 		t.Fatalf("solidtrace stop: exit %d\n%s", got.Code, got.Stderr)
 	}
@@ -205,7 +209,7 @@ func TestOnlyADevEnvironmentWorksWithThePersonsTokenAndIdentity(t *testing.T) {
 		t.Fatalf("the dev environment's WIP save is not on the forge\n%s", env.Runner.Fake.Output(getRun(t, ana, id).Executions[0].ID))
 	}
 	if got := strings.TrimSpace(env.Forge.Git("example/shop", "log", "-2", "--format=%an <%ae>", wip)); got !=
-		"Ana Lima <ana@example.com>\nAna Lima <ana@example.com>" {
+		"Ana Lima <ana.lima@example.com>\nAna Lima <ana.lima@example.com>" {
 		t.Errorf("the WIP save and the person's commit are by %q, want Ana", got)
 	}
 	if users := pushersSince(env, len(pushed)); len(users) == 0 ||

@@ -43,8 +43,8 @@ class UserForgeTokensControllerTest < ActionDispatch::IntegrationTest
     response.parsed_body.dig("props", "forge_token")
   end
 
-  test "a set sends the token and the user's name to the Dispatcher as the user" do
-    stub_request(:put, TOKEN_URL).with { |r| JSON.parse(r.body) == { "token" => SECRET, "name" => "Ada Lovelace" } }
+  test "a set sends only the token to the Dispatcher as the user" do
+    stub_request(:put, TOKEN_URL).with { |r| JSON.parse(r.body) == { "token" => SECRET } }
       .to_return(answer(body: { set_at: "2026-12-04T10:00:00Z" }))
 
     put "/acme/settings/user/forge_token", params: { token: " #{SECRET} " }, as: :json, headers: inertia

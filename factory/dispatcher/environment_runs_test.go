@@ -47,7 +47,7 @@ func environmentEnv(t *testing.T, options ...factorytest.Option) *factorytest.En
 // environment needs.
 func developer(env *factorytest.Env, name string) *factorytest.Person {
 	p := env.Member(name)
-	p.SetForgeToken("")
+	p.SetForgeToken()
 	return p
 }
 

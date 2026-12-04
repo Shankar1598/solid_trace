@@ -613,6 +613,7 @@ func (e *Env) PersonIn(name string, org recorder.Organization, role string) *Per
 		Answer: recorder.Answer{
 			Sub:           "10" + string(rune('0'+e.people)),
 			Username:      strings.ToLower(name) + "@example.com",
+			Name:          name,
 			Scope:         "sessions:write factory",
 			Organizations: []recorder.Organization{org},
 		},
@@ -716,16 +717,25 @@ func (p *Person) API(method, path string, body any) Answer {
 func (p *Person) ForgeToken() string { return "bbt_" + p.Token }
 
 // SetForgeToken makes the person's own Bitbucket API token on the fake
-// Forge, and sets it at the Dispatcher with the commit name name, as
-// Console's Settings do. A dev environment needs it.
-func (p *Person) SetForgeToken(name string) {
+// Forge, and sets it at the Dispatcher, as Console's Settings do. A dev
+// environment needs it.
+func (p *Person) SetForgeToken() {
 	p.env.t.Helper()
 	p.env.Forge.AddPersonToken(p.ForgeToken(), p.Answer.Username)
 	a := p.API("PUT", dispatcherapi.Path+dispatcherapi.PersonForgeTokenPath,
-		dispatcherapi.SetPersonForgeToken{Token: p.ForgeToken(), Name: name})
+		dispatcherapi.SetPersonForgeToken{Token: p.ForgeToken()})
 	if a.Status != http.StatusOK {
 		p.env.t.Fatalf("set the Bitbucket token of %s: %d %s", p.Answer.Username, a.Status, a.Body)
 	}
+}
+
+// Rename changes the person's name and email at SolidTrace, as a change
+// in Console's settings does. The Dispatcher sees the change when its
+// kept answer of the person's token is out of date: advance the clock
+// by a minute.
+func (p *Person) Rename(name, email string) {
+	p.Answer.Name, p.Answer.Username = name, email
+	p.env.SolidTrace.Token(p.Token, p.Answer)
 }
 
 // API sends one request to the private listener with token ("" sends no

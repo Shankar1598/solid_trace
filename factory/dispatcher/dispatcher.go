@@ -440,12 +440,14 @@ func (d *Dispatcher) startRun(w http.ResponseWriter, r *http.Request, p person) 
 		return
 	}
 	if start.Kind == dispatcherapi.RunEnvironment {
-		setAt, err := d.store.personForgeTokenSetAt(p.organization.id, p.id)
+		// The dev environment commits with the person's name and email
+		// as SolidTrace has them now, not as they were at the token's set.
+		hasToken, err := d.store.setStarterCommitter(p.organization.id, p.id, p.committer())
 		if err != nil {
 			d.serverError(w, "read your Bitbucket token", err)
 			return
 		}
-		if setAt == nil {
+		if !hasToken {
 			writeProblem(w, http.StatusConflict, noPersonForgeToken)
 			return
 		}

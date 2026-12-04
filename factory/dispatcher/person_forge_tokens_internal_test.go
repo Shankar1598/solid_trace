@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -152,5 +153,32 @@ func TestOnlyADevEnvironmentsTaskGetsThePersonsForgeToken(t *testing.T) {
 	}
 	if e, err := d.store.execution("e-env2"); err != nil || e.state != dispatcherapi.ExecutionEnded {
 		t.Errorf("the Execution with no token is %q (%v), want ended", e.state, err)
+	}
+}
+
+// The name of a person's commits is their name in SolidTrace, made safe
+// for git: no <, > or control character, at most 256 bytes, cut on a
+// character. A name with nothing left is the email.
+func TestTheCommitNameIsThePersonsNameMadeSafeElseTheEmail(t *testing.T) {
+	long := strings.Repeat("a", maxCommitName-1) + "é"
+	for _, c := range []struct{ name, want string }{
+		{"Ana Lima", "Ana Lima"},
+		{"", "ana@example.com"},
+		{"  ", "ana@example.com"},
+		{"<>\n", "ana@example.com"},
+		{"Ana <ana@evil.example>", "Ana ana@evil.example"},
+		{"Ana\nLima\x00\x7f", "AnaLima"},
+		{"Ana \xff Lima", "Ana  Lima"},
+		{strings.Repeat("a", maxCommitName+10), strings.Repeat("a", maxCommitName)},
+		// The cut is in é: its first byte goes too.
+		{long, strings.Repeat("a", maxCommitName-1)},
+	} {
+		if got := commitName(c.name, "ana@example.com"); got != c.want {
+			t.Errorf("commitName(%q) = %q, want %q", c.name, got, c.want)
+		}
+	}
+	p := person{email: "ana@example.com", name: "Ana\tLima"}
+	if got := p.committer(); got != (dispatcherapi.Committer{Name: "AnaLima", Email: "ana@example.com"}) {
+		t.Errorf("the committer of %+v is %+v", p, got)
 	}
 }

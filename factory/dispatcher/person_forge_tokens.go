@@ -15,9 +15,10 @@ import (
 // The person's own forge token: a Bitbucket API token of the person's
 // Atlassian account. A dev environment clones, pushes and saves with the
 // token of the person who started it, and commits with that person's
-// name and email, not with the forge connection's token as "SolidTrace
-// Factory". A task Run never gets it: its agent can be steered by the
-// text of an Issue, a Log or a ticket.
+// name and email as SolidTrace gives them at the start, not with the
+// forge connection's token as "SolidTrace Factory". A task Run never gets
+// it: its agent can be steered by the text of an Issue, a Log or a
+// ticket.
 //
 // A person sets, reads and clears only their own: the routes take the
 // person from the request's token, and name no person. No answer, log
@@ -58,19 +59,29 @@ func checkPersonForgeToken(token string) string {
 	return ""
 }
 
-// commitName is the name of a person's commits: name, else email. A
-// name that is not one line of UTF-8 of at most maxCommitName bytes is
-// refused (ok false).
-func commitName(name, email string) (string, bool) {
-	name = strings.TrimSpace(name)
-	if !utf8.ValidString(name) || len(name) > maxCommitName ||
-		strings.ContainsFunc(name, unicode.IsControl) || strings.ContainsAny(name, "<>") {
-		return "", false
+// commitName is the name of a person's commits: their name with no <, >
+// or control character (git refuses them, or reads them as the email),
+// cut to maxCommitName bytes. A name that has nothing left is the email.
+func commitName(name, email string) string {
+	name = strings.Map(func(r rune) rune {
+		if r == '<' || r == '>' || r == utf8.RuneError || unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, name)
+	if len(name) > maxCommitName {
+		// A cut in a character drops its first bytes too.
+		name = strings.ToValidUTF8(name[:maxCommitName], "")
 	}
-	if name == "" {
-		return email, true
+	if name = strings.TrimSpace(name); name == "" {
+		return email
 	}
-	return name, true
+	return name
+}
+
+// committer is the git identity of the person's commits now.
+func (p person) committer() dispatcherapi.Committer {
+	return dispatcherapi.Committer{Name: commitName(p.name, p.email), Email: p.email}
 }
 
 // getPersonForgeToken gives the state of the person's own token.
@@ -78,11 +89,10 @@ func (d *Dispatcher) getPersonForgeToken(w http.ResponseWriter, _ *http.Request,
 	d.writePersonForgeToken(w, p)
 }
 
-// setPersonForgeToken sets or replaces the person's own token, with the
-// person's name and email for commits.
+// setPersonForgeToken sets or replaces the person's own token.
 func (d *Dispatcher) setPersonForgeToken(w http.ResponseWriter, r *http.Request, p person) {
 	var set dispatcherapi.SetPersonForgeToken
-	if !decode(w, r, &set, "the body must be a JSON object with token and name") {
+	if !decode(w, r, &set, "the body must be a JSON object with token") {
 		return
 	}
 	token := strings.TrimSpace(set.Token)
@@ -90,13 +100,7 @@ func (d *Dispatcher) setPersonForgeToken(w http.ResponseWriter, r *http.Request,
 		writeProblem(w, http.StatusBadRequest, problem)
 		return
 	}
-	name, ok := commitName(set.Name, p.email)
-	if !ok {
-		writeProblem(w, http.StatusBadRequest, "the name must be one line of at most 256 bytes, with no < or >")
-		return
-	}
-	committer := dispatcherapi.Committer{Name: name, Email: p.email}
-	if err := d.store.setPersonForgeToken(p.organization.id, p.id, token, committer, d.now().UTC()); err != nil {
+	if err := d.store.setPersonForgeToken(p.organization.id, p.id, token, p.committer(), d.now().UTC()); err != nil {
 		d.serverError(w, "save your Bitbucket token", err)
 		return
 	}
@@ -131,6 +135,19 @@ func (s *store) setPersonForgeToken(organizationID, personID, token string, c di
 		organizationID, personID, s.sealer.seal(personTokenPurpose(organizationID, personID), []byte(token)),
 		c.Name, c.Email, at.UnixMicro())
 	return err
+}
+
+// setStarterCommitter keeps c as the identity of the commits of the dev
+// environment that the person starts, and of the dev environments that
+// they started. It is false when the person has no token.
+func (s *store) setStarterCommitter(organizationID, personID string, c dispatcherapi.Committer) (bool, error) {
+	result, err := s.db.Exec(`UPDATE person_forge_tokens SET commit_name = ?, commit_email = ?
+		WHERE organization_id = ? AND person_id = ?`, c.Name, c.Email, organizationID, personID)
+	if err != nil {
+		return false, err
+	}
+	n, err := result.RowsAffected()
+	return n == 1, err
 }
 
 func (s *store) clearPersonForgeToken(organizationID, personID string) error {

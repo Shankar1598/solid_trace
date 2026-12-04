@@ -23,9 +23,10 @@ class PersonForgeToken
     Dispatcher.new(user: @user, organization: @organization, limits: Dispatcher::SHORT).request(:get, PATH)["set_at"]
   end
 
-  # Sets or replaces the token, with the user's name for their commits.
+  # Sets or replaces the token. The commits of a dev environment have the
+  # user's name and email as introspection gives them at its start.
   def set(token)
-    dispatcher.request(:put, PATH, body: { token: token, name: @user.name.to_s })
+    dispatcher.request(:put, PATH, body: { token: token })
   end
 
   def clear
