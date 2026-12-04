@@ -240,7 +240,7 @@ func (e *execution) watchEnvironment(ctx context.Context, start time.Time) {
 	var (
 		seen    presence
 		scanErr error
-		// scanned is the clock's time of the last scan (zero: none).
+		// scanned is the clock's time of the last scan.
 		scanned time.Time
 		// ready is true when the shell was ready at the last tick.
 		ready bool
@@ -257,7 +257,7 @@ func (e *execution) watchEnvironment(ctx context.Context, start time.Time) {
 		now := e.cfg.clock()
 		wasReady := ready
 		ready = e.shellAddress() != ""
-		if ready && (scanned.IsZero() || now.Sub(scanned) >= presenceEvery || now.Before(scanned)) {
+		if ready && (now.Sub(scanned) >= presenceEvery || now.Before(scanned)) {
 			seen, scanErr = e.cfg.machine.people()
 			scanned = now
 		}
