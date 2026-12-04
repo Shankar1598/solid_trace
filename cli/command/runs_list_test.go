@@ -114,6 +114,30 @@ func TestRunsGetKeepsItsLinesAndGivesTheNextStepsOfTheState(t *testing.T) {
 	}
 }
 
+// A dev environment takes no message, hand-back or take-over: its next
+// steps are the attach command (env list) and the stop, and after its end
+// a new dev environment.
+func TestRunsGetGivesTheNextStepsOfADevEnvironment(t *testing.T) {
+	live := []string{"Run `solidtrace env list` to get the command that attaches to its shell",
+		"Run `solidtrace stop r1` to end the dev environment"}
+	for _, c := range []struct {
+		state string
+		help  []string
+	}{
+		{dispatcherapi.StateQueued, live},
+		{dispatcherapi.StateTakenOver, live},
+		{dispatcherapi.StateStopped, []string{"Run `solidtrace env start --region <region>` to start a new dev environment"}},
+	} {
+		run := dispatcherapi.Run{ID: "r1", State: c.state, Project: "shop", CreatedAt: created,
+			Kind: dispatcherapi.RunEnvironment, MachineKind: "dev-us-east1"}
+		code, out, stderr := runsCLI(t, []dispatcherapi.Run{run}, "runs", "get", "r1")
+		help := fmt.Sprintf("\n\nhelp[%d]:\n  %s\n", len(c.help), strings.Join(c.help, "\n  "))
+		if code != 0 || stderr != "" || !strings.HasSuffix(out, help) {
+			t.Errorf("%s: exit %d\nstdout:\n%s\nwant the end:%s\nstderr: %s", c.state, code, out, help, stderr)
+		}
+	}
+}
+
 // runs.spec.ts finds the Run's id in the first line.
 func TestStartKeepsItsFirstLineAndGivesTheNextSteps(t *testing.T) {
 	code, out, stderr := runsCLI(t, nil, "start", "--project", "shop", "Fix the cart")

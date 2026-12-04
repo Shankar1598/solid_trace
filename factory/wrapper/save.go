@@ -37,8 +37,15 @@ import (
 
 // reasonCheckpoint is the reason of a checkpoint's save. The other saves
 // have the reason of their end: dispatcherapi.EndPreempted,
-// dispatcherapi.EndMachineStopped or dispatcherapi.TakeOverEnded.
+// dispatcherapi.EndMachineStopped, dispatcherapi.TakeOverEnded or
+// reasonEnvironmentEnded.
 const reasonCheckpoint = "checkpoint"
+
+// reasonEnvironmentEnded is the reason of the save at the end of a dev
+// environment. It is the save at the end of its take-over, but no
+// Execution of its Run restores it: a dev environment is never queued
+// again.
+const reasonEnvironmentEnded = "dev environment ended"
 
 // The limits of the untracked files that a save keeps: each file of
 // untrackedFileLimit or less, until untrackedTotalLimit in total. The save
@@ -186,7 +193,11 @@ func (s *wipSaver) checkpoint(ctx context.Context) (savedWork, bool, error) {
 // the take-over. It runs after the end procedure, which removed the kill
 // boundary: no process of the take-over runs then.
 func (s *wipSaver) takeOverEnded(ctx context.Context) (savedWork, bool, error) {
-	return s.run(ctx, saveMode{reason: dispatcherapi.TakeOverEnded, skipUntouched: true})
+	reason := dispatcherapi.TakeOverEnded
+	if s.e.environment() {
+		reason = reasonEnvironmentEnded
+	}
+	return s.run(ctx, saveMode{reason: reason, skipUntouched: true})
 }
 
 // run saves the work in the checkout and its submodules to the Run's WIP

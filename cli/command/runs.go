@@ -552,6 +552,9 @@ func runHelp(r dispatcherapi.Run) []string {
 	if r.ClosedAt != nil {
 		return nil
 	}
+	if r.Kind == dispatcherapi.RunEnvironment {
+		return environmentHelp(r)
+	}
 	switch r.State {
 	case dispatcherapi.StateWaitingOnPerson:
 		return []string{"Run `solidtrace message " + r.ID + " <answer>` to answer the Run and continue it"}
@@ -567,6 +570,18 @@ func runHelp(r dispatcherapi.Run) []string {
 		return []string{"Run `solidtrace message " + r.ID + " <message>` to continue the Run"}
 	}
 	return nil
+}
+
+// environmentHelp is the next steps for a dev environment: it takes no
+// message, hand-back or take-over, and it is never continued after it
+// ended.
+func environmentHelp(r dispatcherapi.Run) []string {
+	switch r.State {
+	case dispatcherapi.StateDone, dispatcherapi.StateFailed, dispatcherapi.StateStopped:
+		return []string{"Run `solidtrace env start --region <region>` to start a new dev environment"}
+	}
+	return []string{"Run `solidtrace env list` to get the command that attaches to its shell",
+		"Run `solidtrace stop " + r.ID + "` to end the dev environment"}
 }
 
 // waitHelp is the next step that waits on the Run id.

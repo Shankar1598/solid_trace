@@ -142,6 +142,11 @@ func TestADevEnvironmentIsALoginShellAndItsStopSavesTheWorkOfItsSubmodule(t *tes
 	if got, ok := env.Forge.File("example/shop", ref, "app.txt"); !ok || got != "top\n" {
 		t.Errorf("the WIP ref has app.txt %q (%v), want the change", got, ok)
 	}
+	if commit, ok := env.Forge.Ref("example/shop", ref); !ok {
+		t.Error("the WIP ref is not on the forge")
+	} else if reason := wipReason(t, env, commit, id, execution); reason != "dev environment ended" {
+		t.Errorf("the save's reason is %q, want dev environment ended", reason)
+	}
 	if _, ok := env.Forge.Ref("example/shop", "refs/heads/"+dispatcherapi.RunBranch(id)); ok {
 		t.Error("the end pushed the Run's branch: a dev environment pushes only its WIP save")
 	}
