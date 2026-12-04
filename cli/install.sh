@@ -92,8 +92,11 @@ cp "$tmp/$binary" "$staged"
 chmod 755 "$staged"
 mv -f "$staged" "$install_dir/solidtrace"
 echo "Installed solidtrace $version in $install_dir/solidtrace."
+# The plugin finds solidtrace in ~/.local/bin, also when that folder is not
+# on PATH. It finds another folder only on PATH.
 case ":$PATH:" in
   *":$install_dir:"*) ;;
-  *) echo "Add $install_dir to your PATH, so that the Claude Code plugin finds solidtrace." ;;
+  *) [ "$install_dir" = "$HOME/.local/bin" ] \
+    || echo "Add $install_dir to your PATH, so that the Claude Code plugin finds solidtrace." ;;
 esac
 echo "Next: solidtrace login (Console's capture setup page gives the full command)."

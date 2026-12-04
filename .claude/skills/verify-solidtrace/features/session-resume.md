@@ -30,7 +30,7 @@ Preconditions:
   (cd cli && CGO_ENABLED=0 go build -o "$W/solidtrace" ./cmd/solidtrace)
   for m in a1 a2 b; do
     mkdir -p "$W/$m/st" "$W/$m/claude"; cp ~/.claude/.credentials.json "$W/$m/claude/"
-    sed "s|\"solidtrace capture|\"$W/solidtrace capture|" cli/plugin/hooks/hooks.json > "$W/$m/claude/settings.json"
+    sed 's|${CLAUDE_PLUGIN_ROOT}/bin/solidtrace|'"$W"'/solidtrace|' cli/plugin/hooks/hooks.json > "$W/$m/claude/settings.json"
   done
   m() { SOLIDTRACE_CONFIG_DIR="$W/$1/st" CLAUDE_CONFIG_DIR="$W/$1/claude" "${@:2}"; }
   # The server's files of an Agent session, with their end_offset.

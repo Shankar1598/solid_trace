@@ -30,8 +30,6 @@ module CaptureSetup
   STATUS_COMMAND = "solidtrace capture status"
   # It says "enabled" for the plugin when the install worked.
   PLUGIN_CHECK_COMMAND = "claude plugin list"
-  # The plugin's skill that installs the plugins of the review skills.
-  SKILLS_COMMAND = "/solidtrace:setup-solidtrace-skills"
   NOT_A_RELEASE = "This instance runs %{version}, which is not a release. So the commands install the newest release, " \
                   "and the plugin commands step by step add the plugin of main."
   KEY_PLACEHOLDER = "<key>"
@@ -51,7 +49,6 @@ module CaptureSetup
       version_note: (format(NOT_A_RELEASE, version: version) unless release?(version)),
       setup_command: setup_command(source, console_url, ingest_url),
       install_prompt: install_prompt(source, console_url, ingest_url),
-      skills_command: SKILLS_COMMAND,
       install_command: "curl -fsSL #{files}/install.sh | sh",
       plugin_commands: plugin_commands(source),
       plugin_check_command: PLUGIN_CHECK_COMMAND,

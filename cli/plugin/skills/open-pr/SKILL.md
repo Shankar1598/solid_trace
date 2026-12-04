@@ -45,7 +45,7 @@ In the final reply, give the count of candidates that the sub-agent found `unrel
 
 Each fix can add a new fault, so the reviews here run on the final diff, and security runs last. The diff is `git diff <base>...HEAD`, so the `base` of a block on this diff is `git merge-base <base> HEAD`.
 
-**Clean up first.** Before the reviews, run the `deslop` skill on the diff, so that the reviews read the code that ships. Skip it when the diff changes no code. Its file is the first that exists of `"$(git rev-parse --show-toplevel)/.claude/skills/deslop/SKILL.md"` and `~/.claude/skills/deslop/SKILL.md`. Read it and follow it, with `<base>` as its base. Run the tests that cover the files that you changed, and commit them with explicit paths and the subject `Clean up the branch before the final review`. With nothing to remove, commit nothing. When neither file exists, skip the cleanup, and say in the final reply that `/solidtrace:setup-solidtrace-skills` installs `deslop`.
+**Clean up first.** Before the reviews, run the `deslop` skill on the diff, so that the reviews read the code that ships. Skip it when the diff changes no code. Its file is the first that exists of `"$(git rev-parse --show-toplevel)/.claude/skills/deslop/SKILL.md"`, `~/.claude/skills/deslop/SKILL.md` and `${CLAUDE_SKILL_DIR}/../deslop/SKILL.md` (the copy in this plugin). Read it and follow it, with `<base>` as its base. Run the tests that cover the files that you changed, and commit them with explicit paths and the subject `Clean up the branch before the final review`. With nothing to remove, commit nothing.
 
 You read two other skills' files here, and their `${CLAUDE_SKILL_DIR}` is not replaced when you read them. In `deep-review/SKILL.md`, it means `${CLAUDE_SKILL_DIR}/../deep-review`. In `code-review/SKILL.md`, it means `${CLAUDE_SKILL_DIR}/../code-review`. Write the full path in each prompt that you give a reviewer.
 
@@ -72,12 +72,12 @@ When it finds problems, send the sub-agent the problems, wait for new notes, and
 
 ## 6. Write the PR
 
-Write the title and the body with two skills, when they are installed. The Skill tool runs neither, so read each file and follow it:
+Write the title and the body with two skills. The Skill tool runs neither, so read each file and follow it:
 
-- **`wait-what`** sets the words: write the body as the re-pitch that it asks for, to a reviewer who did not see this work. Its file is the first that exists of `"$(git rev-parse --show-toplevel)/.claude/skills/wait-what/SKILL.md"` and `~/.claude/skills/wait-what/SKILL.md`.
+- **`wait-what`** sets the words: write the body as the re-pitch that it asks for, to a reviewer who did not see this work. Its file is the first that exists of `"$(git rev-parse --show-toplevel)/.claude/skills/wait-what/SKILL.md"`, `~/.claude/skills/wait-what/SKILL.md` and `${CLAUDE_SKILL_DIR}/../wait-what/SKILL.md` (the copy in this plugin).
 - **pstack's `technical-writing`** sets the form. Find its file with `ls -d ~/.claude/plugins/cache/*/pstack/*/skills/technical-writing/SKILL.md 2>/dev/null | sort -V | tail -1`.
 
-Where the two differ on the words, `wait-what` wins. With neither, write short sentences with one thought each, in the words of the repository's glossary. `/solidtrace:setup-solidtrace-skills` installs both.
+Where the two differ on the words, `wait-what` wins. With no pstack, follow `wait-what` only. The setup script of the plugin installs pstack.
 
 The title is one line that says what the change does. The body is a briefing that a reviewer reads in about one minute, in at most 60 lines. It has these sections, in this order:
 

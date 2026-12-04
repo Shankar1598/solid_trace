@@ -18,7 +18,6 @@ interface CaptureSetupProps {
   version_note: string | null
   setup_command: string
   install_prompt: string
-  skills_command: string
   install_command: string
   plugin_commands: string[]
   plugin_check_command: string
@@ -152,7 +151,7 @@ export default function SettingsCaptureSetup(props: CaptureSetupProps) {
           <pre className="whitespace-pre-wrap break-words border bg-muted/40 p-3 font-mono text-xs leading-5">{props.setup_command}</pre>
           <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
             <li>It installs the <Code>solidtrace</Code> CLI in <Code>~/.local/bin</Code>, after a check of its SHA-256.</li>
-            <li>It adds the <Code>solidtrace</Code> plugin at {release}.</li>
+            <li>It adds the <Code>solidtrace</Code> plugin at {release}, and the pstack plugin when it is not there.</li>
             <li>It opens Console in the browser, where you approve the sign-in. With no browser, it gives a code for the device page.</li>
           </ul>
         </Method>
@@ -170,20 +169,12 @@ export default function SettingsCaptureSetup(props: CaptureSetupProps) {
         </Method>
       </FormSection>
 
-      <FormSection className="mt-6" title="Check it works" description="Restart Claude Code: a running session does not load a new plugin. Then run this.">
+      <FormSection className="mt-6" title="Check it works" description="Run /reload-plugins in Claude Code, or start a new session: a running session does not load a new plugin until then. Then run this.">
         <Snippet code={props.status_command} what="Status command" />
         <Help>
-          It marks the sign-in, the plugin, the captured repositories and the uploads with ✓ or ✗, and tells you what to do for each ✗.
+          It marks the sign-in, the plugin, the captured repositories and the uploads with ✓ or ✗, and tells you what to do for each ✗. Before the first hook runs, the uploads show …: that is not a fault.
           More in the <a href={DOCS} className={LINK} target="_blank" rel="noreferrer">Agent sessions docs</a>.
         </Help>
-      </FormSection>
-
-      <FormSection
-        className="mt-6"
-        title="Add the review skills (optional)"
-        description="Run this in Claude Code. It installs pstack and sets up its models, and installs /wait-what and deslop, when they are not there."
-      >
-        <Snippet code={props.skills_command} what="Skills command" />
       </FormSection>
 
       <Disclosure title="Install step by step" description="The commands that the one command runs, for when you want to do each step yourself.">
