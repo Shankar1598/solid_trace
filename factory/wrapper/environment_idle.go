@@ -1,6 +1,7 @@
 package wrapper
 
 import (
+	"bytes"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -186,18 +187,43 @@ func loginSessions(b []byte, alive func(pid int) bool) []string {
 
 // terminal is a terminal that a warning can go to: a pseudo-terminal or
 // a console, under dev/. Root writes the warning, so no other path is
-// taken: not from utmp, and not from a link of a process's stdin, which
-// the run user can point to any file.
+// taken from utmp.
 var terminal = regexp.MustCompile(`^(pts/[0-9]+|tty[0-9]+)$`)
 
-// ttyOf is the terminal of the process pid's stdin, such as pts/3.
+// ttyOf is the controlling terminal of the process pid, such as pts/3,
+// from the tty_nr field of proc/<pid>/stat. Each user can read that file:
+// the link proc/<pid>/fd/0 of the run user's process needs CAP_SYS_PTRACE,
+// which root in a container can lack.
 func (m machine) ttyOf(pid int) (string, bool) {
-	link, err := os.Readlink(filepath.Join(m.path("proc"), strconv.Itoa(pid), "fd", "0"))
+	b, err := os.ReadFile(filepath.Join(m.path("proc"), strconv.Itoa(pid), "stat"))
 	if err != nil {
 		return "", false
 	}
-	tty, ok := strings.CutPrefix(link, "/dev/")
-	return tty, ok && terminal.MatchString(tty)
+	// The command name in parentheses can hold spaces: the fields start
+	// after its last ')'. Then: state, ppid, pgrp, session, tty_nr.
+	end := bytes.LastIndexByte(b, ')')
+	if end < 0 {
+		return "", false
+	}
+	fields := strings.Fields(string(b[end+1:]))
+	if len(fields) < 5 {
+		return "", false
+	}
+	nr, err := strconv.ParseUint(fields[4], 10, 32)
+	if err != nil || nr == 0 {
+		return "", false
+	}
+	major, minor := (nr>>8)&0xfff, (nr&0xff)|((nr>>12)&0xfff00)
+	var tty string
+	switch {
+	case major >= 136 && major <= 143: // Unix 98 pseudo-terminals
+		tty = "pts/" + strconv.FormatUint((major-136)<<8|minor, 10)
+	case major == 4 && minor < 64: // virtual consoles
+		tty = "tty" + strconv.FormatUint(minor, 10)
+	default:
+		return "", false
+	}
+	return tty, terminal.MatchString(tty)
 }
 
 // write writes text to the terminal tty (such as pts/0), as wall does.

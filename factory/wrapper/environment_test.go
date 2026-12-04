@@ -185,15 +185,11 @@ func TestADevEnvironmentWithNoOneOnItsMachineEndsAtItsIdleLimitAfterAWarning(t *
 			t.Fatal(err)
 		}
 	}
-	// The shell's stdin is the terminal pts/8, and Ana is logged in on
-	// pts/7 with this test's process.
-	pid, _ := os.ReadFile(filepath.Join(env.Runner.TakeOver.Dir(), terminal, "pid"))
-	if err := os.MkdirAll(filepath.Join(root, "proc", strings.TrimSpace(string(pid)), "fd"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink("/dev/pts/8", filepath.Join(root, "proc", strings.TrimSpace(string(pid)), "fd", "0")); err != nil {
-		t.Fatal(err)
-	}
+	// The shell's controlling terminal is pts/8 (tty_nr 136:8), and Ana is
+	// logged in on pts/7 with this test's process.
+	b, _ := os.ReadFile(filepath.Join(env.Runner.TakeOver.Dir(), terminal, "pid"))
+	pid := strings.TrimSpace(string(b))
+	mkfile(filepath.Join(root, "proc", pid, "stat"), pid+" (bash) S 1 "+pid+" "+pid+" 34824 "+pid+" 0\n")
 	mkfile(filepath.Join(root, "dev", "pts", "8"), "")
 	mkfile(filepath.Join(root, "dev", "pts", "7"), "")
 	mkfile(filepath.Join(root, "proc", strconv.Itoa(os.Getpid()), "cmdline"), "sshd\x00")

@@ -144,7 +144,7 @@ func fakeMachine(t *testing.T, processes map[int][]string, utmp ...[]byte) machi
 	}
 	for pid, args := range processes {
 		dir := filepath.Join(root, "proc", strconv.Itoa(pid))
-		if err := os.MkdirAll(filepath.Join(dir, "fd"), 0o755); err != nil {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.WriteFile(filepath.Join(dir, "cmdline"), []byte(strings.Join(args, "\x00")+"\x00"), 0o644); err != nil {
@@ -191,23 +191,43 @@ func TestTheScanFindsTheHCConnectProcessesAndTheLiveLoginSessions(t *testing.T) 
 	}
 }
 
-// The warning goes to the terminal of the shell's stdin and of each login
-// session, and only to a terminal under dev/: root never writes a file
-// that the run user's stdin or a utmp line names.
+// statOf is a proc/<pid>/stat line of a process with the command name
+// and the tty_nr (the controlling terminal's device number).
+func statOf(pid int, name string, ttyNr uint64) string {
+	return strconv.Itoa(pid) + " (" + name + ") S 1 " + strconv.Itoa(pid) + " " + strconv.Itoa(pid) + " " +
+		strconv.FormatUint(ttyNr, 10) + " " + strconv.Itoa(pid) + " 4194560 0 0\n"
+}
+
+// The warning goes to the controlling terminal of the shell and of each
+// login session, and only to a terminal under dev/: root never writes a
+// file that a utmp line names.
 func TestAWarningGoesOnlyToATerminal(t *testing.T) {
-	m := fakeMachine(t, map[int][]string{30: {"/bin/bash", "-l"}, 31: {"/bin/bash"}, 32: {"/bin/bash"}})
-	for pid, target := range map[int]string{30: "/dev/pts/4", 31: "/etc/passwd", 32: "/dev/pts/../../etc/passwd"} {
-		if err := os.Symlink(target, filepath.Join(m.root, "proc", strconv.Itoa(pid), "fd", "0")); err != nil {
-			t.Fatal(err)
+	m := fakeMachine(t, map[int][]string{})
+	for pid, want := range map[int]string{
+		30: "pts/4",   // 136:4
+		31: "pts/300", // 137:44
+		32: "tty2",    // 4:2
+		33: "",        // no controlling terminal
+		34: "",        // 8:0, a disk
+		35: "pts/7",   // a command name with ") " in it
+		36: "",        // no such process
+	} {
+		nr := map[int]uint64{30: 136<<8 | 4, 31: 137<<8 | 44, 32: 4<<8 | 2, 33: 0, 34: 8 << 8, 35: 136<<8 | 7}
+		name := "bash"
+		if pid == 35 {
+			name = "a) S 1 2 3 34816 (b"
 		}
-	}
-	tty, ok := m.ttyOf(30)
-	if !ok || tty != "pts/4" {
-		t.Fatalf("the shell's terminal is %q, %v, want pts/4", tty, ok)
-	}
-	for _, pid := range []int{31, 32, 33} {
-		if tty, ok := m.ttyOf(pid); ok {
-			t.Errorf("the process %d has the terminal %q, want none", pid, tty)
+		if pid != 36 {
+			dir := filepath.Join(m.root, "proc", strconv.Itoa(pid))
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "stat"), []byte(statOf(pid, name, nr[pid])), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if tty, ok := m.ttyOf(pid); tty != want || ok != (want != "") {
+			t.Errorf("the process %d has the terminal %q, %v, want %q", pid, tty, ok, want)
 		}
 	}
 	screen := filepath.Join(m.root, "dev", "pts", "4")
