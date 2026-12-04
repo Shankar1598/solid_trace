@@ -1,11 +1,13 @@
 package dispatcher
 
 import (
+	"context"
 	"encoding/base64"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -149,12 +151,34 @@ func vmOf(t *testing.T, s *store) runVM {
 
 // vmWorld is a Dispatcher with the environment kind dev-us-east1,
 // whose commands write to log, and the dev environment r1 of Ana as
-// environmentRun makes it (its Execution e1 dispatched), after prepare.
+// environmentRun makes it (its Execution e1 of the workload w
+// dispatched), after prepare. Its Runner writes "stop <workload>" to log
+// at each Stop.
 type vmWorld struct {
-	d   *Dispatcher
-	s   *store
-	dir string
-	now time.Time
+	d          *Dispatcher
+	s          *store
+	dir        string
+	now        time.Time
+	solidTrace *recorder.Recorder
+}
+
+// stopLogRunner is a jwtRunner that writes each Stop to a file.
+type stopLogRunner struct {
+	jwtRunner
+	mu  sync.Mutex
+	log string
+}
+
+func (r *stopLogRunner) Stop(_ context.Context, workload string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	f, err := os.OpenFile(r.log, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	_, err = f.WriteString("stop " + workload + "\n")
+	return err
 }
 
 func newVMWorld(t *testing.T, create, remove string, prepare func(*store, time.Time)) *vmWorld {
@@ -162,6 +186,7 @@ func newVMWorld(t *testing.T, create, remove string, prepare func(*store, time.T
 	w := &vmWorld{dir: t.TempDir(), now: time.Date(2026, 11, 14, 9, 0, 0, 0, time.UTC)}
 	solidTrace := recorder.New(adminCallerToken)
 	t.Cleanup(solidTrace.Close)
+	w.solidTrace = solidTrace
 	solidTrace.Token(adminCallerToken, recorder.Answer{Sub: "1", Scope: "run_events:write",
 		Organizations: []recorder.Organization{{ID: 7, Slug: "example", Name: "Example", Role: "admin"}}})
 	solidTrace.Token(anaToken, recorder.Answer{Sub: ana.id, Username: ana.name, Scope: "factory",
@@ -186,7 +211,8 @@ func newVMWorld(t *testing.T, create, remove string, prepare func(*store, time.T
 		EncryptionKey: testEncryptionKey, MachineKinds: []MachineKind{{Name: "standard", MemoryMB: 1024},
 			{Name: "dev-us-east1", MemoryMB: 1024, Purpose: PurposeEnvironment, Max: 15}},
 		EnvironmentCreate: replace.Replace(create), EnvironmentDelete: replace.Replace(remove)},
-		Options{Now: func() time.Time { return w.now }, Runner: jwtRunner{jwks: srv.URL},
+		Options{Now: func() time.Time { return w.now },
+			Runner:       &stopLogRunner{jwtRunner: jwtRunner{jwks: srv.URL}, log: filepath.Join(w.dir, "log")},
 			VMRetryEvery: 50 * time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
@@ -222,24 +248,26 @@ func TestTheDispatcherMakesTheVMOfADevEnvironmentAndDeletesItAtTheEnd(t *testing
 		t.Errorf("the Run's VM is %+v, want created", v)
 	}
 	// Ana stops the Run before its wrapper started: the Execution ends at
-	// once, and the VM goes.
+	// once, and the VM goes. The Run's workload stops first: a job that
+	// waits for the VM's node would wait for ever.
 	if err := w.s.stopRun("7", "r1", ana, "stopped by "+ana.name, w.now); err != nil {
 		t.Fatal(err)
 	}
-	if got := w.log(t, 2); got[1] != "delete env-r1 dev-us-east1" {
-		t.Fatalf("the commands are %q, want the delete of env-r1", got)
+	if got := w.log(t, 3); got[1] != "stop w" || got[2] != "delete env-r1 dev-us-east1" {
+		t.Fatalf("the commands are %q, want the stop of the workload w, then the delete of env-r1", got)
 	}
 	if n := count(t, w.s, `SELECT count(*) FROM runs WHERE id = 'r1' AND vm_deleted_at IS NOT NULL`); n != 1 {
 		t.Error("the Run keeps no time of its VM's delete")
 	}
 	time.Sleep(200 * time.Millisecond)
-	if got := w.log(t, 2); len(got) != 2 {
+	if got := w.log(t, 3); len(got) != 3 {
 		t.Errorf("the commands are %q: a VM that is deleted gets no more command", got)
 	}
 }
 
 // A create that fails is tried again at each retry pass, with its error
-// on the Run, until it exits 0.
+// on the Run, until it exits 0. Only its first failure writes a warning
+// Log.
 func TestAFailedCreateIsTriedAgain(t *testing.T) {
 	w := newVMWorld(t, "echo try >>LOG; test -e DIR/capacity || { echo no capacity in the zone; exit 1; }",
 		"true", nil)
@@ -247,6 +275,11 @@ func TestAFailedCreateIsTriedAgain(t *testing.T) {
 	v := vmOf(t, w.s)
 	if v.created || !strings.Contains(v.createError, "no capacity in the zone") {
 		t.Errorf("the Run's VM is %+v, want the create's error", v)
+	}
+	warnings := w.vmWarnings(t, 1)
+	if len(warnings) != 1 || warnings[0]["factory.run"] != "r1" || warnings[0]["factory.vm"] != "env-r1" ||
+		warnings[0]["factory.machine_kind"] != "dev-us-east1" {
+		t.Errorf("the warning Logs after 3 failures are %v, want one, with the Run r1 and the VM env-r1", warnings)
 	}
 	if err := os.WriteFile(filepath.Join(w.dir, "capacity"), nil, 0o644); err != nil {
 		t.Fatal(err)
@@ -273,9 +306,9 @@ func TestTheDeleteOfAnEndedDevEnvironmentRunsAfterARestart(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
-	got := w.log(t, 2)
-	if got[0] != "delete env-r1" || got[1] != "delete env-r1" {
-		t.Errorf("the commands are %q, want the delete of env-r1, again after it failed", got)
+	got := w.log(t, 4)
+	if want := []string{"stop w", "delete env-r1", "stop w", "delete env-r1"}; !reflect.DeepEqual(got[:4], want) {
+		t.Errorf("the commands are %q, want %q: the delete of env-r1, again after it failed", got, want)
 	}
 	if err := os.WriteFile(filepath.Join(w.dir, "deletable"), nil, 0o644); err != nil {
 		t.Fatal(err)
@@ -306,5 +339,75 @@ func TestTheVMWaitWarningIsForEachExecutionThatTheRunnerDispatched(t *testing.T)
 	waits, err := s.longVMWaits(at)
 	if want := []vmWait{{run: "r1", execution: "e1"}}; err != nil || !reflect.DeepEqual(waits, want) {
 		t.Errorf("the Executions that wait for a VM are %+v (%v), want %+v", waits, err, want)
+	}
+}
+
+// vmWarnings are the warning Logs about a failed VM command that
+// SolidTrace got, once it has n of them, or after 5 s. Then it waits
+// 200 ms more, so that a warning too many arrives too.
+func (w *vmWorld) vmWarnings(t *testing.T, n int) []map[string]any {
+	t.Helper()
+	found := func() []map[string]any {
+		var warnings []map[string]any
+		for _, ev := range w.solidTrace.RunEvents() {
+			if message, _ := ev["message"].(string); ev["level"] == "warn" &&
+				strings.Contains(message, "command of a dev environment's VM failed") {
+				warnings = append(warnings, ev)
+			}
+		}
+		return warnings
+	}
+	for deadline := time.Now().Add(5 * time.Second); len(found()) < n && time.Now().Before(deadline); {
+		time.Sleep(10 * time.Millisecond)
+	}
+	time.Sleep(200 * time.Millisecond)
+	return found()
+}
+
+// The VM loop runs one command at a time for each VM: wakes and retry
+// passes while a create runs do not start a second one.
+func TestTheVMLoopRunsOneCommandAtATimeForEachVM(t *testing.T) {
+	w := newVMWorld(t, "echo start >>LOG; while [ ! -e DIR/go ]; do sleep 0.02; done; echo end >>LOG", "true", nil)
+	w.log(t, 1)
+	// 20 wakes, and 4 retry passes (each 50 ms).
+	for range 20 {
+		w.s.wakeVMs()
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got := w.log(t, 1); len(got) != 1 {
+		t.Fatalf("the commands are %q while the create runs, want one create", got)
+	}
+	if err := os.WriteFile(filepath.Join(w.dir, "go"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(5 * time.Second); !vmOf(t, w.s).created; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the create did not end")
+		}
+	}
+	if got := w.log(t, 2); !reflect.DeepEqual(got, []string{"start", "end"}) {
+		t.Errorf("the commands are %q, want one create", got)
+	}
+}
+
+// A command that the Dispatcher's Close kills keeps no result: it is not
+// a failure, and the next start runs it again.
+func TestACommandThatTheDispatchersCloseKillsKeepsNoError(t *testing.T) {
+	w := newVMWorld(t, "echo start >>LOG; exec sleep 30", "true", nil)
+	w.log(t, 1)
+	if err := w.d.Close(); err != nil {
+		t.Fatal(err)
+	}
+	key, _ := base64.StdEncoding.DecodeString(testEncryptionKey)
+	s, err := openStore(filepath.Join(w.dir, "dispatcher.sqlite3"), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.close()
+	if v := vmOf(t, s); v.created || v.createError != "" {
+		t.Errorf("after the Close, the Run's VM is %+v, want no create and no error", v)
+	}
+	if warnings := w.vmWarnings(t, 0); len(warnings) != 0 {
+		t.Errorf("the killed create wrote the warning Logs %v", warnings)
 	}
 }
