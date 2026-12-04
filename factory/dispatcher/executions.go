@@ -3,6 +3,7 @@ package dispatcher
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -121,29 +122,15 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 		d.serverError(w, "read the Factory settings", err)
 		return
 	}
-	// A dev environment clones, saves and commits as the person who
-	// started it, with their own token. A task Run uses the connection's
-	// token, as the factory.
-	forgeUser, token := forge.BitbucketTokenUser, ""
-	var committer *dispatcherapi.Committer
-	switch {
-	case e.kind == dispatcherapi.RunEnvironment:
-		own, err := d.store.starterForgeToken(e.runID)
-		if errors.Is(err, errNotFound) {
-			d.endByDispatcher(e.id, starterHasNoForgeToken, nil)
-			writeProblem(w, http.StatusConflict, starterHasNoForgeToken)
-			return
-		}
-		if err != nil {
-			d.serverError(w, "open the Bitbucket token of the person who started the dev environment", err)
-			return
-		}
-		forgeUser, token, committer = forge.BitbucketAPITokenUser, own.token, &own.committer
-	case settings.Connection != "":
-		if token, err = d.store.connectionToken(e.organizationID, settings.Connection); err != nil {
-			d.serverError(w, "open the connection's token", err)
-			return
-		}
+	access, err := d.forgeAccess(e, settings.Connection)
+	if errors.Is(err, errStarterHasNoForgeToken) {
+		d.endByDispatcher(e.id, starterHasNoForgeToken, nil)
+		writeProblem(w, http.StatusConflict, starterHasNoForgeToken)
+		return
+	}
+	if err != nil {
+		d.serverError(w, "open the Execution's forge token", err)
+		return
 	}
 	// A dev environment runs no agent: it has no account, and its
 	// machine gets no account token.
@@ -261,9 +248,9 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 		GitURL:            gitURL,
 		Project:           run.project,
 		Folder:            run.folder,
-		ForgeUsername:     forgeUser,
-		ForgeToken:        token,
-		Committer:         committer,
+		ForgeUsername:     access.user,
+		ForgeToken:        access.token,
+		Committer:         access.committer,
 		AccountToken:      accountToken,
 		SessionID:         run.sessionID,
 		Resume:            run.resume,
@@ -282,6 +269,41 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 		Restore:           run.restore,
 		Kind:              e.kind,
 	})
+}
+
+// forgeAccess is how an Execution's checkout reaches the forge: the user
+// and the token that git's credential helper gives, and the identity of
+// its commits (nil: the factory's own).
+type forgeAccess struct {
+	user, token string
+	committer   *dispatcherapi.Committer
+}
+
+// forgeAccess gives the forge access of e. A dev environment clones,
+// saves and commits as the person who started it, with their own token
+// (errStarterHasNoForgeToken: that person has none). A task Run uses the
+// token of the connection ("": none), as the factory.
+func (d *Dispatcher) forgeAccess(e storedExecution, connection string) (forgeAccess, error) {
+	if e.kind == dispatcherapi.RunEnvironment {
+		own, err := d.store.starterForgeToken(e.runID)
+		if errors.Is(err, errNotFound) {
+			return forgeAccess{}, errStarterHasNoForgeToken
+		}
+		if err != nil {
+			return forgeAccess{}, fmt.Errorf("open the Bitbucket token of the person who started the dev environment: %w", err)
+		}
+		return forgeAccess{user: forge.BitbucketAPITokenUser, token: own.token, committer: &own.committer}, nil
+	}
+	access := forgeAccess{user: forge.BitbucketTokenUser}
+	if connection == "" {
+		return access, nil
+	}
+	token, err := d.store.connectionToken(e.organizationID, connection)
+	if err != nil {
+		return forgeAccess{}, fmt.Errorf("open the connection's token: %w", err)
+	}
+	access.token = token
+	return access, nil
 }
 
 // maxPlace is the longest machine name or attach command that a task

@@ -35,6 +35,8 @@ const noPersonForgeToken = "a dev environment clones and saves with your own Bit
 const starterHasNoForgeToken = "the person who started the dev environment has no Bitbucket token: " +
 	"set your Bitbucket token in Settings first (Console, Settings → Account)"
 
+var errStarterHasNoForgeToken = errors.New(starterHasNoForgeToken)
+
 // maxCommitName is the longest name of a person's commits.
 const maxCommitName = 256
 
