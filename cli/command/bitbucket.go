@@ -13,9 +13,6 @@ import (
 	"strings"
 )
 
-// bitbucketUsage is the help of `bitbucket`.
-const bitbucketUsage = "solidtrace bitbucket login: save your Bitbucket email and API token for open-pr and update-pr. Run it in a terminal."
-
 // bitbucketUserURL is the Bitbucket Cloud API call that checks an email and
 // a token.
 const bitbucketUserURL = "https://api.bitbucket.org/2.0/user"
@@ -44,8 +41,7 @@ type Terminal interface {
 
 func bitbucket(ctx context.Context, args []string, env Env) int {
 	if len(args) != 1 || args[0] != "login" {
-		fmt.Fprintln(env.Stderr, bitbucketUsage)
-		return 2
+		return wrongCall(env, "bitbucket")
 	}
 	var term Terminal
 	var err error

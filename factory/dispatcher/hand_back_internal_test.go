@@ -23,7 +23,11 @@ var ana = actor{kind: actorPerson, id: "201", name: "ana@example.com"}
 
 // handBackPeople gives Ana (who takes the Run over) and Ben active
 // factory tokens as members of Organization 7, and Dana as an Admin.
+// SolidTrace refuses the run events, so the outbox keeps each event for
+// the tests to count: else the send loop can send and remove an event
+// before a test counts it.
 func handBackPeople(w *adminWorld) {
+	w.solidTrace.EventStoreDown(true)
 	for _, p := range []struct{ token, sub, name, role string }{
 		{"stk_ana", ana.id, ana.name, "member"}, {"stk_ben", "202", "ben@example.com", "member"},
 		{"stk_dana", "203", "dana@example.com", "admin"},
