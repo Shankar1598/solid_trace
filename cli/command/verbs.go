@@ -127,6 +127,30 @@ solidtrace capture status [--all]
 `,
 		},
 		{
+			name:     "env",
+			synopsis: "env start|list  Start a dev environment (a shell on a new VM), or list yours",
+			run:      envCommand,
+			help: `solidtrace env start --region REGION [--project PROJECT] [--branch BRANCH] [--dispatcher URL]
+    Start a dev environment: a new VM of the environment machine kind
+    REGION (its name, or the region at the end of one kind's name, such
+    as us-east1), with the repository of PROJECT cloned on a new
+    branch from BRANCH, the setup command of the factory file's
+    [environment], and your shell. With no --project, the Project is
+    the one whose Factory settings name the current git repository. It
+    prints the Run's id and link, waits until the shell is ready, and
+    prints the command that attaches you. The dev environment ends at a
+    stop (solidtrace stop RUN_ID), after its idle limit with no one
+    attached or logged in (default 1 hour), or at its total limit
+    (default 12 hours), with a warning in the shell 10 minutes before.
+    At the end, the work that you did not commit is saved to the Run's
+    WIP ref, and the database state is lost.
+solidtrace env list [--dispatcher URL]
+    List your dev environments that are not ended, newest first, with
+    the machine kind, the branch that each started from, the Run's
+    state, and the attach command when the shell is ready.
+`,
+		},
+		{
 			name:     "stop",
 			synopsis: "stop RUN_ID  Stop a Run",
 			run:      stop,

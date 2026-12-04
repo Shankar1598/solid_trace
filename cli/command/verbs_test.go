@@ -27,7 +27,7 @@ func TestHelpGivesOneLineForEachCommandAndTheNextSteps(t *testing.T) {
 		if code != 0 || stderr != "" {
 			t.Fatalf("%v: exit %d, stderr %q", args, code, stderr)
 		}
-		for _, want := range []string{"\ncommands[25]:\n", "\n  runs list|get  List the Runs, or show one\n",
+		for _, want := range []string{"\ncommands[26]:\n", "\n  runs list|get  List the Runs, or show one\n",
 			"\n  version  Print the version of this solidtrace\n",
 			"\nhelp[2]:\n  Run `solidtrace <command> --help` for the arguments of one command\n"} {
 			if !strings.Contains(out, want) {
@@ -43,13 +43,13 @@ func TestHelpGivesOneLineForEachCommandAndTheNextSteps(t *testing.T) {
 // Each command in the index has its help, which starts with its forms.
 func TestEachCommandOfTheIndexHasItsHelp(t *testing.T) {
 	_, index, _ := cli(t, "--help")
-	_, lines, _ := strings.Cut(index, "commands[25]:\n")
+	_, lines, _ := strings.Cut(index, "commands[26]:\n")
 	lines, _, _ = strings.Cut(lines, "help[")
 	var names []string
 	for _, line := range strings.Split(strings.TrimSpace(lines), "\n") {
 		names = append(names, strings.Fields(line)[0])
 	}
-	if len(names) != 25 {
+	if len(names) != 26 {
 		t.Fatalf("%d commands in the index:\n%s", len(names), index)
 	}
 	for _, name := range names {
