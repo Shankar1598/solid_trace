@@ -40,19 +40,55 @@ type factoryFile struct {
 	AllowedHosts []string             `json:"allowed_hosts,omitempty"`
 	Limits       dispatcherapi.Limits `json:"limits"`
 	SaveExclude  []string             `json:"save_exclude,omitempty"`
+	// Environment is the file's [environment]: what a dev environment's
+	// Execution runs in place of Setup, and its limits in place of
+	// Limits.
+	Environment environmentFile `json:"environment"`
+}
+
+// environmentFile is the [environment] of a factory file.
+type environmentFile struct {
+	// Setup is the command that starts the dev environment's background
+	// work (such as the dev stack) and returns.
+	Setup  string               `json:"setup,omitempty"`
+	Limits dispatcherapi.Limits `json:"limits"`
 }
 
 // limits are the file's limits, with the default for each that it does
 // not set.
 func (f factoryFile) limits() dispatcherapi.Limits {
-	l := defaultLimits
-	if f.Limits.IdleSeconds > 0 {
-		l.IdleSeconds = f.Limits.IdleSeconds
+	return withDefaults(f.Limits, defaultLimits)
+}
+
+// environmentLimits are the limits of a dev environment's Execution: the
+// file's [environment] limits, with the default for each that it does
+// not set.
+func (f factoryFile) environmentLimits() dispatcherapi.Limits {
+	return withDefaults(f.Environment.Limits, dispatcherapi.Limits{
+		IdleSeconds:  int64(dispatcherapi.DefaultEnvironmentIdleLimit / time.Second),
+		TotalSeconds: int64(dispatcherapi.DefaultEnvironmentTotalLimit / time.Second),
+	})
+}
+
+// executionOf is the setup command and the limits of an Execution of a
+// Run of kind.
+func (f factoryFile) executionOf(kind dispatcherapi.RunKind) (setup string, limits dispatcherapi.Limits) {
+	if kind == dispatcherapi.RunEnvironment {
+		return f.Environment.Setup, f.environmentLimits()
 	}
-	if f.Limits.TotalSeconds > 0 {
-		l.TotalSeconds = f.Limits.TotalSeconds
+	return f.Setup, f.limits()
+}
+
+// withDefaults is l with the limit of defaults for each that it does not
+// set.
+func withDefaults(l, defaults dispatcherapi.Limits) dispatcherapi.Limits {
+	if l.IdleSeconds > 0 {
+		defaults.IdleSeconds = l.IdleSeconds
 	}
-	return l
+	if l.TotalSeconds > 0 {
+		defaults.TotalSeconds = l.TotalSeconds
+	}
+	return defaults
 }
 
 // factoryFilePaths are the places of the factory file, in the order that
@@ -102,11 +138,16 @@ func (d *Dispatcher) readFactoryFile(ctx context.Context, f forge.Forge, reposit
 //	[[checks]]
 //	name = "test"
 //	command = "go test ./..."
+//
+//	[environment]
+//	setup = "bin/dev-start"
+//	idle = "1h"
+//	total = "12h"
 type factoryFileTOML struct {
-	MachineKind  *string  `toml:"machine_kind"`
-	Setup        *string  `toml:"setup"`
-	AllowedHosts []string `toml:"allowed_hosts"`
-	SaveExclude  []string `toml:"save_exclude"`
+	MachineKind  *string    `toml:"machine_kind"`
+	Setup        *string    `toml:"setup"`
+	AllowedHosts []string   `toml:"allowed_hosts"`
+	SaveExclude  []string   `toml:"save_exclude"`
 	Limits       struct {
 		Idle  *string `toml:"idle"`
 		Total *string `toml:"total"`
@@ -115,6 +156,11 @@ type factoryFileTOML struct {
 		Name    string `toml:"name"`
 		Command string `toml:"command"`
 	} `toml:"checks"`
+	Environment struct {
+		Setup *string `toml:"setup"`
+		Idle  *string `toml:"idle"`
+		Total *string `toml:"total"`
+	} `toml:"environment"`
 }
 
 // checkName is the form of a check's name.
@@ -142,7 +188,7 @@ func (d *Dispatcher) parseFactoryFile(body []byte) (factoryFile, string) {
 		}
 		return factoryFile{}, "it has the unknown key " + strings.Join(names, ", ") +
 			"; the keys are machine_kind, setup, allowed_hosts, save_exclude, [limits] idle and total, " +
-			"and [[checks]] name and command"
+			"[[checks]] name and command, and [environment] setup, idle and total"
 	}
 	var f factoryFile
 	if in.MachineKind != nil {
@@ -151,10 +197,16 @@ func (d *Dispatcher) parseFactoryFile(body []byte) (factoryFile, string) {
 			return factoryFile{}, problem
 		}
 	}
-	if in.Setup != nil {
-		f.Setup = strings.TrimSpace(*in.Setup)
-		if f.Setup == "" {
-			return factoryFile{}, "setup is empty: remove it, or give the setup command"
+	for _, s := range []struct {
+		name  string
+		value *string
+		to    *string
+	}{{"setup", in.Setup, &f.Setup}, {"environment.setup", in.Environment.Setup, &f.Environment.Setup}} {
+		if s.value == nil {
+			continue
+		}
+		if *s.to = strings.TrimSpace(*s.value); *s.to == "" {
+			return factoryFile{}, s.name + " is empty: remove it, or give the setup command"
 		}
 	}
 	for i, c := range in.Checks {
@@ -188,13 +240,15 @@ func (d *Dispatcher) parseFactoryFile(body []byte) (factoryFile, string) {
 		name  string
 		value *string
 		to    *int64
-	}{{"idle", in.Limits.Idle, &f.Limits.IdleSeconds}, {"total", in.Limits.Total, &f.Limits.TotalSeconds}} {
+	}{{"limits.idle", in.Limits.Idle, &f.Limits.IdleSeconds}, {"limits.total", in.Limits.Total, &f.Limits.TotalSeconds},
+		{"environment.idle", in.Environment.Idle, &f.Environment.Limits.IdleSeconds},
+		{"environment.total", in.Environment.Total, &f.Environment.Limits.TotalSeconds}} {
 		if l.value == nil {
 			continue
 		}
 		v, err := time.ParseDuration(strings.TrimSpace(*l.value))
 		if err != nil || v < time.Minute || v%time.Second != 0 {
-			return factoryFile{}, fmt.Sprintf("limits.%s must be a duration of 1 minute or more in whole seconds, "+
+			return factoryFile{}, fmt.Sprintf("%s must be a duration of 1 minute or more in whole seconds, "+
 				"such as 45m or 12h, not %q", l.name, *l.value)
 		}
 		*l.to = int64(v / time.Second)

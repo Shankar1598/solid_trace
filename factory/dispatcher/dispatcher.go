@@ -210,6 +210,7 @@ func Open(config Config, options Options) (*Dispatcher, error) {
 	mux.HandleFunc("GET "+dispatcherapi.Path+"/runs", d.person(d.listRuns))
 	mux.HandleFunc("GET "+dispatcherapi.Path+"/runs/{id}", d.person(d.getRun))
 	mux.HandleFunc("POST "+dispatcherapi.Path+"/runs/{id}/stop", d.person(d.stopRun))
+	mux.HandleFunc("GET "+dispatcherapi.Path+"/environments", d.person(d.listEnvironments))
 	// The actions that a Run's kind can refuse, each behind the check.
 	for a, next := range map[runAction]personHandler{actionMessage: d.sendMessage, actionTakeOver: d.takeOverRun,
 		actionHandBack: d.handBackRun, actionInterrupt: d.interruptRun, actionSwitchAccount: d.switchAccount} {
@@ -253,6 +254,7 @@ func Open(config Config, options Options) (*Dispatcher, error) {
 		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/preempting", d.wrapper(d.preempting))
 		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/commands", d.wrapper(d.commands))
 		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/message", d.wrapper(d.messageEvent))
+		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/step", d.wrapper(d.startStep))
 		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/memory", d.wrapper(d.downloadMemory))
 		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/memory/save", d.wrapper(d.saveMemory))
 	}

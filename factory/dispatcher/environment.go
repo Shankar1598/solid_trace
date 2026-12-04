@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -233,12 +234,32 @@ func (c Config) checkStartKind(start dispatcherapi.StartRun) (MachineKind, strin
 	if len(environments) == 0 {
 		return MachineKind{}, "the operator has no environment machine kind: this Dispatcher starts no dev environment"
 	}
-	k, ok := c.MachineKind(start.MachineKind)
-	if start.MachineKind == "" || !ok || k.Purpose != PurposeEnvironment {
+	k, ok := c.environmentKind(start.MachineKind)
+	if start.MachineKind == "" || !ok {
 		return MachineKind{}, fmt.Sprintf("a dev environment needs machine_kind, an environment machine kind of the "+
-			"operator (%s), not %q", strings.Join(environments, ", "), start.MachineKind)
+			"operator (%s) or the region at the end of one name, not %q", strings.Join(environments, ", "), start.MachineKind)
 	}
 	return k, ""
+}
+
+// environmentKind is the environment machine kind that name selects:
+// the kind of that name, else the one environment kind whose name ends
+// with -<name>, so that a person can give a region, such as us-east1
+// for dev-us-east1. Two such kinds select none.
+func (c Config) environmentKind(name string) (MachineKind, bool) {
+	if k, ok := c.MachineKind(name); ok {
+		return k, k.Purpose == PurposeEnvironment
+	}
+	var found []MachineKind
+	for _, k := range c.MachineKinds {
+		if k.Purpose == PurposeEnvironment && strings.HasSuffix(k.Name, "-"+name) {
+			found = append(found, k)
+		}
+	}
+	if len(found) != 1 {
+		return MachineKind{}, false
+	}
+	return found[0], true
 }
 
 // poolFull is the error of a start on an environment machine kind that
@@ -359,3 +380,123 @@ func (c Config) environmentCommand(op vmOp, vm, machineKind string) (string, err
 
 // shellSafe is a word that sh reads as itself.
 var shellSafe = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
+
+// The start of a dev environment's Execution: the wrapper's step call
+// at the end of each start step (dispatcherapi.StartStep) records a run
+// event with the step's time, so that a person sees which step is slow.
+// The step of the shell sets the Execution's ready_at: the CLI waits for
+// it before it prints the attach command.
+
+// eventStartStep is the run event of a start step.
+const eventStartStep = "start_step"
+
+// startSteps are the start steps that the step call takes.
+var startSteps = []string{dispatcherapi.StepCloned, dispatcherapi.StepSetup, dispatcherapi.StepReady}
+
+// startStep records a start step of a running Execution.
+func (d *Dispatcher) startStep(w http.ResponseWriter, r *http.Request, e storedExecution) {
+	var step dispatcherapi.StartStep
+	if !decode(w, r, &step, "the body must be a JSON object with step and at") {
+		return
+	}
+	if !slices.Contains(startSteps, step.Step) {
+		writeProblem(w, http.StatusBadRequest, "the step must be one of "+strings.Join(startSteps, ", "))
+		return
+	}
+	err := d.store.recordStartStep(e.id, step, d.now())
+	switch {
+	case errors.Is(err, errEnded):
+		writeProblem(w, http.StatusConflict, errEnded.Error())
+	case err != nil:
+		d.serverError(w, "record the start step", err)
+	default:
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// recordStartStep records the start step of the running Execution at at:
+// the run event, with the seconds from the Execution's start (both on
+// the Dispatcher's clock), and ready_at for the step of the shell. A
+// repeat of that step keeps the first ready_at.
+func (s *store) recordStartStep(executionID string, step dispatcherapi.StartStep, at time.Time) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var runID, state string
+	var started sql.NullInt64
+	if err := tx.QueryRow(`SELECT run_id, state, started_at FROM executions WHERE id = ?`, executionID).
+		Scan(&runID, &state, &started); err != nil {
+		return err
+	}
+	if state != dispatcherapi.ExecutionRunning {
+		return errEnded
+	}
+	if step.Step == dispatcherapi.StepReady {
+		if _, err := tx.Exec(`UPDATE executions SET ready_at = ? WHERE id = ? AND ready_at IS NULL`, at.UnixMicro(),
+			executionID); err != nil {
+			return err
+		}
+	}
+	details := map[string]any{"execution.id": executionID, "step.name": step.Step,
+		"step.wrapper_time": step.At.UTC().Format(time.RFC3339Nano)}
+	if started.Valid {
+		details["step.seconds"] = at.Sub(time.UnixMicro(started.Int64)).Seconds()
+	}
+	if err := recordEvent(tx, at, runID, eventStartStep, details); err != nil {
+		return err
+	}
+	return s.commit(tx)
+}
+
+// listEnvironments lists the dev environments of the person that are not
+// ended, newest first, each with its Executions: the attach command is on
+// the last one.
+func (d *Dispatcher) listEnvironments(w http.ResponseWriter, r *http.Request, p person) {
+	runs, err := d.store.environments(p)
+	if err != nil {
+		d.serverError(w, "list the dev environments", err)
+		return
+	}
+	for i := range runs {
+		runs[i] = d.withURL(runs[i], p)
+	}
+	writeJSON(w, http.StatusOK, dispatcherapi.Runs{Runs: runs})
+}
+
+// environments reads the dev environments that the person p started and
+// that are not ended, newest first, with their Executions.
+func (s *store) environments(p person) ([]dispatcherapi.Run, error) {
+	rows, err := s.db.Query(`SELECT id FROM runs WHERE organization_id = ? AND kind = ? AND started_by_kind = ''
+		AND started_by_id = ? AND state NOT IN `+inList(len(endedStates))+` ORDER BY created_at DESC, id DESC`,
+		append([]any{p.organization.id, dispatcherapi.RunEnvironment, p.id}, anys(endedStates)...)...)
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	runs := []dispatcherapi.Run{}
+	for _, id := range ids {
+		run, err := s.runWithExecutions(p.organization.id, id)
+		if errors.Is(err, errNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		runs = append(runs, run)
+	}
+	return runs, nil
+}

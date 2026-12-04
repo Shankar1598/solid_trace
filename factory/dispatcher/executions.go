@@ -164,7 +164,8 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 		d.serverError(w, "read the Execution's factory file", err)
 		return
 	}
-	run, err := d.store.startExecution(e.id, d.now(), file.limits())
+	setup, limits := file.executionOf(e.kind)
+	run, err := d.store.startExecution(e.id, d.now(), limits)
 	if errors.Is(err, errEnded) {
 		writeProblem(w, http.StatusConflict, errEnded.Error())
 		return
@@ -253,7 +254,7 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 		Uploads:           uploads,
 		MCP:               mcp,
 		FactoryFile:       file.Path,
-		Setup:             file.Setup,
+		Setup:             setup,
 		Checks:            file.Checks,
 		SaveExclude:       file.SaveExclude,
 		WIPRef:            wipRef,
@@ -261,6 +262,7 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 		Messages:          run.messages,
 		Form:              run.form,
 		Restore:           run.restore,
+		Kind:              e.kind,
 	})
 }
 

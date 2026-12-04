@@ -493,6 +493,11 @@ var migrations = []string{
 	ALTER TABLE runs ADD COLUMN vm_deleted_at INTEGER;
 	ALTER TABLE runs ADD COLUMN vm_delete_error TEXT NOT NULL DEFAULT '';
 	CREATE INDEX runs_vms ON runs (id) WHERE vm != '' AND vm_deleted_at IS NULL;`,
+
+	// ready_at is when the shell of a dev environment's Execution was
+	// ready (the wrapper's step call of dispatcherapi.StepReady; NULL is
+	// not yet).
+	`ALTER TABLE executions ADD COLUMN ready_at INTEGER;`,
 }
 
 // store is the Dispatcher's SQLite database.
@@ -661,7 +666,7 @@ func insertRun(tx *sql.Tx, r storedRun) (bool, error) {
 
 const runColumns = `id, organization_slug, project, prompt, state, started_by_kind, started_by_id, started_by_name,
 	created_at, reason, question, summary, scheduled_by_id, scheduled_by_name, title, link, attributes, pr_url, flags,
-	pr_outcome, closed_at, kind, machine_kind`
+	pr_outcome, closed_at, kind, machine_kind, base_branch`
 
 func scanRun(row interface{ Scan(...any) error }) (dispatcherapi.Run, error) {
 	var r dispatcherapi.Run
@@ -671,7 +676,7 @@ func scanRun(row interface{ Scan(...any) error }) (dispatcherapi.Run, error) {
 	var closed sql.NullInt64
 	err := row.Scan(&r.ID, &r.Organization, &r.Project, &r.Prompt, &r.State, &r.StartedBy.Kind, &r.StartedBy.ID,
 		&r.StartedBy.Name, &created, &r.Reason, &r.Question, &r.Summary, &scheduledBy.ID, &scheduledBy.Name,
-		&r.Title, &r.Link, &attributes, &r.PRURL, &flags, &r.PROutcome, &closed, &r.Kind, &r.MachineKind)
+		&r.Title, &r.Link, &attributes, &r.PRURL, &flags, &r.PROutcome, &closed, &r.Kind, &r.MachineKind, &r.BaseBranch)
 	if err != nil {
 		return r, err
 	}

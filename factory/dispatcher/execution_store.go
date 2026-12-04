@@ -284,9 +284,9 @@ func (s *store) startExecution(id string, at time.Time, limits dispatcherapi.Lim
 	// terminal, and the Run keeps its messages until the take-over ends.
 	// It gets the prompt, which its wrapper gives the harness only when the
 	// take-over starts the Agent session (no Execution before it started
-	// the harness).
+	// the harness). A dev environment has no Agent session to resume.
 	if interactive {
-		run.resume = true
+		run.resume = run.sessionID != ""
 	} else if run.messages, err = takeKeptMessages(tx, runID, id, state == dispatcherapi.ExecutionDispatched); err != nil {
 		return run, err
 	}
@@ -860,7 +860,7 @@ func executionsIn(ctx context.Context, q interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 }, runID string) ([]dispatcherapi.Execution, error) {
 	rows, err := q.QueryContext(ctx, `SELECT id, state, dispatched_at, started_at, ended_at, task_delivered_at, end_reason,
-		exit_code, background_tasks_killed, account, form, vm, attach, taken_over_by_id, taken_over_by_name
+		exit_code, background_tasks_killed, account, form, vm, attach, taken_over_by_id, taken_over_by_name, ready_at
 		FROM executions WHERE run_id = ? ORDER BY dispatched_at, rowid`, runID)
 	if err != nil {
 		return nil, err
@@ -870,10 +870,10 @@ func executionsIn(ctx context.Context, q interface {
 	for rows.Next() {
 		var e dispatcherapi.Execution
 		var dispatched int64
-		var started, ended, delivered, exit sql.NullInt64
+		var started, ended, delivered, exit, ready sql.NullInt64
 		var byID, byName string
 		if err := rows.Scan(&e.ID, &e.State, &dispatched, &started, &ended, &delivered, &e.EndReason, &exit,
-			&e.BackgroundTasksKilled, &e.Account, &e.Form, &e.VM, &e.Attach, &byID, &byName); err != nil {
+			&e.BackgroundTasksKilled, &e.Account, &e.Form, &e.VM, &e.Attach, &byID, &byName, &ready); err != nil {
 			return nil, err
 		}
 		if e.Form == "" {
@@ -883,7 +883,7 @@ func executionsIn(ctx context.Context, q interface {
 			e.TakenOverBy = &dispatcherapi.Person{Kind: actorPerson, ID: byID, Name: byName}
 		}
 		e.DispatchedAt = time.UnixMicro(dispatched).UTC()
-		e.StartedAt, e.EndedAt, e.TaskDeliveredAt = timeOf(started), timeOf(ended), timeOf(delivered)
+		e.StartedAt, e.EndedAt, e.TaskDeliveredAt, e.ReadyAt = timeOf(started), timeOf(ended), timeOf(delivered), timeOf(ready)
 		if exit.Valid {
 			code := int(exit.Int64)
 			e.ExitCode = &code

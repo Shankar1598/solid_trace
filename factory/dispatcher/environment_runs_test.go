@@ -112,10 +112,10 @@ func TestAStartIsRefusedWithTheReason(t *testing.T) {
 			"prompt": "Fix the cart"}, "a dev environment takes no prompt"},
 		{"an environment with no machine kind", map[string]any{"kind": "environment"},
 			`a dev environment needs machine_kind, an environment machine kind of the operator ` +
-				`(dev-us-east1, dev-us-west1), not ""`},
+				`(dev-us-east1, dev-us-west1) or the region at the end of one name, not ""`},
 		{"an environment on an agent kind", map[string]any{"kind": "environment", "machine_kind": "standard"},
 			`a dev environment needs machine_kind, an environment machine kind of the operator ` +
-				`(dev-us-east1, dev-us-west1), not "standard"`},
+				`(dev-us-east1, dev-us-west1) or the region at the end of one name, not "standard"`},
 		{"an environment on a kind that the operator has not", map[string]any{"kind": "environment",
 			"machine_kind": "dev-mars"}, `not "dev-mars"`},
 		{"a task Run with a machine kind", map[string]any{"prompt": "Fix the cart", "machine_kind": "dev-us-east1"},
@@ -138,6 +138,29 @@ func TestAStartIsRefusedWithTheReason(t *testing.T) {
 	ana.API("GET", "/api/v1/runs", nil).JSON(t, &runs)
 	if len(runs.Runs) != 0 {
 		t.Errorf("the refused starts made %d Runs", len(runs.Runs))
+	}
+}
+
+// A person can give a region in place of the environment kind: the one
+// environment kind whose name ends with -<region>. A region at the end of
+// two kinds' names selects none.
+func TestARegionSelectsTheOneEnvironmentKindWhoseNameEndsWithIt(t *testing.T) {
+	env := environmentEnv(t, func(e *factorytest.Env) {
+		e.Config.MachineKinds = append(append([]dispatcher.MachineKind{}, environmentKinds...),
+			dispatcher.MachineKind{Name: "gpu-us-west1", MemoryMB: 30000, Purpose: dispatcher.PurposeEnvironment, Max: 1})
+	})
+	ana := env.Member("Ana")
+	var run dispatcherapi.Run
+	a := startEnvironment(ana, "us-east1")
+	a.JSON(t, &run)
+	if a.Status != http.StatusCreated || run.MachineKind != "dev-us-east1" {
+		t.Errorf("the start in us-east1: %d %s, want a dev environment on dev-us-east1", a.Status, a.Body)
+	}
+	for _, region := range []string{"us-west1", "east1-x", "dev"} {
+		if a := startEnvironment(ana, region); a.Status != http.StatusBadRequest ||
+			!strings.Contains(string(a.Body), "or the region at the end of one name") {
+			t.Errorf("the start in %s: %d %s, want 400", region, a.Status, a.Body)
+		}
 	}
 }
 

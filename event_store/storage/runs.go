@@ -76,6 +76,10 @@ import (
 //     the Runner): execution.id, machine_lost.reason ("machine lost"),
 //     machine_lost.restart and, for a headless Execution,
 //     machine_lost.in_a_row, as for a preemption.
+//   - start_step (a start step of a dev environment's Execution ended:
+//     cloned, setup returned, shell ready): execution.id, step.name,
+//     step.seconds (from the Execution's start, on the Dispatcher's clock)
+//     and step.wrapper_time (when the wrapper saw the step end).
 //   - interventions (message_accepted, interrupt, stop, take_over,
 //     account_switched, continue): actor.* is the actor who did it.
 //   - closed: run.close_reason (pr_merged, pr_declined or no_activity)

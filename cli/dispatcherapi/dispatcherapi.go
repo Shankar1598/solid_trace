@@ -149,6 +149,9 @@ type Run struct {
 	// MachineKind is the machine kind that the person selected for a dev
 	// environment ("" for a task Run: its factory file names its kind).
 	MachineKind string `json:"machine_kind,omitempty"`
+	// BaseBranch is the branch that the Run's branch starts from ("" is
+	// the repository's default branch).
+	BaseBranch string `json:"base_branch,omitempty"`
 	// Project is the Project whose Factory settings the Run uses.
 	Project string `json:"project"`
 	Prompt  string `json:"prompt"`
@@ -283,6 +286,10 @@ type Execution struct {
 	// TakenOverBy is the person who took the Run over, for an Execution
 	// in the interactive form.
 	TakenOverBy *Person `json:"taken_over_by,omitempty"`
+	// ReadyAt is when the shell of a dev environment's Execution was
+	// ready for a person to attach (StepReady). nil: not yet, or not a
+	// dev environment.
+	ReadyAt *time.Time `json:"ready_at,omitempty"`
 }
 
 // Report outcomes.
@@ -456,6 +463,11 @@ type Task struct {
 	// restores the work-in-progress save into the new checkout (nil: no
 	// restore).
 	Restore *Restore `json:"restore,omitempty"`
+	// Kind is RunEnvironment for the Execution of a dev environment (""
+	// is RunTask). Then Setup is the factory file's environment setup
+	// command, Limits are its environment limits, and the wrapper starts
+	// the run user's login shell in the terminal, with no harness.
+	Kind RunKind `json:"kind,omitempty"`
 }
 
 // Restore tells a new Execution that the machine of the Run's last
@@ -520,6 +532,37 @@ const (
 	DefaultIdleLimit  = 30 * time.Minute
 	DefaultTotalLimit = 8 * time.Hour
 )
+
+// The default limits of a dev environment's Execution. The factory
+// file's [environment] can change them. A dev environment is idle when no
+// person is attached to it (no hc connect) and no login session is open
+// on its VM.
+const (
+	DefaultEnvironmentIdleLimit  = time.Hour
+	DefaultEnvironmentTotalLimit = 12 * time.Hour
+)
+
+// The start steps of a dev environment's Execution (StartStep.Step), in
+// their order.
+const (
+	// StepCloned: the clone, with its submodules, and the Run's branch
+	// are done.
+	StepCloned = "cloned"
+	// StepSetup: the environment setup command returned. It starts the
+	// background work and does not wait for it.
+	StepSetup = "setup returned"
+	// StepReady: the shell runs, and a person can attach.
+	StepReady = "shell ready"
+)
+
+// StartStep is the body of the wrapper's step call: a start step of a
+// dev environment's Execution ended at At, on the wrapper's clock. The
+// Dispatcher records a run event for each, so that a person sees which
+// step is slow, and StepReady sets the Execution's ReadyAt.
+type StartStep struct {
+	Step string    `json:"step"`
+	At   time.Time `json:"at"`
+}
 
 // Limits are the time limits of an Execution, in seconds. At a limit, the
 // wrapper interrupts the agent and ends the Execution with the reason
@@ -888,8 +931,9 @@ type StartRun struct {
 	// branch that its Run's branch starts from.
 	Kind RunKind `json:"kind,omitempty"`
 	// MachineKind is the environment machine kind of a dev environment,
-	// such as dev-us-east1. A task Run gives none: its factory file
-	// names its kind.
+	// such as dev-us-east1, or a region, such as us-east1, when the
+	// name of exactly one environment kind ends with -<region>. A task
+	// Run gives none: its factory file names its kind.
 	MachineKind string `json:"machine_kind,omitempty"`
 }
 
@@ -1463,6 +1507,15 @@ func (c *Client) Get(ctx context.Context, id string) (Run, error) {
 	var run Run
 	err := c.call(ctx, http.MethodGet, "/runs/"+url.PathEscape(id), nil, &run)
 	return run, err
+}
+
+// Environments reads the dev environments that the token's person
+// started and that are not ended (not stopped, done or failed), newest
+// first, each with its Executions.
+func (c *Client) Environments(ctx context.Context) ([]Run, error) {
+	var runs Runs
+	err := c.call(ctx, http.MethodGet, "/environments", nil, &runs)
+	return runs.Runs, err
 }
 
 // List reads the Runs of the token's Organization, newest first.

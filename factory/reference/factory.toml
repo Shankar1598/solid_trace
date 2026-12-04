@@ -36,3 +36,15 @@ command = "go test ./..."
 [[checks]]
 name = "lint"
 command = "golangci-lint run"
+
+# A dev environment (solidtrace env start): what its Execution runs in place
+# of setup, and its limits in place of [limits]. The setup command starts
+# the background work (such as the dev stack) and returns at once; its
+# output and that of the background work go to a log file of the wrapper.
+# A dev environment is idle when no person is attached to its shell (hc
+# connect) and no one is logged in to its VM (default 1h); its total
+# limit is from its start (default 12h). Each is 1m or more.
+[environment]
+setup = "bin/dev-start"
+idle = "1h"
+total = "12h"
