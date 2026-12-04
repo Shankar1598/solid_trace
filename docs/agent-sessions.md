@@ -792,6 +792,7 @@ Each member opens **Runs** in the Organization's navigation. The page shows each
 - Filter by **Project** and by **State**. **Waiting on a person** shows the Runs that wait for an answer, in one click; click it again to see all states. The filters are in the page's URL, so you can share a filtered view.
 - Each Run that is not closed has an event in the last 30 days, because a Run closes after 30 days with no activity. To see older Runs, set a longer range.
 - Click a Run's title to open its page.
+- A [dev environment](#work-in-a-dev-environment) has **Dev environment** and its machine kind below its id.
 
 ## Read a Run
 
@@ -800,6 +801,7 @@ The Run page shows one Run from its run events:
 - The state and its reason, the trigger and who started the Run, the Project, the repository, the folder, the base branch, and the PR with its outcome.
 - The **Executions**: for each, its start, its end, its duration, why it ended, the subscription account, the VM, and its form (headless, or take-over). An Execution that has not ended shows "Live".
 - While the Run is taken over: who took it over, the VM, and the command that attaches to its terminal there.
+- For a [dev environment](#work-in-a-dev-environment), in place of the take-over: the machine kind, the VM, the command that attaches to its shell, and its start steps. It has no PR, report, Evidence, Agent sessions or memory part.
 - The **interventions**: each message, interrupt, stop, take-over, account switch and continue, with the person who did it. Below them, all the events of the Run in order.
 - The **last report**: each check with pass or fail and the last lines of its output, the files of its Evidence (an image shows on the page; click another file to download it), and `evidence/report.md` in full. A done report with no check that passed shows **no Evidence**. The report of an Issue or a Monitor Run shows its cause report.
 - Links to the Run's Agent sessions, and the CLI commands to message the Run, take it over or stop it. Over MCP, `message_run`, `interrupt_run` and `stop_run` message, interrupt and stop a Run.
@@ -865,7 +867,7 @@ An agent machine can go during an Execution: a Spot VM that the cloud takes back
 - **The preemption save:** when the machine goes with a notice, after the agent stops.
 - **The save at the end of a take-over:** when the take-over ends, after its processes stop, only when the work changed since the last save. A file that the save leaves out is a change also, so that the next agent is told of it. A file that is ignored is not.
 
-A save is a commit of the working tree, with the Run's HEAD as its parent, and the message "WIP [skip ci]: saved by the factory at <UTC time>, Run <id>, Execution <id>, reason <checkpoint|preempted|machine stopped|take-over ended>. Not reviewed." Commits that are not pushed go with it: when the push of the Run's branch fails at a preemption (for example, a person pushed to the branch), the WIP ref keeps the save. The save does not change the agent's index, HEAD or branch, and it does not run the hooks or the programs of the checkout's git configuration.
+A save is a commit of the working tree, with the Run's HEAD as its parent, and the message "WIP [skip ci]: saved by the factory at <UTC time>, Run <id>, Execution <id>, reason <checkpoint|preempted|machine stopped|take-over ended|dev environment ended>. Not reviewed." Commits that are not pushed go with it: when the push of the Run's branch fails at a preemption (for example, a person pushed to the branch), the WIP ref keeps the save. The save does not change the agent's index, HEAD or branch, and it does not run the hooks or the programs of the checkout's git configuration.
 
 A save leaves out these files, and the preemption event names them:
 
@@ -905,6 +907,46 @@ The Execution after a take-over also restores the save that the take-over made a
 When the save at the end failed, the first message says so. The Execution restores the last checkpoint of the take-over, or an older save, and the first message says that the changes after that save are not back. With no save, it says that no saved work is back. The same is true when the wrapper of the take-over ended with no end call.
 
 When the take-over changed nothing, there is no save and no message about it. The take-over's save stays the one to restore until an Execution does work: the Execution after it can be stopped, taken over or fail in its setup, or its machine or its wrapper can go before it saves. A take-over whose terminal does not start saves the work of the agent in the checkout that it continues, and the next Execution restores that save.
+
+## Work in a dev environment
+
+A dev environment is your shell on a new VM of a dev pool, with the Project's repository and the team's dev stack, and no agent. It is a Run of the kind `environment`. It has no prompt, no report and no PR. You can have more than one dev environment at a time.
+
+**Start** one with:
+
+```bash
+solidtrace env start --region <region> [--branch <branch>] [--project <project>]
+```
+
+- `--region` is an environment machine kind of the operator, such as `dev-us-east1`, or its region, such as `us-east1`. A region selects the one environment kind whose name ends with `-<region>`.
+- `--branch` is the branch that the dev environment's branch starts from. With none, it is the Project's default base branch, else the repository's default branch.
+- Give `--project` when you are not in the Project's folder.
+
+The command prints the Run's id and the link to its Run page. Then it waits until the shell is ready: the Dispatcher makes a new VM, and the wrapper clones the repository with its submodules, makes the Run's branch and runs the setup command of the factory file's `[environment]` block. Then it prints the command to attach. Ctrl-C stops the wait, not the dev environment. Over MCP, `start_run` with `kind` `environment` and `machine_kind` starts one, and `get_run` gives its attach command first, with `ready` true when the shell is ready.
+
+The operator sets the most dev environments of each machine kind, such as 15. At that number, the Dispatcher refuses the start at once: "<kind> is full (15 of 15): stop one of your environments, or select another region".
+
+**Attach** with the command that `solidtrace env start` prints. `solidtrace env list` and the Run page also show it. It comes from the operator's Take-over setting (`DISPATCHER_TAKE_OVER_ATTACH`), as for a take-over: on an install, the operator's template, such as ssh to the VM, then `sudo -u <run user> hc connect`; on the local factory stack, `docker exec -i -u engineer <vm> sudo -u agent hc connect`. Run it in a terminal. The shell is the run user's login shell, in the checkout. The setup command only starts the dev stack in the background, so the stack can still be starting when you attach: the first team's script shows its status in the shell. When you exit the shell, a new shell starts. A shell that exits 3 times in a row in less than 10 seconds ends the dev environment.
+
+**List** your dev environments that are not ended with `solidtrace env list`: the id, the machine kind, the branch, the state and the attach command (empty while the shell is not ready).
+
+**Follow** it in Console. The Runs page shows **Dev environment** and the machine kind on its row. Its Run page shows the machine kind, the VM, the attach command, and each start step with its time and the seconds from the step before: queued, VM ready, cloned, setup returned and shell ready. So you see which step is slow. The page has no PR, report, Evidence or memory part. A dev environment takes no message, take-over or hand-back: the Dispatcher refuses them.
+
+**Stop** it with `solidtrace stop <run id>`, the Stop button on its Run page, or the MCP tool `stop_run`. It also ends by itself:
+
+- At its idle limit, 1 hour unless the factory file sets another: for that time, no person was attached with hc and no person had a login session on the VM.
+- At its total limit, 12 hours unless the factory file sets another.
+
+Each end that is not a stop has a warning in the shell 10 minutes before it. A person who attaches again resets the idle time. Set the setup command and the limits in the factory file:
+
+```toml
+[environment]
+setup = "bin/dev-environment-start"   # starts the background work, and returns at once
+idle = "1h"
+total = "12h"
+```
+
+**What stays after the end.** The wrapper saves the work that you did not commit, also in each submodule, to the Run's WIP ref `refs/agent-wip/<run id>`, with the reason "dev environment ended". The save's parent is your HEAD, so your commits that are not pushed are in it too. The wrapper does not push the Run's branch: push your commits before the end. Then the Dispatcher deletes the VM. The database state and the running stack are lost, and the next dev environment starts from the mock data again.
 
 ## Try the factory with mock data
 

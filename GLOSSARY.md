@@ -337,8 +337,12 @@ How many whole days the **Agent Project** keeps each **Evidence file**: 90 days 
 _Avoid_: evidence TTL, evidence expiry, file retention
 
 **Run**:
-One unit of work that the factory gives to a coding agent, from its trigger until its PR is merged or declined, or 30 days pass with no activity. It continues across stops, and records who stepped in and the outcome of its PR.
+One unit of work of the factory. A Run has one of two kinds. A task Run is the work that the factory gives to a coding agent, from its trigger until its PR is merged or declined, or 30 days pass with no activity. It continues across stops, and records who stepped in and the outcome of its PR. A **Dev environment** is a Run of the other kind, environment.
 _Avoid_: job, task, agent run
+
+**Dev environment**:
+A **Run** of the kind environment: a person's shell on a new VM of a dev pool, with the **Project**'s repository on a new branch from the branch that the person selects, and no agent, prompt, report or PR. The person starts it with `solidtrace env start` or the MCP tool `start_run`, on an environment machine kind of the operator (a region), and attaches to its shell. It ends at a stop, at its idle limit (no person attached for 1 hour) or at its total limit (12 hours). At its end, the work that the person did not commit is saved to the Run's WIP ref, and the VM is deleted with its database state. The operator sets the most dev environments of each machine kind, and the **Dispatcher** refuses a start when the machine kind has that number.
+_Avoid_: sandbox, dev box, dev VM, workspace
 
 **Active Run**:
 A **Run** that has an **Execution** waiting to start or working, or that waits on a person or an account limit, or whose PR is open.
@@ -377,7 +381,7 @@ A **Project**'s settings for the **Factory**: its repository and folder, the bra
 _Avoid_: factory config, factory.yaml
 
 **Factory file**:
-The file `.solidtrace/factory.toml` in a repository that says how the **Factory** works on it: the machine kind, the setup command, the named check commands, the extra hosts that agents can reach, the time limits of an **Execution** and more patterns that a work-in-progress save leaves out. The **Dispatcher** reads it from the default branch only, from the **Project**'s folder first and then from the root, when it starts each Execution, so a change applies after a person merges it. A file with an error fails the **Run** with the reason.
+The file `.solidtrace/factory.toml` in a repository that says how the **Factory** works on it: the machine kind, the setup command, the named check commands, the extra hosts that agents can reach, the time limits of an **Execution** and more patterns that a work-in-progress save leaves out. Its `[environment]` block has the setup command of a **Dev environment** (it starts the background work and returns at once) and its idle and total limits. The **Dispatcher** reads it from the default branch only, from the **Project**'s folder first and then from the root, when it starts each Execution, so a change applies after a person merges it. A file with an error fails the **Run** with the reason.
 _Avoid_: factory config, factory.yaml, Factory settings (those are in the Dispatcher)
 
 **Factory memory**:
@@ -401,7 +405,7 @@ What a **Run** that an **Issue** or a **Monitor** started found: the cause of th
 _Avoid_: root cause analysis, RCA, diagnosis
 
 **Take-over**:
-A person's move from steering a **Run** by messages to working in its **Agent session** at a terminal. It continues the same Agent session in a new **Execution**. A person can also start a Run in a take-over: then no headless Execution runs first, and the Agent session starts at the terminal with the Run's prompt.
+A person's move from steering a **Run** by messages to working in its **Agent session** at a terminal. It continues the same Agent session in a new **Execution**. A person can also start a Run in a take-over: then no headless Execution runs first, and the Agent session starts at the terminal with the Run's prompt. A **Dev environment** is in a take-over from its start, by the person who started it: its terminal is a shell, with no Agent session, and it has no **Hand-back**.
 _Avoid_: attach, hijack
 
 **Hand-back**:
@@ -457,6 +461,7 @@ _Avoid_: command, mention, slash command
 - A **Run** that reports done shows its **Evidence**; with no check that passed, it shows no Evidence
 - A **Run** has one or more **Executions**, and usually one **Agent session**, which each Execution continues
 - The **Dispatcher** starts each **Execution** of a **Run**; SolidTrace keeps the Run's record
+- A **Dev environment** has one **Execution**, a **Take-over** by the person who started it, on a VM of its own that no other Run uses
 
 ## Example dialogue
 

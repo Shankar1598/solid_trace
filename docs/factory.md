@@ -276,7 +276,7 @@ If the Nomad APM does not scale a group in your cluster (cluster check 4 of the 
 
 ## Environment pools
 
-A dev environment is a person's shell on a new VM of a dev pool, with no agent. Each dev environment gets its own VM, and the VM is deleted when the environment ends. The Dispatcher makes and deletes these VMs itself, with two commands of yours. The Nomad Autoscaler does not scale a dev pool: it cannot add a VM to a pool that has none.
+A dev environment is a person's shell on a new VM of a dev pool, with no agent. Each dev environment gets its own VM, and the VM is deleted when the environment ends. The Dispatcher makes and deletes these VMs itself, with two commands of yours. The Nomad Autoscaler does not scale a dev pool: it cannot add a VM to a pool that has none. How a person starts, attaches to and stops a dev environment is in [Work in a dev environment](agent-sessions.md#work-in-a-dev-environment).
 
 1. **The kind.** Add an environment kind to `DISPATCHER_MACHINE_KINDS` as `name=memory:environment:max`, such as `dev-us-east1=30000:environment:15`. The memory is what the task reserves (all of the VM). The Dispatcher refuses a start when the kind has `max` dev environments that are not ended. Only dev environments go to an environment kind, and a task Run never does.
 2. **The node pool.** Make the Nomad node pool of the kind's name, as in step 2 (`nomad node pool apply`). Nomad registers a job only in a node pool that exists, and the pool has no node until the first dev environment.
