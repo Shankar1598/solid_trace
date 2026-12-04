@@ -14,6 +14,7 @@ import (
 
 	"github.com/solidtrace/cli/capture"
 	"github.com/solidtrace/cli/dispatcherapi"
+	"github.com/solidtrace/cli/internal/axi"
 )
 
 // projects is 'projects list', 'projects get PROJECT' and 'projects set
@@ -73,6 +74,8 @@ func projects(ctx context.Context, args []string, env Env) int {
 		return 0
 	}
 	printProjects(env.Stdout, list)
+	axi.Help(env.Stdout, "Run `solidtrace projects get <project>` to show the Factory settings of one Project",
+		"Run `solidtrace start --project <project> <prompt>` to start a Run")
 	return 0
 }
 
@@ -91,17 +94,16 @@ func printSettings(out io.Writer, s dispatcherapi.FactorySettings) {
 }
 
 func printProjects(out io.Writer, list []dispatcherapi.FactorySettings) {
-	tw := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "PROJECT\tREPOSITORY\tFOLDER\tBASE BRANCH\tCONNECTION")
-	for _, s := range list {
+	rows := make([][]string, len(list))
+	for i, s := range list {
 		project := s.Project
 		if s.Orphaned {
 			project += " (orphaned)"
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", project, s.Repository, orText(s.Folder, "/"),
-			orText(s.BaseBranch, "(default)"), orText(s.Connection, "-"))
+		rows[i] = []string{project, s.Repository, orText(s.Folder, "/"), orText(s.BaseBranch, "default"),
+			orText(s.Connection, "none")}
 	}
-	tw.Flush()
+	axi.Table(out, "projects", []string{"project", "repository", "folder", "base_branch", "connection"}, rows)
 }
 
 func orText(value, none string) string {
@@ -191,10 +193,9 @@ func connections(ctx context.Context, args []string, env Env) int {
 		fmt.Fprintln(env.Stdout, "No connections.")
 		return 0
 	}
-	tw := tabwriter.NewWriter(env.Stdout, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "NAME\tKIND\tSAVED\tBY\tLAST WEBHOOK\tWEBHOOK URL")
-	for _, c := range list {
-		last, url := "-", "-"
+	rows := make([][]string, len(list))
+	for i, c := range list {
+		last, url := "none", "none"
 		if c.WebhookURL != "" {
 			last, url = "never", c.WebhookURL
 			if !c.WebhookSecret {
@@ -204,10 +205,9 @@ func connections(ctx context.Context, args []string, env Env) int {
 		if c.LastWebhookAt != nil {
 			last = c.LastWebhookAt.UTC().Format(timeFormat)
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", c.Name, c.Kind, c.UpdatedAt.UTC().Format(timeFormat), c.UpdatedBy.Name,
-			last, url)
+		rows[i] = []string{c.Name, c.Kind, c.UpdatedAt.UTC().Format(timeFormat), c.UpdatedBy.Name, last, url}
 	}
-	tw.Flush()
+	axi.Table(env.Stdout, "connections", []string{"name", "kind", "saved", "by", "last_webhook", "webhook_url"}, rows)
 	return 0
 }
 

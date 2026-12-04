@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/solidtrace/cli/agenttask"
+	"github.com/solidtrace/cli/internal/axi"
 )
 
 func taskCommand(args []string, env Env) int {
@@ -108,10 +109,16 @@ func taskListing(args []string, env Env) int {
 	}
 	if len(list.Tasks) == 0 {
 		fmt.Fprintln(env.Stdout, "no tasks")
+		axi.Help(env.Stdout, "Run `solidtrace task add <title>` to add an Agent task")
+		return 0
 	}
-	for _, t := range list.Tasks {
-		fmt.Fprintln(env.Stdout, t)
+	rows := make([][]string, len(list.Tasks))
+	for i, t := range list.Tasks {
+		rows[i] = []string{t.ID, t.State, t.Title}
 	}
+	axi.Table(env.Stdout, "tasks", []string{"id", "state", "title"}, rows)
+	axi.Help(env.Stdout, "Run `solidtrace task start <id>`, `task done <id>` or `task drop <id>` to change one",
+		"Run `solidtrace task add <title>` to add an Agent task")
 	return 0
 }
 

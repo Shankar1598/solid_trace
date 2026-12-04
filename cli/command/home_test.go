@@ -1,0 +1,104 @@
+package command_test
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// home runs bare solidtrace, and gives its stdout after the bin line. The
+// home view must exit 0, write nothing on stderr and send no request.
+func (w *world) home() string {
+	w.t.Helper()
+	before, stderr, requests := w.stdout.String(), w.stderr.String(), len(w.agent.AllRequests())
+	if code := w.run(); code != 0 {
+		w.t.Fatalf("exit %d", code)
+	}
+	if got := w.stderr.String(); got != stderr {
+		w.t.Fatalf("stderr: %s", strings.TrimPrefix(got, stderr))
+	}
+	if n := len(w.agent.AllRequests()); n != requests {
+		w.t.Fatalf("the home view sent %d requests; it must send none", n-requests)
+	}
+	bin, rest, _ := strings.Cut(strings.TrimPrefix(w.stdout.String(), before), "\n")
+	if !strings.HasPrefix(bin, "bin: ") {
+		w.t.Fatalf("the first line is %q, want the bin", bin)
+	}
+	return rest
+}
+
+const description = "description: SolidTrace agent CLI. Captures Agent sessions and steers factory Runs.\n"
+
+func TestTheHomeViewSignedOutTellsHowToSignIn(t *testing.T) {
+	w := newWorld(t, acme)
+	w.cwd = w.gitRepo("origin=https://bitbucket.org/acme/shop.git")
+
+	want := description +
+		"signed_in: no\n" +
+		"repository: bitbucket.org/acme/shop\n" +
+		"uploads: \"0 uploaded, 0 failed, 0 not captured\"\n" +
+		"help[2]:\n" +
+		"  Run the `solidtrace login` command that Console gives in Settings → Agent sessions → Capture setup\n" +
+		"  Run `solidtrace --help` for the commands, and `solidtrace <command> --help` for one\n"
+	if got := w.home(); got != want {
+		t.Errorf("got\n%s\nwant\n%s", got, want)
+	}
+}
+
+func TestTheHomeViewOfARepositoryThatIsNotCapturedTellsWhereAnAdminAddsIt(t *testing.T) {
+	w := newWorld(t, acme)
+	w.signIn()
+	w.session(w.gitRepo("origin=https://bitbucket.org/acme/shop.git")).keepList()
+	w.cwd = w.gitRepo("origin=https://github.com/acme/site.git")
+
+	got := w.home()
+	mustHave(t, got, "\nrepository: \"github.com/acme/site, not captured\"\n",
+		"\n  Ask an Admin to add github.com/acme/site in Console: Settings → Agent sessions, to capture its Agent sessions\n")
+}
+
+func TestTheHomeViewSaysWhatItDoesNotKnow(t *testing.T) {
+	w := newWorld(t, acme)
+	w.signIn()
+	w.cwd = w.gitRepo("origin=https://bitbucket.org/acme/shop.git")
+	mustHave(t, w.home(), "\nrepository: \"bitbucket.org/acme/shop, not checked yet (no captured repositories list on this machine)\"\n")
+
+	w.cwd = t.TempDir()
+	mustHave(t, w.home(), "\nrepository: none (this folder is not in a git repository with a remote)\n")
+}
+
+func TestTheHomeViewOfAnAgentSessionInACapturedRepositoryGivesItsAgentTasks(t *testing.T) {
+	org := acme
+	org.TaskLists = []string{"bitbucket.org/acme/shop"}
+	w := newWorld(t, org)
+	w.signIn()
+	repo := w.gitRepo("origin=https://bitbucket.org/acme/shop.git")
+	s := w.session(repo)
+	s.keepList()
+	w.claudeSession = s.id
+	w.cwd = repo
+	for _, args := range [][]string{{"add", "Write the home view", "--start"}, {"add", "Add help lines"}} {
+		if code := w.run(append([]string{"task"}, args...)...); code != 0 {
+			t.Fatalf("task %v: exit %d: %s", args, code, w.stderr)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(w.dir, "dispatcher.json"), []byte(`{"url":"https://factory.example.com"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	want := description +
+		"signed_in: \"" + w.oauth.URL() + " (acme)\"\n" +
+		"repository: \"bitbucket.org/acme/shop, captured, task list on\"\n" +
+		"uploads: \"1 uploaded, 0 failed, 0 not captured\"\n" +
+		"tasks[2]{id,state,title}:\n" +
+		"  t1,in_progress,Write the home view\n" +
+		"  t2,queued,Add help lines\n" +
+		"dispatcher: \"https://factory.example.com\"\n" +
+		"help[3]:\n" +
+		"  Run `solidtrace task add <title>` to add an Agent task\n" +
+		"  Run `solidtrace runs list` to list the Runs of your Organization\n" +
+		"  Run `solidtrace --help` for the commands, and `solidtrace <command> --help` for one\n"
+	if got := w.home(); got != want {
+		t.Errorf("got\n%s\nwant\n%s", got, want)
+	}
+}

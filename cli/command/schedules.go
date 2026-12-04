@@ -10,6 +10,7 @@ import (
 	"text/tabwriter"
 
 	"github.com/solidtrace/cli/dispatcherapi"
+	"github.com/solidtrace/cli/internal/axi"
 )
 
 const schedulesUse = "solidtrace schedules: give list, get ID, create PROJECT --name NAME --cron CRON PROMPT, " +
@@ -139,17 +140,16 @@ func printSchedules(out io.Writer, list []dispatcherapi.Schedule) {
 		fmt.Fprintln(out, "No schedules.")
 		return
 	}
-	tw := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "SCHEDULE\tPROJECT\tNAME\tCRON\tNEXT\tLAST RUN")
-	for _, s := range list {
-		last := "-"
+	rows := make([][]string, len(list))
+	for i, s := range list {
+		last := "none"
 		if s.LastRun != nil {
 			last = s.LastRun.ID + " (" + s.LastRun.State + ")"
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s (%s)\t%s\t%s\n", s.ID, s.Project, firstLine(s.Name, 40), s.Cron, s.TimeZone,
-			nextText(s), last)
+		rows[i] = []string{s.ID, s.Project, firstLine(s.Name, 40), s.Cron + " (" + s.TimeZone + ")", nextText(s), last}
 	}
-	tw.Flush()
+	axi.Table(out, "schedules", []string{"id", "project", "name", "cron", "next", "last_run"}, rows)
+	axi.Help(out, "Run `solidtrace schedules get <id>` to show one schedule, with its prompt")
 }
 
 func nextText(s dispatcherapi.Schedule) string {

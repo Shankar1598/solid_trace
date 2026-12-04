@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -48,12 +47,12 @@ func captureHook(ctx context.Context, env Env) int {
 // returns at once. So a hook never makes Claude Code wait for the network.
 // It sends no request itself, and it exits 0 also when the start fails (the
 // local log says why). At SessionStart it also gives the agent the
-// instruction to keep its Agent tasks (taskListContext).
+// home view as its context (sessionStartContext).
 func detachHook(ctx context.Context, env Env) int {
 	log := &localLog{path: filepath.Join(env.ConfigDir, LogFile), now: env}
 	in, err := readHookInput(env)
 	if err == nil {
-		taskListContext(ctx, env, in)
+		sessionStartContext(ctx, env, in)
 	}
 	if err == nil && env.Detach == nil {
 		err = fmt.Errorf("capture: this machine cannot start a background capture")
@@ -79,17 +78,15 @@ func detachHook(ctx context.Context, env Env) int {
 	return 0
 }
 
-// taskListGitWait is the longest time that taskListContext waits for git.
-const taskListGitWait = 5 * time.Second
-
-// taskListContext prints the instruction to keep the Agent tasks as the
-// context of a SessionStart hook, when the list of captured repositories
-// that the machine keeps for the sign-in has the repository of the Agent
-// session in its task-list entries: the repository where the capture finds
-// it (capture.StartDir), not the folder of a later cd. It sends no request, and runs git only when
-// the list has a task-list entry. In a Run (the wrapper's note gives the
-// instruction), and on any error, it prints nothing.
-func taskListContext(ctx context.Context, env Env, in capture.Input) {
+// sessionStartContext prints the home view as the context of a SessionStart
+// hook, when the captured repositories list that the machine keeps for the
+// sign-in captures the repository of the Agent session: the repository
+// where the capture finds it (capture.StartDir), not the folder of a later
+// cd. Where the task list of the repository is on, the instruction to keep
+// the Agent tasks follows. It sends no request, and runs git only when the
+// machine keeps a list with a repository. In a Run (the wrapper's note
+// gives the instruction), and on any error, it prints nothing.
+func sessionStartContext(ctx context.Context, env Env, in capture.Input) {
 	if in.HookEventName != capture.SessionStart || env.AgentSocket != "" {
 		return
 	}
@@ -98,19 +95,20 @@ func taskListContext(ctx context.Context, env Env, in capture.Input) {
 		return
 	}
 	list, ok := capture.ReadCachedList(env.ConfigDir, signinName(creds.InstanceURL, creds.IngestURL, creds.Organization.Slug))
-	if !ok || len(list.TaskListRepositories) == 0 {
+	if !ok || len(list.Repositories) == 0 {
 		return
 	}
-	ctx, cancel := context.WithTimeout(ctx, taskListGitWait)
-	defer cancel()
-	repo, ok, err := capture.Match(ctx, capture.StartDir(in.TranscriptPath, in.Cwd), list.Repositories)
-	if err != nil || !ok || !slices.ContainsFunc(list.TaskListRepositories, func(entry string) bool {
-		return capture.Matches(entry, repo.Name)
-	}) {
+	h := readHome(ctx, env, capture.StartDir(in.TranscriptPath, in.Cwd), in.SessionID)
+	if h.repository == nil || !h.repository.captured {
 		return
+	}
+	var text strings.Builder
+	h.write(&text)
+	if h.repository.taskList {
+		text.WriteString("\n" + agenttask.Instruction)
 	}
 	out, _ := json.Marshal(map[string]any{"hookSpecificOutput": map[string]string{
-		"hookEventName": capture.SessionStart, "additionalContext": agenttask.Instruction}})
+		"hookEventName": capture.SessionStart, "additionalContext": text.String()}})
 	fmt.Fprintln(env.Stdout, string(out))
 }
 
