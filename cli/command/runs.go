@@ -21,6 +21,7 @@ import (
 	"unicode"
 
 	"github.com/solidtrace/cli/dispatcherapi"
+	"github.com/solidtrace/cli/internal/axi"
 )
 
 // dispatcherFile keeps the Dispatcher URL that --dispatcher last gave.
@@ -78,6 +79,7 @@ func start(ctx context.Context, args []string, env Env) int {
 	}
 	if !*interactive {
 		fmt.Fprintf(env.Stdout, "Run %s is queued.\n%s\n", run.ID, run.URL)
+		axi.Help(env.Stdout, waitHelp(run.ID), "Run `solidtrace runs get "+run.ID+"` to show the Run")
 		return 0
 	}
 	fmt.Fprintf(env.Stdout, "Run %s is queued to start in a terminal.\n%s\n", run.ID, run.URL)
@@ -510,6 +512,10 @@ func runs(ctx context.Context, args []string, env Env) int {
 			return 1
 		}
 		printRun(env.Stdout, run)
+		if help := runHelp(run); len(help) > 0 {
+			fmt.Fprintln(env.Stdout)
+			axi.Help(env.Stdout, help...)
+		}
 		return 0
 	}
 	list, err := client.List(ctx)
@@ -519,16 +525,43 @@ func runs(ctx context.Context, args []string, env Env) int {
 	}
 	if len(list) == 0 {
 		fmt.Fprintln(env.Stdout, "No Runs.")
+		axi.Help(env.Stdout, "Run `solidtrace start <prompt>` to start a Run")
 		return 0
 	}
-	tw := tabwriter.NewWriter(env.Stdout, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "RUN\tSTATE\tPROJECT\tSTARTED\tPROMPT")
-	for _, r := range list {
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", r.ID, r.State, r.Project, r.CreatedAt.UTC().Format(timeFormat),
-			firstLine(r.Prompt, 60))
+	rows := make([][]string, len(list))
+	for i, r := range list {
+		rows[i] = []string{r.ID, r.State, r.Project, r.CreatedAt.UTC().Format(timeFormat), firstLine(r.Prompt, 60)}
 	}
-	tw.Flush()
+	axi.Table(env.Stdout, "runs", []string{"id", "state", "project", "started", "prompt"}, rows)
+	axi.Help(env.Stdout, "Run `solidtrace runs get <id>` to show one Run, with its whole prompt")
 	return 0
+}
+
+// runHelp is the next steps for a Run in its state.
+func runHelp(r dispatcherapi.Run) []string {
+	if r.ClosedAt != nil {
+		return nil
+	}
+	switch r.State {
+	case dispatcherapi.StateWaitingOnPerson:
+		return []string{"Run `solidtrace message " + r.ID + " <answer>` to answer the Run and continue it"}
+	case dispatcherapi.StateWaitingOnAccountLimit:
+		return []string{"Run `solidtrace switch-account " + r.ID + "` to move the Run to a free account"}
+	case dispatcherapi.StateQueued:
+		return []string{waitHelp(r.ID)}
+	case dispatcherapi.StateRunning:
+		return []string{waitHelp(r.ID), "Run `solidtrace message " + r.ID + " <message>` to send the agent a message"}
+	case dispatcherapi.StateTakenOver:
+		return []string{"Run `solidtrace hand-back " + r.ID + " [<message>]` to give the Run back to the agent"}
+	case dispatcherapi.StateDone, dispatcherapi.StateFailed, dispatcherapi.StateStopped:
+		return []string{"Run `solidtrace message " + r.ID + " <message>` to continue the Run"}
+	}
+	return nil
+}
+
+// waitHelp is the next step that waits on the Run id.
+func waitHelp(id string) string {
+	return "Run `solidtrace wait " + id + "` in the background to wait until the Run needs a person or ends"
 }
 
 func printRun(out io.Writer, r dispatcherapi.Run) {
@@ -622,10 +655,7 @@ func parseInterspersed(flags *flag.FlagSet, args []string) ([]string, bool) {
 // dispatcher is the client of the Dispatcher at given, or else at the URL
 // that an earlier --dispatcher kept. A given URL is kept for later.
 func (env Env) dispatcher(given string) (*dispatcherapi.Client, error) {
-	path := filepath.Join(env.ConfigDir, dispatcherFile)
-	var kept struct {
-		URL string `json:"url"`
-	}
+	var kept keptDispatcher
 	if given != "" {
 		u, err := url.Parse(given)
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
@@ -636,23 +666,38 @@ func (env Env) dispatcher(given string) (*dispatcherapi.Client, error) {
 		if err := os.MkdirAll(env.ConfigDir, 0o700); err != nil {
 			return nil, err
 		}
-		if err := os.WriteFile(path, append(data, '\n'), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(env.ConfigDir, dispatcherFile), append(data, '\n'), 0o600); err != nil {
 			return nil, fmt.Errorf("keep the Dispatcher URL: %w", err)
 		}
 	} else {
-		data, err := os.ReadFile(path)
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, errors.New("no Dispatcher URL: give --dispatcher URL one time (your operator gives the URL)")
-		}
-		if err != nil {
+		var err error
+		if kept.URL, err = keptDispatcherURL(env.ConfigDir); err != nil {
 			return nil, err
-		}
-		if err := json.Unmarshal(data, &kept); err != nil || kept.URL == "" {
-			return nil, fmt.Errorf("%s is not a kept Dispatcher URL: give --dispatcher URL", path)
 		}
 	}
 	if _, err := env.Source().Credentials(); err != nil {
 		return nil, err
 	}
 	return &dispatcherapi.Client{URL: kept.URL, HTTP: env.HTTP, Tokens: env.Source(), Version: env.Version}, nil
+}
+
+type keptDispatcher struct {
+	URL string `json:"url"`
+}
+
+// keptDispatcherURL is the Dispatcher URL that an earlier --dispatcher kept.
+func keptDispatcherURL(configDir string) (string, error) {
+	path := filepath.Join(configDir, dispatcherFile)
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", errors.New("no Dispatcher URL: give --dispatcher URL one time (your operator gives the URL)")
+	}
+	if err != nil {
+		return "", err
+	}
+	var kept keptDispatcher
+	if err := json.Unmarshal(data, &kept); err != nil || kept.URL == "" {
+		return "", fmt.Errorf("%s is not a kept Dispatcher URL: give --dispatcher URL", path)
+	}
+	return kept.URL, nil
 }

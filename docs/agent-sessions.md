@@ -98,6 +98,32 @@ To keep this machine at the release of your instance, give `SOLIDTRACE_AUTO_UPDA
 
    It tells you if capture works on this machine. It marks each setup step with ✓ or ✗ (the sign-in, the Claude Code plugin, the captured repositories list and the uploads) and tells you what to do for each ✗. Until the plugin's hooks run for the first time, the uploads show …, and the first line says "Ready: run /reload-plugins in Claude Code, or start a new session, to start capture." That is not a fault. It lists the captured repositories, and on one line the repositories whose task list is on ([Tell the agents to keep the list](#tell-the-agents-to-keep-the-list)). Then it counts the Agent sessions on this machine as "uploaded", "not captured", "failed" or "not checked yet", and shows the failures and the newest Agent sessions. `solidtrace capture status --all` lists each Agent session.
 
+### The home view
+
+`solidtrace` with no arguments shows the home view of the current folder. It reads only the files on this machine and git, and sends no request:
+
+```text
+bin: ~/.local/bin/solidtrace
+description: SolidTrace agent CLI. Captures Agent sessions and steers factory Runs.
+signed_in: "https://console.example.com (acme)"
+repository: "github.com/acme/shop, captured, task list on"
+uploads: "41 uploaded, 0 failed, 120 not captured"
+tasks[2]{id,state,title}:
+  t2,in_progress,Write the home view
+  t3,queued,Add help lines
+tasks_closed: "1 done, 0 dropped"
+help[3]:
+  Run `solidtrace task list` to list all the Agent tasks
+  Run `solidtrace task add <title>` to add an Agent task
+  Run `solidtrace --help` for the commands, and `solidtrace <command> --help` for one
+```
+
+- **The lines** are the sign-in (`no` with no sign-in), the git repository of the folder (captured or not, from the captured repositories list kept on this machine), the counts of `capture status`, the open Agent tasks of the Agent session (in Claude Code's Bash tool), and the Dispatcher URL when a `--dispatcher` kept one.
+- **The Agent tasks**: the table lists only the open ones (`queued` and `in_progress`), at most 20. `tasks_not_listed` gives the number of the other open ones, and `tasks_closed` the number of the done and dropped ones. `solidtrace task list` lists all.
+- **The `help[]` lines** follow the state: how to sign in, where an Admin adds a repository that is not captured, how to add an Agent task, and `solidtrace runs list` when a Dispatcher URL is kept.
+- **In each Agent session**: at the start of an Agent session in a captured repository (also at a resume, a `/clear` and a compaction), the plugin's `SessionStart` hook gives the agent the home view of that repository as context, with no `uploads` line. It gives nothing outside a captured repository, with no sign-in, or in a Run. Where the task list is on, the instruction of [Tell the agents to keep the list](#tell-the-agents-to-keep-the-list) comes first, then the home view.
+- **Help**: `solidtrace --help` gives one line for each command. `solidtrace <command> --help` (or `-h`, or `solidtrace help <command>`) gives the help of that command, and `solidtrace help --version` the help of `version`. An unknown command exits 2. A call that a command cannot run exits 2 too: its error goes on stderr, then the help of the command or the line ``Run `solidtrace <command> --help` ``.
+
 ### What uploads, and when
 
 - The plugin's hooks upload the new part of an Agent session when a turn ends (`Stop`, `SubagentStop`) and when the Agent session ends (`SessionEnd`). During a turn, a tool call that succeeds (`PostToolUse`) starts an upload, at most one time in 30 seconds for each Agent session and its subagents together. One long tool call uploads nothing until it ends, and a tool call that fails starts no upload. `SessionStart` uploads the Agent sessions that a crash or a closed terminal left. So an Agent session shows in Console after its first tool call that succeeds, or after its first turn ends.
@@ -157,7 +183,7 @@ solidtrace task list
 ```
 
 - **The commands** are `task add TITLE [--start]`, `task start ID`, `task done ID`, `task drop ID` and `task list [--json]`, each with `[--session ID]`. The Agent session is `--session`, else `CLAUDE_CODE_SESSION_ID`, which Claude Code sets in its Bash tool. With neither, the command exits 1. A wrong call exits 2.
-- **The output** of a change is one line for the Agent task: the id, the state (`queued`, `in_progress`, `done` or `dropped`) and the title, as `t1 done Read the parser`. `task list` prints each Agent task, the done and dropped ones too, or `no tasks`. `--json` prints the object of the file.
+- **The output** of a change is one line for the Agent task: the id, the state (`queued`, `in_progress`, `done` or `dropped`) and the title, as `t1 done Read the parser`. `task list` prints each Agent task, the done and dropped ones too, as a table in [TOON](https://github.com/toon-format/spec) (`tasks[2]{id,state,title}:` and one line for each Agent task, such as `t1,done,Read the parser`), or `no tasks`. Then `help[]` lines give the next commands. `--json` prints the object of the file.
 - **The same command again** changes nothing. `task add` with exactly the title of an Agent task that is queued or in progress gives that one, and `--start` starts it. `task start` also reopens an Agent task that is done or dropped.
 - **More than one Agent task** can be in progress, because subagents have the id of the same Agent session. A lock keeps two changes at the same time from a lost write.
 - **A title** is one line of at most 200 characters, with no control character. The command collapses white space.
@@ -174,7 +200,7 @@ The agent of each Run is told to keep the list, in [the first message of its Age
 1. In Console, open **Settings → Agent sessions**. The section **Task lists** has one checkbox for each captured repository.
 2. Tick the repositories, and click **Save**. Each member of the Organization can read which ones are on. A save needs no confirm, because it uploads nothing new. To turn it off, clear the checkbox and save. When you remove a repository from the captured repositories, its task list goes off too.
 
-At the start of an Agent session in such a repository (also at a resume, a `/clear` and a compaction), the plugin's `SessionStart` hook gives the agent this instruction as context:
+At the start of an Agent session in such a repository (also at a resume, a `/clear` and a compaction), the plugin's `SessionStart` hook gives the agent this instruction as context, before [the home view](#the-home-view):
 
 ```text
 Keep a task list, so that a person can see your work at each time:
@@ -185,7 +211,7 @@ Keep a task list, so that a person can see your work at each time:
 - After a compaction of the context, run 'solidtrace task list' before you continue.
 ```
 
-- **No request**: the hook reads the captured repositories list that the CLI keeps on the machine ([What uploads, and when](#what-uploads-and-when)), so a change reaches a machine when the CLI gets the list again, after an upload when its copy is more than 10 minutes old. A machine with no sign-in or no kept list, or with a list that an older CLI kept, gives no instruction.
+- **No request**: the hook reads the captured repositories list that the CLI keeps on the machine ([What uploads, and when](#what-uploads-and-when)), so a change reaches a machine when the CLI gets the list again, after an upload when its copy is more than 10 minutes old. A machine with no sign-in or no kept list gives no context. A list that an older CLI kept gives the home view with no instruction.
 - **The repository** is matched as capture matches it: an entry `host/workspace/*` turns it on for each repository of the workspace.
 - **An older plugin** works too, as the hook is the same `solidtrace capture --detach`. The CLI must be of this release or later.
 
@@ -248,7 +274,7 @@ An agent can do the same over MCP: `query_logs` on the Agent Project runs a Quer
 
 ### Over MCP
 
-An agent reads the Agent sessions with two MCP tools ([MCP](mcp.md)): `list_agent_sessions` lists them, each with its title, its current step and its Agent tasks, with the filters of the Agent sessions page, and `get_agent_session` reads one Agent session's header and its timeline in pages, or searches it. A token with `mcp:read` can call both. `list_agent_sessions` gives at most 50 Agent sessions, or the `limit` that the agent sets, at most 200, with the totals of all of them. Its `sort` (`last`, `start`, `tokens` or `cost`) and `direction` (`desc` or `asc`) sort them as the page's headings do, before the limit: `sort: cost` gives the most expensive Agent sessions first. When it says `more`, the agent narrows the range or filters by person or repository.
+An agent reads the Agent sessions with two MCP tools ([MCP](mcp.md)): `list_agent_sessions` lists them in a table of columns and rows, each with its title, its current step and its Agent tasks, with the filters of the Agent sessions page, and `get_agent_session` reads one Agent session's header and its timeline in pages, or searches it. A token with `mcp:read` can call both. `list_agent_sessions` gives at most 50 Agent sessions, or the `limit` that the agent sets, at most 200, with the totals of all of them. Its `sort` (`last`, `start`, `tokens` or `cost`) and `direction` (`desc` or `asc`) sort them as the page's headings do, before the limit: `sort: cost` gives the most expensive Agent sessions first. When it says `more`, the agent narrows the range or filters by person or repository.
 
 The current step (`current_step`) tells what an Agent session works on now, so the agent does not have to read the transcript. It has the last person message, the last agent text, the last tool call with its description, and the kind of the last line with a timestamp. The kind `system/stop_hook_summary`, `system/turn_duration` or `system/away_summary` means that the turn ended. The kind `user/interruption` means that a person stopped the turn, and `user/command_output` is the output of a local command, such as a slash command. An interruption or an output that SolidTrace parsed before it kept these kinds has the kind `user` or `user/text`. They come from the main transcript only, after the Redaction patterns, and each text is one line of at most 200 characters.
 

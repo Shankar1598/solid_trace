@@ -7,6 +7,8 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
+	"time"
+	"unicode"
 )
 
 // Repository is the git repository of an Agent session's working
@@ -34,9 +36,15 @@ func gitEnvironment() []string {
 	return append(env, "GIT_TERMINAL_PROMPT=0")
 }
 
+// gitWaitDelay is how long git's output can stay open after ctx ends. A
+// child of git (a credential helper, an fsmonitor) can keep it open, and
+// without the delay the wait for the output does not stop at ctx's limit.
+const gitWaitDelay = 500 * time.Millisecond
+
 func git(ctx context.Context, dir string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
 	cmd.Env = gitEnvironment()
+	cmd.WaitDelay = gitWaitDelay
 	out, err := cmd.Output()
 	return string(out), err
 }
@@ -163,15 +171,22 @@ func Normalise(remote string) (string, bool) {
 	path = strings.TrimSuffix(path, ".git")
 	path = strings.Trim(path, "/")
 	parts := strings.Split(path, "/")
-	if host == "" || len(parts) < 2 {
+	if host == "" || !printable(host) || len(parts) < 2 {
 		return "", false
 	}
 	for _, part := range parts {
-		if part == "" || part == "." || part == ".." || strings.HasPrefix(part, "~") {
+		if part == "" || part == "." || part == ".." || strings.HasPrefix(part, "~") || !printable(part) {
 			return "", false
 		}
 	}
 	return host + "/" + path, true
+}
+
+// printable reports whether each character of s is a letter, mark, number,
+// punctuation, symbol or the ASCII space, so that a name cannot hold a line
+// break, a Unicode line or paragraph separator, or a bidi control.
+func printable(s string) bool {
+	return !strings.ContainsFunc(s, func(r rune) bool { return !unicode.IsPrint(r) })
 }
 
 // Matches reports whether a normalised repository matches a captured
