@@ -283,6 +283,74 @@ func TestADevEnvironmentWithNoOneOnItsMachineEndsAtItsIdleLimitAfterAWarning(t *
 	}
 }
 
+// While the scan of the machine fails, no idle time counts: the idle
+// time counts from the last scan that failed.
+func TestNoIdleTimeCountsWhileTheScanOfTheMachineFails(t *testing.T) {
+	env, ana := environmentEnv(t, "[environment]\nidle = \"15m\"\n")
+	id, terminal := startEnvironment(t, env, ana)
+	execution := getRun(t, ana, id).Executions[0].ID
+	waitForScan(t, env, execution, noOneLine, 1)
+	shell := shellOnPTS8(t, env, terminal)
+
+	// With no proc/, the scan fails.
+	proc := filepath.Join(env.Runner.MachineRoot(), "proc")
+	if err := os.Rename(proc, proc+".off"); err != nil {
+		t.Fatal(err)
+	}
+	env.Clock.Advance(20 * time.Minute)
+	waitForScan(t, env, execution, scanFailLine, 1)
+	if err := os.Rename(proc+".off", proc); err != nil {
+		t.Fatal(err)
+	}
+	env.Clock.Advance(6 * time.Minute)
+	waitForWarning(t, env, execution, shell,
+		"*** SolidTrace: This dev environment ends in 9m: no one was attached or logged in for 6m")
+	if run := getRun(t, ana, id); run.State != dispatcherapi.StateTakenOver {
+		t.Errorf("the dev environment is %s (%s)", run.State, run.Reason)
+	}
+}
+
+// Before the shell is ready (the clone and the setup command), no idle
+// time counts: the idle time counts from the first check after the shell
+// is ready.
+func TestNoIdleTimeCountsBeforeTheShellIsReady(t *testing.T) {
+	dir := t.TempDir()
+	// As root, the run user writes here.
+	if err := os.Chmod(dir, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	started, release := filepath.Join(dir, "started"), filepath.Join(dir, "go")
+	env, ana := environmentEnv(t, "[environment]\nidle = \"15m\"\n"+
+		`setup = "touch `+started+`; while [ ! -e `+release+` ]; do sleep 0.05; done"`+"\n")
+	a := ana.API("POST", "/api/v1/runs", map[string]any{"project": "shop", "kind": "environment",
+		"machine_kind": "dev-local"})
+	var run dispatcherapi.Run
+	a.JSON(t, &run)
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if _, err := os.Stat(started); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the setup command did not start: %d %s\n%s", a.Status, a.Body, env.Logs())
+		}
+	}
+	// A slow setup command: 20 minutes, more than the idle limit.
+	env.Clock.Advance(20 * time.Minute)
+	if err := os.WriteFile(release, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	terminal, err := env.Runner.TakeOver.WaitForTerminal(1, 30*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	execution := getRun(t, ana, run.ID).Executions[0].ID
+	waitForScan(t, env, execution, noOneLine, 1)
+	shell := shellOnPTS8(t, env, terminal)
+	env.Clock.Advance(6 * time.Minute)
+	waitForWarning(t, env, execution, shell,
+		"*** SolidTrace: This dev environment ends in 9m: no one was attached or logged in for 6m")
+}
+
 // The wrapper scans the machine each 15 seconds of its clock, not at
 // each check of the limits (each 20 ms in a test): a scan reads the
 // command line of each process.
@@ -300,4 +368,16 @@ func TestTheWrapperScansTheMachineEach15Seconds(t *testing.T) {
 	}
 	env.Clock.Advance(time.Second)
 	waitForScan(t, env, execution, pts7Line, 1)
+}
+
+// The warning before the total limit goes to each login session too.
+func TestTheTotalLimitWarningGoesToEachLoginSession(t *testing.T) {
+	env, ana := environmentEnv(t, "[environment]\ntotal = \"30m\"\n")
+	id, _ := startEnvironment(t, env, ana)
+	execution := getRun(t, ana, id).Executions[0].ID
+	waitForScan(t, env, execution, noOneLine, 1)
+	login := logInOnPTS7(t, env)
+	env.Clock.Advance(21 * time.Minute)
+	waitForWarning(t, env, execution, login,
+		"*** SolidTrace: This dev environment ends in 9m, at its total limit of 30m.")
 }
