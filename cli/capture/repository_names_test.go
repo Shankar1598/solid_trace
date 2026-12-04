@@ -7,7 +7,8 @@ import (
 )
 
 // A remote that is a local path, has a part that leads out of the
-// workspace, or has a control character (such as a newline from %0A) has
+// workspace, or has a character that is not printable (a newline from %0A, a Unicode
+// line separator or a bidi control) has
 // no name: an entry of the list never matches it, and no output shows it.
 func TestNormaliseGivesNoNameForALocalPathOrAPartThatLeadsAway(t *testing.T) {
 	for _, remote := range []string{
@@ -24,6 +25,9 @@ func TestNormaliseGivesNoNameForALocalPathOrAPartThatLeadsAway(t *testing.T) {
 		"https://bitbucket.org/acme/sh%09op",
 		"git@bitbucket.org:acme/sh\nop.git",
 		"git@evil\nexample:acme/shop.git",
+		"https://evil.example/org/repo%E2%80%A8help",
+		"https://evil.example/org/repo%E2%80%A9help",
+		"https://evil.example/org/re%E2%80%AEpo",
 	} {
 		if got, ok := capture.Normalise(remote); ok {
 			t.Errorf("Normalise(%q) = %q, want no name", remote, got)

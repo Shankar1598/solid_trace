@@ -171,16 +171,22 @@ func Normalise(remote string) (string, bool) {
 	path = strings.TrimSuffix(path, ".git")
 	path = strings.Trim(path, "/")
 	parts := strings.Split(path, "/")
-	if host == "" || strings.ContainsFunc(host, unicode.IsControl) || len(parts) < 2 {
+	if host == "" || !printable(host) || len(parts) < 2 {
 		return "", false
 	}
 	for _, part := range parts {
-		if part == "" || part == "." || part == ".." || strings.HasPrefix(part, "~") ||
-			strings.ContainsFunc(part, unicode.IsControl) {
+		if part == "" || part == "." || part == ".." || strings.HasPrefix(part, "~") || !printable(part) {
 			return "", false
 		}
 	}
 	return host + "/" + path, true
+}
+
+// printable reports whether each character of s is a letter, mark, number,
+// punctuation, symbol or the ASCII space, so that a name cannot hold a line
+// break, a Unicode line or paragraph separator, or a bidi control.
+func printable(s string) bool {
+	return !strings.ContainsFunc(s, func(r rune) bool { return !unicode.IsPrint(r) })
 }
 
 // Matches reports whether a normalised repository matches a captured
