@@ -42,11 +42,38 @@ export interface RunRow {
   base_branch?: string
   trigger: string
   title: string
+  /** The Run's kind: task, or environment for a dev environment. `kind` is its last event's. */
+  run_kind: string
+  /** A dev environment's environment machine kind. */
+  machine_kind?: string
+  /** A dev environment's VM. */
+  vm?: string
   actor: RunActor
   pr: { url: string; outcome: string }
   executions: number
   active: boolean
   closed: boolean
+}
+
+/** True for a dev environment: a person's shell on a new VM, with no agent, report or PR. */
+export function isEnvironment(run: Pick<RunRow, 'run_kind'>): boolean {
+  return run.run_kind === 'environment'
+}
+
+/** One step of a dev environment's start, with its seconds from the step before (null for the first). */
+export interface RunStartStep {
+  name: string
+  time: string
+  seconds: number | null
+}
+
+/** What a dev environment adds to its Run page (RunView.environment). */
+export interface RunEnvironment {
+  /** The command that attaches to its shell, while its Execution runs. */
+  attach: string | null
+  /** True when its shell is ready. */
+  ready: boolean
+  start_steps: RunStartStep[]
 }
 
 export const WAITING_ON_PERSON: RunState = 'waiting_on_person'

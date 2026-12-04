@@ -70,9 +70,9 @@ class RunPageTest < ActionDispatch::IntegrationTest
     ]
   end
 
-  def stub_run(list = events, pr_url: "https://bitbucket.org/acme/shop/pull-requests/12", pr_outcome: "", closed: false)
+  def stub_run(list = events, pr_url: "https://bitbucket.org/acme/shop/pull-requests/12", pr_outcome: "", closed: false, **kind)
     last = list.last[:attributes]
-    run = { id: "run_1", seq: last["run.seq"], time: list.last[:time], kind: last["event.kind"], state: last["run.state"],
+    run = { id: "run_1", seq: last["run.seq"], time: list.last[:time], kind: last["event.kind"], run_kind: "task", **kind, state: last["run.state"],
             reason: last["run.reason"], project: "shop", repository: "bitbucket.org/acme/shop", folder: "web",
             base_branch: "develop", trigger: "cli", title: "Fix the cart total", actor: { kind: "person", id: "7", name: "Ana" },
             pr: { url: pr_url, outcome: pr_outcome }, executions: 1,
@@ -192,6 +192,38 @@ class RunPageTest < ActionDispatch::IntegrationTest
     view = page
 
     assert_nil view["take_over"]
+    assert_nil view["environment"], "a task Run is not a dev environment"
+  end
+
+  # A dev environment: the person's shell on a new VM, with no agent. Its
+  # Run page has the attach command, the VM, the machine kind and the start
+  # steps in place of the take-over, and no report, PR or hand-back.
+  test "a dev environment shows its attach command, VM, machine kind and start steps, and no take-over, report or hand-back" do
+    attach = "docker exec -i -u engineer env-run_1 sudo -u agent hc connect"
+    ana = { kind: "person", id: "7", name: "Ana" }
+    list = [
+      event(1, "2026-10-03T10:00:00Z", "created", "queued"),
+      event(2, "2026-10-03T10:00:00Z", "queued", "queued"),
+      event(3, "2026-10-03T10:00:00Z", "take_over", "queued", "run.started_interactive" => true),
+      event(4, "2026-10-03T10:02:05Z", "execution_started", "taken_over", actor: ana, "execution.id" => "x1",
+        "execution.form" => "interactive", "execution.vm" => "env-run_1", "execution.attach" => attach),
+      event(5, "2026-10-03T10:02:20Z", "start_step", "taken_over", "execution.id" => "x1", "step.name" => "cloned"),
+      event(6, "2026-10-03T10:02:21Z", "start_step", "taken_over", "execution.id" => "x1", "step.name" => "setup returned"),
+      event(7, "2026-10-03T10:02:22Z", "start_step", "taken_over", "execution.id" => "x1", "step.name" => "shell ready")
+    ]
+    stub_run(list, pr_url: "", run_kind: "environment", machine_kind: "dev-us-east1", vm: "env-run_1")
+    sign_in_as(@member)
+
+    view = page
+
+    assert_equal [ "environment", "dev-us-east1", "env-run_1", "develop" ],
+      view["run"].values_at("run_kind", "machine_kind", "vm", "base_branch")
+    assert_equal [ attach, true ], view["environment"].values_at("attach", "ready")
+    assert_equal [ [ "queued", nil ], [ "VM ready", 125 ], [ "cloned", 15 ], [ "setup returned", 1 ], [ "shell ready", 1 ] ],
+      view.dig("environment", "start_steps").map { |s| s.values_at("name", "seconds") }
+    assert_nil view["take_over"], "the dev environment's section has the attach command"
+    assert_nil view["report"]
+    assert_equal({ "stop" => "solidtrace stop run_1", "environments" => "solidtrace env list" }, view["commands"])
   end
 
   test "an Execution that has not ended has no end and no duration" do
