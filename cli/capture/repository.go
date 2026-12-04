@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // Repository is the git repository of an Agent session's working
@@ -170,11 +171,12 @@ func Normalise(remote string) (string, bool) {
 	path = strings.TrimSuffix(path, ".git")
 	path = strings.Trim(path, "/")
 	parts := strings.Split(path, "/")
-	if host == "" || len(parts) < 2 {
+	if host == "" || strings.ContainsFunc(host, unicode.IsControl) || len(parts) < 2 {
 		return "", false
 	}
 	for _, part := range parts {
-		if part == "" || part == "." || part == ".." || strings.HasPrefix(part, "~") {
+		if part == "" || part == "." || part == ".." || strings.HasPrefix(part, "~") ||
+			strings.ContainsFunc(part, unicode.IsControl) {
 			return "", false
 		}
 	}

