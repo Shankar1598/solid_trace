@@ -29,7 +29,8 @@ class FactorySettings
   end
 
   # The section's prop: { settings: { repository, folder, base_branch,
-  # task_list } or nil when the Project has none, routes: [{ connection, match }],
+  # and task_list when the Dispatcher gave it } or nil when the Project has
+  # none, routes: [{ connection, match }],
   # schedules: [{ SCHEDULE_FIELDS, last_run: { id, state, fired_at, path }
   # or nil, pause_path, continue_path }] }, and for an Admin also tracker_connections: the names of the
   # Organization's tracker connections, for a new route. Or { error: } when
@@ -37,7 +38,8 @@ class FactorySettings
   # is not active.
   def section(admin: false)
     found = current
-    settings = found&.slice(*FIELDS)&.merge("task_list" => found["task_list"] == true)
+    settings = found&.slice(*FIELDS)
+    settings["task_list"] = found["task_list"] == true if found&.key?("task_list")
     section = { settings: settings, routes: routes_of(found), schedules: schedules }
     section[:tracker_connections] = tracker_connections if admin
     section
@@ -45,13 +47,18 @@ class FactorySettings
     { error: FactorySettings.message(e) }
   end
 
-  # Saves values (FIELDS, each trimmed, and task_list when values has it:
-  # with no task_list, the Dispatcher keeps its value). The routes stay.
-  # Raises Dispatcher::Refused or Dispatcher::Unavailable.
+  # Saves values (FIELDS, each trimmed, and task_list when values has it).
+  # A save with no task_list keeps the Dispatcher's value. The save sends
+  # task_list only when the Project's settings from the Dispatcher have it:
+  # an older Dispatcher refuses a field that it does not know. The routes
+  # stay. Raises Dispatcher::Refused or Dispatcher::Unavailable.
   def save(values)
+    found = current
     body = FIELDS.index_with { |name| values[name].to_s.strip }
-    body["connection"] = current&.fetch("connection", "").to_s
-    body["task_list"] = ActiveModel::Type::Boolean.new.cast(values["task_list"]) == true if values.key?("task_list")
+    body["connection"] = found&.fetch("connection", "").to_s
+    if values.key?("task_list") && found&.key?("task_list")
+      body["task_list"] = ActiveModel::Type::Boolean.new.cast(values["task_list"]) == true
+    end
     put(body)
   end
 

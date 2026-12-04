@@ -34,7 +34,7 @@ describe('the Factory section', () => {
     transform = undefined
   })
 
-  it('shows the task list switch as the Dispatcher keeps it, with what it does and when it applies', () => {
+  it('shows the Agent task list as the Dispatcher keeps it, with what it does and when it applies', () => {
     const markup = html(true)
     expect(taskListBox(markup)).toContain('data-checked=""')
     expect(taskListBox(markup)).not.toMatch(/\sdisabled=""/)
@@ -43,9 +43,20 @@ describe('the Factory section', () => {
     expect(markup).toContain('applies to the Runs that start after the save')
   })
 
-  it('is off for a Project with no Factory settings', () => {
+  it('has no switch for a Project with no Factory settings', () => {
     page.factory = { settings: null, routes: [], schedules: [] }
-    expect(taskListBox(html(true))).toContain('data-unchecked=""')
+    expect(taskListBox(html(true))).toBeUndefined()
+  })
+
+  it('has no switch and sends no task list when the Dispatcher gives none, as an older one does', () => {
+    const { task_list: _, ...older } = settings
+    page.factory = { settings: older, routes: [], schedules: [] }
+    const markup = html(true)
+    expect(taskListBox(markup)).toBeUndefined()
+    expect(markup).not.toContain('Agent task list')
+    expect(transform?.({ ...older, task_list: false })).toEqual({
+      factory: { repository: 'bitbucket.org/acme/shop', folder: '', base_branch: '' },
+    })
   })
 
   it('sends the task list with the other values', () => {

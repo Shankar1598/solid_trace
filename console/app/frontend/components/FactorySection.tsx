@@ -13,7 +13,7 @@ import type { FactorySectionData, FactorySectionPaths, FactorySettingsValues } f
 
 /**
  * The Factory section of a Project's settings: the repository, folder and
- * default base branch that the Project's Runs use, the task list switch,
+ * default base branch that the Project's Runs use, the Agent task list,
  * the tracker routes and the schedules. The page shows it only
  * with a Dispatcher URL; it loads the settings from the Dispatcher after
  * the page shows. Admins edit; members read.
@@ -110,14 +110,15 @@ function FactoryForm({ paths, canEdit, settings }: {
   canEdit: boolean
   settings: FactorySettingsValues | null
 }) {
-  const form = useForm<FactorySettingsValues & { factory?: string }>({
+  const taskListKnown = settings?.task_list !== undefined
+  const form = useForm<Required<FactorySettingsValues> & { factory?: string }>({
     repository: settings?.repository ?? '',
     folder: settings?.folder ?? '',
     base_branch: settings?.base_branch ?? '',
     task_list: settings?.task_list ?? false,
   })
   form.transform(({ repository, folder, base_branch, task_list }) => ({
-    factory: { repository, folder, base_branch, task_list },
+    factory: taskListKnown ? { repository, folder, base_branch, task_list } : { repository, folder, base_branch },
   }))
 
   const submit: React.FormEventHandler = (e) => {
@@ -147,22 +148,24 @@ function FactoryForm({ paths, canEdit, settings }: {
             <p className="text-xs text-muted-foreground">{field.hint}</p>
           </div>
         ))}
-        <div className="flex items-start gap-2">
-          <Checkbox
-            id="factory-task_list"
-            className="mt-0.5"
-            checked={form.data.task_list}
-            onCheckedChange={(value) => form.setData('task_list', value === true)}
-            disabled={!canEdit}
-          />
-          <div className="space-y-1">
-            <Label htmlFor="factory-task_list">Agent task list</Label>
-            <p className="text-xs text-muted-foreground">
-              Tell the agents of this Project's Runs to keep a list of their Agent tasks, which the Fleet page
-              shows. A change applies to the Runs that start after the save.
-            </p>
+        {taskListKnown && (
+          <div className="flex items-start gap-2">
+            <Checkbox
+              id="factory-task_list"
+              className="mt-0.5"
+              checked={form.data.task_list}
+              onCheckedChange={(value) => form.setData('task_list', value === true)}
+              disabled={!canEdit}
+            />
+            <div className="space-y-1">
+              <Label htmlFor="factory-task_list">Agent task list</Label>
+              <p className="text-xs text-muted-foreground">
+                Tell the agents of this Project's Runs to keep a list of their Agent tasks, which the Fleet page
+                shows. A change applies to the Runs that start after the save.
+              </p>
+            </div>
           </div>
-        </div>
+        )}
         {form.errors.factory && (
           <p className="text-sm font-medium text-destructive" role="alert">{form.errors.factory}</p>
         )}

@@ -28,8 +28,12 @@ export interface FactorySettingsValues {
   repository: string
   folder: string
   base_branch: string
-  /** The Project's Runs tell their agents to keep a list of their Agent tasks. */
-  task_list: boolean
+  /**
+   * The Project's Runs tell their agents to keep a list of their Agent
+   * tasks. Absent when the Dispatcher does not know the field (an older
+   * release), which refuses a save that sends it.
+   */
+  task_list?: boolean
 }
 
 /**

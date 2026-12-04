@@ -132,6 +132,23 @@ func TestAnAdminTurnsTheTaskListOnAndASaveThatDoesNotNameItKeepsIt(t *testing.T)
 	}
 }
 
+func TestTheFirstSaveOfANewProjectTurnsTheTaskListOn(t *testing.T) {
+	env := factorytest.New(t)
+	env.SolidTraceProject("checkout")
+	dana := admin(t, env)
+
+	saved := dana.API("PUT", "/api/v1/projects/checkout/settings",
+		map[string]any{"repository": "bitbucket.org/example/shop", "task_list": true})
+	if saved.Status != http.StatusOK {
+		t.Fatalf("the first save: %d %s", saved.Status, saved.Body)
+	}
+	var settings dispatcherapi.FactorySettings
+	dana.API("GET", "/api/v1/projects/checkout/settings", nil).JSON(t, &settings)
+	if !settings.TaskList {
+		t.Errorf("the first save of a new Project with the task list on gave a task list that is off")
+	}
+}
+
 func TestSeveralProjectsNameOneRepositoryWithAFolderEach(t *testing.T) {
 	env := factorytest.New(t)
 	env.SolidTraceProject("checkout")

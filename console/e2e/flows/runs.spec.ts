@@ -61,7 +61,7 @@ test.afterAll(async () => {
   await flow.stop()
 })
 
-test('only an Admin edits the Factory section; a member sees it read-only', async ({ page, browser, baseURL }, testInfo) => {
+test('only an Admin edits the Factory section; a member sees it read-only', async ({ page, browser, baseURL }) => {
   test.setTimeout(180_000)
   const errors = watchErrors(page)
   const origin = new URL(baseURL!).origin
@@ -104,7 +104,6 @@ test('only an Admin edits the Factory section; a member sees it read-only', asyn
   await page.reload()
   await expect(page.locator('[data-section="factory"] #factory-repository')).toHaveValue(REPOSITORY)
   await expect(page.locator('[data-section="factory"] #factory-task_list')).toBeChecked()
-  await page.locator('[data-section="factory"]').screenshot({ path: testInfo.outputPath('factory-section-task-list.png') })
   // The save kept the connection that the section does not show.
   r = solidtrace(admin(), ['projects', 'get', PROJECT])
   expect(r.code, r.out + r.err).toBe(0)
