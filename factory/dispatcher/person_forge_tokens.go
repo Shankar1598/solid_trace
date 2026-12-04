@@ -13,12 +13,12 @@ import (
 )
 
 // The person's own forge token, the Personal Bitbucket token of the
-// Glossary: a Bitbucket API token of the person's Atlassian account. A dev environment clones, pushes and saves with the
-// token of the person who started it, and commits with that person's
-// name and email as SolidTrace gives them at the start, not with the
-// forge connection's token as "SolidTrace Factory". A task Run never gets
-// it: its agent can be steered by the text of an Issue, a Log or a
-// ticket.
+// Glossary: a Bitbucket API token of the person's Atlassian account. A
+// dev environment clones, pushes and saves with the token of the person
+// who started it, and commits with that person's name and email as
+// SolidTrace gives them at the start, not with the forge connection's
+// token as "SolidTrace Factory". A task Run never gets it: its agent can
+// be steered by the text of an Issue, a Log or a ticket.
 //
 // A person sets, reads and clears only their own: the routes take the
 // person from the request's token, and name no person. No answer, log
