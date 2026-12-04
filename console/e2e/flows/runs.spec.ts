@@ -33,7 +33,9 @@ import { rails } from '../support/rails'
 // The member changes a file in the terminal with no commit, and the MCP
 // tool hand_back_run gives the Run back. The take-over ends, and a
 // headless Execution continues the Agent session with the change, opens
-// the PR, and reports.
+// the PR, and reports. The Admin turns the task list on in the first save
+// and later off: the first message of a Run that starts after that save
+// has no instruction.
 
 const ENTRY = 'flows.example/flowteam/*'
 const INGEST_URL = process.env.E2E_INGEST_URL ?? 'http://localhost:4000'
@@ -93,10 +95,15 @@ test('only an Admin edits the Factory section; a member sees it read-only', asyn
   await expect(repository).toHaveValue(`bitbucket.org/example/old-${RUN}`)
   await expect(repository).not.toHaveAttribute('readonly')
   await repository.fill(REPOSITORY)
+  // The task list is off by default. The Admin turns it on in the same save.
+  const taskList = section.locator('#factory-task_list')
+  await expect(taskList).not.toBeChecked()
+  await taskList.click()
   await section.getByRole('button', { name: 'Save' }).click()
   await expect(section.getByRole('button', { name: 'Save' })).toBeEnabled()
   await page.reload()
   await expect(page.locator('[data-section="factory"] #factory-repository')).toHaveValue(REPOSITORY)
+  await expect(page.locator('[data-section="factory"] #factory-task_list')).toBeChecked()
   // The save kept the connection that the section does not show.
   r = solidtrace(admin(), ['projects', 'get', PROJECT])
   expect(r.code, r.out + r.err).toBe(0)
@@ -108,6 +115,8 @@ test('only an Admin edits the Factory section; a member sees it read-only', asyn
   const memberSection = memberPage.locator('[data-section="factory"]')
   await expect(memberSection.locator('#factory-repository')).toHaveValue(REPOSITORY)
   await expect(memberSection.locator('#factory-repository')).toHaveAttribute('readonly')
+  await expect(memberSection.locator('#factory-task_list')).toBeChecked()
+  await expect(memberSection.locator('#factory-task_list')).toBeDisabled()
   await expect(memberSection.getByRole('button', { name: 'Save' })).toHaveCount(0)
   await memberPage.context().close()
 
@@ -178,6 +187,9 @@ test('a member starts a Run with the CLI, sees its events, and stops it; the Exe
   const stars = '*'.repeat(secret.length)
   const redacted = Object.fromEntries(Object.entries(uploaded).map(([path, bytes]) => [path, bytes.toString('utf8').replaceAll(secret, stars)]))
   expect(redacted[`${session}.jsonl`]).toContain(`key is ${stars}.`)
+  // The Run started after the Admin turned the task list on: its first
+  // message tells the agent to keep a list of its Agent tasks.
+  expect(redacted[`${session}.jsonl`]).toContain('Keep a task list')
   const downloads = join(work, 'download')
   await expect(async () => {
     const resp = await agent(`${session}/download`)
@@ -398,5 +410,50 @@ test('a member starts a Run in a terminal with the CLI and over MCP; get_run and
   }
 
   await memberPage.context().close()
+  expect(errors).toEqual([])
+})
+
+test('an Admin turns the task list off; the first message of a Run that starts after the save has no instruction', async ({ page }) => {
+  test.setTimeout(180_000)
+  const errors = watchErrors(page)
+  const kept = join(work, 'kept-off')
+
+  await page.goto(`/${ORG}/projects/${PROJECT}`)
+  const section = page.locator('[data-section="factory"]')
+  await expect(section.locator('#factory-task_list')).toBeChecked()
+  await section.locator('#factory-task_list').click()
+  await section.getByRole('button', { name: 'Save' }).click()
+  await expect(section.getByRole('button', { name: 'Save' })).toBeEnabled()
+  await page.reload()
+  await expect(page.locator('[data-section="factory"] #factory-task_list')).not.toBeChecked()
+
+  await control('POST', '/agent', {
+    lines: [
+      JSON.stringify({ fake: 'await_message' }),
+      JSON.stringify({ type: 'system', subtype: 'init', session_id: '', uuid: '', cwd: '', permissionMode: '', model: 'claude-haiku-5-5', tools: ['Bash', 'Read'] }),
+      JSON.stringify({ fake: 'run', args: ['sh', '-c', `cp -R "$CLAUDE_CONFIG_DIR/projects/$CLAUDE_CODE_PROJECT_DIR_NAME" ${kept}`] }),
+      JSON.stringify({ fake: 'run', args: ['solidtrace', 'report', '--outcome', 'done', '--summary', 'No list'] }),
+      JSON.stringify({ fake: 'await_message' }),
+    ],
+  })
+  const started = solidtrace(member(), ['start', '--project', PROJECT, '--dispatcher', stack().dispatcher_url, `Fix the labels ${RUN}`])
+  expect(started.code, started.out + started.err + flowstackLog()).toBe(0)
+  const runId = started.out.match(/^Run (\S+) is queued\.$/m)![1]
+  try {
+    const session = await (async () => {
+      let ids: string[] = []
+      await expect.poll(async () => {
+        ids = (await flow.childTokens()).at(-1)?.agent_session_ids ?? []
+        return existsSync(join(kept, `${ids[0]}.jsonl`))
+      }, { message: `the agent keeps its files\n${flowstackLog()}`, timeout: 90_000 }).toBe(true)
+      return ids[0]
+    })()
+    const transcript = readFileSync(join(kept, `${session}.jsonl`), 'utf8')
+    expect(transcript).toContain('You work in a SolidTrace factory Run.')
+    expect(transcript).toContain(`Fix the labels ${RUN}`)
+    expect(transcript).not.toContain('Keep a task list')
+  } finally {
+    solidtrace(member(), ['stop', '--dispatcher', stack().dispatcher_url, runId])
+  }
   expect(errors).toEqual([])
 })

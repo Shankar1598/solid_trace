@@ -137,7 +137,7 @@ func (e *execution) interactiveArgs() []string {
 	if e.task.Prompt != "" {
 		// One argument: with a prompt of 64 KiB, it is below Linux's limit
 		// of 128 KiB for an argument.
-		args = append(args, "--", dispatcherapi.CommandsNote+e.task.Prompt)
+		args = append(args, "--", dispatcherapi.CommandsNote(e.task.TaskList)+e.task.Prompt)
 	}
 	return args
 }

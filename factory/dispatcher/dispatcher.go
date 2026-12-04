@@ -452,6 +452,7 @@ func (d *Dispatcher) startRun(w http.ResponseWriter, r *http.Request, p person) 
 		repository:     settings.Repository,
 		folder:         settings.Folder,
 		baseBranch:     branch,
+		taskList:       settings.TaskList,
 		trigger:        triggerPerson,
 	}
 	if start.Interactive {

@@ -471,6 +471,12 @@ var migrations = []string{
 	// work: notSavedFailed or notSavedNoEndCall ('' is an Execution that
 	// saved it, or had none).
 	`ALTER TABLE executions ADD COLUMN not_saved TEXT NOT NULL DEFAULT '';`,
+
+	// task_list is 1 when the Project's Runs tell their agents to keep a
+	// list of their Agent tasks. A Run copies it from the Factory settings
+	// when it starts, as it copies repository, folder and base_branch.
+	`ALTER TABLE factory_settings ADD COLUMN task_list INTEGER NOT NULL DEFAULT 0;
+	ALTER TABLE runs ADD COLUMN task_list INTEGER NOT NULL DEFAULT 0;`,
 }
 
 // store is the Dispatcher's SQLite database.
@@ -545,9 +551,10 @@ type storedRun struct {
 	// projectID is the SolidTrace Project id of the Run's Factory
 	// settings. The Run's Project is its slug when the Run started.
 	projectID string
-	// repository, folder and baseBranch are of the Factory settings when
-	// the Run started; trigger is the trigger kind.
+	// repository, folder, baseBranch and taskList are of the Factory
+	// settings when the Run started; trigger is the trigger kind.
 	repository, folder, baseBranch, trigger string
+	taskList                                bool
 	// dedupeKey is the dedupe_key of a sender's delivery ("" is none).
 	dedupeKey string
 	// scheduleID and firedAt are the schedule that started the Run and
@@ -602,13 +609,13 @@ func insertRun(tx *sql.Tx, r storedRun) (bool, error) {
 	result, err := tx.Exec(`INSERT INTO runs (id, organization_id, organization_slug, project, project_id, prompt, state,
 		started_by_kind, started_by_id, started_by_name, created_at, repository, folder, base_branch, trigger_kind,
 		schedule_id, fired_at, scheduled_by_id, scheduled_by_name, title, link, attributes, dedupe_key,
-		ticket_connection_id, ticket_id, ticket_edit, reason, take_over_by_id, take_over_by_name)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ticket_connection_id, ticket_id, ticket_edit, reason, take_over_by_id, take_over_by_name, task_list)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (schedule_id, fired_at) WHERE schedule_id != '' DO NOTHING`,
 		r.ID, r.organizationID, r.Organization, r.Project, r.projectID, r.Prompt, r.State, r.StartedBy.Kind,
 		r.StartedBy.ID, r.StartedBy.Name, r.CreatedAt.UnixMicro(), r.repository, r.folder, r.baseBranch, r.trigger,
 		r.scheduleID, firedAt, scheduledBy.ID, scheduledBy.Name, r.Title, r.Link, string(attributes), r.dedupeKey,
-		r.ticketConnectionID, r.ticketID, r.ticketEdit, r.Reason, r.takeOverBy.id, r.takeOverBy.name)
+		r.ticketConnectionID, r.ticketID, r.ticketEdit, r.Reason, r.takeOverBy.id, r.takeOverBy.name, r.taskList)
 	if err != nil {
 		return false, err
 	}

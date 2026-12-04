@@ -110,18 +110,23 @@ func TextSHA256(text string) string {
 // CommandsNote starts the first message of each Agent session that an
 // Execution starts (not of a resume, which has it): the factory's commands
 // that the agent uses in each Run, from the CLI, a ticket, a schedule or a
-// webhook, and the instruction to keep the Agent tasks. EventStore reads
-// its first sentence and its end, so that the title and the current step
-// of the Agent session show the task (runTask).
-const CommandsNote = "You work in a SolidTrace factory Run. Use these commands:\n" +
-	"- 'solidtrace check' runs the checks of the repository's factory file; 'solidtrace check COMMAND' runs " +
-	"COMMAND as a check. Each check is Evidence of the Run.\n" +
-	"- 'solidtrace pr --title TEXT --description TEXT' pushes the commits of the Run's branch and opens its PR; " +
-	"a later call changes the title or the description. Commit your changes first. Open the PR only in this way.\n" +
-	"- 'solidtrace report --outcome done|needs-a-person|failed --summary TEXT' reports the end of your work. " +
-	"With needs-a-person, also give --question TEXT.\n\n" +
-	agenttask.Instruction + "\n" +
-	"The task:\n\n"
+// webhook. With taskList (the Run's Task.TaskList), it also has the
+// instruction to keep the Agent tasks. EventStore reads its first sentence
+// and its end, which are the same in both forms, so that the title and the
+// current step of the Agent session show the task (runTask).
+func CommandsNote(taskList bool) string {
+	note := "You work in a SolidTrace factory Run. Use these commands:\n" +
+		"- 'solidtrace check' runs the checks of the repository's factory file; 'solidtrace check COMMAND' runs " +
+		"COMMAND as a check. Each check is Evidence of the Run.\n" +
+		"- 'solidtrace pr --title TEXT --description TEXT' pushes the commits of the Run's branch and opens its PR; " +
+		"a later call changes the title or the description. Commit your changes first. Open the PR only in this way.\n" +
+		"- 'solidtrace report --outcome done|needs-a-person|failed --summary TEXT' reports the end of your work. " +
+		"With needs-a-person, also give --question TEXT.\n\n"
+	if taskList {
+		note += agenttask.Instruction + "\n"
+	}
+	return note + "The task:\n\n"
+}
 
 // ActorTracker is the kind of a Run's starter that is a tracker user.
 const ActorTracker = "tracker"
@@ -437,6 +442,10 @@ type Task struct {
 	// restores the work-in-progress save into the new checkout (nil: no
 	// restore).
 	Restore *Restore `json:"restore,omitempty"`
+	// TaskList is the Run's value of the Project's switch of the same
+	// name: the first message tells the agent to keep its Agent tasks
+	// (CommandsNote).
+	TaskList bool `json:"task_list,omitempty"`
 }
 
 // Restore tells a new Execution that the machine of the Run's last
@@ -890,6 +899,10 @@ type FactorySettings struct {
 	Connection string `json:"connection"`
 	// Routes are the tracker routes to the Project.
 	Routes []Route `json:"routes"`
+	// TaskList is true when the Project's Runs tell their agents to keep a
+	// list of their Agent tasks (CommandsNote). A Run keeps the value of
+	// its start.
+	TaskList bool `json:"task_list"`
 	// Orphaned is true when the Dispatcher found that SolidTrace no longer has
 	// the Project.
 	Orphaned  bool      `json:"orphaned"`
@@ -899,13 +912,15 @@ type FactorySettings struct {
 
 // SaveFactorySettings is the body of a save of a Project's Factory
 // settings. It replaces each value. Routes nil keeps the Project's routes;
-// an empty list removes them.
+// an empty list removes them. TaskList nil keeps the Project's value (off
+// for a Project with no settings).
 type SaveFactorySettings struct {
 	Repository string   `json:"repository"`
 	Folder     string   `json:"folder"`
 	BaseBranch string   `json:"base_branch"`
 	Connection string   `json:"connection"`
 	Routes     *[]Route `json:"routes,omitempty"`
+	TaskList   *bool    `json:"task_list,omitempty"`
 }
 
 // Route sends the ready tickets of a tracker connection to a Project:

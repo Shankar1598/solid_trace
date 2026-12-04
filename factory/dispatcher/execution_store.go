@@ -167,7 +167,10 @@ type startedRun struct {
 	// start kept them: a change of the Factory settings after the start
 	// does not change them.
 	project, repository, folder, baseBranch string
-	resume                                  bool
+	// taskList is the Run's Factory setting of the same name, as its start
+	// kept it.
+	taskList bool
+	resume   bool
 	// startedAt is when the Execution started: its limits count from it.
 	startedAt time.Time
 	// limits are the Execution's limits: the total limit as it was kept
@@ -247,11 +250,11 @@ func (s *store) startExecution(id string, at time.Time, limits dispatcherapi.Lim
 	}
 	var started int64
 	var startedBy, attributes string
-	err = tx.QueryRow(`SELECT prompt, session_id, project, repository, folder, base_branch, EXISTS (SELECT 1 FROM executions e WHERE e.run_id = r.id
+	err = tx.QueryRow(`SELECT prompt, session_id, project, repository, folder, base_branch, task_list, EXISTS (SELECT 1 FROM executions e WHERE e.run_id = r.id
 		AND e.id != ? AND e.started_at IS NOT NULL), (SELECT started_at FROM executions WHERE id = ?),
 		(SELECT total_limit FROM executions WHERE id = ?), started_by_kind, attributes FROM runs r WHERE id = ?`, id, id, id, runID).
-		Scan(&run.prompt, &run.sessionID, &run.project, &run.repository, &run.folder, &run.baseBranch, &run.resume, &started,
-			&run.limits.TotalSeconds, &startedBy, &attributes)
+		Scan(&run.prompt, &run.sessionID, &run.project, &run.repository, &run.folder, &run.baseBranch, &run.taskList,
+			&run.resume, &started, &run.limits.TotalSeconds, &startedBy, &attributes)
 	if err != nil {
 		return run, err
 	}
@@ -303,7 +306,7 @@ func (s *store) startExecution(id string, at time.Time, limits dispatcherapi.Lim
 				}
 				// A wrapper from before v0.28.0 gives the task alone.
 				if knowsHandBack(wrapperVersion) {
-					text = dispatcherapi.CommandsNote + text
+					text = dispatcherapi.CommandsNote(run.taskList) + text
 				}
 				details["message.id"] = dispatcherapi.TaskMessageID(id)
 				details["message.sha256"] = dispatcherapi.TextSHA256(text)
