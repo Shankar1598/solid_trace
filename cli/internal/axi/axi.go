@@ -49,7 +49,7 @@ func Help(w io.Writer, lines ...string) {
 }
 
 // numberLike is a value that a TOON reader reads as a number.
-var numberLike = regexp.MustCompile(`(?i)^-?\d+(\.\d+)?(e[+-]?\d+)?$|^0\d+$`)
+var numberLike = regexp.MustCompile(`(?i)^[+-]?\d+(\.\d+)?(e[+-]?\d+)?$|^0\d+$`)
 
 // quote is s as a TOON value: in quotes when a reader would not read it
 // back as the same string (TOON spec §7.2).
