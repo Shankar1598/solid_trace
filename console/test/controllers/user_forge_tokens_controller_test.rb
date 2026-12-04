@@ -3,7 +3,7 @@
 require "test_helper"
 require "webmock/minitest"
 
-# The user's own Bitbucket token on Settings → Account, for dev
+# The user's Personal Bitbucket token on Settings → Account, for dev
 # environments: Console sets and clears it at the Dispatcher as the
 # signed-in user, and the page shows only when it was set, never the
 # token. The Dispatcher's answers are stubbed in the shape of
@@ -50,7 +50,7 @@ class UserForgeTokensControllerTest < ActionDispatch::IntegrationTest
     put "/acme/settings/user/forge_token", params: { token: " #{SECRET} " }, as: :json, headers: inertia
 
     assert_redirected_to "/acme/settings/user"
-    assert_equal "Bitbucket token set", flash[:notice]
+    assert_equal "Personal Bitbucket token set", flash[:notice]
     assert_requested(:put, TOKEN_URL) { |request| as?(request, @user) }
   end
 
@@ -64,7 +64,7 @@ class UserForgeTokensControllerTest < ActionDispatch::IntegrationTest
     assert_not_includes response.body, SECRET
   end
 
-  test "the page has no Bitbucket token part with no Organization or no Dispatcher, and says why the Dispatcher did not answer" do
+  test "the page has no Personal Bitbucket token part with no Organization or no Dispatcher, and says why the Dispatcher did not answer" do
     assert_nil forge_token_prop("/user_settings")
 
     stub_request(:get, TOKEN_URL).to_timeout
@@ -84,7 +84,7 @@ class UserForgeTokensControllerTest < ActionDispatch::IntegrationTest
     delete "/acme/settings/user/forge_token", params: { user_id: other.id }, as: :json, headers: inertia
 
     assert_redirected_to "/acme/settings/user"
-    assert_equal "Bitbucket token cleared", flash[:notice]
+    assert_equal "Personal Bitbucket token cleared", flash[:notice]
     assert_requested(:delete, TOKEN_URL) { |request| as?(request, @user) && !request.body.to_s.include?(other.id.to_s) }
   end
 
@@ -92,12 +92,12 @@ class UserForgeTokensControllerTest < ActionDispatch::IntegrationTest
     stub_request(:get, TOKEN_URL).to_return(answer)
     put "/acme/settings/user/forge_token", params: { token: "  " }, as: :json, headers: inertia
     assert_redirected_to "/acme/settings/user"
-    assert_equal({ "forge_token" => "Paste your Bitbucket API token." }, inertia_errors)
+    assert_equal({ "forge_token" => "Paste your Personal Bitbucket token." }, inertia_errors)
     assert_not_requested :put, TOKEN_URL
 
-    stub_request(:put, TOKEN_URL).to_return(answer(status: 400, body: { error: "a Bitbucket token is printable ASCII with no space" }))
+    stub_request(:put, TOKEN_URL).to_return(answer(status: 400, body: { error: "a Personal Bitbucket token is printable ASCII with no space" }))
     put "/acme/settings/user/forge_token", params: { token: "ATATT secret" }, as: :json, headers: inertia
-    assert_equal({ "forge_token" => "A Bitbucket token is printable ASCII with no space" }, inertia_errors)
+    assert_equal({ "forge_token" => "A Personal Bitbucket token is printable ASCII with no space" }, inertia_errors)
   end
 
   test "a set when the Dispatcher does not answer shows why on the form, not a 500" do

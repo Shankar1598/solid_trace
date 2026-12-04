@@ -43,7 +43,7 @@ func environmentEnv(t *testing.T, options ...factorytest.Option) *factorytest.En
 	return env
 }
 
-// developer is a member with their own Bitbucket token, which a dev
+// developer is a member with their Personal Bitbucket token, which a dev
 // environment needs.
 func developer(env *factorytest.Env, name string) *factorytest.Person {
 	p := env.Member(name)

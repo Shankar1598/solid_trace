@@ -444,7 +444,7 @@ func (d *Dispatcher) startRun(w http.ResponseWriter, r *http.Request, p person) 
 		// as SolidTrace has them now, not as they were at the token's set.
 		hasToken, err := d.store.setStarterCommitter(p.organization.id, p.id, p.committer())
 		if err != nil {
-			d.serverError(w, "read your Bitbucket token", err)
+			d.serverError(w, "read your Personal Bitbucket token", err)
 			return
 		}
 		if !hasToken {

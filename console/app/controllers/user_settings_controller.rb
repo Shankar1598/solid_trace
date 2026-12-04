@@ -26,7 +26,7 @@ class UserSettingsController < ApplicationController
       signed_in_clients: current_user.oauth_grants.signed_in_clients.map { |grant| signed_in_client(grant) },
       # From the set-up page (?org=): where adding a first Passkey returns.
       return_organization: return_organization&.then { |organization| { name: organization.name, slug: organization.slug } },
-      # The user's own Bitbucket token for dev environments: only when it
+      # The user's Personal Bitbucket token for dev environments: only when it
       # was set, never the token. Only on the Organization's page, with a
       # Dispatcher URL.
       forge_token: forge_token_prop,
@@ -56,7 +56,7 @@ class UserSettingsController < ApplicationController
     }
   end
 
-  # { set_at, path, error }: when the user set their Bitbucket token (nil:
+  # { set_at, path, error }: when the user set their Personal Bitbucket token (nil:
   # not set), where the form sends it, and why the Dispatcher did not say.
   def forge_token_prop
     return nil unless @current_org && Dispatcher.on?

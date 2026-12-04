@@ -217,7 +217,7 @@ Rails.application.routes.draw do
       # How an engineer turns on capture: the CLI, the plugin, managed settings and login (CaptureSetupsController).
       resource :capture_setup, only: [ :show ], path: "agent_sessions/setup", controller: "capture_setups"
       resource :user, only: [ :show, :update ], controller: "user_settings"
-      # The user's own Bitbucket token for dev environments (UserForgeTokensController).
+      # The user's Personal Bitbucket token for dev environments (UserForgeTokensController).
       resource :user_forge_token, only: [ :update, :destroy ], path: "user/forge_token", controller: "user_forge_tokens"
       # The user's API tokens and the MCP server's URL (ApiTokenSettingsController).
       resource :api_token_settings, only: [ :show ], path: "api_tokens", controller: "api_token_settings"

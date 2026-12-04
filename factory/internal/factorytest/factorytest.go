@@ -712,11 +712,11 @@ func (p *Person) API(method, path string, body any) Answer {
 	return p.env.API(p.Token, method, path, body)
 }
 
-// ForgeToken is the person's own Bitbucket API token, which SetForgeToken
+// ForgeToken is the person's Personal Bitbucket token, which SetForgeToken
 // sets.
 func (p *Person) ForgeToken() string { return "bbt_" + p.Token }
 
-// SetForgeToken makes the person's own Bitbucket API token on the fake
+// SetForgeToken makes the person's Personal Bitbucket token on the fake
 // Forge, and sets it at the Dispatcher, as Console's Settings do. A dev
 // environment needs it.
 func (p *Person) SetForgeToken() {

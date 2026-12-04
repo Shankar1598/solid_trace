@@ -290,7 +290,7 @@ func (d *Dispatcher) forgeAccess(e storedExecution, connection string) (forgeAcc
 			return forgeAccess{}, errStarterHasNoForgeToken
 		}
 		if err != nil {
-			return forgeAccess{}, fmt.Errorf("open the Bitbucket token of the person who started the dev environment: %w", err)
+			return forgeAccess{}, fmt.Errorf("open the Personal Bitbucket token of the person who started the dev environment: %w", err)
 		}
 		return forgeAccess{user: forge.BitbucketAPITokenUser, token: own.token, committer: &own.committer}, nil
 	}

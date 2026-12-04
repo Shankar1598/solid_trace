@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
-# Console's calls to the Dispatcher for the signed-in user's own Bitbucket
-# token (cli/dispatcherapi PersonForgeTokenPath). A dev environment clones,
+# Console's calls to the Dispatcher for the signed-in user's Personal
+# Bitbucket token (cli/dispatcherapi PersonForgeTokenPath). A dev environment clones,
 # saves and commits with the token of the person who started it, as that
 # person. Each call goes as the user, with Console's factory token, so the
 # Dispatcher sets, reads and clears the token of that user only. An answer

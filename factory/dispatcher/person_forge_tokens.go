@@ -12,8 +12,8 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// The person's own forge token: a Bitbucket API token of the person's
-// Atlassian account. A dev environment clones, pushes and saves with the
+// The person's own forge token, the Personal Bitbucket token of the
+// Glossary: a Bitbucket API token of the person's Atlassian account. A dev environment clones, pushes and saves with the
 // token of the person who started it, and commits with that person's
 // name and email as SolidTrace gives them at the start, not with the
 // forge connection's token as "SolidTrace Factory". A task Run never gets
@@ -27,13 +27,13 @@ import (
 
 // noPersonForgeToken is why the Dispatcher refuses a dev environment of
 // a person with no forge token.
-const noPersonForgeToken = "a dev environment clones and saves with your own Bitbucket token, and you have none: " +
-	"set your Bitbucket token in Settings first (Console, Settings → Account)"
+const noPersonForgeToken = "a dev environment clones and saves with your Personal Bitbucket token, and you have none: " +
+	"set your Personal Bitbucket token in Settings first (Console, Settings → Account)"
 
 // starterHasNoForgeToken ends a dev environment's Execution whose person
 // cleared their forge token after the start.
-const starterHasNoForgeToken = "the person who started the dev environment has no Bitbucket token: " +
-	"set your Bitbucket token in Settings first (Console, Settings → Account)"
+const starterHasNoForgeToken = "the person who started the dev environment has no Personal Bitbucket token: " +
+	"set your Personal Bitbucket token in Settings first (Console, Settings → Account)"
 
 var errStarterHasNoForgeToken = errors.New(starterHasNoForgeToken)
 
@@ -51,11 +51,11 @@ func personTokenPurpose(organizationID, personID string) string {
 // ASCII with no space. The text never holds the token.
 func checkPersonForgeToken(token string) string {
 	if token == "" || len(token) > maxToken {
-		return "a Bitbucket token is necessary (" + atMostMaxToken + ")"
+		return "a Personal Bitbucket token is necessary (" + atMostMaxToken + ")"
 	}
 	for i := 0; i < len(token); i++ {
 		if token[i] < '!' || token[i] > '~' {
-			return "a Bitbucket token is printable ASCII with no space: copy it again from your Atlassian account"
+			return "a Personal Bitbucket token is printable ASCII with no space: copy it again from your Atlassian account"
 		}
 	}
 	return ""
@@ -103,10 +103,10 @@ func (d *Dispatcher) setPersonForgeToken(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	if err := d.store.setPersonForgeToken(p.organization.id, p.id, token, p.committer(), d.now().UTC()); err != nil {
-		d.serverError(w, "save your Bitbucket token", err)
+		d.serverError(w, "save your Personal Bitbucket token", err)
 		return
 	}
-	d.log.Info("a person set their Bitbucket token", "organization", p.organization.slug, "person", p.email)
+	d.log.Info("a person set their Personal Bitbucket token", "organization", p.organization.slug, "person", p.email)
 	d.writePersonForgeToken(w, p)
 }
 
@@ -114,17 +114,17 @@ func (d *Dispatcher) setPersonForgeToken(w http.ResponseWriter, r *http.Request,
 // that runs keeps the token that its Execution got.
 func (d *Dispatcher) clearPersonForgeToken(w http.ResponseWriter, _ *http.Request, p person) {
 	if err := d.store.clearPersonForgeToken(p.organization.id, p.id); err != nil {
-		d.serverError(w, "clear your Bitbucket token", err)
+		d.serverError(w, "clear your Personal Bitbucket token", err)
 		return
 	}
-	d.log.Info("a person cleared their Bitbucket token", "organization", p.organization.slug, "person", p.email)
+	d.log.Info("a person cleared their Personal Bitbucket token", "organization", p.organization.slug, "person", p.email)
 	d.writePersonForgeToken(w, p)
 }
 
 func (d *Dispatcher) writePersonForgeToken(w http.ResponseWriter, p person) {
 	setAt, err := d.store.personForgeTokenSetAt(p.organization.id, p.id)
 	if err != nil {
-		d.serverError(w, "read your Bitbucket token", err)
+		d.serverError(w, "read your Personal Bitbucket token", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, dispatcherapi.PersonForgeToken{SetAt: setAt})

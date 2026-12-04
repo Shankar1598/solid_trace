@@ -27,7 +27,7 @@ interface SettingsUserProps {
   // The Organization the set-up page sent the user from (?org=), which
   // adding a first Passkey returns to.
   return_organization: { name: string; slug: string } | null
-  // The user's own Bitbucket token for dev environments: when it was set
+  // The user's Personal Bitbucket token for dev environments: when it was set
   // (null: not set), never the token. null on a page with no Organization
   // or no Dispatcher.
   forge_token: ForgeTokenState | null
@@ -125,7 +125,7 @@ export default function SettingsUser({ user, authenticator_app, recovery_codes_l
   )
 }
 
-// The user's own Bitbucket API token, which their dev environments clone,
+// The user's Personal Bitbucket token, which their dev environments clone,
 // save and commit with (UserForgeTokensController). The field is
 // write-only: the card shows only when the token was set.
 function ForgeTokenCard({ state }: { state: ForgeTokenState }) {
@@ -139,22 +139,23 @@ function ForgeTokenCard({ state }: { state: ForgeTokenState }) {
     put(state.path, { preserveScroll: true, onSuccess: () => reset('token') })
   }
   const clear = () => {
-    if (window.confirm('Clear your Bitbucket token? You cannot start a dev environment until you set a new one.')) {
+    if (window.confirm('Clear your Personal Bitbucket token? You cannot start a dev environment until you set a new one.')) {
       router.delete(state.path, { preserveScroll: true })
     }
   }
 
   return (
     <Card data-section="forge-token">
-      <form onSubmit={submit} aria-label="Bitbucket token">
+      <form onSubmit={submit} aria-label="Set your Personal Bitbucket token">
         <CardHeader>
-          <CardTitle>Bitbucket token</CardTitle>
+          <CardTitle>Personal Bitbucket token</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4 pb-2">
           <p className="text-sm text-muted-foreground">
-            Your dev environments clone, save and commit with your own Bitbucket API token, with your name and email.
-            Make the token at id.atlassian.com (Security → API tokens → Create API token with scopes), for the app
-            Bitbucket, with the scopes read:repository:bitbucket and write:repository:bitbucket.
+            Your dev environments clone, save and commit with your Personal Bitbucket token, with your name and email.
+            It is a Bitbucket API token of your Atlassian account. Make it at id.atlassian.com (Security → API tokens →
+            Create API token with scopes), for the app Bitbucket, with the scopes read:repository:bitbucket and
+            write:repository:bitbucket.
           </p>
           {!state.error && (
             <p className="text-sm" data-fact="forge-token-state">
@@ -164,7 +165,7 @@ function ForgeTokenCard({ state }: { state: ForgeTokenState }) {
             </p>
           )}
           <div className="space-y-2 max-w-sm">
-            <Label htmlFor="forge_token">{state.set_at ? 'New Bitbucket API token' : 'Bitbucket API token'}</Label>
+            <Label htmlFor="forge_token">{state.set_at ? 'New Personal Bitbucket token' : 'Personal Bitbucket token'}</Label>
             <Input
               id="forge_token"
               type="password"

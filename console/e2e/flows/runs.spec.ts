@@ -36,7 +36,7 @@ import { rails } from '../support/rails'
 // the PR, and reports. A dev environment that the member starts with
 // start_run (kind environment) shows on the Runs page with its kind, and
 // on its Run page with the attach command and the start steps, and no PR
-// part; the Stop button ends it. It works with the member's own Bitbucket
+// part; the Stop button ends it. It works with the member's Personal Bitbucket
 // token, which the member sets on Settings → Account, and commits as the
 // member.
 
@@ -412,12 +412,12 @@ test('a member starts a Run in a terminal with the CLI and over MCP; get_run and
 // and ready when its shell is ready. The Runs page shows its kind, and its
 // Run page the attach command, the VM, the machine kind and the start
 // steps, with no PR, report or Factory memory part. The Stop button ends it.
-// A dev environment works with the member's own Bitbucket token: with
+// A dev environment works with the member's Personal Bitbucket token: with
 // none, 'solidtrace env start' is refused; the member sets it on Settings →
 // Account, which then shows only when it was set. The member's commit in
 // the shell has the member's name and email, and the stop's WIP save
 // reaches the fake Forge with the member's token, as the member.
-test('a member sets their Bitbucket token, starts a dev environment over MCP, commits as themselves, and its save pushes with their token', async ({ browser, baseURL }, testInfo) => {
+test('a member sets their Personal Bitbucket token, starts a dev environment over MCP, commits as themselves, and its save pushes with their token', async ({ browser, baseURL }, testInfo) => {
   test.setTimeout(180_000)
   const origin = new URL(baseURL!).origin
   const memberPage = await signedInPage(browser, MEMBER)
@@ -447,21 +447,21 @@ test('a member sets their Bitbucket token, starts a dev environment over MCP, co
     (await control('GET', '/pushes')).pushes.filter((p: { repo: string; user: string }) => p.repo === repo && p.user === MEMBER.email).length
 
   try {
-    // With no Bitbucket token of their own, the member cannot start a dev environment.
+    // With no Personal Bitbucket token, the member cannot start a dev environment.
     const refused = solidtrace(member(), ['env', 'start', '--dispatcher', stack().dispatcher_url, '--project', PROJECT, '--region', 'local'])
     expect(refused.code, refused.out + refused.err).not.toBe(0)
-    expect(refused.out + refused.err).toContain('set your Bitbucket token in Settings first')
+    expect(refused.out + refused.err).toContain('set your Personal Bitbucket token in Settings first')
 
-    // The member sets their own API token (an Atlassian account's token, on the fake Forge) on Settings → Account.
+    // The member sets their Personal Bitbucket token (an Atlassian account's API token, on the fake Forge) on Settings → Account.
     const forgeToken = `ATATT-flow-${RUN}`
     await control('POST', '/person-tokens', { token: forgeToken, person: MEMBER.email })
     await memberPage.goto(`/${ORG}/settings/user`)
     const card = memberPage.locator('[data-section="forge-token"]')
     await expect(card.locator('[data-fact="forge-token-state"]')).toContainText('Not set')
-    await card.getByLabel('Bitbucket API token').fill(forgeToken)
+    await card.getByLabel('Personal Bitbucket token', { exact: true }).fill(forgeToken)
     await card.locator('[data-action="set-forge-token"]').click()
     await expect(card.locator('[data-fact="forge-token-state"]')).toContainText('Set on')
-    await expect(card.getByLabel('New Bitbucket API token')).toHaveValue('')
+    await expect(card.getByLabel('New Personal Bitbucket token', { exact: true })).toHaveValue('')
     expect(await memberPage.content(), 'the page never holds the token').not.toContain(forgeToken)
     await card.screenshot({ path: testInfo.outputPath('bitbucket-token-set.png') })
     const pushesBefore = await memberPushes()

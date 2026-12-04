@@ -147,7 +147,7 @@ func TestOnlyADevEnvironmentsTaskGetsThePersonsForgeToken(t *testing.T) {
 	}
 	insertStartedRun(t, d.store, "env2", dispatcherapi.RunEnvironment, now)
 	rec, _ = taskOf(t, d, "env2", "e-env2", now)
-	if rec.Code != http.StatusConflict || !bytes.Contains(rec.Body.Bytes(), []byte("set your Bitbucket token in Settings first")) ||
+	if rec.Code != http.StatusConflict || !bytes.Contains(rec.Body.Bytes(), []byte("set your Personal Bitbucket token in Settings first")) ||
 		bytes.Contains(rec.Body.Bytes(), []byte("secret")) {
 		t.Errorf("the task with no token: %d %s, want 409 with what to do", rec.Code, rec.Body)
 	}

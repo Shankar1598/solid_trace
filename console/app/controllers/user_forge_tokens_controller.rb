@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-# The user's own Bitbucket token on Settings → Account, which a dev
+# The user's Personal Bitbucket token on Settings → Account, which a dev
 # environment of the user clones, saves and commits with
 # (PersonForgeToken). A user sets and clears only their own: Console sends
 # each call to the Dispatcher as the signed-in user. The field is
@@ -12,17 +12,17 @@ class UserForgeTokensController < ApplicationController
 
   def update
     token = params[:token].to_s.strip
-    return redirect_with_error("Paste your Bitbucket API token.") if token.empty?
+    return redirect_with_error("Paste your Personal Bitbucket token.") if token.empty?
 
     forge_token.set(token)
-    redirect_to settings_page, notice: "Bitbucket token set"
+    redirect_to settings_page, notice: "Personal Bitbucket token set"
   rescue Dispatcher::Refused, Dispatcher::Unavailable => e
     redirect_with_error(FactorySettings.message(e))
   end
 
   def destroy
     forge_token.clear
-    redirect_to settings_page, notice: "Bitbucket token cleared"
+    redirect_to settings_page, notice: "Personal Bitbucket token cleared"
   rescue Dispatcher::Refused, Dispatcher::Unavailable => e
     redirect_with_error(FactorySettings.message(e))
   end

@@ -75,7 +75,7 @@ func TestAPersonSetsReadsAndClearsOnlyTheirOwnForgeToken(t *testing.T) {
 func TestADevEnvironmentOfAPersonWithNoForgeTokenIsRefused(t *testing.T) {
 	env := environmentEnv(t)
 	ana := env.Member("Ana")
-	const want = "set your Bitbucket token in Settings first"
+	const want = "set your Personal Bitbucket token in Settings first"
 
 	a := startEnvironment(ana, "dev-us-east1")
 	if a.Status != http.StatusConflict || !strings.Contains(string(a.Body), want) {
@@ -111,7 +111,7 @@ func TestASetOfAForgeTokenThatIsNotValidIsRefused(t *testing.T) {
 		body any
 		want string
 	}{
-		{"no token", map[string]string{"token": "  "}, "a Bitbucket token is necessary"},
+		{"no token", map[string]string{"token": "  "}, "a Personal Bitbucket token is necessary"},
 		{"a token with a space", map[string]string{"token": "ATATT secret"}, "printable ASCII with no space"},
 		{"a token with a new line", map[string]string{"token": "ATATT\nsecret"}, "printable ASCII with no space"},
 		{"a token over 8 KiB", map[string]string{"token": strings.Repeat("a", 8<<10+1)}, "at most 8 KiB"},
