@@ -193,7 +193,7 @@ class McpTokenScopesTest < ActionDispatch::IntegrationTest
     mcp "tools/call", token: secret, name: "list_runs", arguments: {}
     assert_response :ok
     assert_not response.parsed_body.dig("result", "isError"), tool_text
-    assert_match '"id":"r1"', tool_text
+    assert_match '"rows":[["r1"', tool_text
 
     mcp "tools/call", token: secret, name: "get_run", arguments: { run: "r1" }
     assert_response :ok
@@ -223,7 +223,7 @@ class McpTokenScopesTest < ActionDispatch::IntegrationTest
 
     mcp "tools/call", token: secret, name: "list_agent_sessions", arguments: {}
     assert_not response.parsed_body.dig("result", "isError"), tool_text
-    assert_match %("id":"#{id}"), tool_text
+    assert_match %("rows":[["#{id}"), tool_text
 
     mcp "tools/call", token: secret, name: "get_agent_session", arguments: { agent_session: id }
     assert_not response.parsed_body.dig("result", "isError"), tool_text

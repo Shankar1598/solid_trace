@@ -30,6 +30,22 @@ module McpTools
       answer
     end
 
+    # A list tool's records as a table, {columns: [{name:}], rows:}, with
+    # each key sent once: a column for each of keys, in that order, but
+    # those that have no value (nil, "", [] or {}) in any row. A long text is
+    # cut, as cell_of cuts it. An array or an object stays whole: each tool
+    # that gives one keeps its texts short.
+    def self.of(records, keys)
+      keys = keys.reject { |key| records.all? { |record| empty?(record[key]) } }
+      { columns: keys.map { |key| { name: key.to_s } },
+        rows: records.map { |record| keys.map { |key| record[key].is_a?(String) ? LogLine.cut(record[key], CELL_CHARS) : record[key] } } }
+    end
+
+    def self.empty?(value)
+      value.nil? || (value.respond_to?(:empty?) && value.empty?)
+    end
+    private_class_method :empty?
+
     # A string past CELL_CHARS cut with "…", and an array or an object past
     # it as its JSON, cut the same way.
     def self.cell_of(cell)

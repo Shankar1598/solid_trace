@@ -35,13 +35,14 @@ class McpRunToolsTest < ActiveSupport::TestCase
 
     assert_not got.error?
     assert_requested asked
-    first, second = got.json["runs"]
-    assert_equal [ "r1", "waiting_on_person", "needs a person", "checkout", true ],
-      first.values_at("id", "state", "reason", "project", "active")
-    assert_equal({ "url" => "https://bitbucket.org/acme/shop/pull-requests/9", "outcome" => "merged" }, second["pr"])
-    assert_equal [ "Fix the cart total", "cli", "bitbucket.org/acme/shop", "web", { "kind" => "person", "id" => "7", "name" => "Ana" }, 1 ],
-      first.values_at("title", "trigger", "repository", "folder", "actor", "executions")
+    first, second = got.rows("runs")
+    assert_equal %w[id state reason project title trigger actor pr_url pr_outcome executions last_event_at link summary question],
+      got.json.dig("runs", "columns").pluck("name"), "repository, folder, base branch, active and closed are for get_run"
+    assert_equal [ "r1", "waiting_on_person", "needs a person", "checkout" ], first.values_at("id", "state", "reason", "project")
+    assert_equal [ "https://bitbucket.org/acme/shop/pull-requests/9", "merged" ], second.values_at("pr_url", "pr_outcome")
+    assert_equal [ "Fix the cart total", "cli", "Ana", 1 ], first.values_at("title", "trigger", "actor", "executions")
     assert_equal [ "Two price rules fit.", "Which rule wins?" ], first.values_at("summary", "question")
+    assert_equal [ nil, nil ], second.values_at("summary", "question")
     assert_equal "2026-11-15T11:00:00.000Z", first["last_event_at"]
     assert_equal "http://console.test/acme/runs/r1", first["link"]
     assert_equal false, got.json["more"]
@@ -56,7 +57,7 @@ class McpRunToolsTest < ActiveSupport::TestCase
     got = call_tool(:list_runs, user: @user)
 
     assert_not got.error?
-    assert_equal [ "r1" ], got.json["runs"].map { |run| run["id"] }
+    assert_equal [ "r1" ], got.rows("runs").pluck("id")
     assert_equal true, got.json["reports_missing"]
   end
 
@@ -68,7 +69,7 @@ class McpRunToolsTest < ActiveSupport::TestCase
 
     assert_not got.error?
     assert_requested asked
-    assert_equal [], got.json["runs"]
+    assert_equal [], got.rows("runs")
     assert_equal true, got.json["more"]
     assert_equal "http://console.test/acme/runs?project=checkout&range=7d&state=waiting_on_person", got.link
   end
@@ -468,7 +469,7 @@ class McpRunToolsTest < ActiveSupport::TestCase
   def stub_runs(from:, to:, runs:, more: false, reports_missing: nil, **filters)
     body = { from: from, to: to, **filters }
     stub_request(:post, "#{EventStore.base_url}/api/#{@agent.id}/runs")
-      .with(body: ->(sent) { JSON.parse(sent).compact == body.stringify_keys.merge("limit" => filters[:limit] || 100, "waiting_reports" => true).compact })
+      .with(body: ->(sent) { JSON.parse(sent).compact == body.stringify_keys.merge("limit" => filters[:limit] || 25, "waiting_reports" => true).compact })
       .to_return(status: 200, body: { runs: runs, more: more, reports_missing: reports_missing }.compact.to_json, headers: { "Content-Type" => "application/json" })
   end
 

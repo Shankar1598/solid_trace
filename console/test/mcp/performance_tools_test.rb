@@ -24,8 +24,21 @@ class McpPerformanceToolsTest < ActiveSupport::TestCase
 
     assert_not got.error?
     assert_requested asked
-    assert_performance(got.json, span: "24h", environment: nil)
+    assert_performance(got.json.merge("transactions" => got.rows("transactions")), span: "24h", environment: nil)
+    assert_equal [ 2, false ], got.json.values_at("total", "more")
     assert_equal "http://console.test/acme/projects/api/performance?range=24h", got.link
+  end
+
+  test "list_transactions gives at most limit rows, with the total of the range, and limit is at most 1000" do
+    stub_transactions(@api, from: "2026-10-01T12:00:00.000Z", to: "2026-10-02T12:00:00.000Z")
+
+    got = call_tool(:list_transactions, user: @user, project: "api", limit: 1)
+
+    assert_equal [ "OrdersController#show" ], got.rows("transactions").pluck("name")
+    assert_equal [ 2, true ], got.json.values_at("total", "more")
+    assert_equal %w[name label sampled throughput_per_minute p50_us p95_us p99_us error_rate time_consumed_us previous change],
+      got.json.dig("transactions", "columns").pluck("name")
+    assert call_tool(:list_transactions, user: @user, project: "api", limit: 1001).error?
   end
 
   test "list_transactions reads one environment over a range" do

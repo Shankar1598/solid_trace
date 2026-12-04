@@ -33,4 +33,23 @@ class McpTableTest < ActiveSupport::TestCase
     assert_equal [ "#{"x" * 500}…", 3, "#{JSON.generate(payload)[0, 500]}…", [ 1, 2 ], nil, true ], cut[0]
     assert_equal [ "short", 1, { "a" => 1 }, "#{JSON.generate(Array.new(300, 7))[0, 500]}…", nil, false ], cut[1]
   end
+
+  test "of gives records as columns and rows in the order of the keys, with no column that has no value in any row" do
+    records = [ { id: "a", note: "", tags: [], meta: {}, gone: nil, count: 0, ok: false, cost: nil },
+                { id: "b", note: nil, tags: [], meta: {}, gone: nil, count: 2, ok: true, cost: 1.5 } ]
+
+    table = McpTools::Table.of(records, %i[count id note tags meta gone ok cost])
+
+    assert_equal({ columns: [ { name: "count" }, { name: "id" }, { name: "ok" }, { name: "cost" } ],
+                   rows: [ [ 0, "a", false, nil ], [ 2, "b", true, 1.5 ] ] }, table)
+    assert_equal({ columns: [], rows: [] }, McpTools::Table.of([], %i[id]))
+  end
+
+  test "of cuts a long text at 500 characters, and keeps an array or an object whole" do
+    task_list = { "last_done" => Array.new(3) { "t" * 200 } }
+
+    table = McpTools::Table.of([ { "title" => "x" * 600, "task_list" => task_list } ], %w[title task_list])
+
+    assert_equal [ [ "#{"x" * 500}…", task_list ] ], table[:rows]
+  end
 end

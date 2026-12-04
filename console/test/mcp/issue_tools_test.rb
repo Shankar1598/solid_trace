@@ -33,12 +33,12 @@ class McpIssueToolsTest < ActiveSupport::TestCase
     assert_not answer.error?
     assert_equal [ "acme", 1, 1, 2 ], answer.json.values_at("organization", "page", "total_pages", "total_count")
     assert_equal [ [ "api", "Timeout in api", "resolved" ], [ "shop", "NoMethodError in checkout", "unresolved" ] ],
-      answer.json["issues"].map { |issue| issue.values_at("project", "title", "status") }
+      answer.rows("issues").map { |issue| issue.values_at("project", "title", "status") }
     assert_equal({ "project" => "shop", "number" => @issue.number, "title" => "NoMethodError in checkout",
-                   "culprit" => "CheckoutController#create", "status" => "unresolved", "kind" => "error", "events_count" => 0,
-                   "first_seen_at" => @issue.created_at.iso8601, "last_seen_at" => "2026-10-03T09:00:00Z",
-                   "assignee" => { "name" => "Ann", "email" => "ann@acme.test" } },
-      answer.json["issues"].last)
+                   "culprit" => "CheckoutController#create", "status" => "unresolved", "events_count" => 0,
+                   "last_seen_at" => "2026-10-03T09:00:00Z", "assignee" => "Ann" },
+      answer.rows("issues").last)
+    assert_nil answer.rows("issues").first["assignee"]
     assert_equal "http://console.test/acme/issues?range=all", answer.link
   end
 
@@ -50,7 +50,7 @@ class McpIssueToolsTest < ActiveSupport::TestCase
     answer = call_tool(:list_issues, user: @user, project: "shop", status: "unresolved", query: "NoMethod", sort: "first_seen")
 
     assert_not answer.error?
-    assert_equal [ newer.number, @issue.number ], answer.json["issues"].map { |issue| issue["number"] }
+    assert_equal [ newer.number, @issue.number ], answer.rows("issues").pluck("number")
     assert_equal "http://console.test/acme/issues?project_id=#{@shop.id}&query=NoMethod&range=all&sort=first_seen&status=unresolved", answer.link
   end
 
@@ -60,8 +60,17 @@ class McpIssueToolsTest < ActiveSupport::TestCase
     answer = call_tool(:list_issues, user: @user, page: 2)
 
     assert_equal [ 2, 2, IssueList::PER_PAGE + 1 ], answer.json.values_at("page", "total_pages", "total_count")
-    assert_equal 1, answer.json["issues"].size
+    assert_equal 1, answer.rows("issues").size
     assert_equal "http://console.test/acme/issues?page=2&range=all", answer.link
+  end
+
+  test "list_issues leaves out a column with no value in any row, and cuts a long title" do
+    @issue.update!(title: "x" * 600)
+
+    answer = call_tool(:list_issues, user: @user)
+
+    assert_equal %w[project number title culprit status events_count last_seen_at], answer.json.dig("issues", "columns").pluck("name")
+    assert_equal "#{"x" * McpTools::Table::CELL_CHARS}…", answer.rows("issues").first["title"]
   end
 
   test "list_issues refuses another Organization's Project" do
