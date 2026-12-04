@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -85,6 +86,41 @@ func TestADevEnvironmentStartsInATakeOverOnItsEnvironmentKind(t *testing.T) {
 	ana.API("GET", "/api/v1/runs/"+task.ID, nil).JSON(t, &task)
 	if a.Status != http.StatusCreated || task.Kind != dispatcherapi.RunTask || task.MachineKind != "" {
 		t.Errorf("the task Run: %d %+v", a.Status, task)
+	}
+}
+
+// A person's list of dev environments has only the dev environments that
+// the person started and that are not ended: not another person's, not
+// a task Run, and not a stopped one. An admin sees only the admin's own.
+func TestTheListOfDevEnvironmentsHasOnlyThePersonsOwn(t *testing.T) {
+	env := environmentEnv(t)
+	ana, ben := env.Member("Ana"), env.Member("Ben")
+	var anas, bens, stopped dispatcherapi.Run
+	startEnvironment(ana, "dev-us-east1").JSON(t, &anas)
+	startEnvironment(ben, "dev-us-east1").JSON(t, &bens)
+	startEnvironment(ana, "dev-us-west1").JSON(t, &stopped)
+	if a := ana.API("POST", "/api/v1/runs/"+stopped.ID+"/stop", nil); a.Status != http.StatusOK {
+		t.Fatalf("the stop: %d %s", a.Status, a.Body)
+	}
+	if a := ana.API("POST", "/api/v1/runs", map[string]any{"project": "shop", "prompt": "Fix the cart"}); a.Status !=
+		http.StatusCreated {
+		t.Fatalf("the task Run: %d %s", a.Status, a.Body)
+	}
+	for _, c := range []struct {
+		name string
+		p    *factorytest.Person
+		want []string
+	}{{"Ana", ana, []string{anas.ID}}, {"Ben", ben, []string{bens.ID}}, {"the admin", env.Admin(), nil}} {
+		a := c.p.API("GET", "/api/v1/environments", nil)
+		var list dispatcherapi.Runs
+		a.JSON(t, &list)
+		var ids []string
+		for _, r := range list.Runs {
+			ids = append(ids, r.ID)
+		}
+		if a.Status != http.StatusOK || !slices.Equal(ids, c.want) {
+			t.Errorf("%s's dev environments: %d %v, want %v", c.name, a.Status, ids, c.want)
+		}
 	}
 }
 
