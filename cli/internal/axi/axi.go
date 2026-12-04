@@ -16,10 +16,10 @@ func Field(w io.Writer, key, value string) {
 }
 
 // Table writes the header "name[N]{a,b}:" and one indented line for each
-// row, or "name: []" with no rows.
+// row, or "name[0]:" with no rows.
 func Table(w io.Writer, name string, fields []string, rows [][]string) {
 	if len(rows) == 0 {
-		fmt.Fprintf(w, "%s: []\n", name)
+		fmt.Fprintf(w, "%s[0]:\n", name)
 		return
 	}
 	fmt.Fprintf(w, "%s[%d]{%s}:\n", name, len(rows), strings.Join(fields, ","))
@@ -32,15 +32,19 @@ func Table(w io.Writer, name string, fields []string, rows [][]string) {
 	}
 }
 
-// Help writes the next steps: "help[N]:" and one indented line for each.
-// It writes nothing for no lines.
-func Help(w io.Writer, lines ...string) {
-	if len(lines) == 0 {
-		return
-	}
-	fmt.Fprintf(w, "help[%d]:\n", len(lines))
+// Lines writes "name[N]:" and each line, indented, as it is.
+func Lines(w io.Writer, name string, lines ...string) {
+	fmt.Fprintf(w, "%s[%d]:\n", name, len(lines))
 	for _, line := range lines {
 		fmt.Fprintf(w, "  %s\n", line)
+	}
+}
+
+// Help writes the next steps as the lines "help". It writes nothing for
+// no lines.
+func Help(w io.Writer, lines ...string) {
+	if len(lines) > 0 {
+		Lines(w, "help", lines...)
 	}
 }
 

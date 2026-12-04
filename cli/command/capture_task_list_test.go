@@ -97,7 +97,7 @@ func TestSessionStartGivesTheHomeViewAndTheInstructionWhereTheTaskListIsOn(t *te
 				mustHave(t, got, "\nsigned_in: \""+w.oauth.URL()+" (acme)\"\n",
 					"\nrepository: \"bitbucket.org/acme/shop, captured, task list on\"\n",
 					"\nuploads: \"1 uploaded, 0 failed, 0 not captured\"\n",
-					"\ntasks: []\n", "Run `solidtrace task add <title>` to add an Agent task\n")
+					"\ntasks[0]:\n", "Run `solidtrace task add <title>` to add an Agent task\n")
 				if !strings.HasSuffix(got, "\n\n"+agenttask.Instruction) {
 					t.Errorf("source %s: the context does not end with the instruction:\n%s", source, got)
 				}
@@ -127,6 +127,8 @@ func TestSessionStartGivesTheAgentTasksOfTheAgentSession(t *testing.T) {
 		}
 	}
 
+	// The hook finds the Agent session in its input, not in the environment.
+	w.claudeSession = ""
 	out, _ := s.hookOutput("SessionStart", "compact", false)
 	mustHave(t, hookContext(t, out), "\ntasks[2]{id,state,title}:\n  t1,done,Read the parser\n"+
 		"  t2,in_progress,\"Write the home view, then the tests\"\nhelp[")

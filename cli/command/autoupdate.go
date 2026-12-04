@@ -8,14 +8,11 @@ import (
 	"github.com/solidtrace/cli/autoupdate"
 )
 
-const autoUpdateUsage = "solidtrace auto-update on|off: turn auto-update on or off on this machine."
-
 // autoUpdateCommand turns auto-update on or off. The time of the last try
 // stays.
 func autoUpdateCommand(args []string, env Env) int {
 	if len(args) != 1 || (args[0] != "on" && args[0] != "off") {
-		fmt.Fprintln(env.Stderr, autoUpdateUsage)
-		return 2
+		return wrongCall(env, "auto-update")
 	}
 	unlock, err := autoupdate.Lock(env.ConfigDir)
 	if err != nil {

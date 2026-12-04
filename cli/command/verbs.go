@@ -8,23 +8,27 @@ import (
 	"github.com/solidtrace/cli/agenttask"
 )
 
-// verbs are the commands of solidtrace, in the order of the index.
-var verbs = []verb{
-	{
-		name:     "login",
-		synopsis: "login [--device] [Console URL]  Sign in to SolidTrace",
-		run:      login,
-		help: `solidtrace login [--device] [--ingest-url URL] [Console URL]
+// verbs are the commands of solidtrace, in the order of the index. init
+// sets them, so that a verb's run can find the help of a verb in them.
+var verbs []verb
+
+func init() {
+	verbs = []verb{
+		{
+			name:     "login",
+			synopsis: "login [--device] [Console URL]  Sign in to SolidTrace",
+			run:      login,
+			help: `solidtrace login [--device] [--ingest-url URL] [Console URL]
     Sign in through SolidTrace in your browser, or with a code (--device)
     on a machine with no browser. The first sign-in to an instance needs
     --ingest-url: Console's capture setup page gives the login command.
 `,
-	},
-	{
-		name:     "capture",
-		synopsis: "capture [--detach] | capture status [--all]  Upload Agent sessions (the plugin's hooks), or show whether capture works",
-		run:      captureCommand,
-		help: `solidtrace capture
+		},
+		{
+			name:     "capture",
+			synopsis: "capture [--detach] | capture status [--all]  Upload Agent sessions (the plugin's hooks), or show whether capture works",
+			run:      captureCommand,
+			help: `solidtrace capture
     Upload the new bytes of the Agent session that the Claude Code hook
     input on stdin names, when its repository is captured. It always
     exits 0; a failure goes to capture.log in the config directory. At
@@ -46,12 +50,12 @@ solidtrace capture status [--all]
     count of the Agent sessions on this machine as uploaded, not
     captured, failed or not checked yet. --all lists each Agent session.
 `,
-	},
-	{
-		name:     "auto-update",
-		synopsis: "auto-update on|off  Turn auto-update of the CLI and the plugin on or off",
-		run:      func(_ context.Context, args []string, env Env) int { return autoUpdateCommand(args, env) },
-		help: `solidtrace auto-update on|off
+		},
+		{
+			name:     "auto-update",
+			synopsis: "auto-update on|off  Turn auto-update of the CLI and the plugin on or off",
+			run:      func(_ context.Context, args []string, env Env) int { return autoUpdateCommand(args, env) },
+			help: `solidtrace auto-update on|off
     Turn auto-update on or off on this machine (default off). When it
     is on, the background capture compares the release of your
     SolidTrace instance with this solidtrace after each upload. When the
@@ -64,12 +68,12 @@ solidtrace capture status [--all]
     next Claude Code session, or after /reload-plugins. capture status
     shows the setting.
 `,
-	},
-	{
-		name:     "bitbucket",
-		synopsis: "bitbucket login  Save your Bitbucket email and API token for open-pr and update-pr",
-		run:      bitbucket,
-		help: `solidtrace bitbucket login
+		},
+		{
+			name:     "bitbucket",
+			synopsis: "bitbucket login  Save your Bitbucket email and API token for open-pr and update-pr",
+			run:      bitbucket,
+			help: `solidtrace bitbucket login
     Save your Bitbucket email and API token, for open-pr and update-pr
     on bitbucket.org. It tells you where to make the token, and reads
     the email and the token (with no echo) from the terminal, not from
@@ -79,12 +83,12 @@ solidtrace capture status [--all]
     the mode of the file, and never prints the token. With no terminal
     (such as a ! command in Claude Code), it stops: run it in a terminal.
 `,
-	},
-	{
-		name:     "resume",
-		synopsis: "resume SESSION_ID  Continue an Agent session of your Organization",
-		run:      resume,
-		help: `solidtrace resume SESSION_ID [--print] [-- CLAUDE_ARGS...]
+		},
+		{
+			name:     "resume",
+			synopsis: "resume SESSION_ID  Continue an Agent session of your Organization",
+			run:      resume,
+			help: `solidtrace resume SESSION_ID [--print] [-- CLAUDE_ARGS...]
     Continue an Agent session of your Organization. Run it in a
     checkout of the repository of the Agent session. When this machine
     has the Agent session, and the folder where it started, resume
@@ -100,12 +104,12 @@ solidtrace capture status [--all]
     needs a sign-in with sessions:download. With an older sign-in, run
     solidtrace login again.
 `,
-	},
-	{
-		name:     "start",
-		synopsis: "start PROMPT  Start a Run",
-		run:      start,
-		help: `solidtrace start [--project PROJECT] [--branch BRANCH] [--interactive] [--dispatcher URL]
+		},
+		{
+			name:     "start",
+			synopsis: "start PROMPT  Start a Run",
+			run:      start,
+			help: `solidtrace start [--project PROJECT] [--branch BRANCH] [--interactive] [--dispatcher URL]
         PROMPT
     Start a Run: an agent works on PROMPT with the Factory settings of
     PROJECT. With no --project, the Project is the one whose Factory
@@ -120,34 +124,34 @@ solidtrace capture status [--all]
     --dispatcher with the Dispatcher's URL, which your operator gives;
     later verbs use the same URL.
 `,
-	},
-	{
-		name:     "stop",
-		synopsis: "stop RUN_ID  Stop a Run",
-		run:      stop,
-		help: `solidtrace stop [--dispatcher URL] RUN_ID
+		},
+		{
+			name:     "stop",
+			synopsis: "stop RUN_ID  Stop a Run",
+			run:      stop,
+			help: `solidtrace stop [--dispatcher URL] RUN_ID
     Stop a Run that is queued, running, or waiting on a person or an
     account limit. The Run is stopped at once; its agent is
     interrupted and its Execution ends. A message continues a stopped
     Run.
 `,
-	},
-	{
-		name:     "switch-account",
-		synopsis: "switch-account RUN_ID  Move a Run that waits on an account limit to a free account",
-		run:      switchAccount,
-		help: `solidtrace switch-account [--dispatcher URL] RUN_ID
+		},
+		{
+			name:     "switch-account",
+			synopsis: "switch-account RUN_ID  Move a Run that waits on an account limit to a free account",
+			run:      switchAccount,
+			help: `solidtrace switch-account [--dispatcher URL] RUN_ID
     Move a Run that waits on an account limit to another subscription
     account that is free. The Run is queued, and a new Execution
     continues its Agent session on that account. With no other account
     free, the switch is refused with the first reset time.
 `,
-	},
-	{
-		name:     "message",
-		synopsis: "message RUN_ID MESSAGE  Send a message to a Run",
-		run:      message,
-		help: `solidtrace message [--dispatcher URL] RUN_ID MESSAGE
+		},
+		{
+			name:     "message",
+			synopsis: "message RUN_ID MESSAGE  Send a message to a Run",
+			run:      message,
+			help: `solidtrace message [--dispatcher URL] RUN_ID MESSAGE
     Send MESSAGE to a Run. The agent of a running Run gets it when its
     current tool call ends, in the same turn, or in a new turn; there
     is no interrupt. A queued Run's agent gets it after the prompt. A
@@ -157,23 +161,23 @@ solidtrace capture status [--all]
     the Run continues. A Closed Run refuses it. A message that the
     agent did not get goes to a new Execution.
 `,
-	},
-	{
-		name:     "interrupt",
-		synopsis: "interrupt RUN_ID [MESSAGE]  Interrupt the agent of a running Run",
-		run:      interrupt,
-		help: `solidtrace interrupt [--dispatcher URL] RUN_ID [MESSAGE]
+		},
+		{
+			name:     "interrupt",
+			synopsis: "interrupt RUN_ID [MESSAGE]  Interrupt the agent of a running Run",
+			run:      interrupt,
+			help: `solidtrace interrupt [--dispatcher URL] RUN_ID [MESSAGE]
     Interrupt the agent of a running Run at once: its current tool call
     stops. With MESSAGE, the agent gets it in the same Execution when
     its turn stops, and works on. With no MESSAGE, the Execution ends,
     and the Run waits on a person; a message continues it.
 `,
-	},
-	{
-		name:     "take-over",
-		synopsis: "take-over RUN_ID  Take over a Run in a terminal",
-		run:      takeOver,
-		help: `solidtrace take-over [--dispatcher URL] RUN_ID
+		},
+		{
+			name:     "take-over",
+			synopsis: "take-over RUN_ID  Take over a Run in a terminal",
+			run:      takeOver,
+			help: `solidtrace take-over [--dispatcher URL] RUN_ID
     Take over a Run. A running Run: its agent is interrupted, and the same
     Agent session continues in a terminal on the same machine. It
     prints the machine and the command that attaches you (for example
@@ -186,12 +190,12 @@ solidtrace capture status [--all]
     the command that attaches you. A Run that waits on an account
     limit refuses it, with the reset time.
 `,
-	},
-	{
-		name:     "hand-back",
-		synopsis: "hand-back RUN_ID [MESSAGE]  Hand a taken-over Run back to the agent",
-		run:      handBack,
-		help: `solidtrace hand-back [--dispatcher URL] RUN_ID [MESSAGE]
+		},
+		{
+			name:     "hand-back",
+			synopsis: "hand-back RUN_ID [MESSAGE]  Hand a taken-over Run back to the agent",
+			run:      handBack,
+			help: `solidtrace hand-back [--dispatcher URL] RUN_ID [MESSAGE]
     Hand a taken-over Run back to the agent. The take-over ends as at
     a stop: the work that you did not commit is saved, and your
     commits are pushed. Then the Run is queued, and a headless
@@ -200,12 +204,12 @@ solidtrace capture status [--all]
     agent is told to continue the task. Only the person who took the
     Run over, or an Admin, can hand it back.
 `,
-	},
-	{
-		name:     "wait",
-		synopsis: "wait RUN_ID...  Wait until a Run needs a person or ends",
-		run:      wait,
-		help: `solidtrace wait [--dispatcher URL] RUN_ID...
+		},
+		{
+			name:     "wait",
+			synopsis: "wait RUN_ID...  Wait until a Run needs a person or ends",
+			run:      wait,
+			help: `solidtrace wait [--dispatcher URL] RUN_ID...
     Wait until one or more of the Runs waits on a person, is done,
     failed or stopped, or is closed. It reads each Run every 15
     seconds, the first time at once, and looks at the state, not at a
@@ -218,22 +222,22 @@ solidtrace capture status [--all]
     (the Bash tool's run_in_background): Claude Code wakes the Agent
     session when the command ends. Ctrl-C stops the wait, not the Runs.
 `,
-	},
-	{
-		name:     "runs",
-		synopsis: "runs list|get  List the Runs, or show one",
-		run:      runs,
-		help: `solidtrace runs list [--dispatcher URL]
+		},
+		{
+			name:     "runs",
+			synopsis: "runs list|get  List the Runs, or show one",
+			run:      runs,
+			help: `solidtrace runs list [--dispatcher URL]
     List the Runs of your Organization, newest first.
 solidtrace runs get [--dispatcher URL] RUN_ID
     Show one Run: its state, Project and prompt.
 `,
-	},
-	{
-		name:     "projects",
-		synopsis: "projects list|get|set  List, show or save the Factory settings of Projects",
-		run:      projects,
-		help: `solidtrace projects list [--dispatcher URL]
+		},
+		{
+			name:     "projects",
+			synopsis: "projects list|get|set  List, show or save the Factory settings of Projects",
+			run:      projects,
+			help: `solidtrace projects list [--dispatcher URL]
     List the Factory settings of your Organization's Projects.
 solidtrace projects get [--dispatcher URL] PROJECT
     Show a Project's Factory settings.
@@ -245,12 +249,12 @@ solidtrace projects set PROJECT --repository REPOSITORY [--folder FOLDER]
     is cleared: no folder is the root, and no base branch is the
     repository's default branch.
 `,
-	},
-	{
-		name:     "connections",
-		synopsis: "connections list|set|add|webhook-secret  List or save the connections to forges and Linear",
-		run:      connections,
-		help: `solidtrace connections list [--dispatcher URL]
+		},
+		{
+			name:     "connections",
+			synopsis: "connections list|set|add|webhook-secret  List or save the connections to forges and Linear",
+			run:      connections,
+			help: `solidtrace connections list [--dispatcher URL]
     List your Organization's connections (never their tokens or
     secrets), with the webhook URL of each connection that sends
     webhooks and the time of its last webhook.
@@ -273,12 +277,12 @@ solidtrace connections webhook-secret NAME [--dispatcher URL] < SECRET
     secret on stdin (an Admin only). Paste its webhook URL into the
     connection's service. The Dispatcher keeps the secret encrypted.
 `,
-	},
-	{
-		name:     "senders",
-		synopsis: "senders list|create|delete  List, make or delete the senders of the generic webhook",
-		run:      senders,
-		help: `solidtrace senders list [--dispatcher URL]
+		},
+		{
+			name:     "senders",
+			synopsis: "senders list|create|delete  List, make or delete the senders of the generic webhook",
+			run:      senders,
+			help: `solidtrace senders list [--dispatcher URL]
     List your Organization's senders of the generic webhook (never
     their secrets), with each webhook URL and the time of the last
     delivery.
@@ -289,12 +293,12 @@ solidtrace senders create NAME [--project PROJECT]... [--dispatcher URL]
 solidtrace senders delete SENDER_ID [--dispatcher URL]
     Delete a sender (an Admin only). Its webhook URL then gets 404.
 `,
-	},
-	{
-		name:     "schedules",
-		synopsis: "schedules list|get|create|update|pause|continue|delete  Keep the schedules that start Runs",
-		run:      schedules,
-		help: `solidtrace schedules list [--project PROJECT] [--dispatcher URL]
+		},
+		{
+			name:     "schedules",
+			synopsis: "schedules list|get|create|update|pause|continue|delete  Keep the schedules that start Runs",
+			run:      schedules,
+			help: `solidtrace schedules list [--project PROJECT] [--dispatcher URL]
     List your Organization's schedules, with the next fire time and the
     last Run of each.
 solidtrace schedules get ID
@@ -317,13 +321,13 @@ solidtrace schedules continue ID
 solidtrace schedules delete ID
     Delete the schedule. The Runs that it started continue.
 `,
-	},
-	{
-		name:     "check",
-		command:  true,
-		synopsis: "check [COMMAND...]  Inside a Run: run the checks and record them as Evidence",
-		run:      check,
-		help: `solidtrace check [COMMAND...]
+		},
+		{
+			name:     "check",
+			command:  true,
+			synopsis: "check [COMMAND...]  Inside a Run: run the checks and record them as Evidence",
+			run:      check,
+			help: `solidtrace check [COMMAND...]
     Inside a Run only: the factory's tool runs the checks and records
     them as Evidence (the command, the exit status, the time and the
     last 100 lines of output). With no COMMAND, it runs each check of
@@ -331,12 +335,12 @@ solidtrace schedules delete ID
     The next report sends the records. A check that you run with a
     tool of your own is not a check. Exit 1 when a check failed.
 `,
-	},
-	{
-		name:     "report",
-		synopsis: "report --outcome OUTCOME --summary TEXT  Inside a Run: report the outcome of your work",
-		run:      report,
-		help: `solidtrace report --outcome done|needs-a-person|failed --summary TEXT
+		},
+		{
+			name:     "report",
+			synopsis: "report --outcome OUTCOME --summary TEXT  Inside a Run: report the outcome of your work",
+			run:      report,
+			help: `solidtrace report --outcome done|needs-a-person|failed --summary TEXT
         [--question TEXT] [--cause-report TEXT]
     Inside a Run only: report the outcome of your work to the wrapper.
     The last report sets the Run's outcome. needs-a-person needs
@@ -344,23 +348,23 @@ solidtrace schedules delete ID
     continues the Run. --cause-report goes with done, in a Run that
     an Issue or a Monitor started: the cause and what proves it.
 `,
-	},
-	{
-		name:     "pr",
-		synopsis: "pr --title TEXT  Inside a Run: push the Run's branch and open its PR",
-		run:      pr,
-		help: `solidtrace pr --title TEXT [--description TEXT]
+		},
+		{
+			name:     "pr",
+			synopsis: "pr --title TEXT  Inside a Run: push the Run's branch and open its PR",
+			run:      pr,
+			help: `solidtrace pr --title TEXT [--description TEXT]
     Inside a Run only: push the Run's branch, and open its PR to the
     base branch. Each later pr updates the title and description of
     the same PR (a flag that you do not give stays as it is). pr never
     merges.
 `,
-	},
-	{
-		name:     "review",
-		synopsis: "review sessions|digest|check|record|fixed|block|final|models  The tools of the review skills",
-		run:      reviewCommand,
-		help: `solidtrace review sessions [--branch B] [--base REF] [--session ID] [--days N] [--all]
+		},
+		{
+			name:     "review",
+			synopsis: "review sessions|digest|check|record|fixed|block|final|models  The tools of the review skills",
+			run:      reviewCommand,
+			help: `solidtrace review sessions [--branch B] [--base REF] [--session ID] [--days N] [--all]
     Print as JSON the Agent sessions on this machine that link to the PR
     of branch B (default: the current branch) since REF (default: the
     merge base with origin/HEAD, else with main), in the git repository
@@ -493,12 +497,12 @@ solidtrace review models
     at high. The sessions role has an effort only when its value has
     one.
 `,
-	},
-	{
-		name:     "task",
-		synopsis: "task add|start|done|drop|list  Keep the Agent tasks of the Agent session",
-		run:      func(_ context.Context, args []string, env Env) int { return taskCommand(args, env) },
-		help: `solidtrace task add TITLE [--start] [--session ID]
+		},
+		{
+			name:     "task",
+			synopsis: "task add|start|done|drop|list  Keep the Agent tasks of the Agent session",
+			run:      func(_ context.Context, args []string, env Env) int { return taskCommand(args, env) },
+			help: `solidtrace task add TITLE [--start] [--session ID]
 solidtrace task start ID [--session ID]
 solidtrace task done ID [--session ID]
 solidtrace task drop ID [--session ID]
@@ -511,20 +515,22 @@ solidtrace task list [--json] [--session ID]
     with the Agent session. add gives the open Agent task (queued or in
     progress) with TITLE when there is one, and --start starts it. start
     also reopens an Agent task that is done or dropped. TITLE is one line
-    of at most ` + strconv.Itoa(agenttask.MaxTitle) + ` characters. Each command prints the Agent task
-    as <id> <state> <title>, and changes nothing when it runs again. list
-    prints each Agent task, and --json prints the file's object. Exit 1
-    when there is no Agent session, or it has no transcript; when there
-    is no Agent task ID, or TITLE is not valid; when the file would be
-    more than ` + strconv.Itoa(agenttask.FileLimit) + ` bytes, or is not a list of version 1; or when
-    a change finds a symbolic link in the path, or the write fails.
+    of at most ` + strconv.Itoa(agenttask.MaxTitle) + ` characters. add, start, done and drop print the
+    Agent task on one line, <id> <state> <title>, and change nothing when
+    they run again. list prints a TOON table of the Agent tasks
+    (tasks[N]{id,state,title}:) with help lines, and --json prints the
+    file's object. Exit 1 when there is no Agent session, or it has no
+    transcript; when there is no Agent task ID, or TITLE is not valid;
+    when the file would be more than ` + strconv.Itoa(agenttask.FileLimit) + ` bytes, or is not a list of
+    version 1; or when a change finds a symbolic link in the path, or the
+    write fails.
 `,
-	},
-	{
-		name:     "evidence",
-		synopsis: "evidence add FILE...  Upload Evidence files that prove a PR",
-		run:      evidence,
-		help: `solidtrace evidence add FILE... [--caption TEXT] [--session ID]
+		},
+		{
+			name:     "evidence",
+			synopsis: "evidence add FILE...  Upload Evidence files that prove a PR",
+			run:      evidence,
+			help: `solidtrace evidence add FILE... [--caption TEXT] [--session ID]
     Upload each FILE as an Evidence file of the Agent session: a PNG,
     JPEG, WebP or GIF image, or an MP4 or WebM video, of at most ` + evidenceLimit + `,
     or a Markdown text file in UTF-8 (for example a test report) of at
@@ -536,13 +542,14 @@ solidtrace task list [--json] [--session ID]
     same FILE again gives the same link. A FILE that fails prints its
     error, and the next FILE uploads. Exit 1 when a FILE failed.
 `,
-	},
-	{
-		name:     "version",
-		synopsis: "version  Print the version of this solidtrace",
-		run:      printVersion,
-		help: `solidtrace version
+		},
+		{
+			name:     "version",
+			synopsis: "version  Print the version of this solidtrace",
+			run:      printVersion,
+			help: `solidtrace version
     Print the version of this solidtrace.
 `,
-	},
+		},
+	}
 }

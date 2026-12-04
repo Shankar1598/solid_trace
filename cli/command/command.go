@@ -143,6 +143,14 @@ func asksForHelp(args []string) bool {
 	return false
 }
 
+// wrongCall writes the help of the verb name on stderr, for a call that the
+// verb cannot run, and gives exit 2.
+func wrongCall(env Env, name string) int {
+	v, _ := findVerb(name)
+	fmt.Fprint(env.Stderr, v.help)
+	return 2
+}
+
 func unknownCommand(env Env, name string) int {
 	fmt.Fprintf(env.Stderr, "solidtrace: unknown command %q\n", name)
 	axi.Help(env.Stderr, "Run `solidtrace --help`")
@@ -152,10 +160,11 @@ func unknownCommand(env Env, name string) int {
 // writeIndex writes one line for each verb, and the next steps.
 func writeIndex(w io.Writer) {
 	fmt.Fprintln(w, "solidtrace: the SolidTrace agent CLI. Usage: solidtrace <command> [arguments]")
-	fmt.Fprintf(w, "commands[%d]:\n", len(verbs))
-	for _, v := range verbs {
-		fmt.Fprintf(w, "  %s\n", v.synopsis)
+	synopses := make([]string, len(verbs))
+	for i, v := range verbs {
+		synopses[i] = v.synopsis
 	}
+	axi.Lines(w, "commands", synopses...)
 	axi.Help(w, "Run `solidtrace <command> --help` for the arguments of one command",
 		"Run `solidtrace` to see the state of this machine")
 }

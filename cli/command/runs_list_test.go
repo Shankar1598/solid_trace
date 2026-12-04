@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -19,7 +20,7 @@ import (
 // gives each of them by id, and starts Run "r9".
 func runsCLI(t *testing.T, runs []dispatcherapi.Run, args ...string) (int, string, string) {
 	t.Helper()
-	dispatcher := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return dispatcherCLI(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		path := strings.TrimPrefix(r.URL.Path, dispatcherapi.Path)
 		switch {
@@ -38,7 +39,14 @@ func runsCLI(t *testing.T, runs []dispatcherapi.Run, args ...string) (int, strin
 			w.WriteHeader(http.StatusNotFound)
 			json.NewEncoder(w).Encode(dispatcherapi.Problem{Error: "no Run"})
 		}
-	}))
+	}, args...)
+}
+
+// dispatcherCLI runs solidtrace signed in, with args and --dispatcher,
+// against a Dispatcher that answers with handler.
+func dispatcherCLI(t *testing.T, handler http.HandlerFunc, args ...string) (int, string, string) {
+	t.Helper()
+	dispatcher := httptest.NewServer(handler)
 	t.Cleanup(dispatcher.Close)
 	config := t.TempDir()
 	if err := (credentials.Store{Dir: config}).Save(credentials.Credentials{InstanceURL: "https://console.example.com",
@@ -77,19 +85,27 @@ func TestRunsListWithNoRunsSaysSo(t *testing.T) {
 	}
 }
 
-func TestRunsGetKeepsItsLinesAndGivesTheNextStepOfTheState(t *testing.T) {
-	for state, want := range map[string]string{
-		dispatcherapi.StateWaitingOnPerson:       "Run `solidtrace message r1 <answer>` to answer the Run and continue it",
-		dispatcherapi.StateWaitingOnAccountLimit: "Run `solidtrace switch-account r1` to move the Run to a free account",
-		dispatcherapi.StateRunning:               "Run `solidtrace wait r1` in the background",
-		dispatcherapi.StateTakenOver:             "Run `solidtrace hand-back r1 [<message>]`",
-		dispatcherapi.StateDone:                  "Run `solidtrace message r1 <message>` to continue the Run",
+func TestRunsGetKeepsItsLinesAndGivesTheNextStepsOfTheState(t *testing.T) {
+	wait := "Run `solidtrace wait r1` in the background to wait until the Run needs a person or ends"
+	again := "Run `solidtrace message r1 <message>` to continue the Run"
+	for _, c := range []struct {
+		state string
+		help  []string
+	}{
+		{dispatcherapi.StateQueued, []string{wait}},
+		{dispatcherapi.StateRunning, []string{wait, "Run `solidtrace message r1 <message>` to send the agent a message"}},
+		{dispatcherapi.StateWaitingOnPerson, []string{"Run `solidtrace message r1 <answer>` to answer the Run and continue it"}},
+		{dispatcherapi.StateWaitingOnAccountLimit, []string{"Run `solidtrace switch-account r1` to move the Run to a free account"}},
+		{dispatcherapi.StateTakenOver, []string{"Run `solidtrace hand-back r1 [<message>]` to give the Run back to the agent"}},
+		{dispatcherapi.StateDone, []string{again}},
+		{dispatcherapi.StateFailed, []string{again}},
+		{dispatcherapi.StateStopped, []string{again}},
 	} {
-		run := dispatcherapi.Run{ID: "r1", State: state, Project: "shop", CreatedAt: created, Prompt: "Fix the cart"}
-		code, out, _ := runsCLI(t, []dispatcherapi.Run{run}, "runs", "get", "r1")
-		if code != 0 || !strings.Contains(out, "\nState:      "+state+"\n") || !strings.Contains(out, "\n\nhelp[") ||
-			!strings.Contains(out, "\n  "+want) {
-			t.Errorf("%s: exit %d\n%s", state, code, out)
+		run := dispatcherapi.Run{ID: "r1", State: c.state, Project: "shop", CreatedAt: created, Prompt: "Fix the cart"}
+		code, out, stderr := runsCLI(t, []dispatcherapi.Run{run}, "runs", "get", "r1")
+		help := fmt.Sprintf("\n\nhelp[%d]:\n  %s\n", len(c.help), strings.Join(c.help, "\n  "))
+		if code != 0 || stderr != "" || !strings.Contains(out, "\nState:      "+c.state+"\n") || !strings.HasSuffix(out, help) {
+			t.Errorf("%s: exit %d\nstdout:\n%s\nwant the end:%s\nstderr: %s", c.state, code, out, help, stderr)
 		}
 	}
 	closed := dispatcherapi.Run{ID: "r1", State: dispatcherapi.StateDone, ClosedAt: &created, CreatedAt: created}

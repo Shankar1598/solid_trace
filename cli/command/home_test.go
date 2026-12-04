@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/solidtrace/cli/internal/fake"
 )
 
 // home runs bare solidtrace, and gives its stdout after the bin line. The
@@ -101,4 +103,53 @@ func TestTheHomeViewOfAnAgentSessionInACapturedRepositoryGivesItsAgentTasks(t *t
 	if got := w.home(); got != want {
 		t.Errorf("got\n%s\nwant\n%s", got, want)
 	}
+}
+
+func TestTheHomeViewCountsTheFailedUploadsAndTellsWhereToSeeWhy(t *testing.T) {
+	w := newWorld(t, acme)
+	w.signIn()
+	repo := w.gitRepo("origin=https://bitbucket.org/acme/shop.git")
+	w.session(repo).keepList()
+	w.agent.Set(func(f *fake.AgentAPI) { f.UploadsDown = true })
+	failed := w.sessionWithID(otherID, repo)
+	failed.write("", "{\"n\":1}\n")
+	failed.stop()
+	w.cwd = repo
+
+	mustHave(t, w.home(), "\nuploads: \"1 uploaded, 1 failed, 0 not captured\"\n",
+		"\n  Run `solidtrace capture status` to see why 1 Agent sessions failed\n")
+}
+
+func TestTheHomeViewSaysWhyItCannotCountTheUploads(t *testing.T) {
+	w := newWorld(t, acme)
+	w.cwd = t.TempDir()
+	if err := os.MkdirAll(filepath.Dir(w.projectsDir()), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(w.projectsDir(), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	got := w.home()
+	mustHave(t, got, "\nuploads: \"not known: ", "not a directory\"\n")
+	if strings.Contains(got, "capture status") {
+		t.Errorf("the home view tells to see failed uploads:\n%s", got)
+	}
+}
+
+func TestTheHomeViewGivesTheAgentTasksWhereTheTaskListIsOff(t *testing.T) {
+	w := newWorld(t, acme)
+	w.signIn()
+	repo := w.gitRepo("origin=https://bitbucket.org/acme/shop.git")
+	s := w.session(repo)
+	s.keepList()
+	w.claudeSession = s.id
+	w.cwd = repo
+	if code := w.run("task", "add", "Read the parser"); code != 0 {
+		t.Fatalf("task add: exit %d: %s", code, w.stderr)
+	}
+
+	mustHave(t, w.home(), "\nrepository: \"bitbucket.org/acme/shop, captured, task list off\"\n",
+		"\ntasks[1]{id,state,title}:\n  t1,queued,Read the parser\n",
+		"\n  Run `solidtrace task add <title>` to add an Agent task\n")
 }

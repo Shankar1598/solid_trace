@@ -141,3 +141,27 @@ func TestVersion(t *testing.T) {
 		}
 	}
 }
+
+// A wrong call prints the help of its verb on stderr, after the error
+// line when there is one, with exit 2.
+func TestAWrongCallPrintsTheHelpOfItsVerb(t *testing.T) {
+	for _, c := range []struct {
+		verb  string
+		args  []string
+		first string
+	}{
+		{"auto-update", []string{"auto-update"}, ""},
+		{"auto-update", []string{"auto-update", "maybe"}, ""},
+		{"bitbucket", []string{"bitbucket", "logout"}, ""},
+		{"schedules", []string{"schedules", "bogus"}, ""},
+		{"schedules", []string{"schedules", "get"}, ""},
+		{"capture", []string{"capture", "status", "--bogus"}, "solidtrace capture status: unknown argument \"--bogus\"\n"},
+		{"review", []string{"review", "final", "--bogus"}, "flag provided but not defined: -bogus\n"},
+	} {
+		_, help, _ := cli(t, c.verb, "--help")
+		code, out, stderr := cli(t, c.args...)
+		if code != 2 || out != "" || stderr != c.first+help {
+			t.Errorf("%v: exit %d\nstdout: %s\nstderr: %s\nwant stderr: %s", c.args, code, out, stderr, c.first+help)
+		}
+	}
+}

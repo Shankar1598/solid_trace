@@ -79,8 +79,7 @@ func start(ctx context.Context, args []string, env Env) int {
 	}
 	if !*interactive {
 		fmt.Fprintf(env.Stdout, "Run %s is queued.\n%s\n", run.ID, run.URL)
-		axi.Help(env.Stdout, "Run `solidtrace wait "+run.ID+"` in the background to wait until the Run needs a person or ends",
-			"Run `solidtrace runs get "+run.ID+"` to show the Run")
+		axi.Help(env.Stdout, waitHelp(run.ID), "Run `solidtrace runs get "+run.ID+"` to show the Run")
 		return 0
 	}
 	fmt.Fprintf(env.Stdout, "Run %s is queued to start in a terminal.\n%s\n", run.ID, run.URL)
@@ -543,22 +542,26 @@ func runHelp(r dispatcherapi.Run) []string {
 	if r.ClosedAt != nil {
 		return nil
 	}
-	wait := "Run `solidtrace wait " + r.ID + "` in the background to wait until the Run needs a person or ends"
 	switch r.State {
 	case dispatcherapi.StateWaitingOnPerson:
 		return []string{"Run `solidtrace message " + r.ID + " <answer>` to answer the Run and continue it"}
 	case dispatcherapi.StateWaitingOnAccountLimit:
 		return []string{"Run `solidtrace switch-account " + r.ID + "` to move the Run to a free account"}
 	case dispatcherapi.StateQueued:
-		return []string{wait}
+		return []string{waitHelp(r.ID)}
 	case dispatcherapi.StateRunning:
-		return []string{wait, "Run `solidtrace message " + r.ID + " <message>` to send the agent a message"}
+		return []string{waitHelp(r.ID), "Run `solidtrace message " + r.ID + " <message>` to send the agent a message"}
 	case dispatcherapi.StateTakenOver:
 		return []string{"Run `solidtrace hand-back " + r.ID + " [<message>]` to give the Run back to the agent"}
 	case dispatcherapi.StateDone, dispatcherapi.StateFailed, dispatcherapi.StateStopped:
 		return []string{"Run `solidtrace message " + r.ID + " <message>` to continue the Run"}
 	}
 	return nil
+}
+
+// waitHelp is the next step that waits on the Run id.
+func waitHelp(id string) string {
+	return "Run `solidtrace wait " + id + "` in the background to wait until the Run needs a person or ends"
 }
 
 func printRun(out io.Writer, r dispatcherapi.Run) {

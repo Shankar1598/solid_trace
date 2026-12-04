@@ -55,7 +55,16 @@ func TestTableWritesTheCountTheFieldsOneTimeAndAQuotedCellPerValue(t *testing.T)
 func TestTableWithNoRowsIsAnEmptyArray(t *testing.T) {
 	var b strings.Builder
 	axi.Table(&b, "tasks", []string{"id"}, nil)
-	if b.String() != "tasks: []\n" {
+	if b.String() != "tasks[0]:\n" {
+		t.Errorf("got %q", b.String())
+	}
+}
+
+func TestLinesWritesTheCountAndEachLineAsItIs(t *testing.T) {
+	var b strings.Builder
+	axi.Lines(&b, "commands", "login [--device]  Sign in, then capture", "version  Print the version")
+	want := "commands[2]:\n  login [--device]  Sign in, then capture\n  version  Print the version\n"
+	if b.String() != want {
 		t.Errorf("got %q", b.String())
 	}
 }

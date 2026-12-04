@@ -178,12 +178,8 @@ func (h home) write(w io.Writer) {
 
 	taskList := r != nil && r.taskList
 	if h.session != "" && (taskList || len(h.tasks) > 0) {
-		rows := make([][]string, len(h.tasks))
-		for i, t := range h.tasks {
-			rows[i] = []string{t.ID, t.State, t.Title}
-		}
-		axi.Table(w, "tasks", []string{"id", "state", "title"}, rows)
-		help = append(help, "Run `solidtrace task add <title>` to add an Agent task")
+		writeTasks(w, h.tasks)
+		help = append(help, taskAddHelp)
 	}
 
 	if h.dispatcher != "" {

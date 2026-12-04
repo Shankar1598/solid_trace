@@ -13,15 +13,11 @@ import (
 	"github.com/solidtrace/cli/internal/axi"
 )
 
-const schedulesUse = "solidtrace schedules: give list, get ID, create PROJECT --name NAME --cron CRON PROMPT, " +
-	"update ID, pause ID, continue ID or delete ID"
-
 // schedules is 'schedules list|get|create|update|pause|continue|delete'.
 func schedules(ctx context.Context, args []string, env Env) int {
 	verbs := []string{"list", "get", "create", "update", "pause", "continue", "delete"}
 	if len(args) == 0 || !slices.Contains(verbs, args[0]) {
-		fmt.Fprintln(env.Stderr, schedulesUse)
-		return 2
+		return wrongCall(env, "schedules")
 	}
 	verb := args[0]
 	flags := flag.NewFlagSet("schedules "+verb, flag.ContinueOnError)
@@ -50,8 +46,7 @@ func schedules(ctx context.Context, args []string, env Env) int {
 	case verb == "list" && len(positional) != 0,
 		verb == "create" && (len(positional) < 2 || save.Name == "" || save.Cron == ""),
 		verb != "list" && verb != "create" && len(positional) != 1:
-		fmt.Fprintln(env.Stderr, schedulesUse)
-		return 2
+		return wrongCall(env, "schedules")
 	}
 	client, err := env.dispatcher(*dispatcherURL)
 	if err != nil {

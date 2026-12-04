@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -109,17 +110,24 @@ func taskListing(args []string, env Env) int {
 	}
 	if len(list.Tasks) == 0 {
 		fmt.Fprintln(env.Stdout, "no tasks")
-		axi.Help(env.Stdout, "Run `solidtrace task add <title>` to add an Agent task")
+		axi.Help(env.Stdout, taskAddHelp)
 		return 0
 	}
-	rows := make([][]string, len(list.Tasks))
-	for i, t := range list.Tasks {
+	writeTasks(env.Stdout, list.Tasks)
+	axi.Help(env.Stdout, "Run `solidtrace task start <id>`, `task done <id>` or `task drop <id>` to change one", taskAddHelp)
+	return 0
+}
+
+// taskAddHelp is the next step that adds an Agent task.
+const taskAddHelp = "Run `solidtrace task add <title>` to add an Agent task"
+
+// writeTasks writes the Agent tasks as the table "tasks".
+func writeTasks(w io.Writer, tasks []agenttask.Task) {
+	rows := make([][]string, len(tasks))
+	for i, t := range tasks {
 		rows[i] = []string{t.ID, t.State, t.Title}
 	}
-	axi.Table(env.Stdout, "tasks", []string{"id", "state", "title"}, rows)
-	axi.Help(env.Stdout, "Run `solidtrace task start <id>`, `task done <id>` or `task drop <id>` to change one",
-		"Run `solidtrace task add <title>` to add an Agent task")
-	return 0
+	axi.Table(w, "tasks", []string{"id", "state", "title"}, rows)
 }
 
 // taskSession is the Agent session of a task command and its transcript.
