@@ -10,6 +10,7 @@ import { cn } from '@/lib/utils'
 import { Tag, valueText } from './TagMenu'
 
 const ROW_HEIGHT = 30
+const FOOTER_ROWS = 1
 const GUTTER = 22
 const PICKER = 44
 const LOAD_AHEAD = 100
@@ -53,7 +54,7 @@ export function LogStream({ logs, end, loadingOlder, olderError, onLoadOlder, se
   const scrollRef = useRef<HTMLDivElement>(null)
   const [widths, setWidths] = useState<Record<string, number>>(readWidths)
   const virtualizer = useVirtualizer({
-    count: logs.length + 1,
+    count: logs.length + FOOTER_ROWS,
     getScrollElement: () => scrollRef.current,
     estimateSize: () => ROW_HEIGHT,
     overscan: 30,

@@ -180,6 +180,10 @@ func eventKeyPrefix(projectID uint32) []byte {
 	return binary.BigEndian.AppendUint32(make([]byte, 0, 4), projectID)
 }
 
+func justAfter(key []byte) []byte {
+	return append(key, 0)
+}
+
 func eventKeyUpperBound(projectID uint32) []byte {
 	if projectID == math.MaxUint32 {
 		return nil
@@ -190,7 +194,7 @@ func eventKeyUpperBound(projectID uint32) []byte {
 func (w *PebbleWriter) EventsAfter(projectID uint32, afterUUID string, limit int) ([]models.Event, error) {
 	lower := eventKeyPrefix(projectID)
 	if afterUUID != "" {
-		lower = append(KeyForEvent(projectID, afterUUID), 0)
+		lower = justAfter(KeyForEvent(projectID, afterUUID))
 	}
 	iter, err := w.db.NewIter(&pebble.IterOptions{LowerBound: lower, UpperBound: eventKeyUpperBound(projectID)})
 	if err != nil {

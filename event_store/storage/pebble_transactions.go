@@ -64,7 +64,7 @@ func (w *PebbleWriter) WriteTransactionBatch(projectID uint32, transactions []mo
 func (w *PebbleWriter) TransactionBatchesAfter(projectID uint32, after uuid.UUID, maxBytes int) ([]TransactionBatch, error) {
 	lower := transactionBatchPrefix(projectID)
 	if after != uuid.Nil {
-		lower = append(transactionBatchKey(projectID, after), 0)
+		lower = justAfter(transactionBatchKey(projectID, after))
 	}
 	iter, err := w.db.NewIter(&pebble.IterOptions{LowerBound: lower, UpperBound: transactionBatchUpperBound(projectID)})
 	if err != nil {
@@ -95,7 +95,7 @@ func (w *PebbleWriter) TransactionBatchesAfter(projectID uint32, after uuid.UUID
 }
 
 func (w *PebbleWriter) DeleteTransactionBatchesUpTo(projectID uint32, upTo uuid.UUID) error {
-	return w.db.DeleteRange(transactionBatchPrefix(projectID), append(transactionBatchKey(projectID, upTo), 0), pebble.NoSync)
+	return w.db.DeleteRange(transactionBatchPrefix(projectID), justAfter(transactionBatchKey(projectID, upTo)), pebble.NoSync)
 }
 
 func (w *PebbleWriter) ProjectsWithTransactionBatches() ([]uint32, error) {

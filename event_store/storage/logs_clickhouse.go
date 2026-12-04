@@ -346,15 +346,15 @@ func (s *ClickHouseLogs) dayCounts(ctx context.Context, projectID uint32, day ti
 }
 
 var clickHouseStoreFailureCodes = map[int32]bool{
-	chTimeoutExceeded: true,
-	202:               true,
-	209:               true,
-	210:               true,
-	236:               true,
-	241:               true,
-	243:               true,
-	252:               true,
-	394:               true,
+	chTimeoutExceeded:            true,
+	chTooManySimultaneousQueries: true,
+	chSocketTimeout:              true,
+	chNetworkError:               true,
+	chAborted:                    true,
+	chMemoryLimitExceeded:        true,
+	chNotEnoughSpace:             true,
+	chTooManyParts:               true,
+	chQueryWasCancelled:          true,
 }
 
 func StoreFailure(err error) bool {

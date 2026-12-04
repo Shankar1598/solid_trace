@@ -50,7 +50,7 @@ func (w *MessageQueueWriter) EnqueueMessage(messageType string, payload interfac
 		INSERT INTO event_store_messages (message_type, payload, status, attempts, created_at, updated_at)
 		VALUES (?, ?, 0, 0, ?, ?)
 	`
-	now := time.Now().Format("2006-01-02 15:04:05.000000")
+	now := time.Now().Format(railsTimeLayout)
 	_, err = w.db.Exec(query, messageType, encodedPayload, now, now)
 	return err
 }

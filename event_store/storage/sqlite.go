@@ -86,7 +86,7 @@ const findIssueByFingerprintQuery = `
 func (w *SQLiteWriter) ReopenIssue(issueID int64) error {
 	_, err := w.db.Exec(
 		"UPDATE issues SET status = 0, updated_at = ? WHERE id = ?",
-		time.Now().Format("2006-01-02 15:04:05.000000"), issueID,
+		time.Now().Format(railsTimeLayout), issueID,
 	)
 	return err
 }
@@ -121,7 +121,7 @@ func (w *SQLiteWriter) FindOrCreateIssue(projectID uint32, fingerprint, title, c
 		return 0, 0, 0, false, fmt.Errorf("failed to generate issue number: %w", err)
 	}
 
-	now := time.Now().Format("2006-01-02 15:04:05.000000")
+	now := time.Now().Format(railsTimeLayout)
 	kindInt := 0
 	switch kind {
 	case "error":
@@ -203,8 +203,8 @@ func (w *SQLiteWriter) RecordSeenEvents(projectID uint32, events []models.Event,
 	}
 
 	for issueID, s := range tallies {
-		first := s.first.UTC().Format("2006-01-02 15:04:05.000000")
-		last := s.last.UTC().Format("2006-01-02 15:04:05.000000")
+		first := s.first.UTC().Format(railsTimeLayout)
+		last := s.last.UTC().Format(railsTimeLayout)
 		_, err := tx.Exec(`
 			UPDATE issues SET
 				times_seen = times_seen + ?1,

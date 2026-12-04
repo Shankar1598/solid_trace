@@ -189,9 +189,17 @@ func (ch *ClickHouse) Database() string { return ch.database }
 func (ch *ClickHouse) Close() error { return ch.conn.Close() }
 
 const (
-	chTimeoutExceeded      = 159
-	chUnknownUser          = 192
-	chAuthenticationFailed = 516
+	chTimeoutExceeded            = 159
+	chUnknownUser                = 192
+	chTooManySimultaneousQueries = 202
+	chSocketTimeout              = 209
+	chNetworkError               = 210
+	chAborted                    = 236
+	chMemoryLimitExceeded        = 241
+	chNotEnoughSpace             = 243
+	chTooManyParts               = 252
+	chQueryWasCancelled          = 394
+	chAuthenticationFailed       = 516
 )
 
 func clickHouseException(err error) (*clickhouse.Exception, bool) {

@@ -153,7 +153,7 @@ func (w *PebbleWriter) keepBatchIDsAboveCursors(name string) error {
 func (w *PebbleWriter) LogBatchesAfter(projectID uint32, after uuid.UUID, maxLogs int) ([]LogBatch, error) {
 	lower := logBatchPrefix(projectID)
 	if after != uuid.Nil {
-		lower = append(logBatchKey(projectID, after), 0)
+		lower = justAfter(logBatchKey(projectID, after))
 	}
 	iter, err := w.db.NewIter(&pebble.IterOptions{LowerBound: lower, UpperBound: logBatchUpperBound(projectID)})
 	if err != nil {
@@ -180,7 +180,7 @@ func (w *PebbleWriter) LogBatchesAfter(projectID uint32, after uuid.UUID, maxLog
 }
 
 func (w *PebbleWriter) DeleteLogBatchesUpTo(projectID uint32, upTo uuid.UUID) error {
-	return w.db.DeleteRange(logBatchPrefix(projectID), append(logBatchKey(projectID, upTo), 0), pebble.NoSync)
+	return w.db.DeleteRange(logBatchPrefix(projectID), justAfter(logBatchKey(projectID, upTo)), pebble.NoSync)
 }
 
 func (w *PebbleWriter) ProjectsWithLogBatches() ([]uint32, error) {
@@ -225,7 +225,7 @@ func (w *PebbleWriter) OldestWaitingLogBatch(projectID uint32) (uuid.UUID, bool,
 	}
 	lower := logBatchPrefix(projectID)
 	if cursor != uuid.Nil {
-		lower = append(logBatchKey(projectID, cursor), 0)
+		lower = justAfter(logBatchKey(projectID, cursor))
 	}
 	iter, err := w.db.NewIter(&pebble.IterOptions{LowerBound: lower, UpperBound: logBatchUpperBound(projectID)})
 	if err != nil {

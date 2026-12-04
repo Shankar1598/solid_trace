@@ -378,7 +378,7 @@ func cursorPassed(cursor uuid.UUID, files []AgentFileState) bool {
 func (w *PebbleWriter) AgentFileBatchesAfter(projectID uint32, after uuid.UUID, maxBytes int) ([]AgentFileBatch, error) {
 	lower := agentFileBatchPrefix(projectID)
 	if after != uuid.Nil {
-		lower = append(agentFileBatchKey(projectID, after), 0)
+		lower = justAfter(agentFileBatchKey(projectID, after))
 	}
 	iter, err := w.db.NewIter(&pebble.IterOptions{LowerBound: lower, UpperBound: agentFileBatchUpperBound(projectID)})
 	if err != nil {
@@ -408,7 +408,7 @@ func (w *PebbleWriter) AgentFileBatchesAfter(projectID uint32, after uuid.UUID, 
 }
 
 func (w *PebbleWriter) DeleteAgentFileBatchesUpTo(projectID uint32, upTo uuid.UUID) error {
-	return w.db.DeleteRange(agentFileBatchPrefix(projectID), append(agentFileBatchKey(projectID, upTo), 0), pebble.NoSync)
+	return w.db.DeleteRange(agentFileBatchPrefix(projectID), justAfter(agentFileBatchKey(projectID, upTo)), pebble.NoSync)
 }
 
 func (w *PebbleWriter) ProjectsWithAgentFileBatches() ([]uint32, error) {
@@ -472,7 +472,7 @@ func (w *PebbleWriter) LogIngestCursor(projectID uint32) (uuid.UUID, error) {
 func (w *PebbleWriter) firstBatchAfter(prefix, upper []byte, after uuid.UUID) (uuid.UUID, bool, error) {
 	lower := prefix
 	if after != uuid.Nil {
-		lower = append(append(bytes.Clone(prefix), after[:]...), 0)
+		lower = justAfter(append(bytes.Clone(prefix), after[:]...))
 	}
 	iter, err := w.db.NewIter(&pebble.IterOptions{LowerBound: lower, UpperBound: upper})
 	if err != nil {
