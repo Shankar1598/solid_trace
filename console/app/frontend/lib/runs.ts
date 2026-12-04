@@ -216,6 +216,11 @@ export function eventKindText(kind: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1)
 }
 
+/** A start step's name (RunView::START_STEPS, such as setup returned) in sentence case. Not a run event's kind. */
+export function startStepText(name: string): string {
+  return name.charAt(0).toUpperCase() + name.slice(1)
+}
+
 /** An event's detail: a report's outcome (needs_a_person) in sentence case; other details as they are. */
 export function eventDetailText(kind: string, detail: string): string {
   return kind === 'report' ? eventKindText(detail) : detail

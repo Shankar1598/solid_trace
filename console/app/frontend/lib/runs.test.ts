@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { actorText, checkText, durationText, eventDetailText, eventKindText, executionDurationText, runsSearch, stateText, stateTone, waitingOnPersonFilters } from './runs'
+import { actorText, checkText, durationText, eventDetailText, eventKindText, executionDurationText, runsSearch, startStepText, stateText, stateTone, waitingOnPersonFilters } from './runs'
 
 describe('durationText', () => {
   it('gives hours, minutes and seconds, leaving out the larger parts that are zero', () => {
@@ -21,6 +21,14 @@ describe('eventDetailText', () => {
     expect(eventDetailText('report', 'needs_a_person')).toBe('Needs a person')
     expect(eventDetailText('report', 'done')).toBe('Done')
     expect(eventDetailText('message_accepted', 'fix_this_now')).toBe('fix_this_now')
+  })
+})
+
+describe('startStepText', () => {
+  it('writes a start step in sentence case, and keeps the rest of its name', () => {
+    expect(startStepText('setup returned')).toBe('Setup returned')
+    expect(startStepText('VM ready')).toBe('VM ready')
+    expect(startStepText('pr_opened')).toBe('Pr_opened')
   })
 })
 

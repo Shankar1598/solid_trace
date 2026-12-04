@@ -16,6 +16,7 @@ import {
   eventKindText,
   executionDurationText,
   isEnvironment,
+  startStepText,
   stateText,
   stateTone,
   type RunEnvironment,
@@ -211,7 +212,7 @@ function Environment({ run, environment }: { run: RunRow; environment: RunEnviro
           {environment.start_steps.map(step => (
             <li key={step.name} data-start-step={step.name} className="flex flex-wrap items-baseline gap-x-3">
               <span className="font-mono text-xs whitespace-nowrap text-muted-foreground">{when(step.time)}</span>
-              <span className="font-medium">{eventKindText(step.name)}</span>
+              <span className="font-medium">{startStepText(step.name)}</span>
               {step.seconds !== null && <span className="text-muted-foreground">after {durationText(step.seconds)}</span>}
             </li>
           ))}
