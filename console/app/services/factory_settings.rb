@@ -2,9 +2,9 @@
 
 # A Project's Factory settings, which the Dispatcher keeps: the repository,
 # the folder, the default base branch, the task list and the tracker
-# routes, with the Project's schedules. Console reads and writes them through the
-# Dispatcher's API as the signed-in user, so the Dispatcher lets each
-# member read them and only an Admin save them.
+# routes, with the Project's schedules. Console reads and writes them
+# through the Dispatcher's API as the signed-in user, so the Dispatcher
+# lets each member read them and only an Admin save them.
 #
 # The Dispatcher's save replaces each value, the forge connection also.
 # The section does not show the connection (the CLI sets it), so a save

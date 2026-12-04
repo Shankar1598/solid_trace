@@ -20,8 +20,7 @@ import { rails } from '../support/rails'
 //
 // The admin and the member sign the real `solidtrace` CLI in with the
 // device flow. The admin saves the forge connection and the Factory
-// settings, with the task list on; only an Admin edits the Factory
-// section. The member starts a
+// settings; only an Admin edits the Factory section. The member starts a
 // Run with the CLI, sees it on the Runs page and the Run page, and stops
 // it with the Stop button. The Execution's child token reads only its own
 // Agent session, its download for a resume is equal byte for byte to the
@@ -34,8 +33,9 @@ import { rails } from '../support/rails'
 // The member changes a file in the terminal with no commit, and the MCP
 // tool hand_back_run gives the Run back. The take-over ends, and a
 // headless Execution continues the Agent session with the change, opens
-// the PR, and reports. The Admin turns the task list off, and the first
-// message of a Run that starts after the save has no instruction.
+// the PR, and reports. The Admin turns the task list on in the first save
+// and later off: the first message of a Run that starts after that save
+// has no instruction.
 
 const ENTRY = 'flows.example/flowteam/*'
 const INGEST_URL = process.env.E2E_INGEST_URL ?? 'http://localhost:4000'
