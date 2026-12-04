@@ -45,7 +45,16 @@ var readyLine = regexp.MustCompile(`(?m)^Dev environment (\S+) is ready on (\S+)
 // gives the Run id, after the shell is ready, and the shell's terminal.
 func startEnvironment(t *testing.T, env *factorytest.Env, p *factorytest.Person) (id, terminal string) {
 	t.Helper()
-	got := p.CLI("env", "start", "--dispatcher", env.URL(), "--project", "shop", "--region", "local")
+	return startNthEnvironment(t, env, p, 1)
+}
+
+// startNthEnvironment is startEnvironment for the nth terminal of the
+// fake hc, with more arguments of 'solidtrace env start'.
+func startNthEnvironment(t *testing.T, env *factorytest.Env, p *factorytest.Person, n int,
+	args ...string) (id, terminal string) {
+	t.Helper()
+	got := p.CLI(append([]string{"env", "start", "--dispatcher", env.URL(), "--project", "shop", "--region", "local"},
+		args...)...)
 	m := readyLine.FindStringSubmatch(got.Stdout)
 	if got.Code != 0 || m == nil {
 		t.Fatalf("solidtrace env start: exit %d\n%s%s\n%s", got.Code, got.Stdout, got.Stderr, env.Logs())
@@ -54,7 +63,7 @@ func startEnvironment(t *testing.T, env *factorytest.Env, p *factorytest.Person)
 		!strings.Contains(got.Stdout, "Run `solidtrace stop "+m[1]+"` to end it") {
 		t.Errorf("solidtrace env start:\n%s", got.Stdout)
 	}
-	terminal, err := env.Runner.TakeOver.WaitForTerminal(1, 30*time.Second)
+	terminal, err := env.Runner.TakeOver.WaitForTerminal(n, 30*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -504,4 +513,85 @@ func TestTheTotalLimitWarningGoesToEachLoginSession(t *testing.T) {
 	env.Clock.Advance(21 * time.Minute)
 	waitForWarning(t, env, execution, login,
 		"*** SolidTrace: This dev environment ends in 9m, at its total limit of 30m.")
+}
+
+// stopEnvironment stops the dev environment id, and waits until it is
+// stopped.
+func stopEnvironment(t *testing.T, env *factorytest.Env, p *factorytest.Person, id string) {
+	t.Helper()
+	if got := p.CLI("stop", "--dispatcher", env.URL(), id); got.Code != 0 {
+		t.Fatalf("solidtrace stop: exit %d\n%s", got.Code, got.Stderr)
+	}
+	waitFor(t, env, p, id, dispatcherapi.StateStopped)
+}
+
+// workAndStop starts the first dev environment of the Project shop, which
+// has the submodule vendor/lib, changes a file of the checkout and a file
+// of the submodule with no commit, and stops it. It gives the Run id.
+func workAndStop(t *testing.T) (*factorytest.Env, *factorytest.Person, string) {
+	t.Helper()
+	env, ana := environmentEnv(t, "")
+	env.Forge.AddRepo("example/lib", map[string]string{"lib.rb": "lib\n"})
+	env.Forge.AddSubmodule("example/shop", "main", "vendor/lib", "git@bitbucket.org:example/lib.git", "example/lib")
+	first, terminal := startEnvironment(t, env, ana)
+	typeLine(t, env, terminal, "echo changed > vendor/lib/lib.rb && echo top > app.txt && echo done-$((1+1))", "done-2")
+	stopEnvironment(t, env, ana, first)
+	return env, ana, first
+}
+
+// The next dev environment of the same branch restores the work that the
+// last one did not commit, in the checkout and in the submodule, and its
+// shell says so. A dev environment started with --fresh has a clean
+// checkout, and its shell is the login shell alone.
+func TestTheNextDevEnvironmentOfTheBranchRestoresTheLastSave(t *testing.T) {
+	env, ana, first := workAndStop(t)
+
+	second, terminal := startNthEnvironment(t, env, ana, 2)
+	note := "SolidTrace: restored the work that was not committed from " + first + " ("
+	if _, err := env.Runner.TakeOver.WaitForScreen(terminal, note, 30*time.Second); err != nil {
+		t.Errorf("the shell does not show the restore: %v", err)
+	}
+	typeLine(t, env, terminal, "cat app.txt vendor/lib/lib.rb && echo read-$((1+2))", "read-3")
+	if screen := env.Runner.TakeOver.Screen(terminal); !strings.Contains(screen, "top\nchanged\nread-3") {
+		t.Errorf("the restored files are not back:\n%s", screen)
+	}
+	typeLine(t, env, terminal, "git status --porcelain && echo status-$((1+3))", "status-4")
+	if screen := env.Runner.TakeOver.Screen(terminal); !strings.Contains(screen, " M vendor/lib\n?? app.txt\n") {
+		t.Errorf("git status after the restore:\n%s", screen)
+	}
+	stopEnvironment(t, env, ana, second)
+
+	_, terminal = startNthEnvironment(t, env, ana, 3, "--fresh")
+	var argv []string
+	b, _ := os.ReadFile(filepath.Join(env.Runner.TakeOver.Dir(), terminal, "argv"))
+	if shell := userShell(t, env.Runner.RunUser().Username); json.Unmarshal(b, &argv) != nil ||
+		!slices.Equal(argv, []string{shell, "-l"}) {
+		t.Errorf("the fresh terminal runs %q, want the login shell %s alone", argv, shell)
+	}
+	typeLine(t, env, terminal, "test -e app.txt || cat vendor/lib/lib.rb && echo fresh-$((1+4))", "fresh-5")
+	if screen := env.Runner.TakeOver.Screen(terminal); !strings.Contains(screen, "lib\nfresh-5") ||
+		strings.Contains(screen, "restored") {
+		t.Errorf("the fresh dev environment has the earlier work:\n%s", screen)
+	}
+}
+
+// When the base branch has a commit that came after the save, that
+// commit wins: the next dev environment does not restore the save, keeps
+// it in its own ref, and its shell says where it is.
+func TestTheNextDevEnvironmentDoesNotRestoreASaveThatTheBranchMovedPast(t *testing.T) {
+	env, ana, first := workAndStop(t)
+	env.Forge.Push("example/shop", "main", map[string]string{"other.txt": "other\n"}, "A commit after the save")
+
+	second, terminal := startNthEnvironment(t, env, ana, 2)
+	if _, err := env.Runner.TakeOver.WaitForScreen(terminal, "SolidTrace: did not restore the work that was not "+
+		"committed from "+first, 30*time.Second); err != nil {
+		t.Errorf("the shell does not say that the save is not back: %v", err)
+	}
+	typeLine(t, env, terminal, "test -e app.txt || cat other.txt && echo moved-$((1+5))", "moved-6")
+	if screen := env.Runner.TakeOver.Screen(terminal); !strings.Contains(screen, "other\nmoved-6") {
+		t.Errorf("the checkout is not the base branch as it is now:\n%s", screen)
+	}
+	if got, ok := env.Forge.File("example/shop", "refs/agent-wip/"+second+"-kept", "app.txt"); !ok || got != "top\n" {
+		t.Errorf("the kept ref has app.txt %q (%v), want the saved work", got, ok)
+	}
 }

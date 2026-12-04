@@ -139,9 +139,14 @@ func (e *execution) runShell(environ []string) dispatcherapi.ExecutionEnd {
 }
 
 // startShell starts the login shell in a new hc terminal, and keeps its
-// address (shellAddress).
+// address (shellAddress). The first shell shows the shellNote first.
 func (e *execution) startShell(shell string) error {
-	address, err := e.startTerminal(shellName, shell, "-l")
+	argv := []string{shell, "-l"}
+	if e.shellNote != "" {
+		argv = []string{"/bin/sh", "-c", `printf '%s\n' "$1"; exec "$2" -l`, "sh", e.shellNote, shell}
+		e.shellNote = ""
+	}
+	address, err := e.startTerminal(shellName, argv...)
 	if err != nil {
 		return err
 	}

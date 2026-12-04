@@ -36,6 +36,8 @@ func envStart(ctx context.Context, args []string, env Env) int {
 	project := flags.String("project", "", "the Project whose repository the dev environment clones")
 	region := flags.String("region", "", "the environment machine kind, or its region, such as us-east1")
 	branch := flags.String("branch", "", "the branch that the dev environment's branch starts from (default: the Project's default base branch, else the repository's default branch)")
+	fresh := flags.Bool("fresh", false, "start with a clean checkout: do not restore the work that your last dev "+
+		"environment of the same Project and branch did not commit")
 	dispatcherURL := flags.String("dispatcher", "", "the Dispatcher's URL (kept for the next commands)")
 	positional, ok := parseInterspersed(flags, args)
 	if !ok {
@@ -61,7 +63,7 @@ func envStart(ctx context.Context, args []string, env Env) int {
 			strings.TrimSuffix(found.Repository+"/"+found.Folder, "/"))
 	}
 	run, err := client.Start(ctx, dispatcherapi.StartRun{Project: *project, Branch: *branch,
-		Kind: dispatcherapi.RunEnvironment, MachineKind: strings.TrimSpace(*region)})
+		Kind: dispatcherapi.RunEnvironment, MachineKind: strings.TrimSpace(*region), Fresh: *fresh})
 	if err != nil {
 		fmt.Fprintf(env.Stderr, "solidtrace env start: %v\n", err)
 		return 1

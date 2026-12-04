@@ -130,7 +130,7 @@ solidtrace capture status [--all]
 			name:     "env",
 			synopsis: "env start|list  Start a dev environment (a shell on a new VM), or list yours",
 			run:      envCommand,
-			help: `solidtrace env start --region REGION [--project PROJECT] [--branch BRANCH] [--dispatcher URL]
+			help: `solidtrace env start --region REGION [--project PROJECT] [--branch BRANCH] [--fresh] [--dispatcher URL]
     Start a dev environment: a new VM of the environment machine kind
     REGION (its name, or the region at the end of one kind's name, such
     as us-east1), with the repository of PROJECT cloned on a new
@@ -143,7 +143,10 @@ solidtrace capture status [--all]
     attached or logged in (default 1 hour), or at its total limit
     (default 12 hours), with a warning in the shell 10 minutes before.
     At the end, the work that you did not commit is saved to the Run's
-    WIP ref, and the database state is lost.
+    WIP ref, and the database state is lost. The next dev environment
+    of the same Project and BRANCH restores that work, and its shell
+    says so, unless BRANCH has commits that came after the save. With
+    --fresh, it restores nothing: a clean checkout.
 solidtrace env list [--dispatcher URL]
     List your dev environments that are not ended, newest first, with
     the machine kind, the branch that each started from, the Run's

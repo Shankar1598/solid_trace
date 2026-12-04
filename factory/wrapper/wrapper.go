@@ -381,6 +381,10 @@ type execution struct {
 	// lostNote is the first message's text after a lost machine or a
 	// take-over (restoreWork): what is back and what is not ("": none).
 	lostNote string
+	// shellNote is the line that the first shell of a dev environment
+	// shows before its login shell starts: what the restore did ("":
+	// none).
+	shellNote string
 	// restoring is true from the start of the setup of a restarted
 	// Execution (the task has a Restore) or of a take-over, until its
 	// harness or its terminal starts: no save and no push to the WIP ref

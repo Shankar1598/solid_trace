@@ -75,7 +75,7 @@ func TestTheRestoreFindsOnlyASaveOfThisRunAndOfTheNamedExecutions(t *testing.T) 
 	find := func(runID string, executions ...string) *foundSave {
 		t.Helper()
 		e.task.RunID = runID
-		save, err := e.findSave(context.Background(), e.environ, ref, executions)
+		save, err := e.findSave(context.Background(), e.environ, e.checkout, ref, runID, executions)
 		if err != nil {
 			t.Fatalf("findSave(%s, %v): %v", runID, executions, err)
 		}
