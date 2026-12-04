@@ -549,3 +549,69 @@ test('a member sets their Personal Bitbucket token, starts a dev environment ove
   await memberPage.context().close()
   expect(errors).toEqual([])
 })
+
+// The next dev environment of the same Project and branch restores the
+// work that the last one did not commit: the file is back, and the shell
+// shows one line about it before the login shell. A dev environment that
+// 'solidtrace env start --fresh' starts has a clean checkout, and no line.
+test('the next dev environment of a branch restores the work that the last one did not commit, and --fresh does not', async ({ browser }) => {
+  test.setTimeout(240_000)
+  const memberPage = await signedInPage(browser, MEMBER)
+  const errors = watchErrors(memberPage)
+  const started: string[] = []
+  const start = (...args: string[]) => {
+    const got = solidtrace(member(), ['env', 'start', '--dispatcher', stack().dispatcher_url, '--project', PROJECT, '--region', 'local', ...args])
+    expect(got.code, got.out + got.err).toBe(0)
+    const id = got.out.match(/^Dev environment (\S+) is ready on /m)![1]
+    started.push(id)
+    return id
+  }
+  // typeInShell types a line in the newest terminal (the shell of the
+  // newest dev environment), and gives its screen when it holds want.
+  const typeInShell = async (line: string, want: string): Promise<string> => {
+    const n = (await control('GET', '/terminals')).terminals.length
+    return (await control('POST', `/terminals/${n}/type`, { shell: true, line, want })).screen
+  }
+  // stop stops the dev environment, and waits until its Execution ended:
+  // after its save at the end.
+  const stop = async (id: string) => {
+    const stopped = solidtrace(member(), ['stop', '--dispatcher', stack().dispatcher_url, id])
+    expect(stopped.code, stopped.out + stopped.err).toBe(0)
+    await expect(async () => {
+      await memberPage.goto(`/${ORG}/runs/${id}`)
+      await expect(memberPage.locator('[data-section="events"] [data-event="execution_ended"]')).toHaveCount(1, { timeout: 1_000 })
+    }).toPass({ timeout: 60_000, intervals: [1_000, 2_000] })
+  }
+
+  try {
+    const forgeToken = `ATATT-restore-${RUN}`
+    await control('POST', '/person-tokens', { token: forgeToken, person: MEMBER.email })
+    await memberPage.goto(`/${ORG}/settings/user`)
+    const card = memberPage.locator('[data-section="forge-token"]')
+    await card.getByRole('textbox', { name: /Personal Bitbucket token/ }).fill(forgeToken)
+    await card.locator('[data-action="set-forge-token"]').click()
+    await expect(card.locator('[data-fact="forge-token-state"]')).toContainText('Set on')
+
+    // The member changes a file in the shell, with no commit, and stops the dev environment.
+    const first = start()
+    await typeInShell(`echo work-${RUN} > restore.txt && echo saved-$((1+1))`, 'saved-2')
+    await stop(first)
+
+    // The next dev environment of the branch has the change, and its shell says where it came from.
+    const second = start()
+    const screen = await typeInShell('cat restore.txt && echo read-$((1+2))', 'read-3')
+    expect(screen).toContain(`SolidTrace: restored the work that was not committed from ${first} (`)
+    expect(screen).toContain(`work-${RUN}\nread-3`)
+    await stop(second)
+
+    // --fresh: a clean checkout, and no line about a restore.
+    start('--fresh')
+    const fresh = await typeInShell('test -e restore.txt || echo clean-$((1+3))', 'clean-4')
+    expect(fresh).not.toContain('SolidTrace: restored')
+  } finally {
+    for (const id of started) solidtrace(member(), ['stop', '--dispatcher', stack().dispatcher_url, id])
+  }
+
+  await memberPage.context().close()
+  expect(errors).toEqual([])
+})
