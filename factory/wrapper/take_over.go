@@ -534,7 +534,9 @@ func (e *execution) checkCore() error {
 	for _, pid := range pids {
 		if in, err := e.boundary.Holds(pid); err != nil {
 			return fmt.Errorf("find the hc core in the Execution's cgroup: %w", err)
-		} else if !in {
+		} else if !in && runs(pid) {
+			// A process that ended is in no cgroup: such as the holder of
+			// a shell that exited at once.
 			outside = append(outside, pid)
 		}
 	}

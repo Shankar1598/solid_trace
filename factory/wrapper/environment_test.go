@@ -158,6 +158,26 @@ func TestADevEnvironmentStartsANewShellWhenThePersonLeavesIt(t *testing.T) {
 	}
 }
 
+// A shell that exits 3 times in a row at once cannot start: the dev
+// environment ends.
+func TestADevEnvironmentEndsWhenItsShellExitsThreeTimesInARowAtOnce(t *testing.T) {
+	env, ana := environmentEnv(t, "")
+	id, terminal := startEnvironment(t, env, ana)
+	for n := 2; n <= 3; n++ {
+		typeLine(t, env, terminal, "exit 3", "")
+		var err error
+		if terminal, err = env.Runner.TakeOver.WaitForTerminal(n, 30*time.Second); err != nil {
+			t.Fatal(err)
+		}
+	}
+	typeLine(t, env, terminal, "exit 3", "")
+	run := waitFor(t, env, ana, id, dispatcherapi.StateStopped)
+	why := regexp.MustCompile(`^the setup failed: the login shell /\S+ exited 3 times in a row in less than 10s$`)
+	if e := run.Executions[0]; !why.MatchString(e.EndReason) || run.Reason != e.EndReason {
+		t.Errorf("the dev environment ended with %q (%q), want %q", e.EndReason, run.Reason, why)
+	}
+}
+
 // utmpLogin is a utmp record of a login session of the process pid on
 // the terminal line.
 func utmpLogin(pid int, line string) []byte {
