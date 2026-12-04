@@ -194,7 +194,11 @@ func execute(ctx context.Context, cfg *config, boundary killBoundary, runUser ru
 	defer stopWatching()
 	go e.watch(watching, notice, signals)
 	go e.pollCommands(watching)
-	go e.watchLimits(watching, cfg.clock())
+	if e.environment() {
+		go e.watchEnvironment(watching, cfg.clock())
+	} else {
+		go e.watchLimits(watching, cfg.clock())
+	}
 	go e.sendEvents(watching)
 
 	ran := make(chan dispatcherapi.ExecutionEnd, 1)
@@ -409,6 +413,9 @@ type execution struct {
 	// coreEnv is the environment of the hc commands (the interactive
 	// form): the run user's names and home, and no secret.
 	coreEnv []string
+	// shell is the hc terminal (a string) of a dev environment's shell
+	// (shellAddress).
+	shell atomic.Value
 
 	preemption
 }
@@ -449,7 +456,10 @@ func (e *execution) run(ctx context.Context, environ []string) dispatcherapi.Exe
 			addError(err.Error())
 		}
 	}
-	addError(e.push(environ, saveParent))
+	// A dev environment pushes no branch: its work is in the WIP save.
+	if !e.environment() {
+		addError(e.push(environ, saveParent))
+	}
 	e.removeSecrets()
 	// The output stream is read to its end now: the last
 	// background_tasks_changed event counts, also when the harness wrote
@@ -569,6 +579,9 @@ func (e *execution) containers() string {
 
 // work sets up and runs the harness, and gives the end call's body.
 func (e *execution) work(ctx context.Context, environ []string) dispatcherapi.ExecutionEnd {
+	if e.environment() {
+		return e.workEnvironment(ctx, environ)
+	}
 	// With no account token the harness would use another login of the
 	// machine, or none: the Execution ends before its setup.
 	if e.task.AccountToken == "" {

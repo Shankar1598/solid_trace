@@ -316,7 +316,12 @@ func (r *Runner) renewIdentities(next time.Time) {
 	}
 }
 
-// Wrapper is the wrapper program.
+// MachineRoot is the fake machine of the wrappers' idle rule of a dev
+// environment (wrapper.EnvMachineRoot): its proc/, run/utmp and dev/pts/
+// are empty, until a test puts a person there.
+func (r *Runner) MachineRoot() string { return filepath.Join(r.dir, "machine") }
+
+// Wrapper isthe wrapper program.
 func (r *Runner) Wrapper() string { return filepath.Join(r.bin, wrapperName) }
 
 // NoDocker gives the next Executions' wrappers no docker program, as on a
@@ -401,6 +406,13 @@ func newRunner(e *Env, runUser *user.User) (*Runner, error) {
 	}
 	if r.TakeOver, err = fakehc.New(filepath.Join(dir, "hc")); err != nil {
 		return nil, err
+	}
+	// Never the dev box's /proc and utmp: a person's hc connect there is
+	// not on the fake machine.
+	for _, d := range []string{"proc", "dev/pts", "run"} {
+		if err := os.MkdirAll(filepath.Join(r.MachineRoot(), d), 0o755); err != nil {
+			return nil, err
+		}
 	}
 	r.Metadata = fakemetadata.New()
 	e.t.Cleanup(r.Metadata.Close)
@@ -507,6 +519,7 @@ func (r *Runner) Dispatch(ctx context.Context, x dispatcher.RunnerExecution) (st
 		// terminals.
 		wrapper.EnvHC + "=" + r.hc(),
 		fakehc.EnvDir + "=" + r.TakeOver.Dir(),
+		wrapper.EnvMachineRoot + "=" + r.MachineRoot(),
 		wrapper.EnvVM + "=" + VM(x.Execution),
 		wrapper.EnvTakeOverAttach + "=" + TakeOverAttach,
 		// Each Execution is on its own machine: its own workspace and run

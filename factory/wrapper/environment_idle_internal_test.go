@@ -1,0 +1,237 @@
+package wrapper
+
+import (
+	"encoding/binary"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+// The idle rule of a dev environment, with fake scans of its machine.
+
+var testLimits = environmentLimits{idle: time.Hour, total: 12 * time.Hour, warning: 10 * time.Minute}
+
+// ticks runs the rule from start over the scans, one each minute, and
+// gives the step of each scan.
+func ticks(start time.Time, scans ...presence) []environmentStep {
+	c := environmentClock{start: start, idleSince: start}
+	var steps []environmentStep
+	for i, p := range scans {
+		var step environmentStep
+		c, step = c.next(p, start.Add(time.Duration(i+1)*time.Minute), testLimits)
+		steps = append(steps, step)
+	}
+	return steps
+}
+
+// repeat is n scans that saw p.
+func repeat(p presence, n int) []presence {
+	scans := make([]presence, n)
+	for i := range scans {
+		scans[i] = p
+	}
+	return scans
+}
+
+var (
+	nobody   = presence{}
+	attached = presence{connects: 1}
+	loggedIn = presence{logins: []string{"pts/0"}}
+	waiting  = presence{waiting: true}
+)
+
+func TestADevEnvironmentWithNoOneOnItsMachineWarnsThenEndsAtItsIdleLimit(t *testing.T) {
+	start := time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)
+	steps := ticks(start, repeat(nobody, 60)...)
+	for i, step := range steps {
+		minute := i + 1
+		switch {
+		case minute == 50:
+			want := "This dev environment ends in 10m: no one was attached or logged in for 50m (the idle limit is 1h)."
+			if !strings.HasPrefix(step.warning, want) || step.end != "" {
+				t.Errorf("minute 50: %+v, want the warning %q", step, want)
+			}
+		case minute == 60:
+			want := "the dev environment was idle for 1h (the idle limit): no hc connect and no login session on its machine"
+			if step.end != want || step.warning != "" {
+				t.Errorf("minute 60: %+v, want the end %q", step, want)
+			}
+		case step != environmentStep{}:
+			t.Errorf("minute %d: %+v, want nothing", minute, step)
+		}
+	}
+}
+
+// An hc connect, a login session, or a shell that is not ready yet each
+// keep the dev environment: its idle time starts again after them, with
+// a new warning.
+func TestAPersonOnTheMachineKeepsTheDevEnvironment(t *testing.T) {
+	start := time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)
+	for name, present := range map[string]presence{"attached": attached, "logged in": loggedIn, "waiting": waiting} {
+		t.Run(name, func(t *testing.T) {
+			scans := append(repeat(nobody, 55), present)
+			scans = append(scans, repeat(nobody, 60)...)
+			steps := ticks(start, scans...)
+			var warnings, ends []int
+			for i, step := range steps {
+				if step.warning != "" {
+					warnings = append(warnings, i+1)
+				}
+				if step.end != "" {
+					ends = append(ends, i+1)
+				}
+			}
+			// Idle from minute 56: the warning at 56+50, the end at 56+60.
+			if !slices.Equal(warnings, []int{50, 106}) || !slices.Equal(ends, []int{116}) {
+				t.Errorf("the warnings at %v and the ends at %v, want [50 106] and [116]", warnings, ends)
+			}
+		})
+	}
+	steps := ticks(start, repeat(attached, 200)...)
+	for i, step := range steps {
+		if step != (environmentStep{}) {
+			t.Fatalf("minute %d with a person attached: %+v", i+1, step)
+		}
+	}
+}
+
+// The total limit counts from the Execution's start, also while a person
+// is attached: one warning 10 minutes before, then the end.
+func TestADevEnvironmentEndsAtItsTotalLimitAlsoWithAPersonAttached(t *testing.T) {
+	start := time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)
+	steps := ticks(start, repeat(attached, 12*60)...)
+	for i, step := range steps {
+		minute := i + 1
+		switch {
+		case minute == 11*60+50:
+			want := "This dev environment ends in 10m, at its total limit of 12h."
+			if !strings.HasPrefix(step.warning, want) {
+				t.Errorf("minute %d: %+v, want the warning %q", minute, step, want)
+			}
+		case minute == 12*60:
+			if step.end != "the total limit of 12h passed" {
+				t.Errorf("minute %d: %+v, want the total end", minute, step)
+			}
+		case step != environmentStep{}:
+			t.Errorf("minute %d: %+v, want nothing", minute, step)
+		}
+	}
+}
+
+// utmpRecord is one record of a utmp file.
+func utmpRecordOf(kind int16, pid int32, line string) []byte {
+	r := make([]byte, utmpRecord)
+	binary.NativeEndian.PutUint16(r[0:2], uint16(kind))
+	binary.NativeEndian.PutUint32(r[4:8], uint32(pid))
+	copy(r[utmpLine:utmpLineEnd], line)
+	copy(r[44:76], "ana")
+	return r
+}
+
+// fakeMachine is a machine root with the processes (pid to command line)
+// and the utmp records.
+func fakeMachine(t *testing.T, processes map[int][]string, utmp ...[]byte) machine {
+	t.Helper()
+	root := t.TempDir()
+	for _, d := range []string{"proc", "dev/pts", "run"} {
+		if err := os.MkdirAll(filepath.Join(root, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for pid, args := range processes {
+		dir := filepath.Join(root, "proc", strconv.Itoa(pid))
+		if err := os.MkdirAll(filepath.Join(dir, "fd"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "cmdline"), []byte(strings.Join(args, "\x00")+"\x00"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(utmp) > 0 {
+		if err := os.WriteFile(filepath.Join(root, "run", "utmp"), slices.Concat(utmp...), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return machineAt(root)
+}
+
+func TestTheScanFindsTheHCConnectProcessesAndTheLiveLoginSessions(t *testing.T) {
+	m := fakeMachine(t, map[int][]string{
+		10: {"sudo", "-u", "agent", "hc", "connect"},
+		11: {"hc", "connect"},
+		12: {"/usr/local/bin/herdr-core", "connect"},
+		13: {"hc", "get", "--json", "t1"},
+		14: {"/bin/bash", "-l"},
+		20: {"sshd: ana@pts/0"},
+	},
+		utmpRecordOf(utmpUserProcess, 20, "pts/0"),
+		// A session whose process ended with no logout.
+		utmpRecordOf(utmpUserProcess, 21, "pts/1"),
+		// A login that ended (DEAD_PROCESS), and the boot record.
+		utmpRecordOf(8, 22, "pts/2"), utmpRecordOf(2, 0, "~"))
+	p, err := m.people()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.connects != 2 || !slices.Equal(p.logins, []string{"pts/0"}) {
+		t.Errorf("the scan saw %d hc connect and the logins %v, want 2 and [pts/0]", p.connects, p.logins)
+	}
+
+	// A machine with no utmp (such as a container) has no login sessions.
+	p, err = fakeMachine(t, map[int][]string{14: {"/bin/bash", "-l"}}).people()
+	if err != nil || p.connects != 0 || len(p.logins) != 0 {
+		t.Errorf("a machine with no one: %+v, %v", p, err)
+	}
+	if _, err := machineAt(filepath.Join(t.TempDir(), "none")).people(); err == nil {
+		t.Error("a machine with no proc/ gave no error")
+	}
+}
+
+// The warning goes to the terminal of the shell's stdin and of each login
+// session, and only to a terminal under dev/: root never writes a file
+// that the run user's stdin or a utmp line names.
+func TestAWarningGoesOnlyToATerminal(t *testing.T) {
+	m := fakeMachine(t, map[int][]string{30: {"/bin/bash", "-l"}, 31: {"/bin/bash"}, 32: {"/bin/bash"}})
+	for pid, target := range map[int]string{30: "/dev/pts/4", 31: "/etc/passwd", 32: "/dev/pts/../../etc/passwd"} {
+		if err := os.Symlink(target, filepath.Join(m.root, "proc", strconv.Itoa(pid), "fd", "0")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tty, ok := m.ttyOf(30)
+	if !ok || tty != "pts/4" {
+		t.Fatalf("the shell's terminal is %q, %v, want pts/4", tty, ok)
+	}
+	for _, pid := range []int{31, 32, 33} {
+		if tty, ok := m.ttyOf(pid); ok {
+			t.Errorf("the process %d has the terminal %q, want none", pid, tty)
+		}
+	}
+	screen := filepath.Join(m.root, "dev", "pts", "4")
+	if err := os.WriteFile(screen, []byte("$ "), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.write("pts/4", "ends in 10m"); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(screen); string(b) != "$ ends in 10m" {
+		t.Errorf("the terminal shows %q", b)
+	}
+	for _, tty := range []string{"../../etc/passwd", "pts/4/../../x", "sda", "pts/"} {
+		if err := m.write(tty, "x"); err == nil {
+			t.Errorf("the write to %q did not fail", tty)
+		}
+	}
+}
+
+func TestSpanIsShort(t *testing.T) {
+	for d, want := range map[time.Duration]string{time.Hour: "1h", 10 * time.Minute: "10m", 90 * time.Minute: "1h30m",
+		45 * time.Second: "45s", 12 * time.Hour: "12h", 9*time.Minute + 59*time.Second + 600*time.Millisecond: "10m"} {
+		if got := span(d); got != want {
+			t.Errorf("span(%s) is %q, want %q", d, got, want)
+		}
+	}
+}

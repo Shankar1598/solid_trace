@@ -154,31 +154,10 @@ func (e *execution) runInteractive(environ []string) dispatcherapi.ExecutionEnd 
 	if err != nil {
 		return failed(fmt.Errorf("find the wrapper's program: %w", err))
 	}
-	// The core has the run user's names and home, and no secret. Its
-	// start is a process of the run user in the cgroup: the core stays
-	// there, and the end kills it. It is the wrapper's child, so it has
-	// no SUDO_ variable (a core that 'sudo hc connect' starts has them,
-	// and takes the person's user from them).
-	e.coreEnv = coreEnv(e.gitEnv(environ, ""))
-	// The core and its holders must be in the Execution's cgroup before a
-	// terminal starts: a core that was there before (a person's early hc
-	// connect, or systemd started it) runs its terminals outside it, and
-	// the end would not kill the harness. checkCore kills such a core, and
-	// the next start is the wrapper's own: the early connection drops, and
-	// the person attaches again. Only a core that starts again outside
-	// each time fails the take-over.
-	for try := 1; ; try++ {
-		if out, err := e.hc("server", "start"); err != nil {
-			fmt.Fprintf(e.log, "wrapper: hc server start: %v: %s\n", err, lastLines(out, 5))
-		}
-		err := e.checkCore()
-		if err == nil {
-			break
-		}
-		if try == coreTries || !errors.Is(err, errCoreOutside) {
-			return failed(err)
-		}
-		fmt.Fprintf(e.log, "wrapper: %v; the wrapper starts its own core\n", err)
+	// The core's start is a process of the run user in the cgroup: the
+	// core stays there, and the end kills it.
+	if err := e.startCore(environ); err != nil {
+		return failed(err)
 	}
 	// The harness's environment is in a file of the secrets directory,
 	// not on the terminal's command line.
@@ -260,6 +239,35 @@ func (e *execution) runInteractive(environ []string) dispatcherapi.ExecutionEnd 
 	return dispatcherapi.ExecutionEnd{Reason: reason, Error: why, ExitCode: code}
 }
 
+// startCore starts the hc core as the run user in the Execution's cgroup,
+// with the run user's names and home, and no secret. It is the wrapper's
+// child, so it has no SUDO_ variable (a core that 'sudo hc connect'
+// starts has them, and takes the person's user from them).
+//
+// The core and its holders must be in the Execution's cgroup before a
+// terminal starts: a core that was there before (a person's early hc
+// connect, or systemd started it) runs its terminals outside it, and the
+// end would not kill the terminal's program. checkCore kills such a core,
+// and the next start is the wrapper's own: the early connection drops,
+// and the person attaches again. Only a core that starts again outside
+// each time fails the start.
+func (e *execution) startCore(environ []string) error {
+	e.coreEnv = coreEnv(e.gitEnv(environ, ""))
+	for try := 1; ; try++ {
+		if out, err := e.hc("server", "start"); err != nil {
+			fmt.Fprintf(e.log, "wrapper: hc server start: %v: %s\n", err, lastLines(out, 5))
+		}
+		err := e.checkCore()
+		if err == nil {
+			return nil
+		}
+		if try == coreTries || !errors.Is(err, errCoreOutside) {
+			return err
+		}
+		fmt.Fprintf(e.log, "wrapper: %v; the wrapper starts its own core\n", err)
+	}
+}
+
 // saveTakeOver saves the work in the checkout to the Run's WIP ref at the
 // end of a take-over, after the end procedure and before the push. The
 // Run's next Execution restores it (dispatcherapi.TakeOverEnded): else the
@@ -315,6 +323,8 @@ type hcTerminal struct {
 		State string `json:"state"`
 	} `json:"status"`
 	StatusMS *int64 `json:"status_ms"`
+	// PID is the process of the terminal's program (nil when it ended).
+	PID *int `json:"pid"`
 }
 
 // idleSince gives last, the time of the take-over's last work, moved by

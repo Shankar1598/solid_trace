@@ -35,8 +35,22 @@ const (
 // path as the run user, on the Run's branch: the first Execution makes
 // the branch from the base branch, and a later one checks it out. Root
 // writes each file before the run user's first process (the first git
-// call), and after it writes in no folder of the run user's.
+// call), and after it writes in no folder of the run user's. Then it runs
+// the setup command.
 func (e *execution) setup(ctx context.Context, environ []string) error {
+	if err := e.checkoutRun(ctx, environ); err != nil {
+		return err
+	}
+	if e.task.Setup != "" {
+		return e.runSetupCommand(ctx, environ)
+	}
+	return nil
+}
+
+// checkoutRun is the setup with no setup command: the folders, the
+// secret files, the clone on the Run's branch, the restore of the saved
+// work, and the Agent session directory.
+func (e *execution) checkoutRun(ctx context.Context, environ []string) error {
 	// A save before the harness or the terminal starts must not replace an
 	// older save (e.restoring).
 	e.restoring.Store(e.task.Restore != nil || e.interactive())
@@ -152,9 +166,6 @@ func (e *execution) setup(ctx context.Context, environ []string) error {
 		// A new Agent session joins the Run when its transcript is not
 		// complete: the harness starts under the new id.
 		e.task.SessionID = session
-	}
-	if e.task.Setup != "" {
-		return e.runSetupCommand(ctx, environ)
 	}
 	return nil
 }
