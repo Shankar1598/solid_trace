@@ -154,6 +154,17 @@ func TestOnlyADevEnvironmentsTaskGetsThePersonsForgeToken(t *testing.T) {
 	if e, err := d.store.execution("e-env2"); err != nil || e.state != dispatcherapi.ExecutionEnded {
 		t.Errorf("the Execution with no token is %q (%v), want ended", e.state, err)
 	}
+	// The dev environment ends with the reason: it is not queued again.
+	var state, reason string
+	var live int
+	if err := d.store.db.QueryRow(`SELECT state, reason, (SELECT count(*) FROM executions WHERE run_id = r.id AND state != ?)
+		FROM runs r WHERE id = 'env2'`, dispatcherapi.ExecutionEnded).Scan(&state, &reason, &live); err != nil {
+		t.Fatal(err)
+	}
+	if state != dispatcherapi.StateStopped || reason != starterHasNoForgeToken || live != 0 {
+		t.Errorf("the dev environment with no token is %q (%q) with %d live Executions, want stopped with the reason and none",
+			state, reason, live)
+	}
 }
 
 // The name of a person's commits is their name in SolidTrace, made safe
