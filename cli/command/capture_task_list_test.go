@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -96,10 +97,12 @@ func TestSessionStartGivesTheHomeViewAndTheInstructionWhereTheTaskListIsOn(t *te
 				got := hookContext(t, out)
 				mustHave(t, got, "\nsigned_in: \""+w.oauth.URL()+" (acme)\"\n",
 					"\nrepository: \"bitbucket.org/acme/shop, captured, task list on\"\n",
-					"\nuploads: \"1 uploaded, 0 failed, 0 not captured\"\n",
 					"\ntasks[0]:\n", "Run `solidtrace task add <title>` to add an Agent task\n")
-				if !strings.HasSuffix(got, "\n\n"+agenttask.Instruction) {
-					t.Errorf("source %s: the context does not end with the instruction:\n%s", source, got)
+				if !strings.HasPrefix(got, agenttask.Instruction+"\nbin: ") {
+					t.Errorf("source %s: the context does not start with the instruction:\n%s", source, got)
+				}
+				if strings.Contains(got, "uploads") {
+					t.Errorf("source %s: the context has the upload counts:\n%s", source, got)
 				}
 				if !detached {
 					t.Errorf("source %s: the hook did not start the background capture", source)
@@ -130,8 +133,44 @@ func TestSessionStartGivesTheAgentTasksOfTheAgentSession(t *testing.T) {
 	// The hook finds the Agent session in its input, not in the environment.
 	w.claudeSession = ""
 	out, _ := s.hookOutput("SessionStart", "compact", false)
-	mustHave(t, hookContext(t, out), "\ntasks[2]{id,state,title}:\n  t1,done,Read the parser\n"+
-		"  t2,in_progress,\"Write the home view, then the tests\"\nhelp[")
+	mustHave(t, hookContext(t, out), "\ntasks[1]{id,state,title}:\n"+
+		"  t2,in_progress,\"Write the home view, then the tests\"\ntasks_closed: \"1 done, 0 dropped\"\nhelp[",
+		"\n  Run `solidtrace task list` to list all the Agent tasks\n")
+}
+
+// A long Agent session keeps the context small: the instruction comes
+// first, and the closed Agent tasks are only a count.
+func TestSessionStartGivesOnlyTheOpenAgentTasksAndACountOfTheClosedOnes(t *testing.T) {
+	org := acme
+	org.TaskLists = []string{"bitbucket.org/acme/shop"}
+	w := newWorld(t, org)
+	w.signIn()
+	s := w.session(w.gitRepo("origin=https://bitbucket.org/acme/shop.git"))
+	s.keepList()
+	w.claudeSession = s.id
+	const n = 120
+	for i := 1; i <= n; i++ {
+		title := fmt.Sprintf("Step %d: read the parser module and write the tests for the tokenizer edge cases", i)
+		if code := w.run("task", "add", title); code != 0 {
+			t.Fatalf("task add: exit %d: %s", code, w.stderr)
+		}
+		if i < n {
+			if code := w.run("task", "done", fmt.Sprintf("t%d", i)); code != 0 {
+				t.Fatalf("task done: exit %d: %s", code, w.stderr)
+			}
+		}
+	}
+	w.claudeSession = ""
+
+	out, _ := s.hookOutput("SessionStart", "compact", false)
+	got := hookContext(t, out)
+	if !strings.HasPrefix(got, agenttask.Instruction) {
+		t.Errorf("the context does not start with the instruction:\n%s", got)
+	}
+	mustHave(t, got, "\ntasks[1]{id,state,title}:\n  t120,queued,", "\ntasks_closed: \"119 done, 0 dropped\"\n")
+	if len(got) > 2000 {
+		t.Errorf("the context has %d characters, want at most 2000:\n%s", len(got), got)
+	}
 }
 
 func TestSessionStartGivesTheHomeViewWithNoInstructionWhereTheTaskListIsOff(t *testing.T) {
@@ -235,7 +274,7 @@ func TestSessionStartGivesTheContextFromAKeptListThatIsOld(t *testing.T) {
 	w.clock.Add(capture.ListLasts + time.Minute)
 
 	out, _ := s.hookOutput("SessionStart", "startup", false)
-	if got := hookContext(t, out); !strings.HasSuffix(got, "\n\n"+agenttask.Instruction) {
+	if got := hookContext(t, out); !strings.HasPrefix(got, agenttask.Instruction) {
 		t.Errorf("the context %q", got)
 	}
 }

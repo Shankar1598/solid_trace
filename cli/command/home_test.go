@@ -1,6 +1,7 @@
 package command_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -102,6 +103,34 @@ func TestTheHomeViewOfAnAgentSessionInACapturedRepositoryGivesItsAgentTasks(t *t
 		"  Run `solidtrace --help` for the commands, and `solidtrace <command> --help` for one\n"
 	if got := w.home(); got != want {
 		t.Errorf("got\n%s\nwant\n%s", got, want)
+	}
+}
+
+func TestTheHomeViewListsAtMostTwentyOpenAgentTasksAndCountsTheOthers(t *testing.T) {
+	w := newWorld(t, acme)
+	w.signIn()
+	repo := w.gitRepo("origin=https://bitbucket.org/acme/shop.git")
+	s := w.session(repo)
+	s.keepList()
+	w.claudeSession = s.id
+	w.cwd = repo
+	for i := 1; i <= 25; i++ {
+		if code := w.run("task", "add", fmt.Sprintf("Step %d", i)); code != 0 {
+			t.Fatalf("task add: exit %d: %s", code, w.stderr)
+		}
+	}
+	for _, args := range [][]string{{"done", "t1"}, {"done", "t2"}, {"drop", "t3"}} {
+		if code := w.run(append([]string{"task"}, args...)...); code != 0 {
+			t.Fatalf("task %v: exit %d: %s", args, code, w.stderr)
+		}
+	}
+
+	got := w.home()
+	mustHave(t, got, "\ntasks[20]{id,state,title}:\n  t4,queued,Step 4\n", "\n  t23,queued,Step 23\n"+
+		"tasks_not_listed: 2 open\ntasks_closed: \"2 done, 1 dropped\"\n",
+		"\n  Run `solidtrace task list` to list all the Agent tasks\n")
+	if strings.Contains(got, "t24,") {
+		t.Errorf("the home view lists more than 20 open Agent tasks:\n%s", got)
 	}
 }
 

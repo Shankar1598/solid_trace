@@ -83,9 +83,10 @@ func detachHook(ctx context.Context, env Env) int {
 // sign-in captures the repository of the Agent session: the repository
 // where the capture finds it (capture.StartDir), not the folder of a later
 // cd. Where the task list of the repository is on, the instruction to keep
-// the Agent tasks follows. It sends no request, and runs git only when the
-// machine keeps a list with a repository. In a Run (the wrapper's note
-// gives the instruction), and on any error, it prints nothing.
+// the Agent tasks comes first. It sends no request, and runs git only when
+// the machine keeps a list with a repository. It reads the Agent tasks only
+// of a captured repository, and no upload counts. In a Run (the wrapper's
+// note gives the instruction), and on any error, it prints nothing.
 func sessionStartContext(ctx context.Context, env Env, in capture.Input) {
 	if in.HookEventName != capture.SessionStart || env.AgentSocket != "" {
 		return
@@ -98,15 +99,16 @@ func sessionStartContext(ctx context.Context, env Env, in capture.Input) {
 	if !ok || len(list.Repositories) == 0 {
 		return
 	}
-	h := readHome(ctx, env, capture.StartDir(in.TranscriptPath, in.Cwd), in.SessionID)
+	h := readHome(ctx, env, capture.StartDir(in.TranscriptPath, in.Cwd))
 	if h.repository == nil || !h.repository.captured {
 		return
 	}
+	h.readTasks(env, in.SessionID)
 	var text strings.Builder
-	h.write(&text)
 	if h.repository.taskList {
-		text.WriteString("\n" + agenttask.Instruction)
+		text.WriteString(agenttask.Instruction + "\n")
 	}
+	h.write(&text)
 	out, _ := json.Marshal(map[string]any{"hookSpecificOutput": map[string]string{
 		"hookEventName": capture.SessionStart, "additionalContext": text.String()}})
 	fmt.Fprintln(env.Stdout, string(out))

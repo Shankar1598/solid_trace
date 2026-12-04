@@ -313,7 +313,7 @@ One step of the work of one **Agent session**, kept by its agent in a file of th
 _Avoid_: task (alone), todo, step (alone), ticket
 
 **Home view**:
-What bare `solidtrace` prints, and what the plugin's `SessionStart` hook gives the agent as context in a **Captured repository**: the sign-in, the repository of the folder and whether it is a Captured repository, the counts of the uploads, the **Agent tasks** of the **Agent session**, and the next steps. It reads only the files on the machine and git, and sends no request. It is not the **Overview** of Console.
+What bare `solidtrace` prints, and what the plugin's `SessionStart` hook gives the agent as context in a **Captured repository**: the sign-in, the repository of the folder and whether it is a Captured repository, the counts of the uploads (not in the hook's context), the open **Agent tasks** of the **Agent session** (at most 20, with a count of the others), and the next steps. It reads only the files on the machine and git, and sends no request. It is not the **Overview** of Console.
 _Avoid_: dashboard, status page
 
 **Review record**:

@@ -41,8 +41,9 @@ solidtrace capture --detach
     most one capture in 30 seconds for each Agent session. At
     SessionStart in a captured repository, it also prints the home view
     of solidtrace as the agent's context, from the files on this machine
-    (not in a Run). Where an Admin turned on the task list of the
-    repository, the instruction to keep the Agent tasks follows it.
+    (not in a Run), with no upload counts. Where an Admin turned on the
+    task list of the repository, the instruction to keep the Agent tasks
+    comes first.
 solidtrace capture status [--all]
     Show whether capture works on this machine: each setup step (the
     sign-in, the Claude Code plugin, the captured repositories list and

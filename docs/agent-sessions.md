@@ -111,14 +111,17 @@ uploads: "41 uploaded, 0 failed, 120 not captured"
 tasks[2]{id,state,title}:
   t2,in_progress,Write the home view
   t3,queued,Add help lines
-help[2]:
+tasks_closed: "1 done, 0 dropped"
+help[3]:
+  Run `solidtrace task list` to list all the Agent tasks
   Run `solidtrace task add <title>` to add an Agent task
   Run `solidtrace --help` for the commands, and `solidtrace <command> --help` for one
 ```
 
-- **The lines** are the sign-in (`no` with no sign-in), the git repository of the folder (captured or not, from the captured repositories list kept on this machine), the counts of `capture status`, the Agent tasks of the Agent session (in Claude Code's Bash tool), and the Dispatcher URL when a `--dispatcher` kept one.
+- **The lines** are the sign-in (`no` with no sign-in), the git repository of the folder (captured or not, from the captured repositories list kept on this machine), the counts of `capture status`, the open Agent tasks of the Agent session (in Claude Code's Bash tool), and the Dispatcher URL when a `--dispatcher` kept one.
+- **The Agent tasks**: the table lists only the open ones (`queued` and `in_progress`), at most 20. `tasks_not_listed` gives the number of the other open ones, and `tasks_closed` the number of the done and dropped ones. `solidtrace task list` lists all.
 - **The `help[]` lines** follow the state: how to sign in, where an Admin adds a repository that is not captured, how to add an Agent task, and `solidtrace runs list` when a Dispatcher URL is kept.
-- **In each Agent session**: at the start of an Agent session in a captured repository (also at a resume, a `/clear` and a compaction), the plugin's `SessionStart` hook gives the agent the home view of that repository as context. It gives nothing outside a captured repository, with no sign-in, or in a Run. Where the task list is on, the instruction of [Tell the agents to keep the list](#tell-the-agents-to-keep-the-list) follows the home view.
+- **In each Agent session**: at the start of an Agent session in a captured repository (also at a resume, a `/clear` and a compaction), the plugin's `SessionStart` hook gives the agent the home view of that repository as context, with no `uploads` line. It gives nothing outside a captured repository, with no sign-in, or in a Run. Where the task list is on, the instruction of [Tell the agents to keep the list](#tell-the-agents-to-keep-the-list) comes first, then the home view.
 - **Help**: `solidtrace --help` gives one line for each command. `solidtrace <command> --help` (or `-h`, or `solidtrace help <command>`) gives the help of that command. An unknown command exits 2.
 
 ### What uploads, and when
@@ -197,7 +200,7 @@ The agent of each Run is told to keep the list, in [the first message of its Age
 1. In Console, open **Settings → Agent sessions**. The section **Task lists** has one checkbox for each captured repository.
 2. Tick the repositories, and click **Save**. Each member of the Organization can read which ones are on. A save needs no confirm, because it uploads nothing new. To turn it off, clear the checkbox and save. When you remove a repository from the captured repositories, its task list goes off too.
 
-At the start of an Agent session in such a repository (also at a resume, a `/clear` and a compaction), the plugin's `SessionStart` hook gives the agent this instruction as context, after [the home view](#the-home-view):
+At the start of an Agent session in such a repository (also at a resume, a `/clear` and a compaction), the plugin's `SessionStart` hook gives the agent this instruction as context, before [the home view](#the-home-view):
 
 ```text
 Keep a task list, so that a person can see your work at each time:
