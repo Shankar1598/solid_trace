@@ -27,6 +27,10 @@ import (
 //     (the branch that the Run starts from)
 //   - run.started_by.kind, run.started_by.id, run.started_by.name: the
 //     actor who started the Run
+//   - run.kind (task, or environment for a dev environment; an event
+//     from before the dev environments has none, and is a task Run's),
+//     and for a dev environment run.machine_kind (the environment machine
+//     kind that the person selected) and run.vm (its VM)
 //
 // Each event also names who caused it: actor.kind, actor.id and
 // actor.name. That is the actor who started the Run, or for an
@@ -144,6 +148,11 @@ type RunSummary struct {
 	BaseBranch string    `json:"base_branch"`
 	Trigger    string    `json:"trigger"`
 	Title      string    `json:"title"`
+	// RunKind is the Run's kind, task or environment (Kind is the
+	// event's). MachineKind and VM are a dev environment's.
+	RunKind     string `json:"run_kind"`
+	MachineKind string `json:"machine_kind,omitempty"`
+	VM          string `json:"vm,omitempty"`
 	// Actor is who started the Run (run.started_by.*), not who caused
 	// the event.
 	Actor      RunActor `json:"actor"`
@@ -168,6 +177,7 @@ func RunSummaryOf(log models.Log) RunSummary {
 		ID: s["run.id"], Seq: int64(log.Attributes.Number["run.seq"]), Time: log.Time, Kind: s["event.kind"],
 		State: s["run.state"], Reason: s["run.reason"], Project: s["factory.project"], Repository: s["repository"],
 		Folder: s["folder"], BaseBranch: s["run.base_branch"], Trigger: s["run.trigger"], Title: s["run.title"],
+		RunKind: cmp.Or(s["run.kind"], "task"), MachineKind: s["run.machine_kind"], VM: s["run.vm"],
 		Actor: RunActor{Kind: s["run.started_by.kind"], ID: s["run.started_by.id"],
 			Name: s["run.started_by.name"]},
 		PR:         RunPR{URL: s["run.pr.url"], Outcome: s["run.pr.outcome"]},

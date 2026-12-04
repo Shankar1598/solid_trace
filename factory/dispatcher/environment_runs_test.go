@@ -67,6 +67,15 @@ func TestADevEnvironmentStartsInATakeOverOnItsEnvironmentKind(t *testing.T) {
 		t.Errorf("the Run is %+v", run)
 	}
 	first := run.ID
+	// Each run event has the kind, the machine kind and the VM, for the
+	// Runs page and the Run page.
+	for i, ev := range env.WaitForRunEvents(first, 3) {
+		if ev["run.kind"] != "environment" || ev["run.machine_kind"] != "dev-us-east1" ||
+			ev["run.vm"] != "env-"+strings.ToLower(first) {
+			t.Errorf("run event %d (%v): kind %v, machine kind %v, VM %v", i+1, ev["event.kind"], ev["run.kind"],
+				ev["run.machine_kind"], ev["run.vm"])
+		}
+	}
 
 	// With no branch, a dev environment starts from the Project's default
 	// branch.
