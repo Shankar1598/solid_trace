@@ -312,6 +312,10 @@ _Avoid_: status, progress, activity, task
 One step of the work of one **Agent session**, kept by its agent in a file of the Agent session with `solidtrace task`: queued, in progress, done or dropped. Subagents keep their steps in the same list. It is the agent's claim.
 _Avoid_: task (alone), todo, step (alone), ticket
 
+**Home view**:
+What bare `solidtrace` prints, and what the plugin's `SessionStart` hook gives the agent as context in a **Captured repository**: the sign-in, the repository of the folder and whether it is a Captured repository, the counts of the uploads (not in the hook's context), the open **Agent tasks** of the **Agent session** (at most 20, with a count of the others), and the next steps. It reads only the files on the machine and git, and sends no request. It is not the **Overview** of Console.
+_Avoid_: dashboard, status page
+
 **Review record**:
 The record of a PR's reviews that the `open-pr` and `update-pr` skills write to a file in the folder of the **Agent session** with `solidtrace review final`, at the end of the Agent session (in an older Agent session, at the end of its final reply): each review run, each finding with every decision on it and its outcome, the problems that a person, an agent or a test run found and the reviews missed, and the confirmations. Each `update-pr` writes the next round of the same PR. SolidTrace keeps it from the uploaded Agent session, and the newest round is the PR's record.
 _Avoid_: PR record, review report, findings record

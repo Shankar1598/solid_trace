@@ -240,17 +240,23 @@ func TestTheCLIListOfConnectionsShowsEachWebhookURLAndTheTimeOfItsLastWebhook(t 
 	deliver(t, env, path, "d-1", "T-1")
 	at := env.Clock.Now().UTC()
 	list = mustCLI(t, ana, "connections", "list")
+	checked := 0
 	for _, line := range strings.Split(list.Stdout, "\n") {
 		switch {
 		case strings.HasPrefix(line, "tickets"):
+			checked++
 			if !strings.Contains(line, at.Format("2006-01-02 15:04")) || !strings.Contains(line, url) {
 				t.Errorf("the line of tickets has no last webhook at %s and URL %s: %q", at, url, line)
 			}
 		case strings.HasPrefix(line, "forge"):
+			checked++
 			if !strings.Contains(line, factorytest.PublicWebhookURL+"/webhooks/bitbucket/") || !strings.Contains(line, "never") {
 				t.Errorf("a Bitbucket connection has no Bitbucket webhook URL and never: %q", line)
 			}
 		}
+	}
+	if checked != 2 {
+		t.Errorf("connections list has %d lines of tickets and forge, want 2:\n%s", checked, list.Stdout)
 	}
 	var connections dispatcherapi.Connections
 	ana.API("GET", "/api/v1/connections", nil).JSON(t, &connections)

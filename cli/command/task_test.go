@@ -55,6 +55,16 @@ func (w *taskWorld) refused(code int, want string, args ...string) {
 	}
 }
 
+// listed is what task list prints for these rows of the table.
+func listed(rows ...string) string {
+	if len(rows) == 0 {
+		return "no tasks\nhelp[1]:\n  Run `solidtrace task add <title>` to add an Agent task"
+	}
+	return fmt.Sprintf("tasks[%d]{id,state,title}:\n  %s\nhelp[2]:\n"+
+		"  Run `solidtrace task start <id>`, `task done <id>` or `task drop <id>` to change one\n"+
+		"  Run `solidtrace task add <title>` to add an Agent task", len(rows), strings.Join(rows, "\n  "))
+}
+
 func (w *taskWorld) file() string {
 	return filepath.Join(w.project, finalSession, "solidtrace", "tasks.json")
 }
@@ -62,7 +72,7 @@ func (w *taskWorld) file() string {
 func TestTaskCommandsKeepTheListInOneLineOfAFileOfTheAgentSession(t *testing.T) {
 	w := newTaskWorld(t)
 
-	w.must("no tasks", "list")
+	w.must(listed(), "list")
 	w.must("t1 in_progress Read the <code>", "add", " Read  the\n<code>", "--start")
 	w.must("t2 queued Write the tests", "add", "Write the tests")
 	w.must("t3 queued Ask a person", "add", "Ask a person")
@@ -71,7 +81,7 @@ func TestTaskCommandsKeepTheListInOneLineOfAFileOfTheAgentSession(t *testing.T) 
 	w.must("t1 done Read the <code>", "done", "t1")
 	w.must("t3 dropped Ask a person", "drop", "t3")
 
-	w.must("t1 done Read the <code>\nt2 in_progress Write the tests\nt3 dropped Ask a person", "list")
+	w.must(listed("t1,done,Read the <code>", "t2,in_progress,Write the tests", "t3,dropped,Ask a person"), "list")
 	want := `{"version":1,"next":4,"tasks":[` +
 		`{"id":"t1","title":"Read the \u003ccode\u003e","state":"done","added_at":"2026-12-02T08:00:00Z","started_at":"2026-12-02T08:00:00Z","ended_at":"2026-12-02T08:01:00Z"},` +
 		`{"id":"t2","title":"Write the tests","state":"in_progress","added_at":"2026-12-02T08:00:00Z","started_at":"2026-12-02T08:01:00Z"},` +
@@ -139,8 +149,9 @@ func TestATaskCommandRunTwoTimesGivesOneResult(t *testing.T) {
 			if got := readFile(t, w.file()); got != first {
 				t.Errorf("the second call changed the file from\n%s\nto\n%s", first, got)
 			}
-			if _, out, _ := w.run("list"); !strings.HasSuffix(out, c.want+"\n") {
-				t.Errorf("the list has\n%s\nwant %s at the end", out, c.want)
+			row := strings.Replace(c.want, " ", ",", 2)
+			if _, out, _ := w.run("list"); !strings.Contains(out, "  "+row+"\nhelp[") {
+				t.Errorf("the list has\n%s\nwant %s as the last row", out, row)
 			}
 		})
 	}
@@ -151,7 +162,7 @@ func TestAddOfATaskInProgressLeavesItInProgress(t *testing.T) {
 	w.must("t1 in_progress A", "add", "A", "--start")
 	w.must("t1 in_progress A", "add", "A")
 	w.must("t2 in_progress B", "add", "B", "--start")
-	w.must("t1 in_progress A\nt2 in_progress B", "list")
+	w.must(listed("t1,in_progress,A", "t2,in_progress,B"), "list")
 }
 
 func TestATaskChangeUploadsWithTheNextCaptureOfItsAgentSession(t *testing.T) {
@@ -201,7 +212,7 @@ func TestATaskTitleIsOneLineOfAtMost200Characters(t *testing.T) {
 	w.refused(1, "the title is empty", "add", " \n ")
 	w.refused(1, "control character", "add", "a\x1b[31mb")
 	w.refused(1, "not UTF-8", "add", "a\xff")
-	w.must("t1 queued "+long, "list")
+	w.must(listed("t1,queued,"+long), "list")
 }
 
 func TestATaskCommandRefusesAWrongCall(t *testing.T) {
