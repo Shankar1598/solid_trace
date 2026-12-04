@@ -75,8 +75,9 @@ const notificationTurnWait = 10 * time.Second
 // agentWait is the wait of a Run's agent for its agent work: its
 // background subagents that run (countAgentWork). While agent work runs,
 // and until notificationTurnWait after it ended with no turn since, a
-// result with no report does not end the Execution: Claude Code starts a
-// turn by itself with the notification of the agent work.
+// result does not end the Execution when the agent owes a report
+// (owesReport): Claude Code starts a turn by itself with the notification
+// of the agent work.
 type agentWait struct {
 	running int // the tasks of agent work that run
 	// turnBy is the end of the wait for the notification turn after the
@@ -98,7 +99,8 @@ func (w *agentWait) tasks(running int, now time.Time) {
 // turnStarted ends the wait for the notification turn: a turn started.
 func (w *agentWait) turnStarted() { w.turnBy = time.Time{} }
 
-// holds tells that a result with no report must not end the Execution now.
+// holds tells that a result must not end the Execution now when the agent
+// owes a report.
 func (w *agentWait) holds() bool { return w.running > 0 || !w.turnBy.IsZero() }
 
 // expired tells, at a tick, that the wait for the notification turn ended
@@ -339,6 +341,9 @@ type execution struct {
 	endReason string
 	endError  string
 	reported  bool
+	// reportDelivered is the count of delivered messages that the last
+	// report sent.
+	reportDelivered int
 	// backgroundTasks is the count of the agent's background tasks that
 	// run, from the last background_tasks_changed event. populatedAtKill
 	// tells if a process was in the cgroup when the end killed it.
@@ -756,7 +761,7 @@ func (e *execution) report(w http.ResponseWriter, r *http.Request) {
 	// Before the answer, so that the agent's next stop finds the report;
 	// not under mu, so that a lock on the file does not hold the end.
 	// The count goes with the report: a message delivered after it makes
-	// the Stop hook refuse (check 1).
+	// the Stop hook refuse (check 2).
 	e.setRunState(func(s *runState) {
 		s.Reports++
 		s.ReportDelivered, s.ReportDone = report.DeliveredMessages, report.Outcome == dispatcherapi.OutcomeDone
@@ -806,7 +811,16 @@ func (e *execution) sendReport(w http.ResponseWriter, r *http.Request, report *d
 		return answer{}, false
 	}
 	e.reported = true
+	e.reportDelivered = report.DeliveredMessages
 	return a, true
+}
+
+// owesReport tells that the agent owes a report: it has not reported, or
+// a message was delivered after its last report (R6).
+func (e *execution) owesReport() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return !e.reported || int(e.delivered.Load()) > e.reportDelivered
 }
 
 // pr pushes the Run's branch, then sends the agent's pr call to the
@@ -1037,7 +1051,7 @@ func (e *execution) follow(stdout *os.File, exited <-chan struct{}) dispatcherap
 	tick := time.NewTicker(e.cfg.limitEvery)
 	defer tick.Stop()
 	tryEnd := func() {
-		if pending == "" || comparing || (pending == dispatcherapi.EndNoReport && wait.holds()) {
+		if pending == "" || comparing || (wait.holds() && e.owesReport()) {
 			return
 		}
 		n, seen := e.undelivered()

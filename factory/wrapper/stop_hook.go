@@ -23,19 +23,19 @@ import (
 // wrapper and the hook share, and refuses the stop or allows it. Its
 // checks, in order:
 //
-//  1. A message arrived after the last report: refuse, one time for each
+//  1. The agent owes a report (no report, or a message delivered after
+//     the last report), and agent work runs (background subagents): allow
+//     the stop. It is a wait, not a refusal and not a "no report" stop.
+//     When the agent work ends, Claude Code starts a turn by itself with
+//     its notification. The wrapper waits notificationTurnWait for that
+//     turn, and ends the Execution when none starts (agentWait).
+//  2. A message arrived after the last report: refuse, one time for each
 //     new message (R6).
-//  2. No report, and agent work runs (background subagents): allow the
-//     stop. It is a wait, not a refusal and not a "no report" stop. When
-//     the agent work ends, Claude Code starts a turn by itself with its
-//     notification. The wrapper waits notificationTurnWait for that turn,
-//     and ends the Execution with the reason "no report" when none starts
-//     (agentWait).
 //  3. Background tasks still run, such as a command that the agent or a
 //     subagent started: refuse one time in a turn.
 //  4. No report: refuse. After maxNoReportRefusals such refusals the hook
 //     allows the stop, and the wrapper ends the Execution with the reason
-//     "no report" at the turn's result. A refusal of check 1 or 3 does not
+//     "no report" at the turn's result. A refusal of check 2 or 3 does not
 //     count as a "no report" refusal.
 //  5. The last report has the outcome done, and the Agent session's list
 //     of Agent tasks has a task in progress: refuse, one time for each
@@ -59,7 +59,7 @@ const StopHookCommand = "stop-hook"
 // report in an Execution.
 const maxNoReportRefusals = 2
 
-// messageAfterReport is the refusal of check 1 (R6).
+// messageAfterReport is the refusal of check 2 (R6).
 const messageAfterReport = "a message arrived after your report; act on it and report again"
 
 // stopHookTimeout is the Stop hook's limit in seconds, in the settings.
@@ -164,14 +164,15 @@ const maxTasksNamed = 3
 // stopDecision gives the reason to refuse the stop ("" allows it), and
 // records the refusal in s. inProgress gives the Agent tasks in progress.
 func stopDecision(s *runState, inProgress func() []agenttask.Task) string {
+	messageAfter := s.Reports > 0 && s.Delivered > s.ReportDelivered
+	if (s.Reports == 0 || messageAfter) && s.AgentWork > 0 {
+		return ""
+	}
 	// One refusal for each new message: an agent that does not report
 	// again does not loop on it.
-	if s.Reports > 0 && s.Delivered > s.ReportDelivered && s.MessageRefused != s.Delivered {
+	if messageAfter && s.MessageRefused != s.Delivered {
 		s.MessageRefused = s.Delivered
 		return messageAfterReport
-	}
-	if s.Reports == 0 && s.AgentWork > 0 {
-		return ""
 	}
 	if s.BackgroundTasks > 0 && s.BackgroundRefused != s.Turn+1 {
 		s.BackgroundRefused = s.Turn + 1

@@ -408,3 +408,41 @@ func TestTheRecordedBackgroundSubagentReportsInItsNotificationTurn(t *testing.T)
 		t.Errorf("end reason %q, want %q", e.EndReason, dispatcherapi.EndReported)
 	}
 }
+
+// A message comes after a done report, in the same Execution (R6). The
+// agent gives the message's work to a background subagent and ends its
+// turn: it owes a report, so the stop is a wait, as with no report. The
+// notification turn reports again, and that report sets the Run's summary.
+func TestAWaitForASubagentThatWorksOnAMessageAfterAReportHoldsTheEnd(t *testing.T) {
+	env, ana := newEnv(t)
+	statePath, awaitState := runState(t)
+	here, reached := marker(t)
+	written, goOn := gate(t)
+	subagentEnds, endSubagent := gate(t)
+	env.Runner.Agent(takeTask, initLine(t), statePath, reportStep("--outcome", "done", "--summary", "Fixed the cart"),
+		here, written, reply, result,
+		takeTask, initLine(t), background(subagent("a1")), agentWorkIs(1), reply, stopStep([]string{reply}), result,
+		subagentEnds, taskNotification("a1"), background(),
+		initLine(t), reportStep("--outcome", "done", "--summary", "Fixed the tax"), reply, stopStep(), notificationResult(),
+		waitForEnd)
+
+	id := start(t, env, ana, "Fix the cart")
+	reached()
+	message := send(t, env, ana, id, "Also fix the tax")
+	waitForMessageEvent(t, env, id, message, "message_written")
+	goOn()
+	awaitState("the result of the message's turn", func(s stateOf) bool { return s.Turn >= 2 })
+	if run := getRun(t, ana, id); run.State != dispatcherapi.StateRunning {
+		t.Fatalf("the Run is %s (%s) while the subagent works on the message; want it to wait", run.State, run.Reason)
+	}
+	endSubagent()
+	run := waitFor(t, env, ana, id, dispatcherapi.StateDone)
+
+	noRefusals(t, env)
+	if run.Summary != "Fixed the tax" {
+		t.Errorf("summary %q, want the report after the message", run.Summary)
+	}
+	if e := onlyExecution(t, run); e.EndReason != dispatcherapi.EndReported {
+		t.Errorf("end reason %q, want %q", e.EndReason, dispatcherapi.EndReported)
+	}
+}
