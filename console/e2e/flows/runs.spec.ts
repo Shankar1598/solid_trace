@@ -36,7 +36,9 @@ import { rails } from '../support/rails'
 // the PR, and reports. A dev environment that the member starts with
 // start_run (kind environment) shows on the Runs page with its kind, and
 // on its Run page with the attach command and the start steps, and no PR
-// part; the Stop button ends it.
+// part; the Stop button ends it. It works with the member's own Bitbucket
+// token, which the member sets on Settings → Account, and commits as the
+// member.
 
 const ENTRY = 'flows.example/flowteam/*'
 const INGEST_URL = process.env.E2E_INGEST_URL ?? 'http://localhost:4000'
@@ -410,7 +412,12 @@ test('a member starts a Run in a terminal with the CLI and over MCP; get_run and
 // and ready when its shell is ready. The Runs page shows its kind, and its
 // Run page the attach command, the VM, the machine kind and the start
 // steps, with no PR, report or Factory memory part. The Stop button ends it.
-test('a member starts a dev environment over MCP; the Runs page and its Run page show it, with the attach command and no PR part', async ({ browser, baseURL }, testInfo) => {
+// A dev environment works with the member's own Bitbucket token: with
+// none, 'solidtrace env start' is refused; the member sets it on Settings →
+// Account, which then shows only when it was set. The member's commit in
+// the shell has the member's name and email, and the stop's WIP save
+// reaches the fake Forge with the member's token, as the member.
+test('a member sets their Bitbucket token, starts a dev environment over MCP, commits as themselves, and its save pushes with their token', async ({ browser, baseURL }, testInfo) => {
   test.setTimeout(180_000)
   const origin = new URL(baseURL!).origin
   const memberPage = await signedInPage(browser, MEMBER)
@@ -434,12 +441,36 @@ test('a member starts a dev environment over MCP; the Runs page and its Run page
     return JSON.parse(text.split('\nConsole: ')[0])
   }
   let runId = ''
+  const repo = `example/${PROJECT}`
+  const memberName = rails(`print User.find_by!(email: ${JSON.stringify(MEMBER.email)}).name`)
+  const memberPushes = async () =>
+    (await control('GET', '/pushes')).pushes.filter((p: { repo: string; user: string }) => p.repo === repo && p.user === MEMBER.email).length
 
   try {
+    // With no Bitbucket token of their own, the member cannot start a dev environment.
+    const refused = solidtrace(member(), ['env', 'start', '--dispatcher', stack().dispatcher_url, '--project', PROJECT, '--region', 'local'])
+    expect(refused.code, refused.out + refused.err).not.toBe(0)
+    expect(refused.out + refused.err).toContain('set your Bitbucket token in Settings first')
+
+    // The member sets their own API token (an Atlassian account's token, on the fake Forge) on Settings → Account.
+    const forgeToken = `ATATT-flow-${RUN}`
+    await control('POST', '/person-tokens', { token: forgeToken, person: MEMBER.email })
+    await memberPage.goto(`/${ORG}/settings/user`)
+    const card = memberPage.locator('[data-section="forge-token"]')
+    await expect(card.locator('[data-fact="forge-token-state"]')).toContainText('Not set')
+    await card.getByLabel('Bitbucket API token').fill(forgeToken)
+    await card.locator('[data-action="set-forge-token"]').click()
+    await expect(card.locator('[data-fact="forge-token-state"]')).toContainText('Set on')
+    await expect(card.getByLabel('New Bitbucket API token')).toHaveValue('')
+    expect(await memberPage.content(), 'the page never holds the token').not.toContain(forgeToken)
+    await card.screenshot({ path: testInfo.outputPath('bitbucket-token-set.png') })
+    const pushesBefore = await memberPushes()
+
     // start_run with kind environment and a region: the one environment kind whose name ends with -local.
     const started = await tool('start_run', { project: PROJECT, kind: 'environment', machine_kind: 'local' })
     runId = started.id
-    expect([started.state, started.kind, started.machine_kind]).toEqual(['queued', 'environment', 'dev-local'])
+    expect([started.state, started.run_kind, started.machine_kind]).toEqual(['queued', 'environment', 'dev-local'])
+    expect(started.kind, 'start_run calls the Run\'s kind run_kind, as get_run does').toBeUndefined()
     expect(started.reason).toContain('queued to start in a terminal for')
 
     // get_run gives the attach command first, and ready when the shell is ready.
@@ -479,6 +510,13 @@ test('a member starts a dev environment over MCP; the Runs page and its Run page
     await expect(memberPage.locator('[data-section="cli commands"]')).toContainText('solidtrace env list')
     await memberPage.screenshot({ path: testInfo.outputPath('dev-environment-run-page.png'), fullPage: true })
 
+    // The member commits in the shell (the newest terminal): git has the member's name and email.
+    const terminals = (await control('GET', '/terminals')).terminals.length
+    await control('POST', `/terminals/${terminals}/type`, {
+      shell: true, want: `by-${memberName}-${MEMBER.email}`,
+      line: 'echo mine > flow.txt && git add flow.txt && git commit -q -m Mine && git log -1 --format=by-%an-%ae && echo more > more.txt',
+    })
+
     // The Stop button ends the dev environment, as it stops a task Run.
     memberPage.once('dialog', dialog => dialog.accept())
     await memberPage.locator('[data-action="stop-run"]').click()
@@ -490,6 +528,11 @@ test('a member starts a dev environment over MCP; the Runs page and its Run page
     await expect(memberPage.locator('[data-environment="attach"]')).toHaveCount(0)
     const ended = await tool('get_run', { run: runId })
     expect([ended.run.state, ended.attach, ended.ready]).toEqual(['stopped', null, false])
+
+    // The stop's WIP save reached the fake Forge with the member's token, and it and the member's commit are the member's.
+    expect(await memberPushes(), 'pushes with the member\'s token').toBeGreaterThan(pushesBefore)
+    const wip = await control('GET', `/commits?repo=${repo}&ref=refs/agent-wip/${runId}`)
+    expect(wip.authors).toEqual([`${memberName} <${MEMBER.email}>`, `${memberName} <${MEMBER.email}>`])
   } finally {
     if (runId) solidtrace(member(), ['stop', '--dispatcher', stack().dispatcher_url, runId])
     rails(`ApiToken.where(name: ${JSON.stringify(tokenName)}).delete_all`)

@@ -21,9 +21,14 @@
 //	GET  /executions                        the Executions that the Runner started
 //	GET  /executions/<id>/output            what the Execution's wrapper wrote (its log)
 //	GET  /terminals                         the take-over terminals that hc run started, oldest first
-//	POST /terminals/<n>/type {"line": "...", "want": "..."}
+//	POST /terminals/<n>/type {"line": "...", "want": "...", "shell": false}
 //	                                        types a line into the nth terminal (from 1), as the person,
-//	                                        when its harness started, and waits until its screen holds want
+//	                                        when its harness started (at once with shell, a dev
+//	                                        environment's shell), and waits until its screen holds want
+//	POST /person-tokens {"token": "...", "person": "..."}
+//	                                        a person's API token on the fake Forge
+//	GET  /pushes                            the git pushes on the fake Forge, with who pushed (the token's person)
+//	GET  /commits?repo=workspace/name&ref=  the commit of the ref, and the authors of it and its parent
 //	GET  /child-tokens                      each child token that Console made, with its scopes,
 //	                                        Agent sessions and Project limit
 //
@@ -46,6 +51,7 @@ import (
 	"os/signal"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"testing"
@@ -141,15 +147,19 @@ func controlAPI(env *factorytest.Env, children *childTokens) http.Handler {
 		writeJSON(w, map[string]any{"terminals": env.Runner.TakeOver.Terminals()})
 	})
 	mux.HandleFunc("POST /terminals/{n}/type", func(w http.ResponseWriter, r *http.Request) {
-		var body struct{ Line, Want string }
+		var body struct {
+			Line, Want string
+			Shell      bool
+		}
 		n, err := strconv.Atoi(r.PathValue("n"))
 		if err != nil || n < 1 || json.NewDecoder(r.Body).Decode(&body) != nil || body.Line == "" {
-			http.Error(w, `give a terminal number from 1, and {"line": "...", "want": "..."}`, http.StatusBadRequest)
+			http.Error(w, `give a terminal number from 1, and {"line": "...", "want": "...", "shell": false}`, http.StatusBadRequest)
 			return
 		}
 		hc := env.Runner.TakeOver
 		terminal, err := hc.WaitForTerminal(n, time.Minute)
-		if err == nil {
+		// A dev environment's terminal is a shell, with no harness to start.
+		if err == nil && !body.Shell {
 			_, err = hc.WaitForScreen(terminal, `"subtype":"init"`, time.Minute)
 		}
 		if err == nil {
@@ -164,6 +174,28 @@ func controlAPI(env *factorytest.Env, children *childTokens) http.Handler {
 			return
 		}
 		writeJSON(w, map[string]any{"screen": screen})
+	})
+	mux.HandleFunc("POST /person-tokens", func(w http.ResponseWriter, r *http.Request) {
+		var body struct{ Token, Person string }
+		if json.NewDecoder(r.Body).Decode(&body) != nil || body.Token == "" || body.Person == "" {
+			http.Error(w, `give {"token": "...", "person": "..."}`, http.StatusBadRequest)
+			return
+		}
+		env.Forge.AddPersonToken(body.Token, body.Person)
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("GET /pushes", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, map[string]any{"pushes": env.Forge.Pushes()})
+	})
+	mux.HandleFunc("GET /commits", func(w http.ResponseWriter, r *http.Request) {
+		repo, ref := r.URL.Query().Get("repo"), r.URL.Query().Get("ref")
+		commit, ok := env.Forge.Ref(repo, ref)
+		if !ok {
+			http.Error(w, "no ref "+ref+" in "+repo, http.StatusNotFound)
+			return
+		}
+		authors := strings.Split(strings.TrimSpace(env.Forge.Git(repo, "log", "-2", "--format=%an <%ae>", commit)), "\n")
+		writeJSON(w, map[string]any{"commit": commit, "authors": authors})
 	})
 	mux.HandleFunc("GET /child-tokens", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, map[string]any{"child_tokens": children.list()})
