@@ -169,7 +169,14 @@ The list is the agent's claim of its work. SolidTrace does not check it.
 
 ### Tell the agents to keep the list
 
-The agent of each Run is told to keep the list, in [the first message of its Agent session](#the-first-message-of-a-runs-agent-session). The agents of engineers are told only in the repositories where an Admin turned it on:
+The agents are told to keep the list only where an Admin turned it on. It is off by default.
+
+**The agents of a Project's Runs** are told in [the first message of the Agent session](#the-first-message-of-a-runs-agent-session):
+
+1. In Console, open the Project's page. In the **Factory** section, tick **Agent task list**, and click **Save** ([Set a Project's Factory settings](#set-a-projects-factory-settings)).
+2. Each Run keeps the value that the Project had when the Run started, so a change applies to the Runs that start after the save. To turn it off, clear the checkbox and save.
+
+**The agents of engineers** are told in the repositories where an Admin turned it on:
 
 1. In Console, open **Settings → Agent sessions**. The section **Task lists** has one checkbox for each captured repository.
 2. Tick the repositories, and click **Save**. Each member of the Organization can read which ones are on. A save needs no confirm, because it uploads nothing new. To turn it off, clear the checkbox and save. When you remove a repository from the captured repositories, its task list goes off too.
@@ -190,7 +197,7 @@ Keep a task list, so that a person can see your work at each time:
 - **The repository** is matched as capture matches it: an entry `host/workspace/*` turns it on for each repository of the workspace.
 - **An older plugin** works too, as the hook is the same `solidtrace capture --detach`. The CLI must be of this release or later.
 
-In a Run, the Stop hook also refuses a report of `done` while an Agent task is in progress, one time for each report. The agent then marks each finished task done (`solidtrace task done ID`) and drops each task that is not needed (`solidtrace task drop ID`), or does the rest of the work and reports again. A report of `needs-a-person` or `failed` is not refused.
+In a Run, the Stop hook also refuses a report of `done` while an Agent task is in progress, one time for each report. A Run with the task list off has no list, so the hook refuses nothing. The agent then marks each finished task done (`solidtrace task done ID`) and drops each task that is not needed (`solidtrace task drop ID`), or does the rest of the work and reports again. A report of `needs-a-person` or `failed` is not refused.
 
 ## Read the Agent sessions
 
@@ -583,7 +590,7 @@ An agent can run the same Queries over MCP, with `query_logs` on the Agent Proje
 
 ## Set a Project's Factory settings
 
-A Project's page has a **Factory** section when Settings → Instance has the Dispatcher's URL. It shows the Project's **Factory settings**, which the Dispatcher keeps: the repository (host/workspace/name, or a clone URL), the folder in the repository (empty is the root), and the default base branch (empty is the repository's default branch). Each member reads them; only an Admin of the Organization saves them. A save keeps the forge connection that `solidtrace projects set` gave. Console reads and saves them at the Dispatcher as you, with a factory token that lasts 5 minutes.
+A Project's page has a **Factory** section when Settings → Instance has the Dispatcher's URL. It shows the Project's **Factory settings**, which the Dispatcher keeps: the repository (host/workspace/name, or a clone URL), the folder in the repository (empty is the root), and the default base branch (empty is the repository's default branch), and **Agent task list**: tell the agents of the Project's Runs to keep a list of their Agent tasks ([Tell the agents to keep the list](#tell-the-agents-to-keep-the-list); off by default, and a change applies to the Runs that start after the save). Each member reads them; only an Admin of the Organization saves them. A save keeps the forge connection that `solidtrace projects set` gave, and `solidtrace projects set` keeps the task list. No MCP tool reads or sets a Project's Factory settings, so no MCP tool sets this switch. Console reads and saves them at the Dispatcher as you, with a factory token that lasts 5 minutes.
 
 The section also shows the Project's tracker routes and schedules:
 
@@ -757,7 +764,7 @@ Each Execution gets one subscription account of the pool: the free account with 
 
 ## The first message of a Run's Agent session
 
-The wrapper puts the factory's commands before the task in the first message of each Agent session that an Execution starts, for each Run and in both forms (headless and in a terminal): `solidtrace check` (the checks of the factory file, or `solidtrace check COMMAND`), `solidtrace pr --title TEXT --description TEXT` (push the Run's branch and open its PR) and `solidtrace report --outcome done|needs-a-person|failed --summary TEXT`. After the commands comes the instruction to keep the [Agent tasks](#tell-the-agents-to-keep-the-list). A resume of the Agent session does not give them again. An Issue or a Monitor Run also gets its standing task.
+The wrapper puts the factory's commands before the task in the first message of each Agent session that an Execution starts, for each Run and in both forms (headless and in a terminal): `solidtrace check` (the checks of the factory file, or `solidtrace check COMMAND`), `solidtrace pr --title TEXT --description TEXT` (push the Run's branch and open its PR) and `solidtrace report --outcome done|needs-a-person|failed --summary TEXT`. When the Project's **Agent task list** is on, the instruction to keep the [Agent tasks](#tell-the-agents-to-keep-the-list) comes after the commands. A resume of the Agent session does not give them again. An Issue or a Monitor Run also gets its standing task.
 
 ## Read the Runs
 

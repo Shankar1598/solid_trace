@@ -20,7 +20,8 @@ import { rails } from '../support/rails'
 //
 // The admin and the member sign the real `solidtrace` CLI in with the
 // device flow. The admin saves the forge connection and the Factory
-// settings; only an Admin edits the Factory section. The member starts a
+// settings, with the task list on; only an Admin edits the Factory
+// section. The member starts a
 // Run with the CLI, sees it on the Runs page and the Run page, and stops
 // it with the Stop button. The Execution's child token reads only its own
 // Agent session, its download for a resume is equal byte for byte to the
@@ -93,10 +94,15 @@ test('only an Admin edits the Factory section; a member sees it read-only', asyn
   await expect(repository).toHaveValue(`bitbucket.org/example/old-${RUN}`)
   await expect(repository).not.toHaveAttribute('readonly')
   await repository.fill(REPOSITORY)
+  // The task list is off by default. The Admin turns it on in the same save.
+  const taskList = section.locator('#factory-task_list')
+  await expect(taskList).not.toBeChecked()
+  await taskList.click()
   await section.getByRole('button', { name: 'Save' }).click()
   await expect(section.getByRole('button', { name: 'Save' })).toBeEnabled()
   await page.reload()
   await expect(page.locator('[data-section="factory"] #factory-repository')).toHaveValue(REPOSITORY)
+  await expect(page.locator('[data-section="factory"] #factory-task_list')).toBeChecked()
   // The save kept the connection that the section does not show.
   r = solidtrace(admin(), ['projects', 'get', PROJECT])
   expect(r.code, r.out + r.err).toBe(0)
@@ -108,6 +114,8 @@ test('only an Admin edits the Factory section; a member sees it read-only', asyn
   const memberSection = memberPage.locator('[data-section="factory"]')
   await expect(memberSection.locator('#factory-repository')).toHaveValue(REPOSITORY)
   await expect(memberSection.locator('#factory-repository')).toHaveAttribute('readonly')
+  await expect(memberSection.locator('#factory-task_list')).toBeChecked()
+  await expect(memberSection.locator('#factory-task_list')).toBeDisabled()
   await expect(memberSection.getByRole('button', { name: 'Save' })).toHaveCount(0)
   await memberPage.context().close()
 
@@ -178,6 +186,9 @@ test('a member starts a Run with the CLI, sees its events, and stops it; the Exe
   const stars = '*'.repeat(secret.length)
   const redacted = Object.fromEntries(Object.entries(uploaded).map(([path, bytes]) => [path, bytes.toString('utf8').replaceAll(secret, stars)]))
   expect(redacted[`${session}.jsonl`]).toContain(`key is ${stars}.`)
+  // The Run started after the Admin turned the task list on: its first
+  // message tells the agent to keep a list of its Agent tasks.
+  expect(redacted[`${session}.jsonl`]).toContain('Keep a task list')
   const downloads = join(work, 'download')
   await expect(async () => {
     const resp = await agent(`${session}/download`)

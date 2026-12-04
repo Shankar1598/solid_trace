@@ -369,7 +369,7 @@ A pattern of a credential that the server removes from each **Agent session** be
 _Avoid_: scrub rule, secret filter
 
 **Factory settings**:
-A **Project**'s settings for the **Factory**: its repository and folder, the branch its Runs start from when none is given, and which tracker tickets go to it.
+A **Project**'s settings for the **Factory**: its repository and folder, the branch its Runs start from when none is given, which tracker tickets go to it, and the task list switch, which tells the agents of its Runs to keep a list of their **Agent tasks** (off by default). A **Run** keeps the values of its start.
 _Avoid_: factory config, factory.yaml
 
 **Factory file**:

@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 
 # A Project's Factory settings, which the Dispatcher keeps: the repository,
-# the folder, the default base branch and the tracker routes, with the
-# Project's schedules. Console reads and writes them through the
+# the folder, the default base branch, the task list and the tracker
+# routes, with the Project's schedules. Console reads and writes them through the
 # Dispatcher's API as the signed-in user, so the Dispatcher lets each
 # member read them and only an Admin save them.
 #
@@ -28,8 +28,8 @@ class FactorySettings
     @dispatcher = Dispatcher.new(user: user, organization: project.organization)
   end
 
-  # The section's prop: { settings: { repository, folder, base_branch } or
-  # nil when the Project has none, routes: [{ connection, match }],
+  # The section's prop: { settings: { repository, folder, base_branch,
+  # task_list } or nil when the Project has none, routes: [{ connection, match }],
   # schedules: [{ SCHEDULE_FIELDS, last_run: { id, state, fired_at, path }
   # or nil, pause_path, continue_path }] }, and for an Admin also tracker_connections: the names of the
   # Organization's tracker connections, for a new route. Or { error: } when
@@ -37,18 +37,21 @@ class FactorySettings
   # is not active.
   def section(admin: false)
     found = current
-    section = { settings: found&.slice(*FIELDS), routes: routes_of(found), schedules: schedules }
+    settings = found&.slice(*FIELDS)&.merge("task_list" => found["task_list"] == true)
+    section = { settings: settings, routes: routes_of(found), schedules: schedules }
     section[:tracker_connections] = tracker_connections if admin
     section
   rescue Dispatcher::Unavailable, Dispatcher::Refused => e
     { error: FactorySettings.message(e) }
   end
 
-  # Saves values (FIELDS, each trimmed). The routes stay. Raises
-  # Dispatcher::Refused or Dispatcher::Unavailable.
+  # Saves values (FIELDS, each trimmed, and task_list when values has it:
+  # with no task_list, the Dispatcher keeps its value). The routes stay.
+  # Raises Dispatcher::Refused or Dispatcher::Unavailable.
   def save(values)
     body = FIELDS.index_with { |name| values[name].to_s.strip }
     body["connection"] = current&.fetch("connection", "").to_s
+    body["task_list"] = ActiveModel::Type::Boolean.new.cast(values["task_list"]) == true if values.key?("task_list")
     put(body)
   end
 
@@ -87,7 +90,8 @@ class FactorySettings
 
   # Saves the Project's settings as they are, with the routes that the
   # block gives from the current routes. The Dispatcher replaces each value
-  # of the settings, so the save sends back each value that it read.
+  # of the settings, so the save sends back each value that it read. It
+  # sends no task_list, so the Dispatcher keeps it.
   def change_routes
     found = current
     raise NoSettings unless found

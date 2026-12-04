@@ -28,6 +28,8 @@ export interface FactorySettingsValues {
   repository: string
   folder: string
   base_branch: string
+  /** The Project's Runs tell their agents to keep a list of their Agent tasks. */
+  task_list: boolean
 }
 
 /**
