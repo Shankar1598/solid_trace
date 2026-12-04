@@ -102,12 +102,26 @@ func start(ctx context.Context, args []string, env Env) int {
 }
 
 // waitUntilStarted reads the queued Run every takeOverPoll until it is not
-// queued, and gives it. It prints each new reason of the queued Run. A
-// read with no answer does not end the wait, up to noAnswerReads of them
-// one after the other.
+// queued, and gives it. It prints each new reason of the queued Run.
 func waitUntilStarted(ctx context.Context, env Env, client *dispatcherapi.Client,
 	run dispatcherapi.Run) (dispatcherapi.Run, error) {
-	for reason := run.Reason; run.State == dispatcherapi.StateQueued; {
+	reason := run.Reason
+	return pollRun(ctx, env, client, run, func(run dispatcherapi.Run) bool {
+		if run.State == dispatcherapi.StateQueued && run.Reason != reason {
+			reason = run.Reason
+			fmt.Fprintf(env.Stdout, "The Run is queued (%s).\n", reason)
+		}
+		return run.State != dispatcherapi.StateQueued
+	})
+}
+
+// pollRun reads the Run every takeOverPoll until done is true for it, and
+// gives it. done gets the Run first, then each Run that a read gives. A
+// read with no answer does not end the wait, up to noAnswerReads of them
+// one after the other.
+func pollRun(ctx context.Context, env Env, client *dispatcherapi.Client, run dispatcherapi.Run,
+	done func(dispatcherapi.Run) bool) (dispatcherapi.Run, error) {
+	for !done(run) {
 		if err := env.Sleep(ctx, takeOverPoll); err != nil {
 			return run, err
 		}
@@ -118,10 +132,6 @@ func waitUntilStarted(ctx context.Context, env Env, client *dispatcherapi.Client
 			return run, err
 		}
 		run = read
-		if run.State == dispatcherapi.StateQueued && run.Reason != reason {
-			reason = run.Reason
-			fmt.Fprintf(env.Stdout, "The Run is queued (%s).\n", reason)
-		}
 	}
 	return run, nil
 }

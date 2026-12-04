@@ -95,21 +95,10 @@ func envStart(ctx context.Context, args []string, env Env) int {
 // shell is ready or it ended, and gives it.
 func waitUntilReady(ctx context.Context, env Env, client *dispatcherapi.Client,
 	run dispatcherapi.Run) (dispatcherapi.Run, error) {
-	for {
-		if _, ready := readyExecution(run); ready || run.State != dispatcherapi.StateTakenOver {
-			return run, nil
-		}
-		if err := env.Sleep(ctx, takeOverPoll); err != nil {
-			return run, err
-		}
-		read, err := readThroughNoAnswer(ctx, env, takeOverPoll, func() (dispatcherapi.Run, error) {
-			return client.Get(ctx, run.ID)
-		})
-		if err != nil {
-			return run, err
-		}
-		run = read
-	}
+	return pollRun(ctx, env, client, run, func(run dispatcherapi.Run) bool {
+		_, ready := readyExecution(run)
+		return ready || run.State != dispatcherapi.StateTakenOver
+	})
 }
 
 // readyExecution is the dev environment's last Execution, and true when
