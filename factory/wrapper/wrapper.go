@@ -73,11 +73,10 @@ const outputWait = 2 * time.Second
 const notificationTurnWait = 10 * time.Second
 
 // agentWait is the wait of a Run's agent for its agent work: its
-// background subagents and the background tasks that they started
-// (countAgentWork). While agent work runs, and until notificationTurnWait
-// after it ended with no turn since, a result with no report does not end
-// the Execution: Claude Code starts a turn by itself with the
-// notification of the agent work.
+// background subagents that run (countAgentWork). While agent work runs,
+// and until notificationTurnWait after it ended with no turn since, a
+// result with no report does not end the Execution: Claude Code starts a
+// turn by itself with the notification of the agent work.
 type agentWait struct {
 	running int // the tasks of agent work that run
 	// turnBy is the end of the wait for the notification turn after the
@@ -1373,16 +1372,14 @@ func (e *execution) endedEarly() (dispatcherapi.ExecutionEnd, bool) {
 }
 
 // countAgentWork is the count of the background tasks of a
-// background_tasks_changed event that are agent work: each subagent
-// (task_type local_agent), and each task that has a parent_task_id, of
-// any task_type: a subagent started it. A background task of the agent
-// itself, such as a dev server, has no parent and is not agent work.
+// background_tasks_changed event that are agent work: the subagents that
+// run (task_type local_agent). A command is not agent work, also when a
+// subagent started it (parent_task_id): it can run after its subagent
+// ended, as a dev server does, and no turn waits for it.
 func countAgentWork(tasks []any) int {
 	n := 0
 	for _, t := range tasks {
-		task, _ := t.(map[string]any)
-		_, hasParent := task["parent_task_id"]
-		if task["task_type"] == "local_agent" || hasParent {
+		if task, _ := t.(map[string]any); task["task_type"] == "local_agent" {
 			n++
 		}
 	}

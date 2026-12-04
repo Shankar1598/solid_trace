@@ -132,6 +132,12 @@ func agentWorkIs(n int) string {
 	return shell(fmt.Sprintf(`until grep -Eq '"agent_work":%d[,}]' "$SOLIDTRACE_RUN_STATE"; do sleep 0.01; done`, n))
 }
 
+// backgroundTasksAre is a step that waits until the wrapper wrote the
+// count of background tasks n to the run state.
+func backgroundTasksAre(n int) string {
+	return shell(fmt.Sprintf(`until grep -Eq '"background_tasks":%d,' "$SOLIDTRACE_RUN_STATE"; do sleep 0.01; done`, n))
+}
+
 // stateOf is what a test reads of the run state file.
 type stateOf struct {
 	Turn            int `json:"turn"`
@@ -232,8 +238,8 @@ func TestASubagentThatResumesAtOnceDoesNotEndTheExecution(t *testing.T) {
 	resumes, resume := gate(t)
 	subagentEnds, endSubagent := gate(t)
 	env.Runner.Agent(takeTask, initLine(t), statePath, background(subagent("a1"), backgroundCommand("b1", "a1")),
-		agentWorkIs(2), reply, stopStep(), result,
-		resumes, taskNotification("b1"), background(), background(subagent("a1"), backgroundCommand("b2", "")),
+		agentWorkIs(1), reply, stopStep(), result,
+		resumes, taskNotification("b1"), background(), background(subagent("a1")),
 		subagentEnds, taskNotification("a1"), background(),
 		initLine(t), reportStep("--outcome", "done", "--summary", "Fixed"), reply, stopStep(), notificationResult(),
 		waitForEnd)
@@ -241,11 +247,10 @@ func TestASubagentThatResumesAtOnceDoesNotEndTheExecution(t *testing.T) {
 	id := start(t, env, ana, "Fix the cart")
 	awaitState("the first result", turnEnded)
 	resume()
-	// Only the resumed state has one task of agent work: the subagent, and
-	// not the command b2 of the agent. The wait for the notification turn
-	// that the empty list started ends, and the subagent still holds the
-	// end.
-	awaitState("the resumed subagent", func(s stateOf) bool { return s.AgentWork == 1 })
+	// Only the resumed state has the subagent as its one background task.
+	// The wait for the notification turn that the empty list started ends,
+	// and the subagent still holds the end.
+	awaitState("the resumed subagent", func(s stateOf) bool { return s.BackgroundTasks == 1 && s.AgentWork == 1 })
 	env.Clock.Advance(time.Minute)
 	endSubagent()
 	run := waitFor(t, env, ana, id, dispatcherapi.StateDone)
@@ -256,29 +261,31 @@ func TestASubagentThatResumesAtOnceDoesNotEndTheExecution(t *testing.T) {
 	}
 }
 
-// A background command that a subagent started is agent work too: a
-// notification turn that ends with no report while it runs is a wait.
-func TestANotificationTurnWithNoReportWaitsForTheCommandOfASubagent(t *testing.T) {
+// A command that a subagent started can run after the subagent ended, as
+// a dev server does. It is a background task, as a command of the agent
+// is, and not agent work: the notification turn with no report gets the
+// refusals, and the Execution ends at once after them. It does not wait
+// for the command until the idle limit.
+func TestACommandThatASubagentLeftRunningIsABackgroundTaskAndNoWait(t *testing.T) {
 	env, ana := newEnv(t)
 	statePath, awaitState := runState(t)
 	subagentEnds, endSubagent := gate(t)
-	commandEnds, endCommand := gate(t)
 	env.Runner.Agent(takeTask, initLine(t), statePath, background(subagent("a1"), backgroundCommand("b1", "a1")),
-		agentWorkIs(2), reply, stopStep(), result,
+		backgroundTasksAre(2), reply, stopStep(), result,
 		subagentEnds, taskNotification("a1"), background(backgroundCommand("b1", "a1")),
-		initLine(t), agentWorkIs(1), reply, stopStep(), notificationResult(),
-		commandEnds, taskNotification("b1"), background(),
-		initLine(t), reportStep("--outcome", "done", "--summary", "Fixed"), reply, stopStep(), notificationResult(),
-		waitForEnd)
+		initLine(t), backgroundTasksAre(1), reply, stopStep([]string{reply}), notificationResult(), waitForEnd)
 
 	id := start(t, env, ana, "Fix the cart")
 	awaitState("the first result", turnEnded)
 	endSubagent()
-	awaitState("the second result", func(s stateOf) bool { return s.Turn >= 2 })
-	endCommand()
-	waitFor(t, env, ana, id, dispatcherapi.StateDone)
+	run := waitFor(t, env, ana, id, dispatcherapi.StateFailed)
 
-	noRefusals(t, env)
+	if got := kindsOf(t, feedback(t, env)); strings.Join(got, ", ") != "background tasks, no report, no report" {
+		t.Errorf("refusals %q, want the background refusal, then the two \"no report\" refusals", got)
+	}
+	if e := onlyExecution(t, run); e.EndReason != dispatcherapi.EndNoReport {
+		t.Errorf("end reason %q, want %q", e.EndReason, dispatcherapi.EndNoReport)
+	}
 }
 
 // The waits are not refusals: after them, a notification turn with no
@@ -360,36 +367,44 @@ func TestASubagentThatEndsDuringATurnHoldsTheResultOfThatTurn(t *testing.T) {
 	}
 }
 
-// The recorded stream as Claude Code gave it: two results while the
-// subagent or its command runs, then a notification turn after all agent
-// work ended. Here that last turn reports, so the Execution ends with the
-// reason reported only when it waited through the two results before.
-func TestTheRecordedBackgroundSubagentWaitsForTheLastNotificationTurn(t *testing.T) {
+// The recorded stream as Claude Code gave it, to the end of the
+// notification turn of the subagent: a result while the subagent runs,
+// then the subagent's own task leaves the list at its notification, and
+// the command that it started still runs. Here the notification turn
+// reports, so the Execution ends with the reason reported only when it
+// waited through the result before.
+func TestTheRecordedBackgroundSubagentReportsInItsNotificationTurn(t *testing.T) {
 	env, ana := newEnv(t)
 	stream, err := fakeharness.Stream("background-subagent")
 	if err != nil {
 		t.Fatal(err)
 	}
 	lines := strings.Split(strings.TrimSpace(string(stream)), "\n")
-	lastInit := -1
+	var inits []int
+	turnEnd := -1
 	for i, line := range lines {
 		var ev map[string]any
-		if json.Unmarshal([]byte(line), &ev) == nil && ev["type"] == "system" && ev["subtype"] == "init" {
-			lastInit = i
+		if json.Unmarshal([]byte(line), &ev) != nil {
+			continue
+		}
+		if ev["type"] == "system" && ev["subtype"] == "init" {
+			inits = append(inits, i)
+		}
+		if len(inits) == 2 && ev["type"] == "result" && turnEnd < 0 {
+			turnEnd = i
 		}
 	}
-	if lastInit < 0 {
-		t.Fatal("the recorded stream has no init event")
+	if turnEnd < 0 {
+		t.Fatal("the recorded stream has no notification turn")
 	}
-	report := reportStep("--outcome", "done", "--summary", "Fixed")
-	env.Runner.Agent(append(append(append([]string{}, lines[:lastInit+1]...), report), lines[lastInit+1:]...)...)
+	script := append(append([]string{}, lines[:inits[1]+1]...), reportStep("--outcome", "done", "--summary", "Fixed"))
+	script = append(append(script, lines[inits[1]+1:turnEnd+1]...), waitForEnd)
+	env.Runner.Agent(script...)
 
 	id := start(t, env, ana, "Fix the cart")
 	run := waitFor(t, env, ana, id, dispatcherapi.StateDone)
 
-	e := onlyExecution(t, run)
-	if e.EndReason != dispatcherapi.EndReported || e.BackgroundTasksKilled != 0 {
-		t.Errorf("end reason %q with %d background tasks killed, want %q with none", e.EndReason,
-			e.BackgroundTasksKilled, dispatcherapi.EndReported)
+	if e := onlyExecution(t, run); e.EndReason != dispatcherapi.EndReported {
+		t.Errorf("end reason %q, want %q", e.EndReason, dispatcherapi.EndReported)
 	}
 }

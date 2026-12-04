@@ -972,10 +972,11 @@ func TestContractBackgroundTask(t *testing.T) {
 
 // A background subagent that starts a background command of its own, and
 // ends after the turn of the agent ended. The wrapper reads the subagent
-// and its command from background_tasks_changed (task_type local_agent, and
-// a parent_task_id), and waits for the turn that Claude Code starts by
-// itself when the subagent ends: init, then a result whose origin is the
-// notification.
+// (task_type local_agent) and its command (a parent_task_id) from
+// background_tasks_changed. It waits for the subagent, and for the turn
+// that Claude Code starts by itself when the subagent ends: init, then a
+// result whose origin is the notification. The command is a background
+// task: the wrapper does not wait for it.
 func TestContractBackgroundSubagent(t *testing.T) {
 	p := contract(t)
 	c := p.run(opts{session: newUUID()})

@@ -772,8 +772,8 @@ The wrapper's Stop hook checks each stop of a headless Run's agent:
 
 - **No report:** the hook refuses the stop two times and tells the agent to report. After that, a stop with no report fails the Run with the reason "no report".
 - **Background tasks run:** the hook refuses one stop in each turn. The agent then waits for the tasks, or stops them. The end of the Execution kills the tasks that still run.
-- **Subagents run in the background, and no report:** the stop is a wait. The hook allows it, and it is not a refusal. This applies while the agent's subagents, or the background commands that they started, run. When a subagent ends, Claude Code starts a turn with its result, and the Execution continues. When the subagents and their commands have all ended and no turn starts in 10 seconds, the Run fails with the reason "no report". The Execution's time limits apply also while the agent waits.
-- **A command that a subagent started** runs after the subagent ends, until it ends by itself. So a dev server that a subagent started holds the Execution until the idle limit.
+- **Subagents run in the background, and no report:** the stop is a wait. The hook allows it, and it is not a refusal. This applies while the agent's subagents run. When a subagent ends, Claude Code starts a turn with its result, and the Execution continues. When the subagents have all ended and no turn starts in 10 seconds, the Run fails with the reason "no report". The Execution's time limits apply also while the agent waits.
+- **A command that a subagent started** can run after the subagent ends, such as a dev server. It is a background task, as a command that the agent starts is: the hook refuses one stop for it, and the Run does not wait for it.
 
 ## Read the Runs
 

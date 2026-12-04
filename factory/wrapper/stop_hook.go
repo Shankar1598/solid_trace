@@ -25,13 +25,14 @@ import (
 //
 //  1. A message arrived after the last report: refuse, one time for each
 //     new message (R6).
-//  2. No report, and agent work runs (background subagents, and the
-//     background tasks that they started): allow the stop. It is a wait,
-//     not a refusal and not a "no report" stop. When the agent work ends,
-//     Claude Code starts a turn by itself with its notification. The
-//     wrapper waits notificationTurnWait for that turn, and ends the
-//     Execution with the reason "no report" when none starts (agentWait).
-//  3. Background tasks still run: refuse one time in a turn.
+//  2. No report, and agent work runs (background subagents): allow the
+//     stop. It is a wait, not a refusal and not a "no report" stop. When
+//     the agent work ends, Claude Code starts a turn by itself with its
+//     notification. The wrapper waits notificationTurnWait for that turn,
+//     and ends the Execution with the reason "no report" when none starts
+//     (agentWait).
+//  3. Background tasks still run, such as a command that the agent or a
+//     subagent started: refuse one time in a turn.
 //  4. No report: refuse. After maxNoReportRefusals such refusals the hook
 //     allows the stop, and the wrapper ends the Execution with the reason
 //     "no report" at the turn's result. A refusal of check 1 or 3 does not
