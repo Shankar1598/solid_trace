@@ -295,6 +295,29 @@ class McpRunToolsTest < ActiveSupport::TestCase
     assert_equal [ nil, false ], ended.values_at("attach", "ready"), "an ended dev environment has no attach command"
   end
 
+  test "get_run gives no attach command for a Closed dev environment, also when its last state is taken_over" do
+    stub_run("r1", summary("r1", state: "taken_over", closed: true, run_kind: "environment"),
+      [ event(1, "2026-11-15T10:00:00Z", "queued"),
+        event(2, "2026-11-15T10:01:30Z", "execution_started", "execution.id" => "x1", "execution.vm" => "env-r1",
+              "execution.form" => "interactive", "execution.attach" => "ssh env-r1 -t hc connect"),
+        event(3, "2026-11-15T10:01:44Z", "start_step", "execution.id" => "x1", "step.name" => "shell ready") ])
+
+    got = call_tool(:get_run, user: @user, run: "r1").json
+
+    assert_equal [ nil, false ], got.values_at("attach", "ready")
+  end
+
+  test "get_run gives a dev environment ready only when the shell of its live Execution is ready" do
+    stub_run("r1", summary("r1", state: "taken_over", active: true, run_kind: "environment"),
+      [ event(1, "2026-11-15T10:00:00Z", "start_step", "execution.id" => "x0", "step.name" => "shell ready"),
+        event(2, "2026-11-15T10:01:30Z", "execution_started", "execution.id" => "x1", "execution.vm" => "env-r1",
+              "execution.form" => "interactive", "execution.attach" => "ssh env-r1 -t hc connect") ])
+
+    got = call_tool(:get_run, user: @user, run: "r1").json
+
+    assert_equal [ "ssh env-r1 -t hc connect", false ], got.values_at("attach", "ready"), "the shell of another Execution was ready"
+  end
+
   test "get_run gives a task Run its kind, and no attach command or start steps" do
     stub_run("r1", summary("r1", state: "running"), [ event(1, "2026-11-15T10:00:00Z", "execution_started", "execution.id" => "x1") ])
 
