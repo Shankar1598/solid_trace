@@ -12,19 +12,19 @@ class UserForgeTokensController < ApplicationController
 
   def update
     token = params[:token].to_s.strip
-    return refused("Paste your Bitbucket API token.") if token.empty?
+    return redirect_with_error("Paste your Bitbucket API token.") if token.empty?
 
     forge_token.set(token)
     redirect_to settings_page, notice: "Bitbucket token set"
   rescue Dispatcher::Refused, Dispatcher::Unavailable => e
-    refused(FactorySettings.message(e))
+    redirect_with_error(FactorySettings.message(e))
   end
 
   def destroy
     forge_token.clear
     redirect_to settings_page, notice: "Bitbucket token cleared"
   rescue Dispatcher::Refused, Dispatcher::Unavailable => e
-    redirect_to settings_page, alert: FactorySettings.message(e)
+    redirect_with_error(FactorySettings.message(e))
   end
 
   private
@@ -33,7 +33,8 @@ class UserForgeTokensController < ApplicationController
     PersonForgeToken.new(user: current_user, organization: @current_org)
   end
 
-  def refused(why)
+  # The card shows why, from the page's errors, for a set and a clear.
+  def redirect_with_error(why)
     redirect_to settings_page, inertia: { errors: { forge_token: why } }
   end
 

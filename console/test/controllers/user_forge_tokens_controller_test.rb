@@ -100,6 +100,33 @@ class UserForgeTokensControllerTest < ActionDispatch::IntegrationTest
     assert_equal({ "forge_token" => "A Bitbucket token is printable ASCII with no space" }, inertia_errors)
   end
 
+  test "a set when the Dispatcher does not answer shows why on the form, not a 500" do
+    stub_request(:get, TOKEN_URL).to_return(answer)
+    stub_request(:put, TOKEN_URL).to_timeout
+
+    put "/acme/settings/user/forge_token", params: { token: SECRET }, as: :json, headers: inertia
+
+    assert_redirected_to "/acme/settings/user"
+    assert_match "did not answer in time", inertia_errors["forge_token"]
+  end
+
+  test "a clear that the Dispatcher refuses, or that it does not answer, shows why on the form, not a 500" do
+    stub_request(:get, TOKEN_URL).to_return(answer(body: { set_at: "2026-12-04T10:00:00Z" }))
+    stub_request(:delete, TOKEN_URL).to_return(answer(status: 409, body: { error: "the token is in use" }))
+
+    delete "/acme/settings/user/forge_token", as: :json, headers: inertia
+
+    assert_redirected_to "/acme/settings/user"
+    assert_nil flash[:notice]
+    assert_equal({ "forge_token" => "The token is in use" }, inertia_errors)
+
+    stub_request(:delete, TOKEN_URL).to_timeout
+    delete "/acme/settings/user/forge_token", as: :json, headers: inertia
+
+    assert_redirected_to "/acme/settings/user"
+    assert_match "did not answer in time", inertia_errors["forge_token"]
+  end
+
   test "someone outside the Organization gets 404 with no call" do
     sign_in_as(create(:user))
 

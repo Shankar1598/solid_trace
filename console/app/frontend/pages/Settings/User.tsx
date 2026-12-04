@@ -129,7 +129,11 @@ export default function SettingsUser({ user, authenticator_app, recovery_codes_l
 // save and commit with (UserForgeTokensController). The field is
 // write-only: the card shows only when the token was set.
 function ForgeTokenCard({ state }: { state: ForgeTokenState }) {
-  const { data, setData, put, processing, errors, reset } = useForm({ token: '' })
+  const { data, setData, put, processing, reset } = useForm({ token: '' })
+  // Why a set or a clear failed (the page's errors, for the two), else
+  // why the Dispatcher did not say whether the token is set.
+  const { errors } = usePage<{ errors: Record<string, string | undefined> }>().props
+  const error = errors.forge_token ?? state.error
   const submit: React.FormEventHandler = (e) => {
     e.preventDefault()
     put(state.path, { preserveScroll: true, onSuccess: () => reset('token') })
@@ -139,7 +143,6 @@ function ForgeTokenCard({ state }: { state: ForgeTokenState }) {
       router.delete(state.path, { preserveScroll: true })
     }
   }
-  const error = (errors as Record<string, string | undefined>).forge_token
 
   return (
     <Card data-section="forge-token">
@@ -153,13 +156,13 @@ function ForgeTokenCard({ state }: { state: ForgeTokenState }) {
             Make the token at id.atlassian.com (Security → API tokens → Create API token with scopes), for the app
             Bitbucket, with the scopes read:repository:bitbucket and write:repository:bitbucket.
           </p>
-          <p className="text-sm" data-fact="forge-token-state">
-            {state.error
-              ? state.error
-              : state.set_at
+          {!state.error && (
+            <p className="text-sm" data-fact="forge-token-state">
+              {state.set_at
                 ? <>Set on <time dateTime={state.set_at}>{new Date(state.set_at).toLocaleDateString(undefined, { dateStyle: 'medium' })}</time>.</>
                 : 'Not set: you cannot start a dev environment.'}
-          </p>
+            </p>
+          )}
           <div className="space-y-2 max-w-sm">
             <Label htmlFor="forge_token">{state.set_at ? 'New Bitbucket API token' : 'Bitbucket API token'}</Label>
             <Input
@@ -169,7 +172,7 @@ function ForgeTokenCard({ state }: { state: ForgeTokenState }) {
               value={data.token}
               onChange={(e) => setData('token', e.target.value)}
             />
-            {error && <p className="text-sm font-medium text-destructive">{error}</p>}
+            {error && <p className="text-sm font-medium text-destructive" data-fact="forge-token-error">{error}</p>}
           </div>
         </CardContent>
         <CardFooter className="justify-end gap-2">
