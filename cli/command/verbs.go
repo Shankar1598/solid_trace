@@ -239,7 +239,9 @@ solidtrace runs get [--dispatcher URL] RUN_ID
 			synopsis: "projects list|get|set  List, show or save the Factory settings of Projects",
 			run:      projects,
 			help: `solidtrace projects list [--dispatcher URL]
-    List the Factory settings of your Organization's Projects.
+    List the Factory settings of your Organization's Projects. The
+    folder / is the root. An empty base_branch is the repository's
+    default branch, and an empty connection is no connection.
 solidtrace projects get [--dispatcher URL] PROJECT
     Show a Project's Factory settings.
 solidtrace projects set PROJECT --repository REPOSITORY [--folder FOLDER]
@@ -286,7 +288,9 @@ solidtrace connections webhook-secret NAME [--dispatcher URL] < SECRET
 			help: `solidtrace senders list [--dispatcher URL]
     List your Organization's senders of the generic webhook (never
     their secrets), with each webhook URL and the time of the last
-    delivery.
+    delivery. An empty projects cell is each Project, and an empty
+    webhook_url is no public webhook URL in the Dispatcher's
+    configuration.
 solidtrace senders create NAME [--project PROJECT]... [--dispatcher URL]
     Make a sender (an Admin only): a tool that starts Runs with signed
     requests to its webhook URL, in the Projects that you give (none is

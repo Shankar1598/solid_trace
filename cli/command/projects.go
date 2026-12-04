@@ -100,8 +100,7 @@ func printProjects(out io.Writer, list []dispatcherapi.FactorySettings) {
 		if s.Orphaned {
 			project += " (orphaned)"
 		}
-		rows[i] = []string{project, s.Repository, orText(s.Folder, "/"), orText(s.BaseBranch, "default"),
-			orText(s.Connection, "none")}
+		rows[i] = []string{project, s.Repository, orText(s.Folder, "/"), s.BaseBranch, s.Connection}
 	}
 	axi.Table(out, "projects", []string{"project", "repository", "folder", "base_branch", "connection"}, rows)
 }
@@ -193,9 +192,12 @@ func connections(ctx context.Context, args []string, env Env) int {
 		fmt.Fprintln(env.Stdout, "No connections.")
 		return 0
 	}
-	rows := make([][]string, len(list))
-	for i, c := range list {
-		last, url := "none", "none"
+	// A table for people, not TOON: a person copies each webhook URL from
+	// it into the connection's service, so the URL stays bare.
+	tw := tabwriter.NewWriter(env.Stdout, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(tw, "NAME\tKIND\tSAVED\tBY\tLAST WEBHOOK\tWEBHOOK URL")
+	for _, c := range list {
+		last, url := "-", "-"
 		if c.WebhookURL != "" {
 			last, url = "never", c.WebhookURL
 			if !c.WebhookSecret {
@@ -205,9 +207,10 @@ func connections(ctx context.Context, args []string, env Env) int {
 		if c.LastWebhookAt != nil {
 			last = c.LastWebhookAt.UTC().Format(timeFormat)
 		}
-		rows[i] = []string{c.Name, c.Kind, c.UpdatedAt.UTC().Format(timeFormat), c.UpdatedBy.Name, last, url}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", c.Name, c.Kind, c.UpdatedAt.UTC().Format(timeFormat), c.UpdatedBy.Name,
+			last, url)
 	}
-	axi.Table(env.Stdout, "connections", []string{"name", "kind", "saved", "by", "last_webhook", "webhook_url"}, rows)
+	tw.Flush()
 	return 0
 }
 

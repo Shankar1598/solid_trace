@@ -92,8 +92,8 @@ func senders(ctx context.Context, args []string, env Env) int {
 		if s.LastDeliveryAt != nil {
 			last = s.LastDeliveryAt.UTC().Format(timeFormat)
 		}
-		rows[i] = []string{s.ID, s.Name, orText(strings.Join(s.Projects, " "), "each"), s.CreatedAt.UTC().Format(timeFormat),
-			s.CreatedBy.Name, last, orText(s.WebhookURL, "none")}
+		rows[i] = []string{s.ID, s.Name, strings.Join(s.Projects, " "), s.CreatedAt.UTC().Format(timeFormat),
+			s.CreatedBy.Name, last, s.WebhookURL}
 	}
 	axi.Table(env.Stdout, "senders", []string{"id", "name", "projects", "made", "by", "last_delivery", "webhook_url"}, rows)
 	return 0
