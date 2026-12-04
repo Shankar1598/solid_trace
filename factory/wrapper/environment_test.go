@@ -178,6 +178,30 @@ func TestADevEnvironmentEndsWhenItsShellExitsThreeTimesInARowAtOnce(t *testing.T
 	}
 }
 
+// A setup command that fails ends the dev environment: the end says why,
+// with the end of the command's output, and 'solidtrace env start' says
+// that the dev environment is not ready.
+func TestADevEnvironmentWhoseSetupCommandFailsEndsWithItsOutput(t *testing.T) {
+	env, ana := environmentEnv(t, "[environment]\n"+`setup = "echo the-stack-did-not-start; exit 7"`+"\n")
+	got := ana.CLI("env", "start", "--dispatcher", env.URL(), "--project", "shop", "--region", "local")
+	const output = "the-stack-did-not-start"
+	if got.Code != 1 || !strings.Contains(got.Stderr, "solidtrace env start: the dev environment is stopped (") ||
+		!strings.Contains(got.Stderr, output) {
+		t.Errorf("solidtrace env start: exit %d\n%s%s", got.Code, got.Stdout, got.Stderr)
+	}
+	m := regexp.MustCompile(`Dev environment (\S+) is queued`).FindStringSubmatch(got.Stdout)
+	if m == nil {
+		t.Fatalf("solidtrace env start printed no Run:\n%s", got.Stdout)
+	}
+	run := waitFor(t, env, ana, m[1], dispatcherapi.StateStopped)
+	e := run.Executions[0]
+	const why = "the setup failed: the setup command (echo the-stack-did-not-start; exit 7) failed: exit status 7: " +
+		output
+	if e.EndReason != why || run.Reason != why {
+		t.Errorf("the dev environment ended with %q (%q), want %q", e.EndReason, run.Reason, why)
+	}
+}
+
 // utmpLogin is a utmp record of a login session of the process pid on
 // the terminal line.
 func utmpLogin(pid int, line string) []byte {
