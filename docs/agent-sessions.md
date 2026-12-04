@@ -946,7 +946,7 @@ idle = "1h"
 total = "12h"
 ```
 
-**What stays after the end.** The wrapper saves the work that you did not commit, also in each submodule, to the Run's WIP ref `refs/agent-wip/<run id>`, with the reason "dev environment ended". The save's parent is your HEAD, so your commits that are not pushed are in it too. The wrapper does not push the Run's branch: push your commits before the end. Then the Dispatcher deletes the VM. The database state and the running stack are lost, and the next dev environment starts from the mock data again.
+**What stays after the end.** The wrapper saves the work that you did not commit, also in each submodule, to the Run's WIP ref `refs/agent-wip/<run id>`, with the reason "dev environment ended". The save's parent is your HEAD, so your commits that are not pushed are in it too. The wrapper does not push the Run's branch: push your commits before the end. Then the Dispatcher deletes the VM. The database state and the running stack are lost, and the next dev environment starts from the mock data again. The WIP ref stays for 30 days after the last activity of the Run. Then the Dispatcher closes the Run and deletes its WIP ref: get your work from it before that time.
 
 ## Try the factory with mock data
 
