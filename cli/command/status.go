@@ -1,6 +1,7 @@
 package command
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -101,7 +102,7 @@ func captureStatus(ctx context.Context, args []string, env Env) int {
 	client := &agentapi.Client{IngestURL: creds.IngestURL, HTTP: env.HTTP, Tokens: env.Source(), Version: env.Version,
 		Warnings: env.Stderr}
 	list, err := client.CapturedRepositories(ctx)
-	entries := list.Repositories
+	entries, taskLists := list.Repositories, list.TaskListRepositories
 	listStep := step{name: "Captured repositories"}
 	switch {
 	case err != nil:
@@ -110,14 +111,14 @@ func captureStatus(ctx context.Context, args []string, env Env) int {
 		if creds.Organization != nil {
 			slug = creds.Organization.Slug
 		}
-		_, cached, at, ok := capture.CachedList(env.ConfigDir, signinName(creds.InstanceURL, creds.IngestURL, slug))
+		cached, ok := capture.ReadCachedList(env.ConfigDir, signinName(creds.InstanceURL, creds.IngestURL, slug))
 		if ok {
 			listStep.fix = fmt.Sprintf("The list kept on this machine is from %s. Capture uses it for %s after that time; then nothing uploads until SolidTrace answers.",
-				timeText(at), capture.ListLasts)
+				timeText(cached.FetchedAt), capture.ListLasts)
 		} else {
 			listStep.fix = "No list is kept on this machine, so nothing uploads until SolidTrace answers."
 		}
-		entries = cached
+		entries, taskLists = cached.Repositories, cached.TaskListRepositories
 	case len(entries) == 0:
 		listStep.text = "the list is empty, so nothing uploads"
 		listStep.fix = "An Admin adds repositories in Console: Settings → Agent sessions."
@@ -154,6 +155,7 @@ func captureStatus(ctx context.Context, args []string, env Env) int {
 		for _, e := range entries {
 			fmt.Fprintf(out, "  %s\n", e)
 		}
+		fmt.Fprintf(out, "Task lists: %s\n", cmp.Or(strings.Join(taskLists, ", "), "none"))
 	}
 	fmt.Fprintf(out, "Each member of %s can read the Agent sessions that this machine uploads.\n", org)
 

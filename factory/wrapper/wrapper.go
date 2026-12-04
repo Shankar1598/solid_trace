@@ -711,7 +711,10 @@ func (e *execution) report(w http.ResponseWriter, r *http.Request) {
 	// not under mu, so that a lock on the file does not hold the end.
 	// The count goes with the report: a message delivered after it makes
 	// the Stop hook refuse (check 1).
-	e.setRunState(func(s *runState) { s.Reported, s.ReportDelivered = true, report.DeliveredMessages })
+	e.setRunState(func(s *runState) {
+		s.Reports++
+		s.ReportDelivered, s.ReportDone = report.DeliveredMessages, report.Outcome == dispatcherapi.OutcomeDone
+	})
 	if report.Outcome == dispatcherapi.OutcomeNeedsAPerson {
 		select {
 		case e.needsPerson <- struct{}{}:

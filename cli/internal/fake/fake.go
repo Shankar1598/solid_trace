@@ -38,6 +38,9 @@ type Organization struct {
 	Name         string
 	Slug         string
 	Repositories []string
+	// TaskLists are the entries of Repositories whose agents keep their
+	// Agent tasks.
+	TaskLists []string
 }
 
 // AuthorizeRequest is what the CLI sent to the approval page.
@@ -662,9 +665,14 @@ func (f *AgentAPI) capturedRepositories(w http.ResponseWriter, r *http.Request) 
 	if repositories == nil {
 		repositories = []string{}
 	}
+	taskLists := org.TaskLists
+	if taskLists == nil {
+		taskLists = []string{}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"organization":          map[string]any{"name": org.Name, "slug": org.Slug},
-		"captured_repositories": repositories,
+		"organization":           map[string]any{"name": org.Name, "slug": org.Slug},
+		"captured_repositories":  repositories,
+		"task_list_repositories": taskLists,
 	})
 }
 

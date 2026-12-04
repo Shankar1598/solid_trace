@@ -2,12 +2,13 @@
 
 # An Admin's changes on Organization settings → Agent sessions: the turn-on,
 # which makes the Organization's Agent Project, the saves of its captured
-# repositories, the saves of its Evidence Retention, and the saves and the
-# removes of its forge tokens (PR states). The turn-on needs at least one captured repository. The
-# turn-on, and each save that adds entries, needs the Admin's confirm of
-# NOTICE, which is recorded as a CaptureConfirmation with who, when and the
-# entries it was for. A save that only removes entries needs none. The
-# caller checks that the user is an Admin.
+# repositories and of their task lists, the saves of its Evidence Retention,
+# and the saves and the removes of its forge tokens (PR states). The turn-on
+# needs at least one captured repository. The turn-on, and each save that
+# adds entries, needs the Admin's confirm of NOTICE, which is recorded as a
+# CaptureConfirmation with who, when and the entries it was for. A save that
+# only removes entries needs none. The caller checks that the user is an
+# Admin.
 class AgentSessionsSettings
   NOTICE = "I told the engineers whose Agent sessions in these repositories upload, " \
            "and that each member of the Organization can read them"
@@ -33,6 +34,14 @@ class AgentSessionsSettings
 
   def self.save(project:, user:, entries:, confirmed:)
     new(user: user, confirmed: confirmed).save(project, entries)
+  end
+
+  # A save of the captured repositories whose agents are told to keep their
+  # Agent tasks. It uploads nothing new, so it needs no confirm. The lock
+  # makes it wait for a save of the captured repositories, so that it checks
+  # its entries against the committed list.
+  def self.save_task_lists(project:, entries:)
+    project.with_lock { save_attributes(project, task_list_repositories: entries) }
   end
 
   def self.save_evidence_retention(project:, days:)
@@ -103,20 +112,23 @@ class AgentSessionsSettings
     Result.new(project: organization.reload.agent_project, errors: { base: [ "Agent sessions are already on." ] })
   end
 
+  # Under the lock of the Project, so that a save of the task lists at the
+  # same time cannot keep a task list of an entry that this save removes.
   def save(project, entries)
-    before = project.captured_repositories
-    project.captured_repositories = entries
-    added = project.captured_repositories - before
-    valid = project.valid?
-    errors = {}
-    check_confirm(errors) if added.any?
-    return refused(project, errors) unless valid && errors.empty?
+    project.with_lock do
+      before = project.captured_repositories
+      project.captured_repositories = entries
+      project.task_list_repositories &= project.captured_repositories
+      added = project.captured_repositories - before
+      valid = project.valid?
+      errors = {}
+      check_confirm(errors) if added.any?
+      next refused(project, errors) unless valid && errors.empty?
 
-    Project.transaction do
       project.save!
       project.capture_confirmations.create!(user: @user, entries: added) if added.any?
+      Result.new(project: project, errors: {})
     end
-    Result.new(project: project, errors: {})
   end
 
   private
@@ -128,8 +140,12 @@ class AgentSessionsSettings
     errors[:confirmed] = [ "is needed: confirm that you told the engineers" ]
   end
 
+  # The page shows the project of a refused change, so it gets back the
+  # saved values.
   def refused(project, errors)
-    Result.new(project: project, errors: project.errors.to_hash.merge(errors))
+    errors = project.errors.to_hash.merge(errors)
+    project.restore_attributes
+    Result.new(project: project, errors: errors)
   end
 
   # The Agent Project's name, with a number when another Project's slug is

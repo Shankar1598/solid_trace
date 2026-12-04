@@ -1,6 +1,6 @@
 // The Fleet page: its rows, from FleetView, the group of each row, and how
-// its current step reads.
-import type { AgentSessionRow } from './agentSessions'
+// its current step and its Agent tasks read.
+import { ageText, agoText, type AgentSessionRow } from './agentSessions'
 
 /** The current step of an Agent session. Its texts are the agent's and the person's own: plain text. */
 export interface CurrentStep {
@@ -10,9 +10,22 @@ export interface CurrentStep {
   last_line_kind?: string
 }
 
+/** The summary of the Agent tasks that an agent keeps. Its titles are the agent's own: plain text. */
+export interface TaskList {
+  queued: number
+  in_progress: number
+  done: number
+  dropped: number
+  /** The Agent tasks in progress, at most 3, the last started first. */
+  current: { title: string; started_at: string }[]
+  changed_at: string
+}
+
 interface FleetRowFields extends Pick<AgentSessionRow, 'id' | 'title' | 'person' | 'run' | 'repository' | 'folder'> {
   /** Absent for none, or from an Agent session that EventStore parsed before it kept the current step. */
   current_step?: CurrentStep | null
+  /** Absent for an Agent session with no Agent tasks. */
+  task_list?: TaskList | null
   /** The time when the row last changed. */
   last: string
 }
@@ -103,4 +116,25 @@ export function activityOf(step: CurrentStep | null | undefined): { name: 'agent
   const call = step.tool_call && (step.tool_call.description || step.tool_call.name)
   if (call && !(step.last_line_kind === 'assistant/text' && step.agent_text)) return { name: 'tool-call', text: call }
   return step.agent_text ? { name: 'agent-text', text: step.agent_text } : null
+}
+
+/**
+ * How the Agent tasks of a row of group read: the counts, with the age of
+ * the list when it changed more than QUIET_AFTER_MS before the row's last
+ * activity, and the Agent task in progress that started last. Its time runs
+ * to now in Working, and to the last activity in the other groups, where
+ * the agent does not work.
+ */
+export function taskListText({ task_list: list, last }: Pick<FleetRow, 'task_list' | 'last'>, group: FleetGroup, now: Date): { counts: string; current: { title: string; span: string } | null } | null {
+  if (!list) return null
+  const stale = Date.parse(last) - Date.parse(list.changed_at) > QUIET_AFTER_MS
+  const end = group === 'working' ? now : new Date(Math.min(now.getTime(), Date.parse(last)))
+  const [current] = list.current
+  return {
+    counts: `Agent's list: ${list.done} of ${list.queued + list.in_progress + list.done} done${stale ? `, list from ${agoText(list.changed_at, now)}` : ''}`,
+    current: current ? {
+      title: current.title,
+      span: `for ${ageText(current.started_at, end)}${list.in_progress > 1 ? `, +${list.in_progress - 1} more` : ''}`,
+    } : null,
+  }
 }

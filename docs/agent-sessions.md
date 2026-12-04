@@ -96,7 +96,7 @@ To keep this machine at the release of your instance, give `SOLIDTRACE_AUTO_UPDA
    solidtrace capture status
    ```
 
-   It tells you if capture works on this machine. It marks each setup step with ✓ or ✗ (the sign-in, the Claude Code plugin, the captured repositories list and the uploads) and tells you what to do for each ✗. Until the plugin's hooks run for the first time, the uploads show …, and the first line says "Ready: run /reload-plugins in Claude Code, or start a new session, to start capture." That is not a fault. Then it counts the Agent sessions on this machine as "uploaded", "not captured", "failed" or "not checked yet", and shows the failures and the newest Agent sessions. `solidtrace capture status --all` lists each Agent session.
+   It tells you if capture works on this machine. It marks each setup step with ✓ or ✗ (the sign-in, the Claude Code plugin, the captured repositories list and the uploads) and tells you what to do for each ✗. Until the plugin's hooks run for the first time, the uploads show …, and the first line says "Ready: run /reload-plugins in Claude Code, or start a new session, to start capture." That is not a fault. It lists the captured repositories, and on one line the repositories whose task list is on ([Tell the agents to keep the list](#tell-the-agents-to-keep-the-list)). Then it counts the Agent sessions on this machine as "uploaded", "not captured", "failed" or "not checked yet", and shows the failures and the newest Agent sessions. `solidtrace capture status --all` lists each Agent session.
 
 ### What uploads, and when
 
@@ -139,9 +139,57 @@ Each member opens **Coding agents** → **Fleet** in the Organization's navigati
 - An agent that waits for the answer to a permission prompt looks like one with a long tool call, so it can be in **Working** or **Quiet**.
 - A row shows the title (a link to the Run page or the Agent session page), the Run (a link to its page) or the person (a link to their Agent sessions), the repository (the host and the workspace are in its tooltip), and how long ago it last changed. The header counts the rows of each group.
 - The current step is the last text of the agent, its last tool call with the description, the last person message, and the kind of the last line. A Run shows the current step of its Agent session with the latest activity. An Agent session with no current step shows its title and its last activity only.
+- A row of an agent that keeps [Agent tasks](#keep-a-list-of-the-work-agent-tasks) has a line for them, such as "Agent's list: 3 of 7 done", after the current step, or after the repository in **Needs you**. The dropped ones are not in the counts. With an Agent task in progress, its title and how long it ran come next: until now in **Working**, and until the last activity in the other groups. With several, the one that started last shows, with "+1 more". When the list last changed more than 10 minutes before the last activity, the line also says "list from 25 minutes ago": the list can be old. A Run shows the list of the Agent session that gives its current step. The list is the agent's claim.
 - The texts are the agent's own and the person's own, and the page shows them as plain text. An agent's text is its claim: SolidTrace does not check it.
 - The page shows at most 500 rows, and says when some are left out. A Run with no activity in the last 24 hours has the current step of its latest Agent session that SolidTrace keeps, unless the limit leaves it out.
 - While the Factory is off, the page has no Run. The Agent sessions of Runs then have rows of their own.
+
+## Keep a list of the work: Agent tasks
+
+An agent keeps the steps of its own work as the Agent tasks of its Agent session:
+
+```bash
+solidtrace task add "Read the parser" --start
+solidtrace task add "Write the tests"
+solidtrace task done t1
+solidtrace task start t2
+solidtrace task list
+```
+
+- **The commands** are `task add TITLE [--start]`, `task start ID`, `task done ID`, `task drop ID` and `task list [--json]`, each with `[--session ID]`. The Agent session is `--session`, else `CLAUDE_CODE_SESSION_ID`, which Claude Code sets in its Bash tool. With neither, the command exits 1. A wrong call exits 2.
+- **The output** of a change is one line for the Agent task: the id, the state (`queued`, `in_progress`, `done` or `dropped`) and the title, as `t1 done Read the parser`. `task list` prints each Agent task, the done and dropped ones too, or `no tasks`. `--json` prints the object of the file.
+- **The same command again** changes nothing. `task add` with exactly the title of an Agent task that is queued or in progress gives that one, and `--start` starts it. `task start` also reopens an Agent task that is done or dropped.
+- **More than one Agent task** can be in progress, because subagents have the id of the same Agent session. A lock keeps two changes at the same time from a lost write.
+- **A title** is one line of at most 200 characters, with no control character. The command collapses white space.
+- **The file** is `<session id>/solidtrace/tasks.json` in the Claude project folder of the Agent session, at most 64 KiB. The file keeps room for a start, a done and a drop of each Agent task, so these changes always fit. Only a `task add` of a new Agent task can be refused: when, with that room, the file would be larger than 64 KiB. The old file then stays. A command does not overwrite a file that is not a list of version 1.
+- **The upload**: the file uploads with the Agent session, as its other files do ([What uploads, and when](#what-uploads-and-when)). In a Run, the wrapper uploads it each 5 seconds.
+- **Over MCP**: `list_agent_sessions` gives a summary of the list, and `get_agent_session` and `get_run` give all of it, also after the Agent session ended ([MCP](mcp.md#tools)). The [Fleet page](#see-what-each-agent-works-on-the-fleet-page) shows a summary of it, and no other page shows it. The list is that of the newest version of the file. A file that is cut, is not valid JSON, is not of version 1 or has no Agent task gives no list.
+
+The list is the agent's claim of its work. SolidTrace does not check it.
+
+### Tell the agents to keep the list
+
+The agent of each Run is told to keep the list, in [the first message of its Agent session](#the-first-message-of-a-runs-agent-session). The agents of engineers are told only in the repositories where an Admin turned it on:
+
+1. In Console, open **Settings → Agent sessions**. The section **Task lists** has one checkbox for each captured repository.
+2. Tick the repositories, and click **Save**. Each member of the Organization can read which ones are on. A save needs no confirm, because it uploads nothing new. To turn it off, clear the checkbox and save. When you remove a repository from the captured repositories, its task list goes off too.
+
+At the start of an Agent session in such a repository (also at a resume, a `/clear` and a compaction), the plugin's `SessionStart` hook gives the agent this instruction as context:
+
+```text
+Keep a task list, so that a person can see your work at each time:
+- 'solidtrace task add TITLE' adds a task ('--start' also starts it). 'solidtrace task start ID', 'solidtrace task done ID' and 'solidtrace task drop ID' change one, and 'solidtrace task list' shows the list.
+- Add one task for each step of the work before you start it.
+- The list must be true at each time: exactly one task is in progress while you work. Start a task before its first step, and mark it done as soon as it is done.
+- When the direction changes, change the list first: add the new tasks and drop the tasks that are not needed.
+- After a compaction of the context, run 'solidtrace task list' before you continue.
+```
+
+- **No request**: the hook reads the captured repositories list that the CLI keeps on the machine ([What uploads, and when](#what-uploads-and-when)), so a change reaches a machine when the CLI gets the list again, after an upload when its copy is more than 10 minutes old. A machine with no sign-in or no kept list, or with a list that an older CLI kept, gives no instruction.
+- **The repository** is matched as capture matches it: an entry `host/workspace/*` turns it on for each repository of the workspace.
+- **An older plugin** works too, as the hook is the same `solidtrace capture --detach`. The CLI must be of this release or later.
+
+In a Run, the Stop hook also refuses a report of `done` while an Agent task is in progress, one time for each report. The agent then marks each finished task done (`solidtrace task done ID`) and drops each task that is not needed (`solidtrace task drop ID`), or does the rest of the work and reports again. A report of `needs-a-person` or `failed` is not refused.
 
 ## Read the Agent sessions
 
@@ -200,7 +248,7 @@ An agent can do the same over MCP: `query_logs` on the Agent Project runs a Quer
 
 ### Over MCP
 
-An agent reads the Agent sessions with two MCP tools ([MCP](mcp.md)): `list_agent_sessions` lists them, each with its title and its current step, with the filters of the Agent sessions page, and `get_agent_session` reads one Agent session's header and its timeline in pages, or searches it. A token with `mcp:read` can call both. `list_agent_sessions` gives at most 50 Agent sessions, or the `limit` that the agent sets, at most 200, with the totals of all of them. Its `sort` (`last`, `start`, `tokens` or `cost`) and `direction` (`desc` or `asc`) sort them as the page's headings do, before the limit: `sort: cost` gives the most expensive Agent sessions first. When it says `more`, the agent narrows the range or filters by person or repository.
+An agent reads the Agent sessions with two MCP tools ([MCP](mcp.md)): `list_agent_sessions` lists them, each with its title, its current step and its Agent tasks, with the filters of the Agent sessions page, and `get_agent_session` reads one Agent session's header and its timeline in pages, or searches it. A token with `mcp:read` can call both. `list_agent_sessions` gives at most 50 Agent sessions, or the `limit` that the agent sets, at most 200, with the totals of all of them. Its `sort` (`last`, `start`, `tokens` or `cost`) and `direction` (`desc` or `asc`) sort them as the page's headings do, before the limit: `sort: cost` gives the most expensive Agent sessions first. When it says `more`, the agent narrows the range or filters by person or repository.
 
 The current step (`current_step`) tells what an Agent session works on now, so the agent does not have to read the transcript. It has the last person message, the last agent text, the last tool call with its description, and the kind of the last line with a timestamp. The kind `system/stop_hook_summary`, `system/turn_duration` or `system/away_summary` means that the turn ended. The kind `user/interruption` means that a person stopped the turn, and `user/command_output` is the output of a local command, such as a slash command. An interruption or an output that SolidTrace parsed before it kept these kinds has the kind `user` or `user/text`. They come from the main transcript only, after the Redaction patterns, and each text is one line of at most 200 characters.
 
@@ -708,7 +756,7 @@ Each Execution gets one subscription account of the pool: the free account with 
 
 ## The first message of a Run's Agent session
 
-The wrapper puts the factory's commands before the task in the first message of each Agent session that an Execution starts, for each Run and in both forms (headless and in a terminal): `solidtrace check` (the checks of the factory file, or `solidtrace check COMMAND`), `solidtrace pr --title TEXT --description TEXT` (push the Run's branch and open its PR) and `solidtrace report --outcome done|needs-a-person|failed --summary TEXT`. A resume of the Agent session does not give them again. An Issue or a Monitor Run also gets its standing task.
+The wrapper puts the factory's commands before the task in the first message of each Agent session that an Execution starts, for each Run and in both forms (headless and in a terminal): `solidtrace check` (the checks of the factory file, or `solidtrace check COMMAND`), `solidtrace pr --title TEXT --description TEXT` (push the Run's branch and open its PR) and `solidtrace report --outcome done|needs-a-person|failed --summary TEXT`. After the commands comes the instruction to keep the [Agent tasks](#tell-the-agents-to-keep-the-list). A resume of the Agent session does not give them again. An Issue or a Monitor Run also gets its standing task.
 
 ## Read the Runs
 
@@ -727,7 +775,9 @@ The Run page shows one Run from its run events:
 - While the Run is taken over: who took it over, the VM, and the command that attaches to its terminal there.
 - The **interventions**: each message, interrupt, stop, take-over, account switch and continue, with the person who did it. Below them, all the events of the Run in order.
 - The **last report**: each check with pass or fail and the last lines of its output, the files of its Evidence (an image shows on the page; click another file to download it), and `evidence/report.md` in full. A done report with no check that passed shows **no Evidence**. The report of an Issue or a Monitor Run shows its cause report.
-- Links to the Run's Agent sessions, and the CLI commands to message the Run, take it over or stop it.
+- Links to the Run's Agent sessions, and the CLI commands to message the Run, take it over or stop it. Over MCP, `message_run`, `interrupt_run` and `stop_run` message, interrupt and stop a Run.
+
+**Wait until a Run needs you** with `solidtrace wait <run id>...`. The command reads each Run from the Dispatcher every 15 seconds, the first time at once. It ends when one or more of the Runs waits on a person, is done, failed or stopped, or is closed. Queued, running, taken over and waiting on an account limit do not end it. The command looks at the state, not at a change: a Run that already waits ends the wait at the first read, so no state goes missing between two waits. It prints each Run that ended the wait (its id, state, reason, question, summary and link) and exits 0. Before the next wait, answer each Run that ended the wait, or remove its id: else it ends the next wait at once. The text of the agent shows as plain text: a character that a terminal does not print shows as its escape, such as `\x1b`. A read that gets no answer does not end the wait, up to 30 in a row. A refusal, a Run that is not there, or an id of the wrong shape ends the command with exit 1 and the reason. Ctrl-C stops the wait, and the Runs go on. In a Claude Code session, run the command in the background (the Bash tool's `run_in_background`). Claude Code wakes the Agent session when the command ends, so the Agent session needs no loop of its own. There is no MCP tool for the wait, because a tool call that waits for minutes does not fit the time limits of MCP. Over MCP, `get_run` and `list_runs` read the state.
 
 ### The totals of a Closed Run
 

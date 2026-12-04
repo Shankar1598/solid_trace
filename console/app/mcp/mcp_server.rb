@@ -52,6 +52,9 @@ module McpServer
     McpTools::GetRun,
     McpTools::StartRun,
     McpTools::HandBackRun,
+    McpTools::MessageRun,
+    McpTools::InterruptRun,
+    McpTools::StopRun,
     McpTools::ListMemories,
     McpTools::GetMemory,
     McpTools::CreateMemory,
@@ -94,6 +97,11 @@ module McpServer
     list_memories lists the Factory memory that the Runs of each Project keep, and get_memory reads one file with its history.
     create_memory, update_memory and delete_memory change the files, as a person does on the Factory memory page.
     start_run starts a Run of a Project, also in a terminal that you attach to (interactive), and hand_back_run hands a taken-over Run back to the agent.
+    message_run, interrupt_run and stop_run message, interrupt and stop a Run, as the CLI does.
+    To know when a Run needs the person, run `solidtrace wait RUN_ID...` as a background command, if you can run shell commands.
+    The wait ends when a Run waits on a person, is done, failed or stopped, or is closed. It prints each of those Runs.
+    Then run the wait again. Keep the id of each Run that you answered with message_run. Take out the id of each other Run that it printed: else the next wait ends at once.
+    If the command is not found or fails, tell the person what it printed. get_run reads the state of a Run at any time.
   TEXT
 
   # A server for one request, with the tools listed now: one that needs SQL

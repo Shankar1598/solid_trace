@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { activityOf, groupOf, groupRows, QUIET_AFTER_MS, type FleetRow } from './fleet'
+import { activityOf, groupOf, groupRows, QUIET_AFTER_MS, taskListText, type FleetGroup, type FleetRow, type TaskList } from './fleet'
 
 const now = new Date('2026-12-02T12:00:00Z')
 const ago = (ms: number) => new Date(now.getTime() - ms).toISOString()
@@ -60,5 +60,41 @@ describe('activityOf', () => {
     ['nothing with no step', null, null],
   ])('gives %s', (_, step, activity) => {
     expect(activityOf(step)).toEqual(activity)
+  })
+})
+
+describe('taskListText', () => {
+  const minute = 60_000
+  const list: TaskList = { queued: 3, in_progress: 1, done: 3, dropped: 2, current: [{ title: 'Fix the parse test', started_at: ago(12 * minute) }], changed_at: ago(12 * minute) }
+  const text = (more: Partial<TaskList>, last = ago(2 * minute), group: FleetGroup = 'working') => taskListText({ task_list: { ...list, ...more }, last }, group, now)
+
+  it('leaves the dropped ones out of the counts, and says for how long the one in progress runs', () => {
+    expect(text({})).toEqual({ counts: "Agent's list: 3 of 7 done", current: { title: 'Fix the parse test', span: 'for 12 minutes' } })
+  })
+
+  it('counts the time of the one in progress to the last activity where the agent does not work', () => {
+    expect(text({}, ago(5 * minute), 'needs_you')?.current?.span).toBe('for 7 minutes')
+    expect(text({}, ago(5 * minute), 'quiet')?.current?.span).toBe('for 7 minutes')
+    expect(text({}, ago(5 * minute), 'working')?.current?.span).toBe('for 12 minutes')
+  })
+
+  it('shows the one that started last of several in progress, and how many more there are', () => {
+    const started = (title: string, minutes: number) => ({ title, started_at: ago(minutes * minute) })
+    const several = text({ in_progress: 5, current: [started('Last', 0), started('Second', 2), started('First', 4)] })
+    expect(several?.current).toEqual({ title: 'Last', span: 'for a few seconds, +4 more' })
+  })
+
+  it('shows only the counts with none in progress', () => {
+    expect(text({ in_progress: 0, current: [] })).toEqual({ counts: "Agent's list: 3 of 6 done", current: null })
+  })
+
+  it('says the age of a list that changed more than 10 minutes before the last activity', () => {
+    expect(text({ changed_at: ago(25 * minute) }, ago(15 * minute))?.counts).toBe("Agent's list: 3 of 7 done")
+    expect(text({ changed_at: ago(25 * minute) }, ago(15 * minute - 1))?.counts).toBe("Agent's list: 3 of 7 done, list from 25 minutes ago")
+  })
+
+  it('gives nothing for a row with no list', () => {
+    expect(taskListText({ last: ago(0) }, 'working', now)).toBeNull()
+    expect(taskListText({ last: ago(0), task_list: null }, 'working', now)).toBeNull()
   })
 })

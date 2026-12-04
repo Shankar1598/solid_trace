@@ -40,12 +40,14 @@ class Project < ApplicationRecord
   normalizes :description, with: ->(description) { description.strip.presence }
   normalizes :bitbucket_token, :github_token, :bitbucket_email, with: ->(value) { value.strip.presence }
   # Each entry without spaces or a .git ending, its host in lower case, and
-  # each entry once.
-  normalizes :captured_repositories, with: ->(entries) {
+  # each entry once. The task-list entries are the entries of the captured
+  # repositories whose agents are told to keep their Agent tasks.
+  normalizes :captured_repositories, :task_list_repositories, with: ->(entries) {
     Array(entries).map { |entry| Project.normalise_captured_repository(entry) }.reject(&:empty?).uniq
   }
 
   validate :captured_repositories_well_formed
+  validate :task_list_repositories_captured
 
   validates :name, presence: true
   validate :slug_reachable, on: :create
@@ -132,6 +134,13 @@ class Project < ApplicationRecord
     return if bad.empty?
 
     errors.add(:captured_repositories, "must each be host/workspace/name or host/workspace/*, not #{bad.to_sentence}")
+  end
+
+  def task_list_repositories_captured
+    outside = task_list_repositories - captured_repositories
+    return if outside.empty?
+
+    errors.add(:task_list_repositories, "must each be a captured repository, not #{outside.to_sentence}")
   end
 
   # A Project is found by its slug in its Organization, and its page is

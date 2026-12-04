@@ -41,16 +41,18 @@ type listedAgentSession struct {
 		} `json:"tool_call"`
 		LastLineKind string `json:"last_line_kind"`
 	} `json:"current_step"`
-	Input          uint64   `json:"input_tokens"`
-	Output         uint64   `json:"output_tokens"`
-	CacheRead      uint64   `json:"cache_read_tokens"`
-	CacheWrite     uint64   `json:"cache_write_tokens"`
-	CostUSD        *float64 `json:"cost_usd"`
-	PersonMessages uint64   `json:"person_messages"`
-	Turns          uint64   `json:"turns"`
-	ToolCalls      uint64   `json:"tool_calls"`
-	Subagents      int      `json:"subagents"`
-	Flags          []string `json:"flags"`
+	TaskList        json.RawMessage `json:"task_list"`
+	TaskListVersion uint32          `json:"task_list_version"`
+	Input           uint64          `json:"input_tokens"`
+	Output          uint64          `json:"output_tokens"`
+	CacheRead       uint64          `json:"cache_read_tokens"`
+	CacheWrite      uint64          `json:"cache_write_tokens"`
+	CostUSD         *float64        `json:"cost_usd"`
+	PersonMessages  uint64          `json:"person_messages"`
+	Turns           uint64          `json:"turns"`
+	ToolCalls       uint64          `json:"tool_calls"`
+	Subagents       int             `json:"subagents"`
+	Flags           []string        `json:"flags"`
 }
 
 type agentSessionsAnswer struct {
@@ -376,7 +378,7 @@ func TestTheAgentSessionsListSortsByEachColumnInBothDirections(t *testing.T) {
 // The 2-second rule (spec, Storage): if a sessions-page query takes more
 // than 2 seconds, an agent_messages table is necessary. The fixture is a
 // month of ten engineers, each with 12 Agent sessions a day of a main
-// transcript and two subagents. It is written as rows of agent_sessions,
+// transcript, two subagents and 40 versions of its Agent tasks. It is written as rows of agent_sessions,
 // as the parse writes them, so that it is fast to make.
 func TestTheAgentSessionsListOfAMonthOfTenEngineersAnswersInLessThanTwoSeconds(t *testing.T) {
 	env := setupTestEnv(t)
@@ -401,12 +403,25 @@ func TestTheAgentSessionsListOfAMonthOfTenEngineersAnswersInLessThanTwoSeconds(t
 			if(n % 3 = 0, tuple(toUInt8(1), toUInt64(800000), concat('Session ', toString(s))), tuple(toUInt8(0), toUInt64(0), '')) AS title,
 			tuple(toUInt64(900000), 'high') AS last_reply_effort,
 			tuple(toUInt64(800000), repeat('p', 200)) AS last_person_message, tuple(toUInt64(900000), repeat('a', 200)) AS last_agent_text,
-			tuple(toUInt64(900000), 'Bash', repeat('d', 200)) AS last_tool_call, tuple(toUInt64(900000), 'assistant/tool_use') AS last_line_kind
+			tuple(toUInt64(900000), 'Bash', repeat('d', 200)) AS last_tool_call, tuple(toUInt64(900000), 'assistant/tool_use') AS last_line_kind,
+			'' AS task_list
 		FROM (SELECT number AS n, intDiv(number, 3) AS s,
 			toDateTime64(?, 6, 'UTC') + toIntervalSecond(intDiv(intDiv(number, 3) * 2592000, ?)) AS at
 			FROM numbers(?))`, projectID, engineers, start, sessions, sessions*3)
 	if err != nil {
 		t.Fatalf("Insert the month of Agent sessions: %v", err)
+	}
+	// Each Agent session also has 40 versions of its tasks.json.
+	err = env.ClickHouse.Conn().Exec(context.Background(), `INSERT INTO agent_sessions
+		(project_id, day, session_id, path, version, first_time, last_time, user_id, harness, repository, run_id, factory_project, has_start, task_list)
+		SELECT ?, toDate(at), id, concat(toString(id), '/solidtrace/tasks.json'), n % 40 + 1, at, at + toIntervalMinute(40),
+			s % ? + 1, 'claude-code', concat('github.com/acme/repository-', toString(s % 5)),
+			if(s % 7 = 0, concat('run_', toString(s)), ''), if(s % 7 = 0, 'shop', ''), 1, concat('"', toString(n), repeat('t', 600), '"')
+		FROM (SELECT number AS n, intDiv(number, 40) AS s, reinterpretAsUUID(MD5(toString(s))) AS id,
+			toDateTime64(?, 6, 'UTC') + toIntervalSecond(intDiv(s * 2592000, ?)) AS at
+			FROM numbers(?))`, projectID, engineers, start, sessions, sessions*40)
+	if err != nil {
+		t.Fatalf("Insert the versions of the lists of Agent tasks: %v", err)
 	}
 
 	month := map[string]any{"from": start.Format(time.RFC3339), "to": start.AddDate(0, 0, 30).Format(time.RFC3339)}

@@ -78,14 +78,14 @@ class AgentSessionsView
     organization.agent_project
   end
 
-  # The page shows no current step, so its rows have none: the texts of 500
-  # rows are a large part of the page.
+  # The page shows no current step and no Agent tasks, so its rows have
+  # none: the texts of 500 rows are a large part of the page.
   def to_h
     return { on: false } unless project
 
     {
       on: true, range: TransactionsView.range_h(range), filters: filters, order: order, event_store: event_store,
-      rows: rows.map { |row| row.except("current_step") }, totals: totals, more: more, cost_label: COST_LABEL,
+      rows: rows.map { |row| row.except("current_step", "task_list") }, totals: totals, more: more, cost_label: COST_LABEL,
       people: people, projects: projects, repositories: repositories,
     }
   end
@@ -98,14 +98,15 @@ class AgentSessionsView
 
   # EventStore's rows of Agent sessions, each with its person ({id,
   # name}), or its Run ({id, project}), in place of user_id, run_id and
-  # project, and its title ("" for none, also from an EventStore older
-  # than Console). The Agent session page names its header in the same way.
+  # project, with no task_list_version, and its title ("" for none, also
+  # from an EventStore older than Console). The Agent session page names its
+  # header in the same way.
   def self.named_rows(sessions)
     names = User.where(id: sessions.map { |s| s["user_id"] }.uniq).pluck(:id, :name, :email).to_h { |id, name, email| [ id, name.presence || email ] }
     sessions.map do |s|
       run = s["run_id"].presence && { id: s["run_id"], project: s["project"].presence }
       person = s["user_id"].to_i.positive? ? { id: s["user_id"], name: names[s["user_id"]] || "User #{s['user_id']}" } : nil
-      s.except("user_id", "run_id", "project").merge("title" => s["title"].to_s, "person" => person, "run" => run)
+      s.except("user_id", "run_id", "project", "task_list_version").merge("title" => s["title"].to_s, "person" => person, "run" => run)
     end
   end
 

@@ -36,6 +36,7 @@ interface AgentSessionsProps {
     on: boolean
     project: { name: string; slug: string; log_retention_days: number | null } | null
     captured_repositories: string[]
+    task_list_repositories: string[]
     evidence_retention_days: number | null
     confirmations: Confirmation[]
     pr_states: PrStates | null
@@ -166,6 +167,19 @@ export default function SettingsAgentSessions({ agent_sessions, notice_text, can
         {!can_manage && <p className="text-xs text-muted-foreground">Only an Admin can change this list.</p>}
       </FormSection>
 
+      {/* The form starts again from the props when a save changes the captured entries or the task lists, so that
+          it does not send a removed entry again. The empty string divides the two lists in the key: no entry is
+          empty, so ["a"] with [] and [] with ["a"] give different keys. */}
+      {agent_sessions.on && (
+        <TaskLists
+          key={[...saved, '', ...agent_sessions.task_list_repositories].join('\n')}
+          path={path}
+          captured={saved}
+          on={agent_sessions.task_list_repositories}
+          canManage={can_manage}
+        />
+      )}
+
       {agent_sessions.pr_states && <PrStatesSection path={path} states={agent_sessions.pr_states} canManage={can_manage} />}
 
       {agent_sessions.confirmations.length > 0 && (
@@ -193,6 +207,62 @@ export default function SettingsAgentSessions({ agent_sessions, notice_text, can
         </FormSection>
       )}
     </SettingsLayout>
+  )
+}
+
+/**
+ * The task lists: one checkbox for each captured repository. The agents of
+ * the repositories that are on are told to keep a list of their Agent tasks.
+ */
+function TaskLists({ path, captured, on, canManage }: { path: string; captured: string[]; on: string[]; canManage: boolean }) {
+  const { data, setData, patch, processing, errors, transform } = useForm({ entries: on })
+  // A form can't send an empty array, so [""] is the empty list.
+  transform((data) => ({ task_list_repositories: data.entries.length > 0 ? data.entries : [''] }))
+  const toggle = (entry: string, checked: boolean) =>
+    setData('entries', checked ? [...data.entries, entry] : data.entries.filter(e => e !== entry))
+  const submit: FormEventHandler = (e) => {
+    e.preventDefault()
+    patch(`${path}/task_lists`, { preserveScroll: true })
+  }
+  const error = (errors as Record<string, string | undefined>).task_list_repositories
+  return (
+    <FormSection
+      className="mt-6"
+      title="Task lists"
+      description="Agents in these repositories are told to keep a list of their work, which the Fleet page shows."
+    >
+      <div data-section="task-lists">
+        {captured.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No captured repository.</p>
+        ) : canManage ? (
+          <form onSubmit={submit} className="space-y-4">
+            <div className="space-y-2">
+              {captured.map(entry => (
+                <div key={entry} className="flex items-center gap-2">
+                  <Checkbox
+                    id={`task-list-${entry}`}
+                    checked={data.entries.includes(entry)}
+                    onCheckedChange={(value) => toggle(entry, !!value)}
+                  />
+                  <Label htmlFor={`task-list-${entry}`} className="font-mono text-sm font-normal">{entry}</Label>
+                </div>
+              ))}
+            </div>
+            {error && <p className="text-sm font-medium text-destructive">Task lists {error}</p>}
+            <div className="flex justify-end">
+              <Button type="submit" variant="outline" disabled={processing}>{processing ? 'Saving…' : 'Save'}</Button>
+            </div>
+          </form>
+        ) : on.length > 0 ? (
+          <ul className="space-y-1 font-mono text-sm">
+            {on.map(entry => <li key={entry}>{entry}</li>)}
+          </ul>
+        ) : (
+          <p className="text-sm text-muted-foreground">None.</p>
+        )}
+        {!canManage && <p className="text-xs text-muted-foreground">Only an Admin can change this.</p>}
+      </div>
+    </FormSection>
   )
 }
 

@@ -12,6 +12,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/solidtrace/cli/agenttask"
 )
 
 // The Stop hook. The wrapper installs it in the harness (a --settings
@@ -28,6 +30,11 @@ import (
 //     allows the stop, and the wrapper ends the Execution with the reason
 //     "no report" at the turn's result. A refusal of check 1 or 2 does not
 //     count as a "no report" refusal.
+//  4. The last report has the outcome done, and the Agent session's list
+//     of Agent tasks has a task in progress: refuse, one time for each
+//     report. The hook finds the list from its input (session_id and
+//     transcript_path). With no list, or one that it cannot read, it
+//     allows the stop.
 //
 // The run state file is not a secret and not a security boundary: the
 // agent can write it. A hook that cannot read or write the file allows the
@@ -56,10 +63,13 @@ type runState struct {
 	// The wrapper writes these. Turn is the count of results so far: the
 	// current turn's number. BackgroundTasks is the count of background
 	// tasks that run, from the last background_tasks_changed event.
-	// Reported tells that the Dispatcher took a report in this Execution.
+	// Reports is the count of the reports that the Dispatcher took in
+	// this Execution, and ReportDone tells that the last one has the
+	// outcome done.
 	Turn            int  `json:"turn"`
 	BackgroundTasks int  `json:"background_tasks"`
-	Reported        bool `json:"reported"`
+	Reports         int  `json:"reports"`
+	ReportDone      bool `json:"report_done"`
 	// Delivered is the count of the wrapper's messages (the task among
 	// them) whose replay echo came: only an echo with isReplay and a uuid
 	// that the wrapper wrote, never an isSynthetic event. ReportDelivered
@@ -69,9 +79,12 @@ type runState struct {
 	// The Stop hook writes these. BackgroundRefused is Turn + 1 of the
 	// last refusal for background tasks (0: none yet). MessageRefused is
 	// Delivered at the last refusal for a message after the report.
+	// TasksRefused is Reports at the last refusal for Agent tasks in
+	// progress.
 	BackgroundRefused int `json:"background_refused"`
 	NoReportRefusals  int `json:"no_report_refusals"`
 	MessageRefused    int `json:"message_refused"`
+	TasksRefused      int `json:"tasks_refused"`
 }
 
 // lockWait is the longest time that changeRunState waits for the lock.
@@ -136,12 +149,15 @@ func changeRunState(path string, create bool, change func(*runState)) error {
 	return err
 }
 
+// maxTasksNamed is how many Agent tasks in progress a refusal names.
+const maxTasksNamed = 3
+
 // stopDecision gives the reason to refuse the stop ("" allows it), and
-// records the refusal in s.
-func stopDecision(s *runState) string {
+// records the refusal in s. inProgress gives the Agent tasks in progress.
+func stopDecision(s *runState, inProgress func() []agenttask.Task) string {
 	// One refusal for each new message: an agent that does not report
 	// again does not loop on it.
-	if s.Reported && s.Delivered > s.ReportDelivered && s.MessageRefused != s.Delivered {
+	if s.Reports > 0 && s.Delivered > s.ReportDelivered && s.MessageRefused != s.Delivered {
 		s.MessageRefused = s.Delivered
 		return messageAfterReport
 	}
@@ -154,14 +170,65 @@ func stopDecision(s *runState) string {
 		return fmt.Sprintf("%d background tasks still run. If your report depends on their result, wait for it and "+
 			"report again. If not, stop them or stop now.", s.BackgroundTasks)
 	}
-	if !s.Reported && s.NoReportRefusals < maxNoReportRefusals {
+	if s.Reports == 0 && s.NoReportRefusals < maxNoReportRefusals {
 		s.NoReportRefusals++
 		return fmt.Sprintf("You did not report. Before you stop, run: solidtrace report --outcome "+
 			"done|needs-a-person|failed --summary \"<what you did, or why it failed>\" (with needs-a-person, also "+
 			"--question \"<your question>\"). This is refusal %d of %d: after it, a stop with no report fails the Run "+
 			"with the reason \"no report\".", s.NoReportRefusals, maxNoReportRefusals)
 	}
+	if s.ReportDone && s.TasksRefused != s.Reports {
+		if tasks := inProgress(); len(tasks) > 0 {
+			s.TasksRefused = s.Reports
+			return tasksInProgress(tasks)
+		}
+	}
 	return ""
+}
+
+// tasksInProgress is the refusal of check 4.
+func tasksInProgress(tasks []agenttask.Task) string {
+	var named []string
+	for _, t := range tasks[:min(len(tasks), maxTasksNamed)] {
+		named = append(named, t.ID+" "+t.Title)
+	}
+	list := strings.Join(named, "; ")
+	if more := len(tasks) - maxTasksNamed; more > 0 {
+		list += fmt.Sprintf("; and %d more", more)
+	}
+	count := "1 Agent task is"
+	if len(tasks) > 1 {
+		count = fmt.Sprintf("%d Agent tasks are", len(tasks))
+	}
+	return fmt.Sprintf("You reported done, but %s in progress in your task list: %s. Run 'solidtrace task done ID' "+
+		"for each task that is finished, and 'solidtrace task drop ID' for each task that is not needed. If work "+
+		"remains, do it and report again.", count, list)
+}
+
+// readTasksInProgress gives the Agent tasks in progress of the Agent session of
+// the hook input: none when the list is absent or cannot be read.
+func readTasksInProgress(input hookInput) []agenttask.Task {
+	id := input.SessionID
+	if id == "" || filepath.Base(id) != id || id == "." || id == ".." || !filepath.IsAbs(input.TranscriptPath) {
+		return nil
+	}
+	list, err := agenttask.Read(agenttask.File(input.TranscriptPath, id))
+	if err != nil {
+		return nil
+	}
+	var tasks []agenttask.Task
+	for _, t := range list.Tasks {
+		if t.State == agenttask.InProgress {
+			tasks = append(tasks, t)
+		}
+	}
+	return tasks
+}
+
+// hookInput is what the Stop hook reads of its input.
+type hookInput struct {
+	SessionID      string `json:"session_id"`
+	TranscriptPath string `json:"transcript_path"`
 }
 
 // StopHook is the Stop hook program. It reads the hook input on stdin,
@@ -169,6 +236,8 @@ func stopDecision(s *runState) string {
 // error, which does not refuse the stop) when the run state file cannot
 // be read or written.
 func StopHook(stdin io.Reader, stdout, stderr io.Writer, getenv func(string) string) int {
+	var input hookInput
+	_ = json.NewDecoder(io.LimitReader(stdin, 1<<20)).Decode(&input)
 	_, _ = io.Copy(io.Discard, io.LimitReader(stdin, 1<<20))
 	path := getenv(EnvRunState)
 	if path == "" {
@@ -176,7 +245,9 @@ func StopHook(stdin io.Reader, stdout, stderr io.Writer, getenv func(string) str
 		return 0
 	}
 	var reason string
-	err := changeRunState(path, false, func(s *runState) { reason = stopDecision(s) })
+	err := changeRunState(path, false, func(s *runState) {
+		reason = stopDecision(s, func() []agenttask.Task { return readTasksInProgress(input) })
+	})
 	if err != nil {
 		fmt.Fprintln(stderr, "wrapper stop-hook: the stop is allowed, because the run state is not available:", err)
 		return 1

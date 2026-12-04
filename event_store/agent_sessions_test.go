@@ -274,6 +274,79 @@ func TestTheCurrentStepOfAnAgentSessionOverTwoDaysAndAnUpgrade(t *testing.T) {
 	}
 }
 
+// tasksFile is the upload of a version of tasks.json, the Agent tasks of an
+// Agent session, with the body given.
+func tasksFile(sessionID string, version int, body string) unitUpload {
+	return unitUpload{path: sessionID + "/solidtrace/tasks.json", version: version, contentHash: fmt.Sprintf("sha256:%d", version), body: []byte(body)}
+}
+
+// The Agent tasks of an Agent session are in the row of its tasks.json, a
+// file with no lines: the highest version gives them, and a version that is
+// not a list gives none. An Agent session that the server parsed before it
+// kept them has none, until the file changes.
+func TestTheAgentTasksOfAnAgentSessionAreOfTheHighestVersionOfItsFile(t *testing.T) {
+	env := setupTestEnv(t)
+	defer env.Cleanup()
+	o := newAgentOrganization(t, env)
+	const (
+		one = `{"version":1,"next":2,"tasks":[{"id":"t1","title":"Read the parser","state":"in_progress","added_at":"2026-10-02T11:00:00Z","started_at":"2026-10-02T11:00:00Z"}]}` + "\n"
+		two = `{"version":1,"next":2,"tasks":[{"id":"t1","title":"Read <the> parser","state":"done","added_at":"2026-10-02T11:00:00Z","started_at":"2026-10-02T11:00:00Z","ended_at":"2026-10-02T11:04:00Z"}]}` + "\n"
+
+		summaryOfOne = `{"queued":0,"in_progress":1,"done":0,"dropped":0,"current":[{"title":"Read the parser","started_at":"2026-10-02T11:00:00Z"}],"last_done":[],"changed_at":"2026-10-02T11:00:00Z"}`
+		summaryOfTwo = `{"queued":0,"in_progress":0,"done":1,"dropped":0,"current":[],"last_done":["Read \u003cthe\u003e parser"],"changed_at":"2026-10-02T11:04:00Z"}`
+	)
+	expect := func(when, summary string, version uint32) {
+		t.Helper()
+		if s := sessionTotalsOf(t, env, o.project, laptopSession); s.TaskList != summary || s.TaskListVersion != version {
+			t.Errorf("%s: expected %q of version %d, got %q of version %d", when, summary, version, s.TaskList, s.TaskListVersion)
+		}
+	}
+	env.Clock.Set(time.Date(2026, 10, 2, 12, 0, 0, 0, time.UTC))
+	expectStatus(t, uploadUnit(t, env, o.secret, laptopSession, unitUpload{path: "session.jsonl", body: jsonl(personAt("u1", "2026-10-02T11:00:00Z", "Add a cart page"))}), 200)
+	expect("with no tasks.json", "", 0)
+	expectStatus(t, uploadUnit(t, env, o.secret, laptopSession, tasksFile(laptopSession, 1, one)), 200)
+	expect("version 1", summaryOfOne, 1)
+
+	env.Clock.Set(time.Date(2026, 10, 3, 12, 0, 0, 0, time.UTC))
+	expectStatus(t, uploadUnit(t, env, o.secret, laptopSession, tasksFile(laptopSession, 2, two)), 200)
+	expect("version 2 on the next day", summaryOfTwo, 2)
+
+	row := listAgentSessions(t, env, o.project, octoberRange).AgentSessions[0]
+	if string(row.TaskList) != summaryOfTwo || row.TaskListVersion != 2 || row.Last != "2026-10-02T11:00:00Z" {
+		t.Errorf("Expected the Agent tasks of version 2 in the row, and no activity from the file, got %s of version %d at %s", row.TaskList, row.TaskListVersion, row.Last)
+	}
+	status, line := readRawLine(t, env, o.project, laptopSession, map[string]any{"path": laptopSession + "/solidtrace/tasks.json", "version": 2, "offset": 0})
+	if status != 200 || line.Cut || line.Line != strings.TrimSpace(two) {
+		t.Errorf("Expected the whole file as one raw line, got %d: %+v", status, line)
+	}
+
+	// Version 1 parsed after version 2.
+	if err := env.ClickHouse.Conn().Exec(context.Background(), `INSERT INTO agent_sessions (project_id, day, session_id, path, version, task_list)
+		SELECT project_id, toDate('2026-10-04'), session_id, path, version, task_list FROM agent_sessions WHERE version = 1 AND task_list != ''`); err != nil {
+		t.Fatal(err)
+	}
+	expect("version 1 parsed after version 2", summaryOfTwo, 2)
+
+	// The database as an install from before the Agent tasks has it.
+	for _, statement := range []string{
+		`ALTER TABLE agent_sessions DROP COLUMN task_list`,
+		`DELETE FROM schema_migrations WHERE version = 11207`,
+	} {
+		if err := env.ClickHouse.Conn().Exec(context.Background(), statement); err != nil {
+			t.Fatalf("%s: %v", statement, err)
+		}
+	}
+	env.Reopen(t)
+	expect("parsed before the column", "", 0)
+	expectStatus(t, uploadUnit(t, env, o.secret, laptopSession, tasksFile(laptopSession, 3, one)), 200)
+	expect("version 3", summaryOfOne, 3)
+	expectStatus(t, uploadUnit(t, env, o.secret, laptopSession, tasksFile(laptopSession, 4, "{")), 200)
+	expect("version 4, which is not a list", "", 0)
+	if s := sessionTotalsOf(t, env, o.project, laptopSession); s.PersonMessages != 1 || s.Title != "Add a cart page" {
+		t.Errorf("Expected the transcript's totals, got %+v", s)
+	}
+}
+
 func TestTheTotalsOfARunsAgentSessionCarryTheRun(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
@@ -456,6 +529,9 @@ func TestRetentionDropsTheTotalsOfTheSameDaysAsTheRawTable(t *testing.T) {
 	o.rows.project(o.organization)
 
 	at := func(day int) time.Time { return time.Date(2026, 10, day, 12, 0, 0, 0, time.UTC) }
+	env.Clock.Set(at(1))
+	expectStatus(t, uploadUnit(t, env, o.secret, laptopSession, tasksFile(laptopSession, 1,
+		`{"version":1,"next":2,"tasks":[{"id":"t1","title":"Plan","state":"queued","added_at":"2026-10-01T12:00:00Z"}]}`)), 200)
 	offset := 0
 	for _, day := range []int{1, 3, 4} {
 		env.Clock.Set(at(day))
@@ -464,8 +540,8 @@ func TestRetentionDropsTheTotalsOfTheSameDaysAsTheRawTable(t *testing.T) {
 		offset += len(body)
 		env.ProcessAgentFiles(t)
 	}
-	if s := sessionTotalsOf(t, env, o.project, laptopSession); s.PersonMessages != 3 || len(s.Flags) != 0 {
-		t.Fatalf("Expected three person messages and no flags at first, got %+v", s)
+	if s := sessionTotalsOf(t, env, o.project, laptopSession); s.PersonMessages != 3 || len(s.Flags) != 0 || s.TaskList == "" {
+		t.Fatalf("Expected three person messages, the Agent tasks and no flags at first, got %+v", s)
 	}
 
 	// Retention of 2 days on October 6th keeps October 4th: the start of
@@ -473,8 +549,8 @@ func TestRetentionDropsTheTotalsOfTheSameDaysAsTheRawTable(t *testing.T) {
 	env.Clock.Set(at(6))
 	env.DeleteLogsPastRetention(t)
 	s := sessionTotalsOf(t, env, o.project, laptopSession)
-	if s.PersonMessages != 1 || !s.First.Equal(at(4)) || !slices.Equal(s.Flags, []string{"partial"}) {
-		t.Errorf("Expected the totals of October 4th, flagged partial, got %+v", s)
+	if s.PersonMessages != 1 || !s.First.Equal(at(4)) || !slices.Equal(s.Flags, []string{"partial"}) || s.TaskList != "" {
+		t.Errorf("Expected the totals of October 4th, flagged partial, with no Agent tasks, got %+v", s)
 	}
 
 	consoleExec(t, env, "DELETE FROM projects WHERE id = ?", o.project)

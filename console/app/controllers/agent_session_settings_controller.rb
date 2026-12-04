@@ -1,9 +1,9 @@
 # frozen_string_literal: true
 
 # Organization settings → Agent sessions: the turn-on of Agent sessions,
-# which makes the Organization's Agent Project, its captured repositories,
-# through AgentSessionsSettings, its Evidence Retention, and the forge
-# tokens of the PR states. Each member
+# which makes the Organization's Agent Project, its captured repositories
+# and their task lists, through AgentSessionsSettings, its Evidence
+# Retention, and the forge tokens of the PR states. Each member
 # reads the page; only the Organization's Admins turn on and save, and
 # anyone else's write is 403. Someone outside the Organization gets 404
 # (set_current_org).
@@ -14,8 +14,8 @@ class AgentSessionSettingsController < ApplicationController
   CONFIRMATIONS_SHOWN = 20
 
   before_action :set_current_org
-  before_action :require_admin, only: [ :create, :update, :evidence_retention, :forge_token, :remove_forge_token ]
-  before_action :require_agent_project, only: [ :update, :evidence_retention, :forge_token, :remove_forge_token ]
+  before_action :require_admin, only: [ :create, :update, :task_lists, :evidence_retention, :forge_token, :remove_forge_token ]
+  before_action :require_agent_project, only: [ :update, :task_lists, :evidence_retention, :forge_token, :remove_forge_token ]
 
   def show
     render inertia: "Settings/AgentSessions", props: page_props
@@ -31,6 +31,14 @@ class AgentSessionSettingsController < ApplicationController
   def update
     answer AgentSessionsSettings.save(project: @current_org.agent_project, user: current_user, entries: entries,
       confirmed: params[:confirmed]), "Captured repositories saved"
+  end
+
+  # A save of the captured repositories whose agents are told to keep their
+  # Agent tasks. No MCP tool names the captured repositories, so this
+  # switch stays with them in Console.
+  def task_lists
+    answer AgentSessionsSettings.save_task_lists(project: @current_org.agent_project,
+      entries: entries(:task_list_repositories)), "Task lists saved"
   end
 
   def evidence_retention
@@ -65,8 +73,8 @@ class AgentSessionSettingsController < ApplicationController
 
   # The entries as the form sends them: an array, where [""] is an empty
   # list, as a form can't send an empty array.
-  def entries
-    Array(params[:captured_repositories]).map(&:to_s).reject(&:blank?)
+  def entries(name = :captured_repositories)
+    Array(params[name]).map(&:to_s).reject(&:blank?)
   end
 
   def require_admin
@@ -92,6 +100,7 @@ class AgentSessionSettingsController < ApplicationController
         on: project.present?,
         project: project && ProjectSerializer.new(project).as_json,
         captured_repositories: project&.captured_repositories || [],
+        task_list_repositories: project&.task_list_repositories || [],
         evidence_retention_days: project&.evidence_retention_days,
         confirmations: project ? confirmations(project) : [],
         pr_states: project && pr_states(project),

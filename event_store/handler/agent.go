@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -13,6 +14,7 @@ import (
 	"github.com/solidtrace/event_store/pkg/clock"
 	"github.com/solidtrace/event_store/pkg/logger"
 	"github.com/solidtrace/event_store/redaction"
+	"github.com/solidtrace/event_store/storage"
 )
 
 // AgentAPIPath is where the agent ingest API is on the ingest listener. A
@@ -43,6 +45,7 @@ type AgentTokens interface {
 // its Agent Project, the extra Redaction patterns, and the Console URL.
 type AgentSettings interface {
 	CapturedRepositories(organizationID int64) ([]string, error)
+	TaskListRepositories(organizationID int64) ([]string, error)
 	AgentProject(organizationID int64) (uint32, bool, error)
 	RedactionPatterns() ([]string, error)
 	ConsoleURL() (string, error)
@@ -212,12 +215,23 @@ func (h *AgentHandler) CapturedRepositories(c *fiber.Ctx) error {
 		logger.L.Error("Failed to read the captured repositories", "organization_id", token.Organization.ID, "error", err)
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "The captured repositories could not be read. Try again later."})
 	}
+	// An older Console has no task lists: the agents are then not told,
+	// and the capture still works. Another failure is not an empty list,
+	// because the CLI keeps the answer.
+	taskLists, err := h.settings.TaskListRepositories(token.Organization.ID)
+	if errors.Is(err, storage.ErrNoTaskLists) {
+		taskLists = []string{}
+	} else if err != nil {
+		logger.L.Error("Failed to read the task-list repositories", "organization_id", token.Organization.ID, "error", err)
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "The task-list repositories could not be read. Try again later."})
+	}
 	return c.JSON(fiber.Map{
 		"organization": fiber.Map{
 			"name": token.Organization.Name,
 			"slug": token.Organization.Slug,
 		},
-		"captured_repositories": entries,
+		"captured_repositories":  entries,
+		"task_list_repositories": taskLists,
 	})
 }
 

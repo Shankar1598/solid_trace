@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/solidtrace/cli/agentapi"
+	"github.com/solidtrace/cli/agenttask"
 	"github.com/solidtrace/cli/credentials"
 	"github.com/solidtrace/cli/signin"
 )
@@ -86,7 +87,11 @@ Usage:
       The same, in the background: it reads the hook input, starts
       solidtrace capture with it, and returns at once. The hooks of the
       SolidTrace plugin for Claude Code run this. PostToolUse starts at
-      most one capture in 30 seconds for each Agent session.
+      most one capture in 30 seconds for each Agent session. At
+      SessionStart in a repository whose task list an Admin turned on, it
+      also prints the instruction to keep the Agent tasks as the agent's
+      context, from the captured repositories list kept on this machine
+      (not in a Run).
   solidtrace capture status [--all]
       Show whether capture works on this machine: each setup step (the
       sign-in, the Claude Code plugin, the captured repositories list and
@@ -187,6 +192,18 @@ Usage:
       saved work restored, to its report and PR. With no MESSAGE, the
       agent is told to continue the task. Only the person who took the
       Run over, or an Admin, can hand it back.
+  solidtrace wait [--dispatcher URL] RUN_ID...
+      Wait until one or more of the Runs waits on a person, is done,
+      failed or stopped, or is closed. It reads each Run every 15
+      seconds, the first time at once, and looks at the state, not at a
+      change: a Run that already waits ends the wait at once. It prints
+      each Run that ended the wait (its id, state, reason, question,
+      summary and link), and exits 0. Before the next wait, answer each
+      Run that ended the wait, or remove its id: else it ends the next
+      wait at once. A read that gets no answer does not end the wait, up
+      to 30 in a row. In a Claude Code session, run it in the background
+      (the Bash tool's run_in_background): Claude Code wakes the Agent
+      session when the command ends. Ctrl-C stops the wait, not the Runs.
   solidtrace runs list [--dispatcher URL]
       List the Runs of your Organization, newest first.
   solidtrace runs get [--dispatcher URL] RUN_ID
@@ -407,6 +424,26 @@ Usage:
       CLAUDE_EFFORT (high when it is empty). A model with no effort runs
       at high. The sessions role has an effort only when its value has
       one.
+  solidtrace task add TITLE [--start] [--session ID]
+  solidtrace task start ID [--session ID]
+  solidtrace task done ID [--session ID]
+  solidtrace task drop ID [--session ID]
+  solidtrace task list [--json] [--session ID]
+      Keep the list of the Agent tasks of the Agent session: the steps of
+      its work, which its agent and its subagents add, start and end. The
+      Agent session is --session, else ` + ClaudeSessionEnv + `, which
+      Claude Code sets. The list is
+      <project folder>/<Agent session>/solidtrace/tasks.json, which uploads
+      with the Agent session. add gives the open Agent task (queued or in
+      progress) with TITLE when there is one, and --start starts it. start
+      also reopens an Agent task that is done or dropped. TITLE is one line
+      of at most ` + strconv.Itoa(agenttask.MaxTitle) + ` characters. Each command prints the Agent task
+      as <id> <state> <title>, and changes nothing when it runs again. list
+      prints each Agent task, and --json prints the file's object. Exit 1
+      when there is no Agent session, or it has no transcript; when there
+      is no Agent task ID, or TITLE is not valid; when the file would be
+      more than ` + strconv.Itoa(agenttask.FileLimit) + ` bytes, or is not a list of version 1; or when
+      a change finds a symbolic link in the path, or the write fails.
   solidtrace evidence add FILE... [--caption TEXT] [--session ID]
       Upload each FILE as an Evidence file of the Agent session: a PNG,
       JPEG, WebP or GIF image, or an MP4 or WebM video, of at most ` + evidenceLimit + `,
@@ -436,7 +473,7 @@ func Run(ctx context.Context, args []string, env Env) int {
 			return captureStatus(ctx, args[2:], env)
 		}
 		if len(args) > 1 && args[1] == "--detach" {
-			return detachHook(env)
+			return detachHook(ctx, env)
 		}
 		return captureHook(ctx, env)
 	case "auto-update":
@@ -459,6 +496,8 @@ func Run(ctx context.Context, args []string, env Env) int {
 		return handBack(ctx, args[1:], env)
 	case "interrupt":
 		return interrupt(ctx, args[1:], env)
+	case "wait":
+		return wait(ctx, args[1:], env)
 	case "projects":
 		return projects(ctx, args[1:], env)
 	case "connections":
@@ -475,6 +514,8 @@ func Run(ctx context.Context, args []string, env Env) int {
 		return pr(ctx, args[1:], env)
 	case "review":
 		return reviewCommand(ctx, args[1:], env)
+	case "task":
+		return taskCommand(args[1:], env)
 	case "evidence":
 		return evidence(ctx, args[1:], env)
 	case "resume":

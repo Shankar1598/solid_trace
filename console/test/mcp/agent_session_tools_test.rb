@@ -15,6 +15,11 @@ class McpAgentSessionToolsTest < ActiveSupport::TestCase
   RUN = "7d1e5a90-2c4b-4f7a-8e61-5b3c9d0a2e17"
   STEP = { "person_message" => "Add a cart page", "tool_call" => { "name" => "Bash", "description" => "Run the tests" },
            "last_line_kind" => "assistant/tool_use" }.freeze
+  TASK_LIST = { "queued" => 0, "in_progress" => 1, "done" => 0, "dropped" => 0,
+                "current" => [ { "title" => "Read <b>the parser</b>", "started_at" => "2026-10-02T11:00:00Z" } ],
+                "last_done" => [], "changed_at" => "2026-10-02T11:00:00Z" }.freeze
+  TASK = { "id" => "t1", "title" => "Read <b>the parser</b>", "state" => "in_progress", "added_at" => "2026-10-02T11:00:00Z",
+           "started_at" => "2026-10-02T11:00:00Z" }.freeze
 
   setup do
     @admin = create(:user, name: "Ada", email: "ada@example.com")
@@ -45,6 +50,9 @@ class McpAgentSessionToolsTest < ActiveSupport::TestCase
     assert_not own.key?("user_id")
     assert_equal [ "", "Cart page" ], [ run["title"], own["title"] ]
     assert_equal STEP, own["current_step"]
+    assert_equal TASK_LIST, own["task_list"]
+    assert_equal [], [ run, own ].flat_map(&:keys) & %w[task_list_version]
+    assert_not run.key?("task_list")
     assert_not run.key?("current_step")
     assert_equal "http://console.test/acme/agent_sessions/#{CART}", own["link"]
     assert_equal({ "agent_sessions" => 2, "input_tokens" => 20, "output_tokens" => 100, "cache_read_tokens" => 2000,
@@ -188,10 +196,58 @@ class McpAgentSessionToolsTest < ActiveSupport::TestCase
     assert_equal [ "claude-opus-5-5", "high" ], got.json["steps"].second.values_at("model", "effort")
     assert_equal "high", session["effort"]
     assert_equal STEP, session["current_step"]
+    assert_not session.key?("task_list")
+    assert_not got.json.key?("tasks")
     assert_equal({ "kind" => "person", "name" => "Bob" }, got.json["steps"].first["from"])
     assert_equal "c2", got.json["next_cursor"]
     assert_equal "estimate at list prices", got.json["cost_label"]
     assert_equal "http://console.test/acme/agent_sessions/#{CART}", got.link
+  end
+
+  test "get_agent_session gives the whole list of Agent tasks, from the file of the version that the summary is of" do
+    stub_session(task_list: TASK_LIST, task_list_version: 3)
+    asked = stub_request(:post, "#{EventStore.base_url}/api/#{@agent.id}/agent-sessions/#{CART}/line")
+      .with(body: { path: "#{CART}/solidtrace/tasks.json", version: 3, offset: 0 }.to_json)
+      .to_return(status: 200, headers: { "Content-Type" => "application/json" },
+                 body: { line: { version: 1, next: 2, tasks: [ TASK ] }.to_json, cut: false }.to_json)
+
+    got = call_tool(:get_agent_session, user: @member, agent_session: CART)
+
+    assert_requested asked
+    assert_equal TASK_LIST, got.json.dig("agent_session", "task_list")
+    assert_not got.json["agent_session"].key?("task_list_version")
+    assert_equal [ TASK ], got.json["tasks"]
+    assert_not got.json.key?("tasks_error")
+  end
+
+  test "get_agent_session gives the whole list on the page with no cursor only" do
+    stub_session(task_list: TASK_LIST, task_list_version: 3)
+
+    got = call_tool(:get_agent_session, user: @member, agent_session: CART, cursor: "c2")
+
+    assert_equal TASK_LIST, got.json.dig("agent_session", "task_list")
+    assert_not got.json.key?("tasks")
+  end
+
+  test "get_agent_session keeps the summary and says why when the whole list cannot be read" do
+    stub_session(task_list: TASK_LIST, task_list_version: 3)
+    json = { "Content-Type" => "application/json" }
+    { { status: 500, body: "boom" } => "500",
+      { status: 404, headers: json, body: { error: "the Agent session has no such line" }.to_json } => "no such line",
+      { status: 400, headers: json, body: { error: "path is required" }.to_json } => "path is required",
+      { status: 200, headers: json, body: { line: "{", cut: false }.to_json } => "Agent tasks",
+      { status: 200, headers: json, body: { line: "{}", cut: true }.to_json } => "does not hold the whole list" }.each do |answer, reason|
+      stub_request(:post, "#{EventStore.base_url}/api/#{@agent.id}/agent-sessions/#{CART}/line").to_return(**answer)
+
+      got = call_tool(:get_agent_session, user: @member, agent_session: CART)
+
+      assert_not got.error?, reason
+      assert_equal TASK_LIST, got.json.dig("agent_session", "task_list"), reason
+      assert_equal [ "Add a cart page", "Done.", "cart.go" ], got.json["steps"].pluck("text"), reason
+      assert got.json.key?("tasks"), reason
+      assert_nil got.json["tasks"], reason
+      assert_match reason, got.json["tasks_error"]
+    end
   end
 
   test "get_agent_session reads the next page of a subagent's transcript, and searches with a text" do
@@ -317,7 +373,7 @@ class McpAgentSessionToolsTest < ActiveSupport::TestCase
       .with(body: hash_including({ from: from, to: to }.merge(filters).stringify_keys))
       .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: {
         agent_sessions: [ row(RUN, user_id: @admin.id, cost: nil, run_id: "run_42", project: "shop", effort: ""),
-                          row(CART, user_id: @member.id, cost: 0.00174) ],
+                          row(CART, user_id: @member.id, cost: 0.00174).merge(task_list: TASK_LIST, task_list_version: 3) ],
         totals: { agent_sessions: 2, input_tokens: 20, output_tokens: 100, cache_read_tokens: 2000, cache_write_tokens: 200,
                   cost_usd: 0.00174, no_cost: 1 },
         more: more, repositories: [ "github.com/acme/shop" ],
@@ -336,9 +392,9 @@ class McpAgentSessionToolsTest < ActiveSupport::TestCase
                          steps: steps.map { |text| step("assistant", text) }, next_cursor: next_cursor }.to_json)
   end
 
-  def stub_session(body: {}, status: 200)
+  def stub_session(body: {}, status: 200, **header)
     answer = {
-      agent_session: row(CART, user_id: @member.id, cost: 0.01, folder: "apps/web"),
+      agent_session: row(CART, user_id: @member.id, cost: 0.01, folder: "apps/web").merge(header),
       subagents: [ { path: "subagents/agent-a1.jsonl", agent_id: "a1", tool_use_id: "toolu_9",
                      first: "2026-10-02T11:00:02Z", last: "2026-10-02T11:00:03Z" } ],
       steps: [ step("person", "Add a cart page"),

@@ -40,7 +40,8 @@ type sessionDay struct {
 }
 
 // newSessionTotals starts the totals of a range with what each unit gives
-// with no lines read: its start at offset 0, its flags and its parent.
+// with no lines read: its start at offset 0, its flags, its parent and its
+// Agent tasks.
 func newSessionTotals(units []storage.AgentFileUnit) *sessionTotals {
 	t := &sessionTotals{rows: map[sessionDayKey]*sessionDay{}}
 	for _, unit := range units {
@@ -49,6 +50,7 @@ func newSessionTotals(units []storage.AgentFileUnit) *sessionTotals {
 			row.HasStart = true
 		}
 		row.Flags |= unit.Flags
+		row.TaskList = max(row.TaskList, taskListOfFile(unit))
 		// An uploader can learn the parent after the first upload.
 		row.Session.ParentSessionID = max(row.Session.ParentSessionID, unit.Session.ParentSessionID)
 		stored := unit.StoredAt.UTC()

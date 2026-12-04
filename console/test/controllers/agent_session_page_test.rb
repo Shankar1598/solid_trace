@@ -34,6 +34,7 @@ class AgentSessionPageTest < ActionDispatch::IntegrationTest
       repository: "github.com/acme/shop", folder: "apps/web", run_id: run_id, project: project, parent_session_id: PARENT,
       model: "claude-opus-5-5", effort: "high", input_tokens: 20, output_tokens: 100, cache_read_tokens: 2000, cache_write_tokens: 200,
       cost_usd: 0.01, person_messages: 1, turns: 1, tool_calls: 1, subagents: 1, flags: flags,
+      task_list: { queued: 1 }, task_list_version: 2,
     }
   end
 
@@ -82,6 +83,7 @@ class AgentSessionPageTest < ActionDispatch::IntegrationTest
     assert_equal [ "github.com/acme/shop", "apps/web", PARENT, "claude-opus-5-5", "high", 0.01 ],
       header.values_at("repository", "folder", "parent_session_id", "model", "effort", "cost_usd")
     assert_equal "Cart page", header["title"]
+    assert_equal [], header.keys & %w[task_list task_list_version], "the page shows no Agent tasks"
     assert_equal "estimate at list prices", view["cost_label"]
     assert_nil view["resume_warning"]
 

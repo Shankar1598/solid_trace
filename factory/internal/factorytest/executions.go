@@ -66,13 +66,16 @@ func MainIfAsked() {
 	case hcName:
 		os.Exit(fakehc.Main(os.Args[1:], os.Getenv, os.Stdout, os.Stderr))
 	case solidtraceName:
+		home, _ := os.UserHomeDir()
 		os.Exit(command.Run(context.Background(), os.Args[1:], command.Env{
 			Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr,
-			ConfigDir:   filepath.Join(os.TempDir(), "solidtrace-agent-config"),
-			HTTP:        &http.Client{Timeout: 30 * time.Second},
-			Now:         time.Now,
-			Version:     "0.0.0-test",
-			AgentSocket: os.Getenv(agentsocket.Env),
+			ConfigDir:         filepath.Join(os.TempDir(), "solidtrace-agent-config"),
+			HTTP:              &http.Client{Timeout: 30 * time.Second},
+			Now:               time.Now,
+			Version:           "0.0.0-test",
+			AgentSocket:       os.Getenv(agentsocket.Env),
+			ClaudeSessionID:   os.Getenv(command.ClaudeSessionEnv),
+			ClaudeProjectsDir: command.ClaudeProjectsDir(os.Getenv, home),
 		}))
 	}
 }

@@ -18,6 +18,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/solidtrace/cli/agenttask"
 )
 
 // Path is where the API is under the Dispatcher's URL.
@@ -108,8 +110,9 @@ func TextSHA256(text string) string {
 // CommandsNote starts the first message of each Agent session that an
 // Execution starts (not of a resume, which has it): the factory's commands
 // that the agent uses in each Run, from the CLI, a ticket, a schedule or a
-// webhook. EventStore reads its first sentence and its end, so that the
-// title and the current step of the Agent session show the task (runTask).
+// webhook, and the instruction to keep the Agent tasks. EventStore reads
+// its first sentence and its end, so that the title and the current step
+// of the Agent session show the task (runTask).
 const CommandsNote = "You work in a SolidTrace factory Run. Use these commands:\n" +
 	"- 'solidtrace check' runs the checks of the repository's factory file; 'solidtrace check COMMAND' runs " +
 	"COMMAND as a check. Each check is Evidence of the Run.\n" +
@@ -117,6 +120,7 @@ const CommandsNote = "You work in a SolidTrace factory Run. Use these commands:\
 	"a later call changes the title or the description. Commit your changes first. Open the PR only in this way.\n" +
 	"- 'solidtrace report --outcome done|needs-a-person|failed --summary TEXT' reports the end of your work. " +
 	"With needs-a-person, also give --question TEXT.\n\n" +
+	agenttask.Instruction + "\n" +
 	"The task:\n\n"
 
 // ActorTracker is the kind of a Run's starter that is a tracker user.

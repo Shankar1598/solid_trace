@@ -308,6 +308,10 @@ _Avoid_: session (alone), conversation, thread, chat
 What an **Agent session** works on now: its last person message, the last text of an agent's reply, its last tool call (the name, and the description when the call has one), and the kind of its last line with a timestamp. EventStore takes it from the main transcript at ingest, not from a subagent's. It is what the agent did last, not the agent's claim of what remains.
 _Avoid_: status, progress, activity, task
 
+**Agent task**:
+One step of the work of one **Agent session**, kept by its agent in a file of the Agent session with `solidtrace task`: queued, in progress, done or dropped. Subagents keep their steps in the same list. It is the agent's claim.
+_Avoid_: task (alone), todo, step (alone), ticket
+
 **Review record**:
 The record of a PR's reviews that the `open-pr` and `update-pr` skills write to a file in the folder of the **Agent session** with `solidtrace review final`, at the end of the Agent session (in an older Agent session, at the end of its final reply): each review run, each finding with every decision on it and its outcome, the problems that a person, an agent or a test run found and the reviews missed, and the confirmations. Each `update-pr` writes the next round of the same PR. SolidTrace keeps it from the uploaded Agent session, and the newest round is the PR's record.
 _Avoid_: PR record, review report, findings record
@@ -441,6 +445,7 @@ _Avoid_: command, mention, slash command
 - An **Organization** with **Require two-factor** admits only members who have **Two-factor**, with an **Authenticator app** or a **Passkey**
 - An **Agent session** belongs to its **Organization**'s **Agent Project**; an engineer's own Agent session has no **Run**, and is recorded only in a **Captured repository**
 - A **Review record** comes from the file that `solidtrace review final` writes in the folder of an **Agent session** (in an older Agent session, from its final reply). That file uploads with the Agent session. The Review record is in the same **Agent Project**, with the same **Retention**
+- An **Agent session** has the **Agent tasks** that its agent and its subagents keep with `solidtrace task`, in one file that uploads with the Agent session
 - An **Agent session** has the **Evidence files** that its agent uploaded, and the PR body links to each of them
 - The **Agent Project**'s **Evidence Retention** decides when its **Evidence files** are deleted
 - The **Agent Project**'s key sends Claude Code telemetry as **Logs** of the Agent Project; only the telemetry of a **Captured repository** is kept

@@ -13,13 +13,24 @@ import (
 	"testing"
 	"time"
 
+	"github.com/solidtrace/cli/agenttask"
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
 // EventStore's title and current step give the task after the note, and
 // find the note by these two texts (runTask in event_store/agentprocessing).
+// runTask cuts the message at the first end, so the note has it one time.
 func TestCommandsNoteHasTheStartAndTheEndThatEventStoreReads(t *testing.T) {
 	if !strings.HasPrefix(dispatcherapi.CommandsNote, "You work in a SolidTrace factory Run.") || !strings.HasSuffix(dispatcherapi.CommandsNote, "\nThe task:\n\n") {
+		t.Fatalf("the note: %q", dispatcherapi.CommandsNote)
+	}
+	if _, task, _ := strings.Cut(dispatcherapi.CommandsNote+"Fix the cart", "\nThe task:\n\n"); task != "Fix the cart" {
+		t.Errorf("runTask would give %q, want the task", task)
+	}
+}
+
+func TestCommandsNoteTellsTheAgentToKeepItsAgentTasks(t *testing.T) {
+	if !strings.Contains(dispatcherapi.CommandsNote, "\n\n"+agenttask.Instruction+"\nThe task:") {
 		t.Fatalf("the note: %q", dispatcherapi.CommandsNote)
 	}
 }

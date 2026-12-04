@@ -4,7 +4,7 @@ import { format } from 'date-fns'
 import { Badge } from '@/components/ui/badge'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { agentSessionPath, agoText, titleOf, whoText } from '@/lib/agentSessions'
-import { activityOf, FLEET_GROUPS, groupRows, QUIET_AFTER_MS, restText, type FleetGroup, type FleetRow } from '@/lib/fleet'
+import { activityOf, FLEET_GROUPS, groupRows, QUIET_AFTER_MS, restText, taskListText, type FleetGroup, type FleetRow } from '@/lib/fleet'
 import { stateText, stateTone } from '@/lib/runs'
 import { cn } from '@/lib/utils'
 
@@ -66,11 +66,13 @@ function Row({ row, group, slug, factoryOn, now }: Props & { row: FleetRow; grou
         )}
         <Title row={row} slug={slug} quiet={group === 'quiet'} strong={needsYou && !(row.kind === 'run' && row.question)} />
         <Who row={row} slug={slug} factoryOn={factoryOn} group={group} />
+        {needsYou && <Tasks row={row} group={group} now={now} />}
         <div className="mt-1 text-xs text-muted-foreground sm:hidden"><Age last={row.last} now={now} group={group} /></div>
       </TableCell>
       {!needsYou && (
         <TableCell data-cell="step" className={cn('align-top whitespace-normal break-words max-sm:block max-sm:py-0.5', group === 'quiet' && 'text-muted-foreground')}>
           {group === 'working' ? <Activity row={row} /> : <AtRest row={row} />}
+          <Tasks row={row} group={group} now={now} />
         </TableCell>
       )}
       <TableCell className="align-top text-xs whitespace-nowrap max-sm:hidden" data-cell="last"><Age last={row.last} now={now} group={group} /></TableCell>
@@ -139,6 +141,23 @@ function AtRest({ row }: { row: FleetRow }) {
     <div className="line-clamp-1">
       {rest && <span data-text="last-line" className="mr-2">{rest}</span>}
       {last && <span data-text="last-text" title={last}>{last}</span>}
+    </div>
+  )
+}
+
+/** The Agent tasks of the row, in one line when they fit; a long title is cut. */
+function Tasks({ row, group, now }: { row: FleetRow; group: FleetGroup; now: Date }) {
+  const text = taskListText(row, group, now)
+  if (!text) return null
+  return (
+    <div data-text="task-list" className="mt-0.5 flex flex-wrap gap-x-2 text-xs text-muted-foreground">
+      <span>{text.counts}</span>
+      {text.current && (
+        <span className="flex max-w-full min-w-0 gap-x-2">
+          <span className="truncate" title={text.current.title}>{text.current.title}</span>
+          <span className="shrink-0">{text.current.span}</span>
+        </span>
+      )}
     </div>
   )
 }

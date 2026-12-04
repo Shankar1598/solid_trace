@@ -10,7 +10,8 @@ SolidTrace records the Claude Code Agent sessions of an Organization's engineers
 - `sessions-capture`: `solidtrace capture` uploads the transcripts of captured repositories, and never the others.
 - `sessions-list`: `/<org>/agent_sessions` has the table `Agent sessions` with `tr[data-session]` rows, the region `Totals of the rows`, and person and repository comboboxes.
 - `sessions-nav`: the sidebar's **Coding agents** group (`button` with `aria-expanded`) holds the links Fleet, Agent sessions and Review records, with others. It is open on their pages, and elsewhere stays as the viewer last left it, also after a reload. Only the link of the page has `aria-current="page"`.
-- `sessions-fleet`: `/<org>/fleet` has the table `Fleet`, with `tr[data-run]` for each Active Run and `tr[data-session]` for each other Agent session of the last 24 hours, and their current step. The rows change with no reload.
+- `sessions-fleet`: `/<org>/fleet` has the table `Fleet`, with `tr[data-run]` for each Active Run and `tr[data-session]` for each other Agent session of the last 24 hours, and their current step, and `[data-text="task-list"]` in a row with Agent tasks. The rows change with no reload.
+- `sessions-tasks`: `solidtrace task add|start|done|drop|list` keeps the Agent tasks of an Agent session in `<session id>/solidtrace/tasks.json`. After an upload, `list_agent_sessions` gives their summary as `task_list`, `get_agent_session` gives all of them as `tasks`, and `get_run` as `task_lists`.
 - `sessions-page`: `/<org>/agent_sessions/<id>` has `[data-section="agent-session-header"]`, `[data-step=...]` steps, `[data-subagent]` inside its `Agent` tool step, `Show full` on a cut output, and secrets as `*`.
 
 ## How to get to it (user POV)
@@ -19,6 +20,7 @@ SolidTrace records the Claude Code Agent sessions of an Organization's engineers
 - Sidebar group **Coding agents**, link **Fleet**, which opens `/<org>/fleet`.
 - Settings → Agent sessions (an admin), and Capture setup (any member).
 - `solidtrace login --device` and `solidtrace capture` in a terminal, or the Claude Code plugin's hook.
+- `solidtrace task` in the Bash tool of a Claude Code agent, or in a terminal with `--session`.
 
 ## Driving it with verify
 
@@ -29,7 +31,8 @@ Preconditions:
 
 - **Capture to pages.** `"$V" flow -- e2e/flows/agent-sessions.spec.ts`. Pass: the admin and the member sign in with the device flow, the fixture transcripts upload through `solidtrace capture`, and the list and the page show them with their totals, filters, subagent and a redacted secret.
 - **Coding agents group.** `"$V" flow -- e2e/flows/coding-agents-nav.spec.ts`. Pass: the group opens and closes, keeps the choice after a reload, works with no localStorage, and lights only the link of the page. The test folder has screenshots in light and dark.
-- **Fleet.** `"$V" flow -- e2e/flows/fleet.spec.ts`. Pass: a waiting Run, a working Run and a local Agent session show with their texts as plain text, and the rows change after a new upload with no reload.
+- **Fleet.** `"$V" flow -- e2e/flows/fleet.spec.ts`. Pass: a waiting Run, a working Run and a local Agent session show with their texts as plain text, the local one shows its Agent tasks, and the rows change after a new upload with no reload.
+- **Agent tasks.** Build the CLI, and set `CLAUDE_CONFIG_DIR` and `SOLIDTRACE_CONFIG_DIR` to empty temporary folders. Put a transcript `projects/-x/<uuid>.jsonl` in the first. Then run `solidtrace task add "Read the parser" --start --session <uuid>`, `task done t1 --session <uuid>` and `task list --session <uuid>`. Pass: `t1 in_progress Read the parser`, then `t1 done Read the parser` two times, and one line of JSON in `projects/-x/<uuid>/solidtrace/tasks.json`. For the MCP part, upload the Agent session with `solidtrace capture`, as the Capture to pages flow does, and call `list_agent_sessions` and `get_agent_session` before and after a `task done`. Pass: `task_list` and `tasks` show the change.
 - **Setup page.** `"$V" snap --path /solid-trace-org/settings/agent_sessions/setup --name capture-setup --as member`. Pass: status 200, and the ARIA snapshot has the install command with this stack's ports.
 - **Side effect.** `curl -s 'http://127.0.0.1:4201/?user=solidtrace' --data-binary 'SHOW TABLES FROM solidtrace_verify_s1'`, then count the rows of the Agent transcripts table that it lists. The count goes up after a capture.
 - **Proof.** The traces in `<run>/evidence/flow-<time>/playwright/`.

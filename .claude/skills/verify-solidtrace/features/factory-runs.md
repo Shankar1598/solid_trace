@@ -17,7 +17,7 @@ A Run is one piece of work that the factory's Dispatcher gives to an agent. A me
 ## How to get to it (user POV)
 
 - Sidebar link `Runs`. It is there only when the install has a Dispatcher URL.
-- `solidtrace start`, `solidtrace runs`, `solidtrace stop`, `solidtrace message`, `solidtrace take-over` and `solidtrace interrupt` in a terminal, after `solidtrace login --device`.
+- `solidtrace start`, `solidtrace runs`, `solidtrace stop`, `solidtrace message`, `solidtrace take-over`, `solidtrace interrupt` and `solidtrace wait` in a terminal, after `solidtrace login --device`.
 - The Project page's Factory section (`/<org>/projects/<project>`).
 - Settings → Integrations → New, kind `Factory`, then a Monitor that tells it.
 

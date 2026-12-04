@@ -273,6 +273,26 @@ func TestAgentIngestCapturedRepositories(t *testing.T) {
 		}
 	})
 
+	t.Run("the answer gives the task-list entries: none at the start, then those that an Admin turned on", func(t *testing.T) {
+		secret, _ := rows.apiToken(apiTokenRow{user: engineer, organization: acme, scopes: []string{"sessions:write"}, expiresAt: &later})
+		taskLists := func() string {
+			answer := capturedRepositories(t, env, secret)
+			list, ok := answer.body["task_list_repositories"].([]any)
+			if !ok {
+				t.Fatalf("Expected a list of task-list entries: %s", answer.raw)
+			}
+			return fmt.Sprint(list...)
+		}
+		if got := taskLists(); got != "" {
+			t.Fatalf("Expected none at the start, got %q", got)
+		}
+		rows.exec(`UPDATE projects SET task_list_repositories = '["bitbucket.org/acme-tools/*"]' WHERE organization_id = ? AND agent = 1`, acme)
+		defer rows.exec(`UPDATE projects SET task_list_repositories = '[]' WHERE organization_id = ? AND agent = 1`, acme)
+		if got := taskLists(); got != "bitbucket.org/acme-tools/*" {
+			t.Fatalf("Expected the entry that is on, got %q", got)
+		}
+	})
+
 	t.Run("an API token with no expiry and a list of Agent sessions works", func(t *testing.T) {
 		secret, _ := rows.apiToken(apiTokenRow{user: engineer, organization: acme, scopes: []string{"sessions:write", "sessions:read"},
 			sessionIDs: []string{"run-1"}})

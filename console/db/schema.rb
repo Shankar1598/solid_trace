@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_02_120000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_02_140000) do
   create_table "action_text_rich_texts", force: :cascade do |t|
     t.text "body"
     t.datetime "created_at", null: false
@@ -491,6 +491,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_02_120000) do
     t.text "bitbucket_token"
     t.string "bitbucket_email"
     t.text "github_token"
+    t.json "task_list_repositories", default: [], null: false
     t.index ["organization_id"], name: "index_projects_on_organization_id"
     t.index ["organization_id"], name: "index_projects_one_agent_project", unique: true, where: "agent"
     t.index ["slug"], name: "index_projects_on_slug"

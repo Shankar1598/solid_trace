@@ -56,10 +56,13 @@ type Organization struct {
 }
 
 // CapturedRepositories is the Agent Project's list of the token's
-// Organization: the repositories whose Agent sessions upload.
+// Organization: the repositories whose Agent sessions upload, and the
+// entries of them whose agents are told to keep their Agent tasks (none
+// from an older server).
 type CapturedRepositories struct {
-	Organization Organization `json:"organization"`
-	Repositories []string     `json:"captured_repositories"`
+	Organization         Organization `json:"organization"`
+	Repositories         []string     `json:"captured_repositories"`
+	TaskListRepositories []string     `json:"task_list_repositories"`
 }
 
 // Error is an answer that is not a success.

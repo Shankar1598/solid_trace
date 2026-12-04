@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	_ "github.com/mattn/go-sqlite3"
 )
@@ -250,6 +251,40 @@ func (s *ConsoleSettings) CapturedRepositories(organizationID int64) ([]string, 
 	var entries []string
 	if err := json.Unmarshal([]byte(raw), &entries); err != nil {
 		return nil, fmt.Errorf("captured repositories of Organization %d: %w", organizationID, err)
+	}
+	if entries == nil {
+		entries = []string{}
+	}
+	return entries, nil
+}
+
+// ErrNoTaskLists is the error of TaskListRepositories when Console's
+// database has no task lists: a Console from before them.
+var ErrNoTaskLists = errors.New("this Console has no task lists")
+
+// TaskListRepositories returns the entries of the captured repositories of
+// an Organization's Agent Project whose agents are told to keep their Agent
+// tasks (projects.task_list_repositories): none until an Admin turns one
+// on, and none with no Agent Project. It's read apart from
+// CapturedRepositories, as TextMatchBudgetBytes is, so that a Console that
+// hasn't added the column yet fails only this, with ErrNoTaskLists.
+func (s *ConsoleSettings) TaskListRepositories(organizationID int64) ([]string, error) {
+	var raw string
+	err := s.db.QueryRow(
+		"SELECT task_list_repositories FROM projects WHERE organization_id = ? AND agent = 1", organizationID,
+	).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return []string{}, nil
+	}
+	if err != nil && strings.Contains(err.Error(), "no such column: task_list_repositories") {
+		return nil, fmt.Errorf("%w: %w", ErrNoTaskLists, err)
+	}
+	if err != nil {
+		return nil, err
+	}
+	var entries []string
+	if err := json.Unmarshal([]byte(raw), &entries); err != nil {
+		return nil, fmt.Errorf("task-list repositories of Organization %d: %w", organizationID, err)
 	}
 	if entries == nil {
 		entries = []string{}
