@@ -43,6 +43,14 @@ func environmentEnv(t *testing.T, options ...factorytest.Option) *factorytest.En
 	return env
 }
 
+// developer is a member with their own Bitbucket token, which a dev
+// environment needs.
+func developer(env *factorytest.Env, name string) *factorytest.Person {
+	p := env.Member(name)
+	p.SetForgeToken("")
+	return p
+}
+
 // startEnvironment starts a dev environment on kind.
 func startEnvironment(p *factorytest.Person, kind string) factorytest.Answer {
 	return p.API("POST", "/api/v1/runs", map[string]any{"project": "shop", "kind": "environment", "machine_kind": kind})
@@ -50,7 +58,7 @@ func startEnvironment(p *factorytest.Person, kind string) factorytest.Answer {
 
 func TestADevEnvironmentStartsInATakeOverOnItsEnvironmentKind(t *testing.T) {
 	env := environmentEnv(t)
-	ana := env.Member("Ana")
+	ana := developer(env, "Ana")
 
 	a := ana.API("POST", "/api/v1/runs", map[string]any{"project": "shop", "kind": "environment",
 		"machine_kind": "dev-us-east1", "branch": "feature/cart"})
@@ -112,7 +120,7 @@ func TestADevEnvironmentStartsInATakeOverOnItsEnvironmentKind(t *testing.T) {
 // a task Run, and not a stopped one. An admin sees only the admin's own.
 func TestTheListOfDevEnvironmentsHasOnlyThePersonsOwn(t *testing.T) {
 	env := environmentEnv(t)
-	ana, ben := env.Member("Ana"), env.Member("Ben")
+	ana, ben := developer(env, "Ana"), developer(env, "Ben")
 	var anas, bens, stopped dispatcherapi.Run
 	startEnvironment(ana, "dev-us-east1").JSON(t, &anas)
 	startEnvironment(ben, "dev-us-east1").JSON(t, &bens)
@@ -147,7 +155,7 @@ func TestTheListOfDevEnvironmentsHasOnlyThePersonsOwn(t *testing.T) {
 func TestADevEnvironmentNeedsAnEnvironmentKindOfTheOperator(t *testing.T) {
 	env := factorytest.New(t, func(e *factorytest.Env) { e.Config.MachineKinds = environmentKinds[:2] })
 	env.Project("shop")
-	a := startEnvironment(env.Member("Ana"), "dev-us-east1")
+	a := startEnvironment(developer(env, "Ana"), "dev-us-east1")
 	const want = "the operator has no environment machine kind: this Dispatcher starts no dev environment"
 	if a.Status != http.StatusBadRequest || !strings.Contains(string(a.Body), want) {
 		t.Errorf("the start: %d %s, want 400 with %q", a.Status, a.Body, want)
@@ -156,7 +164,7 @@ func TestADevEnvironmentNeedsAnEnvironmentKindOfTheOperator(t *testing.T) {
 
 func TestAStartIsRefusedWithTheReason(t *testing.T) {
 	env := environmentEnv(t)
-	ana := env.Member("Ana")
+	ana := developer(env, "Ana")
 	for _, c := range []struct {
 		name string
 		body map[string]any
@@ -203,7 +211,7 @@ func TestARegionSelectsTheOneEnvironmentKindWhoseNameEndsWithIt(t *testing.T) {
 		e.Config.MachineKinds = append(append([]dispatcher.MachineKind{}, environmentKinds...),
 			dispatcher.MachineKind{Name: "gpu-us-west1", MemoryMB: 30000, Purpose: dispatcher.PurposeEnvironment, Max: 1})
 	})
-	ana := env.Member("Ana")
+	ana := developer(env, "Ana")
 	var run dispatcherapi.Run
 	a := startEnvironment(ana, "us-east1")
 	a.JSON(t, &run)
@@ -223,7 +231,7 @@ func TestARegionSelectsTheOneEnvironmentKindWhoseNameEndsWithIt(t *testing.T) {
 // frees a place. The maximum of each kind is its own.
 func TestTheMaximumOfAnEnvironmentKindHoldsForStartsAtTheSameTime(t *testing.T) {
 	env := environmentEnv(t)
-	ana := env.Member("Ana")
+	ana := developer(env, "Ana")
 
 	const starts = 6
 	answers := make([]factorytest.Answer, starts)
@@ -280,7 +288,7 @@ func TestTheMaximumOfAnEnvironmentKindHoldsForStartsAtTheSameTime(t *testing.T) 
 // reason. A stop ends it.
 func TestADevEnvironmentRefusesEachActionOfAnAgent(t *testing.T) {
 	env := environmentEnv(t)
-	ana := env.Member("Ana")
+	ana := developer(env, "Ana")
 	var run dispatcherapi.Run
 	startEnvironment(ana, "dev-us-east1").JSON(t, &run)
 
@@ -369,7 +377,7 @@ func waitFor(t *testing.T, what string, done func() bool) {
 func TestADevEnvironmentDispatchesToItsSelectedKind(t *testing.T) {
 	runner := &kindRunner{kinds: map[string]string{}}
 	env := environmentEnv(t, factorytest.WithRunner(runner))
-	ana := env.Member("Ana")
+	ana := developer(env, "Ana")
 	env.Forge.Push("example/shop", "main", map[string]string{".solidtrace/factory.toml": `machine_kind = "large"`},
 		"A bigger machine")
 
@@ -418,7 +426,7 @@ func TestADevEnvironmentGetsItsOwnVMAndItsExecutionGoesToIt(t *testing.T) {
 		e.Config.EnvironmentCreate = "echo create {vm} {kind} >>" + log
 		e.Config.EnvironmentDelete = "echo delete {vm} {kind} >>" + log
 	})
-	ana := env.Member("Ana")
+	ana := developer(env, "Ana")
 	written := func() string { data, _ := os.ReadFile(log); return string(data) }
 
 	var first, second, task dispatcherapi.Run

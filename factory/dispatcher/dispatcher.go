@@ -211,6 +211,9 @@ func Open(config Config, options Options) (*Dispatcher, error) {
 	mux.HandleFunc("GET "+dispatcherapi.Path+"/runs/{id}", d.person(d.getRun))
 	mux.HandleFunc("POST "+dispatcherapi.Path+"/runs/{id}/stop", d.person(d.stopRun))
 	mux.HandleFunc("GET "+dispatcherapi.Path+"/environments", d.person(d.listEnvironments))
+	mux.HandleFunc("GET "+dispatcherapi.Path+dispatcherapi.PersonForgeTokenPath, d.person(d.getPersonForgeToken))
+	mux.HandleFunc("PUT "+dispatcherapi.Path+dispatcherapi.PersonForgeTokenPath, d.person(d.setPersonForgeToken))
+	mux.HandleFunc("DELETE "+dispatcherapi.Path+dispatcherapi.PersonForgeTokenPath, d.person(d.clearPersonForgeToken))
 	// The actions that a Run's kind can refuse, each behind the check.
 	for a, next := range map[runAction]personHandler{actionMessage: d.sendMessage, actionTakeOver: d.takeOverRun,
 		actionHandBack: d.handBackRun, actionInterrupt: d.interruptRun, actionSwitchAccount: d.switchAccount} {
@@ -435,6 +438,17 @@ func (d *Dispatcher) startRun(w http.ResponseWriter, r *http.Request, p person) 
 	if problem != "" {
 		writeProblem(w, http.StatusBadRequest, problem)
 		return
+	}
+	if start.Kind == dispatcherapi.RunEnvironment {
+		setAt, err := d.store.personForgeTokenSetAt(p.organization.id, p.id)
+		if err != nil {
+			d.serverError(w, "read your Bitbucket token", err)
+			return
+		}
+		if setAt == nil {
+			writeProblem(w, http.StatusConflict, noPersonForgeToken)
+			return
+		}
 	}
 	if problem := longPrompt(start.Prompt); problem != "" {
 		writeProblem(w, http.StatusBadRequest, problem)

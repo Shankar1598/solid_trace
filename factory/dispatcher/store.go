@@ -498,6 +498,20 @@ var migrations = []string{
 	// ready (the wrapper's step call of dispatcherapi.StepReady; NULL is
 	// not yet).
 	`ALTER TABLE executions ADD COLUMN ready_at INTEGER;`,
+
+	// The person's own forge token (person_forge_tokens.go): one for each
+	// person of an Organization, sealed with personTokenPurpose, with the
+	// git identity of the person's commits in a dev environment. set_at
+	// is when the person set it.
+	`CREATE TABLE person_forge_tokens (
+		organization_id TEXT NOT NULL,
+		person_id TEXT NOT NULL,
+		token BLOB NOT NULL,
+		commit_name TEXT NOT NULL,
+		commit_email TEXT NOT NULL,
+		set_at INTEGER NOT NULL,
+		PRIMARY KEY (organization_id, person_id)
+	);`,
 }
 
 // store is the Dispatcher's SQLite database.

@@ -23,7 +23,8 @@ import (
 func environmentRun(t *testing.T, s *store, at time.Time, started bool) {
 	t.Helper()
 	run := storedRun{Run: dispatcherapi.Run{ID: "r1", Organization: "example", Project: "shop",
-		State: dispatcherapi.StateQueued, CreatedAt: at}, organizationID: "7", projectID: "42"}
+		State: dispatcherapi.StateQueued, StartedBy: dispatcherapi.Person{ID: ana.id, Name: ana.name}, CreatedAt: at},
+		organizationID: "7", projectID: "42"}
 	run.asEnvironment(MachineKind{Name: "dev-us-east1", Purpose: PurposeEnvironment, Max: 15},
 		person{id: ana.id, name: ana.name})
 	if err := s.insertEnvironmentRun(run, 15); err != nil {
@@ -90,6 +91,10 @@ func newEnvironmentWorld(t *testing.T) *environmentWorld {
 	}
 	if err := s.saveSettings("7", "42", "shop", dispatcherapi.SaveFactorySettings{
 		Repository: "bitbucket.org/example/shop", BaseBranch: "main"}, "", nil, person{id: "1", name: "dana"},
+		w.now); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.setPersonForgeToken("7", ana.id, "ATATT-ana", dispatcherapi.Committer{Name: "Ana", Email: ana.name},
 		w.now); err != nil {
 		t.Fatal(err)
 	}

@@ -121,8 +121,25 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 		d.serverError(w, "read the Factory settings", err)
 		return
 	}
-	var token string
-	if settings.Connection != "" {
+	// A dev environment clones, saves and commits as the person who
+	// started it, with their own token. A task Run uses the connection's
+	// token, as the factory.
+	forgeUser, token := forge.BitbucketTokenUser, ""
+	var committer *dispatcherapi.Committer
+	switch {
+	case e.kind == dispatcherapi.RunEnvironment:
+		own, err := d.store.starterForgeToken(e.runID)
+		if errors.Is(err, errNotFound) {
+			d.endByDispatcher(e.id, starterHasNoForgeToken, nil)
+			writeProblem(w, http.StatusConflict, starterHasNoForgeToken)
+			return
+		}
+		if err != nil {
+			d.serverError(w, "open the Bitbucket token of the person who started the dev environment", err)
+			return
+		}
+		forgeUser, token, committer = forge.BitbucketAPITokenUser, own.token, &own.committer
+	case settings.Connection != "":
 		if token, err = d.store.connectionToken(e.organizationID, settings.Connection); err != nil {
 			d.serverError(w, "open the connection's token", err)
 			return
@@ -244,8 +261,9 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 		GitURL:            gitURL,
 		Project:           run.project,
 		Folder:            run.folder,
-		ForgeUsername:     forge.BitbucketTokenUser,
+		ForgeUsername:     forgeUser,
 		ForgeToken:        token,
+		Committer:         committer,
 		AccountToken:      accountToken,
 		SessionID:         run.sessionID,
 		Resume:            run.resume,

@@ -401,9 +401,15 @@ type Task struct {
 	// The ssh hosts are the repository's host and ssh.<host>.
 	GitURL string `json:"git_url"`
 	// ForgeUsername and ForgeToken are what the git credential helper
-	// gives git ("" token: the Project names no connection).
+	// gives git ("" token: the Project names no connection). A dev
+	// environment gets the token of the person who started it (the
+	// person's own forge token), else the connection's token.
 	ForgeUsername string `json:"forge_username"`
 	ForgeToken    string `json:"forge_token"`
+	// Committer is the git identity of the commits in the checkout and of
+	// the WIP save: the person who started a dev environment. nil is the
+	// factory's own identity.
+	Committer *Committer `json:"committer,omitempty"`
 	// AccountToken is the token of the subscription account that the
 	// Execution got (from 'claude setup-token'). Only the harness gets it,
 	// as CLAUDE_CODE_OAUTH_TOKEN.
@@ -1054,6 +1060,34 @@ type Connection struct {
 // secret: the secret that signs its webhooks.
 type SaveWebhookSecret struct {
 	Secret string `json:"secret"`
+}
+
+// Committer is a git identity: the name and the email of commits.
+type Committer struct {
+	Name  string `json:"name"`
+	Email string `json:"email"`
+}
+
+// PersonForgeTokenPath is the person's own forge token, under Path: GET
+// reads its state, PUT sets it (SetPersonForgeToken), and DELETE clears
+// it. The person is the one of the request's token, so a person can set,
+// read and clear only their own. Each answer is a PersonForgeToken, never
+// the token.
+const PersonForgeTokenPath = "/me/forge-token"
+
+// SetPersonForgeToken is the body of a set of the person's own forge
+// token: a Bitbucket API token of the person's Atlassian account. Name is
+// the name of the person's commits in a dev environment ("" is the
+// person's email).
+type SetPersonForgeToken struct {
+	Token string `json:"token"`
+	Name  string `json:"name,omitempty"`
+}
+
+// PersonForgeToken is the state of the person's own forge token. SetAt is
+// when the person set it (nil: no token).
+type PersonForgeToken struct {
+	SetAt *time.Time `json:"set_at"`
 }
 
 // SaveConnection is the body of a save of a connection. It makes the

@@ -220,7 +220,7 @@ func TestTheRunEventOfAPlacedExecutionCarriesTheReasonThatItStarts(t *testing.T)
 // after 10 minutes with no machine, it gives the warning Log too.
 func TestADevEnvironmentThatWaitsMoreThanTenMinutesForItsVMGivesAWarningLog(t *testing.T) {
 	env := environmentEnv(t, factorytest.WithRunner(&noVMRunner{}))
-	ana := env.Member("Ana")
+	ana := developer(env, "Ana")
 	var run dispatcherapi.Run
 	startEnvironment(ana, "dev-us-east1").JSON(t, &run)
 	waitFor(t, "the dev environment's Execution", func() bool {

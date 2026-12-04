@@ -711,6 +711,23 @@ func (p *Person) API(method, path string, body any) Answer {
 	return p.env.API(p.Token, method, path, body)
 }
 
+// ForgeToken is the person's own Bitbucket API token, which SetForgeToken
+// sets.
+func (p *Person) ForgeToken() string { return "bbt_" + p.Token }
+
+// SetForgeToken makes the person's own Bitbucket API token on the fake
+// Forge, and sets it at the Dispatcher with the commit name name, as
+// Console's Settings do. A dev environment needs it.
+func (p *Person) SetForgeToken(name string) {
+	p.env.t.Helper()
+	p.env.Forge.AddPersonToken(p.ForgeToken(), p.Answer.Username)
+	a := p.API("PUT", dispatcherapi.Path+dispatcherapi.PersonForgeTokenPath,
+		dispatcherapi.SetPersonForgeToken{Token: p.ForgeToken(), Name: name})
+	if a.Status != http.StatusOK {
+		p.env.t.Fatalf("set the Bitbucket token of %s: %d %s", p.Answer.Username, a.Status, a.Body)
+	}
+}
+
 // API sends one request to the private listener with token ("" sends no
 // Authorization). A []byte body is sent as it is; another body is sent as
 // JSON.

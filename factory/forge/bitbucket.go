@@ -26,6 +26,11 @@ const (
 	// BitbucketTokenUser is the git user name that goes with an access
 	// token (a workspace, project or repository access token).
 	BitbucketTokenUser = "x-token-auth"
+	// BitbucketAPITokenUser is the git user name that goes with a
+	// person's API token (an Atlassian account's token with Bitbucket
+	// scopes). The account's Bitbucket username works too, but the
+	// Dispatcher does not know it.
+	BitbucketAPITokenUser = "x-bitbucket-api-token-auth"
 )
 
 // Bitbucket is the Forge on Bitbucket Cloud, with one access token for
