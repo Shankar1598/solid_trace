@@ -534,8 +534,23 @@ class McpRunToolsTest < ActiveSupport::TestCase
 
     assert_not got.error?, got.text
     assert_requested started
-    assert_equal [ "r7", "environment", "dev-us-east1" ], got.json.values_at("id", "kind", "machine_kind")
+    assert_equal [ "r7", "environment", "dev-us-east1" ], got.json.values_at("id", "run_kind", "machine_kind")
+    assert_not got.json.key?("kind"), "get_run and list_runs call the Run's kind run_kind"
     assert_equal "http://console.test/acme/runs/r7", got.link
+  end
+
+  # A Dispatcher from before the dev environments gives no kind: its Run is
+  # a task Run.
+  test "start_run gives the kind of a task Run as run_kind" do
+    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    queued = { "id" => "r9", "state" => "queued", "reason" => "", "project" => "checkout", "prompt" => "Fix the cart" }
+    stub_dispatcher_start({ "project" => "checkout", "prompt" => "Fix the cart" }, queued.merge("kind" => "task"))
+    assert_equal "task", call_tool(:start_run, user: @user, project: "checkout", prompt: "Fix the cart").json["run_kind"]
+
+    WebMock.reset!
+    stub_dispatcher_start({ "project" => "checkout", "prompt" => "Fix the cart" }, queued)
+    old = call_tool(:start_run, user: @user, project: "checkout", prompt: "Fix the cart").json
+    assert_equal [ "task", false ], [ old["run_kind"], old.key?("kind") ]
   end
 
   test "start_run gives the Dispatcher's refusal of a dev environment as a tool error" do

@@ -43,9 +43,19 @@ module McpTools
       body[:kind] = kind unless kind == RunKind::TASK
       body[:interactive] = true if arguments[:interactive] == true
       run = Dispatcher.new(user: user, organization: organization).request(:post, "/api/v1/runs", body: body)
-      json(run, link: links.run(organization, run["id"]))
+      json(with_run_kind(run), link: links.run(organization, run["id"]))
     rescue Dispatcher::Refused, Dispatcher::Unavailable => e
       raise ToolError, FactorySettings.message(e)
+    end
+
+    private
+
+    # The Dispatcher's Run, with its kind as run_kind, the name that
+    # get_run and list_runs give it. A Dispatcher from before the dev
+    # environments gives no kind: each of its Runs is a task Run.
+    def with_run_kind(run)
+      run = run.merge("kind" => run["kind"].presence || RunKind::TASK)
+      run.transform_keys { |key| key == "kind" ? "run_kind" : key }
     end
   end
 end
