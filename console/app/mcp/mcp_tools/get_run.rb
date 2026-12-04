@@ -14,7 +14,7 @@ module McpTools
       of Executions, active, closed and last_event_at, and for a dev environment machine_kind and vm.
       A dev environment is a person's shell on a new VM, with no agent, report or PR. Its answer starts with attach,
       the command that attaches to its shell (null when its Execution does not run), ready (true when the shell is
-      ready), and start_steps: each step of its start (queued, VM ready, cloned, setup returned, shell ready) with
+      ready), and start_steps: each step of its start (#{RunView::START_STEPS.join(', ')}) with
       the time it ended and its seconds from the step before.
       executions lists each Execution in order: started_at, ended_at, duration_seconds, the reason it ended,
       exit_code, account, VM, the actor who started it, its form (headless, or interactive for a take-over) and,
