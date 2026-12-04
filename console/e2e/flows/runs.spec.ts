@@ -448,7 +448,7 @@ test('a member starts a dev environment over MCP; the Runs page and its Run page
     const got = await tool('get_run', { run: runId })
     expect(Object.keys(got).slice(0, 3)).toEqual(['attach', 'ready', 'start_steps'])
     const vm = `env-${runId.toLowerCase()}`
-    expect([got.run.kind, got.run.machine_kind, got.run.vm]).toEqual(['environment', 'dev-local', vm])
+    expect([got.run.run_kind, got.run.machine_kind, got.run.vm]).toEqual(['environment', 'dev-local', vm])
     expect(got.attach).toMatch(/ hc connect$/)
     expect(got.start_steps.map((s: { name: string }) => s.name)).toEqual(['queued', 'VM ready', 'cloned', 'setup returned', 'shell ready'])
 
@@ -456,7 +456,7 @@ test('a member starts a dev environment over MCP; the Runs page and its Run page
     const listed = await tool('list_runs', {})
     const columns: string[] = listed.runs.columns.map((c: { name: string }) => c.name)
     const row = listed.runs.rows.find((r: unknown[]) => r[columns.indexOf('id')] === runId)
-    expect(['kind', 'machine_kind', 'vm'].map(name => row[columns.indexOf(name)])).toEqual(['environment', 'dev-local', vm])
+    expect(['run_kind', 'machine_kind', 'vm'].map(name => row[columns.indexOf(name)])).toEqual(['environment', 'dev-local', vm])
 
     // The Runs page shows the dev environment's kind and machine kind.
     await memberPage.goto(`/${ORG}/runs`)

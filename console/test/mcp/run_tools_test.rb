@@ -36,9 +36,9 @@ class McpRunToolsTest < ActiveSupport::TestCase
     assert_not got.error?
     assert_requested asked
     first, second = got.rows("runs")
-    assert_equal %w[id state reason active kind project title trigger actor pr_url pr_outcome executions last_event_at link summary question],
+    assert_equal %w[id state reason active run_kind project title trigger actor pr_url pr_outcome executions last_event_at link summary question],
       got.json.dig("runs", "columns").pluck("name"), "repository, folder, base branch and closed are for get_run; no dev environment, so no machine_kind or vm"
-    assert_equal %w[task task], [ first["kind"], second["kind"] ]
+    assert_equal %w[task task], [ first["run_kind"], second["run_kind"] ]
     assert_equal [ "r1", "waiting_on_person", "needs a person", true, "checkout" ], first.values_at("id", "state", "reason", "active", "project")
     assert_equal false, second["active"]
     assert_equal [ "https://bitbucket.org/acme/shop/pull-requests/9", "merged" ], second.values_at("pr_url", "pr_outcome")
@@ -260,9 +260,10 @@ class McpRunToolsTest < ActiveSupport::TestCase
     got = call_tool(:list_runs, user: @user)
 
     environment, task = got.rows("runs")
-    assert_equal [ "environment", "dev-us-east1", "env-r1" ], environment.values_at("kind", "machine_kind", "vm")
-    assert_equal [ "task", nil, nil ], task.values_at("kind", "machine_kind", "vm")
-    assert_match "kind (task, or environment for a dev environment", McpTools::ListRuns.description
+    assert_equal [ "environment", "dev-us-east1", "env-r1" ], environment.values_at("run_kind", "machine_kind", "vm")
+    assert_equal [ "task", nil, nil ], task.values_at("run_kind", "machine_kind", "vm")
+    assert_not_includes got.json.dig("runs", "columns").pluck("name"), "kind", "the kind of the last event is not a column"
+    assert_match "run_kind (task, or environment for a dev environment", McpTools::ListRuns.description
   end
 
   test "get_run gives a dev environment's attach command first, whether its shell is ready, and its start steps" do
@@ -289,8 +290,8 @@ class McpRunToolsTest < ActiveSupport::TestCase
     assert_equal [ [ "queued", "2026-11-15T10:00:00Z", nil ], [ "VM ready", "2026-11-15T10:01:30Z", 90 ], [ "cloned", "2026-11-15T10:01:40Z", 10 ],
                    [ "setup returned", "2026-11-15T10:01:43Z", 3 ], [ "shell ready", "2026-11-15T10:01:44Z", 1 ] ],
       got["start_steps"].map { |s| s.values_at("name", "time", "seconds") }
-    assert_equal [ "environment", "dev-us-east1", "env-r1" ], got["run"].values_at("kind", "machine_kind", "vm")
-    assert_not got["run"].key?("run_kind")
+    assert_equal [ "environment", "dev-us-east1", "env-r1" ], got["run"].values_at("run_kind", "machine_kind", "vm")
+    assert_not got["run"].key?("kind"), "the kind of the last event is not a field of the Run"
     assert_equal [ nil, false ], ended.values_at("attach", "ready"), "an ended dev environment has no attach command"
   end
 
@@ -299,7 +300,7 @@ class McpRunToolsTest < ActiveSupport::TestCase
 
     got = call_tool(:get_run, user: @user, run: "r1").json
 
-    assert_equal "task", got.dig("run", "kind")
+    assert_equal "task", got.dig("run", "run_kind")
     assert_equal [], got.keys & %w[attach ready start_steps]
     assert_equal "execution_started", got["events"].first["kind"], "an event keeps its own kind"
   end

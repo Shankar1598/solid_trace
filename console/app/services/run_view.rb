@@ -254,7 +254,7 @@ class RunView
 
   def empty_run
     {
-      "id" => id, "seq" => 0, "time" => nil, "kind" => "", "state" => "", "reason" => "", "project" => "",
+      "id" => id, "seq" => 0, "time" => nil, "kind" => "", "run_kind" => "", "state" => "", "reason" => "", "project" => "",
       "repository" => "", "folder" => "", "base_branch" => "", "trigger" => "", "title" => "",
       "actor" => { "kind" => "", "id" => "", "name" => "" }, "pr" => { "url" => "", "outcome" => "" },
       "executions" => 0, "active" => false, "closed" => false,

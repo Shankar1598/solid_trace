@@ -43,11 +43,12 @@ class RunDetail
   end
 
   # The Run's fields as its last event shows them, with its base branch.
-  # kind is the Run's kind (task or environment), not its last event's;
-  # a dev environment also has its machine_kind and vm.
+  # run_kind is the Run's kind (task or environment); a dev environment
+  # also has its machine_kind and vm. The kind of the last event is not a
+  # field of the Run: events gives each event's kind.
   def run
-    fields = @summary.except("seq", "time", "kind", "run_kind")
-    fields.merge("kind" => RunKind.of(@summary), "base_branch" => latest("run.base_branch"),
+    fields = @summary.except("seq", "time", "kind")
+    fields.merge("run_kind" => RunKind.of(@summary), "base_branch" => latest("run.base_branch"),
       "last_event_at" => time(@summary["time"]))
   end
 

@@ -9,8 +9,8 @@ module McpTools
 
     description <<~TEXT.squish
       Reads one Run of an Organization from its run events in the Agent Project, and links to its Run page.
-      run has its fields as its last event shows them: state and reason, kind (task, or environment for a dev
-      environment), Project, repository, folder, base_branch, trigger, title, actor, PR (url and outcome), the count
+      run has its fields as its last event shows them: state and reason, run_kind (task, or environment for a
+      dev environment), Project, repository, folder, base_branch, trigger, title, actor, PR (url and outcome), the count
       of Executions, active, closed and last_event_at, and for a dev environment machine_kind and vm.
       A dev environment is a person's shell on a new VM, with no agent, report or PR. Its answer starts with attach,
       the command that attaches to its shell (null when its Execution does not run), ready (true when the shell is
