@@ -120,13 +120,16 @@ func TestRunsGetKeepsItsLinesAndGivesTheNextStepsOfTheState(t *testing.T) {
 func TestRunsGetGivesTheNextStepsOfADevEnvironment(t *testing.T) {
 	live := []string{"Run `solidtrace env list` to get the command that attaches to its shell",
 		"Run `solidtrace stop r1` to end the dev environment"}
+	ended := []string{"Run `solidtrace env start --region <region>` to start a new dev environment"}
 	for _, c := range []struct {
 		state string
 		help  []string
 	}{
 		{dispatcherapi.StateQueued, live},
 		{dispatcherapi.StateTakenOver, live},
-		{dispatcherapi.StateStopped, []string{"Run `solidtrace env start --region <region>` to start a new dev environment"}},
+		{dispatcherapi.StateDone, ended},
+		{dispatcherapi.StateFailed, ended},
+		{dispatcherapi.StateStopped, ended},
 	} {
 		run := dispatcherapi.Run{ID: "r1", State: c.state, Project: "shop", CreatedAt: created,
 			Kind: dispatcherapi.RunEnvironment, MachineKind: "dev-us-east1"}
