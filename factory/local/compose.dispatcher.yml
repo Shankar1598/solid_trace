@@ -71,6 +71,7 @@ services:
     image: factory-local/fakes:dev
     environment:
       FAKES_REPOS: example/factory-test
+      FAKES_SUBMODULES: example/factory-test:vendor/lib=example/factory-lib
     networks:
       factory:
         aliases: [forge, tracker]
