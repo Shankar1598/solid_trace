@@ -401,9 +401,10 @@ type Task struct {
 	// The ssh hosts are the repository's host and ssh.<host>.
 	GitURL string `json:"git_url"`
 	// ForgeUsername and ForgeToken are what the git credential helper
-	// gives git ("" token: the Project names no connection). A dev
-	// environment gets the token of the person who started it (the
-	// person's own forge token), else the connection's token.
+	// gives git. A dev environment gets the token of the person who
+	// started it (the person's own forge token), with no fallback: with
+	// none, it does not start. A task Run gets the token of the Project's
+	// connection ("": the Project names no connection).
 	ForgeUsername string `json:"forge_username"`
 	ForgeToken    string `json:"forge_token"`
 	// Committer is the git identity of the commits in the checkout and of
