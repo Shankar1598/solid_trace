@@ -52,10 +52,9 @@ module McpTools
 
     # The Dispatcher's Run, with its kind as run_kind, the name that
     # get_run and list_runs give it. A Dispatcher from before the dev
-    # environments gives no kind: each of its Runs is a task Run.
+    # environments gives no kind: RunKind.of makes it a task Run.
     def with_run_kind(run)
-      run = run.merge("kind" => run["kind"].presence || RunKind::TASK)
-      run.transform_keys { |key| key == "kind" ? "run_kind" : key }
+      run.except("kind").merge("run_kind" => RunKind.of("run_kind" => run["kind"]))
     end
   end
 end
