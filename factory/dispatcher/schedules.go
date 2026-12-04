@@ -163,6 +163,7 @@ func (d *Dispatcher) fire(id string, now time.Time) (bool, error) {
 		repository:     settings.Repository,
 		folder:         settings.Folder,
 		baseBranch:     baseBranch,
+		taskList:       settings.TaskList,
 		trigger:        triggerSchedule,
 		scheduleID:     sc.ID,
 		firedAt:        fired,

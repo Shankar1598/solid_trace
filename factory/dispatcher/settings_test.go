@@ -93,6 +93,45 @@ func TestAnEmptyBaseBranchMeansTheRepositorysDefaultBranch(t *testing.T) {
 	}
 }
 
+// The task list is off for a new Project. A save that does not name it,
+// such as one of an older Console or of 'solidtrace projects set', keeps
+// the stored value. A member cannot change it.
+func TestAnAdminTurnsTheTaskListOnAndASaveThatDoesNotNameItKeepsIt(t *testing.T) {
+	env := factorytest.New(t)
+	env.SolidTraceProject("checkout")
+	dana, ana := admin(t, env), member(t, env)
+	read := func() bool {
+		t.Helper()
+		var settings dispatcherapi.FactorySettings
+		ana.API("GET", "/api/v1/projects/checkout/settings", nil).JSON(t, &settings)
+		return settings.TaskList
+	}
+	save := func(p *factorytest.Person, body any) int {
+		t.Helper()
+		return p.API("PUT", "/api/v1/projects/checkout/settings", body).Status
+	}
+
+	if status := save(dana, map[string]any{"repository": "bitbucket.org/example/shop"}); status != http.StatusOK || read() {
+		t.Fatalf("a new Project's save with no task list: %d, task list %v, want off", status, read())
+	}
+	if status := save(dana, map[string]any{"repository": "bitbucket.org/example/shop", "task_list": true}); status != http.StatusOK || !read() {
+		t.Fatalf("a save with the task list on: %d, task list %v", status, read())
+	}
+	if save(dana, map[string]any{"repository": "bitbucket.org/example/shop", "folder": "apps/checkout"}); !read() {
+		t.Errorf("a save with no task list turned it off")
+	}
+	mustCLI(t, dana, "projects", "set", "checkout", "--repository", "bitbucket.org/example/shop")
+	if !read() {
+		t.Errorf("'solidtrace projects set' turned the task list off")
+	}
+	if status := save(ana, map[string]any{"repository": "bitbucket.org/example/shop", "task_list": false}); status != http.StatusForbidden || !read() {
+		t.Errorf("a member's save: %d, task list %v, want 403 and on", status, read())
+	}
+	if save(dana, map[string]any{"repository": "bitbucket.org/example/shop", "task_list": false}); read() {
+		t.Errorf("a save with the task list off kept it on")
+	}
+}
+
 func TestSeveralProjectsNameOneRepositoryWithAFolderEach(t *testing.T) {
 	env := factorytest.New(t)
 	env.SolidTraceProject("checkout")

@@ -21,8 +21,9 @@ import (
 
 // Instruction tells an agent to keep its Agent tasks. A Run's agent gets it
 // in the factory's note (CommandsNote in cli/dispatcherapi), and an
-// engineer's agent from the plugin's SessionStart hook where an Admin
-// turned on its task list.
+// engineer's agent from the plugin's SessionStart hook, where an Admin
+// turned on the task list: in the Project's Factory settings, or for the
+// captured repository.
 const Instruction = "Keep a task list, so that a person can see your work at each time:\n" +
 	"- 'solidtrace task add TITLE' adds a task ('--start' also starts it). 'solidtrace task start ID', " +
 	"'solidtrace task done ID' and 'solidtrace task drop ID' change one, and 'solidtrace task list' shows the list.\n" +

@@ -932,12 +932,12 @@ func (e *execution) follow(stdout *os.File, exited <-chan struct{}) dispatcherap
 	// place of the prompt when the Agent session resumes, else after it.
 	text := e.task.Prompt
 	if !e.resumed {
-		text = dispatcherapi.CommandsNote + text
+		text = dispatcherapi.CommandsNote(e.task.TaskList) + text
 	}
 	if e.lostNote != "" {
 		text = e.lostNote
 		if !e.resumed {
-			text = dispatcherapi.CommandsNote + e.task.Prompt + "\n\n" + e.lostNote
+			text = dispatcherapi.CommandsNote(e.task.TaskList) + e.task.Prompt + "\n\n" + e.lostNote
 		}
 	}
 	message, _ := json.Marshal(map[string]any{"type": "user", "uuid": taskUUID, "session_id": "",

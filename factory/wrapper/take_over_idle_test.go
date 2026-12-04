@@ -216,7 +216,7 @@ func TestATakeOverThatStartsTheAgentSessionGivesTheAgentTheRunsTask(t *testing.T
 	leave(t, env, terminal)
 	waitFor(t, env, ana, id, dispatcherapi.StateWaitingOnPerson)
 	transcript := env.SolidTrace.Stored(sessionOf(t, env, id), sessionOf(t, env, id)+".jsonl")
-	content, _ := json.Marshal(dispatcherapi.CommandsNote + "Fix the cart total")
+	content, _ := json.Marshal(dispatcherapi.CommandsNote(false) + "Fix the cart total")
 	if !strings.Contains(string(transcript), `"content":`+string(content)) {
 		t.Errorf("the take-over's transcript has no Run's task:\n%s", transcript)
 	}
