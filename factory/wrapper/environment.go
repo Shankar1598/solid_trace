@@ -135,42 +135,17 @@ func (e *execution) runShell(environ []string) dispatcherapi.ExecutionEnd {
 	} else {
 		e.reportStep(dispatcherapi.StepReady)
 	}
-	code := e.waitForShell(shell)
-	if code == nil {
-		unknown := -1
-		code = &unknown
-	}
-	e.killAll()
-	e.mu.Lock()
-	if e.kill != nil {
-		e.kill.Stop()
-	}
-	if !e.ending {
-		e.ending, e.endReason, e.endError = true, dispatcherapi.EndHarnessExited, "the shell's terminal is gone"
-	}
-	reason, why := e.endReason, e.endError
-	e.mu.Unlock()
-	return dispatcherapi.ExecutionEnd{Reason: reason, Error: why, ExitCode: code}
+	return e.terminalEnded(e.waitForShell(shell), dispatcherapi.EndHarnessExited, "the shell's terminal is gone")
 }
 
 // startShell starts the login shell in a new hc terminal, and keeps its
 // address (shellAddress).
 func (e *execution) startShell(shell string) error {
-	out, err := e.hc("run", "--bg", "--json", "--no-notify", "--name", shellName, "--cwd", e.workDir, "--", shell, "-l")
+	address, err := e.startTerminal(shellName, shell, "-l")
 	if err != nil {
-		return fmt.Errorf("hc run: %v: %s", err, lastLines(out, 5))
-	}
-	var started struct{ Address string }
-	if err := decodeJSON(out, &started); err != nil || started.Address == "" {
-		return fmt.Errorf("hc run gave no terminal: %s", lastLines(out, 5))
-	}
-	// The terminal's holder must be in the cgroup too, so that the end
-	// kills the shell.
-	if err := e.checkCore(); err != nil {
-		e.hc("kill", started.Address)
 		return err
 	}
-	e.shell.Store(started.Address)
+	e.shell.Store(address)
 	return nil
 }
 
@@ -196,14 +171,10 @@ func (e *execution) waitForShell(shell string) *int {
 			return nil
 		}
 		address := e.shellAddress()
-		out, err := e.hc("get", "--json", address)
-		var t hcTerminal
-		if err == nil {
-			err = decodeJSON(out, &t)
-		}
+		t, err := e.readTerminal(address)
 		if err != nil {
 			if failures++; failures >= hcFailures {
-				fmt.Fprintf(e.log, "wrapper: the shell's terminal %s is gone: %v: %s\n", address, err, lastLines(out, 5))
+				fmt.Fprintf(e.log, "wrapper: the shell's terminal %s is gone: %v\n", address, err)
 				return nil
 			}
 			continue
@@ -292,12 +263,7 @@ func (e *execution) watchEnvironment(ctx context.Context, start time.Time) {
 func (e *execution) warnPeople(text string, logins []string) {
 	ttys := logins
 	if address := e.shellAddress(); address != "" {
-		out, err := e.hc("get", "--json", address)
-		var t hcTerminal
-		if err == nil {
-			err = decodeJSON(out, &t)
-		}
-		if err == nil && t.PID != nil {
+		if t, err := e.readTerminal(address); err == nil && t.PID != nil {
 			if tty, ok := e.cfg.machine.ttyOf(*t.PID); ok {
 				ttys = append([]string{tty}, ttys...)
 			}

@@ -178,20 +178,8 @@ func (e *execution) runInteractive(environ []string) dispatcherapi.ExecutionEnd 
 	}
 	e.mu.Unlock()
 	argv := append([]string{program, HarnessEnvCommand, envFile, e.cfg.claudeTemplate, "--", e.cfg.harness}, e.interactiveArgs()...)
-	out, err := e.hc(append([]string{"run", "--bg", "--json", "--no-notify", "--name", "take-over", "--cwd", e.workDir, "--"},
-		argv...)...)
+	address, err := e.startTerminal("take-over", argv...)
 	if err != nil {
-		return failed(fmt.Errorf("hc run: %v: %s", err, lastLines(out, 5)))
-	}
-	var started struct{ Address string }
-	if err := decodeJSON(out, &started); err != nil || started.Address == "" {
-		return failed(fmt.Errorf("hc run gave no terminal: %s", lastLines(out, 5)))
-	}
-	address := started.Address
-	// Check again with the terminal's holder: it must be in the cgroup
-	// too, so that the end kills the take-over.
-	if err := e.checkCore(); err != nil {
-		e.hc("kill", address)
 		return failed(err)
 	}
 	// The start of the end ends the terminal's program; the kill after
@@ -219,7 +207,48 @@ func (e *execution) runInteractive(environ []string) dispatcherapi.ExecutionEnd 
 	if endAsHandBack {
 		e.beginEnd(dispatcherapi.EndHandedBack, "", true)
 	}
-	code := e.waitForTerminal(address)
+	return e.terminalEnded(e.waitForTerminal(address), dispatcherapi.EndSessionEnded, "")
+}
+
+// startTerminal starts argv in a new hc terminal named name, in the
+// Project's folder, and gives its address. The terminal's holder must be
+// in the Execution's cgroup too, so that the end kills the terminal's
+// program: else the terminal is killed, and the start fails.
+func (e *execution) startTerminal(name string, argv ...string) (string, error) {
+	out, err := e.hc(append([]string{"run", "--bg", "--json", "--no-notify", "--name", name, "--cwd", e.workDir, "--"},
+		argv...)...)
+	if err != nil {
+		return "", fmt.Errorf("hc run: %v: %s", err, lastLines(out, 5))
+	}
+	var started struct{ Address string }
+	if err := decodeJSON(out, &started); err != nil || started.Address == "" {
+		return "", fmt.Errorf("hc run gave no terminal: %s", lastLines(out, 5))
+	}
+	if err := e.checkCore(); err != nil {
+		e.hc("kill", started.Address)
+		return "", err
+	}
+	return started.Address, nil
+}
+
+// readTerminal reads the hc terminal address (hc get --json). An error
+// has the end of hc's output.
+func (e *execution) readTerminal(address string) (hcTerminal, error) {
+	out, err := e.hc("get", "--json", address)
+	var t hcTerminal
+	if err == nil {
+		err = decodeJSON(out, &t)
+	}
+	if err != nil {
+		return t, fmt.Errorf("%v: %s", err, lastLines(out, 5))
+	}
+	return t, nil
+}
+
+// terminalEnded ends the Execution after its terminal's program ended
+// with code (nil: not known, as after the end's kill), and gives the end
+// call's body. An end that did not start yet has the reason and why.
+func (e *execution) terminalEnded(code *int, reason, why string) dispatcherapi.ExecutionEnd {
 	if code == nil {
 		// The terminal ran: the end call has an exit code
 		// (dispatcherapi.ExecutionEnd).
@@ -228,15 +257,14 @@ func (e *execution) runInteractive(environ []string) dispatcherapi.ExecutionEnd 
 	}
 	e.killAll()
 	e.mu.Lock()
+	defer e.mu.Unlock()
 	if e.kill != nil {
 		e.kill.Stop()
 	}
 	if !e.ending {
-		e.ending, e.endReason = true, dispatcherapi.EndSessionEnded
+		e.ending, e.endReason, e.endError = true, reason, why
 	}
-	reason, why := e.endReason, e.endError
-	e.mu.Unlock()
-	return dispatcherapi.ExecutionEnd{Reason: reason, Error: why, ExitCode: code}
+	return dispatcherapi.ExecutionEnd{Reason: e.endReason, Error: e.endError, ExitCode: code}
 }
 
 // startCore starts the hc core as the run user in the Execution's cgroup,
@@ -403,14 +431,10 @@ func (e *execution) waitForTerminal(address string) *int {
 		if e.killed.Load() {
 			return nil
 		}
-		out, err := e.hc("get", "--json", address)
-		var t hcTerminal
-		if err == nil {
-			err = decodeJSON(out, &t)
-		}
+		t, err := e.readTerminal(address)
 		if err != nil {
 			if failures++; failures >= hcFailures {
-				fmt.Fprintf(e.log, "wrapper: the take-over's terminal %s is gone: %v: %s\n", address, err, lastLines(out, 5))
+				fmt.Fprintf(e.log, "wrapper: the take-over's terminal %s is gone: %v\n", address, err)
 				return nil
 			}
 			continue
