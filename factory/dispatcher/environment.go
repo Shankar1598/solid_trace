@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/solidtrace/cli/dispatcherapi"
 )
@@ -13,10 +14,11 @@ import (
 // The rules of an environment Run (a dev environment), in one place. A
 // person starts it on an environment machine kind, with no prompt. Its
 // Execution is always a take-over by that person: a shell, with no agent.
-// So it takes no message, hand-back, interrupt or second take-over, and
-// its wrapper sends no report, PR or Stop hook call. It ends as stopped
-// (a stop, the wrapper's idle or total limit, a lost machine), and it is
-// never queued again.
+// So it takes no message, hand-back, interrupt, second take-over or
+// account switch, and its wrapper sends no report, PR, Stop hook or
+// Agent session token call. It runs no agent, so it takes no
+// subscription account. It ends as stopped (a stop, the wrapper's idle or
+// total limit, a lost machine), and it is never queued again.
 
 // runAction is an action on a Run that the Run's kind can refuse.
 type runAction int
@@ -28,12 +30,36 @@ const (
 	actionHandBack
 	actionInterrupt
 	actionTakeOver
+	actionSwitchAccount
 	// The wrapper's calls of an agent's work.
 	actionReport
 	actionPR
 	actionCompareEnd
 	actionIdleHandBack
+	actionSessionToken
 )
+
+// actionPaths are the routes of the actions, under dispatcherapi.Path. In
+// a person's route, {id} is the Run. In a wrapper's route, it is the
+// Execution. Open puts each route behind the check of the Run's kind, and
+// a test sends each refusal of a kind through its route. A message also
+// comes from a trigger-word comment or a PR comment: acceptMessageIn
+// refuses those.
+var actionPaths = map[runAction]string{
+	actionMessage:       "/runs/{id}/messages",
+	actionHandBack:      "/runs/{id}/hand-back",
+	actionInterrupt:     "/runs/{id}/interrupt",
+	actionTakeOver:      "/runs/{id}/take-over",
+	actionSwitchAccount: "/runs/{id}/switch-account",
+	actionReport:        "/executions/{id}/report",
+	actionPR:            "/executions/{id}/pr",
+	actionCompareEnd:    "/executions/{id}/compare-end",
+	actionIdleHandBack:  "/executions/{id}/idle",
+	actionSessionToken:  "/executions/{id}/token",
+}
+
+// route is the pattern of the action's route in the mux.
+func (a runAction) route() string { return "POST " + dispatcherapi.Path + actionPaths[a] }
 
 // environmentRefusals are the actions that an environment Run refuses,
 // with the reason.
@@ -43,10 +69,12 @@ var environmentRefusals = map[runAction]string{
 	actionInterrupt: "the Run is a dev environment: it has no agent to interrupt; stop it to end it",
 	actionTakeOver: "the Run is a dev environment: the person who started it has it from its start; " +
 		"attach to its shell, or start a new dev environment",
-	actionReport:       "the Run is a dev environment: it takes no report",
-	actionPR:           "the Run is a dev environment: it opens no PR",
-	actionCompareEnd:   "the Run is a dev environment: it has no Stop hook and takes no message",
-	actionIdleHandBack: "the Run is a dev environment: its wrapper ends it at its idle limit, with no hand-back",
+	actionSwitchAccount: "the Run is a dev environment: it has no account to switch",
+	actionReport:        "the Run is a dev environment: it takes no report",
+	actionPR:            "the Run is a dev environment: it opens no PR",
+	actionCompareEnd:    "the Run is a dev environment: it has no Stop hook and takes no message",
+	actionIdleHandBack:  "the Run is a dev environment: its wrapper ends it at its idle limit, with no hand-back",
+	actionSessionToken:  "the Run is a dev environment: it has no Agent session to upload",
 }
 
 // kindRefusal is why a Run of kind refuses the action ("" is no refusal).
@@ -116,6 +144,69 @@ func environmentEnd(reason string) (state, why string) {
 	return dispatcherapi.StateStopped, reason
 }
 
+// The ends of a dev environment's Execution. endExecution and
+// endWithNoCall call them first and return, so that no rule of the end of
+// a task Run (a restart, a hand-back, a message, the usage limit, the
+// rules of a take-over) can reach a dev environment.
+
+// stopEnvironment sets the dev environment's Run stopped with reason
+// (environmentEnd) when its Execution sets the Run's state: a Run that is
+// taken over, or a queued Run whose Execution did not start. A stop before
+// the end keeps its own reason.
+func stopEnvironment(tx *sql.Tx, runID, reason string, started bool) error {
+	state, why := environmentEnd(reason)
+	_, err := tx.Exec(`UPDATE runs SET state = ?, reason = ?, question = '', summary = '', take_over_by_id = '',
+		take_over_by_name = '' WHERE id = ? AND (state = ? OR (state = ? AND NOT ?))`, state, why, runID,
+		dispatcherapi.StateTakenOver, dispatcherapi.StateQueued, started)
+	return err
+}
+
+// endEnvironmentByCall ends a dev environment's running Execution at the
+// wrapper's end call, in endExecution's transaction.
+func endEnvironmentByCall(tx *sql.Tx, runID, id, account string, end dispatcherapi.ExecutionEnd, at time.Time) error {
+	reason := endCallReason(end)
+	lost := lostReason(end.Reason)
+	if err := setEndedByCall(tx, id, reason, end, lost, at); err != nil {
+		return err
+	}
+	if err := stopEnvironment(tx, runID, reason, true); err != nil {
+		return err
+	}
+	if end.Preemption != nil || lost != "" {
+		p := dispatcherapi.Preemption{Reason: end.Reason}
+		if end.Preemption != nil {
+			p = *end.Preemption
+		}
+		details := preemptionDetails(id, p)
+		details["preemption.restart"] = false
+		if err := recordEvent(tx, at, runID, eventPreemption, details); err != nil {
+			return err
+		}
+	}
+	details, err := endCallDetails(tx, id, reason, account, end)
+	if err != nil {
+		return err
+	}
+	return recordEvent(tx, at, runID, eventExecutionEnded, details)
+}
+
+// endEnvironmentWithNoCall sets the Run of a dev environment's Execution
+// that ended with no end call, in endWithNoCall's transaction: the
+// Execution is ended already.
+func endEnvironmentWithNoCall(tx *sql.Tx, runID, id, reason string, exitCode *int, lost string, started bool,
+	at time.Time) error {
+	if err := stopEnvironment(tx, runID, reason, started); err != nil {
+		return err
+	}
+	if lost != "" {
+		if err := recordEvent(tx, at, runID, eventMachineLost, map[string]any{"execution.id": id,
+			"machine_lost.reason": lost, "machine_lost.restart": false}); err != nil {
+			return err
+		}
+	}
+	return recordNoCallEnd(tx, runID, id, reason, exitCode, at)
+}
+
 // checkStartKind checks the kind and the machine kind of a start, and
 // gives the environment machine kind of a dev environment (zero for a
 // task Run), or the problem.
@@ -126,7 +217,7 @@ func (c Config) checkStartKind(start dispatcherapi.StartRun) (MachineKind, strin
 			return MachineKind{}, "a task Run takes no machine_kind: its factory file names its machine kind"
 		}
 		if strings.TrimSpace(start.Prompt) == "" {
-			return MachineKind{}, "a Run needs a project and a prompt"
+			return MachineKind{}, "a Run needs a prompt"
 		}
 		return MachineKind{}, ""
 	case dispatcherapi.RunEnvironment:

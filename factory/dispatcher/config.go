@@ -86,9 +86,10 @@ type Config struct {
 	NomadToken string
 	// NomadNamespace is the Nomad namespace of the jobs ("" is "default").
 	NomadNamespace string
-	// MachineKinds are the kinds of agent machine, each a Nomad node pool
-	// of the same name. The first agent kind is the default, unless
-	// DefaultMachineKind names another agent kind.
+	// MachineKinds are the machine kinds (agent kinds and environment
+	// kinds), each a Nomad node pool of the same name. The first agent
+	// kind is the default, unless DefaultMachineKind names another agent
+	// kind.
 	MachineKinds       []MachineKind
 	DefaultMachineKind string
 	// WrapperURL is the private listener's URL as an agent machine
@@ -239,7 +240,7 @@ func (c Config) machineKindNames(p MachinePurpose) []string {
 	return names
 }
 
-// MachineKind is a kind of agent machine: a Nomad node pool whose
+// MachineKind is a machine kind: a Nomad node pool whose
 // clients each have MemoryMB of memory for the task. An Execution's job
 // reserves all of it, so that one Run works on each machine. Purpose
 // tells which Runs go to the kind. Max is the most environment Runs of an
@@ -564,7 +565,8 @@ func (c Config) nomadProblems() []string {
 		problems = append(problems, EnvNomadAddress+" must be an http:// or https:// URL, not "+fmt.Sprintf("%q", c.NomadAddress))
 	}
 	if len(c.MachineKinds) == 0 {
-		problems = append(problems, EnvMachineKinds+" (the kinds of agent machine, as name=memory in MB) is not set")
+		problems = append(problems, EnvMachineKinds+" (the machine kinds, as name=memory in MB for an agent kind "+
+			"or name=memory:environment:max for an environment kind) is not set")
 	} else if k, ok := c.MachineKind(""); !ok && c.DefaultMachineKind == "" {
 		problems = append(problems, EnvMachineKinds+" has no agent kind (name=memory in MB): task Runs need one")
 	} else if !ok {

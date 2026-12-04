@@ -128,31 +128,36 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 			return
 		}
 	}
-	accountToken, err := d.store.accountToken(e.account)
-	if errors.Is(err, errNotFound) {
-		// An operator removed the account after the dispatch. The Run is
-		// not lost: it goes back in the queue, and its next Execution gets
-		// a free account.
-		why := "the account " + e.account + " is no longer in the pool"
-		if e.interactive() && e.follows != "" {
-			// A take-over of a running Run is on its machine, not in the
-			// queue: the Run waits on a person. A take-over that queued
-			// its Run goes back in the queue, still a take-over.
-			d.endByDispatcher(e.id, why, nil)
+	// A dev environment runs no agent: it has no account, and its
+	// machine gets no account token.
+	var accountToken string
+	if e.kind != dispatcherapi.RunEnvironment {
+		accountToken, err = d.store.accountToken(e.account)
+		if errors.Is(err, errNotFound) {
+			// An operator removed the account after the dispatch. The Run is
+			// not lost: it goes back in the queue, and its next Execution gets
+			// a free account.
+			why := "the account " + e.account + " is no longer in the pool"
+			if e.interactive() && e.follows != "" {
+				// A take-over of a running Run is on its machine, not in the
+				// queue: the Run waits on a person. A take-over that queued
+				// its Run goes back in the queue, still a take-over.
+				d.endByDispatcher(e.id, why, nil)
+				writeProblem(w, http.StatusConflict, why)
+				return
+			}
+			if _, err := d.store.requeueExecution(e.id, why, d.now()); err != nil {
+				d.serverError(w, "put the Run back in the queue", err)
+				return
+			}
+			d.wakeDispatch()
 			writeProblem(w, http.StatusConflict, why)
 			return
 		}
-		if _, err := d.store.requeueExecution(e.id, why, d.now()); err != nil {
-			d.serverError(w, "put the Run back in the queue", err)
+		if err != nil {
+			d.serverError(w, "open the account's token", err)
 			return
 		}
-		d.wakeDispatch()
-		writeProblem(w, http.StatusConflict, why)
-		return
-	}
-	if err != nil {
-		d.serverError(w, "open the account's token", err)
-		return
 	}
 	file, err := d.store.factoryFile(e.id)
 	if err != nil {
@@ -191,16 +196,22 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 		writeProblem(w, http.StatusConflict, err.Error())
 		return
 	}
-	uploads, err := d.sessionToken(r.Context(), e, run.startedAt)
-	if errors.Is(err, errEnded) {
-		writeProblem(w, http.StatusConflict, errEnded.Error())
-		return
-	}
-	if err != nil {
-		d.log.Error("could not make an Execution's token", "execution", e.id, "error", err)
-		d.endByDispatcher(e.id, "the Dispatcher could not make the Execution's token at SolidTrace", nil)
-		writeProblem(w, http.StatusBadGateway, "the Dispatcher could not make the Execution's token at SolidTrace")
-		return
+	// A dev environment has no Agent session to upload: it gets no
+	// token for one. (A token with no Agent session id is not limited to
+	// the Run's Agent sessions.)
+	var uploads dispatcherapi.SessionToken
+	if e.kind != dispatcherapi.RunEnvironment {
+		uploads, err = d.sessionToken(r.Context(), e, run.startedAt)
+		if errors.Is(err, errEnded) {
+			writeProblem(w, http.StatusConflict, errEnded.Error())
+			return
+		}
+		if err != nil {
+			d.log.Error("could not make an Execution's token", "execution", e.id, "error", err)
+			d.endByDispatcher(e.id, "the Dispatcher could not make the Execution's token at SolidTrace", nil)
+			writeProblem(w, http.StatusBadGateway, "the Dispatcher could not make the Execution's token at SolidTrace")
+			return
+		}
 	}
 	prompt := run.prompt
 	var mcp *dispatcherapi.MCPToken
@@ -359,7 +370,7 @@ func (d *Dispatcher) end(w http.ResponseWriter, r *http.Request, e storedExecuti
 	}
 	// The Credential source's limit signal: the account is not free until
 	// its reset time. The end then finds the Run another free account.
-	if end.Reason == dispatcherapi.EndUsageLimit && e.state == dispatcherapi.ExecutionRunning {
+	if end.Reason == dispatcherapi.EndUsageLimit && e.state == dispatcherapi.ExecutionRunning && e.account != "" {
 		until := limitResetTime(end.UsageLimitResetsAt, d.now())
 		if err := d.MarkAtLimit(e.account, until); err != nil {
 			d.log.Warn("could not mark the account at its usage limit", "execution", e.id, "account", e.account,

@@ -60,12 +60,37 @@ func TestADevEnvironmentStartsInATakeOverOnItsEnvironmentKind(t *testing.T) {
 		t.Errorf("the Run is %+v", run)
 	}
 
+	// With no branch, a dev environment starts from the Project's default
+	// branch.
+	if a := env.Admin().API("PUT", "/api/v1/projects/shop/settings", map[string]string{
+		"repository": "bitbucket.org/example/shop", "base_branch": "develop"}); a.Status != http.StatusOK {
+		t.Fatalf("save the default branch: %d %s", a.Status, a.Body)
+	}
+	a = startEnvironment(ana, "dev-us-east1")
+	a.JSON(t, &run)
+	if a.Status != http.StatusCreated || run.Title != "Dev environment on dev-us-east1 from develop" {
+		t.Errorf("the start with no branch: %d %s, want the title from develop", a.Status, a.Body)
+	}
+
 	// A task Run has the kind task and no machine kind.
 	a = ana.API("POST", "/api/v1/runs", map[string]any{"project": "shop", "prompt": "Fix the cart"})
 	var task dispatcherapi.Run
 	a.JSON(t, &task)
+	ana.API("GET", "/api/v1/runs/"+task.ID, nil).JSON(t, &task)
 	if a.Status != http.StatusCreated || task.Kind != dispatcherapi.RunTask || task.MachineKind != "" {
-		t.Errorf("the task Run: %d %s", a.Status, a.Body)
+		t.Errorf("the task Run: %d %+v", a.Status, task)
+	}
+}
+
+// An operator with no environment machine kind has no dev environments:
+// a start is refused with the reason.
+func TestADevEnvironmentNeedsAnEnvironmentKindOfTheOperator(t *testing.T) {
+	env := factorytest.New(t, func(e *factorytest.Env) { e.Config.MachineKinds = environmentKinds[:2] })
+	env.Project("shop")
+	a := startEnvironment(env.Member("Ana"), "dev-us-east1")
+	const want = "the operator has no environment machine kind: this Dispatcher starts no dev environment"
+	if a.Status != http.StatusBadRequest || !strings.Contains(string(a.Body), want) {
+		t.Errorf("the start: %d %s, want 400 with %q", a.Status, a.Body, want)
 	}
 }
 
@@ -89,7 +114,7 @@ func TestAStartIsRefusedWithTheReason(t *testing.T) {
 			"machine_kind": "dev-mars"}, `not "dev-mars"`},
 		{"a task Run with a machine kind", map[string]any{"prompt": "Fix the cart", "machine_kind": "dev-us-east1"},
 			"a task Run takes no machine_kind: its factory file names its machine kind"},
-		{"a task Run with no prompt", map[string]any{"kind": "task"}, "a Run needs a project and a prompt"},
+		{"a task Run with no prompt", map[string]any{"kind": "task"}, "a Run needs a prompt"},
 		{"another kind", map[string]any{"kind": "sandbox", "prompt": "Fix the cart"},
 			`the kind must be task or environment, not "sandbox"`},
 	} {
@@ -233,7 +258,7 @@ func (r *kindRunner) Events(ctx context.Context, _ int) ([]dispatcher.RunnerEven
 }
 
 func (r *kindRunner) Stop(context.Context, string) error { return nil }
-func (r *kindRunner) JWKSURL() string                  { return "http://127.0.0.1:1/jwks" }
+func (r *kindRunner) JWKSURL() string                    { return "http://127.0.0.1:1/jwks" }
 
 // waitFor waits up to 10 seconds for done.
 func waitFor(t *testing.T, what string, done func() bool) {

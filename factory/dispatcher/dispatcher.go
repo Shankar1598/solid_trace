@@ -207,11 +207,11 @@ func Open(config Config, options Options) (*Dispatcher, error) {
 	mux.HandleFunc("GET "+dispatcherapi.Path+"/runs", d.person(d.listRuns))
 	mux.HandleFunc("GET "+dispatcherapi.Path+"/runs/{id}", d.person(d.getRun))
 	mux.HandleFunc("POST "+dispatcherapi.Path+"/runs/{id}/stop", d.person(d.stopRun))
-	mux.HandleFunc("POST "+dispatcherapi.Path+"/runs/{id}/messages", d.person(d.sendMessage))
-	mux.HandleFunc("POST "+dispatcherapi.Path+"/runs/{id}/take-over", d.person(d.refusedByKind(actionTakeOver, d.takeOverRun)))
-	mux.HandleFunc("POST "+dispatcherapi.Path+"/runs/{id}/hand-back", d.person(d.refusedByKind(actionHandBack, d.handBackRun)))
-	mux.HandleFunc("POST "+dispatcherapi.Path+"/runs/{id}/interrupt", d.person(d.refusedByKind(actionInterrupt, d.interruptRun)))
-	mux.HandleFunc("POST "+dispatcherapi.Path+"/runs/{id}/switch-account", d.person(d.switchAccount))
+	// The actions that a Run's kind can refuse, each behind the check.
+	for a, next := range map[runAction]personHandler{actionMessage: d.sendMessage, actionTakeOver: d.takeOverRun,
+		actionHandBack: d.handBackRun, actionInterrupt: d.interruptRun, actionSwitchAccount: d.switchAccount} {
+		mux.HandleFunc(a.route(), d.person(d.refusedByKind(a, next)))
+	}
 	mux.HandleFunc("GET "+dispatcherapi.Path+"/projects", d.person(d.listSettings))
 	mux.HandleFunc("GET "+dispatcherapi.Path+"/projects/{project}/settings", d.person(d.getSettings))
 	mux.HandleFunc("PUT "+dispatcherapi.Path+"/projects/{project}/settings", d.person(d.admin(d.saveSettings)))
@@ -240,15 +240,16 @@ func Open(config Config, options Options) (*Dispatcher, error) {
 	if d.runner != nil {
 		d.identity = &identityCheck{jwksURL: d.runner.JWKSURL(), http: options.HTTP, now: options.Now}
 		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/task", d.wrapper(d.task))
-		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/report", d.wrapper(refusedByExecutionKind(actionReport, d.report)))
-		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/pr", d.wrapper(refusedByExecutionKind(actionPR, d.pr)))
-		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/token", d.wrapper(d.token))
+		// The wrapper's calls that a Run's kind can refuse, each behind
+		// the check.
+		for a, next := range map[runAction]executionHandler{actionReport: d.report, actionPR: d.pr,
+			actionSessionToken: d.token, actionIdleHandBack: d.takeOverIdle, actionCompareEnd: d.compareEnd} {
+			mux.HandleFunc(a.route(), d.wrapper(refusedByExecutionKind(a, next)))
+		}
 		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/end", d.wrapper(d.end))
 		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/preempting", d.wrapper(d.preempting))
-		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/idle", d.wrapper(refusedByExecutionKind(actionIdleHandBack, d.takeOverIdle)))
 		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/commands", d.wrapper(d.commands))
 		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/message", d.wrapper(d.messageEvent))
-		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/compare-end", d.wrapper(refusedByExecutionKind(actionCompareEnd, d.compareEnd)))
 		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/memory", d.wrapper(d.downloadMemory))
 		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/memory/save", d.wrapper(d.saveMemory))
 	}
@@ -464,11 +465,10 @@ func (d *Dispatcher) startRun(w http.ResponseWriter, r *http.Request, p person) 
 		run.Reason = reasonQueuedToStartInATerminal(p.name)
 	}
 	var err error
-	if environment.Name != "" {
+	if start.Kind == dispatcherapi.RunEnvironment {
 		run.asEnvironment(environment, p)
 		err = d.store.insertEnvironmentRun(run, environment.Max)
 	} else {
-		run.Kind = dispatcherapi.RunTask
 		err = d.store.insertRun(run)
 	}
 	var full *poolFull

@@ -61,7 +61,9 @@ func (s *store) queuedRuns() ([]string, error) {
 // addExecution adds a dispatched Execution to a Run that is queued and has
 // no Execution that has not ended, on the account that pickAccount gives
 // at at. It is false when the Run is not so, or when no account is free:
-// then the Run stays queued, with the reason on its page.
+// then the Run stays queued, with the reason on its page. A dev
+// environment runs no agent: its Execution gets no account, and it never
+// waits for one.
 func (s *store) addExecution(runID, id string, at time.Time) (bool, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -69,21 +71,25 @@ func (s *store) addExecution(runID, id string, at time.Time) (bool, error) {
 	}
 	defer tx.Rollback()
 	var free bool
+	var kind dispatcherapi.RunKind
 	err = tx.QueryRow(`SELECT r.state = ? AND r.closed_at IS NULL AND r.pr_outcome = '' AND NOT EXISTS
-		(SELECT 1 FROM executions e WHERE e.run_id = r.id AND e.state != ?) FROM runs r WHERE r.id = ?`,
-		dispatcherapi.StateQueued, dispatcherapi.ExecutionEnded, runID).Scan(&free)
+		(SELECT 1 FROM executions e WHERE e.run_id = r.id AND e.state != ?), r.kind FROM runs r WHERE r.id = ?`,
+		dispatcherapi.StateQueued, dispatcherapi.ExecutionEnded, runID).Scan(&free, &kind)
 	if err != nil || !free {
 		return false, ignoreNoRows(err)
 	}
-	account, reason, err := s.accountFor(tx, runID, at)
-	if err != nil {
-		return false, err
-	}
-	if _, err := tx.Exec(`UPDATE runs SET reason = ? WHERE id = ? AND reason != ?`, reason, runID, reason); err != nil {
-		return false, err
-	}
-	if account == "" {
-		return false, tx.Commit()
+	account := ""
+	if kind != dispatcherapi.RunEnvironment {
+		var reason string
+		if account, reason, err = s.accountFor(tx, runID, at); err != nil {
+			return false, err
+		}
+		if _, err := tx.Exec(`UPDATE runs SET reason = ? WHERE id = ? AND reason != ?`, reason, runID, reason); err != nil {
+			return false, err
+		}
+		if account == "" {
+			return false, tx.Commit()
+		}
 	}
 	// The Run is queued until its wrapper takes the task (startExecution
 	// clears this). With no VM free, it stays so, and the page says why.
@@ -242,12 +248,13 @@ func (s *store) startExecution(id string, at time.Time, limits dispatcherapi.Lim
 			dispatcherapi.StateQueued, interactive); err != nil {
 			return run, err
 		}
-		if _, err := tx.Exec(`UPDATE runs SET session_id = ? WHERE id = ? AND session_id = ''`,
-			newSessionID(), runID); err != nil {
+		// A dev environment has no agent: it gets no Agent session id.
+		if _, err := tx.Exec(`UPDATE runs SET session_id = ? WHERE id = ? AND session_id = '' AND kind != ?`,
+			newSessionID(), runID, dispatcherapi.RunEnvironment); err != nil {
 			return run, err
 		}
 		if _, err := tx.Exec(`INSERT OR IGNORE INTO run_sessions (session_id, run_id, added_at)
-			SELECT session_id, id, ? FROM runs WHERE id = ?`, at.UnixMicro(), runID); err != nil {
+			SELECT session_id, id, ? FROM runs WHERE id = ? AND session_id != ''`, at.UnixMicro(), runID); err != nil {
 			return run, err
 		}
 	}
@@ -386,6 +393,12 @@ func (s *store) endExecution(id string, end dispatcherapi.ExecutionEnd, at time.
 	if state != dispatcherapi.ExecutionRunning {
 		return errEnded
 	}
+	if kind == dispatcherapi.RunEnvironment {
+		if err := endEnvironmentByCall(tx, runID, id, account, end, at); err != nil {
+			return err
+		}
+		return s.commit(tx)
+	}
 	last := &report
 	if report.Outcome == "" {
 		last = nil
@@ -404,15 +417,8 @@ func (s *store) endExecution(id string, end dispatcherapi.ExecutionEnd, at time.
 	// does not start again by itself: the Run waits on the person (V8).
 	lost := lostReason(end.Reason)
 	inARow := 0
-	endReason := end.Reason
-	if end.Error != "" {
-		endReason += ": " + end.Error
-	}
+	endReason := endCallReason(end)
 	switch {
-	case kind == dispatcherapi.RunEnvironment:
-		from = dispatcherapi.StateTakenOver
-		runState, reason = environmentEnd(endReason)
-		question, summary = "", ""
 	case form == dispatcherapi.FormInteractive:
 		from = dispatcherapi.StateTakenOver
 		runState, reason, question, summary = takeOverOutcome(last, end)
@@ -461,27 +467,8 @@ func (s *store) endExecution(id string, end dispatcherapi.ExecutionEnd, at time.
 	if queuedReason != "" {
 		runState, reason, question, summary = dispatcherapi.StateQueued, queuedReason, "", ""
 	}
-	var delivered sql.NullInt64
-	if end.TaskDeliveredAt != nil {
-		delivered = sql.NullInt64{Int64: end.TaskDeliveredAt.UnixMicro(), Valid: true}
-	}
-	var exit sql.NullInt64
-	if end.ExitCode != nil {
-		exit = sql.NullInt64{Int64: int64(*end.ExitCode), Valid: true}
-	}
-	notSaved := ""
-	if end.SaveFailed {
-		notSaved = notSavedFailed
-	}
-	if _, err := tx.Exec(`UPDATE executions SET state = ?, ended_at = ?, end_reason = ?, exit_code = ?,
-		task_delivered_at = ?, background_tasks_killed = ?, not_saved = ? WHERE id = ?`, dispatcherapi.ExecutionEnded,
-		at.UnixMicro(), endReason, exit, delivered, max(end.BackgroundTasksKilled, 0), notSaved, id); err != nil {
+	if err := setEndedByCall(tx, id, endReason, end, lost, at); err != nil {
 		return err
-	}
-	if lost != "" {
-		if err := markLost(tx, id, lost); err != nil {
-			return err
-		}
 	}
 	var flags string
 	if runState == dispatcherapi.StateDone {
@@ -533,19 +520,9 @@ func (s *store) endExecution(id string, end dispatcherapi.ExecutionEnd, at time.
 			return err
 		}
 	}
-	details := map[string]any{"execution.id": id, "execution.reason": endReason, "execution.account": account}
-	if err := addPlace(tx, id, details); err != nil {
+	details, err := endCallDetails(tx, id, endReason, account, end)
+	if err != nil {
 		return err
-	}
-	if end.ExitCode != nil {
-		details["execution.exit_code"] = *end.ExitCode
-	}
-	details["execution.background_tasks_killed"] = max(end.BackgroundTasksKilled, 0)
-	if end.ContainerStep != "" {
-		details["execution.container_step"] = end.ContainerStep
-	}
-	if len(end.Memory) > 0 {
-		details["execution.memory"] = end.Memory
 	}
 	if err := recordEvent(tx, at, runID, eventExecutionEnded, details); err != nil {
 		return err
@@ -559,6 +536,61 @@ func (s *store) endExecution(id string, end dispatcherapi.ExecutionEnd, at time.
 		}
 	}
 	return s.commit(tx)
+}
+
+// endCallReason is the end reason that an end call keeps: the reason,
+// with the wrapper's error.
+func endCallReason(end dispatcherapi.ExecutionEnd) string {
+	if end.Error != "" {
+		return end.Reason + ": " + end.Error
+	}
+	return end.Reason
+}
+
+// setEndedByCall marks the Execution ended at the end call, with reason
+// (endCallReason), and lost when its machine went (lostReason).
+func setEndedByCall(tx *sql.Tx, id, reason string, end dispatcherapi.ExecutionEnd, lost string, at time.Time) error {
+	var delivered sql.NullInt64
+	if end.TaskDeliveredAt != nil {
+		delivered = sql.NullInt64{Int64: end.TaskDeliveredAt.UnixMicro(), Valid: true}
+	}
+	var exit sql.NullInt64
+	if end.ExitCode != nil {
+		exit = sql.NullInt64{Int64: int64(*end.ExitCode), Valid: true}
+	}
+	notSaved := ""
+	if end.SaveFailed {
+		notSaved = notSavedFailed
+	}
+	if _, err := tx.Exec(`UPDATE executions SET state = ?, ended_at = ?, end_reason = ?, exit_code = ?,
+		task_delivered_at = ?, background_tasks_killed = ?, not_saved = ? WHERE id = ?`, dispatcherapi.ExecutionEnded,
+		at.UnixMicro(), reason, exit, delivered, max(end.BackgroundTasksKilled, 0), notSaved, id); err != nil {
+		return err
+	}
+	if lost != "" {
+		return markLost(tx, id, lost)
+	}
+	return nil
+}
+
+// endCallDetails are the Attributes of the execution ended event of an
+// end call.
+func endCallDetails(tx *sql.Tx, id, reason, account string, end dispatcherapi.ExecutionEnd) (map[string]any, error) {
+	details := map[string]any{"execution.id": id, "execution.reason": reason, "execution.account": account}
+	if err := addPlace(tx, id, details); err != nil {
+		return nil, err
+	}
+	if end.ExitCode != nil {
+		details["execution.exit_code"] = *end.ExitCode
+	}
+	details["execution.background_tasks_killed"] = max(end.BackgroundTasksKilled, 0)
+	if end.ContainerStep != "" {
+		details["execution.container_step"] = end.ContainerStep
+	}
+	if len(end.Memory) > 0 {
+		details["execution.memory"] = end.Memory
+	}
+	return details, nil
 }
 
 // ownStateSQL is true for a Run whose state an Execution that ends with
@@ -677,19 +709,15 @@ func (s *store) endWithNoCall(id, reason string, exitCode *int, lost string, at 
 		WHERE e.id = ?`, id).Scan(&form, &account, &kind); err != nil {
 		return false, err
 	}
-	var restarted bool
-	inARow := 0
-	switch {
-	case kind == dispatcherapi.RunEnvironment:
-		// The Run is taken over, or queued when its Execution did not
-		// start.
-		runState, runReason := environmentEnd(reason)
-		if _, err := tx.Exec(`UPDATE runs SET state = ?, reason = ?, take_over_by_id = '', take_over_by_name = ''
-			WHERE id = ? AND (state = ? OR (state = ? AND NOT ?))`, runState, runReason, runID,
-			dispatcherapi.StateTakenOver, dispatcherapi.StateQueued, started); err != nil {
+	if kind == dispatcherapi.RunEnvironment {
+		if err := endEnvironmentWithNoCall(tx, runID, id, reason, exitCode, lost, started, at); err != nil {
 			return false, err
 		}
-	case form == dispatcherapi.FormInteractive:
+		return true, s.commit(tx)
+	}
+	var restarted bool
+	inARow := 0
+	if form == dispatcherapi.FormInteractive {
 		// A take-over that ends with no end call (the machine went, or
 		// the wrapper failed) does not start again by itself: the Run
 		// waits on a person, with the reason (V8). So does a Run that a
@@ -721,7 +749,7 @@ func (s *store) endWithNoCall(id, reason string, exitCode *int, lost string, at 
 			runState, runReason, runID, dispatcherapi.StateTakenOver, dispatcherapi.StateQueued, started); err != nil {
 			return false, err
 		}
-	default:
+	} else {
 		runState, runReason, nextAccount := dispatcherapi.StateFailed, reason, ""
 		if lost != "" {
 			if runState, runReason, inARow, err = restart(tx, runID, id, lost); err != nil {
@@ -767,17 +795,23 @@ func (s *store) endWithNoCall(id, reason string, exitCode *int, lost string, at 
 			return false, err
 		}
 	}
+	if err := recordNoCallEnd(tx, runID, id, reason, exitCode, at); err != nil {
+		return false, err
+	}
+	return true, s.commit(tx)
+}
+
+// recordNoCallEnd records the execution ended event of an Execution that
+// ended with no end call.
+func recordNoCallEnd(tx *sql.Tx, runID, id, reason string, exitCode *int, at time.Time) error {
 	details := map[string]any{"execution.id": id, "execution.reason": reason}
 	if err := addPlace(tx, id, details); err != nil {
-		return false, err
+		return err
 	}
 	if exitCode != nil {
 		details["execution.exit_code"] = *exitCode
 	}
-	if err := recordEvent(tx, at, runID, eventExecutionEnded, details); err != nil {
-		return false, err
-	}
-	return true, s.commit(tx)
+	return recordEvent(tx, at, runID, eventExecutionEnded, details)
 }
 
 // requeueExecution ends an Execution that has not ended, with reason, and
