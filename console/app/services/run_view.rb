@@ -7,7 +7,10 @@
 # events and interventions, the last report with its checks and Evidence
 # files (evidence/report.md in full), its Agent sessions, the take-over
 # (its VM and attach command) while the Run is taken over, and the CLI
-# commands to message, take over or stop it. Made here once, so that the
+# commands to message, take over or stop it. A dev environment has its
+# attach command and start steps (RunView.environment) in place of the
+# take-over, and only the commands to stop it and to list the person's dev
+# environments. Made here once, so that the
 # page and the MCP server's get_run cannot drift.
 #
 # The Attributes of each event kind are in EventStore's storage/runs.go.
@@ -48,6 +51,47 @@ class RunView
     events.filter_map { |log| log.dig("attributes", "agent.session_id").presence }.uniq
   end
 
+  ENVIRONMENT = "environment"
+  # The step that ends when the shell of a dev environment is ready
+  # (dispatcherapi.StepReady).
+  SHELL_READY = "shell ready"
+
+  # What a dev environment adds to its Run, from its run events, as the
+  # Run page and get_run give it; nil for a task Run. attach is the
+  # command that attaches a person to its shell, while its Execution runs.
+  # ready is true when that shell is ready. start_steps are the steps of
+  # its start, in order, each with the time it ended and its seconds from
+  # the step before: queued, VM ready (its Execution started on its VM),
+  # then the wrapper's start_step events (cloned, setup returned, shell
+  # ready). run is a Run as EventStore gives it (run_kind, state, closed).
+  def self.environment(run, events)
+    return nil unless run["run_kind"] == ENVIRONMENT
+
+    steps = {}
+    live = nil
+    events.each do |log|
+      a = log["attributes"] || {}
+      name = { "queued" => "queued", "execution_started" => "VM ready" }[a["event.kind"]]
+      name = a["step.name"].presence if a["event.kind"] == "start_step"
+      steps[name] ||= log["time"] if name
+      live = a if a["event.kind"] == "execution_started"
+    end
+    # A dev environment has one Execution, and is stopped when it ends.
+    running = live && run["state"] == "taken_over" && !run["closed"]
+    ready = running && events.any? do |log|
+      a = log["attributes"] || {}
+      a["event.kind"] == "start_step" && a["step.name"] == SHELL_READY && a["execution.id"] == live["execution.id"]
+    end
+    before = nil
+    start_steps = steps.map do |name, time|
+      at = Time.iso8601(time)
+      seconds = before && (at - before).round
+      before = at
+      { name: name, time: time, seconds: seconds }
+    end
+    { attach: running ? live["execution.attach"].presence : nil, ready: !!ready, start_steps: start_steps }
+  end
+
   def initialize(organization:, id:)
     @organization = organization
     @id = id
@@ -70,11 +114,13 @@ class RunView
   # links: paths.call(:agent_session, session_id) and
   # paths.call(:evidence, path).
   def to_h(&paths)
+    environment = RunView.environment(run, raw_events)
     {
       event_store: event_store, run: run, project: run_project, executions: executions, events: events,
       interventions: events.select { |e| e[:intervention] }, report: report_h(paths),
       agent_sessions: RunView.agent_session_ids(raw_events).map { |s| { id: s, path: paths.call(:agent_session, s) } },
-      take_over: take_over, commands: commands,
+      take_over: environment ? nil : take_over, environment: environment,
+      commands: environment ? environment_commands : commands,
     }
   end
 
@@ -219,6 +265,11 @@ class RunView
   def commands
     { message: "solidtrace message #{id} \"<your message>\"", take_over: "solidtrace take-over #{id}",
       hand_back: "solidtrace hand-back #{id} \"<your message>\"", stop: "solidtrace stop #{id}" }
+  end
+
+  # A dev environment takes no message, take-over or hand-back.
+  def environment_commands
+    { stop: "solidtrace stop #{id}", environments: "solidtrace env list" }
   end
 
   def report_h(paths)

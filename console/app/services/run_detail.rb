@@ -28,7 +28,7 @@ class RunDetail
   # Attributes are its details.
   SNAPSHOT = %w[
     run.id run.seq event.id event.kind run.state run.reason run.trigger run.title run.executions
-    run.pr.url run.pr.outcome run.base_branch execution.id factory.project repository folder
+    run.pr.url run.pr.outcome run.base_branch run.kind run.machine_kind run.vm execution.id factory.project repository folder
     run.started_by.kind run.started_by.id run.started_by.name actor.kind actor.id actor.name file
   ].freeze
 
@@ -43,9 +43,12 @@ class RunDetail
   end
 
   # The Run's fields as its last event shows them, with its base branch.
+  # kind is the Run's kind (task or environment), not its last event's;
+  # a dev environment also has its machine_kind and vm.
   def run
-    fields = @summary.except("seq", "time", "kind")
-    fields.merge("base_branch" => latest("run.base_branch"), "last_event_at" => time(@summary["time"]))
+    fields = @summary.except("seq", "time", "kind", "run_kind")
+    fields.merge("kind" => @summary["run_kind"].presence || "task", "base_branch" => latest("run.base_branch"),
+      "last_event_at" => time(@summary["time"]))
   end
 
   # Each Execution in the order it started: its start and end, duration,
