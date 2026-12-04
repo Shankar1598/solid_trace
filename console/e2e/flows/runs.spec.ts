@@ -33,7 +33,10 @@ import { rails } from '../support/rails'
 // The member changes a file in the terminal with no commit, and the MCP
 // tool hand_back_run gives the Run back. The take-over ends, and a
 // headless Execution continues the Agent session with the change, opens
-// the PR, and reports.
+// the PR, and reports. A dev environment that the member starts with
+// start_run (kind environment) shows on the Runs page with its kind, and
+// on its Run page with the attach command and the start steps, and no PR
+// part; the Stop button ends it.
 
 const ENTRY = 'flows.example/flowteam/*'
 const INGEST_URL = process.env.E2E_INGEST_URL ?? 'http://localhost:4000'
@@ -394,6 +397,101 @@ test('a member starts a Run in a terminal with the CLI and over MCP; get_run and
     await expect(memberPage.locator('[data-execution]')).toHaveCount(2)
   } finally {
     for (const id of runIds) solidtrace(member(), ['stop', '--dispatcher', stack().dispatcher_url, id])
+    rails(`ApiToken.where(name: ${JSON.stringify(tokenName)}).delete_all`)
+  }
+
+  await memberPage.context().close()
+  expect(errors).toEqual([])
+})
+
+// A dev environment: a Run of the kind environment, the member's shell on
+// a new VM of the flow stack's environment kind dev-local, with no agent.
+// The MCP tool start_run starts it. get_run gives its attach command first,
+// and ready when its shell is ready. The Runs page shows its kind, and its
+// Run page the attach command, the VM, the machine kind and the start
+// steps, with no PR, report or Factory memory part. The Stop button ends it.
+test('a member starts a dev environment over MCP; the Runs page and its Run page show it, with the attach command and no PR part', async ({ browser, baseURL }, testInfo) => {
+  test.setTimeout(180_000)
+  const origin = new URL(baseURL!).origin
+  const memberPage = await signedInPage(browser, MEMBER)
+  const errors = watchErrors(memberPage)
+  const tokenName = `flow-dev-environment-${RUN}`
+  const secret = rails(`
+    org = Organization.find_by!(slug: ${JSON.stringify(ORG)})
+    _, secret = ApiToken.issue!(user: User.find_by!(email: ${JSON.stringify(MEMBER.email)}), name: ${JSON.stringify(tokenName)},
+                                scopes: [ Oauth::Scopes::MCP ], organization_id: org.id)
+    print secret
+  `)
+  const tool = async (name: string, args: object) => {
+    const resp = await fetch(`${origin}/mcp`, {
+      method: 'POST',
+      headers: { Accept: 'application/json, text/event-stream', 'Content-Type': 'application/json', Authorization: `Bearer ${secret}` },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
+    })
+    const body = await resp.json()
+    const text: string = body.result.content.map((c: { text: string }) => c.text).join('\n')
+    expect(body.result.isError, text).toBeFalsy()
+    return JSON.parse(text.split('\nConsole: ')[0])
+  }
+  let runId = ''
+
+  try {
+    // start_run with kind environment and a region: the one environment kind whose name ends with -local.
+    const started = await tool('start_run', { project: PROJECT, kind: 'environment', machine_kind: 'local' })
+    runId = started.id
+    expect([started.state, started.kind, started.machine_kind]).toEqual(['queued', 'environment', 'dev-local'])
+    expect(started.reason).toContain('queued to start in a terminal for')
+
+    // get_run gives the attach command first, and ready when the shell is ready.
+    await expect.poll(async () => (await tool('get_run', { run: runId })).ready,
+      { message: `get_run says that the dev environment's shell is ready\n${flowstackLog()}`, timeout: 90_000 }).toBe(true)
+    const got = await tool('get_run', { run: runId })
+    expect(Object.keys(got).slice(0, 3)).toEqual(['attach', 'ready', 'start_steps'])
+    const vm = `env-${runId.toLowerCase()}`
+    expect([got.run.kind, got.run.machine_kind, got.run.vm]).toEqual(['environment', 'dev-local', vm])
+    expect(got.attach).toMatch(/ hc connect$/)
+    expect(got.start_steps.map((s: { name: string }) => s.name)).toEqual(['queued', 'VM ready', 'cloned', 'setup returned', 'shell ready'])
+
+    // list_runs gives the kind, the machine kind and the VM.
+    const listed = await tool('list_runs', {})
+    const columns: string[] = listed.runs.columns.map((c: { name: string }) => c.name)
+    const row = listed.runs.rows.find((r: unknown[]) => r[columns.indexOf('id')] === runId)
+    expect(['kind', 'machine_kind', 'vm'].map(name => row[columns.indexOf(name)])).toEqual(['environment', 'dev-local', vm])
+
+    // The Runs page shows the dev environment's kind and machine kind.
+    await memberPage.goto(`/${ORG}/runs`)
+    await expect(memberPage.locator(`tr[data-run="${runId}"] [data-run-kind="environment"]`)).toContainText('Dev environment')
+    await expect(memberPage.locator(`tr[data-run="${runId}"]`)).toContainText('dev-local')
+
+    // Its Run page shows the attach command, the VM and the start steps, and no PR, report or memory part.
+    await memberPage.goto(`/${ORG}/runs/${runId}`)
+    await expect(memberPage.locator('[data-environment="attach"]')).toHaveText(got.attach)
+    await expect(memberPage.locator('[data-environment="vm"]')).toHaveText(vm)
+    await expect(memberPage.locator('[data-environment="machine-kind"]')).toHaveText('dev-local')
+    await expect(memberPage.locator('[data-environment="not-ready"]')).toHaveCount(0)
+    await expect(memberPage.locator('[data-start-step]')).toHaveCount(5)
+    await expect(memberPage.locator('[data-start-step="shell ready"]')).toContainText('Shell ready')
+    await expect(memberPage.locator('[data-section="report"]')).toHaveCount(0)
+    await expect(memberPage.locator('[data-section="memory"]')).toHaveCount(0)
+    await expect(memberPage.locator('[data-section="take-over"]')).toHaveCount(0)
+    await expect(memberPage.getByText('No PR', { exact: true })).toHaveCount(0)
+    await expect(memberPage.locator('[data-section="cli commands"]')).not.toContainText('hand-back')
+    await expect(memberPage.locator('[data-section="cli commands"]')).toContainText('solidtrace env list')
+    await memberPage.screenshot({ path: testInfo.outputPath('dev-environment-run-page.png'), fullPage: true })
+
+    // The Stop button ends the dev environment, as it stops a task Run.
+    memberPage.once('dialog', dialog => dialog.accept())
+    await memberPage.locator('[data-action="stop-run"]').click()
+    await expect(async () => {
+      await memberPage.reload()
+      await expect(memberPage.locator('[data-section="events"] [data-event="execution_ended"]')).toHaveCount(1, { timeout: 1_000 })
+    }).toPass({ timeout: 60_000, intervals: [1_000, 2_000] })
+    await expect(memberPage.getByText('Stopped', { exact: true }).first()).toBeVisible()
+    await expect(memberPage.locator('[data-environment="attach"]')).toHaveCount(0)
+    const ended = await tool('get_run', { run: runId })
+    expect([ended.run.state, ended.attach, ended.ready]).toEqual(['stopped', null, false])
+  } finally {
+    if (runId) solidtrace(member(), ['stop', '--dispatcher', stack().dispatcher_url, runId])
     rails(`ApiToken.where(name: ${JSON.stringify(tokenName)}).delete_all`)
   }
 

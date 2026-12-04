@@ -44,12 +44,14 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/signal"
+	"slices"
 	"strconv"
 	"sync"
 	"syscall"
 	"testing"
 	"time"
 
+	"github.com/solidtrace/factory/dispatcher"
 	"github.com/solidtrace/factory/internal/factorytest"
 )
 
@@ -73,7 +75,8 @@ func run() int {
 
 	children := &childTokens{next: http.DefaultTransport}
 	env := factorytest.New(t, factorytest.RealClock, factorytest.AtSolidTrace(console, ingest, token),
-		factorytest.WithHTTP(&http.Client{Timeout: 30 * time.Second, Transport: children}), factorytest.Executions)
+		factorytest.WithHTTP(&http.Client{Timeout: 30 * time.Second, Transport: children}), factorytest.Executions,
+		withEnvironmentKind)
 
 	control := httptest.NewServer(controlAPI(env, children))
 	t.Cleanup(control.Close)
@@ -96,6 +99,15 @@ func run() int {
 	}
 	fmt.Fprintf(os.Stderr, "flowstack: stopping; the Dispatcher's log:\n%s", env.Logs())
 	return 0
+}
+
+// withEnvironmentKind gives the Dispatcher the environment machine kind
+// dev-local, for the dev environments of a flow. Its VM commands do
+// nothing: each Execution is a local wrapper process.
+func withEnvironmentKind(e *factorytest.Env) {
+	e.Config.MachineKinds = append(slices.Clone(factorytest.MachineKinds),
+		dispatcher.MachineKind{Name: "dev-local", MemoryMB: 1024, Purpose: dispatcher.PurposeEnvironment, Max: 2})
+	e.Config.EnvironmentCreate, e.Config.EnvironmentDelete = "true", "true"
 }
 
 func controlAPI(env *factorytest.Env, children *childTokens) http.Handler {

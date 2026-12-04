@@ -223,7 +223,6 @@ function Environment({ run, environment }: { run: RunRow; environment: RunEnviro
 
 function Facts({ view }: { view: RunProps }) {
   const run = view.run
-  const environment = isEnvironment(run)
   const facts: [string, React.ReactNode][] = [
     ...(run.reason ? [['Reason', run.reason] as [string, React.ReactNode]] : []),
     ['Trigger', run.trigger || <None />],
@@ -234,7 +233,7 @@ function Facts({ view }: { view: RunProps }) {
     ['Base branch', run.base_branch ? <span className="font-mono text-xs">{run.base_branch}</span> : <None text="The default branch" />],
   ]
   // A dev environment opens no PR and has no Agent session.
-  if (!environment) facts.push(
+  if (!isEnvironment(run)) facts.push(
     ['PR', run.pr.url
       ? <span><a href={run.pr.url} className="underline underline-offset-2" target="_blank" rel="noreferrer">{run.pr.url}</a>{run.pr.outcome ? ` (${run.pr.outcome})` : ' (open)'}</span>
       : <None text="No PR" />],
