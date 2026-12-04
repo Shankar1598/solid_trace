@@ -320,79 +320,6 @@ func environmentVM(runID string) string {
 	return strings.TrimRight(string(name[:min(len(name), maxVMName)]), "-")
 }
 
-// runVM is the VM of a dev environment, as the store keeps it on the Run.
-type runVM struct {
-	run, vm, kind string
-	// ended is true when the Run ended and no Execution of it is live:
-	// the wrapper's end (the WIP save) is done.
-	ended bool
-	// created is true after the create command exited 0.
-	created bool
-	// createError and deleteError are the last failure of each command
-	// ("" is none).
-	createError, deleteError string
-}
-
-// vmOp is a command of the operator on a VM.
-type vmOp string
-
-const (
-	vmCreate vmOp = "create"
-	vmDelete vmOp = "delete"
-)
-
-// vmCommand is a command to run on the VM of a dev environment.
-type vmCommand struct {
-	op            vmOp
-	run, vm, kind string
-	// failed is true when the same command failed before.
-	failed bool
-}
-
-// vmCommands are the commands that bring the VMs that are not deleted to
-// what their Runs need: a create for a Run that has not ended and has no
-// VM, and a delete for a Run that ended. A Run that ends before its
-// create gets no create: the delete comes first, and a delete of a VM
-// that does not exist is done. A command that failed is in the list
-// again only with retry, so that the Dispatcher tries it again at the
-// next retry pass, not at each wake.
-func vmCommands(vms []runVM, retry bool) []vmCommand {
-	var commands []vmCommand
-	for _, v := range vms {
-		c := vmCommand{run: v.run, vm: v.vm, kind: v.kind}
-		switch {
-		case v.ended:
-			c.op, c.failed = vmDelete, v.deleteError != ""
-		case !v.created:
-			c.op, c.failed = vmCreate, v.createError != ""
-		default:
-			continue
-		}
-		if !c.failed || retry {
-			commands = append(commands, c)
-		}
-	}
-	return commands
-}
-
-// shell is the command line of c from the operator's template: {vm} and
-// {kind} become the VM's name and the machine kind's name. Both have
-// only the characters of shellSafe, so they need no quotes.
-func (c vmCommand) shell(config Config) (string, error) {
-	template := config.EnvironmentCreate
-	if c.op == vmDelete {
-		template = config.EnvironmentDelete
-	}
-	if !shellSafe.MatchString(c.vm) || !shellSafe.MatchString(c.kind) {
-		return "", fmt.Errorf("the VM %q or the machine kind %q has a character that is not a letter, a digit, "+
-			"- or _", c.vm, c.kind)
-	}
-	return strings.NewReplacer("{vm}", c.vm, "{kind}", c.kind).Replace(template), nil
-}
-
-// shellSafe is a word that sh reads as itself.
-var shellSafe = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
-
 // environmentProblems names each command of the dev environments' VMs
 // that is absent when the operator has an environment kind.
 func (c Config) environmentProblems() []string {
@@ -413,3 +340,22 @@ func (c Config) environmentProblems() []string {
 	}
 	return problems
 }
+
+// environmentCommand is the command line of op on the VM vm of the
+// machine kind machineKind, from the operator's template: {vm} and
+// {kind} become the two names. Both have only the characters of
+// shellSafe, so they need no quotes.
+func (c Config) environmentCommand(op vmOp, vm, machineKind string) (string, error) {
+	template := c.EnvironmentCreate
+	if op == vmDelete {
+		template = c.EnvironmentDelete
+	}
+	if !shellSafe.MatchString(vm) || !shellSafe.MatchString(machineKind) {
+		return "", fmt.Errorf("the VM %q or the machine kind %q has a character that is not a letter, a digit, "+
+			"- or _", vm, machineKind)
+	}
+	return strings.NewReplacer("{vm}", vm, "{kind}", machineKind).Replace(template), nil
+}
+
+// shellSafe is a word that sh reads as itself.
+var shellSafe = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)

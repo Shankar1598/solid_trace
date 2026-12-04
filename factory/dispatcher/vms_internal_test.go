@@ -39,15 +39,15 @@ func TestTheVMOfADevEnvironmentIsAValidInstanceName(t *testing.T) {
 
 func TestTheVMCommandsBringEachVMToWhatItsRunNeeds(t *testing.T) {
 	vms := []runVM{
-		{run: "queued", vm: "env-queued", kind: "dev"},
-		{run: "made", vm: "env-made", kind: "dev", created: true},
-		{run: "create-failed", vm: "env-create-failed", kind: "dev", createError: "no capacity"},
-		{run: "ended", vm: "env-ended", kind: "dev", ended: true, created: true},
-		{run: "ended-before-create", vm: "env-ended-before-create", kind: "dev", ended: true, createError: "x"},
-		{run: "delete-failed", vm: "env-delete-failed", kind: "dev", ended: true, created: true, deleteError: "x"},
+		{run: "queued", vm: "env-queued", machineKind: "dev"},
+		{run: "made", vm: "env-made", machineKind: "dev", created: true},
+		{run: "create-failed", vm: "env-create-failed", machineKind: "dev", createError: "no capacity"},
+		{run: "ended", vm: "env-ended", machineKind: "dev", ended: true, created: true},
+		{run: "ended-before-create", vm: "env-ended-before-create", machineKind: "dev", ended: true, createError: "x"},
+		{run: "delete-failed", vm: "env-delete-failed", machineKind: "dev", ended: true, created: true, deleteError: "x"},
 	}
 	cmd := func(op vmOp, run string, failed bool) vmCommand {
-		return vmCommand{op: op, run: run, vm: "env-" + run, kind: "dev", failed: failed}
+		return vmCommand{op: op, run: run, vm: "env-" + run, machineKind: "dev", failed: failed}
 	}
 	// A wake runs only the commands that did not fail.
 	want := []vmCommand{cmd(vmCreate, "queued", false), cmd(vmDelete, "ended", false),
@@ -63,11 +63,12 @@ func TestTheVMCommandsBringEachVMToWhatItsRunNeeds(t *testing.T) {
 		t.Errorf("at a retry: %+v, want %+v", got, want)
 	}
 
-	line, err := cmd(vmCreate, "queued", false).shell(Config{EnvironmentCreate: "vm create {vm} --kind={kind} {vm}"})
+	line, err := Config{EnvironmentCreate: "vm create {vm} --kind={kind} {vm}"}.environmentCommand(vmCreate,
+		"env-queued", "dev")
 	if err != nil || line != "vm create env-queued --kind=dev env-queued" {
 		t.Errorf("the create command is %q (%v)", line, err)
 	}
-	if _, err := (vmCommand{op: vmDelete, vm: "env-x; rm -rf /", kind: "dev"}).shell(Config{}); err == nil {
+	if _, err := (Config{}).environmentCommand(vmDelete, "env-x; rm -rf /", "dev"); err == nil {
 		t.Error("a VM name that sh does not read as itself is in a command")
 	}
 }
@@ -122,7 +123,7 @@ func TestTheVMOfADevEnvironmentIsDeletedAtEachEnd(t *testing.T) {
 			if err := c.end(s); err != nil {
 				t.Fatal(err)
 			}
-			want := []vmCommand{{op: vmDelete, run: "r1", vm: "env-r1", kind: "dev-us-east1"}}
+			want := []vmCommand{{op: vmDelete, run: "r1", vm: "env-r1", machineKind: "dev-us-east1"}}
 			if got := vmCommands([]runVM{vmOf(t, s)}, false); !reflect.DeepEqual(got, want) {
 				t.Errorf("the ended dev environment's commands are %+v, want %+v", got, want)
 			}

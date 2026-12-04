@@ -12,7 +12,63 @@ import (
 )
 
 // The VM loop runs the operator's commands on the VMs of the dev
-// environments (environment.go has the rules).
+// environments (environment.go has the VM's name and the commands'
+// template).
+
+// runVM is the VM of a dev environment, as the store keeps it on the Run.
+type runVM struct {
+	run, vm, machineKind string
+	// ended is true when the Run ended and no Execution of it is live:
+	// the wrapper's end (the WIP save) is done.
+	ended bool
+	// created is true after the create command exited 0.
+	created bool
+	// createError and deleteError are the last failure of each command
+	// ("" is none).
+	createError, deleteError string
+}
+
+// vmOp is a command of the operator on a VM.
+type vmOp string
+
+const (
+	vmCreate vmOp = "create"
+	vmDelete vmOp = "delete"
+)
+
+// vmCommand is a command to run on the VM of a dev environment.
+type vmCommand struct {
+	op                   vmOp
+	run, vm, machineKind string
+	// failed is true when the same command failed before.
+	failed bool
+}
+
+// vmCommands are the commands that bring the VMs that are not deleted to
+// what their Runs need: a create for a Run that has not ended and has no
+// VM, and a delete for a Run that ended. A Run that ends before its
+// create gets no create: the delete comes first, and a delete of a VM
+// that does not exist is done. A command that failed is in the list
+// again only with retry, so that the Dispatcher tries it again at the
+// next retry pass, not at each wake.
+func vmCommands(vms []runVM, retry bool) []vmCommand {
+	var commands []vmCommand
+	for _, v := range vms {
+		c := vmCommand{run: v.run, vm: v.vm, machineKind: v.machineKind}
+		switch {
+		case v.ended:
+			c.op, c.failed = vmDelete, v.deleteError != ""
+		case !v.created:
+			c.op, c.failed = vmCreate, v.createError != ""
+		default:
+			continue
+		}
+		if !c.failed || retry {
+			commands = append(commands, c)
+		}
+	}
+	return commands
+}
 
 // vmRetryEvery is how often the VM loop tries again each command that
 // failed. Each pass also runs a command that no wake ran, such as the
@@ -86,7 +142,7 @@ func (d *Dispatcher) runVMCommand(ctx context.Context, c vmCommand) {
 	if c.op == vmDelete {
 		d.stopWorkloads(ctx, c.run)
 	}
-	line, err := c.shell(d.config)
+	line, err := d.config.environmentCommand(c.op, c.vm, c.machineKind)
 	if err == nil {
 		err = runShell(ctx, line)
 	}
@@ -98,12 +154,12 @@ func (d *Dispatcher) runVMCommand(ctx context.Context, c vmCommand) {
 	}
 	switch {
 	case err == nil:
-		d.log.Info("the VM command is done", "command", string(c.op), "run", c.run, "vm", c.vm, "kind", c.kind)
+		d.log.Info("the VM command is done", "command", string(c.op), "run", c.run, "vm", c.vm, "machine_kind", c.machineKind)
 	case c.failed:
 		d.log.Warn("the VM command failed again", "command", string(c.op), "run", c.run, "vm", c.vm, "error", err)
 	default:
 		d.warn("the "+string(c.op)+" command of a dev environment's VM failed: the Dispatcher tries it again "+
-			"each minute", "factory.run", c.run, "factory.vm", c.vm, "factory.machine_kind", c.kind,
+			"each minute", "factory.run", c.run, "factory.vm", c.vm, "factory.machine_kind", c.machineKind,
 			"error", err.Error())
 	}
 }
@@ -152,7 +208,7 @@ func (s *store) runVMs() ([]runVM, error) {
 	var vms []runVM
 	for rows.Next() {
 		var v runVM
-		if err := rows.Scan(&v.run, &v.vm, &v.kind, &v.ended, &v.created, &v.createError, &v.deleteError); err != nil {
+		if err := rows.Scan(&v.run, &v.vm, &v.machineKind, &v.ended, &v.created, &v.createError, &v.deleteError); err != nil {
 			return nil, err
 		}
 		vms = append(vms, v)
