@@ -912,6 +912,8 @@ When the take-over changed nothing, there is no save and no message about it. Th
 
 A dev environment is your shell on a new VM of a dev pool, with the Project's repository and the team's dev stack, and no agent. It is a Run of the kind `environment`. It has no prompt, no report and no PR. You can have more than one dev environment at a time.
 
+**Set your Bitbucket token first.** A dev environment clones, pushes and saves with your own Bitbucket API token, not with the Factory's connection, and its commits have your name and email. Make the token at id.atlassian.com (Security → API tokens → Create API token with scopes), for the app Bitbucket, with the scopes `read:repository:bitbucket` and `write:repository:bitbucket`. Paste it in Console, Settings → Account → Bitbucket token. The page shows only the date when you set it, never the token. **Clear** removes it: a dev environment that runs keeps the token that it got. With no token, the Dispatcher refuses the start: "set your Bitbucket token in Settings first". Each person sets and clears only their own token. The Dispatcher keeps it encrypted, and gives it only to the VM of your dev environment, never to an agent of a task Run. No MCP tool sets it: a token must not set another token. Git uses it with the user name `x-bitbucket-api-token-auth`, and your commits have the name of your Console account and its email.
+
 **Start** one with:
 
 ```bash
