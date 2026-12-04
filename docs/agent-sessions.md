@@ -766,6 +766,14 @@ Each Execution gets one subscription account of the pool: the free account with 
 
 The wrapper puts the factory's commands before the task in the first message of each Agent session that an Execution starts, for each Run and in both forms (headless and in a terminal): `solidtrace check` (the checks of the factory file, or `solidtrace check COMMAND`), `solidtrace pr --title TEXT --description TEXT` (push the Run's branch and open its PR) and `solidtrace report --outcome done|needs-a-person|failed --summary TEXT`. When the Project's **Agent task list** is on, the instruction to keep the [Agent tasks](#tell-the-agents-to-keep-the-list) comes after the commands. A resume of the Agent session does not give them again. An Issue or a Monitor Run also gets its standing task.
 
+## When a Run's agent stops
+
+The wrapper's Stop hook checks each stop of a headless Run's agent:
+
+- **No report:** the hook refuses the stop two times and tells the agent to report. After that, a stop with no report fails the Run with the reason "no report".
+- **Background tasks run:** the hook refuses one stop in each turn. The agent then waits for the tasks, or stops them. The end of the Execution kills the tasks that still run.
+- **Subagents work in the background, and no report:** the stop is a wait. The hook allows it, and it is not a refusal. When a subagent ends, Claude Code starts a turn with its result, and the Execution continues. A background command that a subagent started counts as the subagent's work. When the subagents' work ends and no turn starts in 10 seconds, the Run fails with the reason "no report". The Execution's time limits apply also while the agent waits.
+
 ## Read the Runs
 
 Each member opens **Runs** in the Organization's navigation. The page shows each Run of the factory with an event in the time range (30 days if you set no range), as its last run event shows it: the state and its reason, the title and the Run id, the Project, the repository, the trigger, who started it and the time of the last event. Active Runs come first, then the latest event first.

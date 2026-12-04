@@ -65,6 +65,13 @@ const writeWait = time.Second
 // open until the cgroup kill.
 const outputWait = 2 * time.Second
 
+// notificationTurnWait is how long the wrapper waits, after the agent work
+// of a turn with no report ended, for the turn that Claude Code starts by
+// itself with the notification. Claude Code starts it some 20 ms after
+// the background_tasks_changed event; the wait has a wide margin for a
+// busy machine.
+const notificationTurnWait = 10 * time.Second
+
 // CgroupName is the name of the Execution's child cgroup, in the
 // wrapper's own cgroup.
 func CgroupName(execution string) string { return "execution-" + execution }
@@ -981,6 +988,12 @@ func (e *execution) follow(stdout *os.File, exited <-chan struct{}) dispatcherap
 	var pending string
 	var giveBackAt time.Time
 	var comparing bool
+	// agentWork is the count of background tasks that are agent work
+	// (countAgentWork). A result with no report does not end the Execution
+	// while it runs, nor before notifyBy (zero: no wait), the end of the
+	// wait for the notification turn after it ended.
+	var agentWork int
+	var notifyBy time.Time
 	compareDone := make(chan compared, 1)
 	// interruptBy is the end of the wait for the result of the wrapper's
 	// interrupt request (zero: no interrupt is out).
@@ -991,6 +1004,10 @@ func (e *execution) follow(stdout *os.File, exited <-chan struct{}) dispatcherap
 	defer tick.Stop()
 	tryEnd := func() {
 		if pending == "" || comparing {
+			return
+		}
+		if pending == dispatcherapi.EndNoReport && (agentWork > 0 || !notifyBy.IsZero()) {
+			// The agent waits for its agent work.
 			return
 		}
 		n, seen := e.undelivered()
@@ -1042,6 +1059,11 @@ func (e *execution) follow(stdout *os.File, exited <-chan struct{}) dispatcherap
 				// gives them back, and a new Execution gets them.
 				giveBackAt = time.Time{}
 				e.startEnd(pending, "")
+			}
+			if !notifyBy.IsZero() && !e.cfg.clock().Before(notifyBy) {
+				// The agent work ended, and no turn started for it.
+				notifyBy = time.Time{}
+				tryEnd()
 			}
 		case c := <-compareDone:
 			comparing = false
@@ -1097,12 +1119,24 @@ func (e *execution) follow(stdout *os.File, exited <-chan struct{}) dispatcherap
 				}
 			case ev["type"] == "system" && ev["subtype"] == "background_tasks_changed":
 				tasks, _ := ev["tasks"].([]any)
+				work := countAgentWork(tasks)
+				if work == 0 && agentWork > 0 {
+					notifyBy = e.cfg.clock().Add(notificationTurnWait)
+				}
+				agentWork = work
 				e.mu.Lock()
 				e.backgroundTasks = len(tasks)
 				e.mu.Unlock()
-				e.setRunState(func(s *runState) { s.BackgroundTasks = len(tasks) })
+				e.setRunState(func(s *runState) { s.BackgroundTasks, s.AgentWork = len(tasks), work })
 			case ev["type"] == "system" && ev["subtype"] == "init" && offers(ev, "AskUserQuestion"):
 				e.startEnd(dispatcherapi.EndSetupFailed, "the harness offers AskUserQuestion, which no person answers in a Run")
+			case ev["type"] == "system" && ev["subtype"] == "init":
+				// A new turn started, also one that Claude Code started by
+				// itself with a notification: its own result decides.
+				notifyBy = time.Time{}
+				if pending != "" && !comparing {
+					pending, giveBackAt = "", time.Time{}
+				}
 			case ev["type"] == "rate_limit_event" || (ev["type"] == "assistant" && ev["error"] != nil):
 				limit.event(ev)
 			case ev["type"] == "result" && e.isMarked():
@@ -1296,6 +1330,22 @@ func (e *execution) endedEarly() (dispatcherapi.ExecutionEnd, bool) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return dispatcherapi.ExecutionEnd{Reason: e.endReason, Error: e.endError}, e.ending
+}
+
+// countAgentWork is the count of the background tasks of a
+// background_tasks_changed event that are agent work: a subagent
+// (local_agent), or a task that a subagent started (it has a
+// parent_task_id). A background command that the agent itself started,
+// such as a dev server, is not agent work.
+func countAgentWork(tasks []any) int {
+	n := 0
+	for _, t := range tasks {
+		task, _ := t.(map[string]any)
+		if parent, _ := task["parent_task_id"].(string); task["task_type"] == "local_agent" || parent != "" {
+			n++
+		}
+	}
+	return n
 }
 
 // offers tells if the init event lists tool among the agent's tools.

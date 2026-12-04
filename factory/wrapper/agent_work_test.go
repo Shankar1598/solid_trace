@@ -101,15 +101,20 @@ func TestAStopWithNoReportWhileASubagentRunsIsAWaitAndTheNotificationTurnReports
 	env, ana := newEnv(t)
 	statePath, awaitState := runState(t)
 	subagentEnds, endSubagent := gate(t)
+	turnGoesOn, goOn := gate(t)
 	env.Runner.Agent(takeTask, initLine(t), statePath, background(subagent("a1")), reply, stopStep(), result,
 		subagentEnds, taskNotification("a1"), background(),
-		initLine(t), reportStep("--outcome", "done", "--summary", "Fixed"), reply, stopStep(), notificationResult,
-		waitForEnd)
+		initLine(t), background(backgroundCommand("b1", "")), turnGoesOn, background(),
+		reportStep("--outcome", "done", "--summary", "Fixed"), reply, stopStep(), notificationResult, waitForEnd)
 
 	id := start(t, env, ana, "Fix the cart")
 	// The subagent ends after the wrapper took the turn's result.
 	awaitState("the first result", turnEnded)
 	endSubagent()
+	// The notification turn is long: it goes on after the wait for it.
+	awaitState("the notification turn", func(s stateOf) bool { return s.Turn >= 1 && s.BackgroundTasks == 1 && s.AgentWork == 0 })
+	env.Clock.Advance(time.Minute)
+	goOn()
 	run := waitFor(t, env, ana, id, dispatcherapi.StateDone)
 
 	noRefusals(t, env)
