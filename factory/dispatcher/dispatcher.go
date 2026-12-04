@@ -491,7 +491,7 @@ func (d *Dispatcher) startRun(w http.ResponseWriter, r *http.Request, p person) 
 	}
 	var err error
 	if start.Kind == dispatcherapi.RunEnvironment {
-		run.asEnvironment(environment, p)
+		run.asEnvironment(environment, p, start.Fresh)
 		err = d.store.insertEnvironmentRun(run, environment.Max)
 	} else {
 		err = d.store.insertRun(run)

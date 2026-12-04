@@ -26,7 +26,7 @@ func environmentRun(t *testing.T, s *store, at time.Time, started bool) {
 		State: dispatcherapi.StateQueued, StartedBy: dispatcherapi.Person{ID: ana.id, Name: ana.name}, CreatedAt: at},
 		organizationID: "7", projectID: "42"}
 	run.asEnvironment(MachineKind{Name: "dev-us-east1", Purpose: PurposeEnvironment, Max: 15},
-		person{id: ana.id, email: ana.name})
+		person{id: ana.id, email: ana.name}, false)
 	if err := s.insertEnvironmentRun(run, 15); err != nil {
 		t.Fatal(err)
 	}

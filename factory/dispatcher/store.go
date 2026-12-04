@@ -512,6 +512,10 @@ var migrations = []string{
 		set_at INTEGER NOT NULL,
 		PRIMARY KEY (organization_id, person_id)
 	);`,
+
+	// fresh is 1 for a dev environment that restores no save of an
+	// earlier dev environment (environmentRestore).
+	`ALTER TABLE runs ADD COLUMN fresh INTEGER NOT NULL DEFAULT 0;`,
 }
 
 // store is the Dispatcher's SQLite database.
@@ -609,6 +613,9 @@ type storedRun struct {
 	takeOverBy actor
 	// vm is the VM of a dev environment ("" for a task Run).
 	vm string
+	// fresh is true for a dev environment that restores no save of an
+	// earlier dev environment.
+	fresh bool
 }
 
 // insertRun adds a queued Run, with its created and queued events at its
@@ -649,14 +656,14 @@ func insertRun(tx *sql.Tx, r storedRun) (bool, error) {
 	result, err := tx.Exec(`INSERT INTO runs (id, organization_id, organization_slug, project, project_id, prompt, state,
 		started_by_kind, started_by_id, started_by_name, created_at, repository, folder, base_branch, trigger_kind,
 		schedule_id, fired_at, scheduled_by_id, scheduled_by_name, title, link, attributes, dedupe_key,
-		ticket_connection_id, ticket_id, ticket_edit, reason, take_over_by_id, take_over_by_name, kind, machine_kind, vm)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ticket_connection_id, ticket_id, ticket_edit, reason, take_over_by_id, take_over_by_name, kind, machine_kind, vm, fresh)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (schedule_id, fired_at) WHERE schedule_id != '' DO NOTHING`,
 		r.ID, r.organizationID, r.Organization, r.Project, r.projectID, r.Prompt, r.State, r.StartedBy.Kind,
 		r.StartedBy.ID, r.StartedBy.Name, r.CreatedAt.UnixMicro(), r.repository, r.folder, r.baseBranch, r.trigger,
 		r.scheduleID, firedAt, scheduledBy.ID, scheduledBy.Name, r.Title, r.Link, string(attributes), r.dedupeKey,
 		r.ticketConnectionID, r.ticketID, r.ticketEdit, r.Reason, r.takeOverBy.id, r.takeOverBy.name,
-		cmp.Or(r.Kind, dispatcherapi.RunTask), r.MachineKind, r.vm)
+		cmp.Or(r.Kind, dispatcherapi.RunTask), r.MachineKind, r.vm, r.fresh)
 	if err != nil {
 		return false, err
 	}

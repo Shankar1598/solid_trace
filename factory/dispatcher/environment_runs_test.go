@@ -182,6 +182,8 @@ func TestAStartIsRefusedWithTheReason(t *testing.T) {
 			"machine_kind": "dev-mars"}, `not "dev-mars"`},
 		{"a task Run with a machine kind", map[string]any{"prompt": "Fix the cart", "machine_kind": "dev-us-east1"},
 			"a task Run takes no machine_kind: its factory file names its machine kind"},
+		{"a task Run that is fresh", map[string]any{"prompt": "Fix the cart", "fresh": true},
+			"a task Run takes no fresh: only a dev environment restores an earlier save"},
 		{"a task Run with no prompt", map[string]any{"kind": "task"}, "a Run needs a prompt"},
 		{"another kind", map[string]any{"kind": "sandbox", "prompt": "Fix the cart"},
 			`the kind must be task or environment, not "sandbox"`},

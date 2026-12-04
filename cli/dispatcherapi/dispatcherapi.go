@@ -495,12 +495,17 @@ type Restore struct {
 	// last work.
 	Executions []string `json:"executions"`
 	// By is the name of the person who took the Run over, when Reason is
-	// TakeOverEnded.
+	// TakeOverEnded or EnvironmentEnded.
 	By string `json:"by,omitempty"`
-	// SaveFailed is true when Reason is TakeOverEnded, and the take-over
-	// made no save of its work at its end: the save failed, or the
-	// wrapper ended with no end call.
+	// SaveFailed is true when Reason is TakeOverEnded or EnvironmentEnded,
+	// and the take-over made no save of its work at its end: the save
+	// failed, or the wrapper ended with no end call.
 	SaveFailed bool `json:"save_failed,omitempty"`
+	// Run is the Run whose work-in-progress ref has the save, when it is
+	// not the Execution's own Run ("" is its own): for a dev environment,
+	// the last dev environment of the same person, Project and base
+	// branch. Then Reason is EnvironmentEnded, or why its machine went.
+	Run string `json:"run,omitempty"`
 }
 
 // TakeOverEnded is the Restore reason after a take-over: at its end, the
@@ -508,9 +513,10 @@ type Restore struct {
 const TakeOverEnded = "take-over ended"
 
 // EnvironmentEnded is the reason of the wrapper's save at the end of a dev
-// environment. It is the save at the end of its take-over, but no
-// Execution of its Run restores it: a dev environment is never queued
-// again.
+// environment, and the Restore reason of that save. It is the save at the
+// end of its take-over. The first Execution of the person's next dev
+// environment of the same Project and base branch restores it
+// (Restore.Run).
 const EnvironmentEnded = "dev environment ended"
 
 // WrapperLost is the Restore reason after a headless Execution whose
@@ -948,6 +954,10 @@ type StartRun struct {
 	// name of exactly one environment kind ends with -<region>. A task
 	// Run gives none: its factory file names its kind.
 	MachineKind string `json:"machine_kind,omitempty"`
+	// Fresh starts a dev environment with a clean checkout: it does not
+	// restore the save of the person's last dev environment of the same
+	// Project and base branch. A task Run takes no Fresh.
+	Fresh bool `json:"fresh,omitempty"`
 }
 
 // HandBack is the body of a hand-back of a taken-over Run. Text is an

@@ -1,6 +1,7 @@
 package dispatcher
 
 import (
+	"cmp"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -218,6 +219,9 @@ func (c Config) checkStartKind(start dispatcherapi.StartRun) (MachineKind, strin
 		if start.MachineKind != "" {
 			return MachineKind{}, "a task Run takes no machine_kind: its factory file names its machine kind"
 		}
+		if start.Fresh {
+			return MachineKind{}, "a task Run takes no fresh: only a dev environment restores an earlier save"
+		}
 		if strings.TrimSpace(start.Prompt) == "" {
 			return MachineKind{}, "a Run needs a prompt"
 		}
@@ -304,9 +308,11 @@ func (s *store) insertEnvironmentRun(r storedRun, max int) error {
 }
 
 // asEnvironment makes the queued Run of the person p a dev environment
-// on the machine kind k: a take-over by p from its first Execution.
-func (run *storedRun) asEnvironment(k MachineKind, p person) {
+// on the machine kind k: a take-over by p from its first Execution. A
+// fresh one restores no save of an earlier dev environment.
+func (run *storedRun) asEnvironment(k MachineKind, p person, fresh bool) {
 	run.Kind = dispatcherapi.RunEnvironment
+	run.fresh = fresh
 	run.MachineKind = k.Name
 	run.vm = environmentVM(run.ID)
 	run.Title = "Dev environment on " + k.Name
@@ -499,4 +505,56 @@ func (s *store) environments(p person) ([]dispatcherapi.Run, error) {
 		runs = append(runs, run)
 	}
 	return runs, nil
+}
+
+// The restore of a dev environment. The first Execution of a dev
+// environment restores the last save of the person's dev environments of
+// the same Project and base branch, unless the person started it fresh.
+// An Execution after an earlier one of the same Run restores the Run's
+// own save first. Only an Execution whose shell was ready (ready_at) can
+// have a save of the person's work: the wrapper saves nothing before the
+// shell. The wrapper checks that the save is of one of the Executions
+// that the Restore names, and that the base branch did not move after it.
+
+// environmentRestore is the Restore of the new Execution execution of
+// the dev environment runID (nil: no save to restore). The candidates are
+// the Run itself, then the ended dev environments that are not closed (a
+// closed Run's WIP ref is deleted) of the same Organization, Project,
+// person and base branch. The first candidate with an ended Execution
+// whose shell was ready wins: the Run itself, else the one whose such
+// Execution ended last.
+func environmentRestore(tx *sql.Tx, runID, execution string) (*dispatcherapi.Restore, error) {
+	rows, err := tx.Query(`SELECT r.id, e.id, e.ended_at, e.machine_lost, e.taken_over_by_name, e.not_saved
+		FROM runs me
+		JOIN runs r ON r.organization_id = me.organization_id AND r.project_id = me.project_id AND r.kind = me.kind
+			AND r.started_by_kind = me.started_by_kind AND r.started_by_id = me.started_by_id
+			AND r.base_branch = me.base_branch
+		JOIN executions e ON e.run_id = r.id
+		WHERE me.id = ? AND e.id != ? AND e.state = ? AND e.ready_at IS NOT NULL
+			AND (r.id = me.id OR (NOT me.fresh AND r.closed_at IS NULL AND r.state IN `+inList(len(endedStates))+`))
+		ORDER BY r.id = me.id DESC, e.ended_at DESC, e.rowid DESC`,
+		append([]any{runID, execution, dispatcherapi.ExecutionEnded}, anys(endedStates)...)...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var restore *dispatcherapi.Restore
+	for rows.Next() {
+		var run, id, lost, by, notSaved string
+		var ended int64
+		if err := rows.Scan(&run, &id, &ended, &lost, &by, &notSaved); err != nil {
+			return nil, err
+		}
+		if restore == nil {
+			restore = &dispatcherapi.Restore{Reason: cmp.Or(lost, dispatcherapi.EnvironmentEnded),
+				LostAt: time.UnixMicro(ended).UTC(), By: by, SaveFailed: notSaved != ""}
+			if run != runID {
+				restore.Run = run
+			}
+		}
+		if run == cmp.Or(restore.Run, runID) {
+			restore.Executions = append(restore.Executions, id)
+		}
+	}
+	return restore, rows.Err()
 }
