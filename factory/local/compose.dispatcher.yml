@@ -25,10 +25,34 @@ services:
       # Squid's allowlist: the Dispatcher writes it in place, Squid reads it.
       - ${FACTORY_STACK_STATE}/allowlist.txt:/etc/squid/factory/allowlist.txt
       - ${FACTORY_STACK_STATE}/default-allowlist.txt:/etc/solid-trace-factory/default-allowlist.txt:ro
+      # The VM commands of the dev environments (environment-vm) start and remove agent
+      # machine containers: the Docker CLI and the host's Docker socket. Only the local stack
+      # gives the Dispatcher these; on a server VM, the commands call the cloud's API.
+      - ./environment-vm:/usr/local/bin/environment-vm:ro
+      - docker-bin:/opt/docker/bin:ro
+      - /var/run/docker.sock:/var/run/docker.sock
+    group_add:
+      - ${FACTORY_STACK_DOCKER_GID:-0}
+    depends_on:
+      docker-cli:
+        condition: service_completed_successfully
     # "stack up" starts it last, after it made the Nomad token.
     profiles: [dispatcher]
     mem_limit: 512m
     cpus: 1
+
+  # Copies the static Docker CLI to the Dispatcher's volume, then ends.
+  docker-cli:
+    image: docker:27.5.1-cli@sha256:851f91d241214e7c6db86513b270d58776379aacc5eb9c4a87e5b47115e3065c
+    entrypoint:
+      - /bin/sh
+      - -c
+      - cp /usr/local/bin/docker /docker-bin/docker.new && mv /docker-bin/docker.new /docker-bin/docker
+    volumes:
+      - docker-bin:/docker-bin
+    network_mode: none
+    profiles: [dispatcher]
+    mem_limit: 64m
 
   dispatcher-gateway:
     image: alpine:3.20@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc
@@ -81,3 +105,4 @@ networks:
 
 volumes:
   dispatcher-data:
+  docker-bin:

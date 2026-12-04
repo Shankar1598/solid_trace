@@ -100,6 +100,14 @@ How it differs from the reference configuration (Seam 3):
 - The agent's MCP URL (`localhost:4001`) is the host's, so the agent machine cannot reach it.
 - Links to a PR are `http://forge/...`, which the host cannot open.
 
+## Dev environments on the local stack
+
+With `FACTORY_STACK_DISPATCHER=1`, the stack has the environment kind `dev-local` (`dev-local=1024:environment:2`) and its Nomad node pool. The Dispatcher's VM commands are [environment-vm](environment-vm): the create starts an agent machine as the VM, from the same two images as the agent machine, as the containers `<project>-env-<run id>` and `<project>-env-<run id>-firewall`, with the Nomad node name `env-<run id>` in the node pool `dev-local`. The delete removes the two containers. `stack down` removes each VM that is left.
+
+For these commands only, the Dispatcher's container has the host's Docker socket and the static Docker CLI (from the `docker:cli` image, through the `docker-bin` volume). That is root on the dev box, as the agent machine's root is. The agent machines cannot reach the Dispatcher's container: it is on the host's network, and the factory network reaches only its private listener.
+
+The take-over attach template (`docker exec ... <project>-{vm} ...`) works for a VM too, because the VM's container name has the same form.
+
 ## A take-over on the local stack
 
 The wrapper starts the `hc` core as the run user. Then a person attaches as a member of the access group, `factory-access`. On this stack that is the user `engineer`, which only the Dockerfile's `local` target has; the `agent-vm` target (the image recipe) has no member of the group:

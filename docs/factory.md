@@ -273,6 +273,43 @@ The `min` and `max` of the policy file of each kind are the minimum and the maxi
 
 If the Nomad APM does not scale a group in your cluster (cluster check 4 of the build fails), use [`autoscaler/fallback/standard.hcl`](../factory/reference/autoscaler/fallback/standard.hcl) in place of the main policy. It reads the busy VMs from Prometheus, with the pass-through strategy. It needs Nomad's metrics in your Prometheus, and the `apm "prometheus"` block of `autoscaler.hcl`.
 
+## Environment pools
+
+A dev environment is a person's shell on a new VM of a dev pool, with no agent. Each dev environment gets its own VM, and the VM is deleted when the environment ends. The Dispatcher makes and deletes these VMs itself, with two commands of yours. The Nomad Autoscaler does not scale a dev pool: it cannot add a VM to a pool that has none.
+
+1. **The kind.** Add an environment kind to `DISPATCHER_MACHINE_KINDS` as `name=memory:environment:max`, such as `dev-us-east1=30000:environment:15`. The memory is what the task reserves (all of the VM). The Dispatcher refuses a start when the kind has `max` dev environments that are not ended. Only dev environments go to an environment kind, and a task Run never does.
+2. **The node pool.** Make the Nomad node pool of the kind's name, as in step 2 (`nomad node pool apply`). Nomad registers a job only in a node pool that exists, and the pool has no node until the first dev environment.
+3. **The two commands.** Set `DISPATCHER_ENVIRONMENT_CREATE` and `DISPATCHER_ENVIRONMENT_DELETE`. The Dispatcher runs each with `sh -c`, in its container, after it replaces `{vm}` with the VM's name and `{kind}` with the kind's name. The VM's name is `env-<run id>`: lowercase letters, digits and `-`, at most 63 characters. With an environment kind and no command, the Dispatcher does not start.
+   - The Dispatcher runs the create when the dev environment is queued, and the delete when the environment ended and its Execution ended (after the wrapper saved the work): at a stop, at the idle or the total limit, after a lost machine, and after a failed start.
+   - **Exit 0 is done.** A create of a VM that exists and a delete of a VM that does not exist must exit 0. Any other exit is a failure: the Run keeps its output, and the Dispatcher runs the command again each minute until it exits 0. The first failure of each command writes a warning Log (file `dispatcher`, the attributes `factory.run` and `factory.vm`). A command runs at most 10 minutes.
+   - The Dispatcher also runs, after a restart, each create and delete that did not run.
+4. **The VM.** The VM's Nomad node name must be the VM's name (Nomad's default is the host name, which is the instance's name on Google Cloud), in the node pool of the kind. The Dispatcher places the environment's Execution only on that node. Until it joins, the Run is "waiting for a VM", with the warning Log after 10 minutes. The VM's Nomad client needs an introduction token, as an agent VM does (step 9).
+
+On Google Cloud, use one regional managed instance group (MIG) for each environment kind, with the kind's name:
+
+- **No autoscaler policy** on the group, of Google or of Nomad. The commands set its size.
+- **Standard VMs, not Spot**: a preemption saves the code but loses the running stack.
+- **Its own service account**, not the agent VMs' account: it reads the dev pool's images, data and keys, and nothing else.
+- **Its own subnet and firewall rules**, as for the agent VMs (the section "The network"), with the inbound ssh that the people's attach needs.
+- The server VM's service account needs `roles/compute.instanceAdmin.v1` on the groups (it has it already for the Autoscaler).
+
+The reference script [`environment-vm`](../factory/reference/environment-vm) makes and deletes the instance `{vm}` in the group of the kind. It calls the Compute Engine API with `curl` and the server VM's token from the metadata server: the Dispatcher's image has `curl`, and it has no `gcloud`. It waits for Google's operation, and exits 0 when the group already has the instance (create) or does not have it (delete). Copy it to `/etc/solid-trace-factory/environment-vm`, mount it in the Dispatcher's container, and set:
+
+```sh
+DISPATCHER_ENVIRONMENT_CREATE=/etc/solid-trace-factory/environment-vm create {vm} {kind}
+DISPATCHER_ENVIRONMENT_DELETE=/etc/solid-trace-factory/environment-vm delete {vm} {kind}
+FACTORY_ENVIRONMENT_POOLS=dev-us-east1=us-east1 dev-us-west1=us-west1
+```
+
+`FACTORY_ENVIRONMENT_POOLS` gives the region of each kind's group. With `gcloud` in your own image, the same commands are:
+
+```sh
+gcloud compute instance-groups managed create-instance dev-us-east1 --instance={vm} --region=us-east1
+gcloud compute instance-groups managed delete-instances dev-us-east1 --instances={vm} --region=us-east1
+```
+
+`gcloud` does not exit 0 for an instance that the group already has, or does not have: wrap it so that these exit 0.
+
 ## Operate
 
 - **Upgrade:** set `SOLIDTRACE_VERSION` to the new release and run `docker compose pull && docker compose up -d`. The Dispatcher changes its database by itself. Bake a new agent VM image with the same release's archives.

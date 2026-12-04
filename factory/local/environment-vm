@@ -1,0 +1,65 @@
+#!/bin/sh
+# The commands that make and delete the VM of a dev environment on the local factory stack
+# (README.md, "Dev environments on the local stack"). The Dispatcher runs them in its
+# container (DISPATCHER_ENVIRONMENT_CREATE and DISPATCHER_ENVIRONMENT_DELETE), with the
+# Docker CLI and the host's Docker socket, which only the local stack gives it:
+#
+#   environment-vm create VM KIND   start an agent machine as the VM: the container
+#                                   <project>-VM, a Nomad client with the node name VM in the
+#                                   node pool KIND, behind its own firewall container
+#   environment-vm delete VM        remove the VM's containers
+#
+# The VM is the agent machine of compose.yml, made in the same way: the same two images, the
+# same firewall rules, the same Nomad introduction token, but one pair of containers for each
+# dev environment. Exit 0 is done: a create of a VM that runs and a delete of a VM that is
+# not there exit 0 too.
+set -eu
+
+docker=/opt/docker/bin/docker
+project="${FACTORY_STACK_PROJECT:?FACTORY_STACK_PROJECT}"
+op="${1:?create or delete}"
+vm="${2:?the VM}"
+machine="$project-$vm"
+firewall="$project-$vm-firewall"
+# "stack down" removes each container with this label.
+label="factory-local.environment-of=$project"
+
+case "$op" in
+create)
+  kind="${3:?the machine kind}"
+  if [ "$($docker inspect -f '{{.State.Running}}' "$machine" 2>/dev/null)" = true ]; then
+    exit 0
+  fi
+  # What an earlier create that failed left.
+  $docker rm -f "$machine" "$firewall" >/dev/null 2>&1
+  $docker run --detach --name "$firewall" --label "$label" --hostname "$vm" --network "${project}_factory" \
+    --cap-add NET_ADMIN --env DISPATCHER_PORT=7600 --memory 32m factory-local/agent-firewall:dev >/dev/null
+  for _ in $(seq 1 30); do
+    [ "$($docker inspect -f '{{.State.Health.Status}}' "$firewall")" = healthy ] && break
+    sleep 1
+  done
+  [ "$($docker inspect -f '{{.State.Health.Status}}' "$firewall")" = healthy ] ||
+    { echo "environment-vm: the firewall of $vm is not ready in 30 seconds" >&2; exit 1; }
+  # As compose.yml starts the agent machine.
+  $docker run --detach --name "$machine" --label "$label" --network "container:$firewall" \
+    --cap-add SYS_ADMIN --security-opt apparmor=unconfined --cgroupns private \
+    --volume "${project}_nomad-bin:/opt/nomad/bin:ro" --memory 1536m --cpus 2 --pids-limit 2048 \
+    factory-local/agent-machine:dev >/dev/null
+  # The node's name and pool, before the Nomad client starts: it waits for its introduction
+  # token.
+  printf 'name = "%s"\n\nclient {\n  node_pool = "%s"\n}\n' "$vm" "$kind" |
+    $docker exec -i "$machine" sh -c 'cat >/etc/nomad.d/environment.hcl'
+  jwt="$($docker exec "$project-nomad-1" sh -c 'NOMAD_TOKEN="$(cat /nomad/data/management-token)" exec nomad node intro create -node-name "$1" -node-pool "$2" -ttl 10m -t "{{.JWT}}"' sh "$vm" "$kind")"
+  [ -n "$jwt" ] || { echo "environment-vm: no Nomad introduction token for $vm" >&2; exit 1; }
+  printf '%s\n' "$jwt" | $docker exec -i "$machine" sh -c 'umask 077 && mkdir -p /var/lib/nomad/client &&
+    cat >/var/lib/nomad/client/intro_token.jwt.new && mv /var/lib/nomad/client/intro_token.jwt.new /var/lib/nomad/client/intro_token.jwt'
+  ;;
+delete)
+  # docker rm -f of a container that is not there exits 0.
+  $docker rm -f "$machine" "$firewall" >/dev/null
+  ;;
+*)
+  echo "environment-vm: the command is create or delete, not $op" >&2
+  exit 2
+  ;;
+esac
