@@ -480,6 +480,19 @@ var migrations = []string{
 	`ALTER TABLE runs ADD COLUMN kind TEXT NOT NULL DEFAULT 'task';
 	ALTER TABLE runs ADD COLUMN machine_kind TEXT NOT NULL DEFAULT '';
 	CREATE INDEX runs_environments ON runs (machine_kind, state) WHERE kind = 'environment';`,
+
+	// The VM of a dev environment (environmentVM): vm is its name ('' for
+	// a task Run). vm_created_at and vm_deleted_at are when the operator's
+	// create and delete commands exited 0 (NULL is not yet), and
+	// vm_create_error and vm_delete_error are the last failure of each
+	// ('' is none). The index serves the VM loop: the VMs that are not
+	// deleted.
+	`ALTER TABLE runs ADD COLUMN vm TEXT NOT NULL DEFAULT '';
+	ALTER TABLE runs ADD COLUMN vm_created_at INTEGER;
+	ALTER TABLE runs ADD COLUMN vm_create_error TEXT NOT NULL DEFAULT '';
+	ALTER TABLE runs ADD COLUMN vm_deleted_at INTEGER;
+	ALTER TABLE runs ADD COLUMN vm_delete_error TEXT NOT NULL DEFAULT '';
+	CREATE INDEX runs_vms ON runs (id) WHERE vm != '' AND vm_deleted_at IS NULL;`,
 }
 
 // store is the Dispatcher's SQLite database.
@@ -492,6 +505,9 @@ type store struct {
 	// writeBackWake wakes the write-back loop after a commit that can hold
 	// write-back steps.
 	writeBackWake chan struct{}
+	// vmWake wakes the VM loop after a commit that can start or end a dev
+	// environment.
+	vmWake chan struct{}
 	// waitAtLimit is the operator's AtAccountLimitWait: a Run stays on
 	// its account, and waits for its reset time.
 	waitAtLimit bool
@@ -518,7 +534,8 @@ func openStore(path string, key []byte) (*store, error) {
 		db.Close()
 		return nil, err
 	}
-	return &store{db: db, sealer: s, sendWake: make(chan struct{}, 1), writeBackWake: make(chan struct{}, 1)}, nil
+	return &store{db: db, sealer: s, sendWake: make(chan struct{}, 1), writeBackWake: make(chan struct{}, 1),
+		vmWake: make(chan struct{}, 1)}, nil
 }
 
 func migrate(db *sql.DB) error {
@@ -571,6 +588,8 @@ type storedRun struct {
 	// take-over of a Run with no live Execution does, so the Run's first
 	// Execution is their take-over.
 	takeOverBy actor
+	// vm is the VM of a dev environment ("" for a task Run).
+	vm string
 }
 
 // insertRun adds a queued Run, with its created and queued events at its
@@ -611,14 +630,14 @@ func insertRun(tx *sql.Tx, r storedRun) (bool, error) {
 	result, err := tx.Exec(`INSERT INTO runs (id, organization_id, organization_slug, project, project_id, prompt, state,
 		started_by_kind, started_by_id, started_by_name, created_at, repository, folder, base_branch, trigger_kind,
 		schedule_id, fired_at, scheduled_by_id, scheduled_by_name, title, link, attributes, dedupe_key,
-		ticket_connection_id, ticket_id, ticket_edit, reason, take_over_by_id, take_over_by_name, kind, machine_kind)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ticket_connection_id, ticket_id, ticket_edit, reason, take_over_by_id, take_over_by_name, kind, machine_kind, vm)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (schedule_id, fired_at) WHERE schedule_id != '' DO NOTHING`,
 		r.ID, r.organizationID, r.Organization, r.Project, r.projectID, r.Prompt, r.State, r.StartedBy.Kind,
 		r.StartedBy.ID, r.StartedBy.Name, r.CreatedAt.UnixMicro(), r.repository, r.folder, r.baseBranch, r.trigger,
 		r.scheduleID, firedAt, scheduledBy.ID, scheduledBy.Name, r.Title, r.Link, string(attributes), r.dedupeKey,
 		r.ticketConnectionID, r.ticketID, r.ticketEdit, r.Reason, r.takeOverBy.id, r.takeOverBy.name,
-		cmp.Or(r.Kind, dispatcherapi.RunTask), r.MachineKind)
+		cmp.Or(r.Kind, dispatcherapi.RunTask), r.MachineKind, r.vm)
 	if err != nil {
 		return false, err
 	}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
@@ -286,10 +287,129 @@ func (s *store) insertEnvironmentRun(r storedRun, max int) error {
 func (run *storedRun) asEnvironment(k MachineKind, p person) {
 	run.Kind = dispatcherapi.RunEnvironment
 	run.MachineKind = k.Name
+	run.vm = environmentVM(run.ID)
 	run.Title = "Dev environment on " + k.Name
 	if run.baseBranch != "" {
 		run.Title += " from " + run.baseBranch
 	}
 	run.takeOverBy = actor{kind: actorPerson, id: p.id, name: p.name}
 	run.Reason = reasonQueuedToStartInATerminal(p.name)
+}
+
+// The VM of a dev environment. Each dev environment has its own VM: the
+// Dispatcher runs the operator's create command when the Run is queued,
+// places the Run's Execution only on the node of the VM's name, and runs
+// the operator's delete command when the Run ended. vmLoop (vms.go) runs
+// the commands that vmCommands gives.
+
+// maxVMName is the longest VM name: the limit of a Google Cloud instance
+// name.
+const maxVMName = 63
+
+// environmentVM is the name of the VM of the dev environment runID, and
+// of its Nomad node: env-<run id>, lowercase, with each character that
+// is not a-z, 0-9 or - changed to -, at most maxVMName characters, with
+// no - at the end. A Run id is 16 lowercase letters and digits.
+func environmentVM(runID string) string {
+	name := []byte("env-" + strings.ToLower(runID))
+	for i, c := range name {
+		if (c < 'a' || c > 'z') && (c < '0' || c > '9') {
+			name[i] = '-'
+		}
+	}
+	return strings.TrimRight(string(name[:min(len(name), maxVMName)]), "-")
+}
+
+// runVM is the VM of a dev environment, as the store keeps it on the Run.
+type runVM struct {
+	run, vm, kind string
+	// ended is true when the Run ended and no Execution of it is live:
+	// the wrapper's end (the WIP save) is done.
+	ended bool
+	// created is true after the create command exited 0.
+	created bool
+	// createError and deleteError are the last failure of each command
+	// ("" is none).
+	createError, deleteError string
+}
+
+// vmOp is a command of the operator on a VM.
+type vmOp string
+
+const (
+	vmCreate vmOp = "create"
+	vmDelete vmOp = "delete"
+)
+
+// vmCommand is a command to run on the VM of a dev environment.
+type vmCommand struct {
+	op            vmOp
+	run, vm, kind string
+	// failed is true when the same command failed before.
+	failed bool
+}
+
+// vmCommands are the commands that bring the VMs that are not deleted to
+// what their Runs need: a create for a Run that has not ended and has no
+// VM, and a delete for a Run that ended. A Run that ends before its
+// create gets no create: the delete comes first, and a delete of a VM
+// that does not exist is done. A command that failed is in the list
+// again only with retry, so that the Dispatcher tries it again at the
+// next retry pass, not at each wake.
+func vmCommands(vms []runVM, retry bool) []vmCommand {
+	var commands []vmCommand
+	for _, v := range vms {
+		c := vmCommand{run: v.run, vm: v.vm, kind: v.kind}
+		switch {
+		case v.ended:
+			c.op, c.failed = vmDelete, v.deleteError != ""
+		case !v.created:
+			c.op, c.failed = vmCreate, v.createError != ""
+		default:
+			continue
+		}
+		if !c.failed || retry {
+			commands = append(commands, c)
+		}
+	}
+	return commands
+}
+
+// shell is the command line of c from the operator's template: {vm} and
+// {kind} become the VM's name and the machine kind's name. Both have
+// only the characters of shellSafe, so they need no quotes.
+func (c vmCommand) shell(config Config) (string, error) {
+	template := config.EnvironmentCreate
+	if c.op == vmDelete {
+		template = config.EnvironmentDelete
+	}
+	if !shellSafe.MatchString(c.vm) || !shellSafe.MatchString(c.kind) {
+		return "", fmt.Errorf("the VM %q or the machine kind %q has a character that is not a letter, a digit, "+
+			"- or _", c.vm, c.kind)
+	}
+	return strings.NewReplacer("{vm}", c.vm, "{kind}", c.kind).Replace(template), nil
+}
+
+// shellSafe is a word that sh reads as itself.
+var shellSafe = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
+
+// environmentProblems names each command of the dev environments' VMs
+// that is absent when the operator has an environment kind.
+func (c Config) environmentProblems() []string {
+	kinds := c.machineKindNames(PurposeEnvironment)
+	if len(kinds) == 0 {
+		return nil
+	}
+	var problems []string
+	for _, setting := range []struct{ name, value, what string }{
+		{EnvEnvironmentCreate, c.EnvironmentCreate, "makes"},
+		{EnvEnvironmentDelete, c.EnvironmentDelete, "deletes"},
+	} {
+		if setting.value == "" {
+			problems = append(problems, fmt.Sprintf("%s (the shell command that %s the VM {vm} of a dev "+
+				"environment on the kind {kind}) is not set, and %s has the environment kinds %s", setting.name,
+				setting.what, EnvMachineKinds, strings.Join(kinds, ", ")))
+		}
+	}
+	return problems
 }

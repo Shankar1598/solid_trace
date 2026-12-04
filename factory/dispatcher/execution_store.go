@@ -150,12 +150,16 @@ type checkoutOfRun struct {
 	organizationID, projectID, repository, folder string
 	kind                                          dispatcherapi.RunKind
 	machineKind                                   string
+	// vm is the VM of a dev environment: its Executions run only on the
+	// node of that name ("" for a task Run).
+	vm string
 }
 
 func (s *store) runCheckout(runID string) (checkoutOfRun, error) {
 	var c checkoutOfRun
-	err := s.db.QueryRow(`SELECT organization_id, project_id, repository, folder, kind, machine_kind FROM runs
-		WHERE id = ?`, runID).Scan(&c.organizationID, &c.projectID, &c.repository, &c.folder, &c.kind, &c.machineKind)
+	err := s.db.QueryRow(`SELECT organization_id, project_id, repository, folder, kind, machine_kind, vm FROM runs
+		WHERE id = ?`, runID).Scan(&c.organizationID, &c.projectID, &c.repository, &c.folder, &c.kind, &c.machineKind,
+		&c.vm)
 	return c, err
 }
 

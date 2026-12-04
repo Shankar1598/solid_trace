@@ -45,6 +45,9 @@ type RunnerExecution struct {
 	// the factory file names ("" is the operator's default kind); of an
 	// environment Run, the kind that the person selected.
 	MachineKind string
+	// Node is the name of the one node that the Execution must run on: the
+	// VM of a dev environment ("" is any node of the machine kind).
+	Node string
 }
 
 // The states of an Execution on the Runner (RunnerEvent.State).
@@ -144,7 +147,7 @@ func (d *Dispatcher) dispatch(ctx context.Context, runID string) {
 		return
 	}
 	workload, err := d.runner.Dispatch(ctx, RunnerExecution{Run: runID, Execution: id,
-		MachineKind: run.dispatchKind(file)})
+		MachineKind: run.dispatchKind(file), Node: run.vm})
 	if err == nil && workload == "" {
 		err = fmt.Errorf("the Runner gave no workload")
 	}

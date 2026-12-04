@@ -65,6 +65,9 @@ type Options struct {
 	// each pass after the pass.
 	CloseEvery   time.Duration
 	CloseChecked func(at time.Time)
+	// VMRetryEvery is how often the VM loop tries again a command on a
+	// dev environment's VM that failed (vmRetryEvery when 0).
+	VMRetryEvery time.Duration
 }
 
 // Dispatcher is one open Dispatcher.
@@ -276,6 +279,10 @@ func Open(config Config, options Options) (*Dispatcher, error) {
 		go func() { defer d.loops.Done(); d.dispatchLoop(ctx) }()
 		go func() { defer d.loops.Done(); d.watchLoop(ctx) }()
 		go func() { defer d.loops.Done(); d.executionBackstopLoop(ctx) }()
+		if len(config.machineKindNames(PurposeEnvironment)) > 0 {
+			d.loops.Add(1)
+			go func() { defer d.loops.Done(); d.vmLoop(ctx, cmp.Or(options.VMRetryEvery, vmRetryEvery)) }()
+		}
 	}
 	return d, nil
 }

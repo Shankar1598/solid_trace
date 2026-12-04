@@ -16,6 +16,9 @@ func nomadEnv(changes map[string]string) func(string) string {
 		dispatcher.EnvNomadAddress:    "http://127.0.0.1:4646",
 		dispatcher.EnvMachineKinds:    "standard=12288, large=28672",
 		dispatcher.EnvWrapperURL:      "http://10.100.0.3:7600",
+		// Necessary only with an environment kind.
+		dispatcher.EnvEnvironmentCreate: "environment-vm create {vm} {kind}",
+		dispatcher.EnvEnvironmentDelete: "environment-vm delete {vm} {kind}",
 	}
 	for k, v := range changes {
 		env[k] = v
@@ -83,6 +86,28 @@ func TestAnEnvironmentKindHasItsPurposeAndMaximumAndIsNeverTheDefault(t *testing
 	}
 	if k, ok := c.MachineKind("dev-us-east1"); !ok || k.Purpose.String() != "environment" {
 		t.Errorf("the kind dev-us-east1 is %+v %v", k, ok)
+	}
+}
+
+// With an environment kind, the commands that make and delete its VMs
+// are necessary. With none, they are not.
+func TestAnEnvironmentKindNeedsTheCommandsOfItsVMs(t *testing.T) {
+	kinds := "standard=12288,dev-us-east1=30000:environment:15"
+	for _, missing := range []string{dispatcher.EnvEnvironmentCreate, dispatcher.EnvEnvironmentDelete} {
+		_, err := dispatcher.LoadConfig("", nomadEnv(map[string]string{dispatcher.EnvMachineKinds: kinds, missing: ""}))
+		want := missing + " (the shell command that "
+		if err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "dev-us-east1") {
+			t.Errorf("with no %s: %v, want an error that names it and the kind", missing, err)
+		}
+	}
+	if _, err := dispatcher.LoadConfig("", nomadEnv(map[string]string{dispatcher.EnvEnvironmentCreate: "",
+		dispatcher.EnvEnvironmentDelete: ""})); err != nil {
+		t.Errorf("with no environment kind and no commands: %v", err)
+	}
+	c, err := dispatcher.LoadConfig("", nomadEnv(map[string]string{dispatcher.EnvMachineKinds: kinds}))
+	if err != nil || c.EnvironmentCreate != "environment-vm create {vm} {kind}" ||
+		c.EnvironmentDelete != "environment-vm delete {vm} {kind}" {
+		t.Errorf("the commands are %q and %q (%v)", c.EnvironmentCreate, c.EnvironmentDelete, err)
 	}
 }
 

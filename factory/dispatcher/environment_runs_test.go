@@ -3,6 +3,8 @@ package dispatcher_test
 import (
 	"context"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -27,10 +29,14 @@ var environmentKinds = []dispatcher.MachineKind{
 
 // environmentEnv is a factory test environment with environmentKinds and
 // the Project shop. With a runner, the Project has a repository on the
-// fake Forge.
+// fake Forge. The commands of the environments' VMs do nothing, unless
+// an option of the test sets others.
 func environmentEnv(t *testing.T, options ...factorytest.Option) *factorytest.Env {
 	t.Helper()
-	options = append(options, func(e *factorytest.Env) { e.Config.MachineKinds = environmentKinds })
+	options = append([]factorytest.Option{func(e *factorytest.Env) {
+		e.Config.MachineKinds = environmentKinds
+		e.Config.EnvironmentCreate, e.Config.EnvironmentDelete = "true", "true"
+	}}, options...)
 	env := factorytest.New(t, options...)
 	env.Project("shop")
 	return env
@@ -227,17 +233,21 @@ func TestADevEnvironmentRefusesEachActionOfAnAgent(t *testing.T) {
 	}
 }
 
-// kindRunner is a Runner that keeps the machine kind of each dispatch,
-// and starts nothing.
+// kindRunner is a Runner that keeps the machine kind and the node of
+// each dispatch, and starts nothing.
 type kindRunner struct {
 	mu    sync.Mutex
 	kinds map[string]string
+	nodes map[string]string
 }
 
 func (r *kindRunner) Dispatch(_ context.Context, e dispatcher.RunnerExecution) (string, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.kinds[e.Run] = e.MachineKind
+	if r.nodes != nil {
+		r.nodes[e.Run] = e.Node
+	}
 	return "workload-" + e.Execution, nil
 }
 
@@ -246,6 +256,12 @@ func (r *kindRunner) kind(run string) (string, bool) {
 	defer r.mu.Unlock()
 	kind, ok := r.kinds[run]
 	return kind, ok
+}
+
+func (r *kindRunner) node(run string) string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.nodes[run]
 }
 
 func (r *kindRunner) Workload(context.Context, dispatcher.Identity) (string, error) {
@@ -311,5 +327,50 @@ func TestADevEnvironmentDispatchesToItsSelectedKind(t *testing.T) {
 	if _, dispatched := runner.kind(task.ID); dispatched || got.State != dispatcherapi.StateFailed ||
 		!strings.Contains(got.Reason, `machine_kind "dev-us-east1" is an environment kind`) {
 		t.Errorf("the task Run is %s (%q), dispatched %v; want failed with the reason", got.State, got.Reason, dispatched)
+	}
+}
+
+// A dev environment gets its own VM when a person starts it: the create
+// command runs with the VM's name, and its Execution goes only to the
+// node of that name. A task Run goes to any node of its kind. The stop
+// deletes the VM, and a second start gets a second VM.
+func TestADevEnvironmentGetsItsOwnVMAndItsExecutionGoesToIt(t *testing.T) {
+	runner := &kindRunner{kinds: map[string]string{}, nodes: map[string]string{}}
+	log := filepath.Join(t.TempDir(), "log")
+	env := environmentEnv(t, factorytest.WithRunner(runner), func(e *factorytest.Env) {
+		e.Config.EnvironmentCreate = "echo create {vm} {kind} >>" + log
+		e.Config.EnvironmentDelete = "echo delete {vm} {kind} >>" + log
+	})
+	ana := env.Member("Ana")
+	written := func() string { data, _ := os.ReadFile(log); return string(data) }
+
+	var first, second, task dispatcherapi.Run
+	startEnvironment(ana, "dev-us-east1").JSON(t, &first)
+	vm := "env-" + first.ID
+	waitFor(t, "the create of the first VM", func() bool { return written() == "create "+vm+" dev-us-east1\n" })
+	waitFor(t, "the dispatch of the first dev environment", func() bool { return runner.node(first.ID) != "" })
+	if got := runner.node(first.ID); got != vm {
+		t.Errorf("the dev environment's Execution goes to the node %q, want %q", got, vm)
+	}
+	ana.API("POST", "/api/v1/runs", map[string]any{"project": "shop", "prompt": "Fix the cart"}).JSON(t, &task)
+	waitFor(t, "the dispatch of the task Run", func() bool { _, ok := runner.kind(task.ID); return ok })
+	if got := runner.node(task.ID); got != "" {
+		t.Errorf("the task Run's Execution goes to the node %q, want any node of its kind", got)
+	}
+
+	// The Execution's wrapper has not taken its task: the stop ends it at
+	// once, and the VM goes.
+	if a := ana.API("POST", "/api/v1/runs/"+first.ID+"/stop", nil); a.Status != http.StatusOK {
+		t.Fatalf("the stop: %d %s", a.Status, a.Body)
+	}
+	waitFor(t, "the delete of the first VM", func() bool {
+		return strings.HasSuffix(written(), "delete "+vm+" dev-us-east1\n")
+	})
+	startEnvironment(ana, "dev-us-east1").JSON(t, &second)
+	waitFor(t, "the create of the second VM", func() bool {
+		return strings.HasSuffix(written(), "create env-"+second.ID+" dev-us-east1\n")
+	})
+	if second.ID == first.ID {
+		t.Error("the second dev environment has the first one's Run")
 	}
 }

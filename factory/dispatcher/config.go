@@ -114,6 +114,16 @@ type Config struct {
 	DefaultAllowlist string
 	SquidReload      string
 
+	// EnvironmentCreate and EnvironmentDelete are the shell commands that
+	// make and delete the VM of a dev environment, on an environment
+	// kind. The Dispatcher replaces {vm} with the VM's name (environmentVM)
+	// and {kind} with the machine kind's name, and runs each with sh -c.
+	// Exit 0 is done: a create of a VM that exists and a delete of a VM
+	// that does not exist exit 0 too. Each is necessary when there is an
+	// environment kind.
+	EnvironmentCreate string
+	EnvironmentDelete string
+
 	// ScheduleMinInterval is the shortest time between two fire times of a
 	// schedule, checked at save (DefaultScheduleMinInterval when 0).
 	ScheduleMinInterval time.Duration
@@ -309,6 +319,11 @@ const (
 	EnvSquidAllowlist   = "DISPATCHER_SQUID_ALLOWLIST"
 	EnvDefaultAllowlist = "DISPATCHER_DEFAULT_ALLOWLIST"
 	EnvSquidReload      = "DISPATCHER_SQUID_RELOAD"
+	// EnvEnvironmentCreate and EnvEnvironmentDelete are shell commands
+	// with {vm} and {kind}, such as "/etc/solid-trace-factory/environment-vm
+	// create {vm} {kind}".
+	EnvEnvironmentCreate = "DISPATCHER_ENVIRONMENT_CREATE"
+	EnvEnvironmentDelete = "DISPATCHER_ENVIRONMENT_DELETE"
 	// EnvScheduleMinInterval is a Go duration, such as 1h or 30m.
 	EnvScheduleMinInterval = "DISPATCHER_SCHEDULE_MIN_INTERVAL"
 	// EnvCheckpointInterval is a Go duration, such as 5m; 0 turns the
@@ -418,6 +433,8 @@ func readConfig(path string, getenv func(string) string) (Config, error) {
 		SquidAllowlist:     value(EnvSquidAllowlist),
 		DefaultAllowlist:   value(EnvDefaultAllowlist),
 		SquidReload:        value(EnvSquidReload),
+		EnvironmentCreate:  strings.TrimSpace(value(EnvEnvironmentCreate)),
+		EnvironmentDelete:  strings.TrimSpace(value(EnvEnvironmentDelete)),
 		TriggerWord:        strings.TrimSpace(value(EnvTriggerWord)),
 	}
 	c.MachineKinds, c.machineKindsProblem = parseMachineKinds(value(EnvMachineKinds))
@@ -513,6 +530,7 @@ func (c Config) Check() error {
 			"configuration's squid/allowlist.txt) is not set, and "+EnvSquidAllowlist+" is")
 	}
 	problems = append(problems, c.nomadProblems()...)
+	problems = append(problems, c.environmentProblems()...)
 	if len(problems) > 0 {
 		return errors.New("the operator configuration is not complete: " + strings.Join(problems, "; ") +
 			". Set each in the configuration file or the environment")

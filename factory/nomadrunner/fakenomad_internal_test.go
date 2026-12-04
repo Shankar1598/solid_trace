@@ -42,6 +42,8 @@ type fakeNomad struct {
 	failStops int
 	// allocationReads counts the GET /v1/allocation/<id> calls.
 	allocationReads int
+	// registered are the jobs of each PUT /v1/jobs.
+	registered []*api.Job
 }
 
 func newFakeNomad(t *testing.T) (*fakeNomad, *Runner) {
@@ -107,6 +109,16 @@ func (f *fakeNomad) serve(w http.ResponseWriter, req *http.Request) {
 		if path == "/v1/nodes" {
 			body = f.nodes
 		}
+	case path == "/v1/jobs" && req.Method == http.MethodPut:
+		var register api.JobRegisterRequest
+		if err := json.NewDecoder(req.Body).Decode(&register); err != nil || register.Job == nil || register.Job.ID == nil {
+			f.mu.Unlock()
+			http.Error(w, "no job", http.StatusBadRequest)
+			return
+		}
+		f.registered = append(f.registered, register.Job)
+		f.jobs[*register.Job.ID] = register.Job
+		body = api.JobRegisterResponse{}
 	case strings.HasPrefix(path, "/v1/job/") && req.Method == http.MethodDelete:
 		f.stops = append(f.stops, strings.TrimPrefix(path, "/v1/job/"))
 		if f.failStops > 0 {
@@ -199,6 +211,62 @@ func TestWorkloadKnowsOnlyTheAllocationsOfTheRunnersJobsInItsNamespace(t *testin
 	// From the Runner's memory, the namespace claim is still checked.
 	if job, err := r.Workload(t.Context(), identity("a-ours", "other")); !errors.Is(err, dispatcher.ErrUnknownWorkload) {
 		t.Errorf("a JWT of another namespace with a known allocation gives %q, %v", job, err)
+	}
+}
+
+// An Execution on one node (a dev environment's VM) has its own job: the
+// kind's template, with a constraint on the node's name and the Run and
+// the Execution in the job's meta. The Runner follows its allocation,
+// knows its workload identity, and stops it, as for a dispatch.
+func TestAnExecutionOnOneNodeHasItsOwnJobWithTheNodesConstraint(t *testing.T) {
+	f, r := newFakeNomad(t)
+	workload, err := r.Dispatch(t.Context(), dispatcher.RunnerExecution{Run: "r1", Execution: "e1",
+		MachineKind: "default", Node: "env-r1"})
+	const want = "factory-execution-default/execution-e1"
+	if err != nil || workload != want {
+		t.Fatalf("the dispatch gives %q, %v; want %q", workload, err, want)
+	}
+	f.mu.Lock()
+	registered := slices.Clone(f.registered)
+	f.mu.Unlock()
+	if len(registered) != 1 {
+		t.Fatalf("the Runner registered %d jobs, want the Execution's own job only", len(registered))
+	}
+	job := registered[0]
+	if *job.ID != want || job.ParameterizedJob != nil || *job.NodePool != "default" || *job.Type != "batch" ||
+		job.Meta[MetaRun] != "r1" || job.Meta[MetaExecution] != "e1" {
+		t.Errorf("the job is %s, pool %s, parameterized %v, meta %v", *job.ID, *job.NodePool, job.ParameterizedJob, job.Meta)
+	}
+	if len(job.Constraints) != 1 || *job.Constraints[0] != *api.NewConstraint("${node.unique.name}", "=", "env-r1") {
+		t.Errorf("the job's constraints are %+v, want only the node env-r1", job.Constraints)
+	}
+	task := job.TaskGroups[0].Tasks[0]
+	if task.Env["WRAPPER_EXECUTION_ID"] != "${NOMAD_META_execution}" || len(task.Identities) != 1 ||
+		*task.Resources.MemoryMB != 64 {
+		t.Errorf("the task is not the kind's template: env %v, identities %v", task.Env, task.Identities)
+	}
+
+	f.update("", func() {
+		f.allocations["a-1"] = &api.Allocation{ID: "a-1", Namespace: "default", JobID: want}
+	})
+	f.update("/v1/allocations", func() {
+		f.allocs = []*api.AllocationListStub{{ID: "a-1", Namespace: "default", JobID: want, NodeID: "n-1",
+			ClientStatus: api.AllocClientStatusRunning}}
+	})
+	if ev := nextEvent(t, r, 0); ev.Execution != "e1" || ev.State != dispatcher.RunnerRunning {
+		t.Errorf("the event is %+v, want e1 running", ev)
+	}
+	if got, err := r.Workload(t.Context(), identity("a-1", "default")); err != nil || got != want {
+		t.Errorf("the JWT of the job's allocation gives %q, %v", got, err)
+	}
+	if err := r.Stop(t.Context(), want); err != nil || !slices.Contains(f.stopped(), want) {
+		t.Errorf("the stop: %v, stopped %v", err, f.stopped())
+	}
+	// A job of another kind's name, or another form, is not the Runner's.
+	for _, other := range []string{"factory-execution-other/execution-e1", "factory-execution-default/e1"} {
+		if r.ours(other) {
+			t.Errorf("the job %s is the Runner's", other)
+		}
 	}
 }
 

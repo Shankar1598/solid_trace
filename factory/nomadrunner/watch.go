@@ -81,7 +81,7 @@ func (r *Runner) allocationFilter() string {
 	for i, k := range r.cfg.Kinds {
 		jobs[i] = r.JobID(k.Name)
 	}
-	return fmt.Sprintf(`JobID matches "^(%s)/dispatch-"`, strings.Join(jobs, "|"))
+	return fmt.Sprintf(`JobID matches "^(%s)/(dispatch-|%s)"`, strings.Join(jobs, "|"), executionJobMark)
 }
 
 // observe records the allocation's state for its Execution, when it

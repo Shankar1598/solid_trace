@@ -188,6 +188,7 @@ func (s *store) commit(tx *sql.Tx) error {
 	}
 	s.wakeSender()
 	s.wakeWriteBack()
+	s.wakeVMs()
 	return nil
 }
 
