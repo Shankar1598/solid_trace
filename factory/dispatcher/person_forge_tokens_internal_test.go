@@ -108,7 +108,7 @@ func taskOf(t *testing.T, d *Dispatcher, run, id string, at time.Time) (*httptes
 func TestOnlyADevEnvironmentsTaskGetsThePersonsForgeToken(t *testing.T) {
 	w := newAdminWorld(t)
 	d, now := w.d, w.clock()
-	dana := person{id: "9", name: "dana@example.com"}
+	dana := person{id: "9", email: "dana@example.com"}
 	if _, err := d.store.saveConnection("7", "bitbucket", "bitbucket", "connection-secret", dana, now); err != nil {
 		t.Fatal(err)
 	}

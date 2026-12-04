@@ -26,7 +26,7 @@ func environmentRun(t *testing.T, s *store, at time.Time, started bool) {
 		State: dispatcherapi.StateQueued, StartedBy: dispatcherapi.Person{ID: ana.id, Name: ana.name}, CreatedAt: at},
 		organizationID: "7", projectID: "42"}
 	run.asEnvironment(MachineKind{Name: "dev-us-east1", Purpose: PurposeEnvironment, Max: 15},
-		person{id: ana.id, name: ana.name})
+		person{id: ana.id, email: ana.name})
 	if err := s.insertEnvironmentRun(run, 15); err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +90,7 @@ func newEnvironmentWorld(t *testing.T) *environmentWorld {
 		t.Fatal(err)
 	}
 	if err := s.saveSettings("7", "42", "shop", dispatcherapi.SaveFactorySettings{
-		Repository: "bitbucket.org/example/shop", BaseBranch: "main"}, "", nil, person{id: "1", name: "dana"},
+		Repository: "bitbucket.org/example/shop", BaseBranch: "main"}, "", nil, person{id: "1", email: "dana@example.com"},
 		w.now); err != nil {
 		t.Fatal(err)
 	}

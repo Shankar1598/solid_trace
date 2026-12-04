@@ -98,7 +98,7 @@ func (d *Dispatcher) createSender(w http.ResponseWriter, r *http.Request, p pers
 	}
 	sender := storedSender{
 		Sender: dispatcherapi.Sender{ID: newRunID(), Name: name, Projects: []string{},
-			CreatedAt: d.now().UTC().Truncate(time.Microsecond), CreatedBy: dispatcherapi.Person{ID: p.id, Name: p.name}},
+			CreatedAt: d.now().UTC().Truncate(time.Microsecond), CreatedBy: dispatcherapi.Person{ID: p.id, Name: p.email}},
 		organization: p.organization,
 		factory:      save.Factory,
 	}

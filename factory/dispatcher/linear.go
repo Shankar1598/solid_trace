@@ -332,7 +332,7 @@ func (d *Dispatcher) installLinear(w http.ResponseWriter, r *http.Request, p per
 		return
 	}
 	d.log.Info("an Admin installed the Linear app as a connection", "organization", p.organization.slug,
-		"connection", name, "made", made, "app", appUser.Name, "team", team.Key, "by", p.name)
+		"connection", name, "made", made, "app", appUser.Name, "team", team.Key, "by", p.email)
 	d.writeConnection(w, p.organization.id, name)
 }
 

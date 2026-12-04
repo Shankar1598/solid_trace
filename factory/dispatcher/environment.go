@@ -313,8 +313,8 @@ func (run *storedRun) asEnvironment(k MachineKind, p person) {
 	if run.baseBranch != "" {
 		run.Title += " from " + run.baseBranch
 	}
-	run.takeOverBy = actor{kind: actorPerson, id: p.id, name: p.name}
-	run.Reason = reasonQueuedToStartInATerminal(p.name)
+	run.takeOverBy = actor{kind: actorPerson, id: p.id, name: p.email}
+	run.Reason = reasonQueuedToStartInATerminal(p.email)
 }
 
 // The VM of a dev environment. Each dev environment has its own VM: the

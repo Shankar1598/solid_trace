@@ -350,7 +350,7 @@ func (d *Dispatcher) createSchedule(w http.ResponseWriter, r *http.Request, p pe
 		return
 	}
 	now := d.now().UTC().Truncate(time.Microsecond)
-	me := dispatcherapi.Person{ID: p.id, Name: p.name}
+	me := dispatcherapi.Person{ID: p.id, Name: p.email}
 	sc := storedSchedule{
 		Schedule: dispatcherapi.Schedule{ID: newRunID(), Name: save.Name, Cron: save.Cron, TimeZone: save.TimeZone,
 			Prompt: save.Prompt, BaseBranch: save.BaseBranch, CreatedAt: now, CreatedBy: me, UpdatedAt: now, UpdatedBy: me},

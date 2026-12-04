@@ -90,17 +90,17 @@ func (d *Dispatcher) setPersonForgeToken(w http.ResponseWriter, r *http.Request,
 		writeProblem(w, http.StatusBadRequest, problem)
 		return
 	}
-	name, ok := commitName(set.Name, p.name)
+	name, ok := commitName(set.Name, p.email)
 	if !ok {
 		writeProblem(w, http.StatusBadRequest, "the name must be one line of at most 256 bytes, with no < or >")
 		return
 	}
-	committer := dispatcherapi.Committer{Name: name, Email: p.name}
+	committer := dispatcherapi.Committer{Name: name, Email: p.email}
 	if err := d.store.setPersonForgeToken(p.organization.id, p.id, token, committer, d.now().UTC()); err != nil {
 		d.serverError(w, "save your Bitbucket token", err)
 		return
 	}
-	d.log.Info("a person set their Bitbucket token", "organization", p.organization.slug, "person", p.name)
+	d.log.Info("a person set their Bitbucket token", "organization", p.organization.slug, "person", p.email)
 	d.writePersonForgeToken(w, p)
 }
 
@@ -111,7 +111,7 @@ func (d *Dispatcher) clearPersonForgeToken(w http.ResponseWriter, _ *http.Reques
 		d.serverError(w, "clear your Bitbucket token", err)
 		return
 	}
-	d.log.Info("a person cleared their Bitbucket token", "organization", p.organization.slug, "person", p.name)
+	d.log.Info("a person cleared their Bitbucket token", "organization", p.organization.slug, "person", p.email)
 	d.writePersonForgeToken(w, p)
 }
 

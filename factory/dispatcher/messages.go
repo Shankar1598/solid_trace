@@ -98,7 +98,7 @@ func (d *Dispatcher) sendMessage(w http.ResponseWriter, r *http.Request, p perso
 		return
 	}
 	id := r.PathValue("id")
-	by := actor{kind: actorPerson, id: p.id, name: p.name}
+	by := actor{kind: actorPerson, id: p.id, name: p.email}
 	accepted, err := d.store.acceptMessage(p.organization.id, id, by, text, d.now())
 	var refused *notMessageable
 	switch {

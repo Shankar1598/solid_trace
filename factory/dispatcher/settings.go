@@ -399,7 +399,7 @@ func (d *Dispatcher) saveConnection(w http.ResponseWriter, r *http.Request, p pe
 		return
 	}
 	d.log.Info("an Admin saved a connection", "organization", p.organization.slug, "connection", name,
-		"kind", save.Kind, "made", made, "by", p.name)
+		"kind", save.Kind, "made", made, "by", p.email)
 	d.writeConnection(w, p.organization.id, name)
 }
 
@@ -487,7 +487,7 @@ func (d *Dispatcher) saveWebhookSecret(w http.ResponseWriter, r *http.Request, p
 		d.serverError(w, "save the webhook secret", err)
 		return
 	}
-	d.log.Info("an Admin saved a webhook secret", "organization", p.organization.slug, "connection", name, "by", p.name)
+	d.log.Info("an Admin saved a webhook secret", "organization", p.organization.slug, "connection", name, "by", p.email)
 	d.writeConnection(w, p.organization.id, name)
 }
 
@@ -549,7 +549,7 @@ func (d *Dispatcher) saveTrackerSettings(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	d.log.Info("an Admin saved the tracker settings of a connection", "organization", p.organization.slug,
-		"connection", name, "by", p.name)
+		"connection", name, "by", p.email)
 	d.writeConnection(w, p.organization.id, name)
 }
 

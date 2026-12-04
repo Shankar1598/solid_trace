@@ -33,7 +33,7 @@ const adminRole = "admin"
 
 // person is who a token acts as, from SolidTrace's token check.
 type person struct {
-	id, name     string
+	id, email    string
 	organization organization
 	// role is the person's role in the organization.
 	role string
@@ -196,7 +196,7 @@ func accept(answer introspection, now time.Time) (person, time.Time, error) {
 	org := answer.Organizations[0]
 	return person{
 		id:           answer.Sub,
-		name:         answer.Username,
+		email:        answer.Username,
 		organization: organization{id: org.ID.String(), slug: org.Slug},
 		role:         org.Role,
 	}, until, nil

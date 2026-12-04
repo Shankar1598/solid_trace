@@ -473,7 +473,7 @@ func (d *Dispatcher) startRun(w http.ResponseWriter, r *http.Request, p person) 
 			Project:      settings.Project,
 			Prompt:       start.Prompt,
 			Organization: p.organization.slug,
-			StartedBy:    dispatcherapi.Person{ID: p.id, Name: p.name},
+			StartedBy:    dispatcherapi.Person{ID: p.id, Name: p.email},
 			CreatedAt:    d.now().UTC().Truncate(time.Microsecond),
 		},
 		organizationID: p.organization.id,
@@ -484,8 +484,8 @@ func (d *Dispatcher) startRun(w http.ResponseWriter, r *http.Request, p person) 
 		trigger:        triggerPerson,
 	}
 	if start.Interactive {
-		run.takeOverBy = actor{kind: actorPerson, id: p.id, name: p.name}
-		run.Reason = reasonQueuedToStartInATerminal(p.name)
+		run.takeOverBy = actor{kind: actorPerson, id: p.id, name: p.email}
+		run.Reason = reasonQueuedToStartInATerminal(p.email)
 	}
 	var err error
 	if start.Kind == dispatcherapi.RunEnvironment {

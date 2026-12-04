@@ -115,8 +115,8 @@ func (s *signal) wake() {
 // task ends at once.
 func (d *Dispatcher) stopRun(w http.ResponseWriter, r *http.Request, p person) {
 	id := r.PathValue("id")
-	by := actor{kind: actorPerson, id: p.id, name: p.name}
-	err := d.store.stopRun(p.organization.id, id, by, "stopped by "+p.name, d.now())
+	by := actor{kind: actorPerson, id: p.id, name: p.email}
+	err := d.store.stopRun(p.organization.id, id, by, "stopped by "+p.email, d.now())
 	var refused *notStoppable
 	switch {
 	case errors.Is(err, errNotFound):

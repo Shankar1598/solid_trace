@@ -261,7 +261,7 @@ type starter struct {
 }
 
 func (p person) starter() starter {
-	return starter{organization: p.organization, kind: actorPerson, id: p.id, name: p.name}
+	return starter{organization: p.organization, kind: actorPerson, id: p.id, name: p.email}
 }
 
 // warnArgs are the Attributes of a warning about s's trigger for the
