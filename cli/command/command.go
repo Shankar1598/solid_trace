@@ -85,7 +85,9 @@ type verb struct {
 }
 
 // Run runs the command of args and returns its exit code. With no args it
-// shows the home view, and -h or --help before -- shows the verb's help.
+// shows the home view, and -h or --help before -- shows the verb's help. A
+// call that the verb cannot run (exit 2) ends with the help of the verb on
+// stderr, or with a line that tells how to get it.
 func Run(ctx context.Context, args []string, env Env) int {
 	if len(args) == 0 {
 		writeHomeView(ctx, env)
@@ -94,13 +96,20 @@ func Run(ctx context.Context, args []string, env Env) int {
 	name := args[0]
 	switch name {
 	case "help", "-h", "--help":
-		if name != "help" || len(args) == 1 {
+		topic := "help"
+		if name == "help" && len(args) > 1 {
+			topic = args[1]
+		}
+		switch topic {
+		case "help", "-h", "--help":
 			writeIndex(env.Stdout)
 			return 0
+		case "--version":
+			topic = "version"
 		}
-		v, ok := findVerb(args[1])
+		v, ok := findVerb(topic)
 		if !ok {
-			return unknownCommand(env, args[1])
+			return unknownCommand(env, topic)
 		}
 		fmt.Fprint(env.Stdout, v.help)
 		return 0
@@ -119,7 +128,20 @@ func Run(ctx context.Context, args []string, env Env) int {
 		fmt.Fprint(env.Stdout, v.help)
 		return 0
 	}
-	return v.run(ctx, args[1:], env)
+	stderr := &verbStderr{Writer: env.Stderr}
+	env.Stderr = stderr
+	code := v.run(ctx, args[1:], env)
+	if code == 2 && !stderr.helpWritten {
+		axi.Help(stderr, "Run `solidtrace "+v.name+" --help`")
+	}
+	return code
+}
+
+// verbStderr is the stderr of a verb. It knows whether wrongCall wrote the
+// help of the verb on it.
+type verbStderr struct {
+	io.Writer
+	helpWritten bool
 }
 
 func findVerb(name string) (verb, bool) {
@@ -148,6 +170,9 @@ func asksForHelp(args []string) bool {
 func wrongCall(env Env, name string) int {
 	v, _ := findVerb(name)
 	fmt.Fprint(env.Stderr, v.help)
+	if stderr, ok := env.Stderr.(*verbStderr); ok {
+		stderr.helpWritten = true
+	}
 	return 2
 }
 
@@ -179,7 +204,10 @@ func captureCommand(ctx context.Context, args []string, env Env) int {
 	return captureHook(ctx, env)
 }
 
-func printVersion(_ context.Context, _ []string, env Env) int {
+func printVersion(_ context.Context, args []string, env Env) int {
+	if len(args) > 0 {
+		return wrongCall(env, "version")
+	}
 	fmt.Fprintf(env.Stdout, "solidtrace %s\n", env.Version)
 	return 0
 }

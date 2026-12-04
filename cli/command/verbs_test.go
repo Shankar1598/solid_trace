@@ -22,7 +22,7 @@ func cli(t *testing.T, args ...string) (code int, stdout, stderr string) {
 }
 
 func TestHelpGivesOneLineForEachCommandAndTheNextSteps(t *testing.T) {
-	for _, args := range [][]string{{"--help"}, {"-h"}, {"help"}} {
+	for _, args := range [][]string{{"--help"}, {"-h"}, {"help"}, {"help", "help"}, {"help", "-h"}, {"help", "--help"}} {
 		code, out, stderr := cli(t, args...)
 		if code != 0 || stderr != "" {
 			t.Fatalf("%v: exit %d, stderr %q", args, code, stderr)
@@ -128,7 +128,8 @@ func TestFlagAndUsageErrorsStayOnStderrWithExit2(t *testing.T) {
 		"task add two more": "solidtrace task add: give one title in quotes",
 	} {
 		code, out, stderr := cli(t, strings.Fields(args)...)
-		if code != 2 || out != "" || !strings.Contains(stderr, want) {
+		hint := "\nhelp[1]:\n  Run `solidtrace " + strings.Fields(args)[0] + " --help`\n"
+		if code != 2 || out != "" || !strings.Contains(stderr, want) || !strings.HasSuffix(stderr, hint) {
 			t.Errorf("%s: exit %d\nstdout: %s\nstderr: %s", args, code, out, stderr)
 		}
 	}
@@ -139,6 +140,10 @@ func TestVersion(t *testing.T) {
 		if code, out, _ := cli(t, arg); code != 0 || out != "solidtrace v1.2.3\n" {
 			t.Errorf("%s: exit %d, %q", arg, code, out)
 		}
+	}
+	_, want, _ := cli(t, "version", "--help")
+	if code, out, stderr := cli(t, "help", "--version"); code != 0 || out != want || stderr != "" {
+		t.Errorf("help --version: exit %d\nstdout: %s\nstderr: %s", code, out, stderr)
 	}
 }
 
@@ -157,6 +162,8 @@ func TestAWrongCallPrintsTheHelpOfItsVerb(t *testing.T) {
 		{"schedules", []string{"schedules", "get"}, ""},
 		{"capture", []string{"capture", "status", "--bogus"}, "solidtrace capture status: unknown argument \"--bogus\"\n"},
 		{"review", []string{"review", "final", "--bogus"}, "flag provided but not defined: -bogus\n"},
+		{"version", []string{"version", "extra"}, ""},
+		{"version", []string{"--version", "extra"}, ""},
 	} {
 		_, help, _ := cli(t, c.verb, "--help")
 		code, out, stderr := cli(t, c.args...)

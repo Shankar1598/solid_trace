@@ -122,7 +122,7 @@ help[3]:
 - **The Agent tasks**: the table lists only the open ones (`queued` and `in_progress`), at most 20. `tasks_not_listed` gives the number of the other open ones, and `tasks_closed` the number of the done and dropped ones. `solidtrace task list` lists all.
 - **The `help[]` lines** follow the state: how to sign in, where an Admin adds a repository that is not captured, how to add an Agent task, and `solidtrace runs list` when a Dispatcher URL is kept.
 - **In each Agent session**: at the start of an Agent session in a captured repository (also at a resume, a `/clear` and a compaction), the plugin's `SessionStart` hook gives the agent the home view of that repository as context, with no `uploads` line. It gives nothing outside a captured repository, with no sign-in, or in a Run. Where the task list is on, the instruction of [Tell the agents to keep the list](#tell-the-agents-to-keep-the-list) comes first, then the home view.
-- **Help**: `solidtrace --help` gives one line for each command. `solidtrace <command> --help` (or `-h`, or `solidtrace help <command>`) gives the help of that command. An unknown command exits 2.
+- **Help**: `solidtrace --help` gives one line for each command. `solidtrace <command> --help` (or `-h`, or `solidtrace help <command>`) gives the help of that command, and `solidtrace help --version` the help of `version`. An unknown command exits 2. A call that a command cannot run exits 2 too: its error goes on stderr, then the help of the command or the line ``Run `solidtrace <command> --help` ``.
 
 ### What uploads, and when
 
