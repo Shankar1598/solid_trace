@@ -500,6 +500,12 @@ type Restore struct {
 // wrapper saved the work that the person did not commit.
 const TakeOverEnded = "take-over ended"
 
+// EnvironmentEnded is the reason of the wrapper's save at the end of a dev
+// environment. It is the save at the end of its take-over, but no
+// Execution of its Run restores it: a dev environment is never queued
+// again.
+const EnvironmentEnded = "dev environment ended"
+
 // WrapperLost is the Restore reason after a headless Execution whose
 // wrapper ended with no end call.
 const WrapperLost = "wrapper lost"
