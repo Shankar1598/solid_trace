@@ -27,8 +27,10 @@ const Instruction = "Keep a task list, so that a person can see your work at eac
 	"- 'solidtrace task add TITLE' adds a task ('--start' also starts it). 'solidtrace task start ID', " +
 	"'solidtrace task done ID' and 'solidtrace task drop ID' change one, and 'solidtrace task list' shows the list.\n" +
 	"- Add one task for each step of the work before you start it.\n" +
-	"- The list must be true at each time: exactly one task is in progress while you work. Start a task before its " +
-	"first step, and mark it done as soon as it is done.\n" +
+	"- The list must be true at each time: each task that you or a subagent works on now is in progress, and the " +
+	"other tasks are not. Start a task before its first step, and mark it done as soon as it is done.\n" +
+	"- Subagents share your list, but they do not get this instruction. Start a task before you give it to a " +
+	"subagent, and mark it done when the subagent's work is done.\n" +
 	"- When the direction changes, change the list first: add the new tasks and drop the tasks that are not needed.\n" +
 	"- After a compaction of the context, run 'solidtrace task list' before you continue.\n"
 
