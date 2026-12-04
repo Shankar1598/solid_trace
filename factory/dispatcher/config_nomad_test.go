@@ -56,6 +56,36 @@ func TestTheMachineKindsAreNodePoolsAndTheFirstIsTheDefault(t *testing.T) {
 	}
 }
 
+// An environment kind has its purpose and its maximum. With no default
+// kind set, the default is the first agent kind, also when an environment
+// kind comes first.
+func TestAnEnvironmentKindHasItsPurposeAndMaximumAndIsNeverTheDefault(t *testing.T) {
+	c, err := dispatcher.LoadConfig("", nomadEnv(map[string]string{
+		dispatcher.EnvMachineKinds: "dev-us-east1=30000:environment:15, standard=12288, dev-us-west1 = 28000 : environment : 3"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []dispatcher.MachineKind{
+		{Name: "dev-us-east1", MemoryMB: 30000, Purpose: dispatcher.PurposeEnvironment, Max: 15},
+		{Name: "standard", MemoryMB: 12288, Purpose: dispatcher.PurposeAgent},
+		{Name: "dev-us-west1", MemoryMB: 28000, Purpose: dispatcher.PurposeEnvironment, Max: 3},
+	}
+	if len(c.MachineKinds) != len(want) {
+		t.Fatalf("the kinds are %+v, want %+v", c.MachineKinds, want)
+	}
+	for i := range want {
+		if c.MachineKinds[i] != want[i] {
+			t.Errorf("kind %d is %+v, want %+v", i, c.MachineKinds[i], want[i])
+		}
+	}
+	if k, ok := c.MachineKind(""); !ok || k.Name != "standard" {
+		t.Errorf("the default kind is %+v %v, want standard, the first agent kind", k, ok)
+	}
+	if k, ok := c.MachineKind("dev-us-east1"); !ok || k.Purpose.String() != "environment" {
+		t.Errorf("the kind dev-us-east1 is %+v %v", k, ok)
+	}
+}
+
 func TestTheConfigurationNamesTheOneWrongNomadSetting(t *testing.T) {
 	cases := map[string]map[string]string{
 		dispatcher.EnvNomadAddress:       {dispatcher.EnvNomadAddress: "nomad:4646"},
@@ -65,9 +95,17 @@ func TestTheConfigurationNamesTheOneWrongNomadSetting(t *testing.T) {
 		dispatcher.EnvWrapperCommand:     {dispatcher.EnvWrapperCommand: "factory-wrapper"},
 		dispatcher.EnvTakeOverAttach:     {dispatcher.EnvTakeOverAttach: "ssh {vm}\nrm -rf /"},
 	}
-	for _, kinds := range []string{"standard", "standard=0", "standard=12 GB", "a pool=1024", "standard=1024,standard=2048"} {
+	for _, kinds := range []string{"standard", "standard=0", "standard=12 GB", "a pool=1024", "standard=1024,standard=2048",
+		"standard=1024,dev=30000:environment", "standard=1024,dev=30000:environment:0",
+		"standard=1024,dev=30000:environment:x", "standard=1024,dev=30000:agent:15",
+		"standard=1024,dev=30000:environment:15:1", "standard=1024,dev=:environment:15",
+		// Task Runs need an agent kind.
+		"dev=30000:environment:15"} {
 		cases[dispatcher.EnvMachineKinds+" "+kinds] = map[string]string{dispatcher.EnvMachineKinds: kinds}
 	}
+	// The default kind must be an agent kind.
+	cases[dispatcher.EnvDefaultMachineKind+" dev"] = map[string]string{dispatcher.EnvDefaultMachineKind: "dev",
+		dispatcher.EnvMachineKinds: "standard=12288,dev=30000:environment:15"}
 	all := []string{dispatcher.EnvNomadAddress, dispatcher.EnvMachineKinds, dispatcher.EnvDefaultMachineKind,
 		dispatcher.EnvWrapperURL, dispatcher.EnvWrapperCommand, dispatcher.EnvTakeOverAttach}
 	for name, changes := range cases {

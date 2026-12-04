@@ -196,15 +196,7 @@ func (r *Runner) JWKSURL() string {
 func (r *Runner) JobID(kind string) string { return r.cfg.JobPrefix + "-" + kind }
 
 func (r *Runner) kind(name string) (dispatcher.MachineKind, bool) {
-	if name == "" {
-		name = r.cfg.DefaultKind
-	}
-	for _, k := range r.cfg.Kinds {
-		if name == "" || k.Name == name {
-			return k, true
-		}
-	}
-	return dispatcher.MachineKind{}, false
+	return dispatcher.FindMachineKind(r.cfg.Kinds, r.cfg.DefaultKind, name)
 }
 
 // ours tells if a job is a dispatch of one of the Runner's jobs.

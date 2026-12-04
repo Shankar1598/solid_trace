@@ -23,6 +23,22 @@ func TestTheExampleFactoryFileIsValid(t *testing.T) {
 	}
 }
 
+// A task Run never goes to an environment kind: a factory file that names
+// one is not valid, and the reason names the agent kinds.
+func TestAFactoryFileThatNamesAnEnvironmentKindIsNotValid(t *testing.T) {
+	d := &Dispatcher{config: Config{MachineKinds: []MachineKind{{Name: "standard", MemoryMB: 12288},
+		{Name: "dev-us-east1", MemoryMB: 30000, Purpose: PurposeEnvironment, Max: 15}}}}
+	_, problem := d.parseFactoryFile([]byte(`machine_kind = "dev-us-east1"`))
+	want := `machine_kind "dev-us-east1" is an environment kind, for dev environments only; ` +
+		`the kinds for a task Run are standard`
+	if problem != want {
+		t.Errorf("the problem is %q, want %q", problem, want)
+	}
+	if _, problem := d.parseFactoryFile([]byte(`machine_kind = "standard"`)); problem != "" {
+		t.Errorf("an agent kind: %q", problem)
+	}
+}
+
 // limits.idle and limits.total take 1 minute or more, in whole seconds.
 func TestTheLimitsOfAFactoryFileAreOneMinuteOrMoreInWholeSeconds(t *testing.T) {
 	d := &Dispatcher{}

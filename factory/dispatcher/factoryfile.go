@@ -203,21 +203,23 @@ func (d *Dispatcher) parseFactoryFile(body []byte) (factoryFile, string) {
 }
 
 // checkMachineKind is the problem with a machine kind that the operator
-// did not define. A Dispatcher with no kinds (no Runner on Nomad) takes
-// each name.
+// did not define, or that is an environment kind: a task Run never goes
+// to an environment kind. A Dispatcher with no kinds (no Runner on Nomad)
+// takes each name.
 func (d *Dispatcher) checkMachineKind(name string) string {
 	if len(d.config.MachineKinds) == 0 {
 		return ""
 	}
-	if _, ok := d.config.MachineKind(name); ok && name != "" {
-		return ""
+	agents := strings.Join(d.config.machineKindNames(PurposeAgent), ", ")
+	k, ok := d.config.MachineKind(name)
+	switch {
+	case !ok || name == "":
+		return fmt.Sprintf("machine_kind %q is not a machine kind of the operator; the kinds are %s", name, agents)
+	case k.Purpose != PurposeAgent:
+		return fmt.Sprintf("machine_kind %q is an environment kind, for dev environments only; the kinds for "+
+			"a task Run are %s", name, agents)
 	}
-	var names []string
-	for _, k := range d.config.MachineKinds {
-		names = append(names, k.Name)
-	}
-	return fmt.Sprintf("machine_kind %q is not a machine kind of the operator; the kinds are %s", name,
-		strings.Join(names, ", "))
+	return ""
 }
 
 // hostLabel is one part of a host name.

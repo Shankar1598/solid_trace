@@ -87,8 +87,8 @@ type Config struct {
 	// NomadNamespace is the Nomad namespace of the jobs ("" is "default").
 	NomadNamespace string
 	// MachineKinds are the kinds of agent machine, each a Nomad node pool
-	// of the same name. The first is the default, unless
-	// DefaultMachineKind names another.
+	// of the same name. The first agent kind is the default, unless
+	// DefaultMachineKind names another agent kind.
 	MachineKinds       []MachineKind
 	DefaultMachineKind string
 	// WrapperURL is the private listener's URL as an agent machine
@@ -157,7 +157,8 @@ func parseLimit(name, value string) (int, string) {
 	return n, ""
 }
 
-// parseMachineKinds reads a list of name=memory (MB).
+// parseMachineKinds reads a list of machine kinds: name=memory (MB) for
+// an agent kind, or name=memory:environment:max for an environment kind.
 func parseMachineKinds(list string) ([]MachineKind, string) {
 	var kinds []MachineKind
 	for _, item := range strings.Split(list, ",") {
@@ -165,21 +166,42 @@ func parseMachineKinds(list string) ([]MachineKind, string) {
 		if item == "" {
 			continue
 		}
-		name, memory, _ := strings.Cut(item, "=")
-		mb, err := strconv.Atoi(strings.TrimSpace(memory))
-		name = strings.TrimSpace(name)
-		if name == "" || !nodePoolName.MatchString(name) || err != nil || mb <= 0 {
-			return nil, EnvMachineKinds + " must be a list of name=memory in MB, such as standard=12288, " +
-				"with each name a Nomad node pool; " + fmt.Sprintf("%q is not", item)
+		k, ok := parseMachineKind(item)
+		if !ok {
+			return nil, EnvMachineKinds + " must be a list of name=memory in MB (an agent kind) or " +
+				"name=memory:environment:max (an environment kind and its maximum of environments), such as " +
+				"standard=12288,dev-us-east1=30000:environment:15, with each name a Nomad node pool; " +
+				fmt.Sprintf("%q is not", item)
 		}
-		for _, k := range kinds {
-			if k.Name == name {
-				return nil, EnvMachineKinds + " names the kind " + fmt.Sprintf("%q", name) + " twice"
+		for _, other := range kinds {
+			if other.Name == k.Name {
+				return nil, EnvMachineKinds + " names the kind " + fmt.Sprintf("%q", k.Name) + " twice"
 			}
 		}
-		kinds = append(kinds, MachineKind{Name: name, MemoryMB: mb})
+		kinds = append(kinds, k)
 	}
 	return kinds, ""
+}
+
+// parseMachineKind reads one item of EnvMachineKinds.
+func parseMachineKind(item string) (MachineKind, bool) {
+	name, value, _ := strings.Cut(item, "=")
+	name = strings.TrimSpace(name)
+	parts := strings.Split(value, ":")
+	mb, err := strconv.Atoi(strings.TrimSpace(parts[0]))
+	if !nodePoolName.MatchString(name) || err != nil || mb <= 0 {
+		return MachineKind{}, false
+	}
+	k := MachineKind{Name: name, MemoryMB: mb}
+	switch {
+	case len(parts) == 1:
+		return k, true
+	case len(parts) == 3 && strings.TrimSpace(parts[1]) == PurposeEnvironment.String():
+		k.Purpose = PurposeEnvironment
+		k.Max, err = strconv.Atoi(strings.TrimSpace(parts[2]))
+		return k, err == nil && k.Max > 0
+	}
+	return MachineKind{}, false
 }
 
 // nodePoolName is the form of a Nomad node pool's name.
@@ -187,23 +209,67 @@ var nodePoolName = regexp.MustCompile(`^[a-zA-Z0-9-_]{1,128}$`)
 
 // MachineKind gives the kind with name; "" is the default kind.
 func (c Config) MachineKind(name string) (MachineKind, bool) {
+	return FindMachineKind(c.MachineKinds, c.DefaultMachineKind, name)
+}
+
+// FindMachineKind gives the kind with name in kinds. The name "" is the
+// default kind: defaultName, else the first agent kind. The Dispatcher
+// and the Runner both use it, so that they find the same default.
+func FindMachineKind(kinds []MachineKind, defaultName, name string) (MachineKind, bool) {
 	if name == "" {
-		name = c.DefaultMachineKind
+		name = defaultName
 	}
-	for _, k := range c.MachineKinds {
-		if name == "" || k.Name == name {
+	for _, k := range kinds {
+		if k.Name == name || (name == "" && k.Purpose == PurposeAgent) {
 			return k, true
 		}
 	}
 	return MachineKind{}, false
 }
 
+// machineKindNames are the names of the kinds of the purpose, in the
+// operator's order.
+func (c Config) machineKindNames(p MachinePurpose) []string {
+	var names []string
+	for _, k := range c.MachineKinds {
+		if k.Purpose == p {
+			names = append(names, k.Name)
+		}
+	}
+	return names
+}
+
 // MachineKind is a kind of agent machine: a Nomad node pool whose
 // clients each have MemoryMB of memory for the task. An Execution's job
-// reserves all of it, so that one Run works on each machine.
+// reserves all of it, so that one Run works on each machine. Purpose
+// tells which Runs go to the kind. Max is the most environment Runs of an
+// environment kind that are not ended (0 for an agent kind).
 type MachineKind struct {
 	Name     string
 	MemoryMB int
+	Purpose  MachinePurpose
+	Max      int
+}
+
+// MachinePurpose tells which Runs go to a machine kind.
+type MachinePurpose int
+
+const (
+	// PurposeAgent: task Runs only. It is the zero value: a kind with no
+	// purpose is an agent kind, as each kind was before the environment
+	// kinds.
+	PurposeAgent MachinePurpose = iota
+	// PurposeEnvironment: environment Runs only. The machines of an
+	// environment kind can read the keys of a dev stack, so a task Run,
+	// which the text of a Log or a ticket can steer, never goes there.
+	PurposeEnvironment
+)
+
+func (p MachinePurpose) String() string {
+	if p == PurposeEnvironment {
+		return "environment"
+	}
+	return "agent"
 }
 
 // DefaultWrapperCommand is the wrapper's path on an agent machine when
@@ -229,8 +295,9 @@ const (
 	EnvNomadAddress    = "DISPATCHER_NOMAD_ADDR"
 	EnvNomadToken      = "DISPATCHER_NOMAD_TOKEN"
 	EnvNomadNamespace  = "DISPATCHER_NOMAD_NAMESPACE"
-	// EnvMachineKinds is a list of name=memory in MB, such as
-	// "standard=12288,large=28672".
+	// EnvMachineKinds is a list of name=memory in MB (an agent kind) or
+	// name=memory:environment:max (an environment kind), such as
+	// "standard=12288,large=28672,dev-us-east1=30000:environment:15".
 	EnvMachineKinds       = "DISPATCHER_MACHINE_KINDS"
 	EnvDefaultMachineKind = "DISPATCHER_DEFAULT_MACHINE_KIND"
 	EnvWrapperURL         = "DISPATCHER_WRAPPER_URL"
@@ -498,9 +565,14 @@ func (c Config) nomadProblems() []string {
 	}
 	if len(c.MachineKinds) == 0 {
 		problems = append(problems, EnvMachineKinds+" (the kinds of agent machine, as name=memory in MB) is not set")
-	} else if _, ok := c.MachineKind(""); !ok {
+	} else if k, ok := c.MachineKind(""); !ok && c.DefaultMachineKind == "" {
+		problems = append(problems, EnvMachineKinds+" has no agent kind (name=memory in MB): task Runs need one")
+	} else if !ok {
 		problems = append(problems, EnvDefaultMachineKind+" names "+fmt.Sprintf("%q", c.DefaultMachineKind)+
 			", which is not in "+EnvMachineKinds)
+	} else if k.Purpose != PurposeAgent {
+		problems = append(problems, EnvDefaultMachineKind+" names "+fmt.Sprintf("%q", k.Name)+
+			", an environment kind: the default kind must be an agent kind")
 	}
 	if c.WrapperURL == "" {
 		problems = append(problems, EnvWrapperURL+" (the private listener's URL as an agent machine reaches it) is not set")
