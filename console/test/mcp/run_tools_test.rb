@@ -539,6 +539,21 @@ class McpRunToolsTest < ActiveSupport::TestCase
     assert_equal "http://console.test/acme/runs/r7", got.link
   end
 
+  test "start_run starts a fresh dev environment, and sends fresh only when it is true" do
+    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    queued = { "id" => "r8", "state" => "queued", "reason" => "", "kind" => "environment", "project" => "checkout", "prompt" => "" }
+    fresh = stub_dispatcher_start({ "project" => "checkout", "kind" => "environment", "machine_kind" => "us-east1", "fresh" => true }, queued)
+
+    got = call_tool(:start_run, user: @user, project: "checkout", kind: "environment", machine_kind: "us-east1", fresh: true)
+
+    assert_not got.error?, got.text
+    assert_requested fresh
+    WebMock.reset!
+    restores = stub_dispatcher_start({ "project" => "checkout", "kind" => "environment", "machine_kind" => "us-east1" }, queued)
+    call_tool(:start_run, user: @user, project: "checkout", kind: "environment", machine_kind: "us-east1", fresh: false)
+    assert_requested restores
+  end
+
   # A Dispatcher from before the dev environments gives no kind: its Run is
   # a task Run.
   test "start_run gives the kind of a task Run as run_kind" do

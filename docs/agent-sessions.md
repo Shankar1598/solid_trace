@@ -893,7 +893,7 @@ The new Execution restores the last save of the lost Execution before the agent 
 - The restore uses a save of the lost Executions, and of a take-over before them. A save of an Execution that ended for another reason is old work, and does not come back. An Execution that ended before its harness or its terminal started did no work, so the restore also looks before it.
 - An Execution whose wrapper ended with no end call is as a lost machine here, when a take-over comes before it: the restore looks before it, and the first message says that the wrapper ended.
 - If the restore cannot fetch the save, the setup fails and the Run fails, with the save still on the forge. A message continues the Run, and that Execution restores the save.
-- Submodules are as the clone gives them: their saved changes stay in their own repositories' WIP refs.
+- The saved changes of each submodule come back too, in the same way, from the WIP ref of the same name in the submodule's own repository. The first message names the submodules whose restore failed: their saved changes stay in that WIP ref.
 - Until the agent starts, the new Execution makes no save. If its machine also goes during the setup, the WIP ref keeps the lost Execution's save, and the next Execution restores it.
 
 The first message of the new Execution says when the machine went, what is back, the files that the save left out, that containers, background processes, caches and ignored files are gone, and that the last tool call possibly did not finish.
@@ -917,12 +917,13 @@ A dev environment is your shell on a new VM of a dev pool, with the Project's re
 **Start** one with:
 
 ```bash
-solidtrace env start --region <region> [--branch <branch>] [--project <project>]
+solidtrace env start --region <region> [--branch <branch>] [--project <project>] [--fresh]
 ```
 
 - `--region` is an environment machine kind of the operator, such as `dev-us-east1`, or its region, such as `us-east1`. A region selects the one environment kind whose name ends with `-<region>`.
 - `--branch` is the branch that the dev environment's branch starts from. With none, it is the Project's default base branch, else the repository's default branch.
 - Give `--project` when you are not in the Project's folder.
+- `--fresh` starts with a clean checkout: the dev environment does not restore your last saved work (see below). Over MCP, `start_run` takes `fresh`.
 
 The command prints the Run's id and the link to its Run page. Then it waits until the shell is ready: the Dispatcher makes a new VM, and the wrapper clones the repository with its submodules, makes the Run's branch and runs the setup command of the factory file's `[environment]` block. Then it prints the command to attach. Ctrl-C stops the wait, not the dev environment. Over MCP, `start_run` with `kind` `environment` and `machine_kind` starts one, and `get_run` gives its attach command first, with `ready` true when the shell is ready.
 
@@ -949,6 +950,14 @@ total = "12h"
 ```
 
 **What stays after the end.** The wrapper saves the work that you did not commit, also in each submodule, to the Run's WIP ref `refs/agent-wip/<run id>`, with the reason "dev environment ended". The save's parent is your HEAD, so your commits that are not pushed are in it too. The wrapper does not push the Run's branch: push your commits before the end. Then the Dispatcher deletes the VM. The database state and the running stack are lost, and the next dev environment starts from the mock data again. The WIP ref stays for 30 days after the last activity of the Run. Then the Dispatcher closes the Run and deletes its WIP ref: get your work from it before that time.
+
+**The next dev environment restores that work.** When you start a dev environment, the wrapper restores the last save of your dev environments of the same Project and branch: of the one that ended last, and whose shell was ready. A dev environment of another person, Project or branch does not count, and neither does a closed one. The checkout is then as you left it: your branch at the HEAD of the save, with your commits that were not pushed, and the changes that you did not commit in the working tree, not staged, in each submodule too. The shell shows one line before your login shell starts:
+
+```text
+SolidTrace: restored the work that was not committed from <run id> (<time of the save>)
+```
+
+When the branch has commits that came after the save, those commits win, as a push wins after a lost machine: the checkout is the branch as it is now, and the shell says "did not restore the work that was not committed from <run id>", with where the save is: `refs/factory/saved-work` in the checkout, and the WIP ref of the new Run with `-kept` at its end on the remote. Look at it with `git diff HEAD refs/factory/saved-work`, and take what you need. When the save at the end of the last dev environment failed, the restore uses its last checkpoint. With no checkpoint either, the shell says that the save at the end failed. When you changed nothing, there is no save and no line. The new dev environment saves to its own WIP ref, so its save at its end has the restored work too. With `--fresh`, nothing is restored.
 
 ## Try the factory with mock data
 

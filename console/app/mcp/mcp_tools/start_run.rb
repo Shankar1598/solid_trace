@@ -16,7 +16,9 @@ module McpTools
       form (interactive) and attach, the command that attaches to the terminal. A dev environment is always so: get_run
       gives its attach command first, and ready true when its shell is ready, after a new VM, the clone and the
       setup command. stop_run ends it: the work that is not committed is saved, and the database state is lost. The
-      tool refuses a Project that has no Factory settings, a task with no prompt or with machine_kind, a dev
+      next dev environment of the same owner, Project and branch restores that work, unless the branch has commits
+      that came after the save, or fresh is true. The
+      tool refuses a Project that has no Factory settings, a task with no prompt or with machine_kind or fresh, a dev
       environment with a prompt, a machine_kind that is not an environment machine kind, a full machine kind, a
       prompt over 64 KiB, and a branch that is not a branch name.
     TEXT
@@ -33,6 +35,8 @@ module McpTools
     argument :branch, { type: "string", description: "The base branch of the Run: a dev environment's branch starts from it. " \
                                                      "With none, the Project's default base branch, else the repository's default branch." }
     argument :interactive, { type: "boolean", description: "Start a task Run in a terminal that you attach to. Default false." }
+    argument :fresh, { type: "boolean", description: "Only for a dev environment: start with a clean checkout, and do not restore " \
+                                                     "the work that your last dev environment of the same Project and branch did not commit. Default false." }
 
     def run
       kind = arguments[:kind].presence || RunKind::TASK
@@ -42,6 +46,7 @@ module McpTools
       # field refuses a body with a field that it does not know.
       body[:kind] = kind unless kind == RunKind::TASK
       body[:interactive] = true if arguments[:interactive] == true
+      body[:fresh] = true if arguments[:fresh] == true
       run = Dispatcher.new(user: user, organization: organization).request(:post, "/api/v1/runs", body: body)
       json(with_run_kind(run), link: links.run(organization, run["id"]))
     rescue Dispatcher::Refused, Dispatcher::Unavailable => e
