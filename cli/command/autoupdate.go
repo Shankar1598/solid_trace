@@ -13,10 +13,6 @@ const autoUpdateUsage = "solidtrace auto-update on|off: turn auto-update on or o
 // autoUpdateCommand turns auto-update on or off. The time of the last try
 // stays.
 func autoUpdateCommand(args []string, env Env) int {
-	if len(args) == 1 && (args[0] == "-h" || args[0] == "--help") {
-		fmt.Fprintln(env.Stdout, autoUpdateUsage)
-		return 0
-	}
 	if len(args) != 1 || (args[0] != "on" && args[0] != "off") {
 		fmt.Fprintln(env.Stderr, autoUpdateUsage)
 		return 2

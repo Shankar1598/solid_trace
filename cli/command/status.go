@@ -66,9 +66,6 @@ func captureStatus(ctx context.Context, args []string, env Env) int {
 		switch a {
 		case "--all":
 			all = true
-		case "-h", "--help":
-			fmt.Fprintln(env.Stdout, statusUsage)
-			return 0
 		default:
 			fmt.Fprintf(env.Stderr, "solidtrace capture status: unknown argument %q\n%s\n", a, statusUsage)
 			return 2

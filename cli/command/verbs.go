@@ -320,6 +320,7 @@ solidtrace schedules delete ID
 	},
 	{
 		name:     "check",
+		command:  true,
 		synopsis: "check [COMMAND...]  Inside a Run: run the checks and record them as Evidence",
 		run:      check,
 		help: `solidtrace check [COMMAND...]

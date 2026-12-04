@@ -78,7 +78,10 @@ type verb struct {
 	// help is what `solidtrace VERB --help` prints: each form of the verb,
 	// with what it does.
 	help string
-	run  func(ctx context.Context, args []string, env Env) int
+	// command is true when the verb's arguments are a command to run, such
+	// as `check du -h`: only a first -h or --help asks for help.
+	command bool
+	run     func(ctx context.Context, args []string, env Env) int
 }
 
 // Run runs the command of args and returns its exit code. With no args it
@@ -108,7 +111,11 @@ func Run(ctx context.Context, args []string, env Env) int {
 	if !ok {
 		return unknownCommand(env, name)
 	}
-	if asksForHelp(args[1:]) {
+	helpArgs := args[1:]
+	if v.command {
+		helpArgs = helpArgs[:min(1, len(helpArgs))]
+	}
+	if asksForHelp(helpArgs) {
 		fmt.Fprint(env.Stdout, v.help)
 		return 0
 	}

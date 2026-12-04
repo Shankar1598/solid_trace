@@ -82,6 +82,16 @@ func TestHelpAfterTwoDashesIsAnArgument(t *testing.T) {
 	}
 }
 
+// The arguments of check are a command, so only a first -h asks for help.
+func TestHelpOfCheckIsOnlyAFirstHelpFlag(t *testing.T) {
+	if code, out, _ := cli(t, "check", "-h"); code != 0 || !strings.HasPrefix(out, "solidtrace check [COMMAND...]\n") {
+		t.Errorf("check -h: exit %d\n%s", code, out)
+	}
+	if code, out, stderr := cli(t, "check", "du", "-h"); code != 1 || out != "" || stderr == "" {
+		t.Errorf("check du -h: exit %d\nstdout: %s\nstderr: %s", code, out, stderr)
+	}
+}
+
 // The hook command reads its input on stdin; its help must not wait for it.
 func TestCaptureHelpDoesNotReadStdin(t *testing.T) {
 	stdin, writer := io.Pipe()
