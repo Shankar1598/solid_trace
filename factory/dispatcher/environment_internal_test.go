@@ -290,3 +290,59 @@ func TestTheEndAfterAStopKeepsTheStop(t *testing.T) {
 		t.Errorf("the dev environment is %s (%q), want stopped by Ana", got.State, got.Reason)
 	}
 }
+
+// The step call takes only a start step of a running Execution: an
+// unknown step is refused, as is a step after the end. A second step of
+// the shell keeps the time that the shell was ready first.
+func TestTheStepCallRefusesAnUnknownStepAndAnEndedExecution(t *testing.T) {
+	w := newEnvironmentWorld(t)
+	if rec := w.call(t, "/executions/e1/task", map[string]string{}); rec.Code != http.StatusOK {
+		t.Fatalf("the task call: %d %s", rec.Code, rec.Body)
+	}
+	step := func(name string) *httptest.ResponseRecorder {
+		return w.call(t, "/executions/e1/step", dispatcherapi.StartStep{Step: name, At: w.now})
+	}
+	readyAt := func() *time.Time {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, dispatcherapi.Path+"/runs/r1", nil)
+		req.Header.Set("Authorization", "Bearer "+anaToken)
+		rec := httptest.NewRecorder()
+		w.d.Handler().ServeHTTP(rec, req)
+		var run dispatcherapi.Run
+		if err := json.Unmarshal(rec.Body.Bytes(), &run); rec.Code != http.StatusOK || err != nil ||
+			len(run.Executions) != 1 {
+			t.Fatalf("get the Run: %d %s", rec.Code, rec.Body)
+		}
+		return run.Executions[0].ReadyAt
+	}
+
+	rec := step("coffee")
+	var problem dispatcherapi.Problem
+	json.Unmarshal(rec.Body.Bytes(), &problem)
+	if rec.Code != http.StatusBadRequest || problem.Error != "the step must be one of cloned, setup returned, shell ready" {
+		t.Errorf("the unknown step: %d %s, want 400", rec.Code, rec.Body)
+	}
+	if got := readyAt(); got != nil {
+		t.Errorf("before the shell's step, the Execution is ready at %s", got)
+	}
+
+	first := w.now
+	if rec := step(dispatcherapi.StepReady); rec.Code != http.StatusNoContent {
+		t.Fatalf("the shell's step: %d %s", rec.Code, rec.Body)
+	}
+	w.now = w.now.Add(time.Minute)
+	if rec := step(dispatcherapi.StepReady); rec.Code != http.StatusNoContent {
+		t.Fatalf("the second shell's step: %d %s", rec.Code, rec.Body)
+	}
+	if got := readyAt(); got == nil || !got.Equal(first) {
+		t.Errorf("after two steps of the shell, the Execution is ready at %v, want the first, %s", got, first)
+	}
+
+	end := dispatcherapi.ExecutionEnd{Reason: dispatcherapi.EndStopped}
+	if rec := w.call(t, "/executions/e1/end", end); rec.Code != http.StatusNoContent {
+		t.Fatalf("the end: %d %s", rec.Code, rec.Body)
+	}
+	if rec := step(dispatcherapi.StepSetup); rec.Code != http.StatusConflict {
+		t.Errorf("the step after the end: %d %s, want 409", rec.Code, rec.Body)
+	}
+}
