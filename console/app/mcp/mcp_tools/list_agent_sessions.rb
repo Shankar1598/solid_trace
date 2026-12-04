@@ -23,7 +23,7 @@ module McpTools
       Agent session) or the Run (id and Project), harness, repository, folder, parent_session_id, model, effort
       (of the reply of that model, as high), input, output, cache_read and cache_write tokens, cost_usd (an estimate at list prices), person_messages, turns,
       tool_calls, subagents, flags (such as cut or partial), current_step, task_list and link (its Agent session page). A column with no value
-      in any row is left out. A cell with no value is null, "" or []: the Run of an engineer's own Agent session, and cost_usd
+      in any row is left out. #{Table::CUT}; the id stays whole. A cell with no value is null, "" or []: the Run of an engineer's own Agent session, and cost_usd
       when it has no cost, are null. current_step is what the Agent session works on now.
       It comes from the latest lines of the main transcript, not a subagent's. person_message is the last person message.
       agent_text is the last text of a reply, not its thinking. tool_call is the last tool call: its name, and its

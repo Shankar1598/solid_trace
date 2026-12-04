@@ -9,6 +9,8 @@ module McpTools
     CELL_CHARS = LogLine::MESSAGE_CHARS
     # What a table answer holds, for the tools' descriptions.
     SHAPE = "its columns and at most #{MAX_ROWS} rows, a long value cut at #{CELL_CHARS} characters".freeze
+    # What of does to a long text, for the list tools' descriptions.
+    CUT = "A text longer than #{CELL_CHARS} characters is cut to its first #{CELL_CHARS} characters and \"…\"".freeze
     # What a tool keeps of a column: its name and type, the aggregate it holds
     # and, on a time bin column, the bin's size.
     COLUMN_KEYS = %w[name type agg bin_seconds].freeze

@@ -22,6 +22,7 @@ module McpTools
       the most time consuming first, over a range, at most limit rows, and links to its Performance page.
       transactions is a table: columns, each with its name, and rows, one for each Transaction name, with a cell for
       each column in that order. A column with no value in any row is left out.
+      #{Table::CUT}; the name stays whole, for get_transaction.
       total is the count of Transaction names in the range, at most #{MOST}: #{MOST} means #{MOST} or more.
       more is true when the limit left some out, and when total is #{MOST}.
       The columns are name, label, sampled, how many requests were stored; throughput_per_minute, an estimate that counts each

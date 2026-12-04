@@ -13,6 +13,7 @@ module McpTools
                 "issues is a table: columns, each with its name, and rows, one for each Issue, with a cell for each column in that order. " \
                 "The columns are its Project and number, which get_issue takes, its title, culprit, status, events_count, " \
                 "first_seen_at, last_seen_at and assignee (a name). A column with no value in any row is left out. " \
+                "#{Table::CUT}; the project stays whole. " \
                 "total_count is the count of Issues on all pages, and total_pages the count of pages. " \
                 "Narrow the list by project, status and text in the title."
     read_only!

@@ -62,6 +62,13 @@ class McpTableTest < ActiveSupport::TestCase
     assert_equal [ [ name, "#{name[0, 500]}…" ] ], table[:rows]
   end
 
+  test "each list tool says how a long text is cut, and which column stays whole" do
+    { McpTools::ListRuns => "id", McpTools::ListIssues => "project", McpTools::ListTransactions => "name",
+      McpTools::ListAgentSessions => "id" }.each do |tool, whole|
+      assert_includes tool.description, "is cut to its first 500 characters and \"…\"; the #{whole} stays whole", tool.name
+    end
+  end
+
   test "of reads a record's string and symbol keys with string or symbol keys" do
     records = [ { "id" => "a" }, { id: "b" } ]
 
