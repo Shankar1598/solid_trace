@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
+	"time"
 )
 
 // Repository is the git repository of an Agent session's working
@@ -34,9 +35,15 @@ func gitEnvironment() []string {
 	return append(env, "GIT_TERMINAL_PROMPT=0")
 }
 
+// gitWaitDelay is how long git's output can stay open after ctx ends. A
+// child of git (a credential helper, an fsmonitor) can keep it open, and
+// without the delay the wait for the output does not stop at ctx's limit.
+const gitWaitDelay = 500 * time.Millisecond
+
 func git(ctx context.Context, dir string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
 	cmd.Env = gitEnvironment()
+	cmd.WaitDelay = gitWaitDelay
 	out, err := cmd.Output()
 	return string(out), err
 }
