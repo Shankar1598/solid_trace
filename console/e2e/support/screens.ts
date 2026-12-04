@@ -19,12 +19,13 @@ export async function useTheme(page: Page, info: TestInfo) {
 }
 
 // idle: false shoots without waiting for the network to settle, for a
-// loading state whose requests a test holds open.
+// loading state whose requests a test holds open. The wait stops after 5 s,
+// so one request that never ends does not use up the test's time.
 export async function shoot(page: Page, name: string, opts: { fullPage?: boolean; idle?: boolean } = {}) {
   const info = test.info()
   const dir = join(root, set)
   mkdirSync(dir, { recursive: true })
-  if (opts.idle ?? true) await page.waitForLoadState('networkidle').catch(() => {})
+  if (opts.idle ?? true) await page.waitForLoadState('networkidle', { timeout: 5_000 }).catch(() => {})
   await page.waitForTimeout(250)
   const path = join(dir, `${name}--${info.project.name.replace(/^screens-/, '')}.png`)
   await page.screenshot({ path, fullPage: opts.fullPage ?? false, animations: 'disabled' })
