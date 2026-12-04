@@ -208,9 +208,9 @@ func Open(config Config, options Options) (*Dispatcher, error) {
 	mux.HandleFunc("GET "+dispatcherapi.Path+"/runs/{id}", d.person(d.getRun))
 	mux.HandleFunc("POST "+dispatcherapi.Path+"/runs/{id}/stop", d.person(d.stopRun))
 	mux.HandleFunc("POST "+dispatcherapi.Path+"/runs/{id}/messages", d.person(d.sendMessage))
-	mux.HandleFunc("POST "+dispatcherapi.Path+"/runs/{id}/take-over", d.person(d.takeOverRun))
-	mux.HandleFunc("POST "+dispatcherapi.Path+"/runs/{id}/hand-back", d.person(d.handBackRun))
-	mux.HandleFunc("POST "+dispatcherapi.Path+"/runs/{id}/interrupt", d.person(d.interruptRun))
+	mux.HandleFunc("POST "+dispatcherapi.Path+"/runs/{id}/take-over", d.person(d.refusedByKind(actionTakeOver, d.takeOverRun)))
+	mux.HandleFunc("POST "+dispatcherapi.Path+"/runs/{id}/hand-back", d.person(d.refusedByKind(actionHandBack, d.handBackRun)))
+	mux.HandleFunc("POST "+dispatcherapi.Path+"/runs/{id}/interrupt", d.person(d.refusedByKind(actionInterrupt, d.interruptRun)))
 	mux.HandleFunc("POST "+dispatcherapi.Path+"/runs/{id}/switch-account", d.person(d.switchAccount))
 	mux.HandleFunc("GET "+dispatcherapi.Path+"/projects", d.person(d.listSettings))
 	mux.HandleFunc("GET "+dispatcherapi.Path+"/projects/{project}/settings", d.person(d.getSettings))
@@ -240,15 +240,15 @@ func Open(config Config, options Options) (*Dispatcher, error) {
 	if d.runner != nil {
 		d.identity = &identityCheck{jwksURL: d.runner.JWKSURL(), http: options.HTTP, now: options.Now}
 		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/task", d.wrapper(d.task))
-		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/report", d.wrapper(d.report))
-		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/pr", d.wrapper(d.pr))
+		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/report", d.wrapper(refusedByExecutionKind(actionReport, d.report)))
+		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/pr", d.wrapper(refusedByExecutionKind(actionPR, d.pr)))
 		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/token", d.wrapper(d.token))
 		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/end", d.wrapper(d.end))
 		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/preempting", d.wrapper(d.preempting))
-		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/idle", d.wrapper(d.takeOverIdle))
+		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/idle", d.wrapper(refusedByExecutionKind(actionIdleHandBack, d.takeOverIdle)))
 		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/commands", d.wrapper(d.commands))
 		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/message", d.wrapper(d.messageEvent))
-		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/compare-end", d.wrapper(d.compareEnd))
+		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/compare-end", d.wrapper(refusedByExecutionKind(actionCompareEnd, d.compareEnd)))
 		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/memory", d.wrapper(d.downloadMemory))
 		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/memory/save", d.wrapper(d.saveMemory))
 	}
@@ -417,8 +417,13 @@ func (d *Dispatcher) startRun(w http.ResponseWriter, r *http.Request, p person) 
 		return
 	}
 	start.Project = strings.TrimSpace(start.Project)
-	if start.Project == "" || strings.TrimSpace(start.Prompt) == "" {
-		writeProblem(w, http.StatusBadRequest, "a Run needs a project and a prompt")
+	if start.Project == "" {
+		writeProblem(w, http.StatusBadRequest, "a Run needs a project")
+		return
+	}
+	environment, problem := d.config.checkStartKind(start)
+	if problem != "" {
+		writeProblem(w, http.StatusBadRequest, problem)
 		return
 	}
 	if problem := longPrompt(start.Prompt); problem != "" {
@@ -458,7 +463,20 @@ func (d *Dispatcher) startRun(w http.ResponseWriter, r *http.Request, p person) 
 		run.takeOverBy = actor{kind: actorPerson, id: p.id, name: p.name}
 		run.Reason = reasonQueuedToStartInATerminal(p.name)
 	}
-	if err := d.store.insertRun(run); err != nil {
+	var err error
+	if environment.Name != "" {
+		run.asEnvironment(environment, p)
+		err = d.store.insertEnvironmentRun(run, environment.Max)
+	} else {
+		run.Kind = dispatcherapi.RunTask
+		err = d.store.insertRun(run)
+	}
+	var full *poolFull
+	if errors.As(err, &full) {
+		writeProblem(w, http.StatusConflict, full.Error())
+		return
+	}
+	if err != nil {
 		d.serverError(w, "start a Run", err)
 		return
 	}

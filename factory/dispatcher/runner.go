@@ -41,8 +41,9 @@ var ErrUnknownWorkload = errors.New("the JWT is of no workload of the Runner")
 type RunnerExecution struct {
 	Run       string
 	Execution string
-	// MachineKind is the kind of machine that the factory file names; ""
-	// is the operator's default kind.
+	// MachineKind is the kind of machine: of a task Run, the kind that
+	// the factory file names ("" is the operator's default kind); of an
+	// environment Run, the kind that the person selected.
 	MachineKind string
 }
 
@@ -130,13 +131,20 @@ func (d *Dispatcher) dispatch(ctx context.Context, runID string) {
 		}
 		return
 	}
-	file, err := d.dispatchFactoryFile(ctx, runID, id)
+	run, err := d.store.runCheckout(runID)
+	if err != nil {
+		d.log.Error("could not read a Run to dispatch", "run", runID, "error", err)
+		d.endByDispatcher(id, "the Dispatcher could not read the Run: "+err.Error(), nil)
+		return
+	}
+	file, err := d.dispatchFactoryFile(ctx, run, id)
 	if err != nil {
 		d.log.Warn("the factory file fails a Run", "run", runID, "execution", id, "error", err)
 		d.endByDispatcher(id, err.Error(), nil)
 		return
 	}
-	workload, err := d.runner.Dispatch(ctx, RunnerExecution{Run: runID, Execution: id, MachineKind: file.MachineKind})
+	workload, err := d.runner.Dispatch(ctx, RunnerExecution{Run: runID, Execution: id,
+		MachineKind: run.dispatchKind(file)})
 	if err == nil && workload == "" {
 		err = fmt.Errorf("the Runner gave no workload")
 	}
@@ -153,11 +161,7 @@ func (d *Dispatcher) dispatch(ctx context.Context, runID string) {
 // dispatchFactoryFile reads the Run's factory file from the default
 // branch, keeps it for the Execution, and adds its extra hosts to the
 // Squid allowlist before the Execution starts.
-func (d *Dispatcher) dispatchFactoryFile(ctx context.Context, runID, executionID string) (factoryFile, error) {
-	run, err := d.store.runCheckout(runID)
-	if err != nil {
-		return factoryFile{}, fmt.Errorf("the Dispatcher could not read the Run: %w", err)
-	}
+func (d *Dispatcher) dispatchFactoryFile(ctx context.Context, run checkoutOfRun, executionID string) (factoryFile, error) {
 	connection := ""
 	settings, err := d.store.settings(run.organizationID, run.projectID)
 	switch {

@@ -1,0 +1,204 @@
+package dispatcher
+
+import (
+	"database/sql"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+
+	"github.com/solidtrace/cli/dispatcherapi"
+)
+
+// The rules of an environment Run (a dev environment), in one place. A
+// person starts it on an environment machine kind, with no prompt. Its
+// Execution is always a take-over by that person: a shell, with no agent.
+// So it takes no message, hand-back, interrupt or second take-over, and
+// its wrapper sends no report, PR or Stop hook call. It ends as stopped
+// (a stop, the wrapper's idle or total limit, a lost machine), and it is
+// never queued again.
+
+// runAction is an action on a Run that the Run's kind can refuse.
+type runAction int
+
+const (
+	// A person's message, a trigger-word comment, or a comment on the
+	// Run's PR.
+	actionMessage runAction = iota
+	actionHandBack
+	actionInterrupt
+	actionTakeOver
+	// The wrapper's calls of an agent's work.
+	actionReport
+	actionPR
+	actionCompareEnd
+	actionIdleHandBack
+)
+
+// environmentRefusals are the actions that an environment Run refuses,
+// with the reason.
+var environmentRefusals = map[runAction]string{
+	actionMessage:   "the Run is a dev environment: it has no agent to take a message; type in its shell",
+	actionHandBack:  "the Run is a dev environment: it has no agent to hand it back to; stop it to end it",
+	actionInterrupt: "the Run is a dev environment: it has no agent to interrupt; stop it to end it",
+	actionTakeOver: "the Run is a dev environment: the person who started it has it from its start; " +
+		"attach to its shell, or start a new dev environment",
+	actionReport:       "the Run is a dev environment: it takes no report",
+	actionPR:           "the Run is a dev environment: it opens no PR",
+	actionCompareEnd:   "the Run is a dev environment: it has no Stop hook and takes no message",
+	actionIdleHandBack: "the Run is a dev environment: its wrapper ends it at its idle limit, with no hand-back",
+}
+
+// kindRefusal is why a Run of kind refuses the action ("" is no refusal).
+func kindRefusal(kind dispatcherapi.RunKind, a runAction) string {
+	if kind != dispatcherapi.RunEnvironment {
+		return ""
+	}
+	return environmentRefusals[a]
+}
+
+// refusedByKind lets a person's action on a Run through to next only when
+// the Run's kind takes it. A Run's kind never changes, so a read before
+// next's transaction is enough. A Run that is not found goes to next,
+// which says so.
+func (d *Dispatcher) refusedByKind(a runAction, next personHandler) personHandler {
+	return func(w http.ResponseWriter, r *http.Request, p person) {
+		kind, err := d.store.runKind(p.organization.id, r.PathValue("id"))
+		if err != nil && !errors.Is(err, errNotFound) {
+			d.serverError(w, "read the Run", err)
+			return
+		}
+		if why := kindRefusal(kind, a); why != "" {
+			writeProblem(w, http.StatusConflict, why)
+			return
+		}
+		next(w, r, p)
+	}
+}
+
+// refusedByExecutionKind lets a wrapper's call through to next only when
+// the kind of the Execution's Run takes it.
+func refusedByExecutionKind(a runAction, next executionHandler) executionHandler {
+	return func(w http.ResponseWriter, r *http.Request, e storedExecution) {
+		if why := kindRefusal(e.kind, a); why != "" {
+			writeProblem(w, http.StatusConflict, why)
+			return
+		}
+		next(w, r, e)
+	}
+}
+
+// runKind is the kind of a Run of the Organization.
+func (s *store) runKind(organizationID, runID string) (dispatcherapi.RunKind, error) {
+	var kind dispatcherapi.RunKind
+	err := s.db.QueryRow(`SELECT kind FROM runs WHERE id = ? AND organization_id = ?`, runID, organizationID).Scan(&kind)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", errNotFound
+	}
+	return kind, err
+}
+
+// dispatchKind is the machine kind of the Run's next Execution: the kind
+// that the person selected for an environment Run, else the kind that the
+// factory file names.
+func (c checkoutOfRun) dispatchKind(file factoryFile) string {
+	if c.kind == dispatcherapi.RunEnvironment {
+		return c.machineKind
+	}
+	return file.MachineKind
+}
+
+// environmentEnd is the state and the reason of an environment Run whose
+// Execution ended with reason: stopped, however it ended. It never waits
+// on a person and is never queued again. A lost machine ends it too: its
+// stack is lost with the machine.
+func environmentEnd(reason string) (state, why string) {
+	return dispatcherapi.StateStopped, reason
+}
+
+// checkStartKind checks the kind and the machine kind of a start, and
+// gives the environment machine kind of a dev environment (zero for a
+// task Run), or the problem.
+func (c Config) checkStartKind(start dispatcherapi.StartRun) (MachineKind, string) {
+	switch start.Kind {
+	case "", dispatcherapi.RunTask:
+		if start.MachineKind != "" {
+			return MachineKind{}, "a task Run takes no machine_kind: its factory file names its machine kind"
+		}
+		if strings.TrimSpace(start.Prompt) == "" {
+			return MachineKind{}, "a Run needs a project and a prompt"
+		}
+		return MachineKind{}, ""
+	case dispatcherapi.RunEnvironment:
+	default:
+		return MachineKind{}, fmt.Sprintf("the kind must be %s or %s, not %q", dispatcherapi.RunTask,
+			dispatcherapi.RunEnvironment, start.Kind)
+	}
+	if start.Prompt != "" {
+		return MachineKind{}, "a dev environment takes no prompt"
+	}
+	environments := c.machineKindNames(PurposeEnvironment)
+	if len(environments) == 0 {
+		return MachineKind{}, "the operator has no environment machine kind: this Dispatcher starts no dev environment"
+	}
+	k, ok := c.MachineKind(start.MachineKind)
+	if start.MachineKind == "" || !ok || k.Purpose != PurposeEnvironment {
+		return MachineKind{}, fmt.Sprintf("a dev environment needs machine_kind, an environment machine kind of the "+
+			"operator (%s), not %q", strings.Join(environments, ", "), start.MachineKind)
+	}
+	return k, ""
+}
+
+// poolFull is the error of a start on an environment machine kind that
+// has its maximum of environments that are not ended.
+type poolFull struct {
+	kind   string
+	n, max int
+}
+
+func (e *poolFull) Error() string {
+	return fmt.Sprintf("%s is full (%d of %d): stop one of your environments, or select another region", e.kind, e.n,
+		e.max)
+}
+
+// endedStates are the states of a Run that ended.
+var endedStates = []string{dispatcherapi.StateStopped, dispatcherapi.StateDone, dispatcherapi.StateFailed}
+
+// insertEnvironmentRun adds the queued environment Run r on its machine
+// kind, which has the maximum max. The count of the kind's environments
+// that are not ended and the insert are one transaction, so two starts
+// at the same time cannot both take its last place. At the maximum, it
+// gives a *poolFull.
+func (s *store) insertEnvironmentRun(r storedRun, max int) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var n int
+	if err := tx.QueryRow(`SELECT count(*) FROM runs WHERE kind = ? AND machine_kind = ? AND state NOT IN `+
+		inList(len(endedStates)), append([]any{dispatcherapi.RunEnvironment, r.MachineKind}, anys(endedStates)...)...).
+		Scan(&n); err != nil {
+		return err
+	}
+	if n >= max {
+		return &poolFull{kind: r.MachineKind, n: n, max: max}
+	}
+	if _, err := insertRun(tx, r); err != nil {
+		return err
+	}
+	return s.commit(tx)
+}
+
+// asEnvironment makes the queued Run of the person p a dev environment
+// on the machine kind k: a take-over by p from its first Execution.
+func (run *storedRun) asEnvironment(k MachineKind, p person) {
+	run.Kind = dispatcherapi.RunEnvironment
+	run.MachineKind = k.Name
+	run.Title = "Dev environment on " + k.Name
+	if run.baseBranch != "" {
+		run.Title += " from " + run.baseBranch
+	}
+	run.takeOverBy = actor{kind: actorPerson, id: p.id, name: p.name}
+	run.Reason = reasonQueuedToStartInATerminal(p.name)
+}

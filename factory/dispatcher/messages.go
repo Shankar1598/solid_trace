@@ -67,9 +67,14 @@ var continuedStates = []string{dispatcherapi.StateDone, dispatcherapi.StateFaile
 type notMessageable struct {
 	state  string
 	closed bool
+	// byKind is the refusal of the Run's kind ("" is none).
+	byKind string
 }
 
 func (e *notMessageable) Error() string {
+	if e.byKind != "" {
+		return e.byKind
+	}
 	if e.closed {
 		return "the Run is closed (its PR is merged or declined, or it had no activity for 30 days): " +
 			"a message cannot continue it; start a new Run"
@@ -142,13 +147,17 @@ func acceptMessageIn(tx *sql.Tx, organizationID, runID string, by actor, text st
 	accepted := dispatcherapi.MessageAccepted{ID: newSessionID(), RunID: runID, AcceptedAt: at.UTC()}
 	var state, prOutcome string
 	var closed bool
-	err := tx.QueryRow(`SELECT state, closed_at IS NOT NULL, pr_outcome FROM runs WHERE id = ? AND organization_id = ?`,
-		runID, organizationID).Scan(&state, &closed, &prOutcome)
+	var kind dispatcherapi.RunKind
+	err := tx.QueryRow(`SELECT state, closed_at IS NOT NULL, pr_outcome, kind FROM runs WHERE id = ? AND organization_id = ?`,
+		runID, organizationID).Scan(&state, &closed, &prOutcome, &kind)
 	if errors.Is(err, sql.ErrNoRows) {
 		return accepted, errNotFound
 	}
 	if err != nil {
 		return accepted, err
+	}
+	if why := kindRefusal(kind, actionMessage); why != "" {
+		return accepted, &notMessageable{state: state, byKind: why}
 	}
 	// A Run whose PR has an outcome is closed when no Execution runs:
 	// only its running Execution still takes a message.

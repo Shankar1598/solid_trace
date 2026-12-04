@@ -126,10 +126,29 @@ const CommandsNote = "You work in a SolidTrace factory Run. Use these commands:\
 // ActorTracker is the kind of a Run's starter that is a tracker user.
 const ActorTracker = "tracker"
 
+// RunKind is the kind of a Run (Run.Kind).
+type RunKind string
+
+const (
+	// RunTask is a Run that an agent works on: a prompt, a report and a
+	// PR. Each Run from before the dev environments is a task Run.
+	RunTask RunKind = "task"
+	// RunEnvironment is a dev environment: a person's shell on a new VM
+	// of an environment machine kind, with no prompt, no agent and no PR.
+	// Only a person starts one.
+	RunEnvironment RunKind = "environment"
+)
+
 // Run is one unit of work, from its trigger to its PR outcome.
 type Run struct {
 	ID    string `json:"id"`
 	State string `json:"state"`
+	// Kind is RunTask or RunEnvironment ("" from a Dispatcher from
+	// before the dev environments: RunTask).
+	Kind RunKind `json:"kind,omitempty"`
+	// MachineKind is the machine kind that the person selected for a dev
+	// environment ("" for a task Run: its factory file names its kind).
+	MachineKind string `json:"machine_kind,omitempty"`
 	// Project is the Project whose Factory settings the Run uses.
 	Project string `json:"project"`
 	Prompt  string `json:"prompt"`
@@ -864,6 +883,14 @@ type StartRun struct {
 	// Execution is in the interactive form, and the agent works on the
 	// prompt in a terminal that the person attaches to.
 	Interactive bool `json:"interactive,omitempty"`
+	// Kind is RunEnvironment for a dev environment ("" is RunTask). A dev
+	// environment has no prompt, is always interactive, and Branch is the
+	// branch that its Run's branch starts from.
+	Kind RunKind `json:"kind,omitempty"`
+	// MachineKind is the environment machine kind of a dev environment,
+	// such as dev-us-east1. A task Run gives none: its factory file
+	// names its kind.
+	MachineKind string `json:"machine_kind,omitempty"`
 }
 
 // HandBack is the body of a hand-back of a taken-over Run. Text is an

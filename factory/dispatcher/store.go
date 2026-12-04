@@ -1,6 +1,7 @@
 package dispatcher
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -471,6 +472,14 @@ var migrations = []string{
 	// work: notSavedFailed or notSavedNoEndCall ('' is an Execution that
 	// saved it, or had none).
 	`ALTER TABLE executions ADD COLUMN not_saved TEXT NOT NULL DEFAULT '';`,
+
+	// The dev environments: kind is task or environment
+	// (dispatcherapi.RunKind), and machine_kind is the environment machine
+	// kind that the person selected ('' for a task Run). The index serves
+	// the count of the environments of a kind at each start.
+	`ALTER TABLE runs ADD COLUMN kind TEXT NOT NULL DEFAULT 'task';
+	ALTER TABLE runs ADD COLUMN machine_kind TEXT NOT NULL DEFAULT '';
+	CREATE INDEX runs_environments ON runs (machine_kind, state) WHERE kind = 'environment';`,
 }
 
 // store is the Dispatcher's SQLite database.
@@ -602,13 +611,14 @@ func insertRun(tx *sql.Tx, r storedRun) (bool, error) {
 	result, err := tx.Exec(`INSERT INTO runs (id, organization_id, organization_slug, project, project_id, prompt, state,
 		started_by_kind, started_by_id, started_by_name, created_at, repository, folder, base_branch, trigger_kind,
 		schedule_id, fired_at, scheduled_by_id, scheduled_by_name, title, link, attributes, dedupe_key,
-		ticket_connection_id, ticket_id, ticket_edit, reason, take_over_by_id, take_over_by_name)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ticket_connection_id, ticket_id, ticket_edit, reason, take_over_by_id, take_over_by_name, kind, machine_kind)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (schedule_id, fired_at) WHERE schedule_id != '' DO NOTHING`,
 		r.ID, r.organizationID, r.Organization, r.Project, r.projectID, r.Prompt, r.State, r.StartedBy.Kind,
 		r.StartedBy.ID, r.StartedBy.Name, r.CreatedAt.UnixMicro(), r.repository, r.folder, r.baseBranch, r.trigger,
 		r.scheduleID, firedAt, scheduledBy.ID, scheduledBy.Name, r.Title, r.Link, string(attributes), r.dedupeKey,
-		r.ticketConnectionID, r.ticketID, r.ticketEdit, r.Reason, r.takeOverBy.id, r.takeOverBy.name)
+		r.ticketConnectionID, r.ticketID, r.ticketEdit, r.Reason, r.takeOverBy.id, r.takeOverBy.name,
+		cmp.Or(r.Kind, dispatcherapi.RunTask), r.MachineKind)
 	if err != nil {
 		return false, err
 	}
@@ -632,7 +642,7 @@ func insertRun(tx *sql.Tx, r storedRun) (bool, error) {
 
 const runColumns = `id, organization_slug, project, prompt, state, started_by_kind, started_by_id, started_by_name,
 	created_at, reason, question, summary, scheduled_by_id, scheduled_by_name, title, link, attributes, pr_url, flags,
-	pr_outcome, closed_at`
+	pr_outcome, closed_at, kind, machine_kind`
 
 func scanRun(row interface{ Scan(...any) error }) (dispatcherapi.Run, error) {
 	var r dispatcherapi.Run
@@ -642,7 +652,7 @@ func scanRun(row interface{ Scan(...any) error }) (dispatcherapi.Run, error) {
 	var closed sql.NullInt64
 	err := row.Scan(&r.ID, &r.Organization, &r.Project, &r.Prompt, &r.State, &r.StartedBy.Kind, &r.StartedBy.ID,
 		&r.StartedBy.Name, &created, &r.Reason, &r.Question, &r.Summary, &scheduledBy.ID, &scheduledBy.Name,
-		&r.Title, &r.Link, &attributes, &r.PRURL, &flags, &r.PROutcome, &closed)
+		&r.Title, &r.Link, &attributes, &r.PRURL, &flags, &r.PROutcome, &closed, &r.Kind, &r.MachineKind)
 	if err != nil {
 		return r, err
 	}

@@ -28,6 +28,8 @@ type storedExecution struct {
 	// follows is the Execution that a take-over Execution follows in the
 	// same workload ("" is none: a take-over that queued its Run).
 	follows string
+	// kind is the kind of the Execution's Run.
+	kind dispatcherapi.RunKind
 }
 
 func (e storedExecution) interactive() bool { return e.form == dispatcherapi.FormInteractive }
@@ -136,15 +138,18 @@ func (s *store) factoryFile(id string) (factoryFile, error) {
 	return decodeFactoryFile(data)
 }
 
-// checkoutOfRun is what the read of a Run's factory file needs.
+// checkoutOfRun is what the dispatch of a Run's Execution needs: the
+// read of its factory file, and its machine kind.
 type checkoutOfRun struct {
 	organizationID, projectID, repository, folder string
+	kind                                          dispatcherapi.RunKind
+	machineKind                                   string
 }
 
 func (s *store) runCheckout(runID string) (checkoutOfRun, error) {
 	var c checkoutOfRun
-	err := s.db.QueryRow(`SELECT organization_id, project_id, repository, folder FROM runs WHERE id = ?`, runID).
-		Scan(&c.organizationID, &c.projectID, &c.repository, &c.folder)
+	err := s.db.QueryRow(`SELECT organization_id, project_id, repository, folder, kind, machine_kind FROM runs
+		WHERE id = ?`, runID).Scan(&c.organizationID, &c.projectID, &c.repository, &c.folder, &c.kind, &c.machineKind)
 	return c, err
 }
 
@@ -152,8 +157,9 @@ func (s *store) runCheckout(runID string) (checkoutOfRun, error) {
 func (s *store) execution(id string) (storedExecution, error) {
 	var e storedExecution
 	err := s.db.QueryRow(`SELECT e.id, e.run_id, r.organization_id, r.project_id, e.workload, e.state, e.account, e.form,
-		e.after_execution FROM executions e JOIN runs r ON r.id = e.run_id WHERE e.id = ?`, id).
-		Scan(&e.id, &e.runID, &e.organizationID, &e.projectID, &e.workload, &e.state, &e.account, &e.form, &e.follows)
+		e.after_execution, r.kind FROM executions e JOIN runs r ON r.id = e.run_id WHERE e.id = ?`, id).
+		Scan(&e.id, &e.runID, &e.organizationID, &e.projectID, &e.workload, &e.state, &e.account, &e.form, &e.follows,
+			&e.kind)
 	if errors.Is(err, sql.ErrNoRows) {
 		return e, errNotFound
 	}
@@ -368,11 +374,12 @@ func (s *store) endExecution(id string, end dispatcherapi.ExecutionEnd, at time.
 	var runID, state, checks, startedBy, attributes, account, form string
 	var prID int
 	var report dispatcherapi.Report
+	var kind dispatcherapi.RunKind
 	err = tx.QueryRow(`SELECT run_id, e.state, report_outcome, report_summary, report_question, report_checks,
-		report_cause, r.pr_id, r.started_by_kind, r.attributes, e.account, e.form FROM executions e JOIN runs r ON r.id = e.run_id
-		WHERE e.id = ?`, id).
+		report_cause, r.pr_id, r.started_by_kind, r.attributes, e.account, e.form, r.kind FROM executions e
+		JOIN runs r ON r.id = e.run_id WHERE e.id = ?`, id).
 		Scan(&runID, &state, &report.Outcome, &report.Summary, &report.Question, &checks, &report.CauseReport, &prID,
-			&startedBy, &attributes, &account, &form)
+			&startedBy, &attributes, &account, &form, &kind)
 	if err != nil {
 		return err
 	}
@@ -397,7 +404,15 @@ func (s *store) endExecution(id string, end dispatcherapi.ExecutionEnd, at time.
 	// does not start again by itself: the Run waits on the person (V8).
 	lost := lostReason(end.Reason)
 	inARow := 0
+	endReason := end.Reason
+	if end.Error != "" {
+		endReason += ": " + end.Error
+	}
 	switch {
+	case kind == dispatcherapi.RunEnvironment:
+		from = dispatcherapi.StateTakenOver
+		runState, reason = environmentEnd(endReason)
+		question, summary = "", ""
 	case form == dispatcherapi.FormInteractive:
 		from = dispatcherapi.StateTakenOver
 		runState, reason, question, summary = takeOverOutcome(last, end)
@@ -453,10 +468,6 @@ func (s *store) endExecution(id string, end dispatcherapi.ExecutionEnd, at time.
 	var exit sql.NullInt64
 	if end.ExitCode != nil {
 		exit = sql.NullInt64{Int64: int64(*end.ExitCode), Valid: true}
-	}
-	endReason := end.Reason
-	if end.Error != "" {
-		endReason += ": " + end.Error
 	}
 	notSaved := ""
 	if end.SaveFailed {
@@ -661,12 +672,24 @@ func (s *store) endWithNoCall(id, reason string, exitCode *int, lost string, at 
 		return false, err
 	}
 	var form, account string
-	if err := tx.QueryRow(`SELECT form, account FROM executions WHERE id = ?`, id).Scan(&form, &account); err != nil {
+	var kind dispatcherapi.RunKind
+	if err := tx.QueryRow(`SELECT e.form, e.account, r.kind FROM executions e JOIN runs r ON r.id = e.run_id
+		WHERE e.id = ?`, id).Scan(&form, &account, &kind); err != nil {
 		return false, err
 	}
 	var restarted bool
 	inARow := 0
-	if form == dispatcherapi.FormInteractive {
+	switch {
+	case kind == dispatcherapi.RunEnvironment:
+		// The Run is taken over, or queued when its Execution did not
+		// start.
+		runState, runReason := environmentEnd(reason)
+		if _, err := tx.Exec(`UPDATE runs SET state = ?, reason = ?, take_over_by_id = '', take_over_by_name = ''
+			WHERE id = ? AND (state = ? OR (state = ? AND NOT ?))`, runState, runReason, runID,
+			dispatcherapi.StateTakenOver, dispatcherapi.StateQueued, started); err != nil {
+			return false, err
+		}
+	case form == dispatcherapi.FormInteractive:
 		// A take-over that ends with no end call (the machine went, or
 		// the wrapper failed) does not start again by itself: the Run
 		// waits on a person, with the reason (V8). So does a Run that a
@@ -698,7 +721,7 @@ func (s *store) endWithNoCall(id, reason string, exitCode *int, lost string, at 
 			runState, runReason, runID, dispatcherapi.StateTakenOver, dispatcherapi.StateQueued, started); err != nil {
 			return false, err
 		}
-	} else {
+	default:
 		runState, runReason, nextAccount := dispatcherapi.StateFailed, reason, ""
 		if lost != "" {
 			if runState, runReason, inARow, err = restart(tx, runID, id, lost); err != nil {
