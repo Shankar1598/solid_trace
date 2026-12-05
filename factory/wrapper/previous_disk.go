@@ -1,18 +1,20 @@
 package wrapper
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"strings"
 )
 
-// The kept disk of an earlier dev VM. The delete of a dev VM keeps its
-// disk for some days, and the Dispatcher gives the next dev VM of the same
-// person and branch the newest such disk, read only (Task.PreviousDisk).
-// The wrapper mounts it at ~/previous, as root, read only: the run user
-// reads the files of that VM there, such as the files that git ignores and
-// the home. The first shell says whose files they are.
+// The kept disk of an earlier VM of a dev environment. The delete of the
+// VM of a dev environment keeps its disk for some days, and the Dispatcher
+// gives the next VM of the same person and branch the newest such disk,
+// read only (Task.PreviousDisk). The wrapper mounts it at ~/previous, as
+// root, read only: the run user reads the files of that VM there, such as
+// the files that git ignores and the home. The first shell says whose
+// files they are.
 
 // mountPreviousDisk mounts the dev environment's kept disk at
 // ~/previous, and adds the line about it to the first shell's note, and
@@ -33,7 +35,7 @@ func (e *execution) mountPreviousDisk() {
 	if p.NotMounted != "" {
 		line = fmt.Sprintf("the files of %s's VM stayed on its disk %s until %s: they are not mounted, because %s.",
 			p.Run, p.Disk, until, p.NotMounted)
-	} else if err := mountReadOnly(e.cfg.mount, e.cfg.previousDisk, e.cfg.previousDir()); err != nil {
+	} else if err := mountReadOnly(e.cfg.mount, e.runUser, e.cfg.previousDisk, e.cfg.previousDir()); err != nil {
 		fmt.Fprintln(e.log, "wrapper: mount the kept disk:", err)
 		line = fmt.Sprintf("the files of %s's VM are on its disk %s until %s, but their mount at ~/previous "+
 			"failed: %v.", p.Run, p.Disk, until, err)
@@ -41,11 +43,26 @@ func (e *execution) mountPreviousDisk() {
 	e.addShellNote(line)
 }
 
+// The mount options of the kept disk: read only, with no set-user-ID
+// programs, no device files and no programs that run from it. A disk that
+// the VM has read only cannot replay its journal: ext4 mounts it with
+// noload, and xfs with norecovery. The kept disk is a clone of the same
+// image as the VM's boot disk, with the same file system UUID: xfs
+// refuses a second mount of a UUID without nouuid. ext4 does not examine
+// the UUID at a mount by device.
+const (
+	ext4Options = "ro,noload,nosuid,nodev,noexec"
+	xfsOptions  = "ro,norecovery,nouuid,nosuid,nodev,noexec"
+	bindOptions = "ro,nosuid,nodev,noexec"
+)
+
 // mountReadOnly mounts source at target, read only, with the mount
-// program: a block device with no journal replay (the disk is read only),
-// a folder as a bind of it and of the mounts in it. A target that is a
-// mount point already (an earlier Execution on this VM mounted it) stays.
-func mountReadOnly(program, source, target string) error {
+// program: a block device as ext4, else as xfs, and a folder as a bind of
+// it and of the mounts in it. A target that is a mount point already (an
+// earlier Execution on this VM mounted it) stays. Root makes the target
+// as the run user r's folder, and follows no link: a link or a file that
+// is not a folder at the target stops the mount.
+func mountReadOnly(program string, r runUser, source, target string) error {
 	if mountPoint(target) {
 		return nil
 	}
@@ -53,17 +70,23 @@ func mountReadOnly(program, source, target string) error {
 	if err != nil {
 		return fmt.Errorf("the VM has no disk at %s: %w", source, err)
 	}
-	if err := os.MkdirAll(target, 0o755); err != nil {
+	if err := r.mkdirAll(target); err != nil {
 		return err
 	}
-	args := []string{"-o", "ro,noload", source, target}
+	attempts := [][]string{{"-o", ext4Options, source, target}, {"-t", "xfs", "-o", xfsOptions, source, target}}
 	if info.IsDir() {
-		args = []string{"--rbind", "-o", "ro", source, target}
+		attempts = [][]string{{"--rbind", "-o", bindOptions, source, target}}
 	}
-	if out, err := exec.Command(program, args...).CombinedOutput(); err != nil {
-		return fmt.Errorf("%s %s: %v: %s", program, strings.Join(args, " "), err, lastLines(string(out), 3))
+	var failures []string
+	for _, args := range attempts {
+		out, err := exec.Command(program, args...).CombinedOutput()
+		if err == nil {
+			return nil
+		}
+		failures = append(failures, fmt.Sprintf("%s %s: %v: %s", program, strings.Join(args, " "), err,
+			strings.Join(strings.Fields(lastLines(string(out), 3)), " ")))
 	}
-	return nil
+	return errors.New(strings.Join(failures, "; "))
 }
 
 // mountPoint tells if path is a mount point of this mount namespace.

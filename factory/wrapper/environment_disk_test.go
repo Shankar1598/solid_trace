@@ -77,7 +77,7 @@ func TestTheNextDevEnvironmentMountsTheDiskOfTheLastOne(t *testing.T) {
 	typeLine(t, env, terminal, "cat ~/previous/home/agent/notes.txt && echo read-$((1+1))", "kept\nread-2")
 	run := getRun(t, ana, m[1])
 	mounts, _ := os.ReadFile(env.Runner.Mounts())
-	wantMount := "--rbind -o ro " + env.Runner.PreviousDisk() + " " +
+	wantMount := "--rbind -o ro,nosuid,nodev,noexec " + env.Runner.PreviousDisk() + " " +
 		filepath.Join(env.Runner.Home(run.Executions[0].ID), "previous")
 	if strings.TrimSpace(string(mounts)) != wantMount {
 		t.Errorf("the mounts are %q, want %q", mounts, wantMount)
