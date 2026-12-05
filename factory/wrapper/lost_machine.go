@@ -32,15 +32,23 @@ import (
 // at its end, the wrapper saved the work that the person did not commit
 // (saveTakeOver).
 //
-// A dev environment restores in the same way the save that the
-// Dispatcher selects: of an earlier dev environment of the same person,
-// Project and base branch (Restore.Run), or of its own Run. Its clone is
-// of the base branch: a commit on it that the save does not have came
-// after the save, and wins as a person's push does. Its first shell shows
-// one line about the restore (shellNote), in place of a first message.
+// A dev environment restores the save that the Dispatcher selects. The
+// save is of its own Run, or of an earlier dev environment of the same
+// person, Project and base branch (Restore.Run). The clone is of the base
+// branch, or of the Run's branch when a person pushed it. When that branch
+// has commits that the save does not have, the branch does not win, as it
+// does for a task Run. The restore merges the save onto the branch with a
+// 3-way merge (mergeOnto). With no conflict, the work comes back on top of
+// the branch's commits. With a conflict, the save goes to the Run's -kept
+// ref.
+// When the save of another Run cannot be fetched or kept, the dev
+// environment starts with a clean checkout: that Run's WIP ref keeps the
+// save. The first shell shows one line about the restore (shellNote). A
+// dev environment has no first message.
 //
 // The save of each submodule comes back too, from the same ref name in
-// the submodule's own repository (restoreSubmodules).
+// the submodule's own repository (restoreSubmodules). Only a submodule
+// save of the same save as the checkout's comes back.
 //
 // The restore uses only a save that one of the Restore's Executions made:
 // a save of an older Execution is not the Run's last work. Each git
