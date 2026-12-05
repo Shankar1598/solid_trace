@@ -67,6 +67,42 @@ func fileIs(t *testing.T, path, want string) {
 	}
 }
 
+// After a lost machine and after a take-over, the save of the submodule
+// comes back with the save of the checkout, and the first message says so.
+func TestTheSaveOfASubmoduleComesBackAfterALostMachineAndATakeOver(t *testing.T) {
+	ctx := context.Background()
+	for _, c := range []struct {
+		name    string
+		save    func(e *execution) error
+		restore func() *dispatcherapi.Restore
+	}{
+		{"a lost machine", func(e *execution) error {
+			_, err := e.saver.save(ctx, dispatcherapi.EndPreempted)
+			return err
+		}, lostMachineOfEx1},
+		{"a take-over", func(e *execution) error {
+			_, _, err := e.saver.takeOverEnded(ctx)
+			return err
+		}, takeOverOfEx1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			first, _, _ := submoduleExecution(t)
+			writeFiles(t, filepath.Join(first.checkout, "vendor", "lib"), map[string]string{"lib.txt": "two\n"})
+			writeFiles(t, first.checkout, map[string]string{"app.txt": "app\n"})
+			if err := c.save(first); err != nil {
+				t.Fatal(err)
+			}
+
+			e := setUpWithSubmodules(t, first, nextExecution(first, c.restore()))
+
+			fileIs(t, filepath.Join(e.checkout, "vendor", "lib", "lib.txt"), "two\n")
+			fileIs(t, filepath.Join(e.checkout, "app.txt"), "app\n")
+			expectNote(t, e, []string{"The saved changes of the submodules vendor/lib are back too, in the same way."},
+				[]string{"vendor/lib are not back"})
+		})
+	}
+}
+
 // A save pushes a submodule only when it changed. So the submodule's ref
 // can keep an older save, of work that the person discarded after it: the
 // restore does not put that save back, after a lost machine or in the next
@@ -106,6 +142,76 @@ func TestTheRestoreDoesNotPutBackAnOlderSaveOfASubmodule(t *testing.T) {
 			fileIs(t, filepath.Join(e.checkout, "vendor", "lib", "lib.txt"), "one\n")
 			if note := c.note(e); note == "" || strings.Contains(note, "submodules") {
 				t.Errorf("the restore told %q, want the restore with no submodule", note)
+			}
+		})
+	}
+}
+
+// The saves of a submodule in a submodule come back too.
+func TestTheSavesOfNestedSubmodulesComeBack(t *testing.T) {
+	first, _, _ := nestedSubmoduleExecution(t, 1)
+	outer := filepath.Join(first.checkout, "vendor", "lib")
+	inner := filepath.Join(outer, "vendor", "lib")
+	writeFiles(t, outer, map[string]string{"lib.txt": "outer\n"})
+	writeFiles(t, inner, map[string]string{"lib.txt": "inner\n"})
+	if _, err := first.saver.save(context.Background(), dispatcherapi.EndPreempted); err != nil {
+		t.Fatal(err)
+	}
+
+	e := setUpWithSubmodules(t, first, nextExecution(first, lostMachineOfEx1()))
+
+	fileIs(t, filepath.Join(e.checkout, "vendor", "lib", "lib.txt"), "outer\n")
+	fileIs(t, filepath.Join(e.checkout, "vendor", "lib", "vendor", "lib", "lib.txt"), "inner\n")
+	expectNote(t, e, []string{"The saved changes of the submodules vendor/lib, vendor/lib/vendor/lib are back too"}, nil)
+}
+
+// When the save of a submodule cannot come back, the restore names the
+// submodule: in the first message, and in the shell's line of a dev
+// environment. The save of the checkout comes back all the same.
+func TestTheRestoreNamesASubmoduleWhoseSaveDidNotComeBack(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		task    func(first *execution) dispatcherapi.Task
+		restore *dispatcherapi.Restore
+		note    func(e *execution) string
+		want    string
+	}{
+		{"a task Run", func(first *execution) dispatcherapi.Task { return nextExecution(first, nil) }, lostMachineOfEx1(),
+			func(e *execution) string { return e.lostNote },
+			"The saved changes of the submodules vendor/lib are not back: they are in refs/agent-wip/" + saveRunID +
+				" of each one's own repository."},
+		{"a dev environment", func(first *execution) dispatcherapi.Task { return nextEnvironment(first, nil) },
+			&dispatcherapi.Restore{Reason: dispatcherapi.EnvironmentEnded, LostAt: time.Now(), Executions: []string{"ex1"},
+				Run: saveRunID},
+			func(e *execution) string { return e.shellNote },
+			"SolidTrace: restored the work that was not committed from " + saveRunID + " ("},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			first, _, lib := submoduleExecution(t)
+			writeFiles(t, filepath.Join(first.checkout, "vendor", "lib"), map[string]string{"lib.txt": "two\n"})
+			writeFiles(t, first.checkout, map[string]string{"app.txt": "app\n"})
+			if _, err := first.saver.save(context.Background(), dispatcherapi.EndPreempted); err != nil {
+				t.Fatal(err)
+			}
+			e := setUpWithSubmodules(t, first, c.task(first))
+			// The submodule's repository is gone after the clone.
+			if err := os.Rename(lib, lib+".gone"); err != nil {
+				t.Fatal(err)
+			}
+
+			e.task.Restore = c.restore
+			if err := e.restoreWork(context.Background(), e.environ, false); err != nil {
+				t.Fatal(err)
+			}
+
+			fileIs(t, filepath.Join(e.checkout, "app.txt"), "app\n")
+			fileIs(t, filepath.Join(e.checkout, "vendor", "lib", "lib.txt"), "one\n")
+			note := c.note(e)
+			if !strings.Contains(note, c.want) {
+				t.Errorf("the restore told %q, want %q", note, c.want)
+			}
+			if e.environment() && !strings.HasSuffix(note, "; not the work of the submodules vendor/lib") {
+				t.Errorf("the shell's line %q does not name the submodule that is not back", note)
 			}
 		})
 	}
