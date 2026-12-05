@@ -361,7 +361,7 @@ A **Run** that can no longer continue, because its PR is merged or declined, or 
 _Avoid_: finished run, ended run
 
 **Execution**:
-One time that a **Run** works on a machine, until it ends, waits for a person or an account limit, or is stopped. An answer, PR feedback or a take-over continues the Run in a new Execution.
+One time that a **Run** works on a machine, until it ends, waits for a person or an account limit, or is stopped. An answer, PR feedback or a take-over continues the Run in a new Execution. While the Run's agent owes a report (it has not reported, or a message came after its last report), the Execution waits for the agent's subagents that run in the background. A command that a subagent leaves running is a background task: the Execution does not wait for it.
 _Avoid_: attempt, retry, allocation
 
 **Dispatcher**:
@@ -385,7 +385,7 @@ A pattern of a credential that the server removes from each **Agent session** be
 _Avoid_: scrub rule, secret filter
 
 **Factory settings**:
-A **Project**'s settings for the **Factory**: its repository and folder, the branch its Runs start from when none is given, and which tracker tickets go to it.
+A **Project**'s settings for the **Factory**: its repository and folder, the branch its Runs start from when none is given, which tracker tickets go to it, and the Agent task list. When the Agent task list is on, the agents of its Runs are told to keep a list of their **Agent tasks**. It is off by default. A **Run** keeps the values of its start.
 _Avoid_: factory config, factory.yaml
 
 **Factory file**:

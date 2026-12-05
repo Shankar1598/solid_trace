@@ -279,6 +279,7 @@ func (d *Dispatcher) genericWebhook(w http.ResponseWriter, r *http.Request, id s
 		repository:     settings.Repository,
 		folder:         settings.Folder,
 		baseBranch:     cmp.Or(start.Branch, settings.BaseBranch),
+		taskList:       settings.TaskList,
 		trigger:        triggerWebhook,
 		dedupeKey:      start.DedupeKey,
 	}

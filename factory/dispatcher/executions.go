@@ -244,6 +244,7 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 		Repository:        repository,
 		CloneURL:          cloneURL,
 		BaseBranch:        run.baseBranch,
+		TaskList:          run.taskList,
 		Branch:            dispatcherapi.RunBranch(e.runID),
 		GitURL:            gitURL,
 		Project:           run.project,

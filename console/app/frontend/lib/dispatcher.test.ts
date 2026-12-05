@@ -37,7 +37,7 @@ describe('dispatcherStatusLine', () => {
 })
 
 describe('factorySectionShown', () => {
-  const stored = { settings: { repository: 'bitbucket.org/example/shop', folder: '', base_branch: '' }, routes: [], schedules: [] }
+  const stored = { settings: { repository: 'bitbucket.org/example/shop', folder: '', base_branch: '', task_list: false }, routes: [], schedules: [] }
 
   it('shows nothing until the page loads the settings the first time', () => {
     expect(factorySectionShown(undefined, undefined)).toBeUndefined()
@@ -48,7 +48,7 @@ describe('factorySectionShown', () => {
   })
 
   it('shows the settings that the page loaded last', () => {
-    const saved = { settings: { repository: 'bitbucket.org/example/new', folder: 'apps/shop', base_branch: 'develop' }, routes: [], schedules: [] }
+    const saved = { settings: { repository: 'bitbucket.org/example/new', folder: 'apps/shop', base_branch: 'develop', task_list: true }, routes: [], schedules: [] }
     expect(factorySectionShown(saved, stored)).toBe(saved)
     expect(factorySectionShown({ error: 'The Dispatcher does not answer' }, stored)).toEqual({ error: 'The Dispatcher does not answer' })
   })

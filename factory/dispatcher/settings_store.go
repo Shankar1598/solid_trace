@@ -16,14 +16,14 @@ type storedSettings struct {
 }
 
 const settingsColumns = `s.project_id, s.project_slug, s.repository, s.folder, s.base_branch, COALESCE(c.name, ''),
-	s.orphaned_at IS NOT NULL, s.updated_at, s.updated_by_id, s.updated_by_name`
+	s.task_list, s.orphaned_at IS NOT NULL, s.updated_at, s.updated_by_id, s.updated_by_name`
 
 const settingsFrom = ` FROM factory_settings s LEFT JOIN connections c ON c.id = s.connection_id `
 
 func scanSettings(row interface{ Scan(...any) error }) (storedSettings, error) {
 	var s storedSettings
 	var updated int64
-	err := row.Scan(&s.projectID, &s.Project, &s.Repository, &s.Folder, &s.BaseBranch, &s.Connection, &s.Orphaned,
+	err := row.Scan(&s.projectID, &s.Project, &s.Repository, &s.Folder, &s.BaseBranch, &s.Connection, &s.TaskList, &s.Orphaned,
 		&updated, &s.UpdatedBy.ID, &s.UpdatedBy.Name)
 	s.UpdatedAt = time.UnixMicro(updated).UTC()
 	return s, err
@@ -71,10 +71,10 @@ func (s *store) allSettings(organizationID string) ([]storedSettings, error) {
 	return all, err
 }
 
-// saveSettings replaces the Factory settings of a Project, and its routes
-// unless routes is nil. A save is of a Project that SolidTrace has, so it
-// is no longer orphaned. A route that another Project has is a
-// *routeTaken.
+// saveSettings replaces the Factory settings of a Project, its routes
+// unless routes is nil, and its task list unless save.TaskList is nil. A
+// save is of a Project that SolidTrace has, so it is no longer orphaned. A
+// route that another Project has is a *routeTaken.
 func (s *store) saveSettings(organizationID, projectID, slug string, save dispatcherapi.SaveFactorySettings,
 	connectionID string, routes []storedRoute, by person, at time.Time) error {
 	connection := sql.NullString{String: connectionID, Valid: connectionID != ""}
@@ -84,15 +84,16 @@ func (s *store) saveSettings(organizationID, projectID, slug string, save dispat
 	}
 	defer tx.Rollback()
 	_, err = tx.Exec(`INSERT INTO factory_settings (project_id, organization_id, project_slug, repository, folder,
-		base_branch, connection_id, orphaned_at, updated_at, updated_by_id, updated_by_name)
-		VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)
+		base_branch, connection_id, task_list, orphaned_at, updated_at, updated_by_id, updated_by_name)
+		VALUES (?, ?, ?, ?, ?, ?, ?, COALESCE(?, 0), NULL, ?, ?, ?)
 		ON CONFLICT (project_id) DO UPDATE SET organization_id = excluded.organization_id,
 			project_slug = excluded.project_slug, repository = excluded.repository, folder = excluded.folder,
-			base_branch = excluded.base_branch, connection_id = excluded.connection_id, orphaned_at = NULL,
+			base_branch = excluded.base_branch, connection_id = excluded.connection_id,
+			task_list = COALESCE(?, factory_settings.task_list), orphaned_at = NULL,
 			updated_at = excluded.updated_at, updated_by_id = excluded.updated_by_id,
 			updated_by_name = excluded.updated_by_name`,
-		projectID, organizationID, slug, save.Repository, save.Folder, save.BaseBranch, connection,
-		at.UnixMicro(), by.id, by.email)
+		projectID, organizationID, slug, save.Repository, save.Folder, save.BaseBranch, connection, save.TaskList,
+		at.UnixMicro(), by.id, by.email, save.TaskList)
 	if err == nil && routes != nil {
 		err = saveRoutes(tx, projectID, routes)
 	}

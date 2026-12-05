@@ -20,18 +20,26 @@ import (
 // EventStore's title and current step give the task after the note, and
 // find the note by these two texts (runTask in event_store/agentprocessing).
 // runTask cuts the message at the first end, so the note has it one time.
+// The two forms of the note have the same start and end.
 func TestCommandsNoteHasTheStartAndTheEndThatEventStoreReads(t *testing.T) {
-	if !strings.HasPrefix(dispatcherapi.CommandsNote, "You work in a SolidTrace factory Run.") || !strings.HasSuffix(dispatcherapi.CommandsNote, "\nThe task:\n\n") {
-		t.Fatalf("the note: %q", dispatcherapi.CommandsNote)
-	}
-	if _, task, _ := strings.Cut(dispatcherapi.CommandsNote+"Fix the cart", "\nThe task:\n\n"); task != "Fix the cart" {
-		t.Errorf("runTask would give %q, want the task", task)
+	for _, taskList := range []bool{false, true} {
+		note := dispatcherapi.CommandsNote(taskList)
+		if !strings.HasPrefix(note, "You work in a SolidTrace factory Run.") || !strings.HasSuffix(note, "\nThe task:\n\n") {
+			t.Fatalf("the note with the task list %v: %q", taskList, note)
+		}
+		if _, task, _ := strings.Cut(note+"Fix the cart", "\nThe task:\n\n"); task != "Fix the cart" {
+			t.Errorf("with the task list %v, runTask would give %q, want the task", taskList, task)
+		}
 	}
 }
 
-func TestCommandsNoteTellsTheAgentToKeepItsAgentTasks(t *testing.T) {
-	if !strings.Contains(dispatcherapi.CommandsNote, "\n\n"+agenttask.Instruction+"\nThe task:") {
-		t.Fatalf("the note: %q", dispatcherapi.CommandsNote)
+func TestCommandsNoteTellsTheAgentToKeepItsAgentTasksOnlyWithTheTaskList(t *testing.T) {
+	if note := dispatcherapi.CommandsNote(true); !strings.Contains(note, "\n\n"+agenttask.Instruction+"\nThe task:") {
+		t.Errorf("the note with the task list: %q", note)
+	}
+	if note := dispatcherapi.CommandsNote(false); strings.Contains(note, "Keep a task list") ||
+		!strings.Contains(note, "--question TEXT.\n\nThe task:") {
+		t.Errorf("the note with no task list: %q", note)
 	}
 }
 
