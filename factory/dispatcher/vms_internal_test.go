@@ -259,6 +259,16 @@ func newVMWorldOf(t *testing.T, kinds []MachineKind, create, remove string, prep
 	return w
 }
 
+// within waits up to 5 s for done, and fails with what after that.
+func within(t *testing.T, what string, done func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); !done(); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("no %s after 5 s", what)
+		}
+	}
+}
+
 // log is what the commands wrote, once it has n lines, or fails after
 // 5 s.
 func (w *vmWorld) log(t *testing.T, n int) []string {
@@ -281,9 +291,9 @@ func TestTheDispatcherMakesTheVMOfADevEnvironmentAndDeletesItAtTheEnd(t *testing
 	if got := w.log(t, 1); got[0] != "create env-r1 dev-us-east1" {
 		t.Fatalf("the commands are %q, want the create of env-r1", got)
 	}
-	if v := vmOf(t, w.s); !v.created || v.createError != "" {
-		t.Errorf("the Run's VM is %+v, want created", v)
-	}
+	// A command writes its line before it exits, and the Dispatcher
+	// records the exit after that.
+	within(t, "the record of the create", func() bool { v := vmOf(t, w.s); return v.created && v.createError == "" })
 	// Ana stops the Run before its wrapper started: the Execution ends at
 	// once, and the VM goes. The Run's workload stops first: a job that
 	// waits for the VM's node would wait for ever.
@@ -293,9 +303,9 @@ func TestTheDispatcherMakesTheVMOfADevEnvironmentAndDeletesItAtTheEnd(t *testing
 	if got := w.log(t, 3); got[1] != "stop w" || got[2] != "delete env-r1 dev-us-east1" {
 		t.Fatalf("the commands are %q, want the stop of the workload w, then the delete of env-r1", got)
 	}
-	if n := count(t, w.s, `SELECT count(*) FROM vms WHERE name = 'env-r1' AND deleted_at IS NOT NULL`); n != 1 {
-		t.Error("the VM keeps no time of its delete")
-	}
+	within(t, "the time of the VM's delete", func() bool {
+		return count(t, w.s, `SELECT count(*) FROM vms WHERE name = 'env-r1' AND deleted_at IS NOT NULL`) == 1
+	})
 	time.Sleep(200 * time.Millisecond)
 	if got := w.log(t, 3); len(got) != 3 {
 		t.Errorf("the commands are %q: a VM that is deleted gets no more command", got)

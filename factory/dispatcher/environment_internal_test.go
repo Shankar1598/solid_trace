@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -67,14 +68,30 @@ func (r jwtRunner) JWKSURL() string                    { return r.jwks }
 type environmentWorld struct {
 	d    *Dispatcher
 	jwks *testJWKS
-	now  time.Time
+	// clock is the Dispatcher's time. The Dispatcher's loops read it in
+	// their goroutines, so the test reads and moves it with now and
+	// advance.
+	mu    sync.Mutex
+	clock time.Time
+}
+
+func (w *environmentWorld) now() time.Time {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.clock
+}
+
+func (w *environmentWorld) advance(d time.Duration) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.clock = w.clock.Add(d)
 }
 
 const anaToken = "stk_ana"
 
 func newEnvironmentWorld(t *testing.T) *environmentWorld {
 	t.Helper()
-	w := &environmentWorld{now: time.Date(2026, 11, 14, 9, 0, 0, 0, time.UTC)}
+	w := &environmentWorld{clock: time.Date(2026, 11, 14, 9, 0, 0, 0, time.UTC)}
 	solidTrace := recorder.New(adminCallerToken)
 	t.Cleanup(solidTrace.Close)
 	solidTrace.Token(adminCallerToken, recorder.Answer{Sub: "1", Scope: "run_events:write",
@@ -91,14 +108,14 @@ func newEnvironmentWorld(t *testing.T) *environmentWorld {
 	}
 	if err := s.saveSettings("7", "42", "shop", dispatcherapi.SaveFactorySettings{
 		Repository: "bitbucket.org/example/shop", BaseBranch: "main"}, "", nil, person{id: "1", email: "dana@example.com"},
-		w.now); err != nil {
+		w.now()); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.setPersonForgeToken("7", ana.id, "ATATT-ana", dispatcherapi.Committer{Name: "Ana", Email: ana.name},
-		w.now); err != nil {
+		w.now()); err != nil {
 		t.Fatal(err)
 	}
-	environmentRun(t, s, w.now, false)
+	environmentRun(t, s, w.now(), false)
 	if err := s.setWorkload("e1", "w"); err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +123,7 @@ func newEnvironmentWorld(t *testing.T) *environmentWorld {
 	jwks, srv := newTestJWKS(t)
 	w.jwks = jwks
 	d, err := Open(Config{SolidTraceURL: solidTrace.URL(), SolidTraceToken: adminCallerToken, Database: path,
-		EncryptionKey: testEncryptionKey}, Options{Now: func() time.Time { return w.now },
+		EncryptionKey: testEncryptionKey}, Options{Now: w.now,
 		Runner: jwtRunner{jwks: srv.URL}})
 	if err != nil {
 		t.Fatal(err)
@@ -124,7 +141,7 @@ func (w *environmentWorld) call(t *testing.T, path string, body any) *httptest.R
 	req := httptest.NewRequest(http.MethodPost, dispatcherapi.Path+path, strings.NewReader(string(data)))
 	token := anaToken
 	if strings.HasPrefix(path, "/executions/") {
-		token = w.jwks.sign(t, "k1", w.now)
+		token = w.jwks.sign(t, "k1", w.now())
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	rec := httptest.NewRecorder()
@@ -295,7 +312,7 @@ func TestTheStepCallRefusesAnUnknownStepAndAnEndedExecution(t *testing.T) {
 		t.Fatalf("the task call: %d %s", rec.Code, rec.Body)
 	}
 	step := func(name string) *httptest.ResponseRecorder {
-		return w.call(t, "/executions/e1/step", dispatcherapi.StartStep{Step: name, At: w.now})
+		return w.call(t, "/executions/e1/step", dispatcherapi.StartStep{Step: name, At: w.now()})
 	}
 	readyAt := func() *time.Time {
 		t.Helper()
@@ -321,11 +338,11 @@ func TestTheStepCallRefusesAnUnknownStepAndAnEndedExecution(t *testing.T) {
 		t.Errorf("before the shell's step, the Execution is ready at %s", got)
 	}
 
-	first := w.now
+	first := w.now()
 	if rec := step(dispatcherapi.StepReady); rec.Code != http.StatusNoContent {
 		t.Fatalf("the shell's step: %d %s", rec.Code, rec.Body)
 	}
-	w.now = w.now.Add(time.Minute)
+	w.advance(time.Minute)
 	if rec := step(dispatcherapi.StepReady); rec.Code != http.StatusNoContent {
 		t.Fatalf("the second shell's step: %d %s", rec.Code, rec.Body)
 	}
