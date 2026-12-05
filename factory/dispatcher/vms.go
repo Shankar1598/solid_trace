@@ -183,11 +183,20 @@ func (d *Dispatcher) stopWorkloads(ctx context.Context, runID string) {
 		return
 	}
 	for _, w := range workloads {
-		if err := d.runner.Stop(ctx, w); err != nil {
+		if err := d.stopWorkload(ctx, w); err != nil {
 			d.log.Warn("could not stop the workload of a dev environment before its VM's delete", "run", runID,
 				"workload", w, "error", err)
 		}
 	}
+}
+
+// stopWorkload stops the workload w on the Runner, for at most
+// runnerStopWait: a Runner that does not answer does not hold the VM
+// loop or the dispatch loop.
+func (d *Dispatcher) stopWorkload(ctx context.Context, w string) error {
+	ctx, cancel := context.WithTimeout(ctx, runnerStopWait)
+	defer cancel()
+	return d.runner.Stop(ctx, w)
 }
 
 // runShell runs line with sh -c. Its error has the command's output.

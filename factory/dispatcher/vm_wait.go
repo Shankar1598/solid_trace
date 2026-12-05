@@ -89,12 +89,10 @@ func (d *Dispatcher) endEnvironmentsWithNoVM(ctx context.Context) {
 			d.revokeTokens(id)
 		}
 		for _, w := range e.workloads {
-			stop, cancel := context.WithTimeout(ctx, runnerStopWait)
-			if err := d.runner.Stop(stop, w); err != nil {
+			if err := d.stopWorkload(ctx, w); err != nil {
 				d.log.Warn("could not stop the workload of a dev environment that no VM joined", "run", e.run,
 					"workload", w, "error", err)
 			}
-			cancel()
 		}
 		d.store.wakeVMs()
 	}

@@ -273,7 +273,7 @@ func (d *Dispatcher) replaceLostVMs(ctx context.Context) {
 		d.log.Info("a new VM replaces the VM of a dev environment that did not come back", "run", run,
 			"old_vm", r.old, "new_vm", r.vm)
 		for _, w := range r.workloads {
-			if err := d.runner.Stop(ctx, w); err != nil {
+			if err := d.stopWorkload(ctx, w); err != nil {
 				d.log.Warn("could not stop the workload that waited for a VM that did not come back", "run", run,
 					"workload", w, "error", err)
 			}

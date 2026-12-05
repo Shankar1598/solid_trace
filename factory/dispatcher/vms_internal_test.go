@@ -413,3 +413,30 @@ func TestACommandThatTheDispatchersCloseKillsKeepsNoError(t *testing.T) {
 		t.Errorf("the killed create wrote the warning Logs %v", warnings)
 	}
 }
+
+// deadlineRunner is a jwtRunner that keeps the deadline of each Stop.
+type deadlineRunner struct {
+	jwtRunner
+	deadline time.Time
+	ok       bool
+}
+
+func (r *deadlineRunner) Stop(ctx context.Context, _ string) error {
+	r.deadline, r.ok = ctx.Deadline()
+	return nil
+}
+
+// A Stop of a dev environment's workload has the limit of each Runner
+// Stop: a Runner that does not answer does not hold the VM loop or the
+// dispatch loop.
+func TestTheStopOfADevEnvironmentsWorkloadHasALimit(t *testing.T) {
+	r := &deadlineRunner{}
+	d := &Dispatcher{runner: r}
+	before := time.Now()
+	if err := d.stopWorkload(context.Background(), "w"); err != nil {
+		t.Fatal(err)
+	}
+	if !r.ok || r.deadline.Before(before) || r.deadline.After(time.Now().Add(runnerStopWait)) {
+		t.Errorf("the Stop's deadline is %v (%v), want at most %s from now", r.deadline, r.ok, runnerStopWait)
+	}
+}
