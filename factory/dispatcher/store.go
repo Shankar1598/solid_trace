@@ -560,15 +560,15 @@ var migrations = []string{
 		PRIMARY KEY (execution_id, commit_id)
 	);`,
 
-	// The kept disks of the dev VMs (disks.go). The delete of a dev VM
-	// keeps its boot disk, which has the VM's name. kept_at is when the
-	// delete of the VM was done. deleted_at is when the operator's disk
-	// delete command exited 0 (NULL is not yet), and delete_error is its
-	// last failure ('' is none). A VM that the delete of this step's
-	// Dispatcher did not delete lost its disk with it: it has no row.
-	// previous_disk is the kept disk that a dev VM mounts read only (NULL:
-	// not chosen yet, '' is none), and previous_failures counts the
-	// creates of the VM with that disk that failed.
+	// The kept disks of the VMs of the dev environments (disks.go). The
+	// delete of such a VM keeps its boot disk, which has the VM's name.
+	// kept_at is when the delete of the VM was done. deleted_at is when the
+	// operator's disk delete command exited 0 (NULL is not yet), and
+	// delete_error is its last failure ('' is none). A VM that was deleted
+	// before this schema step lost its disk with it: it has no row.
+	// previous_disk is the kept disk that a VM mounts read only (NULL: not
+	// chosen yet, '' is none), and previous_failures counts the creates of
+	// the VM with that disk that failed.
 	`CREATE TABLE disks (
 		name TEXT PRIMARY KEY,
 		run_id TEXT NOT NULL,
