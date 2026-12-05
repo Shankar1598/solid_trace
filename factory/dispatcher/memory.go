@@ -450,7 +450,7 @@ func (d *Dispatcher) writeMemory(w http.ResponseWriter, r *http.Request, p perso
 		return
 	}
 	write.writer = dispatcherapi.MemoryWriter{Kind: dispatcherapi.MemoryWriterPerson,
-		Person: &dispatcherapi.Person{ID: p.id, Name: p.name}}
+		Person: &dispatcherapi.Person{ID: p.id, Name: p.email}}
 	results, _, err := d.store.saveMemory(p.organization.id, project.id, []memoryWrite{write},
 		d.now().UTC().Truncate(time.Microsecond))
 	if err == nil {

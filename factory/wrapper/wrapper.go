@@ -242,7 +242,11 @@ func execute(ctx context.Context, cfg *config, boundary killBoundary, runUser ru
 	defer stopWatching()
 	go e.watch(watching, notice, signals)
 	go e.pollCommands(watching)
-	go e.watchLimits(watching, cfg.clock())
+	if e.environment() {
+		go e.watchEnvironment(watching, cfg.clock())
+	} else {
+		go e.watchLimits(watching, cfg.clock())
+	}
 	go e.sendEvents(watching)
 
 	ran := make(chan dispatcherapi.ExecutionEnd, 1)
@@ -428,6 +432,10 @@ type execution struct {
 	// lostNote is the first message's text after a lost machine or a
 	// take-over (restoreWork): what is back and what is not ("": none).
 	lostNote string
+	// shellNote are the lines that the first shell of a dev environment
+	// shows before its login shell starts, such as what the restore did
+	// ("": none). addShellNote adds one.
+	shellNote string
 	// restoring is true from the start of the setup of a restarted
 	// Execution (the task has a Restore) or of a take-over, until its
 	// harness or its terminal starts: no save and no push to the WIP ref
@@ -435,8 +443,9 @@ type execution struct {
 	// Execution. Before the harness, the checkout has no work of the
 	// agent's or of a person: a save of a clone, or of a restore that did
 	// not end, would put a wrong save on the forge. It stays false for a
-	// take-over that keeps the checkout of the Execution before: that
-	// checkout has work.
+	// take-over that keeps the checkout of the Execution before, and for a
+	// dev environment that keeps its checkout on a VM that came back
+	// (keepCheckout): that checkout has work.
 	restoring atomic.Bool
 	// prMu holds one pr call at a time, and the push before the end until
 	// a pr call's push ended.
@@ -460,6 +469,9 @@ type execution struct {
 	// coreEnv is the environment of the hc commands (the interactive
 	// form): the run user's names and home, and no secret.
 	coreEnv []string
+	// shell is the hc terminal (a string) of a dev environment's shell
+	// (shellAddress).
+	shell atomic.Value
 
 	preemption
 }
@@ -500,7 +512,10 @@ func (e *execution) run(ctx context.Context, environ []string) dispatcherapi.Exe
 			addError(err.Error())
 		}
 	}
-	addError(e.push(environ, saveParent))
+	// A dev environment pushes no branch: its work is in the WIP save.
+	if !e.environment() {
+		addError(e.push(environ, saveParent))
+	}
 	e.removeSecrets()
 	// The output stream is read to its end now: the last
 	// background_tasks_changed event counts, also when the harness wrote
@@ -512,6 +527,7 @@ func (e *execution) run(ctx context.Context, environ []string) dispatcherapi.Exe
 	end.ContainerStep = e.containerStep
 	e.mu.Unlock()
 	end.Memory = e.memory.problems()
+	end.Saved = e.saver.saved()
 	return end
 }
 
@@ -620,6 +636,9 @@ func (e *execution) containers() string {
 
 // work sets up and runs the harness, and gives the end call's body.
 func (e *execution) work(ctx context.Context, environ []string) dispatcherapi.ExecutionEnd {
+	if e.environment() {
+		return e.workEnvironment(ctx, environ)
+	}
 	// With no account token the harness would use another login of the
 	// machine, or none: the Execution ends before its setup.
 	if e.task.AccountToken == "" {

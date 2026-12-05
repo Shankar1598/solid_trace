@@ -102,12 +102,26 @@ func start(ctx context.Context, args []string, env Env) int {
 }
 
 // waitUntilStarted reads the queued Run every takeOverPoll until it is not
-// queued, and gives it. It prints each new reason of the queued Run. A
-// read with no answer does not end the wait, up to noAnswerReads of them
-// one after the other.
+// queued, and gives it. It prints each new reason of the queued Run.
 func waitUntilStarted(ctx context.Context, env Env, client *dispatcherapi.Client,
 	run dispatcherapi.Run) (dispatcherapi.Run, error) {
-	for reason := run.Reason; run.State == dispatcherapi.StateQueued; {
+	reason := run.Reason
+	return pollRun(ctx, env, client, run, func(run dispatcherapi.Run) bool {
+		if run.State == dispatcherapi.StateQueued && run.Reason != reason {
+			reason = run.Reason
+			fmt.Fprintf(env.Stdout, "The Run is queued (%s).\n", reason)
+		}
+		return run.State != dispatcherapi.StateQueued
+	})
+}
+
+// pollRun reads the Run every takeOverPoll until done is true for it, and
+// gives it. done gets the Run first, then each Run that a read gives. A
+// read with no answer does not end the wait, up to noAnswerReads of them
+// one after the other.
+func pollRun(ctx context.Context, env Env, client *dispatcherapi.Client, run dispatcherapi.Run,
+	done func(dispatcherapi.Run) bool) (dispatcherapi.Run, error) {
+	for !done(run) {
 		if err := env.Sleep(ctx, takeOverPoll); err != nil {
 			return run, err
 		}
@@ -118,10 +132,6 @@ func waitUntilStarted(ctx context.Context, env Env, client *dispatcherapi.Client
 			return run, err
 		}
 		run = read
-		if run.State == dispatcherapi.StateQueued && run.Reason != reason {
-			reason = run.Reason
-			fmt.Fprintf(env.Stdout, "The Run is queued (%s).\n", reason)
-		}
 	}
 	return run, nil
 }
@@ -542,6 +552,9 @@ func runHelp(r dispatcherapi.Run) []string {
 	if r.ClosedAt != nil {
 		return nil
 	}
+	if r.Kind == dispatcherapi.RunEnvironment {
+		return environmentHelp(r)
+	}
 	switch r.State {
 	case dispatcherapi.StateWaitingOnPerson:
 		return []string{"Run `solidtrace message " + r.ID + " <answer>` to answer the Run and continue it"}
@@ -557,6 +570,18 @@ func runHelp(r dispatcherapi.Run) []string {
 		return []string{"Run `solidtrace message " + r.ID + " <message>` to continue the Run"}
 	}
 	return nil
+}
+
+// environmentHelp is the next steps for a dev environment: it takes no
+// message, hand-back or take-over, and it is never continued after it
+// ended.
+func environmentHelp(r dispatcherapi.Run) []string {
+	switch r.State {
+	case dispatcherapi.StateDone, dispatcherapi.StateFailed, dispatcherapi.StateStopped:
+		return []string{"Run `solidtrace env start --region <region>` to start a new dev environment"}
+	}
+	return []string{"Run `solidtrace env list` to get the command that attaches to its shell",
+		"Run `solidtrace stop " + r.ID + "` to end the dev environment"}
 }
 
 // waitHelp is the next step that waits on the Run id.

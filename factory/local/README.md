@@ -100,6 +100,18 @@ How it differs from the reference configuration (Seam 3):
 - The agent's MCP URL (`localhost:4001`) is the host's, so the agent machine cannot reach it.
 - Links to a PR are `http://forge/...`, which the host cannot open.
 
+## Dev environments on the local stack
+
+With `FACTORY_STACK_DISPATCHER=1`, the stack has the environment kind `dev-local` (`dev-local=1024:environment:2`) and its Nomad node pool. The Dispatcher's VM commands are [environment-vm](environment-vm). The create starts an agent machine as the VM, from the same two images as the agent machine. Its containers are `<project>-env-<run id>` and `<project>-env-<run id>-firewall`. Its Nomad node name is `env-<run id>`, in the node pool `dev-local`. A create that stopped half-way makes the VM again at the next try. The VM's disk is two Docker volumes, `<project>-env-<run id>-workspace` at `/workspace` and `<project>-env-<run id>-home` at the run user's home. The delete removes the two containers and keeps the volumes: they are the kept disk. A create with a kept disk mounts its two volumes read only at `/mnt/previous-disk`, and the wrapper binds that folder read only at `~/previous`. The disk delete (`environment-vm delete-disk`) removes the two volumes after `FACTORY_STACK_ENVIRONMENT_DISK_KEEP` (`DISPATCHER_ENVIRONMENT_DISK_KEEP`, 168h when not set; set it before `stack up`, such as `2m` to see the delete). `stack down` removes each VM and each volume that is left.
+
+Before the first dev environment, save the Personal Bitbucket token of `admin@solidtrace.local`. The Dispatcher refuses the start of a dev environment of a person who has no token. Sign in to Console as `admin@solidtrace.local`, open Settings → Account → Personal Bitbucket token, paste `person-token-for-tests`, and save. The fake Forge takes this token, and records its pushes as pushes of `admin@solidtrace.local` (`FAKES_PERSON_TOKENS` in [compose.dispatcher.yml](compose.dispatcher.yml)). For another person, add `<token>=<email>` to `FAKES_PERSON_TOKENS`, and save that token as the person's.
+
+A VM that Google takes back comes back with the same name and disk. On this stack, stop the VM's machine container and start it again (`docker stop <project>-env-<run id>`, then `docker start`): the container keeps its files, and its Nomad client joins again as the same node. The dev environment waits for it, and its next shell has the checkout and the home as they were. A VM that does not come back in `FACTORY_STACK_ENVIRONMENT_RETURN_WAIT` (`DISPATCHER_ENVIRONMENT_RETURN_WAIT`, 15m when not set; set it before `stack up`) is deleted, and the dev environment continues on `env-<run id>-2` with its last save.
+
+For these commands only, the Dispatcher's container has the host's Docker socket and the static Docker CLI (from the `docker:cli` image, through the `docker-bin` volume). That is root on the dev box, as the agent machine's root is. The agent machines cannot reach the Dispatcher's container: it is on the host's network, and the factory network reaches only its private listener.
+
+The take-over attach template (`docker exec ... <project>-{vm} ...`) works for a VM too, because the VM's container name has the same form.
+
 ## A take-over on the local stack
 
 The wrapper starts the `hc` core as the run user. Then a person attaches as a member of the access group, `factory-access`. On this stack that is the user `engineer`, which only the Dockerfile's `local` target has; the `agent-vm` target (the image recipe) has no member of the group:

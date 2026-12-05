@@ -65,6 +65,9 @@ type Options struct {
 	// each pass after the pass.
 	CloseEvery   time.Duration
 	CloseChecked func(at time.Time)
+	// VMRetryEvery is how often the VM loop tries again a command on a
+	// dev environment's VM that failed (vmRetryEvery when 0).
+	VMRetryEvery time.Duration
 }
 
 // Dispatcher is one open Dispatcher.
@@ -95,6 +98,12 @@ type Dispatcher struct {
 	// dispatching holds a channel for each Execution that the Runner is
 	// starting; it closes when the Runner gave the workload.
 	dispatching sync.Map
+	// retries are the dev environments whose later dispatch failed
+	// (dispatchFailed).
+	retries dispatchRetries
+	// branchReads limits the reads of the default branch before a create
+	// (prepareCreate).
+	branchReads branchReads
 	// prLocks holds one pr call of a Run at a time.
 	prLocks runLocks
 	wake    chan struct{}
@@ -162,6 +171,7 @@ func Open(config Config, options Options) (*Dispatcher, error) {
 		return nil, err
 	}
 	s.waitAtLimit = config.AtAccountLimit == AtAccountLimitWait
+	s.diskKeep = config.EnvironmentDiskKeep
 	d := &Dispatcher{
 		config:  config,
 		version: options.Version,
@@ -207,11 +217,15 @@ func Open(config Config, options Options) (*Dispatcher, error) {
 	mux.HandleFunc("GET "+dispatcherapi.Path+"/runs", d.person(d.listRuns))
 	mux.HandleFunc("GET "+dispatcherapi.Path+"/runs/{id}", d.person(d.getRun))
 	mux.HandleFunc("POST "+dispatcherapi.Path+"/runs/{id}/stop", d.person(d.stopRun))
-	mux.HandleFunc("POST "+dispatcherapi.Path+"/runs/{id}/messages", d.person(d.sendMessage))
-	mux.HandleFunc("POST "+dispatcherapi.Path+"/runs/{id}/take-over", d.person(d.takeOverRun))
-	mux.HandleFunc("POST "+dispatcherapi.Path+"/runs/{id}/hand-back", d.person(d.handBackRun))
-	mux.HandleFunc("POST "+dispatcherapi.Path+"/runs/{id}/interrupt", d.person(d.interruptRun))
-	mux.HandleFunc("POST "+dispatcherapi.Path+"/runs/{id}/switch-account", d.person(d.switchAccount))
+	mux.HandleFunc("GET "+dispatcherapi.Path+"/environments", d.person(d.listEnvironments))
+	mux.HandleFunc("GET "+dispatcherapi.Path+dispatcherapi.PersonForgeTokenPath, d.person(d.getPersonForgeToken))
+	mux.HandleFunc("PUT "+dispatcherapi.Path+dispatcherapi.PersonForgeTokenPath, d.person(d.setPersonForgeToken))
+	mux.HandleFunc("DELETE "+dispatcherapi.Path+dispatcherapi.PersonForgeTokenPath, d.person(d.clearPersonForgeToken))
+	// The actions that a Run's kind can refuse, each behind the check.
+	for a, next := range map[runAction]personHandler{actionMessage: d.sendMessage, actionTakeOver: d.takeOverRun,
+		actionHandBack: d.handBackRun, actionInterrupt: d.interruptRun, actionSwitchAccount: d.switchAccount} {
+		mux.HandleFunc(a.route(), d.person(d.refusedByKind(a, next)))
+	}
 	mux.HandleFunc("GET "+dispatcherapi.Path+"/projects", d.person(d.listSettings))
 	mux.HandleFunc("GET "+dispatcherapi.Path+"/projects/{project}/settings", d.person(d.getSettings))
 	mux.HandleFunc("PUT "+dispatcherapi.Path+"/projects/{project}/settings", d.person(d.admin(d.saveSettings)))
@@ -240,15 +254,18 @@ func Open(config Config, options Options) (*Dispatcher, error) {
 	if d.runner != nil {
 		d.identity = &identityCheck{jwksURL: d.runner.JWKSURL(), http: options.HTTP, now: options.Now}
 		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/task", d.wrapper(d.task))
-		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/report", d.wrapper(d.report))
-		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/pr", d.wrapper(d.pr))
-		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/token", d.wrapper(d.token))
+		// The wrapper's calls that a Run's kind can refuse, each behind
+		// the check.
+		for a, next := range map[runAction]executionHandler{actionReport: d.report, actionPR: d.pr,
+			actionSessionToken: d.token, actionIdleHandBack: d.takeOverIdle, actionCompareEnd: d.compareEnd} {
+			mux.HandleFunc(a.route(), d.wrapper(refusedByExecutionKind(a, next)))
+		}
 		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/end", d.wrapper(d.end))
 		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/preempting", d.wrapper(d.preempting))
-		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/idle", d.wrapper(d.takeOverIdle))
+		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/saves", d.wrapper(d.recordSave))
 		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/commands", d.wrapper(d.commands))
 		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/message", d.wrapper(d.messageEvent))
-		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/compare-end", d.wrapper(d.compareEnd))
+		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/step", d.wrapper(d.startStep))
 		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/memory", d.wrapper(d.downloadMemory))
 		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/memory/save", d.wrapper(d.saveMemory))
 	}
@@ -275,6 +292,16 @@ func Open(config Config, options Options) (*Dispatcher, error) {
 		go func() { defer d.loops.Done(); d.dispatchLoop(ctx) }()
 		go func() { defer d.loops.Done(); d.watchLoop(ctx) }()
 		go func() { defer d.loops.Done(); d.executionBackstopLoop(ctx) }()
+		// A VM that is not deleted needs the loop also when the operator
+		// removed the last environment kind: its delete is not done yet.
+		vms, err := d.store.runVMs()
+		if err != nil {
+			d.log.Error("could not read the VMs of the dev environments", "error", err)
+		}
+		if len(config.machineKindNames(PurposeEnvironment)) > 0 || len(vms) > 0 || err != nil {
+			d.loops.Add(1)
+			go func() { defer d.loops.Done(); d.vmLoop(ctx, cmp.Or(options.VMRetryEvery, vmRetryEvery)) }()
+		}
 	}
 	return d, nil
 }
@@ -417,9 +444,27 @@ func (d *Dispatcher) startRun(w http.ResponseWriter, r *http.Request, p person) 
 		return
 	}
 	start.Project = strings.TrimSpace(start.Project)
-	if start.Project == "" || strings.TrimSpace(start.Prompt) == "" {
-		writeProblem(w, http.StatusBadRequest, "a Run needs a project and a prompt")
+	if start.Project == "" {
+		writeProblem(w, http.StatusBadRequest, "a Run needs a project")
 		return
+	}
+	environment, problem := d.config.checkStartKind(start)
+	if problem != "" {
+		writeProblem(w, http.StatusBadRequest, problem)
+		return
+	}
+	if start.Kind == dispatcherapi.RunEnvironment {
+		// The dev environment commits with the person's name and email
+		// as SolidTrace has them now, not as they were at the token's set.
+		hasToken, err := d.store.setStarterCommitter(p.organization.id, p.id, p.committer())
+		if err != nil {
+			d.serverError(w, "read your Personal Bitbucket token", err)
+			return
+		}
+		if !hasToken {
+			writeProblem(w, http.StatusConflict, noPersonForgeToken)
+			return
+		}
 	}
 	if problem := longPrompt(start.Prompt); problem != "" {
 		writeProblem(w, http.StatusBadRequest, problem)
@@ -444,7 +489,7 @@ func (d *Dispatcher) startRun(w http.ResponseWriter, r *http.Request, p person) 
 			Project:      settings.Project,
 			Prompt:       start.Prompt,
 			Organization: p.organization.slug,
-			StartedBy:    dispatcherapi.Person{ID: p.id, Name: p.name},
+			StartedBy:    dispatcherapi.Person{ID: p.id, Name: p.email},
 			CreatedAt:    d.now().UTC().Truncate(time.Microsecond),
 		},
 		organizationID: p.organization.id,
@@ -456,10 +501,22 @@ func (d *Dispatcher) startRun(w http.ResponseWriter, r *http.Request, p person) 
 		trigger:        triggerPerson,
 	}
 	if start.Interactive {
-		run.takeOverBy = actor{kind: actorPerson, id: p.id, name: p.name}
-		run.Reason = reasonQueuedToStartInATerminal(p.name)
+		run.takeOverBy = actor{kind: actorPerson, id: p.id, name: p.email}
+		run.Reason = reasonQueuedToStartInATerminal(p.email)
 	}
-	if err := d.store.insertRun(run); err != nil {
+	var err error
+	if start.Kind == dispatcherapi.RunEnvironment {
+		run.asEnvironment(environment, p, start.Fresh)
+		err = d.store.insertEnvironmentRun(run, environment.Max)
+	} else {
+		err = d.store.insertRun(run)
+	}
+	var full *poolFull
+	if errors.As(err, &full) {
+		writeProblem(w, http.StatusConflict, full.Error())
+		return
+	}
+	if err != nil {
 		d.serverError(w, "start a Run", err)
 		return
 	}

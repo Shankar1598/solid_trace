@@ -28,6 +28,8 @@ type storedExecution struct {
 	// follows is the Execution that a take-over Execution follows in the
 	// same workload ("" is none: a take-over that queued its Run).
 	follows string
+	// kind is the kind of the Execution's Run.
+	kind dispatcherapi.RunKind
 }
 
 func (e storedExecution) interactive() bool { return e.form == dispatcherapi.FormInteractive }
@@ -59,7 +61,10 @@ func (s *store) queuedRuns() ([]string, error) {
 // addExecution adds a dispatched Execution to a Run that is queued and has
 // no Execution that has not ended, on the account that pickAccount gives
 // at at. It is false when the Run is not so, or when no account is free:
-// then the Run stays queued, with the reason on its page.
+// then the Run stays queued, with the reason on its page. A dev
+// environment runs no agent: its Execution gets no account, and it never
+// waits for one. It waits for the save at the end of an earlier dev
+// environment of the same branch (savingEnvironment).
 func (s *store) addExecution(runID, id string, at time.Time) (bool, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -67,25 +72,45 @@ func (s *store) addExecution(runID, id string, at time.Time) (bool, error) {
 	}
 	defer tx.Rollback()
 	var free bool
+	var kind dispatcherapi.RunKind
 	err = tx.QueryRow(`SELECT r.state = ? AND r.closed_at IS NULL AND r.pr_outcome = '' AND NOT EXISTS
-		(SELECT 1 FROM executions e WHERE e.run_id = r.id AND e.state != ?) FROM runs r WHERE r.id = ?`,
-		dispatcherapi.StateQueued, dispatcherapi.ExecutionEnded, runID).Scan(&free)
+		(SELECT 1 FROM executions e WHERE e.run_id = r.id AND e.state != ?), r.kind FROM runs r WHERE r.id = ?`,
+		dispatcherapi.StateQueued, dispatcherapi.ExecutionEnded, runID).Scan(&free, &kind)
 	if err != nil || !free {
 		return false, ignoreNoRows(err)
 	}
-	account, reason, err := s.accountFor(tx, runID, at)
-	if err != nil {
-		return false, err
-	}
-	if _, err := tx.Exec(`UPDATE runs SET reason = ? WHERE id = ? AND reason != ?`, reason, runID, reason); err != nil {
-		return false, err
-	}
-	if account == "" {
-		return false, tx.Commit()
+	account := ""
+	if kind == dispatcherapi.RunEnvironment {
+		saving, err := savingEnvironment(tx, runID, at)
+		if err != nil {
+			return false, err
+		}
+		if saving != "" {
+			reason := reasonWaitingForSave(saving)
+			if _, err := tx.Exec(`UPDATE runs SET reason = ? WHERE id = ? AND reason != ?`, reason, runID,
+				reason); err != nil {
+				return false, err
+			}
+			return false, tx.Commit()
+		}
+	} else {
+		var reason string
+		if account, reason, err = s.accountFor(tx, runID, at); err != nil {
+			return false, err
+		}
+		if _, err := tx.Exec(`UPDATE runs SET reason = ? WHERE id = ? AND reason != ?`, reason, runID, reason); err != nil {
+			return false, err
+		}
+		if account == "" {
+			return false, tx.Commit()
+		}
 	}
 	// The Run is queued until its wrapper takes the task (startExecution
-	// clears this). With no VM free, it stays so, and the page says why.
-	if _, err := tx.Exec(`UPDATE runs SET reason = ? WHERE id = ?`, reasonWaitingForVM, runID); err != nil {
+	// clears this). With no VM free, it stays so, and the page says why. A
+	// dev environment that waits for its lost VM to come back keeps that
+	// reason.
+	if _, err := tx.Exec(`UPDATE runs SET reason = `+vmWaitReason+` WHERE id = ? AND vm_lost_at IS NULL`,
+		vmCreateFailed, reasonWaitingForVM, runID); err != nil {
 		return false, err
 	}
 	if _, err := tx.Exec(`UPDATE runs SET next_account = '' WHERE id = ?`, runID); err != nil {
@@ -136,24 +161,51 @@ func (s *store) factoryFile(id string) (factoryFile, error) {
 	return decodeFactoryFile(data)
 }
 
-// checkoutOfRun is what the read of a Run's factory file needs.
+// checkoutOfRun is what the dispatch of a Run's Execution needs: the
+// read of its factory file, and its machine kind.
 type checkoutOfRun struct {
-	organizationID, projectID, repository, folder string
+	organizationID, projectID, repository, folder, baseBranch string
+	kind                                                      dispatcherapi.RunKind
+	machineKind                                               string
+	// vm is the VM of a dev environment: its Executions run only on the
+	// node of that name ("" for a task Run).
+	vm string
+	// continued is true for a dev environment that had an Execution
+	// before the one to dispatch: its VM, or its last save, holds the
+	// person's work (dispatchFailed).
+	continued bool
+	// keptFile is the factory file that the first dispatch of a dev
+	// environment kept ("" for a task Run, or none).
+	keptFile string
 }
 
 func (s *store) runCheckout(runID string) (checkoutOfRun, error) {
 	var c checkoutOfRun
-	err := s.db.QueryRow(`SELECT organization_id, project_id, repository, folder FROM runs WHERE id = ?`, runID).
-		Scan(&c.organizationID, &c.projectID, &c.repository, &c.folder)
+	err := s.db.QueryRow(`SELECT organization_id, project_id, repository, folder, base_branch, kind, machine_kind, vm,
+		(SELECT count(*) FROM executions e WHERE e.run_id = r.id) > 1,
+		COALESCE((SELECT factory_file FROM executions e WHERE e.run_id = r.id AND factory_file != ''
+			ORDER BY dispatched_at, rowid LIMIT 1), '')
+		FROM runs r WHERE id = ?`, runID).Scan(&c.organizationID, &c.projectID, &c.repository, &c.folder,
+		&c.baseBranch, &c.kind, &c.machineKind, &c.vm, &c.continued, &c.keptFile)
+	if c.kind != dispatcherapi.RunEnvironment {
+		c.continued, c.keptFile = false, ""
+	}
 	return c, err
+}
+
+// setBaseBranch sets the base branch of the Run, when it has none.
+func (s *store) setBaseBranch(runID, branch string) error {
+	_, err := s.db.Exec(`UPDATE runs SET base_branch = ? WHERE id = ? AND base_branch = ''`, branch, runID)
+	return err
 }
 
 // execution reads one Execution.
 func (s *store) execution(id string) (storedExecution, error) {
 	var e storedExecution
 	err := s.db.QueryRow(`SELECT e.id, e.run_id, r.organization_id, r.project_id, e.workload, e.state, e.account, e.form,
-		e.after_execution FROM executions e JOIN runs r ON r.id = e.run_id WHERE e.id = ?`, id).
-		Scan(&e.id, &e.runID, &e.organizationID, &e.projectID, &e.workload, &e.state, &e.account, &e.form, &e.follows)
+		e.after_execution, r.kind FROM executions e JOIN runs r ON r.id = e.run_id WHERE e.id = ?`, id).
+		Scan(&e.id, &e.runID, &e.organizationID, &e.projectID, &e.workload, &e.state, &e.account, &e.form, &e.follows,
+			&e.kind)
 	if errors.Is(err, sql.ErrNoRows) {
 		return e, errNotFound
 	}
@@ -186,6 +238,12 @@ type startedRun struct {
 	// restore is set when the Run's last machines were lost, or a
 	// take-over ended: the wrapper restores their work-in-progress save.
 	restore *dispatcherapi.Restore
+	// lostMachine is the last lost machine of a dev environment (nil:
+	// none, or a task Run).
+	lostMachine *dispatcherapi.LostMachine
+	// previousDisk is the kept disk of the dev environment's VM (nil:
+	// none, or a task Run).
+	previousDisk *dispatcherapi.PreviousDisk
 }
 
 // setPlace keeps the machine of an Execution that has not ended, the
@@ -199,6 +257,13 @@ func (s *store) setPlace(id string, place dispatcherapi.TaskRequest) error {
 		place.VM, place.VM, place.Attach, place.Attach, place.Version, place.Version, id, dispatcherapi.ExecutionEnded)
 	return err
 }
+
+// totalStartSQL is the time from which the total limit of the started
+// Execution e counts: the start of the first Execution of a dev
+// environment, so that a lost machine does not give the dev environment
+// its total limit again, else the start of e.
+var totalStartSQL = `COALESCE((SELECT min(f.started_at) FROM executions f JOIN runs fr ON fr.id = f.run_id
+	WHERE f.run_id = e.run_id AND fr.kind = '` + string(dispatcherapi.RunEnvironment) + `'), e.started_at)`
 
 // startExecution marks a dispatched Execution running and its Run
 // running, keeps its total limit from limits, and gives the Run's prompt
@@ -239,29 +304,40 @@ func (s *store) startExecution(id string, at time.Time, limits dispatcherapi.Lim
 			dispatcherapi.StateQueued, interactive); err != nil {
 			return run, err
 		}
-		if _, err := tx.Exec(`UPDATE runs SET session_id = ? WHERE id = ? AND session_id = ''`,
-			newSessionID(), runID); err != nil {
+		// A dev environment has no agent: it gets no Agent session id.
+		if _, err := tx.Exec(`UPDATE runs SET session_id = ? WHERE id = ? AND session_id = '' AND kind != ?`,
+			newSessionID(), runID, dispatcherapi.RunEnvironment); err != nil {
 			return run, err
 		}
 		if _, err := tx.Exec(`INSERT OR IGNORE INTO run_sessions (session_id, run_id, added_at)
-			SELECT session_id, id, ? FROM runs WHERE id = ?`, at.UnixMicro(), runID); err != nil {
+			SELECT session_id, id, ? FROM runs WHERE id = ? AND session_id != ''`, at.UnixMicro(), runID); err != nil {
 			return run, err
 		}
 	}
-	var started int64
+	var started, totalStart int64
 	var startedBy, attributes string
 	err = tx.QueryRow(`SELECT prompt, session_id, project, repository, folder, base_branch, task_list, EXISTS (SELECT 1 FROM executions e WHERE e.run_id = r.id
 		AND e.id != ? AND e.started_at IS NOT NULL), (SELECT started_at FROM executions WHERE id = ?),
-		(SELECT total_limit FROM executions WHERE id = ?), started_by_kind, attributes FROM runs r WHERE id = ?`, id, id, id, runID).
-		Scan(&run.prompt, &run.sessionID, &run.project, &run.repository, &run.folder, &run.baseBranch, &run.taskList,
-			&run.resume, &started, &run.limits.TotalSeconds, &startedBy, &attributes)
+		(SELECT `+totalStartSQL+` FROM executions e WHERE e.id = ?),
+		(SELECT total_limit FROM executions WHERE id = ?), started_by_kind, attributes FROM runs r WHERE id = ?`, id, id, id, id,
+		runID).
+		Scan(&run.prompt, &run.sessionID, &run.project, &run.repository, &run.folder, &run.baseBranch, &run.taskList, &run.resume,
+			&started,
+			&totalStart, &run.limits.TotalSeconds, &startedBy, &attributes)
 	if err != nil {
 		return run, err
 	}
+	run.limits.UsedSeconds = (started - totalStart) / int64(time.Second/time.Microsecond)
 	if run.cause, err = causeOf(startedBy, attributes); err != nil {
 		return run, err
 	}
 	if run.restore, err = restoreOf(tx, runID, id); err != nil {
+		return run, err
+	}
+	if run.lostMachine, err = lastLostMachine(tx, runID); err != nil {
+		return run, err
+	}
+	if run.previousDisk, err = previousDiskOf(tx, runID, s.keep()); err != nil {
 		return run, err
 	}
 	run.startedAt = time.UnixMicro(started).UTC()
@@ -270,9 +346,9 @@ func (s *store) startExecution(id string, at time.Time, limits dispatcherapi.Lim
 	// terminal, and the Run keeps its messages until the take-over ends.
 	// It gets the prompt, which its wrapper gives the harness only when the
 	// take-over starts the Agent session (no Execution before it started
-	// the harness).
+	// the harness). A dev environment has no Agent session to resume.
 	if interactive {
-		run.resume = true
+		run.resume = run.sessionID != ""
 	} else if run.messages, err = takeKeptMessages(tx, runID, id, state == dispatcherapi.ExecutionDispatched); err != nil {
 		return run, err
 	}
@@ -371,16 +447,23 @@ func (s *store) endExecution(id string, end dispatcherapi.ExecutionEnd, at time.
 	var runID, state, checks, startedBy, attributes, account, form string
 	var prID int
 	var report dispatcherapi.Report
+	var kind dispatcherapi.RunKind
 	err = tx.QueryRow(`SELECT run_id, e.state, report_outcome, report_summary, report_question, report_checks,
-		report_cause, r.pr_id, r.started_by_kind, r.attributes, e.account, e.form FROM executions e JOIN runs r ON r.id = e.run_id
-		WHERE e.id = ?`, id).
+		report_cause, r.pr_id, r.started_by_kind, r.attributes, e.account, e.form, r.kind FROM executions e
+		JOIN runs r ON r.id = e.run_id WHERE e.id = ?`, id).
 		Scan(&runID, &state, &report.Outcome, &report.Summary, &report.Question, &checks, &report.CauseReport, &prID,
-			&startedBy, &attributes, &account, &form)
+			&startedBy, &attributes, &account, &form, &kind)
 	if err != nil {
 		return err
 	}
 	if state != dispatcherapi.ExecutionRunning {
 		return errEnded
+	}
+	if kind == dispatcherapi.RunEnvironment {
+		if err := endEnvironmentByCall(tx, runID, id, account, end, at); err != nil {
+			return err
+		}
+		return s.commit(tx)
 	}
 	last := &report
 	if report.Outcome == "" {
@@ -400,6 +483,7 @@ func (s *store) endExecution(id string, end dispatcherapi.ExecutionEnd, at time.
 	// does not start again by itself: the Run waits on the person (V8).
 	lost := lostReason(end.Reason)
 	inARow := 0
+	endReason := endCallReason(end)
 	switch {
 	case form == dispatcherapi.FormInteractive:
 		from = dispatcherapi.StateTakenOver
@@ -449,31 +533,8 @@ func (s *store) endExecution(id string, end dispatcherapi.ExecutionEnd, at time.
 	if queuedReason != "" {
 		runState, reason, question, summary = dispatcherapi.StateQueued, queuedReason, "", ""
 	}
-	var delivered sql.NullInt64
-	if end.TaskDeliveredAt != nil {
-		delivered = sql.NullInt64{Int64: end.TaskDeliveredAt.UnixMicro(), Valid: true}
-	}
-	var exit sql.NullInt64
-	if end.ExitCode != nil {
-		exit = sql.NullInt64{Int64: int64(*end.ExitCode), Valid: true}
-	}
-	endReason := end.Reason
-	if end.Error != "" {
-		endReason += ": " + end.Error
-	}
-	notSaved := ""
-	if end.SaveFailed {
-		notSaved = notSavedFailed
-	}
-	if _, err := tx.Exec(`UPDATE executions SET state = ?, ended_at = ?, end_reason = ?, exit_code = ?,
-		task_delivered_at = ?, background_tasks_killed = ?, not_saved = ? WHERE id = ?`, dispatcherapi.ExecutionEnded,
-		at.UnixMicro(), endReason, exit, delivered, max(end.BackgroundTasksKilled, 0), notSaved, id); err != nil {
+	if err := setEndedByCall(tx, id, endReason, end, lost, at); err != nil {
 		return err
-	}
-	if lost != "" {
-		if err := markLost(tx, id, lost); err != nil {
-			return err
-		}
 	}
 	var flags string
 	if runState == dispatcherapi.StateDone {
@@ -525,19 +586,9 @@ func (s *store) endExecution(id string, end dispatcherapi.ExecutionEnd, at time.
 			return err
 		}
 	}
-	details := map[string]any{"execution.id": id, "execution.reason": endReason, "execution.account": account}
-	if err := addPlace(tx, id, details); err != nil {
+	details, err := endCallDetails(tx, id, endReason, account, end)
+	if err != nil {
 		return err
-	}
-	if end.ExitCode != nil {
-		details["execution.exit_code"] = *end.ExitCode
-	}
-	details["execution.background_tasks_killed"] = max(end.BackgroundTasksKilled, 0)
-	if end.ContainerStep != "" {
-		details["execution.container_step"] = end.ContainerStep
-	}
-	if len(end.Memory) > 0 {
-		details["execution.memory"] = end.Memory
 	}
 	if err := recordEvent(tx, at, runID, eventExecutionEnded, details); err != nil {
 		return err
@@ -551,6 +602,62 @@ func (s *store) endExecution(id string, end dispatcherapi.ExecutionEnd, at time.
 		}
 	}
 	return s.commit(tx)
+}
+
+// endCallReason is the end reason that an end call keeps: the reason,
+// with the wrapper's error.
+func endCallReason(end dispatcherapi.ExecutionEnd) string {
+	if end.Error != "" {
+		return end.Reason + ": " + end.Error
+	}
+	return end.Reason
+}
+
+// setEndedByCall marks the Execution ended at the end call, with reason
+// (endCallReason), and lost when its machine went (lostReason).
+func setEndedByCall(tx *sql.Tx, id, reason string, end dispatcherapi.ExecutionEnd, lost string, at time.Time) error {
+	var delivered sql.NullInt64
+	if end.TaskDeliveredAt != nil {
+		delivered = sql.NullInt64{Int64: end.TaskDeliveredAt.UnixMicro(), Valid: true}
+	}
+	var exit sql.NullInt64
+	if end.ExitCode != nil {
+		exit = sql.NullInt64{Int64: int64(*end.ExitCode), Valid: true}
+	}
+	notSaved := ""
+	if end.SaveFailed {
+		notSaved = notSavedFailed
+	}
+	if _, err := tx.Exec(`UPDATE executions SET state = ?, ended_at = ?, end_reason = ?, exit_code = ?,
+		task_delivered_at = ?, background_tasks_killed = ?, not_saved = ?, saved = ? WHERE id = ?`,
+		dispatcherapi.ExecutionEnded, at.UnixMicro(), reason, exit, delivered, max(end.BackgroundTasksKilled, 0), notSaved,
+		end.Saved, id); err != nil {
+		return err
+	}
+	if lost != "" {
+		return markLost(tx, id, lost)
+	}
+	return nil
+}
+
+// endCallDetails are the Attributes of the execution ended event of an
+// end call.
+func endCallDetails(tx *sql.Tx, id, reason, account string, end dispatcherapi.ExecutionEnd) (map[string]any, error) {
+	details := map[string]any{"execution.id": id, "execution.reason": reason, "execution.account": account}
+	if err := addPlace(tx, id, details); err != nil {
+		return nil, err
+	}
+	if end.ExitCode != nil {
+		details["execution.exit_code"] = *end.ExitCode
+	}
+	details["execution.background_tasks_killed"] = max(end.BackgroundTasksKilled, 0)
+	if end.ContainerStep != "" {
+		details["execution.container_step"] = end.ContainerStep
+	}
+	if len(end.Memory) > 0 {
+		details["execution.memory"] = end.Memory
+	}
+	return details, nil
 }
 
 // ownStateSQL is true for a Run whose state an Execution that ends with
@@ -664,8 +771,16 @@ func (s *store) endWithNoCall(id, reason string, exitCode *int, lost string, at 
 		return false, err
 	}
 	var form, account string
-	if err := tx.QueryRow(`SELECT form, account FROM executions WHERE id = ?`, id).Scan(&form, &account); err != nil {
+	var kind dispatcherapi.RunKind
+	if err := tx.QueryRow(`SELECT e.form, e.account, r.kind FROM executions e JOIN runs r ON r.id = e.run_id
+		WHERE e.id = ?`, id).Scan(&form, &account, &kind); err != nil {
 		return false, err
+	}
+	if kind == dispatcherapi.RunEnvironment {
+		if err := endEnvironmentWithNoCall(tx, runID, id, reason, exitCode, lost, started, at); err != nil {
+			return false, err
+		}
+		return true, s.commit(tx)
 	}
 	var restarted bool
 	inARow := 0
@@ -747,17 +862,23 @@ func (s *store) endWithNoCall(id, reason string, exitCode *int, lost string, at 
 			return false, err
 		}
 	}
+	if err := recordNoCallEnd(tx, runID, id, reason, exitCode, at); err != nil {
+		return false, err
+	}
+	return true, s.commit(tx)
+}
+
+// recordNoCallEnd records the execution ended event of an Execution that
+// ended with no end call.
+func recordNoCallEnd(tx *sql.Tx, runID, id, reason string, exitCode *int, at time.Time) error {
 	details := map[string]any{"execution.id": id, "execution.reason": reason}
 	if err := addPlace(tx, id, details); err != nil {
-		return false, err
+		return err
 	}
 	if exitCode != nil {
 		details["execution.exit_code"] = *exitCode
 	}
-	if err := recordEvent(tx, at, runID, eventExecutionEnded, details); err != nil {
-		return false, err
-	}
-	return true, s.commit(tx)
+	return recordEvent(tx, at, runID, eventExecutionEnded, details)
 }
 
 // requeueExecution ends an Execution that has not ended, with reason, and
@@ -802,7 +923,7 @@ func executionsIn(ctx context.Context, q interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 }, runID string) ([]dispatcherapi.Execution, error) {
 	rows, err := q.QueryContext(ctx, `SELECT id, state, dispatched_at, started_at, ended_at, task_delivered_at, end_reason,
-		exit_code, background_tasks_killed, account, form, vm, attach, taken_over_by_id, taken_over_by_name
+		exit_code, background_tasks_killed, account, form, vm, attach, taken_over_by_id, taken_over_by_name, ready_at
 		FROM executions WHERE run_id = ? ORDER BY dispatched_at, rowid`, runID)
 	if err != nil {
 		return nil, err
@@ -812,10 +933,10 @@ func executionsIn(ctx context.Context, q interface {
 	for rows.Next() {
 		var e dispatcherapi.Execution
 		var dispatched int64
-		var started, ended, delivered, exit sql.NullInt64
+		var started, ended, delivered, exit, ready sql.NullInt64
 		var byID, byName string
 		if err := rows.Scan(&e.ID, &e.State, &dispatched, &started, &ended, &delivered, &e.EndReason, &exit,
-			&e.BackgroundTasksKilled, &e.Account, &e.Form, &e.VM, &e.Attach, &byID, &byName); err != nil {
+			&e.BackgroundTasksKilled, &e.Account, &e.Form, &e.VM, &e.Attach, &byID, &byName, &ready); err != nil {
 			return nil, err
 		}
 		if e.Form == "" {
@@ -825,7 +946,7 @@ func executionsIn(ctx context.Context, q interface {
 			e.TakenOverBy = &dispatcherapi.Person{Kind: actorPerson, ID: byID, Name: byName}
 		}
 		e.DispatchedAt = time.UnixMicro(dispatched).UTC()
-		e.StartedAt, e.EndedAt, e.TaskDeliveredAt = timeOf(started), timeOf(ended), timeOf(delivered)
+		e.StartedAt, e.EndedAt, e.TaskDeliveredAt, e.ReadyAt = timeOf(started), timeOf(ended), timeOf(delivered), timeOf(ready)
 		if exit.Valid {
 			code := int(exit.Int64)
 			e.ExitCode = &code

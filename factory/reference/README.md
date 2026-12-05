@@ -15,6 +15,7 @@ The files that an operator copies to the server VM and the agent VMs. [The opera
 | [squid/squid.conf](squid/squid.conf) | The server VM | Squid, the only way out for the agent VMs. |
 | [systemd/](systemd) | The server VM | Reloads Squid when the Dispatcher changes the allowlist. |
 | [caddy/Caddyfile](caddy/Caddyfile) | The server VM | The public route to the Dispatcher's webhook listener. |
+| [environment-vm](environment-vm) | The server VM | The commands that make and delete the VM of a dev environment in its kind's managed instance group, with curl and the Compute Engine API. The guide's [Environment pools](../../docs/factory.md#environment-pools) section says how to use it. |
 | [factory.toml](factory.toml) | A repository | An example of the factory file. |
 
 The firewall rules are in [the operator guide](../../docs/factory.md#the-network), with an example for Google Cloud.
@@ -25,6 +26,7 @@ The Dispatcher fills this template. You do not write it or change it. These note
 
 - **One job for each machine kind.** The Dispatcher registers the parameterized batch job `factory-execution-<kind>` when it first starts an Execution of that kind. A new start of the Dispatcher registers the jobs again, so a change applies after a restart.
 - **One dispatch for each Execution.** The dispatch has two meta values, `run` (the Run's id) and `execution` (the Execution's id), and no payload. The meta values hold no secret.
+- **A dev environment's Execution has its own job.** A dispatch cannot set a constraint, so for a dev environment the Dispatcher registers the batch job `factory-execution-<kind>/execution-<execution>`: the same template, with `run` and `execution` in the job's meta, and the constraint `${node.unique.name} = env-<run id>`, the name of the environment's own VM.
 - **The node pool is the kind's name.** With no kind in the factory file, the job is in the operator's default kind. The job takes all the memory that the kind names (`DISPATCHER_MACHINE_KINDS`), so one Run works on one VM.
 - **`raw_exec`**, on clients that run only agents. The command is `/usr/local/bin/factory-wrapper`, which the image recipe installs.
 - **No restart and no reschedule.** A failed Execution makes the Run "failed", and a message continues it. A lost machine (preempted, stopped, or gone with no notice) is the one case that the Dispatcher restarts by itself: a new Execution restores the Run's saved work, at most 3 times in a row. The fourth lost machine in a row fails the Run with "machine lost 4 times in a row".

@@ -1,6 +1,7 @@
 package wrapper
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"os"
@@ -42,12 +43,23 @@ const (
 	// EnvWorkspace is the folder of the checkouts (default /workspace). A
 	// repository's checkout is <workspace>/<host>/<workspace>/<name> on
 	// each machine, so that a resume finds the same path. The end deletes
-	// the folder.
+	// the folder, except at the end of a dev environment: the VM's disk
+	// keeps it.
 	EnvWorkspace = "WRAPPER_WORKSPACE"
 	// EnvHome is the run user's home (default /home/agent): HOME, the git
 	// configuration and CLAUDE_CONFIG_DIR (<home>/.claude). The end
-	// deletes it.
+	// deletes it, except at the end of a dev environment.
 	EnvHome = "WRAPPER_HOME"
+	// EnvPreviousDisk is where the VM of a dev environment has the kept
+	// disk of an earlier VM (dispatcherapi.Task.PreviousDisk): a block
+	// device, which the wrapper mounts read only, or a folder, which it
+	// binds read only (default /dev/disk/by-id/google-previous-part1: the root partition of
+	// the disk with the device name previous, on Google Cloud). The
+	// wrapper mounts it at <home>/previous.
+	EnvPreviousDisk = "WRAPPER_PREVIOUS_DISK"
+	// EnvMount is the mount program (default mount). A test gives a fake
+	// one.
+	EnvMount = "WRAPPER_MOUNT"
 	// EnvCache is the caches folder (default /var/cache/factory), the
 	// harness's XDG_CACHE_HOME. It stays after the end. The wrapper makes
 	// the workspace, the home and the caches folder for the run user.
@@ -80,6 +92,10 @@ const (
 	// /etc/factory/claude.json): the take-over puts its keys in the run
 	// user's .claude.json, so that Claude Code shows no first-run dialog.
 	EnvClaudeTemplate = "WRAPPER_CLAUDE_TEMPLATE"
+	// EnvMachineRoot is for tests only: the folder that holds the proc/,
+	// dev/ and run/utmp that a dev environment's idle rule reads, and
+	// where its warnings go (default /).
+	EnvMachineRoot = "WRAPPER_MACHINE_ROOT"
 )
 
 // DefaultTakeOverAttach is the attach command when the Take-over setting
@@ -117,7 +133,16 @@ type config struct {
 	// vm, attach and hc are the take-over's: the machine's name, the
 	// attach command's template, and the hc program.
 	vm, attach, hc string
+	// machine is where a dev environment's idle rule sees the people on
+	// the machine (EnvMachineRoot).
+	machine machine
+	// previousDisk and mount are EnvPreviousDisk and EnvMount.
+	previousDisk, mount string
 }
+
+// previousDir is where a dev environment mounts the kept disk of an
+// earlier VM: ~/previous of the run user.
+func (c config) previousDir() string { return filepath.Join(c.home, "previous") }
 
 // attachCommand is the command that attaches a person to a take-over of
 // this machine, as the run user.
@@ -172,6 +197,9 @@ func loadConfig(getenv func(string) string) (config, error) {
 		attach:         getenv(EnvTakeOverAttach),
 		hc:             getenv(EnvHC),
 		claudeTemplate: getenv(EnvClaudeTemplate),
+		machine:        machineAt(getenv(EnvMachineRoot)),
+		previousDisk:   cmp.Or(getenv(EnvPreviousDisk), "/dev/disk/by-id/google-previous-part1"),
+		mount:          cmp.Or(getenv(EnvMount), "mount"),
 	}
 	if c.vm == "" {
 		c.vm, _ = os.Hostname()
@@ -289,7 +317,12 @@ func (c config) checkout(repository string) string { return filepath.Join(c.work
 func (c config) gitConfig() string { return filepath.Join(c.home, ".gitconfig") }
 
 func (c config) secrets() string { return filepath.Join(c.dir, "secrets") }
-func (c config) socket() string  { return filepath.Join(c.dir, "agent.sock") }
+
+// environmentSetupLog is the output of a dev environment's setup command
+// and of the background work that it started. Root owns it; the run user
+// can read it.
+func (c config) environmentSetupLog() string { return filepath.Join(c.dir, "environment-setup.log") }
+func (c config) socket() string              { return filepath.Join(c.dir, "agent.sock") }
 
 // runState is the file that the wrapper and the Stop hook share, and
 // harnessSettings the harness's --settings file, which installs the hook.

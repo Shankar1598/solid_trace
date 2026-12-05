@@ -1,4 +1,4 @@
-import { Link, useForm, usePage } from '@inertiajs/react'
+import { Link, router, useForm, usePage } from '@inertiajs/react'
 import SettingsLayout from '@/components/layouts/SettingsLayout'
 import { PageHeader } from '@/components/PageHeader'
 import { Card, CardHeader, CardTitle, CardContent, CardFooter } from '@/components/ui/card'
@@ -27,9 +27,21 @@ interface SettingsUserProps {
   // The Organization the set-up page sent the user from (?org=), which
   // adding a first Passkey returns to.
   return_organization: { name: string; slug: string } | null
+  // The user's Personal Bitbucket token for dev environments: when it was set
+  // (null: not set), never the token. null on a page with no Organization
+  // or no Dispatcher.
+  forge_token: ForgeTokenState | null
 }
 
-export default function SettingsUser({ user, authenticator_app, recovery_codes_left, passkey_offer, passkeys, signed_in_clients, return_organization }: SettingsUserProps) {
+interface ForgeTokenState {
+  set_at: string | null
+  // Where the form sets and clears the token.
+  path: string
+  // Why the Dispatcher did not say whether the token is set.
+  error: string | null
+}
+
+export default function SettingsUser({ user, authenticator_app, recovery_codes_left, passkey_offer, passkeys, signed_in_clients, return_organization, forge_token }: SettingsUserProps) {
   const { url } = usePage()
   // How the user can prove it's them: a code, a Recovery code (always), or
   // one of their Passkeys for this host, on a page opened there.
@@ -107,8 +119,73 @@ export default function SettingsUser({ user, authenticator_app, recovery_codes_l
           returnOrganization={return_organization?.slug}
         />
         <SignedInClientsCard clients={signed_in_clients} />
+        {forge_token && <ForgeTokenCard state={forge_token} />}
       </div>
     </SettingsLayout>
+  )
+}
+
+// The user's Personal Bitbucket token, which their dev environments clone,
+// save and commit with (UserForgeTokensController). The field is
+// write-only: the card shows only when the token was set.
+function ForgeTokenCard({ state }: { state: ForgeTokenState }) {
+  const { data, setData, put, processing, reset } = useForm({ token: '' })
+  // Why a set or a clear failed (the page's errors, for the two), else
+  // why the Dispatcher did not say whether the token is set.
+  const { errors } = usePage<{ errors: Record<string, string | undefined> }>().props
+  const error = errors.forge_token ?? state.error
+  const submit: React.FormEventHandler = (e) => {
+    e.preventDefault()
+    put(state.path, { preserveScroll: true, onSuccess: () => reset('token') })
+  }
+  const clear = () => {
+    if (window.confirm('Clear your Personal Bitbucket token? You cannot start a dev environment until you set a new one.')) {
+      router.delete(state.path, { preserveScroll: true })
+    }
+  }
+
+  return (
+    <Card data-section="forge-token">
+      <form onSubmit={submit} aria-label="Set your Personal Bitbucket token">
+        <CardHeader>
+          <CardTitle>Personal Bitbucket token</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4 pb-2">
+          <p className="text-sm text-muted-foreground">
+            Your dev environments clone, save and commit with your Personal Bitbucket token, with your name and email.
+            It is a Bitbucket API token of your Atlassian account. Make it at id.atlassian.com (Security → API tokens →
+            Create API token with scopes), for the app Bitbucket, with the scopes read:repository:bitbucket and
+            write:repository:bitbucket.
+          </p>
+          {!state.error && (
+            <p className="text-sm" data-fact="forge-token-state">
+              {state.set_at
+                ? <>Set on <time dateTime={state.set_at}>{new Date(state.set_at).toLocaleDateString(undefined, { dateStyle: 'medium' })}</time>.</>
+                : 'Not set: you cannot start a dev environment.'}
+            </p>
+          )}
+          <div className="space-y-2 max-w-sm">
+            <Label htmlFor="forge_token">{state.set_at ? 'New Personal Bitbucket token' : 'Personal Bitbucket token'}</Label>
+            <Input
+              id="forge_token"
+              type="password"
+              autoComplete="off"
+              value={data.token}
+              onChange={(e) => setData('token', e.target.value)}
+            />
+            {error && <p className="text-sm font-medium text-destructive" data-fact="forge-token-error">{error}</p>}
+          </div>
+        </CardContent>
+        <CardFooter className="justify-end gap-2">
+          {state.set_at && (
+            <Button type="button" variant="outline" onClick={clear} data-action="clear-forge-token">Clear</Button>
+          )}
+          <Button type="submit" disabled={processing || data.token.trim() === ''} data-action="set-forge-token">
+            {processing ? 'Saving…' : 'Set token'}
+          </Button>
+        </CardFooter>
+      </form>
+    </Card>
   )
 }
 

@@ -215,3 +215,23 @@ func TestTheRunEventOfAPlacedExecutionCarriesTheReasonThatItStarts(t *testing.T)
 		t.Errorf("%d run events after a second placement event, want %d", n, before+1)
 	}
 }
+
+// A dev environment's Execution (form interactive) waits for its own VM:
+// after 10 minutes with no machine, it gives the warning Log too.
+func TestADevEnvironmentThatWaitsMoreThanTenMinutesForItsVMGivesAWarningLog(t *testing.T) {
+	env := environmentEnv(t, factorytest.WithRunner(&noVMRunner{}))
+	ana := developer(env, "Ana")
+	var run dispatcherapi.Run
+	startEnvironment(ana, "dev-us-east1").JSON(t, &run)
+	waitFor(t, "the dev environment's Execution", func() bool {
+		ana.API("GET", "/api/v1/runs/"+run.ID, nil).JSON(t, &run)
+		return len(run.Executions) == 1
+	})
+
+	env.Clock.Advance(11 * time.Minute)
+	warning := env.WaitForWarning("for a VM")
+	if warning["factory.run"] != run.ID || warning["factory.execution"] != run.Executions[0].ID {
+		t.Errorf("the warning is %v, want one that names Run %s and Execution %s", warning, run.ID,
+			run.Executions[0].ID)
+	}
+}

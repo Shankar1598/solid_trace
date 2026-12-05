@@ -33,11 +33,21 @@ const adminRole = "admin"
 
 // person is who a token acts as, from SolidTrace's token check.
 type person struct {
-	id, name     string
-	organization organization
+	// email is the person's email in SolidTrace (the username of the
+	// token check), and name their name there ("": none).
+	id, email, name string
+	organization    organization
 	// role is the person's role in the organization.
 	role string
+	// console is true for Console's own factory token, which Console
+	// sends for the signed-in person (consoleTokenType).
+	console bool
 }
+
+// consoleTokenType is the token_type of the token check for Console's
+// own factory token. A CLI login token, an API token and an OAuth token
+// have another type.
+const consoleTokenType = "console_token"
 
 // admin is true for an Admin of the person's organization.
 func (p person) admin() bool { return p.role == adminRole }
@@ -111,8 +121,10 @@ const callerRefused = "the Dispatcher's SolidTrace token is not active: the Admi
 // reads.
 type introspection struct {
 	Active        bool   `json:"active"`
+	TokenType     string `json:"token_type"`
 	Sub           string `json:"sub"`
 	Username      string `json:"username"`
+	Name          string `json:"name"`
 	Scope         string `json:"scope"`
 	Exp           int64  `json:"exp"`
 	Organizations []struct {
@@ -196,9 +208,11 @@ func accept(answer introspection, now time.Time) (person, time.Time, error) {
 	org := answer.Organizations[0]
 	return person{
 		id:           answer.Sub,
-		name:         answer.Username,
+		email:        answer.Username,
+		name:         answer.Name,
 		organization: organization{id: org.ID.String(), slug: org.Slug},
 		role:         org.Role,
+		console:      answer.TokenType == consoleTokenType,
 	}, until, nil
 }
 

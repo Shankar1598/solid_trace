@@ -93,7 +93,7 @@ func (s *store) saveSettings(organizationID, projectID, slug string, save dispat
 			updated_at = excluded.updated_at, updated_by_id = excluded.updated_by_id,
 			updated_by_name = excluded.updated_by_name`,
 		projectID, organizationID, slug, save.Repository, save.Folder, save.BaseBranch, connection, save.TaskList,
-		at.UnixMicro(), by.id, by.name, save.TaskList)
+		at.UnixMicro(), by.id, by.email, save.TaskList)
 	if err == nil && routes != nil {
 		err = saveRoutes(tx, projectID, routes)
 	}
@@ -159,11 +159,11 @@ func (s *store) saveConnection(organizationID, name, kind, token string, by pers
 		id = newRunID()
 		_, err = tx.Exec(`INSERT INTO connections (id, organization_id, organization_slug, name, kind, token, updated_at,
 			updated_by_id, updated_by_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, organizationID, by.organization.slug,
-			name, kind, s.sealer.seal(connectionPurpose(id), []byte(token)), at.UnixMicro(), by.id, by.name)
+			name, kind, s.sealer.seal(connectionPurpose(id), []byte(token)), at.UnixMicro(), by.id, by.email)
 	case err == nil:
 		_, err = tx.Exec(`UPDATE connections SET organization_slug = ?, kind = ?, token = ?, updated_at = ?,
 			updated_by_id = ?, updated_by_name = ? WHERE id = ?`, by.organization.slug, kind,
-			s.sealer.seal(connectionPurpose(id), []byte(token)), at.UnixMicro(), by.id, by.name, id)
+			s.sealer.seal(connectionPurpose(id), []byte(token)), at.UnixMicro(), by.id, by.email, id)
 	}
 	if err != nil {
 		return false, err

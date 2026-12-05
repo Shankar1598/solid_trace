@@ -42,11 +42,52 @@ export interface RunRow {
   base_branch?: string
   trigger: string
   title: string
+  /** The Run's kind: task, or environment for a dev environment. `kind` is its last event's. */
+  run_kind: string
+  /** A dev environment's environment machine kind. */
+  machine_kind?: string
+  /** A dev environment's VM. */
+  vm?: string
   actor: RunActor
   pr: { url: string; outcome: string }
   executions: number
   active: boolean
   closed: boolean
+}
+
+/** The kinds of a Run (RunKind in Ruby): a task Run, or a dev environment. */
+export const RUN_KINDS = { task: 'task', environment: 'environment' } as const
+
+/** True for a dev environment: a person's shell on a new VM, with no agent, report or PR. */
+export function isEnvironment(run: Pick<RunRow, 'run_kind'>): boolean {
+  return run.run_kind === RUN_KINDS.environment
+}
+
+/** One step of a dev environment's start, with its seconds from the step before (null for the first). */
+export interface RunStartStep {
+  name: string
+  time: string
+  seconds: number | null
+}
+
+/** What a dev environment adds to its Run page (RunView.environment). */
+export interface RunEnvironment {
+  /** The command that attaches to its shell, while its Execution runs. */
+  attach: string | null
+  /** True when its shell is ready. */
+  ready: boolean
+  start_steps: RunStartStep[]
+  /** The disks of its VMs that their deletes kept: the next dev environment of the branch mounts the newest. */
+  disks: RunKeptDisk[]
+}
+
+/** The disk of a dev environment's VM that the delete of the VM kept, until deletes_at. */
+export interface RunKeptDisk {
+  name: string
+  /** When the Dispatcher deletes it. */
+  deletes_at: string | null
+  /** When the Dispatcher deleted it; null while it is kept. */
+  deleted_at: string | null
 }
 
 export const WAITING_ON_PERSON: RunState = 'waiting_on_person'
@@ -186,9 +227,20 @@ export function eventKindText(kind: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1)
 }
 
+/** A start step's name (RunView::START_STEPS, such as setup returned) in sentence case. Not a run event's kind. */
+export function startStepText(name: string): string {
+  return name.charAt(0).toUpperCase() + name.slice(1)
+}
+
 /** An event's detail: a report's outcome (needs_a_person) in sentence case; other details as they are. */
 export function eventDetailText(kind: string, detail: string): string {
   return kind === 'report' ? eventKindText(detail) : detail
+}
+
+/** A kept disk's state: deleted at its delete, else kept until its delete time. time writes a time. */
+export function keptDiskText(disk: Pick<RunKeptDisk, 'deletes_at' | 'deleted_at'>, time: (at: string) => string): string {
+  if (disk.deleted_at) return `deleted ${time(disk.deleted_at)}`
+  return disk.deletes_at ? `kept until ${time(disk.deletes_at)}` : 'kept'
 }
 
 /** A check's result: pass, or fail with its exit status. */

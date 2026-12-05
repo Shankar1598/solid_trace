@@ -11,8 +11,9 @@
 //	hc run --bg --json [--name N] [--cwd D] [--no-notify] -- ARGV...
 //	                                    starts ARGV in a new terminal; prints {"address":"t1"}
 //	hc get --json T                     prints {"address","state":"live"|"finished","exit_code",
-//	                                    "status":{"app","state"}|null,"status_ms"}
+//	                                    "status":{"app","state"}|null,"status_ms","pid"}
 //	hc kill T                           ends T's program (SIGTERM), and waits for it
+//	hc rm T                             does nothing: the test can still read T
 //
 // The core is a process, as the real one: hc server start starts it,
 // and it starts each terminal's holder as its child. So a terminal runs
@@ -233,6 +234,9 @@ func Main(args []string, getenv func(string) string, stdout, stderr io.Writer) i
 		err = get(dir, args[1:], stdout)
 	case "kill":
 		err = kill(dir, args[1:], stdout)
+	case "rm":
+		// The fake keeps a finished terminal, for the test to read.
+		_, err = address(args[1:])
 	case holdCommand:
 		return hold(dir, args[1:])
 	case coreCommand:
@@ -408,7 +412,10 @@ func get(dir string, args []string, stdout io.Writer) error {
 	if err := errors.Join(err, reads.Close()); err != nil {
 		return err
 	}
-	state := map[string]any{"address": t, "state": "live", "exit_code": nil, "status": nil, "status_ms": nil}
+	state := map[string]any{"address": t, "state": "live", "exit_code": nil, "status": nil, "status_ms": nil, "pid": nil}
+	if b, err := os.ReadFile(filepath.Join(tdir, "pid")); err == nil {
+		state["pid"], _ = strconv.Atoi(strings.TrimSpace(string(b)))
+	}
 	var status terminalStatus
 	if b, err := os.ReadFile(filepath.Join(tdir, "status")); err == nil && json.Unmarshal(b, &status) == nil {
 		state["status"] = map[string]any{"app": "claude-code", "state": status.State}
@@ -416,7 +423,7 @@ func get(dir string, args []string, stdout io.Writer) error {
 	}
 	if b, err := os.ReadFile(filepath.Join(tdir, "exit")); err == nil {
 		code, _ := strconv.Atoi(strings.TrimSpace(string(b)))
-		state["state"], state["exit_code"] = "finished", code
+		state["state"], state["exit_code"], state["pid"] = "finished", code, nil
 	}
 	return json.NewEncoder(stdout).Encode(state)
 }

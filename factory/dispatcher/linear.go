@@ -281,7 +281,7 @@ func (d *Dispatcher) installLinear(w http.ResponseWriter, r *http.Request, p per
 	for _, v := range []string{install.ClientID, install.ClientSecret, install.Code, install.RedirectURI} {
 		if strings.TrimSpace(v) == "" || len(v) > maxToken {
 			writeProblem(w, http.StatusBadRequest, "an install of Linear needs client_id, client_secret, code and "+
-				"redirect_uri (each at most 8 KiB): 'solidtrace connections add linear' gives them")
+				"redirect_uri (each "+atMostMaxToken+"): 'solidtrace connections add linear' gives them")
 			return
 		}
 	}
@@ -332,7 +332,7 @@ func (d *Dispatcher) installLinear(w http.ResponseWriter, r *http.Request, p per
 		return
 	}
 	d.log.Info("an Admin installed the Linear app as a connection", "organization", p.organization.slug,
-		"connection", name, "made", made, "app", appUser.Name, "team", team.Key, "by", p.name)
+		"connection", name, "made", made, "app", appUser.Name, "team", team.Key, "by", p.email)
 	d.writeConnection(w, p.organization.id, name)
 }
 

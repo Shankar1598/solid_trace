@@ -531,11 +531,18 @@ func TestTheDefaultBranchFileIsTheFirstPathThatIsOnTheDefaultBranch(t *testing.T
 		})
 	}
 
+	if branch, err := b.DefaultBranch(ctx, repository); err != nil || branch != "main" {
+		t.Errorf("the default branch is %q, %v; want main", branch, err)
+	}
+
 	// The default branch is the repository's, not main.
 	f.Git(fakeRepo, "symbolic-ref", "HEAD", "refs/heads/feature")
 	path, body, err := b.DefaultBranchFile(ctx, repository, "apps/admin/.solidtrace/factory.toml")
 	if err != nil || path != "apps/admin/.solidtrace/factory.toml" || string(body) != "branch\n" {
 		t.Errorf("after the default branch changed: %q %q %v", path, body, err)
+	}
+	if branch, err := b.DefaultBranch(ctx, repository); err != nil || branch != "feature" {
+		t.Errorf("after the default branch changed, it is %q, %v; want feature", branch, err)
 	}
 }
 
