@@ -129,9 +129,11 @@ func (e *execution) keepCheckout(ctx context.Context, environ []string) (bool, e
 	if !e.hasCompleteCheckout(ctx, environ, checkout) {
 		return false, nil
 	}
-	// A save before the shell must not replace the save that the WIP ref
-	// has: the person's work is on the disk.
-	e.restoring.Store(true)
+	// The complete checkout has the person's own work, newer than the WIP
+	// ref's save, and the VM is deleted at the end: a save before the shell
+	// (the save at the end of a setup that failed, or of a stop) keeps it.
+	e.restoring.Store(false)
+	e.checkout = checkout
 	if err := e.renewSecrets(); err != nil {
 		return false, err
 	}
@@ -145,7 +147,6 @@ func (e *execution) keepCheckout(ctx context.Context, environ []string) (bool, e
 	if err != nil {
 		return false, fmt.Errorf("find the HEAD of the checkout: %w", err)
 	}
-	e.checkout = checkout
 	e.remoteTip.Store(strings.TrimSpace(tip))
 	e.workDir = filepath.Join(checkout, folder)
 	if info, err := os.Stat(e.workDir); err != nil || !info.IsDir() {

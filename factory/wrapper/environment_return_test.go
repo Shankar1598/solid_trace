@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/solidtrace/cli/dispatcherapi"
+	"github.com/solidtrace/factory/internal/factorytest"
 )
 
 // A dev environment whose VM came back after it was lost (a Spot VM with
@@ -83,4 +84,59 @@ func TestACheckoutThatIsNotCompleteIsNotKept(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(checkout, "app.txt")); !os.IsNotExist(err) {
 		t.Errorf("the new clone has app.txt (%v): the change was not saved, so it does not come back", err)
 	}
+}
+
+// expectSaved checks that the WIP ref of the Run id on the forge has
+// app.txt with the person's change.
+func expectSaved(t *testing.T, env *factorytest.Env, id string) {
+	t.Helper()
+	ref := "refs/agent-wip/" + id
+	if got, ok := env.Forge.File("example/shop", ref, "app.txt"); !ok || got != "changed\n" {
+		t.Errorf("the dev environment ended, and its VM goes, but %s has app.txt %q (%v): the person's work on "+
+			"the kept checkout is lost", ref, got, ok)
+	}
+}
+
+// A dev environment's VM is lost before a checkpoint, and comes back with
+// its disk: the wrapper keeps the checkout, which has the person's work.
+// When the setup command then fails, the dev environment ends, and its
+// save at the end keeps the work on the disk: the VM is deleted at the
+// end.
+func TestTheWorkOnAKeptCheckoutIsSavedWhenTheSetupFails(t *testing.T) {
+	env, ana := environmentEnv(t, "[environment]\n"+
+		`setup = "if [ -e \"$HOME/once\" ]; then echo the-stack-did-not-start; exit 5; fi; touch \"$HOME/once\""`+"\n")
+	id, terminal := startEnvironment(t, env, ana)
+	first := getRun(t, ana, id).Executions[0].ID
+	typeLine(t, env, terminal, `echo changed > app.txt && echo done-1`, "done-1")
+
+	if err := env.Runner.Fake.LoseMachine(first); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, env, ana, id, dispatcherapi.StateStopped)
+	expectSaved(t, env, id)
+}
+
+// The same with a stop by the person while the setup command runs again
+// on the VM that came back.
+func TestTheWorkOnAKeptCheckoutIsSavedAtAStopDuringTheSetup(t *testing.T) {
+	env, ana := environmentEnv(t, "[environment]\n"+
+		`setup = "if [ -e \"$HOME/once\" ]; then touch \"$HOME/second\"; sleep 20; fi; touch \"$HOME/once\""`+"\n")
+	id, terminal := startEnvironment(t, env, ana)
+	first := getRun(t, ana, id).Executions[0].ID
+	typeLine(t, env, terminal, `echo changed > app.txt && echo done-1`, "done-1")
+	if err := env.Runner.Fake.LoseMachine(first); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		run := getRun(t, ana, id)
+		if len(run.Executions) == 2 && strings.Contains(env.Runner.Fake.Output(run.Executions[1].ID),
+			"wrapper: the setup command:") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no second Execution in its setup\n%s", env.Logs())
+		}
+	}
+	stopEnvironment(t, env, ana, id)
+	expectSaved(t, env, id)
 }

@@ -392,8 +392,9 @@ type execution struct {
 	// Execution. Before the harness, the checkout has no work of the
 	// agent's or of a person: a save of a clone, or of a restore that did
 	// not end, would put a wrong save on the forge. It stays false for a
-	// take-over that keeps the checkout of the Execution before: that
-	// checkout has work.
+	// take-over that keeps the checkout of the Execution before, and for a
+	// dev environment that keeps its checkout on a VM that came back
+	// (keepCheckout): that checkout has work.
 	restoring atomic.Bool
 	// prMu holds one pr call at a time, and the push before the end until
 	// a pr call's push ended.
