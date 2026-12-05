@@ -2,11 +2,94 @@ package dispatcher
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/solidtrace/cli/dispatcherapi"
 )
+
+// keptDiskOf adds the kept disk name of the dev environment runID, kept at
+// at, with the row of its VM.
+func keptDiskOf(t *testing.T, s *store, name, runID string, at time.Time) {
+	t.Helper()
+	if _, err := s.db.Exec(`INSERT INTO vms (name, run_id, machine_kind, created_at, deleted_at)
+		VALUES (?, ?, 'dev-us-east1', ?, ?)`, name, runID, at.Add(-time.Hour).UnixMicro(), at.UnixMicro()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`INSERT INTO disks (name, run_id, machine_kind, kept_at) VALUES (?, ?, 'dev-us-east1', ?)`,
+		name, runID, at.UnixMicro()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// diskDeleted waits until the kept disk name is deleted, or fails after
+// 5 s.
+func diskDeleted(t *testing.T, s *store, name string) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if count(t, s, `SELECT count(*) FROM disks WHERE name = ? AND deleted_at IS NOT NULL`, name) == 1 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the disk %s is not deleted after 5 s", name)
+		}
+	}
+}
+
+// The VM loop deletes each kept disk after its keep time (7 days), and
+// tries a failed delete again, with one warning Log. A disk that a VM
+// mounts stays until that VM is deleted: its keep time does not start
+// again.
+func TestTheDispatcherDeletesAKeptDiskAfterItsKeepTime(t *testing.T) {
+	var now time.Time
+	w := newVMWorld(t, "true", "true", func(s *store, at time.Time) {
+		now = at
+		keptDiskOf(t, s, "env-old", "r1", at.Add(-7*24*time.Hour-time.Minute))
+		keptDiskOf(t, s, "env-new", "r1", at.Add(-7*24*time.Hour+time.Minute))
+		keptDiskOf(t, s, "env-mounted", "r1", at.Add(-8*24*time.Hour))
+		if _, err := s.db.Exec(`UPDATE vms SET previous_disk = 'env-mounted' WHERE name = 'env-r1'`); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if got := w.log(t, 2); !slices.Equal(got[:2], []string{"disk-delete env-old dev-us-east1",
+		"disk-delete env-old dev-us-east1"}) {
+		t.Fatalf("the commands are %q, want the delete of env-old, again after it failed", got)
+	}
+	if warnings := w.vmWarnings(t, 1); len(warnings) != 1 || warnings[0]["factory.disk"] != "env-old" {
+		t.Errorf("the warning Logs are %v, want one of the disk env-old", warnings)
+	}
+	if err := os.WriteFile(filepath.Join(w.dir, "disk-deletable"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	diskDeleted(t, w.s, "env-old")
+	if n := count(t, w.s, `SELECT count(*) FROM disks WHERE name = 'env-old' AND delete_error = ''`); n != 1 {
+		t.Error("the deleted disk env-old keeps the error of its failed delete")
+	}
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		i := slices.IndexFunc(w.solidTrace.RunEvents(), func(ev map[string]any) bool {
+			return ev["event.kind"] == eventDiskDeleted && ev["disk.name"] == "env-old"
+		})
+		if i >= 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("SolidTrace has no run event disk_deleted of env-old")
+		}
+	}
+	// The VM that mounts env-mounted goes: then env-mounted goes too.
+	if err := w.s.stopRun("7", "r1", ana, "stopped by "+ana.name, now); err != nil {
+		t.Fatal(err)
+	}
+	diskDeleted(t, w.s, "env-mounted")
+	for _, line := range w.log(t, 1) {
+		if line == "disk-delete env-new dev-us-east1" {
+			t.Errorf("the disk env-new was deleted before the end of its keep time")
+		}
+	}
+}
 
 // The delete of a dev VM keeps its disk: the Dispatcher records the disk
 // with the VM's Run, and the Run gets the run event disk_kept with the end

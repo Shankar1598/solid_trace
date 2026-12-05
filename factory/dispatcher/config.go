@@ -123,6 +123,14 @@ type Config struct {
 	// environment kind.
 	EnvironmentCreate string
 	EnvironmentDelete string
+	// EnvironmentDiskDelete is the shell command that deletes the kept
+	// disk {disk} of a dev VM of the machine kind {kind} (disks.go). Exit 0
+	// is done: a delete of a disk that does not exist exits 0 too. It is
+	// necessary when there is an environment kind.
+	EnvironmentDiskDelete string
+	// EnvironmentDiskKeep is how long the Dispatcher keeps the disk of a
+	// dev VM after the VM's delete (DefaultEnvironmentDiskKeep when 0).
+	EnvironmentDiskKeep time.Duration
 	// EnvironmentReturnWait is how long a dev environment waits for its
 	// lost VM to come back before a new VM replaces it
 	// (DefaultEnvironmentReturnWait when 0).
@@ -155,6 +163,8 @@ type Config struct {
 	returnWaitProblem string
 	// startWaitProblem is why EnvEnvironmentStartWait could not be read.
 	startWaitProblem string
+	// diskKeepProblem is why EnvEnvironmentDiskKeep could not be read.
+	diskKeepProblem string
 	// machineKindsProblem is why EnvMachineKinds could not be read.
 	machineKindsProblem string
 	// limitProblems are the sender limits that could not be read.
@@ -339,6 +349,12 @@ const (
 	EnvEnvironmentReturnWait = "DISPATCHER_ENVIRONMENT_RETURN_WAIT"
 	// EnvEnvironmentStartWait is a Go duration, such as 30m.
 	EnvEnvironmentStartWait = "DISPATCHER_ENVIRONMENT_START_WAIT"
+	// EnvEnvironmentDiskDelete is a shell command with {disk} and {kind},
+	// such as "/etc/solid-trace-factory/environment-vm delete-disk {disk}
+	// {kind}".
+	EnvEnvironmentDiskDelete = "DISPATCHER_ENVIRONMENT_DISK_DELETE"
+	// EnvEnvironmentDiskKeep is a Go duration, such as 168h (7 days).
+	EnvEnvironmentDiskKeep = "DISPATCHER_ENVIRONMENT_DISK_KEEP"
 	// EnvScheduleMinInterval is a Go duration, such as 1h or 30m.
 	EnvScheduleMinInterval = "DISPATCHER_SCHEDULE_MIN_INTERVAL"
 	// EnvCheckpointInterval is a Go duration, such as 5m; 0 turns the
@@ -454,19 +470,20 @@ func readConfig(path string, getenv func(string) string) (Config, error) {
 		WIPRefs:             value(EnvWIPRefs),
 		AtAccountLimit:      strings.TrimSpace(value(EnvAtAccountLimit)),
 
-		NomadAddress:       strings.TrimRight(value(EnvNomadAddress), "/"),
-		NomadToken:         value(EnvNomadToken),
-		NomadNamespace:     value(EnvNomadNamespace),
-		DefaultMachineKind: value(EnvDefaultMachineKind),
-		WrapperURL:         strings.TrimRight(value(EnvWrapperURL), "/"),
-		WrapperCommand:     value(EnvWrapperCommand),
-		TakeOverAttach:     value(EnvTakeOverAttach),
-		SquidAllowlist:     value(EnvSquidAllowlist),
-		DefaultAllowlist:   value(EnvDefaultAllowlist),
-		SquidReload:        value(EnvSquidReload),
-		EnvironmentCreate:  strings.TrimSpace(value(EnvEnvironmentCreate)),
-		EnvironmentDelete:  strings.TrimSpace(value(EnvEnvironmentDelete)),
-		TriggerWord:        strings.TrimSpace(value(EnvTriggerWord)),
+		NomadAddress:          strings.TrimRight(value(EnvNomadAddress), "/"),
+		NomadToken:            value(EnvNomadToken),
+		NomadNamespace:        value(EnvNomadNamespace),
+		DefaultMachineKind:    value(EnvDefaultMachineKind),
+		WrapperURL:            strings.TrimRight(value(EnvWrapperURL), "/"),
+		WrapperCommand:        value(EnvWrapperCommand),
+		TakeOverAttach:        value(EnvTakeOverAttach),
+		SquidAllowlist:        value(EnvSquidAllowlist),
+		DefaultAllowlist:      value(EnvDefaultAllowlist),
+		SquidReload:           value(EnvSquidReload),
+		EnvironmentCreate:     strings.TrimSpace(value(EnvEnvironmentCreate)),
+		EnvironmentDelete:     strings.TrimSpace(value(EnvEnvironmentDelete)),
+		TriggerWord:           strings.TrimSpace(value(EnvTriggerWord)),
+		EnvironmentDiskDelete: strings.TrimSpace(value(EnvEnvironmentDiskDelete)),
 	}
 	c.MachineKinds, c.machineKindsProblem = parseMachineKinds(value(EnvMachineKinds))
 	for _, limit := range []struct {
@@ -501,6 +518,14 @@ func readConfig(path string, getenv func(string) string) (Config, error) {
 				"to join) must be a duration such as 30m, not " + fmt.Sprintf("%q", v)
 		}
 		c.EnvironmentStartWait = d
+	}
+	if v := value(EnvEnvironmentDiskKeep); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil || d <= 0 {
+			c.diskKeepProblem = EnvEnvironmentDiskKeep + " (how long the Dispatcher keeps the disk of a dev VM " +
+				"after the VM's delete) must be a duration such as 168h, not " + fmt.Sprintf("%q", v)
+		}
+		c.EnvironmentDiskKeep = d
 	}
 	c.CheckpointInterval = DefaultCheckpointInterval
 	if v := value(EnvCheckpointInterval); v != "" {
@@ -570,6 +595,9 @@ func (c Config) Check() error {
 	}
 	if c.startWaitProblem != "" {
 		problems = append(problems, c.startWaitProblem)
+	}
+	if c.diskKeepProblem != "" {
+		problems = append(problems, c.diskKeepProblem)
 	}
 	if c.checkpointIntervalProblem != "" {
 		problems = append(problems, c.checkpointIntervalProblem)

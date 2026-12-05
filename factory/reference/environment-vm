@@ -1,33 +1,48 @@
 #!/bin/sh
-# The commands that make and delete the VM of a dev environment on Google Cloud (docs/factory.md,
-# "Environment pools"). The Dispatcher runs them in its container:
+# The commands that make and delete the VM of a dev environment, and delete the kept disk of a
+# deleted VM, on Google Cloud (docs/factory.md, "Environment pools"). The Dispatcher runs them in
+# its container:
 #
-#   DISPATCHER_ENVIRONMENT_CREATE=/etc/solid-trace-factory/environment-vm create {vm} {kind}
+#   DISPATCHER_ENVIRONMENT_CREATE=/etc/solid-trace-factory/environment-vm create {vm} {kind} {previous_disk}
 #   DISPATCHER_ENVIRONMENT_DELETE=/etc/solid-trace-factory/environment-vm delete {vm} {kind}
+#   DISPATCHER_ENVIRONMENT_DISK_DELETE=/etc/solid-trace-factory/environment-vm delete-disk {disk} {kind}
 #
 # Each environment kind is a regional managed instance group (MIG) with the kind's name and no
 # autoscaler. The create adds the instance {vm} to the kind's group, and the delete removes it
 # (the group's size changes with each). FACTORY_ENVIRONMENT_POOLS, in dispatcher.env, gives the
 # region of each kind, such as "dev-us-east1=us-east1 dev-us-west1=us-west1".
 #
+# The group's stateful policy has the boot disk with auto-delete NEVER. So the delete keeps the
+# VM's boot disk, which has the VM's name, and the Dispatcher deletes it after its keep time with
+# delete-disk. With {previous_disk} (a kept disk; empty for none), the create gives the new
+# instance that disk read only, with the device name "previous" and auto-delete NEVER, in its
+# per-instance configuration. A zonal disk puts the instance in the disk's zone. The wrapper
+# mounts it at ~/previous.
+#
 # It calls the Compute Engine API with curl. The token is the token of the server VM's service
 # account, from the metadata server. The Dispatcher's image has curl, and it has no gcloud. The
 # service account needs compute.instanceGroupManagers.get (listManagedInstances) and
 # compute.instanceGroupManagers.update (createInstances, deleteInstances) on the groups,
-# compute.regionOperations.get (the operation wait), and likely roles/iam.serviceAccountUser on the dev pool's
-# service account (not proven yet: docs/factory.md, "Environment pools").
+# compute.regionOperations.get (the operation wait), and likely roles/iam.serviceAccountUser on
+# the dev pool's service account (not proven yet: docs/factory.md, "Environment pools"). For the
+# kept disks: compute.disks.list (the lookup), compute.disks.delete and compute.zoneOperations.get,
+# and likely compute.disks.useReadOnly for a create with a disk (not proven yet).
 #
 # Exit 0 is done. A create of a VM that the group has exits 0 too. A delete of a VM that the
-# group does not have exits 0 too. A lookup that Google does not answer is a failure. Each curl
-# call has a time limit, so that one command ends in at most about 9 minutes: the metadata calls
-# 10 seconds each, the list and the create or the delete 60 seconds each, and the wait for
-# Google's operation 3 calls of at most 130 seconds (each call of Google's wait answers in at most
-# about 2 minutes). The Dispatcher kills a command after 10 minutes (docs/factory.md).
+# group does not have, and a delete of a disk that the region does not have, exit 0 too. A lookup
+# that Google does not answer is a failure. A create with a disk that the region does not have is
+# a failure: after 2 failed creates with a disk, the Dispatcher makes the VM with no disk. Each
+# curl call has a time limit, so that one command ends in at most about 9.5 minutes: the metadata
+# calls 10 seconds each, the disk lookup 30 seconds, the list and the create or the delete 60
+# seconds each, and the wait for Google's operation 3 calls of at most 130 seconds (each call of
+# Google's wait answers in at most about 2 minutes). The Dispatcher kills a command after 10
+# minutes (docs/factory.md).
 set -eu
 
-op="${1:?create or delete}"
-vm="${2:?the VM}"
+op="${1:?create, delete or delete-disk}"
+vm="${2:?the VM or the disk}"
 kind="${3:?the machine kind}"
+previous="${4:-}"
 
 region=""
 for pool in ${FACTORY_ENVIRONMENT_POOLS:-}; do
@@ -41,13 +56,22 @@ metadata() {
 project="$(metadata project/project-id)"
 token="$(metadata instance/service-accounts/default/token | sed -n 's/.*"access_token" *: *"\([^"]*\)".*/\1/p')"
 [ -n "$token" ] || { echo "environment-vm: no token from the metadata server" >&2; exit 1; }
-group="https://compute.googleapis.com/compute/v1/projects/$project/regions/$region/instanceGroupManagers/$kind"
+api="https://compute.googleapis.com/compute/v1/projects/$project"
+group="$api/regions/$region/instanceGroupManagers/$kind"
+
+# call METHOD URL SECONDS [CURL ARGUMENTS]: a call of the Compute Engine API, for at most
+# SECONDS. A refusal exits with Google's answer.
+call() {
+  method="$1" address="$2" limit="$3"
+  shift 3
+  curl -sS --fail-with-body --max-time "$limit" -X "$method" -H "Authorization: Bearer $token" \
+    -H 'Content-Type: application/json' "$@" "$address"
+}
 
 # post URL BODY [SECONDS]: a POST to the Compute Engine API, for at most SECONDS (60 when not
-# given). A refusal exits with Google's answer.
+# given).
 post() {
-  curl -sS --fail-with-body --max-time "${3:-60}" -X POST -H "Authorization: Bearer $token" \
-    -H 'Content-Type: application/json' --data "$2" "$1"
+  call POST "$1" "${3:-60}" --data "$2"
 }
 
 # The URL of the group's instance {vm} ("" when the group does not have it). The URL is there
@@ -60,6 +84,18 @@ instance() {
   fi
   printf '%s\n' "$answer" | sed -n 's/.*"instance" *: *"\([^"]*\)".*/\1/p' |
     grep -x ".*/instances/$vm" | head -n 1
+}
+
+# disk NAME: the URL of the disk NAME in a zone of the region ("" when the region does not have
+# it). Only a disk of that name in a zone of the region counts. A lookup that fails is a
+# failure, not an absent disk.
+disk() {
+  if ! answer="$(call GET "$api/aggregated/disks?filter=name%3D%22$1%22" 30)"; then
+    echo "environment-vm: could not find the disk $1: $answer" >&2
+    return 1
+  fi
+  printf '%s\n' "$answer" | sed -n 's/.*"selfLink" *: *"\([^"]*\)".*/\1/p' |
+    grep -x ".*/zones/$region-[a-z]*/disks/$1" | head -n 1
 }
 
 # finish OPERATION: waits until Google's operation is done, and fails with its error.
@@ -85,7 +121,13 @@ create)
   # An assignment, so that set -e stops at a failed lookup.
   url="$(instance)"
   [ -z "$url" ] || exit 0
-  finish "$(post "$group/createInstances" "{\"instances\": [{\"name\": \"$vm\"}]}")"
+  body="{\"instances\": [{\"name\": \"$vm\"}]}"
+  if [ -n "$previous" ]; then
+    source="$(disk "$previous")"
+    [ -n "$source" ] || { echo "environment-vm: the region $region has no disk $previous" >&2; exit 1; }
+    body="{\"instances\": [{\"name\": \"$vm\", \"preservedState\": {\"disks\": {\"previous\": {\"source\": \"$source\", \"mode\": \"READ_ONLY\", \"autoDelete\": \"NEVER\"}}}}]}"
+  fi
+  finish "$(post "$group/createInstances" "$body")"
   ;;
 delete)
   url="$(instance)"
@@ -93,8 +135,13 @@ delete)
   finish "$(post "$group/deleteInstances" \
     "{\"instances\": [\"$url\"], \"skipInstancesOnValidationError\": true}")"
   ;;
+delete-disk)
+  url="$(disk "$vm")"
+  [ -n "$url" ] || exit 0
+  finish "$(call DELETE "$url" 60)"
+  ;;
 *)
-  echo "environment-vm: the command is create or delete, not $op" >&2
+  echo "environment-vm: the command is create, delete or delete-disk, not $op" >&2
   exit 2
   ;;
 esac

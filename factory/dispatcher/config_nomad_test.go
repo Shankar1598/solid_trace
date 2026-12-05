@@ -17,8 +17,9 @@ func nomadEnv(changes map[string]string) func(string) string {
 		dispatcher.EnvMachineKinds:    "standard=12288, large=28672",
 		dispatcher.EnvWrapperURL:      "http://10.100.0.3:7600",
 		// Necessary only with an environment kind.
-		dispatcher.EnvEnvironmentCreate: "environment-vm create {vm} {kind}",
-		dispatcher.EnvEnvironmentDelete: "environment-vm delete {vm} {kind}",
+		dispatcher.EnvEnvironmentCreate:     "environment-vm create {vm} {kind}",
+		dispatcher.EnvEnvironmentDelete:     "environment-vm delete {vm} {kind}",
+		dispatcher.EnvEnvironmentDiskDelete: "environment-vm delete-disk {disk} {kind}",
 	}
 	for k, v := range changes {
 		env[k] = v
@@ -89,11 +90,12 @@ func TestAnEnvironmentKindHasItsPurposeAndMaximumAndIsNeverTheDefault(t *testing
 	}
 }
 
-// With an environment kind, the commands that make and delete its VMs
-// are necessary. With none, they are not.
+// With an environment kind, the commands that make and delete its VMs,
+// and delete their kept disks, are necessary. With none, they are not.
 func TestAnEnvironmentKindNeedsTheCommandsOfItsVMs(t *testing.T) {
 	kinds := "standard=12288,dev-us-east1=30000:environment:15"
-	for _, missing := range []string{dispatcher.EnvEnvironmentCreate, dispatcher.EnvEnvironmentDelete} {
+	for _, missing := range []string{dispatcher.EnvEnvironmentCreate, dispatcher.EnvEnvironmentDelete,
+		dispatcher.EnvEnvironmentDiskDelete} {
 		_, err := dispatcher.LoadConfig("", nomadEnv(map[string]string{dispatcher.EnvMachineKinds: kinds, missing: ""}))
 		want := missing + " (the shell command that "
 		if err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "dev-us-east1") {
@@ -101,13 +103,15 @@ func TestAnEnvironmentKindNeedsTheCommandsOfItsVMs(t *testing.T) {
 		}
 	}
 	if _, err := dispatcher.LoadConfig("", nomadEnv(map[string]string{dispatcher.EnvEnvironmentCreate: "",
-		dispatcher.EnvEnvironmentDelete: ""})); err != nil {
+		dispatcher.EnvEnvironmentDelete: "", dispatcher.EnvEnvironmentDiskDelete: ""})); err != nil {
 		t.Errorf("with no environment kind and no commands: %v", err)
 	}
 	c, err := dispatcher.LoadConfig("", nomadEnv(map[string]string{dispatcher.EnvMachineKinds: kinds}))
 	if err != nil || c.EnvironmentCreate != "environment-vm create {vm} {kind}" ||
-		c.EnvironmentDelete != "environment-vm delete {vm} {kind}" {
-		t.Errorf("the commands are %q and %q (%v)", c.EnvironmentCreate, c.EnvironmentDelete, err)
+		c.EnvironmentDelete != "environment-vm delete {vm} {kind}" ||
+		c.EnvironmentDiskDelete != "environment-vm delete-disk {disk} {kind}" {
+		t.Errorf("the commands are %q, %q and %q (%v)", c.EnvironmentCreate, c.EnvironmentDelete,
+			c.EnvironmentDiskDelete, err)
 	}
 }
 

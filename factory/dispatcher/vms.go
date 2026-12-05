@@ -37,6 +37,9 @@ type vmOp string
 const (
 	vmCreate vmOp = "create"
 	vmDelete vmOp = "delete"
+	// diskDelete deletes a kept disk (disks.go): vmCommand.vm is the
+	// disk's name.
+	diskDelete vmOp = "disk delete"
 )
 
 // vmCommand is a command to run on the VM of a dev environment.
@@ -99,7 +102,10 @@ func (s *store) wakeVMs() {
 // at each tick of every. It runs the commands of different VMs at the
 // same time, also two VMs of one Run (the delete of a replaced VM and
 // the create of the new one), and one command at a time for each VM: so
-// a delete that follows a create that has not ended waits for it.
+// a delete that follows a create that has not ended waits for it. The
+// read and the start of the commands hold mu: a command that ends records
+// its result before it frees its VM, so the loop never reads a VM as
+// before a command that ended, and runs the command again.
 func (d *Dispatcher) vmLoop(ctx context.Context, every time.Duration) {
 	var running sync.WaitGroup
 	defer running.Wait()
@@ -108,28 +114,40 @@ func (d *Dispatcher) vmLoop(ctx context.Context, every time.Duration) {
 	tick := time.NewTicker(every)
 	defer tick.Stop()
 	for retry := true; ; {
+		mu.Lock()
 		vms, err := d.store.runVMs()
 		if err != nil {
 			d.log.Error("could not read the VMs of the dev environments", "error", err)
 		}
-		for _, c := range vmCommands(vms, retry) {
-			mu.Lock()
-			if busy[c.vm] {
-				mu.Unlock()
+		disks, err := d.store.disksToDelete(d.now().Add(-d.store.keep()))
+		if err != nil {
+			d.log.Error("could not read the kept disks of the dev VMs", "error", err)
+		}
+		for _, c := range append(vmCommands(vms, retry), diskCommands(disks, retry)...) {
+			// A disk has the name of its VM.
+			key := c.vm
+			if c.op == diskDelete {
+				key = "disk " + c.vm
+			}
+			if busy[key] {
 				continue
 			}
-			busy[c.vm] = true
-			mu.Unlock()
+			busy[key] = true
 			running.Add(1)
 			go func() {
 				defer running.Done()
-				d.runVMCommand(ctx, c)
+				ran := d.runVMCommand(ctx, c)
 				mu.Lock()
-				delete(busy, c.vm)
+				delete(busy, key)
 				mu.Unlock()
-				d.store.wakeVMs()
+				// A create that waits for a disk wakes nothing: the wake
+				// would run it again at once.
+				if ran {
+					d.store.wakeVMs()
+				}
 			}()
 		}
+		mu.Unlock()
 		select {
 		case <-ctx.Done():
 			return
@@ -147,8 +165,8 @@ func (d *Dispatcher) vmLoop(ctx context.Context, every time.Duration) {
 // VM stops none: the Execution that waited for it ended at the
 // replacement, and the Run's next Execution waits for the new VM. A
 // command that the Dispatcher's stop killed keeps no result: the next
-// start runs it again.
-func (d *Dispatcher) runVMCommand(ctx context.Context, c vmCommand) {
+// start runs it again. It tells if it ran the command.
+func (d *Dispatcher) runVMCommand(ctx context.Context, c vmCommand) bool {
 	if c.op == vmDelete && !c.replaced {
 		d.stopWorkloads(ctx, c.run)
 	}
@@ -157,9 +175,13 @@ func (d *Dispatcher) runVMCommand(ctx context.Context, c vmCommand) {
 		err = runShell(ctx, line)
 	}
 	if ctx.Err() != nil {
-		return
+		return true
 	}
-	if err := d.store.recordVMCommand(c, err, d.now()); err != nil {
+	record, name := d.store.recordVMCommand, "factory.vm"
+	if c.op == diskDelete {
+		record, name = d.store.recordDiskDelete, "factory.disk"
+	}
+	if err := record(c, err, d.now()); err != nil {
 		d.log.Error("could not keep the result of a VM command", "run", c.run, "vm", c.vm, "error", err)
 	}
 	switch {
@@ -169,9 +191,10 @@ func (d *Dispatcher) runVMCommand(ctx context.Context, c vmCommand) {
 		d.log.Warn("the VM command failed again", "command", string(c.op), "run", c.run, "vm", c.vm, "error", err)
 	default:
 		d.warn("the "+string(c.op)+" command of a dev environment's VM failed: the Dispatcher tries it again "+
-			"each minute", "factory.run", c.run, "factory.vm", c.vm, "factory.machine_kind", c.machineKind,
+			"each minute", "factory.run", c.run, name, c.vm, "factory.machine_kind", c.machineKind,
 			"error", err.Error())
 	}
+	return true
 }
 
 // stopWorkloads stops each workload of the Run's Executions on the

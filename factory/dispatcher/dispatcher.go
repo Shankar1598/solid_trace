@@ -168,6 +168,7 @@ func Open(config Config, options Options) (*Dispatcher, error) {
 		return nil, err
 	}
 	s.waitAtLimit = config.AtAccountLimit == AtAccountLimitWait
+	s.diskKeep = config.EnvironmentDiskKeep
 	d := &Dispatcher{
 		config:  config,
 		version: options.Version,

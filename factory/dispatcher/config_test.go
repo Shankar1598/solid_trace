@@ -91,6 +91,38 @@ func TestTheOperatorSetsTheStartWaitOfADevEnvironment(t *testing.T) {
 	}
 }
 
+// The operator sets how long the Dispatcher keeps the disk of a dev VM.
+// A value that is not a positive duration is a Check error.
+func TestTheOperatorSetsTheKeepTimeOfADevVMsDisk(t *testing.T) {
+	valid := map[string]string{
+		dispatcher.EnvSolidTraceURL:   "https://console.example.com",
+		dispatcher.EnvSolidTraceToken: "stk_x",
+		dispatcher.EnvDatabase:        "/var/lib/dispatcher/d.sqlite3",
+		dispatcher.EnvEncryptionKey:   "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+	}
+	load := func(value string) (dispatcher.Config, error) {
+		env := map[string]string{dispatcher.EnvEnvironmentDiskKeep: value}
+		for k, v := range valid {
+			env[k] = v
+		}
+		return dispatcher.LoadConfig("", func(k string) string { return env[k] })
+	}
+	if c, err := load("72h"); err != nil || c.EnvironmentDiskKeep != 72*time.Hour {
+		t.Errorf("72h: %v, %v", c.EnvironmentDiskKeep, err)
+	}
+	if c, err := load(""); err != nil || c.EnvironmentDiskKeep != 0 {
+		t.Errorf("no value: %v, %v, want 0 (the default, 7 days)", c.EnvironmentDiskKeep, err)
+	}
+	if dispatcher.DefaultEnvironmentDiskKeep != 7*24*time.Hour {
+		t.Errorf("the default keep time is %v, want 7 days", dispatcher.DefaultEnvironmentDiskKeep)
+	}
+	for _, wrong := range []string{"7d", "-1h", "0"} {
+		if _, err := load(wrong); err == nil || !strings.Contains(err.Error(), dispatcher.EnvEnvironmentDiskKeep) {
+			t.Errorf("%q: the error %v does not name %s", wrong, err, dispatcher.EnvEnvironmentDiskKeep)
+		}
+	}
+}
+
 // Each case has one wrong value; the error names it, and only it.
 func TestTheConfigurationNamesTheOneWrongForgeSetting(t *testing.T) {
 	valid := map[string]string{

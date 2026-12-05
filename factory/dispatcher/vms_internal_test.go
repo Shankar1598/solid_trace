@@ -219,7 +219,9 @@ func newVMWorldOf(t *testing.T, kinds []MachineKind, create, remove string, prep
 	replace := strings.NewReplacer("LOG", filepath.Join(w.dir, "log"), "DIR", w.dir)
 	d, err := Open(Config{SolidTraceURL: solidTrace.URL(), SolidTraceToken: adminCallerToken, Database: path,
 		EncryptionKey: testEncryptionKey, MachineKinds: kinds,
-		EnvironmentCreate: replace.Replace(create), EnvironmentDelete: replace.Replace(remove)},
+		EnvironmentCreate: replace.Replace(create), EnvironmentDelete: replace.Replace(remove),
+		// A disk delete fails until DIR/disk-deletable is there.
+		EnvironmentDiskDelete: replace.Replace("echo disk-delete {disk} {kind} >>LOG; test -e DIR/disk-deletable")},
 		Options{Now: func() time.Time { return w.now },
 			Runner:       &stopLogRunner{jwtRunner: jwtRunner{jwks: srv.URL}, log: filepath.Join(w.dir, "log")},
 			VMRetryEvery: 50 * time.Millisecond})

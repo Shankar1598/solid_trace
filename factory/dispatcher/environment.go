@@ -368,12 +368,15 @@ func (c Config) environmentProblems() []string {
 		return nil
 	}
 	var problems []string
+	// With no disk delete command, each kept disk would stay, and cost,
+	// for ever.
 	for _, setting := range []struct{ name, value, what string }{
-		{EnvEnvironmentCreate, c.EnvironmentCreate, "makes"},
-		{EnvEnvironmentDelete, c.EnvironmentDelete, "deletes"},
+		{EnvEnvironmentCreate, c.EnvironmentCreate, "makes the VM {vm}"},
+		{EnvEnvironmentDelete, c.EnvironmentDelete, "deletes the VM {vm}"},
+		{EnvEnvironmentDiskDelete, c.EnvironmentDiskDelete, "deletes the kept disk {disk} of a VM"},
 	} {
 		if setting.value == "" {
-			problems = append(problems, fmt.Sprintf("%s (the shell command that %s the VM {vm} of a dev "+
+			problems = append(problems, fmt.Sprintf("%s (the shell command that %s of a dev "+
 				"environment on the kind {kind}) is not set, and %s has the environment kinds %s", setting.name,
 				setting.what, EnvMachineKinds, strings.Join(kinds, ", ")))
 		}
@@ -383,22 +386,26 @@ func (c Config) environmentProblems() []string {
 
 // environmentCommand is the command line of op on the VM vm of the
 // machine kind machineKind, from the operator's template: {vm} and
-// {kind} become the two names. Both have only the characters of
-// shellSafe, so they need no quotes.
+// {kind} become the two names. For diskDelete, vm is the disk, and {disk}
+// becomes its name. Each name has only the characters of shellSafe, so
+// it needs no quotes.
 func (c Config) environmentCommand(op vmOp, vm, machineKind string) (string, error) {
-	template, name := c.EnvironmentCreate, EnvEnvironmentCreate
-	if op == vmDelete {
+	template, name, word := c.EnvironmentCreate, EnvEnvironmentCreate, "{vm}"
+	switch op {
+	case vmDelete:
 		template, name = c.EnvironmentDelete, EnvEnvironmentDelete
+	case diskDelete:
+		template, name, word = c.EnvironmentDiskDelete, EnvEnvironmentDiskDelete, "{disk}"
 	}
 	if strings.TrimSpace(template) == "" {
 		// sh -c "" exits 0: the VM would count as made or deleted.
-		return "", fmt.Errorf("%s is not set: the Dispatcher cannot %s the VM %s", name, op, vm)
+		return "", fmt.Errorf("%s is not set: the Dispatcher cannot %s %s", name, op, vm)
 	}
 	if !shellSafe.MatchString(vm) || !shellSafe.MatchString(machineKind) {
 		return "", fmt.Errorf("the VM %q or the machine kind %q has a character that is not a letter, a digit, "+
 			"- or _", vm, machineKind)
 	}
-	return strings.NewReplacer("{vm}", vm, "{kind}", machineKind).Replace(template), nil
+	return strings.NewReplacer(word, vm, "{kind}", machineKind).Replace(template), nil
 }
 
 // shellSafe is a word that sh reads as itself.

@@ -135,6 +135,8 @@ DISPATCHER_NOMAD_TOKEN=$nomad_token
 DISPATCHER_MACHINE_KINDS=default=1024,$environment_kind=1024:environment:2
 DISPATCHER_ENVIRONMENT_CREATE=environment-vm create {vm} {kind}
 DISPATCHER_ENVIRONMENT_DELETE=environment-vm delete {vm}
+DISPATCHER_ENVIRONMENT_DISK_DELETE=environment-vm delete-disk {disk}
+DISPATCHER_ENVIRONMENT_DISK_KEEP=${FACTORY_STACK_ENVIRONMENT_DISK_KEEP:-168h}
 DISPATCHER_ENVIRONMENT_RETURN_WAIT=${FACTORY_STACK_ENVIRONMENT_RETURN_WAIT:-15m}
 FACTORY_STACK_PROJECT=$project
 DISPATCHER_WRAPPER_URL=http://dispatcher:7600
@@ -184,11 +186,14 @@ environment_pool() {
     nomad node pool apply - >/dev/null
 }
 
-# Removes the VMs of the dev environments (environment-vm), which compose does not know.
+# Removes the VMs of the dev environments (environment-vm), and their disks, which compose
+# does not know.
 remove_environment_vms() {
-  local vms
+  local vms disks
   vms="$(docker ps -aq --filter "label=factory-local.environment-of=$project")"
   [ -z "$vms" ] || docker rm -f $vms >/dev/null
+  disks="$(docker volume ls -q --filter "label=factory-local.environment-of=$project")"
+  [ -z "$disks" ] || docker volume rm -f $disks >/dev/null
 }
 
 dispatcher_start() {

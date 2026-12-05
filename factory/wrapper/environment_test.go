@@ -31,7 +31,7 @@ func environmentEnv(t *testing.T, factoryFile string) (*factorytest.Env, *factor
 	env := factorytest.New(t, factorytest.Executions, func(e *factorytest.Env) {
 		e.Config.MachineKinds = append(slices.Clone(factorytest.MachineKinds),
 			dispatcher.MachineKind{Name: "dev-local", MemoryMB: 1024, Purpose: dispatcher.PurposeEnvironment, Max: 2})
-		e.Config.EnvironmentCreate, e.Config.EnvironmentDelete = "true", "true"
+		e.Config.EnvironmentCreate, e.Config.EnvironmentDelete, e.Config.EnvironmentDiskDelete = "true", "true", "true"
 	})
 	env.Project("shop")
 	env.Forge.Push("example/shop", "main", map[string]string{".solidtrace/factory.toml": factoryFile}, "The factory file")

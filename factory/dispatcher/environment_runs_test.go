@@ -36,7 +36,7 @@ func environmentEnv(t *testing.T, options ...factorytest.Option) *factorytest.En
 	t.Helper()
 	options = append([]factorytest.Option{func(e *factorytest.Env) {
 		e.Config.MachineKinds = environmentKinds
-		e.Config.EnvironmentCreate, e.Config.EnvironmentDelete = "true", "true"
+		e.Config.EnvironmentCreate, e.Config.EnvironmentDelete, e.Config.EnvironmentDiskDelete = "true", "true", "true"
 	}}, options...)
 	env := factorytest.New(t, options...)
 	env.Project("shop")
