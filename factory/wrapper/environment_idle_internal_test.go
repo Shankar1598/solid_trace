@@ -180,6 +180,31 @@ func TestADevEnvironmentEndsAtItsTotalLimitAlsoWithAPersonAttached(t *testing.T)
 	}
 }
 
+// The time of the total limit's warning passes while the shell is not
+// ready (a slow setup command): the warning reaches no terminal then, so
+// it waits, and goes at the first scan with the shell. The end does not
+// wait.
+func TestTheTotalWarningWaitsForTheShell(t *testing.T) {
+	start := time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)
+	l := environmentLimits{idle: time.Hour, total: 30 * time.Minute, warning: 10 * time.Minute}
+	clock := newEnvironmentClock(start, 0)
+	noShell := presence{idleSuspended: true, noShell: true}
+	var step environmentStep
+	for minute := 1; minute <= 25; minute++ {
+		if clock, step = clock.next(noShell, start.Add(time.Duration(minute)*time.Minute), l); step !=
+			(environmentStep{}) {
+			t.Fatalf("minute %d with no shell: %+v, want nothing", minute, step)
+		}
+	}
+	clock, step = clock.next(presence{connects: 1}, start.Add(26*time.Minute), l)
+	if want := "This dev environment ends in 4m, at its total limit of 30m."; !strings.HasPrefix(step.warning, want) {
+		t.Errorf("minute 26 with the shell: %+v, want the warning %q", step, want)
+	}
+	if _, step = clock.next(noShell, start.Add(30*time.Minute), l); step.end != "the total limit of 30m passed" {
+		t.Errorf("minute 30 with no shell: %+v, want the total end", step)
+	}
+}
+
 // The total limit counts from the dev environment's first start: the
 // Execution after a lost machine, with 11 hours used, gets the warning 50
 // minutes after its start and the end 60 minutes after it. The idle time

@@ -940,7 +940,7 @@ The operator sets the most dev environments of each machine kind, such as 15. Th
 - At its idle limit, 1 hour unless the factory file sets another: for that time, no person was attached with hc and no person had a login session on the VM.
 - At its total limit, 12 hours unless the factory file sets another. It counts from the start, also when the dev environment continues after a lost VM.
 
-Each end that is not a stop has a warning in the shell 10 minutes before it. A person who attaches again resets the idle time. Set the setup command and the limits in the factory file:
+Each end that is not a stop has a warning in the shell 10 minutes before it. A warning that comes while the shell is not ready yet (a slow setup command) waits for the shell. A person who attaches again resets the idle time. Set the setup command and the limits in the factory file:
 
 ```toml
 [environment]

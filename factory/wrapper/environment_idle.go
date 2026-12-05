@@ -39,6 +39,9 @@ type presence struct {
 	// idleSuspended is true when no idle time counts: the shell is not
 	// ready, or the scan failed.
 	idleSuspended bool
+	// noShell is true when the shell is not ready: a warning would reach
+	// no terminal, so it waits for the shell.
+	noShell bool
 }
 
 // environmentLimits are the limits of a dev environment, and the time of
@@ -86,6 +89,7 @@ func (c environmentClock) next(p presence, now time.Time, l environmentLimits) (
 	const after = " At the end, the work that you did not commit is saved, and the database state is lost."
 	var step environmentStep
 	switch {
+	case p.noShell:
 	case !c.warnedTotal && warnAt(total, l.total, l.warning):
 		c.warnedTotal = true
 		step.warning = fmt.Sprintf("This dev environment ends in %s, at its total limit of %s.", span(l.total-total),

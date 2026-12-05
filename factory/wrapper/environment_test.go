@@ -682,3 +682,49 @@ func TestTheNextDevEnvironmentDoesNotRestoreASaveThatConflictsWithTheBranch(t *t
 		t.Errorf("the kept ref has app.txt %q (%v), want the saved work", got, ok)
 	}
 }
+
+// The time of the total limit's warning passes while the setup command
+// runs (a slow setup, or a VM that came back late in the Run's 12
+// hours): no shell is there, and no one is logged in. The warning waits
+// for the shell, and the people on the machine get it before the total
+// end.
+func TestTheTotalWarningComesWhenTheShellIsReady(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	started, release := filepath.Join(dir, "started"), filepath.Join(dir, "go")
+	env, ana := environmentEnv(t, "[environment]\ntotal = \"30m\"\n"+
+		`setup = "touch `+started+`; while [ ! -e `+release+` ]; do sleep 0.05; done"`+"\n")
+	a := ana.API("POST", "/api/v1/runs", map[string]any{"project": "shop", "kind": "environment",
+		"machine_kind": "dev-local"})
+	var run dispatcherapi.Run
+	a.JSON(t, &run)
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if _, err := os.Stat(started); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the setup command did not start: %d %s\n%s", a.Status, a.Body, env.Logs())
+		}
+	}
+	execution := getRun(t, ana, run.ID).Executions[0].ID
+	// A slow setup: 21 minutes, into the 10 minutes before the total end.
+	// The limits tick each 20 ms: many ticks come with no shell.
+	env.Clock.Advance(21 * time.Minute)
+	time.Sleep(300 * time.Millisecond)
+	if out := env.Runner.Fake.Output(execution); strings.Contains(out, "wrapper: the warning went to") {
+		t.Errorf("a warning went before the shell was ready:\n%s", out)
+	}
+	if err := os.WriteFile(release, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	terminal, err := env.Runner.TakeOver.WaitForTerminal(1, 30*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shell := shellOnPTS8(t, env, terminal)
+	waitForWarning(t, env, execution, shell, "at its total limit of 30m")
+	env.Clock.Advance(10 * time.Minute)
+	waitFor(t, env, ana, run.ID, dispatcherapi.StateStopped)
+}

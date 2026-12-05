@@ -401,6 +401,7 @@ func (e *execution) watchEnvironment(ctx context.Context, start time.Time) {
 		}
 		p := seen
 		p.idleSuspended = !wasReady || !ready || scanErr != nil
+		p.noShell = !ready
 		var step environmentStep
 		clock, step = clock.next(p, now, limits)
 		if step.warning != "" {
