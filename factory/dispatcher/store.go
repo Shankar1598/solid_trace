@@ -527,9 +527,9 @@ var migrations = []string{
 	// delete. created_at and deleted_at are when the operator's create
 	// and delete commands exited 0 (NULL is not yet), and create_error
 	// and delete_error are the last failure of each ('' is none). The VM
-	// columns of runs move to this table. vm_lost_at is when the Run's
-	// current VM was lost (NULL: it was not), while the Run waits for it
-	// to come back (environmentWait).
+	// columns of runs move to this table (setRunVM writes the two).
+	// vm_lost_at is when the Run's current VM was lost (NULL: it was not),
+	// while the Run waits for it to come back (waitForVMReturn).
 	`CREATE TABLE vms (
 		name TEXT PRIMARY KEY,
 		run_id TEXT NOT NULL,
@@ -689,14 +689,14 @@ func insertRun(tx *sql.Tx, r storedRun) (bool, error) {
 	result, err := tx.Exec(`INSERT INTO runs (id, organization_id, organization_slug, project, project_id, prompt, state,
 		started_by_kind, started_by_id, started_by_name, created_at, repository, folder, base_branch, trigger_kind,
 		schedule_id, fired_at, scheduled_by_id, scheduled_by_name, title, link, attributes, dedupe_key,
-		ticket_connection_id, ticket_id, ticket_edit, reason, take_over_by_id, take_over_by_name, kind, machine_kind, vm, fresh)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ticket_connection_id, ticket_id, ticket_edit, reason, take_over_by_id, take_over_by_name, kind, machine_kind, fresh)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (schedule_id, fired_at) WHERE schedule_id != '' DO NOTHING`,
 		r.ID, r.organizationID, r.Organization, r.Project, r.projectID, r.Prompt, r.State, r.StartedBy.Kind,
 		r.StartedBy.ID, r.StartedBy.Name, r.CreatedAt.UnixMicro(), r.repository, r.folder, r.baseBranch, r.trigger,
 		r.scheduleID, firedAt, scheduledBy.ID, scheduledBy.Name, r.Title, r.Link, string(attributes), r.dedupeKey,
 		r.ticketConnectionID, r.ticketID, r.ticketEdit, r.Reason, r.takeOverBy.id, r.takeOverBy.name,
-		cmp.Or(r.Kind, dispatcherapi.RunTask), r.MachineKind, r.vm, r.fresh)
+		cmp.Or(r.Kind, dispatcherapi.RunTask), r.MachineKind, r.fresh)
 	if err != nil {
 		return false, err
 	}
@@ -704,8 +704,7 @@ func insertRun(tx *sql.Tx, r storedRun) (bool, error) {
 		return false, err
 	}
 	if r.vm != "" {
-		if _, err := tx.Exec(`INSERT INTO vms (name, run_id, machine_kind) VALUES (?, ?, ?)`, r.vm, r.ID,
-			r.MachineKind); err != nil {
+		if err := setRunVM(tx, r.ID, r.vm); err != nil {
 			return false, err
 		}
 	}

@@ -144,6 +144,19 @@ func (d *Dispatcher) replaceLostVMs(ctx context.Context) {
 	}
 }
 
+// setRunVM makes the VM name the current VM of the dev environment
+// runID, in tx: a row of vms, with the Run's machine kind, and runs.vm.
+// It is the one place that writes runs.vm, so that each runs.vm has its
+// vms row, and the two machine kinds are the same.
+func setRunVM(tx *sql.Tx, runID, name string) error {
+	if _, err := tx.Exec(`INSERT INTO vms (name, run_id, machine_kind) SELECT ?, id, machine_kind FROM runs
+		WHERE id = ?`, name, runID); err != nil {
+		return err
+	}
+	_, err := tx.Exec(`UPDATE runs SET vm = ? WHERE id = ?`, name, runID)
+	return err
+}
+
 // lostVMs are the queued dev environments whose VM was lost at or before
 // cutoff.
 func (s *store) lostVMs(cutoff time.Time) ([]string, error) {
@@ -187,13 +200,12 @@ func (s *store) replaceVM(runID string, wait time.Duration, at time.Time) (repla
 		return r, err
 	}
 	defer tx.Rollback()
-	var machineKind string
 	var n int
-	err = tx.QueryRow(`SELECT vm, machine_kind, (SELECT count(*) FROM vms WHERE run_id = r.id) FROM runs r
+	err = tx.QueryRow(`SELECT vm, (SELECT count(*) FROM vms WHERE run_id = r.id) FROM runs r
 		WHERE id = ? AND kind = ? AND state = ? AND vm_lost_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM executions e
 			WHERE e.run_id = r.id AND e.state != ? AND (e.state != ? OR e.placed_at IS NOT NULL))`,
 		runID, dispatcherapi.RunEnvironment, dispatcherapi.StateQueued, dispatcherapi.ExecutionEnded,
-		dispatcherapi.ExecutionDispatched).Scan(&r.old, &machineKind, &n)
+		dispatcherapi.ExecutionDispatched).Scan(&r.old, &n)
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, errNotLost
 	}
@@ -230,11 +242,10 @@ func (s *store) replaceVM(runID string, wait time.Duration, at time.Time) (repla
 		}
 	}
 	r.vm = fmt.Sprintf("%s-%d", environmentVM(runID), n+1)
-	if _, err := tx.Exec(`INSERT INTO vms (name, run_id, machine_kind) VALUES (?, ?, ?)`, r.vm, runID,
-		machineKind); err != nil {
+	if err := setRunVM(tx, runID, r.vm); err != nil {
 		return r, err
 	}
-	if _, err := tx.Exec(`UPDATE runs SET vm = ?, vm_lost_at = NULL, reason = ? WHERE id = ?`, r.vm,
+	if _, err := tx.Exec(`UPDATE runs SET vm_lost_at = NULL, reason = ? WHERE id = ?`,
 		reason+": a new VM, "+r.vm+", continues the dev environment with its last save", runID); err != nil {
 		return r, err
 	}
