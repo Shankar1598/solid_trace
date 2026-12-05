@@ -344,6 +344,60 @@ func TestALostExecutionWithNoSaveDoesNotHideTheSaveThatItRestored(t *testing.T) 
 	}
 }
 
+// The person stops A and starts B on the same branch at once. A is
+// stopped, but its Execution still runs the save at the end. B waits for
+// it, and then restores A's save, not the older save of Z. After the
+// limit, a dev environment waits no more.
+func TestTheNextDevEnvironmentWaitsForTheSaveAtTheEndOfTheOneThatAStopEnded(t *testing.T) {
+	s := testStore(t, filepath.Join(t.TempDir(), "d.sqlite3"))
+	at := time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)
+	newEnvironment(t, s, "rz", at)
+	startShell(t, s, "rz", "ez", at)
+	if err := s.endExecution("ez", dispatcherapi.ExecutionEnd{Reason: dispatcherapi.EndStopped, Saved: true},
+		at.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	newEnvironment(t, s, "ra", at.Add(2*time.Hour))
+	startShell(t, s, "ra", "ea", at.Add(2*time.Hour))
+	stopAt := at.Add(6 * time.Hour)
+	if err := s.stopRun("7", "ra", actor{kind: actorPerson, id: ana.id, name: ana.name}, "stopped by "+ana.name,
+		stopAt); err != nil {
+		t.Fatal(err)
+	}
+
+	newEnvironment(t, s, "rb", stopAt.Add(time.Second))
+	if ok, err := s.addExecution("rb", "eb", stopAt.Add(40*time.Second)); ok || err != nil {
+		t.Fatalf("B got an Execution while A's save at the end runs: %v %v", ok, err)
+	}
+	if got, want := runState(t, s, "rb").Reason, reasonWaitingForSave("ra"); got != want {
+		t.Errorf("B's reason is %q, want %q", got, want)
+	}
+	if err := s.endExecution("ea", dispatcherapi.ExecutionEnd{Reason: dispatcherapi.EndStopped, Saved: true},
+		stopAt.Add(50*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if b := startShell(t, s, "rb", "eb", stopAt.Add(time.Minute)); !slices.Equal(restoreRuns(b.restore),
+		[]string{"ra", "rz"}) {
+		t.Errorf("B restores %+v: want A's save first", b.restore)
+	}
+
+	// C starts while B's save at the end runs, and B's Execution never
+	// ends: after the limit, C continues with the saves that exist.
+	stopB := at.Add(8 * time.Hour)
+	if err := s.stopRun("7", "rb", actor{kind: actorPerson, id: ana.id, name: ana.name}, "stopped by "+ana.name,
+		stopB); err != nil {
+		t.Fatal(err)
+	}
+	newEnvironment(t, s, "rc", stopB)
+	if ok, err := s.addExecution("rc", "ec", stopB.Add(endSaveWait-time.Second)); ok || err != nil {
+		t.Fatalf("C got an Execution before the limit: %v %v", ok, err)
+	}
+	if c := startShell(t, s, "rc", "ec", stopB.Add(endSaveWait)); !slices.Equal(restoreRuns(c.restore),
+		[]string{"ra", "rz"}) {
+		t.Errorf("C restores %+v after the limit: want the saves that exist", c.restore)
+	}
+}
+
 // An Execution that saved before its shell (the save at the end on a VM
 // that came back, after a setup that failed) has a save, with no ready_at.
 func TestAnExecutionThatSavedBeforeItsShellHasASave(t *testing.T) {

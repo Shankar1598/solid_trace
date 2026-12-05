@@ -63,7 +63,8 @@ func (s *store) queuedRuns() ([]string, error) {
 // at at. It is false when the Run is not so, or when no account is free:
 // then the Run stays queued, with the reason on its page. A dev
 // environment runs no agent: its Execution gets no account, and it never
-// waits for one.
+// waits for one. It waits for the save at the end of an earlier dev
+// environment of the same branch (savingEnvironment).
 func (s *store) addExecution(runID, id string, at time.Time) (bool, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -79,7 +80,20 @@ func (s *store) addExecution(runID, id string, at time.Time) (bool, error) {
 		return false, ignoreNoRows(err)
 	}
 	account := ""
-	if kind != dispatcherapi.RunEnvironment {
+	if kind == dispatcherapi.RunEnvironment {
+		saving, err := savingEnvironment(tx, runID, at)
+		if err != nil {
+			return false, err
+		}
+		if saving != "" {
+			reason := reasonWaitingForSave(saving)
+			if _, err := tx.Exec(`UPDATE runs SET reason = ? WHERE id = ? AND reason != ?`, reason, runID,
+				reason); err != nil {
+				return false, err
+			}
+			return false, tx.Commit()
+		}
+	} else {
 		var reason string
 		if account, reason, err = s.accountFor(tx, runID, at); err != nil {
 			return false, err

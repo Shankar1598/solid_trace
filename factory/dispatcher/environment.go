@@ -533,6 +533,46 @@ func (s *store) environments(p person) ([]dispatcherapi.Run, error) {
 // that its save at the end failed, or was not made, and names the save
 // that came back.
 
+// endSaveWait is the longest time that a dev environment waits, from its
+// start, for an earlier dev environment of the same branch whose
+// Execution has not ended (savingEnvironment). It is the wrapper's time
+// for the save at the end (2 minutes), with a margin for the other steps
+// of the end and the end call.
+const endSaveWait = 5 * time.Minute
+
+// reasonWaitingForSave is the reason of a dev environment that waits for
+// the save at the end of the dev environment run.
+func reasonWaitingForSave(run string) string {
+	return fmt.Sprintf("waiting for the save of %s: that dev environment ended, and its wrapper saves the work at "+
+		"its end (at most %d minutes)", run, int(endSaveWait.Minutes()))
+}
+
+// savingEnvironment is the newest ended dev environment, of the same
+// Organization, Project, person and base branch as the dev environment
+// runID, that has an Execution that has not ended ("": none). A stop ends
+// the Run at once, but its wrapper still runs the save at the end: the
+// next dev environment of the branch must restore that save, not an older
+// one. A fresh dev environment restores no save, so it does not wait.
+// After endSaveWait from the start of runID, it waits no more, and the
+// restore continues with the saves that exist.
+func savingEnvironment(tx *sql.Tx, runID string, at time.Time) (string, error) {
+	var run string
+	err := tx.QueryRow(`SELECT r.id FROM runs me
+		JOIN runs r ON r.organization_id = me.organization_id AND r.project_id = me.project_id AND r.kind = me.kind
+			AND r.started_by_kind = me.started_by_kind AND r.started_by_id = me.started_by_id
+			AND r.base_branch = me.base_branch AND r.id != me.id
+		WHERE me.id = ? AND NOT me.fresh AND me.created_at > ? AND r.closed_at IS NULL
+			AND r.state IN `+inList(len(endedStates))+`
+			AND EXISTS (SELECT 1 FROM executions e WHERE e.run_id = r.id AND e.state != ?)
+		ORDER BY r.created_at DESC, r.id DESC LIMIT 1`,
+		append(append([]any{runID, at.Add(-endSaveWait).UnixMicro()}, anys(endedStates)...),
+			dispatcherapi.ExecutionEnded)...).Scan(&run)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return run, err
+}
+
 // environmentRestore is the Restore of the new Execution execution of
 // the dev environment runID (nil: no save to restore). The candidates are
 // the Run itself, then the ended dev environments that are not closed (a
