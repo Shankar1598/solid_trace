@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -197,6 +198,32 @@ func TestTheWrapperWaitsForTheKeptDisk(t *testing.T) {
 	err := mountReadOnly(program, runUser{}, device+"-none", filepath.Join(t.TempDir(), "previous"))
 	if err == nil || !strings.Contains(err.Error(), "the VM has no disk at") {
 		t.Errorf("the mount of a disk that does not come: %v, want an error after the wait", err)
+	}
+}
+
+// A folder that is a mount point (the volumes of a VM of a dev environment
+// on the local stack) is not removed: os.RemoveAll gives EBUSY, in a
+// *PathError. It counts as deleted only when nothing is in it.
+func TestABusyFolderIsEmptiedOnlyWhenNothingIsInIt(t *testing.T) {
+	empty, full := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(full, "notes.txt"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	busy := func(dir string) error { return &os.PathError{Op: "unlinkat", Path: dir, Err: syscall.EBUSY} }
+	for _, c := range []struct {
+		name string
+		dir  string
+		err  error
+		want bool
+	}{
+		{"a folder that went", filepath.Join(empty, "gone"), nil, true},
+		{"an empty mount point", empty, busy(empty), true},
+		{"a mount point with a file in it", full, busy(full), false},
+		{"another error", empty, &os.PathError{Op: "unlinkat", Path: empty, Err: syscall.EACCES}, false},
+	} {
+		if got := emptied(c.dir, c.err); got != c.want {
+			t.Errorf("%s: emptied is %v, want %v", c.name, got, c.want)
+		}
 	}
 }
 
