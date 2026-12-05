@@ -153,7 +153,7 @@ func (e *execution) keepCheckout(ctx context.Context, environ []string) (bool, e
 	if info, err := os.Stat(e.workDir); err != nil || !info.IsDir() {
 		return false, fmt.Errorf("the checkout has no folder %s, the Project's folder", folder)
 	}
-	e.shellNote = "SolidTrace: " + cameBackNote(e.task.LostMachine)
+	e.addShellNote(cameBackNote(e.task.LostMachine))
 	fmt.Fprintf(e.log, "wrapper: the VM came back: the wrapper keeps the checkout %s and the home of the Run %s\n",
 		checkout, e.task.RunID)
 	return true, nil
@@ -186,6 +186,15 @@ func cameBackNote(l *dispatcherapi.LostMachine) string {
 	}
 	return went + " and came back with its disk: your checkout, your home and the Docker volumes are as they were, " +
 		"and the setup command ran again."
+}
+
+// addShellNote adds line to the lines that the first shell of the dev
+// environment shows. Each line starts with "SolidTrace: ".
+func (e *execution) addShellNote(line string) {
+	if e.shellNote != "" {
+		e.shellNote += "\n"
+	}
+	e.shellNote += "SolidTrace: " + line
 }
 
 // reportStep tells the Dispatcher that the start step name ended now. The

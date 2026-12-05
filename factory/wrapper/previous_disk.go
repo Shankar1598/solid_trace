@@ -31,11 +31,7 @@ func (e *execution) mountPreviousDisk() {
 		line = fmt.Sprintf("the files of %s's VM are on its disk %s until %s, but their mount at ~/previous "+
 			"failed: %v.", p.Run, p.Disk, until, err)
 	}
-	if e.shellNote == "" {
-		e.shellNote = "SolidTrace: " + line
-	} else {
-		e.shellNote += "\nSolidTrace: " + line
-	}
+	e.addShellNote(line)
 }
 
 // mountReadOnly mounts source at target, read only, with the mount

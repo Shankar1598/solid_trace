@@ -505,18 +505,18 @@ func (e *execution) tell(r *dispatcherapi.Restore, src saveSource, back, line st
 	if e.environment() {
 		switch {
 		case src.unrecorded != "":
-			e.shellNote = "SolidTrace: did not restore the work of " + src.unrecorded + ": " + unrecordedText + "; " + line
+			e.addShellNote("did not restore the work of " + src.unrecorded + ": " + unrecordedText + "; " + line)
 		case src.missed != "":
-			e.shellNote = "SolidTrace: the save at the end of " + src.missed + " failed, or was not made: " + line
+			e.addShellNote("the save at the end of " + src.missed + " failed, or was not made: " + line)
 		default:
-			e.shellNote = "SolidTrace: " + line
+			e.addShellNote(line)
 		}
 	} else {
 		e.lostNote = lostNote(r, back)
 	}
 }
 
-// noteRunBranch adds to the shell's line of a dev environment when the
+// noteRunBranch adds a line to the first shell of a dev environment when the
 // Run's branch on the remote has commits that the checkout does not
 // have: the clone is of the base branch, not of the Run's branch. The
 // commits can be a person's push after the last save, or the push of an
@@ -536,11 +536,7 @@ func (e *execution) noteRunBranch(ctx context.Context, environ []string) {
 		"A dev environment starts from %s and its last save, because an agent can push to the Run's branch. "+
 		"Look at the commits with: git log HEAD..%s", e.task.Branch, cmp.Or(e.task.BaseBranch, "the default branch"),
 		remote)
-	if e.shellNote == "" {
-		e.shellNote = "SolidTrace: " + line
-	} else {
-		e.shellNote += "; " + line
-	}
+	e.addShellNote(line)
 }
 
 // wipRefOf is the work-in-progress ref of the Run runID, in the same
