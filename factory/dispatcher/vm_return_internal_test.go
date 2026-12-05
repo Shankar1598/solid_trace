@@ -179,6 +179,40 @@ func TestAVMLostTooOftenBeforeTheShellEndsTheDevEnvironment(t *testing.T) {
 	}
 }
 
+// The Execution that waited for a VM until its replacement did not start
+// and lost no machine: the count of lost machines before the shell
+// passes over it. So the VM that is lost before the shell on each side of
+// a replacement reaches the limit all the same.
+func TestTheCountOfLostMachinesPassesOverAReplacement(t *testing.T) {
+	s := testStore(t, filepath.Join(t.TempDir(), "d.sqlite3"))
+	at := time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)
+	environmentRun(t, s, at, true)
+	if _, err := s.loseMachine("e1", at); err != nil {
+		t.Fatal(err)
+	}
+	nextExecution(t, s, "e2", at, false)
+	wait := DefaultEnvironmentReturnWait
+	if _, err := s.replaceVM("r1", wait, at.Add(wait)); err != nil {
+		t.Fatal(err)
+	}
+	for i, id := range []string{"e3", "e4", "e5"} {
+		nextExecution(t, s, id, at.Add(wait), true)
+		if _, err := s.loseMachine(id, at.Add(wait)); err != nil {
+			t.Fatal(err)
+		}
+		n := i + 2
+		got := runState(t, s, "r1")
+		if n <= maxLostBeforeShell && got.State != dispatcherapi.StateQueued {
+			t.Fatalf("after %d lost machines before the shell, the dev environment is %s (%q), want queued", n,
+				got.State, got.Reason)
+		}
+		if n > maxLostBeforeShell && (got.State != dispatcherapi.StateStopped || got.Reason != reasonLostBeforeShell(n)) {
+			t.Fatalf("after %d lost machines before the shell, with a replacement between them, the dev environment "+
+				"is %s (%q), want stopped", n, got.State, got.Reason)
+		}
+	}
+}
+
 // A stop while the dev environment waits for its VM ends it: the
 // Execution that waits ends at once, and the VM goes.
 func TestAStopEndsADevEnvironmentThatWaitsForItsVM(t *testing.T) {
