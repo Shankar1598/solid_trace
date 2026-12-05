@@ -187,7 +187,7 @@ function TakeOver({ takeOver }: { takeOver: RunTakeOver }) {
   )
 }
 
-/** A dev environment: the command that attaches to its shell, its VM and machine kind, and the steps of its start. */
+/** A dev environment: the command that attaches to its shell, its VM and machine kind, its kept disks, and the steps of its start. */
 function Environment({ run, environment }: { run: RunRow; environment: RunEnvironment }) {
   return (
     <Section title="Dev environment">
@@ -205,6 +205,28 @@ function Environment({ run, environment }: { run: RunRow; environment: RunEnviro
             <p className="mt-1 text-xs text-muted-foreground" data-environment="not-ready">The shell is not ready yet: the clone and the setup command run first.</p>
           )}
         </dd>
+        {environment.disks.length > 0 && (
+          <>
+            <dt className="text-muted-foreground">Kept disk</dt>
+            <dd className="min-w-0">
+              <ul className="space-y-1">
+                {environment.disks.map(disk => (
+                  <li key={disk.name} data-kept-disk={disk.name}>
+                    <span className="font-mono text-xs">{disk.name}</span>{' '}
+                    <span className="text-muted-foreground">
+                      {disk.deleted_at
+                        ? `deleted ${when(disk.deleted_at)}`
+                        : disk.deletes_at ? `kept until ${when(disk.deletes_at)}` : 'kept'}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              {environment.disks.some(disk => !disk.deleted_at) && (
+                <p className="mt-1 text-xs text-muted-foreground">The next dev environment of this branch mounts the newest kept disk at ~/previous, read only.</p>
+              )}
+            </dd>
+          </>
+        )}
       </dl>
       <h3 className="mb-1 font-medium">Start steps</h3>
       {environment.start_steps.length === 0 ? <None text="No step yet." /> : (

@@ -284,7 +284,7 @@ class McpRunToolsTest < ActiveSupport::TestCase
       events + [ ready, event(8, "2026-11-15T11:00:00Z", "execution_ended", "execution.id" => "x1", "execution.reason" => "stopped") ])
     ended = call_tool(:get_run, user: @user, run: "r1").json
 
-    assert_equal %w[attach ready start_steps run], got.keys.first(4), "the attach command comes first"
+    assert_equal %w[attach ready start_steps disks run], got.keys.first(5), "the attach command comes first"
     assert_equal [ "ssh env-r1 -t hc connect", false ], starting.values_at("attach", "ready"), "the clone and the setup are done, the shell is not ready"
     assert_equal [ "ssh env-r1 -t hc connect", true ], got.values_at("attach", "ready")
     assert_equal [ [ "queued", "2026-11-15T10:00:00Z", nil ], [ "VM ready", "2026-11-15T10:01:30Z", 90 ], [ "cloned", "2026-11-15T10:01:40Z", 10 ],
@@ -293,6 +293,26 @@ class McpRunToolsTest < ActiveSupport::TestCase
     assert_equal [ "environment", "dev-us-east1", "env-r1" ], got["run"].values_at("run_kind", "machine_kind", "vm")
     assert_not got["run"].key?("kind"), "the kind of the last event is not a field of the Run"
     assert_equal [ nil, false ], ended.values_at("attach", "ready"), "an ended dev environment has no attach command"
+    assert_equal [], got["disks"], "a VM that is not deleted has no kept disk"
+  end
+
+  # The delete of a dev environment's VM keeps its disk until its keep time
+  # ends. get_run gives each kept disk, and when the Dispatcher deletes it
+  # or deleted it. No other tool reads or deletes a kept disk.
+  test "get_run gives the kept disks of a dev environment's VMs and when they are deleted" do
+    run = summary("r1", state: "stopped", run_kind: "environment").merge("machine_kind" => "dev-us-east1", "vm" => "env-r1-2")
+    stub_run("r1", run, [
+      event(1, "2026-11-15T10:00:00Z", "queued"),
+      event(2, "2026-11-15T10:30:00Z", "disk_kept", "disk.name" => "env-r1", "disk.deletes_at" => "2026-11-22T10:30:00Z"),
+      event(3, "2026-11-15T11:00:00Z", "disk_kept", "disk.name" => "env-r1-2", "disk.deletes_at" => "2026-11-22T11:00:00Z"),
+      event(4, "2026-11-22T10:31:00Z", "disk_deleted", "disk.name" => "env-r1"),
+    ])
+
+    got = call_tool(:get_run, user: @user, run: "r1").json
+
+    assert_equal [ [ "env-r1", "2026-11-22T10:30:00Z", "2026-11-22T10:31:00Z" ], [ "env-r1-2", "2026-11-22T11:00:00Z", nil ] ],
+      got["disks"].map { |d| d.values_at("name", "deletes_at", "deleted_at") }
+    assert_match "disks lists the disks of its VMs that the delete of each VM kept", McpTools::GetRun.description
   end
 
   test "get_run gives no attach command for a Closed dev environment, also when its last state is taken_over" do

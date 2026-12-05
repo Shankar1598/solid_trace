@@ -69,14 +69,41 @@ class RunView
   # Run page and get_run give it; nil for a task Run. attach is the
   # command that attaches a person to its shell, while its Execution is
   # live. ready is true when that shell is ready. start_steps are the
-  # steps of its start (RunView.start_steps). run is a Run as EventStore
-  # gives it (run_kind, state, closed).
+  # steps of its start (RunView.start_steps). disks are the kept disks of
+  # its VMs (RunView.kept_disks). run is a Run as EventStore gives it
+  # (run_kind, state, closed).
   def self.environment(run, events)
     return nil unless RunKind.of(run) == RunKind::ENVIRONMENT
 
     # A dev environment has one Execution, and is stopped when it ends.
     live = run["state"] == "taken_over" ? live_execution(run, events) : nil
-    { attach: live&.dig(:attach), ready: !!live && shell_ready?(events, live[:id]), start_steps: start_steps(events) }
+    { attach: live&.dig(:attach), ready: !!live && shell_ready?(events, live[:id]), start_steps: start_steps(events),
+      disks: kept_disks(events) }
+  end
+
+  DISK_KEPT = "disk_kept"
+  DISK_DELETED = "disk_deleted"
+
+  # The disk of each VM of a dev environment that the delete of the VM
+  # kept, in order: its name, the time when the Dispatcher deletes it
+  # (deletes_at), and the time when it did (deleted_at, nil while the disk
+  # is kept). The next dev environment of the same person and branch
+  # mounts the newest such disk at ~/previous.
+  def self.kept_disks(events)
+    disks = {}
+    events.each do |log|
+      a = log["attributes"] || {}
+      name = a["disk.name"].presence
+      next unless name
+
+      case a["event.kind"]
+      when DISK_KEPT
+        disks[name] ||= { name: name, deletes_at: a["disk.deletes_at"], deleted_at: nil }
+      when DISK_DELETED
+        (disks[name] ||= { name: name, deletes_at: nil, deleted_at: nil })[:deleted_at] = log["time"]
+      end
+    end
+    disks.values
   end
 
   # The steps of a dev environment's start (START_STEPS) that ended, in

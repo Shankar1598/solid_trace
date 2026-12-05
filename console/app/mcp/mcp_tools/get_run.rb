@@ -15,7 +15,9 @@ module McpTools
       A dev environment is a person's shell on a new VM, with no agent, report or PR. Its answer starts with attach,
       the command that attaches to its shell (null when its Execution does not run), ready (true when the shell is
       ready), and start_steps: each step of its start (#{RunView::START_STEPS.join(', ')}) with
-      the time it ended and its seconds from the step before.
+      the time it ended and its seconds from the step before. disks lists the disks of its VMs that the delete of
+      each VM kept: name, deletes_at (when the Dispatcher deletes it) and deleted_at (null while it is kept). The next
+      dev environment of the same person and base branch mounts the newest kept disk at ~/previous, read only.
       executions lists each Execution in order: started_at, ended_at, duration_seconds, the reason it ended,
       exit_code, account, VM, the actor who started it, its form (headless, or interactive for a take-over) and,
       for an interactive Execution, attach: the command that attaches a person to its terminal. report is the last

@@ -221,9 +221,23 @@ class RunPageTest < ActionDispatch::IntegrationTest
     assert_equal [ attach, true ], view["environment"].values_at("attach", "ready")
     assert_equal [ [ "queued", nil ], [ "VM ready", 125 ], [ "cloned", 15 ], [ "setup returned", 1 ], [ "shell ready", 1 ] ],
       view.dig("environment", "start_steps").map { |s| s.values_at("name", "seconds") }
+    assert_equal [], view.dig("environment", "disks"), "the VM is not deleted: no disk is kept"
     assert_nil view["take_over"], "the dev environment's section has the attach command"
     assert_nil view["report"]
     assert_equal({ "stop" => "solidtrace stop run_1", "environments" => "solidtrace env list" }, view["commands"])
+  end
+
+  test "a dev environment shows the kept disk of its deleted VM and when the Dispatcher deletes it" do
+    list = [
+      event(1, "2026-10-03T10:00:00Z", "created", "queued"),
+      event(2, "2026-10-03T11:00:00Z", "stop", "stopped"),
+      event(3, "2026-10-03T11:01:00Z", "disk_kept", "stopped", "disk.name" => "env-run_1", "disk.deletes_at" => "2026-10-10T11:01:00Z")
+    ]
+    stub_run(list, pr_url: "", run_kind: "environment", machine_kind: "dev-us-east1", vm: "env-run_1")
+    sign_in_as(@member)
+
+    assert_equal [ { "name" => "env-run_1", "deletes_at" => "2026-10-10T11:01:00Z", "deleted_at" => nil } ],
+      page.dig("environment", "disks")
   end
 
   test "an Execution that has not ended has no end and no duration" do

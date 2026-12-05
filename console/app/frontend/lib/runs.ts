@@ -77,6 +77,17 @@ export interface RunEnvironment {
   /** True when its shell is ready. */
   ready: boolean
   start_steps: RunStartStep[]
+  /** The disks of its VMs that their deletes kept: the next dev environment of the branch mounts the newest. */
+  disks: RunKeptDisk[]
+}
+
+/** The disk of a dev environment's VM that the delete of the VM kept, until deletes_at. */
+export interface RunKeptDisk {
+  name: string
+  /** When the Dispatcher deletes it. */
+  deletes_at: string | null
+  /** When the Dispatcher deleted it; null while it is kept. */
+  deleted_at: string | null
 }
 
 export const WAITING_ON_PERSON: RunState = 'waiting_on_person'

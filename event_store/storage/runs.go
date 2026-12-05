@@ -84,6 +84,10 @@ import (
 //     cloned, setup returned, shell ready): execution.id, step.name,
 //     step.seconds (from the Execution's start, on the Dispatcher's clock)
 //     and step.wrapper_time (when the wrapper saw the step end).
+//   - disk_kept (the delete of a dev environment's VM kept its disk):
+//     disk.name and disk.deletes_at (when the Dispatcher deletes it, RFC
+//     3339). disk_deleted (the Dispatcher deleted it at the end of its
+//     keep time): disk.name.
 //   - interventions (message_accepted, interrupt, stop, take_over,
 //     account_switched, continue): actor.* is the actor who did it.
 //   - closed: run.close_reason (pr_merged, pr_declined or no_activity)
