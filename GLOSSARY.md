@@ -385,7 +385,7 @@ A **Project**'s settings for the **Factory**: its repository and folder, the bra
 _Avoid_: factory config, factory.yaml
 
 **Factory file**:
-The file `.solidtrace/factory.toml` in a repository that says how the **Factory** works on it: the machine kind, the setup command, the named check commands, the extra hosts that agents can reach, the time limits of an **Execution** and more patterns that a work-in-progress save leaves out. Its `[environment]` block has the setup command of a **Dev environment** (it starts the background work and returns at once) and its idle and total limits. The **Dispatcher** reads it from the default branch only, from the **Project**'s folder first and then from the root, when it starts each Execution, so a change applies after a person merges it. A file with an error fails the **Run** with the reason.
+The file `.solidtrace/factory.toml` in a repository that says how the **Factory** works on it: the machine kind, the setup command, the named check commands, the extra hosts that agents can reach, the time limits of an **Execution** and more patterns that a work-in-progress save leaves out. Its `[environment]` block has the setup command of a **Dev environment** (it starts the background work and returns at once) and its idle and total limits. The **Dispatcher** reads it from the default branch only, from the **Project**'s folder first and then from the root, when it starts each Execution, so a change applies after a person merges it. A **Dev environment** reads it at its first Execution only: its later Executions, after a lost VM, use the same file. A file with an error fails the **Run** with the reason.
 _Avoid_: factory config, factory.yaml, Factory settings (those are in the Dispatcher)
 
 **Factory memory**:

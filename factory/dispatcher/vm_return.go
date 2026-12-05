@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/solidtrace/cli/dispatcherapi"
@@ -34,6 +35,10 @@ import (
 // maxLostBeforeShell+1 times in a row before its shell is ready ends the
 // dev environment. A VM that comes back, gives the person a shell, and is
 // lost later starts the count again.
+//
+// The later dispatches of a dev environment use the factory file of its
+// first, and a forge or a Runner error does not end the Run at once: the
+// Run stays queued and the Dispatcher tries again (dispatchFailed).
 
 // DefaultEnvironmentReturnWait is how long a dev environment waits for
 // its lost VM to come back, when the operator sets no other wait.
@@ -122,6 +127,110 @@ func lostBeforeShell(tx *sql.Tx, runID string) (int, error) {
 		n++
 	}
 	return n, rows.Err()
+}
+
+// dispatchRetryEvery is how long the dispatch loop waits before it tries
+// again the dispatch of a dev environment that failed (dispatchFailed).
+const dispatchRetryEvery = time.Minute
+
+// dispatchFailed ends the Execution id of runID, which the dispatch could
+// not start, with reason. The later dispatch of a dev environment
+// (run.continued) does not end the Run: its VM, or its last save, holds
+// the person's work, and a forge or a Runner error can pass. The Run
+// stays queued, and the dispatch loop tries again after
+// dispatchRetryEvery, until the dispatches of the Run failed in a row for
+// the return wait. Then, and for each other Run, the Run ends
+// (endByDispatcher), and the VM loop deletes the VM.
+func (d *Dispatcher) dispatchFailed(run checkoutOfRun, runID, id, reason string) {
+	if run.continued {
+		now, wait := d.now(), d.config.environmentReturnWait()
+		if first := d.retries.failed(runID, now); now.Sub(first) < wait {
+			reason += fmt.Sprintf(": the dev environment stays queued, and the Dispatcher tries again in %s",
+				dispatchRetryEvery)
+			if err := d.store.retryDispatch(id, reason, now); err != nil {
+				d.log.Error("could not keep a dev environment queued after its dispatch failed", "run", runID,
+					"execution", id, "error", err)
+			}
+			return
+		}
+		reason += fmt.Sprintf(": the dispatch of the dev environment failed for %s in a row", wait)
+	}
+	d.retries.done(runID)
+	d.endByDispatcher(id, reason, nil)
+}
+
+// dispatchRetries holds, for each dev environment whose later dispatch
+// failed, the time of the first failure in a row and of the last. The
+// Dispatcher keeps them in memory: after its restart, the count starts
+// again.
+type dispatchRetries struct {
+	mu   sync.Mutex
+	runs map[string]dispatchRetry
+}
+
+type dispatchRetry struct{ first, last time.Time }
+
+// waits tells if the Run's last failure was less than dispatchRetryEvery
+// before now.
+func (r *dispatchRetries) waits(runID string, now time.Time) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	f, ok := r.runs[runID]
+	return ok && now.Sub(f.last) < dispatchRetryEvery
+}
+
+// failed records a failure of the Run at now, and gives the first of the
+// failures in a row.
+func (r *dispatchRetries) failed(runID string, now time.Time) time.Time {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.runs == nil {
+		r.runs = map[string]dispatchRetry{}
+	}
+	f, ok := r.runs[runID]
+	if !ok {
+		f.first = now
+	}
+	f.last = now
+	r.runs[runID] = f
+	return f.first
+}
+
+// done forgets the failures of the Run.
+func (r *dispatchRetries) done(runID string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.runs, runID)
+}
+
+// retryDispatch ends the dispatched Execution id, which the Dispatcher
+// could not start, with reason, and keeps its queued Run queued with the
+// reason, for the next try. A Run that a stop ended keeps the stop.
+func (s *store) retryDispatch(id, reason string, at time.Time) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var runID string
+	err = tx.QueryRow(`UPDATE executions SET state = ?, ended_at = ?, end_reason = ? WHERE id = ? AND state = ?
+		RETURNING run_id`, dispatcherapi.ExecutionEnded, at.UnixMicro(), reason, id, dispatcherapi.ExecutionDispatched).
+		Scan(&runID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE runs SET reason = ? WHERE id = ? AND state = ?`, reason, runID,
+		dispatcherapi.StateQueued); err != nil {
+		return err
+	}
+	if err := recordEvent(tx, at, runID, eventExecutionEnded, map[string]any{"execution.id": id,
+		"execution.reason": reason}); err != nil {
+		return err
+	}
+	return s.commit(tx)
 }
 
 // replaceLostVMs replaces the VM of each dev environment that waited for

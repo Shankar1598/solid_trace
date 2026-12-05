@@ -123,6 +123,9 @@ func (d *Dispatcher) dispatchQueued(ctx context.Context) {
 // dispatch makes an Execution for a queued Run and gives it to the
 // Runner. The Execution's task waits for the workload (see started).
 func (d *Dispatcher) dispatch(ctx context.Context, runID string) {
+	if d.retries.waits(runID, d.now()) {
+		return
+	}
 	id := newRunID()
 	ready := make(chan struct{})
 	d.dispatching.Store(id, ready)
@@ -146,7 +149,7 @@ func (d *Dispatcher) dispatch(ctx context.Context, runID string) {
 	file, err := d.dispatchFactoryFile(ctx, run, id)
 	if err != nil {
 		d.log.Warn("the factory file fails a Run", "run", runID, "execution", id, "error", err)
-		d.endByDispatcher(id, err.Error(), nil)
+		d.dispatchFailed(run, runID, id, err.Error())
 		return
 	}
 	if run.kind == dispatcherapi.RunEnvironment && run.baseBranch == "" {
@@ -159,9 +162,10 @@ func (d *Dispatcher) dispatch(ctx context.Context, runID string) {
 	}
 	if err != nil {
 		d.log.Error("the Runner could not start an Execution", "run", runID, "execution", id, "error", err)
-		d.endByDispatcher(id, "the Runner could not start the Execution: "+err.Error(), nil)
+		d.dispatchFailed(run, runID, id, "the Runner could not start the Execution: "+err.Error())
 		return
 	}
+	d.retries.done(runID)
 	if err := d.store.setWorkload(id, workload); err != nil {
 		d.log.Error("could not keep an Execution's workload", "execution", id, "error", err)
 	}
@@ -204,14 +208,12 @@ func (d *Dispatcher) keepDefaultBranch(ctx context.Context, runID string, run ch
 
 // dispatchFactoryFile reads the Run's factory file from the default
 // branch, keeps it for the Execution, and adds its extra hosts to the
-// Squid allowlist before the Execution starts.
+// Squid allowlist before the Execution starts. A dev environment's later
+// Execution uses the file that its first dispatch kept, with no read: a
+// lost VM changes nothing of its setup and limits, and a forge error
+// cannot stop its return.
 func (d *Dispatcher) dispatchFactoryFile(ctx context.Context, run checkoutOfRun, executionID string) (factoryFile, error) {
-	f, repository, err := d.checkoutForge(run)
-	if err != nil {
-		return factoryFile{}, err
-	}
-	run.repository = repository
-	file, err := d.readFactoryFile(ctx, f, run.repository, run.folder)
+	file, err := d.runFactoryFile(ctx, &run)
 	if err != nil {
 		return factoryFile{}, err
 	}
@@ -219,7 +221,9 @@ func (d *Dispatcher) dispatchFactoryFile(ctx context.Context, run checkoutOfRun,
 	if err == nil {
 		err = d.store.setFactoryFile(executionID, encoded)
 	}
-	if err == nil {
+	// The repository's hosts are of its default branch: a file that an
+	// earlier dispatch kept does not change them.
+	if err == nil && run.keptFile == "" {
 		err = d.store.setRepositoryHosts(run.repository, run.folder, file.AllowedHosts, d.now())
 	}
 	if err != nil {
@@ -234,6 +238,26 @@ func (d *Dispatcher) dispatchFactoryFile(ctx context.Context, run checkoutOfRun,
 			"to the Squid allowlist: %w", err)
 	}
 	return file, nil
+}
+
+// runFactoryFile is the factory file of the Run's next Execution: the
+// file that the dev environment's first dispatch kept, else the file of
+// the repository's default branch. It sets run.repository.
+func (d *Dispatcher) runFactoryFile(ctx context.Context, run *checkoutOfRun) (factoryFile, error) {
+	if run.keptFile != "" {
+		file, err := decodeFactoryFile(run.keptFile)
+		if err != nil {
+			return factoryFile{}, fmt.Errorf("the Dispatcher could not read the factory file of the first Execution: %w",
+				err)
+		}
+		return file, nil
+	}
+	f, repository, err := d.checkoutForge(*run)
+	if err != nil {
+		return factoryFile{}, err
+	}
+	run.repository = repository
+	return d.readFactoryFile(ctx, f, run.repository, run.folder)
 }
 
 // watchLoop reads the Runner's events. An Execution whose wrapper is gone

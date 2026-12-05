@@ -156,13 +156,26 @@ type checkoutOfRun struct {
 	// vm is the VM of a dev environment: its Executions run only on the
 	// node of that name ("" for a task Run).
 	vm string
+	// continued is true for a dev environment that had an Execution
+	// before the one to dispatch: its VM, or its last save, holds the
+	// person's work (dispatchFailed).
+	continued bool
+	// keptFile is the factory file that the first dispatch of a dev
+	// environment kept ("" for a task Run, or none).
+	keptFile string
 }
 
 func (s *store) runCheckout(runID string) (checkoutOfRun, error) {
 	var c checkoutOfRun
-	err := s.db.QueryRow(`SELECT organization_id, project_id, repository, folder, base_branch, kind, machine_kind, vm
-		FROM runs WHERE id = ?`, runID).Scan(&c.organizationID, &c.projectID, &c.repository, &c.folder, &c.baseBranch,
-		&c.kind, &c.machineKind, &c.vm)
+	err := s.db.QueryRow(`SELECT organization_id, project_id, repository, folder, base_branch, kind, machine_kind, vm,
+		(SELECT count(*) FROM executions e WHERE e.run_id = r.id) > 1,
+		COALESCE((SELECT factory_file FROM executions e WHERE e.run_id = r.id AND factory_file != ''
+			ORDER BY dispatched_at, rowid LIMIT 1), '')
+		FROM runs r WHERE id = ?`, runID).Scan(&c.organizationID, &c.projectID, &c.repository, &c.folder,
+		&c.baseBranch, &c.kind, &c.machineKind, &c.vm, &c.continued, &c.keptFile)
+	if c.kind != dispatcherapi.RunEnvironment {
+		c.continued, c.keptFile = false, ""
+	}
 	return c, err
 }
 

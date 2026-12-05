@@ -98,6 +98,9 @@ type Dispatcher struct {
 	// dispatching holds a channel for each Execution that the Runner is
 	// starting; it closes when the Runner gave the workload.
 	dispatching sync.Map
+	// retries are the dev environments whose later dispatch failed
+	// (dispatchFailed).
+	retries dispatchRetries
 	// prLocks holds one pr call of a Run at a time.
 	prLocks runLocks
 	wake    chan struct{}
