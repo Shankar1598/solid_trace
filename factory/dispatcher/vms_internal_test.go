@@ -73,22 +73,31 @@ func TestTheVMCommandsBringEachVMToWhatItsRunNeeds(t *testing.T) {
 	}
 
 	create := Config{EnvironmentCreate: "vm create {vm} --kind={kind} {vm} {previous_disk}"}
-	line, err := create.environmentCommand(vmCreate, "env-queued", "dev", "")
+	line, err := create.environmentCommand(vmCommand{op: vmCreate, vm: "env-queued", machineKind: "dev"}, "")
 	if err != nil || line != "vm create env-queued --kind=dev env-queued " {
 		t.Errorf("the create command is %q (%v)", line, err)
 	}
-	line, err = create.environmentCommand(vmCreate, "env-queued", "dev", "env-old")
+	line, err = create.environmentCommand(vmCommand{op: vmCreate, vm: "env-queued", machineKind: "dev"}, "env-old")
 	if err != nil || line != "vm create env-queued --kind=dev env-queued env-old" {
 		t.Errorf("the create command with a kept disk is %q (%v)", line, err)
 	}
-	line, err = Config{EnvironmentDiskDelete: "disk rm {disk} {kind}"}.environmentCommand(diskDelete, "env-old", "dev", "")
-	if err != nil || line != "disk rm env-old dev" {
+	diskRemove := Config{EnvironmentDiskDelete: "disk rm {disk} {kind} {vm}"}
+	line, err = diskRemove.environmentCommand(vmCommand{op: diskDelete, disk: "env-old", machineKind: "dev"}, "")
+	if err != nil || line != "disk rm env-old dev {vm}" {
 		t.Errorf("the disk delete command is %q (%v)", line, err)
 	}
-	if _, err := (Config{}).environmentCommand(vmDelete, "env-x; rm -rf /", "dev", ""); err == nil {
-		t.Error("a VM name that sh does not read as itself is in a command")
+	if _, err := diskRemove.environmentCommand(vmCommand{op: diskDelete, disk: "env-old;reboot", machineKind: "dev"},
+		""); err == nil || !strings.Contains(err.Error(), "the disk") {
+		t.Errorf("a disk delete of a disk name that sh does not read as itself: %v, want an error that names the disk",
+			err)
 	}
-	if _, err := create.environmentCommand(vmCreate, "env-x", "dev", "env-old;reboot"); err == nil {
+	remove := Config{EnvironmentDelete: "rm {vm}"}
+	if _, err := remove.environmentCommand(vmCommand{op: vmDelete, vm: "env-x; rm -rf /", machineKind: "dev"},
+		""); err == nil || !strings.Contains(err.Error(), "the VM") {
+		t.Errorf("a VM name that sh does not read as itself: %v, want an error that names the VM", err)
+	}
+	if _, err := create.environmentCommand(vmCommand{op: vmCreate, vm: "env-x", machineKind: "dev"},
+		"env-old;reboot"); err == nil {
 		t.Error("a disk name that sh does not read as itself is in a command")
 	}
 }
@@ -520,11 +529,13 @@ func TestTheVMOfAnEndedDevEnvironmentIsDeletedWhenNoEnvironmentKindIsLeft(t *tes
 // "" exits 0.
 func TestAVMCommandWithNoTemplateIsAnError(t *testing.T) {
 	c := Config{EnvironmentCreate: "make {vm}"}
-	if _, err := c.environmentCommand(vmDelete, "env-r1", "dev-us-east1", ""); err == nil ||
-		!strings.Contains(err.Error(), EnvEnvironmentDelete) {
+	vm := vmCommand{vm: "env-r1", machineKind: "dev-us-east1"}
+	vm.op = vmDelete
+	if _, err := c.environmentCommand(vm, ""); err == nil || !strings.Contains(err.Error(), EnvEnvironmentDelete) {
 		t.Errorf("a delete with no template: %v, want an error that names %s", err, EnvEnvironmentDelete)
 	}
-	if line, err := c.environmentCommand(vmCreate, "env-r1", "dev-us-east1", ""); err != nil || line != "make env-r1" {
+	vm.op = vmCreate
+	if line, err := c.environmentCommand(vm, ""); err != nil || line != "make env-r1" {
 		t.Errorf("a create: %q, %v", line, err)
 	}
 }

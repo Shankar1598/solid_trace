@@ -384,30 +384,29 @@ func (c Config) environmentProblems() []string {
 	return problems
 }
 
-// environmentCommand is the command line of op on the VM vm of the
-// machine kind machineKind, from the operator's template: {vm} and
-// {kind} become the two names, and {previous_disk} becomes previous, the
-// kept disk that a create gives the VM ("" is none). For diskDelete, vm is
-// the disk, and {disk} becomes its name. Each name has only the
-// characters of shellSafe, so it needs no quotes.
-func (c Config) environmentCommand(op vmOp, vm, machineKind, previous string) (string, error) {
-	template, name, word := c.EnvironmentCreate, EnvEnvironmentCreate, "{vm}"
-	switch op {
-	case vmDelete:
-		template, name = c.EnvironmentDelete, EnvEnvironmentDelete
-	case diskDelete:
-		template, name, word = c.EnvironmentDiskDelete, EnvEnvironmentDiskDelete, "{disk}"
-	}
+// environmentCommand is the command line of cmd, from the operator's
+// template: {vm} (or {disk} for a disk delete) becomes the name of the
+// command's target, {kind} the machine kind, and {previous_disk} becomes
+// previous, the kept disk that a create gives the VM ("" is none). Each
+// name has only the characters of shellSafe, so it needs no quotes.
+func (c Config) environmentCommand(cmd vmCommand, previous string) (string, error) {
+	op := vmOps[cmd.op]
+	template := op.template(c)
 	if strings.TrimSpace(template) == "" {
-		// sh -c "" exits 0: the VM would count as made or deleted.
-		return "", fmt.Errorf("%s is not set: the Dispatcher cannot %s %s", name, op, vm)
+		// sh -c "" exits 0: the target would count as made or deleted.
+		return "", fmt.Errorf("%s is not set: the Dispatcher cannot run the %s command of the %s %s", op.setting,
+			cmd.op, op.noun, cmd.target())
 	}
-	if !shellSafe.MatchString(vm) || !shellSafe.MatchString(machineKind) ||
-		(previous != "" && !shellSafe.MatchString(previous)) {
-		return "", fmt.Errorf("the VM %q, the machine kind %q or the disk %q has a character that is not a letter, "+
-			"a digit, - or _", vm, machineKind, previous)
+	// previous is the one name that can be empty.
+	for _, name := range []struct{ what, value string }{{op.noun, cmd.target()}, {"machine kind", cmd.machineKind},
+		{"kept disk", cmp.Or(previous, "none")}} {
+		if !shellSafe.MatchString(name.value) {
+			return "", fmt.Errorf("the %s %q is empty or has a character that is not a letter, a digit, - or _",
+				name.what, name.value)
+		}
 	}
-	return strings.NewReplacer(word, vm, "{kind}", machineKind, "{previous_disk}", previous).Replace(template), nil
+	return strings.NewReplacer(op.word, cmd.target(), "{kind}", cmd.machineKind, "{previous_disk}", previous).
+		Replace(template), nil
 }
 
 // shellSafe is a word that sh reads as itself.
@@ -566,6 +565,13 @@ func reasonWaitingForSave(run string) string {
 		"its end (at most %d minutes)", run, int(endSaveWait.Minutes()))
 }
 
+// sameKeySQL joins the Run r to the Run me when the two have the same
+// Organization, Project, kind, person and base branch: the key of a
+// restore, and of the kept disk that a new VM mounts (disks.go).
+const sameKeySQL = `r.organization_id = me.organization_id AND r.project_id = me.project_id AND r.kind = me.kind
+	AND r.started_by_kind = me.started_by_kind AND r.started_by_id = me.started_by_id
+	AND r.base_branch = me.base_branch`
+
 // savingEnvironment is the newest ended dev environment, of the same
 // Organization, Project, person and base branch as the dev environment
 // runID, that has an Execution that has not ended ("": none). A stop ends
@@ -576,10 +582,7 @@ func reasonWaitingForSave(run string) string {
 // restore continues with the saves that exist.
 func savingEnvironment(tx *sql.Tx, runID string, at time.Time) (string, error) {
 	var run string
-	err := tx.QueryRow(`SELECT r.id FROM runs me
-		JOIN runs r ON r.organization_id = me.organization_id AND r.project_id = me.project_id AND r.kind = me.kind
-			AND r.started_by_kind = me.started_by_kind AND r.started_by_id = me.started_by_id
-			AND r.base_branch = me.base_branch AND r.id != me.id
+	err := tx.QueryRow(`SELECT r.id FROM runs me JOIN runs r ON `+sameKeySQL+` AND r.id != me.id
 		WHERE me.id = ? AND NOT me.fresh AND me.created_at > ? AND r.closed_at IS NULL
 			AND r.state IN `+inList(len(endedStates))+`
 			AND EXISTS (SELECT 1 FROM executions e WHERE e.run_id = r.id AND e.state != ?)
@@ -600,10 +603,7 @@ func savingEnvironment(tx *sql.Tx, runID string, at time.Time) (string, error) {
 // such Execution's end.
 func environmentRestore(tx *sql.Tx, runID, execution string) (*dispatcherapi.Restore, error) {
 	rows, err := tx.Query(`SELECT r.id, e.id, e.ended_at, e.machine_lost, e.taken_over_by_name, e.not_saved
-		FROM runs me
-		JOIN runs r ON r.organization_id = me.organization_id AND r.project_id = me.project_id AND r.kind = me.kind
-			AND r.started_by_kind = me.started_by_kind AND r.started_by_id = me.started_by_id
-			AND r.base_branch = me.base_branch
+		FROM runs me JOIN runs r ON `+sameKeySQL+`
 		JOIN executions e ON e.run_id = r.id
 		WHERE me.id = ? AND e.id != ? AND e.state = ?
 			AND (e.saved OR e.not_saved = ? OR (e.not_saved = ? AND e.ready_at IS NOT NULL))

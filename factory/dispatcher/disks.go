@@ -76,7 +76,8 @@ type keptDisk struct {
 func diskCommands(disks []keptDisk, retry bool) []vmCommand {
 	var commands []vmCommand
 	for _, k := range disks {
-		c := vmCommand{op: diskDelete, run: k.run, vm: k.name, machineKind: k.machineKind, failed: k.deleteError != ""}
+		c := vmCommand{op: diskDelete, run: k.run, disk: k.name, machineKind: k.machineKind,
+			failed: k.deleteError != ""}
 		if !c.failed || retry {
 			commands = append(commands, c)
 		}
@@ -84,19 +85,23 @@ func diskCommands(disks []keptDisk, retry bool) []vmCommand {
 	return commands
 }
 
-// mountedSQL is true when a VM that is not deleted mounts the disk d, or
-// is to be made with it (vms.previous_disk). A VM whose creates with the
-// disk failed maxCreatesWithDisk times is made with no disk.
-var mountedSQL = fmt.Sprintf(`EXISTS (SELECT 1 FROM vms m WHERE m.previous_disk = d.name AND m.deleted_at IS NULL
-	AND m.previous_failures < %d)`, maxCreatesWithDisk)
+// mountedSQL is the SQL condition that a VM that is not deleted, other
+// than the VM except, mounts the disk disk, or is to be made with it
+// (vms.previous_disk). disk and except are SQL expressions. A VM whose
+// creates with the disk failed maxCreatesWithDisk times is made with no
+// disk.
+func mountedSQL(disk, except string) string {
+	return fmt.Sprintf(`EXISTS (SELECT 1 FROM vms m WHERE m.previous_disk = %s AND m.name != %s
+		AND m.deleted_at IS NULL AND m.previous_failures < %d)`, disk, except, maxCreatesWithDisk)
+}
 
 // disksToDelete are the kept disks that are not deleted, that were kept
 // at or before cutoff, and that no VM mounts. The keep time of a disk
 // that a VM mounted does not start again: the disk goes after that VM.
 func (s *store) disksToDelete(cutoff time.Time) ([]keptDisk, error) {
 	rows, err := s.db.Query(`SELECT d.name, d.run_id, d.machine_kind, d.delete_error FROM disks d
-		WHERE d.deleted_at IS NULL AND d.kept_at <= ? AND NOT `+mountedSQL+` ORDER BY d.kept_at, d.name`,
-		cutoff.UnixMicro())
+		WHERE d.deleted_at IS NULL AND d.kept_at <= ? AND NOT `+mountedSQL("d.name", "''")+`
+		ORDER BY d.kept_at, d.name`, cutoff.UnixMicro())
 	if err != nil {
 		return nil, err
 	}
@@ -126,21 +131,21 @@ func (s *store) recordDiskDelete(c vmCommand, result error, at time.Time) error 
 		if len(why) > maxVMError {
 			why = why[:maxVMError]
 		}
-		if _, err := tx.Exec(`UPDATE disks SET delete_error = ? WHERE name = ?`, why, c.vm); err != nil {
+		if _, err := tx.Exec(`UPDATE disks SET delete_error = ? WHERE name = ?`, why, c.disk); err != nil {
 			return err
 		}
 		return s.commit(tx)
 	}
 	var runID string
 	err = tx.QueryRow(`UPDATE disks SET deleted_at = ?, delete_error = '' WHERE name = ? AND deleted_at IS NULL
-		RETURNING run_id`, at.UnixMicro(), c.vm).Scan(&runID)
+		RETURNING run_id`, at.UnixMicro(), c.disk).Scan(&runID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	if err := recordEvent(tx, at, runID, eventDiskDeleted, map[string]any{"disk.name": c.vm}); err != nil {
+	if err := recordEvent(tx, at, runID, eventDiskDeleted, map[string]any{"disk.name": c.disk}); err != nil {
 		return err
 	}
 	return s.commit(tx)
@@ -153,26 +158,21 @@ func (s *store) recordDiskDelete(c vmCommand, result error, at time.Time) error 
 // dev environment mounts no disk of another Run. A disk is on one VM at a
 // time, and a disk whose keep time ended is not chosen.
 
-// sameKeySQL joins the Run r to the Run me when the two have the same
-// Organization, Project, kind, person and base branch.
-const sameKeySQL = `r.organization_id = me.organization_id AND r.project_id = me.project_id AND r.kind = me.kind
-	AND r.started_by_kind = me.started_by_kind AND r.started_by_id = me.started_by_id
-	AND r.base_branch = me.base_branch`
-
 // previousDiskWait is the longest time, from the start of a dev
 // environment, that the create of its first VM waits for the delete of the
 // VM of an earlier dev environment of the same key: that VM's wrapper
 // saves at the end (endSaveWait), and then the VM loop deletes it.
 const previousDiskWait = 10 * time.Minute
 
-// previousDisk is the kept disk that the create of the dev VM vm gives it
-// ("": none). The first create chooses it, and each later create of the VM
-// gives the same disk, until maxCreatesWithDisk of them failed: then none.
-// wait is true when the create must wait for the delete of a VM whose disk
-// is to be the newest. That is the Run's own VM that the VM vm replaces,
-// unless its delete failed, and the VM of an ended dev environment of the
-// same key, for at most previousDiskWait from the start of the Run.
-func (s *store) previousDisk(vm string, at time.Time) (disk string, wait bool, err error) {
+// choosePreviousDisk is the kept disk that the create of the dev VM vm
+// gives it ("": none). The first create chooses it, and each later create
+// of the VM gives the same disk, until maxCreatesWithDisk of them failed:
+// then none. wait is true when the create must wait for the delete of a VM
+// whose disk is to be the newest. That is the Run's own VM that the VM vm
+// replaces, unless its delete failed, and the VM of an ended dev
+// environment of the same key, for at most previousDiskWait from the start
+// of the Run.
+func (s *store) choosePreviousDisk(vm string, at time.Time) (disk string, wait bool, err error) {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return "", false, err
@@ -202,11 +202,8 @@ func (s *store) previousDisk(vm string, at time.Time) (disk string, wait bool, e
 	err = tx.QueryRow(`SELECT d.name FROM vms v JOIN runs me ON me.id = v.run_id
 		JOIN runs r ON `+sameKeySQL+` JOIN disks d ON d.run_id = r.id JOIN vms dv ON dv.name = d.name
 		WHERE v.name = ? AND d.deleted_at IS NULL AND d.kept_at > ? AND dv.created_at IS NOT NULL
-			AND (r.id = me.id OR NOT me.fresh)
-			AND NOT EXISTS (SELECT 1 FROM vms m WHERE m.previous_disk = d.name AND m.name != v.name
-				AND m.deleted_at IS NULL AND m.previous_failures < ?)
-		ORDER BY d.kept_at DESC, d.name DESC LIMIT 1`, vm, at.Add(-s.keep()).UnixMicro(), maxCreatesWithDisk).
-		Scan(&disk)
+			AND (r.id = me.id OR NOT me.fresh) AND NOT `+mountedSQL("d.name", "v.name")+`
+		ORDER BY d.kept_at DESC, d.name DESC LIMIT 1`, vm, at.Add(-s.keep()).UnixMicro()).Scan(&disk)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return "", false, err
 	}

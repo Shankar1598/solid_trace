@@ -34,10 +34,10 @@ func insertDevRun(t *testing.T, s *store, r devRun) {
 	}
 }
 
-// chosenDisk is previousDisk of the VM vm, which must not wait.
+// chosenDisk is choosePreviousDisk of the VM vm, which must not wait.
 func chosenDisk(t *testing.T, s *store, vm string, at time.Time) string {
 	t.Helper()
-	disk, wait, err := s.previousDisk(vm, at)
+	disk, wait, err := s.choosePreviousDisk(vm, at)
 	if err != nil || wait {
 		t.Fatalf("the disk of %s: %q, wait %v, %v", vm, disk, wait, err)
 	}
@@ -148,7 +148,7 @@ func TestTheCreateOfADevVMWaitsForTheDeleteOfTheVMWhoseDiskItMounts(t *testing.T
 	}
 	t.Run("the VM of an ended dev environment", func(t *testing.T) {
 		s := prepare(t)
-		if _, wait, err := s.previousDisk("env-next", at.Add(time.Minute)); err != nil || !wait {
+		if _, wait, err := s.choosePreviousDisk("env-next", at.Add(time.Minute)); err != nil || !wait {
 			t.Fatalf("the create waits %v (%v), want a wait for the delete of env-ended", wait, err)
 		}
 		if err := s.recordVMCommand(vmCommand{op: vmDelete, run: "ended", vm: "env-ended"}, nil,
@@ -190,7 +190,7 @@ func TestTheCreateOfADevVMWaitsForTheDeleteOfTheVMWhoseDiskItMounts(t *testing.T
 		if err := tx.Commit(); err != nil {
 			t.Fatal(err)
 		}
-		if _, wait, err := s.previousDisk("env-next-2", at.Add(time.Hour)); err != nil || !wait {
+		if _, wait, err := s.choosePreviousDisk("env-next-2", at.Add(time.Hour)); err != nil || !wait {
 			t.Fatalf("the create waits %v (%v), want a wait for the delete of env-next", wait, err)
 		}
 		if err := s.recordVMCommand(vmCommand{op: vmDelete, run: "next", vm: "env-next", replaced: true}, nil,

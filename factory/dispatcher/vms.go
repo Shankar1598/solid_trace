@@ -1,6 +1,7 @@
 package dispatcher
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"os/exec"
@@ -31,26 +32,59 @@ type runVM struct {
 	createError, deleteError string
 }
 
-// vmOp is a command of the operator on a VM.
+// vmOp is a command of the operator: on the VM of a dev environment, or
+// on a kept disk (disks.go).
 type vmOp string
 
 const (
-	vmCreate vmOp = "create"
-	vmDelete vmOp = "delete"
-	// diskDelete deletes a kept disk (disks.go): vmCommand.vm is the
-	// disk's name.
+	vmCreate   vmOp = "create"
+	vmDelete   vmOp = "delete"
 	diskDelete vmOp = "disk delete"
 )
 
-// vmCommand is a command to run on the VM of a dev environment.
+// vmCommand is a command of the operator: on the VM vm of the dev
+// environment run, or (diskDelete) on the kept disk disk of a VM of run.
 type vmCommand struct {
 	op                   vmOp
 	run, vm, machineKind string
+	disk                 string
 	// failed is true when the same command failed before.
 	failed bool
 	// replaced is runVM.replaced.
 	replaced bool
 }
+
+// vmOpSpec is what is different for each vmOp.
+type vmOpSpec struct {
+	// setting is the Config setting of the command's template, template
+	// gives its value, and word is the word in it that becomes the name of
+	// the command's target.
+	setting, word string
+	template      func(Config) string
+	// noun names the target in an error and in a key, and attribute names
+	// it in a Log.
+	noun, attribute string
+	// record keeps the result of the command.
+	record func(*store, vmCommand, error, time.Time) error
+}
+
+var vmOps = map[vmOp]vmOpSpec{
+	vmCreate: {setting: EnvEnvironmentCreate, word: "{vm}", template: func(c Config) string { return c.EnvironmentCreate },
+		noun: "VM", attribute: "factory.vm", record: (*store).recordVMCommand},
+	vmDelete: {setting: EnvEnvironmentDelete, word: "{vm}", template: func(c Config) string { return c.EnvironmentDelete },
+		noun: "VM", attribute: "factory.vm", record: (*store).recordVMCommand},
+	diskDelete: {setting: EnvEnvironmentDiskDelete, word: "{disk}",
+		template: func(c Config) string { return c.EnvironmentDiskDelete }, noun: "disk", attribute: "factory.disk",
+		record: (*store).recordDiskDelete},
+}
+
+// target is the name of what c works on: its disk or its VM.
+func (c vmCommand) target() string { return cmp.Or(c.disk, c.vm) }
+
+// key is what c works on, so that one command at a time runs on each: the
+// create and the delete of a VM have the same key, and the delete of its
+// disk has another one.
+func (c vmCommand) key() string { return vmOps[c.op].noun + " " + c.target() }
 
 // vmCommands are the commands that bring the VMs that are not deleted to
 // what their Runs need: a create for the current VM of a Run that has
@@ -124,11 +158,7 @@ func (d *Dispatcher) vmLoop(ctx context.Context, every time.Duration) {
 			d.log.Error("could not read the kept disks of the dev VMs", "error", err)
 		}
 		for _, c := range append(vmCommands(vms, retry), diskCommands(disks, retry)...) {
-			// A disk has the name of its VM.
-			key := c.vm
-			if c.op == diskDelete {
-				key = "disk " + c.vm
-			}
+			key := c.key()
 			if busy[key] {
 				continue
 			}
@@ -165,9 +195,8 @@ func (d *Dispatcher) vmLoop(ctx context.Context, every time.Duration) {
 // VM stops none: the Execution that waited for it ended at the
 // replacement, and the Run's next Execution waits for the new VM. A
 // command that the Dispatcher's stop killed keeps no result: the next
-// start runs it again. A create gives the VM the kept disk that
-// previousDisk chooses, and does not run while it waits for that disk. It
-// tells if it ran the command.
+// start runs it again. A create does not run while it waits for the kept
+// disk that its VM mounts (prepareCreate). It tells if it ran the command.
 func (d *Dispatcher) runVMCommand(ctx context.Context, c vmCommand) bool {
 	if c.op == vmDelete && !c.replaced {
 		d.stopWorkloads(ctx, c.run)
@@ -175,19 +204,13 @@ func (d *Dispatcher) runVMCommand(ctx context.Context, c vmCommand) bool {
 	var previous, line string
 	var err error
 	if c.op == vmCreate {
-		// The disk to mount is of the same base branch. A dev environment
-		// that names none is of the repository's default branch, which the
-		// Dispatcher keeps at the dispatch, after the create: keep it now.
-		if run, err := d.store.runCheckout(c.run); err == nil && run.baseBranch == "" {
-			d.keepDefaultBranch(ctx, c.run, run)
-		}
 		var wait bool
-		if previous, wait, err = d.store.previousDisk(c.vm, d.now()); wait {
+		if previous, wait, err = d.prepareCreate(ctx, c); wait {
 			return false
 		}
 	}
 	if err == nil {
-		line, err = d.config.environmentCommand(c.op, c.vm, c.machineKind, previous)
+		line, err = d.config.environmentCommand(c, previous)
 	}
 	if err == nil {
 		err = runShell(ctx, line)
@@ -195,24 +218,35 @@ func (d *Dispatcher) runVMCommand(ctx context.Context, c vmCommand) bool {
 	if ctx.Err() != nil {
 		return true
 	}
-	record, name := d.store.recordVMCommand, "factory.vm"
-	if c.op == diskDelete {
-		record, name = d.store.recordDiskDelete, "factory.disk"
-	}
-	if err := record(c, err, d.now()); err != nil {
-		d.log.Error("could not keep the result of a VM command", "run", c.run, "vm", c.vm, "error", err)
+	op := vmOps[c.op]
+	if err := op.record(d.store, c, err, d.now()); err != nil {
+		d.log.Error("could not keep the result of a VM command", "run", c.run, op.attribute, c.target(), "error", err)
 	}
 	switch {
 	case err == nil:
-		d.log.Info("the VM command is done", "command", string(c.op), "run", c.run, "vm", c.vm, "machine_kind", c.machineKind)
+		d.log.Info("the VM command is done", "command", string(c.op), "run", c.run, op.attribute, c.target(),
+			"machine_kind", c.machineKind)
 	case c.failed:
-		d.log.Warn("the VM command failed again", "command", string(c.op), "run", c.run, "vm", c.vm, "error", err)
+		d.log.Warn("the VM command failed again", "command", string(c.op), "run", c.run, op.attribute, c.target(),
+			"error", err)
 	default:
 		d.warn("the "+string(c.op)+" command of a dev environment's VM failed: the Dispatcher tries it again "+
-			"each minute", "factory.run", c.run, name, c.vm, "factory.machine_kind", c.machineKind,
+			"each minute", "factory.run", c.run, op.attribute, c.target(), "factory.machine_kind", c.machineKind,
 			"error", err.Error())
 	}
 	return true
+}
+
+// prepareCreate is the kept disk that the create c gives its VM
+// (choosePreviousDisk), and wait is true when the create must wait for
+// that disk. The disk is of the same base branch. A dev environment that
+// names no base branch is of the repository's default branch, which the
+// Dispatcher keeps at the dispatch, after the create: it keeps it now.
+func (d *Dispatcher) prepareCreate(ctx context.Context, c vmCommand) (previous string, wait bool, err error) {
+	if run, err := d.store.runCheckout(c.run); err == nil && run.baseBranch == "" {
+		d.keepDefaultBranch(ctx, c.run, run)
+	}
+	return d.store.choosePreviousDisk(c.vm, d.now())
 }
 
 // stopWorkloads stops each workload of the Run's Executions on the
