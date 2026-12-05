@@ -5,7 +5,7 @@
 On a Debian or Ubuntu machine, from the newest [release](https://github.com/Shankar1598/solid_trace/releases):
 
 ```bash
-git clone --branch v0.14.1 https://github.com/Shankar1598/solid_trace.git
+git clone --branch v0.27.3 https://github.com/Shankar1598/solid_trace.git
 cd solid_trace
 deploy/setup-gcp
 ```
