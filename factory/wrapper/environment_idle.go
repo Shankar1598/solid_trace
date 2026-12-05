@@ -47,7 +47,8 @@ type environmentLimits struct{ idle, total, warning time.Duration }
 
 // environmentClock is the state of the idle rule between two scans.
 type environmentClock struct {
-	// start is the Execution's start: the total limit counts from it.
+	// start is the dev environment's start: the total limit counts from
+	// it.
 	start time.Time
 	// idleSince is the last time that a person was on the machine, or
 	// that no idle time counted.
@@ -55,6 +56,14 @@ type environmentClock struct {
 	// warnedIdle and warnedTotal are true when the warning of that end
 	// went. A person who comes back resets warnedIdle.
 	warnedIdle, warnedTotal bool
+}
+
+// newEnvironmentClock is the clock of an Execution that started at
+// start, after the dev environment's earlier Executions used the time
+// used of its total limit (dispatcherapi.Limits.UsedSeconds). The idle
+// time counts from start.
+func newEnvironmentClock(start time.Time, used time.Duration) environmentClock {
+	return environmentClock{start: start.Add(-used), idleSince: start}
 }
 
 // environmentStep is what the rule does after a scan: a warning to the

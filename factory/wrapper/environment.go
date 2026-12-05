@@ -342,9 +342,10 @@ func loginShell(name string) string {
 }
 
 // watchEnvironment ends a dev environment at its limits, which count on
-// cfg.clock: the total limit from start (the task call), and the idle
-// limit from the last time that a person was on the machine, or that no
-// idle time counted (environmentClock). No idle time counts until the
+// cfg.clock: the total limit from start (the task call) less the time
+// that the Run's earlier Executions used (Limits.UsedSeconds), and the
+// idle limit from the last time that a person was on the machine, or that
+// no idle time counted (environmentClock). No idle time counts until the
 // tick after the shell is ready, and while the scan fails. The limits
 // count each limitEvery; the scan of the machine is each presenceEvery,
 // and between two scans the last scan holds. Each change of what the
@@ -352,7 +353,7 @@ func loginShell(name string) string {
 // machine. It replaces watchLimits.
 func (e *execution) watchEnvironment(ctx context.Context, start time.Time) {
 	limits := environmentLimits{idle: e.task.Limits.Idle(), total: e.task.Limits.Total(), warning: environmentWarning}
-	clock := environmentClock{start: start, idleSince: start}
+	clock := newEnvironmentClock(start, e.task.Limits.Used())
 	tick := time.NewTicker(e.cfg.limitEvery)
 	defer tick.Stop()
 	var (

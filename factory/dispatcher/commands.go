@@ -358,12 +358,12 @@ func (s *store) unansweredStops(before time.Time) ([]storedExecution, error) {
 	return list, rows.Err()
 }
 
-// pastTheBackstop gives the running Executions that started more than
-// their total limit plus backstopMargin before now, and have no stop
-// command yet.
+// pastTheBackstop gives the running Executions whose total limit
+// (from totalStartSQL) plus backstopMargin passed before now, and that
+// have no stop command yet.
 func (s *store) pastTheBackstop(now time.Time) ([]string, error) {
 	rows, err := s.db.Query(`SELECT id FROM executions e WHERE state = ? AND started_at IS NOT NULL
-		AND started_at + (CASE WHEN total_limit > 0 THEN total_limit ELSE ? END) * 1000000 + ? < ?
+		AND `+totalStartSQL+` + (CASE WHEN total_limit > 0 THEN total_limit ELSE ? END) * 1000000 + ? < ?
 		AND NOT EXISTS (SELECT 1 FROM commands c WHERE c.execution_id = e.id AND c.kind = ?)`,
 		dispatcherapi.ExecutionRunning, defaultLimits.TotalSeconds, backstopMargin.Microseconds(), now.UnixMicro(),
 		dispatcherapi.CommandStop)

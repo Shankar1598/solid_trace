@@ -938,7 +938,7 @@ The operator sets the most dev environments of each machine kind, such as 15. At
 **Stop** it with `solidtrace stop <run id>`, the Stop button on its Run page, or the MCP tool `stop_run`. It also ends by itself:
 
 - At its idle limit, 1 hour unless the factory file sets another: for that time, no person was attached with hc and no person had a login session on the VM.
-- At its total limit, 12 hours unless the factory file sets another.
+- At its total limit, 12 hours unless the factory file sets another. It counts from the start, also when the dev environment continues after a lost VM.
 
 Each end that is not a stop has a warning in the shell 10 minutes before it. A person who attaches again resets the idle time. Set the setup command and the limits in the factory file:
 

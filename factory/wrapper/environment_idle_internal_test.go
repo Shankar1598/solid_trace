@@ -180,6 +180,35 @@ func TestADevEnvironmentEndsAtItsTotalLimitAlsoWithAPersonAttached(t *testing.T)
 	}
 }
 
+// The total limit counts from the dev environment's first start: the
+// Execution after a lost machine, with 11 hours used, gets the warning 50
+// minutes after its start and the end 60 minutes after it. The idle time
+// counts from its own start.
+func TestTheTotalLimitCountsFromTheFirstStartAfterALostMachine(t *testing.T) {
+	start := time.Date(2026, 12, 4, 20, 0, 0, 0, time.UTC)
+	c := newEnvironmentClock(start, 11*time.Hour)
+	for minute := 1; minute <= 60; minute++ {
+		var step environmentStep
+		c, step = c.next(attached, start.Add(time.Duration(minute)*time.Minute), testLimits)
+		switch {
+		case minute == 50:
+			want := "This dev environment ends in 10m, at its total limit of 12h."
+			if !strings.HasPrefix(step.warning, want) {
+				t.Errorf("minute %d: %+v, want the warning %q", minute, step, want)
+			}
+		case minute == 60:
+			if step.end != "the total limit of 12h passed" {
+				t.Errorf("minute %d: %+v, want the total end", minute, step)
+			}
+		case step != environmentStep{}:
+			t.Errorf("minute %d: %+v, want nothing", minute, step)
+		}
+	}
+	if c := newEnvironmentClock(start, 11*time.Hour); !c.idleSince.Equal(start) {
+		t.Errorf("the idle time counts from %s, want the Execution's start %s", c.idleSince, start)
+	}
+}
+
 // utmpRecord is one record of a utmp file.
 func utmpRecordOf(kind int16, pid int32, line string) []byte {
 	r := make([]byte, utmpRecord)

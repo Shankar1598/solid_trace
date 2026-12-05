@@ -605,9 +605,18 @@ type Limits struct {
 	// output stream, or in a take-over, with no work in the terminal.
 	IdleSeconds int64 `json:"idle_seconds"`
 	// TotalSeconds is the longest time of the Execution, from its task
-	// call.
+	// call. For a dev environment, it is the longest time of the Run,
+	// from the task call of its first Execution: see UsedSeconds.
 	TotalSeconds int64 `json:"total_seconds"`
+	// UsedSeconds is the time of the total limit that passed before this
+	// Execution's task call: the time from the task call of the dev
+	// environment's first Execution (0 for a task Run). A dev environment
+	// that a lost machine continues does not get its total limit again.
+	UsedSeconds int64 `json:"used_seconds,omitempty"`
 }
+
+// Used is the time of the total limit that passed before the task call.
+func (l Limits) Used() time.Duration { return time.Duration(l.UsedSeconds) * time.Second }
 
 // Idle is the idle limit, or the default for 0.
 func (l Limits) Idle() time.Duration {

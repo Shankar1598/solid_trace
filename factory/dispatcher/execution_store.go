@@ -238,6 +238,13 @@ func (s *store) setPlace(id string, place dispatcherapi.TaskRequest) error {
 	return err
 }
 
+// totalStartSQL is the time from which the total limit of the started
+// Execution e counts: the start of the first Execution of a dev
+// environment, so that a lost machine does not give the dev environment
+// its total limit again, else the start of e.
+var totalStartSQL = `COALESCE((SELECT min(f.started_at) FROM executions f JOIN runs fr ON fr.id = f.run_id
+	WHERE f.run_id = e.run_id AND fr.kind = '` + string(dispatcherapi.RunEnvironment) + `'), e.started_at)`
+
 // startExecution marks a dispatched Execution running and its Run
 // running, keeps its total limit from limits, and gives the Run's prompt
 // and Agent session id (made at the Run's first Execution). A second call
@@ -287,16 +294,19 @@ func (s *store) startExecution(id string, at time.Time, limits dispatcherapi.Lim
 			return run, err
 		}
 	}
-	var started int64
+	var started, totalStart int64
 	var startedBy, attributes string
 	err = tx.QueryRow(`SELECT prompt, session_id, project, repository, folder, base_branch, EXISTS (SELECT 1 FROM executions e WHERE e.run_id = r.id
 		AND e.id != ? AND e.started_at IS NOT NULL), (SELECT started_at FROM executions WHERE id = ?),
-		(SELECT total_limit FROM executions WHERE id = ?), started_by_kind, attributes FROM runs r WHERE id = ?`, id, id, id, runID).
+		(SELECT `+totalStartSQL+` FROM executions e WHERE e.id = ?),
+		(SELECT total_limit FROM executions WHERE id = ?), started_by_kind, attributes FROM runs r WHERE id = ?`, id, id, id, id,
+		runID).
 		Scan(&run.prompt, &run.sessionID, &run.project, &run.repository, &run.folder, &run.baseBranch, &run.resume, &started,
-			&run.limits.TotalSeconds, &startedBy, &attributes)
+			&totalStart, &run.limits.TotalSeconds, &startedBy, &attributes)
 	if err != nil {
 		return run, err
 	}
+	run.limits.UsedSeconds = (started - totalStart) / int64(time.Second/time.Microsecond)
 	if run.cause, err = causeOf(startedBy, attributes); err != nil {
 		return run, err
 	}

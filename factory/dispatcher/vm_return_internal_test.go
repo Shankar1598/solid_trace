@@ -108,6 +108,33 @@ func TestALostDevEnvironmentWaitsForTheSameVM(t *testing.T) {
 	}
 }
 
+// The total limit of a dev environment counts from the start of its
+// first Execution: the Execution after a lost machine gets the time that
+// was used (UsedSeconds), and the Dispatcher's backstop stops it at the
+// total limit of the Run plus backstopMargin, not of the Execution.
+func TestTheTotalLimitOfADevEnvironmentCountsFromItsFirstStart(t *testing.T) {
+	s := testStore(t, filepath.Join(t.TempDir(), "d.sqlite3"))
+	at := time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)
+	environmentRun(t, s, at, true)
+	readyShell(t, s, "e1", at)
+	lost := at.Add(3 * time.Hour)
+	if _, err := s.loseMachine("e1", lost); err != nil {
+		t.Fatal(err)
+	}
+	next := lost.Add(5 * time.Minute)
+	run := nextExecution(t, s, "e2", next, true)
+	if run.limits.Used() != next.Sub(at) || run.limits.Total() != defaultLimits.Total() {
+		t.Errorf("the limits of e2 are %+v, want the total limit with %s used", run.limits, next.Sub(at))
+	}
+	end := at.Add(defaultLimits.Total() + backstopMargin)
+	if due, err := s.pastTheBackstop(end.Add(-time.Second)); err != nil || len(due) != 0 {
+		t.Errorf("before the Run's total limit plus the margin, the backstop stops %v (%v), want none", due, err)
+	}
+	if due, err := s.pastTheBackstop(end.Add(time.Second)); err != nil || !slices.Equal(due, []string{"e2"}) {
+		t.Errorf("after the Run's total limit plus the margin, the backstop stops %v (%v), want e2", due, err)
+	}
+}
+
 // The Run's reason says that it waits for its VM until the Runner gives
 // the next Execution a machine: then the VM is back.
 func TestTheReasonSaysThatTheRunWaitsForItsVMUntilTheVMIsBack(t *testing.T) {
