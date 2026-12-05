@@ -124,12 +124,12 @@ type Config struct {
 	EnvironmentCreate string
 	EnvironmentDelete string
 	// EnvironmentDiskDelete is the shell command that deletes the kept
-	// disk {disk} of a dev VM of the machine kind {kind} (disks.go). Exit 0
+	// disk {disk} of a dev environment's VM of the machine kind {kind} (disks.go). Exit 0
 	// is done: a delete of a disk that does not exist exits 0 too. It is
 	// necessary when there is an environment kind.
 	EnvironmentDiskDelete string
 	// EnvironmentDiskKeep is how long the Dispatcher keeps the disk of a
-	// dev VM after the VM's delete (DefaultEnvironmentDiskKeep when 0).
+	// dev environment's VM after its delete (DefaultEnvironmentDiskKeep when 0).
 	EnvironmentDiskKeep time.Duration
 	// EnvironmentReturnWait is how long a dev environment waits for its
 	// lost VM to come back before a new VM replaces it
@@ -522,7 +522,7 @@ func readConfig(path string, getenv func(string) string) (Config, error) {
 	if v := value(EnvEnvironmentDiskKeep); v != "" {
 		d, err := time.ParseDuration(v)
 		if err != nil || d <= 0 {
-			c.diskKeepProblem = EnvEnvironmentDiskKeep + " (how long the Dispatcher keeps the disk of a dev VM " +
+			c.diskKeepProblem = EnvEnvironmentDiskKeep + " (how long the Dispatcher keeps the disk of a dev environment's VM " +
 				"after the VM's delete) must be a duration such as 168h, not " + fmt.Sprintf("%q", v)
 		}
 		c.EnvironmentDiskKeep = d

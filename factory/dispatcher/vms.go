@@ -155,7 +155,7 @@ func (d *Dispatcher) vmLoop(ctx context.Context, every time.Duration) {
 		}
 		disks, err := d.store.disksToDelete(d.now().Add(-d.store.keep()))
 		if err != nil {
-			d.log.Error("could not read the kept disks of the dev VMs", "error", err)
+			d.log.Error("could not read the kept disks", "error", err)
 		}
 		for _, c := range append(vmCommands(vms, retry), diskCommands(disks, retry)...) {
 			key := c.key()

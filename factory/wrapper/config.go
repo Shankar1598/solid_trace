@@ -50,10 +50,10 @@ const (
 	// configuration and CLAUDE_CONFIG_DIR (<home>/.claude). The end
 	// deletes it, except at the end of a dev environment.
 	EnvHome = "WRAPPER_HOME"
-	// EnvPreviousDisk is where a dev VM has the kept disk of an earlier dev
-	// VM (dispatcherapi.Task.PreviousDisk): a block device, which the
-	// wrapper mounts read only, or a folder, which it binds read only
-	// (default /dev/disk/by-id/google-previous-part1: the root partition of
+	// EnvPreviousDisk is where the VM of a dev environment has the kept
+	// disk of an earlier VM (dispatcherapi.Task.PreviousDisk): a block
+	// device, which the wrapper mounts read only, or a folder, which it
+	// binds read only (default /dev/disk/by-id/google-previous-part1: the root partition of
 	// the disk with the device name previous, on Google Cloud). The
 	// wrapper mounts it at <home>/previous.
 	EnvPreviousDisk = "WRAPPER_PREVIOUS_DISK"
@@ -141,7 +141,7 @@ type config struct {
 }
 
 // previousDir is where a dev environment mounts the kept disk of an
-// earlier dev VM: ~/previous of the run user.
+// earlier VM: ~/previous of the run user.
 func (c config) previousDir() string { return filepath.Join(c.home, "previous") }
 
 // attachCommand is the command that attaches a person to a take-over of

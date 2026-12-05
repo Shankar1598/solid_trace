@@ -91,7 +91,7 @@ func TestTheOperatorSetsTheStartWaitOfADevEnvironment(t *testing.T) {
 	}
 }
 
-// The operator sets how long the Dispatcher keeps the disk of a dev VM.
+// The operator sets how long the Dispatcher keeps the disk of a dev environment's VM.
 // A value that is not a positive duration is a Check error.
 func TestTheOperatorSetsTheKeepTimeOfADevVMsDisk(t *testing.T) {
 	valid := map[string]string{

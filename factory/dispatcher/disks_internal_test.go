@@ -151,7 +151,7 @@ func skippedOf(t *testing.T, s *store, vm string) string {
 	return skipped
 }
 
-// The create of a dev VM waits for the delete of the VM whose disk is to
+// The create of a VM of a dev environment waits for the delete of the VM whose disk is to
 // be the newest: the VM of an ended dev environment of the same branch, and
 // the Run's own VM that the new VM replaces. It waits for at most
 // previousDiskWait from its first wait, also while the delete fails (the VM
@@ -436,7 +436,7 @@ func TestTheDispatcherDeletesAKeptDiskAfterItsKeepTime(t *testing.T) {
 	}
 }
 
-// The delete of a dev VM keeps its disk: the Dispatcher records the disk
+// The delete of a dev environment's VM keeps its disk: the Dispatcher records the disk
 // with the VM's Run, and the Run gets the run event disk_kept with the end
 // of the keep time. A VM that no create made has no disk.
 func TestTheDeleteOfADevVMKeepsItsDisk(t *testing.T) {

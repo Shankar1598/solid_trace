@@ -10,23 +10,23 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// The kept disks of the dev VMs. The delete of a dev VM keeps its boot
-// disk: on Google Cloud, the stateful policy of the dev pool's group keeps
-// it (auto-delete NEVER). A person can have files on the VM that the WIP
+// The kept disks of the VMs of the dev environments. The delete of such a
+// VM keeps its boot disk: on Google Cloud, the stateful policy of the dev
+// pool's group keeps it (auto-delete NEVER). A person can have files on the VM that the WIP
 // save does not keep: files that git ignores, large files, the home, and
 // the work after the last checkpoint. The Dispatcher records each kept
 // disk with the VM's name and Run, and so with the Run's Organization,
 // Project, person and base branch.
 
 // DefaultEnvironmentDiskKeep is how long the Dispatcher keeps the disk of
-// a dev VM after the VM's delete, when the operator sets no other time.
+// a dev environment's VM after the VM's delete, when the operator sets no other time.
 const DefaultEnvironmentDiskKeep = 7 * 24 * time.Hour
 
 // eventDiskKept is the run event of a kept disk: disk.name, and
 // disk.deletes_at, when the keep time ends.
 const eventDiskKept = "disk_kept"
 
-// keep is how long the Dispatcher keeps the disk of a dev VM.
+// keep is how long the Dispatcher keeps the disk of a dev environment's VM.
 func (s *store) keep() time.Duration {
 	if s.diskKeep > 0 {
 		return s.diskKeep
@@ -59,7 +59,7 @@ func keepDisk(tx *sql.Tx, vm string, keep time.Duration, at time.Time) error {
 // command deleted: disk.name.
 const eventDiskDeleted = "disk_deleted"
 
-// maxCreatesWithDisk is how many creates of a dev VM with a kept disk can
+// maxCreatesWithDisk is how many creates of a dev environment's VM with a kept disk can
 // fail before the Dispatcher makes the VM with no disk. A zonal disk
 // forces the VM into the disk's zone, which can have no Spot capacity.
 const maxCreatesWithDisk = 2
@@ -152,21 +152,21 @@ func (s *store) recordDiskDelete(c vmCommand, result error, at time.Time) error 
 	return s.commit(tx)
 }
 
-// The disk that a new dev VM mounts. The create of a dev VM gives it the
+// The disk that a new VM of a dev environment mounts. Its create gives it the
 // newest kept disk of the same Organization, Project, person and base
 // branch (the restore key of environmentRestore), read only. For a VM that
 // replaces a lost VM of the same Run, that is the lost VM's disk. A fresh
 // dev environment mounts no disk of another Run. A disk is on one VM at a
 // time, and a disk whose keep time ended is not chosen.
 
-// previousDiskWait is the longest time that the create of a dev VM waits
+// previousDiskWait is the longest time that the create of a VM waits
 // for the delete of a VM whose disk it is to mount (choosePreviousDisk).
 // The wrapper of an ended dev environment saves at the end (endSaveWait),
 // and then the VM loop deletes its VM. A delete that fails is tried again
 // each minute.
 const previousDiskWait = 10 * time.Minute
 
-// choosePreviousDisk is the kept disk that the create of the dev VM vm
+// choosePreviousDisk is the kept disk that the create of the VM vm
 // gives it ("": none). The first create chooses it, and each later create
 // of the VM gives the same disk, until maxCreatesWithDisk of them failed:
 // then none. wait is true when the create must wait for the delete of a VM
@@ -249,7 +249,7 @@ func (w waitedVM) skipped() string {
 }
 
 // vmsToWaitFor are the VMs that are not deleted whose delete the create of
-// the dev VM vm waits for: the Run's own VMs that the VM vm replaces, and,
+// the VM vm waits for: the Run's own VMs that the VM vm replaces, and,
 // for the first VM of a dev environment that is not fresh, the VMs of the
 // ended dev environments of the same key. A VM with no create that exited
 // 0 has no disk to wait for.

@@ -480,13 +480,13 @@ type Task struct {
 	// came back says why and when the VM went. Restore can be of another
 	// Run: it does not say it.
 	LostMachine *LostMachine `json:"lost_machine,omitempty"`
-	// PreviousDisk is the kept disk of an earlier dev VM that the dev
+	// PreviousDisk is the kept disk of an earlier dev environment's VM that the dev
 	// environment's VM has read only (nil: none). The wrapper mounts it at
 	// ~/previous, and the first shell says whose files are there.
 	PreviousDisk *PreviousDisk `json:"previous_disk,omitempty"`
 }
 
-// PreviousDisk is the kept disk of an earlier dev VM: of the newest ended
+// PreviousDisk is the kept disk of an earlier VM of a dev environment: of the newest ended
 // dev environment of the same person, Project and base branch, or of the
 // Run's own VM that a new VM replaced.
 type PreviousDisk struct {

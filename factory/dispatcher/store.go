@@ -581,7 +581,7 @@ var migrations = []string{
 	ALTER TABLE vms ADD COLUMN previous_disk TEXT;
 	ALTER TABLE vms ADD COLUMN previous_failures INTEGER NOT NULL DEFAULT 0;`,
 
-	// What a dev VM's first shell says about the disks that it does not
+	// What the first shell on a dev environment's VM says about the disks that it does not
 	// mount (disks.go). previous_wait_since is when the create of the VM
 	// first waited for the delete of a VM whose disk it is to mount (NULL:
 	// it did not wait). previous_error is the error of the last create with
