@@ -221,6 +221,9 @@ type startedRun struct {
 	// restore is set when the Run's last machines were lost, or a
 	// take-over ended: the wrapper restores their work-in-progress save.
 	restore *dispatcherapi.Restore
+	// lostMachine is the last lost machine of a dev environment (nil:
+	// none, or a task Run).
+	lostMachine *dispatcherapi.LostMachine
 }
 
 // setPlace keeps the machine of an Execution that has not ended, the
@@ -298,6 +301,9 @@ func (s *store) startExecution(id string, at time.Time, limits dispatcherapi.Lim
 		return run, err
 	}
 	if run.restore, err = restoreOf(tx, runID, id); err != nil {
+		return run, err
+	}
+	if run.lostMachine, err = lastLostMachine(tx, runID); err != nil {
 		return run, err
 	}
 	run.startedAt = time.UnixMicro(started).UTC()

@@ -268,6 +268,7 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 		Form:              run.form,
 		Restore:           run.restore,
 		Kind:              e.kind,
+		LostMachine:       run.lostMachine,
 	})
 }
 

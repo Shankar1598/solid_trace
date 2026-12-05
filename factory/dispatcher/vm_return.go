@@ -103,6 +103,25 @@ func waitForVMReturn(tx *sql.Tx, runID, id, lost string, started bool, at time.T
 	return r, markRestarted(tx, id)
 }
 
+// lastLostMachine is the last lost machine of the dev environment runID:
+// why, and when its Execution ended. It is nil for a dev environment that
+// lost no machine, and for a task Run.
+func lastLostMachine(tx *sql.Tx, runID string) (*dispatcherapi.LostMachine, error) {
+	var l dispatcherapi.LostMachine
+	var at int64
+	err := tx.QueryRow(`SELECT e.machine_lost, e.ended_at FROM executions e JOIN runs r ON r.id = e.run_id
+		WHERE e.run_id = ? AND r.kind = ? AND e.machine_lost != '' AND e.ended_at IS NOT NULL
+		ORDER BY e.ended_at DESC, e.rowid DESC LIMIT 1`, runID, dispatcherapi.RunEnvironment).Scan(&l.Reason, &at)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	l.At = time.UnixMicro(at).UTC()
+	return &l, nil
+}
+
 // lostBeforeShell counts the ended Executions of the Run, newest first,
 // that lost their machine before their shell was ready, until one that
 // does not. An Execution that did not start and lost no machine (one

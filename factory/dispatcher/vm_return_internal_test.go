@@ -92,6 +92,10 @@ func TestALostDevEnvironmentWaitsForTheSameVM(t *testing.T) {
 			if run.form != dispatcherapi.FormInteractive {
 				t.Errorf("the next Execution's form is %q, want a take-over", run.form)
 			}
+			want := dispatcherapi.LostMachine{Reason: c.lost, At: at.Add(time.Hour)}
+			if run.lostMachine == nil || *run.lostMachine != want {
+				t.Errorf("the next Execution's lost machine is %+v, want %+v", run.lostMachine, want)
+			}
 			if got := runState(t, s, "r1"); got.State != dispatcherapi.StateTakenOver ||
 				got.Reason != "taken over by "+ana.name {
 				t.Errorf("the dev environment is %s (%q), want taken over by Ana", got.State, got.Reason)
@@ -405,6 +409,12 @@ func TestTheNextExecutionOnTheNewVMRestoresTheRunsOwnSave(t *testing.T) {
 	}
 	if run.restore == nil || run.restore.Run != "" || !slices.Equal(run.restore.Executions, []string{"e1"}) {
 		t.Errorf("the Restore on the new VM is %+v, want the Run's own save of e1", run.restore)
+	}
+	// The Execution that the replacement ended lost no machine: the last
+	// lost machine is still e1's.
+	wantLost := dispatcherapi.LostMachine{Reason: dispatcherapi.MachineLost, At: lost}
+	if run.lostMachine == nil || *run.lostMachine != wantLost {
+		t.Errorf("the lost machine on the new VM is %+v, want %+v", run.lostMachine, wantLost)
 	}
 	// A third VM after a second loss is the Run's third.
 	if _, err := s.loseMachine("e3", lost.Add(wait)); err != nil {

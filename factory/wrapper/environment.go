@@ -151,7 +151,7 @@ func (e *execution) keepCheckout(ctx context.Context, environ []string) (bool, e
 	if info, err := os.Stat(e.workDir); err != nil || !info.IsDir() {
 		return false, fmt.Errorf("the checkout has no folder %s, the Project's folder", folder)
 	}
-	e.shellNote = "SolidTrace: " + cameBackNote(e.task.Restore)
+	e.shellNote = "SolidTrace: " + cameBackNote(e.task.LostMachine)
 	fmt.Fprintf(e.log, "wrapper: the VM came back: the wrapper keeps the checkout %s and the home of the Run %s\n",
 		checkout, e.task.RunID)
 	return true, nil
@@ -174,12 +174,13 @@ func (e *execution) hasCompleteCheckout(ctx context.Context, environ []string, c
 	return true
 }
 
-// cameBackNote is the line of the first shell on a VM that came back. r
-// says when and why the VM went (nil: not known).
-func cameBackNote(r *dispatcherapi.Restore) string {
+// cameBackNote is the line of the first shell on a VM that came back. l
+// is the Run's last lost machine: why and when the VM went (nil: not
+// known, as from an older Dispatcher).
+func cameBackNote(l *dispatcherapi.LostMachine) string {
 	went := "this VM was lost"
-	if r != nil && r.Reason != "" {
-		went = fmt.Sprintf("this VM was lost (%s at %s)", r.Reason, r.LostAt.UTC().Format("15:04 MST"))
+	if l != nil && l.Reason != "" {
+		went = fmt.Sprintf("this VM was lost (%s at %s)", l.Reason, l.At.UTC().Format("15:04 MST"))
 	}
 	return went + " and came back with its disk: your checkout, your home and the Docker volumes are as they were, " +
 		"and the setup command ran again."

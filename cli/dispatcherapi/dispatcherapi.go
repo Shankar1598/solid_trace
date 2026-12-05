@@ -475,6 +475,19 @@ type Task struct {
 	// command, Limits are its environment limits, and the wrapper starts
 	// the run user's login shell in the terminal, with no harness.
 	Kind RunKind `json:"kind,omitempty"`
+	// LostMachine is the last lost machine of a dev environment's Run,
+	// before this Execution (nil: none). The first shell on a VM that
+	// came back says why and when the VM went. Restore can be of another
+	// Run: it does not say it.
+	LostMachine *LostMachine `json:"lost_machine,omitempty"`
+}
+
+// LostMachine is a machine of a Run that went: why, and when the
+// Execution on it ended.
+type LostMachine struct {
+	// Reason is EndPreempted, EndMachineStopped or MachineLost.
+	Reason string    `json:"reason"`
+	At     time.Time `json:"at"`
 }
 
 // Restore tells a new Execution that the machine of the Run's last
