@@ -72,6 +72,8 @@ services:
     environment:
       FAKES_REPOS: example/factory-test
       FAKES_SUBMODULES: example/factory-test:vendor/lib=example/factory-lib
+      # The Personal Bitbucket token of a dev environment's person on this stack (README.md).
+      FAKES_PERSON_TOKENS: person-token-for-tests=admin@solidtrace.local
     networks:
       factory:
         aliases: [forge, tracker]

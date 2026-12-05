@@ -12,7 +12,9 @@
 #
 # It calls the Compute Engine API with curl. The token is the token of the server VM's service
 # account, from the metadata server. The Dispatcher's image has curl, and it has no gcloud. The
-# service account needs roles/compute.instanceAdmin.v1 on the groups.
+# service account needs roles/compute.instanceAdmin.v1 on the groups (createInstances,
+# deleteInstances, listManagedInstances), and likely roles/iam.serviceAccountUser on the dev pool's
+# service account (not proven yet: docs/factory.md, "Environment pools").
 #
 # Exit 0 is done. A create of a VM that the group has exits 0 too. A delete of a VM that the
 # group does not have exits 0 too. A lookup that Google does not answer is a failure. Each
