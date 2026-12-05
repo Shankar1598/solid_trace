@@ -224,7 +224,8 @@ func TestTheDisksStepKeepsNoDiskOfAVMThatIsDeleted(t *testing.T) {
 	if n := count(t, s, `SELECT count(*) FROM disks`); n != 0 {
 		t.Errorf("%d kept disks after the step, want none", n)
 	}
-	if n := count(t, s, `SELECT count(*) FROM vms WHERE previous_disk IS NULL AND previous_failures = 0`); n != 2 {
+	if n := count(t, s, `SELECT count(*) FROM vms WHERE previous_disk IS NULL AND previous_failures = 0
+		AND previous_wait_since IS NULL AND previous_error = '' AND previous_skipped = ''`); n != 2 {
 		t.Errorf("%d VMs have no disk to mount chosen, want both", n)
 	}
 	vms, err := s.runVMs()

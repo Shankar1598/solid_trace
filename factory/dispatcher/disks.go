@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/solidtrace/cli/dispatcherapi"
@@ -158,20 +159,21 @@ func (s *store) recordDiskDelete(c vmCommand, result error, at time.Time) error 
 // dev environment mounts no disk of another Run. A disk is on one VM at a
 // time, and a disk whose keep time ended is not chosen.
 
-// previousDiskWait is the longest time, from the start of a dev
-// environment, that the create of its first VM waits for the delete of the
-// VM of an earlier dev environment of the same key: that VM's wrapper
-// saves at the end (endSaveWait), and then the VM loop deletes it.
+// previousDiskWait is the longest time that the create of a dev VM waits
+// for the delete of a VM whose disk it is to mount (choosePreviousDisk).
+// The wrapper of an ended dev environment saves at the end (endSaveWait),
+// and then the VM loop deletes its VM. A delete that fails is tried again
+// each minute.
 const previousDiskWait = 10 * time.Minute
 
 // choosePreviousDisk is the kept disk that the create of the dev VM vm
 // gives it ("": none). The first create chooses it, and each later create
 // of the VM gives the same disk, until maxCreatesWithDisk of them failed:
 // then none. wait is true when the create must wait for the delete of a VM
-// whose disk is to be the newest. That is the Run's own VM that the VM vm
-// replaces, unless its delete failed, and the VM of an ended dev
-// environment of the same key, for at most previousDiskWait from the start
-// of the Run.
+// whose disk is to be the newest (vmsToWaitFor). The create waits for at
+// most previousDiskWait from its first wait, also while the delete fails.
+// Then it chooses from the disks that are kept, and the VM's first shell
+// says which disk it does not mount, and why (previous_skipped).
 func (s *store) choosePreviousDisk(vm string, at time.Time) (disk string, wait bool, err error) {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -180,8 +182,9 @@ func (s *store) choosePreviousDisk(vm string, at time.Time) (disk string, wait b
 	defer tx.Rollback()
 	var chosen sql.NullString
 	var failures int
-	if err := tx.QueryRow(`SELECT previous_disk, previous_failures FROM vms WHERE name = ?`, vm).
-		Scan(&chosen, &failures); err != nil {
+	var since sql.NullInt64
+	if err := tx.QueryRow(`SELECT previous_disk, previous_failures, previous_wait_since FROM vms WHERE name = ?`,
+		vm).Scan(&chosen, &failures, &since); err != nil {
 		return "", false, err
 	}
 	if chosen.Valid {
@@ -190,48 +193,131 @@ func (s *store) choosePreviousDisk(vm string, at time.Time) (disk string, wait b
 		}
 		return chosen.String, false, nil
 	}
-	if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM vms v JOIN runs me ON me.id = v.run_id
-		JOIN runs r ON `+sameKeySQL+` JOIN vms w ON w.run_id = r.id
-		WHERE v.name = ? AND w.name != v.name AND w.deleted_at IS NULL AND w.delete_error = ''
-			AND w.created_at IS NOT NULL AND (r.id = me.id OR (NOT me.fresh AND r.state IN `+
-		inList(len(endedStates))+` AND me.created_at > ?)))`,
-		append(append([]any{vm}, anys(endedStates)...), at.Add(-previousDiskWait).UnixMicro())...).
-		Scan(&wait); err != nil || wait {
-		return "", wait, err
+	waits, err := vmsToWaitFor(tx, vm)
+	if err != nil {
+		return "", false, err
 	}
+	var skipped []string
+	switch {
+	case len(waits) > 0 && !since.Valid:
+		if _, err := tx.Exec(`UPDATE vms SET previous_wait_since = ? WHERE name = ?`, at.UnixMicro(), vm); err != nil {
+			return "", false, err
+		}
+		return "", true, s.commit(tx)
+	case len(waits) > 0 && at.Before(time.UnixMicro(since.Int64).Add(previousDiskWait)):
+		return "", true, nil
+	}
+	for _, w := range waits {
+		skipped = append(skipped, w.skipped())
+	}
+	// The Run's own disk comes first: a VM that replaces a lost VM mounts
+	// the lost VM's disk.
 	err = tx.QueryRow(`SELECT d.name FROM vms v JOIN runs me ON me.id = v.run_id
 		JOIN runs r ON `+sameKeySQL+` JOIN disks d ON d.run_id = r.id JOIN vms dv ON dv.name = d.name
 		WHERE v.name = ? AND d.deleted_at IS NULL AND d.kept_at > ? AND dv.created_at IS NOT NULL
 			AND (r.id = me.id OR NOT me.fresh) AND NOT `+mountedSQL("d.name", "v.name")+`
-		ORDER BY d.kept_at DESC, d.name DESC LIMIT 1`, vm, at.Add(-s.keep()).UnixMicro()).Scan(&disk)
+		ORDER BY r.id = me.id DESC, d.kept_at DESC, d.name DESC LIMIT 1`, vm, at.Add(-s.keep()).UnixMicro()).
+		Scan(&disk)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return "", false, err
 	}
-	if _, err := tx.Exec(`UPDATE vms SET previous_disk = ? WHERE name = ?`, disk, vm); err != nil {
+	if _, err := tx.Exec(`UPDATE vms SET previous_disk = ?, previous_skipped = ? WHERE name = ?`, disk,
+		strings.Join(skipped, "; "), vm); err != nil {
 		return "", false, err
 	}
 	return disk, false, s.commit(tx)
 }
 
+// waitedVM is a VM that is not deleted, whose disk a new VM is to mount
+// after its delete.
+type waitedVM struct {
+	name, run string
+	// deleteError is the last failure of its delete ("" is none).
+	deleteError string
+}
+
+// skipped is what the first shell of the new VM says when the wait for the
+// delete of w ended before the delete.
+func (w waitedVM) skipped() string {
+	why := "its delete did not end"
+	if w.deleteError != "" {
+		why = "its delete failed: " + shellText(w.deleteError)
+	}
+	return fmt.Sprintf("the files of %s's VM %s are not at ~/previous, because that VM is not deleted after %d "+
+		"minutes (%s). A disk is mounted only after the delete of its VM", w.run, w.name,
+		int(previousDiskWait.Minutes()), why)
+}
+
+// vmsToWaitFor are the VMs that are not deleted whose delete the create of
+// the dev VM vm waits for: the Run's own VMs that the VM vm replaces, and,
+// for the first VM of a dev environment that is not fresh, the VMs of the
+// ended dev environments of the same key. A VM with no create that exited
+// 0 has no disk to wait for.
+func vmsToWaitFor(tx *sql.Tx, vm string) ([]waitedVM, error) {
+	rows, err := tx.Query(`SELECT w.name, r.id, w.delete_error FROM vms v JOIN runs me ON me.id = v.run_id
+		JOIN runs r ON `+sameKeySQL+` JOIN vms w ON w.run_id = r.id
+		WHERE v.name = ? AND w.name != v.name AND w.deleted_at IS NULL AND w.created_at IS NOT NULL
+			AND (r.id = me.id OR (NOT me.fresh AND r.state IN `+inList(len(endedStates))+`
+				AND NOT EXISTS (SELECT 1 FROM vms o WHERE o.run_id = me.id AND o.name != v.name)))
+		ORDER BY r.id = me.id DESC, w.name`, append([]any{vm}, anys(endedStates)...)...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var waits []waitedVM
+	for rows.Next() {
+		var w waitedVM
+		if err := rows.Scan(&w.name, &w.run, &w.deleteError); err != nil {
+			return nil, err
+		}
+		waits = append(waits, w)
+	}
+	return waits, rows.Err()
+}
+
 // previousDiskOf is the kept disk of the current VM of the dev environment
-// runID, as the Execution's task gives it (nil: none).
+// runID, as the Execution's task gives it (nil: none, and no disk that
+// the VM does not mount after a wait).
 func previousDiskOf(tx *sql.Tx, runID string, keep time.Duration) (*dispatcherapi.PreviousDisk, error) {
 	var p dispatcherapi.PreviousDisk
 	var failures int
-	var keptAt int64
-	err := tx.QueryRow(`SELECT d.name, d.run_id, d.kept_at, v.previous_failures FROM runs r
-		JOIN vms v ON v.name = r.vm JOIN disks d ON d.name = v.previous_disk WHERE r.id = ?`, runID).
-		Scan(&p.Disk, &p.Run, &keptAt, &failures)
+	var lastError string
+	var diskRun sql.NullString
+	var keptAt sql.NullInt64
+	err := tx.QueryRow(`SELECT COALESCE(d.name, ''), d.run_id, d.kept_at, v.previous_failures, v.previous_error,
+		v.previous_skipped FROM runs r JOIN vms v ON v.name = r.vm LEFT JOIN disks d ON d.name = v.previous_disk
+		WHERE r.id = ?`, runID).Scan(&p.Disk, &diskRun, &keptAt, &failures, &lastError, &p.Skipped)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	p.KeptUntil = time.UnixMicro(keptAt).Add(keep).UTC()
+	if !diskRun.Valid {
+		if p.Skipped == "" {
+			return nil, nil
+		}
+		return &dispatcherapi.PreviousDisk{Skipped: p.Skipped}, nil
+	}
+	p.Run = diskRun.String
+	p.KeptUntil = time.UnixMicro(keptAt.Int64).Add(keep).UTC()
 	if failures >= maxCreatesWithDisk {
-		p.NotMounted = fmt.Sprintf("%d creates of this VM with the disk failed (the disk's zone can have no "+
-			"capacity), so this VM was made with no disk", maxCreatesWithDisk)
+		p.NotMounted = fmt.Sprintf("%d creates of this VM with the disk failed, so this VM was made with no disk. "+
+			"The last error: %s", maxCreatesWithDisk, shellText(lastError))
 	}
 	return &p, nil
+}
+
+// maxShellText is the longest error that a shell line of a dev
+// environment shows.
+const maxShellText = 300
+
+// shellText is the error why on one line, of at most maxShellText bytes,
+// for a shell line.
+func shellText(why string) string {
+	why = strings.Join(strings.Fields(why), " ")
+	if len(why) > maxShellText {
+		why = strings.ToValidUTF8(why[:maxShellText], "") + "..."
+	}
+	return why
 }

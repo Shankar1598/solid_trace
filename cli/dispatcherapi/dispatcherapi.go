@@ -500,6 +500,11 @@ type PreviousDisk struct {
 	// NotMounted is why the VM does not have the disk ("": it has it, as
 	// the device previous).
 	NotMounted string `json:"not_mounted,omitempty"`
+	// Skipped is a sentence for the first shell: which disk of an earlier
+	// VM this VM does not mount, because the delete of that VM did not end
+	// in the Dispatcher's wait, and why ("": none). With Skipped, Disk can
+	// be "": the VM mounts no disk.
+	Skipped string `json:"skipped,omitempty"`
 }
 
 // LostMachine is a machine of a Run that went: why, and when the

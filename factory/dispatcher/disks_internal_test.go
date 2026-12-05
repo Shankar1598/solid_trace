@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -129,10 +130,34 @@ func TestANewDevVMMountsTheNewestKeptDiskOfThePersonAndBranch(t *testing.T) {
 	}
 }
 
+// waitsFor fails the test when the create of the VM vm at at does not
+// wait.
+func waitsFor(t *testing.T, s *store, vm string, at time.Time) {
+	t.Helper()
+	if disk, wait, err := s.choosePreviousDisk(vm, at); err != nil || !wait {
+		t.Fatalf("the create of %s at %s: disk %q, wait %v (%v), want a wait", vm, at.Format("15:04:05"), disk,
+			wait, err)
+	}
+}
+
+// skippedOf is what the first shell of the VM vm says about the disk that
+// it does not mount after its wait.
+func skippedOf(t *testing.T, s *store, vm string) string {
+	t.Helper()
+	var skipped string
+	if err := s.db.QueryRow(`SELECT previous_skipped FROM vms WHERE name = ?`, vm).Scan(&skipped); err != nil {
+		t.Fatal(err)
+	}
+	return skipped
+}
+
 // The create of a dev VM waits for the delete of the VM whose disk is to
-// be the newest: the VM of an ended dev environment of the same branch, for
-// at most previousDiskWait from the start, and the Run's own VM that the
-// new VM replaces. A delete that failed is not waited for.
+// be the newest: the VM of an ended dev environment of the same branch, and
+// the Run's own VM that the new VM replaces. It waits for at most
+// previousDiskWait from its first wait, also while the delete fails (the VM
+// loop tries it again each minute). After the wait, it chooses from the
+// disks that are kept, and the first shell says which disk is not mounted,
+// and why.
 func TestTheCreateOfADevVMWaitsForTheDeleteOfTheVMWhoseDiskItMounts(t *testing.T) {
 	at := time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)
 	prepare := func(t *testing.T) *store {
@@ -161,20 +186,44 @@ func TestTheCreateOfADevVMWaitsForTheDeleteOfTheVMWhoseDiskItMounts(t *testing.T
 	})
 	t.Run("after the longest wait", func(t *testing.T) {
 		s := prepare(t)
-		if got := chosenDisk(t, s, "env-next", at.Add(previousDiskWait+time.Second)); got != "" {
+		waitsFor(t, s, "env-next", at.Add(time.Minute))
+		waitsFor(t, s, "env-next", at.Add(previousDiskWait))
+		if got := chosenDisk(t, s, "env-next", at.Add(time.Minute+previousDiskWait)); got != "" {
 			t.Errorf("the create gives %q, want no disk", got)
+		}
+		if got := skippedOf(t, s, "env-next"); !strings.Contains(got, "the files of ended's VM env-ended are not at "+
+			"~/previous") || !strings.Contains(got, "its delete did not end") {
+			t.Errorf("the shell says %q, want that the disk env-ended is not mounted because its delete did not end",
+				got)
 		}
 	})
 	t.Run("a delete that failed", func(t *testing.T) {
 		s := prepare(t)
 		if err := s.recordVMCommand(vmCommand{op: vmDelete, run: "ended", vm: "env-ended"},
-			errors.New("exit status 1"), at); err != nil {
+			errors.New("exit status 1: the API refused"), at); err != nil {
 			t.Fatal(err)
 		}
-		if got := chosenDisk(t, s, "env-next", at.Add(time.Minute)); got != "" {
+		waitsFor(t, s, "env-next", at.Add(time.Minute))
+		if got := chosenDisk(t, s, "env-next", at.Add(time.Minute+previousDiskWait)); got != "" {
 			t.Errorf("the create gives %q, want no disk", got)
 		}
+		if got := skippedOf(t, s, "env-next"); !strings.Contains(got, "env-ended") ||
+			!strings.Contains(got, "its delete failed: exit status 1: the API refused") {
+			t.Errorf("the shell says %q, want that the disk env-ended is not mounted because its delete failed", got)
+		}
+		tx, err := s.db.Begin()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback()
+		if p, err := previousDiskOf(tx, "next", DefaultEnvironmentDiskKeep); err != nil || p == nil ||
+			p.Disk != "" || p.Skipped != skippedOf(t, s, "env-next") {
+			t.Errorf("the task's disk is %+v (%v), want no disk and the line about env-ended", p, err)
+		}
 	})
+	// The delete of the lost VM fails, and the VM loop tries it again each
+	// minute: the new VM waits through the failures, and mounts the lost
+	// VM's disk after the delete.
 	t.Run("the Run's own VM that the new VM replaces", func(t *testing.T) {
 		s := prepare(t)
 		if _, err := s.db.Exec(`UPDATE vms SET created_at = ? WHERE name = 'env-next'`, at.UnixMicro()); err != nil {
@@ -190,15 +239,47 @@ func TestTheCreateOfADevVMWaitsForTheDeleteOfTheVMWhoseDiskItMounts(t *testing.T
 		if err := tx.Commit(); err != nil {
 			t.Fatal(err)
 		}
-		if _, wait, err := s.choosePreviousDisk("env-next-2", at.Add(time.Hour)); err != nil || !wait {
-			t.Fatalf("the create waits %v (%v), want a wait for the delete of env-next", wait, err)
-		}
-		if err := s.recordVMCommand(vmCommand{op: vmDelete, run: "next", vm: "env-next", replaced: true}, nil,
-			at.Add(time.Hour)); err != nil {
+		lost := vmCommand{op: vmDelete, run: "next", vm: "env-next", replaced: true}
+		waitsFor(t, s, "env-next-2", at.Add(time.Hour))
+		if err := s.recordVMCommand(lost, errors.New("exit status 1"), at.Add(time.Hour)); err != nil {
 			t.Fatal(err)
 		}
-		if got := chosenDisk(t, s, "env-next-2", at.Add(time.Hour)); got != "env-next" {
+		waitsFor(t, s, "env-next-2", at.Add(time.Hour+time.Minute))
+		if err := s.recordVMCommand(lost, nil, at.Add(time.Hour+2*time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		if got := chosenDisk(t, s, "env-next-2", at.Add(time.Hour+2*time.Minute)); got != "env-next" {
 			t.Errorf("after the delete, the create gives %q, want env-next", got)
+		}
+		if got := skippedOf(t, s, "env-next-2"); got != "" {
+			t.Errorf("the shell says %q, want no line about a disk that is not mounted", got)
+		}
+	})
+	// The lost VM's delete fails for all of the wait: the new VM mounts no
+	// disk, and its first shell says why the lost VM's disk is not there.
+	t.Run("the Run's own VM whose delete fails for all of the wait", func(t *testing.T) {
+		s := prepare(t)
+		if _, err := s.db.Exec(`UPDATE vms SET created_at = ?, delete_error = 'exit status 1: quota'
+			WHERE name = 'env-next'`, at.UnixMicro()); err != nil {
+			t.Fatal(err)
+		}
+		tx, err := s.db.Begin()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := setRunVM(tx, "next", "env-next-2"); err != nil {
+			t.Fatal(err)
+		}
+		if err := tx.Commit(); err != nil {
+			t.Fatal(err)
+		}
+		waitsFor(t, s, "env-next-2", at.Add(time.Hour))
+		if got := chosenDisk(t, s, "env-next-2", at.Add(time.Hour+previousDiskWait)); got != "" {
+			t.Errorf("the create gives %q, want no disk", got)
+		}
+		if got := skippedOf(t, s, "env-next-2"); !strings.Contains(got, "the files of next's VM env-next are not") ||
+			!strings.Contains(got, "its delete failed: exit status 1: quota") {
+			t.Errorf("the shell says %q, want that the lost VM's disk is not mounted because its delete failed", got)
 		}
 	})
 }
@@ -207,7 +288,8 @@ func TestTheCreateOfADevVMWaitsForTheDeleteOfTheVMWhoseDiskItMounts(t *testing.T
 // disk's zone has no capacity) is tried again with no disk. The task says
 // why the VM has no disk, and the disk is free for another VM.
 func TestADevVMIsMadeWithNoDiskAfterTwoFailedCreatesWithIt(t *testing.T) {
-	w := newVMWorld(t, `echo create {vm} {previous_disk} >>LOG; test -z "{previous_disk}"`, "true",
+	w := newVMWorld(t, `echo create {vm} {previous_disk} >>LOG; test -z "{previous_disk}" ||
+		{ echo "ZONE_RESOURCE_POOL_EXHAUSTED in us-east1-b" >&2; exit 1; }`, "true",
 		func(s *store, at time.Time) {
 			insertDevRun(t, s, devRun{id: "r0", person: ana.id, project: "42", state: dispatcherapi.StateStopped,
 				created: at.Add(-2 * time.Hour)})
@@ -235,7 +317,8 @@ func TestADevVMIsMadeWithNoDiskAfterTwoFailedCreatesWithIt(t *testing.T) {
 	}
 	defer tx.Rollback()
 	p, err := previousDiskOf(tx, "r1", DefaultEnvironmentDiskKeep)
-	if err != nil || p == nil || p.Disk != "env-r0" || p.Run != "r0" || p.NotMounted == "" ||
+	if err != nil || p == nil || p.Disk != "env-r0" || p.Run != "r0" ||
+		!strings.Contains(p.NotMounted, "The last error: exit status 1: ZONE_RESOURCE_POOL_EXHAUSTED in us-east1-b") ||
 		!p.KeptUntil.Equal(w.now.Add(-time.Hour).Add(DefaultEnvironmentDiskKeep)) {
 		t.Errorf("the task's disk is %+v (%v), want env-r0 of r0, not mounted", p, err)
 	}

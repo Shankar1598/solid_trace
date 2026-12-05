@@ -334,10 +334,14 @@ func (s *store) recordVMCommand(c vmCommand, result error, at time.Time) error {
 		if len(why) > maxVMError {
 			why = why[:maxVMError]
 		}
-		// A failed create counts toward maxCreatesWithDisk when the VM has a
-		// kept disk.
-		_, err = tx.Exec(`UPDATE vms SET `+failed+` = ?, previous_failures = previous_failures +
-			(? AND previous_disk IS NOT NULL AND previous_disk != '') WHERE name = ?`, why, c.op == vmCreate, c.vm)
+		// A failed create with a kept disk counts toward
+		// maxCreatesWithDisk, and its error is why the VM does not mount the
+		// disk. A failed delete does not count. SQLite reads the old row in
+		// each expression of the SET.
+		withDisk := fmt.Sprintf(`(%t AND COALESCE(previous_disk, '') != '' AND previous_failures < %d)`,
+			c.op == vmCreate, maxCreatesWithDisk)
+		_, err = tx.Exec(`UPDATE vms SET `+failed+` = ?, previous_failures = previous_failures + `+withDisk+`,
+			previous_error = CASE WHEN `+withDisk+` THEN ? ELSE previous_error END WHERE name = ?`, why, why, c.vm)
 	} else {
 		_, err = tx.Exec(`UPDATE vms SET `+done+` = ?, `+failed+` = '' WHERE name = ?`, at.UnixMicro(), c.vm)
 	}

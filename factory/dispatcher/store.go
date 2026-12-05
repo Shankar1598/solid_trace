@@ -580,6 +580,17 @@ var migrations = []string{
 	CREATE INDEX disks_not_deleted ON disks (run_id) WHERE deleted_at IS NULL;
 	ALTER TABLE vms ADD COLUMN previous_disk TEXT;
 	ALTER TABLE vms ADD COLUMN previous_failures INTEGER NOT NULL DEFAULT 0;`,
+
+	// What a dev VM's first shell says about the disks that it does not
+	// mount (disks.go). previous_wait_since is when the create of the VM
+	// first waited for the delete of a VM whose disk it is to mount (NULL:
+	// it did not wait). previous_error is the error of the last create with
+	// the disk that failed ('' is none). previous_skipped says which disk
+	// the VM does not mount because the delete of its VM did not end in the
+	// wait, and why ('' is none).
+	`ALTER TABLE vms ADD COLUMN previous_wait_since INTEGER;
+	ALTER TABLE vms ADD COLUMN previous_error TEXT NOT NULL DEFAULT '';
+	ALTER TABLE vms ADD COLUMN previous_skipped TEXT NOT NULL DEFAULT '';`,
 }
 
 // store is the Dispatcher's SQLite database.

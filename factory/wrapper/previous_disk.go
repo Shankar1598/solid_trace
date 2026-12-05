@@ -15,10 +15,17 @@ import (
 // the home. The first shell says whose files they are.
 
 // mountPreviousDisk mounts the dev environment's kept disk at
-// ~/previous, and adds the line about it to the first shell's note.
+// ~/previous, and adds the line about it to the first shell's note, and
+// the Dispatcher's line about a disk that the VM does not mount.
 func (e *execution) mountPreviousDisk() {
 	p := e.task.PreviousDisk
 	if p == nil {
+		return
+	}
+	if p.Skipped != "" {
+		defer e.addShellNote(p.Skipped + ".")
+	}
+	if p.Disk == "" {
 		return
 	}
 	until := p.KeptUntil.UTC().Format("2006-01-02 15:04 MST")
