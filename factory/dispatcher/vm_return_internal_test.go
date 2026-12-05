@@ -200,6 +200,51 @@ func TestAStopEndsADevEnvironmentThatWaitsForItsVM(t *testing.T) {
 	}
 }
 
+// The person stops the dev environment, and its VM is lost during the
+// wrapper's end save (a preemption with the end call, or a machine lost
+// with no call): the Run stays stopped. It is not queued for its VM, and
+// the VM goes.
+func TestAStoppedDevEnvironmentWhoseVMIsLostAtTheEndStaysStopped(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		lose func(*store, time.Time) error
+	}{
+		{"a preemption", func(s *store, at time.Time) error {
+			return s.endExecution("e1", dispatcherapi.ExecutionEnd{Reason: dispatcherapi.EndPreempted}, at)
+		}},
+		{"a machine lost with no notice", func(s *store, at time.Time) error {
+			_, err := s.loseMachine("e1", at)
+			return err
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := testStore(t, filepath.Join(t.TempDir(), "d.sqlite3"))
+			at := time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)
+			environmentRun(t, s, at, true)
+			readyShell(t, s, "e1", at)
+			if err := s.stopRun("7", "r1", ana, "stopped by "+ana.name, at); err != nil {
+				t.Fatal(err)
+			}
+			if err := c.lose(s, at.Add(time.Minute)); err != nil {
+				t.Fatal(err)
+			}
+			if got := runState(t, s, "r1"); got.State != dispatcherapi.StateStopped ||
+				got.Reason != "stopped by "+ana.name {
+				t.Errorf("the dev environment is %s (%q), want stopped by Ana", got.State, got.Reason)
+			}
+			if queued, err := s.queuedRuns(); err != nil || len(queued) != 0 {
+				t.Errorf("the queue is %v (%v), want empty", queued, err)
+			}
+			if runs, err := s.lostVMs(at.Add(time.Hour)); err != nil || len(runs) != 0 {
+				t.Errorf("the Runs whose VM is lost are %v (%v): a stopped one waits for no VM", runs, err)
+			}
+			if cmds := vmCommands([]runVM{vmOf(t, s)}, false); len(cmds) != 1 || cmds[0].op != vmDelete {
+				t.Errorf("the VM commands are %+v, want the delete of the stopped dev environment's VM", cmds)
+			}
+		})
+	}
+}
+
 // lostAndWaiting makes the dev environment r1 whose shell was ready on
 // env-r1, and whose machine was lost at lost: the Execution e2 (of the
 // workload w2) waits for the VM.
