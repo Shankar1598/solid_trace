@@ -118,10 +118,18 @@ func (e *execution) checkoutRun(ctx context.Context, environ []string) error {
 		return err
 	}
 	branch := e.task.Branch
-	_, code, err := e.git(ctx, environ, "", "ls-remote", "--exit-code", "--heads", "--", e.task.CloneURL, "refs/heads/"+branch)
-	pushed := err == nil
-	if err != nil && code != 2 {
-		return fmt.Errorf("clone %s: find the Run's branch %s: %w", e.task.Repository, branch, err)
+	// A dev environment always clones its base branch. Its wrapper does
+	// not push the Run's branch, and the agent of a task Run can push a
+	// commit of its choice to it. The work of a dev environment comes
+	// back from its recorded save (restoreWork).
+	pushed := false
+	if !e.environment() {
+		_, code, err := e.git(ctx, environ, "", "ls-remote", "--exit-code", "--heads", "--", e.task.CloneURL,
+			"refs/heads/"+branch)
+		pushed = err == nil
+		if err != nil && code != 2 {
+			return fmt.Errorf("clone %s: find the Run's branch %s: %w", e.task.Repository, branch, err)
+		}
 	}
 	clone := []string{"clone", "--quiet", "--recurse-submodules"}
 	switch {
@@ -158,6 +166,9 @@ func (e *execution) checkoutRun(ctx context.Context, environ []string) error {
 	// command and the harness (lost_machine.go).
 	if err := e.restoreWork(ctx, environ, pushed); err != nil {
 		return err
+	}
+	if e.environment() {
+		e.noteRunBranch(ctx, environ)
 	}
 	e.workDir = filepath.Join(checkout, folder)
 	if info, err := os.Stat(e.workDir); err != nil || !info.IsDir() {

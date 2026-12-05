@@ -38,9 +38,12 @@ import (
 // person, Project and base branch (Restore.Run). The Dispatcher names
 // the older saves too (Restore.Older), and the first that is in its ref
 // comes back: the shell then says that the save at the end of the newest
-// failed, or was not made. The clone is of the base
-// branch, or of the Run's branch when a person pushed it. When that branch
-// has commits that the save does not have, the branch does not win, as it
+// failed, or was not made. The clone is always of the base branch, also
+// on a new VM of the same Run: the wrapper of a dev environment does not
+// push the Run's branch, and the agent of a task Run can push to it. When
+// the Run's branch on the remote has commits that the checkout does not
+// have, the shell says so (noteRunBranch). When the base branch has
+// commits that the save does not have, the branch does not win, as it
 // does for a task Run. The restore merges the save onto the branch with a
 // 3-way merge (mergeOnto). With no conflict, the work comes back on top of
 // the branch's commits. With a conflict, the save goes to the Run's -kept
@@ -63,9 +66,12 @@ import (
 // save. A ref with a commit that is not recorded is as a ref with no
 // save, and the shell says so. The check is on the commit that the fetch
 // got, before git reads the commit, so it also covers the Run's own save
-// on a new VM and the save that goes to a -kept ref. Each git
-// command runs as the run user in the kill boundary, before the agent's
-// first process, in the clone that the setup made.
+// on a new VM and the save that goes to a -kept ref. Thus on a new VM the
+// checkout has only the base branch, a recorded save and the commits in
+// the history of that save: no commit that the agent of a task Run pushed
+// to the Run's branch or to the WIP ref. Each git command runs as the run
+// user in the kill boundary, before the agent's first process, in the
+// clone that the setup made.
 
 // savedWorkRef is the local ref of the save in the checkout, when the
 // restore does not put it in the working tree.
@@ -207,9 +213,8 @@ func (e *execution) restoreWork(ctx context.Context, environ []string, pushed bo
 		e.tellNoSave(r, first)
 		return nil
 	}
-	// The clone of a dev environment is of its base branch, unless a
-	// person pushed its Run's branch: a commit on it that the save does
-	// not have came after the save.
+	// The clone of a dev environment is of its base branch: a commit on
+	// it that the save does not have came after the save.
 	if pushed || e.environment() {
 		back, err := e.branchLetsBack(ctx, environ, pushed, save, src, own+keptSuffix)
 		if err != nil || !back {
@@ -508,6 +513,33 @@ func (e *execution) tell(r *dispatcherapi.Restore, src saveSource, back, line st
 		}
 	} else {
 		e.lostNote = lostNote(r, back)
+	}
+}
+
+// noteRunBranch adds to the shell's line of a dev environment when the
+// Run's branch on the remote has commits that the checkout does not
+// have: the clone is of the base branch, not of the Run's branch. The
+// commits can be a person's push after the last save, or the push of an
+// agent. The person looks at them, and takes what is necessary.
+func (e *execution) noteRunBranch(ctx context.Context, environ []string) {
+	remote := "origin/" + e.task.Branch
+	tip, _, err := e.git(ctx, environ, e.checkout, "rev-parse", "--verify", "--quiet",
+		"refs/remotes/"+remote+"^{commit}")
+	if err != nil {
+		return
+	}
+	if _, code, _ := e.git(ctx, environ, e.checkout, "merge-base", "--is-ancestor", strings.TrimSpace(tip),
+		"HEAD"); code != 1 {
+		return
+	}
+	line := fmt.Sprintf("did not check out the Run's branch %s: it has commits that this checkout does not have. "+
+		"A dev environment starts from %s and its last save, because an agent can push to the Run's branch. "+
+		"Look at the commits with: git log HEAD..%s", e.task.Branch, cmp.Or(e.task.BaseBranch, "the default branch"),
+		remote)
+	if e.shellNote == "" {
+		e.shellNote = "SolidTrace: " + line
+	} else {
+		e.shellNote += "; " + line
 	}
 }
 

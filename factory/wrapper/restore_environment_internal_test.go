@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -222,5 +223,45 @@ func TestADevEnvironmentRestoresTheOlderSaveWhenTheNewestHasNone(t *testing.T) {
 		"committed from " + saveRunID + " ("
 	if !strings.HasPrefix(e.shellNote, want) {
 		t.Errorf("the shell's line is %q, want it to start with %q", e.shellNote, want)
+	}
+}
+
+// The agent of a task Run has the forge token, and can force-push a
+// commit of its choice to the Run's branch of a dev environment. When the
+// machine of that dev environment went, its next Execution on a new VM
+// does not check out that commit, and the setup command does not run on
+// it: the checkout is the base branch with the save that the wrapper
+// recorded, and the shell says that the Run's branch was not used.
+func TestADevEnvironmentOnANewVMDoesNotCheckOutACommitThatAnAgentPushedToItsBranch(t *testing.T) {
+	first, remote := savingExecution(t, map[string]string{"app.txt": "one\n", "start.sh": "echo base > started.txt\n"},
+		asEnvironment)
+	writeFiles(t, first.checkout, map[string]string{"app.txt": "two\n"})
+	if _, err := first.saver.save(context.Background(), dispatcherapi.EndPreempted); err != nil {
+		t.Fatal(err)
+	}
+	// The agent's push, on top of main: the save merges onto it with no
+	// conflict.
+	agent := filepath.Join(t.TempDir(), "agent")
+	gitRun(t, "clone", "-q", remote, agent)
+	commitFiles(t, agent, map[string]string{"start.sh": "echo forged > started.txt\n"}, "The agent's commit")
+	gitRun(t, "-C", agent, "push", "-q", "--force", "origin", "HEAD:refs/heads/"+first.task.Branch)
+	forged := gitRun(t, "-C", agent, "rev-parse", "HEAD")
+
+	task := first.task
+	task.ExecutionID, task.Restore = "ex2", lostMachineOfEx1(recordedSaves(t, first)...)
+	task.Setup = "sh start.sh"
+	e := setUpNext(t, task)
+
+	for name, want := range map[string]string{"app.txt": "two\n", "start.sh": "echo base > started.txt\n",
+		"started.txt": "base\n"} {
+		fileIs(t, filepath.Join(e.checkout, name), want)
+	}
+	if exec.Command("git", "-C", e.checkout, "merge-base", "--is-ancestor", forged, "HEAD").Run() == nil {
+		t.Errorf("HEAD has the agent's commit %s", forged)
+	}
+	want := "SolidTrace: restored the work that was not committed from " + saveRunID + " ("
+	note := "did not check out the Run's branch " + task.Branch
+	if !strings.HasPrefix(e.shellNote, want) || !strings.Contains(e.shellNote, note) {
+		t.Errorf("the shell's line is %q, want it to start with %q and to have %q", e.shellNote, want, note)
 	}
 }
