@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/solidtrace/cli/dispatcherapi"
 )
@@ -186,5 +187,56 @@ func TestTheVMsStepMovesTheVMOfEachDevEnvironment(t *testing.T) {
 	}
 	if n := count(t, s, `SELECT count(*) FROM runs WHERE vm_lost_at IS NOT NULL`); n != 0 {
 		t.Errorf("%d Runs wait for a lost VM after the step, want none", n)
+	}
+}
+
+// The disks schema step runs on a database with the VM of a live dev
+// environment and the VM of an ended one that is deleted. The deleted VM
+// lost its disk with it, before this step: it has no kept disk. No VM has
+// a disk to mount yet. Then the delete of the live VM keeps its disk.
+func TestTheDisksStepKeepsNoDiskOfAVMThatIsDeleted(t *testing.T) {
+	db, path, _ := databaseBefore(t, "CREATE TABLE disks")
+	for _, r := range []struct {
+		id, state string
+		deleted   any
+	}{{"r-live", dispatcherapi.StateTakenOver, nil}, {"r-ended", dispatcherapi.StateStopped, 30}} {
+		if _, err := db.Exec(`INSERT INTO runs (id, organization_id, organization_slug, project, project_id, prompt,
+			state, started_by_id, started_by_name, created_at, kind, machine_kind, base_branch, vm) VALUES (?, '7',
+			'example', 'shop', '42', '', ?, ?, ?, 1, 'environment', 'dev-us-east1', 'main', ?)`, r.id, r.state, ana.id,
+			ana.name, "env-"+r.id); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(`INSERT INTO vms (name, run_id, machine_kind, created_at, deleted_at)
+			VALUES (?, ?, 'dev-us-east1', 10, ?)`, "env-"+r.id, r.id, r.deleted); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	key, _ := base64.StdEncoding.DecodeString(testEncryptionKey)
+	s, err := openStore(path, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.close() })
+	if n := count(t, s, `SELECT count(*) FROM disks`); n != 0 {
+		t.Errorf("%d kept disks after the step, want none", n)
+	}
+	if n := count(t, s, `SELECT count(*) FROM vms WHERE previous_disk IS NULL AND previous_failures = 0`); n != 2 {
+		t.Errorf("%d VMs have no disk to mount chosen, want both", n)
+	}
+	vms, err := s.runVMs()
+	if err != nil || len(vms) != 1 || vms[0].vm != "env-r-live" {
+		t.Fatalf("runVMs gives %+v (%v), want the live VM", vms, err)
+	}
+	if err := s.recordVMCommand(vmCommand{op: vmDelete, run: "r-live", vm: "env-r-live"}, nil,
+		time.UnixMicro(40)); err != nil {
+		t.Fatal(err)
+	}
+	n := count(t, s, `SELECT count(*) FROM disks WHERE name = 'env-r-live' AND run_id = 'r-live' AND kept_at = 40`)
+	if n != 1 {
+		t.Errorf("%d kept disks of the live VM after its delete, want 1", n)
 	}
 }

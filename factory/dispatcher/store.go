@@ -559,6 +559,27 @@ var migrations = []string{
 		commit_id TEXT NOT NULL,
 		PRIMARY KEY (execution_id, commit_id)
 	);`,
+
+	// The kept disks of the dev VMs (disks.go). The delete of a dev VM
+	// keeps its boot disk, which has the VM's name. kept_at is when the
+	// delete of the VM was done. deleted_at is when the operator's disk
+	// delete command exited 0 (NULL is not yet), and delete_error is its
+	// last failure ('' is none). A VM that the delete of this step's
+	// Dispatcher did not delete lost its disk with it: it has no row.
+	// previous_disk is the kept disk that a dev VM mounts read only (NULL:
+	// not chosen yet, '' is none), and previous_failures counts the
+	// creates of the VM with that disk that failed.
+	`CREATE TABLE disks (
+		name TEXT PRIMARY KEY,
+		run_id TEXT NOT NULL,
+		machine_kind TEXT NOT NULL,
+		kept_at INTEGER NOT NULL,
+		deleted_at INTEGER,
+		delete_error TEXT NOT NULL DEFAULT ''
+	);
+	CREATE INDEX disks_not_deleted ON disks (run_id) WHERE deleted_at IS NULL;
+	ALTER TABLE vms ADD COLUMN previous_disk TEXT;
+	ALTER TABLE vms ADD COLUMN previous_failures INTEGER NOT NULL DEFAULT 0;`,
 }
 
 // store is the Dispatcher's SQLite database.
@@ -577,6 +598,8 @@ type store struct {
 	// waitAtLimit is the operator's AtAccountLimitWait: a Run stays on
 	// its account, and waits for its reset time.
 	waitAtLimit bool
+	// diskKeep is the operator's EnvironmentDiskKeep (keep).
+	diskKeep time.Duration
 }
 
 var errNotFound = errors.New("not found")

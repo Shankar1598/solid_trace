@@ -242,7 +242,8 @@ func (s *store) runVMs() ([]runVM, error) {
 // recordVMCommand keeps the result of c on its VM: the time of a
 // command that is done, or the error of one that failed. A create also
 // sets the reason of the Run that waits for the VM (vmWaitReason), so
-// that get_run and the CLI show why no VM comes.
+// that get_run and the CLI show why no VM comes. A delete that is done
+// keeps the VM's disk (keepDisk).
 func (s *store) recordVMCommand(c vmCommand, result error, at time.Time) error {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -265,10 +266,14 @@ func (s *store) recordVMCommand(c vmCommand, result error, at time.Time) error {
 	if err != nil {
 		return err
 	}
-	if c.op == vmCreate {
-		if err := setVMWaitReason(tx, c.vm, at); err != nil {
-			return err
-		}
+	switch {
+	case c.op == vmCreate:
+		err = setVMWaitReason(tx, c.vm, at)
+	case result == nil:
+		err = keepDisk(tx, c.vm, s.keep(), at)
+	}
+	if err != nil {
+		return err
 	}
 	return s.commit(tx)
 }
