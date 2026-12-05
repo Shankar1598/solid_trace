@@ -480,6 +480,26 @@ type Task struct {
 	// came back says why and when the VM went. Restore can be of another
 	// Run: it does not say it.
 	LostMachine *LostMachine `json:"lost_machine,omitempty"`
+	// PreviousDisk is the kept disk of an earlier dev VM that the dev
+	// environment's VM has read only (nil: none). The wrapper mounts it at
+	// ~/previous, and the first shell says whose files are there.
+	PreviousDisk *PreviousDisk `json:"previous_disk,omitempty"`
+}
+
+// PreviousDisk is the kept disk of an earlier dev VM: of the newest ended
+// dev environment of the same person, Project and base branch, or of the
+// Run's own VM that a new VM replaced.
+type PreviousDisk struct {
+	// Disk is the disk's name: the name of its VM.
+	Disk string `json:"disk"`
+	// Run is the dev environment whose VM had the disk.
+	Run string `json:"run"`
+	// KeptUntil is when the keep time of the disk ends. The Dispatcher
+	// deletes it then, or after the VM that mounts it, when that is later.
+	KeptUntil time.Time `json:"kept_until"`
+	// NotMounted is why the VM does not have the disk ("": it has it, as
+	// the device previous).
+	NotMounted string `json:"not_mounted,omitempty"`
 }
 
 // LostMachine is a machine of a Run that went: why, and when the

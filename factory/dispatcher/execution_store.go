@@ -238,6 +238,9 @@ type startedRun struct {
 	// lostMachine is the last lost machine of a dev environment (nil:
 	// none, or a task Run).
 	lostMachine *dispatcherapi.LostMachine
+	// previousDisk is the kept disk of the dev environment's VM (nil:
+	// none, or a task Run).
+	previousDisk *dispatcherapi.PreviousDisk
 }
 
 // setPlace keeps the machine of an Execution that has not ended, the
@@ -328,6 +331,9 @@ func (s *store) startExecution(id string, at time.Time, limits dispatcherapi.Lim
 		return run, err
 	}
 	if run.lostMachine, err = lastLostMachine(tx, runID); err != nil {
+		return run, err
+	}
+	if run.previousDisk, err = previousDiskOf(tx, runID, s.keep()); err != nil {
 		return run, err
 	}
 	run.startedAt = time.UnixMicro(started).UTC()

@@ -165,12 +165,24 @@ func (d *Dispatcher) vmLoop(ctx context.Context, every time.Duration) {
 // VM stops none: the Execution that waited for it ended at the
 // replacement, and the Run's next Execution waits for the new VM. A
 // command that the Dispatcher's stop killed keeps no result: the next
-// start runs it again. It tells if it ran the command.
+// start runs it again. A create gives the VM the kept disk that
+// previousDisk chooses, and does not run while it waits for that disk. It
+// tells if it ran the command.
 func (d *Dispatcher) runVMCommand(ctx context.Context, c vmCommand) bool {
 	if c.op == vmDelete && !c.replaced {
 		d.stopWorkloads(ctx, c.run)
 	}
-	line, err := d.config.environmentCommand(c.op, c.vm, c.machineKind)
+	var previous, line string
+	var err error
+	if c.op == vmCreate {
+		var wait bool
+		if previous, wait, err = d.store.previousDisk(c.vm, d.now()); wait {
+			return false
+		}
+	}
+	if err == nil {
+		line, err = d.config.environmentCommand(c.op, c.vm, c.machineKind, previous)
+	}
 	if err == nil {
 		err = runShell(ctx, line)
 	}
@@ -282,7 +294,10 @@ func (s *store) recordVMCommand(c vmCommand, result error, at time.Time) error {
 		if len(why) > maxVMError {
 			why = why[:maxVMError]
 		}
-		_, err = tx.Exec(`UPDATE vms SET `+failed+` = ? WHERE name = ?`, why, c.vm)
+		// A failed create counts toward maxCreatesWithDisk when the VM has a
+		// kept disk.
+		_, err = tx.Exec(`UPDATE vms SET `+failed+` = ?, previous_failures = previous_failures +
+			(? AND previous_disk IS NOT NULL AND previous_disk != '') WHERE name = ?`, why, c.op == vmCreate, c.vm)
 	} else {
 		_, err = tx.Exec(`UPDATE vms SET `+done+` = ?, `+failed+` = '' WHERE name = ?`, at.UnixMicro(), c.vm)
 	}

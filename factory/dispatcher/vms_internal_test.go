@@ -72,13 +72,24 @@ func TestTheVMCommandsBringEachVMToWhatItsRunNeeds(t *testing.T) {
 		t.Errorf("at a retry: %+v, want %+v", got, want)
 	}
 
-	line, err := Config{EnvironmentCreate: "vm create {vm} --kind={kind} {vm}"}.environmentCommand(vmCreate,
-		"env-queued", "dev")
-	if err != nil || line != "vm create env-queued --kind=dev env-queued" {
+	create := Config{EnvironmentCreate: "vm create {vm} --kind={kind} {vm} {previous_disk}"}
+	line, err := create.environmentCommand(vmCreate, "env-queued", "dev", "")
+	if err != nil || line != "vm create env-queued --kind=dev env-queued " {
 		t.Errorf("the create command is %q (%v)", line, err)
 	}
-	if _, err := (Config{}).environmentCommand(vmDelete, "env-x; rm -rf /", "dev"); err == nil {
+	line, err = create.environmentCommand(vmCreate, "env-queued", "dev", "env-old")
+	if err != nil || line != "vm create env-queued --kind=dev env-queued env-old" {
+		t.Errorf("the create command with a kept disk is %q (%v)", line, err)
+	}
+	line, err = Config{EnvironmentDiskDelete: "disk rm {disk} {kind}"}.environmentCommand(diskDelete, "env-old", "dev", "")
+	if err != nil || line != "disk rm env-old dev" {
+		t.Errorf("the disk delete command is %q (%v)", line, err)
+	}
+	if _, err := (Config{}).environmentCommand(vmDelete, "env-x; rm -rf /", "dev", ""); err == nil {
 		t.Error("a VM name that sh does not read as itself is in a command")
+	}
+	if _, err := create.environmentCommand(vmCreate, "env-x", "dev", "env-old;reboot"); err == nil {
+		t.Error("a disk name that sh does not read as itself is in a command")
 	}
 }
 
@@ -509,11 +520,11 @@ func TestTheVMOfAnEndedDevEnvironmentIsDeletedWhenNoEnvironmentKindIsLeft(t *tes
 // "" exits 0.
 func TestAVMCommandWithNoTemplateIsAnError(t *testing.T) {
 	c := Config{EnvironmentCreate: "make {vm}"}
-	if _, err := c.environmentCommand(vmDelete, "env-r1", "dev-us-east1"); err == nil ||
+	if _, err := c.environmentCommand(vmDelete, "env-r1", "dev-us-east1", ""); err == nil ||
 		!strings.Contains(err.Error(), EnvEnvironmentDelete) {
 		t.Errorf("a delete with no template: %v, want an error that names %s", err, EnvEnvironmentDelete)
 	}
-	if line, err := c.environmentCommand(vmCreate, "env-r1", "dev-us-east1"); err != nil || line != "make env-r1" {
+	if line, err := c.environmentCommand(vmCreate, "env-r1", "dev-us-east1", ""); err != nil || line != "make env-r1" {
 		t.Errorf("a create: %q, %v", line, err)
 	}
 }

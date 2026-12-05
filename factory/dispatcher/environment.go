@@ -386,10 +386,11 @@ func (c Config) environmentProblems() []string {
 
 // environmentCommand is the command line of op on the VM vm of the
 // machine kind machineKind, from the operator's template: {vm} and
-// {kind} become the two names. For diskDelete, vm is the disk, and {disk}
-// becomes its name. Each name has only the characters of shellSafe, so
-// it needs no quotes.
-func (c Config) environmentCommand(op vmOp, vm, machineKind string) (string, error) {
+// {kind} become the two names, and {previous_disk} becomes previous, the
+// kept disk that a create gives the VM ("" is none). For diskDelete, vm is
+// the disk, and {disk} becomes its name. Each name has only the
+// characters of shellSafe, so it needs no quotes.
+func (c Config) environmentCommand(op vmOp, vm, machineKind, previous string) (string, error) {
 	template, name, word := c.EnvironmentCreate, EnvEnvironmentCreate, "{vm}"
 	switch op {
 	case vmDelete:
@@ -401,11 +402,12 @@ func (c Config) environmentCommand(op vmOp, vm, machineKind string) (string, err
 		// sh -c "" exits 0: the VM would count as made or deleted.
 		return "", fmt.Errorf("%s is not set: the Dispatcher cannot %s %s", name, op, vm)
 	}
-	if !shellSafe.MatchString(vm) || !shellSafe.MatchString(machineKind) {
-		return "", fmt.Errorf("the VM %q or the machine kind %q has a character that is not a letter, a digit, "+
-			"- or _", vm, machineKind)
+	if !shellSafe.MatchString(vm) || !shellSafe.MatchString(machineKind) ||
+		(previous != "" && !shellSafe.MatchString(previous)) {
+		return "", fmt.Errorf("the VM %q, the machine kind %q or the disk %q has a character that is not a letter, "+
+			"a digit, - or _", vm, machineKind, previous)
 	}
-	return strings.NewReplacer(word, vm, "{kind}", machineKind).Replace(template), nil
+	return strings.NewReplacer(word, vm, "{kind}", machineKind, "{previous_disk}", previous).Replace(template), nil
 }
 
 // shellSafe is a word that sh reads as itself.
