@@ -334,6 +334,41 @@ func TestAVMThatDoesNotComeBackInTheWaitLimitIsReplaced(t *testing.T) {
 	}
 }
 
+// The delete of a replaced VM stops no workload of the Run: only the
+// replacement stops the workload of the Execution that waited (w2). The
+// commands are exactly that stop, the delete of the old VM and the create
+// of the new one, in any order: the VM loop runs the two VMs at the same
+// time. The Run's next Execution, on the new VM, is dispatched with the
+// factory file of e1.
+func TestTheDeleteOfAReplacedVMStopsNoWorkload(t *testing.T) {
+	w := newVMWorld(t, "echo create {vm} >>LOG", "echo delete {vm} >>LOG", func(s *store, at time.Time) {
+		file, err := encodeFactoryFile(factoryFile{Path: FactoryFileName})
+		if err == nil {
+			err = s.setFactoryFile("e1", file)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		lostAndWaiting(t, s, at, at.Add(-DefaultEnvironmentReturnWait-time.Second))
+	})
+	w.log(t, 3)
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if vms, err := w.s.runVMs(); err == nil && len(vms) == 1 && vms[0].vm == "env-r1-2" && vms[0].created {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the VM loop did not delete env-r1 and make env-r1-2: the commands are %q", w.log(t, 1))
+		}
+	}
+	// A retry pass after the commands adds no command.
+	time.Sleep(200 * time.Millisecond)
+	got := w.log(t, 3)
+	slices.Sort(got)
+	if want := []string{"create env-r1-2", "delete env-r1", "stop w2"}; !slices.Equal(got, want) {
+		t.Errorf("the commands are %q, want %q", got, want)
+	}
+}
+
 // After the replacement, the next Execution goes to the new VM and
 // restores the Run's own save. The old VM is to delete with no stop of
 // the Run's workloads, and the new VM is to make. Before the wait limit,
