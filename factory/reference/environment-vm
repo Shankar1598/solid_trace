@@ -24,9 +24,10 @@
 # A zonal disk attaches only to a VM in its zone, and the group chooses the zone of a new VM.
 # So the create first makes the VM's boot disk {vm} in the kept disk's zone, from the image of
 # the group's instance template, and gives it to the group as the stateful boot disk in the
-# VM's per-instance configuration: the group makes the VM in that zone. A create with no kept
-# disk deletes such a boot disk when no VM used it (a create with a kept disk that failed in a
-# zone with no capacity), so that the group makes the VM in a zone that it chooses.
+# VM's per-instance configuration: the group makes the VM in that zone. When that zone has no
+# capacity, Google does not make the VM, and the group keeps it and tries again for ever. So a
+# create with no kept disk removes from the group a VM {vm} that Google did not make, and deletes
+# a boot disk {vm} that no VM used: then the group makes the VM in a zone that it chooses.
 #
 # It calls the Compute Engine API with curl. The token is the token of the server VM's service
 # account, from the metadata server. The Dispatcher's image has curl, and it has no gcloud. The
@@ -37,12 +38,14 @@
 # on the dev pool's service account (not proven yet: docs/factory.md, "Environment pools"). For
 # the kept disks: compute.disks.list (the lookup), compute.disks.get, compute.disks.delete,
 # compute.disks.create and compute.images.useReadOnly (the boot disk in the kept disk's zone),
-# compute.instances.get (the wait until the VM runs), compute.instances.attachDisk, and likely
+# compute.instances.get (the wait until the VM runs, and the check that Google made a VM that
+# the group has), compute.instances.attachDisk, and likely
 # compute.disks.use and compute.disks.useReadOnly. The permissions for the kept disks are not
 # proven yet.
 #
 # Exit 0 is done. A create of a VM that the group has exits 0 too, after the attach of the kept
-# disk when the VM does not have it. A delete of a VM that the group does not have, and a delete
+# disk when the VM does not have it. A create with no kept disk first removes a VM that Google
+# did not make, as above. A delete of a VM that the group does not have, and a delete
 # of a disk that the region does not have, exit 0 too. A lookup that Google does not answer is a
 # failure. A create with a disk that the region does not have is a failure, and so is a VM that
 # is not in the kept disk's zone: after 2 failed creates with a disk, the Dispatcher makes the
@@ -70,7 +73,7 @@ deadline=$(($(date +%s) + 570))
 left() {
   rest=$((deadline - $(date +%s)))
   if [ "$rest" -le 0 ]; then
-    echo "environment-vm: the $op of $vm is not done in 570 seconds" >&2
+    echo "environment-vm: ${late:-the $op of $vm is not done in 570 seconds}" >&2
     return 1
   fi
   if [ "$1" -le "$rest" ]; then echo "$1"; else echo "$rest"; fi
@@ -180,6 +183,32 @@ case "$op" in
 create)
   # An assignment, so that set -e stops at a failed lookup.
   url="$(instance)"
+  # A create with a kept disk pins the VM to the zone of its boot disk {vm}. When that zone has
+  # no capacity, Google does not make the VM (its read answers 404), and the group tries again
+  # for ever. After such creates failed, the Dispatcher runs the create with no disk: it removes
+  # that VM from the group, and then the steps below delete the boot disk and make the VM in a
+  # zone that the group chooses. A VM that Google made, a VM with no boot disk yet, and a boot
+  # disk that a VM used stay: the group makes or keeps that VM.
+  if [ -n "$url" ] && [ -z "$previous" ]; then
+    if answer="$(call GET "$url" 30)"; then
+      exit 0
+    fi
+    printf '%s\n' "$answer" | grep -q '"code" *: *404' ||
+      { echo "environment-vm: could not read the instance $vm: $answer" >&2; exit 1; }
+    boot="$(disk "$vm")"
+    [ -n "$boot" ] || exit 0
+    answer="$(call GET "$boot" 30)" || { echo "environment-vm: could not read the disk $vm: $answer" >&2; exit 1; }
+    if printf '%s\n' "$answer" | grep -q '"lastAttachTimestamp"'; then
+      exit 0
+    fi
+    finish "$(post "$group/deleteInstances" \
+      "{\"instances\": [\"$url\"], \"skipInstancesOnValidationError\": true}")"
+    while :; do
+      url="$(instance)"
+      [ -n "$url" ] || break
+      pause 5
+    done
+  fi
   if [ -z "$url" ]; then
     boot="$(disk "$vm")"
     body="{\"instances\": [{\"name\": \"$vm\"}]}"
@@ -213,18 +242,23 @@ EOF
   fi
   [ -n "$previous" ] || exit 0
   # The kept disk attaches after the boot: the boot sees one root file system. Until Google
-  # made the instance, its read answers 404.
+  # made the instance, its read answers 404. The error at the deadline is the reason that the
+  # first shell gives when the VM is made with no disk.
+  late="the VM $vm does not run after 570 seconds in $(zone "$url"), the zone of the disk $previous: that zone can have no capacity"
   while :; do
     if answer="$(call GET "$url" 30)"; then
       if printf '%s\n' "$answer" | grep -q '"status" *: *"RUNNING"'; then
         break
       fi
     elif ! printf '%s\n' "$answer" | grep -q '"code" *: *404'; then
+      # At the deadline, call gave the reason, and made no read.
+      left 1 >/dev/null 2>&1 || exit 1
       echo "environment-vm: could not read the instance $vm: $answer" >&2
       exit 1
     fi
     pause 10
   done
+  late=""
   if printf '%s\n' "$answer" | grep -q '"deviceName" *: *"previous"'; then
     exit 0
   fi

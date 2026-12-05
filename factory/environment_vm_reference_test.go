@@ -12,9 +12,10 @@ import (
 // fakeCurl is curl for reference/environment-vm: the metadata server and the Compute Engine
 // API of one group. It writes each API call to $FAKE/calls. The list of the group's instances
 // is $FAKE/list, and fails as an HTTP error when $FAKE/list-fails is there; after a
-// createInstances, the list is $FAKE/list-after when it is there. The operation's wait gives
-// $FAKE/operation. The lookup of the disk NAME gives $FAKE/disks-NAME (none when it is not
-// there), and fails when $FAKE/disks-fails is there. The read of a disk gives $FAKE/disk, the
+// createInstances, the list is $FAKE/list-after when it is there, and after a deleteInstances it
+// is empty. The operation's wait gives $FAKE/operation. The lookup of the disk NAME gives
+// $FAKE/disks-NAME (none when it is not there), and fails when $FAKE/disks-fails is there. The
+// create of the disk NAME makes $FAKE/disks-NAME. The read of a disk gives $FAKE/disk, the
 // read of the group $FAKE/group, the read of the template $FAKE/template, and the read of the
 // instance $FAKE/instance (404 when it is not there). A call with no --max-time fails.
 //
@@ -48,6 +49,12 @@ case "$url" in
 */createInstances|*/deleteInstances|*/attachDisk|*/zones/*/disks)
   echo "${url##*/} $data" >>"$FAKE/calls"
   if [ "${url##*/}" = createInstances ] && [ -e "$FAKE/list-after" ]; then cp "$FAKE/list-after" "$FAKE/list"; fi
+  if [ "${url##*/}" = deleteInstances ]; then echo '{}' >"$FAKE/list"; fi
+  if [ "${url##*/}" = disks ]; then
+    name="$(echo "$data" | sed -n 's/.*"name": "\([^"]*\)".*/\1/p')"
+    printf '{\n "items": {\n  "zones/z": {\n   "disks": [\n    {\n     "selfLink": "%s"\n    }\n   ]\n  }\n }\n}\n' \
+      "$url/$name" >"$FAKE/disks-$name"
+  fi
   printf '{\n "selfLink": "https://compute.googleapis.com/compute/v1/projects/proj/regions/r/operations/op-1"\n}\n' ;;
 */aggregated/disks*)
   echo "$method disks $url" >>"$FAKE/calls"
@@ -161,6 +168,11 @@ func TestTheReferenceEnvironmentVMScript(t *testing.T) {
 		listAfter, instance, disk string
 		// polls is true when the calls are the list and then reads of the instance only.
 		polls bool
+		// before are the kept disks of the creates that run, and fail, before the create of
+		// the case, as the Dispatcher runs them. The calls are the calls of the last create.
+		before []string
+		// wantOutput is in the output of the script.
+		wantOutput string
 	}{
 		{name: "a create with a kept disk", op: "create", previous: "env-old", list: "{}\n",
 			listAfter: listOf(instanceC), instance: running, operation: done,
@@ -190,7 +202,26 @@ func TestTheReferenceEnvironmentVMScript(t *testing.T) {
 		{name: "a create with a kept disk whose VM does not run", op: "create", previous: "env-old",
 			list: listOf(instanceC), instance: staging, wantFail: true, polls: true},
 		{name: "a create with a kept disk whose VM Google has not made yet", op: "create", previous: "env-old",
-			list: listOf(instanceC), wantFail: true, polls: true},
+			list: listOf(instanceC), wantFail: true, polls: true,
+			wantOutput: "environment-vm: the VM env-r1 does not run after 570 seconds in us-east1-c, the zone of " +
+				"the disk env-old: that zone can have no capacity\n"},
+		// The zone of the kept disk has no capacity: Google does not make the VM, and the group
+		// tries again for ever. After 2 creates with the disk failed, the create with no disk
+		// removes that VM from the group, deletes its boot disk, and makes the VM.
+		{name: "a create with no disk after creates with a disk whose VM Google did not make", op: "create",
+			before: []string{"env-old", "env-old"}, list: "{}\n", listAfter: listOf(instanceC), operation: done,
+			disks: map[string]string{"env-old": disksOf(oldDisk)}, disk: "{\n \"name\": \"env-r1\"\n}\n",
+			wantCalls: []string{list, readInstanceC, disksR1, "GET " + bootMade,
+				`deleteInstances {"instances": ["` + instanceC + `"], "skipInstancesOnValidationError": true}`, list,
+				disksR1, "GET " + bootMade, "DELETE " + bootMade, create}},
+		// The group makes the VM, and Google has not made it yet: no create with a disk made its
+		// boot disk.
+		{name: "a create with no disk of a VM that Google has not made yet", op: "create", list: listOf(instance),
+			wantCalls: []string{list, "GET " + instance, disksR1}},
+		{name: "a create with no disk of a VM that Google has not made, whose boot disk a VM used", op: "create",
+			list: listOf(instanceC), disks: map[string]string{"env-r1": disksOf(bootOfEarlyCreate)},
+			disk:      "{\n \"name\": \"env-r1\",\n \"lastAttachTimestamp\": \"2026-12-05T09:00:00.000-08:00\"\n}\n",
+			wantCalls: []string{list, readInstanceC, disksR1, "GET " + bootOfEarlyCreate}},
 		// The disk is in another region: the create fails, and the Dispatcher tries it again.
 		{name: "a create with a kept disk of another region", op: "create", previous: "env-old", list: "{}\n",
 			disks: map[string]string{"env-old": disksOf(westDisk)}, wantFail: true,
@@ -203,8 +234,8 @@ func TestTheReferenceEnvironmentVMScript(t *testing.T) {
 			disks: map[string]string{"env-r1": disksOf(bootOfEarlyCreate)}, disk: "{\n \"name\": \"env-r1\"\n}\n",
 			wantCalls: []string{list, disksR1, "GET " + bootOfEarlyCreate, "DELETE " + bootOfEarlyCreate, create}},
 		{name: "a create with no disk when a VM used the disk of its name", op: "create", list: "{}\n",
-			disks: map[string]string{"env-r1": disksOf(bootOfEarlyCreate)},
-			disk:  "{\n \"name\": \"env-r1\",\n \"lastAttachTimestamp\": \"2026-12-05T09:00:00.000-08:00\"\n}\n",
+			disks:    map[string]string{"env-r1": disksOf(bootOfEarlyCreate)},
+			disk:     "{\n \"name\": \"env-r1\",\n \"lastAttachTimestamp\": \"2026-12-05T09:00:00.000-08:00\"\n}\n",
 			wantFail: true, wantCalls: []string{list, disksR1, "GET " + bootOfEarlyCreate}},
 		{name: "a delete of a kept disk", op: "delete-disk", disks: map[string]string{"env-r1": disksOf(r1Disk)},
 			operation: done, wantCalls: []string{disksR1, "DELETE " + r1Disk}},
@@ -212,7 +243,8 @@ func TestTheReferenceEnvironmentVMScript(t *testing.T) {
 		{name: "a delete of a kept disk whose lookup fails", op: "delete-disk", disksFails: true, wantFail: true,
 			wantCalls: []string{disksR1}},
 		{name: "a create", op: "create", list: "{}\n", operation: done, wantCalls: []string{list, disksR1, create}},
-		{name: "a create of a VM that exists", op: "create", list: listOf(instance), wantCalls: []string{list}},
+		{name: "a create of a VM that exists", op: "create", list: listOf(instance), instance: staging,
+			wantCalls: []string{list, "GET " + instance}},
 		{name: "a delete", op: "delete", list: listOf(instance), operation: done,
 			wantCalls: []string{list, `deleteInstances {"instances": ["` + instance +
 				`"], "skipInstancesOnValidationError": true}`}},
@@ -262,12 +294,27 @@ func TestTheReferenceEnvironmentVMScript(t *testing.T) {
 				must(t, os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644))
 			}
 			// The Dispatcher gives {previous_disk} always, empty for none.
-			cmd := exec.Command("sh", script, c.op, "env-r1", "dev-us-east1", c.previous)
-			cmd.Env = append(os.Environ(), "PATH="+filepath.Join(dir, "bin")+":"+os.Getenv("PATH"), "FAKE="+dir,
-				"FACTORY_ENVIRONMENT_POOLS=dev-us-west1=us-west1 dev-us-east1=us-east1")
-			out, err := cmd.CombinedOutput()
+			run := func(previous string) ([]byte, error) {
+				cmd := exec.Command("sh", script, c.op, "env-r1", "dev-us-east1", previous)
+				cmd.Env = append(os.Environ(), "PATH="+filepath.Join(dir, "bin")+":"+os.Getenv("PATH"), "FAKE="+dir,
+					"FACTORY_ENVIRONMENT_POOLS=dev-us-west1=us-west1 dev-us-east1=us-east1")
+				return cmd.CombinedOutput()
+			}
+			for _, previous := range c.before {
+				if out, err := run(previous); err == nil {
+					t.Fatalf("the create with the disk %s exits 0, want a failure: %s", previous, out)
+				}
+			}
+			for _, name := range []string{"calls", "ends"} {
+				must(t, os.RemoveAll(filepath.Join(dir, name)))
+			}
+			must(t, os.WriteFile(filepath.Join(dir, "clock"), []byte("1000\n"), 0o644))
+			out, err := run(c.previous)
 			if failed := err != nil; failed != c.wantFail {
 				t.Errorf("the script exits with %v, want a failure %v: %s", err, c.wantFail, out)
+			}
+			if !strings.Contains(string(out), c.wantOutput) {
+				t.Errorf("the output is %q, want %q in it", out, c.wantOutput)
 			}
 			calls, _ := os.ReadFile(filepath.Join(dir, "calls"))
 			got := strings.Split(strings.TrimSpace(string(calls)), "\n")
