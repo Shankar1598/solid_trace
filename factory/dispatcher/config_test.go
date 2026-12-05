@@ -33,6 +33,35 @@ func TestTheOperatorSetsTheShortestIntervalOfASchedule(t *testing.T) {
 	}
 }
 
+// The operator sets how long a dev environment waits for its lost VM to
+// come back. A value that is not a positive duration is a Check error.
+func TestTheOperatorSetsTheReturnWaitOfADevEnvironment(t *testing.T) {
+	valid := map[string]string{
+		dispatcher.EnvSolidTraceURL:   "https://console.example.com",
+		dispatcher.EnvSolidTraceToken: "stk_x",
+		dispatcher.EnvDatabase:        "/var/lib/dispatcher/d.sqlite3",
+		dispatcher.EnvEncryptionKey:   "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+	}
+	load := func(value string) (dispatcher.Config, error) {
+		env := map[string]string{dispatcher.EnvEnvironmentReturnWait: value}
+		for k, v := range valid {
+			env[k] = v
+		}
+		return dispatcher.LoadConfig("", func(k string) string { return env[k] })
+	}
+	if c, err := load("20m"); err != nil || c.EnvironmentReturnWait != 20*time.Minute {
+		t.Errorf("20m: %v, %v", c.EnvironmentReturnWait, err)
+	}
+	if c, err := load(""); err != nil || c.EnvironmentReturnWait != 0 {
+		t.Errorf("no value: %v, %v, want 0 (the default wait)", c.EnvironmentReturnWait, err)
+	}
+	for _, wrong := range []string{"a while", "-15m", "0"} {
+		if _, err := load(wrong); err == nil || !strings.Contains(err.Error(), dispatcher.EnvEnvironmentReturnWait) {
+			t.Errorf("%q: the error %v does not name %s", wrong, err, dispatcher.EnvEnvironmentReturnWait)
+		}
+	}
+}
+
 // Each case has one wrong value; the error names it, and only it.
 func TestTheConfigurationNamesTheOneWrongForgeSetting(t *testing.T) {
 	valid := map[string]string{
