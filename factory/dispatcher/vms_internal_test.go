@@ -3,6 +3,7 @@ package dispatcher
 import (
 	"context"
 	"encoding/base64"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -299,6 +300,35 @@ func TestAFailedCreateIsTriedAgain(t *testing.T) {
 	}
 	if v := vmOf(t, w.s); v.createError != "" {
 		t.Errorf("the Run keeps the error %q after the create", v.createError)
+	}
+}
+
+// The error of a failed create is the exit status and the command's
+// output: the Run's reason and the warning Log, which each member sees,
+// never have the operator's command line, which can have a secret.
+func TestAFailedCreateShowsNoCommandLine(t *testing.T) {
+	const secret = "marker-secret-7f3a"
+	w := newVMWorld(t, "TOKEN="+secret+"; echo no capacity in the zone; exit 3", "true", nil)
+	warnings := w.vmWarnings(t, 1)
+	v := vmOf(t, w.s)
+	var reason string
+	if err := w.s.db.QueryRow(`SELECT reason FROM runs WHERE id = 'r1'`).Scan(&reason); err != nil {
+		t.Fatal(err)
+	}
+	if v.createError != "exit status 3: no capacity in the zone" {
+		t.Errorf("the VM's create error is %q, want the exit status and the output", v.createError)
+	}
+	if want := vmCreateFailed + "exit status 3: no capacity in the zone"; reason != want {
+		t.Errorf("the Run's reason is %q, want %q", reason, want)
+	}
+	if len(warnings) != 1 || warnings[0]["error"] != "exit status 3: no capacity in the zone" {
+		t.Errorf("the warning Logs are %v, want one with the exit status and the output", warnings)
+	}
+	for _, text := range []string{v.createError, reason, fmt.Sprint(warnings),
+		reasonNoVMJoined(time.Minute, v.createError)} {
+		if strings.Contains(text, secret) || strings.Contains(text, "TOKEN=") {
+			t.Errorf("%q has the command line", text)
+		}
 	}
 }
 

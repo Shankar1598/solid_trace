@@ -199,7 +199,10 @@ func (d *Dispatcher) stopWorkload(ctx context.Context, w string) error {
 	return d.runner.Stop(ctx, w)
 }
 
-// runShell runs line with sh -c. Its error has the command's output.
+// runShell runs line with sh -c. Its error has the exit status and the
+// command's output, not line: the Run's reason and the warning Log, which
+// each member sees, name the operation with the error, and the
+// operator's command can have a secret.
 func runShell(ctx context.Context, line string) error {
 	ctx, cancel := context.WithTimeout(ctx, vmCommandWait)
 	defer cancel()
@@ -207,7 +210,7 @@ func runShell(ctx context.Context, line string) error {
 	cmd.WaitDelay = time.Second
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		return fmt.Errorf("%s: %v: %s", line, err, strings.TrimSpace(string(out)))
+		return fmt.Errorf("%v: %s", err, strings.TrimSpace(string(out)))
 	}
 	return nil
 }
