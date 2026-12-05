@@ -185,6 +185,13 @@ func (r *stopLogRunner) Stop(_ context.Context, workload string) error {
 
 func newVMWorld(t *testing.T, create, remove string, prepare func(*store, time.Time)) *vmWorld {
 	t.Helper()
+	return newVMWorldOf(t, []MachineKind{{Name: "standard", MemoryMB: 1024},
+		{Name: "dev-us-east1", MemoryMB: 1024, Purpose: PurposeEnvironment, Max: 15}}, create, remove, prepare)
+}
+
+// newVMWorldOf is newVMWorld with the machine kinds kinds.
+func newVMWorldOf(t *testing.T, kinds []MachineKind, create, remove string, prepare func(*store, time.Time)) *vmWorld {
+	t.Helper()
 	w := &vmWorld{dir: t.TempDir(), now: time.Date(2026, 11, 14, 9, 0, 0, 0, time.UTC)}
 	solidTrace := recorder.New(adminCallerToken)
 	t.Cleanup(solidTrace.Close)
@@ -210,8 +217,7 @@ func newVMWorld(t *testing.T, create, remove string, prepare func(*store, time.T
 	_, srv := newTestJWKS(t)
 	replace := strings.NewReplacer("LOG", filepath.Join(w.dir, "log"), "DIR", w.dir)
 	d, err := Open(Config{SolidTraceURL: solidTrace.URL(), SolidTraceToken: adminCallerToken, Database: path,
-		EncryptionKey: testEncryptionKey, MachineKinds: []MachineKind{{Name: "standard", MemoryMB: 1024},
-			{Name: "dev-us-east1", MemoryMB: 1024, Purpose: PurposeEnvironment, Max: 15}},
+		EncryptionKey: testEncryptionKey, MachineKinds: kinds,
 		EnvironmentCreate: replace.Replace(create), EnvironmentDelete: replace.Replace(remove)},
 		Options{Now: func() time.Time { return w.now },
 			Runner:       &stopLogRunner{jwtRunner: jwtRunner{jwks: srv.URL}, log: filepath.Join(w.dir, "log")},
@@ -438,5 +444,44 @@ func TestTheStopOfADevEnvironmentsWorkloadHasALimit(t *testing.T) {
 	}
 	if !r.ok || r.deadline.Before(before) || r.deadline.After(time.Now().Add(runnerStopWait)) {
 		t.Errorf("the Stop's deadline is %v (%v), want at most %s from now", r.deadline, r.ok, runnerStopWait)
+	}
+}
+
+// The operator removed the last environment kind while a VM of an ended
+// dev environment was not deleted: the VM loop still runs at the start,
+// and deletes it.
+func TestTheVMOfAnEndedDevEnvironmentIsDeletedWhenNoEnvironmentKindIsLeft(t *testing.T) {
+	w := newVMWorldOf(t, []MachineKind{{Name: "standard", MemoryMB: 1024}}, "",
+		"echo delete {vm} >>LOG", func(s *store, at time.Time) {
+			if err := s.recordVMCommand(vmCommand{op: vmCreate, run: "r1", vm: "env-r1"}, nil, at); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.stopRun("7", "r1", ana, "stopped by "+ana.name, at); err != nil {
+				t.Fatal(err)
+			}
+		})
+	if got, want := w.log(t, 2), []string{"stop w", "delete env-r1"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("the commands are %q, want %q", got, want)
+	}
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if vms, _ := w.s.runVMs(); len(vms) == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the VM of the ended dev environment is not deleted")
+		}
+	}
+}
+
+// A command with no template is an error, not a VM made or deleted: sh -c
+// "" exits 0.
+func TestAVMCommandWithNoTemplateIsAnError(t *testing.T) {
+	c := Config{EnvironmentCreate: "make {vm}"}
+	if _, err := c.environmentCommand(vmDelete, "env-r1", "dev-us-east1"); err == nil ||
+		!strings.Contains(err.Error(), EnvEnvironmentDelete) {
+		t.Errorf("a delete with no template: %v, want an error that names %s", err, EnvEnvironmentDelete)
+	}
+	if line, err := c.environmentCommand(vmCreate, "env-r1", "dev-us-east1"); err != nil || line != "make env-r1" {
+		t.Errorf("a create: %q, %v", line, err)
 	}
 }

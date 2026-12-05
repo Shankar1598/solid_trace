@@ -287,7 +287,13 @@ func Open(config Config, options Options) (*Dispatcher, error) {
 		go func() { defer d.loops.Done(); d.dispatchLoop(ctx) }()
 		go func() { defer d.loops.Done(); d.watchLoop(ctx) }()
 		go func() { defer d.loops.Done(); d.executionBackstopLoop(ctx) }()
-		if len(config.machineKindNames(PurposeEnvironment)) > 0 {
+		// A VM that is not deleted needs the loop also when the operator
+		// removed the last environment kind: its delete is not done yet.
+		vms, err := d.store.runVMs()
+		if err != nil {
+			d.log.Error("could not read the VMs of the dev environments", "error", err)
+		}
+		if len(config.machineKindNames(PurposeEnvironment)) > 0 || len(vms) > 0 || err != nil {
 			d.loops.Add(1)
 			go func() { defer d.loops.Done(); d.vmLoop(ctx, cmp.Or(options.VMRetryEvery, vmRetryEvery)) }()
 		}

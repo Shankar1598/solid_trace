@@ -386,9 +386,13 @@ func (c Config) environmentProblems() []string {
 // {kind} become the two names. Both have only the characters of
 // shellSafe, so they need no quotes.
 func (c Config) environmentCommand(op vmOp, vm, machineKind string) (string, error) {
-	template := c.EnvironmentCreate
+	template, name := c.EnvironmentCreate, EnvEnvironmentCreate
 	if op == vmDelete {
-		template = c.EnvironmentDelete
+		template, name = c.EnvironmentDelete, EnvEnvironmentDelete
+	}
+	if strings.TrimSpace(template) == "" {
+		// sh -c "" exits 0: the VM would count as made or deleted.
+		return "", fmt.Errorf("%s is not set: the Dispatcher cannot %s the VM %s", name, op, vm)
 	}
 	if !shellSafe.MatchString(vm) || !shellSafe.MatchString(machineKind) {
 		return "", fmt.Errorf("the VM %q or the machine kind %q has a character that is not a letter, a digit, "+
