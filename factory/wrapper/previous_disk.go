@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"time"
 )
 
 // The kept disk of an earlier VM of a dev environment. The delete of the
@@ -56,19 +57,30 @@ const (
 	bindOptions = "ro,nosuid,nodev,noexec"
 )
 
+// previousDiskWait is the longest time that the wrapper waits for the kept
+// disk at its source. The create command attaches the kept disk after the
+// VM runs, so that the boot does not see it: the VM's Nomad client can
+// start the Execution before the attach ends.
+var previousDiskWait = 3 * time.Minute
+
 // mountReadOnly mounts source at target, read only, with the mount
 // program: a block device as ext4, else as xfs, and a folder as a bind of
 // it and of the mounts in it. A target that is a mount point already (an
-// earlier Execution on this VM mounted it) stays. Root makes the target
-// as the run user r's folder, and follows no link: a link or a file that
-// is not a folder at the target stops the mount.
+// earlier Execution on this VM mounted it) stays. It waits for the source
+// for at most previousDiskWait. Root makes the target as the run user r's
+// folder, and follows no link: a link or a file that is not a folder at
+// the target stops the mount.
 func mountReadOnly(program string, r runUser, source, target string) error {
 	if mountPoint(target) {
 		return nil
 	}
 	info, err := os.Stat(source)
+	for deadline := time.Now().Add(previousDiskWait); err != nil && time.Now().Before(deadline); {
+		time.Sleep(time.Second)
+		info, err = os.Stat(source)
+	}
 	if err != nil {
-		return fmt.Errorf("the VM has no disk at %s: %w", source, err)
+		return fmt.Errorf("the VM has no disk at %s after %s: %w", source, previousDiskWait, err)
 	}
 	if err := r.mkdirAll(target); err != nil {
 		return err

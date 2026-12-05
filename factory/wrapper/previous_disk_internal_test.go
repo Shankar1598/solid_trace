@@ -175,6 +175,31 @@ func TestTheSecretsAreOnATmpfsMount(t *testing.T) {
 	}
 }
 
+// The create command attaches the kept disk after the VM runs: the
+// wrapper waits for it, for at most previousDiskWait.
+func TestTheWrapperWaitsForTheKeptDisk(t *testing.T) {
+	defer func(wait time.Duration) { previousDiskWait = wait }(previousDiskWait)
+	previousDiskWait = 5 * time.Second
+	program, calls, _ := fakeMount(t)
+	device := filepath.Join(t.TempDir(), "google-previous-part1")
+	go func() {
+		time.Sleep(1500 * time.Millisecond)
+		os.WriteFile(device, nil, 0o644)
+	}()
+	if err := mountReadOnly(program, runUser{}, device, filepath.Join(t.TempDir(), "previous")); err != nil {
+		t.Fatalf("the mount of a disk that comes after the start: %v", err)
+	}
+	if got, _ := os.ReadFile(calls); !strings.Contains(string(got), device) {
+		t.Errorf("the mount calls are %q, want a mount of %s", got, device)
+	}
+
+	previousDiskWait = 100 * time.Millisecond
+	err := mountReadOnly(program, runUser{}, device+"-none", filepath.Join(t.TempDir(), "previous"))
+	if err == nil || !strings.Contains(err.Error(), "the VM has no disk at") {
+		t.Errorf("the mount of a disk that does not come: %v, want an error after the wait", err)
+	}
+}
+
 // A target that is a mount point already stays: an earlier Execution on
 // the same VM mounted the disk there.
 func TestTheKeptDiskIsNotMountedTwice(t *testing.T) {

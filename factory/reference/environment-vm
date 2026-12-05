@@ -14,29 +14,42 @@
 #
 # The group's stateful policy has the boot disk with auto-delete NEVER. So the delete keeps the
 # VM's boot disk, which has the VM's name, and the Dispatcher deletes it after its keep time with
-# delete-disk. With {previous_disk} (a kept disk; empty for none), the create gives the new
-# instance that disk read only, with the device name "previous" and auto-delete NEVER, in its
-# per-instance configuration. A zonal disk puts the instance in the disk's zone. The wrapper
-# mounts it at ~/previous.
+# delete-disk.
+#
+# With {previous_disk} (a kept disk; empty for none), the VM gets that disk read only, with the
+# device name "previous", and the wrapper mounts it at ~/previous. The kept disk is a clone of
+# the same image as the new boot disk: the same root file system UUID, partition UUID and label.
+# So the VM must not boot with it, or the boot can take it as the root. The create makes the
+# VM with no kept disk, waits until the VM runs, and then attaches the kept disk (attachDisk).
+# A zonal disk attaches only to a VM in its zone, and the group chooses the zone of a new VM.
+# So the create first makes the VM's boot disk {vm} in the kept disk's zone, from the image of
+# the group's instance template, and gives it to the group as the stateful boot disk in the
+# VM's per-instance configuration: the group makes the VM in that zone. A create with no kept
+# disk deletes such a boot disk when no VM used it (a create with a kept disk that failed in a
+# zone with no capacity), so that the group makes the VM in a zone that it chooses.
 #
 # It calls the Compute Engine API with curl. The token is the token of the server VM's service
 # account, from the metadata server. The Dispatcher's image has curl, and it has no gcloud. The
-# service account needs compute.instanceGroupManagers.get (listManagedInstances) and
-# compute.instanceGroupManagers.update (createInstances, deleteInstances) on the groups,
-# compute.regionOperations.get (the operation wait), and likely roles/iam.serviceAccountUser on
-# the dev pool's service account (not proven yet: docs/factory.md, "Environment pools"). For the
-# kept disks: compute.disks.list (the lookup), compute.disks.delete and compute.zoneOperations.get,
-# and likely compute.disks.useReadOnly for a create with a disk (not proven yet).
+# service account needs compute.instanceGroupManagers.get (the group and listManagedInstances)
+# and compute.instanceGroupManagers.update (createInstances, deleteInstances) on the groups,
+# compute.instanceTemplates.get (the boot disk of the template), compute.regionOperations.get
+# and compute.zoneOperations.get (the operation waits), and likely roles/iam.serviceAccountUser
+# on the dev pool's service account (not proven yet: docs/factory.md, "Environment pools"). For
+# the kept disks: compute.disks.list (the lookup), compute.disks.get, compute.disks.delete,
+# compute.disks.create and compute.images.useReadOnly (the boot disk in the kept disk's zone),
+# compute.instances.get (the wait until the VM runs), compute.instances.attachDisk, and likely
+# compute.disks.use and compute.disks.useReadOnly. The permissions for the kept disks are not
+# proven yet.
 #
-# Exit 0 is done. A create of a VM that the group has exits 0 too. A delete of a VM that the
-# group does not have, and a delete of a disk that the region does not have, exit 0 too. A lookup
-# that Google does not answer is a failure. A create with a disk that the region does not have is
-# a failure: after 2 failed creates with a disk, the Dispatcher makes the VM with no disk. Each
-# curl call has a time limit, so that one command ends in at most about 9.5 minutes: the metadata
-# calls 10 seconds each, the disk lookup 30 seconds, the list and the create or the delete 60
-# seconds each, and the wait for Google's operation 3 calls of at most 130 seconds (each call of
-# Google's wait answers in at most about 2 minutes). The Dispatcher kills a command after 10
-# minutes (docs/factory.md).
+# Exit 0 is done. A create of a VM that the group has exits 0 too, after the attach of the kept
+# disk when the VM does not have it. A delete of a VM that the group does not have, and a delete
+# of a disk that the region does not have, exit 0 too. A lookup that Google does not answer is a
+# failure. A create with a disk that the region does not have is a failure, and so is a VM that
+# is not in the kept disk's zone: after 2 failed creates with a disk, the Dispatcher makes the
+# VM with no disk. Each curl call has a time limit, and each limit and each pause ends before the
+# deadline, 570 seconds after the start: the Dispatcher kills a command after 10 minutes
+# (docs/factory.md). A create that is not done at the deadline fails, and the Dispatcher runs it
+# again.
 set -eu
 
 op="${1:?create, delete or delete-disk}"
@@ -50,8 +63,28 @@ for pool in ${FACTORY_ENVIRONMENT_POOLS:-}; do
 done
 [ -n "$region" ] || { echo "environment-vm: FACTORY_ENVIRONMENT_POOLS gives no region for the kind $kind" >&2; exit 1; }
 
+deadline=$(($(date +%s) + 570))
+
+# left SECONDS: SECONDS, or the seconds to the deadline when they are fewer. After the deadline,
+# it fails.
+left() {
+  rest=$((deadline - $(date +%s)))
+  if [ "$rest" -le 0 ]; then
+    echo "environment-vm: the $op of $vm is not done in 570 seconds" >&2
+    return 1
+  fi
+  if [ "$1" -le "$rest" ]; then echo "$1"; else echo "$rest"; fi
+}
+
+# pause SECONDS: sleep, at most until the deadline.
+pause() {
+  seconds="$(left "$1")" || exit 1
+  sleep "$seconds"
+}
+
 metadata() {
-  curl -fsS --max-time 10 -H 'Metadata-Flavor: Google' "http://metadata.google.internal/computeMetadata/v1/$1"
+  limit="$(left 10)" || return 1
+  curl -fsS --max-time "$limit" -H 'Metadata-Flavor: Google' "http://metadata.google.internal/computeMetadata/v1/$1"
 }
 project="$(metadata project/project-id)"
 token="$(metadata instance/service-accounts/default/token | sed -n 's/.*"access_token" *: *"\([^"]*\)".*/\1/p')"
@@ -62,7 +95,8 @@ group="$api/regions/$region/instanceGroupManagers/$kind"
 # call METHOD URL SECONDS [CURL ARGUMENTS]: a call of the Compute Engine API, for at most
 # SECONDS. A refusal exits with Google's answer.
 call() {
-  method="$1" address="$2" limit="$3"
+  method="$1" address="$2"
+  limit="$(left "$3")" || return 1
   shift 3
   curl -sS --fail-with-body --max-time "$limit" -X "$method" -H "Authorization: Bearer $token" \
     -H 'Content-Type: application/json' "$@" "$address"
@@ -72,6 +106,17 @@ call() {
 # given).
 post() {
   call POST "$1" "${3:-60}" --data "$2"
+}
+
+# value KEY: the first string value of KEY in the JSON on the input ("" when it has none).
+value() {
+  sed -n "s/.*\"$1\" *: *\"\\([^\"]*\\)\".*/\\1/p" | head -n 1
+}
+
+# zone URL: the zone of the zonal resource URL.
+zone() {
+  rest="${1#*/zones/}"
+  echo "${rest%%/*}"
 }
 
 # The URL of the group's instance {vm} ("" when the group does not have it). The URL is there
@@ -98,11 +143,12 @@ disk() {
     grep -x ".*/zones/$region-[a-z]*/disks/$1" | head -n 1
 }
 
-# finish OPERATION: waits until Google's operation is done, and fails with its error.
+# finish OPERATION: waits until Google's operation is done, and fails with its error. Each wait
+# call of Google answers in at most about 2 minutes.
 finish() {
   link="$(printf '%s\n' "$1" | sed -n 's/.*"selfLink" *: *"\([^"]*\/operations\/[^"]*\)".*/\1/p' | head -n 1)"
   [ -n "$link" ] || { echo "environment-vm: no operation in Google's answer: $1" >&2; exit 1; }
-  for _ in 1 2 3; do
+  while :; do
     result="$(post "$link/wait" '' 130)"
     if printf '%s\n' "$result" | grep -q '"status" *: *"DONE"'; then
       if printf '%s\n' "$result" | grep -q '"error" *:'; then
@@ -112,22 +158,82 @@ finish() {
       return 0
     fi
   done
-  echo "environment-vm: the $op of $vm is not done after the waits: $result" >&2
-  exit 1
+}
+
+# bootSpec: the device name, the image, the type and the size in GB of the boot disk of the
+# group's instance template, on one line. The boot disk is the template's first disk. A
+# template that names no device has the device name persistent-disk-0.
+bootSpec() {
+  answer="$(call GET "$group" 30)" || { echo "environment-vm: could not read the group $kind: $answer" >&2; exit 1; }
+  template="$(printf '%s\n' "$answer" | value instanceTemplate)"
+  [ -n "$template" ] || { echo "environment-vm: the group $kind names no instance template" >&2; exit 1; }
+  answer="$(call GET "$template" 30)" ||
+    { echo "environment-vm: could not read the instance template of $kind: $answer" >&2; exit 1; }
+  image="$(printf '%s\n' "$answer" | value sourceImage)"
+  [ -n "$image" ] || { echo "environment-vm: the instance template of $kind has no boot image" >&2; exit 1; }
+  device="$(printf '%s\n' "$answer" | value deviceName)"
+  type="$(printf '%s\n' "$answer" | value diskType)"
+  echo "${device:-persistent-disk-0} $image ${type##*/} $(printf '%s\n' "$answer" | value diskSizeGb)"
 }
 
 case "$op" in
 create)
   # An assignment, so that set -e stops at a failed lookup.
   url="$(instance)"
-  [ -z "$url" ] || exit 0
-  body="{\"instances\": [{\"name\": \"$vm\"}]}"
-  if [ -n "$previous" ]; then
-    source="$(disk "$previous")"
-    [ -n "$source" ] || { echo "environment-vm: the region $region has no disk $previous" >&2; exit 1; }
-    body="{\"instances\": [{\"name\": \"$vm\", \"preservedState\": {\"disks\": {\"previous\": {\"source\": \"$source\", \"mode\": \"READ_ONLY\", \"autoDelete\": \"NEVER\"}}}}]}"
+  if [ -z "$url" ]; then
+    boot="$(disk "$vm")"
+    body="{\"instances\": [{\"name\": \"$vm\"}]}"
+    if [ -n "$previous" ]; then
+      source="$(disk "$previous")"
+      [ -n "$source" ] || { echo "environment-vm: the region $region has no disk $previous" >&2; exit 1; }
+      at="$(zone "$source")"
+      spec="$(bootSpec)"
+      read -r device image type size <<EOF
+$spec
+EOF
+      if [ -z "$boot" ]; then
+        finish "$(post "$api/zones/$at/disks" "{\"name\": \"$vm\", \"sourceImage\": \"$image\", \"type\": \"zones/$at/diskTypes/${type:-pd-balanced}\"${size:+, \"sizeGb\": \"$size\"}}")"
+        boot="$api/zones/$at/disks/$vm"
+      fi
+      [ "$(zone "$boot")" = "$at" ] ||
+        { echo "environment-vm: the boot disk $vm is in $(zone "$boot"), and the disk $previous in $at" >&2; exit 1; }
+      body="{\"instances\": [{\"name\": \"$vm\", \"preservedState\": {\"disks\": {\"$device\": {\"source\": \"$boot\", \"autoDelete\": \"NEVER\"}}}}]}"
+    elif [ -n "$boot" ]; then
+      answer="$(call GET "$boot" 30)" || { echo "environment-vm: could not read the disk $vm: $answer" >&2; exit 1; }
+      if printf '%s\n' "$answer" | grep -q '"lastAttachTimestamp"'; then
+        echo "environment-vm: the region has a disk $vm that a VM used: the group cannot make the VM $vm" >&2
+        exit 1
+      fi
+      finish "$(call DELETE "$boot" 60)"
+    fi
+    finish "$(post "$group/createInstances" "$body")"
+    [ -n "$previous" ] || exit 0
+    url="$(instance)"
+    [ -n "$url" ] || { echo "environment-vm: the group $kind has no instance $vm after the create" >&2; exit 1; }
   fi
-  finish "$(post "$group/createInstances" "$body")"
+  [ -n "$previous" ] || exit 0
+  # The kept disk attaches after the boot: the boot sees one root file system. Until Google
+  # made the instance, its read answers 404.
+  while :; do
+    if answer="$(call GET "$url" 30)"; then
+      if printf '%s\n' "$answer" | grep -q '"status" *: *"RUNNING"'; then
+        break
+      fi
+    elif ! printf '%s\n' "$answer" | grep -q '"code" *: *404'; then
+      echo "environment-vm: could not read the instance $vm: $answer" >&2
+      exit 1
+    fi
+    pause 10
+  done
+  if printf '%s\n' "$answer" | grep -q '"deviceName" *: *"previous"'; then
+    exit 0
+  fi
+  source="$(disk "$previous")"
+  [ -n "$source" ] || { echo "environment-vm: the region $region has no disk $previous" >&2; exit 1; }
+  [ "$(zone "$url")" = "$(zone "$source")" ] ||
+    { echo "environment-vm: the VM $vm is in $(zone "$url"), and the disk $previous in $(zone "$source")" >&2; exit 1; }
+  finish "$(post "$url/attachDisk" \
+    "{\"source\": \"$source\", \"deviceName\": \"previous\", \"mode\": \"READ_ONLY\", \"autoDelete\": false}")"
   ;;
 delete)
   url="$(instance)"
