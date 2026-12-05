@@ -920,6 +920,11 @@ type ExecutionEnd struct {
 	// A Dispatcher from before it refuses the body (the wrapper then
 	// sends the end call with no SaveFailed).
 	SaveFailed bool `json:"save_failed,omitempty"`
+	// Saved is true when the Execution pushed a work-in-progress save: a
+	// checkpoint, the preemption handler's save or the save at the end.
+	// A Dispatcher from before it refuses the body (the wrapper then
+	// sends the end call with no Saved).
+	Saved bool `json:"saved,omitempty"`
 }
 
 // AccountSwitched is the answer to a switch of a Run's account: the Run,

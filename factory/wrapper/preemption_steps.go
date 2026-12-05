@@ -46,6 +46,8 @@ type workSaver interface {
 	takeOverEnded(ctx context.Context) (savedWork, bool, error)
 	// lastCheckpoint is the time of the last checkpoint (zero: none).
 	lastCheckpoint() time.Time
+	// saved tells if a save of the Execution was pushed.
+	saved() bool
 }
 
 // preemption is the preemption handler's part of an Execution.
@@ -219,7 +221,8 @@ func (e *execution) endPreempted(ctx context.Context, p dispatcherapi.Preemption
 	}
 	// The messages that the harness did not deliver go back to the
 	// Dispatcher, which sends them again in a new Execution.
-	end := dispatcherapi.ExecutionEnd{Reason: p.Reason, Preemption: &p, Messages: e.messageStates()}
+	end := dispatcherapi.ExecutionEnd{Reason: p.Reason, Preemption: &p, Messages: e.messageStates(),
+		Saved: e.saver.saved()}
 	select {
 	case <-e.followed:
 		end.ExitCode, end.TaskDeliveredAt = e.followEnd.ExitCode, e.followEnd.TaskDeliveredAt

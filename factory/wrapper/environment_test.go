@@ -589,6 +589,21 @@ func expectLoginShellAlone(t *testing.T, env *factorytest.Env, terminal string) 
 	}
 }
 
+// A dev environment that the person did not change saves nothing at its
+// end, and does not hide the last save: the next dev environment of the
+// branch restores it.
+func TestADevEnvironmentWithNoSaveDoesNotHideTheLastSave(t *testing.T) {
+	env, ana, first := workAndStop(t)
+	second, _ := startNthEnvironment(t, env, ana, 2, "--fresh")
+	stopEnvironment(t, env, ana, second)
+
+	_, terminal := startNthEnvironment(t, env, ana, 3)
+	if _, err := env.Runner.TakeOver.WaitForScreen(terminal, "SolidTrace: restored the work that was not committed "+
+		"from "+first+" (", 30*time.Second); err != nil {
+		t.Errorf("the shell does not show the restore of the last save: %v", err)
+	}
+}
+
 // shellLine is the line that the terminal shows before the login shell
 // ("": none).
 func shellLine(t *testing.T, env *factorytest.Env, terminal string) string {

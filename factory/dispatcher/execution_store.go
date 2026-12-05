@@ -567,8 +567,9 @@ func setEndedByCall(tx *sql.Tx, id, reason string, end dispatcherapi.ExecutionEn
 		notSaved = notSavedFailed
 	}
 	if _, err := tx.Exec(`UPDATE executions SET state = ?, ended_at = ?, end_reason = ?, exit_code = ?,
-		task_delivered_at = ?, background_tasks_killed = ?, not_saved = ? WHERE id = ?`, dispatcherapi.ExecutionEnded,
-		at.UnixMicro(), reason, exit, delivered, max(end.BackgroundTasksKilled, 0), notSaved, id); err != nil {
+		task_delivered_at = ?, background_tasks_killed = ?, not_saved = ?, saved = ? WHERE id = ?`,
+		dispatcherapi.ExecutionEnded, at.UnixMicro(), reason, exit, delivered, max(end.BackgroundTasksKilled, 0), notSaved,
+		end.Saved, id); err != nil {
 		return err
 	}
 	if lost != "" {

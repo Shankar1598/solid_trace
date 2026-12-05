@@ -475,6 +475,7 @@ func (e *execution) run(ctx context.Context, environ []string) dispatcherapi.Exe
 	end.ContainerStep = e.containerStep
 	e.mu.Unlock()
 	end.Memory = e.memory.problems()
+	end.Saved = e.saver.saved()
 	return end
 }
 

@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -137,9 +138,13 @@ type wipSaver struct {
 	// at is the time of the last checkpoint (zero: none).
 	atMu sync.Mutex
 	at   time.Time
+	// pushed is true after the first save that was pushed.
+	pushed atomic.Bool
 }
 
 func newWIPSaver(e *execution) *wipSaver { return &wipSaver{e: e} }
+
+func (s *wipSaver) saved() bool { return s.pushed.Load() }
 
 func (s *wipSaver) lastCheckpoint() time.Time {
 	s.atMu.Lock()
@@ -257,6 +262,7 @@ func (s *wipSaver) run(ctx context.Context, mode saveMode) (savedWork, bool, err
 	// The key after the pushes has each submodule push that failed, so
 	// that the next checkpoint tries it again.
 	s.last = root.key()
+	s.pushed.Store(true)
 	return savedWork{Commit: root.commit, Skipped: skipped, parent: root.head}, true, nil
 }
 

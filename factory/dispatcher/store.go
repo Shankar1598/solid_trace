@@ -516,6 +516,10 @@ var migrations = []string{
 	// fresh is 1 for a dev environment that restores no save of an
 	// earlier dev environment (environmentRestore).
 	`ALTER TABLE runs ADD COLUMN fresh INTEGER NOT NULL DEFAULT 0;`,
+
+	// saved is 1 when the Execution's end call said that it pushed a
+	// work-in-progress save (dispatcherapi.ExecutionEnd.Saved).
+	`ALTER TABLE executions ADD COLUMN saved INTEGER NOT NULL DEFAULT 0;`,
 }
 
 // store is the Dispatcher's SQLite database.

@@ -56,7 +56,8 @@ func (w *restoreWorld) add(r devEnvironment) {
 }
 
 // ended adds the ended Execution id of the Run, which ended minute
-// minutes after the world's time. ready is true when its shell was ready.
+// minutes after the world's time. ready is true when its shell was ready:
+// its end call then said that it made a save.
 func (w *restoreWorld) ended(run, id string, minute int, ready bool) {
 	w.t.Helper()
 	end := w.at.Add(time.Duration(minute) * time.Minute)
@@ -66,9 +67,19 @@ func (w *restoreWorld) ended(run, id string, minute int, ready bool) {
 		readyAt = &at
 	}
 	if _, err := w.s.db.Exec(`INSERT INTO executions (id, run_id, state, dispatched_at, started_at, ended_at,
-		end_reason, form, taken_over_by_name, ready_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		end_reason, form, taken_over_by_name, ready_at, saved) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		id, run, dispatcherapi.ExecutionEnded, w.at.UnixMicro(), w.at.UnixMicro(), end.UnixMicro(),
-		dispatcherapi.EndStopped, dispatcherapi.FormInteractive, "ana@example.com", readyAt); err != nil {
+		dispatcherapi.EndStopped, dispatcherapi.FormInteractive, "ana@example.com", readyAt, ready); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+// saved sets what the Execution id saved: saved from its end call, and
+// notSaved (notSavedFailed, notSavedNoEndCall or "").
+func (w *restoreWorld) saved(id string, saved bool, notSaved string) {
+	w.t.Helper()
+	if _, err := w.s.db.Exec(`UPDATE executions SET saved = ?, not_saved = ? WHERE id = ?`, saved, notSaved,
+		id); err != nil {
 		w.t.Fatal(err)
 	}
 }
@@ -188,14 +199,38 @@ func TestALaterExecutionOfADevEnvironmentRestoresItsOwnSaveFirst(t *testing.T) {
 	same.fresh, same.state = true, dispatcherapi.StateQueued
 	w.add(same)
 	w.ended("same", "x-first", 5, true)
-	if _, err := w.s.db.Exec(`UPDATE executions SET not_saved = ? WHERE id = 'x-first'`, notSavedFailed); err != nil {
-		t.Fatal(err)
-	}
+	// The save at the end failed, after a checkpoint.
+	w.saved("x-first", true, notSavedFailed)
 	w.add(mine("other"))
 	w.ended("other", "x-other", 20, true)
 
 	got := w.restoreOf("same")
 	if got == nil || got.Run != "" || !slices.Equal(got.Executions, []string{"x-first"}) || !got.SaveFailed {
 		t.Fatalf("the Restore is %+v, want the Run's own save of x-first, which failed", got)
+	}
+}
+
+// A dev environment that made no save (the person changed nothing, so
+// the save at the end was skipped) does not hide the save of an earlier
+// one. An Execution with no end call can have pushed a checkpoint, so it
+// counts.
+func TestTheRestorePassesOverADevEnvironmentThatMadeNoSave(t *testing.T) {
+	w := newRestoreWorld(t)
+	w.add(mine("saved"))
+	w.ended("saved", "x-saved", 1, true)
+	w.add(mine("untouched"))
+	w.ended("untouched", "x-untouched", 10, true)
+	w.saved("x-untouched", false, "")
+	w.add(mine("next"))
+
+	if got := w.restoreOf("next"); got == nil || got.Run != "saved" || !slices.Equal(got.Executions, []string{"x-saved"}) {
+		t.Fatalf("the Restore is %+v, want the save of saved", got)
+	}
+
+	w.add(mine("lost"))
+	w.ended("lost", "x-lost", 20, true)
+	w.saved("x-lost", false, notSavedNoEndCall)
+	if got := w.restoreOf("next"); got == nil || got.Run != "lost" || !slices.Equal(got.Executions, []string{"x-lost"}) {
+		t.Fatalf("the Restore is %+v, want the save of lost, which had no end call", got)
 	}
 }
