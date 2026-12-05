@@ -123,10 +123,18 @@ func (e *execution) restoreWork(ctx context.Context, environ []string, pushed bo
 		return nil
 	}
 	save, err := e.findSave(ctx, environ, e.checkout, src)
-	if err != nil {
+	switch {
+	case err != nil && src.run != e.task.RunID:
+		// The save of another Run is not this Run's work, and that Run's
+		// WIP ref keeps it: this Run starts with a clean checkout.
+		fmt.Fprintf(e.log, "wrapper: fetch the save of %s from %s: %v\n", src.run, src.ref, err)
+		_, _, _ = e.git(ctx, environ, e.checkout, "update-ref", "-d", savedWorkRef)
+		e.tell(r, e.notRestored("the save of "+src.run+" could not be fetched"), "did not restore the work of "+
+			src.run+": its save in "+src.ref+" could not be fetched ("+err.Error()+")")
+		return nil
+	case err != nil:
 		return fmt.Errorf("restore the work-in-progress save from %s: %w", src.ref, err)
-	}
-	if save == nil {
+	case save == nil:
 		e.tellNoSave(r, src)
 		return nil
 	}
@@ -188,12 +196,19 @@ func (e *execution) branchLetsBack(ctx context.Context, environ []string, pushed
 		why = "has commits that came after the save, and they conflict with it"
 	}
 	fmt.Fprintf(e.log, "wrapper: %s %s %s: no restore\n", branch, why, save.commit)
+	// where is the ref on the remote that keeps the save.
+	where := kept
 	if err := e.keepSave(ctx, environ, save.commit, kept); err != nil {
-		return false, fmt.Errorf("keep the save %s in %s: %w", save.commit, kept, err)
+		if src.run == e.task.RunID {
+			return false, fmt.Errorf("keep the save %s in %s: %w", save.commit, kept, err)
+		}
+		// No save of this Run replaces the WIP ref of the other Run.
+		fmt.Fprintf(e.log, "wrapper: keep the save %s in %s: %v\n", save.commit, kept, err)
+		where = src.ref
 	}
-	e.tell(r, e.personPushed(save, kept), fmt.Sprintf("did not restore the work that was not committed "+
+	e.tell(r, e.personPushed(save, where), fmt.Sprintf("did not restore the work that was not committed "+
 		"from %s (%s): %s %s. The work is in %s here and in %s on the remote: git diff HEAD %s", src.run, save.at,
-		branch, why, savedWorkRef, kept, savedWorkRef))
+		branch, why, savedWorkRef, where, savedWorkRef))
 	return false, nil
 }
 

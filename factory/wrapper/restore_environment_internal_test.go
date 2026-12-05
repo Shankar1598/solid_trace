@@ -72,3 +72,86 @@ func TestADevEnvironmentRestoresItsOwnSaveOnTopOfTheNewCommitsOfTheBaseBranch(t 
 		t.Errorf("the shell's line is %q, want it to end with %q", e.shellNote, want)
 	}
 }
+
+// anotherRunsSave is a dev environment run2 after its setup, with the
+// Restore of the save of the dev environment run1, whose work changed
+// app.txt. The setup did not restore it: the test calls restoreWork. It
+// gives the Execution and the remote. base is the commit that main gets
+// after the save (nil is none).
+func anotherRunsSave(t *testing.T, base map[string]string) (*execution, string) {
+	t.Helper()
+	first, remote := savingExecution(t, map[string]string{"app.txt": "one\n"}, asEnvironment)
+	writeFiles(t, first.checkout, map[string]string{"app.txt": "two\n"})
+	if _, _, err := first.saver.takeOverEnded(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if base != nil {
+		pushToMain(t, remote, base)
+	}
+	task := first.task
+	task.RunID, task.Branch, task.ExecutionID = "run2", dispatcherapi.RunBranch("run2"), "ex2"
+	e := setUpNext(t, task)
+	e.task.Restore = environmentOfEx1()
+	e.task.Restore.Run = saveRunID
+	return e, remote
+}
+
+// expectCleanCheckout checks that the checkout is the base branch as the
+// clone made it.
+func expectCleanCheckout(t *testing.T, e *execution) {
+	t.Helper()
+	if status := gitRun(t, "-C", e.checkout, "status", "--porcelain"); status != "" {
+		t.Errorf("the checkout has changes:\n%s", status)
+	}
+	if head := gitRun(t, "-C", e.checkout, "rev-parse", "HEAD"); head != e.startTip {
+		t.Errorf("HEAD is %s, want the clone's %s", head, e.startTip)
+	}
+}
+
+// When the save of another Run cannot be fetched, the dev environment
+// starts all the same, with a clean checkout, and its shell says why. The
+// Run's own save that cannot be fetched still fails the setup.
+func TestADevEnvironmentStartsCleanWhenTheSaveOfAnotherRunCannotBeFetched(t *testing.T) {
+	e, remote := anotherRunsSave(t, nil)
+	if err := os.Rename(remote, remote+".gone"); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := e.restoreWork(context.Background(), e.environ, false); err != nil {
+		t.Fatalf("the restore failed the setup: %v", err)
+	}
+
+	expectCleanCheckout(t, e)
+	want := "SolidTrace: did not restore the work of " + saveRunID + ": its save in refs/agent-wip/" + saveRunID +
+		" could not be fetched ("
+	if !strings.HasPrefix(e.shellNote, want) {
+		t.Errorf("the shell's line is %q, want it to start with %q", e.shellNote, want)
+	}
+
+	e.task.Restore.Run, e.task.RunID = "", saveRunID
+	if err := e.restoreWork(context.Background(), e.environ, false); err == nil {
+		t.Errorf("the restore of the Run's own save that cannot be fetched did not fail the setup")
+	}
+}
+
+// When the save of another Run conflicts with the base branch, and the
+// push to the kept ref fails, the dev environment starts all the same,
+// and its shell says that the other Run's WIP ref keeps the save.
+func TestADevEnvironmentStartsWhenTheSaveOfAnotherRunCannotBeKept(t *testing.T) {
+	e, _ := anotherRunsSave(t, map[string]string{"app.txt": "other\n"})
+	e.task.CloneURL = filepath.Join(t.TempDir(), "no-such-remote.git")
+
+	if err := e.restoreWork(context.Background(), e.environ, false); err != nil {
+		t.Fatalf("the restore failed the setup: %v", err)
+	}
+
+	expectCleanCheckout(t, e)
+	want := "and they conflict with it. The work is in " + savedWorkRef + " here and in refs/agent-wip/" + saveRunID +
+		" on the remote"
+	if !strings.Contains(e.shellNote, want) {
+		t.Errorf("the shell's line is %q, want %q", e.shellNote, want)
+	}
+	if body := gitRun(t, "-C", e.checkout, "show", savedWorkRef+":app.txt"); body != "two" {
+		t.Errorf("%s has app.txt %q, want the saved work", savedWorkRef, body)
+	}
+}
