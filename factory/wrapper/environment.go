@@ -19,19 +19,22 @@ import (
 // take-over. There is no harness, no agent's socket, no upload, no
 // account and no MCP token.
 //
-// The end is a stop, the idle limit or the total limit (environment_idle.go).
-// It is the end of a take-over with no push of the Run's branch: the WIP
-// save with the submodules, the container kill, and the end call, which
-// says why. When the person leaves the shell, a new shell starts: only a
-// stop or a limit ends a dev environment, because its stack and its
-// database do not come back.
+// The end of the Execution is a stop, the idle limit, the total limit
+// (environment_idle.go), or a lost machine. It is the end of a take-over
+// with no push of the Run's branch: the WIP save with the submodules, the
+// container kill, and the end call, which says why. When the person
+// leaves the shell, a new shell starts: the exit of a shell does not end
+// the dev environment. Only a stop or a limit ends it.
 //
-// A dev VM is a Spot VM with a stateful boot disk: after Google takes it
-// back, it comes back with the same name and the same disk, and the
-// Dispatcher gives the dev environment's next Execution to it. Then the
-// wrapper keeps the checkout, the run user's home and the Docker volumes
+// A lost machine ends the Execution, not the dev environment. A dev VM is
+// a Spot VM with a stateful boot disk: after Google takes it back, it
+// comes back with the same name and the same disk, and the Dispatcher
+// gives the dev environment's next Execution to it. Then the wrapper
+// keeps the checkout, the run user's home and the Docker volumes
 // (keepCheckout): no clone and no restore. The setup command runs again,
-// and starts the stack on the old data.
+// and starts the stack on the old data. A VM that does not come back is
+// replaced: the next Execution, on a new VM, restores the last save, and
+// the stack's data of the old VM is lost.
 
 // environment tells if the Execution is a dev environment's.
 func (e *execution) environment() bool { return e.task.Kind == dispatcherapi.RunEnvironment }
