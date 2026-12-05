@@ -314,3 +314,26 @@ func TestAVMThatCameBackIsNotReplaced(t *testing.T) {
 		t.Errorf("the replacement of a VM that came back gives %v, want errNotLost", err)
 	}
 }
+
+// A dev environment that waits for its lost VM to come back gets no
+// warning Log of a long VM wait: its wait has its own limit. After the
+// replacement, the Execution on the new VM can get one.
+func TestAReturnWaitGetsNoVMWaitWarning(t *testing.T) {
+	s := testStore(t, filepath.Join(t.TempDir(), "d.sqlite3"))
+	at := time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)
+	environmentRun(t, s, at, false)
+	lostAndWaiting(t, s, at, at)
+	if waits, err := s.longVMWaits(at.Add(time.Hour)); err != nil || len(waits) != 0 {
+		t.Errorf("the Executions that wait long for a VM are %+v (%v), want none while the VM may come back", waits,
+			err)
+	}
+	if _, err := s.replaceVM("r1", DefaultEnvironmentReturnWait, at.Add(DefaultEnvironmentReturnWait)); err != nil {
+		t.Fatal(err)
+	}
+	nextExecution(t, s, "e3", at.Add(DefaultEnvironmentReturnWait), false)
+	waits, err := s.longVMWaits(at.Add(time.Hour))
+	if want := []vmWait{{run: "r1", execution: "e3"}}; err != nil || !slices.Equal(waits, want) {
+		t.Errorf("after the replacement, the Executions that wait long for a VM are %+v (%v), want %+v", waits, err,
+			want)
+	}
+}

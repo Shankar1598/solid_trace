@@ -49,10 +49,14 @@ type vmWait struct{ run, execution string }
 // yet. These are the Executions that the Runner dispatched: headless
 // ones, a dev environment's, and the first of a Run that a take-over
 // queued. A take-over of a running Run (after_execution) runs in the
-// workload of the Execution before it: it waits for no VM.
+// workload of the Execution before it: it waits for no VM. A dev
+// environment that waits for its lost VM to come back (vm_lost_at) is not
+// a Run that waits for capacity: the wait limit replaces its VM
+// (replaceLostVMs).
 func (s *store) longVMWaits(cutoff time.Time) ([]vmWait, error) {
-	rows, err := s.db.Query(`SELECT run_id, id FROM executions WHERE state = ? AND after_execution = ''
-		AND placed_at IS NULL AND wait_warned_at IS NULL AND dispatched_at <= ? ORDER BY dispatched_at, id`,
+	rows, err := s.db.Query(`SELECT e.run_id, e.id FROM executions e JOIN runs r ON r.id = e.run_id
+		WHERE e.state = ? AND e.after_execution = '' AND e.placed_at IS NULL AND e.wait_warned_at IS NULL
+		AND e.dispatched_at <= ? AND r.vm_lost_at IS NULL ORDER BY e.dispatched_at, e.id`,
 		dispatcherapi.ExecutionDispatched, cutoff.UnixMicro())
 	if err != nil {
 		return nil, err
