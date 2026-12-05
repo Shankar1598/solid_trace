@@ -1116,8 +1116,9 @@ type Committer struct {
 // PersonForgeTokenPath is the person's own forge token, under Path: GET
 // reads its state, PUT sets it (SetPersonForgeToken), and DELETE clears
 // it. The person is the one of the request's token, so a person can set,
-// read and clear only their own. Each answer is a PersonForgeToken, never
-// the token.
+// read and clear only their own. Only Console's own factory token can set
+// and clear it (403 for another token): a token must not set another
+// token. Each answer is a PersonForgeToken, never the token.
 const PersonForgeTokenPath = "/me/forge-token"
 
 // SetPersonForgeToken is the body of a set of the person's own forge

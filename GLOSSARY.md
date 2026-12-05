@@ -345,7 +345,7 @@ A **Run** of the kind environment: a person's shell on a new VM of a dev pool, w
 _Avoid_: sandbox, dev box, dev VM, workspace
 
 **Personal Bitbucket token**:
-A token that a person makes in their Atlassian account for the app Bitbucket (not a Console **API token**), and sets in Console, Settings → Account. Each **Dev environment** of the person clones, pushes and saves with it, and commits with the name and the email of the person's Console account at its start. A task **Run** never gets it. The **Dispatcher** keeps one for each person of an **Organization**, encrypted, and Console shows only when it was set. No MCP tool sets it. In code it is the person's forge token (`personForgeToken`, `PersonForgeToken`), because the forge is generic.
+A token that a person makes in their Atlassian account for the app Bitbucket (not a Console **API token**), and sets in Console, Settings → Account. Each **Dev environment** of the person clones, pushes and saves with it, and commits with the name and the email of the person's Console account at its start. A task **Run** never gets it. The **Dispatcher** keeps one for each person of an **Organization**, encrypted, and Console shows only when it was set. Only Console sets and clears it: no MCP tool, CLI token or **API token** can. In code it is the person's forge token (`personForgeToken`, `PersonForgeToken`), because the forge is generic.
 _Avoid_: person forge token, Bitbucket token (alone), Bitbucket API token, own Bitbucket token
 
 **Active Run**:

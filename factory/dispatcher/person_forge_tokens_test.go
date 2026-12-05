@@ -8,16 +8,18 @@ import (
 
 	"github.com/solidtrace/cli/dispatcherapi"
 	"github.com/solidtrace/factory/internal/factorytest"
+	"github.com/solidtrace/factory/internal/recorder"
 )
 
 // The person's own forge token, for dev environments.
 
 const forgeTokenPath = dispatcherapi.Path + dispatcherapi.PersonForgeTokenPath
 
-// forgeTokenState reads the person's token state with the method.
+// forgeTokenState sends the method to the person's token, as Console
+// does, and gives the answer's state.
 func forgeTokenState(t *testing.T, p *factorytest.Person, method string, body any) (int, *time.Time, string) {
 	t.Helper()
-	a := p.API(method, forgeTokenPath, body)
+	a := p.ConsoleAPI(method, forgeTokenPath, body)
 	var state dispatcherapi.PersonForgeToken
 	if a.Status == http.StatusOK {
 		a.JSON(t, &state)
@@ -117,7 +119,7 @@ func TestASetOfAForgeTokenThatIsNotValidIsRefused(t *testing.T) {
 		{"a token over 8 KiB", map[string]string{"token": strings.Repeat("a", 8<<10+1)}, "at most 8 KiB"},
 		{"an unknown field", map[string]string{"token": "ATATT-secret", "name": "Ana"}, "a JSON object with token"},
 	} {
-		a := ana.API("PUT", forgeTokenPath, c.body)
+		a := ana.ConsoleAPI("PUT", forgeTokenPath, c.body)
 		if a.Status != http.StatusBadRequest || !strings.Contains(string(a.Body), c.want) ||
 			strings.Contains(string(a.Body), "secret") {
 			t.Errorf("%s: %d %s, want 400 with %q and no token", c.name, a.Status, a.Body, c.want)
@@ -125,5 +127,48 @@ func TestASetOfAForgeTokenThatIsNotValidIsRefused(t *testing.T) {
 	}
 	if _, got, _ := forgeTokenState(t, ana, "GET", nil); got != nil {
 		t.Error("a refused set kept a token")
+	}
+}
+
+// Only Console's own token sets and clears the Personal Bitbucket token:
+// a token must not set another token. A CLI login token, an API token
+// with the factory Scope and an OAuth token of another client get 403,
+// and the token stays as it was. Each can read when it was set.
+func TestOnlyConsolesTokenSetsAndClearsThePersonalBitbucketToken(t *testing.T) {
+	env := environmentEnv(t)
+	ana := env.Member("Ana")
+	apiToken := "st_api_token_held_by_an_agent"
+	env.SolidTrace.Token(apiToken, recorder.Answer{TokenType: "api_token", Sub: ana.Answer.Sub,
+		Username: ana.Answer.Username, Name: ana.Answer.Name, Scope: "factory",
+		Organizations: ana.Answer.Organizations})
+	oauthToken := "st_oauth_token_of_another_client"
+	env.SolidTrace.Token(oauthToken, recorder.Answer{TokenType: "access_token", Sub: ana.Answer.Sub,
+		Username: ana.Answer.Username, Name: ana.Answer.Name, Scope: "factory",
+		Organizations: ana.Answer.Organizations})
+
+	for name, token := range map[string]string{"the CLI login token": ana.Token, "an API token": apiToken,
+		"an OAuth token": oauthToken} {
+		for _, method := range []string{"PUT", "DELETE"} {
+			a := env.API(token, method, forgeTokenPath, map[string]string{"token": "ATATT-chosen-by-the-agent"})
+			if a.Status != http.StatusForbidden || !strings.Contains(string(a.Body), "only Console sets and clears") {
+				t.Errorf("%s with %s: %d %s, want 403", method, name, a.Status, a.Body)
+			}
+		}
+		if a := env.API(token, "GET", forgeTokenPath, nil); a.Status != http.StatusOK {
+			t.Errorf("GET with %s: %d %s, want 200", name, a.Status, a.Body)
+		}
+	}
+	if _, got, _ := forgeTokenState(t, ana, "GET", nil); got != nil {
+		t.Fatal("a token that is not Console's set the Personal Bitbucket token")
+	}
+
+	ana.SetForgeToken()
+	for name, token := range map[string]string{"the CLI login token": ana.Token, "an API token": apiToken} {
+		if a := env.API(token, "DELETE", forgeTokenPath, nil); a.Status != http.StatusForbidden {
+			t.Errorf("DELETE with %s: %d %s, want 403", name, a.Status, a.Body)
+		}
+	}
+	if _, got, _ := forgeTokenState(t, ana, "GET", nil); got == nil {
+		t.Error("a token that is not Console's cleared the Personal Bitbucket token")
 	}
 }

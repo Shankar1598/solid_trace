@@ -716,13 +716,25 @@ func (p *Person) API(method, path string, body any) Answer {
 // sets.
 func (p *Person) ForgeToken() string { return "bbt_" + p.Token }
 
+// ConsoleAPI sends one request to the private listener as Console does
+// for the signed-in person: with Console's own factory token for them
+// (token_type console_token), which only has the factory Scope.
+func (p *Person) ConsoleAPI(method, path string, body any) Answer {
+	p.env.t.Helper()
+	console := p.Answer
+	console.TokenType, console.Scope = "console_token", "factory"
+	token := "stc_console_" + p.Token
+	p.env.SolidTrace.Token(token, console)
+	return p.env.API(token, method, path, body)
+}
+
 // SetForgeToken makes the person's Personal Bitbucket token on the fake
 // Forge, and sets it at the Dispatcher, as Console's Settings do. A dev
 // environment needs it.
 func (p *Person) SetForgeToken() {
 	p.env.t.Helper()
 	p.env.Forge.AddPersonToken(p.ForgeToken(), p.Answer.Username)
-	a := p.API("PUT", dispatcherapi.Path+dispatcherapi.PersonForgeTokenPath,
+	a := p.ConsoleAPI("PUT", dispatcherapi.Path+dispatcherapi.PersonForgeTokenPath,
 		dispatcherapi.SetPersonForgeToken{Token: p.ForgeToken()})
 	if a.Status != http.StatusOK {
 		p.env.t.Fatalf("set the Bitbucket token of %s: %d %s", p.Answer.Username, a.Status, a.Body)

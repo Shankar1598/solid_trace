@@ -21,7 +21,11 @@ import (
 // be steered by the text of an Issue, a Log or a ticket.
 //
 // A person sets, reads and clears only their own: the routes take the
-// person from the request's token, and name no person. No answer, log
+// person from the request's token, and name no person. Only Console's
+// own factory token (Settings → Account) sets and clears it: a token must
+// not set another token, so a CLI login token, an API token and an OAuth
+// token with the factory scope get 403. Each of them can read when it
+// was set. No answer, log
 // line, run event or error text holds the token. Only the Dispatcher
 // opens it, for the task call of a dev environment's Execution.
 
@@ -91,8 +95,17 @@ func (d *Dispatcher) getPersonForgeToken(w http.ResponseWriter, _ *http.Request,
 	d.writePersonForgeToken(w, p)
 }
 
+// notConsoleToken is why a set or a clear of the person's token with a
+// token that is not Console's own is refused.
+const notConsoleToken = "only Console sets and clears your Personal Bitbucket token (Console, Settings → Account): " +
+	"a token must not set another token"
+
 // setPersonForgeToken sets or replaces the person's own token.
 func (d *Dispatcher) setPersonForgeToken(w http.ResponseWriter, r *http.Request, p person) {
+	if !p.console {
+		writeProblem(w, http.StatusForbidden, notConsoleToken)
+		return
+	}
 	var set dispatcherapi.SetPersonForgeToken
 	if !decode(w, r, &set, "the body must be a JSON object with token") {
 		return
@@ -113,6 +126,10 @@ func (d *Dispatcher) setPersonForgeToken(w http.ResponseWriter, r *http.Request,
 // clearPersonForgeToken removes the person's own token. A dev environment
 // that runs keeps the token that its Execution got.
 func (d *Dispatcher) clearPersonForgeToken(w http.ResponseWriter, _ *http.Request, p person) {
+	if !p.console {
+		writeProblem(w, http.StatusForbidden, notConsoleToken)
+		return
+	}
 	if err := d.store.clearPersonForgeToken(p.organization.id, p.id); err != nil {
 		d.serverError(w, "clear your Personal Bitbucket token", err)
 		return
