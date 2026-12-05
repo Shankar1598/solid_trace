@@ -526,6 +526,13 @@ type Restore struct {
 	// wrapper restores the first of this Restore and Older that has a
 	// save in its ref. A wrapper from before it restores only this one.
 	Older []Restore `json:"older,omitempty"`
+	// Saves are the commit ids of the work-in-progress saves that the
+	// wrapper of a dev environment recorded for Executions (SaveRecord):
+	// of the checkout and of each submodule. The wrapper of a dev
+	// environment restores the save in a WIP ref only when its commit is
+	// one of them. Reason: the agent of a task Run has the forge token,
+	// and can push a commit of its choice to that ref.
+	Saves []string `json:"saves,omitempty"`
 }
 
 // TakeOverEnded is the Restore reason after a take-over: at its end, the
@@ -872,6 +879,15 @@ const (
 	// continues on another free account, or waits on an account limit.
 	EndUsageLimit = "usage limit"
 )
+
+// SaveRecord is the body of the wrapper's saves call. The wrapper of a
+// dev environment records the commit of each work-in-progress save, of
+// the checkout and of each submodule, before it pushes the commit to the
+// WIP ref. A restore of a dev environment's save accepts only a recorded
+// commit (Restore.Saves).
+type SaveRecord struct {
+	Commit string `json:"commit"`
+}
 
 // Preempting is the body of the wrapper's preempting call: the first step
 // of the preemption handler tells the Dispatcher that the machine goes.

@@ -90,7 +90,7 @@ func TestASubmoduleSaveMergesOntoTheCommitThatTheMovedBranchHas(t *testing.T) {
 			}
 			bumped := bumpSubmodule(t, remote, lib, c.bump)
 
-			e := setUpWithSubmodules(t, first, nextEnvironment(first, environmentOfEx1()))
+			e := setUpWithSubmodules(t, first, nextEnvironment(first, environmentOfEx1(recordedSaves(t, first)...)))
 			sub := filepath.Join(e.checkout, "vendor", "lib")
 			if got := gitRun(t, "-C", sub, "rev-parse", "HEAD"); got != bumped {
 				t.Errorf("the submodule is at %s, want the branch's new commit of it %s", short(got), short(bumped))
@@ -118,15 +118,18 @@ func TestASubmoduleSaveMergesOntoTheCommitThatTheMovedBranchHas(t *testing.T) {
 	}
 }
 
-// lostMachineOfEx1 is the Restore after the machine of ex1 went.
-func lostMachineOfEx1() *dispatcherapi.Restore {
-	return &dispatcherapi.Restore{Reason: dispatcherapi.EndPreempted, LostAt: time.Now(), Executions: []string{"ex1"}}
+// lostMachineOfEx1 is the Restore after the machine of ex1 went, with the
+// saves that a dev environment's wrapper recorded.
+func lostMachineOfEx1(saves ...string) *dispatcherapi.Restore {
+	return &dispatcherapi.Restore{Reason: dispatcherapi.EndPreempted, LostAt: time.Now(), Executions: []string{"ex1"},
+		Saves: saves}
 }
 
 // environmentOfEx1 is the Restore of the save of the dev environment
-// whose Execution was ex1.
-func environmentOfEx1() *dispatcherapi.Restore {
-	return &dispatcherapi.Restore{Reason: dispatcherapi.EnvironmentEnded, LostAt: time.Now(), Executions: []string{"ex1"}}
+// whose Execution was ex1, with the saves that its wrapper recorded.
+func environmentOfEx1(saves ...string) *dispatcherapi.Restore {
+	return &dispatcherapi.Restore{Reason: dispatcherapi.EnvironmentEnded, LostAt: time.Now(), Executions: []string{"ex1"},
+		Saves: saves}
 }
 
 // fileIs checks the content of the file path.
@@ -149,7 +152,7 @@ func TestTheSaveOfASubmoduleComesBackAfterALostMachineAndATakeOver(t *testing.T)
 		{"a lost machine", func(e *execution) error {
 			_, err := e.saver.save(ctx, dispatcherapi.EndPreempted)
 			return err
-		}, lostMachineOfEx1},
+		}, func() *dispatcherapi.Restore { return lostMachineOfEx1() }},
 		{"a take-over", func(e *execution) error {
 			_, _, err := e.saver.takeOverEnded(ctx)
 			return err
@@ -180,20 +183,22 @@ func TestTheSaveOfASubmoduleComesBackAfterALostMachineAndATakeOver(t *testing.T)
 func TestTheRestoreDoesNotPutBackAnOlderSaveOfASubmodule(t *testing.T) {
 	for _, c := range []struct {
 		name string
-		task func(first *execution) dispatcherapi.Task
+		kind dispatcherapi.RunKind
+		task func(first *execution, saves []string) dispatcherapi.Task
 		// note is what the restore told.
 		note func(e *execution) string
 	}{
-		{"a task Run", func(first *execution) dispatcherapi.Task {
+		{"a task Run", dispatcherapi.RunTask, func(first *execution, _ []string) dispatcherapi.Task {
 			return nextExecution(first, lostMachineOfEx1())
 		}, func(e *execution) string { return e.lostNote }},
-		{"a dev environment", func(first *execution) dispatcherapi.Task {
-			return nextEnvironment(first, environmentOfEx1())
+		{"a dev environment", dispatcherapi.RunEnvironment, func(first *execution, saves []string) dispatcherapi.Task {
+			return nextEnvironment(first, environmentOfEx1(saves...))
 		}, func(e *execution) string { return e.shellNote }},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			ctx := context.Background()
 			first, _, _ := submoduleExecution(t)
+			first.task.Kind = c.kind
 			sub := filepath.Join(first.checkout, "vendor", "lib")
 			writeFiles(t, sub, map[string]string{"lib.txt": "two\n"})
 			writeFiles(t, first.checkout, map[string]string{"app.txt": "one\n"})
@@ -206,7 +211,7 @@ func TestTheRestoreDoesNotPutBackAnOlderSaveOfASubmodule(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			e := setUpWithSubmodules(t, first, c.task(first))
+			e := setUpWithSubmodules(t, first, c.task(first, recordedSaves(t, first)))
 
 			fileIs(t, filepath.Join(e.checkout, "app.txt"), "two\n")
 			fileIs(t, filepath.Join(e.checkout, "vendor", "lib", "lib.txt"), "one\n")
@@ -241,16 +246,18 @@ func TestTheSavesOfNestedSubmodulesComeBack(t *testing.T) {
 func TestTheRestoreNamesASubmoduleWhoseSaveDidNotComeBack(t *testing.T) {
 	for _, c := range []struct {
 		name    string
+		kind    dispatcherapi.RunKind
 		task    func(first *execution) dispatcherapi.Task
 		restore *dispatcherapi.Restore
 		note    func(e *execution) string
 		want    string
 	}{
-		{"a task Run", func(first *execution) dispatcherapi.Task { return nextExecution(first, nil) }, lostMachineOfEx1(),
-			func(e *execution) string { return e.lostNote },
+		{"a task Run", dispatcherapi.RunTask, func(first *execution) dispatcherapi.Task { return nextExecution(first, nil) },
+			lostMachineOfEx1(), func(e *execution) string { return e.lostNote },
 			"The saved changes of the submodules vendor/lib are not back: they are in refs/agent-wip/" + saveRunID +
 				" of each one's own repository."},
-		{"a dev environment", func(first *execution) dispatcherapi.Task { return nextEnvironment(first, nil) },
+		{"a dev environment", dispatcherapi.RunEnvironment,
+			func(first *execution) dispatcherapi.Task { return nextEnvironment(first, nil) },
 			&dispatcherapi.Restore{Reason: dispatcherapi.EnvironmentEnded, LostAt: time.Now(), Executions: []string{"ex1"},
 				Run: saveRunID},
 			func(e *execution) string { return e.shellNote },
@@ -258,6 +265,7 @@ func TestTheRestoreNamesASubmoduleWhoseSaveDidNotComeBack(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			first, _, lib := submoduleExecution(t)
+			first.task.Kind = c.kind
 			writeFiles(t, filepath.Join(first.checkout, "vendor", "lib"), map[string]string{"lib.txt": "two\n"})
 			writeFiles(t, first.checkout, map[string]string{"app.txt": "app\n"})
 			if _, err := first.saver.save(context.Background(), dispatcherapi.EndPreempted); err != nil {
@@ -270,6 +278,7 @@ func TestTheRestoreNamesASubmoduleWhoseSaveDidNotComeBack(t *testing.T) {
 			}
 
 			e.task.Restore = c.restore
+			e.task.Restore.Saves = recordedSaves(t, first)
 			if err := e.restoreWork(context.Background(), e.environ, false); err != nil {
 				t.Fatal(err)
 			}

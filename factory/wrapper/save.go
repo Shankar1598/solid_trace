@@ -694,7 +694,10 @@ func (e *execution) submoduleURL(raw, parent string) (string, error) {
 }
 
 // commitAndPush makes the WIP commit of r, with HEAD as its parent, and
-// force-pushes it to ref.
+// force-pushes it to ref. A dev environment's wrapper first records the
+// commit in the Dispatcher, and pushes only a recorded commit: a restore
+// accepts only a recorded one (dispatcherapi.Restore.Saves), so a push
+// that is not recorded would hide the save before it.
 func (s *wipSaver) commitAndPush(ctx context.Context, git gitCommand, r *repoSave, message, ref string, now time.Time) error {
 	date := now.Format(time.RFC3339)
 	env := append(slices.Clone(r.env), "GIT_AUTHOR_DATE="+date, "GIT_COMMITTER_DATE="+date)
@@ -703,6 +706,11 @@ func (s *wipSaver) commitAndPush(ctx context.Context, git gitCommand, r *repoSav
 		return err
 	}
 	r.commit = strings.TrimSpace(commit)
+	if s.e.environment() {
+		if err := s.e.client.recordSave(ctx, r.commit); err != nil {
+			return fmt.Errorf("record the save in the Dispatcher: %w", err)
+		}
+	}
 	push, done, err := s.e.pushRepository(ctx, s.e.environ, filepath.Join(r.dir, "repo", "objects"),
 		filepath.Join(r.gitDir, "objects"))
 	if err != nil {

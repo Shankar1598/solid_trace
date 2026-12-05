@@ -549,6 +549,16 @@ var migrations = []string{
 	ALTER TABLE runs DROP COLUMN vm_deleted_at;
 	ALTER TABLE runs DROP COLUMN vm_delete_error;
 	ALTER TABLE runs ADD COLUMN vm_lost_at INTEGER;`,
+
+	// The commit of each work-in-progress save that the wrapper of a dev
+	// environment's Execution recorded before its push (recordSave): of
+	// the checkout and of each submodule. A restore of a dev environment
+	// accepts only a recorded commit (dispatcherapi.Restore.Saves).
+	`CREATE TABLE execution_saves (
+		execution_id TEXT NOT NULL,
+		commit_id TEXT NOT NULL,
+		PRIMARY KEY (execution_id, commit_id)
+	);`,
 }
 
 // store is the Dispatcher's SQLite database.

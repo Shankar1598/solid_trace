@@ -74,6 +74,7 @@ func nestedSubmoduleExecution(t *testing.T, levels int) (e *execution, remote, l
 	// git clones a submodule over file:// only when it is permitted.
 	e.clock, e.environ = realClock{}, append(os.Environ(), "GIT_CONFIG_COUNT=1",
 		"GIT_CONFIG_KEY_0=protocol.file.allow", "GIT_CONFIG_VALUE_0=always")
+	e.client = recordingClient(t, task.ExecutionID)
 	e.saver = newWIPSaver(e)
 	if err := e.setup(context.Background(), e.environ); err != nil {
 		t.Fatalf("setup: %v\n%s", err, log.String())

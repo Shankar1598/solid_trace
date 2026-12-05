@@ -12,6 +12,78 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
+// databaseBefore is a database of the schema steps before the step that
+// has text, and the index of that step.
+func databaseBefore(t *testing.T, text string) (*sql.DB, string, int) {
+	t.Helper()
+	step := -1
+	for i, m := range migrations {
+		if strings.Contains(m, text) {
+			step = i
+		}
+	}
+	if step < 0 {
+		t.Fatalf("no schema step has %q", text)
+	}
+	path := filepath.Join(t.TempDir(), "d.sqlite3")
+	db, err := sql.Open("sqlite3", "file:"+path+"?_foreign_keys=on")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range step {
+		if _, err := db.Exec(migrations[i]); err != nil {
+			t.Fatalf("schema step %d: %v", i+1, err)
+		}
+	}
+	if _, err := db.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, step)); err != nil {
+		t.Fatal(err)
+	}
+	return db, path, step
+}
+
+// The execution_saves schema step runs on a database with a dev
+// environment whose Execution ended with a save. No save of it is
+// recorded after the step, so its next dev environment gets a Restore
+// with no recorded save: the wrapper restores no commit of its WIP ref.
+func TestTheExecutionSavesStepRecordsNoSaveOfAnEarlierExecution(t *testing.T) {
+	db, path, _ := databaseBefore(t, "CREATE TABLE execution_saves")
+	for _, id := range []string{"r-old", "r-next"} {
+		if _, err := db.Exec(`INSERT INTO runs (id, organization_id, organization_slug, project, project_id, prompt,
+			state, started_by_id, started_by_name, created_at, kind, machine_kind, base_branch) VALUES (?, '7',
+			'example', 'shop', '42', '', ?, ?, ?, 1, 'environment', 'dev-us-east1', 'main')`, id,
+			dispatcherapi.StateStopped, ana.id, ana.name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.Exec(`INSERT INTO executions (id, run_id, state, dispatched_at, started_at, ended_at, end_reason,
+		form, ready_at, saved) VALUES ('x-old', 'r-old', ?, 1, 1, 2, ?, ?, 1, 1)`, dispatcherapi.ExecutionEnded,
+		dispatcherapi.EndStopped, dispatcherapi.FormInteractive); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	key, _ := base64.StdEncoding.DecodeString(testEncryptionKey)
+	s, err := openStore(path, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.close() })
+	if n := count(t, s, `SELECT count(*) FROM execution_saves`); n != 0 {
+		t.Errorf("%d saves are recorded after the step, want none", n)
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	got, err := restoreOf(tx, "r-next", "new")
+	if err != nil || got == nil || got.Run != "r-old" || len(got.Saves) != 0 {
+		t.Errorf("the Restore of r-next is %+v, %v: want r-old with no recorded save", got, err)
+	}
+}
+
 // The vms schema step moves the VM columns of runs to vms, on a database
 // of the step before with Runs: a row for the VM of each dev environment,
 // with the state of its create and its delete, and no row for a task Run.

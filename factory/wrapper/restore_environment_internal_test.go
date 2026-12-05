@@ -54,7 +54,7 @@ func TestADevEnvironmentRestoresItsOwnSaveOnTopOfTheNewCommitsOfTheBaseBranch(t 
 	tip := pushToMain(t, remote, map[string]string{"other.txt": "other\n"})
 
 	task := first.task
-	task.ExecutionID, task.Restore = "ex2", lostMachineOfEx1()
+	task.ExecutionID, task.Restore = "ex2", lostMachineOfEx1(recordedSaves(t, first)...)
 	e := setUpNext(t, task)
 
 	for name, want := range map[string]string{"app.txt": "two\n", "local.txt": "local\n", "other.txt": "other\n"} {
@@ -92,7 +92,7 @@ func anotherRunsSave(t *testing.T, base map[string]string) (*execution, string) 
 	task := first.task
 	task.RunID, task.Branch, task.ExecutionID = "run2", dispatcherapi.RunBranch("run2"), "ex2"
 	e := setUpNext(t, task)
-	e.task.Restore = environmentOfEx1()
+	e.task.Restore = environmentOfEx1(recordedSaves(t, first)...)
 	e.task.Restore.Run = saveRunID
 	return e, remote
 }
@@ -175,7 +175,7 @@ func TestADevEnvironmentStartsWhenItsSaveCannotBeMergedOntoARewrittenBranch(t *t
 		gitRun(t, "-C", other, "push", "-q", "--force", remote, "main")
 
 		task := first.task
-		task.ExecutionID, task.Restore = "ex2", environmentOfEx1()
+		task.ExecutionID, task.Restore = "ex2", environmentOfEx1(recordedSaves(t, first)...)
 		if !own {
 			task.RunID, task.Branch = "run2", dispatcherapi.RunBranch("run2")
 			task.Restore.Run = saveRunID
@@ -214,7 +214,7 @@ func TestADevEnvironmentRestoresTheOlderSaveWhenTheNewestHasNone(t *testing.T) {
 	task.Restore = &dispatcherapi.Restore{Reason: dispatcherapi.MachineLost, LostAt: time.Now(),
 		Executions: []string{"ex2"}, SaveFailed: true, Run: "run2",
 		Older: []dispatcherapi.Restore{{Reason: dispatcherapi.EnvironmentEnded, LostAt: time.Now(),
-			Executions: []string{"ex1"}, Run: saveRunID}}}
+			Executions: []string{"ex1"}, Run: saveRunID, Saves: recordedSaves(t, first)}}}
 	e := setUpNext(t, task)
 
 	fileIs(t, filepath.Join(e.checkout, "app.txt"), "two\n")

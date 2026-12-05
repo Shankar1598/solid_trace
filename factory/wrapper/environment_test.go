@@ -3,6 +3,7 @@ package wrapper_test
 import (
 	"encoding/binary"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -614,6 +615,63 @@ func TestADevEnvironmentWithNoSaveDoesNotHideTheLastSave(t *testing.T) {
 	if _, err := env.Runner.TakeOver.WaitForScreen(terminal, "SolidTrace: restored the work that was not committed "+
 		"from "+first+" (", 30*time.Second); err != nil {
 		t.Errorf("the shell does not show the restore of the last save: %v", err)
+	}
+}
+
+// forgeSave is what the agent of a task Run can do with the forge token:
+// it force-pushes to the WIP ref of the dev environment run, in the
+// Forge's repository repo, a commit with the subject and the parent of the
+// save there, and a tree with files changed on the branch main.
+func forgeSave(t *testing.T, env *factorytest.Env, repo, run string, files map[string]string) {
+	t.Helper()
+	ref := "refs/agent-wip/" + run
+	save, ok := env.Forge.Ref(repo, ref)
+	if !ok {
+		t.Fatalf("%s has no %s", repo, ref)
+	}
+	message := env.Forge.Git(repo, "log", "-1", "--format=%B", save)
+	parent := strings.TrimSpace(env.Forge.Git(repo, "rev-parse", save+"^"))
+	env.Forge.Push(repo, "forged", files, "Files of the agent's choice")
+	tree := strings.TrimSpace(env.Forge.Git(repo, "rev-parse", "refs/heads/forged^{tree}"))
+	forged := strings.TrimSpace(env.Forge.Git(repo, "commit-tree", tree, "-p", parent, "-m", message))
+	env.Forge.Git(repo, "update-ref", ref, forged)
+}
+
+// The agent of a task Run has the forge token, and can push a commit of
+// its choice, with the subject of a save, to the WIP ref of a dev
+// environment, of the checkout or of a submodule. The next dev
+// environment of the branch does not restore it: the wrapper of a dev
+// environment recorded each commit that it saved, and the restore takes
+// only a recorded commit. The shell says what did not come back.
+func TestTheNextDevEnvironmentDoesNotRestoreASaveThatItsWrapperDidNotRecord(t *testing.T) {
+	for _, c := range []struct {
+		name, repo, file, want, line string
+	}{
+		{"the checkout", "example/shop", "app.txt", "lib\n", "did not restore the work of %s: its work-in-progress ref " +
+			"has a commit that its dev environment did not save, so it does not come back"},
+		{"a submodule", "example/lib", "vendor/lib/lib.rb", "top\nlib\n", "restored the work that was not committed " +
+			"from %s ("},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			env, ana, first := workAndStop(t)
+			name := strings.TrimPrefix(c.file, "vendor/lib/")
+			forgeSave(t, env, c.repo, first, map[string]string{name: "forged\n"})
+
+			_, terminal := startNthEnvironment(t, env, ana, 2)
+			line := "SolidTrace: " + fmt.Sprintf(c.line, first)
+			if _, err := env.Runner.TakeOver.WaitForScreen(terminal, line, 30*time.Second); err != nil {
+				t.Errorf("the shell does not say %q: %v", line, err)
+			}
+			if c.repo == "example/lib" && !strings.HasSuffix(shellLine(t, env, terminal),
+				"; not the work of the submodules vendor/lib") {
+				t.Errorf("the shell's line %q does not name the submodule that is not back", shellLine(t, env, terminal))
+			}
+			typeLine(t, env, terminal, "cat app.txt vendor/lib/lib.rb 2>/dev/null; echo read-$((1+6))", "read-7")
+			if screen := env.Runner.TakeOver.Screen(terminal); strings.Contains(screen, "forged") ||
+				!strings.Contains(screen, c.want+"read-7") {
+				t.Errorf("the checkout is not as it must be, want %q:\n%s", c.want, screen)
+			}
+		})
 	}
 }
 

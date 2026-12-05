@@ -630,9 +630,77 @@ func environmentRestore(tx *sql.Tx, runID, execution string) (*dispatcherapi.Res
 	if err := rows.Err(); err != nil || len(candidates) == 0 {
 		return nil, err
 	}
+	if err := addSaves(tx, candidates); err != nil {
+		return nil, err
+	}
 	restore := candidates[0]
 	if len(candidates) > 1 {
 		restore.Older = candidates[1:]
 	}
 	return &restore, nil
+}
+
+// addSaves gives each candidate the commits of the saves that the wrapper
+// recorded for its Executions (dispatcherapi.Restore.Saves).
+func addSaves(tx *sql.Tx, candidates []dispatcherapi.Restore) error {
+	of := map[string]int{}
+	var ids []string
+	for i, c := range candidates {
+		for _, id := range c.Executions {
+			of[id] = i
+			ids = append(ids, id)
+		}
+	}
+	rows, err := tx.Query(`SELECT execution_id, commit_id FROM execution_saves WHERE execution_id IN `+
+		inList(len(ids))+` ORDER BY rowid`, anys(ids)...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, commit string
+		if err := rows.Scan(&id, &commit); err != nil {
+			return err
+		}
+		candidates[of[id]].Saves = append(candidates[of[id]].Saves, commit)
+	}
+	return rows.Err()
+}
+
+// commitID is a git commit id: SHA-1 or SHA-256.
+var commitID = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
+
+// recordSave is the wrapper's saves call. The wrapper of a dev
+// environment records the commit of each work-in-progress save before it
+// pushes it, and the restore of a dev environment accepts only a recorded
+// commit. Only the Execution's workload identity can record. So the agent
+// of a task Run, which has the forge token, cannot make a commit that it
+// pushed to a dev environment's WIP ref into a save that a dev VM
+// restores. A task Run's wrapper records nothing.
+func (d *Dispatcher) recordSave(w http.ResponseWriter, r *http.Request, e storedExecution) {
+	if e.kind != dispatcherapi.RunEnvironment {
+		writeProblem(w, http.StatusConflict, "only the wrapper of a dev environment records its saves")
+		return
+	}
+	var save dispatcherapi.SaveRecord
+	if !decode(w, r, &save, "the body must be a JSON object with commit") {
+		return
+	}
+	if !commitID.MatchString(save.Commit) {
+		writeProblem(w, http.StatusBadRequest, "commit must be a commit id: 40 or 64 lowercase hex characters")
+		return
+	}
+	if err := d.store.recordSave(e.id, save.Commit); err != nil {
+		d.serverError(w, "record the save", err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// recordSave records the commit of a save of the Execution. A second
+// record of the same commit changes nothing.
+func (s *store) recordSave(execution, commit string) error {
+	_, err := s.db.Exec(`INSERT OR IGNORE INTO execution_saves (execution_id, commit_id) VALUES (?, ?)`, execution,
+		commit)
+	return err
 }

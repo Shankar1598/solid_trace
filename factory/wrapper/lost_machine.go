@@ -3,6 +3,7 @@ package wrapper
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"regexp"
@@ -54,7 +55,15 @@ import (
 // save of the same save as the checkout's comes back.
 //
 // The restore uses only a save that one of the Restore's Executions made:
-// a save of an older Execution is not the Run's last work. Each git
+// a save of an older Execution is not the Run's last work. A dev
+// environment also restores only a commit that its wrapper recorded in
+// the Dispatcher before the push (Restore.Saves), of the checkout and of
+// each submodule: the agent of a task Run has the forge token, and can
+// push to a dev environment's WIP ref a commit with the subject of a
+// save. A ref with a commit that is not recorded is as a ref with no
+// save, and the shell says so. The check is on the commit that the fetch
+// got, before git reads the commit, so it also covers the Run's own save
+// on a new VM and the save that goes to a -kept ref. Each git
 // command runs as the run user in the kill boundary, before the agent's
 // first process, in the clone that the setup made.
 
@@ -116,7 +125,20 @@ type saveSource struct {
 	// missed is the Run of the newest Restore of a dev environment when
 	// its ref had no save, and this source is an older one ("": none).
 	missed string
+	// saves are the commits that the dev environment's wrapper recorded
+	// (dispatcherapi.Restore.Saves): a dev environment restores only one
+	// of them.
+	saves []string
+	// unrecorded is the first Run of the Restore whose ref has a commit
+	// that is not recorded ("": none).
+	unrecorded string
 }
+
+// errNotRecorded is why a dev environment does not restore the commit in
+// a WIP ref: no wrapper of a dev environment recorded it as a save. The
+// agent of a task Run has the forge token, and can push a commit of its
+// choice, with the subject of a save, to the WIP ref of any Run.
+var errNotRecorded = errors.New("no dev environment recorded the commit in the work-in-progress ref as its save")
 
 // restoreWork restores the save of the lost machine into the checkout,
 // and makes the first message's note. pushed is true when the clone is of
@@ -137,8 +159,10 @@ func (e *execution) restoreWork(ctx context.Context, environ []string, pushed bo
 	var first saveSource
 	var src saveSource
 	var save *foundSave
+	unrecorded := ""
 	for i, c := range candidates {
-		src = saveSource{run: cmp.Or(c.Run, e.task.RunID), executions: c.Executions, missed: first.run}
+		src = saveSource{run: cmp.Or(c.Run, e.task.RunID), executions: c.Executions, missed: first.run,
+			saves: c.Saves, unrecorded: unrecorded}
 		err := ownErr
 		if err == nil {
 			src.ref, err = e.wipRefOf(own, src.run)
@@ -152,6 +176,11 @@ func (e *execution) restoreWork(ctx context.Context, environ []string, pushed bo
 			first = src
 		}
 		save, err = e.findSave(ctx, environ, e.checkout, src)
+		if errors.Is(err, errNotRecorded) {
+			// As no save: the restore continues with the older saves.
+			unrecorded = cmp.Or(unrecorded, src.run)
+			save, err = nil, nil
+		}
 		switch {
 		case err != nil && src.run != e.task.RunID:
 			// The save of another Run is not this Run's work, and that Run's
@@ -174,6 +203,7 @@ func (e *execution) restoreWork(ctx context.Context, environ []string, pushed bo
 		fmt.Fprintf(e.log, "wrapper: %s has no save of %s\n", src.ref, strings.Join(src.executions, ", "))
 	}
 	if save == nil {
+		first.unrecorded = unrecorded
 		e.tellNoSave(r, first)
 		return nil
 	}
@@ -194,6 +224,9 @@ func (e *execution) restoreWork(ctx context.Context, environ []string, pushed bo
 // environment that left no work that was not committed made no save.
 func (e *execution) tellNoSave(r *dispatcherapi.Restore, src saveSource) {
 	switch {
+	case src.unrecorded != "":
+		e.tell(r, saveSource{}, e.notRestored("no save that a dev environment recorded is in its ref"),
+			"did not restore the work of "+src.unrecorded+": "+unrecordedText)
 	case r.SaveFailed:
 		e.tell(r, src, e.notRestored("the save at the end of the take-over failed, or was not made"),
 			"did not restore the work of "+src.run+": its save at the end failed, or was not made")
@@ -453,14 +486,25 @@ func (e *execution) keepSubmoduleSave(ctx context.Context, environ []string, sub
 	return savedWorkRef + " of the submodule"
 }
 
+// unrecordedText is what the shell says of a WIP ref whose commit no dev
+// environment recorded (errNotRecorded).
+const unrecordedText = "its work-in-progress ref has a commit that its dev environment did not save, so it does not " +
+	"come back"
+
 // tell keeps what the restore did: for a dev environment, the line that
 // its first shell shows, else the first message to the agent, with back.
-// The line says first when the save at the end of src.missed is not there.
+// The line says first when the save at the end of src.missed is not
+// there, or when the ref of src.unrecorded has a commit that is not
+// recorded.
 func (e *execution) tell(r *dispatcherapi.Restore, src saveSource, back, line string) {
 	if e.environment() {
-		e.shellNote = "SolidTrace: " + line
-		if src.missed != "" {
+		switch {
+		case src.unrecorded != "":
+			e.shellNote = "SolidTrace: did not restore the work of " + src.unrecorded + ": " + unrecordedText + "; " + line
+		case src.missed != "":
 			e.shellNote = "SolidTrace: the save at the end of " + src.missed + " failed, or was not made: " + line
+		default:
+			e.shellNote = "SolidTrace: " + line
 		}
 	} else {
 		e.lostNote = lostNote(r, back)
@@ -527,7 +571,19 @@ func (e *execution) findSave(ctx context.Context, environ []string, dir string, 
 		"--no-write-fetch-head", "origin", "+"+ref+":"+savedWorkRef); err != nil {
 		return nil, err
 	}
-	raw, _, err := e.git(ctx, environ, dir, "cat-file", "commit", savedWorkRef)
+	// The commit that the fetch got: the ref can have moved after
+	// ls-remote.
+	id, _, err := e.git(ctx, environ, dir, "rev-parse", "--verify", savedWorkRef+"^{commit}")
+	if err != nil {
+		return nil, err
+	}
+	id = strings.TrimSpace(id)
+	if e.environment() && !slices.Contains(src.saves, id) {
+		fmt.Fprintf(e.log, "wrapper: %s in %s is at %s, which no dev environment recorded as its save\n", ref, dir, id)
+		_, _, _ = e.git(ctx, environ, dir, "update-ref", "-d", savedWorkRef)
+		return nil, errNotRecorded
+	}
+	raw, _, err := e.git(ctx, environ, dir, "cat-file", "commit", id)
 	if err != nil {
 		return nil, err
 	}
@@ -555,11 +611,7 @@ func (e *execution) findSave(ctx context.Context, environ []string, dir string, 
 		_, _, _ = e.git(ctx, environ, dir, "update-ref", "-d", savedWorkRef)
 		return nil, nil
 	}
-	id, _, err := e.git(ctx, environ, dir, "rev-parse", "--verify", savedWorkRef+"^{commit}")
-	if err != nil {
-		return nil, err
-	}
-	save.commit, save.at, save.execution, save.reason = strings.TrimSpace(id), m[1], m[3], m[4]
+	save.commit, save.at, save.execution, save.reason = id, m[1], m[3], m[4]
 	save.subject = subject
 	save.tips, save.leftOut = tips(body), leftOut(body)
 	trees, _, err := e.git(ctx, environ, dir, "rev-parse", save.commit+"^{tree}", save.parent+"^{tree}")
