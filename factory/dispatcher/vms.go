@@ -15,12 +15,15 @@ import (
 // environments (environment.go has the VM's name and the commands'
 // template).
 
-// runVM is the VM of a dev environment, as the store keeps it on the Run.
+// runVM is a VM of a dev environment, as the store keeps it (vms).
 type runVM struct {
 	run, vm, machineKind string
 	// ended is true when the Run ended and no Execution of it is live:
 	// the wrapper's end (the WIP save) is done.
 	ended bool
+	// replaced is true when the VM is not the Run's current VM: it did
+	// not come back in the wait limit, and a new VM replaced it.
+	replaced bool
 	// created is true after the create command exited 0.
 	created bool
 	// createError and deleteError are the last failure of each command
@@ -42,21 +45,24 @@ type vmCommand struct {
 	run, vm, machineKind string
 	// failed is true when the same command failed before.
 	failed bool
+	// replaced is runVM.replaced.
+	replaced bool
 }
 
 // vmCommands are the commands that bring the VMs that are not deleted to
-// what their Runs need: a create for a Run that has not ended and has no
-// VM, and a delete for a Run that ended. A Run that ends before its
-// create gets no create: the delete comes first, and a delete of a VM
-// that does not exist is done. A command that failed is in the list
-// again only with retry, so that the Dispatcher tries it again at the
-// next retry pass, not at each wake.
+// what their Runs need: a create for the current VM of a Run that has
+// not ended, and a delete for a VM of a Run that ended and for a VM that
+// a new VM replaced. A Run that ends before its create gets no create:
+// the delete comes first, and a delete of a VM that does not exist is
+// done. A command that failed is in the list again only with retry, so
+// that the Dispatcher tries it again at the next retry pass, not at each
+// wake.
 func vmCommands(vms []runVM, retry bool) []vmCommand {
 	var commands []vmCommand
 	for _, v := range vms {
-		c := vmCommand{run: v.run, vm: v.vm, machineKind: v.machineKind}
+		c := vmCommand{run: v.run, vm: v.vm, machineKind: v.machineKind, replaced: v.replaced}
 		switch {
-		case v.ended:
+		case v.ended || v.replaced:
 			c.op, c.failed = vmDelete, v.deleteError != ""
 		case !v.created:
 			c.op, c.failed = vmCreate, v.createError != ""
@@ -91,8 +97,9 @@ func (s *store) wakeVMs() {
 
 // vmLoop runs vmCommands at each wake, and with retry at the start and
 // at each tick of every. It runs the commands of different VMs at the
-// same time, and one command at a time for each VM: so a delete that
-// follows a create that has not ended waits for it.
+// same time, also two VMs of one Run (the delete of a replaced VM and
+// the create of the new one), and one command at a time for each VM: so
+// a delete that follows a create that has not ended waits for it.
 func (d *Dispatcher) vmLoop(ctx context.Context, every time.Duration) {
 	var running sync.WaitGroup
 	defer running.Wait()
@@ -107,18 +114,18 @@ func (d *Dispatcher) vmLoop(ctx context.Context, every time.Duration) {
 		}
 		for _, c := range vmCommands(vms, retry) {
 			mu.Lock()
-			if busy[c.run] {
+			if busy[c.vm] {
 				mu.Unlock()
 				continue
 			}
-			busy[c.run] = true
+			busy[c.vm] = true
 			mu.Unlock()
 			running.Add(1)
 			go func() {
 				defer running.Done()
 				d.runVMCommand(ctx, c)
 				mu.Lock()
-				delete(busy, c.run)
+				delete(busy, c.vm)
 				mu.Unlock()
 				d.store.wakeVMs()
 			}()
@@ -134,12 +141,15 @@ func (d *Dispatcher) vmLoop(ctx context.Context, every time.Duration) {
 	}
 }
 
-// runVMCommand runs c and keeps its result on the Run. Before a delete,
-// it stops the Run's workloads on the Runner: a job that waits for the
-// VM's node would wait for ever. A command that the Dispatcher's stop
-// killed keeps no result: the next start runs it again.
+// runVMCommand runs c and keeps its result. Before the delete of a Run's
+// current VM, it stops the Run's workloads on the Runner: a job that
+// waits for the VM's node would wait for ever. The delete of a replaced
+// VM stops none: the Execution that waited for it ended at the
+// replacement, and the Run's next Execution waits for the new VM. A
+// command that the Dispatcher's stop killed keeps no result: the next
+// start runs it again.
 func (d *Dispatcher) runVMCommand(ctx context.Context, c vmCommand) {
-	if c.op == vmDelete {
+	if c.op == vmDelete && !c.replaced {
 		d.stopWorkloads(ctx, c.run)
 	}
 	line, err := d.config.environmentCommand(c.op, c.vm, c.machineKind)
@@ -195,11 +205,11 @@ func runShell(ctx context.Context, line string) error {
 
 // runVMs are the VMs of dev environments that are not deleted.
 func (s *store) runVMs() ([]runVM, error) {
-	rows, err := s.db.Query(`SELECT r.id, r.vm, r.machine_kind,
+	rows, err := s.db.Query(`SELECT r.id, v.name, v.machine_kind,
 		r.state IN `+inList(len(endedStates))+` AND NOT EXISTS (SELECT 1 FROM executions e WHERE e.run_id = r.id
 			AND e.state != ?),
-		r.vm_created_at IS NOT NULL, r.vm_create_error, r.vm_delete_error
-		FROM runs r WHERE r.vm != '' AND r.vm_deleted_at IS NULL ORDER BY r.created_at, r.id`,
+		v.name != r.vm, v.created_at IS NOT NULL, v.create_error, v.delete_error
+		FROM vms v JOIN runs r ON r.id = v.run_id WHERE v.deleted_at IS NULL ORDER BY r.created_at, r.id, v.rowid`,
 		append(anys(endedStates), dispatcherapi.ExecutionEnded)...)
 	if err != nil {
 		return nil, err
@@ -208,7 +218,8 @@ func (s *store) runVMs() ([]runVM, error) {
 	var vms []runVM
 	for rows.Next() {
 		var v runVM
-		if err := rows.Scan(&v.run, &v.vm, &v.machineKind, &v.ended, &v.created, &v.createError, &v.deleteError); err != nil {
+		if err := rows.Scan(&v.run, &v.vm, &v.machineKind, &v.ended, &v.replaced, &v.created, &v.createError,
+			&v.deleteError); err != nil {
 			return nil, err
 		}
 		vms = append(vms, v)
@@ -216,22 +227,22 @@ func (s *store) runVMs() ([]runVM, error) {
 	return vms, rows.Err()
 }
 
-// recordVMCommand keeps the result of c on its Run: the time of a
+// recordVMCommand keeps the result of c on its VM: the time of a
 // command that is done, or the error of one that failed.
 func (s *store) recordVMCommand(c vmCommand, result error, at time.Time) error {
-	done, failed := "vm_created_at", "vm_create_error"
+	done, failed := "created_at", "create_error"
 	if c.op == vmDelete {
-		done, failed = "vm_deleted_at", "vm_delete_error"
+		done, failed = "deleted_at", "delete_error"
 	}
 	if result != nil {
 		why := result.Error()
 		if len(why) > maxVMError {
 			why = why[:maxVMError]
 		}
-		_, err := s.db.Exec(`UPDATE runs SET `+failed+` = ? WHERE id = ?`, why, c.run)
+		_, err := s.db.Exec(`UPDATE vms SET `+failed+` = ? WHERE name = ?`, why, c.vm)
 		return err
 	}
-	_, err := s.db.Exec(`UPDATE runs SET `+done+` = ?, `+failed+` = '' WHERE id = ?`, at.UnixMicro(), c.run)
+	_, err := s.db.Exec(`UPDATE vms SET `+done+` = ?, `+failed+` = '' WHERE name = ?`, at.UnixMicro(), c.vm)
 	return err
 }
 

@@ -47,20 +47,26 @@ func TestTheVMCommandsBringEachVMToWhatItsRunNeeds(t *testing.T) {
 		{run: "ended", vm: "env-ended", machineKind: "dev", ended: true, created: true},
 		{run: "ended-before-create", vm: "env-ended-before-create", machineKind: "dev", ended: true, createError: "x"},
 		{run: "delete-failed", vm: "env-delete-failed", machineKind: "dev", ended: true, created: true, deleteError: "x"},
+		// A Run whose VM a new VM replaced: the old VM goes, the new one
+		// comes.
+		{run: "replaced", vm: "env-replaced", machineKind: "dev", created: true, replaced: true},
+		{run: "replaced", vm: "env-replaced-2", machineKind: "dev"},
 	}
 	cmd := func(op vmOp, run string, failed bool) vmCommand {
 		return vmCommand{op: op, run: run, vm: "env-" + run, machineKind: "dev", failed: failed}
 	}
+	replacedDelete := vmCommand{op: vmDelete, run: "replaced", vm: "env-replaced", machineKind: "dev", replaced: true}
+	newCreate := vmCommand{op: vmCreate, run: "replaced", vm: "env-replaced-2", machineKind: "dev"}
 	// A wake runs only the commands that did not fail.
 	want := []vmCommand{cmd(vmCreate, "queued", false), cmd(vmDelete, "ended", false),
-		cmd(vmDelete, "ended-before-create", false)}
+		cmd(vmDelete, "ended-before-create", false), replacedDelete, newCreate}
 	if got := vmCommands(vms, false); !reflect.DeepEqual(got, want) {
 		t.Errorf("at a wake: %+v, want %+v", got, want)
 	}
 	// A retry pass runs the failed ones again too.
 	want = []vmCommand{cmd(vmCreate, "queued", false), cmd(vmCreate, "create-failed", true),
 		cmd(vmDelete, "ended", false), cmd(vmDelete, "ended-before-create", false),
-		cmd(vmDelete, "delete-failed", true)}
+		cmd(vmDelete, "delete-failed", true), replacedDelete, newCreate}
 	if got := vmCommands(vms, true); !reflect.DeepEqual(got, want) {
 		t.Errorf("at a retry: %+v, want %+v", got, want)
 	}
@@ -102,10 +108,6 @@ func TestTheVMOfADevEnvironmentIsDeletedAtEachEnd(t *testing.T) {
 		}},
 		{"the limit's end", true, func(s *store) error {
 			return s.endExecution("e1", dispatcherapi.ExecutionEnd{Reason: dispatcherapi.EndTimeout}, at)
-		}},
-		{"a lost machine", true, func(s *store) error {
-			_, err := s.loseMachine("e1", at)
-			return err
 		}},
 		{"a wrapper that exited", true, func(s *store) error {
 			_, err := s.failExecution("e1", "the wrapper exited with code 1", &code, at)
@@ -256,8 +258,8 @@ func TestTheDispatcherMakesTheVMOfADevEnvironmentAndDeletesItAtTheEnd(t *testing
 	if got := w.log(t, 3); got[1] != "stop w" || got[2] != "delete env-r1 dev-us-east1" {
 		t.Fatalf("the commands are %q, want the stop of the workload w, then the delete of env-r1", got)
 	}
-	if n := count(t, w.s, `SELECT count(*) FROM runs WHERE id = 'r1' AND vm_deleted_at IS NOT NULL`); n != 1 {
-		t.Error("the Run keeps no time of its VM's delete")
+	if n := count(t, w.s, `SELECT count(*) FROM vms WHERE name = 'env-r1' AND deleted_at IS NOT NULL`); n != 1 {
+		t.Error("the VM keeps no time of its delete")
 	}
 	time.Sleep(200 * time.Millisecond)
 	if got := w.log(t, 3); len(got) != 3 {
@@ -299,7 +301,7 @@ func TestAFailedCreateIsTriedAgain(t *testing.T) {
 func TestTheDeleteOfAnEndedDevEnvironmentRunsAfterARestart(t *testing.T) {
 	w := newVMWorld(t, "echo create >>LOG", "echo delete {vm} >>LOG; test -e DIR/deletable",
 		func(s *store, at time.Time) {
-			if err := s.recordVMCommand(vmCommand{op: vmCreate, run: "r1"}, nil, at); err != nil {
+			if err := s.recordVMCommand(vmCommand{op: vmCreate, run: "r1", vm: "env-r1"}, nil, at); err != nil {
 				t.Fatal(err)
 			}
 			if err := s.stopRun("7", "r1", ana, "stopped by "+ana.name, at); err != nil {

@@ -123,6 +123,10 @@ type Config struct {
 	// environment kind.
 	EnvironmentCreate string
 	EnvironmentDelete string
+	// EnvironmentReturnWait is how long a dev environment waits for its
+	// lost VM to come back before a new VM replaces it
+	// (DefaultEnvironmentReturnWait when 0).
+	EnvironmentReturnWait time.Duration
 
 	// ScheduleMinInterval is the shortest time between two fire times of a
 	// schedule, checked at save (DefaultScheduleMinInterval when 0).
@@ -144,6 +148,8 @@ type Config struct {
 	// checkpointIntervalProblem is why EnvCheckpointInterval could not be
 	// read.
 	checkpointIntervalProblem string
+	// returnWaitProblem is why EnvEnvironmentReturnWait could not be read.
+	returnWaitProblem string
 	// machineKindsProblem is why EnvMachineKinds could not be read.
 	machineKindsProblem string
 	// limitProblems are the sender limits that could not be read.
@@ -324,6 +330,8 @@ const (
 	// create {vm} {kind}".
 	EnvEnvironmentCreate = "DISPATCHER_ENVIRONMENT_CREATE"
 	EnvEnvironmentDelete = "DISPATCHER_ENVIRONMENT_DELETE"
+	// EnvEnvironmentReturnWait is a Go duration, such as 15m.
+	EnvEnvironmentReturnWait = "DISPATCHER_ENVIRONMENT_RETURN_WAIT"
 	// EnvScheduleMinInterval is a Go duration, such as 1h or 30m.
 	EnvScheduleMinInterval = "DISPATCHER_SCHEDULE_MIN_INTERVAL"
 	// EnvCheckpointInterval is a Go duration, such as 5m; 0 turns the
@@ -375,6 +383,14 @@ func (c Config) scheduleMinInterval() time.Duration {
 		return c.ScheduleMinInterval
 	}
 	return DefaultScheduleMinInterval
+}
+
+// environmentReturnWait is the wait for a lost VM of a dev environment.
+func (c Config) environmentReturnWait() time.Duration {
+	if c.EnvironmentReturnWait > 0 {
+		return c.EnvironmentReturnWait
+	}
+	return DefaultEnvironmentReturnWait
 }
 
 // DefaultListen is the private listener's address when none is set.
@@ -455,6 +471,14 @@ func readConfig(path string, getenv func(string) string) (Config, error) {
 		}
 		c.ScheduleMinInterval = d
 	}
+	if v := value(EnvEnvironmentReturnWait); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil || d <= 0 {
+			c.returnWaitProblem = EnvEnvironmentReturnWait + " (how long a dev environment waits for its lost VM " +
+				"to come back) must be a duration such as 15m, not " + fmt.Sprintf("%q", v)
+		}
+		c.EnvironmentReturnWait = d
+	}
 	c.CheckpointInterval = DefaultCheckpointInterval
 	if v := value(EnvCheckpointInterval); v != "" {
 		d, err := time.ParseDuration(v)
@@ -517,6 +541,9 @@ func (c Config) Check() error {
 	}
 	if c.scheduleMinIntervalProblem != "" {
 		problems = append(problems, c.scheduleMinIntervalProblem)
+	}
+	if c.returnWaitProblem != "" {
+		problems = append(problems, c.returnWaitProblem)
 	}
 	if c.checkpointIntervalProblem != "" {
 		problems = append(problems, c.checkpointIntervalProblem)

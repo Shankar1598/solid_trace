@@ -88,7 +88,8 @@ const reasonPlaced = "starting on a machine: the Runner placed the Execution, an
 // markPlaced records that the Runner gave the Execution a machine. A Run
 // that waits for a VM for it is then queued with reasonPlaced, and a
 // queued run event carries that reason: the Console pages read the
-// reason from the last run event.
+// reason from the last run event. A dev environment whose lost VM came
+// back waits for it no more.
 func (s *store) markPlaced(id string, at time.Time) error {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -103,9 +104,9 @@ func (s *store) markPlaced(id string, at time.Time) error {
 		return err
 	}
 	var runID string
-	err = tx.QueryRow(`UPDATE runs SET reason = ? WHERE id = (SELECT run_id FROM executions WHERE id = ? AND state = ?)
-		AND state = ? AND reason = ? RETURNING id`, reasonPlaced, id, dispatcherapi.ExecutionDispatched,
-		dispatcherapi.StateQueued, reasonWaitingForVM).Scan(&runID)
+	err = tx.QueryRow(`UPDATE runs SET reason = ?, vm_lost_at = NULL WHERE id = (SELECT run_id FROM executions
+		WHERE id = ? AND state = ?) AND state = ? AND (reason = ? OR vm_lost_at IS NOT NULL) RETURNING id`, reasonPlaced,
+		id, dispatcherapi.ExecutionDispatched, dispatcherapi.StateQueued, reasonWaitingForVM).Scan(&runID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return tx.Commit()
 	}

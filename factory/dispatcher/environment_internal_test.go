@@ -224,9 +224,9 @@ func TestATriggerCommentIsNoMessageToADevEnvironment(t *testing.T) {
 	}
 }
 
-// A dev environment ends as stopped, however its Execution ends: it
-// never waits on a person, and it is never queued again, also after a
-// lost machine.
+// A dev environment ends as stopped, however its Execution ends but by
+// a lost machine (vm_return_internal_test.go): it never waits on a
+// person, and it is never queued again.
 func TestADevEnvironmentEndsAsStopped(t *testing.T) {
 	code := 1
 	for _, c := range []struct {
@@ -242,13 +242,6 @@ func TestADevEnvironmentEndsAsStopped(t *testing.T) {
 		{"the end of the shell", true, func(s *store, at time.Time) error {
 			return s.endExecution("e1", dispatcherapi.ExecutionEnd{Reason: dispatcherapi.EndSessionEnded}, at)
 		}, dispatcherapi.EndSessionEnded},
-		{"a preempted machine", true, func(s *store, at time.Time) error {
-			return s.endExecution("e1", dispatcherapi.ExecutionEnd{Reason: dispatcherapi.EndPreempted}, at)
-		}, dispatcherapi.EndPreempted},
-		{"a lost machine", true, func(s *store, at time.Time) error {
-			_, err := s.loseMachine("e1", at)
-			return err
-		}, reasonMachineLost},
 		{"a wrapper that exited", true, func(s *store, at time.Time) error {
 			_, err := s.failExecution("e1", "the wrapper exited with code 1", &code, at)
 			return err
@@ -270,9 +263,6 @@ func TestADevEnvironmentEndsAsStopped(t *testing.T) {
 			}
 			if queued, err := s.queuedRuns(); err != nil || slices.Contains(queued, "r1") {
 				t.Errorf("the queue is %v (%v): a dev environment is never queued again", queued, err)
-			}
-			if n := count(t, s, `SELECT lost_restarted FROM executions WHERE id = 'e1'`); n != 0 {
-				t.Error("the lost machine restarted the dev environment")
 			}
 		})
 	}

@@ -520,6 +520,35 @@ var migrations = []string{
 	// saved is 1 when the Execution's end call said that it pushed a
 	// work-in-progress save (dispatcherapi.ExecutionEnd.Saved).
 	`ALTER TABLE executions ADD COLUMN saved INTEGER NOT NULL DEFAULT 0;`,
+
+	// The VMs of the dev environments (vms.go): a Run can have more than
+	// one, after its VM did not come back from a Spot preemption. The
+	// Run's current VM is runs.vm, and each other VM of the Run is one to
+	// delete. created_at and deleted_at are when the operator's create
+	// and delete commands exited 0 (NULL is not yet), and create_error
+	// and delete_error are the last failure of each ('' is none). The VM
+	// columns of runs move to this table. vm_lost_at is when the Run's
+	// current VM was lost (NULL: it was not), while the Run waits for it
+	// to come back (environmentWait).
+	`CREATE TABLE vms (
+		name TEXT PRIMARY KEY,
+		run_id TEXT NOT NULL,
+		machine_kind TEXT NOT NULL,
+		created_at INTEGER,
+		create_error TEXT NOT NULL DEFAULT '',
+		deleted_at INTEGER,
+		delete_error TEXT NOT NULL DEFAULT ''
+	);
+	CREATE INDEX vms_not_deleted ON vms (run_id) WHERE deleted_at IS NULL;
+	INSERT INTO vms (name, run_id, machine_kind, created_at, create_error, deleted_at, delete_error)
+		SELECT vm, id, machine_kind, vm_created_at, vm_create_error, vm_deleted_at, vm_delete_error FROM runs
+		WHERE vm != '';
+	DROP INDEX runs_vms;
+	ALTER TABLE runs DROP COLUMN vm_created_at;
+	ALTER TABLE runs DROP COLUMN vm_create_error;
+	ALTER TABLE runs DROP COLUMN vm_deleted_at;
+	ALTER TABLE runs DROP COLUMN vm_delete_error;
+	ALTER TABLE runs ADD COLUMN vm_lost_at INTEGER;`,
 }
 
 // store is the Dispatcher's SQLite database.
@@ -673,6 +702,12 @@ func insertRun(tx *sql.Tx, r storedRun) (bool, error) {
 	}
 	if n, err := result.RowsAffected(); err != nil || n == 0 {
 		return false, err
+	}
+	if r.vm != "" {
+		if _, err := tx.Exec(`INSERT INTO vms (name, run_id, machine_kind) VALUES (?, ?, ?)`, r.vm, r.ID,
+			r.MachineKind); err != nil {
+			return false, err
+		}
 	}
 	for _, kind := range []string{eventCreated, eventQueued} {
 		if err := recordEvent(tx, r.CreatedAt, r.ID, kind, nil); err != nil {

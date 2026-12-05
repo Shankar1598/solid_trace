@@ -21,7 +21,8 @@ import (
 // account switch, and its wrapper sends no report, PR, Stop hook or
 // Agent session token call. It runs no agent, so it takes no
 // subscription account. It ends as stopped (a stop, the wrapper's idle or
-// total limit, a lost machine), and it is never queued again.
+// total limit, a setup that failed). Only a lost machine queues it again,
+// for the same VM or a new one (vm_return.go).
 
 // runAction is an action on a Run that the Run's kind can refuse.
 type runAction int
@@ -140,9 +141,8 @@ func (c checkoutOfRun) dispatchKind(file factoryFile) string {
 }
 
 // environmentEnd is the state and the reason of an environment Run whose
-// Execution ended with reason: stopped, however it ended. It never waits
-// on a person and is never queued again. A lost machine ends it too: its
-// stack is lost with the machine.
+// Execution ended with reason: stopped. It never waits on a person. A
+// lost machine does not end it (waitForVMReturn).
 func environmentEnd(reason string) (state, why string) {
 	return dispatcherapi.StateStopped, reason
 }
@@ -172,7 +172,14 @@ func endEnvironmentByCall(tx *sql.Tx, runID, id, account string, end dispatchera
 	if err := setEndedByCall(tx, id, reason, end, lost, at); err != nil {
 		return err
 	}
-	if err := stopEnvironment(tx, runID, reason, true); err != nil {
+	restarted, inARow := false, 0
+	var err error
+	if lost != "" {
+		restarted, inARow, err = waitForVMReturn(tx, runID, id, lost, true, at)
+	} else {
+		err = stopEnvironment(tx, runID, reason, true)
+	}
+	if err != nil {
 		return err
 	}
 	if end.Preemption != nil || lost != "" {
@@ -181,7 +188,8 @@ func endEnvironmentByCall(tx *sql.Tx, runID, id, account string, end dispatchera
 			p = *end.Preemption
 		}
 		details := preemptionDetails(id, p)
-		details["preemption.restart"] = false
+		details["preemption.restart"] = restarted
+		details["preemption.lost_in_a_row"] = inARow
 		if err := recordEvent(tx, at, runID, eventPreemption, details); err != nil {
 			return err
 		}
@@ -198,12 +206,17 @@ func endEnvironmentByCall(tx *sql.Tx, runID, id, account string, end dispatchera
 // Execution is ended already.
 func endEnvironmentWithNoCall(tx *sql.Tx, runID, id, reason string, exitCode *int, lost string, started bool,
 	at time.Time) error {
-	if err := stopEnvironment(tx, runID, reason, started); err != nil {
-		return err
-	}
-	if lost != "" {
+	if lost == "" {
+		if err := stopEnvironment(tx, runID, reason, started); err != nil {
+			return err
+		}
+	} else {
+		restarted, inARow, err := waitForVMReturn(tx, runID, id, lost, started, at)
+		if err != nil {
+			return err
+		}
 		if err := recordEvent(tx, at, runID, eventMachineLost, map[string]any{"execution.id": id,
-			"machine_lost.reason": lost, "machine_lost.restart": false}); err != nil {
+			"machine_lost.reason": lost, "machine_lost.restart": restarted, "machine_lost.in_a_row": inARow}); err != nil {
 			return err
 		}
 	}
