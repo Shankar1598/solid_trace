@@ -69,8 +69,9 @@ const restoreRetryWait = 2 * time.Second
 type foundSave struct {
 	commit, parent string
 	at             string
-	// execution made the save.
-	execution, reason string
+	// execution made the save. subject is the first line of its
+	// message.
+	execution, reason, subject string
 	// tips are the branchTips at the save.
 	tips    []string
 	leftOut []string
@@ -87,9 +88,14 @@ type foundSave struct {
 
 // saveSource is where a restore finds the save: the work-in-progress ref
 // ref of the Run run, with a save of one of its Executions executions.
+// For a submodule, subject is the subject of the checkout's save: the
+// submodule's save must be of that same save. A save pushes a submodule
+// only when it changed, so the submodule's ref can have an older save,
+// of work that a person committed or discarded after it.
 type saveSource struct {
 	run, ref   string
 	executions []string
+	subject    string
 }
 
 // restoreWork restores the save of the lost machine into the checkout,
@@ -185,6 +191,7 @@ func (e *execution) restoreSave(ctx context.Context, environ []string, save *fou
 		return err
 	}
 	fmt.Fprintf(e.log, "wrapper: restored the save %s: the Run's branch is at %s\n", save.commit, save.parent)
+	src.subject = save.subject
 	save.subsBack, save.subsNotBack = e.restoreSubmodules(ctx, environ, e.checkout, save.commit, src, 1)
 	line := fmt.Sprintf("restored the work that was not committed from %s (%s)", src.run, save.at)
 	if len(save.subsNotBack) > 0 {
@@ -350,11 +357,17 @@ func (e *execution) findSave(ctx context.Context, environ []string, dir string, 
 		_, _, _ = e.git(ctx, environ, dir, "update-ref", "-d", savedWorkRef)
 		return nil, nil
 	}
+	if src.subject != "" && subject != src.subject {
+		fmt.Fprintf(e.log, "wrapper: %s in %s is not of the checkout's save %q: %q\n", ref, dir, src.subject, subject)
+		_, _, _ = e.git(ctx, environ, dir, "update-ref", "-d", savedWorkRef)
+		return nil, nil
+	}
 	id, _, err := e.git(ctx, environ, dir, "rev-parse", "--verify", savedWorkRef+"^{commit}")
 	if err != nil {
 		return nil, err
 	}
 	save.commit, save.at, save.execution, save.reason = strings.TrimSpace(id), m[1], m[3], m[4]
+	save.subject = subject
 	save.tips, save.leftOut = tips(body), leftOut(body)
 	trees, _, err := e.git(ctx, environ, dir, "rev-parse", save.commit+"^{tree}", save.parent+"^{tree}")
 	if err != nil {
