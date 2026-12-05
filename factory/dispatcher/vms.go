@@ -228,8 +228,15 @@ func (s *store) runVMs() ([]runVM, error) {
 }
 
 // recordVMCommand keeps the result of c on its VM: the time of a
-// command that is done, or the error of one that failed.
+// command that is done, or the error of one that failed. A create also
+// sets the reason of the Run that waits for the VM (vmWaitReason), so
+// that get_run and the CLI show why no VM comes.
 func (s *store) recordVMCommand(c vmCommand, result error, at time.Time) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
 	done, failed := "created_at", "create_error"
 	if c.op == vmDelete {
 		done, failed = "deleted_at", "delete_error"
@@ -239,11 +246,19 @@ func (s *store) recordVMCommand(c vmCommand, result error, at time.Time) error {
 		if len(why) > maxVMError {
 			why = why[:maxVMError]
 		}
-		_, err := s.db.Exec(`UPDATE vms SET `+failed+` = ? WHERE name = ?`, why, c.vm)
+		_, err = tx.Exec(`UPDATE vms SET `+failed+` = ? WHERE name = ?`, why, c.vm)
+	} else {
+		_, err = tx.Exec(`UPDATE vms SET `+done+` = ?, `+failed+` = '' WHERE name = ?`, at.UnixMicro(), c.vm)
+	}
+	if err != nil {
 		return err
 	}
-	_, err := s.db.Exec(`UPDATE vms SET `+done+` = ?, `+failed+` = '' WHERE name = ?`, at.UnixMicro(), c.vm)
-	return err
+	if c.op == vmCreate {
+		if err := setVMWaitReason(tx, c.vm, at); err != nil {
+			return err
+		}
+	}
+	return s.commit(tx)
 }
 
 // workloadsOfRun are the workloads of the Run's Executions.

@@ -102,6 +102,7 @@ func (d *Dispatcher) wakeDispatch() {
 func (d *Dispatcher) dispatchQueued(ctx context.Context) {
 	d.warnLongVMWaits()
 	d.replaceLostVMs(ctx)
+	d.endEnvironmentsWithNoVM(ctx)
 	// A Run that waits on an account limit continues when an account is
 	// free again (at a reset time, or an account that the operator added).
 	if _, err := d.store.continueWaitingRuns(d.now()); err != nil {

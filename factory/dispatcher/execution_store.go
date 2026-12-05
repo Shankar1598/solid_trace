@@ -109,8 +109,8 @@ func (s *store) addExecution(runID, id string, at time.Time) (bool, error) {
 	// clears this). With no VM free, it stays so, and the page says why. A
 	// dev environment that waits for its lost VM to come back keeps that
 	// reason.
-	if _, err := tx.Exec(`UPDATE runs SET reason = ? WHERE id = ? AND vm_lost_at IS NULL`, reasonWaitingForVM,
-		runID); err != nil {
+	if _, err := tx.Exec(`UPDATE runs SET reason = `+vmWaitReason+` WHERE id = ? AND vm_lost_at IS NULL`,
+		vmCreateFailed, reasonWaitingForVM, runID); err != nil {
 		return false, err
 	}
 	if _, err := tx.Exec(`UPDATE runs SET next_account = '' WHERE id = ?`, runID); err != nil {
