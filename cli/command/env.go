@@ -146,10 +146,17 @@ func envList(ctx context.Context, args []string, env Env) int {
 	}
 	axi.Table(env.Stdout, "environments", []string{"id", "kind", "branch", "state", "attach"}, rows)
 	if len(list) == 0 {
-		axi.Help(env.Stdout, "Run `solidtrace env start --region <region>` to start a dev environment")
+		axi.Help(env.Stdout, "Run `solidtrace env start --region <region>` to start a dev environment", keptDisksHelp)
 		return 0
 	}
 	axi.Help(env.Stdout, "Run the attach command of a dev environment to attach to its shell (empty: the shell is "+
-		"not ready yet)", "Run `solidtrace stop <id>` to end a dev environment")
+		"not ready yet)", "Run `solidtrace stop <id>` to end a dev environment", keptDisksHelp)
 	return 0
 }
+
+// keptDisksHelp tells where the kept disks of ended dev environments
+// are. The list has only the dev environments that are not ended, and the
+// Dispatcher's list of Runs has no kept disk.
+const keptDisksHelp = "The disk of an ended dev environment's VM is kept (7 days by default): the Run's page in " +
+	"Console and the MCP tool get_run show it, and the next dev environment of the same branch mounts the newest " +
+	"one at ~/previous"

@@ -104,6 +104,10 @@ func TestADevEnvironmentStartsInATakeOverOnItsEnvironmentKind(t *testing.T) {
 		first + ",dev-us-east1,feature/cart,queued,\"\"\n"; list.Code != 0 || !strings.Contains(list.Stdout, want) {
 		t.Errorf("solidtrace env list: exit %d\n%s%s\nwant %s", list.Code, list.Stdout, list.Stderr, want)
 	}
+	// The list has no kept disk: its help says where they are.
+	if !strings.Contains(list.Stdout, "the MCP tool get_run show it") {
+		t.Errorf("solidtrace env list does not say where the kept disks are:\n%s", list.Stdout)
+	}
 
 	// A task Run has the kind task and no machine kind.
 	a = ana.API("POST", "/api/v1/runs", map[string]any{"project": "shop", "prompt": "Fix the cart"})
