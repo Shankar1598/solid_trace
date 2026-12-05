@@ -1,12 +1,14 @@
 package dispatcher
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"time"
 
 	"github.com/solidtrace/cli/dispatcherapi"
+	"github.com/solidtrace/factory/forge"
 )
 
 // Runner is the interface that starts Executions on machines (Nomad in
@@ -146,6 +148,9 @@ func (d *Dispatcher) dispatch(ctx context.Context, runID string) {
 		d.endByDispatcher(id, err.Error(), nil)
 		return
 	}
+	if run.kind == dispatcherapi.RunEnvironment && run.baseBranch == "" {
+		d.keepDefaultBranch(ctx, runID, run)
+	}
 	workload, err := d.runner.Dispatch(ctx, RunnerExecution{Run: runID, Execution: id,
 		MachineKind: run.dispatchKind(file), Node: run.vm})
 	if err == nil && workload == "" {
@@ -161,25 +166,50 @@ func (d *Dispatcher) dispatch(ctx context.Context, runID string) {
 	}
 }
 
+// checkoutForge is the Forge of the Run's repository, with the connection
+// of the Factory settings, and the repository.
+func (d *Dispatcher) checkoutForge(run checkoutOfRun) (forge.Forge, string, error) {
+	connection, repository := "", run.repository
+	settings, err := d.store.settings(run.organizationID, run.projectID)
+	switch {
+	case err == nil:
+		connection, repository = settings.Connection, cmp.Or(repository, settings.Repository)
+	case !errors.Is(err, errNotFound):
+		return nil, "", fmt.Errorf("the Dispatcher could not read the Factory settings: %w", err)
+	}
+	f, err := d.repositoryForge(run.organizationID, connection)
+	return f, repository, err
+}
+
+// keepDefaultBranch keeps the repository's default branch as the base
+// branch of the dev environment runID, which names none: the clone is of
+// that branch all the same. So the restore takes a save of the same
+// branch, named or not (environmentRestore). A failure keeps "", and the
+// dev environment starts all the same.
+func (d *Dispatcher) keepDefaultBranch(ctx context.Context, runID string, run checkoutOfRun) {
+	f, repository, err := d.checkoutForge(run)
+	if err == nil {
+		ctx, cancel := context.WithTimeout(ctx, factoryFileWait)
+		defer cancel()
+		var branch string
+		if branch, err = f.DefaultBranch(ctx, repository); err == nil && branch != "" {
+			err = d.store.setBaseBranch(runID, branch)
+		}
+	}
+	if err != nil {
+		d.log.Warn("could not keep the default branch of a dev environment", "run", runID, "error", err)
+	}
+}
+
 // dispatchFactoryFile reads the Run's factory file from the default
 // branch, keeps it for the Execution, and adds its extra hosts to the
 // Squid allowlist before the Execution starts.
 func (d *Dispatcher) dispatchFactoryFile(ctx context.Context, run checkoutOfRun, executionID string) (factoryFile, error) {
-	connection := ""
-	settings, err := d.store.settings(run.organizationID, run.projectID)
-	switch {
-	case err == nil:
-		connection = settings.Connection
-		if run.repository == "" {
-			run.repository = settings.Repository
-		}
-	case !errors.Is(err, errNotFound):
-		return factoryFile{}, fmt.Errorf("the Dispatcher could not read the Factory settings: %w", err)
-	}
-	f, err := d.repositoryForge(run.organizationID, connection)
+	f, repository, err := d.checkoutForge(run)
 	if err != nil {
 		return factoryFile{}, err
 	}
+	run.repository = repository
 	file, err := d.readFactoryFile(ctx, f, run.repository, run.folder)
 	if err != nil {
 		return factoryFile{}, err

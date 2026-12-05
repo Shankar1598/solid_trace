@@ -147,9 +147,9 @@ func (s *store) factoryFile(id string) (factoryFile, error) {
 // checkoutOfRun is what the dispatch of a Run's Execution needs: the
 // read of its factory file, and its machine kind.
 type checkoutOfRun struct {
-	organizationID, projectID, repository, folder string
-	kind                                          dispatcherapi.RunKind
-	machineKind                                   string
+	organizationID, projectID, repository, folder, baseBranch string
+	kind                                                      dispatcherapi.RunKind
+	machineKind                                               string
 	// vm is the VM of a dev environment: its Executions run only on the
 	// node of that name ("" for a task Run).
 	vm string
@@ -157,10 +157,16 @@ type checkoutOfRun struct {
 
 func (s *store) runCheckout(runID string) (checkoutOfRun, error) {
 	var c checkoutOfRun
-	err := s.db.QueryRow(`SELECT organization_id, project_id, repository, folder, kind, machine_kind, vm FROM runs
-		WHERE id = ?`, runID).Scan(&c.organizationID, &c.projectID, &c.repository, &c.folder, &c.kind, &c.machineKind,
-		&c.vm)
+	err := s.db.QueryRow(`SELECT organization_id, project_id, repository, folder, base_branch, kind, machine_kind, vm
+		FROM runs WHERE id = ?`, runID).Scan(&c.organizationID, &c.projectID, &c.repository, &c.folder, &c.baseBranch,
+		&c.kind, &c.machineKind, &c.vm)
 	return c, err
+}
+
+// setBaseBranch sets the base branch of the Run, when it has none.
+func (s *store) setBaseBranch(runID, branch string) error {
+	_, err := s.db.Exec(`UPDATE runs SET base_branch = ? WHERE id = ? AND base_branch = ''`, branch, runID)
+	return err
 }
 
 // execution reads one Execution.

@@ -589,6 +589,19 @@ func expectLoginShellAlone(t *testing.T, env *factorytest.Env, terminal string) 
 	}
 }
 
+// A dev environment with no --branch is of the repository's default
+// branch: the next dev environment of that branch by its name restores
+// its save.
+func TestADevEnvironmentOfTheDefaultBranchRestoresTheSaveOfOneWithNoBranch(t *testing.T) {
+	env, ana, first := workAndStop(t)
+
+	_, terminal := startNthEnvironment(t, env, ana, 2, "--branch", "main")
+	if _, err := env.Runner.TakeOver.WaitForScreen(terminal, "SolidTrace: restored the work that was not committed "+
+		"from "+first+" (", 30*time.Second); err != nil {
+		t.Errorf("the shell does not show the restore: %v", err)
+	}
+}
+
 // A dev environment that the person did not change saves nothing at its
 // end, and does not hide the last save: the next dev environment of the
 // branch restores it.
@@ -630,7 +643,7 @@ func TestTheNextDevEnvironmentRestoresASaveOnTopOfTheNewCommitsOfTheBranch(t *te
 		"from "+first+" (", 30*time.Second); err != nil {
 		t.Errorf("the shell does not show the restore: %v", err)
 	}
-	branch := "the default branch"
+	branch := "main"
 	if line := shellLine(t, env, terminal); !strings.HasSuffix(line, ", on top of "+branch+" at "+tip[:12]+": "+branch+
 		" has commits that came after the save") {
 		t.Errorf("the shell's line %q does not say that the work is on top of the new commit", line)
@@ -655,7 +668,7 @@ func TestTheNextDevEnvironmentDoesNotRestoreASaveThatConflictsWithTheBranch(t *t
 		"committed from "+first, 30*time.Second); err != nil {
 		t.Errorf("the shell does not say that the save is not back: %v", err)
 	}
-	branch := "the default branch"
+	branch := "main"
 	if line := shellLine(t, env, terminal); !strings.Contains(line, ": "+branch+" has commits that came after the save, "+
 		"and they conflict with it. The work is in refs/factory/saved-work here and in refs/agent-wip/"+second+
 		"-kept on the remote") {
