@@ -230,9 +230,11 @@ func TestARegionSelectsTheOneEnvironmentKindWhoseNameEndsWithIt(t *testing.T) {
 
 // Starts at the same time on a kind of maximum 2: two get their
 // environment, and each other one is refused with the count. A stop
-// frees a place. The maximum of each kind is its own.
+// frees a place when its VM is deleted. The maximum of each kind is its
+// own.
 func TestTheMaximumOfAnEnvironmentKindHoldsForStartsAtTheSameTime(t *testing.T) {
-	env := environmentEnv(t)
+	// With a Runner, the VM loop deletes the VM of a stopped environment.
+	env := environmentEnv(t, factorytest.WithRunner(&kindRunner{kinds: map[string]string{}, nodes: map[string]string{}}))
 	ana := developer(env, "Ana")
 
 	const starts = 6
@@ -281,8 +283,44 @@ func TestTheMaximumOfAnEnvironmentKindHoldsForStartsAtTheSameTime(t *testing.T) 
 	if a := ana.API("POST", "/api/v1/runs/"+created[0]+"/stop", nil); a.Status != http.StatusOK {
 		t.Fatalf("the stop: %d %s", a.Status, a.Body)
 	}
-	if a := startEnvironment(ana, "dev-us-east1"); a.Status != http.StatusCreated {
-		t.Errorf("a start after a stop: %d %s, want 201", a.Status, a.Body)
+	// The place is free when the stopped dev environment's VM is deleted.
+	waitFor(t, "a start after a stop and the delete of its VM", func() bool {
+		return startEnvironment(ana, "dev-us-east1").Status == http.StatusCreated
+	})
+}
+
+// The maximum of a pool counts the VMs that are not deleted. A stopped
+// dev environment whose VM delete fails (and is tried again each minute)
+// keeps its VM, so the next start on a pool of Max 1 is refused, and no
+// second VM is made.
+func TestThePoolMaximumCountsTheVMsThatAreNotDeleted(t *testing.T) {
+	runner := &kindRunner{kinds: map[string]string{}, nodes: map[string]string{}}
+	log := filepath.Join(t.TempDir(), "log")
+	env := environmentEnv(t, factorytest.WithRunner(runner), func(e *factorytest.Env) {
+		e.Config.EnvironmentCreate = "echo create {vm} >>" + log
+		e.Config.EnvironmentDelete = "echo delete-failed {vm} >>" + log + "; false"
+	})
+	ana := developer(env, "Ana")
+	ben := developer(env, "Ben")
+	written := func() string { data, _ := os.ReadFile(log); return string(data) }
+
+	var first dispatcherapi.Run
+	startEnvironment(ana, "dev-us-west1").JSON(t, &first)
+	waitFor(t, "the create of the first VM", func() bool { return strings.Contains(written(), "create env-"+first.ID) })
+	if a := ana.API("POST", "/api/v1/runs/"+first.ID+"/stop", nil); a.Status != http.StatusOK {
+		t.Fatalf("the stop: %d %s", a.Status, a.Body)
+	}
+	waitFor(t, "the failed delete of the first VM", func() bool {
+		return strings.Contains(written(), "delete-failed env-"+first.ID)
+	})
+
+	a := startEnvironment(ben, "dev-us-west1")
+	if a.Status != http.StatusConflict || !strings.Contains(string(a.Body), "dev-us-west1 is full (1 of 1)") {
+		t.Errorf("a start while the VM of a stopped dev environment is not deleted: %d %s, want 409 \"is full\"",
+			a.Status, a.Body)
+	}
+	if n := strings.Count(written(), "create "); n != 1 {
+		t.Errorf("%d creates, want 1:\n%s", n, written())
 	}
 }
 

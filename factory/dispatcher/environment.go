@@ -289,10 +289,12 @@ func (e *poolFull) Error() string {
 var endedStates = []string{dispatcherapi.StateStopped, dispatcherapi.StateDone, dispatcherapi.StateFailed}
 
 // insertEnvironmentRun adds the queued environment Run r on its machine
-// kind, which has the maximum max. The count of the kind's environments
-// that are not ended and the insert are one transaction, so two starts
-// at the same time cannot both take its last place. At the maximum, it
-// gives a *poolFull.
+// kind, which has the maximum max. The count and the insert are one
+// transaction, so two starts at the same time cannot both take its last
+// place. The count is of the kind's environments that are not ended, and
+// of the kind's VMs that are not deleted whose Run ended: a VM whose
+// delete fails, or waits for the save at the end, is still a VM of the
+// pool. At the maximum, it gives a *poolFull.
 func (s *store) insertEnvironmentRun(r storedRun, max int) error {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -300,9 +302,13 @@ func (s *store) insertEnvironmentRun(r storedRun, max int) error {
 	}
 	defer tx.Rollback()
 	var n int
-	if err := tx.QueryRow(`SELECT count(*) FROM runs WHERE kind = ? AND machine_kind = ? AND state NOT IN `+
-		inList(len(endedStates)), append([]any{dispatcherapi.RunEnvironment, r.MachineKind}, anys(endedStates)...)...).
-		Scan(&n); err != nil {
+	ended := inList(len(endedStates))
+	if err := tx.QueryRow(`SELECT
+		(SELECT count(*) FROM runs WHERE kind = ? AND machine_kind = ? AND state NOT IN `+ended+`) +
+		(SELECT count(*) FROM vms v JOIN runs r ON r.id = v.run_id WHERE v.machine_kind = ? AND v.deleted_at IS NULL
+			AND r.state IN `+ended+`)`,
+		append(append(append([]any{dispatcherapi.RunEnvironment, r.MachineKind}, anys(endedStates)...), r.MachineKind),
+			anys(endedStates)...)...).Scan(&n); err != nil {
 		return err
 	}
 	if n >= max {
