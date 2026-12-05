@@ -85,6 +85,13 @@ type foundSave struct {
 	otherTip string
 }
 
+// saveSource is where a restore finds the save: the work-in-progress ref
+// ref of the Run run, with a save of one of its Executions executions.
+type saveSource struct {
+	run, ref   string
+	executions []string
+}
+
 // restoreWork restores the save of the lost machine into the checkout,
 // and makes the first message's note. pushed is true when the clone is of
 // the remote Run's branch (at e.startTip). An error fails the setup: an
@@ -95,70 +102,95 @@ func (e *execution) restoreWork(ctx context.Context, environ []string, pushed bo
 	if r == nil {
 		return nil
 	}
-	// source is the Run whose WIP ref has the save.
-	source := cmp.Or(r.Run, e.task.RunID)
-	ref, err := e.wipRefOf(source)
+	src := saveSource{run: cmp.Or(r.Run, e.task.RunID), executions: r.Executions}
+	own, err := e.wipRef()
+	if err == nil {
+		src.ref, err = e.wipRefOf(own, src.run)
+	}
 	if err != nil {
 		e.tell(r, e.notRestored("the Run has no work-in-progress ref ("+err.Error()+")"),
-			"did not restore the work of "+source+": "+err.Error())
+			"did not restore the work of "+src.run+": "+err.Error())
 		return nil
 	}
-	save, err := e.findSave(ctx, environ, e.checkout, ref, source, r.Executions)
+	save, err := e.findSave(ctx, environ, e.checkout, src)
 	if err != nil {
-		return fmt.Errorf("restore the work-in-progress save from %s: %w", ref, err)
+		return fmt.Errorf("restore the work-in-progress save from %s: %w", src.ref, err)
 	}
 	if save == nil {
-		switch {
-		case r.SaveFailed:
-			e.tell(r, e.notRestored("the save at the end of the take-over failed, or was not made"),
-				"did not restore the work of "+source+": its save at the end failed, or was not made")
-		case r.Reason != dispatcherapi.TakeOverEnded && r.Reason != dispatcherapi.EnvironmentEnded:
-			e.tell(r, e.notRestored("no save of the lost Execution is in "+ref),
-				"did not restore the work of "+source+": no save of it is in "+ref)
-		}
-		// Else the take-over left no work that was not committed.
+		e.tellNoSave(r, src)
 		return nil
 	}
 	// The clone of a dev environment is of its base branch, unless a
 	// person pushed its Run's branch: a commit on it that the save does
 	// not have came after the save.
 	if pushed || e.environment() {
-		_, code, err := e.git(ctx, environ, e.checkout, "merge-base", "--is-ancestor", e.startTip, save.parent)
-		switch {
-		case code == 1 && slices.Contains(save.tips, e.startTip):
-			save.otherTip = e.startTip
-		case code == 1:
-			branch := e.task.Branch
-			if !pushed {
-				branch = cmp.Or(e.task.BaseBranch, "the default branch")
-			}
-			fmt.Fprintf(e.log, "wrapper: %s has commits after the save %s: no restore\n", branch, save.commit)
-			// The next save replaces the WIP ref, so the save goes to a ref
-			// of the Run that no save replaces.
-			own, _ := e.wipRef()
-			kept := own + keptSuffix
-			if err := e.keepSave(ctx, environ, save.commit, kept); err != nil {
-				return fmt.Errorf("keep the save %s in %s: %w", save.commit, kept, err)
-			}
-			e.tell(r, e.personPushed(save, kept), fmt.Sprintf("did not restore the work that was not committed "+
-				"from %s (%s): %s has commits that came after the save. The work is in %s here and in %s on the "+
-				"remote: git diff HEAD %s", source, save.at, branch, savedWorkRef, kept, savedWorkRef))
-			return nil
-		case err != nil:
-			return fmt.Errorf("compare the Run's branch with the save: %w", err)
+		back, err := e.branchLetsBack(ctx, environ, pushed, save, src, own+keptSuffix)
+		if err != nil || !back {
+			return err
 		}
 	}
+	return e.restoreSave(ctx, environ, save, src)
+}
+
+// tellNoSave tells that src has no save to restore: none is in its ref,
+// or the save at the end of a take-over failed. A take-over or a dev
+// environment that left no work that was not committed made no save.
+func (e *execution) tellNoSave(r *dispatcherapi.Restore, src saveSource) {
+	switch {
+	case r.SaveFailed:
+		e.tell(r, e.notRestored("the save at the end of the take-over failed, or was not made"),
+			"did not restore the work of "+src.run+": its save at the end failed, or was not made")
+	case r.Reason != dispatcherapi.TakeOverEnded && r.Reason != dispatcherapi.EnvironmentEnded:
+		e.tell(r, e.notRestored("no save of the lost Execution is in "+src.ref),
+			"did not restore the work of "+src.run+": no save of it is in "+src.ref)
+	}
+}
+
+// branchLetsBack compares the branch of the clone with the save, and is
+// true when the save can come back. When the branch has commits after the
+// save, they win: the save goes to the ref kept of the Run, which no save
+// replaces, and the restore tells where it is.
+func (e *execution) branchLetsBack(ctx context.Context, environ []string, pushed bool, save *foundSave,
+	src saveSource, kept string) (bool, error) {
+	r := e.task.Restore
+	_, code, err := e.git(ctx, environ, e.checkout, "merge-base", "--is-ancestor", e.startTip, save.parent)
+	switch {
+	case err == nil:
+		return true, nil
+	case code == 1 && slices.Contains(save.tips, e.startTip):
+		save.otherTip = e.startTip
+		return true, nil
+	case code != 1:
+		return false, fmt.Errorf("compare the Run's branch with the save: %w", err)
+	}
+	branch := e.task.Branch
+	if !pushed {
+		branch = cmp.Or(e.task.BaseBranch, "the default branch")
+	}
+	fmt.Fprintf(e.log, "wrapper: %s has commits after the save %s: no restore\n", branch, save.commit)
+	if err := e.keepSave(ctx, environ, save.commit, kept); err != nil {
+		return false, fmt.Errorf("keep the save %s in %s: %w", save.commit, kept, err)
+	}
+	e.tell(r, e.personPushed(save, kept), fmt.Sprintf("did not restore the work that was not committed "+
+		"from %s (%s): %s has commits that came after the save. The work is in %s here and in %s on the "+
+		"remote: git diff HEAD %s", src.run, save.at, branch, savedWorkRef, kept, savedWorkRef))
+	return false, nil
+}
+
+// restoreSave puts the save back into the checkout, then the saves of the
+// submodules, and tells what came back.
+func (e *execution) restoreSave(ctx context.Context, environ []string, save *foundSave, src saveSource) error {
+	r := e.task.Restore
 	if err := e.putBack(ctx, environ, e.checkout, save); err != nil {
 		return err
 	}
 	fmt.Fprintf(e.log, "wrapper: restored the save %s: the Run's branch is at %s\n", save.commit, save.parent)
-	save.subsBack, save.subsNotBack = e.restoreSubmodules(ctx, environ, e.checkout, save.commit, ref, source,
-		r.Executions, 1)
-	line := fmt.Sprintf("restored the work that was not committed from %s (%s)", source, save.at)
+	save.subsBack, save.subsNotBack = e.restoreSubmodules(ctx, environ, e.checkout, save.commit, src, 1)
+	line := fmt.Sprintf("restored the work that was not committed from %s (%s)", src.run, save.at)
 	if len(save.subsNotBack) > 0 {
 		line += "; not the work of the submodules " + strings.Join(save.subsNotBack, ", ")
 	}
-	e.tell(r, e.restored(r, save, ref), line)
+	e.tell(r, e.restored(r, save, src.ref), line)
 	return nil
 }
 
@@ -189,8 +221,8 @@ func (e *execution) putBack(ctx context.Context, environ []string, dir string, s
 // and notBack are the paths in the checkout of the submodules whose save
 // came back, and of those whose restore failed. A submodule with no save
 // of the Run had no changes.
-func (e *execution) restoreSubmodules(ctx context.Context, environ []string, dir, commit, ref, run string,
-	executions []string, depth int) (back, notBack []string) {
+func (e *execution) restoreSubmodules(ctx context.Context, environ []string, dir, commit string, src saveSource,
+	depth int) (back, notBack []string) {
 	if depth > submoduleDepth {
 		return nil, nil
 	}
@@ -209,7 +241,7 @@ func (e *execution) restoreSubmodules(ctx context.Context, environ []string, dir
 		if _, ok := submoduleGitDir(sub); !ok {
 			continue
 		}
-		save, err := e.findSave(ctx, environ, sub, ref, run, executions)
+		save, err := e.findSave(ctx, environ, sub, src)
 		if err == nil && save != nil {
 			err = e.putBack(ctx, environ, sub, save)
 		}
@@ -220,7 +252,7 @@ func (e *execution) restoreSubmodules(ctx context.Context, environ []string, dir
 		case save != nil:
 			fmt.Fprintf(e.log, "wrapper: restored the save %s of the submodule %s\n", save.commit, name)
 			back = append(back, name)
-			b, n := e.restoreSubmodules(ctx, environ, sub, save.commit, ref, run, executions, depth+1)
+			b, n := e.restoreSubmodules(ctx, environ, sub, save.commit, src, depth+1)
 			back, notBack = append(back, b...), append(notBack, n...)
 		}
 	}
@@ -228,22 +260,20 @@ func (e *execution) restoreSubmodules(ctx context.Context, environ []string, dir
 }
 
 // tell keeps what the restore did: for a dev environment, the line that
-// its first shell shows ("" is none), else the first message to the
-// agent, with back.
+// its first shell shows, else the first message to the agent, with back.
 func (e *execution) tell(r *dispatcherapi.Restore, back, line string) {
-	if !e.environment() {
-		e.lostNote = lostNote(r, back)
-	} else if line != "" {
+	if e.environment() {
 		e.shellNote = "SolidTrace: " + line
+	} else {
+		e.lostNote = lostNote(r, back)
 	}
 }
 
 // wipRefOf is the work-in-progress ref of the Run runID, in the same
-// place as the task's own (wipRef).
-func (e *execution) wipRefOf(runID string) (string, error) {
-	own, err := e.wipRef()
-	if err != nil || runID == e.task.RunID {
-		return own, err
+// place as own, the task's own (wipRef).
+func (e *execution) wipRefOf(own, runID string) (string, error) {
+	if runID == e.task.RunID {
+		return own, nil
 	}
 	if !plainRunID.MatchString(runID) {
 		return "", fmt.Errorf("the Run id %q cannot be part of a ref name", runID)
@@ -272,11 +302,11 @@ func (e *execution) keepSave(ctx context.Context, environ []string, commit, kept
 	return run(push...)
 }
 
-// findSave finds the save in the remote origin of the repository dir
-// (the checkout or a submodule), fetches it to savedWorkRef, and gives it
-// when one of executions of the Run run made it (nil: none).
-func (e *execution) findSave(ctx context.Context, environ []string, dir, ref, run string,
-	executions []string) (*foundSave, error) {
+// findSave finds the save of src in the remote origin of the repository
+// dir (the checkout or a submodule), fetches it to savedWorkRef, and gives
+// it when one of src's Executions made it (nil: none).
+func (e *execution) findSave(ctx context.Context, environ []string, dir string, src saveSource) (*foundSave, error) {
+	ref := src.ref
 	out, code, err := e.gitTwice(ctx, environ, dir, "ls-remote", "--exit-code", "origin", ref)
 	if code == 2 {
 		return nil, nil
@@ -315,7 +345,7 @@ func (e *execution) findSave(ctx context.Context, environ []string, dir, ref, ru
 	}
 	subject, body, _ := strings.Cut(message, "\n")
 	m := wipSubject.FindStringSubmatch(subject)
-	if m == nil || m[2] != run || !slices.Contains(executions, m[3]) || !objectID(save.parent) {
+	if m == nil || m[2] != src.run || !slices.Contains(src.executions, m[3]) || !objectID(save.parent) {
 		fmt.Fprintf(e.log, "wrapper: %s is not a save of the lost Execution: %q\n", ref, subject)
 		_, _, _ = e.git(ctx, environ, dir, "update-ref", "-d", savedWorkRef)
 		return nil, nil
