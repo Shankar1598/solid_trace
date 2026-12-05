@@ -115,13 +115,10 @@ func (e *execution) renewSecrets() error {
 	if strings.ContainsAny(secrets, "'\n") {
 		return fmt.Errorf("the secrets directory %q has a quote or a new line", secrets)
 	}
-	if err := removeAll(secrets); err != nil {
+	if err := e.deleteSecrets(); err != nil {
 		return fmt.Errorf("delete the secrets of the Execution before: %w", err)
 	}
-	if err := os.Mkdir(secrets, 0o700); err != nil {
-		return err
-	}
-	if err := e.runUser.share(secrets, 0o750); err != nil {
+	if err := e.makeSecrets(); err != nil {
 		return err
 	}
 	if err := os.Remove(e.cfg.gitConfig()); err != nil && !errors.Is(err, os.ErrNotExist) {

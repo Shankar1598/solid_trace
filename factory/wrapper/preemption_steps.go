@@ -134,7 +134,7 @@ func (e *execution) trigger(reason string, at time.Time) {
 		// them, and a machine that is taken back takes its disk too.
 		if left := at.Add(hardLimit).Sub(e.clock.Now()); left > 0 {
 			within(e.clock, left, func(context.Context) struct{} {
-				if err := removeAll(e.cfg.secrets()); err != nil {
+				if err := e.deleteSecrets(); err != nil {
 					fmt.Fprintln(e.log, "wrapper: delete the secrets after the preemption:", err)
 				}
 				return struct{}{}

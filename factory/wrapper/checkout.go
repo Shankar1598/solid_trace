@@ -81,17 +81,15 @@ func (e *execution) checkoutRun(ctx context.Context, environ []string) error {
 	// A wrapper that did not get to its clean-up (it was killed, or the
 	// machine lost its power) left its checkout and home at the fixed
 	// paths: git cannot clone into a folder that is not empty.
-	for _, dir := range []string{secrets, e.cfg.workspace, e.cfg.home} {
+	if err := e.deleteSecrets(); err != nil {
+		return fmt.Errorf("delete what an earlier Execution left: %w", err)
+	}
+	for _, dir := range []string{e.cfg.workspace, e.cfg.home} {
 		if err := removeAll(dir); err != nil {
 			return fmt.Errorf("delete what an earlier Execution left: %w", err)
 		}
 	}
-	// The secrets directory is root's: the run user reads its files and
-	// cannot change them.
-	if err := os.Mkdir(secrets, 0o700); err != nil {
-		return err
-	}
-	if err := e.runUser.share(secrets, 0o750); err != nil {
+	if err := e.makeSecrets(); err != nil {
 		return err
 	}
 	for _, dir := range []string{e.cfg.workspace, e.cfg.home, e.cfg.cache} {
@@ -513,11 +511,11 @@ func objectID(s string) bool {
 // and its home: the delete of its VM keeps the VM's disk for the person's
 // next dev environment, with the files that the WIP save does not keep.
 func (e *execution) cleanUp() {
-	dirs := []string{e.cfg.secrets()}
-	if !e.environment() {
-		dirs = append(dirs, e.cfg.workspace, e.cfg.home)
+	e.removeSecrets()
+	if e.environment() {
+		return
 	}
-	for _, dir := range dirs {
+	for _, dir := range []string{e.cfg.workspace, e.cfg.home} {
 		if err := removeAll(dir); err != nil {
 			fmt.Fprintln(e.log, "wrapper: delete after the Execution:", err)
 		}
@@ -527,9 +525,52 @@ func (e *execution) cleanUp() {
 // removeSecrets deletes the secret files of the Execution, before its
 // end call.
 func (e *execution) removeSecrets() {
-	if err := removeAll(e.cfg.secrets()); err != nil {
+	if err := e.deleteSecrets(); err != nil {
 		fmt.Fprintln(e.log, "wrapper: delete after the Execution:", err)
 	}
+}
+
+// secretsMountOptions are the options of the tmpfs mount of the secrets
+// directory: root's, 0700 until the wrapper shares it, with no set-user-ID
+// programs, no device files and no programs that run from it. The secret
+// files are small.
+const secretsMountOptions = "mode=0700,size=16m,nosuid,nodev,noexec"
+
+// makeSecrets makes the secrets directory of the Execution. It is root's:
+// the run user reads its files and cannot change them. It is a tmpfs
+// mount (memory), so that a token never gets to the disk: the delete of
+// a dev environment's VM keeps the VM's disk for days, also when the VM is
+// lost before the end deletes the secrets. A wrapper that cannot mount
+// (such as in a container with no right to mount, on the local stack)
+// keeps the secrets on the disk, and writes why to its log.
+func (e *execution) makeSecrets() error {
+	secrets := e.cfg.secrets()
+	if err := os.Mkdir(secrets, 0o700); err != nil {
+		return err
+	}
+	args := []string{"-t", "tmpfs", "-o", secretsMountOptions, "tmpfs", secrets}
+	if out, err := exec.Command(e.cfg.mount, args...).CombinedOutput(); err != nil {
+		fmt.Fprintf(e.log, "wrapper: the secrets stay on the disk, because the tmpfs mount at %s failed: %v: %s\n",
+			secrets, err, strings.Join(strings.Fields(lastLines(string(out), 3)), " "))
+	}
+	return e.runUser.share(secrets, 0o750)
+}
+
+// deleteSecrets deletes the secret files of the Execution, then the tmpfs
+// mount and the directory. A process that has a file of the directory
+// open does not stop the unmount: the memory goes when it closes the file.
+func (e *execution) deleteSecrets() error {
+	secrets := e.cfg.secrets()
+	if err := removeAll(secrets); err != nil {
+		return err
+	}
+	if !mountPoint(secrets) {
+		return nil
+	}
+	if err := syscall.Unmount(secrets, syscall.MNT_DETACH); err != nil {
+		return fmt.Errorf("unmount the secrets at %s: %w", secrets, err)
+	}
+	return os.Remove(secrets)
 }
 
 // removeAll is os.RemoveAll, also of a folder that the agent made read

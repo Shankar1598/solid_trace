@@ -385,12 +385,14 @@ func newRunner(e *Env, runUser *user.User) (*Runner, error) {
 		}
 	}
 	// Never the dev box's real mount: the fake writes its arguments to
-	// Mounts, and copies the folder of the kept disk (PreviousDisk) to the
-	// target, as a bind shows it there.
+	// Mounts. For a mount of the kept disk, it copies the folder of the
+	// kept disk (PreviousDisk) to the target, as a bind shows it there. A
+	// tmpfs mount (the secrets) changes nothing.
 	if err := os.MkdirAll(r.PreviousDisk(), 0o755); err != nil {
 		return nil, err
 	}
 	mount := "#!/bin/sh\nprintf '%s\\n' \"$*\" >>'" + r.Mounts() + "'\n" +
+		"[ \"$1 $2\" != '-t tmpfs' ] || exit 0\n" +
 		"for target; do :; done\n" +
 		"cp -R '" + r.PreviousDisk() + "/.' \"$target\"\n"
 	if err := os.WriteFile(filepath.Join(r.bin, "mount"), []byte(mount), 0o755); err != nil {
@@ -527,7 +529,7 @@ func (r *Runner) Dispatch(ctx context.Context, x dispatcher.RunnerExecution) (st
 		wrapper.EnvExecution + "=" + x.Execution,
 		// Not the working directory, which the run user cannot reach (the
 		// fake Runner's task directory), as on an agent machine.
-		wrapper.EnvDir + "=" + filepath.Join(r.dir, "executions", x.Execution),
+		wrapper.EnvDir + "=" + r.ExecutionDir(x.Execution),
 		wrapper.EnvIdentityFile + "=" + identity,
 		wrapper.EnvHarness + "=" + program,
 		wrapper.EnvRunUser + "=" + r.runUser.Username,
@@ -789,6 +791,12 @@ func (r *Runner) PreviousDisk() string { return filepath.Join(r.dir, "previous-d
 // Mounts is the file of the fake mount's arguments, one line for each
 // mount.
 func (r *Runner) Mounts() string { return filepath.Join(r.dir, "mounts") }
+
+// ExecutionDir is the wrapper's directory of the Execution execution
+// (WRAPPER_DIR), with its secrets directory.
+func (r *Runner) ExecutionDir(execution string) string {
+	return filepath.Join(r.dir, "executions", execution)
+}
 
 // Cache is the caches folder of each Execution (WRAPPER_CACHE).
 func (r *Runner) Cache() string { return filepath.Join(r.dir, "cache") }

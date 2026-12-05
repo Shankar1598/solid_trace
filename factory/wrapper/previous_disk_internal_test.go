@@ -138,6 +138,43 @@ func TestTheKeptDiskDoesNotMountOnALinkOrAFile(t *testing.T) {
 	}
 }
 
+// The secrets directory of an Execution is a tmpfs mount, so that a token
+// never gets to the disk, which the delete of a dev environment's VM keeps.
+// A wrapper that cannot mount keeps the secrets on the disk, and writes why
+// to its log. The delete removes the directory.
+func TestTheSecretsAreOnATmpfsMount(t *testing.T) {
+	for _, fails := range []bool{false, true} {
+		program, calls, exit := fakeMount(t)
+		if fails {
+			if err := os.WriteFile(exit, []byte("1"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var log bytes.Buffer
+		e := &execution{cfg: config{dir: t.TempDir(), mount: program}, log: &log}
+		if err := e.makeSecrets(); err != nil {
+			t.Fatal(err)
+		}
+		got, _ := os.ReadFile(calls)
+		if want := "-t tmpfs -o mode=0700,size=16m,nosuid,nodev,noexec tmpfs " + e.cfg.secrets(); strings.TrimSpace(
+			string(got)) != want {
+			t.Errorf("the mount calls are %q, want %q", got, want)
+		}
+		if info, err := os.Lstat(e.cfg.secrets()); err != nil || !info.IsDir() || info.Mode().Perm() != 0o750 {
+			t.Errorf("the secrets directory is %v (%v), want a directory with the mode 0750", info, err)
+		}
+		if logged := strings.Contains(log.String(), "the secrets stay on the disk"); logged != fails {
+			t.Errorf("a mount that fails %v: the log is %q", fails, log.String())
+		}
+		if err := e.deleteSecrets(); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Lstat(e.cfg.secrets()); !os.IsNotExist(err) {
+			t.Errorf("the secrets directory is there after the delete: %v", err)
+		}
+	}
+}
+
 // A target that is a mount point already stays: an earlier Execution on
 // the same VM mounted the disk there.
 func TestTheKeptDiskIsNotMountedTwice(t *testing.T) {
