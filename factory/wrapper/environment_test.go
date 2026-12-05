@@ -694,8 +694,9 @@ func TestTheNextDevEnvironmentDoesNotRestoreASaveThatItsWrapperDidNotRecord(t *t
 	}
 }
 
-// shellLine is the line that the terminal shows before the login shell
-// ("": none).
+// shellLine is the first line that the terminal shows before the login
+// shell ("": none): the line about the restore. The line about the kept
+// disk of the last VM comes after it.
 func shellLine(t *testing.T, env *factorytest.Env, terminal string) string {
 	t.Helper()
 	var argv []string
@@ -703,7 +704,8 @@ func shellLine(t *testing.T, env *factorytest.Env, terminal string) string {
 	if json.Unmarshal(b, &argv) != nil || len(argv) < 5 || argv[0] != "/bin/sh" {
 		return ""
 	}
-	return argv[4]
+	first, _, _ := strings.Cut(argv[4], "\n")
+	return first
 }
 
 // When the base branch has a commit that came after the save, the next

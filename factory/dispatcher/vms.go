@@ -175,6 +175,12 @@ func (d *Dispatcher) runVMCommand(ctx context.Context, c vmCommand) bool {
 	var previous, line string
 	var err error
 	if c.op == vmCreate {
+		// The disk to mount is of the same base branch. A dev environment
+		// that names none is of the repository's default branch, which the
+		// Dispatcher keeps at the dispatch, after the create: keep it now.
+		if run, err := d.store.runCheckout(c.run); err == nil && run.baseBranch == "" {
+			d.keepDefaultBranch(ctx, c.run, run)
+		}
 		var wait bool
 		if previous, wait, err = d.store.previousDisk(c.vm, d.now()); wait {
 			return false

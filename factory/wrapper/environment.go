@@ -74,6 +74,7 @@ func (e *execution) workEnvironment(ctx context.Context, environ []string) dispa
 	if err != nil {
 		return setupFailed(err)
 	}
+	e.mountPreviousDisk()
 	e.reportStep(dispatcherapi.StepCloned)
 	if e.task.Setup != "" {
 		if err := e.runSetupCommand(ctx, environ); err != nil {

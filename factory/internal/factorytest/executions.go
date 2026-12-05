@@ -384,6 +384,18 @@ func newRunner(e *Env, runUser *user.User) (*Runner, error) {
 			return nil, err
 		}
 	}
+	// Never the dev box's real mount: the fake writes its arguments to
+	// Mounts, and copies the folder of the kept disk (PreviousDisk) to the
+	// target, as a bind shows it there.
+	if err := os.MkdirAll(r.PreviousDisk(), 0o755); err != nil {
+		return nil, err
+	}
+	mount := "#!/bin/sh\nprintf '%s\\n' \"$*\" >>'" + r.Mounts() + "'\n" +
+		"for target; do :; done\n" +
+		"cp -R '" + r.PreviousDisk() + "/.' \"$target\"\n"
+	if err := os.WriteFile(filepath.Join(r.bin, "mount"), []byte(mount), 0o755); err != nil {
+		return nil, err
+	}
 	if r.key, err = rsa.GenerateKey(rand.Reader, 2048); err != nil {
 		return nil, err
 	}
@@ -527,6 +539,8 @@ func (r *Runner) Dispatch(ctx context.Context, x dispatcher.RunnerExecution) (st
 		wrapper.EnvHC + "=" + r.hc(),
 		fakehc.EnvDir + "=" + r.TakeOver.Dir(),
 		wrapper.EnvMachineRoot + "=" + r.MachineRoot(),
+		wrapper.EnvMount + "=" + filepath.Join(r.bin, "mount"),
+		wrapper.EnvPreviousDisk + "=" + r.PreviousDisk(),
 		wrapper.EnvVM + "=" + VM(x.Execution),
 		wrapper.EnvTakeOverAttach + "=" + TakeOverAttach,
 		// Each Execution is on its own machine: its own workspace and run
@@ -767,6 +781,14 @@ func (r *Runner) Home(execution string) string {
 	}
 	return filepath.Join(r.dir, "machines", r.machine(execution), "home")
 }
+
+// PreviousDisk is the kept disk that each machine has (WRAPPER_PREVIOUS_DISK):
+// a folder, which the fake mount copies to ~/previous.
+func (r *Runner) PreviousDisk() string { return filepath.Join(r.dir, "previous-disk") }
+
+// Mounts is the file of the fake mount's arguments, one line for each
+// mount.
+func (r *Runner) Mounts() string { return filepath.Join(r.dir, "mounts") }
 
 // Cache is the caches folder of each Execution (WRAPPER_CACHE).
 func (r *Runner) Cache() string { return filepath.Join(r.dir, "cache") }
