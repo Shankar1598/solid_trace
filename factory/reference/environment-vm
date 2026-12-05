@@ -17,8 +17,11 @@
 # service account (not proven yet: docs/factory.md, "Environment pools").
 #
 # Exit 0 is done. A create of a VM that the group has exits 0 too. A delete of a VM that the
-# group does not have exits 0 too. A lookup that Google does not answer is a failure. Each
-# command waits for Google's operation, at most about 2 minutes.
+# group does not have exits 0 too. A lookup that Google does not answer is a failure. Each curl
+# call has a time limit, so that one command ends in at most about 9 minutes: the metadata calls
+# 10 seconds each, the list and the create or the delete 60 seconds each, and the wait for
+# Google's operation 3 calls of at most 130 seconds (each call of Google's wait answers in at most
+# about 2 minutes). The Dispatcher kills a command after 10 minutes (docs/factory.md).
 set -eu
 
 op="${1:?create or delete}"
@@ -31,16 +34,19 @@ for pool in ${FACTORY_ENVIRONMENT_POOLS:-}; do
 done
 [ -n "$region" ] || { echo "environment-vm: FACTORY_ENVIRONMENT_POOLS gives no region for the kind $kind" >&2; exit 1; }
 
-metadata() { curl -fsS -H 'Metadata-Flavor: Google' "http://metadata.google.internal/computeMetadata/v1/$1"; }
+metadata() {
+  curl -fsS --max-time 10 -H 'Metadata-Flavor: Google' "http://metadata.google.internal/computeMetadata/v1/$1"
+}
 project="$(metadata project/project-id)"
 token="$(metadata instance/service-accounts/default/token | sed -n 's/.*"access_token" *: *"\([^"]*\)".*/\1/p')"
 [ -n "$token" ] || { echo "environment-vm: no token from the metadata server" >&2; exit 1; }
 group="https://compute.googleapis.com/compute/v1/projects/$project/regions/$region/instanceGroupManagers/$kind"
 
-# post URL BODY: a POST to the Compute Engine API. A refusal exits with Google's answer.
+# post URL BODY [SECONDS]: a POST to the Compute Engine API, for at most SECONDS (60 when not
+# given). A refusal exits with Google's answer.
 post() {
-  curl -sS --fail-with-body -X POST -H "Authorization: Bearer $token" -H 'Content-Type: application/json' \
-    --data "$2" "$1"
+  curl -sS --fail-with-body --max-time "${3:-60}" -X POST -H "Authorization: Bearer $token" \
+    -H 'Content-Type: application/json' --data "$2" "$1"
 }
 
 # The URL of the group's instance {vm} ("" when the group does not have it). The URL is there
@@ -59,8 +65,8 @@ instance() {
 finish() {
   link="$(printf '%s\n' "$1" | sed -n 's/.*"selfLink" *: *"\([^"]*\/operations\/[^"]*\)".*/\1/p' | head -n 1)"
   [ -n "$link" ] || { echo "environment-vm: no operation in Google's answer: $1" >&2; exit 1; }
-  for _ in 1 2 3 4 5 6; do
-    result="$(post "$link/wait" '')"
+  for _ in 1 2 3; do
+    result="$(post "$link/wait" '' 130)"
     if printf '%s\n' "$result" | grep -q '"status" *: *"DONE"'; then
       if printf '%s\n' "$result" | grep -q '"error" *:'; then
         echo "environment-vm: $op of $vm failed: $result" >&2

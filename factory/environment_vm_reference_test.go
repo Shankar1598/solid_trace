@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -11,18 +12,22 @@ import (
 // fakeCurl is curl for reference/environment-vm: the metadata server and the Compute Engine
 // API of one group. It writes each API call to $FAKE/calls. The list of the group's instances
 // is $FAKE/list, and fails as an HTTP error when $FAKE/list-fails is there. The operation's
-// wait gives $FAKE/operation.
+// wait gives $FAKE/operation. A call with no --max-time fails, and each limit goes to
+// $FAKE/limits.
 const fakeCurl = `#!/bin/sh
-data="" url=""
+data="" url="" limit=""
 while [ $# -gt 0 ]; do
   case "$1" in
   --data) data="$2"; shift ;;
+  --max-time) limit="$2"; shift ;;
   -H|-X) shift ;;
   -*) ;;
   *) url="$1" ;;
   esac
   shift
 done
+[ -n "$limit" ] || { echo "fake curl: no --max-time for $url" >&2; exit 2; }
+echo "$limit" >>"$FAKE/limits"
 case "$url" in
 */project/project-id) echo proj ;;
 */service-accounts/default/token) echo '{"access_token": "tok", "expires_in": 3599}' ;;
@@ -81,6 +86,11 @@ func TestTheReferenceEnvironmentVMScript(t *testing.T) {
 		{name: "a create whose operation fails", op: "create", list: "{}\n",
 			operation: "{\n \"status\": \"DONE\",\n \"error\": {\"errors\": [{\"code\": \"ZONE_RESOURCE_POOL_EXHAUSTED\"}]}\n}\n",
 			wantFail:  true, wantCalls: []string{list, `createInstances {"instances": [{"name": "env-r1"}]}`}},
+		// Google's operation is not done after the waits: the script fails, and the limits of
+		// all its calls are under the Dispatcher's limit of a command.
+		{name: "a create whose operation is never done", op: "create", list: "{}\n",
+			operation: "{\n \"status\": \"RUNNING\"\n}\n", wantFail: true,
+			wantCalls: []string{list, `createInstances {"instances": [{"name": "env-r1"}]}`}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -101,6 +111,20 @@ func TestTheReferenceEnvironmentVMScript(t *testing.T) {
 			calls, _ := os.ReadFile(filepath.Join(dir, "calls"))
 			if got, want := strings.TrimSpace(string(calls)), strings.Join(c.wantCalls, "\n"); got != want {
 				t.Errorf("the calls are\n%s\nwant\n%s", got, want)
+			}
+			// The Dispatcher kills a command after 10 minutes (vmCommandWait): the script must
+			// end before, also when each call takes its full limit.
+			limits, _ := os.ReadFile(filepath.Join(dir, "limits"))
+			total := 0
+			for _, l := range strings.Fields(string(limits)) {
+				n, err := strconv.Atoi(l)
+				if err != nil {
+					t.Fatalf("the limit %q is not a number of seconds", l)
+				}
+				total += n
+			}
+			if total >= 10*60 {
+				t.Errorf("the calls can take %d seconds, want less than the Dispatcher's 600: %s", total, limits)
 			}
 		})
 	}
