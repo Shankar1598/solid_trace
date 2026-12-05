@@ -140,27 +140,20 @@ func (c checkoutOfRun) dispatchKind(file factoryFile) string {
 	return file.MachineKind
 }
 
-// environmentEnd is the state and the reason of an environment Run whose
-// Execution ended with reason: stopped. It never waits on a person. A
-// lost machine does not end it (waitForVMReturn).
-func environmentEnd(reason string) (state, why string) {
-	return dispatcherapi.StateStopped, reason
-}
-
 // The ends of a dev environment's Execution. endExecution and
 // endWithNoCall call them first and return, so that no rule of the end of
 // a task Run (a restart, a hand-back, a message, the usage limit, the
 // rules of a take-over) can reach a dev environment.
 
-// stopEnvironment sets the dev environment's Run stopped with reason
-// (environmentEnd) when its Execution sets the Run's state: a Run that is
-// taken over, or a queued Run whose Execution did not start. A stop before
-// the end keeps its own reason.
+// stopEnvironment sets the dev environment's Run stopped with reason when
+// its Execution sets the Run's state: a Run that is taken over, or a
+// queued Run whose Execution did not start. It never waits on a person. A
+// lost machine does not end it (waitForVMReturn). A stop before the end
+// keeps its own reason.
 func stopEnvironment(tx *sql.Tx, runID, reason string, started bool) error {
-	state, why := environmentEnd(reason)
 	_, err := tx.Exec(`UPDATE runs SET state = ?, reason = ?, question = '', summary = '', take_over_by_id = '',
-		take_over_by_name = '' WHERE id = ? AND (state = ? OR (state = ? AND NOT ?))`, state, why, runID,
-		dispatcherapi.StateTakenOver, dispatcherapi.StateQueued, started)
+		take_over_by_name = '' WHERE id = ? AND (state = ? OR (state = ? AND NOT ?))`, dispatcherapi.StateStopped, reason,
+		runID, dispatcherapi.StateTakenOver, dispatcherapi.StateQueued, started)
 	return err
 }
 

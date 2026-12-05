@@ -400,7 +400,10 @@ const COMMAND_LABELS: [CommandName, string][] = [
 ]
 
 function Commands({ commands }: { commands: RunProps['commands'] }) {
-  const rows = COMMAND_LABELS.flatMap(([name, label]) => (commands[name] ? [[label, commands[name]] as [string, string]] : []))
+  const rows = COMMAND_LABELS.flatMap(([name, label]): [string, string][] => {
+    const command = commands[name]
+    return command ? [[label, command]] : []
+  })
   return (
     <Section title="CLI commands">
       <dl className="grid gap-x-6 gap-y-2 sm:grid-cols-[10rem_1fr]">
