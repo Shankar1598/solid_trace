@@ -237,6 +237,12 @@ export function eventDetailText(kind: string, detail: string): string {
   return kind === 'report' ? eventKindText(detail) : detail
 }
 
+/** A kept disk's state: deleted at its delete, else kept until its delete time. time writes a time. */
+export function keptDiskText(disk: Pick<RunKeptDisk, 'deletes_at' | 'deleted_at'>, time: (at: string) => string): string {
+  if (disk.deleted_at) return `deleted ${time(disk.deleted_at)}`
+  return disk.deletes_at ? `kept until ${time(disk.deletes_at)}` : 'kept'
+}
+
 /** A check's result: pass, or fail with its exit status. */
 export function checkText(check: Pick<RunCheck, 'passed' | 'exit_status'>): string {
   if (check.passed) return 'Pass'

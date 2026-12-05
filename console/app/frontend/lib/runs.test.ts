@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import { actorText, checkText, durationText, eventDetailText, eventKindText, executionDurationText, runsSearch, startStepText, stateText, stateTone, waitingOnPersonFilters } from './runs'
+import { actorText, checkText, durationText, eventDetailText, eventKindText, executionDurationText, keptDiskText, runsSearch, startStepText, stateText, stateTone, waitingOnPersonFilters } from './runs'
+
+describe('keptDiskText', () => {
+  const time = (at: string) => `<${at}>`
+
+  it('says when a kept disk is deleted, or until when it is kept', () => {
+    expect(keptDiskText({ deletes_at: '2026-12-12T09:00:00Z', deleted_at: null }, time)).toBe('kept until <2026-12-12T09:00:00Z>')
+    expect(keptDiskText({ deletes_at: '2026-12-12T09:00:00Z', deleted_at: '2026-12-12T09:01:00Z' }, time)).toBe('deleted <2026-12-12T09:01:00Z>')
+    expect(keptDiskText({ deletes_at: null, deleted_at: null }, time)).toBe('kept')
+  })
+})
 
 describe('durationText', () => {
   it('gives hours, minutes and seconds, leaving out the larger parts that are zero', () => {

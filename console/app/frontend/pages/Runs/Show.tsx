@@ -16,6 +16,7 @@ import {
   eventKindText,
   executionDurationText,
   isEnvironment,
+  keptDiskText,
   startStepText,
   stateText,
   stateTone,
@@ -213,11 +214,7 @@ function Environment({ run, environment }: { run: RunRow; environment: RunEnviro
                 {environment.disks.map(disk => (
                   <li key={disk.name} data-kept-disk={disk.name}>
                     <span className="font-mono text-xs">{disk.name}</span>{' '}
-                    <span className="text-muted-foreground">
-                      {disk.deleted_at
-                        ? `deleted ${when(disk.deleted_at)}`
-                        : disk.deletes_at ? `kept until ${when(disk.deletes_at)}` : 'kept'}
-                    </span>
+                    <span className="text-muted-foreground">{keptDiskText(disk, when)}</span>
                   </li>
                 ))}
               </ul>
