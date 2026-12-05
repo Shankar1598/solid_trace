@@ -493,3 +493,113 @@ func TestTheDeleteOfADevVMKeepsItsDisk(t *testing.T) {
 		})
 	}
 }
+
+// The operator's DISPATCHER_ENVIRONMENT_DISK_KEEP gets to the VM loop: with
+// a keep time of 1 hour, a disk kept 2 hours ago is deleted, and a disk
+// kept 30 minutes ago stays.
+func TestTheVMLoopDeletesADiskAfterTheKeepTimeOfTheConfig(t *testing.T) {
+	w := newVMWorldOf(t, []MachineKind{{Name: "dev-us-east1", MemoryMB: 1024, Purpose: PurposeEnvironment, Max: 15}},
+		"true", "true", func(s *store, at time.Time) {
+			keptDiskOf(t, s, "env-old", "r1", at.Add(-2*time.Hour))
+			keptDiskOf(t, s, "env-new", "r1", at.Add(-30*time.Minute))
+		}, func(c *Config) { c.EnvironmentDiskKeep = time.Hour })
+	if err := os.WriteFile(filepath.Join(w.dir, "disk-deletable"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	diskDeleted(t, w.s, "env-old")
+	for _, line := range w.log(t, 1) {
+		if line == "disk-delete env-new dev-us-east1" {
+			t.Error("the disk env-new was deleted before the end of its keep time of 1 hour")
+		}
+	}
+}
+
+// Each part of the key chooses the disk: a dev environment of another
+// Organization, kind or kind of starter, with the same person id, Project
+// and branch, does not give its disk, also when its disk is newer.
+func TestEachPartOfTheKeyChoosesTheKeptDisk(t *testing.T) {
+	at := time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)
+	s := testStore(t, t.TempDir()+"/d.sqlite3")
+	for i, r := range []struct{ id, change string }{
+		{"same", ""},
+		{"organization", "organization_id = '8'"},
+		{"kind", "kind = 'task'"},
+		{"starter", "started_by_kind = 'schedule'"},
+	} {
+		// The disks of the other keys are newer than the disk of the same key.
+		kept := at.Add(-time.Hour + time.Duration(i)*time.Minute)
+		insertDevRun(t, s, devRun{id: r.id, person: "ana", project: "42", branch: "main",
+			state: dispatcherapi.StateStopped, created: kept.Add(-time.Hour)})
+		if r.change != "" {
+			if _, err := s.db.Exec(`UPDATE runs SET `+r.change+` WHERE id = ?`, r.id); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := s.db.Exec(`UPDATE vms SET created_at = ?, deleted_at = ? WHERE name = ?`,
+			kept.Add(-time.Hour).UnixMicro(), kept.UnixMicro(), "env-"+r.id); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.db.Exec(`INSERT INTO disks (name, run_id, machine_kind, kept_at) VALUES (?, ?, 'dev-us-east1', ?)`,
+			"env-"+r.id, r.id, kept.UnixMicro()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	insertDevRun(t, s, devRun{id: "next", person: "ana", project: "42", branch: "main",
+		state: dispatcherapi.StateQueued, created: at})
+	if got := chosenDisk(t, s, "env-next", at); got != "env-same" {
+		t.Errorf("the next dev environment mounts %q, want env-same", got)
+	}
+}
+
+// Only a failed create with the disk counts toward maxCreatesWithDisk. A
+// failed delete does not count, and a failed create keeps its error for
+// the shell.
+func TestOnlyAFailedCreateCountsTowardTheCreatesWithADisk(t *testing.T) {
+	at := time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)
+	s := testStore(t, t.TempDir()+"/d.sqlite3")
+	environmentRun(t, s, at, false)
+	if _, err := s.db.Exec(`UPDATE vms SET previous_disk = 'env-old' WHERE name = 'env-r1'`); err != nil {
+		t.Fatal(err)
+	}
+	failures := func() (n int, why string) {
+		t.Helper()
+		if err := s.db.QueryRow(`SELECT previous_failures, previous_error FROM vms WHERE name = 'env-r1'`).
+			Scan(&n, &why); err != nil {
+			t.Fatal(err)
+		}
+		return n, why
+	}
+	for range 2 {
+		if err := s.recordVMCommand(vmCommand{op: vmDelete, run: "r1", vm: "env-r1"}, errors.New("delete refused"),
+			at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n, why := failures(); n != 0 || why != "" {
+		t.Errorf("after 2 failed deletes: %d failures (%q), want none", n, why)
+	}
+	if err := s.recordVMCommand(vmCommand{op: vmCreate, run: "r1", vm: "env-r1"}, errors.New("no capacity"),
+		at); err != nil {
+		t.Fatal(err)
+	}
+	if n, why := failures(); n != 1 || why != "no capacity" {
+		t.Errorf("after a failed create: %d failures (%q), want 1 (no capacity)", n, why)
+	}
+}
+
+// A fresh dev environment mounts no disk of another Run, so it does not
+// wait for the delete of another Run's VM.
+func TestAFreshDevEnvironmentDoesNotWaitForAnotherRunsVM(t *testing.T) {
+	at := time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)
+	s := testStore(t, t.TempDir()+"/d.sqlite3")
+	insertDevRun(t, s, devRun{id: "ended", person: "ana", project: "42", branch: "main",
+		state: dispatcherapi.StateStopped, created: at.Add(-time.Hour)})
+	if _, err := s.db.Exec(`UPDATE vms SET created_at = ? WHERE name = 'env-ended'`, at.UnixMicro()); err != nil {
+		t.Fatal(err)
+	}
+	insertDevRun(t, s, devRun{id: "fresh", person: "ana", project: "42", branch: "main",
+		state: dispatcherapi.StateQueued, fresh: true, created: at})
+	if got := chosenDisk(t, s, "env-fresh", at.Add(time.Minute)); got != "" {
+		t.Errorf("the fresh dev environment mounts %q, want no disk", got)
+	}
+}

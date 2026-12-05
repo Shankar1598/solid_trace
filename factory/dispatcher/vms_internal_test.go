@@ -210,8 +210,10 @@ func newVMWorld(t *testing.T, create, remove string, prepare func(*store, time.T
 		{Name: "dev-us-east1", MemoryMB: 1024, Purpose: PurposeEnvironment, Max: 15}}, create, remove, prepare)
 }
 
-// newVMWorldOf is newVMWorld with the machine kinds kinds.
-func newVMWorldOf(t *testing.T, kinds []MachineKind, create, remove string, prepare func(*store, time.Time)) *vmWorld {
+// newVMWorldOf is newVMWorld with the machine kinds kinds. Each function
+// of configure changes the Dispatcher's Config before Open.
+func newVMWorldOf(t *testing.T, kinds []MachineKind, create, remove string, prepare func(*store, time.Time),
+	configure ...func(*Config)) *vmWorld {
 	t.Helper()
 	w := &vmWorld{dir: t.TempDir(), now: time.Date(2026, 11, 14, 9, 0, 0, 0, time.UTC)}
 	solidTrace := recorder.New(adminCallerToken)
@@ -237,11 +239,15 @@ func newVMWorldOf(t *testing.T, kinds []MachineKind, create, remove string, prep
 	s.close()
 	_, srv := newTestJWKS(t)
 	replace := strings.NewReplacer("LOG", filepath.Join(w.dir, "log"), "DIR", w.dir)
-	d, err := Open(Config{SolidTraceURL: solidTrace.URL(), SolidTraceToken: adminCallerToken, Database: path,
+	config := Config{SolidTraceURL: solidTrace.URL(), SolidTraceToken: adminCallerToken, Database: path,
 		EncryptionKey: testEncryptionKey, MachineKinds: kinds,
 		EnvironmentCreate: replace.Replace(create), EnvironmentDelete: replace.Replace(remove),
 		// A disk delete fails until DIR/disk-deletable is there.
-		EnvironmentDiskDelete: replace.Replace("echo disk-delete {disk} {kind} >>LOG; test -e DIR/disk-deletable")},
+		EnvironmentDiskDelete: replace.Replace("echo disk-delete {disk} {kind} >>LOG; test -e DIR/disk-deletable")}
+	for _, c := range configure {
+		c(&config)
+	}
+	d, err := Open(config,
 		Options{Now: func() time.Time { return w.now },
 			Runner:       &stopLogRunner{jwtRunner: jwtRunner{jwks: srv.URL}, log: filepath.Join(w.dir, "log")},
 			VMRetryEvery: 50 * time.Millisecond})
