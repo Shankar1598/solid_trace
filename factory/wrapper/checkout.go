@@ -509,9 +509,15 @@ func objectID(s string) bool {
 }
 
 // cleanUp deletes the workspace, the run user's home and the secrets after
-// the Execution. The caches stay.
+// the Execution. The caches stay. A dev environment keeps its workspace
+// and its home: the delete of its VM keeps the VM's disk for the person's
+// next dev environment, with the files that the WIP save does not keep.
 func (e *execution) cleanUp() {
-	for _, dir := range []string{e.cfg.workspace, e.cfg.home, e.cfg.secrets()} {
+	dirs := []string{e.cfg.secrets()}
+	if !e.environment() {
+		dirs = append(dirs, e.cfg.workspace, e.cfg.home)
+	}
+	for _, dir := range dirs {
 		if err := removeAll(dir); err != nil {
 			fmt.Fprintln(e.log, "wrapper: delete after the Execution:", err)
 		}
@@ -527,9 +533,10 @@ func (e *execution) removeSecrets() {
 }
 
 // removeAll is os.RemoveAll, also of a folder that the agent made read
-// only.
+// only. A folder that is a mount point (a disk or a volume of its own)
+// stays, with no contents.
 func removeAll(dir string) error {
-	if os.RemoveAll(dir) == nil {
+	if emptied(dir, os.RemoveAll(dir)) {
 		return nil
 	}
 	filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
@@ -538,7 +545,24 @@ func removeAll(dir string) error {
 		}
 		return nil
 	})
-	return os.RemoveAll(dir)
+	err := os.RemoveAll(dir)
+	if emptied(dir, err) {
+		return nil
+	}
+	return err
+}
+
+// emptied tells if os.RemoveAll of dir, which gave err, left nothing in
+// dir: it removed dir, or dir is a mount point (EBUSY) with no contents.
+func emptied(dir string, err error) bool {
+	if err == nil {
+		return true
+	}
+	if !errors.Is(err, syscall.EBUSY) {
+		return false
+	}
+	entries, readErr := os.ReadDir(dir)
+	return readErr == nil && len(entries) == 0
 }
 
 // gitEnv is the environment of the run user's processes (git, the setup

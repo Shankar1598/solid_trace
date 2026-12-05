@@ -172,6 +172,25 @@ func TestADevEnvironmentIsALoginShellAndItsStopSavesTheWorkOfItsSubmodule(t *tes
 	if list := ana.CLI("env", "list"); !strings.Contains(list.Stdout, "environments[0]:") {
 		t.Errorf("solidtrace env list after the stop:\n%s", list.Stdout)
 	}
+	// After the end call, the wrapper deletes the secrets, and keeps the
+	// checkout and the home on the VM's disk: the delete of the VM keeps
+	// the disk for the person's next dev environment.
+	secrets := filepath.Join(filepath.Dir(env.Runner.Socket(execution)), "secrets")
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if _, err := os.Stat(secrets); os.IsNotExist(err) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the secrets are there 10 s after the end")
+		}
+	}
+	checkout := filepath.Join(env.Runner.Workspace(execution), "bitbucket.org", "example", "shop")
+	if b, err := os.ReadFile(filepath.Join(checkout, "app.txt")); err != nil || string(b) != "top\n" {
+		t.Errorf("the checkout after the end has app.txt %q (%v), want the change", b, err)
+	}
+	if _, err := os.Stat(filepath.Join(env.Runner.Home(execution), "setup.txt")); err != nil {
+		t.Errorf("the home after the end: %v", err)
+	}
 }
 
 // pushersSince are the people who pushed to the fake Forge after the
