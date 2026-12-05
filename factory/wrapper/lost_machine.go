@@ -87,8 +87,10 @@ type foundSave struct {
 	tips    []string
 	leftOut []string
 	// subsBack and subsNotBack are the submodules whose save came back,
-	// and those whose restore failed (restoreSubmodules).
-	subsBack, subsNotBack []string
+	// and those whose restore failed (restoreSubmodules). subsKept are
+	// the submodules whose save did not merge onto the branch's new
+	// commit of the submodule, each with where its save is.
+	subsBack, subsNotBack, subsKept []string
 	// changed is true when the save's tree is not its parent's: the save
 	// has changes that were not committed.
 	changed bool
@@ -236,7 +238,7 @@ func (e *execution) branchLetsBack(ctx context.Context, environ []string, pushed
 	fmt.Fprintf(e.log, "wrapper: %s %s %s: no restore\n", branch, why, save.commit)
 	// where is the ref on the remote that keeps the save.
 	where := kept
-	if err := e.keepSave(ctx, environ, save.commit, kept); err != nil {
+	if err := e.keepSave(ctx, environ, save.commit, kept, e.task.CloneURL); err != nil {
 		if src.run == e.task.RunID {
 			return false, fmt.Errorf("keep the save %s in %s: %w", save.commit, kept, err)
 		}
@@ -288,7 +290,8 @@ func (e *execution) restoreSave(ctx context.Context, environ []string, save *fou
 	}
 	fmt.Fprintf(e.log, "wrapper: restored the save %s: the Run's branch is at %s\n", save.commit, head)
 	src.subject = save.subject
-	save.subsBack, save.subsNotBack = e.restoreSubmodules(ctx, environ, e.checkout, save.commit, src, 1)
+	save.subsBack, save.subsNotBack, save.subsKept = e.restoreSubmodules(ctx, environ, e.checkout, save.commit,
+		save.onto, src, 1)
 	line := fmt.Sprintf("restored the work that was not committed from %s (%s)", src.run, save.at)
 	if save.onto != "" {
 		line += fmt.Sprintf(", on top of %s at %s: %s has commits that came after the save", save.branch, short(head),
@@ -300,6 +303,10 @@ func (e *execution) restoreSave(ctx context.Context, environ []string, save *fou
 	}
 	if len(save.subsNotBack) > 0 {
 		line += "; not the work of the submodules " + strings.Join(save.subsNotBack, ", ")
+	}
+	if len(save.subsKept) > 0 {
+		line += fmt.Sprintf("; not the work of the submodules %s: it does not merge onto the commit of each one "+
+			"that %s has now, so each one is at that commit", strings.Join(save.subsKept, ", "), save.branch)
 	}
 	e.tell(r, src, e.restored(r, save, src.ref), line)
 	return nil
@@ -334,15 +341,24 @@ func (e *execution) putBack(ctx context.Context, environ []string, dir, head, tr
 // and notBack are the paths in the checkout of the submodules whose save
 // came back, and of those whose restore failed. A submodule with no save
 // of the Run had no changes.
-func (e *execution) restoreSubmodules(ctx context.Context, environ []string, dir, commit string, src saveSource,
-	depth int) (back, notBack []string) {
+//
+// onto is the tree that the save of dir merged onto ("": the save came
+// back at its parent). When its commit of a submodule is not the
+// submodule save's parent, and does not come before it, the branch moved
+// the submodule: the save merges onto that commit with a 3-way merge, as
+// the checkout's save does (mergeOnto). When it does not merge, the
+// submodule stays at that commit, its save goes to the Run's -kept ref in
+// the submodule's own repository, and kept has the path with where the
+// save is.
+func (e *execution) restoreSubmodules(ctx context.Context, environ []string, dir, commit, onto string, src saveSource,
+	depth int) (back, notBack, kept []string) {
 	if depth > submoduleDepth {
-		return nil, nil
+		return nil, nil, nil
 	}
 	entries, _, err := e.git(ctx, environ, dir, "ls-tree", "-r", "-z", commit)
 	if err != nil {
 		fmt.Fprintf(e.log, "wrapper: read the submodules of the save %s: %v\n", commit, err)
-		return nil, nil
+		return nil, nil, nil
 	}
 	for _, entry := range splitNUL(entries) {
 		meta, path, ok := strings.Cut(entry, "\t")
@@ -355,21 +371,86 @@ func (e *execution) restoreSubmodules(ctx context.Context, environ []string, dir
 			continue
 		}
 		save, err := e.findSave(ctx, environ, sub, src)
+		subOnto, where := "", ""
 		if err == nil && save != nil {
-			err = e.putBack(ctx, environ, sub, save.parent, save.commit)
+			head, tree := save.parent, save.commit
+			if link := e.movedSubmodule(ctx, environ, dir, onto, path, save.parent); link != "" {
+				var why string
+				if subOnto, why = e.mergeOnto(ctx, environ, sub, link, save.commit); subOnto == "" {
+					where = e.keepSubmoduleSave(ctx, environ, sub, save.commit, src)
+					fmt.Fprintf(e.log, "wrapper: the save %s of the submodule %s does not merge onto %s (%s): it is "+
+						"in %s\n", save.commit, name, link, why, where)
+				}
+				head, tree = link, subOnto
+			}
+			if where == "" {
+				err = e.putBack(ctx, environ, sub, head, tree)
+			}
 		}
 		switch {
 		case err != nil:
 			fmt.Fprintf(e.log, "wrapper: the restore of the submodule %s: %v\n", name, err)
 			notBack = append(notBack, name)
+		case where != "":
+			kept = append(kept, name+" (in "+where+")")
 		case save != nil:
 			fmt.Fprintf(e.log, "wrapper: restored the save %s of the submodule %s\n", save.commit, name)
 			back = append(back, name)
-			b, n := e.restoreSubmodules(ctx, environ, sub, save.commit, src, depth+1)
-			back, notBack = append(back, b...), append(notBack, n...)
+			b, n, k := e.restoreSubmodules(ctx, environ, sub, save.commit, subOnto, src, depth+1)
+			back, notBack, kept = append(back, b...), append(notBack, n...), append(kept, k...)
 		}
 	}
-	return back, notBack
+	return back, notBack, kept
+}
+
+// movedSubmodule is the commit of the submodule at path in the tree onto
+// of the repository dir, when the branch moved the submodule away from
+// parent, the parent of the submodule's save: the commit is not parent,
+// and parent does not have it. It is "" with no onto, and when the
+// submodule did not move.
+func (e *execution) movedSubmodule(ctx context.Context, environ []string, dir, onto, path, parent string) string {
+	if onto == "" {
+		return ""
+	}
+	out, _, err := e.git(ctx, environ, dir, "ls-tree", "-z", onto, "--", path)
+	fields := strings.Fields(strings.TrimSuffix(out, "\x00"))
+	if err != nil || len(fields) < 3 || fields[0] != "160000" || !objectID(fields[2]) || fields[2] == parent {
+		return ""
+	}
+	sub := filepath.Join(dir, path)
+	if _, _, err := e.git(ctx, environ, sub, "merge-base", "--is-ancestor", fields[2], parent); err == nil {
+		return ""
+	}
+	return fields[2]
+}
+
+// keepSubmoduleSave pushes the save commit of the submodule sub to the
+// Run's -kept ref in the submodule's own repository, and gives where the
+// save is: that ref, else the ref of src when it is another Run's (no
+// save of this Run replaces it), else savedWorkRef in the submodule.
+func (e *execution) keepSubmoduleSave(ctx context.Context, environ []string, sub, commit string, src saveSource) string {
+	own, err := e.wipRef()
+	if err != nil {
+		return savedWorkRef + " of the submodule"
+	}
+	kept := own + keptSuffix
+	gitDir, _ := submoduleGitDir(sub)
+	raw, _, err := e.git(ctx, environ, sub, "config", "--get", "remote.origin.url")
+	var url string
+	if err == nil {
+		url, err = e.submoduleURL(strings.TrimSpace(raw), e.task.CloneURL)
+	}
+	if err == nil {
+		err = e.keepSave(ctx, environ, commit, kept, url, filepath.Join(gitDir, "objects"))
+	}
+	if err == nil {
+		return kept + " of its own repository"
+	}
+	fmt.Fprintf(e.log, "wrapper: keep the save %s of the submodule %s in %s: %v\n", commit, sub, kept, err)
+	if src.run != e.task.RunID {
+		return src.ref + " of its own repository"
+	}
+	return savedWorkRef + " of the submodule"
 }
 
 // tell keeps what the restore did: for a dev environment, the line that
@@ -398,16 +479,18 @@ func (e *execution) wipRefOf(own, runID string) (string, error) {
 	return strings.TrimSuffix(own, e.task.RunID) + runID, nil
 }
 
-// keepSave pushes the fetched save commit to the ref kept, in the same way
-// as the push before the end (as the wrapper's user, with no
-// configuration of the checkout), and a second time after a failure.
-func (e *execution) keepSave(ctx context.Context, environ []string, commit, kept string) error {
-	run, done, err := e.pushRepository(ctx, environ)
+// keepSave pushes the fetched save commit to the ref kept of the
+// repository url, in the same way as the push before the end (as the
+// wrapper's user, with no configuration of the checkout), and a second
+// time after a failure. objects are the object folders that have the
+// commit (none: the checkout's).
+func (e *execution) keepSave(ctx context.Context, environ []string, commit, kept, url string, objects ...string) error {
+	run, done, err := e.pushRepository(ctx, environ, objects...)
 	if err != nil {
 		return err
 	}
 	defer done()
-	push := []string{"push", "--quiet", "--no-verify", "--force", "--", e.task.CloneURL, commit + ":" + kept}
+	push := []string{"push", "--quiet", "--no-verify", "--force", "--", url, commit + ":" + kept}
 	if err = run(push...); err == nil {
 		return nil
 	}

@@ -48,6 +48,76 @@ func setUpWithSubmodules(t *testing.T, first *execution, task dispatcherapi.Task
 	return e
 }
 
+// bumpSubmodule commits files to lib's main, moves the gitlink of
+// vendor/lib on remote's main to that commit, and gives the commit.
+func bumpSubmodule(t *testing.T, remote, lib string, files map[string]string) string {
+	t.Helper()
+	libWork := filepath.Join(t.TempDir(), "lib")
+	gitRun(t, "clone", "-q", lib, libWork)
+	commitFiles(t, libWork, files, "A new lib commit")
+	gitRun(t, "-C", libWork, "push", "-q", "origin", "main")
+	commit := gitRun(t, "-C", libWork, "rev-parse", "HEAD")
+	other := filepath.Join(t.TempDir(), "other")
+	gitRun(t, "clone", "-q", remote, other)
+	gitRun(t, "-C", other, "update-index", "--cacheinfo", "160000,"+commit+",vendor/lib")
+	gitRun(t, "-C", other, "-c", "user.name=T", "-c", "user.email=t@example.invalid", "commit", "-q", "-m",
+		"Bump the lib")
+	gitRun(t, "-C", other, "push", "-q", "origin", "main")
+	return commit
+}
+
+// The base branch moves its submodule to a new commit after the save of
+// a dev environment that changed the submodule. The next dev environment
+// merges the submodule's save onto that new commit, as the checkout's
+// save: the bump stays, and the saved change is in the submodule's working
+// tree. When the submodule's save conflicts with the new commit, the
+// submodule stays at the new commit, and the shell says where its save is.
+func TestASubmoduleSaveMergesOntoTheCommitThatTheMovedBranchHas(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		bump     map[string]string
+		conflict bool
+	}{
+		{"no conflict", map[string]string{"new.txt": "new\n"}, false},
+		{"a conflict", map[string]string{"lib.txt": "three\n"}, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			first, remote, lib := submoduleExecution(t)
+			first.task.Kind = dispatcherapi.RunEnvironment
+			writeFiles(t, filepath.Join(first.checkout, "vendor", "lib"), map[string]string{"lib.txt": "two\n"})
+			if _, pushed, err := first.saver.takeOverEnded(context.Background()); err != nil || !pushed {
+				t.Fatalf("the end save: pushed %v, %v", pushed, err)
+			}
+			bumped := bumpSubmodule(t, remote, lib, c.bump)
+
+			e := setUpWithSubmodules(t, first, nextEnvironment(first, environmentOfEx1()))
+			sub := filepath.Join(e.checkout, "vendor", "lib")
+			if got := gitRun(t, "-C", sub, "rev-parse", "HEAD"); got != bumped {
+				t.Errorf("the submodule is at %s, want the branch's new commit of it %s", short(got), short(bumped))
+			}
+			// The short status says m for changed content, and M for new commits.
+			status := gitRun(t, "-C", e.checkout, "status", "--short")
+			if !c.conflict {
+				fileIs(t, filepath.Join(sub, "lib.txt"), "two\n")
+				fileIs(t, filepath.Join(sub, "new.txt"), "new\n")
+				if status != "m vendor/lib" {
+					t.Errorf("the checkout's status is %q, want only changed content in vendor/lib", status)
+				}
+				return
+			}
+			fileIs(t, filepath.Join(sub, "lib.txt"), "three\n")
+			if status != "" {
+				t.Errorf("the checkout's status is %q, want none", status)
+			}
+			want := "; not the work of the submodules vendor/lib (in refs/agent-wip/" + saveRunID +
+				" of its own repository): it does not merge onto the commit of each one that main has now"
+			if !strings.Contains(e.shellNote, want) {
+				t.Errorf("the shell's line is %q, want %q", e.shellNote, want)
+			}
+		})
+	}
+}
+
 // lostMachineOfEx1 is the Restore after the machine of ex1 went.
 func lostMachineOfEx1() *dispatcherapi.Restore {
 	return &dispatcherapi.Restore{Reason: dispatcherapi.EndPreempted, LostAt: time.Now(), Executions: []string{"ex1"}}
