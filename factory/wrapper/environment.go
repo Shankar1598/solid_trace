@@ -2,7 +2,6 @@ package wrapper
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -104,11 +103,12 @@ func (e *execution) markCheckout(ctx context.Context, environ []string) error {
 
 // keepCheckout keeps the complete checkout of the Run (markCheckout) and
 // the run user's home that an earlier Execution of the same dev
-// environment left on this VM's disk. Root writes the new secret files
-// and the git configuration first, before the run user's first process,
-// as setupTakeOver does. The first shell says that the VM came back. It
-// is false when the disk has no complete checkout of the Run: then
-// checkoutRun deletes what is there, clones, and restores the save.
+// environment left on this VM's disk. It is false when the disk has no
+// complete checkout of the Run (hasCompleteCheckout): then checkoutRun
+// deletes what is there, clones, and restores the save. Else root writes
+// the new secret files and the git configuration (renewSecrets) before
+// the run user's next process, as setupTakeOver does, and the first shell
+// says that the VM came back.
 //
 // The checkout can have commits after the last save, so no commit counts
 // as the start of the branch (startTip): the save at the end is never
@@ -123,38 +123,14 @@ func (e *execution) keepCheckout(ctx context.Context, environ []string) (bool, e
 		return false, err
 	}
 	checkout := e.cfg.checkout(repository)
-	if info, err := os.Lstat(filepath.Join(checkout, ".git")); err != nil || !info.IsDir() {
+	if !e.hasCompleteCheckout(ctx, environ, checkout) {
 		return false, nil
 	}
 	// A save before the shell must not replace the save that the WIP ref
 	// has: the person's work is on the disk.
 	e.restoring.Store(true)
-	secrets := e.cfg.secrets()
-	if strings.ContainsAny(secrets, "'\n") {
-		return false, fmt.Errorf("the secrets directory %q has a quote or a new line", secrets)
-	}
-	if err := removeAll(secrets); err != nil {
-		return false, fmt.Errorf("delete the secrets of the Execution before: %w", err)
-	}
-	if err := os.Mkdir(secrets, 0o700); err != nil {
+	if err := e.renewSecrets(); err != nil {
 		return false, err
-	}
-	if err := e.runUser.share(secrets, 0o750); err != nil {
-		return false, err
-	}
-	// The person's own .gitconfig, or a link in its place, goes: the
-	// wrapper writes a new one, with this Execution's token.
-	if err := os.Remove(e.cfg.gitConfig()); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return false, fmt.Errorf("replace the git configuration: %w", err)
-	}
-	if err := e.writeGitConfig(secrets); err != nil {
-		return false, err
-	}
-	run, _, err := e.git(ctx, environ, checkout, "config", "--local", "--get", checkoutRunKey)
-	if err != nil || strings.TrimSpace(run) != e.task.RunID {
-		fmt.Fprintf(e.log, "wrapper: the disk has no complete checkout of the Run %s: the setup clones again\n",
-			e.task.RunID)
-		return false, nil
 	}
 	if err := e.uploads.prepare(e.runUser); err != nil {
 		return false, fmt.Errorf("make the project directory: %w", err)
@@ -176,6 +152,23 @@ func (e *execution) keepCheckout(ctx context.Context, environ []string) (bool, e
 	fmt.Fprintf(e.log, "wrapper: the VM came back: the wrapper keeps the checkout %s and the home of the Run %s\n",
 		checkout, e.task.RunID)
 	return true, nil
+}
+
+// hasCompleteCheckout tells if checkout is a complete checkout of the Run
+// (markCheckout) that an earlier Execution left on this VM's disk. Its git
+// runs as the run user, reads only the checkout's configuration, and
+// exits before keepCheckout writes the secrets.
+func (e *execution) hasCompleteCheckout(ctx context.Context, environ []string, checkout string) bool {
+	if info, err := os.Lstat(filepath.Join(checkout, ".git")); err != nil || !info.IsDir() {
+		return false
+	}
+	run, _, err := e.git(ctx, environ, checkout, "config", "--local", "--get", checkoutRunKey)
+	if err != nil || strings.TrimSpace(run) != e.task.RunID {
+		fmt.Fprintf(e.log, "wrapper: the disk has no complete checkout of the Run %s: the setup clones again\n",
+			e.task.RunID)
+		return false
+	}
+	return true
 }
 
 // cameBackNote is the line of the first shell on a VM that came back. r

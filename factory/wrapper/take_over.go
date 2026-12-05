@@ -74,22 +74,7 @@ func (e *execution) setupTakeOver(ctx context.Context, environ []string) error {
 		}
 		return e.setup(ctx, environ)
 	}
-	secrets := e.cfg.secrets()
-	if err := removeAll(secrets); err != nil {
-		return fmt.Errorf("delete the secrets of the Execution before: %w", err)
-	}
-	if err := os.Mkdir(secrets, 0o700); err != nil {
-		return err
-	}
-	if err := e.runUser.share(secrets, 0o750); err != nil {
-		return err
-	}
-	// The agent's own .gitconfig, or a link in its place, goes: the
-	// wrapper writes a new one.
-	if err := os.Remove(e.cfg.gitConfig()); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("replace the git configuration: %w", err)
-	}
-	if err := e.writeGitConfig(secrets); err != nil {
+	if err := e.renewSecrets(); err != nil {
 		return err
 	}
 	// The take-over Execution's own MCP token (an Issue or a Monitor Run).
@@ -116,6 +101,33 @@ func (e *execution) setupTakeOver(ctx context.Context, environ []string) error {
 		return fmt.Errorf("the checkout has no folder %s, the Project's folder", folder)
 	}
 	return nil
+}
+
+// renewSecrets makes the secrets directory and the git configuration
+// again for this Execution, on a machine where an Execution before it
+// left the checkout and the run user's home. Root deletes the secrets of
+// that Execution, makes the directory that only root writes, and writes
+// the git configuration with this Execution's token in place of the run
+// user's own .gitconfig, or a link in its place. It follows no link that
+// the run user left. Call it when no process of the run user runs.
+func (e *execution) renewSecrets() error {
+	secrets := e.cfg.secrets()
+	if strings.ContainsAny(secrets, "'\n") {
+		return fmt.Errorf("the secrets directory %q has a quote or a new line", secrets)
+	}
+	if err := removeAll(secrets); err != nil {
+		return fmt.Errorf("delete the secrets of the Execution before: %w", err)
+	}
+	if err := os.Mkdir(secrets, 0o700); err != nil {
+		return err
+	}
+	if err := e.runUser.share(secrets, 0o750); err != nil {
+		return err
+	}
+	if err := os.Remove(e.cfg.gitConfig()); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("replace the git configuration: %w", err)
+	}
+	return e.writeGitConfig(secrets)
 }
 
 // interactiveArgs is the command line of the interactive form: the same
