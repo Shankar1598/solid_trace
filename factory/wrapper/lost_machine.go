@@ -226,11 +226,12 @@ func (e *execution) branchLetsBack(ctx context.Context, environ []string, pushed
 	}
 	why := "has commits that came after the save"
 	if e.environment() {
-		if save.onto, err = e.mergeOnto(ctx, environ, save); err != nil || save.onto != "" {
+		var conflict string
+		if save.onto, conflict = e.mergeOnto(ctx, environ, e.checkout, e.startTip, save.commit); save.onto != "" {
 			save.branch = branch
-			return save.onto != "", err
+			return true, nil
 		}
-		why = "has commits that came after the save, and they conflict with it"
+		why = "has commits that came after the save, and " + conflict
 	}
 	fmt.Fprintf(e.log, "wrapper: %s %s %s: no restore\n", branch, why, save.commit)
 	// where is the ref on the remote that keeps the save.
@@ -249,25 +250,28 @@ func (e *execution) branchLetsBack(ctx context.Context, environ []string, pushed
 	return false, nil
 }
 
-// mergeOnto merges the save onto the clone's HEAD (e.startTip) with a
-// 3-way merge, whose base is the commit that the two have in common. It
-// gives the merged tree, or "" when the merge has a conflict. It changes
-// no file of the checkout.
-func (e *execution) mergeOnto(ctx context.Context, environ []string, save *foundSave) (string, error) {
-	out, code, err := e.git(ctx, environ, e.checkout, "merge-tree", "--write-tree", "--no-messages", e.startTip,
-		save.commit)
+// mergeOnto merges the save commit onto the commit head of the
+// repository dir with a 3-way merge, whose base is the commit that the
+// two have in common. It gives the merged tree, or "" and why the merge
+// cannot be done: a conflict, or a merge that git refuses, such as of
+// two histories with no commit in common (a rewritten branch). A merge
+// that cannot be done is the same as a conflict: the save is kept. It
+// changes no file of the repository.
+func (e *execution) mergeOnto(ctx context.Context, environ []string, dir, head, commit string) (tree, why string) {
+	out, code, err := e.git(ctx, environ, dir, "merge-tree", "--write-tree", "--no-messages", head, commit)
 	if code == 1 {
-		return "", nil
+		return "", "they conflict with it"
 	}
-	if err != nil {
-		return "", fmt.Errorf("merge the save %s onto %s: %w", save.commit, e.startTip, err)
-	}
-	for _, line := range strings.Split(out, "\n") {
-		if tree := strings.TrimSpace(line); objectID(tree) {
-			return tree, nil
+	if err == nil {
+		for _, line := range strings.Split(out, "\n") {
+			if tree := strings.TrimSpace(line); objectID(tree) {
+				return tree, ""
+			}
 		}
+		err = fmt.Errorf("git merge-tree gave no tree: %q", out)
 	}
-	return "", fmt.Errorf("merge the save %s onto %s: git merge-tree gave no tree: %q", save.commit, e.startTip, out)
+	fmt.Fprintf(e.log, "wrapper: merge the save %s onto %s in %s: %v\n", commit, head, dir, err)
+	return "", "the save cannot be merged onto them (" + lastLines(err.Error(), 1) + ")"
 }
 
 // restoreSave puts the save back into the checkout, then the saves of the

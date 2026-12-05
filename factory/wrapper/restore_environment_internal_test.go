@@ -157,6 +157,46 @@ func TestADevEnvironmentStartsWhenTheSaveOfAnotherRunCannotBeKept(t *testing.T) 
 	}
 }
 
+// The base branch is rewritten (a new history, as after git filter-repo)
+// after the save. A save that cannot be merged onto it is as a conflict:
+// the dev environment starts with a clean checkout of the branch, the save
+// is in its -kept ref, and the shell says so. The same for the save of
+// another Run and for the Run's own save.
+func TestADevEnvironmentStartsWhenItsSaveCannotBeMergedOntoARewrittenBranch(t *testing.T) {
+	for _, own := range []bool{false, true} {
+		first, remote := savingExecution(t, map[string]string{"app.txt": "one\n"}, asEnvironment)
+		writeFiles(t, first.checkout, map[string]string{"app.txt": "two\n"})
+		if _, pushed, err := first.saver.takeOverEnded(context.Background()); err != nil || !pushed {
+			t.Fatalf("the end save: pushed %v, %v", pushed, err)
+		}
+		other := filepath.Join(t.TempDir(), "other")
+		gitRun(t, "init", "-q", "-b", "main", other)
+		commitFiles(t, other, map[string]string{"app.txt": "one\n"}, "The rewritten start")
+		gitRun(t, "-C", other, "push", "-q", "--force", remote, "main")
+
+		task := first.task
+		task.ExecutionID, task.Restore = "ex2", environmentOfEx1()
+		if !own {
+			task.RunID, task.Branch = "run2", dispatcherapi.RunBranch("run2")
+			task.Restore.Run = saveRunID
+		}
+		var log bytes.Buffer
+		e := setupExecution(t, testConfig(t.TempDir()), &log, task)
+		e.clock, e.environ = realClock{}, os.Environ()
+		if err := e.setup(context.Background(), e.environ); err != nil {
+			t.Fatalf("own %v: the dev environment did not start: %v", own, err)
+		}
+		expectCleanCheckout(t, e)
+		if !strings.Contains(e.shellNote, "the save cannot be merged onto them") {
+			t.Errorf("own %v: the shell's line is %q", own, e.shellNote)
+		}
+		kept := "refs/agent-wip/" + task.RunID + keptSuffix
+		if body := gitRun(t, "--git-dir", remote, "show", kept+":app.txt"); body != "two" {
+			t.Errorf("own %v: %s has app.txt %q, want the saved work", own, kept, body)
+		}
+	}
+}
+
 // The Restore names a dev environment (run2) that made no save, as when
 // its VM went with no end call before its first checkpoint, and then the
 // save of run1, which run2 had restored. The next dev environment
