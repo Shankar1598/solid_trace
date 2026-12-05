@@ -84,6 +84,10 @@ type foundSave struct {
 	// otherTip is the tip of the remote branch that the restored branch
 	// does not have ("": it has it).
 	otherTip string
+	// onto is the merged tree when a dev environment's save comes back on
+	// top of the commits of branch that came after it (mergeOnto). "": the
+	// save comes back at its parent.
+	onto, branch string
 }
 
 // saveSource is where a restore finds the save: the work-in-progress ref
@@ -154,8 +158,10 @@ func (e *execution) tellNoSave(r *dispatcherapi.Restore, src saveSource) {
 
 // branchLetsBack compares the branch of the clone with the save, and is
 // true when the save can come back. When the branch has commits after the
-// save, they win: the save goes to the ref kept of the Run, which no save
-// replaces, and the restore tells where it is.
+// save, a task Run's branch wins: the save goes to the ref kept of the
+// Run, which no save replaces, and the restore tells where it is. A dev
+// environment merges the save onto those commits (mergeOnto, save.onto):
+// only a conflict keeps the save in the ref kept.
 func (e *execution) branchLetsBack(ctx context.Context, environ []string, pushed bool, save *foundSave,
 	src saveSource, kept string) (bool, error) {
 	r := e.task.Restore
@@ -173,27 +179,69 @@ func (e *execution) branchLetsBack(ctx context.Context, environ []string, pushed
 	if !pushed {
 		branch = cmp.Or(e.task.BaseBranch, "the default branch")
 	}
-	fmt.Fprintf(e.log, "wrapper: %s has commits after the save %s: no restore\n", branch, save.commit)
+	why := "has commits that came after the save"
+	if e.environment() {
+		if save.onto, err = e.mergeOnto(ctx, environ, save); err != nil || save.onto != "" {
+			save.branch = branch
+			return save.onto != "", err
+		}
+		why = "has commits that came after the save, and they conflict with it"
+	}
+	fmt.Fprintf(e.log, "wrapper: %s %s %s: no restore\n", branch, why, save.commit)
 	if err := e.keepSave(ctx, environ, save.commit, kept); err != nil {
 		return false, fmt.Errorf("keep the save %s in %s: %w", save.commit, kept, err)
 	}
 	e.tell(r, e.personPushed(save, kept), fmt.Sprintf("did not restore the work that was not committed "+
-		"from %s (%s): %s has commits that came after the save. The work is in %s here and in %s on the "+
-		"remote: git diff HEAD %s", src.run, save.at, branch, savedWorkRef, kept, savedWorkRef))
+		"from %s (%s): %s %s. The work is in %s here and in %s on the remote: git diff HEAD %s", src.run, save.at,
+		branch, why, savedWorkRef, kept, savedWorkRef))
 	return false, nil
 }
 
+// mergeOnto merges the save onto the clone's HEAD (e.startTip) with a
+// 3-way merge, whose base is the commit that the two have in common. It
+// gives the merged tree, or "" when the merge has a conflict. It changes
+// no file of the checkout.
+func (e *execution) mergeOnto(ctx context.Context, environ []string, save *foundSave) (string, error) {
+	out, code, err := e.git(ctx, environ, e.checkout, "merge-tree", "--write-tree", "--no-messages", e.startTip,
+		save.commit)
+	if code == 1 {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("merge the save %s onto %s: %w", save.commit, e.startTip, err)
+	}
+	for _, line := range strings.Split(out, "\n") {
+		if tree := strings.TrimSpace(line); objectID(tree) {
+			return tree, nil
+		}
+	}
+	return "", fmt.Errorf("merge the save %s onto %s: git merge-tree gave no tree: %q", save.commit, e.startTip, out)
+}
+
 // restoreSave puts the save back into the checkout, then the saves of the
-// submodules, and tells what came back.
+// submodules, and tells what came back. After mergeOnto, the branch
+// stays at the clone's HEAD, and the merged tree is the working tree.
 func (e *execution) restoreSave(ctx context.Context, environ []string, save *foundSave, src saveSource) error {
 	r := e.task.Restore
-	if err := e.putBack(ctx, environ, e.checkout, save); err != nil {
-		return err
+	head, tree := save.parent, save.commit
+	if save.onto != "" {
+		head, tree = e.startTip, save.onto
 	}
-	fmt.Fprintf(e.log, "wrapper: restored the save %s: the Run's branch is at %s\n", save.commit, save.parent)
+	if err := e.putBack(ctx, environ, e.checkout, head, tree); err != nil {
+		return fmt.Errorf("restore the save %s: %w", save.commit, err)
+	}
+	fmt.Fprintf(e.log, "wrapper: restored the save %s: the Run's branch is at %s\n", save.commit, head)
 	src.subject = save.subject
 	save.subsBack, save.subsNotBack = e.restoreSubmodules(ctx, environ, e.checkout, save.commit, src, 1)
 	line := fmt.Sprintf("restored the work that was not committed from %s (%s)", src.run, save.at)
+	if save.onto != "" {
+		line += fmt.Sprintf(", on top of %s at %s: %s has commits that came after the save", save.branch, short(head),
+			save.branch)
+		if _, _, err := e.git(ctx, environ, e.checkout, "merge-base", "--is-ancestor", save.parent, head); err != nil {
+			line += fmt.Sprintf(". The commits of the save that %s does not have are changes that are not committed "+
+				"now", save.branch)
+		}
+	}
 	if len(save.subsNotBack) > 0 {
 		line += "; not the work of the submodules " + strings.Join(save.subsNotBack, ", ")
 	}
@@ -201,21 +249,23 @@ func (e *execution) restoreSave(ctx context.Context, environ []string, save *fou
 	return nil
 }
 
-// putBack puts the save into the repository dir: the checkout or a
-// submodule.
-func (e *execution) putBack(ctx context.Context, environ []string, dir string, save *foundSave) error {
+// putBack puts a save into the repository dir, the checkout or a
+// submodule: the branch at head, the working tree equal to tree, and the
+// changes after head not staged.
+func (e *execution) putBack(ctx context.Context, environ []string, dir, head, tree string) error {
 	for _, args := range [][]string{
-		// The branch at P, with the index and the working tree as they are.
-		{"reset", "--quiet", "--soft", save.parent},
-		// The index and the working tree equal to W: each file of the
-		// clone that W does not have goes.
-		{"read-tree", "-u", "--reset", save.commit},
-		// The index at P again: the changes after P are not staged.
-		{"reset", "--quiet", save.parent},
+		// The branch at head, with the index and the working tree as they
+		// are.
+		{"reset", "--quiet", "--soft", head},
+		// The index and the working tree equal to tree: each file of the
+		// clone that tree does not have goes.
+		{"read-tree", "-u", "--reset", tree},
+		// The index at head again: the changes after head are not staged.
+		{"reset", "--quiet", head},
 		{"update-ref", "-d", savedWorkRef},
 	} {
 		if _, _, err := e.git(ctx, environ, dir, args...); err != nil {
-			return fmt.Errorf("restore the save %s: %w", save.commit, err)
+			return err
 		}
 	}
 	return nil
@@ -250,7 +300,7 @@ func (e *execution) restoreSubmodules(ctx context.Context, environ []string, dir
 		}
 		save, err := e.findSave(ctx, environ, sub, src)
 		if err == nil && save != nil {
-			err = e.putBack(ctx, environ, sub, save)
+			err = e.putBack(ctx, environ, sub, save.parent, save.commit)
 		}
 		switch {
 		case err != nil:

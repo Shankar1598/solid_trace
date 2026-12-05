@@ -541,8 +541,9 @@ func workAndStop(t *testing.T) (*factorytest.Env, *factorytest.Person, string) {
 
 // The next dev environment of the same branch restores the work that the
 // last one did not commit, in the checkout and in the submodule, and its
-// shell says so. A dev environment started with --fresh has a clean
-// checkout, and its shell is the login shell alone.
+// first shell says so: a new shell after the person leaves it does not.
+// A dev environment started with --fresh has a clean checkout, and its
+// shell is the login shell alone.
 func TestTheNextDevEnvironmentOfTheBranchRestoresTheLastSave(t *testing.T) {
 	env, ana, first := workAndStop(t)
 
@@ -559,15 +560,16 @@ func TestTheNextDevEnvironmentOfTheBranchRestoresTheLastSave(t *testing.T) {
 	if screen := env.Runner.TakeOver.Screen(terminal); !strings.Contains(screen, " M vendor/lib\n?? app.txt\n") {
 		t.Errorf("git status after the restore:\n%s", screen)
 	}
+	typeLine(t, env, terminal, "exit 3", "")
+	next, err := env.Runner.TakeOver.WaitForTerminal(3, 30*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expectLoginShellAlone(t, env, next)
 	stopEnvironment(t, env, ana, second)
 
-	_, terminal = startNthEnvironment(t, env, ana, 3, "--fresh")
-	var argv []string
-	b, _ := os.ReadFile(filepath.Join(env.Runner.TakeOver.Dir(), terminal, "argv"))
-	if shell := userShell(t, env.Runner.RunUser().Username); json.Unmarshal(b, &argv) != nil ||
-		!slices.Equal(argv, []string{shell, "-l"}) {
-		t.Errorf("the fresh terminal runs %q, want the login shell %s alone", argv, shell)
-	}
+	_, terminal = startNthEnvironment(t, env, ana, 4, "--fresh")
+	expectLoginShellAlone(t, env, terminal)
 	typeLine(t, env, terminal, "test -e app.txt || cat vendor/lib/lib.rb && echo fresh-$((1+4))", "fresh-5")
 	if screen := env.Runner.TakeOver.Screen(terminal); !strings.Contains(screen, "lib\nfresh-5") ||
 		strings.Contains(screen, "restored") {
@@ -575,19 +577,76 @@ func TestTheNextDevEnvironmentOfTheBranchRestoresTheLastSave(t *testing.T) {
 	}
 }
 
-// When the base branch has a commit that came after the save, that
-// commit wins: the next dev environment does not restore the save, keeps
-// it in its own ref, and its shell says where it is.
-func TestTheNextDevEnvironmentDoesNotRestoreASaveThatTheBranchMovedPast(t *testing.T) {
+// expectLoginShellAlone checks that the terminal runs the run user's
+// login shell, with no line about a restore before it.
+func expectLoginShellAlone(t *testing.T, env *factorytest.Env, terminal string) {
+	t.Helper()
+	var argv []string
+	b, _ := os.ReadFile(filepath.Join(env.Runner.TakeOver.Dir(), terminal, "argv"))
+	if shell := userShell(t, env.Runner.RunUser().Username); json.Unmarshal(b, &argv) != nil ||
+		!slices.Equal(argv, []string{shell, "-l"}) {
+		t.Errorf("the terminal %s runs %q, want the login shell %s alone", terminal, argv, shell)
+	}
+}
+
+// shellLine is the line that the terminal shows before the login shell
+// ("": none).
+func shellLine(t *testing.T, env *factorytest.Env, terminal string) string {
+	t.Helper()
+	var argv []string
+	b, _ := os.ReadFile(filepath.Join(env.Runner.TakeOver.Dir(), terminal, "argv"))
+	if json.Unmarshal(b, &argv) != nil || len(argv) < 5 || argv[0] != "/bin/sh" {
+		return ""
+	}
+	return argv[4]
+}
+
+// When the base branch has a commit that came after the save, the next
+// dev environment merges the save onto it (a 3-way merge): the work and
+// the new commit are both there, the branch is at the new commit, and the
+// shell says so.
+func TestTheNextDevEnvironmentRestoresASaveOnTopOfTheNewCommitsOfTheBranch(t *testing.T) {
 	env, ana, first := workAndStop(t)
 	env.Forge.Push("example/shop", "main", map[string]string{"other.txt": "other\n"}, "A commit after the save")
+	tip, _ := env.Forge.Ref("example/shop", "refs/heads/main")
+
+	_, terminal := startNthEnvironment(t, env, ana, 2)
+	if _, err := env.Runner.TakeOver.WaitForScreen(terminal, "SolidTrace: restored the work that was not committed "+
+		"from "+first+" (", 30*time.Second); err != nil {
+		t.Errorf("the shell does not show the restore: %v", err)
+	}
+	branch := "the default branch"
+	if line := shellLine(t, env, terminal); !strings.HasSuffix(line, ", on top of "+branch+" at "+tip[:12]+": "+branch+
+		" has commits that came after the save") {
+		t.Errorf("the shell's line %q does not say that the work is on top of the new commit", line)
+	}
+	typeLine(t, env, terminal, "cat app.txt other.txt vendor/lib/lib.rb && git rev-parse HEAD && echo read-$((1+5))",
+		"read-6")
+	if screen := env.Runner.TakeOver.Screen(terminal); !strings.Contains(screen, "top\nother\nchanged\n"+tip+
+		"\nread-6") {
+		t.Errorf("the work, the new commit or the branch is not as it must be:\n%s", screen)
+	}
+}
+
+// When the save conflicts with a commit of the base branch that came
+// after it, the commit wins: the next dev environment does not restore
+// the save, keeps it in its own ref, and its shell says where it is.
+func TestTheNextDevEnvironmentDoesNotRestoreASaveThatConflictsWithTheBranch(t *testing.T) {
+	env, ana, first := workAndStop(t)
+	env.Forge.Push("example/shop", "main", map[string]string{"app.txt": "other\n"}, "A commit after the save")
 
 	second, terminal := startNthEnvironment(t, env, ana, 2)
 	if _, err := env.Runner.TakeOver.WaitForScreen(terminal, "SolidTrace: did not restore the work that was not "+
 		"committed from "+first, 30*time.Second); err != nil {
 		t.Errorf("the shell does not say that the save is not back: %v", err)
 	}
-	typeLine(t, env, terminal, "test -e app.txt || cat other.txt && echo moved-$((1+5))", "moved-6")
+	branch := "the default branch"
+	if line := shellLine(t, env, terminal); !strings.Contains(line, ": "+branch+" has commits that came after the save, "+
+		"and they conflict with it. The work is in refs/factory/saved-work here and in refs/agent-wip/"+second+
+		"-kept on the remote") {
+		t.Errorf("the shell's line %q does not say why and where the save is", line)
+	}
+	typeLine(t, env, terminal, "cat app.txt && git status --porcelain && echo moved-$((1+5))", "moved-6")
 	if screen := env.Runner.TakeOver.Screen(terminal); !strings.Contains(screen, "other\nmoved-6") {
 		t.Errorf("the checkout is not the base branch as it is now:\n%s", screen)
 	}

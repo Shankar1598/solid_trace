@@ -16,11 +16,12 @@ module McpTools
       form (interactive) and attach, the command that attaches to the terminal. A dev environment is always so: get_run
       gives its attach command first, and ready true when its shell is ready, after a new VM, the clone and the
       setup command. stop_run ends it: the work that is not committed is saved, and the database state is lost. The
-      next dev environment of the same owner, Project and branch restores that work, unless the branch has commits
-      that came after the save, or fresh is true. The
-      tool refuses a Project that has no Factory settings, a task with no prompt or with machine_kind or fresh, a dev
-      environment with a prompt, a machine_kind that is not an environment machine kind, a full machine kind, a
-      prompt over 64 KiB, and a branch that is not a branch name.
+      next dev environment of the same owner, Project and branch restores that work, unless fresh is true. When the
+      branch has commits that came after the save, the work comes back on top of them with a 3-way merge, and a
+      conflict keeps it in the new Run's WIP ref with -kept at its end. The tool refuses a Project that has no
+      Factory settings, a task with no prompt or with machine_kind or fresh, a dev environment with a prompt, a
+      machine_kind that is not an environment machine kind, a full machine kind, a prompt over 64 KiB, and a branch
+      that is not a branch name.
     TEXT
     writes!(open_world: true)
     needs_factory!

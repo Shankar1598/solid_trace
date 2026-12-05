@@ -145,8 +145,10 @@ solidtrace capture status [--all]
     At the end, the work that you did not commit is saved to the Run's
     WIP ref, and the database state is lost. The next dev environment
     of the same Project and BRANCH restores that work, and its shell
-    says so, unless BRANCH has commits that came after the save. With
-    --fresh, it restores nothing: a clean checkout.
+    says so. When BRANCH has commits that came after the save, the work
+    comes back on top of them with a 3-way merge; a conflict keeps it
+    in the Run's WIP ref with -kept at its end. With --fresh, it
+    restores nothing: a clean checkout.
 solidtrace env list [--dispatcher URL]
     List your dev environments that are not ended, newest first, with
     the machine kind, the branch that each started from, the Run's
