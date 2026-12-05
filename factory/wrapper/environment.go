@@ -2,8 +2,10 @@ package wrapper
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -24,6 +26,13 @@ import (
 // says why. When the person leaves the shell, a new shell starts: only a
 // stop or a limit ends a dev environment, because its stack and its
 // database do not come back.
+//
+// A dev VM is a Spot VM with a stateful boot disk: after Google takes it
+// back, it comes back with the same name and the same disk, and the
+// Dispatcher gives the dev environment's next Execution to it. Then the
+// wrapper keeps the checkout, the run user's home and the Docker volumes
+// (keepCheckout): no clone and no restore. The setup command runs again,
+// and starts the stack on the old data.
 
 // environment tells if the Execution is a dev environment's.
 func (e *execution) environment() bool { return e.task.Kind == dispatcherapi.RunEnvironment }
@@ -54,7 +63,13 @@ func (e *execution) workEnvironment(ctx context.Context, environ []string) dispa
 		}
 		return dispatcherapi.ExecutionEnd{Reason: dispatcherapi.EndSetupFailed, Error: err.Error()}
 	}
-	if err := e.checkoutRun(ctx, environ); err != nil {
+	kept, err := e.keepCheckout(ctx, environ)
+	if err == nil && !kept {
+		if err = e.checkoutRun(ctx, environ); err == nil {
+			err = e.markCheckout(ctx, environ)
+		}
+	}
+	if err != nil {
 		return setupFailed(err)
 	}
 	e.reportStep(dispatcherapi.StepCloned)
@@ -71,6 +86,107 @@ func (e *execution) workEnvironment(ctx context.Context, environ []string) dispa
 	defer stopCheckpoints()
 	go e.checkpoints(checkpointing, e.cfg.clock())
 	return e.runShell(environ)
+}
+
+// checkoutRunKey is the key in the checkout's git configuration that
+// names the dev environment's Run. The wrapper sets it when the checkout
+// is complete: after the clone and the restore.
+const checkoutRunKey = "factory.run"
+
+// markCheckout marks the checkout of a dev environment complete
+// (checkoutRunKey).
+func (e *execution) markCheckout(ctx context.Context, environ []string) error {
+	if _, _, err := e.git(ctx, environ, e.checkout, "config", "--local", checkoutRunKey, e.task.RunID); err != nil {
+		return fmt.Errorf("mark the checkout of the Run: %w", err)
+	}
+	return nil
+}
+
+// keepCheckout keeps the complete checkout of the Run (markCheckout) and
+// the run user's home that an earlier Execution of the same dev
+// environment left on this VM's disk. Root writes the new secret files
+// and the git configuration first, before the run user's first process,
+// as setupTakeOver does. The first shell says that the VM came back. It
+// is false when the disk has no complete checkout of the Run: then
+// checkoutRun deletes what is there, clones, and restores the save.
+//
+// The checkout can have commits after the last save, so no commit counts
+// as the start of the branch (startTip): the save at the end is never
+// skipped as untouched.
+func (e *execution) keepCheckout(ctx context.Context, environ []string) (bool, error) {
+	repository, err := checkRepository(e.task.Repository)
+	if err != nil {
+		return false, err
+	}
+	folder, err := checkFolder(e.task.Folder)
+	if err != nil {
+		return false, err
+	}
+	checkout := e.cfg.checkout(repository)
+	if info, err := os.Lstat(filepath.Join(checkout, ".git")); err != nil || !info.IsDir() {
+		return false, nil
+	}
+	// A save before the shell must not replace the save that the WIP ref
+	// has: the person's work is on the disk.
+	e.restoring.Store(true)
+	secrets := e.cfg.secrets()
+	if strings.ContainsAny(secrets, "'\n") {
+		return false, fmt.Errorf("the secrets directory %q has a quote or a new line", secrets)
+	}
+	if err := removeAll(secrets); err != nil {
+		return false, fmt.Errorf("delete the secrets of the Execution before: %w", err)
+	}
+	if err := os.Mkdir(secrets, 0o700); err != nil {
+		return false, err
+	}
+	if err := e.runUser.share(secrets, 0o750); err != nil {
+		return false, err
+	}
+	// The person's own .gitconfig, or a link in its place, goes: the
+	// wrapper writes a new one, with this Execution's token.
+	if err := os.Remove(e.cfg.gitConfig()); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return false, fmt.Errorf("replace the git configuration: %w", err)
+	}
+	if err := e.writeGitConfig(secrets); err != nil {
+		return false, err
+	}
+	run, _, err := e.git(ctx, environ, checkout, "config", "--local", "--get", checkoutRunKey)
+	if err != nil || strings.TrimSpace(run) != e.task.RunID {
+		fmt.Fprintf(e.log, "wrapper: the disk has no complete checkout of the Run %s: the setup clones again\n",
+			e.task.RunID)
+		return false, nil
+	}
+	if err := e.uploads.prepare(e.runUser); err != nil {
+		return false, fmt.Errorf("make the project directory: %w", err)
+	}
+	if err := e.memory.restore(ctx); err != nil {
+		return false, err
+	}
+	tip, _, err := e.git(ctx, environ, checkout, "rev-parse", "HEAD")
+	if err != nil {
+		return false, fmt.Errorf("find the HEAD of the checkout: %w", err)
+	}
+	e.checkout = checkout
+	e.remoteTip.Store(strings.TrimSpace(tip))
+	e.workDir = filepath.Join(checkout, folder)
+	if info, err := os.Stat(e.workDir); err != nil || !info.IsDir() {
+		return false, fmt.Errorf("the checkout has no folder %s, the Project's folder", folder)
+	}
+	e.shellNote = "SolidTrace: " + cameBackNote(e.task.Restore)
+	fmt.Fprintf(e.log, "wrapper: the VM came back: the wrapper keeps the checkout %s and the home of the Run %s\n",
+		checkout, e.task.RunID)
+	return true, nil
+}
+
+// cameBackNote is the line of the first shell on a VM that came back. r
+// says when and why the VM went (nil: not known).
+func cameBackNote(r *dispatcherapi.Restore) string {
+	went := "this VM was lost"
+	if r != nil && r.Reason != "" {
+		went = fmt.Sprintf("this VM was lost (%s at %s)", r.Reason, r.LostAt.UTC().Format("15:04 MST"))
+	}
+	return went + " and came back with its disk: your checkout, your home and the Docker volumes are as they were, " +
+		"and the setup command ran again."
 }
 
 // reportStep tells the Dispatcher that the start step name ended now. The

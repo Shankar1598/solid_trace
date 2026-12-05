@@ -186,7 +186,10 @@ type Runner struct {
 	executions []string
 	// kinds are the machine kinds that the Dispatcher asked for, by
 	// Execution.
-	kinds    map[string]string
+	kinds map[string]string
+	// nodes are the nodes that the Dispatcher asked for, by Execution: the
+	// VM of a dev environment.
+	nodes    map[string]string
 	harness  string
 	runUser  *user.User
 	broken   bool
@@ -483,6 +486,10 @@ func (r *Runner) Dispatch(ctx context.Context, x dispatcher.RunnerExecution) (st
 		r.kinds = map[string]string{}
 	}
 	r.kinds[x.Execution] = x.MachineKind
+	if r.nodes == nil {
+		r.nodes = map[string]string{}
+	}
+	r.nodes[x.Execution] = x.Node
 	program := r.harness
 	path := r.bin + string(os.PathListSeparator) + os.Getenv("PATH")
 	if r.pathFirst != "" {
@@ -523,8 +530,10 @@ func (r *Runner) Dispatch(ctx context.Context, x dispatcher.RunnerExecution) (st
 		wrapper.EnvVM + "=" + VM(x.Execution),
 		wrapper.EnvTakeOverAttach + "=" + TakeOverAttach,
 		// Each Execution is on its own machine: its own workspace and run
-		// user's home. The caches are of the Runner, as on a VM that
-		// keeps them across Executions.
+		// user's home. The Executions for one node (the VM of a dev
+		// environment) are on its disk: a VM that came back. The caches
+		// are of the Runner, as on a VM that keeps them across
+		// Executions.
 		wrapper.EnvWorkspace + "=" + r.Workspace(x.Execution),
 		wrapper.EnvHome + "=" + r.Home(x.Execution),
 		wrapper.EnvCache + "=" + r.Cache(),
@@ -736,9 +745,16 @@ func (r *Runner) MachineKind(execution string) string {
 	return r.kinds[execution]
 }
 
+// machine is the name of an Execution's machine: its node, else its own.
+func (r *Runner) machine(execution string) string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return cmp.Or(r.nodes[execution], execution)
+}
+
 // Workspace is the folder of an Execution's checkouts (WRAPPER_WORKSPACE).
 func (r *Runner) Workspace(execution string) string {
-	return filepath.Join(r.dir, "machines", execution, "workspace")
+	return filepath.Join(r.dir, "machines", r.machine(execution), "workspace")
 }
 
 // Home is the run user's home of an Execution (WRAPPER_HOME).
@@ -749,7 +765,7 @@ func (r *Runner) Home(execution string) string {
 	if real {
 		return r.runUser.HomeDir
 	}
-	return filepath.Join(r.dir, "machines", execution, "home")
+	return filepath.Join(r.dir, "machines", r.machine(execution), "home")
 }
 
 // Cache is the caches folder of each Execution (WRAPPER_CACHE).
