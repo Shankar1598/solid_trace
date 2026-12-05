@@ -101,6 +101,9 @@ type Dispatcher struct {
 	// retries are the dev environments whose later dispatch failed
 	// (dispatchFailed).
 	retries dispatchRetries
+	// branchReads limits the reads of the default branch before a create
+	// (prepareCreate).
+	branchReads branchReads
 	// prLocks holds one pr call of a Run at a time.
 	prLocks runLocks
 	wake    chan struct{}

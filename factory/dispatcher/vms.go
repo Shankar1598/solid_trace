@@ -243,10 +243,40 @@ func (d *Dispatcher) runVMCommand(ctx context.Context, c vmCommand) bool {
 // names no base branch is of the repository's default branch, which the
 // Dispatcher keeps at the dispatch, after the create: it keeps it now.
 func (d *Dispatcher) prepareCreate(ctx context.Context, c vmCommand) (previous string, wait bool, err error) {
-	if run, err := d.store.runCheckout(c.run); err == nil && run.baseBranch == "" {
+	if run, err := d.store.runCheckout(c.run); err == nil && run.baseBranch == "" && d.branchReads.due(c.run, d.now()) {
 		d.keepDefaultBranch(ctx, c.run, run)
 	}
 	return d.store.choosePreviousDisk(c.vm, d.now())
+}
+
+// branchReads is when prepareCreate last read the repository's default
+// branch for each dev environment that names no base branch. While a
+// create waits for a disk, the VM loop runs it at each pass: a forge that
+// fails, or that does not answer for a minute, is read once each
+// vmRetryEvery for a Run, not at each pass.
+type branchReads struct {
+	mu   sync.Mutex
+	runs map[string]time.Time
+}
+
+// due tells if the read for the Run runID can run at now, and then
+// records it. It forgets the reads that are vmRetryEvery old.
+func (b *branchReads) due(runID string, now time.Time) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if last, ok := b.runs[runID]; ok && now.Sub(last) < vmRetryEvery {
+		return false
+	}
+	for run, last := range b.runs {
+		if now.Sub(last) >= vmRetryEvery {
+			delete(b.runs, run)
+		}
+	}
+	if b.runs == nil {
+		b.runs = map[string]time.Time{}
+	}
+	b.runs[runID] = now
+	return true
 }
 
 // stopWorkloads stops each workload of the Run's Executions on the

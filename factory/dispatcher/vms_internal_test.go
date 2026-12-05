@@ -539,3 +539,31 @@ func TestAVMCommandWithNoTemplateIsAnError(t *testing.T) {
 		t.Errorf("a create: %q, %v", line, err)
 	}
 }
+
+// While a create waits for a disk, the VM loop runs it at each pass. The
+// read of the default branch of a dev environment that names no base
+// branch runs once each vmRetryEvery for a Run: a forge that fails is not
+// called at each pass.
+func TestTheDefaultBranchIsReadOnceAMinuteForARun(t *testing.T) {
+	var reads branchReads
+	at := time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)
+	for _, c := range []struct {
+		run  string
+		at   time.Duration
+		want bool
+	}{
+		{"r1", 0, true},
+		{"r1", time.Second, false},
+		{"r2", time.Second, true},
+		{"r1", vmRetryEvery - time.Second, false},
+		{"r1", vmRetryEvery, true},
+		{"r2", vmRetryEvery + time.Second, true},
+	} {
+		if got := reads.due(c.run, at.Add(c.at)); got != c.want {
+			t.Errorf("a read for %s at %s: %v, want %v", c.run, c.at, got, c.want)
+		}
+	}
+	if len(reads.runs) != 2 {
+		t.Errorf("the reads keep %d Runs, want 2", len(reads.runs))
+	}
+}
