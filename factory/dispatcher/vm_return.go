@@ -57,20 +57,29 @@ func reasonLostBeforeShell(n int) string {
 		"and its last save comes back in the next dev environment of the branch", n)
 }
 
+// vmReturn is what waitForVMReturn did with a dev environment.
+type vmReturn struct {
+	// queued is true when the Run is queued again for its VM.
+	queued bool
+	// lostBeforeShell is the count of lost machines before the shell in
+	// a row, with this one.
+	lostBeforeShell int
+}
+
 // waitForVMReturn sets the dev environment of the Execution id, whose
 // machine was lost for lost, after the Execution ended in tx: queued for
 // the same VM, with the person who has it as the take-over of the next
 // Execution, or stopped after too many lost machines before the shell.
 // started is true when the Execution's wrapper took its task. A Run that
-// a stop ended keeps the stop. It gives whether the Run is queued again,
-// and the count of lost machines before the shell.
-func waitForVMReturn(tx *sql.Tx, runID, id, lost string, started bool, at time.Time) (bool, int, error) {
-	n, err := lostBeforeShell(tx, runID)
-	if err != nil {
-		return false, 0, err
+// a stop ended keeps the stop.
+func waitForVMReturn(tx *sql.Tx, runID, id, lost string, started bool, at time.Time) (vmReturn, error) {
+	var r vmReturn
+	var err error
+	if r.lostBeforeShell, err = lostBeforeShell(tx, runID); err != nil {
+		return r, err
 	}
-	if n > maxLostBeforeShell {
-		return false, n, stopEnvironment(tx, runID, reasonLostBeforeShell(n), started)
+	if r.lostBeforeShell > maxLostBeforeShell {
+		return r, stopEnvironment(tx, runID, reasonLostBeforeShell(r.lostBeforeShell), started)
 	}
 	res, err := tx.Exec(`UPDATE runs SET state = ?, reason = ?, vm_lost_at = ?, question = '', summary = '',
 		take_over_by_id = (SELECT taken_over_by_id FROM executions WHERE id = ?),
@@ -79,13 +88,14 @@ func waitForVMReturn(tx *sql.Tx, runID, id, lost string, started bool, at time.T
 		reasonWaitingForVMReturn(lost), at.UnixMicro(), id, id, runID, dispatcherapi.StateTakenOver,
 		dispatcherapi.StateQueued, started)
 	if err != nil {
-		return false, n, err
+		return r, err
 	}
 	changed, err := res.RowsAffected()
 	if err != nil || changed == 0 {
-		return false, n, err
+		return r, err
 	}
-	return true, n, markRestarted(tx, id)
+	r.queued = true
+	return r, markRestarted(tx, id)
 }
 
 // lostBeforeShell counts the ended Executions of the Run, newest first,

@@ -172,10 +172,10 @@ func endEnvironmentByCall(tx *sql.Tx, runID, id, account string, end dispatchera
 	if err := setEndedByCall(tx, id, reason, end, lost, at); err != nil {
 		return err
 	}
-	restarted, inARow := false, 0
+	var back vmReturn
 	var err error
 	if lost != "" {
-		restarted, inARow, err = waitForVMReturn(tx, runID, id, lost, true, at)
+		back, err = waitForVMReturn(tx, runID, id, lost, true, at)
 	} else {
 		err = stopEnvironment(tx, runID, reason, true)
 	}
@@ -188,8 +188,8 @@ func endEnvironmentByCall(tx *sql.Tx, runID, id, account string, end dispatchera
 			p = *end.Preemption
 		}
 		details := preemptionDetails(id, p)
-		details["preemption.restart"] = restarted
-		details["preemption.lost_in_a_row"] = inARow
+		details["preemption.restart"] = back.queued
+		details["preemption.lost_in_a_row"] = back.lostBeforeShell
 		if err := recordEvent(tx, at, runID, eventPreemption, details); err != nil {
 			return err
 		}
@@ -211,12 +211,13 @@ func endEnvironmentWithNoCall(tx *sql.Tx, runID, id, reason string, exitCode *in
 			return err
 		}
 	} else {
-		restarted, inARow, err := waitForVMReturn(tx, runID, id, lost, started, at)
+		back, err := waitForVMReturn(tx, runID, id, lost, started, at)
 		if err != nil {
 			return err
 		}
 		if err := recordEvent(tx, at, runID, eventMachineLost, map[string]any{"execution.id": id,
-			"machine_lost.reason": lost, "machine_lost.restart": restarted, "machine_lost.in_a_row": inARow}); err != nil {
+			"machine_lost.reason": lost, "machine_lost.restart": back.queued,
+			"machine_lost.in_a_row": back.lostBeforeShell}); err != nil {
 			return err
 		}
 	}
