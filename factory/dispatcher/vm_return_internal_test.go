@@ -1,6 +1,7 @@
 package dispatcher
 
 import (
+	"encoding/json"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -335,5 +336,79 @@ func TestAReturnWaitGetsNoVMWaitWarning(t *testing.T) {
 	if want := []vmWait{{run: "r1", execution: "e3"}}; err != nil || !slices.Equal(waits, want) {
 		t.Errorf("after the replacement, the Executions that wait long for a VM are %+v (%v), want %+v", waits, err,
 			want)
+	}
+}
+
+// eventsOf are the run events of kind in the outbox, oldest first.
+func eventsOf(t *testing.T, s *store, kind string) []map[string]any {
+	t.Helper()
+	rows, err := s.db.Query(`SELECT body FROM outbox ORDER BY id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var events []map[string]any
+	for rows.Next() {
+		var body []byte
+		if err := rows.Scan(&body); err != nil {
+			t.Fatal(err)
+		}
+		var ev map[string]any
+		if err := json.Unmarshal(body, &ev); err != nil {
+			t.Fatal(err)
+		}
+		if ev["event.kind"] == kind {
+			events = append(events, ev)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return events
+}
+
+// The run event of a dev environment's lost machine says whether the Run
+// waits for its VM (restart), and the count of lost machines before the
+// shell in a row: a preemption with the end call, and a machine lost with
+// no call. At the limit, the restart is false.
+func TestTheLostMachineEventOfADevEnvironmentHasTheReturnFields(t *testing.T) {
+	s := testStore(t, filepath.Join(t.TempDir(), "d.sqlite3"))
+	at := time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)
+	environmentRun(t, s, at, true)
+	if err := s.endExecution("e1", dispatcherapi.ExecutionEnd{Reason: dispatcherapi.EndPreempted, Saved: true},
+		at); err != nil {
+		t.Fatal(err)
+	}
+	type fields struct {
+		restart bool
+		inARow  any
+	}
+	preemptions := eventsOf(t, s, eventPreemption)
+	if len(preemptions) != 1 {
+		t.Fatalf("the preemption events are %v, want one", preemptions)
+	}
+	p := preemptions[0]
+	if got := (fields{p["preemption.restart"] == true, p["preemption.lost_in_a_row"]}); got != (fields{true, 1.0}) ||
+		p["execution.id"] != "e1" {
+		t.Errorf("the preemption event of e1 has %+v (%v), want the restart and 1 in a row", got, p)
+	}
+	// The shell of e1 was not ready: each loss counts, and e4's is the
+	// fourth.
+	for i, id := range []string{"e2", "e3", "e4"} {
+		nextExecution(t, s, id, at, true)
+		if _, err := s.loseMachine(id, at); err != nil {
+			t.Fatal(err)
+		}
+		lost := eventsOf(t, s, eventMachineLost)
+		if len(lost) != i+1 {
+			t.Fatalf("the machine lost events are %v, want %d", lost, i+1)
+		}
+		ev := lost[i]
+		n := i + 2
+		want := fields{n <= maxLostBeforeShell, float64(n)}
+		if got := (fields{ev["machine_lost.restart"] == true, ev["machine_lost.in_a_row"]}); got != want ||
+			ev["execution.id"] != id || ev["machine_lost.reason"] != dispatcherapi.MachineLost {
+			t.Errorf("the machine lost event of %s has %+v (%v), want %+v", id, got, ev, want)
+		}
 	}
 }
