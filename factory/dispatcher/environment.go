@@ -515,24 +515,30 @@ func (s *store) environments(p person) ([]dispatcherapi.Run, error) {
 }
 
 // The restore of a dev environment. The first Execution of a dev
-// environment restores the last save of the person's dev environments of
-// the same Project and base branch, unless the person started it fresh.
-// An Execution after an earlier one of the same Run restores the Run's
-// own save first. Only an Execution whose shell was ready (ready_at) can
-// have a save of the person's work: the wrapper saves nothing before the
-// shell. And only an Execution whose end call said that it pushed a save
-// (saved) has one: a dev environment that the person did not change saves
-// nothing, and must not hide the save of an earlier one. An Execution
-// with no end call can have a checkpoint, so it counts. The wrapper checks
-// that the save is of one of the Executions that the Restore names.
+// environment restores the newest save that exists of the person's dev
+// environments of the same Project and base branch, unless the person
+// started it fresh. An Execution after an earlier one of the same Run
+// restores the Run's own save first. An Execution can have a save when
+// its end call said that it pushed one (saved), also before its shell (a
+// checkpoint that came back with its VM saves at the end), and when it
+// had no end call after its shell was ready (it can have pushed a
+// checkpoint). An Execution whose save at the end failed (not_saved)
+// made no save after its last checkpoint. An Execution that made no save
+// (the person changed nothing) does not hide the save of an earlier one.
+//
+// Only the wrapper knows if a WIP ref has a save. So the Restore names
+// each Run that can have one, newest first (Restore, then Restore.Older),
+// and the wrapper restores the first whose ref has a save of one of the
+// Executions that it names. When the newest one has none, the shell says
+// that its save at the end failed, or was not made, and names the save
+// that came back.
 
 // environmentRestore is the Restore of the new Execution execution of
 // the dev environment runID (nil: no save to restore). The candidates are
 // the Run itself, then the ended dev environments that are not closed (a
 // closed Run's WIP ref is deleted) of the same Organization, Project,
-// person and base branch. The first candidate with an ended Execution
-// whose shell was ready and that made a save wins: the Run itself, else
-// the one whose such Execution ended last.
+// person and base branch, each Run one time, in the order of its newest
+// such Execution's end.
 func environmentRestore(tx *sql.Tx, runID, execution string) (*dispatcherapi.Restore, error) {
 	rows, err := tx.Query(`SELECT r.id, e.id, e.ended_at, e.machine_lost, e.taken_over_by_name, e.not_saved
 		FROM runs me
@@ -540,31 +546,43 @@ func environmentRestore(tx *sql.Tx, runID, execution string) (*dispatcherapi.Res
 			AND r.started_by_kind = me.started_by_kind AND r.started_by_id = me.started_by_id
 			AND r.base_branch = me.base_branch
 		JOIN executions e ON e.run_id = r.id
-		WHERE me.id = ? AND e.id != ? AND e.state = ? AND e.ready_at IS NOT NULL AND (e.saved OR e.not_saved = ?)
+		WHERE me.id = ? AND e.id != ? AND e.state = ?
+			AND (e.saved OR e.not_saved = ? OR (e.not_saved = ? AND e.ready_at IS NOT NULL))
 			AND (r.id = me.id OR (NOT me.fresh AND r.closed_at IS NULL AND r.state IN `+inList(len(endedStates))+`))
 		ORDER BY r.id = me.id DESC, e.ended_at DESC, e.rowid DESC`,
-		append([]any{runID, execution, dispatcherapi.ExecutionEnded, notSavedNoEndCall}, anys(endedStates)...)...)
+		append([]any{runID, execution, dispatcherapi.ExecutionEnded, notSavedFailed, notSavedNoEndCall},
+			anys(endedStates)...)...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var restore *dispatcherapi.Restore
+	var candidates []dispatcherapi.Restore
+	index := map[string]int{}
 	for rows.Next() {
 		var run, id, lost, by, notSaved string
 		var ended int64
 		if err := rows.Scan(&run, &id, &ended, &lost, &by, &notSaved); err != nil {
 			return nil, err
 		}
-		if restore == nil {
-			restore = &dispatcherapi.Restore{Reason: cmp.Or(lost, dispatcherapi.EnvironmentEnded),
+		i, ok := index[run]
+		if !ok {
+			c := dispatcherapi.Restore{Reason: cmp.Or(lost, dispatcherapi.EnvironmentEnded),
 				LostAt: time.UnixMicro(ended).UTC(), By: by, SaveFailed: notSaved != ""}
 			if run != runID {
-				restore.Run = run
+				c.Run = run
 			}
+			i = len(candidates)
+			index[run] = i
+			candidates = append(candidates, c)
 		}
-		if run == cmp.Or(restore.Run, runID) {
-			restore.Executions = append(restore.Executions, id)
-		}
+		candidates[i].Executions = append(candidates[i].Executions, id)
 	}
-	return restore, rows.Err()
+	if err := rows.Err(); err != nil || len(candidates) == 0 {
+		return nil, err
+	}
+	restore := candidates[0]
+	if len(candidates) > 1 {
+		restore.Older = candidates[1:]
+	}
+	return &restore, nil
 }

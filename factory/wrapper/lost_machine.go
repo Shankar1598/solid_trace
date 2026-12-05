@@ -34,7 +34,10 @@ import (
 //
 // A dev environment restores the save that the Dispatcher selects. The
 // save is of its own Run, or of an earlier dev environment of the same
-// person, Project and base branch (Restore.Run). The clone is of the base
+// person, Project and base branch (Restore.Run). The Dispatcher names
+// the older saves too (Restore.Older), and the first that is in its ref
+// comes back: the shell then says that the save at the end of the newest
+// failed, or was not made. The clone is of the base
 // branch, or of the Run's branch when a person pushed it. When that branch
 // has commits that the save does not have, the branch does not win, as it
 // does for a task Run. The restore merges the save onto the branch with a
@@ -108,42 +111,68 @@ type saveSource struct {
 	run, ref   string
 	executions []string
 	subject    string
+	// missed is the Run of the newest Restore of a dev environment when
+	// its ref had no save, and this source is an older one ("": none).
+	missed string
 }
 
 // restoreWork restores the save of the lost machine into the checkout,
 // and makes the first message's note. pushed is true when the clone is of
 // the remote Run's branch (at e.startTip). An error fails the setup: an
 // Execution that starts with no saved work while the save is on the forge
-// could overwrite the save with its first checkpoint.
+// could overwrite the save with its first checkpoint. A dev environment
+// restores the first of the Restore and its Older whose ref has a save.
 func (e *execution) restoreWork(ctx context.Context, environ []string, pushed bool) error {
 	r := e.task.Restore
 	if r == nil {
 		return nil
 	}
-	src := saveSource{run: cmp.Or(r.Run, e.task.RunID), executions: r.Executions}
-	own, err := e.wipRef()
-	if err == nil {
-		src.ref, err = e.wipRefOf(own, src.run)
+	candidates := []dispatcherapi.Restore{*r}
+	if e.environment() {
+		candidates = append(candidates, r.Older...)
 	}
-	if err != nil {
-		e.tell(r, e.notRestored("the Run has no work-in-progress ref ("+err.Error()+")"),
-			"did not restore the work of "+src.run+": "+err.Error())
-		return nil
+	own, ownErr := e.wipRef()
+	var first saveSource
+	var src saveSource
+	var save *foundSave
+	for i, c := range candidates {
+		src = saveSource{run: cmp.Or(c.Run, e.task.RunID), executions: c.Executions, missed: first.run}
+		err := ownErr
+		if err == nil {
+			src.ref, err = e.wipRefOf(own, src.run)
+		}
+		if err != nil {
+			e.tell(r, src, e.notRestored("the Run has no work-in-progress ref ("+err.Error()+")"),
+				"did not restore the work of "+src.run+": "+err.Error())
+			return nil
+		}
+		if i == 0 {
+			first = src
+		}
+		save, err = e.findSave(ctx, environ, e.checkout, src)
+		switch {
+		case err != nil && src.run != e.task.RunID:
+			// The save of another Run is not this Run's work, and that Run's
+			// WIP ref keeps it: this Run starts with a clean checkout.
+			fmt.Fprintf(e.log, "wrapper: fetch the save of %s from %s: %v\n", src.run, src.ref, err)
+			_, _, _ = e.git(ctx, environ, e.checkout, "update-ref", "-d", savedWorkRef)
+			e.tell(r, src, e.notRestored("the save of "+src.run+" could not be fetched"), "did not restore the work of "+
+				src.run+": its save in "+src.ref+" could not be fetched ("+err.Error()+")")
+			return nil
+		case err != nil:
+			return fmt.Errorf("restore the work-in-progress save from %s: %w", src.ref, err)
+		}
+		if save != nil {
+			if c.SaveFailed && e.environment() {
+				// The save is a checkpoint from before the end.
+				src.missed = cmp.Or(src.missed, src.run)
+			}
+			break
+		}
+		fmt.Fprintf(e.log, "wrapper: %s has no save of %s\n", src.ref, strings.Join(src.executions, ", "))
 	}
-	save, err := e.findSave(ctx, environ, e.checkout, src)
-	switch {
-	case err != nil && src.run != e.task.RunID:
-		// The save of another Run is not this Run's work, and that Run's
-		// WIP ref keeps it: this Run starts with a clean checkout.
-		fmt.Fprintf(e.log, "wrapper: fetch the save of %s from %s: %v\n", src.run, src.ref, err)
-		_, _, _ = e.git(ctx, environ, e.checkout, "update-ref", "-d", savedWorkRef)
-		e.tell(r, e.notRestored("the save of "+src.run+" could not be fetched"), "did not restore the work of "+
-			src.run+": its save in "+src.ref+" could not be fetched ("+err.Error()+")")
-		return nil
-	case err != nil:
-		return fmt.Errorf("restore the work-in-progress save from %s: %w", src.ref, err)
-	case save == nil:
-		e.tellNoSave(r, src)
+	if save == nil {
+		e.tellNoSave(r, first)
 		return nil
 	}
 	// The clone of a dev environment is of its base branch, unless a
@@ -164,10 +193,10 @@ func (e *execution) restoreWork(ctx context.Context, environ []string, pushed bo
 func (e *execution) tellNoSave(r *dispatcherapi.Restore, src saveSource) {
 	switch {
 	case r.SaveFailed:
-		e.tell(r, e.notRestored("the save at the end of the take-over failed, or was not made"),
+		e.tell(r, src, e.notRestored("the save at the end of the take-over failed, or was not made"),
 			"did not restore the work of "+src.run+": its save at the end failed, or was not made")
 	case r.Reason != dispatcherapi.TakeOverEnded && r.Reason != dispatcherapi.EnvironmentEnded:
-		e.tell(r, e.notRestored("no save of the lost Execution is in "+src.ref),
+		e.tell(r, src, e.notRestored("no save of the lost Execution is in "+src.ref),
 			"did not restore the work of "+src.run+": no save of it is in "+src.ref)
 	}
 }
@@ -214,7 +243,7 @@ func (e *execution) branchLetsBack(ctx context.Context, environ []string, pushed
 		fmt.Fprintf(e.log, "wrapper: keep the save %s in %s: %v\n", save.commit, kept, err)
 		where = src.ref
 	}
-	e.tell(r, e.personPushed(save, where), fmt.Sprintf("did not restore the work that was not committed "+
+	e.tell(r, src, e.personPushed(save, where), fmt.Sprintf("did not restore the work that was not committed "+
 		"from %s (%s): %s %s. The work is in %s here and in %s on the remote: git diff HEAD %s", src.run, save.at,
 		branch, why, savedWorkRef, where, savedWorkRef))
 	return false, nil
@@ -268,7 +297,7 @@ func (e *execution) restoreSave(ctx context.Context, environ []string, save *fou
 	if len(save.subsNotBack) > 0 {
 		line += "; not the work of the submodules " + strings.Join(save.subsNotBack, ", ")
 	}
-	e.tell(r, e.restored(r, save, src.ref), line)
+	e.tell(r, src, e.restored(r, save, src.ref), line)
 	return nil
 }
 
@@ -341,9 +370,13 @@ func (e *execution) restoreSubmodules(ctx context.Context, environ []string, dir
 
 // tell keeps what the restore did: for a dev environment, the line that
 // its first shell shows, else the first message to the agent, with back.
-func (e *execution) tell(r *dispatcherapi.Restore, back, line string) {
+// The line says first when the save at the end of src.missed is not there.
+func (e *execution) tell(r *dispatcherapi.Restore, src saveSource, back, line string) {
 	if e.environment() {
 		e.shellNote = "SolidTrace: " + line
+		if src.missed != "" {
+			e.shellNote = "SolidTrace: the save at the end of " + src.missed + " failed, or was not made: " + line
+		}
 	} else {
 		e.lostNote = lostNote(r, back)
 	}

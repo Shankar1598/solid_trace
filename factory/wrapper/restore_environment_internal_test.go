@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/solidtrace/cli/dispatcherapi"
 )
@@ -153,5 +154,33 @@ func TestADevEnvironmentStartsWhenTheSaveOfAnotherRunCannotBeKept(t *testing.T) 
 	}
 	if body := gitRun(t, "-C", e.checkout, "show", savedWorkRef+":app.txt"); body != "two" {
 		t.Errorf("%s has app.txt %q, want the saved work", savedWorkRef, body)
+	}
+}
+
+// The Restore names a dev environment (run2) that made no save, as when
+// its VM went with no end call before its first checkpoint, and then the
+// save of run1, which run2 had restored. The next dev environment
+// restores run1's save, and its shell says that run2's save at the end
+// failed, or was not made.
+func TestADevEnvironmentRestoresTheOlderSaveWhenTheNewestHasNone(t *testing.T) {
+	first, _ := savingExecution(t, map[string]string{"app.txt": "one\n"}, asEnvironment)
+	writeFiles(t, first.checkout, map[string]string{"app.txt": "two\n"})
+	if _, pushed, err := first.saver.takeOverEnded(context.Background()); err != nil || !pushed {
+		t.Fatalf("the end save: pushed %v, %v", pushed, err)
+	}
+
+	task := first.task
+	task.RunID, task.Branch, task.ExecutionID = "run3", dispatcherapi.RunBranch("run3"), "ex3"
+	task.Restore = &dispatcherapi.Restore{Reason: dispatcherapi.MachineLost, LostAt: time.Now(),
+		Executions: []string{"ex2"}, SaveFailed: true, Run: "run2",
+		Older: []dispatcherapi.Restore{{Reason: dispatcherapi.EnvironmentEnded, LostAt: time.Now(),
+			Executions: []string{"ex1"}, Run: saveRunID}}}
+	e := setUpNext(t, task)
+
+	fileIs(t, filepath.Join(e.checkout, "app.txt"), "two\n")
+	want := "SolidTrace: the save at the end of run2 failed, or was not made: restored the work that was not " +
+		"committed from " + saveRunID + " ("
+	if !strings.HasPrefix(e.shellNote, want) {
+		t.Errorf("the shell's line is %q, want it to start with %q", e.shellNote, want)
 	}
 }

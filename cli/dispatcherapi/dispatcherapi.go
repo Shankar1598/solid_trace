@@ -519,6 +519,13 @@ type Restore struct {
 	// the last dev environment of the same person, Project and base
 	// branch. Then Reason is EnvironmentEnded, or why its machine went.
 	Run string `json:"run,omitempty"`
+	// Older are the older saves that a dev environment can restore,
+	// newest first, each in the same shape, with no Older. The Dispatcher
+	// does not know if an Execution with no end call pushed a checkpoint,
+	// and an Execution whose save at the end failed made no save: so the
+	// wrapper restores the first of this Restore and Older that has a
+	// save in its ref. A wrapper from before it restores only this one.
+	Older []Restore `json:"older,omitempty"`
 }
 
 // TakeOverEnded is the Restore reason after a take-over: at its end, the
