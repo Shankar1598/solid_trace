@@ -316,7 +316,7 @@ gcloud compute instance-groups managed delete-instances dev-us-east1 --instances
 
 ## Operate
 
-- **Upgrade:** set `SOLIDTRACE_VERSION` to the new release and run `docker compose pull && docker compose up -d`. The Dispatcher changes its database by itself. Bake a new agent VM image with the same release's archives.
+- **Upgrade:** set `SOLIDTRACE_VERSION` to the new release. Copy the new release's `factory/reference/environment-vm` to `/etc/solid-trace-factory/environment-vm` (`install -m 755 factory/reference/environment-vm /etc/solid-trace-factory/environment-vm`): the reference `docker-compose.yml` mounts it in the Dispatcher's container, also when you have no environment kind, and Docker makes a directory at a mount path that has no file. Then run `docker compose pull && docker compose up -d`. The Dispatcher changes its database by itself. Bake a new agent VM image with the same release's archives.
 - **Back up:** the Docker volume `solid-trace-factory_dispatcher-data` (the SQLite file) and the encryption key. Without the key, the secrets in the database are lost.
 - **Stop all work:** stop a Run with `solidtrace stop RUN_ID`, or the whole factory with `docker compose stop`.
 - **Turn the factory off:** clear the Dispatcher URL in Settings → Instance, and stop the Dispatcher. A SolidTrace install is as it was before.
