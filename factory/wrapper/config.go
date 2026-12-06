@@ -303,7 +303,7 @@ func (c config) harnessSettings() string { return filepath.Join(c.dir, "harness-
 func (c config) memoryDir() string { return filepath.Join(c.home, "factory-memory") }
 
 // projectDir is the Claude Code project directory of the Run: its Agent
-// sessions and its evidence/.
+// sessions and its artifacts/.
 func (c config) projectDir() string { return filepath.Join(c.claudeConfig, "projects", c.projectName) }
 
 // uploadState holds what the uploads saw of each file. The agent never

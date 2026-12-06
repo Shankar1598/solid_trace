@@ -13,9 +13,9 @@ import (
 	"github.com/solidtrace/factory/forge"
 )
 
-// checkEvidence checks the wrapper's part of a report: the checks and the
-// Evidence paths.
-func checkEvidence(r dispatcherapi.Report) string {
+// checkArtifacts checks the wrapper's part of a report: the checks and the
+// artifact paths.
+func checkArtifacts(r dispatcherapi.Report) string {
 	if len(r.Checks) > dispatcherapi.MaxChecks {
 		return fmt.Sprintf("a report has at most %d checks", dispatcherapi.MaxChecks)
 	}
@@ -26,12 +26,12 @@ func checkEvidence(r dispatcherapi.Report) string {
 				"%d bytes of output", dispatcherapi.MaxCheckText, dispatcherapi.MaxCheckOutput)
 		}
 	}
-	if len(r.Evidence) > dispatcherapi.MaxEvidence {
-		return fmt.Sprintf("a report names at most %d Evidence files", dispatcherapi.MaxEvidence)
+	if len(r.Artifacts) > dispatcherapi.MaxArtifacts {
+		return fmt.Sprintf("a report names at most %d artifact paths", dispatcherapi.MaxArtifacts)
 	}
-	for _, p := range r.Evidence {
-		if !strings.HasPrefix(p, "evidence/") || len(p) > dispatcherapi.MaxEvidencePath || !utf8.ValidString(p) {
-			return fmt.Sprintf("an Evidence path is evidence/<path>, at most %d bytes", dispatcherapi.MaxEvidencePath)
+	for _, p := range r.Artifacts {
+		if !strings.HasPrefix(p, "artifacts/") || len(p) > dispatcherapi.MaxArtifactPath || !utf8.ValidString(p) {
+			return fmt.Sprintf("an artifact path is artifacts/<path>, at most %d bytes", dispatcherapi.MaxArtifactPath)
 		}
 	}
 	if r.DeliveredMessages < 0 {
@@ -41,13 +41,13 @@ func checkEvidence(r dispatcherapi.Report) string {
 }
 
 // doneFlags are the flags of a done Run whose last report has checks:
-// no Evidence when no check passed, and No PR when the Run has no PR. A
+// no artifacts when no check passed, and No PR when the Run has no PR. A
 // PR opens only from the Run's pushed branch, so a PR is also the proof
 // of the push.
 func doneFlags(checks []dispatcherapi.CheckResult, prID int) []string {
 	flags := []string{}
 	if !anyPassed(checks) {
-		flags = append(flags, dispatcherapi.FlagNoEvidence)
+		flags = append(flags, dispatcherapi.FlagNoArtifacts)
 	}
 	if prID == 0 {
 		flags = append(flags, dispatcherapi.FlagNoPR)
@@ -148,7 +148,7 @@ func evidenceBlock(checks []dispatcherapi.CheckResult, runLink string) string {
 		fmt.Fprintf(&b, "- %s: %s (exit status %d)\n", verdict, label, c.ExitStatus)
 	}
 	if !anyPassed(checks) {
-		b.WriteString("\n**no Evidence**: no check passed.\n")
+		b.WriteString("\n**no artifacts**: no check passed.\n")
 	}
 	fmt.Fprintf(&b, "\nRun: %s\n%s", runLink, dispatcherapi.EvidenceEnd)
 	return b.String()

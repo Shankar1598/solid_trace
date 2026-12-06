@@ -14,7 +14,7 @@ import (
 )
 
 // maxReportText is the longest summary or question that a report keeps.
-// The full text also goes to evidence/report.md (the wrapper writes it).
+// The full text also goes to artifacts/report.md (the wrapper writes it).
 const maxReportText = 64 << 10
 
 type executionHandler func(w http.ResponseWriter, r *http.Request, e storedExecution)
@@ -280,7 +280,7 @@ func (d *Dispatcher) report(w http.ResponseWriter, r *http.Request, e storedExec
 	report.CauseReport = strings.TrimSpace(report.CauseReport)
 	problem := checkReport(report)
 	if problem == "" {
-		problem = checkEvidence(report)
+		problem = checkArtifacts(report)
 	}
 	if problem == "" && report.CauseReport != "" {
 		cause, err := d.store.runCause(e.runID)
@@ -315,9 +315,9 @@ func checkReport(r dispatcherapi.Report) string {
 		r.Outcome != dispatcherapi.OutcomeFailed:
 		return "the outcome must be done, needs_a_person or failed"
 	case len(r.Summary) > maxReportText || len(r.Question) > maxReportText:
-		return "a summary or a question can have at most 64 KiB; put the full text in evidence/"
+		return "a summary or a question can have at most 64 KiB; put the full text in artifacts/"
 	case len(r.CauseReport) > maxReportText:
-		return "a cause report can have at most 64 KiB; put the full text in evidence/"
+		return "a cause report can have at most 64 KiB; put the full text in artifacts/"
 	case !utf8.ValidString(r.Summary) || !utf8.ValidString(r.Question) || !utf8.ValidString(r.CauseReport):
 		return "a summary, a question and a cause report must be UTF-8 text"
 	case r.CauseReport != "" && r.Outcome != dispatcherapi.OutcomeDone:

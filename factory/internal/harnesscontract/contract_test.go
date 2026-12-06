@@ -1107,8 +1107,8 @@ func hasUserLine(lines []map[string]any, uuid string) bool {
 // (wrapper.EnvSubprocessScrub=0). With it on, Claude Code forces the
 // permission mode to default, so a headless Execution cannot run Bash: no
 // check and no report. With it off, as the wrapper starts the harness, a
-// Bash call has the agent's socket and its evidence/ folder: it writes to
-// evidence/ and sends a report through the socket. When a new version no
+// Bash call has the agent's socket and its artifacts/ folder: it writes to
+// artifacts/ and sends a report through the socket. When a new version no
 // longer forces the default mode, decide the scrub again.
 func TestContractSubprocessEnvScrub(t *testing.T) {
 	t.Run("on", func(t *testing.T) {
@@ -1141,16 +1141,16 @@ func TestContractSubprocessEnvScrub(t *testing.T) {
 		})}
 		go server.Serve(listener)
 		t.Cleanup(func() { server.Close() })
-		evidence := filepath.Join(p.transcriptDir(), "evidence")
-		must(t, os.MkdirAll(evidence, 0o755))
+		artifact := filepath.Join(p.transcriptDir(), "artifacts")
+		must(t, os.MkdirAll(artifact, 0o755))
 
 		c := p.run(opts{session: newUUID(), env: []string{
-			agentsocket.Env + "=" + socket, agentsocket.EvidenceEnv + "=" + evidence,
+			agentsocket.Env + "=" + socket, agentsocket.ArtifactsEnv + "=" + artifact,
 			// The machine's environment turns the scrub on; the wrapper's
 			// value comes last.
 			wrapper.EnvSubprocessScrub + "=1", wrapper.EnvSubprocessScrub + "=0"}})
 		c.message(newUUID(), "Use Bash to run this one command exactly as written, then reply with the word DONE: "+
-			"env >\"$"+agentsocket.EvidenceEnv+"/env.txt\" && curl -sS --unix-socket \"$"+agentsocket.Env+"\" "+
+			"env >\"$"+agentsocket.ArtifactsEnv+"/env.txt\" && curl -sS --unix-socket \"$"+agentsocket.Env+"\" "+
 			"-H 'Content-Type: application/json' -d '{\"outcome\":\"done\",\"summary\":\"scrub\"}' "+
 			"http://agent"+agentsocket.ReportPath)
 		init := c.until("the init event", is("system", "init"), 90*time.Second)
@@ -1170,11 +1170,11 @@ func TestContractSubprocessEnvScrub(t *testing.T) {
 		default:
 			t.Errorf("no report reached the agent's socket; events %v", c.all())
 		}
-		env, err := os.ReadFile(filepath.Join(evidence, "env.txt"))
+		env, err := os.ReadFile(filepath.Join(artifact, "env.txt"))
 		if err != nil {
-			t.Fatalf("the Bash call wrote nothing in evidence/: %v", err)
+			t.Fatalf("the Bash call wrote nothing in artifacts/: %v", err)
 		}
-		for _, want := range []string{agentsocket.Env + "=" + socket, agentsocket.EvidenceEnv + "=" + evidence} {
+		for _, want := range []string{agentsocket.Env + "=" + socket, agentsocket.ArtifactsEnv + "=" + artifact} {
 			if !strings.Contains("\n"+string(env), "\n"+want+"\n") {
 				t.Errorf("the Bash call has no %s", want)
 			}

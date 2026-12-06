@@ -471,6 +471,9 @@ var migrations = []string{
 	// work: notSavedFailed or notSavedNoEndCall ('' is an Execution that
 	// saved it, or had none).
 	`ALTER TABLE executions ADD COLUMN not_saved TEXT NOT NULL DEFAULT '';`,
+
+	// Evidence files became Artifacts: the report's paths under artifacts/.
+	`ALTER TABLE executions RENAME COLUMN report_evidence TO report_artifacts;`,
 }
 
 // store is the Dispatcher's SQLite database.

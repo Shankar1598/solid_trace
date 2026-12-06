@@ -625,7 +625,7 @@ func lastLines(s string, n int) string {
 // (2.1.325) the scrub is a hardening for untrusted users: it forces the
 // permission mode to default (so headless Bash calls are refused), it
 // needs bubblewrap with user namespaces, and its sandbox stops Bash from
-// writing package.json, the lock files and CLAUDE_CONFIG_DIR (evidence/
+// writing package.json, the lock files and CLAUDE_CONFIG_DIR (artifacts/
 // is there), and from reading the Docker socket. A Run must do each of
 // these. The Harness contract check TestContractSubprocessEnvScrub fails
 // when a new version changes this. So the boundary is: no secret of the
@@ -699,7 +699,7 @@ func (e *execution) report(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Only these fields go on: the Run and the Execution are the
-	// wrapper's, and so are the checks, the Evidence paths and the
+	// wrapper's, and so are the checks, the artifact paths and the
 	// delivered-message counter.
 	report = dispatcherapi.Report{Outcome: report.Outcome, Summary: report.Summary, Question: report.Question,
 		CauseReport: report.CauseReport}
@@ -742,7 +742,7 @@ func (e *execution) sendReport(w http.ResponseWriter, r *http.Request, report *d
 		writeProblem(w, http.StatusConflict, "the Execution is ending: a report now does not count")
 		return answer{}, false
 	}
-	commit := e.addEvidence(report)
+	commit := e.addArtifacts(report)
 	a, err := e.client.call(ctx, "report", report)
 	if err != nil && e.isMarked() {
 		commit(false)

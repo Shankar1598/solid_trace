@@ -98,7 +98,7 @@ func (c runCause) withStandingTask(prompt string) string {
 // doneFlags are the flags of a done Run of this cause, from its last
 // report: "Cause report" alone for an Issue or a Monitor Run with a cause
 // report and no PR, else the usual flags. With a PR, a check that passed
-// is still needed: a PR with no passed check keeps "no Evidence".
+// is still needed: a PR with no passed check keeps "no artifacts".
 func (c runCause) doneFlags(report dispatcherapi.Report, prID int) []string {
 	if c.any() && report.CauseReport != "" && prID == 0 {
 		return []string{dispatcherapi.FlagCauseReport}
@@ -124,7 +124,7 @@ func (s *store) runCause(runID string) (runCause, error) {
 //     cause report.
 //   - the PR-opened comment of each PR, at the same steps as a tracker
 //     ticket's: with the PR's link, the Run's link, the summary, the
-//     pass/fail list of the checks ("no Evidence" when none passed) and
+//     pass/fail list of the checks ("no artifacts" when none passed) and
 //     the cause report, if there is one.
 //
 // No other step comments on the Issue. Console shows each of them with

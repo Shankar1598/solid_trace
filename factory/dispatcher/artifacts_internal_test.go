@@ -8,9 +8,9 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// The wrapper never sends a check or an Evidence path that the
+// The wrapper never sends a check or an artifact path that the
 // Dispatcher refuses, so only a direct call reaches these rules.
-func TestCheckEvidenceRefusesWhatTheWrapperNeverSends(t *testing.T) {
+func TestCheckArtifactRefusesWhatTheWrapperNeverSends(t *testing.T) {
 	long := strings.Repeat("x", dispatcherapi.MaxCheckText+1)
 	many := func(n int, v string) []string {
 		list := make([]string, n)
@@ -23,27 +23,27 @@ func TestCheckEvidenceRefusesWhatTheWrapperNeverSends(t *testing.T) {
 		return make([]dispatcherapi.CheckResult, n)
 	}
 	for name, r := range map[string]dispatcherapi.Report{
-		"a path with no evidence/": {Evidence: []string{"../../etc/passwd"}},
-		"an absolute path":         {Evidence: []string{"/x"}},
-		"a path like evidence/":    {Evidence: []string{"evidencex/a.png"}},
-		"a path that is too long":  {Evidence: []string{"evidence/" + strings.Repeat("a", dispatcherapi.MaxEvidencePath)}},
-		"a path that is not UTF-8": {Evidence: []string{"evidence/bad\xff"}},
-		"too many paths":           {Evidence: many(dispatcherapi.MaxEvidence+1, "evidence/a.png")},
-		"too many checks":          {Checks: checks(dispatcherapi.MaxChecks + 1)},
-		"a command too long":       {Checks: []dispatcherapi.CheckResult{{Command: long}}},
-		"a name too long":          {Checks: []dispatcherapi.CheckResult{{Name: long, Command: "true"}}},
+		"a path with no artifacts/": {Artifacts: []string{"../../etc/passwd"}},
+		"an absolute path":          {Artifacts: []string{"/x"}},
+		"a path like artifacts/":    {Artifacts: []string{"artifactx/a.png"}},
+		"a path that is too long":   {Artifacts: []string{"artifacts/" + strings.Repeat("a", dispatcherapi.MaxArtifactPath)}},
+		"a path that is not UTF-8":  {Artifacts: []string{"artifacts/bad\xff"}},
+		"too many paths":            {Artifacts: many(dispatcherapi.MaxArtifacts+1, "artifacts/a.png")},
+		"too many checks":           {Checks: checks(dispatcherapi.MaxChecks + 1)},
+		"a command too long":        {Checks: []dispatcherapi.CheckResult{{Command: long}}},
+		"a name too long":           {Checks: []dispatcherapi.CheckResult{{Name: long, Command: "true"}}},
 		"an output too long": {Checks: []dispatcherapi.CheckResult{{Command: "true",
 			Output: strings.Repeat("x", dispatcherapi.MaxCheckOutput+1)}}},
 		"an output not UTF-8": {Checks: []dispatcherapi.CheckResult{{Command: "true", Output: "\xff"}}},
 		"a negative counter":  {DeliveredMessages: -1},
 	} {
-		if checkEvidence(r) == "" {
+		if checkArtifacts(r) == "" {
 			t.Errorf("%s: accepted", name)
 		}
 	}
 	ok := dispatcherapi.Report{Checks: checks(dispatcherapi.MaxChecks),
-		Evidence: append(many(dispatcherapi.MaxEvidence-1, "evidence/a.png"), "evidence/report.md")}
-	if problem := checkEvidence(ok); problem != "" {
+		Artifacts: append(many(dispatcherapi.MaxArtifacts-1, "artifacts/a.png"), "artifacts/report.md")}
+	if problem := checkArtifacts(ok); problem != "" {
 		t.Errorf("a report at the limits is refused: %s", problem)
 	}
 }
@@ -90,7 +90,7 @@ func TestTheEvidenceBlockHasTheChecksOfTheLastReportOfTheRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !strings.HasPrefix(description, "The agent's text") || !strings.Contains(description, "- pass: test `true`") ||
-		strings.Contains(description, "go test") || strings.Contains(description, "no Evidence") {
+		strings.Contains(description, "go test") || strings.Contains(description, "no artifacts") {
 		t.Errorf("the PR description:\n%s", description)
 	}
 }

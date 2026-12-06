@@ -113,15 +113,15 @@ func scenarios() ([]scenario, error) {
 	}
 	return []scenario{
 		{
-			Name:   "done, with a PR, two checks that passed and one Evidence file",
-			Prompt: "Demo: fix the cart total (done, with a PR and Evidence)",
+			Name:   "done, with a PR, two checks that passed and one attached file",
+			Prompt: "Demo: fix the cart total (done, with a PR and artifacts)",
 			Want:   dispatcherapi.StateDone,
 			Script: script(
 				say("I read the cart code. The discount was taken off two times."),
 				commitStep("Take the discount off one time"),
 				program("solidtrace", "check", "echo '12 tests, 0 failures'"),
 				program("solidtrace", "check", "echo 'lint: no problems'"),
-				shellStep(`printf 'cart total before: 30\ncart total after: 35\n' > "$SOLIDTRACE_EVIDENCE_DIR/cart-total.txt"`),
+				shellStep(`printf 'cart total before: 30\ncart total after: 35\n' > "$SOLIDTRACE_ARTIFACTS_DIR/cart-total.txt"`),
 				program("solidtrace", "pr", "--title", "Take the discount off one time",
 					"--description", "The cart took the discount off two times. It does it one time now."),
 				program("solidtrace", "report", "--outcome", "done", "--summary",
@@ -130,8 +130,8 @@ func scenarios() ([]scenario, error) {
 			),
 		},
 		{
-			Name:   "done, with no Evidence (no check passed)",
-			Prompt: "Demo: rename the checkout labels (done, no Evidence)",
+			Name:   "done, with no artifacts (no check passed)",
+			Prompt: "Demo: rename the checkout labels (done, no artifacts)",
 			Want:   dispatcherapi.StateDone,
 			Script: script(
 				say("I changed the labels. The check that I ran does not pass."),
@@ -140,7 +140,7 @@ func scenarios() ([]scenario, error) {
 				program("solidtrace", "pr", "--title", "Rename the checkout labels",
 					"--description", "New labels for the checkout page."),
 				program("solidtrace", "report", "--outcome", "done", "--summary",
-					"The labels have new names.\nOne check does not pass, so this PR has no Evidence."),
+					"The labels have new names.\nOne check does not pass, so this PR has no artifacts."),
 				say("The labels have new names."),
 			),
 		},
