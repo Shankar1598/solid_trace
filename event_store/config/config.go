@@ -199,6 +199,10 @@ type fileConfig struct {
 	DuckDBTempDirectory *string `yaml:"duckdb_temp_directory"`
 	DuckDBMemoryLimit   *string `yaml:"duckdb_memory_limit"`
 	DuckDBExtensionDir  *string `yaml:"duckdb_extension_directory"`
+
+	// artifact_path's old name. EventStore refuses to start on it, because
+	// it would otherwise look for the stored files in the default folder.
+	EvidencePath yaml.Node `yaml:"evidence_path"`
 }
 
 // duckDBDir is where a DuckDB release kept its databases and Log files
@@ -276,6 +280,9 @@ func applyFileConfig(cfg *Config, path string) error {
 	var config fileConfig
 	if err := yaml.Unmarshal(data, &config); err != nil {
 		return err
+	}
+	if config.EvidencePath.Kind != 0 {
+		return fmt.Errorf("evidence_path is the old name of artifact_path: rename it to artifact_path")
 	}
 
 	if config.IngestPort != nil && *config.IngestPort != "" {

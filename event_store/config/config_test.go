@@ -192,6 +192,19 @@ func TestATextMatchBudgetInTheConfigFileIsIgnoredWithAWarning(t *testing.T) {
 	}
 }
 
+// evidence_path is artifact_path's old name. A config that still has it
+// stops EventStore, which would otherwise lose sight of the stored files.
+func TestTheOldEvidencePathKeyStopsEventStoreFromStarting(t *testing.T) {
+	_, err := config.LoadFile(writeConfig(t, "evidence_path: /storage/evidence/production\n"))
+	if err == nil || !strings.Contains(err.Error(), "rename it to artifact_path") {
+		t.Fatalf("expected an error that says to rename evidence_path to artifact_path, got %v", err)
+	}
+	cfg, err := config.LoadFile(writeConfig(t, "artifact_path: /storage/evidence/production\n"))
+	if err != nil || cfg.ArtifactPath != "/storage/evidence/production" {
+		t.Fatalf("expected artifact_path to load, got %v, %v", cfg, err)
+	}
+}
+
 func TestHeavyLogReadsRunOneAtATimeBelow8CoresUnlessTheConfigFileSays(t *testing.T) {
 	for cpus, want := range map[int]int{1: 1, 2: 1, 4: 1, 7: 1, 8: 2, 16: 2, 64: 2} {
 		if got := config.DefaultLogsHeavyReadSlots(cpus); got != want {
