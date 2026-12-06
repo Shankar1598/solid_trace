@@ -820,7 +820,7 @@ The Run page shows one Run from its run events:
 - The state and its reason, the trigger and who started the Run, the Project, the repository, the folder, the base branch, and the PR with its outcome.
 - The **Executions**: for each, its start, its end, its duration, why it ended, the subscription account, the VM, and its form (headless, or take-over). An Execution that has not ended shows "Live".
 - While the Run is taken over: who took it over, the VM, and the command that attaches to its terminal there.
-- For a [dev environment](#work-in-a-dev-environment), in place of the take-over: the machine kind, the VM, the command that attaches to its shell, the kept disks of its deleted VMs, and its start steps. It has no PR, report, Evidence, Agent sessions or memory part.
+- For a [dev environment](#work-in-a-dev-environment), in place of the take-over: the machine kind, the VM, the command that attaches to its shell, the kept disks of its deleted VMs, and its start steps. It has no PR, report, Artifacts, Agent sessions or memory part.
 - The **interventions**: each message, interrupt, stop, take-over, account switch and continue, with the person who did it. Below them, all the events of the Run in order.
 - The **last report**: each check with pass or fail and the last lines of its output, the files of its Run artifacts (an image shows on the page; click another file to download it), and `artifacts/report.md` in full. A done report with no check that passed shows **no artifacts**. The report of an Issue or a Monitor Run shows its cause report.
 - Links to the Run's Agent sessions, and the CLI commands to message the Run, take it over or stop it. Over MCP, `message_run`, `interrupt_run` and `stop_run` message, interrupt and stop a Run.
@@ -954,7 +954,7 @@ The operator sets the most dev environments of each machine kind, such as 15. Th
 
 **List** your dev environments that are not ended with `solidtrace env list`: the id, the machine kind, the branch, the state and the attach command (empty while the shell is not ready).
 
-**Follow** it in Console. The Runs page shows **Dev environment** and the machine kind on its row. Its Run page shows the machine kind, the VM, the attach command, the kept disks of its deleted VMs with their delete times, and each start step with its time and the seconds from the step before: queued, VM ready, cloned, setup returned and shell ready. So you see which step is slow. The page has no PR, report, Evidence or memory part. A dev environment takes no message, take-over or hand-back: the Dispatcher refuses them.
+**Follow** it in Console. The Runs page shows **Dev environment** and the machine kind on its row. Its Run page shows the machine kind, the VM, the attach command, the kept disks of its deleted VMs with their delete times, and each start step with its time and the seconds from the step before: queued, VM ready, cloned, setup returned and shell ready. So you see which step is slow. The page has no PR, report, Artifacts or memory part. A dev environment takes no message, take-over or hand-back: the Dispatcher refuses them.
 
 **Stop** it with `solidtrace stop <run id>`, the Stop button on its Run page, or the MCP tool `stop_run`. It also ends by itself:
 

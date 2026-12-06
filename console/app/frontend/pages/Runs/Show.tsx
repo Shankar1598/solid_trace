@@ -106,7 +106,7 @@ export default function RunShow({ run: view, run_memory }: {
         {view.environment && <Environment run={run} environment={view.environment} />}
         <Facts view={view} />
         <Executions executions={view.executions} />
-        {/* A dev environment has no agent: no report, Evidence or Factory memory. */}
+        {/* A dev environment has no agent: no report, Artifacts or Factory memory. */}
         {!isEnvironment(run) && <>
           {view.report ? <Report report={view.report} /> : <Section title="Report"><None text="No report yet." /></Section>}
           <Deferred data="run_memory" fallback={<Section title="Memory"><None text="Loading the Factory memory…" /></Section>}>
