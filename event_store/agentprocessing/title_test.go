@@ -17,6 +17,17 @@ import (
 
 var titleSession = uuid.MustParse("7d3e9a1c-4b2f-4c6d-8e0a-1f3b5d7c9e2a")
 
+// noteWithTaskList is the form of the factory's note (CommandsNote in
+// cli/dispatcherapi) for a Project that has the task list on: the
+// instruction to keep the Agent tasks is between the commands and the
+// task. The other cases have the form with no instruction.
+const noteWithTaskList = "You work in a SolidTrace factory Run. Use these commands:\n" +
+	"- 'solidtrace check' runs the checks.\n\n" +
+	"Keep a task list, so that a person can see your work at each time:\n" +
+	"- 'solidtrace task add TITLE' adds a task.\n" +
+	"- After a compaction of the context, run 'solidtrace task list' before you continue.\n\n" +
+	"The task:\n\n"
+
 func person(text string) string {
 	return `{"type":"user","uuid":"p","timestamp":"2026-11-20T10:00:00Z","message":{"role":"user","content":` + string(quote(text)) + `}}`
 }
@@ -87,6 +98,8 @@ func TestTheTitleOfAnAgentSession(t *testing.T) {
 		{"the first message of a Run gives its task, with no note of the factory's commands", []string{
 			person("You work in a SolidTrace factory Run. Use these commands:\n- 'solidtrace check' runs the checks.\n\nThe task:\n\nFix the cart"),
 		}, "Fix the cart"},
+		{"the first message of a Run with the task list gives its task, with no note", []string{person(noteWithTaskList + "Fix the cart")},
+			"Fix the cart"},
 		{"a person's text with the marker of a task stays", []string{person("Fix the cart\nThe task:\n\nAnd the docs")}, "Fix the cart The task: And the docs"},
 		{"a note of the factory's commands with no end stays", []string{person("You work in a SolidTrace factory Run. Fix the cart")},
 			"You work in a SolidTrace factory Run. Fix the cart"},
@@ -301,6 +314,8 @@ func TestTheCurrentStepOfAnAgentSession(t *testing.T) {
 		{"the first message of a Run gives its task, with no note of the factory's commands", []string{
 			person("You work in a SolidTrace factory Run. Use these commands:\n- 'solidtrace check' runs the checks.\n\nThe task:\n\nFix the cart"),
 		}, storage.CurrentStep{PersonMessage: "Fix the cart", LastLineKind: "user"}},
+		{"the first message of a Run with the task list gives its task, with no note", []string{person(noteWithTaskList + "Fix the cart")},
+			storage.CurrentStep{PersonMessage: "Fix the cart", LastLineKind: "user"}},
 		{"the first message of a Run after a lost machine gives its task, with no note", []string{
 			person("You work in a SolidTrace factory Run. Use these commands:\n\nThe task:\n\nFix the cart\n\n" + lostNote),
 		}, storage.CurrentStep{PersonMessage: "Fix the cart", LastLineKind: "user"}},

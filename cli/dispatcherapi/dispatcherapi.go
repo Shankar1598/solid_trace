@@ -110,26 +110,53 @@ func TextSHA256(text string) string {
 // CommandsNote starts the first message of each Agent session that an
 // Execution starts (not of a resume, which has it): the factory's commands
 // that the agent uses in each Run, from the CLI, a ticket, a schedule or a
-// webhook, and the instruction to keep the Agent tasks. EventStore reads
-// its first sentence and its end, so that the title and the current step
-// of the Agent session show the task (runTask).
-const CommandsNote = "You work in a SolidTrace factory Run. Use these commands:\n" +
-	"- 'solidtrace check' runs the checks of the repository's factory file; 'solidtrace check COMMAND' runs " +
-	"COMMAND as a check. Each check goes in the Run's artifacts.\n" +
-	"- 'solidtrace pr --title TEXT --description TEXT' pushes the commits of the Run's branch and opens its PR; " +
-	"a later call changes the title or the description. Commit your changes first. Open the PR only in this way.\n" +
-	"- 'solidtrace report --outcome done|needs-a-person|failed --summary TEXT' reports the end of your work. " +
-	"With needs-a-person, also give --question TEXT.\n\n" +
-	agenttask.Instruction + "\n" +
-	"The task:\n\n"
+// webhook. With taskList (the Run's Task.TaskList), it also has the
+// instruction to keep the Agent tasks. EventStore reads its first sentence
+// and its end, which are the same in both forms, so that the title and the
+// current step of the Agent session show the task (runTask).
+func CommandsNote(taskList bool) string {
+	note := "You work in a SolidTrace factory Run. Use these commands:\n" +
+		"- 'solidtrace check' runs the checks of the repository's factory file; 'solidtrace check COMMAND' runs " +
+		"COMMAND as a check. Each check goes in the Run's artifacts.\n" +
+		"- 'solidtrace pr --title TEXT --description TEXT' pushes the commits of the Run's branch and opens its PR; " +
+		"a later call changes the title or the description. Commit your changes first. Open the PR only in this way.\n" +
+		"- 'solidtrace report --outcome done|needs-a-person|failed --summary TEXT' reports the end of your work. " +
+		"With needs-a-person, also give --question TEXT.\n\n"
+	if taskList {
+		note += agenttask.Instruction + "\n"
+	}
+	return note + "The task:\n\n"
+}
 
 // ActorTracker is the kind of a Run's starter that is a tracker user.
 const ActorTracker = "tracker"
+
+// RunKind is the kind of a Run (Run.Kind).
+type RunKind string
+
+const (
+	// RunTask is a Run that an agent works on: a prompt, a report and a
+	// PR. Each Run from before the dev environments is a task Run.
+	RunTask RunKind = "task"
+	// RunEnvironment is a dev environment: a person's shell on a new VM
+	// of an environment machine kind, with no prompt, no agent and no PR.
+	// Only a person starts one.
+	RunEnvironment RunKind = "environment"
+)
 
 // Run is one unit of work, from its trigger to its PR outcome.
 type Run struct {
 	ID    string `json:"id"`
 	State string `json:"state"`
+	// Kind is RunTask or RunEnvironment ("" from a Dispatcher from
+	// before the dev environments: RunTask).
+	Kind RunKind `json:"kind,omitempty"`
+	// MachineKind is the machine kind that the person selected for a dev
+	// environment ("" for a task Run: its factory file names its kind).
+	MachineKind string `json:"machine_kind,omitempty"`
+	// BaseBranch is the branch that the Run's branch starts from ("" is
+	// the repository's default branch).
+	BaseBranch string `json:"base_branch,omitempty"`
 	// Project is the Project whose Factory settings the Run uses.
 	Project string `json:"project"`
 	Prompt  string `json:"prompt"`
@@ -264,6 +291,10 @@ type Execution struct {
 	// TakenOverBy is the person who took the Run over, for an Execution
 	// in the interactive form.
 	TakenOverBy *Person `json:"taken_over_by,omitempty"`
+	// ReadyAt is when the shell of a dev environment's Execution was
+	// ready for a person to attach (StepReady). nil: not yet, or not a
+	// dev environment.
+	ReadyAt *time.Time `json:"ready_at,omitempty"`
 }
 
 // Report outcomes.
@@ -375,9 +406,16 @@ type Task struct {
 	// The ssh hosts are the repository's host and ssh.<host>.
 	GitURL string `json:"git_url"`
 	// ForgeUsername and ForgeToken are what the git credential helper
-	// gives git ("" token: the Project names no connection).
+	// gives git. A dev environment gets the token of the person who
+	// started it (the person's own forge token), with no fallback: with
+	// none, it does not start. A task Run gets the token of the Project's
+	// connection ("": the Project names no connection).
 	ForgeUsername string `json:"forge_username"`
 	ForgeToken    string `json:"forge_token"`
+	// Committer is the git identity of the commits in the checkout and of
+	// the WIP save: the person who started a dev environment. nil is the
+	// factory's own identity.
+	Committer *Committer `json:"committer,omitempty"`
 	// AccountToken is the token of the subscription account that the
 	// Execution got (from 'claude setup-token'). Only the harness gets it,
 	// as CLAUDE_CODE_OAUTH_TOKEN.
@@ -437,6 +475,53 @@ type Task struct {
 	// restores the work-in-progress save into the new checkout (nil: no
 	// restore).
 	Restore *Restore `json:"restore,omitempty"`
+	// Kind is RunEnvironment for the Execution of a dev environment (""
+	// is RunTask). Then Setup is the factory file's environment setup
+	// command, Limits are its environment limits, and the wrapper starts
+	// the run user's login shell in the terminal, with no harness.
+	Kind RunKind `json:"kind,omitempty"`
+	// LostMachine is the last lost machine of a dev environment's Run,
+	// before this Execution (nil: none). The first shell on a VM that
+	// came back says why and when the VM went. Restore can be of another
+	// Run: it does not say it.
+	LostMachine *LostMachine `json:"lost_machine,omitempty"`
+	// PreviousDisk is the kept disk of an earlier dev environment's VM that the dev
+	// environment's VM has read only (nil: none). The wrapper mounts it at
+	// ~/previous, and the first shell says whose files are there.
+	PreviousDisk *PreviousDisk `json:"previous_disk,omitempty"`
+	// TaskList is the Run's value of the Project's switch of the same
+	// name: the first message tells the agent to keep its Agent tasks
+	// (CommandsNote).
+	TaskList bool `json:"task_list,omitempty"`
+}
+
+// PreviousDisk is the kept disk of an earlier VM of a dev environment: of the newest ended
+// dev environment of the same person, Project and base branch, or of the
+// Run's own VM that a new VM replaced.
+type PreviousDisk struct {
+	// Disk is the disk's name: the name of its VM.
+	Disk string `json:"disk"`
+	// Run is the dev environment whose VM had the disk.
+	Run string `json:"run"`
+	// KeptUntil is when the keep time of the disk ends. The Dispatcher
+	// deletes it then, or after the VM that mounts it, when that is later.
+	KeptUntil time.Time `json:"kept_until"`
+	// NotMounted is why the VM does not have the disk ("": it has it, as
+	// the device previous).
+	NotMounted string `json:"not_mounted,omitempty"`
+	// Skipped is a sentence for the first shell: which disk of an earlier
+	// VM this VM does not mount, because the delete of that VM did not end
+	// in the Dispatcher's wait, and why ("": none). With Skipped, Disk can
+	// be "": the VM mounts no disk.
+	Skipped string `json:"skipped,omitempty"`
+}
+
+// LostMachine is a machine of a Run that went: why, and when the
+// Execution on it ended.
+type LostMachine struct {
+	// Reason is EndPreempted, EndMachineStopped or MachineLost.
+	Reason string    `json:"reason"`
+	At     time.Time `json:"at"`
 }
 
 // Restore tells a new Execution that the machine of the Run's last
@@ -457,17 +542,43 @@ type Restore struct {
 	// last work.
 	Executions []string `json:"executions"`
 	// By is the name of the person who took the Run over, when Reason is
-	// TakeOverEnded.
+	// TakeOverEnded or EnvironmentEnded.
 	By string `json:"by,omitempty"`
-	// SaveFailed is true when Reason is TakeOverEnded, and the take-over
-	// made no save of its work at its end: the save failed, or the
-	// wrapper ended with no end call.
+	// SaveFailed is true when Reason is TakeOverEnded or EnvironmentEnded,
+	// and the take-over made no save of its work at its end: the save
+	// failed, or the wrapper ended with no end call.
 	SaveFailed bool `json:"save_failed,omitempty"`
+	// Run is the Run whose work-in-progress ref has the save, when it is
+	// not the Execution's own Run ("" is its own): for a dev environment,
+	// the last dev environment of the same person, Project and base
+	// branch. Then Reason is EnvironmentEnded, or why its machine went.
+	Run string `json:"run,omitempty"`
+	// Older are the older saves that a dev environment can restore,
+	// newest first, each in the same shape, with no Older. The Dispatcher
+	// does not know if an Execution with no end call pushed a checkpoint,
+	// and an Execution whose save at the end failed made no save: so the
+	// wrapper restores the first of this Restore and Older that has a
+	// save in its ref. A wrapper from before it restores only this one.
+	Older []Restore `json:"older,omitempty"`
+	// Saves are the commit ids of the work-in-progress saves that the
+	// wrapper of a dev environment recorded for Executions (SaveRecord):
+	// of the checkout and of each submodule. The wrapper of a dev
+	// environment restores the save in a WIP ref only when its commit is
+	// one of them. Reason: the agent of a task Run has the forge token,
+	// and can push a commit of its choice to that ref.
+	Saves []string `json:"saves,omitempty"`
 }
 
 // TakeOverEnded is the Restore reason after a take-over: at its end, the
 // wrapper saved the work that the person did not commit.
 const TakeOverEnded = "take-over ended"
+
+// EnvironmentEnded is the reason of the wrapper's save at the end of a dev
+// environment, and the Restore reason of that save. It is the save at the
+// end of its take-over. The first Execution of the person's next dev
+// environment of the same Project and base branch restores it
+// (Restore.Run).
+const EnvironmentEnded = "dev environment ended"
 
 // WrapperLost is the Restore reason after a headless Execution whose
 // wrapper ended with no end call.
@@ -502,6 +613,37 @@ const (
 	DefaultTotalLimit = 8 * time.Hour
 )
 
+// The default limits of a dev environment's Execution. The factory
+// file's [environment] can change them. A dev environment is idle when no
+// person is attached to it (no hc connect) and no login session is open
+// on its VM.
+const (
+	DefaultEnvironmentIdleLimit  = time.Hour
+	DefaultEnvironmentTotalLimit = 12 * time.Hour
+)
+
+// The start steps of a dev environment's Execution (StartStep.Step), in
+// their order.
+const (
+	// StepCloned: the clone, with its submodules, and the Run's branch
+	// are done.
+	StepCloned = "cloned"
+	// StepSetup: the environment setup command returned. It starts the
+	// background work and does not wait for it.
+	StepSetup = "setup returned"
+	// StepReady: the shell runs, and a person can attach.
+	StepReady = "shell ready"
+)
+
+// StartStep is the body of the wrapper's step call: a start step of a
+// dev environment's Execution ended at At, on the wrapper's clock. The
+// Dispatcher records a run event for each, so that a person sees which
+// step is slow, and StepReady sets the Execution's ReadyAt.
+type StartStep struct {
+	Step string    `json:"step"`
+	At   time.Time `json:"at"`
+}
+
 // Limits are the time limits of an Execution, in seconds. At a limit, the
 // wrapper interrupts the agent and ends the Execution with the reason
 // EndTimeout. A take-over at its idle limit ends as a hand-back
@@ -511,9 +653,18 @@ type Limits struct {
 	// output stream, or in a take-over, with no work in the terminal.
 	IdleSeconds int64 `json:"idle_seconds"`
 	// TotalSeconds is the longest time of the Execution, from its task
-	// call.
+	// call. For a dev environment, it is the longest time of the Run,
+	// from the task call of its first Execution: see UsedSeconds.
 	TotalSeconds int64 `json:"total_seconds"`
+	// UsedSeconds is the time of the total limit that passed before this
+	// Execution's task call: the time from the task call of the dev
+	// environment's first Execution (0 for a task Run). A dev environment
+	// that a lost machine continues does not get its total limit again.
+	UsedSeconds int64 `json:"used_seconds,omitempty"`
 }
+
+// Used is the time of the total limit that passed before the task call.
+func (l Limits) Used() time.Duration { return time.Duration(l.UsedSeconds) * time.Second }
 
 // Idle is the idle limit, or the default for 0.
 func (l Limits) Idle() time.Duration {
@@ -763,6 +914,15 @@ const (
 	EndUsageLimit = "usage limit"
 )
 
+// SaveRecord is the body of the wrapper's saves call. The wrapper of a
+// dev environment records the commit of each work-in-progress save, of
+// the checkout and of each submodule, before it pushes the commit to the
+// WIP ref. A restore of a dev environment's save accepts only a recorded
+// commit (Restore.Saves).
+type SaveRecord struct {
+	Commit string `json:"commit"`
+}
+
 // Preempting is the body of the wrapper's preempting call: the first step
 // of the preemption handler tells the Dispatcher that the machine goes.
 type Preempting struct {
@@ -839,6 +999,11 @@ type ExecutionEnd struct {
 	// A Dispatcher from before it refuses the body (the wrapper then
 	// sends the end call with no SaveFailed).
 	SaveFailed bool `json:"save_failed,omitempty"`
+	// Saved is true when the Execution pushed a work-in-progress save: a
+	// checkpoint, the preemption handler's save or the save at the end.
+	// A Dispatcher from before it refuses the body (the wrapper then
+	// sends the end call with no Saved).
+	Saved bool `json:"saved,omitempty"`
 }
 
 // AccountSwitched is the answer to a switch of a Run's account: the Run,
@@ -864,6 +1029,19 @@ type StartRun struct {
 	// Execution is in the interactive form, and the agent works on the
 	// prompt in a terminal that the person attaches to.
 	Interactive bool `json:"interactive,omitempty"`
+	// Kind is RunEnvironment for a dev environment ("" is RunTask). A dev
+	// environment has no prompt, is always interactive, and Branch is the
+	// branch that its Run's branch starts from.
+	Kind RunKind `json:"kind,omitempty"`
+	// MachineKind is the environment machine kind of a dev environment,
+	// such as dev-us-east1, or a region, such as us-east1, when the
+	// name of exactly one environment kind ends with -<region>. A task
+	// Run gives none: its factory file names its kind.
+	MachineKind string `json:"machine_kind,omitempty"`
+	// Fresh starts a dev environment with a clean checkout: it does not
+	// restore the save of the person's last dev environment of the same
+	// Project and base branch. A task Run takes no Fresh.
+	Fresh bool `json:"fresh,omitempty"`
 }
 
 // HandBack is the body of a hand-back of a taken-over Run. Text is an
@@ -890,6 +1068,10 @@ type FactorySettings struct {
 	Connection string `json:"connection"`
 	// Routes are the tracker routes to the Project.
 	Routes []Route `json:"routes"`
+	// TaskList is true when the Project's Runs tell their agents to keep a
+	// list of their Agent tasks (CommandsNote). A Run keeps the value of
+	// its start.
+	TaskList bool `json:"task_list"`
 	// Orphaned is true when the Dispatcher found that SolidTrace no longer has
 	// the Project.
 	Orphaned  bool      `json:"orphaned"`
@@ -899,13 +1081,15 @@ type FactorySettings struct {
 
 // SaveFactorySettings is the body of a save of a Project's Factory
 // settings. It replaces each value. Routes nil keeps the Project's routes;
-// an empty list removes them.
+// an empty list removes them. TaskList nil keeps the Project's value (off
+// for a Project with no settings).
 type SaveFactorySettings struct {
 	Repository string   `json:"repository"`
 	Folder     string   `json:"folder"`
 	BaseBranch string   `json:"base_branch"`
 	Connection string   `json:"connection"`
 	Routes     *[]Route `json:"routes,omitempty"`
+	TaskList   *bool    `json:"task_list,omitempty"`
 }
 
 // Route sends the ready tickets of a tracker connection to a Project:
@@ -977,6 +1161,34 @@ type Connection struct {
 // secret: the secret that signs its webhooks.
 type SaveWebhookSecret struct {
 	Secret string `json:"secret"`
+}
+
+// Committer is a git identity: the name and the email of commits.
+type Committer struct {
+	Name  string `json:"name"`
+	Email string `json:"email"`
+}
+
+// PersonForgeTokenPath is the person's own forge token, under Path: GET
+// reads its state, PUT sets it (SetPersonForgeToken), and DELETE clears
+// it. The person is the one of the request's token, so a person can set,
+// read and clear only their own. Only Console's own factory token can set
+// and clear it (403 for another token): a token must not set another
+// token. Each answer is a PersonForgeToken, never the token.
+const PersonForgeTokenPath = "/me/forge-token"
+
+// SetPersonForgeToken is the body of a set of the person's own forge
+// token: a Bitbucket API token of the person's Atlassian account. The
+// commits of the person's dev environments have the name and the email
+// that SolidTrace gives for the person at each start.
+type SetPersonForgeToken struct {
+	Token string `json:"token"`
+}
+
+// PersonForgeToken is the state of the person's own forge token. SetAt is
+// when the person set it (nil: no token).
+type PersonForgeToken struct {
+	SetAt *time.Time `json:"set_at"`
 }
 
 // SaveConnection is the body of a save of a connection. It makes the
@@ -1436,6 +1648,15 @@ func (c *Client) Get(ctx context.Context, id string) (Run, error) {
 	var run Run
 	err := c.call(ctx, http.MethodGet, "/runs/"+url.PathEscape(id), nil, &run)
 	return run, err
+}
+
+// Environments reads the dev environments that the token's person
+// started and that are not ended (not stopped, done or failed), newest
+// first, each with its Executions.
+func (c *Client) Environments(ctx context.Context) ([]Run, error) {
+	var runs Runs
+	err := c.call(ctx, http.MethodGet, "/environments", nil, &runs)
+	return runs.Runs, err
 }
 
 // List reads the Runs of the token's Organization, newest first.

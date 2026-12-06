@@ -85,7 +85,12 @@ func newSetupWorld(t *testing.T, oldRef string, installed bool) *setupWorld {
 		// install.sh is a script that does nothing, and is not there when
 		// $STATE/no-release is; the other downloads only check that a
 		// file is there.
-		filepath.Join(tools, "curl"):  "#!/bin/sh\ncase \"$*\" in *install.sh*) [ ! -f \"$STATE/no-release\" ] || exit 22; echo 'exit 0' ;; esac\n",
+		// astral.sh's install.sh installs a uv that does nothing.
+		filepath.Join(tools, "curl"): "#!/bin/sh\ncase \"$*\" in " +
+			"*astral.sh*) echo 'mkdir -p \"$HOME/.local/bin\" && printf \"#!/bin/sh\\n\" >\"$HOME/.local/bin/uv\" && chmod +x \"$HOME/.local/bin/uv\"' ;; " +
+			"*install.sh*) [ ! -f \"$STATE/no-release\" ] || exit 22; echo 'exit 0' ;; esac\n",
+		// brew install TOOL puts a TOOL that does nothing next to brew.
+		filepath.Join(tools, "brew"):  "#!/bin/sh\necho \"brew $*\" >>\"$STATE/calls\"\nprintf '#!/bin/sh\\n' >\"$(dirname \"$0\")/$2\"\nchmod +x \"$(dirname \"$0\")/$2\"\n",
 		filepath.Join(tools, "sleep"): "#!/bin/sh\necho \"sleep $*\" >>\"$STATE/calls\"\n",
 		filepath.Join(bin, "solidtrace"): "#!/bin/sh\ncase \"$1\" in version) echo " + oldRef + " ;; " +
 			"capture) echo '  ✓ Sign-in  signed in' ;; esac\n",
@@ -395,5 +400,64 @@ func TestSetupWithNoClaudeSaysWhereItLooked(t *testing.T) {
 	want := "setup: claude is necessary. It is not on PATH, in ~/.local/bin or ~/.claude/local, or in the extensions of VS Code, Cursor or Windsurf"
 	if !strings.Contains(out, want) {
 		t.Errorf("the output does not have %q:\n%s", want, out)
+	}
+}
+
+// videoWorld is a setup world whose PATH has only the fake tools and
+// /usr/bin and /bin, so that uv, ffmpeg and Node are not there.
+func videoWorld(t *testing.T) *setupWorld {
+	t.Helper()
+	for _, tool := range []string{"uv", "ffmpeg", "node"} {
+		for _, dir := range []string{"/usr/bin", "/bin"} {
+			if _, err := os.Stat(filepath.Join(dir, tool)); err == nil {
+				t.Skipf("%s has a %s", dir, tool)
+			}
+		}
+	}
+	w := newSetupWorld(t, "v0.27.0", true)
+	w.env[0] = "PATH=" + w.tools + ":/usr/bin:/bin"
+	return w
+}
+
+func TestSetupInstallsTheVideoTools(t *testing.T) {
+	w := videoWorld(t)
+
+	out, err := w.setup()
+	if err != nil {
+		t.Fatalf("setup: %v\n%s", err, out)
+	}
+	if _, err := os.Stat(filepath.Join(w.home, ".local", "bin", "uv")); err != nil {
+		t.Errorf("uv is not in ~/.local/bin: %v\n%s", err, out)
+	}
+	for _, tool := range []string{"ffmpeg", "node"} {
+		if got := w.calls("brew install " + tool); got != 1 {
+			t.Errorf("%d installs of %s, want 1", got, tool)
+		}
+	}
+	if !strings.Contains(out, "  - Tools for the videos of same-page (uv, ffmpeg, Node): installed\n") {
+		t.Errorf("the summary does not say that the video tools are installed:\n%s", out)
+	}
+
+	// A second run finds them, and installs nothing.
+	if out, err = w.setup(); err != nil {
+		t.Fatalf("setup again: %v\n%s", err, out)
+	}
+	if got := w.calls("brew install"); got != 2 {
+		t.Errorf("%d brew installs after two runs, want 2", got)
+	}
+}
+
+func TestSetupNamesTheVideoToolsThatItCannotInstall(t *testing.T) {
+	w := videoWorld(t)
+	if err := os.Remove(filepath.Join(w.tools, "brew")); err != nil {
+		t.Fatal(err)
+	}
+
+	out, err := w.setup()
+	if err != nil {
+		t.Fatalf("setup: %v\n%s", err, out)
+	}
+	if !strings.Contains(out, "  - The videos of same-page need: ffmpeg node. Install them with your package manager.") {
+		t.Errorf("the summary does not name ffmpeg and node:\n%s", out)
 	}
 }

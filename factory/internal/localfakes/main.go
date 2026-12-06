@@ -11,6 +11,11 @@
 //	FAKES_TRACKER_URL     its base URL (default http://tracker:8080)
 //	FAKES_REPOS           the repositories to make, "workspace/name" separated by spaces
 //	FAKES_REPO_FILES      a directory: its files are the first commit of each repository
+//	FAKES_SUBMODULES      the submodules to add, "workspace/name:path=workspace/sub" separated
+//	                      by spaces: a new repository sub, at path on the main branch of name,
+//	                      with a relative URL in .gitmodules
+//	FAKES_PERSON_TOKENS   the people's own forge tokens (the Personal Bitbucket token of a dev
+//	                      environment), "token=person" separated by spaces
 //
 // The fake Forge's token is fakeforge's test token: the stack is local, and
 // the fake holds no real data. The process keeps its repositories in a
@@ -50,6 +55,24 @@ func main() {
 	for _, repo := range strings.Fields(os.Getenv("FAKES_REPOS")) {
 		forge.AddRepo(repo, files)
 		fmt.Printf("localfakes: repository %s at %s\n", repo, forge.CloneURL(repo))
+	}
+	for _, s := range strings.Fields(os.Getenv("FAKES_SUBMODULES")) {
+		repo, rest, ok1 := strings.Cut(s, ":")
+		path, sub, ok2 := strings.Cut(rest, "=")
+		if !ok1 || !ok2 {
+			t.Fatalf("FAKES_SUBMODULES: %q is not workspace/name:path=workspace/sub", s)
+		}
+		forge.AddRepo(sub, map[string]string{"README.md": "# " + sub + "\n"})
+		forge.AddSubmodule(repo, "main", path, "../"+filepath.Base(sub)+".git", sub)
+		fmt.Printf("localfakes: submodule %s of %s at %s\n", sub, repo, path)
+	}
+	for _, p := range strings.Fields(os.Getenv("FAKES_PERSON_TOKENS")) {
+		token, person, ok := strings.Cut(p, "=")
+		if !ok || token == "" || person == "" {
+			t.Fatalf("FAKES_PERSON_TOKENS: %q is not token=person", p)
+		}
+		forge.AddPersonToken(token, person)
+		fmt.Printf("localfakes: the forge token of %s\n", person)
 	}
 	fmt.Printf("localfakes: the fake Forge at %s (API %s), the fake Tracker at %s\n", forge.URL(), forge.APIURL(), tracker.URL())
 	<-signals

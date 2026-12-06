@@ -40,6 +40,9 @@ type Forge interface {
 	// <WIP ref>-kept that keeps a save after a person's push. A ref that
 	// is not there is not an error.
 	DeleteWIP(ctx context.Context, repository, runID string) error
+	// DefaultBranch is the repository's default branch ("" for an empty
+	// repository).
+	DefaultBranch(ctx context.Context, repository string) (string, error)
 	// DefaultBranchFile reads the first of paths that is on the
 	// repository's default branch, all at the branch's one commit. It
 	// gives the path and the content, or "" and no error when none of

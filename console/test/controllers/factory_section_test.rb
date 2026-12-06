@@ -53,8 +53,57 @@ class FactorySectionTest < ActionDispatch::IntegrationTest
     assert_equal true, page.dig("props", "can_manage_project")
     assert_equal "/#{@organization.slug}/runs?project=#{@project.slug}", page.dig("props", "factory_section", "runs_path")
     assert_equal "/#{@organization.slug}/projects/#{@project.slug}/factory", page.dig("props", "factory_section", "path")
-    assert_equal({ "repository" => "bitbucket.org/example/shop", "folder" => "apps/shop", "base_branch" => "develop" },
-                 factory_prop["settings"])
+    assert_equal({ "repository" => "bitbucket.org/example/shop", "folder" => "apps/shop", "base_branch" => "develop",
+                   "task_list" => false }, factory_prop["settings"])
+  end
+
+  test "an Admin turns the task list on and off, and the section shows the Dispatcher's value" do
+    stub_list(settings("bitbucket.org/example/shop", connection: "bitbucket-main", task_list: true))
+    stub_request(:put, settings_url).to_return(json(settings("bitbucket.org/example/shop", task_list: true)))
+    sign_in_as(@admin)
+
+    assert_equal true, factory_prop.dig("settings", "task_list")
+
+    patch factory_url, params: { factory: { repository: "bitbucket.org/example/shop", task_list: true } }, as: :json
+    patch factory_url, params: { factory: { repository: "bitbucket.org/example/shop", task_list: false } }, as: :json
+
+    bodies = []
+    assert_requested(:put, settings_url, times: 2) { |request| bodies << JSON.parse(request.body) }
+    assert_equal [ true, false ], bodies.map { |body| body["task_list"] }
+  end
+
+  test "a save from an older page with no task list sends none, so the Dispatcher keeps its value" do
+    stub_list(settings("bitbucket.org/example/shop", task_list: true))
+    stub_request(:put, settings_url).to_return(json(settings("bitbucket.org/example/shop", task_list: true)))
+    sign_in_as(@admin)
+
+    patch factory_url, params: { factory: { repository: "bitbucket.org/example/shop" } }
+
+    assert_requested(:put, settings_url) { |request| assert_not JSON.parse(request.body).key?("task_list") }
+  end
+
+  test "with an older Dispatcher that gives no task list, the section has none and a save sends none" do
+    older = settings("bitbucket.org/example/shop").except(:task_list)
+    stub_list(older)
+    stub_request(:put, settings_url).to_return(json(older))
+    sign_in_as(@admin)
+
+    assert_not factory_prop["settings"].key?("task_list")
+
+    patch factory_url, params: { factory: { repository: "bitbucket.org/example/shop", task_list: true } }, as: :json
+
+    assert_requested(:put, settings_url) { |request| assert_not JSON.parse(request.body).key?("task_list") }
+  end
+
+  test "a member cannot change the task list" do
+    stub_list(settings("bitbucket.org/example/shop"))
+    put = stub_request(:put, settings_url)
+    sign_in_as(@member)
+
+    patch factory_url, params: { factory: { repository: "bitbucket.org/example/shop", task_list: true } }, as: :json
+
+    assert_response :forbidden
+    assert_not_requested put
   end
 
   test "a member sees the values and no edit control, and a write gets 403 with no call to the Dispatcher" do
@@ -201,9 +250,9 @@ class FactorySectionTest < ActionDispatch::IntegrationTest
     "#{DISPATCHER}/api/v1/projects/#{@project.slug}/settings"
   end
 
-  def settings(repository, project: @project.slug, folder: "", base_branch: "", connection: "")
+  def settings(repository, project: @project.slug, folder: "", base_branch: "", connection: "", task_list: false)
     { project: project, repository: repository, folder: folder, base_branch: base_branch, connection: connection,
-      orphaned: false }
+      task_list: task_list, orphaned: false }
   end
 
   # The Organization's settings; the section also reads the Project's

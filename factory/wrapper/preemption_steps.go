@@ -46,6 +46,8 @@ type workSaver interface {
 	takeOverEnded(ctx context.Context) (savedWork, bool, error)
 	// lastCheckpoint is the time of the last checkpoint (zero: none).
 	lastCheckpoint() time.Time
+	// saved tells if a save of the Execution was pushed.
+	saved() bool
 }
 
 // preemption is the preemption handler's part of an Execution.
@@ -132,7 +134,7 @@ func (e *execution) trigger(reason string, at time.Time) {
 		// them, and a machine that is taken back takes its disk too.
 		if left := at.Add(hardLimit).Sub(e.clock.Now()); left > 0 {
 			within(e.clock, left, func(context.Context) struct{} {
-				if err := removeAll(e.cfg.secrets()); err != nil {
+				if err := e.deleteSecrets(); err != nil {
 					fmt.Fprintln(e.log, "wrapper: delete the secrets after the preemption:", err)
 				}
 				return struct{}{}
@@ -219,7 +221,8 @@ func (e *execution) endPreempted(ctx context.Context, p dispatcherapi.Preemption
 	}
 	// The messages that the harness did not deliver go back to the
 	// Dispatcher, which sends them again in a new Execution.
-	end := dispatcherapi.ExecutionEnd{Reason: p.Reason, Preemption: &p, Messages: e.messageStates()}
+	end := dispatcherapi.ExecutionEnd{Reason: p.Reason, Preemption: &p, Messages: e.messageStates(),
+		Saved: e.saver.saved()}
 	select {
 	case <-e.followed:
 		end.ExitCode, end.TaskDeliveredAt = e.followEnd.ExitCode, e.followEnd.TaskDeliveredAt

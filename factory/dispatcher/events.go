@@ -88,15 +88,17 @@ func recordEvent(tx *sql.Tx, at time.Time, runID, kind string, details map[strin
 		return fmt.Errorf("count the run event: %w", err)
 	}
 	var state, reason, project, repository, folder, baseBranch, trigger, prompt, actorKind, actorID, actorName,
-		sessionID, runTitle, link, attributes, scheduleID, scheduledByID, scheduledByName, prURL, flags, prOutcome string
+		sessionID, runTitle, link, attributes, scheduleID, scheduledByID, scheduledByName, prURL, flags, prOutcome,
+		runKind, machineKind, vm string
 	var executions int64
 	var firedAt sql.NullInt64
 	err := tx.QueryRow(`SELECT state, reason, project, repository, folder, base_branch, trigger_kind, prompt,
 		started_by_kind, started_by_id, started_by_name, session_id, title, link, attributes, schedule_id, fired_at,
-		scheduled_by_id, scheduled_by_name, pr_url, flags, pr_outcome, (SELECT COUNT(*) FROM executions e WHERE e.run_id = r.id)
+		scheduled_by_id, scheduled_by_name, pr_url, flags, pr_outcome, kind, machine_kind, vm,
+		(SELECT COUNT(*) FROM executions e WHERE e.run_id = r.id)
 		FROM runs r WHERE id = ?`, runID).Scan(&state, &reason, &project, &repository, &folder, &baseBranch, &trigger,
 		&prompt, &actorKind, &actorID, &actorName, &sessionID, &runTitle, &link, &attributes, &scheduleID, &firedAt,
-		&scheduledByID, &scheduledByName, &prURL, &flags, &prOutcome, &executions)
+		&scheduledByID, &scheduledByName, &prURL, &flags, &prOutcome, &runKind, &machineKind, &vm, &executions)
 	if err != nil {
 		return fmt.Errorf("read the Run for its event: %w", err)
 	}
@@ -118,6 +120,7 @@ func recordEvent(tx *sql.Tx, at time.Time, runID, kind string, details map[strin
 		"run.reason":      reason,
 		"run.trigger":     trigger,
 		"run.title":       runTitle,
+		"run.kind":        runKind,
 		"run.executions":  executions,
 		"run.pr.url":      prURL,
 		"run.pr.outcome":  prOutcome,
@@ -135,6 +138,14 @@ func recordEvent(tx *sql.Tx, at time.Time, runID, kind string, details map[strin
 	}
 	if link != "" {
 		event["run.link"] = link
+	}
+	// A dev environment's machine kind and VM. A task Run has neither: the
+	// factory file names its machine kind, and each Execution its VM.
+	if machineKind != "" {
+		event["run.machine_kind"] = machineKind
+	}
+	if vm != "" {
+		event["run.vm"] = vm
 	}
 	if attributes != "" {
 		var values map[string]string
@@ -188,6 +199,7 @@ func (s *store) commit(tx *sql.Tx) error {
 	}
 	s.wakeSender()
 	s.wakeWriteBack()
+	s.wakeVMs()
 	return nil
 }
 
@@ -249,7 +261,7 @@ type starter struct {
 }
 
 func (p person) starter() starter {
-	return starter{organization: p.organization, kind: actorPerson, id: p.id, name: p.name}
+	return starter{organization: p.organization, kind: actorPerson, id: p.id, name: p.email}
 }
 
 // warnArgs are the Attributes of a warning about s's trigger for the

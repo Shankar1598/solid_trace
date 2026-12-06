@@ -7,7 +7,10 @@
 # events and interventions, the last report with its checks and Run
 # artifacts (artifacts/report.md in full), its Agent sessions, the take-over
 # (its VM and attach command) while the Run is taken over, and the CLI
-# commands to message, take over or stop it. Made here once, so that the
+# commands to message, take over or stop it. A dev environment has its
+# attach command and start steps (RunView.environment) in place of the
+# take-over, and only the commands to stop it and to list the person's dev
+# environments. Made here once, so that the
 # page and the MCP server's get_run cannot drift.
 #
 # The Attributes of each event kind are in EventStore's storage/runs.go.
@@ -48,6 +51,132 @@ class RunView
     events.filter_map { |log| log.dig("attributes", "agent.session_id").presence }.uniq
   end
 
+  # The steps of a dev environment's start that a run event of the
+  # Dispatcher ends, by the event's kind: queued, then VM ready (its
+  # Execution started on its VM).
+  EVENT_STEPS = { "queued" => "queued", "execution_started" => "VM ready" }.freeze
+  # The steps that the wrapper's start_step events end (step.name), by
+  # their constant in cli/dispatcherapi. A test reads the Go constants and
+  # fails when they are not these.
+  WRAPPER_STEPS = { "StepCloned" => "cloned", "StepSetup" => "setup returned", "StepReady" => "shell ready" }.freeze
+  # The step that ends when the shell of a dev environment is ready.
+  SHELL_READY = WRAPPER_STEPS.fetch("StepReady")
+  # Each step of a dev environment's start, in order.
+  START_STEPS = [ *EVENT_STEPS.values, *WRAPPER_STEPS.values ].freeze
+  START_STEP = "start_step"
+
+  # What a dev environment adds to its Run, from its run events, as the
+  # Run page and get_run give it; nil for a task Run. attach is the
+  # command that attaches a person to its shell, while its Execution is
+  # live. ready is true when that shell is ready. start_steps are the
+  # steps of its start (RunView.start_steps). disks are the kept disks of
+  # its VMs (RunView.kept_disks). run is a Run as EventStore gives it
+  # (run_kind, state, closed).
+  def self.environment(run, events)
+    return nil unless RunKind.of(run) == RunKind::ENVIRONMENT
+
+    # A dev environment has one Execution, and is stopped when it ends.
+    live = run["state"] == "taken_over" ? live_execution(run, events) : nil
+    { attach: live&.dig(:attach), ready: !!live && shell_ready?(events, live[:id]), start_steps: start_steps(events),
+      disks: kept_disks(events) }
+  end
+
+  DISK_KEPT = "disk_kept"
+  DISK_DELETED = "disk_deleted"
+
+  # The disk of each VM of a dev environment that the delete of the VM
+  # kept, in order: its name, the time when the Dispatcher deletes it
+  # (deletes_at), and the time when it did (deleted_at, nil while the disk
+  # is kept). The next dev environment of the same person and branch
+  # mounts the newest such disk at ~/previous.
+  def self.kept_disks(events)
+    disks = {}
+    events.each do |log|
+      a = log["attributes"] || {}
+      name = a["disk.name"].presence
+      next unless name
+
+      case a["event.kind"]
+      when DISK_KEPT
+        disks[name] ||= { name: name, deletes_at: a["disk.deletes_at"], deleted_at: nil }
+      when DISK_DELETED
+        (disks[name] ||= { name: name, deletes_at: nil, deleted_at: nil })[:deleted_at] = log["time"]
+      end
+    end
+    disks.values
+  end
+
+  # The steps of a dev environment's start (START_STEPS) that ended, in
+  # order, each with the time that it first ended and its seconds from the
+  # step before (nil for the first).
+  def self.start_steps(events)
+    times = {}
+    events.each do |log|
+      a = log["attributes"] || {}
+      name = a["event.kind"] == START_STEP ? a["step.name"].presence : EVENT_STEPS[a["event.kind"]]
+      times[name] ||= log["time"] if name
+    end
+    before = nil
+    times.map do |name, time|
+      at = Time.iso8601(time)
+      seconds = before && (at - before).round
+      before = at
+      { name: name, time: time, seconds: seconds }
+    end
+  end
+
+  # True when the wrapper said that the shell of the Execution is ready. A
+  # step of another Execution does not count.
+  def self.shell_ready?(events, execution_id)
+    events.any? do |log|
+      a = log["attributes"] || {}
+      a["event.kind"] == START_STEP && a["step.name"] == SHELL_READY && a["execution.id"] == execution_id
+    end
+  end
+
+  # The live Execution of the Run (RunView.executions), nil when no
+  # Execution is live.
+  def self.live_execution(run, events)
+    executions(run, events).find { |e| e[:live] }
+  end
+
+  # Each Execution of the Run, from its execution_started and
+  # execution_ended events: its start, end, reason, exit code, account, VM,
+  # form (headless, or interactive for a take-over, with its attach
+  # command) and duration. An Execution that has not ended has no end and
+  # no duration. live is true when it started, has not ended, its machine
+  # is not lost, and the Run is not closed.
+  def self.executions(run, events)
+    by_id = {}
+    events.each do |log|
+      a = log["attributes"] || {}
+      kind = a["event.kind"]
+      next unless %w[execution_started execution_ended machine_lost].include?(kind) && a["execution.id"].present?
+
+      e = by_id[a["execution.id"]] ||= { id: a["execution.id"], start: nil, end: nil, reason: nil, exit_code: nil,
+                                         account: nil, vm: nil, form: "headless", attach: nil, duration_seconds: nil,
+                                         lost: false }
+      e[:account] = a["execution.account"].presence || e[:account]
+      e[:vm] = a["execution.vm"].presence || e[:vm]
+      e.merge!(execution_form(a))
+      if kind == "machine_lost"
+        # The machine went with no notice: the Execution has no end event.
+        e[:lost] = true
+        e[:reason] ||= a["machine_lost.reason"].presence
+      elsif kind == "execution_started"
+        e[:start] = log["time"]
+      else
+        e[:end] = log["time"]
+        e[:reason] = a["execution.reason"].presence
+        e[:exit_code] = a["execution.exit_code"]&.to_i
+      end
+    end
+    by_id.values.each do |e|
+      e[:duration_seconds] = (Time.iso8601(e[:end]) - Time.iso8601(e[:start])).round if e[:start] && e[:end]
+      e[:live] = !!e[:start] && e[:end].nil? && !e[:lost] && !run["closed"]
+    end
+  end
+
   def initialize(organization:, id:)
     @organization = organization
     @id = id
@@ -70,11 +199,13 @@ class RunView
   # links: paths.call(:agent_session, session_id) and
   # paths.call(:artifacts, path).
   def to_h(&paths)
+    environment = RunView.environment(run, raw_events)
     {
       event_store: event_store, run: run, project: run_project, executions: executions, events: events,
       interventions: events.select { |e| e[:intervention] }, report: report_h(paths),
       agent_sessions: RunView.agent_session_ids(raw_events).map { |s| { id: s, path: paths.call(:agent_session, s) } },
-      take_over: take_over, commands: commands,
+      take_over: environment ? nil : take_over, environment: environment,
+      commands: environment ? environment_commands : commands,
     }
   end
 
@@ -107,57 +238,21 @@ class RunView
   # event: the VM, the command that attaches to the terminal there, and the
   # person who took over. Else nil. A take-over of a Run with no live
   # Execution queues the Run, and its event has no VM: the VM and the
-  # attach command are then the take-over Execution's, from its start.
+  # attach command are then the take-over Execution's, while it is live.
   def take_over
     return nil unless run["state"] == "taken_over"
 
-    i = raw_events.rindex { |log| log.dig("attributes", "event.kind") == "take_over" }
-    return nil unless i
+    a = raw_events.reverse.find { |log| log.dig("attributes", "event.kind") == "take_over" }&.dig("attributes")
+    return nil unless a
 
-    a = raw_events[i]["attributes"]
-    place = a
-    if a["execution.vm"].blank?
-      place = raw_events.drop(i + 1).map { |log| log["attributes"] || {} }.find do |s|
-        s["event.kind"] == "execution_started" && s["execution.form"] == "interactive"
-      end || {}
-    end
-    { vm: place["execution.vm"].presence, attach: place["execution.attach"].presence, by: actor(a) }
+    place = { vm: a["execution.vm"].presence, attach: a["execution.attach"].presence }
+    place = RunView.live_execution(run, raw_events) || {} unless place[:vm]
+    { vm: place[:vm], attach: place[:attach], by: actor(a) }
   end
 
-  # Each Execution, from its execution_started and execution_ended events:
-  # its start, end, reason, exit code, account, VM, form (headless, or
-  # interactive for a take-over, with its attach command) and duration. An
-  # Execution that has not ended has no end and no duration.
+  # Each Execution (RunView.executions).
   def executions
-    by_id = {}
-    raw_events.each do |log|
-      a = log["attributes"] || {}
-      kind = a["event.kind"]
-      next unless %w[execution_started execution_ended machine_lost].include?(kind) && a["execution.id"].present?
-
-      e = by_id[a["execution.id"]] ||= { id: a["execution.id"], start: nil, end: nil, reason: nil, exit_code: nil,
-                                         account: nil, vm: nil, form: "headless", attach: nil, duration_seconds: nil,
-                                         lost: false }
-      e[:account] = a["execution.account"].presence || e[:account]
-      e[:vm] = a["execution.vm"].presence || e[:vm]
-      e.merge!(RunView.execution_form(a))
-      if kind == "machine_lost"
-        # The machine went with no notice: the Execution has no end event.
-        e[:lost] = true
-        e[:reason] ||= a["machine_lost.reason"].presence
-      elsif kind == "execution_started"
-        e[:start] = log["time"]
-      else
-        e[:end] = log["time"]
-        e[:reason] = a["execution.reason"].presence
-        e[:exit_code] = a["execution.exit_code"]&.to_i
-      end
-    end
-    by_id.values.each do |e|
-      e[:duration_seconds] = (Time.iso8601(e[:end]) - Time.iso8601(e[:start])).round if e[:start] && e[:end]
-      # Live: it started, has not ended, and its machine is not lost.
-      e[:live] = !!e[:start] && e[:end].nil? && !e[:lost] && !run["closed"]
-    end
+    RunView.executions(run, raw_events)
   end
 
   # The last report event, nil when the Run has none.
@@ -209,7 +304,7 @@ class RunView
 
   def empty_run
     {
-      "id" => id, "seq" => 0, "time" => nil, "kind" => "", "state" => "", "reason" => "", "project" => "",
+      "id" => id, "seq" => 0, "time" => nil, "kind" => "", "run_kind" => "", "state" => "", "reason" => "", "project" => "",
       "repository" => "", "folder" => "", "base_branch" => "", "trigger" => "", "title" => "",
       "actor" => { "kind" => "", "id" => "", "name" => "" }, "pr" => { "url" => "", "outcome" => "" },
       "executions" => 0, "active" => false, "closed" => false,
@@ -219,6 +314,11 @@ class RunView
   def commands
     { message: "solidtrace message #{id} \"<your message>\"", take_over: "solidtrace take-over #{id}",
       hand_back: "solidtrace hand-back #{id} \"<your message>\"", stop: "solidtrace stop #{id}" }
+  end
+
+  # A dev environment takes no message, take-over or hand-back.
+  def environment_commands
+    { stop: "solidtrace stop #{id}", environments: "solidtrace env list" }
   end
 
   def report_h(paths)

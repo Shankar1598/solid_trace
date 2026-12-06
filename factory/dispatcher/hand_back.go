@@ -104,7 +104,7 @@ func (d *Dispatcher) handBackRun(w http.ResponseWriter, r *http.Request, p perso
 		return
 	}
 	id := r.PathValue("id")
-	by := actor{kind: actorPerson, id: p.id, name: p.name}
+	by := actor{kind: actorPerson, id: p.id, name: p.email}
 	err := d.store.handBack(p.organization.id, id, by, p.admin(), text, d.now())
 	var refused *notHandBackable
 	var closed *notMessageable

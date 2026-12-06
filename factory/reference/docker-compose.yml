@@ -23,6 +23,10 @@ services:
       - /etc/squid/factory:/etc/squid/factory
       # The default allowlist (allowlist.txt of factory/reference/squid, edited).
       - /etc/solid-trace-factory/default-allowlist.txt:/etc/solid-trace-factory/default-allowlist.txt:ro
+      # The commands that make and delete the VMs of the dev environments (environment-vm of
+      # factory/reference). The install copies it there also with no environment kind: else
+      # Docker makes an empty directory at that path.
+      - /etc/solid-trace-factory/environment-vm:/etc/solid-trace-factory/environment-vm:ro
     restart: unless-stopped
     mem_limit: 1g
     logging:

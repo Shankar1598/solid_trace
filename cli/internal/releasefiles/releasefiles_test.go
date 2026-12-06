@@ -311,15 +311,19 @@ func TestThePluginsHoldNoInstanceURLAndNoSecret(t *testing.T) {
 	checkNoInstanceURLAndNoSecret(t, pluginDir, url, secret)
 }
 
-// publicHosts are the public forges, with their subdomains. A host that
-// cannot be an instance (localhost, or a name of the reserved example and
-// test domains) and a file URL are allowed too.
-var publicHosts = []string{"github.com", "githubusercontent.com", "bitbucket.org", "bytebucket.org", "gitlab.com"}
+// publicHosts are the public forges and the public sources of the video
+// tools of same-page, with their subdomains. A host that cannot be an
+// instance (localhost, a placeholder such as <bucket>, or a name of the
+// reserved example and test domains) and a file URL are allowed too.
+var publicHosts = []string{"github.com", "githubusercontent.com", "bitbucket.org", "bytebucket.org", "gitlab.com", "astral.sh", "registry.npmjs.org"}
 
 func publicURL(u string) bool {
 	// A URL in a shell string can run into an escape, such as \n.
 	u, _, _ = strings.Cut(u, `\`)
 	if strings.HasPrefix(u, "file:") {
+		return true
+	}
+	if _, rest, _ := strings.Cut(u, "://"); rest == "" || strings.ContainsAny(rest[:1], "<`") {
 		return true
 	}
 	parsed, err := neturl.Parse(strings.TrimRight(u, ").,;'`\\"))
@@ -345,6 +349,10 @@ func TestAPublicURLIsAForgeOrCannotBeAnInstance(t *testing.T) {
 		`http://localhost:1\n'`:                         true,
 		"file://$tmp/api":                               true,
 		"file://}":                                      true,
+		"https://astral.sh/uv/0.12.10/install.sh":       true,
+		"gs://<bucket>/vendor/gsap.min.js":              true,
+		"gs://`":                                        true,
+		"gs://team-bucket/gsap.min.js":                  false,
 		"https://solidtrace.acme.dev/":                  false,
 		"https://github.com.acme.dev/":                  false,
 		"http://10.0.0.3:4000/":                         false,

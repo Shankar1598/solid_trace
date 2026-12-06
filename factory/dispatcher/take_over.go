@@ -89,7 +89,7 @@ func (e *notTakeOverable) Error() string {
 // takeOverRun is a person's take-over of a running Run.
 func (d *Dispatcher) takeOverRun(w http.ResponseWriter, r *http.Request, p person) {
 	id := r.PathValue("id")
-	by := actor{kind: actorPerson, id: p.id, name: p.name}
+	by := actor{kind: actorPerson, id: p.id, name: p.email}
 	queued, err := d.store.takeOver(p.organization.id, id, by, newRunID(), d.now())
 	var refused *notTakeOverable
 	switch {

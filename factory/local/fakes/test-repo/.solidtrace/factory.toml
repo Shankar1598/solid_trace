@@ -3,3 +3,7 @@
 [[checks]]
 name = "readme"
 command = "test -f README.md"
+
+# A dev environment: the setup command starts background work and returns.
+[environment]
+setup = "echo the dev stack starts; (sleep 3600 >/dev/null 2>&1 &)"

@@ -52,9 +52,10 @@ func TestTwentyProcessesThatAddAtOnceGiveTwentyTasks(t *testing.T) {
 		t.Fatal(err)
 	}
 	ids, titles := map[string]bool{}, map[string]bool{}
-	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-		id, title, _ := strings.Cut(line, " queued ")
-		ids[id], titles[title] = true, true
+	for _, line := range strings.Split(string(out), "\n") {
+		if id, title, ok := strings.Cut(strings.TrimPrefix(line, "  "), ",queued,"); ok {
+			ids[id], titles[title] = true, true
+		}
 	}
 	for i := range 20 {
 		if !ids[fmt.Sprintf("t%d", i+1)] || !titles[fmt.Sprintf("Task %d", i)] {

@@ -8,6 +8,7 @@ import (
 	"text/tabwriter"
 
 	"github.com/solidtrace/cli/dispatcherapi"
+	"github.com/solidtrace/cli/internal/axi"
 )
 
 // projectList is a flag that can be given more than one time.
@@ -85,16 +86,15 @@ func senders(ctx context.Context, args []string, env Env) int {
 		fmt.Fprintln(env.Stdout, "No senders.")
 		return 0
 	}
-	tw := tabwriter.NewWriter(env.Stdout, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "ID\tNAME\tPROJECTS\tMADE\tBY\tLAST DELIVERY\tWEBHOOK URL")
-	for _, s := range list {
+	rows := make([][]string, len(list))
+	for i, s := range list {
 		last := "never"
 		if s.LastDeliveryAt != nil {
 			last = s.LastDeliveryAt.UTC().Format(timeFormat)
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", s.ID, s.Name, orText(strings.Join(s.Projects, ","), "(each)"),
-			s.CreatedAt.UTC().Format(timeFormat), s.CreatedBy.Name, last, orText(s.WebhookURL, "-"))
+		rows[i] = []string{s.ID, s.Name, strings.Join(s.Projects, " "), s.CreatedAt.UTC().Format(timeFormat),
+			s.CreatedBy.Name, last, s.WebhookURL}
 	}
-	tw.Flush()
+	axi.Table(env.Stdout, "senders", []string{"id", "name", "projects", "made", "by", "last_delivery", "webhook_url"}, rows)
 	return 0
 }

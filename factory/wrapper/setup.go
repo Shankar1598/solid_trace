@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"strings"
 	"syscall"
@@ -27,11 +28,29 @@ func (e *execution) runSetupCommand(ctx context.Context, environ []string) error
 	cmd.WaitDelay = gitWait
 	var out bytes.Buffer
 	cmd.Stdout = io.MultiWriter(&out, e.log)
+	// A dev environment's setup command starts its background work and
+	// returns. That work keeps its output: a file, not a pipe that closes
+	// when the command returns.
+	var log *os.File
+	if e.environment() {
+		var err error
+		if log, err = os.OpenFile(e.cfg.environmentSetupLog(), os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644); err != nil {
+			return fmt.Errorf("make the setup command's log: %w", err)
+		}
+		defer log.Close()
+		cmd.Stdout = log
+	}
 	cmd.Stderr = cmd.Stdout
 	fmt.Fprintf(e.log, "wrapper: the setup command: %s\n", e.task.Setup)
 	err := e.boundary.Start(cmd)
 	if err == nil {
 		err = cmd.Wait()
+	}
+	if log != nil {
+		if b, rerr := os.ReadFile(log.Name()); rerr == nil {
+			out.Write(b)
+			fmt.Fprintln(e.log, lastLines(string(b), 20))
+		}
 	}
 	if err != nil {
 		text := fmt.Sprintf("the setup command (%s) failed: %v", e.task.Setup, err)

@@ -11,11 +11,16 @@ import { WarningNotice } from '@/components/WarningNotice'
 import {
   actorText,
   checkText,
+  durationText,
   eventDetailText,
   eventKindText,
   executionDurationText,
+  isEnvironment,
+  keptDiskText,
+  startStepText,
   stateText,
   stateTone,
+  type RunEnvironment,
   type RunEvent,
   type RunExecution,
   type RunReport,
@@ -34,7 +39,10 @@ interface RunProps {
   report: RunReport | null
   agent_sessions: { id: string; path: string }[]
   take_over: RunTakeOver | null
-  commands: { message: string; take_over: string; hand_back: string; stop: string }
+  /** A dev environment's attach command and start steps; null for a task Run. */
+  environment: RunEnvironment | null
+  /** A dev environment has only stop and environments. */
+  commands: Partial<Record<CommandName, string>>
   list_path: string
   stop: { can: boolean; path: string; sent_state: string | null }
 }
@@ -95,12 +103,16 @@ export default function RunShow({ run: view, run_memory }: {
           </div>
         )}
         {view.take_over && <TakeOver takeOver={view.take_over} />}
+        {view.environment && <Environment run={run} environment={view.environment} />}
         <Facts view={view} />
         <Executions executions={view.executions} />
-        {view.report ? <Report report={view.report} /> : <Section title="Report"><None text="No report yet." /></Section>}
-        <Deferred data="run_memory" fallback={<Section title="Memory"><None text="Loading the Factory memory…" /></Section>}>
-          {run_memory ? <Memory memory={run_memory} /> : <></>}
-        </Deferred>
+        {/* A dev environment has no agent: no report, Evidence or Factory memory. */}
+        {!isEnvironment(run) && <>
+          {view.report ? <Report report={view.report} /> : <Section title="Report"><None text="No report yet." /></Section>}
+          <Deferred data="run_memory" fallback={<Section title="Memory"><None text="Loading the Factory memory…" /></Section>}>
+            {run_memory ? <Memory memory={run_memory} /> : <></>}
+          </Deferred>
+        </>}
         <Events title="Interventions" events={view.interventions} empty="No person steered this Run." />
         <Events title="Events" events={view.events} empty="No events." />
         <Commands commands={view.commands} />
@@ -176,6 +188,59 @@ function TakeOver({ takeOver }: { takeOver: RunTakeOver }) {
   )
 }
 
+/** A dev environment: the command that attaches to its shell, its VM and machine kind, its kept disks, and the steps of its start. */
+function Environment({ run, environment }: { run: RunRow; environment: RunEnvironment }) {
+  return (
+    <Section title="Dev environment">
+      <dl className="mb-3 grid gap-x-6 gap-y-2 sm:grid-cols-[10rem_1fr]">
+        <dt className="text-muted-foreground">Machine kind</dt>
+        <dd className="font-mono text-xs" data-environment="machine-kind">{run.machine_kind || '-'}</dd>
+        <dt className="text-muted-foreground">VM</dt>
+        <dd className="font-mono text-xs" data-environment="vm">{run.vm || '-'}</dd>
+        <dt className="text-muted-foreground">Attach with</dt>
+        <dd className="min-w-0">
+          {environment.attach
+            ? <code className="bg-muted px-1.5 py-0.5 text-xs break-words whitespace-pre-wrap" data-environment="attach">{environment.attach}</code>
+            : <None text="No attach command: the shell does not run." />}
+          {environment.attach && !environment.ready && (
+            <p className="mt-1 text-xs text-muted-foreground" data-environment="not-ready">The shell is not ready yet: the clone and the setup command run first.</p>
+          )}
+        </dd>
+        {environment.disks.length > 0 && (
+          <>
+            <dt className="text-muted-foreground">Kept disk</dt>
+            <dd className="min-w-0">
+              <ul className="space-y-1">
+                {environment.disks.map(disk => (
+                  <li key={disk.name} data-kept-disk={disk.name}>
+                    <span className="font-mono text-xs">{disk.name}</span>{' '}
+                    <span className="text-muted-foreground">{keptDiskText(disk, when)}</span>
+                  </li>
+                ))}
+              </ul>
+              {environment.disks.some(disk => !disk.deleted_at) && (
+                <p className="mt-1 text-xs text-muted-foreground">The next dev environment of this branch mounts the newest kept disk at ~/previous, read only.</p>
+              )}
+            </dd>
+          </>
+        )}
+      </dl>
+      <h3 className="mb-1 font-medium">Start steps</h3>
+      {environment.start_steps.length === 0 ? <None text="No step yet." /> : (
+        <ol className="space-y-1">
+          {environment.start_steps.map(step => (
+            <li key={step.name} data-start-step={step.name} className="flex flex-wrap items-baseline gap-x-3">
+              <span className="font-mono text-xs whitespace-nowrap text-muted-foreground">{when(step.time)}</span>
+              <span className="font-medium">{startStepText(step.name)}</span>
+              {step.seconds !== null && <span className="text-muted-foreground">after {durationText(step.seconds)}</span>}
+            </li>
+          ))}
+        </ol>
+      )}
+    </Section>
+  )
+}
+
 function Facts({ view }: { view: RunProps }) {
   const run = view.run
   const facts: [string, React.ReactNode][] = [
@@ -186,13 +251,16 @@ function Facts({ view }: { view: RunProps }) {
     ['Repository', <span className="font-mono text-xs">{run.repository}</span>],
     ['Folder', run.folder ? <span className="font-mono text-xs">{run.folder}</span> : <None text="The root" />],
     ['Base branch', run.base_branch ? <span className="font-mono text-xs">{run.base_branch}</span> : <None text="The default branch" />],
+  ]
+  // A dev environment opens no PR and has no Agent session.
+  if (!isEnvironment(run)) facts.push(
     ['PR', run.pr.url
       ? <span><a href={run.pr.url} className="underline underline-offset-2" target="_blank" rel="noreferrer">{run.pr.url}</a>{run.pr.outcome ? ` (${run.pr.outcome})` : ' (open)'}</span>
       : <None text="No PR" />],
     ['Agent sessions', view.agent_sessions.length
       ? <span className="flex flex-col">{view.agent_sessions.map(s => <Link key={s.id} href={s.path} className="font-mono text-xs underline underline-offset-2">{s.id}</Link>)}</span>
       : <None />],
-  ]
+  )
   return (
     <Section title="Run">
       <dl className="grid gap-x-6 gap-y-2 sm:grid-cols-[10rem_1fr]">
@@ -343,11 +411,18 @@ function Events({ title, events, empty }: { title: string; events: RunEvent[]; e
   )
 }
 
+type CommandName = 'message' | 'take_over' | 'hand_back' | 'stop' | 'environments'
+
+const COMMAND_LABELS: [CommandName, string][] = [
+  ['message', 'Message the Run'], ['take_over', 'Take over the Run'], ['hand_back', 'Hand the Run back'],
+  ['stop', 'Stop the Run'], ['environments', 'List your dev environments'],
+]
+
 function Commands({ commands }: { commands: RunProps['commands'] }) {
-  const rows: [string, string][] = [
-    ['Message the Run', commands.message], ['Take over the Run', commands.take_over],
-    ['Hand the Run back', commands.hand_back], ['Stop the Run', commands.stop],
-  ]
+  const rows = COMMAND_LABELS.flatMap(([name, label]): [string, string][] => {
+    const command = commands[name]
+    return command ? [[label, command]] : []
+  })
   return (
     <Section title="CLI commands">
       <dl className="grid gap-x-6 gap-y-2 sm:grid-cols-[10rem_1fr]">

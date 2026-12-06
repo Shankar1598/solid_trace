@@ -1,6 +1,6 @@
 ---
 name: same-page
-description: "Before the work starts, say the ask back: the problem, the goal, why it matters, what done looks like, what is out of scope, and what is not sure."
+description: "Before the work starts, say the ask back: the problem, the goal, why it matters, what done looks like, what is out of scope, and what is not sure. Then a page of it for a reviewer, and a narrated video on request."
 disable-model-invocation: true
 ---
 
@@ -20,3 +20,6 @@ Show the person what you understood of their ask, so they can correct it before 
 
    Use your own words in each part. A copy of the person's words does not show what you understood. When the ask does not tell a part, give your best guess, mark it "(guess)", and add its question to **Not sure**.
 4. Wait for the person. When they correct a part, give the changed parts again, and wait again. The work starts when the person confirms all six parts.
+5. When the person confirms, size the work:
+   - **Small**: it changes one part of the product, your reply has 2 decisions or fewer, and it needs no word that a reviewer does not know. Stop here: your reply is the brief.
+   - **Not small**: read `${CLAUDE_SKILL_DIR}/brief.md` and follow it. It makes a page for a reviewer who was not in this conversation, with the six parts and the decisions taken, each with its reason.

@@ -8,12 +8,11 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"strconv"
+	"slices"
 	"time"
 
-	"github.com/solidtrace/cli/agentapi"
-	"github.com/solidtrace/cli/agenttask"
 	"github.com/solidtrace/cli/credentials"
+	"github.com/solidtrace/cli/internal/axi"
 	"github.com/solidtrace/cli/signin"
 )
 
@@ -70,467 +69,147 @@ type Env struct {
 	OpenTerminal func() (Terminal, error)
 }
 
-var usage = `solidtrace: the SolidTrace agent CLI.
+// verb is one command of solidtrace, such as runs.
+type verb struct {
+	name string
+	// synopsis is the verb's line in the index: its form, two spaces, and
+	// what it does.
+	synopsis string
+	// help is what `solidtrace VERB --help` prints: each form of the verb,
+	// with what it does.
+	help string
+	// command is true when the verb's arguments are a command to run, such
+	// as `check du -h`: only a first -h or --help asks for help.
+	command bool
+	run     func(ctx context.Context, args []string, env Env) int
+}
 
-Usage:
-  solidtrace login [--device] [--ingest-url URL] [Console URL]
-      Sign in through SolidTrace in your browser, or with a code (--device)
-      on a machine with no browser. The first sign-in to an instance needs
-      --ingest-url: Console's capture setup page gives the login command.
-  solidtrace capture
-      Upload the new bytes of the Agent session that the Claude Code hook
-      input on stdin names, when its repository is captured. It always
-      exits 0; a failure goes to capture.log in the config directory. At
-      SessionStart it sweeps each Agent session on the machine and sends
-      what was not sent.
-  solidtrace capture --detach
-      The same, in the background: it reads the hook input, starts
-      solidtrace capture with it, and returns at once. The hooks of the
-      SolidTrace plugin for Claude Code run this. PostToolUse starts at
-      most one capture in 30 seconds for each Agent session. At
-      SessionStart in a repository whose task list an Admin turned on, it
-      also prints the instruction to keep the Agent tasks as the agent's
-      context, from the captured repositories list kept on this machine
-      (not in a Run).
-  solidtrace capture status [--all]
-      Show whether capture works on this machine: each setup step (the
-      sign-in, the Claude Code plugin, the captured repositories list and
-      the uploads) as done, waiting or not done, with what to do, and a
-      count of the Agent sessions on this machine as uploaded, not
-      captured, failed or not checked yet. --all lists each Agent session.
-  solidtrace auto-update on|off
-      Turn auto-update on or off on this machine (default off). When it
-      is on, the background capture compares the release of your
-      SolidTrace instance with this solidtrace after each upload. When the
-      instance's release is newer, the capture runs the setup script of
-      that release, in the folder of this solidtrace: it installs the
-      solidtrace CLI, the marketplace and the solidtrace plugin of that
-      release. It tries at most one time each hour, and never installs an
-      older release or a build that is not a release. Its output goes to
-      capture.log in the config directory. The new plugin loads in the
-      next Claude Code session, or after /reload-plugins. capture status
-      shows the setting.
-  solidtrace bitbucket login
-      Save your Bitbucket email and API token, for open-pr and update-pr
-      on bitbucket.org. It tells you where to make the token, and reads
-      the email and the token (with no echo) from the terminal, not from
-      stdin. It checks them with Bitbucket, and then sets BITBUCKET_EMAIL
-      and BITBUCKET_TOKEN in env of Claude Code's settings.json
-      (CLAUDE_CONFIG_DIR, else ~/.claude). It keeps the other settings and
-      the mode of the file, and never prints the token. With no terminal
-      (such as a ! command in Claude Code), it stops: run it in a terminal.
-  solidtrace resume SESSION_ID [--print] [-- CLAUDE_ARGS...]
-      Continue an Agent session of your Organization. Run it in a
-      checkout of the repository of the Agent session. When this machine
-      has the Agent session, and the folder where it started, resume
-      starts claude --resume SESSION_ID in that folder, with the same id.
-      Else it downloads the Agent session from SolidTrace into a
-      temporary folder, and starts a new Agent session from its history
-      (claude --resume <transcript> --fork-session) in the folder of the
-      Agent session. The first Agent session does not change. When the
-      checkout is not on the branch of the Agent session, resume tells
-      you how to get the branch. SolidTrace does not have work that was
-      not pushed. Arguments after -- go to claude. --print prints the
-      command and its folder, and does not start Claude Code. A download
-      needs a sign-in with sessions:download. With an older sign-in, run
-      solidtrace login again.
-  solidtrace start [--project PROJECT] [--branch BRANCH] [--interactive] [--dispatcher URL]
-          PROMPT
-      Start a Run: an agent works on PROMPT with the Factory settings of
-      PROJECT. With no --project, the Project is the one whose Factory
-      settings name the current git repository and a folder that holds
-      the current folder (the deepest folder wins). It prints the Run's
-      id and its link in Console. With --interactive, the Run starts in
-      a terminal that you attach to, with no headless agent first: the
-      agent works on PROMPT there. The command waits until the Run's
-      Execution runs, and prints the machine and the command that
-      attaches you. When you leave the Agent session, the Run ends as a
-      take-over does. The first Dispatcher verb needs
-      --dispatcher with the Dispatcher's URL, which your operator gives;
-      later verbs use the same URL.
-  solidtrace stop [--dispatcher URL] RUN_ID
-      Stop a Run that is queued, running, or waiting on a person or an
-      account limit. The Run is stopped at once; its agent is
-      interrupted and its Execution ends. A message continues a stopped
-      Run.
-  solidtrace switch-account [--dispatcher URL] RUN_ID
-      Move a Run that waits on an account limit to another subscription
-      account that is free. The Run is queued, and a new Execution
-      continues its Agent session on that account. With no other account
-      free, the switch is refused with the first reset time.
-  solidtrace message [--dispatcher URL] RUN_ID MESSAGE
-      Send MESSAGE to a Run. The agent of a running Run gets it when its
-      current tool call ends, in the same turn, or in a new turn; there
-      is no interrupt. A queued Run's agent gets it after the prompt. A
-      Run that waits on a person, is done, failed or stopped is queued:
-      a new Execution continues its Agent session with the message. A
-      Run that waits on an account limit or is taken over keeps it until
-      the Run continues. A Closed Run refuses it. A message that the
-      agent did not get goes to a new Execution.
-  solidtrace interrupt [--dispatcher URL] RUN_ID [MESSAGE]
-      Interrupt the agent of a running Run at once: its current tool call
-      stops. With MESSAGE, the agent gets it in the same Execution when
-      its turn stops, and works on. With no MESSAGE, the Execution ends,
-      and the Run waits on a person; a message continues it.
-  solidtrace take-over [--dispatcher URL] RUN_ID
-      Take over a Run. A running Run: its agent is interrupted, and the same
-      Agent session continues in a terminal on the same machine. It
-      prints the machine and the command that attaches you (for example
-      in the Herdr app). When you leave the Agent session, a report that
-      you made in it sets the Run's state; with no report, the Run waits
-      on a person. To give the Run back to the agent, use hand-back.
-      A Run that waits on a person, is done, failed or
-      stopped is queued: a new Execution continues its Agent session in a
-      terminal on a new machine, and the Run page shows the machine and
-      the command that attaches you. A Run that waits on an account
-      limit refuses it, with the reset time.
-  solidtrace hand-back [--dispatcher URL] RUN_ID [MESSAGE]
-      Hand a taken-over Run back to the agent. The take-over ends as at
-      a stop: the work that you did not commit is saved, and your
-      commits are pushed. Then the Run is queued, and a headless
-      Execution continues the same Agent session with MESSAGE, with the
-      saved work restored, to its report and PR. With no MESSAGE, the
-      agent is told to continue the task. Only the person who took the
-      Run over, or an Admin, can hand it back.
-  solidtrace wait [--dispatcher URL] RUN_ID...
-      Wait until one or more of the Runs waits on a person, is done,
-      failed or stopped, or is closed. It reads each Run every 15
-      seconds, the first time at once, and looks at the state, not at a
-      change: a Run that already waits ends the wait at once. It prints
-      each Run that ended the wait (its id, state, reason, question,
-      summary and link), and exits 0. Before the next wait, answer each
-      Run that ended the wait, or remove its id: else it ends the next
-      wait at once. A read that gets no answer does not end the wait, up
-      to 30 in a row. In a Claude Code session, run it in the background
-      (the Bash tool's run_in_background): Claude Code wakes the Agent
-      session when the command ends. Ctrl-C stops the wait, not the Runs.
-  solidtrace runs list [--dispatcher URL]
-      List the Runs of your Organization, newest first.
-  solidtrace runs get [--dispatcher URL] RUN_ID
-      Show one Run: its state, Project and prompt.
-  solidtrace projects list [--dispatcher URL]
-      List the Factory settings of your Organization's Projects.
-  solidtrace projects get [--dispatcher URL] PROJECT
-      Show a Project's Factory settings.
-  solidtrace projects set PROJECT --repository REPOSITORY [--folder FOLDER]
-          [--base-branch BRANCH] [--connection NAME] [--dispatcher URL]
-      Save a Project's Factory settings (an Admin only). REPOSITORY is
-      host/workspace/name or its clone URL. Several Projects can name one
-      repository, each with its folder. Each value that you do not give
-      is cleared: no folder is the root, and no base branch is the
-      repository's default branch.
-  solidtrace connections list [--dispatcher URL]
-      List your Organization's connections (never their tokens or
-      secrets), with the webhook URL of each connection that sends
-      webhooks and the time of its last webhook.
-  solidtrace connections set NAME [--kind bitbucket] [--dispatcher URL] < TOKEN
-      Save a connection with the token on stdin, or replace its token
-      (an Admin only). The Dispatcher keeps the token encrypted.
-  solidtrace connections add linear NAME --client-id ID [--team KEY] [--port PORT]
-          [--dispatcher URL] < CLIENT_SECRET
-      Install the Linear OAuth app as the connection NAME (an Admin only),
-      with the app's client secret on stdin. It opens Linear's approval
-      page with actor=app, so the factory's status changes and comments
-      show as the app. The app's callback URL must be
-      http://localhost:PORT/callback (PORT 47615 by default). The
-      Dispatcher keeps the tokens encrypted and refreshes them. The
-      connection is of the Linear team KEY, such as ENG; leave out
-      --team when the app can read only one team. Run it again to
-      install the app again.
-  solidtrace connections webhook-secret NAME [--dispatcher URL] < SECRET
-      Save the secret that signs the connection's webhooks, with the
-      secret on stdin (an Admin only). Paste its webhook URL into the
-      connection's service. The Dispatcher keeps the secret encrypted.
-  solidtrace senders list [--dispatcher URL]
-      List your Organization's senders of the generic webhook (never
-      their secrets), with each webhook URL and the time of the last
-      delivery.
-  solidtrace senders create NAME [--project PROJECT]... [--dispatcher URL]
-      Make a sender (an Admin only): a tool that starts Runs with signed
-      requests to its webhook URL, in the Projects that you give (none is
-      each Project). It prints the sender's secret one time only.
-  solidtrace senders delete SENDER_ID [--dispatcher URL]
-      Delete a sender (an Admin only). Its webhook URL then gets 404.
-  solidtrace schedules list [--project PROJECT] [--dispatcher URL]
-      List your Organization's schedules, with the next fire time and the
-      last Run of each.
-  solidtrace schedules get ID
-      Show one schedule.
-  solidtrace schedules create PROJECT --name NAME --cron CRON
-          [--time-zone ZONE] [--base-branch BRANCH] PROMPT
-      Make a schedule: at each fire time of CRON (five fields: minute,
-      hour, day of the month, month, day of the week) in ZONE (an IANA
-      time zone; none is UTC), it starts a Run of PROJECT with PROMPT.
-      The shortest interval between two fire times is 1 hour, unless your
-      operator sets another. A fire time while the schedule's last Run is
-      active starts no Run.
-  solidtrace schedules update ID [--name NAME] [--cron CRON]
-          [--time-zone ZONE] [--base-branch BRANCH] [--prompt PROMPT]
-      Change the values that you give.
-  solidtrace schedules pause ID
-  solidtrace schedules continue ID
-      Stop the schedule's fire times at once, or start them again from
-      now. A Run that the schedule started continues.
-  solidtrace schedules delete ID
-      Delete the schedule. The Runs that it started continue.
-  solidtrace check [COMMAND...]
-      Inside a Run only: the factory's tool runs the checks and records
-      them in the Run's artifacts (the command, the exit status, the
-      time and the last 100 lines of output). With no COMMAND, it runs
-      each check of the factory file; with a COMMAND, it runs that
-      command (sh -c). The next report sends the records. A check that
-      you run with a tool of your own is not a check. Exit 1 when a
-      check failed.
-  solidtrace report --outcome done|needs-a-person|failed --summary TEXT
-          [--question TEXT] [--cause-report TEXT]
-      Inside a Run only: report the outcome of your work to the wrapper.
-      The last report sets the Run's outcome. needs-a-person needs
-      --question, and ends the Execution at once; a person's answer
-      continues the Run. --cause-report goes with done, in a Run that
-      an Issue or a Monitor started: the cause and what proves it.
-  solidtrace pr --title TEXT [--description TEXT]
-      Inside a Run only: push the Run's branch, and open its PR to the
-      base branch. Each later pr updates the title and description of
-      the same PR (a flag that you do not give stays as it is). pr never
-      merges.
-  solidtrace review sessions [--branch B] [--base REF] [--session ID] [--days N] [--all]
-      Print as JSON the Agent sessions on this machine that link to the PR
-      of branch B (default: the current branch) since REF (default: the
-      merge base with origin/HEAD, else with main), in the git repository
-      of the current folder. It reads the main transcripts that changed in
-      the last N days (default 14) with a cwd in the repository or in one
-      of its worktrees, and the transcripts of their subagents. The links
-      of a session are: the PR's commits whose subject is the subject of
-      the message of one of its git commit or git merge commands (a strong
-      link), its lines on branch B, and the PR's files that it edited. A
-      session with a strong link or lines on branch B is in the
-      repository, also when its worktree was removed. A transcript that
-      cannot be read is skipped with a warning. --session ID is the
-      current session: it is always in the list, and an error in its
-      transcript stops the command. --all also lists the repository's
-      sessions with no link.
-  solidtrace review digest --session ID... | --file PATH... [--skills REGEX]
-      Print the review timeline of one or more Claude Code transcripts as
-      JSON, for an agent that records what a review found and what
-      happened to each finding. Give --session or --file once for each
-      session. --session finds <projects>/*/ID.jsonl in CLAUDE_CONFIG_DIR
-      (else ~/.claude); --file reads PATH. The events of all sessions are
-      in one list in time order, and each event names its session. Each
-      session has its task (the first person message, or a first slash
-      command that is not one such as /clear or /model), the person's
-      messages and answers, the commits and the subagents' prompts, and
-      from its first review on also: each review's start, the agent's
-      texts, each solidtrace-findings block, the subagents' reports and
-      the edits that the tool did. A session that starts after a review of
-      another session keeps all its events. A review is a skill whose name
-      matches --skills (by default a name whose last part is review or
-      interrogate, or ends in -review), that a person or the agent starts,
-      or a solidtrace-findings block. A block comes from a solidtrace
-      review block or solidtrace review fixed command (the whole blocks
-      that it printed; when a command that did not fail printed fewer
-      than the heredocs or here-strings that review block reads, the
-      rest from these; a command that did not fail and gives no block is
-      a block with an error), and from the agent's text or a subagent's
-      report. With --session, the digest also reads the session's
-      subagent transcripts (<projects>/*/ID/subagents/*.jsonl), and
-      takes from them only the blocks of those two commands, by the same
-      rule. Each block of a subagent has its
-      agent id as its writer (no writer is the main transcript). A block
-      in a text or a report that is the same JSON as the block of a
-      command in the same session is not in the digest again.
-  solidtrace review check --digest PATH --record PATH
-      Check a review record (open-pr's record.md, version 2) against the
-      digest that it was made from: each outcome, event type, decision
-      and found_by kind is known; each event has the source block or
-      record and evidence that is in the digest; the story is filled in;
-      the record has the digest's sessions, and reviews when the digest
-      has runs; each finding of each solidtrace-findings block (update
-      blocks too) is in the record with its block events; the findings
-      of an update block are on the run that it names, of the same
-      session and writer; each outcome agrees with its events; each
-      finding that a commit's Review-Findings trailer names (the latest
-      block of that run of the main transcript before the commit) has a
-      fix event with no run that found it again between them;
-      each confirmation's given is true or false; and round, when it is
-      there, is 1 or more. Print the counts, the problems and the warnings
-      (a block of the digest that cannot be read) as JSON. Exit 1 when
-      there is a problem, 2 when a file cannot be read.
-  solidtrace review record --digest PATH [--notes PATH] [--pr URL] [--pr-body FILE] [--round N]
-      Print as JSON the review record (version 2) of a digest. Without
-      --notes, it is the mechanical part: one run for each findings block
-      that is not an update block and for each review start with no
-      block, numbered in time order; each block finding with the id
-      <run>.<block id> and its events; a refound finding on the earlier
-      finding of its writer; the events of each update block on the
-      finding of the run that it names, of the same writer; a fix event
-      for a finding that a commit's Review-Findings trailer names (the
-      latest block of that run before the commit), when no other fix
-      event has the commit with no run that found it again between
-      them; the confirmations; and each finding's outcome from its
-      events. --notes adds what needs reading: the story, more events,
-      the findings from outside the reviews (P, A and X) and of a review
-      start with no block (T<run>-<n>), each confirmation's given, and
-      low confidence. Then each outcome is worked out again. --pr sets
-      pr (default null), --pr-body sets pr_body to the text of FILE (the
-      PR body; default none), and --round sets round (default 1). A block
-      that the record cannot read or place is a warning on stderr. Exit
-      1 when the notes name a finding, a confirmation or an evidence uuid
-      that is not there, or are not of their shape, or when the PR body
-      has more than 65536 characters (GitHub's limit); 2 when a file
-      cannot be read.
-  solidtrace review fixed [COMMIT]
-      Print one solidtrace-findings update block for each run that the
-      Review-Findings trailers of COMMIT (default HEAD) name, with a fix
-      event for each finding: the commit's full hash and the files that
-      it changes (all of them: git cannot say which file fixed which
-      finding), in the form of review block. Exit 1 when the commit has
-      no Review-Findings trailer.
-  solidtrace review block
-      Read one solidtrace-findings block (code-review's findings.md,
-      version 2) as JSON on stdin, check it, and print it as one fenced
-      solidtrace-findings block of compact JSON. A run block has run,
-      skill, trigger, stage, step, base, head, reviewers, verifier,
-      findings, confirmations and dropped (skipped is optional); an
-      update block has update and findings with id and events only. A
-      field that the format does not have is a problem. Exit 1 with each
-      problem on stderr when the block is not valid.
-  solidtrace review final FILE [--session ID]
-      Check the review record of a PR in FILE (version 2, as review
-      record writes it), and write it with a rename to
-      <project folder>/<ID>/solidtrace/review-records/round-<n>-<h>.json,
-      the folder of the Agent session in CLAUDE_CONFIG_DIR (else
-      ~/.claude). <h> is the first 12 hex characters of the SHA-256 of
-      the record's pr. The Agent session is --session, else
-      ` + ClaudeSessionEnv + `, which Claude Code sets. When the session
-      has a transcript in more than one project folder, the folder of
-      the transcript that changed last is the one. open-pr and update-pr
-      end with this command. The capture uploads the file with the Agent
-      session, and SolidTrace keeps the record from it. A round written
-      again replaces its file. It prints the round, the counts of
-      findings and fixed findings, and the path on one line. Exit 1 when
-      the file is more than ` + recordLimit + `, is not a record of version
-      2, has a field that the record does not have, has no sessions or no
-      findings, or has a round below 1 or above 4294967295; when there is
-      no Agent session, or it has no transcript; or when a folder of the
-      path is a symbolic link, or the write fails.
-  solidtrace review models
-      Print the model and the effort of each role of the review skills,
-      one line each: <role> <model> <effort>, and deep-review[<n>]
-      <model> <effort> for each adversary. The values come from [models]
-      of .solidtrace/review.toml at the git top level of the current
-      folder, else from the defaults. A value that is not valid gives the
-      default, with a line on stderr. inherit is the model alias of the
-      latest assistant line of the transcript of ` + ClaudeSessionEnv + `
-      (inherit when there is none), and, for a value with no effort,
-      CLAUDE_EFFORT (high when it is empty). A model with no effort runs
-      at high. The sessions role has an effort only when its value has
-      one.
-  solidtrace task add TITLE [--start] [--session ID]
-  solidtrace task start ID [--session ID]
-  solidtrace task done ID [--session ID]
-  solidtrace task drop ID [--session ID]
-  solidtrace task list [--json] [--session ID]
-      Keep the list of the Agent tasks of the Agent session: the steps of
-      its work, which its agent and its subagents add, start and end. The
-      Agent session is --session, else ` + ClaudeSessionEnv + `, which
-      Claude Code sets. The list is
-      <project folder>/<Agent session>/solidtrace/tasks.json, which uploads
-      with the Agent session. add gives the open Agent task (queued or in
-      progress) with TITLE when there is one, and --start starts it. start
-      also reopens an Agent task that is done or dropped. TITLE is one line
-      of at most ` + strconv.Itoa(agenttask.MaxTitle) + ` characters. Each command prints the Agent task
-      as <id> <state> <title>, and changes nothing when it runs again. list
-      prints each Agent task, and --json prints the file's object. Exit 1
-      when there is no Agent session, or it has no transcript; when there
-      is no Agent task ID, or TITLE is not valid; when the file would be
-      more than ` + strconv.Itoa(agenttask.FileLimit) + ` bytes, or is not a list of version 1; or when
-      a change finds a symbolic link in the path, or the write fails.
-  solidtrace artifact add FILE... [--caption TEXT] [--session ID]
-      Upload each FILE as an Artifact of the Agent session: a PNG,
-      JPEG, WebP or GIF image, or an MP4 or WebM video, of at most ` + artifactLimit + `,
-      or a Markdown text file in UTF-8 (for example a test report) of at
-      most ` + markdownLimit + `, that proves a PR. The Agent session is --session, else
-      ` + ClaudeSessionEnv + `, which Claude Code sets. --caption (at most
-      ` + strconv.Itoa(agentapi.MaxArtifactCaption) + ` characters) goes with each FILE. For each FILE it prints one
-      line: the link to the file's page in Console, the type and the size.
-      Members of the Organization open the link after they sign in. The
-      same FILE again gives the same link. A FILE that fails prints its
-      error, and the next FILE uploads. Exit 1 when a FILE failed.
-  solidtrace version
-      Print the version of this solidtrace.
-`
-
-// Run runs the command of args and returns its exit code.
+// Run runs the command of args and returns its exit code. With no args it
+// shows the home view, and -h or --help before -- shows the verb's help. A
+// call that the verb cannot run (exit 2) ends with the help of the verb on
+// stderr, or with a line that tells how to get it.
 func Run(ctx context.Context, args []string, env Env) int {
 	if len(args) == 0 {
-		fmt.Fprint(env.Stderr, usage)
-		return 2
-	}
-	switch args[0] {
-	case "login":
-		return login(ctx, args[1:], env)
-	case "capture":
-		if len(args) > 1 && args[1] == "status" {
-			return captureStatus(ctx, args[2:], env)
-		}
-		if len(args) > 1 && args[1] == "--detach" {
-			return detachHook(ctx, env)
-		}
-		return captureHook(ctx, env)
-	case "auto-update":
-		return autoUpdateCommand(args[1:], env)
-	case "bitbucket":
-		return bitbucket(ctx, args[1:], env)
-	case "start":
-		return start(ctx, args[1:], env)
-	case "runs":
-		return runs(ctx, args[1:], env)
-	case "stop":
-		return stop(ctx, args[1:], env)
-	case "switch-account":
-		return switchAccount(ctx, args[1:], env)
-	case "message":
-		return message(ctx, args[1:], env)
-	case "take-over":
-		return takeOver(ctx, args[1:], env)
-	case "hand-back":
-		return handBack(ctx, args[1:], env)
-	case "interrupt":
-		return interrupt(ctx, args[1:], env)
-	case "wait":
-		return wait(ctx, args[1:], env)
-	case "projects":
-		return projects(ctx, args[1:], env)
-	case "connections":
-		return connections(ctx, args[1:], env)
-	case "senders":
-		return senders(ctx, args[1:], env)
-	case "schedules":
-		return schedules(ctx, args[1:], env)
-	case "check":
-		return check(ctx, args[1:], env)
-	case "report":
-		return report(ctx, args[1:], env)
-	case "pr":
-		return pr(ctx, args[1:], env)
-	case "review":
-		return reviewCommand(ctx, args[1:], env)
-	case "task":
-		return taskCommand(args[1:], env)
-	case "artifact":
-		return artifact(ctx, args[1:], env)
-	case "resume":
-		return resume(ctx, args[1:], env)
-	case "version", "--version":
-		fmt.Fprintf(env.Stdout, "solidtrace %s\n", env.Version)
+		writeHomeView(ctx, env)
 		return 0
+	}
+	name := args[0]
+	switch name {
 	case "help", "-h", "--help":
-		fmt.Fprint(env.Stdout, usage)
+		topic := "help"
+		if name == "help" && len(args) > 1 {
+			topic = args[1]
+		}
+		switch topic {
+		case "help", "-h", "--help":
+			writeIndex(env.Stdout)
+			return 0
+		case "--version":
+			topic = "version"
+		}
+		v, ok := findVerb(topic)
+		if !ok {
+			return unknownCommand(env, topic)
+		}
+		fmt.Fprint(env.Stdout, v.help)
 		return 0
-	default:
-		fmt.Fprintf(env.Stderr, "solidtrace: unknown command %q\n\n%s", args[0], usage)
-		return 2
+	case "--version":
+		name = "version"
 	}
+	v, ok := findVerb(name)
+	if !ok {
+		return unknownCommand(env, name)
+	}
+	helpArgs := args[1:]
+	if v.command {
+		helpArgs = helpArgs[:min(1, len(helpArgs))]
+	}
+	if asksForHelp(helpArgs) {
+		fmt.Fprint(env.Stdout, v.help)
+		return 0
+	}
+	stderr := &verbStderr{Writer: env.Stderr}
+	env.Stderr = stderr
+	code := v.run(ctx, args[1:], env)
+	if code == 2 && !stderr.helpWritten {
+		axi.Help(stderr, "Run `solidtrace "+v.name+" --help`")
+	}
+	return code
+}
+
+// verbStderr is the stderr of a verb. It knows whether wrongCall wrote the
+// help of the verb on it.
+type verbStderr struct {
+	io.Writer
+	helpWritten bool
+}
+
+func findVerb(name string) (verb, bool) {
+	i := slices.IndexFunc(verbs, func(v verb) bool { return v.name == name })
+	if i < 0 {
+		return verb{}, false
+	}
+	return verbs[i], true
+}
+
+// asksForHelp is true when -h or --help comes before "--".
+func asksForHelp(args []string) bool {
+	for _, a := range args {
+		switch a {
+		case "--":
+			return false
+		case "-h", "--help", "-help":
+			return true
+		}
+	}
+	return false
+}
+
+// wrongCall writes the help of the verb name on stderr, for a call that the
+// verb cannot run, and gives exit 2.
+func wrongCall(env Env, name string) int {
+	v, _ := findVerb(name)
+	fmt.Fprint(env.Stderr, v.help)
+	if stderr, ok := env.Stderr.(*verbStderr); ok {
+		stderr.helpWritten = true
+	}
+	return 2
+}
+
+func unknownCommand(env Env, name string) int {
+	fmt.Fprintf(env.Stderr, "solidtrace: unknown command %q\n", name)
+	axi.Help(env.Stderr, "Run `solidtrace --help`")
+	return 2
+}
+
+// writeIndex writes one line for each verb, and the next steps.
+func writeIndex(w io.Writer) {
+	fmt.Fprintln(w, "solidtrace: the SolidTrace agent CLI. Usage: solidtrace <command> [arguments]")
+	synopses := make([]string, len(verbs))
+	for i, v := range verbs {
+		synopses[i] = v.synopsis
+	}
+	axi.Lines(w, "commands", synopses...)
+	axi.Help(w, "Run `solidtrace <command> --help` for the arguments of one command",
+		"Run `solidtrace` to see the state of this machine")
+}
+
+func captureCommand(ctx context.Context, args []string, env Env) int {
+	if len(args) > 0 && args[0] == "status" {
+		return captureStatus(ctx, args[1:], env)
+	}
+	if len(args) > 0 && args[0] == "--detach" {
+		return detachHook(ctx, env)
+	}
+	return captureHook(ctx, env)
+}
+
+func printVersion(_ context.Context, args []string, env Env) int {
+	if len(args) > 0 {
+		return wrongCall(env, "version")
+	}
+	fmt.Fprintf(env.Stdout, "solidtrace %s\n", env.Version)
+	return 0
 }
 
 func (env Env) store() credentials.Store {
