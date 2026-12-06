@@ -324,13 +324,13 @@ _Avoid_: PR status, PR outcome
 The commit that the last review of a PR saw: the `head` of the review run with the latest `start`, of the runs in the PR's newest **Review record** that have a `head`. The PR's commits after it are the commits that no review saw. A record from a CLI before v0.27.2 has none.
 _Avoid_: last reviewed commit, review head
 
-**Evidence file**:
-A screenshot, a video, or a Markdown text file that an agent uploads with `solidtrace evidence add` to prove a PR: a PNG, JPEG, WebP or GIF image, or an MP4 or WebM video, of at most 32 MiB, or a Markdown text file in UTF-8, of at most 1 MiB. It belongs to the **Agent session** that uploaded it. EventStore keeps it, and the PR body links to its page in **Console**, which each member of the **Organization** can open after sign-in. **Evidence Retention** deletes it.
-_Avoid_: attachment, artifact, upload, screenshot (alone), Evidence (alone), a file of a **Run**'s **Evidence**
+**Artifact**:
+A screenshot, a video, or a Markdown text file that an agent uploads with `solidtrace artifact add` to prove a PR: a PNG, JPEG, WebP or GIF image, or an MP4 or WebM video, of at most 32 MiB, or a Markdown text file in UTF-8, of at most 1 MiB. It belongs to the **Agent session** that uploaded it. EventStore keeps it, and the PR body links to its page in **Console**, which each member of the **Organization** can open after sign-in. **Artifact Retention** deletes it.
+_Avoid_: Evidence file, evidence (for the file), attachment, upload, screenshot (alone)
 
-**Evidence Retention**:
-How many whole days the **Agent Project** keeps each **Evidence file**: 90 days to start, from 1 to 3650, set by an Admin. Then EventStore deletes the file, and the file's page says when and why. A change applies to the files that are already there. Separate from the Agent Project's **Retention**, which its Logs and **Agent sessions** follow.
-_Avoid_: evidence TTL, evidence expiry, file retention
+**Artifact Retention**:
+How many whole days the **Agent Project** keeps each **Artifact**: 90 days to start, from 1 to 3650, set by an Admin. Then EventStore deletes the file, and the file's page says when and why. A change applies to the files that are already there. Separate from the Agent Project's **Retention**, which its Logs and **Agent sessions** follow.
+_Avoid_: Evidence Retention, artifact TTL, artifact expiry, file retention
 
 **Run**:
 One unit of work that the factory gives to a coding agent, from its trigger until its PR is merged or declined, or 30 days pass with no activity. It continues across stops, and records who stepped in and the outcome of its PR.
@@ -388,9 +388,9 @@ _Avoid_: autosave, backup
 A tool that starts **Runs** with signed requests to the **Dispatcher**'s generic webhook, with the secret that an Admin got when they made it. It belongs to one **Organization**, can be limited to some of its **Projects**, and is the actor of the Runs that it starts. A Log sender is not a Webhook sender.
 _Avoid_: webhook client, integration (alone)
 
-**Evidence**:
-What a **Run** shows to prove its work: the checks that the factory's tool ran, with their results and the end of their output, and the files that the agent attached.
-_Avoid_: proof, test results (alone), Evidence file (for a file that a Run's agent attached)
+**Run artifacts**:
+What a **Run** shows to prove its work: the checks that the factory's tool ran, with their results and the end of their output, and the files that the agent attached in the `artifacts/` folder of its **Agent session**.
+_Avoid_: Evidence, proof, test results (alone), Artifact (for the checks)
 
 **Cause report**:
 What a **Run** that an **Issue** or a **Monitor** started found: the cause of the problem, and the Logs, the code and the steps that prove it. The agent sends it with its done report. Such a Run opens a PR only when a check proves the fix; with no PR, its cause report is its result. The **Dispatcher** posts an Issue Run's cause report on the Issue as a comment by "Factory".
@@ -446,11 +446,11 @@ _Avoid_: command, mention, slash command
 - An **Agent session** belongs to its **Organization**'s **Agent Project**; an engineer's own Agent session has no **Run**, and is recorded only in a **Captured repository**
 - A **Review record** comes from the file that `solidtrace review final` writes in the folder of an **Agent session** (in an older Agent session, from its final reply). That file uploads with the Agent session. The Review record is in the same **Agent Project**, with the same **Retention**
 - An **Agent session** has the **Agent tasks** that its agent and its subagents keep with `solidtrace task`, in one file that uploads with the Agent session
-- An **Agent session** has the **Evidence files** that its agent uploaded, and the PR body links to each of them
-- The **Agent Project**'s **Evidence Retention** decides when its **Evidence files** are deleted
+- An **Agent session** has the **Artifacts** that its agent uploaded, and the PR body links to each of them
+- The **Agent Project**'s **Artifact Retention** decides when its **Artifacts** are deleted
 - The **Agent Project**'s key sends Claude Code telemetry as **Logs** of the Agent Project; only the telemetry of a **Captured repository** is kept
 - A **Run** works in the repository that its **Project**'s **Factory settings** name, and its record is in the **Agent Project**
-- A **Run** that reports done shows its **Evidence**; with no check that passed, it shows no Evidence
+- A **Run** that reports done shows its **Run artifacts**; with no check that passed, it shows the flag "no artifacts"
 - A **Run** has one or more **Executions**, and usually one **Agent session**, which each Execution continues
 - The **Dispatcher** starts each **Execution** of a **Run**; SolidTrace keeps the Run's record
 
@@ -466,4 +466,4 @@ _Avoid_: command, mention, slash command
 - "session" was being used for a coding agent's conversation as well as a signed-in browser; resolved: **Session** stays the signed-in browser, and an agent's conversation is an **Agent session**.
 - "run" was being used for one time an agent works on a machine and for the whole piece of work across stops; resolved: the whole piece of work is a **Run**, and each time it works on a machine is an **Execution**. A **Monitor**'s run and a **Chart** run are plain verbs, not a **Run**.
 - "checkpoint" was being used for a **Processing cursor** and for the factory's save on an interval; resolved: a **Checkpoint** is only the factory's save, and EventStore's position in its stored Events stays the **Processing cursor**.
-- "evidence" was being used for what a **Run** shows to prove its work, and for the screenshots, videos and Markdown text files that prove a PR; resolved: a Run's checks and attached files are its **Evidence**, a screenshot, a video or a Markdown text file that an agent uploads with `solidtrace evidence add` is an **Evidence file**, and the Evidence section of a PR body is a heading of the body, not a term.
+- "evidence" was being used for what a **Run** shows to prove its work, for the screenshots, videos and Markdown text files that prove a PR, and for the proof of a PR in its body and its **Review record**; resolved: a screenshot, a video or a Markdown text file that an agent uploads with `solidtrace artifact add` is an **Artifact**, and a Run's checks and attached files are its **Run artifacts**. "Evidence" is not a term. The Evidence section of a PR body is only a heading of the body, and "evidence" in a Review record is the events that show a finding or a confirmation.
