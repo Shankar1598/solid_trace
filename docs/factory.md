@@ -198,7 +198,7 @@ The first Dispatcher verb needs `--dispatcher`. Later verbs use the same URL. Ea
 solidtrace start --project my-project "Add a test for the date parser"
 ```
 
-The command prints the Run's id and its link in Console. On the Run's page, the state goes from queued to running. The Dispatcher starts a Nomad job. Nomad places it on an agent VM, and the wrapper starts the agent. When the agent is done, the Run shows its PR and its Evidence. If the Run stays queued, look at its reason on the Run's page, and at `docker compose logs dispatcher`.
+The command prints the Run's id and its link in Console. On the Run's page, the state goes from queued to running. The Dispatcher starts a Nomad job. Nomad places it on an agent VM, and the wrapper starts the agent. When the agent is done, the Run shows its PR and its Run artifacts. If the Run stays queued, look at its reason on the Run's page, and at `docker compose logs dispatcher`.
 
 ## Scaling
 

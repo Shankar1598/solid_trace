@@ -1,6 +1,6 @@
 ---
 name: prove-it
-description: Prove the change of this session. Pick the verification skill that fits the change, run it, upload its screenshots and videos to SolidTrace as Evidence files, and reply with each claim, its result and the links.
+description: Prove the change of this session. Pick the verification skill that fits the change, run it, upload its screenshots and videos to SolidTrace as Artifacts, and reply with each claim, its result and the links.
 disable-model-invocation: true
 ---
 
@@ -28,7 +28,7 @@ Done when: each claim has a result (passes, fails, or not proved, with why), and
 
 ## 4. Upload the screenshots and videos
 
-Upload them as `open-pr/SKILL.md` › Write the PR › **The Evidence files** says (`${CLAUDE_SKILL_DIR}/../open-pr/SKILL.md`), with three changes. Where that part says this PR, read the claims of step 1. Upload the files that show a failure too, with a caption that starts `Fails:`. Keep each link for the reply, not for a PR body.
+Upload them as `open-pr/SKILL.md` › Write the PR › **The Artifacts** says (`${CLAUDE_SKILL_DIR}/../open-pr/SKILL.md`), with three changes. Where that part says this PR, read the claims of step 1. Upload the files that show a failure too, with a caption that starts `Fails:`. Keep each link for the reply, not for a PR body.
 
 SolidTrace takes only images and videos. A claim that only text proves, such as a test run or a command's output, gets no link: its proof goes in the reply.
 
