@@ -1,41 +1,41 @@
 import { Link, usePage } from '@inertiajs/react'
 import { format } from 'date-fns'
 import type { ReactNode } from 'react'
-import { EvidenceBody } from '@/components/EvidenceViewer'
+import { ArtifactBody } from '@/components/ArtifactViewer'
 import DashboardLayout from '@/components/layouts/DashboardLayout'
 import { PageHeader } from '@/components/PageHeader'
 import { Card, CardContent } from '@/components/ui/card'
 import { agentSessionPath } from '@/lib/agentSessions'
-import { evidenceTitle, type EvidenceFile } from '@/lib/evidenceFiles'
+import { artifactTitle, type Artifact } from '@/lib/artifacts'
 import { bytesText } from '@/lib/overview'
 import { sessionRecordPath, type SessionReviewRecord } from '@/lib/reviewRecords'
 import type { SharedProps } from '@/types'
 
-type EvidenceFileProps = EvidenceFile & {
+type ArtifactProps = Artifact & {
   review_record: SessionReviewRecord | null
   review_record_known: boolean
   list_path: string
 }
 
-export default function EvidenceFileShow({ evidence_file: file }: { evidence_file: EvidenceFileProps }) {
+export default function ArtifactShow({ artifact: file }: { artifact: ArtifactProps }) {
   const slug = usePage<SharedProps>().props.current_org?.slug ?? ''
-  const title = evidenceTitle(file)
+  const title = artifactTitle(file)
   return (
     <DashboardLayout>
       <PageHeader
-        breadcrumbs={[{ label: 'Evidence files', href: file.list_path }, { label: title }]}
+        breadcrumbs={[{ label: 'Artifacts', href: file.list_path }, { label: title }]}
         title={<span className="break-words" data-title>{title}</span>}
         tabTitle={title}
       />
       <div className="space-y-4">
-        <EvidenceBody file={file} fit="page" />
+        <ArtifactBody file={file} fit="page" />
         <Facts file={file} slug={slug} />
       </div>
     </DashboardLayout>
   )
 }
 
-function Facts({ file, slug }: { file: EvidenceFileProps; slug: string }) {
+function Facts({ file, slug }: { file: ArtifactProps; slug: string }) {
   const none = (text: string) => <span className="text-muted-foreground">{text}</span>
   const facts: [string, ReactNode][] = [
     ['Caption', file.caption ? <span className="whitespace-pre-wrap">{file.caption}</span> : none('No caption')],
@@ -56,7 +56,7 @@ function Facts({ file, slug }: { file: EvidenceFileProps; slug: string }) {
       : none('None')],
   ]
   return (
-    <Card data-section="evidence-file-facts">
+    <Card data-section="artifact-facts">
       <CardContent className="grid gap-x-6 gap-y-2 py-4 text-sm sm:grid-cols-2 lg:grid-cols-3">
         {facts.map(([label, value]) => (
           <div key={label} className="min-w-0">

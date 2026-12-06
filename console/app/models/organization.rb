@@ -16,7 +16,7 @@ class Organization < ApplicationRecord
   has_many :dashboards, dependent: :destroy
   has_many :monitors, class_name: "LogMonitor", dependent: :destroy
   has_many :oauth_grants, class_name: "Oauth::Grant", dependent: :destroy
-  has_many :evidence_files
+  has_many :artifacts
   # The Monitor status Integration (GLOSSARY): the one Integration that is
   # told when the Organization's Monitors are not running, and when they run
   # again (IntegrationNotification.monitor_status). Deleting it sets this to

@@ -2,7 +2,7 @@ import type { AgentSessionRow } from './agentSessions'
 import type { StorageLike } from './recentQueries'
 import type { SessionReviewRecord } from './reviewRecords'
 
-export interface EvidenceFile {
+export interface Artifact {
   id: string
   caption: string | null
   content_type: string
@@ -14,25 +14,25 @@ export interface EvidenceFile {
 }
 
 /** The facts of an Agent session that EventStore gives, for the header of its group. */
-export type EvidenceSession = Pick<AgentSessionRow, 'person' | 'run'> & {
+export type ArtifactSession = Pick<AgentSessionRow, 'person' | 'run'> & {
   title: string | null
   repository: string | null
   folder: string | null
 }
 
-/** One Agent session of the Evidence files page, with its files. */
-export interface EvidenceSessionGroup {
+/** One Agent session of the Artifacts page, with its files. */
+export interface ArtifactSessionGroup {
   session_id: string
   /** Null when EventStore cannot answer, or has not stored the session yet. */
-  session: EvidenceSession | null
+  session: ArtifactSession | null
   review_record: SessionReviewRecord | null
   newest_at: string
   /** In upload order, the oldest first. */
-  files: EvidenceFile[]
+  files: Artifact[]
 }
 
-export interface EvidenceFilesProps {
-  groups: EvidenceSessionGroup[]
+export interface ArtifactsProps {
+  groups: ArtifactSessionGroup[]
   /** The before of the next page, with older sessions. Null on the last page. */
   older: string | null
   /** The newest upload that this page starts before. Null on the first page. */
@@ -42,31 +42,31 @@ export interface EvidenceFilesProps {
   event_store: { available: boolean; error?: string }
 }
 
-export const evidenceListPath = (slug: string, before?: string | null) =>
-  before ? `/${slug}/evidence?${new URLSearchParams({ before })}` : `/${slug}/evidence`
+export const artifactListPath = (slug: string, before?: string | null) =>
+  before ? `/${slug}/artifacts?${new URLSearchParams({ before })}` : `/${slug}/artifacts`
 
-export const evidencePath = (slug: string, id: string) => `/${slug}/evidence/${id}`
+export const artifactPath = (slug: string, id: string) => `/${slug}/artifacts/${id}`
 
-export const evidenceBytesPath = (slug: string, id: string) => `${evidencePath(slug, id)}/file`
+export const artifactBytesPath = (slug: string, id: string) => `${artifactPath(slug, id)}/file`
 
 /**
- * What an Evidence file shows: the notice of a file that Evidence Retention
+ * What an Artifact shows: the notice of a file that Artifact Retention
  * deleted, a video, the text of a Markdown file (EventStore keeps a text
  * body as text/markdown), or else an image.
  */
-export type EvidenceKind = { kind: 'deleted'; deletedAt: string } | { kind: StoredKind }
+export type ArtifactKind = { kind: 'deleted'; deletedAt: string } | { kind: StoredKind }
 
 type StoredKind = 'video' | 'text' | 'image'
 
 const kindOfType = (type: string): StoredKind => type.startsWith('video/') ? 'video' : type.startsWith('text/') ? 'text' : 'image'
 
-export const evidenceKind = (file: Pick<EvidenceFile, 'content_type' | 'deleted_at'>): EvidenceKind =>
+export const artifactKind = (file: Pick<Artifact, 'content_type' | 'deleted_at'>): ArtifactKind =>
   file.deleted_at ? { kind: 'deleted', deletedAt: file.deleted_at } : { kind: kindOfType(file.content_type) }
 
 const KIND_NAMES: Record<StoredKind, string> = { video: 'Video', text: 'Text', image: 'Screenshot' }
 
 /** The name of a file by its kind and its caption, as the PR body names it. A deleted file keeps the name of what it was. */
-export function evidenceTitle(file: EvidenceFile): string {
+export function artifactTitle(file: Artifact): string {
   const kind = KIND_NAMES[kindOfType(file.content_type)]
   return file.caption ? `${kind}: ${file.caption}` : kind
 }
@@ -75,14 +75,14 @@ const DAY_MS = 24 * 60 * 60 * 1000
 
 const DELETED_DAY = new Intl.DateTimeFormat('en', { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' })
 
-export function evidenceDeletedText(createdAt: string, deletedAt: string): string {
+export function artifactDeletedText(createdAt: string, deletedAt: string): string {
   const deleted = new Date(deletedAt)
   const days = Math.floor((deleted.getTime() - new Date(createdAt).getTime()) / DAY_MS)
-  return `This evidence was deleted on ${DELETED_DAY.format(deleted)} by Evidence Retention, ${days} ${days === 1 ? 'day' : 'days'} after its upload.`
+  return `This Artifact was deleted on ${DELETED_DAY.format(deleted)} by Artifact Retention, ${days} ${days === 1 ? 'day' : 'days'} after its upload.`
 }
 
 /**
- * Whether a click on a link to an Evidence file opens the popup: the main
+ * Whether a click on a link to an Artifact opens the popup: the main
  * button with no Cmd, Ctrl, Shift or Alt. Any other click keeps the
  * browser's way, such as a new tab.
  */
@@ -91,14 +91,14 @@ export function isPlainClick(e: { button: number; metaKey: boolean; ctrlKey: boo
 }
 
 /**
- * The id of the Evidence file in `ids` whose page `href` links, in the
- * Organization `slug`, or null. The link is `<console>/<slug>/evidence/<id>`,
- * as `solidtrace evidence add` prints it, on any host: a Console can have
+ * The id of the Artifact in `ids` whose page `href` links, in the
+ * Organization `slug`, or null. The link is `<console>/<slug>/artifacts/<id>`,
+ * as `solidtrace artifact add` prints it, on any host: a Console can have
  * more than one address. A link from the root of this Console
- * (`/<slug>/evidence/<id>`) counts too. The path must be exactly that, with
+ * (`/<slug>/artifacts/<id>`) counts too. The path must be exactly that, with
  * an optional `/` at the end.
  */
-export function evidenceFileOfLink(href: string | undefined, slug: string, ids: string[]): string | null {
+export function artifactOfLink(href: string | undefined, slug: string, ids: string[]): string | null {
   if (!href) return null
   const absolute = /^https?:\/\//i.test(href)
   if (!absolute && !href.startsWith('/')) return null
@@ -109,7 +109,7 @@ export function evidenceFileOfLink(href: string | undefined, slug: string, ids: 
     return null
   }
   if (!absolute && url.host !== THIS_CONSOLE.host) return null
-  const [, org, id] = url.pathname.match(/^\/([^/]+)\/evidence\/([^/]+)\/?$/) ?? []
+  const [, org, id] = url.pathname.match(/^\/([^/]+)\/artifacts\/([^/]+)\/?$/) ?? []
   return org === slug && ids.includes(id) ? id : null
 }
 
@@ -119,7 +119,7 @@ export const SPEEDS = ['0.25', '0.5', '1', '2'] as const
 
 export type Speed = (typeof SPEEDS)[number]
 
-const SPEED_KEY = 'solidtrace.evidenceVideo.speed'
+const SPEED_KEY = 'solidtrace.artifactVideo.speed'
 
 export function readSpeed(storage: StorageLike | null): Speed {
   try {

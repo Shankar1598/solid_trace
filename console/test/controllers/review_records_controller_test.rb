@@ -100,10 +100,10 @@ class ReviewRecordsControllerTest < ActionDispatch::IntegrationTest
     assert_equal "fixed", view.dig("record", "findings", 0, "outcome")
     assert_equal [ 2, 1 ], view["rounds"].map { |r| r["round"] }
     assert_equal "/acme/review_records", view["list_path"]
-    assert_equal [], view["evidence_files"]
+    assert_equal [], view["artifacts"]
   end
 
-  test "a record's page lists the Evidence files of the Agent sessions of all its PR's rounds, in upload order, and no other" do
+  test "a record's page lists the Artifacts of the Agent sessions of all its PR's rounds, in upload order, and no other" do
     project = turn_on
     first_round = "1c6c2f1e-6a51-4c8e-9a3d-0f6d1c2b3a41"
     other_session = "2c6c2f1e-6a51-4c8e-9a3d-0f6d1c2b3a41"
@@ -114,7 +114,7 @@ class ReviewRecordsControllerTest < ActionDispatch::IntegrationTest
               "4f000000-0000-4f6a-8c0e-3d5b7f9a1c4e" => [ @organization, other_session, Time.current, "image/png" ],
               "5f000000-0000-4f6a-8c0e-3d5b7f9a1c4e" => [ other_org, SESSION, Time.current, "image/png" ] }
     files.each do |id, (organization, session, at, type)|
-      EvidenceFile.insert!({ id: id, organization_id: organization.id, agent_session_id: session, sha256: id, caption: "Cart page",
+      Artifact.insert!({ id: id, organization_id: organization.id, agent_session_id: session, sha256: id, caption: "Cart page",
                              content_type: type, byte_size: 1000, storage_key: "evidence/#{id}", created_at: at })
     end
     stub_request(:post, "#{EventStore.base_url}/api/#{project.id}/review-records/record")
@@ -128,8 +128,8 @@ class ReviewRecordsControllerTest < ActionDispatch::IntegrationTest
 
     assert_equal [ [ "3f000000-0000-4f6a-8c0e-3d5b7f9a1c4e", first_round ], [ "1f000000-0000-4f6a-8c0e-3d5b7f9a1c4e", SESSION ],
                    [ "2f000000-0000-4f6a-8c0e-3d5b7f9a1c4e", first_round ] ],
-      view["evidence_files"].map { |f| f.values_at("id", "agent_session_id") }
-    assert_equal [ "Cart page", "video/webm", nil ], view["evidence_files"][1].values_at("caption", "content_type", "uploaded_by")
+      view["artifacts"].map { |f| f.values_at("id", "agent_session_id") }
+    assert_equal [ "Cart page", "video/webm", nil ], view["artifacts"][1].values_at("caption", "content_type", "uploaded_by")
   end
 
   test "an earlier round opens by its id" do

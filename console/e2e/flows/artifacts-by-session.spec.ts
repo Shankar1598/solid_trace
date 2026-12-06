@@ -8,7 +8,7 @@ import { newContext } from '../support/video'
 const RUN = Date.now().toString(36)
 const ENTRY = 'flows.example/flowteam/*'
 const REPOSITORY = `flows.example/flowteam/by-session-${RUN}`
-const TOKEN_NAME = `e2e evidence by session ${RUN}`
+const TOKEN_NAME = `e2e artifacts by session ${RUN}`
 
 const REPORT = `# Flow report ${RUN}
 
@@ -58,12 +58,12 @@ async function ingest(session: FixtureSession, path: string, query: Record<strin
 async function upload(session: FixtureSession, caption: string, body: Buffer) {
   const [transcript, lines] = Object.entries(session.files)[0]
   await ingest(session, 'files', { path: transcript, version: '1', offset: '0', harness: 'claude-code', repository: REPOSITORY }, Buffer.from(lines))
-  return ingest(session, 'evidence', { caption }, body)
+  return ingest(session, 'artifacts', { caption }, body)
 }
 
 const shot = (page: Page, name: string) => page.screenshot({ path: test.info().outputPath(`${name}.png`), animations: 'disabled' })
 
-test('the Evidence files page shows one block for each Agent session, and a Markdown file as Markdown', async ({ browser }) => {
+test('the Artifacts page shows one block for each Agent session, and a Markdown file as Markdown', async ({ browser }) => {
   test.setTimeout(120_000)
   const maker = await browser.newContext({ viewport: { width: 320, height: 200 } })
   const canvas = await maker.newPage()
@@ -88,7 +88,7 @@ test('the Evidence files page shows one block for each Agent session, and a Mark
   const blockOf = (session: FixtureSession) => page.locator(`[data-session="${session.id}"]`)
   // EventStore parses the transcripts after the upload, so the facts of a session can come later.
   await expect(async () => {
-    await page.goto(`/${ORG}/evidence`)
+    await page.goto(`/${ORG}/artifacts`)
     await expect(blockOf(newer).locator('[data-session-facts]')).toContainText(REPOSITORY, { timeout: 1_000 })
     await expect(blockOf(older).locator('[data-session-facts]')).toContainText(REPOSITORY, { timeout: 1_000 })
   }).toPass({ timeout: 30_000 })
@@ -96,18 +96,18 @@ test('the Evidence files page shows one block for each Agent session, and a Mark
   const order = await page.locator('[data-session]').evaluateAll(blocks => blocks.map(b => b.getAttribute('data-session')))
   expect(order.indexOf(newer.id)).toBeGreaterThanOrEqual(0)
   expect(order.indexOf(newer.id)).toBeLessThan(order.indexOf(older.id))
-  const newerTiles = blockOf(newer).locator('[data-evidence-file]')
-  expect(await newerTiles.evaluateAll(tiles => tiles.map(t => t.getAttribute('data-evidence-file')))).toEqual([report.id, list.id])
+  const newerTiles = blockOf(newer).locator('[data-artifact]')
+  expect(await newerTiles.evaluateAll(tiles => tiles.map(t => t.getAttribute('data-artifact')))).toEqual([report.id, list.id])
   await expect(blockOf(newer).locator('[data-session-facts]')).toContainText('2 files')
   await expect(blockOf(older).locator('[data-session-facts]')).toContainText('1 file')
-  await expect(blockOf(newer).locator(`[data-evidence-file="${report.id}"] [data-mark="text"]`)).toBeVisible()
+  await expect(blockOf(newer).locator(`[data-artifact="${report.id}"] [data-mark="text"]`)).toBeVisible()
   await expect(blockOf(newer).getByRole('link', { name: 'Text: Flow report' })).toBeVisible()
-  await shot(page, 'evidence-by-session-desktop')
+  await shot(page, 'artifacts-by-session-desktop')
 
   await blockOf(newer).getByRole('link', { name: 'Text: Flow report' }).click()
   const dialog = page.getByRole('dialog', { name: 'Text: Flow report' })
   await expect(dialog).toBeVisible()
-  const text = dialog.locator('[data-evidence="text"]')
+  const text = dialog.locator('[data-artifact="text"]')
   await expect(text.getByRole('heading', { level: 1 })).toHaveText(`Flow report ${RUN}`)
   await expect(text.locator('strong')).toHaveText('3')
   await expect(text.getByRole('cell', { name: 'passed' })).toBeVisible()
@@ -122,7 +122,7 @@ test('the Evidence files page shows one block for each Agent session, and a Mark
   })
   expect(width.panel).toBeLessThanOrEqual(width.limit + 1)
   await expect(dialog.locator('[data-position]')).toHaveText('1 of 2')
-  await shot(page, 'evidence-markdown-popup')
+  await shot(page, 'artifact-markdown-popup')
   // In the focused text panel, the arrows scroll the text and do not move to another file.
   await text.focus()
   await page.keyboard.press('ArrowRight')
@@ -134,7 +134,7 @@ test('the Evidence files page shows one block for each Agent session, and a Mark
     await popup.evaluate(el => Promise.all(el.getAnimations({ subtree: true }).map(a => a.finished.catch(() => undefined))))
     return {
       box: await popup.boundingBox(),
-      next: (await popup.getByRole('button', { name: 'Next Evidence file' }).boundingBox())?.y,
+      next: (await popup.getByRole('button', { name: 'Next Artifact' }).boundingBox())?.y,
     }
   }
   const onText = await place(dialog)
@@ -144,7 +144,7 @@ test('the Evidence files page shows one block for each Agent session, and a Mark
     const PADDING = parseFloat(style.paddingRight) + parseFloat(style.borderRightWidth)
     const box = (el: Element | null) => el!.getBoundingClientRect()
     const popupBox = box(popup)
-    const nav = box(popup.querySelector('[data-evidence-nav]'))
+    const nav = box(popup.querySelector('[data-artifact-nav]'))
     const info = box(popup.querySelector('[data-open-page]'))
     return {
       centred: Math.abs((nav.left + nav.right) / 2 - (popupBox.left + popupBox.right) / 2) <= 1,
@@ -153,12 +153,12 @@ test('the Evidence files page shows one block for each Agent session, and a Mark
   })
   expect(footer).toEqual({ centred: true, infoAtRight: true })
   await expect(dialog.locator('[data-open-page]')).toHaveText('More info')
-  await dialog.getByRole('button', { name: 'Next Evidence file' }).click()
+  await dialog.getByRole('button', { name: 'Next Artifact' }).click()
   const last = page.getByRole('dialog', { name: 'Screenshot: List after the change' })
   await expect(last.locator('[data-position]')).toHaveText('2 of 2')
-  await expect(last.locator('[data-evidence="image"]')).toBeVisible()
+  await expect(last.locator('[data-artifact="image"]')).toBeVisible()
   expect(await place(last)).toEqual(onText)
-  await expect(last.getByRole('button', { name: 'Next Evidence file' })).toBeDisabled()
+  await expect(last.getByRole('button', { name: 'Next Artifact' })).toBeDisabled()
   await page.keyboard.press('ArrowRight')
   await expect(last.locator('[data-position]')).toHaveText('2 of 2')
   await expect(page.getByRole('dialog', { name: 'Screenshot: Cart page' })).toHaveCount(0)
@@ -166,43 +166,43 @@ test('the Evidence files page shows one block for each Agent session, and a Mark
 
   // A text taller than the popup scrolls in its panel, above Previous and Next.
   const long = Array.from({ length: 200 }, (_, n) => `- line ${n}`).join('\n')
-  await page.route(`**/${ORG}/evidence/${report.id}/file`, route => route.fulfill({ status: 200, contentType: 'text/markdown; charset=utf-8', body: long }))
+  await page.route(`**/${ORG}/artifacts/${report.id}/file`, route => route.fulfill({ status: 200, contentType: 'text/markdown; charset=utf-8', body: long }))
   await blockOf(newer).getByRole('link', { name: 'Text: Flow report' }).click()
-  const tall = dialog.locator('[data-evidence="text"]')
+  const tall = dialog.locator('[data-artifact="text"]')
   await expect(tall).toContainText('line 199')
   const fit = await dialog.evaluate(popup => {
-    const panel = popup.querySelector('[data-evidence="text"]')!
-    const next = popup.querySelector('[aria-label="Next Evidence file"]')!
+    const panel = popup.querySelector('[data-artifact="text"]')!
+    const next = popup.querySelector('[aria-label="Next Artifact"]')!
     return { scrolls: panel.scrollHeight > panel.clientHeight, aboveButtons: panel.getBoundingClientRect().bottom <= next.getBoundingClientRect().top, popupScrolls: popup.scrollHeight > popup.clientHeight }
   })
   expect(fit).toEqual({ scrolls: true, aboveButtons: true, popupScrolls: false })
   expect(await place(dialog)).toEqual(onText)
   await page.keyboard.press('Escape')
-  await page.unroute(`**/${ORG}/evidence/${report.id}/file`)
+  await page.unroute(`**/${ORG}/artifacts/${report.id}/file`)
 
-  await page.goto(`/${ORG}/evidence/${report.id}`)
-  await expect(page.locator('[data-evidence="text"]').getByRole('heading', { level: 1 })).toHaveText(`Flow report ${RUN}`)
-  await shot(page, 'evidence-markdown-page')
+  await page.goto(`/${ORG}/artifacts/${report.id}`)
+  await expect(page.locator('[data-artifact="text"]').getByRole('heading', { level: 1 })).toHaveText(`Flow report ${RUN}`)
+  await shot(page, 'artifact-markdown-page')
 
   // When Console cannot give the text, the page says so and shows no Markdown.
-  await page.route(`**/${ORG}/evidence/${report.id}/file`, route => route.fulfill({ status: 500, body: 'boom' }))
+  await page.route(`**/${ORG}/artifacts/${report.id}/file`, route => route.fulfill({ status: 500, body: 'boom' }))
   await page.reload()
-  await expect(page.locator('[data-evidence-text="error"]')).toHaveText('Console cannot read the text of this file. Try again shortly.')
-  await expect(page.locator('[data-evidence="text"]')).toHaveCount(0)
-  await page.unroute(`**/${ORG}/evidence/${report.id}/file`)
+  await expect(page.locator('[data-artifact-text="error"]')).toHaveText('Console cannot read the text of this file. Try again shortly.')
+  await expect(page.locator('[data-artifact="text"]')).toHaveCount(0)
+  await page.unroute(`**/${ORG}/artifacts/${report.id}/file`)
 
   await page.setViewportSize({ width: 390, height: 844 })
-  await page.goto(`/${ORG}/evidence`)
+  await page.goto(`/${ORG}/artifacts`)
   await expect(blockOf(newer)).toBeVisible()
   const phone = await page.evaluate(id => {
     const block = document.querySelector(`[data-session="${id}"]`)!
     const title = block.querySelector('[data-session-title]')!.getBoundingClientRect()
     const time = block.querySelector('[data-newest]')!.getBoundingClientRect()
-    const tiles = [...block.querySelectorAll('[data-evidence-file]')].map(t => t.getBoundingClientRect().top)
+    const tiles = [...block.querySelectorAll('[data-artifact]')].map(t => t.getBoundingClientRect().top)
     return { sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth, timeBelowTitle: time.top >= title.bottom, tilesInOneRow: tiles[0] === tiles[1] }
   }, newer.id)
   expect(phone).toEqual({ sideways: 0, timeBelowTitle: true, tilesInOneRow: true })
-  await shot(page, 'evidence-by-session-phone')
+  await shot(page, 'artifacts-by-session-phone')
   expect(errors).toEqual([])
   await member.close()
 })
@@ -210,18 +210,18 @@ test('the Evidence files page shows one block for each Agent session, and a Mark
 test('a member pages to older Agent sessions and back to the newest', async ({ page }) => {
   // 21 old sessions, so the 20 of a page leave at least one for an older page. Each has one
   // Markdown file, whose tile fetches no bytes: EventStore has none for these rows.
-  const KEY = `evidence/paging-${RUN}/`
+  const KEY = `artifacts/paging-${RUN}/`
   rails(`
     org = Organization.find_by!(slug: ${JSON.stringify(ORG)})
     rows = Array.new(21) do |n|
       { id: SecureRandom.uuid, organization_id: org.id, agent_session_id: SecureRandom.uuid, sha256: SecureRandom.hex(32),
         content_type: "text/markdown", byte_size: 84, storage_key: ${JSON.stringify(KEY)} + "#{n}.md", created_at: Time.utc(2001, 1, 1) + n.minutes }
     end
-    EvidenceFile.insert_all!(rows)
+    Artifact.insert_all!(rows)
   `)
   try {
     const errors = watchErrors(page)
-    await page.goto(`/${ORG}/evidence`)
+    await page.goto(`/${ORG}/artifacts`)
     await expect(page.locator('[data-session]')).toHaveCount(20)
     const first = await page.locator('[data-session]').evaluateAll(blocks => blocks.map(b => b.getAttribute('data-session')))
     await expect(page.locator('[data-notice="older-page"]')).toHaveCount(0)
@@ -232,18 +232,18 @@ test('a member pages to older Agent sessions and back to the newest', async ({ p
     const second = await page.locator('[data-session]').evaluateAll(blocks => blocks.map(b => b.getAttribute('data-session')))
     expect(second.length).toBeGreaterThan(0)
     expect(second.filter(id => first.includes(id))).toEqual([])
-    await shot(page, 'evidence-older-page')
+    await shot(page, 'artifact-older-page')
 
     await page.locator('[data-notice="older-page"]').getByRole('link', { name: 'Newest sessions' }).click()
     await expect(page.locator('[data-notice="older-page"]')).toHaveCount(0)
     await expect(page.locator('[data-session]').first()).toHaveAttribute('data-session', first[0]!)
 
     // A cursor older than every upload: the page says so, and shows no first-run help.
-    await page.goto(`/${ORG}/evidence?before=2000-01-01T00:00:00.000000Z_00000000-0000-4000-8000-000000000000`)
+    await page.goto(`/${ORG}/artifacts?before=2000-01-01T00:00:00.000000Z_00000000-0000-4000-8000-000000000000`)
     await expect(page.locator('[data-notice="no-older-sessions"]')).toHaveText('No older Agent sessions.')
-    await expect(page.locator('[data-notice="no-evidence-files"]')).toHaveCount(0)
+    await expect(page.locator('[data-notice="no-artifacts"]')).toHaveCount(0)
     expect(errors).toEqual([])
   } finally {
-    rails(`EvidenceFile.where("storage_key LIKE ?", ${JSON.stringify(KEY + '%')}).delete_all`)
+    rails(`Artifact.where("storage_key LIKE ?", ${JSON.stringify(KEY + '%')}).delete_all`)
   }
 })

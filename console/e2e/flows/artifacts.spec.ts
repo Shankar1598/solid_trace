@@ -10,11 +10,11 @@ import { newContext } from '../support/video'
 
 const RUN = Date.now().toString(36)
 const ENTRY = 'flows.example/flowteam/*'
-const REPOSITORY = `flows.example/flowteam/evidence-${RUN}`
-const TOKEN_NAME = `e2e evidence files ${RUN}`
-const OTHER_ORG = `flow-evidence-${RUN}`
+const REPOSITORY = `flows.example/flowteam/artifacts-${RUN}`
+const TOKEN_NAME = `e2e artifacts ${RUN}`
+const OTHER_ORG = `flow-artifacts-${RUN}`
 const DELETED = randomUUID()
-const OUTSIDER = { email: `flow-evidence-${RUN}@solidtrace.local`, password: 'password-1' }
+const OUTSIDER = { email: `flow-artifacts-${RUN}@solidtrace.local`, password: 'password-1' }
 
 const session = shortSession('/work/shop', 'Prove the cart page with a screenshot and a video', { input: 10, output: 20, cacheRead: 0, cacheWrite: 0 })
 let token = ''
@@ -30,7 +30,7 @@ test.beforeAll(() => {
       AgentSessionsSettings.turn_on(organization: org, user: admin, entries: [${JSON.stringify(ENTRY)}], confirmed: true)
     end
     raise result.errors.inspect unless result.done?
-    other = Organization.create!(name: "Flow Evidence ${RUN}", slug: ${JSON.stringify(OTHER_ORG)})
+    other = Organization.create!(name: "Flow Artifacts ${RUN}", slug: ${JSON.stringify(OTHER_ORG)})
     outsider = User.create!(name: "Flow Outsider", email: ${JSON.stringify(OUTSIDER.email)}, password: ${JSON.stringify(OUTSIDER.password)})
     OrganizationUser.create!(organization: other, user: outsider, role: :admin)
     print ApiToken.issue!(user: admin, name: ${JSON.stringify(TOKEN_NAME)}, scopes: ["sessions:write"], organization_id: org.id).last
@@ -39,7 +39,7 @@ test.beforeAll(() => {
 
 test.afterAll(() => {
   rails(`ApiToken.where(name: ${JSON.stringify(TOKEN_NAME)}).delete_all
-    EvidenceFile.where(id: ${JSON.stringify(DELETED)}).delete_all
+    Artifact.where(id: ${JSON.stringify(DELETED)}).delete_all
     Organization.where(slug: ${JSON.stringify(OTHER_ORG)}).each { |org| OrganizationUser.where(organization: org).delete_all; org.destroy! }
     User.where(email: ${JSON.stringify(OUTSIDER.email)}).each { |user| OrganizationUser.where(user: user).delete_all; user.destroy! }`)
 })
@@ -85,7 +85,7 @@ async function expectMarks(entry: Locator, mark: 'video' | 'deleted') {
 }
 
 function insertDeletedRow() {
-  rails(`EvidenceFile.insert!({ id: ${JSON.stringify(DELETED)}, organization_id: Organization.find_by!(slug: ${JSON.stringify(ORG)}).id,
+  rails(`Artifact.insert!({ id: ${JSON.stringify(DELETED)}, organization_id: Organization.find_by!(slug: ${JSON.stringify(ORG)}).id,
     agent_session_id: ${JSON.stringify(session.id)}, sha256: SecureRandom.hex(32), caption: "Old screen", content_type: "image/png",
     byte_size: 84, storage_key: "evidence/flow-deleted-${RUN}.png", created_at: 91.days.ago, deleted_at: 1.hour.ago })`)
 }
@@ -96,20 +96,20 @@ async function curlHeaders(context: BrowserContext, url: string, headers: string
   return execFileSync('curl', args).toString().split('\r\n').filter(line => !/^set-cookie:/i.test(line)).join('\n')
 }
 
-test('a member opens Evidence files after sign-in, plays the video at 0.5x, and finds them on the lists', async ({ browser, baseURL }) => {
+test('a member opens Artifacts after sign-in, plays the video at 0.5x, and finds them on the lists', async ({ browser, baseURL }) => {
   test.setTimeout(180_000)
   const origin = new URL(baseURL!).origin
   const { png, webm } = await makeFiles(browser)
 
   const [transcript, lines] = Object.entries(session.files)[0]
   await ingest('files', { path: transcript, version: '1', offset: '0', harness: 'claude-code', repository: REPOSITORY }, Buffer.from(lines))
-  const image = await ingest('evidence', { caption: 'Cart page' }, png)
-  const video = await ingest('evidence', { caption: 'Checkout' }, webm)
+  const image = await ingest('artifacts', { caption: 'Cart page' }, png)
+  const video = await ingest('artifacts', { caption: 'Checkout' }, webm)
   expect([image.status, image.json.content_type, video.status, video.json.content_type]).toEqual([201, 'image/png', 201, 'video/webm'])
-  expect(image.json.url).toBe(`${origin}/${ORG}/evidence/${image.json.id}`)
-  const imagePath = `/${ORG}/evidence/${image.json.id}`
-  const videoPath = `/${ORG}/evidence/${video.json.id}`
-  const deletedPath = `/${ORG}/evidence/${DELETED}`
+  expect(image.json.url).toBe(`${origin}/${ORG}/artifacts/${image.json.id}`)
+  const imagePath = `/${ORG}/artifacts/${image.json.id}`
+  const videoPath = `/${ORG}/artifacts/${video.json.id}`
+  const deletedPath = `/${ORG}/artifacts/${DELETED}`
   insertDeletedRow()
   writeFileSync(test.info().outputPath('uploads.json'), JSON.stringify({ session: session.id, image: image.json, video: video.json, webm_bytes: webm.length }, null, 2))
 
@@ -121,16 +121,16 @@ test('a member opens Evidence files after sign-in, plays the video at 0.5x, and 
   await signIn(page, MEMBER)
   await expect(page).toHaveURL(`${origin}${imagePath}`)
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Screenshot: Cart page')
-  const img = page.locator('img[data-evidence="image"]')
+  const img = page.locator('img[data-artifact="image"]')
   await expect.poll(() => img.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth)).toBeGreaterThan(0)
-  await expect(page.locator('[data-section="evidence-file-facts"]')).toContainText('Admin User')
-  await shot(page, 'evidence-image-page')
+  await expect(page.locator('[data-section="artifact-facts"]')).toContainText('Admin User')
+  await shot(page, 'artifact-image-page')
 
   const statuses: number[] = []
   page.on('response', response => { if (response.url().endsWith(`${videoPath}/file`)) statuses.push(response.status()) })
   await page.goto(videoPath)
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Video: Checkout')
-  const player = page.locator('video[data-evidence="video"]')
+  const player = page.locator('video[data-artifact="video"]')
   const speeds = page.getByRole('group', { name: 'Speed' }).getByRole('button')
   await expect(speeds).toHaveText(['0.25x', '0.5x', '1x', '2x'])
   await expect.poll(() => player.evaluate((v: HTMLVideoElement) => v.readyState)).toBeGreaterThanOrEqual(1)
@@ -153,7 +153,7 @@ test('a member opens Evidence files after sign-in, plays the video at 0.5x, and 
   expect(played.rate).toBe(0.5)
   expect(played.moved / played.wall).toBeGreaterThanOrEqual(0.4)
   expect(played.moved / played.wall).toBeLessThanOrEqual(0.6)
-  await shot(page, 'evidence-video-page')
+  await shot(page, 'artifact-video-page')
   await page.reload()
   await expect(page.getByRole('button', { name: '0.5x' })).toHaveAttribute('aria-pressed', 'true')
   await expect.poll(() => player.evaluate((v: HTMLVideoElement) => v.playbackRate)).toBe(0.5)
@@ -182,26 +182,26 @@ test('a member opens Evidence files after sign-in, plays the video at 0.5x, and 
   expect(goneHeaders).toMatch(/^x-content-type-options: nosniff$/mi)
   expect(cacheControl(goneHeaders)).toEqual(['private'])
 
-  const files = page.getByRole('region', { name: 'Evidence files' })
+  const files = page.getByRole('region', { name: 'Artifacts' })
   await expect(async () => {
     await page.goto(`/${ORG}/agent_sessions/${session.id}`)
     await expect(files.getByRole('link')).toHaveText(['Screenshot: Old screen', 'Screenshot: Cart page', 'Video: Checkout'], { timeout: 1_000 })
   }).toPass({ timeout: 30_000 })
-  await expectMarks(files.locator(`[data-evidence-file="${video.json.id}"]`), 'video')
-  await expectMarks(files.locator(`[data-evidence-file="${DELETED}"]`), 'deleted')
-  await expect(files.locator(`[data-evidence-file="${image.json.id}"] img`)).toHaveCount(1)
-  await shot(page, 'agent-session-evidence-files')
+  await expectMarks(files.locator(`[data-artifact="${video.json.id}"]`), 'video')
+  await expectMarks(files.locator(`[data-artifact="${DELETED}"]`), 'deleted')
+  await expect(files.locator(`[data-artifact="${image.json.id}"] img`)).toHaveCount(1)
+  await shot(page, 'agent-session-artifacts')
   await files.getByRole('link', { name: 'Screenshot: Cart page' }).click()
   await expect(page.getByRole('dialog', { name: 'Screenshot: Cart page' })).toBeVisible()
   await expect(page).toHaveURL(`${origin}/${ORG}/agent_sessions/${session.id}`)
   await page.getByRole('dialog').getByRole('link', { name: 'More info' }).click()
   await expect(page).toHaveURL(`${origin}${imagePath}`)
 
-  await page.goto(`/${ORG}/evidence`)
+  await page.goto(`/${ORG}/artifacts`)
   const block = page.locator(`[data-session="${session.id}"]`)
-  const tile = (id: string) => block.locator(`[data-evidence-file="${id}"]`)
-  await expect(block.locator('[data-evidence-file]')).toHaveCount(3)
-  const ids = await block.locator('[data-evidence-file]').evaluateAll(tiles => tiles.map(li => li.getAttribute('data-evidence-file')))
+  const tile = (id: string) => block.locator(`[data-artifact="${id}"]`)
+  await expect(block.locator('[data-artifact]')).toHaveCount(3)
+  const ids = await block.locator('[data-artifact]').evaluateAll(tiles => tiles.map(li => li.getAttribute('data-artifact')))
   expect(ids).toEqual([DELETED, image.json.id, video.json.id])
   await expect(block.locator('[data-session-facts]')).toContainText('3 files')
   await expectMarks(tile(video.json.id), 'video')
@@ -209,12 +209,12 @@ test('a member opens Evidence files after sign-in, plays the video at 0.5x, and 
   await expect(tile(image.json.id).locator('img')).toHaveCount(1)
   const nav = page.getByRole('navigation', { name: 'Main' })
   await expect(nav.getByRole('button', { name: 'Coding agents' })).toHaveAttribute('aria-expanded', 'true')
-  await expect(nav.locator('[aria-current="page"]')).toHaveText('Evidence files')
-  await shot(page, 'evidence-files-list')
+  await expect(nav.locator('[aria-current="page"]')).toHaveText('Artifacts')
+  await shot(page, 'artifacts-list')
 
   await page.goto(deletedPath)
-  await expect(page.locator('[data-notice="evidence-deleted"]')).toContainText(/^This evidence was deleted on \w{3} \d{1,2}, \d{4} by Evidence Retention, 90 days after its upload\.$/)
-  await expect(page.locator('[data-evidence]')).toHaveCount(0)
+  await expect(page.locator('[data-notice="artifact-deleted"]')).toContainText(/^This Artifact was deleted on \w{3} \d{1,2}, \d{4} by Artifact Retention, 90 days after its upload\.$/)
+  await expect(page.locator('[data-artifact]')).toHaveCount(0)
   expect(errors).toEqual([])
 
   for (const theme of ['light', 'dark']) {
@@ -232,18 +232,18 @@ test('a member opens Evidence files after sign-in, plays the video at 0.5x, and 
     await gateShot(page, theme, 'video-page')
     await page.goto(deletedPath)
     await gateShot(page, theme, 'deleted-page')
-    await page.goto(`/${ORG}/evidence`)
+    await page.goto(`/${ORG}/artifacts`)
     await expect(block).toBeVisible()
     await gateShot(page, theme, 'list')
     await page.goto(`/${ORG}/agent_sessions/${session.id}`)
     await files.scrollIntoViewIfNeeded()
-    await gateShot(page, theme, 'agent-session-evidence-files')
+    await gateShot(page, theme, 'agent-session-artifacts')
   }
 
   await page.setViewportSize({ width: 390, height: 844 })
   for (const theme of ['light', 'dark']) {
     await page.evaluate(scheme => localStorage.setItem('theme', scheme), theme)
-    await page.goto(`/${ORG}/evidence`)
+    await page.goto(`/${ORG}/artifacts`)
     await expect(tile(image.json.id).getByRole('link', { name: 'Screenshot: Cart page' })).toBeVisible()
     await expectFits(block.locator('[data-session-facts]'))
     const sideways = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)

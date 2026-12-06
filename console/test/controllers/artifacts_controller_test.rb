@@ -4,7 +4,7 @@ require "test_helper"
 require "webmock/minitest"
 require "socket"
 
-class EvidenceFilesControllerTest < ActionDispatch::IntegrationTest
+class ArtifactsControllerTest < ActionDispatch::IntegrationTest
   include IntegrationTestHelper
 
   SESSION = "0b6c2f1e-6a51-4c8e-9a3d-0f6d1c2b3a41"
@@ -27,15 +27,15 @@ class EvidenceFilesControllerTest < ActionDispatch::IntegrationTest
     @outsider = create(:user, name: "Eve")
     create(:organization_user, organization: @other_org, user: @outsider, role: :admin)
 
-    evidence(SHOT, caption: "Cart page", created_at: Time.utc(2026, 11, 26, 10, 0, 0))
-    evidence(VIDEO, content_type: "video/webm", byte_size: 1000, created_at: Time.utc(2026, 11, 26, 11, 0, 0))
-    evidence(OTHER, organization: @other_org, created_at: Time.utc(2026, 11, 26, 12, 0, 0))
+    artifact(SHOT, caption: "Cart page", created_at: Time.utc(2026, 11, 26, 10, 0, 0))
+    artifact(VIDEO, content_type: "video/webm", byte_size: 1000, created_at: Time.utc(2026, 11, 26, 11, 0, 0))
+    artifact(OTHER, organization: @other_org, created_at: Time.utc(2026, 11, 26, 12, 0, 0))
     stub_request(:post, %r{/api/\d+/review-records/sessions\z})
       .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: { sessions: {} }.to_json)
   end
 
-  def evidence(id, organization: @organization, session: SESSION, content_type: "image/png", byte_size: 84, caption: nil, created_at: Time.current, deleted_at: nil)
-    EvidenceFile.insert!({
+  def artifact(id, organization: @organization, session: SESSION, content_type: "image/png", byte_size: 84, caption: nil, created_at: Time.current, deleted_at: nil)
+    Artifact.insert!({
       id: id, organization_id: organization.id, agent_session_id: session, sha256: sha256(id), caption: caption,
       content_type: content_type, byte_size: byte_size, storage_key: "evidence/org=#{organization.id}/#{id}.png",
       uploaded_by_user_id: @admin.id, created_at: created_at, deleted_at: deleted_at,
@@ -54,18 +54,18 @@ class EvidenceFilesControllerTest < ActionDispatch::IntegrationTest
   end
 
   def content_url(id)
-    "#{EventStore.base_url}/evidence/#{id}/content"
+    "#{EventStore.base_url}/artifacts/#{id}/content"
   end
 
-  test "a member sees the Evidence files by Agent session: the newest upload first, and the files of each in upload order" do
+  test "a member sees the Artifacts by Agent session: the newest upload first, and the files of each in upload order" do
     project = AgentSessionsSettings.turn_on(organization: @organization, user: @admin, entries: [ "github.com/acme/shop" ], confirmed: "1").project
     # The newer file goes in first, so the rows are not stored in upload order.
-    evidence(LATER_SHOT, session: LATER, created_at: Time.utc(2026, 11, 26, 11, 30, 0))
-    evidence(REPORT, session: LATER, content_type: "text/markdown", caption: "Flow report", created_at: Time.utc(2026, 11, 26, 9, 0, 0))
+    artifact(LATER_SHOT, session: LATER, created_at: Time.utc(2026, 11, 26, 11, 30, 0))
+    artifact(REPORT, session: LATER, content_type: "text/markdown", caption: "Flow report", created_at: Time.utc(2026, 11, 26, 9, 0, 0))
     facts = stub_request(:post, "#{EventStore.base_url}/api/#{project.id}/agent-sessions/by-id")
       .with(body: { session_ids: [ LATER, SESSION ] }.to_json)
       .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: { agent_sessions: [
-        { id: LATER, title: "Group Evidence by session", user_id: @admin.id, repository: "github.com/acme/shop", folder: "/work/shop", run_id: "" },
+        { id: LATER, title: "Group Artifacts by session", user_id: @admin.id, repository: "github.com/acme/shop", folder: "/work/shop", run_id: "" },
         { id: SESSION, title: "", user_id: 0, repository: "", folder: "/work/shop", run_id: "run_42", project: "shop" }
       ] }.to_json)
     stub_request(:post, "#{EventStore.base_url}/api/#{project.id}/review-records/sessions")
@@ -74,7 +74,7 @@ class EvidenceFilesControllerTest < ActionDispatch::IntegrationTest
                  body: { sessions: { LATER => { id: "r1", pr: "https://github.com/acme/shop/pull/7", round: 2 } } }.to_json)
     sign_in_as(@member)
 
-    view = inertia_page(evidence_files_path(org_slug: "acme"), "EvidenceFiles/Index")
+    view = inertia_page(artifacts_path(org_slug: "acme"), "Artifacts/Index")
 
     assert_requested facts
     assert_equal [ LATER, SESSION ], view["groups"].map { |group| group["session_id"] }
@@ -83,7 +83,7 @@ class EvidenceFilesControllerTest < ActionDispatch::IntegrationTest
     assert_equal [ SHOT, VIDEO ], first["files"].map { |file| file["id"] }
     assert_equal [ "Flow report", "text/markdown", "Ada" ], later["files"].first.values_at("caption", "content_type", "uploaded_by")
     assert_equal "2026-11-26T11:30:00.000Z", later["newest_at"]
-    assert_equal({ "title" => "Group Evidence by session", "person" => { "id" => @admin.id, "name" => "Ada" }, "run" => nil,
+    assert_equal({ "title" => "Group Artifacts by session", "person" => { "id" => @admin.id, "name" => "Ada" }, "run" => nil,
                    "repository" => "github.com/acme/shop", "folder" => "/work/shop" }, later["session"])
     assert_equal({ "title" => nil, "person" => nil, "run" => { "id" => "run_42", "project" => "shop" }, "repository" => nil, "folder" => "/work/shop" },
       first["session"])
@@ -95,11 +95,11 @@ class EvidenceFilesControllerTest < ActionDispatch::IntegrationTest
 
   test "two files of a session that came at the same time keep one order, by id" do
     at = Time.utc(2026, 11, 26, 12, 0, 0)
-    evidence(LATER_SHOT, session: LATER, created_at: at)
-    evidence(REPORT, session: LATER, created_at: at)
+    artifact(LATER_SHOT, session: LATER, created_at: at)
+    artifact(REPORT, session: LATER, created_at: at)
     sign_in_as(@member)
 
-    view = inertia_page(evidence_files_path(org_slug: "acme"), "EvidenceFiles/Index")
+    view = inertia_page(artifacts_path(org_slug: "acme"), "Artifacts/Index")
 
     assert_equal [ REPORT, LATER_SHOT ], view["groups"].first["files"].map { |file| file["id"] }
   end
@@ -110,7 +110,7 @@ class EvidenceFilesControllerTest < ActionDispatch::IntegrationTest
       .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: { agent_sessions: [] }.to_json)
     sign_in_as(@member)
 
-    group = inertia_page(evidence_files_path(org_slug: "acme"), "EvidenceFiles/Index")["groups"].sole
+    group = inertia_page(artifacts_path(org_slug: "acme"), "Artifacts/Index")["groups"].sole
 
     assert_equal SESSION, group["session_id"]
     assert_nil group["session"]
@@ -118,12 +118,12 @@ class EvidenceFilesControllerTest < ActionDispatch::IntegrationTest
 
   test "the page shows the sessions with the newest uploads up to its limit, asks EventStore for those only, and gives the cursor of the older ones" do
     project = AgentSessionsSettings.turn_on(organization: @organization, user: @admin, entries: [ "github.com/acme/shop" ], confirmed: "1").project
-    evidence(LATER_SHOT, session: LATER, created_at: Time.utc(2026, 11, 26, 11, 30, 0))
+    artifact(LATER_SHOT, session: LATER, created_at: Time.utc(2026, 11, 26, 11, 30, 0))
     by_id = "#{EventStore.base_url}/api/#{project.id}/agent-sessions/by-id"
     stub_request(:post, by_id).to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: { agent_sessions: [] }.to_json)
     sign_in_as(@member)
 
-    view = stub_const(EvidenceFilesView, :PAGE_SIZE, 1) { inertia_page(evidence_files_path(org_slug: "acme"), "EvidenceFiles/Index") }
+    view = stub_const(ArtifactsView, :PAGE_SIZE, 1) { inertia_page(artifacts_path(org_slug: "acme"), "Artifacts/Index") }
 
     assert_equal [ LATER ], view["groups"].map { |group| group["session_id"] }
     assert view["older"]
@@ -131,10 +131,10 @@ class EvidenceFilesControllerTest < ActionDispatch::IntegrationTest
   end
 
   test "with exactly as many sessions as its limit, the page shows them all and has no older page" do
-    evidence(LATER_SHOT, session: LATER, created_at: Time.utc(2026, 11, 26, 11, 30, 0))
+    artifact(LATER_SHOT, session: LATER, created_at: Time.utc(2026, 11, 26, 11, 30, 0))
     sign_in_as(@member)
 
-    view = stub_const(EvidenceFilesView, :PAGE_SIZE, 2) { inertia_page(evidence_files_path(org_slug: "acme"), "EvidenceFiles/Index") }
+    view = stub_const(ArtifactsView, :PAGE_SIZE, 2) { inertia_page(artifacts_path(org_slug: "acme"), "Artifacts/Index") }
 
     assert_equal [ LATER, SESSION ], view["groups"].map { |group| group["session_id"] }
     assert_nil view["older"]
@@ -142,18 +142,18 @@ class EvidenceFilesControllerTest < ActionDispatch::IntegrationTest
   end
 
   test "older pages give each session once, in order, also across a tie of a Rails row and an EventStore row" do
-    evidence(LATER_SHOT, session: LATER, created_at: Time.utc(2026, 11, 26, 11, 30, 0))
+    artifact(LATER_SHOT, session: LATER, created_at: Time.utc(2026, 11, 26, 11, 30, 0))
     # EventStore writes six fraction digits, where Rails leaves out a zero fraction: the same time as VIDEO's.
-    EvidenceFile.connection.execute(<<~SQL)
-      INSERT INTO evidence_files (id, organization_id, agent_session_id, sha256, content_type, byte_size, storage_key, created_at)
-      VALUES ('#{TIE_SHOT}', #{@organization.id}, '#{TIE}', '#{sha256(TIE_SHOT)}', 'image/png', 84, 'evidence/tie.png', '2026-11-26 11:00:00.000000')
+    Artifact.connection.execute(<<~SQL)
+      INSERT INTO artifacts (id, organization_id, agent_session_id, sha256, content_type, byte_size, storage_key, created_at)
+      VALUES ('#{TIE_SHOT}', #{@organization.id}, '#{TIE}', '#{sha256(TIE_SHOT)}', 'image/png', 84, 'artifacts/tie.png', '2026-11-26 11:00:00.000000')
     SQL
     sign_in_as(@member)
 
-    pages = stub_const(EvidenceFilesView, :PAGE_SIZE, 1) do
+    pages = stub_const(ArtifactsView, :PAGE_SIZE, 1) do
       before = nil
       Array.new(3) do
-        view = inertia_page(evidence_files_path(org_slug: "acme", before: before), "EvidenceFiles/Index")
+        view = inertia_page(artifacts_path(org_slug: "acme", before: before), "Artifacts/Index")
         before = view["older"]
         view
       end
@@ -169,7 +169,7 @@ class EvidenceFilesControllerTest < ActionDispatch::IntegrationTest
     sign_in_as(@member)
 
     [ "yesterday", "2026-11-26T11:00:00Z_#{SESSION}", "2026-13-45T11:00:00.000000Z_#{SESSION}" ].each do |before|
-      get evidence_files_path(org_slug: "acme", before: before)
+      get artifacts_path(org_slug: "acme", before: before)
       assert_response :not_found, before
     end
   end
@@ -180,7 +180,7 @@ class EvidenceFilesControllerTest < ActionDispatch::IntegrationTest
     stub_request(:post, "#{EventStore.base_url}/api/#{project.id}/review-records/sessions").to_raise(Errno::ECONNREFUSED)
     sign_in_as(@member)
 
-    view = inertia_page(evidence_files_path(org_slug: "acme"), "EvidenceFiles/Index")
+    view = inertia_page(artifacts_path(org_slug: "acme"), "Artifacts/Index")
 
     group = view["groups"].sole
     assert_equal [ SESSION, nil, nil, [ SHOT, VIDEO ] ], [ group["session_id"], group["session"], group["review_record"], group["files"].map { |file| file["id"] } ]
@@ -195,7 +195,7 @@ class EvidenceFilesControllerTest < ActionDispatch::IntegrationTest
     stub_request(:post, "#{EventStore.base_url}/api/#{project.id}/review-records/sessions").to_raise(Errno::ECONNREFUSED)
     sign_in_as(@member)
 
-    view = inertia_page(evidence_files_path(org_slug: "acme"), "EvidenceFiles/Index")
+    view = inertia_page(artifacts_path(org_slug: "acme"), "Artifacts/Index")
 
     assert_equal [ true, false ], [ view.dig("event_store", "available"), view["review_records_known"] ]
     assert_nil view["groups"].sole["review_record"]
@@ -209,10 +209,10 @@ class EvidenceFilesControllerTest < ActionDispatch::IntegrationTest
                  body: { sessions: { SESSION => { id: "r1", pr: "https://github.com/acme/shop/pull/7", round: 2 } } }.to_json)
     sign_in_as(@member)
 
-    view = inertia_page(evidence_file_path(org_slug: "acme", id: SHOT.upcase), "EvidenceFiles/Show")["evidence_file"]
+    view = inertia_page(artifact_path(org_slug: "acme", id: SHOT.upcase), "Artifacts/Show")["artifact"]
 
     assert_requested asked
-    assert_equal [ SHOT, "Cart page", SESSION, "Ada", "/acme/evidence" ], view.values_at("id", "caption", "agent_session_id", "uploaded_by", "list_path")
+    assert_equal [ SHOT, "Cart page", SESSION, "Ada", "/acme/artifacts" ], view.values_at("id", "caption", "agent_session_id", "uploaded_by", "list_path")
     assert_equal({ "id" => "r1", "pr" => "https://github.com/acme/shop/pull/7", "round" => 2 }, view["review_record"])
     assert view["review_record_known"]
   end
@@ -222,43 +222,43 @@ class EvidenceFilesControllerTest < ActionDispatch::IntegrationTest
     stub_request(:post, "#{EventStore.base_url}/api/#{project.id}/review-records/sessions").to_return(status: 500, body: "boom")
     sign_in_as(@member)
 
-    view = inertia_page(evidence_file_path(org_slug: "acme", id: SHOT), "EvidenceFiles/Show")["evidence_file"]
+    view = inertia_page(artifact_path(org_slug: "acme", id: SHOT), "Artifacts/Show")["artifact"]
 
     assert_nil view["review_record"]
     assert_equal false, view["review_record_known"]
   end
 
   test "a person who is not signed in signs in, then comes back to the file's page" do
-    get evidence_file_path(org_slug: "acme", id: SHOT)
+    get artifact_path(org_slug: "acme", id: SHOT)
     assert_redirected_to login_path
 
     post login_url, params: { email: @member.email, password: "password" }
 
-    assert_redirected_to evidence_file_url(org_slug: "acme", id: SHOT)
+    assert_redirected_to artifact_url(org_slug: "acme", id: SHOT)
   end
 
   test "a person who is not signed in opens the bytes and signs in on the sign-in page: the browser opens the bytes as a full page" do
     inertia = { "X-Inertia" => "true", "X-Inertia-Version" => ViteRuby.digest }
-    get evidence_file_bytes_path(org_slug: "acme", id: SHOT)
+    get artifact_bytes_path(org_slug: "acme", id: SHOT)
     assert_redirected_to login_path
 
     post login_url, params: { email: @member.email, password: "password" }, headers: inertia
-    assert_redirected_to evidence_file_bytes_url(org_slug: "acme", id: SHOT)
-    get evidence_file_bytes_url(org_slug: "acme", id: SHOT), headers: inertia
+    assert_redirected_to artifact_bytes_url(org_slug: "acme", id: SHOT)
+    get artifact_bytes_url(org_slug: "acme", id: SHOT), headers: inertia
 
     assert_response :conflict
-    assert_equal evidence_file_bytes_url(org_slug: "acme", id: SHOT), response.headers["X-Inertia-Location"]
+    assert_equal artifact_bytes_url(org_slug: "acme", id: SHOT), response.headers["X-Inertia-Location"]
   end
 
   test "someone who is not a member gets 404 for the page and the bytes, and EventStore is not asked" do
-    bytes = stub_request(:get, %r{/evidence/.*/content})
+    bytes = stub_request(:get, %r{/artifacts/.*/content})
     sign_in_as(@outsider)
 
-    get evidence_file_path(org_slug: "acme", id: SHOT)
+    get artifact_path(org_slug: "acme", id: SHOT)
     assert_response :not_found
-    get evidence_file_bytes_path(org_slug: "acme", id: SHOT)
+    get artifact_bytes_path(org_slug: "acme", id: SHOT)
     assert_response :not_found
-    get evidence_files_path(org_slug: "acme")
+    get artifacts_path(org_slug: "acme")
     assert_response :not_found
 
     assert_not_requested bytes
@@ -266,14 +266,14 @@ class EvidenceFilesControllerTest < ActionDispatch::IntegrationTest
 
   test "a file of another Organization is 404 under this one, also to a member of both" do
     create(:organization_user, organization: @other_org, user: @member, role: :member)
-    bytes = stub_request(:get, %r{/evidence/.*/content})
+    bytes = stub_request(:get, %r{/artifacts/.*/content})
     sign_in_as(@member)
 
-    get evidence_file_path(org_slug: "acme", id: OTHER)
+    get artifact_path(org_slug: "acme", id: OTHER)
     assert_response :not_found
-    get evidence_file_bytes_path(org_slug: "acme", id: OTHER)
+    get artifact_bytes_path(org_slug: "acme", id: OTHER)
     assert_response :not_found
-    assert_equal [ [ SHOT, VIDEO ] ], inertia_page(evidence_files_path(org_slug: "acme"), "EvidenceFiles/Index")["groups"].map { |group| group["files"].map { |file| file["id"] } }
+    assert_equal [ [ SHOT, VIDEO ] ], inertia_page(artifacts_path(org_slug: "acme"), "Artifacts/Index")["groups"].map { |group| group["files"].map { |file| file["id"] } }
 
     assert_not_requested bytes
   end
@@ -283,7 +283,7 @@ class EvidenceFilesControllerTest < ActionDispatch::IntegrationTest
       .to_return(status: 200, headers: { "Content-Type" => "text/html", "Content-Length" => "84", "Accept-Ranges" => "bytes" }, body: "p" * 84)
     sign_in_as(@member)
 
-    get evidence_file_bytes_path(org_slug: "acme", id: SHOT)
+    get artifact_bytes_path(org_slug: "acme", id: SHOT)
 
     assert_response :ok
     assert_equal "p" * 84, response.body
@@ -297,12 +297,12 @@ class EvidenceFilesControllerTest < ActionDispatch::IntegrationTest
 
   test "the bytes of a Markdown file are UTF-8 text, with the headers that keep them from running as a page" do
     text = "# Flow report\n\n✓ passed\n"
-    evidence(REPORT, content_type: "text/markdown", byte_size: text.bytesize)
+    artifact(REPORT, content_type: "text/markdown", byte_size: text.bytesize)
     stub_request(:get, content_url(REPORT))
       .to_return(status: 200, headers: { "Content-Type" => "text/markdown", "Content-Length" => text.bytesize.to_s }, body: text)
     sign_in_as(@member)
 
-    get evidence_file_bytes_path(org_slug: "acme", id: REPORT)
+    get artifact_bytes_path(org_slug: "acme", id: REPORT)
 
     assert_response :ok
     assert_equal "text/markdown; charset=utf-8", response.headers["Content-Type"]
@@ -315,19 +315,19 @@ class EvidenceFilesControllerTest < ActionDispatch::IntegrationTest
     bytes = stub_request(:get, content_url(SHOT)).to_return(status: 200, headers: { "Content-Length" => "84" }, body: "p" * 84)
     sign_in_as(@member)
 
-    get evidence_file_bytes_path(org_slug: "acme", id: SHOT)
+    get artifact_bytes_path(org_slug: "acme", id: SHOT)
     assert_response :ok
     etag = response.headers["ETag"]
     assert_equal %("#{sha256(SHOT)}"), etag
     assert_equal %w[immutable max-age=31536000 private], response.headers["Cache-Control"].split(/,\s*/).sort
 
-    get evidence_file_bytes_path(org_slug: "acme", id: SHOT), headers: { "If-None-Match" => etag }
+    get artifact_bytes_path(org_slug: "acme", id: SHOT), headers: { "If-None-Match" => etag }
     assert_response :not_modified
     assert_equal etag, response.headers["ETag"]
     assert_equal "", response.body
     assert_requested bytes, times: 1
 
-    get evidence_file_bytes_path(org_slug: "acme", id: SHOT), headers: { "If-None-Match" => %("#{sha256(VIDEO)}") }
+    get artifact_bytes_path(org_slug: "acme", id: SHOT), headers: { "If-None-Match" => %("#{sha256(VIDEO)}") }
     assert_response :ok
     assert_requested bytes, times: 2
   end
@@ -337,7 +337,7 @@ class EvidenceFilesControllerTest < ActionDispatch::IntegrationTest
       .to_return(status: 206, headers: { "Content-Range" => "bytes 100-199/1000", "Content-Length" => "100", "Content-Type" => "video/webm" }, body: "v" * 100)
     sign_in_as(@member)
 
-    get evidence_file_bytes_path(org_slug: "acme", id: VIDEO), headers: { "Range" => "bytes=100-199" }
+    get artifact_bytes_path(org_slug: "acme", id: VIDEO), headers: { "Range" => "bytes=100-199" }
 
     assert_requested asked
     assert_response :partial_content
@@ -352,7 +352,7 @@ class EvidenceFilesControllerTest < ActionDispatch::IntegrationTest
       .to_return(status: 416, headers: { "Content-Range" => "bytes */1000", "Content-Type" => "application/json" }, body: { error: "The range is outside the file" }.to_json)
     sign_in_as(@member)
 
-    get evidence_file_bytes_path(org_slug: "acme", id: VIDEO), headers: { "Range" => "bytes=5000-" }
+    get artifact_bytes_path(org_slug: "acme", id: VIDEO), headers: { "Range" => "bytes=5000-" }
 
     assert_response :range_not_satisfiable
     assert_equal "bytes */1000", response.headers["Content-Range"]
@@ -361,12 +361,12 @@ class EvidenceFilesControllerTest < ActionDispatch::IntegrationTest
 
   test "a deleted file's page says when, and its bytes get 410 without a read from EventStore" do
     deleted = "2c3d4e5f-2b4d-4f6a-8c0e-3d5b7f9a1c4e"
-    evidence(deleted, created_at: Time.utc(2026, 8, 1), deleted_at: Time.utc(2026, 10, 30, 3, 0, 0))
+    artifact(deleted, created_at: Time.utc(2026, 8, 1), deleted_at: Time.utc(2026, 10, 30, 3, 0, 0))
     bytes = stub_request(:get, content_url(deleted))
     sign_in_as(@member)
 
-    assert_equal "2026-10-30T03:00:00.000Z", inertia_page(evidence_file_path(org_slug: "acme", id: deleted), "EvidenceFiles/Show").dig("evidence_file", "deleted_at")
-    get evidence_file_bytes_path(org_slug: "acme", id: deleted)
+    assert_equal "2026-10-30T03:00:00.000Z", inertia_page(artifact_path(org_slug: "acme", id: deleted), "Artifacts/Show").dig("artifact", "deleted_at")
+    get artifact_bytes_path(org_slug: "acme", id: deleted)
 
     assert_response :gone
     assert_equal "Gone", response.body
@@ -380,7 +380,7 @@ class EvidenceFilesControllerTest < ActionDispatch::IntegrationTest
     stub_request(:get, content_url(SHOT)).to_raise(Errno::ECONNREFUSED)
     sign_in_as(@member)
 
-    get evidence_file_bytes_path(org_slug: "acme", id: SHOT)
+    get artifact_bytes_path(org_slug: "acme", id: SHOT)
 
     assert_bad_gateway
   end
@@ -392,7 +392,7 @@ class EvidenceFilesControllerTest < ActionDispatch::IntegrationTest
       stub_request(:get, content_url(VIDEO))
         .to_return(status: status, headers: { "Content-Type" => "application/json", "Content-Range" => "bytes 0-9/1000" }, body: { error: "no" }.to_json)
 
-      get evidence_file_bytes_path(org_slug: "acme", id: VIDEO), headers: { "Range" => "bytes=0-9" }
+      get artifact_bytes_path(org_slug: "acme", id: VIDEO), headers: { "Range" => "bytes=0-9" }
 
       assert_bad_gateway
     end
@@ -405,8 +405,8 @@ class EvidenceFilesControllerTest < ActionDispatch::IntegrationTest
     answer.define_singleton_method(:read_body) { raise EventStore::Unavailable, "EventStore connection error: read timeout" }
     sign_in_as(@member)
 
-    EventStore.stub(:evidence_content, ->(**, &block) { block.call(answer) }) do
-      get evidence_file_bytes_path(org_slug: "acme", id: VIDEO), headers: { "Range" => "bytes=0-9" }
+    EventStore.stub(:artifact_content, ->(**, &block) { block.call(answer) }) do
+      get artifact_bytes_path(org_slug: "acme", id: VIDEO), headers: { "Range" => "bytes=0-9" }
     end
 
     assert_bad_gateway
@@ -415,7 +415,7 @@ class EvidenceFilesControllerTest < ActionDispatch::IntegrationTest
   test "a body that EventStore cuts short ends before the Content-Length that the answer gives" do
     sign_in_as(@member)
 
-    with_eventstore_that_sends(10, of: 84) { get evidence_file_bytes_path(org_slug: "acme", id: SHOT) }
+    with_eventstore_that_sends(10, of: 84) { get artifact_bytes_path(org_slug: "acme", id: SHOT) }
 
     assert_response :ok
     assert_equal "84", response.headers["Content-Length"]
@@ -431,8 +431,8 @@ class EvidenceFilesControllerTest < ActionDispatch::IntegrationTest
     end
     sign_in_as(@member)
 
-    EventStore.stub(:evidence_content, ->(**, &block) { block.call(answer) }) do
-      get evidence_file_bytes_path(org_slug: "acme", id: SHOT)
+    EventStore.stub(:artifact_content, ->(**, &block) { block.call(answer) }) do
+      get artifact_bytes_path(org_slug: "acme", id: SHOT)
     end
 
     assert_response :ok
@@ -444,7 +444,7 @@ class EvidenceFilesControllerTest < ActionDispatch::IntegrationTest
     stub_request(:get, content_url(SHOT)).to_return(status: 200, body: "p" * 84)
     sign_in_as(@member)
 
-    get evidence_file_bytes_path(org_slug: "acme", id: SHOT)
+    get artifact_bytes_path(org_slug: "acme", id: SHOT)
 
     assert_bad_gateway
   end
@@ -453,17 +453,17 @@ class EvidenceFilesControllerTest < ActionDispatch::IntegrationTest
     stub_request(:get, content_url(SHOT)).to_return(status: 200, headers: { "Content-Length" => "84" }, body: "p" * 84)
     sign_in_as(@member)
 
-    stub_const(EvidenceFileStream, :AT_ONCE, 1) do
-      stub_const(EvidenceFileStream, :SLOT_WAIT_SECONDS, 0.05) do
-        held = EvidenceFileStream.open(id: SHOT)
-        get evidence_file_bytes_path(org_slug: "acme", id: SHOT)
+    stub_const(ArtifactStream, :AT_ONCE, 1) do
+      stub_const(ArtifactStream, :SLOT_WAIT_SECONDS, 0.05) do
+        held = ArtifactStream.open(id: SHOT)
+        get artifact_bytes_path(org_slug: "acme", id: SHOT)
 
         assert_response :service_unavailable
         assert_equal "1", response.headers["Retry-After"]
         assert_plain_answer
 
         held.close
-        get evidence_file_bytes_path(org_slug: "acme", id: SHOT)
+        get artifact_bytes_path(org_slug: "acme", id: SHOT)
         assert_response :ok
       end
     end
@@ -474,13 +474,13 @@ class EvidenceFilesControllerTest < ActionDispatch::IntegrationTest
     stub_request(:get, content_url(VIDEO)).to_return(status: 200, headers: { "Content-Length" => size.to_s }, body: "v" * size)
     browser, console = UNIXSocket.pair
 
-    stub_const(EvidenceFileStream, :AT_ONCE, 1) do
-      stub_const(EvidenceFileStream, :SLOT_WAIT_SECONDS, 0.05) do
-        stub_const(EvidenceFileStream, :WRITE_SECONDS, 0.2) do
-          Timeout.timeout(5) { EvidenceFileStream.open(id: VIDEO).call(console) }
+    stub_const(ArtifactStream, :AT_ONCE, 1) do
+      stub_const(ArtifactStream, :SLOT_WAIT_SECONDS, 0.05) do
+        stub_const(ArtifactStream, :WRITE_SECONDS, 0.2) do
+          Timeout.timeout(5) { ArtifactStream.open(id: VIDEO).call(console) }
 
           assert_predicate console, :closed?
-          EvidenceFileStream.open(id: VIDEO).close
+          ArtifactStream.open(id: VIDEO).close
         end
       end
     end
@@ -493,15 +493,15 @@ class EvidenceFilesControllerTest < ActionDispatch::IntegrationTest
     stub_request(:get, content_url(VIDEO)).to_return(status: 416, headers: { "Content-Range" => "bytes */1000" }, body: "{}")
     sign_in_as(@member)
 
-    stub_const(EvidenceFileStream, :AT_ONCE, 1) do
-      stub_const(EvidenceFileStream, :SLOT_WAIT_SECONDS, 0.05) do
-        head evidence_file_bytes_path(org_slug: "acme", id: SHOT)
+    stub_const(ArtifactStream, :AT_ONCE, 1) do
+      stub_const(ArtifactStream, :SLOT_WAIT_SECONDS, 0.05) do
+        head artifact_bytes_path(org_slug: "acme", id: SHOT)
         assert_response :ok
-        get evidence_file_bytes_path(org_slug: "acme", id: VIDEO), headers: { "Range" => "bytes=5000-" }
+        get artifact_bytes_path(org_slug: "acme", id: VIDEO), headers: { "Range" => "bytes=5000-" }
         assert_response :range_not_satisfiable
-        with_eventstore_that_sends(10, of: 84) { get evidence_file_bytes_path(org_slug: "acme", id: SHOT) }
+        with_eventstore_that_sends(10, of: 84) { get artifact_bytes_path(org_slug: "acme", id: SHOT) }
         assert_equal 10, response.body.bytesize
-        get evidence_file_bytes_path(org_slug: "acme", id: SHOT)
+        get artifact_bytes_path(org_slug: "acme", id: SHOT)
         assert_response :ok
         assert_equal "p" * 84, response.body
       end
@@ -528,7 +528,7 @@ class EvidenceFilesControllerTest < ActionDispatch::IntegrationTest
 
   def assert_bad_gateway
     assert_response :bad_gateway
-    assert_equal "EventStore can't read the Evidence file. Try again shortly.", response.body
+    assert_equal "EventStore can't read the Artifact. Try again shortly.", response.body
     assert_plain_answer
   end
 

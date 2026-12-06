@@ -2,7 +2,7 @@
 
 # EventStore writes the rows and keeps the bytes (ADR 0001); Console only
 # reads them.
-class EvidenceFile < ApplicationRecord
+class Artifact < ApplicationRecord
   belongs_to :organization
   belongs_to :uploaded_by_user, class_name: "User", optional: true
 
@@ -13,7 +13,7 @@ class EvidenceFile < ApplicationRecord
   end
 
   def self.of_sessions(organization, session_ids)
-    organization.evidence_files.where(agent_session_id: session_ids.map(&:downcase)).list_rows
+    organization.artifacts.where(agent_session_id: session_ids.map(&:downcase)).list_rows
   end
 
   def readonly?

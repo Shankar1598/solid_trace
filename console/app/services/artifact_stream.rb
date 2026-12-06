@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-class EvidenceFileStream
+class ArtifactStream
   class Busy < StandardError; end
 
   class OutsideTheFile < StandardError
@@ -8,7 +8,7 @@ class EvidenceFileStream
 
     def initialize(content_range)
       @content_range = content_range
-      super("The range is outside the Evidence file")
+      super("The range is outside the Artifact")
     end
   end
 
@@ -57,7 +57,7 @@ class EvidenceFileStream
   def initialize(id, range)
     @id = id
     @reads = Fiber.new do
-      EventStore.evidence_content(id: id, range: range) do |answer|
+      EventStore.artifact_content(id: id, range: range) do |answer|
         Fiber.yield answer
         answer.read_body { |chunk| Fiber.yield chunk }
       end
@@ -69,9 +69,9 @@ class EvidenceFileStream
     @answer = @reads.resume
     case status
     when 200, 206
-      raise EventStore::Unavailable, "EventStore gave no Content-Length for Evidence file #{@id}" unless @answer["Content-Length"]
+      raise EventStore::Unavailable, "EventStore gave no Content-Length for Artifact #{@id}" unless @answer["Content-Length"]
     when 416 then raise OutsideTheFile, @answer["Content-Range"]
-    else raise EventStore::Unavailable, "EventStore answered #{@answer.code} for Evidence file #{@id}"
+    else raise EventStore::Unavailable, "EventStore answered #{@answer.code} for Artifact #{@id}"
     end
     @first_chunk = @reads.resume
     self
@@ -92,15 +92,15 @@ class EvidenceFileStream
     while chunk
       socket.write(chunk)
       if Process.clock_gettime(Process::CLOCK_MONOTONIC) > stop_at
-        Rails.logger.info("Evidence file bytes: the browser read for more than #{STREAM_SECONDS} s, so the stream stopped")
+        Rails.logger.info("Artifact bytes: the browser read for more than #{STREAM_SECONDS} s, so the stream stopped")
         break
       end
       chunk = @reads.resume
     end
   rescue EventStore::Unavailable => e
-    Rails.logger.error("Evidence file bytes stopped before their Content-Length: #{e.message}")
+    Rails.logger.error("Artifact bytes stopped before their Content-Length: #{e.message}")
   rescue IOError, SystemCallError => e
-    Rails.logger.info("Evidence file bytes: the browser closed the connection or stopped reading: #{e.message}")
+    Rails.logger.info("Artifact bytes: the browser closed the connection or stopped reading: #{e.message}")
   ensure
     socket.close
     close

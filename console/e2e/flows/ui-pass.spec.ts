@@ -7,7 +7,7 @@ import { ADMIN, ADMIN_STATE, ORG, PROJECT } from '../support/data'
 
 // A screenshot pass over the factory pages, to look at by eye (the UI
 // screenshot pass of the deferred work). It starts the factory demo (six
-// Runs: done, done with no Evidence, waiting on a person, failed, stopped,
+// Runs: done, done with no artifacts, waiting on a person, failed, stopped,
 // running) against this stack, adds two Runs from run events that the demo
 // cannot make (a taken-over Run, and a Run with a lost Execution), and
 // shoots each factory page at desktop (1440 px) and phone (390 px) width, in
@@ -171,7 +171,7 @@ test('every factory page at both sizes and themes', async ({ browser, baseURL })
   const screens: Screen[] = [
     { name: 'runs-list', go: async p => { await p.goto(`/${ORG}/runs`); await expect(p.locator('tr[data-run]').first()).toBeVisible() } },
     { name: 'run-done', go: async p => { await p.goto(run(runs[0])); await expect(p.locator('[data-section="report"]')).toBeVisible() } },
-    { name: 'run-done-no-evidence', go: async p => { await p.goto(run(runs[1])); await expect(p.locator('[data-flag="no-evidence"]')).toBeVisible() } },
+    { name: 'run-done-no-artifacts', go: async p => { await p.goto(run(runs[1])); await expect(p.locator('[data-flag="no-artifacts"]')).toBeVisible() } },
     { name: 'run-waiting', go: async p => { await p.goto(run(runs[2])); await expect(p.locator('[data-section="events"]')).toBeVisible() } },
     { name: 'run-failed', go: async p => { await p.goto(run(runs[3])); await expect(p.locator('[data-section="events"]')).toBeVisible() } },
     { name: 'run-taken-over', go: async p => { await p.goto(run(takenOverRun)); await expect(p.locator('[data-take-over="vm"]')).toBeVisible() } },
