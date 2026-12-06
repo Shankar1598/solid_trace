@@ -1,8 +1,9 @@
 #!/bin/sh
 # Installs or upgrades SolidTrace for Claude Code on this machine: the
 # solidtrace CLI of a release, the SolidTrace marketplace and the solidtrace
-# plugin (capture and the review skills), and the pstack plugin when it is
-# not there. In a terminal, when no Bitbucket token is set, it asks one
+# plugin (capture and the review skills), the pstack plugin when it is
+# not there, and the tools of same-page's videos (uv, ffmpeg and Node) when
+# they are not there. In a terminal, when no Bitbucket token is set, it asks one
 # question: whether you open pull requests on bitbucket.org. On yes it runs
 # solidtrace bitbucket login. Else it asks no questions. Run it again to
 # upgrade.
@@ -31,6 +32,7 @@ main() {
   ST="$BIN_DIR/solidtrace"
   CLAUDE_SETTINGS="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"
   PSTACK="pstack@cursor-plugins"
+  UV_VERSION="0.12.10"
   SUMMARY=""
 
   command -v curl >/dev/null 2>&1 || fail "curl is necessary, and it is not on PATH"
@@ -109,6 +111,7 @@ main() {
   else
     summary "pstack: the install failed. To try again, run: claude plugin marketplace add cursor/plugins; claude plugin install $PSTACK --scope user"
   fi
+  video_tools
   if [ "${SOLIDTRACE_AUTO_UPDATE:-}" = 1 ]; then
     info "Turning on auto-update"
     "$ST" auto-update on 2>/dev/null \
@@ -242,6 +245,39 @@ install_pstack() {
     claude plugin marketplace add cursor/plugins </dev/null || return 1
   fi
   claude plugin install "$PSTACK" --scope user </dev/null
+}
+
+# video_tools installs the tools that same-page needs for its videos: uv
+# in ~/.local/bin, and ffmpeg and Node with Homebrew when it is there. Each
+# tool that it cannot install goes to the summary: the rest of SolidTrace
+# does not need them.
+video_tools() {
+  missing=""
+  if ! command -v uv >/dev/null 2>&1 && [ ! -x "$HOME/.local/bin/uv" ]; then
+    info "Installing uv in ~/.local/bin, for the videos of same-page"
+    curl -fsSL "https://astral.sh/uv/$UV_VERSION/install.sh" | UV_NO_MODIFY_PATH=1 sh >/dev/null 2>&1 || true
+    [ -x "$HOME/.local/bin/uv" ] || missing="$missing uv"
+  fi
+  for tool in ffmpeg node; do
+    if command -v "$tool" >/dev/null 2>&1; then
+      continue
+    fi
+    if command -v brew >/dev/null 2>&1; then
+      info "Installing $tool with Homebrew, for the videos of same-page"
+      brew install "$tool" </dev/null >/dev/null 2>&1 || missing="$missing $tool"
+    else
+      missing="$missing $tool"
+    fi
+  done
+  if command -v node >/dev/null 2>&1 \
+    && ! node -e 'const [a, b] = process.versions.node.split(".").map(Number); process.exit(a > 22 || (a === 22 && b >= 19) ? 0 : 1)' 2>/dev/null; then
+    missing="$missing node-22.19-or-later"
+  fi
+  if [ -n "$missing" ]; then
+    summary "The videos of same-page need:$missing. Install them with your package manager. The other skills do not need them."
+  else
+    summary "Tools for the videos of same-page (uv, ffmpeg, Node): installed"
+  fi
 }
 
 # install_plugin NAME installs the plugin NAME, or updates it to the
