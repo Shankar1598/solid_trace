@@ -159,7 +159,7 @@ func TestWaitWithNoRunIDShowsTheUsage(t *testing.T) {
 	d := &waitDispatcher{reads: map[string][]dispatcherapi.Run{"r1": {runIn(dispatcherapi.StateDone)}}}
 	code, stdout, stderr := d.wait(t, noWait)
 
-	if code != 2 || stdout != "" || stderr != "solidtrace wait: give one or more RUN_IDs\n" || d.requests("r1") != 0 {
+	if code != 2 || stdout != "" || stderr != "solidtrace wait: give one or more RUN_IDs\nhelp[1]:\n  Run `solidtrace wait --help`\n" || d.requests("r1") != 0 {
 		t.Errorf("exit %d after %d reads, stdout %q, stderr %q", code, d.requests("r1"), stdout, stderr)
 	}
 }

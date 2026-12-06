@@ -26,6 +26,11 @@ const (
 	// BitbucketTokenUser is the git user name that goes with an access
 	// token (a workspace, project or repository access token).
 	BitbucketTokenUser = "x-token-auth"
+	// BitbucketAPITokenUser is the git user name that goes with a
+	// person's API token (an Atlassian account's token with Bitbucket
+	// scopes). The account's Bitbucket username works too, but the
+	// Dispatcher does not know it.
+	BitbucketAPITokenUser = "x-bitbucket-api-token-auth"
 )
 
 // Bitbucket is the Forge on Bitbucket Cloud, with one access token for
@@ -188,21 +193,34 @@ func (b *Bitbucket) PR(ctx context.Context, repository string, id int) (PR, erro
 	return out.pr(), err
 }
 
-// DefaultBranchFile reads the repository's main branch (GET
-// /repositories/{workspace}/{repo_slug}), its commit (GET
-// .../refs/branches/{name}), then each path at that commit (GET
-// .../src/{commit}/{path}) until one is there.
-func (b *Bitbucket) DefaultBranchFile(ctx context.Context, repository string, paths ...string) (string, []byte, error) {
-	const action = "read the factory file"
+// DefaultBranch is the repository's main branch (GET
+// /repositories/{workspace}/{repo_slug}).
+func (b *Bitbucket) DefaultBranch(ctx context.Context, repository string) (string, error) {
+	return b.mainBranch(ctx, "read the default branch", repository)
+}
+
+// mainBranch is mainbranch.name of GET /repositories/{workspace}/{repo_slug}
+// ("": an empty repository has none). action names the call in an error.
+func (b *Bitbucket) mainBranch(ctx context.Context, action, repository string) (string, error) {
 	var repo struct {
 		MainBranch struct {
 			Name string `json:"name"`
 		} `json:"mainbranch"`
 	}
-	if err := b.call(ctx, action, repository, http.MethodGet, "", nil, &repo); err != nil {
+	err := b.call(ctx, action, repository, http.MethodGet, "", nil, &repo)
+	return repo.MainBranch.Name, err
+}
+
+// DefaultBranchFile reads the repository's main branch (mainBranch), its
+// commit (GET .../refs/branches/{name}), then each path at that commit
+// (GET .../src/{commit}/{path}) until one is there.
+func (b *Bitbucket) DefaultBranchFile(ctx context.Context, repository string, paths ...string) (string, []byte, error) {
+	const action = "read the factory file"
+	name, err := b.mainBranch(ctx, action, repository)
+	if err != nil {
 		return "", nil, err
 	}
-	if repo.MainBranch.Name == "" {
+	if name == "" {
 		// An empty repository has no main branch, so it has no file.
 		return "", nil, nil
 	}
@@ -211,12 +229,12 @@ func (b *Bitbucket) DefaultBranchFile(ctx context.Context, repository string, pa
 			Hash string `json:"hash"`
 		} `json:"target"`
 	}
-	if err := b.call(ctx, action, repository, http.MethodGet, "/refs/branches/"+escapePath(repo.MainBranch.Name), nil, &branch); err != nil {
+	if err := b.call(ctx, action, repository, http.MethodGet, "/refs/branches/"+escapePath(name), nil, &branch); err != nil {
 		return "", nil, err
 	}
 	if !objectID(branch.Target.Hash) {
 		return "", nil, &Error{Forge: "Bitbucket", Action: action, Repository: repository,
-			Message: "the main branch " + repo.MainBranch.Name + " has no commit hash in Bitbucket's answer"}
+			Message: "the main branch " + name + " has no commit hash in Bitbucket's answer"}
 	}
 	for _, path := range paths {
 		data, err := b.send(ctx, action, repository, http.MethodGet, "/src/"+branch.Target.Hash+"/"+escapePath(path), nil)

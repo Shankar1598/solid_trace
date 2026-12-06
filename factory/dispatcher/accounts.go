@@ -415,7 +415,7 @@ func (s *store) heldForAccount(tx *sql.Tx, runID string, at time.Time) (bool, er
 // on an account limit.
 func (d *Dispatcher) switchAccount(w http.ResponseWriter, r *http.Request, p person) {
 	id := r.PathValue("id")
-	old, next, err := d.store.switchAccount(p.organization.id, id, actor{kind: actorPerson, id: p.id, name: p.name},
+	old, next, err := d.store.switchAccount(p.organization.id, id, actor{kind: actorPerson, id: p.id, name: p.email},
 		d.now())
 	var refused *notSwitchable
 	switch {

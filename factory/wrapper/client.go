@@ -112,9 +112,10 @@ const endTries = 5
 // on this machine ("" is none).
 func (c *client) end(ctx context.Context, end dispatcherapi.ExecutionEnd) (string, error) {
 	a, err := c.callAgain(ctx, "end", end, endTries)
-	if a.status == http.StatusBadRequest && end.SaveFailed {
-		// A Dispatcher from before SaveFailed refuses a body with it.
-		end.SaveFailed = false
+	if a.status == http.StatusBadRequest && (end.SaveFailed || end.Saved) {
+		// A Dispatcher from before SaveFailed or Saved refuses a body with
+		// them.
+		end.SaveFailed, end.Saved = false, false
 		a, err = c.callAgain(ctx, "end", end, endTries)
 	}
 	if err != nil {
@@ -127,6 +128,13 @@ func (c *client) end(ctx context.Context, end dispatcherapi.ExecutionEnd) (strin
 		}
 	}
 	return next.TakeOver, nil
+}
+
+// recordSave is the saves call: it records the commit of a dev
+// environment's save before its push (dispatcherapi.SaveRecord).
+func (c *client) recordSave(ctx context.Context, commit string) error {
+	_, err := c.callAgain(ctx, "saves", dispatcherapi.SaveRecord{Commit: commit}, 3)
+	return err
 }
 
 // callAgain sends a call tries times at most, with a longer wait before

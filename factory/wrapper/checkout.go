@@ -14,6 +14,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/solidtrace/cli/dispatcherapi"
 )
 
 // pushWait is the limit of the push before the end, and pushRetryWait
@@ -23,11 +25,18 @@ const (
 	pushRetryWait = 2 * time.Second
 )
 
-// The git identity of the agent's commits on the run user's new home.
-const (
-	commitName  = "SolidTrace Factory"
-	commitEmail = "factory@solidtrace.invalid"
-)
+// factoryCommitter is the git identity of the agent's commits on the run
+// user's new home.
+var factoryCommitter = dispatcherapi.Committer{Name: "SolidTrace Factory", Email: "factory@solidtrace.invalid"}
+
+// committer is the git identity of the Execution's commits and of its
+// WIP save: the person who started a dev environment, else the factory.
+func (e *execution) committer() dispatcherapi.Committer {
+	if e.task.Committer != nil {
+		return *e.task.Committer
+	}
+	return factoryCommitter
+}
 
 // setup makes the workspace, the run user's home and the caches folder
 // for the run user, writes the forge token and the git configuration
@@ -35,8 +44,22 @@ const (
 // path as the run user, on the Run's branch: the first Execution makes
 // the branch from the base branch, and a later one checks it out. Root
 // writes each file before the run user's first process (the first git
-// call), and after it writes in no folder of the run user's.
+// call), and after it writes in no folder of the run user's. Then it runs
+// the setup command.
 func (e *execution) setup(ctx context.Context, environ []string) error {
+	if err := e.checkoutRun(ctx, environ); err != nil {
+		return err
+	}
+	if e.task.Setup != "" {
+		return e.runSetupCommand(ctx, environ)
+	}
+	return nil
+}
+
+// checkoutRun is the setup with no setup command: the folders, the
+// secret files, the clone on the Run's branch, the restore of the saved
+// work, and the Agent session directory.
+func (e *execution) checkoutRun(ctx context.Context, environ []string) error {
 	// A save before the harness or the terminal starts must not replace an
 	// older save (e.restoring).
 	e.restoring.Store(e.task.Restore != nil || e.interactive())
@@ -58,17 +81,15 @@ func (e *execution) setup(ctx context.Context, environ []string) error {
 	// A wrapper that did not get to its clean-up (it was killed, or the
 	// machine lost its power) left its checkout and home at the fixed
 	// paths: git cannot clone into a folder that is not empty.
-	for _, dir := range []string{secrets, e.cfg.workspace, e.cfg.home} {
+	if err := e.deleteSecrets(); err != nil {
+		return fmt.Errorf("delete what an earlier Execution left: %w", err)
+	}
+	for _, dir := range []string{e.cfg.workspace, e.cfg.home} {
 		if err := removeAll(dir); err != nil {
 			return fmt.Errorf("delete what an earlier Execution left: %w", err)
 		}
 	}
-	// The secrets directory is root's: the run user reads its files and
-	// cannot change them.
-	if err := os.Mkdir(secrets, 0o700); err != nil {
-		return err
-	}
-	if err := e.runUser.share(secrets, 0o750); err != nil {
+	if err := e.makeSecrets(); err != nil {
 		return err
 	}
 	for _, dir := range []string{e.cfg.workspace, e.cfg.home, e.cfg.cache} {
@@ -95,10 +116,18 @@ func (e *execution) setup(ctx context.Context, environ []string) error {
 		return err
 	}
 	branch := e.task.Branch
-	_, code, err := e.git(ctx, environ, "", "ls-remote", "--exit-code", "--heads", "--", e.task.CloneURL, "refs/heads/"+branch)
-	pushed := err == nil
-	if err != nil && code != 2 {
-		return fmt.Errorf("clone %s: find the Run's branch %s: %w", e.task.Repository, branch, err)
+	// A dev environment always clones its base branch. Its wrapper does
+	// not push the Run's branch, and the agent of a task Run can push a
+	// commit of its choice to it. The work of a dev environment comes
+	// back from its recorded save (restoreWork).
+	pushed := false
+	if !e.environment() {
+		_, code, err := e.git(ctx, environ, "", "ls-remote", "--exit-code", "--heads", "--", e.task.CloneURL,
+			"refs/heads/"+branch)
+		pushed = err == nil
+		if err != nil && code != 2 {
+			return fmt.Errorf("clone %s: find the Run's branch %s: %w", e.task.Repository, branch, err)
+		}
 	}
 	clone := []string{"clone", "--quiet", "--recurse-submodules"}
 	switch {
@@ -136,6 +165,9 @@ func (e *execution) setup(ctx context.Context, environ []string) error {
 	if err := e.restoreWork(ctx, environ, pushed); err != nil {
 		return err
 	}
+	if e.environment() {
+		e.noteRunBranch(ctx, environ)
+	}
 	e.workDir = filepath.Join(checkout, folder)
 	if info, err := os.Stat(e.workDir); err != nil || !info.IsDir() {
 		return fmt.Errorf("the repository %s has no folder %s, the Project's folder", e.task.Repository, folder)
@@ -152,9 +184,6 @@ func (e *execution) setup(ctx context.Context, environ []string) error {
 		// A new Agent session joins the Run when its transcript is not
 		// complete: the harness starts under the new id.
 		e.task.SessionID = session
-	}
-	if e.task.Setup != "" {
-		return e.runSetupCommand(ctx, environ)
 	}
 	return nil
 }
@@ -184,7 +213,7 @@ func (e *execution) writeGitConfig(secrets string) error {
 		if strings.ContainsAny(e.task.ForgeUsername, "\n\x00") {
 			return errors.New("the forge user name has a new line")
 		}
-		script := "#!/bin/sh\n# The git credential helper of the Execution: the forge connection's token.\n" +
+		script := "#!/bin/sh\n# The git credential helper of the Execution: the task's forge token.\n" +
 			"test \"$1\" = get || exit 0\n" +
 			"printf 'username=%s\\n' " + shellQuote(e.task.ForgeUsername) + "\n" +
 			"printf 'password=%s\\n' \"$(cat '" + token + "')\"\n"
@@ -203,7 +232,11 @@ func (e *execution) writeGitConfig(secrets string) error {
 			b.WriteString("\tinsteadOf = " + gitValue(base) + "\n")
 		}
 	}
-	b.WriteString("[user]\n\tname = " + gitValue(commitName) + "\n\temail = " + gitValue(commitEmail) + "\n")
+	committer := e.committer()
+	if strings.ContainsAny(committer.Name+committer.Email, "\n\r\x00") {
+		return errors.New("the task's committer has a new line")
+	}
+	b.WriteString("[user]\n\tname = " + gitValue(committer.Name) + "\n\temail = " + gitValue(committer.Email) + "\n")
 	// The run user's own file in its home: no secret is in it.
 	path := e.cfg.gitConfig()
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
@@ -474,9 +507,15 @@ func objectID(s string) bool {
 }
 
 // cleanUp deletes the workspace, the run user's home and the secrets after
-// the Execution. The caches stay.
+// the Execution. The caches stay. A dev environment keeps its workspace
+// and its home: the delete of its VM keeps the VM's disk for the person's
+// next dev environment, with the files that the WIP save does not keep.
 func (e *execution) cleanUp() {
-	for _, dir := range []string{e.cfg.workspace, e.cfg.home, e.cfg.secrets()} {
+	e.removeSecrets()
+	if e.environment() {
+		return
+	}
+	for _, dir := range []string{e.cfg.workspace, e.cfg.home} {
 		if err := removeAll(dir); err != nil {
 			fmt.Fprintln(e.log, "wrapper: delete after the Execution:", err)
 		}
@@ -486,15 +525,59 @@ func (e *execution) cleanUp() {
 // removeSecrets deletes the secret files of the Execution, before its
 // end call.
 func (e *execution) removeSecrets() {
-	if err := removeAll(e.cfg.secrets()); err != nil {
+	if err := e.deleteSecrets(); err != nil {
 		fmt.Fprintln(e.log, "wrapper: delete after the Execution:", err)
 	}
 }
 
+// secretsMountOptions are the options of the tmpfs mount of the secrets
+// directory: root's, 0700 until the wrapper shares it, with no set-user-ID
+// programs, no device files and no programs that run from it. The secret
+// files are small.
+const secretsMountOptions = "mode=0700,size=16m,nosuid,nodev,noexec"
+
+// makeSecrets makes the secrets directory of the Execution. It is root's:
+// the run user reads its files and cannot change them. It is a tmpfs
+// mount (memory), so that a token never gets to the disk: the delete of
+// a dev environment's VM keeps the VM's disk for days, also when the VM is
+// lost before the end deletes the secrets. A wrapper that cannot mount
+// (such as in a container with no right to mount, on the local stack)
+// keeps the secrets on the disk, and writes why to its log.
+func (e *execution) makeSecrets() error {
+	secrets := e.cfg.secrets()
+	if err := os.Mkdir(secrets, 0o700); err != nil {
+		return err
+	}
+	args := []string{"-t", "tmpfs", "-o", secretsMountOptions, "tmpfs", secrets}
+	if out, err := exec.Command(e.cfg.mount, args...).CombinedOutput(); err != nil {
+		fmt.Fprintf(e.log, "wrapper: the secrets stay on the disk, because the tmpfs mount at %s failed: %v: %s\n",
+			secrets, err, strings.Join(strings.Fields(lastLines(string(out), 3)), " "))
+	}
+	return e.runUser.share(secrets, 0o750)
+}
+
+// deleteSecrets deletes the secret files of the Execution, then the tmpfs
+// mount and the directory. A process that has a file of the directory
+// open does not stop the unmount: the memory goes when it closes the file.
+func (e *execution) deleteSecrets() error {
+	secrets := e.cfg.secrets()
+	if err := removeAll(secrets); err != nil {
+		return err
+	}
+	if !mountPoint(secrets) {
+		return nil
+	}
+	if err := syscall.Unmount(secrets, syscall.MNT_DETACH); err != nil {
+		return fmt.Errorf("unmount the secrets at %s: %w", secrets, err)
+	}
+	return os.Remove(secrets)
+}
+
 // removeAll is os.RemoveAll, also of a folder that the agent made read
-// only.
+// only. A folder that is a mount point (a disk or a volume of its own)
+// stays, with no contents.
 func removeAll(dir string) error {
-	if os.RemoveAll(dir) == nil {
+	if emptied(dir, os.RemoveAll(dir)) {
 		return nil
 	}
 	filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
@@ -503,7 +586,24 @@ func removeAll(dir string) error {
 		}
 		return nil
 	})
-	return os.RemoveAll(dir)
+	err := os.RemoveAll(dir)
+	if emptied(dir, err) {
+		return nil
+	}
+	return err
+}
+
+// emptied tells if os.RemoveAll of dir, which gave err, left nothing in
+// dir: it removed dir, or dir is a mount point (EBUSY) with no contents.
+func emptied(dir string, err error) bool {
+	if err == nil {
+		return true
+	}
+	if !errors.Is(err, syscall.EBUSY) {
+		return false
+	}
+	entries, readErr := os.ReadDir(dir)
+	return readErr == nil && len(entries) == 0
 }
 
 // gitEnv is the environment of the run user's processes (git, the setup

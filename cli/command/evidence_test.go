@@ -267,6 +267,9 @@ func TestEvidenceAddGivesTheServersMessageWhenTheServerRefusesTheSize(t *testing
 	}
 }
 
+// evidenceHelpHint is the last line of each call that evidence cannot run.
+const evidenceHelpHint = "help[1]:\n  Run `solidtrace evidence --help`\n"
+
 func TestEvidenceWithNoAddOrNoFileExits2BeforeItUploads(t *testing.T) {
 	for _, c := range []struct {
 		args []string
@@ -285,7 +288,7 @@ func TestEvidenceWithNoAddOrNoFileExits2BeforeItUploads(t *testing.T) {
 			if code := w.run(c.args...); code != 2 {
 				t.Fatalf("exit %d, want 2", code)
 			}
-			if got := w.stderr.String(); got != c.want {
+			if got := w.stderr.String(); got != c.want+evidenceHelpHint {
 				t.Errorf("stderr: %q, want %q", got, c.want)
 			}
 			if stored := w.agent.StoredEvidence(); len(stored) != 0 {
@@ -322,7 +325,7 @@ func TestEvidenceAddWithACaptionOver200CharactersExits2BeforeItUploads(t *testin
 	if code := w.run("evidence", "add", shot, "--caption", strings.Repeat("é", 201)); code != 2 {
 		t.Fatalf("exit %d, want 2", code)
 	}
-	if want := "solidtrace evidence add: a caption is at most 200 characters, in UTF-8; this one has 201\n"; w.stderr.String() != want {
+	if want := "solidtrace evidence add: a caption is at most 200 characters, in UTF-8; this one has 201\n" + evidenceHelpHint; w.stderr.String() != want {
 		t.Errorf("stderr: %q, want %q", w.stderr, want)
 	}
 	if stored := w.agent.StoredEvidence(); len(stored) != 0 {

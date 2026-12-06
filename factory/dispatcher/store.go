@@ -1,6 +1,7 @@
 package dispatcher
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -471,6 +472,131 @@ var migrations = []string{
 	// work: notSavedFailed or notSavedNoEndCall ('' is an Execution that
 	// saved it, or had none).
 	`ALTER TABLE executions ADD COLUMN not_saved TEXT NOT NULL DEFAULT '';`,
+
+	// task_list is 1 when the Project's Runs tell their agents to keep a
+	// list of their Agent tasks. A Run copies it from the Factory settings
+	// when it starts, as it copies repository, folder and base_branch.
+	`ALTER TABLE factory_settings ADD COLUMN task_list INTEGER NOT NULL DEFAULT 0;
+	ALTER TABLE runs ADD COLUMN task_list INTEGER NOT NULL DEFAULT 0;`,
+
+	// The dev environments: kind is task or environment
+	// (dispatcherapi.RunKind), and machine_kind is the environment machine
+	// kind that the person selected ('' for a task Run). The index serves
+	// the count of the environments of a kind at each start.
+	`ALTER TABLE runs ADD COLUMN kind TEXT NOT NULL DEFAULT 'task';
+	ALTER TABLE runs ADD COLUMN machine_kind TEXT NOT NULL DEFAULT '';
+	CREATE INDEX runs_environments ON runs (machine_kind, state) WHERE kind = 'environment';`,
+
+	// The VM of a dev environment (environmentVM): vm is its name ('' for
+	// a task Run). vm_created_at and vm_deleted_at are when the operator's
+	// create and delete commands exited 0 (NULL is not yet), and
+	// vm_create_error and vm_delete_error are the last failure of each
+	// ('' is none). The index serves the VM loop: the VMs that are not
+	// deleted.
+	`ALTER TABLE runs ADD COLUMN vm TEXT NOT NULL DEFAULT '';
+	ALTER TABLE runs ADD COLUMN vm_created_at INTEGER;
+	ALTER TABLE runs ADD COLUMN vm_create_error TEXT NOT NULL DEFAULT '';
+	ALTER TABLE runs ADD COLUMN vm_deleted_at INTEGER;
+	ALTER TABLE runs ADD COLUMN vm_delete_error TEXT NOT NULL DEFAULT '';
+	CREATE INDEX runs_vms ON runs (id) WHERE vm != '' AND vm_deleted_at IS NULL;`,
+
+	// ready_at is when the shell of a dev environment's Execution was
+	// ready (the wrapper's step call of dispatcherapi.StepReady; NULL is
+	// not yet).
+	`ALTER TABLE executions ADD COLUMN ready_at INTEGER;`,
+
+	// The person's own forge token (person_forge_tokens.go): one for each
+	// person of an Organization, sealed with personTokenPurpose, with the
+	// git identity of the person's commits in a dev environment. set_at
+	// is when the person set it.
+	`CREATE TABLE person_forge_tokens (
+		organization_id TEXT NOT NULL,
+		person_id TEXT NOT NULL,
+		token BLOB NOT NULL,
+		commit_name TEXT NOT NULL,
+		commit_email TEXT NOT NULL,
+		set_at INTEGER NOT NULL,
+		PRIMARY KEY (organization_id, person_id)
+	);`,
+
+	// fresh is 1 for a dev environment that restores no save of an
+	// earlier dev environment (environmentRestore).
+	`ALTER TABLE runs ADD COLUMN fresh INTEGER NOT NULL DEFAULT 0;`,
+
+	// saved is 1 when the Execution's end call said that it pushed a
+	// work-in-progress save (dispatcherapi.ExecutionEnd.Saved).
+	`ALTER TABLE executions ADD COLUMN saved INTEGER NOT NULL DEFAULT 0;`,
+
+	// The VMs of the dev environments (vms.go): a Run can have more than
+	// one, after its VM did not come back from a Spot preemption. The
+	// Run's current VM is runs.vm, and each other VM of the Run is one to
+	// delete. created_at and deleted_at are when the operator's create
+	// and delete commands exited 0 (NULL is not yet), and create_error
+	// and delete_error are the last failure of each ('' is none). The VM
+	// columns of runs move to this table (setRunVM writes the two).
+	// vm_lost_at is when the Run's current VM was lost (NULL: it was not),
+	// while the Run waits for it to come back (waitForVMReturn).
+	`CREATE TABLE vms (
+		name TEXT PRIMARY KEY,
+		run_id TEXT NOT NULL,
+		machine_kind TEXT NOT NULL,
+		created_at INTEGER,
+		create_error TEXT NOT NULL DEFAULT '',
+		deleted_at INTEGER,
+		delete_error TEXT NOT NULL DEFAULT ''
+	);
+	CREATE INDEX vms_not_deleted ON vms (run_id) WHERE deleted_at IS NULL;
+	INSERT INTO vms (name, run_id, machine_kind, created_at, create_error, deleted_at, delete_error)
+		SELECT vm, id, machine_kind, vm_created_at, vm_create_error, vm_deleted_at, vm_delete_error FROM runs
+		WHERE vm != '';
+	DROP INDEX runs_vms;
+	ALTER TABLE runs DROP COLUMN vm_created_at;
+	ALTER TABLE runs DROP COLUMN vm_create_error;
+	ALTER TABLE runs DROP COLUMN vm_deleted_at;
+	ALTER TABLE runs DROP COLUMN vm_delete_error;
+	ALTER TABLE runs ADD COLUMN vm_lost_at INTEGER;`,
+
+	// The commit of each work-in-progress save that the wrapper of a dev
+	// environment's Execution recorded before its push (recordSave): of
+	// the checkout and of each submodule. A restore of a dev environment
+	// accepts only a recorded commit (dispatcherapi.Restore.Saves).
+	`CREATE TABLE execution_saves (
+		execution_id TEXT NOT NULL,
+		commit_id TEXT NOT NULL,
+		PRIMARY KEY (execution_id, commit_id)
+	);`,
+
+	// The kept disks of the VMs of the dev environments (disks.go). The
+	// delete of such a VM keeps its boot disk, which has the VM's name.
+	// kept_at is when the delete of the VM was done. deleted_at is when the
+	// operator's disk delete command exited 0 (NULL is not yet), and
+	// delete_error is its last failure ('' is none). A VM that was deleted
+	// before this schema step lost its disk with it: it has no row.
+	// previous_disk is the kept disk that a VM mounts read only (NULL: not
+	// chosen yet, '' is none), and previous_failures counts the creates of
+	// the VM with that disk that failed.
+	`CREATE TABLE disks (
+		name TEXT PRIMARY KEY,
+		run_id TEXT NOT NULL,
+		machine_kind TEXT NOT NULL,
+		kept_at INTEGER NOT NULL,
+		deleted_at INTEGER,
+		delete_error TEXT NOT NULL DEFAULT ''
+	);
+	CREATE INDEX disks_not_deleted ON disks (run_id) WHERE deleted_at IS NULL;
+	ALTER TABLE vms ADD COLUMN previous_disk TEXT;
+	ALTER TABLE vms ADD COLUMN previous_failures INTEGER NOT NULL DEFAULT 0;`,
+
+	// What the first shell on a dev environment's VM says about the disks that it does not
+	// mount (disks.go). previous_wait_since is when the create of the VM
+	// first waited for the delete of a VM whose disk it is to mount (NULL:
+	// it did not wait). previous_error is the error of the last create with
+	// the disk that failed ('' is none). previous_skipped says which disk
+	// the VM does not mount because the delete of its VM did not end in the
+	// wait, and why ('' is none).
+	`ALTER TABLE vms ADD COLUMN previous_wait_since INTEGER;
+	ALTER TABLE vms ADD COLUMN previous_error TEXT NOT NULL DEFAULT '';
+	ALTER TABLE vms ADD COLUMN previous_skipped TEXT NOT NULL DEFAULT '';`,
 }
 
 // store is the Dispatcher's SQLite database.
@@ -483,9 +609,14 @@ type store struct {
 	// writeBackWake wakes the write-back loop after a commit that can hold
 	// write-back steps.
 	writeBackWake chan struct{}
+	// vmWake wakes the VM loop after a commit that can start or end a dev
+	// environment.
+	vmWake chan struct{}
 	// waitAtLimit is the operator's AtAccountLimitWait: a Run stays on
 	// its account, and waits for its reset time.
 	waitAtLimit bool
+	// diskKeep is the operator's EnvironmentDiskKeep (keep).
+	diskKeep time.Duration
 }
 
 var errNotFound = errors.New("not found")
@@ -509,7 +640,8 @@ func openStore(path string, key []byte) (*store, error) {
 		db.Close()
 		return nil, err
 	}
-	return &store{db: db, sealer: s, sendWake: make(chan struct{}, 1), writeBackWake: make(chan struct{}, 1)}, nil
+	return &store{db: db, sealer: s, sendWake: make(chan struct{}, 1), writeBackWake: make(chan struct{}, 1),
+		vmWake: make(chan struct{}, 1)}, nil
 }
 
 func migrate(db *sql.DB) error {
@@ -545,9 +677,10 @@ type storedRun struct {
 	// projectID is the SolidTrace Project id of the Run's Factory
 	// settings. The Run's Project is its slug when the Run started.
 	projectID string
-	// repository, folder and baseBranch are of the Factory settings when
-	// the Run started; trigger is the trigger kind.
+	// repository, folder, baseBranch and taskList are of the Factory
+	// settings when the Run started; trigger is the trigger kind.
 	repository, folder, baseBranch, trigger string
+	taskList                                bool
 	// dedupeKey is the dedupe_key of a sender's delivery ("" is none).
 	dedupeKey string
 	// scheduleID and firedAt are the schedule that started the Run and
@@ -562,6 +695,11 @@ type storedRun struct {
 	// take-over of a Run with no live Execution does, so the Run's first
 	// Execution is their take-over.
 	takeOverBy actor
+	// vm is the VM of a dev environment ("" for a task Run).
+	vm string
+	// fresh is true for a dev environment that restores no save of an
+	// earlier dev environment.
+	fresh bool
 }
 
 // insertRun adds a queued Run, with its created and queued events at its
@@ -602,18 +740,24 @@ func insertRun(tx *sql.Tx, r storedRun) (bool, error) {
 	result, err := tx.Exec(`INSERT INTO runs (id, organization_id, organization_slug, project, project_id, prompt, state,
 		started_by_kind, started_by_id, started_by_name, created_at, repository, folder, base_branch, trigger_kind,
 		schedule_id, fired_at, scheduled_by_id, scheduled_by_name, title, link, attributes, dedupe_key,
-		ticket_connection_id, ticket_id, ticket_edit, reason, take_over_by_id, take_over_by_name)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ticket_connection_id, ticket_id, ticket_edit, reason, take_over_by_id, take_over_by_name, kind, machine_kind, fresh, task_list)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (schedule_id, fired_at) WHERE schedule_id != '' DO NOTHING`,
 		r.ID, r.organizationID, r.Organization, r.Project, r.projectID, r.Prompt, r.State, r.StartedBy.Kind,
 		r.StartedBy.ID, r.StartedBy.Name, r.CreatedAt.UnixMicro(), r.repository, r.folder, r.baseBranch, r.trigger,
 		r.scheduleID, firedAt, scheduledBy.ID, scheduledBy.Name, r.Title, r.Link, string(attributes), r.dedupeKey,
-		r.ticketConnectionID, r.ticketID, r.ticketEdit, r.Reason, r.takeOverBy.id, r.takeOverBy.name)
+		r.ticketConnectionID, r.ticketID, r.ticketEdit, r.Reason, r.takeOverBy.id, r.takeOverBy.name,
+		cmp.Or(r.Kind, dispatcherapi.RunTask), r.MachineKind, r.fresh, r.taskList)
 	if err != nil {
 		return false, err
 	}
 	if n, err := result.RowsAffected(); err != nil || n == 0 {
 		return false, err
+	}
+	if r.vm != "" {
+		if err := setRunVM(tx, r.ID, r.vm); err != nil {
+			return false, err
+		}
 	}
 	for _, kind := range []string{eventCreated, eventQueued} {
 		if err := recordEvent(tx, r.CreatedAt, r.ID, kind, nil); err != nil {
@@ -632,7 +776,7 @@ func insertRun(tx *sql.Tx, r storedRun) (bool, error) {
 
 const runColumns = `id, organization_slug, project, prompt, state, started_by_kind, started_by_id, started_by_name,
 	created_at, reason, question, summary, scheduled_by_id, scheduled_by_name, title, link, attributes, pr_url, flags,
-	pr_outcome, closed_at`
+	pr_outcome, closed_at, kind, machine_kind, base_branch`
 
 func scanRun(row interface{ Scan(...any) error }) (dispatcherapi.Run, error) {
 	var r dispatcherapi.Run
@@ -642,7 +786,7 @@ func scanRun(row interface{ Scan(...any) error }) (dispatcherapi.Run, error) {
 	var closed sql.NullInt64
 	err := row.Scan(&r.ID, &r.Organization, &r.Project, &r.Prompt, &r.State, &r.StartedBy.Kind, &r.StartedBy.ID,
 		&r.StartedBy.Name, &created, &r.Reason, &r.Question, &r.Summary, &scheduledBy.ID, &scheduledBy.Name,
-		&r.Title, &r.Link, &attributes, &r.PRURL, &flags, &r.PROutcome, &closed)
+		&r.Title, &r.Link, &attributes, &r.PRURL, &flags, &r.PROutcome, &closed, &r.Kind, &r.MachineKind, &r.BaseBranch)
 	if err != nil {
 		return r, err
 	}

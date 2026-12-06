@@ -35,13 +35,16 @@ class McpRunToolsTest < ActiveSupport::TestCase
 
     assert_not got.error?
     assert_requested asked
-    first, second = got.json["runs"]
-    assert_equal [ "r1", "waiting_on_person", "needs a person", "checkout", true ],
-      first.values_at("id", "state", "reason", "project", "active")
-    assert_equal({ "url" => "https://bitbucket.org/acme/shop/pull-requests/9", "outcome" => "merged" }, second["pr"])
-    assert_equal [ "Fix the cart total", "cli", "bitbucket.org/acme/shop", "web", { "kind" => "person", "id" => "7", "name" => "Ana" }, 1 ],
-      first.values_at("title", "trigger", "repository", "folder", "actor", "executions")
+    first, second = got.rows("runs")
+    assert_equal %w[id state reason active run_kind project title trigger actor pr_url pr_outcome executions last_event_at link summary question],
+      got.json.dig("runs", "columns").pluck("name"), "repository, folder, base branch and closed are for get_run; no dev environment, so no machine_kind or vm"
+    assert_equal %w[task task], [ first["run_kind"], second["run_kind"] ]
+    assert_equal [ "r1", "waiting_on_person", "needs a person", true, "checkout" ], first.values_at("id", "state", "reason", "active", "project")
+    assert_equal false, second["active"]
+    assert_equal [ "https://bitbucket.org/acme/shop/pull-requests/9", "merged" ], second.values_at("pr_url", "pr_outcome")
+    assert_equal [ "Fix the cart total", "cli", "Ana", 1 ], first.values_at("title", "trigger", "actor", "executions")
     assert_equal [ "Two price rules fit.", "Which rule wins?" ], first.values_at("summary", "question")
+    assert_equal [ nil, nil ], second.values_at("summary", "question")
     assert_equal "2026-11-15T11:00:00.000Z", first["last_event_at"]
     assert_equal "http://console.test/acme/runs/r1", first["link"]
     assert_equal false, got.json["more"]
@@ -56,7 +59,7 @@ class McpRunToolsTest < ActiveSupport::TestCase
     got = call_tool(:list_runs, user: @user)
 
     assert_not got.error?
-    assert_equal [ "r1" ], got.json["runs"].map { |run| run["id"] }
+    assert_equal [ "r1" ], got.rows("runs").pluck("id")
     assert_equal true, got.json["reports_missing"]
   end
 
@@ -68,7 +71,7 @@ class McpRunToolsTest < ActiveSupport::TestCase
 
     assert_not got.error?
     assert_requested asked
-    assert_equal [], got.json["runs"]
+    assert_equal [], got.rows("runs")
     assert_equal true, got.json["more"]
     assert_equal "http://console.test/acme/runs?project=checkout&range=7d&state=waiting_on_person", got.link
   end
@@ -246,6 +249,117 @@ class McpRunToolsTest < ActiveSupport::TestCase
     assert_equal %w[get_run hand_back_run interrupt_run list_runs message_run run_monitor run_sql start_run stop_run], run_tools.sort
     destructive = [ McpTools::MessageRun, McpTools::InterruptRun, McpTools::StopRun ].select { |tool| tool.annotations_value.destructive_hint }
     assert_equal [ McpTools::StopRun ], destructive
+  end
+
+  test "list_runs gives each Run's kind, and the machine kind and VM of a dev environment" do
+    stub_runs(from: "2026-10-16T12:00:00.000Z", to: "2026-11-15T12:00:00.000Z",
+              runs: [ summary("r1", state: "taken_over", active: true, run_kind: "environment")
+                        .merge("machine_kind" => "dev-us-east1", "vm" => "env-r1"),
+                      summary("r2", state: "done") ])
+
+    got = call_tool(:list_runs, user: @user)
+
+    environment, task = got.rows("runs")
+    assert_equal [ "environment", "dev-us-east1", "env-r1" ], environment.values_at("run_kind", "machine_kind", "vm")
+    assert_equal [ "task", nil, nil ], task.values_at("run_kind", "machine_kind", "vm")
+    assert_not_includes got.json.dig("runs", "columns").pluck("name"), "kind", "the kind of the last event is not a column"
+    assert_match "run_kind (task, or environment for a dev environment", McpTools::ListRuns.description
+  end
+
+  test "get_run gives a dev environment's attach command first, whether its shell is ready, and its start steps" do
+    events = [ event(1, "2026-11-15T10:00:00Z", "created"), event(2, "2026-11-15T10:00:00Z", "queued"),
+               event(3, "2026-11-15T10:00:00Z", "take_over", "run.started_interactive" => true),
+               event(4, "2026-11-15T10:01:30Z", "execution_started", "execution.id" => "x1", "execution.vm" => "env-r1",
+                     "execution.form" => "interactive", "execution.attach" => "ssh env-r1 -t hc connect"),
+               event(5, "2026-11-15T10:01:40Z", "start_step", "execution.id" => "x1", "step.name" => "cloned", "step.seconds" => 10.2),
+               event(6, "2026-11-15T10:01:43Z", "start_step", "execution.id" => "x1", "step.name" => "setup returned", "step.seconds" => 13.1) ]
+    ready = event(7, "2026-11-15T10:01:44Z", "start_step", "execution.id" => "x1", "step.name" => "shell ready", "step.seconds" => 14.0)
+    run = summary("r1", state: "taken_over", active: true, run_kind: "environment").merge("machine_kind" => "dev-us-east1", "vm" => "env-r1")
+
+    stub_run("r1", run, events)
+    starting = call_tool(:get_run, user: @user, run: "r1").json
+    stub_run("r1", run, events + [ ready ])
+    got = call_tool(:get_run, user: @user, run: "r1").json
+    stub_run("r1", run.merge("state" => "stopped", "active" => false),
+      events + [ ready, event(8, "2026-11-15T11:00:00Z", "execution_ended", "execution.id" => "x1", "execution.reason" => "stopped") ])
+    ended = call_tool(:get_run, user: @user, run: "r1").json
+
+    assert_equal %w[attach ready start_steps disks run], got.keys.first(5), "the attach command comes first"
+    assert_equal [ "ssh env-r1 -t hc connect", false ], starting.values_at("attach", "ready"), "the clone and the setup are done, the shell is not ready"
+    assert_equal [ "ssh env-r1 -t hc connect", true ], got.values_at("attach", "ready")
+    assert_equal [ [ "queued", "2026-11-15T10:00:00Z", nil ], [ "VM ready", "2026-11-15T10:01:30Z", 90 ], [ "cloned", "2026-11-15T10:01:40Z", 10 ],
+                   [ "setup returned", "2026-11-15T10:01:43Z", 3 ], [ "shell ready", "2026-11-15T10:01:44Z", 1 ] ],
+      got["start_steps"].map { |s| s.values_at("name", "time", "seconds") }
+    assert_equal [ "environment", "dev-us-east1", "env-r1" ], got["run"].values_at("run_kind", "machine_kind", "vm")
+    assert_not got["run"].key?("kind"), "the kind of the last event is not a field of the Run"
+    assert_equal [ nil, false ], ended.values_at("attach", "ready"), "an ended dev environment has no attach command"
+    assert_equal [], got["disks"], "a VM that is not deleted has no kept disk"
+  end
+
+  # The delete of a dev environment's VM keeps its disk until its keep time
+  # ends. get_run gives each kept disk, and when the Dispatcher deletes it
+  # or deleted it. No other tool reads or deletes a kept disk.
+  test "get_run gives the kept disks of a dev environment's VMs and when they are deleted" do
+    run = summary("r1", state: "stopped", run_kind: "environment").merge("machine_kind" => "dev-us-east1", "vm" => "env-r1-2")
+    stub_run("r1", run, [
+      event(1, "2026-11-15T10:00:00Z", "queued"),
+      event(2, "2026-11-15T10:30:00Z", "disk_kept", "disk.name" => "env-r1", "disk.deletes_at" => "2026-11-22T10:30:00Z"),
+      event(3, "2026-11-15T11:00:00Z", "disk_kept", "disk.name" => "env-r1-2", "disk.deletes_at" => "2026-11-22T11:00:00Z"),
+      event(4, "2026-11-22T10:31:00Z", "disk_deleted", "disk.name" => "env-r1"),
+    ])
+
+    got = call_tool(:get_run, user: @user, run: "r1").json
+
+    assert_equal [ [ "env-r1", "2026-11-22T10:30:00Z", "2026-11-22T10:31:00Z" ], [ "env-r1-2", "2026-11-22T11:00:00Z", nil ] ],
+      got["disks"].map { |d| d.values_at("name", "deletes_at", "deleted_at") }
+    assert_match "disks lists the disks of its VMs that the delete of each VM kept", McpTools::GetRun.description
+  end
+
+  test "get_run gives no attach command for a Closed dev environment, also when its last state is taken_over" do
+    stub_run("r1", summary("r1", state: "taken_over", closed: true, run_kind: "environment"),
+      [ event(1, "2026-11-15T10:00:00Z", "queued"),
+        event(2, "2026-11-15T10:01:30Z", "execution_started", "execution.id" => "x1", "execution.vm" => "env-r1",
+              "execution.form" => "interactive", "execution.attach" => "ssh env-r1 -t hc connect"),
+        event(3, "2026-11-15T10:01:44Z", "start_step", "execution.id" => "x1", "step.name" => "shell ready") ])
+
+    got = call_tool(:get_run, user: @user, run: "r1").json
+
+    assert_equal [ nil, false ], got.values_at("attach", "ready")
+  end
+
+  test "get_run gives a dev environment ready only when the shell of its live Execution is ready" do
+    stub_run("r1", summary("r1", state: "taken_over", active: true, run_kind: "environment"),
+      [ event(1, "2026-11-15T10:00:00Z", "start_step", "execution.id" => "x0", "step.name" => "shell ready"),
+        event(2, "2026-11-15T10:01:30Z", "execution_started", "execution.id" => "x1", "execution.vm" => "env-r1",
+              "execution.form" => "interactive", "execution.attach" => "ssh env-r1 -t hc connect") ])
+
+    got = call_tool(:get_run, user: @user, run: "r1").json
+
+    assert_equal [ "ssh env-r1 -t hc connect", false ], got.values_at("attach", "ready"), "the shell of another Execution was ready"
+  end
+
+  test "get_run gives a task Run its kind, and no attach command or start steps" do
+    stub_run("r1", summary("r1", state: "running"), [ event(1, "2026-11-15T10:00:00Z", "execution_started", "execution.id" => "x1") ])
+
+    got = call_tool(:get_run, user: @user, run: "r1").json
+
+    assert_equal "task", got.dig("run", "run_kind")
+    assert_equal [], got.keys & %w[attach ready start_steps]
+    assert_equal "execution_started", got["events"].first["kind"], "an event keeps its own kind"
+  end
+
+  # An EventStore from before the dev environments gives no run_kind: each
+  # of its Runs is a task Run.
+  test "get_run and list_runs give a task Run when EventStore gives no run_kind" do
+    old = summary("r1", state: "running").except("run_kind")
+    stub_run("r1", old, [ event(1, "2026-11-15T10:00:00Z", "execution_started", "execution.id" => "x1") ])
+    stub_runs(from: "2026-10-16T12:00:00.000Z", to: "2026-11-15T12:00:00.000Z", runs: [ old ])
+
+    got = call_tool(:get_run, user: @user, run: "r1").json
+    row, = call_tool(:list_runs, user: @user).rows("runs")
+
+    assert_equal [ "task", "task" ], [ got.dig("run", "run_kind"), row["run_kind"] ]
+    assert_equal [], got.keys & %w[attach ready start_steps]
   end
 
   test "get_run gives each Execution's form, and the attach command of a take-over" do
@@ -428,6 +542,64 @@ class McpRunToolsTest < ActiveSupport::TestCase
     end
   end
 
+  # A dev environment sends kind and machine_kind, and no prompt or
+  # interactive: the Dispatcher makes it a take-over by the user.
+  test "start_run starts a dev environment on its machine kind with no prompt" do
+    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    started = stub_dispatcher_start({ "project" => "checkout", "kind" => "environment", "machine_kind" => "us-east1", "branch" => "develop" },
+      { "id" => "r7", "state" => "queued", "reason" => "queued to start in a terminal for Ana", "kind" => "environment",
+        "machine_kind" => "dev-us-east1", "project" => "checkout", "prompt" => "" })
+
+    got = call_tool(:start_run, user: @user, project: "checkout", kind: "environment", machine_kind: " us-east1 ", branch: "develop")
+
+    assert_not got.error?, got.text
+    assert_requested started
+    assert_equal [ "r7", "environment", "dev-us-east1" ], got.json.values_at("id", "run_kind", "machine_kind")
+    assert_not got.json.key?("kind"), "get_run and list_runs call the Run's kind run_kind"
+    assert_equal "http://console.test/acme/runs/r7", got.link
+  end
+
+  test "start_run starts a fresh dev environment, and sends fresh only when it is true" do
+    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    queued = { "id" => "r8", "state" => "queued", "reason" => "", "kind" => "environment", "project" => "checkout", "prompt" => "" }
+    fresh = stub_dispatcher_start({ "project" => "checkout", "kind" => "environment", "machine_kind" => "us-east1", "fresh" => true }, queued)
+
+    got = call_tool(:start_run, user: @user, project: "checkout", kind: "environment", machine_kind: "us-east1", fresh: true)
+
+    assert_not got.error?, got.text
+    assert_requested fresh
+    WebMock.reset!
+    restores = stub_dispatcher_start({ "project" => "checkout", "kind" => "environment", "machine_kind" => "us-east1" }, queued)
+    call_tool(:start_run, user: @user, project: "checkout", kind: "environment", machine_kind: "us-east1", fresh: false)
+    assert_requested restores
+  end
+
+  # A Dispatcher from before the dev environments gives no kind: its Run is
+  # a task Run.
+  test "start_run gives the kind of a task Run as run_kind" do
+    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    queued = { "id" => "r9", "state" => "queued", "reason" => "", "project" => "checkout", "prompt" => "Fix the cart" }
+    stub_dispatcher_start({ "project" => "checkout", "prompt" => "Fix the cart" }, queued.merge("kind" => "task"))
+    assert_equal "task", call_tool(:start_run, user: @user, project: "checkout", prompt: "Fix the cart").json["run_kind"]
+
+    WebMock.reset!
+    stub_dispatcher_start({ "project" => "checkout", "prompt" => "Fix the cart" }, queued)
+    old = call_tool(:start_run, user: @user, project: "checkout", prompt: "Fix the cart").json
+    assert_equal [ "task", false ], [ old["run_kind"], old.key?("kind") ]
+  end
+
+  test "start_run gives the Dispatcher's refusal of a dev environment as a tool error" do
+    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    stub_request(:post, "#{DISPATCHER}/api/v1/runs").with { |sent| JSON.parse(sent.body)["kind"] == "environment" }
+      .to_return(status: 409, headers: { "Content-Type" => "application/json" },
+        body: { error: "dev-us-east1 is full (15 of 15): stop one of your environments, or select another region" }.to_json)
+
+    got = call_tool(:start_run, user: @user, project: "checkout", kind: "environment", machine_kind: "dev-us-east1")
+
+    assert got.error?
+    assert_match "is full (15 of 15): stop one of your environments, or select another region", got.text
+  end
+
   test "start_run gives the Dispatcher's refusal as a tool error, and refuses another Organization's Project with no call" do
     InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
     stub_request(:post, "#{DISPATCHER}/api/v1/runs").to_return(status: 400, headers: { "Content-Type" => "application/json" },
@@ -446,8 +618,8 @@ class McpRunToolsTest < ActiveSupport::TestCase
   private
 
   def summary(id, state:, reason: "", seq: 3, kind: "execution_started", executions: 1, pr: { "url" => "", "outcome" => "" },
-              active: false, closed: false)
-    { "id" => id, "seq" => seq, "time" => "2026-11-15T11:00:00Z", "kind" => kind, "state" => state, "reason" => reason,
+              active: false, closed: false, run_kind: "task")
+    { "id" => id, "seq" => seq, "time" => "2026-11-15T11:00:00Z", "kind" => kind, "run_kind" => run_kind, "state" => state, "reason" => reason,
       "project" => "checkout", "repository" => "bitbucket.org/acme/shop", "folder" => "web", "trigger" => "cli",
       "title" => "Fix the cart total", "actor" => { "kind" => "person", "id" => "7", "name" => "Ana" }, "pr" => pr,
       "executions" => executions, "active" => active, "closed" => closed }
@@ -468,7 +640,7 @@ class McpRunToolsTest < ActiveSupport::TestCase
   def stub_runs(from:, to:, runs:, more: false, reports_missing: nil, **filters)
     body = { from: from, to: to, **filters }
     stub_request(:post, "#{EventStore.base_url}/api/#{@agent.id}/runs")
-      .with(body: ->(sent) { JSON.parse(sent).compact == body.stringify_keys.merge("limit" => filters[:limit] || 100, "waiting_reports" => true).compact })
+      .with(body: ->(sent) { JSON.parse(sent).compact == body.stringify_keys.merge("limit" => filters[:limit] || 25, "waiting_reports" => true).compact })
       .to_return(status: 200, body: { runs: runs, more: more, reports_missing: reports_missing }.compact.to_json, headers: { "Content-Type" => "application/json" })
   end
 

@@ -26,8 +26,12 @@ type Organization struct {
 // Answer is the answer to a check of one active token, in the shape of
 // SolidTrace's introspection.
 type Answer struct {
+	// TokenType is console_token for Console's own factory token (""
+	// sends none).
+	TokenType     string         `json:"token_type,omitempty"`
 	Sub           string         `json:"sub"`
 	Username      string         `json:"username"`
+	Name          string         `json:"name,omitempty"`
 	Scope         string         `json:"scope"`
 	Exp           int64          `json:"exp,omitempty"`
 	Organizations []Organization `json:"organizations"`

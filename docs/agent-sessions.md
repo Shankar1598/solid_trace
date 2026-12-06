@@ -98,6 +98,32 @@ To keep this machine at the release of your instance, give `SOLIDTRACE_AUTO_UPDA
 
    It tells you if capture works on this machine. It marks each setup step with ✓ or ✗ (the sign-in, the Claude Code plugin, the captured repositories list and the uploads) and tells you what to do for each ✗. Until the plugin's hooks run for the first time, the uploads show …, and the first line says "Ready: run /reload-plugins in Claude Code, or start a new session, to start capture." That is not a fault. It lists the captured repositories, and on one line the repositories whose task list is on ([Tell the agents to keep the list](#tell-the-agents-to-keep-the-list)). Then it counts the Agent sessions on this machine as "uploaded", "not captured", "failed" or "not checked yet", and shows the failures and the newest Agent sessions. `solidtrace capture status --all` lists each Agent session.
 
+### The home view
+
+`solidtrace` with no arguments shows the home view of the current folder. It reads only the files on this machine and git, and sends no request:
+
+```text
+bin: ~/.local/bin/solidtrace
+description: SolidTrace agent CLI. Captures Agent sessions and steers factory Runs.
+signed_in: "https://console.example.com (acme)"
+repository: "github.com/acme/shop, captured, task list on"
+uploads: "41 uploaded, 0 failed, 120 not captured"
+tasks[2]{id,state,title}:
+  t2,in_progress,Write the home view
+  t3,queued,Add help lines
+tasks_closed: "1 done, 0 dropped"
+help[3]:
+  Run `solidtrace task list` to list all the Agent tasks
+  Run `solidtrace task add <title>` to add an Agent task
+  Run `solidtrace --help` for the commands, and `solidtrace <command> --help` for one
+```
+
+- **The lines** are the sign-in (`no` with no sign-in), the git repository of the folder (captured or not, from the captured repositories list kept on this machine), the counts of `capture status`, the open Agent tasks of the Agent session (in Claude Code's Bash tool), and the Dispatcher URL when a `--dispatcher` kept one.
+- **The Agent tasks**: the table lists only the open ones (`queued` and `in_progress`), at most 20. `tasks_not_listed` gives the number of the other open ones, and `tasks_closed` the number of the done and dropped ones. `solidtrace task list` lists all.
+- **The `help[]` lines** follow the state: how to sign in, where an Admin adds a repository that is not captured, how to add an Agent task, and `solidtrace runs list` when a Dispatcher URL is kept.
+- **In each Agent session**: at the start of an Agent session in a captured repository (also at a resume, a `/clear` and a compaction), the plugin's `SessionStart` hook gives the agent the home view of that repository as context, with no `uploads` line. It gives nothing outside a captured repository, with no sign-in, or in a Run. Where the task list is on, the instruction of [Tell the agents to keep the list](#tell-the-agents-to-keep-the-list) comes first, then the home view.
+- **Help**: `solidtrace --help` gives one line for each command. `solidtrace <command> --help` (or `-h`, or `solidtrace help <command>`) gives the help of that command, and `solidtrace help --version` the help of `version`. An unknown command exits 2. A call that a command cannot run exits 2 too: its error goes on stderr, then the help of the command or the line ``Run `solidtrace <command> --help` ``.
+
 ### What uploads, and when
 
 - The plugin's hooks upload the new part of an Agent session when a turn ends (`Stop`, `SubagentStop`) and when the Agent session ends (`SessionEnd`). During a turn, a tool call that succeeds (`PostToolUse`) starts an upload, at most one time in 30 seconds for each Agent session and its subagents together. One long tool call uploads nothing until it ends, and a tool call that fails starts no upload. `SessionStart` uploads the Agent sessions that a crash or a closed terminal left. So an Agent session shows in Console after its first tool call that succeeds, or after its first turn ends.
@@ -157,7 +183,7 @@ solidtrace task list
 ```
 
 - **The commands** are `task add TITLE [--start]`, `task start ID`, `task done ID`, `task drop ID` and `task list [--json]`, each with `[--session ID]`. The Agent session is `--session`, else `CLAUDE_CODE_SESSION_ID`, which Claude Code sets in its Bash tool. With neither, the command exits 1. A wrong call exits 2.
-- **The output** of a change is one line for the Agent task: the id, the state (`queued`, `in_progress`, `done` or `dropped`) and the title, as `t1 done Read the parser`. `task list` prints each Agent task, the done and dropped ones too, or `no tasks`. `--json` prints the object of the file.
+- **The output** of a change is one line for the Agent task: the id, the state (`queued`, `in_progress`, `done` or `dropped`) and the title, as `t1 done Read the parser`. `task list` prints each Agent task, the done and dropped ones too, as a table in [TOON](https://github.com/toon-format/spec) (`tasks[2]{id,state,title}:` and one line for each Agent task, such as `t1,done,Read the parser`), or `no tasks`. Then `help[]` lines give the next commands. `--json` prints the object of the file.
 - **The same command again** changes nothing. `task add` with exactly the title of an Agent task that is queued or in progress gives that one, and `--start` starts it. `task start` also reopens an Agent task that is done or dropped.
 - **More than one Agent task** can be in progress, because subagents have the id of the same Agent session. A lock keeps two changes at the same time from a lost write.
 - **A title** is one line of at most 200 characters, with no control character. The command collapses white space.
@@ -169,27 +195,35 @@ The list is the agent's claim of its work. SolidTrace does not check it.
 
 ### Tell the agents to keep the list
 
-The agent of each Run is told to keep the list, in [the first message of its Agent session](#the-first-message-of-a-runs-agent-session). The agents of engineers are told only in the repositories where an Admin turned it on:
+The agents are told to keep the list only where an Admin turned it on. It is off by default.
+
+**The agents of a Project's Runs** are told in [the first message of the Agent session](#the-first-message-of-a-runs-agent-session):
+
+1. In Console, open the Project's page. In the **Factory** section, tick **Agent task list**, and click **Save** ([Set a Project's Factory settings](#set-a-projects-factory-settings)). The checkbox shows after the first save of the Project's Factory settings, with a Dispatcher of this release or later.
+2. Each Run keeps the value that the Project had when the Run started, so a change applies to the Runs that start after the save. To turn it off, clear the checkbox and save.
+
+**The agents of engineers** are told in the repositories where an Admin turned it on:
 
 1. In Console, open **Settings → Agent sessions**. The section **Task lists** has one checkbox for each captured repository.
 2. Tick the repositories, and click **Save**. Each member of the Organization can read which ones are on. A save needs no confirm, because it uploads nothing new. To turn it off, clear the checkbox and save. When you remove a repository from the captured repositories, its task list goes off too.
 
-At the start of an Agent session in such a repository (also at a resume, a `/clear` and a compaction), the plugin's `SessionStart` hook gives the agent this instruction as context:
+At the start of an Agent session in such a repository (also at a resume, a `/clear` and a compaction), the plugin's `SessionStart` hook gives the agent this instruction as context, before [the home view](#the-home-view):
 
 ```text
 Keep a task list, so that a person can see your work at each time:
 - 'solidtrace task add TITLE' adds a task ('--start' also starts it). 'solidtrace task start ID', 'solidtrace task done ID' and 'solidtrace task drop ID' change one, and 'solidtrace task list' shows the list.
 - Add one task for each step of the work before you start it.
-- The list must be true at each time: exactly one task is in progress while you work. Start a task before its first step, and mark it done as soon as it is done.
+- The list must be true at each time: each task that you or a subagent works on now is in progress, and the other tasks are not. Start a task before its first step, and mark it done as soon as it is done.
+- Subagents share your list, but they do not get this instruction. Start a task before you give it to a subagent, and mark it done when the subagent's work is done.
 - When the direction changes, change the list first: add the new tasks and drop the tasks that are not needed.
 - After a compaction of the context, run 'solidtrace task list' before you continue.
 ```
 
-- **No request**: the hook reads the captured repositories list that the CLI keeps on the machine ([What uploads, and when](#what-uploads-and-when)), so a change reaches a machine when the CLI gets the list again, after an upload when its copy is more than 10 minutes old. A machine with no sign-in or no kept list, or with a list that an older CLI kept, gives no instruction.
+- **No request**: the hook reads the captured repositories list that the CLI keeps on the machine ([What uploads, and when](#what-uploads-and-when)), so a change reaches a machine when the CLI gets the list again, after an upload when its copy is more than 10 minutes old. A machine with no sign-in or no kept list gives no context. A list that an older CLI kept gives the home view with no instruction.
 - **The repository** is matched as capture matches it: an entry `host/workspace/*` turns it on for each repository of the workspace.
 - **An older plugin** works too, as the hook is the same `solidtrace capture --detach`. The CLI must be of this release or later.
 
-In a Run, the Stop hook also refuses a report of `done` while an Agent task is in progress, one time for each report. The agent then marks each finished task done (`solidtrace task done ID`) and drops each task that is not needed (`solidtrace task drop ID`), or does the rest of the work and reports again. A report of `needs-a-person` or `failed` is not refused.
+In a Run, the Stop hook also refuses a report of `done` while an Agent task is in progress, one time for each report. A Run with the Agent task list off has no list, so the hook refuses nothing. The agent then marks each finished task done (`solidtrace task done ID`) and drops each task that is not needed (`solidtrace task drop ID`), or does the rest of the work and reports again. A report of `needs-a-person` or `failed` is not refused.
 
 ## Read the Agent sessions
 
@@ -248,7 +282,7 @@ An agent can do the same over MCP: `query_logs` on the Agent Project runs a Quer
 
 ### Over MCP
 
-An agent reads the Agent sessions with two MCP tools ([MCP](mcp.md)): `list_agent_sessions` lists them, each with its title, its current step and its Agent tasks, with the filters of the Agent sessions page, and `get_agent_session` reads one Agent session's header and its timeline in pages, or searches it. A token with `mcp:read` can call both. `list_agent_sessions` gives at most 50 Agent sessions, or the `limit` that the agent sets, at most 200, with the totals of all of them. Its `sort` (`last`, `start`, `tokens` or `cost`) and `direction` (`desc` or `asc`) sort them as the page's headings do, before the limit: `sort: cost` gives the most expensive Agent sessions first. When it says `more`, the agent narrows the range or filters by person or repository.
+An agent reads the Agent sessions with two MCP tools ([MCP](mcp.md)): `list_agent_sessions` lists them in a table of columns and rows, each with its title, its current step and its Agent tasks, with the filters of the Agent sessions page, and `get_agent_session` reads one Agent session's header and its timeline in pages, or searches it. A token with `mcp:read` can call both. `list_agent_sessions` gives at most 50 Agent sessions, or the `limit` that the agent sets, at most 200, with the totals of all of them. Its `sort` (`last`, `start`, `tokens` or `cost`) and `direction` (`desc` or `asc`) sort them as the page's headings do, before the limit: `sort: cost` gives the most expensive Agent sessions first. When it says `more`, the agent narrows the range or filters by person or repository.
 
 The current step (`current_step`) tells what an Agent session works on now, so the agent does not have to read the transcript. It has the last person message, the last agent text, the last tool call with its description, and the kind of the last line with a timestamp. The kind `system/stop_hook_summary`, `system/turn_duration` or `system/away_summary` means that the turn ended. The kind `user/interruption` means that a person stopped the turn, and `user/command_output` is the output of a local command, such as a slash command. An interruption or an output that SolidTrace parsed before it kept these kinds has the kind `user` or `user/text`. They come from the main transcript only, after the Redaction patterns, and each text is one line of at most 200 characters.
 
@@ -584,7 +618,7 @@ An agent can run the same Queries over MCP, with `query_logs` on the Agent Proje
 
 ## Set a Project's Factory settings
 
-A Project's page has a **Factory** section when Settings → Instance has the Dispatcher's URL. It shows the Project's **Factory settings**, which the Dispatcher keeps: the repository (host/workspace/name, or a clone URL), the folder in the repository (empty is the root), and the default base branch (empty is the repository's default branch). Each member reads them; only an Admin of the Organization saves them. A save keeps the forge connection that `solidtrace projects set` gave. Console reads and saves them at the Dispatcher as you, with a factory token that lasts 5 minutes.
+A Project's page has a **Factory** section when Settings → Instance has the Dispatcher's URL. It shows the Project's **Factory settings**, which the Dispatcher keeps: the repository (host/workspace/name, or a clone URL), the folder in the repository (empty is the root), the default base branch (empty is the repository's default branch), and the **Agent task list**. When the Agent task list is on, the agents of the Project's Runs are told to keep a list of their Agent tasks ([Tell the agents to keep the list](#tell-the-agents-to-keep-the-list)). It is off by default, and a change applies to the Runs that start after the save. Each member reads them; only an Admin of the Organization saves them. A save keeps the forge connection that `solidtrace projects set` gave, and `solidtrace projects set` keeps the Agent task list. No MCP tool reads or sets a Project's Factory settings, so no MCP tool sets this switch. Console reads and saves them at the Dispatcher as you, with a factory token that lasts 5 minutes.
 
 The section also shows the Project's tracker routes and schedules:
 
@@ -758,7 +792,17 @@ Each Execution gets one subscription account of the pool: the free account with 
 
 ## The first message of a Run's Agent session
 
-The wrapper puts the factory's commands before the task in the first message of each Agent session that an Execution starts, for each Run and in both forms (headless and in a terminal): `solidtrace check` (the checks of the factory file, or `solidtrace check COMMAND`), `solidtrace pr --title TEXT --description TEXT` (push the Run's branch and open its PR) and `solidtrace report --outcome done|needs-a-person|failed --summary TEXT`. After the commands comes the instruction to keep the [Agent tasks](#tell-the-agents-to-keep-the-list). A resume of the Agent session does not give them again. An Issue or a Monitor Run also gets its standing task.
+The wrapper puts the factory's commands before the task in the first message of each Agent session that an Execution starts, for each Run and in both forms (headless and in a terminal): `solidtrace check` (the checks of the factory file, or `solidtrace check COMMAND`), `solidtrace pr --title TEXT --description TEXT` (push the Run's branch and open its PR) and `solidtrace report --outcome done|needs-a-person|failed --summary TEXT`. When the Project's **Agent task list** is on, the instruction to keep the [Agent tasks](#tell-the-agents-to-keep-the-list) comes after the commands. A resume of the Agent session does not give them again. An Issue or a Monitor Run also gets its standing task.
+
+## When a Run's agent stops
+
+The wrapper's Stop hook checks each stop of a headless Run's agent:
+
+- **No report:** the hook refuses the stop two times and tells the agent to report. After that, a stop with no report fails the Run with the reason "no report".
+- **Background tasks run:** the hook refuses one stop in each turn. The agent then waits for the tasks, or stops them. The end of the Execution kills the tasks that still run.
+- **A message after a report:** the hook refuses one stop for each new message, and tells the agent to act on it and report again.
+- **Subagents run in the background, and the agent owes a report:** the stop is a wait. The agent owes a report when it has not reported, or when a message came after its last report. The hook allows the stop, and it is not a refusal. This applies while the agent's subagents run. When a subagent ends, Claude Code starts a turn with its result, and the Execution continues. When the subagents have all ended and no turn starts in 10 seconds, the Execution ends: with no report, the Run fails with the reason "no report"; after a report, the last report counts. The Execution's time limits apply also while the agent waits.
+- **A command that a subagent started** can run after the subagent ends, such as a dev server. It is a background task, as a command that the agent starts is: the hook refuses one stop for it, and the Run does not wait for it.
 
 ## Read the Runs
 
@@ -767,6 +811,7 @@ Each member opens **Runs** in the Organization's navigation. The page shows each
 - Filter by **Project** and by **State**. **Waiting on a person** shows the Runs that wait for an answer, in one click; click it again to see all states. The filters are in the page's URL, so you can share a filtered view.
 - Each Run that is not closed has an event in the last 30 days, because a Run closes after 30 days with no activity. To see older Runs, set a longer range.
 - Click a Run's title to open its page.
+- A [dev environment](#work-in-a-dev-environment) has **Dev environment** and its machine kind below its id.
 
 ## Read a Run
 
@@ -775,6 +820,7 @@ The Run page shows one Run from its run events:
 - The state and its reason, the trigger and who started the Run, the Project, the repository, the folder, the base branch, and the PR with its outcome.
 - The **Executions**: for each, its start, its end, its duration, why it ended, the subscription account, the VM, and its form (headless, or take-over). An Execution that has not ended shows "Live".
 - While the Run is taken over: who took it over, the VM, and the command that attaches to its terminal there.
+- For a [dev environment](#work-in-a-dev-environment), in place of the take-over: the machine kind, the VM, the command that attaches to its shell, the kept disks of its deleted VMs, and its start steps. It has no PR, report, Evidence, Agent sessions or memory part.
 - The **interventions**: each message, interrupt, stop, take-over, account switch and continue, with the person who did it. Below them, all the events of the Run in order.
 - The **last report**: each check with pass or fail and the last lines of its output, the files of its Evidence (an image shows on the page; click another file to download it), and `evidence/report.md` in full. A done report with no check that passed shows **no Evidence**. The report of an Issue or a Monitor Run shows its cause report.
 - Links to the Run's Agent sessions, and the CLI commands to message the Run, take it over or stop it. Over MCP, `message_run`, `interrupt_run` and `stop_run` message, interrupt and stop a Run.
@@ -840,7 +886,7 @@ An agent machine can go during an Execution: a Spot VM that the cloud takes back
 - **The preemption save:** when the machine goes with a notice, after the agent stops.
 - **The save at the end of a take-over:** when the take-over ends, after its processes stop, only when the work changed since the last save. A file that the save leaves out is a change also, so that the next agent is told of it. A file that is ignored is not.
 
-A save is a commit of the working tree, with the Run's HEAD as its parent, and the message "WIP [skip ci]: saved by the factory at <UTC time>, Run <id>, Execution <id>, reason <checkpoint|preempted|machine stopped|take-over ended>. Not reviewed." Commits that are not pushed go with it: when the push of the Run's branch fails at a preemption (for example, a person pushed to the branch), the WIP ref keeps the save. The save does not change the agent's index, HEAD or branch, and it does not run the hooks or the programs of the checkout's git configuration.
+A save is a commit of the working tree, with the Run's HEAD as its parent, and the message "WIP [skip ci]: saved by the factory at <UTC time>, Run <id>, Execution <id>, reason <checkpoint|preempted|machine stopped|take-over ended|dev environment ended>. Not reviewed." Commits that are not pushed go with it: when the push of the Run's branch fails at a preemption (for example, a person pushed to the branch), the WIP ref keeps the save. The save does not change the agent's index, HEAD or branch, and it does not run the hooks or the programs of the checkout's git configuration.
 
 A save leaves out these files, and the preemption event names them:
 
@@ -866,7 +912,7 @@ The new Execution restores the last save of the lost Execution before the agent 
 - The restore uses a save of the lost Executions, and of a take-over before them. A save of an Execution that ended for another reason is old work, and does not come back. An Execution that ended before its harness or its terminal started did no work, so the restore also looks before it.
 - An Execution whose wrapper ended with no end call is as a lost machine here, when a take-over comes before it: the restore looks before it, and the first message says that the wrapper ended.
 - If the restore cannot fetch the save, the setup fails and the Run fails, with the save still on the forge. A message continues the Run, and that Execution restores the save.
-- Submodules are as the clone gives them: their saved changes stay in their own repositories' WIP refs.
+- The saved changes of each submodule come back too, in the same way, from the WIP ref of the same name in the submodule's own repository. The first message names the submodules whose restore failed: their saved changes stay in that WIP ref.
 - Until the agent starts, the new Execution makes no save. If its machine also goes during the setup, the WIP ref keeps the lost Execution's save, and the next Execution restores it.
 
 The first message of the new Execution says when the machine went, what is back, the files that the save left out, that containers, background processes, caches and ignored files are gone, and that the last tool call possibly did not finish.
@@ -880,6 +926,73 @@ The Execution after a take-over also restores the save that the take-over made a
 When the save at the end failed, the first message says so. The Execution restores the last checkpoint of the take-over, or an older save, and the first message says that the changes after that save are not back. With no save, it says that no saved work is back. The same is true when the wrapper of the take-over ended with no end call.
 
 When the take-over changed nothing, there is no save and no message about it. The take-over's save stays the one to restore until an Execution does work: the Execution after it can be stopped, taken over or fail in its setup, or its machine or its wrapper can go before it saves. A take-over whose terminal does not start saves the work of the agent in the checkout that it continues, and the next Execution restores that save.
+
+## Work in a dev environment
+
+A dev environment is your shell on a new VM of a dev pool, with the Project's repository and the team's dev stack, and no agent. It is a Run of the kind `environment`. It has no prompt, no report and no PR. You can have more than one dev environment at a time.
+
+**Set your Personal Bitbucket token first.** A dev environment clones, pushes and saves with your Personal Bitbucket token, not with the Factory's connection, and its commits have your name and email. It is a Bitbucket API token of your Atlassian account. Make it at id.atlassian.com (Security → API tokens → Create API token with scopes), for the app Bitbucket, with the scopes `read:repository:bitbucket` and `write:repository:bitbucket`. Paste it in Console, Settings → Account → Personal Bitbucket token. The page shows only the date when you set it, never the token. **Clear** removes it: a dev environment that runs keeps the token that it got. With no token, the Dispatcher refuses the start: "set your Personal Bitbucket token in Settings first". Each person sets and clears only their own token. The Dispatcher keeps it encrypted, and gives it to the VM of your dev environment, never to an agent of a task Run. On that VM, the token is in a file that git reads as the run user: each person who can log in to the VM can read it. So the token stays yours only when the operator gives the ssh login and the attach on each dev VM only to the person who started it ([Environment pools](factory.md#environment-pools)). Do not attach to the dev environment of another person, and do not let another person attach to yours: an attach is as the run user too. No MCP tool sets it, and the Dispatcher refuses a set or a clear with any token other than Console's own (403), also a CLI token or an API token with the factory scope: a token must not set another token. Git uses it with the user name `x-bitbucket-api-token-auth`, and your commits have the name and the email of your Console account when the dev environment starts. A change of your name or email in Console applies to each dev environment that you start after it.
+
+**Start** one with:
+
+```bash
+solidtrace env start --region <region> [--branch <branch>] [--project <project>] [--fresh]
+```
+
+- `--region` is an environment machine kind of the operator, such as `dev-us-east1`, or its region, such as `us-east1`. A region selects the one environment kind whose name ends with `-<region>`.
+- `--branch` is the branch that the dev environment's branch starts from. With none, it is the Project's default base branch, else the repository's default branch.
+- Give `--project` when you are not in the Project's folder.
+- `--fresh` starts with a clean checkout: the dev environment does not restore your last saved work (see below). Over MCP, `start_run` takes `fresh`.
+
+The command prints the Run's id and the link to its Run page. Then it waits until the shell is ready: the Dispatcher makes a new VM, and the wrapper clones the repository with its submodules, makes the Run's branch and runs the setup command of the factory file's `[environment]` block. Then it prints the command to attach. Ctrl-C stops the wait, not the dev environment. Over MCP, `start_run` with `kind` `environment` and `machine_kind` starts one, and `get_run` gives its attach command first, with `ready` true when the shell is ready.
+
+When the cloud cannot make the VM, the Run's reason has the error of the operator's create command. When no VM came in 30 minutes (the operator can change this), the dev environment ends with that reason.
+
+The operator sets the most dev environments of each machine kind, such as 15. The count has the VM of a stopped dev environment until the Dispatcher deleted it. At that number, the Dispatcher refuses the start at once: "<kind> is full (15 of 15): stop one of your environments, or select another region".
+
+**Attach** with the command that `solidtrace env start` prints. `solidtrace env list` and the Run page also show it. It comes from the operator's Take-over setting (`DISPATCHER_TAKE_OVER_ATTACH`), as for a take-over: on an install, the operator's template, such as ssh to the VM, then `sudo -u <run user> hc connect`; on the local factory stack, `docker exec -i -u engineer <vm> sudo -u agent hc connect`. Run it in a terminal. The shell is the run user's login shell, in the checkout. The setup command only starts the dev stack in the background, so the stack can still be starting when you attach: the first team's script shows its status in the shell. When you exit the shell, a new shell starts. A shell that exits 3 times in a row in less than 10 seconds ends the dev environment.
+
+**List** your dev environments that are not ended with `solidtrace env list`: the id, the machine kind, the branch, the state and the attach command (empty while the shell is not ready).
+
+**Follow** it in Console. The Runs page shows **Dev environment** and the machine kind on its row. Its Run page shows the machine kind, the VM, the attach command, the kept disks of its deleted VMs with their delete times, and each start step with its time and the seconds from the step before: queued, VM ready, cloned, setup returned and shell ready. So you see which step is slow. The page has no PR, report, Evidence or memory part. A dev environment takes no message, take-over or hand-back: the Dispatcher refuses them.
+
+**Stop** it with `solidtrace stop <run id>`, the Stop button on its Run page, or the MCP tool `stop_run`. It also ends by itself:
+
+- At its idle limit, 1 hour unless the factory file sets another: for that time, no person was attached with hc and no person had a login session on the VM.
+- At its total limit, 12 hours unless the factory file sets another. It counts from the start, also when the dev environment continues after a lost VM.
+
+Each end that is not a stop has a warning in the shell 10 minutes before it. A warning that comes while the shell is not ready yet (a slow setup command) waits for the shell. A person who attaches again resets the idle time. Set the setup command and the limits in the factory file:
+
+```toml
+[environment]
+setup = "bin/dev-environment-start"   # starts the background work, and returns at once
+idle = "1h"
+total = "12h"
+```
+
+**When the VM goes.** A dev VM is a Spot VM: Google can take it back at any time. The dev environment does not end then. The wrapper saves your work in the notice, and the Run page and `get_run` show "waiting for the VM to come back". Google makes the VM again with the same name and the same disk, usually in some minutes. Then the wrapper keeps your checkout, your home and the Docker volumes as they were, runs the setup command again (it starts the stack on the old data), and starts a new shell. Attach again with the same command. When the setup command fails on that VM, or you stop the dev environment before the new shell, the save at the end keeps the work of the checkout on the disk. The new shell shows one line first: "SolidTrace: this VM was lost (<why> at <time>) and came back with its disk: ...". When the VM does not come back in 15 minutes (the operator can change this), the Dispatcher deletes it and continues the same Run on a new VM, `env-<run id>-2`. The new VM restores your last save, as the next dev environment does (see below), and the stack starts from the mock data again: the database state is lost. The attach command then names the new VM. A VM that is lost 4 times in a row before its shell is ready ends the dev environment.
+
+**What stays after the end.** The wrapper saves the work that you did not commit, also in each submodule, to the Run's WIP ref `refs/agent-wip/<run id>`, with the reason "dev environment ended". The save's parent is your HEAD, so your commits that are not pushed are in it too. The wrapper does not push the Run's branch: push your commits before the end. Then the Dispatcher deletes the VM. The database state and the running stack are lost, and the next dev environment starts from the mock data again. The WIP ref stays for 30 days after the last activity of the Run. Then the Dispatcher closes the Run and deletes its WIP ref: get your work from it before that time. The VM's disk stays for 7 days (the operator can change this): see "The files of the last VM" below.
+
+**The next dev environment restores that work.** When you start a dev environment, the wrapper restores the newest save that exists of your dev environments of the same Project and branch: of the one that ended last and has a save in its WIP ref. A dev environment that made no save does not hide the save of an earlier one: one in which you changed nothing, one whose save at the end failed with no checkpoint, and one whose VM went with no notice before its first checkpoint. A stop ends a dev environment at once, but its wrapper still saves the work at the end. When you start the next dev environment of the branch at once, it stays queued, "waiting for the save of <run id>", until that save is done, for at most 5 minutes. Then it restores the saves that exist. A dev environment of another person, Project or branch does not count, and neither does a closed one. A dev environment with no `--branch` is of the branch that it cloned: the Project's default base branch, else the repository's default branch. The checkout is then as you left it: your branch at the HEAD of the save, with your commits that were not pushed, and the changes that you did not commit in the working tree, not staged, in each submodule too. The shell shows one line before your login shell starts:
+
+```text
+SolidTrace: restored the work that was not committed from <run id> (<time of the save>)
+```
+
+When the branch has commits that came after the save, the wrapper merges the save onto them with a 3-way merge. The base of the merge is the commit that the branch and the save have in common. When the merge has no conflict, the work comes back on top of the new commits: your branch is at the branch's new HEAD, and the saved work is in the working tree, not committed. Your commits that the branch does not have are changes that are not committed too. The shell's line then ends with ", on top of <branch> at <commit>: <branch> has commits that came after the save". When the branch also moved a submodule to a new commit, the save of that submodule merges onto the new commit in the same way, so the branch's move of the submodule stays. When it does not merge, the submodule stays at the branch's new commit, its save is in the WIP ref with `-kept` at its end in the submodule's own repository, and the shell's line says so. When the merge has a conflict, or git cannot do it (for example, the branch was rewritten and has no commit in common with the save), the branch's commits win: the checkout is the branch as it is now, and the shell says "did not restore the work that was not committed from <run id>", with where the save is: `refs/factory/saved-work` in the checkout, and the WIP ref of the new Run with `-kept` at its end on the remote. Look at it with `git diff HEAD refs/factory/saved-work`, and take what you need. The same restore applies when the machine of a dev environment goes and the same Run continues on a new machine. A task Run does not merge: after a lost machine or a take-over, a person's push wins over the save. When the save at the end of the last dev environment failed, or its VM went with no notice, the restore uses its last checkpoint. With no checkpoint either, the restore uses the save before it. In both cases, the shell's line starts with "the save at the end of <run id> failed, or was not made:", and then names the save that came back. With no save at all, the shell says that the save at the end failed. When you changed nothing, there is no save and no line. The new dev environment saves to its own WIP ref, so its save at its end has the restored work too. With `--fresh`, nothing is restored.
+
+A dev environment restores only a save that the wrapper of a dev environment made. Before the wrapper pushes a save, of the checkout or of a submodule, it records the save's commit in the Dispatcher, and the restore takes a WIP ref only when its commit is a recorded one. Reason: the agent of a task Run has the forge token, so it can push a commit of its choice to the WIP ref of any Run, and the dev VM runs the setup command after the restore. When the WIP ref has a commit that is not recorded, the restore uses the save before it, as for a save that failed, and the shell's line starts with "did not restore the work of <run id>: its work-in-progress ref has a commit that its dev environment did not save, so it does not come back". When a submodule's WIP ref has such a commit, that submodule is not restored, and the line names it. When the wrapper cannot record a save, it does not push it: the WIP ref keeps the save before. For the same reason, a dev environment does not check out its Run's branch, also on a new VM of the same Run: it clones the base branch, and the restore puts back the recorded save, with your commits in the save's history. The wrapper of a dev environment does not push the Run's branch, so a commit on it can be the push of an agent. When the Run's branch on the remote has commits that the checkout does not have (for example, you pushed after the last checkpoint and the VM went with no notice), the shell's line says "did not check out the Run's branch <branch>: it has commits that this checkout does not have", with the command to see them: `git log HEAD..origin/<branch>`. Look at them before you merge them.
+
+**The files of the last VM.** A save has only the files that git sees. The files that git ignores, large files, the files of your home and the Docker volumes are not in it. And Google gives a Spot VM a short notice before it takes the VM back (120 seconds with the instance template of `docs/factory.md`, 30 seconds by default): when the save in the notice does not finish, or the VM goes with no notice, the restore uses the last checkpoint, which can be up to 5 minutes old. So the delete of the VM keeps its disk for 7 days (the operator can change this). The Run page and `get_run` show each kept disk of a dev environment and when it is deleted. The next dev environment of the same Project and branch, of you only, mounts the newest kept disk read only at `~/previous`, and its first shell says so:
+
+```text
+SolidTrace: the files of <run id>'s VM (kept until <time>) are at ~/previous, read only.
+```
+
+`~/previous` has the old VM's whole disk: the checkout is under `~/previous/workspace` and the home under `~/previous/home`. Copy what you need: the files are read only, and the disk goes at its delete time. A VM that replaces a lost VM of the same Run (`env-<run id>-2`) mounts the lost VM's disk, also with `--fresh`. Otherwise, `--fresh` mounts no disk. A disk is on one VM at a time: when two dev environments of the branch start, the second gets the disk before the newest. A disk is in one zone of the region. When the cloud cannot make the VM in that zone twice, the Dispatcher makes it with no disk, and the shell says "the files of <run id>'s VM stayed on its disk <disk> until <time>: they are not mounted, because ..."; the disk is then free for the next dev environment. While a VM has the disk, the disk is not deleted, but its 7 days do not start again. When the delete of the old VM does not end in 10 minutes, the new VM starts with no disk, and the shell says why the old VM's files are not at `~/previous`.
+
+**Your logins stay on the kept disk.** The kept disk holds your home and your files for 7 days. The wrapper keeps your Personal Bitbucket token in memory, not on the disk. But a login that you make in your home with a CLI (such as `gh auth login`) is a file in your home, and it stays on the kept disk until its delete. Log out at the end, or use a token that expires.
 
 ## Try the factory with mock data
 

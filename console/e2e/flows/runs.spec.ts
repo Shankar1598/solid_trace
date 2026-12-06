@@ -33,7 +33,14 @@ import { rails } from '../support/rails'
 // The member changes a file in the terminal with no commit, and the MCP
 // tool hand_back_run gives the Run back. The take-over ends, and a
 // headless Execution continues the Agent session with the change, opens
-// the PR, and reports.
+// the PR, and reports. A dev environment that the member starts with
+// start_run (kind environment) shows on the Runs page with its kind, and
+// on its Run page with the attach command and the start steps, and no PR
+// part; the Stop button ends it. It works with the member's Personal Bitbucket
+// token, which the member sets on Settings → Account, and commits as the
+// member.
+// The Admin turns the task list on in the first save and later off: the
+// first message of a Run that starts after that save has no instruction.
 
 const ENTRY = 'flows.example/flowteam/*'
 const INGEST_URL = process.env.E2E_INGEST_URL ?? 'http://localhost:4000'
@@ -93,10 +100,15 @@ test('only an Admin edits the Factory section; a member sees it read-only', asyn
   await expect(repository).toHaveValue(`bitbucket.org/example/old-${RUN}`)
   await expect(repository).not.toHaveAttribute('readonly')
   await repository.fill(REPOSITORY)
+  // The task list is off by default. The Admin turns it on in the same save.
+  const taskList = section.locator('#factory-task_list')
+  await expect(taskList).not.toBeChecked()
+  await taskList.click()
   await section.getByRole('button', { name: 'Save' }).click()
   await expect(section.getByRole('button', { name: 'Save' })).toBeEnabled()
   await page.reload()
   await expect(page.locator('[data-section="factory"] #factory-repository')).toHaveValue(REPOSITORY)
+  await expect(page.locator('[data-section="factory"] #factory-task_list')).toBeChecked()
   // The save kept the connection that the section does not show.
   r = solidtrace(admin(), ['projects', 'get', PROJECT])
   expect(r.code, r.out + r.err).toBe(0)
@@ -108,6 +120,8 @@ test('only an Admin edits the Factory section; a member sees it read-only', asyn
   const memberSection = memberPage.locator('[data-section="factory"]')
   await expect(memberSection.locator('#factory-repository')).toHaveValue(REPOSITORY)
   await expect(memberSection.locator('#factory-repository')).toHaveAttribute('readonly')
+  await expect(memberSection.locator('#factory-task_list')).toBeChecked()
+  await expect(memberSection.locator('#factory-task_list')).toBeDisabled()
   await expect(memberSection.getByRole('button', { name: 'Save' })).toHaveCount(0)
   await memberPage.context().close()
 
@@ -178,6 +192,9 @@ test('a member starts a Run with the CLI, sees its events, and stops it; the Exe
   const stars = '*'.repeat(secret.length)
   const redacted = Object.fromEntries(Object.entries(uploaded).map(([path, bytes]) => [path, bytes.toString('utf8').replaceAll(secret, stars)]))
   expect(redacted[`${session}.jsonl`]).toContain(`key is ${stars}.`)
+  // The Run started after the Admin turned the task list on: its first
+  // message tells the agent to keep a list of its Agent tasks.
+  expect(redacted[`${session}.jsonl`]).toContain('Keep a task list')
   const downloads = join(work, 'download')
   await expect(async () => {
     const resp = await agent(`${session}/download`)
@@ -398,5 +415,260 @@ test('a member starts a Run in a terminal with the CLI and over MCP; get_run and
   }
 
   await memberPage.context().close()
+  expect(errors).toEqual([])
+})
+
+// A dev environment: a Run of the kind environment, the member's shell on
+// a new VM of the flow stack's environment kind dev-local, with no agent.
+// The MCP tool start_run starts it. get_run gives its attach command first,
+// and ready when its shell is ready. The Runs page shows its kind, and its
+// Run page the attach command, the VM, the machine kind and the start
+// steps, with no PR, report or Factory memory part. The Stop button ends it.
+// A dev environment works with the member's Personal Bitbucket token: with
+// none, 'solidtrace env start' is refused; the member sets it on Settings →
+// Account, which then shows only when it was set. The member's commit in
+// the shell has the member's name and email, and the stop's WIP save
+// reaches the fake Forge with the member's token, as the member. Clear
+// then removes the token: the card says "Not set" again.
+test('a member sets their Personal Bitbucket token, starts a dev environment over MCP, commits as themselves, and its save pushes with their token', async ({ browser, baseURL }, testInfo) => {
+  test.setTimeout(180_000)
+  const origin = new URL(baseURL!).origin
+  const memberPage = await signedInPage(browser, MEMBER)
+  const errors = watchErrors(memberPage)
+  const tokenName = `flow-dev-environment-${RUN}`
+  const secret = rails(`
+    org = Organization.find_by!(slug: ${JSON.stringify(ORG)})
+    _, secret = ApiToken.issue!(user: User.find_by!(email: ${JSON.stringify(MEMBER.email)}), name: ${JSON.stringify(tokenName)},
+                                scopes: [ Oauth::Scopes::MCP ], organization_id: org.id)
+    print secret
+  `)
+  const tool = async (name: string, args: object) => {
+    const resp = await fetch(`${origin}/mcp`, {
+      method: 'POST',
+      headers: { Accept: 'application/json, text/event-stream', 'Content-Type': 'application/json', Authorization: `Bearer ${secret}` },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
+    })
+    const body = await resp.json()
+    const text: string = body.result.content.map((c: { text: string }) => c.text).join('\n')
+    expect(body.result.isError, text).toBeFalsy()
+    return JSON.parse(text.split('\nConsole: ')[0])
+  }
+  let runId = ''
+  const repo = `example/${PROJECT}`
+  const memberName = rails(`print User.find_by!(email: ${JSON.stringify(MEMBER.email)}).name`)
+  const memberPushes = async () =>
+    (await control('GET', '/pushes')).pushes.filter((p: { repo: string; user: string }) => p.repo === repo && p.user === MEMBER.email).length
+
+  try {
+    // With no Personal Bitbucket token, the member cannot start a dev environment.
+    const refused = solidtrace(member(), ['env', 'start', '--dispatcher', stack().dispatcher_url, '--project', PROJECT, '--region', 'local'])
+    expect(refused.code, refused.out + refused.err).not.toBe(0)
+    expect(refused.out + refused.err).toContain('set your Personal Bitbucket token in Settings first')
+
+    // The member sets their Personal Bitbucket token (an Atlassian account's API token, on the fake Forge) on Settings → Account.
+    const forgeToken = `ATATT-flow-${RUN}`
+    await control('POST', '/person-tokens', { token: forgeToken, person: MEMBER.email })
+    await memberPage.goto(`/${ORG}/settings/user`)
+    const card = memberPage.locator('[data-section="forge-token"]')
+    await expect(card.locator('[data-fact="forge-token-state"]')).toContainText('Not set')
+    await card.getByLabel('Personal Bitbucket token', { exact: true }).fill(forgeToken)
+    await card.locator('[data-action="set-forge-token"]').click()
+    await expect(card.locator('[data-fact="forge-token-state"]')).toContainText('Set on')
+    await expect(card.getByLabel('New Personal Bitbucket token', { exact: true })).toHaveValue('')
+    expect(await memberPage.content(), 'the page never holds the token').not.toContain(forgeToken)
+    await card.screenshot({ path: testInfo.outputPath('bitbucket-token-set.png') })
+    const pushesBefore = await memberPushes()
+
+    // start_run with kind environment and a region: the one environment kind whose name ends with -local.
+    const started = await tool('start_run', { project: PROJECT, kind: 'environment', machine_kind: 'local' })
+    runId = started.id
+    expect([started.state, started.run_kind, started.machine_kind]).toEqual(['queued', 'environment', 'dev-local'])
+    expect(started.kind, 'start_run calls the Run\'s kind run_kind, as get_run does').toBeUndefined()
+    expect(started.reason).toContain('queued to start in a terminal for')
+
+    // get_run gives the attach command first, and ready when the shell is ready.
+    await expect.poll(async () => (await tool('get_run', { run: runId })).ready,
+      { message: `get_run says that the dev environment's shell is ready\n${flowstackLog()}`, timeout: 90_000 }).toBe(true)
+    const got = await tool('get_run', { run: runId })
+    expect(Object.keys(got).slice(0, 3)).toEqual(['attach', 'ready', 'start_steps'])
+    const vm = `env-${runId.toLowerCase()}`
+    expect([got.run.run_kind, got.run.machine_kind, got.run.vm]).toEqual(['environment', 'dev-local', vm])
+    expect(got.attach).toMatch(/ hc connect$/)
+    expect(got.start_steps.map((s: { name: string }) => s.name)).toEqual(['queued', 'VM ready', 'cloned', 'setup returned', 'shell ready'])
+
+    // list_runs gives the kind, the machine kind and the VM.
+    const listed = await tool('list_runs', {})
+    const columns: string[] = listed.runs.columns.map((c: { name: string }) => c.name)
+    const row = listed.runs.rows.find((r: unknown[]) => r[columns.indexOf('id')] === runId)
+    expect(['run_kind', 'machine_kind', 'vm'].map(name => row[columns.indexOf(name)])).toEqual(['environment', 'dev-local', vm])
+
+    // The Runs page shows the dev environment's kind and machine kind.
+    await memberPage.goto(`/${ORG}/runs`)
+    await expect(memberPage.locator(`tr[data-run="${runId}"] [data-run-kind="environment"]`)).toContainText('Dev environment')
+    await expect(memberPage.locator(`tr[data-run="${runId}"]`)).toContainText('dev-local')
+
+    // Its Run page shows the attach command, the VM and the start steps, and no PR, report or memory part.
+    await memberPage.goto(`/${ORG}/runs/${runId}`)
+    await expect(memberPage.locator('[data-environment="attach"]')).toHaveText(got.attach)
+    await expect(memberPage.locator('[data-environment="vm"]')).toHaveText(vm)
+    await expect(memberPage.locator('[data-environment="machine-kind"]')).toHaveText('dev-local')
+    await expect(memberPage.locator('[data-environment="not-ready"]')).toHaveCount(0)
+    await expect(memberPage.locator('[data-start-step]')).toHaveCount(5)
+    await expect(memberPage.locator('[data-start-step="shell ready"]')).toContainText('Shell ready')
+    await expect(memberPage.locator('[data-section="report"]')).toHaveCount(0)
+    await expect(memberPage.locator('[data-section="memory"]')).toHaveCount(0)
+    await expect(memberPage.locator('[data-section="take-over"]')).toHaveCount(0)
+    await expect(memberPage.getByText('No PR', { exact: true })).toHaveCount(0)
+    await expect(memberPage.locator('[data-section="cli commands"]')).not.toContainText('hand-back')
+    await expect(memberPage.locator('[data-section="cli commands"]')).toContainText('solidtrace env list')
+    await memberPage.screenshot({ path: testInfo.outputPath('dev-environment-run-page.png'), fullPage: true })
+
+    // The member commits in the shell (the newest terminal): git has the member's name and email.
+    const terminals = (await control('GET', '/terminals')).terminals.length
+    await control('POST', `/terminals/${terminals}/type`, {
+      shell: true, want: `by-${memberName}-${MEMBER.email}`,
+      line: 'echo mine > flow.txt && git add flow.txt && git commit -q -m Mine && git log -1 --format=by-%an-%ae && echo more > more.txt',
+    })
+
+    // The Stop button ends the dev environment, as it stops a task Run.
+    memberPage.once('dialog', dialog => dialog.accept())
+    await memberPage.locator('[data-action="stop-run"]').click()
+    await expect(async () => {
+      await memberPage.reload()
+      await expect(memberPage.locator('[data-section="events"] [data-event="execution_ended"]')).toHaveCount(1, { timeout: 1_000 })
+    }).toPass({ timeout: 60_000, intervals: [1_000, 2_000] })
+    await expect(memberPage.getByText('Stopped', { exact: true }).first()).toBeVisible()
+    await expect(memberPage.locator('[data-environment="attach"]')).toHaveCount(0)
+    const ended = await tool('get_run', { run: runId })
+    expect([ended.run.state, ended.attach, ended.ready]).toEqual(['stopped', null, false])
+
+    // The stop's WIP save reached the fake Forge with the member's token, and it and the member's commit are the member's.
+    expect(await memberPushes(), 'pushes with the member\'s token').toBeGreaterThan(pushesBefore)
+    const wip = await control('GET', `/commits?repo=${repo}&ref=refs/agent-wip/${runId}`)
+    expect(wip.authors).toEqual([`${memberName} <${MEMBER.email}>`, `${memberName} <${MEMBER.email}>`])
+
+    // Clear removes the member's Personal Bitbucket token: the card says "Not set" again, with no Clear button.
+    await memberPage.goto(`/${ORG}/settings/user`)
+    memberPage.once('dialog', dialog => dialog.accept())
+    await card.locator('[data-action="clear-forge-token"]').click()
+    await expect(card.locator('[data-fact="forge-token-state"]')).toContainText('Not set')
+    await expect(card.locator('[data-action="clear-forge-token"]')).toHaveCount(0)
+  } finally {
+    if (runId) solidtrace(member(), ['stop', '--dispatcher', stack().dispatcher_url, runId])
+    rails(`ApiToken.where(name: ${JSON.stringify(tokenName)}).delete_all`)
+  }
+
+  await memberPage.context().close()
+  expect(errors).toEqual([])
+})
+
+// The next dev environment of the same Project and branch restores the
+// work that the last one did not commit: the file is back, and the shell
+// shows one line about it before the login shell. A dev environment that
+// 'solidtrace env start --fresh' starts has a clean checkout, and no line.
+test('the next dev environment of a branch restores the work that the last one did not commit, and --fresh does not', async ({ browser }) => {
+  test.setTimeout(240_000)
+  const memberPage = await signedInPage(browser, MEMBER)
+  const errors = watchErrors(memberPage)
+  const started: string[] = []
+  const start = (...args: string[]) => {
+    const got = solidtrace(member(), ['env', 'start', '--dispatcher', stack().dispatcher_url, '--project', PROJECT, '--region', 'local', ...args])
+    expect(got.code, got.out + got.err).toBe(0)
+    const id = got.out.match(/^Dev environment (\S+) is ready on /m)![1]
+    started.push(id)
+    return id
+  }
+  // typeInShell types a line in the newest terminal (the shell of the
+  // newest dev environment), and gives its screen when it holds want.
+  const typeInShell = async (line: string, want: string): Promise<string> => {
+    const n = (await control('GET', '/terminals')).terminals.length
+    return (await control('POST', `/terminals/${n}/type`, { shell: true, line, want })).screen
+  }
+  // stop stops the dev environment, and waits until its Execution ended:
+  // after its save at the end.
+  const stop = async (id: string) => {
+    const stopped = solidtrace(member(), ['stop', '--dispatcher', stack().dispatcher_url, id])
+    expect(stopped.code, stopped.out + stopped.err).toBe(0)
+    await expect(async () => {
+      await memberPage.goto(`/${ORG}/runs/${id}`)
+      await expect(memberPage.locator('[data-section="events"] [data-event="execution_ended"]')).toHaveCount(1, { timeout: 1_000 })
+    }).toPass({ timeout: 60_000, intervals: [1_000, 2_000] })
+  }
+
+  try {
+    const forgeToken = `ATATT-restore-${RUN}`
+    await control('POST', '/person-tokens', { token: forgeToken, person: MEMBER.email })
+    await memberPage.goto(`/${ORG}/settings/user`)
+    const card = memberPage.locator('[data-section="forge-token"]')
+    await card.getByRole('textbox', { name: /Personal Bitbucket token/ }).fill(forgeToken)
+    await card.locator('[data-action="set-forge-token"]').click()
+    await expect(card.locator('[data-fact="forge-token-state"]')).toContainText('Set on')
+
+    // The member changes a file in the shell, with no commit, and stops the dev environment.
+    const first = start()
+    await typeInShell(`echo work-${RUN} > restore.txt && echo saved-$((1+1))`, 'saved-2')
+    await stop(first)
+
+    // The next dev environment of the branch has the change, and its shell says where it came from.
+    const second = start()
+    const screen = await typeInShell('cat restore.txt && echo read-$((1+2))', 'read-3')
+    expect(screen).toContain(`SolidTrace: restored the work that was not committed from ${first} (`)
+    expect(screen).toContain(`work-${RUN}\nread-3`)
+    await stop(second)
+
+    // --fresh: a clean checkout, and no line about a restore.
+    start('--fresh')
+    const fresh = await typeInShell('test -e restore.txt || echo clean-$((1+3))', 'clean-4')
+    expect(fresh).not.toContain('SolidTrace: restored')
+  } finally {
+    for (const id of started) solidtrace(member(), ['stop', '--dispatcher', stack().dispatcher_url, id])
+  }
+
+  await memberPage.context().close()
+  expect(errors).toEqual([])
+})
+
+test('an Admin turns the task list off; the first message of a Run that starts after the save has no instruction', async ({ page }) => {
+  test.setTimeout(180_000)
+  const errors = watchErrors(page)
+  const kept = join(work, 'kept-off')
+
+  await page.goto(`/${ORG}/projects/${PROJECT}`)
+  const section = page.locator('[data-section="factory"]')
+  await expect(section.locator('#factory-task_list')).toBeChecked()
+  await section.locator('#factory-task_list').click()
+  await section.getByRole('button', { name: 'Save' }).click()
+  await expect(section.getByRole('button', { name: 'Save' })).toBeEnabled()
+  await page.reload()
+  await expect(page.locator('[data-section="factory"] #factory-task_list')).not.toBeChecked()
+
+  await control('POST', '/agent', {
+    lines: [
+      JSON.stringify({ fake: 'await_message' }),
+      JSON.stringify({ type: 'system', subtype: 'init', session_id: '', uuid: '', cwd: '', permissionMode: '', model: 'claude-haiku-5-5', tools: ['Bash', 'Read'] }),
+      JSON.stringify({ fake: 'run', args: ['sh', '-c', `cp -R "$CLAUDE_CONFIG_DIR/projects/$CLAUDE_CODE_PROJECT_DIR_NAME" ${kept}`] }),
+      JSON.stringify({ fake: 'run', args: ['solidtrace', 'report', '--outcome', 'done', '--summary', 'No list'] }),
+      JSON.stringify({ fake: 'await_message' }),
+    ],
+  })
+  const started = solidtrace(member(), ['start', '--project', PROJECT, '--dispatcher', stack().dispatcher_url, `Fix the labels ${RUN}`])
+  expect(started.code, started.out + started.err + flowstackLog()).toBe(0)
+  const runId = started.out.match(/^Run (\S+) is queued\.$/m)![1]
+  try {
+    const session = await (async () => {
+      let ids: string[] = []
+      await expect.poll(async () => {
+        ids = (await flow.childTokens()).at(-1)?.agent_session_ids ?? []
+        return existsSync(join(kept, `${ids[0]}.jsonl`))
+      }, { message: `the agent keeps its files\n${flowstackLog()}`, timeout: 90_000 }).toBe(true)
+      return ids[0]
+    })()
+    const transcript = readFileSync(join(kept, `${session}.jsonl`), 'utf8')
+    expect(transcript).toContain('You work in a SolidTrace factory Run.')
+    expect(transcript).toContain(`Fix the labels ${RUN}`)
+    expect(transcript).not.toContain('Keep a task list')
+  } finally {
+    solidtrace(member(), ['stop', '--dispatcher', stack().dispatcher_url, runId])
+  }
   expect(errors).toEqual([])
 })

@@ -34,13 +34,22 @@ class OauthIntrospectionTest < ActionDispatch::IntegrationTest
     assert_response :ok
     assert_equal "no-store", response.headers["Cache-Control"]
     assert_equal({ "active" => true, "token_type" => "api_token", "sub" => @user.id.to_s,
-                   "username" => "ada@example.com", "scope" => "mcp", "aud" => RESOURCE,
+                   "username" => "ada@example.com", "name" => "Ada", "scope" => "mcp", "aud" => RESOURCE,
                    "iat" => token.created_at.to_i, "limits" => {},
                    "organizations" => [
                      { "id" => @acme.id, "slug" => "acme", "name" => "Acme", "role" => "admin" },
                      { "id" => @beta.id, "slug" => "beta", "name" => "Beta", "role" => "member" }
                    ] },
                  sorted(response.parsed_body))
+  end
+
+  test "a user with no name answers no name" do
+    _, secret = ApiToken.issue!(user: @user, name: "Laptop")
+    @user.update_column(:name, "")
+
+    introspect(secret)
+
+    assert_not response.parsed_body.key?("name")
   end
 
   test "an API token lists only the Organizations that the user is still a member of" do
@@ -95,7 +104,7 @@ class OauthIntrospectionTest < ActionDispatch::IntegrationTest
 
     assert_response :ok
     assert_equal({ "active" => true, "token_type" => "api_token", "sub" => @user.id.to_s,
-                   "username" => "ada@example.com", "scope" => "sessions:write sessions:read mcp:read",
+                   "username" => "ada@example.com", "name" => "Ada", "scope" => "sessions:write sessions:read mcp:read",
                    "aud" => [ "#{ISSUER}/factory", RESOURCE ], "iat" => token.created_at.to_i, "exp" => expires_at.to_i,
                    "limits" => { "agent_session_ids" => [ "0f8a5c1e-1b2c-4d3e-8f90-123456789abc" ] },
                    "organizations" => [ { "id" => @beta.id, "slug" => "beta", "name" => "Beta", "role" => "member" } ] },
@@ -160,7 +169,7 @@ class OauthIntrospectionTest < ActionDispatch::IntegrationTest
 
     assert_response :ok
     assert_equal({ "active" => true, "token_type" => "access_token", "sub" => @user.id.to_s,
-                   "username" => "ada@example.com", "client_id" => @client_id, "scope" => "mcp",
+                   "username" => "ada@example.com", "name" => "Ada", "client_id" => @client_id, "scope" => "mcp",
                    "aud" => RESOURCE, "iat" => Time.current.to_i, "exp" => 1.hour.from_now.to_i, "limits" => {},
                    "organizations" => [ { "id" => @acme.id, "slug" => "acme", "name" => "Acme", "role" => "admin" } ] },
                  response.parsed_body)

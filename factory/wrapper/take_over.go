@@ -74,22 +74,7 @@ func (e *execution) setupTakeOver(ctx context.Context, environ []string) error {
 		}
 		return e.setup(ctx, environ)
 	}
-	secrets := e.cfg.secrets()
-	if err := removeAll(secrets); err != nil {
-		return fmt.Errorf("delete the secrets of the Execution before: %w", err)
-	}
-	if err := os.Mkdir(secrets, 0o700); err != nil {
-		return err
-	}
-	if err := e.runUser.share(secrets, 0o750); err != nil {
-		return err
-	}
-	// The agent's own .gitconfig, or a link in its place, goes: the
-	// wrapper writes a new one.
-	if err := os.Remove(e.cfg.gitConfig()); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("replace the git configuration: %w", err)
-	}
-	if err := e.writeGitConfig(secrets); err != nil {
+	if err := e.renewSecrets(); err != nil {
 		return err
 	}
 	// The take-over Execution's own MCP token (an Issue or a Monitor Run).
@@ -118,6 +103,30 @@ func (e *execution) setupTakeOver(ctx context.Context, environ []string) error {
 	return nil
 }
 
+// renewSecrets makes the secrets directory and the git configuration
+// again for this Execution, on a machine where an Execution before it
+// left the checkout and the run user's home. Root deletes the secrets of
+// that Execution, makes the directory that only root writes, and writes
+// the git configuration with this Execution's token in place of the run
+// user's own .gitconfig, or a link in its place. It follows no link that
+// the run user left. Call it when no process of the run user runs.
+func (e *execution) renewSecrets() error {
+	secrets := e.cfg.secrets()
+	if strings.ContainsAny(secrets, "'\n") {
+		return fmt.Errorf("the secrets directory %q has a quote or a new line", secrets)
+	}
+	if err := e.deleteSecrets(); err != nil {
+		return fmt.Errorf("delete the secrets of the Execution before: %w", err)
+	}
+	if err := e.makeSecrets(); err != nil {
+		return err
+	}
+	if err := os.Remove(e.cfg.gitConfig()); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("replace the git configuration: %w", err)
+	}
+	return e.writeGitConfig(secrets)
+}
+
 // interactiveArgs is the command line of the interactive form: the same
 // Agent session, in bypass mode, with the harness's settings (no Stop
 // hook), with AskUserQuestion, and with SolidTrace's MCP server for an
@@ -137,7 +146,7 @@ func (e *execution) interactiveArgs() []string {
 	if e.task.Prompt != "" {
 		// One argument: with a prompt of 64 KiB, it is below Linux's limit
 		// of 128 KiB for an argument.
-		args = append(args, "--", dispatcherapi.CommandsNote+e.task.Prompt)
+		args = append(args, "--", dispatcherapi.CommandsNote(e.task.TaskList)+e.task.Prompt)
 	}
 	return args
 }
@@ -154,31 +163,10 @@ func (e *execution) runInteractive(environ []string) dispatcherapi.ExecutionEnd 
 	if err != nil {
 		return failed(fmt.Errorf("find the wrapper's program: %w", err))
 	}
-	// The core has the run user's names and home, and no secret. Its
-	// start is a process of the run user in the cgroup: the core stays
-	// there, and the end kills it. It is the wrapper's child, so it has
-	// no SUDO_ variable (a core that 'sudo hc connect' starts has them,
-	// and takes the person's user from them).
-	e.coreEnv = coreEnv(e.gitEnv(environ, ""))
-	// The core and its holders must be in the Execution's cgroup before a
-	// terminal starts: a core that was there before (a person's early hc
-	// connect, or systemd started it) runs its terminals outside it, and
-	// the end would not kill the harness. checkCore kills such a core, and
-	// the next start is the wrapper's own: the early connection drops, and
-	// the person attaches again. Only a core that starts again outside
-	// each time fails the take-over.
-	for try := 1; ; try++ {
-		if out, err := e.hc("server", "start"); err != nil {
-			fmt.Fprintf(e.log, "wrapper: hc server start: %v: %s\n", err, lastLines(out, 5))
-		}
-		err := e.checkCore()
-		if err == nil {
-			break
-		}
-		if try == coreTries || !errors.Is(err, errCoreOutside) {
-			return failed(err)
-		}
-		fmt.Fprintf(e.log, "wrapper: %v; the wrapper starts its own core\n", err)
+	// The core's start is a process of the run user in the cgroup: the
+	// core stays there, and the end kills it.
+	if err := e.startCore(environ); err != nil {
+		return failed(err)
 	}
 	// The harness's environment is in a file of the secrets directory,
 	// not on the terminal's command line.
@@ -199,20 +187,8 @@ func (e *execution) runInteractive(environ []string) dispatcherapi.ExecutionEnd 
 	}
 	e.mu.Unlock()
 	argv := append([]string{program, HarnessEnvCommand, envFile, e.cfg.claudeTemplate, "--", e.cfg.harness}, e.interactiveArgs()...)
-	out, err := e.hc(append([]string{"run", "--bg", "--json", "--no-notify", "--name", "take-over", "--cwd", e.workDir, "--"},
-		argv...)...)
+	address, err := e.startTerminal("take-over", argv...)
 	if err != nil {
-		return failed(fmt.Errorf("hc run: %v: %s", err, lastLines(out, 5)))
-	}
-	var started struct{ Address string }
-	if err := decodeJSON(out, &started); err != nil || started.Address == "" {
-		return failed(fmt.Errorf("hc run gave no terminal: %s", lastLines(out, 5)))
-	}
-	address := started.Address
-	// Check again with the terminal's holder: it must be in the cgroup
-	// too, so that the end kills the take-over.
-	if err := e.checkCore(); err != nil {
-		e.hc("kill", address)
 		return failed(err)
 	}
 	// The start of the end ends the terminal's program; the kill after
@@ -240,7 +216,48 @@ func (e *execution) runInteractive(environ []string) dispatcherapi.ExecutionEnd 
 	if endAsHandBack {
 		e.beginEnd(dispatcherapi.EndHandedBack, "", true)
 	}
-	code := e.waitForTerminal(address)
+	return e.terminalEnded(e.waitForTerminal(address), dispatcherapi.EndSessionEnded, "")
+}
+
+// startTerminal starts argv in a new hc terminal named name, in the
+// Project's folder, and gives its address. The terminal's holder must be
+// in the Execution's cgroup too, so that the end kills the terminal's
+// program: else the terminal is killed, and the start fails.
+func (e *execution) startTerminal(name string, argv ...string) (string, error) {
+	out, err := e.hc(append([]string{"run", "--bg", "--json", "--no-notify", "--name", name, "--cwd", e.workDir, "--"},
+		argv...)...)
+	if err != nil {
+		return "", fmt.Errorf("hc run: %v: %s", err, lastLines(out, 5))
+	}
+	var started struct{ Address string }
+	if err := decodeJSON(out, &started); err != nil || started.Address == "" {
+		return "", fmt.Errorf("hc run gave no terminal: %s", lastLines(out, 5))
+	}
+	if err := e.checkCore(); err != nil {
+		e.hc("kill", started.Address)
+		return "", err
+	}
+	return started.Address, nil
+}
+
+// readTerminal reads the hc terminal address (hc get --json). An error
+// has the end of hc's output.
+func (e *execution) readTerminal(address string) (hcTerminal, error) {
+	out, err := e.hc("get", "--json", address)
+	var t hcTerminal
+	if err == nil {
+		err = decodeJSON(out, &t)
+	}
+	if err != nil {
+		return t, fmt.Errorf("%v: %s", err, lastLines(out, 5))
+	}
+	return t, nil
+}
+
+// terminalEnded ends the Execution after its terminal's program ended
+// with code (nil: not known, as after the end's kill), and gives the end
+// call's body. An end that did not start yet has the reason and why.
+func (e *execution) terminalEnded(code *int, reason, why string) dispatcherapi.ExecutionEnd {
 	if code == nil {
 		// The terminal ran: the end call has an exit code
 		// (dispatcherapi.ExecutionEnd).
@@ -249,15 +266,43 @@ func (e *execution) runInteractive(environ []string) dispatcherapi.ExecutionEnd 
 	}
 	e.killAll()
 	e.mu.Lock()
+	defer e.mu.Unlock()
 	if e.kill != nil {
 		e.kill.Stop()
 	}
 	if !e.ending {
-		e.ending, e.endReason = true, dispatcherapi.EndSessionEnded
+		e.ending, e.endReason, e.endError = true, reason, why
 	}
-	reason, why := e.endReason, e.endError
-	e.mu.Unlock()
-	return dispatcherapi.ExecutionEnd{Reason: reason, Error: why, ExitCode: code}
+	return dispatcherapi.ExecutionEnd{Reason: e.endReason, Error: e.endError, ExitCode: code}
+}
+
+// startCore starts the hc core as the run user in the Execution's cgroup,
+// with the run user's names and home, and no secret. It is the wrapper's
+// child, so it has no SUDO_ variable (a core that 'sudo hc connect'
+// starts has them, and takes the person's user from them).
+//
+// The core and its holders must be in the Execution's cgroup before a
+// terminal starts: a core that was there before (a person's early hc
+// connect, or systemd started it) runs its terminals outside it, and the
+// end would not kill the terminal's program. checkCore kills such a core,
+// and the next start is the wrapper's own: the early connection drops,
+// and the person attaches again. Only a core that starts again outside
+// each time fails the start.
+func (e *execution) startCore(environ []string) error {
+	e.coreEnv = coreEnv(e.gitEnv(environ, ""))
+	for try := 1; ; try++ {
+		if out, err := e.hc("server", "start"); err != nil {
+			fmt.Fprintf(e.log, "wrapper: hc server start: %v: %s\n", err, lastLines(out, 5))
+		}
+		err := e.checkCore()
+		if err == nil {
+			return nil
+		}
+		if try == coreTries || !errors.Is(err, errCoreOutside) {
+			return err
+		}
+		fmt.Fprintf(e.log, "wrapper: %v; the wrapper starts its own core\n", err)
+	}
 }
 
 // saveTakeOver saves the work in the checkout to the Run's WIP ref at the
@@ -315,6 +360,8 @@ type hcTerminal struct {
 		State string `json:"state"`
 	} `json:"status"`
 	StatusMS *int64 `json:"status_ms"`
+	// PID is the process of the terminal's program (nil when it ended).
+	PID *int `json:"pid"`
 }
 
 // idleSince gives last, the time of the take-over's last work, moved by
@@ -393,14 +440,10 @@ func (e *execution) waitForTerminal(address string) *int {
 		if e.killed.Load() {
 			return nil
 		}
-		out, err := e.hc("get", "--json", address)
-		var t hcTerminal
-		if err == nil {
-			err = decodeJSON(out, &t)
-		}
+		t, err := e.readTerminal(address)
 		if err != nil {
 			if failures++; failures >= hcFailures {
-				fmt.Fprintf(e.log, "wrapper: the take-over's terminal %s is gone: %v: %s\n", address, err, lastLines(out, 5))
+				fmt.Fprintf(e.log, "wrapper: the take-over's terminal %s is gone: %v\n", address, err)
 				return nil
 			}
 			continue
@@ -500,7 +543,9 @@ func (e *execution) checkCore() error {
 	for _, pid := range pids {
 		if in, err := e.boundary.Holds(pid); err != nil {
 			return fmt.Errorf("find the hc core in the Execution's cgroup: %w", err)
-		} else if !in {
+		} else if !in && runs(pid) {
+			// A process that ended is in no cgroup: such as the holder of
+			// a shell that exited at once.
 			outside = append(outside, pid)
 		}
 	}
