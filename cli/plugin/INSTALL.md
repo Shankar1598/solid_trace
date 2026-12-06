@@ -115,6 +115,18 @@ claude plugin install pstack@cursor-plugins --scope user
 
 When this fails, tell the person, and go on: capture does not need pstack.
 
+### Tools for the videos of same-page
+
+`same-page` makes its videos with `uv`, `ffmpeg` and Node 22.19 or later. Install each one that is not there. Install `uv` in `~/.local/bin` with its script, and do not let it change the shell's profile:
+
+```bash
+curl -fsSL https://astral.sh/uv/0.12.10/install.sh | UV_NO_MODIFY_PATH=1 sh
+```
+
+When Homebrew is there, run `brew install ffmpeg node` for the ones that are not there. Else tell the person which are not there: their install can need `sudo`. When this fails, tell the person, and go on: only the videos need them.
+
+The videos also need GSAP 3.15.0, which is free to use but not open source. The setup does not get it: on the first video in a repository, `same-page` asks where the team keeps its copy and writes the answer in `.solidtrace.yml`. See the skill's `video.md`.
+
 ## 3. Sign in
 
 Steps 3 and 4 use the full path of the CLI, `~/.local/bin/solidtrace`, also in the line that you give the person: this session can have no `solidtrace` on `PATH`. Run `~/.local/bin/solidtrace capture status`. If it shows `✓ Sign-in`, go to step 4.
