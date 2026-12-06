@@ -20,7 +20,7 @@ The person goes offline now and reads your work later. The task is this text: `$
 
 - Continue until the done check passes or no work remains. Do not end the turn while work remains. To wait for CI or a long command, run it in the background or use `Monitor`. These wake you when they finish.
 - Do not ask the person a question. When there are two or more ways to continue, use the way that is easiest to undo, write a decision, and continue. When a question stops one item, write it, and go to the next item.
-- You can commit on your work branch. Push and open a PR only when the task asks for it.
+- You can commit on your work branch, push it, and open a PR for it. Do not merge the PR.
 - Do not do these things. Write each one in **Waiting for you**, with the command ready to paste:
   - Merge into the main branch, tag a release, or deploy.
   - Force-push, or delete data, or delete branches that you did not make.
