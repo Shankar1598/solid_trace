@@ -1,6 +1,6 @@
 ---
 name: same-page
-description: "Before the work starts, say the ask back: the problem, the goal, why it matters, what done looks like, what is out of scope, and what is not sure."
+description: "Before the work starts, say the ask back: the problem, the goal, why it matters, what done looks like, what is out of scope, and what is not sure. On request, also as a narrated video for a reviewer."
 disable-model-invocation: true
 ---
 
@@ -20,3 +20,4 @@ Show the person what you understood of their ask, so they can correct it before 
 
    Use your own words in each part. A copy of the person's words does not show what you understood. When the ask does not tell a part, give your best guess, mark it "(guess)", and add its question to **Not sure**.
 4. Wait for the person. When they correct a part, give the changed parts again, and wait again. The work starts when the person confirms all six parts.
+5. When the person asks for a video, read `${CLAUDE_SKILL_DIR}/video.md` and follow it. The video says the six parts of your last reply, and the decisions taken, to a person who was not in this conversation.
