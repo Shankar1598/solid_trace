@@ -15,17 +15,17 @@ import (
 	"github.com/solidtrace/event_store/storage"
 )
 
-type EvidenceFiles interface {
-	Add(ctx context.Context, upload storage.EvidenceUpload) (storage.EvidenceFile, bool, error)
-	EvidenceFile(ctx context.Context, id uuid.UUID) (storage.EvidenceFile, bool, error)
-	OpenEvidenceFile(ctx context.Context, file storage.EvidenceFile, offset, length int64) (io.ReadCloser, error)
+type Artifacts interface {
+	Add(ctx context.Context, upload storage.ArtifactUpload) (storage.Artifact, bool, error)
+	Artifact(ctx context.Context, id uuid.UUID) (storage.Artifact, bool, error)
+	OpenArtifact(ctx context.Context, file storage.Artifact, offset, length int64) (io.ReadCloser, error)
 }
 
-const evidenceCaptionLimit = 200
+const artifactCaptionLimit = 200
 
-const evidenceTimeout = 10 * time.Minute
+const artifactTimeout = 10 * time.Minute
 
-// UploadEvidenceFile stores one Evidence file of an Agent session: the body
+// UploadArtifact stores one Artifact of an Agent session: the body
 // is its bytes, and the query can give a caption. The type is found from
 // the bytes: PNG, JPEG, WebP, GIF, MP4 or WebM, else Markdown when the
 // bytes are text, else 415. A file over 32 MiB, or a Markdown file over
@@ -35,7 +35,7 @@ const evidenceTimeout = 10 * time.Minute
 // 201 answers the new file's id, its Console URL, its type and its size.
 // The same bytes again to the same Agent session answer 200 with the first
 // upload's row, and store nothing.
-func (h *AgentHandler) UploadEvidenceFile(c *fiber.Ctx) error {
+func (h *AgentHandler) UploadArtifact(c *fiber.Ctx) error {
 	token := agentToken(c)
 	projectID, sessionID, ok, err := h.agentSessionOf(c, token)
 	if !ok {
@@ -50,31 +50,31 @@ func (h *AgentHandler) UploadEvidenceFile(c *fiber.Ctx) error {
 		return anotherPersons(c, sessionID)
 	}
 	caption := strings.TrimSpace(c.Query("caption"))
-	if !utf8.ValidString(caption) || utf8.RuneCountInString(caption) > evidenceCaptionLimit {
+	if !utf8.ValidString(caption) || utf8.RuneCountInString(caption) > artifactCaptionLimit {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
-			"error": fmt.Sprintf("Send a caption of at most %d characters, in UTF-8.", evidenceCaptionLimit)})
+			"error": fmt.Sprintf("Send a caption of at most %d characters, in UTF-8.", artifactCaptionLimit)})
 	}
 	body := c.Request().Body()
-	if len(body) > storage.MaxEvidenceFileBytes {
+	if len(body) > storage.MaxArtifactBytes {
 		return c.Status(fiber.StatusRequestEntityTooLarge).JSON(fiber.Map{
-			"error": fmt.Sprintf("An Evidence file is at most %d MiB; this one has %d bytes.", storage.MaxEvidenceFileBytes>>20, len(body))})
+			"error": fmt.Sprintf("An Artifact is at most %d MiB; this one has %d bytes.", storage.MaxArtifactBytes>>20, len(body))})
 	}
 	if len(body) == 0 {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "The body is empty: send the bytes of the file."})
 	}
-	contentType, known := storage.EvidenceContentType(body)
+	contentType, known := storage.ArtifactContentType(body)
 	if coding, err := contentCoding(c.Get(fiber.HeaderContentEncoding)); err != nil || coding != "" || !known {
 		return c.Status(fiber.StatusUnsupportedMediaType).JSON(fiber.Map{
-			"error": "An Evidence file is a PNG, JPEG, WebP or GIF image, an MP4 or WebM video, or a Markdown text file in UTF-8, sent as its bytes with no Content-Encoding."})
+			"error": "An Artifact is a PNG, JPEG, WebP or GIF image, an MP4 or WebM video, or a Markdown text file in UTF-8, sent as its bytes with no Content-Encoding."})
 	}
 	if len(body) > contentType.MaxBytes() {
 		return c.Status(fiber.StatusRequestEntityTooLarge).JSON(fiber.Map{
-			"error": fmt.Sprintf("A %s Evidence file is at most %d MiB; this one has %d bytes.", contentType.Name(), contentType.MaxBytes()>>20, len(body))})
+			"error": fmt.Sprintf("A %s Artifact is at most %d MiB; this one has %d bytes.", contentType.Name(), contentType.MaxBytes()>>20, len(body))})
 	}
 
-	ctx, cancel := context.WithTimeout(c.UserContext(), evidenceTimeout)
+	ctx, cancel := context.WithTimeout(c.UserContext(), artifactTimeout)
 	defer cancel()
-	file, created, err := h.evidence.Add(ctx, storage.EvidenceUpload{
+	file, created, err := h.artifacts.Add(ctx, storage.ArtifactUpload{
 		OrganizationID: token.Organization.ID,
 		AgentSessionID: sessionID,
 		UserID:         token.UserID,
@@ -84,8 +84,8 @@ func (h *AgentHandler) UploadEvidenceFile(c *fiber.Ctx) error {
 		At:             h.clock.Now(),
 	})
 	if err != nil {
-		logger.L.Error("Failed to store an Evidence file", "organization_id", token.Organization.ID, "session_id", sessionID, "error", err)
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "The Evidence file could not be stored. Try again later."})
+		logger.L.Error("Failed to store an Artifact", "organization_id", token.Organization.ID, "session_id", sessionID, "error", err)
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "The Artifact could not be stored. Try again later."})
 	}
 	consoleURL, err := h.settings.ConsoleURL()
 	if err != nil {
@@ -101,51 +101,51 @@ func (h *AgentHandler) UploadEvidenceFile(c *fiber.Ctx) error {
 	}
 	return c.Status(status).JSON(fiber.Map{
 		"id":           file.ID.String(),
-		"url":          fmt.Sprintf("%s/%s/evidence/%s", consoleURL, token.Organization.Slug, file.ID),
+		"url":          fmt.Sprintf("%s/%s/artifacts/%s", consoleURL, token.Organization.Slug, file.ID),
 		"content_type": file.ContentType,
 		"byte_size":    file.ByteSize,
 	})
 }
 
-// EvidenceFilesHandler serves Console's reads of Evidence files on the
+// ArtifactsHandler serves Console's reads of Artifacts on the
 // loopback query listener. Console checks that the person is a member of
 // the file's Organization.
-type EvidenceFilesHandler struct {
-	files EvidenceFiles
+type ArtifactsHandler struct {
+	files Artifacts
 }
 
-func NewEvidenceFilesHandler(files EvidenceFiles) *EvidenceFilesHandler {
-	return &EvidenceFilesHandler{files: files}
+func NewArtifactsHandler(files Artifacts) *ArtifactsHandler {
+	return &ArtifactsHandler{files: files}
 }
 
-func RegisterEvidenceQueryRoutes(app *fiber.App, h *EvidenceFilesHandler) {
-	app.Get("/evidence/:id", h.Show)
-	app.Get("/evidence/:id/content", h.Content)
+func RegisterArtifactQueryRoutes(app *fiber.App, h *ArtifactsHandler) {
+	app.Get("/artifacts/:id", h.Show)
+	app.Get("/artifacts/:id/content", h.Content)
 }
 
-func (h *EvidenceFilesHandler) find(c *fiber.Ctx) (storage.EvidenceFile, bool, error) {
+func (h *ArtifactsHandler) find(c *fiber.Ctx) (storage.Artifact, bool, error) {
 	id, err := uuid.Parse(c.Params("id"))
 	if err != nil {
-		return storage.EvidenceFile{}, false, nil
+		return storage.Artifact{}, false, nil
 	}
-	file, found, err := h.files.EvidenceFile(c.UserContext(), id)
+	file, found, err := h.files.Artifact(c.UserContext(), id)
 	if err != nil {
-		logger.L.Error("Failed to read an Evidence file", "id", id, "error", err)
+		logger.L.Error("Failed to read an Artifact", "id", id, "error", err)
 	}
 	return file, found, err
 }
 
-func answerNoEvidenceFile(c *fiber.Ctx, err error) error {
+func answerNoArtifact(c *fiber.Ctx, err error) error {
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Internal error"})
 	}
-	return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "No such Evidence file"})
+	return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "No such Artifact"})
 }
 
-func (h *EvidenceFilesHandler) Show(c *fiber.Ctx) error {
+func (h *ArtifactsHandler) Show(c *fiber.Ctx) error {
 	file, found, err := h.find(c)
 	if err != nil || !found {
-		return answerNoEvidenceFile(c, err)
+		return answerNoArtifact(c, err)
 	}
 	answer := fiber.Map{
 		"id":                  file.ID.String(),
@@ -168,16 +168,16 @@ func (h *EvidenceFilesHandler) Show(c *fiber.Ctx) error {
 	return c.JSON(answer)
 }
 
-// Content answers GET /evidence/:id/content: the file's bytes, 200 for all
-// of them, or 206 for the one range of a Range header. 410 when Evidence
+// Content answers GET /artifacts/:id/content: the file's bytes, 200 for all
+// of them, or 206 for the one range of a Range header. 410 when Artifact
 // Retention deleted them.
-func (h *EvidenceFilesHandler) Content(c *fiber.Ctx) error {
+func (h *ArtifactsHandler) Content(c *fiber.Ctx) error {
 	file, found, err := h.find(c)
 	if err != nil || !found {
-		return answerNoEvidenceFile(c, err)
+		return answerNoArtifact(c, err)
 	}
 	if file.DeletedAt != nil {
-		return c.Status(fiber.StatusGone).JSON(fiber.Map{"error": "Evidence Retention deleted this Evidence file", "deleted_at": file.DeletedAt})
+		return c.Status(fiber.StatusGone).JSON(fiber.Map{"error": "Artifact Retention deleted this Artifact", "deleted_at": file.DeletedAt})
 	}
 	offset, length, status := int64(0), file.ByteSize, fiber.StatusOK
 	if header := c.Get(fiber.HeaderRange); header != "" {
@@ -192,11 +192,11 @@ func (h *EvidenceFilesHandler) Content(c *fiber.Ctx) error {
 	}
 	// The body streams after this returns, so the read's context ends when
 	// the stream closes.
-	ctx, cancel := context.WithTimeout(context.Background(), evidenceTimeout)
-	reader, err := h.files.OpenEvidenceFile(ctx, file, offset, length)
+	ctx, cancel := context.WithTimeout(context.Background(), artifactTimeout)
+	reader, err := h.files.OpenArtifact(ctx, file, offset, length)
 	if err != nil {
 		cancel()
-		logger.L.Error("Failed to read an Evidence file's bytes", "id", file.ID, "error", err)
+		logger.L.Error("Failed to read an Artifact's bytes", "id", file.ID, "error", err)
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Internal error"})
 	}
 	c.Set(fiber.HeaderContentType, file.ContentType)

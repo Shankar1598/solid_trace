@@ -20,7 +20,7 @@ import (
 	"github.com/solidtrace/event_store/pkg/logger"
 )
 
-func TestTheTypeOfAnEvidenceFileIsFoundFromItsBytes(t *testing.T) {
+func TestTheTypeOfAnArtifactIsFoundFromItsBytes(t *testing.T) {
 	for _, c := range []struct {
 		name, head, want string
 	}{
@@ -49,7 +49,7 @@ func TestTheTypeOfAnEvidenceFileIsFoundFromItsBytes(t *testing.T) {
 		{"empty", "", ""},
 	} {
 		var got string
-		if contentType, ok := EvidenceContentType([]byte(c.head)); ok {
+		if contentType, ok := ArtifactContentType([]byte(c.head)); ok {
 			got = contentType.String()
 		}
 		if got != c.want {
@@ -58,14 +58,14 @@ func TestTheTypeOfAnEvidenceFileIsFoundFromItsBytes(t *testing.T) {
 	}
 }
 
-const evidenceFilesDDL = `
+const artifactsDDL = `
 CREATE TABLE projects (
 	id INTEGER PRIMARY KEY,
 	organization_id INTEGER NOT NULL,
 	agent BOOLEAN NOT NULL DEFAULT 0,
-	evidence_retention_days INTEGER NOT NULL DEFAULT 90
+	artifact_retention_days INTEGER NOT NULL DEFAULT 90
 );
-CREATE TABLE evidence_files (
+CREATE TABLE artifacts (
 	id VARCHAR NOT NULL PRIMARY KEY,
 	organization_id INTEGER NOT NULL,
 	agent_session_id VARCHAR NOT NULL,
@@ -78,20 +78,20 @@ CREATE TABLE evidence_files (
 	created_at DATETIME(6) NOT NULL,
 	deleted_at DATETIME(6)
 );
-CREATE UNIQUE INDEX index_evidence_files_on_session_and_sha256 ON evidence_files (organization_id, agent_session_id, sha256)
+CREATE UNIQUE INDEX index_artifacts_on_session_and_sha256 ON artifacts (organization_id, agent_session_id, sha256)
 	WHERE deleted_at IS NULL;
 `
 
-func newTestEvidenceFiles(t *testing.T, bucket ObjectStore, dir string) *EvidenceFiles {
+func newTestArtifacts(t *testing.T, bucket ObjectStore, dir string) *Artifacts {
 	t.Helper()
 	logger.Init()
 	writer := newTestSQLiteWriter(t)
-	if _, err := writer.db.Exec(evidenceFilesDDL); err != nil {
-		t.Fatalf("Failed to create evidence_files: %v", err)
+	if _, err := writer.db.Exec(artifactsDDL); err != nil {
+		t.Fatalf("Failed to create artifacts: %v", err)
 	}
-	files, err := NewEvidenceFiles(writer, bucket, dir)
+	files, err := NewArtifacts(writer, bucket, dir)
 	if err != nil {
-		t.Fatalf("Failed to open the Evidence files: %v", err)
+		t.Fatalf("Failed to open the Artifacts: %v", err)
 	}
 	return files
 }
@@ -158,7 +158,7 @@ func (m *memoryStore) Get(_ context.Context, key string, offset, length int64) (
 	return io.NopCloser(bytes.NewReader(data[offset : offset+length])), nil
 }
 
-func evidencePNG(size int) []byte {
+func artifactPNG(size int) []byte {
 	data := make([]byte, size)
 	copy(data, "\x89PNG\r\n\x1a\n")
 	for i := 8; i < size; i++ {
@@ -167,48 +167,48 @@ func evidencePNG(size int) []byte {
 	return data
 }
 
-func evidenceUpload(data []byte) EvidenceUpload {
-	contentType, _ := EvidenceContentType(data)
-	return EvidenceUpload{
+func artifactUpload(data []byte) ArtifactUpload {
+	contentType, _ := ArtifactContentType(data)
+	return ArtifactUpload{
 		OrganizationID: 1, AgentSessionID: uuid.MustParse("6b1f6c4e-2a3d-4e5f-8a9b-0c1d2e3f4a5b"), UserID: 7,
 		ContentType: contentType, Bytes: data, At: time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC),
 	}
 }
 
-func readEvidenceFile(t *testing.T, e *EvidenceFiles, file EvidenceFile, offset, length int64) []byte {
+func readArtifact(t *testing.T, e *Artifacts, file Artifact, offset, length int64) []byte {
 	t.Helper()
-	reader, err := e.OpenEvidenceFile(context.Background(), file, offset, length)
+	reader, err := e.OpenArtifact(context.Background(), file, offset, length)
 	if err != nil {
-		t.Fatalf("Open Evidence file %s: %v", file.ID, err)
+		t.Fatalf("Open Artifact %s: %v", file.ID, err)
 	}
 	defer reader.Close()
 	data, err := io.ReadAll(reader)
 	if err != nil {
-		t.Fatalf("Read Evidence file %s: %v", file.ID, err)
+		t.Fatalf("Read Artifact %s: %v", file.ID, err)
 	}
 	return data
 }
 
-func refuseEvidenceInserts(t *testing.T, e *EvidenceFiles) {
+func refuseArtifactInserts(t *testing.T, e *Artifacts) {
 	t.Helper()
-	if _, err := e.db.Exec(`CREATE TRIGGER refuse_evidence_files BEFORE INSERT ON evidence_files
+	if _, err := e.db.Exec(`CREATE TRIGGER refuse_artifacts BEFORE INSERT ON artifacts
 		BEGIN SELECT RAISE(ABORT, 'refused by the test'); END`); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func TestOpeningEvidenceFilesEmptiesTheirTmpFolderAndKeepsTheStoredFiles(t *testing.T) {
+func TestOpeningArtifactsEmptiesTheirTmpFolderAndKeepsTheStoredFiles(t *testing.T) {
 	dir := t.TempDir()
 	writer := newTestSQLiteWriter(t)
-	if _, err := writer.db.Exec(evidenceFilesDDL); err != nil {
+	if _, err := writer.db.Exec(artifactsDDL); err != nil {
 		t.Fatal(err)
 	}
-	first, err := NewEvidenceFiles(writer, nil, dir)
+	first, err := NewArtifacts(writer, nil, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	data := evidencePNG(500)
-	file, _, err := first.Add(context.Background(), evidenceUpload(data))
+	data := artifactPNG(500)
+	file, _, err := first.Add(context.Background(), artifactUpload(data))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,22 +217,22 @@ func TestOpeningEvidenceFilesEmptiesTheirTmpFolderAndKeepsTheStoredFiles(t *test
 		t.Fatal(err)
 	}
 
-	again, err := NewEvidenceFiles(writer, nil, dir)
+	again, err := NewArtifacts(writer, nil, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(stray); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("Expected the stray tmp file to be gone, got %v", err)
 	}
-	if got := readEvidenceFile(t, again, file, 0, file.ByteSize); !bytes.Equal(got, data) {
+	if got := readArtifact(t, again, file, 0, file.ByteSize); !bytes.Equal(got, data) {
 		t.Errorf("Expected the stored file's %d bytes, got %d", len(data), len(got))
 	}
 }
 
 func TestASecondUploadOfTheSameBytesWritesNoSecondObject(t *testing.T) {
 	store := newMemoryStore()
-	e := newTestEvidenceFiles(t, store, t.TempDir())
-	upload := evidenceUpload(evidencePNG(500))
+	e := newTestArtifacts(t, store, t.TempDir())
+	upload := artifactUpload(artifactPNG(500))
 	first, created, err := e.Add(context.Background(), upload)
 	if err != nil || !created {
 		t.Fatalf("Expected a new file, got %v, %v", created, err)
@@ -247,8 +247,8 @@ func TestASecondUploadOfTheSameBytesWritesNoSecondObject(t *testing.T) {
 }
 
 func TestTheSameBytesInALaterRoundWithANewCaptionKeepTheFirstLinkAndTheFirstCaption(t *testing.T) {
-	e := newTestEvidenceFiles(t, newMemoryStore(), t.TempDir())
-	round1 := evidenceUpload(evidencePNG(500))
+	e := newTestArtifacts(t, newMemoryStore(), t.TempDir())
+	round1 := artifactUpload(artifactPNG(500))
 	round1.Caption = "Round 1: the list, newest first"
 	first, _, err := e.Add(context.Background(), round1)
 	if err != nil {
@@ -263,13 +263,13 @@ func TestTheSameBytesInALaterRoundWithANewCaptionKeepTheFirstLinkAndTheFirstCapt
 	}
 }
 
-func TestTheSameBytesAgainAfterEvidenceRetentionGetANewRowAndNewBytes(t *testing.T) {
+func TestTheSameBytesAgainAfterArtifactRetentionGetANewRowAndNewBytes(t *testing.T) {
 	store := newMemoryStore()
-	e := newTestEvidenceFiles(t, store, t.TempDir())
-	if _, err := e.db.Exec("INSERT INTO projects (organization_id, agent, evidence_retention_days) VALUES (1, 1, 2)"); err != nil {
+	e := newTestArtifacts(t, store, t.TempDir())
+	if _, err := e.db.Exec("INSERT INTO projects (organization_id, agent, artifact_retention_days) VALUES (1, 1, 2)"); err != nil {
 		t.Fatal(err)
 	}
-	upload := evidenceUpload(evidencePNG(500))
+	upload := artifactUpload(artifactPNG(500))
 	first, _, err := e.Add(context.Background(), upload)
 	if err != nil {
 		t.Fatal(err)
@@ -285,26 +285,26 @@ func TestTheSameBytesAgainAfterEvidenceRetentionGetANewRowAndNewBytes(t *testing
 	if err != nil || !created || again.ID == first.ID {
 		t.Fatalf("Expected a new row past 2 days, got %s (new %v, %v)", again.ID, created, err)
 	}
-	if old, _, err := e.EvidenceFile(context.Background(), first.ID); err != nil || old.DeletedAt == nil || !old.DeletedAt.Equal(upload.At) {
+	if old, _, err := e.Artifact(context.Background(), first.ID); err != nil || old.DeletedAt == nil || !old.DeletedAt.Equal(upload.At) {
 		t.Errorf("Expected the first row deleted at %v, got %v (%v)", upload.At, old.DeletedAt, err)
 	}
 	if _, kept := store.objects[first.StorageKey]; kept || len(store.objects) != 1 {
 		t.Errorf("Expected only the new bytes, got objects %v", slices.Collect(maps.Keys(store.objects)))
 	}
-	if got := readEvidenceFile(t, e, again, 0, again.ByteSize); !bytes.Equal(got, upload.Bytes) {
+	if got := readArtifact(t, e, again, 0, again.ByteSize); !bytes.Equal(got, upload.Bytes) {
 		t.Errorf("Expected the new row's %d bytes, got %d", len(upload.Bytes), len(got))
 	}
-	if got, err := e.DeletePastRetention(context.Background(), upload.At, map[int64]int{1: 2}); err != nil || got != (EvidenceSweep{}) {
-		t.Errorf("Expected the next run of Evidence Retention to delete nothing, got %+v, %v", got, err)
+	if got, err := e.DeletePastRetention(context.Background(), upload.At, map[int64]int{1: 2}); err != nil || got != (ArtifactSweep{}) {
+		t.Errorf("Expected the next run of Artifact Retention to delete nothing, got %+v, %v", got, err)
 	}
 }
 
 func TestAnUploadThatLosesTheRaceToItsRowDeletesItsBytesAndGivesTheWinnersRow(t *testing.T) {
 	store := newMemoryStore()
-	e := newTestEvidenceFiles(t, store, t.TempDir())
-	upload := evidenceUpload(evidencePNG(500))
+	e := newTestArtifacts(t, store, t.TempDir())
+	upload := artifactUpload(artifactPNG(500))
 	sum := sha256.Sum256(upload.Bytes)
-	winner := EvidenceFile{
+	winner := Artifact{
 		ID: uuid.New(), OrganizationID: upload.OrganizationID, AgentSessionID: upload.AgentSessionID,
 		SHA256: hex.EncodeToString(sum[:]), ContentType: "image/png", ByteSize: 500,
 		StorageKey: "evidence/org=1/winner.png", UploadedByUserID: 8, CreatedAt: upload.At,
@@ -326,9 +326,9 @@ func TestAnUploadThatLosesTheRaceToItsRowDeletesItsBytesAndGivesTheWinnersRow(t 
 func TestAFailedInsertOfTheRowDeletesTheBytes(t *testing.T) {
 	t.Run("in a bucket", func(t *testing.T) {
 		store := newMemoryStore()
-		e := newTestEvidenceFiles(t, store, t.TempDir())
-		refuseEvidenceInserts(t, e)
-		if _, _, err := e.Add(context.Background(), evidenceUpload(evidencePNG(500))); err == nil || !strings.Contains(err.Error(), "refused by the test") {
+		e := newTestArtifacts(t, store, t.TempDir())
+		refuseArtifactInserts(t, e)
+		if _, _, err := e.Add(context.Background(), artifactUpload(artifactPNG(500))); err == nil || !strings.Contains(err.Error(), "refused by the test") {
 			t.Fatalf("Expected the insert's error, got %v", err)
 		}
 		if store.puts != 1 || len(store.objects) != 0 {
@@ -337,9 +337,9 @@ func TestAFailedInsertOfTheRowDeletesTheBytes(t *testing.T) {
 	})
 	t.Run("on the data disk", func(t *testing.T) {
 		dir := t.TempDir()
-		e := newTestEvidenceFiles(t, nil, dir)
-		refuseEvidenceInserts(t, e)
-		if _, _, err := e.Add(context.Background(), evidenceUpload(evidencePNG(500))); err == nil {
+		e := newTestArtifacts(t, nil, dir)
+		refuseArtifactInserts(t, e)
+		if _, _, err := e.Add(context.Background(), artifactUpload(artifactPNG(500))); err == nil {
 			t.Fatal("Expected the insert's error")
 		}
 		left, err := filepath.Glob(filepath.Join(dir, "evidence", "org=1", "*"))
@@ -349,12 +349,12 @@ func TestAFailedInsertOfTheRowDeletesTheBytes(t *testing.T) {
 	})
 }
 
-func TestEvidenceFilesInABucketOnMinIOAreStoredReadAndDeleted(t *testing.T) {
+func TestArtifactsInABucketOnMinIOAreStoredReadAndDeleted(t *testing.T) {
 	store := minIOStore(t, minIOConfig(t))
 	ctx := context.Background()
-	e := newTestEvidenceFiles(t, store, t.TempDir())
-	data := evidencePNG(1000)
-	file, created, err := e.Add(ctx, evidenceUpload(data))
+	e := newTestArtifacts(t, store, t.TempDir())
+	data := artifactPNG(1000)
+	file, created, err := e.Add(ctx, artifactUpload(data))
 	if err != nil || !created {
 		t.Fatalf("Expected a new file, got %v, %v", created, err)
 	}
@@ -362,15 +362,15 @@ func TestEvidenceFilesInABucketOnMinIOAreStoredReadAndDeleted(t *testing.T) {
 	if err != nil || len(objects) != 1 || objects[0].Key != file.StorageKey || objects[0].Size != 1000 {
 		t.Fatalf("Expected the one object %s of 1000 bytes, got %v (%v)", file.StorageKey, objects, err)
 	}
-	if got := readEvidenceFile(t, e, file, 0, 1000); !bytes.Equal(got, data) {
+	if got := readArtifact(t, e, file, 0, 1000); !bytes.Equal(got, data) {
 		t.Errorf("Expected the whole file, got %d bytes", len(got))
 	}
-	if got := readEvidenceFile(t, e, file, 100, 100); !bytes.Equal(got, data[100:200]) {
+	if got := readArtifact(t, e, file, 100, 100); !bytes.Equal(got, data[100:200]) {
 		t.Errorf("Expected bytes 100-199, got %d bytes", len(got))
 	}
 
-	refuseEvidenceInserts(t, e)
-	if _, _, err := e.Add(ctx, evidenceUpload(evidencePNG(1001))); err == nil {
+	refuseArtifactInserts(t, e)
+	if _, _, err := e.Add(ctx, artifactUpload(artifactPNG(1001))); err == nil {
 		t.Fatal("Expected the insert's error")
 	}
 	if objects, err := store.List(ctx, "evidence/"); err != nil || len(objects) != 1 || objects[0].Key != file.StorageKey {
@@ -381,10 +381,10 @@ func TestEvidenceFilesInABucketOnMinIOAreStoredReadAndDeleted(t *testing.T) {
 		t.Fatal(err)
 	}
 	sweep, err := e.DeletePastRetention(ctx, time.Now().Add(91*24*time.Hour), nil)
-	if err != nil || sweep != (EvidenceSweep{Deleted: 1, Unreferenced: 1}) {
+	if err != nil || sweep != (ArtifactSweep{Deleted: 1, Unreferenced: 1}) {
 		t.Errorf("Expected 1 file and 1 object with no row deleted, got %+v (%v)", sweep, err)
 	}
 	if objects, err := store.List(ctx, "evidence/"); err != nil || len(objects) != 0 {
-		t.Errorf("Expected no objects after Evidence Retention, got %v (%v)", objects, err)
+		t.Errorf("Expected no objects after Artifact Retention, got %v (%v)", objects, err)
 	}
 }

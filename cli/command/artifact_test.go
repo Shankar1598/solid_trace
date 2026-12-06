@@ -16,7 +16,7 @@ const (
 	webmHead = "\x1a\x45\xdf\xa3\x42\x82\x84webm"
 )
 
-func (w *world) evidenceFile(name, head string, size int) string {
+func (w *world) artifact(name, head string, size int) string {
 	w.t.Helper()
 	path := filepath.Join(w.t.TempDir(), name)
 	data := []byte(head + strings.Repeat("x", size-len(head)))
@@ -30,19 +30,19 @@ func (w *world) lines() []string {
 	return strings.Split(strings.TrimSpace(w.stdout.String()), "\n")
 }
 
-var evidenceLine = regexp.MustCompile(`^https://console\.example\.com/acme/evidence/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12} ((?:image|video|text)/[a-z0-9]+) ([0-9]+ (?:B|KB)|[0-9]+\.[0-9] MB)$`)
+var artifactLine = regexp.MustCompile(`^https://console\.example\.com/acme/artifacts/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12} ((?:image|video|text)/[a-z0-9]+) ([0-9]+ (?:B|KB)|[0-9]+\.[0-9] MB)$`)
 
-func TestEvidenceAddUploadsEachFileToTheSessionOfClaudeCodeAndPrintsItsLink(t *testing.T) {
+func TestArtifactAddUploadsEachFileToTheSessionOfClaudeCodeAndPrintsItsLink(t *testing.T) {
 	w := newWorld(t, acme)
 	w.agent.ConsoleURL = "https://console.example.com"
 	w.signIn()
 	w.stdout = &syncBuffer{}
 	w.claudeSession = "0b6f3c1e-8d2a-4c5b-9e7f-1a2b3c4d5e6f"
-	shot := w.evidenceFile("shot.png", pngHead, 86000)
-	video := w.evidenceFile("flow.webm", webmHead, 3_500_000)
-	report := w.evidenceFile("report.md", "# Flow report\n", 2000)
+	shot := w.artifact("shot.png", pngHead, 86000)
+	video := w.artifact("flow.webm", webmHead, 3_500_000)
+	report := w.artifact("report.md", "# Flow report\n", 2000)
 
-	if code := w.run("evidence", "add", shot, video, report, "--caption", "Review records list"); code != 0 {
+	if code := w.run("artifact", "add", shot, video, report, "--caption", "Review records list"); code != 0 {
 		t.Fatalf("exit %d\nstderr: %s", code, w.stderr)
 	}
 	lines := w.lines()
@@ -50,12 +50,12 @@ func TestEvidenceAddUploadsEachFileToTheSessionOfClaudeCodeAndPrintsItsLink(t *t
 		t.Fatalf("stdout: %q, want 3 lines", lines)
 	}
 	for i, want := range [][2]string{{"image/png", "84 KB"}, {"video/webm", "3.3 MB"}, {"text/markdown", "2 KB"}} {
-		m := evidenceLine.FindStringSubmatch(lines[i])
+		m := artifactLine.FindStringSubmatch(lines[i])
 		if m == nil || m[1] != want[0] || m[2] != want[1] {
 			t.Errorf("line %d: %q, want the link, %s and %s", i+1, lines[i], want[0], want[1])
 		}
 	}
-	stored := w.agent.StoredEvidence()
+	stored := w.agent.StoredArtifacts()
 	if len(stored) != 3 {
 		t.Fatalf("stored: %d files, want 3", len(stored))
 	}
@@ -69,69 +69,69 @@ func TestEvidenceAddUploadsEachFileToTheSessionOfClaudeCodeAndPrintsItsLink(t *t
 	}
 }
 
-func TestEvidenceAddSendsToTheSessionOfTheFlagBeforeTheOneOfClaudeCode(t *testing.T) {
+func TestArtifactAddSendsToTheSessionOfTheFlagBeforeTheOneOfClaudeCode(t *testing.T) {
 	w := newWorld(t, acme)
 	w.signIn()
 	w.claudeSession = "0b6f3c1e-8d2a-4c5b-9e7f-1a2b3c4d5e6f"
 	given := "7c1d2e3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f"
 
-	if code := w.run("evidence", "add", "--session", given, w.evidenceFile("shot.png", pngHead, 100)); code != 0 {
+	if code := w.run("artifact", "add", "--session", given, w.artifact("shot.png", pngHead, 100)); code != 0 {
 		t.Fatalf("exit %d\nstderr: %s", code, w.stderr)
 	}
-	if stored := w.agent.StoredEvidence(); len(stored) != 1 || stored[0].SessionID != given {
+	if stored := w.agent.StoredArtifacts(); len(stored) != 1 || stored[0].SessionID != given {
 		t.Fatalf("stored: %+v, want one file in %s", stored, given)
 	}
 }
 
-func TestEvidenceAddWithNoSessionStopsBeforeItUploads(t *testing.T) {
+func TestArtifactAddWithNoSessionStopsBeforeItUploads(t *testing.T) {
 	w := newWorld(t, acme)
 	w.signIn()
 
-	if code := w.run("evidence", "add", w.evidenceFile("shot.png", pngHead, 100)); code != 1 {
+	if code := w.run("artifact", "add", w.artifact("shot.png", pngHead, 100)); code != 1 {
 		t.Fatalf("exit %d, want 1", code)
 	}
 	if want := "no Agent session: run this from Claude Code, or give --session"; !strings.Contains(w.stderr.String(), want) {
 		t.Errorf("stderr: %q, want %q", w.stderr, want)
 	}
-	if stored := w.agent.StoredEvidence(); len(stored) != 0 {
+	if stored := w.agent.StoredArtifacts(); len(stored) != 0 {
 		t.Errorf("stored: %d files, want none", len(stored))
 	}
 }
 
-func TestEvidenceAddJoinsALinkWithNoHostToTheConsoleURLOfTheSignIn(t *testing.T) {
+func TestArtifactAddJoinsALinkWithNoHostToTheConsoleURLOfTheSignIn(t *testing.T) {
 	w := newWorld(t, acme)
 	w.signIn()
 	w.stdout = &syncBuffer{}
 	w.claudeSession = "0b6f3c1e-8d2a-4c5b-9e7f-1a2b3c4d5e6f"
 
-	if code := w.run("evidence", "add", w.evidenceFile("shot.png", pngHead, 100)); code != 0 {
+	if code := w.run("artifact", "add", w.artifact("shot.png", pngHead, 100)); code != 0 {
 		t.Fatalf("exit %d\nstderr: %s", code, w.stderr)
 	}
-	want := w.oauth.URL() + "/acme/evidence/" + w.agent.StoredEvidence()[0].ID + " image/png 100 B"
+	want := w.oauth.URL() + "/acme/artifacts/" + w.agent.StoredArtifacts()[0].ID + " image/png 100 B"
 	if got := strings.TrimSpace(w.stdout.String()); got != want {
 		t.Errorf("stdout: %q, want %q", got, want)
 	}
 }
 
-func TestEvidenceAddGoesOnAfterAFileThatFailsAndExits1(t *testing.T) {
+func TestArtifactAddGoesOnAfterAFileThatFailsAndExits1(t *testing.T) {
 	w := newWorld(t, acme)
 	w.agent.ConsoleURL = "https://console.example.com"
 	w.signIn()
 	w.stdout = &syncBuffer{}
 	w.claudeSession = "0b6f3c1e-8d2a-4c5b-9e7f-1a2b3c4d5e6f"
-	page := w.evidenceFile("page.pdf", "%PDF-1.7\n\xe2\xe3\xcf\xd3", 60)
+	page := w.artifact("page.pdf", "%PDF-1.7\n\xe2\xe3\xcf\xd3", 60)
 	missing := filepath.Join(t.TempDir(), "gone.png")
-	shot := w.evidenceFile("shot.png", pngHead, 100)
+	shot := w.artifact("shot.png", pngHead, 100)
 
-	if code := w.run("evidence", "add", page, missing, shot); code != 1 {
+	if code := w.run("artifact", "add", page, missing, shot); code != 1 {
 		t.Fatalf("exit %d, want 1\nstderr: %s", code, w.stderr)
 	}
-	if lines := w.lines(); len(lines) != 1 || !evidenceLine.MatchString(lines[0]) {
+	if lines := w.lines(); len(lines) != 1 || !artifactLine.MatchString(lines[0]) {
 		t.Errorf("stdout: %q, want one link", lines)
 	}
 	stderr := w.stderr.String()
 	for _, want := range []string{
-		page + ": SolidTrace keeps only PNG, JPEG, WebP and GIF images, MP4 and WebM videos, and Markdown text files in UTF-8 as Evidence files",
+		page + ": SolidTrace keeps only PNG, JPEG, WebP and GIF images, MP4 and WebM videos, and Markdown text files in UTF-8 as Artifacts",
 		missing + ": ",
 	} {
 		if !strings.Contains(stderr, want) {
@@ -140,142 +140,142 @@ func TestEvidenceAddGoesOnAfterAFileThatFailsAndExits1(t *testing.T) {
 	}
 }
 
-func TestEvidenceAddOfAMarkdownFileOver1MiBPrintsTheLimitThatTheServerGives(t *testing.T) {
+func TestArtifactAddOfAMarkdownFileOver1MiBPrintsTheLimitThatTheServerGives(t *testing.T) {
 	w := newWorld(t, acme)
 	w.signIn()
 	w.claudeSession = "0b6f3c1e-8d2a-4c5b-9e7f-1a2b3c4d5e6f"
-	report := w.evidenceFile("report.md", "# Report\n", fake.MarkdownLimit+1)
+	report := w.artifact("report.md", "# Report\n", fake.MarkdownLimit+1)
 
-	if code := w.run("evidence", "add", report); code != 1 {
+	if code := w.run("artifact", "add", report); code != 1 {
 		t.Fatalf("exit %d, want 1\nstderr: %s", code, w.stderr)
 	}
-	if want := report + ": A Markdown Evidence file is at most 1 MiB; this one has 1048577 bytes."; !strings.Contains(w.stderr.String(), want) {
+	if want := report + ": A Markdown Artifact is at most 1 MiB; this one has 1048577 bytes."; !strings.Contains(w.stderr.String(), want) {
 		t.Errorf("stderr: %q, want %q", w.stderr, want)
 	}
 }
 
-func TestEvidenceAddRefusesAFileOver32MiBBeforeItUploads(t *testing.T) {
+func TestArtifactAddRefusesAFileOver32MiBBeforeItUploads(t *testing.T) {
 	w := newWorld(t, acme)
 	w.signIn()
 	w.claudeSession = "0b6f3c1e-8d2a-4c5b-9e7f-1a2b3c4d5e6f"
-	big := w.evidenceFile("long.webm", webmHead, fake.BodyLimit+1)
+	big := w.artifact("long.webm", webmHead, fake.BodyLimit+1)
 
-	if code := w.run("evidence", "add", big); code != 1 {
+	if code := w.run("artifact", "add", big); code != 1 {
 		t.Fatalf("exit %d, want 1", code)
 	}
-	if want := big + ": an Evidence file is at most 32 MiB; this one has 33554433 bytes\n"; !strings.HasSuffix(w.stderr.String(), want) {
+	if want := big + ": an Artifact is at most 32 MiB; this one has 33554433 bytes\n"; !strings.HasSuffix(w.stderr.String(), want) {
 		t.Errorf("stderr: %q, want %q", w.stderr, want)
 	}
-	if stored := w.agent.StoredEvidence(); len(stored) != 0 {
+	if stored := w.agent.StoredArtifacts(); len(stored) != 0 {
 		t.Errorf("stored: %d files, want none", len(stored))
 	}
 }
 
-func TestEvidenceAddToAnOlderServerSaysToUpgradeIt(t *testing.T) {
+func TestArtifactAddToAnOlderServerSaysToUpgradeIt(t *testing.T) {
 	w := newWorld(t, acme)
-	w.agent.NoEvidence = true
+	w.agent.NoArtifacts = true
 	w.signIn()
 	w.claudeSession = "0b6f3c1e-8d2a-4c5b-9e7f-1a2b3c4d5e6f"
 
-	if code := w.run("evidence", "add", w.evidenceFile("shot.png", pngHead, 100)); code != 1 {
+	if code := w.run("artifact", "add", w.artifact("shot.png", pngHead, 100)); code != 1 {
 		t.Fatalf("exit %d, want 1", code)
 	}
-	if want := "this SolidTrace server is too old for Evidence files: ask the operator to upgrade it"; !strings.Contains(w.stderr.String(), want) {
+	if want := "this SolidTrace server is too old for Artifacts: ask the operator to upgrade it"; !strings.Contains(w.stderr.String(), want) {
 		t.Errorf("stderr: %q, want %q", w.stderr, want)
 	}
 }
 
-func TestEvidenceAddToAnotherPersonsSessionSaysThatSolidTraceRefusedIt(t *testing.T) {
+func TestArtifactAddToAnotherPersonsSessionSaysThatSolidTraceRefusedIt(t *testing.T) {
 	w := newWorld(t, acme, beta)
 	session := "0b6f3c1e-8d2a-4c5b-9e7f-1a2b3c4d5e6f"
 	w.agent.Sessions = map[string]*fake.Session{session: {Organization: "beta"}}
 	w.signIn()
 	w.claudeSession = session
-	file := w.evidenceFile("shot.png", pngHead, 100)
+	file := w.artifact("shot.png", pngHead, 100)
 
-	if code := w.run("evidence", "add", file); code != 1 {
+	if code := w.run("artifact", "add", file); code != 1 {
 		t.Fatalf("exit %d, want 1", code)
 	}
-	want := "solidtrace evidence add: " + file + ": Agent session " + session + " was uploaded by another person.\n"
+	want := "solidtrace artifact add: " + file + ": Agent session " + session + " was uploaded by another person.\n"
 	if got := w.stderr.String(); got != want {
 		t.Errorf("stderr: %q, want %q", got, want)
 	}
 }
 
-func TestEvidenceAddOfTheSameFileAgainGivesTheSameLink(t *testing.T) {
+func TestArtifactAddOfTheSameFileAgainGivesTheSameLink(t *testing.T) {
 	w := newWorld(t, acme)
 	w.signIn()
 	w.stdout = &syncBuffer{}
 	w.claudeSession = "0b6f3c1e-8d2a-4c5b-9e7f-1a2b3c4d5e6f"
-	shot := w.evidenceFile("shot.png", pngHead, 100)
+	shot := w.artifact("shot.png", pngHead, 100)
 
 	for range 2 {
-		if code := w.run("evidence", "add", shot); code != 0 {
+		if code := w.run("artifact", "add", shot); code != 0 {
 			t.Fatalf("exit %d\nstderr: %s", code, w.stderr)
 		}
 	}
 	if lines := w.lines(); len(lines) != 2 || lines[0] != lines[1] {
 		t.Errorf("stdout: %q, want the same line twice", lines)
 	}
-	if stored := w.agent.StoredEvidence(); len(stored) != 1 {
+	if stored := w.agent.StoredArtifacts(); len(stored) != 1 {
 		t.Errorf("stored: %d files, want 1", len(stored))
 	}
 }
 
-func TestAnEvidenceUploadIsNotStoppedByTheTimeoutOfTheSmallCalls(t *testing.T) {
+func TestAnArtifactUploadIsNotStoppedByTheTimeoutOfTheSmallCalls(t *testing.T) {
 	w := newWorld(t, acme)
 	w.signIn()
 	w.claudeSession = "0b6f3c1e-8d2a-4c5b-9e7f-1a2b3c4d5e6f"
 	w.httpTimeout = 200 * time.Millisecond
 	w.agent.Set(func(f *fake.AgentAPI) { f.UploadDelay = 400 * time.Millisecond })
 
-	if code := w.run("evidence", "add", w.evidenceFile("shot.png", pngHead, 100)); code != 0 {
+	if code := w.run("artifact", "add", w.artifact("shot.png", pngHead, 100)); code != 0 {
 		t.Fatalf("exit %d\nstderr: %s", code, w.stderr)
 	}
-	if stored := w.agent.StoredEvidence(); len(stored) != 1 {
+	if stored := w.agent.StoredArtifacts(); len(stored) != 1 {
 		t.Errorf("stored: %d files, want 1", len(stored))
 	}
 }
 
-func TestEvidenceAddToASessionIDThatIsNotAUUIDGivesTheServersMessage(t *testing.T) {
+func TestArtifactAddToASessionIDThatIsNotAUUIDGivesTheServersMessage(t *testing.T) {
 	w := newWorld(t, acme)
 	w.signIn()
-	file := w.evidenceFile("shot.png", pngHead, 100)
+	file := w.artifact("shot.png", pngHead, 100)
 
-	if code := w.run("evidence", "add", "--session", "my-session", file); code != 1 {
+	if code := w.run("artifact", "add", "--session", "my-session", file); code != 1 {
 		t.Fatalf("exit %d, want 1", code)
 	}
-	want := "solidtrace evidence add: " + file + `: "my-session" is not an Agent session id: send the UUID that the harness gives it.` + "\n"
+	want := "solidtrace artifact add: " + file + `: "my-session" is not an Agent session id: send the UUID that the harness gives it.` + "\n"
 	if got := w.stderr.String(); got != want {
 		t.Errorf("stderr: %q, want %q", got, want)
 	}
 }
 
-func TestEvidenceAddGivesTheServersMessageWhenTheServerRefusesTheSize(t *testing.T) {
+func TestArtifactAddGivesTheServersMessageWhenTheServerRefusesTheSize(t *testing.T) {
 	w := newWorld(t, acme)
-	w.agent.Set(func(f *fake.AgentAPI) { f.EvidenceLimit = 1 << 20 })
+	w.agent.Set(func(f *fake.AgentAPI) { f.ArtifactLimit = 1 << 20 })
 	w.signIn()
 	w.claudeSession = "0b6f3c1e-8d2a-4c5b-9e7f-1a2b3c4d5e6f"
-	file := w.evidenceFile("long.webm", webmHead, 1<<20+1)
+	file := w.artifact("long.webm", webmHead, 1<<20+1)
 
-	if code := w.run("evidence", "add", file); code != 1 {
+	if code := w.run("artifact", "add", file); code != 1 {
 		t.Fatalf("exit %d, want 1", code)
 	}
-	want := "solidtrace evidence add: " + file + ": An Evidence file is at most 1 MiB; this one has 1048577 bytes.\n"
+	want := "solidtrace artifact add: " + file + ": An Artifact is at most 1 MiB; this one has 1048577 bytes.\n"
 	if got := w.stderr.String(); got != want {
 		t.Errorf("stderr: %q, want %q", got, want)
 	}
 }
 
-func TestEvidenceWithNoAddOrNoFileExits2BeforeItUploads(t *testing.T) {
+func TestArtifactWithNoAddOrNoFileExits2BeforeItUploads(t *testing.T) {
 	for _, c := range []struct {
 		args []string
 		want string
 	}{
-		{[]string{"evidence"}, "solidtrace evidence: give add FILE... [--caption TEXT] [--session ID]\n"},
-		{[]string{"evidence", "list"}, "solidtrace evidence: give add FILE... [--caption TEXT] [--session ID]\n"},
-		{[]string{"evidence", "add"}, "solidtrace evidence add: give one FILE or more\n"},
-		{[]string{"evidence", "add", "--caption", "A page"}, "solidtrace evidence add: give one FILE or more\n"},
+		{[]string{"artifact"}, "solidtrace artifact: give add FILE... [--caption TEXT] [--session ID]\n"},
+		{[]string{"artifact", "list"}, "solidtrace artifact: give add FILE... [--caption TEXT] [--session ID]\n"},
+		{[]string{"artifact", "add"}, "solidtrace artifact add: give one FILE or more\n"},
+		{[]string{"artifact", "add", "--caption", "A page"}, "solidtrace artifact add: give one FILE or more\n"},
 	} {
 		t.Run(strings.Join(c.args, " "), func(t *testing.T) {
 			w := newWorld(t, acme)
@@ -288,61 +288,61 @@ func TestEvidenceWithNoAddOrNoFileExits2BeforeItUploads(t *testing.T) {
 			if got := w.stderr.String(); got != c.want {
 				t.Errorf("stderr: %q, want %q", got, c.want)
 			}
-			if stored := w.agent.StoredEvidence(); len(stored) != 0 {
+			if stored := w.agent.StoredArtifacts(); len(stored) != 0 {
 				t.Errorf("stored: %d files, want none", len(stored))
 			}
 		})
 	}
 }
 
-func TestEvidenceAddOfADirectorySaysThatItIsNotAFileAndGoesOn(t *testing.T) {
+func TestArtifactAddOfADirectorySaysThatItIsNotAFileAndGoesOn(t *testing.T) {
 	w := newWorld(t, acme)
 	w.signIn()
 	w.stdout = &syncBuffer{}
 	w.claudeSession = "0b6f3c1e-8d2a-4c5b-9e7f-1a2b3c4d5e6f"
 	dir := t.TempDir()
 
-	if code := w.run("evidence", "add", dir, w.evidenceFile("shot.png", pngHead, 100)); code != 1 {
+	if code := w.run("artifact", "add", dir, w.artifact("shot.png", pngHead, 100)); code != 1 {
 		t.Fatalf("exit %d, want 1", code)
 	}
-	if want := "solidtrace evidence add: " + dir + ": not a file\n"; w.stderr.String() != want {
+	if want := "solidtrace artifact add: " + dir + ": not a file\n"; w.stderr.String() != want {
 		t.Errorf("stderr: %q, want %q", w.stderr, want)
 	}
-	if stored := w.agent.StoredEvidence(); len(stored) != 1 {
+	if stored := w.agent.StoredArtifacts(); len(stored) != 1 {
 		t.Errorf("stored: %d files, want 1", len(stored))
 	}
 }
 
-func TestEvidenceAddWithACaptionOver200CharactersExits2BeforeItUploads(t *testing.T) {
+func TestArtifactAddWithACaptionOver200CharactersExits2BeforeItUploads(t *testing.T) {
 	w := newWorld(t, acme)
 	w.signIn()
 	w.claudeSession = "0b6f3c1e-8d2a-4c5b-9e7f-1a2b3c4d5e6f"
-	shot := w.evidenceFile("shot.png", pngHead, 100)
+	shot := w.artifact("shot.png", pngHead, 100)
 
-	if code := w.run("evidence", "add", shot, "--caption", strings.Repeat("é", 201)); code != 2 {
+	if code := w.run("artifact", "add", shot, "--caption", strings.Repeat("é", 201)); code != 2 {
 		t.Fatalf("exit %d, want 2", code)
 	}
-	if want := "solidtrace evidence add: a caption is at most 200 characters, in UTF-8; this one has 201\n"; w.stderr.String() != want {
+	if want := "solidtrace artifact add: a caption is at most 200 characters, in UTF-8; this one has 201\n"; w.stderr.String() != want {
 		t.Errorf("stderr: %q, want %q", w.stderr, want)
 	}
-	if stored := w.agent.StoredEvidence(); len(stored) != 0 {
+	if stored := w.agent.StoredArtifacts(); len(stored) != 0 {
 		t.Errorf("stored: %d files, want none", len(stored))
 	}
 
-	if code := w.run("evidence", "add", shot, "--caption", strings.Repeat("é", 200)); code != 0 {
+	if code := w.run("artifact", "add", shot, "--caption", strings.Repeat("é", 200)); code != 0 {
 		t.Fatalf("a caption of 200 characters: exit %d\nstderr: %s", code, w.stderr)
 	}
 }
 
-func TestEvidenceAddPrintsASizeUnder1MBInKBAndASizeThatRoundsTo1024KBInMB(t *testing.T) {
+func TestArtifactAddPrintsASizeUnder1MBInKBAndASizeThatRoundsTo1024KBInMB(t *testing.T) {
 	w := newWorld(t, acme)
 	w.signIn()
 	w.stdout = &syncBuffer{}
 	w.claudeSession = "0b6f3c1e-8d2a-4c5b-9e7f-1a2b3c4d5e6f"
-	under := w.evidenceFile("under.png", pngHead, 1<<20-513)
-	rounds := w.evidenceFile("rounds.png", pngHead, 1<<20-512)
+	under := w.artifact("under.png", pngHead, 1<<20-513)
+	rounds := w.artifact("rounds.png", pngHead, 1<<20-512)
 
-	if code := w.run("evidence", "add", under, rounds); code != 0 {
+	if code := w.run("artifact", "add", under, rounds); code != 0 {
 		t.Fatalf("exit %d\nstderr: %s", code, w.stderr)
 	}
 	lines := w.lines()

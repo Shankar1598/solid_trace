@@ -16,7 +16,7 @@ import (
 // agent does not claim a check. It works only inside a Run.
 func check(ctx context.Context, args []string, env Env) int {
 	if len(args) > 0 && (args[0] == "-h" || args[0] == "--help") {
-		fmt.Fprintln(env.Stdout, "solidtrace check [COMMAND...]: run the factory file's checks, or COMMAND, as Evidence")
+		fmt.Fprintln(env.Stdout, "solidtrace check [COMMAND...]: run the factory file's checks, or COMMAND, into the Run's artifacts")
 		return 0
 	}
 	if len(args) > 0 && args[0] == "--" {

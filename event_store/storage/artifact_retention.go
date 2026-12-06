@@ -15,44 +15,44 @@ import (
 )
 
 const (
-	evidenceSweepBatch    = 500
-	evidenceDeletes       = 16
+	artifactSweepBatch    = 500
+	artifactDeletes       = 16
 	uploadInProgressGrace = 24 * time.Hour
 )
 
-type EvidenceSweep struct {
+type ArtifactSweep struct {
 	Deleted      int
 	Unreferenced int
 }
 
-// DeletePastRetention runs Evidence Retention at now. retention is the
-// Evidence Retention in whole days of each Organization
-// ((*ConsoleSettings).EvidenceRetention); an Organization that is not in it
-// has DefaultEvidenceRetentionDays, and one with 0 keeps its files. For
-// each Evidence file older than that, it deletes the bytes, then sets
+// DeletePastRetention runs Artifact Retention at now. retention is the
+// Artifact Retention in whole days of each Organization
+// ((*ConsoleSettings).ArtifactRetention); an Organization that is not in it
+// has DefaultArtifactRetentionDays, and one with 0 keeps its files. For
+// each Artifact older than that, it deletes the bytes, then sets
 // deleted_at, so a change of the setting applies to the files already
 // there. The row stays, so its link can say when the file was deleted.
-// Then it deletes each object under evidence/ that is older than a day and
-// that no row names.
+// Then it deletes each object under artifactKeyPrefix that is older than a
+// day and that no row names.
 //
 // A run that stops after the delete of some bytes and before the update of
 // their rows leaves the rows as they were. The next run deletes the bytes
 // again, which are already gone, and marks the rows.
-func (e *EvidenceFiles) DeletePastRetention(ctx context.Context, now time.Time, retention map[int64]int) (EvidenceSweep, error) {
-	var sweep EvidenceSweep
+func (e *Artifacts) DeletePastRetention(ctx context.Context, now time.Time, retention map[int64]int) (ArtifactSweep, error) {
+	var sweep ArtifactSweep
 	organizations, err := e.organizationsWithFiles(ctx)
 	if err != nil {
-		return sweep, fmt.Errorf("read the Organizations of Evidence files: %w", err)
+		return sweep, fmt.Errorf("read the Organizations of Artifacts: %w", err)
 	}
 	var failed []error
 	for _, organizationID := range organizations {
 		days, ok := retention[organizationID]
 		if !ok {
-			days = DefaultEvidenceRetentionDays
+			days = DefaultArtifactRetentionDays
 		}
-		cutoff, ok := evidenceCutoff(now, days)
+		cutoff, ok := artifactCutoff(now, days)
 		if !ok {
-			logger.L.Error("Keeping the Evidence files of an Organization with no valid Evidence Retention", "organization_id", organizationID)
+			logger.L.Error("Keeping the Artifacts of an Organization with no valid Artifact Retention", "organization_id", organizationID)
 			continue
 		}
 		deleted, err := e.deleteCreatedBefore(ctx, organizationID, cutoff, now)
@@ -68,15 +68,15 @@ func (e *EvidenceFiles) DeletePastRetention(ctx context.Context, now time.Time, 
 	return sweep, errors.Join(failed...)
 }
 
-func evidenceCutoff(now time.Time, days int) (time.Time, bool) {
+func artifactCutoff(now time.Time, days int) (time.Time, bool) {
 	if days < 1 {
 		return time.Time{}, false
 	}
 	return now.Add(-time.Duration(days) * 24 * time.Hour), true
 }
 
-func (e *EvidenceFiles) organizationsWithFiles(ctx context.Context) ([]int64, error) {
-	rows, err := e.db.QueryContext(ctx, "SELECT DISTINCT organization_id FROM evidence_files WHERE deleted_at IS NULL")
+func (e *Artifacts) organizationsWithFiles(ctx context.Context) ([]int64, error) {
+	rows, err := e.db.QueryContext(ctx, "SELECT DISTINCT organization_id FROM artifacts WHERE deleted_at IS NULL")
 	if err != nil {
 		return nil, err
 	}
@@ -92,7 +92,7 @@ func (e *EvidenceFiles) organizationsWithFiles(ctx context.Context) ([]int64, er
 	return organizations, rows.Err()
 }
 
-func (e *EvidenceFiles) deleteCreatedBefore(ctx context.Context, organizationID int64, cutoff, now time.Time) (int, error) {
+func (e *Artifacts) deleteCreatedBefore(ctx context.Context, organizationID int64, cutoff, now time.Time) (int, error) {
 	deleted := 0
 	for {
 		ids, keys, err := e.filesCreatedBefore(ctx, organizationID, cutoff)
@@ -116,12 +116,12 @@ func (e *EvidenceFiles) deleteCreatedBefore(ctx context.Context, organizationID 
 	}
 }
 
-func (e *EvidenceFiles) filesCreatedBefore(ctx context.Context, organizationID int64, cutoff time.Time) ([]string, []string, error) {
+func (e *Artifacts) filesCreatedBefore(ctx context.Context, organizationID int64, cutoff time.Time) ([]string, []string, error) {
 	rows, err := e.db.QueryContext(ctx, `
-		SELECT id, storage_key FROM evidence_files
+		SELECT id, storage_key FROM artifacts
 		WHERE organization_id = ? AND created_at < ? AND deleted_at IS NULL
 		ORDER BY created_at LIMIT ?`,
-		organizationID, cutoff.UTC().Format(railsTimeLayout), evidenceSweepBatch)
+		organizationID, cutoff.UTC().Format(railsTimeLayout), artifactSweepBatch)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -137,19 +137,19 @@ func (e *EvidenceFiles) filesCreatedBefore(ctx context.Context, organizationID i
 	return ids, keys, rows.Err()
 }
 
-func (e *EvidenceFiles) markDeleted(ctx context.Context, ids []any, at time.Time) error {
+func (e *Artifacts) markDeleted(ctx context.Context, ids []any, at time.Time) error {
 	if len(ids) == 0 {
 		return nil
 	}
-	_, err := e.db.ExecContext(ctx, "UPDATE evidence_files SET deleted_at = ? WHERE deleted_at IS NULL AND id IN "+sqlList(len(ids)),
+	_, err := e.db.ExecContext(ctx, "UPDATE artifacts SET deleted_at = ? WHERE deleted_at IS NULL AND id IN "+sqlList(len(ids)),
 		append([]any{at.UTC().Format(railsTimeLayout)}, ids...)...)
 	return err
 }
 
-func (e *EvidenceFiles) deleteObjects(ctx context.Context, keys []string) ([]bool, error) {
+func (e *Artifacts) deleteObjects(ctx context.Context, keys []string) ([]bool, error) {
 	gone := make([]bool, len(keys))
 	errs := make([]error, len(keys))
-	slots := make(chan struct{}, evidenceDeletes)
+	slots := make(chan struct{}, artifactDeletes)
 	var wg sync.WaitGroup
 	for i, key := range keys {
 		slots <- struct{}{}
@@ -167,7 +167,7 @@ func (e *EvidenceFiles) deleteObjects(ctx context.Context, keys []string) ([]boo
 	return gone, nil
 }
 
-func (e *EvidenceFiles) deleteUnreferenced(ctx context.Context, cutoff time.Time) (int, error) {
+func (e *Artifacts) deleteUnreferenced(ctx context.Context, cutoff time.Time) (int, error) {
 	objects, err := e.listObjects(ctx)
 	if err != nil {
 		return 0, err
@@ -179,7 +179,7 @@ func (e *EvidenceFiles) deleteUnreferenced(ctx context.Context, cutoff time.Time
 		}
 	}
 	deleted := 0
-	for batch := range slices.Chunk(old, evidenceSweepBatch) {
+	for batch := range slices.Chunk(old, artifactSweepBatch) {
 		named, err := e.namedKeys(ctx, batch)
 		if err != nil {
 			return deleted, err
@@ -188,7 +188,7 @@ func (e *EvidenceFiles) deleteUnreferenced(ctx context.Context, cutoff time.Time
 		if len(unnamed) == 0 {
 			continue
 		}
-		logger.L.Info("Deleting Evidence objects that have no row", "count", len(unnamed), "first", unnamed[0])
+		logger.L.Info("Deleting Artifact objects that have no row", "count", len(unnamed), "first", unnamed[0])
 		gone, err := e.deleteObjects(ctx, unnamed)
 		for _, ok := range gone {
 			if ok {
@@ -209,12 +209,12 @@ func sqlList(n int) string {
 	return "(" + strings.Repeat("?, ", n-1) + "?)"
 }
 
-func (e *EvidenceFiles) namedKeys(ctx context.Context, batch []string) (map[string]bool, error) {
+func (e *Artifacts) namedKeys(ctx context.Context, batch []string) (map[string]bool, error) {
 	ids := make([]any, len(batch))
 	for i, key := range batch {
-		ids[i] = evidenceIDOfStorageKey(key)
+		ids[i] = artifactIDOfStorageKey(key)
 	}
-	rows, err := e.db.QueryContext(ctx, "SELECT storage_key FROM evidence_files WHERE deleted_at IS NULL AND id IN "+sqlList(len(ids)), ids...)
+	rows, err := e.db.QueryContext(ctx, "SELECT storage_key FROM artifacts WHERE deleted_at IS NULL AND id IN "+sqlList(len(ids)), ids...)
 	if err != nil {
 		return nil, err
 	}
@@ -230,12 +230,12 @@ func (e *EvidenceFiles) namedKeys(ctx context.Context, batch []string) (map[stri
 	return named, rows.Err()
 }
 
-func (e *EvidenceFiles) listObjects(ctx context.Context) ([]StoredObject, error) {
+func (e *Artifacts) listObjects(ctx context.Context) ([]StoredObject, error) {
 	if e.bucket != nil {
-		return e.bucket.List(ctx, "evidence/")
+		return e.bucket.List(ctx, artifactKeyPrefix)
 	}
 	var objects []StoredObject
-	root := e.localPath("evidence")
+	root := e.localPath(strings.TrimSuffix(artifactKeyPrefix, "/"))
 	err := filepath.WalkDir(root, func(file string, entry fs.DirEntry, err error) error {
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil

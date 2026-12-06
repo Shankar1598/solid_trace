@@ -19,14 +19,14 @@ import (
 	"github.com/google/uuid"
 )
 
-// MaxEvidenceFileBytes is the largest Evidence file: 32 MiB, which fits in
+// MaxArtifactBytes is the largest Artifact: 32 MiB, which fits in
 // the ingest app's body limit. A type can have a lower limit (MaxBytes).
-const MaxEvidenceFileBytes = 32 << 20
+const MaxArtifactBytes = 32 << 20
 
-// EvidenceFile is a row of Console's evidence_files table, which EventStore
-// writes (ADR 0001; console/db/migrate/20261125120000_create_evidence_files.rb
-// owns its schema).
-type EvidenceFile struct {
+// Artifact is a row of Console's artifacts table, which EventStore
+// writes (ADR 0001; Console's migrations own its schema, see
+// console/db/schema.rb).
+type Artifact struct {
 	ID             uuid.UUID
 	OrganizationID int64
 	AgentSessionID uuid.UUID
@@ -35,7 +35,7 @@ type EvidenceFile struct {
 	ContentType    string
 	ByteSize       int64
 	// StorageKey is the key of the bytes in the bucket, or their path under
-	// the evidence folder: evidence/org=<id>/<id>.<ext>.
+	// the Artifacts folder: evidence/org=<id>/<id>.<ext> (artifactKeyPrefix).
 	StorageKey string
 	// UploadedByUserID is 0 after Console deletes the user.
 	UploadedByUserID int64
@@ -43,19 +43,19 @@ type EvidenceFile struct {
 	DeletedAt        *time.Time
 }
 
-// EvidenceUpload is one upload of an Evidence file: its bytes, with the
-// type that their first bytes have (EvidenceContentType).
-type EvidenceUpload struct {
+// ArtifactUpload is one upload of an Artifact: its bytes, with the
+// type that their first bytes have (ArtifactContentType).
+type ArtifactUpload struct {
 	OrganizationID int64
 	AgentSessionID uuid.UUID
 	UserID         int64
 	Caption        string
-	ContentType    EvidenceType
+	ContentType    ArtifactType
 	Bytes          []byte
 	At             time.Time
 }
 
-type evidenceType struct {
+type artifactType struct {
 	contentType, extension, name string
 	maxBytes                     int
 	matches                      func(data []byte) bool
@@ -65,13 +65,13 @@ type evidenceType struct {
 // has no magic bytes, is last. Console serves the bytes from its own domain
 // with the stored type, so no type is one that a browser runs, as SVG or
 // HTML: an HTML body is kept as Markdown text.
-var evidenceTypes = []evidenceType{
-	{contentType: "image/png", extension: "png", name: "PNG", maxBytes: MaxEvidenceFileBytes, matches: prefix("\x89PNG\r\n\x1a\n")},
-	{contentType: "image/jpeg", extension: "jpg", name: "JPEG", maxBytes: MaxEvidenceFileBytes, matches: prefix("\xff\xd8\xff")},
-	{contentType: "image/gif", extension: "gif", name: "GIF", maxBytes: MaxEvidenceFileBytes, matches: func(b []byte) bool { return prefix("GIF87a")(b) || prefix("GIF89a")(b) }},
-	{contentType: "image/webp", extension: "webp", name: "WebP", maxBytes: MaxEvidenceFileBytes, matches: func(b []byte) bool { return len(b) >= 12 && prefix("RIFF")(b) && string(b[8:12]) == "WEBP" }},
-	{contentType: "video/mp4", extension: "mp4", name: "MP4", maxBytes: MaxEvidenceFileBytes, matches: isMP4},
-	{contentType: "video/webm", extension: "webm", name: "WebM", maxBytes: MaxEvidenceFileBytes, matches: isWebM},
+var artifactTypes = []artifactType{
+	{contentType: "image/png", extension: "png", name: "PNG", maxBytes: MaxArtifactBytes, matches: prefix("\x89PNG\r\n\x1a\n")},
+	{contentType: "image/jpeg", extension: "jpg", name: "JPEG", maxBytes: MaxArtifactBytes, matches: prefix("\xff\xd8\xff")},
+	{contentType: "image/gif", extension: "gif", name: "GIF", maxBytes: MaxArtifactBytes, matches: func(b []byte) bool { return prefix("GIF87a")(b) || prefix("GIF89a")(b) }},
+	{contentType: "image/webp", extension: "webp", name: "WebP", maxBytes: MaxArtifactBytes, matches: func(b []byte) bool { return len(b) >= 12 && prefix("RIFF")(b) && string(b[8:12]) == "WEBP" }},
+	{contentType: "video/mp4", extension: "mp4", name: "MP4", maxBytes: MaxArtifactBytes, matches: isMP4},
+	{contentType: "video/webm", extension: "webm", name: "WebM", maxBytes: MaxArtifactBytes, matches: isWebM},
 	{contentType: "text/markdown", extension: "md", name: "Markdown", maxBytes: 1 << 20, matches: isText},
 }
 
@@ -120,44 +120,50 @@ func isText(b []byte) bool {
 	return len(b) > 0 && bytes.IndexByte(b, 0) < 0 && utf8.Valid(b)
 }
 
-type EvidenceType struct{ t *evidenceType }
+type ArtifactType struct{ t *artifactType }
 
-func (t EvidenceType) String() string { return t.t.contentType }
+func (t ArtifactType) String() string { return t.t.contentType }
 
 // Name is the short name of the type, as "PNG" or "Markdown".
-func (t EvidenceType) Name() string { return t.t.name }
+func (t ArtifactType) Name() string { return t.t.name }
 
 // MaxBytes is the largest file of the type.
-func (t EvidenceType) MaxBytes() int { return t.t.maxBytes }
+func (t ArtifactType) MaxBytes() int { return t.t.maxBytes }
 
-func EvidenceContentType(data []byte) (EvidenceType, bool) {
-	for i := range evidenceTypes {
-		if evidenceTypes[i].matches(data) {
-			return EvidenceType{&evidenceTypes[i]}, true
+func ArtifactContentType(data []byte) (ArtifactType, bool) {
+	for i := range artifactTypes {
+		if artifactTypes[i].matches(data) {
+			return ArtifactType{&artifactTypes[i]}, true
 		}
 	}
-	return EvidenceType{}, false
+	return ArtifactType{}, false
 }
 
-func evidenceStorageKey(organizationID int64, id uuid.UUID, t EvidenceType) string {
-	return fmt.Sprintf("evidence/org=%d/%s.%s", organizationID, id, t.t.extension)
+// artifactKeyPrefix starts the key of each Artifact. It keeps its old name,
+// "evidence/", because the bucket and the folder of production already hold
+// objects under it, and each row keeps its storage_key: a new name would move
+// every object.
+const artifactKeyPrefix = "evidence/"
+
+func artifactStorageKey(organizationID int64, id uuid.UUID, t ArtifactType) string {
+	return fmt.Sprintf(artifactKeyPrefix+"org=%d/%s.%s", organizationID, id, t.t.extension)
 }
 
-func evidenceIDOfStorageKey(key string) string {
+func artifactIDOfStorageKey(key string) string {
 	return strings.TrimSuffix(path.Base(key), path.Ext(key))
 }
 
-type EvidenceFiles struct {
+type Artifacts struct {
 	db     *sql.DB
 	bucket ObjectStore
 	dir    string
 }
 
-// NewEvidenceFiles keeps the rows through sqlite's write pool, and the
+// NewArtifacts keeps the rows through sqlite's write pool, and the
 // bytes in bucket, or under dir when bucket is nil. The temporary files of
 // uploads go in dir/tmp, which it empties: a file there is from an upload
 // that stopped.
-func NewEvidenceFiles(sqlite *SQLiteWriter, bucket ObjectStore, dir string) (*EvidenceFiles, error) {
+func NewArtifacts(sqlite *SQLiteWriter, bucket ObjectStore, dir string) (*Artifacts, error) {
 	tmp := filepath.Join(dir, "tmp")
 	if err := os.RemoveAll(tmp); err != nil {
 		return nil, err
@@ -165,39 +171,39 @@ func NewEvidenceFiles(sqlite *SQLiteWriter, bucket ObjectStore, dir string) (*Ev
 	if err := os.MkdirAll(tmp, 0o750); err != nil {
 		return nil, err
 	}
-	return &EvidenceFiles{db: sqlite.db, bucket: bucket, dir: dir}, nil
+	return &Artifacts{db: sqlite.db, bucket: bucket, dir: dir}, nil
 }
 
-// Add stores an uploaded Evidence file, and reports whether it is new. The
+// Add stores an uploaded Artifact, and reports whether it is new. The
 // same bytes again to the same Agent session give the row of the first
 // upload, and store nothing, while that row is within its Organization's
-// Evidence Retention. A row past it is deleted first, as the next run of
-// Evidence Retention would delete it, and the upload gets a new row.
+// Artifact Retention. A row past it is deleted first, as the next run of
+// Artifact Retention would delete it, and the upload gets a new row.
 // The bytes are stored before the row, so a row always has its bytes.
-func (e *EvidenceFiles) Add(ctx context.Context, upload EvidenceUpload) (EvidenceFile, bool, error) {
+func (e *Artifacts) Add(ctx context.Context, upload ArtifactUpload) (Artifact, bool, error) {
 	sum := sha256.Sum256(upload.Bytes)
 	hash := hex.EncodeToString(sum[:])
 	old, found, err := e.find(ctx, upload.OrganizationID, upload.AgentSessionID, hash)
 	if err != nil {
-		return EvidenceFile{}, false, err
+		return Artifact{}, false, err
 	}
 	if found {
 		past, err := e.pastRetention(ctx, old, upload.At)
 		if err != nil {
-			return EvidenceFile{}, false, err
+			return Artifact{}, false, err
 		}
 		if !past {
 			return old, false, nil
 		}
 		if err := e.deleteBytes(ctx, old.StorageKey); err != nil {
-			return EvidenceFile{}, false, err
+			return Artifact{}, false, err
 		}
 		if err := e.markDeleted(ctx, []any{old.ID.String()}, upload.At); err != nil {
-			return EvidenceFile{}, false, err
+			return Artifact{}, false, err
 		}
 	}
 	id := uuid.New()
-	file := EvidenceFile{
+	file := Artifact{
 		ID:               id,
 		OrganizationID:   upload.OrganizationID,
 		AgentSessionID:   upload.AgentSessionID,
@@ -205,12 +211,12 @@ func (e *EvidenceFiles) Add(ctx context.Context, upload EvidenceUpload) (Evidenc
 		Caption:          upload.Caption,
 		ContentType:      upload.ContentType.String(),
 		ByteSize:         int64(len(upload.Bytes)),
-		StorageKey:       evidenceStorageKey(upload.OrganizationID, id, upload.ContentType),
+		StorageKey:       artifactStorageKey(upload.OrganizationID, id, upload.ContentType),
 		UploadedByUserID: upload.UserID,
 		CreatedAt:        upload.At.UTC(),
 	}
 	if err := e.put(ctx, file.StorageKey, upload.Bytes); err != nil {
-		return EvidenceFile{}, false, err
+		return Artifact{}, false, err
 	}
 	inserted, err := e.insert(ctx, file)
 	if err != nil || !inserted {
@@ -219,7 +225,7 @@ func (e *EvidenceFiles) Add(ctx context.Context, upload EvidenceUpload) (Evidenc
 		}
 	}
 	if err != nil {
-		return EvidenceFile{}, false, err
+		return Artifact{}, false, err
 	}
 	if !inserted {
 		file, _, err = e.find(ctx, upload.OrganizationID, upload.AgentSessionID, hash)
@@ -228,16 +234,16 @@ func (e *EvidenceFiles) Add(ctx context.Context, upload EvidenceUpload) (Evidenc
 	return file, true, nil
 }
 
-func (e *EvidenceFiles) pastRetention(ctx context.Context, file EvidenceFile, now time.Time) (bool, error) {
-	days, err := evidenceRetentionOf(ctx, e.db, file.OrganizationID)
+func (e *Artifacts) pastRetention(ctx context.Context, file Artifact, now time.Time) (bool, error) {
+	days, err := artifactRetentionOf(ctx, e.db, file.OrganizationID)
 	if err != nil {
-		return false, fmt.Errorf("read the Evidence Retention of Organization %d: %w", file.OrganizationID, err)
+		return false, fmt.Errorf("read the Artifact Retention of Organization %d: %w", file.OrganizationID, err)
 	}
-	cutoff, ok := evidenceCutoff(now, days)
+	cutoff, ok := artifactCutoff(now, days)
 	return ok && file.CreatedAt.Before(cutoff), nil
 }
 
-func (e *EvidenceFiles) put(ctx context.Context, key string, data []byte) error {
+func (e *Artifacts) put(ctx context.Context, key string, data []byte) error {
 	tmp, err := os.CreateTemp(filepath.Join(e.dir, "tmp"), "upload-*")
 	if err != nil {
 		return err
@@ -251,7 +257,7 @@ func (e *EvidenceFiles) put(ctx context.Context, key string, data []byte) error 
 		err = closeErr
 	}
 	if err != nil {
-		return fmt.Errorf("write an Evidence file: %w", err)
+		return fmt.Errorf("write an Artifact: %w", err)
 	}
 	if e.bucket != nil {
 		return e.bucket.Put(ctx, key, tmp.Name())
@@ -263,7 +269,7 @@ func (e *EvidenceFiles) put(ctx context.Context, key string, data []byte) error 
 	return os.Rename(tmp.Name(), path)
 }
 
-func (e *EvidenceFiles) deleteBytes(ctx context.Context, key string) error {
+func (e *Artifacts) deleteBytes(ctx context.Context, key string) error {
 	if e.bucket != nil {
 		return e.bucket.Delete(ctx, key)
 	}
@@ -273,13 +279,13 @@ func (e *EvidenceFiles) deleteBytes(ctx context.Context, key string) error {
 	return nil
 }
 
-func (e *EvidenceFiles) localPath(key string) string {
+func (e *Artifacts) localPath(key string) string {
 	return filepath.Join(e.dir, filepath.FromSlash(key))
 }
 
-func (e *EvidenceFiles) insert(ctx context.Context, file EvidenceFile) (bool, error) {
+func (e *Artifacts) insert(ctx context.Context, file Artifact) (bool, error) {
 	result, err := e.db.ExecContext(ctx, `
-		INSERT INTO evidence_files (id, organization_id, agent_session_id, sha256, caption, content_type, byte_size,
+		INSERT INTO artifacts (id, organization_id, agent_session_id, sha256, caption, content_type, byte_size,
 			storage_key, uploaded_by_user_id, created_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (organization_id, agent_session_id, sha256) WHERE deleted_at IS NULL DO NOTHING`,
@@ -287,27 +293,27 @@ func (e *EvidenceFiles) insert(ctx context.Context, file EvidenceFile) (bool, er
 		sql.NullString{String: file.Caption, Valid: file.Caption != ""}, file.ContentType, file.ByteSize,
 		file.StorageKey, file.UploadedByUserID, file.CreatedAt.Format(railsTimeLayout))
 	if err != nil {
-		return false, fmt.Errorf("insert Evidence file %s: %w", file.ID, err)
+		return false, fmt.Errorf("insert Artifact %s: %w", file.ID, err)
 	}
 	n, err := result.RowsAffected()
 	return n == 1, err
 }
 
-const evidenceColumns = `id, organization_id, agent_session_id, sha256, caption, content_type, byte_size, storage_key,
+const artifactColumns = `id, organization_id, agent_session_id, sha256, caption, content_type, byte_size, storage_key,
 	uploaded_by_user_id, created_at, deleted_at`
 
-func (e *EvidenceFiles) find(ctx context.Context, organizationID int64, sessionID uuid.UUID, hash string) (EvidenceFile, bool, error) {
-	return scanEvidenceFile(e.db.QueryRowContext(ctx, "SELECT "+evidenceColumns+` FROM evidence_files
+func (e *Artifacts) find(ctx context.Context, organizationID int64, sessionID uuid.UUID, hash string) (Artifact, bool, error) {
+	return scanArtifact(e.db.QueryRowContext(ctx, "SELECT "+artifactColumns+` FROM artifacts
 		WHERE organization_id = ? AND agent_session_id = ? AND sha256 = ? AND deleted_at IS NULL`, organizationID, sessionID.String(), hash))
 }
 
-func (e *EvidenceFiles) EvidenceFile(ctx context.Context, id uuid.UUID) (EvidenceFile, bool, error) {
-	return scanEvidenceFile(e.db.QueryRowContext(ctx, "SELECT "+evidenceColumns+" FROM evidence_files WHERE id = ?", id.String()))
+func (e *Artifacts) Artifact(ctx context.Context, id uuid.UUID) (Artifact, bool, error) {
+	return scanArtifact(e.db.QueryRowContext(ctx, "SELECT "+artifactColumns+" FROM artifacts WHERE id = ?", id.String()))
 }
 
-// OpenEvidenceFile reads length bytes of file's bytes from offset. The
+// OpenArtifact reads length bytes of file's bytes from offset. The
 // caller closes the reader.
-func (e *EvidenceFiles) OpenEvidenceFile(ctx context.Context, file EvidenceFile, offset, length int64) (io.ReadCloser, error) {
+func (e *Artifacts) OpenArtifact(ctx context.Context, file Artifact, offset, length int64) (io.ReadCloser, error) {
 	if e.bucket != nil {
 		return e.bucket.Get(ctx, file.StorageKey, offset, length)
 	}
@@ -323,34 +329,34 @@ func (e *EvidenceFiles) OpenEvidenceFile(ctx context.Context, file EvidenceFile,
 
 const railsTimeLayout = "2006-01-02 15:04:05.000000"
 
-func scanEvidenceFile(row *sql.Row) (EvidenceFile, bool, error) {
-	var file EvidenceFile
+func scanArtifact(row *sql.Row) (Artifact, bool, error) {
+	var file Artifact
 	var id, sessionID, createdAt string
 	var caption, deletedAt sql.NullString
 	var userID sql.NullInt64
 	err := row.Scan(&id, &file.OrganizationID, &sessionID, &file.SHA256, &caption, &file.ContentType, &file.ByteSize,
 		&file.StorageKey, &userID, &createdAt, &deletedAt)
 	if errors.Is(err, sql.ErrNoRows) {
-		return EvidenceFile{}, false, nil
+		return Artifact{}, false, nil
 	}
 	if err != nil {
-		return EvidenceFile{}, false, err
+		return Artifact{}, false, err
 	}
 	if file.ID, err = uuid.Parse(id); err != nil {
-		return EvidenceFile{}, false, fmt.Errorf("Evidence file id %q: %w", id, err)
+		return Artifact{}, false, fmt.Errorf("Artifact id %q: %w", id, err)
 	}
 	if file.AgentSessionID, err = uuid.Parse(sessionID); err != nil {
-		return EvidenceFile{}, false, fmt.Errorf("Agent session of Evidence file %s: %w", id, err)
+		return Artifact{}, false, fmt.Errorf("Agent session of Artifact %s: %w", id, err)
 	}
 	file.Caption = caption.String
 	file.UploadedByUserID = userID.Int64
 	if file.CreatedAt, err = parseRailsTime(createdAt); err != nil {
-		return EvidenceFile{}, false, fmt.Errorf("created_at of Evidence file %s: %w", id, err)
+		return Artifact{}, false, fmt.Errorf("created_at of Artifact %s: %w", id, err)
 	}
 	if deletedAt.Valid {
 		at, err := parseRailsTime(deletedAt.String)
 		if err != nil {
-			return EvidenceFile{}, false, fmt.Errorf("deleted_at of Evidence file %s: %w", id, err)
+			return Artifact{}, false, fmt.Errorf("deleted_at of Artifact %s: %w", id, err)
 		}
 		file.DeletedAt = &at
 	}

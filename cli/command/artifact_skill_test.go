@@ -17,10 +17,10 @@ const (
 var (
 	skillExample = regexp.MustCompile("for example `([^`]+)`")
 	oldServer    = regexp.MustCompile("an old SolidTrace server says `([^`]+)`")
-	evidencePart = regexp.MustCompile("`open-pr/SKILL\\.md` › Write the PR › \\*\\*([^*]+)\\*\\*")
+	artifactPart = regexp.MustCompile("`open-pr/SKILL\\.md` › Write the PR › \\*\\*([^*]+)\\*\\*")
 )
 
-func skillEvidenceCommand(t *testing.T, home string) ([]string, string) {
+func skillArtifactCommand(t *testing.T, home string) ([]string, string) {
 	t.Helper()
 	data, err := os.ReadFile(openPRSkill)
 	if err != nil {
@@ -35,12 +35,12 @@ func skillEvidenceCommand(t *testing.T, home string) ([]string, string) {
 			inBash = true
 		case trimmed == "```":
 			inBash = false
-		case inBash && strings.HasPrefix(trimmed, "solidtrace evidence add "):
+		case inBash && strings.HasPrefix(trimmed, "solidtrace artifact add "):
 			commands = append(commands, trimmed)
 		}
 	}
 	if len(commands) != 1 {
-		t.Fatalf("%s has %d lines that start `solidtrace evidence add ` in a ```bash block, want 1: the test runs that line", openPRSkill, len(commands))
+		t.Fatalf("%s has %d lines that start `solidtrace artifact add ` in a ```bash block, want 1: the test runs that line", openPRSkill, len(commands))
 	}
 	return shellWords(t, commands[0], home), text
 }
@@ -99,10 +99,10 @@ func writeNamedFiles(t *testing.T, words []string) {
 	}
 }
 
-func TestTheEvidenceCommandOfTheOpenPRSkillUploadsAndPrintsTheLineThatTheSkillReads(t *testing.T) {
-	words, text := skillEvidenceCommand(t, t.TempDir())
-	if !slices.Equal(words[:3], []string{"solidtrace", "evidence", "add"}) {
-		t.Fatalf("the command is %q, want solidtrace evidence add", words)
+func TestTheArtifactCommandOfTheOpenPRSkillUploadsAndPrintsTheLineThatTheSkillReads(t *testing.T) {
+	words, text := skillArtifactCommand(t, t.TempDir())
+	if !slices.Equal(words[:3], []string{"solidtrace", "artifact", "add"}) {
+		t.Fatalf("the command is %q, want solidtrace artifact add", words)
 	}
 	t.Chdir(t.TempDir())
 	writeNamedFiles(t, words)
@@ -115,26 +115,26 @@ func TestTheEvidenceCommandOfTheOpenPRSkillUploadsAndPrintsTheLineThatTheSkillRe
 	if code := w.run(words[1:]...); code != 0 {
 		t.Fatalf("the skill's command %q: exit %d\nstderr: %s", words, code, w.stderr)
 	}
-	if lines := w.lines(); len(lines) != 1 || !evidenceLine.MatchString(lines[0]) {
+	if lines := w.lines(); len(lines) != 1 || !artifactLine.MatchString(lines[0]) {
 		t.Errorf("stdout: %q, want one line with the link, the type and the size", lines)
 	}
 	caption := words[slices.Index(words, "--caption")+1]
-	if stored := w.agent.StoredEvidence(); len(stored) != 1 || stored[0].Caption != caption || stored[0].SessionID != w.claudeSession {
+	if stored := w.agent.StoredArtifacts(); len(stored) != 1 || stored[0].Caption != caption || stored[0].SessionID != w.claudeSession {
 		t.Errorf("stored: %+v, want one file of the Claude Code session with the caption %q", stored, caption)
 	}
 	var examples []string
 	for _, m := range skillExample.FindAllStringSubmatch(text, -1) {
-		if strings.Contains(m[1], "/evidence/") {
+		if strings.Contains(m[1], "/artifacts/") {
 			examples = append(examples, m[1])
 		}
 	}
-	if len(examples) != 1 || !evidenceLine.MatchString(examples[0]) {
+	if len(examples) != 1 || !artifactLine.MatchString(examples[0]) {
 		t.Errorf("%s: the example lines of the output are %q, want one with the form of the real line, in a sentence of the form \"for example `<link> <type> <size>`\": the test reads that sentence", openPRSkill, examples)
 	}
 }
 
-func TestTheEvidenceCommandOfTheOpenPRSkillToAnOldServerPrintsNoLinkAndTheMessageThatTheSkillNames(t *testing.T) {
-	words, text := skillEvidenceCommand(t, t.TempDir())
+func TestTheArtifactCommandOfTheOpenPRSkillToAnOldServerPrintsNoLinkAndTheMessageThatTheSkillNames(t *testing.T) {
+	words, text := skillArtifactCommand(t, t.TempDir())
 	m := oldServer.FindStringSubmatch(text)
 	if m == nil {
 		t.Fatalf("%s has no sentence of the form \"an old SolidTrace server says `<message>`\": the test reads the message from that sentence", openPRSkill)
@@ -142,7 +142,7 @@ func TestTheEvidenceCommandOfTheOpenPRSkillToAnOldServerPrintsNoLinkAndTheMessag
 	t.Chdir(t.TempDir())
 	writeNamedFiles(t, words)
 	w := newWorld(t, acme)
-	w.agent.NoEvidence = true
+	w.agent.NoArtifacts = true
 	w.signIn()
 	w.stdout = &syncBuffer{}
 	w.claudeSession = "0b6f3c1e-8d2a-4c5b-9e7f-1a2b3c4d5e6f"
@@ -171,9 +171,9 @@ func skillStep(t *testing.T, path, heading string) string {
 	return m[1]
 }
 
-func TestTheUpdatePRSkillKeepsOnlyTheEarlierEvidenceLinksThatStillProveThePRAndUploadsOnlyTheFilesOfItsRound(t *testing.T) {
+func TestTheUpdatePRSkillKeepsOnlyTheEarlierArtifactLinksThatStillProveThePRAndUploadsOnlyTheFilesOfItsRound(t *testing.T) {
 	step := skillStep(t, updatePRSkill, "Update the PR")
-	m := evidencePart.FindStringSubmatch(step)
+	m := artifactPart.FindStringSubmatch(step)
 	if m == nil {
 		t.Fatalf("%s › Update the PR names no part of open-pr in the form \"`open-pr/SKILL.md` › Write the PR › **<part>**\": the test reads that form", updatePRSkill)
 	}
@@ -181,7 +181,7 @@ func TestTheUpdatePRSkillKeepsOnlyTheEarlierEvidenceLinksThatStillProveThePRAndU
 		t.Errorf("%s › Write the PR has no part that starts \"**%s.**\", which %s › Update the PR names", openPRSkill, m[1], updatePRSkill)
 	}
 	for _, sentence := range []string{
-		"Keep the link of an Evidence file of the earlier body only when its file still shows how the PR works now.",
+		"Keep the link of an Artifact of the earlier body only when its file still shows how the PR works now.",
 		"When the fixes of this round change what a file shows, remove its link, or replace it with the link of a new file.",
 		"Upload only the files that prove the fixes of this round, not the files of the earlier links",
 		"An upload of the same file in the same Agent session gives its earlier link, and keeps the caption of its first upload",

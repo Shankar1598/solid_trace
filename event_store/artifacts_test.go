@@ -27,7 +27,7 @@ var (
 	webmBytes = "\x1a\x45\xdf\xa3\x9f\x42\x86\x81\x01\x42\xf7\x81\x01\x42\xf2\x81\x04\x42\xf3\x81\x08\x42\x82\x84webm\x42\x87\x81\x04"
 )
 
-func evidenceOf(head string, size int) []byte {
+func artifactOf(head string, size int) []byte {
 	data := make([]byte, size)
 	copy(data, head)
 	for i := len(head); i < size; i++ {
@@ -36,13 +36,13 @@ func evidenceOf(head string, size int) []byte {
 	return data
 }
 
-func evidenceUploadPath(sessionID string) string {
-	return "/api/agent/v1/agent-sessions/" + sessionID + "/evidence"
+func artifactUploadPath(sessionID string) string {
+	return "/api/agent/v1/agent-sessions/" + sessionID + "/artifacts"
 }
 
-func uploadEvidence(t *testing.T, env *TestEnv, secret, sessionID, caption string, body []byte, headers map[string]string) agentAnswer {
+func uploadArtifact(t *testing.T, env *TestEnv, secret, sessionID, caption string, body []byte, headers map[string]string) agentAnswer {
 	t.Helper()
-	path := evidenceUploadPath(sessionID)
+	path := artifactUploadPath(sessionID)
 	if caption != "" {
 		path += "?caption=" + url.QueryEscape(caption)
 	}
@@ -56,7 +56,7 @@ func uploadEvidence(t *testing.T, env *TestEnv, secret, sessionID, caption strin
 		return agentAnswer{status: http.StatusRequestEntityTooLarge}
 	}
 	if err != nil {
-		t.Fatalf("Upload an Evidence file: %v", err)
+		t.Fatalf("Upload an Artifact: %v", err)
 	}
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(resp.Body)
@@ -65,7 +65,7 @@ func uploadEvidence(t *testing.T, env *TestEnv, secret, sessionID, caption strin
 	return answer
 }
 
-func readEvidence(t *testing.T, env *TestEnv, path string, headers map[string]string) (*http.Response, []byte) {
+func readArtifact(t *testing.T, env *TestEnv, path string, headers map[string]string) (*http.Response, []byte) {
 	t.Helper()
 	req, _ := http.NewRequest("GET", path, nil)
 	for name, value := range headers {
@@ -80,10 +80,10 @@ func readEvidence(t *testing.T, env *TestEnv, path string, headers map[string]st
 	return resp, body
 }
 
-func storedEvidence(t *testing.T, env *TestEnv) int {
+func storedArtifacts(t *testing.T, env *TestEnv) int {
 	t.Helper()
 	n := 0
-	root := filepath.Join(env.dir, "evidence", "evidence")
+	root := filepath.Join(env.dir, "artifacts", "evidence")
 	err := filepath.WalkDir(root, func(_ string, d fs.DirEntry, err error) error {
 		if err == nil && !d.IsDir() {
 			n++
@@ -94,7 +94,7 @@ func storedEvidence(t *testing.T, env *TestEnv) int {
 		return err
 	})
 	if err != nil {
-		t.Fatalf("Walk the evidence folder: %v", err)
+		t.Fatalf("Walk the artifact folder: %v", err)
 	}
 	return n
 }
@@ -108,16 +108,16 @@ func organizationSlug(t *testing.T, o agentOrganization, id int64) string {
 	return slug
 }
 
-func TestEvidenceFileUpload(t *testing.T) {
+func TestArtifactUpload(t *testing.T) {
 	env := newTestEnv(t, func(env *TestEnv) { env.ConsoleURL = " https://fallback.example.com// " })
 	defer env.Cleanup()
 	o := newAgentOrganization(t, env)
 	slug := organizationSlug(t, o, o.organization)
 
 	t.Run("with no Console URL setting, the URL is on CONSOLE_URL, without the spaces and slashes at its ends", func(t *testing.T) {
-		answer := uploadEvidence(t, env, o.secret, laptopSession, "", evidenceOf(pngBytes, 999), nil)
+		answer := uploadArtifact(t, env, o.secret, laptopSession, "", artifactOf(pngBytes, 999), nil)
 		expectStatus(t, answer, 201)
-		if want := fmt.Sprintf("https://fallback.example.com/%s/evidence/%s", slug, answer.body["id"]); answer.body["url"] != want {
+		if want := fmt.Sprintf("https://fallback.example.com/%s/artifacts/%s", slug, answer.body["id"]); answer.body["url"] != want {
 			t.Errorf("Expected the URL %s, got %s", want, answer.raw)
 		}
 	})
@@ -130,30 +130,30 @@ func TestEvidenceFileUpload(t *testing.T) {
 			{pngBytes, "image/png"}, {jpegBytes, "image/jpeg"}, {gifBytes, "image/gif"},
 			{webpBytes, "image/webp"}, {mp4Bytes, "video/mp4"}, {webmBytes, "video/webm"},
 		} {
-			answer := uploadEvidence(t, env, o.secret, laptopSession, "The cart page", evidenceOf(c.head, 1000), nil)
+			answer := uploadArtifact(t, env, o.secret, laptopSession, "The cart page", artifactOf(c.head, 1000), nil)
 			expectStatus(t, answer, 201)
 			id, _ := answer.body["id"].(string)
-			want := fmt.Sprintf("https://console.example.com/%s/evidence/%s", slug, id)
+			want := fmt.Sprintf("https://console.example.com/%s/artifacts/%s", slug, id)
 			if answer.body["content_type"] != c.contentType || answer.body["byte_size"] != float64(1000) || answer.body["url"] != want {
 				t.Errorf("Expected %s of 1000 bytes at %s, got %s", c.contentType, want, answer.raw)
 			}
 		}
-		if n := storedEvidence(t, env); n != 7 {
+		if n := storedArtifacts(t, env); n != 7 {
 			t.Errorf("Expected 7 stored files, got %d", n)
 		}
 	})
 
 	t.Run("a Markdown file is stored as text/markdown and read back as it was, and an HTML file is kept as Markdown", func(t *testing.T) {
 		for _, text := range []string{
-			"# Flow report\n\n| Flow | Result |\n|---|---|\n| evidence-files | ✓ passed |\n",
+			"# Flow report\n\n| Flow | Result |\n|---|---|\n| artifact-files | ✓ passed |\n",
 			"<!doctype html><script>alert(1)</script>",
 		} {
-			answer := uploadEvidence(t, env, o.secret, laptopSession, "Flow report", []byte(text), nil)
+			answer := uploadArtifact(t, env, o.secret, laptopSession, "Flow report", []byte(text), nil)
 			expectStatus(t, answer, 201)
 			if answer.body["content_type"] != "text/markdown" || answer.body["byte_size"] != float64(len(text)) {
 				t.Fatalf("Expected text/markdown of %d bytes, got %s", len(text), answer.raw)
 			}
-			resp, body := readEvidence(t, env, "/evidence/"+answer.body["id"].(string)+"/content", nil)
+			resp, body := readArtifact(t, env, "/artifacts/"+answer.body["id"].(string)+"/content", nil)
 			if resp.StatusCode != 200 || resp.Header.Get("Content-Type") != "text/markdown" || string(body) != text {
 				t.Errorf("Expected 200 with the text as text/markdown, got %d of %q: %q", resp.StatusCode, resp.Header.Get("Content-Type"), body)
 			}
@@ -165,15 +165,15 @@ func TestEvidenceFileUpload(t *testing.T) {
 			body    []byte
 			headers map[string]string
 		}{
-			"binary that is not UTF-8":    {evidenceOf("%PDF-1.7\n", 500), nil},
-			"binary sent as a PNG":        {evidenceOf("%PDF-1.7\n", 500), map[string]string{"Content-Type": "image/png"}},
+			"binary that is not UTF-8":    {artifactOf("%PDF-1.7\n", 500), nil},
+			"binary sent as a PNG":        {artifactOf("%PDF-1.7\n", 500), map[string]string{"Content-Type": "image/png"}},
 			"text with a NUL byte":        {[]byte("# Report\n\x00\n"), nil},
-			"Matroska":                    {evidenceOf("\x1a\x45\xdf\xa3\x9f\x42\x86\x81\x01\x42\x82\x88matroska", 500), nil},
-			"HEIC":                        {evidenceOf("\x00\x00\x00\x18ftypheic\x00\x00\x00\x00mif1heic", 500), nil},
-			"a PNG with gzip encoding":    {evidenceOf(pngBytes, 500), map[string]string{"Content-Encoding": "gzip"}},
+			"Matroska":                    {artifactOf("\x1a\x45\xdf\xa3\x9f\x42\x86\x81\x01\x42\x82\x88matroska", 500), nil},
+			"HEIC":                        {artifactOf("\x00\x00\x00\x18ftypheic\x00\x00\x00\x00mif1heic", 500), nil},
+			"a PNG with gzip encoding":    {artifactOf(pngBytes, 500), map[string]string{"Content-Encoding": "gzip"}},
 			"Markdown with gzip encoding": {[]byte("# Report\n"), map[string]string{"Content-Encoding": "gzip"}},
 		} {
-			answer := uploadEvidence(t, env, o.secret, laptopSession, "", c.body, c.headers)
+			answer := uploadArtifact(t, env, o.secret, laptopSession, "", c.body, c.headers)
 			if answer.status != 415 || !strings.Contains(answer.raw, "or a Markdown text file in UTF-8") {
 				t.Errorf("%s: expected 415 that names Markdown, got %d: %s", name, answer.status, answer.raw)
 			}
@@ -181,38 +181,38 @@ func TestEvidenceFileUpload(t *testing.T) {
 	})
 
 	t.Run("a file of 32 MiB is stored, and one byte more is refused with 413", func(t *testing.T) {
-		expectStatus(t, uploadEvidence(t, env, o.secret, laptopSession, "", evidenceOf(pngBytes, storage.MaxEvidenceFileBytes), nil), 201)
-		expectStatus(t, uploadEvidence(t, env, o.secret, laptopSession, "", evidenceOf(pngBytes, storage.MaxEvidenceFileBytes+1), nil), 413)
-		expectStatus(t, uploadEvidence(t, env, o.secret, laptopSession, "", nil, nil), 400)
+		expectStatus(t, uploadArtifact(t, env, o.secret, laptopSession, "", artifactOf(pngBytes, storage.MaxArtifactBytes), nil), 201)
+		expectStatus(t, uploadArtifact(t, env, o.secret, laptopSession, "", artifactOf(pngBytes, storage.MaxArtifactBytes+1), nil), 413)
+		expectStatus(t, uploadArtifact(t, env, o.secret, laptopSession, "", nil, nil), 400)
 	})
 
 	t.Run("a Markdown file of 1 MiB is stored, and one byte more is refused with 413", func(t *testing.T) {
 		text := func(size int) []byte { return []byte("# Report\n" + strings.Repeat("a", size-len("# Report\n"))) }
-		expectStatus(t, uploadEvidence(t, env, o.secret, laptopSession, "", text(1<<20), nil), 201)
-		answer := uploadEvidence(t, env, o.secret, laptopSession, "", text(1<<20+1), nil)
-		if want := "A Markdown Evidence file is at most 1 MiB; this one has 1048577 bytes."; answer.status != 413 || answer.body["error"] != want {
+		expectStatus(t, uploadArtifact(t, env, o.secret, laptopSession, "", text(1<<20), nil), 201)
+		answer := uploadArtifact(t, env, o.secret, laptopSession, "", text(1<<20+1), nil)
+		if want := "A Markdown Artifact is at most 1 MiB; this one has 1048577 bytes."; answer.status != 413 || answer.body["error"] != want {
 			t.Errorf("Expected 413 %q, got %d: %s", want, answer.status, answer.raw)
 		}
 	})
 
 	t.Run("the same file again to the same Agent session answers 200 with the same row, and stores nothing", func(t *testing.T) {
-		shot := evidenceOf(pngBytes, 2048)
-		first := uploadEvidence(t, env, o.secret, otherSession, "Before", shot, nil)
+		shot := artifactOf(pngBytes, 2048)
+		first := uploadArtifact(t, env, o.secret, otherSession, "Before", shot, nil)
 		expectStatus(t, first, 201)
-		stored := storedEvidence(t, env)
-		again := uploadEvidence(t, env, o.secret, otherSession, "After", shot, nil)
+		stored := storedArtifacts(t, env)
+		again := uploadArtifact(t, env, o.secret, otherSession, "After", shot, nil)
 		expectStatus(t, again, 200)
 		if again.body["id"] != first.body["id"] || again.body["url"] != first.body["url"] {
 			t.Errorf("Expected the first upload's row %s, got %s", first.raw, again.raw)
 		}
-		if n := storedEvidence(t, env); n != stored {
+		if n := storedArtifacts(t, env); n != stored {
 			t.Errorf("Expected no new stored file, got %d after %d", n, stored)
 		}
-		_, row := readEvidence(t, env, "/evidence/"+first.body["id"].(string), nil)
+		_, row := readArtifact(t, env, "/artifacts/"+first.body["id"].(string), nil)
 		if !strings.Contains(string(row), `"caption":"Before"`) {
 			t.Errorf("Expected the first upload's caption, got %s", row)
 		}
-		other := uploadEvidence(t, env, o.secret, runSession, "", shot, nil)
+		other := uploadArtifact(t, env, o.secret, runSession, "", shot, nil)
 		expectStatus(t, other, 201)
 		if other.body["id"] == first.body["id"] {
 			t.Errorf("Expected a new row for another Agent session, got %s", other.raw)
@@ -220,69 +220,69 @@ func TestEvidenceFileUpload(t *testing.T) {
 	})
 
 	t.Run("a caption over 200 characters is refused", func(t *testing.T) {
-		expectStatus(t, uploadEvidence(t, env, o.secret, laptopSession, strings.Repeat("é", 201), evidenceOf(pngBytes, 100), nil), 400)
-		expectStatus(t, uploadEvidence(t, env, o.secret, laptopSession, strings.Repeat("é", 200), evidenceOf(pngBytes, 101), nil), 201)
+		expectStatus(t, uploadArtifact(t, env, o.secret, laptopSession, strings.Repeat("é", 201), artifactOf(pngBytes, 100), nil), 400)
+		expectStatus(t, uploadArtifact(t, env, o.secret, laptopSession, strings.Repeat("é", 200), artifactOf(pngBytes, 101), nil), 201)
 	})
 
 	t.Run("a token without sessions:write, or of an Organization with Agent sessions off, is refused", func(t *testing.T) {
 		readOnly, _ := o.rows.apiToken(apiTokenRow{user: o.user, organization: o.organization, scopes: []string{"sessions:read"}})
-		expectStatus(t, uploadEvidence(t, env, readOnly, laptopSession, "", evidenceOf(pngBytes, 100), nil), 403)
-		expectStatus(t, uploadEvidence(t, env, o.noAgentSecret, laptopSession, "", evidenceOf(pngBytes, 100), nil), 403)
-		expectStatus(t, uploadEvidence(t, env, "", laptopSession, "", evidenceOf(pngBytes, 100), nil), 401)
-		expectStatus(t, uploadEvidence(t, env, o.secret, "not-a-session", "", evidenceOf(pngBytes, 100), nil), 400)
+		expectStatus(t, uploadArtifact(t, env, readOnly, laptopSession, "", artifactOf(pngBytes, 100), nil), 403)
+		expectStatus(t, uploadArtifact(t, env, o.noAgentSecret, laptopSession, "", artifactOf(pngBytes, 100), nil), 403)
+		expectStatus(t, uploadArtifact(t, env, "", laptopSession, "", artifactOf(pngBytes, 100), nil), 401)
+		expectStatus(t, uploadArtifact(t, env, o.secret, "not-a-session", "", artifactOf(pngBytes, 100), nil), 400)
 	})
 
 	t.Run("an Agent session that another person uploaded, or that is not of the token's Run, is refused", func(t *testing.T) {
 		expectStatus(t, uploadUnit(t, env, o.secret, laptopSession, unitUpload{path: "session.jsonl", body: lines("Add a cart page")}), 200)
-		answer := uploadEvidence(t, env, o.otherSecret, laptopSession, "", evidenceOf(pngBytes, 300), nil)
+		answer := uploadArtifact(t, env, o.otherSecret, laptopSession, "", artifactOf(pngBytes, 300), nil)
 		expectStatus(t, answer, 403)
 		if !strings.Contains(answer.raw, "another person") {
 			t.Errorf("Expected UploadAgentFile's refusal, got %s", answer.raw)
 		}
 		runToken, _ := o.rows.apiToken(apiTokenRow{user: o.user, organization: o.organization, scopes: []string{"sessions:write"},
 			sessionIDs: []string{runSession}})
-		expectStatus(t, uploadEvidence(t, env, runToken, laptopSession, "", evidenceOf(pngBytes, 300), nil), 403)
-		expectStatus(t, uploadEvidence(t, env, runToken, runSession, "", evidenceOf(pngBytes, 301), nil), 201)
+		expectStatus(t, uploadArtifact(t, env, runToken, laptopSession, "", artifactOf(pngBytes, 300), nil), 403)
+		expectStatus(t, uploadArtifact(t, env, runToken, runSession, "", artifactOf(pngBytes, 301), nil), 201)
 	})
 
 	t.Run("a token of another Organization does not reach the Agent session's files, with the same id", func(t *testing.T) {
-		shot := evidenceOf(pngBytes, 4096)
-		acme := uploadEvidence(t, env, o.secret, laptopSession, "Acme's", shot, nil)
+		shot := artifactOf(pngBytes, 4096)
+		acme := uploadArtifact(t, env, o.secret, laptopSession, "Acme's", shot, nil)
 		expectStatus(t, acme, 201)
 		globex := o.rows.organization("Globex")
 		o.rows.agentProject(globex, "github.com/globex/shop")
 		o.rows.member(globex, o.otherUser)
 		globexSecret, _ := o.rows.apiToken(apiTokenRow{user: o.otherUser, organization: globex, scopes: []string{"sessions:write"}})
-		answer := uploadEvidence(t, env, globexSecret, laptopSession, "Globex's", shot, nil)
+		answer := uploadArtifact(t, env, globexSecret, laptopSession, "Globex's", shot, nil)
 		expectStatus(t, answer, 201)
 		if answer.body["id"] == acme.body["id"] {
 			t.Fatalf("Expected Globex's own row, got Acme's: %s", answer.raw)
 		}
-		_, row := readEvidence(t, env, "/evidence/"+answer.body["id"].(string), nil)
+		_, row := readArtifact(t, env, "/artifacts/"+answer.body["id"].(string), nil)
 		if !strings.Contains(string(row), fmt.Sprintf(`"organization_id":%d,`, globex)) {
 			t.Errorf("Expected the row in Globex, got %s", row)
 		}
-		_, row = readEvidence(t, env, "/evidence/"+acme.body["id"].(string), nil)
+		_, row = readArtifact(t, env, "/artifacts/"+acme.body["id"].(string), nil)
 		if !strings.Contains(string(row), fmt.Sprintf(`"organization_id":%d,`, o.organization)) || !strings.Contains(string(row), `"caption":"Acme's"`) {
 			t.Errorf("Expected Acme's row as it was, got %s", row)
 		}
 	})
 }
 
-func TestEvidenceFileReads(t *testing.T) {
+func TestArtifactReads(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
 	o := newAgentOrganization(t, env)
-	video := evidenceOf(webmBytes, 1000)
-	answer := uploadEvidence(t, env, o.secret, laptopSession, "The checkout", video, nil)
+	video := artifactOf(webmBytes, 1000)
+	answer := uploadArtifact(t, env, o.secret, laptopSession, "The checkout", video, nil)
 	expectStatus(t, answer, 201)
 	id := answer.body["id"].(string)
-	if want := fmt.Sprintf("/%s/evidence/%s", organizationSlug(t, o, o.organization), id); answer.body["url"] != want {
+	if want := fmt.Sprintf("/%s/artifacts/%s", organizationSlug(t, o, o.organization), id); answer.body["url"] != want {
 		t.Errorf("With no Console URL setting and no CONSOLE_URL, expected the path %s, got %s", want, answer.raw)
 	}
 
 	t.Run("the row", func(t *testing.T) {
-		resp, body := readEvidence(t, env, "/evidence/"+id, nil)
+		resp, body := readArtifact(t, env, "/artifacts/"+id, nil)
 		var row map[string]any
 		if err := json.Unmarshal(body, &row); err != nil || resp.StatusCode != 200 {
 			t.Fatalf("Expected 200 and JSON, got %d: %s", resp.StatusCode, body)
@@ -320,7 +320,7 @@ func TestEvidenceFileReads(t *testing.T) {
 			if c.rangeHeader != "" {
 				headers["Range"] = c.rangeHeader
 			}
-			resp, body := readEvidence(t, env, "/evidence/"+id+"/content", headers)
+			resp, body := readArtifact(t, env, "/artifacts/"+id+"/content", headers)
 			if resp.StatusCode != c.status || resp.Header.Get("Content-Range") != c.contentRange {
 				t.Errorf("%q: expected %d with Content-Range %q, got %d with %q", c.rangeHeader, c.status, c.contentRange,
 					resp.StatusCode, resp.Header.Get("Content-Range"))
@@ -335,48 +335,48 @@ func TestEvidenceFileReads(t *testing.T) {
 	})
 
 	t.Run("a file whose bytes are missing answers 500", func(t *testing.T) {
-		shot := uploadEvidence(t, env, o.secret, laptopSession, "", evidenceOf(pngBytes, 700), nil)
+		shot := uploadArtifact(t, env, o.secret, laptopSession, "", artifactOf(pngBytes, 700), nil)
 		expectStatus(t, shot, 201)
 		var key string
-		if err := o.rows.db.QueryRow("SELECT storage_key FROM evidence_files WHERE id = ?", shot.body["id"]).Scan(&key); err != nil {
+		if err := o.rows.db.QueryRow("SELECT storage_key FROM artifacts WHERE id = ?", shot.body["id"]).Scan(&key); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.Remove(filepath.Join(env.dir, "evidence", filepath.FromSlash(key))); err != nil {
+		if err := os.Remove(filepath.Join(env.dir, "artifacts", filepath.FromSlash(key))); err != nil {
 			t.Fatal(err)
 		}
-		if resp, body := readEvidence(t, env, "/evidence/"+shot.body["id"].(string)+"/content", nil); resp.StatusCode != 500 {
+		if resp, body := readArtifact(t, env, "/artifacts/"+shot.body["id"].(string)+"/content", nil); resp.StatusCode != 500 {
 			t.Errorf("Expected 500, got %d: %s", resp.StatusCode, body)
 		}
 	})
 
 	t.Run("an id with no row is 404, and a deleted file's bytes are 410", func(t *testing.T) {
-		for _, path := range []string{"/evidence/5f0c1d2e-3a4b-4c5d-8e6f-7a8b9c0d1e2f", "/evidence/not-an-id/content"} {
-			if resp, body := readEvidence(t, env, path, nil); resp.StatusCode != 404 {
+		for _, path := range []string{"/artifacts/5f0c1d2e-3a4b-4c5d-8e6f-7a8b9c0d1e2f", "/artifacts/not-an-id/content"} {
+			if resp, body := readArtifact(t, env, path, nil); resp.StatusCode != 404 {
 				t.Errorf("%s: expected 404, got %d: %s", path, resp.StatusCode, body)
 			}
 		}
-		o.rows.exec("UPDATE evidence_files SET deleted_at = ? WHERE id = ?", railsTime(o.rows.now), id)
-		if resp, body := readEvidence(t, env, "/evidence/"+id+"/content", nil); resp.StatusCode != 410 {
+		o.rows.exec("UPDATE artifacts SET deleted_at = ? WHERE id = ?", railsTime(o.rows.now), id)
+		if resp, body := readArtifact(t, env, "/artifacts/"+id+"/content", nil); resp.StatusCode != 410 {
 			t.Errorf("Expected 410, got %d: %s", resp.StatusCode, body)
 		}
-		resp, body := readEvidence(t, env, "/evidence/"+id, nil)
+		resp, body := readArtifact(t, env, "/artifacts/"+id, nil)
 		var row map[string]any
 		if err := json.Unmarshal(body, &row); err != nil || resp.StatusCode != 200 || row["deleted_at"] == nil {
 			t.Errorf("Expected 200 with the row's deleted_at, got %d: %s", resp.StatusCode, body)
 		}
 	})
 
-	t.Run("the same bytes after Evidence Retention deleted them are a new file", func(t *testing.T) {
-		stored := storedEvidence(t, env)
-		again := uploadEvidence(t, env, o.secret, laptopSession, "The checkout again", video, nil)
+	t.Run("the same bytes after Artifact Retention deleted them are a new file", func(t *testing.T) {
+		stored := storedArtifacts(t, env)
+		again := uploadArtifact(t, env, o.secret, laptopSession, "The checkout again", video, nil)
 		expectStatus(t, again, 201)
 		if again.body["id"] == id {
 			t.Fatalf("Expected a new row, got the deleted one: %s", again.raw)
 		}
-		if n := storedEvidence(t, env); n != stored+1 {
+		if n := storedArtifacts(t, env); n != stored+1 {
 			t.Errorf("Expected 1 new stored file, got %d after %d", n, stored)
 		}
-		resp, body := readEvidence(t, env, "/evidence/"+again.body["id"].(string)+"/content", nil)
+		resp, body := readArtifact(t, env, "/artifacts/"+again.body["id"].(string)+"/content", nil)
 		if resp.StatusCode != 200 || !bytes.Equal(body, video) {
 			t.Errorf("Expected 200 with the %d bytes, got %d with %d bytes", len(video), resp.StatusCode, len(body))
 		}

@@ -55,7 +55,7 @@ type Env struct {
 	// shell, for `review models`.
 	ClaudeEffort string
 	// ClaudeSessionID is ClaudeSessionEnv, which Claude Code sets in
-	// the environment of its Bash tool: the Agent session of `evidence
+	// the environment of its Bash tool: the Agent session of `artifact
 	// add`.
 	ClaudeSessionID string
 	// StartClaude starts Claude Code (claude) with args in dir, in place
@@ -275,11 +275,12 @@ Usage:
       Delete the schedule. The Runs that it started continue.
   solidtrace check [COMMAND...]
       Inside a Run only: the factory's tool runs the checks and records
-      them as Evidence (the command, the exit status, the time and the
-      last 100 lines of output). With no COMMAND, it runs each check of
-      the factory file; with a COMMAND, it runs that command (sh -c).
-      The next report sends the records. A check that you run with a
-      tool of your own is not a check. Exit 1 when a check failed.
+      them in the Run's artifacts (the command, the exit status, the
+      time and the last 100 lines of output). With no COMMAND, it runs
+      each check of the factory file; with a COMMAND, it runs that
+      command (sh -c). The next report sends the records. A check that
+      you run with a tool of your own is not a check. Exit 1 when a
+      check failed.
   solidtrace report --outcome done|needs-a-person|failed --summary TEXT
           [--question TEXT] [--cause-report TEXT]
       Inside a Run only: report the outcome of your work to the wrapper.
@@ -444,13 +445,13 @@ Usage:
       is no Agent task ID, or TITLE is not valid; when the file would be
       more than ` + strconv.Itoa(agenttask.FileLimit) + ` bytes, or is not a list of version 1; or when
       a change finds a symbolic link in the path, or the write fails.
-  solidtrace evidence add FILE... [--caption TEXT] [--session ID]
-      Upload each FILE as an Evidence file of the Agent session: a PNG,
-      JPEG, WebP or GIF image, or an MP4 or WebM video, of at most ` + evidenceLimit + `,
+  solidtrace artifact add FILE... [--caption TEXT] [--session ID]
+      Upload each FILE as an Artifact of the Agent session: a PNG,
+      JPEG, WebP or GIF image, or an MP4 or WebM video, of at most ` + artifactLimit + `,
       or a Markdown text file in UTF-8 (for example a test report) of at
       most ` + markdownLimit + `, that proves a PR. The Agent session is --session, else
       ` + ClaudeSessionEnv + `, which Claude Code sets. --caption (at most
-      ` + strconv.Itoa(agentapi.MaxEvidenceCaption) + ` characters) goes with each FILE. For each FILE it prints one
+      ` + strconv.Itoa(agentapi.MaxArtifactCaption) + ` characters) goes with each FILE. For each FILE it prints one
       line: the link to the file's page in Console, the type and the size.
       Members of the Organization open the link after they sign in. The
       same FILE again gives the same link. A FILE that fails prints its
@@ -516,8 +517,8 @@ func Run(ctx context.Context, args []string, env Env) int {
 		return reviewCommand(ctx, args[1:], env)
 	case "task":
 		return taskCommand(args[1:], env)
-	case "evidence":
-		return evidence(ctx, args[1:], env)
+	case "artifact":
+		return artifact(ctx, args[1:], env)
 	case "resume":
 		return resume(ctx, args[1:], env)
 	case "version", "--version":
