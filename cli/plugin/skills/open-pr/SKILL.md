@@ -81,12 +81,17 @@ Write the title and the body with two skills. The Skill tool runs neither, so re
 
 Where the two differ on the words, `wait-what` wins. With no pstack, follow `wait-what` only. The setup script of the plugin installs pstack.
 
-The title is one line that says what the change does. The body is a briefing that a reviewer reads in about one minute, in at most 60 lines. It has these sections, in this order:
+The title is one line that says what the change does. The body is a briefing that a reviewer reads in a few minutes, in at most 80 lines. It has these sections, in this order:
 
-- **What changes**: one `##` section for each change that a user or an operator sees, from the record's `story`, with no parent heading. The heading says the point, for example "Review records moves into Agent sessions". Say what changes and why. Name the routes, the limits and the fallbacks as the code names them.
-- **Where to look**: the two to four files or functions that a reviewer reads first, and why each one.
+- **What changes**: one `##` section for each change that a user or an operator sees, from the record's `story`, with no parent heading. The heading says the point, for example "Review records moves into Agent sessions". The reviewer did not see this work, and may not know this part of the product. So open each section with one or two sentences of context: the thing that the user sees, how it worked before, and what went wrong. For example, "A Dashboard chart reads its Logs from the Project of its Section. In a Section with no Project, the chart showed no data." Write it also when the fact is only in a commit message. Then say what changes and why, and name the routes, the limits, the fallbacks and the code as the code names them. When the change removes or changes code that more than one caller uses, say what it did and what it does now for each caller, not in one general sentence.
+- **Where to look**: the two to four files or functions that a reviewer reads first, and why each one. Each item must make sense without the other sections. A file that matters only to the test run goes in the Full run block of Evidence, not here.
   Then one line that names the files that a reviewer can skim, and why: generated files, lockfiles, test data, files renamed with no change (`R100` in `git diff --name-status -M <base>...HEAD`), and code that only moved. Leave out the line when there are none.
-- **Evidence**: the tests and checks that ran, what each one covers, and their result. Name each changed behavior that no test covers, and the suites that did not run. Then the links of the Artifacts (below), one on each line.
+- **Evidence**: one block for each claim, in the order of the What changes sections, so that the reviewer can match each claim to its proof. Before the blocks, one line tells how the live check ran: where, on which data, and whether it ran before or after the last changes. Add the link of the video of the whole journey when there is one. Leave out the line when no live check ran. Each block is a `###` heading that says the claim, then these bullets:
+  - **Test:** the test that proves the claim. Say that it failed without the fix when you saw it fail.
+  - **Live:** what the live check showed for this claim, or "The live check did not cover this."
+  - **Files:** the links of this claim's Artifacts (below), on one line.
+
+  A behavior that changed and that no test and no live check covers gets its block too, and the block says so. End with a **Full run** block: the totals of the suites that ran, the suites that did not run, the tests that failed and then passed when run again, and the repairs to test tools or test data. These do not prove a claim, so keep them out of the claim blocks.
 - **Review**, in short sentences. Group the items by what the reviewer does with them, so the risks come first:
   - First, one line with the count of review runs and of their findings, the count of each type (below), and how many findings are fixed, deferred, accepted as they are (`disputed` or `ignored_by_person`), left as trivial, or open. Leave out a count of 0.
   - **Check these before you merge:** each finding with the outcome `deferred`, `disputed`, `ignored_by_person` or `open`, with its outcome and why. Each confirmation that was not given, as **Not checked**. Each part of the work that the PR leaves out, and each step that the operator must know about, as **Not done**. Put the label with the most risk first, and in each label the item with the most risk first. Start each item with the risk.
@@ -115,7 +120,7 @@ Upload each file in its own call, with a caption that says what the file proves,
 solidtrace artifact add ~/.cache/solid-trace/verify/runs/20261122T085753Z-s1/evidence/review-records-list.png --caption "The Review records list, newest PR first"
 ```
 
-For each file, the command prints one line: the link, the type and the size, for example `https://console.example.com/acme/artifacts/7c1d2e3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f image/png 84 KB`. Write one Markdown link in Evidence for each line: `[Screenshot: <caption>](<link>)` for an `image/` type, `[Video: <caption>](<link>)` for a `video/` type, and `[Text: <caption>](<link>)` for a `text/` type.
+For each file, the command prints one line: the link, the type and the size, for example `https://console.example.com/acme/artifacts/7c1d2e3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f image/png 84 KB`. Put each link in the Files line of the claim that its file proves, with a short label that says what the file shows, for example `Logs page [before](<link>) / [after](<link>) · [Video: the chart menu](<link>)`. Start the label of a `video/` file with `Video:`, and of a `text/` file with `Text:`. The video of the whole journey goes in the line before the blocks.
 
 When a call exits with a code that is not 0, write no link for its file, and continue with the PR. In the final reply, give the file and the error that the command printed. For example, an old SolidTrace server says `this SolidTrace server is too old for Artifacts: ask the operator to upgrade it`.
 
