@@ -50,7 +50,7 @@ Rules for each `say` line:
 
 ## 4. Check the narration
 
-1. Read the pstack `unslop` skill, the last version of `~/.claude/plugins/cache/*/pstack/*/skills/unslop/SKILL.md`, and apply it to each `say` line and to the text of each `card`, `term` and `flow`. Keep the greeting, the thanks, the closing question, and the call phrases "Heads up", "Please confirm" and "Please check": rules 14, 20 and 22 do not apply to them. Leave `code` beats as they are.
+1. Read the pstack `unslop` skill, the last version of `~/.claude/plugins/cache/*/pstack/*/skills/unslop/SKILL.md`, and apply it to each `say` line and to the text of each `card`, `term` and `flow`. Keep the greeting, the thanks, the closing question, and the call phrases `Heads up`, `Please confirm` and `Please check`: rules 14, 20 and 22 do not apply to them. Leave `code` beats as they are.
 2. Then follow `${CLAUDE_SKILL_DIR}/listener-check.md`. Run it after unslop, because a rewrite can add a word that a listener does not know.
 
 ## 5. Render
