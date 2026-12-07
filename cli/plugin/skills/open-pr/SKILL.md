@@ -13,6 +13,7 @@ The person typed this command, so push the branch and open the PR without asking
 
 - **Step 1, a tree that is not clean:** commit the files that this session changed, with explicit paths. When other files are changed, stop and ask, because they are not yours.
 - **Step 2, the sessions:** use the current session, each `strong` session, and each session that the sub-agent finds `related`.
+- **Step 3, the `no-comments` encodings:** encode none, as step 3 says.
 - **Step 3.1, the deep review:** run it, unless a skip rule of step 3.1 applies. Do not skip it, and do not ask to skip it, to save usage.
 - **Steps 3.3 and 5, the findings for the person:** do not wait, and tell `security-review` that it is unattended. Keep your decision on each `high` finding. Do not fix an `ask` finding: it stays open, and the PR lists it in **Check these before you merge**. In `deep-review`, take the intent from the spec and the commits.
 
@@ -47,7 +48,7 @@ Each fix can add a new fault, so the reviews here run on the final diff, and sec
 
 **Clean up first.** Before the reviews, run the `deslop` skill on the diff, so that the reviews read the code that ships. Skip it when the diff changes no code. Its file is the first that exists of `"$(git rev-parse --show-toplevel)/.claude/skills/deslop/SKILL.md"`, `~/.claude/skills/deslop/SKILL.md` and `${CLAUDE_SKILL_DIR}/../deslop/SKILL.md` (the copy in this plugin). Read it and follow it, with `<base>` as its base. Run the tests that cover the files that you changed, and commit them with explicit paths and the subject `Clean up the branch before the final review`. With nothing to remove, commit nothing.
 
-**Then remove the comments.** After `deslop`, run `/no-comments` on the diff (the pstack `no-comments` skill). Skip it when the diff changes no code. Run the tests that cover the files that you changed, and commit them with explicit paths and the subject `Remove comments before the final review`. With nothing to remove, commit nothing.
+**Then remove the comments.** After `deslop`, run pstack's `no-comments` skill on the diff, with `<base>` as its base branch. Skip it when the diff changes no code. The Skill tool does not run it, so read its file and follow it. Find the file with `ls -d ~/.claude/plugins/cache/*/pstack/*/skills/no-comments/SKILL.md 2>/dev/null | sort -V | tail -1`. With no pstack, skip this step and say so in the final reply. The sub-agent that it spawns is `subagent_type: "pstack:comment-sicko"`. When it offers to encode a constraint comment as a type, a test or a lint, ask the person and wait. In unattended mode, encode none: delete the comment, and give the constraint in the final reply as open. Run the tests that cover the files that you changed, and commit them with explicit paths and the subject `Remove comments before the final review`. With nothing to remove, commit nothing.
 
 You read other skills' files here, and their `${CLAUDE_SKILL_DIR}` is not replaced when you read them. In each of them, it means the folder of that skill: `${CLAUDE_SKILL_DIR}/../deep-review` in `deep-review/SKILL.md`, and so on. In `code-review/SKILL.md` and `code-review/final-reviewer.md`, it means `${CLAUDE_SKILL_DIR}/../code-review`. Write the full path in each prompt that you give a reviewer.
 
@@ -74,12 +75,13 @@ When it finds problems, send the sub-agent the problems, wait for new notes, and
 
 ## 6. Write the PR
 
-Write the title and the body with two skills. The Skill tool runs neither, so read each file and follow it:
+Write the title and the body with three skills. The Skill tool runs none of them, so read each file and follow it:
 
 - **`wait-what`** sets the words: write the body as the re-pitch that it asks for, to a reviewer who did not see this work. Its file is the first that exists of `"$(git rev-parse --show-toplevel)/.claude/skills/wait-what/SKILL.md"`, `~/.claude/skills/wait-what/SKILL.md` and `${CLAUDE_SKILL_DIR}/../wait-what/SKILL.md` (the copy in this plugin).
 - **pstack's `technical-writing`** sets the form. Find its file with `ls -d ~/.claude/plugins/cache/*/pstack/*/skills/technical-writing/SKILL.md 2>/dev/null | sort -V | tail -1`.
+- **pstack's `unslop`** cleans the text last. When the title and the body are written, check them against each of its rules, and rewrite each line that breaks one. Find its file with `ls -d ~/.claude/plugins/cache/*/pstack/*/skills/unslop/SKILL.md 2>/dev/null | sort -V | tail -1`.
 
-Where the two differ on the words, `wait-what` wins. With no pstack, follow `wait-what` only. The setup script of the plugin installs pstack.
+Where they differ on the words, `wait-what` wins. The names of the code, and the words that the project's glossary or `CLAUDE.md` sets, stay as they are. With no pstack, follow `wait-what` only. The setup script of the plugin installs pstack.
 
 The title is one line that says what the change does. The body is a briefing that a reviewer reads in a few minutes, in at most 80 lines. It has these sections, in this order:
 
