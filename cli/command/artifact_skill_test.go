@@ -1,6 +1,7 @@
 package command_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -17,7 +18,6 @@ const (
 var (
 	skillExample = regexp.MustCompile("for example `([^`]+)`")
 	oldServer    = regexp.MustCompile("an old SolidTrace server says `([^`]+)`")
-	artifactPart = regexp.MustCompile("`open-pr/SKILL\\.md` › Write the PR › \\*\\*([^*]+)\\*\\*")
 )
 
 func skillArtifactCommand(t *testing.T, home string) ([]string, string) {
@@ -171,14 +171,28 @@ func skillStep(t *testing.T, path, heading string) string {
 	return m[1]
 }
 
-func TestTheUpdatePRSkillKeepsOnlyTheEarlierArtifactLinksThatStillProveThePRAndUploadsOnlyTheFilesOfItsRound(t *testing.T) {
-	step := skillStep(t, updatePRSkill, "Update the PR")
-	m := artifactPart.FindStringSubmatch(step)
-	if m == nil {
-		t.Fatalf("%s › Update the PR names no part of open-pr in the form \"`open-pr/SKILL.md` › Write the PR › **<part>**\": the test reads that form", updatePRSkill)
+// updatePRStep is the text of the step of update-pr that changes step n
+// of open-pr: "## Step <n>: <heading>".
+func updatePRStep(t *testing.T, n int, heading string) string {
+	t.Helper()
+	data, err := os.ReadFile(updatePRSkill)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if !strings.Contains(skillStep(t, openPRSkill, "Write the PR"), "\n**"+m[1]+".**") {
-		t.Errorf("%s › Write the PR has no part that starts \"**%s.**\", which %s › Update the PR names", openPRSkill, m[1], updatePRSkill)
+	if !strings.Contains(string(data), "follow its steps 1 to 8 with the changes below") {
+		t.Fatalf("%s does not say that it follows the steps 1 to 8 of open-pr: the tests read its steps as changes of those", updatePRSkill)
+	}
+	m := regexp.MustCompile(fmt.Sprintf(`(?ms)^## Step %d: %s\n(.*?)(?:^## |\z)`, n, regexp.QuoteMeta(heading))).FindStringSubmatch(string(data))
+	if m == nil {
+		t.Fatalf("%s has no step heading of the form \"## Step %d: %s\"", updatePRSkill, n, heading)
+	}
+	return m[1]
+}
+
+func TestTheUpdatePRSkillKeepsOnlyTheEarlierArtifactLinksThatStillProveThePRAndUploadsOnlyTheFilesOfItsRound(t *testing.T) {
+	step := updatePRStep(t, 6, "write the PR")
+	if !strings.Contains(skillStep(t, openPRSkill, "Write the PR"), "\n**The Artifacts.**") {
+		t.Errorf("%s › Write the PR has no part that starts \"**The Artifacts.**\", which update-pr follows to upload the files of its round", openPRSkill)
 	}
 	for _, sentence := range []string{
 		"Keep the link of an Artifact of the earlier body only when its file still shows how the PR works now.",
@@ -187,7 +201,7 @@ func TestTheUpdatePRSkillKeepsOnlyTheEarlierArtifactLinksThatStillProveThePRAndU
 		"An upload of the same file in the same Agent session gives its earlier link, and keeps the caption of its first upload",
 	} {
 		if !strings.Contains(step, sentence) {
-			t.Errorf("%s › Update the PR does not say %q", updatePRSkill, sentence)
+			t.Errorf("%s › Step 6 does not say %q", updatePRSkill, sentence)
 		}
 	}
 }
