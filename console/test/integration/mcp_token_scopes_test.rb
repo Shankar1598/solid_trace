@@ -141,7 +141,7 @@ class McpTokenScopesTest < ActionDispatch::IntegrationTest
     assert_includes names, "whoami"
     assert_includes names, "query_logs"
     assert_includes names, "get_issue"
-    %w[create_dashboard update_issue add_comment submit_skill_feedback rotate_key delete_monitor run_monitor invite_member set_monitor_status_integration].each do |name|
+    %w[create_dashboard update_issue add_comment submit_skill_feedback update_skill_feedback rotate_key delete_monitor run_monitor invite_member set_monitor_status_integration].each do |name|
       assert_not_includes names, name
     end
     assert tools.all? { |tool| tool.dig("annotations", "readOnlyHint") == true }
@@ -249,6 +249,23 @@ class McpTokenScopesTest < ActionDispatch::IntegrationTest
     assert_response :ok
     assert_not response.parsed_body.dig("result", "isError"), tool_text
     assert_match '"trigger":"agent"', tool_text
+  end
+
+  test "with mcp:read, update_skill_feedback gets 403; with mcp, it adds a note and closes the report" do
+    feedback = create_skill_feedback
+    _, reader = issue(scopes: [ "mcp:read" ])
+    arguments = { organization: "acme", id: feedback.id, note: "Fixed.", status: "closed" }
+
+    mcp "tools/call", token: reader, name: "update_skill_feedback", arguments: arguments
+    assert_response :forbidden
+    assert_match "update_skill_feedback changes things", response.parsed_body["error"]
+    assert_not feedback.reload.closed?
+
+    _, writer = issue(scopes: [ "mcp" ])
+    mcp "tools/call", token: writer, name: "update_skill_feedback", arguments: arguments
+    assert_not response.parsed_body.dig("result", "isError"), tool_text
+    assert feedback.reload.closed?
+    assert_equal [ "Fixed." ], feedback.notes.pluck(:text)
   end
 
   test "mcp holds mcp:read: a token with both can call a write tool" do
@@ -382,6 +399,11 @@ class McpTokenScopesTest < ActionDispatch::IntegrationTest
     mcp "tools/call", token: secret, name: "update_issue", arguments: { project: "shop", issue: target.number, status: "resolved" }
     assert_response :forbidden
     assert target.reload.unresolved?
+
+    feedback = create_skill_feedback
+    mcp "tools/call", token: secret, name: "update_skill_feedback", arguments: { id: feedback.id, status: "closed" }
+    assert_response :forbidden
+    assert_not feedback.reload.closed?
   end
 
   # The Dispatcher finds the id of each Factory setting's Project with
@@ -439,6 +461,11 @@ class McpTokenScopesTest < ActionDispatch::IntegrationTest
   end
 
   private
+
+  def create_skill_feedback
+    @acme.skill_feedbacks.create!(organization_user: @user.organization_users.find_by!(organization: @acme), skill: "open-pr",
+                                  kind: "missing_context", trigger: "agent", text: "The body had no context.")
+  end
 
   def issue(scopes:, organization_id: @acme.id, **fields)
     ApiToken.issue!(user: @user, name: "Token", scopes: scopes, organization_id: organization_id, **fields)

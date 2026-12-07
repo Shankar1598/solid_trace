@@ -50,6 +50,7 @@ module McpServer
     McpTools::GetArtifact,
     McpTools::SubmitSkillFeedback,
     McpTools::ListSkillFeedback,
+    McpTools::UpdateSkillFeedback,
     McpTools::ListRuns,
     McpTools::GetRun,
     McpTools::StartRun,
@@ -91,7 +92,7 @@ module McpServer
     list_review_records lists the Review record of each PR, and get_review_record reads one, with its findings in pages: each finding of its reviews, every decision on it, and what the reviews missed.
     list_artifacts lists the Artifacts that agents uploaded to prove their PRs, by Agent session, and get_artifact reads one, with the text of a Markdown file.
     list_runs lists the factory's Runs, and get_run reads one Run's Executions, report and events.
-    submit_skill_feedback sends a Skill feedback report when an output of a skill did not help its reader, and list_skill_feedback lists the reports with their counts.
+    submit_skill_feedback sends a Skill feedback report when an output of a skill did not help its reader, list_skill_feedback lists the reports with their counts, and update_skill_feedback adds a note to a report, closes it or opens it again.
     An answer ends with a link to the Console page that shows it, for the user to open.
   TEXT
 
