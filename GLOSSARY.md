@@ -329,7 +329,7 @@ The commit that the last review of a PR saw: the `head` of the review run with t
 _Avoid_: last reviewed commit, review head
 
 **Skill feedback**:
-A report that a member's agent sends through the **MCP server** when an output of a skill (such as a PR body from `open-pr`) did not help the person who read it: the skill, the kind (`missing_context`, `wrong_claim`, `unclear_word`, `too_long` or `other`), the trigger (`person` when a person asked for it, `agent` when the agent sent it by itself), the text, and optionally the PR and the **Agent session** of the agent that sent it. The plugin's `skill-feedback` skill sends it, only from a **Captured repository**. Console keeps it in the **Organization**, and every member reads it. Several reports about one output stay separate.
+A report that a member's agent sends through the **MCP server** when an output of a skill (such as a PR body from `open-pr`) did not help the person who read it: the skill, the kind (`missing_context`, `wrong_claim`, `unclear_word`, `too_long` or `other`), the trigger (`person` when a person asked for it, `agent` when the agent sent it by itself), the text, and optionally the PR and the **Agent session** of the agent that sent it. The plugin's `skill-feedback` skill sends it, only from a **Captured repository**. Console keeps it in the **Organization**, and every member reads it. A report is open until a member closes it, and a member can open it again. Members add notes to it, such as what they changed in the skill; a note is not changed or deleted. Several reports about one output stay separate.
 _Avoid_: feedback (alone), feedback report, PR feedback (that is a Run's)
 
 **Artifact**:
