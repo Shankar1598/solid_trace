@@ -29,7 +29,7 @@ module McpTools
 
       SkillFeedback.transaction do
         feedback.notes.create!(organization_user: membership, text: arguments[:note].to_s) if arguments.key?(:note)
-        feedback.update!(closed_at: arguments[:status] == "closed" ? feedback.closed_at || Time.current : nil) if arguments.key?(:status)
+        arguments[:status] == "closed" ? feedback.close! : feedback.reopen! if arguments.key?(:status)
       end
 
       json({ skill_feedback: feedback_json(feedback.reload) })

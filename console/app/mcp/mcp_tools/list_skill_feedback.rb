@@ -35,13 +35,13 @@ module McpTools
     argument :limit, { type: "integer", minimum: 1, maximum: MOST, description: "The most reports in the rows, #{DEFAULT_LIMIT} when left out." }
 
     def run
-      filtered = organization.skill_feedbacks.where(created_at: feedback_range.from..feedback_range.to)
+      without_status = organization.skill_feedbacks.where(created_at: feedback_range.from..feedback_range.to)
         .where(arguments.slice(*COUNTED).compact_blank)
-      selected = arguments[:status].present? ? filtered.with_status(arguments[:status]) : filtered
+      selected = arguments[:status].present? ? without_status.with_status(arguments[:status]) : without_status
       rows = selected.includes(:organization, organization_user: :user, notes: { organization_user: :user })
         .order(created_at: :desc, id: :desc).limit(limit + 1).to_a
       counts = COUNTED.index_with { |column| selected.group(column).count.sort_by { |name, count| [ -count, name ] }.to_h }
-      counts[:status] = SkillFeedback::STATUSES.index_with { |status| filtered.with_status(status).count }
+      counts[:status] = SkillFeedback::STATUSES.index_with { |status| without_status.with_status(status).count }
 
       json({ skill_feedback: rows.first(limit).map { |feedback| feedback_json(feedback) }, counts: counts, more: rows.size > limit,
              range: { from: feedback_range.from.utc.iso8601, to: feedback_range.to.utc.iso8601 } })

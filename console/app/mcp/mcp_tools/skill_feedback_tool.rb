@@ -19,7 +19,7 @@ module McpTools
     end
 
     def person_json(membership)
-      membership.user&.then { |user| { id: user.id, name: user.name } }
+      { id: membership.user.id, name: membership.user.name }
     end
   end
 end
