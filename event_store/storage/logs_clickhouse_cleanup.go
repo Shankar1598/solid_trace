@@ -36,18 +36,51 @@ type DayFamily struct {
 	// logs is set on LogDays alone, whose days are also in the old Log
 	// files from before the switch.
 	logs bool
+	// counts is set on CountDays alone, whose days take little disk.
+	counts bool
 }
 
-// LogDays are a Project's Logs and what is counted from them. The Ingest
-// counts' day is the day of arrival, not the Logs' own.
+// LogDays are a Project's Logs and what is counted from them for Queries.
 var LogDays = DayFamily{
 	Name:       "Logs",
-	Tables:     []string{"logs", "log_minute_counts", "log_key_counts", "log_ingest_counts", "log_source_counts"},
+	Tables:     []string{"logs", "log_minute_counts", "log_key_counts"},
 	TimeColumn: "time",
 	logs:       true,
 }
 
-// dayFamilies are EventStore's families of day tables.
+// CountDays are a Project's Ingest counts and Source counts, which the
+// Overview reads. They outlive the Logs (CountRetention). The disk limit
+// leaves them out, and their parts move to the bucket once 31 days old
+// (countsTTLs), not local_cache_hours old. The Ingest counts' day is the
+// day of arrival, not the Logs' own.
+var CountDays = DayFamily{
+	Name:   "Ingest and Source counts",
+	Tables: []string{"log_ingest_counts", "log_source_counts"},
+	counts: true,
+}
+
+// countsKeptDays is the fewest days a Project keeps its CountDays, so that
+// the Overview shows a year of them whatever its Retention.
+const countsKeptDays = 365
+
+// CountRetention is the Retention of CountDays, from logRetention, the
+// Retention of Logs: for each Project, its Log Retention or countsKeptDays,
+// whichever is longer. A Project with no valid Retention keeps its 0.
+func CountRetention(logRetention func() (map[uint32]int, error)) func() (map[uint32]int, error) {
+	return func() (map[uint32]int, error) {
+		retention, err := logRetention()
+		for projectID, days := range retention {
+			if days > 0 {
+				retention[projectID] = max(days, countsKeptDays)
+			}
+		}
+		return retention, err
+	}
+}
+
+// dayFamilies are EventStore's families of day tables that local_cache_hours
+// moves to the bucket and the Overview's Storage counts. CountDays is not
+// one of them.
 var dayFamilies = []DayFamily{LogDays, SpanDays, AgentDays}
 
 // cleanupTimeout bounds a deletion, or a pass of the disk limit, whose moves
@@ -360,10 +393,14 @@ func (s *ClickHouseLogs) LogDiskUse() ([]LogDayUse, error) {
 // oldest days, those of old files before the oldest partitions. A Project's
 // day goes from every family at once, each main table's partition with what
 // is counted from it.
+//
+// It leaves out CountDays: they outlive the Logs, so their days would be
+// the oldest, and go first while they free almost no disk.
 func (s *ClickHouseLogs) EnforceDiskLimit(limit LogDiskLimit, families []DayFamily) error {
 	if limit.Bytes <= 0 {
 		return fmt.Errorf("no Log disk limit: %d bytes", limit.Bytes)
 	}
+	families = slices.DeleteFunc(slices.Clone(families), func(f DayFamily) bool { return f.counts })
 	ctx, cancel := context.WithTimeout(context.Background(), cleanupTimeout)
 	defer cancel()
 	measure := func() ([]logDay, []oldLocalDay, int64, error) {

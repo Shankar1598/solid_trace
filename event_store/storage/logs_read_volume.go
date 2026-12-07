@@ -16,7 +16,9 @@ import (
 // that the range holds.
 type LogVolume struct {
 	From, To time.Time
-	// Days are the days of the range with Source counts, oldest first.
+	// Days are the days of the range with Source counts and counts by
+	// minute, oldest first. Retention deletes a day's counts by minute with
+	// its Logs, and keeps its Source counts longer.
 	Days []DayVolume
 }
 
@@ -27,7 +29,7 @@ type DayVolume struct {
 	Sources []SourceVolume
 	// Logs is the whole day's Logs by the counts by minute, and Share the
 	// part of them in the range: 1 for a day the range covers, else by the
-	// counts by minute, or by time for a day they hold none of.
+	// counts by minute.
 	Logs  int64
 	Share float64
 }
@@ -104,14 +106,14 @@ func (s *ClickHouseLogs) LogVolume(ctx context.Context, projectID uint32, from, 
 	}
 
 	for _, d := range days {
+		if d.Logs == 0 {
+			continue
+		}
 		start, end := latestTime(d.Day, from), earliestTime(d.Day.Add(24*time.Hour), to)
-		switch {
-		case start.Equal(d.Day) && end.Equal(d.Day.Add(24*time.Hour)):
+		if start.Equal(d.Day) && end.Equal(d.Day.Add(24*time.Hour)) {
 			d.Share = 1
-		case d.Logs > 0:
+		} else {
 			d.Share = float64(inRange[d.Day]) / float64(d.Logs)
-		default:
-			d.Share = float64(end.Sub(start)) / float64(24*time.Hour)
 		}
 		volume.Days = append(volume.Days, *d)
 	}

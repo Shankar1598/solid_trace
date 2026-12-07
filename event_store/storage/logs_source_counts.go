@@ -156,22 +156,30 @@ type LogProjectDay struct {
 	Day       time.Time
 }
 
+// SourceCountDay is a Project's day with Source counts, and the bytes Log
+// processing kept of it.
+type SourceCountDay struct {
+	LogProjectDay
+	KeptBytes int64
+}
+
 // SourceCountDays lists the days from the day of from to the day of to that
 // each Project of projectIDs has Source counts of, in no order. A day of
 // Logs stored before Source counts began has none.
-func (s *ClickHouseLogs) SourceCountDays(ctx context.Context, projectIDs []uint32, from, to time.Time) ([]LogProjectDay, error) {
+func (s *ClickHouseLogs) SourceCountDays(ctx context.Context, projectIDs []uint32, from, to time.Time) ([]SourceCountDay, error) {
 	rows, err := s.conn.Query(ctx, `
-		SELECT DISTINCT project_id, day
+		SELECT project_id, day, sum(bytes)
 		FROM log_source_counts
-		WHERE project_id IN ? AND day >= toDate(?) AND day <= toDate(?)`, projectIDs, dayString(from), dayString(to))
+		WHERE project_id IN ? AND day >= toDate(?) AND day <= toDate(?)
+		GROUP BY project_id, day`, projectIDs, dayString(from), dayString(to))
 	if err != nil {
 		return nil, fmt.Errorf("list the days with Source counts: %w", err)
 	}
 	defer rows.Close()
-	var days []LogProjectDay
+	var days []SourceCountDay
 	for rows.Next() {
-		var d LogProjectDay
-		if err := rows.Scan(&d.ProjectID, &d.Day); err != nil {
+		var d SourceCountDay
+		if err := rows.Scan(&d.ProjectID, &d.Day, &d.KeptBytes); err != nil {
 			return nil, err
 		}
 		d.Day = LogDay(d.Day)

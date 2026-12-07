@@ -65,7 +65,7 @@ The EventStore module that authenticates incoming Logs, normalises them, stores 
 _Avoid_: shipper endpoint, collector
 
 **Ingest counts**:
-Log ingest's per-second counts of what arrived per Project: Logs received, bytes received (decoded and as sent), requests, unreadable Logs, Logs filtered out as not of a **Captured repository** and requests turned away as overloaded, by second of arrival. Kept in memory and written to ClickHouse about once a second; deleted with the Project's days by Retention, Project deletion and the disk limit.
+Log ingest's per-second counts of what arrived per Project: Logs received, bytes received (decoded and as sent), requests, unreadable Logs, Logs filtered out as not of a **Captured repository** and requests turned away as overloaded, by second of arrival. Kept in memory and written to ClickHouse about once a second. Kept for the Project's Retention or 365 days, whichever is longer, so the Overview shows what arrived also after Retention deletes the Logs. Deleted with the Project. The disk limit does not delete them. With a bucket, they move there when they are 31 days old.
 _Avoid_: ingest metrics, ingest stats, throughput log
 
 **Source**:
@@ -73,7 +73,7 @@ A Service and `file` of one Project together: what the Overview's Biggest source
 _Avoid_: "source" for a Service alone
 
 **Source counts**:
-Log processing's daily counts of Logs and bytes per Project, Service and `file`, by the Logs' own UTC day, with the Logs the Log transform dropped.
+Log processing's daily counts of Logs and bytes per Project, Service and `file`, by the Logs' own UTC day, with the Logs the Log transform dropped. Kept, deleted and moved to the bucket as **Ingest counts** are.
 _Avoid_: source stats, top talkers
 
 **Log batch**:

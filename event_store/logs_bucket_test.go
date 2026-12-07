@@ -199,18 +199,82 @@ func TestWithABucketTheDiskLimitDeletesNothingWhenAMoveFails(t *testing.T) {
 // writes it, by table.
 func dayTablesTTL(t *testing.T, env *TestEnv) map[string]string {
 	t.Helper()
-	ttls := map[string]string{}
+	var tables []string
 	for _, f := range []storage.DayFamily{storage.LogDays, storage.SpanDays, storage.AgentDays} {
+		tables = append(tables, f.Tables[0])
+	}
+	return tablesTTL(t, env, tables...)
+}
+
+// tablesTTL is the TTL of each table, as system.tables writes it, by table.
+func tablesTTL(t *testing.T, env *TestEnv, tables ...string) map[string]string {
+	t.Helper()
+	ttls := map[string]string{}
+	for _, table := range tables {
 		var engine string
 		if err := env.ClickHouse.Conn().QueryRow(context.Background(),
-			"SELECT engine_full FROM system.tables WHERE database = currentDatabase() AND name = ?", f.Tables[0]).Scan(&engine); err != nil {
-			t.Fatalf("Read the %s table's TTL: %v", f.Tables[0], err)
+			"SELECT engine_full FROM system.tables WHERE database = currentDatabase() AND name = ?", table).Scan(&engine); err != nil {
+			t.Fatalf("Read the %s table's TTL: %v", table, err)
 		}
 		_, ttl, _ := strings.Cut(engine, " TTL ")
 		ttl, _, _ = strings.Cut(ttl, " SETTINGS ")
-		ttls[f.Tables[0]] = ttl
+		ttls[table] = ttl
 	}
 	return ttls
+}
+
+// The Ingest counts and Source counts outlive the Logs. With a bucket, their
+// parts move there once 31 days old, whatever the hours on local disk. With
+// no bucket, they stay on local disk.
+func TestWithABucketTheCountsMoveThereOnce31DaysOld(t *testing.T) {
+	env, now := setupBucketTestEnv(t, 24)
+	defer env.Cleanup()
+	ctx := context.Background()
+	conn := env.ClickHouse.Conn()
+
+	want := map[string]string{
+		"log_ingest_counts": "toDateTime(second) + toIntervalHour(744) TO VOLUME 'bucket'",
+		"log_source_counts": "toDateTime(day) + toIntervalHour(744) TO VOLUME 'bucket'",
+	}
+	if got := tablesTTL(t, env, storage.CountDays.Tables...); !maps.Equal(got, want) {
+		t.Fatalf("Expected the counts' TTL %v, got %v", want, got)
+	}
+
+	old, recent := now.AddDate(0, 0, -40), now.AddDate(0, 0, -20)
+	for _, day := range []time.Time{old, recent} {
+		if err := conn.Exec(ctx, `INSERT INTO log_source_counts (project_id, day, service, file, logs, bytes, logs_dropped_by_transform)
+			VALUES (123, ?, 'web', '', 1, 10, 0)`, day.Format(time.DateOnly)); err != nil {
+			t.Fatalf("Insert the Source counts of %s: %v", day.Format(time.DateOnly), err)
+		}
+	}
+	inBucket := func(day time.Time) bool {
+		t.Helper()
+		var remote, parts uint64
+		if err := conn.QueryRow(ctx, `
+			SELECT countIf(disk_name IN (SELECT name FROM system.disks WHERE is_remote)), count()
+			FROM system.parts
+			WHERE database = currentDatabase() AND table = 'log_source_counts' AND active AND partition_id = ?`,
+			"123-"+day.Format("20060102")).Scan(&remote, &parts); err != nil {
+			t.Fatalf("Read the parts of %s: %v", day.Format(time.DateOnly), err)
+		}
+		return parts > 0 && remote == parts
+	}
+	waitFor(t, 30*time.Second, "the Source counts of 40 days ago moved to the bucket", func() bool { return inBucket(old) })
+	if inBucket(recent) {
+		t.Errorf("Expected the Source counts of 20 days ago on local disk")
+	}
+
+	noBucket, err := storage.NewClickHouse(env.ClickHouseConfig, nil)
+	if err != nil {
+		t.Fatalf("Open ClickHouse with no bucket: %v", err)
+	}
+	defer noBucket.Close()
+	if err := noBucket.Prepare(ctx); err != nil {
+		t.Fatalf("Prepare ClickHouse with no bucket: %v", err)
+	}
+	if got := tablesTTL(t, env, storage.CountDays.Tables...); !maps.Equal(got, map[string]string{"log_ingest_counts": "", "log_source_counts": ""}) {
+		t.Errorf("Expected no TTL on the counts with no bucket, got %v", got)
+	}
 }
 
 // Every day table moves its parts by the hours on local disk Console has,

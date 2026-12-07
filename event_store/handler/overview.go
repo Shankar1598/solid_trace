@@ -104,7 +104,7 @@ type overviewData struct {
 	// Each source's Source counts over the range's days, the Project days
 	// that have them, and the install's first day of them.
 	sources         []storage.SourceCount
-	sourceDays      []storage.LogProjectDay
+	sourceDays      []storage.SourceCountDay
 	sourcesSince    time.Time
 	hasSourcesSince bool
 	// The range's days of stored Spans.
@@ -216,9 +216,10 @@ func (h *OverviewHandler) overviewParts(q overviewQuery, d *overviewData) []func
 //   - ingest_counts_since: the first second Ingest counts hold for any
 //     Project, so a range that starts before it isn't read as quiet.
 //   - source_counts_since: the first day Source counts hold for any
-//     Project, null with none; and band.stored_counted_bytes and each
-//     Project's, the stored bytes of only the Project days that have Source
-//     counts, so kept over stored compares the same days.
+//     Project, null with none; and band.kept_counted_bytes and
+//     stored_counted_bytes and each Project's, the kept and stored bytes of
+//     only the Project days that have Source counts and are still stored,
+//     so kept over stored compares the same days.
 //   - has_logs: whether any of the Projects has Logs stored of any day, or
 //     Ingest counts of Logs received.
 //   - spans, and each Project's: received, the Spans of the Transactions
@@ -322,6 +323,7 @@ type (
 		Kept               overviewKept     `json:"kept"`
 		DroppedByTransform int64            `json:"dropped_by_transform"`
 		Stored             overviewStored   `json:"stored"`
+		KeptCountedBytes   int64            `json:"kept_counted_bytes"`
 		StoredCountedBytes int64            `json:"stored_counted_bytes"`
 	}
 	overviewSpans struct {
@@ -381,6 +383,7 @@ type (
 		Kept               overviewKept     `json:"kept"`
 		DroppedByTransform int64            `json:"dropped_by_transform"`
 		FilteredLogs       int64            `json:"filtered_logs"`
+		KeptCountedBytes   int64            `json:"kept_counted_bytes"`
 		StoredCountedBytes int64            `json:"stored_counted_bytes"`
 		Spans              overviewSpans    `json:"spans"`
 	}
