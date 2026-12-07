@@ -4,14 +4,21 @@
 # ///
 """Make the same-page brief from a beat file. See brief.md for the beat file.
 
-Usage: python3 brief.py <folder>/beats.json [--video [--voice af_heart]]
+Usage: python3 brief.py <folder>/beats.json [--video [--by-scene] [--voice af_heart]]
+       python3 brief.py <folder>/beats.json --say-lines
 
 With no option, it writes same-page.html next to the beat file: a page with no
 outside files. --video needs a 'say' line in each beat, and uv
 (uv run --script brief.py ... --video), ffmpeg and Node. It writes
 same-page.mp4, narration.md (each spoken line with its time), stills/ (one
 frame at the end of each scene), and the parts it built them from. A rerun
-voices only the lines that changed.
+voices only the lines that changed. The video has one MP4 chapter marker per
+kicker. --by-scene renders each scene as its own clip and keeps the clips, so a
+rerun renders only the scenes that changed. --say-lines prints the spoken lines,
+numbered, and stops.
+
+A code beat whose lines start with '+', '-' or '@@' is a diff: its added lines
+show in green and its removed lines in red.
 """
 import argparse, hashlib, html, io, json, os, pathlib, re, shutil, subprocess, sys, tarfile, time, urllib.request
 
@@ -350,13 +357,22 @@ def item(eid, kind, v):
     if kind == "card": return f'<div class="card hl" id="{eid}"><div class="label">{e(v[0])}</div><div class="text">{e(v[1])}</div></div>'
     if kind == "question": return f'<div class="q hl" id="{eid}"><div class="ask">{e(v[0])}</div><div class="g">{e(v[1])}</div></div>'
     if kind == "diagram": return f'<div class="hl dgv" id="{eid}">{diagram_svg(v, eid)}</div>'
-    if kind == "code": return f'<pre class="code hl" id="{eid}">' + "\n".join(f'<span class="cmd">{e(x)}</span>' if x.startswith("$ ") else e(x) for x in v) + "</pre>"
+    if kind == "code":
+        if any(x.startswith(("+", "-", "@@")) for x in v):
+            def cl(x):
+                c = "add" if x.startswith("+") else "del" if x.startswith("-") else "hunk" if x.startswith("@") else "ctx"
+                return f'<span class="{c}">{e(x) or " "}</span>'
+            return f'<pre class="code diff hl" id="{eid}">' + "".join(cl(x) for x in v) + "</pre>"
+        return f'<pre class="code hl" id="{eid}">' + "\n".join(f'<span class="cmd">{e(x)}</span>' if x.startswith("$ ") else e(x) for x in v) + "</pre>"
     raise AssertionError(kind)
 
 
-def page(doc, scenes, gsap):
+def page(doc, scenes, gsap, kickers=None):
+    """kickers: all the kickers of the video, when scenes is one scene of it (--by-scene)."""
     body, anim = [], []
-    chapters = "".join(f'<span id="ch{i}" data-on="{int(i == 0)}">{e(sc["kicker"])}</span>' for i, sc in enumerate(scenes))
+    uk = kickers or list(dict.fromkeys(sc["kicker"] for sc in scenes))
+    on = uk.index(scenes[0]["kicker"])
+    chapters = "".join(f'<span id="ch{i}" data-on="{int(i == on)}">{e(k)}</span>' for i, k in enumerate(uk))
     for si, sc in enumerate(scenes):
         parts, rows, steps, outs = [f'<div class="kicker">{e(sc["kicker"])}</div>'], {}, [], []
         for bi, b in enumerate(sc["beats"]):
@@ -376,7 +392,7 @@ def page(doc, scenes, gsap):
         if outs: parts.append('<div class="outs">' + "".join(outs) + "</div>")
         body.append(f'<section class="clip scene" data-start="{sc["start"]:.3f}" data-duration="{sc["end"] - sc["start"]:.3f}" data-track-index="1">{"".join(parts)}</section>')
         if si:
-            anim.append(f'tl.set("#ch{si - 1}", {{attr: {{"data-on": 0}}}}, {sc["start"]:.2f}); tl.set("#ch{si}", {{attr: {{"data-on": 1}}}}, {sc["start"]:.2f});')
+            anim.append(f'tl.set("#chap span", {{attr: {{"data-on": 0}}}}, {sc["start"]:.2f}); tl.set("#ch{uk.index(sc["kicker"])}", {{attr: {{"data-on": 1}}}}, {sc["start"]:.2f});')
     end = scenes[-1]["end"]
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=1920, height=1080"><title>{e(doc["title"])}</title>
@@ -414,6 +430,10 @@ h2 {{ font:900 58px/1.1 Inter, sans-serif; letter-spacing:-.02em; }}
 .q .ask {{ font:700 46px/1.2 Inter, sans-serif; }} .q .g {{ font:400 38px/1.3 Inter, sans-serif; color:var(--guess); margin-top:12px; }}
 .code {{ background:#05080c; border:2px solid var(--line); border-radius:18px; padding:28px 36px; font:500 32px/1.45 ui-monospace, "DejaVu Sans Mono", monospace; color:var(--dim); white-space:pre-wrap; }}
 .code .cmd {{ color:var(--ink); }}
+.code.diff {{ font-size:25px; line-height:1.5; padding:22px 0; white-space:pre; overflow:hidden; }}
+.code.diff span {{ display:block; padding:0 30px; }}
+.code.diff .add {{ background:#12261e; color:#7ee2a8; }} .code.diff .del {{ background:#2d1215; color:#ffa198; }}
+.code.diff .hunk {{ color:#8a99ab; background:#121d2f; }} .code.diff .ctx {{ color:#c9d4df; }}
 {DIAGRAM_CSS}
 .dgv {{ max-width:1300px; }} .dgv .dg-notes {{ display:none; }} .dgv svg {{ max-height:760px; width:auto; max-width:100%; }} .dgv .e text {{ stroke:var(--ground); }}
 .sub {{ position:absolute; left:160px; right:160px; bottom:40px; font:500 30px/1.35 Inter, sans-serif; color:var(--ink); text-align:center; opacity:0; z-index:2; text-shadow:0 2px 8px #000; }}
@@ -555,8 +575,15 @@ def main():
     ap.add_argument("beats", type=pathlib.Path)
     ap.add_argument("--voice", default="af_heart")
     ap.add_argument("--video", action="store_true")
+    ap.add_argument("--by-scene", action="store_true", help="render each scene as its own clip, reuse unchanged clips, join them")
+    ap.add_argument("--say-lines", action="store_true", help="print the spoken lines, numbered, and stop")
     ap.add_argument("--out", type=pathlib.Path, help="the page to write (default: same-page.html next to the beat file)")
     args = ap.parse_args()
+    if args.say_lines:
+        doc = load_beats(args.beats, need_say=True)
+        lines = [b["say"] for sc in doc["scenes"] for b in sc["beats"]]
+        print("\n".join(f"{n}. {say}" for n, say in enumerate(lines, 1)))
+        return
     doc = load_beats(args.beats, need_say=args.video)
     out = args.out or args.beats.resolve().parent / "same-page.html"
     out.write_text(brief_page(doc))
@@ -575,10 +602,14 @@ def main():
     (work / "index.html").write_text(page(doc, scenes, gsap))
     (work / "narration.md").write_text(narration(doc, scenes))
     t1 = time.time()
+    if args.by_scene:
+        render_by_scene(doc, scenes, gsap, work, t0, t1)
+        return
     mp4 = work / "same-page.mp4"
     env = {**os.environ, "DO_NOT_TRACK": "1", "HYPERFRAMES_NO_TELEMETRY": "1"}
     subprocess.run(["npx", "--yes", HYPERFRAMES, "render", str(work), "-o", str(mp4), "--fps", "24", "--quiet"],
                    check=True, env=env)
+    add_chapters(mp4, scenes)
     t2 = time.time()
     stills = work / "stills"
     shutil.rmtree(stills, ignore_errors=True)
@@ -589,6 +620,66 @@ def main():
     print(f"video: {mp4} ({scenes[-1]['end']:.0f} s long)")
     print(f"narration: {work / 'narration.md'}; stills: {stills}/ (one per scene)")
     print(f"time: voice and page {t1 - t0:.0f} s, render {t2 - t1:.0f} s")
+
+
+def add_chapters(mp4, scenes):
+    """Write one MP4 chapter marker per kicker, so players list and seek the chapters."""
+    starts = []
+    for sc in scenes:
+        if not starts or starts[-1][0] != sc["kicker"]:
+            starts.append((sc["kicker"], sc["start"]))
+    meta = [";FFMETADATA1"]
+    for i, (k, st) in enumerate(starts):
+        end = starts[i + 1][1] if i + 1 < len(starts) else scenes[-1]["end"]
+        meta += ["[CHAPTER]", "TIMEBASE=1/1000", f"START={int(st * 1000)}", f"END={int(end * 1000)}", f"title={k}"]
+    meta_file, tmp = mp4.with_suffix(".chapters.txt"), mp4.with_suffix(".tmp.mp4")
+    meta_file.write_text("\n".join(meta) + "\n")
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(mp4), "-i", str(meta_file), "-map", "0",
+                    "-map_metadata", "1", "-map_chapters", "1", "-c", "copy", str(tmp)], check=True)
+    tmp.replace(mp4)
+
+
+def render_by_scene(doc, scenes, gsap, work, t0, t1):
+    """Render each scene as its own clip, keyed by its page and its voice, so a rerun renders only
+    the scenes that changed; then join the clips without encoding them again."""
+    uk = list(dict.fromkeys(sc["kicker"] for sc in scenes))
+    cache = work / "clips"
+    cache.mkdir(exist_ok=True)
+    env = {**os.environ, "DO_NOT_TRACK": "1", "HYPERFRAMES_NO_TELEMETRY": "1"}
+    clips, rendered = [], 0
+    for i, sc in enumerate(scenes, 1):
+        shift = sc["start"]
+        local = {**sc, "start": 0.0, "end": sc["end"] - shift,
+                 "beats": [{**b, "at": b["at"] - shift} for b in sc["beats"]]}
+        markup = page(doc, [local], gsap, uk)
+        wav_key = "".join(hashlib.sha1(pathlib.Path(b["wav"]).read_bytes()).hexdigest() for b in local["beats"])
+        key = hashlib.sha1((markup + wav_key + f"{local['end']:.3f}").encode()).hexdigest()[:16]
+        clip = cache / f"{key}.mp4"
+        if not clip.is_file():
+            d = work / "scene-work" / f"{i:02d}"
+            shutil.rmtree(d, ignore_errors=True)
+            (d / "assets").mkdir(parents=True)
+            mix_voice([local], d / "assets/voice.wav")
+            (d / "index.html").write_text(markup)
+            subprocess.run(["npx", "--yes", HYPERFRAMES, "render", str(d), "-o", str(clip), "--fps", "24", "--quiet"],
+                           check=True, env=env)
+            rendered += 1
+        clips.append(clip)
+    t2 = time.time()
+    lst = work / "clips.txt"
+    lst.write_text("".join(f"file '{c}'\n" for c in clips))
+    mp4 = work / "same-page.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(lst), "-c", "copy", str(mp4)], check=True)
+    add_chapters(mp4, scenes)
+    stills = work / "stills"
+    shutil.rmtree(stills, ignore_errors=True)
+    stills.mkdir()
+    for i, (sc, c) in enumerate(zip(scenes, clips), 1):
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-sseof", "-0.6", "-i", str(c), "-frames:v", "1",
+                        "-vf", "scale=1280:-1", str(stills / f"{i:02d}.png")], check=True)
+    print(f"video: {mp4} ({scenes[-1]['end']:.0f} s long)")
+    print(f"scenes: {rendered} rendered, {len(scenes) - rendered} reused")
+    print(f"time: voice and page {t1 - t0:.0f} s, render {t2 - t1:.0f} s, join {time.time() - t2:.0f} s")
 
 
 if __name__ == "__main__":
