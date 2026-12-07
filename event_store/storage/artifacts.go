@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -41,6 +42,9 @@ type Artifact struct {
 	UploadedByUserID int64
 	CreatedAt        time.Time
 	DeletedAt        *time.Time
+	// Chapters are the chapter markers of an MP4 file (MP4Chapters), nil
+	// for a file with none. Only Add sets them: Console reads them.
+	Chapters []Chapter
 }
 
 // ArtifactUpload is one upload of an Artifact: its bytes, with the
@@ -215,6 +219,9 @@ func (e *Artifacts) Add(ctx context.Context, upload ArtifactUpload) (Artifact, b
 		UploadedByUserID: upload.UserID,
 		CreatedAt:        upload.At.UTC(),
 	}
+	if upload.ContentType.String() == "video/mp4" {
+		file.Chapters = MP4Chapters(upload.Bytes)
+	}
 	if err := e.put(ctx, file.StorageKey, upload.Bytes); err != nil {
 		return Artifact{}, false, err
 	}
@@ -284,14 +291,22 @@ func (e *Artifacts) localPath(key string) string {
 }
 
 func (e *Artifacts) insert(ctx context.Context, file Artifact) (bool, error) {
+	var chapters sql.NullString
+	if file.Chapters != nil {
+		text, err := json.Marshal(file.Chapters)
+		if err != nil {
+			return false, err
+		}
+		chapters = sql.NullString{String: string(text), Valid: true}
+	}
 	result, err := e.db.ExecContext(ctx, `
 		INSERT INTO artifacts (id, organization_id, agent_session_id, sha256, caption, content_type, byte_size,
-			storage_key, uploaded_by_user_id, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			storage_key, uploaded_by_user_id, created_at, chapters)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (organization_id, agent_session_id, sha256) WHERE deleted_at IS NULL DO NOTHING`,
 		file.ID.String(), file.OrganizationID, file.AgentSessionID.String(), file.SHA256,
 		sql.NullString{String: file.Caption, Valid: file.Caption != ""}, file.ContentType, file.ByteSize,
-		file.StorageKey, file.UploadedByUserID, file.CreatedAt.Format(railsTimeLayout))
+		file.StorageKey, file.UploadedByUserID, file.CreatedAt.Format(railsTimeLayout), chapters)
 	if err != nil {
 		return false, fmt.Errorf("insert Artifact %s: %w", file.ID, err)
 	}

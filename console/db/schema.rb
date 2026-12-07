@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_07_100000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_07_120000) do
   create_table "action_text_rich_texts", force: :cascade do |t|
     t.text "body"
     t.datetime "created_at", null: false
@@ -80,6 +80,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_07_100000) do
     t.integer "uploaded_by_user_id"
     t.datetime "created_at", null: false
     t.datetime "deleted_at"
+    t.json "chapters"
     t.index ["organization_id", "agent_session_id", "sha256"], name: "index_artifacts_on_session_and_sha256", unique: true, where: "deleted_at IS NULL"
     t.index ["organization_id", "created_at"], name: "index_artifacts_on_organization_id_and_created_at"
   end

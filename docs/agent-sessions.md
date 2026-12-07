@@ -488,6 +488,7 @@ solidtrace artifact add evidence/review-records-list.png --caption "The Review r
 - **The caption** is at most 200 characters. It applies to each file of the call, so the skills upload each file in its own call.
 - **The types** are PNG, JPEG, WebP and GIF images, MP4 and WebM videos, and Markdown text files. EventStore finds the type from the bytes, not from the file name. A body that is valid UTF-8 with no NUL byte, and is no image or video, is a Markdown file. EventStore refuses each other body, such as a PDF. It keeps an SVG or HTML file as Markdown text, and Console never serves it as SVG or HTML. A file is at most 32 MiB, and a Markdown file at most 1 MiB.
 - **A file that fails** prints its error. The command continues with the next file, and exits 1 at the end.
+- **Chapters**: EventStore reads the chapter markers of an MP4 video at upload, from the Nero `chpl` box that ffmpeg writes (`ffmpeg -i video.mp4 -i chapters.txt -map_metadata 1 -codec copy out.mp4`, with an FFMETADATA file). A chapter track without a `chpl` box gives no chapters.
 - **The same file again** to the same Agent session gives the same link.
 - **An older server** answers 404, and the command says `this SolidTrace server is too old for Artifacts: ask the operator to upgrade it`.
 
@@ -497,7 +498,7 @@ The command uploads as the signed-in person, with the `sessions:write` scope, to
 
 The link opens `/<org>/artifacts/<id>` in Console. A person who is not signed in signs in, then comes back to the link. A person who is not a member of the Organization gets 404. The page shows:
 
-- the image, or a video player with the speed buttons **0.25x**, **0.5x**, **1x** and **2x**. The browser keeps the last speed of the viewer;
+- the image, or a video player with the speed buttons **0.25x**, **0.5x**, **1x** and **2x**. The browser keeps the last speed of the viewer. A video with chapters also shows a bar of its chapters under the player, and the list of chapters with the start time of each. A click on a chapter plays the video from its start, and the current chapter is marked;
 - the caption, the uploader and the date;
 - a link to the Agent session, and a link to its Review record when the session has one.
 

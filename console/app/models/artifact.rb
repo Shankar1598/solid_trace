@@ -32,6 +32,7 @@ class Artifact < ApplicationRecord
     {
       id: id, caption: caption, content_type: content_type, byte_size: byte_size, agent_session_id: agent_session_id,
       uploaded_by: uploaded_by_user&.then { |user| user.name.presence || user.email }, created_at: created_at, deleted_at: deleted_at,
+      chapters: chapters,
     }
   end
 end

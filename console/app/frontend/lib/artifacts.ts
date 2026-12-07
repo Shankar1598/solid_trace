@@ -11,6 +11,47 @@ export interface Artifact {
   uploaded_by: string | null
   created_at: string
   deleted_at: string | null
+  /** The chapter markers of an MP4 video, in order. Null when it has none. */
+  chapters: Chapter[] | null
+}
+
+export interface Chapter {
+  start_ms: number
+  title: string
+}
+
+/** One chapter on the chapter bar: where it starts and its part of the video, from 0 to 1. */
+export interface ChapterSpan extends Chapter {
+  from: number
+  width: number
+}
+
+/**
+ * The chapters of a video of `durationMs` on its chapter bar. A chapter
+ * ends where the next one starts, and the last one at the end of the
+ * video. A chapter past the end has no width.
+ */
+export function chapterSpans(chapters: Chapter[], durationMs: number): ChapterSpan[] {
+  const at = (ms: number) => Math.min(Math.max(ms / durationMs, 0), 1)
+  return chapters.map((chapter, i) => {
+    const from = at(chapter.start_ms)
+    const to = at(chapters[i + 1]?.start_ms ?? durationMs)
+    return { ...chapter, from, width: Math.max(to - from, 0) }
+  })
+}
+
+/** The index of the chapter that plays at `ms`, or -1 before the first one. */
+export function chapterAt(chapters: Chapter[], ms: number): number {
+  const next = chapters.findIndex(chapter => chapter.start_ms > ms)
+  return next === -1 ? chapters.length - 1 : next - 1
+}
+
+/** A time in the video as `m:ss`, or `h:mm:ss` from one hour. */
+export function videoClock(ms: number): string {
+  const seconds = Math.floor(ms / 1000)
+  const [h, m, s] = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+  const two = (n: number) => String(n).padStart(2, '0')
+  return h > 0 ? `${h}:${two(m)}:${two(s)}` : `${m}:${two(s)}`
 }
 
 /** The facts of an Agent session that EventStore gives, for the header of its group. */

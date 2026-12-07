@@ -56,7 +56,7 @@ class McpArtifactToolsTest < ActiveSupport::TestCase
     assert_equal [ GONE, REPORT ], later["files"].pluck("id")
     assert_equal [ SHOT, VIDEO ], first["files"].pluck("id")
     assert_equal({ "id" => REPORT, "caption" => "Flow report", "content_type" => "text/markdown", "byte_size" => 30, "uploaded_by" => "Ada",
-                   "created_at" => "2026-11-26T12:30:00.000Z", "deleted_at" => nil, "link" => "http://console.test/acme/artifacts/#{REPORT}" },
+                   "created_at" => "2026-11-26T12:30:00.000Z", "deleted_at" => nil, "chapters" => nil, "link" => "http://console.test/acme/artifacts/#{REPORT}" },
       later["files"].last)
     assert_equal "2026-11-27T03:00:00.000Z", later["files"].first["deleted_at"]
     assert_equal "2026-11-26T12:30:00.000Z", later["newest_at"]
@@ -202,6 +202,16 @@ class McpArtifactToolsTest < ActiveSupport::TestCase
     assert_equal "http://console.test/acme/artifacts/#{SHOT}", got.link
   end
 
+  test "get_artifact answers the chapters of an MP4 video, in order" do
+    chaptered = "6f0c2d8e-5b1a-4c3d-9e8f-7a6b5c4d3e2f"
+    chapters = [ { "start_ms" => 0, "title" => "Intro" }, { "start_ms" => 21_000, "title" => "The new columns" } ]
+    artifact(chaptered, content_type: "video/mp4", chapters: chapters)
+
+    got = call_tool(:get_artifact, user: @member, id: chaptered)
+
+    assert_equal chapters, got.json["artifact"]["chapters"]
+  end
+
   test "get_artifact answers a deleted Markdown file's facts with the time it was deleted, and no text" do
     deleted = "3d4e5f6a-2b4d-4f6a-8c0e-3d5b7f9a1c4e"
     artifact(deleted, session: LATER, content_type: "text/markdown", deleted_at: Time.utc(2026, 11, 27, 3, 0, 0))
@@ -260,11 +270,11 @@ class McpArtifactToolsTest < ActiveSupport::TestCase
 
   private
 
-  def artifact(id, organization: @acme, session: SESSION, content_type: "image/png", byte_size: 84, caption: nil, created_at: Time.current, deleted_at: nil)
+  def artifact(id, organization: @acme, session: SESSION, content_type: "image/png", byte_size: 84, caption: nil, created_at: Time.current, deleted_at: nil, chapters: nil)
     Artifact.insert!({
       id: id, organization_id: organization.id, agent_session_id: session, sha256: Digest::SHA256.hexdigest(id), caption: caption,
       content_type: content_type, byte_size: byte_size, storage_key: "evidence/org=#{organization.id}/#{id}.png",
-      uploaded_by_user_id: @admin.id, created_at: created_at, deleted_at: deleted_at,
+      uploaded_by_user_id: @admin.id, created_at: created_at, deleted_at: deleted_at, chapters: chapters,
     })
   end
 
