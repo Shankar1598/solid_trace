@@ -67,21 +67,40 @@ def load_beats(path, need_say):
 
 def check_diagram(d, where):
     nodes, edges = d.get("nodes"), d.get("edges")
-    if not isinstance(nodes, list) or not 3 <= len(nodes) <= 12 or not all(isinstance(n, list) and len(n) == 3 for n in nodes):
-        fail(f"{where}: 'diagram' needs 3 to 12 nodes, each [id, label, note]")
+    if not isinstance(nodes, list) or not 3 <= len(nodes) <= 12 or not all(isinstance(n, list) and (len(n) == 3 or n[3:] == ["gap"]) for n in nodes):
+        fail(f"{where}: 'diagram' needs 3 to 12 nodes, each [id, label, note] or [id, label, note, \"gap\"]")
     ids = [n[0] for n in nodes]
     if len(set(ids)) != len(ids):
         fail(f"{where}: two diagram nodes have one id")
-    if not isinstance(edges, list) or not edges or not all(isinstance(x, list) and len(x) == 3 and x[0] in ids and x[1] in ids and x[0] != x[1] for x in edges):
-        fail(f"{where}: each diagram edge is [from id, to id, label], with two ids of its nodes")
+    if not isinstance(edges, list) or not edges or not all(isinstance(x, list) and (len(x) == 3 or x[3:] == ["gap"]) and x[0] in ids and x[1] in ids and x[0] != x[1] for x in edges):
+        fail(f"{where}: each diagram edge is [from id, to id, label] or [from id, to id, label, \"gap\"], with two ids of its nodes")
     if any(len(x[2]) > 24 for x in edges):
         fail(f"{where}: a diagram edge label has more than 24 characters")
 
 
-def diagram_svg(d, uid):
+def diagram_svg(d, uid, steps=None):
     """Rows from top to bottom. An edge to the next row is a straight line. An edge that skips a row
-    goes round the boxes in a lane at the left, and an edge back up goes round in a lane at the right."""
-    nodes, edges = d["nodes"], d["edges"]
+    goes round the boxes in a lane at the left, and an edge back up goes round in a lane at the right.
+    With steps (diagrams that each hold the parts of the one before, d the last), it draws one figure
+    in the layout of the last step, and each part shows from the step that adds it."""
+    steps = steps or [d]
+    gap = {n[0] for st in steps for n in st["nodes"] if n[3:]} | {tuple(x[:3]) for st in steps for x in st["edges"] if x[3:]}
+    since, latest, step_notes, seen, edges = {}, {}, [], {}, []
+    for k, st in enumerate(steps):
+        step_notes.append([n[:3] for n in st["nodes"] if seen.get(n[0]) != n[2]])
+        for n in st["nodes"]:
+            since.setdefault(n[0], k)
+            seen[n[0]] = n[2]
+            latest[n[0]] = n[:3]
+        for x in st["edges"]:
+            if tuple(x[:3]) not in since:
+                since[tuple(x[:3])] = k
+                edges.append(x[:3])
+    nodes = [latest[n[0]] for n in d["nodes"]] + [n for nid, n in latest.items() if nid not in {m[0] for m in d["nodes"]}]
+    stepped = len(steps) > 1
+    def attrs(key, cls):
+        cls += " gap" if key in gap else ""
+        return f'class="{cls}"' + (f' data-step="{since[key]}"' if stepped else "")
     order = {n[0]: i for i, n in enumerate(nodes)}
     fwd = [x for x in edges if order[x[1]] > order[x[0]]]
     layer = {n[0]: 0 for n in nodes}
@@ -137,7 +156,7 @@ def diagram_svg(d, uid):
             x2 = arrive[(a, b, label)]
             path = f"M{x1:.0f},{y1 + BH} L{x2:.0f},{y2 - 6}"
             lx, ly = (x1 + x2) / 2, (y1 + BH + y2) / 2 + 4
-        out.append(f'<g class="e e-{e(a)} e-{e(b)}"><path d="{path}" marker-end="url(#ah{uid})"/>'
+        out.append(f'<g {attrs((a, b, label), f"e e-{e(a)} e-{e(b)}")}><path d="{path}" marker-end="url(#ah{uid})"/>'
                    f'<text x="{lx:.0f}" y="{ly:.0f}" text-anchor="middle">{e(label)}</text></g>')
     for nid, label, _note in nodes:
         x, y = pos[nid]
@@ -150,13 +169,21 @@ def diagram_svg(d, uid):
         lines.append(cur)
         ty = y + BH / 2 - (len(lines) - 1) * 8 + 5
         text = "".join(f'<tspan x="{x:.0f}" y="{ty + j * 16:.0f}">{e(s)}</tspan>' for j, s in enumerate(lines[:3]))
-        out.append(f'<g class="n" data-id="{e(nid)}" tabindex="0"><rect x="{x - BW / 2:.0f}" y="{y:.0f}" width="{BW}" height="{BH}" rx="10"/>'
+        out.append(f'<g {attrs(nid, "n")} data-id="{e(nid)}" tabindex="0"><rect x="{x - BW / 2:.0f}" y="{y:.0f}" width="{BW}" height="{BH}" rx="10"/>'
                    f'<text text-anchor="middle">{text}</text></g>')
-    notes = "".join(f'<li data-id="{e(nid)}"><b>{e(label)}</b> {e(note)}</li>' for nid, label, note in nodes)
-    return (f'<figure class="dg" id="dg{uid}"><svg viewBox="0 0 {W:.0f} {height:.0f}" role="img">'
+    def note_list(ns, k=None):
+        lead = '<li class="added">New in this step:</li>' if k else ""
+        step = f' data-step="{k}"' if k is not None else ""
+        return f'<ul class="dg-notes"{step}>{lead}' + "".join(f'<li data-id="{e(nid)}"><b>{e(label)}</b> {e(note)}</li>' for nid, label, note in ns) + "</ul>"
+    notes = "".join(note_list(ns, k) for k, ns in enumerate(step_notes)) if stepped else note_list(nodes)
+    legend_step = f' data-step="{min(since[g] for g in gap)}"' if gap and stepped else ""
+    legend = f'<p class="dg-legend"{legend_step}><span></span> Red, dashed: missing today</p>' if gap else ""
+    controls = (f'<div class="dg-steps"><button type="button" data-go="-1">Back</button> <span>Step 1 of {len(steps)}</span> '
+                '<button type="button" data-go="1">Next</button></div>') if stepped else ""
+    return (f'<figure class="dg" id="dg{uid}"{f" data-steps={len(steps)}" if stepped else ""}><svg viewBox="0 0 {W:.0f} {height:.0f}" role="img">'
             f'<defs><marker id="ah{uid}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">'
             f'<path d="M0,0 L10,5 L0,10 z"/></marker></defs>{"".join(out)}</svg>'
-            f'<ul class="dg-notes">{notes}</ul></figure>')
+            f'{controls}{legend}{notes}</figure>')
 
 
 DIAGRAM_CSS = """
@@ -165,7 +192,15 @@ DIAGRAM_CSS = """
 .dg .n { cursor:pointer; } .dg .n text { fill:currentColor; font-size:14px; font-weight:600; }
 .dg .e path { fill:none; stroke:var(--dim); stroke-width:1.6; } .dg marker path { fill:var(--dim); }
 .dg .e path { stroke-linejoin:round; }
-.dg .e text { fill:var(--dim); font-size:12px; paint-order:stroke; stroke:var(--bg); stroke-width:4px; }
+.dg .e text { fill:var(--dim); font-size:12px; paint-order:stroke; stroke:var(--bg); stroke-width:7px; stroke-linejoin:round; }
+.dg .n.new rect { stroke:var(--accent); stroke-width:3; stroke-dasharray:6 3; } .dg .e.new path { stroke:var(--accent); }
+.dg .gap rect { stroke:var(--no); stroke-dasharray:5 4; } .dg .e.gap path { stroke:var(--no); stroke-dasharray:5 4; } .dg .e.gap text { fill:var(--no); }
+.dg [data-step].later, .dg ul.later { display:none; }
+.dg-steps { display:flex; gap:10px; align-items:center; justify-content:center; font-size:14px; color:var(--dim); margin:6px 0 4px; }
+.dg-steps button { font:inherit; color:var(--fg); background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:4px 14px; cursor:pointer; }
+.dg-steps button:disabled { opacity:.4; cursor:default; }
+.dg-legend { font-size:13px; color:var(--dim); margin:6px 0 0; } .dg-legend span { display:inline-block; width:22px; border-top:2px dashed var(--no); vertical-align:middle; }
+.dg-notes li.added { list-style:none; margin-left:-18px; color:var(--accent); font-weight:700; }
 .dg .on rect { stroke:var(--accent); stroke-width:3; } .dg .e.on path { stroke:var(--accent); stroke-width:2.4; }
 .dg-notes { margin:10px 0 0; padding-left:18px; font-size:15px; } .dg-notes li { margin:3px 0; border-radius:6px; }
 .dg-notes li.on { background:color-mix(in srgb, var(--accent) 18%, transparent); }
@@ -173,6 +208,22 @@ DIAGRAM_CSS = """
 
 DIAGRAM_JS = """<script>
 document.querySelectorAll(".dg").forEach(fig => {
+  const n = +fig.dataset.steps || 0;
+  if (n) {
+    let at = 0;
+    const show = k => {
+      at = Math.max(0, Math.min(n - 1, k));
+      fig.querySelectorAll("[data-step]").forEach(el => {
+        const s = +el.dataset.step;
+        el.classList.toggle("later", el.tagName === "UL" ? s !== at : s > at);
+        if (el.tagName !== "UL") el.classList.toggle("new", at > 0 && s === at);
+      });
+      fig.querySelector(".dg-steps span").textContent = `Step ${at + 1} of ${n}`;
+      fig.querySelectorAll(".dg-steps button").forEach(b => b.disabled = at + +b.dataset.go < 0 || at + +b.dataset.go >= n);
+    };
+    fig.querySelectorAll(".dg-steps button").forEach(b => b.addEventListener("click", () => show(at + +b.dataset.go)));
+    show(0);
+  }
   const pick = id => fig.querySelectorAll(".n, .e, li").forEach(el =>
     el.classList.toggle("on", el.dataset.id === id || el.classList.contains("e-" + id)));
   fig.querySelectorAll(".n, li").forEach(el => {
@@ -415,9 +466,19 @@ def brief_page(doc):
     nav, sections = [], []
     for i, (name, beats) in enumerate(merged, 1):
         nav.append(f'<a href="#s{i}">{e(name)}</a>')
-        parts, rows = [], {}
+        parts, rows, run = [], {}, []
+        def end_run():
+            if run:
+                parts.append(f'<div class="beat">{diagram_svg(run[-1], hashlib.sha1(json.dumps(run).encode()).hexdigest()[:8], run)}</div>')
+                run.clear()
         for b in beats:
             (kind, v), = b["show"].items()
+            if kind == "diagram":
+                if run and not {n[0] for n in run[-1]["nodes"]} <= {n[0] for n in v["nodes"]}:
+                    end_run()
+                run.append(v)
+                continue
+            end_run()
             if kind == "decision":
                 rows[v[0]] = row = {"n": v[0], "dec": v[1], "because": ""}
                 parts.append(row)
@@ -425,6 +486,7 @@ def brief_page(doc):
                 rows[v[0]]["because"] = v[1]
             elif not (kind == "h1" and v == doc["title"]):
                 parts.append(f'<div class="beat">{brief_item(kind, v)}</div>')
+        end_run()
         html_parts = []
         for part in parts:
             if isinstance(part, dict):
@@ -473,7 +535,7 @@ pre b {{ color:#eef3f8; font-weight:500; }}
 {DIAGRAM_CSS}</style></head>
 <body><main>
 <h1>{e(doc["title"])}</h1>
-<p class="lede">What I understood of the work, before it starts. Read each part, then confirm it, or correct any item.</p>
+<p class="lede">{e(doc.get("lede", "What I understood of the work, before it starts. Read each part, then confirm it, or correct any item."))}</p>
 <nav>{"".join(nav)}</nav>
 {chr(10).join(sections)}
 </main>{script}</body></html>
@@ -493,9 +555,10 @@ def main():
     ap.add_argument("beats", type=pathlib.Path)
     ap.add_argument("--voice", default="af_heart")
     ap.add_argument("--video", action="store_true")
+    ap.add_argument("--out", type=pathlib.Path, help="the page to write (default: same-page.html next to the beat file)")
     args = ap.parse_args()
     doc = load_beats(args.beats, need_say=args.video)
-    out = args.beats.resolve().parent / "same-page.html"
+    out = args.out or args.beats.resolve().parent / "same-page.html"
     out.write_text(brief_page(doc))
     print(f"page: {out}")
     if not args.video:
