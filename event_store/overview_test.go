@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/solidtrace/event_store/storage"
 )
 
 // The Overview: an Organization's Ingest counts and stored Logs, answered by
@@ -436,6 +438,9 @@ func TestIngestAndSourceCountsOutliveTheLogsForAYearAndGoWithTheirProject(t *tes
 		got := overview(t, env, at, at, projectID)
 		return shown{got.Band.Received.Logs, sourcesOverview(t, env, at, at, projectID).Band.Kept.Logs, got.Band.Stored.Logs}
 	}
+	if got := day(123, overAYearAgo); got.received != 1 || got.kept != 1 {
+		t.Fatalf("Expected the counts of over a year ago before Retention, got %+v", got)
+	}
 	env.DeleteLogsPastRetention(t)
 	if got := day(123, tenDaysAgo); got != (shown{1, 1, 0}) {
 		t.Errorf("Expected a Project with 3 days of Retention to keep the counts of 10 days ago, but not its Logs, got %+v", got)
@@ -454,6 +459,37 @@ func TestIngestAndSourceCountsOutliveTheLogsForAYearAndGoWithTheirProject(t *tes
 	env.DeleteLogsPastRetention(t)
 	if got := day(456, tenDaysAgo); got != (shown{}) {
 		t.Errorf("Expected a deleted Project's counts deleted, got %+v", got)
+	}
+}
+
+// Whether a Project has Logs, and when its last Log arrived, come from the
+// Ingest counts of the last 31 days alone, which are on local disk.
+func TestTheOverviewFindsTheLastLogArrivalInTheLast31DaysAlone(t *testing.T) {
+	env := setupTestEnv(t)
+	defer env.Cleanup()
+	seedProject(t, env.SQLitePath, 123, 3)
+
+	// Retention deletes each arrival's Logs, so only its Ingest counts show
+	// it.
+	arrive := func(at time.Time) overviewAnswer {
+		t.Helper()
+		sendLogsAt(t, env, 123, "test_public_key", at, "["+logJSON(t, "log", at, nil)+"]", nil)
+		env.ProcessLogs(t)
+		env.Clock.Set(testNow)
+		env.FlushIngestCounts(t)
+		env.DeleteLogsPastRetention(t)
+		return overview(t, env, testNow, testNow, 123)
+	}
+	thirtyTwoDaysAgo, thirtyDaysAgo := testNow.AddDate(0, 0, -storage.CountsLocalDays-1), testNow.AddDate(0, 0, -storage.CountsLocalDays+1)
+	got := arrive(thirtyTwoDaysAgo)
+	if received := overview(t, env, thirtyTwoDaysAgo, thirtyTwoDaysAgo, 123).Band.Received.Logs; received != 1 {
+		t.Fatalf("Expected the Ingest counts of 32 days ago kept, got %d Logs received", received)
+	}
+	if got.HasLogs || got.Projects[0].LastLogAt != nil {
+		t.Errorf("Expected no Logs and no last Log by the Ingest counts of 32 days ago, got %t and %v", got.HasLogs, got.Projects[0].LastLogAt)
+	}
+	if got := arrive(thirtyDaysAgo); !got.HasLogs || got.Projects[0].LastLogAt == nil || !got.Projects[0].LastLogAt.Equal(thirtyDaysAgo) {
+		t.Errorf("Expected Logs and the last Log at %v by the Ingest counts of 30 days ago, got %t and %v", thirtyDaysAgo, got.HasLogs, got.Projects[0].LastLogAt)
 	}
 }
 

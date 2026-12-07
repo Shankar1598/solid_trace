@@ -233,8 +233,8 @@ func TestWithABucketTheCountsMoveThereOnce31DaysOld(t *testing.T) {
 	conn := env.ClickHouse.Conn()
 
 	want := map[string]string{
-		"log_ingest_counts": "toDateTime(second) + toIntervalHour(744) TO VOLUME 'bucket'",
-		"log_source_counts": "toDateTime(day) + toIntervalHour(744) TO VOLUME 'bucket'",
+		"log_ingest_counts": fmt.Sprintf("toDateTime(second) + toIntervalHour(%d) TO VOLUME 'bucket'", storage.CountsLocalDays*24),
+		"log_source_counts": fmt.Sprintf("toDateTime(day) + toIntervalHour(%d) TO VOLUME 'bucket'", storage.CountsLocalDays*24),
 	}
 	if got := tablesTTL(t, env, storage.CountDays.Tables...); !maps.Equal(got, want) {
 		t.Fatalf("Expected the counts' TTL %v, got %v", want, got)

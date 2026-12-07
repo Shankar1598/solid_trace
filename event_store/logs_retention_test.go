@@ -436,3 +436,43 @@ func TestTheDiskLimitDropsTheOldestDaysOfAnyProjectFirst(t *testing.T) {
 		t.Errorf("Expected only October 2nd of Project 123 on local disk, got %v", after)
 	}
 }
+
+// The disk limit gets every family, as the cleanup passes them, and leaves
+// out the Ingest counts and Source counts: it deletes the Logs of the oldest
+// day and keeps that day's counts for the Overview.
+func TestTheDiskLimitKeepsTheCountsOfTheDaysItDeletes(t *testing.T) {
+	env := setupTestEnv(t)
+	defer env.Cleanup()
+	seedProject(t, env.SQLitePath, 123, 0)
+
+	old := testNow.AddDate(0, 0, -2)
+	for _, at := range []time.Time{old, testNow} {
+		sendLogsAt(t, env, 123, "test_public_key", at, "["+logJSON(t, "log", at, nil)+"]", nil)
+		env.ProcessLogs(t)
+	}
+	env.Clock.Set(testNow.Add(time.Second))
+	env.FlushIngestCounts(t)
+
+	// What the Overview shows of the day: its Logs received, kept and
+	// stored.
+	shown := func(at time.Time) [3]int64 {
+		t.Helper()
+		got := overview(t, env, at, at, 123)
+		return [3]int64{got.Band.Received.Logs, sourcesOverview(t, env, at, at, 123).Band.Kept.Logs, got.Band.Stored.Logs}
+	}
+	if got := shown(old); got != [3]int64{1, 1, 1} {
+		t.Fatalf("Expected the Logs and counts of %s before the disk limit, got %v", old.Format(time.DateOnly), got)
+	}
+
+	use, _ := localDiskUse(t, env)
+	families := []storage.DayFamily{storage.LogDays, storage.CountDays, storage.SpanDays, storage.AgentDays}
+	if err := env.ClickHouseLogs.EnforceDiskLimit(storage.LogDiskLimit{Bytes: use["123 "+testNow.Format(time.DateOnly)]}, families); err != nil {
+		t.Fatalf("Enforcing the disk limit failed: %v", err)
+	}
+	if got := shown(old); got != [3]int64{1, 1, 0} {
+		t.Errorf("Expected the counts of %s kept and its Logs deleted, got %v", old.Format(time.DateOnly), got)
+	}
+	if got := shown(testNow); got != [3]int64{1, 1, 1} {
+		t.Errorf("Expected today's Logs and counts kept, got %v", got)
+	}
+}

@@ -133,11 +133,11 @@ type localCache struct {
 }
 
 // countsTTLs are the TTLs of CountDays' tables with a bucket, by table: a
-// part moves there once 31 days old by the table's own time, past the
-// Overview's longest range.
+// part moves there once CountsLocalDays old by the table's own time, past
+// the Overview's longest range.
 var countsTTLs = map[string]string{
-	"log_ingest_counts": bucketTTL("second", 31*24),
-	"log_source_counts": bucketTTL("day", 31*24),
+	"log_ingest_counts": bucketTTL("second", CountsLocalDays*24),
+	"log_source_counts": bucketTTL("day", CountsLocalDays*24),
 }
 
 // useBucket, at start, sets the TTL of each family's main table
@@ -145,14 +145,18 @@ var countsTTLs = map[string]string{
 // bucket it leaves each TTL as it is, for UseLocalCacheHours to set from
 // Console's setting, and takes the hours the logs table's TTL has for
 // LocalCacheHours until then. It sets the TTL of CountDays' tables to
-// countsTTLs with a bucket, and to none without one.
+// countsTTLs with a bucket, and to none without one. A CountDays table with
+// no TTL in countsTTLs is an error.
 func (ch *ClickHouse) useBucket(ctx context.Context, bucket *config.ObjectStore) error {
 	ch.localCache.set = -1
 	ch.localCache.hours.Store(DefaultLocalCacheHours)
 	for _, table := range CountDays.Tables {
-		ttl := ""
-		if bucket != nil {
-			ttl = countsTTLs[table]
+		ttl, ok := countsTTLs[table]
+		if !ok {
+			return fmt.Errorf("no TTL in countsTTLs for the %s table", table)
+		}
+		if bucket == nil {
+			ttl = ""
 		}
 		if err := ch.setTTL(ctx, table, ttl); err != nil {
 			return err

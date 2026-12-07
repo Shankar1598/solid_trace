@@ -10,9 +10,9 @@ import (
 // and the day tables' parts on it and in the bucket, and the old Log files.
 
 // InstallStorage is how much the install's days take, every Project's of
-// every family of day tables.
+// each of dayFamilies.
 type InstallStorage struct {
-	// LocalBytes is what the disk limit counts: the families' main tables'
+	// LocalBytes is what the disk limit counts: dayFamilies' main tables'
 	// parts on local disk and the old Log files' local copies.
 	LocalBytes int64
 	// BucketBytes is the main tables' parts in the bucket.
