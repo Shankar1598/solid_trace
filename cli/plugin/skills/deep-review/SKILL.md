@@ -6,11 +6,11 @@ disable-model-invocation: true
 
 # Deep review
 
-Several adversaries try to break the change. A finding counts only when a run proves it. `open-pr` runs this once for each PR, in its final stage. The person can also type it at any time.
+Several adversaries try to break the change. A finding counts only when a run proves it. `open-pr` runs this once for each PR, in its final stage, and `update-pr` runs it on the new work that comes after. The person can also type it at any time.
 
 ## 1. Frame
 
-The scope is what the person names. Else it is the branch diff from its merge base with the base branch, through the working tree. Write the intent in two or three sentences, from the person's messages, the commits and the PR description. Ask the person when the intent is not clear. Note the base and the head as full hashes, as `${CLAUDE_SKILL_DIR}/../code-review/findings.md` says.
+The scope is what the person, or the skill that runs this one, names. Else it is the branch diff from its merge base with the base branch, through the working tree. Write the intent in two or three sentences, from the person's messages, the commits and the PR description. Ask the person when the intent is not clear. Note the base and the head as full hashes, as `${CLAUDE_SKILL_DIR}/../code-review/findings.md` says.
 
 ## 2. Break it
 
@@ -28,6 +28,6 @@ Number and decide the findings as `code-review` does (`${CLAUDE_SKILL_DIR}/../co
 
 ## 4. Report
 
-Write the findings for the person, most severe first: the id, the title, the command and its output, how it breaks the intent, and your decision. Record one block with `solidtrace review block`, as `${CLAUDE_SKILL_DIR}/../code-review/findings.md` says, with `"skill": "deep-review"`, `"stage": "final"`, `"step": null` and `"verifier": null`. `trigger` is `person` when the person typed this skill, and `open-pr` when `open-pr` runs it. The `scenario` of each finding is the command, the output it printed, and the output that the intent needs. `kind` is `hard`.
+Write the findings for the person, most severe first: the id, the title, the command and its output, how it breaks the intent, and your decision. Record one block with `solidtrace review block`, as `${CLAUDE_SKILL_DIR}/../code-review/findings.md` says, with `"skill": "deep-review"`, `"step": null` and `"verifier": null`. `trigger` is `person` when the person typed this skill, and `open-pr` or `update-pr` when that skill runs it. `stage` is `pr` when `update-pr` runs it, else `final`. The `scenario` of each finding is the command, the output it printed, and the output that the intent needs. `kind` is `hard`.
 
-When the person typed this skill, stop after the block is recorded: the person decides the `ask` findings before any fix. When `open-pr` runs it, go on with the next step of `open-pr`.
+When the person typed this skill, stop after the block is recorded: the person decides the `ask` findings before any fix. When `open-pr` or `update-pr` runs it, go on with the next step of that skill.

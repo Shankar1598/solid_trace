@@ -35,7 +35,7 @@ Write the HTML that goes in `<body>` to `"$dir/body.html"`. Explain the PR clear
 - **Core files**: the files of Where to look first, in its order, each as an open `.file-card` with a `.file-note` that says why to read it. Then the other files that change behavior.
 - **Files to skim**: the files of the skim line of Where to look, and the other mechanical files (generated files, lockfiles, test data, renames with no change), as collapsed `.bp-section` cards.
 - **Evidence**: the line about the live check, then one block for each claim, in its order, with its tests, its live check and the links of its Artifacts, then the Full run block. An older body has one list of checks and one list of links: show them as they are.
-- **Review**: the other groups of the Review section (Fixed by the reviews, Changed outside the reviews), and the count line.
+- **Review**: the other groups of the Review section (Fixed by the reviews, Changed outside the reviews), and the count line, with the range of commits that the reviews covered (`<base7>..<head7>`).
 
 **Any other PR body**: write the header, a summary of what the PR does in plain words, the core files open, the mechanical files collapsed, and a review checklist at the end.
 
