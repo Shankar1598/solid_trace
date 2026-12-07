@@ -7,14 +7,14 @@ description: Send a Skill feedback report to SolidTrace when an output of a skil
 
 A Skill feedback report tells the authors of a skill that one of its outputs did not help its reader. The reports go to the Organization's own SolidTrace, and every member can read them, so that the skills can be improved. Several reports about one output stay separate.
 
-When the person asked for an explanation, give the explanation first. Then do these steps at the end of the same reply. Do not ask the person before you send a report.
+The report never replaces what the person asked for. When the person asked for an explanation, a re-pitch or a correction, the reply gives it in full: when you did not give it yet, give it after the steps, before the line of step 6. Do not ask the person before you send a report.
 
 ## 1. Check the repository
 
 Run `solidtrace` with no arguments in Bash. Read its `repository:` line.
 
 - The line has `, captured`: go to step 2.
-- Any other line (`not captured`, `not checked yet`, `none`, or no line), or the command fails: stop, and send nothing. When the person asked for the report, tell them in one line that this repository is not captured, so no report went to SolidTrace. When you started this skill by yourself, say nothing about it.
+- Any other line (`not captured`, `not checked yet`, `none`, or no line), or the command fails: stop, and send nothing. When the person asked for the report, tell them in one line that this repository is not captured, so no report went to SolidTrace. When you started this skill by yourself, say nothing about the report, and give the explanation that the person asked for.
 
 ## 2. Find the trigger
 
@@ -24,7 +24,7 @@ Run `solidtrace` with no arguments in Bash. Read its `repository:` line.
 ## 3. Find the output
 
 - **Output**: the part of the output that did not help, from the conversation or from what the person pasted.
-- **Skill**: the skill that made it, as you know it, such as `open-pr` or `solidtrace:open-pr`. Use the person's words, the session, or the form of the output (a PR body with the sections that `open-pr` writes). Write `unknown` when you cannot tell.
+- **Skill**: the name of the skill that made it, with no plugin prefix, such as `open-pr` (not `solidtrace:open-pr`), so that the reports of one skill count together. Use the person's words, the session, or the form of the output (a PR body with the sections that `open-pr` writes). Write `unknown` when you cannot tell.
 - **PR**: the URL of the PR, when the person, the output or the session gives one. Else none.
 
 ## 4. Write the report
@@ -56,4 +56,4 @@ Keep it short. Do not copy secrets or personal data into it.
 
 ## 6. Tell the person
 
-Say one line at the end of the reply: "I sent a Skill feedback report to SolidTrace." Add the kind when the person asked for the report.
+Give the explanation, the re-pitch or the correction that the person asked for, when your reply does not have it yet. Then end the reply with one line: "I sent a Skill feedback report to SolidTrace." Add the kind when the person asked for the report.
