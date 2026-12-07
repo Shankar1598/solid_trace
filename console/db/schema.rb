@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_07_100000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_07_110000) do
   create_table "action_text_rich_texts", force: :cascade do |t|
     t.text "body"
     t.datetime "created_at", null: false
@@ -532,6 +532,16 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_07_100000) do
     t.index ["user_id"], name: "index_sessions_on_user_id"
   end
 
+  create_table "skill_feedback_notes", force: :cascade do |t|
+    t.integer "skill_feedback_id", null: false
+    t.integer "organization_user_id", null: false
+    t.text "text", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["organization_user_id"], name: "index_skill_feedback_notes_on_organization_user_id"
+    t.index ["skill_feedback_id", "created_at"], name: "index_skill_feedback_notes_on_skill_feedback_id_and_created_at"
+  end
+
   create_table "skill_feedbacks", force: :cascade do |t|
     t.integer "organization_id", null: false
     t.integer "organization_user_id", null: false
@@ -543,6 +553,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_07_100000) do
     t.string "trigger", null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.datetime "closed_at"
     t.index ["organization_id", "created_at"], name: "index_skill_feedbacks_on_organization_id_and_created_at"
     t.index ["organization_user_id"], name: "index_skill_feedbacks_on_organization_user_id"
   end
@@ -617,6 +628,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_07_100000) do
   add_foreign_key "pull_request_states", "projects", on_delete: :cascade
   add_foreign_key "recovery_codes", "users"
   add_foreign_key "sessions", "users"
+  add_foreign_key "skill_feedback_notes", "organizations_users", column: "organization_user_id"
+  add_foreign_key "skill_feedback_notes", "skill_feedbacks", on_delete: :cascade
   add_foreign_key "skill_feedbacks", "organizations"
   add_foreign_key "skill_feedbacks", "organizations_users", column: "organization_user_id"
 end
