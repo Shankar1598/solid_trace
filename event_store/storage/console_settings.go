@@ -30,13 +30,13 @@ const (
 	// MaxLocalCacheHours is the most local_cache_hours may be, 30 days, as
 	// Console's validation allows.
 	MaxLocalCacheHours = 720
-	// DefaultEvidenceRetentionDays is the Evidence Retention of an
+	// DefaultArtifactRetentionDays is the Artifact Retention of an
 	// Organization that has no Agent Project:
-	// projects.evidence_retention_days' default.
-	DefaultEvidenceRetentionDays = 90
-	// MaxEvidenceRetentionDays is the most Evidence Retention may be, as
+	// projects.artifact_retention_days' default.
+	DefaultArtifactRetentionDays = 90
+	// MaxArtifactRetentionDays is the most Artifact Retention may be, as
 	// Console's validation allows.
-	MaxEvidenceRetentionDays = 3650
+	MaxArtifactRetentionDays = 3650
 )
 
 // instanceSettingsID is the one instance_settings row (InstanceSetting::ID in
@@ -307,12 +307,12 @@ func (s *ConsoleSettings) AgentProject(organizationID int64) (uint32, bool, erro
 	return id, true, nil
 }
 
-// EvidenceRetention returns the Evidence Retention, in whole days, of each
+// ArtifactRetention returns the Artifact Retention, in whole days, of each
 // Organization's Agent Project (projects.agent), by Organization id. An
 // Organization with no Agent Project is not in it. A Retention outside 1 to
-// MaxEvidenceRetentionDays, which only Console's validations prevent, is 0.
-func (s *ConsoleSettings) EvidenceRetention() (map[int64]int, error) {
-	rows, err := s.db.Query("SELECT organization_id, evidence_retention_days FROM projects WHERE agent = 1")
+// MaxArtifactRetentionDays, which only Console's validations prevent, is 0.
+func (s *ConsoleSettings) ArtifactRetention() (map[int64]int, error) {
+	rows, err := s.db.Query("SELECT organization_id, artifact_retention_days FROM projects WHERE agent = 1")
 	if err != nil {
 		return nil, err
 	}
@@ -326,26 +326,26 @@ func (s *ConsoleSettings) EvidenceRetention() (map[int64]int, error) {
 		if err := rows.Scan(&organizationID, &days); err != nil {
 			return nil, err
 		}
-		retention[organizationID] = validEvidenceRetention(days)
+		retention[organizationID] = validArtifactRetention(days)
 	}
 	return retention, rows.Err()
 }
 
-func evidenceRetentionOf(ctx context.Context, db *sql.DB, organizationID int64) (int, error) {
+func artifactRetentionOf(ctx context.Context, db *sql.DB, organizationID int64) (int, error) {
 	var days int
-	err := db.QueryRowContext(ctx, "SELECT evidence_retention_days FROM projects WHERE organization_id = ? AND agent = 1",
+	err := db.QueryRowContext(ctx, "SELECT artifact_retention_days FROM projects WHERE organization_id = ? AND agent = 1",
 		organizationID).Scan(&days)
 	if errors.Is(err, sql.ErrNoRows) {
-		return DefaultEvidenceRetentionDays, nil
+		return DefaultArtifactRetentionDays, nil
 	}
 	if err != nil {
 		return 0, err
 	}
-	return validEvidenceRetention(days), nil
+	return validArtifactRetention(days), nil
 }
 
-func validEvidenceRetention(days int) int {
-	if days < 1 || days > MaxEvidenceRetentionDays {
+func validArtifactRetention(days int) int {
+	if days < 1 || days > MaxArtifactRetentionDays {
 		return 0
 	}
 	return days

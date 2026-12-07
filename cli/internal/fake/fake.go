@@ -475,14 +475,14 @@ type AgentAPI struct {
 	Requests []Request
 	// Sessions are the stored Agent sessions, by id.
 	Sessions map[string]*Session
-	// ConsoleURL is the start of the url of an Evidence file; "" gives a
+	// ConsoleURL is the start of the url of an Artifact; "" gives a
 	// url that starts with "/", as a server with no Console URL setting.
 	ConsoleURL string
-	// NoEvidence answers 404 to an Evidence file, as an older server.
-	NoEvidence bool
-	// EvidenceLimit, when not 0, is the most bytes of an Evidence file in
+	// NoArtifacts answers 404 to an Artifact, as an older server.
+	NoArtifacts bool
+	// ArtifactLimit, when not 0, is the most bytes of an Artifact in
 	// place of BodyLimit, as a server with a lower limit than the CLI's.
-	EvidenceLimit int
+	ArtifactLimit int
 	// DownloadNotReady is how many downloads answer 503 with Retry-After
 	// before one gives the archive.
 	DownloadNotReady int
@@ -504,8 +504,8 @@ type AgentAPI struct {
 	// another person's Agent session.
 	OlderServer bool
 
-	evidence      map[string]*EvidenceFile
-	evidenceOrder []string
+	artifacts     map[string]*Artifact
+	artifactOrder []string
 }
 
 // Request is one offsets call or upload that the fake got.
@@ -545,7 +545,7 @@ type File struct {
 }
 
 // BodyLimit is the most bytes that the server stores of one body: the
-// largest unit that it stores whole, and the largest Evidence file.
+// largest unit that it stores whole, and the largest Artifact.
 const BodyLimit = 32 << 20
 
 // Uploads are the upload requests that got 200.
@@ -600,7 +600,7 @@ func NewAgentAPI(oauth *OAuth) *AgentAPI {
 	mux.HandleFunc("GET /api/agent/v1/captured-repositories", f.capturedRepositories)
 	mux.HandleFunc("GET /api/agent/v1/agent-sessions/{id}/files", f.files)
 	mux.HandleFunc("POST /api/agent/v1/agent-sessions/{id}/files", f.upload)
-	mux.HandleFunc("POST /api/agent/v1/agent-sessions/{id}/evidence", f.addEvidence)
+	mux.HandleFunc("POST /api/agent/v1/agent-sessions/{id}/artifacts", f.addArtifact)
 	mux.HandleFunc("GET /api/agent/v1/agent-sessions/{id}/download", f.download)
 	f.Server = httptest.NewServer(mux)
 	return f

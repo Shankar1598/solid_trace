@@ -7,10 +7,10 @@ import { shortSession, type FixtureSession } from '../support/agentTranscripts'
 import { ADMIN, ORG } from '../support/data'
 import { watchErrors } from '../support/screens'
 
-// The Evidence file popup on the Agent session page and the Review record
+// The Artifact popup on the Agent session page and the Review record
 // page, the PR body on the Review record page, the row of a run with no
 // data, and the Details of a finding with long paths. The flow uploads, as
-// the capture and `solidtrace evidence add` do, an Agent session with a
+// the capture and `solidtrace artifact add` do, an Agent session with a
 // screenshot and a video and a Review record file whose pr_body links the
 // screenshot, and a second Agent session with a record of plugin 0.24: no
 // pr_body, a run that a findings block that could not be read made, and a
@@ -111,7 +111,7 @@ const theme = (page: Page, scheme: 'light' | 'dark') => page.evaluate(s => local
 
 const shot = (page: Page, name: string) => page.screenshot({ path: test.info().outputPath(`${name}.png`), animations: 'disabled' })
 
-test('an Evidence file opens in a popup, and the Review record page shows the PR body, a run with no data and Details that wrap', async ({ page, browser, baseURL }) => {
+test('an Artifact opens in a popup, and the Review record page shows the PR body, a run with no data and Details that wrap', async ({ page, browser, baseURL }) => {
   test.setTimeout(180_000)
   const origin = new URL(baseURL!).origin
   const errors = watchErrors(page)
@@ -120,8 +120,8 @@ test('an Evidence file opens in a popup, and the Review record page shows the PR
   await uploadTranscript(withBody)
   await uploadTranscript(oldStyle)
   // The strip is in upload order, so the video comes first.
-  const video = await ingest(withBody, 'evidence', { caption: 'Checkout, with the coupon field and the total that it changes' }, webm)
-  const image = await ingest(withBody, 'evidence', { caption: 'Cart page' }, png)
+  const video = await ingest(withBody, 'artifacts', { caption: 'Checkout, with the coupon field and the total that it changes' }, webm)
+  const image = await ingest(withBody, 'artifacts', { caption: 'Cart page' }, png)
   const body = [
     '## What changes', '', 'The cart page shows the **total** with the discount.', '',
     '## Evidence', '', `- [Screenshot: Cart page](${image.url})`, `- [Video: Checkout](${video.url})`, '- [The spec](https://example.com/spec)', '',
@@ -149,7 +149,7 @@ test('an Evidence file opens in a popup, and the Review record page shows the PR
 
   // The Agent session page: a plain click opens the popup, and the URL stays.
   const sessionPath = `/${ORG}/agent_sessions/${withBody.id}`
-  const files = page.getByRole('region', { name: 'Evidence files' })
+  const files = page.getByRole('region', { name: 'Artifacts' })
   await expect(async () => {
     await page.goto(sessionPath)
     await expect(files.getByRole('link')).toHaveCount(2, { timeout: 1_000 })
@@ -160,7 +160,7 @@ test('an Evidence file opens in a popup, and the Review record page shows the PR
   await expect(dialog).toHaveAccessibleName('Screenshot: Cart page')
   await expect(page).toHaveURL(`${origin}${sessionPath}`)
   await expect(dialog.locator('[data-position]')).toHaveText('2 of 2')
-  const popupImage = dialog.locator('img[data-evidence="image"]')
+  const popupImage = dialog.locator('img[data-artifact="image"]')
   await expect.poll(() => popupImage.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth)).toBeGreaterThan(0)
   const fit = await popupImage.evaluate(el => {
     const box = el.getBoundingClientRect()
@@ -171,14 +171,14 @@ test('an Evidence file opens in a popup, and the Review record page shows the PR
   await page.keyboard.press('ArrowLeft')
   await expect(dialog).toHaveAccessibleName('Video: Checkout, with the coupon field and the total that it changes')
   await expect(dialog.locator('[data-position]')).toHaveText('1 of 2')
-  await expect(dialog.locator('video[data-evidence="video"]')).toBeVisible()
+  await expect(dialog.locator('video[data-artifact="video"]')).toBeVisible()
   await expect(dialog.getByRole('group', { name: 'Speed' }).getByRole('button')).toHaveText(['0.25x', '0.5x', '1x', '2x'])
-  await expect(dialog.getByRole('button', { name: 'Previous Evidence file' })).toHaveAttribute('aria-disabled', 'true')
+  await expect(dialog.getByRole('button', { name: 'Previous Artifact' })).toHaveAttribute('aria-disabled', 'true')
   await page.keyboard.press('ArrowLeft')
   await expect(dialog.locator('[data-position]')).toHaveText('1 of 2')
   await page.keyboard.press('ArrowRight')
   await expect(dialog).toHaveAccessibleName('Screenshot: Cart page')
-  await dialog.getByRole('button', { name: 'Previous Evidence file' }).click()
+  await dialog.getByRole('button', { name: 'Previous Artifact' }).click()
   await expect(dialog.locator('[data-position]')).toHaveText('1 of 2')
   await page.keyboard.press('Escape')
   await expect(dialog).toHaveCount(0)
@@ -187,7 +187,7 @@ test('an Evidence file opens in a popup, and the Review record page shows the PR
   // A popup that opens on the video: the first focus is not in the video, so → opens the next file.
   await files.getByRole('link', { name: 'Video: Checkout' }).click()
   await expect(dialog.locator('[data-position]')).toHaveText('1 of 2')
-  await expect(dialog.getByRole('button', { name: 'Next Evidence file' })).toBeFocused()
+  await expect(dialog.getByRole('button', { name: 'Next Artifact' })).toBeFocused()
   await page.keyboard.press('ArrowRight')
   await expect(dialog).toHaveAccessibleName('Screenshot: Cart page')
   await page.keyboard.press('Escape')
@@ -198,7 +198,7 @@ test('an Evidence file opens in a popup, and the Review record page shows the PR
     page.context().waitForEvent('page'),
     files.getByRole('link', { name: 'Screenshot: Cart page' }).click({ modifiers: ['ControlOrMeta'] }),
   ])
-  await expect(tab).toHaveURL(`${origin}/${ORG}/evidence/${image.id}`)
+  await expect(tab).toHaveURL(`${origin}/${ORG}/artifacts/${image.id}`)
   await tab.close()
   await expect(dialog).toHaveCount(0)
 
@@ -210,7 +210,7 @@ test('an Evidence file opens in a popup, and the Review record page shows the PR
     await expect(prBody.getByRole('heading', { name: 'What changes' })).toBeVisible({ timeout: 1_000 })
   }).toPass({ timeout: 30_000 })
   const sections = await page.locator('[data-section]').evaluateAll(els => els.map(el => el.getAttribute('data-section')))
-  expect(sections.indexOf('pr-body')).toBeGreaterThan(sections.indexOf('evidence-files'))
+  expect(sections.indexOf('pr-body')).toBeGreaterThan(sections.indexOf('artifacts'))
   expect(sections.indexOf('pr-body')).toBeLessThan(sections.indexOf('story'))
   await expect(prBody.locator('strong')).toHaveText('total')
   // Raw HTML tags are skipped, as in a Text block; the text between them stays text.
@@ -223,7 +223,7 @@ test('an Evidence file opens in a popup, and the Review record page shows the PR
   await expect.poll(() => popupImage.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth)).toBeGreaterThan(0)
   await page.keyboard.press('Escape')
   await expect(dialog).toHaveCount(0)
-  // An image of the body is a link, and a link to an Evidence file opens the popup too.
+  // An image of the body is a link, and a link to an Artifact opens the popup too.
   await prBody.getByRole('link', { name: 'The cart page' }).click()
   await expect(dialog).toHaveAccessibleName('Screenshot: Cart page')
   await expect(page).toHaveURL(`${origin}${recordPage}`)
@@ -272,7 +272,7 @@ test('an Evidence file opens in a popup, and the Review record page shows the PR
   await prBody.screenshot({ path: test.info().outputPath('phone-dark-pr-body.png'), animations: 'disabled' })
   await prBody.getByRole('link', { name: 'Video: Checkout' }).click()
   await expect(dialog.locator('[data-position]')).toHaveText('1 of 2')
-  const player = dialog.locator('video[data-evidence="video"]')
+  const player = dialog.locator('video[data-artifact="video"]')
   await expect.poll(() => player.evaluate((v: HTMLVideoElement) => v.readyState)).toBeGreaterThanOrEqual(1)
   const phone = await dialog.evaluate(el => {
     const box = el.getBoundingClientRect()
@@ -286,7 +286,7 @@ test('an Evidence file opens in a popup, and the Review record page shows the PR
     const box = (el: Element | null) => el!.getBoundingClientRect()
     const middle = (b: DOMRect) => (b.left + b.right) / 2
     const popupBox = box(popup)
-    const nav = box(popup.querySelector('[data-evidence-nav]'))
+    const nav = box(popup.querySelector('[data-artifact-nav]'))
     const info = box(popup.querySelector('[data-open-page]'))
     return {
       navCentred: Math.abs(middle(nav) - middle(popupBox)) <= 1,
@@ -313,9 +313,9 @@ test('an Evidence file opens in a popup, and the Review record page shows the PR
   }
   writeFileSync(test.info().outputPath('phone-focus.json'), JSON.stringify(seen, null, 2))
   expect(seen.every(f => f.inDialog), 'the focus stays in the popup').toBe(true)
-  const next = seen.find(f => f.button === 'Next Evidence file')
+  const next = seen.find(f => f.button === 'Next Artifact')
   expect(next?.ring, 'the focused button shows its ring').not.toBe('none')
-  while ((await focusOf()).button !== 'Next Evidence file') await page.keyboard.press('Tab')
+  while ((await focusOf()).button !== 'Next Artifact') await page.keyboard.press('Tab')
   await shot(page, 'phone-dark-popup')
   await page.keyboard.press('Escape')
   await expect(dialog).toHaveCount(0)

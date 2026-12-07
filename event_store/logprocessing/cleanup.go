@@ -44,19 +44,19 @@ type Family struct {
 	Retention func() (map[uint32]int, error)
 }
 
-type EvidenceStore interface {
-	DeletePastRetention(ctx context.Context, now time.Time, retention map[int64]int) (storage.EvidenceSweep, error)
+type ArtifactStore interface {
+	DeletePastRetention(ctx context.Context, now time.Time, retention map[int64]int) (storage.ArtifactSweep, error)
 }
 
-type Evidence struct {
-	Files     EvidenceStore
+type Artifacts struct {
+	Files     ArtifactStore
 	Retention func() (map[int64]int, error)
 }
 
 type RetentionPass struct {
-	DaysTook     time.Duration
-	EvidenceTook time.Duration
-	storage.EvidenceSweep
+	DaysTook      time.Duration
+	ArtifactsTook time.Duration
+	storage.ArtifactSweep
 }
 
 const (
@@ -66,16 +66,16 @@ const (
 	retryCleanupAfter = time.Minute
 )
 
-var evidencePassTimeout = 30 * time.Minute
+var artifactPassTimeout = 30 * time.Minute
 
 // Cleanup is the timer inside EventStore that keeps each family's days, as
 // Logs, from outliving their Retention or their Project, and from passing
-// the disk limit, and Evidence files from outliving Evidence Retention.
+// the disk limit, and Artifacts from outliving Artifact Retention.
 // Once a UTC day by its clock, and when it starts, it deletes the days past
 // their family's Retention and every day of a deleted Project, then the
-// Evidence files past Evidence Retention; a few minutes past each hour
+// Artifacts past Artifact Retention; a few minutes past each hour
 // start, it enforces the disk limit. A failed run is tried again a minute
-// later. A run of Evidence Retention that read the setting is not: a file
+// later. A run of Artifact Retention that read the setting is not: a file
 // that it could not delete waits for the next day's run.
 type Cleanup struct {
 	store     CleanupStore
@@ -83,19 +83,19 @@ type Cleanup struct {
 	families  []Family
 	diskLimit storage.LogDiskLimit
 	clock     clock.Clock
-	evidence  *Evidence
+	artifacts *Artifacts
 	passLock  sync.Mutex
 
 	*worker
 }
 
 // NewCleanup constructs the cleanup of families, which drops a deleted
-// Project's SQL user with its days, and of evidence, which is nil for none.
+// Project's SQL user with its days, and of artifacts, which is nil for none.
 // It reads the time from clock.
 func NewCleanup(store CleanupStore, sqlUsers SQLUsers, diskLimit storage.LogDiskLimit, clock clock.Clock,
-	evidence *Evidence, families ...Family) *Cleanup {
+	artifacts *Artifacts, families ...Family) *Cleanup {
 	return &Cleanup{
-		store: store, sqlUsers: sqlUsers, families: families, diskLimit: diskLimit, clock: clock, evidence: evidence,
+		store: store, sqlUsers: sqlUsers, families: families, diskLimit: diskLimit, clock: clock, artifacts: artifacts,
 		worker: newWorker(),
 	}
 }
@@ -111,7 +111,7 @@ func (c *Cleanup) Stop() {
 }
 
 func (c *Cleanup) run() {
-	var lastPass, lastEvidencePass time.Time
+	var lastPass, lastArtifactPass time.Time
 	for {
 		c.passLock.Lock()
 		now := c.clock.Now()
@@ -125,15 +125,15 @@ func (c *Cleanup) run() {
 				lastPass = day
 			}
 		}
-		if c.evidence != nil && !day.Equal(lastEvidencePass) {
-			retention, err := c.evidence.Retention()
+		if c.artifacts != nil && !day.Equal(lastArtifactPass) {
+			retention, err := c.artifacts.Retention()
 			if err != nil {
-				logRetry("Reading Evidence Retention failed, retrying", err)
+				logRetry("Reading Artifact Retention failed, retrying", err)
 				failed = true
 			} else {
-				lastEvidencePass = day
-				if _, err := c.deleteEvidencePastRetention(now, retention); err != nil {
-					logger.L.Error("Deleting Evidence files past Evidence Retention failed, the next day's run tries again", "error", err)
+				lastArtifactPass = day
+				if _, err := c.deleteArtifactPastRetention(now, retention); err != nil {
+					logger.L.Error("Deleting Artifacts past Artifact Retention failed, the next day's run tries again", "error", err)
 				}
 			}
 		}
@@ -161,7 +161,7 @@ func (c *Cleanup) run() {
 }
 
 // RunDailyPass runs the daily pass now, apart from the timer's runs: the
-// days past their family's Retention, then the Evidence files past Evidence
+// days past their family's Retention, then the Artifacts past Artifact
 // Retention. It is the hook of the query API's POST /retention, for an
 // operator or a test that cannot wait for the next UTC day.
 func (c *Cleanup) RunDailyPass() (RetentionPass, error) {
@@ -172,27 +172,27 @@ func (c *Cleanup) RunDailyPass() (RetentionPass, error) {
 	start := time.Now()
 	daysErr := c.DeleteDaysPastRetention(now)
 	pass.DaysTook = time.Since(start)
-	if c.evidence == nil {
+	if c.artifacts == nil {
 		return pass, daysErr
 	}
 	start = time.Now()
-	retention, evidenceErr := c.evidence.Retention()
-	if evidenceErr != nil {
-		evidenceErr = fmt.Errorf("read Evidence Retention: %w", evidenceErr)
+	retention, artifactErr := c.artifacts.Retention()
+	if artifactErr != nil {
+		artifactErr = fmt.Errorf("read Artifact Retention: %w", artifactErr)
 	} else {
-		pass.EvidenceSweep, evidenceErr = c.deleteEvidencePastRetention(now, retention)
+		pass.ArtifactSweep, artifactErr = c.deleteArtifactPastRetention(now, retention)
 	}
-	pass.EvidenceTook = time.Since(start)
-	return pass, errors.Join(daysErr, evidenceErr)
+	pass.ArtifactsTook = time.Since(start)
+	return pass, errors.Join(daysErr, artifactErr)
 }
 
-func (c *Cleanup) deleteEvidencePastRetention(now time.Time, retention map[int64]int) (storage.EvidenceSweep, error) {
+func (c *Cleanup) deleteArtifactPastRetention(now time.Time, retention map[int64]int) (storage.ArtifactSweep, error) {
 	start := time.Now()
-	ctx, cancel := context.WithTimeout(context.Background(), evidencePassTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), artifactPassTimeout)
 	defer cancel()
-	sweep, err := c.evidence.Files.DeletePastRetention(ctx, now, retention)
-	if sweep != (storage.EvidenceSweep{}) {
-		logger.L.Info("Deleted Evidence files past Evidence Retention", "files", sweep.Deleted,
+	sweep, err := c.artifacts.Files.DeletePastRetention(ctx, now, retention)
+	if sweep != (storage.ArtifactSweep{}) {
+		logger.L.Info("Deleted Artifacts past Artifact Retention", "files", sweep.Deleted,
 			"objects_with_no_row", sweep.Unreferenced, "took", time.Since(start))
 	}
 	return sweep, err

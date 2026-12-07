@@ -99,12 +99,12 @@ test('the demo starts six Runs; the Runs list and a Run page show them', async (
   }).toPass({ timeout: 90_000, intervals: [1_000, 2_000] })
   await page.screenshot({ path: join(consoleDir, 'tmp', 'demo-runs.png') })
 
-  // The first Run: a PR, two checks that passed, one Evidence file and its Agent session.
+  // The first Run: a PR, two checks that passed, one Artifact and its Agent session.
   await page.goto(`/${ORG}/runs/${runs[0]}`)
   await expect(page.getByRole('link', { name: /\/pulls?\/|pull-requests/ }).first()).toBeVisible()
   await expect(page.locator('[data-section="report"] [data-check]')).toHaveCount(2)
-  await expect(page.locator('[data-section="report"] [data-flag="no-evidence"]')).toHaveCount(0)
-  await expect(page.getByRole('link', { name: 'evidence/cart-total.txt' })).toBeVisible()
+  await expect(page.locator('[data-section="report"] [data-flag="no-artifacts"]')).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'artifacts/cart-total.txt' })).toBeVisible()
   await expect(page.locator('[data-section="events"] [data-event="pr_opened"]')).toHaveCount(1)
   await expect(page.locator('[data-section="executions"] [data-execution]')).toHaveCount(1)
   // The demo merged its PR on the fake Forge: the Run is closed.
@@ -115,9 +115,9 @@ test('the demo starts six Runs; the Runs list and a Run page show them', async (
   await session.click()
   await expect(page).toHaveURL(/\/agent_sessions\//)
 
-  // The second Run has no Evidence; the third has its question.
+  // The second Run has no artifacts; the third has its question.
   await page.goto(`/${ORG}/runs/${runs[1]}`)
-  await expect(page.locator('[data-flag="no-evidence"]')).toBeVisible()
+  await expect(page.locator('[data-flag="no-artifacts"]')).toBeVisible()
   await page.goto(`/${ORG}/runs/${runs[2]}`)
   await expect(page.getByText('buyer', { exact: false }).first()).toBeVisible()
   expect(errors).toEqual([])

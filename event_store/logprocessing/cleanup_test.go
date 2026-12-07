@@ -16,13 +16,13 @@ import (
 type fakeCleanup struct {
 	mu           sync.Mutex
 	steps        []string
-	evidenceRuns []evidenceRun
+	artifactRuns []artifactRun
 	daysErr      error
 	deleteErr    error
 	retentionErr error
 }
 
-type evidenceRun struct {
+type artifactRun struct {
 	now       time.Time
 	retention map[int64]int
 }
@@ -61,15 +61,15 @@ func (f *fakeCleanup) EnforceDiskLimit(storage.LogDiskLimit, []storage.DayFamily
 	return nil
 }
 
-func (f *fakeCleanup) DeletePastRetention(_ context.Context, now time.Time, retention map[int64]int) (storage.EvidenceSweep, error) {
-	f.step("evidence")
+func (f *fakeCleanup) DeletePastRetention(_ context.Context, now time.Time, retention map[int64]int) (storage.ArtifactSweep, error) {
+	f.step("artifact")
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.evidenceRuns = append(f.evidenceRuns, evidenceRun{now, retention})
-	return storage.EvidenceSweep{Deleted: 3, Unreferenced: 1}, f.deleteErr
+	f.artifactRuns = append(f.artifactRuns, artifactRun{now, retention})
+	return storage.ArtifactSweep{Deleted: 3, Unreferenced: 1}, f.deleteErr
 }
 
-func (f *fakeCleanup) evidenceRetention() (map[int64]int, error) {
+func (f *fakeCleanup) artifactRetention() (map[int64]int, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.retentionErr != nil {
@@ -89,7 +89,7 @@ func newTestCleanup() (*Cleanup, *fakeCleanup, *clock.Manual) {
 	fake := &fakeCleanup{}
 	manual := clock.NewManual(testStart)
 	cleanup := NewCleanup(fake, noSQLUsers{}, storage.LogDiskLimit{}, manual,
-		&Evidence{Files: fake, Retention: fake.evidenceRetention},
+		&Artifacts{Files: fake, Retention: fake.artifactRetention},
 		Family{Days: storage.LogDays, Retention: func() (map[uint32]int, error) { return map[uint32]int{1: 30}, nil }})
 	return cleanup, fake, manual
 }
@@ -106,19 +106,19 @@ func expectSteps(t *testing.T, fake *fakeCleanup, want ...string) {
 	}
 }
 
-func TestTheDailyPassAtStartRunsEvidenceRetentionAfterTheDays(t *testing.T) {
+func TestTheDailyPassAtStartRunsArtifactRetentionAfterTheDays(t *testing.T) {
 	cleanup, fake, manual := newTestCleanup()
 	cleanup.Start()
 	defer cleanup.Stop()
 	manual.BlockUntilTimers(1)
 
-	expectSteps(t, fake, "days", "evidence", "disk limit")
-	if run := fake.evidenceRuns[0]; !run.now.Equal(testStart) || run.retention[1] != 7 {
-		t.Errorf("Expected Evidence Retention at %v with 7 days, got %+v", testStart, run)
+	expectSteps(t, fake, "days", "artifact", "disk limit")
+	if run := fake.artifactRuns[0]; !run.now.Equal(testStart) || run.retention[1] != 7 {
+		t.Errorf("Expected Artifact Retention at %v with 7 days, got %+v", testStart, run)
 	}
 }
 
-func TestAnEvidenceFileThatCannotBeDeletedWaitsForTheNextDaysRun(t *testing.T) {
+func TestAnArtifactThatCannotBeDeletedWaitsForTheNextDaysRun(t *testing.T) {
 	cleanup, fake, manual := newTestCleanup()
 	fake.fail(nil, errors.New("the bucket refused"), nil)
 	cleanup.Start()
@@ -126,16 +126,16 @@ func TestAnEvidenceFileThatCannotBeDeletedWaitsForTheNextDaysRun(t *testing.T) {
 	manual.BlockUntilTimers(1)
 
 	tick(manual, time.Minute)
-	expectSteps(t, fake, "days", "evidence", "disk limit")
+	expectSteps(t, fake, "days", "artifact", "disk limit")
 	tick(manual, 4*time.Minute)
-	expectSteps(t, fake, "days", "evidence", "disk limit", "disk limit")
+	expectSteps(t, fake, "days", "artifact", "disk limit", "disk limit")
 
 	tick(manual, 24*time.Hour)
-	expectSteps(t, fake, "days", "evidence", "disk limit", "disk limit", "days", "evidence", "disk limit")
+	expectSteps(t, fake, "days", "artifact", "disk limit", "disk limit", "days", "artifact", "disk limit")
 }
 
-func TestTheDaysAndEvidenceRetentionKeepTheirOwnDays(t *testing.T) {
-	t.Run("a failed delete of days runs again a minute later, Evidence Retention does not", func(t *testing.T) {
+func TestTheDaysAndArtifactRetentionKeepTheirOwnDays(t *testing.T) {
+	t.Run("a failed delete of days runs again a minute later, Artifact Retention does not", func(t *testing.T) {
 		cleanup, fake, manual := newTestCleanup()
 		fake.fail(errors.New("ClickHouse refused"), nil, nil)
 		cleanup.Start()
@@ -144,9 +144,9 @@ func TestTheDaysAndEvidenceRetentionKeepTheirOwnDays(t *testing.T) {
 
 		fake.fail(nil, nil, nil)
 		tick(manual, time.Minute)
-		expectSteps(t, fake, "days", "evidence", "disk limit", "days", "disk limit")
+		expectSteps(t, fake, "days", "artifact", "disk limit", "days", "disk limit")
 	})
-	t.Run("a failed read of Evidence Retention runs again a minute later, the days do not", func(t *testing.T) {
+	t.Run("a failed read of Artifact Retention runs again a minute later, the days do not", func(t *testing.T) {
 		cleanup, fake, manual := newTestCleanup()
 		fake.fail(nil, nil, errors.New("Console's database is locked"))
 		cleanup.Start()
@@ -155,35 +155,35 @@ func TestTheDaysAndEvidenceRetentionKeepTheirOwnDays(t *testing.T) {
 
 		fake.fail(nil, nil, nil)
 		tick(manual, time.Minute)
-		expectSteps(t, fake, "days", "disk limit", "evidence", "disk limit")
+		expectSteps(t, fake, "days", "disk limit", "artifact", "disk limit")
 	})
 }
 
-func TestRunDailyPassRunsTheDaysAndEvidenceRetentionNow(t *testing.T) {
+func TestRunDailyPassRunsTheDaysAndArtifactRetentionNow(t *testing.T) {
 	cleanup, fake, _ := newTestCleanup()
 	pass, err := cleanup.RunDailyPass()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if pass.EvidenceSweep != (storage.EvidenceSweep{Deleted: 3, Unreferenced: 1}) {
-		t.Errorf("Expected the sweep's counts, got %+v", pass.EvidenceSweep)
+	if pass.ArtifactSweep != (storage.ArtifactSweep{Deleted: 3, Unreferenced: 1}) {
+		t.Errorf("Expected the sweep's counts, got %+v", pass.ArtifactSweep)
 	}
-	expectSteps(t, fake, "days", "evidence")
+	expectSteps(t, fake, "days", "artifact")
 }
 
-type stuckEvidence struct{}
+type stuckArtifact struct{}
 
-func (stuckEvidence) DeletePastRetention(ctx context.Context, _ time.Time, _ map[int64]int) (storage.EvidenceSweep, error) {
+func (stuckArtifact) DeletePastRetention(ctx context.Context, _ time.Time, _ map[int64]int) (storage.ArtifactSweep, error) {
 	<-ctx.Done()
-	return storage.EvidenceSweep{}, ctx.Err()
+	return storage.ArtifactSweep{}, ctx.Err()
 }
 
-func TestAnEvidenceRetentionThatHangsEndsAtItsTimeoutAndFreesTheNextPass(t *testing.T) {
-	timeout := evidencePassTimeout
-	evidencePassTimeout = 50 * time.Millisecond
-	t.Cleanup(func() { evidencePassTimeout = timeout })
+func TestAnArtifactRetentionThatHangsEndsAtItsTimeoutAndFreesTheNextPass(t *testing.T) {
+	timeout := artifactPassTimeout
+	artifactPassTimeout = 50 * time.Millisecond
+	t.Cleanup(func() { artifactPassTimeout = timeout })
 	cleanup, _, _ := newTestCleanup()
-	cleanup.evidence.Files = stuckEvidence{}
+	cleanup.artifacts.Files = stuckArtifact{}
 
 	for pass := 1; pass <= 2; pass++ {
 		ended := make(chan error, 1)
@@ -194,10 +194,10 @@ func TestAnEvidenceRetentionThatHangsEndsAtItsTimeoutAndFreesTheNextPass(t *test
 		select {
 		case err := <-ended:
 			if !errors.Is(err, context.DeadlineExceeded) {
-				t.Errorf("pass %d: Expected the Evidence part's deadline error, got %v", pass, err)
+				t.Errorf("pass %d: Expected the Artifact part's deadline error, got %v", pass, err)
 			}
 		case <-time.After(5 * time.Second):
-			t.Fatalf("pass %d did not end at the Evidence part's timeout", pass)
+			t.Fatalf("pass %d did not end at the Artifact part's timeout", pass)
 		}
 	}
 }

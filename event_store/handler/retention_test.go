@@ -40,10 +40,10 @@ func postRetention(t *testing.T, cleanup fakeDailyPass) (int, map[string]any) {
 
 func TestPostRetentionAnswersWhatTheDailyPassDidAndHowLongEachPartTook(t *testing.T) {
 	status, body := postRetention(t, fakeDailyPass{pass: logprocessing.RetentionPass{
-		DaysTook: 1500 * time.Microsecond, EvidenceTook: 25 * time.Millisecond,
-		EvidenceSweep: storage.EvidenceSweep{Deleted: 3, Unreferenced: 1},
+		DaysTook: 1500 * time.Microsecond, ArtifactsTook: 25 * time.Millisecond,
+		ArtifactSweep: storage.ArtifactSweep{Deleted: 3, Unreferenced: 1},
 	}})
-	want := map[string]any{"days_ms": 1.5, "evidence_ms": 25.0, "evidence_files_deleted": 3.0, "objects_with_no_row_deleted": 1.0}
+	want := map[string]any{"days_ms": 1.5, "artifacts_ms": 25.0, "artifacts_deleted": 3.0, "objects_with_no_row_deleted": 1.0}
 	if status != fiber.StatusOK || len(body) != len(want) {
 		t.Fatalf("Expected 200 with %v, got %d with %v", want, status, body)
 	}
@@ -56,10 +56,10 @@ func TestPostRetentionAnswersWhatTheDailyPassDidAndHowLongEachPartTook(t *testin
 
 func TestPostRetentionAnswers500WithTheErrorWhenAPartFailed(t *testing.T) {
 	status, body := postRetention(t, fakeDailyPass{
-		pass: logprocessing.RetentionPass{EvidenceSweep: storage.EvidenceSweep{Deleted: 2}},
-		err:  errors.New("read Evidence Retention: database is locked"),
+		pass: logprocessing.RetentionPass{ArtifactSweep: storage.ArtifactSweep{Deleted: 2}},
+		err:  errors.New("read Artifact Retention: database is locked"),
 	})
-	if status != fiber.StatusInternalServerError || body["error"] != "read Evidence Retention: database is locked" || body["evidence_files_deleted"] != 2.0 {
+	if status != fiber.StatusInternalServerError || body["error"] != "read Artifact Retention: database is locked" || body["artifacts_deleted"] != 2.0 {
 		t.Errorf("Expected 500 with the error and the counts, got %d with %v", status, body)
 	}
 }

@@ -127,7 +127,7 @@ func TestTheAgentSessionsListTakesASortAndADirection(t *testing.T) {
 func TestTheAgentSessionsByIDAreTheRowsOfTheIDsThatTheProjectHas(t *testing.T) {
 	stored, described, noStep, missing := uuid.New(), uuid.New(), uuid.New(), uuid.New()
 	reader := &fakeAgentSessionReader{totals: []storage.AgentSessionTotals{
-		{SessionID: stored, Title: "Group Evidence by session", UserID: 4, Repository: "github.com/acme/shop", Folder: "/work/shop",
+		{SessionID: stored, Title: "Group Artifact by session", UserID: 4, Repository: "github.com/acme/shop", Folder: "/work/shop",
 			CurrentStep: storage.CurrentStep{AgentText: "I group the files.", ToolName: "Read", LastLineKind: "assistant/tool_use"}},
 		{SessionID: described, CurrentStep: storage.CurrentStep{ToolName: "Bash", ToolDescription: "Run the tests"},
 			TaskList: `{"queued":1,"current":[]}`, TaskListVersion: 3},
@@ -150,7 +150,7 @@ func TestTheAgentSessionsByIDAreTheRowsOfTheIDsThatTheProjectHas(t *testing.T) {
 	if status != 200 {
 		t.Fatalf("Expected 200, got %d: %s", status, body)
 	}
-	for _, part := range []string{`"id":"` + stored.String() + `"`, `"title":"Group Evidence by session"`, `"user_id":4`,
+	for _, part := range []string{`"id":"` + stored.String() + `"`, `"title":"Group Artifact by session"`, `"user_id":4`,
 		`"repository":"github.com/acme/shop"`, `"folder":"/work/shop"`,
 		`"current_step":{"agent_text":"I group the files.","tool_call":{"name":"Read"},"last_line_kind":"assistant/tool_use"}`,
 		`"current_step":{"tool_call":{"name":"Bash","description":"Run the tests"}}`, `"task_list":{"queued":1,"current":[]},"task_list_version":3,`,

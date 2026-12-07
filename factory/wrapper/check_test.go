@@ -71,7 +71,7 @@ command = "echo 'cart.go:3: unused'; exit 3"
 	env.Runner.Agent(takeTask, initLine(t),
 		checkStep(out, "named"),
 		checkStep(out, "own", "echo mine && test -f README.md"),
-		shell(`printf 'PNG' > "$SOLIDTRACE_EVIDENCE_DIR/cart.png"`),
+		shell(`printf 'PNG' > "$SOLIDTRACE_ARTIFACTS_DIR/cart.png"`),
 		reportStep("--outcome", "done", "--summary", "Fixed the cart test.\nThe lint still fails."),
 		reply, result, waitForEnd)
 
@@ -121,19 +121,19 @@ command = "echo 'cart.go:3: unused'; exit 3"
 		t.Errorf("the agent's own check: %+v", own)
 	}
 
-	evidence := strs(reports[0]["report.evidence"])
-	if !slices.Contains(evidence, "evidence/cart.png") || !slices.Contains(evidence, "evidence/report.md") {
-		t.Errorf("the report's Evidence paths: %q", evidence)
+	artifact := strs(reports[0]["report.artifacts"])
+	if !slices.Contains(artifact, "artifacts/cart.png") || !slices.Contains(artifact, "artifacts/report.md") {
+		t.Errorf("the report's artifact paths: %q", artifact)
 	}
 	if reports[0]["report.delivered_messages"] != float64(1) {
 		t.Errorf("the report's delivered-message counter: %v", reports[0]["report.delivered_messages"])
 	}
 
-	// The full summary is in evidence/report.md of the Agent session.
+	// The full summary is in artifacts/report.md of the Agent session.
 	session := firstToken(t, env).AgentSessionIDs[0]
-	report := string(env.SolidTrace.Stored(session, "evidence/report.md"))
+	report := string(env.SolidTrace.Stored(session, "artifacts/report.md"))
 	if !strings.Contains(report, "Fixed the cart test.\nThe lint still fails.") || !strings.Contains(report, "lint") {
-		t.Errorf("evidence/report.md:\n%s", report)
+		t.Errorf("artifacts/report.md:\n%s", report)
 	}
 
 	// A check passed, but the Run has no PR.
@@ -152,11 +152,11 @@ func TestADoneWithNoPassedCheckAndNoPRShowsBothFlags(t *testing.T) {
 	id := start(t, env, ana, "Fix the cart")
 	run := waitFor(t, env, ana, id, dispatcherapi.StateDone)
 
-	want := []string{dispatcherapi.FlagNoEvidence, dispatcherapi.FlagNoPR}
+	want := []string{dispatcherapi.FlagNoArtifacts, dispatcherapi.FlagNoPR}
 	if !slices.Equal(run.Flags, want) {
 		t.Errorf("the Run's flags: %q, want %q", run.Flags, want)
 	}
-	if got := ana.CLI("runs", "get", id); !strings.Contains(got.Stdout, "no Evidence") || !strings.Contains(got.Stdout, "No PR") {
+	if got := ana.CLI("runs", "get", id); !strings.Contains(got.Stdout, "no artifacts") || !strings.Contains(got.Stdout, "No PR") {
 		t.Errorf("runs get does not show the flags:\n%s", got.Stdout)
 	}
 	events := env.RunEvents(id)
@@ -188,10 +188,10 @@ func TestACheckResultThatTheAgentWritesItselfIsNotACheck(t *testing.T) {
 		return err == nil
 	})
 
-	// The agent writes its own check result and Evidence paths in the
+	// The agent writes its own check result and artifact paths in the
 	// report's body on its socket.
 	body := `{"outcome":"done","summary":"All green","checks":[{"name":"test","command":"go test ./...",` +
-		`"exit_status":0,"passed":true,"output":"ok"}],"evidence":["evidence/fake.png"],"delivered_messages":7}`
+		`"exit_status":0,"passed":true,"output":"ok"}],"artifacts":["artifacts/fake.png"],"delivered_messages":7}`
 	req, _ := http.NewRequestWithContext(context.Background(), "POST", "http://agent"+agentsocket.ReportPath,
 		bytes.NewBufferString(body))
 	resp, err := agentsocket.Client(env.Runner.Socket(execution)).Do(req)
@@ -212,15 +212,15 @@ func TestACheckResultThatTheAgentWritesItselfIsNotACheck(t *testing.T) {
 	if checks := eventChecks(t, reports[0]); len(checks) != 0 {
 		t.Errorf("the agent's own check result went on: %+v", checks)
 	}
-	if evidence := strs(reports[0]["report.evidence"]); slices.Contains(evidence, "evidence/fake.png") {
-		t.Errorf("a path that is not there went on: %q", evidence)
+	if artifact := strs(reports[0]["report.artifacts"]); slices.Contains(artifact, "artifacts/fake.png") {
+		t.Errorf("a path that is not there went on: %q", artifact)
 	}
 	// The wrapper can send the report before it reads the replay echo of
 	// the task: the counter is then 0.
 	if n := reports[0]["report.delivered_messages"]; n != float64(0) && n != float64(1) {
 		t.Errorf("the delivered-message counter is the agent's: %v", n)
 	}
-	if !slices.Contains(run.Flags, dispatcherapi.FlagNoEvidence) {
+	if !slices.Contains(run.Flags, dispatcherapi.FlagNoArtifacts) {
 		t.Errorf("the Run's flags: %q", run.Flags)
 	}
 }
@@ -269,7 +269,7 @@ command = "true"
 		return block != ""
 	})
 	block, n := evidenceBlock(first)
-	if n != 1 || !strings.HasPrefix(first, "The cart test waited on a timer.") || !strings.Contains(block, "no Evidence") {
+	if n != 1 || !strings.HasPrefix(first, "The cart test waited on a timer.") || !strings.Contains(block, "no artifacts") {
 		t.Errorf("the PR description after the first report:\n%s\nopen: %s", first, readRecorded(t, out, "open"))
 	}
 	if runLink == "" || !strings.Contains(block, runLink) {
@@ -283,13 +283,13 @@ command = "true"
 		last = env.Forge.PRs("example/shop")[0].Description
 		// Only the block of the second report has a passed check.
 		block, _ := evidenceBlock(last)
-		return strings.Contains(block, "- pass: test") && !strings.Contains(block, "no Evidence")
+		return strings.Contains(block, "- pass: test") && !strings.Contains(block, "no artifacts")
 	})
 	block, n = evidenceBlock(last)
 	if n != 1 || !strings.HasPrefix(last, "It waits on the event now.") || strings.Contains(last, "waited on a timer") {
 		t.Errorf("the PR description after the second report:\n%s\nupdate: %s", last, readRecorded(t, out, "update"))
 	}
-	if strings.Contains(block, "no Evidence") || !strings.Contains(block, "test") || !strings.Contains(block, runLink) {
+	if strings.Contains(block, "no artifacts") || !strings.Contains(block, "test") || !strings.Contains(block, runLink) {
 		t.Errorf("the block of the second report:\n%s", block)
 	}
 	if len(run.Flags) != 0 {
@@ -323,7 +323,7 @@ func TestCheckKeepsTheShellWordsOfItsArguments(t *testing.T) {
 	}
 }
 
-func TestTheWrapperSendsNoCheckOrEvidencePathThatTheDispatcherRefuses(t *testing.T) {
+func TestTheWrapperSendsNoCheckOrArtifactPathThatTheDispatcherRefuses(t *testing.T) {
 	env, ana := newEnv(t)
 	out := t.TempDir()
 	long := strings.Repeat("d", 250)
@@ -333,8 +333,8 @@ func TestTheWrapperSendsNoCheckOrEvidencePathThatTheDispatcherRefuses(t *testing
 		// is the 20th, and the other gets no record.
 		shell(`for i in $(seq 1 19); do solidtrace check "true $i" >/dev/null || exit 1; done
 solidtrace check "sleep 0.3; true a" >/dev/null & solidtrace check "sleep 0.3; true b" >/dev/null & wait`),
-		shell(`d="$SOLIDTRACE_EVIDENCE_DIR/`+long+"/"+long+"/"+long+"/"+long+`" && mkdir -p "$d" && echo x > "$d/`+long+`.txt"
-printf x > "$SOLIDTRACE_EVIDENCE_DIR/$(printf 'bad\377')" && printf x > "$SOLIDTRACE_EVIDENCE_DIR/good.txt"`),
+		shell(`d="$SOLIDTRACE_ARTIFACTS_DIR/`+long+"/"+long+"/"+long+"/"+long+`" && mkdir -p "$d" && echo x > "$d/`+long+`.txt"
+printf x > "$SOLIDTRACE_ARTIFACTS_DIR/$(printf 'bad\377')" && printf x > "$SOLIDTRACE_ARTIFACTS_DIR/good.txt"`),
 		reportStep("--outcome", "done", "--summary", "Fixed"),
 		reply, result, waitForEnd)
 	id := start(t, env, ana, "Fix the cart")
@@ -350,9 +350,9 @@ printf x > "$SOLIDTRACE_EVIDENCE_DIR/$(printf 'bad\377')" && printf x > "$SOLIDT
 	if checks := eventChecks(t, reports[0]); len(checks) != dispatcherapi.MaxChecks {
 		t.Errorf("want %d recorded checks, got %d", dispatcherapi.MaxChecks, len(checks))
 	}
-	evidence := strs(reports[0]["report.evidence"])
-	if !slices.Equal(evidence, []string{"evidence/good.txt", "evidence/report.md"}) {
-		t.Errorf("the report's Evidence paths: %q", evidence)
+	artifact := strs(reports[0]["report.artifacts"])
+	if !slices.Equal(artifact, []string{"artifacts/good.txt", "artifacts/report.md"}) {
+		t.Errorf("the report's artifact paths: %q", artifact)
 	}
 }
 
@@ -384,27 +384,27 @@ func TestTheWrapperRecordsNoChecksThatMakeTheReportTooLarge(t *testing.T) {
 	}
 }
 
-func TestTheEvidencePathsAlwaysHaveEvidenceReportMd(t *testing.T) {
+func TestTheArtifactPathsAlwaysHaveArtifactReportMd(t *testing.T) {
 	env, ana := newEnv(t)
 	env.Runner.Agent(takeTask, initLine(t),
-		shell(`for i in $(seq 100 349); do printf x > "$SOLIDTRACE_EVIDENCE_DIR/a$i.png"; done`),
+		shell(`for i in $(seq 100 349); do printf x > "$SOLIDTRACE_ARTIFACTS_DIR/a$i.png"; done`),
 		reportStep("--outcome", "done", "--summary", "Fixed"),
 		reply, result, waitForEnd)
 	id := start(t, env, ana, "Fix the cart")
 	waitFor(t, env, ana, id, dispatcherapi.StateDone)
 
-	evidence := strs(reportEvents(env, id)[0]["report.evidence"])
-	if len(evidence) != dispatcherapi.MaxEvidence || !slices.Contains(evidence, "evidence/report.md") ||
-		!slices.Contains(evidence, "evidence/a100.png") || slices.Contains(evidence, "evidence/a349.png") {
-		t.Errorf("want the first %d paths with evidence/report.md, got %d: %q", dispatcherapi.MaxEvidence-1,
-			len(evidence), evidence)
+	artifact := strs(reportEvents(env, id)[0]["report.artifacts"])
+	if len(artifact) != dispatcherapi.MaxArtifacts || !slices.Contains(artifact, "artifacts/report.md") ||
+		!slices.Contains(artifact, "artifacts/a100.png") || slices.Contains(artifact, "artifacts/a349.png") {
+		t.Errorf("want the first %d paths with artifacts/report.md, got %d: %q", dispatcherapi.MaxArtifacts-1,
+			len(artifact), artifact)
 	}
 }
 
-func TestARefusedReportLeavesEvidenceReportMdAsItWas(t *testing.T) {
+func TestARefusedReportLeavesArtifactReportMdAsItWas(t *testing.T) {
 	env, ana := newEnv(t)
 	out := t.TempDir()
-	next := `"$SOLIDTRACE_EVIDENCE_DIR/../.report.md.next"`
+	next := `"$SOLIDTRACE_ARTIFACTS_DIR/../.report.md.next"`
 	env.Runner.Agent(takeTask, initLine(t),
 		reportStep("--outcome", "done", "--summary", "GOODSUMMARY"),
 		recorded(out, "after-good", "test ! -e "+next),
@@ -423,8 +423,8 @@ func TestARefusedReportLeavesEvidenceReportMdAsItWas(t *testing.T) {
 		}
 	}
 	session := firstToken(t, env).AgentSessionIDs[0]
-	report := string(env.SolidTrace.Stored(session, "evidence/report.md"))
+	report := string(env.SolidTrace.Stored(session, "artifacts/report.md"))
 	if !strings.Contains(report, "GOODSUMMARY") || strings.Contains(report, "BADSUMMARY") {
-		t.Errorf("evidence/report.md:\n%s", report)
+		t.Errorf("artifacts/report.md:\n%s", report)
 	}
 }

@@ -22,7 +22,7 @@ module McpTools
       exit_code, account, VM, the actor who started it, its form (headless, or interactive for a take-over) and,
       for an interactive Execution, attach: the command that attaches a person to its terminal. report is the last
       report, null when there is none: outcome, summary, question, the checks that the factory's tool ran (command,
-      result pass or fail, exit_status, time, output_tail) and the Evidence paths. events lists each run event in
+      result pass or fail, exit_status, time, output_tail) and the paths of its Run artifacts. events lists each run event in
       order, with its kind, state, actor, message and details, its other Attributes, which show the interventions.
       task_lists has the Agent sessions of the Run whose agent keeps Agent tasks. Each has agent_session (the id),
       changed_at (the last change of the list) and tasks, as get_agent_session gives them. They are the agent's claim:

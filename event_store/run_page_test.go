@@ -11,9 +11,9 @@ import (
 )
 
 // The Run page reads one Run's events: each event carries the details of
-// its kind (an Execution's account and VM, a report's checks and Evidence
-// paths) beside the Run's snapshot, and EventStore gives one Evidence file
-// of an Agent session, for the page to show.
+// its kind (an Execution's account and VM, a report's checks and artifact
+// paths) beside the Run's snapshot, and EventStore gives one file under
+// artifacts/ of an Agent session, for the page to show.
 
 func TestTheRunPageReadsTheDetailsOfEachEvent(t *testing.T) {
 	env := setupTestEnv(t)
@@ -35,7 +35,7 @@ func TestTheRunPageReadsTheDetailsOfEachEvent(t *testing.T) {
 		map[string]any{"name": "lint", "command": "bun lint", "exit_status": 1, "time": at.Format(time.RFC3339), "output_tail": "1 error"},
 	}
 	report["report"] = map[string]any{"outcome": "done", "summary": "Fixed the total.", "checks": checks,
-		"evidence": []any{"evidence/cart.png", "evidence/report.md"}}
+		"artifacts": []any{"artifacts/cart.png", "artifacts/report.md"}}
 	report["agent"] = map[string]any{"session_id": runSession}
 	expectStatus(t, sendRunEvents(t, env, o.dispatcherSecret, started, report), 200)
 	env.ProcessLogs(t)
@@ -51,8 +51,8 @@ func TestTheRunPageReadsTheDetailsOfEachEvent(t *testing.T) {
 	if first["execution.account"] != "team-2" || first["execution.vm"] != "agent-vm-7" || first["agent.session_id"] != runSession {
 		t.Fatalf("Expected the Execution's account, VM and Agent session, got %+v", first)
 	}
-	if !reflect.DeepEqual(last["report.evidence"], []any{"evidence/cart.png", "evidence/report.md"}) {
-		t.Fatalf("Expected the report's Evidence paths as a list, got %#v", last["report.evidence"])
+	if !reflect.DeepEqual(last["report.artifacts"], []any{"artifacts/cart.png", "artifacts/report.md"}) {
+		t.Fatalf("Expected the report's artifact paths as a list, got %#v", last["report.artifacts"])
 	}
 	got, ok := last["report.checks"].([]any)
 	if !ok || len(got) != 2 {
@@ -64,11 +64,11 @@ func TestTheRunPageReadsTheDetailsOfEachEvent(t *testing.T) {
 	}
 }
 
-func evidencePath(projectID int64, sessionID, path string) string {
-	return fmt.Sprintf("/api/%d/agent-sessions/%s/evidence?path=%s", projectID, sessionID, url.QueryEscape(path))
+func artifactPath(projectID int64, sessionID, path string) string {
+	return fmt.Sprintf("/api/%d/agent-sessions/%s/artifacts?path=%s", projectID, sessionID, url.QueryEscape(path))
 }
 
-func getEvidence(t *testing.T, env *TestEnv, path string) (int, string, string) {
+func getArtifact(t *testing.T, env *TestEnv, path string) (int, string, string) {
 	t.Helper()
 	req, _ := http.NewRequest("GET", path, nil)
 	resp, err := env.QueryApp.Test(req, 10000)
@@ -80,7 +80,7 @@ func getEvidence(t *testing.T, env *TestEnv, path string) (int, string, string) 
 	return resp.StatusCode, resp.Header.Get("Content-Type"), string(raw)
 }
 
-func TestTheEvidenceFileOfAnAgentSession(t *testing.T) {
+func TestTheArtifactOfAnAgentSession(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
 	o := newAgentOrganization(t, env)
@@ -90,39 +90,39 @@ func TestTheEvidenceFileOfAnAgentSession(t *testing.T) {
 	firstHalf, secondHalf := "# Report\n\nFixed the total.\n", "## Cause report\n\nThe cart rounded each line.\n"
 	for _, u := range []unitUpload{
 		{path: "session.jsonl", body: lines("Fix the cart total")},
-		{path: "evidence/cart.png", contentHash: "sha256:png", body: []byte("an old image")},
-		{path: "evidence/cart.png", version: 2, contentHash: "sha256:png2", body: []byte(png)},
-		{path: "evidence/report.md", contentHash: "sha256:md", body: []byte(firstHalf + secondHalf)},
+		{path: "artifacts/cart.png", contentHash: "sha256:png", body: []byte("an old image")},
+		{path: "artifacts/cart.png", version: 2, contentHash: "sha256:png2", body: []byte(png)},
+		{path: "artifacts/report.md", contentHash: "sha256:md", body: []byte(firstHalf + secondHalf)},
 	} {
 		u.runID, u.project = "run_details", "shop"
 		expectStatus(t, uploadUnit(t, env, runSecret, runSession, u), 200)
 	}
 	env.ProcessAgentFiles(t)
 
-	t.Run("an Evidence file is its highest version, with the type of its name", func(t *testing.T) {
-		status, kind, body := getEvidence(t, env, evidencePath(o.project, runSession, "evidence/cart.png"))
+	t.Run("an Artifact is its highest version, with the type of its name", func(t *testing.T) {
+		status, kind, body := getArtifact(t, env, artifactPath(o.project, runSession, "artifacts/cart.png"))
 		if status != 200 || kind != "image/png" || body != png {
 			t.Fatalf("Expected the second version of the image, got %d %q %q", status, kind, body)
 		}
-		status, kind, body = getEvidence(t, env, evidencePath(o.project, runSession, "evidence/report.md"))
+		status, kind, body = getArtifact(t, env, artifactPath(o.project, runSession, "artifacts/report.md"))
 		if status != 200 || kind != "text/markdown; charset=utf-8" || body != firstHalf+secondHalf {
-			t.Fatalf("Expected evidence/report.md in full, got %d %q %q", status, kind, body)
+			t.Fatalf("Expected artifacts/report.md in full, got %d %q %q", status, kind, body)
 		}
 	})
 
-	t.Run("a path that is not under evidence/ is refused, and one that the Agent session does not have is 404", func(t *testing.T) {
-		for _, path := range []string{"session.jsonl", "evidence/../session.jsonl", "evidence/", "/evidence/cart.png"} {
-			if status, _, body := getEvidence(t, env, evidencePath(o.project, runSession, path)); status != 400 {
+	t.Run("a path that is not under artifacts/ is refused, and one that the Agent session does not have is 404", func(t *testing.T) {
+		for _, path := range []string{"session.jsonl", "artifacts/../session.jsonl", "artifacts/", "/artifacts/cart.png"} {
+			if status, _, body := getArtifact(t, env, artifactPath(o.project, runSession, path)); status != 400 {
 				t.Errorf("Expected 400 for %q, got %d %s", path, status, body)
 			}
 		}
-		if status, _, _ := getEvidence(t, env, evidencePath(o.project, runSession, "evidence/other.png")); status != 404 {
+		if status, _, _ := getArtifact(t, env, artifactPath(o.project, runSession, "artifacts/other.png")); status != 404 {
 			t.Errorf("Expected 404 for a file that the Agent session does not have, got %d", status)
 		}
-		if status, _, _ := getEvidence(t, env, evidencePath(o.project, otherSession, "evidence/cart.png")); status != 404 {
+		if status, _, _ := getArtifact(t, env, artifactPath(o.project, otherSession, "artifacts/cart.png")); status != 404 {
 			t.Errorf("Expected 404 for another Agent session, got %d", status)
 		}
-		if status, _, _ := getEvidence(t, env, evidencePath(o.project+1000, runSession, "evidence/cart.png")); status != 404 {
+		if status, _, _ := getArtifact(t, env, artifactPath(o.project+1000, runSession, "artifacts/cart.png")); status != 404 {
 			t.Errorf("Expected 404 in another Project, got %d", status)
 		}
 	})

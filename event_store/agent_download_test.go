@@ -293,7 +293,7 @@ func TestAgentSessionDownloadWithSessionsDownload(t *testing.T) {
 			unitUpload{path: "session.jsonl", offset: len(mine), body: lines("More")}), 403)
 		expectStatus(t, uploadUnit(t, env, signIn, otherSession,
 			unitUpload{path: "session.jsonl", offset: len(theirs), body: lines("More")}), 403)
-		expectStatus(t, uploadEvidence(t, env, signIn, otherSession, "", evidenceOf(pngBytes, 500), nil), 403)
+		expectStatus(t, uploadArtifact(t, env, signIn, otherSession, "", artifactOf(pngBytes, 500), nil), 403)
 		_, files := offsetsOf(t, env, download, otherSession)
 		if got := endOffsets(files)["session.jsonl"]; got != fmt.Sprintf("1 %d", len(theirs)) {
 			t.Errorf("Expected another person's Agent session to stay at %d, got %s", len(theirs), got)

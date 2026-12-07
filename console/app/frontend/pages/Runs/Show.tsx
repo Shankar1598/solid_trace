@@ -63,7 +63,7 @@ function None({ text = 'None' }: { text?: string }) {
 
 /**
  * The Run page: one Run from its run events, with its Executions, events
- * and interventions, the last report with its checks and Evidence, its
+ * and interventions, the last report with its checks and Run artifacts, its
  * Agent sessions, the CLI commands and the Stop button.
  */
 export default function RunShow({ run: view, run_memory }: {
@@ -106,7 +106,7 @@ export default function RunShow({ run: view, run_memory }: {
         {view.environment && <Environment run={run} environment={view.environment} />}
         <Facts view={view} />
         <Executions executions={view.executions} />
-        {/* A dev environment has no agent: no report, Evidence or Factory memory. */}
+        {/* A dev environment has no agent: no report, Artifacts or Factory memory. */}
         {!isEnvironment(run) && <>
           {view.report ? <Report report={view.report} /> : <Section title="Report"><None text="No report yet." /></Section>}
           <Deferred data="run_memory" fallback={<Section title="Memory"><None text="Loading the Factory memory…" /></Section>}>
@@ -331,14 +331,14 @@ function Executions({ executions }: { executions: RunExecution[] }) {
 }
 
 function Report({ report }: { report: RunReport }) {
-  const images = report.evidence.filter(e => e.image)
-  const files = report.evidence.filter(e => !e.image)
+  const images = report.artifacts.filter(e => e.image)
+  const files = report.artifacts.filter(e => !e.image)
   return (
     <Section title="Report">
       <div className="space-y-4">
         <div className="flex flex-wrap items-center gap-2">
           <Badge variant={report.outcome === 'done' ? 'ok' : report.outcome === 'failed' ? 'error' : 'warn'}>{eventKindText(report.outcome || 'report')}</Badge>
-          {report.no_evidence && <Badge variant="warn" data-flag="no-evidence">no Evidence</Badge>}
+          {report.no_artifacts && <Badge variant="warn" data-flag="no-artifacts">no artifacts</Badge>}
         </div>
         {report.summary && <p>{report.summary}</p>}
         {report.question && <p><span className="text-muted-foreground">Question: </span>{report.question}</p>}
@@ -366,11 +366,11 @@ function Report({ report }: { report: RunReport }) {
           )}
         </div>
         <div>
-          <h3 className="mb-1 font-medium">Evidence</h3>
-          {report.evidence.length === 0 && <None text="No files in its Evidence." />}
+          <h3 className="mb-1 font-medium">Artifacts</h3>
+          {report.artifacts.length === 0 && <None text="No Run artifacts." />}
           {images.map(e => (
             <figure key={e.path} className="mb-3">
-              <img src={e.url} alt={e.path} className="max-h-[32rem] max-w-full border" data-evidence={e.path} />
+              <img src={e.url} alt={e.path} className="max-h-[32rem] max-w-full border" data-artifact={e.path} />
               <figcaption className="font-mono text-xs text-muted-foreground">{e.path}</figcaption>
             </figure>
           ))}
@@ -381,10 +381,10 @@ function Report({ report }: { report: RunReport }) {
           )}
         </div>
         <div>
-          <h3 className="mb-1 font-medium">evidence/report.md</h3>
+          <h3 className="mb-1 font-medium">artifacts/report.md</h3>
           {report.report_md !== null
-            ? <pre className="max-h-[40rem] overflow-auto bg-muted p-3 text-xs leading-5 whitespace-pre-wrap" data-evidence="report.md">{report.report_md}</pre>
-            : <None text={report.report_md_error ?? 'No evidence/report.md.'} />}
+            ? <pre className="max-h-[40rem] overflow-auto bg-muted p-3 text-xs leading-5 whitespace-pre-wrap" data-artifact="report.md">{report.report_md}</pre>
+            : <None text={report.report_md_error ?? 'No artifacts/report.md.'} />}
         </div>
       </div>
     </Section>

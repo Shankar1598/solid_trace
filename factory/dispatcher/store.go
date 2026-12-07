@@ -597,6 +597,9 @@ var migrations = []string{
 	`ALTER TABLE vms ADD COLUMN previous_wait_since INTEGER;
 	ALTER TABLE vms ADD COLUMN previous_error TEXT NOT NULL DEFAULT '';
 	ALTER TABLE vms ADD COLUMN previous_skipped TEXT NOT NULL DEFAULT '';`,
+
+	// Evidence files became Artifacts: the report's paths under artifacts/.
+	`ALTER TABLE executions RENAME COLUMN report_evidence TO report_artifacts;`,
 }
 
 // store is the Dispatcher's SQLite database.
