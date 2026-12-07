@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { artifactDeletedText, artifactOfLink, artifactKind, artifactTitle, artifactBytesPath, artifactPath, isPlainClick, readSpeed, saveSpeed, type Artifact } from './artifacts'
+import { artifactDeletedText, chapterAt, chapterSpans, videoClock, artifactOfLink, artifactKind, artifactTitle, artifactBytesPath, artifactPath, isPlainClick, readSpeed, saveSpeed, type Artifact } from './artifacts'
 import type { StorageLike } from './recentQueries'
 
 function memoryStorage(): StorageLike {
@@ -18,7 +18,7 @@ const blocked: StorageLike = {
 }
 
 const file = (content_type: string, caption: string | null = null): Artifact => ({
-  id: 'f1', caption, content_type, byte_size: 10, agent_session_id: 's1', uploaded_by: 'Ada', created_at: '2026-11-26T10:00:00Z', deleted_at: null,
+  id: 'f1', caption, content_type, byte_size: 10, agent_session_id: 's1', uploaded_by: 'Ada', created_at: '2026-11-26T10:00:00Z', deleted_at: null, chapters: null,
 })
 
 describe('the video speed', () => {
@@ -156,5 +156,26 @@ describe('the Artifact of a link', () => {
 
   it('is the file for a link to it on another host, as a Console can have more than one address', () => {
     expect(artifactOfLink(`http://10.0.0.5:3000/acme/artifacts/${id}`, 'acme', [id])).toBe(id)
+  })
+})
+
+describe('the chapters of a video', () => {
+  const chapters = [{ start_ms: 0, title: 'Intro' }, { start_ms: 25_000, title: 'Columns' }, { start_ms: 75_000, title: 'Downloads' }]
+
+  it('each run to the next chapter, and the last to the end of the video', () => {
+    expect(chapterSpans(chapters, 100_000).map(c => [c.from, c.width])).toEqual([[0, 0.25], [0.25, 0.5], [0.75, 0.25]])
+  })
+
+  it('past the end of the video have no width', () => {
+    expect(chapterSpans([...chapters, { start_ms: 200_000, title: 'Late' }], 100_000).at(-1)).toMatchObject({ from: 1, width: 0 })
+  })
+
+  it('give the chapter that plays at a time', () => {
+    expect([chapterAt(chapters, 0), chapterAt(chapters, 24_999), chapterAt(chapters, 25_000), chapterAt(chapters, 500_000)]).toEqual([0, 0, 1, 2])
+    expect(chapterAt([{ start_ms: 5_000, title: 'Late start' }], 1_000)).toBe(-1)
+  })
+
+  it('show their start as m:ss, or h:mm:ss from one hour', () => {
+    expect([videoClock(0), videoClock(53_666), videoClock(207_916), videoClock(3_723_000)]).toEqual(['0:00', '0:53', '3:27', '1:02:03'])
   })
 })

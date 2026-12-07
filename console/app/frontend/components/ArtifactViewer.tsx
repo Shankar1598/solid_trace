@@ -6,7 +6,7 @@ import { Markdown } from '@/components/Markdown'
 import { Card, CardContent } from '@/components/ui/card'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Segmented } from '@/components/ui/segmented'
-import { artifactBytesPath, artifactDeletedText, artifactKind, artifactPath, artifactTitle, readSpeed, saveSpeed, SPEEDS, type Artifact, type Speed } from '@/lib/artifacts'
+import { artifactBytesPath, artifactDeletedText, artifactKind, artifactPath, artifactTitle, chapterAt, chapterSpans, readSpeed, saveSpeed, SPEEDS, videoClock, type Artifact, type Chapter, type Speed } from '@/lib/artifacts'
 import { browserStorage } from '@/lib/recentQueries'
 import { cn } from '@/lib/utils'
 import type { SharedProps } from '@/types'
@@ -15,12 +15,15 @@ const SPEED_OPTIONS = SPEEDS.map(speed => ({ value: speed, label: `${speed}x` })
 
 /**
  * A video of an Artifact, with the speed control under it. The speed
- * is kept for the next video. className caps the two together, and the
- * video shrinks to fit.
+ * is kept for the next video. A video with chapters also has its chapter
+ * bar under it, and its list of chapters at the side, or under it on a
+ * narrow screen. className caps them together, and the video shrinks to fit.
  */
-function ArtifactPlayer({ src, title, className }: { src: string; title: string; className?: string }) {
+function ArtifactPlayer({ src, title, chapters, className }: { src: string; title: string; chapters: Chapter[] | null; className?: string }) {
   const video = useRef<HTMLVideoElement>(null)
   const [speed, setSpeed] = useState(() => readSpeed(browserStorage()))
+  const [timeMs, setTimeMs] = useState(0)
+  const [durationMs, setDurationMs] = useState(0)
   useEffect(() => {
     if (!video.current) return
     video.current.defaultPlaybackRate = Number(speed)
@@ -30,10 +33,51 @@ function ArtifactPlayer({ src, title, className }: { src: string; title: string;
     saveSpeed(browserStorage(), next)
     setSpeed(next)
   }
+  const play = (chapter: Chapter) => {
+    if (!video.current) return
+    video.current.currentTime = chapter.start_ms / 1000
+    setTimeMs(chapter.start_ms)
+    // A browser can refuse to play, as before the viewer's first click: the video then waits at the chapter.
+    video.current.play().catch(() => {})
+  }
+  const current = chapters ? chapterAt(chapters, timeMs) : -1
   return (
-    <div className={cn('flex min-h-0 flex-col items-center gap-2', className)}>
-      <video ref={video} src={src} controls preload="metadata" aria-label={title} className="min-h-0 max-w-full border bg-black" data-artifact="video" />
-      <Segmented label="Speed" value={speed} options={SPEED_OPTIONS} onChange={change} />
+    <div className={cn('flex min-h-0 flex-col items-center gap-2 lg:flex-row lg:items-start lg:justify-center', className)}>
+      <div className="flex min-h-0 max-w-full flex-col items-center gap-2 lg:max-h-full">
+        <video
+          ref={video} src={src} controls preload="metadata" aria-label={title} className="min-h-0 max-w-full border bg-black" data-artifact="video"
+          onTimeUpdate={e => setTimeMs(e.currentTarget.currentTime * 1000)}
+          onDurationChange={e => setDurationMs(Number.isFinite(e.currentTarget.duration) ? e.currentTarget.duration * 1000 : 0)}
+        />
+        {chapters && durationMs > 0 && (
+          <div className="relative h-2 w-full shrink-0 bg-muted" data-chapter-bar>
+            {chapterSpans(chapters, durationMs).map((span, i) => (
+              <button
+                key={i} type="button" title={`${videoClock(span.start_ms)} ${span.title}`} aria-label={`Play from chapter ${span.title}`} tabIndex={-1}
+                onClick={() => play(span)}
+                className={cn('absolute inset-y-0 border-l-2 border-background', i === current ? 'bg-primary' : 'bg-muted-foreground/40 hover:bg-muted-foreground/70')}
+                style={{ left: `${span.from * 100}%`, width: `${span.width * 100}%` }}
+              />
+            ))}
+          </div>
+        )}
+        <Segmented label="Speed" value={speed} options={SPEED_OPTIONS} onChange={change} />
+      </div>
+      {chapters && (
+        <ol aria-label="Chapters" className="w-full max-w-md shrink-0 overflow-y-auto border text-sm lg:max-h-full lg:w-64" data-chapters>
+          {chapters.map((chapter, i) => (
+            <li key={i}>
+              <button
+                type="button" onClick={() => play(chapter)} aria-current={i === current ? 'true' : undefined}
+                className={cn('flex w-full gap-3 px-3 py-1.5 text-left hover:bg-muted', i === current && 'bg-muted font-medium')}
+              >
+                <span className="shrink-0 font-mono text-xs leading-5 text-muted-foreground">{videoClock(chapter.start_ms)}</span>
+                <span className="min-w-0 break-words">{chapter.title}</span>
+              </button>
+            </li>
+          ))}
+        </ol>
+      )}
     </div>
   )
 }
@@ -96,7 +140,7 @@ export function ArtifactBody({ file, fit }: { file: Artifact; fit: keyof typeof 
   const shown = artifactKind(file)
   switch (shown.kind) {
     case 'deleted': return <ArtifactDeletedNotice createdAt={file.created_at} deletedAt={shown.deletedAt} />
-    case 'video': return <ArtifactPlayer src={src} title={artifactTitle(file)} className={FIT[fit].video} />
+    case 'video': return <ArtifactPlayer src={src} title={artifactTitle(file)} chapters={file.chapters} className={FIT[fit].video} />
     case 'text': return <ArtifactText src={src} className={FIT[fit].text} />
     case 'image': return <img src={src} alt={artifactTitle(file)} className={cn('max-w-full border object-contain', FIT[fit].image)} data-artifact="image" />
   }

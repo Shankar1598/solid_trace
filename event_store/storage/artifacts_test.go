@@ -76,7 +76,8 @@ CREATE TABLE artifacts (
 	storage_key VARCHAR NOT NULL,
 	uploaded_by_user_id INTEGER,
 	created_at DATETIME(6) NOT NULL,
-	deleted_at DATETIME(6)
+	deleted_at DATETIME(6),
+	chapters JSON
 );
 CREATE UNIQUE INDEX index_artifacts_on_session_and_sha256 ON artifacts (organization_id, agent_session_id, sha256)
 	WHERE deleted_at IS NULL;

@@ -2,6 +2,7 @@ import { test, expect, type Browser, type BrowserContext, type Locator, type Pag
 import { execFileSync } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { shortSession } from '../support/agentTranscripts'
 import { ADMIN, MEMBER, ORG } from '../support/data'
 import { INGEST_URL, rails } from '../support/rails'
@@ -274,4 +275,30 @@ test('a member opens Artifacts after sign-in, plays the video at 0.5x, and finds
   }
   await outsider.close()
   await member.close()
+})
+
+test('an MP4 video with chapters shows its chapters, and a click on one plays from its start', async ({ page }) => {
+  const mp4 = readFileSync(resolve(__dirname, '../fixtures/chapters.mp4'))
+  const video = await ingest('artifacts', { caption: `Chapters ${RUN}` }, mp4)
+  expect(video.json.content_type).toBe('video/mp4')
+  await page.goto(`/${ORG}/artifacts/${video.json.id}`)
+  const player = page.locator('video[data-artifact="video"]')
+  const list = page.getByRole('list', { name: 'Chapters' })
+  await expect(list.getByRole('button')).toHaveText(['0:00Intro', '0:02The new columns', '0:04Please check'])
+  await expect(page.locator('[data-chapter-bar] button')).toHaveCount(3)
+  await expect(list.getByRole('button', { name: /Intro/ })).toHaveAttribute('aria-current', 'true')
+
+  await player.evaluate((v: HTMLVideoElement) => { v.muted = true })
+  await list.getByRole('button', { name: /The new columns/ }).click()
+  await expect.poll(() => player.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThanOrEqual(2)
+  await expect(list.getByRole('button', { name: /The new columns/ })).toHaveAttribute('aria-current', 'true')
+  await page.locator('[data-chapter-bar] button').nth(2).click()
+  await expect.poll(() => player.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThanOrEqual(4.5)
+  await expect(list.getByRole('button', { name: /Please check/ })).toHaveAttribute('aria-current', 'true')
+  await shot(page, 'artifact-video-chapters')
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(list).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0)
+  await shot(page, 'artifact-video-chapters-phone')
 })
