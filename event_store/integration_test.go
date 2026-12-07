@@ -83,7 +83,7 @@ type TestEnv struct {
 	AgentParser *agentprocessing.Parser
 	// ConsoleSettings reads Console's settings, as Retention.
 	ConsoleSettings *storage.ConsoleSettings
-	EvidenceFiles   *storage.EvidenceFiles
+	Artifacts       *storage.Artifacts
 	// LogCleanup cleans up every family of day tables, Spans' too.
 	LogCleanup  *logprocessing.Cleanup
 	LogsHandler *handler.LogsHandler
@@ -637,9 +637,9 @@ func (env *TestEnv) open(t *testing.T) {
 		t.Fatalf("Span processing Prepare failed: %v", err)
 	}
 	env.ConsoleSettings = consoleSettings
-	env.EvidenceFiles, err = storage.NewEvidenceFiles(sqliteWriter, nil, filepath.Join(env.dir, "evidence"))
+	env.Artifacts, err = storage.NewArtifacts(sqliteWriter, nil, filepath.Join(env.dir, "artifacts"))
 	if err != nil {
-		t.Fatalf("Failed to open the Evidence files: %v", err)
+		t.Fatalf("Failed to open the Artifacts: %v", err)
 	}
 	env.startAgentProcessing(t)
 
@@ -672,7 +672,7 @@ func (env *TestEnv) open(t *testing.T) {
 	handler.RegisterAgentRoutes(env.App, handler.NewAgentHandler(handler.AgentConfig{
 		Tokens: agentTokens, Settings: consoleSettings, Files: pebbleWriter,
 		NotifyFiles: func(projectID uint32) { env.AgentFileProcessor.Notify(projectID) },
-		Downloads:   clickHouse, RunEvents: ingestService, Totals: env.ClickHouseLogs, Evidence: env.EvidenceFiles,
+		Downloads:   clickHouse, RunEvents: ingestService, Totals: env.ClickHouseLogs, Artifacts: env.Artifacts,
 		ConsoleURL: env.ConsoleURL, Clock: env.Clock, Version: env.ServerVersion,
 	}))
 	env.QueryApp = fiber.New()
@@ -686,8 +686,8 @@ func (env *TestEnv) open(t *testing.T) {
 	handler.RegisterAgentQueryRoutes(env.QueryApp, handler.NewAgentSessionsHandler(env.ClickHouseLogs))
 	handler.RegisterReviewRecordRoutes(env.QueryApp, handler.NewReviewRecordsHandler(env.ClickHouseLogs))
 	handler.RegisterRunsQueryRoutes(env.QueryApp, handler.NewRunsHandler(env.ClickHouseLogs, env.Clock))
-	handler.RegisterAgentEvidenceRoute(env.QueryApp, handler.NewAgentEvidenceHandler(clickHouse))
-	handler.RegisterEvidenceQueryRoutes(env.QueryApp, handler.NewEvidenceFilesHandler(env.EvidenceFiles))
+	handler.RegisterAgentArtifactRoute(env.QueryApp, handler.NewAgentArtifactHandler(clickHouse))
+	handler.RegisterArtifactQueryRoutes(env.QueryApp, handler.NewArtifactsHandler(env.Artifacts))
 
 	env.close = func() {
 		pebbleWriter.StopWrites()

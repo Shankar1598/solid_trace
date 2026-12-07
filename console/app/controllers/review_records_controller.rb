@@ -20,7 +20,7 @@ class ReviewRecordsController < ApplicationController
   end
 
   # One record: the newest of the PR of key, or the record with id, with
-  # the rounds of its PR and the Evidence files of the rounds' Agent
+  # the rounds of its PR and the Artifacts of the rounds' Agent
   # sessions. 404 when the Organization has no Agent Project or EventStore
   # has no such record.
   def show
@@ -30,7 +30,7 @@ class ReviewRecordsController < ApplicationController
     render inertia: "ReviewRecords/Show", props: {
       review_record: view.to_h.merge(
         list_path: review_records_path(org_slug: @current_org.slug),
-        evidence_files: EvidenceFile.of_sessions(@current_org, session_ids(view)),
+        artifacts: Artifact.of_sessions(@current_org, session_ids(view)),
       ),
     }
   end

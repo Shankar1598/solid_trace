@@ -41,9 +41,9 @@ type Config struct {
 	LogsHeavyReadSlots int
 	SQLitePath         string // Rails SQLite for project key auth and issues
 	MessageQueuePath   string // Separate SQLite for event_store_messages
-	// EvidencePath is the folder that keeps the bytes of Evidence files when
+	// ArtifactPath is the folder that keeps the bytes of Artifacts when
 	// there is no ObjectStore, and the temporary files of their uploads.
-	EvidencePath string
+	ArtifactPath string
 
 	// IngestMaxWaiting caps the requests waiting to store their Event.
 	// Past it, ingest answers 503.
@@ -175,7 +175,7 @@ type fileConfig struct {
 	LogsHeavyReadSlots        *int           `yaml:"logs_heavy_read_slots"`
 	SQLitePath                *string        `yaml:"sqlite_path"`
 	MessageQueuePath          *string        `yaml:"message_queue_path"`
-	EvidencePath              *string        `yaml:"evidence_path"`
+	ArtifactPath              *string        `yaml:"artifact_path"`
 	IngestMaxWaiting          *int           `yaml:"ingest_max_waiting"`
 	IngestIdleTimeoutSeconds  *int           `yaml:"ingest_idle_timeout_seconds"`
 	IngestRefuseForwardedHTTP *bool          `yaml:"ingest_refuse_forwarded_http"`
@@ -199,6 +199,10 @@ type fileConfig struct {
 	DuckDBTempDirectory *string `yaml:"duckdb_temp_directory"`
 	DuckDBMemoryLimit   *string `yaml:"duckdb_memory_limit"`
 	DuckDBExtensionDir  *string `yaml:"duckdb_extension_directory"`
+
+	// artifact_path's old name, which the v0.24.3 upgrade notes wrote. It
+	// loads with a warning, and artifact_path wins when both are set.
+	EvidencePath *string `yaml:"evidence_path"`
 }
 
 // duckDBDir is where a DuckDB release kept its databases and Log files
@@ -242,7 +246,9 @@ func Defaults() *Config {
 		LogsParquetPath:  duckDBDir + "/logs_parquet",
 		SQLitePath:       "../storage/sqlite/development/solid_trace.sqlite3",
 		MessageQueuePath: "../storage/sqlite/development/message_queue.sqlite3",
-		EvidencePath:     "../storage/evidence/development",
+		// The name from before the rename of Evidence files, so that an
+		// install that never set artifact_path keeps its files.
+		ArtifactPath: "../storage/evidence/development",
 
 		IngestMaxWaiting:   10000,
 		IngestIdleTimeout:  DefaultIngestIdleTimeoutSeconds * time.Second,
@@ -277,7 +283,6 @@ func applyFileConfig(cfg *Config, path string) error {
 	if err := yaml.Unmarshal(data, &config); err != nil {
 		return err
 	}
-
 	if config.IngestPort != nil && *config.IngestPort != "" {
 		cfg.Port = *config.IngestPort
 	}
@@ -316,8 +321,15 @@ func applyFileConfig(cfg *Config, path string) error {
 	if config.MessageQueuePath != nil && *config.MessageQueuePath != "" {
 		cfg.MessageQueuePath = *config.MessageQueuePath
 	}
-	if config.EvidencePath != nil && *config.EvidencePath != "" {
-		cfg.EvidencePath = *config.EvidencePath
+	if config.EvidencePath != nil {
+		cfg.Warnings = append(cfg.Warnings, "evidence_path is the old name of artifact_path: rename it to artifact_path. "+
+			"Until then EventStore uses it, unless artifact_path is also set")
+		if *config.EvidencePath != "" {
+			cfg.ArtifactPath = *config.EvidencePath
+		}
+	}
+	if config.ArtifactPath != nil && *config.ArtifactPath != "" {
+		cfg.ArtifactPath = *config.ArtifactPath
 	}
 	if config.IngestMaxWaiting != nil {
 		if *config.IngestMaxWaiting <= 0 {

@@ -311,18 +311,18 @@ func TestAnIssueRunThatOpensAPRCommentsOnTheIssueWithThePRAndThePassFailList(t *
 			t.Errorf("the PR-opened comment has no %q:\n%s", want, c.Body)
 		}
 	}
-	if strings.Contains(c.Body, "no Evidence") {
-		t.Errorf("the comment says no Evidence, but a check passed:\n%s", c.Body)
+	if strings.Contains(c.Body, "no artifacts") {
+		t.Errorf("the comment says no artifacts, but a check passed:\n%s", c.Body)
 	}
 }
 
-func TestAnIssueRunWithAPRAndNoPassedCheckKeepsNoEvidenceAndItsCommentSaysSo(t *testing.T) {
+func TestAnIssueRunWithAPRAndNoPassedCheckKeepsNoArtifactsAndItsCommentSaysSo(t *testing.T) {
 	env, run := issueRunWithPR(t, "false")
-	if !slices.Equal(run.Flags, []string{dispatcherapi.FlagNoEvidence}) {
-		t.Errorf("flags %v, want only %q: a cause report does not remove it from a PR", run.Flags, dispatcherapi.FlagNoEvidence)
+	if !slices.Equal(run.Flags, []string{dispatcherapi.FlagNoArtifacts}) {
+		t.Errorf("flags %v, want only %q: a cause report does not remove it from a PR", run.Flags, dispatcherapi.FlagNoArtifacts)
 	}
 	c := oneIssueComment(t, env)
-	for _, want := range []string{run.PRURL, "failed: cart-test", "no Evidence"} {
+	for _, want := range []string{run.PRURL, "failed: cart-test", "no artifacts"} {
 		if !strings.Contains(c.Body, want) {
 			t.Errorf("the PR-opened comment has no %q:\n%s", want, c.Body)
 		}

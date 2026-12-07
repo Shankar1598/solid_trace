@@ -102,9 +102,11 @@ Rails.application.routes.draw do
       constraints: { id: /\h{8}-\h{4}-\h{4}-\h{4}-\h{12}/ }, defaults: { format: :json }
     get "review_records", to: "review_records#index", as: :review_records
     get "review_records/record", to: "review_records#show", as: :review_record
-    get "evidence", to: "evidence_files#index", as: :evidence_files
-    get "evidence/:id", to: "evidence_files#show", as: :evidence_file, constraints: { id: /\h{8}-\h{4}-\h{4}-\h{4}-\h{12}/ }
-    get "evidence/:id/file", to: "evidence_file_bytes#show", as: :evidence_file_bytes, constraints: { id: /\h{8}-\h{4}-\h{4}-\h{4}-\h{12}/ }
+    get "artifacts", to: "artifacts#index", as: :artifacts
+    get "artifacts/:id", to: "artifacts#show", as: :artifact, constraints: { id: /\h{8}-\h{4}-\h{4}-\h{4}-\h{12}/ }
+    get "artifacts/:id/file", to: "artifact_bytes#show", as: :artifact_bytes, constraints: { id: /\h{8}-\h{4}-\h{4}-\h{4}-\h{12}/ }
+    # The PR bodies from before the rename of Evidence files link here.
+    get "evidence/:id", to: redirect("/%{org_slug}/artifacts/%{id}"), constraints: { org_slug: Organization::SLUG, id: /\h{8}-\h{4}-\h{4}-\h{4}-\h{12}/ }
     get "factory_memory", to: "factory_memory#index", as: :factory_memory
     post "factory_memory", to: "factory_memory#create"
     scope "factory_memory/:project", constraints: { project: %r{[^/]+}, name: %r{[^/]+} }, format: false do
@@ -114,7 +116,7 @@ Rails.application.routes.draw do
     end
     get "runs", to: "runs#index", as: :runs
     get "runs/:id", to: "runs#show", as: :run, constraints: { id: /[A-Za-z0-9_-]{1,64}/ }
-    get "runs/:id/evidence", to: "runs#evidence", as: :run_evidence, constraints: { id: /[A-Za-z0-9_-]{1,64}/ }
+    get "runs/:id/artifacts", to: "runs#artifacts", as: :run_artifacts, constraints: { id: /[A-Za-z0-9_-]{1,64}/ }
     post "runs/:id/stop", to: "runs#stop", as: :stop_run, constraints: { id: /[A-Za-z0-9_-]{1,64}/ }
     resources :dashboards, only: [ :index, :show, :create, :update, :destroy ] do
       member do
@@ -207,7 +209,7 @@ Rails.application.routes.draw do
       resources :organization_users, only: [ :index, :create, :update, :destroy ]
       resources :integrations, only: [ :index, :new, :create, :edit, :update, :destroy ]
       resource :agent_session_settings, only: [ :show, :create, :update ], path: "agent_sessions", controller: "agent_session_settings" do
-        patch :evidence_retention
+        patch :artifact_retention
         # The captured repositories whose agents keep their Agent tasks.
         patch :task_lists
         # The tokens with which Console reads the PR states (PullRequestStatesJob).
@@ -228,6 +230,6 @@ Rails.application.routes.draw do
       # The install's settings, for instance admins (InstanceSettingsController).
       resource :instance_settings, only: [ :show, :update ], path: "instance", controller: "instance_settings"
     end
-    get "settings", to: redirect("/%{org_slug}/settings/organization")
+    get "settings", to: redirect("/%{org_slug}/settings/organization"), constraints: { org_slug: Organization::SLUG }
   end
 end

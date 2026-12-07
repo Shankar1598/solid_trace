@@ -55,11 +55,11 @@ import (
 //   - report: report.outcome (done, needs_a_person or failed),
 //     report.summary, report.question, report.cause_report (an Issue or a
 //     Monitor Run's cause report), report.checks (a list of {name,
-//     command, exit_status, time, output_tail}), report.evidence (a list
-//     of paths under evidence/ in the Agent session directory),
+//     command, exit_status, time, output_tail}), report.artifacts (a list
+//     of paths under artifacts/ in the Agent session directory),
 //     report.delivered_messages (the delivered-message counter), and
-//     agent.session_id (the Agent session that holds the Evidence files
-//     and evidence/report.md).
+//     agent.session_id (the Agent session that holds the Artifacts
+//     and artifacts/report.md).
 //   - preempting (the machine of an Execution goes): execution.id,
 //     preemption.reason (preempted or machine stopped) and
 //     preemption.notice_at.

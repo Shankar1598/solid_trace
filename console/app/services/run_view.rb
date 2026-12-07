@@ -4,8 +4,8 @@
 # page, from its run events (EventStore's GET /runs/:run_id): the Run as its
 # last event shows it (the state with its reason, the trigger and actor, the
 # Project, repository, folder, base branch and PR), its Executions, its
-# events and interventions, the last report with its checks and Evidence
-# files (evidence/report.md in full), its Agent sessions, the take-over
+# events and interventions, the last report with its checks and Run
+# artifacts (artifacts/report.md in full), its Agent sessions, the take-over
 # (its VM and attach command) while the Run is taken over, and the CLI
 # commands to message, take over or stop it. A dev environment has its
 # attach command and start steps (RunView.environment) in place of the
@@ -28,7 +28,7 @@ class RunView
   DISPATCHER = "dispatcher"
   # The states from which a stop applies (the Run model's transitions).
   STOPPABLE = %w[queued running taken_over waiting_on_person waiting_on_account_limit].freeze
-  REPORT_FILE = "evidence/report.md"
+  REPORT_FILE = "artifacts/report.md"
   IMAGE_TYPES = %w[.png .jpg .jpeg .gif .webp].freeze
   # The event Attribute that names the event's detail on the page.
   DETAILS = {
@@ -197,7 +197,7 @@ class RunView
 
   # The page's props; paths is a block that gives the paths of the page's
   # links: paths.call(:agent_session, session_id) and
-  # paths.call(:evidence, path).
+  # paths.call(:artifacts, path).
   def to_h(&paths)
     environment = RunView.environment(run, raw_events)
     {
@@ -260,13 +260,13 @@ class RunView
     @last_report ||= raw_events.reverse.find { |log| log.dig("attributes", "event.kind") == "report" }&.dig("attributes")
   end
 
-  # The Agent session that holds path, an Evidence file that a report of
+  # The Agent session that holds path, an Artifact that a report of
   # the Run names, or nil when no report names it.
-  def evidence_session(path)
+  def artifact_session(path)
     raw_events.reverse_each do |log|
       a = log["attributes"] || {}
       next unless a["event.kind"] == "report" && a["agent.session_id"].present?
-      return a["agent.session_id"] if path == REPORT_FILE || Array(a["report.evidence"]).include?(path)
+      return a["agent.session_id"] if path == REPORT_FILE || Array(a["report.artifacts"]).include?(path)
     end
     nil
   end
@@ -334,29 +334,29 @@ class RunView
     {
       outcome: a["report.outcome"], summary: a["report.summary"].presence, question: a["report.question"].presence,
       cause_report: cause, checks: checks,
-      evidence: Array(a["report.evidence"]).map do |p|
-        { path: p, url: paths.call(:evidence, p), image: IMAGE_TYPES.include?(File.extname(p).downcase) }
+      artifacts: Array(a["report.artifacts"]).map do |p|
+        { path: p, url: paths.call(:artifacts, p), image: IMAGE_TYPES.include?(File.extname(p).downcase) }
       end,
       # A cause report removes the flag only when the Run has no PR: a PR
-      # with no check that passed keeps "no Evidence".
-      no_evidence: a["report.outcome"] == "done" && checks.none? { |c| c[:passed] } &&
+      # with no check that passed keeps "no artifacts".
+      no_artifacts: a["report.outcome"] == "done" && checks.none? { |c| c[:passed] } &&
         !(cause && run.dig("pr", "url").blank?),
       report_md: text, report_md_error: error,
     }
   end
 
-  # evidence/report.md of the report's Agent session, in full: [text, nil],
+  # artifacts/report.md of the report's Agent session, in full: [text, nil],
   # or [nil, why it cannot show].
   def report_md(session_id)
-    return [ nil, "The report names no Agent session, so evidence/report.md cannot show." ] unless session_id
+    return [ nil, "The report names no Agent session, so artifacts/report.md cannot show." ] unless session_id
 
-    body, = EventStore.agent_evidence!(project_id: project.id, session_id: session_id, path: REPORT_FILE,
+    body, = EventStore.agent_artifacts!(project_id: project.id, session_id: session_id, path: REPORT_FILE,
       read_timeout: TIMEOUT_SECONDS)
     [ body.dup.force_encoding(Encoding::UTF_8).scrub, nil ]
   rescue EventStore::NotFound
-    [ nil, "evidence/report.md is not uploaded yet." ]
+    [ nil, "artifacts/report.md is not uploaded yet." ]
   rescue EventStore::Unavailable, EventStore::Rejected => e
-    [ nil, "EventStore can't read evidence/report.md: #{e.message}" ]
+    [ nil, "EventStore can't read artifacts/report.md: #{e.message}" ]
   end
 
   def answer

@@ -15,7 +15,7 @@ import { buttonVariants } from '@/components/ui/button'
 
 const SECTION_ICONS: Record<NavSection, typeof Gauge> = {
   overview: Gauge, issues: List, logs: ScrollText, performance: Timer, dashboards: LayoutDashboard, monitors: BellRing,
-  fleet: Radar, agent_sessions: SquareTerminal, review_records: ClipboardCheck, evidence: Images, factory_memory: BrainCircuit, runs: Workflow, projects: GitMerge, settings: Settings,
+  fleet: Radar, agent_sessions: SquareTerminal, review_records: ClipboardCheck, artifacts: Images, factory_memory: BrainCircuit, runs: Workflow, projects: GitMerge, settings: Settings,
 }
 
 const GROUP_ICONS: Record<SidebarGroupId, typeof Gauge> = { coding_agents: Bot }

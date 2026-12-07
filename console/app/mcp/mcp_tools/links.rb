@@ -110,13 +110,13 @@ module McpTools
       url(routes.review_record_path(org_slug: organization.slug, key: key, id: id))
     end
 
-    def evidence_files(organization)
-      url(routes.evidence_files_path(org_slug: organization.slug))
+    def artifacts(organization)
+      url(routes.artifacts_path(org_slug: organization.slug))
     end
 
-    # One Evidence file's page.
-    def evidence_file(organization, id)
-      url(routes.evidence_file_path(org_slug: organization.slug, id: id))
+    # One Artifact's page.
+    def artifact(organization, id)
+      url(routes.artifact_path(org_slug: organization.slug, id: id))
     end
 
     # A fresh Invite link for an Invited user to organization.

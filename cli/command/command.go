@@ -54,7 +54,7 @@ type Env struct {
 	// shell, for `review models`.
 	ClaudeEffort string
 	// ClaudeSessionID is ClaudeSessionEnv, which Claude Code sets in
-	// the environment of its Bash tool: the Agent session of `evidence
+	// the environment of its Bash tool: the Agent session of `artifact
 	// add`.
 	ClaudeSessionID string
 	// StartClaude starts Claude Code (claude) with args in dir, in place

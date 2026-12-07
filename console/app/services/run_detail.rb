@@ -17,8 +17,8 @@
 #     machine")
 #   - report: execution.id, report.outcome, report.summary,
 #     report.question, report.checks (an array of {command, exit_status,
-#     time, output_tail}) and report.evidence (an array of paths under
-#     evidence/)
+#     time, output_tail}) and report.artifacts (an array of paths under
+#     artifacts/)
 class RunDetail
   EXECUTION_STARTED = "execution_started"
   EXECUTION_ENDED = "execution_ended"
@@ -81,8 +81,8 @@ class RunDetail
   end
 
   # The last report: its outcome, summary, question, the checks that the
-  # factory's tool ran (pass when the exit status is 0) and the Evidence
-  # paths; nil while the Run has none.
+  # factory's tool ran (pass when the exit status is 0) and the paths
+  # of its Run artifacts; nil while the Run has none.
   def report
     event = @events.reverse.find { |e| attributes(e)["event.kind"] == REPORT }
     return unless event
@@ -92,7 +92,7 @@ class RunDetail
       "time" => time(event["time"]), "execution_id" => a["execution.id"], "outcome" => a["report.outcome"],
       "summary" => a["report.summary"], "question" => a["report.question"],
       "checks" => list(a["report.checks"]).select { |check| check.is_a?(Hash) }.map { |check| check_h(check) },
-      "evidence" => list(a["report.evidence"]).map(&:to_s),
+      "artifacts" => list(a["report.artifacts"]).map(&:to_s),
     }
   end
 

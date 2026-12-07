@@ -34,7 +34,7 @@ Write the HTML that goes in `<body>` to `"$dir/body.html"`. Explain the PR clear
 - **Check these before you merge** (`.verdict`), near the top: the items of this group of the Review section, with their labels, in the same order. An older body has no such group: put its deferred, disputed, accepted and open findings, and its confirmations not given, in the box, as the Review section of `${CLAUDE_SKILL_DIR}/../open-pr/SKILL.md` groups them. With no such items, leave the box out.
 - **Core files**: the files of Where to look first, in its order, each as an open `.file-card` with a `.file-note` that says why to read it. Then the other files that change behavior.
 - **Files to skim**: the files of the skim line of Where to look, and the other mechanical files (generated files, lockfiles, test data, renames with no change), as collapsed `.bp-section` cards.
-- **Evidence**: the tests and checks, and the links of the Evidence files.
+- **Evidence**: the tests and checks, and the links of the Artifacts.
 - **Review**: the other groups of the Review section (Fixed by the reviews, Changed outside the reviews), and the count line.
 
 **Any other PR body**: write the header, a summary of what the PR does in plain words, the core files open, the mechanical files collapsed, and a review checklist at the end.

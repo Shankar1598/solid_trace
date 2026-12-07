@@ -2,7 +2,7 @@ import { Link, usePage } from '@inertiajs/react'
 import { format } from 'date-fns'
 import { AlertTriangle } from 'lucide-react'
 import { useCallback, useState, type MouseEvent, type ReactNode } from 'react'
-import { EvidenceFileList } from '@/components/EvidenceFileList'
+import { ArtifactList } from '@/components/ArtifactList'
 import DashboardLayout from '@/components/layouts/DashboardLayout'
 import { Markdown } from '@/components/Markdown'
 import { PageHeader } from '@/components/PageHeader'
@@ -10,7 +10,7 @@ import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { agentSessionPath } from '@/lib/agentSessions'
-import { evidenceFileOfLink, isPlainClick, type EvidenceFile } from '@/lib/evidenceFiles'
+import { artifactOfLink, isPlainClick, type Artifact } from '@/lib/artifacts'
 import {
   afterReviewLine,
   decisionsOf,
@@ -41,7 +41,7 @@ type ReviewRecordProps = {
   record: ReviewRecord | null
   rounds: ReviewRound[]
   list_path: string
-  evidence_files: EvidenceFile[]
+  artifacts: Artifact[]
   pr_state: PrState | null
 }
 
@@ -60,7 +60,7 @@ export default function ReviewRecordShow({ review_record: view }: { review_recor
   const row = view.review_record
   const record = view.record
   const title = row ? recordName(row.pr, view.pr_state) || 'No PR' : 'Review record'
-  const [evidence, setEvidence] = useState<string | null>(null)
+  const [artifact, setArtifact] = useState<string | null>(null)
   return (
     <DashboardLayout>
       <PageHeader
@@ -81,8 +81,8 @@ export default function ReviewRecordShow({ review_record: view }: { review_recor
       {row && record && (
         <div className="space-y-6">
           <Header row={row} prState={view.pr_state} />
-          <EvidenceFileList files={view.evidence_files} openId={evidence} onOpenChange={setEvidence} />
-          <PRBody body={record.pr_body} files={view.evidence_files} onOpenEvidence={setEvidence} />
+          <ArtifactList files={view.artifacts} openId={artifact} onOpenChange={setArtifact} />
+          <PRBody body={record.pr_body} files={view.artifacts} onOpenArtifact={setArtifact} />
           <Story record={record} />
           <Reviews record={record} />
           <Findings findings={record.findings ?? []} />
@@ -160,17 +160,17 @@ function AfterReviewFact({ afterReview }: { afterReview: AfterReview | null }) {
 }
 
 /**
- * The PR body as Markdown. A plain click on a link to an Evidence file of
+ * The PR body as Markdown. A plain click on a link to an Artifact of
  * the record opens its popup.
  */
-function PRBody({ body, files, onOpenEvidence }: { body?: unknown; files: EvidenceFile[]; onOpenEvidence: (id: string) => void }) {
+function PRBody({ body, files, onOpenArtifact }: { body?: unknown; files: Artifact[]; onOpenArtifact: (id: string) => void }) {
   const slug = usePage<SharedProps>().props.current_org?.slug ?? ''
   const linkClick = useCallback((href: string | undefined, e: MouseEvent<HTMLAnchorElement>) => {
-    const id = evidenceFileOfLink(href, slug, files.map(f => f.id))
+    const id = artifactOfLink(href, slug, files.map(f => f.id))
     if (!id || !isPlainClick(e)) return
     e.preventDefault()
-    onOpenEvidence(id)
-  }, [slug, files, onOpenEvidence])
+    onOpenArtifact(id)
+  }, [slug, files, onOpenArtifact])
   return (
     <Section title="PR body" name="pr-body">
       {typeof body === 'string' && body

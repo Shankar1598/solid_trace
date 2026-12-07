@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_02_140000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_07_100000) do
   create_table "action_text_rich_texts", force: :cascade do |t|
     t.text "body"
     t.datetime "created_at", null: false
@@ -67,6 +67,21 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_02_140000) do
     t.index ["project_id"], name: "index_api_tokens_on_project_id"
     t.index ["token_digest"], name: "index_api_tokens_on_token_digest", unique: true
     t.index ["user_id"], name: "index_api_tokens_on_user_id"
+  end
+
+  create_table "artifacts", id: :string, force: :cascade do |t|
+    t.integer "organization_id", null: false
+    t.string "agent_session_id", null: false
+    t.string "sha256", null: false
+    t.string "caption"
+    t.string "content_type", null: false
+    t.integer "byte_size", null: false
+    t.string "storage_key", null: false
+    t.integer "uploaded_by_user_id"
+    t.datetime "created_at", null: false
+    t.datetime "deleted_at"
+    t.index ["organization_id", "agent_session_id", "sha256"], name: "index_artifacts_on_session_and_sha256", unique: true, where: "deleted_at IS NULL"
+    t.index ["organization_id", "created_at"], name: "index_artifacts_on_organization_id_and_created_at"
   end
 
   create_table "capture_confirmations", force: :cascade do |t|
@@ -130,21 +145,6 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_02_140000) do
     t.datetime "updated_at", null: false
     t.index ["created_by_id"], name: "index_dashboards_on_created_by_id"
     t.index ["organization_id"], name: "index_dashboards_on_organization_id"
-  end
-
-  create_table "evidence_files", id: :string, force: :cascade do |t|
-    t.integer "organization_id", null: false
-    t.string "agent_session_id", null: false
-    t.string "sha256", null: false
-    t.string "caption"
-    t.string "content_type", null: false
-    t.integer "byte_size", null: false
-    t.string "storage_key", null: false
-    t.integer "uploaded_by_user_id"
-    t.datetime "created_at", null: false
-    t.datetime "deleted_at"
-    t.index ["organization_id", "agent_session_id", "sha256"], name: "index_evidence_files_on_session_and_sha256", unique: true, where: "deleted_at IS NULL"
-    t.index ["organization_id", "created_at"], name: "index_evidence_files_on_organization_id_and_created_at"
   end
 
   create_table "instance_settings", force: :cascade do |t|
@@ -487,7 +487,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_02_140000) do
     t.datetime "updated_at", null: false
     t.boolean "agent", default: false, null: false
     t.json "captured_repositories", default: [], null: false
-    t.integer "evidence_retention_days", default: 90, null: false
+    t.integer "artifact_retention_days", default: 90, null: false
     t.text "bitbucket_token"
     t.string "bitbucket_email"
     t.text "github_token"
@@ -532,6 +532,21 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_02_140000) do
     t.index ["user_id"], name: "index_sessions_on_user_id"
   end
 
+  create_table "skill_feedbacks", force: :cascade do |t|
+    t.integer "organization_id", null: false
+    t.integer "organization_user_id", null: false
+    t.string "skill", null: false
+    t.string "kind", null: false
+    t.text "text", null: false
+    t.string "pr"
+    t.string "agent_session_id"
+    t.string "trigger", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["organization_id", "created_at"], name: "index_skill_feedbacks_on_organization_id_and_created_at"
+    t.index ["organization_user_id"], name: "index_skill_feedbacks_on_organization_user_id"
+  end
+
   create_table "users", force: :cascade do |t|
     t.datetime "created_at", null: false
     t.string "email"
@@ -555,6 +570,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_02_140000) do
   add_foreign_key "api_tokens", "organizations", on_delete: :cascade
   add_foreign_key "api_tokens", "projects", on_delete: :cascade
   add_foreign_key "api_tokens", "users"
+  add_foreign_key "artifacts", "organizations"
+  add_foreign_key "artifacts", "users", column: "uploaded_by_user_id", on_delete: :nullify
   add_foreign_key "capture_confirmations", "projects", on_delete: :cascade
   add_foreign_key "capture_confirmations", "users", on_delete: :nullify
   add_foreign_key "comments", "issues"
@@ -565,8 +582,6 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_02_140000) do
   add_foreign_key "dashboard_sections", "dashboards"
   add_foreign_key "dashboards", "organizations"
   add_foreign_key "dashboards", "users", column: "created_by_id", on_delete: :nullify
-  add_foreign_key "evidence_files", "organizations"
-  add_foreign_key "evidence_files", "users", column: "uploaded_by_user_id", on_delete: :nullify
   add_foreign_key "instance_settings", "organizations", column: "meta_organization_id", on_delete: :nullify
   add_foreign_key "integrations", "organizations"
   add_foreign_key "issue_fingerprints", "issues"
@@ -602,4 +617,6 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_02_140000) do
   add_foreign_key "pull_request_states", "projects", on_delete: :cascade
   add_foreign_key "recovery_codes", "users"
   add_foreign_key "sessions", "users"
+  add_foreign_key "skill_feedbacks", "organizations"
+  add_foreign_key "skill_feedbacks", "organizations_users", column: "organization_user_id"
 end

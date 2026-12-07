@@ -117,7 +117,7 @@ func TextSHA256(text string) string {
 func CommandsNote(taskList bool) string {
 	note := "You work in a SolidTrace factory Run. Use these commands:\n" +
 		"- 'solidtrace check' runs the checks of the repository's factory file; 'solidtrace check COMMAND' runs " +
-		"COMMAND as a check. Each check is Evidence of the Run.\n" +
+		"COMMAND as a check. Each check goes in the Run's artifacts.\n" +
 		"- 'solidtrace pr --title TEXT --description TEXT' pushes the commits of the Run's branch and opens its PR; " +
 		"a later call changes the title or the description. Commit your changes first. Open the PR only in this way.\n" +
 		"- 'solidtrace report --outcome done|needs-a-person|failed --summary TEXT' reports the end of your work. " +
@@ -188,7 +188,7 @@ type Run struct {
 	// PRURL is the link of the Run's PR, from the agent's first pr call
 	// ("" when the Run has no PR).
 	PRURL string `json:"pr_url,omitempty"`
-	// Flags are the flags of a done Run: FlagNoEvidence, FlagNoPR, in
+	// Flags are the flags of a done Run: FlagNoArtifacts, FlagNoPR, in
 	// this order, or FlagCauseReport alone (none for another state).
 	Flags []string `json:"flags,omitempty"`
 	// PROutcome is PRMerged or PRDeclined when the Run's PR is closed (""
@@ -206,8 +206,8 @@ type Run struct {
 
 // The flags of a done Run.
 const (
-	// FlagNoEvidence: no check of the last report passed.
-	FlagNoEvidence = "no Evidence"
+	// FlagNoArtifacts: no check of the last report passed.
+	FlagNoArtifacts = "no artifacts"
 	// FlagNoPR: the Run pushed no branch, or has no open PR.
 	FlagNoPR = "No PR"
 	// FlagCauseReport: an Issue or a Monitor Run that is done with a
@@ -315,13 +315,13 @@ type Report struct {
 	// CauseReport is the cause that an Issue or a Monitor Run found (done
 	// only): what causes the problem, and what proves it.
 	CauseReport string `json:"cause_report,omitempty"`
-	// Checks, Evidence and DeliveredMessages are the wrapper's: it drops
+	// Checks, Artifacts and DeliveredMessages are the wrapper's: it drops
 	// what the agent sends in them. Checks are the checks that the
 	// wrapper ran in this Execution (the last result of each command).
 	Checks []CheckResult `json:"checks,omitempty"`
-	// Evidence are the paths of the files under evidence/ in the Agent
-	// session directory, such as evidence/report.md.
-	Evidence []string `json:"evidence,omitempty"`
+	// Artifacts are the paths of the files under artifacts/ in the Agent
+	// session directory, such as artifacts/report.md.
+	Artifacts []string `json:"artifacts,omitempty"`
 	// DeliveredMessages is the count of the wrapper's messages that the
 	// harness echoed (the proof of delivery) in this Execution.
 	DeliveredMessages int `json:"delivered_messages"`
@@ -344,18 +344,18 @@ const MaxCheckOutput = 16 << 10
 // MaxChecks is the most checks that an Execution records.
 const MaxChecks = 20
 
-// MaxEvidence is the most Evidence paths that a report names.
-const MaxEvidence = 200
+// MaxArtifacts is the most artifact paths that a report names.
+const MaxArtifacts = 200
 
 // MaxCheckText is the longest command, and the longest name, of a check
 // that a report keeps.
 const MaxCheckText = 64 << 10
 
-// MaxEvidencePath is the longest Evidence path that a report keeps.
-const MaxEvidencePath = 1024
+// MaxArtifactPath is the longest artifact path that a report keeps.
+const MaxArtifactPath = 1024
 
 // MaxChecksJSON is the most bytes that the checks of a report take in
-// JSON. With MaxEvidence paths and the summary, a report then stays below
+// JSON. With MaxArtifacts paths and the summary, a report then stays below
 // the 1 MiB body that the Dispatcher reads.
 const MaxChecksJSON = 512 << 10
 
@@ -836,7 +836,7 @@ type SessionToken struct {
 	Token     string    `json:"token"`
 	ExpiresAt time.Time `json:"expires_at"`
 	// AgentSessionIDs are the Run's Agent sessions that the token can
-	// reach. SessionID is the current one: it has the Run's evidence/.
+	// reach. SessionID is the current one: it has the Run's artifacts/.
 	AgentSessionIDs []string `json:"agent_session_ids"`
 	SessionID       string   `json:"session_id"`
 }

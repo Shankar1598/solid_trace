@@ -46,10 +46,10 @@ describe('the sidebar entry of a page', () => {
     expect(orgSwitchUrl('/acme/review_records/record?id=x', 'meta')).toBe('/meta/review_records')
   })
 
-  it('is Evidence files for the list and each file', () => {
-    expect(navSection('/acme/evidence')).toBe('evidence')
-    expect(navSection('/acme/evidence/0b6c2f1e-6a51-4c8e-9a3d-0f6d1c2b3a41')).toBe('evidence')
-    expect(orgSwitchUrl('/acme/evidence/0b6c2f1e-6a51-4c8e-9a3d-0f6d1c2b3a41', 'meta')).toBe('/meta/evidence')
+  it('is Artifacts for the list and each file', () => {
+    expect(navSection('/acme/artifacts')).toBe('artifacts')
+    expect(navSection('/acme/artifacts/0b6c2f1e-6a51-4c8e-9a3d-0f6d1c2b3a41')).toBe('artifacts')
+    expect(orgSwitchUrl('/acme/artifacts/0b6c2f1e-6a51-4c8e-9a3d-0f6d1c2b3a41', 'meta')).toBe('/meta/artifacts')
   })
 
   it('is Agent sessions or Review records alone on their pages, not the other', () => {
@@ -150,22 +150,22 @@ describe('the sidebar entries', () => {
     expect(sidebarItems('acme', true).find(e => e.label === 'Runs')).toEqual({ section: 'runs', label: 'Runs', href: '/acme/runs' })
   })
 
-  it('group Fleet, Agent sessions, Review records and Evidence files under Coding agents, and nowhere else', () => {
+  it('group Fleet, Agent sessions, Review records and Artifacts under Coding agents, and nowhere else', () => {
     expect(codingAgents().children).toEqual([
       { section: 'fleet', label: 'Fleet', href: '/acme/fleet' },
       { section: 'agent_sessions', label: 'Agent sessions', href: '/acme/agent_sessions' },
       { section: 'review_records', label: 'Review records', href: '/acme/review_records' },
-      { section: 'evidence', label: 'Evidence files', href: '/acme/evidence' },
+      { section: 'artifacts', label: 'Artifacts', href: '/acme/artifacts' },
     ])
     expect(labels(true)).not.toContain('Agent sessions')
     expect(labels(true)).not.toContain('Review records')
-    expect(labels(true)).not.toContain('Evidence files')
+    expect(labels(true)).not.toContain('Artifacts')
   })
 
-  it('have no Factory memory entry with the Factory off, and have it after Evidence files with the Factory on', () => {
+  it('have no Factory memory entry with the Factory off, and have it after Artifacts with the Factory on', () => {
     expect(codingAgents().children.map(c => c.label)).not.toContain('Factory memory')
     const on = sidebarItems('acme', true).find((e): e is SidebarGroup => 'children' in e)!
-    expect(on.children.map(c => c.label)).toEqual(['Fleet', 'Agent sessions', 'Review records', 'Evidence files', 'Factory memory'])
+    expect(on.children.map(c => c.label)).toEqual(['Fleet', 'Agent sessions', 'Review records', 'Artifacts', 'Factory memory'])
     expect(on.children[4]).toEqual({ section: 'factory_memory', label: 'Factory memory', href: '/acme/factory_memory' })
     expect(labels(true)).not.toContain('Factory memory')
   })
@@ -178,8 +178,8 @@ describe('the sidebar entries', () => {
     expect(lit('/acme/agent_sessions/abc')).toEqual(['Agent sessions'])
     expect(lit('/acme/review_records')).toEqual(['Review records'])
     expect(lit('/acme/review_records/record?key=https%3A%2F%2Fgithub.com%2Facme%2Fshop%2Fpull%2F7')).toEqual(['Review records'])
-    expect(lit('/acme/evidence')).toEqual(['Evidence files'])
-    expect(lit('/acme/evidence/0b6c2f1e-6a51-4c8e-9a3d-0f6d1c2b3a41')).toEqual(['Evidence files'])
+    expect(lit('/acme/artifacts')).toEqual(['Artifacts'])
+    expect(lit('/acme/artifacts/0b6c2f1e-6a51-4c8e-9a3d-0f6d1c2b3a41')).toEqual(['Artifacts'])
     expect(lit('/acme/issues')).toEqual([])
     expect(lit('/acme/settings/agent_sessions')).toEqual([])
   })

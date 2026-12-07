@@ -46,8 +46,10 @@ module McpServer
     McpTools::GetAgentSession,
     McpTools::ListReviewRecords,
     McpTools::GetReviewRecord,
-    McpTools::ListEvidenceFiles,
-    McpTools::GetEvidenceFile,
+    McpTools::ListArtifacts,
+    McpTools::GetArtifact,
+    McpTools::SubmitSkillFeedback,
+    McpTools::ListSkillFeedback,
     McpTools::ListRuns,
     McpTools::GetRun,
     McpTools::StartRun,
@@ -87,8 +89,9 @@ module McpServer
     get_issue's trace_logs finds an Event's Logs, and get_trace a trace's Spans, Issues and Logs across the Organization's Projects.
     list_agent_sessions lists the recorded Agent sessions of coding agents, and get_agent_session reads one's timeline in pages, or searches it.
     list_review_records lists the Review record of each PR, and get_review_record reads one, with its findings in pages: each finding of its reviews, every decision on it, and what the reviews missed.
-    list_evidence_files lists the Evidence files that agents uploaded to prove their PRs, by Agent session, and get_evidence_file reads one, with the text of a Markdown file.
+    list_artifacts lists the Artifacts that agents uploaded to prove their PRs, by Agent session, and get_artifact reads one, with the text of a Markdown file.
     list_runs lists the factory's Runs, and get_run reads one Run's Executions, report and events.
+    submit_skill_feedback sends a Skill feedback report when an output of a skill did not help its reader, and list_skill_feedback lists the reports with their counts.
     An answer ends with a link to the Console page that shows it, for the user to open.
   TEXT
 

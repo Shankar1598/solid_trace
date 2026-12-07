@@ -196,8 +196,8 @@ export interface RunReport {
   question: string | null
   cause_report: string | null
   checks: RunCheck[]
-  evidence: { path: string; url: string; image: boolean }[]
-  no_evidence: boolean
+  artifacts: { path: string; url: string; image: boolean }[]
+  no_artifacts: boolean
   report_md: string | null
   report_md_error: string | null
 }
