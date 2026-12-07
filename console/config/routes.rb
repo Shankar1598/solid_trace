@@ -105,6 +105,8 @@ Rails.application.routes.draw do
     get "artifacts", to: "artifacts#index", as: :artifacts
     get "artifacts/:id", to: "artifacts#show", as: :artifact, constraints: { id: /\h{8}-\h{4}-\h{4}-\h{4}-\h{12}/ }
     get "artifacts/:id/file", to: "artifact_bytes#show", as: :artifact_bytes, constraints: { id: /\h{8}-\h{4}-\h{4}-\h{4}-\h{12}/ }
+    # The PR bodies from before the rename of Evidence files link here.
+    get "evidence/:id", to: redirect("/%{org_slug}/artifacts/%{id}"), constraints: { id: /\h{8}-\h{4}-\h{4}-\h{4}-\h{12}/ }
     get "factory_memory", to: "factory_memory#index", as: :factory_memory
     post "factory_memory", to: "factory_memory#create"
     scope "factory_memory/:project", constraints: { project: %r{[^/]+}, name: %r{[^/]+} }, format: false do

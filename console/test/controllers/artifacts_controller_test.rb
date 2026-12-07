@@ -57,6 +57,13 @@ class ArtifactsControllerTest < ActionDispatch::IntegrationTest
     "#{EventStore.base_url}/artifacts/#{id}/content"
   end
 
+  test "an old link to an Evidence page goes to the Artifact page for good" do
+    get "/acme/evidence/#{SHOT}"
+
+    assert_response :moved_permanently
+    assert_redirected_to "/acme/artifacts/#{SHOT}"
+  end
+
   test "a member sees the Artifacts by Agent session: the newest upload first, and the files of each in upload order" do
     project = AgentSessionsSettings.turn_on(organization: @organization, user: @admin, entries: [ "github.com/acme/shop" ], confirmed: "1").project
     # The newer file goes in first, so the rows are not stored in upload order.

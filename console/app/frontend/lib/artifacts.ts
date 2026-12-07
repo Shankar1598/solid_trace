@@ -96,7 +96,8 @@ export function isPlainClick(e: { button: number; metaKey: boolean; ctrlKey: boo
  * as `solidtrace artifact add` prints it, on any host: a Console can have
  * more than one address. A link from the root of this Console
  * (`/<slug>/artifacts/<id>`) counts too. The path must be exactly that, with
- * an optional `/` at the end.
+ * an optional `/` at the end. The old link `<console>/<slug>/evidence/<id>`,
+ * which the PR bodies from before the rename of Evidence files have, counts too.
  */
 export function artifactOfLink(href: string | undefined, slug: string, ids: string[]): string | null {
   if (!href) return null
@@ -109,7 +110,7 @@ export function artifactOfLink(href: string | undefined, slug: string, ids: stri
     return null
   }
   if (!absolute && url.host !== THIS_CONSOLE.host) return null
-  const [, org, id] = url.pathname.match(/^\/([^/]+)\/artifacts\/([^/]+)\/?$/) ?? []
+  const [, org, id] = url.pathname.match(/^\/([^/]+)\/(?:artifacts|evidence)\/([^/]+)\/?$/) ?? []
   return org === slug && ids.includes(id) ? id : null
 }
 
@@ -119,7 +120,8 @@ export const SPEEDS = ['0.25', '0.5', '1', '2'] as const
 
 export type Speed = (typeof SPEEDS)[number]
 
-const SPEED_KEY = 'solidtrace.artifactVideo.speed'
+// The name from before the rename of Evidence files: a viewer's browser keeps it.
+const SPEED_KEY = 'solidtrace.evidenceVideo.speed'
 
 export function readSpeed(storage: StorageLike | null): Speed {
   try {

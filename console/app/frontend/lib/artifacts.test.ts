@@ -34,9 +34,15 @@ describe('the video speed', () => {
     expect(readSpeed(storage)).toBe('2')
   })
 
+  it('is the speed that a viewer kept before the rename of Evidence files', () => {
+    const storage = memoryStorage()
+    storage.setItem('solidtrace.evidenceVideo.speed', '2')
+    expect(readSpeed(storage)).toBe('2')
+  })
+
   it('is 1x for a kept value that is not one of the speeds', () => {
     const storage = memoryStorage()
-    storage.setItem('solidtrace.artifactVideo.speed', '16')
+    storage.setItem('solidtrace.evidenceVideo.speed', '16')
     expect(readSpeed(storage)).toBe('1')
   })
 
@@ -117,6 +123,12 @@ describe('the Artifact of a link', () => {
   it('is the file of a link to its page, as solidtrace artifact add prints it, on any host', () => {
     expect(artifactOfLink(`https://console.example.com/acme/artifacts/${id}`, 'acme', [id])).toBe(id)
     expect(artifactOfLink(`/acme/artifacts/${id}/`, 'acme', [id])).toBe(id)
+  })
+
+  it('is the file of an old link to its Evidence page, as the PR bodies before the rename have it', () => {
+    expect(artifactOfLink(`https://console.example.com/acme/evidence/${id}`, 'acme', [id])).toBe(id)
+    expect(artifactOfLink(`/acme/evidence/${id}/`, 'acme', [id])).toBe(id)
+    expect(artifactOfLink(`https://console.example.com/acme/evidence/${id}/file`, 'acme', [id])).toBeNull()
   })
 
   it('is none for a file that is not in the list, of another Organization, or another page of the file', () => {
