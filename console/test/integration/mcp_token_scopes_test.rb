@@ -141,7 +141,7 @@ class McpTokenScopesTest < ActionDispatch::IntegrationTest
     assert_includes names, "whoami"
     assert_includes names, "query_logs"
     assert_includes names, "get_issue"
-    %w[create_dashboard update_issue add_comment rotate_key delete_monitor run_monitor invite_member set_monitor_status_integration].each do |name|
+    %w[create_dashboard update_issue add_comment submit_skill_feedback rotate_key delete_monitor run_monitor invite_member set_monitor_status_integration].each do |name|
       assert_not_includes names, name
     end
     assert tools.all? { |tool| tool.dig("annotations", "readOnlyHint") == true }
@@ -228,6 +228,27 @@ class McpTokenScopesTest < ActionDispatch::IntegrationTest
     mcp "tools/call", token: secret, name: "get_agent_session", arguments: { agent_session: id }
     assert_not response.parsed_body.dig("result", "isError"), tool_text
     assert_match %("name":"Ada"), tool_text
+  end
+
+  test "with mcp:read, list_skill_feedback answers and submit_skill_feedback gets 403; with mcp, submit_skill_feedback stores a report" do
+    _, reader = issue(scopes: [ "mcp:read" ])
+    arguments = { organization: "acme", skill: "open-pr", kind: "missing_context", trigger: "agent", text: "The body had no context." }
+
+    assert_no_difference -> { SkillFeedback.count } do
+      mcp "tools/call", token: reader, name: "submit_skill_feedback", arguments: arguments
+    end
+    assert_response :forbidden
+
+    _, writer = issue(scopes: [ "mcp" ])
+    assert_difference -> { SkillFeedback.count }, 1 do
+      mcp "tools/call", token: writer, name: "submit_skill_feedback", arguments: arguments
+    end
+    assert_not response.parsed_body.dig("result", "isError"), tool_text
+
+    mcp "tools/call", token: reader, name: "list_skill_feedback", arguments: { organization: "acme" }
+    assert_response :ok
+    assert_not response.parsed_body.dig("result", "isError"), tool_text
+    assert_match '"trigger":"agent"', tool_text
   end
 
   test "mcp holds mcp:read: a token with both can call a write tool" do
@@ -320,7 +341,7 @@ class McpTokenScopesTest < ActionDispatch::IntegrationTest
     assert_match "This token reads only the Project shop", tool_text
 
     [ [ "list_agent_sessions", {} ], [ "list_review_records", {} ], [ "get_review_record", { pr: "https://github.com/acme/shop/pull/7" } ],
-      [ "list_runs", {} ], [ "get_run", { run: "r1" } ] ].each do |name, arguments|
+      [ "list_runs", {} ], [ "get_run", { run: "r1" } ], [ "list_skill_feedback", {} ] ].each do |name, arguments|
       mcp "tools/call", token: secret, name: name, arguments: arguments
       assert response.parsed_body["error"] || response.parsed_body.dig("result", "isError"), name
     end
