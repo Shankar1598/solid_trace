@@ -18,7 +18,7 @@ module McpTools
     writes!
     takes_organization
     argument :skill, { type: "string", maxLength: SkillFeedback::SKILL_LENGTH,
-                       description: "The skill that made the output, as you know it, such as open-pr or solidtrace:open-pr. unknown when you cannot tell." },
+                       description: "The full name of the skill that made the output, with its plugin prefix, such as solidtrace:open-pr. unknown when you cannot tell." },
              required: true
     argument :kind, { type: "string", enum: SkillFeedback::KINDS,
                       description: "missing_context: the output assumed something that the reader did not know. wrong_claim: it said something that is not true. " \

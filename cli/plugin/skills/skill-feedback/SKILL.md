@@ -24,7 +24,7 @@ Run `solidtrace` with no arguments in Bash. Read its `repository:` line.
 ## 3. Find the output
 
 - **Output**: the part of the output that did not help, from the conversation or from what the person pasted.
-- **Skill**: the name of the skill that made it, with no plugin prefix, such as `open-pr` (not `solidtrace:open-pr`), so that the reports of one skill count together. Use the person's words, the session, or the form of the output (a PR body with the sections that `open-pr` writes). Write `unknown` when you cannot tell.
+- **Skill**: the full name of the skill that made it, with its plugin prefix, such as `solidtrace:open-pr`, because two plugins can have skills with the same name (`code-review`). Use the person's words, the session, or the form of the output (a PR body with the sections that `open-pr` writes). Write `unknown` when you cannot tell.
 - **PR**: the URL of the PR, when the person, the output or the session gives one. Else none.
 
 ## 4. Write the report
