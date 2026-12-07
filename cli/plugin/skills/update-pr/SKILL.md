@@ -6,11 +6,11 @@ disable-model-invocation: true
 
 # Update PR
 
-`open-pr` opened the PR and wrote round 1 of its record. Each run of this skill is the next round: it works on the feedback since the last round, and writes a new record that replaces the earlier one. Change no code before the person says which findings to fix (step 5). After that, push and reply without asking again.
+`open-pr` opened the PR and wrote round 1 of its record. Each run of this skill is the next round: it works on the feedback since the last round, and writes a new record that replaces the earlier one. Change no code before the person says which findings to fix (step 5). After that, ask again only about the findings of the reviews of step 7, then push and reply.
 
 **Local mode.** When the arguments include `local` (`$ARGUMENTS`), the PR is the file that `open-pr local` wrote, and the feedback is in the feedback file next to it. Do every step, but do not push and do not post replies.
 
-You read other skills' files here, and their `${CLAUDE_SKILL_DIR}` is not replaced when you read them. In `open-pr/SKILL.md` it means `${CLAUDE_SKILL_DIR}/../open-pr`, and in `code-review/SKILL.md` it means `${CLAUDE_SKILL_DIR}/../code-review`. Write the full path in each prompt that you give a subagent.
+You read other skills' files here, and their `${CLAUDE_SKILL_DIR}` is not replaced when you read them. In each of them, it means the folder of that skill: `${CLAUDE_SKILL_DIR}/../open-pr` in `open-pr/SKILL.md`, and so on. In `code-review/SKILL.md` and `code-review/final-reviewer.md`, it means `${CLAUDE_SKILL_DIR}/../code-review`. Write the full path in each prompt that you give a subagent.
 
 ## 1. Find the PR
 
@@ -64,22 +64,44 @@ When the answer changes a decision, put the new decision in an update block. Don
 
 Fix only the findings that the person said to fix, and the ones with `"approved_by": "author"`. Run the tests that cover them. Commit as `code-review/SKILL.md` › Report, then fix says, with the `Review-Findings` trailers, then run `solidtrace review fixed`.
 
-When the fixes changed code, run the `security` reviewer on the fix diff only (`git diff <the head before the fixes>..HEAD`), as `open-pr/SKILL.md` › Final review step 5 says, with `"trigger": "update-pr"`, `"stage": "pr"` and `"step": "security"`. Run one round only, and list what is still open in the replies.
+## 7. Review what no review saw
 
-## 7. Push and reply
+The final review of `open-pr` saw the PR up to the `head` of its last `security` block. The commits after that head, such as the commits pushed after the PR opened and the fixes of this round, get the same reviews here.
+
+- **The base.** The PR's base branch: run `git fetch origin <base branch>`, and use `origin/<base branch>` (in local mode, the local base branch).
+- **The last reviewed head.** Find the `head` of the last `security` block of the PR's sessions. A feedback block of step 5 does not count: it reviewed no code.
+
+  ```bash
+  solidtrace review sessions --base <base> --session ${CLAUDE_SESSION_ID} > "$dir/sessions0.json"
+  solidtrace review digest $(jq -r '.sessions[] | select(.current or .strong or .links.branch_lines > 0) | "--session " + .id' "$dir/sessions0.json") > "$dir/digest0.json"
+  jq -r '[.events[] | select(.kind == "findings" and .error == null) | .findings | select(.step == "security" and .head != null) | .head] | last // empty' "$dir/digest0.json"
+  ```
+
+  When it prints nothing, or a commit that is not an ancestor of HEAD (`git merge-base --is-ancestor <it> HEAD` fails), use `git merge-base <base> HEAD`, so that the reviews see the whole PR. Say so in the final reply.
+- **The range** is `<last reviewed head>..HEAD`. When it changes no code (only docs, tests or test data), skip the reviews of this step.
+
+Run items 1 to 5 of `open-pr/SKILL.md` › Final review on the range, not the clean-up before them, with these changes:
+
+- The range takes the place of `<base>...HEAD` and of the diff, also in the skip rules.
+- Each block has `"trigger": "update-pr"` and `"stage": "pr"`. The `step` of each block is as in `open-pr`.
+- **Deep review** runs only when the range has new work: a commit with no `Review-Findings` trailer. Find them with `git log --no-merges --format='%h %(trailers:key=Review-Findings,valueonly)' <range>`. A range of fixes only (each commit has a trailer) does not start a deep review, and gets no `deep-review` block. Else apply the skip rules of `open-pr`, with the head of the range.
+
+The open findings of these reviews go in the PR body (step 10), not in the replies.
+
+## 8. Push and reply
 
 Run `git push`, and wait for its result. When it fails, stop: tell the person why, and post no reply that says a fix is in the PR. In local mode, skip the push.
 
 Reply to each piece of feedback from step 2 (Reply to feedback). Start each reply with `**update-pr round <N>**`, then say what changed and in which commit, or why you disputed or deferred it, or that the person decides it.
 
-## 8. Write the record of this round
+## 9. Write the record of this round
 
 Follow three parts of `open-pr/SKILL.md`: "Find the sessions of this feature", the record (not the push) of "Start the record and the push at the same time", and "Check the record". The sessions are those of the earlier rounds and this one. In `$dir/sessions-used.json`, the `why` of a session of an earlier round is `in the record of round <N>`, with the first round that has it. Pass `--round <N>` to `solidtrace review record`, and `--notes-by` with `--notes` as that step says.
 
-## 9. Update the PR
+## 10. Update the PR
 
 Write the body again as `open-pr/SKILL.md` › Write the PR says, from this round's record, and end it with the line `SolidTrace Review record · round <N>`. Keep the link of an Artifact of the earlier body only when its file still shows how the PR works now. When the fixes of this round change what a file shows, remove its link, or replace it with the link of a new file. Upload only the files that prove the fixes of this round, not the files of the earlier links. Upload them and write their links as `open-pr/SKILL.md` › Write the PR › **The Artifacts** says. An upload of the same file in the same Agent session gives its earlier link, and keeps the caption of its first upload: for a file that did not change, write its earlier link with its first caption, and for a new caption, upload a new file, for example a new screenshot. A failed upload gives no link: say why in the final reply. Change the PR body (Change the PR body).
 
-## 10. Final reply
+## 11. Final reply
 
-Set `pr` in the record as `open-pr` does, and `pr_body` to the new body of step 9 (`--pr-body "$dir/body.md"`), and write the record with `solidtrace review final` as `open-pr` › Final reply says. When the CLI does not know `--pr-body` (`flag provided but not defined: -pr-body`, from a CLI older than this plugin), run the command again without it, and say in the final reply that the record has no PR body. Then give the PR's URL, or in local mode the file's path, the Review record's link as `open-pr` › Final reply says, and the count of findings by decision. Do not write the record's JSON in the reply.
+Set `pr` in the record as `open-pr` does, and `pr_body` to the new body of step 10 (`--pr-body "$dir/body.md"`), and write the record with `solidtrace review final` as `open-pr` › Final reply says. When the CLI does not know `--pr-body` (`flag provided but not defined: -pr-body`, from a CLI older than this plugin), run the command again without it, and say in the final reply that the record has no PR body. Then give the PR's URL, or in local mode the file's path, the Review record's link as `open-pr` › Final reply says, and the count of findings by decision. Do not write the record's JSON in the reply.
