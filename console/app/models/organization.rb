@@ -25,7 +25,11 @@ class Organization < ApplicationRecord
 
   validates :name, presence: true
   validate :monitor_status_integration_allowed, unless: -> { monitor_status_integration_id.nil? }
-  validates :slug, presence: true, uniqueness: true, format: { with: /\A[a-z0-9-]+\z/, message: "only allows lowercase letters, numbers, and hyphens" }
+  # The routes that redirect with the slug of the path take only this form,
+  # so that a decoded "/" in it cannot send the browser to another host.
+  SLUG = /[a-z0-9-]+/
+
+  validates :slug, presence: true, uniqueness: true, format: { with: /\A#{SLUG.source}\z/, message: "only allows lowercase letters, numbers, and hyphens" }
 
   # A new Organization with user as its admin. Its slug comes from its name,
   # with a number when the slug is taken, since a user can't see the other
