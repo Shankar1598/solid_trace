@@ -483,6 +483,33 @@ func TestAnEstimateOverARangeThatCrossesDaysAddsUpTheDays(t *testing.T) {
 	}
 }
 
+// Retention deletes a day's Logs with their counts by minute, and keeps
+// their Source counts for the Overview. An estimate has nothing to read of
+// that day.
+func TestAnEstimateSizesNothingOfADayWhoseLogsRetentionDeleted(t *testing.T) {
+	env := setupTestEnv(t)
+	defer env.Cleanup()
+	seedProject(t, env.SQLitePath, 123, 0)
+	yesterday := testNow.Truncate(24*time.Hour).AddDate(0, 0, -1)
+	deleted := yesterday.AddDate(0, 0, -1)
+	seedBusyProject(t, env, 123, deleted, yesterday, []busySource{{"web", "access.log", 7_000, 400}})
+	seedBusyProject(t, env, 123, yesterday, yesterday.AddDate(0, 0, 1), []busySource{{"web", "access.log", 14_000, 400}})
+	if err := env.ClickHouse.Conn().Exec(context.Background(),
+		fmt.Sprintf("ALTER TABLE log_minute_counts DROP PARTITION ID '123-%s'", deleted.Format("20060102"))); err != nil {
+		t.Fatalf("Drop the counts by minute of %s: %v", deleted.Format(time.DateOnly), err)
+	}
+
+	answer := checkedRun(t, env, `search "timeout"`, deleted, yesterday.AddDate(0, 0, 1), map[string]any{"estimate": true})
+	var estimate budgetEstimate
+	if err := json.Unmarshal(answer["estimate"], &estimate); err != nil {
+		t.Fatalf("Decode the estimate %s: %v", answer["estimate"], err)
+	}
+	// Only yesterday: 1,440 minutes of 14,000 Logs, 400 bytes each.
+	if estimate.Logs != 1440*14_000 || estimate.Bytes != 1440*14_000*400 {
+		t.Errorf("Expected only yesterday's %d Logs and %d bytes, got %+v", 1440*14_000, 1440*14_000*400, estimate)
+	}
+}
+
 // The Logs explorer's histogram counts the Logs that pass the Query's
 // filters, so a search reads as much for it as for the run.
 func TestTheHistogramOfASearchOverTheBudgetIsRefusedToo(t *testing.T) {

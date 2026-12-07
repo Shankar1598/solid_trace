@@ -169,45 +169,15 @@ func TestARangeOfLogsInsertedAgainIsCountedOnce(t *testing.T) {
 	}
 }
 
-func TestRetentionAndProjectDeletionDeleteSourceCounts(t *testing.T) {
-	env := setupTestEnv(t)
-	defer env.Cleanup()
-	seedProject(t, env.SQLitePath, 123, 7)
-	seedProject(t, env.SQLitePath, 456, 0)
-	seedProjectKey(t, env.SQLitePath, 456, "other_public_key")
-
-	// Source counts are by the Logs' own day, as Retention deletes them.
-	tenDaysAgo := testNow.AddDate(0, 0, -10)
-	postAt(t, env, 123, "test_public_key", "old", tenDaysAgo)
-	postAt(t, env, 123, "test_public_key", "new", testNow)
-	postAt(t, env, 456, "other_public_key", "old", tenDaysAgo)
-	env.Clock.Set(testNow)
-
-	kept := func(projectID uint32) int64 {
-		return sourcesOverview(t, env, tenDaysAgo, testNow, projectID).Band.Kept.Logs
-	}
-	env.DeleteLogsPastRetention(t)
-	if got := kept(123); got != 1 {
-		t.Errorf("Expected Retention of 7 days to keep only today's counts, got %d Logs", got)
-	}
-	if got := kept(456); got != 1 {
-		t.Errorf("Expected Retention of 30 days to keep the counts, got %d Logs", got)
-	}
-
-	consoleExec(t, env, "DELETE FROM projects WHERE id = 456")
-	env.DeleteLogsPastRetention(t)
-	if got := kept(456); got != 0 {
-		t.Errorf("Expected a deleted Project's counts deleted, got %d Logs", got)
-	}
-}
-
 // countedAnswer is the part of the Overview that the kept-over-stored ratio
-// reads: the stored bytes of the days with Source counts, and when they
-// begin.
+// reads: the kept and stored bytes of the days that have Source counts and
+// are stored, and when Source counts begin.
 type countedAnswer struct {
 	SourceCountsSince *string `json:"source_counts_since"`
 	Band              struct {
+		Kept               overviewKept   `json:"kept"`
 		Stored             overviewStored `json:"stored"`
+		KeptCountedBytes   int64          `json:"kept_counted_bytes"`
 		StoredCountedBytes int64          `json:"stored_counted_bytes"`
 	} `json:"band"`
 	Days []struct {
@@ -216,6 +186,7 @@ type countedAnswer struct {
 	} `json:"days"`
 	Projects []struct {
 		ProjectID          uint32 `json:"project_id"`
+		KeptCountedBytes   int64  `json:"kept_counted_bytes"`
 		StoredCountedBytes int64  `json:"stored_counted_bytes"`
 	} `json:"projects"`
 }
@@ -273,5 +244,29 @@ func TestTheOverviewAnswersTheStoredBytesOfOnlyTheDaysWithSourceCounts(t *testin
 	dropSourceCounts(testNow)
 	if none := countedOverview(t, env, testNow.AddDate(0, 0, -6), testNow, 123); none.Band.StoredCountedBytes != 0 || none.SourceCountsSince != nil {
 		t.Errorf("Expected no day counted and no Source counts, got %+v", none)
+	}
+}
+
+func TestTheRatioComparesOnlyTheDaysThatAreStillStored(t *testing.T) {
+	env := setupTestEnv(t)
+	defer env.Cleanup()
+	seedProject(t, env.SQLitePath, 123, 3)
+	tenDaysAgo := testNow.AddDate(0, 0, -10)
+	postAt(t, env, 123, "test_public_key", "the Logs of ten days ago", tenDaysAgo)
+	postAt(t, env, 123, "test_public_key", "today", testNow)
+	env.DeleteLogsPastRetention(t)
+
+	// Retention deleted the Logs of 10 days ago, and kept their counts.
+	got := countedOverview(t, env, testNow.AddDate(0, 0, -29), testNow, 123)
+	today := countedOverview(t, env, testNow, testNow, 123)
+	if got.Band.Kept.Logs != 2 || got.Band.Stored.Bytes != today.Band.Stored.Bytes {
+		t.Fatalf("Expected 2 Logs kept and only today's stored, got %+v", got.Band)
+	}
+	want := today.Band.Kept.Bytes
+	if want <= 0 || got.Band.KeptCountedBytes != want || got.Band.StoredCountedBytes != today.Band.Stored.Bytes {
+		t.Errorf("Expected the ratio's kept bytes to be today's %d, and its stored bytes today's %d, got %+v", want, today.Band.Stored.Bytes, got.Band)
+	}
+	if len(got.Projects) != 1 || got.Projects[0].KeptCountedBytes != want || got.Projects[0].StoredCountedBytes != today.Band.Stored.Bytes {
+		t.Errorf("Expected the Project's ratio to compare today's bytes alone, got %+v", got.Projects)
 	}
 }

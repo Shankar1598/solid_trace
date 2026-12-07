@@ -408,38 +408,52 @@ func TestAFailedWriteOfIngestCountsRetriedCountsOnce(t *testing.T) {
 	}
 }
 
-func TestRetentionAndProjectDeletionDeleteIngestCounts(t *testing.T) {
+func TestIngestAndSourceCountsOutliveTheLogsForAYearAndGoWithTheirProject(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
-	seedProject(t, env.SQLitePath, 123, 7)
+	seedProject(t, env.SQLitePath, 123, 3)
 	seedProject(t, env.SQLitePath, 456, 0)
 	seedProjectKey(t, env.SQLitePath, 456, "other_public_key")
 
-	// Ingest counts are by the day of arrival, so Retention deletes a
-	// day's counts by it, whatever the Logs' own days.
-	tenDaysAgo := testNow.AddDate(0, 0, -10)
-	sendLogsAt(t, env, 123, "test_public_key", tenDaysAgo, "["+logJSON(t, "old", tenDaysAgo, nil)+"]", nil)
-	sendLogsAt(t, env, 123, "test_public_key", testNow, "["+logJSON(t, "new", tenDaysAgo, nil)+"]", nil)
-	sendLogsAt(t, env, 456, "other_public_key", tenDaysAgo, "["+logJSON(t, "old", tenDaysAgo, nil)+"]", nil)
+	overAYearAgo, tenDaysAgo := testNow.AddDate(0, 0, -366), testNow.AddDate(0, 0, -10)
+	send := func(projectID uint32, key string, at time.Time) {
+		t.Helper()
+		sendLogsAt(t, env, projectID, key, at, "["+logJSON(t, "log", at, nil)+"]", nil)
+		env.ProcessLogs(t)
+	}
+	send(123, "test_public_key", overAYearAgo)
+	send(123, "test_public_key", tenDaysAgo)
+	send(123, "test_public_key", testNow)
+	send(456, "other_public_key", tenDaysAgo)
 	env.Clock.Set(testNow.Add(time.Second))
 	env.FlushIngestCounts(t)
-	env.ProcessLogs(t)
 
-	received := func(projectID uint32) int64 {
-		return overview(t, env, tenDaysAgo, testNow, projectID).Band.Received.Logs
+	// What the Overview shows of a Project's day: its Logs received, kept
+	// and stored.
+	type shown struct{ received, kept, stored int64 }
+	day := func(projectID uint32, at time.Time) shown {
+		t.Helper()
+		got := overview(t, env, at, at, projectID)
+		return shown{got.Band.Received.Logs, sourcesOverview(t, env, at, at, projectID).Band.Kept.Logs, got.Band.Stored.Logs}
 	}
 	env.DeleteLogsPastRetention(t)
-	if got := received(123); got != 1 {
-		t.Errorf("Expected Retention of 7 days to keep only today's counts, got %d Logs", got)
+	if got := day(123, tenDaysAgo); got != (shown{1, 1, 0}) {
+		t.Errorf("Expected a Project with 3 days of Retention to keep the counts of 10 days ago, but not its Logs, got %+v", got)
 	}
-	if got := received(456); got != 1 {
-		t.Errorf("Expected Retention of 30 days to keep the counts, got %d Logs", got)
+	if got := day(123, overAYearAgo); got != (shown{}) {
+		t.Errorf("Expected the counts of over a year ago deleted, got %+v", got)
+	}
+	if got := day(123, testNow); got != (shown{1, 1, 1}) {
+		t.Errorf("Expected today's Logs and counts kept, got %+v", got)
+	}
+	if got := day(456, tenDaysAgo); got != (shown{1, 1, 1}) {
+		t.Errorf("Expected Retention of 30 days to keep the Logs and counts of 10 days ago, got %+v", got)
 	}
 
 	consoleExec(t, env, "DELETE FROM projects WHERE id = 456")
 	env.DeleteLogsPastRetention(t)
-	if got := received(456); got != 0 {
-		t.Errorf("Expected a deleted Project's counts deleted, got %d Logs", got)
+	if got := day(456, tenDaysAgo); got != (shown{}) {
+		t.Errorf("Expected a deleted Project's counts deleted, got %+v", got)
 	}
 }
 
