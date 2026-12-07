@@ -150,8 +150,6 @@ class McpSkillFeedbackToolsTest < ActiveSupport::TestCase
     assert_equal({ "id" => @ann.id, "name" => "Ann" }, call_tool(:list_skill_feedback, user: @bob).json["skill_feedback"].sole["person"])
   end
 
-  # Notes and status
-
   test "update_skill_feedback adds a note as the member, keeps the report open and answers it as a row of list_skill_feedback" do
     id = submit(user: @ann).json.dig("skill_feedback", "id")
     travel 1.minute

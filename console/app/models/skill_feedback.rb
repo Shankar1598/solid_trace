@@ -11,7 +11,6 @@ class SkillFeedback < ApplicationRecord
   # person: a person typed /solidtrace:skill-feedback or asked for feedback;
   # agent: the agent started the skill by itself.
   TRIGGERS = %w[person agent].freeze
-  # closed_at gives the status: nil when open.
   STATUSES = %w[open closed].freeze
   SKILL_LENGTH = 100
   TEXT_LENGTH = 10_000
@@ -44,9 +43,7 @@ class SkillFeedback < ApplicationRecord
     closed? ? "closed" : "open"
   end
 
-  # Closing a closed report keeps the time it was first closed, also when two
-  # members close it at the same time.
-  def close!
+  def close_once!
     self.class.where(id: id, closed_at: nil).update_all(closed_at: Time.current, updated_at: Time.current)
   end
 
