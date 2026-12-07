@@ -200,9 +200,9 @@ type fileConfig struct {
 	DuckDBMemoryLimit   *string `yaml:"duckdb_memory_limit"`
 	DuckDBExtensionDir  *string `yaml:"duckdb_extension_directory"`
 
-	// artifact_path's old name. EventStore refuses to start on it, because
-	// it would otherwise look for the stored files in the default folder.
-	EvidencePath yaml.Node `yaml:"evidence_path"`
+	// artifact_path's old name, which the v0.24.3 upgrade notes wrote. It
+	// loads with a warning, and artifact_path wins when both are set.
+	EvidencePath *string `yaml:"evidence_path"`
 }
 
 // duckDBDir is where a DuckDB release kept its databases and Log files
@@ -246,7 +246,9 @@ func Defaults() *Config {
 		LogsParquetPath:  duckDBDir + "/logs_parquet",
 		SQLitePath:       "../storage/sqlite/development/solid_trace.sqlite3",
 		MessageQueuePath: "../storage/sqlite/development/message_queue.sqlite3",
-		ArtifactPath:     "../storage/artifacts/development",
+		// The name from before the rename of Evidence files, so that an
+		// install that never set artifact_path keeps its files.
+		ArtifactPath: "../storage/evidence/development",
 
 		IngestMaxWaiting:   10000,
 		IngestIdleTimeout:  DefaultIngestIdleTimeoutSeconds * time.Second,
@@ -281,10 +283,6 @@ func applyFileConfig(cfg *Config, path string) error {
 	if err := yaml.Unmarshal(data, &config); err != nil {
 		return err
 	}
-	if config.EvidencePath.Kind != 0 {
-		return fmt.Errorf("evidence_path is the old name of artifact_path: rename it to artifact_path")
-	}
-
 	if config.IngestPort != nil && *config.IngestPort != "" {
 		cfg.Port = *config.IngestPort
 	}
@@ -322,6 +320,13 @@ func applyFileConfig(cfg *Config, path string) error {
 	}
 	if config.MessageQueuePath != nil && *config.MessageQueuePath != "" {
 		cfg.MessageQueuePath = *config.MessageQueuePath
+	}
+	if config.EvidencePath != nil {
+		cfg.Warnings = append(cfg.Warnings, "evidence_path is the old name of artifact_path: rename it to artifact_path. "+
+			"Until then EventStore uses it, unless artifact_path is also set")
+		if *config.EvidencePath != "" {
+			cfg.ArtifactPath = *config.EvidencePath
+		}
 	}
 	if config.ArtifactPath != nil && *config.ArtifactPath != "" {
 		cfg.ArtifactPath = *config.ArtifactPath
