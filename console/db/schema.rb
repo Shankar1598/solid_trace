@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_06_100000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_07_100000) do
   create_table "action_text_rich_texts", force: :cascade do |t|
     t.text "body"
     t.datetime "created_at", null: false
@@ -532,6 +532,21 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_06_100000) do
     t.index ["user_id"], name: "index_sessions_on_user_id"
   end
 
+  create_table "skill_feedbacks", force: :cascade do |t|
+    t.integer "organization_id", null: false
+    t.integer "organization_user_id", null: false
+    t.string "skill", null: false
+    t.string "kind", null: false
+    t.text "text", null: false
+    t.string "pr"
+    t.string "agent_session_id"
+    t.string "trigger", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["organization_id", "created_at"], name: "index_skill_feedbacks_on_organization_id_and_created_at"
+    t.index ["organization_user_id"], name: "index_skill_feedbacks_on_organization_user_id"
+  end
+
   create_table "users", force: :cascade do |t|
     t.datetime "created_at", null: false
     t.string "email"
@@ -602,4 +617,6 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_06_100000) do
   add_foreign_key "pull_request_states", "projects", on_delete: :cascade
   add_foreign_key "recovery_codes", "users"
   add_foreign_key "sessions", "users"
+  add_foreign_key "skill_feedbacks", "organizations"
+  add_foreign_key "skill_feedbacks", "organizations_users", column: "organization_user_id"
 end

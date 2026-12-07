@@ -328,6 +328,10 @@ _Avoid_: PR status, PR outcome
 The commit that the last review of a PR saw: the `head` of the review run with the latest `start`, of the runs in the PR's newest **Review record** that have a `head`. The PR's commits after it are the commits that no review saw. A record from a CLI before v0.27.2 has none.
 _Avoid_: last reviewed commit, review head
 
+**Skill feedback**:
+A report that a member's agent sends through the **MCP server** when an output of a skill (such as a PR body from `open-pr`) did not help the person who read it: the skill, the kind (`missing_context`, `wrong_claim`, `unclear_word`, `too_long` or `other`), the trigger (`person` when a person asked for it, `agent` when the agent sent it by itself), the text, and optionally the PR and the **Agent session** of the agent that sent it. The plugin's `skill-feedback` skill sends it, only from a **Captured repository**. Console keeps it in the **Organization**, and every member reads it. Several reports about one output stay separate.
+_Avoid_: feedback (alone), feedback report, PR feedback (that is a Run's)
+
 **Artifact**:
 A screenshot, a video, or a Markdown text file that an agent uploads with `solidtrace artifact add` to prove a PR: a PNG, JPEG, WebP or GIF image, or an MP4 or WebM video, of at most 32 MiB, or a Markdown text file in UTF-8, of at most 1 MiB. It belongs to the **Agent session** that uploaded it. EventStore keeps it, and the PR body links to its page in **Console**, which each member of the **Organization** can open after sign-in. **Artifact Retention** deletes it.
 _Avoid_: Evidence file, evidence (for the file), attachment, upload, screenshot (alone)
