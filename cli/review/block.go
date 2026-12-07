@@ -14,7 +14,7 @@ import (
 // The values that a solidtrace-findings block (code-review/findings.md,
 // version 3) can give.
 var (
-	blockSkills     = []string{"code-review", "deep-review", "update-pr"}
+	blockSkills     = []string{"code-review", "deep-review", "update-pr", "ha-review", "security-review"}
 	blockTriggers   = []string{"person", "agent", "open-pr", "update-pr"}
 	blockStages     = []string{"step", "final", "pr"}
 	findingKinds    = []string{"hard", "judgement"}
