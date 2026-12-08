@@ -1,6 +1,6 @@
 # Same-page brief
 
-The brief is for a person who was not in this conversation, for example a senior dev who checks that a dev and their agent are on track. After it, the reader must know what will be built, why, each decision and its reason, and what is not sure. Then they confirm or correct each item.
+The brief is for the person who asked, unless they name another reader, for example their team or a reviewer. Do not ask who reads it, and do not put that question in **Not sure**. Write it so that the person can share it later: a reader who was not in this conversation must understand it too. After it, the reader must know what will be built, why, each decision and its reason, and what is not sure. Then they confirm or correct each item.
 
 ## 1. Write the beat file
 
@@ -71,6 +71,6 @@ Let `<folder>` be the beat file's folder, and `<script>` be `brief.py` in the fo
 
 ## 4. Give it
 
-Give the person the path of `same-page.html`, and the result of the last check: its answers, and the items of group A that you added. The reviewer reads it, and confirms or corrects each item. Put each correction in the beat file, and make the page again.
+Give the person the path of `same-page.html`, and the result of the last check: its answers, and the items of group A that you added. The person reads it, and confirms or corrects each item. Put each correction in the beat file, and make the page again.
 
 When the person asks for a video, follow `video.md` in the folder of this file. When the person did not ask, ask once: "Do you want a narrated video of this brief too? It takes 3 to 6 minutes to make."
