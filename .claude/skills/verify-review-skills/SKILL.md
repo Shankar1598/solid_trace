@@ -55,6 +55,7 @@ There is no server. A check is one headless `claude -p` session.
    - `code-review`: the step `paging-01`, with fixes and `review fixed`.
    - `deep-review`: the typed command `/solidtrace:deep-review` (the skill has `disable-model-invocation`, so only a typed command runs it).
    - `open-pr` (default): `code-review` as above, then `open-pr local unattended`. This is the end-to-end check: deep-review, the final reviewers, the record-writer and `review final`.
+   - `acceptance`: the prompt gives the tracker ticket ACME-12 as text (no tracker tool), with 3 acceptance criteria, and the person's choice between two designs of the cursor, which the lead records as a decision block. Then `open-pr local unattended`. The seed `id <= before` breaks AC2 (each record exactly once), so its checker must find AC2 `not_proved`, the lead must fix it, and a second acceptance run must prove it.
 6. It copies the transcripts and a git bundle of the fixture into the evidence, runs the checks, prints the token report, and cleans up (not with `--keep`).
 
 **Ready** means: `contract` printed its result lines, or `run` printed `claude -p … session <id>` and `claude-stream.jsonl` grows. Follow a run with `tail -f <run>/evidence/claude-stream.jsonl`. `run` stops the child's session after `--timeout` minutes (45), and passes `--max-budget-usd` (`--budget`, 25).
@@ -86,6 +87,11 @@ There is no UI to click. The headless session is the user path: a person types t
 | `B4` | Each run from a block has `cost`. Its four token counts equal this check's own sum, its `seconds` is within 1 s, and the sum of the runs is not more than the session's tokens. The span starts at the latest of a review skill start, a solidtrace skill line, a read of a solidtrace skill's `SKILL.md` (a Read call, or a Bash call whose text has a `…/solidtrace/<version>/skills` path and names `SKILL.md`), and the writer's block before it. It ends at the result line of the block's call. The rule is in `span_cost` in `bin/verify-review`. | B4 |
 | `B3-cli` | `notes_by` says who wrote the notes, so the cases give the smallest notes file (`evidence/notes-min.json`). `--notes F --notes-by "sonnet medium"`: accepted, with `notes_by` `{model: sonnet, effort: medium, plugin}` (plugin = the version of the latest versioned solidtrace skill load of the session, of any skill: the copy's version in each scenario of this skill). `--notes F` with `"sonnet"` or `"gpt high"`: refused. `--notes F` with no `--notes-by`: `notes_by` null (an older open-pr). `--notes-by` with no `--notes`: refused. Neither: `notes_by` null. | B3 |
 | `B3` | The record that `open-pr` wrote with `review final` has `notes_by` `{model, effort, plugin}`, equal to the record-writer's subagent transcript and to the copy's version. `N/A` when open-pr did not run. | B3 |
+| `ACC-ticket`, `ACC-criteria` | `acceptance` scenario: the record's `tickets` has ACME-12 with its title, and `acceptance` has AC1 to AC3. | tickets-and-acceptance |
+| `ACC-flow` | AC2 went `not_proved`, with an acceptance finding whose outcome is `fixed` by a fix event, then `proved` in a later acceptance run. | tickets-and-acceptance |
+| `ACC-checker` | Each acceptance run names one reviewer, `acceptance`, on `sonnet` (the role's default), and a checker subagent that read `open-pr/acceptance.md` ran on Sonnet. | tickets-and-acceptance |
+| `ACC-decision`, `ACC-check` | The record has a `decisions` entry with `by: person`, and `review check` passes on the record of `review final`. | tickets-and-acceptance |
+| `ACC-pr` | The local PR file (`evidence/solidtrace-pr/`) has the `Tickets:` line, a `### AC<n>:` block for each criterion, **Decided during the build** and its table header. | tickets-and-acceptance |
 | `copy` | Each solidtrace skill line of the session is under the plugin copy, not the installed plugin. | T6 |
 | `run` | `claude` ended with no error. | |
 | `tokens`, `usage` | `INFO`: the tokens of the session for each model (each `message.id` once), and `usage.json` before and after. | |
@@ -104,7 +110,8 @@ Everything goes to `~/.cache/solid-trace/verify-review/runs/<id>/evidence/`, out
 - `claude-stream.jsonl` (run) or `claude-result.json` (contract): the output of `claude -p`.
 - `claude/projects/<slug>/<session>.jsonl`, `<session>/subagents/*`, and `<session>/solidtrace/review-records/round-*.json`: the transcripts and the record that `review final` wrote.
 - `fixture.bundle`: the fixture's git history. `git clone <bundle>` gives it back.
-- `skill-files/tmp.*/`: the folder that `open-pr` made with `mktemp -d` (the child's `TMPDIR` is `work/tmp`): `record0.json`, `notes.json`, `record.json`, `body.md`, the local PR file.
+- `skill-files/tmp.*/`: the folder that `open-pr` made with `mktemp -d` (the child's `TMPDIR` is `work/tmp`): `record0.json`, `notes.json`, `record.json`, `body.md`.
+- `solidtrace-pr/`: the local PR file that `open-pr local` wrote in the fixture's Git folder.
 - `cli-cases.json`, `digest.json`, `record0.json` (`review record` with no notes), `record-final.json` (the record of `open-pr`), `prompt.md`.
 - `contract-lines.jsonl` (contract): 3 lines for the Go unit tests, with paths changed to `/work/repo` and `/home/user`: a lead assistant line of a message with two lines, a subagent assistant line with `agentId` and `effort: low`, and the skill line.
 

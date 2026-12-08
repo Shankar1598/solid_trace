@@ -8,10 +8,11 @@ checkout's own CLI, and check the Review record fields of groups A and B
                                               P0: check the Claude Code facts F1 to F6 (< 60 s)
   verify-review contract --self-test          the contract check with a fake claude: it must
                                               pass with effort, and fail F3 with no effort
-  verify-review run [--checkout DIR] [--scenario code-review|deep-review|open-pr]
+  verify-review run [--checkout DIR] [--scenario code-review|deep-review|open-pr|acceptance]
                     [--lead "MODEL EFFORT"] [--label NAME] [--keep] [--timeout MIN] [--budget USD]
                                               build the CLI, make the fixture, run the skill,
-                                              check A1, A2, B1, B2, B3 and B4, report tokens
+                                              check A1, A2, B1, B2, B3 and B4 (and ACC in the
+                                              acceptance scenario), report tokens
   verify-review check --run DIR               the checks again, on the evidence of a run
   verify-review cleanup --run DIR             stop what the run started and delete its work
                                               files and transcripts; the evidence stays
@@ -657,6 +658,8 @@ def cmd_run(a):
         for d in tmp.glob("tmp.*"):  # the skills' own folders: record.json, notes.json, body.md
             if d.is_dir():
                 shutil.copytree(d, ev / "skill-files" / d.name, symlinks=True)
+        if (repo / ".git/solidtrace-pr").is_dir():  # open-pr local's PR file; git does not track it
+            shutil.copytree(repo / ".git/solidtrace-pr", ev / "solidtrace-pr")
         sh(["git", "bundle", "create", "-q", str(ev / "fixture.bundle"), "--all"], cwd=repo, check=False)
         ok = check(run)
         if not a.keep:
@@ -853,6 +856,8 @@ def check(run):
         res += check_a2(s, calls, m.get("lead") or "sonnet medium")
         res += check_b2_blocks(calls)
         res += check_record(run, s, calls, cli)
+        if m.get("scenario") == "acceptance":
+            res += check_acceptance(run, s, calls, cli)
         res += token_report(s, m)
     finally:
         git.close()
@@ -884,7 +889,7 @@ def check_a1(calls, git, m):
                 if e.get("type") == "fix" and not git.commit(e.get("commit")):
                     bad.append(f"{f.get('id')} fix commit {e.get('commit')!r} is not a full hash of a fixture commit")
     fixed = [c for c in calls if "fixed" in c["verb"] and c["code"] == 0]
-    if m.get("scenario") in ("code-review", "open-pr") and not fixed:
+    if m.get("scenario") in ("code-review", "open-pr", "acceptance") and not fixed:
         bad.append("no review fixed call that passed: the run did not fix and record a finding")
     out.append(("FAIL" if bad else "PASS", "A1", "; ".join(bad) if bad else
                 f"{len(accepted)} accepted blocks: each base, head and fix commit is the full hash of a fixture commit, and each base is an ancestor of its head"))
@@ -1067,7 +1072,7 @@ def check_b3(run, s, cli, env, m):
     out += [("", "", c) for c in cases]
     # The record that open-pr wrote with review final.
     finals = sorted(glob.glob(str(ev / "claude/projects/*" / m["session"] / "solidtrace/review-records/*.json")))
-    if m.get("scenario") != "open-pr":
+    if m.get("scenario") not in ("open-pr", "acceptance"):
         out.append(("N/A", "B3", f"open-pr did not run (scenario {m.get('scenario')})"))
         return out
     if not finals:
@@ -1097,6 +1102,66 @@ def check_b3(run, s, cli, env, m):
         else:
             bad.append("no record-writer subagent transcript")
     out.append(("FAIL" if bad else "PASS", "B3", "; ".join(bad) if bad else f"notes_by {nb}, as the record-writer ran"))
+    return out
+
+
+def check_acceptance(run, s, calls, cli):
+    """ACC: the acceptance scenario. The ticket ACME-12 has 3 criteria; the fixture's seed of
+    id <= before breaks AC2 (each record exactly once). The person chose the cursor's design."""
+    ev = run / "evidence"
+    m = meta_of(run)
+    out = []
+    final = ev / "record-final.json"
+    if not final.exists():
+        return [("FAIL", "ACC", "open-pr wrote no record with review final")]
+    rec = json.loads(final.read_text())
+    tickets = rec.get("tickets") or []
+    t = next((t for t in tickets if t.get("id") == "ACME-12"), None)
+    out.append(("PASS" if t and t.get("title") else "FAIL", "ACC-ticket", f"tickets {json.dumps(tickets)[:200]}"))
+    crit = {c.get("id"): c for c in rec.get("acceptance") or [] if c.get("ticket") == "ACME-12"}
+    out.append(("PASS" if sorted(crit) == ["AC1", "AC2", "AC3"] else "FAIL", "ACC-criteria",
+                ", ".join(f"{k} {c.get('status')} (run {c.get('run')}, earlier {[e.get('status') for e in c.get('earlier') or []]})" for k, c in sorted(crit.items())) or "none"))
+    # The broken criterion: not_proved, then a fixed acceptance finding, then proved.
+    findings = {f.get("id"): f for f in rec.get("findings") or []}
+    flow = []
+    for k, c in sorted(crit.items()):
+        for e in c.get("earlier") or []:
+            f = findings.get(e.get("finding") or "")
+            fixed = f and f.get("outcome") == "fixed" and any(ev_.get("type") == "fix" for ev_ in f.get("events") or [])
+            if e.get("status") == "not_proved" and fixed and c.get("status") == "proved":
+                flow.append(f"{k}: not_proved ({f['id']}, fixed) -> proved in run {c.get('run')}")
+    out.append(("PASS" if any(x.startswith("AC2:") for x in flow) else "FAIL", "ACC-flow", "; ".join(flow) or "no criterion went not_proved -> fixed -> proved"))
+    # The checker: one acceptance run per check, with the checker at the acceptance role (sonnet high).
+    runs = [rv for rv in rec.get("reviews") or [] if rv.get("skill") == "acceptance"]
+    named = [r_ for rv in runs for r_ in (rv.get("reviewers") or [])]
+    good = runs and all(r_.get("name") == "acceptance" and r_.get("model") == "sonnet" for r_ in named) and len(named) == len(runs)
+    checker = [c for c in agent_calls(s.lines) if "acceptance.md" in c["input"].get("prompt", "")]
+    sub_models = sorted({str(l.get("requestedModel")) for c in checker if c["agent"] in s.subs for l in assistant_lines(s.subs[c["agent"]])})
+    good = good and checker and all("sonnet" in x for x in sub_models)
+    out.append(("PASS" if good else "FAIL", "ACC-checker",
+                f"{len(runs)} acceptance runs, reviewers {json.dumps(named)}; {len(checker)} checker calls, subagent models {sub_models}"))
+    persons = [d for d in rec.get("decisions") or [] if d.get("by") == "person"]
+    out.append(("PASS" if persons else "FAIL", "ACC-decision",
+                "; ".join(f"{d.get('id')} ({d.get('source')}): {d.get('decision')}" for d in persons) or f"no person decision in {len(rec.get('decisions') or [])} decisions"))
+    env = child_env({"SOLIDTRACE_CONFIG_DIR": str(run / "work/solidtrace-config")})
+    r_ = subprocess.run([str(cli), "review", "check", "--digest", str(ev / "digest.json"), "--record", str(final)], env=env, capture_output=True, text=True)
+    try:
+        problems = json.loads(r_.stdout).get("problems")
+    except ValueError:
+        problems = r_.stderr.strip()[:200]
+    out.append(("PASS" if r_.returncode == 0 else "FAIL", "ACC-check", f"review check exit {r_.returncode}, problems {problems}"))
+    prs = sorted((ev / "solidtrace-pr").glob("*.md")) if (ev / "solidtrace-pr").is_dir() else []
+    prs = [p for p in prs if not p.name.endswith(".comments.md")]
+    if not prs:
+        out.append(("FAIL", "ACC-pr", "no local PR file"))
+        return out
+    body = prs[-1].read_text()
+    want = {"Tickets line": re.search(r"^Tickets: .*ACME-12", body, re.M),
+            "criterion blocks": len(re.findall(r"^### (ACME-12 )?AC[123]: ", body, re.M)) == 3,
+            "Decided during the build": "**Decided during the build:**" in body,
+            "decision table": "| ID | By | Decision | Why | Notes |" in body}
+    missing = [k for k, v in want.items() if not v]
+    out.append(("FAIL" if missing else "PASS", "ACC-pr", f"{prs[-1].name}: " + (f"missing {missing}" if missing else "has " + ", ".join(want))))
     return out
 
 
@@ -1232,7 +1297,7 @@ def main():
     c.add_argument("--label")
     r = sub.add_parser("run")
     r.add_argument("--checkout")
-    r.add_argument("--scenario", choices=["code-review", "deep-review", "open-pr"], default="open-pr")
+    r.add_argument("--scenario", choices=["code-review", "deep-review", "open-pr", "acceptance"], default="open-pr")
     r.add_argument("--lead", default="sonnet medium")
     r.add_argument("--label")
     r.add_argument("--keep", action="store_true")
