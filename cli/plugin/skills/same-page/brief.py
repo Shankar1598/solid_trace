@@ -14,9 +14,11 @@ same-page.mp4, narration.md (each spoken line with its time), stills/ (one
 frame at the end of each scene), and the parts it built them from. A rerun
 voices only the lines that changed. The video has one MP4 chapter marker per
 kicker. The video is 2560x1440 on macOS and 1920x1080 on other systems. When
-same_page.hyperframes in .solidtrace.yml names a HyperFrames package folder (a
-patched copy, for example), the video is rendered with it; otherwise with
-HyperFrames from npm.
+same_page.hyperframes in .solidtrace.yml names a HyperFrames package (a patched
+copy, for example), the video is rendered with it; otherwise with HyperFrames
+from npm. The value is a package folder, or a gs:// or https:// URL of an
+npm pack tarball, with its sha256 in same_page.hyperframes_sha256; the script
+installs the tarball once into ~/.cache/same-page.
 --by-scene renders each scene as its own clip and keeps the clips, so a
 rerun renders only the scenes that changed. --say-lines prints the spoken lines,
 numbered, and stops.
@@ -291,23 +293,83 @@ def gsap_source():
 
 
 def hyperframes_command():
-    """The command that runs HyperFrames: the package folder that same_page.hyperframes names (a patched
-    copy, for example), relative to its .solidtrace.yml, or else HYPERFRAMES from npm. The file is shared
-    in a repository, so a machine without that folder falls back to npm."""
+    """The command that runs HyperFrames: the package that same_page.hyperframes names (a patched copy, for
+    example), or else HYPERFRAMES from npm. The value is a package folder, relative to its .solidtrace.yml,
+    or a gs:// or https:// URL of an npm pack tarball (see hyperframes_tarball). The file is shared in a
+    repository, so a machine without that folder, or without access to the URL, falls back to npm."""
     npm = ["npx", "--yes", HYPERFRAMES]
     found = same_page_setting("hyperframes")
     if not found:
         return npm
-    package = (found[1] / pathlib.Path(found[0]).expanduser()).resolve()
-    cli = package / "bin/hyperframes.mjs"
-    if not cli.is_file():
-        print(f"brief.py: same_page.hyperframes is {found[0]!r}, but {cli} does not exist on this machine; "
-              f"rendering with {HYPERFRAMES} from npm", file=sys.stderr)
-        return npm
+    value, folder = found
+    if value.startswith(("gs://", "https://")):
+        package = hyperframes_tarball(value)
+        if package is None:
+            return npm
+    else:
+        package = (folder / pathlib.Path(value).expanduser()).resolve()
+        if not (package / "bin/hyperframes.mjs").is_file():
+            print(f"brief.py: same_page.hyperframes is {value!r}, but {package}/bin/hyperframes.mjs does not "
+                  f"exist on this machine; rendering with {HYPERFRAMES} from npm", file=sys.stderr)
+            return npm
     version = json.loads((package / "package.json").read_text()).get("version")
     if version != HYPERFRAMES.split("@")[1]:
-        fail(f"same_page.hyperframes is {found[0]!r}: it is HyperFrames {version}, and this script needs {HYPERFRAMES}")
-    return ["node", str(cli)]
+        fail(f"same_page.hyperframes is {value!r}: it is HyperFrames {version}, and this script needs {HYPERFRAMES}")
+    return ["node", str(package / "bin/hyperframes.mjs")]
+
+
+def hyperframes_tarball(url):
+    """The HyperFrames package from the npm pack tarball at url, checked by same_page.hyperframes_sha256 and
+    installed with its dependencies (for this machine) into ~/.cache/same-page/hyperframes-<sha>/. The
+    install goes into a temporary folder that is renamed when it is complete, so a half-done install is never
+    used. Returns None, with a warning, when the download or the install fails."""
+    found = same_page_setting("hyperframes_sha256")
+    if not found:
+        fail(f"same_page.hyperframes is {url!r}: give the tarball's sha256 in same_page.hyperframes_sha256")
+    sha = str(found[0]).lower()
+    cache = pathlib.Path.home() / f".cache/same-page/hyperframes-{sha[:16]}"
+    package = cache / "node_modules/hyperframes"
+    if (package / "bin/hyperframes.mjs").is_file():
+        return package
+
+    def warn(why):
+        print(f"brief.py: same_page.hyperframes is {url!r}, but {why}; rendering with {HYPERFRAMES} from npm",
+              file=sys.stderr)
+
+    try:
+        if url.startswith("gs://"):
+            got = subprocess.run(["gcloud", "storage", "cat", url], capture_output=True)
+            if got.returncode:
+                return warn(f"gcloud storage cat failed: {got.stderr.decode().strip()}")
+            tgz = got.stdout
+        else:
+            with urllib.request.urlopen(url) as resp:
+                tgz = resp.read()
+    except OSError as e:
+        return warn(f"the download failed: {e}")
+    if hashlib.sha256(tgz).hexdigest() != sha:
+        fail(f"{url}: the tarball's sha256 is not same_page.hyperframes_sha256")
+    tmp = cache.with_name(f"{cache.name}.tmp-{os.getpid()}")
+    shutil.rmtree(tmp, ignore_errors=True)
+    tmp.mkdir(parents=True)
+    name = url.rsplit("/", 1)[-1] or "hyperframes.tgz"
+    (tmp / name).write_bytes(tgz)
+    (tmp / "package.json").write_text('{"private": true}\n')  # so that npm installs here, not in a parent folder
+    try:
+        got = subprocess.run(["npm", "install", "--no-save", "--no-audit", "--no-fund", "--ignore-scripts", f"./{name}"],
+                             cwd=tmp, capture_output=True)
+    except OSError as e:
+        got = subprocess.CompletedProcess([], 1, b"", str(e).encode())
+    if got.returncode or not (tmp / "node_modules/hyperframes/bin/hyperframes.mjs").is_file():
+        shutil.rmtree(tmp, ignore_errors=True)
+        return warn(f"npm install of the tarball failed: {got.stderr.decode().strip()[-500:]}")
+    if not (package / "bin/hyperframes.mjs").is_file():
+        shutil.rmtree(cache, ignore_errors=True)
+    try:
+        tmp.rename(cache)
+    except OSError:  # another run renamed its install first
+        shutil.rmtree(tmp, ignore_errors=True)
+    return package
 
 
 def gsap_js():
