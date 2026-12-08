@@ -878,12 +878,12 @@ func findings(l line, text string) []Entry {
 // build decision can come long before the first review, and does not
 // start it.
 func isReview(e Entry) bool {
-	return !IsDecisionBlock(e.Findings)
+	return !isDecisionBlock(e.Findings)
 }
 
-// IsDecisionBlock is true for a block of build decisions: it has decisions,
+// isDecisionBlock is true for a block of build decisions: it has decisions,
 // and no run and no update.
-func IsDecisionBlock(raw json.RawMessage) bool {
+func isDecisionBlock(raw json.RawMessage) bool {
 	var b struct {
 		Run, Update, Decisions json.RawMessage
 	}

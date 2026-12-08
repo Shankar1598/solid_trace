@@ -158,8 +158,8 @@ var roundPattern = regexp.MustCompile(`^[1-9][0-9]*$`)
 // value is known, that each claim cites events of the digest, that each
 // finding and decision of each block is in the record, that each outcome
 // agrees with its events, and that each acceptance criterion and decision
-// agrees with the others (acceptanceProblems). An error is a digest or a record that is not valid JSON of
-// their shape.
+// agrees with the others (acceptanceProblems). An error is a digest or a
+// record that is not valid JSON of their shape.
 func Check(digestJSON, recordJSON []byte) (CheckResult, error) {
 	var d Digest
 	if err := json.Unmarshal(digestJSON, &d); err != nil {
@@ -237,7 +237,7 @@ func (c *checker) top() {
 		if e.Kind == KindFindings && e.Error == "" {
 			var b checkedBlock
 			_ = json.Unmarshal(e.Findings, &b)
-			if empty(b.Update) && !IsDecisionBlock(e.Findings) {
+			if empty(b.Update) && !isDecisionBlock(e.Findings) {
 				runs++
 			}
 		}
@@ -372,7 +372,7 @@ func (c *checker) blocks() {
 // decision cites events of the digest.
 func (c *checker) decisions() {
 	for _, e := range c.d.Events {
-		if e.Kind != KindFindings || !IsDecisionBlock(e.Findings) {
+		if e.Kind != KindFindings || !isDecisionBlock(e.Findings) {
 			continue
 		}
 		var b struct{ Decisions []blockDecision }

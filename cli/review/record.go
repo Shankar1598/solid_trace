@@ -403,7 +403,7 @@ func (b *recordBuilder) build() {
 		case e.Kind == KindFindings:
 			rb := readBlock(e.Findings)
 			switch {
-			case IsDecisionBlock(e.Findings):
+			case isDecisionBlock(e.Findings):
 				b.decisionBlock(e, rb)
 			case rb.Update != nil:
 				b.update(e, rb)
@@ -434,7 +434,7 @@ func (b *recordBuilder) startsWithBlock() map[int]bool {
 		case e.Kind == KindFindings && e.Error == "":
 			rb := readBlock(e.Findings)
 			start, ok := open[e.Session]
-			if !ok || rb.Update != nil || IsDecisionBlock(e.Findings) {
+			if !ok || rb.Update != nil || isDecisionBlock(e.Findings) {
 				continue
 			}
 			skill := b.d.Events[start].Skill

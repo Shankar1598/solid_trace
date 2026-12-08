@@ -44,7 +44,8 @@ var (
 )
 
 // CheckBlock checks one solidtrace-findings block, a run block, an update
-// block or a decision block, and gives it as compact JSON in its own key order. A field
+// block or a decision block, and gives it as compact JSON in its own key
+// order. A field
 // that the format does not have is a problem, so that a typo fails at
 // once. With problems, the JSON is nil.
 func CheckBlock(data []byte) (json.RawMessage, []string) {
@@ -351,8 +352,14 @@ func (c *blockChecker) acceptanceRun(m map[string]any, version int) {
 	if version != 3 {
 		c.problem("version", "an acceptance run is version 3")
 	}
-	if r, ok := m["reviewers"].([]any); ok && (len(r) != 1 || !isObjectNamed(r[0], "acceptance")) {
-		c.problem("reviewers", "an acceptance run has one reviewer, named acceptance")
+	if r, ok := m["reviewers"].([]any); ok {
+		var first map[string]any
+		if len(r) == 1 {
+			first, _ = r[0].(map[string]any)
+		}
+		if first["name"] != "acceptance" {
+			c.problem("reviewers", "an acceptance run has one reviewer, named acceptance")
+		}
 	}
 	if m["verifier"] != nil {
 		c.problem("verifier", "is not null: an acceptance run has no verifier")
@@ -428,11 +435,6 @@ func (c *blockChecker) criterion(path string, v any, seen, findings map[string]b
 	case "moved":
 		c.oneID(m, path, "decision")
 	}
-}
-
-func isObjectNamed(v any, name string) bool {
-	m, ok := v.(map[string]any)
-	return ok && m["name"] == name
 }
 
 // url checks that a field is an https link, or with https false also an
