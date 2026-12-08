@@ -66,6 +66,7 @@ func TestReviewModelsGivesTheDefaultsWithTheSessionsModelAndEffort(t *testing.T)
 		"deep-review[3] opus xhigh",
 		"record sonnet medium",
 		"sessions haiku",
+		"acceptance sonnet high",
 	)
 	if code != 0 || stdout != want || stderr != "" {
 		t.Fatalf("exit %d\n%s\nwant\n%s\nstderr: %s", code, stdout, want, stderr)
@@ -106,6 +107,7 @@ bugs-and-spec = "haiku low"
 		"deep-review[2] haiku high",
 		"record sonnet medium",
 		"sessions sonnet low",
+		"acceptance sonnet high",
 	)
 	if code != 0 || stdout != want {
 		t.Fatalf("exit %d\n%s\nwant\n%s", code, stdout, want)

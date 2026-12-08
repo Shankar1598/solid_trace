@@ -15,6 +15,7 @@ security = "inherit"
 deep-review = ["opus xhigh", "opus xhigh", "opus xhigh"]
 record = "sonnet medium"
 sessions = "haiku"
+acceptance = "sonnet high"
 ```
 
 Each value is a model alias (`opus`, `sonnet`, `haiku` or `fable`) and an optional effort (`low`, `medium`, `high`, `xhigh` or `max`). An effort with `+`, such as `high+`, is that effort or this session's effort, the higher of the two. `inherit` is this session's model. `deep-review` is a list: one adversary for each entry.
@@ -30,6 +31,7 @@ Each value is a model alias (`opus`, `sonnet`, `haiku` or `fable`) and an option
 | `deep-review` | `["opus xhigh", "opus xhigh", "opus xhigh"]` | deep-review (open-pr and update-pr run it) |
 | `record` | `sonnet medium` | open-pr, update-pr |
 | `sessions` | `haiku` | open-pr, update-pr |
+| `acceptance` | `sonnet high` | open-pr (the checker of its Acceptance step) |
 
 ## When the CLI does not know `review models`
 
