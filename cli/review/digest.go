@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -202,8 +203,9 @@ func Read(r io.Reader, id string, skills *regexp.Regexp, subagents ...Subagent) 
 		if err != nil {
 			return Digest{}, err
 		}
-		if times := eventTimes(found); len(found) > 0 && (subagentReview.IsZero() || times[0].Before(subagentReview)) {
-			subagentReview = times[0]
+		times := eventTimes(found)
+		if i := slices.IndexFunc(found, isReview); i >= 0 && (subagentReview.IsZero() || times[i].Before(subagentReview)) {
+			subagentReview = times[i]
 		}
 		sources = append(sources, found)
 		spends = append(spends, spend)
@@ -618,7 +620,7 @@ func (b *builder) assistantBlock(l line, bl block) {
 		}
 		// A findings block marks a review, also with no review start before it.
 		found := findings(l, bl.Text)
-		if len(found) > 0 {
+		if slices.ContainsFunc(found, isReview) {
 			b.markReviewed()
 		}
 		e := newEntry(l, KindAgentText)
@@ -785,7 +787,9 @@ func (b *builder) toolResult(l line, bl block) {
 	if call, ok := b.blockCalls[bl.ToolUseID]; ok {
 		found := call.entries(l, bl)
 		if !bl.IsError || len(found) > 0 {
-			b.markReviewed()
+			if slices.ContainsFunc(found, isReview) || len(found) == 0 {
+				b.markReviewed()
+			}
 			b.events = append(b.events, found...)
 		}
 		return
@@ -834,7 +838,7 @@ func noticeResult(s string) (string, bool) {
 // start too.
 func (b *builder) report(l line, text string) {
 	found := findings(l, text)
-	if len(found) > 0 {
+	if slices.ContainsFunc(found, isReview) {
 		b.markReviewed()
 	}
 	e := newEntry(l, KindSubagent)
@@ -868,6 +872,22 @@ func findings(l line, text string) []Entry {
 		out = append(out, blockEntry(l, []byte(strings.Join(lines[start:end], "\n"))))
 	}
 	return out
+}
+
+// isReview is true for a findings entry that is not a decision block: a
+// build decision can come long before the first review, and does not
+// start it.
+func isReview(e Entry) bool {
+	return !IsDecisionBlock(e.Findings)
+}
+
+// IsDecisionBlock is true for a block of build decisions: it has decisions,
+// and no run and no update.
+func IsDecisionBlock(raw json.RawMessage) bool {
+	var b struct {
+		Run, Update, Decisions json.RawMessage
+	}
+	return json.Unmarshal(raw, &b) == nil && b.Run == nil && b.Update == nil && len(b.Decisions) > 0 && string(b.Decisions) != "null"
 }
 
 // blockEntry is the findings entry of the JSON of one block.

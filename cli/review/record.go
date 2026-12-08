@@ -25,6 +25,9 @@ type Record struct {
 	Reviews       []RecordReview       `json:"reviews"`
 	Findings      []RecordFinding      `json:"findings"`
 	Confirmations []RecordConfirmation `json:"confirmations"`
+	Tickets       []RecordTicket       `json:"tickets"`
+	Acceptance    []RecordCriterion    `json:"acceptance"`
+	Decisions     []RecordDecision     `json:"decisions"`
 }
 
 // recordVersion is the version of the record that review record prints
@@ -33,8 +36,9 @@ const recordVersion = 2
 
 // ReadFinal decodes data as one review record of version 2, the record
 // that open-pr and update-pr give to review final. A field that the record
-// does not have, no sessions, no findings, or a round below 1 or above
-// 4294967295 (the uint32 that EventStore keeps) is an error.
+// does not have, no sessions, no findings, a round below 1 or above
+// 4294967295 (the uint32 that EventStore keeps), or a problem of its
+// acceptance criteria or decisions (acceptanceProblems) is an error.
 func ReadFinal(data []byte) (Record, error) {
 	var v struct {
 		Version int `json:"version"`
@@ -63,6 +67,9 @@ func ReadFinal(data []byte) (Record, error) {
 		return Record{}, fmt.Errorf("round %d is not 1 or more", r.Round)
 	case r.Round > math.MaxUint32:
 		return Record{}, fmt.Errorf("round %d is more than %d", r.Round, uint32(math.MaxUint32))
+	}
+	if problems := acceptanceProblems(r.Acceptance, r.Decisions, recordState(r.Findings)); len(problems) > 0 {
+		return Record{}, errors.New(strings.Join(problems, "\n"))
 	}
 	return r, nil
 }
@@ -252,6 +259,12 @@ type recordBuilder struct {
 	last map[writerID]int
 	// noBlock are the runs that a review start with no block gave.
 	noBlock map[int]bool
+	// decisionAt is the record id of the latest decision of each block id
+	// of a writer, tickets the place of each ticket id in the record, and
+	// criteria the place of each criterion of a ticket.
+	decisionAt map[writerID]string
+	tickets    map[string]int
+	criteria   map[criterionKey]int
 }
 
 type memberKey struct {
@@ -271,6 +284,10 @@ func newRecordBuilder(d Digest) *recordBuilder {
 		members: map[memberKey]int{},
 		last:    map[writerID]int{},
 		noBlock: map[int]bool{},
+
+		decisionAt: map[writerID]string{},
+		tickets:    map[string]int{},
+		criteria:   map[criterionKey]int{},
 	}
 	for i, e := range d.Events {
 		if _, ok := b.seq[e.UUID]; !ok {
@@ -287,6 +304,7 @@ func newRecordBuilder(d Digest) *recordBuilder {
 		Round:    1,
 		Story:    Story{Changes: []string{}, Reviews: []string{}, AfterReview: []string{}, Sessions: []string{}},
 		Reviews:  []RecordReview{}, Findings: []RecordFinding{}, Confirmations: []RecordConfirmation{},
+		Tickets: []RecordTicket{}, Acceptance: []RecordCriterion{}, Decisions: []RecordDecision{},
 	}
 	return b
 }
@@ -329,6 +347,11 @@ type recordBlock struct {
 		Reviewer string `json:"reviewer"`
 		Ask      string `json:"ask"`
 	} `json:"confirmations"`
+	// An acceptance run has a ticket and criteria; a decision block has
+	// only decisions.
+	Ticket    *RecordTicket    `json:"ticket"`
+	Criteria  []blockCriterion `json:"criteria"`
+	Decisions []blockDecision  `json:"decisions"`
 }
 
 type recordBlockEvent struct {
@@ -379,9 +402,12 @@ func (b *recordBuilder) build() {
 			b.warn("the block %s cannot be read (%s): the record has none of its findings", e.UUID, e.Error)
 		case e.Kind == KindFindings:
 			rb := readBlock(e.Findings)
-			if rb.Update != nil {
+			switch {
+			case IsDecisionBlock(e.Findings):
+				b.decisionBlock(e, rb)
+			case rb.Update != nil:
 				b.update(e, rb)
-			} else {
+			default:
 				b.runBlock(e, rb)
 			}
 		}
@@ -408,7 +434,7 @@ func (b *recordBuilder) startsWithBlock() map[int]bool {
 		case e.Kind == KindFindings && e.Error == "":
 			rb := readBlock(e.Findings)
 			start, ok := open[e.Session]
-			if !ok || rb.Update != nil {
+			if !ok || rb.Update != nil || IsDecisionBlock(e.Findings) {
 				continue
 			}
 			skill := b.d.Events[start].Skill
@@ -472,6 +498,9 @@ func (b *recordBuilder) runBlock(e Entry, rb recordBlock) {
 		b.r.Confirmations = append(b.r.Confirmations, RecordConfirmation{
 			ID: fmt.Sprintf("%d.%s", run, c.ID), Run: run, Reviewer: c.Reviewer, Ask: c.Ask, Evidence: []string{},
 		})
+	}
+	if rb.Ticket != nil {
+		b.acceptanceRun(e, run, rb)
 	}
 }
 
@@ -563,7 +592,8 @@ func (b *recordBuilder) runAt(k runKey, at int) int {
 }
 
 // finish puts the events of each finding in time order, by their first
-// evidence, and works out each outcome.
+// evidence, works out each outcome, and finishes the acceptance criteria
+// and the decisions.
 func (b *recordBuilder) finish() {
 	for i := range b.r.Findings {
 		f := &b.r.Findings[i]
@@ -573,6 +603,7 @@ func (b *recordBuilder) finish() {
 			f.Confidence = "high"
 		}
 	}
+	b.finishAcceptance()
 }
 
 func (b *recordBuilder) place(e RecordEvent) int {

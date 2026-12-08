@@ -592,3 +592,28 @@ func TestReviewDigestStartsASpanAtABashCallThatNamesAnInstalledSkillsFolderAndAS
 		})
 	}
 }
+
+// A build decision can come long before the first review, so its block
+// does not start the review: the agent's texts before the review stay out.
+func TestReviewDigestKeepsADecisionBlockAndDoesNotStartTheReviewAtIt(t *testing.T) {
+	decisions := `{"version":3,"decisions":[{"id":"D1","by":"person","decision":"d","why":"w","alternatives":[]}]}`
+	path := transcript(t,
+		userLine("u-task", "Build the parser."),
+		assistantLine("a-decide", bash("t-decide", "solidtrace review block <<'EOF'\n"+decisions+"\nEOF")),
+		userLine("u-decide", []map[string]any{toolResult("t-decide", fenced(decisions), false)}),
+		assistantLine("a-build", text("I build the parser.")),
+		assistantLine("a-block", bash("t-block", "solidtrace review block <<'EOF'\n"+callRunBlock+"\nEOF")),
+		userLine("u-block", []map[string]any{toolResult("t-block", fenced(callRunBlock), false)}),
+		assistantLine("a-text", text("The review is recorded.")),
+	)
+
+	code, stdout, stderr := runDigest(t, command.Env{}, "--file", path)
+
+	if code != 0 {
+		t.Fatalf("exit %d\n%s", code, stderr)
+	}
+	want := []step{{"u-task", "task", ""}, {"u-decide", "findings", ""}, {"u-block", "findings", ""}, {"a-text", "agent_text", ""}}
+	if got := steps(decodeDigest(t, stdout)); !reflect.DeepEqual(got, want) {
+		t.Fatalf("events: %v\nwant %v", got, want)
+	}
+}
