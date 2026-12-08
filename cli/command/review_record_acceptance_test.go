@@ -182,3 +182,67 @@ func TestReviewCheckAndReviewFinalRefuseACriterionOrADecisionThatTheRecordDoesNo
 		})
 	}
 }
+
+// personDecisionDigest has a message of the person after the build's
+// first decisions.
+var personDecisionDigest = recDigest(
+	decisionsBlock("u-d1", decisionD1+", "+decisionD2),
+	`{"session": "s1", "uuid": "u-person", "kind": "person", "text": "Use the second design, with one row for each user."}`,
+	acceptanceBlock("u-a2", 1, "Saved columns per user", criteriaRun2),
+)
+
+func personDecisionNotes(decision string) string {
+	return `{"story": {"started_from": "x", "changes": ["c"], "reviews": ["r"], "after_review": [], "sessions": ["s"]},
+ "decisions": [` + decision + `]}`
+}
+
+const personDecision = `{"id": "PD1", "by": "person", "about": "ACME-12", "decision": "One row for each user", "why": "the person chose the second design",
+ "alternatives": ["one row for each device"], "follow_up": false, "supersedes": "D1", "source": "record", "evidence": ["u-person"]}`
+
+func TestReviewRecordAddsTheDecisionsOfThePersonThatTheNotesFound(t *testing.T) {
+	code, record, stderr := runRecord(t, "--digest", writeText(t, "digest.json", personDecisionDigest),
+		"--notes", writeText(t, "notes.json", personDecisionNotes(personDecision)))
+	if code != 0 {
+		t.Fatalf("exit %d\n%s", code, stderr)
+	}
+
+	var ids []string
+	for _, d := range record["decisions"].([]any) {
+		ids = append(ids, d.(map[string]any)["id"].(string))
+	}
+	if !reflect.DeepEqual(ids, []string{"D1", "D2", "PD1"}) {
+		t.Errorf("decisions: %v", ids)
+	}
+	if got, want := asJSON(t, record["decisions"].([]any)[2]), `{"about":"ACME-12","alternatives":["one row for each device"],"block_id":null,`+
+		`"by":"person","decision":"One row for each user","evidence":["u-person"],"follow_up":false,"id":"PD1","session":"s1",`+
+		`"source":"record","supersedes":"D1","why":"the person chose the second design"}`; got != want {
+		t.Errorf("PD1: %s\nwant %s", got, want)
+	}
+	if code, out, _ := runCheck(t, decodeJSON(t, personDecisionDigest), record); code != 0 {
+		t.Errorf("review check: exit %d %v", code, out.Problems)
+	}
+}
+
+func TestReviewRecordRefusesAPersonDecisionOfTheNotesThatIsNotOne(t *testing.T) {
+	spoil := func(old, new string) string { return strings.Replace(personDecision, old, new, 1) }
+	cases := []struct{ name, decision, want string }{
+		{"an id of a block", spoil(`"PD1"`, `"D3"`), `decisions[0]: the id "D3" is not PD<n>`},
+		{"a decision of the agent", spoil(`"by": "person"`, `"by": "agent"`), `decisions[0]: by is "agent", not person`},
+		{"no why", spoil(`"why": "the person chose the second design"`, `"why": ""`), "decisions[0]: a decision needs its decision and its why"},
+		{"a block source", spoil(`"source": "record"`, `"source": "block"`), `decisions[0]: the source is "block", not record`},
+		{"evidence that is a block", spoil(`["u-person"]`, `["u-d1"]`), `decisions[0]: the evidence "u-d1" is not a person event of the digest`},
+		{"no evidence", spoil(`["u-person"]`, `[]`), "decisions[0]: a decision needs evidence"},
+		{"a supersedes that is not in the record", spoil(`"D1"`, `"D7"`), `decisions[0]: supersedes "D7", which is not a decision of the record`},
+		{"a field that a decision does not have", spoil(`"by":`, `"session": "s1", "by":`), `decisions[0]: json: unknown field "session"`},
+		{"the same id twice", personDecision + ", " + personDecision, "decisions[1]: the id PD1 is in the record already"},
+	}
+	digest := writeText(t, "digest.json", personDecisionDigest)
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			code, _, stderr := runRecord(t, "--digest", digest, "--notes", writeText(t, "notes.json", personDecisionNotes(c.decision)))
+			if code != 1 || !strings.Contains(stderr, "solidtrace review record: "+c.want) {
+				t.Fatalf("exit %d\nstderr: %s\nwant %q", code, stderr, c.want)
+			}
+		})
+	}
+}
