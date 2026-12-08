@@ -4,6 +4,8 @@ Make the video only when the person asks for one. It uses the beat file of `brie
 
 First add a `say` line to each beat: what the voice says while the item is on the screen. The line can add words that help the ear, such as "One." or "Reason:", but no fact that its item does not have. Do not say "this video": say "this brief". Put 5 items or fewer on one scene: put a longer list in two scenes with one name, for example "Decisions (1 of 2)" and "Decisions (2 of 2)". The page shows them as one.
 
+Then clean the `say` lines with pstack's `unslop`. The Skill tool does not run it, so read its file and follow it. Find the file with `ls -d ~/.claude/plugins/cache/*/pstack/*/skills/unslop/SKILL.md 2>/dev/null | sort -V | tail -1`. Check each `say` line against each of its rules, and rewrite each line that breaks one. Change only the `say` lines: the other text of the beats passed the check of `brief.md`. A rewrite keeps the facts of its item and adds none. It also keeps the names that the item uses, and the words that help the ear, such as "One." and "Reason:". With no pstack, skip this step and say so in your reply.
+
 ## GSAP
 
 The video uses GSAP 3.15.0 (`gsap.min.js`), which is free to use but not open source. The script reads where to get it from `same_page.gsap` in `.solidtrace.yml`, at the root of the repository (in a submodule, the superproject's root):
