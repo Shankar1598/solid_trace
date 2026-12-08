@@ -320,6 +320,18 @@ _Avoid_: dashboard, status page
 The record of a PR's reviews that the `open-pr` and `update-pr` skills write to a file in the folder of the **Agent session** with `solidtrace review final`, at the end of the Agent session (in an older Agent session, at the end of its final reply): each review run, each finding with every decision on it and its outcome, the problems that a person, an agent or a test run found and the reviews missed, and the confirmations. Each `update-pr` writes the next round of the same PR. SolidTrace keeps it from the uploaded Agent session, and the newest round is the PR's record.
 _Avoid_: PR record, review report, findings record
 
+**Tracker ticket**:
+An item of the team's issue tracker, such as a Linear issue, that a build starts from: its tracker, id, link, title and project, and its **Acceptance criteria**. SolidTrace keeps what the agent read from it in the **Review record**, and does not call the tracker. It is not an **Issue** (an error of a **Project**) or an **Agent task**.
+_Avoid_: issue, ticket (alone), story
+
+**Acceptance criterion**:
+One line of a **Tracker ticket** that says how the result must behave, numbered `AC1`, `AC2` and on in the ticket's order. At `open-pr` a checker that did not build the change checks each one, and the **Review record** keeps each result: proved, not proved, not checked or moved. A criterion that a check proved wrong is not done: its finding is fixed, or only the person decides it.
+_Avoid_: AC (alone), requirement, test case
+
+**Build decision**:
+A choice that the agent or the person made during a build, outside a review finding: a design, a scope, or an **Acceptance criterion** moved out of the work. The agent records it when it decides, and the notes of the **Review record** add a choice of the person that no one recorded. A changed decision is a new decision that supersedes the earlier one.
+_Avoid_: decision (alone), triage decision (that is a finding's), ADR
+
 **PR state**:
 Whether the PR of a **Review record** is open, merged or closed, as **Console** read it from Bitbucket Cloud or GitHub at most 10 minutes ago, with the target branch, the merge commit and the time of the merge or the close, and the PR's commits after its **Reviewed head**. Console does not read a merged or closed PR again, unless its last read had an error or was before Console kept the PR's title.
 _Avoid_: PR status, PR outcome
@@ -465,6 +477,8 @@ _Avoid_: command, mention, slash command
 - An **Organization** with **Require two-factor** admits only members who have **Two-factor**, with an **Authenticator app** or a **Passkey**
 - An **Agent session** belongs to its **Organization**'s **Agent Project**; an engineer's own Agent session has no **Run**, and is recorded only in a **Captured repository**
 - A **Review record** comes from the file that `solidtrace review final` writes in the folder of an **Agent session** (in an older Agent session, from its final reply). That file uploads with the Agent session. The Review record is in the same **Agent Project**, with the same **Retention**
+- A **Review record** names the **Tracker tickets** of its PR, the newest result of each of their **Acceptance criteria** with the older ones, and the **Build decisions** of its sessions
+- An **Acceptance criterion** that is not proved has a finding in the **Review record**; one that is moved names the **Build decision** that moved it
 - An **Agent session** has the **Agent tasks** that its agent and its subagents keep with `solidtrace task`, in one file that uploads with the Agent session
 - An **Agent session** has the **Artifacts** that its agent uploaded, and the PR body links to each of them
 - The **Agent Project**'s **Artifact Retention** decides when its **Artifacts** are deleted
