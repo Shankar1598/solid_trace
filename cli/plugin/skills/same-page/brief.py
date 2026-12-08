@@ -13,7 +13,11 @@ outside files. --video needs a 'say' line in each beat, and uv
 same-page.mp4, narration.md (each spoken line with its time), stills/ (one
 frame at the end of each scene), and the parts it built them from. A rerun
 voices only the lines that changed. The video has one MP4 chapter marker per
-kicker. --by-scene renders each scene as its own clip and keeps the clips, so a
+kicker. The video is 2560x1440 on macOS and 1920x1080 on other systems. When
+same_page.hyperframes in .solidtrace.yml names a HyperFrames package folder (a
+patched copy, for example), the video is rendered with it; otherwise with
+HyperFrames from npm.
+--by-scene renders each scene as its own clip and keeps the clips, so a
 rerun renders only the scenes that changed. --say-lines prints the spoken lines,
 numbered, and stops.
 
@@ -23,6 +27,7 @@ show in green and its removed lines in red.
 import argparse, hashlib, html, io, json, os, pathlib, re, shutil, subprocess, sys, tarfile, time, urllib.request
 
 HYPERFRAMES = "hyperframes@0.10.15"
+RENDER_ARGS = ["--fps", "24", "--resolution", "landscape-1440p" if sys.platform == "darwin" else "landscape"]
 BEAT_GAP, HOLD, TAIL = 0.35, 2.0, 0.5
 MODEL_FILES = {
     "kokoro-v1.0.onnx": (325_532_387, "7d5df8ecf7d4b1878015a32686053fd0eebe2bc377234608764cc0ef3636a6c5"),
@@ -264,17 +269,45 @@ def model_file(name):
     return dest
 
 
-def gsap_source():
-    """same_page.gsap in the nearest .solidtrace.yml at or above this folder, so that a submodule finds its
-    superproject's file: a gs:// or https:// URL of gsap.min.js, or npm."""
+def same_page_setting(key):
+    """same_page.<key> in the nearest .solidtrace.yml at or above this folder that sets it, so that a
+    submodule finds its superproject's file. Returns the value and the folder of that file, or None."""
     import yaml
     here = pathlib.Path.cwd()
     for conf in (d / ".solidtrace.yml" for d in (here, *here.parents)):
         if conf.is_file():
-            source = ((yaml.safe_load(conf.read_text()) or {}).get("same_page") or {}).get("gsap")
-            if source:
-                return source
-    fail("no .solidtrace.yml at or above this folder gives same_page.gsap. Follow 'GSAP' in video.md.")
+            value = ((yaml.safe_load(conf.read_text()) or {}).get("same_page") or {}).get(key)
+            if value:
+                return value, conf.parent
+    return None
+
+
+def gsap_source():
+    """same_page.gsap: a gs:// or https:// URL of gsap.min.js, or npm."""
+    found = same_page_setting("gsap")
+    if not found:
+        fail("no .solidtrace.yml at or above this folder gives same_page.gsap. Follow 'GSAP' in video.md.")
+    return found[0]
+
+
+def hyperframes_command():
+    """The command that runs HyperFrames: the package folder that same_page.hyperframes names (a patched
+    copy, for example), relative to its .solidtrace.yml, or else HYPERFRAMES from npm. The file is shared
+    in a repository, so a machine without that folder falls back to npm."""
+    npm = ["npx", "--yes", HYPERFRAMES]
+    found = same_page_setting("hyperframes")
+    if not found:
+        return npm
+    package = (found[1] / pathlib.Path(found[0]).expanduser()).resolve()
+    cli = package / "bin/hyperframes.mjs"
+    if not cli.is_file():
+        print(f"brief.py: same_page.hyperframes is {found[0]!r}, but {cli} does not exist on this machine; "
+              f"rendering with {HYPERFRAMES} from npm", file=sys.stderr)
+        return npm
+    version = json.loads((package / "package.json").read_text()).get("version")
+    if version != HYPERFRAMES.split("@")[1]:
+        fail(f"same_page.hyperframes is {found[0]!r}: it is HyperFrames {version}, and this script needs {HYPERFRAMES}")
+    return ["node", str(cli)]
 
 
 def gsap_js():
@@ -607,7 +640,7 @@ def main():
         return
     mp4 = work / "same-page.mp4"
     env = {**os.environ, "DO_NOT_TRACK": "1", "HYPERFRAMES_NO_TELEMETRY": "1"}
-    subprocess.run(["npx", "--yes", HYPERFRAMES, "render", str(work), "-o", str(mp4), "--fps", "24", "--quiet"],
+    subprocess.run([*hyperframes_command(), "render", str(work), "-o", str(mp4), *RENDER_ARGS, "--quiet"],
                    check=True, env=env)
     add_chapters(mp4, scenes)
     t2 = time.time()
@@ -646,6 +679,7 @@ def render_by_scene(doc, scenes, gsap, work, t0, t1):
     cache = work / "clips"
     cache.mkdir(exist_ok=True)
     env = {**os.environ, "DO_NOT_TRACK": "1", "HYPERFRAMES_NO_TELEMETRY": "1"}
+    hyperframes = hyperframes_command()
     clips, rendered = [], 0
     for i, sc in enumerate(scenes, 1):
         shift = sc["start"]
@@ -653,7 +687,7 @@ def render_by_scene(doc, scenes, gsap, work, t0, t1):
                  "beats": [{**b, "at": b["at"] - shift} for b in sc["beats"]]}
         markup = page(doc, [local], gsap, uk)
         wav_key = "".join(hashlib.sha1(pathlib.Path(b["wav"]).read_bytes()).hexdigest() for b in local["beats"])
-        key = hashlib.sha1((markup + wav_key + f"{local['end']:.3f}").encode()).hexdigest()[:16]
+        key = hashlib.sha1((markup + wav_key + f"{local['end']:.3f}" + " ".join(RENDER_ARGS)).encode()).hexdigest()[:16]
         clip = cache / f"{key}.mp4"
         if not clip.is_file():
             d = work / "scene-work" / f"{i:02d}"
@@ -661,7 +695,7 @@ def render_by_scene(doc, scenes, gsap, work, t0, t1):
             (d / "assets").mkdir(parents=True)
             mix_voice([local], d / "assets/voice.wav")
             (d / "index.html").write_text(markup)
-            subprocess.run(["npx", "--yes", HYPERFRAMES, "render", str(d), "-o", str(clip), "--fps", "24", "--quiet"],
+            subprocess.run([*hyperframes, "render", str(d), "-o", str(clip), *RENDER_ARGS, "--quiet"],
                            check=True, env=env)
             rendered += 1
         clips.append(clip)
