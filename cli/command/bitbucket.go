@@ -24,12 +24,11 @@ const bitbucketTokenHelp = `open-pr and update-pr need a Bitbucket API token on 
   2. Click "Create API token with scopes". Give the token a name, and set
      its expiry date to one year from today (the maximum).
   3. Select the app Bitbucket.
-  4. Select 4 scopes. In the scope search, type each word, and select the
-     scopes that it shows:
-       read:user        → read:user:bitbucket
-       read:repository  → read:repository:bitbucket
-       pullrequest      → read:pullrequest:bitbucket and
-                          write:pullrequest:bitbucket
+  4. In the scope search, type all three words, with spaces between them:
+       read:user read:repository pullrequest
+     Then select the 4 scopes that it shows: read:user:bitbucket,
+     read:repository:bitbucket, read:pullrequest:bitbucket and
+     write:pullrequest:bitbucket.
      Do not select an admin scope or a delete scope.
   5. Create the token, and copy it.
 The email is the email of the Atlassian account that made the token.

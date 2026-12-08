@@ -155,8 +155,8 @@ function ForgeTokenCard({ state }: { state: ForgeTokenState }) {
             Your dev environments clone, save and commit with your Personal Bitbucket token, with your name and email.
             It is a Bitbucket API token of your Atlassian account. Make it at id.atlassian.com (Security → API tokens →
             Create API token with scopes), with the expiry date one year from today (the maximum), for the app
-            Bitbucket. Type repository in the scope search, and select read:repository:bitbucket and
-            write:repository:bitbucket. When it expires, set a new one.
+            Bitbucket. Type read:repository write:repository in the scope search, and select the 2 scopes that it
+            shows: read:repository:bitbucket and write:repository:bitbucket. When it expires, set a new one.
           </p>
           {!state.error && (
             <p className="text-sm" data-fact="forge-token-state">
