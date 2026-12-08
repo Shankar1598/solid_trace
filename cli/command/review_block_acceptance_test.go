@@ -102,9 +102,12 @@ func TestReviewBlockNamesEachProblemOfADecisionBlockAndAnAcceptanceRun(t *testin
 		}, `ticket.url: "http://linear.app/acme/issue/ACME-12" is not an https link`},
 		{"a ticket link that is a path", validAcceptanceRun, func(b map[string]any) { b["ticket"].(map[string]any)["url"] = "ACME-12" },
 			`ticket.url: "ACME-12" is not an https link`},
-		{"a project link that is null", validAcceptanceRun, func(b map[string]any) {
-			b["ticket"].(map[string]any)["project"].(map[string]any)["url"] = nil
-		}, `ticket.project.url: null is not an https link`},
+		{"a project link that is http", validAcceptanceRun, func(b map[string]any) {
+			b["ticket"].(map[string]any)["project"].(map[string]any)["url"] = "http://linear.app/acme/project/reports"
+		}, `ticket.project.url: "http://linear.app/acme/project/reports" is not an https link`},
+		{"a project with no link field", validAcceptanceRun, func(b map[string]any) {
+			delete(b["ticket"].(map[string]any)["project"].(map[string]any), "url")
+		}, `ticket.project: no "url"`},
 		{"a step that is not the ticket", validAcceptanceRun, func(b map[string]any) { b["step"] = "ACME-13" },
 			`step: "ACME-13" is not the ticket's id "ACME-12"`},
 		{"a criterion id that is not AC<n>", validAcceptanceRun, func(b map[string]any) { criterion(b, 0)["id"] = "1" },

@@ -373,7 +373,7 @@ func (c *blockChecker) acceptanceRun(m map[string]any, version int) {
 		if p := r["project"]; p != nil {
 			pr, _ := c.object("ticket.project", p, []string{"name", "url"}, nil)
 			c.text(pr, "ticket.project.", "name", false)
-			c.url(pr, "ticket.project.", "url", false, true)
+			c.url(pr, "ticket.project.", "url", true, true)
 		}
 		if id, ok := r["id"].(string); ok && m["step"] != id {
 			c.problem("step", "%s is not the ticket's id %q", show(m["step"]), id)

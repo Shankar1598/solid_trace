@@ -18,8 +18,8 @@ type RecordTicket struct {
 
 // RecordProject is the tracker's project of a ticket.
 type RecordProject struct {
-	Name string `json:"name"`
-	URL  string `json:"url"`
+	Name string  `json:"name"`
+	URL  *string `json:"url"`
 }
 
 // RecordCriterion is one acceptance criterion of a ticket, with the result

@@ -121,7 +121,7 @@ EOF
 
 - `skill` is `acceptance`, and `step` is the ticket's id. `base` and `head` as for any run.
 - `reviewers` has one entry, `acceptance`: the checker, with the `model` and `effort` of the `acceptance` line of `solidtrace review models`. `verifier` is `null`.
-- `ticket`: `tracker` (for example `linear`), `id` and `title`. `url` is the ticket's `https` link, or `null` for a ticket in a local file. `project` is the tracker's project, with its `name` and its `https` link, or `null`.
+- `ticket`: `tracker` (for example `linear`), `id` and `title`. `url` is the ticket's `https` link, or `null` for a ticket in a local file. `project` is the tracker's project, with its `name` and its `https` link (`null` when you have no link), or `null`.
 - `criteria`: each acceptance criterion of the ticket, in the ticket's order, as `AC1`, `AC2` and on. A criterion that the ticket adds later gets the next free number. A changed text keeps its id. `status` is one of:
   - `proved`: a check passed. Give `test` (the test file and the test's name) or `live` (what the live check did and showed), or both. `artifacts` are the links of the Artifacts that show it.
   - `not_proved`: a check ran and failed. `finding` is the id of a finding of this block, with `"reviewer": "acceptance"`, `"kind": "hard"` and `"category": "spec"`. Its `scenario` is the command, the output it printed, and the output that the criterion needs.
