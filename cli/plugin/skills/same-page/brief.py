@@ -13,7 +13,7 @@ outside files. --video needs a 'say' line in each beat, and uv
 same-page.mp4, narration.md (each spoken line with its time), stills/ (one
 frame at the end of each scene), and the parts it built them from. A rerun
 voices only the lines that changed. The video has one MP4 chapter marker per
-kicker. The video is 2560x1440 on macOS and 1920x1080 on other systems. When
+kicker. The video is 1920x1080. When
 same_page.hyperframes in .solidtrace.yml names a HyperFrames package (a patched
 copy, for example), the video is rendered with it; otherwise with HyperFrames
 from npm. The value is a package folder, or a gs:// or https:// URL of an
@@ -29,7 +29,7 @@ show in green and its removed lines in red.
 import argparse, hashlib, html, io, json, os, pathlib, re, shutil, subprocess, sys, tarfile, time, urllib.request
 
 HYPERFRAMES = "hyperframes@0.10.15"
-RENDER_ARGS = ["--fps", "24", "--resolution", "landscape-1440p" if sys.platform == "darwin" else "landscape"]
+RENDER_ARGS = ["--fps", "24", "--resolution", "landscape"]
 BEAT_GAP, HOLD, TAIL = 0.35, 2.0, 0.5
 MODEL_FILES = {
     "kokoro-v1.0.onnx": (325_532_387, "7d5df8ecf7d4b1878015a32686053fd0eebe2bc377234608764cc0ef3636a6c5"),
