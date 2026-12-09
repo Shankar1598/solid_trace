@@ -437,9 +437,6 @@ func TestTheDiskLimitDropsTheOldestDaysOfAnyProjectFirst(t *testing.T) {
 	}
 }
 
-// The disk limit gets every family, as the cleanup passes them, and leaves
-// out the Ingest counts and Source counts: it deletes the Logs of the oldest
-// day and keeps that day's counts for the Overview.
 func TestTheDiskLimitKeepsTheCountsOfTheDaysItDeletes(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
@@ -453,14 +450,13 @@ func TestTheDiskLimitKeepsTheCountsOfTheDaysItDeletes(t *testing.T) {
 	env.Clock.Set(testNow.Add(time.Second))
 	env.FlushIngestCounts(t)
 
-	// What the Overview shows of the day: its Logs received, kept and
-	// stored.
-	shown := func(at time.Time) [3]int64 {
+	type logs struct{ received, kept, stored int64 }
+	shown := func(at time.Time) logs {
 		t.Helper()
 		got := overview(t, env, at, at, 123)
-		return [3]int64{got.Band.Received.Logs, sourcesOverview(t, env, at, at, 123).Band.Kept.Logs, got.Band.Stored.Logs}
+		return logs{got.Band.Received.Logs, sourcesOverview(t, env, at, at, 123).Band.Kept.Logs, got.Band.Stored.Logs}
 	}
-	if got := shown(old); got != [3]int64{1, 1, 1} {
+	if got := shown(old); got != (logs{received: 1, kept: 1, stored: 1}) {
 		t.Fatalf("Expected the Logs and counts of %s before the disk limit, got %v", old.Format(time.DateOnly), got)
 	}
 
@@ -469,10 +465,10 @@ func TestTheDiskLimitKeepsTheCountsOfTheDaysItDeletes(t *testing.T) {
 	if err := env.ClickHouseLogs.EnforceDiskLimit(storage.LogDiskLimit{Bytes: use["123 "+testNow.Format(time.DateOnly)]}, families); err != nil {
 		t.Fatalf("Enforcing the disk limit failed: %v", err)
 	}
-	if got := shown(old); got != [3]int64{1, 1, 0} {
+	if got := shown(old); got != (logs{received: 1, kept: 1, stored: 0}) {
 		t.Errorf("Expected the counts of %s kept and its Logs deleted, got %v", old.Format(time.DateOnly), got)
 	}
-	if got := shown(testNow); got != [3]int64{1, 1, 1} {
+	if got := shown(testNow); got != (logs{received: 1, kept: 1, stored: 1}) {
 		t.Errorf("Expected today's Logs and counts kept, got %v", got)
 	}
 }

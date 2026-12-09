@@ -430,8 +430,6 @@ func TestIngestAndSourceCountsOutliveTheLogsForAYearAndGoWithTheirProject(t *tes
 	env.Clock.Set(testNow.Add(time.Second))
 	env.FlushIngestCounts(t)
 
-	// What the Overview shows of a Project's day: its Logs received, kept
-	// and stored.
 	type shown struct{ received, kept, stored int64 }
 	day := func(projectID uint32, at time.Time) shown {
 		t.Helper()
@@ -462,15 +460,11 @@ func TestIngestAndSourceCountsOutliveTheLogsForAYearAndGoWithTheirProject(t *tes
 	}
 }
 
-// Whether a Project has Logs, and when its last Log arrived, come from the
-// Ingest counts of the last 31 days alone, which are on local disk.
 func TestTheOverviewFindsTheLastLogArrivalInTheLast31DaysAlone(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
 	seedProject(t, env.SQLitePath, 123, 3)
 
-	// Retention deletes each arrival's Logs, so only its Ingest counts show
-	// it.
 	arrive := func(at time.Time) overviewAnswer {
 		t.Helper()
 		sendLogsAt(t, env, 123, "test_public_key", at, "["+logJSON(t, "log", at, nil)+"]", nil)

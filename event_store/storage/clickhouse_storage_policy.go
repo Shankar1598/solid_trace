@@ -132,9 +132,6 @@ type localCache struct {
 	hours atomic.Int64
 }
 
-// countsTTLs are the TTLs of CountDays' tables with a bucket, by table: a
-// part moves there once CountsLocalDays old by the table's own time, past
-// the Overview's longest range.
 var countsTTLs = map[string]string{
 	"log_ingest_counts": bucketTTL("second", CountsLocalDays*24),
 	"log_source_counts": bucketTTL("day", CountsLocalDays*24),
@@ -144,9 +141,7 @@ var countsTTLs = map[string]string{
 // (dayFamilies) with no bucket: none, so parts stay on local disk. With a
 // bucket it leaves each TTL as it is, for UseLocalCacheHours to set from
 // Console's setting, and takes the hours the logs table's TTL has for
-// LocalCacheHours until then. It sets the TTL of CountDays' tables to
-// countsTTLs with a bucket, and to none without one. A CountDays table with
-// no TTL in countsTTLs is an error.
+// LocalCacheHours until then.
 func (ch *ClickHouse) useBucket(ctx context.Context, bucket *config.ObjectStore) error {
 	ch.localCache.set = -1
 	ch.localCache.hours.Store(DefaultLocalCacheHours)

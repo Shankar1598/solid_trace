@@ -17,8 +17,7 @@ import (
 type LogVolume struct {
 	From, To time.Time
 	// Days are the days of the range with Source counts and counts by
-	// minute, oldest first. Retention deletes a day's counts by minute with
-	// its Logs, and keeps its Source counts longer.
+	// minute, oldest first.
 	Days []DayVolume
 }
 

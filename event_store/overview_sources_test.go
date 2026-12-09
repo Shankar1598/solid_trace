@@ -256,7 +256,6 @@ func TestTheRatioComparesOnlyTheDaysThatAreStillStored(t *testing.T) {
 	postAt(t, env, 123, "test_public_key", "today", testNow)
 	env.DeleteLogsPastRetention(t)
 
-	// Retention deleted the Logs of 10 days ago, and kept their counts.
 	got := countedOverview(t, env, testNow.AddDate(0, 0, -29), testNow, 123)
 	today := countedOverview(t, env, testNow, testNow, 123)
 	if got.Band.Kept.Logs != 2 || got.Band.Stored.Bytes != today.Band.Stored.Bytes {

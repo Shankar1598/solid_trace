@@ -483,9 +483,6 @@ func TestAnEstimateOverARangeThatCrossesDaysAddsUpTheDays(t *testing.T) {
 	}
 }
 
-// Retention deletes a day's Logs with their counts by minute, and keeps
-// their Source counts for the Overview. An estimate has nothing to read of
-// that day.
 func TestAnEstimateSizesNothingOfADayWhoseLogsRetentionDeleted(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
@@ -504,7 +501,6 @@ func TestAnEstimateSizesNothingOfADayWhoseLogsRetentionDeleted(t *testing.T) {
 	if err := json.Unmarshal(answer["estimate"], &estimate); err != nil {
 		t.Fatalf("Decode the estimate %s: %v", answer["estimate"], err)
 	}
-	// Only yesterday: 1,440 minutes of 14,000 Logs, 400 bytes each.
 	if estimate.Logs != 1440*14_000 || estimate.Bytes != 1440*14_000*400 {
 		t.Errorf("Expected only yesterday's %d Logs and %d bytes, got %+v", 1440*14_000, 1440*14_000*400, estimate)
 	}

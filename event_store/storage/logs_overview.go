@@ -249,8 +249,6 @@ func (s *ClickHouseLogs) HasLogs(ctx context.Context, projectIDs []uint32, now t
 	return has, nil
 }
 
-// countsLocalSince is the first second of the CountsLocalDays before now,
-// whose Ingest counts are on local disk.
 func countsLocalSince(now time.Time) time.Time {
 	return now.Add(-CountsLocalDays * 24 * time.Hour)
 }

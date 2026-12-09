@@ -206,7 +206,6 @@ func dayTablesTTL(t *testing.T, env *TestEnv) map[string]string {
 	return tablesTTL(t, env, tables...)
 }
 
-// tablesTTL is the TTL of each table, as system.tables writes it, by table.
 func tablesTTL(t *testing.T, env *TestEnv, tables ...string) map[string]string {
 	t.Helper()
 	ttls := map[string]string{}
@@ -223,9 +222,6 @@ func tablesTTL(t *testing.T, env *TestEnv, tables ...string) map[string]string {
 	return ttls
 }
 
-// The Ingest counts and Source counts outlive the Logs. With a bucket, their
-// parts move there once 31 days old, whatever the hours on local disk. With
-// no bucket, they stay on local disk.
 func TestWithABucketTheCountsMoveThereOnce31DaysOld(t *testing.T) {
 	env, now := setupBucketTestEnv(t, 24)
 	defer env.Cleanup()

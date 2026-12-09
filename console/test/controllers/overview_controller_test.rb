@@ -18,8 +18,6 @@ class OverviewControllerTest < ActionDispatch::IntegrationTest
     travel_to Time.utc(2026, 10, 2, 13, 0, 0)
   end
 
-  # An answer of EventStore's /overview. Every day is stored and has Source
-  # counts unless kept_counted_bytes and stored_counted_bytes say less.
   def answer(received_bytes: 4000, kept_bytes: 3000, stored_bytes: 1000, kept_counted_bytes: kept_bytes, stored_counted_bytes: stored_bytes,
              since: "2026-10-02T09:00:00Z", source_counts_since: "2026-09-01")
     {
