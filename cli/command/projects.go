@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"slices"
 	"strings"
@@ -55,29 +56,15 @@ func projects(ctx context.Context, args []string, env Env) int {
 		return 1
 	}
 	switch verb {
-	case "get", "set":
-		var settings dispatcherapi.FactorySettings
-		var secrets []dispatcherapi.RunSecret
-		if verb == "get" {
-			settings, err = client.Settings(ctx, positional[0])
-			if err == nil {
-				secrets, err = client.RunSecrets(ctx, positional[0])
-			}
-		} else {
-			settings, err = client.SaveSettings(ctx, positional[0], save)
-		}
+	case "get":
+		return getProject(ctx, client, positional[0], env)
+	case "set":
+		settings, err := client.SaveSettings(ctx, positional[0], save)
 		if err != nil {
-			fmt.Fprintf(env.Stderr, "solidtrace projects %s: %v\n", verb, err)
+			fmt.Fprintf(env.Stderr, "solidtrace projects set: %v\n", err)
 			return 1
 		}
 		printSettings(env.Stdout, settings)
-		if verb == "get" {
-			names := make([]string, len(secrets))
-			for i, s := range secrets {
-				names[i] = s.Name
-			}
-			fmt.Fprintf(env.Stdout, "Run secrets: %s\n", orText(strings.Join(names, ", "), "none"))
-		}
 		return 0
 	}
 	list, err := client.Projects(ctx)
@@ -93,6 +80,49 @@ func projects(ctx context.Context, args []string, env Env) int {
 	axi.Help(env.Stdout, "Run `solidtrace projects get <project>` to show the Factory settings of one Project",
 		"Run `solidtrace start --project <project> <prompt>` to start a Run")
 	return 0
+}
+
+// getProject prints a Project's Factory settings and the names of its Run
+// secrets. An Admin can set a Run secret on a Project that has no Factory
+// settings, so it prints the names then too. A 404 on the list of a
+// Project whose settings it read comes from a Dispatcher that is older
+// than Run secrets: it prints the settings and says so.
+func getProject(ctx context.Context, client *dispatcherapi.Client, project string, env Env) int {
+	settings, settingsErr := client.Settings(ctx, project)
+	secrets, secretsErr := client.RunSecrets(ctx, project)
+	noSettings := isNotFound(settingsErr) && secretsErr == nil
+	switch {
+	case noSettings:
+		fmt.Fprintf(env.Stdout, "The Project %s has no Factory settings.\n", project)
+	case settingsErr != nil:
+		fmt.Fprintf(env.Stderr, "solidtrace projects get: %v\n", settingsErr)
+		return 1
+	default:
+		printSettings(env.Stdout, settings)
+	}
+	switch {
+	case isNotFound(secretsErr):
+		fmt.Fprintln(env.Stdout, "Run secrets: unknown, the Dispatcher is older than Run secrets")
+		return 0
+	case secretsErr != nil:
+		fmt.Fprintf(env.Stderr, "solidtrace projects get: %v\n", secretsErr)
+		return 1
+	}
+	names := make([]string, len(secrets))
+	for i, s := range secrets {
+		names[i] = s.Name
+	}
+	fmt.Fprintf(env.Stdout, "Run secrets: %s\n", orText(strings.Join(names, ", "), "none"))
+	if noSettings {
+		axi.Help(env.Stdout, "Run `solidtrace projects set "+project+
+			" --repository <repository>` to save its Factory settings (an Admin only)")
+	}
+	return 0
+}
+
+func isNotFound(err error) bool {
+	var answer *dispatcherapi.Error
+	return errors.As(err, &answer) && answer.Status == http.StatusNotFound
 }
 
 // projectSecrets is 'projects secrets list PROJECT', 'projects secrets
@@ -128,12 +158,16 @@ func projectSecrets(ctx context.Context, args []string, env Env) int {
 	case "set":
 		name := positional[1]
 		value, err := readToken(env.Stdin)
-		if err != nil {
+		if errors.Is(err, errNoToken) {
 			fmt.Fprintf(env.Stderr, "solidtrace projects secrets set: give the value on stdin, "+
 				"such as: solidtrace projects secrets set %s %s < token-file\n", project, name)
 			return 2
 		}
-		if _, err := client.SetRunSecret(ctx, project, name, value); err != nil {
+		if err != nil {
+			fmt.Fprintf(env.Stderr, "solidtrace projects secrets set: read the value on stdin: %v\n", err)
+			return 1
+		}
+		if err := client.SetRunSecret(ctx, project, name, value); err != nil {
 			fmt.Fprintf(env.Stderr, "solidtrace projects secrets set: %v\n", err)
 			return 1
 		}
@@ -303,10 +337,14 @@ func connections(ctx context.Context, args []string, env Env) int {
 	return 0
 }
 
-// readToken reads the first line of stdin.
+// errNoToken is readToken's error when stdin has no token.
+var errNoToken = errors.New("give the token on stdin, such as: solidtrace connections set NAME --kind bitbucket < token-file")
+
+// readToken reads the first line of stdin. It gives errNoToken when there
+// is no stdin or the line is empty, and an error of the read as it is.
 func readToken(stdin io.Reader) (string, error) {
 	if stdin == nil {
-		return "", errors.New("give the token on stdin")
+		return "", errNoToken
 	}
 	line, err := bufio.NewReader(io.LimitReader(stdin, 64<<10)).ReadString('\n')
 	if err != nil && !errors.Is(err, io.EOF) {
@@ -315,7 +353,7 @@ func readToken(stdin io.Reader) (string, error) {
 	if token := strings.TrimSpace(line); token != "" {
 		return token, nil
 	}
-	return "", errors.New("give the token on stdin, such as: solidtrace connections set NAME --kind bitbucket < token-file")
+	return "", errNoToken
 }
 
 // findProject finds the one Project whose Factory settings name a remote

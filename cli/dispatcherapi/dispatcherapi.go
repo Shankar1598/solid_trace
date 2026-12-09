@@ -1884,10 +1884,8 @@ func (c *Client) RunSecrets(ctx context.Context, project string) ([]RunSecret, e
 
 // SetRunSecret sets a Project's Run secret name to value, or replaces
 // its value (an Admin only).
-func (c *Client) SetRunSecret(ctx context.Context, project, name, value string) (RunSecret, error) {
-	var secret RunSecret
-	err := c.call(ctx, http.MethodPut, runSecretsPath(project)+"/"+url.PathEscape(name), SetRunSecret{Value: value}, &secret)
-	return secret, err
+func (c *Client) SetRunSecret(ctx context.Context, project, name, value string) error {
+	return c.call(ctx, http.MethodPut, runSecretsPath(project)+"/"+url.PathEscape(name), SetRunSecret{Value: value}, nil)
 }
 
 // DeleteRunSecret deletes a Project's Run secret name (an Admin only).

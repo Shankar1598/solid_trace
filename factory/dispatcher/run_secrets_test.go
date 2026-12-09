@@ -212,3 +212,21 @@ func TestTheRouteStoresTheTrimmedRunSecretValue(t *testing.T) {
 		t.Errorf("the opened value: %q %v, want %q", got["LINEAR_TOKEN"], err, runSecretValue)
 	}
 }
+
+// An Admin can set a Run secret on a Project that has no Factory
+// settings, and 'projects get' then shows its name.
+func TestProjectsGetShowsTheRunSecretsOfAProjectWithNoFactorySettings(t *testing.T) {
+	env := factorytest.New(t)
+	env.SolidTraceProject("shop")
+	dana := admin(t, env)
+	if r := dana.RunCLI("", runSecretValue+"\n", "projects", "secrets", "set", "shop", "LINEAR_TOKEN"); r.Code != 0 {
+		t.Fatalf("projects secrets set: exit %d: %s", r.Code, r.Stderr)
+	}
+	got := mustCLI(t, dana, "projects", "get", "shop")
+	if !strings.Contains(got.Stdout, "The Project shop has no Factory settings.\nRun secrets: LINEAR_TOKEN\n") {
+		t.Errorf("projects get:\n%s", got.Stdout)
+	}
+	if r := dana.CLI("projects", "get", "gone"); r.Code != 1 || !strings.Contains(r.Stderr, "SolidTrace has no Project gone") {
+		t.Errorf("projects get of a Project that SolidTrace does not have: exit %d, stderr %q", r.Code, r.Stderr)
+	}
+}
