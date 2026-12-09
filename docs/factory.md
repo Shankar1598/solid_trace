@@ -203,7 +203,7 @@ The command prints the Run's id and its link in Console. On the Run's page, the 
 
 ## MCP servers in Runs
 
-The agent of a task Run can use remote MCP servers, such as Linear's or Notion's, with a token that an Admin keeps for the Project. Then a person can put a plan in a Linear issue or a Notion page, start a Run that reads it, and the agent updates the issue or the page as it works.
+The agent of a task Run can use remote MCP servers, such as Linear's or Notion's. It uses a token that an Admin keeps for the Project. For example, a person puts a plan in a Linear issue or a Notion page, and starts a Run that reads it. The agent then updates the issue or the page as it works.
 
 1. An Admin sets the token as a **Run secret** of the Project. The value goes on stdin, and nobody can read it back:
 
@@ -231,15 +231,25 @@ The agent of a task Run can use remote MCP servers, such as Linear's or Notion's
    - **Linear:** a Linear personal API key works in `Authorization: Bearer`, with no sign-in in a browser.
    - **Notion:** the server takes a Notion MCP token. A workspace owner makes it in Notion's Developer portal. Only the Business and Enterprise plans have it.
 
-   The URL must be `https` on the port 443. Squid lets the Runs reach each server's host, with no `allowed_hosts` line for it. The name `solidtrace` is not permitted: an Issue or a Monitor Run has SolidTrace's server with that name. The Dispatcher reads the file from the default branch only, so an agent cannot add a server, or send a secret to a new host, from its own branch.
+   The URL must be `https` on the port 443. Squid lets the Runs reach each server's host, with no `allowed_hosts` line for it. The name `solidtrace` is not permitted, because an Issue or a Monitor Run has SolidTrace's server with that name. The Dispatcher reads the file from the default branch only. So an agent cannot add a server, or send a secret to a new host, from its own branch.
 
-Each task Run of the Project gets the servers, whatever started it: a person, a schedule, a tracker ticket, an Issue, a Monitor or a Webhook sender. A take-over gets the same servers. A dev environment gets none. If a server names a Run secret that the Project does not have, the Run fails at its start with the reason.
+Each task Run of the Project gets the servers, whatever started it. A person, a schedule, a tracker ticket, an Issue, a Monitor or a Webhook sender can start it. A take-over gets the same servers. A dev environment gets none. If a server names a Run secret that the Project does not have, the Run fails at its start with the reason.
 
-**Give each secret the least access.** Text from outside can steer a Run's agent: an Issue, a Log, a tracker ticket or a webhook can tell it to do a thing with its tools. So give the agent a Linear API key of a bot user that sees only the agent's team, and a Notion MCP token of a workspace that holds only what agents need. The agent can read the values: they are in its MCP configuration.
+**Give each secret the least access.** Text from outside can steer a Run's agent. An Issue, a Log, a tracker ticket or a webhook can tell it to do a thing with its tools. So give the agent a Linear API key of a bot user that sees only the agent's team. Give it a Notion MCP token of a workspace that holds only what agents need. The agent can read the values, because they are in its MCP configuration.
 
-**The mask.** Before the wrapper sends text out of the agent VM, it changes each character of each value to `*`, with the same length. This applies to the uploaded Agent session (the transcript and the Run artifacts), the report with the output of its checks, and the PR's title and description. The server's Redaction patterns apply after it, as to each Agent session. The mask does not apply to the agent's commits, and does not stop the agent when it sends a value to a host that it can reach.
+**The mask.** Before the wrapper sends text out of the agent VM, it changes each character of each value to `*`. The length stays the same. The mask applies to:
+
+- The uploaded Agent session: the transcript and the Run artifacts.
+- The report, with the output of its checks.
+- The PR's title and description.
+- The Run's message events.
+- The saves of the Factory memory.
+
+After the mask, the SolidTrace server removes each match of its Redaction patterns from the Agent session, before it stores it. It does this for each Agent session. The mask does not apply to the agent's commits. It does not stop the agent when the agent sends a value to a host that it can reach.
 
 **A change applies at the next Execution.** A running Execution keeps the servers and the values that it got at its start. After an Admin deletes a Run secret, the next Execution of a Run that needs it fails.
+
+**Revoke an old token at its provider.** The mask finds only the values that the current Execution got. After you replace or delete a Run secret, the mask does not find the old value. So when you rotate a token, revoke the old token at the provider, such as Linear or Notion.
 
 ## Scaling
 
