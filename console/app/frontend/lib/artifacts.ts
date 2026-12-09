@@ -100,7 +100,7 @@ export type ArtifactKind = { kind: 'deleted'; deletedAt: string } | { kind: Stor
 type StoredKind = 'video' | 'html' | 'text' | 'image'
 
 const kindOfType = (type: string): StoredKind =>
-  type.startsWith('video/') ? 'video' : type.startsWith('text/html') ? 'html' : type.startsWith('text/') ? 'text' : 'image'
+  type.startsWith('video/') ? 'video' : type === 'text/html' ? 'html' : type.startsWith('text/') ? 'text' : 'image'
 
 export const artifactKind = (file: Pick<Artifact, 'content_type' | 'deleted_at'>): ArtifactKind =>
   file.deleted_at ? { kind: 'deleted', deletedAt: file.deleted_at } : { kind: kindOfType(file.content_type) }

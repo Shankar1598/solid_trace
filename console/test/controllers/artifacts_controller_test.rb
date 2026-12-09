@@ -357,6 +357,20 @@ class ArtifactsControllerTest < ActionDispatch::IntegrationTest
     assert_not_requested bytes
   end
 
+  test "a deleted HTML page opened in a tab goes to its Artifact page, and its frame gets 410 with the page policy" do
+    artifact(PAGE, content_type: "text/html", deleted_at: Time.utc(2026, 10, 30, 3, 0, 0))
+    bytes = stub_request(:get, content_url(PAGE))
+    sign_in_as(@member)
+
+    get artifact_bytes_path(org_slug: "acme", id: PAGE), headers: { "Sec-Fetch-Dest" => "document" }
+    assert_redirected_to artifact_path(org_slug: "acme", id: PAGE)
+
+    get artifact_bytes_path(org_slug: "acme", id: PAGE), headers: { "Sec-Fetch-Dest" => "iframe" }
+    assert_response :gone
+    assert_equal PAGE_POLICY, response.headers["Content-Security-Policy"]
+    assert_not_requested bytes
+  end
+
   test "each Console page lets a frame load only from Console" do
     sign_in_as(@member)
 

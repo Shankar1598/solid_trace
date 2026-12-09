@@ -73,7 +73,7 @@ describe('an Artifact', () => {
 
   it('shows as a video for each video type, as a page for HTML, as text for each other text type, and else as an image', () => {
     for (const type of ['video/webm', 'video/mp4']) expect(artifactKind(file(type))).toEqual({ kind: 'video' })
-    for (const type of ['text/html', 'text/html; charset=utf-8']) expect(artifactKind(file(type))).toEqual({ kind: 'html' })
+    expect(artifactKind(file('text/html'))).toEqual({ kind: 'html' })
     for (const type of ['text/markdown', 'text/markdown; charset=utf-8', 'text/plain']) expect(artifactKind(file(type))).toEqual({ kind: 'text' })
     for (const type of ['image/png', 'image/svg+xml', 'application/json']) expect(artifactKind(file(type))).toEqual({ kind: 'image' })
   })
