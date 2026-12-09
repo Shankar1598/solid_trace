@@ -31,7 +31,13 @@ func mcpTask(t *testing.T, w *adminWorld, run string, servers []dispatcherapi.MC
 	if err != nil {
 		t.Fatal(err)
 	}
-	e, err := d.store.execution(run + "-e")
+	return callTask(t, d, run+"-e")
+}
+
+// callTask sends the wrapper's task call of the Execution.
+func callTask(t *testing.T, d *Dispatcher, execution string) *httptest.ResponseRecorder {
+	t.Helper()
+	e, err := d.store.execution(execution)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,5 +93,45 @@ func TestTheTaskResolvesEachRunSecretAndAValueThatDoesNotOpenFailsTheRun(t *test
 		"the Run secret NOTION_TOKEN does not open with the Dispatcher's key"
 	if run.State != dispatcherapi.StateFailed || run.Reason != want {
 		t.Errorf("the Run is %s with %q, want failed with %q", run.State, run.Reason, want)
+	}
+}
+
+// The wrapper sends the task call again when it did not get the answer.
+// When an Admin deleted a Run secret between the two calls, the second
+// call does not end the started Execution: it answers 503, and the
+// wrapper tries again. After the Admin sets the secret again, the call
+// gives the new value.
+func TestASecondTaskCallAfterADeleteOfARunSecretDoesNotEndTheExecution(t *testing.T) {
+	w := newAdminWorld(t)
+	d := w.d
+	if err := d.store.saveSettings("7", "42", "shop", dispatcherapi.SaveFactorySettings{
+		Repository: "bitbucket.org/example/shop"}, "", nil, person{id: "1", email: "ana@example.com"}, w.clock()); err != nil {
+		t.Fatal(err)
+	}
+	setTestRunSecret(t, d.store, "7", "42", "LINEAR_TOKEN", "lin_api_first-value")
+	servers := []dispatcherapi.MCPServer{{Name: "linear", URL: "https://mcp.linear.app/mcp",
+		Headers: map[string]string{"Authorization": "Bearer ${LINEAR_TOKEN}"}}}
+	if rec := mcpTask(t, w, "r1", servers); rec.Code != http.StatusOK {
+		t.Fatalf("the first task call: %d %s", rec.Code, rec.Body)
+	}
+
+	if err := d.store.deleteRunSecret("7", "42", "LINEAR_TOKEN"); err != nil {
+		t.Fatal(err)
+	}
+	if rec := callTask(t, d, "r1-e"); rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("the second task call after the delete: %d %s, want 503", rec.Code, rec.Body)
+	}
+	if run := runState(t, d.store, "r1"); run.State != dispatcherapi.StateRunning {
+		t.Errorf("after the second task call, the Run is %s with %q, want running", run.State, run.Reason)
+	}
+
+	setTestRunSecret(t, d.store, "7", "42", "LINEAR_TOKEN", "lin_api_second-value")
+	rec := callTask(t, d, "r1-e")
+	var task dispatcherapi.Task
+	if err := json.Unmarshal(rec.Body.Bytes(), &task); rec.Code != http.StatusOK || err != nil {
+		t.Fatalf("the third task call: %d %s", rec.Code, rec.Body)
+	}
+	if len(task.MCPServers) != 1 || task.MCPServers[0].Headers["Authorization"] != "Bearer lin_api_second-value" {
+		t.Errorf("the servers are %+v, want the new value", task.MCPServers)
 	}
 }

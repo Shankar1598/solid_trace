@@ -82,6 +82,15 @@ func (f factoryFile) executionOf(kind dispatcherapi.RunKind) (setup string, limi
 	return f.Setup, f.limits()
 }
 
+// mcpServersOf is the MCP servers of an Execution of a Run of kind. A dev
+// environment runs no agent: it gets no MCP server and no Run secret.
+func (f factoryFile) mcpServersOf(kind dispatcherapi.RunKind) []dispatcherapi.MCPServer {
+	if kind == dispatcherapi.RunEnvironment {
+		return nil
+	}
+	return f.MCPServers
+}
+
 // withDefaults is l with the limit of defaults for each that it does not
 // set.
 func withDefaults(l, defaults dispatcherapi.Limits) dispatcherapi.Limits {

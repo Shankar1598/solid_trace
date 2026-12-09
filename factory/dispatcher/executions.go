@@ -168,17 +168,20 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 		d.serverError(w, "read the Execution's factory file", err)
 		return
 	}
-	// A dev environment runs no agent: it gets no MCP server and no Run
-	// secret.
-	var servers []dispatcherapi.MCPServer
-	var secrets []string
-	if e.kind != dispatcherapi.RunEnvironment {
-		servers, secrets, err = d.store.resolveMCPServers(e.organizationID, e.projectID, file.MCPServers)
-		if err != nil {
-			d.endByDispatcher(e.id, err.Error(), nil)
-			writeProblem(w, http.StatusConflict, err.Error())
-			return
-		}
+	servers, secrets, err := d.store.resolveMCPServers(e.organizationID, e.projectID, file.mcpServersOf(e.kind))
+	if err != nil && e.state != dispatcherapi.ExecutionDispatched {
+		// The wrapper calls again when it did not get the answer of its
+		// task call. That second call does not end the started Execution:
+		// a change to the Run secrets applies at the next Execution. The
+		// 503 makes the wrapper try again, so a short database error does
+		// not end the Run.
+		writeProblem(w, http.StatusServiceUnavailable, err.Error())
+		return
+	}
+	if err != nil {
+		d.endByDispatcher(e.id, err.Error(), nil)
+		writeProblem(w, http.StatusConflict, err.Error())
+		return
 	}
 	setup, limits := file.executionOf(e.kind)
 	run, err := d.store.startExecution(e.id, d.now(), limits)
