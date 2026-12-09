@@ -2,8 +2,10 @@ package dispatcher_test
 
 import (
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/solidtrace/cli/dispatcherapi"
 	"github.com/solidtrace/factory/internal/factorytest"
@@ -118,6 +120,8 @@ func TestARunSecretThatIsNotValidIsRefused(t *testing.T) {
 		{"no value", "LINEAR_TOKEN", dispatcherapi.SetRunSecret{Value: "  "}, "needs its value"},
 		{"a value with a space", "LINEAR_TOKEN", dispatcherapi.SetRunSecret{Value: "lin zq9"}, "no space"},
 		{"a value with a line break", "LINEAR_TOKEN", dispatcherapi.SetRunSecret{Value: "lin\nzq9"}, "no space"},
+		{"a value with DEL", "LINEAR_TOKEN", dispatcherapi.SetRunSecret{Value: "lin\x7fzq9"}, "no space"},
+		{"a value with a UTF-8 character", "LINEAR_TOKEN", dispatcherapi.SetRunSecret{Value: "lin\u00e9zq9"}, "no space"},
 		{"a value over 8 KiB", "LINEAR_TOKEN", dispatcherapi.SetRunSecret{Value: "zq9" + strings.Repeat("s", 8<<10-2)},
 			"at most 8 KiB"},
 		{"an unknown field", "LINEAR_TOKEN", map[string]string{"value": "zq9", "secret": "zq9"}, "a JSON object with value"},
@@ -167,5 +171,44 @@ func TestARunSecretFollowsTheProjectWhenItsSlugChanges(t *testing.T) {
 	}
 	if list := mustCLI(t, dana, "projects", "secrets", "list", "shop"); !strings.Contains(list.Stdout, "has no Run secrets") {
 		t.Errorf("the list of the new shop:\n%s", list.Stdout)
+	}
+}
+
+// A second Admin's set replaces the value, and the list then shows that
+// Admin and the time of the second set.
+func TestASecondAdminsSetReplacesWhoSetTheRunSecretAndWhen(t *testing.T) {
+	env := factorytest.New(t)
+	env.Project("shop")
+	dana := admin(t, env)
+	eve := env.PersonIn("Eve", factorytest.Organization, "admin")
+	if r := dana.RunCLI("", runSecretValue+"\n", "projects", "secrets", "set", "shop", "LINEAR_TOKEN"); r.Code != 0 {
+		t.Fatalf("Dana's set: exit %d: %s", r.Code, r.Stderr)
+	}
+	env.Clock.Advance(90 * time.Minute)
+	if r := eve.RunCLI("", "lin_api_eves-value\n", "projects", "secrets", "set", "shop", "LINEAR_TOKEN",
+		"--dispatcher", env.URL()); r.Code != 0 {
+		t.Fatalf("Eve's set: exit %d: %s", r.Code, r.Stderr)
+	}
+	setAt := env.Clock.Now().UTC().Format("2006-01-02 15:04")
+	list := mustCLI(t, dana, "projects", "secrets", "list", "shop")
+	if want := "secrets[1]{name,set_by,set_at}:\n  LINEAR_TOKEN,eve@example.com,\"" + setAt + " UTC\"\n"; list.Stdout != want {
+		t.Errorf("projects secrets list after Eve's set:\n%s\nwant:\n%s", list.Stdout, want)
+	}
+}
+
+// The route trims the value that it stores, as the CLI does: a value
+// with a line break at its end opens with no line break.
+func TestTheRouteStoresTheTrimmedRunSecretValue(t *testing.T) {
+	env := factorytest.New(t)
+	project := env.Project("shop")
+	dana := admin(t, env)
+	if a := dana.API("PUT", "/api/v1/projects/shop/secrets/LINEAR_TOKEN",
+		dispatcherapi.SetRunSecret{Value: " " + runSecretValue + "\n"}); a.Status != http.StatusOK {
+		t.Fatalf("the set: %d %s", a.Status, a.Body)
+	}
+	got, err := env.Dispatcher().OpenRunSecrets(strconv.FormatInt(factorytest.Organization.ID, 10), strconv.FormatInt(project.ID, 10),
+		[]string{"LINEAR_TOKEN"})
+	if err != nil || got["LINEAR_TOKEN"] != runSecretValue {
+		t.Errorf("the opened value: %q %v, want %q", got["LINEAR_TOKEN"], err, runSecretValue)
 	}
 }

@@ -36,21 +36,6 @@ func runSecretPurpose(organizationID, projectID, name string) string {
 	return "run secret " + organizationID + "/" + projectID + "/" + name
 }
 
-// checkRunSecretValue is why value cannot be a Run secret's value (""
-// is none): it goes in an HTTP header, so it is printable ASCII with no
-// space. The text never holds the value.
-func checkRunSecretValue(value string) string {
-	if value == "" || len(value) > maxToken {
-		return "a Run secret needs its value (" + atMostMaxToken + ")"
-	}
-	for i := 0; i < len(value); i++ {
-		if value[i] < '!' || value[i] > '~' {
-			return "a Run secret's value is printable ASCII with no space or line break"
-		}
-	}
-	return ""
-}
-
 // runSecretNamed gives the request's {name}, or answers 400.
 func runSecretNamed(w http.ResponseWriter, r *http.Request) (string, bool) {
 	name := r.PathValue("name")
@@ -84,7 +69,9 @@ func (d *Dispatcher) setRunSecret(w http.ResponseWriter, r *http.Request, p pers
 		return
 	}
 	value := strings.TrimSpace(set.Value)
-	if problem := checkRunSecretValue(value); problem != "" {
+	// The value goes in an HTTP header.
+	if problem := checkLineToken(value, "a Run secret needs its value ("+atMostMaxToken+")",
+		"a Run secret's value is printable ASCII with no space or line break"); problem != "" {
 		writeProblem(w, http.StatusBadRequest, problem)
 		return
 	}

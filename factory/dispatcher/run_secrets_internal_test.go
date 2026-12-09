@@ -11,24 +11,26 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-func setTestRunSecret(t *testing.T, s *store, projectID, name, value string) {
+func setTestRunSecret(t *testing.T, s *store, organizationID, projectID, name, value string) {
 	t.Helper()
 	secret := dispatcherapi.RunSecret{Name: name, SetBy: dispatcherapi.Person{ID: "1", Name: "dana@example.com"},
 		SetAt: time.Now().UTC()}
-	if err := s.setRunSecret("7", projectID, secret, value); err != nil {
+	if err := s.setRunSecret(organizationID, projectID, secret, value); err != nil {
 		t.Fatal(err)
 	}
 }
 
 // A Run secret is sealed in the database. It opens after a restart for
-// its own Project and name only: a sealed value that is copied to the
-// row of another Project or of another name does not open.
-func TestARunSecretIsSealedAndOpensOnlyForItsProjectAndName(t *testing.T) {
+// its own Organization, Project and name only: a sealed value that is
+// copied to the row of another Organization, Project or name does not
+// open.
+func TestARunSecretIsSealedAndOpensOnlyForItsOrganizationProjectAndName(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "d.sqlite3")
 	s := testStore(t, path)
-	setTestRunSecret(t, s, "42", "LINEAR_TOKEN", "lin_api_shop-secret")
-	setTestRunSecret(t, s, "42", "NOTION_TOKEN", "ntn_shop-secret")
-	setTestRunSecret(t, s, "43", "LINEAR_TOKEN", "lin_api_cart-secret")
+	setTestRunSecret(t, s, "7", "42", "LINEAR_TOKEN", "lin_api_shop-secret")
+	setTestRunSecret(t, s, "7", "42", "NOTION_TOKEN", "ntn_shop-secret")
+	setTestRunSecret(t, s, "7", "43", "LINEAR_TOKEN", "lin_api_cart-secret")
+	setTestRunSecret(t, s, "8", "42", "LINEAR_TOKEN", "lin_api_other-org-secret")
 	var sealed []byte
 	if err := s.db.QueryRow(`SELECT value FROM run_secrets WHERE project_id = '42' AND name = 'LINEAR_TOKEN'`).
 		Scan(&sealed); err != nil {
@@ -46,15 +48,16 @@ func TestARunSecretIsSealedAndOpensOnlyForItsProjectAndName(t *testing.T) {
 		t.Errorf("the shop's secrets after a restart: %v %v, want %v and no SENTRY_TOKEN", got, err, want)
 	}
 
-	for _, row := range []struct{ about, projectID, name string }{
-		{"another Project's row", "43", "LINEAR_TOKEN"},
-		{"another name's row", "42", "NOTION_TOKEN"},
+	for _, row := range []struct{ about, organizationID, projectID, name string }{
+		{"another Organization's row", "8", "42", "LINEAR_TOKEN"},
+		{"another Project's row", "7", "43", "LINEAR_TOKEN"},
+		{"another name's row", "7", "42", "NOTION_TOKEN"},
 	} {
-		if _, err := s.db.Exec(`UPDATE run_secrets SET value = ? WHERE project_id = ? AND name = ?`,
-			sealed, row.projectID, row.name); err != nil {
+		if _, err := s.db.Exec(`UPDATE run_secrets SET value = ? WHERE organization_id = ? AND project_id = ? AND name = ?`,
+			sealed, row.organizationID, row.projectID, row.name); err != nil {
 			t.Fatal(err)
 		}
-		got, err := s.openRunSecrets("7", row.projectID, []string{row.name})
+		got, err := s.openRunSecrets(row.organizationID, row.projectID, []string{row.name})
 		if err == nil || len(got) != 0 {
 			t.Errorf("the shop's sealed LINEAR_TOKEN in %s opened: %v", row.about, got)
 		}
@@ -68,8 +71,8 @@ func TestARunSecretIsSealedAndOpensOnlyForItsProjectAndName(t *testing.T) {
 // removes it.
 func TestASetReplacesARunSecretAndADeleteRemovesIt(t *testing.T) {
 	s := testStore(t, filepath.Join(t.TempDir(), "d.sqlite3"))
-	setTestRunSecret(t, s, "42", "LINEAR_TOKEN", "old-value")
-	setTestRunSecret(t, s, "42", "LINEAR_TOKEN", "new-value")
+	setTestRunSecret(t, s, "7", "42", "LINEAR_TOKEN", "old-value")
+	setTestRunSecret(t, s, "7", "42", "LINEAR_TOKEN", "new-value")
 	if got, _ := s.openRunSecrets("7", "42", []string{"LINEAR_TOKEN"}); got["LINEAR_TOKEN"] != "new-value" {
 		t.Errorf("after a second set: %v, want new-value", got)
 	}

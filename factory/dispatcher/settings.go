@@ -365,11 +365,28 @@ func (d *Dispatcher) listConnections(w http.ResponseWriter, r *http.Request, p p
 }
 
 // maxToken is the longest token or secret that the Dispatcher takes: a
-// connection's token, a value of a Linear install, and a person's own
-// forge token. atMostMaxToken says it in an error text.
+// connection's token, a value of a Linear install, a person's own forge
+// token and a Run secret. atMostMaxToken says it in an error text.
 const maxToken = 8 << 10
 
 var atMostMaxToken = fmt.Sprintf("at most %d KiB", maxToken>>10)
+
+// checkLineToken is why token cannot go on one line of git's credential
+// helper or in an HTTP header ("" is none): it is missing when it is
+// empty or longer than maxToken, and notPrintable when it has a byte
+// that is not printable ASCII or that is a space. The caller's texts
+// never hold the token.
+func checkLineToken(token, missing, notPrintable string) string {
+	if token == "" || len(token) > maxToken {
+		return missing
+	}
+	for i := 0; i < len(token); i++ {
+		if token[i] < '!' || token[i] > '~' {
+			return notPrintable
+		}
+	}
+	return ""
+}
 
 // saveConnection makes the Organization's connection with the request's
 // {name}, or replaces its token.
