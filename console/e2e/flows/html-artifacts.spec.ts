@@ -193,3 +193,21 @@ test('an HTML Artifact runs its script in a locked frame, and sends nothing to a
   expect(errors).toEqual([])
   await member.close()
 })
+
+// Over plain HTTP a browser sends no Sec-Fetch-Dest, so Console would not send the page to the frame (ADR 0028).
+test('an HTML Artifact on a page that is not a secure context shows the HTTPS notice, not a frame', async ({ browser }) => {
+  const page = await upload(`${CAPTION} over HTTP`, Buffer.from(report(outsideUrl) + '<!-- over HTTP -->\n'))
+  const member = await newContext(browser, { storageState: { cookies: [], origins: [] } })
+  await member.addInitScript(() => Object.defineProperty(window, 'isSecureContext', { value: false }))
+  const tab = await member.newPage()
+  await tab.goto('/login')
+  await tab.fill('input[type=email]', MEMBER.email)
+  await tab.fill('input[type=password]', MEMBER.password)
+  await tab.click('button[type=submit]')
+  await expect(tab).not.toHaveURL(/\/login/)
+
+  await tab.goto(`/${ORG}/artifacts/${page.id}`)
+  await expect(tab.locator('[data-notice="artifact-needs-https"]')).toHaveText('Console shows an HTML page only when you open Console with HTTPS.')
+  await expect(tab.locator('iframe[data-artifact="html"]')).toHaveCount(0)
+  await member.close()
+})

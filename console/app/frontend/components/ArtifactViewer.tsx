@@ -1,5 +1,5 @@
 import { Link, usePage } from '@inertiajs/react'
-import { ChevronLeft, ChevronRight, ImageOff } from 'lucide-react'
+import { AppWindow, ChevronLeft, ChevronRight, ImageOff } from 'lucide-react'
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Markdown } from '@/components/Markdown'
@@ -124,6 +124,22 @@ function ArtifactDeletedNotice({ createdAt, deletedAt }: { createdAt: string; de
   )
 }
 
+/**
+ * The notice in place of an HTML page when Console is not on HTTPS. Over
+ * plain HTTP a browser does not tell Console that a request comes from a
+ * frame, so Console does not send the page (ADR 0028).
+ */
+function ArtifactHttpsNotice() {
+  return (
+    <Card className="border-dashed" data-notice="artifact-needs-https">
+      <CardContent className="flex items-center gap-2 py-6 text-sm text-muted-foreground">
+        <AppWindow className="h-4 w-4 shrink-0" aria-hidden />
+        Console shows an HTML page only when you open Console with HTTPS.
+      </CardContent>
+    </Card>
+  )
+}
+
 const FIT = {
   popup: { video: 'max-h-full', html: 'h-full', text: 'max-h-full overflow-y-auto', image: 'max-h-full' },
   page: { video: 'max-h-[75vh]', html: 'h-[80vh]', text: '', image: 'max-h-[75vh]' },
@@ -142,7 +158,9 @@ export function ArtifactBody({ file, fit }: { file: Artifact; fit: keyof typeof 
   switch (shown.kind) {
     case 'deleted': return <ArtifactDeletedNotice createdAt={file.created_at} deletedAt={shown.deletedAt} />
     case 'video': return <ArtifactPlayer src={src} title={artifactTitle(file)} chapters={file.chapters} className={FIT[fit].video} />
-    case 'html': return <iframe src={src} sandbox="allow-scripts" referrerPolicy="no-referrer" title={artifactTitle(file)} className={cn('w-full border bg-white', FIT[fit].html)} data-artifact="html" />
+    case 'html': return window.isSecureContext
+      ? <iframe src={src} sandbox="allow-scripts" referrerPolicy="no-referrer" title={artifactTitle(file)} className={cn('w-full border bg-white', FIT[fit].html)} data-artifact="html" />
+      : <ArtifactHttpsNotice />
     case 'text': return <ArtifactText src={src} className={FIT[fit].text} />
     case 'image': return <img src={src} alt={artifactTitle(file)} className={cn('max-w-full border object-contain', FIT[fit].image)} data-artifact="image" />
   }
