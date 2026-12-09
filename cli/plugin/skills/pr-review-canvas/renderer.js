@@ -90,7 +90,7 @@ function renderDiff(target, diffInput) {
   if (!el) return;
 
   var lines = toLines(diffInput);
-  if (!lines.length) { el.innerHTML = '<div style="padding:12px;color:#777;font-size:12px;">No diff data</div>'; return; }
+  if (!lines.length) { el.innerHTML = '<div class="diff-empty">No diff data</div>'; return; }
 
   var filtered = lines.filter(function(l) {
     if (l.startsWith('--- ') || l.startsWith('+++ ') || l.startsWith('@@') || l.startsWith('diff ')) return true;
