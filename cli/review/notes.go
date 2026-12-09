@@ -18,6 +18,7 @@ var (
 	personAsks       = []string{"fix", "ignore", "defer", "dig", "question"}
 	noteFindingID    = regexp.MustCompile(`^(P|A|X)[1-9][0-9]*$|^T([1-9][0-9]*)-[1-9][0-9]*$`)
 	idFoundBy        = map[string]string{"P": "person", "A": "agent", "X": "test"}
+	personDecisionID = regexp.MustCompile(`^PD[1-9][0-9]*$`)
 )
 
 // maxSaid is the most characters of a person's words in a person event.
@@ -29,6 +30,7 @@ type notesFile struct {
 	Findings      []json.RawMessage `json:"findings"`
 	Confirmations []json.RawMessage `json:"confirmations"`
 	Confidence    map[string]string `json:"confidence"`
+	Decisions     []json.RawMessage `json:"decisions"`
 }
 
 type noteFinding struct {
@@ -128,6 +130,9 @@ func (b *recordBuilder) notes(data []byte) []string {
 	}
 	for i, raw := range n.Confirmations {
 		c.confirmation(fmt.Sprintf("confirmations[%d]", i), raw)
+	}
+	for i, raw := range n.Decisions {
+		c.decision(fmt.Sprintf("decisions[%d]", i), raw)
 	}
 	ids := make([]string, 0, len(n.Confidence))
 	for id := range n.Confidence {
@@ -318,6 +323,64 @@ func (c *notesChecker) confirmation(path string, raw json.RawMessage) {
 		c.b.r.Confirmations[i].Given = nc.Given
 		c.b.r.Confirmations[i].Evidence = append([]string{}, nc.Evidence...)
 	}
+}
+
+// decision adds a choice of the person that no decision block recorded.
+// Its evidence is the person's messages.
+func (c *notesChecker) decision(path string, raw json.RawMessage) {
+	var nd struct {
+		ID           string   `json:"id"`
+		By           string   `json:"by"`
+		About        *string  `json:"about"`
+		Decision     string   `json:"decision"`
+		Why          string   `json:"why"`
+		Alternatives []string `json:"alternatives"`
+		FollowUp     bool     `json:"follow_up"`
+		Supersedes   *string  `json:"supersedes"`
+		Source       string   `json:"source"`
+		Evidence     []string `json:"evidence"`
+	}
+	if err := strict(raw, &nd); err != nil {
+		c.problem("%s: %v", path, err)
+		return
+	}
+	decisions := c.b.r.Decisions
+	has := func(id string) bool {
+		return slices.ContainsFunc(decisions, func(d RecordDecision) bool { return d.ID == id })
+	}
+	n := len(c.problems)
+	switch {
+	case !personDecisionID.MatchString(nd.ID):
+		c.problem("%s: the id %q is not PD<n>", path, nd.ID)
+	case has(nd.ID):
+		c.problem("%s: the id %s is in the record already", path, nd.ID)
+	}
+	if nd.By != "person" {
+		c.problem("%s: by is %q, not person: the notes add only the decisions of the person", path, nd.By)
+	}
+	if nd.Decision == "" || nd.Why == "" {
+		c.problem("%s: a decision needs its decision and its why", path)
+	}
+	if nd.Supersedes != nil && !has(*nd.Supersedes) {
+		c.problem("%s: supersedes %q, which is not a decision of the record", path, *nd.Supersedes)
+	}
+	if nd.Source != "record" {
+		c.problem("%s: the source is %q, not record", path, nd.Source)
+	}
+	if len(nd.Evidence) == 0 {
+		c.problem("%s: a decision needs evidence", path)
+	}
+	for _, u := range nd.Evidence {
+		if i, ok := c.b.seq[u]; !ok || c.b.d.Events[i].Kind != KindPerson {
+			c.problem("%s: the evidence %q is not a person event of the digest", path, u)
+		}
+	}
+	if len(c.problems) > n {
+		return
+	}
+	c.b.r.Decisions = append(decisions, RecordDecision{ID: nd.ID, Session: c.b.d.Events[c.b.seq[nd.Evidence[0]]].Session,
+		By: nd.By, About: nd.About, Decision: nd.Decision, Why: nd.Why, Alternatives: append([]string{}, nd.Alternatives...),
+		FollowUp: nd.FollowUp, Supersedes: nd.Supersedes, Source: "record", Evidence: nd.Evidence})
 }
 
 // cutSaid cuts a person's words to maxSaid characters, with "…" at the end.

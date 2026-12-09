@@ -2,7 +2,7 @@
 
 # An Admin's changes on Organization settings → Agent sessions: the turn-on,
 # which makes the Organization's Agent Project, the saves of its captured
-# repositories and of their task lists, the saves of its Evidence Retention,
+# repositories and of their task lists, the saves of its Artifact Retention,
 # and the saves and the removes of its forge tokens (PR states). The turn-on
 # needs at least one captured repository. The turn-on, and each save that
 # adds entries, needs the Admin's confirm of NOTICE, which is recorded as a
@@ -44,8 +44,8 @@ class AgentSessionsSettings
     project.with_lock { save_attributes(project, task_list_repositories: entries) }
   end
 
-  def self.save_evidence_retention(project:, days:)
-    save_attributes(project, evidence_retention_days: days)
+  def self.save_artifact_retention(project:, days:)
+    save_attributes(project, artifact_retention_days: days)
   end
 
   # The token of each forge whose PRs PullRequestStatesJob reads, by the

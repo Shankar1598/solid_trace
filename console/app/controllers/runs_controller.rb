@@ -9,7 +9,7 @@
 class RunsController < ApplicationController
   layout "dashboard"
 
-  before_action :open_file_as_full_page, only: :evidence
+  before_action :open_file_as_full_page, only: :artifacts
   before_action :set_current_org
 
   def index
@@ -32,7 +32,7 @@ class RunsController < ApplicationController
 
     slug = @current_org.slug
     props = view.to_h do |kind, value|
-      kind == :agent_session ? agent_session_path(org_slug: slug, id: value) : run_evidence_path(org_slug: slug, id: params[:id], path: value)
+      kind == :agent_session ? agent_session_path(org_slug: slug, id: value) : run_artifacts_path(org_slug: slug, id: params[:id], path: value)
     end
     props[:list_path] = runs_path(org_slug: slug)
     props[:stop] = { can: Dispatcher.on? && view.stoppable?, path: stop_run_path(org_slug: slug, id: params[:id]),
@@ -41,18 +41,18 @@ class RunsController < ApplicationController
                                           run_memory: Dispatcher.on? ? InertiaRails.defer { memory(params[:id]) } : nil }
   end
 
-  # One Evidence file that a report of the Run names, from its Agent
+  # One Artifact that a report of the Run names, from its Agent
   # session: an image inline, each other file as a download, never sniffed.
   # 404 for a file that no report of the Run names.
-  def evidence
+  def artifacts
     view = RunView.new(organization: @current_org, id: params[:id])
     raise ActiveRecord::RecordNotFound unless view.found?
 
     path = params[:path].to_s
-    session_id = view.evidence_session(path)
+    session_id = view.artifact_session(path)
     raise ActiveRecord::RecordNotFound unless session_id
 
-    body, type = EventStore.agent_evidence!(project_id: view.project.id, session_id: session_id, path: path)
+    body, type = EventStore.agent_artifacts!(project_id: view.project.id, session_id: session_id, path: path)
     image = RunView::IMAGE_TYPES.include?(File.extname(path).downcase)
     response.headers["X-Content-Type-Options"] = "nosniff"
     send_data body, type: image ? type : "application/octet-stream", filename: File.basename(path),
@@ -60,7 +60,7 @@ class RunsController < ApplicationController
   rescue EventStore::NotFound
     raise ActiveRecord::RecordNotFound
   rescue EventStore::Unavailable, EventStore::Rejected => e
-    render plain: "EventStore can't read the Evidence file: #{e.message}", status: :service_unavailable
+    render plain: "EventStore can't read the Artifact: #{e.message}", status: :service_unavailable
   end
 
   # The Stop button: a stop of the Run through the Dispatcher, with

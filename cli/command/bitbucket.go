@@ -21,11 +21,18 @@ const bitbucketUserURL = "https://api.bitbucket.org/2.0/user"
 const bitbucketTokenHelp = `open-pr and update-pr need a Bitbucket API token on bitbucket.org. To make one:
   1. Open https://id.atlassian.com/manage-profile/security/api-tokens
      (id.atlassian.com → Security → API tokens).
-  2. Click "Create API token with scopes", and select the app Bitbucket.
-  3. Select the scopes read:user:bitbucket, read:repository:bitbucket,
-     read:pullrequest:bitbucket and write:pullrequest:bitbucket.
-  4. Create the token, and copy it.
+  2. Click "Create API token with scopes". Give the token a name, and set
+     its expiry date to one year from today (the maximum).
+  3. Select the app Bitbucket.
+  4. In the scope search, type all three words, with spaces between them:
+       read:user read:repository pullrequest
+     Then select the 4 scopes that it shows: read:user:bitbucket,
+     read:repository:bitbucket, read:pullrequest:bitbucket and
+     write:pullrequest:bitbucket.
+     Do not select an admin scope or a delete scope.
+  5. Create the token, and copy it.
 The email is the email of the Atlassian account that made the token.
+When the token expires, run solidtrace bitbucket login again.
 
 `
 

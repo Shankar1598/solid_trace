@@ -28,6 +28,7 @@ var defaultModels = []struct {
 	{"deep-review", []string{"opus xhigh", "opus xhigh", "opus xhigh"}},
 	{"record", "sonnet medium"},
 	{"sessions", "haiku"},
+	{"acceptance", "sonnet high"},
 }
 
 // RoleModel is the model and the effort of one role, or of one adversary

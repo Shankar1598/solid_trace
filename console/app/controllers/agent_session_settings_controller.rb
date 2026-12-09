@@ -2,7 +2,7 @@
 
 # Organization settings → Agent sessions: the turn-on of Agent sessions,
 # which makes the Organization's Agent Project, its captured repositories
-# and their task lists, through AgentSessionsSettings, its Evidence
+# and their task lists, through AgentSessionsSettings, its Artifact
 # Retention, and the forge tokens of the PR states. Each member
 # reads the page; only the Organization's Admins turn on and save, and
 # anyone else's write is 403. Someone outside the Organization gets 404
@@ -14,8 +14,8 @@ class AgentSessionSettingsController < ApplicationController
   CONFIRMATIONS_SHOWN = 20
 
   before_action :set_current_org
-  before_action :require_admin, only: [ :create, :update, :task_lists, :evidence_retention, :forge_token, :remove_forge_token ]
-  before_action :require_agent_project, only: [ :update, :task_lists, :evidence_retention, :forge_token, :remove_forge_token ]
+  before_action :require_admin, only: [ :create, :update, :task_lists, :artifact_retention, :forge_token, :remove_forge_token ]
+  before_action :require_agent_project, only: [ :update, :task_lists, :artifact_retention, :forge_token, :remove_forge_token ]
 
   def show
     render inertia: "Settings/AgentSessions", props: page_props
@@ -41,9 +41,9 @@ class AgentSessionSettingsController < ApplicationController
       entries: entries(:task_list_repositories)), "Task lists saved"
   end
 
-  def evidence_retention
-    answer AgentSessionsSettings.save_evidence_retention(project: @current_org.agent_project, days: params[:evidence_retention_days]),
-      "Evidence Retention saved"
+  def artifact_retention
+    answer AgentSessionsSettings.save_artifact_retention(project: @current_org.agent_project, days: params[:artifact_retention_days]),
+      "Artifact Retention saved"
   end
 
   # A save of the token with which Console reads the PR states of a forge
@@ -101,7 +101,7 @@ class AgentSessionSettingsController < ApplicationController
         project: project && ProjectSerializer.new(project).as_json,
         captured_repositories: project&.captured_repositories || [],
         task_list_repositories: project&.task_list_repositories || [],
-        evidence_retention_days: project&.evidence_retention_days,
+        artifact_retention_days: project&.artifact_retention_days,
         confirmations: project ? confirmations(project) : [],
         pr_states: project && pr_states(project),
       },

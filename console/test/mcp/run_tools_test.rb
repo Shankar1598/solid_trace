@@ -103,7 +103,7 @@ class McpRunToolsTest < ActiveSupport::TestCase
         event(5, "2026-11-15T10:40:00Z", "report", "execution.id" => "x2", "report.outcome" => "done", "report.summary" => "Fixed the total.",
               "report.checks" => [ { "command" => "bin/rails test", "exit_status" => 0, "time" => "2026-11-15T10:39:00Z", "output_tail" => "12 runs, 0 failures" },
                                    { "command" => "bun run lint", "exit_status" => 1, "output_tail" => "1 error" } ],
-              "report.evidence" => [ "evidence/report.md", "evidence/cart.png" ]) ])
+              "report.artifacts" => [ "artifacts/report.md", "artifacts/cart.png" ]) ])
 
     got = call_tool(:get_run, user: @user, run: "r1")
 
@@ -121,8 +121,8 @@ class McpRunToolsTest < ActiveSupport::TestCase
     assert_equal({ "kind" => "person", "id" => "8", "name" => "Bo" }, second["actor"])
 
     report = got.json["report"]
-    assert_equal [ "done", "Fixed the total.", "x2", [ "evidence/report.md", "evidence/cart.png" ] ],
-      report.values_at("outcome", "summary", "execution_id", "evidence")
+    assert_equal [ "done", "Fixed the total.", "x2", [ "artifacts/report.md", "artifacts/cart.png" ] ],
+      report.values_at("outcome", "summary", "execution_id", "artifacts")
     assert_equal [ [ "bin/rails test", "pass", "12 runs, 0 failures" ], [ "bun run lint", "fail", "1 error" ] ],
       report["checks"].map { |check| check.values_at("command", "result", "output_tail") }
 

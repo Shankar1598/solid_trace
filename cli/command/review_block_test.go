@@ -179,6 +179,17 @@ func TestReviewBlockTakesEachEffortLevel(t *testing.T) {
 	}
 }
 
+func TestReviewBlockTakesEachReviewSkill(t *testing.T) {
+	repo := blockRepository(t)
+	for _, skill := range []string{"code-review", "deep-review", "update-pr", "ha-review", "security-review"} {
+		block := spoilBlock(t, validRunBlock, func(b map[string]any) { b["skill"] = skill })
+
+		if code, _, stderr := runBlockCommand(t, repo, block); code != 0 {
+			t.Errorf("skill %q: exit %d: %s", skill, code, stderr)
+		}
+	}
+}
+
 func TestReviewBlockNamesEachProblem(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -192,7 +203,7 @@ func TestReviewBlockNamesEachProblem(t *testing.T) {
 		{"version 1", validRunBlock, func(b map[string]any) { b["version"] = 1 }, "version: 1 is not 2 or 3"},
 		{"run 0", validRunBlock, func(b map[string]any) { b["run"] = 0 }, "run: 0 is not an integer of 1 or more"},
 		{"an unknown skill", validRunBlock, func(b map[string]any) { b["skill"] = "review" },
-			`skill: "review" is not one of code-review, deep-review, update-pr`},
+			`skill: "review" is not one of code-review, deep-review, update-pr, ha-review, security-review, acceptance`},
 		{"an unknown trigger", validRunBlock, func(b map[string]any) { b["trigger"] = "bot" },
 			`trigger: "bot" is not one of person, agent, open-pr, update-pr`},
 		{"an unknown stage", validRunBlock, func(b map[string]any) { b["stage"] = "late" },

@@ -7,7 +7,7 @@ description: Review one step of a feature with focused reviewers (bugs and spec,
 
 One step is the change since the last review in this session, or since the point the person names. You coordinate the review in this session: spawn the reviewers, decide each finding, send the findings you reject to a verifier, and write the block. The block is data that the team analyses later, so it records each decision at the time you make it.
 
-Security, high availability and infrastructure are not reviewed here. They run once, on the final diff, when `open-pr` opens the PR.
+Security, high availability and infrastructure are not reviewed here. The skills `security-review` and `ha-review` review them. `open-pr` runs both on the final diff, and `update-pr` runs both on each commit after it.
 
 ## 1. Pin the step
 

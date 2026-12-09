@@ -411,14 +411,14 @@ func (s *store) saveReport(id string, report dispatcherapi.Report, at time.Time)
 	if err != nil {
 		return err
 	}
-	evidence, err := jsonList(report.Evidence)
+	artifacts, err := jsonList(report.Artifacts)
 	if err != nil {
 		return err
 	}
 	err = tx.QueryRow(`UPDATE executions SET report_outcome = ?, report_summary = ?, report_question = ?,
-		report_checks = ?, report_evidence = ?, report_delivered = ?, report_cause = ? WHERE id = ? AND state = ?
+		report_checks = ?, report_artifacts = ?, report_delivered = ?, report_cause = ? WHERE id = ? AND state = ?
 		RETURNING run_id`,
-		report.Outcome, report.Summary, report.Question, checks, evidence, report.DeliveredMessages, report.CauseReport, id,
+		report.Outcome, report.Summary, report.Question, checks, artifacts, report.DeliveredMessages, report.CauseReport, id,
 		dispatcherapi.ExecutionRunning).Scan(&runID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return errEnded
@@ -428,7 +428,7 @@ func (s *store) saveReport(id string, report dispatcherapi.Report, at time.Time)
 	}
 	err = recordEvent(tx, at, runID, eventReport, map[string]any{"execution.id": id,
 		"report.outcome": report.Outcome, "report.summary": report.Summary, "report.question": report.Question,
-		"report.checks": nonNil(report.Checks), "report.evidence": nonNil(report.Evidence),
+		"report.checks": nonNil(report.Checks), "report.artifacts": nonNil(report.Artifacts),
 		"report.delivered_messages": report.DeliveredMessages, "report.cause_report": report.CauseReport})
 	if err != nil {
 		return err

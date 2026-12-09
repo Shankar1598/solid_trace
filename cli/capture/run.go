@@ -24,7 +24,7 @@ type RunUpload struct {
 	// RunID and Project name the Run and its Project (slug).
 	RunID, Project string
 	// Extra are directories under ProjectDir whose files go with this
-	// Agent session, such as the Run's evidence/.
+	// Agent session, such as the Run's artifacts/.
 	Extra []string
 	// Final sends each file that is not .jsonl at once, as at SessionEnd.
 	Final bool

@@ -132,7 +132,7 @@ func TestBitbucketLoginSavesTheEmailAndTheTokenInClaudeCodesEnv(t *testing.T) {
 	}
 	shown := run.term.String()
 	for _, want := range []string{"id.atlassian.com", "Create API token with scopes", "Bitbucket", "write:pullrequest:bitbucket",
-		"email of the Atlassian account", "Dev One"} {
+		"email of the Atlassian account", "expiry date to one year", "Do not select an admin scope", "Dev One"} {
 		if !strings.Contains(shown, want) {
 			t.Errorf("the terminal has no %q:\n%s", want, shown)
 		}

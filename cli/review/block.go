@@ -5,16 +5,18 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	neturl "net/url"
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 )
 
 // The values that a solidtrace-findings block (code-review/findings.md,
 // version 3) can give.
 var (
-	blockSkills     = []string{"code-review", "deep-review", "update-pr"}
+	blockSkills     = []string{"code-review", "deep-review", "update-pr", "ha-review", "security-review", "acceptance"}
 	blockTriggers   = []string{"person", "agent", "open-pr", "update-pr"}
 	blockStages     = []string{"step", "final", "pr"}
 	findingKinds    = []string{"hard", "judgement"}
@@ -26,15 +28,24 @@ var (
 	blockEfforts    = []string{"low", "medium", "high", "xhigh", "max"}
 	runEventTypes   = []string{"found", "refound", "triage", "verify", "fix"}
 	updateEventKind = []string{"triage", "fix"}
+	decisionBy      = []string{"agent", "person"}
+	// A check proved an acceptance finding: only the person can let it stay.
+	acceptanceDecisions = []string{"fix", "ask"}
+	// criterionField is the field that each status of an acceptance
+	// criterion needs, besides test, live and artifacts.
+	criterionField = map[string]string{"proved": "", "not_proved": "finding", "not_checked": "why", "moved": "decision"}
 )
 
 var (
 	findingID      = regexp.MustCompile(`^F[1-9][0-9]*$`)
 	confirmationID = regexp.MustCompile(`^C[1-9][0-9]*$`)
+	decisionID     = regexp.MustCompile(`^D[1-9][0-9]*$`)
+	criterionID    = regexp.MustCompile(`^AC[1-9][0-9]*$`)
 )
 
-// CheckBlock checks one solidtrace-findings block, a run block or an
-// update block, and gives it as compact JSON in its own key order. A field
+// CheckBlock checks one solidtrace-findings block, a run block, an update
+// block or a decision block, and gives it as compact JSON in its own key
+// order. A field
 // that the format does not have is a problem, so that a typo fails at
 // once. With problems, the JSON is nil.
 func CheckBlock(data []byte) (json.RawMessage, []string) {
@@ -134,6 +145,8 @@ func blockCommand(command string) (bodies []string, ok, block bool) {
 
 type blockChecker struct {
 	problems []string
+	// acceptance is true in the findings of an acceptance run.
+	acceptance bool
 }
 
 func (c *blockChecker) problem(path, format string, args ...any) {
@@ -240,13 +253,15 @@ func (c *blockChecker) block(v any) {
 		return
 	}
 	_, isUpdate := m["update"]
-	if _, isRun := m["run"]; isRun && isUpdate {
+	_, isRun := m["run"]
+	switch {
+	case isRun && isUpdate:
 		c.problem("the block", "has run and update: a block is a run block or an update block")
-		return
-	}
-	if isUpdate {
+	case isUpdate:
 		c.updateBlock(m)
-	} else {
+	case !isRun && m["decisions"] != nil:
+		c.decisionBlock(m)
+	default:
 		c.runBlock(m)
 	}
 }
@@ -269,9 +284,13 @@ func (c *blockChecker) version(m map[string]any) int {
 }
 
 func (c *blockChecker) runBlock(v map[string]any) {
-	m, _ := c.object("the block", v,
-		[]string{"version", "run", "skill", "trigger", "stage", "step", "base", "head", "reviewers", "verifier", "findings", "confirmations", "dropped"},
-		[]string{"skipped"})
+	required := []string{"version", "run", "skill", "trigger", "stage", "step", "base", "head", "reviewers", "verifier", "findings", "confirmations", "dropped"}
+	optional := []string{"skipped"}
+	c.acceptance = v["skill"] == "acceptance"
+	if c.acceptance {
+		required, optional = append(required, "ticket", "criteria"), nil
+	}
+	m, _ := c.object("the block", v, required, optional)
 	version := c.version(m)
 	c.integer(m, "", "run", 1, false)
 	c.oneOf(m, "", "skill", blockSkills)
@@ -308,6 +327,9 @@ func (c *blockChecker) runBlock(v map[string]any) {
 		c.text(r, path+".", "reviewer", false)
 		c.text(r, path+".", "ask", false)
 	}
+	if c.acceptance {
+		c.acceptanceRun(m, version)
+	}
 	switch version {
 	case 3:
 		for i, item := range c.list(m, "", "dropped") {
@@ -320,6 +342,170 @@ func (c *blockChecker) runBlock(v map[string]any) {
 	case 2:
 		c.droppedCounts(m)
 	}
+}
+
+// acceptanceRun checks what an acceptance run adds to a run block: one
+// reviewer, the checker, the ticket that its step names, and the result of
+// each acceptance criterion. A criterion that is not proved names a
+// finding of the block.
+func (c *blockChecker) acceptanceRun(m map[string]any, version int) {
+	if version != 3 {
+		c.problem("version", "an acceptance run is version 3")
+	}
+	if r, ok := m["reviewers"].([]any); ok {
+		var first map[string]any
+		if len(r) == 1 {
+			first, _ = r[0].(map[string]any)
+		}
+		if first["name"] != "acceptance" {
+			c.problem("reviewers", "an acceptance run has one reviewer, named acceptance")
+		}
+	}
+	if m["verifier"] != nil {
+		c.problem("verifier", "is not null: an acceptance run has no verifier")
+	}
+	if t, ok := m["ticket"]; ok {
+		r, _ := c.object("ticket", t, []string{"tracker", "id", "url", "title"}, []string{"project"})
+		for _, k := range []string{"tracker", "id", "title"} {
+			c.text(r, "ticket.", k, false)
+		}
+		c.url(r, "ticket.", "url", true, true)
+		if p := r["project"]; p != nil {
+			pr, _ := c.object("ticket.project", p, []string{"name", "url"}, nil)
+			c.text(pr, "ticket.project.", "name", false)
+			c.url(pr, "ticket.project.", "url", true, true)
+		}
+		if id, ok := r["id"].(string); ok && m["step"] != id {
+			c.problem("step", "%s is not the ticket's id %q", show(m["step"]), id)
+		}
+	}
+	findings := map[string]bool{}
+	for _, f := range c.list(m, "", "findings") {
+		if f, ok := f.(map[string]any); ok {
+			if id, ok := f["id"].(string); ok {
+				findings[id] = true
+			}
+		}
+	}
+	criteria := c.list(m, "", "criteria")
+	if _, isList := m["criteria"].([]any); isList && len(criteria) == 0 {
+		c.problem("criteria", "is empty: an acceptance run gives the result of each acceptance criterion of its ticket")
+	}
+	seen := map[string]bool{}
+	for i, v := range criteria {
+		c.criterion(fmt.Sprintf("criteria[%d]", i), v, seen, findings)
+	}
+}
+
+func (c *blockChecker) criterion(path string, v any, seen, findings map[string]bool) {
+	given, _ := v.(map[string]any)
+	status, _ := given["status"].(string)
+	field, known := criterionField[status]
+	required := []string{"id", "text", "status"}
+	if field != "" {
+		required = append(required, field)
+	}
+	m, ok := c.object(path, v, required, []string{"test", "live", "artifacts"})
+	if !ok {
+		return
+	}
+	path += "."
+	c.id(m, path, criterionID, "AC<n>", seen)
+	c.text(m, path, "text", false)
+	if !known {
+		c.problem(path+"status", "%s is not one of proved, not_proved, not_checked, moved", show(m["status"]))
+	}
+	for _, k := range []string{"test", "live"} {
+		c.text(m, path, k, false)
+	}
+	for i, a := range c.list(m, path, "artifacts") {
+		c.url(map[string]any{"": a}, fmt.Sprintf("%sartifacts[%d]", path, i), "", false, false)
+	}
+	switch status {
+	case "proved":
+		if m["test"] == nil && m["live"] == nil {
+			c.problem(path+"status", "is proved, with no test and no live: name the check that proved it")
+		}
+	case "not_proved":
+		if id, _ := m["finding"].(string); !findings[id] {
+			c.problem(path+"finding", "%s is not a finding of this block", show(m["finding"]))
+		}
+	case "not_checked":
+		c.text(m, path, "why", false)
+	case "moved":
+		c.oneID(m, path, "decision")
+	}
+}
+
+// url checks that a field is an https link, or with https false also an
+// http one: an Artifact's link can be of a Console on the machine.
+func (c *blockChecker) url(m map[string]any, path, key string, nullable, https bool) {
+	v, ok := m[key]
+	if !ok || v == nil && nullable {
+		return
+	}
+	s, _ := v.(string)
+	u, err := neturl.Parse(s)
+	if err != nil || u.Host == "" || u.Scheme != "https" && (https || u.Scheme != "http") {
+		want := "an https"
+		if !https {
+			want = "an http or https"
+		}
+		c.problem(path+key, "%s is not %s link", show(v), want)
+	}
+}
+
+// oneID checks that a field is the id of a decision, D<n>.
+func (c *blockChecker) oneID(m map[string]any, path, key string) {
+	if s, _ := m[key].(string); !decisionID.MatchString(s) {
+		c.problem(path+key, "%s is not of the form D<n>", show(m[key]))
+	}
+}
+
+// decisionBlock checks a block of build decisions. A decision that changes
+// an earlier one is a new decision that supersedes it.
+func (c *blockChecker) decisionBlock(v map[string]any) {
+	m, _ := c.object("the block", v, []string{"version", "decisions"}, nil)
+	if c.version(m) == 2 {
+		c.problem("version", "a decision block is version 3")
+	}
+	decisions := c.list(m, "", "decisions")
+	if _, isList := m["decisions"].([]any); isList && len(decisions) == 0 {
+		c.problem("decisions", "is empty")
+	}
+	seen := map[string]bool{}
+	for i, d := range decisions {
+		path := fmt.Sprintf("decisions[%d]", i)
+		r, ok := c.object(path, d, []string{"id", "by", "decision", "why", "alternatives"}, []string{"about", "follow_up", "supersedes"})
+		if !ok {
+			continue
+		}
+		path += "."
+		c.id(r, path, decisionID, "D<n>", seen)
+		c.oneOf(r, path, "by", decisionBy)
+		c.text(r, path, "decision", false)
+		c.text(r, path, "why", false)
+		c.text(r, path, "about", true)
+		c.texts(r, path, "alternatives")
+		c.boolean(r, path, "follow_up")
+		if s := r["supersedes"]; s != nil {
+			c.oneID(r, path, "supersedes")
+			own, isID := idNumber(r["id"])
+			if n, ok := idNumber(s); ok && isID && n >= own {
+				c.problem(path+"supersedes", "%s is not a decision before %s", show(s), show(r["id"]))
+			}
+		}
+	}
+}
+
+// idNumber is the number of an id such as D3.
+func idNumber(v any) (int, bool) {
+	s, _ := v.(string)
+	if !decisionID.MatchString(s) {
+		return 0, false
+	}
+	n, err := strconv.Atoi(s[1:])
+	return n, err == nil
 }
 
 // droppedCounts checks the dropped of a block of version 2: the count of
@@ -393,6 +579,9 @@ func (c *blockChecker) finding(path string, v any, seen map[string]bool) {
 	path += "."
 	c.id(m, path, findingID, "F<n>", seen)
 	c.text(m, path, "reviewer", false)
+	if c.acceptance && m["reviewer"] != "acceptance" {
+		c.problem(path+"reviewer", "%s is not acceptance: each finding of an acceptance run is a criterion that the checker did not prove", show(m["reviewer"]))
+	}
 	c.oneOf(m, path, "kind", findingKinds)
 	c.oneOf(m, path, "severity", severities)
 	c.oneOf(m, path, "category", categories)
@@ -450,7 +639,11 @@ func (c *blockChecker) event(path string, v any, types []string) {
 			required = append(required, "why")
 		}
 		c.object(path, m, required, []string{"why", "tradeoffs", "approved_by"})
-		c.oneOf(m, in, "decision", decisions)
+		if c.acceptance {
+			c.oneOf(m, in, "decision", acceptanceDecisions)
+		} else {
+			c.oneOf(m, in, "decision", decisions)
+		}
 		c.text(m, in, "why", false)
 		c.text(m, in, "tradeoffs", false)
 		c.oneOf(m, in, "approved_by", []string{"author"})

@@ -66,7 +66,7 @@ func (r *Recorder) RefuseChildTokens(status int) {
 	r.refuseChildren = status
 }
 
-// RefusePath makes each later upload of path (as "evidence/notes.txt")
+// RefusePath makes each later upload of path (as "artifacts/notes.txt")
 // get 400, as SolidTrace gives for a path that it refuses.
 func (r *Recorder) RefusePath(path string) {
 	r.mu.Lock()

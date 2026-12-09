@@ -124,7 +124,7 @@ func startConfig(t *testing.T, sqlitePath string, clickHouse config.ClickHouse) 
 	cfg.LogsParquetPath = filepath.Join(dir, "logs_parquet")
 	cfg.SQLitePath = sqlitePath
 	cfg.MessageQueuePath = "../storage/sqlite/test/message_queue.sqlite3"
-	cfg.EvidencePath = filepath.Join(dir, "evidence")
+	cfg.ArtifactPath = filepath.Join(dir, "artifacts")
 	cfg.LogsDiskLimitBytes = 1 << 30
 	cfg.ClickHouse = clickHouse
 	return cfg

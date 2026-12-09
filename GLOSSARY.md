@@ -320,6 +320,18 @@ _Avoid_: dashboard, status page
 The record of a PR's reviews that the `open-pr` and `update-pr` skills write to a file in the folder of the **Agent session** with `solidtrace review final`, at the end of the Agent session (in an older Agent session, at the end of its final reply): each review run, each finding with every decision on it and its outcome, the problems that a person, an agent or a test run found and the reviews missed, and the confirmations. Each `update-pr` writes the next round of the same PR. SolidTrace keeps it from the uploaded Agent session, and the newest round is the PR's record.
 _Avoid_: PR record, review report, findings record
 
+**Tracker ticket**:
+An item of the team's issue tracker, such as a Linear issue, that a build starts from: its tracker, id, link, title and project, and its **Acceptance criteria**. SolidTrace keeps what the agent read from it in the **Review record**, and does not call the tracker. It is not an **Issue** (an error of a **Project**) or an **Agent task**.
+_Avoid_: issue, ticket (alone), story
+
+**Acceptance criterion**:
+One line of a **Tracker ticket** that says how the result must behave, numbered `AC1`, `AC2` and on in the ticket's order. At `open-pr` a checker that did not build the change checks each one, and the **Review record** keeps each result: proved, not proved, not checked or moved. A criterion that a check proved wrong is not done: its finding is fixed, or only the person decides it.
+_Avoid_: AC (alone), requirement, test case
+
+**Build decision**:
+A choice that the agent or the person made during a build, outside a review finding: a design, a scope, or an **Acceptance criterion** moved out of the work. The agent records it when it decides, and the notes of the **Review record** add a choice of the person that no one recorded. A changed decision is a new decision that supersedes the earlier one.
+_Avoid_: decision (alone), triage decision (that is a finding's), ADR
+
 **PR state**:
 Whether the PR of a **Review record** is open, merged or closed, as **Console** read it from Bitbucket Cloud or GitHub at most 10 minutes ago, with the target branch, the merge commit and the time of the merge or the close, and the PR's commits after its **Reviewed head**. Console does not read a merged or closed PR again, unless its last read had an error or was before Console kept the PR's title.
 _Avoid_: PR status, PR outcome
@@ -328,13 +340,17 @@ _Avoid_: PR status, PR outcome
 The commit that the last review of a PR saw: the `head` of the review run with the latest `start`, of the runs in the PR's newest **Review record** that have a `head`. The PR's commits after it are the commits that no review saw. A record from a CLI before v0.27.2 has none.
 _Avoid_: last reviewed commit, review head
 
-**Evidence file**:
-A screenshot, a video, or a Markdown text file that an agent uploads with `solidtrace evidence add` to prove a PR: a PNG, JPEG, WebP or GIF image, or an MP4 or WebM video, of at most 32 MiB, or a Markdown text file in UTF-8, of at most 1 MiB. It belongs to the **Agent session** that uploaded it. EventStore keeps it, and the PR body links to its page in **Console**, which each member of the **Organization** can open after sign-in. **Evidence Retention** deletes it.
-_Avoid_: attachment, artifact, upload, screenshot (alone), Evidence (alone), a file of a **Run**'s **Evidence**
+**Skill feedback**:
+A report that a member's agent sends through the **MCP server** when an output of a skill (such as a PR body from `open-pr`) did not help the person who read it: the skill, the kind (`missing_context`, `wrong_claim`, `unclear_word`, `too_long` or `other`), the trigger (`person` when a person asked for it, `agent` when the agent sent it by itself), the text, and optionally the PR and the **Agent session** of the agent that sent it. The plugin's `skill-feedback` skill sends it, only from a **Captured repository**. Console keeps it in the **Organization**, and every member reads it. A report is open until a member closes it, and a member can open it again. Members add notes to it, such as what they changed in the skill; a note is not changed or deleted. Several reports about one output stay separate.
+_Avoid_: feedback (alone), feedback report, PR feedback (that is a Run's)
 
-**Evidence Retention**:
-How many whole days the **Agent Project** keeps each **Evidence file**: 90 days to start, from 1 to 3650, set by an Admin. Then EventStore deletes the file, and the file's page says when and why. A change applies to the files that are already there. Separate from the Agent Project's **Retention**, which its Logs and **Agent sessions** follow.
-_Avoid_: evidence TTL, evidence expiry, file retention
+**Artifact**:
+A screenshot, a video, or a Markdown text file that an agent uploads with `solidtrace artifact add` to prove a PR: a PNG, JPEG, WebP or GIF image, or an MP4 or WebM video, of at most 32 MiB, or a Markdown text file in UTF-8, of at most 1 MiB. It belongs to the **Agent session** that uploaded it. EventStore keeps it, and the PR body links to its page in **Console**, which each member of the **Organization** can open after sign-in. **Artifact Retention** deletes it.
+_Avoid_: Evidence file, evidence (for the file), attachment, upload, screenshot (alone)
+
+**Artifact Retention**:
+How many whole days the **Agent Project** keeps each **Artifact**: 90 days to start, from 1 to 3650, set by an Admin. Then EventStore deletes the file, and the file's page says when and why. A change applies to the files that are already there. Separate from the Agent Project's **Retention**, which its Logs and **Agent sessions** follow.
+_Avoid_: Evidence Retention, artifact TTL, artifact expiry, file retention
 
 **Run**:
 One unit of work of the factory. A Run has one of two kinds. A task Run is the work that the factory gives to a coding agent, from its trigger until its PR is merged or declined, or 30 days pass with no activity. It continues across stops, and records who stepped in and the outcome of its PR. A **Dev environment** is a Run of the other kind, environment.
@@ -404,9 +420,9 @@ _Avoid_: autosave, backup
 A tool that starts **Runs** with signed requests to the **Dispatcher**'s generic webhook, with the secret that an Admin got when they made it. It belongs to one **Organization**, can be limited to some of its **Projects**, and is the actor of the Runs that it starts. A Log sender is not a Webhook sender.
 _Avoid_: webhook client, integration (alone)
 
-**Evidence**:
-What a **Run** shows to prove its work: the checks that the factory's tool ran, with their results and the end of their output, and the files that the agent attached.
-_Avoid_: proof, test results (alone), Evidence file (for a file that a Run's agent attached)
+**Run artifacts**:
+What a **Run** shows to prove its work: the checks that the factory's tool ran, with their results and the end of their output, and the files that the agent attached in the `artifacts/` folder of its **Agent session**.
+_Avoid_: Evidence, proof, test results (alone), Artifact (for the checks)
 
 **Cause report**:
 What a **Run** that an **Issue** or a **Monitor** started found: the cause of the problem, and the Logs, the code and the steps that prove it. The agent sends it with its done report. Such a Run opens a PR only when a check proves the fix; with no PR, its cause report is its result. The **Dispatcher** posts an Issue Run's cause report on the Issue as a comment by "Factory".
@@ -461,12 +477,14 @@ _Avoid_: command, mention, slash command
 - An **Organization** with **Require two-factor** admits only members who have **Two-factor**, with an **Authenticator app** or a **Passkey**
 - An **Agent session** belongs to its **Organization**'s **Agent Project**; an engineer's own Agent session has no **Run**, and is recorded only in a **Captured repository**
 - A **Review record** comes from the file that `solidtrace review final` writes in the folder of an **Agent session** (in an older Agent session, from its final reply). That file uploads with the Agent session. The Review record is in the same **Agent Project**, with the same **Retention**
+- A **Review record** names the **Tracker tickets** of its PR, the newest result of each of their **Acceptance criteria** with the older ones, and the **Build decisions** of its sessions
+- An **Acceptance criterion** that is not proved has a finding in the **Review record**; one that is moved names the **Build decision** that moved it
 - An **Agent session** has the **Agent tasks** that its agent and its subagents keep with `solidtrace task`, in one file that uploads with the Agent session
-- An **Agent session** has the **Evidence files** that its agent uploaded, and the PR body links to each of them
-- The **Agent Project**'s **Evidence Retention** decides when its **Evidence files** are deleted
+- An **Agent session** has the **Artifacts** that its agent uploaded, and the PR body links to each of them
+- The **Agent Project**'s **Artifact Retention** decides when its **Artifacts** are deleted
 - The **Agent Project**'s key sends Claude Code telemetry as **Logs** of the Agent Project; only the telemetry of a **Captured repository** is kept
 - A **Run** works in the repository that its **Project**'s **Factory settings** name, and its record is in the **Agent Project**
-- A **Run** that reports done shows its **Evidence**; with no check that passed, it shows no Evidence
+- A **Run** that reports done shows its **Run artifacts**; with no check that passed, it shows the flag "no artifacts"
 - A **Run** has one or more **Executions**, and usually one **Agent session**, which each Execution continues
 - The **Dispatcher** starts each **Execution** of a **Run**; SolidTrace keeps the Run's record
 - A **Dev environment** has one **Execution**, a **Take-over** by the person who started it, on a VM of its own that no other Run uses; after a lost VM, a new Execution continues it on the same VM, or on a new VM of its own; the delete of each of its VMs keeps the VM's disk as a **Kept disk**
@@ -483,4 +501,4 @@ _Avoid_: command, mention, slash command
 - "session" was being used for a coding agent's conversation as well as a signed-in browser; resolved: **Session** stays the signed-in browser, and an agent's conversation is an **Agent session**.
 - "run" was being used for one time an agent works on a machine and for the whole piece of work across stops; resolved: the whole piece of work is a **Run**, and each time it works on a machine is an **Execution**. A **Monitor**'s run and a **Chart** run are plain verbs, not a **Run**.
 - "checkpoint" was being used for a **Processing cursor** and for the factory's save on an interval; resolved: a **Checkpoint** is only the factory's save, and EventStore's position in its stored Events stays the **Processing cursor**.
-- "evidence" was being used for what a **Run** shows to prove its work, and for the screenshots, videos and Markdown text files that prove a PR; resolved: a Run's checks and attached files are its **Evidence**, a screenshot, a video or a Markdown text file that an agent uploads with `solidtrace evidence add` is an **Evidence file**, and the Evidence section of a PR body is a heading of the body, not a term.
+- "evidence" was being used for what a **Run** shows to prove its work, for the screenshots, videos and Markdown text files that prove a PR, and for the proof of a PR in its body and its **Review record**; resolved: a screenshot, a video or a Markdown text file that an agent uploads with `solidtrace artifact add` is an **Artifact**, and a Run's checks and attached files are its **Run artifacts**. "Evidence" is not a term. The Evidence section of a PR body is only a heading of the body, and "evidence" in a Review record is the events that show a finding or a confirmation.

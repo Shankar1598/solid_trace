@@ -29,7 +29,7 @@ CREATE TABLE projects (
 	id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
 	agent BOOLEAN DEFAULT FALSE NOT NULL,
 	created_at DATETIME NOT NULL,
-	evidence_retention_days INTEGER DEFAULT 90 NOT NULL,
+	artifact_retention_days INTEGER DEFAULT 90 NOT NULL,
 	log_retention_days INTEGER,
 	name VARCHAR,
 	organization_id INTEGER NOT NULL,
@@ -352,7 +352,7 @@ func TestConsoleSettings_LocalCacheHoursOutOfRangeOrMissingAreAnError(t *testing
 	assertInstanceSettings(t, settings, InstanceSettings{SQLQueriesEnabled: true, DefaultLogRetentionDays: 14})
 }
 
-func TestConsoleSettings_EvidenceRetentionIsEachAgentProjectsByOrganization(t *testing.T) {
+func TestConsoleSettings_ArtifactRetentionIsEachAgentProjectsByOrganization(t *testing.T) {
 	path, console := newConsoleDB(t)
 	settings := openConsoleSettings(t, path)
 	for _, project := range []struct {
@@ -362,16 +362,16 @@ func TestConsoleSettings_EvidenceRetentionIsEachAgentProjectsByOrganization(t *t
 	}{
 		{1, true, 7}, {2, true, nil}, {3, true, 0}, {4, true, 3651}, {5, false, 30},
 	} {
-		consoleExec(t, console, `INSERT INTO projects (agent, created_at, evidence_retention_days, name, organization_id, slug, updated_at)
+		consoleExec(t, console, `INSERT INTO projects (agent, created_at, artifact_retention_days, name, organization_id, slug, updated_at)
 			VALUES (?, datetime('now'), COALESCE(?, 90), 'Project', ?, 'project', datetime('now'))`,
 			project.agent, project.days, project.organizationID)
 	}
-	got, err := settings.EvidenceRetention()
+	got, err := settings.ArtifactRetention()
 	if err != nil {
-		t.Fatalf("EvidenceRetention: %v", err)
+		t.Fatalf("ArtifactRetention: %v", err)
 	}
 	if want := map[int64]int{1: 7, 2: 90, 3: 0, 4: 0}; !maps.Equal(got, want) {
-		t.Errorf("EvidenceRetention() = %v, want %v", got, want)
+		t.Errorf("ArtifactRetention() = %v, want %v", got, want)
 	}
 }
 

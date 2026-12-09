@@ -223,37 +223,37 @@ func (c *Client) uploadClient(ctx context.Context, size int) (context.Context, c
 	return ctx, cancel, &hc
 }
 
-const MaxEvidenceBytes = 32 << 20
+const MaxArtifactBytes = 32 << 20
 
-// MaxMarkdownEvidenceBytes is the most bytes of a Markdown Evidence file.
-const MaxMarkdownEvidenceBytes = 1 << 20
+// MaxMarkdownArtifactBytes is the most bytes of a Markdown Artifact.
+const MaxMarkdownArtifactBytes = 1 << 20
 
-// MaxEvidenceCaption is the most characters (runes) of the caption of an
-// Evidence file.
-const MaxEvidenceCaption = 200
+// MaxArtifactCaption is the most characters (runes) of the caption of an
+// Artifact.
+const MaxArtifactCaption = 200
 
-// Evidence is the server's answer to an upload of an Evidence file. URL is
+// Artifact is the server's answer to an upload of an Artifact. URL is
 // the file's page in Console. It starts with "/" when the server does not
 // know its Console URL.
-type Evidence struct {
+type Artifact struct {
 	ID          string `json:"id"`
 	URL         string `json:"url"`
 	ContentType string `json:"content_type"`
 	ByteSize    int64  `json:"byte_size"`
 }
 
-// AddEvidence uploads one Evidence file of an Agent session, with an
+// AddArtifact uploads one Artifact of an Agent session, with an
 // optional caption. The server finds the type from the bytes, so they go
 // with no Content-Encoding. The same bytes again to the same Agent session
 // give the first upload's answer.
-func (c *Client) AddEvidence(ctx context.Context, sessionID, caption string, data []byte) (Evidence, error) {
-	path := "/agent-sessions/" + url.PathEscape(sessionID) + "/evidence"
+func (c *Client) AddArtifact(ctx context.Context, sessionID, caption string, data []byte) (Artifact, error) {
+	path := "/agent-sessions/" + url.PathEscape(sessionID) + "/artifacts"
 	if caption != "" {
 		path += "?" + url.Values{"caption": {caption}}.Encode()
 	}
 	ctx, cancel, hc := c.uploadClient(ctx, len(data))
 	defer cancel()
-	var answer Evidence
+	var answer Artifact
 	err := c.callWith(ctx, hc, http.MethodPost, path, &requestBody{data: data}, &answer)
 	return answer, err
 }

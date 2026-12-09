@@ -20,7 +20,7 @@ import (
 //  2. The halt (haltLimit): the interrupt request, haltInterruptWait for the
 //     result, then the end procedure with haltEndWait.
 //  3. The save of the work (saveLimit) and the last upload of the
-//     transcript and evidence/ (lastUploadLimit), together.
+//     transcript and artifacts/ (lastUploadLimit), together.
 //  4. The save of the Factory memory (memorySaveLimit), then the end
 //     call, which reports what was saved, best effort.
 //

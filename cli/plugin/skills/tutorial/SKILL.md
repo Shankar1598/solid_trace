@@ -102,13 +102,13 @@ Skip it for a one-file fix, a text or style change, or a small config change. Ke
 
 ### 6. Close the PR
 
-Read the PR. The **Check these before you merge** part lists the findings that need your decision. When the PR gets comments or a check fails, type:
+Read the PR and its evidence. The **Check these before you merge** part lists the findings that need your decision. When something looks wrong, fix it yourself, or ask your agent to fix it. Then type what you fixed, and what is still to fix:
 
 ```
-/solidtrace:update-pr
+/solidtrace:update-pr I changed how the two kinds of pins merge. Also fix the empty state of the list.
 ```
 
-It shows each comment with its opinion. It fixes only what you approve, and it replies to each comment.
+It fixes what is still to fix, reviews the new commits, pushes, and adds the fixes to the PR body and the Review record as **Fixed after human review**. It does not read or answer the comments on the PR: to work on a comment, ask your agent.
 
 ### 7. Ask poteto-help when you are stuck
 
