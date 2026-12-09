@@ -381,12 +381,13 @@ func TestTwoProjectsInOneRepositoryWithDifferentFoldersKeepTheHostsOfBoth(t *tes
 
 func TestARunningExecutionKeepsItsHostsWhenTheSettingsNameAnotherRepository(t *testing.T) {
 	env, ana := newEnv(t)
-	env.Forge.Push("example/shop", "main", map[string]string{factoryFile(""): `allowed_hosts = ["api.stripe.com"]`},
-		"Extra hosts")
+	env.Forge.Push("example/shop", "main", map[string]string{factoryFile(""): `allowed_hosts = ["api.stripe.com"]` +
+		docsServer}, "Extra hosts")
 	here, reached := marker(t)
 	proceed := filepath.Join(t.TempDir(), "proceed")
 	env.Runner.Agent(takeTask, here, shell(`while [ ! -e `+proceed+` ]; do sleep 0.05; done; `+
-		`grep -qx api.stripe.com `+env.Config.SquidAllowlist+` && solidtrace report --outcome done --summary "Reached it"`),
+		`grep -qx api.stripe.com `+env.Config.SquidAllowlist+` && grep -qx `+docsHost+` `+env.Config.SquidAllowlist+
+		` && solidtrace report --outcome done --summary "Reached it"`),
 		reply, result, waitForEnd)
 	id := start(t, env, ana, "Fix the cart")
 	reached()
@@ -396,8 +397,10 @@ func TestARunningExecutionKeepsItsHostsWhenTheSettingsNameAnotherRepository(t *t
 		"repository": "bitbucket.org/example/other", "connection": factorytest.ForgeConnection}); a.Status != http.StatusOK {
 		t.Fatalf("save the settings of shop: %d %s", a.Status, a.Body)
 	}
-	if !slices.Contains(strings.Split(env.Allowlist(), "\n"), "api.stripe.com") {
-		t.Errorf("while the Execution runs, the allowlist has no api.stripe.com:\n%s", env.Allowlist())
+	for _, host := range []string{"api.stripe.com", docsHost} {
+		if !slices.Contains(strings.Split(env.Allowlist(), "\n"), host) {
+			t.Errorf("while the Execution runs, the allowlist has no %s:\n%s", host, env.Allowlist())
+		}
 	}
 	if err := os.WriteFile(proceed, nil, 0o644); err != nil {
 		t.Fatal(err)
@@ -420,11 +423,13 @@ func TestAFailedSquidReloadFailsARunThatNeedsAnExtraHostAndTheNextChangeReloadsA
 	// A Run with no extra host does not need the reload.
 	runDone(t, env, ana)
 
-	env.Forge.Push("example/shop", "main", map[string]string{factoryFile(""): `allowed_hosts = ["api.stripe.com"]`},
-		"Extra hosts")
-	run := waitFor(t, env, ana, start(t, env, ana, "Fix the cart"), dispatcherapi.StateFailed)
-	if !strings.Contains(run.Reason, "Squid allowlist") || !strings.Contains(run.Reason, "reload Squid") {
-		t.Errorf("the reason %q does not name the Squid allowlist and the reload", run.Reason)
+	// The host of an MCP server is an extra host too.
+	for _, file := range []string{docsServer, `allowed_hosts = ["api.stripe.com"]`} {
+		env.Forge.Push("example/shop", "main", map[string]string{factoryFile(""): file}, "Extra hosts")
+		run := waitFor(t, env, ana, start(t, env, ana, "Fix the cart"), dispatcherapi.StateFailed)
+		if !strings.Contains(run.Reason, "Squid allowlist") || !strings.Contains(run.Reason, "reload Squid") {
+			t.Errorf("%s: the reason %q does not name the Squid allowlist and the reload", file, run.Reason)
+		}
 	}
 	if got := env.SquidReloads(); got != reloads {
 		t.Errorf("Squid got %d reloads while it was down, want %d", got, reloads)

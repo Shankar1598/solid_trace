@@ -1,7 +1,10 @@
 package wrapper_test
 
 import (
+	"database/sql"
+	"maps"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -21,6 +24,15 @@ headers = { Authorization = "Bearer ${LINEAR_TOKEN}", "X-Team" = "shop" }
 
 const linearToken = "lin_api_value-for-the-mcp-tests"
 
+// docsServer is an MCP server with no header: it needs no Run secret.
+const docsServer = `
+[[mcp_servers]]
+name = "docs"
+url = "https://` + docsHost + `/mcp"
+`
+
+const docsHost = "mcp.docs.example.org"
+
 // setRunSecret sets the Run secret name of the Project shop, as an Admin.
 func setRunSecret(t *testing.T, env *factorytest.Env, name, value string) {
 	t.Helper()
@@ -36,10 +48,7 @@ func wantLinear(t *testing.T, task dispatcherapi.Task) {
 	t.Helper()
 	want := []dispatcherapi.MCPServer{{Name: "linear", URL: "https://mcp.linear.app/mcp",
 		Headers: map[string]string{"Authorization": "Bearer " + linearToken, "X-Team": "shop"}}}
-	if !slices.EqualFunc(task.MCPServers, want, func(a, b dispatcherapi.MCPServer) bool {
-		return a.Name == b.Name && a.URL == b.URL && len(a.Headers) == len(b.Headers) &&
-			a.Headers["Authorization"] == b.Headers["Authorization"] && a.Headers["X-Team"] == b.Headers["X-Team"]
-	}) || !slices.Equal(task.Secrets, []string{linearToken}) {
+	if !reflect.DeepEqual(task.MCPServers, want) || !slices.Equal(task.Secrets, []string{linearToken}) {
 		t.Errorf("the task has the MCP servers %+v and the secrets %q; want %+v and the value of LINEAR_TOKEN",
 			task.MCPServers, task.Secrets, want)
 	}
@@ -49,10 +58,7 @@ func wantLinear(t *testing.T, task dispatcherapi.Task) {
 // MCP servers with the Run secrets in their headers. An Issue or a
 // Monitor Run also keeps its MCP token of SolidTrace.
 func TestEachTaskRunGetsTheMCPServersWithTheRunSecrets(t *testing.T) {
-	starts := map[string]func(t *testing.T, env *factorytest.Env, ana *factorytest.Person) string{}
-	for name, startRun := range runStarts {
-		starts[name] = startRun
-	}
+	starts := maps.Clone(runStarts)
 	for name, attributes := range map[string]map[string]string{
 		"an Issue": issueAttributes("7"), "a Monitor": monitorAttributes("12"),
 	} {
@@ -126,6 +132,35 @@ func TestAnMCPServerWithNoRunSecretFailsTheRunWithTheReason(t *testing.T) {
 	wantFailed(start(t, env, ana, "Fix the cart a third time"))
 	if runs := len(env.Runner.Dispatched()); runs != 2 {
 		t.Errorf("the Runner started %d Executions, want 2: the done Run and the Run whose task call failed", runs)
+	}
+}
+
+// A Run secret whose value does not open with the Dispatcher's key fails
+// the Run at its dispatch with the reason, before a machine starts.
+func TestARunSecretThatDoesNotOpenFailsTheRunAtItsDispatch(t *testing.T) {
+	env, ana := newEnv(t)
+	env.Forge.Push("example/shop", "main", map[string]string{factoryFile(""): linearServer}, "The Linear server")
+	setRunSecret(t, env, "LINEAR_TOKEN", linearToken)
+	setRunSecret(t, env, "NOTION_TOKEN", "ntn_value-for-the-mcp-tests")
+	// A sealed value opens only for its own name.
+	db, err := sql.Open("sqlite3", "file:"+env.Config.Database+"?_busy_timeout=5000")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`UPDATE run_secrets SET value = (SELECT value FROM run_secrets WHERE name = 'NOTION_TOKEN')
+		WHERE name = 'LINEAR_TOKEN'`); err != nil {
+		t.Fatal(err)
+	}
+
+	run := waitFor(t, env, ana, start(t, env, ana, "Fix the cart"), dispatcherapi.StateFailed)
+	want := "the Dispatcher could not open the Run secrets of the Project: " +
+		"the Run secret LINEAR_TOKEN does not open with the Dispatcher's key"
+	if run.Reason != want {
+		t.Errorf("the reason is %q, want %q", run.Reason, want)
+	}
+	if got := env.Runner.Dispatched(); len(got) != 0 {
+		t.Errorf("the Runner started %d Executions of a Run whose Run secret does not open", len(got))
 	}
 }
 
