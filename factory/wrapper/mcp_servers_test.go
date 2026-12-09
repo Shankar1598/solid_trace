@@ -67,10 +67,16 @@ type harnessMCPServer struct {
 	HeadersHelper string            `json:"headersHelper"`
 }
 
+// copyMCPConfig is the shell command that copies the harness's
+// --mcp-config to the file kept.
+func copyMCPConfig(kept string) string {
+	return `cp "$` + fakeharness.EnvMCPConfig + `" ` + kept
+}
+
 // keepMCPConfig is a step that copies the harness's --mcp-config to the
 // file kept.
 func keepMCPConfig(kept string) string {
-	return shell(`cp "$` + fakeharness.EnvMCPConfig + `" ` + kept)
+	return shell(copyMCPConfig(kept))
 }
 
 // keptMCPServers are the servers of the MCP configuration that
@@ -208,7 +214,7 @@ func TestTheValueOfARunSecretIsMaskedInWhatTheWrapperSends(t *testing.T) {
 	masked := strings.Repeat("*", len(linearToken))
 	says := strings.Replace(reply, "Done.", "The token is "+linearToken, 1)
 	env.Runner.Agent(takeTask, initLine(t),
-		shell(`cp "$`+fakeharness.EnvMCPConfig+`" "$SOLIDTRACE_ARTIFACTS_DIR/mcp.json"`), commitStep,
+		shell(copyMCPConfig(`"$SOLIDTRACE_ARTIFACTS_DIR/mcp.json"`)), commitStep,
 		shell(`solidtrace pr --title "Fix `+linearToken+`" --description "Uses `+linearToken+`"`),
 		says, reportStep("--outcome", "done", "--summary", "Read "+linearToken), result, waitForEnd)
 
@@ -234,6 +240,31 @@ func TestTheValueOfARunSecretIsMaskedInWhatTheWrapperSends(t *testing.T) {
 		if bytes.Contains(up.Bytes, []byte(linearToken)) {
 			t.Errorf("the upload of %s has the value of LINEAR_TOKEN", up.Path)
 		}
+	}
+}
+
+// A value with '&', '<' or '>' is masked in the report and in the PR's
+// title and description. The calls to the Dispatcher have no HTML
+// escapes, so their JSON has the value as the mask finds it.
+func TestAValueWithHTMLCharactersIsMaskedInTheReportAndThePR(t *testing.T) {
+	const value = "lin&api<v>-value"
+	env, ana := newEnv(t)
+	env.Forge.Push("example/shop", "main", map[string]string{factoryFile(""): linearServer}, "The Linear server")
+	setRunSecret(t, env, "LINEAR_TOKEN", value)
+	masked := strings.Repeat("*", len(value))
+	env.Runner.Agent(takeTask, initLine(t), commitStep,
+		shell(`solidtrace pr --title "Fix `+value+`" --description "Uses `+value+`"`),
+		reply, reportStep("--outcome", "done", "--summary", "Read "+value), result, waitForEnd)
+
+	if run := waitFor(t, env, ana, start(t, env, ana, "Fix the cart"), dispatcherapi.StateDone); run.Summary != "Read "+masked {
+		t.Errorf("the report's summary is %q, want %q", run.Summary, "Read "+masked)
+	}
+	prs := env.Forge.PRs("example/shop")
+	if len(prs) != 1 {
+		t.Fatalf("want one PR, got %+v", prs)
+	}
+	if prs[0].Title != "Fix "+masked || !strings.HasPrefix(prs[0].Description, "Uses "+masked) {
+		t.Errorf("the PR has the title %q and the description %q", prs[0].Title, prs[0].Description)
 	}
 }
 

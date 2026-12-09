@@ -17,7 +17,6 @@ import (
 
 	"github.com/solidtrace/cli/dispatcherapi"
 	"github.com/solidtrace/factory/internal/factorytest"
-	"github.com/solidtrace/factory/internal/fakeharness"
 	"github.com/solidtrace/factory/internal/killboundary"
 	"github.com/solidtrace/factory/internal/recorder"
 	"github.com/solidtrace/factory/wrapper"
@@ -269,7 +268,7 @@ func TestATakeOverOfAnIssueRunKeepsItsMCPServersWithTheTakeOversToken(t *testing
 		t.Errorf("the interactive harness has the MCP servers %v, want linear and solidtrace", init["mcp_servers"])
 	}
 	kept := filepath.Join(t.TempDir(), "mcp.json")
-	typeLine(t, env, terminal, `!cp "$`+fakeharness.EnvMCPConfig+`" `+kept+` && echo kept`, "kept")
+	typeLine(t, env, terminal, "!"+copyMCPConfig(kept)+" && echo kept", "kept")
 	wantHarnessLinear(t, keptMCPServers(t, kept), true)
 	mcp := mcpTokens(env)
 	if len(mcp) != 2 {
@@ -285,6 +284,30 @@ func TestATakeOverOfAnIssueRunKeepsItsMCPServersWithTheTakeOversToken(t *testing
 	if tokens := mcpTokens(env); !tokens[1].Revoked {
 		t.Error("the end step did not revoke the take-over's MCP token")
 	}
+}
+
+// The take-over of a person's Run, which has no MCP token, gets the
+// Factory file's MCP servers in its --mcp-config.
+func TestATakeOverOfAPersonsRunGetsTheFactoryFilesMCPServers(t *testing.T) {
+	env, ana := newEnv(t)
+	env.Forge.Push("example/shop", "main", map[string]string{factoryFile(""): linearServer}, "The Linear server")
+	setRunSecret(t, env, "LINEAR_TOKEN", linearToken)
+	id := inToolCallRun(t, env, ana)
+
+	takeOverCLI(t, env, ana, id)
+	_, terminal := takeOverTerminal(t, env, ana, id)
+
+	if servers, _ := screenInit(t, env.Runner.TakeOver.Screen(terminal))["mcp_servers"].([]any); len(servers) != 1 {
+		t.Errorf("the interactive harness has the MCP servers %v, want linear", servers)
+	}
+	kept := filepath.Join(t.TempDir(), "mcp.json")
+	typeLine(t, env, terminal, "!"+copyMCPConfig(kept)+" && echo kept", "kept")
+	wantHarnessLinear(t, keptMCPServers(t, kept), false)
+	if mcp := mcpTokens(env); len(mcp) != 0 {
+		t.Errorf("a person's Run got the MCP tokens %+v, want none", mcp)
+	}
+	leave(t, env, terminal)
+	waitFor(t, env, ana, id, dispatcherapi.StateWaitingOnPerson)
 }
 
 // The file with the interactive harness's environment (it has the account
