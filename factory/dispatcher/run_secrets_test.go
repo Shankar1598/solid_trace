@@ -80,7 +80,7 @@ func TestOnlyAnAdminSetsAndDeletesARunSecretAndAnMCPTokenIsRefused(t *testing.T)
 		Scope: "mcp mcp:read", Organizations: []recorder.Organization{{ID: 7, Slug: "example", Role: "admin"}}})
 	for verb, a := range map[string]factorytest.Answer{
 		"list":   env.API(mcpToken, "GET", "/api/v1/projects/shop/secrets", nil),
-		"set":    env.API(mcpToken, "PUT", "/api/v1/projects/shop/secrets/LINEAR_TOKEN", dispatcherapi.SetRunSecret{Value: "x"}),
+		"set":    env.API(mcpToken, "PUT", "/api/v1/projects/shop/secrets/LINEAR_TOKEN", dispatcherapi.SetRunSecret{Value: runSecretValue}),
 		"delete": env.API(mcpToken, "DELETE", "/api/v1/projects/shop/secrets/LINEAR_TOKEN", nil),
 	} {
 		if a.Status != http.StatusForbidden || !strings.Contains(string(a.Body), "no factory scope") {
@@ -122,6 +122,7 @@ func TestARunSecretThatIsNotValidIsRefused(t *testing.T) {
 		{"a value with a line break", "LINEAR_TOKEN", dispatcherapi.SetRunSecret{Value: "lin\nzq9"}, "no space"},
 		{"a value with DEL", "LINEAR_TOKEN", dispatcherapi.SetRunSecret{Value: "lin\x7fzq9"}, "no space"},
 		{"a value with a UTF-8 character", "LINEAR_TOKEN", dispatcherapi.SetRunSecret{Value: "lin\u00e9zq9"}, "no space"},
+		{"a value of 7 characters", "LINEAR_TOKEN", dispatcherapi.SetRunSecret{Value: "zq9abcd"}, "at least 8 characters"},
 		{"a value over 8 KiB", "LINEAR_TOKEN", dispatcherapi.SetRunSecret{Value: "zq9" + strings.Repeat("s", 8<<10-2)},
 			"at most 8 KiB"},
 		{"an unknown field", "LINEAR_TOKEN", map[string]string{"value": "zq9", "secret": "zq9"}, "a JSON object with value"},
@@ -138,11 +139,14 @@ func TestARunSecretThatIsNotValidIsRefused(t *testing.T) {
 	if a := dana.API("PUT", path+"LINEAR_TOKEN", dispatcherapi.SetRunSecret{Value: strings.Repeat("s", 8<<10)}); a.Status != http.StatusOK {
 		t.Errorf("a value of 8 KiB: %d %s, want 200", a.Status, a.Body)
 	}
+	if a := dana.API("PUT", path+"LINEAR_TOKEN", dispatcherapi.SetRunSecret{Value: "zq9abcde"}); a.Status != http.StatusOK {
+		t.Errorf("a value of 8 characters: %d %s, want 200", a.Status, a.Body)
+	}
 	if a := dana.API("DELETE", path+"NOTION_TOKEN", nil); a.Status != http.StatusNotFound ||
 		!strings.Contains(string(a.Body), "has no Run secret NOTION_TOKEN") {
 		t.Errorf("a delete of a name that the Project does not have: %d %s, want 404", a.Status, a.Body)
 	}
-	if a := dana.API("PUT", "/api/v1/projects/gone/secrets/LINEAR_TOKEN", dispatcherapi.SetRunSecret{Value: "v"}); a.Status !=
+	if a := dana.API("PUT", "/api/v1/projects/gone/secrets/LINEAR_TOKEN", dispatcherapi.SetRunSecret{Value: runSecretValue}); a.Status !=
 		http.StatusNotFound {
 		t.Errorf("a set in a Project that SolidTrace does not have: %d %s, want 404", a.Status, a.Body)
 	}

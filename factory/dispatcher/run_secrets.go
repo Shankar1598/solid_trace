@@ -32,6 +32,15 @@ var runSecretName = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,63}$`)
 const badRunSecretName = "a Run secret's name is 1 to 64 capital letters, digits and _, and starts with a letter, " +
 	"such as LINEAR_TOKEN"
 
+// minRunSecret is the length of the shortest Run secret value. The
+// wrapper changes each value to '*' in all that it sends (its mask). A
+// short value, such as 42 or id, is also in JSON keys and numbers, so its
+// mask would break each call to the Dispatcher and each transcript line.
+const minRunSecret = 8
+
+var shortRunSecret = fmt.Sprintf("a Run secret's value has at least %d characters, because the wrapper masks each "+
+	"value in what it sends. Write a header value that is not secret in the Factory file", minRunSecret)
+
 // runSecretPurpose is the purpose of a sealed Run secret, so that a
 // sealed value copied to another Project's or name's row does not open.
 func runSecretPurpose(organizationID, projectID, name string) string {
@@ -72,8 +81,12 @@ func (d *Dispatcher) setRunSecret(w http.ResponseWriter, r *http.Request, p pers
 	}
 	value := strings.TrimSpace(set.Value)
 	// The value goes in an HTTP header.
-	if problem := checkLineToken(value, "a Run secret needs its value ("+atMostMaxToken+")",
-		"a Run secret's value is printable ASCII with no space or line break"); problem != "" {
+	problem := checkLineToken(value, "a Run secret needs its value ("+atMostMaxToken+")",
+		"a Run secret's value is printable ASCII with no space or line break")
+	if problem == "" && len(value) < minRunSecret {
+		problem = shortRunSecret
+	}
+	if problem != "" {
 		writeProblem(w, http.StatusBadRequest, problem)
 		return
 	}

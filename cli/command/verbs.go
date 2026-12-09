@@ -287,7 +287,8 @@ solidtrace projects secrets set [--dispatcher URL] PROJECT NAME < VALUE
     Set the Run secret NAME, such as LINEAR_TOKEN, with the value on
     stdin, or replace its value (an Admin only). The MCP servers of the
     Factory file use it as ${NAME} in a header. The value is printable
-    ASCII with no space, at most 8 KiB. The Dispatcher keeps it
+    ASCII with no space, 8 characters to 8 KiB. A header value that is
+    not secret stays in the Factory file. The Dispatcher keeps it
     encrypted, and nobody can read it back. The next task Run of the
     Project gets it. Give each secret the least access that the agent
     needs: text from an Issue, a Log or a ticket can steer the agent.
