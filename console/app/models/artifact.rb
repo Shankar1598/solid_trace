@@ -28,6 +28,10 @@ class Artifact < ApplicationRecord
     content_type == "text/markdown"
   end
 
+  def html?
+    content_type == "text/html"
+  end
+
   def listed
     {
       id: id, caption: caption, content_type: content_type, byte_size: byte_size, agent_session_id: agent_session_id,

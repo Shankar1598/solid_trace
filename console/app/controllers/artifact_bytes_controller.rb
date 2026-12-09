@@ -6,9 +6,16 @@ class ArtifactBytesController < ApplicationController
 
   FILE_HEADERS = %w[Content-Type Content-Range Accept-Ranges Content-Disposition ETag].freeze
 
+  # An HTML page runs its own scripts in a sandbox with no origin. It loads
+  # nothing from another place, and only a Console page can hold its frame.
+  PAGE_POLICY = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; " \
+                "img-src data: blob:; font-src data:; media-src data: blob:; form-action 'none'; frame-ancestors 'self'; base-uri 'none'"
+
   def show
     file = @current_org.artifacts.find(params[:id].downcase)
-    response.headers.merge!("X-Content-Type-Options" => "nosniff", "Content-Security-Policy" => "sandbox", "Cache-Control" => "private")
+    return redirect_to artifact_path(id: file.id), status: :see_other if file.html? && request.headers["Sec-Fetch-Dest"] != "iframe"
+
+    response.headers.merge!("X-Content-Type-Options" => "nosniff", "Cache-Control" => "private", **policy_headers(file))
     return render plain: "Gone", status: :gone if file.deleted?
 
     keep_in_browser(file)
@@ -18,6 +25,15 @@ class ArtifactBytesController < ApplicationController
   end
 
   private
+
+  # A browser keeps the bytes of a page for its frame only: an open of the
+  # file URL in a tab must come to this action again, to go to the
+  # Artifact page.
+  def policy_headers(file)
+    return { "Content-Security-Policy" => "sandbox" } unless file.html?
+
+    { "Content-Security-Policy" => PAGE_POLICY, "Vary" => "Sec-Fetch-Dest" }
+  end
 
   def keep_in_browser(file)
     response.headers["ETag"] = %("#{file.sha256}")
