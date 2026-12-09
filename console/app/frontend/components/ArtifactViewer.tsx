@@ -125,14 +125,15 @@ function ArtifactDeletedNotice({ createdAt, deletedAt }: { createdAt: string; de
 }
 
 const FIT = {
-  popup: { video: 'max-h-full', text: 'max-h-full overflow-y-auto', image: 'max-h-full' },
-  page: { video: 'max-h-[75vh]', text: '', image: 'max-h-[75vh]' },
+  popup: { video: 'max-h-full', html: 'h-full', text: 'max-h-full overflow-y-auto', image: 'max-h-full' },
+  page: { video: 'max-h-[75vh]', html: 'h-[80vh]', text: '', image: 'max-h-[75vh]' },
 } as const
 
 /**
  * What an Artifact shows, by its kind: the notice of a deleted file,
- * the video with its speed control, the text of a Markdown file, or the
- * image. In the popup each fits the window; on the file's page, the page.
+ * the video with its speed control, an HTML page in a sandboxed frame,
+ * the text of a Markdown file, or the image. In the popup each fits the
+ * window; on the file's page, the page.
  */
 export function ArtifactBody({ file, fit }: { file: Artifact; fit: keyof typeof FIT }) {
   const slug = usePage<SharedProps>().props.current_org?.slug ?? ''
@@ -141,6 +142,7 @@ export function ArtifactBody({ file, fit }: { file: Artifact; fit: keyof typeof 
   switch (shown.kind) {
     case 'deleted': return <ArtifactDeletedNotice createdAt={file.created_at} deletedAt={shown.deletedAt} />
     case 'video': return <ArtifactPlayer src={src} title={artifactTitle(file)} chapters={file.chapters} className={FIT[fit].video} />
+    case 'html': return <iframe src={src} sandbox="allow-scripts" referrerPolicy="no-referrer" title={artifactTitle(file)} className={cn('w-full border bg-white', FIT[fit].html)} data-artifact="html" />
     case 'text': return <ArtifactText src={src} className={FIT[fit].text} />
     case 'image': return <img src={src} alt={artifactTitle(file)} className={cn('max-w-full border object-contain', FIT[fit].image)} data-artifact="image" />
   }
@@ -148,9 +150,9 @@ export function ArtifactBody({ file, fit }: { file: Artifact; fit: keyof typeof 
 
 /**
  * The popup of one Artifact of `files`, the one whose id is `openId`:
- * the image fit to the window, the video with its speed control, the text
- * of a Markdown file, which scrolls in its panel, or the notice of a
- * deleted file; its whole caption; and the previous and the
+ * the image fit to the window, the video with its speed control, an HTML
+ * page or the text of a Markdown file, which scroll in their panel, or
+ * the notice of a deleted file; its whole caption; and the previous and the
  * next file (the buttons, or ← and →). Esc closes it. "More info" opens the
  * file's own page.
  */
