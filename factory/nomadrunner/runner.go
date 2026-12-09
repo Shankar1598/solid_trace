@@ -1,3 +1,11 @@
+// Package nomadrunner is the Runner of the MVP: Nomad. Each machine kind
+// has a parameterized batch job, in the node pool of the kind's name. An
+// Execution is one dispatch of that job, with the Run id and the first
+// Execution's id in the meta. An Execution that must run on one node (a
+// dev environment's VM) has its own batch job from the same template,
+// with a constraint on the node's name. The job reserves all the memory of the
+// machine, so one Run works on each machine. Nomad never restarts or
+// reschedules the task.
 package nomadrunner
 
 import (
@@ -157,20 +165,14 @@ func (r *Runner) JWKSURL() string {
 func (r *Runner) JobID(kind string) string { return r.cfg.JobPrefix + "-" + kind }
 
 func (r *Runner) kind(name string) (dispatcher.MachineKind, bool) {
-	if name == "" {
-		name = r.cfg.DefaultKind
-	}
-	for _, k := range r.cfg.Kinds {
-		if name == "" || k.Name == name {
-			return k, true
-		}
-	}
-	return dispatcher.MachineKind{}, false
+	return dispatcher.FindMachineKind(r.cfg.Kinds, r.cfg.DefaultKind, name)
 }
 
+// ours tells if a job is a dispatch of one of the Runner's jobs, or the
+// own job of an Execution on one node (registerOnNode).
 func (r *Runner) ours(jobID string) bool {
-	parent, _, ok := strings.Cut(jobID, "/dispatch-")
-	if !ok {
+	parent, child, ok := strings.Cut(jobID, "/")
+	if !ok || (!strings.HasPrefix(child, "dispatch-") && !strings.HasPrefix(child, executionJobMark)) {
 		return false
 	}
 	for _, k := range r.cfg.Kinds {
@@ -190,6 +192,9 @@ func (r *Runner) Dispatch(ctx context.Context, e dispatcher.RunnerExecution) (st
 		}
 		return "", fmt.Errorf("the machine kind %q is not one of the operator's kinds (%s)", e.MachineKind, strings.Join(names, ", "))
 	}
+	if e.Node != "" {
+		return r.registerOnNode(ctx, kind, e)
+	}
 	if err := r.register(ctx, kind); err != nil {
 		return "", err
 	}
@@ -206,6 +211,33 @@ func (r *Runner) Dispatch(ctx context.Context, e dispatcher.RunnerExecution) (st
 	return resp.DispatchedJobID, nil
 }
 
+// executionJobMark starts the part after the kind's job in the ID of an
+// Execution's own job: <JobPrefix>-<kind>/execution-<execution>.
+const executionJobMark = "execution-"
+
+// registerOnNode registers the Execution's own batch job, which runs only
+// on the node e.Node (a dev environment's VM): a dispatch cannot set a
+// constraint. It has the kind's template, with the Run and the Execution
+// in the job's meta in place of the dispatch meta, so that the task and
+// its workload identity are the same. It gives the job as the workload.
+func (r *Runner) registerOnNode(ctx context.Context, kind dispatcher.MachineKind, e dispatcher.RunnerExecution) (string, error) {
+	job := r.job(kind)
+	id := r.JobID(kind.Name) + "/" + executionJobMark + e.Execution
+	job.ID, job.Name = &id, &id
+	job.ParameterizedJob = nil
+	job.Meta = map[string]string{MetaRun: e.Run, MetaExecution: e.Execution}
+	job.Constrain(api.NewConstraint("${node.unique.name}", "=", e.Node))
+	if _, _, err := r.client.Jobs().Register(job, (&api.WriteOptions{}).WithContext(ctx)); err != nil {
+		return "", fmt.Errorf("register the Nomad job %s: %w", id, err)
+	}
+	r.mu.Lock()
+	r.executions[id] = e.Execution
+	r.mu.Unlock()
+	return id, nil
+}
+
+// register registers the kind's job, one time for each Runner, so that a
+// change of the template or of the kind applies after a restart.
 func (r *Runner) register(ctx context.Context, kind dispatcher.MachineKind) error {
 	r.mu.Lock()
 	done := r.registered[kind.Name]

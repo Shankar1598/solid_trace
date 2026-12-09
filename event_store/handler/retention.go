@@ -12,13 +12,20 @@ type DailyPass interface {
 	RunDailyPass() (logprocessing.RetentionPass, error)
 }
 
+// RegisterRetentionRoute mounts POST /retention on the loopback query
+// listener: it runs the daily pass of Retention and Artifact Retention now,
+// for an operator or a test that cannot wait for the next UTC day.
+//
+// It answers {"days_ms", "artifacts_ms", "artifacts_deleted",
+// "objects_with_no_row_deleted"}, with 500 and an error as well when a part
+// failed.
 func RegisterRetentionRoute(app *fiber.App, cleanup DailyPass) {
 	app.Post("/retention", func(c *fiber.Ctx) error {
 		pass, err := cleanup.RunDailyPass()
 		answer := fiber.Map{
 			"days_ms":                     milliseconds(pass.DaysTook),
-			"evidence_ms":                 milliseconds(pass.EvidenceTook),
-			"evidence_files_deleted":      pass.Deleted,
+			"artifacts_ms":                milliseconds(pass.ArtifactsTook),
+			"artifacts_deleted":           pass.Deleted,
 			"objects_with_no_row_deleted": pass.Unreferenced,
 		}
 		if err != nil {

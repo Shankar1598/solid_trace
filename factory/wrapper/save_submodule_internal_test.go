@@ -3,6 +3,7 @@ package wrapper
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,23 +17,40 @@ func submoduleExecution(t *testing.T) (e *execution, remote, lib string) {
 	return nestedSubmoduleExecution(t, 0)
 }
 
+// nestedSubmoduleExecution is submoduleExecution where lib has a
+// submodule vendor/lib of its own, and so on for the given number of
+// levels: each commit of lib has the one before it as its submodule. Each
+// level is its own repository (lib.git is the first level, then lib1.git
+// and so on), so that each level's save has its own ref.
 func nestedSubmoduleExecution(t *testing.T, levels int) (e *execution, remote, lib string) {
 	t.Helper()
 	dir := t.TempDir()
+	// name is the repository of the submodule at level depth (1 is a
+	// submodule of the checkout).
+	name := func(depth int) string {
+		if depth == 1 {
+			return "lib.git"
+		}
+		return fmt.Sprintf("lib%d.git", depth-1)
+	}
 	lib = filepath.Join(dir, "lib.git")
 	libSeed := filepath.Join(dir, "lib-seed")
-	gitRun(t, "init", "-q", "--bare", "-b", "main", lib)
 	gitRun(t, "init", "-q", "-b", "main", libSeed)
 	commitFiles(t, libSeed, map[string]string{"lib.txt": "one\n"}, "The lib")
-	gitRun(t, "-C", libSeed, "push", "-q", lib, "main")
-	libCommit := gitRun(t, "-C", libSeed, "rev-parse", "HEAD")
-	for range levels {
-		writeFiles(t, libSeed, map[string]string{".gitmodules": "[submodule \"lib\"]\n\tpath = vendor/lib\n\turl = ../lib.git\n"})
+	push := func(depth int) string {
+		bare := filepath.Join(dir, name(depth))
+		gitRun(t, "init", "-q", "--bare", "-b", "main", bare)
+		gitRun(t, "-C", libSeed, "push", "-q", bare, "main")
+		return gitRun(t, "-C", libSeed, "rev-parse", "HEAD")
+	}
+	libCommit := push(levels + 1)
+	for depth := levels; depth >= 1; depth-- {
+		writeFiles(t, libSeed, map[string]string{".gitmodules": "[submodule \"lib\"]\n\tpath = vendor/lib\n\turl = ../" +
+			name(depth+1) + "\n"})
 		gitRun(t, "-C", libSeed, "add", ".gitmodules")
 		gitRun(t, "-C", libSeed, "update-index", "--add", "--cacheinfo", "160000,"+libCommit+",vendor/lib")
 		gitRun(t, "-C", libSeed, "-c", "user.name=T", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "Nest the lib")
-		gitRun(t, "-C", libSeed, "push", "-q", lib, "main")
-		libCommit = gitRun(t, "-C", libSeed, "rev-parse", "HEAD")
+		libCommit = push(depth)
 	}
 
 	remote, seed := seedRemote(t, dir)
@@ -49,6 +67,7 @@ func nestedSubmoduleExecution(t *testing.T, levels int) (e *execution, remote, l
 	e = setupExecution(t, cfg, &log, task)
 	e.clock, e.environ = realClock{}, append(os.Environ(), "GIT_CONFIG_COUNT=1",
 		"GIT_CONFIG_KEY_0=protocol.file.allow", "GIT_CONFIG_VALUE_0=always")
+	e.client = recordingClient(t, task.ExecutionID)
 	e.saver = newWIPSaver(e)
 	if err := e.setup(context.Background(), e.environ); err != nil {
 		t.Fatalf("setup: %v\n%s", err, log.String())

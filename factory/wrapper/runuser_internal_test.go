@@ -76,7 +76,7 @@ func TestMkdirAllRefusesALinkInPlaceOfADirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	self := runUser{name: "me", uid: os.Geteuid()}
-	err := self.mkdirAll(filepath.Join(dir, "claude", "projects", "run", "evidence"))
+	err := self.mkdirAll(filepath.Join(dir, "claude", "projects", "run", "artifacts"))
 	if err == nil || !strings.Contains(err.Error(), "not a directory") {
 		t.Errorf("mkdirAll through a link: %v; want an error", err)
 	}

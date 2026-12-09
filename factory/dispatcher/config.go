@@ -34,9 +34,20 @@ type Config struct {
 	WIPRefs               string
 	AtAccountLimit        string
 
-	NomadAddress       string
-	NomadToken         string
-	NomadNamespace     string
+	// NomadAddress is the Nomad server's HTTP API, such as
+	// http://127.0.0.1:4646. With none, the Dispatcher has no Runner, and
+	// each Run stays queued.
+	NomadAddress string
+	// NomadToken is the Nomad ACL token of the Dispatcher: it registers,
+	// dispatches, reads and stops the jobs of the namespace, and reads the
+	// nodes.
+	NomadToken string
+	// NomadNamespace is the Nomad namespace of the jobs ("" is "default").
+	NomadNamespace string
+	// MachineKinds are the machine kinds (agent kinds and environment
+	// kinds), each a Nomad node pool of the same name. The first agent
+	// kind is the default, unless DefaultMachineKind names another agent
+	// kind.
 	MachineKinds       []MachineKind
 	DefaultMachineKind string
 	WrapperURL         string
@@ -47,6 +58,33 @@ type Config struct {
 	DefaultAllowlist string
 	SquidReload      string
 
+	// EnvironmentCreate and EnvironmentDelete are the shell commands that
+	// make and delete the VM of a dev environment, on an environment
+	// kind. The Dispatcher replaces {vm} with the VM's name (environmentVM)
+	// and {kind} with the machine kind's name, and runs each with sh -c.
+	// Exit 0 is done: a create of a VM that exists and a delete of a VM
+	// that does not exist exit 0 too. Each is necessary when there is an
+	// environment kind.
+	EnvironmentCreate string
+	EnvironmentDelete string
+	// EnvironmentDiskDelete is the shell command that deletes the kept
+	// disk {disk} of a dev environment's VM of the machine kind {kind} (disks.go). Exit 0
+	// is done: a delete of a disk that does not exist exits 0 too. It is
+	// necessary when there is an environment kind.
+	EnvironmentDiskDelete string
+	// EnvironmentDiskKeep is how long the Dispatcher keeps the disk of a
+	// dev environment's VM after its delete (DefaultEnvironmentDiskKeep when 0).
+	EnvironmentDiskKeep time.Duration
+	// EnvironmentReturnWait is how long a dev environment waits for its
+	// lost VM to come back before a new VM replaces it
+	// (DefaultEnvironmentReturnWait when 0).
+	EnvironmentReturnWait time.Duration
+	// EnvironmentStartWait is how long a dev environment waits for its
+	// first VM to join before it ends (DefaultEnvironmentStartWait when 0).
+	EnvironmentStartWait time.Duration
+
+	// ScheduleMinInterval is the shortest time between two fire times of a
+	// schedule, checked at save (DefaultScheduleMinInterval when 0).
 	ScheduleMinInterval time.Duration
 
 	CheckpointInterval time.Duration
@@ -54,9 +92,19 @@ type Config struct {
 	TriggerWord string
 
 	scheduleMinIntervalProblem string
-	checkpointIntervalProblem  string
-	machineKindsProblem        string
-	limitProblems              []string
+	// checkpointIntervalProblem is why EnvCheckpointInterval could not be
+	// read.
+	checkpointIntervalProblem string
+	// returnWaitProblem is why EnvEnvironmentReturnWait could not be read.
+	returnWaitProblem string
+	// startWaitProblem is why EnvEnvironmentStartWait could not be read.
+	startWaitProblem string
+	// diskKeepProblem is why EnvEnvironmentDiskKeep could not be read.
+	diskKeepProblem string
+	// machineKindsProblem is why EnvMachineKinds could not be read.
+	machineKindsProblem string
+	// limitProblems are the sender limits that could not be read.
+	limitProblems []string
 }
 
 const (
@@ -75,6 +123,8 @@ func parseLimit(name, value string) (int, string) {
 	return n, ""
 }
 
+// parseMachineKinds reads a list of machine kinds: name=memory (MB) for
+// an agent kind, or name=memory:environment:max for an environment kind.
 func parseMachineKinds(list string) ([]MachineKind, string) {
 	var kinds []MachineKind
 	for _, item := range strings.Split(list, ",") {
@@ -82,70 +132,160 @@ func parseMachineKinds(list string) ([]MachineKind, string) {
 		if item == "" {
 			continue
 		}
-		name, memory, _ := strings.Cut(item, "=")
-		mb, err := strconv.Atoi(strings.TrimSpace(memory))
-		name = strings.TrimSpace(name)
-		if name == "" || !nodePoolName.MatchString(name) || err != nil || mb <= 0 {
-			return nil, EnvMachineKinds + " must be a list of name=memory in MB, such as standard=12288, " +
-				"with each name a Nomad node pool; " + fmt.Sprintf("%q is not", item)
+		k, ok := parseMachineKind(item)
+		if !ok {
+			return nil, EnvMachineKinds + " must be a list of name=memory in MB (an agent kind) or " +
+				"name=memory:environment:max (an environment kind and its maximum of environments), such as " +
+				"standard=12288,dev-us-east1=30000:environment:15, with each name a Nomad node pool; " +
+				fmt.Sprintf("%q is not", item)
 		}
-		for _, k := range kinds {
-			if k.Name == name {
-				return nil, EnvMachineKinds + " names the kind " + fmt.Sprintf("%q", name) + " twice"
+		for _, other := range kinds {
+			if other.Name == k.Name {
+				return nil, EnvMachineKinds + " names the kind " + fmt.Sprintf("%q", k.Name) + " twice"
 			}
 		}
-		kinds = append(kinds, MachineKind{Name: name, MemoryMB: mb})
+		kinds = append(kinds, k)
 	}
 	return kinds, ""
 }
 
+// parseMachineKind reads one item of EnvMachineKinds.
+func parseMachineKind(item string) (MachineKind, bool) {
+	name, value, _ := strings.Cut(item, "=")
+	name = strings.TrimSpace(name)
+	parts := strings.Split(value, ":")
+	mb, err := strconv.Atoi(strings.TrimSpace(parts[0]))
+	if !nodePoolName.MatchString(name) || err != nil || mb <= 0 {
+		return MachineKind{}, false
+	}
+	k := MachineKind{Name: name, MemoryMB: mb}
+	switch {
+	case len(parts) == 1:
+		return k, true
+	case len(parts) == 3 && strings.TrimSpace(parts[1]) == PurposeEnvironment.String():
+		k.Purpose = PurposeEnvironment
+		k.Max, err = strconv.Atoi(strings.TrimSpace(parts[2]))
+		return k, err == nil && k.Max > 0
+	}
+	return MachineKind{}, false
+}
+
+// nodePoolName is the form of a Nomad node pool's name.
 var nodePoolName = regexp.MustCompile(`^[a-zA-Z0-9-_]{1,128}$`)
 
 func (c Config) MachineKind(name string) (MachineKind, bool) {
+	return FindMachineKind(c.MachineKinds, c.DefaultMachineKind, name)
+}
+
+// FindMachineKind gives the kind with name in kinds. The name "" is the
+// default kind: defaultName, else the first agent kind. The Dispatcher
+// and the Runner both use it, so that they find the same default.
+func FindMachineKind(kinds []MachineKind, defaultName, name string) (MachineKind, bool) {
 	if name == "" {
-		name = c.DefaultMachineKind
+		name = defaultName
 	}
-	for _, k := range c.MachineKinds {
-		if name == "" || k.Name == name {
+	for _, k := range kinds {
+		if k.Name == name || (name == "" && k.Purpose == PurposeAgent) {
 			return k, true
 		}
 	}
 	return MachineKind{}, false
 }
 
+// machineKindNames are the names of the kinds of the purpose, in the
+// operator's order.
+func (c Config) machineKindNames(p MachinePurpose) []string {
+	var names []string
+	for _, k := range c.MachineKinds {
+		if k.Purpose == p {
+			names = append(names, k.Name)
+		}
+	}
+	return names
+}
+
+// MachineKind is a machine kind: a Nomad node pool whose
+// clients each have MemoryMB of memory for the task. An Execution's job
+// reserves all of it, so that one Run works on each machine. Purpose
+// tells which Runs go to the kind. Max is the most environment Runs of an
+// environment kind that are not ended (0 for an agent kind).
 type MachineKind struct {
 	Name     string
 	MemoryMB int
+	Purpose  MachinePurpose
+	Max      int
+}
+
+// MachinePurpose tells which Runs go to a machine kind.
+type MachinePurpose int
+
+const (
+	// PurposeAgent: task Runs only. It is the zero value: a kind with no
+	// purpose is an agent kind, as each kind was before the environment
+	// kinds.
+	PurposeAgent MachinePurpose = iota
+	// PurposeEnvironment: environment Runs only. The machines of an
+	// environment kind can read the keys of a dev stack, so a task Run,
+	// which the text of a Log or a ticket can steer, never goes there.
+	PurposeEnvironment
+)
+
+func (p MachinePurpose) String() string {
+	if p == PurposeEnvironment {
+		return "environment"
+	}
+	return "agent"
 }
 
 const DefaultWrapperCommand = "/usr/local/bin/factory-wrapper"
 
 const (
-	EnvConfigFile          = "DISPATCHER_CONFIG"
-	EnvSolidTraceURL       = "DISPATCHER_SOLIDTRACE_URL"
-	EnvSolidTraceToken     = "DISPATCHER_SOLIDTRACE_TOKEN"
-	EnvIngestURL           = "DISPATCHER_SOLIDTRACE_INGEST_URL"
-	EnvDatabase            = "DISPATCHER_DATABASE"
-	EnvEncryptionKey       = "DISPATCHER_ENCRYPTION_KEY"
-	EnvListen              = "DISPATCHER_LISTEN"
-	EnvWebhookListen       = "DISPATCHER_WEBHOOK_LISTEN"
-	EnvWebhookURL          = "DISPATCHER_WEBHOOK_URL"
-	EnvBitbucketAPIURL     = "DISPATCHER_BITBUCKET_API_URL"
-	EnvBitbucketGitURL     = "DISPATCHER_BITBUCKET_GIT_URL"
-	EnvLinearAPIURL        = "DISPATCHER_LINEAR_API_URL"
-	EnvNotionAPIURL        = "DISPATCHER_NOTION_API_URL"
-	EnvWIPRefs             = "DISPATCHER_WIP_REFS"
-	EnvNomadAddress        = "DISPATCHER_NOMAD_ADDR"
-	EnvNomadToken          = "DISPATCHER_NOMAD_TOKEN"
-	EnvNomadNamespace      = "DISPATCHER_NOMAD_NAMESPACE"
-	EnvMachineKinds        = "DISPATCHER_MACHINE_KINDS"
-	EnvDefaultMachineKind  = "DISPATCHER_DEFAULT_MACHINE_KIND"
-	EnvWrapperURL          = "DISPATCHER_WRAPPER_URL"
-	EnvWrapperCommand      = "DISPATCHER_WRAPPER_COMMAND"
-	EnvTakeOverAttach      = "DISPATCHER_TAKE_OVER_ATTACH"
-	EnvSquidAllowlist      = "DISPATCHER_SQUID_ALLOWLIST"
-	EnvDefaultAllowlist    = "DISPATCHER_DEFAULT_ALLOWLIST"
-	EnvSquidReload         = "DISPATCHER_SQUID_RELOAD"
+	EnvConfigFile      = "DISPATCHER_CONFIG"
+	EnvSolidTraceURL   = "DISPATCHER_SOLIDTRACE_URL"
+	EnvSolidTraceToken = "DISPATCHER_SOLIDTRACE_TOKEN"
+	EnvIngestURL       = "DISPATCHER_SOLIDTRACE_INGEST_URL"
+	EnvDatabase        = "DISPATCHER_DATABASE"
+	EnvEncryptionKey   = "DISPATCHER_ENCRYPTION_KEY"
+	EnvListen          = "DISPATCHER_LISTEN"
+	EnvWebhookListen   = "DISPATCHER_WEBHOOK_LISTEN"
+	EnvWebhookURL      = "DISPATCHER_WEBHOOK_URL"
+	EnvBitbucketAPIURL = "DISPATCHER_BITBUCKET_API_URL"
+	EnvBitbucketGitURL = "DISPATCHER_BITBUCKET_GIT_URL"
+	EnvLinearAPIURL    = "DISPATCHER_LINEAR_API_URL"
+	EnvNotionAPIURL    = "DISPATCHER_NOTION_API_URL"
+	EnvWIPRefs         = "DISPATCHER_WIP_REFS"
+	EnvNomadAddress    = "DISPATCHER_NOMAD_ADDR"
+	EnvNomadToken      = "DISPATCHER_NOMAD_TOKEN"
+	EnvNomadNamespace  = "DISPATCHER_NOMAD_NAMESPACE"
+	// EnvMachineKinds is a list of name=memory in MB (an agent kind) or
+	// name=memory:environment:max (an environment kind), such as
+	// "standard=12288,large=28672,dev-us-east1=30000:environment:15".
+	EnvMachineKinds       = "DISPATCHER_MACHINE_KINDS"
+	EnvDefaultMachineKind = "DISPATCHER_DEFAULT_MACHINE_KIND"
+	EnvWrapperURL         = "DISPATCHER_WRAPPER_URL"
+	EnvWrapperCommand     = "DISPATCHER_WRAPPER_COMMAND"
+	// EnvTakeOverAttach is the Take-over setting, such as
+	// "docker exec -i -u engineer factory-local-{vm} sudo -u {run_user} hc connect".
+	EnvTakeOverAttach   = "DISPATCHER_TAKE_OVER_ATTACH"
+	EnvSquidAllowlist   = "DISPATCHER_SQUID_ALLOWLIST"
+	EnvDefaultAllowlist = "DISPATCHER_DEFAULT_ALLOWLIST"
+	EnvSquidReload      = "DISPATCHER_SQUID_RELOAD"
+	// EnvEnvironmentCreate and EnvEnvironmentDelete are shell commands
+	// with {vm} and {kind}, such as "/etc/solid-trace-factory/environment-vm
+	// create {vm} {kind}".
+	EnvEnvironmentCreate = "DISPATCHER_ENVIRONMENT_CREATE"
+	EnvEnvironmentDelete = "DISPATCHER_ENVIRONMENT_DELETE"
+	// EnvEnvironmentReturnWait is a Go duration, such as 15m.
+	EnvEnvironmentReturnWait = "DISPATCHER_ENVIRONMENT_RETURN_WAIT"
+	// EnvEnvironmentStartWait is a Go duration, such as 30m.
+	EnvEnvironmentStartWait = "DISPATCHER_ENVIRONMENT_START_WAIT"
+	// EnvEnvironmentDiskDelete is a shell command with {disk} and {kind},
+	// such as "/etc/solid-trace-factory/environment-vm delete-disk {disk}
+	// {kind}".
+	EnvEnvironmentDiskDelete = "DISPATCHER_ENVIRONMENT_DISK_DELETE"
+	// EnvEnvironmentDiskKeep is a Go duration, such as 168h (7 days).
+	EnvEnvironmentDiskKeep = "DISPATCHER_ENVIRONMENT_DISK_KEEP"
+	// EnvScheduleMinInterval is a Go duration, such as 1h or 30m.
 	EnvScheduleMinInterval = "DISPATCHER_SCHEDULE_MIN_INTERVAL"
 	EnvCheckpointInterval  = "DISPATCHER_CHECKPOINT_INTERVAL"
 	EnvTriggerWord         = "DISPATCHER_TRIGGER_WORD"
@@ -177,6 +317,23 @@ func (c Config) scheduleMinInterval() time.Duration {
 	return DefaultScheduleMinInterval
 }
 
+// environmentReturnWait is the wait for a lost VM of a dev environment.
+func (c Config) environmentReturnWait() time.Duration {
+	if c.EnvironmentReturnWait > 0 {
+		return c.EnvironmentReturnWait
+	}
+	return DefaultEnvironmentReturnWait
+}
+
+// environmentStartWait is the wait for the first VM of a dev environment.
+func (c Config) environmentStartWait() time.Duration {
+	if c.EnvironmentStartWait > 0 {
+		return c.EnvironmentStartWait
+	}
+	return DefaultEnvironmentStartWait
+}
+
+// DefaultListen is the private listener's address when none is set.
 const DefaultListen = "127.0.0.1:7600"
 
 func LoadConfig(path string, getenv func(string) string) (Config, error) {
@@ -218,17 +375,20 @@ func readConfig(path string, getenv func(string) string) (Config, error) {
 		WIPRefs:             value(EnvWIPRefs),
 		AtAccountLimit:      strings.TrimSpace(value(EnvAtAccountLimit)),
 
-		NomadAddress:       strings.TrimRight(value(EnvNomadAddress), "/"),
-		NomadToken:         value(EnvNomadToken),
-		NomadNamespace:     value(EnvNomadNamespace),
-		DefaultMachineKind: value(EnvDefaultMachineKind),
-		WrapperURL:         strings.TrimRight(value(EnvWrapperURL), "/"),
-		WrapperCommand:     value(EnvWrapperCommand),
-		TakeOverAttach:     value(EnvTakeOverAttach),
-		SquidAllowlist:     value(EnvSquidAllowlist),
-		DefaultAllowlist:   value(EnvDefaultAllowlist),
-		SquidReload:        value(EnvSquidReload),
-		TriggerWord:        strings.TrimSpace(value(EnvTriggerWord)),
+		NomadAddress:          strings.TrimRight(value(EnvNomadAddress), "/"),
+		NomadToken:            value(EnvNomadToken),
+		NomadNamespace:        value(EnvNomadNamespace),
+		DefaultMachineKind:    value(EnvDefaultMachineKind),
+		WrapperURL:            strings.TrimRight(value(EnvWrapperURL), "/"),
+		WrapperCommand:        value(EnvWrapperCommand),
+		TakeOverAttach:        value(EnvTakeOverAttach),
+		SquidAllowlist:        value(EnvSquidAllowlist),
+		DefaultAllowlist:      value(EnvDefaultAllowlist),
+		SquidReload:           value(EnvSquidReload),
+		EnvironmentCreate:     strings.TrimSpace(value(EnvEnvironmentCreate)),
+		EnvironmentDelete:     strings.TrimSpace(value(EnvEnvironmentDelete)),
+		TriggerWord:           strings.TrimSpace(value(EnvTriggerWord)),
+		EnvironmentDiskDelete: strings.TrimSpace(value(EnvEnvironmentDiskDelete)),
 	}
 	c.MachineKinds, c.machineKindsProblem = parseMachineKinds(value(EnvMachineKinds))
 	for _, limit := range []struct {
@@ -247,6 +407,30 @@ func readConfig(path string, getenv func(string) string) (Config, error) {
 				"of a schedule) must be a duration such as 1h or 30m, not " + fmt.Sprintf("%q", v)
 		}
 		c.ScheduleMinInterval = d
+	}
+	if v := value(EnvEnvironmentReturnWait); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil || d <= 0 {
+			c.returnWaitProblem = EnvEnvironmentReturnWait + " (how long a dev environment waits for its lost VM " +
+				"to come back) must be a duration such as 15m, not " + fmt.Sprintf("%q", v)
+		}
+		c.EnvironmentReturnWait = d
+	}
+	if v := value(EnvEnvironmentStartWait); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil || d <= 0 {
+			c.startWaitProblem = EnvEnvironmentStartWait + " (how long a dev environment waits for its first VM " +
+				"to join) must be a duration such as 30m, not " + fmt.Sprintf("%q", v)
+		}
+		c.EnvironmentStartWait = d
+	}
+	if v := value(EnvEnvironmentDiskKeep); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil || d <= 0 {
+			c.diskKeepProblem = EnvEnvironmentDiskKeep + " (how long the Dispatcher keeps the disk of a dev environment's VM " +
+				"after the VM's delete) must be a duration such as 168h, not " + fmt.Sprintf("%q", v)
+		}
+		c.EnvironmentDiskKeep = d
 	}
 	c.CheckpointInterval = DefaultCheckpointInterval
 	if v := value(EnvCheckpointInterval); v != "" {
@@ -310,6 +494,15 @@ func (c Config) Check() error {
 	if c.scheduleMinIntervalProblem != "" {
 		problems = append(problems, c.scheduleMinIntervalProblem)
 	}
+	if c.returnWaitProblem != "" {
+		problems = append(problems, c.returnWaitProblem)
+	}
+	if c.startWaitProblem != "" {
+		problems = append(problems, c.startWaitProblem)
+	}
+	if c.diskKeepProblem != "" {
+		problems = append(problems, c.diskKeepProblem)
+	}
 	if c.checkpointIntervalProblem != "" {
 		problems = append(problems, c.checkpointIntervalProblem)
 	}
@@ -322,6 +515,7 @@ func (c Config) Check() error {
 			"configuration's squid/allowlist.txt) is not set, and "+EnvSquidAllowlist+" is")
 	}
 	problems = append(problems, c.nomadProblems()...)
+	problems = append(problems, c.environmentProblems()...)
 	if len(problems) > 0 {
 		return errors.New("the operator configuration is not complete: " + strings.Join(problems, "; ") +
 			". Set each in the configuration file or the environment")
@@ -367,10 +561,16 @@ func (c Config) nomadProblems() []string {
 		problems = append(problems, EnvNomadAddress+" must be an http:// or https:// URL, not "+fmt.Sprintf("%q", c.NomadAddress))
 	}
 	if len(c.MachineKinds) == 0 {
-		problems = append(problems, EnvMachineKinds+" (the kinds of agent machine, as name=memory in MB) is not set")
-	} else if _, ok := c.MachineKind(""); !ok {
+		problems = append(problems, EnvMachineKinds+" (the machine kinds, as name=memory in MB for an agent kind "+
+			"or name=memory:environment:max for an environment kind) is not set")
+	} else if k, ok := c.MachineKind(""); !ok && c.DefaultMachineKind == "" {
+		problems = append(problems, EnvMachineKinds+" has no agent kind (name=memory in MB): task Runs need one")
+	} else if !ok {
 		problems = append(problems, EnvDefaultMachineKind+" names "+fmt.Sprintf("%q", c.DefaultMachineKind)+
 			", which is not in "+EnvMachineKinds)
+	} else if k.Purpose != PurposeAgent {
+		problems = append(problems, EnvDefaultMachineKind+" names "+fmt.Sprintf("%q", k.Name)+
+			", an environment kind: the default kind must be an agent kind")
 	}
 	if c.WrapperURL == "" {
 		problems = append(problems, EnvWrapperURL+" (the private listener's URL as an agent machine reaches it) is not set")

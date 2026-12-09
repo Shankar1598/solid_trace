@@ -33,7 +33,7 @@ interface AgentSessionsProps {
     project: { name: string; slug: string; log_retention_days: number | null } | null
     captured_repositories: string[]
     task_list_repositories: string[]
-    evidence_retention_days: number | null
+    artifact_retention_days: number | null
     confirmations: Confirmation[]
     pr_states: PrStates | null
   }
@@ -97,8 +97,8 @@ export default function SettingsAgentSessions({ agent_sessions, notice_text, can
         )}
       </FormSection>
 
-      {agent_sessions.evidence_retention_days !== null && (
-        <EvidenceRetention path={path} days={agent_sessions.evidence_retention_days} canManage={can_manage} />
+      {agent_sessions.artifact_retention_days !== null && (
+        <ArtifactRetention path={path} days={agent_sessions.artifact_retention_days} canManage={can_manage} />
       )}
 
       <FormSection
@@ -253,38 +253,38 @@ function TaskLists({ path, captured, on, canManage }: { path: string; captured: 
   )
 }
 
-function EvidenceRetention({ path, days, canManage }: { path: string; days: number; canManage: boolean }) {
-  const { data, setData, patch, processing, errors } = useForm({ evidence_retention_days: String(days) })
+function ArtifactRetention({ path, days, canManage }: { path: string; days: number; canManage: boolean }) {
+  const { data, setData, patch, processing, errors } = useForm({ artifact_retention_days: String(days) })
   const submit: FormEventHandler = (e) => {
     e.preventDefault()
-    patch(`${path}/evidence_retention`, { preserveScroll: true })
+    patch(`${path}/artifact_retention`, { preserveScroll: true })
   }
-  const error = (errors as Record<string, string | undefined>).evidence_retention_days
+  const error = (errors as Record<string, string | undefined>).artifact_retention_days
   return (
     <FormSection
       className="mt-6"
-      title="Evidence Retention"
+      title="Artifact Retention"
       description="How many days each screenshot and video that an agent uploads to prove a PR is kept. Then it is deleted, and its link says when. A change applies to the files already uploaded."
     >
       {canManage ? (
-        <form onSubmit={submit} className="space-y-2" data-section="evidence-retention">
-          <Label htmlFor="evidence_retention_days">Evidence Retention (days)</Label>
+        <form onSubmit={submit} className="space-y-2" data-section="artifact-retention">
+          <Label htmlFor="artifact_retention_days">Artifact Retention (days)</Label>
           <div className="flex items-center gap-2">
             <Input
-              id="evidence_retention_days"
+              id="artifact_retention_days"
               inputMode="numeric"
               className="max-w-32"
-              value={data.evidence_retention_days}
-              onChange={(e) => setData('evidence_retention_days', e.target.value)}
+              value={data.artifact_retention_days}
+              onChange={(e) => setData('artifact_retention_days', e.target.value)}
               aria-invalid={!!error}
             />
             <Button type="submit" variant="outline" disabled={processing}>{processing ? 'Saving…' : 'Save'}</Button>
           </div>
-          {error && <p className="text-sm font-medium text-destructive">Evidence Retention {error}</p>}
+          {error && <p className="text-sm font-medium text-destructive">Artifact Retention {error}</p>}
           <p className="text-xs text-muted-foreground">Whole days, from 1 to 3650. EventStore deletes older files once a day.</p>
         </form>
       ) : (
-        <p className="text-sm" data-section="evidence-retention">
+        <p className="text-sm" data-section="artifact-retention">
           Kept for <span className="font-mono">{days}</span> days. Only an Admin can change this.
         </p>
       )}

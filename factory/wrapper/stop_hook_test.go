@@ -131,7 +131,9 @@ func TestBackgroundTasksThatStillRunRefuseOneTimeInATurnAndThatRefusalIsNotANoRe
 	}{
 		{"with a report: one refusal, then the stop", []string{backgroundTasks(2), report}, nil,
 			dispatcherapi.StateDone, []string{"background tasks"}},
-		{"with no report: one refusal for the tasks, then two for no report",
+		{"with a report, a subagent that runs too: one refusal, then the stop",
+			[]string{background(subagent("a1")), report}, nil, dispatcherapi.StateDone, []string{"background tasks"}},
+		{"with no report and only a command of the agent: one refusal for the tasks, then two for no report",
 			[]string{backgroundTasks(1)}, [][]string{{reply}},
 			dispatcherapi.StateFailed, []string{"background tasks", "no report", "no report"}},
 		{"the agent reports after the refusal for the tasks", []string{backgroundTasks(1)}, [][]string{{report, reply}},

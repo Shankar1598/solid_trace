@@ -24,6 +24,7 @@ var defaultModels = []struct {
 	{"deep-review", []string{"opus xhigh", "opus xhigh", "opus xhigh"}},
 	{"record", "sonnet medium"},
 	{"sessions", "haiku"},
+	{"acceptance", "sonnet high"},
 }
 
 type RoleModel struct {

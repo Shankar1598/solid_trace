@@ -27,6 +27,7 @@ func TestAStartSendsTheCreatedAndQueuedEventsWithTheRunsSnapshot(t *testing.T) {
 			"run.reason":          "",
 			"run.trigger":         "person",
 			"run.title":           "Fix the flaky cart test",
+			"run.kind":            "task",
 			"run.executions":      float64(0),
 			"run.pr.url":          "",
 			"run.pr.outcome":      "",
@@ -43,6 +44,11 @@ func TestAStartSendsTheCreatedAndQueuedEventsWithTheRunsSnapshot(t *testing.T) {
 		for k, v := range want {
 			if ev[k] != v {
 				t.Errorf("event %d %s = %#v, want %#v", i+1, k, ev[k], v)
+			}
+		}
+		for _, k := range []string{"run.machine_kind", "run.vm"} {
+			if v, ok := ev[k]; ok {
+				t.Errorf("event %d of a task Run has %s = %#v", i+1, k, v)
 			}
 		}
 		if s, _ := ev["event.id"].(string); s == "" {

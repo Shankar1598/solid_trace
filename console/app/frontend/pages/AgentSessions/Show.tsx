@@ -4,7 +4,7 @@ import { AlertTriangle, Bot, ChevronDown, ChevronRight, Copy, Link as LinkIcon, 
 import { createContext, useContext, useEffect, useState } from 'react'
 import { AgentSessionSearch } from '@/components/AgentSessionSearch'
 import { copyText } from '@/components/copyText'
-import { EvidenceFileList } from '@/components/EvidenceFileList'
+import { ArtifactList } from '@/components/ArtifactList'
 import DashboardLayout from '@/components/layouts/DashboardLayout'
 import { Markdown } from '@/components/Markdown'
 import { PageHeader } from '@/components/PageHeader'
@@ -45,7 +45,7 @@ import {
   type TimelineStep,
   type TimelineSubagent,
 } from '@/lib/agentSessionTimeline'
-import type { EvidenceFile } from '@/lib/evidenceFiles'
+import type { Artifact } from '@/lib/artifacts'
 import { sessionRecordPath, type SessionReviewRecord } from '@/lib/reviewRecords'
 import type { SharedProps } from '@/types'
 
@@ -63,7 +63,8 @@ interface AgentSessionProps {
   parent_path: string | null
   review_record: SessionReviewRecord | null
   review_record_known: boolean
-  evidence_files: EvidenceFile[]
+  artifacts: Artifact[]
+  /** The place of the step that the page's link names: the timeline starts at it. Null for none. */
   linked_step: string | null
 }
 
@@ -107,7 +108,7 @@ export default function AgentSessionShow({ agent_session: view }: { agent_sessio
   const title = session && titleOf(session)
   const [search, setSearch] = useState<string | null>(null)
   const [choices, setChoices] = useState(readChoices)
-  const [evidence, setEvidence] = useState<string | null>(null)
+  const [artifact, setArtifact] = useState<string | null>(null)
   const linked = view.linked_step
   const fromStart = usePage().url.split('?')[0]
   const order = linked ? 'oldest' : choices.order
@@ -148,7 +149,7 @@ export default function AgentSessionShow({ agent_session: view }: { agent_sessio
           )}
           <Header session={session} costLabel={view.cost_label} parentPath={view.parent_path} record={view.review_record_known ? view.review_record : undefined} />
           <Resume session={session} />
-          <EvidenceFileList files={view.evidence_files} openId={evidence} onOpenChange={setEvidence} />
+          <ArtifactList files={view.artifacts} openId={artifact} onOpenChange={setArtifact} />
           <AgentSessionSearch
             label="Search this Agent session"
             placeholder="Search the steps of this Agent session…"

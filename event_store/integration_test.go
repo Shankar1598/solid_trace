@@ -61,18 +61,26 @@ type TestEnv struct {
 	SpanProcessor      *spanprocessing.Processor
 	FlakySpans         *flakySpanStore
 	AgentFileProcessor *agentprocessing.Processor
-	AgentParser        *agentprocessing.Parser
-	ConsoleSettings    *storage.ConsoleSettings
-	EvidenceFiles      *storage.EvidenceFiles
-	LogCleanup         *logprocessing.Cleanup
-	LogsHandler        *handler.LogsHandler
-	SQL                *storage.ClickHouseSQL
-	SQLLimits          storage.SQLLimits
-	MQWriter           *storage.MessageQueueWriter
-	MQPath             string
-	SQLitePath         string
-	ServerVersion      string
-	ConsoleURL         string
+	// AgentParser is the parse, which makes each stored .jsonl line into a
+	// Log of the Agent Project, into FlakyLogs.
+	AgentParser *agentprocessing.Parser
+	// ConsoleSettings reads Console's settings, as Retention.
+	ConsoleSettings *storage.ConsoleSettings
+	Artifacts       *storage.Artifacts
+	// LogCleanup cleans up every family of day tables, Spans' too.
+	LogCleanup  *logprocessing.Cleanup
+	LogsHandler *handler.LogsHandler
+	// SQL runs SQL queries, each as its Project's SQL user, within
+	// SQLLimits, storage's defaults unless a test changes them.
+	SQL        *storage.ClickHouseSQL
+	SQLLimits  storage.SQLLimits
+	MQWriter   *storage.MessageQueueWriter
+	MQPath     string
+	SQLitePath string
+	// ServerVersion is the version that the agent ingest API says it is,
+	// v0.19.0 unless a test changes it.
+	ServerVersion string
+	ConsoleURL    string
 
 	LogTransforms *logtransform.Transforms
 
@@ -536,9 +544,9 @@ func (env *TestEnv) open(t *testing.T) {
 		t.Fatalf("Span processing Prepare failed: %v", err)
 	}
 	env.ConsoleSettings = consoleSettings
-	env.EvidenceFiles, err = storage.NewEvidenceFiles(sqliteWriter, nil, filepath.Join(env.dir, "evidence"))
+	env.Artifacts, err = storage.NewArtifacts(sqliteWriter, nil, filepath.Join(env.dir, "artifacts"))
 	if err != nil {
-		t.Fatalf("Failed to open the Evidence files: %v", err)
+		t.Fatalf("Failed to open the Artifacts: %v", err)
 	}
 	env.startAgentProcessing(t)
 
@@ -570,7 +578,7 @@ func (env *TestEnv) open(t *testing.T) {
 	handler.RegisterAgentRoutes(env.App, handler.NewAgentHandler(handler.AgentConfig{
 		Tokens: agentTokens, Settings: consoleSettings, Files: pebbleWriter,
 		NotifyFiles: func(projectID uint32) { env.AgentFileProcessor.Notify(projectID) },
-		Downloads:   clickHouse, RunEvents: ingestService, Totals: env.ClickHouseLogs, Evidence: env.EvidenceFiles,
+		Downloads:   clickHouse, RunEvents: ingestService, Totals: env.ClickHouseLogs, Artifacts: env.Artifacts,
 		ConsoleURL: env.ConsoleURL, Clock: env.Clock, Version: env.ServerVersion,
 	}))
 	env.QueryApp = fiber.New()
@@ -584,8 +592,8 @@ func (env *TestEnv) open(t *testing.T) {
 	handler.RegisterAgentQueryRoutes(env.QueryApp, handler.NewAgentSessionsHandler(env.ClickHouseLogs))
 	handler.RegisterReviewRecordRoutes(env.QueryApp, handler.NewReviewRecordsHandler(env.ClickHouseLogs))
 	handler.RegisterRunsQueryRoutes(env.QueryApp, handler.NewRunsHandler(env.ClickHouseLogs, env.Clock))
-	handler.RegisterAgentEvidenceRoute(env.QueryApp, handler.NewAgentEvidenceHandler(clickHouse))
-	handler.RegisterEvidenceQueryRoutes(env.QueryApp, handler.NewEvidenceFilesHandler(env.EvidenceFiles))
+	handler.RegisterAgentArtifactRoute(env.QueryApp, handler.NewAgentArtifactHandler(clickHouse))
+	handler.RegisterArtifactQueryRoutes(env.QueryApp, handler.NewArtifactsHandler(env.Artifacts))
 
 	env.close = func() {
 		pebbleWriter.StopWrites()

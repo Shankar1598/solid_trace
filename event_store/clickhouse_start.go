@@ -170,7 +170,7 @@ type clickHouseWork struct {
 	logs               *storage.ClickHouseLogs
 	sqlQueries         *storage.ClickHouseSQL
 	settings           *storage.ConsoleSettings
-	evidenceFiles      *storage.EvidenceFiles
+	artifacts          *storage.Artifacts
 	logTransforms      *logtransform.Transforms
 	ingest             *ingest.Service
 	health             *handler.HealthHandler
@@ -223,7 +223,7 @@ func (w *clickHouseWork) steps(ctx context.Context, start *clickHouseStart) []st
 		{
 			start: func() {
 				w.logCleanup = logprocessing.NewCleanup(w.logs, w.sqlQueries, w.diskLimit, clock.System{},
-					&logprocessing.Evidence{Files: w.evidenceFiles, Retention: w.settings.EvidenceRetention},
+					&logprocessing.Artifacts{Files: w.artifacts, Retention: w.settings.ArtifactRetention},
 					logprocessing.Family{Days: storage.LogDays, Retention: w.settings.ProjectLogRetention},
 					logprocessing.Family{Days: storage.SpanDays, Retention: w.settings.ProjectTraceRetention},
 					logprocessing.Family{Days: storage.AgentDays, Retention: w.settings.ProjectLogRetention})
@@ -255,8 +255,8 @@ func (w *clickHouseWork) queryRoutes() *fiber.App {
 	handler.RegisterAgentQueryRoutes(app, handler.NewAgentSessionsHandler(w.logs))
 	handler.RegisterReviewRecordRoutes(app, handler.NewReviewRecordsHandler(w.logs))
 	handler.RegisterRunsQueryRoutes(app, handler.NewRunsHandler(w.logs, clock.System{}))
-	handler.RegisterAgentEvidenceRoute(app, handler.NewAgentEvidenceHandler(w.clickHouse))
-	handler.RegisterEvidenceQueryRoutes(app, handler.NewEvidenceFilesHandler(w.evidenceFiles))
+	handler.RegisterAgentArtifactRoute(app, handler.NewAgentArtifactHandler(w.clickHouse))
+	handler.RegisterArtifactQueryRoutes(app, handler.NewArtifactsHandler(w.artifacts))
 	handler.RegisterRetentionRoute(app, w.logCleanup)
 	return app
 }

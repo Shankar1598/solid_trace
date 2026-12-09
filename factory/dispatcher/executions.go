@@ -3,6 +3,8 @@ package dispatcher
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -12,6 +14,8 @@ import (
 	"github.com/solidtrace/factory/forge"
 )
 
+// maxReportText is the longest summary or question that a report keeps.
+// The full text also goes to artifacts/report.md (the wrapper writes it).
 const maxReportText = 64 << 10
 
 type executionHandler func(w http.ResponseWriter, r *http.Request, e storedExecution)
@@ -107,39 +111,54 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 		d.serverError(w, "read the Factory settings", err)
 		return
 	}
-	var token string
-	if settings.Connection != "" {
-		if token, err = d.store.connectionToken(e.organizationID, settings.Connection); err != nil {
-			d.serverError(w, "open the connection's token", err)
-			return
-		}
-	}
-	accountToken, err := d.store.accountToken(e.account)
-	if errors.Is(err, errNotFound) {
-		why := "the account " + e.account + " is no longer in the pool"
-		if e.interactive() && e.follows != "" {
-			d.endByDispatcher(e.id, why, nil)
-			writeProblem(w, http.StatusConflict, why)
-			return
-		}
-		if _, err := d.store.requeueExecution(e.id, why, d.now()); err != nil {
-			d.serverError(w, "put the Run back in the queue", err)
-			return
-		}
-		d.wakeDispatch()
-		writeProblem(w, http.StatusConflict, why)
+	access, err := d.forgeAccess(e, settings.Connection)
+	if errors.Is(err, errStarterHasNoForgeToken) {
+		d.endByDispatcher(e.id, starterHasNoForgeToken, nil)
+		writeProblem(w, http.StatusConflict, starterHasNoForgeToken)
 		return
 	}
 	if err != nil {
-		d.serverError(w, "open the account's token", err)
+		d.serverError(w, "open the Execution's forge token", err)
 		return
+	}
+	// A dev environment runs no agent: it has no account, and its
+	// machine gets no account token.
+	var accountToken string
+	if e.kind != dispatcherapi.RunEnvironment {
+		accountToken, err = d.store.accountToken(e.account)
+		if errors.Is(err, errNotFound) {
+			// An operator removed the account after the dispatch. The Run is
+			// not lost: it goes back in the queue, and its next Execution gets
+			// a free account.
+			why := "the account " + e.account + " is no longer in the pool"
+			if e.interactive() && e.follows != "" {
+				// A take-over of a running Run is on its machine, not in the
+				// queue: the Run waits on a person. A take-over that queued
+				// its Run goes back in the queue, still a take-over.
+				d.endByDispatcher(e.id, why, nil)
+				writeProblem(w, http.StatusConflict, why)
+				return
+			}
+			if _, err := d.store.requeueExecution(e.id, why, d.now()); err != nil {
+				d.serverError(w, "put the Run back in the queue", err)
+				return
+			}
+			d.wakeDispatch()
+			writeProblem(w, http.StatusConflict, why)
+			return
+		}
+		if err != nil {
+			d.serverError(w, "open the account's token", err)
+			return
+		}
 	}
 	file, err := d.store.factoryFile(e.id)
 	if err != nil {
 		d.serverError(w, "read the Execution's factory file", err)
 		return
 	}
-	run, err := d.store.startExecution(e.id, d.now(), file.limits())
+	setup, limits := file.executionOf(e.kind)
+	run, err := d.store.startExecution(e.id, d.now(), limits)
 	if errors.Is(err, errEnded) {
 		writeProblem(w, http.StatusConflict, errEnded.Error())
 		return
@@ -168,16 +187,22 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 		writeProblem(w, http.StatusConflict, err.Error())
 		return
 	}
-	uploads, err := d.sessionToken(r.Context(), e, run.startedAt)
-	if errors.Is(err, errEnded) {
-		writeProblem(w, http.StatusConflict, errEnded.Error())
-		return
-	}
-	if err != nil {
-		d.log.Error("could not make an Execution's token", "execution", e.id, "error", err)
-		d.endByDispatcher(e.id, "the Dispatcher could not make the Execution's token at SolidTrace", nil)
-		writeProblem(w, http.StatusBadGateway, "the Dispatcher could not make the Execution's token at SolidTrace")
-		return
+	// A dev environment has no Agent session to upload: it gets no
+	// token for one. (A token with no Agent session id is not limited to
+	// the Run's Agent sessions.)
+	var uploads dispatcherapi.SessionToken
+	if e.kind != dispatcherapi.RunEnvironment {
+		uploads, err = d.sessionToken(r.Context(), e, run.startedAt)
+		if errors.Is(err, errEnded) {
+			writeProblem(w, http.StatusConflict, errEnded.Error())
+			return
+		}
+		if err != nil {
+			d.log.Error("could not make an Execution's token", "execution", e.id, "error", err)
+			d.endByDispatcher(e.id, "the Dispatcher could not make the Execution's token at SolidTrace", nil)
+			writeProblem(w, http.StatusBadGateway, "the Dispatcher could not make the Execution's token at SolidTrace")
+			return
+		}
 	}
 	prompt := run.prompt
 	var mcp *dispatcherapi.MCPToken
@@ -205,12 +230,14 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 		Repository:        repository,
 		CloneURL:          cloneURL,
 		BaseBranch:        run.baseBranch,
+		TaskList:          run.taskList,
 		Branch:            dispatcherapi.RunBranch(e.runID),
 		GitURL:            gitURL,
 		Project:           run.project,
 		Folder:            run.folder,
-		ForgeUsername:     forge.BitbucketTokenUser,
-		ForgeToken:        token,
+		ForgeUsername:     access.user,
+		ForgeToken:        access.token,
+		Committer:         access.committer,
 		AccountToken:      accountToken,
 		SessionID:         run.sessionID,
 		Resume:            run.resume,
@@ -219,7 +246,7 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 		Uploads:           uploads,
 		MCP:               mcp,
 		FactoryFile:       file.Path,
-		Setup:             file.Setup,
+		Setup:             setup,
 		Checks:            file.Checks,
 		SaveExclude:       file.SaveExclude,
 		WIPRef:            wipRef,
@@ -227,9 +254,49 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 		Messages:          run.messages,
 		Form:              run.form,
 		Restore:           run.restore,
+		Kind:              e.kind,
+		LostMachine:       run.lostMachine,
+		PreviousDisk:      run.previousDisk,
 	})
 }
 
+// forgeAccess is how an Execution's checkout reaches the forge: the user
+// and the token that git's credential helper gives, and the identity of
+// its commits (nil: the factory's own).
+type forgeAccess struct {
+	user, token string
+	committer   *dispatcherapi.Committer
+}
+
+// forgeAccess gives the forge access of e. A dev environment clones,
+// saves and commits as the person who started it, with their own token
+// (errStarterHasNoForgeToken: that person has none). A task Run uses the
+// token of the connection ("": none), as the factory.
+func (d *Dispatcher) forgeAccess(e storedExecution, connection string) (forgeAccess, error) {
+	if e.kind == dispatcherapi.RunEnvironment {
+		own, err := d.store.starterForgeToken(e.runID)
+		if errors.Is(err, errNotFound) {
+			return forgeAccess{}, errStarterHasNoForgeToken
+		}
+		if err != nil {
+			return forgeAccess{}, fmt.Errorf("open the Personal Bitbucket token of the person who started the dev environment: %w", err)
+		}
+		return forgeAccess{user: forge.BitbucketAPITokenUser, token: own.token, committer: &own.committer}, nil
+	}
+	access := forgeAccess{user: forge.BitbucketTokenUser}
+	if connection == "" {
+		return access, nil
+	}
+	token, err := d.store.connectionToken(e.organizationID, connection)
+	if err != nil {
+		return forgeAccess{}, fmt.Errorf("open the connection's token: %w", err)
+	}
+	access.token = token
+	return access, nil
+}
+
+// maxPlace is the longest machine name or attach command that a task
+// call keeps.
 const maxPlace = 1024
 
 func checkPlace(p dispatcherapi.TaskRequest) string {
@@ -251,7 +318,7 @@ func (d *Dispatcher) report(w http.ResponseWriter, r *http.Request, e storedExec
 	report.CauseReport = strings.TrimSpace(report.CauseReport)
 	problem := checkReport(report)
 	if problem == "" {
-		problem = checkEvidence(report)
+		problem = checkArtifacts(report)
 	}
 	if problem == "" && report.CauseReport != "" {
 		cause, err := d.store.runCause(e.runID)
@@ -286,9 +353,9 @@ func checkReport(r dispatcherapi.Report) string {
 		r.Outcome != dispatcherapi.OutcomeFailed:
 		return "the outcome must be done, needs_a_person or failed"
 	case len(r.Summary) > maxReportText || len(r.Question) > maxReportText:
-		return "a summary or a question can have at most 64 KiB; put the full text in evidence/"
+		return "a summary or a question can have at most 64 KiB; put the full text in artifacts/"
 	case len(r.CauseReport) > maxReportText:
-		return "a cause report can have at most 64 KiB; put the full text in evidence/"
+		return "a cause report can have at most 64 KiB; put the full text in artifacts/"
 	case !utf8.ValidString(r.Summary) || !utf8.ValidString(r.Question) || !utf8.ValidString(r.CauseReport):
 		return "a summary, a question and a cause report must be UTF-8 text"
 	case r.CauseReport != "" && r.Outcome != dispatcherapi.OutcomeDone:
@@ -325,7 +392,9 @@ func (d *Dispatcher) end(w http.ResponseWriter, r *http.Request, e storedExecuti
 	if len(end.Error) > maxReportText {
 		end.Error = strings.ToValidUTF8(end.Error[:maxReportText], "")
 	}
-	if end.Reason == dispatcherapi.EndUsageLimit && e.state == dispatcherapi.ExecutionRunning {
+	// The Credential source's limit signal: the account is not free until
+	// its reset time. The end then finds the Run another free account.
+	if end.Reason == dispatcherapi.EndUsageLimit && e.state == dispatcherapi.ExecutionRunning && e.account != "" {
 		until := limitResetTime(end.UsageLimitResetsAt, d.now())
 		if err := d.MarkAtLimit(e.account, until); err != nil {
 			d.log.Warn("could not mark the account at its usage limit", "execution", e.id, "account", e.account,

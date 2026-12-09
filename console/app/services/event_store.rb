@@ -177,8 +177,12 @@ class EventStore
       request!("#{base_url}/api/#{project_id}/runs/#{ERB::Util.url_encode(run_id)}")
     end
 
-    def agent_evidence!(project_id:, session_id:, path:, read_timeout: 10)
-      url = "#{base_url}/api/#{project_id}/agent-sessions/#{ERB::Util.url_encode(session_id)}/evidence"
+    # One Artifact (a path under artifacts/) of an Agent session of an
+    # Agent Project: [its bytes, its media type]. Raises NotFound when the
+    # Agent session has no such file, Rejected for a path that is not under
+    # artifacts/, and Unavailable as transactions! does.
+    def agent_artifacts!(project_id:, session_id:, path:, read_timeout: 10)
+      url = "#{base_url}/api/#{project_id}/agent-sessions/#{ERB::Util.url_encode(session_id)}/artifacts"
       response = RestClient::Request.execute(method: :get, url: url, headers: { params: { path: path } },
         read_timeout: read_timeout, open_timeout: 3)
       [ response.body, response.headers[:content_type].presence || "application/octet-stream" ]
@@ -194,8 +198,13 @@ class EventStore
       raise Unavailable, "EventStore connection error: #{e.message}"
     end
 
-    def evidence_content(id:, range: nil, &block)
-      uri = URI("#{base_url}/evidence/#{ERB::Util.url_encode(id)}/content")
+    # The bytes of the Artifact id, from GET /artifacts/:id/content with
+    # range as its Range header: yields EventStore's answer while its body
+    # is still to read, so that the block can stream it with read_body.
+    # Raises Unavailable when EventStore cannot be reached, or when its body
+    # stops before its end.
+    def artifact_content(id:, range: nil, &block)
+      uri = URI("#{base_url}/artifacts/#{ERB::Util.url_encode(id)}/content")
       request = Net::HTTP::Get.new(uri, "Accept-Encoding" => "identity")
       request["Range"] = range if range.present?
       Net::HTTP.start(uri.host, uri.port, open_timeout: 3, read_timeout: 30, ignore_eof: false) { |http| http.request(request, &block) }

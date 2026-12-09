@@ -14,6 +14,7 @@ import (
 
 	"github.com/solidtrace/cli/capture"
 	"github.com/solidtrace/cli/dispatcherapi"
+	"github.com/solidtrace/cli/internal/axi"
 )
 
 func projects(ctx context.Context, args []string, env Env) int {
@@ -71,6 +72,8 @@ func projects(ctx context.Context, args []string, env Env) int {
 		return 0
 	}
 	printProjects(env.Stdout, list)
+	axi.Help(env.Stdout, "Run `solidtrace projects get <project>` to show the Factory settings of one Project",
+		"Run `solidtrace start --project <project> <prompt>` to start a Run")
 	return 0
 }
 
@@ -89,17 +92,15 @@ func printSettings(out io.Writer, s dispatcherapi.FactorySettings) {
 }
 
 func printProjects(out io.Writer, list []dispatcherapi.FactorySettings) {
-	tw := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "PROJECT\tREPOSITORY\tFOLDER\tBASE BRANCH\tCONNECTION")
-	for _, s := range list {
+	rows := make([][]string, len(list))
+	for i, s := range list {
 		project := s.Project
 		if s.Orphaned {
 			project += " (orphaned)"
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", project, s.Repository, orText(s.Folder, "/"),
-			orText(s.BaseBranch, "(default)"), orText(s.Connection, "-"))
+		rows[i] = []string{project, s.Repository, orText(s.Folder, "/"), s.BaseBranch, s.Connection}
 	}
-	tw.Flush()
+	axi.Table(out, "projects", []string{"project", "repository", "folder", "base_branch", "connection"}, rows)
 }
 
 func orText(value, none string) string {
@@ -184,6 +185,8 @@ func connections(ctx context.Context, args []string, env Env) int {
 		fmt.Fprintln(env.Stdout, "No connections.")
 		return 0
 	}
+	// A table for people, not TOON: a person copies each webhook URL from
+	// it into the connection's service, so the URL stays bare.
 	tw := tabwriter.NewWriter(env.Stdout, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(tw, "NAME\tKIND\tSAVED\tBY\tLAST WEBHOOK\tWEBHOOK URL")
 	for _, c := range list {

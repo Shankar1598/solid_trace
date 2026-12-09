@@ -42,13 +42,22 @@ type AgentConfig struct {
 	Settings    AgentSettings
 	Files       AgentFiles
 	NotifyFiles func(projectID uint32)
-	Downloads   AgentDownloads
-	RunEvents   RunEventsIngest
-	Totals      AgentTotals
-	Evidence    EvidenceFiles
-	ConsoleURL  string
-	Clock       clock.Clock
-	Version     string
+	// Downloads reads the stored bytes of Agent sessions from ClickHouse.
+	Downloads AgentDownloads
+	// RunEvents stores the Dispatcher's run events as Logs.
+	RunEvents RunEventsIngest
+	// Totals reads the totals of Agent sessions for the totals call.
+	Totals    AgentTotals
+	Artifacts Artifacts
+	// ConsoleURL is Console's URL when the Console URL instance setting is
+	// not set, as CONSOLE_URL gives it. The handler cleans it as Console's
+	// PublicUrls.clean does: no spaces around it, no slash at its end.
+	ConsoleURL string
+	Clock      clock.Clock
+	// Version is the server's version, as SOLIDTRACE_VERSION gives it
+	// (v0.19.0). A version that is not a release, such as dev, accepts a
+	// client of each version.
+	Version string
 }
 
 type AgentHandler struct {
@@ -59,7 +68,7 @@ type AgentHandler struct {
 	downloads   AgentDownloads
 	runEvents   RunEventsIngest
 	totals      AgentTotals
-	evidence    EvidenceFiles
+	artifacts   Artifacts
 	consoleURL  string
 	clock       clock.Clock
 	version     string
@@ -77,7 +86,7 @@ func NewAgentHandler(cfg AgentConfig) *AgentHandler {
 		downloads:   cfg.Downloads,
 		runEvents:   cfg.RunEvents,
 		totals:      cfg.Totals,
-		evidence:    cfg.Evidence,
+		artifacts:   cfg.Artifacts,
 		consoleURL:  strings.TrimRight(strings.TrimSpace(cfg.ConsoleURL), "/"),
 		clock:       cfg.Clock,
 		version:     cfg.Version,
@@ -92,7 +101,7 @@ func RegisterAgentRoutes(app *fiber.App, h *AgentHandler) {
 	api.Get("/captured-repositories", h.requireScope(ScopeSessionsWrite), h.CapturedRepositories)
 	api.Get("/agent-sessions/:session_id/files", h.requireScope(ScopeSessionsWrite, ScopeSessionsDownload), h.AgentSessionFiles)
 	api.Post("/agent-sessions/:session_id/files", h.requireScope(ScopeSessionsWrite), h.UploadAgentFile)
-	api.Post("/agent-sessions/:session_id/evidence", h.requireScope(ScopeSessionsWrite), h.UploadEvidenceFile)
+	api.Post("/agent-sessions/:session_id/artifacts", h.requireScope(ScopeSessionsWrite), h.UploadArtifact)
 	api.Get("/agent-sessions/:session_id/download", h.requireScope(ScopeSessionsDownload, ScopeSessionsRead), h.DownloadAgentSession)
 	api.Get("/agent-session-totals", h.requireScope(ScopeSessionsRead), h.AgentSessionTotals)
 	api.Post("/run-events", h.requireScope(ScopeRunEventsWrite), h.SendRunEvents)

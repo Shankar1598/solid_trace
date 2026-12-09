@@ -25,6 +25,15 @@ module McpTestHelper
       JSON.parse(body)
     end
 
+    # The rows of the table at key (Table.of), each as a hash of its
+    # columns' names. A column that the table left out reads as nil.
+    def rows(key)
+      table = json.fetch(key)
+      names = table.fetch("columns").map { |column| column.fetch("name") }
+      table.fetch("rows").map { |row| names.zip(row).to_h }
+    end
+
+    # The Console link the answer ends with, or nil.
     def link
       text.split(LINK, 2)[1]
     end

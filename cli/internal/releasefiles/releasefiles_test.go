@@ -296,11 +296,19 @@ func TestThePluginsHoldNoInstanceURLAndNoSecret(t *testing.T) {
 	checkNoInstanceURLAndNoSecret(t, pluginDir, url, secret)
 }
 
-var publicHosts = []string{"github.com", "githubusercontent.com", "bitbucket.org", "bytebucket.org", "gitlab.com"}
+// publicHosts are the public forges, the public sources of the video
+// tools of same-page, and the font host of the pr-review-canvas page, with
+// their subdomains. A host that cannot be an
+// instance (localhost, a placeholder such as <bucket>, or a name of the
+// reserved example and test domains) and a file URL are allowed too.
+var publicHosts = []string{"github.com", "githubusercontent.com", "bitbucket.org", "bytebucket.org", "gitlab.com", "astral.sh", "registry.npmjs.org", "fonts.googleapis.com", "fonts.gstatic.com"}
 
 func publicURL(u string) bool {
 	u, _, _ = strings.Cut(u, `\`)
 	if strings.HasPrefix(u, "file:") {
+		return true
+	}
+	if _, rest, _ := strings.Cut(u, "://"); rest == "" || strings.ContainsAny(rest[:1], "<`") {
 		return true
 	}
 	parsed, err := neturl.Parse(strings.TrimRight(u, ").,;'`\\"))
@@ -317,19 +325,24 @@ func publicURL(u string) bool {
 
 func TestAPublicURLIsAForgeOrCannotBeAnInstance(t *testing.T) {
 	for u, want := range map[string]bool{
-		"https://api.bitbucket.org/2.0/repositories":    true,
-		"https://cli.github.com)":                       true,
-		"https://raw.githubusercontent.com/o/r/v1/x.sh": true,
-		"https://gitlab.com/example-team/app":           true,
-		"https://avatar.example/a.png":                  true,
-		"http://localhost:1":                            true,
-		`http://localhost:1\n'`:                         true,
-		"file://$tmp/api":                               true,
-		"file://}":                                      true,
-		"https://solidtrace.acme.dev/":                  false,
-		"https://github.com.acme.dev/":                  false,
-		"http://10.0.0.3:4000/":                         false,
-		"https://console.solidtrace.internal/projects/": false,
+		"https://api.bitbucket.org/2.0/repositories":     true,
+		"https://cli.github.com)":                        true,
+		"https://raw.githubusercontent.com/o/r/v1/x.sh":  true,
+		"https://gitlab.com/example-team/app":            true,
+		"https://avatar.example/a.png":                   true,
+		"http://localhost:1":                             true,
+		`http://localhost:1\n'`:                          true,
+		"file://$tmp/api":                                true,
+		"file://}":                                       true,
+		"https://astral.sh/uv/0.12.10/install.sh":        true,
+		"https://fonts.googleapis.com/css2?family=Inter": true,
+		"gs://<bucket>/vendor/gsap.min.js":               true,
+		"gs://`":                                         true,
+		"gs://team-bucket/gsap.min.js":                   false,
+		"https://solidtrace.acme.dev/":                   false,
+		"https://github.com.acme.dev/":                   false,
+		"http://10.0.0.3:4000/":                          false,
+		"https://console.solidtrace.internal/projects/":  false,
 	} {
 		if got := publicURL(u); got != want {
 			t.Errorf("publicURL(%q) = %v, want %v", u, got, want)

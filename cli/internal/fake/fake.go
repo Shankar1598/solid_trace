@@ -396,30 +396,48 @@ type AgentAPI struct {
 	Server *httptest.Server
 	OAuth  *OAuth
 
-	mu                sync.Mutex
-	Version           string
-	MinimumVersion    string
-	RefuseTokens      bool
-	Calls             int
-	UserAgents        []string
-	Down              bool
-	UploadsDown       bool
-	Refuse            map[string]int
-	UploadDelay       time.Duration
-	Requests          []Request
-	Sessions          map[string]*Session
-	ConsoleURL        string
-	NoEvidence        bool
-	EvidenceLimit     int
-	DownloadNotReady  int
+	mu sync.Mutex
+	// Version is the server's version header; "" sends none.
+	Version string
+	// MinimumVersion refuses an older solidtrace client with 426.
+	MinimumVersion string
+	// RefuseTokens answers 401 to each token.
+	RefuseTokens bool
+	// Calls counts the calls of the captured repositories list.
+	Calls      int
+	UserAgents []string
+	// Down answers 503 to each call.
+	Down bool
+	// UploadsDown answers 500 to each upload.
+	UploadsDown bool
+	// Refuse answers the status to each upload of a path.
+	Refuse map[string]int
+	// UploadDelay is how long each upload waits before it answers.
+	UploadDelay time.Duration
+	// Requests are the offsets calls and uploads, in order.
+	Requests []Request
+	// Sessions are the stored Agent sessions, by id.
+	Sessions map[string]*Session
+	// ConsoleURL is the start of the url of an Artifact; "" gives a
+	// url that starts with "/", as a server with no Console URL setting.
+	ConsoleURL string
+	// NoArtifacts answers 404 to an Artifact, as an older server.
+	NoArtifacts bool
+	// ArtifactLimit, when not 0, is the most bytes of an Artifact in
+	// place of BodyLimit, as a server with a lower limit than the CLI's.
+	ArtifactLimit int
+	// DownloadNotReady is how many downloads answer 503 with Retry-After
+	// before one gives the archive.
+	DownloadNotReady int
+	// DownloadLeavesOut is a path that the download does not give.
 	DownloadLeavesOut string
 	DownloadBusy      int
 	DownloadCutAfter  string
 	DownloadsClosed   int
 	Downloads         int
 
-	evidence      map[string]*EvidenceFile
-	evidenceOrder []string
+	artifacts     map[string]*Artifact
+	artifactOrder []string
 }
 
 type Request struct {
@@ -448,6 +466,8 @@ type File struct {
 	Versions    int
 }
 
+// BodyLimit is the most bytes that the server stores of one body: the
+// largest unit that it stores whole, and the largest Artifact.
 const BodyLimit = 32 << 20
 
 func (f *AgentAPI) Uploads() []Request {
@@ -497,7 +517,7 @@ func NewAgentAPI(oauth *OAuth) *AgentAPI {
 	mux.HandleFunc("GET /api/agent/v1/captured-repositories", f.capturedRepositories)
 	mux.HandleFunc("GET /api/agent/v1/agent-sessions/{id}/files", f.files)
 	mux.HandleFunc("POST /api/agent/v1/agent-sessions/{id}/files", f.upload)
-	mux.HandleFunc("POST /api/agent/v1/agent-sessions/{id}/evidence", f.addEvidence)
+	mux.HandleFunc("POST /api/agent/v1/agent-sessions/{id}/artifacts", f.addArtifact)
 	mux.HandleFunc("GET /api/agent/v1/agent-sessions/{id}/download", f.download)
 	f.Server = httptest.NewServer(mux)
 	return f

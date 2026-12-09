@@ -35,7 +35,7 @@ func newMemoryWorld(t *testing.T) *memoryWorld {
 		id := map[int64]string{42: "42", 43: "43"}[project.id]
 		if err := w.d.store.saveSettings("7", id, project.slug, dispatcherapi.SaveFactorySettings{
 			Repository: "bitbucket.org/example/" + project.slug, BaseBranch: "main"}, "", nil,
-			person{id: "1", name: "Admin"}, now); err != nil {
+			person{id: "1", email: "admin@example.com"}, now); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -834,7 +834,7 @@ func TestEachListedFileHasTheIdOfItsProject(t *testing.T) {
 	w.solidTrace.SetProject("example", recorder.Project{ID: 99, Slug: "shop", Name: "shop"})
 	if err := w.d.store.saveSettings("7", "99", "shop", dispatcherapi.SaveFactorySettings{
 		Repository: "bitbucket.org/example/shop2", BaseBranch: "main"}, "", nil,
-		person{id: "1", name: "Admin"}, w.clock()); err != nil {
+		person{id: "1", email: "admin@example.com"}, w.clock()); err != nil {
 		t.Fatal(err)
 	}
 	rec := w.api("stk_ana", "GET", "/memory", nil)

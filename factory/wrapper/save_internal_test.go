@@ -52,6 +52,7 @@ func savingExecution(t *testing.T, files map[string]string, change func(*dispatc
 	var log bytes.Buffer
 	e := setupExecution(t, cfg, &log, task)
 	e.clock, e.environ = realClock{}, os.Environ()
+	e.client = recordingClient(t, task.ExecutionID)
 	e.saver = newWIPSaver(e)
 	if err := e.setup(context.Background(), os.Environ()); err != nil {
 		t.Fatalf("setup: %v\n%s", err, log.String())

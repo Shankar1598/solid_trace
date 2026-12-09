@@ -22,8 +22,7 @@ import (
 
 const pluginName = "solidtrace@solidtrace"
 
-const statusUsage = "solidtrace capture status [--all]: show whether capture works on this machine. --all lists each Agent session."
-
+// step is one setup step of capture, with what to do when it is not done.
 type step struct {
 	state stepState
 	name  string
@@ -55,12 +54,9 @@ func captureStatus(ctx context.Context, args []string, env Env) int {
 		switch a {
 		case "--all":
 			all = true
-		case "-h", "--help":
-			fmt.Fprintln(env.Stdout, statusUsage)
-			return 0
 		default:
-			fmt.Fprintf(env.Stderr, "solidtrace capture status: unknown argument %q\n%s\n", a, statusUsage)
-			return 2
+			fmt.Fprintf(env.Stderr, "solidtrace capture status: unknown argument %q\n", a)
+			return wrongCall(env, "capture")
 		}
 	}
 	out := env.Stdout

@@ -113,7 +113,7 @@ func (s *store) changeSchedule(organizationID, id, kind string, at time.Time, by
 	} else if err != nil {
 		return err
 	}
-	sc.UpdatedAt, sc.UpdatedBy = at, dispatcherapi.Person{ID: by.id, Name: by.name}
+	sc.UpdatedAt, sc.UpdatedBy = at, dispatcherapi.Person{ID: by.id, Name: by.email}
 	_, err = tx.Exec(`UPDATE schedules SET name = ?, cron = ?, time_zone = ?, prompt = ?, base_branch = ?,
 		paused = ?, next_at = ?, updated_at = ?, updated_by_id = ?, updated_by_name = ?
 		WHERE organization_id = ? AND id = ?`,
@@ -186,7 +186,7 @@ func addScheduleLog(tx *sql.Tx, sc storedSchedule, kind string, by person) error
 		"schedule.paused":    sc.Paused,
 		"actor.kind":         actorPerson,
 		"actor.id":           by.id,
-		"actor.name":         by.name,
+		"actor.name":         by.email,
 	}
 	message := "schedule " + sc.ID + ": " + kind[len("schedule_"):]
 	return addOwnLog(tx, sc.UpdatedAt, "info", message, attrs)

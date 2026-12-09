@@ -196,3 +196,27 @@ func TestThePushEnvironmentHasNoGitConfigurationOfTheAgent(t *testing.T) {
 		t.Errorf("the push's HOME and GIT_ variables: %s\nwant: %s", got, want)
 	}
 }
+
+// A committer with a new line would add lines to the run user's git
+// configuration: the wrapper refuses it and writes no configuration.
+func TestAGitConfigOfACommitterWithANewLineIsRefused(t *testing.T) {
+	for _, c := range []dispatcherapi.Committer{
+		{Name: "Ana\n[core]\n\tpager = x", Email: "ana@example.com"},
+		{Name: "Ana", Email: "ana@example.com\r"},
+		{Name: "Ana\x00", Email: "ana@example.com"},
+	} {
+		dir := t.TempDir()
+		cfg := testConfig(dir)
+		e := setupExecution(t, cfg, &bytes.Buffer{}, dispatcherapi.Task{Committer: &c})
+		if err := os.MkdirAll(cfg.home, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		err := e.writeGitConfig(t.TempDir())
+		if err == nil || !strings.Contains(err.Error(), "committer has a new line") {
+			t.Errorf("the git config of %+v: %v, want a refusal", c, err)
+		}
+		if _, err := os.Stat(cfg.gitConfig()); !os.IsNotExist(err) {
+			t.Errorf("the git config of %+v is written: %v", c, err)
+		}
+	}
+}

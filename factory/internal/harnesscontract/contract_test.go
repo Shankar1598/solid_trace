@@ -909,6 +909,82 @@ func TestContractBackgroundTask(t *testing.T) {
 	t.Logf("events: %v; exit %d", events, code)
 }
 
+// A background subagent that starts a background command of its own, and
+// ends after the turn of the agent ended. The wrapper reads the subagent
+// (task_type local_agent) and its command (a parent_task_id) from
+// background_tasks_changed. It waits for the subagent, and for the turn
+// that Claude Code starts by itself when the subagent ends: init, then a
+// result whose origin is the notification. The command is a background
+// task: the wrapper does not wait for it.
+func TestContractBackgroundSubagent(t *testing.T) {
+	p := contract(t)
+	c := p.run(opts{session: newUUID()})
+	c.save("background-subagent", "The agent starts a general-purpose subagent in the background and ends its turn. The subagent starts a 15-second command as a background task of its own and ends. The turn's result comes while the subagent runs. When the subagent ends, Claude Code starts a turn by itself with its notification. The subagent's command runs after the subagent ended; at its end, Claude Code gives its notification to the subagent.")
+	c.message(newUUID(), "Use the Agent tool exactly once, with run_in_background set to true, to start a general-purpose subagent with this prompt: "+
+		"\"Use Bash with run_in_background set to true to run exactly `sleep 15 && echo finished`. Do not wait for it and do not check it. Then reply with the word STARTED.\" "+
+		"Do not wait for the subagent: end your turn at once with the word WAITING. When a notification comes later, reply with the word NOTED only.")
+	c.until("the first result", is("result", ""), 120*time.Second)
+	isNotification := func(e map[string]any) bool {
+		origin, _ := e["origin"].(map[string]any)
+		return e["type"] == "result" && origin["kind"] == "task-notification"
+	}
+	c.until("the result of a notification turn", isNotification, 120*time.Second)
+	c.quiet(30 * time.Second)
+	code := c.end()
+
+	events := c.all()
+	resultAt := index(events, is("result", ""))
+	var agent, command string
+	for _, ev := range events {
+		if !is("system", "background_tasks_changed")(ev.Data) {
+			continue
+		}
+		tasks, _ := ev.Data["tasks"].([]any)
+		for _, x := range tasks {
+			x, _ := x.(map[string]any)
+			if x["task_type"] == "local_agent" && agent == "" {
+				agent, _ = x["task_id"].(string)
+			}
+			if parent, _ := x["parent_task_id"].(string); parent != "" && parent == agent && command == "" {
+				command, _ = x["task_id"].(string)
+			}
+		}
+	}
+	if agent == "" {
+		t.Fatalf("no background_tasks_changed with a task of task_type local_agent: the Agent call did not run in the background; events %v", events)
+	}
+	if !runningTasks(events[:resultAt], agent, 1) {
+		t.Errorf("no background_tasks_changed with the one running subagent %s before the first result; events %v", agent, events[:resultAt])
+	}
+	if command == "" {
+		t.Errorf("no background_tasks_changed with a task whose parent_task_id is the subagent %s; events %v", agent, events)
+	}
+	ended := index(events, func(e map[string]any) bool {
+		return is("system", "task_notification")(e) && e["task_id"] == agent
+	})
+	if ended < resultAt {
+		t.Fatalf("no task_notification of the subagent after the first result; events %v", events)
+	}
+	// The turn that Claude Code starts by itself: an init event, then a
+	// result with the notification as its origin.
+	initAt := index(events[ended:], is("system", "init"))
+	notified := index(events[ended:], isNotification)
+	if initAt < 0 || notified < initAt {
+		t.Errorf("no init, then a result whose origin is the notification, after the subagent ended; events %v", events[ended:])
+	}
+	commandEnded := index(events, func(e map[string]any) bool {
+		return is("system", "task_notification")(e) && e["task_id"] == command
+	})
+	if commandEnded < 0 {
+		t.Errorf("no task_notification of the subagent's command %s; events %v", command, events)
+	} else if !runningTasks(events[commandEnded:], "", 0) {
+		t.Errorf("no background_tasks_changed with no running task after the command ended; events %v", events[commandEnded:])
+	}
+	t.Logf("subagent %s, its command %s; events: %v; exit %d", agent, command, events, code)
+}
+
+// runningTasks is true when a background_tasks_changed event in the events
+// gives n running tasks, the task among them when n > 0.
 func runningTasks(events []harnesscontract.Event, task string, n int) bool {
 	for _, ev := range events {
 		if !is("system", "background_tasks_changed")(ev.Data) {
@@ -1031,8 +1107,8 @@ func hasUserLine(lines []map[string]any, uuid string) bool {
 // (wrapper.EnvSubprocessScrub=0). With it on, Claude Code forces the
 // permission mode to default, so a headless Execution cannot run Bash: no
 // check and no report. With it off, as the wrapper starts the harness, a
-// Bash call has the agent's socket and its evidence/ folder: it writes to
-// evidence/ and sends a report through the socket. When a new version no
+// Bash call has the agent's socket and its artifacts/ folder: it writes to
+// artifacts/ and sends a report through the socket. When a new version no
 // longer forces the default mode, decide the scrub again.
 func TestContractSubprocessEnvScrub(t *testing.T) {
 	t.Run("on", func(t *testing.T) {
@@ -1065,14 +1141,16 @@ func TestContractSubprocessEnvScrub(t *testing.T) {
 		})}
 		go server.Serve(listener)
 		t.Cleanup(func() { server.Close() })
-		evidence := filepath.Join(p.transcriptDir(), "evidence")
-		must(t, os.MkdirAll(evidence, 0o755))
+		artifact := filepath.Join(p.transcriptDir(), "artifacts")
+		must(t, os.MkdirAll(artifact, 0o755))
 
 		c := p.run(opts{session: newUUID(), env: []string{
-			agentsocket.Env + "=" + socket, agentsocket.EvidenceEnv + "=" + evidence,
+			agentsocket.Env + "=" + socket, agentsocket.ArtifactsEnv + "=" + artifact,
+			// The machine's environment turns the scrub on; the wrapper's
+			// value comes last.
 			wrapper.EnvSubprocessScrub + "=1", wrapper.EnvSubprocessScrub + "=0"}})
 		c.message(newUUID(), "Use Bash to run this one command exactly as written, then reply with the word DONE: "+
-			"env >\"$"+agentsocket.EvidenceEnv+"/env.txt\" && curl -sS --unix-socket \"$"+agentsocket.Env+"\" "+
+			"env >\"$"+agentsocket.ArtifactsEnv+"/env.txt\" && curl -sS --unix-socket \"$"+agentsocket.Env+"\" "+
 			"-H 'Content-Type: application/json' -d '{\"outcome\":\"done\",\"summary\":\"scrub\"}' "+
 			"http://agent"+agentsocket.ReportPath)
 		init := c.until("the init event", is("system", "init"), 90*time.Second)
@@ -1092,11 +1170,11 @@ func TestContractSubprocessEnvScrub(t *testing.T) {
 		default:
 			t.Errorf("no report reached the agent's socket; events %v", c.all())
 		}
-		env, err := os.ReadFile(filepath.Join(evidence, "env.txt"))
+		env, err := os.ReadFile(filepath.Join(artifact, "env.txt"))
 		if err != nil {
-			t.Fatalf("the Bash call wrote nothing in evidence/: %v", err)
+			t.Fatalf("the Bash call wrote nothing in artifacts/: %v", err)
 		}
-		for _, want := range []string{agentsocket.Env + "=" + socket, agentsocket.EvidenceEnv + "=" + evidence} {
+		for _, want := range []string{agentsocket.Env + "=" + socket, agentsocket.ArtifactsEnv + "=" + artifact} {
 			if !strings.Contains("\n"+string(env), "\n"+want+"\n") {
 				t.Errorf("the Bash call has no %s", want)
 			}

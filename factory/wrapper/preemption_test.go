@@ -27,10 +27,12 @@ const (
 	exitWhenStdinCloses = `{"fake":"await_message","eof_code":1}`
 )
 
+// ready is a step that writes an Artifact, then a file that tells
+// the test that the agent works.
 func ready(t *testing.T) (step string, wait func()) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "ready")
-	step = shell(`printf 'the cart total is right' >"$SOLIDTRACE_EVIDENCE_DIR/notes.txt" && touch ` + path)
+	step = shell(`printf 'the cart total is right' >"$SOLIDTRACE_ARTIFACTS_DIR/notes.txt" && touch ` + path)
 	return step, func() {
 		waitUntil(t, "the agent works", func() bool {
 			_, err := os.Stat(path)
@@ -60,6 +62,9 @@ func awaitEvent(t *testing.T, env *factorytest.Env, run, kind string) map[string
 	return eventOf(t, env.RunEvents(run), kind)
 }
 
+// checkSaved checks what the preemption handler saved: the last bytes of
+// the transcript and the Artifacts are at SolidTrace, and the
+// preemption event says so.
 func checkSaved(t *testing.T, env *factorytest.Env, run dispatcherapi.Run, reason string) map[string]any {
 	t.Helper()
 	execution := run.Executions[0]
@@ -77,8 +82,8 @@ func checkSaved(t *testing.T, env *factorytest.Env, run dispatcherapi.Run, reaso
 	if got := env.SolidTrace.Stored(session, session+".jsonl"); !bytes.Equal(got, onDisk) {
 		t.Errorf("SolidTrace has not the last bytes of the transcript:\nstored:  %s\non disk: %s", got, onDisk)
 	}
-	if got := string(env.SolidTrace.Stored(session, "evidence/notes.txt")); got != "the cart total is right" {
-		t.Errorf("the Evidence file at SolidTrace: %q", got)
+	if got := string(env.SolidTrace.Stored(session, "artifacts/notes.txt")); got != "the cart total is right" {
+		t.Errorf("the Artifact at SolidTrace: %q", got)
 	}
 	waitUntil(t, "the preemption's run events", func() bool {
 		got := kinds(env.RunEvents(run.ID))
@@ -245,9 +250,11 @@ func TestALastUploadThatHangsStopsAtItsLimitAndTheExecutionStillEnds(t *testing.
 	}
 }
 
-func TestAnEvidenceFileThatTheLastUploadDidNotSendIsAProblem(t *testing.T) {
+// An Artifact that SolidTrace does not take is a problem of the
+// last upload in the preemption event.
+func TestAnArtifactThatTheLastUploadDidNotSendIsAProblem(t *testing.T) {
 	env, ana := newEnv(t)
-	env.SolidTrace.RefusePath("evidence/notes.txt")
+	env.SolidTrace.RefusePath("artifacts/notes.txt")
 	step, working := ready(t)
 	env.Runner.Agent(interruptedTurn(t, step)...)
 	id := start(t, env, ana, "Fix the cart")
@@ -264,9 +271,9 @@ func TestAnEvidenceFileThatTheLastUploadDidNotSendIsAProblem(t *testing.T) {
 	preemption := eventOf(t, env.WaitForRunEvents(id, 5), "preemption")
 	problems, _ := preemption["preemption.problems"].([]any)
 	if !slices.ContainsFunc(problems, func(p any) bool {
-		return strings.Contains(p.(string), "the last upload") && strings.Contains(p.(string), "evidence/notes.txt")
+		return strings.Contains(p.(string), "the last upload") && strings.Contains(p.(string), "artifacts/notes.txt")
 	}) {
-		t.Errorf("the problems do not name the Evidence file that is not at SolidTrace: %v", problems)
+		t.Errorf("the problems do not name the Artifact that is not at SolidTrace: %v", problems)
 	}
 	if _, ok := preemption["preemption.transcript_offset"].(float64); !ok {
 		t.Errorf("the transcript is at SolidTrace, but the event has no offset: %v", preemption)

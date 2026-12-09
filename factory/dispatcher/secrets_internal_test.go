@@ -31,7 +31,7 @@ func addTestAccount(t *testing.T, s *store) {
 func TestAConnectionsTokenOpensAfterARestartForItsOrganizationOnly(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "d.sqlite3")
 	s := testStore(t, path)
-	dana := person{id: "1", name: "dana@example.com"}
+	dana := person{id: "1", email: "dana@example.com"}
 	if _, err := s.saveConnection("7", "bitbucket", "bitbucket", "first-token", dana, time.Now()); err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +51,7 @@ func TestAConnectionsTokenOpensAfterARestartForItsOrganizationOnly(t *testing.T)
 
 func TestASealedTokenDoesNotOpenInAnotherRow(t *testing.T) {
 	s := testStore(t, filepath.Join(t.TempDir(), "d.sqlite3"))
-	dana := person{id: "1", name: "dana@example.com"}
+	dana := person{id: "1", email: "dana@example.com"}
 	for _, name := range []string{"one", "two"} {
 		if _, err := s.saveConnection("7", name, "bitbucket", "token-of-"+name, dana, time.Now()); err != nil {
 			t.Fatal(err)

@@ -24,7 +24,7 @@ func forgeWorld(t *testing.T, wipRefs string) (*Dispatcher, *fakeforge.Forge) {
 
 func TestAProjectsForgeUsesItsConnectionsToken(t *testing.T) {
 	d, f := forgeWorld(t, "")
-	dana := person{id: "1", name: "dana@example.com"}
+	dana := person{id: "1", email: "dana@example.com"}
 	if _, err := d.store.saveConnection("7", "bitbucket", "bitbucket", f.Token, dana, time.Now()); err != nil {
 		t.Fatal(err)
 	}

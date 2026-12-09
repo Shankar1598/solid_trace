@@ -178,6 +178,42 @@ func TestATextMatchBudgetInTheConfigFileIsIgnoredWithAWarning(t *testing.T) {
 	}
 }
 
+// The default folder of Artifacts keeps its name from before the rename of
+// Evidence files, so an install that never set artifact_path keeps its files.
+func TestArtifactsStayInTheEvidenceFolderWithoutArtifactPath(t *testing.T) {
+	cfg := loadFrom(t, filepath.Join(t.TempDir(), "missing.yml"))
+
+	if cfg.ArtifactPath != "../storage/evidence/development" {
+		t.Errorf("artifact folder = %q, want ../storage/evidence/development", cfg.ArtifactPath)
+	}
+}
+
+// evidence_path is artifact_path's old name, as the v0.24.3 upgrade notes
+// wrote it. A config that still has it loads, with a warning to rename it,
+// and EventStore keeps its files there unless artifact_path is also set.
+func TestTheOldEvidencePathKeyLoadsWithAWarningToRenameIt(t *testing.T) {
+	for _, tc := range []struct{ yaml, want string }{
+		{"evidence_path: /storage/evidence/production\n", "/storage/evidence/production"},
+		{"evidence_path: /storage/evidence/old\nartifact_path: /storage/evidence/production\n", "/storage/evidence/production"},
+	} {
+		cfg, err := config.LoadFile(writeConfig(t, tc.yaml))
+		if err != nil {
+			t.Fatalf("%q: expected the config to load, got %v", tc.yaml, err)
+		}
+		if cfg.ArtifactPath != tc.want {
+			t.Errorf("%q: artifact folder = %q, want %q", tc.yaml, cfg.ArtifactPath, tc.want)
+		}
+		if len(cfg.Warnings) != 1 || !strings.HasPrefix(cfg.Warnings[0], "evidence_path ") ||
+			!strings.Contains(cfg.Warnings[0], "rename it to artifact_path") {
+			t.Errorf("%q: expected a warning that says to rename evidence_path to artifact_path, got %q", tc.yaml, cfg.Warnings)
+		}
+	}
+	cfg, err := config.LoadFile(writeConfig(t, "artifact_path: /storage/evidence/production\n"))
+	if err != nil || cfg.ArtifactPath != "/storage/evidence/production" || len(cfg.Warnings) != 0 {
+		t.Fatalf("expected artifact_path to load with no warning, got %v, %v", cfg, err)
+	}
+}
+
 func TestHeavyLogReadsRunOneAtATimeBelow8CoresUnlessTheConfigFileSays(t *testing.T) {
 	for cpus, want := range map[int]int{1: 1, 2: 1, 4: 1, 7: 1, 8: 2, 16: 2, 64: 2} {
 		if got := config.DefaultLogsHeavyReadSlots(cpus); got != want {

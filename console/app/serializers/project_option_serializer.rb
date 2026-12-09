@@ -20,7 +20,7 @@ class ProjectOptionSerializer
       log_retention_days: @project.log_retention_days || settings.default_log_retention_days,
       trace_retention_days: @project.trace_retention_days || settings.default_trace_retention_days,
     }
-    option[:evidence_retention_days] = @project.evidence_retention_days if @project.agent?
+    option[:artifact_retention_days] = @project.artifact_retention_days if @project.agent?
     option
   end
 

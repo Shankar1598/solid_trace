@@ -138,24 +138,24 @@ func TestTheRunUserNeverGetsTheExecutionsToken(t *testing.T) {
 	}
 }
 
-func TestFilesUnderEvidenceUploadWithTheTranscriptAndNoLinkLeavesTheProjectDirectory(t *testing.T) {
+func TestFilesUnderArtifactUploadWithTheTranscriptAndNoLinkLeavesTheProjectDirectory(t *testing.T) {
 	env, ana := newEnv(t)
 	env.Runner.Agent(takeTask, initLine(t),
-		shell(`printf 'PNG' > "$SOLIDTRACE_EVIDENCE_DIR/cart.png" && mkdir -p "$SOLIDTRACE_EVIDENCE_DIR/logs" && `+
-			`printf 'all green' > "$SOLIDTRACE_EVIDENCE_DIR/logs/check.txt" && `+
-			`ln -s "$PWD/../secrets/forge-token" "$SOLIDTRACE_EVIDENCE_DIR/token" && `+
-			`ln -s "$PWD/../secrets" "$SOLIDTRACE_EVIDENCE_DIR/secrets"`),
+		shell(`printf 'PNG' > "$SOLIDTRACE_ARTIFACTS_DIR/cart.png" && mkdir -p "$SOLIDTRACE_ARTIFACTS_DIR/logs" && `+
+			`printf 'all green' > "$SOLIDTRACE_ARTIFACTS_DIR/logs/check.txt" && `+
+			`ln -s "$PWD/../secrets/forge-token" "$SOLIDTRACE_ARTIFACTS_DIR/token" && `+
+			`ln -s "$PWD/../secrets" "$SOLIDTRACE_ARTIFACTS_DIR/secrets"`),
 		reply, reportStep("--outcome", "done", "--summary", "Fixed"), result, waitForEnd)
 
 	id := start(t, env, ana, "Fix the cart")
 	waitFor(t, env, ana, id, dispatcherapi.StateDone)
 
 	session := firstToken(t, env).AgentSessionIDs[0]
-	if got := string(env.SolidTrace.Stored(session, "evidence/cart.png")); got != "PNG" {
-		t.Errorf("evidence/cart.png: %q", got)
+	if got := string(env.SolidTrace.Stored(session, "artifacts/cart.png")); got != "PNG" {
+		t.Errorf("artifacts/cart.png: %q", got)
 	}
-	if got := string(env.SolidTrace.Stored(session, "evidence/logs/check.txt")); got != "all green" {
-		t.Errorf("evidence/logs/check.txt: %q", got)
+	if got := string(env.SolidTrace.Stored(session, "artifacts/logs/check.txt")); got != "all green" {
+		t.Errorf("artifacts/logs/check.txt: %q", got)
 	}
 	for _, up := range env.SolidTrace.Uploads() {
 		if bytes.Contains(up.Bytes, []byte(env.Forge.Token)) || strings.Contains(up.Path, "secrets") ||
@@ -214,7 +214,7 @@ func TestANewAgentSessionFileDoesNotMoveTheRunsCurrentAgentSession(t *testing.T)
 	env.Runner.Agent(takeTask, initLine(t), reply,
 		shell(`printf '{"type":"user","message":{"role":"user","content":"summarise the diff"}}\n' > `+
 			`"$CLAUDE_CONFIG_DIR/projects/$CLAUDE_CODE_PROJECT_DIR_NAME/`+clearedID+`.jsonl"`),
-		wait, shell(`printf 'all green' > "$SOLIDTRACE_EVIDENCE_DIR/check.txt"`),
+		wait, shell(`printf 'all green' > "$SOLIDTRACE_ARTIFACTS_DIR/check.txt"`),
 		reportStep("--outcome", "done", "--summary", "Fixed"), result, waitForEnd)
 
 	id := start(t, env, ana, "Fix the cart")
@@ -225,11 +225,13 @@ func TestANewAgentSessionFileDoesNotMoveTheRunsCurrentAgentSession(t *testing.T)
 	open()
 	waitFor(t, env, ana, id, dispatcherapi.StateDone)
 
-	if got := string(env.SolidTrace.Stored(first, "evidence/check.txt")); got != "all green" {
-		t.Errorf("evidence/check.txt of the Run's Agent session: %q", got)
+	// artifacts/ stays with the harness's own Agent session, which the
+	// next Execution resumes.
+	if got := string(env.SolidTrace.Stored(first, "artifacts/check.txt")); got != "all green" {
+		t.Errorf("artifacts/check.txt of the Run's Agent session: %q", got)
 	}
-	if got := env.SolidTrace.Stored(clearedID, "evidence/check.txt"); len(got) != 0 {
-		t.Errorf("evidence/ went with the second Agent session: %q", got)
+	if got := env.SolidTrace.Stored(clearedID, "artifacts/check.txt"); len(got) != 0 {
+		t.Errorf("artifacts/ went with the second Agent session: %q", got)
 	}
 }
 

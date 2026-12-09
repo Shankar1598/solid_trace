@@ -14,12 +14,32 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
+// The work-in-progress save (the spec's V4) and the checkpoint (V5). One
+// save serves both: a commit of the checkout's working tree, with HEAD as
+// its parent, force-pushed to the Run's work-in-progress ref. The commit
+// is made in a git directory of the save's own, with its own index, so
+// the agent's index, HEAD, branch and objects stay as they are, and git
+// reads no configuration of the agent's (no fsmonitor, no filter and no
+// hook of the checkout runs).
+//
+// Each git command of the save runs as the run user: it reads the
+// working tree with the agent's rights, never with root's. The
+// checkpoint runs while the agent works, so its commands are in the
+// Execution's kill boundary; the preemption handler's save runs after
+// the halt removed the boundary. The push is the wrapper's, as the push
+// before the end is, with the forge token in a header.
+
+// reasonCheckpoint is the reason of a checkpoint's save. The other saves
+// have the reason of their end: dispatcherapi.EndPreempted,
+// dispatcherapi.EndMachineStopped, dispatcherapi.TakeOverEnded or
+// dispatcherapi.EnvironmentEnded.
 const reasonCheckpoint = "checkpoint"
 
 const (
@@ -97,9 +117,13 @@ type wipSaver struct {
 	last string
 	atMu sync.Mutex
 	at   time.Time
+	// pushed is true after the first save that was pushed.
+	pushed atomic.Bool
 }
 
 func newWIPSaver(e *execution) *wipSaver { return &wipSaver{e: e} }
+
+func (s *wipSaver) saved() bool { return s.pushed.Load() }
 
 func (s *wipSaver) lastCheckpoint() time.Time {
 	s.atMu.Lock()
@@ -131,7 +155,11 @@ func (s *wipSaver) checkpoint(ctx context.Context) (savedWork, bool, error) {
 }
 
 func (s *wipSaver) takeOverEnded(ctx context.Context) (savedWork, bool, error) {
-	return s.run(ctx, saveMode{reason: dispatcherapi.TakeOverEnded, skipUntouched: true})
+	reason := dispatcherapi.TakeOverEnded
+	if s.e.environment() {
+		reason = dispatcherapi.EnvironmentEnded
+	}
+	return s.run(ctx, saveMode{reason: reason, skipUntouched: true})
 }
 
 func (s *wipSaver) run(ctx context.Context, mode saveMode) (savedWork, bool, error) {
@@ -189,6 +217,7 @@ func (s *wipSaver) run(ctx context.Context, mode saveMode) (savedWork, bool, err
 		return savedWork{}, false, err
 	}
 	s.last = root.key()
+	s.pushed.Store(true)
 	return savedWork{Commit: root.commit, Skipped: skipped, parent: root.head}, true, nil
 }
 
@@ -434,14 +463,17 @@ func (s *wipSaver) prepare(r *repoSave) error {
 			r.env = append(r.env, kv)
 		}
 	}
+	// No configuration but the save's own: not the system's, not the run
+	// user's and not the checkout's.
+	committer := e.committer()
 	r.env = append(r.env, "HOME="+dir, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null",
 		"GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "GIT_LITERAL_PATHSPECS=1",
 		"GIT_CONFIG_COUNT=3",
 		"GIT_CONFIG_KEY_0=core.excludesFile", "GIT_CONFIG_VALUE_0="+filepath.Join(r.gitDir, "info", "exclude"),
 		"GIT_CONFIG_KEY_1=core.fsmonitor", "GIT_CONFIG_VALUE_1=false",
 		"GIT_CONFIG_KEY_2=core.untrackedCache", "GIT_CONFIG_VALUE_2=false",
-		"GIT_AUTHOR_NAME="+commitName, "GIT_AUTHOR_EMAIL="+commitEmail,
-		"GIT_COMMITTER_NAME="+commitName, "GIT_COMMITTER_EMAIL="+commitEmail)
+		"GIT_AUTHOR_NAME="+committer.Name, "GIT_AUTHOR_EMAIL="+committer.Email,
+		"GIT_COMMITTER_NAME="+committer.Name, "GIT_COMMITTER_EMAIL="+committer.Email)
 	return nil
 }
 
@@ -574,6 +606,11 @@ func (e *execution) submoduleURL(raw, parent string) (string, error) {
 	return u, nil
 }
 
+// commitAndPush makes the WIP commit of r, with HEAD as its parent, and
+// force-pushes it to ref. A dev environment's wrapper first records the
+// commit in the Dispatcher, and pushes only a recorded commit: a restore
+// accepts only a recorded one (dispatcherapi.Restore.Saves), so a push
+// that is not recorded would hide the save before it.
 func (s *wipSaver) commitAndPush(ctx context.Context, git gitCommand, r *repoSave, message, ref string, now time.Time) error {
 	date := now.Format(time.RFC3339)
 	env := append(slices.Clone(r.env), "GIT_AUTHOR_DATE="+date, "GIT_COMMITTER_DATE="+date)
@@ -582,6 +619,11 @@ func (s *wipSaver) commitAndPush(ctx context.Context, git gitCommand, r *repoSav
 		return err
 	}
 	r.commit = strings.TrimSpace(commit)
+	if s.e.environment() {
+		if err := s.e.client.recordSave(ctx, r.commit); err != nil {
+			return fmt.Errorf("record the save in the Dispatcher: %w", err)
+		}
+	}
 	push, done, err := s.e.pushRepository(ctx, s.e.environ, filepath.Join(r.dir, "repo", "objects"),
 		filepath.Join(r.gitDir, "objects"))
 	if err != nil {

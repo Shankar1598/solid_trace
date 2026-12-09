@@ -80,7 +80,7 @@ func (d *Dispatcher) createSender(w http.ResponseWriter, r *http.Request, p pers
 	}
 	sender := storedSender{
 		Sender: dispatcherapi.Sender{ID: newRunID(), Name: name, Projects: []string{},
-			CreatedAt: d.now().UTC().Truncate(time.Microsecond), CreatedBy: dispatcherapi.Person{ID: p.id, Name: p.name}},
+			CreatedAt: d.now().UTC().Truncate(time.Microsecond), CreatedBy: dispatcherapi.Person{ID: p.id, Name: p.email}},
 		organization: p.organization,
 		factory:      save.Factory,
 	}
@@ -251,6 +251,7 @@ func (d *Dispatcher) genericWebhook(w http.ResponseWriter, r *http.Request, id s
 		repository:     settings.Repository,
 		folder:         settings.Folder,
 		baseBranch:     cmp.Or(start.Branch, settings.BaseBranch),
+		taskList:       settings.TaskList,
 		trigger:        triggerWebhook,
 		dedupeKey:      start.DedupeKey,
 	}

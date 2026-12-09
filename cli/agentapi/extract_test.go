@@ -65,15 +65,16 @@ func extractIn(t *testing.T, archive io.Reader, dir string) ([]agentapi.Extracte
 
 func TestExtractGivesEachFileAndFolderThatItMakes(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.Mkdir(filepath.Join(dir, "evidence"), 0o700); err != nil {
+	if err := os.Mkdir(filepath.Join(dir, "artifacts"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	_, given, err := extractIn(t, archiveOf(t, tarFile{name: "s/subagents/a.jsonl", body: "{}\n"},
-		tarFile{name: "evidence/report.md", body: "Done."}), dir)
+		tarFile{name: "artifacts/report.md", body: "Done."}), dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"s", "s/subagents", "s/subagents/a.jsonl", "evidence/report.md"}
+	// artifacts/ was there before the extract.
+	want := []string{"s", "s/subagents", "s/subagents/a.jsonl", "artifacts/report.md"}
 	if strings.Join(given, " ") != strings.Join(want, " ") {
 		t.Errorf("given %v, want %v", given, want)
 	}
@@ -85,7 +86,7 @@ func TestExtractWritesEachCompleteFileAndLeavesOutAPartialOrCutFile(t *testing.T
 	files, _, err := extractIn(t, archiveOf(t,
 		tarFile{name: id + ".jsonl", body: "{\"uuid\":\"a\"}\n"},
 		tarFile{name: id + "/subagents/agent-1.jsonl", body: "{}\n"},
-		tarFile{name: "evidence/report.md", body: "Done."},
+		tarFile{name: "artifacts/report.md", body: "Done."},
 		tarFile{name: id + "/tool-results/old.txt", body: "late part", flags: "partial"},
 		tarFile{name: id + "/tool-results/cut.txt", body: "x", flags: "cut"},
 		tarFile{name: "folder/", kind: tar.TypeDir},
@@ -94,13 +95,13 @@ func TestExtractWritesEachCompleteFileAndLeavesOutAPartialOrCutFile(t *testing.T
 		t.Fatal(err)
 	}
 	want := []agentapi.ExtractedFile{{Name: id + ".jsonl"}, {Name: id + "/subagents/agent-1.jsonl"},
-		{Name: "evidence/report.md"}, {Name: id + "/tool-results/old.txt", Flags: "partial"},
+		{Name: "artifacts/report.md"}, {Name: id + "/tool-results/old.txt", Flags: "partial"},
 		{Name: id + "/tool-results/cut.txt", Flags: "cut"}}
 	if !slices.Equal(files, want) {
 		t.Errorf("Extract gave %v, want %v", files, want)
 	}
 	for name, want := range map[string]string{id + ".jsonl": "{\"uuid\":\"a\"}\n", id + "/subagents/agent-1.jsonl": "{}\n",
-		"evidence/report.md": "Done."} {
+		"artifacts/report.md": "Done."} {
 		if b, err := os.ReadFile(filepath.Join(dir, name)); err != nil || string(b) != want {
 			t.Errorf("%s: %q %v, want %q", name, b, err, want)
 		}

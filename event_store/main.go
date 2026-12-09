@@ -57,9 +57,9 @@ func run(ctx context.Context, cfg *config.Config) {
 	}
 	defer sqliteWriter.Close()
 
-	evidenceFiles, err := storage.NewEvidenceFiles(sqliteWriter, storage.NewObjectStore(cfg.ObjectStore), cfg.EvidencePath)
+	artifacts, err := storage.NewArtifacts(sqliteWriter, storage.NewObjectStore(cfg.ObjectStore), cfg.ArtifactPath)
 	if err != nil {
-		logger.L.Fatal("Failed to open the Evidence files", "error", err)
+		logger.L.Fatal("Failed to open the Artifacts", "error", err)
 	}
 
 	messageQueueWriter, err := storage.NewMessageQueueWriter(cfg.MessageQueuePath)
@@ -125,7 +125,7 @@ func run(ctx context.Context, cfg *config.Config) {
 	defer agentTokens.Close()
 	handler.RegisterAgentRoutes(app, handler.NewAgentHandler(handler.AgentConfig{
 		Tokens: agentTokens, Settings: consoleSettings, Files: pebbleWriter, NotifyFiles: agentFileProcessor.Notify,
-		Downloads: clickHouse, RunEvents: ingestService, Totals: clickHouseLogs, Evidence: evidenceFiles,
+		Downloads: clickHouse, RunEvents: ingestService, Totals: clickHouseLogs, Artifacts: artifacts,
 		ConsoleURL: os.Getenv("CONSOLE_URL"), Clock: clock.System{}, Version: serverVersion(),
 	}))
 
@@ -156,7 +156,7 @@ func run(ctx context.Context, cfg *config.Config) {
 
 	work := &clickHouseWork{
 		cfg: cfg, pebble: pebbleWriter, clickHouse: clickHouse, logs: clickHouseLogs, sqlQueries: sqlQueries,
-		settings: consoleSettings, evidenceFiles: evidenceFiles, logTransforms: logTransforms,
+		settings: consoleSettings, artifacts: artifacts, logTransforms: logTransforms,
 		ingest: ingestService, health: healthHandler, ingestGap: ingestGap,
 		eventProcessor: processor, eventCleanup: eventCleanup, logProcessor: logProcessor,
 		spanProcessor: spanProcessor, agentFileProcessor: agentFileProcessor, agentParser: agentParser,

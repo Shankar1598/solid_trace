@@ -380,6 +380,9 @@ func (d *Dispatcher) writeBackComment(w ticketWrite) (string, error) {
 	return "", fmt.Errorf("%w: the step %s has no comment", errGiveUp, w.step)
 }
 
+// prOpenedComment is the comment of a PR that opened: the PR's link, the
+// Run's link, the summary and the pass/fail list of the checks. A PR with
+// no passed check has no artifacts.
 func prOpenedComment(what, prURL, run, summary string, checks []checkLine) string {
 	var b strings.Builder
 	b.WriteString("SolidTrace Factory opened a PR for " + what + ".\nPR: " + prURL + "\n" + run + "\n\n")
@@ -396,7 +399,7 @@ func prOpenedComment(what, prURL, run, summary string, checks []checkLine) strin
 		b.WriteString("- " + result + ": " + c.name + "\n")
 	}
 	if !passed {
-		b.WriteString("no Evidence: no check passed.\n")
+		b.WriteString("no artifacts: no check passed.\n")
 	}
 	return strings.TrimSuffix(b.String(), "\n")
 }

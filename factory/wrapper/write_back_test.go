@@ -111,7 +111,7 @@ func TestATicketRunIsAgentWorkingThenInReviewWhenThePROpens(t *testing.T) {
 
 	comments := waitForWriteBack(t, env, 2, "In review")
 	wantStatuses(t, env, "Agent working", "In review")
-	wantComment(t, comments[1], run.PRURL, runLink(env, id), "The total now takes the discount.", "no Evidence")
+	wantComment(t, comments[1], run.PRURL, runLink(env, id), "The total now takes the discount.", "no artifacts")
 	if run.PRURL == "" {
 		t.Errorf("the Run has no PR")
 	}

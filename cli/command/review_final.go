@@ -21,10 +21,7 @@ func reviewFinal(args []string, env Env) int {
 	flags := flag.NewFlagSet("review final", flag.ContinueOnError)
 	flags.SetOutput(env.Stderr)
 	session := sessionFlag(flags)
-	flags.Usage = func() {
-		fmt.Fprintln(env.Stderr, "Usage: solidtrace review final FILE [--session ID]\n\nCheck the Review record in FILE and write it to the folder of the Agent session, where the capture uploads it.")
-		flags.PrintDefaults()
-	}
+	flags.Usage = func() { wrongCall(env, "review") }
 	positional, ok := parseInterspersed(flags, args)
 	if !ok {
 		return 2

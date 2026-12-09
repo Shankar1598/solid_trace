@@ -17,10 +17,15 @@ ARG SOLIDTRACE_VERSION=dev
 RUN CGO_ENABLED=1 go build -trimpath -ldflags "-s -w -X main.Version=${SOLIDTRACE_VERSION}" \
     -o /out/dispatcher ./cmd/dispatcher
 
+# Final stage. git: the Dispatcher deletes the work-in-progress refs of a Closed Run
+# with it. sh: the command that reloads Squid, and the commands that make and
+# delete the VMs of the dev environments. curl: those commands call a cloud
+# API, such as the reference configuration's environment-vm.
 FROM debian:bookworm-slim
 
 RUN apt-get update && apt-get upgrade -y --no-install-recommends && apt-get install -y --no-install-recommends \
     ca-certificates \
+    curl \
     git \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --system --uid 10001 --home-dir /var/lib/dispatcher --shell /usr/sbin/nologin dispatcher \

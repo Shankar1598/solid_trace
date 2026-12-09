@@ -40,6 +40,56 @@ const writeWait = time.Second
 // open until the cgroup kill.
 const outputWait = 2 * time.Second
 
+// notificationTurnWait is how long the wrapper waits, after the agent work
+// ended, for the turn that Claude Code starts by itself with the
+// notification. Claude Code starts it some 20 ms after the
+// background_tasks_changed event; the wait has a wide margin for a busy
+// machine.
+const notificationTurnWait = 10 * time.Second
+
+// agentWait is the wait of a Run's agent for its agent work: its
+// background subagents that run (countAgentWork). While agent work runs,
+// and until notificationTurnWait after it ended with no turn since, a
+// result does not end the Execution when the agent owes a report
+// (owesReport): Claude Code starts a turn by itself with the notification
+// of the agent work.
+type agentWait struct {
+	running int // the tasks of agent work that run
+	// turnBy is the end of the wait for the notification turn after the
+	// agent work ended (zero: no such wait).
+	turnBy time.Time
+}
+
+// tasks takes the count of agent work of a background_tasks_changed event.
+// A subagent that resumes for the end of its command gives a count of 0,
+// then 1 again: the wait for the notification turn starts at the 0, and
+// the work that runs again holds the end too.
+func (w *agentWait) tasks(running int, now time.Time) {
+	if running == 0 && w.running > 0 {
+		w.turnBy = now.Add(notificationTurnWait)
+	}
+	w.running = running
+}
+
+// turnStarted ends the wait for the notification turn: a turn started.
+func (w *agentWait) turnStarted() { w.turnBy = time.Time{} }
+
+// holds tells that a result must not end the Execution now when the agent
+// owes a report.
+func (w *agentWait) holds() bool { return w.running > 0 || !w.turnBy.IsZero() }
+
+// expired tells, at a tick, that the wait for the notification turn ended
+// now with no turn, and ends it.
+func (w *agentWait) expired(now time.Time) bool {
+	if w.turnBy.IsZero() || now.Before(w.turnBy) {
+		return false
+	}
+	w.turnBy = time.Time{}
+	return true
+}
+
+// CgroupName is the name of the Execution's child cgroup, in the
+// wrapper's own cgroup.
 func CgroupName(execution string) string { return "execution-" + execution }
 
 func Main(ctx context.Context, getenv func(string) string, environ []string, stderr io.Writer) int {
@@ -136,7 +186,11 @@ func execute(ctx context.Context, cfg *config, boundary killBoundary, runUser ru
 	defer stopWatching()
 	go e.watch(watching, notice, signals)
 	go e.pollCommands(watching)
-	go e.watchLimits(watching, cfg.clock())
+	if e.environment() {
+		go e.watchEnvironment(watching, cfg.clock())
+	} else {
+		go e.watchLimits(watching, cfg.clock())
+	}
 	go e.sendEvents(watching)
 
 	ran := make(chan dispatcherapi.ExecutionEnd, 1)
@@ -210,11 +264,19 @@ type execution struct {
 	boundary killBoundary
 	runUser  runUser
 
-	mu              sync.Mutex
-	ending          bool
-	endReason       string
-	endError        string
-	reported        bool
+	// mu holds a report's forward and the start of the end, so that a
+	// report counts only when it reached the Dispatcher before the end.
+	mu        sync.Mutex
+	ending    bool
+	endReason string
+	endError  string
+	reported  bool
+	// reportDelivered is the count of delivered messages that the last
+	// report sent.
+	reportDelivered int
+	// backgroundTasks is the count of the agent's background tasks that
+	// run, from the last background_tasks_changed event. populatedAtKill
+	// tells if a process was in the cgroup when the end killed it.
 	backgroundTasks int
 	populatedAtKill bool
 	containerStep   string
@@ -246,17 +308,57 @@ type execution struct {
 	killed            atomic.Bool
 	left              error
 	checkout, workDir string
-	startTip          string
-	resumed           bool
-	lostNote          string
-	restoring         atomic.Bool
-	prMu              sync.Mutex
-	remoteTip         atomic.Value
-	kept              *keptWork
-	setupDone         bool
-	stopTerminal      func()
-	handBackDue       bool
-	coreEnv           []string
+	// startTip is the commit of the Run's branch after the clone (the
+	// remote branch, or the base branch for a new one): a push is
+	// necessary only when the branch moved. A restore after a lost
+	// machine can move it to commits that were not pushed.
+	startTip string
+	// resumed is true when the task resumes the Agent session and the
+	// restore put its transcript back: the harness gets --resume.
+	resumed bool
+	// lostNote is the first message's text after a lost machine or a
+	// take-over (restoreWork): what is back and what is not ("": none).
+	lostNote string
+	// shellNote are the lines that the first shell of a dev environment
+	// shows before its login shell starts, such as what the restore did
+	// ("": none). addShellNote adds one.
+	shellNote string
+	// restoring is true from the start of the setup of a restarted
+	// Execution (the task has a Restore) or of a take-over, until its
+	// harness or its terminal starts: no save and no push to the WIP ref
+	// replaces an older save, which the WIP ref then keeps for the next
+	// Execution. Before the harness, the checkout has no work of the
+	// agent's or of a person: a save of a clone, or of a restore that did
+	// not end, would put a wrong save on the forge. It stays false for a
+	// take-over that keeps the checkout of the Execution before, and for a
+	// dev environment that keeps its checkout on a VM that came back
+	// (keepCheckout): that checkout has work.
+	restoring atomic.Bool
+	// prMu holds one pr call at a time, and the push before the end until
+	// a pr call's push ended.
+	prMu sync.Mutex
+	// remoteTip is the tip of the Run's branch on the remote (a string),
+	// as the wrapper last cloned or pushed it on this machine: startTip,
+	// then the commit of each push of a pr call or before the end.
+	remoteTip atomic.Value
+	// kept is what the Execution that this take-over follows left on the
+	// machine (nil: this is the allocation's first Execution).
+	kept *keptWork
+	// setupDone is true when the setup ended with no error: only then does
+	// a take-over that follows keep the checkout (execute).
+	setupDone bool
+	// stopTerminal ends the interactive form's terminal (nil: the
+	// headless form, or no terminal yet). The end calls it, under mu.
+	stopTerminal func()
+	// handBackDue is true when the hand-back command came before the
+	// terminal started (handBack). Under mu.
+	handBackDue bool
+	// coreEnv is the environment of the hc commands (the interactive
+	// form): the run user's names and home, and no secret.
+	coreEnv []string
+	// shell is the hc terminal (a string) of a dev environment's shell
+	// (shellAddress).
+	shell atomic.Value
 
 	preemption
 }
@@ -286,7 +388,10 @@ func (e *execution) run(ctx context.Context, environ []string) dispatcherapi.Exe
 			addError(err.Error())
 		}
 	}
-	addError(e.push(environ, saveParent))
+	// A dev environment pushes no branch: its work is in the WIP save.
+	if !e.environment() {
+		addError(e.push(environ, saveParent))
+	}
 	e.removeSecrets()
 	e.mu.Lock()
 	if e.populatedAtKill {
@@ -295,6 +400,7 @@ func (e *execution) run(ctx context.Context, environ []string) dispatcherapi.Exe
 	end.ContainerStep = e.containerStep
 	e.mu.Unlock()
 	end.Memory = e.memory.problems()
+	end.Saved = e.saver.saved()
 	return end
 }
 
@@ -389,6 +495,9 @@ func (e *execution) containers() string {
 }
 
 func (e *execution) work(ctx context.Context, environ []string) dispatcherapi.ExecutionEnd {
+	if e.environment() {
+		return e.workEnvironment(ctx, environ)
+	}
 	// With no account token the harness would use another login of the
 	// machine, or none: the Execution ends before its setup.
 	if e.task.AccountToken == "" {
@@ -437,7 +546,7 @@ func lastLines(s string, n int) string {
 // (2.1.325) the scrub is a hardening for untrusted users: it forces the
 // permission mode to default (so headless Bash calls are refused), it
 // needs bubblewrap with user namespaces, and its sandbox stops Bash from
-// writing package.json, the lock files and CLAUDE_CONFIG_DIR (evidence/
+// writing package.json, the lock files and CLAUDE_CONFIG_DIR (artifacts/
 // is there), and from reading the Docker socket. A Run must do each of
 // these. The Harness contract check TestContractSubprocessEnvScrub fails
 // when a new version changes this. So the boundary is: no secret of the
@@ -504,12 +613,19 @@ func (e *execution) report(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusBadRequest, "the body must be a JSON object with outcome, summary and question")
 		return
 	}
+	// Only these fields go on: the Run and the Execution are the
+	// wrapper's, and so are the checks, the artifact paths and the
+	// delivered-message counter.
 	report = dispatcherapi.Report{Outcome: report.Outcome, Summary: report.Summary, Question: report.Question,
 		CauseReport: report.CauseReport}
 	a, ok := e.sendReport(w, r, &report)
 	if !ok {
 		return
 	}
+	// Before the answer, so that the agent's next stop finds the report;
+	// not under mu, so that a lock on the file does not hold the end.
+	// The count goes with the report: a message delivered after it makes
+	// the Stop hook refuse (check 2).
 	e.setRunState(func(s *runState) {
 		s.Reports++
 		s.ReportDelivered, s.ReportDone = report.DeliveredMessages, report.Outcome == dispatcherapi.OutcomeDone
@@ -538,7 +654,7 @@ func (e *execution) sendReport(w http.ResponseWriter, r *http.Request, report *d
 		writeProblem(w, http.StatusConflict, "the Execution is ending: a report now does not count")
 		return answer{}, false
 	}
-	commit := e.addEvidence(report)
+	commit := e.addArtifacts(report)
 	a, err := e.client.call(ctx, "report", report)
 	if err != nil && e.isMarked() {
 		commit(false)
@@ -556,9 +672,20 @@ func (e *execution) sendReport(w http.ResponseWriter, r *http.Request, report *d
 		return answer{}, false
 	}
 	e.reported = true
+	e.reportDelivered = report.DeliveredMessages
 	return a, true
 }
 
+// owesReport tells that the agent owes a report: it has not reported, or
+// a message was delivered after its last report (R6).
+func (e *execution) owesReport() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return !e.reported || int(e.delivered.Load()) > e.reportDelivered
+}
+
+// pr pushes the Run's branch, then sends the agent's pr call to the
+// Dispatcher, which opens or updates the Run's PR through its Forge.
 func (e *execution) pr(w http.ResponseWriter, r *http.Request, environ []string) {
 	var text dispatcherapi.PRText
 	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&text); err != nil {
@@ -705,12 +832,12 @@ func (e *execution) follow(stdout *os.File, exited <-chan struct{}) dispatcherap
 	}
 	text := e.task.Prompt
 	if !e.resumed {
-		text = dispatcherapi.CommandsNote + text
+		text = dispatcherapi.CommandsNote(e.task.TaskList) + text
 	}
 	if e.lostNote != "" {
 		text = e.lostNote
 		if !e.resumed {
-			text = dispatcherapi.CommandsNote + e.task.Prompt + "\n\n" + e.lostNote
+			text = dispatcherapi.CommandsNote(e.task.TaskList) + e.task.Prompt + "\n\n" + e.lostNote
 		}
 	}
 	message, _ := json.Marshal(map[string]any{"type": "user", "uuid": taskUUID, "session_id": "",
@@ -742,13 +869,14 @@ func (e *execution) follow(stdout *os.File, exited <-chan struct{}) dispatcherap
 	var pending string
 	var giveBackAt time.Time
 	var comparing bool
+	var wait agentWait
 	compareDone := make(chan compared, 1)
 	var interruptBy time.Time
 	var limit usageLimit
 	tick := time.NewTicker(e.cfg.limitEvery)
 	defer tick.Stop()
 	tryEnd := func() {
-		if pending == "" || comparing {
+		if pending == "" || comparing || (wait.holds() && e.owesReport()) {
 			return
 		}
 		n, seen := e.undelivered()
@@ -762,6 +890,30 @@ func (e *execution) follow(stdout *os.File, exited <-chan struct{}) dispatcherap
 		comparing = true
 		go e.compareEnd(context.Background(), seen, compareDone)
 	}
+	// newTurn is a new turn's start: the turn's own result decides the end,
+	// so the end of the last result (pending) and its wait for a message's
+	// turn (giveBackAt) go. message is true for the replay echo of a
+	// message that the wrapper wrote (after the init event of its turn, or
+	// in the middle of a turn), and false for the init event of a turn,
+	// also of one that Claude Code started by itself with a notification.
+	//
+	// While a compare-and-end call is out, only a message undoes the end:
+	// the Dispatcher agrees to the end only when it has no message after
+	// the ones that the wrapper took, and an agreed end stands. Only an
+	// init event ends the wait for the notification turn: a message in the
+	// middle of a turn is not that turn.
+	newTurn := func(message bool) {
+		if !message {
+			wait.turnStarted()
+		}
+		if pending != "" && (message || !comparing) {
+			pending, giveBackAt = "", time.Time{}
+		}
+	}
+	// interruptDone is the end of an interrupt's wait (at its result, at
+	// once when no turn runs, or after interruptWait): the messages that
+	// waited are written, and the Execution goes on with them. With none,
+	// the Execution ends with the reason interrupted.
 	interruptDone := func(why string) {
 		interruptBy = time.Time{}
 		if e.releaseHeld() == 0 {
@@ -788,6 +940,9 @@ func (e *execution) follow(stdout *os.File, exited <-chan struct{}) dispatcherap
 			if !giveBackAt.IsZero() && !e.cfg.clock().Before(giveBackAt) && pending != "" {
 				giveBackAt = time.Time{}
 				e.startEnd(pending, "")
+			}
+			if wait.expired(e.cfg.clock()) {
+				tryEnd()
 			}
 		case c := <-compareDone:
 			comparing = false
@@ -832,17 +987,21 @@ func (e *execution) follow(stdout *os.File, exited <-chan struct{}) dispatcherap
 				}
 			case ev["type"] == "user" && ev["isReplay"] == true:
 				id, _ := ev["uuid"].(string)
-				if e.echo(id) && pending != "" {
-					pending, giveBackAt = "", time.Time{}
+				if e.echo(id) {
+					newTurn(true)
 				}
 			case ev["type"] == "system" && ev["subtype"] == "background_tasks_changed":
 				tasks, _ := ev["tasks"].([]any)
+				work := countAgentWork(tasks)
+				wait.tasks(work, e.cfg.clock())
 				e.mu.Lock()
 				e.backgroundTasks = len(tasks)
 				e.mu.Unlock()
-				e.setRunState(func(s *runState) { s.BackgroundTasks = len(tasks) })
+				e.setRunState(func(s *runState) { s.BackgroundTasks, s.AgentWork = len(tasks), work })
 			case ev["type"] == "system" && ev["subtype"] == "init" && offers(ev, "AskUserQuestion"):
 				e.startEnd(dispatcherapi.EndSetupFailed, "the harness offers AskUserQuestion, which no person answers in a Run")
+			case ev["type"] == "system" && ev["subtype"] == "init":
+				newTurn(false)
 			case ev["type"] == "rate_limit_event" || (ev["type"] == "assistant" && ev["error"] != nil):
 				limit.event(ev)
 			case ev["type"] == "result" && e.isMarked():
@@ -992,6 +1151,22 @@ func (e *execution) endedEarly() (dispatcherapi.ExecutionEnd, bool) {
 	return dispatcherapi.ExecutionEnd{Reason: e.endReason, Error: e.endError}, e.ending
 }
 
+// countAgentWork is the count of the background tasks of a
+// background_tasks_changed event that are agent work: the subagents that
+// run (task_type local_agent). A command is not agent work, also when a
+// subagent started it (parent_task_id): it can run after its subagent
+// ended, as a dev server does, and no turn waits for it.
+func countAgentWork(tasks []any) int {
+	n := 0
+	for _, t := range tasks {
+		if task, _ := t.(map[string]any); task["task_type"] == "local_agent" {
+			n++
+		}
+	}
+	return n
+}
+
+// offers tells if the init event lists tool among the agent's tools.
 func offers(init map[string]any, tool string) bool {
 	tools, _ := init["tools"].([]any)
 	for _, t := range tools {

@@ -238,8 +238,8 @@ func TestADoneIssueOrMonitorRunWithACauseReportAndNoPRShowsCauseReportAndNeither
 				t.Errorf("the report events: %v", reports)
 			}
 			session := firstToken(t, env).AgentSessionIDs[0]
-			if md := env.SolidTrace.Stored(session, "evidence/report.md"); !bytes.Contains(md, []byte("## Cause report\n\n"+cause)) {
-				t.Errorf("evidence/report.md has no cause report:\n%s", md)
+			if md := env.SolidTrace.Stored(session, "artifacts/report.md"); !bytes.Contains(md, []byte("## Cause report\n\n"+cause)) {
+				t.Errorf("artifacts/report.md has no cause report:\n%s", md)
 			}
 		})
 	}
@@ -251,7 +251,7 @@ func TestADoneIssueRunWithNoCauseReportKeepsTheUsualFlags(t *testing.T) {
 	env.Runner.Agent(takeTask, initLine(t), reportStep("--outcome", "done", "--summary", "Looked"), reply, result, waitForEnd)
 	id := factoryDelivery(t, env, path, sender.Secret, "d-1", issueAttributes("7"))
 	run := waitFor(t, env, ana, id, dispatcherapi.StateDone)
-	if want := []string{dispatcherapi.FlagNoEvidence, dispatcherapi.FlagNoPR}; !slices.Equal(run.Flags, want) {
+	if want := []string{dispatcherapi.FlagNoArtifacts, dispatcherapi.FlagNoPR}; !slices.Equal(run.Flags, want) {
 		t.Errorf("flags %v, want %v", run.Flags, want)
 	}
 }

@@ -35,18 +35,17 @@ class McpAgentSessionToolsTest < ActiveSupport::TestCase
 
     assert_not got.error?
     assert_requested asked
-    run, own = got.json["agent_sessions"]
+    run, own = got.rows("agent_sessions")
     assert_equal [ RUN, { "id" => "run_42", "project" => "shop" }, { "id" => @admin.id, "name" => "Ada" } ],
       run.values_at("id", "run", "person")
     assert_equal [ CART, nil, { "id" => @member.id, "name" => "Bob" }, 0.00174, 1000, "claude-opus-5-5", "high" ],
       own.values_at("id", "run", "person", "cost_usd", "cache_read_tokens", "model", "effort")
-    assert_not own.key?("user_id")
     assert_equal [ "", "Cart page" ], [ run["title"], own["title"] ]
     assert_equal STEP, own["current_step"]
     assert_equal TASK_LIST, own["task_list"]
-    assert_equal [], [ run, own ].flat_map(&:keys) & %w[task_list_version]
-    assert_not run.key?("task_list")
-    assert_not run.key?("current_step")
+    assert_equal [], got.json.dig("agent_sessions", "columns").pluck("name") & %w[user_id run_id task_list_version]
+    assert_nil run["task_list"]
+    assert_nil run["current_step"]
     assert_equal "http://console.test/acme/agent_sessions/#{CART}", own["link"]
     assert_equal({ "agent_sessions" => 2, "input_tokens" => 20, "output_tokens" => 100, "cache_read_tokens" => 2000,
                    "cache_write_tokens" => 200, "cost_usd" => 0.00174, "no_cost" => 1 }, got.json["totals"])
@@ -148,19 +147,28 @@ class McpAgentSessionToolsTest < ActiveSupport::TestCase
     assert_match(/narrow the range, or filter by person or repository/, description)
   end
 
-  test "list_agent_sessions leaves the fields with no value out of each row" do
+  test "list_agent_sessions leaves out the columns with no value in any row" do
     stub_list(from: "2026-09-26T12:00:00.000Z", to: "2026-10-03T12:00:00.000Z")
 
-    run, own = call_tool(:list_agent_sessions, user: @member).json["agent_sessions"]
+    got = call_tool(:list_agent_sessions, user: @member)
 
-    assert_not own.key?("run")
-    assert_not run.key?("cost_usd")
-    [ run, own ].each do |row|
-      assert_equal [], %w[folder parent_session_id flags].select { |name| row.key?(name) }
-    end
-    assert_not run.key?("effort"), "an empty effort is left out, as an empty model is"
-    assert_equal [ "", "Cart page" ], [ run["title"], own["title"] ], "the title stays, also when it is empty"
+    assert_equal %w[id title first last person run harness repository model effort input_tokens output_tokens cache_read_tokens
+                    cache_write_tokens cost_usd person_messages turns tool_calls subagents current_step task_list link],
+      got.json.dig("agent_sessions", "columns").pluck("name"), "no folder, parent_session_id or flags in any row"
+    run, own = got.rows("agent_sessions")
+    assert_equal [ nil, nil ], [ own["run"], run["cost_usd"] ]
+    assert_equal [ "", "high" ], [ run["effort"], own["effort"] ], "a column with a value in one row keeps an empty cell in another"
     assert_equal [ 0, 0 ], [ run["subagents"], own["subagents"] ], "a number stays, also when it is 0"
+  end
+
+  test "list_agent_sessions has no title column when no Agent session in the list has a title" do
+    stub_list(from: "2026-09-26T12:00:00.000Z", to: "2026-10-03T12:00:00.000Z", cart_title: "")
+
+    got = call_tool(:list_agent_sessions, user: @member)
+
+    assert_not_includes got.json.dig("agent_sessions", "columns").pluck("name"), "title"
+    assert_equal [ RUN, CART ], got.rows("agent_sessions").pluck("id")
+    assert_match(/no title column when no Agent session in the list has a title/, McpTools::ListAgentSessions.description)
   end
 
   test "list_agent_sessions says so when EventStore cannot answer" do
@@ -347,9 +355,9 @@ class McpAgentSessionToolsTest < ActiveSupport::TestCase
 
   private
 
-  def row(id, user_id:, cost:, run_id: "", project: "", folder: "", effort: "high")
+  def row(id, user_id:, cost:, run_id: "", project: "", folder: "", effort: "high", title: id == CART ? "Cart page" : "")
     {
-      title: id == CART ? "Cart page" : "",
+      title: title,
       id: id, first: "2026-10-02T11:00:00Z", last: "2026-10-02T11:00:06Z", user_id: user_id, harness: "claude-code",
       repository: "github.com/acme/shop", folder: folder, run_id: run_id, project: project, parent_session_id: "",
       model: "claude-opus-5-5", effort: effort, input_tokens: 10, output_tokens: 50, cache_read_tokens: 1000, cache_write_tokens: 100,
@@ -357,12 +365,12 @@ class McpAgentSessionToolsTest < ActiveSupport::TestCase
     }.merge(id == CART ? { current_step: STEP } : {})
   end
 
-  def stub_list(from:, to:, more: false, **filters)
+  def stub_list(from:, to:, more: false, cart_title: "Cart page", **filters)
     stub_request(:post, "#{EventStore.base_url}/api/#{@agent.id}/agent-sessions")
       .with(body: hash_including({ from: from, to: to }.merge(filters).stringify_keys))
       .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: {
         agent_sessions: [ row(RUN, user_id: @admin.id, cost: nil, run_id: "run_42", project: "shop", effort: ""),
-                          row(CART, user_id: @member.id, cost: 0.00174).merge(task_list: TASK_LIST, task_list_version: 3) ],
+                          row(CART, user_id: @member.id, cost: 0.00174, title: cart_title).merge(task_list: TASK_LIST, task_list_version: 3) ],
         totals: { agent_sessions: 2, input_tokens: 20, output_tokens: 100, cache_read_tokens: 2000, cache_write_tokens: 200,
                   cost_usd: 0.00174, no_cost: 1 },
         more: more, repositories: [ "github.com/acme/shop" ],

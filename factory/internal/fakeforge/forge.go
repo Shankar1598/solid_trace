@@ -17,6 +17,20 @@ import (
 
 const TokenUser = "x-token-auth"
 
+// APITokenUser is the git user name that goes with a person's API token
+// (AddPersonToken).
+const APITokenUser = "x-bitbucket-api-token-auth"
+
+// Push is one git push that the Forge accepted: the repository and who
+// pushed, FactoryAuthor for the access token, else the person of the API
+// token.
+type Push struct {
+	Repo string `json:"repo"`
+	User string `json:"user"`
+}
+
+// FactoryAuthor is the author of the PRs and comments that come through
+// the API.
 const FactoryAuthor = "factory"
 
 type PR struct {
@@ -65,8 +79,32 @@ type Forge struct {
 	hanging    map[string]*hang
 	holdNext   *hang
 	refusedGit map[string]bool
-	apiCalls   int
-	public     map[string]bool
+	// apiCalls counts the REST API calls.
+	apiCalls int
+	// public are the repositories that the public can see.
+	public map[string]bool
+	// personTokens are the people's API tokens, with the person of each.
+	personTokens map[string]string
+	// pushes are the git pushes, oldest first.
+	pushes []Push
+}
+
+// AddPersonToken makes token the API token of person: git accepts it with
+// the user name APITokenUser, and its pushes are by person.
+func (f *Forge) AddPersonToken(token, person string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.personTokens == nil {
+		f.personTokens = map[string]string{}
+	}
+	f.personTokens[token] = person
+}
+
+// Pushes are the git pushes that the Forge accepted, oldest first.
+func (f *Forge) Pushes() []Push {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]Push{}, f.pushes...)
 }
 
 type hang struct {
@@ -397,8 +435,20 @@ func (f *Forge) git(w http.ResponseWriter, r *http.Request) {
 	for prefix := range f.refusedGit {
 		refused = refused || strings.HasPrefix(r.URL.Path, prefix)
 	}
+	pusher := ""
+	switch user, password, ok := r.BasicAuth(); {
+	case !ok:
+	case user == TokenUser && password == f.Token:
+		pusher = FactoryAuthor
+	case user == APITokenUser:
+		pusher = f.personTokens[password]
+	}
+	if pusher != "" && !refused && r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/git-receive-pack") {
+		repo, _, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/git/"), ".git/")
+		f.pushes = append(f.pushes, Push{Repo: repo, User: pusher})
+	}
 	f.mu.Unlock()
-	if user, password, ok := r.BasicAuth(); !ok || user != TokenUser || password != f.Token || refused {
+	if pusher == "" || refused {
 		w.Header().Set("WWW-Authenticate", `Basic realm="fake forge"`)
 		http.Error(w, "the token is not valid", http.StatusUnauthorized)
 		return
@@ -406,7 +456,7 @@ func (f *Forge) git(w http.ResponseWriter, r *http.Request) {
 	h := &cgi.Handler{
 		Path: f.backend,
 		Root: "/git",
-		Env:  []string{"GIT_PROJECT_ROOT=" + f.root, "GIT_HTTP_EXPORT_ALL=1", "REMOTE_USER=" + FactoryAuthor},
+		Env:  []string{"GIT_PROJECT_ROOT=" + f.root, "GIT_HTTP_EXPORT_ALL=1", "REMOTE_USER=" + pusher},
 	}
 	h.ServeHTTP(w, r)
 }

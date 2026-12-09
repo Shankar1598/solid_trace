@@ -39,7 +39,7 @@ class ConsoleFactoryTokenTest < ActionDispatch::IntegrationTest
 
       assert_response :ok
       assert_equal({ "active" => true, "token_type" => "console_token", "sub" => @user.id.to_s,
-                     "username" => "ada@example.com", "scope" => "factory", "aud" => "#{ISSUER}/factory",
+                     "username" => "ada@example.com", "name" => "Ada", "scope" => "factory", "aud" => "#{ISSUER}/factory",
                      "iat" => Time.current.to_i, "exp" => 5.minutes.from_now.to_i, "limits" => {},
                      "organizations" => [ { "id" => @acme.id, "slug" => "acme", "name" => "Acme", "role" => "admin" } ] },
                    response.parsed_body)

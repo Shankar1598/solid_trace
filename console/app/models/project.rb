@@ -15,7 +15,7 @@ class Project < ApplicationRecord
 
   encrypts :bitbucket_token, :github_token
 
-  EVIDENCE_RETENTION_MAX_DAYS = 3650
+  ARTIFACT_RETENTION_MAX_DAYS = 3650
 
   CAPTURED_REPOSITORY = %r{\A[a-z0-9]([a-z0-9.-]*[a-z0-9])?/[A-Za-z0-9_.-]+/([A-Za-z0-9_.-]+|\*)\z}
 
@@ -34,8 +34,8 @@ class Project < ApplicationRecord
   validates :log_retention_days, numericality: { only_integer: true, greater_than: 0 }, allow_nil: true
   validates :trace_retention_days, numericality: { only_integer: true, greater_than: 0 }, allow_nil: true
   validates :description, length: { maximum: 1000 }
-  validates :evidence_retention_days, numericality: { only_integer: true, in: 1..EVIDENCE_RETENTION_MAX_DAYS }
-  validate :evidence_retention_on_agent_project_only
+  validates :artifact_retention_days, numericality: { only_integer: true, in: 1..ARTIFACT_RETENTION_MAX_DAYS }
+  validate :artifact_retention_on_agent_project_only
 
   def self.build_with_key(attributes = {})
     new(attributes).tap { |project| project.project_keys.build }
@@ -85,9 +85,9 @@ class Project < ApplicationRecord
     self.slug ||= name.to_s.parameterize
   end
 
-  def evidence_retention_on_agent_project_only
-    if !agent? && will_save_change_to_evidence_retention_days?
-      errors.add(:evidence_retention_days, "is a setting of the Agent Project only")
+  def artifact_retention_on_agent_project_only
+    if !agent? && will_save_change_to_artifact_retention_days?
+      errors.add(:artifact_retention_days, "is a setting of the Agent Project only")
     end
   end
 

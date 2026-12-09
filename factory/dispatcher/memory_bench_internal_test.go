@@ -32,7 +32,7 @@ func benchExecution(b *testing.B) (*Dispatcher, storedExecution) {
 		b.Fatal(err)
 	}
 	if err := d.store.saveSettings("7", "42", "shop", dispatcherapi.SaveFactorySettings{
-		Repository: "bitbucket.org/example/shop", BaseBranch: "main"}, "", nil, person{id: "1", name: "Ana"}, now); err != nil {
+		Repository: "bitbucket.org/example/shop", BaseBranch: "main"}, "", nil, person{id: "1", email: "ana@example.com"}, now); err != nil {
 		b.Fatal(err)
 	}
 	if err := d.store.insertRun(storedRun{Run: dispatcherapi.Run{ID: "r1", Organization: "example", Project: "shop",

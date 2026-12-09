@@ -8,13 +8,20 @@ module McpTools
 
     description <<~TEXT.squish
       Reads one Run of an Organization from its run events in the Agent Project, and links to its Run page.
-      run has its fields as its last event shows them: state and reason, Project, repository, folder, base_branch,
-      trigger, title, actor, PR (url and outcome), the count of Executions, active, closed and last_event_at.
+      run has its fields as its last event shows them: state and reason, run_kind (task, or environment for a
+      dev environment), Project, repository, folder, base_branch, trigger, title, actor, PR (url and outcome), the count
+      of Executions, active, closed and last_event_at, and for a dev environment machine_kind and vm.
+      A dev environment is a person's shell on a new VM, with no agent, report or PR. Its answer starts with attach,
+      the command that attaches to its shell (null when its Execution does not run), ready (true when the shell is
+      ready), and start_steps: each step of its start (#{RunView::START_STEPS.join(', ')}) with
+      the time it ended and its seconds from the step before. disks lists the disks of its VMs that the delete of
+      each VM kept: name, deletes_at (when the Dispatcher deletes it) and deleted_at (null while it is kept). The next
+      dev environment of the same person and base branch mounts the newest kept disk at ~/previous, read only.
       executions lists each Execution in order: started_at, ended_at, duration_seconds, the reason it ended,
       exit_code, account, VM, the actor who started it, its form (headless, or interactive for a take-over) and,
       for an interactive Execution, attach: the command that attaches a person to its terminal. report is the last
       report, null when there is none: outcome, summary, question, the checks that the factory's tool ran (command,
-      result pass or fail, exit_status, time, output_tail) and the Evidence paths. events lists each run event in
+      result pass or fail, exit_status, time, output_tail) and the paths of its Run artifacts. events lists each run event in
       order, with its kind, state, actor, message and details, its other Attributes, which show the interventions.
       task_lists has the Agent sessions of the Run whose agent keeps Agent tasks. Each has agent_session (the id),
       changed_at (the last change of the list) and tasks, as get_agent_session gives them. They are the agent's claim:
@@ -38,6 +45,10 @@ module McpTools
 
       detail = RunDetail.new(answer).to_h.merge(run_task_lists(answer))
       detail = detail.merge(run_memory(id)) if Dispatcher.on?
+      # A dev environment's attach command comes first: it is what a person
+      # reads its Run for.
+      environment = RunView.environment(answer["run"], Array(answer["events"]))
+      detail = environment.merge(detail) if environment
       json(detail, link: links.run(organization, id))
     end
 

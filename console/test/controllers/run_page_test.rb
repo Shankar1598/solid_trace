@@ -3,6 +3,13 @@
 require "test_helper"
 require "webmock/minitest"
 
+# The Run page: one Run from its run events, as EventStore's GET
+# /runs/:run_id answers them. It shows the state with its reason, the
+# trigger and actor, the Project, repository, folder and base branch, the
+# PR, the Executions, the events and interventions, the last report with
+# its checks and Artifacts, the Agent sessions and the CLI commands.
+# The Stop button calls the Dispatcher with Console's factory token for the
+# signed-in user. Someone outside the Organization gets 404.
 class RunPageTest < ActionDispatch::IntegrationTest
   include IntegrationTestHelper
 
@@ -56,15 +63,15 @@ class RunPageTest < ActionDispatch::IntegrationTest
         "message.text" => "Also fix the tax line"),
       event(5, "2026-10-03T10:30:00Z", "report", last_state, "agent.session_id" => SESSION, "report.outcome" => "done",
         "report.summary" => "Fixed the total.", "report.checks" => report_checks,
-        "report.evidence" => [ "evidence/cart.png", "evidence/report.md" ]),
+        "report.artifacts" => [ "artifacts/cart.png", "artifacts/report.md" ]),
       event(6, "2026-10-03T10:31:30Z", "execution_ended", last_state, **started, "execution.reason" => "report",
         "execution.exit_code" => 0)
     ]
   end
 
-  def stub_run(list = events, pr_url: "https://bitbucket.org/acme/shop/pull-requests/12", pr_outcome: "", closed: false)
+  def stub_run(list = events, pr_url: "https://bitbucket.org/acme/shop/pull-requests/12", pr_outcome: "", closed: false, **kind)
     last = list.last[:attributes]
-    run = { id: "run_1", seq: last["run.seq"], time: list.last[:time], kind: last["event.kind"], state: last["run.state"],
+    run = { id: "run_1", seq: last["run.seq"], time: list.last[:time], kind: last["event.kind"], run_kind: "task", **kind, state: last["run.state"],
             reason: last["run.reason"], project: "shop", repository: "bitbucket.org/acme/shop", folder: "web",
             base_branch: "develop", trigger: "cli", title: "Fix the cart total", actor: { kind: "person", id: "7", name: "Ana" },
             pr: { url: pr_url, outcome: pr_outcome }, executions: 1,
@@ -73,8 +80,8 @@ class RunPageTest < ActionDispatch::IntegrationTest
       .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: { run: run, events: list }.to_json)
   end
 
-  def stub_evidence(path, body, type)
-    stub_request(:get, "#{EventStore.base_url}/api/#{@project.id}/agent-sessions/#{SESSION}/evidence")
+  def stub_artifact(path, body, type)
+    stub_request(:get, "#{EventStore.base_url}/api/#{@project.id}/agent-sessions/#{SESSION}/artifacts")
       .with(query: { path: path })
       .to_return(status: 200, headers: { "Content-Type" => type }, body: body)
   end
@@ -95,7 +102,7 @@ class RunPageTest < ActionDispatch::IntegrationTest
 
   test "a member sees each field of the Run from its events" do
     stub_run
-    report = stub_evidence("evidence/report.md", "# Report\n\nFixed the total.\n\nThe whole text.\n", "text/markdown; charset=utf-8")
+    report = stub_artifact("artifacts/report.md", "# Report\n\nFixed the total.\n\nThe whole text.\n", "text/markdown; charset=utf-8")
     sign_in_as(@member)
 
     view = page
@@ -122,7 +129,7 @@ class RunPageTest < ActionDispatch::IntegrationTest
 
   test "each Execution shows its start, end, reason, account, VM and duration" do
     stub_run
-    stub_evidence("evidence/report.md", "Fixed.", "text/markdown")
+    stub_artifact("artifacts/report.md", "Fixed.", "text/markdown")
     sign_in_as(@member)
 
     execution = page["executions"].sole
@@ -165,7 +172,7 @@ class RunPageTest < ActionDispatch::IntegrationTest
         "execution.attach" => attach)
     ]
     stub_run(list)
-    stub_evidence("evidence/report.md", "Fixed.", "text/markdown")
+    stub_artifact("artifacts/report.md", "Fixed.", "text/markdown")
     sign_in_as(@member)
 
     view = page
@@ -176,12 +183,58 @@ class RunPageTest < ActionDispatch::IntegrationTest
 
   test "a Run that is not taken over has no take-over" do
     stub_run
-    stub_evidence("evidence/report.md", "Fixed.", "text/markdown")
+    stub_artifact("artifacts/report.md", "Fixed.", "text/markdown")
     sign_in_as(@member)
 
     view = page
 
     assert_nil view["take_over"]
+    assert_nil view["environment"], "a task Run is not a dev environment"
+  end
+
+  # A dev environment: the person's shell on a new VM, with no agent. Its
+  # Run page has the attach command, the VM, the machine kind and the start
+  # steps in place of the take-over, and no report, PR or hand-back.
+  test "a dev environment shows its attach command, VM, machine kind and start steps, and no take-over, report or hand-back" do
+    attach = "docker exec -i -u engineer env-run_1 sudo -u agent hc connect"
+    ana = { kind: "person", id: "7", name: "Ana" }
+    list = [
+      event(1, "2026-10-03T10:00:00Z", "created", "queued"),
+      event(2, "2026-10-03T10:00:00Z", "queued", "queued"),
+      event(3, "2026-10-03T10:00:00Z", "take_over", "queued", "run.started_interactive" => true),
+      event(4, "2026-10-03T10:02:05Z", "execution_started", "taken_over", actor: ana, "execution.id" => "x1",
+        "execution.form" => "interactive", "execution.vm" => "env-run_1", "execution.attach" => attach),
+      event(5, "2026-10-03T10:02:20Z", "start_step", "taken_over", "execution.id" => "x1", "step.name" => "cloned"),
+      event(6, "2026-10-03T10:02:21Z", "start_step", "taken_over", "execution.id" => "x1", "step.name" => "setup returned"),
+      event(7, "2026-10-03T10:02:22Z", "start_step", "taken_over", "execution.id" => "x1", "step.name" => "shell ready")
+    ]
+    stub_run(list, pr_url: "", run_kind: "environment", machine_kind: "dev-us-east1", vm: "env-run_1")
+    sign_in_as(@member)
+
+    view = page
+
+    assert_equal [ "environment", "dev-us-east1", "env-run_1", "develop" ],
+      view["run"].values_at("run_kind", "machine_kind", "vm", "base_branch")
+    assert_equal [ attach, true ], view["environment"].values_at("attach", "ready")
+    assert_equal [ [ "queued", nil ], [ "VM ready", 125 ], [ "cloned", 15 ], [ "setup returned", 1 ], [ "shell ready", 1 ] ],
+      view.dig("environment", "start_steps").map { |s| s.values_at("name", "seconds") }
+    assert_equal [], view.dig("environment", "disks"), "the VM is not deleted: no disk is kept"
+    assert_nil view["take_over"], "the dev environment's section has the attach command"
+    assert_nil view["report"]
+    assert_equal({ "stop" => "solidtrace stop run_1", "environments" => "solidtrace env list" }, view["commands"])
+  end
+
+  test "a dev environment shows the kept disk of its deleted VM and when the Dispatcher deletes it" do
+    list = [
+      event(1, "2026-10-03T10:00:00Z", "created", "queued"),
+      event(2, "2026-10-03T11:00:00Z", "stop", "stopped"),
+      event(3, "2026-10-03T11:01:00Z", "disk_kept", "stopped", "disk.name" => "env-run_1", "disk.deletes_at" => "2026-10-10T11:01:00Z")
+    ]
+    stub_run(list, pr_url: "", run_kind: "environment", machine_kind: "dev-us-east1", vm: "env-run_1")
+    sign_in_as(@member)
+
+    assert_equal [ { "name" => "env-run_1", "deletes_at" => "2026-10-10T11:01:00Z", "deleted_at" => nil } ],
+      page.dig("environment", "disks")
   end
 
   test "an Execution that has not ended has no end and no duration" do
@@ -197,7 +250,7 @@ class RunPageTest < ActionDispatch::IntegrationTest
     list = events + [ event(7, "2026-10-03T11:00:00Z", "stop", "stopped", actor: { kind: "person", id: "12", name: "Dee" }),
                       event(8, "2026-10-03T11:01:00Z", "take_over", "taken_over", actor: { kind: "person", id: "7", name: "Ana" }) ]
     stub_run(list)
-    stub_evidence("evidence/report.md", "Fixed.", "text/markdown")
+    stub_artifact("artifacts/report.md", "Fixed.", "text/markdown")
     sign_in_as(@member)
 
     interventions = page["interventions"]
@@ -232,7 +285,7 @@ class RunPageTest < ActionDispatch::IntegrationTest
         "account.old" => "team-3", "account.new" => "team-4")
     ]
     stub_run(list)
-    stub_evidence("evidence/report.md", "Fixed.", "text/markdown")
+    stub_artifact("artifacts/report.md", "Fixed.", "text/markdown")
     sign_in_as(@member)
 
     view = page
@@ -250,7 +303,7 @@ class RunPageTest < ActionDispatch::IntegrationTest
       event(8, "2026-10-03T11:01:00Z", "interrupt", "running", "execution.id" => "x1")
     ]
     stub_run(list)
-    stub_evidence("evidence/report.md", "Fixed.", "text/markdown")
+    stub_artifact("artifacts/report.md", "Fixed.", "text/markdown")
     sign_in_as(@member)
 
     interrupts = page["interventions"].select { |e| e["kind"] == "interrupt" }
@@ -276,10 +329,10 @@ class RunPageTest < ActionDispatch::IntegrationTest
     assert_equal true, page["executions"].sole["live"]
   end
 
-  test "the last report shows its checks with pass or fail and the output tail, its Evidence files, and evidence/report.md in full" do
+  test "the last report shows its checks with pass or fail and the output tail, its Artifacts, and artifacts/report.md in full" do
     stub_run
     text = "# Report\n\n#{"A long line of the summary. " * 400}\n\n## Cause report\n\nThe cart rounded each line.\n"
-    stub_evidence("evidence/report.md", text, "text/markdown; charset=utf-8")
+    stub_artifact("artifacts/report.md", text, "text/markdown; charset=utf-8")
     sign_in_as(@member)
 
     report = page["report"]
@@ -288,37 +341,37 @@ class RunPageTest < ActionDispatch::IntegrationTest
       report["checks"].map { |c| c.values_at("name", "passed", "output_tail") }
     assert_equal [ "bun lint", 1 ], report["checks"].last.values_at("command", "exit_status")
     assert_equal "Fixed the total.", report["summary"]
-    image, markdown = report["evidence"]
-    assert_equal [ "evidence/cart.png", true ], image.values_at("path", "image")
-    assert_equal run_evidence_path(org_slug: "acme", id: "run_1", path: "evidence/cart.png"), image["url"]
-    assert_equal [ "evidence/report.md", false ], markdown.values_at("path", "image")
+    image, markdown = report["artifacts"]
+    assert_equal [ "artifacts/cart.png", true ], image.values_at("path", "image")
+    assert_equal run_artifacts_path(org_slug: "acme", id: "run_1", path: "artifacts/cart.png"), image["url"]
+    assert_equal [ "artifacts/report.md", false ], markdown.values_at("path", "image")
     assert_equal text, report["report_md"]
-    assert_equal false, report["no_evidence"]
+    assert_equal false, report["no_artifacts"]
   end
 
-  test "a done report with no check that passed shows 'no Evidence'" do
+  test "a done report with no check that passed shows 'no artifacts'" do
     failed = checks.map { |c| c.merge(exit_status: 2) }
     stub_run(events(report_checks: failed))
-    stub_evidence("evidence/report.md", "Fixed.", "text/markdown")
+    stub_artifact("artifacts/report.md", "Fixed.", "text/markdown")
     sign_in_as(@member)
 
-    assert_equal true, page.dig("report", "no_evidence")
+    assert_equal true, page.dig("report", "no_artifacts")
   end
 
-  test "a check with no exit status has not passed, so a done report with only that check shows 'no Evidence'" do
+  test "a check with no exit status has not passed, so a done report with only that check shows 'no artifacts'" do
     stub_run(events(report_checks: [ { name: "unit", command: "bun test", time: "2026-10-03T10:20:00Z", output_tail: "" } ]))
-    stub_evidence("evidence/report.md", "Fixed.", "text/markdown")
+    stub_artifact("artifacts/report.md", "Fixed.", "text/markdown")
     sign_in_as(@member)
 
     report = page["report"]
 
     assert_equal [ nil, false ], report["checks"].sole.values_at("exit_status", "passed")
-    assert_equal true, report["no_evidence"]
+    assert_equal true, report["no_artifacts"]
   end
 
   test "the Run's Project is the Project of its own Organization with that slug, never another Organization's" do
     stub_run
-    stub_evidence("evidence/report.md", "Fixed.", "text/markdown")
+    stub_artifact("artifacts/report.md", "Fixed.", "text/markdown")
     @organization.projects.find_by!(slug: "shop").update!(slug: "store")
     create(:project, organization: create(:organization, slug: "other"), name: "Other Shop", slug: "shop")
     sign_in_as(@member)
@@ -326,10 +379,10 @@ class RunPageTest < ActionDispatch::IntegrationTest
     assert_nil page["project"]
   end
 
-  test "a report whose evidence/report.md is not uploaded yet says so, and the rest of the page shows" do
+  test "a report whose artifacts/report.md is not uploaded yet says so, and the rest of the page shows" do
     stub_run
-    stub_request(:get, "#{EventStore.base_url}/api/#{@project.id}/agent-sessions/#{SESSION}/evidence")
-      .with(query: { path: "evidence/report.md" }).to_return(status: 404, body: { error: "no such file" }.to_json)
+    stub_request(:get, "#{EventStore.base_url}/api/#{@project.id}/agent-sessions/#{SESSION}/artifacts")
+      .with(query: { path: "artifacts/report.md" }).to_return(status: 404, body: { error: "no such file" }.to_json)
     sign_in_as(@member)
 
     report = page["report"]
@@ -353,39 +406,39 @@ class RunPageTest < ActionDispatch::IntegrationTest
     assert_equal false, view.dig("stop", "can")
   end
 
-  test "an Issue Run's report with a cause report and no PR shows the cause report, and is not 'no Evidence'" do
+  test "an Issue Run's report with a cause report and no PR shows the cause report, and is not 'no artifacts'" do
     list = events(report_checks: [])
     list[4][:attributes]["report.cause_report"] = "The cart rounded each line."
     stub_run(list, pr_url: "")
-    stub_evidence("evidence/report.md", "Fixed.", "text/markdown")
+    stub_artifact("artifacts/report.md", "Fixed.", "text/markdown")
     sign_in_as(@member)
 
     report = page["report"]
 
     assert_equal "The cart rounded each line.", report["cause_report"]
-    assert_equal false, report["no_evidence"]
+    assert_equal false, report["no_artifacts"]
   end
 
-  test "an Issue Run's report with a cause report, a PR and no check that passed is 'no Evidence'" do
+  test "an Issue Run's report with a cause report, a PR and no check that passed is 'no artifacts'" do
     list = events(report_checks: checks(lint_status: 1).map { |c| c.merge(exit_status: 1) })
     list[4][:attributes]["report.cause_report"] = "The cart rounded each line."
     stub_run(list)
-    stub_evidence("evidence/report.md", "Fixed.", "text/markdown")
+    stub_artifact("artifacts/report.md", "Fixed.", "text/markdown")
     sign_in_as(@member)
 
     report = page["report"]
 
     assert_equal "The cart rounded each line.", report["cause_report"]
-    assert_equal true, report["no_evidence"]
+    assert_equal true, report["no_artifacts"]
   end
 
-  test "an Evidence file of the report shows: an image inline with its type, another file as a download" do
+  test "an Artifact of the report shows: an image inline with its type, another file as a download" do
     stub_run
-    stub_evidence("evidence/cart.png", "\x89PNG the image".b, "image/png")
-    stub_evidence("evidence/report.md", "# Report", "text/markdown; charset=utf-8")
+    stub_artifact("artifacts/cart.png", "\x89PNG the image".b, "image/png")
+    stub_artifact("artifacts/report.md", "# Report", "text/markdown; charset=utf-8")
     sign_in_as(@member)
 
-    get run_evidence_path(org_slug: "acme", id: "run_1", path: "evidence/cart.png")
+    get run_artifacts_path(org_slug: "acme", id: "run_1", path: "artifacts/cart.png")
 
     assert_response :success
     assert_equal "image/png", response.media_type
@@ -393,20 +446,20 @@ class RunPageTest < ActionDispatch::IntegrationTest
     assert_match "inline", response.headers["Content-Disposition"]
     assert_equal "nosniff", response.headers["X-Content-Type-Options"]
 
-    get run_evidence_path(org_slug: "acme", id: "run_1", path: "evidence/report.md")
+    get run_artifacts_path(org_slug: "acme", id: "run_1", path: "artifacts/report.md")
 
     assert_response :success
     assert_match "attachment", response.headers["Content-Disposition"]
     assert_equal "application/octet-stream", response.media_type
   end
 
-  test "an Inertia visit to an Evidence file of the report opens it as a full page" do
+  test "an Inertia visit to an Artifact of the report opens it as a full page" do
     sign_in_as(@member)
 
-    get run_evidence_path(org_slug: "acme", id: "run_1", path: "evidence/cart.png"), headers: { "X-Inertia" => "true", "X-Inertia-Version" => ViteRuby.digest }
+    get run_artifacts_path(org_slug: "acme", id: "run_1", path: "artifacts/cart.png"), headers: { "X-Inertia" => "true", "X-Inertia-Version" => ViteRuby.digest }
 
     assert_response :conflict
-    assert_equal run_evidence_url(org_slug: "acme", id: "run_1", path: "evidence/cart.png"), response.headers["X-Inertia-Location"]
+    assert_equal run_artifacts_url(org_slug: "acme", id: "run_1", path: "artifacts/cart.png"), response.headers["X-Inertia-Location"]
   end
 
   test "each Organization with an Agent Project reads the Runs of its own, never another Organization's" do
@@ -433,10 +486,10 @@ class RunPageTest < ActionDispatch::IntegrationTest
     stub_run
     sign_in_as(@member)
 
-    get run_evidence_path(org_slug: "acme", id: "run_1", path: "evidence/other.png")
+    get run_artifacts_path(org_slug: "acme", id: "run_1", path: "artifacts/other.png")
 
     assert_response :not_found
-    assert_not_requested :get, %r{/evidence}
+    assert_not_requested :get, %r{/artifacts}
   end
 
   test "a Run that EventStore does not have is 404" do
@@ -463,7 +516,7 @@ class RunPageTest < ActionDispatch::IntegrationTest
   test "a Run that is done cannot stop" do
     InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
     stub_run
-    stub_evidence("evidence/report.md", "Fixed.", "text/markdown")
+    stub_artifact("artifacts/report.md", "Fixed.", "text/markdown")
     sign_in_as(@member)
 
     assert_equal false, page.dig("stop", "can")
@@ -519,7 +572,7 @@ class RunPageTest < ActionDispatch::IntegrationTest
   test "the Memory list has each version of the Factory memory that the Run wrote, with a link to that version" do
     InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
     stub_run
-    stub_evidence("evidence/report.md", "Fixed.", "text/markdown")
+    stub_artifact("artifacts/report.md", "Fixed.", "text/markdown")
     writer = { kind: "run", run_id: "run_1", execution_id: "x1" }
     stub_request(:get, "#{DISPATCHER}/api/v1/runs/run_1").to_return(status: 200, headers: { "Content-Type" => "application/json" },
       body: { id: "run_1", memory: [
@@ -538,7 +591,7 @@ class RunPageTest < ActionDispatch::IntegrationTest
 
   test "the Memory list is empty for a Run that the Dispatcher does not have, says why when the Dispatcher fails, and is not there with the Factory off" do
     stub_run
-    stub_evidence("evidence/report.md", "Fixed.", "text/markdown")
+    stub_artifact("artifacts/report.md", "Fixed.", "text/markdown")
     sign_in_as(@member)
 
     page
@@ -556,7 +609,7 @@ class RunPageTest < ActionDispatch::IntegrationTest
   test "the page does not wait for the Dispatcher: the Factory memory loads after the page shows" do
     InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
     stub_run
-    stub_evidence("evidence/report.md", "Fixed.", "text/markdown")
+    stub_artifact("artifacts/report.md", "Fixed.", "text/markdown")
     dispatcher = stub_request(:get, "#{DISPATCHER}/api/v1/runs/run_1").to_timeout
     sign_in_as(@member)
 
@@ -569,7 +622,7 @@ class RunPageTest < ActionDispatch::IntegrationTest
   test "the Memory list says why when the Dispatcher refuses the Run with a status other than 404" do
     InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
     stub_run
-    stub_evidence("evidence/report.md", "Fixed.", "text/markdown")
+    stub_artifact("artifacts/report.md", "Fixed.", "text/markdown")
     sign_in_as(@member)
 
     { 403 => "the person is not a member of acme", 500 => "database is locked" }.each do |status, error|
@@ -580,13 +633,13 @@ class RunPageTest < ActionDispatch::IntegrationTest
     end
   end
 
-  test "a member who is not in the Organization gets 404 for the page, the Evidence and the stop" do
+  test "a member who is not in the Organization gets 404 for the page, the Run artifacts and the stop" do
     InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
     sign_in_as(create(:user))
 
     get run_path(org_slug: "acme", id: "run_1")
     assert_response :not_found
-    get run_evidence_path(org_slug: "acme", id: "run_1", path: "evidence/cart.png")
+    get run_artifacts_path(org_slug: "acme", id: "run_1", path: "artifacts/cart.png")
     assert_response :not_found
     post stop_run_path(org_slug: "acme", id: "run_1")
     assert_response :not_found

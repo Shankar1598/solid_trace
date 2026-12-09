@@ -27,7 +27,7 @@ func (d *Dispatcher) interruptRun(w http.ResponseWriter, r *http.Request, p pers
 		return
 	}
 	id := r.PathValue("id")
-	by := actor{kind: actorPerson, id: p.id, name: p.name}
+	by := actor{kind: actorPerson, id: p.id, name: p.email}
 	accepted, err := d.store.interruptRun(p.organization.id, id, by, text, d.now())
 	var refused *notInterruptible
 	switch {

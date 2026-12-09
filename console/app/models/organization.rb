@@ -11,12 +11,21 @@ class Organization < ApplicationRecord
   has_many :dashboards, dependent: :destroy
   has_many :monitors, class_name: "LogMonitor", dependent: :destroy
   has_many :oauth_grants, class_name: "Oauth::Grant", dependent: :destroy
-  has_many :evidence_files
+  has_many :artifacts
+  has_many :skill_feedbacks, dependent: :delete_all
+  # The Monitor status Integration (GLOSSARY): the one Integration that is
+  # told when the Organization's Monitors are not running, and when they run
+  # again (IntegrationNotification.monitor_status). Deleting it sets this to
+  # none, through the foreign key's ON DELETE SET NULL.
   belongs_to :monitor_status_integration, class_name: "Integration", optional: true
 
   validates :name, presence: true
   validate :monitor_status_integration_allowed, unless: -> { monitor_status_integration_id.nil? }
-  validates :slug, presence: true, uniqueness: true, format: { with: /\A[a-z0-9-]+\z/, message: "only allows lowercase letters, numbers, and hyphens" }
+  # The routes that redirect with the slug of the path take only this form,
+  # so that a decoded "/" in it cannot send the browser to another host.
+  SLUG = /[a-z0-9-]+/
+
+  validates :slug, presence: true, uniqueness: true, format: { with: /\A#{SLUG.source}\z/, message: "only allows lowercase letters, numbers, and hyphens" }
 
   def self.make_for(user, name:)
     organization = new(name: name.to_s.strip)

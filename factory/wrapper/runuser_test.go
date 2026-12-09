@@ -25,12 +25,14 @@ func needsRoot(t *testing.T) {
 	}
 }
 
-func evidence(t *testing.T, env *factorytest.Env, name string) string {
+// artifact is a file that the agent wrote in its artifacts/ folder, as
+// SolidTrace got it.
+func artifact(t *testing.T, env *factorytest.Env, name string) string {
 	t.Helper()
 	session := firstToken(t, env).AgentSessionIDs[0]
-	b := env.SolidTrace.Stored(session, "evidence/"+name)
+	b := env.SolidTrace.Stored(session, "artifacts/"+name)
 	if b == nil {
-		t.Fatalf("SolidTrace has no evidence/%s", name)
+		t.Fatalf("SolidTrace has no artifacts/%s", name)
 	}
 	return string(b)
 }
@@ -41,8 +43,8 @@ func TestTheHarnessAndItsToolsRunAsTheRunUserInItsGroups(t *testing.T) {
 	needsRoot(t)
 	env, ana := newEnv(t)
 	env.Runner.Agent(takeTask, initLine(t),
-		shell(`{ id -u; id -G; stat -c %u /proc/$PPID; stat -c %u .; stat -c %u "$SOLIDTRACE_EVIDENCE_DIR"; } `+
-			`>"$SOLIDTRACE_EVIDENCE_DIR/ids.new" && mv "$SOLIDTRACE_EVIDENCE_DIR/ids.new" "$SOLIDTRACE_EVIDENCE_DIR/ids"`),
+		shell(`{ id -u; id -G; stat -c %u /proc/$PPID; stat -c %u .; stat -c %u "$SOLIDTRACE_ARTIFACTS_DIR"; } `+
+			`>"$SOLIDTRACE_ARTIFACTS_DIR/ids.new" && mv "$SOLIDTRACE_ARTIFACTS_DIR/ids.new" "$SOLIDTRACE_ARTIFACTS_DIR/ids"`),
 		reply, reportStep("--outcome", "done", "--summary", "Ran as the run user"), result, waitForEnd)
 
 	id := start(t, env, ana, "Fix the cart")
@@ -55,11 +57,11 @@ func TestTheHarnessAndItsToolsRunAsTheRunUserInItsGroups(t *testing.T) {
 	if u.Uid == "0" {
 		t.Fatalf("the run user %s is root", u.Username)
 	}
-	lines := strings.Split(strings.TrimSpace(evidence(t, env, "ids")), "\n")
+	lines := strings.Split(strings.TrimSpace(artifact(t, env, "ids")), "\n")
 	if len(lines) != 5 {
 		t.Fatalf("ids: %q", lines)
 	}
-	for i, what := range map[int]string{0: "the tool", 2: "the harness", 3: "the checkout", 4: "the evidence/ folder"} {
+	for i, what := range map[int]string{0: "the tool", 2: "the harness", 3: "the checkout", 4: "the artifacts/ folder"} {
 		if lines[i] != u.Uid {
 			t.Errorf("%s has the user id %s, want the run user's %s", what, lines[i], u.Uid)
 		}
@@ -96,10 +98,10 @@ leak() { if "$@" >/dev/null 2>&1; then echo "LEAK: $*"; fi; }
   leak chmod 777 "$s/git-credential"
   leak touch "$s/new-file"
   "$s/git-credential" get | grep -q '^password=.' && echo "the credential helper gives the forge token"
-  tr '\0' '\n' </proc/$PPID/environ >"$SOLIDTRACE_EVIDENCE_DIR/harness-env"
-  env >"$SOLIDTRACE_EVIDENCE_DIR/tool-env"
-} >"$SOLIDTRACE_EVIDENCE_DIR/probe.new" 2>&1
-mv "$SOLIDTRACE_EVIDENCE_DIR/probe.new" "$SOLIDTRACE_EVIDENCE_DIR/probe"`
+  tr '\0' '\n' </proc/$PPID/environ >"$SOLIDTRACE_ARTIFACTS_DIR/harness-env"
+  env >"$SOLIDTRACE_ARTIFACTS_DIR/tool-env"
+} >"$SOLIDTRACE_ARTIFACTS_DIR/probe.new" 2>&1
+mv "$SOLIDTRACE_ARTIFACTS_DIR/probe.new" "$SOLIDTRACE_ARTIFACTS_DIR/probe"`
 	env.Runner.Agent(takeTask, initLine(t), shell(probe), reply,
 		reportStep("--outcome", "done", "--summary", "Probed"), result, waitForEnd)
 
@@ -109,7 +111,7 @@ mv "$SOLIDTRACE_EVIDENCE_DIR/probe.new" "$SOLIDTRACE_EVIDENCE_DIR/probe"`
 	if _, err := os.Stat(filepath.Join(runnerDir(env), "identity-"+execution+".jwt")); err != nil {
 		t.Fatalf("the probe looked for the identity file at another path: %v", err)
 	}
-	got := evidence(t, env, "probe")
+	got := artifact(t, env, "probe")
 	if strings.Contains(got, "LEAK") || !strings.Contains(got, "the credential helper gives the forge token") {
 		t.Errorf("the run user's probe:\n%s", got)
 	}
@@ -124,7 +126,7 @@ mv "$SOLIDTRACE_EVIDENCE_DIR/probe.new" "$SOLIDTRACE_EVIDENCE_DIR/probe"`
 		"the Runner's token in the wrapper's env": "decoy-runner-token",
 	}
 	for _, file := range []string{"harness-env", "tool-env"} {
-		environ := evidence(t, env, file)
+		environ := artifact(t, env, file)
 		for what, secret := range secrets {
 			if secret != "" && strings.Contains(environ, secret) {
 				t.Errorf("%s has %s", file, what)
@@ -240,17 +242,20 @@ func TestALinkThatTheRunUserPutsInPlaceOfTheProjectDirectoryMovesNoUpload(t *tes
 	}
 	t.Cleanup(func() { os.RemoveAll(outside) })
 	env.Runner.Agent(takeTask, initLine(t),
-		shell(`printf 'PNG' >"$SOLIDTRACE_EVIDENCE_DIR/cart.png" && p=$(dirname "$SOLIDTRACE_EVIDENCE_DIR") && `+
+		shell(`printf 'PNG' >"$SOLIDTRACE_ARTIFACTS_DIR/cart.png" && p=$(dirname "$SOLIDTRACE_ARTIFACTS_DIR") && `+
 			`mv "$p" "$p.moved" && ln -s '`+outside+`' "$p" && while [ ! -e "$p.ready" ]; do sleep 0.02; done`),
 		reply, reportStep("--outcome", "done", "--summary", "Fixed"), result, waitForEnd)
 
 	id := start(t, env, ana, "Fix the cart")
 	execution := waitFor(t, env, ana, id, dispatcherapi.StateRunning).Executions[0].ID
 	session := firstToken(t, env).AgentSessionIDs[0]
+	// A directory of root's that the run user cannot read, with a
+	// transcript and an artifacts/ file of that Agent session, and the
+	// transcript of an Agent session that only it has.
 	const onlyOutside = "0badc0de-0000-4000-8000-000000000001"
 	for name, content := range map[string]string{session + ".jsonl": `{"secret":"root's transcript"}` + "\n",
 		onlyOutside + ".jsonl": `{"secret":"root's other transcript"}` + "\n",
-		"evidence/secret.txt":  "a secret of root's"} {
+		"artifacts/secret.txt": "a secret of root's"} {
 		path := filepath.Join(outside, name)
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 			t.Fatal(err)
@@ -285,8 +290,9 @@ func TestALinkThatTheRunUserPutsInPlaceOfTheProjectDirectoryMovesNoUpload(t *tes
 			t.Errorf("the wrapper added the Agent session %s of the link's target to the Run", onlyOutside)
 		}
 	}
-	if got := evidence(t, env, "cart.png"); got != "PNG" {
-		t.Errorf("evidence/cart.png: %q", got)
+	// The uploads read the project directory that the wrapper made.
+	if got := artifact(t, env, "cart.png"); got != "PNG" {
+		t.Errorf("artifacts/cart.png: %q", got)
 	}
 	if len(env.SolidTrace.Stored(session, session+".jsonl")) == 0 {
 		t.Error("no transcript")
@@ -308,7 +314,7 @@ func TestTheWrappersGitRunsInTheKillBoundaryAfterTheProjectDirectoryIsMade(t *te
 	}
 	hook := "#!/bin/sh\nout='" + out + "'\n" +
 		`cat /proc/self/cgroup >"$out/cgroup"` + "\n" +
-		`ls -d "$HOME"/.claude/projects/*/evidence >"$out/project" 2>&1` + "\n"
+		`ls -d "$HOME"/.claude/projects/*/artifacts >"$out/project" 2>&1` + "\n"
 	if err := os.WriteFile(filepath.Join(hooks, "post-checkout"), []byte(hook), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -335,7 +341,7 @@ func TestTheWrappersGitRunsInTheKillBoundaryAfterTheProjectDirectoryIsMade(t *te
 	if !strings.HasSuffix(strings.TrimSpace(string(cgroup)), "/"+wrapper.CgroupName(execution)) {
 		t.Errorf("the hook of the wrapper's git ran in the cgroup %q, not in the Execution's child cgroup", strings.TrimSpace(string(cgroup)))
 	}
-	if project, _ := os.ReadFile(filepath.Join(out, "project")); !strings.HasSuffix(strings.TrimSpace(string(project)), "/evidence") {
+	if project, _ := os.ReadFile(filepath.Join(out, "project")); !strings.HasSuffix(strings.TrimSpace(string(project)), "/artifacts") {
 		t.Errorf("the project directory was not there when the run user's first process started: %q", project)
 	}
 }

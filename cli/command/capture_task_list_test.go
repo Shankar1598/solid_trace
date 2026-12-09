@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -46,7 +47,9 @@ func (s *agentSession) keepList() {
 	s.stop()
 }
 
-func instructionContext(t *testing.T, out string) string {
+// hookContext is the additionalContext of the one JSON object that the
+// SessionStart hook printed.
+func hookContext(t *testing.T, out string) string {
 	t.Helper()
 	var hook struct {
 		HookSpecificOutput struct {
@@ -63,7 +66,17 @@ func instructionContext(t *testing.T, out string) string {
 	return hook.HookSpecificOutput.AdditionalContext
 }
 
-func TestSessionStartTellsTheAgentToKeepItsAgentTasksWhereTheTaskListIsOn(t *testing.T) {
+// mustHave fails when text does not have each of want.
+func mustHave(t *testing.T, text string, want ...string) {
+	t.Helper()
+	for _, w := range want {
+		if !strings.Contains(text, w) {
+			t.Errorf("no %q in\n%s", w, text)
+		}
+	}
+}
+
+func TestSessionStartGivesTheHomeViewAndTheInstructionWhereTheTaskListIsOn(t *testing.T) {
 	for _, entry := range []string{"bitbucket.org/acme/shop", "bitbucket.org/acme/*"} {
 		t.Run(entry, func(t *testing.T) {
 			org := fake.Organization{Name: "Acme", Slug: "acme", Repositories: []string{"bitbucket.org/acme/*"},
@@ -75,8 +88,15 @@ func TestSessionStartTellsTheAgentToKeepItsAgentTasksWhereTheTaskListIsOn(t *tes
 
 			for _, source := range []string{"startup", "resume", "clear", "compact"} {
 				out, detached := s.hookOutput("SessionStart", source, false)
-				if got := instructionContext(t, out); got != agenttask.Instruction {
-					t.Errorf("source %s: the context %q", source, got)
+				got := hookContext(t, out)
+				mustHave(t, got, "\nsigned_in: \""+w.oauth.URL()+" (acme)\"\n",
+					"\nrepository: \"bitbucket.org/acme/shop, captured, task list on\"\n",
+					"\ntasks[0]:\n", "Run `solidtrace task add <title>` to add an Agent task\n")
+				if !strings.HasPrefix(got, agenttask.Instruction+"\nbin: ") {
+					t.Errorf("source %s: the context does not start with the instruction:\n%s", source, got)
+				}
+				if strings.Contains(got, "uploads") {
+					t.Errorf("source %s: the context has the upload counts:\n%s", source, got)
 				}
 				if !detached {
 					t.Errorf("source %s: the hook did not start the background capture", source)
@@ -89,22 +109,74 @@ func TestSessionStartTellsTheAgentToKeepItsAgentTasksWhereTheTaskListIsOn(t *tes
 	}
 }
 
-func TestSessionStartGivesNoContextWhereTheTaskListIsNotOn(t *testing.T) {
+// After a compaction, the agent gets its Agent tasks back in the context.
+func TestSessionStartGivesTheAgentTasksOfTheAgentSession(t *testing.T) {
+	org := acme
+	org.TaskLists = []string{"bitbucket.org/acme/shop"}
+	w := newWorld(t, org)
+	w.signIn()
+	s := w.session(w.gitRepo("origin=https://bitbucket.org/acme/shop.git"))
+	s.keepList()
+	w.claudeSession = s.id
+	for _, args := range [][]string{{"add", "Read the parser"}, {"add", "Write the home view, then the tests", "--start"}, {"done", "t1"}} {
+		if code := w.run(append([]string{"task"}, args...)...); code != 0 {
+			t.Fatalf("task %v: exit %d: %s", args, code, w.stderr)
+		}
+	}
+
+	// The hook finds the Agent session in its input, not in the environment.
+	w.claudeSession = ""
+	out, _ := s.hookOutput("SessionStart", "compact", false)
+	mustHave(t, hookContext(t, out), "\ntasks[1]{id,state,title}:\n"+
+		"  t2,in_progress,\"Write the home view, then the tests\"\ntasks_closed: \"1 done, 0 dropped\"\nhelp[",
+		"\n  Run `solidtrace task list` to list all the Agent tasks\n")
+}
+
+// A long Agent session keeps the context small: the instruction comes
+// first, and the closed Agent tasks are only a count.
+func TestSessionStartGivesOnlyTheOpenAgentTasksAndACountOfTheClosedOnes(t *testing.T) {
+	org := acme
+	org.TaskLists = []string{"bitbucket.org/acme/shop"}
+	w := newWorld(t, org)
+	w.signIn()
+	s := w.session(w.gitRepo("origin=https://bitbucket.org/acme/shop.git"))
+	s.keepList()
+	w.claudeSession = s.id
+	const n = 120
+	for i := 1; i <= n; i++ {
+		title := fmt.Sprintf("Step %d: read the parser module and write the tests for the tokenizer edge cases", i)
+		if code := w.run("task", "add", title); code != 0 {
+			t.Fatalf("task add: exit %d: %s", code, w.stderr)
+		}
+		if i < n {
+			if code := w.run("task", "done", fmt.Sprintf("t%d", i)); code != 0 {
+				t.Fatalf("task done: exit %d: %s", code, w.stderr)
+			}
+		}
+	}
+	w.claudeSession = ""
+
+	out, _ := s.hookOutput("SessionStart", "compact", false)
+	got := hookContext(t, out)
+	if !strings.HasPrefix(got, agenttask.Instruction) {
+		t.Errorf("the context does not start with the instruction:\n%s", got)
+	}
+	mustHave(t, got, "\ntasks[1]{id,state,title}:\n  t120,queued,", "\ntasks_closed: \"119 done, 0 dropped\"\n")
+	if len(got) > 2000 {
+		t.Errorf("the context has %d characters, want at most 2000:\n%s", len(got), got)
+	}
+}
+
+func TestSessionStartGivesTheHomeViewWithNoInstructionWhereTheTaskListIsOff(t *testing.T) {
 	cases := []struct {
-		name      string
-		taskLists []string
-		remote    string
-		inRun     bool
-		change    func(w *world)
+		name, taskList, remote, repository string
+		change                             func(w *world)
 	}{
-		{"the setting is off", nil, "origin=https://bitbucket.org/acme/shop.git", false, nil},
-		{"another captured repository", []string{"bitbucket.org/acme/shop"},
-			"origin=https://bitbucket.org/acme-tools/build.git", false, nil},
-		{"a repository that is not captured", []string{"bitbucket.org/acme/shop"},
-			"origin=https://github.com/acme/shop.git", false, nil},
-		{"in a Run", []string{"bitbucket.org/acme/shop"}, "origin=https://bitbucket.org/acme/shop.git", true, nil},
-		{"a list that an older CLI kept", []string{"bitbucket.org/acme/shop"},
-			"origin=https://bitbucket.org/acme/shop.git", false, func(w *world) {
+		{"the setting is off", "", "origin=https://bitbucket.org/acme/shop.git", "bitbucket.org/acme/shop", nil},
+		{"another captured repository", "bitbucket.org/acme/shop", "origin=https://bitbucket.org/acme-tools/build.git",
+			"bitbucket.org/acme-tools/build", nil},
+		{"a list that an older CLI kept", "bitbucket.org/acme/shop", "origin=https://bitbucket.org/acme/shop.git",
+			"bitbucket.org/acme/shop", func(w *world) {
 				path := filepath.Join(w.dir, "captured-repositories.json")
 				data, err := os.ReadFile(path)
 				if err != nil {
@@ -120,21 +192,55 @@ func TestSessionStartGivesNoContextWhereTheTaskListIsNotOn(t *testing.T) {
 					w.t.Fatal(err)
 				}
 			}},
-		{"no list kept", []string{"bitbucket.org/acme/shop"}, "origin=https://bitbucket.org/acme/shop.git", false,
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			org := acme
+			if c.taskList != "" {
+				org.TaskLists = []string{c.taskList}
+			}
+			w := newWorld(t, org)
+			w.signIn()
+			s := w.session(w.gitRepo(c.remote))
+			s.keepList()
+			if c.change != nil {
+				c.change(w)
+			}
+
+			out, _ := s.hookOutput("SessionStart", "startup", false)
+			got := hookContext(t, out)
+			mustHave(t, got, "\nrepository: \""+c.repository+", captured, task list off\"\n")
+			if strings.Contains(got, "Keep a task list") || strings.Contains(got, "tasks") {
+				t.Errorf("the context has the task list:\n%s", got)
+			}
+		})
+	}
+}
+
+func TestSessionStartGivesNoContextOutsideACapturedRepository(t *testing.T) {
+	cases := []struct {
+		name   string
+		remote string
+		inRun  bool
+		change func(w *world)
+	}{
+		{"a repository that is not captured", "origin=https://github.com/acme/shop.git", false, nil},
+		{"in a Run", "origin=https://bitbucket.org/acme/shop.git", true, nil},
+		{"no list kept", "origin=https://bitbucket.org/acme/shop.git", false,
 			func(w *world) { os.Remove(filepath.Join(w.dir, "captured-repositories.json")) }},
-		{"a list that is not JSON", []string{"bitbucket.org/acme/shop"}, "origin=https://bitbucket.org/acme/shop.git", false,
+		{"a list that is not JSON", "origin=https://bitbucket.org/acme/shop.git", false,
 			func(w *world) {
 				if err := os.WriteFile(filepath.Join(w.dir, "captured-repositories.json"), []byte("{"), 0o600); err != nil {
 					w.t.Fatal(err)
 				}
 			}},
-		{"no sign-in", []string{"bitbucket.org/acme/shop"}, "origin=https://bitbucket.org/acme/shop.git", false,
+		{"no sign-in", "origin=https://bitbucket.org/acme/shop.git", false,
 			func(w *world) { os.Remove(filepath.Join(w.dir, credentials.FileName)) }},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			org := acme
-			org.TaskLists = c.taskLists
+			org.TaskLists = []string{"bitbucket.org/acme/shop"}
 			w := newWorld(t, org)
 			w.signIn()
 			s := w.session(w.gitRepo(c.remote))
@@ -160,7 +266,7 @@ func TestSessionStartGivesTheContextFromAKeptListThatIsOld(t *testing.T) {
 	w.clock.Add(capture.ListLasts + time.Minute)
 
 	out, _ := s.hookOutput("SessionStart", "startup", false)
-	if got := instructionContext(t, out); got != agenttask.Instruction {
+	if got := hookContext(t, out); !strings.HasPrefix(got, agenttask.Instruction) {
 		t.Errorf("the context %q", got)
 	}
 }
@@ -177,22 +283,24 @@ func fakeGit(t *testing.T) string {
 	return marker
 }
 
-func TestSessionStartRunsGitOnlyWhenTheKeptListHasATaskListEntry(t *testing.T) {
+func TestSessionStartRunsGitOnlyWhenTheMachineKeepsAListForItsSignIn(t *testing.T) {
 	for _, c := range []struct {
-		name      string
-		taskLists []string
-		ran       bool
+		name   string
+		change func(w *world)
+		ran    bool
 	}{
-		{"no task-list entry", nil, false},
-		{"a task-list entry", []string{"bitbucket.org/acme/shop"}, true},
+		{"a kept list", nil, true},
+		{"no sign-in", func(w *world) { os.Remove(filepath.Join(w.dir, credentials.FileName)) }, false},
+		{"no list kept", func(w *world) { os.Remove(filepath.Join(w.dir, "captured-repositories.json")) }, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			org := acme
-			org.TaskLists = c.taskLists
-			w := newWorld(t, org)
+			w := newWorld(t, acme)
 			w.signIn()
 			s := w.session(w.gitRepo("origin=https://bitbucket.org/acme/shop.git"))
 			s.keepList()
+			if c.change != nil {
+				c.change(w)
+			}
 			marker := fakeGit(t)
 
 			if out, _ := s.hookOutput("SessionStart", "startup", false); out != "" {
@@ -244,12 +352,14 @@ func TestSessionStartGivesTheContextOfTheRepositoryOfTheAgentSessionAfterACd(t *
 			s.cwd = w.gitRepo("origin=https://bitbucket.org/acme/" + c.cd + ".git")
 
 			out, _ := s.hookOutput("SessionStart", "compact", false)
+			got := hookContext(t, out)
 			if c.start == "shop" {
-				if got := instructionContext(t, out); got != agenttask.Instruction {
-					t.Errorf("the context %q", got)
+				mustHave(t, got, "\nrepository: \"bitbucket.org/acme/shop, captured, task list on\"\n", agenttask.Instruction)
+			} else {
+				mustHave(t, got, "\nrepository: \"bitbucket.org/acme/cart, captured, task list off\"\n")
+				if strings.Contains(got, agenttask.Instruction) {
+					t.Errorf("the context has the instruction:\n%s", got)
 				}
-			} else if out != "" {
-				t.Errorf("the hook printed %q; want nothing", out)
 			}
 		})
 	}

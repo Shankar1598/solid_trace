@@ -12,6 +12,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { rangeOfAnswer, type AnsweredRange } from '@/lib/performance'
 import {
   actorText,
+  isEnvironment,
+  RUN_KINDS,
   runsSearch,
   stateText,
   stateTone,
@@ -183,6 +185,13 @@ function RunsTable({ rows, more, projectNames, path }: { rows: RunRow[]; more: b
                     {row.title || <span className="text-muted-foreground">No title</span>}
                   </Link>
                   <div className="font-mono text-xs text-muted-foreground">{row.id}</div>
+                  {isEnvironment(row) && (
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5" data-run-kind={RUN_KINDS.environment}>
+                      <Badge variant="info">Dev environment</Badge>
+                      {row.machine_kind && <span className="font-mono text-xs text-muted-foreground">{row.machine_kind}</span>}
+                    </div>
+                  )}
+                  {/* Below 1400 px the four columns are hidden, so that the table fits; their values go here. */}
                   <div className="mt-1 max-w-80 whitespace-normal break-words text-xs text-muted-foreground min-[1400px]:hidden">
                     {[projectLabel(row), row.trigger, actorText(row.actor)].join(' · ')}
                     <span className="sm:hidden"> · {format(new Date(row.time), 'MMM d, HH:mm')}</span>

@@ -29,6 +29,8 @@ type workSaver interface {
 	checkpoint(ctx context.Context) (savedWork, bool, error)
 	takeOverEnded(ctx context.Context) (savedWork, bool, error)
 	lastCheckpoint() time.Time
+	// saved tells if a save of the Execution was pushed.
+	saved() bool
 }
 
 type preemption struct {
@@ -97,7 +99,7 @@ func (e *execution) trigger(reason string, at time.Time) {
 		})
 		if left := at.Add(hardLimit).Sub(e.clock.Now()); left > 0 {
 			within(e.clock, left, func(context.Context) struct{} {
-				if err := removeAll(e.cfg.secrets()); err != nil {
+				if err := e.deleteSecrets(); err != nil {
 					fmt.Fprintln(e.log, "wrapper: delete the secrets after the preemption:", err)
 				}
 				return struct{}{}
@@ -165,7 +167,10 @@ func (e *execution) endPreempted(ctx context.Context, p dispatcherapi.Preemption
 		p.Problems = append(p.Problems, fmt.Sprintf("the save left out %d more files", len(p.Skipped)-maxSkipped))
 		p.Skipped = p.Skipped[:maxSkipped]
 	}
-	end := dispatcherapi.ExecutionEnd{Reason: p.Reason, Preemption: &p, Messages: e.messageStates()}
+	// The messages that the harness did not deliver go back to the
+	// Dispatcher, which sends them again in a new Execution.
+	end := dispatcherapi.ExecutionEnd{Reason: p.Reason, Preemption: &p, Messages: e.messageStates(),
+		Saved: e.saver.saved()}
 	select {
 	case <-e.followed:
 		end.ExitCode, end.TaskDeliveredAt = e.followEnd.ExitCode, e.followEnd.TaskDeliveredAt

@@ -31,7 +31,12 @@ if [ "${FACTORY_STACK_DISPATCHER:-}" = 1 ]; then
   with_dispatcher=true
   files+=(-f "$here/compose.dispatcher.yml")
   export FACTORY_STACK_STATE="${FACTORY_STACK_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/solidtrace-factory/$project}"
+  # The group of the host's Docker socket, for the VM commands of the dev environments.
+  FACTORY_STACK_DOCKER_GID="$(stat -c %g /var/run/docker.sock)"
+  export FACTORY_STACK_DOCKER_GID
 fi
+# The dev environments' machine kind on this stack, and its maximum.
+environment_kind=dev-local
 # "-p" first: COMPOSE_PROJECT_NAME in the environment comes before the file's "name".
 compose() { docker compose -p "$project" "${files[@]}" "$@"; }
 token_file=/nomad/data/management-token
@@ -116,7 +121,13 @@ DISPATCHER_SOLIDTRACE_INGEST_URL=$ingest_url
 DISPATCHER_LISTEN=$(bridge_ip):7600
 DISPATCHER_NOMAD_ADDR=http://$(published nomad-api 4646)
 DISPATCHER_NOMAD_TOKEN=$nomad_token
-DISPATCHER_MACHINE_KINDS=default=1024
+DISPATCHER_MACHINE_KINDS=default=1024,$environment_kind=1024:environment:2
+DISPATCHER_ENVIRONMENT_CREATE=environment-vm create {vm} {kind} {previous_disk}
+DISPATCHER_ENVIRONMENT_DELETE=environment-vm delete {vm}
+DISPATCHER_ENVIRONMENT_DISK_DELETE=environment-vm delete-disk {disk}
+DISPATCHER_ENVIRONMENT_DISK_KEEP=${FACTORY_STACK_ENVIRONMENT_DISK_KEEP:-168h}
+DISPATCHER_ENVIRONMENT_RETURN_WAIT=${FACTORY_STACK_ENVIRONMENT_RETURN_WAIT:-15m}
+FACTORY_STACK_PROJECT=$project
 DISPATCHER_WRAPPER_URL=http://dispatcher:7600
 DISPATCHER_TAKE_OVER_ATTACH=docker exec -i -u engineer $project-{vm} sudo -u {run_user} hc connect
 DISPATCHER_SQUID_ALLOWLIST=/etc/squid/factory/allowlist.txt
@@ -155,7 +166,25 @@ dispatcher_up() {
   (cd "$repo/factory" && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o "$here/fakes/bin/localfakes" ./internal/localfakes)
 }
 
+# The node pool of the dev environments' VMs: Nomad registers a job only in a pool that
+# exists, and the pool has no node until the first VM.
+environment_pool() {
+  printf 'node_pool "%s" {\n  description = "The dev environments of the local stack"\n}\n' "$environment_kind" |
+    nomad node pool apply - >/dev/null
+}
+
+# Removes the VMs of the dev environments (environment-vm), and their disks, which compose
+# does not know.
+remove_environment_vms() {
+  local vms disks
+  vms="$(docker ps -aq --filter "label=factory-local.environment-of=$project")"
+  [ -z "$vms" ] || docker rm -f $vms >/dev/null
+  disks="$(docker volume ls -q --filter "label=factory-local.environment-of=$project")"
+  [ -z "$disks" ] || docker volume rm -f $disks >/dev/null
+}
+
 dispatcher_start() {
+  environment_pool
   write_dispatcher_env "$(nomad_dispatcher_token)"
   compose --profile dispatcher up --detach dispatcher
   wait_for_dispatcher
@@ -180,6 +209,7 @@ up)
   echo "stack: up (compose project $project)"
   ;;
 down)
+  remove_environment_vms
   compose --profile dispatcher down --volumes --remove-orphans --timeout 5
   if $with_dispatcher; then
     console_down
@@ -187,6 +217,7 @@ down)
   fi
   ;;
 clean)
+  remove_environment_vms
   compose --profile dispatcher down --volumes --remove-orphans --timeout 5 --rmi all
   if $with_dispatcher; then
     console_down

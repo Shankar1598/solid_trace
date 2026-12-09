@@ -283,9 +283,9 @@ func TestTheFinalReplyOfOpenPRWritesTheRecordFile(t *testing.T) {
 	if !found || strings.TrimSpace(block) != `solidtrace review final "$dir/record.json"` {
 		t.Fatalf("Expected the Final reply step to give the review final command on the record file, got %q", block)
 	}
-	update, err := os.ReadFile(updatePRSkill)
-	if err != nil || !strings.Contains(string(update), "write the record with `solidtrace review final` as `open-pr` › Final reply says") {
-		t.Fatalf("Expected update-pr to write the record as open-pr's Final reply says: %v", err)
+	// update-pr follows open-pr's step 8, so it writes the record with the same command.
+	if step := updatePRStep(t, 8, "final reply"); !strings.Contains(step, "--round <N>") {
+		t.Fatalf("Expected update-pr's final reply to run open-pr's with its round, got %q", step)
 	}
 
 	projects, project := finalProjects(t)

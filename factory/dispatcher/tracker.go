@@ -226,6 +226,7 @@ func (s *ticketStep) ready(ctx context.Context, ticket Ticket) (bool, error) {
 		repository:         settings.Repository,
 		folder:             settings.Folder,
 		baseBranch:         settings.BaseBranch,
+		taskList:           settings.TaskList,
 		trigger:            triggerTracker,
 		ticketConnectionID: c.ID,
 		ticketID:           ticket.ID,

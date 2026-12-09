@@ -46,6 +46,8 @@ type checkedRecord struct {
 		ID    string `json:"id"`
 		Given any    `json:"given"`
 	} `json:"confirmations"`
+	Acceptance []RecordCriterion `json:"acceptance"`
+	Decisions  []RecordDecision  `json:"decisions"`
 }
 
 type checkedFinding struct {
@@ -133,6 +135,12 @@ type checkedBlock struct {
 
 var roundPattern = regexp.MustCompile(`^[1-9][0-9]*$`)
 
+// Check checks a record against the digest that it was made from: that each
+// value is known, that each claim cites events of the digest, that each
+// finding and decision of each block is in the record, that each outcome
+// agrees with its events, and that each acceptance criterion and decision
+// agrees with the others (acceptanceProblems). An error is a digest or a
+// record that is not valid JSON of their shape.
 func Check(digestJSON, recordJSON []byte) (CheckResult, error) {
 	var d Digest
 	if err := json.Unmarshal(digestJSON, &d); err != nil {
@@ -156,6 +164,15 @@ func Check(digestJSON, recordJSON []byte) (CheckResult, error) {
 	}
 	c.blocks()
 	c.commits()
+	c.decisions()
+	c.res.Problems = append(c.res.Problems, acceptanceProblems(r.Acceptance, r.Decisions, func(id string) (string, string, bool) {
+		i := slices.IndexFunc(r.Findings, func(f checkedFinding) bool { return f.ID == id })
+		if i < 0 {
+			return "", "", false
+		}
+		f := r.Findings[i]
+		return f.Outcome, lastDecision(f.Events, func(e checkedEvent) (string, bool) { return e.Decision, e.Type == "triage" }), true
+	})...)
 	for _, conf := range r.Confirmations {
 		if _, ok := conf.Given.(bool); !ok {
 			c.problem("%s: given is not true or false", conf.ID)
@@ -200,7 +217,7 @@ func (c *checker) top() {
 		if e.Kind == KindFindings && e.Error == "" {
 			var b checkedBlock
 			_ = json.Unmarshal(e.Findings, &b)
-			if empty(b.Update) {
+			if empty(b.Update) && !isDecisionBlock(e.Findings) {
 				runs++
 			}
 		}
@@ -324,6 +341,44 @@ func (c *checker) blocks() {
 	}
 }
 
+// decisions checks that each decision of each decision block is in the
+// record, with a supersedes when the block gives one, and that each
+// decision cites events of the digest.
+func (c *checker) decisions() {
+	for _, e := range c.d.Events {
+		if e.Kind != KindFindings || !isDecisionBlock(e.Findings) {
+			continue
+		}
+		var b struct{ Decisions []blockDecision }
+		_ = json.Unmarshal(e.Findings, &b)
+		for _, bd := range b.Decisions {
+			i := slices.IndexFunc(c.r.Decisions, func(d RecordDecision) bool {
+				return d.BlockID != nil && *d.BlockID == bd.ID && slices.Contains(d.Evidence, e.UUID)
+			})
+			switch {
+			case i < 0:
+				c.problem("the decision %s of the block %s is not in the record", bd.ID, e.UUID)
+			case bd.Supersedes != "" && c.r.Decisions[i].Supersedes == nil:
+				c.problem("the decision %s of the block %s supersedes %s, which is not an earlier decision of the record", bd.ID, e.UUID, bd.Supersedes)
+			}
+		}
+	}
+	for _, d := range c.r.Decisions {
+		if !slices.Contains(eventSources, d.Source) {
+			c.problem("the decision %s has the source %q, not block or record", d.ID, d.Source)
+		}
+		if len(d.Evidence) == 0 {
+			c.problem("the decision %s has no evidence", d.ID)
+		}
+		for _, u := range d.Evidence {
+			if _, ok := c.seq[u]; !ok {
+				c.problem("the decision %s: the evidence %s is not an event of the digest", d.ID, u)
+			}
+		}
+	}
+}
+
+// runKey is a block's run in the transcript that wrote it.
 type runKey struct {
 	session, writer string
 	blockRun        int

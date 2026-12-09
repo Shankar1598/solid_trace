@@ -13,7 +13,7 @@ class FactorySettingsController < ApplicationController
 
     back = project_path(project, org_slug: @current_org.slug)
     FactorySettings.new(user: current_user, project: project)
-      .save(params.fetch(:factory, {}).permit(*FactorySettings::FIELDS).to_h)
+      .save(params.fetch(:factory, {}).permit(*FactorySettings::FIELDS, :task_list).to_h)
     FactoryDashboard.make_once(organization: @current_org, user: current_user)
     redirect_to back, notice: "Factory settings saved"
   rescue Dispatcher::Refused, Dispatcher::Unavailable => e

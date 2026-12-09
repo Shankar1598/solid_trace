@@ -44,6 +44,23 @@ func TestRunSummaryOfActiveAndClosed(t *testing.T) {
 	}
 }
 
+// A dev environment's event gives its kind, machine kind and VM. An event
+// with no run.kind, from before the dev environments, is a task Run's.
+func TestRunSummaryOfGivesTheKindOfTheRun(t *testing.T) {
+	ev := runEvent("take_over", "taken_over", "", "")
+	ev.Attributes.String["run.kind"] = "environment"
+	ev.Attributes.String["run.machine_kind"] = "dev-us-east1"
+	ev.Attributes.String["run.vm"] = "env-r1"
+	if r := RunSummaryOf(ev); r.RunKind != "environment" || r.MachineKind != "dev-us-east1" || r.VM != "env-r1" {
+		t.Errorf("the dev environment: kind %q, machine kind %q, VM %q", r.RunKind, r.MachineKind, r.VM)
+	}
+	if r := RunSummaryOf(runEvent("queued", "queued", "", "")); r.RunKind != "task" || r.MachineKind != "" || r.VM != "" {
+		t.Errorf("an event with no run.kind: kind %q, machine kind %q, VM %q", r.RunKind, r.MachineKind, r.VM)
+	}
+}
+
+// With no Run that waits for a report, there is no read: this
+// ClickHouseLogs has no connection to read from.
 func TestAddWaitingReportsReadsNothingWhenNoRunWaits(t *testing.T) {
 	runs := []RunSummary{
 		{ID: "r1", State: "running"},

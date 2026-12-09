@@ -22,7 +22,7 @@ func prRunWith(t *testing.T, d *Dispatcher, f *fakeforge.Forge, org, project, ru
 	start bool) storedExecution {
 	t.Helper()
 	now := time.Now().UTC()
-	dana := person{id: "1", name: "dana@example.com"}
+	dana := person{id: "1", email: "dana@example.com"}
 	if _, err := d.store.saveConnection(org, "bitbucket", "bitbucket", f.Token, dana, now); err != nil {
 		t.Fatal(err)
 	}

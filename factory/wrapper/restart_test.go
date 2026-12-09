@@ -413,7 +413,7 @@ func TestAFailedSetupEndsTheCountOfLostMachinesInARow(t *testing.T) {
 
 func TestAPreemptionAndALostMachineCountInARow(t *testing.T) {
 	env, ana := newEnv(t)
-	step, working := agentShell(t, env, `printf 'the cart total is right' >"$SOLIDTRACE_EVIDENCE_DIR/notes.txt"`)
+	step, working := agentShell(t, env, `printf 'the cart total is right' >"$SOLIDTRACE_ARTIFACTS_DIR/notes.txt"`)
 	env.Runner.Agent(interruptedTurn(t, step)...)
 	env.Runner.Agent(takeTask, initLine(t), waitForever(t, env))
 	env.Runner.Agent(takeTask, initLine(t), reportStep("--outcome", "done", "--summary", "Fixed"), reply, result,
@@ -590,7 +590,7 @@ func TestAPreemptionDuringATakeOverWaitsOnAPersonAndDoesNotRestart(t *testing.T)
 
 func TestTheWaitForAMachineDoesNotCountToTheLimits(t *testing.T) {
 	env, ana := newEnv(t)
-	step, working := agentShell(t, env, `printf 'the cart total is right' >"$SOLIDTRACE_EVIDENCE_DIR/notes.txt"`)
+	step, working := agentShell(t, env, `printf 'the cart total is right' >"$SOLIDTRACE_ARTIFACTS_DIR/notes.txt"`)
 	env.Runner.Agent(interruptedTurn(t, step)...)
 	env.Runner.Agent(takeTask, initLine(t), reportStep("--outcome", "done", "--summary", "Fixed"), reply, result,
 		waitForEnd)
@@ -752,7 +752,7 @@ func TestAPreemptionDuringTheSetupCommandAfterAPersonsPushKeepsTheSave(t *testin
 func TestARestartTakesAnotherAccountWhenItsAccountIsNotFree(t *testing.T) {
 	env, ana := newEnv(t)
 	env.AddAccount("pool-2", secondToken)
-	step, working := agentShell(t, env, `printf 'the cart total is right' >"$SOLIDTRACE_EVIDENCE_DIR/notes.txt"`)
+	step, working := agentShell(t, env, `printf 'the cart total is right' >"$SOLIDTRACE_ARTIFACTS_DIR/notes.txt"`)
 	env.Runner.Agent(interruptedTurn(t, step)...)
 	env.Runner.Agent(takeTask, initLine(t), reportStep("--outcome", "done", "--summary", "Fixed"), reply, result,
 		waitForEnd)
@@ -784,7 +784,7 @@ func TestARestartStaysOnTheRunsAccountWhenItIsFree(t *testing.T) {
 		waitForEnd)
 	other := start(t, env, ana, "Fix the tax")
 	waitFor(t, env, ana, other, dispatcherapi.StateRunning)
-	step, working := agentShell(t, env, `printf 'the cart total is right' >"$SOLIDTRACE_EVIDENCE_DIR/notes.txt"`)
+	step, working := agentShell(t, env, `printf 'the cart total is right' >"$SOLIDTRACE_ARTIFACTS_DIR/notes.txt"`)
 	env.Runner.Agent(interruptedTurn(t, step)...)
 	id := start(t, env, ana, "Fix the cart")
 	working()

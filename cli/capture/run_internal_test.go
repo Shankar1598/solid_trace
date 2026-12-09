@@ -13,7 +13,7 @@ import (
 func runUpload(t *testing.T) (*upload, string) {
 	t.Helper()
 	root := filepath.Join(t.TempDir(), "project")
-	if err := os.MkdirAll(filepath.Join(root, "evidence"), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "artifacts"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	dir, err := os.OpenRoot(root)
@@ -30,10 +30,10 @@ func TestARunsUploadOpensNoFileOutsideTheProjectDirectory(t *testing.T) {
 	if err := os.WriteFile(secret, []byte("ghp_secret"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(secret, filepath.Join(root, "evidence", "a.txt")); err != nil {
+	if err := os.Symlink(secret, filepath.Join(root, "artifacts", "a.txt")); err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{"evidence/a.txt", "../forge-token", "evidence/../../forge-token"} {
+	for _, path := range []string{"artifacts/a.txt", "../forge-token", "artifacts/../../forge-token"} {
 		if f, err := u.open(path); err == nil {
 			f.Close()
 			t.Errorf("a Run's upload opened %s, which is outside the project directory", path)
@@ -41,7 +41,7 @@ func TestARunsUploadOpensNoFileOutsideTheProjectDirectory(t *testing.T) {
 	}
 
 	u.forRun = nil
-	f, err := u.open("evidence/a.txt")
+	f, err := u.open("artifacts/a.txt")
 	if err != nil {
 		t.Fatalf("a person's capture did not open the link: %v", err)
 	}
@@ -50,12 +50,12 @@ func TestARunsUploadOpensNoFileOutsideTheProjectDirectory(t *testing.T) {
 
 func TestARunsUploadDoesNotWaitOnAFIFO(t *testing.T) {
 	u, root := runUpload(t)
-	if err := syscall.Mkfifo(filepath.Join(root, "evidence", "a.txt"), 0o600); err != nil {
+	if err := syscall.Mkfifo(filepath.Join(root, "artifacts", "a.txt"), 0o600); err != nil {
 		t.Skip("no FIFO here:", err)
 	}
 	done := make(chan error, 1)
 	go func() {
-		f, err := u.open("evidence/a.txt")
+		f, err := u.open("artifacts/a.txt")
 		if err == nil {
 			f.Close()
 		}

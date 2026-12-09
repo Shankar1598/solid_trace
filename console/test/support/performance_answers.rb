@@ -47,10 +47,11 @@ module PerformanceAnswers
     ],
   }.freeze
 
-  def stub_transactions(project, from:, to:, environment: "")
+  # transactions replaces TRANSACTIONS' rows.
+  def stub_transactions(project, from:, to:, environment: "", transactions: TRANSACTIONS[:transactions])
     stub_request(:post, "#{EventStore.base_url}/api/#{project.id}/transactions")
       .with(body: { from: from, to: to, environment: environment }.to_json)
-      .to_return(status: 200, body: TRANSACTIONS.merge(from: from, to: to).to_json)
+      .to_return(status: 200, body: TRANSACTIONS.merge(transactions: transactions, from: from, to: to).to_json)
   end
 
   def stub_transaction(project, name, from:, to:, environment: "")

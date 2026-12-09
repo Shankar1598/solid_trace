@@ -48,6 +48,7 @@ func TestTheDemoRunsReachTheirStatesAndTheLongRunStaysRunningUntilStopped(t *tes
 		}
 		return run
 	}
+	// Done with a PR, two checks that passed and one Artifact.
 	first := get(0)
 	if first.PRURL == "" || len(first.Flags) != 0 {
 		t.Errorf("the first Run: PR %q, flags %q", first.PRURL, first.Flags)
@@ -60,10 +61,11 @@ func TestTheDemoRunsReachTheirStatesAndTheLongRunStaysRunningUntilStopped(t *tes
 	if len(checks) != 2 {
 		t.Errorf("the first Run has %d checks, not 2: %v", len(checks), checks)
 	}
-	if evidence := evidencePaths(reports[0]); !slices.Contains(evidence, "evidence/cart-total.txt") {
-		t.Errorf("the first Run's Evidence: %q", evidence)
+	if artifact := artifactPaths(reports[0]); !slices.Contains(artifact, "artifacts/cart-total.txt") {
+		t.Errorf("the first Run's Artifact: %q", artifact)
 	}
-	if second := get(1); !slices.Equal(second.Flags, []string{dispatcherapi.FlagNoEvidence}) || second.PRURL == "" {
+	// Done, no artifacts.
+	if second := get(1); !slices.Equal(second.Flags, []string{dispatcherapi.FlagNoArtifacts}) || second.PRURL == "" {
 		t.Errorf("the second Run: PR %q, flags %q", second.PRURL, second.Flags)
 	}
 	if events := env.RunEvents(runs[2].ID); !strings.Contains(strings.Join(reportQuestions(events), "\n"), "currency") {
@@ -105,8 +107,8 @@ func reportEvents(events []map[string]any) []map[string]any {
 	return reports
 }
 
-func evidencePaths(report map[string]any) []string {
-	list, _ := report["report.evidence"].([]any)
+func artifactPaths(report map[string]any) []string {
+	list, _ := report["report.artifacts"].([]any)
 	var paths []string
 	for _, p := range list {
 		paths = append(paths, p.(string))
