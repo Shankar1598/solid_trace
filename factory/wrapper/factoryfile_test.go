@@ -157,6 +157,18 @@ func TestAFactoryFileWithAnErrorFailsTheRunWithAClearReason(t *testing.T) {
 		{"a check with no command", "[[checks]]\nname = \"test\"", []string{"the check test has no command"}},
 		{"two checks of one name", "[[checks]]\nname = \"test\"\ncommand = \"a\"\n[[checks]]\nname = \"test\"\ncommand = \"b\"",
 			[]string{"two checks have the name test"}},
+		{"an MCP server named solidtrace", "[[mcp_servers]]\nname = \"solidtrace\"\nurl = \"https://example.com/mcp\"",
+			[]string{"MCP server 1: the name solidtrace is reserved"}},
+		{"an MCP server over http", "[[mcp_servers]]\nname = \"linear\"\nurl = \"http://mcp.linear.app/mcp\"",
+			[]string{"the MCP server linear: the url must be an https URL", `"http://mcp.linear.app/mcp"`}},
+		{"two MCP servers of one name", "[[mcp_servers]]\nname = \"linear\"\nurl = \"https://mcp.linear.app/mcp\"\n" +
+			"[[mcp_servers]]\nname = \"linear\"\nurl = \"https://example.com/mcp\"",
+			[]string{"two MCP servers have the name linear"}},
+		{"a Run secret in an MCP server's URL", "[[mcp_servers]]\nname = \"linear\"\n" +
+			"url = \"https://mcp.linear.app/mcp?key=${LINEAR_TOKEN}\"",
+			[]string{"MCP server 1: only a header value can name a Run secret with ${...}"}},
+		{"a stdio MCP server", "[[mcp_servers]]\nname = \"notion\"\ncommand = \"npx\"",
+			[]string{"unknown key mcp_servers.command", "[[mcp_servers]] name, url and headers"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

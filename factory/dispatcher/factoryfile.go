@@ -40,6 +40,9 @@ type factoryFile struct {
 	AllowedHosts []string             `json:"allowed_hosts,omitempty"`
 	Limits       dispatcherapi.Limits `json:"limits"`
 	SaveExclude  []string             `json:"save_exclude,omitempty"`
+	// MCPServers are the file's [[mcp_servers]], with each ${NAME} of a
+	// header value as the file has it.
+	MCPServers []dispatcherapi.MCPServer `json:"mcp_servers,omitempty"`
 	// Environment is the file's [environment]: what a dev environment's
 	// Execution runs in place of Setup, and its limits in place of
 	// Limits.
@@ -143,6 +146,11 @@ func (d *Dispatcher) readFactoryFile(ctx context.Context, f forge.Forge, reposit
 //	setup = "bin/dev-start"
 //	idle = "1h"
 //	total = "12h"
+//
+//	[[mcp_servers]]
+//	name = "linear"
+//	url = "https://mcp.linear.app/mcp"
+//	headers = { Authorization = "Bearer ${LINEAR_TOKEN}" }
 type factoryFileTOML struct {
 	MachineKind  *string  `toml:"machine_kind"`
 	Setup        *string  `toml:"setup"`
@@ -161,6 +169,7 @@ type factoryFileTOML struct {
 		Idle  *string `toml:"idle"`
 		Total *string `toml:"total"`
 	} `toml:"environment"`
+	MCPServers []mcpServerTOML `toml:"mcp_servers"`
 }
 
 // checkName is the form of a check's name.
@@ -188,7 +197,7 @@ func (d *Dispatcher) parseFactoryFile(body []byte) (factoryFile, string) {
 		}
 		return factoryFile{}, "it has the unknown key " + strings.Join(names, ", ") +
 			"; the keys are machine_kind, setup, allowed_hosts, save_exclude, [limits] idle and total, " +
-			"[[checks]] name and command, and [environment] setup, idle and total"
+			"[[checks]] name and command, [environment] setup, idle and total, and [[mcp_servers]] name, url and headers"
 	}
 	var f factoryFile
 	if in.MachineKind != nil {
@@ -235,6 +244,10 @@ func (d *Dispatcher) parseFactoryFile(body []byte) (factoryFile, string) {
 			return factoryFile{}, fmt.Sprintf("save_exclude: %q is not a pattern", p)
 		}
 		f.SaveExclude = append(f.SaveExclude, p)
+	}
+	var problem string
+	if f.MCPServers, problem = parseMCPServers(in.MCPServers); problem != "" {
+		return factoryFile{}, problem
 	}
 	for _, l := range []struct {
 		name  string

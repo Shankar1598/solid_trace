@@ -19,8 +19,9 @@ import (
 // The Squid allowlist. The Dispatcher writes the file that Squid reads as
 // the operator's default list, SolidTrace's hosts (the agents upload
 // through the proxy), and the extra hosts of the factory file of each
-// repository that a Project names. One list is for all agent machines.
-// When the file changes, the Dispatcher runs the reload command.
+// repository that a Project names: its allowed_hosts and the host of each
+// MCP server. One list is for all agent machines. When the file changes,
+// the Dispatcher runs the reload command.
 
 // DefaultSquidReload is the command that makes Squid read its
 // configuration again when none is set.
@@ -83,7 +84,7 @@ func (a *allowlist) content(extra []string) string {
 	all := append(slices.Clone(a.base), extra...)
 	var b strings.Builder
 	b.WriteString("# Squid's allowlist. The SolidTrace Dispatcher writes this file: the default list, SolidTrace's\n" +
-		"# hosts and the allowed_hosts of each repository's factory file. Do not edit it.\n")
+		"# hosts, and the allowed_hosts and MCP server hosts of each repository's factory file. Do not edit it.\n")
 	seen := map[string]bool{}
 	for _, h := range all {
 		if seen[h] || covered(h, all) {
@@ -226,7 +227,7 @@ func (s *store) allowedHosts() ([]string, error) {
 		if err != nil {
 			return nil, errors.New("an Execution's factory file is not valid JSON: " + err.Error())
 		}
-		all = append(all, file.AllowedHosts...)
+		all = append(all, file.hosts()...)
 	}
 	return all, live.Err()
 }

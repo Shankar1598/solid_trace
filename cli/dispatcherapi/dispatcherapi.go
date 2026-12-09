@@ -437,6 +437,14 @@ type Task struct {
 	// Run). The wrapper writes it to a file of the secrets directory, which
 	// the run user reads.
 	MCP *MCPToken `json:"mcp,omitempty"`
+	// MCPServers are the MCP servers of the factory file, with each
+	// ${NAME} in a header value changed to the value of the Project's Run
+	// secret NAME. Each task Run gets them, whatever started it; a dev
+	// environment gets none. No server has the name solidtrace.
+	MCPServers []MCPServer `json:"mcp_servers,omitempty"`
+	// Secrets are the values of the Run secrets that MCPServers use, each
+	// value one time. The wrapper keeps each value out of what it uploads.
+	Secrets []string `json:"secrets,omitempty"`
 	// Limits are the Execution's time limits: the factory file's, or the
 	// defaults.
 	Limits Limits `json:"limits"`
@@ -848,6 +856,14 @@ type MCPToken struct {
 	Token     string    `json:"token"`
 	ExpiresAt time.Time `json:"expires_at"`
 	URL       string    `json:"url"`
+}
+
+// MCPServer is a remote MCP server that the harness calls over HTTPS,
+// with the headers of each request.
+type MCPServer struct {
+	Name    string            `json:"name"`
+	URL     string            `json:"url"`
+	Headers map[string]string `json:"headers,omitempty"`
 }
 
 // EnvMCPTokenFile is the name of the variable in the harness's
