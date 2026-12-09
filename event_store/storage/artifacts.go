@@ -67,8 +67,8 @@ type artifactType struct {
 
 // The first type that matches is the type of the bytes, so Markdown, which
 // has no magic bytes, is last. Console serves the bytes from its own domain
-// with the stored type, so no type is one that a browser runs, as SVG or
-// HTML: an HTML body is kept as Markdown text.
+// with the stored type. It serves HTML only to a locked frame, so HTML is a
+// type. SVG is not a type: an SVG body is kept as Markdown text.
 var artifactTypes = []artifactType{
 	{contentType: "image/png", extension: "png", name: "PNG", maxBytes: MaxArtifactBytes, matches: prefix("\x89PNG\r\n\x1a\n")},
 	{contentType: "image/jpeg", extension: "jpg", name: "JPEG", maxBytes: MaxArtifactBytes, matches: prefix("\xff\xd8\xff")},
@@ -76,6 +76,7 @@ var artifactTypes = []artifactType{
 	{contentType: "image/webp", extension: "webp", name: "WebP", maxBytes: MaxArtifactBytes, matches: func(b []byte) bool { return len(b) >= 12 && prefix("RIFF")(b) && string(b[8:12]) == "WEBP" }},
 	{contentType: "video/mp4", extension: "mp4", name: "MP4", maxBytes: MaxArtifactBytes, matches: isMP4},
 	{contentType: "video/webm", extension: "webm", name: "WebM", maxBytes: MaxArtifactBytes, matches: isWebM},
+	{contentType: "text/html", extension: "html", name: "HTML", maxBytes: 8 << 20, matches: isHTML},
 	{contentType: "text/markdown", extension: "md", name: "Markdown", maxBytes: 1 << 20, matches: isText},
 }
 
@@ -122,6 +123,17 @@ func isWebM(b []byte) bool {
 // isText takes UTF-8 with no NUL byte. A binary file almost never is.
 func isText(b []byte) bool {
 	return len(b) > 0 && bytes.IndexByte(b, 0) < 0 && utf8.Valid(b)
+}
+
+// isHTML takes text that starts with "<!doctype html" or "<html", in any
+// case, after an optional UTF-8 BOM and ASCII whitespace.
+func isHTML(b []byte) bool {
+	start := bytes.TrimLeft(bytes.TrimPrefix(b, []byte("\xef\xbb\xbf")), "\t\n\f\r ")
+	return (hasPrefixFold(start, "<!doctype html") || hasPrefixFold(start, "<html")) && isText(b)
+}
+
+func hasPrefixFold(b []byte, prefix string) bool {
+	return len(b) >= len(prefix) && bytes.EqualFold(b[:len(prefix)], []byte(prefix))
 }
 
 type ArtifactType struct{ t *artifactType }
