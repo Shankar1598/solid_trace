@@ -120,7 +120,7 @@ headers = { Authorization = "Bearer ${LINEAR_TOKEN}", "X-Key" = "${A}-$B-${A}" }
 
 [[mcp_servers]]
 name = "docs_2"
-url = "https://MCP.Example.com:8443/mcp"
+url = "https://MCP.Example.com:443/mcp"
 `))
 	if problem != "" {
 		t.Fatal(problem)
@@ -166,6 +166,10 @@ func TestAnMCPServerThatIsNotValidFailsTheFactoryFile(t *testing.T) {
 			"printable ASCII on one line",
 		server("linear", example, `"X-Key" = "a", "x-key" = "b"`): "the MCP server linear: two headers have the " +
 			"name x-key",
+		server("linear", example, `Authorization = "a", "X-Api" = "b", authorization = "c"`): "the MCP server " +
+			"linear: two headers have the name authorization",
+		server("linear", "https://mcp.example.com:8443/mcp", ""): "the MCP server linear: the url must use the " +
+			"port 443, not 8443",
 		"[[mcp_servers]]\nname = \"linear\"\nurl = \"https://example.com\"\nenv = { A = \"b\" }\n": "unknown key " +
 			"mcp_servers.env",
 	} {

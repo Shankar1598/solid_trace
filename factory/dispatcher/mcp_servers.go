@@ -28,7 +28,10 @@ var mcpServerName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
 var headerName = regexp.MustCompile("^[A-Za-z0-9!#$%&'*+.^_`|~-]+$")
 
 // secretRef is a ${...} in a header value.
-var secretRef = regexp.MustCompile(`\$\{([^}]*)\}`)
+var secretRef = regexp.MustCompile(`\$\{[^}]*\}`)
+
+// secretName is the name in a ${NAME} that secretRef found.
+func secretName(ref string) string { return ref[2 : len(ref)-1] }
 
 // mcpServerTOML is one [[mcp_servers]] of the factory file.
 type mcpServerTOML struct {
@@ -63,13 +66,15 @@ func parseMCPServers(in []mcpServerTOML) ([]dispatcherapi.MCPServer, string) {
 		if _, problem := mcpServerHost(server.URL); problem != "" {
 			return nil, fmt.Sprintf("the MCP server %s: %s", name, problem)
 		}
-		for j, header := range names {
+		seen := map[string]bool{}
+		for _, header := range names {
 			if problem := checkHeader(header, s.Headers[header]); problem != "" {
 				return nil, fmt.Sprintf("the MCP server %s: %s", name, problem)
 			}
-			if j > 0 && strings.EqualFold(header, names[j-1]) {
+			if seen[strings.ToLower(header)] {
 				return nil, fmt.Sprintf("the MCP server %s: two headers have the name %s", name, header)
 			}
+			seen[strings.ToLower(header)] = true
 		}
 		servers = append(servers, server)
 	}
@@ -85,6 +90,9 @@ func mcpServerHost(raw string) (string, string) {
 		return "", fmt.Sprintf("the url must be an https URL, such as https://mcp.linear.app/mcp, not %q", raw)
 	case u.User != nil:
 		return "", "the url must not have a user or a password: put a token in a header"
+	case u.Port() != "" && u.Port() != "443":
+		return "", fmt.Sprintf("the url must use the port 443, not %s: Squid lets a Run's machine connect to no "+
+			"other port", u.Port())
 	}
 	host, ok := squidHost(u.Hostname())
 	if !ok || strings.HasPrefix(host, ".") {
@@ -101,9 +109,9 @@ func checkHeader(name, value string) string {
 	if strings.ContainsFunc(value, func(r rune) bool { return r < ' ' || r > '~' }) {
 		return fmt.Sprintf("the value of the header %s must be printable ASCII on one line", name)
 	}
-	for _, ref := range secretRef.FindAllStringSubmatch(value, -1) {
-		if !runSecretName.MatchString(ref[1]) {
-			return fmt.Sprintf("the header %s has %s, but %s", name, ref[0], badRunSecretName)
+	for _, ref := range secretRef.FindAllString(value, -1) {
+		if !runSecretName.MatchString(secretName(ref)) {
+			return fmt.Sprintf("the header %s has %s, but %s", name, ref, badRunSecretName)
 		}
 	}
 	if strings.Contains(secretRef.ReplaceAllString(value, ""), "${") {
@@ -133,9 +141,9 @@ func (s *store) resolveMCPServers(organizationID, projectID string, servers []di
 	var names []string
 	for _, server := range servers {
 		for _, value := range server.Headers {
-			for _, ref := range secretRef.FindAllStringSubmatch(value, -1) {
-				if !slices.Contains(names, ref[1]) {
-					names = append(names, ref[1])
+			for _, ref := range secretRef.FindAllString(value, -1) {
+				if !slices.Contains(names, secretName(ref)) {
+					names = append(names, secretName(ref))
 				}
 			}
 		}
@@ -151,7 +159,7 @@ func (s *store) resolveMCPServers(organizationID, projectID string, servers []di
 		for _, header := range slices.Sorted(maps.Keys(server.Headers)) {
 			missing := ""
 			headers[header] = secretRef.ReplaceAllStringFunc(server.Headers[header], func(ref string) string {
-				name := ref[2 : len(ref)-1]
+				name := secretName(ref)
 				value, ok := values[name]
 				if !ok && missing == "" {
 					missing = name
