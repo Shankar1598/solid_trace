@@ -14,24 +14,21 @@ import (
 )
 
 var (
-	blockSkills     = []string{"code-review", "deep-review", "update-pr", "ha-review", "security-review", "acceptance"}
-	blockTriggers   = []string{"person", "agent", "open-pr", "update-pr"}
-	blockStages     = []string{"step", "final", "pr"}
-	findingKinds    = []string{"hard", "judgement"}
-	severities      = []string{"high", "medium", "low"}
-	categories      = []string{"correctness", "spec", "security", "availability", "performance", "data-loss", "test-gap", "design", "other"}
-	verdicts        = []string{"CONFIRMED", "PLAUSIBLE", "REFUTED"}
-	blockFoundBy    = []string{"person", "reviewer", "test"}
-	blockModels     = []string{"opus", "sonnet", "haiku", "fable"}
-	blockEfforts    = []string{"low", "medium", "high", "xhigh", "max"}
-	runEventTypes   = []string{"found", "refound", "triage", "verify", "fix"}
-	updateEventKind = []string{"triage", "fix"}
-	decisionBy      = []string{"agent", "person"}
-	// A check proved an acceptance finding: only the person can let it stay.
+	blockSkills         = []string{"code-review", "deep-review", "update-pr", "ha-review", "security-review", "acceptance"}
+	blockTriggers       = []string{"person", "agent", "open-pr", "update-pr"}
+	blockStages         = []string{"step", "final", "pr"}
+	findingKinds        = []string{"hard", "judgement"}
+	severities          = []string{"high", "medium", "low"}
+	categories          = []string{"correctness", "spec", "security", "availability", "performance", "data-loss", "test-gap", "design", "other"}
+	verdicts            = []string{"CONFIRMED", "PLAUSIBLE", "REFUTED"}
+	blockFoundBy        = []string{"person", "reviewer", "test"}
+	blockModels         = []string{"opus", "sonnet", "haiku", "fable"}
+	blockEfforts        = []string{"low", "medium", "high", "xhigh", "max"}
+	runEventTypes       = []string{"found", "refound", "triage", "verify", "fix"}
+	updateEventKind     = []string{"triage", "fix"}
+	decisionBy          = []string{"agent", "person"}
 	acceptanceDecisions = []string{"fix", "ask"}
-	// criterionField is the field that each status of an acceptance
-	// criterion needs, besides test, live and artifacts.
-	criterionField = map[string]string{"proved": "", "not_proved": "finding", "not_checked": "why", "moved": "decision"}
+	criterionField      = map[string]string{"proved": "", "not_proved": "finding", "not_checked": "why", "moved": "decision"}
 )
 
 var (
@@ -41,11 +38,6 @@ var (
 	criterionID    = regexp.MustCompile(`^AC[1-9][0-9]*$`)
 )
 
-// CheckBlock checks one solidtrace-findings block, a run block, an update
-// block or a decision block, and gives it as compact JSON in its own key
-// order. A field
-// that the format does not have is a problem, so that a typo fails at
-// once. With problems, the JSON is nil.
 func CheckBlock(data []byte) (json.RawMessage, []string) {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.UseNumber()
@@ -135,8 +127,7 @@ func blockCommand(command string) (bodies []string, ok, block bool) {
 }
 
 type blockChecker struct {
-	problems []string
-	// acceptance is true in the findings of an acceptance run.
+	problems   []string
 	acceptance bool
 }
 
@@ -327,10 +318,6 @@ func (c *blockChecker) runBlock(v map[string]any) {
 	}
 }
 
-// acceptanceRun checks what an acceptance run adds to a run block: one
-// reviewer, the checker, the ticket that its step names, and the result of
-// each acceptance criterion. A criterion that is not proved names a
-// finding of the block.
 func (c *blockChecker) acceptanceRun(m map[string]any, version int) {
 	if version != 3 {
 		c.problem("version", "an acceptance run is version 3")
@@ -420,8 +407,6 @@ func (c *blockChecker) criterion(path string, v any, seen, findings map[string]b
 	}
 }
 
-// url checks that a field is an https link, or with https false also an
-// http one: an Artifact's link can be of a Console on the machine.
 func (c *blockChecker) url(m map[string]any, path, key string, nullable, https bool) {
 	v, ok := m[key]
 	if !ok || v == nil && nullable {
@@ -438,15 +423,12 @@ func (c *blockChecker) url(m map[string]any, path, key string, nullable, https b
 	}
 }
 
-// oneID checks that a field is the id of a decision, D<n>.
 func (c *blockChecker) oneID(m map[string]any, path, key string) {
 	if s, _ := m[key].(string); !decisionID.MatchString(s) {
 		c.problem(path+key, "%s is not of the form D<n>", show(m[key]))
 	}
 }
 
-// decisionBlock checks a block of build decisions. A decision that changes
-// an earlier one is a new decision that supersedes it.
 func (c *blockChecker) decisionBlock(v map[string]any) {
 	m, _ := c.object("the block", v, []string{"version", "decisions"}, nil)
 	if c.version(m) == 2 {
@@ -481,7 +463,6 @@ func (c *blockChecker) decisionBlock(v map[string]any) {
 	}
 }
 
-// idNumber is the number of an id such as D3.
 func idNumber(v any) (int, bool) {
 	s, _ := v.(string)
 	if !decisionID.MatchString(s) {
@@ -491,8 +472,6 @@ func idNumber(v any) (int, bool) {
 	return n, err == nil
 }
 
-// droppedCounts checks the dropped of a block of version 2: the count of
-// findings that each reviewer dropped.
 func (c *blockChecker) droppedCounts(m map[string]any) {
 	dropped, ok := m["dropped"]
 	if !ok {

@@ -261,13 +261,6 @@ func (s *store) runningSince(executionID string) (time.Time, error) {
 	return time.UnixMicro(started.Int64).UTC(), nil
 }
 
-// addRunSession adds an Agent session id to the running Execution's Run.
-// It does not make it the Run's current Agent session (runs.session_id,
-// which the next Execution resumes and which has artifacts/): a new file in
-// the project directory can be the transcript of a second Claude Code
-// process that a tool started. Only a sure signal moves the current one
-// (newCurrentSession, after a resume that is not possible). An id that
-// the Run has is no change; an id of another Run gives errOtherRun.
 func (s *store) addRunSession(executionID, sessionID string, at time.Time) error {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -305,11 +298,6 @@ func (s *store) addRunSession(executionID, sessionID string, at time.Time) error
 	return tx.Commit()
 }
 
-// newCurrentSession adds a new Agent session id to the running
-// Execution's Run and makes it the Run's current Agent session: the
-// Execution could not resume the current one (the spec, The Run model: "If
-// a resume is not possible, a new Agent session joins the same Run"). The
-// later Executions resume the new one, and it has the Run's artifacts/.
 func (s *store) newCurrentSession(executionID string, at time.Time) error {
 	tx, err := s.db.Begin()
 	if err != nil {

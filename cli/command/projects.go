@@ -185,8 +185,6 @@ func connections(ctx context.Context, args []string, env Env) int {
 		fmt.Fprintln(env.Stdout, "No connections.")
 		return 0
 	}
-	// A table for people, not TOON: a person copies each webhook URL from
-	// it into the connection's service, so the URL stays bare.
 	tw := tabwriter.NewWriter(env.Stdout, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(tw, "NAME\tKIND\tSAVED\tBY\tLAST WEBHOOK\tWEBHOOK URL")
 	for _, c := range list {

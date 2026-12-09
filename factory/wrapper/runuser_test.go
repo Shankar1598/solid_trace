@@ -25,8 +25,6 @@ func needsRoot(t *testing.T) {
 	}
 }
 
-// artifact is a file that the agent wrote in its artifacts/ folder, as
-// SolidTrace got it.
 func artifact(t *testing.T, env *factorytest.Env, name string) string {
 	t.Helper()
 	session := firstToken(t, env).AgentSessionIDs[0]
@@ -249,9 +247,6 @@ func TestALinkThatTheRunUserPutsInPlaceOfTheProjectDirectoryMovesNoUpload(t *tes
 	id := start(t, env, ana, "Fix the cart")
 	execution := waitFor(t, env, ana, id, dispatcherapi.StateRunning).Executions[0].ID
 	session := firstToken(t, env).AgentSessionIDs[0]
-	// A directory of root's that the run user cannot read, with a
-	// transcript and an artifacts/ file of that Agent session, and the
-	// transcript of an Agent session that only it has.
 	const onlyOutside = "0badc0de-0000-4000-8000-000000000001"
 	for name, content := range map[string]string{session + ".jsonl": `{"secret":"root's transcript"}` + "\n",
 		onlyOutside + ".jsonl": `{"secret":"root's other transcript"}` + "\n",
@@ -290,7 +285,6 @@ func TestALinkThatTheRunUserPutsInPlaceOfTheProjectDirectoryMovesNoUpload(t *tes
 			t.Errorf("the wrapper added the Agent session %s of the link's target to the Run", onlyOutside)
 		}
 	}
-	// The uploads read the project directory that the wrapper made.
 	if got := artifact(t, env, "cart.png"); got != "PNG" {
 		t.Errorf("artifacts/cart.png: %q", got)
 	}

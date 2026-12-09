@@ -73,7 +73,6 @@ Rails.application.routes.draw do
     get "artifacts", to: "artifacts#index", as: :artifacts
     get "artifacts/:id", to: "artifacts#show", as: :artifact, constraints: { id: /\h{8}-\h{4}-\h{4}-\h{4}-\h{12}/ }
     get "artifacts/:id/file", to: "artifact_bytes#show", as: :artifact_bytes, constraints: { id: /\h{8}-\h{4}-\h{4}-\h{4}-\h{12}/ }
-    # The PR bodies from before the rename of Evidence files link here.
     get "evidence/:id", to: redirect("/%{org_slug}/artifacts/%{id}"), constraints: { org_slug: Organization::SLUG, id: /\h{8}-\h{4}-\h{4}-\h{4}-\h{12}/ }
     get "factory_memory", to: "factory_memory#index", as: :factory_memory
     post "factory_memory", to: "factory_memory#create"
@@ -173,16 +172,13 @@ Rails.application.routes.draw do
       resources :integrations, only: [ :index, :new, :create, :edit, :update, :destroy ]
       resource :agent_session_settings, only: [ :show, :create, :update ], path: "agent_sessions", controller: "agent_session_settings" do
         patch :artifact_retention
-        # The captured repositories whose agents keep their Agent tasks.
         patch :task_lists
         patch :forge_token
         delete :forge_token, action: :remove_forge_token
       end
       resource :capture_setup, only: [ :show ], path: "agent_sessions/setup", controller: "capture_setups"
       resource :user, only: [ :show, :update ], controller: "user_settings"
-      # The user's Personal Bitbucket token for dev environments (UserForgeTokensController).
       resource :user_forge_token, only: [ :update, :destroy ], path: "user/forge_token", controller: "user_forge_tokens"
-      # The user's API tokens and the MCP server's URL (ApiTokenSettingsController).
       resource :api_token_settings, only: [ :show ], path: "api_tokens", controller: "api_token_settings"
       resource :email_settings, only: [ :show, :update ], path: "email", controller: "email_settings" do
         post :send_test, path: "test"

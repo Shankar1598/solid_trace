@@ -3,11 +3,6 @@
 require "test_helper"
 require "webmock/minitest"
 
-# list_artifacts and get_artifact: an Organization's Artifacts
-# by Agent session, as the Artifacts page shows them, and one
-# file, with the text of a Markdown file. EventStore's answers are stubbed
-# in the shape of its POST /api/:project_id/agent-sessions/by-id and GET
-# /artifacts/:id/content.
 class McpArtifactToolsTest < ActiveSupport::TestCase
   include McpTestHelper
 
@@ -30,7 +25,6 @@ class McpArtifactToolsTest < ActiveSupport::TestCase
 
     artifact(SHOT, caption: "Cart page", created_at: Time.utc(2026, 11, 26, 10, 0, 0))
     artifact(VIDEO, content_type: "video/webm", byte_size: 1000, created_at: Time.utc(2026, 11, 26, 11, 0, 0))
-    # The newer file goes in first, so the rows are not stored in upload order.
     artifact(REPORT, session: LATER, content_type: "text/markdown", byte_size: 30, caption: "Flow report", created_at: Time.utc(2026, 11, 26, 12, 30, 0))
     artifact(GONE, session: LATER, created_at: Time.utc(2026, 11, 26, 9, 0, 0), deleted_at: Time.utc(2026, 11, 27, 3, 0, 0))
     artifact(OTHER, organization: @globex, content_type: "text/markdown", created_at: Time.utc(2026, 11, 26, 13, 0, 0))
@@ -38,8 +32,6 @@ class McpArtifactToolsTest < ActiveSupport::TestCase
       .to_return(status: 200, headers: { "Content-Type" => "application/json" },
                  body: { sessions: { LATER => { id: "r1", pr: "https://github.com/acme/shop/pull/7", round: 2 } } }.to_json)
   end
-
-  # list_artifacts
 
   test "list_artifacts lists the files by Agent session, the newest upload first, each session's files in upload order" do
     facts = stub_sessions(sessions: [
@@ -147,8 +139,6 @@ class McpArtifactToolsTest < ActiveSupport::TestCase
 
     assert_not_includes got.json["agent_sessions"].flat_map { |session| session["files"].pluck("id") }, OTHER
   end
-
-  # get_artifact
 
   test "get_artifact answers a Markdown file's facts, its text and a link" do
     text = "# Flow report\n\n✓ passed\n"

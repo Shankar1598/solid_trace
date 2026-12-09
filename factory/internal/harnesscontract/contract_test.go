@@ -909,13 +909,6 @@ func TestContractBackgroundTask(t *testing.T) {
 	t.Logf("events: %v; exit %d", events, code)
 }
 
-// A background subagent that starts a background command of its own, and
-// ends after the turn of the agent ended. The wrapper reads the subagent
-// (task_type local_agent) and its command (a parent_task_id) from
-// background_tasks_changed. It waits for the subagent, and for the turn
-// that Claude Code starts by itself when the subagent ends: init, then a
-// result whose origin is the notification. The command is a background
-// task: the wrapper does not wait for it.
 func TestContractBackgroundSubagent(t *testing.T) {
 	p := contract(t)
 	c := p.run(opts{session: newUUID()})
@@ -965,8 +958,6 @@ func TestContractBackgroundSubagent(t *testing.T) {
 	if ended < resultAt {
 		t.Fatalf("no task_notification of the subagent after the first result; events %v", events)
 	}
-	// The turn that Claude Code starts by itself: an init event, then a
-	// result with the notification as its origin.
 	initAt := index(events[ended:], is("system", "init"))
 	notified := index(events[ended:], isNotification)
 	if initAt < 0 || notified < initAt {
@@ -983,8 +974,6 @@ func TestContractBackgroundSubagent(t *testing.T) {
 	t.Logf("subagent %s, its command %s; events: %v; exit %d", agent, command, events, code)
 }
 
-// runningTasks is true when a background_tasks_changed event in the events
-// gives n running tasks, the task among them when n > 0.
 func runningTasks(events []harnesscontract.Event, task string, n int) bool {
 	for _, ev := range events {
 		if !is("system", "background_tasks_changed")(ev.Data) {
@@ -1107,8 +1096,6 @@ func hasUserLine(lines []map[string]any, uuid string) bool {
 // (wrapper.EnvSubprocessScrub=0). With it on, Claude Code forces the
 // permission mode to default, so a headless Execution cannot run Bash: no
 // check and no report. With it off, as the wrapper starts the harness, a
-// Bash call has the agent's socket and its artifacts/ folder: it writes to
-// artifacts/ and sends a report through the socket. When a new version no
 // longer forces the default mode, decide the scrub again.
 func TestContractSubprocessEnvScrub(t *testing.T) {
 	t.Run("on", func(t *testing.T) {
@@ -1146,8 +1133,6 @@ func TestContractSubprocessEnvScrub(t *testing.T) {
 
 		c := p.run(opts{session: newUUID(), env: []string{
 			agentsocket.Env + "=" + socket, agentsocket.ArtifactsEnv + "=" + artifact,
-			// The machine's environment turns the scrub on; the wrapper's
-			// value comes last.
 			wrapper.EnvSubprocessScrub + "=1", wrapper.EnvSubprocessScrub + "=0"}})
 		c.message(newUUID(), "Use Bash to run this one command exactly as written, then reply with the word DONE: "+
 			"env >\"$"+agentsocket.ArtifactsEnv+"/env.txt\" && curl -sS --unix-socket \"$"+agentsocket.Env+"\" "+

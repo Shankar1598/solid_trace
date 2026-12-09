@@ -504,7 +504,6 @@ func TestTheDefaultBranchFileIsTheFirstPathThatIsOnTheDefaultBranch(t *testing.T
 		t.Errorf("the default branch is %q, %v; want main", branch, err)
 	}
 
-	// The default branch is the repository's, not main.
 	f.Git(fakeRepo, "symbolic-ref", "HEAD", "refs/heads/feature")
 	path, body, err := b.DefaultBranchFile(ctx, repository, "apps/admin/.solidtrace/factory.toml")
 	if err != nil || path != "apps/admin/.solidtrace/factory.toml" || string(body) != "branch\n" {

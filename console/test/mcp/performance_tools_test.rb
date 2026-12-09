@@ -105,7 +105,6 @@ class McpPerformanceToolsTest < ActiveSupport::TestCase
 
   private
 
-  # count Transaction names as EventStore answers them.
   def named(count)
     Array.new(count) { |index| { name: "Job#{index}", sampled: 1 } }
   end

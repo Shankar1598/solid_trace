@@ -333,15 +333,10 @@ func (d *Dispatcher) listConnections(w http.ResponseWriter, r *http.Request, p p
 	writeJSON(w, http.StatusOK, dispatcherapi.Connections{Connections: connections})
 }
 
-// maxToken is the longest token or secret that the Dispatcher takes: a
-// connection's token, a value of a Linear install, and a person's own
-// forge token. atMostMaxToken says it in an error text.
 const maxToken = 8 << 10
 
 var atMostMaxToken = fmt.Sprintf("at most %d KiB", maxToken>>10)
 
-// saveConnection makes the Organization's connection with the request's
-// {name}, or replaces its token.
 func (d *Dispatcher) saveConnection(w http.ResponseWriter, r *http.Request, p person) {
 	name := r.PathValue("name")
 	if !connectionPattern.MatchString(name) {

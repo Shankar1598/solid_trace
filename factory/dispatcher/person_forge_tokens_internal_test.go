@@ -14,8 +14,6 @@ import (
 	"github.com/solidtrace/factory/forge"
 )
 
-// insertStartedRun keeps a queued Run of kind that person 1 of
-// Organization 7 started.
 func insertStartedRun(t *testing.T, s *store, id string, kind dispatcherapi.RunKind, at time.Time) {
 	t.Helper()
 	run := storedRun{Run: dispatcherapi.Run{ID: id, Organization: "example", Project: "shop", State: dispatcherapi.StateQueued,
@@ -32,9 +30,6 @@ func insertStartedRun(t *testing.T, s *store, id string, kind dispatcherapi.RunK
 	}
 }
 
-// A person's token is sealed in the database: the row does not hold it,
-// it opens after a restart for the Runs that the person started, and a
-// sealed token that is copied to another person's row does not open.
 func TestAPersonsForgeTokenIsSealedAndOpensOnlyForThatPerson(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "d.sqlite3")
 	s := testStore(t, path)
@@ -61,7 +56,6 @@ func TestAPersonsForgeTokenIsSealedAndOpensOnlyForThatPerson(t *testing.T) {
 	if err != nil || got.token != "ATATT-ana-secret" || got.committer != ana {
 		t.Errorf("the token of the Run's person after a restart: %q %+v %v, want Ana's", got.token, got.committer, err)
 	}
-	// Ana's sealed token in Ben's row does not open as Ben's.
 	if _, err := s.db.Exec(`UPDATE runs SET started_by_id = '2' WHERE id = 'r1'`); err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +65,6 @@ func TestAPersonsForgeTokenIsSealedAndOpensOnlyForThatPerson(t *testing.T) {
 	if got, err := s.starterForgeToken("r1"); err == nil || got.token != "" {
 		t.Errorf("Ana's sealed token opened in Ben's row: %q", got.token)
 	}
-	// A Run that no person started has no person's token.
 	if _, err := s.db.Exec(`UPDATE runs SET started_by_kind = 'schedule', started_by_id = '1' WHERE id = 'r1'`); err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +73,6 @@ func TestAPersonsForgeTokenIsSealedAndOpensOnlyForThatPerson(t *testing.T) {
 	}
 }
 
-// taskOf makes the Execution id of the Run and gives its task call.
 func taskOf(t *testing.T, d *Dispatcher, run, id string, at time.Time) (*httptest.ResponseRecorder, dispatcherapi.Task) {
 	t.Helper()
 	if ok, err := d.store.addExecution(run, id, at); !ok || err != nil {
@@ -101,11 +93,6 @@ func taskOf(t *testing.T, d *Dispatcher, run, id string, at time.Time) (*httptes
 	return rec, task
 }
 
-// Only the task of a dev environment gets the token of the person who
-// started it, with the git user name of an API token and the person's
-// identity. A task Run of the same person gets the connection's token
-// and the factory's identity. A dev environment whose person cleared the
-// token ends, with no token in the answer.
 func TestOnlyADevEnvironmentsTaskGetsThePersonsForgeToken(t *testing.T) {
 	w := newAdminWorld(t)
 	d, now := w.d, w.clock()
@@ -141,7 +128,6 @@ func TestOnlyADevEnvironmentsTaskGetsThePersonsForgeToken(t *testing.T) {
 			rec.Code, task.ForgeUsername, task.Committer, task.ForgeToken == "connection-secret")
 	}
 
-	// Ana clears her token: her next dev environment's Execution ends.
 	if err := d.store.clearPersonForgeToken("7", "1"); err != nil {
 		t.Fatal(err)
 	}
@@ -154,7 +140,6 @@ func TestOnlyADevEnvironmentsTaskGetsThePersonsForgeToken(t *testing.T) {
 	if e, err := d.store.execution("e-env2"); err != nil || e.state != dispatcherapi.ExecutionEnded {
 		t.Errorf("the Execution with no token is %q (%v), want ended", e.state, err)
 	}
-	// The dev environment ends with the reason: it is not queued again.
 	var state, reason string
 	var live int
 	if err := d.store.db.QueryRow(`SELECT state, reason, (SELECT count(*) FROM executions WHERE run_id = r.id AND state != ?)
@@ -167,9 +152,6 @@ func TestOnlyADevEnvironmentsTaskGetsThePersonsForgeToken(t *testing.T) {
 	}
 }
 
-// The name of a person's commits is their name in SolidTrace, made safe
-// for git: no <, > or control character, at most 256 bytes, cut on a
-// character. A name with nothing left is the email.
 func TestTheCommitNameIsThePersonsNameMadeSafeElseTheEmail(t *testing.T) {
 	long := strings.Repeat("a", maxCommitName-1) + "é"
 	for _, c := range []struct{ name, want string }{
@@ -181,7 +163,6 @@ func TestTheCommitNameIsThePersonsNameMadeSafeElseTheEmail(t *testing.T) {
 		{"Ana\nLima\x00\x7f", "AnaLima"},
 		{"Ana \xff Lima", "Ana  Lima"},
 		{strings.Repeat("a", maxCommitName+10), strings.Repeat("a", maxCommitName)},
-		// The cut is in é: its first byte goes too.
 		{long, strings.Repeat("a", maxCommitName-1)},
 	} {
 		if got := commitName(c.name, "ana@example.com"); got != c.want {

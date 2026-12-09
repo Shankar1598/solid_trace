@@ -225,8 +225,6 @@ func TestANewAgentSessionFileDoesNotMoveTheRunsCurrentAgentSession(t *testing.T)
 	open()
 	waitFor(t, env, ana, id, dispatcherapi.StateDone)
 
-	// artifacts/ stays with the harness's own Agent session, which the
-	// next Execution resumes.
 	if got := string(env.SolidTrace.Stored(first, "artifacts/check.txt")); got != "all green" {
 		t.Errorf("artifacts/check.txt of the Run's Agent session: %q", got)
 	}

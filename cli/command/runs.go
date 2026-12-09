@@ -91,8 +91,6 @@ func start(ctx context.Context, args []string, env Env) int {
 	return 0
 }
 
-// waitUntilStarted reads the queued Run every takeOverPoll until it is not
-// queued, and gives it. It prints each new reason of the queued Run.
 func waitUntilStarted(ctx context.Context, env Env, client *dispatcherapi.Client,
 	run dispatcherapi.Run) (dispatcherapi.Run, error) {
 	reason := run.Reason
@@ -105,10 +103,6 @@ func waitUntilStarted(ctx context.Context, env Env, client *dispatcherapi.Client
 	})
 }
 
-// pollRun reads the Run every takeOverPoll until done is true for it, and
-// gives it. done gets the Run first, then each Run that a read gives. A
-// read with no answer does not end the wait, up to noAnswerReads of them
-// one after the other.
 func pollRun(ctx context.Context, env Env, client *dispatcherapi.Client, run dispatcherapi.Run,
 	done func(dispatcherapi.Run) bool) (dispatcherapi.Run, error) {
 	for !done(run) {
@@ -501,7 +495,6 @@ func runs(ctx context.Context, args []string, env Env) int {
 	return 0
 }
 
-// runHelp is the next steps for a Run in its state.
 func runHelp(r dispatcherapi.Run) []string {
 	if r.ClosedAt != nil {
 		return nil
@@ -526,9 +519,6 @@ func runHelp(r dispatcherapi.Run) []string {
 	return nil
 }
 
-// environmentHelp is the next steps for a dev environment: it takes no
-// message, hand-back or take-over, and it is never continued after it
-// ended.
 func environmentHelp(r dispatcherapi.Run) []string {
 	switch r.State {
 	case dispatcherapi.StateDone, dispatcherapi.StateFailed, dispatcherapi.StateStopped:
@@ -538,7 +528,6 @@ func environmentHelp(r dispatcherapi.Run) []string {
 		"Run `solidtrace stop " + r.ID + "` to end the dev environment"}
 }
 
-// waitHelp is the next step that waits on the Run id.
 func waitHelp(id string) string {
 	return "Run `solidtrace wait " + id + "` in the background to wait until the Run needs a person or ends"
 }
@@ -658,7 +647,6 @@ type keptDispatcher struct {
 	URL string `json:"url"`
 }
 
-// keptDispatcherURL is the Dispatcher URL that an earlier --dispatcher kept.
 func keptDispatcherURL(configDir string) (string, error) {
 	path := filepath.Join(configDir, dispatcherFile)
 	data, err := os.ReadFile(path)

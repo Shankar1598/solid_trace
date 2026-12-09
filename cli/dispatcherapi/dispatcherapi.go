@@ -352,8 +352,7 @@ const MaxCheckText = 64 << 10
 const MaxArtifactPath = 1024
 
 // MaxChecksJSON is the most bytes that the checks of a report take in
-// JSON. With MaxArtifacts paths and the summary, a report then stays below
-// the 1 MiB body that the Dispatcher reads.
+// JSON.
 const MaxChecksJSON = 512 << 10
 
 // CheckResult is the record of one check that the wrapper ran: the
@@ -553,14 +552,13 @@ type Restore struct {
 	// does not know if an Execution with no end call pushed a checkpoint,
 	// and an Execution whose save at the end failed made no save: so the
 	// wrapper restores the first of this Restore and Older that has a
-	// save in its ref. A wrapper from before it restores only this one.
+	// save in its ref.
 	Older []Restore `json:"older,omitempty"`
 	// Saves are the commit ids of the work-in-progress saves that the
 	// wrapper of a dev environment recorded for Executions (SaveRecord):
 	// of the checkout and of each submodule. The wrapper of a dev
 	// environment restores the save in a WIP ref only when its commit is
-	// one of them. Reason: the agent of a task Run has the forge token,
-	// and can push a commit of its choice to that ref.
+	// one of them.
 	Saves []string `json:"saves,omitempty"`
 }
 
@@ -994,8 +992,6 @@ type ExecutionEnd struct {
 	SaveFailed bool `json:"save_failed,omitempty"`
 	// Saved is true when the Execution pushed a work-in-progress save: a
 	// checkpoint, the preemption handler's save or the save at the end.
-	// A Dispatcher from before it refuses the body (the wrapper then
-	// sends the end call with no Saved).
 	Saved bool `json:"saved,omitempty"`
 }
 

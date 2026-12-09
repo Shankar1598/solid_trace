@@ -17,16 +17,10 @@ type storedExecution struct {
 	id, runID, organizationID, projectID string
 	workload                             string
 	state                                string
-	// account is the subscription account that the Execution got.
-	account string
-	// form is "" (headless) or dispatcherapi.FormInteractive (a
-	// take-over).
-	form string
-	// follows is the Execution that a take-over Execution follows in the
-	// same workload ("" is none: a take-over that queued its Run).
-	follows string
-	// kind is the kind of the Execution's Run.
-	kind dispatcherapi.RunKind
+	account                              string
+	form                                 string
+	follows                              string
+	kind                                 dispatcherapi.RunKind
 }
 
 func (e storedExecution) interactive() bool { return e.form == dispatcherapi.FormInteractive }
@@ -51,13 +45,6 @@ func (s *store) queuedRuns() ([]string, error) {
 	return ids, rows.Err()
 }
 
-// addExecution adds a dispatched Execution to a Run that is queued and has
-// no Execution that has not ended, on the account that pickAccount gives
-// at at. It is false when the Run is not so, or when no account is free:
-// then the Run stays queued, with the reason on its page. A dev
-// environment runs no agent: its Execution gets no account, and it never
-// waits for one. It waits for the save at the end of an earlier dev
-// environment of the same branch (savingEnvironment).
 func (s *store) addExecution(runID, id string, at time.Time) (bool, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -98,10 +85,6 @@ func (s *store) addExecution(runID, id string, at time.Time) (bool, error) {
 			return false, tx.Commit()
 		}
 	}
-	// The Run is queued until its wrapper takes the task (startExecution
-	// clears this). With no VM free, it stays so, and the page says why. A
-	// dev environment that waits for its lost VM to come back keeps that
-	// reason.
 	if _, err := tx.Exec(`UPDATE runs SET reason = `+vmWaitReason+` WHERE id = ? AND vm_lost_at IS NULL`,
 		vmCreateFailed, reasonWaitingForVM, runID); err != nil {
 		return false, err
@@ -148,22 +131,13 @@ func (s *store) factoryFile(id string) (factoryFile, error) {
 	return decodeFactoryFile(data)
 }
 
-// checkoutOfRun is what the dispatch of a Run's Execution needs: the
-// read of its factory file, and its machine kind.
 type checkoutOfRun struct {
 	organizationID, projectID, repository, folder, baseBranch string
 	kind                                                      dispatcherapi.RunKind
 	machineKind                                               string
-	// vm is the VM of a dev environment: its Executions run only on the
-	// node of that name ("" for a task Run).
-	vm string
-	// continued is true for a dev environment that had an Execution
-	// before the one to dispatch: its VM, or its last save, holds the
-	// person's work (dispatchFailed).
-	continued bool
-	// keptFile is the factory file that the first dispatch of a dev
-	// environment kept ("" for a task Run, or none).
-	keptFile string
+	vm                                                        string
+	continued                                                 bool
+	keptFile                                                  string
 }
 
 func (s *store) runCheckout(runID string) (checkoutOfRun, error) {
@@ -180,13 +154,11 @@ func (s *store) runCheckout(runID string) (checkoutOfRun, error) {
 	return c, err
 }
 
-// setBaseBranch sets the base branch of the Run, when it has none.
 func (s *store) setBaseBranch(runID, branch string) error {
 	_, err := s.db.Exec(`UPDATE runs SET base_branch = ? WHERE id = ? AND base_branch = ''`, branch, runID)
 	return err
 }
 
-// execution reads one Execution.
 func (s *store) execution(id string) (storedExecution, error) {
 	var e storedExecution
 	err := s.db.QueryRow(`SELECT e.id, e.run_id, r.organization_id, r.project_id, e.workload, e.state, e.account, e.form,
@@ -202,31 +174,16 @@ func (s *store) execution(id string) (storedExecution, error) {
 type startedRun struct {
 	prompt, sessionID                       string
 	project, repository, folder, baseBranch string
-	// taskList is the Run's Factory setting of the same name, as its start
-	// kept it.
-	taskList bool
-	resume   bool
-	// startedAt is when the Execution started: its limits count from it.
-	startedAt time.Time
-	// limits are the Execution's limits: the total limit as it was kept
-	// at the first task call.
-	limits dispatcherapi.Limits
-	// messages are the Run's kept messages that the Execution's task
-	// gives.
-	messages []dispatcherapi.Message
-	// form is the Execution's form ("" is headless).
-	form string
-	// cause is the Issue or the Monitor that started the Run, if one did.
-	cause runCause
-	// restore is set when the Run's last machines were lost, or a
-	// take-over ended: the wrapper restores their work-in-progress save.
-	restore *dispatcherapi.Restore
-	// lostMachine is the last lost machine of a dev environment (nil:
-	// none, or a task Run).
-	lostMachine *dispatcherapi.LostMachine
-	// previousDisk is the kept disk of the dev environment's VM (nil:
-	// none, or a task Run).
-	previousDisk *dispatcherapi.PreviousDisk
+	taskList                                bool
+	resume                                  bool
+	startedAt                               time.Time
+	limits                                  dispatcherapi.Limits
+	messages                                []dispatcherapi.Message
+	form                                    string
+	cause                                   runCause
+	restore                                 *dispatcherapi.Restore
+	lostMachine                             *dispatcherapi.LostMachine
+	previousDisk                            *dispatcherapi.PreviousDisk
 }
 
 func (s *store) setPlace(id string, place dispatcherapi.TaskRequest) error {
@@ -237,18 +194,9 @@ func (s *store) setPlace(id string, place dispatcherapi.TaskRequest) error {
 	return err
 }
 
-// totalStartSQL is the time from which the total limit of the started
-// Execution e counts: the start of the first Execution of a dev
-// environment, so that a lost machine does not give the dev environment
-// its total limit again, else the start of e.
 var totalStartSQL = `COALESCE((SELECT min(f.started_at) FROM executions f JOIN runs fr ON fr.id = f.run_id
 	WHERE f.run_id = e.run_id AND fr.kind = '` + string(dispatcherapi.RunEnvironment) + `'), e.started_at)`
 
-// startExecution marks a dispatched Execution running and its Run
-// running, keeps its total limit from limits, and gives the Run's prompt
-// and Agent session id (made at the Run's first Execution). A second call
-// on a running Execution changes nothing. An ended Execution gives
-// errEnded.
 func (s *store) startExecution(id string, at time.Time, limits dispatcherapi.Limits) (startedRun, error) {
 	var run startedRun
 	tx, err := s.db.Begin()
@@ -280,7 +228,6 @@ func (s *store) startExecution(id string, at time.Time, limits dispatcherapi.Lim
 			dispatcherapi.StateQueued, interactive); err != nil {
 			return run, err
 		}
-		// A dev environment has no agent: it gets no Agent session id.
 		if _, err := tx.Exec(`UPDATE runs SET session_id = ? WHERE id = ? AND session_id = '' AND kind != ?`,
 			newSessionID(), runID, dispatcherapi.RunEnvironment); err != nil {
 			return run, err
@@ -318,11 +265,6 @@ func (s *store) startExecution(id string, at time.Time, limits dispatcherapi.Lim
 	}
 	run.startedAt = time.UnixMicro(started).UTC()
 	run.limits.IdleSeconds = limits.IdleSeconds
-	// A take-over Execution gets no message: the person types in the
-	// terminal, and the Run keeps its messages until the take-over ends.
-	// It gets the prompt, which its wrapper gives the harness only when the
-	// take-over starts the Agent session (no Execution before it started
-	// the harness). A dev environment has no Agent session to resume.
 	if interactive {
 		run.resume = run.sessionID != ""
 	} else if run.messages, err = takeKeptMessages(tx, runID, id, state == dispatcherapi.ExecutionDispatched); err != nil {
@@ -346,7 +288,6 @@ func (s *store) startExecution(id string, at time.Time, limits dispatcherapi.Lim
 				if run.cause.any() {
 					text = run.cause.withStandingTask(text)
 				}
-				// A wrapper from before v0.28.0 gives the task alone.
 				if knowsHandBack(wrapperVersion) {
 					text = dispatcherapi.CommandsNote(run.taskList) + text
 				}
@@ -549,8 +490,6 @@ func (s *store) endExecution(id string, end dispatcherapi.ExecutionEnd, at time.
 	return s.commit(tx)
 }
 
-// endCallReason is the end reason that an end call keeps: the reason,
-// with the wrapper's error.
 func endCallReason(end dispatcherapi.ExecutionEnd) string {
 	if end.Error != "" {
 		return end.Reason + ": " + end.Error
@@ -558,8 +497,6 @@ func endCallReason(end dispatcherapi.ExecutionEnd) string {
 	return end.Reason
 }
 
-// setEndedByCall marks the Execution ended at the end call, with reason
-// (endCallReason), and lost when its machine went (lostReason).
 func setEndedByCall(tx *sql.Tx, id, reason string, end dispatcherapi.ExecutionEnd, lost string, at time.Time) error {
 	var delivered sql.NullInt64
 	if end.TaskDeliveredAt != nil {
@@ -585,8 +522,6 @@ func setEndedByCall(tx *sql.Tx, id, reason string, end dispatcherapi.ExecutionEn
 	return nil
 }
 
-// endCallDetails are the Attributes of the execution ended event of an
-// end call.
 func endCallDetails(tx *sql.Tx, id, reason, account string, end dispatcherapi.ExecutionEnd) (map[string]any, error) {
 	details := map[string]any{"execution.id": id, "execution.reason": reason, "execution.account": account}
 	if err := addPlace(tx, id, details); err != nil {
@@ -605,13 +540,6 @@ func endCallDetails(tx *sql.Tx, id, reason, account string, end dispatcherapi.Ex
 	return details, nil
 }
 
-// ownStateSQL is true for a Run whose state an Execution that ends with
-// no end call sets: a running Run, or a queued Run when the Execution did
-// not start (its wrapper made no task call). Its arguments are
-// StateRunning, StateQueued and the Execution's "started". A started
-// Execution of a queued Run is the Execution of a stopped Run that a
-// message queued again: its end leaves the Run queued for the new
-// Execution.
 const ownStateSQL = `(state = ? OR (state = ? AND NOT ?))`
 
 func preemptionDetails(execution string, p dispatcherapi.Preemption) map[string]any {
@@ -783,8 +711,6 @@ func (s *store) endWithNoCall(id, reason string, exitCode *int, lost string, at 
 	return true, s.commit(tx)
 }
 
-// recordNoCallEnd records the execution ended event of an Execution that
-// ended with no end call.
 func recordNoCallEnd(tx *sql.Tx, runID, id, reason string, exitCode *int, at time.Time) error {
 	details := map[string]any{"execution.id": id, "execution.reason": reason}
 	if err := addPlace(tx, id, details); err != nil {

@@ -178,8 +178,6 @@ func TestATextMatchBudgetInTheConfigFileIsIgnoredWithAWarning(t *testing.T) {
 	}
 }
 
-// The default folder of Artifacts keeps its name from before the rename of
-// Evidence files, so an install that never set artifact_path keeps its files.
 func TestArtifactsStayInTheEvidenceFolderWithoutArtifactPath(t *testing.T) {
 	cfg := loadFrom(t, filepath.Join(t.TempDir(), "missing.yml"))
 
@@ -188,9 +186,6 @@ func TestArtifactsStayInTheEvidenceFolderWithoutArtifactPath(t *testing.T) {
 	}
 }
 
-// evidence_path is artifact_path's old name, as the v0.24.3 upgrade notes
-// wrote it. A config that still has it loads, with a warning to rename it,
-// and EventStore keeps its files there unless artifact_path is also set.
 func TestTheOldEvidencePathKeyLoadsWithAWarningToRenameIt(t *testing.T) {
 	for _, tc := range []struct{ yaml, want string }{
 		{"evidence_path: /storage/evidence/production\n", "/storage/evidence/production"},

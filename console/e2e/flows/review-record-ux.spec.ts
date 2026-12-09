@@ -7,15 +7,6 @@ import { shortSession, type FixtureSession } from '../support/agentTranscripts'
 import { ADMIN, ORG } from '../support/data'
 import { watchErrors } from '../support/screens'
 
-// The Artifact popup on the Agent session page and the Review record
-// page, the PR body on the Review record page, the row of a run with no
-// data, and the Details of a finding with long paths. The flow uploads, as
-// the capture and `solidtrace artifact add` do, an Agent session with a
-// screenshot and a video and a Review record file whose pr_body links the
-// screenshot, and a second Agent session with a record of plugin 0.24: no
-// pr_body, a run that a findings block that could not be read made, and a
-// finding whose events name long paths.
-
 const RUN = Date.now().toString(36)
 const ENTRY = 'flows.example/flowteam/*'
 const REPOSITORY = `flows.example/flowteam/record-ux-${RUN}`
@@ -117,7 +108,6 @@ test('an Artifact opens in a popup, and the Review record page shows the PR body
 
   await uploadTranscript(withBody)
   await uploadTranscript(oldStyle)
-  // The strip is in upload order, so the video comes first.
   const video = await ingest(withBody, 'artifacts', { caption: 'Checkout, with the coupon field and the total that it changes' }, webm)
   const image = await ingest(withBody, 'artifacts', { caption: 'Cart page' }, png)
   const body = [
@@ -216,7 +206,6 @@ test('an Artifact opens in a popup, and the Review record page shows the PR body
   await expect.poll(() => popupImage.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth)).toBeGreaterThan(0)
   await page.keyboard.press('Escape')
   await expect(dialog).toHaveCount(0)
-  // An image of the body is a link, and a link to an Artifact opens the popup too.
   await prBody.getByRole('link', { name: 'The cart page' }).click()
   await expect(dialog).toHaveAccessibleName('Screenshot: Cart page')
   await expect(page).toHaveURL(`${origin}${recordPage}`)

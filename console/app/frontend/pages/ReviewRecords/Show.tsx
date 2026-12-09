@@ -151,10 +151,6 @@ function AfterReviewFact({ afterReview }: { afterReview: AfterReview | null }) {
   )
 }
 
-/**
- * The PR body as Markdown. A plain click on a link to an Artifact of
- * the record opens its popup.
- */
 function PRBody({ body, files, onOpenArtifact }: { body?: unknown; files: Artifact[]; onOpenArtifact: (id: string) => void }) {
   const slug = usePage<SharedProps>().props.current_org?.slug ?? ''
   const linkClick = useCallback((href: string | undefined, e: MouseEvent<HTMLAnchorElement>) => {

@@ -16,58 +16,17 @@ import (
 	"github.com/solidtrace/cli/agenttask"
 )
 
-// The Stop hook. The wrapper installs it in the harness (a --settings
-// file outside the checkout), and Claude Code runs it each time that the
-// agent ends its turn. The hook is the wrapper's own program with the
-// argument StopHookCommand. It reads the run state file, which the
-// wrapper and the hook share, and refuses the stop or allows it. Its
-// checks, in order:
-//
-//  1. The agent owes a report (no report, or a message delivered after
-//     the last report), and agent work runs (background subagents): allow
-//     the stop. It is a wait, not a refusal and not a "no report" stop.
-//     When the agent work ends, Claude Code starts a turn by itself with
-//     its notification. The wrapper waits notificationTurnWait for that
-//     turn, and ends the Execution when none starts (agentWait).
-//  2. A message arrived after the last report: refuse, one time for each
-//     new message (R6).
-//  3. Background tasks still run, such as a command that the agent or a
-//     subagent started: refuse one time in a turn.
-//  4. No report: refuse. After maxNoReportRefusals such refusals the hook
-//     allows the stop, and the wrapper ends the Execution with the reason
-//     "no report" at the turn's result. A refusal of check 2 or 3 does not
-//     count as a "no report" refusal.
-//  5. The last report has the outcome done, and the Agent session's list
-//     of Agent tasks has a task in progress: refuse, one time for each
-//     report. The hook finds the list from its input (session_id and
-//     transcript_path). With no list, or one that it cannot read, it
-//     allows the stop.
-//
-// The run state file is not a secret and not a security boundary: the
-// agent can write it. A hook that cannot read or write the file allows the
-// stop. The outcome then still comes only from the report.
-
-// EnvRunState names the run state file in the harness's environment: the
-// Stop hook and the agent's solidtrace commands get its path from it.
 const EnvRunState = "SOLIDTRACE_RUN_STATE"
 
 const StopHookCommand = "stop-hook"
 
 const maxNoReportRefusals = 2
 
-// messageAfterReport is the refusal of check 2 (R6).
 const messageAfterReport = "a message arrived after your report; act on it and report again"
 
 const stopHookTimeout = 30
 
 type runState struct {
-	// The wrapper writes these. Turn is the count of results so far: the
-	// current turn's number. BackgroundTasks is the count of background
-	// tasks that run, from the last background_tasks_changed event, and
-	// AgentWork the count of them that are agent work (countAgentWork).
-	// Reports is the count of the reports that the Dispatcher took in
-	// this Execution, and ReportDone tells that the last one has the
-	// outcome done.
 	Turn            int  `json:"turn"`
 	BackgroundTasks int  `json:"background_tasks"`
 	AgentWork       int  `json:"agent_work"`
@@ -77,13 +36,8 @@ type runState struct {
 	// them) whose replay echo came: only an echo with isReplay and a uuid
 	// that the wrapper wrote, never an isSynthetic event. ReportDelivered
 	// is the count that the last report sent.
-	Delivered       int `json:"delivered"`
-	ReportDelivered int `json:"report_delivered"`
-	// The Stop hook writes these. BackgroundRefused is Turn + 1 of the
-	// last refusal for background tasks (0: none yet). MessageRefused is
-	// Delivered at the last refusal for a message after the report.
-	// TasksRefused is Reports at the last refusal for Agent tasks in
-	// progress.
+	Delivered         int `json:"delivered"`
+	ReportDelivered   int `json:"report_delivered"`
 	BackgroundRefused int `json:"background_refused"`
 	NoReportRefusals  int `json:"no_report_refusals"`
 	MessageRefused    int `json:"message_refused"`
@@ -151,8 +105,6 @@ func stopDecision(s *runState, inProgress func() []agenttask.Task) string {
 	if (s.Reports == 0 || messageAfter) && s.AgentWork > 0 {
 		return ""
 	}
-	// One refusal for each new message: an agent that does not report
-	// again does not loop on it.
 	if messageAfter && s.MessageRefused != s.Delivered {
 		s.MessageRefused = s.Delivered
 		return messageAfterReport
@@ -182,7 +134,6 @@ func stopDecision(s *runState, inProgress func() []agenttask.Task) string {
 	return ""
 }
 
-// tasksInProgress is the refusal of check 5.
 func tasksInProgress(tasks []agenttask.Task) string {
 	var named []string
 	for _, t := range tasks[:min(len(tasks), maxTasksNamed)] {

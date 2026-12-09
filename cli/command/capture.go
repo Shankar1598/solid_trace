@@ -35,12 +35,6 @@ func captureHook(ctx context.Context, env Env) int {
 	return 0
 }
 
-// detachHook is the plugin's hook: it reads the hook input, starts
-// `solidtrace capture` in the background with it when that is due, and
-// returns at once. So a hook never makes Claude Code wait for the network.
-// It sends no request itself, and it exits 0 also when the start fails (the
-// local log says why). At SessionStart it also gives the agent the
-// home view as its context (sessionStartContext).
 func detachHook(ctx context.Context, env Env) int {
 	log := &localLog{path: filepath.Join(env.ConfigDir, LogFile), now: env}
 	in, err := readHookInput(env)
@@ -69,15 +63,6 @@ func detachHook(ctx context.Context, env Env) int {
 	return 0
 }
 
-// sessionStartContext prints the home view as the context of a SessionStart
-// hook, when the captured repositories list that the machine keeps for the
-// sign-in captures the repository of the Agent session: the repository
-// where the capture finds it (capture.StartDir), not the folder of a later
-// cd. Where the task list of the repository is on, the instruction to keep
-// the Agent tasks comes first. It sends no request, and runs git only when
-// the machine keeps a list with a repository. It reads the Agent tasks only
-// of a captured repository, and no upload counts. In a Run (the wrapper's
-// note gives the instruction), and on any error, it prints nothing.
 func sessionStartContext(ctx context.Context, env Env, in capture.Input) {
 	if in.HookEventName != capture.SessionStart || env.AgentSocket != "" {
 		return

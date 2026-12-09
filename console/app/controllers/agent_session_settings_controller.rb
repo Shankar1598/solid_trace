@@ -1,12 +1,5 @@
 # frozen_string_literal: true
 
-# Organization settings → Agent sessions: the turn-on of Agent sessions,
-# which makes the Organization's Agent Project, its captured repositories
-# and their task lists, through AgentSessionsSettings, its Artifact
-# Retention, and the forge tokens of the PR states. Each member
-# reads the page; only the Organization's Admins turn on and save, and
-# anyone else's write is 403. Someone outside the Organization gets 404
-# (set_current_org).
 class AgentSessionSettingsController < ApplicationController
   layout "dashboard"
 

@@ -1,24 +1,5 @@
 # frozen_string_literal: true
 
-# One Run as its run events show it (EventStore.run!): the Run's fields,
-# its Executions, its last report with the checks, and its events. Made
-# here once, so that the Run page and the MCP server's get_run cannot drift.
-#
-# Each run event is a snapshot of the Run's list fields (see
-# event_store/storage/runs.go). Some kinds also carry these Attributes:
-#
-#   - each event: run.base_branch, when the Run has one
-#   - execution_started: execution.id, execution.account, execution.vm,
-#     and for a take-over execution.form (interactive) and
-#     execution.attach (the command that attaches a person to its terminal)
-#   - execution_ended: execution.id, execution.reason, execution.exit_code,
-#     execution.account, execution.vm, execution.container_step (what the
-#     end's container step did, such as "skipped: no Docker (docker) on the
-#     machine")
-#   - report: execution.id, report.outcome, report.summary,
-#     report.question, report.checks (an array of {command, exit_status,
-#     time, output_tail}) and report.artifacts (an array of paths under
-#     artifacts/)
 class RunDetail
   EXECUTION_STARTED = "execution_started"
   EXECUTION_ENDED = "execution_ended"
@@ -38,10 +19,6 @@ class RunDetail
     { run: run, executions: executions, report: report, events: events }
   end
 
-  # The Run's fields as its last event shows them, with its base branch.
-  # run_kind is the Run's kind (task or environment); a dev environment
-  # also has its machine_kind and vm. The kind of the last event is not a
-  # field of the Run: events gives each event's kind.
   def run
     fields = @summary.except("seq", "time", "kind")
     fields.merge("run_kind" => RunKind.of(@summary), "base_branch" => latest("run.base_branch"),
@@ -71,9 +48,6 @@ class RunDetail
     by_id.values.map { |execution| execution.merge("duration_seconds" => duration(execution)) }
   end
 
-  # The last report: its outcome, summary, question, the checks that the
-  # factory's tool ran (pass when the exit status is 0) and the paths
-  # of its Run artifacts; nil while the Run has none.
   def report
     event = @events.reverse.find { |e| attributes(e)["event.kind"] == REPORT }
     return unless event

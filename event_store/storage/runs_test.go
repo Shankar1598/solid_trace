@@ -44,8 +44,6 @@ func TestRunSummaryOfActiveAndClosed(t *testing.T) {
 	}
 }
 
-// A dev environment's event gives its kind, machine kind and VM. An event
-// with no run.kind, from before the dev environments, is a task Run's.
 func TestRunSummaryOfGivesTheKindOfTheRun(t *testing.T) {
 	ev := runEvent("take_over", "taken_over", "", "")
 	ev.Attributes.String["run.kind"] = "environment"
@@ -59,8 +57,6 @@ func TestRunSummaryOfGivesTheKindOfTheRun(t *testing.T) {
 	}
 }
 
-// With no Run that waits for a report, there is no read: this
-// ClickHouseLogs has no connection to read from.
 func TestAddWaitingReportsReadsNothingWhenNoRunWaits(t *testing.T) {
 	runs := []RunSummary{
 		{ID: "r1", State: "running"},

@@ -14,8 +14,6 @@ import (
 	"github.com/solidtrace/factory/forge"
 )
 
-// maxReportText is the longest summary or question that a report keeps.
-// The full text also goes to artifacts/report.md (the wrapper writes it).
 const maxReportText = 64 << 10
 
 type executionHandler func(w http.ResponseWriter, r *http.Request, e storedExecution)
@@ -121,20 +119,12 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 		d.serverError(w, "open the Execution's forge token", err)
 		return
 	}
-	// A dev environment runs no agent: it has no account, and its
-	// machine gets no account token.
 	var accountToken string
 	if e.kind != dispatcherapi.RunEnvironment {
 		accountToken, err = d.store.accountToken(e.account)
 		if errors.Is(err, errNotFound) {
-			// An operator removed the account after the dispatch. The Run is
-			// not lost: it goes back in the queue, and its next Execution gets
-			// a free account.
 			why := "the account " + e.account + " is no longer in the pool"
 			if e.interactive() && e.follows != "" {
-				// A take-over of a running Run is on its machine, not in the
-				// queue: the Run waits on a person. A take-over that queued
-				// its Run goes back in the queue, still a take-over.
 				d.endByDispatcher(e.id, why, nil)
 				writeProblem(w, http.StatusConflict, why)
 				return
@@ -187,9 +177,6 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 		writeProblem(w, http.StatusConflict, err.Error())
 		return
 	}
-	// A dev environment has no Agent session to upload: it gets no
-	// token for one. (A token with no Agent session id is not limited to
-	// the Run's Agent sessions.)
 	var uploads dispatcherapi.SessionToken
 	if e.kind != dispatcherapi.RunEnvironment {
 		uploads, err = d.sessionToken(r.Context(), e, run.startedAt)
@@ -260,18 +247,11 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 	})
 }
 
-// forgeAccess is how an Execution's checkout reaches the forge: the user
-// and the token that git's credential helper gives, and the identity of
-// its commits (nil: the factory's own).
 type forgeAccess struct {
 	user, token string
 	committer   *dispatcherapi.Committer
 }
 
-// forgeAccess gives the forge access of e. A dev environment clones,
-// saves and commits as the person who started it, with their own token
-// (errStarterHasNoForgeToken: that person has none). A task Run uses the
-// token of the connection ("": none), as the factory.
 func (d *Dispatcher) forgeAccess(e storedExecution, connection string) (forgeAccess, error) {
 	if e.kind == dispatcherapi.RunEnvironment {
 		own, err := d.store.starterForgeToken(e.runID)
@@ -295,8 +275,6 @@ func (d *Dispatcher) forgeAccess(e storedExecution, connection string) (forgeAcc
 	return access, nil
 }
 
-// maxPlace is the longest machine name or attach command that a task
-// call keeps.
 const maxPlace = 1024
 
 func checkPlace(p dispatcherapi.TaskRequest) string {
@@ -392,8 +370,6 @@ func (d *Dispatcher) end(w http.ResponseWriter, r *http.Request, e storedExecuti
 	if len(end.Error) > maxReportText {
 		end.Error = strings.ToValidUTF8(end.Error[:maxReportText], "")
 	}
-	// The Credential source's limit signal: the account is not free until
-	// its reset time. The end then finds the Run another free account.
 	if end.Reason == dispatcherapi.EndUsageLimit && e.state == dispatcherapi.ExecutionRunning && e.account != "" {
 		until := limitResetTime(end.UsageLimitResetsAt, d.now())
 		if err := d.MarkAtLimit(e.account, until); err != nil {

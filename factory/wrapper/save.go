@@ -21,25 +21,6 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// The work-in-progress save (the spec's V4) and the checkpoint (V5). One
-// save serves both: a commit of the checkout's working tree, with HEAD as
-// its parent, force-pushed to the Run's work-in-progress ref. The commit
-// is made in a git directory of the save's own, with its own index, so
-// the agent's index, HEAD, branch and objects stay as they are, and git
-// reads no configuration of the agent's (no fsmonitor, no filter and no
-// hook of the checkout runs).
-//
-// Each git command of the save runs as the run user: it reads the
-// working tree with the agent's rights, never with root's. The
-// checkpoint runs while the agent works, so its commands are in the
-// Execution's kill boundary; the preemption handler's save runs after
-// the halt removed the boundary. The push is the wrapper's, as the push
-// before the end is, with the forge token in a header.
-
-// reasonCheckpoint is the reason of a checkpoint's save. The other saves
-// have the reason of their end: dispatcherapi.EndPreempted,
-// dispatcherapi.EndMachineStopped, dispatcherapi.TakeOverEnded or
-// dispatcherapi.EnvironmentEnded.
 const reasonCheckpoint = "checkpoint"
 
 const (
@@ -112,12 +93,11 @@ var errRestoring = errors.New("no harness and no terminal of this Execution star
 	"keeps its save for the next Execution")
 
 type wipSaver struct {
-	e    *execution
-	mu   sync.Mutex
-	last string
-	atMu sync.Mutex
-	at   time.Time
-	// pushed is true after the first save that was pushed.
+	e      *execution
+	mu     sync.Mutex
+	last   string
+	atMu   sync.Mutex
+	at     time.Time
 	pushed atomic.Bool
 }
 
@@ -463,8 +443,6 @@ func (s *wipSaver) prepare(r *repoSave) error {
 			r.env = append(r.env, kv)
 		}
 	}
-	// No configuration but the save's own: not the system's, not the run
-	// user's and not the checkout's.
 	committer := e.committer()
 	r.env = append(r.env, "HOME="+dir, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null",
 		"GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "GIT_LITERAL_PATHSPECS=1",
@@ -606,11 +584,6 @@ func (e *execution) submoduleURL(raw, parent string) (string, error) {
 	return u, nil
 }
 
-// commitAndPush makes the WIP commit of r, with HEAD as its parent, and
-// force-pushes it to ref. A dev environment's wrapper first records the
-// commit in the Dispatcher, and pushes only a recorded commit: a restore
-// accepts only a recorded one (dispatcherapi.Restore.Saves), so a push
-// that is not recorded would hide the save before it.
 func (s *wipSaver) commitAndPush(ctx context.Context, git gitCommand, r *repoSave, message, ref string, now time.Time) error {
 	date := now.Format(time.RFC3339)
 	env := append(slices.Clone(r.env), "GIT_AUTHOR_DATE="+date, "GIT_COMMITTER_DATE="+date)

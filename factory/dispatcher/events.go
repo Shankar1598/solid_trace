@@ -112,8 +112,6 @@ func recordEvent(tx *sql.Tx, at time.Time, runID, kind string, details map[strin
 	if link != "" {
 		event["run.link"] = link
 	}
-	// A dev environment's machine kind and VM. A task Run has neither: the
-	// factory file names its machine kind, and each Execution its VM.
 	if machineKind != "" {
 		event["run.machine_kind"] = machineKind
 	}

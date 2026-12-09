@@ -87,9 +87,6 @@ func lostMachinesOf(tx *sql.Tx, runID, except string) (lostMachines, error) {
 	return l, rows.Err()
 }
 
-// restoreOf is the Restore of a new Execution of the Run (nil: its last
-// machines were not lost, and its last Execution that worked was not a
-// take-over). A dev environment has its own rules (environmentRestore).
 func restoreOf(tx *sql.Tx, runID, execution string) (*dispatcherapi.Restore, error) {
 	var kind dispatcherapi.RunKind
 	if err := tx.QueryRow(`SELECT kind FROM runs WHERE id = ?`, runID).Scan(&kind); err != nil {

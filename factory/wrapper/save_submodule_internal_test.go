@@ -17,16 +17,9 @@ func submoduleExecution(t *testing.T) (e *execution, remote, lib string) {
 	return nestedSubmoduleExecution(t, 0)
 }
 
-// nestedSubmoduleExecution is submoduleExecution where lib has a
-// submodule vendor/lib of its own, and so on for the given number of
-// levels: each commit of lib has the one before it as its submodule. Each
-// level is its own repository (lib.git is the first level, then lib1.git
-// and so on), so that each level's save has its own ref.
 func nestedSubmoduleExecution(t *testing.T, levels int) (e *execution, remote, lib string) {
 	t.Helper()
 	dir := t.TempDir()
-	// name is the repository of the submodule at level depth (1 is a
-	// submodule of the checkout).
 	name := func(depth int) string {
 		if depth == 1 {
 			return "lib.git"

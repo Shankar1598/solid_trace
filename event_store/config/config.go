@@ -27,9 +27,7 @@ type Config struct {
 	LogsHeavyReadSlots int
 	SQLitePath         string // Rails SQLite for project key auth and issues
 	MessageQueuePath   string // Separate SQLite for event_store_messages
-	// ArtifactPath is the folder that keeps the bytes of Artifacts when
-	// there is no ObjectStore, and the temporary files of their uploads.
-	ArtifactPath string
+	ArtifactPath       string
 
 	IngestMaxWaiting          int
 	IngestIdleTimeout         time.Duration
@@ -127,8 +125,6 @@ type fileConfig struct {
 	DuckDBMemoryLimit   *string `yaml:"duckdb_memory_limit"`
 	DuckDBExtensionDir  *string `yaml:"duckdb_extension_directory"`
 
-	// artifact_path's old name, which the v0.24.3 upgrade notes wrote. It
-	// loads with a warning, and artifact_path wins when both are set.
 	EvidencePath *string `yaml:"evidence_path"`
 }
 
@@ -163,9 +159,7 @@ func Defaults() *Config {
 		LogsParquetPath:  duckDBDir + "/logs_parquet",
 		SQLitePath:       "../storage/sqlite/development/solid_trace.sqlite3",
 		MessageQueuePath: "../storage/sqlite/development/message_queue.sqlite3",
-		// The name from before the rename of Evidence files, so that an
-		// install that never set artifact_path keeps its files.
-		ArtifactPath: "../storage/evidence/development",
+		ArtifactPath:     "../storage/evidence/development",
 
 		IngestMaxWaiting:   10000,
 		IngestIdleTimeout:  DefaultIngestIdleTimeoutSeconds * time.Second,

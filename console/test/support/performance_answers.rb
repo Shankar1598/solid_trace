@@ -47,7 +47,6 @@ module PerformanceAnswers
     ],
   }.freeze
 
-  # transactions replaces TRANSACTIONS' rows.
   def stub_transactions(project, from:, to:, environment: "", transactions: TRANSACTIONS[:transactions])
     stub_request(:post, "#{EventStore.base_url}/api/#{project.id}/transactions")
       .with(body: { from: from, to: to, environment: environment }.to_json)

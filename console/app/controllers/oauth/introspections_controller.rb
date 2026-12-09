@@ -49,8 +49,6 @@ module Oauth
         token_type: bearer.kind.to_s,
         sub: bearer.user.id.to_s,
         username: bearer.user.email,
-        # The user's name, when they have one: the Dispatcher's dev
-        # environments commit with it.
         name: bearer.user.name.presence,
         client_id: bearer.client_id,
         scope: bearer.scopes.join(" "),

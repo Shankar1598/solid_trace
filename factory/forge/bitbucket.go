@@ -173,14 +173,10 @@ func (b *Bitbucket) PR(ctx context.Context, repository string, id int) (PR, erro
 	return out.pr(), err
 }
 
-// DefaultBranch is the repository's main branch (GET
-// /repositories/{workspace}/{repo_slug}).
 func (b *Bitbucket) DefaultBranch(ctx context.Context, repository string) (string, error) {
 	return b.mainBranch(ctx, "read the default branch", repository)
 }
 
-// mainBranch is mainbranch.name of GET /repositories/{workspace}/{repo_slug}
-// ("": an empty repository has none). action names the call in an error.
 func (b *Bitbucket) mainBranch(ctx context.Context, action, repository string) (string, error) {
 	var repo struct {
 		MainBranch struct {
@@ -191,9 +187,6 @@ func (b *Bitbucket) mainBranch(ctx context.Context, action, repository string) (
 	return repo.MainBranch.Name, err
 }
 
-// DefaultBranchFile reads the repository's main branch (mainBranch), its
-// commit (GET .../refs/branches/{name}), then each path at that commit
-// (GET .../src/{commit}/{path}) until one is there.
 func (b *Bitbucket) DefaultBranchFile(ctx context.Context, repository string, paths ...string) (string, []byte, error) {
 	const action = "read the factory file"
 	name, err := b.mainBranch(ctx, action, repository)

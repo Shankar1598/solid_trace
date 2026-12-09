@@ -290,9 +290,6 @@ class McpRunToolsTest < ActiveSupport::TestCase
     assert_equal [], got["disks"], "a VM that is not deleted has no kept disk"
   end
 
-  # The delete of a dev environment's VM keeps its disk until its keep time
-  # ends. get_run gives each kept disk, and when the Dispatcher deletes it
-  # or deleted it. No other tool reads or deletes a kept disk.
   test "get_run gives the kept disks of a dev environment's VMs and when they are deleted" do
     run = summary("r1", state: "stopped", run_kind: "environment").merge("machine_kind" => "dev-us-east1", "vm" => "env-r1-2")
     stub_run("r1", run, [
@@ -342,8 +339,6 @@ class McpRunToolsTest < ActiveSupport::TestCase
     assert_equal "execution_started", got["events"].first["kind"], "an event keeps its own kind"
   end
 
-  # An EventStore from before the dev environments gives no run_kind: each
-  # of its Runs is a task Run.
   test "get_run and list_runs give a task Run when EventStore gives no run_kind" do
     old = summary("r1", state: "running").except("run_kind")
     stub_run("r1", old, [ event(1, "2026-11-15T10:00:00Z", "execution_started", "execution.id" => "x1") ])
@@ -534,8 +529,6 @@ class McpRunToolsTest < ActiveSupport::TestCase
     end
   end
 
-  # A dev environment sends kind and machine_kind, and no prompt or
-  # interactive: the Dispatcher makes it a take-over by the user.
   test "start_run starts a dev environment on its machine kind with no prompt" do
     InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
     started = stub_dispatcher_start({ "project" => "checkout", "kind" => "environment", "machine_kind" => "us-east1", "branch" => "develop" },
@@ -566,8 +559,6 @@ class McpRunToolsTest < ActiveSupport::TestCase
     assert_requested restores
   end
 
-  # A Dispatcher from before the dev environments gives no kind: its Run is
-  # a task Run.
   test "start_run gives the kind of a task Run as run_kind" do
     InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
     queued = { "id" => "r9", "state" => "queued", "reason" => "", "project" => "checkout", "prompt" => "Fix the cart" }

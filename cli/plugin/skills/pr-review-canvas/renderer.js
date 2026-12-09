@@ -156,7 +156,6 @@ function renderDiff(target, diffInput) {
   el.innerHTML = '<table class="diff-table"><tbody>' + rows.join('') + '</tbody></table>';
 }
 
-/* Auto-discovery: after DOM loads, find all [data-diff] elements and render diffs from pr-diffs-json. */
 document.addEventListener('DOMContentLoaded', function() {
   var prDiffs = loadPrDiffs();
   if (!prDiffs) return;

@@ -22,7 +22,6 @@ import (
 
 const pluginName = "solidtrace@solidtrace"
 
-// step is one setup step of capture, with what to do when it is not done.
 type step struct {
 	state stepState
 	name  string

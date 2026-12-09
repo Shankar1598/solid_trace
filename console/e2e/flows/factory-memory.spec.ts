@@ -62,7 +62,6 @@ test('a person sees what a Run saved in the Factory memory, edits it and deletes
   await expect.poll(() => solidtrace(admin(), ['runs', 'get', ...dispatcher, runId]).out,
     { message: `Run ${runId} is done\n${flow.log()}`, timeout: 90_000, intervals: [1_000] }).toMatch(/^State:\s+done$/m)
 
-  // The sidebar entry, in the Coding agents group after Artifacts.
   await page.goto(`/${ORG}/issues`)
   const nav = page.getByRole('navigation', { name: 'Main' })
   const group = nav.getByRole('button', { name: 'Coding agents' })

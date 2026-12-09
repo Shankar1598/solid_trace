@@ -1,27 +1,3 @@
-// Package fakehc is the fake Take-over of Seam 3: an hc program (the
-// terminal core of a take-over) that keeps its terminals as files in a
-// directory, so that a test can be the person at the terminal: see what
-// the program shows, type lines, and leave. No test may reach the real hc
-// of the dev box.
-//
-// The program knows the commands of hc that the wrapper uses:
-//
-//	hc server start                     starts the core, when no core runs
-//	hc server status --json             prints {"pid","holders":[{"pid"}]}
-//	hc run --bg --json [--name N] [--cwd D] [--no-notify] -- ARGV...
-//	                                    starts ARGV in a new terminal; prints {"address":"t1"}
-//	hc get --json T                     prints {"address","state":"live"|"finished","exit_code",
-//	                                    "status":{"app","state"}|null,"status_ms","pid"}
-//	hc kill T                           ends T's program (SIGTERM), and waits for it
-//	hc rm T                             does nothing: the test can still read T
-//
-// The core is a process, as the real one: hc server start starts it,
-// and it starts each terminal's holder as its child. So a terminal runs
-// in the core's cgroup, not in the cgroup of the hc run command: a core
-// that started outside the Execution's cgroup (StartCore, as a person's
-// early hc connect) runs its terminals outside it. A terminal's program
-// runs under its holder: its stdin gets each line that the test types,
-// and closes when the test leaves; its stdout and stderr are the screen.
 package fakehc
 
 import (
@@ -208,7 +184,6 @@ func Main(args []string, getenv func(string) string, stdout, stderr io.Writer) i
 	case "kill":
 		err = kill(dir, args[1:], stdout)
 	case "rm":
-		// The fake keeps a finished terminal, for the test to read.
 		_, err = address(args[1:])
 	case holdCommand:
 		return hold(dir, args[1:])

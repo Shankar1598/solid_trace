@@ -18,10 +18,9 @@ import (
 
 func TestTheVMOfADevEnvironmentIsAValidInstanceName(t *testing.T) {
 	for runID, want := range map[string]string{
-		"abcdefgh234567qr":      "env-abcdefgh234567qr",
-		"ABCD_efgh.2":           "env-abcd-efgh-2",
-		strings.Repeat("a", 70): "env-" + strings.Repeat("a", 59),
-		// No - at the end, also after the cut.
+		"abcdefgh234567qr":             "env-abcdefgh234567qr",
+		"ABCD_efgh.2":                  "env-abcd-efgh-2",
+		strings.Repeat("a", 70):        "env-" + strings.Repeat("a", 59),
 		strings.Repeat("a", 58) + "_b": "env-" + strings.Repeat("a", 58),
 	} {
 		got := environmentVM(runID)
@@ -32,7 +31,6 @@ func TestTheVMOfADevEnvironmentIsAValidInstanceName(t *testing.T) {
 			t.Errorf("the VM %q is not a valid instance name", got)
 		}
 	}
-	// The Run's Execution goes to the node of the same name.
 	s := testStore(t, t.TempDir()+"/d.sqlite3")
 	environmentRun(t, s, time.Date(2026, 11, 14, 9, 0, 0, 0, time.UTC), false)
 	if c, err := s.runCheckout("r1"); err != nil || c.vm != "env-r1" {
@@ -48,8 +46,6 @@ func TestTheVMCommandsBringEachVMToWhatItsRunNeeds(t *testing.T) {
 		{run: "ended", vm: "env-ended", machineKind: "dev", ended: true, created: true},
 		{run: "ended-before-create", vm: "env-ended-before-create", machineKind: "dev", ended: true, createError: "x"},
 		{run: "delete-failed", vm: "env-delete-failed", machineKind: "dev", ended: true, created: true, deleteError: "x"},
-		// A Run whose VM a new VM replaced: the old VM goes, the new one
-		// comes.
 		{run: "replaced", vm: "env-replaced", machineKind: "dev", created: true, replaced: true},
 		{run: "replaced", vm: "env-replaced-2", machineKind: "dev"},
 	}
@@ -58,13 +54,11 @@ func TestTheVMCommandsBringEachVMToWhatItsRunNeeds(t *testing.T) {
 	}
 	replacedDelete := vmCommand{op: vmDelete, run: "replaced", vm: "env-replaced", machineKind: "dev", replaced: true}
 	newCreate := vmCommand{op: vmCreate, run: "replaced", vm: "env-replaced-2", machineKind: "dev"}
-	// A wake runs only the commands that did not fail.
 	want := []vmCommand{cmd(vmCreate, "queued", false), cmd(vmDelete, "ended", false),
 		cmd(vmDelete, "ended-before-create", false), replacedDelete, newCreate}
 	if got := vmCommands(vms, false); !reflect.DeepEqual(got, want) {
 		t.Errorf("at a wake: %+v, want %+v", got, want)
 	}
-	// A retry pass runs the failed ones again too.
 	want = []vmCommand{cmd(vmCreate, "queued", false), cmd(vmCreate, "create-failed", true),
 		cmd(vmDelete, "ended", false), cmd(vmDelete, "ended-before-create", false),
 		cmd(vmDelete, "delete-failed", true), replacedDelete, newCreate}
@@ -102,9 +96,6 @@ func TestTheVMCommandsBringEachVMToWhatItsRunNeeds(t *testing.T) {
 	}
 }
 
-// The VM of a dev environment needs its delete at each end of the Run,
-// only after the Run's Execution ended: the wrapper's end saves the work
-// on the VM.
 func TestTheVMOfADevEnvironmentIsDeletedAtEachEnd(t *testing.T) {
 	code := 1
 	at := time.Date(2026, 11, 14, 9, 0, 0, 0, time.UTC)
@@ -117,8 +108,6 @@ func TestTheVMOfADevEnvironmentIsDeletedAtEachEnd(t *testing.T) {
 			if err := s.stopRun("7", "r1", ana, "stopped by "+ana.name, at); err != nil {
 				return err
 			}
-			// The stop command is with the wrapper, which saves the work:
-			// the VM stays.
 			if vmOf(t, s).ended {
 				t.Error("the VM is to delete before the wrapper's end")
 			}
@@ -162,7 +151,6 @@ func TestTheVMOfADevEnvironmentIsDeletedAtEachEnd(t *testing.T) {
 	}
 }
 
-// vmOf is the VM of the dev environment r1.
 func vmOf(t *testing.T, s *store) runVM {
 	t.Helper()
 	vms, err := s.runVMs()
@@ -172,11 +160,6 @@ func vmOf(t *testing.T, s *store) runVM {
 	return vms[0]
 }
 
-// vmWorld is a Dispatcher with the environment kind dev-us-east1,
-// whose commands write to log, and the dev environment r1 of Ana as
-// environmentRun makes it (its Execution e1 of the workload w
-// dispatched), after prepare. Its Runner writes "stop <workload>" to log
-// at each Stop.
 type vmWorld struct {
 	d          *Dispatcher
 	s          *store
@@ -185,7 +168,6 @@ type vmWorld struct {
 	solidTrace *recorder.Recorder
 }
 
-// stopLogRunner is a jwtRunner that writes each Stop to a file.
 type stopLogRunner struct {
 	jwtRunner
 	mu  sync.Mutex
@@ -210,8 +192,6 @@ func newVMWorld(t *testing.T, create, remove string, prepare func(*store, time.T
 		{Name: "dev-us-east1", MemoryMB: 1024, Purpose: PurposeEnvironment, Max: 15}}, create, remove, prepare)
 }
 
-// newVMWorldOf is newVMWorld with the machine kinds kinds. Each function
-// of configure changes the Dispatcher's Config before Open.
 func newVMWorldOf(t *testing.T, kinds []MachineKind, create, remove string, prepare func(*store, time.Time),
 	configure ...func(*Config)) *vmWorld {
 	t.Helper()
@@ -242,7 +222,6 @@ func newVMWorldOf(t *testing.T, kinds []MachineKind, create, remove string, prep
 	config := Config{SolidTraceURL: solidTrace.URL(), SolidTraceToken: adminCallerToken, Database: path,
 		EncryptionKey: testEncryptionKey, MachineKinds: kinds,
 		EnvironmentCreate: replace.Replace(create), EnvironmentDelete: replace.Replace(remove),
-		// A disk delete fails until DIR/disk-deletable is there.
 		EnvironmentDiskDelete: replace.Replace("echo disk-delete {disk} {kind} >>LOG; test -e DIR/disk-deletable")}
 	for _, c := range configure {
 		c(&config)
@@ -259,7 +238,6 @@ func newVMWorldOf(t *testing.T, kinds []MachineKind, create, remove string, prep
 	return w
 }
 
-// within waits up to 5 s for done, and fails with what after that.
 func within(t *testing.T, what string, done func() bool) {
 	t.Helper()
 	for deadline := time.Now().Add(5 * time.Second); !done(); time.Sleep(10 * time.Millisecond) {
@@ -269,8 +247,6 @@ func within(t *testing.T, what string, done func() bool) {
 	}
 }
 
-// log is what the commands wrote, once it has n lines, or fails after
-// 5 s.
 func (w *vmWorld) log(t *testing.T, n int) []string {
 	t.Helper()
 	var lines []string
@@ -291,12 +267,7 @@ func TestTheDispatcherMakesTheVMOfADevEnvironmentAndDeletesItAtTheEnd(t *testing
 	if got := w.log(t, 1); got[0] != "create env-r1 dev-us-east1" {
 		t.Fatalf("the commands are %q, want the create of env-r1", got)
 	}
-	// A command writes its line before it exits, and the Dispatcher
-	// records the exit after that.
 	within(t, "the record of the create", func() bool { v := vmOf(t, w.s); return v.created && v.createError == "" })
-	// Ana stops the Run before its wrapper started: the Execution ends at
-	// once, and the VM goes. The Run's workload stops first: a job that
-	// waits for the VM's node would wait for ever.
 	if err := w.s.stopRun("7", "r1", ana, "stopped by "+ana.name, w.now); err != nil {
 		t.Fatal(err)
 	}
@@ -312,9 +283,6 @@ func TestTheDispatcherMakesTheVMOfADevEnvironmentAndDeletesItAtTheEnd(t *testing
 	}
 }
 
-// A create that fails is tried again at each retry pass, with its error
-// on the Run, until it exits 0. Only its first failure writes a warning
-// Log.
 func TestAFailedCreateIsTriedAgain(t *testing.T) {
 	w := newVMWorld(t, "echo try >>LOG; test -e DIR/capacity || { echo no capacity in the zone; exit 1; }",
 		"true", nil)
@@ -341,9 +309,6 @@ func TestAFailedCreateIsTriedAgain(t *testing.T) {
 	}
 }
 
-// The error of a failed create is the exit status and the command's
-// output: the Run's reason and the warning Log, which each member sees,
-// never have the operator's command line, which can have a secret.
 func TestAFailedCreateShowsNoCommandLine(t *testing.T) {
 	const secret = "marker-secret-7f3a"
 	w := newVMWorld(t, "TOKEN="+secret+"; echo no capacity in the zone; exit 3", "true", nil)
@@ -370,8 +335,6 @@ func TestAFailedCreateShowsNoCommandLine(t *testing.T) {
 	}
 }
 
-// A dev environment that ended while the Dispatcher was stopped gets its
-// delete at the start. A delete that fails is tried again.
 func TestTheDeleteOfAnEndedDevEnvironmentRunsAfterARestart(t *testing.T) {
 	w := newVMWorld(t, "echo create >>LOG", "echo delete {vm} >>LOG; test -e DIR/deletable",
 		func(s *store, at time.Time) {
@@ -399,10 +362,6 @@ func TestTheDeleteOfAnEndedDevEnvironmentRunsAfterARestart(t *testing.T) {
 	}
 }
 
-// The VM wait warning is for each Execution that the Runner dispatched,
-// also a dev environment's (form interactive). A take-over of a running
-// Run runs in the workload of the Execution before it: it waits for no
-// VM.
 func TestTheVMWaitWarningIsForEachExecutionThatTheRunnerDispatched(t *testing.T) {
 	at := time.Date(2026, 11, 14, 9, 0, 0, 0, time.UTC)
 	s := testStore(t, t.TempDir()+"/d.sqlite3")
@@ -418,9 +377,6 @@ func TestTheVMWaitWarningIsForEachExecutionThatTheRunnerDispatched(t *testing.T)
 	}
 }
 
-// vmWarnings are the warning Logs about a failed VM command that
-// SolidTrace got, once it has n of them, or after 5 s. Then it waits
-// 200 ms more, so that a warning too many arrives too.
 func (w *vmWorld) vmWarnings(t *testing.T, n int) []map[string]any {
 	t.Helper()
 	found := func() []map[string]any {
@@ -440,12 +396,9 @@ func (w *vmWorld) vmWarnings(t *testing.T, n int) []map[string]any {
 	return found()
 }
 
-// The VM loop runs one command at a time for each VM: wakes and retry
-// passes while a create runs do not start a second one.
 func TestTheVMLoopRunsOneCommandAtATimeForEachVM(t *testing.T) {
 	w := newVMWorld(t, "echo start >>LOG; while [ ! -e DIR/go ]; do sleep 0.02; done; echo end >>LOG", "true", nil)
 	w.log(t, 1)
-	// 20 wakes, and 4 retry passes (each 50 ms).
 	for range 20 {
 		w.s.wakeVMs()
 		time.Sleep(10 * time.Millisecond)
@@ -466,8 +419,6 @@ func TestTheVMLoopRunsOneCommandAtATimeForEachVM(t *testing.T) {
 	}
 }
 
-// A command that the Dispatcher's Close kills keeps no result: it is not
-// a failure, and the next start runs it again.
 func TestACommandThatTheDispatchersCloseKillsKeepsNoError(t *testing.T) {
 	w := newVMWorld(t, "echo start >>LOG; exec sleep 30", "true", nil)
 	w.log(t, 1)
@@ -488,7 +439,6 @@ func TestACommandThatTheDispatchersCloseKillsKeepsNoError(t *testing.T) {
 	}
 }
 
-// deadlineRunner is a jwtRunner that keeps the deadline of each Stop.
 type deadlineRunner struct {
 	jwtRunner
 	deadline time.Time
@@ -500,9 +450,6 @@ func (r *deadlineRunner) Stop(ctx context.Context, _ string) error {
 	return nil
 }
 
-// A Stop of a dev environment's workload has the limit of each Runner
-// Stop: a Runner that does not answer does not hold the VM loop or the
-// dispatch loop.
 func TestTheStopOfADevEnvironmentsWorkloadHasALimit(t *testing.T) {
 	r := &deadlineRunner{}
 	d := &Dispatcher{runner: r}
@@ -515,9 +462,6 @@ func TestTheStopOfADevEnvironmentsWorkloadHasALimit(t *testing.T) {
 	}
 }
 
-// The operator removed the last environment kind while a VM of an ended
-// dev environment was not deleted: the VM loop still runs at the start,
-// and deletes it.
 func TestTheVMOfAnEndedDevEnvironmentIsDeletedWhenNoEnvironmentKindIsLeft(t *testing.T) {
 	w := newVMWorldOf(t, []MachineKind{{Name: "standard", MemoryMB: 1024}}, "",
 		"echo delete {vm} >>LOG", func(s *store, at time.Time) {
@@ -541,8 +485,6 @@ func TestTheVMOfAnEndedDevEnvironmentIsDeletedWhenNoEnvironmentKindIsLeft(t *tes
 	}
 }
 
-// A command with no template is an error, not a VM made or deleted: sh -c
-// "" exits 0.
 func TestAVMCommandWithNoTemplateIsAnError(t *testing.T) {
 	c := Config{EnvironmentCreate: "make {vm}"}
 	vm := vmCommand{vm: "env-r1", machineKind: "dev-us-east1"}
@@ -556,10 +498,6 @@ func TestAVMCommandWithNoTemplateIsAnError(t *testing.T) {
 	}
 }
 
-// While a create waits for a disk, the VM loop runs it at each pass. The
-// read of the default branch of a dev environment that names no base
-// branch runs once each vmRetryEvery for a Run: a forge that fails is not
-// called at each pass.
 func TestTheDefaultBranchIsReadOnceAMinuteForARun(t *testing.T) {
 	var reads branchReads
 	at := time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)

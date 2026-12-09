@@ -4,7 +4,6 @@ module McpTools
   class ListIssues < Base
     include IssueTool
 
-    # The columns of an Issue's row. get_issue gives the others.
     COLUMNS = %i[project number title culprit status events_count first_seen_at last_seen_at assignee].freeze
 
     description "Lists the Organization's Issues, #{IssueList::PER_PAGE} a page, the most recently seen first, as its Issues page does. " \

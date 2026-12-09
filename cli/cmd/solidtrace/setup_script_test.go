@@ -73,14 +73,9 @@ func newSetupWorld(t *testing.T, oldRef string, installed bool) *setupWorld {
 	}
 	for path, body := range map[string]string{
 		filepath.Join(tools, "claude"): fakeClaude,
-		// install.sh is a script that does nothing, and is not there when
-		// $STATE/no-release is; the other downloads only check that a
-		// file is there.
-		// astral.sh's install.sh installs a uv that does nothing.
 		filepath.Join(tools, "curl"): "#!/bin/sh\ncase \"$*\" in " +
 			"*astral.sh*) echo 'mkdir -p \"$HOME/.local/bin\" && printf \"#!/bin/sh\\n\" >\"$HOME/.local/bin/uv\" && chmod +x \"$HOME/.local/bin/uv\"' ;; " +
 			"*install.sh*) [ ! -f \"$STATE/no-release\" ] || exit 22; echo 'exit 0' ;; esac\n",
-		// brew install TOOL puts a TOOL that does nothing next to brew.
 		filepath.Join(tools, "brew"):  "#!/bin/sh\necho \"brew $*\" >>\"$STATE/calls\"\nprintf '#!/bin/sh\\n' >\"$(dirname \"$0\")/$2\"\nchmod +x \"$(dirname \"$0\")/$2\"\n",
 		filepath.Join(tools, "sleep"): "#!/bin/sh\necho \"sleep $*\" >>\"$STATE/calls\"\n",
 		filepath.Join(bin, "solidtrace"): "#!/bin/sh\ncase \"$1\" in version) echo " + oldRef + " ;; " +
@@ -386,8 +381,6 @@ func TestSetupWithNoClaudeSaysWhereItLooked(t *testing.T) {
 	}
 }
 
-// videoWorld is a setup world whose PATH has only the fake tools and
-// /usr/bin and /bin, so that uv, ffmpeg and Node are not there.
 func videoWorld(t *testing.T) *setupWorld {
 	t.Helper()
 	for _, tool := range []string{"uv", "ffmpeg", "node"} {
@@ -421,7 +414,6 @@ func TestSetupInstallsTheVideoTools(t *testing.T) {
 		t.Errorf("the summary does not say that the video tools are installed:\n%s", out)
 	}
 
-	// A second run finds them, and installs nothing.
 	if out, err = w.setup(); err != nil {
 		t.Fatalf("setup again: %v\n%s", err, out)
 	}

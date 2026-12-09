@@ -11,7 +11,6 @@ const (
   "why": "the person asked for later report settings", "alternatives": ["a column on the users table"]},
  {"id": "D2", "by": "person", "about": "ACME-12 AC4", "decision": "The picker moves to ACME-13",
   "why": "it needs a design", "alternatives": [], "follow_up": true, "supersedes": "D1"}]}`
-	// validAcceptanceRun has a criterion of each status.
 	validAcceptanceRun = `{"version": 3, "run": 4, "skill": "acceptance", "trigger": "open-pr", "stage": "final", "step": "ACME-12",
  "base": "` + hashA + `", "head": "` + hashB + `",
  "reviewers": [{"name": "acceptance", "model": "sonnet", "effort": "high"}], "verifier": null,
@@ -46,7 +45,6 @@ func TestReviewBlockTakesADecisionBlockAndAnAcceptanceRun(t *testing.T) {
 			t.Errorf("%s: exit %d\n%s%s", name, code, out, stderr)
 		}
 	}
-	// An acceptance run's head and base are checked as those of any run.
 	block := strings.Replace(validAcceptanceRun, hashB, "main", 1)
 	if code, _, stderr := runBlockCommand(t, repo, block); code != 1 || !strings.Contains(stderr, `head: "main" is not the full hash of a commit`) {
 		t.Errorf("a head of main: exit %d\n%s", code, stderr)

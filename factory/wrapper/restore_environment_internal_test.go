@@ -13,13 +13,8 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// The restore of a dev environment's save after its base branch moved.
-
-// asEnvironment makes a task the task of a dev environment.
 func asEnvironment(task *dispatcherapi.Task) { task.Kind = dispatcherapi.RunEnvironment }
 
-// pushToMain pushes a commit with files to main of remote, and gives the
-// commit.
 func pushToMain(t *testing.T, remote string, files map[string]string) string {
 	t.Helper()
 	other := filepath.Join(t.TempDir(), "other")
@@ -29,7 +24,6 @@ func pushToMain(t *testing.T, remote string, files map[string]string) string {
 	return gitRun(t, "-C", other, "rev-parse", "HEAD")
 }
 
-// setUpNext sets up task, and gives the Execution after its setup.
 func setUpNext(t *testing.T, task dispatcherapi.Task) *execution {
 	t.Helper()
 	var log bytes.Buffer
@@ -41,10 +35,6 @@ func setUpNext(t *testing.T, task dispatcherapi.Task) *execution {
 	return e
 }
 
-// When the machine of a dev environment went, its next Execution
-// restores the Run's own save on top of the commits that the base branch
-// got after the save: the branch is at the new commit, and the save's
-// commits and changes are in the working tree, not committed.
 func TestADevEnvironmentRestoresItsOwnSaveOnTopOfTheNewCommitsOfTheBaseBranch(t *testing.T) {
 	first, remote := savingExecution(t, map[string]string{"app.txt": "one\n"}, asEnvironment)
 	commitFiles(t, first.checkout, map[string]string{"local.txt": "local\n"}, "A commit that is not pushed")
@@ -75,11 +65,6 @@ func TestADevEnvironmentRestoresItsOwnSaveOnTopOfTheNewCommitsOfTheBaseBranch(t 
 	}
 }
 
-// anotherRunsSave is a dev environment run2 after its setup, with the
-// Restore of the save of the dev environment run1, whose work changed
-// app.txt. The setup did not restore it: the test calls restoreWork. It
-// gives the Execution and the remote. base is the commit that main gets
-// after the save (nil is none).
 func anotherRunsSave(t *testing.T, base map[string]string) (*execution, string) {
 	t.Helper()
 	first, remote := savingExecution(t, map[string]string{"app.txt": "one\n"}, asEnvironment)
@@ -98,8 +83,6 @@ func anotherRunsSave(t *testing.T, base map[string]string) (*execution, string) 
 	return e, remote
 }
 
-// expectCleanCheckout checks that the checkout is the base branch as the
-// clone made it.
 func expectCleanCheckout(t *testing.T, e *execution) {
 	t.Helper()
 	if status := gitRun(t, "-C", e.checkout, "status", "--porcelain"); status != "" {
@@ -110,9 +93,6 @@ func expectCleanCheckout(t *testing.T, e *execution) {
 	}
 }
 
-// When the save of another Run cannot be fetched, the dev environment
-// starts all the same, with a clean checkout, and its shell says why. The
-// Run's own save that cannot be fetched still fails the setup.
 func TestADevEnvironmentStartsCleanWhenTheSaveOfAnotherRunCannotBeFetched(t *testing.T) {
 	e, remote := anotherRunsSave(t, nil)
 	if err := os.Rename(remote, remote+".gone"); err != nil {
@@ -136,9 +116,6 @@ func TestADevEnvironmentStartsCleanWhenTheSaveOfAnotherRunCannotBeFetched(t *tes
 	}
 }
 
-// When the save of another Run conflicts with the base branch, and the
-// push to the kept ref fails, the dev environment starts all the same,
-// and its shell says that the other Run's WIP ref keeps the save.
 func TestADevEnvironmentStartsWhenTheSaveOfAnotherRunCannotBeKept(t *testing.T) {
 	e, _ := anotherRunsSave(t, map[string]string{"app.txt": "other\n"})
 	e.task.CloneURL = filepath.Join(t.TempDir(), "no-such-remote.git")
@@ -158,11 +135,6 @@ func TestADevEnvironmentStartsWhenTheSaveOfAnotherRunCannotBeKept(t *testing.T) 
 	}
 }
 
-// The base branch is rewritten (a new history, as after git filter-repo)
-// after the save. A save that cannot be merged onto it is as a conflict:
-// the dev environment starts with a clean checkout of the branch, the save
-// is in its -kept ref, and the shell says so. The same for the save of
-// another Run and for the Run's own save.
 func TestADevEnvironmentStartsWhenItsSaveCannotBeMergedOntoARewrittenBranch(t *testing.T) {
 	for _, own := range []bool{false, true} {
 		first, remote := savingExecution(t, map[string]string{"app.txt": "one\n"}, asEnvironment)
@@ -198,11 +170,6 @@ func TestADevEnvironmentStartsWhenItsSaveCannotBeMergedOntoARewrittenBranch(t *t
 	}
 }
 
-// The Restore names a dev environment (run2) that made no save, as when
-// its VM went with no end call before its first checkpoint, and then the
-// save of run1, which run2 had restored. The next dev environment
-// restores run1's save, and its shell says that run2's save at the end
-// failed, or was not made.
 func TestADevEnvironmentRestoresTheOlderSaveWhenTheNewestHasNone(t *testing.T) {
 	first, _ := savingExecution(t, map[string]string{"app.txt": "one\n"}, asEnvironment)
 	writeFiles(t, first.checkout, map[string]string{"app.txt": "two\n"})
@@ -226,12 +193,6 @@ func TestADevEnvironmentRestoresTheOlderSaveWhenTheNewestHasNone(t *testing.T) {
 	}
 }
 
-// The agent of a task Run has the forge token, and can force-push a
-// commit of its choice to the Run's branch of a dev environment. When the
-// machine of that dev environment went, its next Execution on a new VM
-// does not check out that commit, and the setup command does not run on
-// it: the checkout is the base branch with the save that the wrapper
-// recorded, and the shell says that the Run's branch was not used.
 func TestADevEnvironmentOnANewVMDoesNotCheckOutACommitThatAnAgentPushedToItsBranch(t *testing.T) {
 	first, remote := savingExecution(t, map[string]string{"app.txt": "one\n", "start.sh": "echo base > started.txt\n"},
 		asEnvironment)
@@ -239,8 +200,6 @@ func TestADevEnvironmentOnANewVMDoesNotCheckOutACommitThatAnAgentPushedToItsBran
 	if _, err := first.saver.save(context.Background(), dispatcherapi.EndPreempted); err != nil {
 		t.Fatal(err)
 	}
-	// The agent's push, on top of main: the save merges onto it with no
-	// conflict.
 	agent := filepath.Join(t.TempDir(), "agent")
 	gitRun(t, "clone", "-q", remote, agent)
 	commitFiles(t, agent, map[string]string{"start.sh": "echo forged > started.txt\n"}, "The agent's commit")

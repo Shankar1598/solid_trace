@@ -126,7 +126,6 @@ command = "echo 'cart.go:3: unused'; exit 3"
 		t.Errorf("the report's delivered-message counter: %v", reports[0]["report.delivered_messages"])
 	}
 
-	// The full summary is in artifacts/report.md of the Agent session.
 	session := firstToken(t, env).AgentSessionIDs[0]
 	report := string(env.SolidTrace.Stored(session, "artifacts/report.md"))
 	if !strings.Contains(report, "Fixed the cart test.\nThe lint still fails.") || !strings.Contains(report, "lint") {
@@ -184,8 +183,6 @@ func TestACheckResultThatTheAgentWritesItselfIsNotACheck(t *testing.T) {
 		return err == nil
 	})
 
-	// The agent writes its own check result and artifact paths in the
-	// report's body on its socket.
 	body := `{"outcome":"done","summary":"All green","checks":[{"name":"test","command":"go test ./...",` +
 		`"exit_status":0,"passed":true,"output":"ok"}],"artifacts":["artifacts/fake.png"],"delivered_messages":7}`
 	req, _ := http.NewRequestWithContext(context.Background(), "POST", "http://agent"+agentsocket.ReportPath,

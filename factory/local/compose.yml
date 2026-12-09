@@ -35,8 +35,6 @@ services:
     mem_limit: 256m
     cpus: 1
 
-  # Owns the agent machine's network namespace and its firewall rules. environment-vm
-  # starts a dev environment's firewall with the same settings: change both together.
   agent-firewall:
     build: ./agent-firewall
     image: factory-local/agent-firewall:dev
@@ -47,8 +45,6 @@ services:
     networks: [factory]
     mem_limit: 32m
 
-  # environment-vm starts a dev environment's VM with the same settings: change both
-  # together.
   agent-machine:
     build:
       context: ./agent-machine

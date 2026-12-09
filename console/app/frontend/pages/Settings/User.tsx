@@ -20,17 +20,12 @@ interface SettingsUserProps {
   passkeys: PasskeyRow[]
   signed_in_clients: SignedInClientRow[]
   return_organization: { name: string; slug: string } | null
-  // The user's Personal Bitbucket token for dev environments: when it was set
-  // (null: not set), never the token. null on a page with no Organization
-  // or no Dispatcher.
   forge_token: ForgeTokenState | null
 }
 
 interface ForgeTokenState {
   set_at: string | null
-  // Where the form sets and clears the token.
   path: string
-  // Why the Dispatcher did not say whether the token is set.
   error: string | null
 }
 
@@ -115,13 +110,8 @@ export default function SettingsUser({ user, authenticator_app, recovery_codes_l
   )
 }
 
-// The user's Personal Bitbucket token, which their dev environments clone,
-// save and commit with (UserForgeTokensController). The field is
-// write-only: the card shows only when the token was set.
 function ForgeTokenCard({ state }: { state: ForgeTokenState }) {
   const { data, setData, put, processing, reset } = useForm({ token: '' })
-  // Why a set or a clear failed (the page's errors, for the two), else
-  // why the Dispatcher did not say whether the token is set.
   const { errors } = usePage<{ errors: Record<string, string | undefined> }>().props
   const error = errors.forge_token ?? state.error
   const submit: React.FormEventHandler = (e) => {
@@ -180,9 +170,6 @@ function ForgeTokenCard({ state }: { state: ForgeTokenState }) {
   )
 }
 
-// Two-factor: set up an Authenticator app on its own page, or remove it with
-// a code, a Passkey or a Recovery code (AuthenticatorAppsController). Passkeys
-// count as Two-factor too, and have their own card.
 function TwoFactorCard({ authenticatorApp, hasPasskeys, proof }: {
   authenticatorApp: SettingsUserProps['authenticator_app']
   hasPasskeys: boolean

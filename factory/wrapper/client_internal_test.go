@@ -31,9 +31,6 @@ func TestThePRCallWaitsLongerThanTheDispatchersForgeBudget(t *testing.T) {
 	}
 }
 
-// A Dispatcher from before SaveFailed or Saved refuses an end call with
-// them. The end call then goes with neither, so that the Execution still
-// ends.
 func TestTheEndCallGoesWithNoSaveFailedToADispatcherThatDoesNotKnowIt(t *testing.T) {
 	var got []bool
 	dispatcher := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

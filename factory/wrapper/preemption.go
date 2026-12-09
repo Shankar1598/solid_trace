@@ -9,23 +9,6 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// The preemption handler (spec V3). When the Machine notice says that the
-// machine will be taken back, or a SIGTERM or a SIGINT comes with no stop
-// command, the wrapper does these steps in order, each with a time limit:
-//
-//  0. The read of the last checkpoint's time (markLimit).
-//  1. The "preempting" marker (markLimit): no more messages on stdin, the
-//     agent's socket refuses new calls and stops the calls that run, and
-//     one call tells the Dispatcher (preemptingWait, not awaited).
-//  2. The halt (haltLimit): the interrupt request, haltInterruptWait for the
-//     result, then the end procedure with haltEndWait.
-//  3. The save of the work (saveLimit) and the last upload of the
-//     transcript and artifacts/ (lastUploadLimit), together.
-//  4. The save of the Factory memory (memorySaveLimit), then the end
-//     call, which reports what was saved, best effort.
-//
-// The handler ends at hardLimit after the notice at the latest, also when
-// a step does not return: it goes on at each limit.
 const (
 	markLimit         = 1 * time.Second
 	preemptingWait    = 2 * time.Second

@@ -52,7 +52,6 @@ func (w *taskWorld) refused(code int, want string, args ...string) {
 	}
 }
 
-// listed is what task list prints for these rows of the table.
 func listed(rows ...string) string {
 	if len(rows) == 0 {
 		return "no tasks\nhelp[1]:\n  Run `solidtrace task add <title>` to add an Agent task"

@@ -12,9 +12,6 @@ services:
       - dispatcher-data:/var/lib/dispatcher
       - ${FACTORY_STACK_STATE}/allowlist.txt:/etc/squid/factory/allowlist.txt
       - ${FACTORY_STACK_STATE}/default-allowlist.txt:/etc/solid-trace-factory/default-allowlist.txt:ro
-      # The VM commands of the dev environments (environment-vm) start and remove agent
-      # machine containers: the Docker CLI and the host's Docker socket. Only the local stack
-      # gives the Dispatcher these; on a server VM, the commands call the cloud's API.
       - ./environment-vm:/usr/local/bin/environment-vm:ro
       - docker-bin:/opt/docker/bin:ro
       - /var/run/docker.sock:/var/run/docker.sock
@@ -23,12 +20,10 @@ services:
     depends_on:
       docker-cli:
         condition: service_completed_successfully
-    # "stack up" starts it last, after it made the Nomad token.
     profiles: [dispatcher]
     mem_limit: 512m
     cpus: 1
 
-  # Copies the static Docker CLI to the Dispatcher's volume, then ends.
   docker-cli:
     image: docker:27.5.1-cli@sha256:851f91d241214e7c6db86513b270d58776379aacc5eb9c4a87e5b47115e3065c
     entrypoint:
@@ -58,7 +53,6 @@ services:
     environment:
       FAKES_REPOS: example/factory-test
       FAKES_SUBMODULES: example/factory-test:vendor/lib=example/factory-lib
-      # The Personal Bitbucket token of a dev environment's person on this stack (README.md).
       FAKES_PERSON_TOKENS: person-token-for-tests=admin@solidtrace.local
     networks:
       factory:

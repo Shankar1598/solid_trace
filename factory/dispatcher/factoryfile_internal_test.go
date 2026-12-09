@@ -26,9 +26,6 @@ func TestTheExampleFactoryFileIsValid(t *testing.T) {
 	}
 }
 
-// [environment] gives a dev environment's Execution its own setup command
-// and limits, with the defaults 1 hour and 12 hours. A task Run's
-// Execution keeps setup and [limits].
 func TestTheEnvironmentTableGivesADevEnvironmentItsSetupAndLimits(t *testing.T) {
 	d := &Dispatcher{}
 	f, problem := d.parseFactoryFile([]byte("setup = \"bin/setup\"\n[limits]\nidle = \"45m\"\n" +
@@ -44,8 +41,6 @@ func TestTheEnvironmentTableGivesADevEnvironmentItsSetupAndLimits(t *testing.T) 
 	if setup != "bin/setup" || limits.IdleSeconds != 45*60 || limits.TotalSeconds != 8*3600 {
 		t.Errorf("a task Run gets %q and %+v, want bin/setup, 45m idle and 8h total", setup, limits)
 	}
-	// With no [environment], a dev environment runs no setup command, with
-	// the default limits: never the task Run's setup command.
 	f, _ = d.parseFactoryFile([]byte("setup = \"bin/setup\"\n"))
 	if setup, limits := f.executionOf(dispatcherapi.RunEnvironment); setup != "" || limits.IdleSeconds != 3600 ||
 		limits.TotalSeconds != 12*3600 {
@@ -63,8 +58,6 @@ func TestTheEnvironmentTableGivesADevEnvironmentItsSetupAndLimits(t *testing.T) 
 	}
 }
 
-// A task Run never goes to an environment kind: a factory file that names
-// one is not valid, and the reason names the agent kinds.
 func TestAFactoryFileThatNamesAnEnvironmentKindIsNotValid(t *testing.T) {
 	d := &Dispatcher{config: Config{MachineKinds: []MachineKind{{Name: "standard", MemoryMB: 12288},
 		{Name: "dev-us-east1", MemoryMB: 30000, Purpose: PurposeEnvironment, Max: 15}}}}
@@ -79,7 +72,6 @@ func TestAFactoryFileThatNamesAnEnvironmentKindIsNotValid(t *testing.T) {
 	}
 }
 
-// limits.idle and limits.total take 1 minute or more, in whole seconds.
 func TestTheLimitsOfAFactoryFileAreOneMinuteOrMoreInWholeSeconds(t *testing.T) {
 	d := &Dispatcher{}
 	for _, c := range []struct {

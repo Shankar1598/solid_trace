@@ -1,9 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # A new Run of a Project, as 'solidtrace start' or 'solidtrace env start'
-  # makes it: the Dispatcher's start, called as the user with Console's
-  # factory token, so the Run is the user's.
   class StartRun < Base
     description <<~TEXT.squish
       Starts a Run. kind task (the default): an agent of the factory works on prompt with the Project's Factory
@@ -43,8 +40,6 @@ module McpTools
       kind = arguments[:kind].presence || RunKind::TASK
       body = { project: project.slug, prompt: arguments[:prompt].to_s.presence, branch: arguments[:branch].to_s.presence,
                machine_kind: arguments[:machine_kind].to_s.strip.presence }.compact
-      # Each only when it is not the default: a Dispatcher older than the
-      # field refuses a body with a field that it does not know.
       body[:kind] = kind unless kind == RunKind::TASK
       body[:interactive] = true if arguments[:interactive] == true
       body[:fresh] = true if arguments[:fresh] == true
@@ -56,9 +51,6 @@ module McpTools
 
     private
 
-    # The Dispatcher's Run, with its kind as run_kind, the name that
-    # get_run and list_runs give it. A Dispatcher from before the dev
-    # environments gives no kind: RunKind.of makes it a task Run.
     def with_run_kind(run)
       run.except("kind").merge("run_kind" => RunKind.of("run_kind" => run["kind"]))
     end

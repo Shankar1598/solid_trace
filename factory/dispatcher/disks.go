@@ -10,23 +10,10 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// The kept disks of the VMs of the dev environments. The delete of such a
-// VM keeps its boot disk: on Google Cloud, the stateful policy of the dev
-// pool's group keeps it (auto-delete NEVER). A person can have files on the VM that the WIP
-// save does not keep: files that git ignores, large files, the home, and
-// the work after the last checkpoint. The Dispatcher records each kept
-// disk with the VM's name and Run, and so with the Run's Organization,
-// Project, person and base branch.
-
-// DefaultEnvironmentDiskKeep is how long the Dispatcher keeps the disk of
-// a dev environment's VM after the VM's delete, when the operator sets no other time.
 const DefaultEnvironmentDiskKeep = 7 * 24 * time.Hour
 
-// eventDiskKept is the run event of a kept disk: disk.name, and
-// disk.deletes_at, when the keep time ends.
 const eventDiskKept = "disk_kept"
 
-// keep is how long the Dispatcher keeps the disk of a dev environment's VM.
 func (s *store) keep() time.Duration {
 	if s.diskKeep > 0 {
 		return s.diskKeep
@@ -34,12 +21,6 @@ func (s *store) keep() time.Duration {
 	return DefaultEnvironmentDiskKeep
 }
 
-// keepDisk records the disk of the VM vm, whose delete was done at at, in
-// tx, with the run event of its Run. A VM with no create that exited 0
-// and no create that failed has no disk. A create that failed can have
-// made the VM and its disk, so its disk is recorded too: the disk delete
-// command of a disk that does not exist exits 0. A second record of the
-// same disk changes nothing.
 func keepDisk(tx *sql.Tx, vm string, keep time.Duration, at time.Time) error {
 	var runID string
 	err := tx.QueryRow(`INSERT INTO disks (name, run_id, machine_kind, kept_at)
@@ -55,8 +36,6 @@ func keepDisk(tx *sql.Tx, vm string, keep time.Duration, at time.Time) error {
 		"disk.deletes_at": at.Add(keep).UTC().Format(time.RFC3339)})
 }
 
-// eventDiskDeleted is the run event of a kept disk that the disk delete
-// command deleted: disk.name.
 const eventDiskDeleted = "disk_deleted"
 
 // maxCreatesWithDisk is how many creates of a dev environment's VM with a kept disk can
@@ -64,16 +43,11 @@ const eventDiskDeleted = "disk_deleted"
 // forces the VM into the disk's zone, which can have no Spot capacity.
 const maxCreatesWithDisk = 2
 
-// keptDisk is a kept disk that is to delete: its keep time ended, and no
-// VM that is not deleted mounts it.
 type keptDisk struct {
 	name, run, machineKind string
-	// deleteError is the last failure of its delete ("" is none).
-	deleteError string
+	deleteError            string
 }
 
-// diskCommands are the deletes of the disks. A delete that failed is in
-// the list again only with retry, as in vmCommands.
 func diskCommands(disks []keptDisk, retry bool) []vmCommand {
 	var commands []vmCommand
 	for _, k := range disks {
@@ -86,19 +60,11 @@ func diskCommands(disks []keptDisk, retry bool) []vmCommand {
 	return commands
 }
 
-// mountedSQL is the SQL condition that a VM that is not deleted, other
-// than the VM except, mounts the disk disk, or is to be made with it
-// (vms.previous_disk). disk and except are SQL expressions. A VM whose
-// creates with the disk failed maxCreatesWithDisk times is made with no
-// disk.
 func mountedSQL(disk, except string) string {
 	return fmt.Sprintf(`EXISTS (SELECT 1 FROM vms m WHERE m.previous_disk = %s AND m.name != %s
 		AND m.deleted_at IS NULL AND m.previous_failures < %d)`, disk, except, maxCreatesWithDisk)
 }
 
-// disksToDelete are the kept disks that are not deleted, that were kept
-// at or before cutoff, and that no VM mounts. The keep time of a disk
-// that a VM mounted does not start again: the disk goes after that VM.
 func (s *store) disksToDelete(cutoff time.Time) ([]keptDisk, error) {
 	rows, err := s.db.Query(`SELECT d.name, d.run_id, d.machine_kind, d.delete_error FROM disks d
 		WHERE d.deleted_at IS NULL AND d.kept_at <= ? AND NOT `+mountedSQL("d.name", "''")+`
@@ -118,9 +84,6 @@ func (s *store) disksToDelete(cutoff time.Time) ([]keptDisk, error) {
 	return disks, rows.Err()
 }
 
-// recordDiskDelete keeps the result of the delete c of a kept disk: the
-// time of a delete that is done, with the run event of the disk's Run, or
-// the error of one that failed.
 func (s *store) recordDiskDelete(c vmCommand, result error, at time.Time) error {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -152,28 +115,8 @@ func (s *store) recordDiskDelete(c vmCommand, result error, at time.Time) error 
 	return s.commit(tx)
 }
 
-// The disk that a new VM of a dev environment mounts. Its create gives it the
-// newest kept disk of the same Organization, Project, person and base
-// branch (the restore key of environmentRestore), read only. For a VM that
-// replaces a lost VM of the same Run, that is the lost VM's disk. A fresh
-// dev environment mounts no disk of another Run. A disk is on one VM at a
-// time, and a disk whose keep time ended is not chosen.
-
-// previousDiskWait is the longest time that the create of a VM waits
-// for the delete of a VM whose disk it is to mount (choosePreviousDisk).
-// The wrapper of an ended dev environment saves at the end (endSaveWait),
-// and then the VM loop deletes its VM. A delete that fails is tried again
-// each minute.
 const previousDiskWait = 10 * time.Minute
 
-// choosePreviousDisk is the kept disk that the create of the VM vm
-// gives it ("": none). The first create chooses it, and each later create
-// of the VM gives the same disk, until maxCreatesWithDisk of them failed:
-// then none. wait is true when the create must wait for the delete of a VM
-// whose disk is to be the newest (vmsToWaitFor). The create waits for at
-// most previousDiskWait from its first wait, also while the delete fails.
-// Then it chooses from the disks that are kept, and the VM's first shell
-// says which disk it does not mount, and why (previous_skipped).
 func (s *store) choosePreviousDisk(vm string, at time.Time) (disk string, wait bool, err error) {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -210,8 +153,6 @@ func (s *store) choosePreviousDisk(vm string, at time.Time) (disk string, wait b
 	for _, w := range waits {
 		skipped = append(skipped, w.skipped())
 	}
-	// The Run's own disk comes first: a VM that replaces a lost VM mounts
-	// the lost VM's disk.
 	err = tx.QueryRow(`SELECT d.name FROM vms v JOIN runs me ON me.id = v.run_id
 		JOIN runs r ON `+sameKeySQL+` JOIN disks d ON d.run_id = r.id JOIN vms dv ON dv.name = d.name
 		WHERE v.name = ? AND d.deleted_at IS NULL AND d.kept_at > ? AND dv.created_at IS NOT NULL
@@ -228,16 +169,11 @@ func (s *store) choosePreviousDisk(vm string, at time.Time) (disk string, wait b
 	return disk, false, s.commit(tx)
 }
 
-// waitedVM is a VM that is not deleted, whose disk a new VM is to mount
-// after its delete.
 type waitedVM struct {
-	name, run string
-	// deleteError is the last failure of its delete ("" is none).
+	name, run   string
 	deleteError string
 }
 
-// skipped is what the first shell of the new VM says when the wait for the
-// delete of w ended before the delete.
 func (w waitedVM) skipped() string {
 	why := "its delete did not end"
 	if w.deleteError != "" {
@@ -248,11 +184,6 @@ func (w waitedVM) skipped() string {
 		int(previousDiskWait.Minutes()), why)
 }
 
-// vmsToWaitFor are the VMs that are not deleted whose delete the create of
-// the VM vm waits for: the Run's own VMs that the VM vm replaces, and,
-// for the first VM of a dev environment that is not fresh, the VMs of the
-// ended dev environments of the same key. A VM with no create that exited
-// 0 has no disk to wait for.
 func vmsToWaitFor(tx *sql.Tx, vm string) ([]waitedVM, error) {
 	rows, err := tx.Query(`SELECT w.name, r.id, w.delete_error FROM vms v JOIN runs me ON me.id = v.run_id
 		JOIN runs r ON `+sameKeySQL+` JOIN vms w ON w.run_id = r.id
@@ -275,9 +206,6 @@ func vmsToWaitFor(tx *sql.Tx, vm string) ([]waitedVM, error) {
 	return waits, rows.Err()
 }
 
-// previousDiskOf is the kept disk of the current VM of the dev environment
-// runID, as the Execution's task gives it (nil: none, and no disk that
-// the VM does not mount after a wait).
 func previousDiskOf(tx *sql.Tx, runID string, keep time.Duration) (*dispatcherapi.PreviousDisk, error) {
 	var p dispatcherapi.PreviousDisk
 	var failures int
@@ -308,12 +236,8 @@ func previousDiskOf(tx *sql.Tx, runID string, keep time.Duration) (*dispatcherap
 	return &p, nil
 }
 
-// maxShellText is the longest error that a shell line of a dev
-// environment shows.
 const maxShellText = 300
 
-// shellText is the error why on one line, of at most maxShellText bytes,
-// for a shell line.
 func shellText(why string) string {
 	why = strings.Join(strings.Fields(why), " ")
 	if len(why) > maxShellText {

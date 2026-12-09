@@ -24,23 +24,14 @@ const keepFor = 60 * time.Second
 const adminRole = "admin"
 
 type person struct {
-	// email is the person's email in SolidTrace (the username of the
-	// token check), and name their name there ("": none).
 	id, email, name string
 	organization    organization
-	// role is the person's role in the organization.
-	role string
-	// console is true for Console's own factory token, which Console
-	// sends for the signed-in person (consoleTokenType).
-	console bool
+	role            string
+	console         bool
 }
 
-// consoleTokenType is the token_type of the token check for Console's
-// own factory token. A CLI login token, an API token and an OAuth token
-// have another type.
 const consoleTokenType = "console_token"
 
-// admin is true for an Admin of the person's organization.
 func (p person) admin() bool { return p.role == adminRole }
 
 type organization struct {

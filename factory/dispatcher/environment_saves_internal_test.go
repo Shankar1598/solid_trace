@@ -11,12 +11,6 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// The commits of the saves that the wrapper of a dev environment records
-// (the saves call), and that the restore of a dev environment accepts.
-
-// The Restore of a dev environment names, for each Run, the commits of
-// the saves that the wrapper of its Executions recorded: the wrapper
-// restores only one of them. A commit of another Execution is not named.
 func TestTheRestoreNamesTheSavesThatTheWrapperRecorded(t *testing.T) {
 	w := newRestoreWorld(t)
 	w.add(mine("old"))
@@ -41,8 +35,6 @@ func TestTheRestoreNamesTheSavesThatTheWrapperRecorded(t *testing.T) {
 	}
 }
 
-// The saves call records the commit of a dev environment's save. It
-// refuses the wrapper of a task Run, and a body that is not a commit id.
 func TestTheSavesCallRecordsOnlyTheSaveOfADevEnvironment(t *testing.T) {
 	d := &Dispatcher{store: testStore(t, filepath.Join(t.TempDir(), "d.sqlite3"))}
 	commit := strings.Repeat("e", 40)

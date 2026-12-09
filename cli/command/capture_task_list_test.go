@@ -47,8 +47,6 @@ func (s *agentSession) keepList() {
 	s.stop()
 }
 
-// hookContext is the additionalContext of the one JSON object that the
-// SessionStart hook printed.
 func hookContext(t *testing.T, out string) string {
 	t.Helper()
 	var hook struct {
@@ -66,7 +64,6 @@ func hookContext(t *testing.T, out string) string {
 	return hook.HookSpecificOutput.AdditionalContext
 }
 
-// mustHave fails when text does not have each of want.
 func mustHave(t *testing.T, text string, want ...string) {
 	t.Helper()
 	for _, w := range want {
@@ -109,7 +106,6 @@ func TestSessionStartGivesTheHomeViewAndTheInstructionWhereTheTaskListIsOn(t *te
 	}
 }
 
-// After a compaction, the agent gets its Agent tasks back in the context.
 func TestSessionStartGivesTheAgentTasksOfTheAgentSession(t *testing.T) {
 	org := acme
 	org.TaskLists = []string{"bitbucket.org/acme/shop"}
@@ -124,7 +120,6 @@ func TestSessionStartGivesTheAgentTasksOfTheAgentSession(t *testing.T) {
 		}
 	}
 
-	// The hook finds the Agent session in its input, not in the environment.
 	w.claudeSession = ""
 	out, _ := s.hookOutput("SessionStart", "compact", false)
 	mustHave(t, hookContext(t, out), "\ntasks[1]{id,state,title}:\n"+
@@ -132,8 +127,6 @@ func TestSessionStartGivesTheAgentTasksOfTheAgentSession(t *testing.T) {
 		"\n  Run `solidtrace task list` to list all the Agent tasks\n")
 }
 
-// A long Agent session keeps the context small: the instruction comes
-// first, and the closed Agent tasks are only a count.
 func TestSessionStartGivesOnlyTheOpenAgentTasksAndACountOfTheClosedOnes(t *testing.T) {
 	org := acme
 	org.TaskLists = []string{"bitbucket.org/acme/shop"}

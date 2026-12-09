@@ -39,9 +39,7 @@ interface RunProps {
   report: RunReport | null
   agent_sessions: { id: string; path: string }[]
   take_over: RunTakeOver | null
-  /** A dev environment's attach command and start steps; null for a task Run. */
   environment: RunEnvironment | null
-  /** A dev environment has only stop and environments. */
   commands: Partial<Record<CommandName, string>>
   list_path: string
   stop: { can: boolean; path: string; sent_state: string | null }
@@ -60,11 +58,6 @@ function None({ text = 'None' }: { text?: string }) {
   return <span className="text-muted-foreground">{text}</span>
 }
 
-/**
- * The Run page: one Run from its run events, with its Executions, events
- * and interventions, the last report with its checks and Run artifacts, its
- * Agent sessions, the CLI commands and the Stop button.
- */
 export default function RunShow({ run: view, run_memory }: {
   run: RunProps
   run_memory?: RunMemory | null
@@ -104,7 +97,6 @@ export default function RunShow({ run: view, run_memory }: {
         {view.environment && <Environment run={run} environment={view.environment} />}
         <Facts view={view} />
         <Executions executions={view.executions} />
-        {/* A dev environment has no agent: no report, Artifacts or Factory memory. */}
         {!isEnvironment(run) && <>
           {view.report ? <Report report={view.report} /> : <Section title="Report"><None text="No report yet." /></Section>}
           <Deferred data="run_memory" fallback={<Section title="Memory"><None text="Loading the Factory memory…" /></Section>}>
@@ -186,7 +178,6 @@ function TakeOver({ takeOver }: { takeOver: RunTakeOver }) {
   )
 }
 
-/** A dev environment: the command that attaches to its shell, its VM and machine kind, its kept disks, and the steps of its start. */
 function Environment({ run, environment }: { run: RunRow; environment: RunEnvironment }) {
   return (
     <Section title="Dev environment">
@@ -250,7 +241,6 @@ function Facts({ view }: { view: RunProps }) {
     ['Folder', run.folder ? <span className="font-mono text-xs">{run.folder}</span> : <None text="The root" />],
     ['Base branch', run.base_branch ? <span className="font-mono text-xs">{run.base_branch}</span> : <None text="The default branch" />],
   ]
-  // A dev environment opens no PR and has no Agent session.
   if (!isEnvironment(run)) facts.push(
     ['PR', run.pr.url
       ? <span><a href={run.pr.url} className="underline underline-offset-2" target="_blank" rel="noreferrer">{run.pr.url}</a>{run.pr.outcome ? ` (${run.pr.outcome})` : ' (open)'}</span>

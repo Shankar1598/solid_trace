@@ -12,12 +12,6 @@ import { factorySectionShown } from '@/lib/dispatcher'
 import type { FactorySectionData, FactorySectionPaths, FactorySettingsValues } from '@/lib/dispatcher'
 
 /**
- * The Factory section of a Project's settings: the repository, folder and
- * default base branch that the Project's Runs use, the Agent task list,
- * the tracker routes and the schedules. The page shows it only
- * with a Dispatcher URL; it loads the settings from the Dispatcher after
- * the page shows. Admins edit; members read.
- *
  * It does not use <Deferred>: after a save, the redirect has no `factory`
  * until the page loads it again, and <Deferred> would then unmount the form
  * with the Dispatcher's error and the typed values. The section shows the

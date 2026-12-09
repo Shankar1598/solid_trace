@@ -17,10 +17,6 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// EventStore's title and current step give the task after the note, and
-// find the note by these two texts (runTask in event_store/agentprocessing).
-// runTask cuts the message at the first end, so the note has it one time.
-// The two forms of the note have the same start and end.
 func TestCommandsNoteHasTheStartAndTheEndThatEventStoreReads(t *testing.T) {
 	for _, taskList := range []bool{false, true} {
 		note := dispatcherapi.CommandsNote(taskList)

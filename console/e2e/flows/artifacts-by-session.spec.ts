@@ -122,7 +122,6 @@ test('the Artifacts page shows one block for each Agent session, and a Markdown 
   expect(width.panel).toBeLessThanOrEqual(width.limit + 1)
   await expect(dialog.locator('[data-position]')).toHaveText('1 of 2')
   await shot(page, 'artifact-markdown-popup')
-  // In the focused text panel, the arrows scroll the text and do not move to another file.
   await text.focus()
   await page.keyboard.press('ArrowRight')
   await expect(dialog.locator('[data-position]')).toHaveText('1 of 2')
@@ -179,7 +178,6 @@ test('the Artifacts page shows one block for each Agent session, and a Markdown 
   await expect(page.locator('[data-artifact="text"]').getByRole('heading', { level: 1 })).toHaveText(`Flow report ${RUN}`)
   await shot(page, 'artifact-markdown-page')
 
-  // When Console cannot give the text, the page says so and shows no Markdown.
   await page.route(`**/${ORG}/artifacts/${report.id}/file`, route => route.fulfill({ status: 500, body: 'boom' }))
   await page.reload()
   await expect(page.locator('[data-artifact-text="error"]')).toHaveText('Console cannot read the text of this file. Try again shortly.')
@@ -203,8 +201,6 @@ test('the Artifacts page shows one block for each Agent session, and a Markdown 
 })
 
 test('a member pages to older Agent sessions and back to the newest', async ({ page }) => {
-  // 21 old sessions, so the 20 of a page leave at least one for an older page. Each has one
-  // Markdown file, whose tile fetches no bytes: EventStore has none for these rows.
   const KEY = `artifacts/paging-${RUN}/`
   rails(`
     org = Organization.find_by!(slug: ${JSON.stringify(ORG)})
@@ -233,7 +229,6 @@ test('a member pages to older Agent sessions and back to the newest', async ({ p
     await expect(page.locator('[data-notice="older-page"]')).toHaveCount(0)
     await expect(page.locator('[data-session]').first()).toHaveAttribute('data-session', first[0]!)
 
-    // A cursor older than every upload: the page says so, and shows no first-run help.
     await page.goto(`/${ORG}/artifacts?before=2000-01-01T00:00:00.000000Z_00000000-0000-4000-8000-000000000000`)
     await expect(page.locator('[data-notice="no-older-sessions"]')).toHaveText('No older Agent sessions.')
     await expect(page.locator('[data-notice="no-artifacts"]')).toHaveCount(0)

@@ -66,10 +66,6 @@ func (s *store) allSettings(organizationID string) ([]storedSettings, error) {
 	return all, err
 }
 
-// saveSettings replaces the Factory settings of a Project, its routes
-// unless routes is nil, and its task list unless save.TaskList is nil. A
-// save is of a Project that SolidTrace has, so it is no longer orphaned. A
-// route that another Project has is a *routeTaken.
 func (s *store) saveSettings(organizationID, projectID, slug string, save dispatcherapi.SaveFactorySettings,
 	connectionID string, routes []storedRoute, by person, at time.Time) error {
 	connection := sql.NullString{String: connectionID, Valid: connectionID != ""}

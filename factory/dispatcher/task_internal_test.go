@@ -47,9 +47,6 @@ func TestTheTaskNamesTheRunsRepositoryAndFolderAfterTheSettingsChange(t *testing
 	}
 }
 
-// The task gives the Run's task list as its start kept it: an Admin's
-// change of the Factory settings after the start applies to the next Runs
-// only.
 func TestTheTaskGivesTheRunsTaskListAfterTheSettingsChange(t *testing.T) {
 	for _, taskList := range []bool{true, false} {
 		w := newAdminWorld(t)
@@ -84,10 +81,6 @@ func TestTheTaskGivesTheRunsTaskListAfterTheSettingsChange(t *testing.T) {
 	}
 }
 
-// The started event of a take-over that starts the Agent session has the
-// hash of the text that its wrapper gives the harness: the factory's note
-// in the form of the Run's task list, and the task. A wrapper that gives
-// no version (from before v0.28.0) gives the task alone.
 func TestTheTakeOverHashIsOfTheNoteInTheFormOfTheRunsTaskList(t *testing.T) {
 	for _, c := range []struct {
 		name     string

@@ -217,10 +217,6 @@ install_pstack() {
   claude plugin install "$PSTACK" --scope user </dev/null
 }
 
-# video_tools installs the tools that same-page needs for its videos: uv
-# in ~/.local/bin, and ffmpeg and Node with Homebrew when it is there. Each
-# tool that it cannot install goes to the summary: the rest of SolidTrace
-# does not need them.
 video_tools() {
   missing=""
   if ! command -v uv >/dev/null 2>&1 && [ ! -x "$HOME/.local/bin/uv" ]; then
@@ -250,8 +246,6 @@ video_tools() {
   fi
 }
 
-# install_plugin NAME installs the plugin NAME, or updates it to the
-# marketplace's version. It fails when claude fails.
 install_plugin() {
   if plugin_installed "$1"; then
     claude plugin update "$1" </dev/null

@@ -48,7 +48,6 @@ func TestTheDemoRunsReachTheirStatesAndTheLongRunStaysRunningUntilStopped(t *tes
 		}
 		return run
 	}
-	// Done with a PR, two checks that passed and one Artifact.
 	first := get(0)
 	if first.PRURL == "" || len(first.Flags) != 0 {
 		t.Errorf("the first Run: PR %q, flags %q", first.PRURL, first.Flags)
@@ -64,7 +63,6 @@ func TestTheDemoRunsReachTheirStatesAndTheLongRunStaysRunningUntilStopped(t *tes
 	if artifact := artifactPaths(reports[0]); !slices.Contains(artifact, "artifacts/cart-total.txt") {
 		t.Errorf("the first Run's Artifact: %q", artifact)
 	}
-	// Done, no artifacts.
 	if second := get(1); !slices.Equal(second.Flags, []string{dispatcherapi.FlagNoArtifacts}) || second.PRURL == "" {
 		t.Errorf("the second Run: PR %q, flags %q", second.PRURL, second.Flags)
 	}

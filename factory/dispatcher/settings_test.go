@@ -89,9 +89,6 @@ func TestAnEmptyBaseBranchMeansTheRepositorysDefaultBranch(t *testing.T) {
 	}
 }
 
-// The task list is off for a new Project. A save that does not name it,
-// such as one of an older Console or of 'solidtrace projects set', keeps
-// the stored value. A member cannot change it.
 func TestAnAdminTurnsTheTaskListOnAndASaveThatDoesNotNameItKeepsIt(t *testing.T) {
 	env := factorytest.New(t)
 	env.SolidTraceProject("checkout")

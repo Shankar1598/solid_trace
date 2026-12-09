@@ -31,11 +31,6 @@ type Record struct {
 
 const recordVersion = 2
 
-// ReadFinal decodes data as one review record of version 2, the record
-// that open-pr and update-pr give to review final. A field that the record
-// does not have, no sessions, no findings, a round below 1 or above
-// 4294967295 (the uint32 that EventStore keeps), or a problem of its
-// acceptance criteria or decisions (acceptanceProblems) is an error.
 func ReadFinal(data []byte) (Record, error) {
 	var v struct {
 		Version int `json:"version"`
@@ -206,23 +201,14 @@ func BuildRecord(digestJSON []byte, opts RecordOptions) (Record, []string, error
 }
 
 type recordBuilder struct {
-	d        Digest
-	r        Record
-	warnings []string
-	// seq is the place of each uuid in the digest.
-	seq map[string]int
-	// runs has the record's run of the latest block so far of each block
-	// run, and members the finding of each block id in each run, refound
-	// ones too.
-	runs    map[runKey]int
-	members map[memberKey]int
-	// last is the latest finding of each block id of a writer, for refound.
-	last map[writerID]int
-	// noBlock are the runs that a review start with no block gave.
-	noBlock map[int]bool
-	// decisionAt is the record id of the latest decision of each block id
-	// of a writer, tickets the place of each ticket id in the record, and
-	// criteria the place of each criterion of a ticket.
+	d          Digest
+	r          Record
+	warnings   []string
+	seq        map[string]int
+	runs       map[runKey]int
+	members    map[memberKey]int
+	last       map[writerID]int
+	noBlock    map[int]bool
 	decisionAt map[writerID]string
 	tickets    map[string]int
 	criteria   map[criterionKey]int
@@ -306,8 +292,6 @@ type recordBlock struct {
 		Reviewer string `json:"reviewer"`
 		Ask      string `json:"ask"`
 	} `json:"confirmations"`
-	// An acceptance run has a ticket and criteria; a decision block has
-	// only decisions.
 	Ticket    *RecordTicket    `json:"ticket"`
 	Criteria  []blockCriterion `json:"criteria"`
 	Decisions []blockDecision  `json:"decisions"`
@@ -526,9 +510,6 @@ func (b *recordBuilder) runAt(k runKey, at int) int {
 	return run
 }
 
-// finish puts the events of each finding in time order, by their first
-// evidence, works out each outcome, and finishes the acceptance criteria
-// and the decisions.
 func (b *recordBuilder) finish() {
 	for i := range b.r.Findings {
 		f := &b.r.Findings[i]

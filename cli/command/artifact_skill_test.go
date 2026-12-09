@@ -171,8 +171,6 @@ func skillStep(t *testing.T, path, heading string) string {
 	return m[1]
 }
 
-// updatePRStep is the text of the step of update-pr that changes step n
-// of open-pr: "## Step <n>: <heading>".
 func updatePRStep(t *testing.T, n int, heading string) string {
 	t.Helper()
 	data, err := os.ReadFile(updatePRSkill)

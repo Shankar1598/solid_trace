@@ -5,20 +5,6 @@ import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { ADMIN, ADMIN_STATE, ORG, PROJECT } from '../support/data'
 
-// A screenshot pass over the factory pages, to look at by eye (the UI
-// screenshot pass of the deferred work). It starts the factory demo (six
-// Runs: done, done with no artifacts, waiting on a person, failed, stopped,
-// running) against this stack, adds two Runs from run events that the demo
-// cannot make (a taken-over Run, and a Run with a lost Execution), and
-// shoots each factory page at desktop (1440 px) and phone (390 px) width, in
-// light and dark. The screenshots go outside the repo, to
-// UI_PASS_DIR (default ~/.cache/solid-trace/factory-demo/screens/ui-pass).
-// Beside each shot, the flow checks the page for sideways overflow, boxes
-// that scroll inside on a phone, and raw values ("undefined", "null",
-// "None") in the text, and writes what it finds to problems.txt there.
-// A full `bun run e2e` leaves it out (playwright.config.ts, onRequest). Run it
-// alone: bun run e2e e2e/flows/ui-pass.spec.ts (through run-flow.sh).
-
 const INGEST_URL = process.env.E2E_INGEST_URL ?? 'http://localhost:4000'
 const OUT = process.env.UI_PASS_DIR ?? join(homedir(), '.cache/solid-trace/factory-demo/screens/ui-pass')
 const consoleDir = resolve(__dirname, '../..')

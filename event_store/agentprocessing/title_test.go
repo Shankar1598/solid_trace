@@ -13,10 +13,6 @@ import (
 
 var titleSession = uuid.MustParse("7d3e9a1c-4b2f-4c6d-8e0a-1f3b5d7c9e2a")
 
-// noteWithTaskList is the form of the factory's note (CommandsNote in
-// cli/dispatcherapi) for a Project that has the task list on: the
-// instruction to keep the Agent tasks is between the commands and the
-// task. The other cases have the form with no instruction.
 const noteWithTaskList = "You work in a SolidTrace factory Run. Use these commands:\n" +
 	"- 'solidtrace check' runs the checks.\n\n" +
 	"Keep a task list, so that a person can see your work at each time:\n" +

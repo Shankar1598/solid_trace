@@ -18,9 +18,6 @@ import (
 	"github.com/solidtrace/factory/internal/recorder"
 )
 
-// environmentRun makes the dev environment r1 of Ana in the Organization
-// 7 on dev-us-east1, with the Execution e1 dispatched. With started,
-// the wrapper of e1 took its task: Ana has the Run.
 func environmentRun(t *testing.T, s *store, at time.Time, started bool) {
 	t.Helper()
 	run := storedRun{Run: dispatcherapi.Run{ID: "r1", Organization: "example", Project: "shop",
@@ -45,8 +42,6 @@ func environmentRun(t *testing.T, s *store, at time.Time, started bool) {
 	}
 }
 
-// jwtRunner is a Runner whose workload is the subject of the JWT that a
-// test signs (testJWKS), and that starts nothing.
 type jwtRunner struct{ jwks string }
 
 func (r jwtRunner) Dispatch(context.Context, RunnerExecution) (string, error) { return "w", nil }
@@ -60,17 +55,9 @@ func (r jwtRunner) Events(ctx context.Context, _ int) ([]RunnerEvent, error) {
 func (r jwtRunner) Stop(context.Context, string) error { return nil }
 func (r jwtRunner) JWKSURL() string                    { return r.jwks }
 
-// environmentWorld is a Dispatcher with a Runner, a pool with no account,
-// the Factory settings of the Project 42, and the dev environment r1 of
-// Ana, whose Execution e1 (of the workload w) is dispatched. call sends
-// a call through the Dispatcher's handler: a person's call with Ana's
-// token, a wrapper's call with the JWT of e1.
 type environmentWorld struct {
-	d    *Dispatcher
-	jwks *testJWKS
-	// clock is the Dispatcher's time. The Dispatcher's loops read it in
-	// their goroutines, so the test reads and moves it with now and
-	// advance.
+	d     *Dispatcher
+	jwks  *testJWKS
 	mu    sync.Mutex
 	clock time.Time
 }
@@ -98,8 +85,6 @@ func newEnvironmentWorld(t *testing.T) *environmentWorld {
 		Organizations: []recorder.Organization{{ID: 7, Slug: "example", Name: "Example", Role: "admin"}}})
 	solidTrace.Token(anaToken, recorder.Answer{Sub: ana.id, Username: ana.name, Scope: "factory",
 		Organizations: []recorder.Organization{{ID: 7, Slug: "example", Name: "Example", Role: "member"}}})
-	// The store is ready before the Dispatcher's loops start, so that its
-	// dispatch loop finds no queued Run with no Execution.
 	path := filepath.Join(t.TempDir(), "dispatcher.sqlite3")
 	key, _ := base64.StdEncoding.DecodeString(testEncryptionKey)
 	s, err := openStore(path, key)
@@ -133,8 +118,6 @@ func newEnvironmentWorld(t *testing.T) *environmentWorld {
 	return w
 }
 
-// call sends POST path (under dispatcherapi.Path) with body: a wrapper's
-// call (a path under /executions/) with the JWT of e1, else Ana's call.
 func (w *environmentWorld) call(t *testing.T, path string, body any) *httptest.ResponseRecorder {
 	t.Helper()
 	data, _ := json.Marshal(body)
@@ -149,9 +132,6 @@ func (w *environmentWorld) call(t *testing.T, path string, body any) *httptest.R
 	return rec
 }
 
-// A dev environment's Execution takes no subscription account: it gets
-// its Execution with no account in the pool, and its task gives no
-// account token, no token for Agent sessions and no Agent session id.
 func TestADevEnvironmentTakesNoAccount(t *testing.T) {
 	w := newEnvironmentWorld(t)
 	var account, reason string
@@ -177,8 +157,6 @@ func TestADevEnvironmentTakesNoAccount(t *testing.T) {
 		t.Errorf("the dev environment has %d Agent sessions", n)
 	}
 
-	// An end at the usage limit (no wrapper of a shell sends one) does not
-	// mark an account or wait on one: the dev environment stops.
 	if rec := w.call(t, "/executions/e1/end", dispatcherapi.ExecutionEnd{Reason: dispatcherapi.EndUsageLimit}); rec.Code != http.StatusNoContent {
 		t.Fatalf("the end: %d %s", rec.Code, rec.Body)
 	}
@@ -187,10 +165,6 @@ func TestADevEnvironmentTakesNoAccount(t *testing.T) {
 	}
 }
 
-// Each action that a dev environment refuses is refused through its
-// route, a person's or the wrapper's, with the reason, and changes
-// nothing. The test reads the table of refusals: a new refused action
-// with no route, or with a route that is not behind the check, fails it.
 func TestEachRefusalOfADevEnvironmentGoesThroughItsRoute(t *testing.T) {
 	w := newEnvironmentWorld(t)
 	if rec := w.call(t, "/executions/e1/task", map[string]string{}); rec.Code != http.StatusOK {
@@ -223,8 +197,6 @@ func TestEachRefusalOfADevEnvironmentGoesThroughItsRoute(t *testing.T) {
 	}
 }
 
-// A trigger-word comment does not reach a dev environment. (A dev
-// environment has no ticket, so this is the second guard.)
 func TestATriggerCommentIsNoMessageToADevEnvironment(t *testing.T) {
 	s := testStore(t, t.TempDir()+"/d.sqlite3")
 	at := time.Date(2026, 11, 14, 9, 0, 0, 0, time.UTC)
@@ -241,9 +213,6 @@ func TestATriggerCommentIsNoMessageToADevEnvironment(t *testing.T) {
 	}
 }
 
-// A dev environment ends as stopped, however its Execution ends but by
-// a lost machine (vm_return_internal_test.go): it never waits on a
-// person, and it is never queued again.
 func TestADevEnvironmentEndsAsStopped(t *testing.T) {
 	code := 1
 	for _, c := range []struct {
@@ -285,8 +254,6 @@ func TestADevEnvironmentEndsAsStopped(t *testing.T) {
 	}
 }
 
-// A stop wins over the end that follows it: the Run keeps the stop's
-// reason.
 func TestTheEndAfterAStopKeepsTheStop(t *testing.T) {
 	s := testStore(t, t.TempDir()+"/d.sqlite3")
 	at := time.Date(2026, 11, 14, 9, 0, 0, 0, time.UTC)
@@ -303,9 +270,6 @@ func TestTheEndAfterAStopKeepsTheStop(t *testing.T) {
 	}
 }
 
-// The step call takes only a start step of a running Execution: an
-// unknown step is refused, as is a step after the end. A second step of
-// the shell keeps the time that the shell was ready first.
 func TestTheStepCallRefusesAnUnknownStepAndAnEndedExecution(t *testing.T) {
 	w := newEnvironmentWorld(t)
 	if rec := w.call(t, "/executions/e1/task", map[string]string{}); rec.Code != http.StatusOK {

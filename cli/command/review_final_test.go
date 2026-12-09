@@ -283,7 +283,6 @@ func TestTheFinalReplyOfOpenPRWritesTheRecordFile(t *testing.T) {
 	if !found || strings.TrimSpace(block) != `solidtrace review final "$dir/record.json"` {
 		t.Fatalf("Expected the Final reply step to give the review final command on the record file, got %q", block)
 	}
-	// update-pr follows open-pr's step 8, so it writes the record with the same command.
 	if step := updatePRStep(t, 8, "final reply"); !strings.Contains(step, "--round <N>") {
 		t.Fatalf("Expected update-pr's final reply to run open-pr's with its round, got %q", step)
 	}

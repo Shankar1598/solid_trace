@@ -8,8 +8,6 @@ import (
 	"github.com/solidtrace/cli/autoupdate"
 )
 
-// autoUpdateCommand turns auto-update on or off. The time of the last try
-// stays.
 func autoUpdateCommand(args []string, env Env) int {
 	if len(args) != 1 || (args[0] != "on" && args[0] != "off") {
 		return wrongCall(env, "auto-update")

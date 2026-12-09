@@ -735,15 +735,10 @@ func findings(l line, text string) []Entry {
 	return out
 }
 
-// isReview is true for a findings entry that is not a decision block: a
-// build decision can come long before the first review, and does not
-// start it.
 func isReview(e Entry) bool {
 	return !isDecisionBlock(e.Findings)
 }
 
-// isDecisionBlock is true for a block of build decisions: it has decisions,
-// and no run and no update.
 func isDecisionBlock(raw json.RawMessage) bool {
 	var b struct {
 		Run, Update, Decisions json.RawMessage
@@ -751,7 +746,6 @@ func isDecisionBlock(raw json.RawMessage) bool {
 	return json.Unmarshal(raw, &b) == nil && b.Run == nil && b.Update == nil && len(b.Decisions) > 0 && string(b.Decisions) != "null"
 }
 
-// blockEntry is the findings entry of the JSON of one block.
 func blockEntry(l line, body []byte) Entry {
 	e := newEntry(l, KindFindings)
 	e.Findings = json.RawMessage("null")

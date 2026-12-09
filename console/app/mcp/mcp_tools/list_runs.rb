@@ -8,8 +8,6 @@ module McpTools
     DEFAULT_SPAN = "30d"
     DEFAULT_LIMIT = 25
     MOST = 500
-    # The columns of a Run's row. get_run gives the others: repository,
-    # folder, base branch and closed.
     COLUMNS = %w[id state reason active run_kind machine_kind vm project title trigger actor pr_url pr_outcome executions last_event_at link summary question].freeze
 
     description <<~TEXT.squish

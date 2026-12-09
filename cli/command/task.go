@@ -118,10 +118,8 @@ func taskListing(args []string, env Env) int {
 	return 0
 }
 
-// taskAddHelp is the next step that adds an Agent task.
 const taskAddHelp = "Run `solidtrace task add <title>` to add an Agent task"
 
-// writeTasks writes the Agent tasks as the table "tasks".
 func writeTasks(w io.Writer, tasks []agenttask.Task) {
 	rows := make([][]string, len(tasks))
 	for i, t := range tasks {
@@ -130,7 +128,6 @@ func writeTasks(w io.Writer, tasks []agenttask.Task) {
 	axi.Table(w, "tasks", []string{"id", "state", "title"}, rows)
 }
 
-// taskSession is the Agent session of a task command and its transcript.
 func taskSession(flagValue string, env Env) (transcript, sessionID string, err error) {
 	sessionID, ok := agentSessionID(flagValue, env)
 	if !ok {

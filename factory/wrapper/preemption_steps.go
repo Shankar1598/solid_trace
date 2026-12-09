@@ -29,7 +29,6 @@ type workSaver interface {
 	checkpoint(ctx context.Context) (savedWork, bool, error)
 	takeOverEnded(ctx context.Context) (savedWork, bool, error)
 	lastCheckpoint() time.Time
-	// saved tells if a save of the Execution was pushed.
 	saved() bool
 }
 
@@ -167,8 +166,6 @@ func (e *execution) endPreempted(ctx context.Context, p dispatcherapi.Preemption
 		p.Problems = append(p.Problems, fmt.Sprintf("the save left out %d more files", len(p.Skipped)-maxSkipped))
 		p.Skipped = p.Skipped[:maxSkipped]
 	}
-	// The messages that the harness did not deliver go back to the
-	// Dispatcher, which sends them again in a new Execution.
 	end := dispatcherapi.ExecutionEnd{Reason: p.Reason, Preemption: &p, Messages: e.messageStates(),
 		Saved: e.saver.saved()}
 	select {

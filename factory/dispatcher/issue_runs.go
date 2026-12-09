@@ -66,10 +66,6 @@ func (c runCause) withStandingTask(prompt string) string {
 		"The notification:\n\n" + prompt
 }
 
-// doneFlags are the flags of a done Run of this cause, from its last
-// report: "Cause report" alone for an Issue or a Monitor Run with a cause
-// report and no PR, else the usual flags. With a PR, a check that passed
-// is still needed: a PR with no passed check keeps "no artifacts".
 func (c runCause) doneFlags(report dispatcherapi.Report, prID int) []string {
 	if c.any() && report.CauseReport != "" && prID == 0 {
 		return []string{dispatcherapi.FlagCauseReport}
@@ -86,23 +82,6 @@ func (s *store) runCause(runID string) (runCause, error) {
 	return causeOf(startedBy, attributes)
 }
 
-// The comments on an Issue. They go through the write-back outbox
-// (ticket_writes) with the connection id issueConnection and the Issue's
-// number as the ticket, so they have its retries and its order:
-//
-//   - execution_ended of a done Run with a cause report and no PR: the
-//     cause report.
-//   - the PR-opened comment of each PR, at the same steps as a tracker
-//     ticket's: with the PR's link, the Run's link, the summary, the
-//     pass/fail list of the checks ("no artifacts" when none passed) and
-//     the cause report, if there is one.
-//
-// No other step comments on the Issue. Console shows each of them with
-// "Factory" and the Run's link as the author: the Dispatcher's own token
-// sends them, with the Run's id.
-
-// issueConnection is the connection id of the write-back steps that go to
-// a SolidTrace Issue. It is not a connection's id (connectionPattern).
 const issueConnection = "@solidtrace-issue"
 
 const stepCauseReport = "cause_report"

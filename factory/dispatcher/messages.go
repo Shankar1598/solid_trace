@@ -37,7 +37,6 @@ var continuedStates = []string{dispatcherapi.StateDone, dispatcherapi.StateFaile
 type notMessageable struct {
 	state  string
 	closed bool
-	// byKind is the refusal of the Run's kind ("" is none).
 	byKind string
 }
 
@@ -119,8 +118,6 @@ func acceptMessageIn(tx *sql.Tx, organizationID, runID string, by actor, text st
 	if why := kindRefusal(kind, actionMessage); why != "" {
 		return accepted, &notMessageable{state: state, byKind: why}
 	}
-	// A Run whose PR has an outcome is closed when no Execution runs:
-	// only its running Execution still takes a message.
 	if closed || (prOutcome != "" && state != dispatcherapi.StateRunning) {
 		return accepted, &notMessageable{state: state, closed: true}
 	}

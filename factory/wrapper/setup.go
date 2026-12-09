@@ -22,9 +22,6 @@ func (e *execution) runSetupCommand(ctx context.Context, environ []string) error
 	cmd.WaitDelay = gitWait
 	var out bytes.Buffer
 	cmd.Stdout = io.MultiWriter(&out, e.log)
-	// A dev environment's setup command starts its background work and
-	// returns. That work keeps its output: a file, not a pipe that closes
-	// when the command returns.
 	var log *os.File
 	if e.environment() {
 		var err error

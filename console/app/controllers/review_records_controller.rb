@@ -12,10 +12,6 @@ class ReviewRecordsController < ApplicationController
     render inertia: "ReviewRecords/Index", props: { review_records: props }
   end
 
-  # One record: the newest of the PR of key, or the record with id, with
-  # the rounds of its PR and the Artifacts of the rounds' Agent
-  # sessions. 404 when the Organization has no Agent Project or EventStore
-  # has no such record.
   def show
     view = ReviewRecordView.new(organization: @current_org, key: params[:key], id: params[:id])
     raise ActiveRecord::RecordNotFound unless view.found?

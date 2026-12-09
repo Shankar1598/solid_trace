@@ -88,7 +88,6 @@ test('the demo starts six Runs; the Runs list and a Run page show them', async (
   }).toPass({ timeout: 90_000, intervals: [1_000, 2_000] })
   await page.screenshot({ path: join(consoleDir, 'tmp', 'demo-runs.png') })
 
-  // The first Run: a PR, two checks that passed, one Artifact and its Agent session.
   await page.goto(`/${ORG}/runs/${runs[0]}`)
   await expect(page.getByRole('link', { name: /\/pulls?\/|pull-requests/ }).first()).toBeVisible()
   await expect(page.locator('[data-section="report"] [data-check]')).toHaveCount(2)
@@ -103,7 +102,6 @@ test('the demo starts six Runs; the Runs list and a Run page show them', async (
   await session.click()
   await expect(page).toHaveURL(/\/agent_sessions\//)
 
-  // The second Run has no artifacts; the third has its question.
   await page.goto(`/${ORG}/runs/${runs[1]}`)
   await expect(page.locator('[data-flag="no-artifacts"]')).toBeVisible()
   await page.goto(`/${ORG}/runs/${runs[2]}`)

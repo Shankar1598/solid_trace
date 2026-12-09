@@ -1,28 +1,4 @@
 #!/bin/sh
-# The commands that make and delete the VM of a dev environment on the local factory stack
-# (README.md, "Dev environments on the local stack"). The Dispatcher runs them in its
-# container (DISPATCHER_ENVIRONMENT_CREATE, DISPATCHER_ENVIRONMENT_DELETE and
-# DISPATCHER_ENVIRONMENT_DISK_DELETE). It runs them with the Docker CLI and the host's Docker
-# socket. Only the local stack gives it these:
-#
-#   environment-vm create VM KIND [PREVIOUS]
-#                                        start an agent machine as the VM: the container
-#                                        <project>-VM, a Nomad client with the node name VM in
-#                                        the node pool KIND, behind its own firewall container,
-#                                        with the kept disk PREVIOUS read only
-#   environment-vm delete VM             remove the VM's containers, and keep its disk
-#   environment-vm delete-disk DISK      remove the kept disk DISK (the name of its VM)
-#
-# The VM is the agent machine of compose.yml, made in the same way. It has the same two
-# images, the same firewall rules and the same Nomad introduction token. But each dev
-# environment has its own pair of containers. The VM's disk is two Docker volumes,
-# <project>-VM-workspace at /workspace and <project>-VM-home at the run user's home, as a dev
-# VM on Google Cloud keeps both on its boot disk.
-#
-# Exit 0 is done. A create of a VM that is complete exits 0 too. A complete VM has its two
-# containers running, and its machine has the introduction token, which the create writes
-# last. A create after a create that stopped before that removes what it made, and makes
-# the VM again. A delete of a VM or of a disk that is not there exits 0 too.
 set -eu
 
 docker=/opt/docker/bin/docker
@@ -31,7 +7,6 @@ op="${1:?create or delete}"
 vm="${2:?the VM}"
 machine="$project-$vm"
 firewall="$project-$vm-firewall"
-# "stack down" removes each container with this label.
 label="factory-local.environment-of=$project"
 
 case "$op" in
@@ -43,9 +18,7 @@ create)
     $docker exec "$machine" test -s /var/lib/nomad/client/intro_token.jwt; then
     exit 0
   fi
-  # What an earlier create that stopped half-way left.
   $docker rm -f "$machine" "$firewall" >/dev/null 2>&1
-  # The settings of the agent-firewall service of compose.yml: change both together.
   $docker run --detach --name "$firewall" --label "$label" --hostname "$vm" --network "${project}_factory" \
     --cap-add NET_ADMIN --env DISPATCHER_PORT=7600 --memory 32m factory-local/agent-firewall:dev >/dev/null
   for _ in $(seq 1 30); do
@@ -59,9 +32,6 @@ create)
   for part in workspace home; do
     $docker volume create --label "$label" "$project-$vm-$part" >/dev/null
   done
-  # The kept disk PREVIOUS, read only, at the place of a root file system: the wrapper mounts
-  # /mnt/previous-disk at ~/previous (WRAPPER_PREVIOUS_DISK). A disk that is not there is a
-  # failure: the Dispatcher tries again, and makes the VM with no disk after 2 failures.
   set --
   if [ -n "$previous" ]; then
     for part in workspace home; do
@@ -71,7 +41,6 @@ create)
     set -- --volume "$project-$previous-workspace:/mnt/previous-disk/workspace:ro" \
       --volume "$project-$previous-home:/mnt/previous-disk/home/agent:ro"
   fi
-  # The settings of the agent-machine service of compose.yml: change both together.
   $docker run --detach --name "$machine" --label "$label" --network "container:$firewall" \
     --cap-add SYS_ADMIN --security-opt apparmor=unconfined --cgroupns private \
     --volume "${project}_nomad-bin:/opt/nomad/bin:ro" --memory 1536m --cpus 2 --pids-limit 2048 \

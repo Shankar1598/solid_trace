@@ -204,8 +204,6 @@ func TestTheRunEventOfAPlacedExecutionCarriesTheReasonThatItStarts(t *testing.T)
 	}
 }
 
-// A dev environment's Execution (form interactive) waits for its own VM:
-// after 10 minutes with no machine, it gives the warning Log too.
 func TestADevEnvironmentThatWaitsMoreThanTenMinutesForItsVMGivesAWarningLog(t *testing.T) {
 	env := environmentEnv(t, factorytest.WithRunner(&noVMRunner{}))
 	ana := developer(env, "Ana")

@@ -6,10 +6,6 @@ import (
 	"github.com/solidtrace/cli/capture"
 )
 
-// A remote that is a local path, has a part that leads out of the
-// workspace, or has a character that is not printable (a newline from %0A, a Unicode
-// line separator or a bidi control) has
-// no name: an entry of the list never matches it, and no output shows it.
 func TestNormaliseGivesNoNameForALocalPathOrAPartThatLeadsAway(t *testing.T) {
 	for _, remote := range []string{
 		"/srv/git/acme/shop.git",

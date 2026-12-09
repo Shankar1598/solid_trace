@@ -1,14 +1,5 @@
 # frozen_string_literal: true
 
-# An Admin's changes on Organization settings → Agent sessions: the turn-on,
-# which makes the Organization's Agent Project, the saves of its captured
-# repositories and of their task lists, the saves of its Artifact Retention,
-# and the saves and the removes of its forge tokens (PR states). The turn-on
-# needs at least one captured repository. The turn-on, and each save that
-# adds entries, needs the Admin's confirm of NOTICE, which is recorded as a
-# CaptureConfirmation with who, when and the entries it was for. A save that
-# only removes entries needs none. The caller checks that the user is an
-# Admin.
 class AgentSessionsSettings
   NOTICE = "I told the engineers whose Agent sessions in these repositories upload, " \
            "and that each member of the Organization can read them"

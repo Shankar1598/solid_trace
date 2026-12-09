@@ -8,8 +8,6 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// The wrapper never sends a check or an artifact path that the
-// Dispatcher refuses, so only a direct call reaches these rules.
 func TestCheckArtifactRefusesWhatTheWrapperNeverSends(t *testing.T) {
 	long := strings.Repeat("x", dispatcherapi.MaxCheckText+1)
 	many := func(n int, v string) []string {

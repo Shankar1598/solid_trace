@@ -64,7 +64,6 @@ interface AgentSessionProps {
   review_record: SessionReviewRecord | null
   review_record_known: boolean
   artifacts: Artifact[]
-  /** The place of the step that the page's link names: the timeline starts at it. Null for none. */
   linked_step: string | null
 }
 

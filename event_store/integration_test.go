@@ -61,26 +61,18 @@ type TestEnv struct {
 	SpanProcessor      *spanprocessing.Processor
 	FlakySpans         *flakySpanStore
 	AgentFileProcessor *agentprocessing.Processor
-	// AgentParser is the parse, which makes each stored .jsonl line into a
-	// Log of the Agent Project, into FlakyLogs.
-	AgentParser *agentprocessing.Parser
-	// ConsoleSettings reads Console's settings, as Retention.
-	ConsoleSettings *storage.ConsoleSettings
-	Artifacts       *storage.Artifacts
-	// LogCleanup cleans up every family of day tables, Spans' too.
-	LogCleanup  *logprocessing.Cleanup
-	LogsHandler *handler.LogsHandler
-	// SQL runs SQL queries, each as its Project's SQL user, within
-	// SQLLimits, storage's defaults unless a test changes them.
-	SQL        *storage.ClickHouseSQL
-	SQLLimits  storage.SQLLimits
-	MQWriter   *storage.MessageQueueWriter
-	MQPath     string
-	SQLitePath string
-	// ServerVersion is the version that the agent ingest API says it is,
-	// v0.19.0 unless a test changes it.
-	ServerVersion string
-	ConsoleURL    string
+	AgentParser        *agentprocessing.Parser
+	ConsoleSettings    *storage.ConsoleSettings
+	Artifacts          *storage.Artifacts
+	LogCleanup         *logprocessing.Cleanup
+	LogsHandler        *handler.LogsHandler
+	SQL                *storage.ClickHouseSQL
+	SQLLimits          storage.SQLLimits
+	MQWriter           *storage.MessageQueueWriter
+	MQPath             string
+	SQLitePath         string
+	ServerVersion      string
+	ConsoleURL         string
 
 	LogTransforms *logtransform.Transforms
 

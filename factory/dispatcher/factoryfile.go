@@ -32,16 +32,10 @@ type factoryFile struct {
 	AllowedHosts []string             `json:"allowed_hosts,omitempty"`
 	Limits       dispatcherapi.Limits `json:"limits"`
 	SaveExclude  []string             `json:"save_exclude,omitempty"`
-	// Environment is the file's [environment]: what a dev environment's
-	// Execution runs in place of Setup, and its limits in place of
-	// Limits.
-	Environment environmentFile `json:"environment"`
+	Environment  environmentFile      `json:"environment"`
 }
 
-// environmentFile is the [environment] of a factory file.
 type environmentFile struct {
-	// Setup is the command that starts the dev environment's background
-	// work (such as the dev stack) and returns.
 	Setup  string               `json:"setup,omitempty"`
 	Limits dispatcherapi.Limits `json:"limits"`
 }
@@ -50,9 +44,6 @@ func (f factoryFile) limits() dispatcherapi.Limits {
 	return withDefaults(f.Limits, defaultLimits)
 }
 
-// environmentLimits are the limits of a dev environment's Execution: the
-// file's [environment] limits, with the default for each that it does
-// not set.
 func (f factoryFile) environmentLimits() dispatcherapi.Limits {
 	return withDefaults(f.Environment.Limits, dispatcherapi.Limits{
 		IdleSeconds:  int64(dispatcherapi.DefaultEnvironmentIdleLimit / time.Second),
@@ -60,8 +51,6 @@ func (f factoryFile) environmentLimits() dispatcherapi.Limits {
 	})
 }
 
-// executionOf is the setup command and the limits of an Execution of a
-// Run of kind.
 func (f factoryFile) executionOf(kind dispatcherapi.RunKind) (setup string, limits dispatcherapi.Limits) {
 	if kind == dispatcherapi.RunEnvironment {
 		return f.Environment.Setup, f.environmentLimits()
@@ -69,8 +58,6 @@ func (f factoryFile) executionOf(kind dispatcherapi.RunKind) (setup string, limi
 	return f.Setup, f.limits()
 }
 
-// withDefaults is l with the limit of defaults for each that it does not
-// set.
 func withDefaults(l, defaults dispatcherapi.Limits) dispatcherapi.Limits {
 	if l.IdleSeconds > 0 {
 		defaults.IdleSeconds = l.IdleSeconds
@@ -237,10 +224,6 @@ func (d *Dispatcher) parseFactoryFile(body []byte) (factoryFile, string) {
 	return f, ""
 }
 
-// checkMachineKind is the problem with a machine kind that the operator
-// did not define, or that is an environment kind: a task Run never goes
-// to an environment kind. A Dispatcher with no kinds (no Runner on Nomad)
-// takes each name.
 func (d *Dispatcher) checkMachineKind(name string) string {
 	if len(d.config.MachineKinds) == 0 {
 		return ""

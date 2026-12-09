@@ -135,12 +135,6 @@ type checkedBlock struct {
 
 var roundPattern = regexp.MustCompile(`^[1-9][0-9]*$`)
 
-// Check checks a record against the digest that it was made from: that each
-// value is known, that each claim cites events of the digest, that each
-// finding and decision of each block is in the record, that each outcome
-// agrees with its events, and that each acceptance criterion and decision
-// agrees with the others (acceptanceProblems). An error is a digest or a
-// record that is not valid JSON of their shape.
 func Check(digestJSON, recordJSON []byte) (CheckResult, error) {
 	var d Digest
 	if err := json.Unmarshal(digestJSON, &d); err != nil {
@@ -341,9 +335,6 @@ func (c *checker) blocks() {
 	}
 }
 
-// decisions checks that each decision of each decision block is in the
-// record, with a supersedes when the block gives one, and that each
-// decision cites events of the digest.
 func (c *checker) decisions() {
 	for _, e := range c.d.Events {
 		if e.Kind != KindFindings || !isDecisionBlock(e.Findings) {
@@ -378,7 +369,6 @@ func (c *checker) decisions() {
 	}
 }
 
-// runKey is a block's run in the transcript that wrote it.
 type runKey struct {
 	session, writer string
 	blockRun        int

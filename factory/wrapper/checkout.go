@@ -23,12 +23,8 @@ const (
 	pushRetryWait = 2 * time.Second
 )
 
-// factoryCommitter is the git identity of the agent's commits on the run
-// user's new home.
 var factoryCommitter = dispatcherapi.Committer{Name: "SolidTrace Factory", Email: "factory@solidtrace.invalid"}
 
-// committer is the git identity of the Execution's commits and of its
-// WIP save: the person who started a dev environment, else the factory.
 func (e *execution) committer() dispatcherapi.Committer {
 	if e.task.Committer != nil {
 		return *e.task.Committer
@@ -36,14 +32,6 @@ func (e *execution) committer() dispatcherapi.Committer {
 	return factoryCommitter
 }
 
-// setup makes the workspace, the run user's home and the caches folder
-// for the run user, writes the forge token and the git configuration
-// outside the checkout, and clones the repository into its fixed checkout
-// path as the run user, on the Run's branch: the first Execution makes
-// the branch from the base branch, and a later one checks it out. Root
-// writes each file before the run user's first process (the first git
-// call), and after it writes in no folder of the run user's. Then it runs
-// the setup command.
 func (e *execution) setup(ctx context.Context, environ []string) error {
 	if err := e.checkoutRun(ctx, environ); err != nil {
 		return err
@@ -54,12 +42,7 @@ func (e *execution) setup(ctx context.Context, environ []string) error {
 	return nil
 }
 
-// checkoutRun is the setup with no setup command: the folders, the
-// secret files, the clone on the Run's branch, the restore of the saved
-// work, and the Agent session directory.
 func (e *execution) checkoutRun(ctx context.Context, environ []string) error {
-	// A save before the harness or the terminal starts must not replace an
-	// older save (e.restoring).
 	e.restoring.Store(e.task.Restore != nil || e.interactive())
 	repository, err := checkRepository(e.task.Repository)
 	if err != nil {
@@ -112,10 +95,6 @@ func (e *execution) checkoutRun(ctx context.Context, environ []string) error {
 		return err
 	}
 	branch := e.task.Branch
-	// A dev environment always clones its base branch. Its wrapper does
-	// not push the Run's branch, and the agent of a task Run can push a
-	// commit of its choice to it. The work of a dev environment comes
-	// back from its recorded save (restoreWork).
 	pushed := false
 	if !e.environment() {
 		_, code, err := e.git(ctx, environ, "", "ls-remote", "--exit-code", "--heads", "--", e.task.CloneURL,
@@ -221,7 +200,6 @@ func (e *execution) writeGitConfig(secrets string) error {
 		return errors.New("the task's committer has a new line")
 	}
 	b.WriteString("[user]\n\tname = " + gitValue(committer.Name) + "\n\temail = " + gitValue(committer.Email) + "\n")
-	// The run user's own file in its home: no secret is in it.
 	path := e.cfg.gitConfig()
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
@@ -450,10 +428,6 @@ func objectID(s string) bool {
 	return true
 }
 
-// cleanUp deletes the workspace, the run user's home and the secrets after
-// the Execution. The caches stay. A dev environment keeps its workspace
-// and its home: the delete of its VM keeps the VM's disk for the person's
-// next dev environment, with the files that the WIP save does not keep.
 func (e *execution) cleanUp() {
 	e.removeSecrets()
 	if e.environment() {
@@ -472,19 +446,8 @@ func (e *execution) removeSecrets() {
 	}
 }
 
-// secretsMountOptions are the options of the tmpfs mount of the secrets
-// directory: root's, 0700 until the wrapper shares it, with no set-user-ID
-// programs, no device files and no programs that run from it. The secret
-// files are small.
 const secretsMountOptions = "mode=0700,size=16m,nosuid,nodev,noexec"
 
-// makeSecrets makes the secrets directory of the Execution. It is root's:
-// the run user reads its files and cannot change them. It is a tmpfs
-// mount (memory), so that a token never gets to the disk: the delete of
-// a dev environment's VM keeps the VM's disk for days, also when the VM is
-// lost before the end deletes the secrets. A wrapper that cannot mount
-// (such as in a container with no right to mount, on the local stack)
-// keeps the secrets on the disk, and writes why to its log.
 func (e *execution) makeSecrets() error {
 	secrets := e.cfg.secrets()
 	if err := os.Mkdir(secrets, 0o700); err != nil {
@@ -515,9 +478,6 @@ func (e *execution) deleteSecrets() error {
 	return os.Remove(secrets)
 }
 
-// removeAll is os.RemoveAll, also of a folder that the agent made read
-// only. A folder that is a mount point (a disk or a volume of its own)
-// stays, with no contents.
 func removeAll(dir string) error {
 	if emptied(dir, os.RemoveAll(dir)) {
 		return nil
@@ -535,8 +495,6 @@ func removeAll(dir string) error {
 	return err
 }
 
-// emptied tells if os.RemoveAll of dir, which gave err, left nothing in
-// dir: it removed dir, or dir is a mount point (EBUSY) with no contents.
 func emptied(dir string, err error) bool {
 	if err == nil {
 		return true

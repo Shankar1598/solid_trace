@@ -9,10 +9,6 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// The create command of a dev environment's VM fails: the Run's reason
-// says so with the error, also when the failure came before the
-// dispatch. A create that then works brings the reason back to the wait
-// for a VM.
 func TestAFailedCreateOfTheVMIsTheReasonOfTheDevEnvironment(t *testing.T) {
 	for _, before := range []bool{false, true} {
 		s := testStore(t, filepath.Join(t.TempDir(), "d.sqlite3"))
@@ -46,10 +42,6 @@ func TestAFailedCreateOfTheVMIsTheReasonOfTheDevEnvironment(t *testing.T) {
 	}
 }
 
-// A dev environment whose first VM does not join in the start wait ends,
-// with the create's error in its reason. Its Execution that waits ends,
-// and the VM loop then deletes its VM. A dev environment whose Execution
-// the Runner placed does not end so.
 func TestADevEnvironmentWithNoVMEndsAfterTheStartWait(t *testing.T) {
 	s := testStore(t, filepath.Join(t.TempDir(), "d.sqlite3"))
 	at := time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)

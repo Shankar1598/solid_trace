@@ -13,9 +13,6 @@ export async function useTheme(page: Page, info: TestInfo) {
   }, scheme)
 }
 
-// idle: false shoots without waiting for the network to settle, for a
-// loading state whose requests a test holds open. The wait stops after 5 s,
-// so one request that never ends does not use up the test's time.
 export async function shoot(page: Page, name: string, opts: { fullPage?: boolean; idle?: boolean } = {}) {
   const info = test.info()
   const dir = join(root, set)

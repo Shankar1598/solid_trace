@@ -13,8 +13,6 @@ import (
 	"strings"
 )
 
-// bitbucketUserURL is the Bitbucket Cloud API call that checks an email and
-// a token.
 const bitbucketUserURL = "https://api.bitbucket.org/2.0/user"
 
 const bitbucketTokenHelp = `open-pr and update-pr need a Bitbucket API token on bitbucket.org. To make one:

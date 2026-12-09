@@ -28,9 +28,6 @@ class RunsController < ApplicationController
                                           run_memory: Dispatcher.on? ? InertiaRails.defer { memory(params[:id]) } : nil }
   end
 
-  # One Artifact that a report of the Run names, from its Agent
-  # session: an image inline, each other file as a download, never sniffed.
-  # 404 for a file that no report of the Run names.
   def artifacts
     view = RunView.new(organization: @current_org, id: params[:id])
     raise ActiveRecord::RecordNotFound unless view.found?

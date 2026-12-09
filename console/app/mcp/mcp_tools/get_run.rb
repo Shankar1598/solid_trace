@@ -45,8 +45,6 @@ module McpTools
 
       detail = RunDetail.new(answer).to_h.merge(run_task_lists(answer))
       detail = detail.merge(run_memory(id)) if Dispatcher.on?
-      # A dev environment's attach command comes first: it is what a person
-      # reads its Run for.
       environment = RunView.environment(answer["run"], Array(answer["events"]))
       detail = environment.merge(detail) if environment
       json(detail, link: links.run(organization, id))

@@ -1,11 +1,3 @@
-// Package nomadrunner is the Runner of the MVP: Nomad. Each machine kind
-// has a parameterized batch job, in the node pool of the kind's name. An
-// Execution is one dispatch of that job, with the Run id and the first
-// Execution's id in the meta. An Execution that must run on one node (a
-// dev environment's VM) has its own batch job from the same template,
-// with a constraint on the node's name. The job reserves all the memory of the
-// machine, so one Run works on each machine. Nomad never restarts or
-// reschedules the task.
 package nomadrunner
 
 import (
@@ -168,8 +160,6 @@ func (r *Runner) kind(name string) (dispatcher.MachineKind, bool) {
 	return dispatcher.FindMachineKind(r.cfg.Kinds, r.cfg.DefaultKind, name)
 }
 
-// ours tells if a job is a dispatch of one of the Runner's jobs, or the
-// own job of an Execution on one node (registerOnNode).
 func (r *Runner) ours(jobID string) bool {
 	parent, child, ok := strings.Cut(jobID, "/")
 	if !ok || (!strings.HasPrefix(child, "dispatch-") && !strings.HasPrefix(child, executionJobMark)) {
@@ -211,8 +201,6 @@ func (r *Runner) Dispatch(ctx context.Context, e dispatcher.RunnerExecution) (st
 	return resp.DispatchedJobID, nil
 }
 
-// executionJobMark starts the part after the kind's job in the ID of an
-// Execution's own job: <JobPrefix>-<kind>/execution-<execution>.
 const executionJobMark = "execution-"
 
 // registerOnNode registers the Execution's own batch job, which runs only
@@ -236,8 +224,6 @@ func (r *Runner) registerOnNode(ctx context.Context, kind dispatcher.MachineKind
 	return id, nil
 }
 
-// register registers the kind's job, one time for each Runner, so that a
-// change of the template or of the kind applies after a restart.
 func (r *Runner) register(ctx context.Context, kind dispatcher.MachineKind) error {
 	r.mu.Lock()
 	done := r.registered[kind.Name]

@@ -12,28 +12,14 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// The VM loop runs the operator's commands on the VMs of the dev
-// environments (environment.go has the VM's name and the commands'
-// template).
-
-// runVM is a VM of a dev environment, as the store keeps it (vms).
 type runVM struct {
-	run, vm, machineKind string
-	// ended is true when the Run ended and no Execution of it is live:
-	// the wrapper's end (the WIP save) is done.
-	ended bool
-	// replaced is true when the VM is not the Run's current VM: it did
-	// not come back in the wait limit, and a new VM replaced it.
-	replaced bool
-	// created is true after the create command exited 0.
-	created bool
-	// createError and deleteError are the last failure of each command
-	// ("" is none).
+	run, vm, machineKind     string
+	ended                    bool
+	replaced                 bool
+	created                  bool
 	createError, deleteError string
 }
 
-// vmOp is a command of the operator: on the VM of a dev environment, or
-// on a kept disk (disks.go).
 type vmOp string
 
 const (
@@ -42,30 +28,19 @@ const (
 	diskDelete vmOp = "disk delete"
 )
 
-// vmCommand is a command of the operator: on the VM vm of the dev
-// environment run, or (diskDelete) on the kept disk disk of a VM of run.
 type vmCommand struct {
 	op                   vmOp
 	run, vm, machineKind string
 	disk                 string
-	// failed is true when the same command failed before.
-	failed bool
-	// replaced is runVM.replaced.
-	replaced bool
+	failed               bool
+	replaced             bool
 }
 
-// vmOpSpec is what is different for each vmOp.
 type vmOpSpec struct {
-	// setting is the Config setting of the command's template, template
-	// gives its value, and word is the word in it that becomes the name of
-	// the command's target.
-	setting, word string
-	template      func(Config) string
-	// noun names the target in an error and in a key, and attribute names
-	// it in a Log.
+	setting, word   string
+	template        func(Config) string
 	noun, attribute string
-	// record keeps the result of the command.
-	record func(*store, vmCommand, error, time.Time) error
+	record          func(*store, vmCommand, error, time.Time) error
 }
 
 var vmOps = map[vmOp]vmOpSpec{
@@ -78,22 +53,10 @@ var vmOps = map[vmOp]vmOpSpec{
 		record: (*store).recordDiskDelete},
 }
 
-// target is the name of what c works on: its disk or its VM.
 func (c vmCommand) target() string { return cmp.Or(c.disk, c.vm) }
 
-// key is what c works on, so that one command at a time runs on each: the
-// create and the delete of a VM have the same key, and the delete of its
-// disk has another one.
 func (c vmCommand) key() string { return vmOps[c.op].noun + " " + c.target() }
 
-// vmCommands are the commands that bring the VMs that are not deleted to
-// what their Runs need: a create for the current VM of a Run that has
-// not ended, and a delete for a VM of a Run that ended and for a VM that
-// a new VM replaced. A Run that ends before its create gets no create:
-// the delete comes first, and a delete of a VM that does not exist is
-// done. A command that failed is in the list again only with retry, so
-// that the Dispatcher tries it again at the next retry pass, not at each
-// wake.
 func vmCommands(vms []runVM, retry bool) []vmCommand {
 	var commands []vmCommand
 	for _, v := range vms {
@@ -113,16 +76,10 @@ func vmCommands(vms []runVM, retry bool) []vmCommand {
 	return commands
 }
 
-// vmRetryEvery is how often the VM loop tries again each command that
-// failed. Each pass also runs a command that no wake ran, such as the
-// delete of a Run that ended while the Dispatcher was stopped.
 const vmRetryEvery = time.Minute
 
-// vmCommandWait is the longest time of one command. Then the Dispatcher
-// kills it, and tries it again at the next retry pass.
 const vmCommandWait = 10 * time.Minute
 
-// maxVMError is the longest error of a command that the Run keeps.
 const maxVMError = 2000
 
 func (s *store) wakeVMs() {
@@ -132,14 +89,6 @@ func (s *store) wakeVMs() {
 	}
 }
 
-// vmLoop runs vmCommands at each wake, and with retry at the start and
-// at each tick of every. It runs the commands of different VMs at the
-// same time, also two VMs of one Run (the delete of a replaced VM and
-// the create of the new one), and one command at a time for each VM: so
-// a delete that follows a create that has not ended waits for it. The
-// read and the start of the commands hold mu: a command that ends records
-// its result before it frees its VM, so the loop never reads a VM as
-// before a command that ended, and runs the command again.
 func (d *Dispatcher) vmLoop(ctx context.Context, every time.Duration) {
 	var running sync.WaitGroup
 	defer running.Wait()
@@ -170,8 +119,6 @@ func (d *Dispatcher) vmLoop(ctx context.Context, every time.Duration) {
 				mu.Lock()
 				delete(busy, key)
 				mu.Unlock()
-				// A create that waits for a disk wakes nothing: the wake
-				// would run it again at once.
 				if ran {
 					d.store.wakeVMs()
 				}
@@ -189,14 +136,6 @@ func (d *Dispatcher) vmLoop(ctx context.Context, every time.Duration) {
 	}
 }
 
-// runVMCommand runs c and keeps its result. Before the delete of a Run's
-// current VM, it stops the Run's workloads on the Runner: a job that
-// waits for the VM's node would wait for ever. The delete of a replaced
-// VM stops none: the Execution that waited for it ended at the
-// replacement, and the Run's next Execution waits for the new VM. A
-// command that the Dispatcher's stop killed keeps no result: the next
-// start runs it again. A create does not run while it waits for the kept
-// disk that its VM mounts (prepareCreate). It tells if it ran the command.
 func (d *Dispatcher) runVMCommand(ctx context.Context, c vmCommand) bool {
 	if c.op == vmDelete && !c.replaced {
 		d.stopWorkloads(ctx, c.run)
@@ -237,11 +176,6 @@ func (d *Dispatcher) runVMCommand(ctx context.Context, c vmCommand) bool {
 	return true
 }
 
-// prepareCreate is the kept disk that the create c gives its VM
-// (choosePreviousDisk), and wait is true when the create must wait for
-// that disk. The disk is of the same base branch. A dev environment that
-// names no base branch is of the repository's default branch, which the
-// Dispatcher keeps at the dispatch, after the create: it keeps it now.
 func (d *Dispatcher) prepareCreate(ctx context.Context, c vmCommand) (previous string, wait bool, err error) {
 	if run, err := d.store.runCheckout(c.run); err == nil && run.baseBranch == "" && d.branchReads.due(c.run, d.now()) {
 		d.keepDefaultBranch(ctx, c.run, run)
@@ -249,18 +183,11 @@ func (d *Dispatcher) prepareCreate(ctx context.Context, c vmCommand) (previous s
 	return d.store.choosePreviousDisk(c.vm, d.now())
 }
 
-// branchReads is when prepareCreate last read the repository's default
-// branch for each dev environment that names no base branch. While a
-// create waits for a disk, the VM loop runs it at each pass: a forge that
-// fails, or that does not answer for a minute, is read once each
-// vmRetryEvery for a Run, not at each pass.
 type branchReads struct {
 	mu   sync.Mutex
 	runs map[string]time.Time
 }
 
-// due tells if the read for the Run runID can run at now, and then
-// records it. It forgets the reads that are vmRetryEvery old.
 func (b *branchReads) due(runID string, now time.Time) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -279,8 +206,6 @@ func (b *branchReads) due(runID string, now time.Time) bool {
 	return true
 }
 
-// stopWorkloads stops each workload of the Run's Executions on the
-// Runner. A stop of a workload that ended does nothing.
 func (d *Dispatcher) stopWorkloads(ctx context.Context, runID string) {
 	workloads, err := d.store.workloadsOfRun(runID)
 	if err != nil {
@@ -295,19 +220,12 @@ func (d *Dispatcher) stopWorkloads(ctx context.Context, runID string) {
 	}
 }
 
-// stopWorkload stops the workload w on the Runner, for at most
-// runnerStopWait: a Runner that does not answer does not hold the VM
-// loop or the dispatch loop.
 func (d *Dispatcher) stopWorkload(ctx context.Context, w string) error {
 	ctx, cancel := context.WithTimeout(ctx, runnerStopWait)
 	defer cancel()
 	return d.runner.Stop(ctx, w)
 }
 
-// runShell runs line with sh -c. Its error has the exit status and the
-// command's output, not line: the Run's reason and the warning Log, which
-// each member sees, name the operation with the error, and the
-// operator's command can have a secret.
 func runShell(ctx context.Context, line string) error {
 	ctx, cancel := context.WithTimeout(ctx, vmCommandWait)
 	defer cancel()
@@ -320,7 +238,6 @@ func runShell(ctx context.Context, line string) error {
 	return nil
 }
 
-// runVMs are the VMs of dev environments that are not deleted.
 func (s *store) runVMs() ([]runVM, error) {
 	rows, err := s.db.Query(`SELECT r.id, v.name, v.machine_kind,
 		r.state IN `+inList(len(endedStates))+` AND NOT EXISTS (SELECT 1 FROM executions e WHERE e.run_id = r.id
@@ -344,11 +261,6 @@ func (s *store) runVMs() ([]runVM, error) {
 	return vms, rows.Err()
 }
 
-// recordVMCommand keeps the result of c on its VM: the time of a
-// command that is done, or the error of one that failed. A create also
-// sets the reason of the Run that waits for the VM (vmWaitReason), so
-// that get_run and the CLI show why no VM comes. A delete that is done
-// keeps the VM's disk (keepDisk).
 func (s *store) recordVMCommand(c vmCommand, result error, at time.Time) error {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -390,7 +302,6 @@ func (s *store) recordVMCommand(c vmCommand, result error, at time.Time) error {
 	return s.commit(tx)
 }
 
-// workloadsOfRun are the workloads of the Run's Executions.
 func (s *store) workloadsOfRun(runID string) ([]string, error) {
 	rows, err := s.db.Query(`SELECT DISTINCT workload FROM executions WHERE run_id = ? AND workload != ''
 		ORDER BY workload`, runID)

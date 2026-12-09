@@ -30,8 +30,6 @@ const uploadEvery = 5 * time.Second
 
 const finalWait = 2 * time.Minute
 
-// artifactsDir is the folder of the project directory whose files upload
-// with the Run's current Agent session (the Run page shows them).
 const artifactsDir = "artifacts"
 
 var sessionFile = regexp.MustCompile(`^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$`)
@@ -70,11 +68,6 @@ func newUploads(cfg config, c *client, task dispatcherapi.Task, log io.Writer, m
 	return u
 }
 
-// prepare makes the project directory and its artifacts/ folder for the
-// run user, and opens the project directory. It runs before the run
-// user's first process: each upload reads through the open directory, so
-// a link that the agent puts in place of the directory (or of a parent)
-// does not give the wrapper (root) a file of another directory.
 func (u *uploads) prepare(r runUser) error {
 	if err := r.mkdirAll(filepath.Join(u.projectDir, artifactsDir)); err != nil {
 		return err
@@ -193,12 +186,6 @@ func (u *uploads) close() {
 	}
 }
 
-// last is the preemption handler's last upload: it stops the uploads
-// during the Execution, sends the last bytes of each file, and gives how
-// many bytes of the current Agent session's transcript SolidTrace has.
-// It fails when SolidTrace has less of the transcript than the disk, or
-// does not have an artifacts/ file as it is on disk. It does not save the
-// Factory memory: the end step does (endPreempted).
 func (u *uploads) last(ctx context.Context) (*uint64, error) {
 	u.stopLoop()
 	u.uploadSessions(ctx, true)
@@ -238,9 +225,6 @@ func (u *uploads) last(ctx context.Context) (*uint64, error) {
 	return &offset, nil
 }
 
-// missingArtifacts are the artifacts/ files on disk whose content SolidTrace
-// does not have (hashes: each path's content hash at SolidTrace). As the
-// upload does, it skips each file that is empty or is not regular.
 func (u *uploads) missingArtifacts(ctx context.Context, hashes map[string]string) ([]string, error) {
 	var missing []string
 	err := filepath.WalkDir(filepath.Join(u.projectDir, artifactsDir), func(p string, d fs.DirEntry, err error) error {
@@ -353,9 +337,6 @@ func (u *uploads) uploadSessions(ctx context.Context, final bool) {
 	}
 }
 
-// claudeEnv is what the harness's environment gets for the uploads: the
-// fixed Claude Code config and project directory, and the artifacts/
-// folder.
 func (u *uploads) claudeEnv(cfg config) []string {
 	return []string{"CLAUDE_CONFIG_DIR=" + cfg.claudeConfig, "CLAUDE_CODE_PROJECT_DIR_NAME=" + cfg.projectName,
 		agentsocket.ArtifactsEnv + "=" + filepath.Join(u.projectDir, artifactsDir)}

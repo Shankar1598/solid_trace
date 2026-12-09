@@ -13,8 +13,6 @@ import (
 	"github.com/solidtrace/factory/forge"
 )
 
-// checkArtifacts checks the wrapper's part of a report: the checks and the
-// artifact paths.
 func checkArtifacts(r dispatcherapi.Report) string {
 	if len(r.Checks) > dispatcherapi.MaxChecks {
 		return fmt.Sprintf("a report has at most %d checks", dispatcherapi.MaxChecks)
@@ -40,10 +38,6 @@ func checkArtifacts(r dispatcherapi.Report) string {
 	return ""
 }
 
-// doneFlags are the flags of a done Run whose last report has checks:
-// no artifacts when no check passed, and No PR when the Run has no PR. A
-// PR opens only from the Run's pushed branch, so a PR is also the proof
-// of the push.
 func doneFlags(checks []dispatcherapi.CheckResult, prID int) []string {
 	flags := []string{}
 	if !anyPassed(checks) {

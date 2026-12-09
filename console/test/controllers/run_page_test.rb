@@ -3,13 +3,6 @@
 require "test_helper"
 require "webmock/minitest"
 
-# The Run page: one Run from its run events, as EventStore's GET
-# /runs/:run_id answers them. It shows the state with its reason, the
-# trigger and actor, the Project, repository, folder and base branch, the
-# PR, the Executions, the events and interventions, the last report with
-# its checks and Artifacts, the Agent sessions and the CLI commands.
-# The Stop button calls the Dispatcher with Console's factory token for the
-# signed-in user. Someone outside the Organization gets 404.
 class RunPageTest < ActionDispatch::IntegrationTest
   include IntegrationTestHelper
 
@@ -192,9 +185,6 @@ class RunPageTest < ActionDispatch::IntegrationTest
     assert_nil view["environment"], "a task Run is not a dev environment"
   end
 
-  # A dev environment: the person's shell on a new VM, with no agent. Its
-  # Run page has the attach command, the VM, the machine kind and the start
-  # steps in place of the take-over, and no report, PR or hand-back.
   test "a dev environment shows its attach command, VM, machine kind and start steps, and no take-over, report or hand-back" do
     attach = "docker exec -i -u engineer env-run_1 sudo -u agent hc connect"
     ana = { kind: "person", id: "7", name: "Ana" }

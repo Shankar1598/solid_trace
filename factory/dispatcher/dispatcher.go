@@ -32,17 +32,10 @@ type Options struct {
 	ReconcileTick   time.Duration
 	ScheduleEvery   time.Duration
 	ScheduleChecked func(at time.Time)
-	// BackstopEvery is how often the backstop looks for Executions past
-	// their total limit plus 15 minutes (backstopEvery when 0).
-	BackstopEvery time.Duration
-	// CloseEvery is the wait between two passes of the close loop
-	// (closeEvery when 0). CloseChecked, when set, gets the clock time of
-	// each pass after the pass.
-	CloseEvery   time.Duration
-	CloseChecked func(at time.Time)
-	// VMRetryEvery is how often the VM loop tries again a command on a
-	// dev environment's VM that failed (vmRetryEvery when 0).
-	VMRetryEvery time.Duration
+	BackstopEvery   time.Duration
+	CloseEvery      time.Duration
+	CloseChecked    func(at time.Time)
+	VMRetryEvery    time.Duration
 }
 
 type Dispatcher struct {
@@ -67,15 +60,10 @@ type Dispatcher struct {
 	identity    *identityCheck
 	allowlist   *allowlist
 	dispatching sync.Map
-	// retries are the dev environments whose later dispatch failed
-	// (dispatchFailed).
-	retries dispatchRetries
-	// branchReads limits the reads of the default branch before a create
-	// (prepareCreate).
+	retries     dispatchRetries
 	branchReads branchReads
-	// prLocks holds one pr call of a Run at a time.
-	prLocks runLocks
-	wake    chan struct{}
+	prLocks     runLocks
+	wake        chan struct{}
 
 	kinds          map[string]WebhookKind
 	trackers       map[string]Tracker
@@ -174,7 +162,6 @@ func Open(config Config, options Options) (*Dispatcher, error) {
 	mux.HandleFunc("GET "+dispatcherapi.Path+dispatcherapi.PersonForgeTokenPath, d.person(d.getPersonForgeToken))
 	mux.HandleFunc("PUT "+dispatcherapi.Path+dispatcherapi.PersonForgeTokenPath, d.person(d.setPersonForgeToken))
 	mux.HandleFunc("DELETE "+dispatcherapi.Path+dispatcherapi.PersonForgeTokenPath, d.person(d.clearPersonForgeToken))
-	// The actions that a Run's kind can refuse, each behind the check.
 	for a, next := range map[runAction]personHandler{actionMessage: d.sendMessage, actionTakeOver: d.takeOverRun,
 		actionHandBack: d.handBackRun, actionInterrupt: d.interruptRun, actionSwitchAccount: d.switchAccount} {
 		mux.HandleFunc(a.route(), d.person(d.refusedByKind(a, next)))
@@ -207,8 +194,6 @@ func Open(config Config, options Options) (*Dispatcher, error) {
 	if d.runner != nil {
 		d.identity = &identityCheck{jwksURL: d.runner.JWKSURL(), http: options.HTTP, now: options.Now}
 		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/task", d.wrapper(d.task))
-		// The wrapper's calls that a Run's kind can refuse, each behind
-		// the check.
 		for a, next := range map[runAction]executionHandler{actionReport: d.report, actionPR: d.pr,
 			actionSessionToken: d.token, actionIdleHandBack: d.takeOverIdle, actionCompareEnd: d.compareEnd} {
 			mux.HandleFunc(a.route(), d.wrapper(refusedByExecutionKind(a, next)))
@@ -244,8 +229,6 @@ func Open(config Config, options Options) (*Dispatcher, error) {
 		go func() { defer d.loops.Done(); d.dispatchLoop(ctx) }()
 		go func() { defer d.loops.Done(); d.watchLoop(ctx) }()
 		go func() { defer d.loops.Done(); d.executionBackstopLoop(ctx) }()
-		// A VM that is not deleted needs the loop also when the operator
-		// removed the last environment kind: its delete is not done yet.
 		vms, err := d.store.runVMs()
 		if err != nil {
 			d.log.Error("could not read the VMs of the dev environments", "error", err)
@@ -384,8 +367,6 @@ func (d *Dispatcher) startRun(w http.ResponseWriter, r *http.Request, p person) 
 		return
 	}
 	if start.Kind == dispatcherapi.RunEnvironment {
-		// The dev environment commits with the person's name and email
-		// as SolidTrace has them now, not as they were at the token's set.
 		hasToken, err := d.store.setStarterCommitter(p.organization.id, p.id, p.committer())
 		if err != nil {
 			d.serverError(w, "read your Personal Bitbucket token", err)

@@ -90,7 +90,6 @@ module McpTools
       url(routes.artifacts_path(org_slug: organization.slug))
     end
 
-    # One Artifact's page.
     def artifact(organization, id)
       url(routes.artifact_path(org_slug: organization.slug, id: id))
     end

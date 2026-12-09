@@ -1,10 +1,8 @@
 # frozen_string_literal: true
 
 module McpTools
-  # One Artifact of an Organization, as its page shows it, and the
-  # text of a Markdown file in pages. EventStore keeps a Markdown file of
-  # at most 1 MiB, more than an MCP client takes in one answer: Claude Code
-  # cuts an answer past 25,000 tokens.
+  # Claude Code cuts an MCP answer past 25,000 tokens, and EventStore keeps
+  # a Markdown file of at most 1 MiB, so the text comes in pages.
   class GetArtifact < Base
     TEXT_CHARS = 40_000
 

@@ -19,13 +19,8 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// reportFile is the file under artifacts/ that each report writes: the
-// full summary, the question and the checks.
 const reportFile = "report.md"
 
-// nextReportFile, in the project directory and not under artifacts/,
-// holds the text of a report until the Dispatcher accepts the report. So
-// no upload sends it.
 const nextReportFile = ".report.md.next"
 
 func (e *execution) check(w http.ResponseWriter, r *http.Request, environ []string) {
@@ -217,13 +212,6 @@ func (t *tail) String() string {
 	return string(t.b)
 }
 
-// addArtifacts adds the wrapper's part to the agent's report: the checks,
-// the delivered-message counter, and the artifact paths, with
-// artifacts/report.md. It writes the report's text to a new file, and
-// gives commit: commit(true) puts the file in the place of
-// artifacts/report.md (the Dispatcher accepted the report), and
-// commit(false) removes it. So artifacts/report.md is always the text of
-// the last report that counts.
 func (e *execution) addArtifacts(report *dispatcherapi.Report) (commit func(accepted bool)) {
 	e.checksMu.Lock()
 	report.Checks = slices.Clone(e.checks)
@@ -246,12 +234,6 @@ func (e *execution) addArtifacts(report *dispatcherapi.Report) (commit func(acce
 	}
 }
 
-// artifactPaths gives the paths of the regular files under artifacts/ of
-// the project directory, as artifacts/<path>, sorted, at most MaxArtifacts,
-// with artifacts/report.md.
-// A link is not an artifact: the upload leaves it out. A path that the
-// Dispatcher refuses (not UTF-8), or that takes more than MaxArtifactPath
-// bytes in JSON, is not an artifact either, and the log tells it.
 func artifactPaths(project fs.FS, log io.Writer) []string {
 	var paths []string
 	_ = fs.WalkDir(project, artifactsDir, func(p string, d fs.DirEntry, err error) error {
@@ -267,7 +249,6 @@ func artifactPaths(project fs.FS, log io.Writer) []string {
 		return nil
 	})
 	slices.Sort(paths)
-	// artifacts/report.md is always in the list.
 	if len(paths) > dispatcherapi.MaxArtifacts-1 {
 		paths = paths[:dispatcherapi.MaxArtifacts-1]
 	}
@@ -276,7 +257,6 @@ func artifactPaths(project fs.FS, log io.Writer) []string {
 	return paths
 }
 
-// reportText is the text of artifacts/report.md.
 func reportText(r dispatcherapi.Report) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Report: %s\n\n", strings.ReplaceAll(r.Outcome, "_", " "))

@@ -36,15 +36,10 @@ type Runner interface {
 var ErrUnknownWorkload = errors.New("the JWT is of no workload of the Runner")
 
 type RunnerExecution struct {
-	Run       string
-	Execution string
-	// MachineKind is the kind of machine: of a task Run, the kind that
-	// the factory file names ("" is the operator's default kind); of an
-	// environment Run, the kind that the person selected.
+	Run         string
+	Execution   string
 	MachineKind string
-	// Node is the name of the one node that the Execution must run on: the
-	// VM of a dev environment ("" is any node of the machine kind).
-	Node string
+	Node        string
 }
 
 const (
@@ -88,8 +83,6 @@ func (d *Dispatcher) dispatchQueued(ctx context.Context) {
 	d.warnLongVMWaits()
 	d.replaceLostVMs(ctx)
 	d.endEnvironmentsWithNoVM(ctx)
-	// A Run that waits on an account limit continues when an account is
-	// free again (at a reset time, or an account that the operator added).
 	if _, err := d.store.continueWaitingRuns(d.now()); err != nil {
 		d.log.Error("could not continue the Runs that wait on an account limit", "error", err)
 	}
@@ -155,8 +148,6 @@ func (d *Dispatcher) dispatch(ctx context.Context, runID string) {
 	}
 }
 
-// checkoutForge is the Forge of the Run's repository, with the connection
-// of the Factory settings, and the repository.
 func (d *Dispatcher) checkoutForge(run checkoutOfRun) (forge.Forge, string, error) {
 	connection, repository := "", run.repository
 	settings, err := d.store.settings(run.organizationID, run.projectID)
@@ -170,11 +161,6 @@ func (d *Dispatcher) checkoutForge(run checkoutOfRun) (forge.Forge, string, erro
 	return f, repository, err
 }
 
-// keepDefaultBranch keeps the repository's default branch as the base
-// branch of the dev environment runID, which names none: the clone is of
-// that branch all the same. So the restore takes a save of the same
-// branch, named or not (environmentRestore). A failure keeps "", and the
-// dev environment starts all the same.
 func (d *Dispatcher) keepDefaultBranch(ctx context.Context, runID string, run checkoutOfRun) {
 	f, repository, err := d.checkoutForge(run)
 	if err == nil {
@@ -190,12 +176,6 @@ func (d *Dispatcher) keepDefaultBranch(ctx context.Context, runID string, run ch
 	}
 }
 
-// dispatchFactoryFile reads the Run's factory file from the default
-// branch, keeps it for the Execution, and adds its extra hosts to the
-// Squid allowlist before the Execution starts. A dev environment's later
-// Execution uses the file that its first dispatch kept, with no read: a
-// lost VM changes nothing of its setup and limits, and a forge error
-// cannot stop its return.
 func (d *Dispatcher) dispatchFactoryFile(ctx context.Context, run checkoutOfRun, executionID string) (factoryFile, error) {
 	file, err := d.runFactoryFile(ctx, &run)
 	if err != nil {
@@ -205,8 +185,6 @@ func (d *Dispatcher) dispatchFactoryFile(ctx context.Context, run checkoutOfRun,
 	if err == nil {
 		err = d.store.setFactoryFile(executionID, encoded)
 	}
-	// The repository's hosts are of its default branch: a file that an
-	// earlier dispatch kept does not change them.
 	if err == nil && run.keptFile == "" {
 		err = d.store.setRepositoryHosts(run.repository, run.folder, file.AllowedHosts, d.now())
 	}
@@ -220,9 +198,6 @@ func (d *Dispatcher) dispatchFactoryFile(ctx context.Context, run checkoutOfRun,
 	return file, nil
 }
 
-// runFactoryFile is the factory file of the Run's next Execution: the
-// file that the dev environment's first dispatch kept, else the file of
-// the repository's default branch. It sets run.repository.
 func (d *Dispatcher) runFactoryFile(ctx context.Context, run *checkoutOfRun) (factoryFile, error) {
 	if run.keptFile != "" {
 		file, err := decodeFactoryFile(run.keptFile)
@@ -240,9 +215,6 @@ func (d *Dispatcher) runFactoryFile(ctx context.Context, run *checkoutOfRun) (fa
 	return d.readFactoryFile(ctx, f, run.repository, run.folder)
 }
 
-// watchLoop reads the Runner's events. An Execution whose wrapper is gone
-// before the wrapper's end call fails its Run: the outcome never comes
-// from a report that no end confirmed.
 func (d *Dispatcher) watchLoop(ctx context.Context) {
 	for seen := 0; ; {
 		events, err := d.runner.Events(ctx, seen)

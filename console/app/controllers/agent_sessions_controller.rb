@@ -18,11 +18,6 @@ class AgentSessionsController < ApplicationController
     render inertia: "AgentSessions/Index", props: { agent_sessions: props }
   end
 
-  # The Agent session page: the header and the first page of the timeline
-  # of one Agent session of the Agent Project, and its Artifacts. 404
-  # when the Organization has no Agent Project or EventStore has no such
-  # Agent session. With step, the place of a step (a link to a message),
-  # the timeline starts at that step, and linked_step is its place.
   def show
     view = AgentSessionView.new(organization: @current_org, id: params[:id], place: params[:step])
     if view.found? && !view.place_found? && view.event_store[:available]

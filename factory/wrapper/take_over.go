@@ -69,13 +69,6 @@ func (e *execution) setupTakeOver(ctx context.Context, environ []string) error {
 	return nil
 }
 
-// renewSecrets makes the secrets directory and the git configuration
-// again for this Execution, on a machine where an Execution before it
-// left the checkout and the run user's home. Root deletes the secrets of
-// that Execution, makes the directory that only root writes, and writes
-// the git configuration with this Execution's token in place of the run
-// user's own .gitconfig, or a link in its place. It follows no link that
-// the run user left. Call it when no process of the run user runs.
 func (e *execution) renewSecrets() error {
 	secrets := e.cfg.secrets()
 	if strings.ContainsAny(secrets, "'\n") {
@@ -93,13 +86,6 @@ func (e *execution) renewSecrets() error {
 	return e.writeGitConfig(secrets)
 }
 
-// interactiveArgs is the command line of the interactive form: the same
-// Agent session, in bypass mode, with the harness's settings (no Stop
-// hook), with AskUserQuestion, and with SolidTrace's MCP server for an
-// Issue or a Monitor Run. With no transcript of the Agent session on the
-// machine (no Execution before started its harness), the session starts
-// with its id, and its first message is that of a headless Execution: the
-// factory's commands and the Run's task.
 func (e *execution) interactiveArgs() []string {
 	args := []string{"--permission-mode", "bypassPermissions", "--settings", e.cfg.harnessSettings()}
 	if e.task.MCP != nil {
@@ -125,8 +111,6 @@ func (e *execution) runInteractive(environ []string) dispatcherapi.ExecutionEnd 
 	if err != nil {
 		return failed(fmt.Errorf("find the wrapper's program: %w", err))
 	}
-	// The core's start is a process of the run user in the cgroup: the
-	// core stays there, and the end kills it.
 	if err := e.startCore(environ); err != nil {
 		return failed(err)
 	}
@@ -174,10 +158,6 @@ func (e *execution) runInteractive(environ []string) dispatcherapi.ExecutionEnd 
 	return e.terminalEnded(e.waitForTerminal(address), dispatcherapi.EndSessionEnded, "")
 }
 
-// startTerminal starts argv in a new hc terminal named name, in the
-// Project's folder, and gives its address. The terminal's holder must be
-// in the Execution's cgroup too, so that the end kills the terminal's
-// program: else the terminal is killed, and the start fails.
 func (e *execution) startTerminal(name string, argv ...string) (string, error) {
 	out, err := e.hc(append([]string{"run", "--bg", "--json", "--no-notify", "--name", name, "--cwd", e.workDir, "--"},
 		argv...)...)
@@ -195,8 +175,6 @@ func (e *execution) startTerminal(name string, argv ...string) (string, error) {
 	return started.Address, nil
 }
 
-// readTerminal reads the hc terminal address (hc get --json). An error
-// has the end of hc's output.
 func (e *execution) readTerminal(address string) (hcTerminal, error) {
 	out, err := e.hc("get", "--json", address)
 	var t hcTerminal
@@ -209,9 +187,6 @@ func (e *execution) readTerminal(address string) (hcTerminal, error) {
 	return t, nil
 }
 
-// terminalEnded ends the Execution after its terminal's program ended
-// with code (nil: not known, as after the end's kill), and gives the end
-// call's body. An end that did not start yet has the reason and why.
 func (e *execution) terminalEnded(code *int, reason, why string) dispatcherapi.ExecutionEnd {
 	if code == nil {
 		unknown := -1
@@ -299,8 +274,7 @@ type hcTerminal struct {
 		State string `json:"state"`
 	} `json:"status"`
 	StatusMS *int64 `json:"status_ms"`
-	// PID is the process of the terminal's program (nil when it ended).
-	PID *int `json:"pid"`
+	PID      *int   `json:"pid"`
 }
 
 func (e *execution) idleSince(t hcTerminal, last, now time.Time, size int64) (time.Time, int64) {
@@ -450,8 +424,6 @@ func (e *execution) checkCore() error {
 		if in, err := e.boundary.Holds(pid); err != nil {
 			return fmt.Errorf("find the hc core in the Execution's cgroup: %w", err)
 		} else if !in && runs(pid) {
-			// A process that ended is in no cgroup: such as the holder of
-			// a shell that exited at once.
 			outside = append(outside, pid)
 		}
 	}

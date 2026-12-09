@@ -42,22 +42,13 @@ type AgentConfig struct {
 	Settings    AgentSettings
 	Files       AgentFiles
 	NotifyFiles func(projectID uint32)
-	// Downloads reads the stored bytes of Agent sessions from ClickHouse.
-	Downloads AgentDownloads
-	// RunEvents stores the Dispatcher's run events as Logs.
-	RunEvents RunEventsIngest
-	// Totals reads the totals of Agent sessions for the totals call.
-	Totals    AgentTotals
-	Artifacts Artifacts
-	// ConsoleURL is Console's URL when the Console URL instance setting is
-	// not set, as CONSOLE_URL gives it. The handler cleans it as Console's
-	// PublicUrls.clean does: no spaces around it, no slash at its end.
-	ConsoleURL string
-	Clock      clock.Clock
-	// Version is the server's version, as SOLIDTRACE_VERSION gives it
-	// (v0.19.0). A version that is not a release, such as dev, accepts a
-	// client of each version.
-	Version string
+	Downloads   AgentDownloads
+	RunEvents   RunEventsIngest
+	Totals      AgentTotals
+	Artifacts   Artifacts
+	ConsoleURL  string
+	Clock       clock.Clock
+	Version     string
 }
 
 type AgentHandler struct {

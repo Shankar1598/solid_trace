@@ -175,9 +175,6 @@ func Normalise(remote string) (string, bool) {
 	return host + "/" + path, true
 }
 
-// printable reports whether each character of s is a letter, mark, number,
-// punctuation, symbol or the ASCII space, so that a name cannot hold a line
-// break, a Unicode line or paragraph separator, or a bidi control.
 func printable(s string) bool {
 	return !strings.ContainsFunc(s, func(r rune) bool { return !unicode.IsPrint(r) })
 }

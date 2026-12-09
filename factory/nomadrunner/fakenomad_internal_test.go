@@ -20,10 +20,6 @@ import (
 	"github.com/solidtrace/factory/dispatcher"
 )
 
-// fakeNomad serves the part of Nomad's HTTP API that the Runner uses.
-// The allocation and node lists are blocking queries, each on its own
-// index, as in Nomad. The allocation list applies the filter of the
-// form `JobID matches "<regexp>"`, the one form that the Runner sends.
 type fakeNomad struct {
 	mu              sync.Mutex
 	index           map[string]uint64
@@ -35,8 +31,7 @@ type fakeNomad struct {
 	stops           []string
 	failStops       int
 	allocationReads int
-	// registered are the jobs of each PUT /v1/jobs.
-	registered []*api.Job
+	registered      []*api.Job
 }
 
 func newFakeNomad(t *testing.T) (*fakeNomad, *Runner) {
@@ -63,10 +58,8 @@ func (f *fakeNomad) update(list string, change func()) {
 	f.changed = make(chan struct{})
 }
 
-// jobFilter is the one filter form of the fake: JobID matches "<regexp>".
 var jobFilter = regexp.MustCompile(`^JobID matches "(.*)"$`)
 
-// filterAllocations are the allocations whose JobID the filter matches.
 func filterAllocations(allocs []*api.AllocationListStub, filter string) ([]*api.AllocationListStub, error) {
 	m := jobFilter.FindStringSubmatch(filter)
 	if m == nil {
@@ -85,7 +78,6 @@ func filterAllocations(allocs []*api.AllocationListStub, filter string) ([]*api.
 	return matched, nil
 }
 
-// job adds a dispatched job of the Runner for an Execution.
 func (f *fakeNomad) job(execution string) string {
 	id := "factory-execution-default/dispatch-1-" + execution
 	f.update("", func() { f.jobs[id] = &api.Job{ID: &id, Meta: map[string]string{MetaExecution: execution}} })
@@ -230,10 +222,6 @@ func TestWorkloadKnowsOnlyTheAllocationsOfTheRunnersJobsInItsNamespace(t *testin
 	}
 }
 
-// An Execution on one node (a dev environment's VM) has its own job: the
-// kind's template, with a constraint on the node's name and the Run and
-// the Execution in the job's meta. The Runner follows its allocation,
-// knows its workload identity, and stops it, as for a dispatch.
 func TestAnExecutionOnOneNodeHasItsOwnJobWithTheNodesConstraint(t *testing.T) {
 	f, r := newFakeNomad(t)
 	workload, err := r.Dispatch(t.Context(), dispatcher.RunnerExecution{Run: "r1", Execution: "e1",
@@ -278,7 +266,6 @@ func TestAnExecutionOnOneNodeHasItsOwnJobWithTheNodesConstraint(t *testing.T) {
 	if err := r.Stop(t.Context(), want); err != nil || !slices.Contains(f.stopped(), want) {
 		t.Errorf("the stop: %v, stopped %v", err, f.stopped())
 	}
-	// A job of another kind's name, or another form, is not the Runner's.
 	for _, other := range []string{"factory-execution-other/execution-e1", "factory-execution-default/e1"} {
 		if r.ours(other) {
 			t.Errorf("the job %s is the Runner's", other)
@@ -286,8 +273,6 @@ func TestAnExecutionOnOneNodeHasItsOwnJobWithTheNodesConstraint(t *testing.T) {
 	}
 }
 
-// A Runner that starts again has no map of its jobs: it reads the
-// Execution of an Execution's own job from the job's meta.
 func TestARunnerThatStartsAgainFollowsTheJobOfAnExecutionOnOneNode(t *testing.T) {
 	f, first := newFakeNomad(t)
 	workload, err := first.Dispatch(t.Context(), dispatcher.RunnerExecution{Run: "r1", Execution: "e1",

@@ -1,14 +1,5 @@
 # frozen_string_literal: true
 
-# The Artifacts of an Organization by Agent session, as a member sees
-# them on the Artifacts page: the limit Agent sessions with the
-# newest uploads (PAGE_SIZE when left out), newest first, each with all its
-# files in upload order, its facts from EventStore and its Review record.
-# With before, the page starts after that Cursor. older is the Cursor of
-# the next page, nil on the last page.
-# A session's facts are nil when EventStore cannot answer, or has not
-# stored the session yet. review_records_known is false when EventStore
-# cannot give the Review records: then a nil review_record says nothing.
 class ArtifactsView
   include EventStoreView
 
@@ -34,9 +25,6 @@ class ArtifactsView
     end
   end
 
-  # A session's newest upload as text that sorts as the time does.
-  # EventStore writes created_at with six fraction digits, and a row that
-  # Rails wrote leaves out a zero fraction. Padded, both compare exactly.
   NEWEST = "substr(MAX(created_at) || '.000000', 1, 26)"
 
   def initialize(organization:, limit: PAGE_SIZE, before: nil)

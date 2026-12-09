@@ -197,8 +197,6 @@ func TestThePushEnvironmentHasNoGitConfigurationOfTheAgent(t *testing.T) {
 	}
 }
 
-// A committer with a new line would add lines to the run user's git
-// configuration: the wrapper refuses it and writes no configuration.
 func TestAGitConfigOfACommitterWithANewLineIsRefused(t *testing.T) {
 	for _, c := range []dispatcherapi.Committer{
 		{Name: "Ana\n[core]\n\tpager = x", Email: "ana@example.com"},

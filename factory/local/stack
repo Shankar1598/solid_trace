@@ -31,11 +31,9 @@ if [ "${FACTORY_STACK_DISPATCHER:-}" = 1 ]; then
   with_dispatcher=true
   files+=(-f "$here/compose.dispatcher.yml")
   export FACTORY_STACK_STATE="${FACTORY_STACK_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/solidtrace-factory/$project}"
-  # The group of the host's Docker socket, for the VM commands of the dev environments.
   FACTORY_STACK_DOCKER_GID="$(stat -c %g /var/run/docker.sock)"
   export FACTORY_STACK_DOCKER_GID
 fi
-# The dev environments' machine kind on this stack, and its maximum.
 environment_kind=dev-local
 # "-p" first: COMPOSE_PROJECT_NAME in the environment comes before the file's "name".
 compose() { docker compose -p "$project" "${files[@]}" "$@"; }
@@ -173,8 +171,6 @@ environment_pool() {
     nomad node pool apply - >/dev/null
 }
 
-# Removes the VMs of the dev environments (environment-vm), and their disks, which compose
-# does not know.
 remove_environment_vms() {
   local vms disks
   vms="$(docker ps -aq --filter "label=factory-local.environment-of=$project")"

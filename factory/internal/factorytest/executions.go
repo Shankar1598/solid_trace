@@ -139,28 +139,20 @@ type Runner struct {
 	key      *rsa.PrivateKey
 	jwks     *httptest.Server
 
-	mu         sync.Mutex
-	scripts    []string
-	executions []string
-	// kinds are the machine kinds that the Dispatcher asked for, by
-	// Execution.
-	kinds map[string]string
-	// nodes are the nodes that the Dispatcher asked for, by Execution: the
-	// VM of a dev environment.
-	nodes    map[string]string
-	harness  string
-	runUser  *user.User
-	broken   bool
-	noDocker bool
-	// uploadEvery is the wrappers' upload interval (0: UploadEvery).
-	uploadEvery time.Duration
-	pathFirst   string
-	before      func(execution string)
-	// held is true while the Runner has no machine (HoldMachines), and
-	// waiting are the wrappers that wait for one.
-	held    bool
-	waiting []fakerunner.Execution
-	// keepSessions gives each Execution the same Claude Code directory.
+	mu           sync.Mutex
+	scripts      []string
+	executions   []string
+	kinds        map[string]string
+	nodes        map[string]string
+	harness      string
+	runUser      *user.User
+	broken       bool
+	noDocker     bool
+	uploadEvery  time.Duration
+	pathFirst    string
+	before       func(execution string)
+	held         bool
+	waiting      []fakerunner.Execution
 	keepSessions bool
 	realHC       string
 	inAllocation []string
@@ -239,12 +231,8 @@ func (r *Runner) renewIdentities(next time.Time) {
 	}
 }
 
-// MachineRoot is the fake machine of the wrappers' idle rule of a dev
-// environment (wrapper.EnvMachineRoot): its proc/, run/utmp and dev/pts/
-// are empty, until a test puts a person there.
 func (r *Runner) MachineRoot() string { return filepath.Join(r.dir, "machine") }
 
-// Wrapper is the wrapper program.
 func (r *Runner) Wrapper() string { return filepath.Join(r.bin, wrapperName) }
 
 func (r *Runner) NoDocker() {
@@ -291,10 +279,6 @@ func newRunner(e *Env, runUser *user.User) (*Runner, error) {
 			return nil, err
 		}
 	}
-	// Never the dev box's real mount: the fake writes its arguments to
-	// Mounts. For a mount of the kept disk, it copies the folder of the
-	// kept disk (PreviousDisk) to the target, as a bind shows it there. A
-	// tmpfs mount (the secrets) changes nothing.
 	if err := os.MkdirAll(r.PreviousDisk(), 0o755); err != nil {
 		return nil, err
 	}
@@ -331,8 +315,6 @@ func newRunner(e *Env, runUser *user.User) (*Runner, error) {
 	if r.TakeOver, err = fakehc.New(filepath.Join(dir, "hc")); err != nil {
 		return nil, err
 	}
-	// Never the dev box's /proc and utmp: a person's hc connect there is
-	// not on the fake machine.
 	for _, d := range []string{"proc", "dev/pts", "run"} {
 		if err := os.MkdirAll(filepath.Join(r.MachineRoot(), d), 0o755); err != nil {
 			return nil, err
@@ -420,8 +402,6 @@ func (r *Runner) Dispatch(ctx context.Context, x dispatcher.RunnerExecution) (st
 	env := []string{
 		wrapper.EnvDispatcherURL + "=" + r.env.URL(),
 		wrapper.EnvExecution + "=" + x.Execution,
-		// Not the working directory, which the run user cannot reach (the
-		// fake Runner's task directory), as on an agent machine.
 		wrapper.EnvDir + "=" + r.ExecutionDir(x.Execution),
 		wrapper.EnvIdentityFile + "=" + identity,
 		wrapper.EnvHarness + "=" + program,
@@ -435,11 +415,6 @@ func (r *Runner) Dispatch(ctx context.Context, x dispatcher.RunnerExecution) (st
 		wrapper.EnvPreviousDisk + "=" + r.PreviousDisk(),
 		wrapper.EnvVM + "=" + VM(x.Execution),
 		wrapper.EnvTakeOverAttach + "=" + TakeOverAttach,
-		// Each Execution is on its own machine: its own workspace and run
-		// user's home. The Executions for one node (the VM of a dev
-		// environment) are on its disk: a VM that came back. The caches
-		// are of the Runner, as on a VM that keeps them across
-		// Executions.
 		wrapper.EnvWorkspace + "=" + r.Workspace(x.Execution),
 		wrapper.EnvHome + "=" + r.Home(x.Execution),
 		wrapper.EnvCache + "=" + r.Cache(),
@@ -612,14 +587,12 @@ func (r *Runner) MachineKind(execution string) string {
 	return r.kinds[execution]
 }
 
-// machine is the name of an Execution's machine: its node, else its own.
 func (r *Runner) machine(execution string) string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return cmp.Or(r.nodes[execution], execution)
 }
 
-// Workspace is the folder of an Execution's checkouts (WRAPPER_WORKSPACE).
 func (r *Runner) Workspace(execution string) string {
 	return filepath.Join(r.dir, "machines", r.machine(execution), "workspace")
 }
@@ -634,16 +607,10 @@ func (r *Runner) Home(execution string) string {
 	return filepath.Join(r.dir, "machines", r.machine(execution), "home")
 }
 
-// PreviousDisk is the kept disk that each machine has (WRAPPER_PREVIOUS_DISK):
-// a folder, which the fake mount copies to ~/previous.
 func (r *Runner) PreviousDisk() string { return filepath.Join(r.dir, "previous-disk") }
 
-// Mounts is the file of the fake mount's arguments, one line for each
-// mount.
 func (r *Runner) Mounts() string { return filepath.Join(r.dir, "mounts") }
 
-// ExecutionDir is the wrapper's directory of the Execution execution
-// (WRAPPER_DIR), with its secrets directory.
 func (r *Runner) ExecutionDir(execution string) string {
 	return filepath.Join(r.dir, "executions", execution)
 }

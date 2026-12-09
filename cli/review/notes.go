@@ -317,8 +317,6 @@ func (c *notesChecker) confirmation(path string, raw json.RawMessage) {
 	}
 }
 
-// decision adds a choice of the person that no decision block recorded.
-// Its evidence is the person's messages.
 func (c *notesChecker) decision(path string, raw json.RawMessage) {
 	var nd struct {
 		ID           string   `json:"id"`
@@ -375,7 +373,6 @@ func (c *notesChecker) decision(path string, raw json.RawMessage) {
 		FollowUp: nd.FollowUp, Supersedes: nd.Supersedes, Source: "record", Evidence: nd.Evidence})
 }
 
-// cutSaid cuts a person's words to maxSaid characters, with "…" at the end.
 func cutSaid(s string) string {
 	runes := []rune(s)
 	if len(runes) <= maxSaid {

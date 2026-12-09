@@ -1,9 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # The Artifacts of an Organization by Agent session, as its Artifacts
-  # page shows them (ArtifactsView), for at most limit Agent
-  # sessions: as many as a page shows when left out.
   class ListArtifacts < Base
     DEFAULT_LIMIT = ArtifactsView::PAGE_SIZE
 

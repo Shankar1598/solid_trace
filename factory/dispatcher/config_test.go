@@ -33,8 +33,6 @@ func TestTheOperatorSetsTheShortestIntervalOfASchedule(t *testing.T) {
 	}
 }
 
-// The operator sets how long a dev environment waits for its lost VM to
-// come back. A value that is not a positive duration is a Check error.
 func TestTheOperatorSetsTheReturnWaitOfADevEnvironment(t *testing.T) {
 	valid := map[string]string{
 		dispatcher.EnvSolidTraceURL:   "https://console.example.com",
@@ -62,8 +60,6 @@ func TestTheOperatorSetsTheReturnWaitOfADevEnvironment(t *testing.T) {
 	}
 }
 
-// The operator sets how long a dev environment waits for its first VM to
-// join. A value that is not a positive duration is a Check error.
 func TestTheOperatorSetsTheStartWaitOfADevEnvironment(t *testing.T) {
 	valid := map[string]string{
 		dispatcher.EnvSolidTraceURL:   "https://console.example.com",
@@ -91,8 +87,6 @@ func TestTheOperatorSetsTheStartWaitOfADevEnvironment(t *testing.T) {
 	}
 }
 
-// The operator sets how long the Dispatcher keeps the disk of a dev environment's VM.
-// A value that is not a positive duration is a Check error.
 func TestTheOperatorSetsTheKeepTimeOfADevVMsDisk(t *testing.T) {
 	valid := map[string]string{
 		dispatcher.EnvSolidTraceURL:   "https://console.example.com",
@@ -123,7 +117,6 @@ func TestTheOperatorSetsTheKeepTimeOfADevVMsDisk(t *testing.T) {
 	}
 }
 
-// Each case has one wrong value; the error names it, and only it.
 func TestTheConfigurationNamesTheOneWrongForgeSetting(t *testing.T) {
 	valid := map[string]string{
 		dispatcher.EnvSolidTraceURL:   "https://console.example.com",

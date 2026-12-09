@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-# EventStore writes the rows and keeps the bytes (ADR 0001); Console only
-# reads them.
 class Artifact < ApplicationRecord
   belongs_to :organization
   belongs_to :uploaded_by_user, class_name: "User", optional: true

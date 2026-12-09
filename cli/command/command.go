@@ -56,25 +56,14 @@ type Env struct {
 	OpenTerminal func() (Terminal, error)
 }
 
-// verb is one command of solidtrace, such as runs.
 type verb struct {
-	name string
-	// synopsis is the verb's line in the index: its form, two spaces, and
-	// what it does.
+	name     string
 	synopsis string
-	// help is what `solidtrace VERB --help` prints: each form of the verb,
-	// with what it does.
-	help string
-	// command is true when the verb's arguments are a command to run, such
-	// as `check du -h`: only a first -h or --help asks for help.
-	command bool
-	run     func(ctx context.Context, args []string, env Env) int
+	help     string
+	command  bool
+	run      func(ctx context.Context, args []string, env Env) int
 }
 
-// Run runs the command of args and returns its exit code. With no args it
-// shows the home view, and -h or --help before -- shows the verb's help. A
-// call that the verb cannot run (exit 2) ends with the help of the verb on
-// stderr, or with a line that tells how to get it.
 func Run(ctx context.Context, args []string, env Env) int {
 	if len(args) == 0 {
 		writeHomeView(ctx, env)
@@ -124,8 +113,6 @@ func Run(ctx context.Context, args []string, env Env) int {
 	return code
 }
 
-// verbStderr is the stderr of a verb. It knows whether wrongCall wrote the
-// help of the verb on it.
 type verbStderr struct {
 	io.Writer
 	helpWritten bool
@@ -139,7 +126,6 @@ func findVerb(name string) (verb, bool) {
 	return verbs[i], true
 }
 
-// asksForHelp is true when -h or --help comes before "--".
 func asksForHelp(args []string) bool {
 	for _, a := range args {
 		switch a {
@@ -152,8 +138,6 @@ func asksForHelp(args []string) bool {
 	return false
 }
 
-// wrongCall writes the help of the verb name on stderr, for a call that the
-// verb cannot run, and gives exit 2.
 func wrongCall(env Env, name string) int {
 	v, _ := findVerb(name)
 	fmt.Fprint(env.Stderr, v.help)
@@ -169,7 +153,6 @@ func unknownCommand(env Env, name string) int {
 	return 2
 }
 
-// writeIndex writes one line for each verb, and the next steps.
 func writeIndex(w io.Writer) {
 	fmt.Fprintln(w, "solidtrace: the SolidTrace agent CLI. Usage: solidtrace <command> [arguments]")
 	synopses := make([]string, len(verbs))

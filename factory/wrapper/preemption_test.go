@@ -27,8 +27,6 @@ const (
 	exitWhenStdinCloses = `{"fake":"await_message","eof_code":1}`
 )
 
-// ready is a step that writes an Artifact, then a file that tells
-// the test that the agent works.
 func ready(t *testing.T) (step string, wait func()) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "ready")
@@ -62,9 +60,6 @@ func awaitEvent(t *testing.T, env *factorytest.Env, run, kind string) map[string
 	return eventOf(t, env.RunEvents(run), kind)
 }
 
-// checkSaved checks what the preemption handler saved: the last bytes of
-// the transcript and the Artifacts are at SolidTrace, and the
-// preemption event says so.
 func checkSaved(t *testing.T, env *factorytest.Env, run dispatcherapi.Run, reason string) map[string]any {
 	t.Helper()
 	execution := run.Executions[0]
@@ -250,8 +245,6 @@ func TestALastUploadThatHangsStopsAtItsLimitAndTheExecutionStillEnds(t *testing.
 	}
 }
 
-// An Artifact that SolidTrace does not take is a problem of the
-// last upload in the preemption event.
 func TestAnArtifactThatTheLastUploadDidNotSendIsAProblem(t *testing.T) {
 	env, ana := newEnv(t)
 	env.SolidTrace.RefusePath("artifacts/notes.txt")

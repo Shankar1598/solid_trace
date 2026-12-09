@@ -25,16 +25,6 @@ const artifactCaptionLimit = 200
 
 const artifactTimeout = 10 * time.Minute
 
-// UploadArtifact stores one Artifact of an Agent session: the body
-// is its bytes, and the query can give a caption. The type is found from
-// the bytes: PNG, JPEG, WebP, GIF, MP4 or WebM, else Markdown when the
-// bytes are text, else 415. A file over 32 MiB, or a Markdown file over
-// 1 MiB, gets 413. An Agent session that another person uploaded gets 403,
-// as UploadAgentFile answers. The file can come before its Agent session.
-//
-// 201 answers the new file's id, its Console URL, its type and its size.
-// The same bytes again to the same Agent session answer 200 with the first
-// upload's row, and store nothing.
 func (h *AgentHandler) UploadArtifact(c *fiber.Ctx) error {
 	token := agentToken(c)
 	projectID, sessionID, ok, err := h.agentSessionOf(c, token)
@@ -107,9 +97,6 @@ func (h *AgentHandler) UploadArtifact(c *fiber.Ctx) error {
 	})
 }
 
-// ArtifactsHandler serves Console's reads of Artifacts on the
-// loopback query listener. Console checks that the person is a member of
-// the file's Organization.
 type ArtifactsHandler struct {
 	files Artifacts
 }
@@ -168,9 +155,6 @@ func (h *ArtifactsHandler) Show(c *fiber.Ctx) error {
 	return c.JSON(answer)
 }
 
-// Content answers GET /artifacts/:id/content: the file's bytes, 200 for all
-// of them, or 206 for the one range of a Range header. 410 when Artifact
-// Retention deleted them.
 func (h *ArtifactsHandler) Content(c *fiber.Ctx) error {
 	file, found, err := h.find(c)
 	if err != nil || !found {

@@ -1,11 +1,5 @@
 # frozen_string_literal: true
 
-# The user's Personal Bitbucket token on Settings → Account, which a dev
-# environment of the user clones, saves and commits with
-# (PersonForgeToken). A user sets and clears only their own: Console sends
-# each call to the Dispatcher as the signed-in user. The field is
-# write-only: the page shows only when the token was set. With no
-# Dispatcher URL, each action is 404.
 class UserForgeTokensController < ApplicationController
   before_action :set_current_org
   before_action { raise ActiveRecord::RecordNotFound unless Dispatcher.on? }
@@ -33,7 +27,6 @@ class UserForgeTokensController < ApplicationController
     PersonForgeToken.new(user: current_user, organization: @current_org)
   end
 
-  # The card shows why, from the page's errors, for a set and a clear.
   def redirect_with_error(why)
     redirect_to settings_page, inertia: { errors: { forge_token: why } }
   end

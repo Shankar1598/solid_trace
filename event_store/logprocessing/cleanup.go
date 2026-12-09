@@ -50,15 +50,6 @@ const (
 
 var artifactPassTimeout = 30 * time.Minute
 
-// Cleanup is the timer inside EventStore that keeps each family's days, as
-// Logs, from outliving their Retention or their Project, and from passing
-// the disk limit, and Artifacts from outliving Artifact Retention.
-// Once a UTC day by its clock, and when it starts, it deletes the days past
-// their family's Retention and every day of a deleted Project, then the
-// Artifacts past Artifact Retention; a few minutes past each hour
-// start, it enforces the disk limit. A failed run is tried again a minute
-// later. A run of Artifact Retention that read the setting is not: a file
-// that it could not delete waits for the next day's run.
 type Cleanup struct {
 	store     CleanupStore
 	sqlUsers  SQLUsers
@@ -71,9 +62,6 @@ type Cleanup struct {
 	*worker
 }
 
-// NewCleanup constructs the cleanup of families, which drops a deleted
-// Project's SQL user with its days, and of artifacts, which is nil for none.
-// It reads the time from clock.
 func NewCleanup(store CleanupStore, sqlUsers SQLUsers, diskLimit storage.LogDiskLimit, clock clock.Clock,
 	artifacts *Artifacts, families ...Family) *Cleanup {
 	return &Cleanup{
@@ -140,10 +128,6 @@ func (c *Cleanup) run() {
 	}
 }
 
-// RunDailyPass runs the daily pass now, apart from the timer's runs: the
-// days past their family's Retention, then the Artifacts past Artifact
-// Retention. It is the hook of the query API's POST /retention, for an
-// operator or a test that cannot wait for the next UTC day.
 func (c *Cleanup) RunDailyPass() (RetentionPass, error) {
 	c.passLock.Lock()
 	defer c.passLock.Unlock()

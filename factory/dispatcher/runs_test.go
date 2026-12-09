@@ -68,8 +68,6 @@ func TestRunsListShowsEachRunsStateProjectAndPromptNewestFirst(t *testing.T) {
 	if list.Code != 0 {
 		t.Fatalf("runs list: exit %d: %s", list.Code, list.Stderr)
 	}
-	// A TOON table: its header gives the count of rows, and help lines
-	// can follow the rows.
 	lines := strings.Split(list.Stdout, "\n")
 	if len(lines) < 3 || lines[0] != "runs[2]{id,state,project,started,prompt}:" ||
 		!strings.HasPrefix(lines[1], "  ") || !strings.HasPrefix(lines[2], "  ") ||

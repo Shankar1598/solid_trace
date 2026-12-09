@@ -73,7 +73,6 @@ func TestExtractGivesEachFileAndFolderThatItMakes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// artifacts/ was there before the extract.
 	want := []string{"s", "s/subagents", "s/subagents/a.jsonl", "artifacts/report.md"}
 	if strings.Join(given, " ") != strings.Join(want, " ") {
 		t.Errorf("given %v, want %v", given, want)

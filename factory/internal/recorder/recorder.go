@@ -19,8 +19,6 @@ type Organization struct {
 }
 
 type Answer struct {
-	// TokenType is console_token for Console's own factory token (""
-	// sends none).
 	TokenType     string         `json:"token_type,omitempty"`
 	Sub           string         `json:"sub"`
 	Username      string         `json:"username"`
