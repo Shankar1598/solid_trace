@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 class ArtifactBytesController < ApplicationController
+  skip_before_action :refuse_frame
   before_action :open_file_as_full_page
   before_action :set_current_org
 
