@@ -1,10 +1,10 @@
 ---
-name: beta-pr-review-canvas
-description: Make an HTML page that walks a reviewer through a Bitbucket or GitHub PR, built on the PR body that open-pr writes, with each core file's diff and notes open and the files to skim collapsed. Beta. Use when the person gives a PR link, or asks for a walkthrough of a PR.
+name: pr-review-canvas
+description: Make an HTML page that walks a reviewer through a Bitbucket or GitHub PR, built on the PR body that open-pr writes, with each core file's diff and notes open and the files to skim collapsed. Use when the person gives a PR link, or asks for a walkthrough of a PR.
 disable-model-invocation: true
 ---
 
-# PR review canvas (beta)
+# PR review canvas
 
 Make one HTML page that reads like a peer who walks the reviewer through what matters in the PR. This skill is a copy of `pr-review-canvas` from Cursor's `cursor-team-kit` (MIT, see [LICENSE](LICENSE)), changed to read Bitbucket PRs and the PR body that `/solidtrace:open-pr` writes.
 
@@ -41,6 +41,7 @@ Write the HTML that goes in `<body>` to `"$dir/body.html"`. Explain the PR clear
 
 In both cases:
 
+- When a calling skill gives an overview (`explain-pr` does), put it after the summary, under the `.section-title` **Overview**: its diagrams as inline SVG, in the order that it gives them.
 - Put each line comment in the card of its file, as a `.file-note`, with its author and line. Put the other comments in a section after the summary.
 - Put `<div data-diff="KEY"></div>` where each diff goes, with the key from step 1. Each file gets its diff.
 - For long code that only does a simple thing, write the steps in plain words or short pseudocode in a `.file-note`, and collapse the diff under a `.bp-section` labeled "Show the full implementation (+N lines)".
@@ -106,3 +107,5 @@ python3 -m http.server 8432 --bind 127.0.0.1 --directory ~/.cache/solid-trace/pr
 ```
 
 Run it in the background. When port 8432 is taken by another program, use 8433, then 8434. Open the page with Playwright when you can: check that each diff draws and that the console has no errors. Then give the person the link, such as `http://127.0.0.1:8432/<file>` with the port that you used, and the path of the file. When this session runs on a remote machine, tell the person to forward the port first: `ssh -L <port>:127.0.0.1:<port> <host>`.
+
+When the page is for a reviewer on a different machine (`explain-pr` asks for this), do not serve it. Publish `<out>` with the Artifact tool, and give the person that link. Console cannot show an HTML Artifact yet.

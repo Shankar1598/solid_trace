@@ -1,6 +1,6 @@
 # Same-page video
 
-Make the video only when the person asks for one. It uses the beat file of `brief.md`, after its check (step 3). Let `<folder>` be the beat file's folder, and `<script>` be `brief.py` in the folder of this file.
+Make the video only when the person asks for one. Like the brief, it is for the person who asked, unless they name another viewer: do not ask who watches it. It uses the beat file of `brief.md`, after its check (step 3). Let `<folder>` be the beat file's folder, and `<script>` be `brief.py` in the folder of this file.
 
 First add a `say` line to each beat: what the voice says while the item is on the screen. The line can add words that help the ear, such as "One." or "Reason:", but no fact that its item does not have. Do not say "this video": say "this brief". Put 5 items or fewer on one scene: put a longer list in two scenes with one name, for example "Decisions (1 of 2)" and "Decisions (2 of 2)". The page shows them as one.
 
@@ -17,7 +17,7 @@ same_page:
 
 The value is a `gs://` URL (the script reads it with `gcloud storage cat`), an `https://` URL, or `npm` for the public npm registry. The script checks the file's sha256 and keeps it in `~/.cache/same-page/`.
 
-When no `.solidtrace.yml` gives it, ask the person once: "The video needs GSAP 3.15.0. Do you want to keep a copy in your own bucket, or are you OK with a download from the public npm registry?" The default is their bucket: give them these commands, and write the `gs://` URL that they give you in `.solidtrace.yml`. Write `npm` only when they say that the public registry is OK.
+Read `same_page.gsap` before you ask: when it has a value, use it and do not ask. When no `.solidtrace.yml` gives it, ask the person once, at this step, not in **Not sure**: "The video needs GSAP 3.15.0. Do you want to keep a copy in your own bucket, or are you OK with a download from the public npm registry?" The default is their bucket: give them these commands, and write the `gs://` URL that they give you in `.solidtrace.yml`. Write `npm` only when they say that the public registry is OK.
 
 ```sh
 cd "$(mktemp -d)"

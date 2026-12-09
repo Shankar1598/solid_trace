@@ -7,7 +7,7 @@ description: Run the final review, push this branch and open its PR, with a reco
 
 The person typed this command, so push the branch and open the PR without asking again, except where a step says to ask. The PR body is for the human reviewer. The record is data for the team that improves its reviews.
 
-**Local mode.** When the arguments include `local` (`$ARGUMENTS`), do every step but do not push and do not open a PR. Step 7 writes the PR to a file instead. Use it to test this skill, or to read the PR before it goes out. To test `update-pr local` after it, write feedback in the feedback file ([platforms.md](platforms.md), The local PR file).
+**Local mode.** When the arguments include `local` (`$ARGUMENTS`), do every step but do not push and do not open a PR. Step 7 writes the PR to a file instead. Use it to test this skill, or to read the PR before it goes out. `update-pr local` updates this file.
 
 **Unattended mode.** When the arguments include `unattended`, ask the person nothing and do not stop. `autobuild` runs this skill so, and the person reads the PR before it merges. Where a step says to ask, do this instead:
 
@@ -17,12 +17,12 @@ The person typed this command, so push the branch and open the PR without asking
 - **Step 3.1, the deep review:** run it, unless a skip rule of step 3.1 applies. Do not skip it, and do not ask to skip it, to save usage.
 - **Steps 3.3 and 5, the findings for the person:** do not wait, and tell `security-review` that it is unattended. Keep your decision on each `high` finding. Do not fix an `ask` finding: it stays open, and the PR lists it in **Check these before you merge**. In `deep-review`, take the intent from the spec and the commits.
 
-The final reply starts with **Decided for you**: the sessions that you used and the ones you left out, and each `ask` finding that is open, also the `ask` findings of the acceptance runs. The person decides them with `update-pr`.
+The final reply starts with **Decided for you**: the sessions that you used and the ones you left out, and each `ask` finding that is open, also the `ask` findings of the acceptance runs. The person decides them, and records the fixes of their review with `update-pr`.
 
 ## 1. Check the branch
 
 - The branch is not the base branch. The base branch is the one the person names, else the remote's default branch (`git remote show origin`). Run `git fetch origin <base>`, and use `origin/<base>` as `<base>` in every later step, so that the diff holds only this branch's work. In local mode, use the local base branch: the person may not have pushed it.
-- The branch has no open PR ([platforms.md](platforms.md), Find the open PR of the branch). When a PR exists, stop and tell the person to run `/solidtrace:update-pr`, which works on the PR's feedback.
+- The branch has no open PR ([platforms.md](platforms.md), Find the open PR of the branch). When a PR exists, stop and tell the person to run `/solidtrace:update-pr`, which records the fixes of a PR after its review.
 - The working tree is clean. If it is not, list the changed files and ask the person whether to commit them. Continue when the tree is clean.
 
 Make a folder for this PR's files: `dir=$(mktemp -d)`.
