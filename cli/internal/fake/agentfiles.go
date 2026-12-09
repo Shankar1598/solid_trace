@@ -34,12 +34,6 @@ func (f *AgentAPI) files(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusForbidden, map[string]any{"error": "Another Organization's Agent session."})
 		return
 	}
-	if f.OlderServer && s.AnotherPerson {
-		request.Status = http.StatusForbidden
-		writeJSON(w, http.StatusForbidden, map[string]any{"error": "Agent session " + request.SessionID +
-			" was uploaded by another person. Only its person, or a token of its Run, adds to it."})
-		return
-	}
 	paths := make([]string, 0, len(s.Files))
 	for p := range s.Files {
 		paths = append(paths, p)

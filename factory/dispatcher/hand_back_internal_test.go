@@ -34,9 +34,6 @@ func takeOverDispatched(t *testing.T, w *adminWorld) {
 	if _, err := s.db.Exec(`UPDATE executions SET workload = 'w-1' WHERE id = 'e-1'`); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.setPlace("e-1", dispatcherapi.TaskRequest{Version: "0.28.0"}); err != nil {
-		t.Fatal(err)
-	}
 	if _, err := s.takeOver("7", "r-1", ana, "t-1", w.clock()); err != nil {
 		t.Fatal(err)
 	}
@@ -45,13 +42,10 @@ func takeOverDispatched(t *testing.T, w *adminWorld) {
 	}
 }
 
-func takenOverRun(t *testing.T, w *adminWorld, version string) {
+func takenOverRun(t *testing.T, w *adminWorld) {
 	t.Helper()
 	takeOverDispatched(t, w)
 	s := w.d.store
-	if err := s.setPlace("t-1", dispatcherapi.TaskRequest{Version: version}); err != nil {
-		t.Fatal(err)
-	}
 	if _, err := s.startExecution("t-1", w.clock(), defaultLimits); err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +80,7 @@ func keptMessages(t *testing.T, s *store) []string {
 func TestOnlyThePersonWhoTookTheRunOverOrAnAdminCanHandItBackAndOneCommandGoesToTheTakeOver(t *testing.T) {
 	w := newAdminWorld(t)
 	handBackPeople(w)
-	takenOverRun(t, w, "0.28.0")
+	takenOverRun(t, w)
 	s := w.d.store
 	handBacks := func() int {
 		return count(t, s, `SELECT count(*) FROM commands WHERE execution_id = 't-1' AND kind = ?`,
@@ -159,20 +153,18 @@ func TestAHandBackIsRefused(t *testing.T) {
 		status int
 		says   string
 	}{
-		"no Run": {run: "r-9", setup: running("0.28.0"), status: http.StatusNotFound, says: "no Run r-9"},
+		"no Run": {run: "r-9", setup: takenOverRun, status: http.StatusNotFound, says: "no Run r-9"},
 		"a running Run": {run: "r-1", setup: func(t *testing.T, w *adminWorld) { startedExecution(t, w) },
 			status: http.StatusConflict, says: "the Run is running: only a taken-over Run"},
 		"a take-over that has not started": {run: "r-1", setup: takeOverDispatched, status: http.StatusConflict,
 			says: "the take-over has not started: hand the Run back when its terminal runs"},
-		"a take-over's wrapper from before": {run: "r-1", setup: running(""), status: http.StatusConflict,
-			says: "from before the hand-back"},
 		"a Run whose PR has an outcome": {run: "r-1", setup: func(t *testing.T, w *adminWorld) {
-			running("0.28.0")(t, w)
+			takenOverRun(t, w)
 			if _, err := w.d.store.db.Exec(`UPDATE runs SET pr_outcome = 'merged' WHERE id = 'r-1'`); err != nil {
 				t.Fatal(err)
 			}
 		}, status: http.StatusConflict, says: "the Run is closed"},
-		"a message over 64 KiB": {run: "r-1", setup: running("0.28.0"),
+		"a message over 64 KiB": {run: "r-1", setup: takenOverRun,
 			body: `{"text":"` + strings.Repeat("a", dispatcherapi.MaxMessage+1) + `"}`, status: http.StatusBadRequest,
 			says: "a message can have at most 64 KiB"},
 	} {
@@ -199,14 +191,10 @@ func TestAHandBackIsRefused(t *testing.T) {
 	}
 }
 
-func running(version string) func(*testing.T, *adminWorld) {
-	return func(t *testing.T, w *adminWorld) { takenOverRun(t, w, version) }
-}
-
 func TestAnAdminsHandBackNamesTheAdmin(t *testing.T) {
 	w := newAdminWorld(t)
 	handBackPeople(w)
-	takenOverRun(t, w, "0.28.0")
+	takenOverRun(t, w)
 	if rec := handBackCall(w, "stk_dana", "r-1", ""); rec.Code != http.StatusOK {
 		t.Fatalf("the Admin's hand-back: %d %s", rec.Code, rec.Body)
 	}
@@ -242,7 +230,7 @@ func TestEachEndOfAHandedBackTakeOverQueuesTheRunAndIsNoRestart(t *testing.T) {
 			t.Run(fmt.Sprintf("%s, hand-back %v", name, hand), func(t *testing.T) {
 				w := newAdminWorld(t)
 				handBackPeople(w)
-				takenOverRun(t, w, "0.28.0")
+				takenOverRun(t, w)
 				s := w.d.store
 				if hand {
 					if rec := handBackCall(w, "stk_ana", "r-1", ""); rec.Code != http.StatusOK {
@@ -286,7 +274,7 @@ func TestAnIdleTakeOverIsHandedBackWithTheMessageThatThePersonLeft(t *testing.T)
 		t.Run(name, func(t *testing.T) {
 			w := newAdminWorld(t)
 			handBackPeople(w)
-			takenOverRun(t, w, "0.28.0")
+			takenOverRun(t, w)
 			s := w.d.store
 			e, err := s.execution("t-1")
 			if err != nil {
@@ -336,7 +324,7 @@ func handBackCommands(t *testing.T, s *store) []dispatcherapi.Command {
 func TestAnIdleCallAfterAHandBackKeepsOnlyThePersonsMessage(t *testing.T) {
 	w := newAdminWorld(t)
 	handBackPeople(w)
-	takenOverRun(t, w, "0.28.0")
+	takenOverRun(t, w)
 	s := w.d.store
 	if rec := handBackCall(w, "stk_ana", "r-1", `{"text":"Open the PR"}`); rec.Code != http.StatusOK {
 		t.Fatalf("the hand-back: %d %s", rec.Code, rec.Body)
@@ -366,7 +354,7 @@ func TestAnIdleTakeOverWithAReportKeepsTheReportsOutcome(t *testing.T) {
 		t.Run(outcome, func(t *testing.T) {
 			w := newAdminWorld(t)
 			handBackPeople(w)
-			takenOverRun(t, w, "0.28.0")
+			takenOverRun(t, w)
 			s := w.d.store
 			report := dispatcherapi.Report{Outcome: outcome, Summary: "The PR is open."}
 			if outcome == dispatcherapi.OutcomeNeedsAPerson {
@@ -392,7 +380,7 @@ func TestAnIdleTakeOverWithAReportKeepsTheReportsOutcome(t *testing.T) {
 func TestAMessageToATakeOverWithAReportContinuesTheRunAtTheIdleLimit(t *testing.T) {
 	w := newAdminWorld(t)
 	handBackPeople(w)
-	takenOverRun(t, w, "0.28.0")
+	takenOverRun(t, w)
 	if _, err := w.d.store.acceptMessage("7", "r-1", ana, "Also fix the total", w.clock()); err != nil {
 		t.Fatal(err)
 	}
@@ -406,7 +394,7 @@ func TestAMessageToATakeOverWithAReportContinuesTheRunAtTheIdleLimit(t *testing.
 func TestAPersonsHandBackAfterAReportContinuesTheRun(t *testing.T) {
 	w := newAdminWorld(t)
 	handBackPeople(w)
-	takenOverRun(t, w, "0.28.0")
+	takenOverRun(t, w)
 	s := w.d.store
 	if err := s.saveReport("t-1", dispatcherapi.Report{Outcome: dispatcherapi.OutcomeDone, Summary: "Done"}, w.clock()); err != nil {
 		t.Fatal(err)
@@ -457,7 +445,7 @@ func endIdleTakeOver(t *testing.T, w *adminWorld) {
 func TestTheIdleCallWakesTheCommandsCallThatWaits(t *testing.T) {
 	w := newAdminWorld(t)
 	handBackPeople(w)
-	takenOverRun(t, w, "0.28.0")
+	takenOverRun(t, w)
 	e, err := w.d.store.execution("t-1")
 	if err != nil {
 		t.Fatal(err)

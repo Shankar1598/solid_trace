@@ -400,7 +400,7 @@ class McpRunToolsTest < ActiveSupport::TestCase
   test "start_run starts a Run as the user, headless or interactive, and links to its Run page" do
     InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
     queued = { "id" => "r9", "state" => "queued", "reason" => "", "project" => "checkout", "prompt" => "Fix the cart" }
-    headless = stub_dispatcher_start({ "project" => "checkout", "prompt" => "Fix the cart" }, queued)
+    headless = stub_dispatcher_start({ "project" => "checkout", "prompt" => "Fix the cart", "interactive" => false }, queued)
     interactive = stub_dispatcher_start(
       { "project" => "checkout", "prompt" => "Fix the cart", "branch" => "release/2.0", "interactive" => true },
       queued.merge("reason" => "queued to start in a terminal for Ana"))

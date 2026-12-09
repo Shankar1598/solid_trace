@@ -22,7 +22,7 @@ module McpTools
 
     def run
       body = { project: project.slug, prompt: arguments[:prompt].to_s, branch: arguments[:branch].to_s.presence }.compact
-      body[:interactive] = true if arguments[:interactive] == true
+      body[:interactive] = arguments[:interactive] == true
       run = Dispatcher.new(user: user, organization: organization).request(:post, "/api/v1/runs", body: body)
       json(run, link: links.run(organization, run["id"]))
     rescue Dispatcher::Refused, Dispatcher::Unavailable => e

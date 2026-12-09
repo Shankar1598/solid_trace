@@ -68,7 +68,6 @@ type Entry struct {
 	Command        string          `json:"command,omitempty"`
 	ReviewFindings []string        `json:"review_findings,omitempty"`
 	gated          bool
-	fromCall       bool
 	spanStart      time.Time
 }
 
@@ -160,7 +159,7 @@ func Read(r io.Reader, id string, skills *regexp.Regexp, subagents ...Subagent) 
 	for i, events := range sources {
 		setCosts(events, spends[i], spends[1:])
 	}
-	events := withoutCopies(mergeByTime(sources))
+	events := mergeByTime(sources)
 	if !subagentReview.IsZero() && (reviewed.IsZero() || subagentReview.Before(reviewed)) {
 		reviewed = subagentReview
 		for i, t := range eventTimes(events) {
@@ -260,27 +259,7 @@ func (c blockCall) entries(l line, result block) []Entry {
 		e.Findings, e.Error = json.RawMessage("null"), "the output of the solidtrace review command has no solidtrace-findings block"
 		found = []Entry{e}
 	}
-	for i := range found {
-		found[i].fromCall = true
-	}
 	return found
-}
-
-func withoutCopies(events []Entry) []Entry {
-	called := map[string]bool{}
-	for _, e := range events {
-		if e.Kind == KindFindings && e.fromCall && e.Error == "" {
-			called[string(e.Findings)] = true
-		}
-	}
-	out := make([]Entry, 0, len(events))
-	for _, e := range events {
-		if e.Kind == KindFindings && !e.fromCall && e.Error == "" && called[string(e.Findings)] {
-			continue
-		}
-		out = append(out, e)
-	}
-	return out
 }
 
 func Merge(digests ...Digest) Digest {

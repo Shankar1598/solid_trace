@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/solidtrace/cli/dispatcherapi"
@@ -31,7 +32,7 @@ func TestTheTaskNamesTheRunsRepositoryAndFolderAfterTheSettingsChange(t *testing
 	}
 
 	rec := httptest.NewRecorder()
-	d.task(rec, httptest.NewRequest("POST", "/task", nil), e)
+	d.task(rec, httptest.NewRequest("POST", "/task", strings.NewReader("{}")), e)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("the task call: %d %s", rec.Code, rec.Body)
 	}

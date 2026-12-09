@@ -417,7 +417,6 @@ type AgentAPI struct {
 	DownloadCutAfter  string
 	DownloadsClosed   int
 	Downloads         int
-	OlderServer       bool
 
 	evidence      map[string]*EvidenceFile
 	evidenceOrder []string

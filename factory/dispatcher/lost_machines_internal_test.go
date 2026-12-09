@@ -134,7 +134,7 @@ func endOf(executions []endedExecution, id string, at time.Time) time.Time {
 func TestTheRestoreKeepsTheSaveOfATakeOverUntilAnExecutionWorks(t *testing.T) {
 	w := newAdminWorld(t)
 	handBackPeople(w)
-	takenOverRun(t, w, "0.28.0")
+	takenOverRun(t, w)
 	s := w.d.store
 	if rec := handBackCall(w, "stk_ana", "r-1", `{"text":"Go on"}`); rec.Code != 200 {
 		t.Fatal(rec.Code, rec.Body)

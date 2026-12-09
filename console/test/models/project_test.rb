@@ -11,11 +11,6 @@ class ProjectTest < ActiveSupport::TestCase
     assert_equal "my-project", project.slug
   end
 
-  test "the Log file order's column stays for a rollback, but a Project doesn't read it" do
-    assert_includes Project.connection.columns(:projects).map(&:name), "log_file_order"
-    assert_not create(:project).has_attribute?(:log_file_order)
-  end
-
   test "captured repositories are a setting of the Agent Project only" do
     project = build(:project, captured_repositories: [ "github.com/acme/shop" ])
 

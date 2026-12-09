@@ -280,8 +280,6 @@ func (e *execution) endIdle(limit time.Duration) error {
 	case err != nil:
 		return err
 	case a.status/100 == 2:
-	case a.status == http.StatusNotFound:
-		fmt.Fprintln(e.log, "wrapper: the take-over is idle, but the Dispatcher does not know the idle call:", a.err("idle"))
 	case a.status == http.StatusConflict:
 		fmt.Fprintln(e.log, "wrapper: the take-over is idle:", a.err("idle"))
 		e.beginEnd(dispatcherapi.EndTimeout, idleWhy(limit), true)

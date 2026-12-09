@@ -111,16 +111,6 @@ class EventStoreMessageProcessorJobTest < ActiveSupport::TestCase
     assert_equal 5, message.attempts
   end
 
-  test "handles a message stuck in processing" do
-    message = create_message(status: :processing, attempts: 1)
-
-    assert_enqueued_with(job: IntegrationNotificationJob, args: [ @issue, true ]) do
-      EventStoreMessageProcessorJob.perform_now
-    end
-
-    assert message.reload.status_processed?
-  end
-
   test "only one run at a time, and a run that can't get the limit is discarded" do
     assert_equal 1, EventStoreMessageProcessorJob.concurrency_limit
     assert_equal :discard, EventStoreMessageProcessorJob.concurrency_on_conflict

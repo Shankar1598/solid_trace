@@ -42,7 +42,6 @@ func TestAnIdleTakeOverEndsByTheDispatchersAnswerToTheIdleCall(t *testing.T) {
 	}{
 		"handed back":                 {status: http.StatusNoContent},
 		"the Run does not continue":   {status: http.StatusConflict, ending: true, says: "answered the idle call with 409"},
-		"a Dispatcher from before":    {status: http.StatusNotFound, says: "does not know the idle call"},
 		"a Dispatcher that is down":   {status: http.StatusBadGateway, again: true},
 		"a Dispatcher error":          {status: http.StatusInternalServerError, again: true},
 		"an identity that is refused": {status: http.StatusUnauthorized, again: true},
@@ -88,10 +87,9 @@ func TestOnlyTheIdleCallsHandBackEndsWithTheIdleLimit(t *testing.T) {
 		idleLimit bool
 		want      string
 	}{
-		"the idle call's hand-back":                      {idle: http.StatusNoContent, during: true, idleLimit: true, want: why},
-		"a person's hand-back during the idle call":      {idle: http.StatusNoContent, during: true},
-		"a person's hand-back after an idle call of 404": {idle: http.StatusNotFound},
-		"a person's hand-back after no answer":           {},
+		"the idle call's hand-back":                 {idle: http.StatusNoContent, during: true, idleLimit: true, want: why},
+		"a person's hand-back during the idle call": {idle: http.StatusNoContent, during: true},
+		"a person's hand-back after no answer":      {},
 	} {
 		t.Run(name, func(t *testing.T) {
 			served := make(chan struct{})

@@ -3,7 +3,6 @@ package dispatcher
 import (
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -86,7 +85,7 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 		return
 	}
 	var place dispatcherapi.TaskRequest
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody)).Decode(&place); err != nil && !errors.Is(err, io.EOF) {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody)).Decode(&place); err != nil {
 		writeProblem(w, http.StatusBadRequest, "the body must be a JSON object with vm and attach")
 		return
 	}

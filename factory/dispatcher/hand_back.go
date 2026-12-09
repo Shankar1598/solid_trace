@@ -18,15 +18,12 @@ func handBackMessage(by string) string {
 	return by + " handed the Run back: continue the task, and report when it is done."
 }
 
-func knowsHandBack(wrapperVersion string) bool { return wrapperVersion != "" }
-
 type handBackRefusal int
 
 const (
 	refusedNotTakenOver handBackRefusal = iota
 	refusedOtherPerson
 	refusedNotStarted
-	refusedOldWrapper
 	refusedReported
 )
 
@@ -41,9 +38,6 @@ func (e *notHandBackable) Error() string {
 		return "only " + e.by + ", who took the Run over, or an Admin can hand it back"
 	case refusedNotStarted:
 		return "the take-over has not started: hand the Run back when its terminal runs"
-	case refusedOldWrapper:
-		return "the take-over's wrapper is from before the hand-back, and does not know it: " +
-			"send a message to the Run, then leave the Agent session in the terminal"
 	case refusedReported:
 		return "the take-over has a report, so it is not handed back at its idle limit"
 	}
@@ -113,11 +107,11 @@ func (s *store) handBack(organizationID, runID string, by actor, admin bool, tex
 	if state != dispatcherapi.StateTakenOver {
 		return &notHandBackable{refusal: refusedNotTakenOver, state: state}
 	}
-	var execution, executionState, takerID, takerName, version string
-	err = tx.QueryRow(`SELECT id, state, taken_over_by_id, taken_over_by_name, wrapper_version FROM executions
+	var execution, executionState, takerID, takerName string
+	err = tx.QueryRow(`SELECT id, state, taken_over_by_id, taken_over_by_name FROM executions
 		WHERE run_id = ? AND form = ? AND state != ? ORDER BY dispatched_at DESC, rowid DESC LIMIT 1`, runID,
 		dispatcherapi.FormInteractive, dispatcherapi.ExecutionEnded).
-		Scan(&execution, &executionState, &takerID, &takerName, &version)
+		Scan(&execution, &executionState, &takerID, &takerName)
 	if errors.Is(err, sql.ErrNoRows) {
 		return &notHandBackable{refusal: refusedNotTakenOver, state: state}
 	}
@@ -129,8 +123,6 @@ func (s *store) handBack(organizationID, runID string, by actor, admin bool, tex
 		return &notHandBackable{refusal: refusedOtherPerson, state: state, by: takerName}
 	case executionState != dispatcherapi.ExecutionRunning:
 		return &notHandBackable{refusal: refusedNotStarted, state: state}
-	case !knowsHandBack(version):
-		return &notHandBackable{refusal: refusedOldWrapper, state: state}
 	}
 	if err := addHandBack(tx, organizationID, runID, execution, by, text, handBackMessage(by.name), at); err != nil {
 		return err

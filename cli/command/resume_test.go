@@ -203,15 +203,6 @@ func TestResumeRefusesWithWhatToDo(t *testing.T) {
 			w.checkout()
 			w.agent.Set(func(a *fake.AgentAPI) { delete(a.Sessions, resumeID) })
 		}, "SolidTrace has no Agent session " + resumeID + " in Acme."},
-		{"another person's, on an older server", func(w *world) {
-			w.checkout()
-			w.agent.Set(func(a *fake.AgentAPI) {
-				a.OlderServer = true
-				a.Sessions[resumeID].AnotherPerson = true
-			})
-		}, "SolidTrace refused the download (Agent session " + resumeID + " was uploaded by another person. Only " +
-			"its person, or a token of its Run, adds to it.). An older server refuses downloads. Ask its operator " +
-			"to upgrade it."},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			w := newWorld(t, acme)

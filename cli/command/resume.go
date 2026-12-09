@@ -244,10 +244,6 @@ func resumeFactsOf(ctx context.Context, env Env, client *agentapi.Client, creds 
 		return f, nil
 	}
 	answer, err := client.AgentSession(ctx, id)
-	var refused *agentapi.Error
-	if errors.As(err, &refused) && refused.Status == http.StatusForbidden {
-		return f, refusedDownload(refused)
-	}
 	if err != nil {
 		return f, fmt.Errorf("ask SolidTrace for the Agent session: %w", err)
 	}
@@ -337,9 +333,6 @@ func downloadWhenReady(ctx context.Context, env Env, client *agentapi.Client, id
 				return download, err
 			}
 			continue
-		case errors.As(err, &answer) && answer.Status == http.StatusForbidden:
-			cancel()
-			return download, refusedDownload(answer)
 		case err != nil:
 			cancel()
 			return download, fmt.Errorf("download the Agent session: %w", err)
@@ -347,11 +340,6 @@ func downloadWhenReady(ctx context.Context, env Env, client *agentapi.Client, id
 		download.Archive = cancelOnClose{download.Archive, cancel}
 		return download, nil
 	}
-}
-
-func refusedDownload(answer *agentapi.Error) error {
-	return fmt.Errorf("SolidTrace refused the download (%s). An older server refuses downloads. "+
-		"Ask its operator to upgrade it.", answer.Message)
 }
 
 type cancelOnClose struct {

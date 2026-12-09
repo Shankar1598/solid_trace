@@ -1,8 +1,6 @@
 # frozen_string_literal: true
 
 class Project < ApplicationRecord
-  self.ignored_columns += [ "log_file_order" ]
-
   belongs_to :organization
   has_many :issues, dependent: :destroy
   has_many :issue_fingerprints, dependent: :destroy
