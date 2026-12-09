@@ -99,7 +99,8 @@ type Capturer struct {
 	Log func(format string, args ...any)
 	// Mask, when set, changes the bytes of each unit before it is sent,
 	// with no change of their length. The content hash and the offsets
-	// stay those of the file on disk.
+	// stay those of the file on disk. A unit whose length Mask changes
+	// fails its upload.
 	Mask func([]byte) []byte
 }
 

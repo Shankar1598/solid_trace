@@ -177,7 +177,12 @@ func (u *upload) send(ctx context.Context, unit agentapi.Unit) (agentapi.Uploade
 		unit.RunID, unit.Project = u.forRun.RunID, u.forRun.Project
 	}
 	if u.c.Mask != nil {
-		unit.Bytes = u.c.Mask(unit.Bytes)
+		masked := u.c.Mask(unit.Bytes)
+		if len(masked) != len(unit.Bytes) {
+			return agentapi.Uploaded{}, fmt.Errorf("%s: the mask changed the length from %d to %d bytes, so the upload stops",
+				unit.Path, len(unit.Bytes), len(masked))
+		}
+		unit.Bytes = masked
 	}
 	return u.c.API.Upload(ctx, u.in.SessionID, unit)
 }
