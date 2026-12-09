@@ -148,6 +148,12 @@ func (d *Dispatcher) dispatch(ctx context.Context, runID string) {
 		return
 	}
 	file, err := d.dispatchFactoryFile(ctx, run, id)
+	if err == nil && run.kind != dispatcherapi.RunEnvironment {
+		// A Run that cannot get its MCP servers fails before a machine
+		// starts. The task call opens the Run secrets again, as an Admin
+		// can delete one before it.
+		_, _, err = d.store.resolveMCPServers(run.organizationID, run.projectID, file.MCPServers)
+	}
 	if err != nil {
 		d.log.Warn("the factory file fails a Run", "run", runID, "execution", id, "error", err)
 		d.dispatchFailed(run, runID, id, err.Error())

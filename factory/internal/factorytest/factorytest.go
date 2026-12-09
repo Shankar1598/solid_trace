@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -157,6 +158,40 @@ type Env struct {
 	// in place of the Dispatcher's (FailExecutionCalls).
 	failsMu sync.Mutex
 	fails   map[string][]int
+	// tasks are the last task that the Dispatcher gave the wrapper of each
+	// Execution (Task).
+	tasksMu sync.Mutex
+	tasks   map[string]dispatcherapi.Task
+}
+
+// Task is the last task that the Dispatcher gave the wrapper of the
+// Execution (the zero Task: none).
+func (e *Env) Task(execution string) dispatcherapi.Task {
+	e.tasksMu.Lock()
+	defer e.tasksMu.Unlock()
+	return e.tasks[execution]
+}
+
+// serveTask serves a wrapper's task call, and keeps the task of an
+// answer 200.
+func (e *Env) serveTask(w http.ResponseWriter, r *http.Request, execution string) {
+	answer := httptest.NewRecorder()
+	e.current.Load().Handler().ServeHTTP(answer, r)
+	if answer.Code == http.StatusOK {
+		var task dispatcherapi.Task
+		if err := json.Unmarshal(answer.Body.Bytes(), &task); err != nil {
+			e.t.Errorf("the task of %s is not JSON: %v", execution, err)
+		}
+		e.tasksMu.Lock()
+		if e.tasks == nil {
+			e.tasks = map[string]dispatcherapi.Task{}
+		}
+		e.tasks[execution] = task
+		e.tasksMu.Unlock()
+	}
+	maps.Copy(w.Header(), answer.Header())
+	w.WriteHeader(answer.Code)
+	_, _ = w.Write(answer.Body.Bytes())
 }
 
 // FailExecutionCalls gives the next wrapper calls of verb (such as "task")
@@ -484,6 +519,11 @@ func New(t testing.TB, options ...Option) *Env {
 	}
 	e.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if e.failCall(w, r) {
+			return
+		}
+		rest, _ := strings.CutPrefix(r.URL.Path, dispatcherapi.Path+"/executions/")
+		if execution, ok := strings.CutSuffix(rest, "/task"); ok && r.Method == "POST" && rest != r.URL.Path {
+			e.serveTask(w, r, execution)
 			return
 		}
 		e.current.Load().Handler().ServeHTTP(w, r)

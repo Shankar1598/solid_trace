@@ -168,6 +168,18 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 		d.serverError(w, "read the Execution's factory file", err)
 		return
 	}
+	// A dev environment runs no agent: it gets no MCP server and no Run
+	// secret.
+	var servers []dispatcherapi.MCPServer
+	var secrets []string
+	if e.kind != dispatcherapi.RunEnvironment {
+		servers, secrets, err = d.store.resolveMCPServers(e.organizationID, e.projectID, file.MCPServers)
+		if err != nil {
+			d.endByDispatcher(e.id, err.Error(), nil)
+			writeProblem(w, http.StatusConflict, err.Error())
+			return
+		}
+	}
 	setup, limits := file.executionOf(e.kind)
 	run, err := d.store.startExecution(e.id, d.now(), limits)
 	if errors.Is(err, errEnded) {
@@ -259,6 +271,8 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 		Limits:            run.limits,
 		Uploads:           uploads,
 		MCP:               mcp,
+		MCPServers:        servers,
+		Secrets:           secrets,
 		FactoryFile:       file.Path,
 		Setup:             setup,
 		Checks:            file.Checks,

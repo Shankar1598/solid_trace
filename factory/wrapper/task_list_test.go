@@ -40,6 +40,43 @@ func wantNote(t *testing.T, env *factorytest.Env, taskList bool) {
 	}
 }
 
+// runStarts are the ways to start a Run of the Project shop, other than an
+// Issue or a Monitor. Each gives the Run's id.
+var runStarts = map[string]func(t *testing.T, env *factorytest.Env, ana *factorytest.Person) string{
+	"a person": func(t *testing.T, env *factorytest.Env, ana *factorytest.Person) string {
+		return start(t, env, ana, "Fix the cart total")
+	},
+	"a sender": func(t *testing.T, env *factorytest.Env, _ *factorytest.Person) string {
+		sender, path := env.Sender("Alerts")
+		return deliver(t, env, path, sender.Secret, "d-1", "issue-1").RunID
+	},
+	"a tracker ticket": func(t *testing.T, env *factorytest.Env, ana *factorytest.Person) string {
+		boardPath = env.TrackerConnection("board", trackerSecret)
+		routes := []dispatcherapi.Route{{Connection: "board", Match: ""}}
+		a := env.Admin().API("PUT", "/api/v1/projects/shop/settings", dispatcherapi.SaveFactorySettings{
+			Repository: "bitbucket.org/example/shop", Connection: factorytest.ForgeConnection, Routes: &routes})
+		if a.Status != http.StatusOK {
+			t.Fatalf("save the route: %d %s", a.Status, a.Body)
+		}
+		return ticketRun(t, env, ana)
+	},
+	"a schedule": func(t *testing.T, env *factorytest.Env, ana *factorytest.Person) string {
+		a := ana.API("POST", "/api/v1/schedules", dispatcherapi.SaveSchedule{Project: "shop", Name: "Daily",
+			Cron: "0 10 * * *", TimeZone: "UTC", Prompt: "Update the dependencies"})
+		if a.Status != http.StatusCreated {
+			t.Fatalf("make the schedule: %d %s", a.Status, a.Body)
+		}
+		env.Clock.Advance(time.Hour)
+		env.CheckSchedules()
+		var list dispatcherapi.Runs
+		ana.API("GET", "/api/v1/runs", nil).JSON(t, &list)
+		if len(list.Runs) != 1 {
+			t.Fatalf("the schedule started %d Runs, want 1", len(list.Runs))
+		}
+		return list.Runs[0].ID
+	},
+}
+
 // Each way that starts a Run copies the Project's task list onto it: the
 // first message of its Agent session tells the agent to keep a list of
 // its Agent tasks only when the Project has it on. It is off by default.
@@ -48,41 +85,7 @@ func TestTheFirstMessageTellsTheAgentToKeepATaskListOnlyWhenTheProjectHasItOn(t 
 		env.Runner.Agent(takeTask, initLine(t), reportStep("--outcome", "done", "--summary", "Fixed"), reply, result,
 			waitForEnd)
 	}
-	starts := map[string]func(t *testing.T, env *factorytest.Env, ana *factorytest.Person) string{
-		"a person": func(t *testing.T, env *factorytest.Env, ana *factorytest.Person) string {
-			return start(t, env, ana, "Fix the cart total")
-		},
-		"a sender": func(t *testing.T, env *factorytest.Env, _ *factorytest.Person) string {
-			sender, path := env.Sender("Alerts")
-			return deliver(t, env, path, sender.Secret, "d-1", "issue-1").RunID
-		},
-		"a tracker ticket": func(t *testing.T, env *factorytest.Env, ana *factorytest.Person) string {
-			boardPath = env.TrackerConnection("board", trackerSecret)
-			routes := []dispatcherapi.Route{{Connection: "board", Match: ""}}
-			a := env.Admin().API("PUT", "/api/v1/projects/shop/settings", dispatcherapi.SaveFactorySettings{
-				Repository: "bitbucket.org/example/shop", Connection: factorytest.ForgeConnection, Routes: &routes})
-			if a.Status != http.StatusOK {
-				t.Fatalf("save the route: %d %s", a.Status, a.Body)
-			}
-			return ticketRun(t, env, ana)
-		},
-		"a schedule": func(t *testing.T, env *factorytest.Env, ana *factorytest.Person) string {
-			a := ana.API("POST", "/api/v1/schedules", dispatcherapi.SaveSchedule{Project: "shop", Name: "Daily",
-				Cron: "0 10 * * *", TimeZone: "UTC", Prompt: "Update the dependencies"})
-			if a.Status != http.StatusCreated {
-				t.Fatalf("make the schedule: %d %s", a.Status, a.Body)
-			}
-			env.Clock.Advance(time.Hour)
-			env.CheckSchedules()
-			var list dispatcherapi.Runs
-			ana.API("GET", "/api/v1/runs", nil).JSON(t, &list)
-			if len(list.Runs) != 1 {
-				t.Fatalf("the schedule started %d Runs, want 1", len(list.Runs))
-			}
-			return list.Runs[0].ID
-		},
-	}
-	for name, startRun := range starts {
+	for name, startRun := range runStarts {
 		t.Run(name, func(t *testing.T) {
 			env, ana := newEnv(t)
 			setTaskList(t, env, true)

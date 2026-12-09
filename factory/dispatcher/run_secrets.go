@@ -17,7 +17,9 @@ import (
 // Organization lists the names, with who set each and when. Only an
 // Admin sets and deletes them. No answer, log line, run event or error
 // text holds a value: nobody reads a value back. Only the Dispatcher
-// opens them, for the task of an Execution (openRunSecrets).
+// opens them (resolveMCPServers): at the dispatch of a task Run's
+// Execution, to fail the Run when one is missing, and at its task call,
+// which gives the values to the wrapper.
 //
 // A secret belongs to the SolidTrace Project id, not to its slug, as the
 // Factory settings do: it follows the Project when its slug changes, and

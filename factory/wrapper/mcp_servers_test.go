@@ -1,0 +1,150 @@
+package wrapper_test
+
+import (
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/solidtrace/cli/dispatcherapi"
+	"github.com/solidtrace/factory/internal/factorytest"
+)
+
+// The MCP servers of the factory file, with the Project's Run secrets.
+
+const linearServer = `
+[[mcp_servers]]
+name = "linear"
+url = "https://mcp.linear.app/mcp"
+headers = { Authorization = "Bearer ${LINEAR_TOKEN}", "X-Team" = "shop" }
+`
+
+const linearToken = "lin_api_value-for-the-mcp-tests"
+
+// setRunSecret sets the Run secret name of the Project shop, as an Admin.
+func setRunSecret(t *testing.T, env *factorytest.Env, name, value string) {
+	t.Helper()
+	a := env.Admin().API("PUT", "/api/v1/projects/shop/secrets/"+name, dispatcherapi.SetRunSecret{Value: value})
+	if a.Status != http.StatusOK {
+		t.Fatalf("set the Run secret %s: %d %s", name, a.Status, a.Body)
+	}
+}
+
+// wantLinear fails the test unless the task has the linear server with
+// the value of LINEAR_TOKEN in its header, and the value in Secrets.
+func wantLinear(t *testing.T, task dispatcherapi.Task) {
+	t.Helper()
+	want := []dispatcherapi.MCPServer{{Name: "linear", URL: "https://mcp.linear.app/mcp",
+		Headers: map[string]string{"Authorization": "Bearer " + linearToken, "X-Team": "shop"}}}
+	if !slices.EqualFunc(task.MCPServers, want, func(a, b dispatcherapi.MCPServer) bool {
+		return a.Name == b.Name && a.URL == b.URL && len(a.Headers) == len(b.Headers) &&
+			a.Headers["Authorization"] == b.Headers["Authorization"] && a.Headers["X-Team"] == b.Headers["X-Team"]
+	}) || !slices.Equal(task.Secrets, []string{linearToken}) {
+		t.Errorf("the task has the MCP servers %+v and the secrets %q; want %+v and the value of LINEAR_TOKEN",
+			task.MCPServers, task.Secrets, want)
+	}
+}
+
+// Each way that starts a task Run gives its Execution the factory file's
+// MCP servers with the Run secrets in their headers. An Issue or a
+// Monitor Run also keeps its MCP token of SolidTrace.
+func TestEachTaskRunGetsTheMCPServersWithTheRunSecrets(t *testing.T) {
+	starts := map[string]func(t *testing.T, env *factorytest.Env, ana *factorytest.Person) string{}
+	for name, startRun := range runStarts {
+		starts[name] = startRun
+	}
+	for name, attributes := range map[string]map[string]string{
+		"an Issue": issueAttributes("7"), "a Monitor": monitorAttributes("12"),
+	} {
+		starts[name] = func(t *testing.T, env *factorytest.Env, _ *factorytest.Person) string {
+			sender, path := env.FactorySender("Factory")
+			return factoryDelivery(t, env, path, sender.Secret, "d-1", attributes)
+		}
+	}
+	for name, startRun := range starts {
+		t.Run(name, func(t *testing.T) {
+			env, ana := newEnv(t)
+			env.Forge.Push("example/shop", "main", map[string]string{factoryFile(""): linearServer}, "The Linear server")
+			setRunSecret(t, env, "LINEAR_TOKEN", linearToken)
+			env.Runner.Agent(reportsDone()...)
+			execution := onlyExecution(t, waitFor(t, env, ana, startRun(t, env, ana), dispatcherapi.StateDone)).ID
+			task := env.Task(execution)
+			wantLinear(t, task)
+			if issueOrMonitor := name == "an Issue" || name == "a Monitor"; (task.MCP != nil) != issueOrMonitor {
+				t.Errorf("the task has the MCP token %v, want one only for an Issue or a Monitor Run", task.MCP)
+			}
+		})
+	}
+}
+
+// The host of each MCP server is in Squid's allowlist with no
+// allowed_hosts line for it.
+func TestTheHostOfAnMCPServerIsInTheAllowlist(t *testing.T) {
+	env, ana := newEnv(t)
+	env.Forge.Push("example/shop", "main", map[string]string{factoryFile(""): linearServer}, "The Linear server")
+	setRunSecret(t, env, "LINEAR_TOKEN", linearToken)
+	runDone(t, env, ana)
+	if hosts := strings.Split(env.Allowlist(), "\n"); !slices.Contains(hosts, "mcp.linear.app") {
+		t.Errorf("the allowlist has no mcp.linear.app:\n%s", env.Allowlist())
+	}
+}
+
+const missingLinearToken = "the Factory file's MCP server linear needs the Run secret LINEAR_TOKEN: " +
+	"an Admin sets it with solidtrace projects secrets set"
+
+// A Run whose MCP server names a Run secret that the Project does not
+// have fails at its dispatch with the reason, before a machine starts.
+// After a delete of the secret, the next Run fails so too. When the
+// delete comes after the dispatch, the task call fails the Run.
+func TestAnMCPServerWithNoRunSecretFailsTheRunWithTheReason(t *testing.T) {
+	env, ana := newEnv(t)
+	env.Forge.Push("example/shop", "main", map[string]string{factoryFile(""): linearServer}, "The Linear server")
+	wantFailed := func(id string) {
+		t.Helper()
+		if run := waitFor(t, env, ana, id, dispatcherapi.StateFailed); run.Reason != missingLinearToken {
+			t.Errorf("the reason is %q, want %q", run.Reason, missingLinearToken)
+		}
+	}
+
+	wantFailed(start(t, env, ana, "Fix the cart"))
+	if got := env.Runner.Dispatched(); len(got) != 0 {
+		t.Errorf("the Runner started %d Executions of a Run with no Run secret", len(got))
+	}
+
+	setRunSecret(t, env, "LINEAR_TOKEN", linearToken)
+	runDone(t, env, ana)
+	if a := env.Admin().API("DELETE", "/api/v1/projects/shop/secrets/LINEAR_TOKEN", nil); a.Status != http.StatusNoContent {
+		t.Fatalf("delete the Run secret: %d %s", a.Status, a.Body)
+	}
+	wantFailed(start(t, env, ana, "Fix the cart again"))
+
+	setRunSecret(t, env, "LINEAR_TOKEN", linearToken)
+	env.Runner.BeforeDispatch(func(string) {
+		env.Admin().API("DELETE", "/api/v1/projects/shop/secrets/LINEAR_TOKEN", nil)
+	})
+	env.Runner.Agent(reportsDone()...)
+	wantFailed(start(t, env, ana, "Fix the cart a third time"))
+	if runs := len(env.Runner.Dispatched()); runs != 2 {
+		t.Errorf("the Runner started %d Executions, want 2: the done Run and the Run whose task call failed", runs)
+	}
+}
+
+// A dev environment runs no agent: its task has no MCP server and no Run
+// secret, and an MCP server whose Run secret the Project does not have
+// does not stop it.
+func TestADevEnvironmentGetsNoMCPServerAndNoRunSecret(t *testing.T) {
+	env, ana := environmentEnv(t, linearServer+`
+[[mcp_servers]]
+name = "notion"
+url = "https://mcp.notion.com/mcp"
+headers = { Authorization = "Bearer ${NOTION_TOKEN}" }
+`)
+	setRunSecret(t, env, "LINEAR_TOKEN", linearToken)
+	id, _ := startEnvironment(t, env, ana)
+	task := env.Task(onlyExecution(t, getRun(t, ana, id)).ID)
+	if task.RunID != id || len(task.MCPServers) != 0 || len(task.Secrets) != 0 {
+		t.Errorf("the dev environment's task (of %q) has the MCP servers %+v and the secrets %q, want none",
+			task.RunID, task.MCPServers, task.Secrets)
+	}
+	stopEnvironment(t, env, ana, id)
+}
