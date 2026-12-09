@@ -102,7 +102,7 @@ async function curlHeaders(context: BrowserContext, url: string, headers: string
   return execFileSync('curl', args).toString().split('\r\n').filter(line => !/^set-cookie:/i.test(line)).join('\n')
 }
 
-test('an HTML Artifact runs its script in a locked frame, and sends nothing to another host', async ({ browser }) => {
+test('an HTML Artifact runs its script in a locked frame under a warning, and sends nothing to another host by fetch, image or navigation', async ({ browser }) => {
   test.setTimeout(120_000)
   await fetch(`${outsideUrl}/control`)
   expect(outsideHits).toEqual(['GET /control'])
@@ -123,6 +123,7 @@ test('an HTML Artifact runs its script in a locked frame, and sends nothing to a
   const pagePath = `/${ORG}/artifacts/${page.id}`
   await tab.goto(pagePath)
   await expect(tab.locator('[data-title]')).toHaveText(`Page: ${CAPTION}`)
+  await expect(tab.locator('[data-notice="artifact-runs-script"]')).toHaveText("This page runs the agent's script. Do not type a password in it.")
   const frame = tab.locator('iframe[data-artifact="html"]')
   await expect(frame).toHaveAttribute('sandbox', 'allow-scripts')
   await expect(frame).toHaveAttribute('referrerpolicy', 'no-referrer')
