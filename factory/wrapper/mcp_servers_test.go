@@ -2,8 +2,11 @@ package wrapper_test
 
 import (
 	"database/sql"
+	"encoding/json"
 	"maps"
 	"net/http"
+	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -11,6 +14,7 @@ import (
 
 	"github.com/solidtrace/cli/dispatcherapi"
 	"github.com/solidtrace/factory/internal/factorytest"
+	"github.com/solidtrace/factory/internal/fakeharness"
 )
 
 // The MCP servers of the factory file, with the Project's Run secrets.
@@ -54,9 +58,63 @@ func wantLinear(t *testing.T, task dispatcherapi.Task) {
 	}
 }
 
+// harnessMCPServer is a server of the harness's MCP configuration.
+type harnessMCPServer struct {
+	Type          string            `json:"type"`
+	URL           string            `json:"url"`
+	Headers       map[string]string `json:"headers"`
+	HeadersHelper string            `json:"headersHelper"`
+}
+
+// keepMCPConfig is a step that copies the harness's --mcp-config to the
+// file kept.
+func keepMCPConfig(kept string) string {
+	return shell(`cp "$` + fakeharness.EnvMCPConfig + `" ` + kept)
+}
+
+// keptMCPServers are the servers of the MCP configuration that
+// keepMCPConfig kept.
+func keptMCPServers(t *testing.T, kept string) map[string]harnessMCPServer {
+	t.Helper()
+	var config struct {
+		MCPServers map[string]harnessMCPServer `json:"mcpServers"`
+	}
+	b, err := os.ReadFile(kept)
+	if err == nil {
+		err = json.Unmarshal(b, &config)
+	}
+	if err != nil {
+		t.Fatalf("the harness's MCP configuration: %v", err)
+	}
+	return config.MCPServers
+}
+
+// wantHarnessLinear fails the test unless the harness's MCP servers are
+// linear with the value of LINEAR_TOKEN in its header and, for an Issue or
+// a Monitor Run (solidtrace), SolidTrace's server.
+func wantHarnessLinear(t *testing.T, servers map[string]harnessMCPServer, solidtrace bool) {
+	t.Helper()
+	want := harnessMCPServer{Type: "http", URL: "https://mcp.linear.app/mcp",
+		Headers: map[string]string{"Authorization": "Bearer " + linearToken, "X-Team": "shop"}}
+	if !reflect.DeepEqual(servers["linear"], want) {
+		t.Errorf("the harness's linear server is %+v, want %+v", servers["linear"], want)
+	}
+	wantNames := []string{"linear"}
+	if solidtrace {
+		wantNames = append(wantNames, "solidtrace")
+	}
+	if names := slices.Sorted(maps.Keys(servers)); !slices.Equal(names, wantNames) {
+		t.Errorf("the harness has the MCP servers %v, want %v", names, wantNames)
+	}
+	if solidtrace && servers["solidtrace"].HeadersHelper == "" {
+		t.Errorf("the harness's solidtrace server has no headersHelper: %+v", servers["solidtrace"])
+	}
+}
+
 // Each way that starts a task Run gives its Execution the factory file's
-// MCP servers with the Run secrets in their headers. An Issue or a
-// Monitor Run also keeps its MCP token of SolidTrace.
+// MCP servers with the Run secrets in their headers, and the harness gets
+// them in its --mcp-config. An Issue or a Monitor Run also keeps its MCP
+// token of SolidTrace.
 func TestEachTaskRunGetsTheMCPServersWithTheRunSecrets(t *testing.T) {
 	starts := maps.Clone(runStarts)
 	for name, attributes := range map[string]map[string]string{
@@ -72,13 +130,16 @@ func TestEachTaskRunGetsTheMCPServersWithTheRunSecrets(t *testing.T) {
 			env, ana := newEnv(t)
 			env.Forge.Push("example/shop", "main", map[string]string{factoryFile(""): linearServer}, "The Linear server")
 			setRunSecret(t, env, "LINEAR_TOKEN", linearToken)
-			env.Runner.Agent(reportsDone()...)
+			kept := filepath.Join(t.TempDir(), "mcp.json")
+			env.Runner.Agent(append([]string{takeTask, keepMCPConfig(kept)}, reportsDone()[1:]...)...)
 			execution := onlyExecution(t, waitFor(t, env, ana, startRun(t, env, ana), dispatcherapi.StateDone)).ID
 			task := env.Task(execution)
 			wantLinear(t, task)
-			if issueOrMonitor := name == "an Issue" || name == "a Monitor"; (task.MCP != nil) != issueOrMonitor {
+			issueOrMonitor := name == "an Issue" || name == "a Monitor"
+			if (task.MCP != nil) != issueOrMonitor {
 				t.Errorf("the task has the MCP token %v, want one only for an Issue or a Monitor Run", task.MCP)
 			}
+			wantHarnessLinear(t, keptMCPServers(t, kept), issueOrMonitor)
 		})
 	}
 }
@@ -133,6 +194,26 @@ func TestAnMCPServerWithNoRunSecretFailsTheRunWithTheReason(t *testing.T) {
 	if runs := len(env.Runner.Dispatched()); runs != 2 {
 		t.Errorf("the Runner started %d Executions, want 2: the done Run and the Run whose task call failed", runs)
 	}
+}
+
+// A delete of a Run secret applies at the next Execution: a running
+// Execution keeps the MCP servers that it got, and its Run ends done.
+func TestARunningExecutionKeepsItsMCPServersAfterTheRunSecretIsDeleted(t *testing.T) {
+	env, ana := newEnv(t)
+	env.Forge.Push("example/shop", "main", map[string]string{factoryFile(""): linearServer}, "The Linear server")
+	setRunSecret(t, env, "LINEAR_TOKEN", linearToken)
+	here, reached := marker(t)
+	wait, open := gate(t)
+	kept := filepath.Join(t.TempDir(), "mcp.json")
+	env.Runner.Agent(append([]string{takeTask, here, wait, keepMCPConfig(kept)}, reportsDone()[1:]...)...)
+	id := start(t, env, ana, "Fix the cart")
+	reached()
+	if a := env.Admin().API("DELETE", "/api/v1/projects/shop/secrets/LINEAR_TOKEN", nil); a.Status != http.StatusNoContent {
+		t.Fatalf("delete the Run secret: %d %s", a.Status, a.Body)
+	}
+	open()
+	waitFor(t, env, ana, id, dispatcherapi.StateDone)
+	wantHarnessLinear(t, keptMCPServers(t, kept), false)
 }
 
 // A Run secret whose value does not open with the Dispatcher's key fails

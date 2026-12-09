@@ -17,6 +17,7 @@ import (
 
 	"github.com/solidtrace/cli/dispatcherapi"
 	"github.com/solidtrace/factory/internal/factorytest"
+	"github.com/solidtrace/factory/internal/fakeharness"
 	"github.com/solidtrace/factory/internal/killboundary"
 	"github.com/solidtrace/factory/internal/recorder"
 	"github.com/solidtrace/factory/wrapper"
@@ -246,11 +247,14 @@ func TestATakeOverOfARunningRunContinuesTheAgentSessionInATerminalOnTheSameMachi
 	}
 }
 
-// The take-over of an Issue or a Monitor Run keeps SolidTrace's MCP
-// server: the harness gets the MCP configuration, and the take-over
-// Execution's own MCP token in a file that the run user reads.
-func TestATakeOverOfAnIssueRunKeepsSolidTracesMCPServerWithTheTakeOversToken(t *testing.T) {
+// The take-over of an Issue or a Monitor Run keeps its MCP servers: the
+// harness gets the MCP configuration of the headless form, with the
+// Factory file's servers and SolidTrace's, and the take-over Execution's
+// own MCP token in a file that the run user reads.
+func TestATakeOverOfAnIssueRunKeepsItsMCPServersWithTheTakeOversToken(t *testing.T) {
 	env, ana := newEnv(t)
+	env.Forge.Push("example/shop", "main", map[string]string{factoryFile(""): linearServer}, "The Linear server")
+	setRunSecret(t, env, "LINEAR_TOKEN", linearToken)
 	sender, path := env.FactorySender("Factory")
 	here, reached := agentShell(t, env, "true")
 	env.Runner.Agent(takeTask, initLine(t), here, inToolCall, interrupted, thenEOF)
@@ -261,10 +265,12 @@ func TestATakeOverOfAnIssueRunKeepsSolidTracesMCPServerWithTheTakeOversToken(t *
 	_, terminal := takeOverTerminal(t, env, ana, id)
 
 	init := screenInit(t, env.Runner.TakeOver.Screen(terminal))
-	servers, _ := init["mcp_servers"].([]any)
-	if len(servers) != 1 || fmt.Sprint(servers[0]) != "map[name:solidtrace status:connected]" {
-		t.Errorf("the interactive harness has the MCP servers %v, want solidtrace", init["mcp_servers"])
+	if servers, _ := init["mcp_servers"].([]any); len(servers) != 2 {
+		t.Errorf("the interactive harness has the MCP servers %v, want linear and solidtrace", init["mcp_servers"])
 	}
+	kept := filepath.Join(t.TempDir(), "mcp.json")
+	typeLine(t, env, terminal, `!cp "$`+fakeharness.EnvMCPConfig+`" `+kept+` && echo kept`, "kept")
+	wantHarnessLinear(t, keptMCPServers(t, kept), true)
 	mcp := mcpTokens(env)
 	if len(mcp) != 2 {
 		t.Fatalf("want an MCP token for the headless and the take-over Execution, got %+v", mcp)

@@ -285,11 +285,17 @@ type harness struct {
 // Claude Code tells the agent where its memory is.
 const EnvMemoryDir = "FAKE_HARNESS_MEMORY_DIR"
 
+// EnvMCPConfig names the file of --mcp-config in the environment of each
+// program that a step runs, so that a test can read the MCP servers that
+// the Harness got. Claude Code does not set it.
+const EnvMCPConfig = "FAKE_HARNESS_MCP_CONFIG"
+
 // stepEnv is the environment of a step's program: the Harness's own, the
 // Agent session's id (CLAUDE_CODE_SESSION_ID, as Claude Code sets it in its
-// Bash tool), and the auto memory folder of the --settings.
+// Bash tool), the file of --mcp-config, and the auto memory folder of the
+// --settings.
 func (h *harness) stepEnv() []string {
-	env := append(os.Environ(), "CLAUDE_CODE_SESSION_ID="+h.sessionID)
+	env := append(os.Environ(), "CLAUDE_CODE_SESSION_ID="+h.sessionID, EnvMCPConfig+"="+h.flags.mcpConfig)
 	var settings struct {
 		AutoMemoryDirectory string `json:"autoMemoryDirectory"`
 	}

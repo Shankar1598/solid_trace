@@ -77,7 +77,8 @@ func (e *execution) setupTakeOver(ctx context.Context, environ []string) error {
 	if err := e.renewSecrets(); err != nil {
 		return err
 	}
-	// The take-over Execution's own MCP token (an Issue or a Monitor Run).
+	// The take-over Execution's MCP configuration, with its own MCP token
+	// (an Issue or a Monitor Run).
 	if err := e.writeMCP(); err != nil {
 		return err
 	}
@@ -129,14 +130,14 @@ func (e *execution) renewSecrets() error {
 
 // interactiveArgs is the command line of the interactive form: the same
 // Agent session, in bypass mode, with the harness's settings (no Stop
-// hook), with AskUserQuestion, and with SolidTrace's MCP server for an
-// Issue or a Monitor Run. With no transcript of the Agent session on the
+// hook), with AskUserQuestion, and with the MCP configuration of the
+// headless form. With no transcript of the Agent session on the
 // machine (no Execution before started its harness), the session starts
 // with its id, and its first message is that of a headless Execution: the
 // factory's commands and the Run's task.
 func (e *execution) interactiveArgs() []string {
 	args := []string{"--permission-mode", "bypassPermissions", "--settings", e.cfg.harnessSettings()}
-	if e.task.MCP != nil {
+	if e.hasMCP() {
 		args = append(args, "--mcp-config", e.cfg.mcpConfig())
 	}
 	if _, err := e.uploads.root().Stat(e.task.SessionID + ".jsonl"); err == nil {
