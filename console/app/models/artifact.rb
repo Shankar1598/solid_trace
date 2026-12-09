@@ -24,8 +24,8 @@ class Artifact < ApplicationRecord
     deleted_at.present?
   end
 
-  def markdown?
-    content_type == "text/markdown"
+  def text?
+    content_type == "text/markdown" || html?
   end
 
   def html?
