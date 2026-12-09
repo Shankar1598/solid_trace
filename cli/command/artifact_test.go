@@ -161,6 +161,20 @@ func TestArtifactAddOfAnHTMLOrMarkdownFileOverItsLimitPrintsTheLimitThatTheServe
 	}
 }
 
+func TestHelpOfArtifactAddNamesEachTypeWithItsLimit(t *testing.T) {
+	_, out, _ := cli(t, "help", "artifact")
+	help := strings.Join(strings.Fields(out), " ")
+	for _, want := range []string{
+		"MP4 or WebM video, of at most 32 MiB;",
+		"an HTML page in UTF-8, of at most 8 MiB, that starts with <!doctype html> or <html> and holds all of its scripts, styles and pictures;",
+		"a Markdown text file in UTF-8, for example a test report, of at most 1 MiB.",
+	} {
+		if !strings.Contains(help, want) {
+			t.Errorf("help artifact does not say %q:\n%s", want, out)
+		}
+	}
+}
+
 func TestArtifactAddRefusesAFileOver32MiBBeforeItUploads(t *testing.T) {
 	w := newWorld(t, acme)
 	w.signIn()
