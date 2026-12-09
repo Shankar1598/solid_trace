@@ -208,6 +208,7 @@ func execute(ctx context.Context, cfg *config, boundary killBoundary, runUser ru
 		}
 		return 1, "", nil
 	}
+	c.mask = newMask(task.Secrets)
 	if cfg.projectName == "" {
 		// One project directory name for each repository: a resume on
 		// another machine finds the Agent session at the same place.

@@ -1,6 +1,7 @@
 package wrapper_test
 
 import (
+	"bytes"
 	"database/sql"
 	"encoding/json"
 	"maps"
@@ -193,6 +194,46 @@ func TestAnMCPServerWithNoRunSecretFailsTheRunWithTheReason(t *testing.T) {
 	wantFailed(start(t, env, ana, "Fix the cart a third time"))
 	if runs := len(env.Runner.Dispatched()); runs != 2 {
 		t.Errorf("the Runner started %d Executions, want 2: the done Run and the Run whose task call failed", runs)
+	}
+}
+
+// The agent can read the value of a Run secret (its MCP configuration has
+// it) and write it. What the wrapper sends out of the machine has '*' of
+// the same length in its place: the uploaded Agent session and its
+// artifacts, the report, and the PR's title and description.
+func TestTheValueOfARunSecretIsMaskedInWhatTheWrapperSends(t *testing.T) {
+	env, ana := newEnv(t)
+	env.Forge.Push("example/shop", "main", map[string]string{factoryFile(""): linearServer}, "The Linear server")
+	setRunSecret(t, env, "LINEAR_TOKEN", linearToken)
+	masked := strings.Repeat("*", len(linearToken))
+	says := strings.Replace(reply, "Done.", "The token is "+linearToken, 1)
+	env.Runner.Agent(takeTask, initLine(t),
+		shell(`cp "$`+fakeharness.EnvMCPConfig+`" "$SOLIDTRACE_ARTIFACTS_DIR/mcp.json"`), commitStep,
+		shell(`solidtrace pr --title "Fix `+linearToken+`" --description "Uses `+linearToken+`"`),
+		says, reportStep("--outcome", "done", "--summary", "Read "+linearToken), result, waitForEnd)
+
+	id := start(t, env, ana, "Fix the cart")
+	if run := waitFor(t, env, ana, id, dispatcherapi.StateDone); run.Summary != "Read "+masked {
+		t.Errorf("the report's summary is %q, want %q", run.Summary, "Read "+masked)
+	}
+	prs := env.Forge.PRs("example/shop")
+	if len(prs) != 1 {
+		t.Fatalf("want one PR, got %+v", prs)
+	}
+	if prs[0].Title != "Fix "+masked || !strings.HasPrefix(prs[0].Description, "Uses "+masked) {
+		t.Errorf("the PR has the title %q and the description %q", prs[0].Title, prs[0].Description)
+	}
+	if transcript := uploadedTranscript(t, env); !bytes.Contains(transcript, []byte("The token is "+masked)) {
+		t.Errorf("the uploaded transcript has no masked value:\n%s", transcript)
+	}
+	session := firstToken(t, env).AgentSessionIDs[0]
+	if artifact := env.SolidTrace.Stored(session, "artifacts/mcp.json"); !bytes.Contains(artifact, []byte("Bearer "+masked)) {
+		t.Errorf("the artifact has no masked value: %s", artifact)
+	}
+	for _, up := range env.SolidTrace.Uploads() {
+		if bytes.Contains(up.Bytes, []byte(linearToken)) {
+			t.Errorf("the upload of %s has the value of LINEAR_TOKEN", up.Path)
+		}
 	}
 }
 

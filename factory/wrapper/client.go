@@ -23,6 +23,8 @@ type client struct {
 	http                         *http.Client
 	// prHTTP is for the pr call, which waits on the forge.
 	prHTTP *http.Client
+	// mask is the Run secrets' mask of each call's body, from the task.
+	mask mask
 }
 
 // answer is one answer of the Dispatcher.
@@ -52,12 +54,16 @@ func (c *client) send(ctx context.Context, h *http.Client, verb string, body any
 	if err != nil {
 		return answer{}, fmt.Errorf("read the workload identity: %w", err)
 	}
-	payload, err := json.Marshal(body)
-	if err != nil {
+	// With no HTML escapes, a JSON string has a value of a Run secret as
+	// the mask finds it.
+	var payload bytes.Buffer
+	enc := json.NewEncoder(&payload)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(body); err != nil {
 		return answer{}, err
 	}
 	url := c.url + dispatcherapi.Path + "/executions/" + c.execution + "/" + verb
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(payload))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(c.mask.bytes(payload.Bytes())))
 	if err != nil {
 		return answer{}, err
 	}

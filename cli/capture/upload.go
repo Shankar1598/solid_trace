@@ -176,6 +176,9 @@ func (u *upload) send(ctx context.Context, unit agentapi.Unit) (agentapi.Uploade
 	if u.forRun != nil {
 		unit.RunID, unit.Project = u.forRun.RunID, u.forRun.Project
 	}
+	if u.c.Mask != nil {
+		unit.Bytes = u.c.Mask(unit.Bytes)
+	}
 	return u.c.API.Upload(ctx, u.in.SessionID, unit)
 }
 
