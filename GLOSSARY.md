@@ -345,7 +345,7 @@ A report that a member's agent sends through the **MCP server** when an output o
 _Avoid_: feedback (alone), feedback report, PR feedback (that is a Run's)
 
 **Artifact**:
-A screenshot, a video, or a Markdown text file that an agent uploads with `solidtrace artifact add` to prove a PR: a PNG, JPEG, WebP or GIF image, or an MP4 or WebM video, of at most 32 MiB, or a Markdown text file in UTF-8, of at most 1 MiB. It belongs to the **Agent session** that uploaded it. EventStore keeps it, and the PR body links to its page in **Console**, which each member of the **Organization** can open after sign-in. **Artifact Retention** deletes it.
+A screenshot, a video, an HTML page or a Markdown text file that an agent uploads with `solidtrace artifact add` to prove a PR: a PNG, JPEG, WebP or GIF image, or an MP4 or WebM video, of at most 32 MiB, an HTML page in UTF-8, of at most 8 MiB, that holds all of its scripts, styles and pictures, or a Markdown text file in UTF-8, of at most 1 MiB. An HTML page loads nothing from another host, and Console shows it in a locked frame, where its script runs. Console names an HTML page "Page: <caption>". This "Page" is the kind of the file. It is not the Artifact's own page in Console, which the PR body links to. It belongs to the **Agent session** that uploaded it. EventStore keeps it, and the PR body links to its page in **Console**, which each member of the **Organization** can open after sign-in. **Artifact Retention** deletes it.
 _Avoid_: Evidence file, evidence (for the file), attachment, upload, screenshot (alone)
 
 **Artifact Retention**:
