@@ -191,7 +191,7 @@ solidtrace connections set bitbucket-main --kind bitbucket --dispatcher http://1
 solidtrace projects set my-project --repository bitbucket.org/workspace/name --connection bitbucket-main
 ```
 
-The first Dispatcher verb needs `--dispatcher`. Later verbs use the same URL. Each Project can also be set in Console, in the Project's **Factory** section ([Agent sessions](agent-sessions.md)). Add `.solidtrace/factory.toml` to the repository when the Run needs a setup command, checks or more hosts ([an example](../factory/reference/factory.toml)). It applies after a person merges it into the default branch.
+The first Dispatcher verb needs `--dispatcher`. Later verbs use the same URL. Each Project can also be set in Console, in the Project's **Factory** section ([Agent sessions](agent-sessions.md)). Add `.solidtrace/factory.toml` to the repository when the Run needs a setup command, checks, more hosts or [MCP servers](#mcp-servers-in-runs) ([an example](../factory/reference/factory.toml)). It applies after a person merges it into the default branch.
 
 ### 11. Start the first Run
 
@@ -200,6 +200,46 @@ solidtrace start --project my-project "Add a test for the date parser"
 ```
 
 The command prints the Run's id and its link in Console. On the Run's page, the state goes from queued to running. The Dispatcher starts a Nomad job. Nomad places it on an agent VM, and the wrapper starts the agent. When the agent is done, the Run shows its PR and its Run artifacts. If the Run stays queued, look at its reason on the Run's page, and at `docker compose logs dispatcher`.
+
+## MCP servers in Runs
+
+The agent of a task Run can use remote MCP servers, such as Linear's or Notion's, with a token that an Admin keeps for the Project. Then a person can put a plan in a Linear issue or a Notion page, start a Run that reads it, and the agent updates the issue or the page as it works.
+
+1. An Admin sets the token as a **Run secret** of the Project. The value goes on stdin, and nobody can read it back:
+
+   ```sh
+   solidtrace projects secrets set my-project LINEAR_TOKEN < linear-api-key-file
+   solidtrace projects secrets list my-project
+   ```
+
+   The list shows each name, who set it and when, and never the value. `solidtrace projects secrets delete my-project LINEAR_TOKEN` deletes it. A name is capital letters, digits and `_`, and starts with a letter.
+
+2. The repository's `.solidtrace/factory.toml` names the servers. `${NAME}` in a header value is the Run secret `NAME`:
+
+   ```toml
+   [[mcp_servers]]
+   name = "linear"
+   url = "https://mcp.linear.app/mcp"
+   headers = { Authorization = "Bearer ${LINEAR_TOKEN}" }
+
+   [[mcp_servers]]
+   name = "notion"
+   url = "https://mcp.notion.com/mcp"
+   headers = { Authorization = "Bearer ${NOTION_TOKEN}" }
+   ```
+
+   - **Linear:** a Linear personal API key works in `Authorization: Bearer`, with no sign-in in a browser.
+   - **Notion:** the server takes a Notion MCP token. A workspace owner makes it in Notion's Developer portal. Only the Business and Enterprise plans have it.
+
+   The URL must be `https` on the port 443. Squid lets the Runs reach each server's host, with no `allowed_hosts` line for it. The name `solidtrace` is not permitted: an Issue or a Monitor Run has SolidTrace's server with that name. The Dispatcher reads the file from the default branch only, so an agent cannot add a server, or send a secret to a new host, from its own branch.
+
+Each task Run of the Project gets the servers, whatever started it: a person, a schedule, a tracker ticket, an Issue, a Monitor or a Webhook sender. A take-over gets the same servers. A dev environment gets none. If a server names a Run secret that the Project does not have, the Run fails at its start with the reason.
+
+**Give each secret the least access.** Text from outside can steer a Run's agent: an Issue, a Log, a tracker ticket or a webhook can tell it to do a thing with its tools. So give the agent a Linear API key of a bot user that sees only the agent's team, and a Notion MCP token of a workspace that holds only what agents need. The agent can read the values: they are in its MCP configuration.
+
+**The mask.** Before the wrapper sends text out of the agent VM, it changes each character of each value to `*`, with the same length. This applies to the uploaded Agent session (the transcript and the Run artifacts), the report with the output of its checks, and the PR's title and description. The server's Redaction patterns apply after it, as to each Agent session. The mask does not apply to the agent's commits, and does not stop the agent when it sends a value to a host that it can reach.
+
+**A change applies at the next Execution.** A running Execution keeps the servers and the values that it got at its start. After an Admin deletes a Run secret, the next Execution of a Run that needs it fails.
 
 ## Scaling
 

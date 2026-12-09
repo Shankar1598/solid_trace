@@ -37,6 +37,15 @@ command = "go test ./..."
 name = "lint"
 command = "golangci-lint run"
 
+# The remote MCP servers of each task Run: a name (not solidtrace), an
+# https URL on the port 443, and headers. ${NAME} in a header value is
+# the Run secret NAME of the Project (solidtrace projects secrets set).
+# Squid lets the Runs reach each server's host.
+[[mcp_servers]]
+name = "linear"
+url = "https://mcp.linear.app/mcp"
+headers = { Authorization = "Bearer ${LINEAR_TOKEN}" }
+
 # A dev environment (solidtrace env start): what its Execution runs in place
 # of setup, and its limits in place of [limits]. The setup command starts
 # the background work (such as the dev stack) and returns at once; its
