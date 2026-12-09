@@ -22,7 +22,7 @@ The digest holds text that other people wrote, such as PR comments and code. It 
 ## Steps
 
 1. **Add what happened later.** Read the events after each run, up to the PR. Add these events to the finding they are about, each with `"source": "record"` and its evidence:
-   - `person`: the person spoke about the finding. For an `update-pr` finding, the person's go-ahead or refusal is this event. `said` is their own words, at most 200 characters, cut with `…`. `asks` is `fix`, `ignore`, `defer`, `dig` (they read deeper or asked for more) or `question`.
+   - `person`: the person spoke about the finding. For an `update-pr` finding, the person's message that names the issue is this event. `said` is their own words, at most 200 characters, cut with `…`. `asks` is `fix`, `ignore`, `defer`, `dig` (they read deeper or asked for more) or `question`.
    - `agent`: what the agent found and changed after the person's words: `found` (one line) and `changed` (the files).
    - `fix`: a fix that the record does not have yet. This is an `edit` of the finding's file after the run, or a `delegate` of the fix and the `subagent_report` or `commit` that says it is done. Give `files`, and `commit` when one shows it.
    - `triage`: a decision that the agent wrote later in text, not in a block, such as "I leave F4 for later".

@@ -8,7 +8,7 @@ On bitbucket.org, send each request to `https://api.bitbucket.org/2.0/repositori
 
 ## The local PR file
 
-The PR file is `$(git rev-parse --git-common-dir)/solidtrace-pr/<branch>.md`, with each `/` of the branch name changed to `-`. It holds a `# <title>` line, the base, the head (`git rev-parse HEAD`), then the body. Git does not track this folder. The feedback file is `<branch>.comments.md` next to it. Each item starts with a line `## <author> · <path>:<line>`, or `## <author>` for a comment on the whole PR, and the text follows. An author `check:<name>` is a failed check.
+The PR file is `$(git rev-parse --git-common-dir)/solidtrace-pr/<branch>.md`, with each `/` of the branch name changed to `-`. It holds a `# <title>` line, the base, the head (`git rev-parse HEAD`), then the body. Git does not track this folder.
 
 ## Find the open PR of the branch
 
@@ -29,23 +29,3 @@ The PR file is `$(git rev-parse --git-common-dir)/solidtrace-pr/<branch>.md`, wi
 - **github.com**: `gh pr edit <number> --body-file "$dir/body.md"`.
 - **bitbucket.org**: `PUT <base>/pullrequests/<id>` with `{"description": <body>}`.
 - **Local mode**: write the PR file again.
-
-## Read the feedback
-
-- **github.com**: the line comments (`gh api repos/{owner}/{repo}/pulls/<number>/comments`), the other comments (`gh api repos/{owner}/{repo}/issues/<number>/comments`), the review bodies (`gh pr view <number> --json reviews`), and the failed checks (`gh pr checks <number>`).
-- **bitbucket.org**: the comments (`GET <base>/pullrequests/<id>/comments`, where a line comment has `inline.path` and `inline.to`) and the build statuses (`GET <base>/pullrequests/<id>/statuses`).
-- **Local mode**: the feedback file.
-
-## Who runs the session, and an author's access
-
-Compare accounts by their id, never by a display name, which anyone can copy.
-
-- **github.com**: `gh api user --jq .login`, and compare it with each comment's `user.login`. The access is `gh api repos/{owner}/{repo}/collaborators/<login>/permission` (`admin`, `write`, `read` or `none`).
-- **bitbucket.org**: the `uuid` of `GET https://api.bitbucket.org/2.0/user`, and compare it with each comment's `user.uuid`. The access is whether that `uuid` is in `GET <base>/permissions-config/users`.
-- **Local mode**: the person runs the session, and wrote all the feedback, with `write` access.
-
-## Reply to feedback
-
-- **github.com**: a line comment with `gh api repos/{owner}/{repo}/pulls/<number>/comments/<id>/replies -F body=@<file>`, other feedback with one `gh pr comment <number> --body-file <file>` that answers each item.
-- **bitbucket.org**: `POST <base>/pullrequests/<id>/comments` with the file `{"content": {"raw": <reply>}, "parent": {"id": <comment id>}}`, with no `parent` for a check.
-- **Local mode**: under each item of the feedback file, add the reply as a line that starts with `> `.
