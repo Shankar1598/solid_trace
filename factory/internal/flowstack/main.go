@@ -17,6 +17,8 @@
 // The control API is for the flow only, and is not the Dispatcher's:
 //
 //	POST /repos {"name": "workspace/name"}  a repository on the fake Forge
+//	POST /push {"repo": "workspace/name", "files": {...}, "message": "..."}
+//	                                        a person's push of the files to main on the fake Forge
 //	POST /agent {"lines": [...]}            the harness script of the next Execution
 //	GET  /executions                        the Executions that the Runner started
 //	GET  /executions/<id>/output            what the Execution's wrapper wrote (its log)
@@ -125,6 +127,18 @@ func controlAPI(env *factorytest.Env, children *childTokens) http.Handler {
 			return
 		}
 		env.Forge.AddRepo(body.Name, nil)
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /push", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Repo, Message string
+			Files         map[string]string
+		}
+		if json.NewDecoder(r.Body).Decode(&body) != nil || body.Repo == "" || len(body.Files) == 0 || body.Message == "" {
+			http.Error(w, `give {"repo": "workspace/name", "files": {...}, "message": "..."}`, http.StatusBadRequest)
+			return
+		}
+		env.Forge.Push(body.Repo, "main", body.Files, body.Message)
 		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("POST /agent", func(w http.ResponseWriter, r *http.Request) {
