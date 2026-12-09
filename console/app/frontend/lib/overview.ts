@@ -139,6 +139,7 @@ export interface OverviewProject {
   retention_is_default: boolean
   oldest_day: string | null
   all_days: { logs: number; bytes: number }
+  /** When its last Log arrived in the last 31 days; null when none did. */
   last_log_at: string | null
   /** Whether its last Log arrived over an hour ago; null when none has. */
   stale: boolean | null

@@ -2,6 +2,7 @@ package handler
 
 import (
 	"cmp"
+	"math"
 	"slices"
 	"time"
 
@@ -35,21 +36,24 @@ type (
 // assembleSources adds the Source counts to the answer: the band's and each
 // Project's kept and dropped, the kept and stored bytes of the Project days
 // that have Source counts and are still stored, when Source counts begin,
-// and the sources ranked by Logs sent and by bytes kept.
+// and the sources ranked by Logs sent and by bytes kept. A day's kept bytes
+// count in the part of its kept Logs that it still stores, as the disk
+// limit can delete a day's Logs and keep its Source counts.
 func assembleSources(a *overviewAnswer, byProject map[uint32]int, d overviewData) {
 	if d.hasSourcesSince {
 		since := d.sourcesSince.Format(time.DateOnly)
 		a.SourceCountsSince = &since
 	}
-	kept := map[storage.LogProjectDay]int64{}
+	kept := map[storage.LogProjectDay]storage.SourceCountDay{}
 	for _, day := range d.sourceDays {
-		kept[day.LogProjectDay] = day.KeptBytes
+		kept[day.LogProjectDay] = day
 	}
 	for _, stored := range d.stored {
-		keptBytes, counted := kept[storage.LogProjectDay{ProjectID: stored.ProjectID, Day: stored.Day}]
-		if !counted {
+		day, counted := kept[storage.LogProjectDay{ProjectID: stored.ProjectID, Day: stored.Day}]
+		if !counted || day.KeptLogs == 0 {
 			continue
 		}
+		keptBytes := int64(math.Round(float64(day.KeptBytes) * min(1, float64(stored.Logs)/float64(day.KeptLogs))))
 		bytes := stored.LocalBytes + stored.BucketBytes
 		p := &a.Projects[byProject[stored.ProjectID]]
 		a.Band.KeptCountedBytes += keptBytes

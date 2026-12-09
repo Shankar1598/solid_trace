@@ -156,11 +156,11 @@ type LogProjectDay struct {
 	Day       time.Time
 }
 
-// SourceCountDay is a Project's day with Source counts, and the bytes Log
-// processing kept of it.
+// SourceCountDay is a Project's day with Source counts, and the Logs and
+// bytes Log processing kept of it.
 type SourceCountDay struct {
 	LogProjectDay
-	KeptBytes int64
+	KeptLogs, KeptBytes int64
 }
 
 // SourceCountDays lists the days from the day of from to the day of to that
@@ -168,7 +168,7 @@ type SourceCountDay struct {
 // Logs stored before Source counts began has none.
 func (s *ClickHouseLogs) SourceCountDays(ctx context.Context, projectIDs []uint32, from, to time.Time) ([]SourceCountDay, error) {
 	rows, err := s.conn.Query(ctx, `
-		SELECT project_id, day, sum(bytes)
+		SELECT project_id, day, toInt64(sum(logs)), toInt64(sum(bytes))
 		FROM log_source_counts
 		WHERE project_id IN ? AND day >= toDate(?) AND day <= toDate(?)
 		GROUP BY project_id, day`, projectIDs, dayString(from), dayString(to))
@@ -179,7 +179,7 @@ func (s *ClickHouseLogs) SourceCountDays(ctx context.Context, projectIDs []uint3
 	var days []SourceCountDay
 	for rows.Next() {
 		var d SourceCountDay
-		if err := rows.Scan(&d.ProjectID, &d.Day, &d.KeptBytes); err != nil {
+		if err := rows.Scan(&d.ProjectID, &d.Day, &d.KeptLogs, &d.KeptBytes); err != nil {
 			return nil, err
 		}
 		d.Day = LogDay(d.Day)

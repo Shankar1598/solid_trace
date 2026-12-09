@@ -472,3 +472,45 @@ func TestTheDiskLimitKeepsTheCountsOfTheDaysItDeletes(t *testing.T) {
 		t.Errorf("Expected today's Logs and counts kept, got %v", got)
 	}
 }
+
+func TestADayThatGetsLogsAgainAfterTheDiskLimitSizesAndComparesOnlyTheLogsItStores(t *testing.T) {
+	env := setupTestEnv(t)
+	defer env.Cleanup()
+	seedProject(t, env.SQLitePath, 123, 0)
+
+	message := "log " + strings.Repeat("timeout talking to the payments API; ", 1000)
+	old := testNow.AddDate(0, 0, -2)
+	for _, at := range []time.Time{old, testNow} {
+		sendLogsAt(t, env, 123, "test_public_key", at, "["+logJSON(t, message, at, nil)+"]", nil)
+		env.ProcessLogs(t)
+	}
+	env.Clock.Set(testNow.Add(time.Second))
+	env.FlushIngestCounts(t)
+	before := countedOverview(t, env, old, old, 123)
+
+	use, _ := localDiskUse(t, env)
+	families := []storage.DayFamily{storage.LogDays, storage.CountDays, storage.SpanDays, storage.AgentDays}
+	if err := env.ClickHouseLogs.EnforceDiskLimit(storage.LogDiskLimit{Bytes: use["123 "+testNow.Format(time.DateOnly)]}, families); err != nil {
+		t.Fatalf("Enforcing the disk limit failed: %v", err)
+	}
+	sendLogsAt(t, env, 123, "test_public_key", testNow.Add(time.Minute), "["+logJSON(t, message, old, nil)+"]", nil)
+	env.ProcessLogs(t)
+
+	after := countedOverview(t, env, old, old, 123)
+	if after.Band.Kept.Logs != 2 || after.Band.Stored.Logs != 1 {
+		t.Fatalf("Expected 2 Logs kept and 1 stored of %s, got %d and %d", old.Format(time.DateOnly), after.Band.Kept.Logs, after.Band.Stored.Logs)
+	}
+	if after.Band.KeptCountedBytes != before.Band.KeptCountedBytes {
+		t.Errorf("Expected the ratio to count the kept bytes of the 1 stored Log, %d, got %d", before.Band.KeptCountedBytes, after.Band.KeptCountedBytes)
+	}
+
+	day := storage.LogDay(old)
+	answer := checkedRun(t, env, `search "log"`, day, day.Add(24*time.Hour), map[string]any{"estimate": true})
+	var estimate budgetEstimate
+	if err := json.Unmarshal(answer["estimate"], &estimate); err != nil {
+		t.Fatalf("Decode the estimate %s: %v", answer["estimate"], err)
+	}
+	if estimate.Logs != 1 || estimate.Bytes != before.Band.KeptCountedBytes {
+		t.Errorf("Expected the estimate to size the 1 stored Log, %d bytes, got %d Logs, %d bytes", before.Band.KeptCountedBytes, estimate.Logs, estimate.Bytes)
+	}
+}
