@@ -600,6 +600,20 @@ var migrations = []string{
 
 	// Evidence files became Artifacts: the report's paths under artifacts/.
 	`ALTER TABLE executions RENAME COLUMN report_evidence TO report_artifacts;`,
+
+	// The Run secrets of each Project (run_secrets.go), by the SolidTrace
+	// Project id. value is sealed with runSecretPurpose. set_at is when an
+	// Admin set it, and set_by_name is that Admin's email.
+	`CREATE TABLE run_secrets (
+		organization_id TEXT NOT NULL,
+		project_id TEXT NOT NULL,
+		name TEXT NOT NULL,
+		value BLOB NOT NULL,
+		set_by_id TEXT NOT NULL,
+		set_by_name TEXT NOT NULL,
+		set_at INTEGER NOT NULL,
+		PRIMARY KEY (organization_id, project_id, name)
+	);`,
 }
 
 // store is the Dispatcher's SQLite database.

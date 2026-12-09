@@ -19,8 +19,13 @@ import (
 
 // projects is 'projects list', 'projects get PROJECT' and 'projects set
 // PROJECT --repository R [--folder F] [--base-branch B] [--connection C]'.
+// 'projects secrets' is the Run secrets of a Project (projectSecrets).
 func projects(ctx context.Context, args []string, env Env) int {
-	const use = "solidtrace projects: give list, get PROJECT, or set PROJECT --repository REPOSITORY"
+	const use = "solidtrace projects: give list, get PROJECT, set PROJECT --repository REPOSITORY, " +
+		"or secrets list|set|delete PROJECT [NAME]"
+	if len(args) > 0 && args[0] == "secrets" {
+		return projectSecrets(ctx, args[1:], env)
+	}
 	if len(args) == 0 || (args[0] != "list" && args[0] != "get" && args[0] != "set") {
 		fmt.Fprintln(env.Stderr, use)
 		return 2
@@ -52,8 +57,12 @@ func projects(ctx context.Context, args []string, env Env) int {
 	switch verb {
 	case "get", "set":
 		var settings dispatcherapi.FactorySettings
+		var secrets []dispatcherapi.RunSecret
 		if verb == "get" {
 			settings, err = client.Settings(ctx, positional[0])
+			if err == nil {
+				secrets, err = client.RunSecrets(ctx, positional[0])
+			}
 		} else {
 			settings, err = client.SaveSettings(ctx, positional[0], save)
 		}
@@ -62,6 +71,13 @@ func projects(ctx context.Context, args []string, env Env) int {
 			return 1
 		}
 		printSettings(env.Stdout, settings)
+		if verb == "get" {
+			names := make([]string, len(secrets))
+			for i, s := range secrets {
+				names[i] = s.Name
+			}
+			fmt.Fprintf(env.Stdout, "Run secrets: %s\n", orText(strings.Join(names, ", "), "none"))
+		}
 		return 0
 	}
 	list, err := client.Projects(ctx)
@@ -76,6 +92,79 @@ func projects(ctx context.Context, args []string, env Env) int {
 	printProjects(env.Stdout, list)
 	axi.Help(env.Stdout, "Run `solidtrace projects get <project>` to show the Factory settings of one Project",
 		"Run `solidtrace start --project <project> <prompt>` to start a Run")
+	return 0
+}
+
+// projectSecrets is 'projects secrets list PROJECT', 'projects secrets
+// set PROJECT NAME', which reads the value from stdin, so that it is not
+// in the shell's history or in the list of processes, and 'projects
+// secrets delete PROJECT NAME'. No command prints a value.
+func projectSecrets(ctx context.Context, args []string, env Env) int {
+	const use = "solidtrace projects secrets: give list PROJECT, set PROJECT NAME with the value on stdin, " +
+		"or delete PROJECT NAME"
+	if len(args) == 0 || (args[0] != "list" && args[0] != "set" && args[0] != "delete") {
+		fmt.Fprintln(env.Stderr, use)
+		return 2
+	}
+	verb := args[0]
+	flags := flag.NewFlagSet("projects secrets "+verb, flag.ContinueOnError)
+	flags.SetOutput(env.Stderr)
+	dispatcherURL := flags.String("dispatcher", "", "the Dispatcher's URL (kept for the next commands)")
+	positional, ok := parseInterspersed(flags, args[1:])
+	if !ok {
+		return 2
+	}
+	if want := map[string]int{"list": 1, "set": 2, "delete": 2}[verb]; len(positional) != want {
+		fmt.Fprintln(env.Stderr, use)
+		return 2
+	}
+	client, err := env.dispatcher(*dispatcherURL)
+	if err != nil {
+		fmt.Fprintf(env.Stderr, "solidtrace projects secrets %s: %v\n", verb, err)
+		return 1
+	}
+	project := positional[0]
+	switch verb {
+	case "set":
+		name := positional[1]
+		value, err := readToken(env.Stdin)
+		if err != nil {
+			fmt.Fprintf(env.Stderr, "solidtrace projects secrets set: give the value on stdin, "+
+				"such as: solidtrace projects secrets set %s %s < token-file\n", project, name)
+			return 2
+		}
+		if _, err := client.SetRunSecret(ctx, project, name, value); err != nil {
+			fmt.Fprintf(env.Stderr, "solidtrace projects secrets set: %v\n", err)
+			return 1
+		}
+		fmt.Fprintf(env.Stdout, "The Run secret %s of the Project %s is set. The Dispatcher keeps it encrypted, "+
+			"and the next task Runs of the Project get it.\n", name, project)
+		return 0
+	case "delete":
+		name := positional[1]
+		if err := client.DeleteRunSecret(ctx, project, name); err != nil {
+			fmt.Fprintf(env.Stderr, "solidtrace projects secrets delete: %v\n", err)
+			return 1
+		}
+		fmt.Fprintf(env.Stdout, "The Run secret %s of the Project %s is deleted. A running Execution keeps its value.\n",
+			name, project)
+		return 0
+	}
+	secrets, err := client.RunSecrets(ctx, project)
+	if err != nil {
+		fmt.Fprintf(env.Stderr, "solidtrace projects secrets list: %v\n", err)
+		return 1
+	}
+	if len(secrets) == 0 {
+		fmt.Fprintf(env.Stdout, "The Project %s has no Run secrets.\n", project)
+		axi.Help(env.Stdout, "Run `solidtrace projects secrets set "+project+" <NAME> < <file>` to set one (an Admin only)")
+		return 0
+	}
+	rows := make([][]string, len(secrets))
+	for i, s := range secrets {
+		rows[i] = []string{s.Name, s.SetBy.Name, s.SetAt.UTC().Format(timeFormat)}
+	}
+	axi.Table(env.Stdout, "secrets", []string{"name", "set_by", "set_at"}, rows)
 	return 0
 }
 

@@ -1191,6 +1191,31 @@ type PersonForgeToken struct {
 	SetAt *time.Time `json:"set_at"`
 }
 
+// RunSecretsPath is the Run secrets of a Project, under Path, with the
+// Project's slug in place of {project}: GET lists them (RunSecrets), for
+// each member. PUT and DELETE of RunSecretsPath/NAME set (SetRunSecret)
+// and delete one, for an Admin only. No answer holds a value.
+const RunSecretsPath = "/projects/{project}/secrets"
+
+// RunSecret is a Run secret of a Project, with no value: the Dispatcher
+// keeps the value sealed and never gives it back.
+type RunSecret struct {
+	Name  string    `json:"name"`
+	SetBy Person    `json:"set_by"`
+	SetAt time.Time `json:"set_at"`
+}
+
+// RunSecrets is the list of a Project's Run secrets, by name.
+type RunSecrets struct {
+	Secrets []RunSecret `json:"secrets"`
+}
+
+// SetRunSecret is the body of a set of a Run secret. It makes the
+// secret, or replaces its value.
+type SetRunSecret struct {
+	Value string `json:"value"`
+}
+
 // SaveConnection is the body of a save of a connection. It makes the
 // connection, or replaces its token.
 type SaveConnection struct {
@@ -1844,6 +1869,30 @@ func (c *Client) CreateSender(ctx context.Context, save SaveSender) (NewSender, 
 	var sender NewSender
 	err := c.call(ctx, http.MethodPost, "/senders", save, &sender)
 	return sender, err
+}
+
+func runSecretsPath(project string) string {
+	return strings.Replace(RunSecretsPath, "{project}", url.PathEscape(project), 1)
+}
+
+// RunSecrets lists a Project's Run secrets, with no value.
+func (c *Client) RunSecrets(ctx context.Context, project string) ([]RunSecret, error) {
+	var list RunSecrets
+	err := c.call(ctx, http.MethodGet, runSecretsPath(project), nil, &list)
+	return list.Secrets, err
+}
+
+// SetRunSecret sets a Project's Run secret name to value, or replaces
+// its value (an Admin only).
+func (c *Client) SetRunSecret(ctx context.Context, project, name, value string) (RunSecret, error) {
+	var secret RunSecret
+	err := c.call(ctx, http.MethodPut, runSecretsPath(project)+"/"+url.PathEscape(name), SetRunSecret{Value: value}, &secret)
+	return secret, err
+}
+
+// DeleteRunSecret deletes a Project's Run secret name (an Admin only).
+func (c *Client) DeleteRunSecret(ctx context.Context, project, name string) error {
+	return c.call(ctx, http.MethodDelete, runSecretsPath(project)+"/"+url.PathEscape(name), nil, nil)
 }
 
 // DeleteSender deletes a sender (an Admin only). Its webhook URL then
