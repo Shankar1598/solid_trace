@@ -1,5 +1,5 @@
 import { Link, usePage } from '@inertiajs/react'
-import { ChevronLeft, ChevronRight, ImageOff } from 'lucide-react'
+import { AppWindow, ChevronLeft, ChevronRight, ImageOff, TriangleAlert } from 'lucide-react'
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Markdown } from '@/components/Markdown'
@@ -124,15 +124,49 @@ function ArtifactDeletedNotice({ createdAt, deletedAt }: { createdAt: string; de
   )
 }
 
+/**
+ * The notice in place of an HTML page when Console is not on HTTPS. Over
+ * plain HTTP a browser does not tell Console that a request comes from a
+ * frame, so Console does not send the page (ADR 0028).
+ */
+function ArtifactHttpsNotice() {
+  return (
+    <Card className="border-dashed" data-notice="artifact-needs-https">
+      <CardContent className="flex items-center gap-2 py-6 text-sm text-muted-foreground">
+        <AppWindow className="h-4 w-4 shrink-0" aria-hidden />
+        Console shows an HTML page only when you open Console with HTTPS.
+      </CardContent>
+    </Card>
+  )
+}
+
+/**
+ * An HTML page in its sandboxed frame, with a warning above it. The page's
+ * script can still send data to another host, for example by WebRTC
+ * (ADR 0028), so a person must not type a secret in it.
+ */
+function ArtifactPage({ src, title, fit }: { src: string; title: string; fit: { box: string; frame: string } }) {
+  return (
+    <div className={cn('flex w-full flex-col gap-1', fit.box)}>
+      <p className="flex items-center gap-1.5 text-xs text-muted-foreground" data-notice="artifact-runs-script">
+        <TriangleAlert className="h-3.5 w-3.5 shrink-0" aria-hidden />
+        This page runs the agent's script. Do not type a password in it.
+      </p>
+      <iframe src={src} sandbox="allow-scripts" referrerPolicy="no-referrer" title={title} className={cn('w-full border bg-white', fit.frame)} data-artifact="html" />
+    </div>
+  )
+}
+
 const FIT = {
-  popup: { video: 'max-h-full', text: 'max-h-full overflow-y-auto', image: 'max-h-full' },
-  page: { video: 'max-h-[75vh]', text: '', image: 'max-h-[75vh]' },
+  popup: { video: 'max-h-full', html: { box: 'h-full', frame: 'min-h-0 flex-1' }, text: 'max-h-full overflow-y-auto', image: 'max-h-full' },
+  page: { video: 'max-h-[75vh]', html: { box: '', frame: 'h-[80vh]' }, text: '', image: 'max-h-[75vh]' },
 } as const
 
 /**
  * What an Artifact shows, by its kind: the notice of a deleted file,
- * the video with its speed control, the text of a Markdown file, or the
- * image. In the popup each fits the window; on the file's page, the page.
+ * the video with its speed control, an HTML page in a sandboxed frame,
+ * the text of a Markdown file, or the image. In the popup each fits the
+ * window; on the file's page, the page.
  */
 export function ArtifactBody({ file, fit }: { file: Artifact; fit: keyof typeof FIT }) {
   const slug = usePage<SharedProps>().props.current_org?.slug ?? ''
@@ -141,6 +175,9 @@ export function ArtifactBody({ file, fit }: { file: Artifact; fit: keyof typeof 
   switch (shown.kind) {
     case 'deleted': return <ArtifactDeletedNotice createdAt={file.created_at} deletedAt={shown.deletedAt} />
     case 'video': return <ArtifactPlayer src={src} title={artifactTitle(file)} chapters={file.chapters} className={FIT[fit].video} />
+    case 'html': return window.isSecureContext
+      ? <ArtifactPage src={src} title={artifactTitle(file)} fit={FIT[fit].html} />
+      : <ArtifactHttpsNotice />
     case 'text': return <ArtifactText src={src} className={FIT[fit].text} />
     case 'image': return <img src={src} alt={artifactTitle(file)} className={cn('max-w-full border object-contain', FIT[fit].image)} data-artifact="image" />
   }
@@ -148,9 +185,9 @@ export function ArtifactBody({ file, fit }: { file: Artifact; fit: keyof typeof 
 
 /**
  * The popup of one Artifact of `files`, the one whose id is `openId`:
- * the image fit to the window, the video with its speed control, the text
- * of a Markdown file, which scrolls in its panel, or the notice of a
- * deleted file; its whole caption; and the previous and the
+ * the image fit to the window, the video with its speed control, an HTML
+ * page or the text of a Markdown file, which scroll in their panel, or
+ * the notice of a deleted file; its whole caption; and the previous and the
  * next file (the buttons, or ← and →). Esc closes it. "More info" opens the
  * file's own page.
  */

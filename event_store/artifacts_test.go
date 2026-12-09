@@ -143,19 +143,20 @@ func TestArtifactUpload(t *testing.T) {
 		}
 	})
 
-	t.Run("a Markdown file is stored as text/markdown and read back as it was, and an HTML file is kept as Markdown", func(t *testing.T) {
-		for _, text := range []string{
-			"# Flow report\n\n| Flow | Result |\n|---|---|\n| artifact-files | ✓ passed |\n",
-			"<!doctype html><script>alert(1)</script>",
+	t.Run("an HTML page is stored as text/html, a Markdown file as text/markdown, and each is read back as it was", func(t *testing.T) {
+		for _, c := range []struct{ text, contentType string }{
+			{"\xef\xbb\xbf\n<!DOCTYPE html><script>document.title = 'ran'</script>", "text/html"},
+			{"# Flow report\n\n| Flow | Result |\n|---|---|\n| artifact-files | ✓ passed |\n", "text/markdown"},
+			{"# Flow report\n<html><script>alert(1)</script></html>\n", "text/markdown"},
 		} {
-			answer := uploadArtifact(t, env, o.secret, laptopSession, "Flow report", []byte(text), nil)
+			answer := uploadArtifact(t, env, o.secret, laptopSession, "Flow report", []byte(c.text), nil)
 			expectStatus(t, answer, 201)
-			if answer.body["content_type"] != "text/markdown" || answer.body["byte_size"] != float64(len(text)) {
-				t.Fatalf("Expected text/markdown of %d bytes, got %s", len(text), answer.raw)
+			if answer.body["content_type"] != c.contentType || answer.body["byte_size"] != float64(len(c.text)) {
+				t.Fatalf("Expected %s of %d bytes, got %s", c.contentType, len(c.text), answer.raw)
 			}
 			resp, body := readArtifact(t, env, "/artifacts/"+answer.body["id"].(string)+"/content", nil)
-			if resp.StatusCode != 200 || resp.Header.Get("Content-Type") != "text/markdown" || string(body) != text {
-				t.Errorf("Expected 200 with the text as text/markdown, got %d of %q: %q", resp.StatusCode, resp.Header.Get("Content-Type"), body)
+			if resp.StatusCode != 200 || resp.Header.Get("Content-Type") != c.contentType || string(body) != c.text {
+				t.Errorf("Expected 200 with the text as %s, got %d of %q: %q", c.contentType, resp.StatusCode, resp.Header.Get("Content-Type"), body)
 			}
 		}
 	})
@@ -168,14 +169,15 @@ func TestArtifactUpload(t *testing.T) {
 			"binary that is not UTF-8":    {artifactOf("%PDF-1.7\n", 500), nil},
 			"binary sent as a PNG":        {artifactOf("%PDF-1.7\n", 500), map[string]string{"Content-Type": "image/png"}},
 			"text with a NUL byte":        {[]byte("# Report\n\x00\n"), nil},
+			"HTML that is not UTF-8":      {[]byte("<!doctype html><p>caf\xe9</p>"), nil},
 			"Matroska":                    {artifactOf("\x1a\x45\xdf\xa3\x9f\x42\x86\x81\x01\x42\x82\x88matroska", 500), nil},
 			"HEIC":                        {artifactOf("\x00\x00\x00\x18ftypheic\x00\x00\x00\x00mif1heic", 500), nil},
 			"a PNG with gzip encoding":    {artifactOf(pngBytes, 500), map[string]string{"Content-Encoding": "gzip"}},
 			"Markdown with gzip encoding": {[]byte("# Report\n"), map[string]string{"Content-Encoding": "gzip"}},
 		} {
 			answer := uploadArtifact(t, env, o.secret, laptopSession, "", c.body, c.headers)
-			if answer.status != 415 || !strings.Contains(answer.raw, "or a Markdown text file in UTF-8") {
-				t.Errorf("%s: expected 415 that names Markdown, got %d: %s", name, answer.status, answer.raw)
+			if answer.status != 415 || !strings.Contains(answer.raw, "an HTML page in UTF-8, or a Markdown text file in UTF-8") {
+				t.Errorf("%s: expected 415 that names HTML and Markdown, got %d: %s", name, answer.status, answer.raw)
 			}
 		}
 	})
@@ -190,7 +192,18 @@ func TestArtifactUpload(t *testing.T) {
 		text := func(size int) []byte { return []byte("# Report\n" + strings.Repeat("a", size-len("# Report\n"))) }
 		expectStatus(t, uploadArtifact(t, env, o.secret, laptopSession, "", text(1<<20), nil), 201)
 		answer := uploadArtifact(t, env, o.secret, laptopSession, "", text(1<<20+1), nil)
-		if want := "A Markdown Artifact is at most 1 MiB; this one has 1048577 bytes."; answer.status != 413 || answer.body["error"] != want {
+		if want := "An Artifact of type Markdown is at most 1 MiB; this one has 1048577 bytes."; answer.status != 413 || answer.body["error"] != want {
+			t.Errorf("Expected 413 %q, got %d: %s", want, answer.status, answer.raw)
+		}
+	})
+
+	t.Run("an HTML page of 8 MiB is stored, and one byte more is refused with 413", func(t *testing.T) {
+		page := func(size int) []byte {
+			return []byte("<!doctype html>" + strings.Repeat("a", size-len("<!doctype html>")))
+		}
+		expectStatus(t, uploadArtifact(t, env, o.secret, laptopSession, "", page(8<<20), nil), 201)
+		answer := uploadArtifact(t, env, o.secret, laptopSession, "", page(8<<20+1), nil)
+		if want := "An Artifact of type HTML is at most 8 MiB; this one has 8388609 bytes."; answer.status != 413 || answer.body["error"] != want {
 			t.Errorf("Expected 413 %q, got %d: %s", want, answer.status, answer.raw)
 		}
 	})

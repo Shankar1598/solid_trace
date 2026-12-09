@@ -168,7 +168,7 @@
       ]
     },
     {
-      "name": "an Artifact is stored once, a text body is kept as Markdown, and a body that is not an image, a video or text is refused, also one with the first bytes of one",
+      "name": "an Artifact is stored once, a body that starts as an HTML page is kept as HTML, another text body as Markdown, and a body that is not an image, a video or text is refused, also one with the first bytes of one",
       "steps": [
         {"method": "POST", "path": "/agent-sessions/{session}/artifacts", "status": 201,
          "query": {"caption": "The cart page"}, "body_text": "GIF89a one frame",
@@ -176,7 +176,9 @@
         {"method": "POST", "path": "/agent-sessions/{session}/artifacts", "status": 200,
          "body_text": "GIF89a one frame", "body": {"content_type": "image/gif", "byte_size": 16}},
         {"method": "POST", "path": "/agent-sessions/{session}/artifacts", "status": 201,
-         "body_text": "<html><body>A page</body></html>", "body": {"content_type": "text/markdown", "byte_size": 32}},
+         "body_text": "<html><body>A page</body></html>", "body": {"content_type": "text/html", "byte_size": 32}},
+        {"method": "POST", "path": "/agent-sessions/{session}/artifacts", "status": 201,
+         "body_text": "# A report\n<html><body>A page</body></html>", "body": {"content_type": "text/markdown", "byte_size": 43}},
         {"method": "POST", "path": "/agent-sessions/{session}/artifacts", "status": 415,
          "body_text": "# A report\u0000 with a NUL byte", "error_has": "Markdown"},
         {"method": "POST", "path": "/agent-sessions/{session}/artifacts", "status": 415,

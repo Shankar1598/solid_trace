@@ -16,6 +16,7 @@ import (
 
 var (
 	artifactLimit = fmt.Sprintf("%d MiB", agentapi.MaxArtifactBytes>>20)
+	htmlLimit     = fmt.Sprintf("%d MiB", agentapi.MaxHTMLArtifactBytes>>20)
 	markdownLimit = fmt.Sprintf("%d MiB", agentapi.MaxMarkdownArtifactBytes>>20)
 )
 
@@ -99,7 +100,7 @@ func artifactProblem(err error) string {
 	case http.StatusNotFound:
 		return "this SolidTrace server is too old for Artifacts: ask the operator to upgrade it"
 	case http.StatusUnsupportedMediaType:
-		return "SolidTrace keeps only PNG, JPEG, WebP and GIF images, MP4 and WebM videos, and Markdown text files in UTF-8 as Artifacts"
+		return "SolidTrace keeps only PNG, JPEG, WebP and GIF images, MP4 and WebM videos, HTML pages in UTF-8 that start with <!doctype html> or <html>, and Markdown text files in UTF-8 as Artifacts"
 	case http.StatusRequestEntityTooLarge:
 		return cmp.Or(refused.Message, "the file is too large: an Artifact is at most "+artifactLimit)
 	case http.StatusBadRequest, http.StatusForbidden:
