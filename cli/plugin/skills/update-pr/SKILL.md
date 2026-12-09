@@ -47,7 +47,7 @@ The changes are the uncommitted changes (`git status --porcelain`), and the comm
 
 - A **made** issue with no change that fixes it is a **to fix** issue. Say so in the final reply.
 - An uncommitted change that no issue names is not yours to commit. List its files, and ask the person in one message whether it belongs to the PR. Continue when the person answers.
-- When the person named no issue, each change is a **made** issue. Name it in one line from its diff or its commit subject. The final reply lists these names, so that the person can correct them.
+- When no words of the person tell why they made a change, ask why before you record it. Ask about all such changes in one AskUserQuestion call, one question for each change (at most 4; ask about the others in a second call). Name the change in the question: its files and what its diff does. Give 2 to 4 options, each a reason that you read from the diff, for example "The pins merged in the wrong order" or "The empty list showed no message", and the option "Not from my review". The person can type another reason. Each reason is a **made** issue in the person's words. A change that is not from the review stays in the PR, with no finding.
 
 With no issue and no change, say so and stop.
 
@@ -112,4 +112,4 @@ Do not open a PR. Change the body of the open PR (Change the PR body).
 
 ## Step 8: final reply
 
-Use `--round <N>`. Also give, for each issue: its id, whether it was made or to fix, and its commit. Give the issues that you named from the changes alone, the files that you committed for the person, and each change that you made to a fix of the person.
+Use `--round <N>`. Also give, for each issue: its id, whether it was made or to fix, and its commit. Give the files that you committed for the person, and each change that you made to a fix of the person.
