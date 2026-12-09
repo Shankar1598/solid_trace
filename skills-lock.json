@@ -173,13 +173,6 @@
       "skillPath": "skills/engineering/pr/SKILL.md",
       "computedHash": "a66195583d0f9323004cdd4da169f93449071f29023671f3e31a916e740f6861"
     },
-    "pr-review-canvas": {
-      "source": "cursor/plugins",
-      "commit": "b7b93c36be9bcc36a74db438e0fd385d660bc559",
-      "sourceType": "github",
-      "skillPath": "cursor-team-kit/skills/pr-review-canvas/SKILL.md",
-      "computedHash": "90f164ecb26da3bb70d1bf9e40e41e686f02abd89ee615eed7c583cca736b6b0"
-    },
     "prototype": {
       "source": "mattpocock/skills",
       "sourceType": "github",

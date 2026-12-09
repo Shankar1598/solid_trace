@@ -79,15 +79,20 @@ def load_beats(path, need_say):
     return doc
 
 
+MARKS = (["gap"], ["new"])
+LEGEND = {"gap": "Red, dashed: missing today", "new": "Green, dashed: new in this PR"}
+MARK_CLASS = {"gap": "gap", "new": "prnew"}  # not "new": the step script sets that class on the parts of each step
+
+
 def check_diagram(d, where):
     nodes, edges = d.get("nodes"), d.get("edges")
-    if not isinstance(nodes, list) or not 3 <= len(nodes) <= 12 or not all(isinstance(n, list) and (len(n) == 3 or n[3:] == ["gap"]) for n in nodes):
-        fail(f"{where}: 'diagram' needs 3 to 12 nodes, each [id, label, note] or [id, label, note, \"gap\"]")
+    if not isinstance(nodes, list) or not 3 <= len(nodes) <= 12 or not all(isinstance(n, list) and (len(n) == 3 or n[3:] in MARKS) for n in nodes):
+        fail(f"{where}: 'diagram' needs 3 to 12 nodes, each [id, label, note], or with a fourth item \"gap\" or \"new\"")
     ids = [n[0] for n in nodes]
     if len(set(ids)) != len(ids):
         fail(f"{where}: two diagram nodes have one id")
-    if not isinstance(edges, list) or not edges or not all(isinstance(x, list) and (len(x) == 3 or x[3:] == ["gap"]) and x[0] in ids and x[1] in ids and x[0] != x[1] for x in edges):
-        fail(f"{where}: each diagram edge is [from id, to id, label] or [from id, to id, label, \"gap\"], with two ids of its nodes")
+    if not isinstance(edges, list) or not edges or not all(isinstance(x, list) and (len(x) == 3 or x[3:] in MARKS) and x[0] in ids and x[1] in ids and x[0] != x[1] for x in edges):
+        fail(f"{where}: each diagram edge is [from id, to id, label], or with a fourth item \"gap\" or \"new\", with two ids of its nodes")
     if any(len(x[2]) > 24 for x in edges):
         fail(f"{where}: a diagram edge label has more than 24 characters")
 
@@ -98,7 +103,7 @@ def diagram_svg(d, uid, steps=None):
     With steps (diagrams that each hold the parts of the one before, d the last), it draws one figure
     in the layout of the last step, and each part shows from the step that adds it."""
     steps = steps or [d]
-    gap = {n[0] for st in steps for n in st["nodes"] if n[3:]} | {tuple(x[:3]) for st in steps for x in st["edges"] if x[3:]}
+    mark = {n[0]: n[3] for st in steps for n in st["nodes"] if n[3:]} | {tuple(x[:3]): x[3] for st in steps for x in st["edges"] if x[3:]}
     since, latest, step_notes, seen, edges = {}, {}, [], {}, []
     for k, st in enumerate(steps):
         step_notes.append([n[:3] for n in st["nodes"] if seen.get(n[0]) != n[2]])
@@ -113,7 +118,7 @@ def diagram_svg(d, uid, steps=None):
     nodes = [latest[n[0]] for n in d["nodes"]] + [n for nid, n in latest.items() if nid not in {m[0] for m in d["nodes"]}]
     stepped = len(steps) > 1
     def attrs(key, cls):
-        cls += " gap" if key in gap else ""
+        cls += f" {MARK_CLASS[mark[key]]}" if key in mark else ""
         return f'class="{cls}"' + (f' data-step="{since[key]}"' if stepped else "")
     order = {n[0]: i for i, n in enumerate(nodes)}
     fwd = [x for x in edges if order[x[1]] > order[x[0]]]
@@ -190,8 +195,12 @@ def diagram_svg(d, uid, steps=None):
         step = f' data-step="{k}"' if k is not None else ""
         return f'<ul class="dg-notes"{step}>{lead}' + "".join(f'<li data-id="{e(nid)}"><b>{e(label)}</b> {e(note)}</li>' for nid, label, note in ns) + "</ul>"
     notes = "".join(note_list(ns, k) for k, ns in enumerate(step_notes)) if stepped else note_list(nodes)
-    legend_step = f' data-step="{min(since[g] for g in gap)}"' if gap and stepped else ""
-    legend = f'<p class="dg-legend"{legend_step}><span></span> Red, dashed: missing today</p>' if gap else ""
+    legend = ""
+    for kind, text in LEGEND.items():
+        keys = [k for k, v in mark.items() if v == kind]
+        if keys:
+            step = f' data-step="{min(since[k] for k in keys)}"' if stepped else ""
+            legend += f'<p class="dg-legend"{step}><span class="{MARK_CLASS[kind]}"></span> {text}</p>'
     controls = (f'<div class="dg-steps"><button type="button" data-go="-1">Back</button> <span>Step 1 of {len(steps)}</span> '
                 '<button type="button" data-go="1">Next</button></div>') if stepped else ""
     return (f'<figure class="dg" id="dg{uid}"{f" data-steps={len(steps)}" if stepped else ""}><svg viewBox="0 0 {W:.0f} {height:.0f}" role="img">'
@@ -209,11 +218,12 @@ DIAGRAM_CSS = """
 .dg .e text { fill:var(--dim); font-size:12px; paint-order:stroke; stroke:var(--bg); stroke-width:7px; stroke-linejoin:round; }
 .dg .n.new rect { stroke:var(--accent); stroke-width:3; stroke-dasharray:6 3; } .dg .e.new path { stroke:var(--accent); }
 .dg .gap rect { stroke:var(--no); stroke-dasharray:5 4; } .dg .e.gap path { stroke:var(--no); stroke-dasharray:5 4; } .dg .e.gap text { fill:var(--no); }
+.dg .prnew rect { stroke:var(--add); stroke-dasharray:5 4; } .dg .e.prnew path { stroke:var(--add); stroke-dasharray:5 4; } .dg .e.prnew text { fill:var(--add); }
 .dg [data-step].later, .dg ul.later { display:none; }
 .dg-steps { display:flex; gap:10px; align-items:center; justify-content:center; font-size:14px; color:var(--dim); margin:6px 0 4px; }
 .dg-steps button { font:inherit; color:var(--fg); background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:4px 14px; cursor:pointer; }
 .dg-steps button:disabled { opacity:.4; cursor:default; }
-.dg-legend { font-size:13px; color:var(--dim); margin:6px 0 0; } .dg-legend span { display:inline-block; width:22px; border-top:2px dashed var(--no); vertical-align:middle; }
+.dg-legend { font-size:13px; color:var(--dim); margin:6px 0 0; } .dg-legend span { display:inline-block; width:22px; border-top:2px dashed var(--no); vertical-align:middle; } .dg-legend span.prnew { border-top-color:var(--add); }
 .dg-notes li.added { list-style:none; margin-left:-18px; color:var(--accent); font-weight:700; }
 .dg .on rect { stroke:var(--accent); stroke-width:3; } .dg .e.on path { stroke:var(--accent); stroke-width:2.4; }
 .dg-notes { margin:10px 0 0; padding-left:18px; font-size:15px; } .dg-notes li { margin:3px 0; border-radius:6px; }
@@ -493,7 +503,7 @@ def page(doc, scenes, gsap, kickers=None):
 <html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=1920, height=1080"><title>{e(doc["title"])}</title>
 <script>{gsap}</script>
 <style>
-:root {{ --ground:#0b0f14; --panel:#141b24; --line:#263241; --ink:#eef3f8; --dim:#8a99ab; --accent:#3ad6b4; --guess:#f2b84b; --no:#ff6b6b; }}
+:root {{ --ground:#0b0f14; --panel:#141b24; --line:#263241; --ink:#eef3f8; --dim:#8a99ab; --accent:#3ad6b4; --guess:#f2b84b; --no:#ff6b6b; --add:#7ee2a8; }}
 * {{ margin:0; padding:0; box-sizing:border-box; }}
 html,body {{ width:1920px; height:1080px; overflow:hidden; background:var(--ground); }}
 #root {{ width:100%; height:100%; position:relative; font-family:Inter, sans-serif; color:var(--ink); }}
@@ -616,8 +626,8 @@ def brief_page(doc):
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{e(doc["title"])}</title>
 <style>
-:root {{ --bg:#f6f8fa; --fg:#0e1620; --dim:#5a6878; --line:#d8e0e8; --panel:#ffffff; --accent:#0b7d66; --guess:#9a6400; --no:#c0392b; color-scheme:light dark; }}
-@media (prefers-color-scheme: dark) {{ :root {{ --bg:#0b0f14; --fg:#eef3f8; --dim:#8a99ab; --line:#263241; --panel:#141b24; --accent:#3ad6b4; --guess:#f2b84b; --no:#ff6b6b; }} }}
+:root {{ --bg:#f6f8fa; --fg:#0e1620; --dim:#5a6878; --line:#d8e0e8; --panel:#ffffff; --accent:#0b7d66; --guess:#9a6400; --no:#c0392b; --add:#1a7f37; color-scheme:light dark; }}
+@media (prefers-color-scheme: dark) {{ :root {{ --bg:#0b0f14; --fg:#eef3f8; --dim:#8a99ab; --line:#263241; --panel:#141b24; --accent:#3ad6b4; --guess:#f2b84b; --no:#ff6b6b; --add:#7ee2a8; }} }}
 * {{ box-sizing:border-box; }}
 body {{ margin:0; background:var(--bg); color:var(--fg); font:17px/1.55 system-ui, sans-serif; }}
 main {{ max-width:860px; margin:0 auto; padding:24px 16px 64px; }}
