@@ -6,8 +6,6 @@ class ArtifactBytesController < ApplicationController
 
   FILE_HEADERS = %w[Content-Type Content-Range Accept-Ranges Content-Disposition ETag].freeze
 
-  # An HTML page runs its own scripts in a sandbox with no origin. It loads
-  # nothing from another place, and only a Console page can hold its frame.
   PAGE_POLICY = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; " \
                 "img-src data: blob:; font-src data:; media-src data: blob:; form-action 'none'; frame-ancestors 'self'; base-uri 'none'"
 

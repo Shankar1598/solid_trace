@@ -19,7 +19,6 @@ const PAGE_POLICY = "sandbox allow-scripts; default-src 'none'; script-src 'unsa
 
 const DOT = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12"><circle cx="6" cy="6" r="6" fill="#1a7f37"/></svg>')
 
-// The agent's page: its script writes what it could do, and its button tries to carry a secret to the outside host.
 const report = (outside: string) => `<!doctype html>
 <html><head><style>body{font:14px sans-serif;margin:16px;color:#111}td,th{border:1px solid #ccc;padding:4px 8px}</style></head>
 <body>
@@ -105,7 +104,6 @@ async function curlHeaders(context: BrowserContext, url: string, headers: string
 
 test('an HTML Artifact runs its script in a locked frame, and sends nothing to another host', async ({ browser }) => {
   test.setTimeout(120_000)
-  // The outside server logs a request, so no request in its log means that none came.
   await fetch(`${outsideUrl}/control`)
   expect(outsideHits).toEqual(['GET /control'])
   outsideHits.length = 0
@@ -115,7 +113,6 @@ test('an HTML Artifact runs its script in a locked frame, and sends nothing to a
 
   const member = await newContext(browser, { storageState: { cookies: [], origins: [] } })
   const tab = await member.newPage()
-  // The page's blocked requests show as console errors in its frame.
   const errors = watchErrors(tab, [failedLoad(500), /Content Security Policy/, /net::ERR_BLOCKED_BY_CSP/])
   await tab.goto('/login')
   await tab.fill('input[type=email]', MEMBER.email)
@@ -170,7 +167,6 @@ test('an HTML Artifact runs its script in a locked frame, and sends nothing to a
   await tab.goto(`/${ORG}/agent_sessions/${session.id}`)
   await expect(tab.locator(`[data-section="artifacts"] [data-artifact="${page.id}"] [data-mark="html"]`)).toBeVisible()
 
-  // A direct open of the file, as from a link in a message, lands on the Artifact page; the frame's kept copy does not answer it.
   const opened = await tab.goto(`${pagePath}/file`)
   expect(opened?.request().redirectedFrom()?.url()).toContain(`${pagePath}/file`)
   expect(new URL(tab.url()).pathname).toBe(pagePath)

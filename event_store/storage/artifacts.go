@@ -65,10 +65,6 @@ type artifactType struct {
 	matches                      func(data []byte) bool
 }
 
-// The first type that matches is the type of the bytes, so Markdown, which
-// has no magic bytes, is last. Console serves the bytes from its own domain
-// with the stored type. It serves HTML only to a locked frame, so HTML is a
-// type. SVG is not a type: an SVG body is kept as Markdown text.
 var artifactTypes = []artifactType{
 	{contentType: "image/png", extension: "png", name: "PNG", maxBytes: MaxArtifactBytes, matches: prefix("\x89PNG\r\n\x1a\n")},
 	{contentType: "image/jpeg", extension: "jpg", name: "JPEG", maxBytes: MaxArtifactBytes, matches: prefix("\xff\xd8\xff")},
@@ -77,8 +73,9 @@ var artifactTypes = []artifactType{
 	{contentType: "video/mp4", extension: "mp4", name: "MP4", maxBytes: MaxArtifactBytes, matches: isMP4},
 	{contentType: "video/webm", extension: "webm", name: "WebM", maxBytes: MaxArtifactBytes, matches: isWebM},
 	{contentType: "text/html", extension: "html", name: "HTML", maxBytes: 8 << 20, matches: isHTML},
-	{contentType: "text/markdown", extension: "md", name: "Markdown", maxBytes: 1 << 20, matches: isText},
 }
+
+var markdownType = artifactType{contentType: "text/markdown", extension: "md", name: "Markdown", maxBytes: 1 << 20, matches: isText}
 
 func prefix(magic string) func([]byte) bool {
 	return func(b []byte) bool { return bytes.HasPrefix(b, []byte(magic)) }
@@ -125,8 +122,6 @@ func isText(b []byte) bool {
 	return len(b) > 0 && bytes.IndexByte(b, 0) < 0 && utf8.Valid(b)
 }
 
-// isHTML takes text that starts with "<!doctype html" or "<html", in any
-// case, after an optional UTF-8 BOM and ASCII whitespace.
 func isHTML(b []byte) bool {
 	start := bytes.TrimLeft(bytes.TrimPrefix(b, []byte("\xef\xbb\xbf")), "\t\n\f\r ")
 	return (hasPrefixFold(start, "<!doctype html") || hasPrefixFold(start, "<html")) && isText(b)
@@ -151,6 +146,9 @@ func ArtifactContentType(data []byte) (ArtifactType, bool) {
 		if artifactTypes[i].matches(data) {
 			return ArtifactType{&artifactTypes[i]}, true
 		}
+	}
+	if markdownType.matches(data) {
+		return ArtifactType{&markdownType}, true
 	}
 	return ArtifactType{}, false
 }
