@@ -39,7 +39,11 @@ class ApplicationController < ActionController::Base
   # navigates its frame to a Console URL (ADR 0028). So a request from a
   # frame does nothing as the viewer.
   def refuse_frame
-    head :forbidden if %w[iframe frame embed object].include?(request.headers["Sec-Fetch-Dest"])
+    head :forbidden if from_frame?
+  end
+
+  def from_frame?
+    %w[iframe frame embed object].include?(request.headers["Sec-Fetch-Dest"])
   end
 
   # Console's URL, for the links a page hands out (PublicUrls).

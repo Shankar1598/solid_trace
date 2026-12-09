@@ -28,6 +28,10 @@ class ArtifactBytesController < ApplicationController
   # A browser keeps the bytes of a page for its frame only: an open of the
   # file URL in a tab must come to this action again, to go to the
   # Artifact page.
+  # A file is not a page, so its Organization does not become the last
+  # used one, as a page's does.
+  def page_opened? = false
+
   def policy_headers(file)
     return { "Content-Security-Policy" => "sandbox" } unless file.html?
 

@@ -13,7 +13,9 @@ class FramedRequestsTest < ActionDispatch::IntegrationTest
   setup do
     @user = create(:user, name: "Ada", email: "ada@example.com")
     @acme = create(:organization, name: "Acme", slug: "acme")
+    @beta = create(:organization, name: "Beta", slug: "beta")
     create(:organization_user, organization: @acme, user: @user, role: :admin)
+    create(:organization_user, organization: @beta, user: @user, role: :member)
     open_console_at
     sign_in_as @user
   end
@@ -36,5 +38,19 @@ class FramedRequestsTest < ActionDispatch::IntegrationTest
   test "the same request from a tab still opens the page" do
     get "/acme/artifacts", headers: FRAME.merge("Sec-Fetch-Dest" => "document", "Sec-Fetch-Site" => "same-origin")
     assert_response :ok
+  end
+
+  test "a frame that opens another Organization's file keeps the viewer's last Organization" do
+    get "/acme/artifacts", headers: { "Sec-Fetch-Dest" => "document" }
+    get "/beta/artifacts/00000000-0000-4000-8000-000000000000/file", headers: FRAME
+    assert_response :not_found
+    assert_equal @acme.id, session[:last_organization_id]
+  end
+
+  test "a frame that opens a file after sign-out sets no page to return to" do
+    delete session_path
+    get "/acme/artifacts/00000000-0000-4000-8000-000000000000/file", headers: FRAME
+    assert_redirected_to login_path
+    assert_nil session[:return_to_after_authenticating]
   end
 end
