@@ -568,6 +568,8 @@ solidtrace task list [--json] [--session ID]
 			help: `solidtrace artifact add FILE... [--caption TEXT] [--session ID]
     Upload each FILE as an Artifact of the Agent session: a PNG,
     JPEG, WebP or GIF image, or an MP4 or WebM video, of at most ` + artifactLimit + `,
+    an HTML page in UTF-8 that starts with <!doctype html> or <html>
+    and holds all of its scripts, styles and pictures, of at most ` + htmlLimit + `,
     or a Markdown text file in UTF-8 (for example a test report) of at
     most ` + markdownLimit + `, that proves a PR. The Agent session is --session, else
     ` + ClaudeSessionEnv + `, which Claude Code sets. --caption (at most

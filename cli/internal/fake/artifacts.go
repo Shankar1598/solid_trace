@@ -20,21 +20,37 @@ type Artifact struct {
 	Bytes       []byte
 }
 
-var artifactTypes = []struct {
-	contentType string
-	matches     func([]byte) bool
-}{
-	{"image/png", prefix("\x89PNG\r\n\x1a\n")},
-	{"image/jpeg", prefix("\xff\xd8\xff")},
-	{"image/gif", func(b []byte) bool { return prefix("GIF87a")(b) || prefix("GIF89a")(b) }},
-	{"image/webp", func(b []byte) bool { return len(b) >= 12 && prefix("RIFF")(b) && string(b[8:12]) == "WEBP" }},
-	{"video/mp4", isMP4},
-	{"video/webm", isWebM},
-	{"text/markdown", func(b []byte) bool { return bytes.IndexByte(b, 0) < 0 && utf8.Valid(b) }},
+type artifactKind struct {
+	contentType, name string
+	limit             int
+	matches           func([]byte) bool
 }
 
-// MarkdownLimit is the largest Markdown Artifact, as EventStore keeps.
-const MarkdownLimit = 1 << 20
+var artifactTypes = []artifactKind{
+	{"image/png", "PNG", BodyLimit, prefix("\x89PNG\r\n\x1a\n")},
+	{"image/jpeg", "JPEG", BodyLimit, prefix("\xff\xd8\xff")},
+	{"image/gif", "GIF", BodyLimit, func(b []byte) bool { return prefix("GIF87a")(b) || prefix("GIF89a")(b) }},
+	{"image/webp", "WebP", BodyLimit, func(b []byte) bool { return len(b) >= 12 && prefix("RIFF")(b) && string(b[8:12]) == "WEBP" }},
+	{"video/mp4", "MP4", BodyLimit, isMP4},
+	{"video/webm", "WebM", BodyLimit, isWebM},
+	{"text/html", "HTML", HTMLLimit, isHTML},
+	{"text/markdown", "Markdown", MarkdownLimit, isText},
+}
+
+// HTMLLimit and MarkdownLimit are the largest HTML and Markdown Artifacts,
+// as EventStore keeps.
+const (
+	HTMLLimit     = 8 << 20
+	MarkdownLimit = 1 << 20
+)
+
+func isText(b []byte) bool { return bytes.IndexByte(b, 0) < 0 && utf8.Valid(b) }
+
+func isHTML(b []byte) bool {
+	start := bytes.TrimLeft(bytes.TrimPrefix(b, []byte("\xef\xbb\xbf")), "\t\n\f\r ")
+	start = bytes.ToLower(start[:min(len(start), 16)])
+	return (bytes.HasPrefix(start, []byte("<!doctype html")) || bytes.HasPrefix(start, []byte("<html"))) && isText(b)
+}
 
 func prefix(magic string) func([]byte) bool {
 	return func(b []byte) bool { return bytes.HasPrefix(b, []byte(magic)) }
@@ -72,13 +88,13 @@ func isWebM(b []byte) bool {
 		bytes.Contains(head[docType:min(len(head), docType+12)], []byte("webm"))
 }
 
-func artifactType(body []byte) (string, bool) {
+func artifactType(body []byte) (artifactKind, bool) {
 	for _, t := range artifactTypes {
 		if t.matches(body) {
-			return t.contentType, true
+			return t, true
 		}
 	}
-	return "", false
+	return artifactKind{}, false
 }
 
 var sessionIDPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
@@ -126,22 +142,22 @@ func (f *AgentAPI) addArtifact(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "The body is empty: send the bytes of the file."})
 		return
 	}
-	contentType, known := artifactType(body)
+	kind, known := artifactType(body)
 	if coding := r.Header.Get("Content-Encoding"); !known || (coding != "" && coding != "identity") {
 		writeJSON(w, http.StatusUnsupportedMediaType, map[string]any{
-			"error": "An Artifact is a PNG, JPEG, WebP or GIF image, an MP4 or WebM video, or a Markdown text file in UTF-8, sent as its bytes with no Content-Encoding."})
+			"error": "An Artifact is a PNG, JPEG, WebP or GIF image, an MP4 or WebM video, an HTML page in UTF-8, or a Markdown text file in UTF-8, sent as its bytes with no Content-Encoding."})
 		return
 	}
-	if contentType == "text/markdown" && len(body) > MarkdownLimit {
+	if len(body) > kind.limit {
 		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]any{
-			"error": fmt.Sprintf("A Markdown Artifact is at most %d MiB; this one has %d bytes.", MarkdownLimit>>20, len(body))})
+			"error": fmt.Sprintf("An Artifact of type %s is at most %d MiB; this one has %d bytes.", kind.name, kind.limit>>20, len(body))})
 		return
 	}
 	id := artifactID(sessionID, body)
 	status := http.StatusCreated
 	file := f.artifacts[id]
 	if file == nil {
-		file = &Artifact{ID: id, SessionID: sessionID, Caption: caption, ContentType: contentType, Bytes: body}
+		file = &Artifact{ID: id, SessionID: sessionID, Caption: caption, ContentType: kind.contentType, Bytes: body}
 		if f.artifacts == nil {
 			f.artifacts = map[string]*Artifact{}
 		}
