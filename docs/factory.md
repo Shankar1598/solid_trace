@@ -472,6 +472,8 @@ gcloud compute disks delete {disk} --zone=<the disk's zone> --quiet
 
 The person runs the command on their computer, so the agent must not choose what it does or where it connects. The agent's run user is in the `docker` group, so an agent can become root on its VM and send the wrapper's calls with the VM's workload identity. So the command comes from your template only, and the Dispatcher takes the VM and the zone from Nomad, for the allocation that holds the caller's workload identity. The wrapper sends only the run user. The Dispatcher refuses a run user that is not only letters, digits, `.`, `_` and `-`, or that has more than 255 of them. Root on a VM can change the attributes that its Nomad client reports, such as the zone. So when Nomad gives a VM or a zone that is not such a name, the Execution has no attach command. The CLI runs the command only when it reaches the Dispatcher over `https`, on the person's own computer, or over the tailnet with no proxy: over plain `http` on another network or through a proxy (`HTTP_PROXY`), a person who can change the traffic can change the command. For any other Dispatcher URL, the CLI prints the command and says why. A headless Execution has no terminal and no command.
 
+Put `{zone}` and `{run_user}` only in an argument, such as `--zone {zone}` or `sudo -u {run_user}`, never in a host name such as `{vm}.{zone}.example.com`. Root on a pooled VM can change the zone that the node reports, and the wrapper sends the run user. In a host name, the agent could then choose the host that the person connects to.
+
 The default is `ssh -t {vm} sudo -u {run_user} hc attach {terminal}`. On Google Cloud, the agent VMs have no public address, and their names and zones change. Use IAP:
 
 ```
