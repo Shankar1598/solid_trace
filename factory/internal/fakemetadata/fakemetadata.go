@@ -71,7 +71,6 @@ func (m *machine) value() (string, string) {
 	return v, strconv.Itoa(m.etag)
 }
 
-// Zone is the zone of each machine, as instance/zone gives it.
 const Zone = "us-central1-a"
 
 func (s *Server) serve(w http.ResponseWriter, r *http.Request) {

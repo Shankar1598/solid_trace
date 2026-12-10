@@ -606,7 +606,7 @@ const (
 // user. With the Execution's terminal, the Dispatcher puts them in its
 // Take-over setting to make the Execution's Attach. The wrapper sends only
 // these names, never a command, because the agent can change what the
-// wrapper sends. Each name is empty or a PlaceName.
+// wrapper sends. Each name must be empty or a PlaceName.
 //
 // A wrapper from before MCP servers in Runs does not send KnowsMCPServers:
 // it gives the agent no server of Task.MCPServers. A wrapper from before
@@ -623,7 +623,7 @@ type TaskRequest struct {
 // TaskRequest: at most 255 letters, digits, '.', '_' and '-', and the first
 // is a letter or a digit. A person's CLI runs the attach command with these
 // names in it, so a name is never a shell word or an option. The Dispatcher
-// refuses a request with another name, and the wrapper does not send one.
+// refuses a request with another name.
 func PlaceName(name string) bool {
 	return len(name) <= 255 && placeName.MatchString(name)
 }
@@ -687,9 +687,9 @@ const (
 
 // StartStep is the body of the wrapper's step call: a start step of a
 // dev environment's or a take-over's Execution ended at At, on the
-// wrapper's clock. The
-// Dispatcher records a run event for each, so that a person sees which
-// step is slow, and StepReady sets the Execution's ReadyAt.
+// wrapper's clock. The Dispatcher records a run event for each, so that a
+// person sees which step is slow, and StepReady sets the Execution's
+// ReadyAt.
 type StartStep struct {
 	Step string    `json:"step"`
 	At   time.Time `json:"at"`

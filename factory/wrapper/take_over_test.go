@@ -590,9 +590,6 @@ func TestAnHcCoreOutsideTheExecutionsCgroupIsKilledAndTheTakeOverStartsItsOwnCor
 // escape and one letter.
 var terminalControl = regexp.MustCompile(`\x1b(\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(\x07|\x1b\\)|[@-Z\\-_])`)
 
-// attachAsPerson runs command as the person, in a pseudo-terminal of 200
-// columns and 50 rows, until the screen shows want. Then it stops the
-// command, as a person who closes the terminal does.
 func attachAsPerson(t *testing.T, command, want string) {
 	t.Helper()
 	var screen lockedBuilder
@@ -600,9 +597,9 @@ func attachAsPerson(t *testing.T, command, want string) {
 		"script", "-qfec", "stty cols 200 rows 50; exec "+command, "/dev/null")
 	cmd.Env = append(os.Environ(), "TERM=xterm-256color")
 	cmd.Stdout, cmd.Stderr = &screen, &screen
-	// At the end of its input, script sends an end of file (Ctrl+D) to
-	// the command, and hc attach types it into the terminal. The input
-	// stays open until script ends.
+	// At the end of its input, script sends Ctrl+D to the command, and hc
+	// attach types it into the terminal. So the input stays open until
+	// script ends.
 	input, err := cmd.StdinPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -753,9 +750,6 @@ func TestATakeOverOnTheAgentMachineRunsTheRealHcCoreThatAPersonAttachesTo(t *tes
 	if attach != onMachine+"sudo -u "+runUser.Username+" hc attach take-over" {
 		t.Fatalf("the attach command is %q", attach)
 	}
-	// The test runs the part of the attach command that runs on the
-	// machine, as a person does. It reads the core with the protocol of
-	// hc connect, as the same user, to find the core's processes.
 	connect := "sudo -u " + runUser.Username + " hc connect"
 	run := takeOverRuns(t, env, ana, id)
 	takeOver := run.Executions[1]

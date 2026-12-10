@@ -99,8 +99,6 @@ func start(ctx context.Context, args []string, env Env) int {
 	return 0
 }
 
-// pollRun reads the Run until done is true. It prints each new reason of a
-// queued Run.
 func pollRun(ctx context.Context, env Env, client *dispatcherapi.Client, run dispatcherapi.Run,
 	done func(dispatcherapi.Run) bool) (dispatcherapi.Run, error) {
 	reason := run.Reason
@@ -263,8 +261,6 @@ func handBack(ctx context.Context, args []string, env Env) int {
 	return 0
 }
 
-// printTakenOver prints the machine of the Run's terminal. With withAttach,
-// it also prints the command that attaches the person, when one is known.
 func printTakenOver(w io.Writer, run dispatcherapi.Run, session string, withAttach bool) {
 	var e dispatcherapi.Execution
 	if n := len(run.Executions); n > 0 {

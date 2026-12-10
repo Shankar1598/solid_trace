@@ -122,8 +122,6 @@ func (m machine) people() (presence, error) {
 	return p, nil
 }
 
-// hcAttached is true for a person's hc attach in a terminal, and for the
-// Herdr app's hc connect.
 func hcAttached(args []string) bool {
 	if len(args) < 2 || (args[1] != "attach" && args[1] != "connect") {
 		return false

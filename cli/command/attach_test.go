@@ -19,10 +19,6 @@ import (
 
 const attachCommand = "ssh -t agent-vm-x1 sudo -u agent hc attach take-over"
 
-// fakeRun is a Dispatcher with one Run, r1. A POST (start, take-over)
-// gets posted, and the nth read of r1 gets reads[n] (the last one after
-// the end), or 403 Forbidden when forbidden[n]. sleep is the CLI's Sleep
-// (nil: no wait). The attach command gives attachErr when it is not nil.
 type fakeRun struct {
 	posted    dispatcherapi.Run
 	reads     []dispatcherapi.Run
@@ -31,9 +27,6 @@ type fakeRun struct {
 	attachErr error
 }
 
-// attachResult is what the CLI did: its exit code and output, and the
-// attach commands that it ran, each with the count of reads of r1 before
-// it.
 type attachResult struct {
 	code           int
 	stdout, stderr string
@@ -42,9 +35,6 @@ type attachResult struct {
 	reads          int
 }
 
-// run runs the CLI with args and --dispatcher. A nil exit means that the
-// CLI has no terminal (no RunAttach); else the attach command exits with
-// *exit.
 func (f fakeRun) run(t *testing.T, exit *int, args ...string) attachResult {
 	t.Helper()
 	var mu sync.Mutex

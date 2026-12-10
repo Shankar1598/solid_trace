@@ -8,9 +8,6 @@ import (
 	"syscall"
 )
 
-// attachRunner is runAttach when stdin and stdout are a terminal, else nil:
-// then the CLI prints the attach command, for an agent's shell or a
-// script.
 func attachRunner(stdin, stdout *os.File) func(string) (int, error) {
 	if isTerminal(stdin) && isTerminal(stdout) {
 		return runAttach
@@ -18,8 +15,7 @@ func attachRunner(stdin, stdout *os.File) func(string) (int, error) {
 	return nil
 }
 
-// isTerminal is true when f is a character device that is not the null
-// device. A pipe, a file and /dev/null are not terminals.
+// isTerminal is false for /dev/null, which is a character device too.
 func isTerminal(f *os.File) bool {
 	info, err := f.Stat()
 	if err != nil || info.Mode()&os.ModeCharDevice == 0 {
@@ -29,9 +25,9 @@ func isTerminal(f *os.File) bool {
 	return err == nil && !os.SameFile(info, null)
 }
 
-// runAttach runs command with sh -c, the person's terminal and the CLI's
-// environment. Ctrl-C goes to the command, and does not stop the CLI. A
-// command that a signal ends gives 128 plus the signal, as a shell does.
+// runAttach catches Ctrl-C, because the terminal sends it to the CLI and to
+// the command. A command that a signal ends gives 128 plus the signal, as a
+// shell does.
 func runAttach(command string) (int, error) {
 	interrupts := make(chan os.Signal, 1)
 	signal.Notify(interrupts, os.Interrupt)

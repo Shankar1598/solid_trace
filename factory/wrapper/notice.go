@@ -34,8 +34,6 @@ func (noNotice) Wait(ctx context.Context) error {
 
 func (noNotice) Preempted(context.Context) (bool, error) { return false, nil }
 
-// metadataClient reads GCE's metadata server. The server is on the
-// machine's own link: never a proxy.
 type metadataClient struct {
 	base string
 	http *http.Client
@@ -46,6 +44,7 @@ func newMetadataClient(metadataURL string) metadataClient {
 		metadataURL += "/"
 	}
 	direct := http.DefaultTransport.(*http.Transport).Clone()
+	// The metadata server is on the machine's own link: never a proxy.
 	direct.Proxy = nil
 	return metadataClient{base: metadataURL, http: &http.Client{Transport: direct}}
 }
@@ -80,11 +79,9 @@ func (m metadataClient) get(ctx context.Context, path string, query url.Values, 
 	return strings.TrimSpace(string(body)), resp.Header.Get("ETag"), nil
 }
 
-// machineZone is the GCE zone of the machine, from instance/zone
-// (projects/<number>/zones/<zone>), and "" off GCE. A failure does not stop
-// the Execution: the zone is "", and the log has one line. A zone that is
-// not a dispatcherapi.PlaceName is a failure too, because the Dispatcher
-// refuses a task call with that zone.
+// machineZone reads instance/zone (projects/<number>/zones/<zone>). It
+// gives "" for a zone that is not a dispatcherapi.PlaceName, because the
+// Dispatcher refuses a task call with that zone.
 func machineZone(ctx context.Context, cfg config, log io.Writer) string {
 	if cfg.machineNotice != noticeGCE {
 		return ""

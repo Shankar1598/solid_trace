@@ -336,8 +336,6 @@ func checkPlace(p dispatcherapi.TaskRequest) string {
 	return ""
 }
 
-// place is where an Execution runs, and the terminal that a person
-// attaches to there.
 type place struct {
 	vm, zone, runUser, terminal string
 }
@@ -356,8 +354,6 @@ func terminalOf(kind dispatcherapi.RunKind, form string) string {
 	return ""
 }
 
-// attach is the Take-over setting with the names of the place. With no VM,
-// run user or terminal, there is no command.
 func (p place) attach(template string) string {
 	if p.vm == "" || p.runUser == "" || p.terminal == "" {
 		return ""
