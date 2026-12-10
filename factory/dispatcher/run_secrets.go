@@ -177,7 +177,7 @@ func (s *store) openRunSecrets(organizationID, projectID string, names []string)
 		}
 		value, err := s.sealer.open(runSecretPurpose(organizationID, projectID, name), sealed)
 		if err != nil {
-			return nil, fmt.Errorf("the Run secret %s does not open with the Dispatcher's key", name)
+			return nil, runSecretError{fmt.Sprintf("the Run secret %s does not open with the Dispatcher's key", name)}
 		}
 		values[name] = string(value)
 	}

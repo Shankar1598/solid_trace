@@ -199,7 +199,7 @@ func execute(ctx context.Context, cfg *config, boundary killBoundary, runUser ru
 		tries = endTries
 	}
 	task, err := c.task(ctx, dispatcherapi.TaskRequest{VM: cfg.vm, Attach: cfg.attachCommand(runUser.name),
-		Version: version.Version}, tries)
+		Version: version.Version, KnowsMCPServers: true}, tries)
 	if err != nil {
 		fmt.Fprintln(stderr, "wrapper:", err)
 		boundary.Remove(emptyWait)

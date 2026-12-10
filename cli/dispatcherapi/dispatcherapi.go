@@ -595,11 +595,14 @@ const WrapperLost = "wrapper lost"
 // TaskRequest is the body of the wrapper's task call: the machine that
 // the Execution runs on, the command that attaches a person to a
 // take-over there, and the wrapper's version. A wrapper from before the
-// hand-back sends no version, and does not know the hand-back command.
+// hand-back sends no version, and does not know the hand-back command. A
+// wrapper from before MCP servers in Runs does not send KnowsMCPServers:
+// it gives the agent no server of Task.MCPServers.
 type TaskRequest struct {
-	VM      string `json:"vm,omitempty"`
-	Attach  string `json:"attach,omitempty"`
-	Version string `json:"version,omitempty"`
+	VM              string `json:"vm,omitempty"`
+	Attach          string `json:"attach,omitempty"`
+	Version         string `json:"version,omitempty"`
+	KnowsMCPServers bool   `json:"knows_mcp_servers,omitempty"`
 }
 
 // EndAnswer is the Dispatcher's answer to an end call. TakeOver is the id
