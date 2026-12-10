@@ -23,8 +23,7 @@ import (
 //   - the repository is private (a comment on a public repository never
 //     continues a Run);
 //   - the trigger comment is not resolved or deleted, and is by a
-//     person: not by a bot, an app or an access token, and not by the
-//     account that opened the PR, which is the factory's own identity.
+//     person: not by a bot, an app or an access token.
 //
 // Each person who can comment on the private repository can continue the
 // Run: the message's actor is the Bitbucket account. The message has the
@@ -32,7 +31,9 @@ import (
 // resolved, with its author, file, line and thread. The Run keeps the
 // edit of each comment that it got: a comment goes to the Run one time,
 // and again after an edit. On a Closed Run, the factory answers the
-// trigger comment one time: at most one answer on the PR in a day.
+// trigger comment one time: at most one answer on the PR in a day. The
+// Run reads the answer when the factory posts it, so the answer never
+// goes to the Run, also when its author is a person (an API token).
 
 // commentsEntityPrefix is the start of the entity of a PR's comments.
 const commentsEntityPrefix = "comments:"
@@ -165,19 +166,11 @@ func (k bitbucketWebhooks) prComments(ctx context.Context, source WebhookSource,
 		d.log.Info("a comment on a PR of a public repository never continues a Run", log...)
 		return nil, nil
 	}
-	pr, err := f.PR(ctx, repository, id)
-	if err != nil {
-		return nil, fmt.Errorf("the Run %s: %w", run.id, err)
-	}
-	if pr.Author.ID == "" && pr.Author.UUID == "" {
-		// With no author, the factory cannot tell its own comments.
-		return nil, fmt.Errorf("the Run %s: Bitbucket gives no author of the PR %d", run.id, id)
-	}
 	comments, err := f.PRComments(ctx, repository, id)
 	if err != nil {
 		return nil, fmt.Errorf("the Run %s: %w", run.id, err)
 	}
-	review := readReview(comments, pr.Author, d.config.triggerWord())
+	review := readReview(comments, d.config.triggerWord())
 	if len(review.triggers) == 0 {
 		return nil, nil
 	}
@@ -241,9 +234,8 @@ type review struct {
 	thread map[int]int
 }
 
-// readReview sorts the comments of a PR whose author is own (the
-// factory's identity).
-func readReview(comments []forge.Comment, own forge.Account, word string) review {
+// readReview sorts the comments of a PR.
+func readReview(comments []forge.Comment, word string) review {
 	byID := make(map[int]forge.Comment, len(comments))
 	for _, c := range comments {
 		byID[c.ID] = c
@@ -261,8 +253,7 @@ func readReview(comments []forge.Comment, own forge.Account, word string) review
 			root, resolved = parent, resolved || parent.Resolved
 		}
 		r.thread[c.ID] = root.ID
-		if resolved || c.Deleted || c.Pending || !c.Author.Person() || c.Author.Same(own) ||
-			strings.TrimSpace(c.Text) == "" {
+		if resolved || c.Deleted || c.Pending || !c.Author.Person() || strings.TrimSpace(c.Text) == "" {
 			continue
 		}
 		if triggers(c.Text, word) {
@@ -460,8 +451,9 @@ func readPRComments(tx *sql.Tx, runID string) (map[int]string, error) {
 }
 
 // answerClosed posts the answer comment of a Closed Run, as a reply to
-// the trigger comment. When the post fails, the trigger comment is unread
-// again, and the next try of the step answers it.
+// the trigger comment, and keeps the answer as read by the Run. When the
+// post fails, the trigger comment is unread again, and the next try of
+// the step answers it.
 func (d *Dispatcher) answerClosed(ctx context.Context, f forge.Forge, repository string, id int, runID string,
 	got acceptedComments, log []any) error {
 	link, err := d.store.runLink(d.config, runID)
@@ -472,7 +464,7 @@ func (d *Dispatcher) answerClosed(ctx context.Context, f forge.Forge, repository
 		"A comment cannot continue a Closed Run, so the factory did not act on this comment. To continue the work, " +
 		"start a new Run (for example with 'solidtrace start', or from a ticket). The factory gives this answer " +
 		"at most one time a day on this PR.\n\nThe Run: " + link
-	_, err = f.PostPRComment(ctx, repository, id, forge.NewComment{Text: text, Parent: got.trigger.ID})
+	answer, err := f.PostPRComment(ctx, repository, id, forge.NewComment{Text: text, Parent: got.trigger.ID})
 	if err != nil {
 		// The trigger is unread again, so that the next try answers it.
 		if _, undo := d.store.db.Exec(`UPDATE runs SET closed_answer_at = ? WHERE id = ? AND closed_answer_at = ?`,
@@ -484,6 +476,9 @@ func (d *Dispatcher) answerClosed(ctx context.Context, f forge.Forge, repository
 			d.log.Error("could not undo the read of a trigger comment", "run", runID, "error", undo)
 		}
 		return fmt.Errorf("the Run %s: %w", runID, err)
+	}
+	if err := d.store.skipPRComments(runID, []forge.Comment{answer}, d.now().UTC()); err != nil {
+		d.log.Error("could not keep the answer comment as read by the Run", append(log, "error", err)...)
 	}
 	d.log.Info("a trigger comment on the PR of a Closed Run got the answer that the Run is closed", log...)
 	return nil

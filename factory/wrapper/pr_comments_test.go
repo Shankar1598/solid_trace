@@ -227,14 +227,51 @@ func TestACommentOnAPublicRepositoryDoesNothing(t *testing.T) {
 
 func TestACommentByTheDispatchersIdentityOrABotDoesNothing(t *testing.T) {
 	env, ana, path, id, pr := doneRunWithPR(t)
-	// The factory's own account opened the PR: its comment is not a
-	// person's, also when the account is a person's.
+	// The factory's access token opened the PR: its account is an app
+	// user, not a person.
 	prComment(t, env, path, pr.ID, fakeforge.Comment{Author: fakeforge.FactoryAuthor, Body: "/agent continue"})
 	nothingHappened(t, env, ana, id, pr.ID, "after a comment by the factory's identity")
 	prComment(t, env, path, pr.ID, fakeforge.Comment{Author: "Pipelines", Body: "/agent fix the build", Bot: true})
 	prComment(t, env, path, pr.ID, fakeforge.Comment{Author: "Renovate", Body: "/agent merge this", Bot: true,
 		File: "cart.txt", Line: 1})
 	nothingHappened(t, env, ana, id, pr.ID, "after comments by app accounts")
+}
+
+// With an API token connection, the Run's PR is by the person who owns
+// the token. That person's comments continue the Run as each other
+// reviewer's comments do.
+func TestATriggerCommentByThePersonOfAnAPITokenWhoOpenedThePRContinuesTheRun(t *testing.T) {
+	env, ana := newEnv(t)
+	env.Forge.AddAPIToken("dana@example.com", "ATATT-dana-token", "Dana")
+	if a := env.Admin().API("PUT", "/api/v1/connections/"+factorytest.ForgeConnection, dispatcherapi.SaveConnection{
+		Kind: "bitbucket", Token: "ATATT-dana-token", Email: "dana@example.com"}); a.Status != http.StatusOK {
+		t.Fatalf("save the API token connection: %d %s", a.Status, a.Body)
+	}
+	path := env.ForgeWebhooks(forgeSecret)
+	id, pr := runWithPR(t, env, ana)
+	if pr.Author != "Dana" {
+		t.Fatalf("the PR is by %s, want Dana", pr.Author)
+	}
+	env.MarkAtLimit(factorytest.DefaultAccount, env.Clock.Now().Add(24*time.Hour))
+
+	note := env.Forge.PersonComments(shop, pr.ID, fakeforge.Comment{Author: "Dana", Body: "Keep the old name",
+		File: "cart.txt", Line: 2})
+	trigger, ok := prComment(t, env, path, pr.ID, fakeforge.Comment{Author: "Dana", Body: "/agent address my note"})
+	if !ok {
+		t.Fatal("the /agent comment queued no reconcile")
+	}
+	ev := acceptedMessages(t, env, id, 1)[0]
+	text, _ := ev["message.text"].(string)
+	want := fmt.Sprintf("Comment %d by Dana, on cart.txt line 2, in thread %d:\nKeep the old name", note.ID, note.ID)
+	if !strings.HasPrefix(text, "/agent address my note") || !strings.Contains(text, want) {
+		t.Errorf("the message:\n%s\nwant the trigger comment first, then %q", text, want)
+	}
+	if ev["actor.id"] != "557058:Dana" || ev["factory.comment"] != float64(trigger.ID) {
+		t.Errorf("the accepted event: %v; want Dana's Bitbucket account and comment %d", ev, trigger.ID)
+	}
+	if run := getRun(t, ana, id); run.State != dispatcherapi.StateQueued {
+		t.Errorf("the Run is %s, want queued", run.State)
+	}
 }
 
 func TestAWebhookIsAHintTheForgesCommentsDecide(t *testing.T) {

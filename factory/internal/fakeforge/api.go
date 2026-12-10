@@ -171,6 +171,15 @@ func appAccount(name string) map[string]any {
 		"account_id": "557058:app-" + name, "uuid": "{app-" + name + "}"}
 }
 
+// author is Bitbucket's account object of the author name: an app user
+// for the access token (FactoryAuthor) or a bot, else a person.
+func author(name string, bot bool) map[string]any {
+	if bot || name == FactoryAuthor {
+		return appAccount(name)
+	}
+	return account(name)
+}
+
 func endpoint(repo, branch string) map[string]any {
 	return map[string]any{"branch": map[string]any{"name": branch},
 		"repository": map[string]any{"type": "repository", "full_name": repo}}
@@ -182,7 +191,7 @@ func (f *Forge) prJSON(repo string, p *PR) map[string]any {
 	return map[string]any{
 		"type": "pullrequest", "id": p.ID, "title": p.Title, "description": p.Description,
 		"summary": map[string]any{"raw": p.Description, "markup": "markdown"},
-		"state":   p.State, "author": account(p.Author),
+		"state":   p.State, "author": author(p.Author, false),
 		"source": endpoint(repo, p.Source), "destination": endpoint(repo, p.Destination),
 		"close_source_branch": false, "comment_count": len(f.comments[repo][p.ID]),
 		"created_on": p.Created.Format(time.RFC3339Nano), "updated_on": p.Updated.Format(time.RFC3339Nano),
@@ -192,10 +201,7 @@ func (f *Forge) prJSON(repo string, p *PR) map[string]any {
 
 // commentJSON is a comment in Bitbucket's pullrequest_comment shape.
 func commentJSON(pr int, c *Comment) map[string]any {
-	user := account(c.Author)
-	if c.Bot {
-		user = appAccount(c.Author)
-	}
+	user := author(c.Author, c.Bot)
 	body := c.Body
 	if c.Deleted {
 		body = ""

@@ -24,21 +24,6 @@ func openPR(t *testing.T, f *fakeforge.Forge, b *forge.Bitbucket) forge.PR {
 	return pr
 }
 
-func TestAPRsAuthorIsTheAccountThatOpenedIt(t *testing.T) {
-	f, b := newForge(t)
-	pr := openPR(t, f, b)
-	got, err := b.PR(context.Background(), repository, pr.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !got.Author.Person() || got.Author.Name != fakeforge.FactoryAuthor || got.Author.ID == "" || got.Author.UUID == "" {
-		t.Fatalf("the PR's author = %+v; want the factory's account", got.Author)
-	}
-	if pr.Author != got.Author {
-		t.Errorf("the opened PR's author %+v is not the read PR's %+v", pr.Author, got.Author)
-	}
-}
-
 func TestThePRCommentsComeWithTheirAuthorPlaceThreadAndState(t *testing.T) {
 	f, b := newForge(t)
 	ctx := context.Background()
@@ -82,9 +67,6 @@ func TestThePRCommentsComeWithTheirAuthorPlaceThreadAndState(t *testing.T) {
 	}
 	if !d.Deleted {
 		t.Errorf("the deleted comment = %+v", d)
-	}
-	if g.Author.Same(i.Author) || !g.Author.Same(r.Author) || g.Author.Same(forge.Account{}) {
-		t.Errorf("Same: Asha and Ravi are not the same account, Asha is Asha, and no account is the empty one")
 	}
 
 	// An edit changes the comment's text and its edit mark.

@@ -59,7 +59,8 @@ type Push struct {
 }
 
 // FactoryAuthor is the author of the PRs and comments that come through
-// the API with the access token.
+// the API with the access token. The API gives its account as an app
+// user, not as a person, as Bitbucket does.
 const FactoryAuthor = "factory"
 
 // PR is a pull request on the fake Forge.

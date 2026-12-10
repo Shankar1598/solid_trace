@@ -77,12 +77,6 @@ const AccountPerson = "user"
 // an access token.
 func (a Account) Person() bool { return a.Kind == AccountPerson }
 
-// Same is true when a and b are one account. An account with no id is
-// never the same as another.
-func (a Account) Same(b Account) bool {
-	return (a.UUID != "" && a.UUID == b.UUID) || (a.ID != "" && a.ID == b.ID)
-}
-
 // Comment is a comment on a PR.
 type Comment struct {
 	ID     int
@@ -134,9 +128,6 @@ type PR struct {
 	State       PRState
 	// Link is the PR's page for a person.
 	Link string
-	// Author is the account that opened the PR: for a Run's PR, the
-	// factory's own identity on the forge.
-	Author Account
 }
 
 // NewPR is a PR to open. With no Destination, the PR goes to the
