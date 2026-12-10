@@ -1,6 +1,7 @@
 import { usePage } from '@inertiajs/react'
 import { AppWindow, FileText, Film, ImageOff } from 'lucide-react'
 import { ArtifactViewer } from '@/components/ArtifactViewer'
+import { Panel } from '@/components/Panel'
 import { cn } from '@/lib/utils'
 import { artifactBytesPath, artifactKind, artifactPath, artifactTitle, isPlainClick, type Artifact } from '@/lib/artifacts'
 import { bytesText } from '@/lib/overview'
@@ -10,19 +11,19 @@ export function ArtifactThumb({ file, className }: { file: Artifact; className?:
   const slug = usePage<SharedProps>().props.current_org?.slug ?? ''
   const mark = cn('flex items-center justify-center bg-muted text-muted-foreground', className)
   switch (artifactKind(file).kind) {
-    case 'deleted': return <span className={mark} title="Deleted" data-mark="deleted"><ImageOff className="h-4 w-4" aria-hidden /></span>
-    case 'video': return <span className={mark} title="Video" data-mark="video"><Film className="h-4 w-4" aria-hidden /></span>
+    case 'deleted': return <span className={mark} title="Deleted" data-mark="deleted"><ImageOff className="size-5" aria-hidden /></span>
+    case 'video': return <span className={mark} title="Video" data-mark="video"><Film className="size-6" aria-hidden /></span>
     case 'html':
       return (
         <span className={cn(mark, 'flex-col gap-1')} title="Page" data-mark="html">
-          <AppWindow className="h-4 w-4" aria-hidden />
+          <AppWindow className="size-5" aria-hidden />
           <span className="font-mono text-xs">{bytesText(file.byte_size)}</span>
         </span>
       )
     case 'text':
       return (
         <span className={cn(mark, 'flex-col gap-1')} title="Text" data-mark="text">
-          <FileText className="h-4 w-4" aria-hidden />
+          <FileText className="size-5" aria-hidden />
           <span className="font-mono text-xs">{bytesText(file.byte_size)}</span>
         </span>
       )
@@ -48,10 +49,10 @@ export function ArtifactStrip({ files, openId, onOpenChange }: {
                 e.preventDefault()
                 onOpenChange(file.id)
               }}
-              className="flex flex-col gap-1 border p-1 text-xs hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-ring sm:w-40"
+              className="group flex flex-col border bg-background text-xs transition-colors hover:border-foreground/40 focus-visible:outline-2 focus-visible:outline-ring sm:w-48"
             >
-              <ArtifactThumb file={file} className="h-24 w-full" />
-              <span className="truncate" title={artifactTitle(file)}>{artifactTitle(file)}</span>
+              <ArtifactThumb file={file} className="h-28 w-full border-b" />
+              <span className="truncate px-2 py-1.5 group-hover:text-foreground" title={artifactTitle(file)}>{artifactTitle(file)}</span>
             </a>
           </li>
         ))}
@@ -68,9 +69,10 @@ export function ArtifactList({ files, openId, onOpenChange }: {
 }) {
   if (files.length === 0) return null
   return (
-    <section aria-label="Artifacts" data-section="artifacts" className="space-y-2">
-      <h2 className="text-sm font-semibold">Artifacts</h2>
-      <ArtifactStrip files={files} openId={openId} onOpenChange={onOpenChange} />
-    </section>
+    <Panel title="Artifacts" actions={<span className="font-mono text-xs text-muted-foreground tabular-nums">{files.length}</span>} aria-label="Artifacts" data-section="artifacts">
+      <div className="px-4 py-3">
+        <ArtifactStrip files={files} openId={openId} onOpenChange={onOpenChange} />
+      </div>
+    </Panel>
   )
 }

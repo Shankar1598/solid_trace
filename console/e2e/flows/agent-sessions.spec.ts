@@ -275,10 +275,10 @@ test('laptop Agent sessions upload through the real capture and show on the Agen
 
   await choose(page, 'Repository', APP)
   await expect.poll(() => rowIds(page)).toEqual([long.id])
-  const personCell = table.locator(`tr[data-session="${long.id}"] td`).nth(3)
+  const personCell = table.locator(`tr[data-session="${long.id}"] [data-cell="who"]`)
   await expect(personCell).toHaveText(ADMIN_NAME)
   await expect(personCell.getByRole('link')).toHaveCount(0)
-  await table.locator(`tr[data-session="${long.id}"] td`).nth(1).click()
+  await table.locator(`tr[data-session="${long.id}"] td[data-cell="tokens"]`).click()
   await expect(page).toHaveURL(new RegExp(`/${ORG}/agent_sessions/${long.id}`))
   await expect(page.getByText(long.id, { exact: true })).toBeVisible()
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(longTitle)

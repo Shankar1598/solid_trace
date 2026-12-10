@@ -6,6 +6,7 @@ import { Markdown } from '@/components/Markdown'
 import { StateLabel, railClass } from '@/components/StateSignal'
 import DashboardLayout from '@/components/layouts/DashboardLayout'
 import { PageHeader } from '@/components/PageHeader'
+import { Panel } from '@/components/Panel'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -189,13 +190,9 @@ function StopButton({ path }: { path: string }) {
 
 function Section({ title, children, actions }: { title: string; children: React.ReactNode; actions?: React.ReactNode }) {
   return (
-    <section data-section={title.toLowerCase()} className="border bg-card">
-      <header className="flex items-center justify-between gap-3 border-b px-4 py-2.5">
-        <h2 className="text-sm font-semibold">{title}</h2>
-        {actions}
-      </header>
+    <Panel title={title} actions={actions} data-section={title.toLowerCase()}>
       <div className="p-4 text-sm">{children}</div>
-    </section>
+    </Panel>
   )
 }
 

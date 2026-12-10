@@ -1,6 +1,6 @@
 import { Link, router, usePage } from '@inertiajs/react'
 import { format } from 'date-fns'
-import { AlertTriangle, Bot, ChevronDown, ChevronRight, Copy, Link as LinkIcon, Wrench } from 'lucide-react'
+import { AlertTriangle, Bot, ChevronDown, ChevronRight, Copy, Link as LinkIcon, User, Wrench } from 'lucide-react'
 import { createContext, useContext, useEffect, useState } from 'react'
 import { AgentSessionSearch } from '@/components/AgentSessionSearch'
 import { copyText } from '@/components/copyText'
@@ -8,6 +8,7 @@ import { ArtifactList } from '@/components/ArtifactList'
 import DashboardLayout from '@/components/layouts/DashboardLayout'
 import { Markdown } from '@/components/Markdown'
 import { PageHeader } from '@/components/PageHeader'
+import { Panel } from '@/components/Panel'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -47,6 +48,7 @@ import {
 } from '@/lib/agentSessionTimeline'
 import type { Artifact } from '@/lib/artifacts'
 import { sessionRecordPath, type SessionReviewRecord } from '@/lib/reviewRecords'
+import { cn } from '@/lib/utils'
 import type { SharedProps } from '@/types'
 
 interface AgentSessionProps {
@@ -128,7 +130,7 @@ export default function AgentSessionShow({ agent_session: view }: { agent_sessio
           : <span data-title>{title.text}</span>}
         tabTitle={title && !title.untitled ? title.text : 'Agent session'}
         badge={session?.flags.map(flag => <Badge key={flag} variant="warn">{flag}</Badge>)}
-        description={session && <span className="font-mono text-xs">{session.id}</span>}
+        description={session && <Byline session={session} />}
       />
       {!view.event_store.available && (
         <Card className="border-destructive/40" data-notice="event-store-error">
@@ -146,8 +148,12 @@ export default function AgentSessionShow({ agent_session: view }: { agent_sessio
               {view.resume_warning}
             </div>
           )}
-          <Header session={session} costLabel={view.cost_label} parentPath={view.parent_path} record={view.review_record_known ? view.review_record : undefined} />
-          <Resume session={session} />
+          <div className="flex flex-col gap-4 xl:grid xl:grid-cols-[minmax(0,1fr)_22rem] xl:items-start">
+          <aside className="min-w-0 space-y-4 xl:sticky xl:top-4 xl:col-start-2 xl:row-start-1">
+            <Header session={session} costLabel={view.cost_label} parentPath={view.parent_path} record={view.review_record_known ? view.review_record : undefined} />
+            <Resume session={session} />
+          </aside>
+          <div className="min-w-0 space-y-4 xl:col-start-1 xl:row-start-1">
           <ArtifactList files={view.artifacts} openId={artifact} onOpenChange={setArtifact} />
           <AgentSessionSearch
             label="Search this Agent session"
@@ -181,6 +187,8 @@ export default function AgentSessionShow({ agent_session: view }: { agent_sessio
               </Order.Provider>
             )
             : <SearchResults key={`${search}/${choices.order}`} base={view.timeline_path} search={search} order={choices.order} />}
+          </div>
+          </div>
         </div>
       )}
     </DashboardLayout>
@@ -231,6 +239,27 @@ function SearchResults({ base, search, order }: { base: string; search: string; 
   )
 }
 
+function Byline({ session }: { session: AgentSessionRow }) {
+  const Who = session.run ? Bot : User
+  return (
+    <span className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1">
+      <span className="inline-flex items-center gap-1.5 text-foreground/85">
+        <Who className="size-3.5" aria-hidden />
+        <span className={cn(session.run && 'font-mono text-xs')}>{whoText(session)}</span>
+      </span>
+      <span className="font-mono text-xs">{session.repository}{session.folder && `/${session.folder}`}</span>
+      <span className="font-mono text-xs text-muted-foreground/80">{session.id}</span>
+    </span>
+  )
+}
+
+const TOKEN_PARTS = [
+  { key: 'input_tokens', label: 'input', swatch: 'bg-[var(--chart-1)]' },
+  { key: 'output_tokens', label: 'output', swatch: 'bg-[var(--chart-3)]' },
+  { key: 'cache_read_tokens', label: 'cache read', swatch: 'bg-[var(--chart-7)]' },
+  { key: 'cache_write_tokens', label: 'cache write', swatch: 'bg-[var(--chart-4)]' },
+] as const
+
 function Header({ session, costLabel, parentPath, record }: {
   session: AgentSessionRow
   costLabel: string
@@ -239,63 +268,72 @@ function Header({ session, costLabel, parentPath, record }: {
 }) {
   const model = modelText(session.model, undefined)
   const slug = usePage<SharedProps>().props.current_org?.slug ?? ''
+  const tokens = totalTokens(session)
   const facts: [string, React.ReactNode][] = [
     [session.run ? 'Run' : 'Person', whoText(session)],
     ['Repository', <span className="font-mono text-xs">{session.repository}</span>],
-    ['Folder', session.folder ? <span className="font-mono text-xs">{session.folder}</span> : <None />],
-    ['Parent Agent session', parentPath
-      ? <Link href={parentPath} className="font-mono text-xs underline underline-offset-2">{session.parent_session_id}</Link>
-      : <None />],
+    ...(session.folder ? [['Folder', <span className="font-mono text-xs">{session.folder}</span>] as [string, React.ReactNode]] : []),
+    ...(parentPath ? [['Parent', <Link href={parentPath} className="font-mono text-xs underline underline-offset-2">{session.parent_session_id}</Link>] as [string, React.ReactNode]] : []),
     ['Model', model ? <span className="font-mono text-xs">{model}</span> : <None text="Not known" />],
     ['Effort', session.effort ? <span className="font-mono text-xs">{session.effort}</span> : <None text="Not known" />],
-    ['First', timeText(session.first)],
-    ['Last', timeText(session.last)],
-    ['Tokens', totalTokens(session) === 0 ? <None text="No tokens" /> : (
-      <span className="font-mono text-xs tabular-nums">
-        {tokensText(totalTokens(session))}: {session.input_tokens.toLocaleString()} input, {session.output_tokens.toLocaleString()} output,{' '}
-        {session.cache_read_tokens.toLocaleString()} cache read, {session.cache_write_tokens.toLocaleString()} cache write
-      </span>
+    ['Started', timeText(session.first)],
+    ['Last activity', <span>{timeText(session.last)} <span className="text-xs text-muted-foreground">({spanText(session.first, session.last)})</span></span>],
+    ['Tokens', tokens === 0 ? <None text="No tokens" /> : (
+      <div className="space-y-1.5">
+        <span className="font-mono text-sm font-medium tabular-nums">{tokens.toLocaleString()}</span>
+        <div aria-hidden className="flex h-1.5 w-full gap-px overflow-hidden">
+          {TOKEN_PARTS.map(p => session[p.key] > 0 && <span key={p.key} className={p.swatch} style={{ flexGrow: session[p.key] }} />)}
+        </div>
+        <ul className="grid grid-cols-2 gap-x-3 text-xs text-muted-foreground">
+          {TOKEN_PARTS.map(p => (
+            <li key={p.key} className="flex items-center gap-1.5">
+              <span aria-hidden className={cn('size-2 shrink-0', p.swatch)} />
+              <span className="font-mono tabular-nums text-foreground/85">{session[p.key].toLocaleString()}</span> {p.label}
+            </li>
+          ))}
+        </ul>
+      </div>
     )],
     ['Estimated cost', <span>{session.cost_usd === null ? <span className="text-muted-foreground">{costText(null)}</span> : <span className="font-mono text-xs">{costText(session.cost_usd)}</span>} <span className="text-xs text-muted-foreground">({costLabel})</span></span>],
-    ['Flags', session.flags.length ? session.flags.join(', ') : <None />],
     ['Review record', record === undefined ? <None text="Not known" /> : record
       ? (
         <span>
           <Link href={sessionRecordPath(slug, record)} aria-label={`Review record, round ${record.round}`} className="underline underline-offset-2" data-review-record-link>
             Round {record.round}
           </Link>
-          {' '}<span className="font-mono text-xs text-muted-foreground">{record.pr || 'No PR'}</span>
+          {' '}<span className="font-mono text-xs break-all text-muted-foreground">{record.pr || 'No PR'}</span>
         </span>
       )
       : <None />],
   ]
   return (
-    <Card data-section="agent-session-header">
-      <CardContent className="grid gap-x-6 gap-y-2 py-4 text-sm sm:grid-cols-2 lg:grid-cols-3">
+    <Panel title="Facts" data-section="agent-session-header">
+      <div className="space-y-2.5 px-4 py-3 text-sm">
         {facts.map(([label, value]) => (
-          <div key={label} className="min-w-0">
-            <div className="text-xs text-muted-foreground">{label}</div>
+          <div key={label} className="grid grid-cols-[7rem_minmax(0,1fr)] gap-x-3">
+            <div className="pt-px text-xs text-muted-foreground">{label}</div>
             <div className="break-words">{value}</div>
           </div>
         ))}
-      </CardContent>
-    </Card>
+      </div>
+    </Panel>
   )
 }
 
 function Resume({ session }: { session: AgentSessionRow }) {
   const command = resumeCommand(session.id)
   return (
-    <section aria-labelledby="resume-heading" data-section="resume" className="space-y-2 border p-4">
-      <h2 id="resume-heading" className="text-sm font-semibold">Resume on another machine</h2>
-      <p className="text-sm text-muted-foreground">{resumeText}</p>
-      <div className="flex items-start gap-2">
-        <code className="min-w-0 flex-1 break-all border bg-muted/40 px-3 py-2 font-mono text-xs leading-5" data-command="resume">{command}</code>
-        <Button variant="outline" size="sm" onClick={() => copyText(command, 'Resume command')} aria-label="Copy the resume command">
-          <Copy className="h-3.5 w-3.5" /> Copy
-        </Button>
+    <Panel title="Resume on another machine" data-section="resume">
+      <div className="space-y-2.5 px-4 py-3">
+        <p className="text-xs leading-relaxed text-muted-foreground">{resumeText}</p>
+        <div className="flex items-start gap-1 border bg-muted/40">
+          <code className="min-w-0 flex-1 px-3 py-2 font-mono text-xs leading-5 break-all" data-command="resume">{command}</code>
+          <Button variant="ghost" size="icon-sm" className="m-1" onClick={() => copyText(command, 'Resume command')} aria-label="Copy the resume command">
+            <Copy className="h-3.5 w-3.5" />
+          </Button>
+        </div>
       </div>
-    </section>
+    </Panel>
   )
 }
 

@@ -1,20 +1,24 @@
 import { Link, router, useForm } from '@inertiajs/react'
 import { format } from 'date-fns'
-import { BrainCircuit, Plus } from 'lucide-react'
+import { BrainCircuit, FileText, Plus } from 'lucide-react'
 import { useState } from 'react'
 import DashboardLayout from '@/components/layouts/DashboardLayout'
 import { MemoryWriterLink } from '@/components/MemoryWriterLink'
 import { PageHeader } from '@/components/PageHeader'
+import { Panel } from '@/components/Panel'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Textarea } from '@/components/ui/textarea'
 import { WarningNotice } from '@/components/WarningNotice'
+import { railClass } from '@/components/StateSignal'
+import { agoText } from '@/lib/agentSessions'
 import type { MemoryFile, WithPath } from '@/lib/factoryMemory'
+import { cn } from '@/lib/utils'
 
 interface FactoryMemoryProps {
   projects: { name: string; slug: string }[]
@@ -93,39 +97,40 @@ function Files({ view }: { view: FactoryMemoryProps }) {
   const projectNames = Object.fromEntries(view.projects.map(p => [p.slug, p.name]))
   return (
     <div className="overflow-x-auto border">
-      <Table aria-label="Memory files">
+      <Table aria-label="Memory files" className="table-fixed">
         <TableHeader>
           <TableRow>
-            <TableHead>File</TableHead>
-            <TableHead className="max-lg:hidden">Project</TableHead>
-            <TableHead className="max-md:hidden">Added</TableHead>
-            <TableHead>Changed</TableHead>
-            <TableHead className="max-md:hidden">Last writer</TableHead>
+            <TableHead className="pl-4">File</TableHead>
+            <TableHead className="w-44 max-lg:hidden">Project</TableHead>
+            <TableHead className="w-40 max-md:hidden">Added</TableHead>
+            <TableHead className="w-36">Changed</TableHead>
+            <TableHead className="w-48 max-md:hidden">Last writer</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
           {view.files.map(file => (
             <TableRow key={`${file.project}/${file.name}`} data-memory={`${file.project}/${file.name}`}>
-              <TableCell className="max-w-md align-top">
+              <TableCell className={cn('py-3 pl-4 align-top whitespace-normal', file.two_writers && railClass('warn'))}>
                 <div className="flex flex-wrap items-center gap-1.5">
+                  <FileText className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
                   <Link href={file.path} className="font-mono text-sm font-medium underline-offset-2 hover:underline">
                     {file.name}
                   </Link>
                   {file.two_writers && <Badge variant="warn" data-mark="two-writers" title="Two writers changed this file from different versions. Save it to clear the mark.">Changed by two writers</Badge>}
                 </div>
-                <div className="line-clamp-2 whitespace-normal text-xs text-muted-foreground" title={file.description}>{file.description}</div>
-                <div className="text-xs text-muted-foreground lg:hidden">{projectNames[file.project] ?? file.project}</div>
+                {file.description && <div className="mt-1 line-clamp-2 max-w-[70ch] pl-5 text-sm text-foreground/80" title={file.description}>{file.description}</div>}
+                <div className="mt-0.5 pl-5 text-xs text-muted-foreground lg:hidden">{projectNames[file.project] ?? file.project}</div>
               </TableCell>
-              <TableCell className="align-top text-sm max-lg:hidden">{projectNames[file.project] ?? file.project}</TableCell>
-              <TableCell className="align-top text-xs max-md:hidden">
-                <time dateTime={file.added_at} className="font-mono whitespace-nowrap">{when(file.added_at)}</time>
-                <div className="text-muted-foreground"><MemoryWriterLink writer={file.added_by} /></div>
+              <TableCell className="py-3 align-top text-sm whitespace-normal max-lg:hidden">{projectNames[file.project] ?? file.project}</TableCell>
+              <TableCell className="py-3 align-top text-xs whitespace-normal max-md:hidden">
+                <time dateTime={file.added_at} title={when(file.added_at)} className="whitespace-nowrap text-muted-foreground">{agoText(file.added_at)}</time>
+                <div className="truncate"><MemoryWriterLink writer={file.added_by} /></div>
               </TableCell>
-              <TableCell className="align-top font-mono text-xs whitespace-nowrap">
-                <time dateTime={file.changed_at}>{when(file.changed_at)}</time>
-                <div className="font-sans text-muted-foreground">Version {file.version}</div>
+              <TableCell className="py-3 align-top text-xs whitespace-nowrap">
+                <time dateTime={file.changed_at} title={when(file.changed_at)}>{agoText(file.changed_at)}</time>
+                <div className="mt-0.5"><Badge variant="count">Version {file.version}</Badge></div>
               </TableCell>
-              <TableCell className="align-top text-sm max-md:hidden" data-cell="last-writer"><MemoryWriterLink writer={file.changed_by} /></TableCell>
+              <TableCell className="py-3 align-top text-sm break-words whitespace-normal max-md:hidden" data-cell="last-writer"><MemoryWriterLink writer={file.changed_by} /></TableCell>
             </TableRow>
           ))}
         </TableBody>
@@ -136,15 +141,12 @@ function Files({ view }: { view: FactoryMemoryProps }) {
 
 function MadeIndex({ index }: { index: string }) {
   return (
-    <Card data-section="memory-index">
-      <CardHeader className="pb-2">
-        <CardTitle className="text-base">MEMORY.md</CardTitle>
+    <Panel title={<span className="font-mono">MEMORY.md</span>} data-section="memory-index">
+      <div className="space-y-2 px-4 py-3">
         <p className="text-xs text-muted-foreground">The Dispatcher makes this index from the files of the Project. Each Execution gets it. You cannot change it.</p>
-      </CardHeader>
-      <CardContent>
-        <pre className="max-h-96 overflow-auto bg-muted p-3 font-mono text-xs whitespace-pre-wrap break-words">{index || 'The index is empty.'}</pre>
-      </CardContent>
-    </Card>
+        <pre className="max-h-96 overflow-auto border bg-muted/40 p-3 font-mono text-xs whitespace-pre-wrap break-words">{index || 'The index is empty.'}</pre>
+      </div>
+    </Panel>
   )
 }
 
@@ -157,9 +159,8 @@ function AddFile({ view, onCancel }: { view: FactoryMemoryProps; onCancel: () =>
     form.post(view.list_path, { preserveState: 'errors', preserveScroll: true })
   }
   return (
-    <Card data-section="add-memory">
-      <CardHeader className="pb-2"><CardTitle className="text-base">Add a memory file</CardTitle></CardHeader>
-      <CardContent>
+    <Panel title="Add a memory file" data-section="add-memory">
+      <div className="px-4 py-3">
         <form onSubmit={submit} className="space-y-3">
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1">
@@ -188,7 +189,7 @@ function AddFile({ view, onCancel }: { view: FactoryMemoryProps; onCancel: () =>
             <Button type="button" variant="outline" onClick={onCancel}>Cancel</Button>
           </div>
         </form>
-      </CardContent>
-    </Card>
+      </div>
+    </Panel>
   )
 }

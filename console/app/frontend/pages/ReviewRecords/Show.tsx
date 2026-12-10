@@ -6,6 +6,8 @@ import { ArtifactList } from '@/components/ArtifactList'
 import DashboardLayout from '@/components/layouts/DashboardLayout'
 import { Markdown } from '@/components/Markdown'
 import { PageHeader } from '@/components/PageHeader'
+import { Panel } from '@/components/Panel'
+import { railClass } from '@/components/StateSignal'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
@@ -33,6 +35,8 @@ import {
   type ReviewRecordRow,
   type ReviewRound,
 } from '@/lib/reviewRecords'
+import type { Tone } from '@/lib/runs'
+import { cn } from '@/lib/utils'
 import type { SharedProps } from '@/types'
 
 type ReviewRecordProps = {
@@ -45,7 +49,7 @@ type ReviewRecordProps = {
   pr_state: PrState | null
 }
 
-const OUTCOME_BADGES: Record<string, 'ok' | 'warn' | 'error' | 'neutral' | 'info'> = {
+const OUTCOME_BADGES: Record<string, Tone> = {
   fixed: 'ok', open: 'error', deferred: 'warn', disputed: 'info', ignored_by_person: 'neutral', ignored_trivial: 'neutral',
 }
 
@@ -72,28 +76,35 @@ export default function ReviewRecordShow({ review_record: view }: { review_recor
         </Card>
       )}
       {row && record && (
-        <div className="space-y-6">
-          <Header row={row} prState={view.pr_state} />
-          <ArtifactList files={view.artifacts} openId={artifact} onOpenChange={setArtifact} />
-          <PRBody body={record.pr_body} files={view.artifacts} onOpenArtifact={setArtifact} />
-          <Story record={record} />
-          <Reviews record={record} />
-          <Findings findings={record.findings ?? []} />
-          <Confirmations record={record} />
-          <Rounds rounds={view.rounds} shown={row.id} listPath={view.list_path} />
+        <div className="flex flex-col gap-4 xl:grid xl:grid-cols-[minmax(0,1fr)_22rem] xl:items-start">
+          <aside className="min-w-0 space-y-4 xl:sticky xl:top-4 xl:col-start-2 xl:row-start-1">
+            <Header row={row} prState={view.pr_state} />
+            <Rounds rounds={view.rounds} shown={row.id} listPath={view.list_path} />
+          </aside>
+          <div className="min-w-0 space-y-4 xl:col-start-1 xl:row-start-1">
+            <ArtifactList files={view.artifacts} openId={artifact} onOpenChange={setArtifact} />
+            <PRBody body={record.pr_body} files={view.artifacts} onOpenArtifact={setArtifact} />
+            <Story record={record} />
+            <Findings findings={record.findings ?? []} />
+            <Reviews record={record} />
+            <Confirmations record={record} />
+          </div>
         </div>
       )}
     </DashboardLayout>
   )
 }
 
-function Section({ title, name, children }: { title: string; name: string; children: ReactNode }) {
+function Section({ title, name, extra, children }: { title: string; name: string; extra?: ReactNode; children: ReactNode }) {
   return (
-    <section aria-label={title} data-section={name} className="space-y-2">
-      <h2 className="text-sm font-semibold">{title}</h2>
+    <Panel title={title} actions={extra} aria-label={title} data-section={name}>
       {children}
-    </section>
+    </Panel>
   )
+}
+
+function Empty({ children }: { children: ReactNode }) {
+  return <p className="px-4 py-3 text-sm text-muted-foreground">{children}</p>
 }
 
 function Header({ row, prState }: { row: ReviewRecordRow; prState: PrState | null }) {
@@ -102,7 +113,7 @@ function Header({ row, prState }: { row: ReviewRecordRow; prState: PrState | nul
   const stateLine = prStateLine(prState, iso => format(new Date(iso), 'MMM d, yyyy HH:mm'))
   const facts: [string, ReactNode][] = [
     ['PR', href
-      ? <a href={href} target="_blank" rel="noreferrer noopener" className="break-all underline underline-offset-2">{row.pr}</a>
+      ? <a href={href} target="_blank" rel="noreferrer noopener" className="font-mono text-xs break-all underline underline-offset-2">{row.pr}</a>
       : <span className="break-all">{row.pr || <span className="text-muted-foreground">No PR opened</span>}</span>],
     ...(prState ? [['State', (
       <span data-fact="pr-state">
@@ -112,21 +123,21 @@ function Header({ row, prState }: { row: ReviewRecordRow; prState: PrState | nul
       </span>
     )] as [string, ReactNode]] : []),
     ['Stored', <time dateTime={row.stored_at}>{format(new Date(row.stored_at), 'MMM d, yyyy HH:mm')}</time>],
-    ['Agent session', <Link href={agentSessionPath(current_org?.slug ?? '', row.session_id)} className="font-mono text-xs underline underline-offset-2">{row.session_id}</Link>],
+    ['Agent session', <Link href={agentSessionPath(current_org?.slug ?? '', row.session_id)} className="font-mono text-xs break-all underline underline-offset-2">{row.session_id}</Link>],
     ['Findings', `${row.findings} (${row.fixed} fixed, ${row.missed} missed by the reviews)`],
-    ['Confirmations not given', String(row.confirmations_not_given)],
+    ['Not confirmed', <span className={row.confirmations_not_given > 0 ? 'text-warning' : undefined}>{row.confirmations_not_given}</span>],
   ]
   return (
-    <Card data-section="review-record-header">
-      <CardContent className="grid gap-x-6 gap-y-2 py-4 text-sm sm:grid-cols-2 lg:grid-cols-3">
+    <Panel title="Facts" data-section="review-record-header">
+      <div className="space-y-2.5 px-4 py-3 text-sm">
         {facts.map(([label, value]) => (
-          <div key={label} className="min-w-0">
-            <div className="text-xs text-muted-foreground">{label}</div>
+          <div key={label} className="grid grid-cols-[7rem_minmax(0,1fr)] gap-x-3">
+            <div className="pt-px text-xs text-muted-foreground">{label}</div>
             <div className="break-words">{value}</div>
           </div>
         ))}
-      </CardContent>
-    </Card>
+      </div>
+    </Panel>
   )
 }
 
@@ -162,8 +173,8 @@ function PRBody({ body, files, onOpenArtifact }: { body?: unknown; files: Artifa
   return (
     <Section title="PR body" name="pr-body">
       {typeof body === 'string' && body
-        ? <Card><CardContent className="py-4"><Markdown text={body} onLinkClick={linkClick} /></CardContent></Card>
-        : <p className="text-sm text-muted-foreground">This record has no PR body. Records from plugin 0.24 and earlier do not keep it.</p>}
+        ? <div className="px-4 py-3"><Markdown text={body} onLinkClick={linkClick} /></div>
+        : <Empty>This record has no PR body. Records from plugin 0.24 and earlier do not keep it.</Empty>}
     </Section>
   )
 }
@@ -178,8 +189,7 @@ function Story({ record }: { record: ReviewRecord }) {
   ]
   return (
     <Section title="Story" name="story">
-      <Card>
-        <CardContent className="space-y-3 py-4 text-sm">
+      <div className="space-y-3 px-4 py-3 text-sm">
           {story.started_from && <p className="whitespace-pre-wrap">{story.started_from}</p>}
           {parts.filter(([, lines]) => lines.length > 0).map(([label, lines]) => (
             <div key={label}>
@@ -189,8 +199,7 @@ function Story({ record }: { record: ReviewRecord }) {
               </ul>
             </div>
           ))}
-        </CardContent>
-      </Card>
+      </div>
     </Section>
   )
 }
@@ -199,8 +208,8 @@ function Reviews({ record }: { record: ReviewRecord }) {
   const reviews = record.reviews ?? []
   return (
     <Section title="Reviews" name="reviews">
-      {reviews.length === 0 ? <p className="text-sm text-muted-foreground">No review runs.</p> : (
-        <div className="overflow-x-auto border">
+      {reviews.length === 0 ? <Empty>No review runs.</Empty> : (
+        <div className="overflow-x-auto">
           <Table aria-label="Reviews">
             <TableHeader>
               <TableRow>
@@ -246,9 +255,9 @@ function RunCells({ review }: { review: RecordReview }) {
 
 function Findings({ findings }: { findings: RecordFinding[] }) {
   return (
-    <Section title="Findings" name="findings">
-      {findings.length === 0 ? <p className="text-sm text-muted-foreground">No findings.</p> : (
-        <div className="overflow-x-auto border">
+    <Section title="Findings" name="findings" extra={findings.length > 0 && <OutcomeBar findings={findings} />}>
+      {findings.length === 0 ? <Empty>No findings.</Empty> : (
+        <div className="overflow-x-auto">
           <Table aria-label="Findings">
             <TableHeader>
               <TableRow>
@@ -275,15 +284,15 @@ function FindingRow({ finding }: { finding: RecordFinding }) {
   const words = (finding.events ?? []).map(e => ({ type: e.type, words: eventWords(e) })).filter(e => e.words.length > 0)
   const place = finding.file ? `${finding.file}${finding.line != null ? `:${finding.line}` : ''}` : null
   return (
-    <TableRow data-finding={finding.id} className="align-top">
-      <TableCell className="font-mono text-xs whitespace-nowrap">{finding.id}</TableCell>
+    <TableRow data-finding={finding.id} className={cn('align-top', railClass(OUTCOME_BADGES[finding.outcome ?? ''] ?? 'neutral'))}>
+      <TableCell className="pl-4 font-mono text-xs whitespace-nowrap">{finding.id}</TableCell>
       <TableCell className="text-xs" data-cell="found-by">
         {foundByText(finding)}
         {missedByTheReviews(finding) && <Badge variant="warn" className="ml-1.5">missed</Badge>}
       </TableCell>
       <TableCell className="text-xs max-md:hidden">{finding.severity ?? '–'}</TableCell>
       <TableCell className="min-w-64 max-w-xl text-xs whitespace-normal [overflow-wrap:anywhere]" data-cell="finding">
-        <div className="font-medium">{finding.title ?? 'No title'}</div>
+        <div className="text-sm font-medium">{finding.title ?? 'No title'}</div>
         {place && <div className="font-mono text-muted-foreground break-all">{place}</div>}
         {(finding.scenario || words.length > 0) && (
           <details className="mt-1">
@@ -306,12 +315,37 @@ function FindingRow({ finding }: { finding: RecordFinding }) {
   )
 }
 
+const OUTCOME_ORDER = ['fixed', 'open', 'deferred', 'disputed', 'ignored_by_person', 'ignored_trivial']
+
+function OutcomeBar({ findings }: { findings: RecordFinding[] }) {
+  const counts = new Map<string, number>()
+  for (const f of findings) counts.set(f.outcome ?? 'unknown', (counts.get(f.outcome ?? 'unknown') ?? 0) + 1)
+  const parts = [...counts].sort(([a], [b]) => rank(a) - rank(b))
+  return (
+    <div className="flex min-w-0 items-center gap-3">
+      <div aria-hidden className="flex h-1.5 w-28 shrink-0 gap-px overflow-hidden">
+        {parts.map(([outcome, n]) => <span key={outcome} className={TONE_BG[OUTCOME_BADGES[outcome] ?? 'neutral']} style={{ flexGrow: n }} />)}
+      </div>
+      <span className="text-xs whitespace-nowrap text-muted-foreground">
+        {parts.map(([outcome, n]) => `${n} ${outcome.replaceAll('_', ' ')}`).join(', ')}
+      </span>
+    </div>
+  )
+}
+
+const TONE_BG: Record<Tone, string> = { ok: 'bg-success', error: 'bg-destructive', warn: 'bg-warning', info: 'bg-info', neutral: 'bg-muted-foreground/40' }
+
+function rank(outcome: string): number {
+  const i = OUTCOME_ORDER.indexOf(outcome)
+  return i < 0 ? OUTCOME_ORDER.length : i
+}
+
 function Confirmations({ record }: { record: ReviewRecord }) {
   const confirmations = record.confirmations ?? []
   return (
     <Section title="Confirmations" name="confirmations">
-      {confirmations.length === 0 ? <p className="text-sm text-muted-foreground">No confirmations.</p> : (
-        <div className="overflow-x-auto border">
+      {confirmations.length === 0 ? <Empty>No confirmations.</Empty> : (
+        <div className="overflow-x-auto">
           <Table aria-label="Confirmations">
             <TableHeader>
               <TableRow>
@@ -344,9 +378,9 @@ function Rounds({ rounds, shown, listPath }: { rounds: ReviewRound[]; shown: str
   if (rounds.length < 2) return null
   return (
     <Section title="Rounds of this PR" name="rounds">
-      <ul className="space-y-1 text-sm">
+      <ul className="divide-y text-sm">
         {rounds.map(r => (
-          <li key={r.id} data-round={r.round}>
+          <li key={r.id} data-round={r.round} className="px-4 py-2">
             {r.id === shown
               ? <span className="font-medium">Round {r.round} (shown)</span>
               : <Link href={recordPath(listPath, { id: r.id })} className="underline underline-offset-2">Round {r.round}</Link>}

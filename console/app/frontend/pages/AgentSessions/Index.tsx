@@ -1,10 +1,11 @@
 import { Link, router, usePage } from '@inertiajs/react'
 import { format } from 'date-fns'
 import { useEffect, useState } from 'react'
-import { AlertTriangle, ArrowDown, ArrowUp, ArrowUpDown, Bot, ClipboardCheck } from 'lucide-react'
+import { AlertTriangle, ArrowDown, ArrowUp, ArrowUpDown, Bot, ClipboardCheck, User } from 'lucide-react'
 import { AgentSessionSearch } from '@/components/AgentSessionSearch'
 import DashboardLayout from '@/components/layouts/DashboardLayout'
 import { PageHeader } from '@/components/PageHeader'
+import { StateDot } from '@/components/StateSignal'
 import { TimeRangePicker } from '@/components/TimeRangePicker'
 import { TurnOnAgentSessions } from '@/components/TurnOnAgentSessions'
 import { Badge } from '@/components/ui/badge'
@@ -32,6 +33,7 @@ import {
   type AgentSessionTotals,
   type RunFilter,
 } from '@/lib/agentSessions'
+import { QUIET_AFTER_MS } from '@/lib/fleet'
 import { rangeOfAnswer, type AnsweredRange } from '@/lib/performance'
 import { sessionRecordPath, type SessionReviewRecord } from '@/lib/reviewRecords'
 import type { TimeRange } from '@/lib/timeRange'
@@ -182,28 +184,55 @@ function FilterSelect({ label, all, value, options, onChange, last }: {
   )
 }
 
+const PART_SWATCH = {
+  input: 'before:bg-[var(--chart-1)]',
+  output: 'before:bg-[var(--chart-3)]',
+  cache_read: 'before:bg-[var(--chart-7)]',
+  cache_write: 'before:bg-[var(--chart-4)]',
+} as const
+
+const PART_BAR = {
+  input: 'bg-[var(--chart-1)]',
+  output: 'bg-[var(--chart-3)]',
+  cache_read: 'bg-[var(--chart-7)]',
+  cache_write: 'bg-[var(--chart-4)]',
+} as const
+
 function Totals({ totals, costLabel }: { totals: AgentSessionTotals; costLabel: string }) {
-  const stats = [
-    { label: 'Agent sessions', value: totals.agent_sessions.toLocaleString() },
-    { label: 'Tokens', value: tokensText(totalTokens(totals)), title: `${totals.input_tokens.toLocaleString()} input, ${totals.output_tokens.toLocaleString()} output, ${totals.cache_read_tokens.toLocaleString()} cache read, ${totals.cache_write_tokens.toLocaleString()} cache write` },
-    { label: 'Input', value: tokensText(totals.input_tokens) },
-    { label: 'Output', value: tokensText(totals.output_tokens) },
-    { label: 'Cache read', value: tokensText(totals.cache_read_tokens) },
-    { label: 'Cache write', value: tokensText(totals.cache_write_tokens) },
-  ]
+  const all = totalTokens(totals)
+  const parts = [
+    { key: 'input', label: 'Input', value: totals.input_tokens },
+    { key: 'output', label: 'Output', value: totals.output_tokens },
+    { key: 'cache_read', label: 'Cache read', value: totals.cache_read_tokens },
+    { key: 'cache_write', label: 'Cache write', value: totals.cache_write_tokens },
+  ] as const
+  const big = 'font-mono text-xl font-semibold tabular-nums leading-tight'
   return (
-    <section aria-label="Totals of the rows" className="grid grid-cols-2 border sm:grid-cols-4 lg:grid-cols-7">
-      {stats.map(s => (
-        <div key={s.label} className="border-b border-r px-3 py-2 last:border-r-0 lg:border-b-0" title={s.title}>
-          <div className="text-xs text-muted-foreground">{s.label}</div>
-          <div className="font-mono text-sm tabular-nums">{s.value}</div>
+    <section aria-label="Totals of the rows" className="grid grid-cols-2 gap-px border bg-border sm:grid-cols-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_repeat(4,minmax(0,0.8fr))_minmax(0,1.3fr)]">
+      <div className="bg-card px-4 py-3">
+        <div className="text-xs text-muted-foreground">Agent sessions</div>
+        <div className={big}>{totals.agent_sessions.toLocaleString()}</div>
+      </div>
+      <div className="bg-card px-4 py-3" title={`${totals.input_tokens.toLocaleString()} input, ${totals.output_tokens.toLocaleString()} output, ${totals.cache_read_tokens.toLocaleString()} cache read, ${totals.cache_write_tokens.toLocaleString()} cache write`}>
+        <div className="text-xs text-muted-foreground">Tokens</div>
+        <div className={big}>{tokensText(all)}</div>
+        {all > 0 && (
+          <div aria-hidden className="mt-2 flex h-1.5 w-full gap-px overflow-hidden">
+            {parts.map(p => p.value > 0 && <span key={p.key} className={PART_BAR[p.key]} style={{ flexGrow: p.value }} />)}
+          </div>
+        )}
+      </div>
+      {parts.map(p => (
+        <div key={p.key} className="bg-card px-4 py-3 max-sm:hidden">
+          <div className={cn('flex items-center gap-1.5 text-xs text-muted-foreground before:size-2 before:shrink-0', PART_SWATCH[p.key])}>{p.label}</div>
+          <div className="mt-1 font-mono text-sm tabular-nums">{tokensText(p.value)}</div>
         </div>
       ))}
-      <div className="col-span-2 px-3 py-2 sm:col-span-4 lg:col-span-1">
+      <div className="col-span-2 bg-card px-4 py-3 lg:col-span-1">
         <div className="text-xs text-muted-foreground">Cost, {costLabel}</div>
-        <div className="font-mono text-sm tabular-nums">{costText(totals.cost_usd)}</div>
+        <div className={big}>{costText(totals.cost_usd)}</div>
         {totals.no_cost > 0 && (
-          <div className="text-xs text-muted-foreground">{totals.no_cost.toLocaleString()} with no cost not included</div>
+          <div className="mt-1 text-xs text-muted-foreground">{totals.no_cost.toLocaleString()} with no cost not included</div>
         )}
       </div>
     </section>
@@ -225,74 +254,76 @@ function SessionsTable({ rows, records, more, total, path, order, onSort }: {
   return (
     <div className="space-y-2">
       <div className="overflow-x-auto border">
-        <Table aria-label="Agent sessions">
+        <Table aria-label="Agent sessions" className="table-fixed">
           <TableHeader>
             <TableRow>
-              <TableHead>Title</TableHead>
-              <SortHead sort="start" className="max-md:hidden" {...sortHead}>Start</SortHead>
-              <SortHead sort="last" className="max-md:hidden" {...sortHead}>Last activity</SortHead>
-              <TableHead className="max-md:hidden">Person or Run</TableHead>
-              <TableHead className="max-md:hidden">Repository</TableHead>
-              <TableHead className="max-md:hidden">Model</TableHead>
-              <SortHead sort="tokens" className="text-right" numeric {...sortHead}>Tokens</SortHead>
-              <SortHead sort="cost" className="text-right max-md:hidden" numeric {...sortHead}>Estimated cost</SortHead>
-              <TableHead className="text-right max-2xl:hidden">Messages</TableHead>
-              <TableHead className="text-right max-2xl:hidden">Tool calls</TableHead>
+              <TableHead>Agent session</TableHead>
+              <TableHead className="w-44 max-xl:hidden">Model</TableHead>
+              <SortHead sort="tokens" className="w-24 text-right" numeric {...sortHead}>Tokens</SortHead>
+              <SortHead sort="cost" className="w-28 text-right max-md:hidden" numeric {...sortHead}>Estimated cost</SortHead>
+              <SortHead sort="start" className="w-28 max-lg:hidden" {...sortHead}>Start</SortHead>
+              <SortHead sort="last" className="w-36 max-md:hidden" {...sortHead}>Last activity</SortHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {rows.map(row => {
               const title = titleOf(row)
               const record = records[row.id]
+              const live = now.getTime() - Date.parse(row.last) < QUIET_AFTER_MS
+              const Who = row.run ? Bot : User
               return (
               <TableRow key={row.id} data-session={row.id} className="cursor-pointer" onClick={e => openRow(e, `${path}/${row.id}`)}>
-                <TableCell className="max-w-56 md:max-w-xs xl:max-w-md" data-cell="title">
-                  <Link href={`${path}/${row.id}`} title={title.untitled ? row.id : title.text} className="block truncate font-medium underline-offset-2 hover:underline">
-                    {title.untitled ? <span className="font-mono text-xs font-normal text-muted-foreground">{title.text}</span> : title.text}
-                  </Link>
-                  {record && (
-                    <Link
-                      href={sessionRecordPath(slug, record)}
-                      className="mt-0.5 inline-flex items-center gap-1 text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
-                      data-review-record-link
-                    >
-                      <ClipboardCheck className="h-3 w-3" aria-hidden />
-                      Review record, round {record.round}
-                    </Link>
-                  )}
-                  <div className="mt-1 flex min-w-0 gap-2 text-xs text-muted-foreground md:hidden">
-                    <span className="truncate">{whoText(row)}</span>
-                    <span className="shrink-0 font-mono">{timeText(row.first)}</span>
+                <TableCell className="py-3 align-top whitespace-normal" data-cell="title">
+                  <div className="flex min-w-0 items-start gap-2.5">
+                    <Who className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-label={row.run ? 'Run' : 'Person'} />
+                    <div className="min-w-0 flex-1">
+                      <Link href={`${path}/${row.id}`} title={title.untitled ? row.id : title.text} className="block truncate font-medium underline-offset-2 hover:underline">
+                        {title.untitled ? <span className="font-mono text-xs font-normal text-muted-foreground">{title.text}</span> : title.text}
+                      </Link>
+                      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                        <span className={cn('text-foreground/80', row.run && 'font-mono')} data-cell="who">{whoText(row)}</span>
+                        <span className="min-w-0 truncate font-mono" title={`${row.repository}${row.folder && `/${row.folder}`}`}>
+                          <span className="text-muted-foreground/70">{repositoryHost(row.repository)}</span>{repositoryPath(row.repository)}
+                          {row.folder && <span className="text-muted-foreground/70">/{row.folder}</span>}
+                        </span>
+                        <span className="tabular-nums">{countText(row.person_messages, 'message')}, {countText(row.tool_calls, 'tool call')}</span>
+                        <span className="font-mono xl:hidden">{modelText(row.model, row.effort)}</span>
+                        {row.flags.map(flag => <Badge key={flag} variant="warn">{flag}</Badge>)}
+                        <span className="md:hidden"><time dateTime={row.last}>{agoText(row.last, now)}</time></span>
+                      </div>
+                      {record && (
+                        <Link
+                          href={sessionRecordPath(slug, record)}
+                          className="mt-1.5 inline-flex items-center gap-1 text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+                          data-review-record-link
+                        >
+                          <ClipboardCheck className="h-3 w-3" aria-hidden />
+                          Review record, round {record.round}
+                        </Link>
+                      )}
+                    </div>
                   </div>
-                  <div className="truncate font-mono text-xs text-muted-foreground md:hidden">{row.repository}{row.folder && `/${row.folder}`}</div>
-                  {row.flags.length > 0 && (
-                    <div className="mt-1 flex gap-1.5 md:hidden">{row.flags.map(flag => <Badge key={flag} variant="warn">{flag}</Badge>)}</div>
-                  )}
                 </TableCell>
-                <TableCell className="font-mono text-xs whitespace-nowrap max-md:hidden">{timeText(row.first)}</TableCell>
-                <TableCell className="text-xs whitespace-nowrap max-md:hidden" data-cell="last">
-                  <time dateTime={row.last} title={format(new Date(row.last), 'MMM d, HH:mm:ss')}>{agoText(row.last, now)}</time>
+                <TableCell className="py-3 align-top font-mono text-xs break-words whitespace-normal max-xl:hidden">
+                  {modelText(row.model, row.effort) || <span className="font-sans text-muted-foreground">Not known</span>}
                 </TableCell>
-                <TableCell className="max-md:hidden">
-                  <span className={row.run ? 'font-mono text-xs' : undefined}>{whoText(row)}</span>
-                  {row.flags.map(flag => <Badge key={flag} variant="warn" className="ml-1.5">{flag}</Badge>)}
-                </TableCell>
-                <TableCell className="font-mono text-xs max-md:hidden">
-                  {row.repository}
-                  {row.folder && <span className="text-muted-foreground">/{row.folder}</span>}
-                </TableCell>
-                <TableCell className="font-mono text-xs max-md:hidden">{modelText(row.model, row.effort) || <span className="font-sans text-muted-foreground">None</span>}</TableCell>
                 <TableCell
-                  className="text-right font-mono text-xs tabular-nums"
+                  className="py-3 text-right align-top font-mono text-sm tabular-nums"
+                  data-cell="tokens"
                   title={`${row.input_tokens.toLocaleString()} input, ${row.output_tokens.toLocaleString()} output, ${row.cache_read_tokens.toLocaleString()} cache read, ${row.cache_write_tokens.toLocaleString()} cache write`}
                 >
                   {tokensText(totalTokens(row))}
                 </TableCell>
-                <TableCell className="text-right font-mono text-xs tabular-nums max-md:hidden">
-                  {row.cost_usd === null ? <span className="font-sans text-muted-foreground">No cost</span> : costText(row.cost_usd)}
+                <TableCell className="py-3 text-right align-top font-mono text-sm tabular-nums max-md:hidden">
+                  {row.cost_usd === null ? <span className="font-sans text-xs text-muted-foreground">No cost</span> : costText(row.cost_usd)}
                 </TableCell>
-                <TableCell className="text-right font-mono text-xs tabular-nums max-2xl:hidden">{row.person_messages.toLocaleString()}</TableCell>
-                <TableCell className="text-right font-mono text-xs tabular-nums max-2xl:hidden">{row.tool_calls.toLocaleString()}</TableCell>
+                <TableCell className="py-3 align-top font-mono text-xs whitespace-nowrap text-muted-foreground max-lg:hidden">{timeText(row.first)}</TableCell>
+                <TableCell className="py-3 align-top text-xs whitespace-nowrap max-md:hidden" data-cell="last">
+                  <span className="inline-flex items-center gap-2">
+                    {live && <StateDot tone="info" live />}
+                    <time dateTime={row.last} title={format(new Date(row.last), 'MMM d, HH:mm:ss')} className={live ? 'text-info' : 'text-muted-foreground'}>{agoText(row.last, now)}</time>
+                  </span>
+                </TableCell>
               </TableRow>
               )
             })}
@@ -306,6 +337,19 @@ function SessionsTable({ rows, records, more, total, path, order, onSort }: {
       )}
     </div>
   )
+}
+
+function repositoryHost(repository: string): string {
+  const slash = repository.indexOf('/')
+  return slash > 0 && repository.slice(0, slash).includes('.') ? repository.slice(0, slash + 1) : ''
+}
+
+function repositoryPath(repository: string): string {
+  return repository.slice(repositoryHost(repository).length)
+}
+
+function countText(n: number, word: string): string {
+  return `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`
 }
 
 function SortHead({ sort, order, onSort, numeric, className, children }: {

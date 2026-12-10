@@ -5,9 +5,9 @@ import { useState } from 'react'
 import DashboardLayout from '@/components/layouts/DashboardLayout'
 import { MemoryWriterLink } from '@/components/MemoryWriterLink'
 import { PageHeader } from '@/components/PageHeader'
+import { Panel } from '@/components/Panel'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Textarea } from '@/components/ui/textarea'
 import { WarningNotice } from '@/components/WarningNotice'
@@ -80,15 +80,20 @@ export default function FactoryMemoryShow({ memory_file: view }: { memory_file: 
             Two writers changed this file from different versions. The history keeps the two versions. Compare them, then save the file to clear the mark.
           </div>
         )}
-        {editing
-          ? <Edit opened={editing} path={view.path} onDone={() => setEditing(null)} />
-          : current && <Text current={current} />}
         {!view.error && state === 'deleted' && (
           <p className="text-sm text-muted-foreground" data-notice="deleted">
-            This file is deleted. The Runs do not get it. Its history stays below. To add it again, use Add a file on the Factory memory page.
+            This file is deleted. The Runs do not get it. Its history stays. To add it again, use Add a file on the Factory memory page.
           </p>
         )}
-        {!view.error && <History view={view} />}
+        <div className="flex flex-col gap-4 xl:grid xl:grid-cols-[minmax(0,1fr)_24rem] xl:items-start">
+          <div className="min-w-0 space-y-4">
+            {editing
+              ? <Edit opened={editing} path={view.path} onDone={() => setEditing(null)} />
+              : current && <Text current={current} />}
+            {!view.error && <OpenVersion view={view} />}
+          </div>
+          {!view.error && <History view={view} />}
+        </div>
       </div>
     </DashboardLayout>
   )
@@ -96,15 +101,9 @@ export default function FactoryMemoryShow({ memory_file: view }: { memory_file: 
 
 function Text({ current }: { current: MemoryFile }) {
   return (
-    <Card data-section="text">
-      <CardHeader className="pb-2">
-        <CardTitle className="text-base">Text</CardTitle>
-        <p className="text-xs text-muted-foreground">Each Execution of a Run of the Project starts with this text.</p>
-      </CardHeader>
-      <CardContent>
-        <pre className="max-h-[32rem] overflow-auto bg-muted p-3 font-mono text-xs whitespace-pre-wrap break-words" data-memory-text>{current.text}</pre>
-      </CardContent>
-    </Card>
+    <Panel title="Text" actions={<span className="text-xs text-muted-foreground">Each Execution of a Run of the Project starts with this text.</span>} data-section="text">
+      <pre className="max-h-[32rem] overflow-auto px-4 py-3 font-mono text-xs leading-relaxed whitespace-pre-wrap break-words" data-memory-text>{current.text}</pre>
+    </Panel>
   )
 }
 
@@ -116,12 +115,8 @@ function Edit({ opened, path, onDone }: { opened: MemoryFile; path: string; onDo
     form.patch(path, { preserveState: 'errors', preserveScroll: true, onSuccess: onDone })
   }
   return (
-    <Card data-section="edit">
-      <CardHeader className="pb-2">
-        <CardTitle className="text-base">Edit version {opened.version}</CardTitle>
-        <p className="text-xs text-muted-foreground">A save makes a new version by you. The next Execution of each Run of the Project gets it.</p>
-      </CardHeader>
-      <CardContent>
+    <Panel title={`Edit version ${opened.version}`} actions={<span className="text-xs text-muted-foreground">A save makes a new version by you. The next Execution of each Run of the Project gets it.</span>} data-section="edit">
+      <div className="px-4 py-3">
         <form onSubmit={save} className="space-y-3">
           <Textarea aria-label="Text" value={form.data.text} onChange={e => form.setData('text', e.target.value)} rows={16} className="font-mono text-xs" />
           {errors.memory && <p role="alert" className="text-sm text-destructive" data-error="memory">{errors.memory}</p>}
@@ -130,60 +125,60 @@ function Edit({ opened, path, onDone }: { opened: MemoryFile; path: string; onDo
             <Button type="button" variant="outline" onClick={onDone}>Cancel</Button>
           </div>
         </form>
-      </CardContent>
-    </Card>
+      </div>
+    </Panel>
   )
 }
 
-function History({ view }: { view: MemoryFileProps }) {
+function openRow(view: MemoryFileProps): { rows: HistoryRow<WithPath<MemoryVersion>>[]; open: HistoryRow<WithPath<MemoryVersion>> | undefined } {
   const rows = historyRows(view.history)
-  const open = rows.find(row => row.version.version === view.version) ?? rows[0]
+  return { rows, open: rows.find(row => row.version.version === view.version) ?? rows[0] }
+}
+
+function OpenVersion({ view }: { view: MemoryFileProps }) {
+  const { open } = openRow(view)
+  return open ? <VersionDiff row={open} /> : null
+}
+
+function History({ view }: { view: MemoryFileProps }) {
+  const { rows, open } = openRow(view)
   return (
-    <>
-      <Card data-section="history">
-        <CardHeader className="pb-2"><CardTitle className="text-base">History</CardTitle></CardHeader>
-        <CardContent>
-          <div className="overflow-x-auto border">
+      <Panel title="History" className="xl:sticky xl:top-4" data-section="history">
+          <div className="overflow-x-auto">
             <Table aria-label="History">
               <TableHeader>
                 <TableRow>
-                  <TableHead>Version</TableHead>
+                  <TableHead className="w-16 pl-4">Version</TableHead>
                   <TableHead>Change</TableHead>
                   <TableHead>Writer</TableHead>
-                  <TableHead className="max-sm:hidden">Written</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {rows.map(row => (
                   <TableRow key={row.version.version} data-version={row.version.version} data-open={row === open || undefined}
-                    className={cn(row === open && 'bg-muted/60')}>
-                    <TableCell>
+                    className={cn('align-top', row === open && 'bg-muted/60 shadow-[inset_3px_0_0_var(--color-foreground)]')}>
+                    <TableCell className="pl-4">
                       <Link href={row.version.path} preserveScroll className="font-mono text-xs underline underline-offset-2">
                         {row.version.version}
                       </Link>
                     </TableCell>
-                    <TableCell className="text-sm">
+                    <TableCell className="text-sm whitespace-normal">
                       {row.change}
                       {row.from && <span className="text-muted-foreground" data-base={row.version.base_version}> {row.from}</span>}
+                      <time dateTime={row.version.written_at} className="block font-mono text-xs text-muted-foreground">{when(row.version.written_at)}</time>
                     </TableCell>
-                    <TableCell className="text-sm" data-cell="writer"><MemoryWriterLink writer={row.version.writer} /></TableCell>
-                    <TableCell className="font-mono text-xs whitespace-nowrap max-sm:hidden">
-                      <time dateTime={row.version.written_at}>{when(row.version.written_at)}</time>
-                    </TableCell>
+                    <TableCell className="text-sm break-words whitespace-normal" data-cell="writer"><MemoryWriterLink writer={row.version.writer} /></TableCell>
                   </TableRow>
                 ))}
               </TableBody>
             </Table>
           </div>
           {view.older_versions && (
-            <p className="mt-2 text-xs text-muted-foreground" data-notice="older-versions">
+            <p className="border-t px-4 py-2 text-xs text-muted-foreground" data-notice="older-versions">
               This file has older versions. The history shows only the newest {view.history.length}.
             </p>
           )}
-        </CardContent>
-      </Card>
-      {open && <VersionDiff row={open} />}
-    </>
+      </Panel>
   )
 }
 
@@ -192,14 +187,11 @@ function VersionDiff({ row }: { row: HistoryRow }) {
   const shown = before && !before.deleted ? before : null
   const lines = diffLines(shown?.text ?? '', version.text ?? '')
   return (
-    <Card data-section="version" data-version-open={version.version}>
-      <CardHeader className="pb-2">
-        <CardTitle className="text-base">Version {version.version}</CardTitle>
+    <Panel title={`Version ${version.version}`} data-section="version" data-version-open={version.version}>
+      <div className="space-y-3 px-4 py-3">
         <p className="text-xs text-muted-foreground">
           {row.change} by {writerText(version.writer)} at {when(version.written_at)}. The diff is against {shown ? `version ${shown.version}` : 'no file'}.
         </p>
-      </CardHeader>
-      <CardContent>
         {lines === null ? (
           <div className="space-y-3">
             <p className="text-sm text-muted-foreground" data-notice="diff-too-large">This change is too large to show as a diff. The two texts are below.</p>
@@ -220,8 +212,8 @@ function VersionDiff({ row }: { row: HistoryRow }) {
             ))}
           </pre>
         )}
-      </CardContent>
-    </Card>
+      </div>
+    </Panel>
   )
 }
 

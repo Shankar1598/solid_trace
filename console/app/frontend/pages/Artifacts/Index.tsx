@@ -1,12 +1,12 @@
 import { Link, usePage } from '@inertiajs/react'
 import { format } from 'date-fns'
-import { AlertTriangle, ChevronRight, Images } from 'lucide-react'
+import { AlertTriangle, Bot, ChevronRight, Images, User } from 'lucide-react'
 import { useState } from 'react'
 import { ArtifactStrip } from '@/components/ArtifactList'
 import DashboardLayout from '@/components/layouts/DashboardLayout'
 import { PageHeader } from '@/components/PageHeader'
 import { Card, CardContent } from '@/components/ui/card'
-import { agentSessionPath, whoText } from '@/lib/agentSessions'
+import { agentSessionPath, agoText, whoText } from '@/lib/agentSessions'
 import { artifactListPath, type ArtifactsProps, type ArtifactSessionGroup } from '@/lib/artifacts'
 import { sessionRecordPath } from '@/lib/reviewRecords'
 import type { SharedProps } from '@/types'
@@ -79,7 +79,7 @@ function SessionBlock({ group, slug, openId, onOpenChange }: {
   const title = session?.title
   const place = session?.repository ?? session?.folder
   return (
-    <section aria-label={title ?? group.session_id} className="space-y-3 border-b py-4" data-session={group.session_id}>
+    <section aria-label={title ?? group.session_id} className="space-y-3 border-b py-5" data-session={group.session_id}>
       <div className="space-y-1">
         <div className="flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
           <h2 className="min-w-0 truncate text-sm font-semibold" data-session-title>
@@ -87,12 +87,17 @@ function SessionBlock({ group, slug, openId, onOpenChange }: {
               {title ?? <span className="font-mono text-xs font-normal">{group.session_id.slice(0, 8)}</span>}
             </Link>
           </h2>
-          <time dateTime={group.newest_at} className="shrink-0 font-mono text-xs text-muted-foreground" data-newest>
-            {format(new Date(group.newest_at), 'MMM d, HH:mm')}
+          <time dateTime={group.newest_at} title={format(new Date(group.newest_at), 'MMM d, yyyy, HH:mm:ss')} className="shrink-0 text-xs text-muted-foreground" data-newest>
+            {agoText(group.newest_at)}
           </time>
         </div>
         <div className="flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-muted-foreground" data-session-facts>
-          {session && <span>{whoText(session)}</span>}
+          {session && (
+            <span className="inline-flex items-center gap-1.5 text-foreground/80">
+              {session.run ? <Bot className="size-3.5" aria-hidden /> : <User className="size-3.5" aria-hidden />}
+              {whoText(session)}
+            </span>
+          )}
           {place && <span className="min-w-0 truncate font-mono">{place}</span>}
           {record && (
             <Link href={sessionRecordPath(slug, record)} className="text-foreground underline underline-offset-2" data-review-record-link>
