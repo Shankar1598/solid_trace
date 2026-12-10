@@ -37,11 +37,10 @@ module McpTools
                                                      "the work that your last dev environment of the same Project and branch did not commit. Default false." }
 
     def run
-      kind = arguments[:kind].presence || RunKind::TASK
       body = { project: project.slug, prompt: arguments[:prompt].to_s.presence, branch: arguments[:branch].to_s.presence,
                machine_kind: arguments[:machine_kind].to_s.strip.presence }.compact
-      body[:kind] = kind unless kind == RunKind::TASK
-      body[:interactive] = true if arguments[:interactive] == true
+      body[:kind] = arguments[:kind].presence || RunKind::TASK
+      body[:interactive] = arguments[:interactive] == true
       body[:fresh] = true if arguments[:fresh] == true
       run = Dispatcher.new(user: user, organization: organization).request(:post, "/api/v1/runs", body: body)
       json(with_run_kind(run), link: links.run(organization, run["id"]))
@@ -52,7 +51,7 @@ module McpTools
     private
 
     def with_run_kind(run)
-      run.except("kind").merge("run_kind" => RunKind.of("run_kind" => run["kind"]))
+      run.except("kind").merge("run_kind" => run["kind"])
     end
   end
 end

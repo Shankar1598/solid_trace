@@ -40,7 +40,7 @@ module McpTools
         project: factory_project&.slug, state: arguments[:state].presence, limit: arguments[:limit] || DEFAULT_LIMIT,
         waiting_reports: true)
       runs = Array(answer["runs"]).map do |run|
-        run.merge("run_kind" => RunKind.of(run), "actor" => run.dig("actor", "name"), "pr_url" => run.dig("pr", "url"), "pr_outcome" => run.dig("pr", "outcome"),
+        run.merge("actor" => run.dig("actor", "name"), "pr_url" => run.dig("pr", "url"), "pr_outcome" => run.dig("pr", "outcome"),
           "last_event_at" => run["time"] && Time.iso8601(run["time"]).utc.iso8601(3), "link" => links.run(organization, run["id"]))
       end
       json({ runs: Table.of(runs, COLUMNS, whole: %w[id]), more: answer["more"] || false, reports_missing: answer["reports_missing"] }.compact,

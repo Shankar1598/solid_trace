@@ -21,7 +21,7 @@ export interface FactorySettingsValues {
   repository: string
   folder: string
   base_branch: string
-  task_list?: boolean
+  task_list: boolean
 }
 
 export interface FactoryRoute {

@@ -77,19 +77,6 @@ class FactorySectionTest < ActionDispatch::IntegrationTest
     assert_requested(:put, settings_url) { |request| assert_not JSON.parse(request.body).key?("task_list") }
   end
 
-  test "with an older Dispatcher that gives no task list, the section has none and a save sends none" do
-    older = settings("bitbucket.org/example/shop").except(:task_list)
-    stub_list(older)
-    stub_request(:put, settings_url).to_return(json(older))
-    sign_in_as(@admin)
-
-    assert_not factory_prop["settings"].key?("task_list")
-
-    patch factory_url, params: { factory: { repository: "bitbucket.org/example/shop", task_list: true } }, as: :json
-
-    assert_requested(:put, settings_url) { |request| assert_not JSON.parse(request.body).key?("task_list") }
-  end
-
   test "a member cannot change the task list" do
     stub_list(settings("bitbucket.org/example/shop"))
     put = stub_request(:put, settings_url)

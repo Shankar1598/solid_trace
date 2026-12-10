@@ -34,15 +34,15 @@ describe('the video speed', () => {
     expect(readSpeed(storage)).toBe('2')
   })
 
-  it('is the speed that a viewer kept before the rename of Evidence files', () => {
+  it('is the speed that a viewer kept', () => {
     const storage = memoryStorage()
-    storage.setItem('solidtrace.evidenceVideo.speed', '2')
+    storage.setItem('solidtrace.artifactVideo.speed', '2')
     expect(readSpeed(storage)).toBe('2')
   })
 
   it('is 1x for a kept value that is not one of the speeds', () => {
     const storage = memoryStorage()
-    storage.setItem('solidtrace.evidenceVideo.speed', '16')
+    storage.setItem('solidtrace.artifactVideo.speed', '16')
     expect(readSpeed(storage)).toBe('1')
   })
 

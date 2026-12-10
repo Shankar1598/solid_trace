@@ -18,8 +18,7 @@ class FactorySettings
 
   def section(admin: false)
     found = current
-    settings = found&.slice(*FIELDS)
-    settings["task_list"] = found["task_list"] == true if found&.key?("task_list")
+    settings = found&.slice(*FIELDS, "task_list")
     section = { settings: settings, routes: routes_of(found), schedules: schedules }
     section[:tracker_connections] = tracker_connections if admin
     section
@@ -31,9 +30,7 @@ class FactorySettings
     found = current
     body = FIELDS.index_with { |name| values[name].to_s.strip }
     body["connection"] = found&.fetch("connection", "").to_s
-    if values.key?("task_list") && found&.key?("task_list")
-      body["task_list"] = ActiveModel::Type::Boolean.new.cast(values["task_list"]) == true
-    end
+    body["task_list"] = ActiveModel::Type::Boolean.new.cast(values["task_list"]) == true if values.key?("task_list")
     put(body)
   end
 

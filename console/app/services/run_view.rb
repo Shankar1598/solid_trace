@@ -31,7 +31,7 @@ class RunView
   START_STEP = "start_step"
 
   def self.environment(run, events)
-    return nil unless RunKind.of(run) == RunKind::ENVIRONMENT
+    return nil unless run["run_kind"] == RunKind::ENVIRONMENT
 
     live = run["state"] == "taken_over" ? live_execution(run, events) : nil
     { attach: live&.dig(:attach), ready: !!live && shell_ready?(events, live[:id]), start_steps: start_steps(events),

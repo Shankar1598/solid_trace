@@ -103,15 +103,14 @@ function FactoryForm({ paths, canEdit, settings }: {
   canEdit: boolean
   settings: FactorySettingsValues | null
 }) {
-  const taskListKnown = settings?.task_list !== undefined
-  const form = useForm<Required<FactorySettingsValues> & { factory?: string }>({
+  const form = useForm<FactorySettingsValues & { factory?: string }>({
     repository: settings?.repository ?? '',
     folder: settings?.folder ?? '',
     base_branch: settings?.base_branch ?? '',
     task_list: settings?.task_list ?? false,
   })
   form.transform(({ repository, folder, base_branch, task_list }) => ({
-    factory: taskListKnown ? { repository, folder, base_branch, task_list } : { repository, folder, base_branch },
+    factory: settings ? { repository, folder, base_branch, task_list } : { repository, folder, base_branch },
   }))
 
   const submit: React.FormEventHandler = (e) => {
@@ -141,7 +140,7 @@ function FactoryForm({ paths, canEdit, settings }: {
             <p className="text-xs text-muted-foreground">{field.hint}</p>
           </div>
         ))}
-        {taskListKnown && (
+        {settings && (
           <div className="flex items-start gap-2">
             <Checkbox
               id="factory-task_list"

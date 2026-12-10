@@ -125,7 +125,7 @@ export const SPEEDS = ['0.25', '0.5', '1', '2'] as const
 
 export type Speed = (typeof SPEEDS)[number]
 
-const SPEED_KEY = 'solidtrace.evidenceVideo.speed'
+const SPEED_KEY = 'solidtrace.artifactVideo.speed'
 
 export function readSpeed(storage: StorageLike | null): Speed {
   try {

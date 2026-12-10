@@ -48,17 +48,6 @@ describe('the Factory section', () => {
     expect(taskListBox(html(true))).toBeUndefined()
   })
 
-  it('has no switch and sends no task list when the Dispatcher gives none, as an older one does', () => {
-    const { task_list: _, ...older } = settings
-    page.factory = { settings: older, routes: [], schedules: [] }
-    const markup = html(true)
-    expect(taskListBox(markup)).toBeUndefined()
-    expect(markup).not.toContain('Agent task list')
-    expect(transform?.({ ...older, task_list: false })).toEqual({
-      factory: { repository: 'bitbucket.org/acme/shop', folder: '', base_branch: '' },
-    })
-  })
-
   it('sends the task list with the other values', () => {
     html(true)
     expect(transform?.({ ...settings, task_list: false })).toEqual({

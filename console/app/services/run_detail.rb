@@ -21,7 +21,7 @@ class RunDetail
 
   def run
     fields = @summary.except("seq", "time", "kind")
-    fields.merge("run_kind" => RunKind.of(@summary), "base_branch" => latest("run.base_branch"),
+    fields.merge("base_branch" => latest("run.base_branch"),
       "last_event_at" => time(@summary["time"]))
   end
 
