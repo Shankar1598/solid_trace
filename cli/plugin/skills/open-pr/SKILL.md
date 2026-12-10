@@ -17,7 +17,7 @@ The person typed this command, so push the branch and open the PR without asking
 - **Step 3.1, the deep review:** run it, unless a skip rule of step 3.1 applies. Do not skip it, and do not ask to skip it, to save usage.
 - **Steps 3.3 and 5, the findings for the person:** do not wait, and tell `security-review` that it is unattended. Keep your decision on each `high` finding. Do not fix an `ask` finding: it stays open, and the PR lists it in **Blast Radius**, under **Your decision**. In `deep-review`, take the intent from the spec and the commits.
 
-The final reply starts with **Decided for you**: the sessions that you used and the ones you left out, and each `ask` finding that is open, also the `ask` findings of the acceptance runs. The person decides them, and records the fixes of their review with `update-pr`.
+The final reply lists each `ask` finding that is open, also the `ask` findings of the acceptance runs, under **Your decision** (step 8). The person decides them, and records the fixes of their review with `update-pr`.
 
 ## 1. Check the branch
 
@@ -157,4 +157,10 @@ It checks the record, and writes it to the folder of this Agent session, where t
 
 When the `link:` line is there and the body has no link to the Review record yet, make the words Review record in the last line of Verification a link to it. Write `$dir/body.md` again, and change the PR body (Change the PR body in [platforms.md](platforms.md)). The record keeps the body without the link.
 
-Then give the PR's URL, or in local mode the file's path, the Review record's link from the `link:` line, and a short summary of the findings. With no `link:` line, say that the CLI is not signed in, so the reply has no link to the Review record. Do not write the record's JSON in the reply.
+Then write the final reply. The person reads it in the terminal after the PR is open. It tells the person what to do now, and the PR body has the rest. It has at most 20 lines and no table. It does not repeat the sections of the PR body, the list of fixed findings, or the record's JSON. Write these parts in this order, and leave out a part that has nothing in it:
+
+1. **The PR.** One line with the PR's URL (in local mode, the file's path) and the base branch. Then one or two sentences: the goal, and what changes for the users of the product.
+2. **Your decision.** One numbered item for each `ask` finding that is open: its id, what happens now in one or two sentences, and the choices. End with one line: decide them with `/solidtrace:update-pr`.
+3. **Before you merge.** The **Deploy steps** of Blast Radius, and each item of **Not checked** that a person can check, in one line each.
+4. **Proof.** One line of counts: the review runs, the findings, the fixed findings, the findings for the person, and the deferred findings and follow-ups (the PR's Scope lists them). One line on the tests: how many ran and passed, that the test of each fix failed without it, and which full suites did not run. Then the Review record's link from the `link:` line. With no `link:` line, say that the CLI is not signed in. When a step says to give a failed command or a refused note in the final reply, write it here, in one sentence.
+5. **Decided for you.** What you chose without the person, one line each: the sessions (`Only this session`, or the sessions that you left out), each step that you skipped and why, and in unattended mode each constraint of a comment that you removed and did not encode.

@@ -112,4 +112,4 @@ Do not open a PR. Change the body of the open PR (Change the PR body).
 
 ## Step 8: final reply
 
-Use `--round <N>`. Also give, for each issue: its id, whether it was made or to fix, and its commit. Give the files that you committed for the person, and each change that you made to a fix of the person.
+Use `--round <N>`. Also give under **Proof**, one line for each issue: its id, whether it was made or to fix, and its commit. Give the files that you committed for the person, and each change that you made to a fix of the person.
