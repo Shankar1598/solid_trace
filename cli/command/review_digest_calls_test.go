@@ -71,6 +71,7 @@ func TestReviewDigestTakesTheBlocksThatTheReviewCommandsPrinted(t *testing.T) {
 		{"u-fixed", "findings", ""},
 		{"u-err", "findings", ""},
 		{"a-copy", "agent_text", ""},
+		{"a-copy", "findings", ""},
 	}
 	if got := steps(d); !reflect.DeepEqual(got, want) {
 		t.Fatalf("events: %v\nwant %v\n%s", got, want, stdout)
@@ -145,6 +146,7 @@ func TestReviewDigestOfASessionTakesTheBlocksOfItsSubagents(t *testing.T) {
 		{"x-out", "findings", "a1"},
 		{"y-out", "findings", "b2"},
 		{"m-report", "subagent_report", ""},
+		{"m-report", "findings", ""},
 		{"m-after", "agent_text", ""},
 	}
 	if got := steps(d); !reflect.DeepEqual(got, want) {
