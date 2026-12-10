@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Runs the data disk's boot script (files/factory-data-disk) as root in a privileged container
 # of the recipe's base image, on loop devices: an empty disk, the same disk at the next boot,
-# no disk, a disk with a partition table and an ext4 disk with another label. The container
-# sees the host's /dev, so it can make loop devices; the test detaches them at its end.
+# no disk, a disk with a partition table, a disk with two file systems, a disk with data and no
+# file system, and an ext4 disk with another label. The container sees the host's /dev, so it
+# can make loop devices; the test detaches them at its end.
 set -uo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -107,14 +108,49 @@ refused() {
 }
 
 partitioned_disk_is_refused() {
-  local other
+  local other probe
   other="$(loop partitioned.img)"
-  # A DOS partition table with one Linux partition from sector 2048.
+  # ext4 with the label factory-data on the whole device, and a DOS partition table with one
+  # Linux partition from sector 2048: only the partition table makes the disk wrong.
+  as_root mkfs.ext4 -q -L factory-data "$other"
   as_root sh -c 'printf "\000\000\000\000\203\000\000\000\000\010\000\000\000\010\000\000" |
       dd of="$1" bs=1 seek=446 conv=notrunc status=none &&
     printf "\125\252" | dd of="$1" bs=1 seek=510 conv=notrunc status=none' sh "$other"
-  as_root blkid -p -o export "$other" | grep -q '^PTTYPE=' || want "a partition table on the test disk"
-  refused "$other" "partition table 'dos'"
+  probe="$(as_root blkid -p -o export "$other")"
+  grep -q -x 'PTTYPE=dos' <<<"$probe" && grep -q -x 'TYPE=ext4' <<<"$probe" && grep -q -x 'LABEL=factory-data' <<<"$probe" ||
+    want "ext4 with the label factory-data and a partition table on the test disk, got: $probe"
+  refused "$other" "(file system 'ext4', label 'factory-data', partition table 'dos')"
+}
+
+# mark DEVICE: mounts the ext4 DEVICE, and writes a file on it.
+mark() {
+  as_root sh -c 'mkdir -p /mark && mount -t ext4 "$1" /mark && echo kept >/mark/file && umount /mark' sh "$1"
+}
+
+# marked DEVICE: whether the ext4 DEVICE has the file of mark.
+marked() {
+  as_root sh -c 'mount -t ext4 -o ro "$1" /mark && trap "umount /mark" EXIT && [ "$(cat /mark/file)" = kept ]' sh "$1"
+}
+
+disk_with_two_file_systems_is_refused() {
+  local other status=0
+  other="$(loop two.img)"
+  # ext4 with the label factory-data, and the magic of btrfs at 64 KiB + 64: blkid exits 8.
+  as_root mkfs.ext4 -q -L factory-data "$other"
+  mark "$other"
+  as_root sh -c 'printf _BHRfS_M | dd of="$1" bs=1 seek=65600 conv=notrunc status=none' sh "$other"
+  as_root blkid -p "$other" >/dev/null 2>&1 || status=$?
+  [ "$status" = 8 ] || want "blkid to exit 8 on the test disk, got: $status"
+  refused "$other" "blkid cannot identify the data disk $other (exit 8)"
+  marked "$other" || want "the disk not formatted again, with its file"
+}
+
+disk_with_no_signature_and_data_is_refused() {
+  local other
+  other="$(loop unknown.img)"
+  as_root sh -c 'yes data | head -c 1048576 | dd of="$1" conv=notrunc status=none' sh "$other"
+  refused "$other" "its first MiB is not zeros or cannot be read"
+  [ "$(as_root head -c 4 "$other")" = data ] || want "the disk not formatted"
 }
 
 disk_with_another_label_is_refused() {
@@ -129,6 +165,8 @@ check "with no data disk, the boot script mounts nothing" no_disk_mounts_nothing
 check "an empty disk gets ext4 on the whole device, with the folders and a copy of the image's home" empty_disk_gets_ext4_and_the_folders
 check "at the next boot, the disk keeps the workspace, the home and the Docker data, and the home is not copied again" next_boot_keeps_the_files
 check "a disk with a partition table is refused, and nothing is mounted" partitioned_disk_is_refused
+check "a disk with two file systems (blkid exits 8) is refused, and not formatted" disk_with_two_file_systems_is_refused
+check "a disk where blkid finds nothing but whose first MiB is not zeros is refused, and not formatted" disk_with_no_signature_and_data_is_refused
 check "an ext4 disk with another label is refused, and not formatted again" disk_with_another_label_is_refused
 
 echo

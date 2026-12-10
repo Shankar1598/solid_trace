@@ -4,14 +4,15 @@
 #
 # The data disk is the disk with the device name "data" (FACTORY_DATA_DISK gives another path,
 # for the tests). A VM with no data disk, such as an agent VM, mounts nothing. An empty disk
-# gets an ext4 file system on the whole device, with the label factory-data and no partition
+# (blkid finds nothing on it, and its first MiB is zeros) gets an ext4 file system on the whole device, with the label factory-data and no partition
 # table: a data disk never has a root partition that the kernel could take as the root. The
 # disk is mounted at /var/lib/factory-data, and its folders workspace, home, docker and
 # containerd at /workspace, the run user's home, /var/lib/docker and /var/lib/containerd. At
 # the first use, home gets a copy of the image's home of the run user.
 #
 # A disk that is there but that the script cannot use (another file system or label, a
-# partition table, a format or a mount that fails) is a failure. Then Nomad does not start, so
+# partition table, a disk that blkid cannot identify, a format or a mount that fails) is a
+# failure. Then Nomad does not start, so
 # no Execution writes to the boot disk by mistake. The error goes to the serial console.
 set -eu
 
@@ -37,13 +38,22 @@ home="$(getent passwd "$run_user" | cut -d: -f6)"
 [ -n "$home" ] || fail "the image has no run user $run_user"
 
 if ! mountpoint -q "$data"; then
-  # blkid exits 2 when the device has no file system and no partition table.
-  probe="$(blkid -p -o export "$device" || true)"
-  if [ -z "$probe" ]; then
+  # blkid exits 2 when it finds no file system and no partition table, and also when it cannot
+  # read the device. So the script formats only a disk whose first MiB also reads as zeros, as
+  # a new disk of Google Cloud does. Each other exit, such as 8 for two file systems, is a
+  # failure.
+  status=0
+  probe="$(blkid -p -o export "$device")" || status=$?
+  if [ "$status" = 2 ]; then
+    cmp -s -n 1048576 "$device" /dev/zero ||
+      fail "blkid finds nothing on the data disk $device, but its first MiB is not zeros or cannot be read: the VM does not format it"
     echo "factory-data-disk: the data disk $device is empty: making ext4 with the label factory-data"
     mkfs.ext4 -q -L factory-data "$device" || fail "could not make a file system on the data disk $device"
-    probe="$(blkid -p -o export "$device" || true)"
+    status=0
+    probe="$(blkid -p -o export "$device")" || status=$?
   fi
+  [ "$status" = 0 ] ||
+    fail "blkid cannot identify the data disk $device (exit $status): the VM does not format or use it"
   type="$(printf '%s\n' "$probe" | sed -n 's/^TYPE=//p')"
   label="$(printf '%s\n' "$probe" | sed -n 's/^LABEL=//p')"
   table="$(printf '%s\n' "$probe" | sed -n 's/^PTTYPE=//p')"
