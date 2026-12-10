@@ -438,7 +438,11 @@ _Avoid_: root cause analysis, RCA, diagnosis
 
 **Take-over**:
 A person's move from steering a **Run** by messages to working in its **Agent session** at a terminal. It continues the same Agent session in a new **Execution**. A person can also start a Run in a take-over: then no headless Execution runs first, and the Agent session starts at the terminal with the Run's prompt. A **Dev environment** is in a take-over from its start, by the person who started it: its terminal is a shell, with no Agent session, and it has no **Hand-back**.
-_Avoid_: attach, hijack
+_Avoid_: attach (for the take-over itself), hijack
+
+**Attach**:
+The act of putting your terminal on the terminal of a **Take-over** or the shell of a **Dev environment**, with `solidtrace attach` or the attach command that the **Dispatcher** gives. You leave the terminal with Ctrl-\: the take-over or the dev environment goes on. When you exit the **Agent session**, the take-over ends.
+_Avoid_: connect, join, take over (for the attach)
 
 **Hand-back**:
 The end of a **Take-over** in which the person gives the **Run** back to the agent, with a message or none. The work that the person did not commit is saved, and a headless **Execution** continues the same **Agent session** with that work and the message, to its report and PR. Only the person who took the Run over, or an Admin, can hand it back. A take-over that is idle for the idle limit, and has no report, also ends as a hand-back, with the message that the person left.
