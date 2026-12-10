@@ -178,7 +178,9 @@ parts_are_roots_and_the_run_user_cannot_change_them() {
   for path in /usr/local/bin/claude /usr/local/bin/herdr-core /usr/local/bin/vector /usr/local/bin/factory-wrapper /usr/local/bin/solidtrace \
     /etc/claude-code /etc/claude-code/managed-settings.json /etc/factory /etc/factory/claude.json /etc/factory/proxy.env \
     /etc/factory/image-recipe /etc/sudoers.d/factory-take-over /etc/nomad.d/factory.hcl \
-    /etc/systemd/system/docker.service.d/factory-proxy.conf /etc/systemd/system/nomad.service.d/factory-proxy.conf; do
+    /etc/systemd/system/docker.service.d/factory-proxy.conf /etc/systemd/system/nomad.service.d/factory-proxy.conf \
+    /usr/local/sbin/factory-data-disk /etc/systemd/system/factory-data-disk.service \
+    /etc/systemd/system/nomad.service.d/factory-data-disk.conf; do
     owner="$(as root stat -c '%U:%G' "$path")" || want "$path"
     [ "$owner" = root:root ] || want "root:root for $path, got: $owner"
     ! as agent test -w "$path" || want "$path not writable by the run user"
@@ -314,7 +316,20 @@ nomad_client_settings_are_in_place() {
   [[ $got == *'plugin "raw_exec" { config { enabled = true } }'* ]] || want "raw_exec on, got: $got"
 }
 
+# The boot unit's script has its own test on loop devices (test-data-disk).
+nomad_requires_the_data_disk_unit() {
+  local got
+  got="$(as root grep -v '^#' /etc/systemd/system/nomad.service.d/factory-data-disk.conf)"
+  [ "$got" = "$(printf '[Unit]\nRequires=factory-data-disk.service\nAfter=factory-data-disk.service')" ] ||
+    want "Nomad's drop-in that requires the data disk unit, got: $got"
+  got="$(as root grep -E '^(Before|ExecStart|StandardError)=' /etc/systemd/system/factory-data-disk.service)"
+  [ "$got" = "$(printf 'Before=containerd.service docker.service nomad.service\nExecStart=/usr/local/sbin/factory-data-disk\nStandardError=journal+console')" ] ||
+    want "the data disk unit before containerd, Docker and Nomad, with its errors on the console, got: $got"
+  as root test -x /usr/local/sbin/factory-data-disk || want "the data disk's boot script"
+}
+
 check "the proxy settings apply to a login, to the Docker daemon and to the Nomad client" proxy_settings_apply_to_tools_and_the_docker_daemon
+check "Nomad requires the data disk's boot unit, which runs before containerd, Docker and Nomad" nomad_requires_the_data_disk_unit
 check "git has no credential helper of the system, and git over ssh goes over HTTPS" git_has_no_credential_helper_and_uses_https
 check "the Nomad client's settings for the Runner's job are in place" nomad_client_settings_are_in_place
 

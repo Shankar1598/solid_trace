@@ -19,6 +19,11 @@
 | The proxy settings | `/etc/factory/proxy.env`, `/etc/environment`, and a systemd drop-in for `docker.service` and `nomad.service` | |
 | The Nomad client's settings for the Runner's job: `raw_exec` on, `max_kill_timeout = "120s"` | `/etc/nomad.d/factory.hcl` | |
 | The directory of the Executions | `/var/lib/factory/executions`, mode 711, owned by root | |
+| The boot unit of a dev VM's data disk, and Nomad's drop-in that requires it (`e2fsprogs` for its format) | `/etc/systemd/system/factory-data-disk.service`, `/usr/local/sbin/factory-data-disk`, `/etc/systemd/system/nomad.service.d/factory-data-disk.conf` | |
+
+## The data disk of a dev VM
+
+A dev environment's VM has a data disk with the device name `data` ([docs/factory.md](../../docs/factory.md#environment-pools), step 6). The boot unit `factory-data-disk.service` runs before containerd, Docker and Nomad. It waits for udev, and looks for `/dev/disk/by-id/google-data`. With no such disk (an agent VM), it mounts nothing. An empty disk gets ext4 on the whole device, with the label `factory-data` and no partition table: a data disk never has a root partition that the kernel could take as the root. The unit mounts the disk at `/var/lib/factory-data`, and its folders `workspace`, `home`, `docker` and `containerd` at `/workspace`, `/home/agent`, `/var/lib/docker` and `/var/lib/containerd`. At the first use, `home` gets a copy of the image's `/home/agent`, with its owner. A disk that the unit cannot use (a partition table, another file system or label, a format or a mount that fails) fails the unit, with the error on the serial console. Nomad requires the unit, so then Nomad does not start, and no Execution writes to the boot disk by mistake.
 
 It does not install Nomad (its licence is BSL, [ADR 0019](../../docs/adr/0019-agents-run-on-nomad-and-the-factory-is-a-separable-module.md)) or Docker. Your pipeline installs them (and empties the Nomad package's `/etc/nomad.d/nomad.hcl`, which turns on a Nomad server), and the operator's own Nomad client file in `/etc/nomad.d` gives the servers, the node pool and the introduction token. The recipe makes the `docker` group, and the Docker package uses it.
 
@@ -68,8 +73,11 @@ The rule is the one sudoers rule only when two more things are true:
 ## Test it
 
 ```sh
-factory/image/test        # the recipe in a clean Debian container
-factory/local/smoke       # the local stack, whose agent machine the recipe made
+factory/image/test             # the recipe in a clean Debian container
+factory/image/test-data-disk   # the data disk's boot script on loop devices
+factory/local/smoke            # the local stack, whose agent machine the recipe made
 ```
 
-`test` builds the wrapper and the agent CLI, runs the recipe in a clean Debian container with the run user `agent` and an access group that is not the default, and checks the refusals of bad settings and of a download with another SHA-256, a second run, the versions, the terminal status that hc gives the wrapper, the owners and modes, the sudoers rule and what it refuses, the refusal of a base image with another sudo rule, the dialogs, the proxy settings and git. It keeps the downloads in the Docker volume `factory-image-test-downloads`; `FACTORY_IMAGE_TEST_CLEAN=1` deletes it. An agent runs each of the two through `~/.cache/solid-trace/software-factory-notes/slot.sh exclusive`.
+`test-data-disk` runs the boot script of the data disk as root in a privileged container of the recipe's base image, with the host's `/dev`, on loop devices: an empty disk, the same disk at the next boot, no disk, a disk with a partition table, and an ext4 disk with another label. It detaches its loop devices at the end. It does not start systemd: `test` checks the unit's order and Nomad's drop-in in the files.
+
+`test` builds the wrapper and the agent CLI, runs the recipe in a clean Debian container with the run user `agent` and an access group that is not the default, and checks the refusals of bad settings and of a download with another SHA-256, a second run, the versions, the terminal status that hc gives the wrapper, the owners and modes, the sudoers rule and what it refuses, the refusal of a base image with another sudo rule, the dialogs, the proxy settings, git, and the data disk's unit with Nomad's drop-in. It keeps the downloads in the Docker volume `factory-image-test-downloads`; `FACTORY_IMAGE_TEST_CLEAN=1` deletes it. An agent runs each of the two through `~/.cache/solid-trace/software-factory-notes/slot.sh exclusive`.
