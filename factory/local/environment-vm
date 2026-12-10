@@ -1,10 +1,22 @@
 #!/bin/sh
+# The local stack's commands that make and delete the VM of a dev environment, and delete a
+# data disk (README.md, "Dev environments on the local stack"):
+#
+#   environment-vm create {vm} {kind} {data_disk}
+#   environment-vm delete {vm}
+#   environment-vm delete-disk {disk}
+#
+# The VM is an agent machine container. Its data disk is two Docker volumes named after the
+# disk, <project>-<disk>-workspace at /workspace and <project>-<disk>-home at the run user's
+# home. Docker fills a new volume from the image, as the image's boot unit copies the home to a
+# new data disk on a VM. The local machine has no Docker of its own, so the disk has no Docker
+# data. The delete keeps the data disk, and delete-disk removes it.
 set -eu
 
 docker=/opt/docker/bin/docker
 project="${FACTORY_STACK_PROJECT:?FACTORY_STACK_PROJECT}"
-op="${1:?create or delete}"
-vm="${2:?the VM}"
+op="${1:?create, delete or delete-disk}"
+vm="${2:?the VM or the disk}"
 machine="$project-$vm"
 firewall="$project-$vm-firewall"
 label="factory-local.environment-of=$project"
@@ -12,6 +24,7 @@ label="factory-local.environment-of=$project"
 case "$op" in
 create)
   kind="${3:?the machine kind}"
+  data="${4:?the data disk}"
   if [ "$($docker inspect -f '{{.State.Running}}' "$firewall" 2>/dev/null)" = true ] &&
     [ "$($docker inspect -f '{{.State.Running}}' "$machine" 2>/dev/null)" = true ] &&
     $docker exec "$machine" test -s /var/lib/nomad/client/intro_token.jwt; then
@@ -26,15 +39,13 @@ create)
   done
   [ "$($docker inspect -f '{{.State.Health.Status}}' "$firewall")" = healthy ] ||
     { echo "environment-vm: the firewall of $vm is not ready in 30 seconds" >&2; exit 1; }
-  # The VM's disk: the workspace and the run user's home. Docker fills a new volume from the
-  # image.
   for part in workspace home; do
-    $docker volume create --label "$label" "$project-$vm-$part" >/dev/null
+    $docker volume create --label "$label" "$project-$data-$part" >/dev/null
   done
   $docker run --detach --name "$machine" --label "$label" --network "container:$firewall" \
     --cap-add SYS_ADMIN --security-opt apparmor=unconfined --cgroupns private \
     --volume "${project}_nomad-bin:/opt/nomad/bin:ro" --memory 1536m --cpus 2 --pids-limit 2048 \
-    --volume "$project-$vm-workspace:/workspace" --volume "$project-$vm-home:/home/agent" \
+    --volume "$project-$data-workspace:/workspace" --volume "$project-$data-home:/home/agent" \
     factory-local/agent-machine:dev >/dev/null
   # The node's name and pool, before the Nomad client starts: it waits for its introduction
   # token.
@@ -46,13 +57,15 @@ create)
     cat >/var/lib/nomad/client/intro_token.jwt.new && mv /var/lib/nomad/client/intro_token.jwt.new /var/lib/nomad/client/intro_token.jwt'
   ;;
 delete)
-  # docker rm -f of a container that is not there exits 0. The VM's volumes stay: they are
-  # its kept disk.
+  # docker rm -f of a container that is not there exits 0, and so does docker volume rm -f of a
+  # volume that is not there. The volumes named after the VM are the VM's own disk from before
+  # the data disks: the delete removes them, as Google deletes a VM's boot disk.
   $docker rm -f "$machine" "$firewall" >/dev/null
+  $docker volume rm -f "$project-$vm-workspace" "$project-$vm-home" >/dev/null
   ;;
 delete-disk)
-  # docker volume rm -f of a volume that is not there exits 0. A volume that a VM mounts is a
-  # failure.
+  # A volume that a VM mounts is a failure. An old kept disk has the name of its VM, so this
+  # also removes its volumes.
   $docker volume rm -f "$project-$vm-workspace" "$project-$vm-home" >/dev/null
   ;;
 *)
