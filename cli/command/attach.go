@@ -53,7 +53,7 @@ func terminalOf(run dispatcherapi.Run) (dispatcherapi.Execution, terminal) {
 // terminalWords are the words for the terminal of a Run's kind.
 type terminalWords struct {
 	terminal string
-	run      string
+	goesOn   string
 	notLive  string
 	left     string
 	end      string
@@ -61,22 +61,22 @@ type terminalWords struct {
 
 func wordsOf(run dispatcherapi.Run) terminalWords {
 	if run.Kind == dispatcherapi.RunEnvironment {
-		return terminalWords{terminal: "shell", run: "dev environment",
+		return terminalWords{terminal: "shell", goesOn: "dev environment",
 			notLive: fmt.Sprintf("the dev environment is %s (%s)", run.State, run.Reason),
 			left:    "You left the shell. The dev environment goes on.",
 			end:     "Run `solidtrace stop " + run.ID + "` to end it"}
 	}
-	return terminalWords{terminal: "terminal", run: "Run",
+	return terminalWords{terminal: "terminal", goesOn: "Run",
 		notLive: fmt.Sprintf("the Run is %s, not taken over (%s)", run.State, run.Reason),
 		left:    "You left the terminal. The take-over goes on.",
 		end:     "Run `solidtrace hand-back " + run.ID + " \"message\"` to give the Run back to the agent"}
 }
 
 // attachTerminal waits until the Run's terminal is ready, and then runs
-// its attach command with the person's terminal. With print, or when the
-// CLI has no terminal, it prints the command and runs nothing.
+// its attach command with the person's terminal. With printOnly, or when
+// the CLI has no terminal, it prints the command and runs nothing.
 func attachTerminal(ctx context.Context, env Env, client *dispatcherapi.Client, run dispatcherapi.Run,
-	verb string, print bool) int {
+	verb string, printOnly bool) int {
 	reason := run.Reason
 	run, err := pollRun(ctx, env, client, run, func(run dispatcherapi.Run) bool {
 		if run.State == dispatcherapi.StateQueued && run.Reason != reason {
@@ -91,7 +91,7 @@ func attachTerminal(ctx context.Context, env Env, client *dispatcherapi.Client, 
 		if !errors.Is(err, context.Canceled) {
 			fmt.Fprintf(env.Stderr, "solidtrace %s: %v\n", verb, err)
 		}
-		fmt.Fprintf(env.Stderr, "solidtrace %s: the wait stopped, and the %s goes on.\n%s\n", verb, words.run, run.URL)
+		fmt.Fprintf(env.Stderr, "solidtrace %s: the wait stopped, and the %s goes on.\n%s\n", verb, words.goesOn, run.URL)
 		return 1
 	}
 	e, state := terminalOf(run)
@@ -105,7 +105,7 @@ func attachTerminal(ctx context.Context, env Env, client *dispatcherapi.Client, 
 			verb, words.terminal)
 		return 1
 	}
-	if print || env.RunAttach == nil {
+	if printOnly || env.RunAttach == nil {
 		fmt.Fprintf(env.Stdout, "The %s is ready.\nAttach with:\n  %s\n", words.terminal, e.Attach)
 		axi.Help(env.Stdout, words.end)
 		return 0
@@ -151,7 +151,7 @@ func attach(ctx context.Context, args []string, env Env) int {
 	if _, state := terminalOf(run); state == terminalWaiting {
 		words := wordsOf(run)
 		fmt.Fprintf(env.Stdout, "Waiting until the %s is ready (Ctrl-C stops the wait, not the %s).\n",
-			words.terminal, words.run)
+			words.terminal, words.goesOn)
 	}
 	return attachTerminal(ctx, env, client, run, "attach", *noAttach)
 }
