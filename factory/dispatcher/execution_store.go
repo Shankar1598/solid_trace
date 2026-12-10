@@ -189,7 +189,15 @@ type startedRun struct {
 	previousDisk                            *dispatcherapi.PreviousDisk
 }
 
+// setPlace keeps a VM and a zone only when they are dispatcherapi.PlaceName
+// names: the CLI prints the VM in the person's terminal.
 func (s *store) setPlace(id string, p place, attach string) error {
+	if !dispatcherapi.PlaceName(p.vm) {
+		p.vm = ""
+	}
+	if !dispatcherapi.PlaceName(p.zone) {
+		p.zone = ""
+	}
 	_, err := s.db.Exec(`UPDATE executions SET vm = CASE WHEN ? != '' THEN ? ELSE vm END,
 		zone = CASE WHEN ? != '' THEN ? ELSE zone END, run_user = CASE WHEN ? != '' THEN ? ELSE run_user END,
 		attach = CASE WHEN ? != '' THEN ? ELSE attach END WHERE id = ? AND state != ?`,

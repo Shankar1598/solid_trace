@@ -213,3 +213,34 @@ func TestTheAttachCommandNamesTheRunnersMachineNotTheMachineThatTheWrapperSends(
 		t.Errorf("the Execution is %+v (%v), want the Runner's VM env-r1 and the attach command %q", executions, err, want)
 	}
 }
+
+func TestTheExecutionKeepsNoVMAndNoZoneThatAreNotNames(t *testing.T) {
+	w := newAdminWorld(t)
+	d, now := w.d, w.clock()
+	if err := d.store.saveSettings("7", "42", "shop", dispatcherapi.SaveFactorySettings{
+		Repository: "bitbucket.org/example/shop", BaseBranch: "main"}, "", nil, person{id: "1", email: "ana@example.com"}, now); err != nil {
+		t.Fatal(err)
+	}
+	insertStartedRun(t, d.store, "r1", dispatcherapi.RunTask, now)
+	if ok, err := d.store.addExecution("r1", "e-1", now); !ok || err != nil {
+		t.Fatalf("add the Execution: %v %v", ok, err)
+	}
+	e, err := d.store.execution("e-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.form, e.vm, e.zone = dispatcherapi.FormInteractive, "agent-1\x1b]0;owned\x07", "us-central1-a\x1b[2J"
+	rec := httptest.NewRecorder()
+	d.task(rec, httptest.NewRequest("POST", "/task", strings.NewReader(`{"run_user": "agent"}`)), e)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("the task call: %d %s", rec.Code, rec.Body)
+	}
+	executions, err := d.store.executionsOf("r1")
+	if err != nil || len(executions) != 1 || executions[0].VM != "" || executions[0].Attach != "" {
+		t.Errorf("the Execution is %+v (%v), want no VM and no attach command", executions, err)
+	}
+	var zone string
+	if err := d.store.db.QueryRow(`SELECT zone FROM executions WHERE id = 'e-1'`).Scan(&zone); err != nil || zone != "" {
+		t.Errorf("the Execution's zone is %q (%v), want none", zone, err)
+	}
+}
