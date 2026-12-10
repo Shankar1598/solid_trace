@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+"""Check that a commit can be tagged as a release, and print its Release record lines.
+
+    bin/release-check <tag> [<sha>]     # sha defaults to HEAD
+
+Fails (exit 1) until each of these is true:
+  1. The "Tests" run (.github/workflows/tests.yml) of the commit is complete and each job is green.
+  2. cli/plugin/.claude-plugin/plugin.json's version is the tag without its "v".
+  3. docs/changelogs/<tag>.md exists and has a "Release record" section.
+  4. No secret-scanning alert is open, and each open Dependabot or code-scanning alert is named
+     in that Release record (its GHSA id, package or rule id): fixed, accepted in
+     .trivyignore.yaml with an expired_at date, dismissed in GitHub with the reason, or left
+     open on purpose.
+Then it prints the lines to paste into the Release record, and the upgrade command.
+"""
+import json
+import pathlib
+import re
+import subprocess
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+
+
+def gh(*args):
+    out = subprocess.run(["gh", *args], capture_output=True, text=True, cwd=ROOT)
+    if out.returncode != 0:
+        sys.exit(f"gh {' '.join(args)}: {out.stderr.strip()}")
+    return out.stdout
+
+
+def gh_json(*args):
+    text = gh(*args).strip()
+    # --paginate prints one JSON array per page.
+    return [x for page in re.split(r"(?<=\])\s*(?=\[)", text) if page for x in json.loads(page)] if text.startswith("[") else json.loads(text or "null")
+
+
+def main():
+    if len(sys.argv) not in (2, 3) or not sys.argv[1].startswith("v"):
+        sys.exit(__doc__)
+    tag = sys.argv[1]
+    sha = subprocess.run(["git", "rev-parse", sys.argv[2] if len(sys.argv) == 3 else "HEAD"],
+                         capture_output=True, text=True, cwd=ROOT, check=True).stdout.strip()
+    repo = gh_json("repo", "view", "--json", "nameWithOwner")["nameWithOwner"]
+    failures, record = [], []
+
+    runs = gh_json("run", "list", "--workflow", "tests.yml", "--commit", sha, "--json", "databaseId,status,conclusion,url")
+    if not runs:
+        failures.append(f"no Tests run for {sha[:12]}: push it to main or to a ci/ branch")
+    else:
+        run = runs[0]
+        jobs = gh_json("run", "view", str(run["databaseId"]), "--json", "jobs")["jobs"]
+        bad = [j["name"] for j in jobs if j["conclusion"] != "success"]
+        if run["status"] != "completed" or bad:
+            failures.append(f"Tests run {run['url']} is {run['status']}/{run['conclusion']}; not green: {', '.join(bad) or '-'}")
+        record.append(f"- Tests: {run['url']} ({sha[:12]})")
+        record += [f"  - {j['name']}: {j['conclusion']}, {j['startedAt']} to {j['completedAt']}" for j in jobs]
+
+    version = json.loads((ROOT / "cli/plugin/.claude-plugin/plugin.json").read_text())["version"]
+    if version != tag[1:]:
+        failures.append(f"plugin.json version is {version}, not {tag[1:]}")
+
+    changelog = ROOT / "docs/changelogs" / f"{tag}.md"
+    text = changelog.read_text() if changelog.exists() else ""
+    m = re.search(r"^#+ Release record\b(.*)", text, re.S | re.M)
+    if not m:
+        failures.append(f"{changelog.relative_to(ROOT)} has no Release record section")
+    release_record = m.group(1) if m else ""
+
+    api = f"repos/{repo}"
+    secrets = gh_json("api", f"{api}/secret-scanning/alerts?state=open", "--paginate")
+    failures += [f"open secret alert {a['html_url']}: revoke the key, then close the alert" for a in secrets]
+    open_findings = [
+        (a["security_advisory"]["ghsa_id"], a["dependency"]["package"]["name"], a["html_url"])
+        for a in gh_json("api", f"{api}/dependabot/alerts?state=open", "--paginate")
+    ] + [
+        (a["rule"]["id"], a["most_recent_instance"]["location"]["path"], a["html_url"])
+        for a in gh_json("api", f"{api}/code-scanning/alerts?state=open", "--paginate")
+    ]
+    named = release_record.lower()
+    for key, what, url in open_findings:
+        number = url.rsplit("/", 1)[-1]
+        names = (key.lower(), what.lower().rsplit("/", 1)[-1], f"alert {number}")
+        if not any(n in named for n in names):
+            failures.append(f"open finding {key} ({what}) {url} is not named in the Release record by its id, "
+                            f"its package or 'alert {number}': fix it, accept it in .trivyignore.yaml with "
+                            "expired_at, dismiss it in GitHub with the reason, or name it there as left open on purpose")
+
+    print("\n".join(record))
+    if failures:
+        print("\nNot ready to tag:\n" + "\n".join(f"- {f}" for f in failures), file=sys.stderr)
+        sys.exit(1)
+    print(f"\nReady to tag {tag} at {sha[:12]}. After the release's images are built, check Scan images' "
+          f"alerts again, then give the user: bin/upgrade {tag}")
+
+
+if __name__ == "__main__":
+    main()
