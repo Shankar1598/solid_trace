@@ -286,6 +286,54 @@ class RunPageTest < ActionDispatch::IntegrationTest
     assert_equal "Dee", view["interventions"].last.dig("actor", "name")
   end
 
+  test "a Run whose Execution sent Run Logs links to them in the Logs explorer, and shows its logs events with their details" do
+    logs = create(:project, organization: @organization, name: "Run logs", slug: "run-logs")
+    started = { "execution.id" => "x1", "logs.project" => "run-logs" }
+    list = [
+      event(1, "2026-10-03T10:00:00Z", "created", "queued"),
+      event(2, "2026-10-03T10:01:00Z", "execution_started", "running", **started),
+      event(3, "2026-10-03T10:01:05Z", "logs_started", "running", "execution.id" => "x1"),
+      event(4, "2026-10-03T10:20:00Z", "logs_not_sent", "running", "execution.id" => "x1", "logs.reason" => "Vector exited: 401"),
+      event(5, "2026-10-03T10:31:00Z", "logs_stopped", "running", "execution.id" => "x1", "logs.drain_seconds" => 1.25),
+      event(6, "2026-10-03T10:31:30Z", "execution_ended", "failed", "execution.id" => "x1", "execution.reason" => "exit")
+    ]
+    stub_run(list)
+    sign_in_as(@member)
+
+    view = page
+
+    assert_equal({ "project" => "run-logs",
+                   "path" => project_logs_path(logs, org_slug: "acme", from: "2026-10-03T10:00:00.000Z", to: "2026-10-03T10:32:30.000Z",
+                     mode: "query", q: 'where run_id == "run_1"') }, view["logs"])
+    assert_equal [ [ "logs_started", nil ], [ "logs_not_sent", "Vector exited: 401" ], [ "logs_stopped", "Vector stopped after 1.3 s" ] ],
+      view["events"][2..4].map { |e| e.values_at("kind", "detail") }
+  end
+
+  test "a logs_stopped event with a reason shows the reason, after the drain time when it has one" do
+    list = [
+      event(1, "2026-10-03T10:01:00Z", "execution_started", "running", "execution.id" => "x1", "logs.project" => "run-logs"),
+      event(2, "2026-10-03T10:31:00Z", "logs_stopped", "running", "execution.id" => "x1", "logs.drain_seconds" => 10.04,
+        "logs.reason" => "Vector did not stop in 10 s"),
+      event(3, "2026-10-03T10:32:00Z", "logs_stopped", "running", "execution.id" => "x2", "logs.reason" => "Vector exited: 78")
+    ]
+    stub_run(list)
+    sign_in_as(@member)
+
+    assert_equal [ "Vector stopped after 10.0 s: Vector did not stop in 10 s", "Vector exited: 78" ],
+      page["events"][1..2].map { |e| e["detail"] }
+  end
+
+  test "a Run with no Run Logs has no Logs link, and a Logs Project outside the Organization gives no path" do
+    stub_run
+    stub_artifact("artifacts/report.md", "Fixed.", "text/markdown")
+    sign_in_as(@member)
+    assert_nil page["logs"]
+
+    create(:project, organization: create(:organization, slug: "theirs"), slug: "run-logs")
+    stub_run([ event(1, "2026-10-03T10:01:00Z", "execution_started", "running", "execution.id" => "x1", "logs.project" => "run-logs") ])
+    assert_equal({ "project" => "run-logs", "path" => nil }, page["logs"])
+  end
+
   test "an interrupt shows the text of its message, and an interrupt with no message has no detail" do
     list = events + [
       event(7, "2026-10-03T11:00:00Z", "interrupt", "running", "execution.id" => "x1", "message.id" => "m1",

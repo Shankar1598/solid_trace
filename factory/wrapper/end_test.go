@@ -201,7 +201,7 @@ func TestTheEndStopsEachRunningContainer(t *testing.T) {
 
 func TestWithNoDockerTheContainerStepIsSkipped(t *testing.T) {
 	env, ana := newEnv(t)
-	env.Runner.NoDocker()
+	env.Runner.MissingDocker()
 	env.Runner.Agent(takeTask, initLine(t), reportStep("--outcome", "done", "--summary", "Fixed"),
 		reply, result, waitForEnd)
 

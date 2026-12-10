@@ -70,7 +70,7 @@ func TestAStopOfAQueuedRunEndsItsDispatchedExecutionAtOnce(t *testing.T) {
 		t.Errorf("the events are %v, want a stop of Ben and then execution_ended with the reason stopped", kinds)
 	}
 
-	if _, err := s.startExecution("e-1", at.Add(2*time.Second), defaultLimits); !errors.Is(err, errEnded) {
+	if _, err := s.startExecution("e-1", at.Add(2*time.Second), defaultLimits, logsStart{}); !errors.Is(err, errEnded) {
 		t.Errorf("the task call after the stop: %v, want errEnded", err)
 	}
 	code := 1
@@ -96,7 +96,7 @@ func runningExecution(t *testing.T, s *store, at time.Time) {
 	if ok, err := s.addExecution("r-1", "e-1", at); !ok || err != nil {
 		t.Fatalf("add the Execution: %v %v", ok, err)
 	}
-	if _, err := s.startExecution("e-1", at, defaultLimits); err != nil {
+	if _, err := s.startExecution("e-1", at, defaultLimits, logsStart{}); err != nil {
 		t.Fatal(err)
 	}
 }

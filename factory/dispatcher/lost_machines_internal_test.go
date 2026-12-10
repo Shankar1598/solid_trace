@@ -165,7 +165,7 @@ func TestTheRestoreKeepsTheSaveOfATakeOverUntilAnExecutionWorks(t *testing.T) {
 		if ok, err := s.addExecution("r-1", e.id, w.clock()); !ok || err != nil {
 			t.Fatalf("add %s: %v %v (%+v)", e.id, ok, err, runState(t, s, "r-1"))
 		}
-		started, err := s.startExecution(e.id, w.clock(), defaultLimits)
+		started, err := s.startExecution(e.id, w.clock(), defaultLimits, logsStart{})
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -164,6 +164,8 @@ each_part_is_at_its_pinned_version() {
   [ "$got" = "$(pinned CLAUDE_CODE_VERSION) (Claude Code)" ] || want "Claude Code $(pinned CLAUDE_CODE_VERSION), got: $got"
   got="$(as agent hc --version)"
   [ "$got" = "hc $(pinned HC_VERSION)" ] || want "hc $(pinned HC_VERSION), got: $got"
+  got="$(as agent vector --version)"
+  [[ $got == "vector $(pinned VECTOR_VERSION) "* ]] || want "Vector $(pinned VECTOR_VERSION), got: $got"
   got="$(as agent factory-wrapper version)"
   [ "$got" = "$version" ] || want "the wrapper $version, got: $got"
   got="$(as agent solidtrace --version)"
@@ -173,7 +175,7 @@ each_part_is_at_its_pinned_version() {
 
 parts_are_roots_and_the_run_user_cannot_change_them() {
   local path owner
-  for path in /usr/local/bin/claude /usr/local/bin/herdr-core /usr/local/bin/factory-wrapper /usr/local/bin/solidtrace \
+  for path in /usr/local/bin/claude /usr/local/bin/herdr-core /usr/local/bin/vector /usr/local/bin/factory-wrapper /usr/local/bin/solidtrace \
     /etc/claude-code /etc/claude-code/managed-settings.json /etc/factory /etc/factory/claude.json /etc/factory/proxy.env \
     /etc/factory/image-recipe /etc/sudoers.d/factory-take-over /etc/nomad.d/factory.hcl \
     /etc/systemd/system/docker.service.d/factory-proxy.conf /etc/systemd/system/nomad.service.d/factory-proxy.conf; do
@@ -205,7 +207,7 @@ assert "working" in state.get("enum", []) or "working" in state.get("description
 ' || want "hc get with status_ms, and a status whose states have working"
 }
 
-check "each part is at its pinned version: Claude Code, hc, the wrapper and the agent CLI" each_part_is_at_its_pinned_version
+check "each part is at its pinned version: Claude Code, hc, Vector, the wrapper and the agent CLI" each_part_is_at_its_pinned_version
 check "hc get gives the terminal's status that the wrapper reads: its state, and status_ms" hc_gives_the_terminal_status_that_the_wrapper_reads
 check "root owns each part, and the run user cannot change one" parts_are_roots_and_the_run_user_cannot_change_them
 

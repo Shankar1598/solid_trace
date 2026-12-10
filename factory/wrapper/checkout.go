@@ -36,6 +36,7 @@ func (e *execution) setup(ctx context.Context, environ []string) error {
 	if err := e.checkoutRun(ctx, environ); err != nil {
 		return err
 	}
+	e.startLogs(environ, false)
 	if e.task.Setup != "" {
 		return e.runSetupCommand(ctx, environ)
 	}
@@ -170,7 +171,7 @@ func (e *execution) writeGitConfig(secrets string) error {
 		}
 		helper := filepath.Join(secrets, "git-credential")
 		token := filepath.Join(secrets, "forge-token")
-		if err := writeSecret(e.runUser, token, []byte(e.task.ForgeToken), 0o440); err != nil {
+		if err := writeSecret(token, []byte(e.task.ForgeToken), 0o440, e.runUser.share); err != nil {
 			return err
 		}
 		if strings.ContainsAny(e.task.ForgeUsername, "\n\x00") {
@@ -180,7 +181,7 @@ func (e *execution) writeGitConfig(secrets string) error {
 			"test \"$1\" = get || exit 0\n" +
 			"printf 'username=%s\\n' " + shellQuote(e.task.ForgeUsername) + "\n" +
 			"printf 'password=%s\\n' \"$(cat '" + token + "')\"\n"
-		if err := writeSecret(e.runUser, helper, []byte(script), 0o550); err != nil {
+		if err := writeSecret(helper, []byte(script), 0o550, e.runUser.share); err != nil {
 			return err
 		}
 		// Only for the forge's git URL: another host that asks for

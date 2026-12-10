@@ -145,9 +145,10 @@ type Runner struct {
 	kinds        map[string]string
 	nodes        map[string]string
 	harness      string
+	vector       string
 	runUser      *user.User
 	broken       bool
-	noDocker     bool
+	docker       dockerProgram
 	uploadEvery  time.Duration
 	pathFirst    string
 	before       func(execution string)
@@ -235,10 +236,32 @@ func (r *Runner) MachineRoot() string { return filepath.Join(r.dir, "machine") }
 
 func (r *Runner) Wrapper() string { return filepath.Join(r.bin, wrapperName) }
 
-func (r *Runner) NoDocker() {
+// dockerProgram is the WRAPPER_DOCKER of the next Executions' wrappers.
+// The last call of MissingDocker or EmptyDocker sets it.
+type dockerProgram int
+
+const (
+	fakeDockerProgram    dockerProgram = iota // the Runner's fake Docker
+	missingDockerProgram                      // a path with no program at it
+	emptyDockerProgram                        // an empty WRAPPER_DOCKER
+)
+
+// MissingDocker gives the wrappers of the next Executions a Docker path
+// with no program at it: their end says that there is no Docker.
+func (r *Runner) MissingDocker() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.noDocker = true
+	r.docker = missingDockerProgram
+}
+
+// EmptyDocker gives the wrappers of the next Executions an empty
+// WRAPPER_DOCKER: their end skips the container step, and their Vector
+// reads no containers. A real Vector with a Docker program reads the
+// containers of the Docker on the machine that runs the tests.
+func (r *Runner) EmptyDocker() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.docker = emptyDockerProgram
 }
 
 func (r *Runner) UploadsEvery(d time.Duration) {
@@ -253,6 +276,14 @@ func (r *Runner) UseHarness(program string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.harness = program
+}
+
+// UseVector gives the wrappers of the next Executions the Vector program
+// (WRAPPER_VECTOR). With none, they start no Vector.
+func (r *Runner) UseVector(program string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.vector = program
 }
 
 const keyID = "fake-runner-key"
@@ -387,14 +418,18 @@ func (r *Runner) Dispatch(ctx context.Context, x dispatcher.RunnerExecution) (st
 	broken := r.broken
 	r.broken = false
 	docker := filepath.Join(r.bin, dockerName)
+	switch r.docker {
+	case missingDockerProgram:
+		docker = filepath.Join(r.dir, "no-docker", dockerName)
+	case emptyDockerProgram:
+		docker = ""
+	}
 	claudeConfig := ""
 	if r.keepSessions {
 		claudeConfig = filepath.Join(r.dir, "claude")
 	}
-	if r.noDocker {
-		docker = filepath.Join(r.dir, "no-docker", dockerName)
-	}
 	uploadEvery := cmp.Or(r.uploadEvery, UploadEvery)
+	vector := r.vector
 	r.mu.Unlock()
 	if program == "" {
 		program = r.Harness()
@@ -407,6 +442,7 @@ func (r *Runner) Dispatch(ctx context.Context, x dispatcher.RunnerExecution) (st
 		wrapper.EnvHarness + "=" + program,
 		wrapper.EnvRunUser + "=" + r.runUser.Username,
 		wrapper.EnvDocker + "=" + docker,
+		wrapper.EnvVector + "=" + vector,
 		fakedocker.EnvDir + "=" + r.Docker.Dir(),
 		wrapper.EnvHC + "=" + r.hc(),
 		fakehc.EnvDir + "=" + r.TakeOver.Dir(),

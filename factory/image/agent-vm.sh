@@ -17,6 +17,8 @@ CLAUDE_CODE_VERSION=2.1.325
 CLAUDE_CODE_SHA256=0dc4f4a9a165fc60746d7ae8489712e5fc352f1e7ad4eb22e7141bd0812eb0cf
 HC_VERSION=0.1.21
 HC_SHA256=78424755c10a40dde38a0bdb55c20ac19706e9ae05ed68fc2acf1fcff0d941c1
+VECTOR_VERSION=0.63.0
+VECTOR_SHA256=f69d412daca83eb4bd7bf561c92202b2ddf29123a8766412866a3d3a9a11f2cf
 
 here="$(cd "$(dirname "$0")" && pwd)"
 phase="${1:-all}"
@@ -105,6 +107,15 @@ herdr_core() {
   tar -xzf "$tmp/hc.tar.gz" -C "$tmp" herdr-core
   put "$tmp/herdr-core" /usr/local/bin/herdr-core 755
   ln -sfn herdr-core /usr/local/bin/hc
+  rm -rf "$tmp"
+}
+
+# The static (musl) build, the version that deploy/docker-compose.yml runs.
+vector() {
+  tmp="$(mktemp -d)"
+  download "https://github.com/vectordotdev/vector/releases/download/v$VECTOR_VERSION/vector-$VECTOR_VERSION-x86_64-unknown-linux-musl.tar.gz" "$VECTOR_SHA256" "$tmp/vector.tar.gz"
+  tar -xzf "$tmp/vector.tar.gz" -C "$tmp" --strip-components=3 ./vector-x86_64-unknown-linux-musl/bin/vector
+  put "$tmp/vector" /usr/local/bin/vector 755
   rm -rf "$tmp"
 }
 
@@ -226,6 +237,7 @@ if [ "$phase" != factory ]; then
   packages
   claude_code
   herdr_core
+  vector
   users
   sudoers
   dialogs

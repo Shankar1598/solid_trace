@@ -40,6 +40,7 @@ interface RunProps {
   agent_sessions: { id: string; path: string }[]
   take_over: RunTakeOver | null
   environment: RunEnvironment | null
+  logs: { project: string; path: string | null } | null
   commands: Partial<Record<CommandName, string>>
   list_path: string
   stop: { can: boolean; path: string; sent_state: string | null }
@@ -241,6 +242,9 @@ function Facts({ view }: { view: RunProps }) {
     ['Folder', run.folder ? <span className="font-mono text-xs">{run.folder}</span> : <None text="The root" />],
     ['Base branch', run.base_branch ? <span className="font-mono text-xs">{run.base_branch}</span> : <None text="The default branch" />],
   ]
+  if (view.logs) facts.push(['Logs', view.logs.path
+    ? <Link href={view.logs.path} className="underline underline-offset-2">Run Logs in {view.logs.project}</Link>
+    : <None text={`No Project ${view.logs.project} in this Organization`} />])
   if (!isEnvironment(run)) facts.push(
     ['PR', run.pr.url
       ? <span><a href={run.pr.url} className="underline underline-offset-2" target="_blank" rel="noreferrer">{run.pr.url}</a>{run.pr.outcome ? ` (${run.pr.outcome})` : ' (open)'}</span>

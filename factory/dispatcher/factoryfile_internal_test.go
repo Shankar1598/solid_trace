@@ -2,6 +2,7 @@ package dispatcher
 
 import (
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -24,6 +25,10 @@ func TestTheExampleFactoryFileIsValid(t *testing.T) {
 		f.Environment.Setup != "bin/dev-start" || f.Environment.Limits.IdleSeconds != 3600 ||
 		f.Environment.Limits.TotalSeconds != 12*3600 || len(f.MCPServers) != 1 {
 		t.Errorf("the example gives %+v", f)
+	}
+	want := dispatcherapi.TaskLogs{Project: "run-logs", Key: "${RUN_LOGS_KEY}", Files: []string{"log/test.log"}}
+	if f.Logs == nil || !reflect.DeepEqual(*f.Logs, want) {
+		t.Errorf("the example's Logs are %+v, want %+v", f.Logs, want)
 	}
 }
 

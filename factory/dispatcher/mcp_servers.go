@@ -118,8 +118,16 @@ type runSecretError struct{ reason string }
 
 func (e runSecretError) Error() string { return e.reason }
 
-func (s *store) checkRunSecretsOpen(organizationID, projectID string, servers []dispatcherapi.MCPServer) error {
-	_, _, err := s.resolveMCPServers(organizationID, projectID, servers)
+func missingRunSecret(what, name string) runSecretError {
+	return runSecretError{fmt.Sprintf("the Factory file's %s needs the Run secret %s: "+
+		"an Admin sets it with solidtrace projects secrets set", what, name)}
+}
+
+func (s *store) checkRunSecretsOpen(organizationID, projectID string, file factoryFile, kind dispatcherapi.RunKind) error {
+	_, _, err := s.resolveMCPServers(organizationID, projectID, file.mcpServersOf(kind))
+	if err == nil {
+		_, _, err = s.resolveLogs(organizationID, projectID, file.logsOf(kind))
+	}
 	return err
 }
 
@@ -151,14 +159,13 @@ func (s *store) resolveMCPServers(organizationID, projectID string, servers []di
 				if !ok && missing == "" {
 					missing = name
 				}
-				if ok && !slices.Contains(secrets, value) {
+				if ok {
 					secrets = append(secrets, value)
 				}
 				return value
 			})
 			if missing != "" {
-				return nil, nil, runSecretError{fmt.Sprintf("the Factory file's MCP server %s needs the Run secret %s: "+
-					"an Admin sets it with solidtrace projects secrets set", server.Name, missing)}
+				return nil, nil, missingRunSecret("MCP server "+server.Name, missing)
 			}
 		}
 		server.Headers = headers

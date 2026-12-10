@@ -67,7 +67,7 @@ func TestAMessageToARunThatWaitsOnAnAccountLimitIsKeptUntilTheRunContinues(t *te
 	if ok, err := d.store.addExecution("r-1", "e-2", w.clock()); !ok || err != nil {
 		t.Fatalf("add the Execution: %v %v", ok, err)
 	}
-	started, err := d.store.startExecution("e-2", w.clock(), defaultLimits)
+	started, err := d.store.startExecution("e-2", w.clock(), defaultLimits, logsStart{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +148,7 @@ func TestTheEndOfAStoppedExecutionLeavesTheRunThatAMessageQueued(t *testing.T) {
 			if ok, err := d.store.addExecution("r-1", "e-2", w.clock()); !ok || err != nil {
 				t.Fatalf("add the Execution: %v %v", ok, err)
 			}
-			started, err := d.store.startExecution("e-2", w.clock(), defaultLimits)
+			started, err := d.store.startExecution("e-2", w.clock(), defaultLimits, logsStart{})
 			if err != nil || len(started.messages) != 1 || started.messages[0].ID != accepted.ID {
 				t.Errorf("the new Execution's messages: %+v (%v), want the message", started.messages, err)
 			}

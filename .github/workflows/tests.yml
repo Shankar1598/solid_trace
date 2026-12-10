@@ -215,6 +215,8 @@ jobs:
             ~/go/pkg/mod
           key: go-factory-wrapper-${{ hashFiles('mise.toml', 'factory/go.sum', 'cli/go.sum') }}
           restore-keys: go-factory-wrapper-
+      - name: Install the agent VM's Vector
+        run: .github/scripts/install-agent-vector "$RUNNER_TEMP/vector"
       - name: Test
         working-directory: factory
         env:
@@ -286,6 +288,8 @@ jobs:
         run: bin/clickhouse-dev
       - name: Build the VRL library
         run: event_store/vrl/build
+      - name: Install the agent VM's Vector
+        run: .github/scripts/install-agent-vector "$RUNNER_TEMP/vector"
       - name: Start the stack
         run: |
           echo "SOLIDTRACE_VERIFY_HOME=$RUNNER_TEMP/verify" >>"$GITHUB_ENV"

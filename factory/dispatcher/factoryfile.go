@@ -33,7 +33,9 @@ type factoryFile struct {
 	Limits       dispatcherapi.Limits      `json:"limits"`
 	SaveExclude  []string                  `json:"save_exclude,omitempty"`
 	MCPServers   []dispatcherapi.MCPServer `json:"mcp_servers,omitempty"`
-	Environment  environmentFile           `json:"environment"`
+	// Logs.Key is the Run secret's reference, ${NAME}, not its value.
+	Logs        *dispatcherapi.TaskLogs `json:"logs,omitempty"`
+	Environment environmentFile         `json:"environment"`
 }
 
 type environmentFile struct {
@@ -64,6 +66,13 @@ func (f factoryFile) mcpServersOf(kind dispatcherapi.RunKind) []dispatcherapi.MC
 		return nil
 	}
 	return f.MCPServers
+}
+
+func (f factoryFile) logsOf(kind dispatcherapi.RunKind) *dispatcherapi.TaskLogs {
+	if kind == dispatcherapi.RunEnvironment {
+		return nil
+	}
+	return f.Logs
 }
 
 func withDefaults(l, defaults dispatcherapi.Limits) dispatcherapi.Limits {
@@ -122,6 +131,11 @@ func (d *Dispatcher) readFactoryFile(ctx context.Context, f forge.Forge, reposit
 //	setup = "bin/dev-start"
 //	idle = "1h"
 //	total = "12h"
+//
+//	[logs]
+//	project = "run-logs"
+//	key = "${RUN_LOGS_KEY}"
+//	files = ["log/test.log"]
 type factoryFileTOML struct {
 	MachineKind  *string  `toml:"machine_kind"`
 	Setup        *string  `toml:"setup"`
@@ -141,6 +155,7 @@ type factoryFileTOML struct {
 		Total *string `toml:"total"`
 	} `toml:"environment"`
 	MCPServers []mcpServerTOML `toml:"mcp_servers"`
+	Logs       *logsTOML       `toml:"logs"`
 }
 
 var checkName = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
@@ -165,7 +180,8 @@ func (d *Dispatcher) parseFactoryFile(body []byte) (factoryFile, string) {
 		}
 		return factoryFile{}, "it has the unknown key " + strings.Join(names, ", ") +
 			"; the keys are machine_kind, setup, allowed_hosts, save_exclude, [limits] idle and total, " +
-			"[[checks]] name and command, [environment] setup, idle and total, and [[mcp_servers]] name, url and headers"
+			"[[checks]] name and command, [environment] setup, idle and total, [[mcp_servers]] name, url and headers, " +
+			"and [logs] project, key and files"
 	}
 	var f factoryFile
 	if in.MachineKind != nil {
@@ -215,6 +231,9 @@ func (d *Dispatcher) parseFactoryFile(body []byte) (factoryFile, string) {
 	}
 	var problem string
 	if f.MCPServers, problem = parseMCPServers(in.MCPServers); problem != "" {
+		return factoryFile{}, problem
+	}
+	if f.Logs, problem = parseLogs(in.Logs); problem != "" {
 		return factoryFile{}, problem
 	}
 	for _, l := range []struct {

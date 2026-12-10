@@ -261,6 +261,7 @@ func (r *Runner) job(kind dispatcher.MachineKind) *api.Job {
 		"WRAPPER_DIR":            path.Join(r.cfg.ExecutionsDir, "${NOMAD_META_"+MetaExecution+"}"),
 		"WRAPPER_VM":             "${node.unique.name}",
 		"WRAPPER_DOCKER":         "docker",
+		"WRAPPER_VECTOR":         "/usr/local/bin/vector",
 	}
 	if r.cfg.TakeOverAttach != "" {
 		task.Env["WRAPPER_TAKE_OVER_ATTACH"] = r.cfg.TakeOverAttach

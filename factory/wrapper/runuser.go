@@ -154,7 +154,7 @@ func (r runUser) checkDir(dir string) error {
 	}
 }
 
-func writeSecret(r runUser, path string, data []byte, mode os.FileMode) error {
+func writeSecret(path string, data []byte, mode os.FileMode, set func(string, os.FileMode) error) error {
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
@@ -166,7 +166,7 @@ func writeSecret(r runUser, path string, data []byte, mode os.FileMode) error {
 	if err != nil {
 		return err
 	}
-	return r.share(path, mode)
+	return set(path, mode)
 }
 
 func (r runUser) bits(st *syscall.Stat_t) uint32 {

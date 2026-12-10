@@ -135,7 +135,7 @@ func execute(ctx context.Context, cfg *config, boundary killBoundary, runUser ru
 		tries = endTries
 	}
 	task, err := c.task(ctx, dispatcherapi.TaskRequest{VM: cfg.vm, Attach: cfg.attachCommand(runUser.name),
-		KnowsMCPServers: true}, tries)
+		KnowsMCPServers: true, KnowsLogs: true}, tries)
 	if err != nil {
 		fmt.Fprintln(stderr, "wrapper:", err)
 		boundary.Remove(emptyWait)
@@ -214,7 +214,7 @@ func newExecution(ctx context.Context, cfg config, c *client, task dispatcherapi
 	e := &execution{cfg: cfg, client: c, task: task, log: log, boundary: boundary, runUser: runUser,
 		needsPerson: make(chan struct{}, 1), interrupts: make(chan struct{}, 1), memory: memory,
 		uploads: newUploads(cfg, c, task, log, memory), inbox: newInbox(),
-		clock:   realClock{},
+		clock: realClock{}, vectorWait: vectorStopWait,
 		results: make(chan struct{}, 1), followed: make(chan struct{}), finished: make(chan struct{}),
 		preempted: make(chan struct{})}
 	e.saver = newWIPSaver(e)
@@ -258,6 +258,9 @@ type execution struct {
 	backgroundTasks int
 	populatedAtKill bool
 	containerStep   string
+	vector          *vector
+	logsStopped     bool
+	vectorWait      time.Duration
 	cancelWork      context.CancelFunc
 	lastOutput      atomic.Int64
 	delivered       atomic.Int64
@@ -359,6 +362,7 @@ func (e *execution) endProcedure(ctx context.Context) {
 func (e *execution) finish() {
 	e.killAll()
 	e.stopContainers()
+	e.stopLogs()
 	err := e.boundary.Remove(emptyWait)
 	if err != nil {
 		e.boundary.Kill()

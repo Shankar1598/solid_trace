@@ -196,7 +196,7 @@ func (s *store) setPlace(id string, place dispatcherapi.TaskRequest) error {
 var totalStartSQL = `COALESCE((SELECT min(f.started_at) FROM executions f JOIN runs fr ON fr.id = f.run_id
 	WHERE f.run_id = e.run_id AND fr.kind = '` + string(dispatcherapi.RunEnvironment) + `'), e.started_at)`
 
-func (s *store) startExecution(id string, at time.Time, limits dispatcherapi.Limits) (startedRun, error) {
+func (s *store) startExecution(id string, at time.Time, limits dispatcherapi.Limits, logs logsStart) (startedRun, error) {
 	var run startedRun
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -214,8 +214,9 @@ func (s *store) startExecution(id string, at time.Time, limits dispatcherapi.Lim
 	case dispatcherapi.ExecutionEnded:
 		return run, errEnded
 	case dispatcherapi.ExecutionDispatched:
-		if _, err := tx.Exec(`UPDATE executions SET state = ?, started_at = ?, total_limit = ? WHERE id = ?`,
-			dispatcherapi.ExecutionRunning, at.UnixMicro(), int64(limits.Total()/time.Second), id); err != nil {
+		if _, err := tx.Exec(`UPDATE executions SET state = ?, started_at = ?, total_limit = ?, logs_project = ?
+			WHERE id = ?`, dispatcherapi.ExecutionRunning, at.UnixMicro(), int64(limits.Total()/time.Second),
+			logs.project, id); err != nil {
 			return run, err
 		}
 		if _, err := tx.Exec(`UPDATE runs SET state = ?, reason = '' WHERE id = ? AND state = ? AND NOT ?`,
@@ -292,11 +293,20 @@ func (s *store) startExecution(id string, at time.Time, limits dispatcherapi.Lim
 				details["message.sha256"] = dispatcherapi.TextSHA256(text)
 			}
 		}
+		if logs.project != "" {
+			details["logs.project"] = logs.project
+		}
 		if err := addPlace(tx, id, details); err != nil {
 			return run, err
 		}
 		if err := recordEvent(tx, at, runID, eventExecutionStarted, details); err != nil {
 			return run, err
+		}
+		if logs.notSent != "" {
+			if err := recordEvent(tx, at, runID, eventLogsNotSent, map[string]any{"execution.id": id,
+				"logs.reason": logs.notSent}); err != nil {
+				return run, err
+			}
 		}
 	}
 	return run, s.commit(tx)
@@ -752,8 +762,8 @@ func executionsIn(ctx context.Context, q interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 }, runID string) ([]dispatcherapi.Execution, error) {
 	rows, err := q.QueryContext(ctx, `SELECT id, state, dispatched_at, started_at, ended_at, task_delivered_at, end_reason,
-		exit_code, background_tasks_killed, account, form, vm, attach, taken_over_by_id, taken_over_by_name, ready_at
-		FROM executions WHERE run_id = ? ORDER BY dispatched_at, rowid`, runID)
+		exit_code, background_tasks_killed, account, form, vm, attach, taken_over_by_id, taken_over_by_name, ready_at,
+		logs_project FROM executions WHERE run_id = ? ORDER BY dispatched_at, rowid`, runID)
 	if err != nil {
 		return nil, err
 	}
@@ -765,7 +775,8 @@ func executionsIn(ctx context.Context, q interface {
 		var started, ended, delivered, exit, ready sql.NullInt64
 		var byID, byName string
 		if err := rows.Scan(&e.ID, &e.State, &dispatched, &started, &ended, &delivered, &e.EndReason, &exit,
-			&e.BackgroundTasksKilled, &e.Account, &e.Form, &e.VM, &e.Attach, &byID, &byName, &ready); err != nil {
+			&e.BackgroundTasksKilled, &e.Account, &e.Form, &e.VM, &e.Attach, &byID, &byName, &ready,
+			&e.LogsProject); err != nil {
 			return nil, err
 		}
 		if e.Form == "" {

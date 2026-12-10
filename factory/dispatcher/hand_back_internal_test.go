@@ -47,7 +47,7 @@ func takenOverRun(t *testing.T, w *adminWorld) {
 	t.Helper()
 	takeOverDispatched(t, w)
 	s := w.d.store
-	if _, err := s.startExecution("t-1", w.clock(), defaultLimits); err != nil {
+	if _, err := s.startExecution("t-1", w.clock(), defaultLimits, logsStart{}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -131,7 +131,7 @@ func TestOnlyThePersonWhoTookTheRunOverOrAnAdminCanHandItBackAndOneCommandGoesTo
 	if ok, err := s.addExecution("r-1", "e-2", w.clock()); !ok || err != nil {
 		t.Fatalf("add the Execution: %v %v", ok, err)
 	}
-	started, err := s.startExecution("e-2", w.clock(), defaultLimits)
+	started, err := s.startExecution("e-2", w.clock(), defaultLimits, logsStart{})
 	if err != nil {
 		t.Fatal(err)
 	}

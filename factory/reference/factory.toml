@@ -46,6 +46,15 @@ name = "linear"
 url = "https://mcp.linear.app/mcp"
 headers = { Authorization = "Bearer ${LINEAR_TOKEN}" }
 
+# The Run Logs of each task Run: the output of the machine's containers,
+# and of the files that files matches (globs relative to the checkout),
+# go as Logs to the Project with the slug project. key is the Run secret
+# that holds a key of that Project. A dev environment sends none.
+[logs]
+project = "run-logs"
+key = "${RUN_LOGS_KEY}"
+files = ["log/test.log"]
+
 # A dev environment (solidtrace env start): what its Execution runs in place
 # of setup, and its limits in place of [limits]. The setup command starts
 # the background work (such as the dev stack) and returns at once; its

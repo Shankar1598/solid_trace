@@ -19,6 +19,7 @@ import (
 
 	"github.com/solidtrace/factory/dispatcher"
 	"github.com/solidtrace/factory/internal/factorytest"
+	"github.com/solidtrace/factory/internal/factorytest/testvector"
 )
 
 func main() {
@@ -42,7 +43,7 @@ func run() int {
 	children := &childTokens{next: http.DefaultTransport}
 	env := factorytest.New(t, factorytest.RealClock, factorytest.AtSolidTrace(console, ingest, token),
 		factorytest.WithHTTP(&http.Client{Timeout: 30 * time.Second, Transport: children}), factorytest.Executions,
-		withEnvironmentKind)
+		withVector, withEnvironmentKind)
 
 	control := httptest.NewServer(controlAPI(env, children))
 	t.Cleanup(control.Close)
@@ -65,6 +66,17 @@ func run() int {
 	}
 	fmt.Fprintf(os.Stderr, "flowstack: stopping; the Dispatcher's log:\n%s", env.Logs())
 	return 0
+}
+
+// withVector gives the wrappers the Vector of testvector.Env, and no
+// Docker program, so that Vector never reads the containers of this
+// machine. With it, the wrappers send the Run Logs of a Factory file's
+// [logs].
+func withVector(e *factorytest.Env) {
+	if program := os.Getenv(testvector.Env); program != "" {
+		e.Runner.UseVector(program)
+		e.Runner.EmptyDocker()
+	}
 }
 
 func withEnvironmentKind(e *factorytest.Env) {
