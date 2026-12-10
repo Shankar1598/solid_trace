@@ -257,7 +257,7 @@ Each task Run of the Project gets the servers, whatever started it. A person, a 
 - The PR's title and description.
 - The Run's message events.
 - The saves of the Factory memory.
-- The [Run Logs](#run-logs). Vector masks each key, string and number of each Log before it sends it. It also masks the account token, the forge token and the MCP token of the Execution, because each process of the agent can write them in a Log.
+- The [Run Logs](#run-logs). Vector masks each key, string and whole number of each Log before it sends it. A number with more than 19 digits is not masked. Vector also masks the account token, the forge token and the MCP token of the Execution, because each process of the agent can write them in a Log. The other uploads of this list mask only the Run secrets.
 
 After the mask, the SolidTrace server removes each match of its Redaction patterns from the Agent session, before it stores it. It does this for each Agent session. The mask does not apply to the agent's commits. It does not stop the agent when the agent sends a value to a host that it can reach.
 
@@ -302,7 +302,7 @@ A task Run can send the output of its dev stack and its tests to SolidTrace, as 
 | `run_id`, `execution_id` | the Run and the Execution |
 | `repository`, `branch` | the Run's repository and branch |
 
-**How it works.** After the checkout, the wrapper starts one Vector for the Execution, as the agent's user, in a cgroup of its own. Vector sends the Logs to `/api/logs` through Squid. At the end, after the container step, the wrapper stops Vector and gives it at most 10 seconds to send the last lines. A take-over that keeps the checkout reads the files from their end, because the Execution before sent their earlier lines. On a VM with no Docker program, Vector sends only the files. Vector masks each Run secret and token of the Execution in each Log, as the wrapper does (see [the mask](#mcp-servers-in-runs)).
+**How it works.** After the checkout, the wrapper starts one Vector for the Execution, as the agent's user, in a cgroup of its own. Vector sends the Logs to `/api/logs` through Squid. At the end, after the container step, the wrapper stops Vector and gives it at most 10 seconds to send the last lines. A take-over that keeps the checkout reads the files from their end, because the Execution before sent their earlier lines. On a VM with no Docker program, Vector sends only the files. Vector masks each Run secret and token of the Execution in each Log (see [the mask](#mcp-servers-in-runs)).
 
 **The Run events** show what happened: `logs_started` (Vector sends the Logs), `logs_not_sent` (with `logs.reason`, for example a key that the ingest refused, or Vector that stopped early) and `logs_stopped` (with `logs.drain_seconds`, the time that Vector took to send the last lines and stop). `logs_stopped` has a `logs.reason` when Logs were lost: Vector did not stop in its time and the wrapper killed it, or the ingest refused some batches (for example `Unauthorized` after a change of the key, or `Payload Too Large`) and Vector dropped them.
 

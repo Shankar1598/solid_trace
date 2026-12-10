@@ -108,7 +108,9 @@ func newVectorFile(task dispatcherapi.Task, checkout, dataDir string, docker, co
 		lines = append(lines, "file_path")
 	}
 	f.Transforms["lines"] = map[string]any{"type": "remap", "inputs": lines, "source": linesProgram}
-	f.Transforms["run"] = map[string]any{"type": "remap", "inputs": []string{"lines"}, "source": runProgram(task)}
+	// drop_on_error: a Log that the mask cannot read does not go out.
+	f.Transforms["run"] = map[string]any{"type": "remap", "inputs": []string{"lines"}, "source": runProgram(task),
+		"drop_on_error": true}
 	f.Sinks["solidtrace"] = map[string]any{"type": "http", "inputs": []string{"run"},
 		"uri": logsURL(task), "method": "post",
 		// The key is in the file as it is: Vector does not read the
