@@ -39,7 +39,7 @@ func repeat(p presence, n int) []presence {
 
 var (
 	nobody    = presence{}
-	attached  = presence{connects: 1}
+	attached  = presence{attached: 1}
 	loggedIn  = presence{logins: []string{"pts/0"}}
 	suspended = presence{idleSuspended: true}
 )
@@ -56,7 +56,7 @@ func TestADevEnvironmentWithNoOneOnItsMachineWarnsThenEndsAtItsIdleLimit(t *test
 				t.Errorf("minute 50: %+v, want the warning %q", step, want)
 			}
 		case minute == 60:
-			want := "the dev environment was idle for 1h (the idle limit): no hc connect and no login session on its machine"
+			want := "the dev environment was idle for 1h (the idle limit): no hc attach or connect and no login session on its machine"
 			if step.end != want || step.warning != "" {
 				t.Errorf("minute 60: %+v, want the end %q", step, want)
 			}
@@ -177,7 +177,7 @@ func TestTheTotalWarningWaitsForTheShell(t *testing.T) {
 			t.Fatalf("minute %d with no shell: %+v, want nothing", minute, step)
 		}
 	}
-	clock, step = clock.next(presence{connects: 1}, start.Add(26*time.Minute), l)
+	clock, step = clock.next(presence{attached: 1}, start.Add(26*time.Minute), l)
 	if want := "This dev environment ends in 4m, at its total limit of 30m."; !strings.HasPrefix(step.warning, want) {
 		t.Errorf("minute 26 with the shell: %+v, want the warning %q", step, want)
 	}
@@ -245,10 +245,10 @@ func fakeMachine(t *testing.T, processes map[int][]string, utmp ...[]byte) machi
 	return machineAt(root)
 }
 
-func TestTheScanFindsTheHCConnectProcessesAndTheLiveLoginSessions(t *testing.T) {
+func TestTheScanFindsTheHCAttachAndConnectProcessesAndTheLiveLoginSessions(t *testing.T) {
 	m := fakeMachine(t, map[int][]string{
-		10: {"sudo", "-u", "agent", "hc", "connect"},
-		11: {"hc", "connect"},
+		10: {"sudo", "-u", "agent", "hc", "attach", "shell"},
+		11: {"hc", "attach", "shell"},
 		12: {"/usr/local/bin/herdr-core", "connect"},
 		13: {"hc", "get", "--json", "t1"},
 		14: {"/bin/bash", "-l"},
@@ -261,12 +261,12 @@ func TestTheScanFindsTheHCConnectProcessesAndTheLiveLoginSessions(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.connects != 2 || !slices.Equal(p.logins, []string{"pts/0"}) {
-		t.Errorf("the scan saw %d hc connect and the logins %v, want 2 and [pts/0]", p.connects, p.logins)
+	if p.attached != 2 || !slices.Equal(p.logins, []string{"pts/0"}) {
+		t.Errorf("the scan saw %d hc attach or connect and the logins %v, want 2 and [pts/0]", p.attached, p.logins)
 	}
 
 	p, err = fakeMachine(t, map[int][]string{14: {"/bin/bash", "-l"}}).people()
-	if err != nil || p.connects != 0 || len(p.logins) != 0 {
+	if err != nil || p.attached != 0 || len(p.logins) != 0 {
 		t.Errorf("a machine with no one: %+v, %v", p, err)
 	}
 	if _, err := machineAt(filepath.Join(t.TempDir(), "none")).people(); err == nil {

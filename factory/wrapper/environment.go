@@ -293,10 +293,10 @@ func (e *execution) watchEnvironment(ctx context.Context, start time.Time) {
 			line = "the shell is not ready; no idle time counts"
 		case scanErr != nil:
 			line = "read who is on the machine; no idle time counts until it works"
-		case seen.connects == 0 && len(seen.logins) == 0:
+		case seen.attached == 0 && len(seen.logins) == 0:
 			line = "no one is on the machine; the idle time counts"
 		default:
-			line = fmt.Sprintf("on the machine: %d hc connect, the login sessions %v", seen.connects, seen.logins)
+			line = fmt.Sprintf("on the machine: %d hc attach or connect, the login sessions %v", seen.attached, seen.logins)
 		}
 		if line != said {
 			said = line

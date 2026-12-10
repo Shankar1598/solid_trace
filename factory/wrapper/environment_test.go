@@ -317,7 +317,7 @@ func logInOnPTS7(t *testing.T, env *factorytest.Env) string {
 
 const (
 	noOneLine    = "wrapper: no one is on the machine; the idle time counts"
-	pts7Line     = "wrapper: on the machine: 0 hc connect, the login sessions [pts/7]"
+	pts7Line     = "wrapper: on the machine: 0 hc attach or connect, the login sessions [pts/7]"
 	scanFailLine = "wrapper: read who is on the machine; no idle time counts until it works"
 )
 
@@ -373,7 +373,7 @@ func TestADevEnvironmentWithNoOneOnItsMachineEndsAtItsIdleLimitAfterAWarning(t *
 	typeLine(t, env, terminal, "echo work > app.txt && echo done-2", "done-2")
 	env.Clock.Advance(10 * time.Minute)
 	run := waitFor(t, env, ana, id, dispatcherapi.StateStopped)
-	const why = "timeout: the dev environment was idle for 15m (the idle limit): no hc connect and no login session"
+	const why = "timeout: the dev environment was idle for 15m (the idle limit): no hc attach or connect and no login session"
 	if !strings.Contains(run.Reason, why) || !strings.Contains(run.Executions[0].EndReason, why) {
 		t.Errorf("the dev environment ended with %q (%q), want %q", run.Reason, run.Executions[0].EndReason, why)
 	}
