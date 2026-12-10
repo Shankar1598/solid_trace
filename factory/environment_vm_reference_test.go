@@ -101,10 +101,12 @@ func TestTheReferenceEnvironmentVMScript(t *testing.T) {
 		disksR1  = "GET disks " + api + "/aggregated/disks?filter=name%3D%22env-r1%22"
 		dataB    = www + "/zones/us-east1-b/disks/data-r1"
 		dataC    = www + "/zones/us-east1-c/disks/data-r1"
+		dataD    = www + "/zones/us-east1-d/disks/data-r1"
 		disksD   = "GET disks " + api + "/aggregated/disks?filter=name%3D%22data-r1%22"
 		getGroup = "GET group"
 		deleteIn = `deleteInstances {"instances": ["` + instance + `"], "skipInstancesOnValidationError": true}`
 		noRoom   = "ZONE_RESOURCE_POOL_EXHAUSTED"
+		quota    = "QUOTA_EXCEEDED"
 	)
 	script := filepath.Join("reference", "environment-vm")
 	if _, err := os.ReadFile(script); err != nil {
@@ -146,6 +148,26 @@ func TestTheReferenceEnvironmentVMScript(t *testing.T) {
 			kind + `", "sizeGb": "` + size + `"}`
 	}
 	spot := "waiting for Spot capacity in us-east1-c"
+	cannot := func(zone, codes string) string {
+		return "environment-vm: Google cannot make the VM env-r1 in " + zone +
+			", and a wait for Spot capacity does not fix it: " + codes + "\n"
+	}
+	// The poll of the list each 11 seconds (a pause of 10, a call of 1) for the 2 minutes of
+	// Google's first try.
+	polls := func(n int) []string {
+		calls := make([]string, n)
+		for i := range calls {
+			calls[i] = list
+		}
+		return calls
+	}
+	join := func(parts ...[]string) []string {
+		var all []string
+		for _, p := range parts {
+			all = append(all, p...)
+		}
+		return all
+	}
 	for _, c := range []struct {
 		name, op, target, data, list, operation string
 		afterCreate                             []string
@@ -157,15 +179,16 @@ func TestTheReferenceEnvironmentVMScript(t *testing.T) {
 		callsPrefix                             bool
 		wantOut                                 string
 	}{
-		{name: "a create with a new data disk makes the disk in the group's first zone", op: "create",
+		// cksum gives 1432621295 for data-r1: 2 modulo 3 zones, so the third zone.
+		{name: "a create with a new data disk makes the disk in the zone of the group that its name gives", op: "create",
 			list: "{}\n", afterCreate: []string{madeOf(instance)}, operation: done,
-			wantCalls: []string{list, disksD, getGroup, makeDisk("us-east1-b", "pd-balanced", "100"), disksD,
-				createIn(dataB), "GET " + dataB, list}},
+			wantCalls: []string{list, disksD, getGroup, makeDisk("us-east1-d", "pd-balanced", "100"), disksD,
+				createIn(dataD), "GET " + dataD, list}},
 		{name: "a new data disk has the type and the size of the settings", op: "create",
 			env:  []string{"FACTORY_ENVIRONMENT_DATA_DISK_TYPE=pd-ssd", "FACTORY_ENVIRONMENT_DATA_DISK_SIZE=200"},
 			list: "{}\n", afterCreate: []string{madeOf(instance)}, operation: done,
-			wantCalls: []string{list, disksD, getGroup, makeDisk("us-east1-b", "pd-ssd", "200"), disksD,
-				createIn(dataB), "GET " + dataB, list}},
+			wantCalls: []string{list, disksD, getGroup, makeDisk("us-east1-d", "pd-ssd", "200"), disksD,
+				createIn(dataD), "GET " + dataD, list}},
 		{name: "a create with a used data disk makes the VM with that disk", op: "create",
 			disks: map[string]string{"data-r1": disksOf(dataC)}, used: []string{"data-r1"},
 			list: "{}\n", afterCreate: []string{madeOf(instance)}, operation: done,
@@ -188,6 +211,40 @@ func TestTheReferenceEnvironmentVMScript(t *testing.T) {
 			wantCalls: []string{list, disksD, createIn(dataB), "GET " + dataB, list, deleteIn, list, "DELETE " + dataB,
 				list, disksD, getGroup, makeDisk("us-east1-c", "pd-balanced", "100"), disksD, createIn(dataC),
 				"GET " + dataC, list}},
+		{name: "a used data disk whose zone gives a capacity error with details waits for that zone", op: "create",
+			disks: map[string]string{"data-r1": disksOf(dataC)}, used: []string{"data-r1"},
+			list: waiting("ZONE_RESOURCE_POOL_EXHAUSTED_WITH_DETAILS"), wantFail: true,
+			wantOut:   spot + ": the data disk data-r1 is in that zone, and Google has not made the VM env-r1 there yet (ZONE_RESOURCE_POOL_EXHAUSTED_WITH_DETAILS)\n",
+			wantCalls: []string{list, disksD, "GET " + dataC, list}},
+		{name: "a used data disk whose VM gets an error that is not capacity fails, and does not wait for Spot capacity", op: "create",
+			disks: map[string]string{"data-r1": disksOf(dataC)}, used: []string{"data-r1"},
+			list: "{}\n", afterCreate: []string{waiting(quota)}, operation: done, wantFail: true,
+			wantOut: cannot("us-east1-c", quota), wantCalls: []string{list, disksD, createIn(dataC), "GET " + dataC, list}},
+		{name: "a new disk whose VM gets an error that is not capacity fails, and does not move", op: "create",
+			disks: map[string]string{"data-r1": disksOf(dataB)}, list: "{}\n",
+			afterCreate: []string{waiting(quota)}, operation: done, wantFail: true,
+			wantOut: cannot("us-east1-b", quota), wantCalls: []string{list, disksD, createIn(dataB), "GET " + dataB, list}},
+		{name: "a new disk in the last zone with no capacity moves to the first zone", op: "create",
+			disks: map[string]string{"data-r1": disksOf(dataD)}, list: "{}\n",
+			afterCreate: []string{waiting(noRoom), madeOf(instance)}, operation: done,
+			wantCalls: []string{list, disksD, createIn(dataD), "GET " + dataD, list, deleteIn, list, "DELETE " + dataD,
+				list, disksD, getGroup, makeDisk("us-east1-b", "pd-balanced", "100"), disksD, createIn(dataB),
+				"GET " + dataB, list}},
+		{name: "a new disk whose VM Google does not make in 2 minutes, with no error, moves to the next zone", op: "create",
+			disks: map[string]string{"data-r1": disksOf(dataB)}, list: "{}\n",
+			afterCreate: []string{waiting(""), madeOf(instance)}, operation: done,
+			wantCalls: join([]string{list, disksD, createIn(dataB), "GET " + dataB}, polls(12),
+				[]string{deleteIn, list, "DELETE " + dataB, list, disksD, getGroup, makeDisk("us-east1-c", "pd-balanced", "100"),
+					disksD, createIn(dataC), "GET " + dataC, list})},
+		{name: "a VM of the group whose data disk is gone is removed, and made again with a new disk", op: "create",
+			list: waiting(""), afterCreate: []string{madeOf(instance)}, operation: done,
+			wantCalls: []string{list, disksD, deleteIn, list, list, disksD, getGroup, makeDisk("us-east1-d", "pd-balanced", "100"),
+				disksD, createIn(dataD), "GET " + dataD, list}},
+		{name: "a create that is not done at the deadline gives the codes of Google's errors that it saw", op: "create",
+			disks: map[string]string{"data-r1": disksOf(dataB)}, list: waiting(noRoom),
+			operation: "{\n \"status\": \"RUNNING\"\n}\n", wantFail: true,
+			wantOut:   "environment-vm: the create of env-r1 is not done in 570 seconds (" + noRoom + ")\n",
+			wantCalls: []string{list, disksD, "GET " + dataB, list, deleteIn}},
 		{name: "a create of a VM that Google made", op: "create", list: madeOf(instance), wantCalls: []string{list}},
 		{name: "a create with no data disk", op: "create", data: "-", wantFail: true, wantOut: "environment-vm: the create of env-r1 has no data disk"},
 		{name: "a create whose lookup fails", op: "create", listFails: true, wantFail: true, wantCalls: []string{list}},
@@ -202,8 +259,13 @@ func TestTheReferenceEnvironmentVMScript(t *testing.T) {
 			list: madeOf(instance + "0"), afterCreate: []string{madeOf(instance)}, operation: done,
 			wantCalls: []string{list, disksD, createIn(dataC), "GET " + dataC, list}},
 		{name: "a create when the list has another VM with the VM", op: "create",
-			list: strings.Replace(madeOf(instance), "  }\n ]", "  },\n  {\n   \"instance\": \""+instance+"0\"\n  }\n ]", 1),
-			wantFail: true, wantCalls: []string{list}},
+			list:      strings.Replace(madeOf(instance), "  }\n ]", "  },\n  {\n   \"instance\": \""+instance+"0\"\n  }\n ]", 1),
+			wantCalls: []string{list}},
+		{name: "a create reads only its own VM's state when the list has another VM that Google made", op: "create",
+			disks: map[string]string{"data-r1": disksOf(dataC)}, used: []string{"data-r1"},
+			list: strings.Replace(madeOf(instance+"0"), "  }\n ]", "  },\n"+strings.TrimPrefix(
+				strings.TrimSuffix(waiting(noRoom), " ]\n}\n"), "{\n \"managedInstances\": [\n")+" ]", 1),
+			wantFail: true, wantOut: spot, wantCalls: []string{list, disksD, "GET " + dataC, list}},
 		{name: "a delete removes the VM and keeps its data disk", op: "delete", list: madeOf(instance), operation: done,
 			wantCalls: []string{list, deleteIn, list}},
 		{name: "a delete of a VM that is absent", op: "delete", list: "{}\n", wantCalls: []string{list}},

@@ -16,19 +16,22 @@
 # boot unit formats and mounts it (factory/image/agent-vm.sh). The create gives it to the
 # group as a stateful disk in the VM's per-instance configuration, with the device name "data"
 # and auto-delete NEVER, so the group makes the VM in the disk's zone, and the delete of the VM
-# keeps the disk. A disk that the region does not have, the create makes empty in a zone of the
-# group (FACTORY_ENVIRONMENT_DATA_DISK_TYPE, default pd-balanced, and
-# FACTORY_ENVIRONMENT_DATA_DISK_SIZE in GB, default 100). The group's stateful policy has the
-# boot disk with the delete rule ON_PERMANENT_INSTANCE_DELETION: the delete of the VM deletes
-# its boot disk. The Dispatcher deletes a data disk after its keep time with delete-disk, which
-# also deletes an old kept disk (the boot disk of a VM before the data disks).
+# keeps the disk. A disk that the region does not have, the create makes empty in the zone of
+# the group that the disk's name gives (FACTORY_ENVIRONMENT_DATA_DISK_TYPE, default
+# pd-balanced, and FACTORY_ENVIRONMENT_DATA_DISK_SIZE in GB, default 100). The group's
+# stateful policy has the boot disk with the delete rule ON_PERMANENT_INSTANCE_DELETION: the
+# delete of the VM deletes its boot disk. The Dispatcher deletes a data disk after its keep
+# time with delete-disk. delete-disk deletes the disk of that name in the region: a data disk,
+# or a disk with the name of a VM, which is an old kept disk.
 #
-# When Google does not make the VM in the disk's zone (no Spot capacity there), the group
-# keeps the VM and tries again. A disk that a VM used holds the person's files, so it stays in
-# its zone: the create fails with "waiting for Spot capacity in <zone>", and the Dispatcher
-# runs it again each minute until Google made the VM. A disk that no VM used is empty: the
-# create removes the VM from the group, deletes the disk, and makes the disk and the VM again
-# in the next zone of the group.
+# When Google does not make the VM in the disk's zone in about 2 minutes, or its last try has
+# only errors that say the zone has no capacity (see capacity), the group keeps the VM and
+# tries again. A disk that a VM used holds the person's files, so it stays in its zone: the
+# create fails with "waiting for Spot capacity in <zone>", and the Dispatcher runs it again
+# each minute until Google made the VM. A disk that no VM used is empty: the create removes the
+# VM from the group, deletes the disk, and makes the disk and the VM again in the next zone of
+# the group. Each other error of the last try fails the create with its codes, and the disk
+# stays.
 #
 # It calls the Compute Engine API with curl. The token is the token of the server VM's service
 # account, from the metadata server. The Dispatcher's image has curl, and it has no gcloud. The
@@ -64,13 +67,15 @@ done
 
 deadline=$(($(date +%s) + 570))
 late=""
+seen=""
 
 # left SECONDS: SECONDS, or the seconds to the deadline when they are fewer. After the deadline,
-# it fails with $late, or with "not done" when $late is empty.
+# it fails with $late, or with "not done" when $late is empty, and the codes of Google's errors
+# that the script saw ($seen).
 left() {
   rest=$((deadline - $(date +%s)))
   if [ "$rest" -le 0 ]; then
-    echo "${late:-environment-vm: the $op of $vm is not done in 570 seconds}" >&2
+    echo "${late:-environment-vm: the $op of $vm is not done in 570 seconds}${seen:+ ($seen)}" >&2
     return 1
   fi
   if [ "$1" -le "$rest" ]; then echo "$1"; else echo "$rest"; fi
@@ -116,26 +121,53 @@ zone() {
 
 # look: reads the group's instance {vm}. It sets url to the instance's URL ("" when the group
 # does not have it; the URL is there also before Google made the instance), made to yes when
-# Google made the instance, and codes to the codes of Google's last error to make it. Only a
-# URL of the instance {vm} counts: the script does not trust the server's filter. When the
-# answer has other instances too, the script cannot tell whose state it reads, so that is a
-# failure. A list that fails is a failure, not an absent VM.
+# Google made the instance, and codes to the codes of Google's last error to make it. The
+# script reads each instance's own object in the answer, and only the object whose instance
+# is the URL of {vm} counts: the script does not trust the server's filter. A list that fails
+# is a failure, not an absent VM.
 look() {
   if ! answer="$(post "$group/listManagedInstances?filter=name%3D%22$vm%22" '')"; then
     echo "environment-vm: could not list the instances of the group $kind: $answer" >&2
     exit 1
   fi
-  instances="$(printf '%s\n' "$answer" | sed -n 's/.*"instance" *: *"\([^"]*\)".*/\1/p')"
-  url="$(printf '%s\n' "$instances" | grep -x ".*/instances/$vm" | head -n 1)"
+  # Google gives the answer with one value on each line. An object of the list
+  # managedInstances is at depth 3: the answer's object, the list, the instance's object.
+  mine="$(printf '%s\n' "$answer" | awk -v vm="$vm" '
+    {
+      bare = $0
+      gsub(/"([^"\\]|\\.)*"/, "", bare)
+      before = depth
+      depth += gsub(/[[{]/, "", bare) - gsub(/[]}]/, "", bare)
+      if (before < 3 && depth >= 3) block = ""
+      if (before >= 3 || depth >= 3) block = block $0 "\n"
+      if (before >= 3 && depth < 3 && block ~ ("\"instance\" *: *\"[^\"]*/instances/" vm "\"")) {
+        printf "%s", block
+        exit
+      }
+    }')"
+  url="$(printf '%s\n' "$mine" | sed -n 's/.*"instance" *: *"\([^"]*\)".*/\1/p' | head -n 1)"
   made="" codes=""
   [ -n "$url" ] || return 0
-  [ "$url" = "$instances" ] ||
-    { echo "environment-vm: the group $kind gives other instances with the instance $vm" >&2; exit 1; }
-  if printf '%s\n' "$answer" | grep -q '"instanceStatus"'; then
+  if printf '%s\n' "$mine" | grep -q '"instanceStatus"'; then
     made=yes
   fi
-  codes="$(printf '%s\n' "$answer" | sed -n 's/.*"code" *: *"\([A-Z_]*\)".*/\1/p' | sort -u | tr '\n' ' ')"
+  codes="$(printf '%s\n' "$mine" | sed -n 's/.*"code" *: *"\([A-Z0-9_]*\)".*/\1/p' | sort -u | tr '\n' ' ')"
   codes="${codes% }"
+  seen="$(printf '%s\n' $seen $codes | sort -u | tr '\n' ' ')"
+  seen="${seen% }"
+}
+
+# capacity CODES: whether each of the codes of Google's errors says that the zone has no
+# capacity, from Google's "Troubleshoot resource availability errors". Each other code is an
+# error that a wait for capacity does not fix.
+capacity() {
+  for code in $1; do
+    case "$code" in
+    ZONE_RESOURCE_POOL_EXHAUSTED | ZONE_RESOURCE_POOL_EXHAUSTED_WITH_DETAILS) ;;
+    REGION_RESOURCE_POOL_EXHAUSTED_WITH_DETAILS | POOL_CAPACITY_INSUFFICIENT | *STOCKOUT*) ;;
+    *) return 1 ;;
+    esac
+  done
 }
 
 # disk NAME: the URL of the disk NAME in a zone of the region ("" when the region does not have
@@ -157,15 +189,22 @@ used() {
   printf '%s\n' "$answer" | grep -q '"lastAttachTimestamp"'
 }
 
-# newZone: the zone of the region for a new data disk. It is the first zone of the group, or,
-# after a move, the zone of the group after the zone that had no capacity ($moved).
+# newZone: the zone of the region for a new data disk. The disk's name gives its first zone,
+# so that new disks go to each zone of the group: the zone at the name's cksum modulo the count
+# of zones. After a move, it is the zone of the group after the zone that had no capacity
+# ($moved), and the first zone after the last.
 newZone() {
   answer="$(call GET "$group" 30)" || { echo "environment-vm: could not read the group $kind: $answer" >&2; exit 1; }
   zones="$(printf '%s\n' "$answer" | sed -n 's/.*"zone" *: *"[^"]*\/zones\/\([^"\/]*\)".*/\1/p' |
     grep -x "$region-[a-z]*" || true)"
   [ -n "$zones" ] || { echo "environment-vm: the group $kind has no zone of $region" >&2; exit 1; }
-  at="$(printf '%s\n' "$zones" | grep -n -x "${moved:-none}" | cut -d: -f1)"
-  printf '%s\n' "$zones" | sed -n "$((${at:-0} % $(printf '%s\n' "$zones" | wc -l) + 1))p"
+  count="$(printf '%s\n' "$zones" | wc -l)"
+  if [ -n "$moved" ]; then
+    at="$(printf '%s\n' "$zones" | grep -n -x "$moved" | cut -d: -f1)"
+  else
+    at="$(printf '%s' "$data" | cksum | cut -d' ' -f1)"
+  fi
+  printf '%s\n' "$zones" | sed -n "$((${at:-0} % count + 1))p"
 }
 
 # finish OPERATION: waits until Google's operation is done, and fails with its error. Each wait
@@ -207,7 +246,7 @@ create)
     # An assignment, so that set -e stops at a failed lookup.
     source="$(disk "$data")"
     if [ -z "$source" ]; then
-      # A VM whose data disk is gone (a move that stopped half-way) cannot start.
+      # A VM of the group whose data disk is not in the region cannot start: remove it.
       if [ -n "$url" ]; then
         remove
         continue
@@ -232,6 +271,10 @@ create)
       pause 10
     done
     [ "$made" != yes ] || exit 0
+    if ! capacity "$codes"; then
+      echo "environment-vm: Google cannot make the VM $vm in $at, and a wait for Spot capacity does not fix it: $codes" >&2
+      exit 1
+    fi
     if [ -n "$late" ]; then
       echo "$late${codes:+ ($codes)}" >&2
       exit 1
