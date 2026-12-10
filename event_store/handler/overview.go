@@ -104,7 +104,7 @@ type overviewData struct {
 	// Each source's Source counts over the range's days, the Project days
 	// that have them, and the install's first day of them.
 	sources         []storage.SourceCount
-	sourceDays      []storage.LogProjectDay
+	sourceDays      []storage.SourceCountDay
 	sourcesSince    time.Time
 	hasSourcesSince bool
 	// The range's days of stored Spans.
@@ -132,7 +132,7 @@ func (h *OverviewHandler) overviewParts(q overviewQuery, d *overviewData) []func
 			return err
 		},
 		func(ctx context.Context) (err error) {
-			d.hasLogs, err = h.logs.HasLogs(ctx, q.scope.ProjectIDs)
+			d.hasLogs, err = h.logs.HasLogs(ctx, q.scope.ProjectIDs, q.now)
 			return err
 		},
 		func(ctx context.Context) (err error) {
@@ -152,7 +152,7 @@ func (h *OverviewHandler) overviewParts(q overviewQuery, d *overviewData) []func
 			return err
 		},
 		func(ctx context.Context) (err error) {
-			d.arrivals, err = h.logs.LastLogArrivals(ctx, q.scope.ProjectIDs)
+			d.arrivals, err = h.logs.LastLogArrivals(ctx, q.scope.ProjectIDs, q.now)
 			return err
 		},
 		func(ctx context.Context) (err error) {
@@ -206,8 +206,8 @@ func (h *OverviewHandler) overviewParts(q overviewQuery, d *overviewData) []func
 //     received and stored of the range, its Logs a second over the range,
 //     all_days, its stored Logs and bytes of every day it keeps and the
 //     oldest of them (null with none), last_log_at, the second its last
-//     Log arrived, by Ingest counts (null with none), and kept,
-//     dropped_by_transform and filtered_logs, as the band's.
+//     Log arrived in the last 31 days, by Ingest counts (null with none),
+//     and kept, dropped_by_transform and filtered_logs, as the band's.
 //   - sources: by_logs, the Services and files of the Projects that sent the
 //     most Logs over the range's days, kept and dropped by the Log transform
 //     together, and by_bytes, those that kept the most bytes, at most
@@ -216,11 +216,12 @@ func (h *OverviewHandler) overviewParts(q overviewQuery, d *overviewData) []func
 //   - ingest_counts_since: the first second Ingest counts hold for any
 //     Project, so a range that starts before it isn't read as quiet.
 //   - source_counts_since: the first day Source counts hold for any
-//     Project, null with none; and band.stored_counted_bytes and each
-//     Project's, the stored bytes of only the Project days that have Source
-//     counts, so kept over stored compares the same days.
+//     Project, null with none; and band.kept_counted_bytes and
+//     stored_counted_bytes and each Project's, the kept and stored bytes of
+//     only the Project days that have Source counts and are still stored,
+//     so kept over stored compares the same days.
 //   - has_logs: whether any of the Projects has Logs stored of any day, or
-//     Ingest counts of Logs received.
+//     Ingest counts of Logs received in the last 31 days.
 //   - spans, and each Project's: received, the Spans of the Transactions
 //     that arrived, one for each Transaction and each of its Spans, and
 //     received_bytes, those Transactions' bytes, by second of arrival; and
@@ -322,6 +323,7 @@ type (
 		Kept               overviewKept     `json:"kept"`
 		DroppedByTransform int64            `json:"dropped_by_transform"`
 		Stored             overviewStored   `json:"stored"`
+		KeptCountedBytes   int64            `json:"kept_counted_bytes"`
 		StoredCountedBytes int64            `json:"stored_counted_bytes"`
 	}
 	overviewSpans struct {
@@ -381,6 +383,7 @@ type (
 		Kept               overviewKept     `json:"kept"`
 		DroppedByTransform int64            `json:"dropped_by_transform"`
 		FilteredLogs       int64            `json:"filtered_logs"`
+		KeptCountedBytes   int64            `json:"kept_counted_bytes"`
 		StoredCountedBytes int64            `json:"stored_counted_bytes"`
 		Spans              overviewSpans    `json:"spans"`
 	}
