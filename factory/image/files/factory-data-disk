@@ -2,21 +2,28 @@
 # Mounts the data disk of a dev environment's VM at boot, before containerd, Docker and Nomad
 # (the unit factory-data-disk.service of factory/image/agent-vm.sh).
 #
-# The data disk is the disk with the device name "data" (FACTORY_DATA_DISK gives another path,
-# for the tests). A VM with no data disk, such as an agent VM, mounts nothing. An empty disk
-# (blkid finds nothing on it, and its first MiB is zeros) gets an ext4 file system on the whole device, with the label factory-data and no partition
-# table: a data disk never has a root partition that the kernel could take as the root. The
-# disk is mounted at /var/lib/factory-data, and its folders workspace, home, docker and
-# containerd at /workspace, the run user's home, /var/lib/docker and /var/lib/containerd. At
-# the first use, home gets a copy of the image's home of the run user.
+# The data disk is the disk with the device name "data", at /dev/disk/by-id/google-data
+# (FACTORY_DATA_DISK gives another path, for the tests). The metadata server of Google Cloud
+# tells whether the VM has a disk with that device name. When it lists one, the script waits
+# for the disk's link, at most FACTORY_DATA_DISK_WAIT seconds (60 when not set), and fails when
+# the link does not come. When it lists none, the VM is an agent VM and mounts nothing. When it
+# does not answer (not on Google Cloud), a VM with no disk at the path mounts nothing.
 #
-# A disk that is there but that the script cannot use (another file system or label, a
-# partition table, a disk that blkid cannot identify, a format or a mount that fails) is a
-# failure. Then Nomad does not start, so
-# no Execution writes to the boot disk by mistake. The error goes to the serial console.
+# An empty disk (blkid finds nothing on it, and its first MiB is zeros) gets an ext4 file
+# system on the whole device, with the label factory-data and no partition table: a data disk
+# never has a root partition that the kernel could take as the root. The disk is mounted at
+# /var/lib/factory-data, and its folders workspace, home, docker and containerd at /workspace,
+# the run user's home, /var/lib/docker and /var/lib/containerd. At the first use, home gets a
+# copy of the image's home of the run user.
+#
+# A data disk that does not come, or that the script cannot use (another file system or label,
+# a partition table, a disk that blkid cannot identify, a format or a mount that fails), is a
+# failure. Then Nomad does not start, so no Execution writes to the boot disk by mistake. The
+# error goes to the serial console.
 set -eu
 
 disk="${FACTORY_DATA_DISK:-/dev/disk/by-id/google-data}"
+wait_seconds="${FACTORY_DATA_DISK_WAIT:-60}"
 data=/var/lib/factory-data
 run_user=agent
 
@@ -28,8 +35,21 @@ fail() {
 if command -v udevadm >/dev/null 2>&1; then
   udevadm settle --timeout=60 || true
 fi
-if [ ! -e "$disk" ]; then
-  echo "factory-data-disk: no data disk at $disk: the VM mounts nothing"
+if disks="$(curl -fsS --noproxy '*' --max-time 5 --retry 3 -H 'Metadata-Flavor: Google' \
+  'http://metadata.google.internal/computeMetadata/v1/instance/disks/?recursive=true' 2>/dev/null)"; then
+  if ! printf '%s\n' "$disks" | grep -q '"deviceName" *: *"data"'; then
+    echo "factory-data-disk: the VM has no disk with the device name data: it mounts nothing"
+    exit 0
+  fi
+  waited=0
+  while [ ! -e "$disk" ]; do
+    [ "$waited" -lt "$wait_seconds" ] ||
+      fail "the VM has a disk with the device name data, but $disk is not there after $wait_seconds seconds"
+    sleep 1
+    waited=$((waited + 1))
+  done
+elif [ ! -e "$disk" ]; then
+  echo "factory-data-disk: no data disk at $disk, and no answer from the metadata server: the VM mounts nothing"
   exit 0
 fi
 device="$(readlink -f "$disk")"

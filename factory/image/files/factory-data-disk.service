@@ -2,7 +2,8 @@
 # data disk that does not mount stops Nomad on the VM.
 [Unit]
 Description=Mount the data disk of a dev environment
-After=local-fs.target systemd-udevd.service
+Wants=network-online.target
+After=local-fs.target systemd-udevd.service network-online.target
 Before=containerd.service docker.service nomad.service
 
 [Service]

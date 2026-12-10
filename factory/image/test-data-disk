@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Runs the data disk's boot script (files/factory-data-disk) as root in a privileged container
-# of the recipe's base image, on loop devices: an empty disk, the same disk at the next boot,
-# no disk, a disk with a partition table, a disk with two file systems, a disk with data and no
-# file system, and an ext4 disk with another label. The container sees the host's /dev, so it
-# can make loop devices; the test detaches them at its end.
+# of the recipe's base image, on loop devices, with a fake metadata server: no disk, an agent
+# VM, a data disk whose link comes late or does not come, an empty disk, the same disk at the
+# next boot, a disk with a partition table, a disk with two file systems, a disk with data and
+# no file system, and an ext4 disk with another label. The container sees the host's /dev, so
+# it can make loop devices; the test detaches them at its end.
 set -uo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -42,6 +43,15 @@ docker run -d --name "$container" --privileged -v /dev:/dev -v "$here/files:/fil
 as_root sh -c 'useradd --create-home --shell /bin/bash agent && echo from-the-image >/home/agent/image-file &&
   chown agent:agent /home/agent/image-file && install -m 755 /files/factory-data-disk /usr/local/sbin/factory-data-disk' ||
   { echo "FAIL  no run user and script in the container"; exit 1; }
+# A fake curl for the metadata server: it writes its arguments to /curl-calls, and answers
+# with the file /metadata-disks. With no such file, it does not answer, as off Google Cloud.
+as_root sh -c 'cat >/usr/local/bin/curl && chmod 755 /usr/local/bin/curl' <<'CURL' ||
+#!/bin/sh
+echo "$*" >>/curl-calls
+[ -e /metadata-disks ] || exit 7
+cat /metadata-disks
+CURL
+  { echo "FAIL  no fake curl in the container"; exit 1; }
 
 # loop NAME: a new loop device on a 64 MB file NAME, whose path it prints.
 loop() {
@@ -52,14 +62,60 @@ mounted() { as_root mountpoint -q "$1"; }
 unmount() { as_root sh -c "for m in $mounts; do ! mountpoint -q \$m || umount \$m; done"; }
 boot() { as_root env FACTORY_DATA_DISK="$1" /usr/local/sbin/factory-data-disk; }
 
-no_disk_mounts_nothing() {
-  boot /dev/disk/by-id/google-data || want "exit 0 with no data disk"
+nothing_mounted() {
   for m in $mounts; do
     ! mounted "$m" || want "nothing mounted at $m"
   done
 }
 
+# answer JSON: the metadata server's list of the VM's disks; "" for no answer.
+answer() {
+  if [ -n "$1" ]; then
+    printf '%s\n' "$1" | as_root sh -c 'cat >/metadata-disks'
+  else
+    as_root rm -f /metadata-disks
+  fi
+  as_root rm -f /curl-calls
+}
+boot_disk='{"deviceName":"persistent-disk-0","index":0,"mode":"READ_WRITE","type":"PERSISTENT"}'
+data_disk='{"deviceName":"data","index":1,"mode":"READ_WRITE","type":"PERSISTENT"}'
+
+no_disk_mounts_nothing() {
+  answer ""
+  boot /dev/disk/by-id/google-data || want "exit 0 with no data disk"
+  nothing_mounted
+  as_root grep -q -F -- "-H Metadata-Flavor: Google http://metadata.google.internal/computeMetadata/v1/instance/disks/?recursive=true" /curl-calls ||
+    want "a question to the metadata server, got: $(as_root cat /curl-calls)"
+}
+
 disk="$(loop data.img)" || { echo "FAIL  no loop device"; exit 1; }
+
+agent_vm_mounts_nothing() {
+  answer "[$boot_disk]"
+  boot "$disk" || want "exit 0 when the metadata server lists no disk data"
+  nothing_mounted
+  [ "$(as_root blkid -p "$disk" >/dev/null 2>&1; echo $?)" = 2 ] || want "the disk not formatted"
+}
+
+late_link_is_waited_for() {
+  local out late
+  late="$(loop late.img)"
+  answer "[$boot_disk,$data_disk]"
+  as_root rm -f /run/late-data
+  out="$(as_root env FACTORY_DATA_DISK=/run/late-data FACTORY_DATA_DISK_WAIT=2 /usr/local/sbin/factory-data-disk 2>&1)" &&
+    want "the boot script to fail when the link does not come, but it ran: $out"
+  grep -q -F "the VM has a disk with the device name data, but /run/late-data is not there after 2 seconds" <<<"$out" ||
+    want "the message of a link that does not come, got: $out"
+  nothing_mounted
+  as_root sh -c 'sleep 2 && ln -s "$1" /run/late-data' sh "$late" &
+  as_root env FACTORY_DATA_DISK=/run/late-data FACTORY_DATA_DISK_WAIT=30 /usr/local/sbin/factory-data-disk ||
+    want "the boot script to wait for the link, and mount the disk"
+  wait
+  [ "$(as_root findmnt -n -o SOURCE /var/lib/factory-data)" = "$late" ] || want "the disk at /var/lib/factory-data"
+  unmount
+  as_root rm -f /run/late-data
+  answer ""
+}
 
 empty_disk_gets_ext4_and_the_folders() {
   local probe
@@ -102,9 +158,7 @@ refused() {
     want "the boot script to fail on $device, but it ran: $out"
   fi
   grep -q -F -- "$message" <<<"$out" || want "the message '$message', got: $out"
-  for m in $mounts; do
-    ! mounted "$m" || want "nothing mounted at $m"
-  done
+  nothing_mounted
 }
 
 partitioned_disk_is_refused() {
@@ -161,7 +215,9 @@ disk_with_another_label_is_refused() {
   [ "$(as_root blkid -p -o value -s LABEL "$other")" = something-else ] || want "the disk not formatted again"
 }
 
-check "with no data disk, the boot script mounts nothing" no_disk_mounts_nothing
+check "with no data disk and no answer from the metadata server, the boot script mounts nothing" no_disk_mounts_nothing
+check "when the metadata server lists no disk data (an agent VM), the boot script mounts nothing" agent_vm_mounts_nothing
+check "when the metadata server lists the disk data, the boot script waits for its link, and fails when it does not come" late_link_is_waited_for
 check "an empty disk gets ext4 on the whole device, with the folders and a copy of the image's home" empty_disk_gets_ext4_and_the_folders
 check "at the next boot, the disk keeps the workspace, the home and the Docker data, and the home is not copied again" next_boot_keeps_the_files
 check "a disk with a partition table is refused, and nothing is mounted" partitioned_disk_is_refused
