@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -61,7 +62,7 @@ func zstdCompressed(t *testing.T, body []byte) []byte {
 
 func sendEncoded(t *testing.T, env *TestEnv, path, contentType, encoding string, body []byte) *http.Response {
 	t.Helper()
-	req, _ := http.NewRequest("POST", path+"?sentry_key=test_public_key", bytes.NewReader(body))
+	req := httptest.NewRequest("POST", path+"?sentry_key=test_public_key", bytes.NewReader(body))
 	req.Header.Set("Content-Type", contentType)
 	if encoding != "" {
 		req.Header.Set("Content-Encoding", encoding)
@@ -211,7 +212,7 @@ func TestEnvelopesInEachEncodingSentrySDKsUseAreStored(t *testing.T) {
 			t.Errorf("%s: expected 200, got %d: %s", encoding, resp.StatusCode, raw)
 		}
 	}
-	req, _ := http.NewRequest("POST", "/api/123/envelope?sentry_key=test_public_key", bytes.NewReader(logEnvelope("uncompressed")))
+	req := httptest.NewRequest("POST", "/api/123/envelope?sentry_key=test_public_key", bytes.NewReader(logEnvelope("uncompressed")))
 	req.Header["Content-Encoding"] = []string{""}
 	if resp, err := env.App.Test(req, 2000); err != nil || resp.StatusCode != 200 {
 		t.Errorf("uncompressed: expected 200, got %v %v", resp, err)
@@ -326,7 +327,7 @@ func TestAnOverloadedIngestTurnsBodiesAwayBeforeDecodingThem(t *testing.T) {
 	})
 	app := handler.NewIngestApp(handler.NewIngestHandler(projectAuth, service), handler.NewHealthHandler(env.PebbleWriter, env.ClickHouse), handler.IngestOptions{IdleTimeout: 10 * time.Second})
 	send := func(path, encoding string, body []byte) *http.Response {
-		req, _ := http.NewRequest("POST", path+"?sentry_key=test_public_key", bytes.NewReader(body))
+		req := httptest.NewRequest("POST", path+"?sentry_key=test_public_key", bytes.NewReader(body))
 		req.Header.Set("Content-Type", "application/x-ndjson")
 		if encoding != "" {
 			req.Header.Set("Content-Encoding", encoding)
@@ -339,7 +340,7 @@ func TestAnOverloadedIngestTurnsBodiesAwayBeforeDecodingThem(t *testing.T) {
 	}
 	held := make(chan *http.Response, 1)
 	go func() {
-		req, _ := http.NewRequest("POST", "/api/123/store?sentry_key=test_public_key", bytes.NewReader(getSampleEventJSON()))
+		req := httptest.NewRequest("POST", "/api/123/store?sentry_key=test_public_key", bytes.NewReader(getSampleEventJSON()))
 		resp, _ := app.Test(req, 10000)
 		held <- resp
 	}()

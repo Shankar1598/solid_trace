@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"slices"
 	"strings"
@@ -31,7 +31,7 @@ func newRunEventsOrganization(t *testing.T, env *TestEnv) runEventsOrganization 
 func sendRunEvents(t *testing.T, env *TestEnv, secret string, events ...map[string]any) agentAnswer {
 	t.Helper()
 	raw, _ := json.Marshal(events)
-	req, _ := http.NewRequest("POST", runEventsPath, bytes.NewReader(raw))
+	req := httptest.NewRequest("POST", runEventsPath, bytes.NewReader(raw))
 	req.Header.Set("Content-Type", "application/json")
 	if secret != "" {
 		req.Header.Set("Authorization", "Bearer "+secret)

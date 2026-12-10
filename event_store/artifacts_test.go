@@ -8,6 +8,7 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -46,7 +47,7 @@ func uploadArtifact(t *testing.T, env *TestEnv, secret, sessionID, caption strin
 	if caption != "" {
 		path += "?caption=" + url.QueryEscape(caption)
 	}
-	req, _ := http.NewRequest("POST", path, bytes.NewReader(body))
+	req := httptest.NewRequest("POST", path, bytes.NewReader(body))
 	req.Header.Set("Authorization", "Bearer "+secret)
 	for name, value := range headers {
 		req.Header.Set(name, value)
@@ -67,7 +68,7 @@ func uploadArtifact(t *testing.T, env *TestEnv, secret, sessionID, caption strin
 
 func readArtifact(t *testing.T, env *TestEnv, path string, headers map[string]string) (*http.Response, []byte) {
 	t.Helper()
-	req, _ := http.NewRequest("GET", path, nil)
+	req := httptest.NewRequest("GET", path, nil)
 	for name, value := range headers {
 		req.Header.Set(name, value)
 	}

@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -31,7 +31,7 @@ func transactionFixture(t *testing.T, name string) string {
 
 func postEnvelopeWithKey(t *testing.T, env *TestEnv, key, envelope string) {
 	t.Helper()
-	req, _ := http.NewRequest("POST", "/api/1/envelope", bytes.NewBufferString(envelope))
+	req := httptest.NewRequest("POST", "/api/1/envelope", bytes.NewBufferString(envelope))
 	req.Header.Set("Content-Type", "application/x-sentry-envelope")
 	req.Header.Set("X-Sentry-Auth", "Sentry sentry_version=7, sentry_key="+key)
 	resp, err := env.App.Test(req, 2000)

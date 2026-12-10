@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"slices"
 	"strings"
@@ -36,7 +37,7 @@ type listedLog struct {
 
 func sendLogs(t *testing.T, env *TestEnv, path, contentType, body string, headers map[string]string) *http.Response {
 	t.Helper()
-	req, _ := http.NewRequest("POST", path, bytes.NewBufferString(body))
+	req := httptest.NewRequest("POST", path, bytes.NewBufferString(body))
 	req.Header.Set("Content-Type", contentType)
 	for name, value := range headers {
 		req.Header.Set(name, value)

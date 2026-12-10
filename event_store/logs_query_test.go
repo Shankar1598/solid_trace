@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"slices"
 	"strings"
@@ -47,7 +47,7 @@ func postQueryApp(t *testing.T, env *TestEnv, path string, body any) (int, []byt
 	if err != nil {
 		t.Fatalf("Encode %v: %v", body, err)
 	}
-	req, _ := http.NewRequest("POST", path, strings.NewReader(string(raw)))
+	req := httptest.NewRequest("POST", path, strings.NewReader(string(raw)))
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := env.QueryApp.Test(req, 10000)
 	if err != nil {
@@ -532,7 +532,7 @@ func fetchLog(t *testing.T, env *TestEnv, projectID uint32, id string, at *time.
 	if at != nil {
 		path += "?time=" + at.Format(time.RFC3339Nano)
 	}
-	req, _ := http.NewRequest("GET", path, nil)
+	req := httptest.NewRequest("GET", path, nil)
 	resp, err := env.QueryApp.Test(req, 10000)
 	if err != nil {
 		t.Fatalf("GET %s failed: %v", path, err)

@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"net/http"
+	"net/http/httptest"
 	"sync"
 	"testing"
 	"time"
@@ -110,7 +110,7 @@ type healthBody struct {
 
 func getHealth(t *testing.T, name string, app *fiber.App, status int) healthBody {
 	t.Helper()
-	req, _ := http.NewRequest("GET", "/health", nil)
+	req := httptest.NewRequest("GET", "/health", nil)
 	resp, err := app.Test(req, 10000)
 	if err != nil {
 		t.Fatalf("%s /health: %v", name, err)

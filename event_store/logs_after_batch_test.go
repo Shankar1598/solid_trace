@@ -3,7 +3,7 @@ package main_test
 import (
 	"encoding/json"
 	"fmt"
-	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"slices"
 	"strings"
@@ -223,7 +223,7 @@ func TestEveryLogOfConcurrentRequestsIsReadByExactlyOneRun(t *testing.T) {
 			defer sending.Done()
 			for request := range requests {
 				body := logJSON(t, fmt.Sprintf("sender %d request %d", sender, request), testNow.Add(-time.Minute), nil)
-				req, _ := http.NewRequest("POST", "/api/123/logs?sentry_key=test_public_key", strings.NewReader(body))
+				req := httptest.NewRequest("POST", "/api/123/logs?sentry_key=test_public_key", strings.NewReader(body))
 				req.Header.Set("Content-Type", "application/json")
 				resp, err := env.App.Test(req, 5000)
 				if err != nil || resp.StatusCode != 200 {

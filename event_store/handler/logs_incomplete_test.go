@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -99,7 +100,7 @@ func postRun(t *testing.T, app *fiber.App, now time.Time, projectID string, sql,
 		body["hold_if_incomplete"] = true
 	}
 	raw, _ := json.Marshal(body)
-	req, _ := http.NewRequest(http.MethodPost, path, strings.NewReader(string(raw)))
+	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(string(raw)))
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := app.Test(req, 10000)
 	if err != nil {

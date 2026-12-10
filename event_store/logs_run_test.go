@@ -3,7 +3,7 @@ package main_test
 import (
 	"encoding/json"
 	"fmt"
-	"net/http"
+	"net/http/httptest"
 	"regexp"
 	"strings"
 	"testing"
@@ -203,7 +203,7 @@ func TestEveryRunLogsTheSQLItRanWithItsRequestID(t *testing.T) {
 		run.body["from"], run.body["to"] = allTime.from, allTime.to
 		requestID := fmt.Sprintf("req-%d", i)
 		raw, _ := json.Marshal(run.body)
-		req, _ := http.NewRequest("POST", run.path, strings.NewReader(string(raw)))
+		req := httptest.NewRequest("POST", run.path, strings.NewReader(string(raw)))
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("X-Request-Id", requestID)
 		req.Header.Set("X-Log-SQL", "1")

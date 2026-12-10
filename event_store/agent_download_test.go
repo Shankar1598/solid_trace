@@ -13,6 +13,7 @@ import (
 	"maps"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"slices"
 	"strconv"
@@ -45,7 +46,7 @@ type download struct {
 
 func downloadSession(t *testing.T, env *TestEnv, secret, sessionID string) download {
 	t.Helper()
-	req, _ := http.NewRequest("GET", agentDownloadPath(sessionID), nil)
+	req := httptest.NewRequest("GET", agentDownloadPath(sessionID), nil)
 	req.Header.Set("Authorization", "Bearer "+secret)
 	resp, err := env.App.Test(req, 60000)
 	if err != nil {
@@ -339,7 +340,7 @@ func TestAgentSessionDownloadThatFailsAfterItsFirstByte(t *testing.T) {
 	env.ProcessAgentFiles(t)
 	app := newAgentAppWith(t, env, "dev", changingDownloads{env.ClickHouse})
 
-	req, _ := http.NewRequest("GET", agentDownloadPath(laptopSession), nil)
+	req := httptest.NewRequest("GET", agentDownloadPath(laptopSession), nil)
 	req.Header.Set("Authorization", "Bearer "+reader)
 	resp, err := app.Test(req, 10000)
 	if err != nil {

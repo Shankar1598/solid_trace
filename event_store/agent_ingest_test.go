@@ -7,7 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -170,7 +170,7 @@ type agentAnswer struct {
 
 func callAgentAPI(t *testing.T, app *fiber.App, path string, headers map[string]string) agentAnswer {
 	t.Helper()
-	req, _ := http.NewRequest("GET", path, nil)
+	req := httptest.NewRequest("GET", path, nil)
 	for name, value := range headers {
 		req.Header.Set(name, value)
 	}

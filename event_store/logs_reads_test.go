@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -17,7 +17,7 @@ func listLatest(env *TestEnv) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	req, _ := http.NewRequest("POST", "/api/123/logs/query", strings.NewReader(string(raw)))
+	req := httptest.NewRequest("POST", "/api/123/logs/query", strings.NewReader(string(raw)))
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := env.QueryApp.Test(req, -1)
 	if err != nil {

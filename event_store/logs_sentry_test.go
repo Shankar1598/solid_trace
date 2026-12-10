@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"io"
-	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"strings"
 	"testing"
@@ -27,7 +27,7 @@ func logItemHeader(n int) string {
 
 func postEnvelope(t *testing.T, env *TestEnv, envelope string) {
 	t.Helper()
-	req, _ := http.NewRequest("POST", "/api/123/envelope", bytes.NewBufferString(envelope))
+	req := httptest.NewRequest("POST", "/api/123/envelope", bytes.NewBufferString(envelope))
 	req.Header.Set("Content-Type", "application/x-sentry-envelope")
 	req.Header.Set("X-Sentry-Auth", "Sentry sentry_version=7, sentry_key=test_public_key, sentry_client=sentry-ruby/7.1.0")
 	resp, err := env.App.Test(req, 2000)
