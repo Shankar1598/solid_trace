@@ -309,3 +309,32 @@ func TestTheLogsCallOfAnExecutionThatDoesNotRunGets409AndRecordsNoEvent(t *testi
 		}
 	}
 }
+
+func TestTheExecutionStartedEventNamesTheLogsProjectOfAnExecutionThatSendsLogs(t *testing.T) {
+	w := newAdminWorld(t)
+	w.solidTrace.EventStoreDown(true)
+	d := w.d
+	saveShopSettings(t, w)
+	setTestRunSecret(t, d.store, "7", "42", "RUN_LOGS_KEY", logsKey)
+	addFileExecution(t, w, "r1", factoryFile{Logs: runLogs})
+	addFileExecution(t, w, "r2", factoryFile{Logs: runLogs})
+	addFileExecution(t, w, "r3", factoryFile{})
+	decodedTask(t, callTaskAs(t, d, "r1-e", `{"knows_mcp_servers":true,"knows_logs":true}`))
+	decodedTask(t, callTaskAs(t, d, "r2-e", `{"knows_mcp_servers":true}`))
+	decodedTask(t, callTaskAs(t, d, "r3-e", `{"knows_mcp_servers":true,"knows_logs":true}`))
+
+	projects := map[any]any{}
+	for _, ev := range eventsOf(t, d.store, eventExecutionStarted) {
+		projects[ev["execution.id"]] = ev["logs.project"]
+	}
+	want := map[any]any{"r1-e": "run-logs", "r2-e": nil, "r3-e": nil}
+	if len(projects) != len(want) {
+		t.Fatalf("the execution_started events name the Logs Projects %v, want %v", projects, want)
+	}
+	for execution, project := range want {
+		if projects[execution] != project {
+			t.Errorf("the execution_started event of %s names the Logs Project %v, want %v: "+
+				"only an Execution that sends Run Logs names one", execution, projects[execution], project)
+		}
+	}
+}

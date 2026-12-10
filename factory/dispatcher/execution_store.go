@@ -293,6 +293,9 @@ func (s *store) startExecution(id string, at time.Time, limits dispatcherapi.Lim
 				details["message.sha256"] = dispatcherapi.TextSHA256(text)
 			}
 		}
+		if logs.project != "" {
+			details["logs.project"] = logs.project
+		}
 		if err := addPlace(tx, id, details); err != nil {
 			return run, err
 		}
