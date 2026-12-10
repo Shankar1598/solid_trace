@@ -1,10 +1,17 @@
 package command_test
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 
+	"github.com/solidtrace/cli/command"
+	"github.com/solidtrace/cli/credentials"
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
@@ -70,16 +77,51 @@ func TestTheListsAreTOONTablesWithTheirHelpLines(t *testing.T) {
 func TestTheConnectionsListIsATableWithEachWebhookURLBare(t *testing.T) {
 	code, out, stderr := listCLI(t, "connections", "/connections", dispatcherapi.Connections{Connections: []dispatcherapi.Connection{
 		{Name: "forge", Kind: "bitbucket", UpdatedAt: created, UpdatedBy: ann},
+		{Name: "lib", Kind: "bitbucket", Email: "bot@example.com", UpdatedAt: created, UpdatedBy: ann},
 		{Name: "linear", Kind: "linear", UpdatedAt: created, UpdatedBy: ann, WebhookURL: "https://d.example.com/w/linear"},
 		{Name: "jira", Kind: "jira", UpdatedAt: created, UpdatedBy: ann, WebhookURL: "https://d.example.com/w/jira",
 			WebhookSecret: true, LastWebhookAt: &created},
 	}})
-	want := "NAME    KIND       SAVED                 BY   LAST WEBHOOK          WEBHOOK URL\n" +
-		"forge   bitbucket  2026-12-04 09:30 UTC  Ann  -                     -\n" +
-		"linear  linear     2026-12-04 09:30 UTC  Ann  never                 https://d.example.com/w/linear (no secret)\n" +
-		"jira    jira       2026-12-04 09:30 UTC  Ann  2026-12-04 09:30 UTC  https://d.example.com/w/jira\n"
+	want := "NAME    KIND                                      SAVED                 BY   LAST WEBHOOK          WEBHOOK URL\n" +
+		"forge   bitbucket                                 2026-12-04 09:30 UTC  Ann  -                     -\n" +
+		"lib     bitbucket (API token of bot@example.com)  2026-12-04 09:30 UTC  Ann  -                     -\n" +
+		"linear  linear                                    2026-12-04 09:30 UTC  Ann  never                 https://d.example.com/w/linear (no secret)\n" +
+		"jira    jira                                      2026-12-04 09:30 UTC  Ann  2026-12-04 09:30 UTC  https://d.example.com/w/jira\n"
 	if code != 0 || out != want || stderr != "" {
 		t.Errorf("exit %d\nstdout:\n%s\nwant:\n%s\nstderr: %s", code, out, want, stderr)
+	}
+}
+
+// 'connections set --email' sends the account's email with the token
+// from stdin, and its output never holds the token.
+func TestConnectionsSetSendsTheEmailOfAnAPIToken(t *testing.T) {
+	var got dispatcherapi.SaveConnection
+	dispatcher := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPut || r.URL.Path != dispatcherapi.Path+"/connections/lib" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		json.NewDecoder(r.Body).Decode(&got)
+		json.NewEncoder(w).Encode(dispatcherapi.Connection{Name: "lib", Kind: got.Kind, Email: got.Email})
+	}))
+	t.Cleanup(dispatcher.Close)
+	config := t.TempDir()
+	if err := (credentials.Store{Dir: config}).Save(credentials.Credentials{InstanceURL: "https://console.example.com",
+		AccessToken: "access", AccessTokenExpiresAt: time.Now().Add(time.Hour), RefreshToken: "refresh"}); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	code := command.Run(context.Background(), []string{"connections", "set", "lib", "--kind", "bitbucket",
+		"--email", "bot@example.com", "--dispatcher", dispatcher.URL}, command.Env{Stdin: strings.NewReader("ATATT-secret\n"),
+		Stdout: &stdout, Stderr: &stderr, ConfigDir: config, HTTP: dispatcher.Client(), Now: time.Now})
+
+	want := dispatcherapi.SaveConnection{Kind: "bitbucket", Token: "ATATT-secret", Email: "bot@example.com"}
+	if code != 0 || got != want {
+		t.Fatalf("exit %d, sent %+v, want %+v\nstderr: %s", code, got, want, stderr.String())
+	}
+	if out := stdout.String(); !strings.Contains(out, "with the API token of bot@example.com") ||
+		strings.Contains(out+stderr.String(), "ATATT-secret") {
+		t.Errorf("stdout: %s\nstderr: %s", out, stderr.String())
 	}
 }
 
