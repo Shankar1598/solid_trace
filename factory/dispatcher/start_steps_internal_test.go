@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 	"time"
 
@@ -191,4 +192,54 @@ func TestALostVMQueuesANewStartOnlyAfterTheWrapperStarted(t *testing.T) {
 			wantSteps(t, w, "r1", "waiting for the VM", c.want)
 		})
 	}
+}
+
+func TestARunThatEndedBeforeShellReadyGivesTheStepsOfItsLastStart(t *testing.T) {
+	w := stepsWorld(t)
+	s := w.d.store
+	newEnvironment(t, s, "r1", w.clock())
+	if ok, err := s.addExecution("r1", "e1", w.clock()); !ok || err != nil {
+		t.Fatalf("add the Execution: %v %v", ok, err)
+	}
+	w.advance(10 * time.Second)
+	if err := s.recordVMCommand(vmCommand{op: vmCreate, run: "r1", vm: environmentVM("r1"),
+		machineKind: "dev-us-east1"}, nil, w.clock()); err != nil {
+		t.Fatal(err)
+	}
+	w.advance(10 * time.Second)
+	if err := s.markPlaced("e1", w.clock()); err != nil {
+		t.Fatal(err)
+	}
+	w.advance(10 * time.Second)
+	if _, err := s.startExecution("e1", w.clock(), defaultLimits, logsStart{}); err != nil {
+		t.Fatal(err)
+	}
+	w.advance(10 * time.Second)
+	if err := s.recordStartStep("e1", dispatcherapi.StartStep{Step: dispatcherapi.StepCloned, At: w.clock()},
+		w.clock()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.endExecution("e1", dispatcherapi.ExecutionEnd{Reason: dispatcherapi.EndSetupFailed,
+		Error: "the setup command failed: exit status 7"}, w.clock()); err != nil {
+		t.Fatal(err)
+	}
+	if got := runState(t, s, "r1"); !slices.Contains(endedStates, got.State) {
+		t.Fatalf("the Run is %s after its setup failed, want an ended state", got.State)
+	}
+	wantSteps(t, w, "r1", "ended at the setup", `[{"step":"queued","at":"2026-11-14T09:00:00Z"},`+
+		`{"step":"VM created","at":"2026-11-14T09:00:10Z"},{"step":"placed","at":"2026-11-14T09:00:20Z"},`+
+		`{"step":"started","at":"2026-11-14T09:00:30Z"},{"step":"cloned","at":"2026-11-14T09:00:40Z"},`+
+		`{"step":"setup returned"},{"step":"shell ready"}]`)
+}
+
+func TestAnEndedHeadlessRunGivesNoStartSteps(t *testing.T) {
+	w := stepsWorld(t)
+	s := w.d.store
+	startedExecution(t, w)
+	if err := s.endExecution("e-1", dispatcherapi.ExecutionEnd{Reason: dispatcherapi.EndSetupFailed,
+		Error: "the task has no account token"}, w.clock()); err != nil {
+		t.Fatal(err)
+	}
+	setState(t, s, "r-1", dispatcherapi.StateFailed)
+	wantSteps(t, w, "r-1", "failed", "")
 }

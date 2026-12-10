@@ -17,7 +17,7 @@ func waitForStart(ctx context.Context, env Env, client *dispatcherapi.Client, ru
 	}
 	status := newStartStatus(env, run, waitLine)
 	for {
-		got, err := readThroughNoAnswer(ctx, env, takeOverPoll, func() (dispatcherapi.Run, error) {
+		got, err := readThroughNoAnswer(ctx, env, takeOverPoll, status.noAnswer, func() (dispatcherapi.Run, error) {
 			return client.Get(ctx, run.ID)
 		})
 		if err != nil {
@@ -122,15 +122,23 @@ var spinner = []rune("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏")
 
 var stepMarks = map[stepMark]string{stepDone: "✓", stepCurrent: "…", stepFailed: "✗", stepNotReached: "·"}
 
-func blockLines(header string, rows []stepRow, currentMark string) []string {
-	lines := []string{header}
+func blockLines(header string, rows []stepRow, currentMark string, columns int) []string {
+	lines := []string{fitLine(header, columns)}
 	width := stepWidth(rows)
 	for _, r := range rows {
 		mark := stepMarks[r.mark]
 		if r.mark == stepCurrent {
 			mark = currentMark
 		}
-		lines = append(lines, rowLine(r, mark, width))
+		line := rowLine(r, mark, width)
+		if r.note == "" || len([]rune(line)) < columns {
+			lines = append(lines, fitLine(line, columns))
+			continue
+		}
+		note := r.note
+		r.note = ""
+		lines = append(lines, fitLine(rowLine(r, mark, width), columns))
+		lines = append(lines, wrapText(note, noteIndent, columns)...)
 	}
 	return lines
 }
@@ -147,30 +155,67 @@ func rowLine(r stepRow, mark string, width int) string {
 	return strings.TrimRight(fmt.Sprintf("  %s %-*s %7s  %s", mark, width, r.step, r.took, r.note), " ")
 }
 
-func fitLine(line string, width int) string {
+// Each line of the block is shorter than the terminal, because a line that
+// the terminal wraps makes the redraw go up too few lines.
+func fitLine(line string, columns int) string {
 	runes := []rune(line)
-	if len(runes) < width {
+	if len(runes) < columns {
 		return line
 	}
-	return string(runes[:max(width-2, 0)]) + "…"
+	return string(runes[:max(columns-2, 0)]) + "…"
 }
 
-const defaultWidth = 80
+const noteIndent = "      "
+
+func wrapText(text, indent string, columns int) []string {
+	room := columns - 1 - len(indent)
+	if room < 1 {
+		indent, room = "", max(columns-1, 1)
+	}
+	var lines []string
+	var line []rune
+	for _, word := range strings.Fields(text) {
+		w := []rune(word)
+		if len(line) > 0 && len(line)+1+len(w) <= room {
+			line = append(append(line, ' '), w...)
+			continue
+		}
+		if len(line) > 0 {
+			lines = append(lines, indent+string(line))
+		}
+		for len(w) > room {
+			lines = append(lines, indent+string(w[:room]))
+			w = w[room:]
+		}
+		line = w
+	}
+	if len(line) > 0 {
+		lines = append(lines, indent+string(line))
+	}
+	return lines
+}
 
 type startStatus struct {
 	out      io.Writer
-	width    func() int
+	size     func() TerminalSize
 	now      func() time.Time
 	header   string
 	waitLine string
+	run      dispatcherapi.Run
 	steps    []dispatcherapi.RunStep
 
-	drawn int
-	frame int
+	// inLines stays set after the block did not fit the terminal once: a
+	// redraw that goes up past the top of the screen puts a copy of the
+	// block in the scrollback each time.
+	inLines bool
+	drawn   int
+	frame   int
 
-	printed       map[string]string
-	printedFor    *time.Time
-	headerPrinted bool
+	printed         map[string]string
+	printedFor      *time.Time
+	printedNote     string
+	headerPrinted   bool
+	noAnswerPrinted bool
 
 	waited bool
 	reason string
@@ -182,22 +227,31 @@ func newStartStatus(env Env, run dispatcherapi.Run, waitLine string) *startStatu
 		header = "Dev environment " + run.ID + " on " + run.MachineKind
 	}
 	header += " (Ctrl-C stops the wait, not the " + wordsOf(run).runNoun + ")"
-	return &startStatus{out: env.Stdout, width: env.TerminalWidth, now: env.Now, header: header,
-		waitLine: waitLine, printed: map[string]string{}, reason: run.Reason}
+	return &startStatus{out: env.Stdout, size: env.StdoutSize, now: env.Now, header: header, waitLine: waitLine,
+		run: run, printed: map[string]string{}, reason: run.Reason}
 }
 
 func (s *startStatus) show(run dispatcherapi.Run, done bool) {
+	s.run, s.noAnswerPrinted = run, false
 	if len(run.StartSteps) > 0 {
 		s.steps = run.StartSteps
 	}
 	switch {
 	case s.steps == nil:
 		s.showWithNoSteps(run, done)
-	case s.width != nil:
-		s.draw(startRows(run, s.steps, s.now()), done)
-	default:
+	case !s.draw(done, ""):
 		s.printChanges(startRows(run, s.steps, s.now()))
 	}
+}
+
+func (s *startStatus) noAnswer(read int) {
+	warning := fmt.Sprintf("the Dispatcher does not answer (read %d of %d)", read, noAnswerReads)
+	if s.steps != nil && s.draw(false, warning) || s.noAnswerPrinted {
+		return
+	}
+	s.noAnswerPrinted = true
+	fmt.Fprintf(s.out, "The Dispatcher does not answer. The CLI reads the Run again, %d times at most.\n",
+		noAnswerReads-read)
 }
 
 func (s *startStatus) showWithNoSteps(run dispatcherapi.Run, done bool) {
@@ -214,26 +268,34 @@ func (s *startStatus) showWithNoSteps(run dispatcherapi.Run, done bool) {
 	}
 }
 
-func (s *startStatus) draw(rows []stepRow, done bool) {
-	width := s.width()
-	if width <= 0 {
-		width = defaultWidth
+func (s *startStatus) draw(done bool, warning string) bool {
+	if s.size == nil || s.inLines {
+		return false
+	}
+	size := s.size()
+	currentMark := string(spinner[s.frame%len(spinner)])
+	if done {
+		currentMark = stepMarks[stepCurrent]
+	}
+	lines := blockLines(s.header, startRows(s.run, s.steps, s.now()), currentMark, size.Columns)
+	if warning != "" {
+		lines = append(lines, wrapText(warning, "  ", size.Columns)...)
+	}
+	if len(lines) >= size.Rows {
+		s.inLines = true
+		return false
 	}
 	var b strings.Builder
 	if s.drawn > 0 {
 		fmt.Fprintf(&b, cursorUp, s.drawn)
 	}
 	b.WriteString(clearToEnd)
-	currentMark := string(spinner[s.frame%len(spinner)])
-	if done {
-		currentMark = stepMarks[stepCurrent]
-	}
-	lines := blockLines(s.header, rows, currentMark)
 	for _, line := range lines {
-		b.WriteString(fitLine(line, width) + "\n")
+		b.WriteString(line + "\n")
 	}
 	io.WriteString(s.out, b.String())
 	s.drawn, s.frame = len(lines), s.frame+1
+	return true
 }
 
 func (s *startStatus) printChanges(rows []stepRow) {
@@ -242,15 +304,16 @@ func (s *startStatus) printChanges(rows []stepRow) {
 		fmt.Fprintln(s.out, s.header)
 	}
 	if queuedAt := s.queuedAt(); !sameTime(queuedAt, s.printedFor) {
-		s.printed, s.printedFor = map[string]string{}, queuedAt
+		s.printed, s.printedFor, s.printedNote = map[string]string{}, queuedAt, ""
 	}
 	width := stepWidth(rows)
 	for _, r := range rows {
 		var line string
-		if r.mark == stepCurrent {
-			r.took = ""
-		}
-		if r.mark == stepDone || r.mark == stepFailed || r.mark == stepCurrent && r.note != "" {
+		switch {
+		case r.mark == stepDone || r.mark == stepFailed:
+			line = rowLine(r, stepMarks[r.mark], width)
+		case r.mark == stepCurrent && r.note != "" && r.note != s.printedNote:
+			r.took, s.printedNote = "", r.note
 			line = rowLine(r, stepMarks[r.mark], width)
 		}
 		if line != "" && line != s.printed[r.step] {

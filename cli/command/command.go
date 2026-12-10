@@ -58,9 +58,14 @@ type Env struct {
 	// environment with sh -c, the person's terminal and the CLI's
 	// environment, and gives its exit code. Nil means that stdin or stdout
 	// is not a terminal, so the CLI prints the command.
-	RunAttach     func(command string) (exitCode int, err error)
-	TerminalWidth func() int
+	RunAttach func(command string) (exitCode int, err error)
+	// StdoutSize gives the size of stdout's terminal, for the status block
+	// of a start. Nil means that stdout is not a terminal.
+	StdoutSize func() TerminalSize
 }
+
+// TerminalSize is the size of a terminal, in characters.
+type TerminalSize struct{ Columns, Rows int }
 
 type verb struct {
 	name     string

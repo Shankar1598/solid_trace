@@ -24,6 +24,8 @@ type fakeRun struct {
 	posted    dispatcherapi.Run
 	reads     []dispatcherapi.Run
 	forbidden map[int]bool
+	// noAnswer gives 503 to these reads.
+	noAnswer  map[int]bool
 	sleep     func(context.Context, time.Duration) error
 	attachErr error
 	// dispatcherURL is the URL that the CLI gets with --dispatcher. Each
@@ -32,7 +34,9 @@ type fakeRun struct {
 	// proxied sends each request to the fake Dispatcher as to a proxy.
 	proxied bool
 	now     func() time.Time
-	width   int
+	// width and rows are the size of the terminal (no terminal when width
+	// is 0; 24 rows when rows is 0).
+	width, rows int
 }
 
 type attachResult struct {
@@ -60,6 +64,10 @@ func (f fakeRun) run(t *testing.T, exit *int, args ...string) attachResult {
 			mu.Unlock()
 			if f.forbidden[n] {
 				http.Error(w, `{"error":"forbidden"}`, http.StatusForbidden)
+				return
+			}
+			if f.noAnswer[n] {
+				http.Error(w, `{"error":"unavailable"}`, http.StatusServiceUnavailable)
 				return
 			}
 			run = f.reads[min(n, len(f.reads)-1)]
@@ -100,7 +108,11 @@ func (f fakeRun) run(t *testing.T, exit *int, args ...string) attachResult {
 		env.Now = f.now
 	}
 	if f.width > 0 {
-		env.TerminalWidth = func() int { return f.width }
+		size := command.TerminalSize{Columns: f.width, Rows: f.rows}
+		if size.Rows == 0 {
+			size.Rows = 24
+		}
+		env.StdoutSize = func() command.TerminalSize { return size }
 	}
 	if exit != nil {
 		env.RunAttach = func(command string) (int, error) {

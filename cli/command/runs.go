@@ -97,11 +97,15 @@ func start(ctx context.Context, args []string, env Env) int {
 	return 0
 }
 
-func readThroughNoAnswer[T any](ctx context.Context, env Env, pause time.Duration, read func() (T, error)) (T, error) {
+func readThroughNoAnswer[T any](ctx context.Context, env Env, pause time.Duration, failed func(read int),
+	read func() (T, error)) (T, error) {
 	for n := 1; ; n++ {
 		v, err := read()
 		if err == nil || ctx.Err() != nil || !noAnswer(err) || n == noAnswerReads {
 			return v, err
+		}
+		if failed != nil {
+			failed(n)
 		}
 		if err := env.Sleep(ctx, pause); err != nil {
 			return v, err
@@ -357,7 +361,7 @@ func wait(ctx context.Context, args []string, env Env) int {
 		return 1
 	}
 	for {
-		read, readErr := readThroughNoAnswer(ctx, env, waitPoll, func() ([]dispatcherapi.Run, error) {
+		read, readErr := readThroughNoAnswer(ctx, env, waitPoll, nil, func() ([]dispatcherapi.Run, error) {
 			got := make([]dispatcherapi.Run, 0, len(unique))
 			for _, id := range unique {
 				run, err := client.Get(ctx, id)

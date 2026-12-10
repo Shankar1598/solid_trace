@@ -7,6 +7,8 @@ import (
 	"os/signal"
 	"syscall"
 	"unsafe"
+
+	"github.com/solidtrace/cli/command"
 )
 
 func attachRunner(stdin, stdout *os.File) func(string) (int, error) {
@@ -16,19 +18,20 @@ func attachRunner(stdin, stdout *os.File) func(string) (int, error) {
 	return nil
 }
 
-func terminalWidth(f *os.File) func() int {
+// terminalSize gives 80 by 24 for a terminal that does not give its size.
+func terminalSize(f *os.File) func() command.TerminalSize {
 	if !isTerminal(f) {
 		return nil
 	}
 	fd := f.Fd()
-	return func() int {
+	return func() command.TerminalSize {
 		var size struct{ rows, columns, x, y uint16 }
 		_, _, errno := syscall.Syscall(syscall.SYS_IOCTL, fd, uintptr(syscall.TIOCGWINSZ),
 			uintptr(unsafe.Pointer(&size)))
-		if errno != 0 {
-			return 0
+		if errno != 0 || size.columns == 0 || size.rows == 0 {
+			return command.TerminalSize{Columns: 80, Rows: 24}
 		}
-		return int(size.columns)
+		return command.TerminalSize{Columns: int(size.columns), Rows: int(size.rows)}
 	}
 }
 

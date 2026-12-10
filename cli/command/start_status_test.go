@@ -129,25 +129,54 @@ func TestOnATerminalTheStatusBlockIsDrawnAgainInPlaceWithTheTimeOfEachStep(t *te
 	}
 }
 
-func TestOnANarrowTerminalEachLineOfTheBlockIsCutSoThatItDoesNotWrap(t *testing.T) {
-	now, sleep := clockFrom(74, 1)
+func TestOnANarrowTerminalTheReasonGoesUnderItsStepOnLinesThatDoNotWrap(t *testing.T) {
+	now, sleep := clockFrom(74, 2)
 	f := fakeRun{posted: queuedEnv(""), now: now, sleep: sleep, width: 40, reads: []dispatcherapi.Run{
 		withSteps(queuedEnv(notPlaced), envStepNames, sec(0), sec(10), nil, nil, nil, nil, nil)}}
 	got := f.run(t, exitCode(0), "env", "start", "--project", "shop", "--region", "asia-south1")
 
+	block := func(mark, took string) []string {
+		return []string{
+			"Dev environment r1 on env-asia-south1 …",
+			"  ✓ queued              0s",
+			"  ✓ VM created         10s",
+			"  " + mark + " placed          " + took,
+			"      waiting for a VM: the Runner has",
+			"      not placed the Execution on a",
+			"      machine yet",
+			"  · started",
+			"  · cloned",
+			"  · setup returned",
+			"  · shell ready",
+		}
+	}
+	checkFrames(t, got.stdout, envQueuedLine, block("⠋", "1m 04s"), block("⠙", "1m 05s"))
+	if got.code != 1 || !strings.HasPrefix(got.stderr, "solidtrace env start: the wait stopped, and the dev environment goes on.") {
+		t.Errorf("exit %d, stderr %q; want 1 and that the wait stopped", got.code, got.stderr)
+	}
+}
+
+func TestOnATerminalAWordLongerThanALineIsCutIntoLines(t *testing.T) {
+	now, sleep := clockFrom(74, 1)
+	f := fakeRun{posted: queuedEnv(""), now: now, sleep: sleep, width: 20, reads: []dispatcherapi.Run{
+		withSteps(queuedEnv("no ZONE_RESOURCE_POOL_EXHAUSTED"), envStepNames, sec(0), sec(10), nil, nil, nil, nil,
+			nil)}}
+	got := f.run(t, exitCode(0), "env", "start", "--project", "shop", "--region", "asia-south1")
+
 	checkFrames(t, got.stdout, envQueuedLine, []string{
-		"Dev environment r1 on env-asia-south1 …",
-		"  ✓ queued              0s",
-		"  ✓ VM created         10s",
-		"  ⠋ placed          1m 04s  waiting fo…",
+		"Dev environment r1…",
+		"  ✓ queued        …",
+		"  ✓ VM created    …",
+		"  ⠋ placed        …",
+		"      no",
+		"      ZONE_RESOURCE",
+		"      _POOL_EXHAUST",
+		"      ED",
 		"  · started",
 		"  · cloned",
 		"  · setup returned",
 		"  · shell ready",
 	})
-	if got.code != 1 || !strings.HasPrefix(got.stderr, "solidtrace env start: the wait stopped, and the dev environment goes on.") {
-		t.Errorf("exit %d, stderr %q; want 1 and that the wait stopped", got.code, got.stderr)
-	}
 }
 
 func TestWhenStdoutIsNotATerminalTheWaitPrintsOneLineForEachChange(t *testing.T) {
@@ -440,5 +469,163 @@ func TestStartInteractiveWithNoAttachShowsTheCurrentStepWithAStillMarkWhenTheWai
 	if got.code != 0 || len(got.ran) != 0 || !strings.HasPrefix(after, want) {
 		t.Errorf("exit %d, ran %q, and after the block:\n%s\nwant exit 0, no attach, and:\n%s", got.code, got.ran,
 			after, want)
+	}
+}
+
+func TestAFailureThatTheLastReadDidNotSeeShowsTheFailedStepFromTheEndedRun(t *testing.T) {
+	const setupFailed = "the setup failed: the setup command (exit 7) failed: exit status 7"
+	stopped := withSteps(dispatcherapi.Run{State: dispatcherapi.StateStopped, Kind: dispatcherapi.RunEnvironment,
+		MachineKind: "env-asia-south1", Reason: setupFailed}, envStepNames, sec(0), sec(10), sec(70), sec(72), sec(73),
+		nil, nil)
+	reads := []dispatcherapi.Run{withSteps(queuedEnv(notPlaced), envStepNames, sec(0), sec(10), nil, nil, nil, nil,
+		nil), stopped}
+	now, sleep := clockFrom(74, 0)
+
+	onTerminal := fakeRun{posted: queuedEnv(""), reads: reads, now: now, sleep: sleep, width: 200}.run(t,
+		exitCode(0), "env", "start", "--project", "shop", "--region", "asia-south1")
+	checkFrames(t, onTerminal.stdout, envQueuedLine, []string{envHeader,
+		"  ✓ queued              0s",
+		"  ✓ VM created         10s",
+		"  ⠋ placed          1m 04s  " + notPlaced,
+		"  · started",
+		"  · cloned",
+		"  · setup returned",
+		"  · shell ready",
+	}, []string{envHeader,
+		"  ✓ queued              0s",
+		"  ✓ VM created         10s",
+		"  ✓ placed          1m 00s",
+		"  ✓ started             2s",
+		"  ✓ cloned              1s",
+		"  ✗ setup returned          " + setupFailed,
+		"  · shell ready",
+	})
+
+	plain := fakeRun{posted: queuedEnv(""), reads: reads}.run(t, nil, "env", "start", "--project", "shop",
+		"--region", "asia-south1")
+	want := envQueuedLine + envHeader + "\n" +
+		"  ✓ queued              0s\n" +
+		"  ✓ VM created         10s\n" +
+		"  … placed                  " + notPlaced + "\n" +
+		"  ✓ placed          1m 00s\n" +
+		"  ✓ started             2s\n" +
+		"  ✓ cloned              1s\n" +
+		"  ✗ setup returned          " + setupFailed + "\n"
+	if plain.stdout != want {
+		t.Errorf("not on a terminal, stdout:\n%s\nwant:\n%s", plain.stdout, want)
+	}
+	for how, got := range map[string]attachResult{"on a terminal": onTerminal, "not on a terminal": plain} {
+		if got.code != 1 || len(got.ran) != 0 {
+			t.Errorf("%s: exit %d, ran %q; want 1 and no attach", how, got.code, got.ran)
+		}
+	}
+}
+
+func TestWhenStdoutIsNotATerminalTheSameReasonOnTheNextStepIsNotPrintedAgain(t *testing.T) {
+	const notStarted = "starting on a machine: the wrapper has not started the Execution yet"
+	f := fakeRun{posted: queuedEnv(""), reads: []dispatcherapi.Run{
+		withSteps(queuedEnv(notPlaced), envStepNames, sec(0), nil, nil, nil, nil, nil, nil),
+		withSteps(queuedEnv(notPlaced), envStepNames, sec(0), sec(10), nil, nil, nil, nil, nil),
+		withSteps(queuedEnv(notStarted), envStepNames, sec(0), sec(10), sec(70), nil, nil, nil, nil),
+		withSteps(shell(dispatcherapi.ExecutionRunning, true), envStepNames, sec(0), sec(10), sec(70), sec(72), sec(73),
+			sec(74), sec(75)),
+	}}
+	got := f.run(t, nil, "env", "start", "--project", "shop", "--region", "asia-south1")
+
+	want := envQueuedLine + envHeader + "\n" +
+		"  ✓ queued              0s\n" +
+		"  … VM created              " + notPlaced + "\n" +
+		"  ✓ VM created         10s\n" +
+		"  ✓ placed          1m 00s\n" +
+		"  … started                 " + notStarted + "\n" +
+		"  ✓ started             2s\n" +
+		"  ✓ cloned              1s\n" +
+		"  ✓ setup returned      1s\n" +
+		"  ✓ shell ready         1s\n" +
+		"Dev environment r1 is ready on agent-vm-x1.\n"
+	if got.code != 0 || !strings.HasPrefix(got.stdout, want) {
+		t.Errorf("exit %d\nstdout:\n%s\nwant exit 0 and the start:\n%s", got.code, got.stdout, want)
+	}
+}
+
+func TestOnATerminalWithTooFewRowsForTheBlockTheWaitPrintsOneLineForEachChange(t *testing.T) {
+	reads := []dispatcherapi.Run{withSteps(queuedEnv(notPlaced), envStepNames, sec(0), sec(10), nil, nil, nil, nil, nil),
+		withSteps(shell(dispatcherapi.ExecutionRunning, true), envStepNames, sec(0), sec(10), sec(70), sec(72), sec(73),
+			sec(74), sec(75))}
+	now, sleep := clockFrom(74, 0)
+	short := fakeRun{posted: queuedEnv(""), reads: reads, now: now, sleep: sleep, width: 200, rows: 8}.run(t, nil,
+		"env", "start", "--project", "shop", "--region", "asia-south1")
+
+	want := envQueuedLine + envHeader + "\n" +
+		"  ✓ queued              0s\n" +
+		"  ✓ VM created         10s\n" +
+		"  … placed                  " + notPlaced + "\n" +
+		"  ✓ placed          1m 00s\n" +
+		"  ✓ started             2s\n" +
+		"  ✓ cloned              1s\n" +
+		"  ✓ setup returned      1s\n" +
+		"  ✓ shell ready         1s\n" +
+		"Dev environment r1 is ready on agent-vm-x1.\n"
+	if short.code != 0 || !strings.HasPrefix(short.stdout, want) || strings.Contains(short.stdout, "\x1b") {
+		t.Errorf("8 rows: exit %d\nstdout:\n%q\nwant exit 0, no cursor code, and the start:\n%s", short.code,
+			short.stdout, want)
+	}
+
+	now, sleep = clockFrom(74, 0)
+	fits := fakeRun{posted: queuedEnv(""), reads: reads, now: now, sleep: sleep, width: 200, rows: 9}.run(t, nil,
+		"env", "start", "--project", "shop", "--region", "asia-south1")
+	if draws := len(redraw.FindAllString(fits.stdout, -1)); fits.code != 0 || draws != 2 {
+		t.Errorf("9 rows: exit %d and %d draws, want exit 0 and the block drawn 2 times\nstdout:\n%q", fits.code,
+			draws, fits.stdout)
+	}
+}
+
+func TestWhileTheDispatcherDoesNotAnswerTheWaitSaysSo(t *testing.T) {
+	queued := withSteps(queuedEnv(notPlaced), envStepNames, sec(0), sec(10), nil, nil, nil, nil, nil)
+	reads := []dispatcherapi.Run{queued, queued, queued,
+		withSteps(shell(dispatcherapi.ExecutionRunning, true), envStepNames, sec(0), sec(10), sec(70), sec(72), sec(73),
+			sec(74), sec(75))}
+	now, sleep := clockFrom(74, 0)
+	onTerminal := fakeRun{posted: queuedEnv(""), reads: reads, noAnswer: map[int]bool{1: true, 2: true}, now: now,
+		sleep: sleep, width: 200}.run(t, nil, "env", "start", "--project", "shop", "--region", "asia-south1")
+
+	block := func(mark, took string, more ...string) []string {
+		return append([]string{envHeader,
+			"  ✓ queued              0s",
+			"  ✓ VM created         10s",
+			"  " + mark + " placed          " + took + "  " + notPlaced,
+			"  · started",
+			"  · cloned",
+			"  · setup returned",
+			"  · shell ready",
+		}, more...)
+	}
+	after := checkFrames(t, onTerminal.stdout, envQueuedLine, block("⠋", "1m 04s"),
+		block("⠙", "1m 05s", "  the Dispatcher does not answer (read 1 of 30)"),
+		block("⠹", "1m 06s", "  the Dispatcher does not answer (read 2 of 30)"),
+		[]string{envHeader,
+			"  ✓ queued              0s",
+			"  ✓ VM created         10s",
+			"  ✓ placed          1m 00s",
+			"  ✓ started             2s",
+			"  ✓ cloned              1s",
+			"  ✓ setup returned      1s",
+			"  ✓ shell ready         1s",
+		})
+	if onTerminal.code != 0 || !strings.HasPrefix(after, "Dev environment r1 is ready on agent-vm-x1.\n") {
+		t.Errorf("on a terminal: exit %d, and after the block:\n%s", onTerminal.code, after)
+	}
+
+	plain := fakeRun{posted: queuedEnv(""), reads: reads, noAnswer: map[int]bool{1: true, 2: true}}.run(t, nil,
+		"env", "start", "--project", "shop", "--region", "asia-south1")
+	want := envQueuedLine + envHeader + "\n" +
+		"  ✓ queued              0s\n" +
+		"  ✓ VM created         10s\n" +
+		"  … placed                  " + notPlaced + "\n" +
+		"The Dispatcher does not answer. The CLI reads the Run again, 29 times at most.\n" +
+		"  ✓ placed          1m 00s\n"
+	if plain.code != 0 || !strings.HasPrefix(plain.stdout, want) {
+		t.Errorf("not on a terminal: exit %d\nstdout:\n%s\nwant exit 0 and the start:\n%s", plain.code, plain.stdout,
+			want)
 	}
 }

@@ -186,7 +186,9 @@ type Run struct {
 	Executions []Execution `json:"executions,omitempty"`
 	// StartSteps are the steps of the Run's current start in a terminal
 	// (a dev environment, a take-over, or a start in a terminal), in
-	// order. None for a Run that ended or that runs headless.
+	// order. None for a Run that runs headless. An ended Run gives the
+	// steps of its last start only when that start ended before shell
+	// ready, so that the CLI shows the step that failed.
 	StartSteps []RunStep `json:"start_steps,omitempty"`
 	// PRURL is the link of the Run's PR, from the agent's first pr call
 	// ("" when the Run has no PR).
