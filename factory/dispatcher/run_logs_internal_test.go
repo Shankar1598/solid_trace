@@ -310,7 +310,7 @@ func TestTheLogsCallOfAnExecutionThatDoesNotRunGets409AndRecordsNoEvent(t *testi
 	}
 }
 
-func TestTheExecutionStartedEventNamesTheLogsProjectOfAnExecutionThatSendsLogs(t *testing.T) {
+func TestTheExecutionStartedEventNamesTheLogsProjectOfAnExecutionThatSendsLogsAlsoForATakeOver(t *testing.T) {
 	w := newAdminWorld(t)
 	w.solidTrace.EventStoreDown(true)
 	d := w.d
@@ -319,15 +319,21 @@ func TestTheExecutionStartedEventNamesTheLogsProjectOfAnExecutionThatSendsLogs(t
 	addFileExecution(t, w, "r1", factoryFile{Logs: runLogs})
 	addFileExecution(t, w, "r2", factoryFile{Logs: runLogs})
 	addFileExecution(t, w, "r3", factoryFile{})
-	decodedTask(t, callTaskAs(t, d, "r1-e", `{"knows_mcp_servers":true,"knows_logs":true}`))
+	addFileExecution(t, w, "r4", factoryFile{Logs: runLogs})
+	if _, err := d.store.db.Exec(`UPDATE executions SET form = ?, taken_over_by_id = '9', taken_over_by_name = 'Cy'
+		WHERE id = 'r4-e'`, dispatcherapi.FormInteractive); err != nil {
+		t.Fatal(err)
+	}
+	for _, execution := range []string{"r1-e", "r3-e", "r4-e"} {
+		decodedTask(t, callTaskAs(t, d, execution, `{"knows_mcp_servers":true,"knows_logs":true}`))
+	}
 	decodedTask(t, callTaskAs(t, d, "r2-e", `{"knows_mcp_servers":true}`))
-	decodedTask(t, callTaskAs(t, d, "r3-e", `{"knows_mcp_servers":true,"knows_logs":true}`))
 
 	projects := map[any]any{}
 	for _, ev := range eventsOf(t, d.store, eventExecutionStarted) {
 		projects[ev["execution.id"]] = ev["logs.project"]
 	}
-	want := map[any]any{"r1-e": "run-logs", "r2-e": nil, "r3-e": nil}
+	want := map[any]any{"r1-e": "run-logs", "r2-e": nil, "r3-e": nil, "r4-e": "run-logs"}
 	if len(projects) != len(want) {
 		t.Fatalf("the execution_started events name the Logs Projects %v, want %v", projects, want)
 	}

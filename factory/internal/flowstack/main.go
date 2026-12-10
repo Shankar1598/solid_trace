@@ -19,6 +19,7 @@ import (
 
 	"github.com/solidtrace/factory/dispatcher"
 	"github.com/solidtrace/factory/internal/factorytest"
+	"github.com/solidtrace/factory/internal/factorytest/testvector"
 )
 
 func main() {
@@ -67,16 +68,14 @@ func run() int {
 	return 0
 }
 
-// envVector names a Vector program, as the wrapper tests read it. With
-// one, the wrappers send the Run Logs of a Factory file's [logs].
-const envVector = "FACTORYTEST_VECTOR"
-
-// withVector gives the wrappers the Vector of envVector, and no Docker
-// program, so that Vector never reads the containers of this machine.
+// withVector gives the wrappers the Vector of testvector.Env, and no
+// Docker program, so that Vector never reads the containers of this
+// machine. With it, the wrappers send the Run Logs of a Factory file's
+// [logs].
 func withVector(e *factorytest.Env) {
-	if program := os.Getenv(envVector); program != "" {
+	if program := os.Getenv(testvector.Env); program != "" {
 		e.Runner.UseVector(program)
-		e.Runner.NoDockerProgram()
+		e.Runner.EmptyDocker()
 	}
 }
 

@@ -21,13 +21,10 @@ import (
 	"time"
 
 	"github.com/solidtrace/cli/dispatcherapi"
+	"github.com/solidtrace/factory/internal/factorytest/testvector"
 	"github.com/solidtrace/factory/internal/killboundary"
 	"gopkg.in/yaml.v3"
 )
-
-// envTestVector names the real Vector program (0.63.0) for the tests that
-// run it. With none, they skip.
-const envTestVector = "FACTORYTEST_VECTOR"
 
 const testLogsKey = "st_run-logs-key-for-the-vector-tests"
 
@@ -106,9 +103,9 @@ func TestTheVectorConfigurationReadsTheContainersOnlyWithDockerAndAlwaysTheListe
 // validate runs vector validate on f with the real Vector.
 func validate(t *testing.T, f vectorFile) {
 	t.Helper()
-	program := os.Getenv(envTestVector)
+	program := os.Getenv(testvector.Env)
 	if program == "" {
-		t.Logf("no %s, so vector validate does not run", envTestVector)
+		t.Logf("no %s, so vector validate does not run", testvector.Env)
 		return
 	}
 	b, err := json.Marshal(f)
@@ -399,9 +396,9 @@ func (in *testIngest) got() []map[string]any {
 
 func realVector(t *testing.T) string {
 	t.Helper()
-	program := os.Getenv(envTestVector)
+	program := os.Getenv(testvector.Env)
 	if program == "" {
-		t.Skipf("no %s: this test runs the real Vector", envTestVector)
+		t.Skipf("no %s: this test runs the real Vector", testvector.Env)
 	}
 	return program
 }
