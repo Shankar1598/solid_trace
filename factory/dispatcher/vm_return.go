@@ -39,11 +39,14 @@ func waitForVMReturn(tx *sql.Tx, runID, id, lost string, started bool, at time.T
 	if r.lostBeforeShell > maxLostBeforeShell {
 		return r, stopEnvironment(tx, runID, reasonLostBeforeShell(r.lostBeforeShell), started)
 	}
-	res, err := tx.Exec(`UPDATE runs SET state = ?, reason = ?, vm_lost_at = ?, question = '', summary = '',
+	// A VM lost after the wrapper started queues a new start. A VM lost
+	// before that keeps the start that the person waits on.
+	res, err := tx.Exec(`UPDATE runs SET state = ?, reason = ?, vm_lost_at = ?,
+		start_queued_at = CASE WHEN state = ? THEN ? ELSE start_queued_at END, question = '', summary = '',
 		take_over_by_id = (SELECT taken_over_by_id FROM executions WHERE id = ?),
 		take_over_by_name = (SELECT taken_over_by_name FROM executions WHERE id = ?)
 		WHERE id = ? AND (state = ? OR (state = ? AND NOT ?))`, dispatcherapi.StateQueued,
-		reasonWaitingForVMReturn(lost), at.UnixMicro(), id, id, runID, dispatcherapi.StateTakenOver,
+		reasonWaitingForVMReturn(lost), at.UnixMicro(), dispatcherapi.StateTakenOver, at.UnixMicro(), id, id, runID, dispatcherapi.StateTakenOver,
 		dispatcherapi.StateQueued, started)
 	if err != nil {
 		return r, err

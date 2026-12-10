@@ -184,6 +184,10 @@ type Run struct {
 	Summary string `json:"summary,omitempty"`
 	// Executions are the Run's Executions, oldest first.
 	Executions []Execution `json:"executions,omitempty"`
+	// StartSteps are the steps of the Run's current start in a terminal
+	// (a dev environment, a take-over, or a start in a terminal), in
+	// order. None for a Run that ended or that runs headless.
+	StartSteps []RunStep `json:"start_steps,omitempty"`
 	// PRURL is the link of the Run's PR, from the agent's first pr call
 	// ("" when the Run has no PR).
 	PRURL string `json:"pr_url,omitempty"`
@@ -672,6 +676,28 @@ const (
 	DefaultEnvironmentIdleLimit  = time.Hour
 	DefaultEnvironmentTotalLimit = 12 * time.Hour
 )
+
+// The steps of a Run's start that the Dispatcher sees (RunStep.Step). In
+// RunStep order, they come before the wrapper's steps StepCloned,
+// StepSetup and StepReady.
+const (
+	// StepQueued: a person asked for the start.
+	StepQueued = "queued"
+	// StepVMCreated: the create command of the start's VM returned. Only a
+	// start for which the Dispatcher creates a VM has it.
+	StepVMCreated = "VM created"
+	// StepPlaced: the Runner put the Execution on a machine.
+	StepPlaced = "placed"
+	// StepStarted: the wrapper took its task.
+	StepStarted = "started"
+)
+
+// RunStep is a step of a Run's start, with the Dispatcher's time when the
+// Run reached it. At is nil while the Run has not reached it.
+type RunStep struct {
+	Step string     `json:"step"`
+	At   *time.Time `json:"at,omitempty"`
+}
 
 // The start steps of a dev environment's Execution (StartStep.Step), in
 // their order.

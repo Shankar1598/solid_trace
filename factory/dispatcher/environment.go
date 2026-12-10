@@ -326,6 +326,11 @@ const eventStartStep = "start_step"
 
 var startSteps = []string{dispatcherapi.StepCloned, dispatcherapi.StepSetup, dispatcherapi.StepReady}
 
+// stepColumns are the columns of executions that keep the first time of
+// each start step of the wrapper.
+var stepColumns = map[string]string{dispatcherapi.StepCloned: "cloned_at", dispatcherapi.StepSetup: "setup_at",
+	dispatcherapi.StepReady: "ready_at"}
+
 func (d *Dispatcher) startStep(w http.ResponseWriter, r *http.Request, e storedExecution) {
 	var step dispatcherapi.StartStep
 	if !decode(w, r, &step, "the body must be a JSON object with step and at") {
@@ -361,11 +366,10 @@ func (s *store) recordStartStep(executionID string, step dispatcherapi.StartStep
 	if state != dispatcherapi.ExecutionRunning {
 		return errEnded
 	}
-	if step.Step == dispatcherapi.StepReady {
-		if _, err := tx.Exec(`UPDATE executions SET ready_at = ? WHERE id = ? AND ready_at IS NULL`, at.UnixMicro(),
-			executionID); err != nil {
-			return err
-		}
+	column := stepColumns[step.Step]
+	if _, err := tx.Exec(`UPDATE executions SET `+column+` = ? WHERE id = ? AND `+column+` IS NULL`, at.UnixMicro(),
+		executionID); err != nil {
+		return err
 	}
 	details := map[string]any{"execution.id": executionID, "step.name": step.Step,
 		"step.wrapper_time": step.At.UTC().Format(time.RFC3339Nano)}
