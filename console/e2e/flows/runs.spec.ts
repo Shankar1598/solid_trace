@@ -463,7 +463,7 @@ test('a member sets their Personal Bitbucket token, starts a dev environment ove
   expect(errors).toEqual([])
 })
 
-test('the next dev environment of a branch restores the work that the last one did not commit, and --fresh does not', async ({ browser }) => {
+test('the next dev environment of a branch restores the work that the last one did not commit, mounts no kept disk, and --fresh does not', async ({ browser }) => {
   test.setTimeout(240_000)
   const memberPage = await signedInPage(browser, MEMBER)
   const errors = watchErrors(memberPage)
@@ -505,6 +505,8 @@ test('the next dev environment of a branch restores the work that the last one d
     const screen = await typeInShell('cat restore.txt && echo read-$((1+2))', 'read-3')
     expect(screen).toContain(`SolidTrace: restored the work that was not committed from ${first} (`)
     expect(screen).toContain(`work-${RUN}\nread-3`)
+    const home = await typeInShell('test -e ~/previous || echo no-previous-$((2+3))', 'no-previous-5')
+    expect(home).not.toContain('are at ~/previous')
     await stop(second)
 
     start('--fresh')
