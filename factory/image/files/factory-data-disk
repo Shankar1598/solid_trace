@@ -1,0 +1,79 @@
+#!/bin/sh
+# Mounts the data disk of a dev environment's VM at boot, before containerd, Docker and Nomad
+# (the unit factory-data-disk.service of factory/image/agent-vm.sh).
+#
+# The data disk is the disk with the device name "data" (FACTORY_DATA_DISK gives another path,
+# for the tests). A VM with no data disk, such as an agent VM, mounts nothing. An empty disk
+# gets an ext4 file system on the whole device, with the label factory-data and no partition
+# table: a data disk never has a root partition that the kernel could take as the root. The
+# disk is mounted at /var/lib/factory-data, and its folders workspace, home, docker and
+# containerd at /workspace, the run user's home, /var/lib/docker and /var/lib/containerd. At
+# the first use, home gets a copy of the image's home of the run user.
+#
+# A disk that is there but that the script cannot use (another file system or label, a
+# partition table, a format or a mount that fails) is a failure. Then Nomad does not start, so
+# no Execution writes to the boot disk by mistake. The error goes to the serial console.
+set -eu
+
+disk="${FACTORY_DATA_DISK:-/dev/disk/by-id/google-data}"
+data=/var/lib/factory-data
+run_user=agent
+
+fail() {
+  echo "factory-data-disk: $*" >&2
+  exit 1
+}
+
+if command -v udevadm >/dev/null 2>&1; then
+  udevadm settle --timeout=60 || true
+fi
+if [ ! -e "$disk" ]; then
+  echo "factory-data-disk: no data disk at $disk: the VM mounts nothing"
+  exit 0
+fi
+device="$(readlink -f "$disk")"
+[ -b "$device" ] || fail "the data disk $disk is not a block device"
+home="$(getent passwd "$run_user" | cut -d: -f6)"
+[ -n "$home" ] || fail "the image has no run user $run_user"
+
+if ! mountpoint -q "$data"; then
+  # blkid exits 2 when the device has no file system and no partition table.
+  probe="$(blkid -p -o export "$device" || true)"
+  if [ -z "$probe" ]; then
+    echo "factory-data-disk: the data disk $device is empty: making ext4 with the label factory-data"
+    mkfs.ext4 -q -L factory-data "$device" || fail "could not make a file system on the data disk $device"
+    probe="$(blkid -p -o export "$device" || true)"
+  fi
+  type="$(printf '%s\n' "$probe" | sed -n 's/^TYPE=//p')"
+  label="$(printf '%s\n' "$probe" | sed -n 's/^LABEL=//p')"
+  table="$(printf '%s\n' "$probe" | sed -n 's/^PTTYPE=//p')"
+  [ -z "$table" ] && [ "$type" = ext4 ] && [ "$label" = factory-data ] ||
+    fail "the data disk $device is not empty and is not ext4 with the label factory-data" \
+      "(file system '$type', label '$label', partition table '$table'): the VM does not use it"
+  mkdir -p "$data"
+  mount -t ext4 "$device" "$data" || fail "could not mount the data disk $device at $data"
+fi
+
+if [ ! -d "$data/home" ]; then
+  rm -rf "$data/home.new"
+  cp -a "$home" "$data/home.new" || fail "could not copy $home to the data disk"
+  mv "$data/home.new" "$data/home"
+fi
+if [ ! -d "$data/workspace" ]; then
+  install -d -o "$run_user" -g "$(id -g "$run_user")" -m 755 "$data/workspace"
+fi
+install -d -o root -g root -m 710 "$data/docker"
+install -d -o root -g root -m 711 "$data/containerd"
+
+# bind FOLDER TARGET: mounts the data disk's FOLDER at TARGET.
+bind() {
+  mkdir -p "$2"
+  if ! mountpoint -q "$2"; then
+    mount --bind "$data/$1" "$2" || fail "could not mount $data/$1 at $2"
+  fi
+}
+bind workspace /workspace
+bind home "$home"
+bind docker /var/lib/docker
+bind containerd /var/lib/containerd
+echo "factory-data-disk: the data disk $device is at $data, with /workspace, $home, /var/lib/docker and /var/lib/containerd"

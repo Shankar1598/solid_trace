@@ -1,0 +1,136 @@
+#!/usr/bin/env bash
+# Runs the data disk's boot script (files/factory-data-disk) as root in a privileged container
+# of the recipe's base image, on loop devices: an empty disk, the same disk at the next boot,
+# no disk, a disk with a partition table and an ext4 disk with another label. The container
+# sees the host's /dev, so it can make loop devices; the test detaches them at its end.
+set -uo pipefail
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+repo="$(cd "$here/../.." && pwd)"
+base="$(awk 'toupper($1) == "FROM" { print $2; exit }' "$repo/factory/local/agent-machine/Dockerfile")"
+container="factory-data-disk-test-$$"
+
+cleanup() {
+  docker exec "$container" sh -c 'for l in $(cat /loops 2>/dev/null); do losetup -d "$l"; done' >/dev/null 2>&1
+  docker rm -f "$container" >/dev/null 2>&1
+}
+trap cleanup EXIT
+
+passed=0
+failed=0
+check() {
+  local name="$1" out status
+  shift
+  out="$(set -e; "$@" 2>&1)"
+  status=$?
+  if [ "$status" = 0 ]; then
+    echo "PASS  $name"
+    passed=$((passed + 1))
+  else
+    echo "FAIL  $name"
+    printf '%s\n' "$out" | tail -n 15 | sed 's/^/        /'
+    failed=$((failed + 1))
+  fi
+}
+want() { echo "want: $*" >&2; return 1; }
+as_root() { docker exec -i -u root "$container" "$@"; }
+as_agent() { docker exec -i -u agent "$container" "$@"; }
+
+docker run -d --name "$container" --privileged -v /dev:/dev -v "$here/files:/files:ro" -m 256m \
+  --entrypoint sleep "$base" infinity >/dev/null || { echo "FAIL  no container of $base"; exit 1; }
+as_root sh -c 'useradd --create-home --shell /bin/bash agent && echo from-the-image >/home/agent/image-file &&
+  chown agent:agent /home/agent/image-file && install -m 755 /files/factory-data-disk /usr/local/sbin/factory-data-disk' ||
+  { echo "FAIL  no run user and script in the container"; exit 1; }
+
+# loop NAME: a new loop device on a 64 MB file NAME, whose path it prints.
+loop() {
+  as_root sh -c 'truncate -s 64M "/$1" && l="$(losetup --find --show "/$1")" && echo "$l" >>/loops && echo "$l"' sh "$1"
+}
+mounts="/workspace /home/agent /var/lib/docker /var/lib/containerd /var/lib/factory-data"
+mounted() { as_root mountpoint -q "$1"; }
+unmount() { as_root sh -c "for m in $mounts; do ! mountpoint -q \$m || umount \$m; done"; }
+boot() { as_root env FACTORY_DATA_DISK="$1" /usr/local/sbin/factory-data-disk; }
+
+no_disk_mounts_nothing() {
+  boot /dev/disk/by-id/google-data || want "exit 0 with no data disk"
+  for m in $mounts; do
+    ! mounted "$m" || want "nothing mounted at $m"
+  done
+}
+
+disk="$(loop data.img)" || { echo "FAIL  no loop device"; exit 1; }
+
+empty_disk_gets_ext4_and_the_folders() {
+  local probe
+  boot "$disk" || want "the boot script to run on an empty disk"
+  probe="$(as_root blkid -p -o export "$disk")"
+  grep -q -x 'TYPE=ext4' <<<"$probe" || want "ext4 on the whole device, got: $probe"
+  grep -q -x 'LABEL=factory-data' <<<"$probe" || want "the label factory-data, got: $probe"
+  ! grep -q '^PTTYPE=' <<<"$probe" || want "no partition table, got: $probe"
+  for m in $mounts; do
+    mounted "$m" || want "a mount at $m"
+  done
+  [ "$(as_root findmnt -n -o SOURCE /var/lib/factory-data)" = "$disk" ] || want "the disk at /var/lib/factory-data"
+  [ "$(as_root cat /home/agent/image-file)" = from-the-image ] || want "the image's home copied to the disk"
+  [ "$(as_root stat -c %U /home/agent/image-file)" = agent ] || want "the copy owned by the run user"
+  [ "$(as_root stat -c '%U %a' /workspace)" = "agent 755" ] || want "/workspace owned by the run user, mode 755"
+  [ "$(as_root stat -c '%U %a' /var/lib/docker)" = "root 710" ] || want "/var/lib/docker owned by root, mode 710"
+  as_agent sh -c 'echo ignored >/workspace/ignored.txt && echo mine >/home/agent/mine.txt' ||
+    want "the run user writes in /workspace and its home"
+  as_root sh -c 'echo layer >/var/lib/docker/layer && echo content >/var/lib/containerd/content'
+}
+
+next_boot_keeps_the_files() {
+  unmount
+  as_root test ! -e /workspace/ignored.txt || want "no file in /workspace on the boot disk"
+  as_root sh -c 'echo new >/home/agent/new-in-image'
+  boot "$disk" || want "the boot script to run at the next boot"
+  boot "$disk" || want "a second run of the boot script to exit 0"
+  [ "$(as_root cat /workspace/ignored.txt)" = ignored ] || want "the workspace's file kept"
+  [ "$(as_root cat /home/agent/mine.txt)" = mine ] || want "the home's file kept"
+  [ "$(as_root cat /var/lib/docker/layer /var/lib/containerd/content | tr '\n' ' ')" = "layer content " ] ||
+    want "the Docker data kept"
+  as_root test ! -e /home/agent/new-in-image || want "no second copy of the image's home"
+  [ "$(as_root sh -c 'findmnt -n -o TARGET /var/lib/factory-data | wc -l')" = 1 ] || want "the disk mounted once"
+  unmount
+}
+
+refused() {
+  local device="$1" message="$2" out
+  if out="$(boot "$device" 2>&1)"; then
+    want "the boot script to fail on $device, but it ran: $out"
+  fi
+  grep -q -F -- "$message" <<<"$out" || want "the message '$message', got: $out"
+  for m in $mounts; do
+    ! mounted "$m" || want "nothing mounted at $m"
+  done
+}
+
+partitioned_disk_is_refused() {
+  local other
+  other="$(loop partitioned.img)"
+  # A DOS partition table with one Linux partition from sector 2048.
+  as_root sh -c 'printf "\000\000\000\000\203\000\000\000\000\010\000\000\000\010\000\000" |
+      dd of="$1" bs=1 seek=446 conv=notrunc status=none &&
+    printf "\125\252" | dd of="$1" bs=1 seek=510 conv=notrunc status=none' sh "$other"
+  as_root blkid -p -o export "$other" | grep -q '^PTTYPE=' || want "a partition table on the test disk"
+  refused "$other" "partition table 'dos'"
+}
+
+disk_with_another_label_is_refused() {
+  local other
+  other="$(loop other.img)"
+  as_root mkfs.ext4 -q -L something-else "$other"
+  refused "$other" "label 'something-else'"
+  [ "$(as_root blkid -p -o value -s LABEL "$other")" = something-else ] || want "the disk not formatted again"
+}
+
+check "with no data disk, the boot script mounts nothing" no_disk_mounts_nothing
+check "an empty disk gets ext4 on the whole device, with the folders and a copy of the image's home" empty_disk_gets_ext4_and_the_folders
+check "at the next boot, the disk keeps the workspace, the home and the Docker data, and the home is not copied again" next_boot_keeps_the_files
+check "a disk with a partition table is refused, and nothing is mounted" partitioned_disk_is_refused
+check "an ext4 disk with another label is refused, and not formatted again" disk_with_another_label_is_refused
+
+echo
+echo "$passed passed, $failed failed"
+[ "$failed" = 0 ]
