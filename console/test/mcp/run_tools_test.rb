@@ -354,6 +354,19 @@ class McpRunToolsTest < ActiveSupport::TestCase
     assert_equal 1.5, got["events"][1].dig("details", "logs.drain_seconds")
   end
 
+  test "get_run's logs range starts at the first Execution that had [logs] and ends at the end of the newest one, not at a later event" do
+    stub_run("r1", summary("r1", state: "done", executions: 2, closed: true),
+      [ event(1, "2026-11-15T10:00:00Z", "execution_started", "execution.id" => "x1"),
+        event(2, "2026-11-15T10:10:00Z", "execution_ended", "execution.id" => "x1"),
+        event(3, "2026-11-15T10:20:00Z", "execution_started", "execution.id" => "x2", "logs.project" => "run-logs"),
+        event(4, "2026-11-15T10:40:00Z", "execution_ended", "execution.id" => "x2"),
+        event(5, "2026-11-18T09:00:00Z", "pr_outcome", "run.pr.outcome" => "merged") ])
+
+    got = call_tool(:get_run, user: @user, run: "r1").json["logs"]
+
+    assert_equal [ "2026-11-15T10:19:00.000Z", "2026-11-15T10:41:00.000Z" ], got.values_at("from", "to")
+  end
+
   test "get_run gives no logs for a Run whose Executions sent no Run Logs, and a live Run's range ends after now" do
     stub_run("r1", summary("r1", state: "running"), [ event(1, "2026-11-15T10:00:00Z", "execution_started", "execution.id" => "x1") ])
     assert_nil call_tool(:get_run, user: @user, run: "r1").json["logs"]

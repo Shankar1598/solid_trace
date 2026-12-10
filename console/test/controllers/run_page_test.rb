@@ -309,6 +309,20 @@ class RunPageTest < ActionDispatch::IntegrationTest
       view["events"][2..4].map { |e| e.values_at("kind", "detail") }
   end
 
+  test "a logs_stopped event with a reason shows the reason, after the drain time when it has one" do
+    list = [
+      event(1, "2026-10-03T10:01:00Z", "execution_started", "running", "execution.id" => "x1", "logs.project" => "run-logs"),
+      event(2, "2026-10-03T10:31:00Z", "logs_stopped", "running", "execution.id" => "x1", "logs.drain_seconds" => 10.04,
+        "logs.reason" => "Vector did not stop in 10 s"),
+      event(3, "2026-10-03T10:32:00Z", "logs_stopped", "running", "execution.id" => "x2", "logs.reason" => "Vector exited: 78")
+    ]
+    stub_run(list)
+    sign_in_as(@member)
+
+    assert_equal [ "Vector stopped after 10.0 s: Vector did not stop in 10 s", "Vector exited: 78" ],
+      page["events"][1..2].map { |e| e["detail"] }
+  end
+
   test "a Run with no Run Logs has no Logs link, and a Logs Project outside the Organization gives no path" do
     stub_run
     stub_artifact("artifacts/report.md", "Fixed.", "text/markdown")

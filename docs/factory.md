@@ -273,7 +273,7 @@ A task Run can send the output of its dev stack and its tests to SolidTrace, as 
 
 **Set it up.** Upgrade the Dispatcher and bake the agent VM image again first (see [Operate](#operate)).
 
-1. An Admin makes a Project for the Run Logs, such as `run-logs`, in Console (Projects, then New project), and sets its Retention to 7 days. The Logs are of test runs, and 7 days is sufficient to examine a Run that failed some days before. Do not use the Agent Project: one Retention applies to its transcripts and to these Logs. Do not use the repository's own Project: its Monitors would fire on test errors.
+1. An Admin makes a Project for the Run Logs, such as `run-logs`, in Console (Projects, then New project), and sets its Retention to 7 days. The Logs are of test runs, and 7 days is enough to look at a Run that failed some days before. Do not use the Agent Project: one Retention applies to its transcripts and to these Logs. Do not use the repository's own Project: its Monitors would fire on test errors.
 2. The Admin copies a key of that Project (the Logs page of an empty Project shows it as `Authorization: Bearer <key>`, and the MCP tool `create_key` makes one). Then the Admin sets it as a [Run secret](#mcp-servers-in-runs) of the Project whose Runs send the Logs:
 
    ```sh
@@ -303,9 +303,11 @@ A task Run can send the output of its dev stack and its tests to SolidTrace, as 
 
 **How it works.** After the checkout, the wrapper starts one Vector for the Execution, as the agent's user, in a cgroup of its own. Vector sends the Logs to `/api/logs` through Squid. At the end, after the container step, the wrapper stops Vector and gives it at most 10 seconds to send the last lines. A take-over that keeps the checkout reads the files from their end, because the Execution before sent their earlier lines. The key is masked as each Run secret is.
 
-**The Run events** show what occurred: `logs_started` (Vector sends the Logs), `logs_not_sent` (with `logs.reason`, for example a key that the ingest refused, or Vector that stopped early) and `logs_stopped` (with `logs.drain_seconds`, the time that Vector took to send the last lines and stop).
+**The Run events** show what happened: `logs_started` (Vector sends the Logs), `logs_not_sent` (with `logs.reason`, for example a key that the ingest refused, or Vector that stopped early) and `logs_stopped` (with `logs.drain_seconds`, the time that Vector took to send the last lines and stop).
 
-**Read them** with the **Logs** link of the Run page. It opens the Logs explorer of the Project with the Query `where run_id == "<run id>"` and the time of the Run. Over MCP, `get_run` gives `logs` with the Project, the Query and the range, and `query_logs` reads them.
+**Read them** with the **Logs** link of the Run page. The link shows when an Execution of the Run had `[logs]`, also when nothing was sent: then the events say `logs_not_sent`. It opens the Logs explorer of the Project of the newest such Execution, with the Query `where run_id == "<run id>"`. Its range starts at the first Execution that had `[logs]` and ends at the end of the newest one, with one minute before and after. Over MCP, `get_run` gives `logs` with the Project, the Query and the range, and `query_logs` reads them.
+
+**A Log keeps the time that its line gives.** A line with a time outside the range of the Run is not in the range of the link. For example, a test that freezes the clock writes lines with an old time. To find these Logs, query `where run_id == "<run id>"` with a wider range.
 
 - **A Log failure never fails a Run.** When Vector does not start, or stops early, the Run continues, and `logs_not_sent` gives the reason.
 - **A missing Run secret fails the Run at its start**, with the reason, as it does for an MCP server.

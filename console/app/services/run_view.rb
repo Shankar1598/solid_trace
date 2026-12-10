@@ -15,7 +15,7 @@ class RunView
     "logs_not_sent" => "logs.reason",
   }.freeze
   # The Run Logs' times come from the agent VM's clock, and the last ones
-  # arrive after the Run's last event.
+  # arrive after the end of their Execution.
   LOGS_MARGIN = 1.minute
 
   attr_reader :organization, :id
@@ -120,16 +120,16 @@ class RunView
     end
   end
 
-  # The Project, the Query and the range that read the Run Logs of the
-  # Run's newest Execution that sent some. nil: no Execution sent any.
+  # The Project, the Query and the range that read the Run Logs. The range
+  # covers each Execution of the Run that had [logs], and the Project is the
+  # newest one's. nil: no Execution had [logs].
   def self.logs(run, events)
-    executions = executions(run, events).select { |e| e[:start] }
-    sent = executions.select { |e| e[:logs_project] }
-    return nil if sent.empty?
+    had = executions(run, events).select { |e| e[:start] && e[:logs_project] }
+    return nil if had.empty?
 
-    to = executions.any? { |e| e[:live] } ? Time.current : Time.iso8601(events.last["time"])
-    { project: sent.last[:logs_project], query: "where run_id == \"#{run['id']}\"",
-      from: (Time.iso8601(sent.first[:start]) - LOGS_MARGIN).utc.iso8601(3), to: (to + LOGS_MARGIN).utc.iso8601(3) }
+    to = had.any? { |e| e[:live] } ? Time.current : had.map { |e| Time.iso8601(e[:end] || events.last["time"]) }.max
+    { project: had.last[:logs_project], query: "where run_id == \"#{run['id']}\"",
+      from: (Time.iso8601(had.first[:start]) - LOGS_MARGIN).utc.iso8601(3), to: (to + LOGS_MARGIN).utc.iso8601(3) }
   end
 
   def initialize(organization:, id:)
