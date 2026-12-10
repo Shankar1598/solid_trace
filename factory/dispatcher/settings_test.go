@@ -277,11 +277,17 @@ func TestABitbucketConnectionKeepsTheEmailOfAnAPIToken(t *testing.T) {
 	}
 
 	for name, save := range map[string]dispatcherapi.SaveConnection{
-		"another kind":    {Kind: fakesource.Kind, Token: "x", Email: "bot@example.com"},
-		"no @":            {Kind: "bitbucket", Token: "x", Email: "bot.example.com"},
-		"two lines":       {Kind: "bitbucket", Token: "x", Email: "bot@example.com\nother@example.com"},
-		"a space":         {Kind: "bitbucket", Token: "x", Email: "bot @example.com"},
-		"more than 254 B": {Kind: "bitbucket", Token: "x", Email: "bot@" + strings.Repeat("e", 251)},
+		"another kind":     {Kind: fakesource.Kind, Token: "x", Email: "bot@example.com"},
+		"no @":             {Kind: "bitbucket", Token: "x", Email: "bot.example.com"},
+		"two lines":        {Kind: "bitbucket", Token: "x", Email: "bot@example.com\nother@example.com"},
+		"a space":          {Kind: "bitbucket", Token: "x", Email: "bot @example.com"},
+		"a vertical tab":   {Kind: "bitbucket", Token: "x", Email: "bot\v@example.com"},
+		"a NUL":            {Kind: "bitbucket", Token: "x", Email: "bot@example.com\x00"},
+		"an escape":        {Kind: "bitbucket", Token: "x", Email: "bot@exa\x1b[2Jmple.com"},
+		"a NEL":            {Kind: "bitbucket", Token: "x", Email: "bot@example.com\u0085x"},
+		"a line separator": {Kind: "bitbucket", Token: "x", Email: "bot@exa\u2028mple.com"},
+		"a no-break space": {Kind: "bitbucket", Token: "x", Email: "bot@exa\u00a0mple.com"},
+		"more than 254 B":  {Kind: "bitbucket", Token: "x", Email: "bot@" + strings.Repeat("e", 251)},
 	} {
 		if a := dana.API("PUT", "/api/v1/connections/other", save); a.Status != http.StatusBadRequest ||
 			!strings.Contains(string(a.Body), "email") {

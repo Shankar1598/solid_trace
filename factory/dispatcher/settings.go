@@ -250,14 +250,25 @@ var (
 	// connectionPattern is a connection's name.
 	connectionPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
 	// emailPattern is the email of an Atlassian account: one '@' with
-	// text on each side and no space or line break. validEmail also
-	// limits its length.
-	emailPattern = regexp.MustCompile(`^[^\s@]+@[^\s@]+$`)
+	// text on each side. validEmail also limits its length and its
+	// characters.
+	emailPattern = regexp.MustCompile(`^[^@]+@[^@]+$`)
 )
 
 // validEmail tells if s is an email that a connection can keep: at most
-// 254 bytes, as RFC 5321 limits a path.
-func validEmail(s string) bool { return len(s) <= 254 && emailPattern.MatchString(s) }
+// 254 bytes, as RFC 5321 limits a path, and only graphic characters that
+// are not spaces, so that a terminal shows it as one cell of one line.
+func validEmail(s string) bool {
+	if len(s) > 254 || !emailPattern.MatchString(s) {
+		return false
+	}
+	for _, r := range s {
+		if !unicode.IsGraphic(r) || unicode.IsSpace(r) {
+			return false
+		}
+	}
+	return true
+}
 
 // cleanSettings puts the values in their stored form, or says what is
 // wrong.
@@ -411,7 +422,7 @@ func (d *Dispatcher) saveConnection(w http.ResponseWriter, r *http.Request, p pe
 			" connection takes an email (the email of the account of an Atlassian API token)")
 		return
 	case save.Email != "" && !validEmail(save.Email):
-		writeProblem(w, http.StatusBadRequest, "the email of an Atlassian API token must be one line with an '@' "+
+		writeProblem(w, http.StatusBadRequest, "the email of an Atlassian API token must be one line with an '@', and no space or control character "+
 			"(at most 254 characters), not "+quote(save.Email))
 		return
 	}
