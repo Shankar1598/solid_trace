@@ -82,8 +82,6 @@ func TestGCEsNoticeAsksAgainAfterATimeoutAndAfterAnError(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- notice.Wait(context.Background()) }()
 
-	// The first read, a wait that fails, a read again, then waits that
-	// time out after 1 s.
 	for deadline := time.Now().Add(10 * time.Second); calls.Load() < 5; time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatalf("%d calls in 10 s, want a wait again after the error and after a timeout", calls.Load())
@@ -103,10 +101,6 @@ func TestGCEsNoticeAsksAgainAfterATimeoutAndAfterAnError(t *testing.T) {
 	}
 }
 
-// Go never sends a request to loopback through a proxy, and reads the
-// proxy environment one time in a process, so a fake metadata server
-// cannot show a client that uses the proxy. On GCE the metadata server is
-// link-local, and the machine can have HTTP_PROXY set.
 func TestGCEsNoticeUsesNoProxy(t *testing.T) {
 	notice := newGCENotice(defaultMetadataURL, &bytes.Buffer{})
 	transport, ok := notice.http.Transport.(*http.Transport)

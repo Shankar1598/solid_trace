@@ -1,8 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # An Organization's Projects, as its Project pickers list them, with each
-  # one's volume over the last 24 hours.
   class ListProjects < Base
     description "Lists an Organization's Projects: the slug other tools take, the name, the description " \
                 "of what the Project holds, to pick the Project to query, log_retention_days, how many days back its Logs go, " \
@@ -14,7 +12,6 @@ module McpTools
     read_only!
     takes_organization
 
-    # The volume of a Project EventStore didn't answer for.
     NO_VOLUME = { logs_per_hour: 0, bytes_per_hour: 0, files: 0 }.freeze
 
     def run
@@ -31,8 +28,6 @@ module McpTools
 
     private
 
-    # Each Project's volume by its id, with its rates rounded, or nil when
-    # EventStore can't answer: the Projects are still listed.
     def volumes_of(projects)
       return {} if projects.empty?
 
@@ -45,8 +40,6 @@ module McpTools
       nil
     end
 
-    # A rate as a whole number, or to two places under 1, so a quiet
-    # Project's few Logs don't round to none.
     def rounded(rate)
       rate = rate.to_f
       rate.positive? && rate < 1 ? rate.round(2) : rate.round

@@ -8,8 +8,6 @@ import (
 	"time"
 )
 
-// seedProjectSlug adds a Project's row, with its slug, to the Console
-// database.
 func seedProjectSlug(t *testing.T, sqlitePath string, projectID uint32, slug string) {
 	t.Helper()
 	db, err := sql.Open("sqlite3", sqlitePath)
@@ -24,7 +22,6 @@ func seedProjectSlug(t *testing.T, sqlitePath string, projectID uint32, slug str
 	}
 }
 
-// sourceValidation is what validate says of a Query's source, and its chips.
 type sourceValidation struct {
 	Errors []queryProblem  `json:"errors"`
 	Source *string         `json:"source"`
@@ -69,13 +66,10 @@ func TestAQueryNamesItsLogsByLogsOrTheProjectsSlugInBrackets(t *testing.T) {
 		}
 	}
 
-	// The source alone is a Query the Builder shows, with no clauses.
 	if v := validateSource(t, env, 123, "['my-api']\n"); string(v.Chips) == "null" {
 		t.Errorf("Expected chips for the source alone, got none and %+v", v.Errors)
 	}
 
-	// Another name is a mistake at the name, though validate still gives it,
-	// so the explorer can open the Project it names.
 	others := map[string]queryProblem{
 		`['other-api'] | where level == "error"`: {Line: 1, Column: 1, EndLine: 1, EndColumn: 14},
 		"\n  ['2fa']\n| take 5":                  {Line: 2, Column: 3, EndLine: 2, EndColumn: 10},
@@ -100,7 +94,6 @@ func TestAQueryNamesItsLogsByLogsOrTheProjectsSlugInBrackets(t *testing.T) {
 	}
 	runQuery(t, env, 123, queryRequest{Query: `['my-api'] | where level == "error"`, From: allTime.from, To: allTime.to})
 
-	// A Project Console doesn't know has no slug to check against.
 	if v := validateSource(t, env, 456, `['other-api'] | where level == "error"`); len(v.Errors) != 0 {
 		t.Errorf("Expected no mistakes for a Project Console doesn't know, got %+v", v.Errors)
 	}

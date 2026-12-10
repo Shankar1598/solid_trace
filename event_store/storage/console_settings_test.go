@@ -9,8 +9,6 @@ import (
 	"testing"
 )
 
-// settingsTablesDDL copies the tables ConsoleSettings reads from
-// console/db/schema.rb, which owns them.
 const settingsTablesDDL = `
 PRAGMA journal_mode=WAL;
 
@@ -38,8 +36,6 @@ CREATE TABLE projects (
 );
 `
 
-// newConsoleDB creates a Console-shaped database and returns its path and a
-// read-write connection standing in for Console.
 func newConsoleDB(t *testing.T) (string, *sql.DB) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "solid_trace.sqlite3")
@@ -111,7 +107,6 @@ func assertLogRetentionDays(t *testing.T, settings *ConsoleSettings, projectID u
 func TestConsoleSettings_FreshInstallHasSQLOnAndThirtyDayRetention(t *testing.T) {
 	path, console := newConsoleDB(t)
 	addProject(t, console, 1, nil)
-	// Console isn't running: its connection is closed and the WAL files are gone.
 	console.Close()
 
 	settings := openConsoleSettings(t, path)
@@ -191,7 +186,6 @@ func TestConsoleSettings_ARetentionBelowOneDayIsAnError(t *testing.T) {
 			t.Errorf("LogRetentionDays(%d) = %d, want an error", projectID, days)
 		}
 	}
-	// Both Projects still exist, so neither may look deleted.
 	got, err := settings.ProjectLogRetention()
 	if want := map[uint32]int{1: 0, 2: 0}; err != nil || !maps.Equal(got, want) {
 		t.Errorf("ProjectLogRetention() = %v, %v; want %v", got, err, want)
@@ -230,7 +224,6 @@ func TestConsoleSettings_TheTextMatchBudgetIs4GiBUntilAnInstanceAdminSetsIt(t *t
 	settings := openConsoleSettings(t, path)
 	assertTextMatchBudget(t, settings, 4<<30)
 
-	// A row saved for another setting has the column's default.
 	setInstanceSettings(t, console, true, 30)
 	assertTextMatchBudget(t, settings, 4<<30)
 
@@ -240,8 +233,6 @@ func TestConsoleSettings_TheTextMatchBudgetIs4GiBUntilAnInstanceAdminSetsIt(t *t
 	assertTextMatchBudget(t, settings, 0)
 }
 
-// A Console that hasn't run its migration yet has no budget column: reading
-// the budget fails, and the other instance settings still read.
 func TestConsoleSettings_AConsoleWithoutTheBudgetColumnFailsOnlyTheBudget(t *testing.T) {
 	path, console := newConsoleDB(t)
 	setInstanceSettings(t, console, true, 14)
@@ -270,7 +261,6 @@ func TestConsoleSettings_TheLogReadThreadsAre0UntilAnInstanceAdminSetsThem(t *te
 	settings := openConsoleSettings(t, path)
 	assertLogReadThreads(t, settings, 0)
 
-	// A row saved for another setting has the column's default.
 	setInstanceSettings(t, console, true, 30)
 	assertLogReadThreads(t, settings, 0)
 
@@ -282,9 +272,6 @@ func TestConsoleSettings_TheLogReadThreadsAre0UntilAnInstanceAdminSetsThem(t *te
 	assertLogReadThreads(t, settings, 0)
 }
 
-// Threads outside 0 to 64, which only Console's validations prevent, and a
-// Console that hasn't run its migration yet are errors, which the query app
-// takes as 0.
 func TestConsoleSettings_LogReadThreadsOutOfRangeOrMissingAreAnError(t *testing.T) {
 	path, console := newConsoleDB(t)
 	setInstanceSettings(t, console, true, 14)
@@ -320,7 +307,6 @@ func TestConsoleSettings_LogsStayOnLocalDiskFor24HoursUntilAnInstanceAdminChange
 	settings := openConsoleSettings(t, path)
 	assertLocalCacheHours(t, settings, 24)
 
-	// A row saved for another setting has the column's default.
 	setInstanceSettings(t, console, true, 30)
 	assertLocalCacheHours(t, settings, 24)
 
@@ -330,9 +316,6 @@ func TestConsoleSettings_LogsStayOnLocalDiskFor24HoursUntilAnInstanceAdminChange
 	}
 }
 
-// Hours outside 0 to 720, which only Console's validations prevent, and a
-// Console that hasn't run its migration yet are errors, which leave the
-// hours last set as they are.
 func TestConsoleSettings_LocalCacheHoursOutOfRangeOrMissingAreAnError(t *testing.T) {
 	path, console := newConsoleDB(t)
 	setInstanceSettings(t, console, true, 14)

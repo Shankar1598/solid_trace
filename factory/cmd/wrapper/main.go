@@ -1,10 +1,3 @@
-// Command wrapper is the program that each Execution runs on the agent
-// machine. The Runner starts it with the configuration that the wrapper
-// package names (WRAPPER_*). With the argument stop-hook, it is the
-// harness's Stop hook (wrapper.StopHook). With harness-env, it starts the
-// harness of a take-over in its hc terminal (wrapper.HarnessEnv). With the
-// argument version, it prints its version (the release that
-// factory/image/build gives it).
 package main
 
 import (

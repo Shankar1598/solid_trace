@@ -1,32 +1,11 @@
 # frozen_string_literal: true
 
-# A secret a user makes in their settings that lets a client act as that
-# user (GLOSSARY: API token). The secret is shown once when the token is
-# made; Console keeps only its SHA-256 digest and finds the token by it.
-#
-# A token with no Scope acts as its user over the MCP server, as all tokens
-# did before Scopes. A token with Scopes (Oauth::Scopes) can do only what
-# they give, in its one Organization. It can have limits:
-# - agent_session_ids: the Agent sessions that sessions:write and
-#   sessions:read reach; sessions:read always has the list;
-# - project: the one Project that mcp:read reads.
-# A token with an expiry stops working at that time. EventStore reads these
-# columns for the agent ingest API.
-#
-# The Dispatcher's token is the one token with tokens:create: an Admin makes
-# it with Oauth::Scopes::DISPATCHER and no limit. It makes child tokens
-# (issue_child!) for its Admin in its Organization, each with some of the
-# Scopes it can give, the limits that go with them and an expiry no later
-# than its own. A child works only while its parent works, and revoking the
-# parent deletes each child (the foreign key on parent_id).
 class ApiToken < ApplicationRecord
   PREFIX = "st_"
   SECRET_BYTES = 32
   # last_used_at is written at most this often, so a busy client doesn't take
   # SQLite's write lock on every call.
   TOUCH_EVERY = 1.minute
-  # An Agent session id: the harness's id for it, such as a UUID. No dots or
-  # slashes, as EventStore puts it in paths.
   AGENT_SESSION_ID = /\A[A-Za-z0-9][A-Za-z0-9_-]{0,127}\z/
   MAX_AGENT_SESSION_IDS = 100
 
@@ -39,16 +18,8 @@ class ApiToken < ApplicationRecord
   validates :name, presence: true, length: { maximum: 100 }
   validates :token_digest, presence: true, uniqueness: true
   validate :scopes_in_registry, :limits_fit_scopes
-  # Checked at save of a new token: later the expiry passes, or the user
-  # leaves, and live? refuses the token then.
   validate :organization_of_user, :expiry_in_future, :dispatcher_of_admin, :child_fits_parent, on: :create
 
-  # Makes a token for user and returns it with its secret, which is never
-  # stored. Raises ActiveRecord::RecordInvalid when a field is refused.
-  # scopes are names; organization_id, expires_at, agent_session_ids and
-  # project_id are as a form sends them. agent_session_ids goes as it was
-  # sent: an empty list is refused, as no list would reach every Agent
-  # session.
   def self.issue!(user:, name:, scopes: [], organization_id: nil, expires_at: nil, agent_session_ids: nil, project_id: nil,
                   parent: nil)
     secret = PREFIX + SecureRandom.urlsafe_base64(SECRET_BYTES)
@@ -59,17 +30,12 @@ class ApiToken < ApplicationRecord
     [ token, secret ]
   end
 
-  # Makes a child token of parent, for parent's user in parent's
-  # Organization, and returns it with its secret. It also deletes parent's
-  # children that have expired, so they do not collect. Raises
-  # ActiveRecord::RecordInvalid when the child would be wider than parent.
   def self.issue_child!(parent:, name:, scopes:, expires_at:, agent_session_ids: nil, project_id: nil)
     parent.children.where(expires_at: ..Time.current).delete_all
     issue!(user: parent.user, name: name, scopes: scopes, organization_id: parent.organization_id,
            expires_at: expires_at, agent_session_ids: agent_session_ids, project_id: project_id, parent: parent)
   end
 
-  # The token whose secret this is, or nil.
   def self.find_by_secret(secret)
     return nil unless secret.is_a?(String) && secret.start_with?(PREFIX)
 
@@ -80,36 +46,26 @@ class ApiToken < ApplicationRecord
     Digest::SHA256.hexdigest(secret)
   end
 
-  # Whether the token works now: not expired, and its user is still a
-  # member of its Organization. A revoked token has no row, and a member who
-  # leaves an Organization loses its tokens (OrganizationUser).
-  # A child works only while its parent works.
   def live?(now: Time.current)
     (expires_at.nil? || expires_at > now) &&
       (organization_id.nil? || user.organization_users.exists?(organization_id: organization_id)) &&
       (parent_id.nil? || parent&.live?(now: now) == true)
   end
 
-  # Whether this is the Dispatcher's token: the one that makes child tokens.
   def dispatcher?
     scopes.is_a?(Array) && scopes.include?(Oauth::Scopes::TOKENS_CREATE)
   end
 
-  # The Scopes that a child of this token can have: its own but
-  # tokens:create, and the Scopes it gives only to children. None for a
-  # token that is not the Dispatcher's.
   def scopes_for_children
     return [] unless dispatcher?
 
     (scopes - [ Oauth::Scopes::TOKENS_CREATE ]) | Oauth::Scopes::FOR_CHILDREN
   end
 
-  # The Scopes the token acts with: mcp for a token with none.
   def effective_scopes
     scopes.presence || [ Oauth::Scopes::MCP ]
   end
 
-  # Its limits, as introspection and the API tokens page give them.
   def limits
     {
       agent_session_ids: agent_session_ids.presence,
@@ -117,7 +73,6 @@ class ApiToken < ApplicationRecord
     }.compact
   end
 
-  # Records a use, unless one was recorded in the last minute.
   def touch_last_used
     now = Time.current
     return if last_used_at && last_used_at > now - TOUCH_EVERY
@@ -142,8 +97,6 @@ class ApiToken < ApplicationRecord
     dispatcher_scopes_fit
   end
 
-  # tokens:create goes only with the Dispatcher's Scopes, and with no limit,
-  # so the Dispatcher's token has one fixed shape.
   def dispatcher_scopes_fit
     return unless dispatcher? && parent_id.nil?
 
@@ -165,9 +118,6 @@ class ApiToken < ApplicationRecord
     errors.add(:scopes, "Only an Admin of #{organization.name} can make the Dispatcher's token (tokens:create).")
   end
 
-  # A child is never wider than its parent: some of the Scopes the parent
-  # can give, with their limits, in the parent's Organization, for the
-  # parent's user, with an expiry no later than the parent's.
   def child_fits_parent
     return if parent.nil?
     return errors.add(:parent, "That token cannot make child tokens.") unless parent.dispatcher?
@@ -182,7 +132,6 @@ class ApiToken < ApplicationRecord
   end
 
   def child_scopes_fit(names)
-    # A token with no Scope acts as mcp in each Organization.
     errors.add(:scopes, "A child token needs at least one scope.") if names.empty?
     wider = names - parent.scopes_for_children
     return if wider.empty?

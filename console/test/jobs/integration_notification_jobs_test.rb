@@ -4,8 +4,6 @@ require "test_helper"
 require "active_job/test_helper"
 require "webmock/minitest"
 
-# The notification jobs are thin triggers: each only calls the Integration
-# notification module. Behaviour is covered by IntegrationNotificationTest.
 class IntegrationNotificationJobsTest < ActiveJob::TestCase
   SLACK_URL = "https://hooks.slack.com/services/T00/B00/XXX"
 

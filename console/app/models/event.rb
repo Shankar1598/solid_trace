@@ -10,7 +10,7 @@ class Event
     @timestamp = attrs[:timestamp]
     @environment = attrs[:environment]
     @tags = attrs[:tags] || {}
-    @payload = attrs[:payload]  # Pre-loaded if available
+    @payload = attrs[:payload]
   end
 
   def as_json
@@ -24,12 +24,10 @@ class Event
     }
   end
 
-  # Lazy-load payload from Go service
   def payload
     @payload ||= EventStore.get_event(project_id: project_id, event_uuid: uuid)
   end
 
-  # Compatibility methods
   def id
     uuid
   end

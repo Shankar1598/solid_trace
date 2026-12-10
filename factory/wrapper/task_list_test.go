@@ -11,8 +11,6 @@ import (
 	"github.com/solidtrace/factory/internal/factorytest"
 )
 
-// setTaskList saves the Factory settings of the Project shop with the
-// task list on or off, as an Admin. The save keeps the routes.
 func setTaskList(t *testing.T, env *factorytest.Env, on bool) {
 	t.Helper()
 	a := env.Admin().API("PUT", "/api/v1/projects/shop/settings", dispatcherapi.SaveFactorySettings{
@@ -22,15 +20,11 @@ func setTaskList(t *testing.T, env *factorytest.Env, on bool) {
 	}
 }
 
-// startsWithNote is true when the transcript has a message whose content
-// starts with the factory's note in the form of taskList.
 func startsWithNote(transcript []byte, taskList bool) bool {
 	note, _ := json.Marshal(dispatcherapi.CommandsNote(taskList))
 	return bytes.Contains(transcript, append([]byte(`"content":`), note[:len(note)-1]...))
 }
 
-// wantNote fails the test unless the Run's first message starts with the
-// note in the form of taskList, and has the instruction only with it.
 func wantNote(t *testing.T, env *factorytest.Env, taskList bool) {
 	t.Helper()
 	transcript := uploadedTranscript(t, env)
@@ -40,9 +34,6 @@ func wantNote(t *testing.T, env *factorytest.Env, taskList bool) {
 	}
 }
 
-// Each way that starts a Run copies the Project's task list onto it: the
-// first message of its Agent session tells the agent to keep a list of
-// its Agent tasks only when the Project has it on. It is off by default.
 func TestTheFirstMessageTellsTheAgentToKeepATaskListOnlyWhenTheProjectHasItOn(t *testing.T) {
 	agent := func(env *factorytest.Env) {
 		env.Runner.Agent(takeTask, initLine(t), reportStep("--outcome", "done", "--summary", "Fixed"), reply, result,
@@ -99,10 +90,6 @@ func TestTheFirstMessageTellsTheAgentToKeepATaskListOnlyWhenTheProjectHasItOn(t 
 	})
 }
 
-// A take-over that starts the Agent session gives the agent the same first
-// message as a headless Execution, with the instruction when the Project
-// has the task list on. The started event's hash is of that text, so the
-// Agent session page says that the factory said it.
 func TestAnInteractiveStartGivesTheTaskListInstructionWhenTheProjectHasItOn(t *testing.T) {
 	env, ana := newEnv(t)
 	setTaskList(t, env, true)

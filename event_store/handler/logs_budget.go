@@ -17,60 +17,13 @@ import (
 	"github.com/solidtrace/event_store/storage"
 )
 
-// A run's read is sized before it runs, from the counts Log processing keeps
-// (storage.LogVolume), without reading the Logs. A Query that matches text in
-// Logs' messages reads the text of every Log its filters on service and file
-// keep, so it is held to a budget of bytes, which an Instance admin sets on
-// Console's Settings → Instance; any other Query reads little enough, or
-// only the newest page, and is never refused.
-//
-// A run asks with check_budget to be refused over the budget: the Logs
-// explorer and the MCP server ask, as they show the refusal; Dashboard
-// Charts and Monitors don't, and their runs only log the estimate, so that
-// the budget can be checked against them. force runs a Query as written,
-// unsized, at a lower ClickHouse priority. estimate answers the estimate
-// without running the Query.
-//
-// The answers, each with elapsed_ms:
-//
-//   - a refusal, to a run with check_budget and no force:
-//     {"refusal": {"message", "busy", "estimate", "largest_range",
-//     "top_files", "narrower_query"}} (ReadRefusal), status 200: an answer,
-//     not an error;
-//   - a busy refusal, to a heavy run with check_budget or force while the
-//     instance's heavy reads hold every slot (logs_heavy_reads.go): the same,
-//     with busy true, the message to run them one at a time and no ways to
-//     read less; also the answer to a heavy run stopped for a newer one of
-//     its user's (replaces_reads_of), with a message that says so;
-//   - to a run with estimate: {"estimate": {…}, "refusal": {…} or null}, the
-//     estimate (ReadEstimate) and the refusal a checked run would get.
-//
-// A caller tells a refusal from results by its "refusal": a run answers
-// "logs", "table", "buckets" or "refusal", never two of them.
-
-// budgetOptions are a run's fields that say how its read is sized.
 type budgetOptions struct {
-	// CheckBudget asks that a Query over the budget be refused rather than
-	// run.
-	CheckBudget bool `json:"check_budget"`
-	// Force runs the Query as written: it isn't sized, and it runs at a
-	// lower ClickHouse priority.
-	Force bool `json:"force"`
-	// Estimate answers the estimate without running the Query.
-	Estimate bool `json:"estimate"`
-	// ReplacesReadsOf, when set, is who the run is for: a heavy run
-	// replaces their older heavy runs of other Queries or ranges, stopping
-	// them and taking their slot (HeavyReads.Replace). The Logs explorer
-	// sets it, as its user has left the Query they edited; the MCP server
-	// doesn't, so an agent's heavy reads run one at a time.
+	CheckBudget     bool   `json:"check_budget"`
+	Force           bool   `json:"force"`
+	Estimate        bool   `json:"estimate"`
 	ReplacesReadsOf string `json:"replaces_reads_of"`
 }
 
-// ReadEstimate is how much a run of a Query would read over [From, To), by
-// the counts: the Logs its filters on service and file keep, and their kept
-// bytes. A Query that matches text (TextMatch) is OverBudget past
-// BudgetBytes, and Heavy past a quarter of it. A forced run isn't sized: it
-// is Forced and Heavy, with no Logs or bytes.
 type ReadEstimate struct {
 	From        time.Time `json:"from"`
 	To          time.Time `json:"to"`
@@ -83,34 +36,21 @@ type ReadEstimate struct {
 	Forced      bool      `json:"forced"`
 }
 
-// ReadRefusal is a refused run's answer: why, as text a person or an agent
-// reads, and the ways to read less. It never mentions force.
 type ReadRefusal struct {
-	Message string `json:"message"`
-	// Busy says the run was refused because other heavy reads hold every
-	// slot, not for its size: it runs once they end, and has no ways to read
-	// less. Forcing it doesn't help, as a forced read is heavy too.
-	Busy     bool         `json:"busy"`
-	Estimate ReadEstimate `json:"estimate"`
-	// LargestRange is the longest range ending where the Query's does whose
-	// read fits the budget, or nil if not even its last minute does.
-	LargestRange *ReadRange `json:"largest_range"`
-	// TopFiles are the range's busiest Sources the Query's filters keep, by
-	// Logs, at most maxTopFiles.
-	TopFiles []SourceRead `json:"top_files"`
-	// NarrowerQuery is a Query that fits the budget, ready to run, or nil
-	// when none was found.
+	Message       string         `json:"message"`
+	Busy          bool           `json:"busy"`
+	Estimate      ReadEstimate   `json:"estimate"`
+	LargestRange  *ReadRange     `json:"largest_range"`
+	TopFiles      []SourceRead   `json:"top_files"`
 	NarrowerQuery *NarrowerQuery `json:"narrower_query"`
 }
 
-// ReadRange is a range of time and the kept bytes a Query would read in it.
 type ReadRange struct {
 	From  time.Time `json:"from"`
 	To    time.Time `json:"to"`
 	Bytes int64     `json:"bytes"`
 }
 
-// SourceRead is one Service and file's Logs and kept bytes in a range.
 type SourceRead struct {
 	Service string `json:"service"`
 	File    string `json:"file"`
@@ -118,22 +58,14 @@ type SourceRead struct {
 	Bytes   int64  `json:"bytes"`
 }
 
-// NarrowerQuery is a Query and range to run instead.
 type NarrowerQuery struct {
 	Query string    `json:"query"`
 	From  time.Time `json:"from"`
 	To    time.Time `json:"to"`
 }
 
-// maxTopFiles is how many of the busiest files a refusal names.
 const maxTopFiles = 5
 
-// sizeUp sizes a run's read of query, whose text is text, over [from, to),
-// before it runs, and keeps the estimate in run.estimate. It answers the run
-// itself when the run asked for the estimate, or asked to be checked and is
-// over the budget, and then says it has answered. A run that can't be sized
-// runs unsized, unless it has passed its timeout. Otherwise it logs the
-// estimate, and the run goes on.
 func (h *LogsHandler) sizeUp(c *fiber.Ctx, run *run, projectID uint32, text string, query *logquery.Query, from, to time.Time, opts budgetOptions) (answered bool, err error) {
 	budget := h.textMatchBudget()
 	if opts.Force && !opts.Estimate {
@@ -174,9 +106,6 @@ func (h *LogsHandler) sizeUp(c *fiber.Ctx, run *run, projectID uint32, text stri
 	return false, nil
 }
 
-// textMatchBudget is the budget an Instance admin set on Settings →
-// Instance, read for each run so that a change applies from the next one.
-// If it can't be read, it's the default, so that no run fails for it.
 func (h *LogsHandler) textMatchBudget() int64 {
 	budget, err := h.settings.TextMatchBudgetBytes()
 	if err != nil {
@@ -187,11 +116,6 @@ func (h *LogsHandler) textMatchBudget() int64 {
 	return budget
 }
 
-// readThreads gives the request's tagged Log reads the threads an Instance
-// admin set on Settings → Instance (storage.WithReadThreads), read when the
-// request first tags a read, so that a change applies from the next request
-// and a request that tags none doesn't read it. A value that can't be read,
-// or is out of range, is 0, ClickHouse's own default, and is logged.
 func (h *LogsHandler) readThreads(c *fiber.Ctx) error {
 	c.SetUserContext(storage.WithReadThreads(c.UserContext(), sync.OnceValue(func() int {
 		threads, err := h.settings.LogReadThreads()
@@ -204,7 +128,6 @@ func (h *LogsHandler) readThreads(c *fiber.Ctx) error {
 	return c.Next()
 }
 
-// logEstimate logs a run's estimate, and whether it was refused.
 func (h *LogsHandler) logEstimate(run *run, opts budgetOptions, refused bool) {
 	e := run.estimate
 	logger.L.Info("Log read estimate",
@@ -215,16 +138,12 @@ func (h *LogsHandler) logEstimate(run *run, opts budgetOptions, refused bool) {
 		"checked", opts.CheckBudget, "refused", refused)
 }
 
-// readSize is a read sized from the counts: its estimate, and the counts it
-// was made from, which the ways to read less are worked out from.
 type readSize struct {
 	estimate ReadEstimate
 	volume   storage.LogVolume
 	scope    logquery.ReadScope
 }
 
-// sizeRead sizes a read of query over [from, to) against budget, the most
-// kept bytes a Query that matches text may read.
 func (h *LogsHandler) sizeRead(ctx context.Context, projectID uint32, query *logquery.Query, from, to time.Time, budget int64) (readSize, error) {
 	volume, err := h.clickHouse.LogVolume(ctx, projectID, from, to)
 	if err != nil {
@@ -243,7 +162,6 @@ func (h *LogsHandler) sizeRead(ctx context.Context, projectID uint32, query *log
 	return size, nil
 }
 
-// volumeIn is the Logs and kept bytes of a volume's range that scope keeps.
 func volumeIn(volume storage.LogVolume, scope logquery.ReadScope) (logs, bytes float64) {
 	for _, d := range volume.Days {
 		dayLogs, dayBytes := dayVolume(d, scope)
@@ -253,7 +171,6 @@ func volumeIn(volume storage.LogVolume, scope logquery.ReadScope) (logs, bytes f
 	return logs, bytes
 }
 
-// dayVolume is the Logs and kept bytes of a whole day that scope keeps.
 func dayVolume(d storage.DayVolume, scope logquery.ReadScope) (logs, bytes float64) {
 	for _, s := range d.Sources {
 		if scope.Keeps(s.Service, s.File) {
@@ -268,7 +185,6 @@ func round(x float64) int64 {
 	return int64(math.Round(x))
 }
 
-// refusal works out the ways for a read over the budget to read less.
 func (h *LogsHandler) refusal(ctx context.Context, projectID uint32, text string, size readSize) (ReadRefusal, error) {
 	r := ReadRefusal{Estimate: size.estimate, TopFiles: topFiles(size)}
 	largest, err := h.largestRange(ctx, projectID, size)
@@ -278,7 +194,6 @@ func (h *LogsHandler) refusal(ctx context.Context, projectID uint32, text string
 	r.LargestRange = largest
 	e := size.estimate
 	for _, f := range r.TopFiles {
-		// Logs with no file aren't kept by file == "".
 		if f.File == "" {
 			continue
 		}
@@ -294,8 +209,6 @@ func (h *LogsHandler) refusal(ctx context.Context, projectID uint32, text string
 	return r, nil
 }
 
-// topFiles are the busiest Sources in the range that the read's scope
-// keeps, by Logs, at most maxTopFiles.
 func topFiles(size readSize) []SourceRead {
 	type source struct{ service, file string }
 	logs, bytes := map[source]float64{}, map[source]float64{}
@@ -318,10 +231,6 @@ func topFiles(size readSize) []SourceRead {
 	return files[:min(len(files), maxTopFiles)]
 }
 
-// largestRange is the longest range ending where the read's does that fits
-// the budget, to the minute, or nil if not even its last minute fits. It
-// adds up whole days, newest first, then the minutes of the day where the
-// budget runs out, each minute's Logs at the day's kept bytes a Log.
 func (h *LogsHandler) largestRange(ctx context.Context, projectID uint32, size readSize) (*ReadRange, error) {
 	e := size.estimate
 	budget, read := float64(e.BudgetBytes), 0.0
@@ -350,8 +259,6 @@ func (h *LogsHandler) largestRange(ctx context.Context, projectID uint32, size r
 	return rangeTo(e.From, e.To, read), nil
 }
 
-// rangeTo is the range [from, to) and the bytes read in it, or nil if it
-// holds no time.
 func rangeTo(from, to time.Time, bytes float64) *ReadRange {
 	if !from.Before(to) {
 		return nil
@@ -373,7 +280,6 @@ func earliest(a, b time.Time) time.Time {
 	return a
 }
 
-// refusalMessage says why a read was refused, and how to read less.
 func refusalMessage(r ReadRefusal) string {
 	e := r.Estimate
 	var b strings.Builder
@@ -404,7 +310,6 @@ func refusalMessage(r ReadRefusal) string {
 	return b.String()
 }
 
-// bytesText writes bytes in GiB, MiB or KiB, to a tenth.
 func bytesText(bytes int64) string {
 	for _, unit := range []struct {
 		size int64
@@ -417,7 +322,6 @@ func bytesText(bytes int64) string {
 	return strconv.FormatInt(bytes, 10) + " bytes"
 }
 
-// countText writes a count in billions, millions or thousands, to a tenth.
 func countText(n int64) string {
 	for _, unit := range []struct {
 		size float64
@@ -430,13 +334,10 @@ func countText(n int64) string {
 	return strconv.FormatInt(n, 10)
 }
 
-// tenths writes x to a tenth, without a trailing .0.
 func tenths(x float64) string {
 	return strings.TrimSuffix(strconv.FormatFloat(math.Floor(x*10)/10, 'f', 1, 64), ".0")
 }
 
-// durationText writes a range's length in days and hours, or hours and
-// minutes.
 func durationText(d time.Duration) string {
 	days, hours, minutes := int(d/(24*time.Hour)), int(d%(24*time.Hour)/time.Hour), int(d%time.Hour/time.Minute)
 	var parts []string

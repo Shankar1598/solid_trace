@@ -8,8 +8,6 @@ import (
 
 func webhookSecretPurpose(id string) string { return "webhook secret " + id }
 
-// saveWebhookSecret seals and keeps the webhook secret of the
-// Organization's connection with name.
 func (s *store) saveWebhookSecret(organizationID, name, secret string) error {
 	id, err := s.connectionID(organizationID, name)
 	if err != nil {
@@ -32,7 +30,6 @@ func scanWebhookSource(row interface{ Scan(...any) error }) (WebhookSource, erro
 	return source, err
 }
 
-// scanWith scans a row's columns and then more.
 type scanWith struct {
 	row  interface{ Scan(...any) error }
 	more any
@@ -40,8 +37,6 @@ type scanWith struct {
 
 func (s scanWith) Scan(dest ...any) error { return s.row.Scan(append(dest, s.more)...) }
 
-// webhookSource reads the connection with id, and opens its webhook
-// secret (nil when it has none).
 func (s *store) webhookSource(id string) (WebhookSource, []byte, error) {
 	var sealed []byte
 	source, err := scanWebhookSource(scanWith{s.db.QueryRow(`SELECT `+webhookSourceColumns+`, webhook_secret
@@ -56,7 +51,6 @@ func (s *store) webhookSource(id string) (WebhookSource, []byte, error) {
 	return source, secret, err
 }
 
-// webhookSources reads each connection, with no token.
 func (s *store) webhookSources() ([]WebhookSource, error) {
 	rows, err := s.db.Query(`SELECT ` + webhookSourceColumns + ` FROM connections ORDER BY id`)
 	if err != nil {
@@ -74,7 +68,6 @@ func (s *store) webhookSources() ([]WebhookSource, error) {
 	return sources, rows.Err()
 }
 
-// withToken reads the connection with id, and opens its token.
 func (s *store) withToken(id string) (WebhookSource, error) {
 	source, secret, err := s.webhookSource(id)
 	if err != nil {
@@ -86,12 +79,8 @@ func (s *store) withToken(id string) (WebhookSource, error) {
 	return source, err
 }
 
-// dedupeFor is how long the Dispatcher keeps a delivery id.
 const dedupeFor = 7 * 24 * time.Hour
 
-// keepDelivery keeps the time of a verified webhook of the connection,
-// and its delivery id for dedupeFor. It is false when the connection had
-// the delivery id in the last dedupeFor: a repeat that does nothing.
 func (s *store) keepDelivery(connectionID, delivery string, at time.Time) (bool, error) {
 	tx, err := s.db.Begin()
 	if err != nil {

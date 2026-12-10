@@ -14,20 +14,7 @@ import (
 	"time"
 )
 
-// Webhooks (W0, W2). A connection of a kind that sends webhooks (a
-// webhook source) has a webhook URL, /webhooks/<kind>/<connection id>. A
-// webhook is a hint only: when it is verified, the Dispatcher queues
-// "reconcile this connection, this entity" and answers 200 at once. The
-// reconcile step reads the current state from the connection's API and
-// acts on it. A timer runs the same step for the whole connection as a
-// backstop, and the Dispatcher reconciles each connection when it
-// starts.
-
-// WebhookKind is one kind of connection that sends webhooks, such as
-// Notion, Linear or Bitbucket.
 type WebhookKind interface {
-	// Kind is the kind's name: the kind of its connections and the
-	// <kind> of their webhook URLs.
 	Kind() string
 	// Signature gives the bytes that the sender signs with HMAC-SHA256
 	// and the signature that the delivery carries, from the headers and
@@ -43,65 +30,37 @@ type WebhookKind interface {
 	// it. It gives the entities where it found a change and acted, in the
 	// form of Delivery's Entity. It must be safe to run again.
 	Reconcile(ctx context.Context, source WebhookSource, entity string) (changed []string, err error)
-	// Backstop is how often the timer reconciles the connection.
 	Backstop(source WebhookSource) time.Duration
 }
 
-// Delivery is what a verified webhook says.
 type Delivery struct {
-	// ID is the delivery id for the dedupe, such as Linear-Delivery,
-	// Notion's event id or Bitbucket's request UUID.
-	ID string
-	// Entity is the entity to reconcile, such as a ticket or a PR ("" is
-	// the whole connection).
-	Entity string
-	// Ignored is true for a delivery that needs no reconcile step, such
-	// as a push to a work-in-progress ref. The Dispatcher keeps its id
-	// and time, and queues nothing.
+	ID      string
+	Entity  string
 	Ignored bool
 }
 
-// WebhookSource is one connection of a WebhookKind.
 type WebhookSource struct {
-	ID, Name, Kind string
-	// Token is the connection's token (in Reconcile only).
-	Token string
-	// LastWebhook is the time of its last verified webhook (zero is
-	// none).
+	ID, Name, Kind                   string
+	Token                            string
 	LastWebhook                      time.Time
 	organizationID, organizationSlug string
-	// hasSecret is true when the connection has a webhook secret (in
-	// Reconcile only).
-	hasSecret bool
+	hasSecret                        bool
 }
 
-// ErrStaleDelivery is a delivery whose time is outside its kind's window.
 var ErrStaleDelivery = errors.New("the delivery's time is outside the window")
 
-// The limits of the webhook handler.
 const (
-	// MaxWebhookBody is the largest webhook body (413 above it).
-	MaxWebhookBody = 1 << 20
-	// WebhookRateLimit is the most verified webhooks that a connection
-	// can send in a minute (429 above it).
-	WebhookRateLimit = 120
-	// maxDeliveryID is the longest delivery id.
-	maxDeliveryID = 256
-	// reconcileTimeout is the longest time of one reconcile step.
-	reconcileTimeout = 5 * time.Minute
-	// defaultReconcileTick is how often the timer looks for a due
-	// backstop.
+	MaxWebhookBody       = 1 << 20
+	WebhookRateLimit     = 120
+	maxDeliveryID        = 256
+	reconcileTimeout     = 5 * time.Minute
 	defaultReconcileTick = time.Second
 )
 
-// webhookPart is the <kind> or the <connection id> of a webhook URL.
 var webhookPart = regexp.MustCompile(`^[a-z0-9]{1,64}$`)
 
 func webhookPath(kind, id string) string { return "/webhooks/" + kind + "/" + id }
 
-// WebhookHandler serves the webhook listener: POST /webhooks/<kind>/<id>
-// only. Each other path and method gets 404, so the listener serves no
-// part of the API.
 func (d *Dispatcher) WebhookHandler() http.Handler { return http.HandlerFunc(d.webhook) }
 
 func (d *Dispatcher) webhook(w http.ResponseWriter, r *http.Request) {
@@ -173,11 +132,6 @@ func (d *Dispatcher) webhook(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"queued": fresh})
 }
 
-// webhookSetupKind is a kind whose service sends one unsigned request
-// when an Admin adds the webhook, with the secret that it signs the
-// webhooks with, for the Admin to confirm in the service (Notion's
-// verification request). setupToken is true, with the secret, for such a
-// request only.
 type webhookSetupKind interface {
 	setupToken(header http.Header, body []byte) (string, bool)
 }
@@ -191,11 +145,6 @@ func setupOf(kind WebhookKind) (webhookSetupKind, bool) {
 	return setup, ok
 }
 
-// webhookSetup answers a setup request. The Dispatcher trusts nothing in
-// it: it writes the secret in its own log for the operator, who pastes it
-// into the service and saves it as the connection's webhook secret. It
-// queues nothing. The setup requests have a rate limit of their own, so
-// that they cannot use the limit of the verified webhooks.
 func (d *Dispatcher) webhookSetup(w http.ResponseWriter, source WebhookSource, token string) {
 	if wait, ok := d.setupLimits.take(source.ID, d.now().UTC()); !ok {
 		w.Header().Set("Retry-After", retryAfter(wait))
@@ -210,9 +159,6 @@ func (d *Dispatcher) webhookSetup(w http.ResponseWriter, source WebhookSource, t
 	writeJSON(w, http.StatusOK, map[string]bool{"queued": false})
 }
 
-// verified checks the delivery's HMAC-SHA256 signature with the
-// connection's secret, in constant time. A connection with no secret
-// verifies nothing.
 func verified(kind WebhookKind, secret []byte, header http.Header, body []byte) bool {
 	if len(secret) == 0 {
 		return false
@@ -226,8 +172,6 @@ func verified(kind WebhookKind, secret []byte, header http.Header, body []byte) 
 	return hmac.Equal(mac.Sum(nil), signature)
 }
 
-// webhookLimits counts each connection's verified webhooks in the
-// current minute.
 type webhookLimits struct {
 	mu      sync.Mutex
 	windows map[string]webhookWindow
@@ -238,8 +182,6 @@ type webhookWindow struct {
 	count int
 }
 
-// take counts one webhook of the connection at now. It is false, with
-// the wait until the next minute, when the connection is at its limit.
 func (l *webhookLimits) take(connectionID string, now time.Time) (time.Duration, bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -255,33 +197,20 @@ func (l *webhookLimits) take(connectionID string, now time.Time) (time.Duration,
 	return 0, true
 }
 
-// reconcileJob is one queued reconcile step.
 type reconcileJob struct {
 	source, entity string
-	// announced is true when a webhook queued the step; a step that the
-	// timer queued (a backstop) warns of each change that no webhook
-	// announced.
-	announced bool
-	// backstop is true for the timer's step, which warns; the step at
-	// start does not.
-	backstop bool
-	queuedAt time.Time
+	announced      bool
+	backstop       bool
+	queuedAt       time.Time
 }
 
 func (j reconcileJob) key() string { return j.source + "\x00" + j.entity }
 
-// reconcileQueue is the queue of reconcile steps. It holds each
-// (connection, entity) one time: a step that is queued again before it
-// runs runs one time.
 type reconcileQueue struct {
-	mu      sync.Mutex
-	order   []string
-	pending map[string]reconcileJob
-	// announcedAt is the time of the last webhook of each (connection,
-	// entity), for the warning of the backstop.
-	announcedAt map[string]time.Time
-	// reconciledAt is the queuedAt of each connection's last step of the
-	// whole connection that did not fail.
+	mu           sync.Mutex
+	order        []string
+	pending      map[string]reconcileJob
+	announcedAt  map[string]time.Time
 	reconciledAt map[string]time.Time
 	wake         chan struct{}
 }
@@ -312,7 +241,6 @@ func (q *reconcileQueue) add(job reconcileJob, now time.Time) {
 	}
 }
 
-// next takes the oldest queued step.
 func (q *reconcileQueue) next() (reconcileJob, bool) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -326,11 +254,6 @@ func (q *reconcileQueue) next() (reconcileJob, bool) {
 	return job, true
 }
 
-// reconciled records a step of the whole connection that did not fail,
-// and gives the changes that it found and that no webhook announced
-// since the connection's previous such step. A webhook whose own step
-// failed announced its change all the same: the webhooks work. It
-// forgets announcements older than a day.
 func (q *reconcileQueue) reconciled(job reconcileJob, changed []string) []string {
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -359,7 +282,6 @@ func (q *reconcileQueue) reconciled(job reconcileJob, changed []string) []string
 	return left
 }
 
-// reconcileLoop runs the queued reconcile steps, one at a time.
 func (d *Dispatcher) reconcileLoop(ctx context.Context) {
 	for {
 		for {
@@ -407,9 +329,6 @@ func (d *Dispatcher) reconcile(ctx context.Context, job reconcileJob) {
 		return
 	}
 	missed := d.reconciles.reconciled(job, changed)
-	// Only a backstop warns, and only for a connection that can verify a
-	// webhook: one with no secret (polled only) gives no sign of
-	// webhooks that stopped.
 	if job.backstop && source.hasSecret && len(missed) > 0 {
 		last := "never"
 		if !source.LastWebhook.IsZero() {
@@ -422,8 +341,6 @@ func (d *Dispatcher) reconcile(ctx context.Context, job reconcileJob) {
 	}
 }
 
-// backstopLoop queues a reconcile step of each connection at once at
-// start, and then each time its kind's backstop interval passes.
 func (d *Dispatcher) backstopLoop(ctx context.Context, tick time.Duration) {
 	due := map[string]time.Time{}
 	for {

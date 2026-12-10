@@ -16,11 +16,6 @@ import (
 	"github.com/solidtrace/factory/internal/factorytest"
 )
 
-// Dev environments: Runs of the kind environment on environment machine
-// kinds.
-
-// environmentKinds are two agent kinds and two environment kinds, of the
-// maximums 2 and 1.
 var environmentKinds = []dispatcher.MachineKind{
 	{Name: "standard", MemoryMB: 12288},
 	{Name: "large", MemoryMB: 28672},
@@ -28,10 +23,6 @@ var environmentKinds = []dispatcher.MachineKind{
 	{Name: "dev-us-west1", MemoryMB: 30000, Purpose: dispatcher.PurposeEnvironment, Max: 1},
 }
 
-// environmentEnv is a factory test environment with environmentKinds and
-// the Project shop. With a runner, the Project has a repository on the
-// fake Forge. The commands of the environments' VMs do nothing, unless
-// an option of the test sets others.
 func environmentEnv(t *testing.T, options ...factorytest.Option) *factorytest.Env {
 	t.Helper()
 	options = append([]factorytest.Option{func(e *factorytest.Env) {
@@ -43,15 +34,12 @@ func environmentEnv(t *testing.T, options ...factorytest.Option) *factorytest.En
 	return env
 }
 
-// developer is a member with their Personal Bitbucket token, which a dev
-// environment needs.
 func developer(env *factorytest.Env, name string) *factorytest.Person {
 	p := env.Member(name)
 	p.SetForgeToken()
 	return p
 }
 
-// startEnvironment starts a dev environment on kind.
 func startEnvironment(p *factorytest.Person, kind string) factorytest.Answer {
 	return p.API("POST", "/api/v1/runs", map[string]any{"project": "shop", "kind": "environment", "machine_kind": kind})
 }
@@ -75,8 +63,6 @@ func TestADevEnvironmentStartsInATakeOverOnItsEnvironmentKind(t *testing.T) {
 		t.Errorf("the Run is %+v", run)
 	}
 	first := run.ID
-	// Each run event has the kind, the machine kind and the VM, for the
-	// Runs page and the Run page.
 	for i, ev := range env.WaitForRunEvents(first, 3) {
 		if ev["run.kind"] != "environment" || ev["run.machine_kind"] != "dev-us-east1" ||
 			ev["run.vm"] != "env-"+strings.ToLower(first) {
@@ -85,8 +71,6 @@ func TestADevEnvironmentStartsInATakeOverOnItsEnvironmentKind(t *testing.T) {
 		}
 	}
 
-	// With no branch, a dev environment starts from the Project's default
-	// branch.
 	if a := env.Admin().API("PUT", "/api/v1/projects/shop/settings", map[string]string{
 		"repository": "bitbucket.org/example/shop", "base_branch": "develop"}); a.Status != http.StatusOK {
 		t.Fatalf("save the default branch: %d %s", a.Status, a.Body)
@@ -97,19 +81,15 @@ func TestADevEnvironmentStartsInATakeOverOnItsEnvironmentKind(t *testing.T) {
 	if a.Status != http.StatusCreated || run.Title != "Dev environment on dev-us-east1 from develop" {
 		t.Errorf("the start with no branch: %d %s, want the title from develop", a.Status, a.Body)
 	}
-	// solidtrace env list shows the branch that each dev environment
-	// started from, newest first.
 	list := ana.CLI("env", "list", "--dispatcher", env.URL())
 	if want := "environments[2]{id,kind,branch,state,attach}:\n  " + run.ID + ",dev-us-east1,develop,queued,\"\"\n  " +
 		first + ",dev-us-east1,feature/cart,queued,\"\"\n"; list.Code != 0 || !strings.Contains(list.Stdout, want) {
 		t.Errorf("solidtrace env list: exit %d\n%s%s\nwant %s", list.Code, list.Stdout, list.Stderr, want)
 	}
-	// The list has no kept disk: its help says where they are.
 	if !strings.Contains(list.Stdout, "the MCP tool get_run show it") {
 		t.Errorf("solidtrace env list does not say where the kept disks are:\n%s", list.Stdout)
 	}
 
-	// A task Run has the kind task and no machine kind.
 	a = ana.API("POST", "/api/v1/runs", map[string]any{"project": "shop", "prompt": "Fix the cart"})
 	var task dispatcherapi.Run
 	a.JSON(t, &task)
@@ -119,9 +99,6 @@ func TestADevEnvironmentStartsInATakeOverOnItsEnvironmentKind(t *testing.T) {
 	}
 }
 
-// A person's list of dev environments has only the dev environments that
-// the person started and that are not ended: not another person's, not
-// a task Run, and not a stopped one. An admin sees only the admin's own.
 func TestTheListOfDevEnvironmentsHasOnlyThePersonsOwn(t *testing.T) {
 	env := environmentEnv(t)
 	ana, ben := developer(env, "Ana"), developer(env, "Ben")
@@ -154,8 +131,6 @@ func TestTheListOfDevEnvironmentsHasOnlyThePersonsOwn(t *testing.T) {
 	}
 }
 
-// An operator with no environment machine kind has no dev environments:
-// a start is refused with the reason.
 func TestADevEnvironmentNeedsAnEnvironmentKindOfTheOperator(t *testing.T) {
 	env := factorytest.New(t, func(e *factorytest.Env) { e.Config.MachineKinds = environmentKinds[:2] })
 	env.Project("shop")
@@ -209,9 +184,6 @@ func TestAStartIsRefusedWithTheReason(t *testing.T) {
 	}
 }
 
-// A person can give a region in place of the environment kind: the one
-// environment kind whose name ends with -<region>. A region at the end of
-// two kinds' names selects none.
 func TestARegionSelectsTheOneEnvironmentKindWhoseNameEndsWithIt(t *testing.T) {
 	env := environmentEnv(t, func(e *factorytest.Env) {
 		e.Config.MachineKinds = append(append([]dispatcher.MachineKind{}, environmentKinds...),
@@ -232,12 +204,7 @@ func TestARegionSelectsTheOneEnvironmentKindWhoseNameEndsWithIt(t *testing.T) {
 	}
 }
 
-// Starts at the same time on a kind of maximum 2: two get their
-// environment, and each other one is refused with the count. A stop
-// frees a place when its VM is deleted. The maximum of each kind is its
-// own.
 func TestTheMaximumOfAnEnvironmentKindHoldsForStartsAtTheSameTime(t *testing.T) {
-	// With a Runner, the VM loop deletes the VM of a stopped environment.
 	env := environmentEnv(t, factorytest.WithRunner(&kindRunner{kinds: map[string]string{}, nodes: map[string]string{}}))
 	ana := developer(env, "Ana")
 
@@ -279,7 +246,6 @@ func TestTheMaximumOfAnEnvironmentKindHoldsForStartsAtTheSameTime(t *testing.T) 
 		!strings.Contains(string(a.Body), "dev-us-west1 is full (1 of 1)") {
 		t.Errorf("the other kind at its maximum: %d %s, want 409", a.Status, a.Body)
 	}
-	// A task Run does not count.
 	if a := ana.API("POST", "/api/v1/runs", map[string]any{"project": "shop", "prompt": "Fix the cart"}); a.Status != http.StatusCreated {
 		t.Errorf("a task Run: %d %s", a.Status, a.Body)
 	}
@@ -287,16 +253,11 @@ func TestTheMaximumOfAnEnvironmentKindHoldsForStartsAtTheSameTime(t *testing.T) 
 	if a := ana.API("POST", "/api/v1/runs/"+created[0]+"/stop", nil); a.Status != http.StatusOK {
 		t.Fatalf("the stop: %d %s", a.Status, a.Body)
 	}
-	// The place is free when the stopped dev environment's VM is deleted.
 	waitFor(t, "a start after a stop and the delete of its VM", func() bool {
 		return startEnvironment(ana, "dev-us-east1").Status == http.StatusCreated
 	})
 }
 
-// The maximum of a pool counts the VMs that are not deleted. A stopped
-// dev environment whose VM delete fails (and is tried again each minute)
-// keeps its VM, so the next start on a pool of Max 1 is refused, and no
-// second VM is made.
 func TestThePoolMaximumCountsTheVMsThatAreNotDeleted(t *testing.T) {
 	runner := &kindRunner{kinds: map[string]string{}, nodes: map[string]string{}}
 	log := filepath.Join(t.TempDir(), "log")
@@ -328,8 +289,6 @@ func TestThePoolMaximumCountsTheVMsThatAreNotDeleted(t *testing.T) {
 	}
 }
 
-// Each action of an agent is refused on a dev environment, with the
-// reason. A stop ends it.
 func TestADevEnvironmentRefusesEachActionOfAnAgent(t *testing.T) {
 	env := environmentEnv(t)
 	ana := developer(env, "Ana")
@@ -362,8 +321,6 @@ func TestADevEnvironmentRefusesEachActionOfAnAgent(t *testing.T) {
 	}
 }
 
-// kindRunner is a Runner that keeps the machine kind and the node of
-// each dispatch, and starts nothing.
 type kindRunner struct {
 	mu    sync.Mutex
 	kinds map[string]string
@@ -405,7 +362,6 @@ func (r *kindRunner) Events(ctx context.Context, _ int) ([]dispatcher.RunnerEven
 func (r *kindRunner) Stop(context.Context, string) error { return nil }
 func (r *kindRunner) JWKSURL() string                    { return "http://127.0.0.1:1/jwks" }
 
-// waitFor waits up to 10 seconds for done.
 func waitFor(t *testing.T, what string, done func() bool) {
 	t.Helper()
 	for deadline := time.Now().Add(10 * time.Second); !done(); time.Sleep(20 * time.Millisecond) {
@@ -415,9 +371,6 @@ func waitFor(t *testing.T, what string, done func() bool) {
 	}
 }
 
-// A dev environment's Execution goes to the kind that the person
-// selected, not to the factory file's kind. A factory file that names an
-// environment kind fails a task Run with the reason.
 func TestADevEnvironmentDispatchesToItsSelectedKind(t *testing.T) {
 	runner := &kindRunner{kinds: map[string]string{}}
 	env := environmentEnv(t, factorytest.WithRunner(runner))
@@ -459,10 +412,6 @@ func TestADevEnvironmentDispatchesToItsSelectedKind(t *testing.T) {
 	}
 }
 
-// A dev environment gets its own VM when a person starts it: the create
-// command runs with the VM's name, and its Execution goes only to the
-// node of that name. A task Run goes to any node of its kind. The stop
-// deletes the VM, and a second start gets a second VM.
 func TestADevEnvironmentGetsItsOwnVMAndItsExecutionGoesToIt(t *testing.T) {
 	runner := &kindRunner{kinds: map[string]string{}, nodes: map[string]string{}}
 	log := filepath.Join(t.TempDir(), "log")
@@ -487,8 +436,6 @@ func TestADevEnvironmentGetsItsOwnVMAndItsExecutionGoesToIt(t *testing.T) {
 		t.Errorf("the task Run's Execution goes to the node %q, want any node of its kind", got)
 	}
 
-	// The Execution's wrapper has not taken its task: the stop ends it at
-	// once, and the VM goes.
 	if a := ana.API("POST", "/api/v1/runs/"+first.ID+"/stop", nil); a.Status != http.StatusOK {
 		t.Fatalf("the stop: %d %s", a.Status, a.Body)
 	}

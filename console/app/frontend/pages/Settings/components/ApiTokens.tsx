@@ -38,12 +38,9 @@ import { SnippetTabs } from './SnippetTabs'
 
 type ApiTokensProps = {
   api_tokens: ApiToken[]
-  /** Where a client adds the MCP server, at Console's URL. */
   mcp_url: string
-  /** The scopes you can put on your own token. */
   scopes: OfferedScope[]
   organizations: NamedRecord[]
-  /** Each Organization's Projects, for the mcp:read Project limit. */
   projects: (NamedRecord & { organization_id: number })[]
   dispatcher: DispatcherChoice
 }
@@ -51,16 +48,9 @@ type ApiTokensProps = {
 const EMPTY_FORM: TokenForm = {
   name: '', scopes: [], organizationId: '', expiry: DEFAULT_EXPIRY, agentSessionIds: '', projectId: '',
 }
-// Select values for "no choice", as an item value can't be ''.
 const EACH = 'each'
 const NONE = 'none'
 
-/**
- * User settings' API tokens, for scripts and clients that can't sign in
- * through the browser: make one with a name, scopes, an Organization, limits
- * and an expiry, and see its secret once, with the snippets that add the MCP
- * server to Claude Code or Cursor; list them; revoke one.
- */
 export function ApiTokens() {
   const {
     api_tokens: tokens, mcp_url: mcpUrl, scopes: offered, organizations, projects,
@@ -77,7 +67,6 @@ export function ApiTokens() {
   const hasSessionScope = form.scopes.some(scope => scope.startsWith('sessions:'))
   const takesProject = form.scopes.includes('mcp:read') && !form.scopes.includes('mcp')
 
-  // A token with scopes needs one Organization: the first tick picks the first one.
   const tick = (scope: string, on: boolean) => {
     const scopes = on ? [...form.scopes, scope] : form.scopes.filter(s => s !== scope)
     const organizationId = on && form.organizationId === '' && organizations[0] ? String(organizations[0].id) : form.organizationId
@@ -282,10 +271,6 @@ export function ApiTokens() {
   )
 }
 
-/**
- * The Dispatcher's token, for an Admin: it has fixed scopes, acts as you in
- * one Organization, and makes the child tokens of each Run.
- */
 function DispatcherToken({ choice, onMade }: { choice: DispatcherChoice; onMade: (apiToken: ApiToken, secret: string) => void }) {
   const [organizationId, setOrganizationId] = useState(String(choice.organizations[0].id))
   const [expiry, setExpiry] = useState(DEFAULT_EXPIRY)
@@ -351,10 +336,6 @@ function DispatcherToken({ choice, onMade }: { choice: DispatcherChoice; onMade:
   )
 }
 
-/**
- * A token just made: its secret, shown this once, and the snippets that use
- * it; for the Dispatcher's token, where the Dispatcher reads it.
- */
 function MadeToken({ name, secret, mcpUrl, dispatcher, onDone }: {
   name: string; secret: string; mcpUrl: string; dispatcher: boolean; onDone: () => void
 }) {

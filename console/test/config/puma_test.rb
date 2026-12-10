@@ -3,12 +3,6 @@
 require "test_helper"
 require "puma/configuration"
 
-# A Dashboard runs up to MAX_IN_FLIGHT charts at once, and an explorer run is
-# a Query and a histogram at once. Each run holds a Puma thread until
-# EventStore answers, even after the browser aborts it, so ChartRuns caps the
-# runs under the thread count (see its test). Production must have room under
-# that cap for one Dashboard's runs and one explorer run at once, or a single
-# viewer sees Console as busy.
 class PumaTest < ActiveSupport::TestCase
   FETCH_QUEUE = Rails.root.join("app/frontend/lib/dashboards/fetchQueue.ts")
   EXPLORER_RUNS_AT_ONCE = 2
@@ -19,6 +13,20 @@ class PumaTest < ActiveSupport::TestCase
 
     assert_operator ChartRuns.limit(production_threads), :>=, max_in_flight + EXPLORER_RUNS_AT_ONCE
     assert_operator production_threads - ChartRuns.limit(production_threads), :>=, ChartRuns::SPARE_THREADS
+  end
+
+  test "the Environment page shows the thread count that config/puma.rb gives when RAILS_MAX_THREADS is unset" do
+    assert_equal production_threads, ConsoleEnvironment::DEFAULT_WEB_THREADS,
+                 "ConsoleEnvironment::DEFAULT_WEB_THREADS (app/services/console_environment.rb) must equal config/puma.rb's default"
+  end
+
+  test "the Environment page shows the job processes that config/queue.yml gives when JOB_CONCURRENCY is unset" do
+    previous = ENV.delete("JOB_CONCURRENCY")
+    queue = YAML.safe_load(ERB.new(Rails.root.join("config/queue.yml").read).result, aliases: true)
+    assert_equal queue.dig("production", "workers", 0, "processes"), ConsoleEnvironment::DEFAULT_JOB_PROCESSES.to_i,
+                 "ConsoleEnvironment::DEFAULT_JOB_PROCESSES (app/services/console_environment.rb) must equal config/queue.yml's default"
+  ensure
+    ENV["JOB_CONCURRENCY"] = previous if previous
   end
 
   test "each production database has a connection for every Puma thread" do

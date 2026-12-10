@@ -11,19 +11,13 @@ import (
 	"github.com/solidtrace/factory/internal/factorytest"
 )
 
-// Lines of an agent in a long tool call: it waits for the interrupt
-// control request. An interrupt gives the error_during_execution result,
-// and the harness then exits with code 1 when stdin closes. With no
-// interrupt, it exits with code 7 when stdin closes.
 const (
-	inToolCall  = `{"fake":"await_interrupt","eof_code":7}`
-	interrupted = `{"type":"result","subtype":"error_during_execution","is_error":true,"num_turns":1,"session_id":"","uuid":"","total_cost_usd":0}`
-	thenEOF     = `{"fake":"await_message","eof_code":1}`
-	// interruptedCode is the harness's exit code after the interrupt.
+	inToolCall      = `{"fake":"await_interrupt","eof_code":7}`
+	interrupted     = `{"type":"result","subtype":"error_during_execution","is_error":true,"num_turns":1,"session_id":"","uuid":"","total_cost_usd":0}`
+	thenEOF         = `{"fake":"await_message","eof_code":1}`
 	interruptedCode = 1
 )
 
-// marker is a step that makes a file, and a wait until the step ran.
 func marker(t *testing.T) (step string, wait func()) {
 	path := filepath.Join(t.TempDir(), "here")
 	return shell("touch " + path), func() {
@@ -41,7 +35,6 @@ func marker(t *testing.T) (step string, wait func()) {
 	}
 }
 
-// eventsOf are the Run's events that SolidTrace has, by kind.
 func eventsOf(env *factorytest.Env, id, kind string) []map[string]any {
 	var list []map[string]any
 	for _, ev := range env.RunEvents(id) {
@@ -52,7 +45,6 @@ func eventsOf(env *factorytest.Env, id, kind string) []map[string]any {
 	return list
 }
 
-// waitForEvent waits up to 10 s for an event of kind of the Run.
 func waitForEvent(t *testing.T, env *factorytest.Env, id, kind string) map[string]any {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
@@ -75,8 +67,6 @@ func TestStopOnARunningRunInterruptsTheAgentAndEndsTheExecutionWithTheReasonStop
 	id := start(t, env, ana, "Fix the cart")
 	reached()
 
-	// The wrapper has no listener for the Dispatcher: the stop reaches it
-	// by its long poll.
 	if got := ben.CLI("stop", "--dispatcher", env.URL(), id); got.Code != 0 {
 		t.Fatalf("solidtrace stop: exit %d: %s", got.Code, got.Stderr)
 	}
@@ -129,8 +119,6 @@ func TestStopOnARunThatWaitsOnAPersonMakesItStopped(t *testing.T) {
 	}
 }
 
-// Done and failed are end states: a stop keeps them and says why it
-// refuses.
 func TestStopOnADoneOrFailedRunIsRefusedAndKeepsItsState(t *testing.T) {
 	for _, state := range []string{dispatcherapi.StateDone, dispatcherapi.StateFailed} {
 		t.Run(state, func(t *testing.T) {
@@ -152,9 +140,6 @@ func TestStopOnADoneOrFailedRunIsRefusedAndKeepsItsState(t *testing.T) {
 	}
 }
 
-// hangingClone makes the clone of the Project shop hang, as a forge that
-// accepts the connection and does not answer, and queues an agent that
-// makes the file that it gives when the harness starts.
 func hangingClone(t *testing.T, env *factorytest.Env) (reached <-chan struct{}, harnessStarted string) {
 	harnessStarted = filepath.Join(t.TempDir(), "harness-started")
 	env.Runner.Agent(shell("touch "+harnessStarted), takeTask, waitForEnd)

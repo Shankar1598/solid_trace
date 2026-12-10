@@ -60,7 +60,6 @@ describe('a Dashboard\'s filter values', () => {
     expect(filterValuesOfSearch('?range=1h', filters)).toEqual({ known_issues: ['hide'], q: ['timeout'] })
     expect(filterValuesOfSearch('?v_known_issues=show&v_q=', filters)).toEqual({ known_issues: ['show'] })
 
-    // The URL holds only what a member picked: All as an empty key, and a filter not picked follows its default.
     const range = { kind: 'relative' as const, span: '1h' }
     const all = searchOfRangeAndPicked(range, filters, { level: ['error'], known_issues: [], q: [] })
     expect(all).toBe('?range=1h&v_level=error&v_known_issues=&v_q=')
@@ -69,7 +68,6 @@ describe('a Dashboard\'s filter values', () => {
     expect(notPicked).toBe('?range=1h&v_known_issues=show')
     expect(filterValuesOfSearch(notPicked, filters)).toEqual({ known_issues: ['show'], q: ['timeout'] })
 
-    // A filter picked as All stays All; one not picked follows its default, as when it is added.
     expect(pickedOfSearch('?v_known_issues=&v_level=error', filters)).toEqual({ known_issues: [], level: ['error'] })
     expect(valuesWithDefaults(filters, { known_issues: [] })).toEqual({ q: ['timeout'] })
     expect(valuesWithDefaults([...filters, { ...ENV, name: 'constructor', default: ['prod'] }], {})).toEqual({ known_issues: ['hide'], q: ['timeout'], constructor: ['prod'] })
@@ -123,7 +121,6 @@ describe('a select of a field\'s values', () => {
   it('offers the values loaded, most common first, after chosen values that aren\'t among them', () => {
     const loaded = [{ value: 'api', count: 12 }, { value: 'web', count: 3 }]
     expect(fieldSelectValues(loaded, ['web', 'gone'])).toEqual([{ value: 'gone', count: null }, ...loaded])
-    // An empty value is All, which the select offers first anyway.
     expect(fieldSelectValues([{ value: '', count: 9 }, ...loaded], [])).toEqual(loaded)
     expect(fieldSelectValues([], ['gone'])).toEqual([{ value: 'gone', count: null }])
   })

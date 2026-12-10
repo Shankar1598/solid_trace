@@ -1,7 +1,6 @@
 require "test_helper"
 require "level_log_formatter"
 
-# Vector reads a production line's Level from its start (docs/adr/0011).
 class LevelLogFormatterTest < ActiveSupport::TestCase
   test "a line starts with its Level, then its tags and message" do
     out = StringIO.new
@@ -35,9 +34,6 @@ class LevelLogFormatterTest < ActiveSupport::TestCase
     )
   end
 
-  # Console's lines carry the trace id of the request or job that wrote them,
-  # sampled or not, which the Meta Project's Log transform moves into the
-  # Log's (docs/traces.md).
   test "a line written in a request or job Sentry traces carries its trace id" do
     trace_id = "6d2f0e4a9b3d4e6f8a7b6c5d4e3f2b10"
     out = StringIO.new

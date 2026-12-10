@@ -1,10 +1,5 @@
 # frozen_string_literal: true
 
-# A titled group of a Dashboard's Charts. The page shows the Charts with no
-# Section first, then each Section in position order, its Charts on a grid of
-# their own: a Chart's x and y are its place in its Section. When a Section is
-# deleted, its Charts stay on the Dashboard with no Section, under the Charts
-# there, in the same places to each other.
 class DashboardSection < ApplicationRecord
   MAX_TITLE = 200
 
@@ -16,9 +11,6 @@ class DashboardSection < ApplicationRecord
   validates :title, presence: true, length: { maximum: MAX_TITLE }
   validate :room_on_the_dashboard, on: :create
 
-  # Saves the Section at position, from 0, among its Dashboard's Sections, and
-  # moves the others to make room. A position past the last puts it last. With
-  # no position, a new Section goes last and a saved one keeps its place.
   def save_at!(position = nil)
     unless position.nil?
       index = Integer(position.to_s, 10, exception: false)

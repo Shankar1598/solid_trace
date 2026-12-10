@@ -8,7 +8,6 @@ interface DashboardLayoutProps {
   children: React.ReactNode
 }
 
-/** The signed-in frame: the sidebar and the page. A page opens with a PageHeader, which holds its breadcrumbs. */
 export default function DashboardLayout({ children }: DashboardLayoutProps) {
   useShortcutListener()
   return (

@@ -1,10 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # The time range a tool reads: range, a span back from now such as 15m, 1h,
-  # 24h or 7d (1h when none is given), or ISO 8601 from and to. A span is a
-  # whole number of minutes, hours or days, ten years at most, as the
-  # explorer's are (lib/timeRange.ts), and stays a span in a Console link.
   class TimeRange
     SPAN = /\A(\d+)([mhd])\z/
     UNITS = { "m" => 1.minute, "h" => 1.hour, "d" => 1.day }.freeze
@@ -13,7 +9,6 @@ module McpTools
 
     attr_reader :from, :to, :span
 
-    # Raises ToolError, saying what to give instead, for a range it can't read.
     def self.parse(range: nil, from: nil, to: nil, now: Time.current)
       if from.present? || to.present?
         raise ToolError, "Give range, or from and to, not both." if range.present?
@@ -49,8 +44,6 @@ module McpTools
       @span = span
     end
 
-    # The range as a Console link's search holds it: range for a span, or
-    # from and to as UTC ISO times.
     def link_params
       span ? { range: span } : { from: from.utc.iso8601(3), to: to.utc.iso8601(3) }
     end

@@ -9,17 +9,6 @@ import (
 	"time"
 )
 
-// The kept disk of an earlier VM of a dev environment. The delete of the
-// VM of a dev environment keeps its disk for some days, and the Dispatcher
-// gives the next VM of the same person and branch the newest such disk,
-// read only (Task.PreviousDisk). The wrapper mounts it at ~/previous, as
-// root, read only: the run user reads the files of that VM there, such as
-// the files that git ignores and the home. The first shell says whose
-// files they are.
-
-// mountPreviousDisk mounts the dev environment's kept disk at
-// ~/previous, and adds the line about it to the first shell's note, and
-// the Dispatcher's line about a disk that the VM does not mount.
 func (e *execution) mountPreviousDisk() {
 	p := e.task.PreviousDisk
 	if p == nil {
@@ -57,19 +46,8 @@ const (
 	bindOptions = "ro,nosuid,nodev,noexec"
 )
 
-// previousDiskWait is the longest time that the wrapper waits for the kept
-// disk at its source. The create command attaches the kept disk after the
-// VM runs, so that the boot does not see it: the VM's Nomad client can
-// start the Execution before the attach ends.
 var previousDiskWait = 3 * time.Minute
 
-// mountReadOnly mounts source at target, read only, with the mount
-// program: a block device as ext4, else as xfs, and a folder as a bind of
-// it and of the mounts in it. A target that is a mount point already (an
-// earlier Execution on this VM mounted it) stays. It waits for the source
-// for at most previousDiskWait. Root makes the target as the run user r's
-// folder, and follows no link: a link or a file that is not a folder at
-// the target stops the mount.
 func mountReadOnly(program string, r runUser, source, target string) error {
 	if mountPoint(target) {
 		return nil
@@ -101,7 +79,6 @@ func mountReadOnly(program string, r runUser, source, target string) error {
 	return errors.New(strings.Join(failures, "; "))
 }
 
-// mountPoint tells if path is a mount point of this mount namespace.
 func mountPoint(path string) bool {
 	b, err := os.ReadFile("/proc/self/mountinfo")
 	if err != nil {

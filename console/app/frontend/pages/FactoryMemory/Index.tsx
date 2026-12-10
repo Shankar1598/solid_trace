@@ -18,13 +18,10 @@ import type { MemoryFile, WithPath } from '@/lib/factoryMemory'
 
 interface FactoryMemoryProps {
   projects: { name: string; slug: string }[]
-  /** The Project of the filter, or null for all. */
   filter: string | null
   files: WithPath<MemoryFile>[]
-  /** The made MEMORY.md of the filtered Project. */
   index: string | null
   error: string | null
-  /** The list with no filter. The add posts to it. */
   list_path: string
 }
 
@@ -32,11 +29,6 @@ const ALL = '__all'
 
 const DESCRIPTION = 'The memory files that the Runs of each Project keep for their later Runs. Each Execution starts with the current files. A change here applies to the next Execution.'
 
-/**
- * The Factory memory page of Coding agents: each current memory file of
- * the Organization's Projects, with the Project filter in the URL, the made
- * MEMORY.md of the filtered Project, and the form to add a file.
- */
 export default function FactoryMemoryIndex({ factory_memory: view }: { factory_memory: FactoryMemoryProps }) {
   const [adding, setAdding] = useState(false)
   return (

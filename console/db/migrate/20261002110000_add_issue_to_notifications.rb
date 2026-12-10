@@ -1,9 +1,5 @@
 # frozen_string_literal: true
 
-# The Issue a Notification is about moves from the serialized payload to its own
-# column, so the threshold dedup check can find an Issue's rows in SQL. No
-# foreign key: an Issue may be deleted while its rows wait, and delivery then
-# records them as skipped.
 class AddIssueToNotifications < ActiveRecord::Migration[8.1]
   class Row < ActiveRecord::Base
     self.table_name = "notifications"

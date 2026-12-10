@@ -13,10 +13,6 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// A wrapper that did not get to its clean-up (it was killed, or the
-// machine lost its power) leaves its checkout and the run user's home at
-// the fixed paths. The next Execution on that machine still sets up.
-// gitRun runs git and gives its output.
 func gitRun(t *testing.T, args ...string) string {
 	t.Helper()
 	out, err := exec.Command("git", args...).CombinedOutput()
@@ -26,8 +22,6 @@ func gitRun(t *testing.T, args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// seedRemote makes a bare remote with one commit on main, and gives its
-// path and the folder of the seed clone.
 func seedRemote(t *testing.T, dir string) (remote, seed string) {
 	t.Helper()
 	remote = filepath.Join(dir, "remote.git")
@@ -45,7 +39,6 @@ func testConfig(dir string) config {
 		claudeConfig: filepath.Join(dir, "home", ".claude"), projectName: "bitbucket-org-example-shop"}
 }
 
-// startBoundary is a kill boundary that only starts each process.
 type startBoundary struct{}
 
 func (startBoundary) Start(cmd *exec.Cmd) error  { return cmd.Start() }
@@ -54,9 +47,6 @@ func (startBoundary) Kill() error                { return nil }
 func (startBoundary) Holds(int) (bool, error)    { return true, nil }
 func (startBoundary) Remove(time.Duration) error { return nil }
 
-// setupExecution is an Execution for a call of setup: the Execution's
-// directory is there (Main makes it), and the run user is the wrapper's
-// user.
 func setupExecution(t *testing.T, cfg config, log *bytes.Buffer, task dispatcherapi.Task) *execution {
 	t.Helper()
 	if err := os.Mkdir(cfg.dir, 0o711); err != nil {
@@ -96,8 +86,6 @@ func TestSetupRemovesTheCheckoutAndHomeThatAnEarlierExecutionLeft(t *testing.T) 
 	}
 }
 
-// A later Execution of a Run finds the Run's branch on the remote: it
-// works on that branch, from the commits that an earlier Execution pushed.
 func TestALaterExecutionChecksOutTheRunsBranchThatIsOnTheRemote(t *testing.T) {
 	dir := t.TempDir()
 	remote, seed := seedRemote(t, dir)
@@ -132,8 +120,6 @@ func TestALaterExecutionChecksOutTheRunsBranchThatIsOnTheRemote(t *testing.T) {
 	}
 }
 
-// A repository or a Project's folder that is not a plain path cannot put
-// the checkout or the work directory outside the workspace.
 func TestARepositoryOrFolderThatIsNotAPlainPathIsRefused(t *testing.T) {
 	for _, r := range []string{"bitbucket.org/example", "bitbucket.org/example/..", "../example/shop",
 		"bitbucket.org/./shop", "bitbucket.org//shop", "bitbucket.org/example/sh\\op", "bitbucket.org/example/sh\nop",
@@ -172,9 +158,6 @@ func TestARepositoryOrFolderThatIsNotAPlainPathIsRefused(t *testing.T) {
 	}
 }
 
-// The path of the secrets directory goes into shell commands in single
-// quotes (the MCP token helper, the Git credential helper): a path with a
-// quote or a new line fails the setup before it writes a file there.
 func TestSetupRefusesASecretsDirectoryWithAQuoteOrANewLine(t *testing.T) {
 	for _, name := range []string{"it's", "two\nlines"} {
 		dir := filepath.Join(t.TempDir(), name)
@@ -198,8 +181,6 @@ func TestSetupRefusesASecretsDirectoryWithAQuoteOrANewLine(t *testing.T) {
 	}
 }
 
-// The wrapper's push reads no git configuration of the agent: no global
-// file, and no GIT_ variable of the agent's environment.
 func TestThePushEnvironmentHasNoGitConfigurationOfTheAgent(t *testing.T) {
 	e := &execution{}
 	env := e.pushEnv([]string{"PATH=/bin", "HOME=/home/agent", "GIT_CONFIG_GLOBAL=/home/agent/.gitconfig",
@@ -216,8 +197,6 @@ func TestThePushEnvironmentHasNoGitConfigurationOfTheAgent(t *testing.T) {
 	}
 }
 
-// A committer with a new line would add lines to the run user's git
-// configuration: the wrapper refuses it and writes no configuration.
 func TestAGitConfigOfACommitterWithANewLineIsRefused(t *testing.T) {
 	for _, c := range []dispatcherapi.Committer{
 		{Name: "Ana\n[core]\n\tpager = x", Email: "ana@example.com"},

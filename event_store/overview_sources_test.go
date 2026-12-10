@@ -9,9 +9,6 @@ import (
 	"time"
 )
 
-// The Overview's Source counts: the Logs and bytes Log processing kept, by
-// Project, day, Service and file, and the Logs the Log transform dropped.
-
 type overviewKept struct {
 	Logs  int64 `json:"logs"`
 	Bytes int64 `json:"bytes"`
@@ -26,7 +23,6 @@ type overviewSource struct {
 	DroppedByTransform int64  `json:"dropped_by_transform"`
 }
 
-// sourcesAnswer is the part of the Overview Source counts answer.
 type sourcesAnswer struct {
 	Band struct {
 		Kept               overviewKept `json:"kept"`
@@ -43,8 +39,6 @@ type sourcesAnswer struct {
 	} `json:"sources"`
 }
 
-// sourcesOverview asks the query app for the Overview of projects over the
-// UTC days from to to, and reads its Source counts.
 func sourcesOverview(t *testing.T, env *TestEnv, from, to time.Time, projects ...uint32) sourcesAnswer {
 	t.Helper()
 	status, raw := postQueryApp(t, env, "/overview", overviewRequest{
@@ -60,7 +54,6 @@ func sourcesOverview(t *testing.T, env *TestEnv, from, to time.Time, projects ..
 	return answer
 }
 
-// sourceLogs is n Logs of a Service and file ("" for none) at testNow.
 func sourceLogs(t *testing.T, n int, service, file, message string) []string {
 	t.Helper()
 	attributes := map[string]any{}
@@ -85,8 +78,6 @@ func TestTheOverviewAnswersWhatWasKeptAndTheBiggestSources(t *testing.T) {
 	seedProjectKey(t, env.SQLitePath, 456, "other_public_key")
 	seedLogTransform(t, env, 123, `if .message == "drop" { abort }`)
 
-	// A Log's bytes are its message and its Attributes' JSON: "hello" and
-	// {"file":"a.log"} are 5 + 16 bytes, "job done" and {} are 8 + 2.
 	var web []string
 	web = append(web, sourceLogs(t, 3, "web", "a.log", "hello")...)
 	web = append(web, sourceLogs(t, 2, "web", "a.log", "drop")...)
@@ -107,15 +98,12 @@ func TestTheOverviewAnswersWhatWasKeptAndTheBiggestSources(t *testing.T) {
 		t.Errorf("Expected each Project's kept Logs, got %+v", got.Projects)
 	}
 
-	// web's a.log sent the most, its dropped Logs too; api's b.log is the
-	// biggest by bytes. A dropped Log counts under where it came from.
 	webFile := overviewSource{ProjectID: 123, Service: "web", File: "a.log", Logs: 3, Bytes: 63, DroppedByTransform: 2}
 	worker := overviewSource{ProjectID: 123, Service: "worker", Logs: 2, Bytes: 20}
 	api := overviewSource{ProjectID: 456, Service: "api", File: "b.log", Logs: 1, Bytes: 40}
 	assertSources(t, "by Logs", got.Sources.ByLogs, webFile, worker, api)
 	assertSources(t, "by bytes", got.Sources.ByBytes, webFile, api, worker)
 
-	// They're by the Logs' own day.
 	if yesterday := sourcesOverview(t, env, testNow.AddDate(0, 0, -1), testNow.AddDate(0, 0, -1), 123, 456); yesterday.Band.Kept != (overviewKept{}) ||
 		len(yesterday.Sources.ByLogs) != 0 {
 		t.Errorf("Expected nothing kept yesterday, got %+v", yesterday)
@@ -155,8 +143,6 @@ func TestARangeOfLogsInsertedAgainIsCountedOnce(t *testing.T) {
 	defer env.Cleanup()
 	seedProject(t, env.SQLitePath, 123, 0)
 
-	// The insert lands, but Log processing hears it failed, and inserts the
-	// range again.
 	env.FlakyLogs.failAfterInsert(connectionLost, nil)
 	body := "[" + strings.Join(sourceLogs(t, 2, "web", "a.log", "hello"), ",") + "]"
 	if counts := postLogs(t, env, "application/json", body); counts.Accepted != 2 {
@@ -169,9 +155,6 @@ func TestARangeOfLogsInsertedAgainIsCountedOnce(t *testing.T) {
 	}
 }
 
-// countedAnswer is the part of the Overview that the kept-over-stored ratio
-// reads: the kept and stored bytes of the days that have Source counts and
-// are stored, and when Source counts begin.
 type countedAnswer struct {
 	SourceCountsSince *string `json:"source_counts_since"`
 	Band              struct {
@@ -213,7 +196,6 @@ func TestTheOverviewAnswersTheStoredBytesOfOnlyTheDaysWithSourceCounts(t *testin
 	yesterday := testNow.AddDate(0, 0, -1)
 	postAndProcessTo(t, env, 123, "test_public_key",
 		logJSON(t, "today", testNow, nil), logJSON(t, "yesterday", yesterday, map[string]any{"service": "web"}))
-	// Yesterday's Logs as if stored before Source counts began.
 	dropSourceCounts := func(day time.Time) {
 		t.Helper()
 		if err := env.ClickHouse.Conn().Exec(context.Background(),

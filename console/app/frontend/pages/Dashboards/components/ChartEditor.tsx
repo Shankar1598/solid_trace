@@ -28,64 +28,37 @@ import { ThresholdsField } from './ThresholdsField'
 const VIZ_LABELS: Record<DashboardViz, string> = { line: 'Line', area: 'Area', bar: 'Bar', stat: 'Stat', table: 'Table' }
 const NO_FIELDS = fieldInfos([])
 const noValues = () => []
-/** How long typing pauses before the preview runs again. */
 const PREVIEW_DELAY_MS = 500
 
 type Mode = 'builder' | 'query' | 'sql'
 const MODE_LABELS: Record<Mode, string> = { builder: 'Builder', query: 'Query', sql: 'SQL' }
-/** The title of a SQL Chart saved with none. */
 const SQL_TITLE = 'SQL chart'
 
-/**
- * Adds a chart, or edits one: its Project, its Query in the Builder or the
- * Query editor (checked through validate), its title, viz and options, with
- * a preview of its chart over the Dashboard's range and filter values as it
- * changes, and its Section when the Dashboard has any. A Query naming a
- * filter the Dashboard lacks can't be saved. Saving posts through Inertia,
- * which reloads the Dashboard. A chart put in another Section goes under
- * that Section's charts.
- *
- * While SQL queries are on, the SQL tab writes the chart as SQL instead,
- * seeded with the readable SQL of the Query. Only EventStore reads SQL, so
- * the preview's answer says which filters it names, and Save waits for the
- * preview of the SQL as typed. While they are off, a SQL Chart's SQL can't
- * be changed.
- */
 export function ChartEditor({
   chart, sectionId = null, projects, sections, orgSlug, dashboardId, filters, ran, values, search, sqlQueriesEnabled, onClose,
 }: {
-  /** The chart edited, or null for a new one. */
   chart: DashboardChart | null
-  /** The Section a new chart goes in, or null for none. */
   sectionId?: number | null
   projects: ProjectOption[]
-  /** The Dashboard's Sections, in order, which the chart can be put in. */
   sections: DashboardSection[]
   orgSlug: string
   dashboardId: number
-  /** The Dashboard's filters, which the Builder offers and the Query may name. */
   filters: DashboardFilter[]
-  /** The times the Dashboard's charts ran over, which the preview runs over too. */
   ran: { from: Date; to: Date }
-  /** The filter bar's values, which the preview runs with. */
   values: FilterValues
-  /** The Dashboard's URL search, so it keeps its range and filter values after saving. */
   search: string
-  /** Whether the instance runs SQL queries, which the SQL tab needs. */
   sqlQueriesEnabled: boolean
   onClose: () => void
 }) {
   const [projectId, setProjectId] = useState(chart?.project_id ?? projects[0]?.id)
   const project = projects.find(p => p.id === projectId) ?? projects[0]
   const openedInSql = chart?.language === 'sql'
-  // The Query and the SQL are kept apart, so switching between them loses neither.
   const [query, setQuery] = useState(() => (openedInSql ? null : chart?.query) ?? newChartQuery(project?.slug ?? ''))
   const [sql, setSql] = useState(openedInSql ? chart.query : '')
   const [mode, setMode] = useState<Mode>(openedInSql ? 'sql' : 'builder')
   const sqlMode = mode === 'sql'
   const sqlReadOnly = sqlMode && !sqlQueriesEnabled
   const modes: Mode[] = sqlQueriesEnabled ? ['builder', 'query', 'sql'] : ['builder', 'query']
-  // The SQL the preview last ran, and the filters EventStore found in it.
   const [sqlChecked, setSqlChecked] = useState<{ sql: string; names: string[] } | null>(null)
   const known = new Set(filters.map(f => f.name))
   const sqlUnknown = sqlChecked && sqlChecked.sql === sql ? sqlChecked.names.filter(name => !known.has(name)) : []
@@ -94,21 +67,17 @@ export function ChartEditor({
   const [section, setSection] = useState<number | null>(chart ? chart.section_id : sectionId)
   const [viz, setViz] = useState<DashboardViz>(chart?.viz ?? 'line')
   const [options, setOptions] = useState<ChartOptions>(chart?.options ?? {})
-  // The threshold lines as typed; the preview draws those whose value is a number so far.
   const [thresholds, setThresholds] = useState<ThresholdRow[]>(() => thresholdRows(chart?.options.thresholds))
   const takesThresholds = THRESHOLD_VIZES.includes(viz)
   const previewOptions = useMemo(() => ({ ...options, thresholds: drawnThresholds(thresholds) }), [options, thresholds])
   const [problems, setProblems] = useState<QueryProblem[]>([])
-  // The Query names a filter the Dashboard lacks, which keeps Save off.
   const [namesUnknown, setNamesUnknown] = useState(false)
   const [preview, setPreview] = useState<ChartRun>({ status: 'running' })
   const [notice, setNotice] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
-  // Cmd/Ctrl+Enter in the Query runs the preview again.
   const [again, setAgain] = useState(0)
   const [errors, setErrors] = useState<Record<string, string>>({})
 
-  // The Builder reads its chips from validate: a Query it can't show opens in Query mode.
   useEffect(() => {
     if (!project) return
     const controller = new AbortController()
@@ -119,10 +88,8 @@ export function ChartEditor({
       })
       .catch(() => { if (!controller.signal.aborted) setMode(m => (m === 'sql' ? m : 'query')) })
     return () => controller.abort()
-    // Once, for the Query the editor opened with.
   }, [])
 
-  // The Query's problems: validate's mistakes, then each name that isn't one of the Dashboard's filters.
   const check = async (signal?: AbortSignal) => {
     const { errors, parameters } = await validateQuery({ orgSlug, projectSlug: project.slug, query, signal })
     const unknown = unknownFilterProblems(query, parameters, filters)
@@ -131,8 +98,6 @@ export function ChartEditor({
     return [...errors, ...unknown]
   }
 
-  // The preview: the Query checked, then run over the Dashboard's range, a moment after the last change.
-  // SQL runs as written, and its answer names the filters it uses.
   const previewRun = useRef<AbortController | null>(null)
   useEffect(() => {
     if (!project) return
@@ -157,7 +122,6 @@ export function ChartEditor({
           setPreview({ status: 'error', message: `Line ${p.line}, column ${p.column}: ${p.message}` })
           return
         }
-        // Run as a chart's data is, with its timeout: a run abandoned for the next edit still holds a Console thread.
         const answer = await fetchChartPreview({
           orgSlug, dashboardId, projectId: project.id, query, from: ran.from, to: ran.to, parameters: values, signal: controller.signal,
         })
@@ -204,8 +168,6 @@ export function ChartEditor({
       .catch(error => setNotice(error.message))
   }
 
-  // Into SQL with the SQL typed before, or else the readable SQL of the Query, as the Logs
-  // explorer and the Monitor form open SQL. A run sets the range, so the SQL needs no time condition.
   const openSql = () => {
     setMode('sql')
     if (sql.trim() !== '') return
@@ -234,13 +196,10 @@ export function ChartEditor({
   }
 
   const send = () => {
-    // stacked is always sent, so the options are never an empty hash, which Rails would drop.
     const saved: Record<string, string | number | boolean | SavedThreshold[]> = { stacked: options.stacked !== false }
     if (options.unit) saved.unit = options.unit
     if (options.decimals !== undefined && !Number.isNaN(options.decimals)) saved.decimals = options.decimals
-    // Other vizzes have no threshold lines, so a chart made a bar drops them.
     if (takesThresholds &&thresholds.length > 0) saved.thresholds = savedThresholds(thresholds)
-    // An empty section_id is no Section.
     const text = sqlMode
       ? { language: 'sql', query: sql, title: title.trim() || SQL_TITLE }
       : { language: 'query', query, title: title.trim() || titleOfQuery(query) }

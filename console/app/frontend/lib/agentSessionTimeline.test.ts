@@ -61,9 +61,7 @@ describe('timelineItems', () => {
     expect(timelineItems([before, after], [s], false)).toEqual([
       { kind: 'step', step: before }, { kind: 'subagent', subagent: s }, { kind: 'step', step: after },
     ])
-    // Not yet reached, with more pages to load.
     expect(timelineItems([before], [s], false)).toEqual([{ kind: 'step', step: before }])
-    // The last page: at the end.
     expect(timelineItems([before], [s], true)).toEqual([{ kind: 'step', step: before }, { kind: 'subagent', subagent: s }])
   })
 })
@@ -102,12 +100,9 @@ describe('the order of the timeline', () => {
     const s = subagent({ tool_use_id: '', first: '2026-10-02T11:00:02.500Z' })
     const late = subagent({ tool_use_id: '', path: 'subagents/agent-a2.jsonl', agent_id: 'a2', first: '2026-10-02T11:00:05Z' })
 
-    // The newest page holds three and four: the older subagent waits for
-    // its page, and the subagent after the last step shows at the end.
     expect(timelineItems([three, four], [s, late], false, 'newest')).toEqual([
       { kind: 'step', step: three }, { kind: 'step', step: four }, { kind: 'subagent', subagent: late },
     ])
-    // All pages: each at its first time.
     expect(timelineItems([one, two, three, four], [s, late], true, 'newest')).toEqual([
       { kind: 'step', step: one }, { kind: 'step', step: two }, { kind: 'subagent', subagent: s },
       { kind: 'step', step: three }, { kind: 'step', step: four }, { kind: 'subagent', subagent: late },
@@ -290,9 +285,6 @@ describe('a shell command in the timeline', () => {
 })
 
 describe('a slash command in the timeline', () => {
-  // The lines that Claude Code writes for /compact, in time order: the
-  // input, the caveat and the command at the same second, the summary,
-  // and the output when the compaction ends.
   const compact = () => {
     const input = step('person', '/compact', { time: '2026-11-11T15:00:18.522Z' })
     const caveat = step('not from a person', '<local-command-caveat>The command below was run directly in Claude Code.</local-command-caveat>', { time: '2026-11-11T15:00:18.532Z' })

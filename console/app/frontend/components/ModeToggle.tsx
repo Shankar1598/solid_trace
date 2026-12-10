@@ -8,7 +8,6 @@ import { Button } from "@/components/ui/button"
 export function ModeToggle({ className }: { className?: string }) {
   const [dark, setDark] = React.useState(false)
 
-  // The palette can toggle the theme too.
   React.useEffect(() => {
     const follow = () => setDark(isDark())
     follow()

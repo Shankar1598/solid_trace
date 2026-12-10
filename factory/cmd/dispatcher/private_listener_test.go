@@ -13,11 +13,6 @@ import (
 	"github.com/solidtrace/factory/dispatcher"
 )
 
-// The private listener serves the API, so it listens on the address that the
-// operator configuration gives (the server VM's private address) and on no
-// other address of the machine. The test binds 127.0.0.2, and checks that
-// 127.0.0.1 on the same port is not served: a listener on every address
-// would answer there too.
 func TestThePrivateListenerServesOnlyTheAddressOfTheConfiguration(t *testing.T) {
 	probe, err := net.Listen("tcp", "127.0.0.2:0")
 	if err != nil {
@@ -64,8 +59,6 @@ func TestThePrivateListenerServesOnlyTheAddressOfTheConfiguration(t *testing.T) 
 	}
 }
 
-// With no DISPATCHER_LISTEN, the API listens on the loopback address only,
-// never on every address.
 func TestTheDefaultPrivateListenerIsTheLoopbackAddress(t *testing.T) {
 	config, err := dispatcher.LoadConfig("", env(map[string]string{
 		"DISPATCHER_SOLIDTRACE_URL":   "https://console.example.com",

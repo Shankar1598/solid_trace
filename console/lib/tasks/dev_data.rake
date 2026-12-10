@@ -4,12 +4,6 @@ require "json"
 require "net/http"
 require "securerandom"
 
-# Dummy data for every Console page in development, so each page has
-# something to show: a second Project, Issues with Events (sent through
-# EventStore's ingest, as an SDK would), comments and an assignee,
-# Integrations, a Dashboard and Monitors. Safe to rerun: what exists is kept.
-#
-#   cd console && mise exec -- bin/rails db:seed dev:data
 namespace :dev do
   desc "Fill the development database with dummy Issues, Integrations, a Dashboard and Monitors. " \
     "INGEST_URL=http://localhost:4000, LOGS=0 skips sending fresh Logs"
@@ -36,7 +30,6 @@ class DevData
     send_issues(@project, WEB_ISSUES)
     send_issues(worker, WORKER_ISSUES)
     triage
-    # Monitors read the last hour or so, which older dummy Logs miss.
     Rake::Task["dev:logs"].tap { ENV["COUNT"] = "3000"; ENV["HOURS"] = "2" }.invoke if logs
     integrations = create_integrations
     create_dashboard
@@ -47,8 +40,6 @@ class DevData
 
   private
 
-  # Sends each scenario's Events, unless the Project already has Issues,
-  # then waits for EventStore to turn them into Issues.
   def send_issues(project, scenarios)
     if project.issues.exists?
       puts "#{project.slug} has Issues; sending no Events"
@@ -114,7 +105,6 @@ class DevData
     ]
   end
 
-  # Frames oldest first, as Sentry sends them; the last is where it raised.
   def frames(app_frames)
     gem = [ { filename: "gems/actionpack-8.1.2/lib/action_controller/metal/basic_implicit_render.rb",
               function: "send_action", lineno: 8, in_app: false },
@@ -127,7 +117,6 @@ class DevData
     end
   end
 
-  # Resolves two Issues, assigns one and comments on it.
   def triage
     issues = @project.issues.order(:number).to_a
     return if issues.empty?

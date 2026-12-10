@@ -3,8 +3,6 @@
 require "test_helper"
 require Rails.root.join("db/migrate/20261022180200_make_oldest_user_instance_admin")
 
-# On an install that already has users, the oldest becomes the instance admin,
-# as the person who set it up signed up first.
 class MakeOldestUserInstanceAdminTest < ActiveSupport::TestCase
   test "the oldest user becomes the instance admin, and no one else" do
     newer = create(:user, created_at: 1.day.ago)

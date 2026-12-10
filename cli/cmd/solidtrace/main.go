@@ -1,4 +1,3 @@
-// Command solidtrace is the SolidTrace agent CLI.
 package main
 
 import (
@@ -52,8 +51,6 @@ func main() {
 	os.Exit(command.Run(ctx, os.Args[1:], env))
 }
 
-// configDir is SOLIDTRACE_CONFIG_DIR, else solidtrace in the user's config
-// directory (~/.config on Linux, ~/Library/Application Support on macOS).
 func configDir() (string, error) {
 	if dir := os.Getenv("SOLIDTRACE_CONFIG_DIR"); dir != "" {
 		return dir, nil
@@ -65,8 +62,6 @@ func configDir() (string, error) {
 	return filepath.Join(base, "solidtrace"), nil
 }
 
-// browser opens a URL in the person's browser, or is nil on a machine with
-// no browser: Linux with no display (for example over ssh).
 func browser() func(string) error {
 	var name string
 	switch runtime.GOOS {
@@ -87,8 +82,6 @@ func browser() func(string) error {
 	return opener(path, OpenerWait)
 }
 
-// startClaude runs claude with args in dir in place of this process, so
-// that Claude Code has the terminal. It returns only when it cannot.
 func startClaude(dir string, args []string) error {
 	path, err := exec.LookPath("claude")
 	if err != nil {
@@ -100,7 +93,6 @@ func startClaude(dir string, args []string) error {
 	return syscall.Exec(path, append([]string{"claude"}, args...), os.Environ())
 }
 
-// OpenerWait is how long the CLI waits for open or xdg-open to exit.
 const OpenerWait = 5 * time.Second
 
 // opener runs the program at path with the URL. When the program exits

@@ -10,19 +10,14 @@ import { cn } from '@/lib/utils'
 import { Tag, valueText } from './TagMenu'
 
 const ROW_HEIGHT = 30
-/** The gutter before the columns, holding each row's Level square. */
+const FOOTER_ROWS = 1
 const GUTTER = 22
-/** The header's last cell, holding the column picker. */
 const PICKER = 44
-/** Start loading older Logs this many lines before the end. */
 const LOAD_AHEAD = 100
 const MIN_WIDTH = 48
 const DEFAULT_WIDTH = 140
-// time leaves room for its cell's menu button after the text.
 const WIDTHS: Record<string, number> = { time: 200, level: 80, service: 120, environment: 120, message: 520, trace_id: 280, span_id: 170 }
-/** Column widths a reader dragged, kept in their browser by field name. */
 const WIDTHS_KEY = 'solid-trace.logs.column-widths'
-/** The message column takes the room left over, so a wide screen shows more of each message. */
 const GROWS = 'message'
 
 export const LEVEL_TEXT: Record<string, string> = {
@@ -49,26 +44,17 @@ interface LogStreamProps {
   loadingOlder: boolean
   olderError: string | null
   onLoadOlder: () => void
-  /** The Log open in the inspector. */
   selectedId: string | null
   onSelect: (log: Log) => void
   columns: string[]
   onColumns: (columns: string[]) => void
 }
 
-/**
- * The Logs of a run as a table, newest first, virtualised. The reader picks,
- * orders and sizes the columns; each row starts with a square in its Level's
- * colour. Clicking a row opens the inspector, whose lines add to the Query;
- * a cell's button opens the value menu. From the keyboard the stream is one
- * tab stop, at the open Log or the first: the arrows move between rows and
- * Enter or Space opens one.
- */
 export function LogStream({ logs, end, loadingOlder, olderError, onLoadOlder, selectedId, onSelect, columns, onColumns }: LogStreamProps) {
   const scrollRef = useRef<HTMLDivElement>(null)
   const [widths, setWidths] = useState<Record<string, number>>(readWidths)
   const virtualizer = useVirtualizer({
-    count: logs.length + 1, // the last row says what comes after the Logs
+    count: logs.length + FOOTER_ROWS,
     getScrollElement: () => scrollRef.current,
     estimateSize: () => ROW_HEIGHT,
     overscan: 30,
@@ -81,8 +67,6 @@ export function LogStream({ logs, end, loadingOlder, olderError, onLoadOlder, se
     if (end === 'more' && !loadingOlder && !olderError && lastIndex >= logs.length - LOAD_AHEAD) onLoadOlder()
   }, [end, loadingOlder, olderError, lastIndex, logs.length, onLoadOlder])
 
-  // The Log the inspector steps to scrolls into view, clear of the sticky header,
-  // and so does a selected Log once an older page brings it (Logs around this one).
   const logsNow = useRef(logs)
   logsNow.current = logs
   const selectedShown = selectedId !== null && logs.some(l => l.id === selectedId)
@@ -96,7 +80,6 @@ export function LogStream({ logs, end, loadingOlder, olderError, onLoadOlder, se
     else if (top + ROW_HEIGHT > box.scrollTop + box.clientHeight) box.scrollTop = top + ROW_HEIGHT - box.clientHeight
   }, [selectedId, selectedShown])
 
-  // The row that takes Tab: the one last focused, else the open Log, else the first.
   const [focused, setFocused] = useState<number | null>(null)
   const selectedIndex = selectedId === null ? -1 : logs.findIndex(l => l.id === selectedId)
   const tabStop = focused !== null && focused < logs.length ? focused : Math.max(0, selectedIndex)
@@ -169,7 +152,6 @@ function HeaderRow({ columns, widthOf, onResize, onColumns, logs }: {
   const dragged = useRef<string | null>(null)
   const [dropBefore, setDropBefore] = useState<string | null>(null)
 
-  /** The column a drop over `column` lands before: it, or the next one past its middle. */
   const target = (e: React.DragEvent, column: string) => {
     const box = e.currentTarget.getBoundingClientRect()
     if (e.clientX < box.left + box.width / 2) return column
@@ -249,7 +231,6 @@ function HeaderRow({ columns, widthOf, onResize, onColumns, logs }: {
   )
 }
 
-/** The right edge of a header cell: drag it to size the column. */
 function ResizeHandle({ column, width, onResize }: {
   column: string; width: number; onResize: (column: string, width: number, done: boolean) => void
 }) {
@@ -277,7 +258,6 @@ function ResizeHandle({ column, width, onResize }: {
   )
 }
 
-/** Shows and hides columns: the built-in fields, the Attributes in view, or any Field by name. */
 function ColumnPicker({ columns, logs, onColumns }: { columns: string[]; logs: Log[]; onColumns: (columns: string[]) => void }) {
   const [filter, setFilter] = useState('')
   const fields = useMemo(() => pickableFields(logs), [logs])
@@ -337,18 +317,15 @@ function ColumnPicker({ columns, logs, onColumns }: { columns: string[]; logs: L
   )
 }
 
-/** One Log as a row; clicking it, or Enter or Space on it, opens the inspector. */
 function LogRow({ log, index, columns, widthOf, selected, tabStop, onSelect, onFocus, onMove }: {
   log: Log
   index: number
   columns: string[]
   widthOf: (column: string) => number
   selected: boolean
-  /** The stream's one tab stop. */
   tabStop: boolean
   onSelect: (log: Log) => void
   onFocus: (index: number) => void
-  /** Focuses the row at that index, scrolling to it. */
   onMove: (index: number) => void
 }) {
   const level = log.level ?? ''
@@ -359,7 +336,6 @@ function LogRow({ log, index, columns, widthOf, selected, tabStop, onSelect, onF
       aria-selected={selected}
       tabIndex={tabStop ? 0 : -1}
       data-row-index={index}
-      // Selecting text to copy it doesn't open the inspector.
       onClick={() => { if (!window.getSelection()?.toString()) onSelect(log) }}
       onFocus={e => { if (e.target === e.currentTarget) onFocus(index) }}
       onKeyDown={e => {
@@ -377,7 +353,6 @@ function LogRow({ log, index, columns, widthOf, selected, tabStop, onSelect, onF
         'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring',
         selected && 'bg-primary/10 hover:bg-primary/15',
       )}
-      // Room under the header's column picker, so a growing column ends where its header does.
       style={{ paddingRight: PICKER }}
     >
       <div aria-hidden className="flex shrink-0 items-center justify-center border-r" style={{ width: GUTTER }} title={level || undefined}>
@@ -390,7 +365,6 @@ function LogRow({ log, index, columns, widthOf, selected, tabStop, onSelect, onF
   )
 }
 
-/** A row's cell; hovering it offers the value menu without opening the inspector. */
 function CellBox({ log, column, width }: { log: Log; column: string; width: number }) {
   const value = columnValue(log, column)
   const empty = value === undefined || value === null || value === ''
@@ -431,7 +405,6 @@ function level(value: AttributeValue): string {
   return typeof value === 'string' ? value : ''
 }
 
-/** The stream's placeholder while a run is on its way: rows the shape of Logs under a line saying what runs. */
 export function StreamSkeleton({ label }: { label: string }) {
   return (
     <div role="status" className="h-full overflow-hidden">
@@ -448,7 +421,6 @@ export function StreamSkeleton({ label }: { label: string }) {
   )
 }
 
-/** The widths of the placeholder's messages, varied like real ones. */
 const SKELETON_MESSAGES = ['38%', '24%', '46%', '30%', '42%', '20%', '34%', '28%', '44%', '26%', '40%', '32%']
 
 function StreamEnd({ end, loading, error, count, onRetry }: {
@@ -484,6 +456,5 @@ function saveWidths(widths: Record<string, number>) {
   try {
     localStorage.setItem(WIDTHS_KEY, JSON.stringify(widths))
   } catch {
-    // A browser without storage forgets the widths on reload.
   }
 }

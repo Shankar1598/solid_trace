@@ -18,14 +18,11 @@ import (
 	"github.com/solidtrace/event_store/storage"
 )
 
-// fakeRunReader records each read. It lists the Runs list, and gives each
-// Run of a read of the waiting reports its id as the question.
 type fakeRunReader struct {
 	lists, runs int
 	list        []storage.RunSummary
-	// reports are the ids of the Runs of each read of the waiting reports.
-	reports    [][]string
-	reportsErr error
+	reports     [][]string
+	reportsErr  error
 }
 
 func (f *fakeRunReader) RunList(context.Context, uint32, storage.RunFilter) ([]storage.RunSummary, error) {
@@ -92,8 +89,6 @@ func TestRunsListValidatesTheRequest(t *testing.T) {
 	}
 }
 
-// The reports of waiting Runs are read only when the request asks for them,
-// and only for the Runs that the limit keeps.
 func TestRunsListReadsTheWaitingReportsOfThePageWhenAsked(t *testing.T) {
 	cases := []struct {
 		name, body string
@@ -136,7 +131,6 @@ func TestRunsListReadsTheWaitingReportsOfThePageWhenAsked(t *testing.T) {
 	}
 }
 
-// A Run id that is not a plain name of at most 64 characters is not read.
 func TestOneRunRejectsAnIDThatIsNotAPlainName(t *testing.T) {
 	for _, id := range []string{strings.Repeat("a", 65), "a.b", "%2e%2e", "a%2Fb"} {
 		reader := &fakeRunReader{}

@@ -1,8 +1,5 @@
 # frozen_string_literal: true
 
-# An Organization's Monitors. Any member can see, make, change, turn off and
-# on, run and delete them. Pages post through Inertia and are redirected;
-# #preview runs a Query for the form's chart as a Dashboard's chart runs.
 class MonitorsController < ApplicationController
   include ChartRunning
 
@@ -33,7 +30,6 @@ class MonitorsController < ApplicationController
     }
   end
 
-  # Opens with the explorer's Project, Query and range when it sends them.
   def new
     project = @current_org.projects.find_by(id: params[:project_id]) || @current_org.projects.order(:name).first
     range = params[:range_minutes].to_i.clamp(1, LogMonitor::MAX_RANGE_MINUTES) if params[:range_minutes].present?
@@ -75,7 +71,6 @@ class MonitorsController < ApplicationController
     redirect_to monitors_path(org_slug: @current_org.slug), notice: "Monitor deleted."
   end
 
-  # Turning a Monitor on checks its Query again, so it can stay off.
   def enable
     if @monitor.save_with({ disabled_at: nil })
       redirect_to monitor_page(@monitor), notice: "Monitor turned on."
@@ -92,9 +87,6 @@ class MonitorsController < ApplicationController
     end
   end
 
-  # Run now: runs the Monitor at once, as its schedule would, while the
-  # request waits, so the page shows what the run found. A scheduled run
-  # going at the same moment holds the Monitor, and Run now says so.
   def run
     return redirect_to monitor_page(@monitor), alert: "Turn the Monitor on to run it." unless @monitor.enabled?
 
@@ -110,20 +102,10 @@ class MonitorsController < ApplicationController
     end
   end
 
-  # POST with project_id, query, from and to: the form's chart and the groups
-  # firing now, for a Query not yet saved, run as a chart's is.
   def preview
     run_chart(@current_org.projects.find(params[:project_id]), params[:query].to_s)
   end
 
-  # POST with a monitor's unsaved settings, as the form would save them: the
-  # ranges a run now would read and each group it would find, with its
-  # number, its Baseline when comparing the change, and whether it would
-  # fire, read and compared as a run does (MonitorEvaluation.preview). Both
-  # reads are one chart run. A rule saving would refuse (LogMonitor#rule_problems)
-  # is said in place of the groups, reading nothing. With language sql, query
-  # is the SQL, read through EventStore's SQL endpoint as a run reads it;
-  # while SQL queries are off the preview says so in place of the groups.
   def preview_groups
     monitor = @current_org.monitors.new(monitor_params.merge(kind: "threshold"))
     raise ActiveRecord::RecordNotFound, "no such Project" unless monitor.project
@@ -155,8 +137,6 @@ class MonitorsController < ApplicationController
     }
   end
 
-  # The Project is looked up in the Organization: another Organization's
-  # Project is no Project. LogMonitor#save_with looks up the Integrations.
   def monitor_params
     permitted = params.require(:monitor).permit(
       :project_id, :name, :kind, :language, :query, :interval_minutes, :range_minutes, :compare, :baseline, :minimum, :operator, :threshold,
@@ -166,16 +146,10 @@ class MonitorsController < ApplicationController
     permitted
   end
 
-  # The Integration ids the form sent, or nil when it sent none.
   def integration_ids_param
     params.require(:monitor).permit(integration_ids: [])[:integration_ids]
   end
 
-  # Whether a Threshold monitor's Query groups by columns, as its summarize
-  # in the Builder's chips shows, so its summary sentence can say "the
-  # number" for its one group. nil when that can't be known: a Match
-  # monitor, a SQL Monitor, a Query the Builder can't show, or EventStore
-  # not answering.
   def by_columns?(monitor)
     return unless monitor.kind_threshold? && monitor.language_query?
 

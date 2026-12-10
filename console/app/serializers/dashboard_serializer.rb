@@ -1,9 +1,6 @@
 # frozen_string_literal: true
 
 class DashboardSerializer
-  # chart_count saves counting each Dashboard's charts when a list has
-  # counted them together. With its charts, it also has its Sections, in
-  # their order.
   def initialize(dashboard, include_charts: false, chart_count: nil)
     @dashboard = dashboard
     @include_charts = include_charts

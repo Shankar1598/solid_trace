@@ -1,21 +1,5 @@
 package storage
 
-// Logs from before the switch to ClickHouse.
-//
-// The DuckDB releases kept Logs in Log files: Parquet files of an hour or a
-// quarter-hour of a Project's Logs, on local disk under the Log file store,
-// in the bucket under <prefix>logs/, or both. The last DuckDB release's
-// prepare-clickhouse writes the manifest of those files, each day's promoted
-// set, the key counts and the Processing cursors to prepared/, next to
-// logs.duckdb, with a marker. At its first start on such an install,
-// EventStore loads them into ClickHouse (UseOldLogFiles), and reads then
-// read the files in place: file() for a local copy, s3() for the bucket's.
-// Nothing is imported. Retention and Project deletion delete the files.
-//
-// Everything about old Log files is in this file, which the rest calls
-// through a few hooks, so that it goes whole once the last old day has
-// passed Retention.
-
 import (
 	"bytes"
 	"cmp"
@@ -44,13 +28,7 @@ import (
 	"github.com/solidtrace/event_store/pkg/logger"
 )
 
-// oldLogFilesMigration makes the tables the prepared files are loaded into:
-// the old Log files, each day's promoted set, the key counts of the old days,
-// and the marker loaded, or none for an install that had no DuckDB data. Its
-// version's hundreds are the ticket that added it (09).
 var oldLogFilesMigration = clickHouseMigration{version: 901, statements: []string{
-	// A file's span is [min_time, max_time]; NULL for a file the DuckDB
-	// release couldn't read, which counts as its whole hour.
 	`CREATE TABLE IF NOT EXISTS old_log_files (
 		project_id UInt32,
 		day Date,
@@ -84,8 +62,6 @@ var oldLogFilesMigration = clickHouseMigration{version: 901, statements: []strin
 	) ENGINE = MergeTree
 	ORDER BY (project_id, day, type, key)
 	SETTINGS storage_policy = '` + ClickHouseStoragePolicy + `'`,
-	// One row: the marker loaded, or release '' and no prepared_at for an
-	// install that started with no DuckDB data.
 	`CREATE TABLE IF NOT EXISTS old_log_marker (
 		release String,
 		prepared_at Nullable(DateTime64(6, 'UTC')),
@@ -95,38 +71,25 @@ var oldLogFilesMigration = clickHouseMigration{version: 901, statements: []strin
 	SETTINGS storage_policy = '` + ClickHouseStoragePolicy + `'`,
 }}
 
-// OldLogFiles says where an install's Logs from before the switch are.
 type OldLogFiles struct {
-	// LogsDuckDB is the DuckDB release's logs.duckdb. Found with no marker,
-	// it stops the start: its Logs haven't been prepared. prepare-clickhouse
-	// writes the prepared files and the marker to prepared/, beside it.
 	LogsDuckDB string
-	// LocalDir is the Log file store, where the local copies are
-	// (logs_parquet_path).
-	LocalDir string
+	LocalDir   string
 	// ClickHouseDir is the same store as ClickHouse's file() reads it,
 	// relative to its user_files_path: "" when the store is mounted there,
 	// as in Compose and bin/clickhouse-dev.
 	ClickHouseDir string
-	// Bucket is the object_store the files were uploaded to, or nil.
-	Bucket *config.ObjectStore
+	Bucket        *config.ObjectStore
 }
 
-// oldLogFilesMarker is prepare-clickhouse's marker.json: the release that
-// prepared the files, and when.
 type oldLogFilesMarker struct {
 	Release    string    `json:"release"`
 	PreparedAt time.Time `json:"prepared_at"`
 }
 
-// same reports whether two markers are of the same run, to the microsecond
-// ClickHouse keeps.
 func (m oldLogFilesMarker) same(other oldLogFilesMarker) bool {
 	return m.Release == other.Release && m.PreparedAt.Truncate(time.Microsecond).Equal(other.PreparedAt.Truncate(time.Microsecond))
 }
 
-// preparedDir is where prepare-clickhouse writes the prepared files and the
-// marker: prepared/, beside logs.duckdb.
 func (cfg OldLogFiles) preparedDir() string {
 	if cfg.LogsDuckDB == "" {
 		return ""
@@ -134,21 +97,11 @@ func (cfg OldLogFiles) preparedDir() string {
 	return filepath.Join(filepath.Dir(cfg.LogsDuckDB), "prepared")
 }
 
-// oldLogFilesMarkerFile is the marker's name in the prepared folder. The
-// DuckDB release removes it when it starts again, as after a rollback.
 const oldLogFilesMarkerFile = "marker.json"
 
-// errUnprepared says how to prepare the DuckDB release's Logs.
 var errUnprepared = errors.New("stop the stack and run `event_store prepare-clickhouse` from the last DuckDB release's image " +
 	"(deploy/install does this when it upgrades), then start again")
 
-// UseOldLogFiles readies the reads of the install's Logs from before the
-// switch, at start, before Log processing starts. With a marker it hasn't
-// loaded, it loads the prepared files into ClickHouse: the manifest of Log
-// files, the promoted sets and the key counts, replacing those of an earlier
-// marker, and the Processing cursors into Pebble. With logs.duckdb and no
-// marker, it returns an error that names prepare-clickhouse, and EventStore
-// must not start: the DuckDB release's Logs would be lost.
 func (s *ClickHouseLogs) UseOldLogFiles(cfg OldLogFiles) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
@@ -175,9 +128,6 @@ func (s *ClickHouseLogs) UseOldLogFiles(cfg OldLogFiles) error {
 			return fmt.Errorf("load the Logs from before the switch, prepared in %s: %w", cfg.preparedDir(), err)
 		}
 	case marker == nil && duckDB:
-		// Never prepared, or the DuckDB release ran since, which removes
-		// the marker, as after a rollback: whatever an earlier start
-		// recorded, the DuckDB release's Logs may hold some not yet read.
 		return fmt.Errorf("%s holds the DuckDB release's Logs, and %s has no marker that they were prepared for ClickHouse: %w",
 			cfg.LogsDuckDB, cfg.preparedDir(), errUnprepared)
 	case !recorded:
@@ -197,7 +147,6 @@ func (s *ClickHouseLogs) UseOldLogFiles(cfg OldLogFiles) error {
 	return nil
 }
 
-// fileExists reports whether a file is at path.
 func fileExists(path string) (bool, error) {
 	if path == "" {
 		return false, nil
@@ -209,8 +158,6 @@ func fileExists(path string) (bool, error) {
 	return err == nil, err
 }
 
-// readOldLogFilesMarker reads the prepared folder's marker, or nil if it has
-// none.
 func readOldLogFilesMarker(dir string) (*oldLogFilesMarker, error) {
 	if dir == "" {
 		return nil, nil
@@ -230,20 +177,15 @@ func readOldLogFilesMarker(dir string) (*oldLogFilesMarker, error) {
 	return &marker, nil
 }
 
-// oldLogFiles are the Log files written before the switch, as loaded.
 type oldLogFiles struct {
-	conn driver.Conn
-	cfg  OldLogFiles
-	// objects is the bucket, through the S3 adapter, or nil.
+	conn    driver.Conn
+	cfg     OldLogFiles
 	objects ObjectStore
 
-	// mu guards state, which reads read and Retention changes.
 	mu    sync.RWMutex
 	state oldState
 }
 
-// loadedMarker returns the marker last loaded, nil for an install that
-// started with no DuckDB data, and whether any start recorded either.
 func (o *oldLogFiles) loadedMarker(ctx context.Context) (*oldLogFilesMarker, bool, error) {
 	rows, err := o.conn.Query(ctx, "SELECT release, prepared_at FROM old_log_marker ORDER BY recorded_at DESC LIMIT 1")
 	if err != nil {
@@ -266,7 +208,6 @@ func (o *oldLogFiles) loadedMarker(ctx context.Context) (*oldLogFilesMarker, boo
 	return &oldLogFilesMarker{Release: release, PreparedAt: preparedAt.UTC()}, true, nil
 }
 
-// recordMarker records the marker loaded, or nil for none.
 func (o *oldLogFiles) recordMarker(ctx context.Context, marker *oldLogFilesMarker) error {
 	if err := o.conn.Exec(ctx, "TRUNCATE TABLE old_log_marker"); err != nil {
 		return err
@@ -277,8 +218,6 @@ func (o *oldLogFiles) recordMarker(ctx context.Context, marker *oldLogFilesMarke
 	return o.conn.Exec(ctx, "INSERT INTO old_log_marker (release, prepared_at) VALUES (?, ?)", marker.Release, marker.PreparedAt)
 }
 
-// preparedTables are the prepared files loaded into old tables, each with
-// the select that reads it, from %s.
 var preparedTables = []struct{ file, table, columns, read string }{
 	{"log_files.parquet", "old_log_files",
 		"project_id, day, hour, name, key, min_time, max_time, batch_max, local, remote",
@@ -291,14 +230,10 @@ var preparedTables = []struct{ file, table, columns, read string }{
 		"SELECT project_id, day, type, key, logs FROM %s"},
 }
 
-// preparedCursors is the prepared file of the Processing cursors.
 const preparedCursors = "log_processing_cursors.parquet"
 
-// preparedData reads a prepared file in a query: ClickHouse can't see the
-// prepared folder, so the file goes with the query, as a parameter.
 const preparedData = "format(Parquet, base64Decode({prepared:String}))"
 
-// withPrepared is ctx carrying a prepared file for preparedData.
 func (o *oldLogFiles) withPrepared(ctx context.Context, file string) (context.Context, error) {
 	raw, err := os.ReadFile(filepath.Join(o.cfg.preparedDir(), file))
 	if err != nil {
@@ -307,10 +242,6 @@ func (o *oldLogFiles) withPrepared(ctx context.Context, file string) (context.Co
 	return clickhouse.Context(ctx, clickhouse.WithParameters(clickhouse.Parameters{"prepared": base64.StdEncoding.EncodeToString(raw)})), nil
 }
 
-// load loads the prepared files into the old tables, replacing what they
-// held, and moves each Project's Processing cursor in Pebble up to the
-// prepared one; then it records the marker. Stopped part way, it runs again
-// whole at the next start.
 func (o *oldLogFiles) load(ctx context.Context, pebble *PebbleWriter, marker oldLogFilesMarker) error {
 	for _, prepared := range preparedTables {
 		withFile, err := o.withPrepared(ctx, prepared.file)
@@ -335,10 +266,6 @@ func (o *oldLogFiles) load(ctx context.Context, pebble *PebbleWriter, marker old
 	return nil
 }
 
-// loadCursors moves each Project's Processing cursor in Pebble up to the
-// one prepared, the last Log batch the DuckDB release stored, unless it is
-// already past it. The cursors are synced before it returns, since the
-// marker recorded next says they were loaded.
 func (o *oldLogFiles) loadCursors(ctx context.Context, pebble *PebbleWriter) error {
 	withFile, err := o.withPrepared(ctx, preparedCursors)
 	if err != nil {
@@ -376,28 +303,15 @@ func (o *oldLogFiles) loadCursors(ctx context.Context, pebble *PebbleWriter) err
 	return pebble.SetLogProcessingCursors(ahead)
 }
 
-// oldLogFile is one old Log file of a Project.
 type oldLogFile struct {
-	day time.Time
-	// key is its path under the Log file store, and under logs/ in the
-	// bucket: project=<id>/day=<YYYY-MM-DD>/hour=<HH>/<name>.
-	key string
-	// from and to are the span of its Logs' times, [from, to); its hour
-	// when the DuckDB release couldn't read it.
+	day      time.Time
+	key      string
 	from, to time.Time
-	// local is whether a copy is in the Log file store: then it is read
-	// there, and else from the bucket. A copy the manifest lists but that
-	// was gone at start doesn't count, if the bucket has the file.
-	local bool
-	// remote is whether the bucket has the file.
-	remote bool
-	// batchMax is the last Log batch it holds Logs of, or nil for a file
-	// from before the batch column.
+	local    bool
+	remote   bool
 	batchMax *uuid.UUID
 }
 
-// oldPromotedKey is an Attribute key promoted on a day: its values are in
-// column of that day's files, and when partway, in its map too.
 type oldPromotedKey struct {
 	typ     AttributeType
 	key     string
@@ -405,18 +319,13 @@ type oldPromotedKey struct {
 	partway bool
 }
 
-// oldKeyPattern is what an old Log file's key looks like. Keys go into
-// file() and s3() paths as they are, so nothing else is read.
 var oldKeyPattern = regexp.MustCompile(`^project=[0-9]+/day=[0-9]{4}-[0-9]{2}-[0-9]{2}/hour=[0-9]{2}/[a-z0-9-]+\.parquet$`)
 
-// oldState is the old Log files and promoted sets as the tables hold them.
 type oldState struct {
-	// files are each Project's, by day, hour and name.
 	files map[uint32][]oldLogFile
 	sets  map[projectDay][]oldPromotedKey
 }
 
-// inBucket counts the files with no local copy.
 func (state oldState) inBucket() int {
 	n := 0
 	for _, files := range state.files {
@@ -429,7 +338,6 @@ func (state oldState) inBucket() int {
 	return n
 }
 
-// readState reads the old tables.
 func (o *oldLogFiles) readState(ctx context.Context) (oldState, error) {
 	state := oldState{files: map[uint32][]oldLogFile{}, sets: map[projectDay][]oldPromotedKey{}}
 	rows, err := o.conn.Query(ctx, `SELECT project_id, day, hour, key, min_time, max_time, local, remote, batch_max
@@ -496,8 +404,6 @@ func (o *oldLogFiles) readState(ctx context.Context) (oldState, error) {
 	return state, sets.Err()
 }
 
-// hasLocalCopy reports whether an old file's copy is in the Log file store,
-// or may be: true when the store isn't known.
 func (o *oldLogFiles) hasLocalCopy(key string) bool {
 	if o.cfg.LocalDir == "" {
 		return true
@@ -506,8 +412,6 @@ func (o *oldLogFiles) hasLocalCopy(key string) bool {
 	return !errors.Is(err, fs.ErrNotExist)
 }
 
-// oldSource is old Log files of one Project's day that one table function
-// reads: all on local disk, or all in the bucket.
 type oldSource struct {
 	day   time.Time
 	set   []oldPromotedKey
@@ -515,7 +419,6 @@ type oldSource struct {
 	keys  []string
 }
 
-// sources returns the sources of a Project's old files that keep selects.
 func (o *oldLogFiles) sources(projectID uint32, keep func(oldLogFile) bool) []oldSource {
 	if o == nil {
 		return nil
@@ -524,12 +427,10 @@ func (o *oldLogFiles) sources(projectID uint32, keep func(oldLogFile) bool) []ol
 	defer o.mu.RUnlock()
 	var files []oldLogFile
 	for _, file := range o.state.files[projectID] {
-		// A file only in a bucket no longer configured can't be read.
 		if keep(file) && (file.local || (file.remote && o.cfg.Bucket != nil)) {
 			files = append(files, file)
 		}
 	}
-	// A day's local and bucket files may alternate by hour.
 	slices.SortStableFunc(files, func(a, b oldLogFile) int {
 		return cmp.Or(a.day.Compare(b.day), compareBool(a.local, b.local))
 	})
@@ -555,7 +456,6 @@ func compareBool(a, b bool) int {
 	return 1
 }
 
-// inSpans keeps the files whose Logs' span overlaps one of spans.
 func inSpans(spans ...timeSpan) func(oldLogFile) bool {
 	return func(file oldLogFile) bool {
 		for _, span := range spans {
@@ -567,19 +467,12 @@ func inSpans(spans ...timeSpan) func(oldLogFile) bool {
 	}
 }
 
-// oldFileSettings are the settings each read of old files runs with. A
-// file deleted while the read runs, as by Retention, is skipped. Paths look
-// hive-partitioned, but their parts aren't columns.
+// Paths look hive-partitioned, but their parts aren't columns.
 const oldFileSettings = " SETTINGS use_hive_partitioning = 0, s3_ignore_file_doesnt_exist = 1, input_format_parquet_allow_missing_columns = 1"
 
-// table is the subquery that reads a source's files. Each is read with the
-// columns of its day's set, and a column a file lacks reads NULL. The paths
-// are a glob of the keys, which reads the files that exist and lists nothing.
-//
-// id and batch are read as their 16 bytes and made UUIDs after: DuckDB wrote
-// their statistics in byte order, which ClickHouse's UUID order doesn't
-// keep, so a filter on them as UUIDs fails the file's statistics check.
-// _path, the file a Log is in, is passed on.
+// DuckDB wrote UUID statistics in byte order, which ClickHouse's UUID order
+// doesn't keep, so a filter on them as UUIDs fails the file's statistics
+// check.
 func (o *oldLogFiles) table(src oldSource) string {
 	glob := "{" + strings.Join(src.keys, ",") + "}"
 	structure := chsql.String(oldFileStructure(src.set))
@@ -596,8 +489,6 @@ func (o *oldLogFiles) table(src oldSource) string {
 	return "(SELECT * REPLACE (toUUID(UUIDNumToString(id)) AS id, toUUIDOrNull(UUIDNumToString(batch)) AS batch), _path FROM " + files + ")"
 }
 
-// withBucketKey is ctx carrying the bucket's key for table's s3(), as
-// parameters, so that it is in no statement's text.
 func (o *oldLogFiles) withBucketKey(ctx context.Context) context.Context {
 	if o == nil || o.cfg.Bucket == nil || o.cfg.Bucket.KeyID == "" {
 		return ctx
@@ -608,11 +499,8 @@ func (o *oldLogFiles) withBucketKey(ctx context.Context) context.Context {
 	}))
 }
 
-// logObjectPrefix begins the bucket key of every old Log file.
 const logObjectPrefix = "logs/"
 
-// oldBucketURL is where the bucket keeps the old Log files: the keys go
-// after it.
 func oldBucketURL(bucket *config.ObjectStore) string {
 	key := bucket.Prefix + logObjectPrefix
 	if bucket.Endpoint == "" {
@@ -621,9 +509,6 @@ func oldBucketURL(bucket *config.ObjectStore) string {
 	return bucket.Endpoint + "/" + bucket.Bucket + "/" + key
 }
 
-// oldFileStructure is the columns an old Log file of a day is read with:
-// the fixed ones, then the day's promoted columns. id and batch are their
-// 16 bytes, which table makes UUIDs.
 func oldFileStructure(set []oldPromotedKey) string {
 	columns := []string{
 		"id FixedString(16)", "time DateTime64(6, 'UTC')",
@@ -639,11 +524,6 @@ func oldFileStructure(set []oldPromotedKey) string {
 	return strings.Join(columns, ", ")
 }
 
-// oldDay is how a day's old files keep each Field, its LogColumns: a
-// promoted key in its column, coalesced with its map when it was promoted
-// partway through the day, any other in its map, and arrays and objects in
-// attrs_json, as the logs table has them. The built-in fields read as the
-// logs table's do: service and message never NULL. No column holds file.
 type oldDay struct {
 	set []oldPromotedKey
 }
@@ -678,8 +558,6 @@ func (d oldDay) Attribute(t AttributeType, key string) string {
 	return inMap
 }
 
-// searchText is every string Attribute's value, joined by \0: the map's
-// and the promoted columns'.
 func (d oldDay) SearchText() string {
 	parts := []string{"arrayStringConcat(mapValues(attrs_string), '\\0')"}
 	for _, promoted := range d.set {
@@ -690,13 +568,10 @@ func (d oldDay) SearchText() string {
 	return "concatWithSeparator('\\0', " + strings.Join(parts, ", ") + ")"
 }
 
-// columns is how the source's files keep each Field.
 func (src oldSource) columns() LogColumns {
 	return oldDay{set: src.set}
 }
 
-// where is the WHERE of a read of a source: conditions, and the Logs
-// where keeps, written for the source's day.
 func (src oldSource) where(conditions []string, where func(LogColumns) Filter) string {
 	if where != nil {
 		filter := where(src.columns())
@@ -709,8 +584,6 @@ func (src oldSource) where(conditions []string, where func(LogColumns) Filter) s
 	return "WHERE " + strings.Join(conditions, " AND ")
 }
 
-// span returns the times of the oldest and newest Logs a Project's old files
-// may hold in [from, to), and false if none of its files overlaps it.
 func (o *oldLogFiles) span(projectID uint32, from, to time.Time) (oldest, newest time.Time, ok bool) {
 	if o == nil {
 		return
@@ -734,18 +607,11 @@ func (o *oldLogFiles) span(projectID uint32, from, to time.Time) (oldest, newest
 	return oldest, newest, ok
 }
 
-// end returns the end of the Logs from before the switch that a Project's
-// old Log files may hold in [from, to), and false if none of them overlaps
-// it. Counts kept since the switch, such as the histogram's by minute, hold
-// Logs after it only.
 func (o *oldLogFiles) end(projectID uint32, from, to time.Time) (time.Time, bool) {
 	_, newest, ok := o.span(projectID, from, to)
 	return newest.Add(time.Microsecond), ok
 }
 
-// logColumns are the columns old Logs are read whole with, in every
-// source alike: the fixed ones, then the day's promoted keys and values of
-// each type as arrays, since each day has its own.
 func (src oldSource) logColumns() string {
 	list := []string{"id", "time", "level", "ifNull(message, '')", "ifNull(service, '')", "environment", "trace_id", "span_id",
 		"attrs_string", "attrs_number", "attrs_bool", "attrs_json"}
@@ -764,9 +630,6 @@ func (src oldSource) logColumns() string {
 	return strings.Join(list, ", ")
 }
 
-// tableSources is what a table's source query over spans adds for the old
-// files: each source's Logs read with the table's select list, after
-// UNION ALL, or "" when no old file overlaps the spans.
 func (o *oldLogFiles) tableSources(scan TableScan, spans []timeSpan) string {
 	var union strings.Builder
 	for _, src := range o.sources(scan.ProjectID, inSpans(spans...)) {
@@ -776,8 +639,6 @@ func (o *oldLogFiles) tableSources(scan TableScan, spans []timeSpan) string {
 	return union.String()
 }
 
-// scanLogs returns up to limit of a Project's old Logs of [from, to) that
-// meet conditions and where, newest first.
 func (o *oldLogFiles) scanLogs(ctx context.Context, projectID uint32, from, to time.Time, conditions []string, where func(LogColumns) Filter, limit int) ([]models.Log, error) {
 	sources := o.sources(projectID, inSpans(timeSpan{from, to}))
 	if len(sources) == 0 || limit <= 0 {
@@ -787,13 +648,7 @@ func (o *oldLogFiles) scanLogs(ctx context.Context, projectID uint32, from, to t
 	return o.newestLogs(ctx, sources, conditions, where, limit)
 }
 
-// newestLogs returns up to limit of the Logs of sources that meet
-// conditions and where, newest first, in two steps, as the DuckDB release
-// read its files: first the newest Logs' times and ids, which reads only
-// those columns and the ones the conditions read; then those Logs whole,
-// from the files that hold them. A read of whole Logs in order would read
-// every column of every Log in range: ClickHouse reads lazily only from its
-// own tables.
+// ClickHouse reads lazily only from its own tables.
 func (o *oldLogFiles) newestLogs(ctx context.Context, sources []oldSource, conditions []string, where func(LogColumns) Filter, limit int) (logs []models.Log, err error) {
 	order := fmt.Sprintf("ORDER BY %s LIMIT %d", logsNewestFirst, limit)
 	query := "SELECT time, id, _path FROM (" + o.union(sources, func(oldSource) string { return "time, id, _path" }, conditions, where) + ") " + order
@@ -845,8 +700,6 @@ func (o *oldLogFiles) newestLogs(ctx context.Context, sources []oldSource, condi
 	return o.queryLogs(ctx, holding, conditions, where, order)
 }
 
-// union is the Logs of sources that meet conditions and where, each read
-// with the columns columns gives, after UNION ALL.
 func (o *oldLogFiles) union(sources []oldSource, columns func(oldSource) string, conditions []string, where func(LogColumns) Filter) string {
 	selects := make([]string, len(sources))
 	for i, src := range sources {
@@ -855,8 +708,6 @@ func (o *oldLogFiles) union(sources []oldSource, columns func(oldSource) string,
 	return strings.Join(selects, "\nUNION ALL\n")
 }
 
-// queryLogs reads the Logs of sources that meet conditions and where,
-// whole, with tail after them: an order and a limit.
 func (o *oldLogFiles) queryLogs(ctx context.Context, sources []oldSource, conditions []string, where func(LogColumns) Filter, tail string) (logs []models.Log, err error) {
 	query := "SELECT * FROM (" + o.union(sources, oldSource.logColumns, conditions, where) + ") " + tail
 	began := time.Now()
@@ -876,8 +727,6 @@ func (o *oldLogFiles) queryLogs(ctx context.Context, sources []oldSource, condit
 	return logs, rows.Err()
 }
 
-// scanOldLog reads a row of logColumns as a Log: a promoted column's value
-// where it has one, else the map's.
 func scanOldLog(rows driver.Rows) (models.Log, error) {
 	var (
 		log                                 models.Log
@@ -910,7 +759,6 @@ func orEmpty[V any](m map[string]V) map[string]V {
 	return m
 }
 
-// setPromoted sets each key whose promoted column has a value.
 func setPromoted[V any](m map[string]V, keys []string, values []*V) {
 	for i, key := range keys {
 		if i < len(values) && values[i] != nil {
@@ -919,10 +767,6 @@ func setPromoted[V any](m map[string]V, keys []string, values []*V) {
 	}
 }
 
-// ingestedAfter returns up to limit of a Project's old Logs of the Log
-// batches in (after, upTo] that meet where, newest first, and how many there
-// are, past limit too. Only files whose last batch is after after are read:
-// those of the last runs before the switch.
 func (o *oldLogFiles) ingestedAfter(ctx context.Context, projectID uint32, after, upTo uuid.UUID, where func(LogColumns) Filter, limit int) ([]models.Log, int, error) {
 	sources := o.sources(projectID, func(file oldLogFile) bool {
 		return file.batchMax != nil && bytes.Compare(file.batchMax[:], after[:]) > 0
@@ -950,11 +794,6 @@ func (o *oldLogFiles) ingestedAfter(ctx context.Context, projectID uint32, after
 	return logs, int(total), err
 }
 
-// logByID returns a Project's old Log with the given id, if its old files
-// hold one, as LogByID does logs: with at, the Log's own time, it reads only
-// the files of at's day. Else it reads those of the days around the id's
-// time, and then every file with a local copy, as the DuckDB release did:
-// reading all of the bucket's would read every old Log.
 func (o *oldLogFiles) logByID(ctx context.Context, projectID uint32, id uuid.UUID, at *time.Time) (models.Log, bool, error) {
 	onDays := func(from, to time.Time) func(oldLogFile) bool {
 		return func(file oldLogFile) bool { return !file.day.Before(LogDay(from)) && !file.day.After(LogDay(to)) }
@@ -981,9 +820,6 @@ func (o *oldLogFiles) logByID(ctx context.Context, projectID uint32, id uuid.UUI
 	return models.Log{}, false, nil
 }
 
-// keyCounts is what the read of a Project's key counts of the days first
-// to last adds for the old days' counts, which prepare-clickhouse wrote,
-// after UNION ALL, and its arguments.
 func (o *oldLogFiles) keyCounts(projectID uint32, first, last time.Time) (string, []any) {
 	if o == nil {
 		return "", nil
@@ -994,7 +830,6 @@ func (o *oldLogFiles) keyCounts(projectID uint32, first, last time.Time) (string
 			WHERE project_id = ? AND day >= toDate(?) AND day <= toDate(?)`, []any{projectID, dayString(first), dayString(last)}
 }
 
-// projects lists the Projects that have old Log files.
 func (o *oldLogFiles) projects(ctx context.Context) ([]uint32, error) {
 	if o == nil {
 		return nil, nil
@@ -1015,13 +850,8 @@ func (o *oldLogFiles) projects(ctx context.Context) ([]uint32, error) {
 	return projects, rows.Err()
 }
 
-// oldTables are the old tables that hold a Project's days.
 var oldTables = []string{"old_log_files", "old_log_promoted_sets", "old_log_key_counts"}
 
-// deleteOldDays deletes a Project's old Log files of the days drop selects,
-// as their table lists them: first from reads, changing the generations of
-// those days' hours; then their objects and local copies; then their rows.
-// A file that isn't deleted keeps its row, so the next pass deletes it.
 func (s *ClickHouseLogs) deleteOldDays(projectID uint32, drop func(day time.Time) bool) error {
 	o := s.old
 	if o == nil {
@@ -1097,7 +927,6 @@ func (s *ClickHouseLogs) deleteOldDays(projectID uint32, drop func(day time.Time
 	return nil
 }
 
-// forget stops reads reading a Project's old files of days.
 func (o *oldLogFiles) forget(projectID uint32, days map[time.Time]bool) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -1107,8 +936,6 @@ func (o *oldLogFiles) forget(projectID uint32, days map[time.Time]bool) {
 	}
 }
 
-// deleteLocalCopy deletes an old file's copy in the Log file store, if it
-// has one, and the folders of its hour and day once they are empty.
 func (o *oldLogFiles) deleteLocalCopy(key string) error {
 	if o.cfg.LocalDir == "" {
 		return nil
@@ -1119,14 +946,12 @@ func (o *oldLogFiles) deleteLocalCopy(key string) error {
 	}
 	for dir, up := filepath.Dir(path), 0; up < 3; dir, up = filepath.Dir(dir), up+1 {
 		if os.Remove(dir) != nil {
-			break // not empty, or gone
+			break
 		}
 	}
 	return nil
 }
 
-// storage is the old Log files kept, for the Overview's Storage, or nil
-// with none.
 func (o *oldLogFiles) storage() *OldLogFilesStorage {
 	if o == nil {
 		return nil
@@ -1149,26 +974,18 @@ func (o *oldLogFiles) storage() *OldLogFilesStorage {
 	return &got
 }
 
-// oldLocalDay is a Project's day of old Log files with local copies, for
-// the disk limit.
 type oldLocalDay struct {
 	projectDay
-	// bytes is how much disk the day's local copies take.
 	bytes  int64
 	copies []oldLocalCopy
 }
 
-// oldLocalCopy is an old Log file's local copy.
 type oldLocalCopy struct {
-	key   string
-	bytes int64
-	// remote is whether the bucket has the file too.
+	key    string
+	bytes  int64
 	remote bool
 }
 
-// localDays lists the Projects' days of old Log files with local copies,
-// oldest day first and then by Project, with how much disk the copies take,
-// read now.
 func (o *oldLogFiles) localDays() ([]oldLocalDay, int64) {
 	if o == nil || o.cfg.LocalDir == "" {
 		return nil, 0
@@ -1184,7 +1001,7 @@ func (o *oldLogFiles) localDays() ([]oldLocalDay, int64) {
 			}
 			info, err := os.Stat(filepath.Join(o.cfg.LocalDir, filepath.FromSlash(file.key)))
 			if err != nil {
-				continue // gone: it takes nothing
+				continue
 			}
 			key := projectDay{projectID, file.day}
 			if byDay[key] == nil {
@@ -1205,11 +1022,6 @@ func (o *oldLogFiles) localDays() ([]oldLocalDay, int64) {
 	return days, total
 }
 
-// freeLocalCopies deletes the local copies of the oldest days' old Log
-// files that the bucket has, which reads then read there, until the Logs on
-// local disk take no more than maxBytes. They take total now; it returns how
-// much they take after. A copy that isn't deleted is logged, and the next
-// tried. Without a bucket, it deletes none.
 func (o *oldLogFiles) freeLocalCopies(days []oldLocalDay, total, maxBytes int64) int64 {
 	if o == nil || o.objects == nil {
 		return total
@@ -1239,8 +1051,6 @@ func (o *oldLogFiles) freeLocalCopies(days []oldLocalDay, total, maxBytes int64)
 	return total
 }
 
-// readFromBucket makes reads read a Project's old file from the bucket, not
-// its local copy.
 func (o *oldLogFiles) readFromBucket(projectID uint32, key string) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -1253,8 +1063,6 @@ func (o *oldLogFiles) readFromBucket(projectID uint32, key string) {
 	o.state.files[projectID] = files
 }
 
-// mergeNewestFirst merges two lists of Logs, each newest first, into one,
-// newest first, of at most limit Logs.
 func mergeNewestFirst(a, b []models.Log, limit int) []models.Log {
 	merged := make([]models.Log, 0, min(len(a)+len(b), limit))
 	for len(merged) < limit && (len(a) > 0 || len(b) > 0) {
@@ -1267,8 +1075,6 @@ func mergeNewestFirst(a, b []models.Log, limit int) []models.Log {
 	return merged
 }
 
-// newerFirst orders Logs newest first: by time, then id, in the order of
-// its bytes.
 func newerFirst(a, b models.Log) int {
 	return cmp.Or(b.Time.Compare(a.Time), bytes.Compare(b.ID[:], a.ID[:]))
 }

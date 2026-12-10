@@ -20,8 +20,6 @@ import (
 
 const secondToken = "sk-ant-oat01-factorytest-pool-2"
 
-// recordToken is a step that appends the agent's working directory and
-// the account token in its environment to file.
 func recordToken(file string) string {
 	return shell(`echo "$PWD ${CLAUDE_CODE_OAUTH_TOKEN:-none}" >> ` + file)
 }
@@ -54,7 +52,6 @@ func TestTwoExecutionsAtTheSameTimeGetTwoAccountsWhenTwoAreFree(t *testing.T) {
 		waitFor(t, env, ana, id, dispatcherapi.StateDone)
 	}
 
-	// Each harness got the token of its own Execution's account.
 	want := map[string]string{factorytest.DefaultAccount: factorytest.DefaultAccountToken, "pool-2": secondToken}
 	recorded, _ := os.ReadFile(tokens)
 	for _, run := range runs {
@@ -74,16 +71,12 @@ func TestTwoExecutionsAtTheSameTimeGetTwoAccountsWhenTwoAreFree(t *testing.T) {
 func TestAnAccountAtItsLimitIsNotGivenToANewRunBeforeItsResetTime(t *testing.T) {
 	env, ana := newEnv(t)
 	env.AddAccount("pool-2", secondToken)
-	// The reset is well before the idle limit (30 min of the same clock), so
-	// the Runs that wait at the gate do not time out when the clock moves.
 	env.MarkAtLimit(factorytest.DefaultAccount, env.Clock.Now().Add(10*time.Minute))
 	wait, open := gate(t)
 	for range 3 {
 		env.Runner.Agent(takeTask, initLine(t), wait, done("Fixed"), reply, result, waitForEnd)
 	}
 
-	// pool-2 has a live Execution and pool-1 has none, but pool-1 is at
-	// its limit: both Runs get pool-2.
 	first := start(t, env, ana, "Fix the cart")
 	waitFor(t, env, ana, first, dispatcherapi.StateRunning)
 	second := start(t, env, ana, "Fix the basket")
@@ -93,8 +86,6 @@ func TestAnAccountAtItsLimitIsNotGivenToANewRunBeforeItsResetTime(t *testing.T) 
 		}
 	}
 
-	// After the reset time, pool-1 is free and has the fewest live
-	// Executions.
 	env.Clock.Advance(10 * time.Minute)
 	third := start(t, env, ana, "Fix the till")
 	if got := onlyExecution(t, waitFor(t, env, ana, third, dispatcherapi.StateRunning)).Account; got != factorytest.DefaultAccount {
@@ -113,7 +104,6 @@ func TestARunWithNoFreeAccountStaysQueuedAndItsPageSaysWhy(t *testing.T) {
 	env.Runner.Agent(takeTask, initLine(t), done("Fixed"), reply, result, waitForEnd)
 
 	id := start(t, env, ana, "Fix the cart")
-	// The dispatch loop looks at the queue each 50 ms: give it some turns.
 	time.Sleep(300 * time.Millisecond)
 	run := getRun(t, ana, id)
 	if run.State != dispatcherapi.StateQueued || len(run.Executions) != 0 {
@@ -126,7 +116,6 @@ func TestARunWithNoFreeAccountStaysQueuedAndItsPageSaysWhy(t *testing.T) {
 		t.Errorf("runs get does not say why:\n%s", got.Stdout)
 	}
 
-	// At the reset time the account is free again, and the Run starts.
 	env.Clock.Advance(90 * time.Minute)
 	run = waitFor(t, env, ana, id, dispatcherapi.StateDone)
 	if run.Reason != "" || onlyExecution(t, run).Account != factorytest.DefaultAccount {
@@ -152,11 +141,8 @@ func TestARunWaitsForAnAccountWhenThePoolHasNone(t *testing.T) {
 }
 
 func TestTheAccountTokenReachesTheHarnessAndNoOtherProcess(t *testing.T) {
-	// A key of the machine's environment never reaches a process of the
-	// Execution: it would win over the account's token.
 	t.Setenv("ANTHROPIC_API_KEY", "sk-ant-api03-of-the-machine")
 	env, ana := newEnv(t)
-	// git records its environment, then runs the real git.
 	realGit, err := exec.LookPath("git")
 	if err != nil {
 		t.Skip("no git")
@@ -182,7 +168,6 @@ func TestTheAccountTokenReachesTheHarnessAndNoOtherProcess(t *testing.T) {
 	} else if strings.Contains(string(b), factorytest.DefaultAccountToken) || strings.Contains(string(b), "ANTHROPIC_API_KEY") {
 		t.Errorf("git's environment has a Claude credential")
 	}
-	// No file of the Execution holds the token, and no output shows it.
 	root := filepath.Dir(env.Runner.Socket(e.ID))
 	filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
 		if err == nil && info.Mode().IsRegular() {
@@ -201,15 +186,9 @@ func TestARunWhoseAccountIsRemovedBeforeTheTaskCallGoesBackInTheQueueAndGetsAFre
 	env, ana := newEnv(t)
 	env.AddAccount("pool-2", secondToken)
 	tokens := filepath.Join(t.TempDir(), "tokens")
-	// The first Execution's wrapper gets no task, so its script never
-	// plays; the second Execution plays the second script.
 	for range 2 {
 		env.Runner.Agent(takeTask, initLine(t), recordToken(tokens), done("Fixed"), reply, result, waitForEnd)
 	}
-	// The operator removes pool-1 after the dispatch on it, before the
-	// wrapper's task call. The clock moves on, so that the second
-	// Execution has a later dispatch time: the Run lists its Executions
-	// in that order, and with equal times in the order of their random ids.
 	env.Runner.BeforeDispatch(func(string) {
 		env.RemoveAccount(factorytest.DefaultAccount)
 		env.Clock.Advance(time.Second)
@@ -260,8 +239,6 @@ func TestAnAddWithTheNameOfAnAccountReplacesItsTokenAndKeepsItsLimit(t *testing.
 	}
 }
 
-// A Dispatcher that sends no account token must not start the harness: the
-// harness would use another login of the machine, or none.
 func TestTheWrapperRefusesATaskWithNoAccountToken(t *testing.T) {
 	dir := t.TempDir()
 	repo := filepath.Join(dir, "repo")
@@ -281,7 +258,6 @@ func TestTheWrapperRefusesATaskWithNoAccountToken(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The fake Dispatcher's task has all but the account token.
 	ends := make(chan dispatcherapi.ExecutionEnd, 1)
 	dispatcher := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -299,7 +275,6 @@ func TestTheWrapperRefusesATaskWithNoAccountToken(t *testing.T) {
 	}))
 	defer dispatcher.Close()
 
-	// A wrapper that is not root starts its processes as its own user.
 	self, err := user.Current()
 	if err != nil {
 		t.Fatal(err)
@@ -321,8 +296,6 @@ func TestTheWrapperRefusesATaskWithNoAccountToken(t *testing.T) {
 	}
 }
 
-// listRow gives the fields of the account's row in 'dispatcher accounts
-// list': name, added (date, time, UTC), live Executions, limit.
 func listRow(t *testing.T, env *factorytest.Env, name string) []string {
 	t.Helper()
 	got := env.Operator("", "list")
@@ -342,7 +315,6 @@ func TestTheAccountsListCountsOnlyLiveExecutionsAndShowsOnlyALimitThatHasNotEnde
 	for range 2 {
 		env.Runner.Agent(takeTask, initLine(t), wait, done("Fixed"), reply, result, waitForEnd)
 	}
-	// pool-1 is the only account: one ended Execution and two live ones.
 	waitFor(t, env, ana, start(t, env, ana, "Fix the cart"), dispatcherapi.StateDone)
 	live := []string{start(t, env, ana, "Fix the basket"), start(t, env, ana, "Fix the till")}
 	for _, id := range live {

@@ -44,12 +44,6 @@ const ALL = '__all'
 
 const DESCRIPTION = 'Each Run of the factory in this Organization, from its run events. Active Runs come first.'
 
-/**
- * The Runs page: the last run event of each Run of the Organization's Agent
- * Project in the range, that the Project and state filters select, Active
- * Runs first. The range and the filters are in the URL, so that a filtered
- * view can be shared.
- */
 export default function RunsIndex({ runs: view }: { runs: RunsProps }) {
   return (
     <DashboardLayout>

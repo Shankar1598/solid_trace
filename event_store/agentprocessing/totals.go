@@ -14,11 +14,6 @@ import (
 	"github.com/solidtrace/event_store/storage"
 )
 
-// sessionTotals is what one range of the parse adds to agent_sessions: a
-// row for each (Agent session, UTC day on which the server stored the
-// units, file). It reads each line's Log as the parse made it, so the
-// totals count what the Logs show: the tokens of a reply once, and who
-// sent each message.
 type sessionTotals struct {
 	rows map[sessionDayKey]*sessionDay
 }
@@ -32,16 +27,10 @@ type sessionDayKey struct {
 
 type sessionDay struct {
 	storage.AgentSessionDay
-	// hasTime is true when a line of the row has a time of its own.
-	hasTime bool
-	// storedFirst and storedLast are the times that the server stored the
-	// units, for a row with no such line.
+	hasTime                 bool
 	storedFirst, storedLast time.Time
 }
 
-// newSessionTotals starts the totals of a range with what each unit gives
-// with no lines read: its start at offset 0, its flags, its parent and its
-// Agent tasks.
 func newSessionTotals(units []storage.AgentFileUnit) *sessionTotals {
 	t := &sessionTotals{rows: map[sessionDayKey]*sessionDay{}}
 	for _, unit := range units {
@@ -51,7 +40,6 @@ func newSessionTotals(units []storage.AgentFileUnit) *sessionTotals {
 		}
 		row.Flags |= unit.Flags
 		row.TaskList = max(row.TaskList, taskListOfFile(unit))
-		// An uploader can learn the parent after the first upload.
 		row.Session.ParentSessionID = max(row.Session.ParentSessionID, unit.Session.ParentSessionID)
 		stored := unit.StoredAt.UTC()
 		if row.storedFirst.IsZero() || stored.Before(row.storedFirst) {
@@ -76,12 +64,6 @@ func (t *sessionTotals) row(unit storage.AgentFileUnit) *sessionDay {
 	return row
 }
 
-// addLine adds one line's Log, before its time is kept on the stored day,
-// to its file's row. timed is true when the line has a time of its own:
-// only such a line is activity, and sets the row's first and last times.
-// A line time that is not believable for the unit's receipt, as Log
-// ingest decides, gives the stored time. The line ends at end, its offset
-// after its last byte.
 func (t *sessionTotals) addLine(unit storage.AgentFileUnit, end uint64, object map[string]json.RawMessage, timed bool, f lineFacts, receipt normalise.Receipt) {
 	row := t.row(unit)
 	if at, ok := timeOf(object["time"]); timed {
@@ -100,8 +82,6 @@ func (t *sessionTotals) addLine(unit storage.AgentFileUnit, end uint64, object m
 	role, line := stringOf(object["agent.role"]), stringOf(object["agent.line"])
 	if role == rolePerson {
 		row.PersonMessages++
-		// A message delivered in the middle of a turn is an attachment
-		// line: it does not start a turn.
 		if strings.HasPrefix(line, "user") {
 			row.Turns++
 		}
@@ -134,10 +114,6 @@ func (t *sessionTotals) addLine(unit storage.AgentFileUnit, end uint64, object m
 		if f.titleKind == storage.AgentTitleFirstMessage {
 			title.Order = math.MaxUint64 - end
 		}
-		// Only a row with the start of the file knows each person message
-		// before this one. A later range of an Agent session parsed before
-		// titles, which has its first person message in an earlier range,
-		// must not give a later message as the title.
 		firstUnknown := f.titleKind == storage.AgentTitleFirstMessage && !row.HasStart
 		if !firstUnknown && title.After(row.Title) {
 			row.Title = title
@@ -154,8 +130,6 @@ func (t *sessionTotals) addLine(unit storage.AgentFileUnit, end uint64, object m
 	}
 }
 
-// addStep adds what a line that ends at end gives to the current step: the
-// latest line of the file with a value gives it.
 func (d *sessionDay) addStep(end uint64, step storage.CurrentStep) {
 	last, ends := &d.CurrentStep, &d.CurrentStepEnds
 	if step.PersonMessage != "" && end > ends.PersonMessage {
@@ -172,8 +146,6 @@ func (d *sessionDay) addStep(end uint64, step storage.CurrentStep) {
 	}
 }
 
-// days are the rows of the range, in a fixed order, so that a range
-// parsed again makes the same insert.
 func (t *sessionTotals) days() []storage.AgentSessionDay {
 	keys := make([]sessionDayKey, 0, len(t.rows))
 	for key := range t.rows {
@@ -197,11 +169,8 @@ func (t *sessionTotals) days() []storage.AgentSessionDay {
 		switch {
 		case row.hasTime:
 		case strings.HasSuffix(row.Path, ".jsonl"):
-			// A transcript's lines with no time of their own are not
-			// activity (storage.NoActivity).
 			row.First, row.Last = row.storedFirst, storage.NoActivity
 		default:
-			// A side file has no lines: its times are the stored times.
 			row.First, row.Last = row.storedFirst, row.storedLast
 		}
 		days[i] = row.AgentSessionDay

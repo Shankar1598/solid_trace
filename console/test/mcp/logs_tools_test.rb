@@ -3,9 +3,6 @@
 require "test_helper"
 require "webmock/minitest"
 
-# The Logs tools: a Query's Logs or table, one Log, a Project's Fields, the
-# Query language, and SQL while it's on, each answer linking to the Logs
-# explorer, with EventStore stubbed.
 class McpLogsToolsTest < ActiveSupport::TestCase
   include McpTestHelper
 
@@ -25,8 +22,6 @@ class McpLogsToolsTest < ActiveSupport::TestCase
     @their_project = create(:project, organization: create(:organization, slug: "theirs"), slug: "secret")
     @query_url = "#{EventStore.base_url}/api/#{@shop.id}/logs/query"
   end
-
-  # query_logs
 
   test "query_logs answers Logs one a line, newest first, with the cursor of older ones, linking to the explorer" do
     travel_to NOW do
@@ -129,7 +124,6 @@ class McpLogsToolsTest < ActiveSupport::TestCase
     assert_equal [ [ "#{stack[0, 500]}…", 12 ], [ "timeout", 3 ] ], answer.json["rows"]
   end
 
-  # EventStore's refusal of a Query over the budget, as it answers it.
   REFUSAL = {
     "message" => "Not run: this Query matches text … past the 4 GiB a Query that matches text may read.\n" \
                  "A narrower Query that fits, over the same range:\nwhere file == \"cron.log\" | search \"timeout\"",
@@ -227,8 +221,6 @@ class McpLogsToolsTest < ActiveSupport::TestCase
     assert_not_requested run
   end
 
-  # get_log
-
   test "get_log answers the whole Log, looking in its hour, linking to the explorer over its second" do
     stub_request(:get, "#{EventStore.base_url}/api/#{@shop.id}/logs/#{ERROR_LOG['id']}")
       .with(query: { time: "2026-10-17T09:59:58.123000000Z" })
@@ -251,8 +243,6 @@ class McpLogsToolsTest < ActiveSupport::TestCase
       call_tool(:get_log, user: @user, project: "shop", log: BARE_LOG["id"], time: "yesterday").text
     assert_requested fetch, times: 1
   end
-
-  # list_fields
 
   test "list_fields answers the built-in fields and the Attributes as EventStore counts them, over the last day" do
     fields = { "built_in" => [ { "name" => "time", "type" => "datetime" }, { "name" => "level", "type" => "string" } ],
@@ -284,8 +274,6 @@ class McpLogsToolsTest < ActiveSupport::TestCase
     assert call_tool(:list_fields, user: @user, project: "shop", limit: 501).error?
   end
 
-  # query_language_reference
-
   test "query_language_reference answers the Query language's reference" do
     answer = call_tool(:query_language_reference, user: @user)
 
@@ -308,8 +296,6 @@ class McpLogsToolsTest < ActiveSupport::TestCase
     assert_not_includes McpTools::ListProjects.description_value, "log_file_order"
     assert_includes Rails.root.join("app/mcp/docs/query-language.md").read, "## Reading less"
   end
-
-  # run_sql
 
   test "run_sql runs SQL on the Project's logs with the SQL timeout, answering at most 100 rows, linking to SQL mode" do
     InstanceSetting.current.update!(sql_queries_enabled: true)
@@ -380,12 +366,9 @@ class McpLogsToolsTest < ActiveSupport::TestCase
     assert_not_requested run
   end
 
-  # The link
-
   test "an explorer link is built as lib/logs/explorerState.ts reads it" do
     links = McpTools::Links.new(CONSOLE_URL)
 
-    # lib/logs/mcpLinks.test.ts checks the explorer opens each url in its state.
     JSON.parse(file_fixture("explorer_links.json").read)["links"].each do |link|
       given = link["given"].symbolize_keys
       range = McpTools::TimeRange.parse(**given.slice(:range, :from, :to))
@@ -402,7 +385,6 @@ class McpLogsToolsTest < ActiveSupport::TestCase
 
   private
 
-  # Checks that link opens the explorer on the Project shop with search.
   def assert_explorer(search, link)
     url = URI(link)
     assert_equal "http://console.test/acme/projects/shop/logs", "#{url.scheme}://#{url.host}#{url.path}"

@@ -1,8 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # Runs a Chart's saved Query over a range, as the Dashboard page does, and
-  # answers the table it draws.
   class GetChartData < Base
     include DashboardTool
 
@@ -40,15 +38,12 @@ module McpTools
 
     private
 
-    # A Text block runs nothing: the answer says so, with its text.
     def text_block
       json({ chart: chart.id, title: chart.title, viz: chart.viz, text: chart.text,
              note: "A Text block: Markdown on the Dashboard. It runs no Query and has no data." },
         link: links.dashboard(dashboard))
     end
 
-    # The filters argument, {name => value or [values]}. A name the
-    # Dashboard lacks is refused rather than run as All, as it is likely a slip.
     def given_filters
       @given_filters ||= begin
         given = (arguments[:filters] || {}).transform_keys(&:to_s)
@@ -59,8 +54,6 @@ module McpTools
       end
     end
 
-    # The range given, or the Dashboard's default range, as the page first
-    # shows it.
     def time_range
       @time_range ||= begin
         span = arguments[:range].presence || (dashboard.default_range unless arguments[:from].present? || arguments[:to].present?)

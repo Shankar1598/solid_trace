@@ -17,8 +17,6 @@ import (
 	"github.com/solidtrace/cli/internal/axi"
 )
 
-// projects is 'projects list', 'projects get PROJECT' and 'projects set
-// PROJECT --repository R [--folder F] [--base-branch B] [--connection C]'.
 func projects(ctx context.Context, args []string, env Env) int {
 	const use = "solidtrace projects: give list, get PROJECT, or set PROJECT --repository REPOSITORY"
 	if len(args) == 0 || (args[0] != "list" && args[0] != "get" && args[0] != "set") {
@@ -112,11 +110,6 @@ func orText(value, none string) string {
 	return value
 }
 
-// connections is 'connections list', 'connections set NAME --kind
-// bitbucket', which reads the token from stdin, and 'connections
-// webhook-secret NAME', which reads the webhook secret from stdin, so that
-// neither is in the shell's history or in the list of processes.
-// 'connections add linear NAME' installs the Linear app (addLinear).
 func connections(ctx context.Context, args []string, env Env) int {
 	const use = "solidtrace connections: give list, set NAME --kind bitbucket with the token on stdin, " +
 		"webhook-secret NAME with the webhook secret on stdin, " +
@@ -192,8 +185,6 @@ func connections(ctx context.Context, args []string, env Env) int {
 		fmt.Fprintln(env.Stdout, "No connections.")
 		return 0
 	}
-	// A table for people, not TOON: a person copies each webhook URL from
-	// it into the connection's service, so the URL stays bare.
 	tw := tabwriter.NewWriter(env.Stdout, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(tw, "NAME\tKIND\tSAVED\tBY\tLAST WEBHOOK\tWEBHOOK URL")
 	for _, c := range list {
@@ -214,7 +205,6 @@ func connections(ctx context.Context, args []string, env Env) int {
 	return 0
 }
 
-// readToken reads the first line of stdin.
 func readToken(stdin io.Reader) (string, error) {
 	if stdin == nil {
 		return "", errors.New("give the token on stdin")
@@ -229,10 +219,6 @@ func readToken(stdin io.Reader) (string, error) {
 	return "", errors.New("give the token on stdin, such as: solidtrace connections set NAME --kind bitbucket < token-file")
 }
 
-// findProject finds the one Project whose Factory settings name a remote
-// of the git repository in dir and a folder that holds dir. When the
-// folders of several Projects hold dir, the deepest folder wins. It says
-// what to do when not exactly one Project matches.
 func findProject(ctx context.Context, client *dispatcherapi.Client, dir string) (dispatcherapi.FactorySettings, error) {
 	var none dispatcherapi.FactorySettings
 	if dir == "" {

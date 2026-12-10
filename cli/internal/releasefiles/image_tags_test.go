@@ -7,8 +7,6 @@ import (
 	"testing"
 )
 
-// imageTags runs the release job's image-tags script, which names the tags
-// that the join job puts on an image, and returns its output.
 func imageTags(t *testing.T, event, prerelease, tag string) string {
 	t.Helper()
 	script := filepath.Join("..", "..", "..", ".github", "scripts", "image-tags")

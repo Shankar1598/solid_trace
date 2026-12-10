@@ -1,29 +1,6 @@
 #!/usr/bin/env bash
-# Sends Logs and Metric data points to EventStore through an OpenTelemetry Collector, as a
-# real deployment does. The script starts the `otel` profile of
-# docker-compose.dev.yml (local/otel/collector.yaml, with telemetrygen). It
-# sends <count> Logs and <count> Metric data points through the Collector, and
-# waits until the Collector has sent them all. It prints what the Collector
-# sent, and it stops the containers that it started.
-#
 #   bin/otel-dev <count> [ingest-url] [key]
-#
-# The Collector sends each Log and each data point twice: once as protobuf with
-# gzip, and once as plain JSON. So <count> Logs become 2 x <count> stored Logs,
-# with service telemetrygen and environment dev. The <count> data points are
-# half a Sum (otel_dev.sum) and half a Gauge (otel_dev.gauge), and the Sum has
-# the extra one when <count> is odd. Each data point is stored as one Log, so
-# they make 2 x <count> more Logs, with the metric name as the message. The
-# Gauge is left out when <count> is 1. Without an ingest-url and a key, the Logs
-# go to the dev stack (http://127.0.0.1:4000) with the seed Project's key,
-# testkey123. For a verify stack, pass its ingest URL, for example
-# http://127.0.0.1:4510.
-#
 # OTEL_DEV_LOG=<file> saves the Collector's log there, for proof.
-#
-# The Collector listens on 127.0.0.1:14318 (OTLP/HTTP) and :14888 (its own
-# metrics). Run one bin/otel-dev at a time. It never touches ClickHouse or
-# MinIO.
 
 set -euo pipefail
 
@@ -66,16 +43,12 @@ for name in "$collector" "$generator" "$metrics_generator"; do
   fi
 done
 
-# Stops what this run started, by name, also after an error or Ctrl-C.
-# With OTEL_DEV_LOG=<file>, it saves the Collector's log first.
 cleanup() {
   [[ -z ${OTEL_DEV_LOG:-} ]] || docker logs "$collector" >| "$OTEL_DEV_LOG" 2>&1 || true
   docker rm -f "$generator" "$metrics_generator" "$collector" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 
-# The Collector's counter of sent (or failed) Log records or Metric data
-# points for one exporter: counter <sent|send_failed> <log_records|metric_points> <exporter>.
 counter() {
   local name=$1 unit=$2 exporter=$3
   curl -fsS "$collector_metrics" 2>/dev/null |
@@ -98,7 +71,6 @@ fi
 echo "Sending $count Logs and $count Metric data points through the Collector"
 compose run --rm --no-deps --name "$generator" telemetrygen >/dev/null 2>&1 ||
   { echo "telemetrygen failed. Run it by hand with docker compose to see why." >&2; exit 1; }
-# One telemetrygen run sends one metric type. The Gauge run is left out when its count is 0.
 send_metrics() {
   local type=$1 name=$2 n=$3
   (( n > 0 )) || return 0
@@ -110,8 +82,6 @@ send_metrics Sum sum "$sum_count"
 send_metrics Gauge gauge "$gauge_count"
 
 # The Collector holds data for up to a second, and an exporter can retry.
-# Wait until each exporter has sent every Log and every Metric data point, or
-# until one has failed.
 protobuf=0 json=0 metrics_protobuf=0 metrics_json=0 failed=0
 for _ in {1..120}; do
   protobuf=$(counter sent log_records otlp_http/protobuf)

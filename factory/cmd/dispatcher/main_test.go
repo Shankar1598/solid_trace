@@ -62,7 +62,6 @@ func TestTheDispatcherReadsTheFileAndTheEnvironmentWinsOverIt(t *testing.T) {
 		done <- run(ctx, []string{"-config", file}, env(map[string]string{"DISPATCHER_LISTEN": listen}), &stderr)
 	}()
 
-	// The listener from the environment answers: the API needs a token.
 	var status int
 	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
 		resp, err := http.Get("http://" + listen + "/api/v1/runs")
@@ -95,7 +94,6 @@ func TestTheDispatcherRefusesAConfigurationFileThatIsNotThere(t *testing.T) {
 const testKey = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
 
 func TestTheDispatcherRefusesAWorkInProgressPlaceThatIsNotOneOfTheTwo(t *testing.T) {
-	// If the Dispatcher starts in error, the context stops it.
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	var stderr bytes.Buffer
@@ -122,7 +120,6 @@ func TestTheDispatcherRefusesToStartWithAnotherKeyThanTheDatabaseHas(t *testing.
 		"DISPATCHER_ENCRYPTION_KEY":   testKey,
 		"DISPATCHER_LISTEN":           freeAddress(t),
 	}
-	// The first start makes the database with testKey.
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	var stderr bytes.Buffer

@@ -13,7 +13,6 @@ import (
 	"github.com/solidtrace/factory/internal/fakeforge"
 )
 
-// openPR opens the PR 1 from agent/r1 through the Forge.
 func openPR(t *testing.T, f *fakeforge.Forge, b *forge.Bitbucket) forge.PR {
 	t.Helper()
 	f.Push(fakeRepo, "agent/r1", map[string]string{"fix.txt": "a\nb\nc\n"}, "Fix")
@@ -87,7 +86,6 @@ func TestThePRCommentsComeWithTheirAuthorPlaceThreadAndState(t *testing.T) {
 		t.Errorf("Same: Asha and Ravi are not the same account, Asha is Asha, and no account is the empty one")
 	}
 
-	// An edit changes the comment's text and its edit mark.
 	f.Edit(fakeRepo, pr.ID, general.ID, "Looks close, but rename the test")
 	comments, err = b.PRComments(ctx, repository, pr.ID)
 	if err != nil {
@@ -121,7 +119,6 @@ func TestThePRCommentsComeFromEachPage(t *testing.T) {
 	}
 }
 
-// A next page on another host does not get the token.
 func TestANextPageOutsideTheAPIIsRefused(t *testing.T) {
 	var other atomic.Int32
 	elsewhere := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { other.Add(1) }))

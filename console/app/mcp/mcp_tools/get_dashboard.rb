@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # A Dashboard with its filters, Sections and Charts.
   class GetDashboard < Base
     include DashboardTool
 

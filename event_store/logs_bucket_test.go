@@ -15,22 +15,11 @@ import (
 	"github.com/solidtrace/event_store/storage"
 )
 
-// The bucket tier: with an object_store, a part of the logs table moves to
-// the bucket once its newest Log is local_cache_hours old, and the disk
-// limit moves the oldest days there and deletes none. These tests run
-// against the S3 stand-in (clickhousetest.Bucket), and skip without one.
-// ClickHouse moves parts by its own clock, so their Logs are of now.
-
-// setupBucketTestEnv is setupTestEnv with a bucket, Logs staying on local
-// disk for localCacheHours, as set on Settings → Instance before the start,
-// and the clock at now.
 func setupBucketTestEnv(t *testing.T, localCacheHours int) (*TestEnv, time.Time) {
 	t.Helper()
 	return setupBucketTestEnvWith(t, localCacheHours, nil)
 }
 
-// setupBucketTestEnvWith is setupBucketTestEnv, with configure, if set,
-// changing the environment before its stores open.
 func setupBucketTestEnvWith(t *testing.T, localCacheHours int, configure func(*TestEnv)) (*TestEnv, time.Time) {
 	t.Helper()
 	bucket := clickhousetest.Bucket(t)
@@ -48,8 +37,6 @@ func setupBucketTestEnvWith(t *testing.T, localCacheHours int, configure func(*T
 	return env, now
 }
 
-// setLocalCacheHours sets how long Logs stay on local disk, as an Instance
-// admin does on Settings → Instance.
 func setLocalCacheHours(t *testing.T, env *TestEnv, hours int) {
 	t.Helper()
 	db, err := sql.Open("sqlite3", env.SQLitePath)
@@ -65,13 +52,10 @@ func setLocalCacheHours(t *testing.T, env *TestEnv, hours int) {
 	}
 }
 
-// dayKey is a Project's day as localDiskUse names it.
 func dayKey(projectID uint32, at time.Time) string {
 	return fmt.Sprintf("%d %s", projectID, at.UTC().Format(time.DateOnly))
 }
 
-// bucketAnswers is what reads of Project 123 answer: its Logs newest first,
-// a table, and each Log fetched by its id with and without its time.
 type bucketAnswers struct {
 	logs    []listedLog
 	table   []string
@@ -103,11 +87,9 @@ func TestLogsPastLocalCacheHoursAreReadFromTheBucket(t *testing.T) {
 		logJSON(t, "old", old, map[string]any{"user": "bob", "n": 2}),
 		logJSON(t, "older", older, map[string]any{"user": "cy", "n": 3}))
 
-	// Only the recent Log's day is on local disk.
 	if use, _ := localDiskUse(t, env); !slices.Equal(slices.Collect(maps.Keys(use)), []string{dayKey(123, recent)}) {
 		t.Errorf("Expected only %s on local disk, got %v", dayKey(123, recent), use)
 	}
-	// Every read answers from the bucket as from local disk.
 	got := bucketAnswersOf(t, env)
 	if messages := messages(got.logs); !slices.Equal(messages, []string{"recent", "old", "older"}) {
 		t.Fatalf("Expected every Log listed, got %v", messages)
@@ -133,7 +115,6 @@ func TestLogsPastLocalCacheHoursAreReadFromTheBucket(t *testing.T) {
 		t.Errorf("Expected the same answers after a restart:\n want %+v\n got  %+v", got, again)
 	}
 
-	// Retention drops the older day from the bucket.
 	consoleExec(t, env, "UPDATE projects SET log_retention_days = 4 WHERE id = 123")
 	env.DeleteLogsPastRetention(t)
 	if got := messages(latestLogs(t, env, 123, 10)); !slices.Equal(got, []string{"recent", "old"}) {
@@ -143,7 +124,6 @@ func TestLogsPastLocalCacheHoursAreReadFromTheBucket(t *testing.T) {
 }
 
 func TestWithABucketTheDiskLimitMovesTheOldestDaysThereAndDeletesNone(t *testing.T) {
-	// Nothing is old enough to move by itself.
 	env, now := setupBucketTestEnv(t, 24*30)
 	defer env.Cleanup()
 
@@ -178,7 +158,6 @@ func TestWithABucketTheDiskLimitDeletesNothingWhenAMoveFails(t *testing.T) {
 		logJSON(t, "yesterday", now.AddDate(0, 0, -1), map[string]any{"user": "bob", "n": 2}))
 	use, _ := localDiskUse(t, env)
 	conn := env.ClickHouse.Conn()
-	// A move then fails, as one to the bucket can.
 	if err := conn.Exec(context.Background(), "SYSTEM STOP MOVES logs"); err != nil {
 		t.Fatalf("Stopping moves failed: %v", err)
 	}
@@ -195,8 +174,6 @@ func TestWithABucketTheDiskLimitDeletesNothingWhenAMoveFails(t *testing.T) {
 	}
 }
 
-// dayTablesTTL is the TTL of each family's main table, as system.tables
-// writes it, by table.
 func dayTablesTTL(t *testing.T, env *TestEnv) map[string]string {
 	t.Helper()
 	var tables []string
@@ -273,9 +250,6 @@ func TestWithABucketTheCountsMoveThereOnce31DaysOld(t *testing.T) {
 	}
 }
 
-// Every day table moves its parts by the hours on local disk Console has,
-// set at start, and again within the poll when an Instance admin changes
-// them, with no restart.
 func TestAChangeOfTheHoursOnLocalDiskMovesOlderPartsToTheBucketWithoutARestart(t *testing.T) {
 	env, now := setupBucketTestEnvWith(t, 24*30, func(env *TestEnv) { env.LocalCacheInterval = 100 * time.Millisecond })
 	defer env.Cleanup()
@@ -302,7 +276,6 @@ func TestAChangeOfTheHoursOnLocalDiskMovesOlderPartsToTheBucketWithoutARestart(t
 	if got := env.ClickHouse.LocalCacheHours(); got != 24 {
 		t.Errorf("Expected the Overview's hours on local disk at 24, got %d", got)
 	}
-	// ClickHouse moves the old day's part in the background.
 	waitFor(t, 30*time.Second, "the old day moved to the bucket", func() bool {
 		use, _ := localDiskUse(t, env)
 		return maps.Equal(use, map[string]int64{dayKey(123, recent): use[dayKey(123, recent)]})
@@ -311,8 +284,6 @@ func TestAChangeOfTheHoursOnLocalDiskMovesOlderPartsToTheBucketWithoutARestart(t
 		t.Errorf("Expected both Logs read, the old one from the bucket, got %v", got)
 	}
 
-	// Hours out of range, which only Console's validations prevent, leave
-	// the TTL as it was.
 	setLocalCacheHours(t, env, 721)
 	time.Sleep(500 * time.Millisecond)
 	if ttls := dayTablesTTL(t, env); !hoursIn(ttls, 24) || env.ClickHouse.LocalCacheHours() != 24 {
@@ -320,18 +291,12 @@ func TestAChangeOfTheHoursOnLocalDiskMovesOlderPartsToTheBucketWithoutARestart(t
 	}
 }
 
-// ClickHouse works out every part's move time again after a change of the
-// hours, reading each part's time column, from the bucket too: on a big
-// install, longer than a change may take. The change commits without waiting
-// for it.
 func TestAChangeOfTheHoursOnLocalDiskDoesntWaitForClickHouseToWorkOutEachPartsMoveTime(t *testing.T) {
 	env, now := setupBucketTestEnv(t, 24*30)
 	defer env.Cleanup()
 
 	postAndProcess(t, env, logJSON(t, "recent", now.Add(-time.Hour), nil), logJSON(t, "old", now.AddDate(0, 0, -3), nil))
 	conn := env.ClickHouse.Conn()
-	// ClickHouse then can't work out the parts' move times, as on a big install
-	// it takes a while to.
 	for _, f := range []storage.DayFamily{storage.LogDays, storage.SpanDays} {
 		if err := conn.Exec(context.Background(), "SYSTEM STOP MERGES "+f.Tables[0]); err != nil {
 			t.Fatalf("Stopping merges failed: %v", err)

@@ -14,12 +14,6 @@ import (
 	"github.com/solidtrace/cli/command"
 )
 
-// recordDigest has, in s1: a review start with a block (u-b1, run 1 of the
-// main writer); run 1 of the subagent a1 (u-b2); a commit whose trailer
-// names the main writer's F1; a1's update block; a later main block that
-// finds F2 again (u-b3, run 2); its update block; and a review start with
-// no block. In s2: a block of run 1, and a commit whose trailer names its
-// F1.
 const recordDigest = `{"sessions": [{"id": "s1", "title": "Parser"}, {"id": "s2", "title": "Docs"}], "reviews": 2, "events": [
  {"seq": 0, "session": "s1", "uuid": "u-task", "time": "2026-11-03T08:00:00Z", "kind": "task", "text": "Build the parser."},
  {"seq": 1, "session": "s1", "uuid": "u-start", "time": "2026-11-03T08:01:00Z", "kind": "review_start", "skill": "solidtrace-skills:code-review", "trigger": "person"},
@@ -114,7 +108,6 @@ func writeText(t *testing.T, name, s string) string {
 	return path
 }
 
-// eventSteps are the events of a record finding as type/source/evidence.
 func eventSteps(f map[string]any) []string {
 	var out []string
 	for _, e := range f["events"].([]any) {
@@ -162,8 +155,6 @@ func TestReviewRecordBuildsTheMechanicalPartOfTheRecord(t *testing.T) {
 		reviews = append(reviews, fmt.Sprintf("%v %v %v %q %v %v %v %.7v %.7v %v", rv["run"], rv["block_run"], rv["session"], rv["writer"],
 			rv["skill"], rv["step"], rv["start"], rv["base"], rv["head"], rv["plugin"]))
 	}
-	// The record copies the base and the head of each block, and the plugin
-	// of its digest entry. A run from a review start with no block has none.
 	wantReviews := []string{
 		`1 1 s1 "" code-review parser-01 u-b1 0123456 89abcde 0.24.3`,
 		`2 1 s1 "a1" code-review parser-02 u-b2 89abcde 0123456 <nil>`,
@@ -174,8 +165,6 @@ func TestReviewRecordBuildsTheMechanicalPartOfTheRecord(t *testing.T) {
 	if !reflect.DeepEqual(reviews, wantReviews) {
 		t.Errorf("reviews:\n%s\nwant\n%s", strings.Join(reviews, "\n"), strings.Join(wantReviews, "\n"))
 	}
-	// A block run copies the cost of its block. A run from a review start
-	// with no block has none.
 	runs := record["reviews"].([]any)
 	wantCost := map[string]any{"seconds": 60.0, "input_tokens": 1.0, "output_tokens": 2.0, "cache_read_tokens": 3.0, "cache_creation_tokens": 4.0}
 	if got := runs[0].(map[string]any)["cost"]; !reflect.DeepEqual(got, wantCost) {
@@ -184,8 +173,6 @@ func TestReviewRecordBuildsTheMechanicalPartOfTheRecord(t *testing.T) {
 	if got, ok := runs[3].(map[string]any)["cost"]; !ok || got != nil {
 		t.Errorf("run 4 cost: %v %v", got, ok)
 	}
-	// A block of version 3 gives its dropped list. A block of version 2
-	// gives only counts, and a run from a review start has no block: null.
 	wantDropped := []any{map[string]any{"reviewer": "bugs", "title": "A nil map", "why": "no input reaches it"}}
 	if got := runs[0].(map[string]any)["dropped"]; !reflect.DeepEqual(got, wantDropped) {
 		t.Errorf("run 1 dropped: %v", got)
@@ -199,15 +186,12 @@ func TestReviewRecordBuildsTheMechanicalPartOfTheRecord(t *testing.T) {
 		outcome string
 		events  []string
 	}{
-		// The trailer of the main writer's commit names the main writer's F1.
 		"1.F1": {"fixed", []string{"found/block/u-b1", "triage/block/u-b1", "fix/record/u-commit"}},
-		// F2 found again in run 3 is one entry, and update 2 gives it its fix.
 		"1.F2": {"fixed", []string{"found/block/u-b1", "triage/block/u-b1", "refound/block/u-b3", "triage/block/u-b3", "fix/block/u-upd2"}},
 		"1.F3": {"disputed", []string{"found/block/u-b1", "triage/block/u-b1"}},
 		"1.F4": {"deferred", []string{"found/block/u-b1", "triage/block/u-b1"}},
 		"1.F5": {"open", []string{"found/block/u-b1", "triage/block/u-b1", "verify/block/u-b1"}},
 		"1.F6": {"open", []string{"found/block/u-b1", "triage/block/u-b1"}},
-		// a1's update 1 goes to a1's run 1, and the main trailer does not.
 		"2.F1": {"fixed", []string{"found/block/u-b2", "triage/block/u-b2", "fix/block/u-upd"}},
 		"3.F7": {"open", []string{"found/block/u-b3", "triage/block/u-b3"}},
 		"5.F1": {"fixed", []string{"found/block/u-s2-block", "triage/block/u-s2-block", "fix/record/u-s2-commit"}},
@@ -261,7 +245,6 @@ func TestReviewRecordWithNotesPassesReviewCheck(t *testing.T) {
 			t.Errorf("%s: outcome %v, want %s", id, f["outcome"], outcome)
 		}
 	}
-	// A note event takes its place by the time of its evidence.
 	want := []string{"found/block/u-b1", "triage/block/u-b1", "agent/record/u-b2", "fix/record/u-commit"}
 	if got := eventSteps(recordFinding(t, record, "1.F1")); !reflect.DeepEqual(got, want) {
 		t.Errorf("1.F1: %v, want %v", got, want)
@@ -296,7 +279,6 @@ func TestReviewRecordGivesTheWriterOfItsNotes(t *testing.T) {
 	}{
 		{"notes and --notes-by", []string{"--notes", notes, "--notes-by", "sonnet medium"},
 			map[string]any{"model": "sonnet", "effort": "medium", "plugin": "0.28.0"}},
-		// An older open-pr does not give --notes-by.
 		{"notes with no --notes-by", []string{"--notes", notes}, nil},
 		{"no notes and no --notes-by", nil, nil},
 	} {
@@ -404,7 +386,6 @@ func TestReviewRecordCutsThePersonsWords(t *testing.T) {
 
 const personEvent = `{"type": "person", "said": "x", "asks": "fix", "source": "record", "evidence": ["u-person"]}`
 
-// personFinding is a note finding of the person, with more fields.
 func personFinding(id, fields string) string {
 	return `{"id": "` + id + `", ` + fields + `"found_by": {"kind": "person"}, "events": [` + personEvent + `]}`
 }
@@ -530,13 +511,11 @@ func TestReviewRecordRefusesWrongArguments(t *testing.T) {
 	}
 }
 
-// The parts of a small digest for the record's tests.
 const (
 	evFound     = `{"type": "found"}`
 	evRefound   = `{"type": "refound"}`
 	evTriageFix = `{"type": "triage", "decision": "fix"}`
-	// storyNotes fill in the story, so that review check passes.
-	storyNotes = `{"story": {"started_from": "x", "changes": ["c"], "reviews": ["r"], "after_review": [], "sessions": ["s"]}}`
+	storyNotes  = `{"story": {"started_from": "x", "changes": ["c"], "reviews": ["r"], "after_review": [], "sessions": ["s"]}}`
 )
 
 func recDigest(events ...string) string {
@@ -547,7 +526,6 @@ func recFinding(id string, events ...string) string {
 	return fmt.Sprintf(`{"id": %q, "reviewer": "bugs", "events": [%s]}`, id, strings.Join(events, ", "))
 }
 
-// recBlock is a findings event of session with a run block of findings.
 func recBlock(session, uuid, writer, skill string, run int, findings ...string) string {
 	return fmt.Sprintf(`{"session": %q, "uuid": %q, "kind": "findings", "writer": %q, "findings": {"version": 2, "run": %d, "skill": %q, "findings": [%s]}}`,
 		session, uuid, writer, run, skill, strings.Join(findings, ", "))
@@ -562,8 +540,6 @@ func recCommit(uuid, trailer string) string {
 	return fmt.Sprintf(`{"session": "s1", "uuid": %q, "kind": "commit", "command": "git commit", "review_findings": [%q]}`, uuid, trailer)
 }
 
-// recordAndCheck builds the record of digest with the story notes, and
-// checks it.
 func recordAndCheck(t *testing.T, digest string) (map[string]any, string) {
 	t.Helper()
 	code, record, stderr := runRecord(t, "--digest", writeText(t, "digest.json", digest), "--notes", writeText(t, "notes.json", storyNotes))
@@ -592,7 +568,6 @@ func TestReviewRecordAddsTheFixOfATrailerAfterALaterRunFoundTheFindingAgain(t *t
 		t.Fatalf("1.F1: %v %v, want fixed %v", f["outcome"], eventSteps(f), want)
 	}
 
-	// review check wants a fix after the run that found it again.
 	f["events"] = f["events"].([]any)[:5]
 	f["outcome"] = "open"
 	code, out, _ := runCheck(t, decodeJSON(t, digest), record)
@@ -602,7 +577,6 @@ func TestReviewRecordAddsTheFixOfATrailerAfterALaterRunFoundTheFindingAgain(t *t
 }
 
 func TestReviewRecordGivesATrailerTheLatestRunBeforeTheCommit(t *testing.T) {
-	// The count of the main writer's runs started again.
 	digest := recDigest(
 		recBlock("s1", "u-b1", "", "code-review", 1, recFinding("F1", evFound, evTriageFix)),
 		recCommit("u-c1", "run 1: F1"),

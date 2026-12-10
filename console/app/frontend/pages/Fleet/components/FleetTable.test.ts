@@ -87,7 +87,6 @@ describe('the Fleet table', () => {
     const step = { agent_text: 'I read the price rules.', last_line_kind: 'assistant/text' }
     const earlier = { ...task_list, current: [{ ...task_list.current[0], started_at: '2026-12-02T07:30:00Z' }] }
     const pages = { needs_you: html({ ...run, task_list }), working: html({ ...session, current_step: step, task_list }), quiet: html({ ...session, ...old, current_step: step, task_list: earlier }) }
-    // The time runs to now in Working, and to the last activity elsewhere.
     const spans = { needs_you: 'for 7 minutes', working: 'for 12 minutes', quiet: 'for 30 minutes' }
     for (const [group, page] of Object.entries(pages)) {
       for (const text of ['Agent&#x27;s list: 1 of 3 done', '&lt;b&gt;Parse&lt;/b&gt; https://evil.example', spans[group as keyof typeof spans]]) expect(groupHtml(page, group)).toContain(text)
@@ -130,7 +129,6 @@ describe('lineKindText', () => {
     ['system/informational', 'Claude Code note'],
     ['system/local_command', 'Ran a local command'],
     ['system/compact_boundary', 'Context compacted'],
-    // A kind that the page does not know stays as it is.
     ['attachment/todo', 'attachment/todo'],
     ['constructor', 'constructor'],
   ])('reads %s as "%s"', (kind, text) => {

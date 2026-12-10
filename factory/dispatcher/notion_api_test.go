@@ -32,15 +32,12 @@ func TestANotionPageThatNoRouteTakesGetsOneCommentForEachEdit(t *testing.T) {
 		comments[0].By != fakenotion.BotID {
 		t.Fatalf("the comments on the page are %+v, want one by the integration that names the field Project and the value shop", comments)
 	}
-	// The same edit again gets no second comment.
 	env.NotionWebhook(path, secret, fakenotion.PageEvent(fakenotion.NewID(), "page.properties_updated", page))
 	settle()
 	if n := len(env.Notion.Comments(page)); n != 1 {
 		t.Fatalf("%d comments after the same edit, want 1", n)
 	}
 
-	// Notion's last_edited_time has whole minutes: another value in the
-	// same minute is still a new edit, which gets its own comment.
 	env.Notion.SetSelect(page, "Project", "orchard", rosaN)
 	env.NotionWebhook(path, secret, fakenotion.PageEvent(fakenotion.NewID(), "page.properties_updated", page))
 	deadline = time.Now().Add(10 * time.Second)
@@ -55,8 +52,6 @@ func TestANotionPageThatNoRouteTakesGetsOneCommentForEachEdit(t *testing.T) {
 	waitForRuns(t, env, 1)
 }
 
-// notionKind is the Notion kind against the fake Notion of env, and a
-// connection of it with the token of the connection "notion".
 func notionKind(env *factorytest.Env, db string) (dispatcher.Tracker, dispatcher.TrackerConnection) {
 	kind := dispatcher.NewNotion(env.Notion.URL(), nil)
 	settings := kind.Defaults()
@@ -85,9 +80,6 @@ func TestTheStatusAndTheCommentsOfTheNotionKindReachNotionsAPI(t *testing.T) {
 		t.Errorf("a status that the database does not have: %v, want Notion's 400 that names it", err)
 	}
 
-	// Notion takes at most 2,000 UTF-16 units in each rich text object, and
-	// 100 objects: a longer comment is cut into parts, never inside a
-	// character.
 	long := strings.Repeat("a", 1999) + "😀" + "b"
 	for _, body := range []string{"Started: https://solidtrace.example.com/runs/r1", strings.Repeat("x", 2000),
 		strings.Repeat("y", 2001), long} {
@@ -113,16 +105,12 @@ func TestTheStatusAndTheCommentsOfTheNotionKindReachNotionsAPI(t *testing.T) {
 		t.Errorf("a comment over 100 parts has %d parts, want 100 that end with …", last.Parts)
 	}
 
-	// A page of another database, a trashed page and an id that is not a
-	// page are no ticket of the connection.
 	elsewhere := fakenotion.NewID()
 	env.Notion.Database(elsewhere, statuses, "Project")
 	other := fakenotion.NewID()
 	env.Notion.Put(elsewhere, fakenotion.Page{ID: other, Title: "Not ours", Status: "Backlog"}, rosaN)
 	trashed := readyPage(env, db, "Trashed")
 	env.Notion.Trash(trashed)
-	// An id with its dashes in other places than Notion's 8-4-4-4-12 is no
-	// id, also when its digits are the id of a page.
 	compact := strings.ReplaceAll(page, "-", "")
 	misplaced := compact[:4] + "-" + compact[4:]
 	for _, id := range []string{other, trashed, fakenotion.NewID(), "../users/me", misplaced} {
@@ -183,8 +171,6 @@ func TestTheNotionKindReadsEachPageOfTheListAndTheContentOfATicket(t *testing.T)
 		t.Fatalf("ReadyTickets gave %d tickets and %v, want the 5 ready pages over 3 lists", len(tickets), err)
 	}
 
-	// A ticket has no body: the reconcile step reads it only for the
-	// Run that it starts. Only a ready ticket has the user's name.
 	page := fakenotion.NewID()
 	env.Notion.Put(db, fakenotion.Page{ID: page, Title: "Later", Status: "Backlog",
 		Blocks: []fakenotion.Block{{Type: "paragraph", Text: "Some day"}}}, rosaN)
@@ -217,8 +203,6 @@ func TestReadyTicketsHasNoNotionPageInTheTrash(t *testing.T) {
 	}
 }
 
-// promptsByPage waits until there are n Runs, and gives the prompt of
-// each Run by its page.
 func promptsByPage(t *testing.T, env *factorytest.Env, n int) map[string]string {
 	t.Helper()
 	prompts := map[string]string{}
@@ -246,7 +230,6 @@ func TestTheRunOfANotionPageHasThePagesContentAsItsPrompt(t *testing.T) {
 						{Type: "paragraph", Text: "Level 3"}}}}}}},
 		}}, rosaN)
 
-	// A body over 64 KiB is cut.
 	big := fakenotion.NewID()
 	var blocks []fakenotion.Block
 	for range 70 {
@@ -313,7 +296,6 @@ func TestAnAdminGivesTheNotionDatabaseAsItsIDOrItsLink(t *testing.T) {
 			t.Errorf("the database %q: %d %s, want 400", given, a.Status, a.Body)
 		}
 	}
-	// Another tracker kind has no database.
 	env.TrackerConnection("board", "")
 	if a := env.Admin().API("PUT", "/api/v1/connections/board/tracker",
 		dispatcherapi.TrackerSettings{Database: compact}); a.Status != http.StatusBadRequest {
@@ -335,7 +317,6 @@ func TestTheNotionTokenIsStoredEncrypted(t *testing.T) {
 	}
 	assertNoSecretInDatabase(t, env, token)
 
-	// The Dispatcher opens it for Notion's API.
 	db := fakenotion.NewID()
 	env.Notion.Database(db, statuses, "Project")
 	if a := env.Admin().API("PUT", "/api/v1/connections/notion/tracker", dispatcherapi.TrackerSettings{Database: db}); a.Status != http.StatusOK {
@@ -348,8 +329,6 @@ func TestTheNotionTokenIsStoredEncrypted(t *testing.T) {
 	waitForRuns(t, env, 1)
 }
 
-// assertNoSecretInDatabase fails when a file of the Dispatcher's database
-// holds secret.
 func assertNoSecretInDatabase(t *testing.T, env *factorytest.Env, secret string) {
 	t.Helper()
 	files, _ := filepath.Glob(env.Config.Database + "*")
@@ -384,10 +363,8 @@ func TestThePromptOfANotionPageHasTheTextInItsColumnsSyncedBlocksAndTables(t *te
 				{Type: "table_row", Cells: []string{"Given", "Then"}},
 				{Type: "table_row", Cells: []string{"a cart", "the total"}},
 			}},
-			// A child page is another ticket.
 			{Type: "child_page", Children: []fakenotion.Block{{Type: "paragraph", Text: "Another ticket"}}},
 		}}, rosaN)
-	// The text of a block type that the kind cannot read gets the note.
 	unknown := fakenotion.NewID()
 	env.Notion.Put(db, fakenotion.Page{ID: unknown, Title: "Template", Status: "Ready for agent", Select: shop,
 		Blocks: []fakenotion.Block{{Type: "paragraph", Text: "Seen"}, {Type: "template", Text: "Not seen"}}}, rosaN)
@@ -404,7 +381,6 @@ func TestThePromptOfANotionPageHasTheTextInItsColumnsSyncedBlocksAndTables(t *te
 	}
 }
 
-// runOf is the Run of the page.
 func runOf(t *testing.T, list []dispatcherapi.Run, page string) dispatcherapi.Run {
 	t.Helper()
 	for _, run := range list {
@@ -435,8 +411,6 @@ func TestEachNotionConnectionReadsUserNamesWithItsOwnCapabilityAndAgainAfterAnAd
 		t.Errorf("the Run of a connection that can read users was started by %+v, want Rosa", run.StartedBy)
 	}
 
-	// The Admin gives the integration the capability: after at most 10
-	// minutes, its Runs have the name.
 	env.Notion.AllowUsers()
 	env.Clock.Advance(10 * time.Minute)
 	settle()

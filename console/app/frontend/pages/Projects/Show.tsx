@@ -24,7 +24,6 @@ interface ProjectsShowProps {
   can_manage_keys: boolean
   agent_key_text: string | null
   can_delete_project: boolean
-  // Only with a Dispatcher URL: the Factory section's paths.
   factory_section?: FactorySectionPaths
 }
 
@@ -87,7 +86,6 @@ export default function ProjectsShow({
   return (
     <DashboardLayout>
       <PageHeader breadcrumbs={breadcrumbItems} title={project.name} description={<span className="font-mono text-xs">{project.slug}</span>} />
-      {/* One column, the DSN first: it's what a new Project is opened for. */}
       <div className="max-w-4xl space-y-6">
         <Card>
           <CardHeader>
@@ -275,7 +273,6 @@ export default function ProjectsShow({
   )
 }
 
-/** One Retention input: empty means the instance default, shown as its placeholder. */
 function RetentionField({ id, label, value, onChange, instanceDefault, error, disabled }: {
   id: string
   label: string

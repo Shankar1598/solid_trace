@@ -1,5 +1,4 @@
 <div class="w-64 bg-[#2b1c3d] text-white flex flex-col h-screen border-r border-gray-800">
-  <!-- Org Switcher -->
   <div class="p-4 border-b border-white/10">
     <button id="org-dropdown-trigger" data-dropdown-toggle="org-dropdown" class="w-full flex items-center justify-between hover:bg-white/10 p-2 rounded transition-colors outline-none">
       <div class="flex items-center gap-2 font-semibold">
@@ -10,7 +9,6 @@
       </div>
       <svg class="w-4 h-4 opacity-50" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
     </button>
-    <!-- Dropdown menu -->
     <div id="org-dropdown" class="z-10 hidden bg-[#2b1c3d] divide-y divide-gray-700 rounded-lg shadow w-56 border border-gray-700">
       <ul class="py-2 text-sm text-gray-200" aria-labelledby="org-dropdown-trigger">
         <div class="px-4 py-2 text-xs text-gray-400 uppercase">Organizations</div>
@@ -30,7 +28,6 @@
     </div>
   </div>
 
-  <!-- Navigation -->
   <nav class="flex-1 p-4 space-y-1">
     <% if @current_org %>
       <%= link_to issues_path(org_slug: @current_org.slug), class: "flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium transition-colors #{request.path.include?('/issues') ? 'bg-white/10 text-white' : 'text-gray-400 hover:text-white hover:bg-white/5'}" do %>
@@ -50,7 +47,6 @@
     <% end %>
   </nav>
 
-  <!-- User Profile -->
   <div class="p-4 border-t border-white/10">
     <button id="user-dropdown-trigger" data-dropdown-toggle="user-dropdown" class="w-full flex items-center gap-3 hover:bg-white/10 p-2 rounded transition-colors outline-none">
       <div class="w-8 h-8 bg-purple-500 rounded-full flex items-center justify-center text-sm font-bold">
@@ -60,7 +56,6 @@
         <p class="text-sm font-medium truncate"><%= current_user.email %></p>
       </div>
     </button>
-    <!-- Dropdown menu -->
     <div id="user-dropdown" class="z-10 hidden bg-[#2b1c3d] divide-y divide-gray-700 rounded-lg shadow w-56 border border-gray-700">
       <ul class="py-2 text-sm text-gray-200" aria-labelledby="user-dropdown-trigger">
         <li>

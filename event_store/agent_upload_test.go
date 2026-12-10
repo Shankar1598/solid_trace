@@ -18,10 +18,6 @@ import (
 	"github.com/valyala/fasthttp"
 )
 
-// The upload of an Agent session's files by offset, and the offsets call:
-// what the server has of each path. The solidtrace CLI and the wrapper ask
-// what the server has, then send only the new lines.
-
 const (
 	laptopSession = "0b6c2f1e-6a51-4c8e-9a3d-0f6d1c2b3a41"
 	runSession    = "7d1e5a90-2c4b-4f7a-8e61-5b3c9d0a2e17"
@@ -32,18 +28,13 @@ func agentFilesPath(sessionID string) string {
 	return "/api/agent/v1/agent-sessions/" + sessionID + "/files"
 }
 
-// unitUpload is one upload: the bytes of path from offset, of version 1
-// unless set, in the repository github.com/acme/shop.
 type unitUpload struct {
 	path, folder, runID, project, harness, repository, contentHash string
-	// parent is the parent_session_id, sent only when set.
-	parent          string
-	version, offset int
-	// size is the unit's size on disk, sent only when set: more than the
-	// body for a unit over 32 MiB.
-	size    int
-	body    []byte
-	headers map[string]string
+	parent                                                         string
+	version, offset                                                int
+	size                                                           int
+	body                                                           []byte
+	headers                                                        map[string]string
 }
 
 func uploadUnit(t *testing.T, env *TestEnv, secret, sessionID string, u unitUpload) agentAnswer {
@@ -74,7 +65,6 @@ func uploadUnit(t *testing.T, env *TestEnv, secret, sessionID string, u unitUplo
 	}
 	resp, err := env.App.Test(req, 30000)
 	if errors.Is(err, fasthttp.ErrBodyTooLarge) {
-		// Refused before the handler ran, as sendEncoded explains.
 		return agentAnswer{status: http.StatusRequestEntityTooLarge}
 	}
 	if err != nil {
@@ -94,21 +84,19 @@ func cmpOr(value, otherwise string) string {
 	return value
 }
 
-// sessionFiles is the offsets call's answer.
 type sessionFiles struct {
 	AgentSession *struct {
 		ID     string `json:"id"`
 		Person struct {
 			UserID int64 `json:"user_id"`
 		} `json:"person"`
-		Harness    string   `json:"harness"`
-		Repository string   `json:"repository"`
-		Folder     string   `json:"folder"`
-		RunID      string   `json:"run_id"`
-		Project    string   `json:"project"`
-		Flags      []string `json:"flags"`
-		// ParentSessionID is the Agent session it came from, "" for none.
-		ParentSessionID string `json:"parent_session_id"`
+		Harness         string   `json:"harness"`
+		Repository      string   `json:"repository"`
+		Folder          string   `json:"folder"`
+		RunID           string   `json:"run_id"`
+		Project         string   `json:"project"`
+		Flags           []string `json:"flags"`
+		ParentSessionID string   `json:"parent_session_id"`
 	} `json:"agent_session"`
 	Files []struct {
 		Path        string `json:"path"`
@@ -130,7 +118,6 @@ func offsetsOf(t *testing.T, env *TestEnv, secret, sessionID string) (agentAnswe
 	return answer, files
 }
 
-// endOffsets is each path's "version end_offset".
 func endOffsets(files sessionFiles) map[string]string {
 	ends := map[string]string{}
 	for _, f := range files.Files {
@@ -139,15 +126,11 @@ func endOffsets(files sessionFiles) map[string]string {
 	return ends
 }
 
-// storedBytes is what agent_session_files holds of a path's version 1, in
-// offset order, once Agent file processing has caught up.
 func storedBytes(t *testing.T, env *TestEnv, projectID int64, sessionID, path string) string {
 	t.Helper()
 	return storedVersion(t, env, projectID, sessionID, path, 1)
 }
 
-// storedVersion is what agent_session_files holds of a version of a path,
-// in offset order, once Agent file processing has caught up.
 func storedVersion(t *testing.T, env *TestEnv, projectID int64, sessionID, path string, version int) string {
 	t.Helper()
 	env.ProcessAgentFiles(t)
@@ -169,8 +152,6 @@ func lines(texts ...string) []byte {
 	return []byte(b.String())
 }
 
-// agentOrganization is an Organization with Agent sessions on, a member and
-// the member's sessions:write token.
 type agentOrganization struct {
 	rows          *consoleRows
 	organization  int64
@@ -364,8 +345,6 @@ func TestAgentSessionUploadOfARun(t *testing.T) {
 		expectStatus(t, answer, 400)
 	})
 
-	// So a Project is never stored without its Run (the Project filter
-	// of the Agent sessions list selects the Agent sessions of Runs).
 	t.Run("only a Run's token sends a Run or a Project", func(t *testing.T) {
 		for _, u := range []unitUpload{
 			{path: "session.jsonl", project: "shop", body: body},
@@ -415,7 +394,6 @@ func TestAgentSessionUploadBodyLimit(t *testing.T) {
 	}
 }
 
-// agentDaysKept lists the stored days of the raw layer of a Project.
 func agentDaysKept(t *testing.T, env *TestEnv, projectID int64) []string {
 	t.Helper()
 	rows, err := env.ClickHouse.Conn().Query(context.Background(),
@@ -435,15 +413,11 @@ func agentDaysKept(t *testing.T, env *TestEnv, projectID int64) []string {
 	return days
 }
 
-// Retention, Project deletion and the disk limit drop the raw days of the
-// Agent Project and the Logs that the parse made of them, the same days
-// together, as they drop Logs' days.
 func TestTheRawDaysAndTheLogsOfAnAgentProjectFollowItsRetentionItsDeletionAndTheDiskLimit(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
 	o := newAgentOrganization(t, env)
 	consoleExec(t, env, "UPDATE projects SET log_retention_days = 2 WHERE id = ?", o.project)
-	// With no Project left, the cleanup deletes nothing.
 	o.rows.project(o.organization)
 
 	at := func(day int) time.Time { return time.Date(2026, 10, day, 12, 0, 0, 0, time.UTC) }
@@ -466,7 +440,6 @@ func TestTheRawDaysAndTheLogsOfAnAgentProjectFollowItsRetentionItsDeletionAndThe
 	}
 	expectKept([]string{"2026-10-01", "2026-10-03", "2026-10-04"}, []string{"October 1", "October 3", "October 4"}, "at first")
 
-	// The disk limit drops the oldest day first.
 	use, total := agentDiskUse(t, env)
 	if len(use) != 3 {
 		t.Fatalf("Expected three days on local disk, got %v", use)
@@ -476,11 +449,9 @@ func TestTheRawDaysAndTheLogsOfAnAgentProjectFollowItsRetentionItsDeletionAndThe
 	}
 	expectKept([]string{"2026-10-03", "2026-10-04"}, []string{"October 3", "October 4"}, "after the disk limit")
 
-	// Retention of 2 days on October 6th keeps October 4th.
 	env.Clock.Set(at(6))
 	env.DeleteLogsPastRetention(t)
 	expectKept([]string{"2026-10-04"}, []string{"October 4"}, "after Retention")
-	// What the server has stays, so the next upload continues the file.
 	_, files := offsetsOf(t, env, o.secret, laptopSession)
 	if got := endOffsets(files)["session.jsonl"]; got != fmt.Sprintf("1 %d", offset) {
 		t.Errorf("Expected the end offset %d after Retention, got %s", offset, got)
@@ -491,8 +462,6 @@ func TestTheRawDaysAndTheLogsOfAnAgentProjectFollowItsRetentionItsDeletionAndThe
 	expectKept([]string{}, []string{}, "after the Agent Project's deletion")
 }
 
-// agentLogMessages is the message of each Log of the Agent Project, oldest
-// first.
 func agentLogMessages(t *testing.T, env *TestEnv, projectID int64) []string {
 	t.Helper()
 	got := messages(runQueryPages(t, env, uint32(projectID), queryRequest{From: allTime.from, To: allTime.to, Limit: 1000}))
@@ -500,8 +469,6 @@ func agentLogMessages(t *testing.T, env *TestEnv, projectID int64) []string {
 	return got
 }
 
-// agentDiskUse is how much local disk each day of the raw layer and of the
-// Logs takes.
 func agentDiskUse(t *testing.T, env *TestEnv) (map[string]int64, int64) {
 	t.Helper()
 	rows, err := env.ClickHouse.Conn().Query(context.Background(), `

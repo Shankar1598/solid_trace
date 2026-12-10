@@ -3,10 +3,6 @@
 require "test_helper"
 require "webmock/minitest"
 
-# Organization settings → Agent sessions: an Admin turns on Agent sessions,
-# which makes the Organization's Agent Project, and edits its captured
-# repositories; members read them. A turn-on and each added entry need the
-# confirm checkbox, and each confirm is recorded.
 class AgentSessionSettingsControllerTest < ActionDispatch::IntegrationTest
   include IntegrationTestHelper
   include McpTestHelper
@@ -358,12 +354,10 @@ class AgentSessionSettingsControllerTest < ActionDispatch::IntegrationTest
     AgentSessionsSettings.turn_on(organization: @organization, user: @admin, entries: [ "github.com/acme/shop" ], confirmed: true).project
   end
 
-  # A new hash each time, as a request changes the headers it is given.
   def inertia
     { "X-Inertia" => "true", "X-Inertia-Version" => ViteRuby.digest }
   end
 
-  # The errors of the last refused write, which renders the page again.
   def inertia_errors
     follow_redirect!(headers: inertia) if response.redirect?
     JSON.parse(response.body)["props"]["errors"] || {}

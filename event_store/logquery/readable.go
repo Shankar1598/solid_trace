@@ -8,26 +8,12 @@ import (
 	"github.com/solidtrace/event_store/storage"
 )
 
-// readableLogs is the table a Query's Readable SQL reads: SQL mode's logs,
-// which holds a Project's Logs as the logs table does, with their Attributes
-// in attributes and attrs_json.
 const readableLogs = "logs"
 
-// ReadableSQL writes the Query as ClickHouse SQL against SQL mode's logs
-// table, for a person to read and change: its head as one condition, then
-// one CTE per stage, every Attribute read from attributes or attrs_json. Run
-// in SQL mode over the same Project and range, it returns the Query's rows:
-// a Query of Log rows gives the table's rows, newest first; a table gives its
-// columns, a value of no fixed type as a Dynamic holding it, an array or
-// object as its JSON text.
-//
-// It reads no range of its own, since SQL mode reads only the run's; a where
-// on time stays in it. Unlike a run, a table isn't cut at a number of rows.
 func (q *Query) ReadableSQL() string {
 	on := func(rel string) fields { return storage.ClickHouseColumns{Table: rel} }
 	where := q.Where(storage.ClickHouseColumns{})
 	if !q.table {
-		// The tail is only takes and newest-first sorts.
 		final := "SELECT * FROM " + readableLogs
 		if where != "" {
 			final += "\nWHERE " + where
@@ -46,8 +32,6 @@ func (q *Query) ReadableSQL() string {
 	q.writeTail(c, on)
 	last := on(c.prev)
 	list := make([]string, len(q.output))
-	// A Dynamic can't be a sort key, so a table in no order of its own is
-	// sorted by its columns' values as the last step holds them.
 	keys := make([]string, len(q.output))
 	for i, col := range q.output {
 		value := writeValue(col.x, last)
@@ -69,8 +53,6 @@ func (q *Query) ReadableSQL() string {
 		strings.Join(list, ", "), c.prev, order)
 }
 
-// dynamicSQLValue writes a value of no fixed type as a Dynamic: the value of its
-// type it holds, an array or object as its JSON text, or NULL.
 func dynamicSQLValue(x expr, f fields) string {
 	part := partsOf(x, f)
 	var cases []string

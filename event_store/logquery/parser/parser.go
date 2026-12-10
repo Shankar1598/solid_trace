@@ -1,17 +1,9 @@
-// Package parser turns a Query's text into a syntax tree. It knows the
-// language's grammar only: which stages, functions and Fields exist, and what
-// types they take, is the compiler's business (package logquery).
-//
-// Its structure follows github.com/runreveal/pql's parser: a scanner, a tree
-// of nodes that each know their span, and a recursive-descent parser with
-// precedence climbing for binary operators.
 package parser
 
 import (
 	"fmt"
 )
 
-// Error is a mistake in a Query's text, at Span.
 type Error struct {
 	Span    Span
 	Message string
@@ -21,7 +13,6 @@ func (e *Error) Error() string {
 	return e.Message
 }
 
-// Parse parses a Query's text. It stops at the first mistake.
 func Parse(source string) (*Query, error) {
 	p := &parser{source: source, tokens: Scan(source)}
 	query, err := p.query()
@@ -37,8 +28,6 @@ type parser struct {
 	pos    int
 }
 
-// next returns the next token and moves past it, or reports that there are
-// none left.
 func (p *parser) next() (Token, bool) {
 	tok, ok := p.peek()
 	if ok {
@@ -58,7 +47,6 @@ func (p *parser) errorf(span Span, format string, args ...any) *Error {
 	return &Error{Span: span, Message: fmt.Sprintf(format, args...)}
 }
 
-// describe names a token for an error message.
 func (p *parser) describe(tok Token, ok bool) string {
 	if !ok {
 		return "the end of the Query"
@@ -66,7 +54,6 @@ func (p *parser) describe(tok Token, ok bool) string {
 	return fmt.Sprintf("%q", p.source[tok.Span.Start:tok.Span.End])
 }
 
-// query parses [logs |] stage { | stage }.
 func (p *parser) query() (*Query, error) {
 	for _, tok := range p.tokens {
 		if tok.Kind == TokenError {
@@ -74,8 +61,6 @@ func (p *parser) query() (*Query, error) {
 		}
 	}
 	q := &Query{}
-	// The source is logs, or a name in brackets such as the Project's slug,
-	// ['my-api']. Which names the Query may use is the compiler's business.
 	if tok, ok := p.peek(); ok && (tok.Kind == TokenIdentifier && tok.Value == "logs" || tok.Kind == TokenQuotedIdentifier) {
 		p.pos++
 		q.Source = &Ident{Name: tok.Value, NameSpan: tok.Span}
@@ -114,7 +99,6 @@ func (p *parser) query() (*Query, error) {
 	}
 }
 
-// stage parses one stage, after its pipe if it has one.
 func (p *parser) stage(pipe Span) (Stage, error) {
 	keyword, ok := p.next()
 	if !ok || keyword.Kind != TokenIdentifier {
@@ -227,14 +211,11 @@ func (p *parser) stage(pipe Span) (Stage, error) {
 	}
 }
 
-// atWord reports whether the next token is the word.
 func (p *parser) atWord(word string) bool {
 	tok, ok := p.peek()
 	return ok && tok.Kind == TokenIdentifier && tok.Value == word
 }
 
-// namedExprs parses one or more columns after a keyword, separated by
-// commas: expr, or name = expr when naming is allowed.
 func (p *parser) namedExprs(after Token, naming bool) ([]*NamedExpr, error) {
 	var columns []*NamedExpr
 	for {
@@ -264,7 +245,6 @@ func (p *parser) namedExprs(after Token, naming bool) ([]*NamedExpr, error) {
 	}
 }
 
-// sortKey parses expr [asc | desc] [nulls first | nulls last].
 func (p *parser) sortKey(after Token) (*SortKey, error) {
 	if _, ok := p.peek(); !ok {
 		return nil, p.errorf(after.Span, "expected what to sort by after %s", p.describe(after, true))
@@ -291,7 +271,6 @@ func (p *parser) sortKey(after Token) (*SortKey, error) {
 	return key, nil
 }
 
-// count parses the whole number of rows after take or top.
 func (p *parser) count(keyword Token) (*BasicLit, error) {
 	tok, ok := p.next()
 	if ok && tok.Kind == TokenParam {
@@ -303,8 +282,6 @@ func (p *parser) count(keyword Token) (*BasicLit, error) {
 	return &BasicLit{ValueSpan: tok.Span, Kind: NumberLiteral, Value: tok.Value}, nil
 }
 
-// precedence is how tightly a binary operator binds, or -1 for a token that
-// isn't one.
 func precedence(kind TokenKind) int {
 	switch kind {
 	case TokenStar, TokenSlash, TokenMod:
@@ -325,8 +302,6 @@ func precedence(kind TokenKind) int {
 	}
 }
 
-// wordOperators are the operators written as words, and their negations
-// written with a leading !.
 var wordOperators = map[string][2]TokenKind{
 	"contains":      {TokenContains, TokenNotContains},
 	"contains_cs":   {TokenContainsCS, TokenNotContainsCS},
@@ -335,9 +310,6 @@ var wordOperators = map[string][2]TokenKind{
 	"in":            {TokenIn, TokenNotIn},
 }
 
-// binaryOperator reads the binary operator at the parser's position, if
-// there is one, without moving: its kind, its span and how many tokens it
-// takes.
 func (p *parser) binaryOperator() (TokenKind, Span, int) {
 	tok, ok := p.peek()
 	if !ok {
@@ -366,8 +338,6 @@ func (p *parser) binaryOperator() (TokenKind, Span, int) {
 	return tok.Kind, tok.Span, 1
 }
 
-// expr parses an expression whose binary operators bind at least as tightly
-// as minPrecedence.
 func (p *parser) expr(minPrecedence int) (Expr, error) {
 	x, err := p.unaryExpr()
 	if err != nil {
@@ -397,7 +367,6 @@ func (p *parser) expr(minPrecedence int) (Expr, error) {
 	}
 }
 
-// list parses (value, …), after in or !in.
 func (p *parser) list(op string) (*ListExpr, error) {
 	lparen, ok := p.next()
 	if !ok || lparen.Kind != TokenLParen {
@@ -435,8 +404,6 @@ func (p *parser) unaryExpr() (Expr, error) {
 	return p.primaryExpr()
 }
 
-// primaryExpr parses an operand and what reaches into its value after it:
-// .name, ["name"] and [index], any number of them.
 func (p *parser) primaryExpr() (Expr, error) {
 	x, err := p.operand()
 	if err != nil {
@@ -447,7 +414,6 @@ func (p *parser) primaryExpr() (Expr, error) {
 		_, isName := x.(*Ident)
 		switch {
 		case ok && tok.Kind == TokenDot && !isName && tok.Span.Start == x.Span().End:
-			// After a name, a dot touching it is part of the name.
 			p.pos++
 			name, ok := p.next()
 			isPart := name.Kind == TokenIdentifier || name.Kind == TokenAnd || name.Kind == TokenOr
@@ -456,7 +422,6 @@ func (p *parser) primaryExpr() (Expr, error) {
 			}
 			x = &MemberExpr{X: x, Dot: tok.Span, Name: &Ident{Name: name.Value, NameSpan: name.Span}}
 		case ok && tok.Kind == TokenQuotedIdentifier:
-			// ["name"] and ['name'] scan as one token.
 			p.pos++
 			s := tok.Span
 			key := &BasicLit{ValueSpan: newSpan(s.Start+1, s.End-1), Kind: StringLiteral, Value: tok.Value}
@@ -481,8 +446,6 @@ func (p *parser) primaryExpr() (Expr, error) {
 	}
 }
 
-// operand parses a value: a literal, a name, a call, a Dashboard filter or
-// an expression in parentheses.
 func (p *parser) operand() (Expr, error) {
 	tok, ok := p.next()
 	if !ok {
@@ -518,8 +481,6 @@ func (p *parser) operand() (Expr, error) {
 	}
 }
 
-// identExpr parses what starts with a name: true or false, a call, or a
-// Field's name, dotted parts and all.
 func (p *parser) identExpr(first Token) (Expr, error) {
 	next, ok := p.peek()
 	adjacent := ok && next.Span.Start == first.Span.End
@@ -536,8 +497,6 @@ func (p *parser) identExpr(first Token) (Expr, error) {
 	return &Ident{Name: first.Value, NameSpan: first.Span}, nil
 }
 
-// dottedName parses a name such as http.request.method into one Ident. The
-// parts must touch their dots.
 func (p *parser) dottedName(first Token) (*Ident, error) {
 	name, span := first.Value, first.Span
 	for {
@@ -556,7 +515,6 @@ func (p *parser) dottedName(first Token) (*Ident, error) {
 	}
 }
 
-// call parses name(arg, …).
 func (p *parser) call(name Token) (*CallExpr, error) {
 	lparen, _ := p.next()
 	call := &CallExpr{Func: &Ident{Name: name.Value, NameSpan: name.Span}, Lparen: lparen.Span}

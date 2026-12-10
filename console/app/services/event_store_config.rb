@@ -1,15 +1,6 @@
 # frozen_string_literal: true
 
-# EventStore's config as it loaded it at start (EventStore.config), as rows
-# like ConsoleEnvironment's: each setting's label, its event_store.yml key
-# (or, for a secret, the env var it comes from), the value in effect, whether
-# that's the default, and whether it's a secret. A secret's value is only
-# whether it's set. Changing any of them takes a restart.
-#
-# An answer missing a part the rows need (a release with a different /config)
-# raises EventStore::Unavailable, as EventStore not answering does.
 class EventStoreConfig
-  # config is EventStore's GET /config answer.
   def initialize(config)
     @config = config
     @defaults = config.fetch("defaults", [])
@@ -54,7 +45,6 @@ class EventStoreConfig
     { label: label, source: source, value: set, default: !set, secret: true }
   end
 
-  # The bucket older Logs move to, or a row saying there's none.
   def bucket_rows
     store = @config["object_store"]
     return [ row("Bucket", "object_store", "None, Logs stay on local disk") ] if store.nil?
@@ -70,9 +60,6 @@ class EventStoreConfig
     ]
   end
 
-  # The disk limit in decimal GB, as logs_disk_limit_gb gives it, and in
-  # bytes. Left out of the file, it's half of ClickHouse's disk as EventStore
-  # worked it out at start.
   def disk_limit
     limit = @config.fetch("logs_disk_limit")
     bytes = limit.fetch("effective_bytes")
@@ -85,9 +72,6 @@ class EventStoreConfig
     bytes.zero? ? "Off" : "#{bytes >> 20} MiB"
   end
 
-  # How many heavy Log reads, Queries that match text over a quarter of the
-  # text-match budget and forced runs, may run at once. Left out of the file,
-  # it's from EventStore's CPU count.
   def heavy_read_slots
     slots = @config.fetch("logs_heavy_read_slots")
     slots.zero? ? "No cap" : slots

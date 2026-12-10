@@ -10,7 +10,6 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// outcomes are the values of report's --outcome, with their wire form.
 var outcomes = map[string]string{
 	"done":           dispatcherapi.OutcomeDone,
 	"needs-a-person": dispatcherapi.OutcomeNeedsAPerson,
@@ -18,8 +17,6 @@ var outcomes = map[string]string{
 	"failed":         dispatcherapi.OutcomeFailed,
 }
 
-// report sends the agent's outcome to the wrapper on the agent's socket.
-// It works only inside a Run.
 func report(ctx context.Context, args []string, env Env) int {
 	flags := flag.NewFlagSet("report", flag.ContinueOnError)
 	flags.SetOutput(env.Stderr)

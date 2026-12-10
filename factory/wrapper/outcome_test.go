@@ -15,8 +15,6 @@ import (
 
 func TestNeedsAPersonWaitsOnAPersonWithTheQuestionAndEndsTheExecutionAtOnce(t *testing.T) {
 	env, ana := newEnv(t)
-	// After its report the agent goes on working: with no end at once, it
-	// would wait on stdin here, and then report done.
 	env.Runner.Agent(takeTask, initLine(t),
 		reportStep("--outcome", "needs-a-person", "--summary", "Two fixes are possible.",
 			"--question", "Keep the old cart API?"),
@@ -27,7 +25,6 @@ func TestNeedsAPersonWaitsOnAPersonWithTheQuestionAndEndsTheExecutionAtOnce(t *t
 	id := start(t, env, ana, "Fix the cart")
 	run := waitFor(t, env, ana, id, dispatcherapi.StateWaitingOnPerson)
 
-	// EventStore's Runs list matches this reason (reasonNeedsAPerson).
 	if run.Reason != "needs a person" {
 		t.Errorf("reason %q", run.Reason)
 	}
@@ -59,8 +56,6 @@ func TestAReportOfFailedFailsTheRunWithTheReason(t *testing.T) {
 
 func TestTheLastValidReportIsTheOutcome(t *testing.T) {
 	env, ana := newEnv(t)
-	// A report that is not valid is refused and does not count; a later
-	// report replaces an earlier one.
 	env.Runner.Agent(takeTask, initLine(t),
 		reportStep("--outcome", "failed", "--summary", "First try failed"),
 		reportStep("--outcome", "needs-a-person", "--summary", "no question"),
@@ -131,8 +126,6 @@ func TestAFailedExecutionIsNotStartedAgain(t *testing.T) {
 
 	id := start(t, env, ana, "Fix the cart")
 	waitFor(t, env, ana, id, dispatcherapi.StateFailed)
-	// A start of a new Run, and a restart of the Dispatcher, each look for
-	// queued Runs.
 	other := start(t, env, ana, "Fix the search")
 	waitFor(t, env, ana, other, dispatcherapi.StateFailed)
 	env.Restart()
@@ -149,8 +142,6 @@ func TestAFailedExecutionIsNotStartedAgain(t *testing.T) {
 
 func TestAReportWithNoEndCallBeforeTheMachineWentDoesNotMakeTheRunDone(t *testing.T) {
 	env, ana := newEnv(t)
-	// The agent reports done, then the machine goes before the wrapper's
-	// end: the report alone must not make the Run done.
 	wait, _ := gate(t)
 	env.Runner.Agent(takeTask, initLine(t), reportStep("--outcome", "done", "--summary", "Fixed"), wait)
 	id := start(t, env, ana, "Fix the cart")
@@ -173,8 +164,6 @@ func TestAReportWithNoEndCallBeforeTheMachineWentDoesNotMakeTheRunDone(t *testin
 
 func TestTheReplayEchoWithTheWrappersUUIDIsTheProofOfDelivery(t *testing.T) {
 	env, ana := newEnv(t)
-	// The harness takes the task but gives no echo of it: only an echo
-	// with a uuid that the wrapper did not send.
 	env.Runner.Agent(`{"fake":"await_message","echo":false}`, initLine(t),
 		`{"type":"user","isReplay":true,"uuid":"","session_id":"","parent_tool_use_id":null,"message":{"role":"user","content":"Fix the cart"}}`,
 		reportStep("--outcome", "done", "--summary", "Fixed"), reply, result, waitForEnd)
@@ -189,9 +178,6 @@ func TestTheReplayEchoWithTheWrappersUUIDIsTheProofOfDelivery(t *testing.T) {
 
 func TestAskUserQuestionIsNotAvailableToTheAgent(t *testing.T) {
 	env, ana := newEnv(t)
-	// A harness that drops --disallowedTools from its command line offers
-	// AskUserQuestion: the wrapper ends the Execution, and the agent's
-	// report does not count.
 	program := filepath.Join(t.TempDir(), "claude-with-all-tools")
 	script := "#!/bin/sh\nfor a; do shift\n" +
 		"  if [ -n \"$skip\" ]; then skip=; continue; fi\n" +
@@ -217,9 +203,6 @@ func TestAskUserQuestionIsNotAvailableToTheAgent(t *testing.T) {
 
 func TestACloneThatFailsFailsTheRunWithTheReason(t *testing.T) {
 	env, ana := newEnv(t)
-	// The Forge refuses git, with the connection's token, for the
-	// repository. (The Dispatcher reads the factory file with the API
-	// first.)
 	env.Forge.RefuseGit("example/shop")
 
 	id := start(t, env, ana, "Fix the cart")
@@ -237,9 +220,6 @@ func TestACloneThatFailsFailsTheRunWithTheReason(t *testing.T) {
 }
 
 func TestAHarnessThatExitsEndsTheExecutionAlthoughAProcessHoldsItsOutput(t *testing.T) {
-	// The harness starts a process that holds the harness's stdout for
-	// 60 s, and exits: in its process group, and in a session of its own,
-	// out of the reach of the group kill.
 	for name, prefix := range map[string]string{"in the group": "", "out of the group": "setsid "} {
 		t.Run(name, func(t *testing.T) {
 			env, ana := newEnv(t)
@@ -313,8 +293,6 @@ func TestTheDispatcherRefusesAReportThatIsNotValid(t *testing.T) {
 	}
 	open()
 
-	// The agent sends no report: the last valid report is the Dispatcher's
-	// own report of 64 KiB.
 	run := waitFor(t, env, ana, id, dispatcherapi.StateDone)
 	if run.Summary != limit {
 		t.Errorf("the summary has %d bytes, want %d", len(run.Summary), len(limit))

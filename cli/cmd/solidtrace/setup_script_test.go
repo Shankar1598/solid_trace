@@ -10,13 +10,6 @@ import (
 	"testing"
 )
 
-// fakeClaude is a claude that keeps its marketplace and plugin in files
-// of $STATE: marketplace holds the marketplace's ref, plugin the ref of
-// the installed plugin. A file fails-<ref> holds the number of adds at
-// ref that fail, and a file install-fails-<ref> makes each install at ref
-// fail. The files cursor-plugins and pstack are there when that
-// marketplace and pstack are, and a file pstack-fails makes the add of
-// cursor-plugins fail. Each call goes to $STATE/calls.
 const fakeClaude = `#!/bin/sh
 echo "claude $*" >>"$STATE/calls"
 m="$STATE/marketplace"
@@ -59,8 +52,6 @@ case "$*" in
 esac
 `
 
-// setupWorld is a machine with fake tools for setup-claude-code.sh. Its
-// marketplace and plugin are at oldRef ("": no ref) when installed.
 type setupWorld struct {
 	t     *testing.T
 	state string
@@ -82,14 +73,9 @@ func newSetupWorld(t *testing.T, oldRef string, installed bool) *setupWorld {
 	}
 	for path, body := range map[string]string{
 		filepath.Join(tools, "claude"): fakeClaude,
-		// install.sh is a script that does nothing, and is not there when
-		// $STATE/no-release is; the other downloads only check that a
-		// file is there.
-		// astral.sh's install.sh installs a uv that does nothing.
 		filepath.Join(tools, "curl"): "#!/bin/sh\ncase \"$*\" in " +
 			"*astral.sh*) echo 'mkdir -p \"$HOME/.local/bin\" && printf \"#!/bin/sh\\n\" >\"$HOME/.local/bin/uv\" && chmod +x \"$HOME/.local/bin/uv\"' ;; " +
 			"*install.sh*) [ ! -f \"$STATE/no-release\" ] || exit 22; echo 'exit 0' ;; esac\n",
-		// brew install TOOL puts a TOOL that does nothing next to brew.
 		filepath.Join(tools, "brew"):  "#!/bin/sh\necho \"brew $*\" >>\"$STATE/calls\"\nprintf '#!/bin/sh\\n' >\"$(dirname \"$0\")/$2\"\nchmod +x \"$(dirname \"$0\")/$2\"\n",
 		filepath.Join(tools, "sleep"): "#!/bin/sh\necho \"sleep $*\" >>\"$STATE/calls\"\n",
 		filepath.Join(bin, "solidtrace"): "#!/bin/sh\ncase \"$1\" in version) echo " + oldRef + " ;; " +
@@ -114,9 +100,6 @@ func newSetupWorld(t *testing.T, oldRef string, installed bool) *setupWorld {
 	return w
 }
 
-// claudeOffPath moves the fake claude to each path in HOME, as the
-// extension of an editor keeps it, and gives the script a PATH with no
-// claude. A claude in another path than want fails.
 func (w *setupWorld) claudeOffPath(want string, others ...string) {
 	w.t.Helper()
 	if _, err := os.Stat("/usr/bin/claude"); err == nil {
@@ -148,19 +131,15 @@ func (w *setupWorld) write(name, text string) {
 	}
 }
 
-// read gives the content of a state file, and false when it is not there.
 func (w *setupWorld) read(name string) (string, bool) {
 	data, err := os.ReadFile(filepath.Join(w.state, name))
 	return string(data), err == nil
 }
 
-// setup runs setup-claude-code.sh, and gives its output and its error.
 func (w *setupWorld) setup() (string, error) {
 	w.t.Helper()
 	cmd := exec.Command("sh", filepath.Join("..", "..", "setup-claude-code.sh"))
 	cmd.Env = w.env
-	// No controlling terminal, as under curl | sh in an agent's shell: the
-	// script asks no question.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	out, err := cmd.CombinedOutput()
 	return string(out), err
@@ -307,7 +286,6 @@ func TestSetupInstallsPstackForThisUser(t *testing.T) {
 		t.Errorf("the summary does not say that pstack is installed:\n%s", out)
 	}
 
-	// A second run finds the marketplace and pstack, and changes nothing.
 	before := w.calls("claude plugin marketplace add cursor/plugins") + w.calls("claude plugin install pstack")
 	out, err = w.setup()
 	if err != nil {
@@ -403,8 +381,6 @@ func TestSetupWithNoClaudeSaysWhereItLooked(t *testing.T) {
 	}
 }
 
-// videoWorld is a setup world whose PATH has only the fake tools and
-// /usr/bin and /bin, so that uv, ffmpeg and Node are not there.
 func videoWorld(t *testing.T) *setupWorld {
 	t.Helper()
 	for _, tool := range []string{"uv", "ffmpeg", "node"} {
@@ -438,7 +414,6 @@ func TestSetupInstallsTheVideoTools(t *testing.T) {
 		t.Errorf("the summary does not say that the video tools are installed:\n%s", out)
 	}
 
-	// A second run finds them, and installs nothing.
 	if out, err = w.setup(); err != nil {
 		t.Fatalf("setup again: %v\n%s", err, out)
 	}

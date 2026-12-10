@@ -25,7 +25,6 @@ type S3Storage struct {
 func NewS3Storage(ctx context.Context, bucket, prefix, endpoint string) (remote.Storage, error) {
 	sdkOpts := []func(*config.LoadOptions) error{}
 	if endpoint != "" {
-		// Modern way to override endpoint in v2
 		sdkOpts = append(sdkOpts, config.WithRegion("us-east-1")) // Region is still required
 	}
 
@@ -95,7 +94,6 @@ func (s *S3Storage) List(prefix, delimiter string) ([]string, error) {
 			return nil, err
 		}
 		for _, obj := range page.Contents {
-			// Trim prefix
 			name := *obj.Key
 			if strings.HasPrefix(name, s.prefix+"/") {
 				name = name[len(s.prefix)+1:]

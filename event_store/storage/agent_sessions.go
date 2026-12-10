@@ -11,28 +11,6 @@ import (
 	"github.com/google/uuid"
 )
 
-// agentSessionsMigration makes agent_sessions, the totals of each Agent
-// session (spec, Storage): one row for each (Agent session, day of
-// activity, file), which a read sums by Agent session id. The day is the
-// UTC day on which the server stored the units, as in agent_session_files,
-// so that Retention, Project deletion and the disk limit drop the rows of
-// the same days as the raw table. Each column is a simple aggregate, so a
-// part merge keeps one row for each key and a read gets the same totals
-// with the same functions.
-//
-// A file is a path and its version. After a trim, the new version of a
-// path repeats most of the old one, so a read counts the highest version
-// of each path only.
-//
-// last_reply and last_cost_state are (end offset, value) tuples of the
-// latest line in the file, with its model or its totalCostUSD. A line
-// ends after offset 0, so the default tuple, at 0, is "none". The order
-// of the lines in the file is the order in which Claude Code wrote them;
-// the times of the lines are not always in order, and a cost-state line
-// has no time.
-//
-// has_start is 1 when the file's unit at offset 0 is in the day: a file
-// whose start is not kept any more is partial.
 var agentSessionsMigration = clickHouseMigration{version: 11201, statements: []string{
 	`CREATE TABLE IF NOT EXISTS agent_sessions (
 		project_id UInt32,
@@ -69,33 +47,14 @@ var agentSessionsMigration = clickHouseMigration{version: 11201, statements: []s
 	SETTINGS storage_policy = '` + ClickHouseStoragePolicy + `', non_replicated_deduplication_window = ` + fmt.Sprint(agentFilesDedupWindow),
 }}
 
-// agentSessionTitlesMigration adds the title of each file (AgentTitle) as
-// a (kind, order, text) tuple, so that a part merge keeps the title that
-// wins. A row from before it has the default tuple, (0, 0, ”), which is
-// "no title". An install that has agent_sessions gets the column at its
-// next start; the titles of its old rows stay empty.
 var agentSessionTitlesMigration = clickHouseMigration{version: 11202, statements: []string{
 	`ALTER TABLE agent_sessions ADD COLUMN IF NOT EXISTS title SimpleAggregateFunction(max, Tuple(UInt8, UInt64, String))`,
 }}
 
-// agentSessionEffortMigration adds the effort of the latest reply in each
-// file as an (end offset, effort) tuple, with the same end offset as
-// last_reply, so that a part merge keeps the effort of the reply whose
-// model it keeps. A row from before it has the default tuple, (0, ”),
-// which is "no effort". The parse does not parse an Agent session again,
-// so the effort of an old Agent session stays empty until new lines of it
-// are parsed.
 var agentSessionEffortMigration = clickHouseMigration{version: 11203, statements: []string{
 	`ALTER TABLE agent_sessions ADD COLUMN IF NOT EXISTS last_reply_effort SimpleAggregateFunction(max, Tuple(UInt64, String))`,
 }}
 
-// agentSessionCurrentStepMigration adds the current step of each main
-// transcript (CurrentStep) as (end offset, value) tuples, so that a part
-// merge keeps the value of the latest line that gives one. The value of
-// last_tool_call is the tool's name and the call's description. A row from
-// before it has the default tuples, at offset 0, which are "none". The
-// parse does not parse an Agent session again, so an old Agent session has
-// no current step until new lines of it are parsed.
 var agentSessionCurrentStepMigration = clickHouseMigration{version: 11206, statements: []string{
 	`ALTER TABLE agent_sessions
 		ADD COLUMN IF NOT EXISTS last_person_message SimpleAggregateFunction(max, Tuple(UInt64, String)),
@@ -104,42 +63,22 @@ var agentSessionCurrentStepMigration = clickHouseMigration{version: 11206, state
 		ADD COLUMN IF NOT EXISTS last_line_kind SimpleAggregateFunction(max, Tuple(UInt64, String))`,
 }}
 
-// agentSessionTaskListMigration adds the Agent tasks of each Agent session:
-// the summary of one version of its tasks.json, as JSON, in that file's own
-// row. A version of the file does not change, so each row of it has the
-// same value. The rows of other files, the rows from before it, and a
-// version that is not a list have "", which is "none".
 var agentSessionTaskListMigration = clickHouseMigration{version: 11207, statements: []string{
 	`ALTER TABLE agent_sessions ADD COLUMN IF NOT EXISTS task_list SimpleAggregateFunction(max, String)`,
 }}
 
-// The kinds of an AgentTitle: a higher kind wins over a lower one.
 const (
-	// AgentTitleFirstMessage is the start of the first person message.
 	AgentTitleFirstMessage uint8 = 0
-	// AgentTitleAI is the title that Claude Code makes (an ai-title line).
-	AgentTitleAI uint8 = 1
-	// AgentTitleCustom is the title that a person gives with /rename (a
-	// custom-title line).
-	AgentTitleCustom uint8 = 2
+	AgentTitleAI           uint8 = 1
+	AgentTitleCustom       uint8 = 2
 )
 
-// AgentTitle is the title of an Agent session's file, as the lines of a
-// range give it: the max, as a tuple, of the candidates of its lines. A
-// custom-title wins over an ai-title, and an ai-title over the first
-// person message. Of two lines of one kind, the order decides: for a
-// custom-title or an ai-title it is the line's end offset, so that the
-// last one wins; for a person message it is the max offset less the
-// line's end offset, so that the first one wins. The zero AgentTitle is
-// "no title".
 type AgentTitle struct {
 	Kind  uint8
 	Order uint64
 	Text  string
 }
 
-// After is true when t wins over u, as ClickHouse's max of the tuples
-// decides.
 func (t AgentTitle) After(u AgentTitle) bool {
 	if t.Kind != u.Kind {
 		return t.Kind > u.Kind
@@ -150,56 +89,34 @@ func (t AgentTitle) After(u AgentTitle) bool {
 	return t.Text > u.Text
 }
 
-// CurrentStep is what an Agent session works on now, as the latest lines
-// of its main transcript give it. A subagent's lines give nothing. Each
-// text is one line; "" is none.
 type CurrentStep struct {
-	PersonMessage string
-	// AgentText is the last text of a reply, not its thinking.
-	AgentText string
-	// ToolDescription is the description in the input of the last tool
-	// call, "" when that call has none.
+	PersonMessage             string
+	AgentText                 string
 	ToolName, ToolDescription string
-	// LastLineKind is the kind of the last line with a time of its own, as
-	// assistant/tool_use.
-	LastLineKind string
+	LastLineKind              string
 }
 
-// CurrentStepEnds are the end offsets of the lines that give the values of
-// a CurrentStep; 0 is none.
 type CurrentStepEnds struct {
 	PersonMessage, AgentText, ToolCall, LastLineKind uint64
 }
 
-// NoActivity is the last time of a transcript's row with no line that has
-// a timestamp of its own (spec, Storage): the parse puts it in last_time,
-// and the time that the server stored the units in first_time. The max of
-// last_time never takes it over a real time, so the row is never in a
-// range, and the stored time is never before the lines that were stored.
 var NoActivity = time.Unix(0, 0).UTC()
 
-// AgentSessionDay is what one range of the parse adds to the totals of
-// one file of one Agent session on one day: a row of agent_sessions.
 type AgentSessionDay struct {
-	SessionID  uuid.UUID
-	Day        time.Time
-	Path       string
-	Version    uint32
-	First      time.Time
-	Last       time.Time
-	Session    AgentSession
-	Input      uint64
-	Output     uint64
-	CacheRead  uint64
-	CacheWrite uint64
-	// PriceCost is the sum of the estimated cost of the replies whose
-	// model has a price; UnpricedReplies counts the others, of Replies.
-	PriceCost       float64
-	Replies         uint64
-	UnpricedReplies uint64
-	// LastReplyEnd and LastCostStateEnd are the end offsets of the latest
-	// reply and cost-state line in the file; 0 is none. LastModel and
-	// LastEffort are the model and the effort of that reply, "" for none.
+	SessionID        uuid.UUID
+	Day              time.Time
+	Path             string
+	Version          uint32
+	First            time.Time
+	Last             time.Time
+	Session          AgentSession
+	Input            uint64
+	Output           uint64
+	CacheRead        uint64
+	CacheWrite       uint64
+	PriceCost        float64
+	Replies          uint64
+	UnpricedReplies  uint64
 	LastReplyEnd     uint64
 	LastModel        string
 	LastEffort       string
@@ -210,44 +127,26 @@ type AgentSessionDay struct {
 	ToolCalls        uint64
 	HasStart         bool
 	Flags            uint8
-	// Title is the title that the lines of the range give the file. Only
-	// the main transcript has one.
-	Title AgentTitle
-	// CurrentStep is the current step that the lines of the range give the
-	// file. Only the main transcript has one.
-	CurrentStep     CurrentStep
-	CurrentStepEnds CurrentStepEnds
-	// TaskList is the summary of the Agent tasks in the file, as JSON, ""
-	// for none. Only the Agent session's tasks.json has one.
-	TaskList string
+	Title            AgentTitle
+	CurrentStep      CurrentStep
+	CurrentStepEnds  CurrentStepEnds
+	TaskList         string
 }
 
-// AgentTaskListFile is the end of the path of the file where solidtrace task
-// keeps the Agent tasks of an Agent session (cli/command/task.go). Each
-// change of the list that uploads is a version of the file.
 const AgentTaskListFile = "/solidtrace/tasks.json"
 
-// IsSubagentFile is true for the transcript of a subagent, which Claude
-// Code writes under subagents/ in the Agent session's folder.
 func IsSubagentFile(path string) bool {
 	return strings.HasPrefix(path, "subagents/") || strings.Contains(path, "/subagents/")
 }
 
-// isTranscript is true for a .jsonl file: it has lines, and so it has the
-// times of its lines.
 func isTranscript(path string) bool {
 	return strings.HasSuffix(path, ".jsonl")
 }
 
-// IsMainTranscript is true for a .jsonl file at the top of the Agent
-// session's folder: the transcript of the person's conversation, with its
-// model and its cost-state lines.
 func IsMainTranscript(path string) bool {
 	return isTranscript(path) && !strings.Contains(path, "/")
 }
 
-// insertAgentSessions inserts the rows of one range of the parse, in the
-// order given, with the range's dedup token in ctx.
 func (s *ClickHouseLogs) insertAgentSessions(ctx context.Context, projectID uint32, days []AgentSessionDay) error {
 	block, err := s.conn.PrepareBatch(ctx, `INSERT INTO agent_sessions (project_id, day, session_id, path, version,
 		first_time, last_time, user_id, harness, repository, folder, run_id, factory_project, parent_session_id,
@@ -278,60 +177,37 @@ func (s *ClickHouseLogs) insertAgentSessions(ctx context.Context, projectID uint
 	return block.Send()
 }
 
-// AgentSessionTotals are the totals of one Agent session: its rows of
-// agent_sessions summed over its days that are kept, of the highest
-// version of each path.
 type AgentSessionTotals struct {
-	SessionID       uuid.UUID
-	First, Last     time.Time
-	UserID          int64
-	Harness         string
-	Repository      string
-	Folder          string
-	RunID           string
-	Project         string
-	ParentSessionID string
-	// Model and Effort are the model and the effort of the latest reply in
-	// the main transcript, not in a subagent's. Effort is "" when that
-	// reply has none, or when the server parsed it before effort.
-	Model  string
-	Effort string
-	// Title is the title of the main transcript (AgentTitle), "" for none.
-	Title string
-	// CurrentStep is the current step of the main transcript. It is zero
-	// when the server parsed all its lines before the current step.
-	CurrentStep CurrentStep
-	// TaskList is the summary of the Agent tasks, as JSON, "" for none, and
-	// TaskListVersion the version of the file that it is of.
+	SessionID                            uuid.UUID
+	First, Last                          time.Time
+	UserID                               int64
+	Harness                              string
+	Repository                           string
+	Folder                               string
+	RunID                                string
+	Project                              string
+	ParentSessionID                      string
+	Model                                string
+	Effort                               string
+	Title                                string
+	CurrentStep                          CurrentStep
 	TaskList                             string
 	TaskListVersion                      uint32
 	Input, Output, CacheRead, CacheWrite uint64
-	// CostUSD is the estimated cost: the main transcript's last
-	// cost-state line's totalCostUSD when it comes after the last reply
-	// in the file, else the sum of the replies at list prices. Nil is "no
-	// cost": a reply whose model has no price, or no reply.
-	CostUSD                          *float64
-	PersonMessages, Turns, ToolCalls uint64
-	Subagents                        int
-	// Flags are cut, partial and trimmed, in that order, when set.
-	Flags []string
-	// FirstDay and LastDay are the first and the last day on which the
-	// server stored a unit of the Agent session: its derived Logs are on
-	// those days and the days between.
-	FirstDay, LastDay time.Time
-	// Files are the highest version of each path, in path order.
-	Files []AgentSessionFile
+	CostUSD                              *float64
+	PersonMessages, Turns, ToolCalls     uint64
+	Subagents                            int
+	Flags                                []string
+	FirstDay, LastDay                    time.Time
+	Files                                []AgentSessionFile
 }
 
-// AgentSessionFile is the highest version of one path of an Agent
-// session, with the times of its first and last lines.
 type AgentSessionFile struct {
 	Path        string
 	Version     uint32
 	First, Last time.Time
 }
 
-// agentFileTotals are the totals of one file of an Agent session.
 type agentFileTotals struct {
 	path                                 string
 	version                              uint32
@@ -351,8 +227,6 @@ type agentFileTotals struct {
 	taskList                             string
 }
 
-// AgentSessionTotals reads the totals of a Project's Agent sessions,
-// latest activity first: of the sessions given, or of all when none are.
 func (s *ClickHouseLogs) AgentSessionTotals(ctx context.Context, projectID uint32, sessionIDs ...uuid.UUID) ([]AgentSessionTotals, error) {
 	if len(sessionIDs) == 0 {
 		return s.agentSessionTotals(ctx, projectID, AgentSessionOrder{}, "")
@@ -360,44 +234,22 @@ func (s *ClickHouseLogs) AgentSessionTotals(ctx context.Context, projectID uint3
 	return s.agentSessionTotals(ctx, projectID, AgentSessionOrder{}, ` AND session_id IN ?`, sessionIDs)
 }
 
-// AgentSessionFilter selects the Agent sessions of a list. An Agent
-// session is in the range [From, To] when it has activity in it: one of
-// its transcripts has a line with a timestamp of its own in the range on
-// one day. The other fields select
-// nothing when they are zero.
 type AgentSessionFilter struct {
-	From, To time.Time
-	// UserID is the person whose token uploaded the Agent session.
-	UserID int64
-	// Repository is the repository, as host/workspace/name.
+	From, To   time.Time
+	UserID     int64
 	Repository string
-	// Project is the factory Project of a Run's Agent session: it selects
-	// the Agent sessions of Runs only, as only a token of a Run sends a
-	// Project, with its run_id (the upload, handler/agent_files.go).
-	Project string
-	// Run is AgentSessionsOfRuns, AgentSessionsOfNoRun, or "" for both.
-	Run string
-	// AlsoRuns are the ids of Runs whose Agent sessions the list has with
-	// any activity time. The other filters select from these too.
-	AlsoRuns []string
-	// Order is the order of the list. It selects nothing.
-	Order AgentSessionOrder
+	Project    string
+	Run        string
+	AlsoRuns   []string
+	Order      AgentSessionOrder
 }
 
-// The values of AgentSessionFilter.Run.
 const (
 	AgentSessionsOfRuns  = "run"
 	AgentSessionsOfNoRun = "none"
 )
 
-// AgentSessionList reads the totals of the Agent sessions of a Project
-// that the filter selects, in the filter's order. The totals of each
-// Agent session are of all its days that are kept, not only of the range.
 func (s *ClickHouseLogs) AgentSessionList(ctx context.Context, projectID uint32, f AgentSessionFilter) ([]AgentSessionTotals, error) {
-	// A line's time is at most one hour after the time when the server
-	// stored it (normalise.Receipt), so a line in the range is on a day
-	// from the day of From less one hour. The read gets only those days, and
-	// each day of AlsoRuns.
 	inDays, inRange := `day >= toDate(?)`, `max(last_time) >= ? AND min(first_time) <= ?`
 	daysArgs, rangeArgs := []any{f.From.Add(-time.Hour)}, []any{f.From, f.To}
 	if len(f.AlsoRuns) > 0 {
@@ -424,33 +276,19 @@ func (s *ClickHouseLogs) AgentSessionList(ctx context.Context, projectID uint32,
 	case AgentSessionsOfNoRun:
 		selected += ` AND run_id = ''`
 	}
-	// Grouped by the key of the table, so that the times of a row are its
-	// merged times, when its parts are not merged yet too.
-	// Only a transcript has the times of its lines: a side file has the
-	// time when the server stored it, which is not activity. A transcript's
-	// row with no timed line has NoActivity as its last time, so it is in no
-	// range.
 	selected += ` AND endsWith(path, '.jsonl') GROUP BY session_id, day, path, version HAVING ` + inRange
 	args = append(args, rangeArgs...)
 	return s.agentSessionTotals(ctx, projectID, f.Order, ` AND session_id IN (`+selected+`)`, args...)
 }
 
-// AgentSessionRepositories are the repositories of the Agent sessions of
-// a Project that the server stored from the day of from, in name order.
 func (s *ClickHouseLogs) AgentSessionRepositories(ctx context.Context, projectID uint32, from time.Time) ([]string, error) {
 	return s.agentSessionValues(ctx, "repository", projectID, from)
 }
 
-// AgentSessionFactoryProjects are the slugs of the Projects of the Runs
-// whose Agent sessions the server stored in a Project from the day of
-// from, in name order: the choices of the Project (Runs) filter.
 func (s *ClickHouseLogs) AgentSessionFactoryProjects(ctx context.Context, projectID uint32, from time.Time) ([]string, error) {
 	return s.agentSessionValues(ctx, "factory_project", projectID, from)
 }
 
-// agentSessionValues are the values of a column of the Agent sessions of
-// a Project that the server stored from the day of from, but the empty one, in name
-// order. column is one of this file's names, never a caller's text.
 func (s *ClickHouseLogs) agentSessionValues(ctx context.Context, column string, projectID uint32, from time.Time) ([]string, error) {
 	rows, err := s.conn.Query(ctx, `SELECT DISTINCT `+column+` FROM agent_sessions
 		WHERE project_id = ? AND day >= toDate(?) AND `+column+` != '' ORDER BY `+column, projectID, from.Add(-time.Hour))
@@ -469,9 +307,6 @@ func (s *ClickHouseLogs) agentSessionValues(ctx context.Context, column string, 
 	return values, rows.Err()
 }
 
-// agentSessionTotals reads the totals of the Agent sessions of a Project
-// that the condition selects, in the order. The condition's args follow
-// the Project.
 func (s *ClickHouseLogs) agentSessionTotals(ctx context.Context, projectID uint32, order AgentSessionOrder, condition string, conditionArgs ...any) ([]AgentSessionTotals, error) {
 	query := `SELECT session_id, path, max(version) AS newest, min(first_time), max(last_time), any(user_id), any(harness),
 		any(repository), any(folder), any(run_id), any(factory_project), max(parent_session_id), sum(input_tokens),
@@ -530,7 +365,6 @@ func (s *ClickHouseLogs) agentSessionTotals(ctx context.Context, projectID uint3
 	return all, nil
 }
 
-// The sorts of a list of Agent sessions (AgentSessionOrder.Sort).
 const (
 	AgentSortLast   = "last"
 	AgentSortStart  = "start"
@@ -538,27 +372,15 @@ const (
 	AgentSortCost   = "cost"
 )
 
-// IsAgentSort is true for each of the sorts of a list of Agent sessions.
 func IsAgentSort(sort string) bool {
 	return sort == AgentSortLast || sort == AgentSortStart || sort == AgentSortTokens || sort == AgentSortCost
 }
 
-// AgentSessionOrder is the order of a list of Agent sessions: by the last
-// activity (Sort "" or AgentSortLast), the start, the tokens or the
-// estimated cost; the latest or the largest first, unless Ascending. The
-// zero value is the latest activity first.
 type AgentSessionOrder struct {
 	Sort      string
 	Ascending bool
 }
 
-// sortSessions puts sessions in the order. This is the one place of the
-// order of the Agent sessions list: a limit takes the first rows after
-// it. Agent sessions that tie go by id, in both directions, so that a
-// limit always gives the same rows. An Agent session with no cost comes
-// after each with a cost, in both directions: no cost is not a cost of 0,
-// and the cheapest Agent sessions must come first when the cost is
-// ascending.
 func (o AgentSessionOrder) sortSessions(sessions []AgentSessionTotals) {
 	sign := -1
 	if o.Ascending {
@@ -591,23 +413,13 @@ func (o AgentSessionOrder) sortSessions(sessions []AgentSessionTotals) {
 	})
 }
 
-// Tokens are the tokens of each kind of the Agent session, added: the
-// tokens of the Agent sessions page.
 func (t AgentSessionTotals) Tokens() uint64 {
 	return t.Input + t.Output + t.CacheRead + t.CacheWrite
 }
 
-// sumAgentFiles sums the totals of an Agent session's files into t: the
-// times of all the files, and the counts of the highest version of each
-// path.
 func sumAgentFiles(t *AgentSessionTotals, files []agentFileTotals, flags uint8) {
 	highest := map[string]uint32{}
 	subagents := map[string]bool{}
-	// A file that is not .jsonl has no lines, so its times are the times
-	// when the server stored it. A transcript whose lines have no time of
-	// their own has no activity (NoActivity): its times are the first time
-	// when the server stored it. The Agent session's times are those of its
-	// transcripts with activity, unless it has none.
 	active := make([]bool, len(files))
 	for i := range files {
 		f := &files[i]

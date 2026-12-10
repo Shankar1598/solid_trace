@@ -1,11 +1,5 @@
 # frozen_string_literal: true
 
-# The Organization's settings page: its name and slug, its Monitor status
-# Integration, which only an admin chooses, and Require two-factor, which only
-# an admin who has Two-factor turns on or off. No MCP tool reads or changes
-# Require two-factor, so a leaked API token can't. The MCP tools
-# list_integrations and set_monitor_status_integration read and choose the
-# Monitor status Integration, for an admin too.
 class OrganizationSettingsController < ApplicationController
   layout "dashboard"
   before_action :set_current_org

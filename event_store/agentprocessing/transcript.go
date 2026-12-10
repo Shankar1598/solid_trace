@@ -14,8 +14,6 @@ import (
 	"github.com/solidtrace/event_store/storage"
 )
 
-// The shape of a Claude Code transcript line that the parse reads. Other
-// fields stay in the raw layer only.
 type transcriptLine struct {
 	Type             string          `json:"type"`
 	Subtype          string          `json:"subtype"`
@@ -32,18 +30,13 @@ type transcriptLine struct {
 	AiTitle          string          `json:"aiTitle"`
 	CustomTitle      string          `json:"customTitle"`
 	Origin           *lineOrigin     `json:"origin"`
-	// ToolUseResult is Claude Code's own record of a tool's result. For
-	// the Agent tool it names the subagent that the call started.
+	// For the Agent tool, Claude Code names the subagent that the call started.
 	ToolUseResult json.RawMessage `json:"toolUseResult"`
-	// A queue-operation line.
-	Operation   string `json:"operation"`
-	Reason      string `json:"reason"`
-	CommandUUID string `json:"commandUuid"`
-	// A cost-state line: Claude Code's own total of the Agent session.
-	TotalCostUSD *float64 `json:"totalCostUSD"`
-	// Effort is the effort of an assistant line's reply, as low or high.
-	// Claude Code writes it from version 2.1.296, next to perTurnEffort,
-	// which the parse does not read.
+	Operation     string          `json:"operation"`
+	Reason        string          `json:"reason"`
+	CommandUUID   string          `json:"commandUuid"`
+	TotalCostUSD  *float64        `json:"totalCostUSD"`
+	// Claude Code writes it from version 2.1.296.
 	Effort string `json:"effort"`
 }
 
@@ -55,8 +48,7 @@ type transcriptMessage struct {
 	Usage   *messageUsage   `json:"usage"`
 }
 
-// messageUsage is the usage of one request. Claude Code repeats it on each
-// line of the reply.
+// Claude Code repeats the usage on each line of the reply.
 type messageUsage struct {
 	InputTokens              int64  `json:"input_tokens"`
 	OutputTokens             int64  `json:"output_tokens"`
@@ -100,67 +92,44 @@ type attachment struct {
 	Origin      *lineOrigin     `json:"origin"`
 }
 
-// lineOrigin is who gave Claude Code a message: "human" for a person, or
-// another kind, as "task-notification" for the end of a background task or
-// "peer" for a subagent's hand-back. Older versions of Claude Code do not
-// write it.
+// Claude Code writes "human" for a person, "task-notification" for the end
+// of a background task, "peer" for a subagent's hand-back. Older versions do
+// not write it.
 type lineOrigin struct {
 	Kind string `json:"kind"`
 }
 
-// fromAnotherOrigin is true for an origin that is not a person.
 func fromAnotherOrigin(o *lineOrigin) bool {
 	return o != nil && o.Kind != "" && o.Kind != "human"
 }
 
-// taskNotification is the start of the text of the notice that Claude Code
-// gives the agent when a background task ends.
 const taskNotification = "<task-notification>"
 
-// The roles of user lines (spec, Storage): a message that a person sent,
-// and a user line that Claude Code or an agent wrote, as hook feedback, a
-// subagent's prompt or a summary of a compaction.
 const (
 	rolePerson    = "person"
 	roleNotPerson = "not from a person"
 )
 
-// The kinds of the last line of two user lines that are not a message of a
-// person: Claude Code's marker of an interruption, and the output of a local
-// command. Their agent.line is that of a user line.
 const (
 	kindInterruption  = "user/interruption"
 	kindCommandOutput = "user/command_output"
 )
 
-// syntheticModel is the model of an assistant line that Claude Code wrote
-// itself, as for an API error: it is not a reply of the agent.
+// Claude Code writes assistant lines of its own with this model, as for an
+// API error: they are not replies of the agent.
 const syntheticModel = "<synthetic>"
 
-// lineFacts is what the parse of a line gives to the other lines of the
-// range.
 type lineFacts struct {
-	// An assistant line: its reply and the tokens of the reply's request.
 	messageID, model string
 	usage            *messageUsage
-	// A queued_command attachment: the uuid that the sender gave it.
-	queued string
-	// A remove line of a message delivered in the middle of a turn: the
-	// message's uuid and the time of its delivery.
-	delivered   string
-	deliveredAt json.RawMessage
-	// A cost-state line: its totalCostUSD.
-	costState *float64
-	// A line that can give the Agent session's title: its kind
-	// (storage.AgentTitle) and its text, "" for none.
-	titleKind uint8
-	title     string
-	// What the line gives to the current step. Its LastLineKind is "" for
-	// the kind of the line itself (agent.line).
-	step storage.CurrentStep
-	// An assistant line of the main transcript that ends a PR's final
-	// reply: its Review record, with no place yet.
-	reviewRecord *storage.ReviewRecord
+	queued           string
+	delivered        string
+	deliveredAt      json.RawMessage
+	costState        *float64
+	titleKind        uint8
+	title            string
+	step             storage.CurrentStep
+	reviewRecord     *storage.ReviewRecord
 }
 
 type parsedLine struct {
@@ -171,44 +140,12 @@ type parsedLine struct {
 	facts  lineFacts
 }
 
-// agentLogIDs is the namespace of the Log ids that the parse makes: a
-// line's id comes from where its raw line is, so a parse again makes the
-// same Log.
 var agentLogIDs = uuid.MustParse("5b0f3c1e-8f53-4d0e-9a52-6c1d2b7e4a90")
 
-// placeID is the id of what the parse makes at offset of unit: the Log of
-// a line, or the Review record of a record file.
 func placeID(unit storage.AgentFileUnit, offset uint64) uuid.UUID {
 	return uuid.NewSHA1(agentLogIDs, fmt.Appendf(nil, "%s/%d/%d/%s", unit.SessionID, unit.Version, offset, unit.Path))
 }
 
-// parseUnits makes one Log for each line of the units of .jsonl files in a
-// range of the parse, by Log ingest's normalise, at the Agent Project's
-// Retention: the Logs of units[i] are logs[i]. A unit of another file has
-// no Logs, and a record file gives its Review record. It reads the parse
-// state that the range before left, and gives the state after this range.
-//
-// Some rules read more than one line, so the parse reads the whole range
-// before it makes a Log:
-//   - the tokens and the cost of a reply go on the last line of its
-//     message.id in the range, as each line of the reply repeats them;
-//   - a message delivered in the middle of a turn has the time of its
-//     remove line, which comes some lines before its queued_command
-//     attachment;
-//   - the Log of a tool's result names the tool, which only the call has.
-//
-// Claude Code writes the lines of one reply up to some seconds apart, so a
-// reply can continue in the next range. The state keeps the tokens that
-// the last reply of each file has had, and a line of that reply in a later
-// range gets only the tokens that its reply did not have yet: usually
-// none, as each line repeats the same usage. So the sum of the tokens of a
-// reply's Logs is always the usage of its last line.
-//
-// An upload can end between any two lines, and PostToolUse uploads in the
-// middle of a turn. So the state also keeps the tool calls with no result
-// yet and the deliveries with no attachment yet, and the Logs are the same
-// wherever a range ends. An attachment that comes before its remove line,
-// in an earlier range, has its own time.
 func parseUnits(units []storage.AgentFileUnit, retentionDays int, state parseState) ([][]models.Log, []storage.AgentSessionDay, []storage.ReviewRecord, parseState) {
 	state = state.clone()
 	totals := newSessionTotals(units)
@@ -258,10 +195,6 @@ func parseUnits(units []storage.AgentFileUnit, retentionDays int, state parseSta
 		unit := units[line.unit]
 		receipt := normalise.Receipt{At: unit.StoredAt.UTC(), RetentionDays: retentionDays}
 		if i == 0 || lines[i-1].unit != line.unit {
-			// A line with no timestamp has, for its Log, the time of the
-			// line before it, and the first lines the time that the server
-			// stored the unit. That time is not activity: the totals read
-			// only the lines with a time of their own.
 			previous = json.RawMessage(strconv.Quote(receipt.At.Format(time.RFC3339Nano)))
 		}
 		object, f := line.object, line.facts
@@ -296,8 +229,6 @@ func parseUnits(units []storage.AgentFileUnit, retentionDays int, state parseSta
 		}
 		log, outcome := normalise.JSON(object, receipt)
 		if outcome == normalise.Dropped {
-			// Not possible with a cut message and these few Attributes; the
-			// raw layer has the line.
 			continue
 		}
 		log.ID = id
@@ -310,11 +241,8 @@ func parseUnits(units []storage.AgentFileUnit, retentionDays int, state parseSta
 	return logs, totals.days(), records, state
 }
 
-// isSubagentFile is true for the transcript of a subagent.
 var isSubagentFile = storage.IsSubagentFile
 
-// addTokens adds the tokens of a request by kind, and its estimated cost
-// when its model has a price.
 func addTokens(object map[string]json.RawMessage, t tokens, cost float64, hasCost bool) {
 	number := func(n int64) json.RawMessage { return json.RawMessage(strconv.FormatInt(n, 10)) }
 	object["agent.tokens.input"] = number(t.input)
@@ -326,12 +254,6 @@ func addTokens(object map[string]json.RawMessage, t tokens, cost float64, hasCos
 	}
 }
 
-// keepOnStoredDay keeps a Log on the UTC day on which the server stored
-// its unit, which is the day of its raw row, so that Retention and the disk
-// limit drop the raw record and its Logs together (spec, Storage). A line
-// whose own time is on a different day, as in an old Agent session uploaded
-// late, gets the stored time, and its own time stays in original.time, as
-// normalise keeps a time that it does not use.
 func keepOnStoredDay(object map[string]json.RawMessage, storedAt time.Time) {
 	raw, ok := object["time"]
 	if !ok {
@@ -352,10 +274,6 @@ func keepOnStoredDay(object map[string]json.RawMessage, storedAt time.Time) {
 	object["original.time"] = raw
 }
 
-// lineObject is the Log of one line as a JSON object for normalise: the
-// text of the line as its message, and what the line is under agent, with
-// the facts that other lines need. It notes each tool call in calls, for
-// its result. A user line of a subagent's file is not from a person.
 func lineObject(raw []byte, calls *openCalls, subagent bool) (map[string]json.RawMessage, lineFacts) {
 	object := map[string]json.RawMessage{}
 	var facts lineFacts
@@ -405,7 +323,6 @@ func lineObject(raw []byte, calls *openCalls, subagent bool) (map[string]json.Ra
 			if line.Type == "assistant" {
 				set("agent.effort", line.Effort)
 			}
-			// A synthetic message is Claude Code's own, not a request.
 			if line.Type == "assistant" && msg.Usage != nil && msg.Model != syntheticModel {
 				facts.messageID, facts.model, facts.usage = msg.ID, msg.Model, msg.Usage
 			}
@@ -466,7 +383,6 @@ func lineObject(raw []byte, calls *openCalls, subagent bool) (map[string]json.Ra
 					kind = line.Type + "/" + b.Type
 				}
 			}
-			// The skill's own text has an example block, but on a user line.
 			if line.Type == "assistant" && !subagent && !line.IsSidechain && len(recordBodies) > 0 {
 				facts.reviewRecord = reviewRecordOf(recordBodies[len(recordBodies)-1])
 			}
@@ -527,8 +443,6 @@ func lineObject(raw []byte, calls *openCalls, subagent bool) (map[string]json.Ra
 			facts.step.PersonMessage = personText(message, maxStepRunes)
 		}
 	}
-	// A line with no text, as Claude Code's own records, has its kind as
-	// its message, so that it is not an empty Log.
 	if text.Len() == 0 && role == "" {
 		text.WriteString("[" + kind + "]")
 	}
@@ -542,21 +456,12 @@ func lineObject(raw []byte, calls *openCalls, subagent bool) (map[string]json.Ra
 	return object, facts
 }
 
-// maxTitleRunes is the most characters of a title that Claude Code or a
-// person gives, maxFirstMessageRunes of a title from the first person
-// message (a short start of it), and maxStepRunes of a text of the current
-// step.
 const (
 	maxTitleRunes        = 200
 	maxFirstMessageRunes = 80
 	maxStepRunes         = 200
 )
 
-// personText is the start of a person message, as the Agent session page
-// shows the message, on one line of at most limit characters. The tags
-// that Claude Code adds to a slash command go, and the command and its
-// arguments stay. A shell command (`! ls`) is "!" and the command. The
-// output of a local command is Claude Code's, so it gives "".
 func personText(text string, limit int) string {
 	if command, ok := tagText(text, "command-name"); ok {
 		args, _ := tagText(text, "command-args")
@@ -572,8 +477,6 @@ func personText(text string, limit int) string {
 	return oneLine(text, limit)
 }
 
-// toolDescription is the description that the agent gave a tool call in
-// its input, "" for none.
 func toolDescription(input json.RawMessage) string {
 	var i struct {
 		Description json.RawMessage `json:"description"`
@@ -582,9 +485,6 @@ func toolDescription(input json.RawMessage) string {
 	return oneLine(stringOf(i.Description), maxStepRunes)
 }
 
-// isCommandOutput is true for the output of a slash command, which Claude
-// Code writes in <local-command-stdout> or <local-command-stderr>, and of a
-// shell command (`! ls`), in <bash-stdout> and <bash-stderr>.
 func isCommandOutput(text string) bool {
 	for _, name := range []string{"local-command-stdout", "local-command-stderr", "bash-stdout", "bash-stderr"} {
 		if _, ok := tagText(text, name); ok {
@@ -594,20 +494,12 @@ func isCommandOutput(text string) bool {
 	return false
 }
 
-// factoryNoteStarts are how the notes start that the wrapper gives the agent
-// after a lost machine, a take-over or a lost wrapper (lostNote in
-// factory/wrapper/lost_machine.go).
 var factoryNoteStarts = []string{
 	"A message from the factory: the machine of this Run's last Execution ",
 	"A message from the factory: the wrapper of this Run's last Execution ",
 	"A message from the factory: the take-over of this Run by ",
 }
 
-// runTask is the task of the first message of a Run. The wrapper puts its
-// note of the factory's commands before it (CommandsNote in
-// cli/dispatcherapi), and after a lost machine or a take-over its note of
-// that after it. When the Agent session resumes, the message is that note
-// only, with no task. Any other text stays as it is.
 func runTask(text string) string {
 	for _, start := range factoryNoteStarts {
 		if strings.HasPrefix(text, start) {
@@ -629,15 +521,11 @@ func runTask(text string) string {
 	return task
 }
 
-// isInterruption is true for the marker that Claude Code writes as a user
-// line when a person stops a turn, as "[Request interrupted by user]" or
-// "[Request interrupted by user for tool use]".
 func isInterruption(text string) bool {
 	text = strings.TrimSpace(text)
 	return strings.HasPrefix(text, "[Request interrupted by user") && strings.HasSuffix(text, "]")
 }
 
-// tagText is the text in the first <name>…</name> of text, trimmed.
 func tagText(text, name string) (string, bool) {
 	_, after, ok := strings.Cut(text, "<"+name+">")
 	if !ok {
@@ -647,8 +535,6 @@ func tagText(text, name string) (string, bool) {
 	return strings.TrimSpace(inside), ok
 }
 
-// oneLine is text with each run of white space as one space, cut to at
-// most limit characters, the "…" at its end included.
 func oneLine(text string, limit int) string {
 	text = strings.Join(strings.Fields(text), " ")
 	runes := []rune(text)
@@ -658,9 +544,6 @@ func oneLine(text string, limit int) string {
 	return strings.TrimSpace(string(runes[:limit-1])) + "…"
 }
 
-// addSource adds where the Log comes from: the repository as its service,
-// the path as its file, the Agent session, the place of its raw line, and
-// for a Run's Agent session the Run's Project, repository and folder.
 func addSource(object map[string]json.RawMessage, unit storage.AgentFileUnit, offset uint64, length int) {
 	object["service"] = quote(unit.Session.Repository)
 	object["file"] = quote(unit.Path)
@@ -675,9 +558,6 @@ func addSource(object map[string]json.RawMessage, unit storage.AgentFileUnit, of
 	}
 }
 
-// subagentOf is the agent id of the subagent that a tool's result names,
-// "" when it names none. The subagent's transcript is
-// subagents/agent-<id>.jsonl.
 func subagentOf(result json.RawMessage) string {
 	var r struct {
 		AgentID string `json:"agentId"`
@@ -688,7 +568,6 @@ func subagentOf(result json.RawMessage) string {
 	return r.AgentID
 }
 
-// contentOf reads a content value: a string, or an array of blocks.
 func contentOf(raw json.RawMessage) (string, []contentBlock) {
 	raw = bytes.TrimSpace(raw)
 	if len(raw) == 0 {
@@ -706,9 +585,6 @@ func contentOf(raw json.RawMessage) (string, []contentBlock) {
 	return "", nil
 }
 
-// promptText is the text of a queued prompt, as of a user line's content:
-// a string, or an array of blocks, of which one that is not a text gives
-// its type.
 func promptText(raw json.RawMessage) string {
 	s, blocks := contentOf(raw)
 	texts := []string{}

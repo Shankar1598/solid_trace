@@ -3,9 +3,6 @@
 require "test_helper"
 require "webmock/minitest"
 
-# The Log transform tools: reading a Project's program, its versions and
-# running counts; previewing a draft; and saving one, for admins. Each answer
-# links to the Project's Log transform page. EventStore is stubbed.
 class McpLogTransformToolsTest < ActiveSupport::TestCase
   include McpTestHelper
 
@@ -24,8 +21,6 @@ class McpLogTransformToolsTest < ActiveSupport::TestCase
     @shop = create(:project, organization: @acme, name: "Shop", slug: "shop")
     @check_url = "#{EventStore.base_url}/api/#{@shop.id}/logs/transform/check"
   end
-
-  # get_log_transform
 
   test "get_log_transform gives the current program, who saved it and when, the last 10 versions and the running counts" do
     gone = create(:user, name: "Gone")
@@ -94,8 +89,6 @@ class McpLogTransformToolsTest < ActiveSupport::TestCase
     }, answer.json)
   end
 
-  # preview_log_transform
-
   def before(n)
     { "id" => "0199a8b2-6a1e-7c3d-9f00-#{n.to_s.rjust(12, '0')}", "time" => "2026-10-21T08:59:00Z",
       "service" => "sidekiq", "message" => "job #{n} done: 0.5 sec", "attributes" => {} }
@@ -151,8 +144,6 @@ class McpLogTransformToolsTest < ActiveSupport::TestCase
     assert answer.error?
     assert_equal "The program doesn't compile.\n#{ERROR['text']}", answer.text
   end
-
-  # update_log_transform
 
   test "an admin's update_log_transform saves a program that compiles, saying stored Logs don't change" do
     travel_to Time.utc(2026, 10, 21, 9) do

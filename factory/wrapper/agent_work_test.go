@@ -15,17 +15,6 @@ import (
 	"github.com/solidtrace/factory/internal/fakeharness"
 )
 
-// A Run's agent can give work to subagents in the background, and end its
-// turn while it waits for them. When a subagent ends, Claude Code starts a
-// turn by itself with the notification: task_notification,
-// background_tasks_changed, then an init event for no message of the
-// wrapper, and a result whose origin is the notification. The Harness
-// contract check TestContractBackgroundSubagent recorded this with the
-// pinned Claude Code in the stream background-subagent. The events below
-// are copies of its events, with other task ids.
-
-// recordedSubagent gives the events of the recorded stream
-// background-subagent, with no steps of the player.
 var recordedSubagent = sync.OnceValue(func() []map[string]any {
 	stream, err := fakeharness.Stream("background-subagent")
 	if err != nil {
@@ -44,9 +33,6 @@ var recordedSubagent = sync.OnceValue(func() []map[string]any {
 	return events
 })
 
-// recordedEvent gives a copy of the first recorded event that match
-// accepts, and recordedTask of the first task of a background_tasks_changed
-// event.
 func recordedEvent(what string, match func(map[string]any) bool) map[string]any {
 	return recordedCopy(what, false, match)
 }
@@ -76,15 +62,12 @@ func recordedCopy(what string, task bool, match func(map[string]any) bool) map[s
 	panic("the recorded stream background-subagent has no " + what)
 }
 
-// subagent is a background subagent in a background_tasks_changed event.
 func subagent(id string) map[string]any {
 	task := recordedTask("subagent", func(x map[string]any) bool { return x["task_type"] == "local_agent" })
 	task["task_id"] = id
 	return task
 }
 
-// backgroundCommand is a background command in a background_tasks_changed
-// event: of the agent itself with no parent, else of the subagent parent.
 func backgroundCommand(id, parent string) map[string]any {
 	task := recordedTask("command of a subagent", func(x map[string]any) bool { return x["parent_task_id"] != nil })
 	task["task_id"] = id
@@ -96,7 +79,6 @@ func backgroundCommand(id, parent string) map[string]any {
 	return task
 }
 
-// background is the harness's background_tasks_changed event with tasks.
 func background(tasks ...map[string]any) string {
 	ev := recordedEvent("background_tasks_changed event", func(x map[string]any) bool {
 		return x["subtype"] == "background_tasks_changed"
@@ -106,8 +88,6 @@ func background(tasks ...map[string]any) string {
 	return string(b)
 }
 
-// taskNotification is the harness's event when the background task id
-// ended.
 func taskNotification(id string) string {
 	ev := recordedEvent("task_notification event", func(x map[string]any) bool { return x["subtype"] == "task_notification" })
 	ev["task_id"] = id
@@ -115,8 +95,6 @@ func taskNotification(id string) string {
 	return string(b)
 }
 
-// notificationResult is the result of a turn that Claude Code started by
-// itself with a notification.
 func notificationResult() string {
 	ev := recordedEvent("result of a notification turn", func(x map[string]any) bool {
 		origin, _ := x["origin"].(map[string]any)
@@ -126,27 +104,20 @@ func notificationResult() string {
 	return string(b)
 }
 
-// agentWorkIs is a step that waits until the wrapper wrote the count of
-// agent work n to the run state, so that the Stop hook after it reads n.
 func agentWorkIs(n int) string {
 	return shell(fmt.Sprintf(`until grep -Eq '"agent_work":%d[,}]' "$SOLIDTRACE_RUN_STATE"; do sleep 0.01; done`, n))
 }
 
-// backgroundTasksAre is a step that waits until the wrapper wrote the
-// count of background tasks n to the run state.
 func backgroundTasksAre(n int) string {
 	return shell(fmt.Sprintf(`until grep -Eq '"background_tasks":%d,' "$SOLIDTRACE_RUN_STATE"; do sleep 0.01; done`, n))
 }
 
-// stateOf is what a test reads of the run state file.
 type stateOf struct {
 	Turn            int `json:"turn"`
 	BackgroundTasks int `json:"background_tasks"`
 	AgentWork       int `json:"agent_work"`
 }
 
-// runState gives a step that tells the test where the run state file is,
-// and a function that waits until the file has a state that ok accepts.
 func runState(t *testing.T) (step string, await func(what string, ok func(stateOf) bool)) {
 	kept := filepath.Join(t.TempDir(), "state-path")
 	return shell(`printf '%s' "$SOLIDTRACE_RUN_STATE" > ` + kept), func(what string, ok func(stateOf) bool) {
@@ -167,10 +138,8 @@ func runState(t *testing.T) (step string, await func(what string, ok func(stateO
 	}
 }
 
-// turnEnded is true when the wrapper took the first turn's result.
 func turnEnded(s stateOf) bool { return s.Turn >= 1 }
 
-// noRefusals fails the test when the Stop hook refused a stop.
 func noRefusals(t *testing.T, env *factorytest.Env) {
 	t.Helper()
 	if got := kindsOf(t, feedback(t, env)); len(got) != 0 {
@@ -189,10 +158,8 @@ func TestAStopWithNoReportWhileASubagentRunsIsAWaitAndTheNotificationTurnReports
 		reportStep("--outcome", "done", "--summary", "Fixed"), reply, stopStep(), notificationResult(), waitForEnd)
 
 	id := start(t, env, ana, "Fix the cart")
-	// The subagent ends after the wrapper took the turn's result.
 	awaitState("the first result", turnEnded)
 	endSubagent()
-	// The notification turn is long: it goes on after the wait for it.
 	awaitState("the notification turn", func(s stateOf) bool { return s.Turn >= 1 && s.BackgroundTasks == 1 && s.AgentWork == 0 })
 	env.Clock.Advance(time.Minute)
 	goOn()
@@ -215,7 +182,6 @@ func TestWhenTheAgentWorkEndsAndNoTurnStartsTheExecutionEndsWithNoReport(t *test
 	awaitState("the first result", turnEnded)
 	endSubagent()
 	awaitState("the end of the agent work", func(s stateOf) bool { return s.Turn >= 1 && s.AgentWork == 0 })
-	// The clock has not moved: the wait for the notification turn goes on.
 	if run := getRun(t, ana, id); run.State != dispatcherapi.StateRunning {
 		t.Fatalf("the Run is %s (%s) when the agent work ended; want it to wait for the notification turn", run.State,
 			run.Reason)
@@ -229,9 +195,6 @@ func TestWhenTheAgentWorkEndsAndNoTurnStartsTheExecutionEndsWithNoReport(t *test
 	}
 }
 
-// A subagent that resumes (its background command ended) leaves the list
-// of background tasks with no task for some milliseconds. That is not the
-// end of the agent work.
 func TestASubagentThatResumesAtOnceDoesNotEndTheExecution(t *testing.T) {
 	env, ana := newEnv(t)
 	statePath, awaitState := runState(t)
@@ -247,9 +210,6 @@ func TestASubagentThatResumesAtOnceDoesNotEndTheExecution(t *testing.T) {
 	id := start(t, env, ana, "Fix the cart")
 	awaitState("the first result", turnEnded)
 	resume()
-	// Only the resumed state has the subagent as its one background task.
-	// The wait for the notification turn that the empty list started ends,
-	// and the subagent still holds the end.
 	awaitState("the resumed subagent", func(s stateOf) bool { return s.BackgroundTasks == 1 && s.AgentWork == 1 })
 	env.Clock.Advance(time.Minute)
 	endSubagent()
@@ -261,11 +221,6 @@ func TestASubagentThatResumesAtOnceDoesNotEndTheExecution(t *testing.T) {
 	}
 }
 
-// A command that a subagent started can run after the subagent ended, as
-// a dev server does. It is a background task, as a command of the agent
-// is, and not agent work: the notification turn with no report gets the
-// refusals, and the Execution ends at once after them. It does not wait
-// for the command until the idle limit.
 func TestACommandThatASubagentLeftRunningIsABackgroundTaskAndNoWait(t *testing.T) {
 	env, ana := newEnv(t)
 	statePath, awaitState := runState(t)
@@ -288,8 +243,6 @@ func TestACommandThatASubagentLeftRunningIsABackgroundTaskAndNoWait(t *testing.T
 	}
 }
 
-// The waits are not refusals: after them, a notification turn with no
-// report and no agent work gets the first "no report" refusal.
 func TestAWaitDoesNotUseTheNoReportRefusals(t *testing.T) {
 	env, ana := newEnv(t)
 	statePath, awaitState := runState(t)
@@ -319,10 +272,6 @@ func TestAWaitDoesNotUseTheNoReportRefusals(t *testing.T) {
 	}
 }
 
-// Two subagents in parallel: the first ends, and its notification turn
-// starts. The second ends in that turn. The wait for a notification turn
-// that its end starts must not end the Execution with the result of the
-// turn before.
 func TestTheEndOfASecondSubagentInANotificationTurnDoesNotEndTheExecution(t *testing.T) {
 	env, ana := newEnv(t)
 	statePath, awaitState := runState(t)
@@ -338,8 +287,6 @@ func TestTheEndOfASecondSubagentInANotificationTurnDoesNotEndTheExecution(t *tes
 	awaitState("the first result", turnEnded)
 	endFirst()
 	awaitState("the end of the second subagent", func(s stateOf) bool { return s.Turn >= 1 && s.AgentWork == 0 })
-	// The wait for the notification turn of the second subagent ends in
-	// the middle of the turn.
 	env.Clock.Advance(time.Minute)
 	goOn()
 	run := waitFor(t, env, ana, id, dispatcherapi.StateDone)
@@ -350,9 +297,6 @@ func TestTheEndOfASecondSubagentInANotificationTurnDoesNotEndTheExecution(t *tes
 	}
 }
 
-// A subagent ends in the middle of a turn. The turn's result, with no
-// report, comes before the init event of the notification turn: the wait
-// for that turn holds the end.
 func TestASubagentThatEndsDuringATurnHoldsTheResultOfThatTurn(t *testing.T) {
 	env, ana := newEnv(t)
 	env.Runner.Agent(takeTask, initLine(t), background(subagent("a1")), reply, taskNotification("a1"), background(),
@@ -367,12 +311,6 @@ func TestASubagentThatEndsDuringATurnHoldsTheResultOfThatTurn(t *testing.T) {
 	}
 }
 
-// The recorded stream as Claude Code gave it, to the end of the
-// notification turn of the subagent: a result while the subagent runs,
-// then the subagent's own task leaves the list at its notification, and
-// the command that it started still runs. Here the notification turn
-// reports, so the Execution ends with the reason reported only when it
-// waited through the result before.
 func TestTheRecordedBackgroundSubagentReportsInItsNotificationTurn(t *testing.T) {
 	env, ana := newEnv(t)
 	stream, err := fakeharness.Stream("background-subagent")
@@ -409,10 +347,6 @@ func TestTheRecordedBackgroundSubagentReportsInItsNotificationTurn(t *testing.T)
 	}
 }
 
-// A message comes after a done report, in the same Execution (R6). The
-// agent gives the message's work to a background subagent and ends its
-// turn: it owes a report, so the stop is a wait, as with no report. The
-// notification turn reports again, and that report sets the Run's summary.
 func TestAWaitForASubagentThatWorksOnAMessageAfterAReportHoldsTheEnd(t *testing.T) {
 	env, ana := newEnv(t)
 	statePath, awaitState := runState(t)

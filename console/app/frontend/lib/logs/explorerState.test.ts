@@ -153,7 +153,6 @@ describe('showing a Log just sent', () => {
 })
 
 describe('history entries', () => {
-  // A browser history: runs push entries, Back opens the previous one.
   function browser(search: string) {
     const entries = [search]
     let explorer = openExplorer(search)
@@ -249,7 +248,6 @@ describe('history entries', () => {
     b.switchMode('builder')
 
     expect(b.explorer.draft).toMatchObject({ mode: 'builder', query: 'search "boom"' })
-    // The next Run or range pick runs what the Builder shows.
     b.pickRange('1h')
     b.run()
     expect(b.entries.at(-1)).toBe('?range=1h&mode=builder&q=search+%22boom%22')
@@ -265,7 +263,6 @@ describe('history entries', () => {
     expect(b.explorer.current).toMatchObject({ query: 'summarize count()', viz: 'bars' })
     expect(b.explorer.draft).toMatchObject({ query: 'summarize count() by service', viz: 'bars' })
 
-    // The next run keeps the chart; going back to the shape's own chart leaves no trace.
     b.run()
     expect(b.entries.at(-1)).toContain('viz=bars')
     b.chooseViz('auto')
@@ -288,7 +285,6 @@ describe('history entries', () => {
 
   it('shows an empty Query in Query mode as the Project\'s slug, which is no edit', () => {
     const project = "['my-api']"
-    // A Query-mode link with no Query.
     const opened = fillEmptyQuery(openExplorer('?range=1h&mode=query'), project)
 
     expect(opened.draft.query).toBe(project)
@@ -296,7 +292,6 @@ describe('history entries', () => {
     const builder = switchMode(opened, 'builder').explorer
     expect(builder.draft.query).toBe(builder.current.query)
 
-    // The Builder's empty Query, switched to Query mode.
     const switched = fillEmptyQuery(switchMode(openExplorer('?range=1h&mode=builder'), 'query').explorer, project)
     expect(switched.current.query).toBe(project)
     expect(runExplorer(switched).push).toBeNull()

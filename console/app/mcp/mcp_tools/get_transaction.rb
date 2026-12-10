@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # One Transaction's breakdown, as its page shows it.
   class GetTransaction < Base
     description <<~TEXT.squish
       Breaks one of a Project's Transactions down over a range, and links to its page:

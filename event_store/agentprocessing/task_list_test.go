@@ -10,14 +10,8 @@ import (
 	"github.com/solidtrace/event_store/storage"
 )
 
-// The Agent tasks of an Agent session (agent_sessions.task_list): the parse
-// keeps the summary of a whole tasks.json, which solidtrace task writes in
-// the Agent session's own folder.
-
 var taskListPath = titleSession.String() + "/solidtrace/tasks.json"
 
-// taskLists parses the units as one range and gives the task_list of each
-// row by "path version".
 func taskLists(units ...storage.AgentFileUnit) map[string]string {
 	_, days, _, _ := parseUnits(units, 30, parseState{})
 	lists := map[string]string{}
@@ -27,13 +21,10 @@ func taskLists(units ...storage.AgentFileUnit) map[string]string {
 	return lists
 }
 
-// taskListBody is a tasks.json as solidtrace task writes it.
 func taskListBody(tasks ...string) string {
 	return fmt.Sprintf(`{"version":1,"next":%d,"tasks":[%s]}`, len(tasks)+1, strings.Join(tasks, ",")) + "\n"
 }
 
-// task is a task of the list that was added at 10:00 on 2026-11-20; times
-// are the started_at and the ended_at of that hour, as minutes, "" for none.
 func task(id, title, state, started, ended string) string {
 	body := `{"id":"` + id + `","title":` + string(quote(title)) + `,"state":"` + state + `","added_at":"2026-11-20T10:00:00Z"`
 	for name, minute := range map[string]string{"started_at": started, "ended_at": ended} {

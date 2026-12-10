@@ -10,18 +10,12 @@ import (
 )
 
 const (
-	// maxHistogramBuckets is how many buckets a histogram has at most.
 	maxHistogramBuckets = 10000
-	// maxBucketSeconds is the largest bucket, a year, well short of
-	// overflowing a time.Duration.
-	maxBucketSeconds = 366 * 24 * 60 * 60
+	maxBucketSeconds    = 366 * 24 * 60 * 60
 )
 
-// histogramLevels are the Levels a histogram counts by, and "none" for Logs
-// with no Level.
 var histogramLevels = []string{"trace", "debug", "info", "warn", "error", "fatal", "none"}
 
-// levelCounts are Log counts by Level, every Level present.
 type levelCounts map[string]int64
 
 func newLevelCounts() levelCounts {
@@ -32,34 +26,12 @@ func newLevelCounts() levelCounts {
 	return counts
 }
 
-// histogramBucket is one bucket of a histogram: its start, and the Logs in
-// it, in all and by Level.
 type histogramBucket struct {
 	Time   time.Time   `json:"time"`
 	Count  int64       `json:"count"`
 	Levels levelCounts `json:"levels"`
 }
 
-// POST /api/:project_id/logs/histogram
-//
-// Counts the Logs of [from, to) that pass a Query's filters: {"query",
-// "from", "to"} (RFC 3339) as a run takes them, with "bucket_seconds" (by
-// default about 100 buckets over the range) and "timeout_seconds" optional.
-// Only the Query's leading where and search stages count, so for a Query
-// that returns a table these are the Logs the table is worked out from.
-// Answers {"bucket_seconds", "buckets": [{"time", "count", "levels"}],
-// "count", "levels", "elapsed_ms"}: a bucket for every bucket_seconds from
-// the epoch that overlaps the range, empty ones included, oldest first;
-// levels count each Level and "none", for Logs with no Level. A Query with
-// mistakes answers 400 with {"errors": […]}, and a run past its timeout 504
-// with {"errors": [{"message"}]}.
-//
-// Its read of the Query's filters is sized first, as a run's is:
-// "check_budget", "force" and "estimate" work as they do for a run
-// (logs_budget.go), so that the Logs explorer's histogram of a search over
-// the budget is refused with its run.
-//
-// Like a table, it reads the whole range as it was when the read began.
 func (h *LogsHandler) Histogram(c *fiber.Ctx) error {
 	projectID, err := parseProjectID(c)
 	if err != nil {
@@ -109,10 +81,6 @@ func (h *LogsHandler) Histogram(c *fiber.Ctx) error {
 	var counted []storage.LevelCount
 	limit := len(starts) * len(histogramLevels)
 	if !query.Filters() && bucket%time.Minute == 0 {
-		// Every Log counts, by minute: the counts kept by minute serve from
-		// where they hold every Log. The buckets before it are counted from
-		// the Logs, as a Chart's are, so their ended hours come from the
-		// bin cache.
 		split := h.clickHouse.CountedByMinuteFrom(projectID, from, to, bucket)
 		if from.Before(split) {
 			counted, err = h.countByLevel(run, projectID, query.Histogram(bucket), from, split, limit)
@@ -166,9 +134,6 @@ func (h *LogsHandler) Histogram(c *fiber.Ctx) error {
 	})
 }
 
-// countByLevel runs counts, a Query's Histogram, over the Logs of [from,
-// to), as a table of at most limit rows. As a Chart's, its buckets of hours
-// that have ended may come from the bin cache.
 func (h *LogsHandler) countByLevel(run *run, projectID uint32, counts *logquery.Query, from, to time.Time, limit int) ([]storage.LevelCount, error) {
 	scan := storage.TableScan{
 		ProjectID: projectID,
@@ -196,9 +161,6 @@ func (h *LogsHandler) countByLevel(run *run, projectID uint32, counts *logquery.
 	return counted, nil
 }
 
-// bucketStarts are the starts of the buckets of size bucket, counted from the
-// epoch, that overlap [from, to), oldest first; nil if there are more than
-// maxHistogramBuckets.
 func bucketStarts(from, to time.Time, bucket time.Duration) []time.Time {
 	size := bucket.Milliseconds()
 	first := from.UnixMilli()

@@ -1,13 +1,10 @@
 # frozen_string_literal: true
 
 module Forge
-  # Reads a PR on GitHub with the REST API.
-  # With no token, it reads a public repository.
   class Github
     NAME = "GitHub"
     API = "https://api.github.com"
     PATH = %r{\A/(?<repo>#{SEGMENT}/#{SEGMENT})/pull/(?<number>\d+)\z}
-    # The most commits of one page of a PR's commits.
     PER_PAGE = 100
 
     def self.for(project)

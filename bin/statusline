@@ -1,15 +1,4 @@
 #!/usr/bin/env bash
-# Renders "<dir> (<branch>) · <model display name> (<effort>) · <tokens> tokens · <used>% · cache <Xm|Xs>[/ttl] · usage 5h <pct>% (<reset>) 7d <pct>% (<reset>) · <session name>"
-# using the fields Claude Code provides on stdin. The session name is the
-# one peer sessions message it by (e.g. solid-trace-1c), read from the
-# session's entry in ~/.claude/sessions/, and is omitted when there is no
-# entry. The branch segment is
-# omitted when the directory isn't a git repo, the effort parenthetical is
-# omitted when no effort level can be determined, the tokens/percentage
-# segment is omitted when no usage data is available yet, the cache
-# segment is omitted until the main conversation's first API response
-# (prompt_cache is absent until then), and the rate limit segment is
-# omitted (per window, or entirely) until rate_limits data is available.
 input=$(cat)
 
 DIM=$'\033[2m'
@@ -97,9 +86,6 @@ else
   usage_segment="$model_segment"
 fi
 
-# Cache segment: "cache <remaining>[/ttl]" while the prefix is warm, else
-# "cache cold" (highlighted, since a cold cache means the next request pays
-# full input-token price). Absent entirely until prompt_cache shows up.
 has_cache=$(echo "$input" | jq -r 'if .prompt_cache then "1" else empty end')
 
 if [ -n "$has_cache" ]; then
@@ -125,13 +111,9 @@ if [ -n "$has_cache" ]; then
   fi
 fi
 
-# Rate limit segment: "usage 5h <pct>% (<reset>) 7d <pct>% (<reset>)" from the
-# Claude.ai subscription (or gateway spend limit) usage windows. Only present
+# Only present
 # for subscribers after the first API response; each window is independently
-# absent and disappears once its resets_at passes, so each is formatted (and
-# highlighted past 80% usage) on its own, the pair is joined with a single
-# space when both exist, and the "usage" label is prefixed once (and stays
-# dim even if a window is yellow) whenever at least one window is present.
+# absent and disappears once its resets_at passes.
 format_reset() {
   local resets_at="$1"
   [ -z "$resets_at" ] && return
@@ -181,7 +163,6 @@ fi
 
 [ -n "$rate_segment" ] && rate_segment="usage $rate_segment"
 
-# The last usage windows seen, for an agent that has to pace a long run against them.
 rate_limits=$(echo "$input" | jq -c '.rate_limits // empty')
 if [ -n "$rate_limits" ]; then
   usage_file="${XDG_CACHE_HOME:-$HOME/.cache}/solid-trace/usage.json"

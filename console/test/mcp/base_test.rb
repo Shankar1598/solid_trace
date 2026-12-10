@@ -2,8 +2,6 @@
 
 require "test_helper"
 
-# The tool base every MCP tool is built on (McpTools::Base), through a probe
-# tool each test gives a run.
 class McpBaseTest < ActiveSupport::TestCase
   include McpTestHelper
   include MonitorTestHelper
@@ -14,8 +12,6 @@ class McpBaseTest < ActiveSupport::TestCase
     @membership = create(:organization_user, organization: @organization, user: @user, role: :member)
     @project = create(:project, organization: @organization, name: "Shop", slug: "shop")
   end
-
-  # organization
 
   test "organization may be left out when the user belongs to one" do
     answer = probe { text(organization.slug) }
@@ -60,8 +56,6 @@ class McpBaseTest < ActiveSupport::TestCase
     assert probe(organization: "acme") { text(organization.slug) }.error?
   end
 
-  # project
-
   test "project names a Project in the Organization" do
     assert_equal "Shop", probe(project: "shop") { text(project.name) }.text
   end
@@ -74,8 +68,6 @@ class McpBaseTest < ActiveSupport::TestCase
     assert answer.error?
     assert_equal "No Project secret in acme. list_projects lists them.", answer.text
   end
-
-  # range, from and to
 
   test "range is 1h back from now when none is given" do
     freeze_time do
@@ -123,8 +115,6 @@ class McpBaseTest < ActiveSupport::TestCase
     end
   end
 
-  # Console links
-
   test "answers end with their Console link" do
     answer = probe { json({ a: 1, b: nil }, link: links.projects(organization)) }
 
@@ -163,8 +153,6 @@ class McpBaseTest < ActiveSupport::TestCase
     assert_equal "http://console.test/user_settings", links.user_settings
   end
 
-  # Policies
-
   test "authorize! runs the user's policy and says what only an admin can do" do
     answer = probe { authorize!(organization.projects.sole, :update?, "change a Project's settings") && text("done") }
     assert answer.error?
@@ -173,8 +161,6 @@ class McpBaseTest < ActiveSupport::TestCase
     @membership.update!(role: :admin)
     assert_equal "done", probe { authorize!(organization.projects.sole, :update?, "change a Project's settings") && text("done") }.text
   end
-
-  # Failures as tool errors
 
   test "failures are answered as tool errors the model can act on" do
     organization = @organization
@@ -208,8 +194,6 @@ class McpBaseTest < ActiveSupport::TestCase
     assert_raises(ZeroDivisionError) { probe { 1 / 0 } }
   end
 
-  # Listing
-
   test "every tool on the server says whether it only reads or what it changes" do
     McpServer::TOOLS.each do |tool|
       annotations = tool.annotations_value
@@ -242,8 +226,6 @@ class McpBaseTest < ActiveSupport::TestCase
 
   private
 
-  # Runs a probe tool that takes a Project and a range, whose run is the
-  # block, as user.
   def probe(user: @user, **arguments, &run)
     tool = Class.new(McpTools::Base) do
       takes_project

@@ -1,8 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # Adds a Section to a Dashboard, last unless a position is given, as the
-  # Dashboard page's Add section does.
   class AddSection < Base
     include DashboardTool
 

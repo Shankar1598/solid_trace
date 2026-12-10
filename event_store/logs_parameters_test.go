@@ -8,19 +8,14 @@ import (
 	"testing"
 )
 
-// filters are the values of a request's Dashboard filters, by name.
 type filters = map[string][]string
 
-// filterCase is a Query, the values of the Dashboard filters it names, and
-// the messages of the Logs it matches, newest first.
 type filterCase struct {
 	query  string
 	values filters
 	want   []string
 }
 
-// queryWith runs a Query over all time for Project 123 with Dashboard filter
-// values, and returns the messages of the Logs it matches, newest first.
 func queryWith(t *testing.T, env *TestEnv, query string, values filters) []string {
 	t.Helper()
 	return messages(runQueryPages(t, env, 123, queryRequest{
@@ -28,7 +23,6 @@ func queryWith(t *testing.T, env *TestEnv, query string, values filters) []strin
 	}))
 }
 
-// assertFilterCases runs each case and checks its messages.
 func assertFilterCases(t *testing.T, env *TestEnv, cases []filterCase, when string) {
 	t.Helper()
 	for _, c := range cases {
@@ -47,8 +41,6 @@ func TestAFiltersValueIsComparedAsIfWrittenInItsPlace(t *testing.T) {
 	assertFilterCases(t, env, []filterCase{
 		{`where service == $service`, filters{"service": {"api"}}, []string{"ed", "cy", "ada"}},
 		{`where $service == service`, filters{"service": {"web"}}, []string{"bob"}},
-		// $ no longer starts a name, so a Field named $type is written in
-		// brackets.
 		{`where ['$type'] == "order"`, nil, []string{"gil"}},
 		{`where ['$type'] == $type`, filters{"type": {"order"}}, []string{"gil"}},
 	}, "once stored")
@@ -64,7 +56,6 @@ func TestSeveralValuesMatchAnyOrNoneAndAllDropsTheComparison(t *testing.T) {
 		{`where service == $service`, filters{"service": {"api", "web"}}, []string{"ed", "cy", "bob", "ada"}},
 		{`where service != $service`, filters{"service": {"api"}}, []string{"bob", "di"}},
 		{`where service != $service`, filters{"service": {"api", "web"}}, []string{"di"}},
-		// Text operators, case-insensitive unless _cs.
 		{`where path contains $p`, filters{"p": {"USERS"}}, []string{"ed", "ada"}},
 		{`where path contains $p`, filters{"p": {"users", "health"}}, []string{"ed", "bob", "ada"}},
 		{`where path !contains $p`, filters{"p": {"users", "health"}}, []string{"cy", "di"}},
@@ -75,14 +66,11 @@ func TestSeveralValuesMatchAnyOrNoneAndAllDropsTheComparison(t *testing.T) {
 		{`where $u =~ user`, filters{"u": {"ED"}}, []string{"ed"}},
 		{`where user !~ $u`, filters{"u": {"BOB", "ada"}}, []string{"ed", "cy", "di"}},
 		{`where tolower(user) == $u`, filters{"u": {"bob"}}, []string{"bob"}},
-		// All, no values or only the empty string, keeps every Log the rest
-		// of the Query keeps.
 		{`where service == $service and level == "error"`, nil, []string{"ed", "cy"}},
 		{`where service == $service and level == "error"`, filters{"service": {""}}, []string{"ed", "cy"}},
 		{`where level == "error" and path !contains $p`, filters{"p": {}}, []string{"ed", "cy"}},
 		{`where service == $service or level == "error"`, nil, everyLog},
 		{`where service == $service`, filters{"other": {"web"}}, everyLog},
-		// search $q searches for any of its values.
 		{`search $q`, filters{"q": {"disk"}}, []string{"ed"}},
 		{`search $q`, filters{"q": {"disk", "HEALTH"}}, []string{"ed", "bob"}},
 		{`search $q | where service == "api"`, nil, []string{"ed", "cy", "ada"}},
@@ -94,8 +82,6 @@ func TestSeveralValuesMatchAnyOrNoneAndAllDropsTheComparison(t *testing.T) {
 		{`where service != $service`, filters{"service": {"api"}}, []string{"bob", "di"}},
 	}, "with a late Log")
 
-	// A filter set to All compiles to the SQL of the Query without its
-	// comparison; readable SQL compiles every filter as All.
 	for query, without := range map[string]string{
 		`where service == $service and level == "error"`:           `where level == "error"`,
 		`where service == $service | summarize count() by service`: `summarize count() by service`,
@@ -108,8 +94,6 @@ func TestSeveralValuesMatchAnyOrNoneAndAllDropsTheComparison(t *testing.T) {
 	}
 }
 
-// tableWith runs a Query over all time for Project 123 with Dashboard filter
-// values, and returns its table's rows as JSON.
 func tableWith(t *testing.T, env *TestEnv, query string, values filters) []string {
 	t.Helper()
 	status, raw := postQueryApp(t, env, "/api/123/logs/query", queryRequest{
@@ -139,7 +123,6 @@ func TestAFiltersValueIsTextOrTheNumberOrBoolItReadsAs(t *testing.T) {
 	)
 
 	assertFilterCases(t, env, []filterCase{
-		// An Attribute matches the text, or the number or bool it reads as.
 		{`where status == $status`, filters{"status": {"200"}}, []string{"bob", "ada"}},
 		{`where status != $status`, filters{"status": {"200"}}, []string{"hal", "gil", "ed", "cy", "di"}},
 		{`where status == $status`, filters{"status": {"200", "404"}}, []string{"ed", "bob", "ada"}},
@@ -147,14 +130,11 @@ func TestAFiltersValueIsTextOrTheNumberOrBoolItReadsAs(t *testing.T) {
 		{`where status =~ $status`, filters{"status": {"500"}}, []string{"di"}},
 		{`where cached == $cached`, filters{"cached": {"true"}}, []string{"hal", "gil"}},
 		{`where status == $status`, filters{"status": {"2e2"}}, []string{"ada"}},
-		// A built-in field compares as text.
 		{`where service == $service`, filters{"service": {"7"}}, []string{"gil"}},
 		{`where service == $service`, filters{"service": {"7.0"}}, nil},
 		{`where level == $level`, filters{"level": {"error"}}, []string{"ed", "cy"}},
 	}, "once stored")
 
-	// After summarize, a number column compares with the number the value
-	// reads as, and a value that isn't one matches nothing.
 	for _, c := range []struct {
 		query  string
 		values filters
@@ -205,7 +185,6 @@ func TestFiltersGoOnlyInComparisonsAndSearch(t *testing.T) {
 		}
 	}
 
-	// A run places the mistake as validate does, whatever the values.
 	status, raw := postQueryApp(t, env, "/api/123/logs/query", queryRequest{
 		Query: `where duration > $d`, From: allTime.from, To: allTime.to, Parameters: filters{"d": {"100"}},
 	})
@@ -243,7 +222,6 @@ func TestValidateNamesTheFiltersAndShowsThemAsChips(t *testing.T) {
 			t.Errorf("%q: expected chips %s, got %s", query, want, got)
 		}
 	}
-	// Comparisons the Builder can't show as chips.
 	for _, query := range []string{
 		`where $service == service`,
 		`where service =~ $service`,
@@ -281,9 +259,6 @@ func TestARunRefusesTooManyOrTooLongValues(t *testing.T) {
 	queryWith(t, env, `where service == $service | search $q`, filters{"service": many[:100], "q": {long[:1000]}})
 }
 
-// binnedTableWith runs a Query over binCacheRange with Dashboard filter
-// values, and returns its table as EventStore answered it, and the bins the
-// run took from the bin cache and missed.
 func binnedTableWith(t *testing.T, env *TestEnv, query string, values filters) (table string, hits, misses int64) {
 	t.Helper()
 	hitsBefore, missesBefore := binCacheStats(env)
@@ -319,7 +294,6 @@ func TestEachSetOfFilterValuesHasItsOwnBinsAndAllSharesTheQuerysWithout(t *testi
 		t.Errorf("Expected bob's run to miss %d bins of its own, got %d hits and %d misses, and a table of its own", adaMisses, hits, misses)
 	}
 
-	// All takes the bins the Query without the comparison filled.
 	without, _, withoutMisses := binnedTableWith(t, env, `summarize count() by bin(time, 1h)`, nil)
 	all, hits, misses := binnedTableWith(t, env, query, nil)
 	if hits != withoutMisses || misses != 0 || all != without {

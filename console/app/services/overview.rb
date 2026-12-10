@@ -1,42 +1,25 @@
 # frozen_string_literal: true
 
-# An Organization's Overview over a range of whole UTC days, as a user sees
-# it: the sections the Overview page shows and get_overview answers, made
-# here once so the two can't drift.
-#
-# EventStore answers what arrived (Ingest counts) and what is stored, in one
-# call. When it can't, its sections are nil and event_store says why; the
-# sections Console holds itself still answer. Each section is a method named
-# in SECTIONS, which #to_h answers in that order.
 class Overview
-  # The ranges by name, with how many UTC days each covers, ending today.
   RANGES = { "today" => 1, "7d" => 7, "30d" => 30 }.freeze
   DEFAULT_RANGE = "today"
 
-  # How long Console waits for EventStore's Overview, in seconds.
   TIMEOUT_SECONDS = 3
 
-  # The sections, in the order they're answered. Storage, the whole
-  # install's, is answered for Instance admins only.
   SECTIONS = %i[range event_store empty ingest_counts source_counts band rates daily projects spans sources health other_tools
                 storage].freeze
 
-  # The Projects that wear a Chart colour of their own, the first by
-  # creation; the rest fold into Other, which wears the next. Never cycled.
   COLORED_PROJECTS = 7
   OTHER = "other"
 
-  # A Project whose last Log arrived longer ago than this is stale.
   STALE_AFTER = 1.hour
 
   attr_reader :organization, :user, :range_name
 
-  # The range a name names, the default for any other.
   def self.range_name(name)
     RANGES.key?(name.to_s) ? name.to_s : DEFAULT_RANGE
   end
 
-  # A Project as every section names it.
   def self.project_ref(project)
     { id: project.id, name: project.name, slug: project.slug }
   end
@@ -54,26 +37,20 @@ class Overview
     sections.index_with { |section| send(section) }
   end
 
-  # The range's name and its first and last UTC day.
   def range
     { name: range_name, from: @from.iso8601, to: @to.iso8601, days: RANGES.fetch(range_name), time_zone: "UTC" }
   end
 
-  # Whether EventStore answered, and if not, why.
   def event_store
     answer
     @unavailable ? { available: false, error: @unavailable } : { available: true }
   end
 
-  # What the page says when there's nothing to show: no Projects yet, or
-  # Projects with no Logs yet. Logs is nil when EventStore didn't answer.
   def empty
     logs = if org_projects.empty? then true elsif answer then !answer["has_logs"] end
     { projects: org_projects.empty?, logs: logs }
   end
 
-  # When Ingest counts begin, and whether that's after the range starts, so
-  # a short Received step isn't read as a drop.
   def ingest_counts
     return unless answer
 
@@ -81,8 +58,6 @@ class Overview
     { since: since&.utc&.iso8601, starts_after_range: since.nil? || since > @from.to_time(:utc) }
   end
 
-  # When Source counts begin, and whether that's after the range starts, so
-  # the ratio, taken only over the days that have them, says so.
   def source_counts
     return unless answer
 
@@ -90,13 +65,6 @@ class Overview
     { since: since&.iso8601, starts_after_range: since.nil? || since > @from }
   end
 
-  # Received → Kept → Stored: the bytes and Logs that arrived, what Log
-  # processing kept of the range's days (Source counts) and what ClickHouse
-  # holds of them, with the compression ratio, kept over stored bytes of
-  # only the days that have Source counts and are still stored;
-  # the Logs dropped between Received and Kept: unreadable, filtered out by
-  # the Agent Project's key as not of a Captured repository, or dropped by
-  # the Log transform; and the requests turned away beside it.
   def band
     return unless answer
 
@@ -114,9 +82,6 @@ class Overview
     }
   end
 
-  # Logs, bytes and requests a second by arrival, each an average over the
-  # range so far and the peak second of the Projects together; Today also
-  # the last five minutes' Logs a second.
   def rates
     return unless answer
 
@@ -131,10 +96,6 @@ class Overview
     }
   end
 
-  # The daily Charts' series and days: the Logs each series received each
-  # day, a series a Project or Other (by its key), the bytes received and
-  # stored, and the Logs a second, average and peak. Each Project's series
-  # keeps its colour whatever the range, as it follows creation order alone.
   def daily
     return unless answer
 
@@ -153,13 +114,6 @@ class Overview
     { series: series, days: days }
   end
 
-  # One row per Project, in creation order: what it received, kept and
-  # stored of the range, the ratio (kept over stored bytes of its days
-  # that have Source counts and are still stored), the Logs the
-  # Log transform dropped, the Logs filtered out as not of a Captured
-  # repository, its share of the bytes received, its Logs a second, its Retention (the instance's when it
-  # has none) and the Logs it keeps of every day, and when its last Log
-  # arrived, stale when over an hour ago.
   def projects
     return unless answer
 
@@ -187,9 +141,6 @@ class Overview
     end
   end
 
-  # Spans received, by second of arrival, and stored, by their own days, in
-  # total and for each Project that has any, in creation order, with its
-  # trace Retention (the instance's when it has none).
   def spans
     return unless answer
 
@@ -205,11 +156,6 @@ class Overview
     { **total.symbolize_keys, projects: rows }
   end
 
-  # The Services and files that sent the most Logs over the range's days,
-  # kept and dropped by the Log transform together, and that kept the most
-  # bytes: each with its Project, Logs kept, bytes, Logs dropped, Logs sent
-  # (kept and dropped) and its share of the band's, of Logs sent in by_logs
-  # and of bytes kept in by_bytes.
   def sources
     return unless answer
 
@@ -220,17 +166,10 @@ class Overview
     { by_logs: by_logs, by_bytes: by_bytes }
   end
 
-  # Log processing's waits and Log reads' times per Project, failing and
-  # Firing Monitors, and the range's new Issues and Events (Overview::Health).
-  # Monitors and Issues are Console's, so they answer without EventStore.
   def health
     Health.new(organization: organization, projects: org_projects, from: @from, to: @to, answer: answer).to_h
   end
 
-  # What the range's volume, scaled to 30 days from the seconds it has had, would cost a month at other
-  # tools' list prices at each Project's Retention, its Spans at Datadog
-  # APM's at each trace Retention, and the egress for the bytes on the wire
-  # (Overview::OtherTools).
   def other_tools
     return unless answer
 
@@ -241,9 +180,6 @@ class Overview
                    stored: answer.dig("band", "stored") || {}).to_h
   end
 
-  # The whole install's disk against the disk limit, the bucket and the old
-  # Parquet files (Overview::Storage), for Instance admins; nil for anyone
-  # else, whom #to_h leaves it out for.
   def storage
     return unless user.instance_admin?
 
@@ -252,8 +188,6 @@ class Overview
 
   private
 
-  # A source as a row, its share by the block, or nil when its Project isn't
-  # the Organization's.
   def source_row(source)
     project = org_projects.find { |p| p.id == source["project_id"] }
     return unless project
@@ -271,8 +205,6 @@ class Overview
     total.to_i.positive? ? (part.to_f / total.to_i).round(4) : nil
   end
 
-  # Kept bytes over the stored bytes of the same days, those with Source
-  # counts: how well Logs compress; nil when none of them is stored.
   def ratio(kept, stored)
     stored.to_i.positive? ? (kept.to_f / stored.to_i).round(1) : nil
   end
@@ -281,23 +213,18 @@ class Overview
     @org_projects ||= organization.projects.order(:created_at, :id).to_a
   end
 
-  # EventStore's answer for each Project, by id.
   def answered_projects
     @answered_projects ||= Array(answer["projects"]).index_by { |p| p["project_id"] }
   end
 
-  # A Project's Retention in days, the instance's default when it has none.
   def retention_of(project)
     project.log_retention_days || (@default_retention ||= InstanceSetting.current.default_log_retention_days)
   end
 
-  # A Project's trace Retention in days, the instance's default when it has none.
   def trace_retention_of(project)
     project.trace_retention_days || (@default_trace_retention ||= InstanceSetting.current.default_trace_retention_days)
   end
 
-  # The daily Charts' series: a Project each for the first COLORED_PROJECTS
-  # by creation, then Other for the rest, with the Projects each holds.
   def series
     @series ||= begin
       own, rest = org_projects.take(COLORED_PROJECTS), org_projects.drop(COLORED_PROJECTS)
@@ -322,9 +249,6 @@ class Overview
     { average: rate["average"].to_f, peak: rate["peak"].to_i, peak_at: rate["peak_at"] }
   end
 
-  # EventStore's Overview of the Organization's Projects, or nil when it has
-  # none or EventStore can't answer (@unavailable says why). Storage, the
-  # whole install's, is asked for Instance admins only.
   def answer
     return @answer if defined?(@answer)
 

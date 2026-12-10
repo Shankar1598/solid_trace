@@ -1,37 +1,18 @@
 # frozen_string_literal: true
 
 module Notifiers
-  # The Message of a Monitor status row, for the Organization's Monitor
-  # status Integration. Facts is what the row keeps: payload writes it into
-  # the row, and build reads it back.
-  #
-  # Both kinds of one Organization share a PagerDuty dedup key. So "running
-  # again" resolves the incident that "not running" opened, once no Monitor
-  # is still not running. A "running again" while Monitors are still not
-  # running has no PagerDuty event.
   module MonitorStatusMessage
-    # The most Monitors that a message lists one by one, so that a mail
-    # and a PagerDuty event stay small. Slack lists fewer when the lines
-    # are long (SlackNotifier#lines_text).
     MAX_LISTED = 100
     LINK_TEXT = "Open the Monitors"
     TURNED_OFF = "turned_off"
     DELETED = "deleted"
 
-    # One Monitor of a row: since (ISO 8601) and error (the last run's
-    # error, or why its runs are held) when it is not running. left is
-    # TURNED_OFF or DELETED for a Monitor that does not run again but left
-    # the set.
     Listed = Data.define(:id, :name, :project, :since, :error, :left) do
       def initialize(since: nil, error: nil, left: nil, **rest)
         super
       end
     end
 
-    # What a row keeps: its Organization, how many of the Organization's
-    # Monitors were on, whether the row lists every one of them, the
-    # Monitors, and for "running again" how many Monitors that the
-    # Integration was told about still do not run.
     Facts = Data.define(:organization_id, :organization_name, :organization_slug, :enabled, :all, :monitors,
       :still_not_running) do
       def initialize(still_not_running: 0, **rest)
@@ -46,8 +27,6 @@ module Notifiers
           still_not_running: still_not_running)
       end
 
-      # The row's payload: plain Hashes with String keys, as the row's coder
-      # gives them back.
       def payload(facts)
         facts.to_h.merge(monitors: facts.monitors.map(&:to_h)).deep_stringify_keys
       end
@@ -73,8 +52,6 @@ module Notifiers
 
       private
 
-      # When all the Organization's Monitors stop together, as in a restart,
-      # the first error is given once, not on each Monitor's line.
       def not_running(facts)
         monitors = facts.monitors
         first = monitors.min_by { |monitor| monitor.since.to_s }

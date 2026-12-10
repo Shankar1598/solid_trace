@@ -7,8 +7,6 @@ import (
 	"testing"
 )
 
-// Console answers 404 to the OAuth metadata request when no Console URL is
-// set (or it is not HTTPS), so the message tells the operator what to set.
 func TestLoginToAConsoleWithNoConsoleURLTellsTheOperatorToSetIt(t *testing.T) {
 	w := newWorld(t, acme)
 	console := httptest.NewServer(http.NotFoundHandler())

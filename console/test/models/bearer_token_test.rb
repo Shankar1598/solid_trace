@@ -2,8 +2,6 @@
 
 require "test_helper"
 
-# The one token check, for an API token: what McpController and
-# introspection act on.
 class BearerTokenTest < ActiveSupport::TestCase
   setup do
     @user = create(:user)
@@ -69,8 +67,6 @@ class BearerTokenTest < ActiveSupport::TestCase
     assert_nil BearerToken.authenticate(scoped)
   end
 
-  # The discard of a membership deletes its tokens; live? is the check for
-  # each other path that removes a membership.
   test "a scoped API token whose user's membership is gone without a discard answers nil" do
     token, scoped = ApiToken.issue!(user: @user, name: "Run", scopes: [ "factory" ], organization_id: @beta.id)
     _, unscoped_secret = ApiToken.issue!(user: @user, name: "Laptop 2")

@@ -4,9 +4,6 @@ import { resolve } from 'node:path'
 import { ADMIN, MEMBER, ORG } from '../support/data'
 import { watchErrors } from '../support/screens'
 
-// Organization settings → Agent sessions → Task lists: an Admin turns on
-// the task list of a captured repository with its checkbox, and a member
-// reads which ones are on.
 const ENTRY = 'flows.example/flowteam/*'
 const consoleDir = resolve(__dirname, '../..')
 

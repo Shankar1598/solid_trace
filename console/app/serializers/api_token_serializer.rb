@@ -1,9 +1,5 @@
 # frozen_string_literal: true
 
-# An API token as User settings list it: its Scopes, Organization, limits
-# and expiry; for the Dispatcher's token, the count of its live child
-# tokens. Never its digest: the secret is answered once, when the token
-# is made.
 class ApiTokenSerializer
   def initialize(api_token)
     @api_token = api_token

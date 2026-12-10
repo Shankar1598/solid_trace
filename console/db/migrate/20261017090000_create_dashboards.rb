@@ -1,8 +1,5 @@
 # frozen_string_literal: true
 
-# Dashboards belong to an Organization; each chart runs a saved Query on a
-# Project of that Organization. default_range is a span back from now, as the
-# explorer's links hold it (`1h`, `24h`, `7d`).
 class CreateDashboards < ActiveRecord::Migration[8.1]
   def change
     create_table :dashboards do |t|

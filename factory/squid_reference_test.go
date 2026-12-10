@@ -13,10 +13,6 @@ import (
 	"time"
 )
 
-// A default SolidTrace install has its ingest at https://host:4443, so a wrapper sends
-// "CONNECT host:4443" to Squid. The reference squid.conf must let that request pass, and
-// must refuse a CONNECT to the same host on another port, and to another host on 4443.
-// The test runs the reference file in the pinned Squid image of the local stack.
 func TestTheReferenceSquidAllowsTheIngestOfADefaultInstall(t *testing.T) {
 	if _, err := exec.LookPath("docker"); err != nil {
 		t.Skip("docker is not available")
@@ -39,7 +35,6 @@ func TestTheReferenceSquidAllowsTheIngestOfADefaultInstall(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The test's client is the Docker bridge, not the agent VMs' subnet.
 	conf = []byte(strings.Replace(string(conf), "src 10.100.0.0/24", "src 0.0.0.0/0", 1))
 	dir := t.TempDir()
 	must(t, os.WriteFile(filepath.Join(dir, "squid.conf"), conf, 0o644))

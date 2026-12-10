@@ -10,7 +10,6 @@ import { copyText } from './copyText'
 import { ShortcutSheet } from './ShortcutSheet'
 import { useShortcut } from './useShortcut'
 
-// The layout's own items: recent Queries, each Project's Logs, each Dashboard and Monitor, and the pages.
 registerPaletteSource('recent-queries', ({ viewer, orgSlug, projects }) => {
   if (!orgSlug || viewer === null) return []
   const names = new Map(projects.map(p => [p.slug, p.name]))
@@ -41,15 +40,10 @@ registerPaletteSource('organizations', organizationItems)
 
 const OpenPalette = createContext<() => void>(() => {})
 
-/** Opens the command palette, as Cmd/Ctrl+K does. */
 export function usePaletteOpener() {
   return useContext(OpenPalette)
 }
 
-/**
- * The command palette (Cmd/Ctrl+K) and the shortcuts sheet (?), for every
- * page of the dashboard layout. Its items come from the palette registry.
- */
 export function CommandPalette({ children }: { children: React.ReactNode }) {
   const { props } = usePage<SharedProps>()
   const [open, setOpen] = useState(false)
@@ -83,14 +77,11 @@ export function CommandPalette({ children }: { children: React.ReactNode }) {
 
 function PaletteDialog({ open, onOpenChange, context }: { open: boolean; onOpenChange: (open: boolean) => void; context: PaletteContext }) {
   const [text, setText] = useState('')
-  // Each opening starts with an empty search, however the last one closed:
-  // Cmd/Ctrl+K closes it from outside the dialog.
   const [wasOpen, setWasOpen] = useState(open)
   if (open !== wasOpen) {
     setWasOpen(open)
     if (open) setText('')
   }
-  // Read on opening: recent Queries and a page's items change between openings.
   const groups = useMemo(() => (open ? paletteGroups(context) : []), [open])
   const shown = [...typedGroups(text, context.orgSlug), ...filterGroups(groups, text)]
 

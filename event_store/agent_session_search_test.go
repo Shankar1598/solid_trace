@@ -8,9 +8,6 @@ import (
 	"time"
 )
 
-// Search inside one Agent session, and 'Show full' on a cut value (spec,
-// Storage: Search; Console: the Agent session page).
-
 func TestASearchInsideAnAgentSessionFindsItsMatchingStepsOnly(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
@@ -73,7 +70,6 @@ func TestASearchOfMoreThan1000CharactersIsRefused(t *testing.T) {
 	)}), 200)
 	env.ProcessAgentFiles(t)
 
-	// "é" has 2 bytes: the limit counts characters, not bytes.
 	for _, tc := range []struct {
 		runes int
 		want  int
@@ -110,7 +106,6 @@ func TestShowFullGivesTheWholeRedactedRawLineOfACutStep(t *testing.T) {
 	o := newAgentOrganization(t, env)
 
 	secret := defaultSecrets()["Anthropic API key"]
-	// 150,000 bytes, past the 64 KiB cut, in the middle of the unit.
 	long := strings.Repeat("cart ", 30000) + secret
 	lines := []string{
 		personAt("u1", "2026-10-02T11:00:00Z", "Read the log"),
@@ -170,9 +165,6 @@ func TestShowFullMarksALineCutWhenTheRawLayerDoesNotHoldAllOfIt(t *testing.T) {
 	env.Clock.Set(time.Date(2026, 10, 2, 12, 0, 0, 0, time.UTC))
 	o := newAgentOrganization(t, env)
 
-	// One unit of two 20 MiB lines, over 32 MiB, so the ingest API keeps
-	// only its first 32 MiB: the unit is cut, and it is the last unit of
-	// the file.
 	const mib = 1 << 20
 	first := strings.Repeat("a", 20*mib) + "\n"
 	second := strings.Repeat("b", 20*mib) + "\n"

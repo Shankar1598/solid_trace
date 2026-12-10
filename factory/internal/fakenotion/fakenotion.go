@@ -1,14 +1,3 @@
-// Package fakenotion is the fake Notion of Seam 3: an HTTP server that
-// speaks the part of Notion's public API that the Dispatcher's Notion
-// kind calls (API version 2022-06-28), with databases, pages, their
-// blocks, users and comments in memory. A test changes the pages as a
-// Notion user would, signs and sends the webhooks that Notion sends, and
-// reads the statuses and the comments that the Dispatcher wrote.
-//
-// It follows the spec's Notion API facts: a database page has url and
-// public_url, last_edited_time has whole minutes, and a comment on a page
-// gives a comment.created event whose data.page_id is the page. Ticket
-// 88 checks them on the real Notion API.
 package fakenotion
 
 import (
@@ -29,15 +18,10 @@ import (
 	"unicode/utf16"
 )
 
-// Version is the Notion-Version that the fake accepts.
 const Version = "2022-06-28"
 
-// SignatureHeader carries "sha256=" and the hex HMAC-SHA256 of the raw
-// body, with the subscription's verification token as the key.
 const SignatureHeader = "X-Notion-Signature"
 
-// BotID is the id of the integration's bot user: the author of each
-// comment that the Dispatcher posts.
 const BotID = "b0000000-0000-4000-8000-000000000001"
 
 // User is a Notion user. A Bot is an integration's bot user; each other
@@ -47,9 +31,6 @@ type User struct {
 	Bot      bool
 }
 
-// Block is a block of a page's content. Type is a Notion block type, such
-// as paragraph, heading_2, bulleted_list_item, to_do, code, column_list or
-// table. Cells are the texts of a table_row.
 type Block struct {
 	Type, Text string
 	Checked    bool
@@ -57,61 +38,44 @@ type Block struct {
 	Children   []Block
 }
 
-// Page is a page of a database: a ticket.
 type Page struct {
 	ID, Title, Status string
-	// Select are the values of the page's select properties, by name,
-	// such as {"Project": "shop"}.
-	Select map[string]string
-	Blocks []Block
-	// Public is true for a page that is published to the web.
-	Public bool
+	Select            map[string]string
+	Blocks            []Block
+	Public            bool
 }
 
-// Comment is a comment on a page.
 type Comment struct {
 	ID, Page, Text string
 	By             string
-	// Parts is how many rich text objects the comment had.
-	Parts int
+	Parts          int
 
 	created, edited time.Time
 }
 
 type page struct {
 	Page
-	database string
-	edited   time.Time
-	editedBy string
-	// archived and inTrash are Notion's two flags of a page in the
-	// trash.
+	database          string
+	edited            time.Time
+	editedBy          string
 	archived, inTrash bool
 }
 
-// gone is true for a page in the trash.
 func (p *page) gone() bool { return p.archived || p.inTrash }
 
 type database struct {
-	id string
-	// status is the name of the status property, and statuses its
-	// options.
+	id       string
 	status   string
 	statuses []string
 	selects  []string
 }
 
-// Notion is the fake Notion API, for each integration token together.
 type Notion struct {
 	server *httptest.Server
-	// Now is the clock of last_edited_time (time.Now when nil).
-	Now func() time.Time
+	Now    func() time.Time
 
-	mu sync.Mutex
-	// pageSize is the most results that a list gives (100 when 0).
-	pageSize int
-	// listTrashed is true when a database query also gives the pages in
-	// the trash, as Notion can do for a short time after a page moves
-	// there.
+	mu          sync.Mutex
+	pageSize    int
 	listTrashed bool
 	tokens      map[string]bool
 	databases   map[string]*database
@@ -120,11 +84,10 @@ type Notion struct {
 	comments    []Comment
 	refuse      map[string]int
 	calls       []string
-	usersOff    map[string]bool // by token; "" is each token
+	usersOff    map[string]bool
 	blockKids   map[string][]Block
 }
 
-// New is a fake Notion with no databases, served until the test ends.
 func New(t testing.TB) *Notion {
 	n := &Notion{tokens: map[string]bool{}, databases: map[string]*database{}, pages: map[string]*page{},
 		users: map[string]User{}, usersOff: map[string]bool{}, refuse: map[string]int{}, blockKids: map[string][]Block{}}
@@ -133,55 +96,42 @@ func New(t testing.TB) *Notion {
 	return n
 }
 
-// URL is the base of the API, as https://api.notion.com.
 func (n *Notion) URL() string { return n.server.URL }
 
-// Token adds an integration token that the API accepts.
 func (n *Notion) Token(token string) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.tokens[token] = true
 }
 
-// Database adds a database with the status property "Status" and its
-// options, and the select properties.
 func (n *Notion) Database(id string, statuses []string, selects ...string) {
 	n.DatabaseWith(id, "Status", statuses, selects...)
 }
 
-// DatabaseWith adds a database whose status property has the name status.
 func (n *Notion) DatabaseWith(id, status string, statuses []string, selects ...string) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.databases[id] = &database{id: id, status: status, statuses: statuses, selects: selects}
 }
 
-// SetPageSize sets the most results that a list gives (100 when 0). The
-// Dispatcher can call the API at each time, so the field has the lock.
 func (n *Notion) SetPageSize(size int) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.pageSize = size
 }
 
-// SetListTrashed makes a database query also give the pages in the trash
-// (on true), as Notion can do for a short time after a page moves there.
 func (n *Notion) SetListTrashed(on bool) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.listTrashed = on
 }
 
-// AddUser adds a user that GET /v1/users/{id} gives.
 func (n *Notion) AddUser(u User) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.users[u.ID] = u
 }
 
-// RefuseUsers makes GET /v1/users/{id} answer 403 to the tokens (each
-// token when none), as for an integration with no capability to read user
-// information.
 func (n *Notion) RefuseUsers(tokens ...string) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
@@ -193,16 +143,12 @@ func (n *Notion) RefuseUsers(tokens ...string) {
 	}
 }
 
-// AllowUsers undoes RefuseUsers, as when an Admin gives the integration
-// the capability to read user information.
 func (n *Notion) AllowUsers() {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	clear(n.usersOff)
 }
 
-// Put makes or replaces a page of the database, as the user. It is an
-// edit.
 func (n *Notion) Put(databaseID string, p Page, by User) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
@@ -212,12 +158,10 @@ func (n *Notion) Put(databaseID string, p Page, by User) {
 	n.pages[p.ID] = &page{Page: p, database: databaseID, edited: n.minute(), editedBy: by.ID}
 }
 
-// SetStatus sets a page's status as the user. It is an edit.
 func (n *Notion) SetStatus(id, status string, by User) {
 	n.edit(id, by.ID, func(p *page) { p.Status = status })
 }
 
-// SetSelect sets a select property of a page as the user. It is an edit.
 func (n *Notion) SetSelect(id, property, value string, by User) {
 	n.edit(id, by.ID, func(p *page) {
 		p.Select = cloneMap(p.Select)
@@ -225,11 +169,8 @@ func (n *Notion) SetSelect(id, property, value string, by User) {
 	})
 }
 
-// Trash moves a page to the trash.
 func (n *Notion) Trash(id string) { n.Flag(id, true, true) }
 
-// Flag sets the archived and the in_trash flags of a page one by one, as
-// an API version that has only one of the two gives them.
 func (n *Notion) Flag(id string, archived, inTrash bool) {
 	n.edit(id, "", func(p *page) { p.archived, p.inTrash = archived, inTrash })
 }
@@ -248,8 +189,6 @@ func (n *Notion) edit(id, by string, f func(*page)) {
 	}
 }
 
-// minute is the time of an edit: Notion's last_edited_time has whole
-// minutes.
 func (n *Notion) minute() time.Time {
 	now := time.Now
 	if n.Now != nil {
@@ -258,7 +197,6 @@ func (n *Notion) minute() time.Time {
 	return now().UTC().Truncate(time.Minute)
 }
 
-// Status is a page's status now.
 func (n *Notion) Status(id string) string {
 	n.mu.Lock()
 	defer n.mu.Unlock()
@@ -268,7 +206,6 @@ func (n *Notion) Status(id string) string {
 	return ""
 }
 
-// Comments are the comments on the page, oldest first.
 func (n *Notion) Comments(pageID string) []Comment {
 	n.mu.Lock()
 	defer n.mu.Unlock()
@@ -281,9 +218,6 @@ func (n *Notion) Comments(pageID string) []Comment {
 	return list
 }
 
-// AddComment adds a comment of the user on the page, and gives its id. A
-// comment is not an edit of the page. Notion sends comment.created for
-// it (CommentEvent).
 func (n *Notion) AddComment(pageID, text string, by User) string {
 	n.mu.Lock()
 	defer n.mu.Unlock()
@@ -297,7 +231,6 @@ func (n *Notion) AddComment(pageID, text string, by User) string {
 	return c.ID
 }
 
-// EditComment changes the text of a comment.
 func (n *Notion) EditComment(id, text string) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
@@ -322,22 +255,18 @@ func (n *Notion) now() time.Time {
 	return time.Now().UTC()
 }
 
-// FailNext makes the next n calls whose "METHOD /path" starts with
-// prefix answer with status.
 func (n *Notion) FailNext(prefix string, status, count int) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.refuse[prefix+"\x00"+strconv.Itoa(status)] = count
 }
 
-// Calls are the "METHOD /path" of each call so far.
 func (n *Notion) Calls() []string {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	return slices.Clone(n.calls)
 }
 
-// NewID is a new Notion id (a UUID).
 func NewID() string {
 	b := make([]byte, 16)
 	_, _ = rand.Read(b)
@@ -347,17 +276,14 @@ func NewID() string {
 	return h[0:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:]
 }
 
-// PageURL is the url of a page.
 func PageURL(id string) string { return "https://www.notion.so/" + strings.ReplaceAll(id, "-", "") }
 
-// Sign is the X-Notion-Signature of a body.
 func Sign(token string, body []byte) string {
 	mac := hmac.New(sha256.New, []byte(token))
 	mac.Write(body)
 	return "sha256=" + hex.EncodeToString(mac.Sum(nil))
 }
 
-// Event is a webhook event of Notion.
 func Event(eventID, eventType, entityType, entityID string, data map[string]any) []byte {
 	body, _ := json.Marshal(map[string]any{
 		"id": eventID, "timestamp": "2026-11-14T09:00:00.000Z", "workspace_id": "w0000000-0000-4000-8000-000000000001",
@@ -368,19 +294,16 @@ func Event(eventID, eventType, entityType, entityID string, data map[string]any)
 	return body
 }
 
-// PageEvent is a page event, such as page.properties_updated.
 func PageEvent(eventID, eventType, pageID string) []byte {
 	return Event(eventID, eventType, "page", pageID, map[string]any{
 		"parent": map[string]string{"id": "d-parent", "type": "database"}, "updated_properties": []string{"Status"}})
 }
 
-// CommentEvent is a comment.created event of a comment on the page.
 func CommentEvent(eventID, pageID string) []byte {
 	return Event(eventID, "comment.created", "comment", NewID(), map[string]any{
 		"page_id": pageID, "parent": map[string]string{"id": pageID, "type": "page"}})
 }
 
-// Delivery is the headers of a delivery of body, signed with token.
 func Delivery(token string, body []byte) http.Header {
 	h := http.Header{}
 	h.Set("Content-Type", "application/json")
@@ -469,7 +392,6 @@ func (n *Notion) serve(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// pageOf finds a page by an id with or without dashes.
 func (n *Notion) pageOf(id string) *page {
 	for _, p := range n.pages {
 		if strings.ReplaceAll(p.ID, "-", "") == strings.ReplaceAll(id, "-", "") {
@@ -593,7 +515,6 @@ func (n *Notion) query(w http.ResponseWriter, r *http.Request, id string) {
 	answer(w, map[string]any{"object": "list", "results": list, "has_more": more, "next_cursor": next})
 }
 
-// window is one page of a list of ids, from the cursor (an index).
 func (n *Notion) window(ids []string, cursor string, size int) ([]string, bool, any) {
 	limit := n.pageSize
 	if limit == 0 {
@@ -674,7 +595,6 @@ func blockJSON(id string, b Block) map[string]any {
 }
 
 func (n *Notion) children(w http.ResponseWriter, r *http.Request, id string) {
-	// A block's id is new at each list; blockKids keeps its children.
 	var blocks []Block
 	if p := n.pageOf(id); p != nil {
 		blocks = p.Blocks
@@ -766,8 +686,6 @@ func (n *Notion) user(w http.ResponseWriter, token, id string) {
 	answer(w, user)
 }
 
-// listComments is GET /v1/comments?block_id=: the comments on a page,
-// oldest first, one page size (SetPageSize) at a time.
 func (n *Notion) listComments(w http.ResponseWriter, r *http.Request) {
 	id := r.URL.Query().Get("block_id")
 	p := n.pageOf(id)

@@ -3,16 +3,11 @@ import { logsPath } from '../support/data'
 import { addFilter, builderRow, expectEditorText, holdSqlQueries, last24h, openLogs, releaseSqlQueries, runBy, settled, streamRows } from '../support/logs'
 import { expectFits, failedLoad, shoot, useTheme, watchErrors } from '../support/screens'
 
-// Every state of the Logs v1 explorer the flows click through, for reading by
-// eye at both sizes in both themes: the Builder and its steps, Query and SQL
-// modes, the histogram zoomed, the inspector, and loading, empty and error.
-
 test.beforeEach(async ({ page }, info) => { await useTheme(page, info) })
 
 const SOURCE = "['solid-trace-project']"
 const inspector = (page: Page) => page.getByRole('complementary', { name: 'Log inspector' })
 
-/** Opens a stream row in the inspector, clicking near its start: a cell's right end holds its Copy button. */
 async function openRow(page: Page, n: number) {
   await streamRows(page).nth(n).click({ position: { x: 60, y: 15 } })
   await expect(inspector(page)).toBeVisible()
@@ -28,7 +23,6 @@ test.describe('Builder', () => {
 
   test('loading', async ({ page }) => {
     const errors = watchErrors(page)
-    // Hold the run and the histogram so their loading states stay on screen.
     await page.route(/\/logs\/(query|histogram)\?/, () => {})
     await page.goto(logsPath(last24h()))
     await expect(page.getByText('Counting Logs…')).toBeVisible()
@@ -37,14 +31,12 @@ test.describe('Builder', () => {
   })
 
   test('EventStore unavailable', async ({ page }) => {
-    // Console answers 502 when EventStore is down; the browser logs each as a failed load.
     const errors = watchErrors(page, [failedLoad(502)])
     await page.route(/\/logs\/(query|histogram)\?/, route => route.fulfill({
       status: 502, contentType: 'application/json', body: JSON.stringify({ error: 'EventStore is unavailable. Try again shortly.' }),
     }))
     await page.goto(logsPath(last24h()))
     await expect(page.getByText('EventStore is unavailable. Try again shortly.').first()).toBeVisible()
-    // On a phone the summary line's message wraps, inside the strip.
     await expectFits(page.getByText(/^Not counted: /))
     await shoot(page, 'v1-builder-unavailable')
     expect(errors).toEqual([])
@@ -117,16 +109,13 @@ test.describe('Builder', () => {
     await page.getByLabel('Group by time or a Field…').fill('service')
     await page.getByRole('option', { name: /^service/ }).first().click()
     await settled(page)
-    // A new Summarize counts over time; by service alone makes the table.
     const summarize = builderRow(page, 'Summarize')
     await summarize.getByRole('button', { name: 'Remove bin_auto(time)' }).click()
     await settled(page)
-    // by leads its group on one line, also when the clauses wrap on a phone.
     const by = (await summarize.getByText('by', { exact: true }).boundingBox())!
     const group = (await summarize.getByRole('button', { name: 'service', exact: true }).boundingBox())!
     expect(Math.abs(by.y + by.height / 2 - (group.y + group.height / 2))).toBeLessThan(4)
     await shoot(page, 'v1-builder-summarize')
-    // A cell's value menu, which filters from the table.
     await page.getByRole('button', { name: 'billing', exact: true }).first().click()
     await expect(page.getByRole('menuitem', { name: 'Show only this' })).toBeVisible()
     await shoot(page, 'v1-builder-summarize-value-menu')
@@ -245,7 +234,6 @@ test.describe('SQL mode', () => {
     await openLogs(page)
     await page.getByRole('button', { name: 'SQL', exact: true }).click()
     await expectEditorText(page.getByLabel('SQL', { exact: true }), /FROM logs/i)
-    // Hold the SQL so its run stays on screen.
     await page.route(/\/logs\/sql$/, () => {})
     await page.getByRole('button', { name: 'Run', exact: true }).click()
     await expect(page.getByText('Running the SQL…')).toBeVisible()
@@ -261,7 +249,6 @@ test.describe('SQL mode', () => {
     await openLogs(page)
     await page.getByRole('button', { name: 'SQL', exact: true }).click()
     const box = page.getByLabel('SQL', { exact: true })
-    // Longer than a phone is wide: its LINE scrolls sideways there, the caret under the mistake.
     await box.fill('SELECT service, level, count(*) AS n FROM logs WHERE nope = 1 GROUP BY service, level')
     await page.getByRole('button', { name: 'Run', exact: true }).click()
     await expect(page.getByRole('alert')).toContainText('Referenced column "nope" not found')
@@ -297,7 +284,6 @@ test.describe('Inspector', () => {
     await inspector(page).getByRole('tab', { name: 'Table' }).click()
     await page.waitForTimeout(300)
     await shoot(page, 'v1-inspector-table')
-    // A line's buttons, on hover.
     const row = inspector(page).locator('div.group', { has: page.getByText('service', { exact: true }) }).first()
     await row.hover()
     await row.getByRole('button').first().hover()

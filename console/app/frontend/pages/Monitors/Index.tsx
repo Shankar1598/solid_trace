@@ -11,7 +11,6 @@ import { notRunningSince } from '@/lib/monitors/monitorStatus'
 import type { SharedProps } from '@/types'
 import { MonitorStatusBadge } from './components/MonitorStatusBadge'
 
-/** The Organization's Monitors: each one's status, Project, kind, language (Query or SQL) and last run. */
 export default function MonitorsIndex({ monitors }: { monitors: Monitor[] }) {
   const orgSlug = usePage<SharedProps>().props.current_org?.slug ?? ''
 

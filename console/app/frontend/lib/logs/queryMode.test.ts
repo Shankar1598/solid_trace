@@ -3,7 +3,6 @@ import type { QueryStage, Validation } from './api'
 import { groupBy } from './builder'
 import { editAsBuilder, pivotQuery, toBuilder } from './queryMode'
 
-// Stages as validate places them: from each stage's keyword to its end.
 function stage(line: number, column: number, endLine: number, endColumn: number, filter: boolean, builder = false): QueryStage {
   return { line, column, end_line: endLine, end_column: endColumn, filter, builder }
 }

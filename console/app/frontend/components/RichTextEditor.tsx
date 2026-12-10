@@ -46,7 +46,6 @@ export default function RichTextEditor({ value, onChange, onKeyDown, placeholder
     },
   })
 
-  // Cleared after a post, the box keeps focus for the next comment; it doesn't take focus when the page opens.
   const previous = useRef(value)
   useEffect(() => {
     if (!editor) return
@@ -69,7 +68,6 @@ export default function RichTextEditor({ value, onChange, onKeyDown, placeholder
   }
 
   return (
-    // The toolbar and the text are one control, framed once; the frame shows focus.
     <div className="border border-input focus-within:border-ring">
       <div className="flex items-center gap-1 border-b bg-muted/40 p-1">
         <Button

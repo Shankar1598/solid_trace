@@ -1,8 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # The user the API token acts as, whether they're an instance admin, and
-  # their Organizations with their role in each.
   class Whoami < Base
     description "Who you are in SolidTrace: the user your API token acts as, whether you're an instance admin, who " \
                 "changes the install's email settings, and the Organizations you belong to, with your role in each " \

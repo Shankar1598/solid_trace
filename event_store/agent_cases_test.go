@@ -16,10 +16,6 @@ import (
 	"github.com/google/uuid"
 )
 
-// The request cases of the agent ingest API that the solidtrace CLI's fake
-// also answers (cli/internal/fake/cases_test.go). They run here against the
-// real API, so the fake that the CLI's tests use cannot drift from it.
-
 const agentCasesFile = "../cli/agentapi/testdata/agent-ingest-cases.json"
 
 type agentRequestCases struct {
@@ -146,8 +142,6 @@ func checkAgentCaseStep(t *testing.T, i int, s agentRequestStep, session, server
 	}
 }
 
-// agentCaseSubset is "" when got has each key of want with its value; a
-// list needs each item in order.
 func agentCaseSubset(want, got any, at string) string {
 	switch w := want.(type) {
 	case map[string]any:

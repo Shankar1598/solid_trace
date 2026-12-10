@@ -17,57 +17,40 @@ import { failuresHref, marksOf, type ProgramCheck, type ProgramMark } from '@/li
 import type { Project, SharedProps } from '@/types'
 import { DraftPreview } from './components/DraftPreview'
 
-// How long after the last keystroke the draft is checked, as the Monitor
-// form waits before checking its Query.
 const CHECK_DELAY_MS = 500
 
 interface Version {
   id: number
   program: string
-  /** Who saved it; null once they're gone. */
   saved_by: string | null
   saved_at: string
 }
 
-/** The current version's running counts since EventStore started or the version was saved. */
 interface Stats {
   version_id: number | null
   processed: number
   dropped: number
   failed: number
   average_micros: number
-  /** Why the saved program doesn't compile, as after an upgrade changed VRL. */
   compile_error?: string
 }
 
 interface LogTransformShowProps {
   project: Project
-  /** The current program; empty when there's none. */
   program: string
-  /** The newest versions first, up to 20. */
   versions: Version[]
-  /** Null when EventStore couldn't give them. */
   stats: Stats | null
   can_manage: boolean
-  /** VRL's errors when a save was refused. */
   errors?: { program?: string[] }
 }
 
-/** What the check said about the draft it was given, with its underlines placed in that text. */
 type Checked = { program: string; check: ProgramCheck; marks: ProgramMark[] } | { program: string; failed: string }
 
-/**
- * A Project's Log transform: the program in an editor that underlines its
- * errors as it's typed, a preview of it, its running counts and its last
- * versions. Any member edits and previews a draft; admins save and restore.
- */
 export default function LogTransformShow({ project, program, versions, stats, can_manage, errors }: LogTransformShowProps) {
   const { current_org } = usePage<SharedProps>().props
   const orgSlug = current_org?.slug ?? ''
   const base = `/${orgSlug}/projects/${project.slug}/log_transform`
   const [draft, setDraft] = useState(program)
-  // A save or restore makes a new current version, whose program replaces the draft: Inertia keeps
-  // the page's state across them. A refused save makes none, so the draft stays to be fixed.
   const currentVersion = versions[0]?.id ?? null
   const [draftOf, setDraftOf] = useState(currentVersion)
   if (draftOf !== currentVersion) {
@@ -79,7 +62,6 @@ export default function LogTransformShow({ project, program, versions, stats, ca
   const [viewing, setViewing] = useState<Version | null>(null)
   const [saving, setSaving] = useState(false)
 
-  // The draft is checked a moment after the last change; a newer draft drops the older check.
   useEffect(() => {
     const controller = new AbortController()
     const timer = setTimeout(() => {
@@ -95,7 +77,6 @@ export default function LogTransformShow({ project, program, versions, stats, ca
     }
   }, [draft, orgSlug, project.slug])
 
-  // The last check's underlines and problems stay while the next is typed, the editor moving them along with edits.
   const last = checked && 'check' in checked ? checked : null
   const problems = last ? [...last.check.errors, ...last.check.warnings] : []
   const hasErrors = last?.program === draft && last.check.errors.length > 0
@@ -291,7 +272,6 @@ export default function LogTransformShow({ project, program, versions, stats, ca
   )
 }
 
-/** Whether the draft is being checked, compiles, or can't be checked. */
 function CheckLine({ checked, draft }: { checked: Checked | null; draft: string }) {
   if (!checked || checked.program !== draft) return <p className="text-xs text-muted-foreground">Checking…</p>
   if ('failed' in checked) return <p className="text-xs text-destructive">{checked.failed}</p>
@@ -305,7 +285,6 @@ function CheckLine({ checked, draft }: { checked: Checked | null; draft: string 
   )
 }
 
-/** The current version's counts, the failed count linking to the Logs it failed on. */
 function RunningCounts({ stats, failedHref }: { stats: Stats | null; failedHref: string }) {
   return (
     <Card>

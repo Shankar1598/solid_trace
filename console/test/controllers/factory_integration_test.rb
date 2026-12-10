@@ -3,10 +3,6 @@
 require "test_helper"
 require "webmock/minitest"
 
-# The 'Factory' Integration provider (W6), as an Admin and a member see it
-# on the Integrations pages: it shows only when the Dispatcher URL is set,
-# has no URL field, and makes and deletes its Webhook sender through the
-# Dispatcher's API as the signed-in Admin.
 class FactoryIntegrationTest < ActionDispatch::IntegrationTest
   include IntegrationTestHelper
   include TwoFactorTestHelper
@@ -88,10 +84,6 @@ class FactoryIntegrationTest < ActionDispatch::IntegrationTest
     integration = @organization.integrations.sole
     assert_equal [ "factory", "Fix bugs", "snd_1" ], [ integration.provider, integration.name, integration.sender_id ]
     assert_equal SECRET, integration.sender_secret
-    # No list of Projects: the sender can start Runs in each Project of the
-    # Organization of the Admin's token, and no other. It is the Factory
-    # Integration's sender, so only its deliveries start Issue and Monitor
-    # Runs.
     assert_requested(:post, SENDERS_URL, times: 1) do |request|
       assert_equal({ "name" => "Fix bugs", "factory" => true }, JSON.parse(request.body))
       token = Oauth::ConsoleToken.find_live(request.headers["Authorization"].delete_prefix("Bearer "))
@@ -319,8 +311,6 @@ class FactoryIntegrationTest < ActionDispatch::IntegrationTest
     end
   end
 
-  # Each Integration that Console builds in the block refuses its save, as a
-  # record that a validation refuses after the Dispatcher made its sender.
   def with_failed_save(&block)
     build = Integration.method(:new)
     failing = lambda do |*args, **options, &init|

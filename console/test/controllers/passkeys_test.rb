@@ -2,10 +2,6 @@
 
 require "test_helper"
 
-# Passkeys through Console's pages: adding, renaming and removing them on
-# Settings → User, and signing in with one alone. The browser's authenticator
-# is WebAuthn::FakeClient, at the Console URL, where Passkeys are offered
-# (ADR 0018).
 class PasskeysTest < ActionDispatch::IntegrationTest
   include IntegrationTestHelper
   include PasskeyTestHelper
@@ -36,8 +32,6 @@ class PasskeysTest < ActionDispatch::IntegrationTest
     assert_equal [ [ "MacBook", Time.current.iso8601, nil ] ],
       page["passkeys"].map { |passkey| passkey.values_at("name", "created_at", "last_used_at") }
 
-    # The user keeps one user handle, and the next Passkey can't be made on
-    # the same authenticator twice.
     again = creation_options
     assert_equal options.dig("user", "id"), again.dig("user", "id")
     assert_equal 1, again["excludeCredentials"].size
@@ -194,7 +188,6 @@ class PasskeysTest < ActionDispatch::IntegrationTest
 
   private
 
-  # The authenticator's answer to new sign-in options.
   def sign_in_answer
     post passkey_sign_in_options_url, as: :json
     passkey_client.get(challenge: response.parsed_body["challenge"], user_verified: true)

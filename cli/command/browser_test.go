@@ -24,7 +24,6 @@ func TestLoginRefusesARedirectWithAnotherStateAndWaitsForTheRightOne(t *testing.
 	w.browser = func(approval string) error {
 		u, _ := url.Parse(approval)
 		redirect := u.Query().Get("redirect_uri")
-		// Another program on the machine sends its own code first.
 		resp, err := http.Get(redirect + "?code=stolen&state=other&iss=" + url.QueryEscape(w.oauth.URL()))
 		if err != nil {
 			return err
@@ -79,9 +78,6 @@ func TestLoginStopsWhenThePersonDenies(t *testing.T) {
 func TestLoginRefusesAConsoleURLThatIsNotHTTPS(t *testing.T) {
 	w := newWorld(t, acme)
 
-	// A good --ingest-url, so that only the Console URL can stop the login.
-	// http:// on a loopback host (the fake at 127.0.0.1, and localhost in
-	// TestLoginRefusesMetadataThatNamesAnotherIssuer) passes this check.
 	for _, bad := range []string{"http://solidtrace.example.com", "http://10.100.0.3:3000", "ftp://solidtrace.example.com",
 		"https://solidtrace.example.com/app", "https://user:pw@solidtrace.example.com"} {
 		before := len(w.stderr.String())
@@ -116,8 +112,6 @@ func TestLoginRefusesMetadataThatSendsTheTokensElsewhere(t *testing.T) {
 
 func TestLoginRefusesMetadataThatNamesAnotherIssuer(t *testing.T) {
 	w := newWorld(t, acme)
-	// localhost reaches the fake at 127.0.0.1, but the metadata names
-	// 127.0.0.1 as the issuer.
 	other := strings.Replace(w.oauth.URL(), "127.0.0.1", "localhost", 1)
 
 	if code := w.run("login", "--ingest-url", w.agent.URL(), other); code == 0 {
@@ -134,8 +128,6 @@ func TestLoginRefusesMetadataThatNamesAnotherIssuer(t *testing.T) {
 
 func TestLoginWorksWhenTheConsoleURLHasCapitalLetters(t *testing.T) {
 	w := newWorld(t, acme)
-	// Console keeps the Console URL setting as the operator typed it, and
-	// names it so as the issuer.
 	issuer := strings.Replace(w.oauth.URL(), "127.0.0.1", "LocalHost", 1)
 	w.oauth.Issuer = issuer
 
@@ -198,8 +190,6 @@ func TestLoginAcceptsOnlyTheFirstRedirectWithTheRightState(t *testing.T) {
 		}
 		resp.Body.Close()
 		firstStatus = resp.StatusCode
-		// Another program on the machine replays the redirect, with the
-		// right state and its own code.
 		q := callback.Query()
 		q.Set("code", "replayed")
 		callback.RawQuery = q.Encode()

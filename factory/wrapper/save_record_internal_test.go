@@ -15,9 +15,6 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// recordingClient is a client of a fake Dispatcher that keeps the commit
-// of each save that a dev environment's wrapper records (the saves
-// call). A GET of the saves call gives them (recordedSaves).
 func recordingClient(t *testing.T, execution string) *client {
 	t.Helper()
 	var mu sync.Mutex
@@ -47,10 +44,6 @@ func recordingClient(t *testing.T, execution string) *client {
 	return newClient(config{dispatcherURL: server.URL, execution: execution, identityFile: identity})
 }
 
-// The wrapper of a dev environment records the commit of each save
-// before it pushes it, and pushes no commit that it could not record: a
-// restore takes only a recorded commit, so the WIP ref keeps the save
-// before. A task Run's wrapper records nothing.
 func TestADevEnvironmentPushesOnlyASaveThatItRecorded(t *testing.T) {
 	ctx := context.Background()
 	e, remote := savingExecution(t, map[string]string{"app.txt": "one\n"}, asEnvironment)
@@ -86,7 +79,6 @@ func TestADevEnvironmentPushesOnlyASaveThatItRecorded(t *testing.T) {
 	}
 }
 
-// recordedSaves are the commits that the wrapper of e recorded.
 func recordedSaves(t *testing.T, e *execution) []string {
 	t.Helper()
 	resp, err := http.Get(e.client.url + dispatcherapi.Path + "/executions/" + e.client.execution + "/saves")

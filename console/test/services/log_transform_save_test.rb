@@ -3,11 +3,6 @@
 require "test_helper"
 require "webmock/minitest"
 
-# An admin's save of a Project's Log transform: a program EventStore's check
-# compiles becomes the newest version; one with errors saves nothing and
-# answers them; the current program again changes nothing; an old version's
-# program saved again is a restore. Anyone else's save is refused before it
-# changes anything.
 class LogTransformSaveTest < ActiveSupport::TestCase
   ERROR = {
     "message" => "call to undefined function", "code" => 105, "start" => 0, "end" => 12,

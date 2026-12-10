@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 class ProjectKeySerializer
-  # +ingest_url+: where SDKs reach ingest, for the DSN.
   def initialize(project_key, ingest_url:)
     @project_key = project_key
     @ingest_url = ingest_url

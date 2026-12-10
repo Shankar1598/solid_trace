@@ -2,10 +2,6 @@
 
 require_relative "passkey_test_helper"
 
-# Sign-in through the browser, as an MCP client and a browser do it: the
-# client registers (DCR), opens the approval page, the user approves, the
-# client exchanges the code with PKCE and calls POST /mcp. Needs @user and
-# @acme, and a Console URL of ISSUER (PasskeyTestHelper#open_console_at).
 module OauthTestHelper
   ISSUER = PasskeyTestHelper::CONSOLE_URL
   RESOURCE = "#{ISSUER}/mcp".freeze
@@ -26,13 +22,11 @@ module OauthTestHelper
     response.parsed_body["client_id"]
   end
 
-  # changes replace parameters, such as scope; a nil one is not sent.
   def authorize_params(client_id, redirect_uri: REDIRECT_URI, state: "state-1", **changes)
     { response_type: "code", client_id: client_id, redirect_uri: redirect_uri, code_challenge: CHALLENGE,
       code_challenge_method: "S256", scope: "mcp", resource: RESOURCE, state: state }.merge(changes).compact
   end
 
-  # The approval page's props, for a signed-in user.
   def approval_page(client_id, **options)
     get oauth_authorize_url(authorize_params(client_id, **options)), headers: inertia_headers
     assert_response :ok
@@ -45,12 +39,10 @@ module OauthTestHelper
                               headers: inertia_headers
   end
 
-  # The query of the URL that the last Approve sent the browser to.
   def redirect_query
     URI.decode_www_form(URI(response.headers["X-Inertia-Location"]).query).to_h
   end
 
-  # A code from a signed-in Approve for organization; @client_id is its client.
   def approved_code(organization: @acme)
     sign_in_as @user
     @client_id = registered_client
@@ -59,7 +51,6 @@ module OauthTestHelper
     redirect_query["code"]
   end
 
-  # A redirect_uri of nil is not sent.
   def exchange(code, verifier: VERIFIER, client_id: @client_id, redirect_uri: REDIRECT_URI, resource: RESOURCE,
                headers: {})
     post oauth_token_url, params: { grant_type: "authorization_code", code: code, code_verifier: verifier,

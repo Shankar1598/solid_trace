@@ -44,7 +44,6 @@ func extractCustomFingerprint(payload map[string]interface{}) []string {
 	return parts
 }
 
-// extractTitle is ported from the Ruby EventIngestor.
 func extractTitle(payload map[string]interface{}) string {
 	if exception, ok := payload["exception"]; ok {
 		var values []interface{}
@@ -265,7 +264,6 @@ func computeFingerprint(title, culprit, kind string, customFingerprint []string)
 	return hex.EncodeToString(hash[:])
 }
 
-// truncate cuts value to at most max bytes without splitting a UTF-8 character.
 func truncate(value string, max int) string {
 	if len(value) <= max {
 		return value

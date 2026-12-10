@@ -12,7 +12,6 @@ import { Badge } from '@/components/ui/badge'
 import { Issue, Event, Comment, SharedProps } from '@/types'
 import { CheckCircle2, XCircle } from 'lucide-react'
 
-/** A section tab: as wide as its label, its underline on the list's rule. */
 const TAB = 'flex-none px-0 py-2.5 text-sm transition-none after:bottom-[-1px]'
 
 interface IssuesShowProps {
@@ -20,7 +19,6 @@ interface IssuesShowProps {
   event: Event | null
   prev_event_id: number | null
   next_event_id: number | null
-  /** Why EventStore can't read Events now; null when it can. */
   events_unavailable: string | null
   comments: Comment[]
   events_list: Event[]
@@ -96,7 +94,6 @@ export default function IssuesShow({
       />
       <div className="space-y-6">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          {/* Main Content (Tabs) */}
           <div className="lg:col-span-8 space-y-6">
             {events_unavailable && (
               <div role="alert" className="border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
@@ -162,7 +159,6 @@ export default function IssuesShow({
             </Tabs>
           </div>
 
-          {/* Sidebar */}
           <div className="lg:col-span-4 space-y-6">
             <IssueSidebar issue={issue} orgSlug={current_org.slug} />
           </div>

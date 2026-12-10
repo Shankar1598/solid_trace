@@ -16,13 +16,6 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// The Factory settings and the connections. Each member of the
-// Organization reads them; only an Admin saves them. Factory settings are
-// keyed by the SolidTrace Project id, which the Dispatcher asks SolidTrace
-// for at each call, so they follow a Project whose slug changes.
-
-// listSettings gives the Factory settings of each Project of the
-// Organization, with the slugs that SolidTrace gives now.
 func (d *Dispatcher) listSettings(w http.ResponseWriter, r *http.Request, p person) {
 	projects, err := d.listProjects(r.Context(), p.organization)
 	if err != nil {
@@ -111,7 +104,6 @@ func (d *Dispatcher) saveSettings(w http.ResponseWriter, r *http.Request, p pers
 		d.serverError(w, "save the Factory settings", err)
 		return
 	}
-	// A repository that no Project names now gives no more hosts.
 	d.refreshAllowlist()
 	settings, err := d.store.settings(p.organization.id, project.id)
 	if err != nil {
@@ -121,14 +113,10 @@ func (d *Dispatcher) saveSettings(w http.ResponseWriter, r *http.Request, p pers
 	writeJSON(w, http.StatusOK, settings.FactorySettings)
 }
 
-// project finds the Project of the request's {project} slug at
-// SolidTrace. It answers the request itself when it finds none.
 func (d *Dispatcher) project(w http.ResponseWriter, r *http.Request, p person) (solidTraceProject, bool) {
 	return d.projectBySlug(w, r, p, r.PathValue("project"))
 }
 
-// projectBySlug finds the Project with slug at SolidTrace. It answers the
-// request itself when it finds none.
 func (d *Dispatcher) projectBySlug(w http.ResponseWriter, r *http.Request, p person, slug string) (solidTraceProject, bool) {
 	projects, err := d.listProjects(r.Context(), p.organization)
 	if err != nil {
@@ -147,12 +135,6 @@ func (d *Dispatcher) projectBySlug(w http.ResponseWriter, r *http.Request, p per
 	return projects[i], true
 }
 
-// triggerSettings finds the Factory settings of the Project that a
-// trigger names. It refuses the trigger, with a warning, for a Project
-// that SolidTrace does not have or that has no Factory settings, and with
-// 403 for a Project that is not in the starter's list. The settings of
-// each Project that SolidTrace no longer has are marked orphaned. It
-// answers the request itself when it refuses.
 func (d *Dispatcher) triggerSettings(w http.ResponseWriter, r *http.Request, s starter, slug string) (storedSettings, bool) {
 	projects, err := d.listProjects(r.Context(), s.organization)
 	if err != nil {
@@ -202,9 +184,6 @@ func (d *Dispatcher) triggerSettings(w http.ResponseWriter, r *http.Request, s s
 	return settings, true
 }
 
-// markOrphans marks the Factory settings of each Project that SolidTrace
-// no longer has as orphaned, with a warning Log, and sets Orphaned in all.
-// It returns the slugs that it marked now.
 func (d *Dispatcher) markOrphans(org organization, projects []solidTraceProject, all []storedSettings) ([]string, error) {
 	var gone []string
 	for i, s := range all {
@@ -247,12 +226,9 @@ func noSettings(slug string) string {
 
 var (
 	baseBranchPattern = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._/-]{0,254}$`)
-	// connectionPattern is a connection's name.
 	connectionPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
 )
 
-// cleanSettings puts the values in their stored form, or says what is
-// wrong.
 func cleanSettings(s *dispatcherapi.SaveFactorySettings) string {
 	repository := strings.TrimSpace(s.Repository)
 	if repository == "" {
@@ -303,14 +279,11 @@ func cleanSettings(s *dispatcherapi.SaveFactorySettings) string {
 	return ""
 }
 
-// validBranch is true for a branch name that a Run can start from.
 func validBranch(branch string) bool {
 	return baseBranchPattern.MatchString(branch) && !strings.Contains(branch, "..") &&
 		!strings.Contains(branch, "//") && !strings.HasSuffix(branch, "/") && !strings.HasSuffix(branch, ".lock")
 }
 
-// cleanBranch gives a base branch in its stored form ("" is none), and
-// false when it is not a branch name.
 func cleanBranch(branch string) (string, bool) {
 	branch = strings.TrimSpace(branch)
 	if branch != "" && !validBranch(branch) {
@@ -319,12 +292,8 @@ func cleanBranch(branch string) (string, bool) {
 	return branch, true
 }
 
-// maxMatch is the most characters of a route's match value.
 const maxMatch = 200
 
-// routes finds the tracker connection of each route (nil for nil: the
-// save keeps the routes). It answers the request itself when a route names
-// no tracker connection of the Organization.
 func (d *Dispatcher) routes(w http.ResponseWriter, p person, routes *[]dispatcherapi.Route) ([]storedRoute, bool) {
 	if routes == nil {
 		return nil, true
@@ -364,15 +333,10 @@ func (d *Dispatcher) listConnections(w http.ResponseWriter, r *http.Request, p p
 	writeJSON(w, http.StatusOK, dispatcherapi.Connections{Connections: connections})
 }
 
-// maxToken is the longest token or secret that the Dispatcher takes: a
-// connection's token, a value of a Linear install, and a person's own
-// forge token. atMostMaxToken says it in an error text.
 const maxToken = 8 << 10
 
 var atMostMaxToken = fmt.Sprintf("at most %d KiB", maxToken>>10)
 
-// saveConnection makes the Organization's connection with the request's
-// {name}, or replaces its token.
 func (d *Dispatcher) saveConnection(w http.ResponseWriter, r *http.Request, p person) {
 	name := r.PathValue("name")
 	if !connectionPattern.MatchString(name) {
@@ -408,7 +372,6 @@ func (d *Dispatcher) saveConnection(w http.ResponseWriter, r *http.Request, p pe
 	d.writeConnection(w, p.organization.id, name)
 }
 
-// connectionKinds are the kinds that a connection can have.
 func (d *Dispatcher) connectionKinds() []string {
 	kinds := []string{dispatcherapi.ForgeBitbucket + " (Bitbucket Cloud)"}
 	for _, kind := range slices.Sorted(maps.Keys(d.kinds)) {
@@ -419,8 +382,6 @@ func (d *Dispatcher) connectionKinds() []string {
 	return kinds
 }
 
-// connections reads the Organization's connections, with the webhook URL
-// of each connection whose kind sends webhooks.
 func (d *Dispatcher) connections(organizationID string) ([]dispatcherapi.Connection, error) {
 	stored, err := d.store.connections(organizationID)
 	connections := make([]dispatcherapi.Connection, 0, len(stored))
@@ -442,7 +403,6 @@ func (d *Dispatcher) connections(organizationID string) ([]dispatcherapi.Connect
 	return connections, err
 }
 
-// writeConnection answers with the Organization's connection with name.
 func (d *Dispatcher) writeConnection(w http.ResponseWriter, organizationID, name string) {
 	connections, err := d.connections(organizationID)
 	if err != nil {
@@ -458,12 +418,8 @@ func (d *Dispatcher) writeConnection(w http.ResponseWriter, organizationID, name
 	d.serverError(w, "read the connection", errNotFound)
 }
 
-// maxWebhookSecret is the longest webhook secret that a connection keeps.
 const maxWebhookSecret = 1 << 10
 
-// saveWebhookSecret makes or replaces the webhook secret of the
-// Organization's connection with the request's {name}: the secret that
-// the connection's service signs each webhook with.
 func (d *Dispatcher) saveWebhookSecret(w http.ResponseWriter, r *http.Request, p person) {
 	name := r.PathValue("name")
 	var save dispatcherapi.SaveWebhookSecret
@@ -496,12 +452,8 @@ func (d *Dispatcher) saveWebhookSecret(w http.ResponseWriter, r *http.Request, p
 	d.writeConnection(w, p.organization.id, name)
 }
 
-// maxTrackerSetting is the most characters of a tracker setting.
 const maxTrackerSetting = 200
 
-// saveTrackerSettings replaces the settings of the Organization's tracker
-// connection with the request's {name}. An empty value is the kind's
-// default.
 func (d *Dispatcher) saveTrackerSettings(w http.ResponseWriter, r *http.Request, p person) {
 	name := r.PathValue("name")
 	var save dispatcherapi.TrackerSettings
@@ -539,8 +491,6 @@ func (d *Dispatcher) saveTrackerSettings(w http.ResponseWriter, r *http.Request,
 		writeProblem(w, http.StatusBadRequest, "a "+kind+" connection has no database")
 		return
 	}
-	// A write-back status that is the ready status would start a new Run
-	// at each write-back.
 	effective := trackerSettings(d.trackers[kind], save)
 	for _, status := range []string{effective.WorkingStatus, effective.ReviewStatus, effective.WaitingStatus} {
 		if status == effective.ReadyStatus {
@@ -558,8 +508,6 @@ func (d *Dispatcher) saveTrackerSettings(w http.ResponseWriter, r *http.Request,
 	d.writeConnection(w, p.organization.id, name)
 }
 
-// decode reads the request's JSON body into v, with no unknown field. It
-// answers 400 with problem when it cannot.
 func decode(w http.ResponseWriter, r *http.Request, v any, problem string) bool {
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))
 	decoder.DisallowUnknownFields()

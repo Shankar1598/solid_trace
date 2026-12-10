@@ -1,21 +1,8 @@
 # frozen_string_literal: true
 
 module Oauth
-  # Device authorization (RFC 8628 §3.1), for a program with no browser
-  # whose client_id is the URL of its published description, or that is
-  # solidtrace-cli, the client built into Console. It answers a
-  # device code to poll the token endpoint with, the user code to type and
-  # the device page's URL, and never a URL with the code filled in. It reads
-  # only the kept copy of the description, and fetches nothing: the device
-  # page checks the description once a signed-in user types the code.
-  #
-  # A registered (DCR) client, and a fresh kept copy that does not list the
-  # device grant, get unauthorized_client. CIMD clients and solidtrace-cli
-  # are public, so no client authentication is needed.
   class DeviceAuthorizationsController < ApiController
     TOO_MANY = "Too many device code requests. Try again in a minute."
-    # 60 a minute for each IP address and for each client_id (for
-    # solidtrace-cli, for each IP address: see client_limit_key).
     rate_limit to: 60, within: 1.minute, only: :create, name: "ip",
                with: -> { oauth_error("invalid_request", TOO_MANY, status: :too_many_requests) }
     rate_limit to: 60, within: 1.minute, only: :create, name: "client",
@@ -50,9 +37,6 @@ module Oauth
 
     private
 
-    # Whether client_id is the well-formed URL of a published description
-    # whose fresh kept copy, if any, lists the device grant. Else false,
-    # after the error answer.
     def published_client_allowed?(client_id)
       kept = Client.find_by(client_id: client_id)
       if kept && !kept.name_checked?

@@ -1,11 +1,6 @@
 # frozen_string_literal: true
 
 module Oauth
-  # The two documents an MCP client reads to find how to sign in: the MCP
-  # server's protected resource metadata (RFC 9728), which the 401 from
-  # POST /mcp points to, and the authorization server metadata (RFC 8414).
-  # Both name the issuer (Oauth::Issuer), never the request's host, and any
-  # origin can read them (they read no cookie). With OAuth off, both are 404.
   class MetadataController < ActionController::API
     before_action :require_oauth
     after_action :allow_any_origin
@@ -20,8 +15,6 @@ module Oauth
       }
     end
 
-    # The endpoints are named here before each exists: a later ticket adds
-    # each one at these paths.
     def authorization_server
       issuer = @issuer.url
       render json: {

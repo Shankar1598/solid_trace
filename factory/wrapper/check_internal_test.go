@@ -9,8 +9,6 @@ import (
 	"testing"
 )
 
-// After the end of the Execution started, the agent's socket refuses a
-// new check: no check runs, and it is no record.
 func TestAfterTheEndStartedTheSocketRefusesANewCheck(t *testing.T) {
 	e, _ := executionWithDispatcher(t, &startingBoundary{fakeBoundary{emptyAfter: 1}})
 	e.workDir = t.TempDir()

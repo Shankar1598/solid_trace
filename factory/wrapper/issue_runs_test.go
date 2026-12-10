@@ -17,8 +17,6 @@ import (
 	"github.com/solidtrace/factory/internal/recorder"
 )
 
-// The attributes that Console's 'Factory' Integration puts on a delivery
-// (Notifiers::FactoryNotifier).
 func issueAttributes(number string) map[string]string {
 	return map[string]string{"solidtrace.notification": "issue_created", "solidtrace.issue_number": number}
 }
@@ -28,9 +26,6 @@ func monitorAttributes(id string) map[string]string {
 		"solidtrace.monitor_group": "service=api"}
 }
 
-// factoryDelivery sends a signed delivery for the Project shop with the
-// attributes, as Console's 'Factory' Integration does, and gives the
-// Run's id.
 func factoryDelivery(t *testing.T, env *factorytest.Env, path, secret, delivery string, attributes map[string]string) string {
 	t.Helper()
 	raw, _ := json.Marshal(dispatcherapi.GenericWebhook{Project: "shop", Prompt: "SolidTrace Issue #7: the cart total is wrong",
@@ -44,11 +39,8 @@ func factoryDelivery(t *testing.T, env *factorytest.Env, path, secret, delivery 
 	return answer.RunID
 }
 
-// standingTask is a sentence of the standing task that the Dispatcher
-// adds to an Issue or a Monitor Run's first message.
 const standingTask = "Open a PR only when a check proves the fix"
 
-// firstMessage is the transcript that the Run's first Execution uploaded.
 func uploadedTranscript(t *testing.T, env *factorytest.Env) []byte {
 	t.Helper()
 	session := firstToken(t, env).AgentSessionIDs[0]
@@ -78,7 +70,6 @@ func TestADeliveryWithNoIssueOrMonitorGetsNoStandingTask(t *testing.T) {
 	env, ana := newEnv(t)
 	sender, path := env.FactorySender("Factory")
 	env.Runner.Agent(takeTask, initLine(t), reportStep("--outcome", "done", "--summary", "Fixed"), reply, result, waitForEnd)
-	// The notification attribute alone names no Issue and no Monitor.
 	id := factoryDelivery(t, env, path, sender.Secret, "d-1", map[string]string{"solidtrace.notification": "issue_created"})
 	waitFor(t, env, ana, id, dispatcherapi.StateDone)
 	if transcript := uploadedTranscript(t, env); bytes.Contains(transcript, []byte(standingTask)) {
@@ -86,17 +77,12 @@ func TestADeliveryWithNoIssueOrMonitorGetsNoStandingTask(t *testing.T) {
 	}
 }
 
-// keepMCPToken is a step that writes, to the file kept, the path of the
-// MCP token's file, the MCP server's URL, the file's mode and the token,
-// one on each line, as the run user sees them. It fails when the run user
-// can change the file.
 func keepMCPToken(kept string) string {
 	return shell(`f="$` + dispatcherapi.EnvMCPTokenFile + `" && test -n "$f" && ` +
 		`{ printf '%s\n' "$f" "$` + dispatcherapi.EnvMCPURL + `" "$(stat -c %a "$f")"; cat "$f"; } > ` + kept +
 		` && ! test -w "$f"`)
 }
 
-// mcpTokens are the child tokens with mcp:read, oldest first.
 func mcpTokens(env *factorytest.Env) []recorder.ChildToken {
 	var found []recorder.ChildToken
 	for _, tok := range env.SolidTrace.ChildTokens() {
@@ -107,8 +93,6 @@ func mcpTokens(env *factorytest.Env) []recorder.ChildToken {
 	return found
 }
 
-// mcpCall calls the recorder's MCP server with token, as the agent's MCP
-// client does, and gives the status.
 func mcpCall(t *testing.T, env *factorytest.Env, token string) int {
 	t.Helper()
 	body := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_projects","arguments":{"organization":"` +
@@ -150,7 +134,6 @@ func TestAnIssueOrAMonitorRunsMCPTokenReadsOnlyItsProjectAndStopsAtTheEndOfTheEx
 				t.Errorf("the MCP token has scopes %v, Project %q, Agent sessions %v; want mcp:read for the Project %d only",
 					tok.Scopes, tok.ProjectID, tok.AgentSessionIDs, shop.ID)
 			}
-			// The Execution's expiry: the total limit (8 hours) plus 1 hour.
 			if want := started.Add(9 * time.Hour); !tok.ExpiresAt.Equal(want) || !tok.ExpiresAt.Equal(sessions.ExpiresAt) {
 				t.Errorf("the MCP token expires at %s, not %s", tok.ExpiresAt, want)
 			}
@@ -191,7 +174,6 @@ func TestAnIssueOrAMonitorRunsMCPTokenReadsOnlyItsProjectAndStopsAtTheEndOfTheEx
 func TestEachExecutionOfAnIssueRunGetsItsOwnMCPToken(t *testing.T) {
 	env, ana := newEnv(t)
 	sender, path := env.FactorySender("Factory")
-	// The second Execution resumes the Agent session on the same machine.
 	env.Runner.KeepAgentSessions()
 	here, reached := marker(t)
 	wait, open := gate(t)
@@ -200,14 +182,11 @@ func TestEachExecutionOfAnIssueRunGetsItsOwnMCPToken(t *testing.T) {
 	env.Runner.Agent(takeTask, reportStep("--outcome", "done", "--summary", "Second"), reply, result, waitForEnd)
 	id := factoryDelivery(t, env, path, sender.Secret, "d-1", issueAttributes("7"))
 	reached()
-	// After the wrapper's compare-and-end call agreed, a message is kept
-	// for a new Execution.
 	execution := onlyExecution(t, getRun(t, ana, id)).ID
 	if answer := compareEnd(t, env, execution, 0); !answer.Agreed {
 		t.Fatalf("compare-end: %+v", answer)
 	}
 	send(t, env, ana, id, "Also look at the tax")
-	// Less than the idle limit (30 minutes) of the first Execution.
 	env.Clock.Advance(10 * time.Minute)
 	second := env.Clock.Now()
 	open()
@@ -291,8 +270,6 @@ func TestTheDispatcherRefusesACauseReportThatDoesNotFit(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			env, ana := newEnv(t)
 			refused := filepath.Join(t.TempDir(), "refused")
-			// The refused report's error goes to the file refused. It changes
-			// nothing, and a report after it counts.
 			step, _ := json.Marshal(map[string]any{"fake": "run", "args": append([]string{"sh", "-c",
 				`"$@" 2> ` + refused, "sh", "solidtrace", "report"}, c.args...)})
 			env.Runner.Agent(takeTask, initLine(t), string(step), reportStep("--outcome", "done", "--summary", "Second"),
@@ -328,7 +305,6 @@ func TestAnIssueRunFailsWhenSolidTraceRefusesItsMCPToken(t *testing.T) {
 	if !strings.Contains(run.Reason, "MCP token") {
 		t.Errorf("the Run failed with %q, not a reason that names the MCP token", run.Reason)
 	}
-	// The Execution's token, made first, does not stay live.
 	allRevoked(t, env)
 	if len(env.SolidTrace.ChildTokens()) != 1 {
 		t.Errorf("want only the Execution's token, got %+v", env.SolidTrace.ChildTokens())

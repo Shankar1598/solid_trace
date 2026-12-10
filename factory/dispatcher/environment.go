@@ -14,28 +14,14 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// The rules of an environment Run (a dev environment), in one place. A
-// person starts it on an environment machine kind, with no prompt. Its
-// Execution is always a take-over by that person: a shell, with no agent.
-// So it takes no message, hand-back, interrupt, second take-over or
-// account switch, and its wrapper sends no report, PR, Stop hook or
-// Agent session token call. It runs no agent, so it takes no
-// subscription account. It ends as stopped (a stop, the wrapper's idle or
-// total limit, a setup that failed). Only a lost machine queues it again,
-// for the same VM or a new one (vm_return.go).
-
-// runAction is an action on a Run that the Run's kind can refuse.
 type runAction int
 
 const (
-	// A person's message, a trigger-word comment, or a comment on the
-	// Run's PR.
 	actionMessage runAction = iota
 	actionHandBack
 	actionInterrupt
 	actionTakeOver
 	actionSwitchAccount
-	// The wrapper's calls of an agent's work.
 	actionReport
 	actionPR
 	actionCompareEnd
@@ -43,12 +29,6 @@ const (
 	actionSessionToken
 )
 
-// actionPaths are the routes of the actions, under dispatcherapi.Path. In
-// a person's route, {id} is the Run. In a wrapper's route, it is the
-// Execution. Open puts each route behind the check of the Run's kind, and
-// a test sends each refusal of a kind through its route. A message also
-// comes from a trigger-word comment or a PR comment: acceptMessageIn
-// refuses those.
 var actionPaths = map[runAction]string{
 	actionMessage:       "/runs/{id}/messages",
 	actionHandBack:      "/runs/{id}/hand-back",
@@ -62,11 +42,8 @@ var actionPaths = map[runAction]string{
 	actionSessionToken:  "/executions/{id}/token",
 }
 
-// route is the pattern of the action's route in the mux.
 func (a runAction) route() string { return "POST " + dispatcherapi.Path + actionPaths[a] }
 
-// environmentRefusals are the actions that an environment Run refuses,
-// with the reason.
 var environmentRefusals = map[runAction]string{
 	actionMessage:   "the Run is a dev environment: it has no agent to take a message; type in its shell",
 	actionHandBack:  "the Run is a dev environment: it has no agent to hand it back to; stop it to end it",
@@ -81,7 +58,6 @@ var environmentRefusals = map[runAction]string{
 	actionSessionToken:  "the Run is a dev environment: it has no Agent session to upload",
 }
 
-// kindRefusal is why a Run of kind refuses the action ("" is no refusal).
 func kindRefusal(kind dispatcherapi.RunKind, a runAction) string {
 	if kind != dispatcherapi.RunEnvironment {
 		return ""
@@ -89,10 +65,6 @@ func kindRefusal(kind dispatcherapi.RunKind, a runAction) string {
 	return environmentRefusals[a]
 }
 
-// refusedByKind lets a person's action on a Run through to next only when
-// the Run's kind takes it. A Run's kind never changes, so a read before
-// next's transaction is enough. A Run that is not found goes to next,
-// which says so.
 func (d *Dispatcher) refusedByKind(a runAction, next personHandler) personHandler {
 	return func(w http.ResponseWriter, r *http.Request, p person) {
 		kind, err := d.store.runKind(p.organization.id, r.PathValue("id"))
@@ -108,8 +80,6 @@ func (d *Dispatcher) refusedByKind(a runAction, next personHandler) personHandle
 	}
 }
 
-// refusedByExecutionKind lets a wrapper's call through to next only when
-// the kind of the Execution's Run takes it.
 func refusedByExecutionKind(a runAction, next executionHandler) executionHandler {
 	return func(w http.ResponseWriter, r *http.Request, e storedExecution) {
 		if why := kindRefusal(e.kind, a); why != "" {
@@ -120,7 +90,6 @@ func refusedByExecutionKind(a runAction, next executionHandler) executionHandler
 	}
 }
 
-// runKind is the kind of a Run of the Organization.
 func (s *store) runKind(organizationID, runID string) (dispatcherapi.RunKind, error) {
 	var kind dispatcherapi.RunKind
 	err := s.db.QueryRow(`SELECT kind FROM runs WHERE id = ? AND organization_id = ?`, runID, organizationID).Scan(&kind)
@@ -130,9 +99,6 @@ func (s *store) runKind(organizationID, runID string) (dispatcherapi.RunKind, er
 	return kind, err
 }
 
-// dispatchKind is the machine kind of the Run's next Execution: the kind
-// that the person selected for an environment Run, else the kind that the
-// factory file names.
 func (c checkoutOfRun) dispatchKind(file factoryFile) string {
 	if c.kind == dispatcherapi.RunEnvironment {
 		return c.machineKind
@@ -140,16 +106,6 @@ func (c checkoutOfRun) dispatchKind(file factoryFile) string {
 	return file.MachineKind
 }
 
-// The ends of a dev environment's Execution. endExecution and
-// endWithNoCall call them first and return, so that no rule of the end of
-// a task Run (a restart, a hand-back, a message, the usage limit, the
-// rules of a take-over) can reach a dev environment.
-
-// stopEnvironment sets the dev environment's Run stopped with reason when
-// its Execution sets the Run's state: a Run that is taken over, or a
-// queued Run whose Execution did not start. It never waits on a person. A
-// lost machine does not end it (waitForVMReturn). A stop before the end
-// keeps its own reason.
 func stopEnvironment(tx *sql.Tx, runID, reason string, started bool) error {
 	_, err := tx.Exec(`UPDATE runs SET state = ?, reason = ?, question = '', summary = '', take_over_by_id = '',
 		take_over_by_name = '' WHERE id = ? AND (state = ? OR (state = ? AND NOT ?))`, dispatcherapi.StateStopped, reason,
@@ -157,8 +113,6 @@ func stopEnvironment(tx *sql.Tx, runID, reason string, started bool) error {
 	return err
 }
 
-// endEnvironmentByCall ends a dev environment's running Execution at the
-// wrapper's end call, in endExecution's transaction.
 func endEnvironmentByCall(tx *sql.Tx, runID, id, account string, end dispatcherapi.ExecutionEnd, at time.Time) error {
 	reason := endCallReason(end)
 	lost := lostReason(end.Reason)
@@ -194,9 +148,6 @@ func endEnvironmentByCall(tx *sql.Tx, runID, id, account string, end dispatchera
 	return recordEvent(tx, at, runID, eventExecutionEnded, details)
 }
 
-// endEnvironmentWithNoCall sets the Run of a dev environment's Execution
-// that ended with no end call, in endWithNoCall's transaction: the
-// Execution is ended already.
 func endEnvironmentWithNoCall(tx *sql.Tx, runID, id, reason string, exitCode *int, lost string, started bool,
 	at time.Time) error {
 	if lost == "" {
@@ -217,9 +168,6 @@ func endEnvironmentWithNoCall(tx *sql.Tx, runID, id, reason string, exitCode *in
 	return recordNoCallEnd(tx, runID, id, reason, exitCode, at)
 }
 
-// checkStartKind checks the kind and the machine kind of a start, and
-// gives the environment machine kind of a dev environment (zero for a
-// task Run), or the problem.
 func (c Config) checkStartKind(start dispatcherapi.StartRun) (MachineKind, string) {
 	switch start.Kind {
 	case "", dispatcherapi.RunTask:
@@ -253,10 +201,6 @@ func (c Config) checkStartKind(start dispatcherapi.StartRun) (MachineKind, strin
 	return k, ""
 }
 
-// environmentKind is the environment machine kind that name selects:
-// the kind of that name, else the one environment kind whose name ends
-// with -<name>, so that a person can give a region, such as us-east1
-// for dev-us-east1. Two such kinds select none.
 func (c Config) environmentKind(name string) (MachineKind, bool) {
 	if k, ok := c.MachineKind(name); ok {
 		return k, k.Purpose == PurposeEnvironment
@@ -273,8 +217,6 @@ func (c Config) environmentKind(name string) (MachineKind, bool) {
 	return found[0], true
 }
 
-// poolFull is the error of a start on an environment machine kind that
-// has its maximum of environments that are not ended.
 type poolFull struct {
 	kind   string
 	n, max int
@@ -285,16 +227,8 @@ func (e *poolFull) Error() string {
 		e.max)
 }
 
-// endedStates are the states of a Run that ended.
 var endedStates = []string{dispatcherapi.StateStopped, dispatcherapi.StateDone, dispatcherapi.StateFailed}
 
-// insertEnvironmentRun adds the queued environment Run r on its machine
-// kind, which has the maximum max. The count and the insert are one
-// transaction, so two starts at the same time cannot both take its last
-// place. The count is of the kind's environments that are not ended, and
-// of the kind's VMs that are not deleted whose Run ended: a VM whose
-// delete fails, or waits for the save at the end, is still a VM of the
-// pool. At the maximum, it gives a *poolFull.
 func (s *store) insertEnvironmentRun(r storedRun, max int) error {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -320,9 +254,6 @@ func (s *store) insertEnvironmentRun(r storedRun, max int) error {
 	return s.commit(tx)
 }
 
-// asEnvironment makes the queued Run of the person p a dev environment
-// on the machine kind k: a take-over by p from its first Execution. A
-// fresh one restores no save of an earlier dev environment.
 func (run *storedRun) asEnvironment(k MachineKind, p person, fresh bool) {
 	run.Kind = dispatcherapi.RunEnvironment
 	run.fresh = fresh
@@ -336,20 +267,10 @@ func (run *storedRun) asEnvironment(k MachineKind, p person, fresh bool) {
 	run.Reason = reasonQueuedToStartInATerminal(p.email)
 }
 
-// The VM of a dev environment. Each dev environment has its own VM: the
-// Dispatcher runs the operator's create command when the Run is queued,
-// places the Run's Execution only on the node of the VM's name, and runs
-// the operator's delete command when the Run ended. vmLoop (vms.go) runs
-// the commands that vmCommands gives.
-
 // maxVMName is the longest VM name: the limit of a Google Cloud instance
 // name.
 const maxVMName = 63
 
-// environmentVM is the name of the VM of the dev environment runID, and
-// of its Nomad node: env-<run id>, lowercase, with each character that
-// is not a-z, 0-9 or - changed to -, at most maxVMName characters, with
-// no - at the end. A Run id is 16 lowercase letters and digits.
 func environmentVM(runID string) string {
 	name := []byte("env-" + strings.ToLower(runID))
 	for i, c := range name {
@@ -360,16 +281,12 @@ func environmentVM(runID string) string {
 	return strings.TrimRight(string(name[:min(len(name), maxVMName)]), "-")
 }
 
-// environmentProblems names each command of the dev environments' VMs
-// that is absent when the operator has an environment kind.
 func (c Config) environmentProblems() []string {
 	kinds := c.machineKindNames(PurposeEnvironment)
 	if len(kinds) == 0 {
 		return nil
 	}
 	var problems []string
-	// With no disk delete command, each kept disk would stay, and cost,
-	// for ever.
 	for _, setting := range []struct{ name, value, what string }{
 		{EnvEnvironmentCreate, c.EnvironmentCreate, "makes the VM {vm}"},
 		{EnvEnvironmentDelete, c.EnvironmentDelete, "deletes the VM {vm}"},
@@ -384,11 +301,6 @@ func (c Config) environmentProblems() []string {
 	return problems
 }
 
-// environmentCommand is the command line of cmd, from the operator's
-// template: {vm} (or {disk} for a disk delete) becomes the name of the
-// command's target, {kind} the machine kind, and {previous_disk} becomes
-// previous, the kept disk that a create gives the VM ("" is none). Each
-// name has only the characters of shellSafe, so it needs no quotes.
 func (c Config) environmentCommand(cmd vmCommand, previous string) (string, error) {
 	op := vmOps[cmd.op]
 	template := op.template(c)
@@ -397,7 +309,6 @@ func (c Config) environmentCommand(cmd vmCommand, previous string) (string, erro
 		return "", fmt.Errorf("%s is not set: the Dispatcher cannot run the %s command of the %s %s", op.setting,
 			cmd.op, op.noun, cmd.target())
 	}
-	// previous is the one name that can be empty.
 	for _, name := range []struct{ what, value string }{{op.noun, cmd.target()}, {"machine kind", cmd.machineKind},
 		{"kept disk", cmp.Or(previous, "none")}} {
 		if !shellSafe.MatchString(name.value) {
@@ -409,22 +320,12 @@ func (c Config) environmentCommand(cmd vmCommand, previous string) (string, erro
 		Replace(template), nil
 }
 
-// shellSafe is a word that sh reads as itself.
 var shellSafe = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
 
-// The start of a dev environment's Execution: the wrapper's step call
-// at the end of each start step (dispatcherapi.StartStep) records a run
-// event with the step's time, so that a person sees which step is slow.
-// The step of the shell sets the Execution's ready_at: the CLI waits for
-// it before it prints the attach command.
-
-// eventStartStep is the run event of a start step.
 const eventStartStep = "start_step"
 
-// startSteps are the start steps that the step call takes.
 var startSteps = []string{dispatcherapi.StepCloned, dispatcherapi.StepSetup, dispatcherapi.StepReady}
 
-// startStep records a start step of a running Execution.
 func (d *Dispatcher) startStep(w http.ResponseWriter, r *http.Request, e storedExecution) {
 	var step dispatcherapi.StartStep
 	if !decode(w, r, &step, "the body must be a JSON object with step and at") {
@@ -445,10 +346,6 @@ func (d *Dispatcher) startStep(w http.ResponseWriter, r *http.Request, e storedE
 	}
 }
 
-// recordStartStep records the start step of the running Execution at at:
-// the run event, with the seconds from the Execution's start (both on
-// the Dispatcher's clock), and ready_at for the step of the shell. A
-// repeat of that step keeps the first ready_at.
 func (s *store) recordStartStep(executionID string, step dispatcherapi.StartStep, at time.Time) error {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -481,9 +378,6 @@ func (s *store) recordStartStep(executionID string, step dispatcherapi.StartStep
 	return s.commit(tx)
 }
 
-// listEnvironments lists the dev environments of the person that are not
-// ended, newest first, each with its Executions: the attach command is on
-// the last one.
 func (d *Dispatcher) listEnvironments(w http.ResponseWriter, r *http.Request, p person) {
 	runs, err := d.store.environments(p)
 	if err != nil {
@@ -496,8 +390,6 @@ func (d *Dispatcher) listEnvironments(w http.ResponseWriter, r *http.Request, p 
 	writeJSON(w, http.StatusOK, dispatcherapi.Runs{Runs: runs})
 }
 
-// environments reads the dev environments that the person p started and
-// that are not ended, newest first, with their Executions.
 func (s *store) environments(p person) ([]dispatcherapi.Run, error) {
 	rows, err := s.db.Query(`SELECT id FROM runs WHERE organization_id = ? AND kind = ? AND started_by_kind = ''
 		AND started_by_id = ? AND state NOT IN `+inList(len(endedStates))+` ORDER BY created_at DESC, id DESC`,
@@ -532,54 +424,17 @@ func (s *store) environments(p person) ([]dispatcherapi.Run, error) {
 	return runs, nil
 }
 
-// The restore of a dev environment. The first Execution of a dev
-// environment restores the newest save that exists of the person's dev
-// environments of the same Project and base branch, unless the person
-// started it fresh. An Execution after an earlier one of the same Run
-// restores the Run's own save first. An Execution can have a save when
-// its end call said that it pushed one (saved), also before its shell (a
-// checkpoint that came back with its VM saves at the end), and when it
-// had no end call after its shell was ready (it can have pushed a
-// checkpoint). An Execution whose save at the end failed (not_saved)
-// made no save after its last checkpoint. An Execution that made no save
-// (the person changed nothing) does not hide the save of an earlier one.
-//
-// Only the wrapper knows if a WIP ref has a save. So the Restore names
-// each Run that can have one, newest first (Restore, then Restore.Older),
-// and the wrapper restores the first whose ref has a save of one of the
-// Executions that it names. When the newest one has none, the shell says
-// that its save at the end failed, or was not made, and names the save
-// that came back.
-
-// endSaveWait is the longest time that a dev environment waits, from its
-// start, for an earlier dev environment of the same branch whose
-// Execution has not ended (savingEnvironment). It is the wrapper's time
-// for the save at the end (2 minutes), with a margin for the other steps
-// of the end and the end call.
 const endSaveWait = 5 * time.Minute
 
-// reasonWaitingForSave is the reason of a dev environment that waits for
-// the save at the end of the dev environment run.
 func reasonWaitingForSave(run string) string {
 	return fmt.Sprintf("waiting for the save of %s: that dev environment ended, and its wrapper saves the work at "+
 		"its end (at most %d minutes)", run, int(endSaveWait.Minutes()))
 }
 
-// sameKeySQL joins the Run r to the Run me when the two have the same
-// Organization, Project, kind, person and base branch: the key of a
-// restore, and of the kept disk that a new VM mounts (disks.go).
 const sameKeySQL = `r.organization_id = me.organization_id AND r.project_id = me.project_id AND r.kind = me.kind
 	AND r.started_by_kind = me.started_by_kind AND r.started_by_id = me.started_by_id
 	AND r.base_branch = me.base_branch`
 
-// savingEnvironment is the newest ended dev environment, of the same
-// Organization, Project, person and base branch as the dev environment
-// runID, that has an Execution that has not ended ("": none). A stop ends
-// the Run at once, but its wrapper still runs the save at the end: the
-// next dev environment of the branch must restore that save, not an older
-// one. A fresh dev environment restores no save, so it does not wait.
-// After endSaveWait from the start of runID, it waits no more, and the
-// restore continues with the saves that exist.
 func savingEnvironment(tx *sql.Tx, runID string, at time.Time) (string, error) {
 	var run string
 	err := tx.QueryRow(`SELECT r.id FROM runs me JOIN runs r ON `+sameKeySQL+` AND r.id != me.id
@@ -595,12 +450,6 @@ func savingEnvironment(tx *sql.Tx, runID string, at time.Time) (string, error) {
 	return run, err
 }
 
-// environmentRestore is the Restore of the new Execution execution of
-// the dev environment runID (nil: no save to restore). The candidates are
-// the Run itself, then the ended dev environments that are not closed (a
-// closed Run's WIP ref is deleted) of the same Organization, Project,
-// person and base branch, each Run one time, in the order of its newest
-// such Execution's end.
 func environmentRestore(tx *sql.Tx, runID, execution string) (*dispatcherapi.Restore, error) {
 	rows, err := tx.Query(`SELECT r.id, e.id, e.ended_at, e.machine_lost, e.taken_over_by_name, e.not_saved
 		FROM runs me JOIN runs r ON `+sameKeySQL+`
@@ -649,8 +498,6 @@ func environmentRestore(tx *sql.Tx, runID, execution string) (*dispatcherapi.Res
 	return &restore, nil
 }
 
-// addSaves gives each candidate the commits of the saves that the wrapper
-// recorded for its Executions (dispatcherapi.Restore.Saves).
 func addSaves(tx *sql.Tx, candidates []dispatcherapi.Restore) error {
 	of := map[string]int{}
 	var ids []string
@@ -676,16 +523,8 @@ func addSaves(tx *sql.Tx, candidates []dispatcherapi.Restore) error {
 	return rows.Err()
 }
 
-// commitID is a git commit id: SHA-1 or SHA-256.
 var commitID = regexp.MustCompile(`^([0-9a-f]{40}|[0-9a-f]{64})$`)
 
-// recordSave is the wrapper's saves call. The wrapper of a dev
-// environment records the commit of each work-in-progress save before it
-// pushes it, and the restore of a dev environment accepts only a recorded
-// commit. Only the Execution's workload identity can record. So the agent
-// of a task Run, which has the forge token, cannot make a commit that it
-// pushed to a dev environment's WIP ref into a save that a dev VM
-// restores. A task Run's wrapper records nothing.
 func (d *Dispatcher) recordSave(w http.ResponseWriter, r *http.Request, e storedExecution) {
 	if e.kind != dispatcherapi.RunEnvironment {
 		writeProblem(w, http.StatusConflict, "only the wrapper of a dev environment records its saves")
@@ -706,8 +545,6 @@ func (d *Dispatcher) recordSave(w http.ResponseWriter, r *http.Request, e stored
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// recordSave records the commit of a save of the Execution. A second
-// record of the same commit changes nothing.
 func (s *store) recordSave(execution, commit string) error {
 	_, err := s.db.Exec(`INSERT OR IGNORE INTO execution_saves (execution_id, commit_id) VALUES (?, ?)`, execution,
 		commit)

@@ -1,27 +1,3 @@
-// Package fakehc is the fake Take-over of Seam 3: an hc program (the
-// terminal core of a take-over) that keeps its terminals as files in a
-// directory, so that a test can be the person at the terminal: see what
-// the program shows, type lines, and leave. No test may reach the real hc
-// of the dev box.
-//
-// The program knows the commands of hc that the wrapper uses:
-//
-//	hc server start                     starts the core, when no core runs
-//	hc server status --json             prints {"pid","holders":[{"pid"}]}
-//	hc run --bg --json [--name N] [--cwd D] [--no-notify] -- ARGV...
-//	                                    starts ARGV in a new terminal; prints {"address":"t1"}
-//	hc get --json T                     prints {"address","state":"live"|"finished","exit_code",
-//	                                    "status":{"app","state"}|null,"status_ms","pid"}
-//	hc kill T                           ends T's program (SIGTERM), and waits for it
-//	hc rm T                             does nothing: the test can still read T
-//
-// The core is a process, as the real one: hc server start starts it,
-// and it starts each terminal's holder as its child. So a terminal runs
-// in the core's cgroup, not in the cgroup of the hc run command: a core
-// that started outside the Execution's cgroup (StartCore, as a person's
-// early hc connect) runs its terminals outside it. A terminal's program
-// runs under its holder: its stdin gets each line that the test types,
-// and closes when the test leaves; its stdout and stderr are the screen.
 package fakehc
 
 import (
@@ -39,36 +15,27 @@ import (
 	"time"
 )
 
-// EnvDir names the directory of the fake hc's state.
 const EnvDir = "FAKE_HC_DIR"
 
-// holdCommand is the holder's command, and coreCommand the core's (not
-// commands of the real hc).
 const (
 	holdCommand = "__hold"
 	coreCommand = "__core"
 )
 
-// HC is the state of one fake hc, as the test controls it.
 type HC struct{ dir string }
 
-// New makes a fake hc with its state in dir.
 func New(dir string) (*HC, error) {
 	if err := os.MkdirAll(dir, 0o777); err != nil {
 		return nil, err
 	}
-	// As root, the run user runs hc: it writes here.
 	if err := os.Chmod(dir, 0o777); err != nil {
 		return nil, err
 	}
 	return &HC{dir: dir}, nil
 }
 
-// Dir is the state directory, for EnvDir.
 func (h *HC) Dir() string { return h.dir }
 
-// Terminals gives the addresses of the terminals that hc run started, in
-// order.
 func (h *HC) Terminals() []string {
 	entries, _ := os.ReadDir(h.dir)
 	var list []string
@@ -86,8 +53,6 @@ func number(address string) int {
 	return n
 }
 
-// WaitForTerminal waits up to timeout for the nth terminal (from 1), and
-// gives its address.
 func (h *HC) WaitForTerminal(n int, timeout time.Duration) (string, error) {
 	deadline := time.Now().Add(timeout)
 	for {
@@ -104,13 +69,11 @@ func (h *HC) WaitForTerminal(n int, timeout time.Duration) (string, error) {
 	}
 }
 
-// Screen gives what the terminal's program wrote.
 func (h *HC) Screen(address string) string {
 	b, _ := os.ReadFile(filepath.Join(h.dir, address, "screen"))
 	return string(b)
 }
 
-// WaitForScreen waits up to timeout until the screen holds text.
 func (h *HC) WaitForScreen(address, text string, timeout time.Duration) (string, error) {
 	deadline := time.Now().Add(timeout)
 	for {
@@ -125,7 +88,6 @@ func (h *HC) WaitForScreen(address, text string, timeout time.Duration) (string,
 	}
 }
 
-// Type types line and Enter into the terminal, as the person.
 func (h *HC) Type(address, line string) error {
 	f, err := os.OpenFile(filepath.Join(h.dir, address, "typed"), os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o666)
 	if err != nil {
@@ -138,9 +100,6 @@ func (h *HC) Type(address, line string) error {
 	return err
 }
 
-// SetStatus sets the program's status that hc get gives: its state
-// (idle, working, done, blocked or error), changed at at. With no
-// SetStatus, the status is null, as for a program that said none.
 func (h *HC) SetStatus(address, state string, at time.Time) error {
 	b, err := json.Marshal(terminalStatus{State: state, MS: at.UnixMilli()})
 	if err != nil {
@@ -153,9 +112,6 @@ func (h *HC) SetStatus(address, state string, at time.Time) error {
 	return os.Rename(tmp, filepath.Join(h.dir, address, "status"))
 }
 
-// Reads gives the count of the hc get commands of the terminal that
-// started. A get counts before it reads the status, so a read that Reads
-// counts after SetStatus gives that status.
 func (h *HC) Reads(address string) int {
 	info, err := os.Stat(filepath.Join(h.dir, address, "reads"))
 	if err != nil {
@@ -164,25 +120,20 @@ func (h *HC) Reads(address string) int {
 	return int(info.Size())
 }
 
-// terminalStatus is the file of SetStatus.
 type terminalStatus struct {
 	State string `json:"state"`
 	MS    int64  `json:"ms"`
 }
 
-// Leave closes the program's stdin, as a person who leaves the harness.
 func (h *HC) Leave(address string) error {
 	return os.WriteFile(filepath.Join(h.dir, address, "leave"), nil, 0o666)
 }
 
-// Finished tells if the terminal's program ended.
 func (h *HC) Finished(address string) bool {
 	_, err := os.Stat(filepath.Join(h.dir, address, "exit"))
 	return err == nil
 }
 
-// Core gives the environment of the last core that started, and its user
-// id (-1: no core started).
 func (h *HC) Core() (env []string, uid int) {
 	b, err := os.ReadFile(filepath.Join(h.dir, "core"))
 	if err != nil {
@@ -198,7 +149,6 @@ func (h *HC) Core() (env []string, uid int) {
 	return core.Env, core.UID
 }
 
-// Main is the hc program. args are the arguments after its name.
 func Main(args []string, getenv func(string) string, stdout, stderr io.Writer) int {
 	dir := getenv(EnvDir)
 	if dir == "" {
@@ -221,7 +171,6 @@ func Main(args []string, getenv func(string) string, stdout, stderr io.Writer) i
 			break
 		}
 		if livePID(dir) > 0 {
-			// As the real hc: a core runs, so nothing happens.
 			break
 		}
 		var cmd *exec.Cmd
@@ -235,7 +184,6 @@ func Main(args []string, getenv func(string) string, stdout, stderr io.Writer) i
 	case "kill":
 		err = kill(dir, args[1:], stdout)
 	case "rm":
-		// The fake keeps a finished terminal, for the test to read.
 		_, err = address(args[1:])
 	case holdCommand:
 		return hold(dir, args[1:])
@@ -251,8 +199,6 @@ func Main(args []string, getenv func(string) string, stdout, stderr io.Writer) i
 	return 0
 }
 
-// run starts the holder of a new terminal, and waits until its program
-// started.
 func run(dir string, args []string, stdout io.Writer) error {
 	cwd, bg := "", false
 	var argv []string
@@ -300,7 +246,6 @@ func run(dir string, args []string, stdout io.Writer) error {
 		return err
 	}
 	b, _ := json.Marshal(argv)
-	// The argv file comes last: with it, the core starts the holder.
 	if err := os.WriteFile(filepath.Join(tdir, "argv.new"), b, 0o666); err != nil {
 		return err
 	}
@@ -323,8 +268,6 @@ func run(dir string, args []string, stdout io.Writer) error {
 	return json.NewEncoder(stdout).Encode(map[string]any{"address": address})
 }
 
-// hold runs the terminal's program: the typed lines go to its stdin, and
-// its output to the screen. It writes the exit code at the end.
 func hold(dir string, args []string) int {
 	if len(args) != 1 {
 		return 2
@@ -356,7 +299,6 @@ func hold(dir string, args []string) int {
 		return finish(127)
 	}
 	os.WriteFile(filepath.Join(tdir, "pid"), []byte(strconv.Itoa(cmd.Process.Pid)), 0o666)
-	// The person: each new byte of typed goes to stdin; leave closes it.
 	go func() {
 		defer in.Close()
 		var sent int64
@@ -393,7 +335,6 @@ func address(args []string) (string, error) {
 	return "", errors.New("give a terminal")
 }
 
-// get prints the terminal's state.
 func get(dir string, args []string, stdout io.Writer) error {
 	t, err := address(args)
 	if err != nil {
@@ -403,7 +344,6 @@ func get(dir string, args []string, stdout io.Writer) error {
 	if _, err := os.Stat(tdir); err != nil {
 		return fmt.Errorf("not_found: no terminal %s", t)
 	}
-	// One byte for each get, for Reads.
 	reads, err := os.OpenFile(filepath.Join(tdir, "reads"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o666)
 	if err != nil {
 		return err
@@ -428,7 +368,6 @@ func get(dir string, args []string, stdout io.Writer) error {
 	return json.NewEncoder(stdout).Encode(state)
 }
 
-// kill ends the terminal's program and waits up to 5 s for its end.
 func kill(dir string, args []string, stdout io.Writer) error {
 	t, err := address(args)
 	if err != nil {
@@ -452,10 +391,6 @@ func kill(dir string, args []string, stdout io.Writer) error {
 	return errors.New("the terminal's program did not end in 5 s")
 }
 
-// StartCore starts a core from the test's process, so outside the
-// Execution's cgroup, as a person's 'sudo -u <run user> hc connect'
-// starts one before the wrapper's. program is the fake hc program, and
-// attr can set the core's user. The test ends the core it gives.
 func (h *HC) StartCore(program string, attr *syscall.SysProcAttr) (*exec.Cmd, error) {
 	cmd, err := coreCmd(program)
 	if err != nil {
@@ -466,7 +401,6 @@ func (h *HC) StartCore(program string, attr *syscall.SysProcAttr) (*exec.Cmd, er
 	return cmd, startCore(h.dir, cmd)
 }
 
-// coreCmd is the command of the core: program, or this hc program.
 func coreCmd(program string) (*exec.Cmd, error) {
 	path := program
 	if path == "" {
@@ -478,16 +412,13 @@ func coreCmd(program string) (*exec.Cmd, error) {
 	}
 	cmd := exec.Command(path, coreCommand)
 	if program == "" {
-		// The name chooses the program of the test binary.
 		cmd.Args[0] = os.Args[0]
 	}
 	cmd.Env = os.Environ()
-	// Its own session: it stays when hc server start exits.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	return cmd, nil
 }
 
-// startCore starts cmd, the core, and waits until it runs.
 func startCore(dir string, cmd *exec.Cmd) error {
 	if cmd.SysProcAttr == nil {
 		cmd.SysProcAttr = &syscall.SysProcAttr{}
@@ -507,8 +438,6 @@ func startCore(dir string, cmd *exec.Cmd) error {
 	}
 }
 
-// livePID gives the pid of the core that runs (0: none). A core that the
-// end killed can stay as a zombie, with no command line: it does not run.
 func livePID(dir string) int {
 	b, err := os.ReadFile(filepath.Join(dir, "core"))
 	if err != nil {
@@ -527,9 +456,6 @@ func livePID(dir string) int {
 	return c.PID
 }
 
-// core is the core's process: it records its user and environment, and
-// starts the holder of each new terminal as its child, so in its cgroup.
-// It runs until it is killed.
 func core(dir string) int {
 	b, _ := json.Marshal(map[string]any{"uid": os.Getuid(), "env": os.Environ(), "pid": os.Getpid()})
 	tmp := filepath.Join(dir, fmt.Sprintf("core.%d", os.Getpid()))
@@ -566,8 +492,6 @@ func core(dir string) int {
 	}
 }
 
-// status prints the pid of the core that runs, and of the holder of
-// each terminal whose program runs.
 func status(dir string, stdout io.Writer) error {
 	pid := livePID(dir)
 	if pid <= 0 {

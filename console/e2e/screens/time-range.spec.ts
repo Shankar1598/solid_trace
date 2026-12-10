@@ -2,10 +2,6 @@ import { test, expect, type Page } from '@playwright/test'
 import { openLogs } from '../support/logs'
 import { shoot, useTheme, watchErrors } from '../support/screens'
 
-// The time-range picker open: its quick ranges with the current one marked,
-// a typed range read back, a typed range it can't read, and a quick range
-// longer than the Project's Retention with its reason.
-
 test.beforeEach(async ({ page }, info) => { await useTheme(page, info) })
 
 const picker = (page: Page) => page.getByRole('dialog')

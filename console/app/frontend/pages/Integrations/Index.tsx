@@ -14,7 +14,6 @@ import { toast } from 'sonner'
 
 interface IntegrationsIndexProps {
   integrations: Integration[]
-  /** Only an Admin deletes a Factory Integration. */
   can_manage_factory: boolean
 }
 

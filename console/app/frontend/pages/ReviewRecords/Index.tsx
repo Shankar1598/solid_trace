@@ -16,11 +16,6 @@ type ReviewRecordsProps =
 
 const DESCRIPTION = 'The newest Review record of each PR: what the reviews found, what happened to each finding, and what they missed.'
 
-/**
- * The Review records page of Coding agents: one row for each PR whose
- * open-pr or update-pr session uploaded with its Agent session, the PR
- * stored last first.
- */
 export default function ReviewRecordsIndex({ review_records: view }: { review_records: ReviewRecordsProps }) {
   return (
     <DashboardLayout>

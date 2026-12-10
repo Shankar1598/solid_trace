@@ -1,9 +1,5 @@
 # frozen_string_literal: true
 
-# The Sections of a Dashboard: add, rename, move and delete. Any member can do
-# each, as with the Dashboard's charts. The page posts through Inertia and is
-# redirected; JSON gets JSON back. A deleted Section's charts stay on the
-# Dashboard with no Section.
 class DashboardSectionsController < ApplicationController
   include DashboardView
 
@@ -11,13 +7,10 @@ class DashboardSectionsController < ApplicationController
   before_action :set_dashboard
   before_action :set_section, only: %i[update destroy]
 
-  # POST with section: {title, position}. With no position, it goes last.
   def create
     save(@dashboard.sections.new(title: section_params[:title]), notice: "Section added.", status: :created)
   end
 
-  # PATCH with section: {title, position}, each only to change it. A position
-  # moves the Section there, from 0, and moves the others to make room.
   def update
     @section.title = section_params[:title] if section_params.key?(:title)
     save(@section, notice: "Section saved.")

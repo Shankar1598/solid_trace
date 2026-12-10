@@ -1,18 +1,6 @@
 # frozen_string_literal: true
 
 module Oauth
-  # Console's factory token: the access token that Console's server makes
-  # for the signed-in user when it calls the Dispatcher for them (the Stop
-  # button, the Factory section, the Factory Integration). It has only the
-  # factory Scope, acts in one Organization of the user, and works for
-  # LASTS from when it is made. There is no refresh.
-  #
-  # It is not stored. The secret is the user, the Organization and the
-  # times, signed with a key from secret_key_base, after PREFIX. So it is
-  # not an API token or an OAuth token: EventStore, which reads only their
-  # tables, never accepts it, and the API tokens page never lists it. The
-  # check (BearerToken) reads the membership each time, so it stops at once
-  # when the user leaves the Organization.
   class ConsoleToken
     PREFIX = "stc_"
     LASTS = 5.minutes
@@ -21,8 +9,6 @@ module Oauth
 
     attr_reader :user, :organization, :issued_at, :expires_at
 
-    # The secret of a new token for user in organization, one of the user's
-    # Organizations. Raises ArgumentError for any other Organization.
     def self.issue(user:, organization:, now: Time.current)
       unless user.organization_users.exists?(organization_id: organization.id)
         raise ArgumentError, "#{user.email} is not a member of #{organization.slug}"
@@ -33,8 +19,6 @@ module Oauth
       PREFIX + verifier.generate(payload, expires_at: expires_at, purpose: PURPOSE)
     end
 
-    # The live token whose secret this is: signed by Console, not expired,
-    # and its user still a member of its Organization. Nil otherwise.
     def self.find_live(secret)
       return unless secret.is_a?(String) && secret.start_with?(PREFIX)
 
@@ -67,7 +51,6 @@ module Oauth
       organization.id
     end
 
-    # A Console token is not stored, so no use is recorded.
     def touch_last_used; end
   end
 end

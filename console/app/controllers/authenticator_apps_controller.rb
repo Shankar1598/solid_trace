@@ -1,11 +1,5 @@
 # frozen_string_literal: true
 
-# The Authenticator app, outside any Organization's pages: the set-up page
-# shows a QR code and the secret as text, a code from the app confirms it
-# with proof it's the user (User#add_factor), and removing it needs a
-# second-step answer in the same request. ?org= names
-# one of the user's Organizations to return to once it's set up. Confirming
-# and removing are rate-limited as signing in is.
 class AuthenticatorAppsController < ApplicationController
   include ShowsRecoveryCodes
   include UsesPasskeys
@@ -25,20 +19,13 @@ class AuthenticatorAppsController < ApplicationController
       secret: current_user.authenticator_secret,
       uri: current_user.authenticator_uri,
       qr_code: RQRCode::QRCode.new(current_user.authenticator_uri).as_svg(module_size: 4, use_path: true, viewbox: true).sub(/\A<\?xml[^>]*>/, ""),
-      # requires_two_factor says it was the Organization's Require two-factor
-      # that sent the user here; to_approval_page, that the set-up returns
-      # to the approval page that sent them (ReturnsToOrganization).
       return_organization: return_organization && {
         name: return_organization.name,
         slug: return_organization.slug,
         requires_two_factor: return_organization.require_two_factor,
         to_approval_page: kept_return_path.present?,
       },
-      # A Passkey, added on Settings → User, is Two-factor too.
       passkeys_here: passkeys_here?,
-      # How confirming proves it's the user (User#add_factor): their
-      # password, or, once they have Two-factor (Passkeys), a Recovery code
-      # or one of their Passkeys for this host.
       proof: {
         two_factor: current_user.two_factor?,
         passkey: passkeys_here? && current_user.passkeys.exists?(host: passkey_offer.host),
@@ -46,7 +33,6 @@ class AuthenticatorAppsController < ApplicationController
     }
   end
 
-  # Confirming needs proof it's the user too (User#add_factor).
   def create
     if current_user.add_factor(factor_proof, keep_session: Current.session) { current_user.confirm_authenticator_app(params[:code]) }
       redirect_showing_recovery_codes current_user.new_recovery_codes, continue_to: return_url, notice: "Two-factor is on."

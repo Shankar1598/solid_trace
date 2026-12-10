@@ -16,10 +16,7 @@ import (
 // An error result ends the turn: at it, the Execution ends with the
 // reason EndUsageLimit.
 type usageLimit struct {
-	// seen is true after a rejected rate_limit_event or an assistant
-	// rate_limit error.
-	seen bool
-	// resetsAt is the reset time that the stream gave (nil: none yet).
+	seen     bool
 	resetsAt *time.Time
 }
 
@@ -27,11 +24,8 @@ type usageLimit struct {
 // as "Claude AI usage limit reached|1763150400".
 var resetSuffix = regexp.MustCompile(`\|(\d{9,11})\s*$`)
 
-// limitWords are the words of a result text that reports the usage
-// limit.
 var limitWords = []string{"usage limit", "hit your limit"}
 
-// event reads one event of the stream that is not a result.
 func (u *usageLimit) event(ev map[string]any) {
 	switch {
 	case ev["type"] == "rate_limit_event":
@@ -57,8 +51,6 @@ func (u *usageLimit) event(ev map[string]any) {
 	}
 }
 
-// text keeps the reset time at the end of a limit text, if the stream
-// gave none before.
 func (u *usageLimit) text(text string) {
 	if u.resetsAt != nil {
 		return

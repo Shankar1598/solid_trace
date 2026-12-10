@@ -4,13 +4,8 @@ import { rails } from '../support/rails'
 import { expectEditorText, last24h, openLogs, runBy, settled } from '../support/logs'
 import { failedLoad, watchErrors } from '../support/screens'
 
-// Copy link in the explorer bar, and the command palette (Cmd/Ctrl+K): a
-// Project's Logs, the pages, recent Queries and actions.
-
 test.use({ permissions: ['clipboard-read', 'clipboard-write'] })
 
-// The Dispatcher URL is shared dev state: the test of the pages needs it empty
-// (no Factory), so the file sets it empty and puts back what it read.
 let dispatcherUrl = ''
 test.beforeAll(() => {
   dispatcherUrl = rails('print InstanceSetting.current.dispatcher_url.to_s')
@@ -48,7 +43,6 @@ const search = (page: Page) => page.getByLabel('Search the palette')
 
 test('Cmd+K jumps to a recent Query from another page', async ({ page }) => {
   const errors = watchErrors(page, [failedLoad(503)])
-  // A Query run in Query mode is recorded as recent.
   const query = `['${PROJECT}']\n| where level == "warn"\n| take ${100 + Math.floor(Math.random() * 900)}`
   await openLogs(page, last24h('query'))
   const box = page.getByLabel('Query', { exact: true })
@@ -73,7 +67,6 @@ test('the palette lists Projects\' Logs, pages and actions, and the sidebar open
   const errors = watchErrors(page, [failedLoad(503)])
   await page.goto(`/${ORG}/issues`)
 
-  // The Runs page is the Factory's: with no Dispatcher URL, the sidebar and the palette have none.
   await expect(page.getByRole('link', { name: 'Issues', exact: true })).toBeVisible()
   await expect(page.getByRole('link', { name: 'Runs', exact: true })).toHaveCount(0)
 
@@ -84,7 +77,6 @@ test('the palette lists Projects\' Logs, pages and actions, and the sidebar open
   }
   await expect(palette(page).getByRole('option', { name: /^Runs/ })).toHaveCount(0)
 
-  // An action: the theme flips.
   const dark = () => page.evaluate(() => document.documentElement.classList.contains('dark'))
   const before = await dark()
   await search(page).fill('theme')
@@ -96,14 +88,12 @@ test('the palette lists Projects\' Logs, pages and actions, and the sidebar open
   await search(page).press('Enter')
   await expect.poll(dark).toBe(before)
 
-  // A Project's Logs.
   await page.keyboard.press('Control+k')
   await search(page).fill('logs solid')
   await palette(page).getByRole('option').first().click()
   await expect(page).toHaveURL(new RegExp(`/projects/${PROJECT}/logs`))
   await settled(page)
 
-  // Cmd+K again closes it, and the next opening starts with an empty search.
   await page.keyboard.press('Control+k')
   await expect(palette(page)).toBeVisible()
   await search(page).fill('theme')

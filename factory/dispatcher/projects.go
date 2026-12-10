@@ -11,16 +11,10 @@ import (
 	"strings"
 )
 
-// solidTraceProject is a Project as SolidTrace lists it.
 type solidTraceProject struct {
 	id, slug string
 }
 
-// listProjects asks SolidTrace for the Organization's Projects, with the
-// Dispatcher's own token, through the MCP server's list_projects tool:
-// it is SolidTrace's public API that gives each Project's id. The token
-// needs the mcp:read scope (the Dispatcher's token has it for its child
-// tokens).
 func (d *Dispatcher) listProjects(ctx context.Context, org organization) ([]solidTraceProject, error) {
 	request, _ := json.Marshal(map[string]any{
 		"jsonrpc": "2.0", "id": 1, "method": "tools/call",
@@ -74,7 +68,6 @@ func (d *Dispatcher) listProjects(ctx context.Context, org organization) ([]soli
 	if answer.Result.IsError {
 		return nil, errors.New(text)
 	}
-	// The text is the JSON answer, then a line with the Console link.
 	text, _, _ = strings.Cut(text, "\nConsole: ")
 	var listed struct {
 		Projects []struct {
@@ -92,8 +85,6 @@ func (d *Dispatcher) listProjects(ctx context.Context, org organization) ([]soli
 	return projects, nil
 }
 
-// solidTraceFailure answers a request when SolidTrace could not list the
-// Projects.
 func (d *Dispatcher) solidTraceFailure(w http.ResponseWriter, org organization, err error) {
 	if errors.Is(err, errCallerRefused) {
 		d.log.Error("SolidTrace refuses the Dispatcher's own token")

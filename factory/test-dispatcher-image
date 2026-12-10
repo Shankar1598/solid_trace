@@ -1,14 +1,4 @@
 #!/usr/bin/env bash
-# The test of the Dispatcher's image (factory/Dockerfile). In one command it builds the
-# image as the release job does, runs it, checks it, and deletes its container, volume
-# and image. Exit 0 when each check passes.
-#
-#   factory/test-dispatcher-image
-#   TEST_ONLY='<regex>' factory/test-dispatcher-image   only the checks whose names match
-#
-# It needs Docker and the internet (the Go modules and Debian's packages). The container
-# uses the host's network, as the reference configuration does (factory/reference), and
-# listens on 127.0.0.2, a loopback address that stands for the server VM's private address.
 set -uo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -46,7 +36,6 @@ check() {
 }
 run() { docker run --rm --memory 256m "$@"; }
 
-# Each setting of the Dispatcher that this test gives it (docs/factory.md).
 settings=(
   -e DISPATCHER_SOLIDTRACE_URL=https://console.example.com
   -e DISPATCHER_SOLIDTRACE_TOKEN=stk_image_test
@@ -93,8 +82,6 @@ else
   echo "FAIL  the container does not start"
 fi
 
-# Squid's allowlist: with the reference configuration's default list, the Dispatcher writes
-# the list that Squid reads (the reference docker-compose.yml mounts the same two places).
 docker volume create "$volume-squid" >/dev/null
 docker run --rm --user 0 --entrypoint chown -v "$volume-squid:/etc/squid/factory" "$tag" 10001 /etc/squid/factory
 docker run -d --name "$container-squid" --memory 256m --network host \

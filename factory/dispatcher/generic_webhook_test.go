@@ -10,7 +10,6 @@ import (
 	"github.com/solidtrace/factory/internal/factorytest"
 )
 
-// genericBody is the JSON of a generic webhook body.
 func genericBody(t *testing.T, b dispatcherapi.GenericWebhook) []byte {
 	t.Helper()
 	raw, err := json.Marshal(b)
@@ -20,14 +19,12 @@ func genericBody(t *testing.T, b dispatcherapi.GenericWebhook) []byte {
 	return raw
 }
 
-// sendGeneric sends a signed delivery of b at the Dispatcher's clock time.
 func sendGeneric(t *testing.T, env *factorytest.Env, path, secret, delivery string, b dispatcherapi.GenericWebhook) factorytest.Answer {
 	t.Helper()
 	raw := genericBody(t, b)
 	return env.Webhook(path, factorytest.GenericDelivery(secret, delivery, env.Clock.Now(), raw), raw)
 }
 
-// accepted checks that the answer is 202 and gives it.
 func accepted(t *testing.T, a factorytest.Answer) dispatcherapi.GenericWebhookAnswer {
 	t.Helper()
 	if a.Status != http.StatusAccepted {

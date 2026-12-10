@@ -11,10 +11,6 @@ import (
 	"github.com/solidtrace/cli/internal/axi"
 )
 
-// envCommand is 'env start' and 'env list': the person's dev
-// environments. A dev environment is a Run of the kind environment: a
-// shell on a new VM of an environment machine kind, with no agent. Stop
-// is 'solidtrace stop RUN_ID'.
 func envCommand(ctx context.Context, args []string, env Env) int {
 	if len(args) > 0 {
 		switch args[0] {
@@ -28,8 +24,6 @@ func envCommand(ctx context.Context, args []string, env Env) int {
 	return 2
 }
 
-// envStart starts a dev environment, waits until its shell is ready, and
-// prints the command that attaches the person.
 func envStart(ctx context.Context, args []string, env Env) int {
 	flags := flag.NewFlagSet("env start", flag.ContinueOnError)
 	flags.SetOutput(env.Stderr)
@@ -93,8 +87,6 @@ func envStart(ctx context.Context, args []string, env Env) int {
 	return 0
 }
 
-// waitUntilReady reads the dev environment every takeOverPoll until its
-// shell is ready or it ended, and gives it.
 func waitUntilReady(ctx context.Context, env Env, client *dispatcherapi.Client,
 	run dispatcherapi.Run) (dispatcherapi.Run, error) {
 	return pollRun(ctx, env, client, run, func(run dispatcherapi.Run) bool {
@@ -103,8 +95,6 @@ func waitUntilReady(ctx context.Context, env Env, client *dispatcherapi.Client,
 	})
 }
 
-// readyExecution is the dev environment's last Execution, and true when
-// it runs and its shell is ready.
 func readyExecution(run dispatcherapi.Run) (dispatcherapi.Execution, bool) {
 	if len(run.Executions) == 0 {
 		return dispatcherapi.Execution{}, false
@@ -113,7 +103,6 @@ func readyExecution(run dispatcherapi.Run) (dispatcherapi.Execution, bool) {
 	return e, run.State == dispatcherapi.StateTakenOver && e.State == dispatcherapi.ExecutionRunning && e.ReadyAt != nil
 }
 
-// envList lists the person's dev environments that are not ended.
 func envList(ctx context.Context, args []string, env Env) int {
 	flags := flag.NewFlagSet("env list", flag.ContinueOnError)
 	flags.SetOutput(env.Stderr)
@@ -154,9 +143,6 @@ func envList(ctx context.Context, args []string, env Env) int {
 	return 0
 }
 
-// keptDisksHelp tells where the kept disks of ended dev environments
-// are. The list has only the dev environments that are not ended, and the
-// Dispatcher's list of Runs has no kept disk.
 const keptDisksHelp = "The disk of an ended dev environment's VM is kept (7 days by default): the Run's page in " +
 	"Console and the MCP tool get_run show it, and the next dev environment of the same branch mounts the newest " +
 	"one at ~/previous"

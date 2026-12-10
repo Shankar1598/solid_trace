@@ -10,9 +10,6 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// The ref of the save follows the Forge's setting, and the checkpoint
-// pushes only a change.
-
 func TestTheSaveGoesToTheForgesPlaceOfTheWIPRefs(t *testing.T) {
 	for _, ref := range []string{"", "refs/agent-wip/" + saveRunID, "refs/heads/agent-wip/" + saveRunID} {
 		t.Run(ref, func(t *testing.T) {
@@ -36,8 +33,6 @@ func TestTheSaveGoesToTheForgesPlaceOfTheWIPRefs(t *testing.T) {
 	}
 }
 
-// A ref that is not a work-in-progress ref of the Run gets no push: a
-// save never moves a branch of the repository.
 func TestASaveToAnotherRefIsRefused(t *testing.T) {
 	for _, ref := range []string{"refs/heads/main", "refs/heads/agent/" + saveRunID, "refs/agent-wip/other",
 		"refs/heads/agent-wip/" + saveRunID + "/x"} {
@@ -90,8 +85,6 @@ func TestTheCheckpointPushesOnlyWhenTheWorkChanged(t *testing.T) {
 		t.Errorf("a checkpoint with no change moved the ref to %s", got)
 	}
 
-	// The agent's git command holds the index lock: the checkpoint does
-	// not need it, and leaves it.
 	lock := filepath.Join(e.checkout, ".git", "index.lock")
 	if err := os.WriteFile(lock, nil, 0o644); err != nil {
 		t.Fatal(err)
@@ -113,8 +106,6 @@ func TestTheCheckpointPushesOnlyWhenTheWorkChanged(t *testing.T) {
 	}
 }
 
-// A push that fails is an error of the save, and the next checkpoint
-// saves the same work again.
 func TestACheckpointThatCouldNotPushSavesAgainAtTheNextCheckpoint(t *testing.T) {
 	e, remote := savingExecution(t, nil, nil)
 	hook := filepath.Join(remote, "hooks", "pre-receive")
@@ -146,9 +137,6 @@ func TestACheckpointThatCouldNotPushSavesAgainAtTheNextCheckpoint(t *testing.T) 
 	}
 }
 
-// A person pushed to the Run's branch, then the machine goes: the push of
-// the branch fails, and the WIP ref keeps the save, which has the commits
-// that are not pushed and the changes that are not committed.
 func TestAPersonsPushBeforeAPreemptionLeavesTheSaveInTheWIPRef(t *testing.T) {
 	e, remote := savingExecution(t, map[string]string{"app.txt": "one\n"}, nil)
 	commitFiles(t, e.checkout, map[string]string{"committed.txt": "not pushed\n"}, "A commit that is not pushed")
@@ -177,13 +165,9 @@ func TestAPersonsPushBeforeAPreemptionLeavesTheSaveInTheWIPRef(t *testing.T) {
 	}
 }
 
-// The agent's HEAD is not the tip of the Run's branch (the agent is on
-// another branch) when a person's push wins: the WIP ref keeps the save
-// all the same, and the text tells if the branch's commits are in it.
 func TestAPersonsPushBeforeAPreemptionKeepsTheSaveWhenHEADIsNotTheRunsBranch(t *testing.T) {
 	cases := []struct {
-		name string
-		// other makes the agent's other branch.
+		name  string
 		other func(t *testing.T, checkout string)
 		text  string
 	}{

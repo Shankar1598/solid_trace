@@ -53,8 +53,6 @@ func TestAWebhookWithAWrongOrAbsentSignatureGets401BeforeItsBodyIsParsed(t *test
 			t.Errorf("%s: %d %s, want 401", name, a.Status, a.Body)
 		}
 	}
-	// A valid signature on a body that is not JSON: the body is parsed
-	// only after it is verified.
 	if a := env.Webhook(path, header(fakesource.Sign(secret, notJSON), "d-x"), notJSON); a.Status != http.StatusBadRequest {
 		t.Errorf("a signed body that is not JSON: %d %s, want 400", a.Status, a.Body)
 	}
@@ -106,7 +104,6 @@ func TestARepeatedDeliveryIDWithin7DaysDoesNothing(t *testing.T) {
 	if a := deliver(t, env, path, "d-1", "T-1"); a.Status != http.StatusOK || queued(a) {
 		t.Errorf("a repeat: %d %s, want 200 that queues nothing", a.Status, a.Body)
 	}
-	// The same id from another connection is not a repeat.
 	deliver(t, env, other, "d-1", "T-1")
 	reconciledOf(t, env, "other", "T-1")
 
@@ -159,7 +156,6 @@ func TestABodyOver1MiBGets413(t *testing.T) {
 	if a := env.Webhook(path, factorytest.FakeDelivery(secret, "d-2", over), over); a.Status != http.StatusRequestEntityTooLarge {
 		t.Errorf("a body of 1 MiB and 1 byte: %d %s, want 413", a.Status, a.Body)
 	}
-	// With no Content-Length (chunked), the limit is on the bytes read.
 	chunked := struct{ io.Reader }{bytes.NewReader(over)}
 	if a := env.WebhookRequest("POST", path, factorytest.FakeDelivery(secret, "d-3", over), chunked); a.Status != http.StatusRequestEntityTooLarge {
 		t.Errorf("a chunked body of 1 MiB and 1 byte: %d %s, want 413", a.Status, a.Body)
@@ -174,7 +170,6 @@ func TestAConnectionOverItsRateLimitGets429UntilTheNextMinute(t *testing.T) {
 	path := env.WebhookConnection("tickets", secret)
 	other := env.WebhookConnection("other", secret)
 	raw := body(t, fakesource.Body{Entity: "T-1"})
-	// Webhooks with no valid signature do not count.
 	for i := range dispatcher.WebhookRateLimit + 10 {
 		if a := env.Webhook(path, factorytest.FakeDelivery("wrong", fmt.Sprint("x-", i), raw), raw); a.Status != http.StatusUnauthorized {
 			t.Fatalf("a webhook with a wrong signature: %d, want 401", a.Status)
@@ -195,7 +190,6 @@ func TestAConnectionOverItsRateLimitGets429UntilTheNextMinute(t *testing.T) {
 		t.Errorf("another connection in the same minute: %d, want 200", a.Status)
 	}
 	env.Clock.Advance(40 * time.Second)
-	// The refused delivery was not kept, so the sender's retry is new.
 	if a := deliver(t, env, path, "d-over", "T-1"); a.Status != http.StatusOK || !queued(a) {
 		t.Errorf("the retry in the next minute: %d %s, want 200 that queues", a.Status, a.Body)
 	}

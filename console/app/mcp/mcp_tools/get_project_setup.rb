@@ -1,9 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # What a Project's SDKs and shippers send with: the DSN the Project page
-  # shows and the Log ingest URL and key the Logs page's snippets use, from
-  # its first key, with a curl example and every key.
   class GetProjectSetup < Base
     include ProjectKeyTool
 
@@ -36,7 +33,6 @@ module McpTools
 
     private
 
-    # Sends one Log, as the Logs page's curl snippet does.
     def curl(logs_url, key)
       [
         "curl -X POST '#{logs_url}' \\",

@@ -2,11 +2,6 @@
 
 require "test_helper"
 
-# A Passkey counts as Two-factor (ADR 0018), through Console's pages: the
-# second step after a password, a first Passkey's Recovery codes and ended
-# Sessions, proving it's the user with a Passkey, removing Passkeys, Require
-# two-factor, and Passkeys made for another host. The browser's
-# authenticator is WebAuthn::FakeClient at the Console URL.
 class PasskeysTwoFactorTest < ActionDispatch::IntegrationTest
   include IntegrationTestHelper
   include PasskeyTestHelper
@@ -34,7 +29,6 @@ class PasskeysTwoFactorTest < ActionDispatch::IntegrationTest
     get second_step_url, headers: inertia
     assert_equal({ "authenticator_app" => false, "passkey" => true }, response.parsed_body["props"].slice("authenticator_app", "passkey"))
 
-    # The step asks for this user's Passkeys alone, with user verification.
     post second_step_passkey_options_url, as: :json
     options = response.parsed_body
     assert_equal 1, options["allowCredentials"].size
@@ -98,7 +92,6 @@ class PasskeysTwoFactorTest < ActionDispatch::IntegrationTest
     add_passkey(name: "MacBook")
     assert_redirected_to recovery_codes_url
 
-    # Once the user has Two-factor, a stolen Session and password aren't enough.
     add_passkey(name: "Phone", client: WebAuthn::FakeClient.new(CONSOLE_URL), proof: { password: "password" })
     assert_equal "That code didn't work. Try the newest one from your app.", flash[:alert]
     assert_equal [ "MacBook" ], user_settings_page["passkeys"].pluck("name")
@@ -119,7 +112,6 @@ class PasskeysTwoFactorTest < ActionDispatch::IntegrationTest
     post authenticator_app_url, params: { code: code_for(secret), proof: { password: "password" } }
     assert_redirected_to new_authenticator_app_url
     assert_nil user_settings_page["authenticator_app"]
-    # A wrong code from the app doesn't use the Recovery code up.
     post authenticator_app_url, params: { code: wrong_code(secret), proof: { recovery_code: @recovery_codes.first } }
     assert_redirected_to new_authenticator_app_url
     assert_equal 10, user_settings_page["recovery_codes_left"]
@@ -167,7 +159,6 @@ class PasskeysTwoFactorTest < ActionDispatch::IntegrationTest
 
     delete passkey_url(macbook), params: { code: code_for(secret) }
     assert_equal "Passkey removed.", flash[:notice]
-    # The proof asks for any of the user's Passkeys here, the one going too.
     delete passkey_url(phone), params: { credential: passkey_proof(tablet) }, as: :json
     assert_equal "Passkey removed.", flash[:notice]
     delete passkey_url(tablet_id), params: { credential: passkey_proof(tablet) }, as: :json
@@ -205,7 +196,6 @@ class PasskeysTwoFactorTest < ActionDispatch::IntegrationTest
     assert_nil user_settings_page["authenticator_app"]
     assert_equal 10, user_settings_page["recovery_codes_left"]
 
-    # A password alone still doesn't sign in: the Passkey is Two-factor.
     delete session_url
     post login_url, params: { email: @user.email, password: "password" }
     assert_redirected_to second_step_url
@@ -251,8 +241,6 @@ class PasskeysTwoFactorTest < ActionDispatch::IntegrationTest
     assert_redirected_to new_authenticator_app_url(org: "acme")
     assert_equal true, set_up_page["passkeys_here"]
 
-    # Settings → User, opened from the set-up page, keeps the Organization,
-    # and Continue after the Recovery codes returns to it.
     get user_settings_url(org: "acme"), headers: inertia
     assert_equal({ "name" => "Acme", "slug" => "acme" }, response.parsed_body.dig("props", "return_organization"))
     add_passkey(org: "acme")
@@ -290,7 +278,6 @@ class PasskeysTwoFactorTest < ActionDispatch::IntegrationTest
     response.parsed_body["challenge"]
   end
 
-  # Another browser, opened at the Console URL.
   def browser_at_console
     open_session do |browser|
       browser.host! "console.example.com"

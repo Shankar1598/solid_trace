@@ -17,7 +17,6 @@ describe('where a mistake sits', () => {
 
   it('counts columns in characters, as EventStore does', () => {
     const text = 'where m == "😀" and bad'
-    // "😀" is one character but two UTF-16 units.
     expect(marked(text, problem(1, 20, 1, 23))).toBe('bad')
   })
 

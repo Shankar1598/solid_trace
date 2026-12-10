@@ -1,8 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # Makes a Project in an Organization with its first key, as the New Project
-  # page does. Any member can.
   class CreateProject < Base
     include ProjectKeyTool
 
@@ -25,7 +23,6 @@ module McpTools
     }
 
     def run
-      # Project refuses a name whose slug no page could be reached at.
       made = organization.projects.build_with_key(name: arguments[:name].to_s.strip, description: arguments[:description],
         log_retention_days: arguments[:log_retention_days], trace_retention_days: arguments[:trace_retention_days])
       made.save!

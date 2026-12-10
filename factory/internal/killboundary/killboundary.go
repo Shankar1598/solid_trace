@@ -24,25 +24,17 @@ import (
 	"time"
 )
 
-// Root is where cgroup v2 is mounted.
 const Root = "/sys/fs/cgroup"
 
-// EnvRequired, when set, makes a test that needs the kill boundary fail
-// where there is none, in place of a skip. A release run of the tests sets
-// it, so that a skip cannot look like a pass.
 const EnvRequired = "KILLBOUNDARY_REQUIRED"
 
 // cgroup2Magic is the file system type of cgroup v2 (CGROUP2_SUPER_MAGIC).
 const cgroup2Magic = 0x63677270
 
-// Boundary is one child cgroup.
 type Boundary struct {
 	dir string
 }
 
-// Open makes the child cgroup name in this process's own cgroup. It
-// refuses, with the reason, when cgroup v2 or cgroup.kill is absent, or
-// when the process cannot make the child.
 func Open(name string) (*Boundary, error) {
 	own, err := readOwnCgroup()
 	if err != nil {
@@ -51,8 +43,6 @@ func Open(name string) (*Boundary, error) {
 	return openIn(Root, own, name, fsType)
 }
 
-// Reopen gives the child cgroup name of this process's own cgroup, which
-// an earlier Open made.
 func Reopen(name string) (*Boundary, error) {
 	if err := checkName(name); err != nil {
 		return nil, err
@@ -68,8 +58,6 @@ func Reopen(name string) (*Boundary, error) {
 	return &Boundary{dir: dir}, nil
 }
 
-// Check tells if Open can work here: it makes a child cgroup and removes
-// it again.
 func Check() error {
 	b, err := Open(fmt.Sprintf("killboundary-check-%d-%d", os.Getpid(), time.Now().UnixNano()))
 	if err != nil {
@@ -123,7 +111,6 @@ func readOwnCgroup() (string, error) {
 	return ownCgroup(string(b))
 }
 
-// ownCgroup gives the cgroup v2 path in the text of /proc/self/cgroup.
 func ownCgroup(text string) (string, error) {
 	for _, line := range strings.Split(text, "\n") {
 		if path, ok := strings.CutPrefix(line, "0::"); ok {
@@ -133,7 +120,6 @@ func ownCgroup(text string) (string, error) {
 	return "", errors.New("cgroup v2 is necessary for the kill boundary, and this process is in no cgroup v2")
 }
 
-// Dir is the child cgroup's directory.
 func (b *Boundary) Dir() string { return b.dir }
 
 // Start starts cmd in the child cgroup (CLONE_INTO_CGROUP): the process is
@@ -152,7 +138,6 @@ func (b *Boundary) Start(cmd *exec.Cmd) error {
 	return cmd.Start()
 }
 
-// Populated tells if a process that has not ended is in the cgroup.
 func (b *Boundary) Populated() (bool, error) {
 	f, err := os.Open(filepath.Join(b.dir, "cgroup.events"))
 	if err != nil {
@@ -171,7 +156,6 @@ func (b *Boundary) Populated() (bool, error) {
 	return false, fmt.Errorf("%s/cgroup.events has no populated line", b.dir)
 }
 
-// Holds tells if the process pid is in the child cgroup.
 func (b *Boundary) Holds(pid int) (bool, error) {
 	procs, err := os.ReadFile(filepath.Join(b.dir, "cgroup.procs"))
 	if err != nil {
@@ -185,8 +169,6 @@ func (b *Boundary) Holds(pid int) (bool, error) {
 	return false, nil
 }
 
-// Kill sends SIGKILL to each process in the cgroup (a write of 1 to
-// cgroup.kill). A cgroup that is removed has nothing to kill.
 func (b *Boundary) Kill() error {
 	err := os.WriteFile(filepath.Join(b.dir, "cgroup.kill"), []byte("1"), 0)
 	if errors.Is(err, os.ErrNotExist) {
@@ -195,9 +177,6 @@ func (b *Boundary) Kill() error {
 	return err
 }
 
-// Remove waits up to within until the cgroup is empty, and removes it. It
-// does not kill: a cgroup that still has processes after within stays,
-// and gives an error.
 func (b *Boundary) Remove(within time.Duration) error {
 	deadline := time.Now().Add(within)
 	for {

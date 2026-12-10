@@ -1,14 +1,8 @@
 # frozen_string_literal: true
 
-# A user's own API tokens, made and revoked from Settings → API tokens & MCP
-# (ApiTokenSettingsController).
 class ApiTokensController < ApplicationController
   include ApiTokenFields
 
-  # Answers JSON with the token and its secret. The secret is answered only
-  # here, and never stored. Each field goes to ApiToken as it was sent, so
-  # a field in the wrong shape is refused, never dropped: a dropped Scope or
-  # limit would make a wider token than the one asked for.
   def create
     fields = params.require(:api_token)
     token, secret = ApiToken.issue!(
@@ -24,8 +18,6 @@ class ApiTokensController < ApplicationController
     render json: { errors: { base: [ e.message ] } }, status: :unprocessable_content
   end
 
-  # Revoking deletes the row and each child token's row, so they no longer
-  # sign anything in.
   def destroy
     current_user.api_tokens.find(params[:id]).destroy!
     redirect_back_or_to tokens_page, notice: "API token revoked"
@@ -33,7 +25,6 @@ class ApiTokensController < ApplicationController
 
   private
 
-  # The page lives under an Organization; a user in none has no page to show.
   def tokens_page
     organization = home_organization
     organization ? api_token_settings_path(org_slug: organization.slug) : root_path

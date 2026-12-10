@@ -1,13 +1,3 @@
-// Package redaction removes credentials from the units of Agent sessions'
-// files before EventStore stores them (ADR 0020). It replaces each byte that
-// a Redaction pattern matches with '*'. So a stored unit has the length of
-// the original, each offset is the client's offset, each line stays valid
-// JSON, and a resume of the Agent session still works.
-//
-// The patterns are Go regular expressions (RE2 syntax): the default list,
-// which is always on, and the extra patterns that an Instance admin adds on
-// Settings → Instance. No pattern can match a quote or a backslash (Check),
-// so that a replacement cannot end a JSON string or start an escape.
 package redaction
 
 import (
@@ -21,44 +11,25 @@ import (
 	"sync"
 )
 
-// Pattern is a default Redaction pattern and the credential it finds.
 type Pattern struct {
 	Name, Expr string
-	// WordStart keeps only a match that starts at a word boundary: at the
-	// start, or after a character that is not a letter, a digit or '_'. It
-	// is \b at the start of Expr, but Expr without it keeps its literal
-	// prefix, which Go's regexp finds about 100 times faster. The character
-	// before is read as JSON text decodes it, so a match after \n, \t or
-	// \u003e (a line break, a tab, '>') starts at a word boundary.
+	// Go's regexp finds a literal prefix about 100 times faster than one
+	// behind \b.
 	WordStart bool
 }
 
-// Defaults are the credential patterns that are always on.
-//
-// The Atlassian formats start with a fixed prefix of 12 characters, which
-// random text (a base64 image, say) almost never holds, because a
-// replacement there would break the image for a resume. The app password's
-// prefix is short, so it must also start and end at a word boundary.
 var Defaults = []Pattern{
-	// sk-ant-api03-, sk-ant-admin01-, sk-ant-oat01- (CLAUDE_CODE_OAUTH_TOKEN),
-	// sk-ant-ort01- and any later kind of Anthropic key.
 	{Name: "Anthropic API keys and Claude OAuth tokens", Expr: `sk-ant-[A-Za-z0-9_-]{20,}`},
-	// Repository, project and workspace access tokens.
 	{Name: "Bitbucket access tokens", Expr: `ATCTT3xFfGN0[A-Za-z0-9_=-]{20,}`},
 	{Name: "Bitbucket app passwords", Expr: `ATBB[A-Za-z0-9]{28,}\b`, WordStart: true},
-	// Atlassian API tokens, which the Bitbucket API also takes.
 	{Name: "Atlassian API tokens", Expr: `ATATT3xFfGF0[A-Za-z0-9_=-]{20,}`},
 }
 
-// The limits on the extra patterns.
 const (
 	MaxPatterns      = 100
 	MaxPatternLength = 1024
 )
 
-// Check returns what is wrong with an extra pattern, or nil: it must be a
-// valid Go regular expression of at most MaxPatternLength bytes, and it
-// must not be able to match a quote or a backslash.
 func Check(expr string) error {
 	switch {
 	case strings.TrimSpace(expr) == "":
@@ -84,11 +55,6 @@ func Check(expr string) error {
 	return nil
 }
 
-// canMatch reports whether some part of re matches the character r. It
-// looks at each part, reachable or not, so it can refuse a pattern that
-// never matches r, but never passes one that does. Case folding (?i) needs
-// no check: no other character folds to a quote or a backslash, and the
-// parser gives a folded class all the ranges that it matches.
 func canMatch(re *syntax.Regexp, r rune) bool {
 	switch re.Op {
 	case syntax.OpAnyChar, syntax.OpAnyCharNotNL:
@@ -114,7 +80,6 @@ func canMatch(re *syntax.Regexp, r rune) bool {
 	return false
 }
 
-// Set is the default patterns and the extra ones, compiled.
 type Set struct {
 	patterns []compiled
 }
@@ -124,8 +89,6 @@ type compiled struct {
 	wordStart bool
 }
 
-// New compiles the default patterns and extra. It refuses an extra pattern
-// that Check refuses, naming it.
 func New(extra []string) (*Set, error) {
 	if len(extra) > MaxPatterns {
 		return nil, fmt.Errorf("%d extra patterns, more than %d", len(extra), MaxPatterns)
@@ -147,10 +110,6 @@ func isWordByte(b byte) bool {
 	return b == '_' || ('0' <= b && b <= '9') || ('a' <= b && b <= 'z') || ('A' <= b && b <= 'Z')
 }
 
-// wordStart reports whether offset i of piece starts a word: the character
-// before i, decoded as in a JSON string, is not a letter, a digit or '_'.
-// An escape can end in a word byte (the n of \n, the last hex digit of
-// \u003e), but the character that it gives is not one.
 func wordStart(piece []byte, i int) bool {
 	if i == 0 || !isWordByte(piece[i-1]) {
 		return true
@@ -177,8 +136,6 @@ func wordStart(piece []byte, i int) bool {
 	return false
 }
 
-// escapeAt reports whether the backslash at offset i starts an escape: an
-// odd count of backslashes ends at i, so it is not itself escaped (\\).
 func escapeAt(piece []byte, i int) bool {
 	n := 0
 	for ; i >= 0 && piece[i] == '\\'; i-- {
@@ -187,14 +144,6 @@ func escapeAt(piece []byte, i int) bool {
 	return n%2 == 1
 }
 
-// Unit replaces in place each byte of unit that a pattern matches with '*'.
-// A unit of a .jsonl file (jsonl) is whole lines, and each line is
-// redacted alone; another file is redacted whole.
-//
-// In a piece (a line, or the whole file) that is valid JSON, only the text
-// of its strings changes: a match on an escape (the n of \n, say) or
-// outside a string (in a number) keeps those bytes, so the piece stays
-// valid JSON. In a piece that is not JSON, each matched byte changes.
 func (s *Set) Unit(unit []byte, jsonl bool) {
 	if !jsonl {
 		s.piece(unit)
@@ -236,8 +185,6 @@ func (s *Set) piece(piece []byte) {
 		}
 		return
 	}
-	// Valid JSON: walk it, and change only the bytes of string text, not
-	// a quote, an escape or a byte outside a string.
 	inString := false
 	for i := 0; i < len(piece); i++ {
 		switch b := piece[i]; {
@@ -257,13 +204,8 @@ func (s *Set) piece(piece []byte) {
 	}
 }
 
-// Source gives the extra patterns as Console stores them
-// (storage.ConsoleSettings.RedactionPatterns).
 type Source func() ([]string, error)
 
-// Follower gives the current Set: it reads the extra patterns on each call,
-// so a pattern saved on Settings → Instance applies from the next upload,
-// and compiles them again only when they changed.
 type Follower struct {
 	source Source
 
@@ -273,14 +215,10 @@ type Follower struct {
 	read bool
 }
 
-// NewFollower returns a Follower of source.
 func NewFollower(source Source) *Follower {
 	return &Follower{source: source}
 }
 
-// Current returns the Set of the default patterns and the extra patterns as
-// they are now. It fails when the extra patterns cannot be read or
-// compiled: a unit must then not be stored, as a secret could stay in it.
 func (f *Follower) Current() (*Set, error) {
 	extra, err := f.source()
 	if err != nil {

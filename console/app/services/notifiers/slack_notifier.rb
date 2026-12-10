@@ -4,10 +4,6 @@ module Notifiers
   class SlackNotifier
     include HttpDelivery
 
-    # +kind+ is the Notification kind and selects the message. A batched kind
-    # lists every Issue in +issues+; the others describe +issues.first+. A
-    # kind of IntegrationNotification::MESSAGE_KINDS sends +message+, a
-    # Notifiers::Message.
     def initialize(integration, kind:, issues: [], message: nil, previous_assignee_name: nil, new_assignee_name: nil)
       @integration = integration
       @kind = kind
@@ -17,8 +13,6 @@ module Notifiers
       @new_assignee_name = new_assignee_name
     end
 
-    # Raises NotConfigured without a webhook URL, and DeliveryFailed when
-    # the provider does not accept the message.
     def call
       raise NotConfigured, "No webhook URL" if webhook_url.blank?
 
@@ -55,12 +49,8 @@ module Notifiers
     MAX_FIELD = 2000
     MAX_FIELDS = 10
     MAX_URL = 3000
-    # The most characters of one line in a section, so that one long line
-    # leaves room for the others.
     MAX_LINE = 500
 
-    # A Monitor's message: its title, what happened, the value against the
-    # threshold (or the Logs that matched) and a button to the explorer.
     def monitor_payload
       title = "#{MONITOR_EMOJI.fetch(message.severity, '🔔')} #{message.title}"
       blocks = [
@@ -89,8 +79,6 @@ module Notifiers
       { text: mrkdwn(title), blocks: blocks }
     end
 
-    # As many whole lines as fit in a section, then "and N more" for the
-    # lines left out and the message's own more.
     def lines_text(message)
       lines = message.lines.map { |line| "• #{mrkdwn(line)}".truncate(MAX_LINE) }
       shown = lines.size
@@ -102,7 +90,6 @@ module Notifiers
       text.call(shown)
     end
 
-    # Text as Slack's mrkdwn shows it as written.
     def mrkdwn(text)
       text.to_s.gsub("&", "&amp;").gsub("<", "&lt;").gsub(">", "&gt;")
     end

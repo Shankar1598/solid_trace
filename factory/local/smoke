@@ -1,16 +1,4 @@
 #!/usr/bin/env bash
-# The smoke check of the local factory stack. In one command it starts the stack,
-# checks it, and stops it again (also when a check fails). It replaces a stack that
-# is already up. Exit 0 when each check passes.
-#
-#   factory/local/smoke
-#   SMOKE_ONLY='<regex>' factory/local/smoke   only the checks whose names match (a quick check)
-#
-# It checks the stack's shape, the run user and the take-over rule (and the commands
-# that the rule refuses), Claude Code and hc with no first-run dialog, the network
-# rules, a raw_exec task that uses a child cgroup as the wrapper will, and the cgroup
-# cases of the wrapper's kill boundary and the wrapper's run-user cases as root under
-# raw_exec (this needs Go), and that the run user cannot read a task's identity file.
 set -uo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -18,10 +6,7 @@ repo="$(cd "$here/../.." && pwd)"
 stack="$here/stack"
 compose() { docker compose -p factory-local -f "$here/compose.yml" "$@"; }
 
-# A project name in the environment that is not the stack's. The stack and this script
-# must use factory-local all the same, and never touch the project of the environment.
 export COMPOSE_PROJECT_NAME=factory-local-smoke-decoy
-# The image recipe's target, built from the same cached layers as the local target.
 agent_vm_image=factory-local/agent-vm:smoke
 recipe="$repo/factory/image/agent-vm.sh"
 pinned() { sed -n "s/^$1=//p" "$recipe"; }
@@ -33,7 +18,6 @@ check() {
   local name="$1" out status
   shift
   [[ -z ${SMOKE_ONLY:-} || $name =~ $SMOKE_ONLY ]] || return 0
-  # Each check stops at its first failed step.
   out="$(set -e; "$@" 2>&1)"
   status=$?
   if [ "$status" = 0 ]; then
@@ -50,10 +34,8 @@ check() {
   fi
 }
 want() { echo "want: $*" >&2; return 1; }
-# Stops a check that cannot be done here. The check is not counted as passed.
 skip() { echo "skip: $*" >&2; return 77; }
 
-# Runs a command on the agent machine as a user.
 as() { local user="$1"; shift; docker exec -i -u "$user" -w / "$machine" "$@"; }
 firewall() { docker exec -i "$(compose ps -q agent-firewall)" "$@"; }
 
@@ -67,8 +49,6 @@ if ! "$stack" up; then
   exit 1
 fi
 machine="$(compose ps -q agent-machine)"
-
-# --- The stack's shape -----------------------------------------------------------------
 
 stack_has_four_services_and_no_autoscaler() {
   local services
@@ -108,7 +88,6 @@ no_process_on_the_agent_machine_has_net_admin() {
       (( (0x$bnd >> 12) & 1 )) && { echo "NET_ADMIN in $status"; exit 1; }
     done
     exit 0'
-  # The run user has no capability at all.
   [ "$(as agent awk '/^CapEff/ { print $2 }' /proc/self/status)" = 0000000000000000 ] || want "no capability for the run user"
 }
 
@@ -155,16 +134,12 @@ HCL
 
 nomad_image_is_only_in_this_compose_file() {
   local files
-  # The tracked files and the new ones; the pattern is split so that this file does not match.
-  # An image reference has a tag or a digest after the name: the Go module
-  # github.com/hashicorp/nomad/api (the Runner's client) is not an image.
   files="$(git -C "$repo" grep --untracked -l -I -E 'hashicorp/''nomad(:|@)' -- . ':!*.md')"
   [ "$files" = "factory/local/compose.yml" ] || want "Nomad's image only in factory/local/compose.yml, got: $files"
 }
 
 each_pulled_image_is_pinned_by_digest() {
   local unpinned
-  # The services with no build, and the base image of each Dockerfile (not a stage of its own).
   unpinned="$(compose config --format json | python3 -c '
 import json, sys
 services = json.load(sys.stdin)["services"]
@@ -193,8 +168,6 @@ check "Nomad's image is only in the local stack's compose file" nomad_image_is_o
 check "each image that the stack pulls is pinned by digest" each_pulled_image_is_pinned_by_digest
 check "the stack has its own containers and volumes, and publishes no port" stack_has_its_own_names_and_publishes_no_port
 
-# --- The run user and the take-over rule -----------------------------------------------
-
 run_user_is_not_root_and_is_in_the_docker_group() {
   [ "$(as root id -u agent)" != 0 ] || want "the run user is not root"
   local groups
@@ -217,7 +190,6 @@ file_capability_scan='
       print "$_\n" if syscall(192, $_, $n, $b, 64) > 0'"'"' | sort | tr "\n" " "
   rm -f /root/smoke-capability'
 
-# Root on the agent machine is root on the dev box (README), so the run user has no way to root.
 run_user_has_no_way_to_root() {
   local found expected
   found="$(as root find / \( -path /proc -o -path /sys \) -prune -o -type f -perm /6000 -print | sort | tr '\n' ' ')"
@@ -227,7 +199,6 @@ run_user_has_no_way_to_root() {
   # with a file capability gives it root. A program planted in root's home proves the scan.
   found="$(as root bash -c "$file_capability_scan")"
   [ "$found" = "/root/smoke-capability " ] || want "no program with a file capability, got: $found"
-  # su is setuid: root has no password that works.
   [[ "$(as root getent shadow root | cut -d: -f2)" =~ ^[*!] ]] || want "a locked password for root"
   [ -z "$(as root getent group sudo | cut -d: -f4)" ] || want "no member of the sudo group"
   [ "$(as root ls /etc/sudoers.d | tr '\n' ' ')" = "README factory-take-over " ] || want "only the take-over rule in /etc/sudoers.d"
@@ -253,7 +224,6 @@ no_other_user_has_a_sudo_rule() {
   done
 }
 
-# Runs sudo as a user and expects sudo itself to refuse (the command never starts).
 refused() {
   local user="$1" out
   shift
@@ -298,8 +268,6 @@ check "'sudo -l' for a member of the access group shows one rule: hc connect as 
 check "the run user and other users have no sudo rule" no_other_user_has_a_sudo_rule
 check "sudo refuses each other command, user and option" take_over_rule_refuses_everything_else
 
-# --- Claude Code and hc ----------------------------------------------------------------
-
 pinned_versions_are_installed() {
   local claude hc
   claude="$(as agent claude --version)"
@@ -308,9 +276,7 @@ pinned_versions_are_installed() {
   [ "$hc" = "hc $(pinned HC_VERSION)" ] || want "hc $(pinned HC_VERSION), got: $hc"
 }
 
-# As the wrapper will: root starts the hc core as the run user, with an environment of its own.
 start_hc_core_as_the_wrapper_does() {
-  # After each Execution the wrapper deletes the run user's home: start with a new, empty one.
   as root sh -c 'rm -rf /home/agent && install -d -o agent -g agent -m 750 /home/agent'
   as root setpriv --reuid agent --regid agent --init-groups -- \
     env -i HOME=/home/agent USER=agent LOGNAME=agent SHELL=/bin/bash PATH=/usr/local/bin:/usr/bin:/bin \
@@ -332,15 +298,11 @@ take_over_connects_to_the_core_of_the_run_user() {
 }
 
 claude_starts_in_an_hc_terminal_with_no_first_run_dialog() {
-  # The checkout, and its trust entry, as the wrapper will make them.
   as agent bash -c 'mkdir -p /work/smoke && cd /work/smoke && git init -q'
-  # The wrapper's CLAUDE_CONFIG_DIR: a new directory with the image's template of
-  # .claude.json and the checkout's trust entry. The home has no Claude Code file.
   as agent sh -c '! ls -d /home/agent/.claude.json /home/agent/.claude 2>/dev/null' || want "no Claude Code file in the run user's home"
   as agent mkdir /work/claude-config
   as agent sed 's#"projects": {}#"projects": {"/work/smoke": {"hasTrustDialogAccepted": true}}#' /etc/factory/claude.json |
     as agent tee /work/claude-config/.claude.json >/dev/null
-  # The run user cannot change the managed settings or the template.
   as agent sh -c '! test -w /etc/claude-code/managed-settings.json && ! test -w /etc/claude-code && ! test -w /etc/factory/claude.json' ||
     want "the managed settings and the template owned by root"
   local terminal screen=""
@@ -362,12 +324,10 @@ claude_starts_in_an_hc_terminal_with_no_first_run_dialog() {
   as agent hc kill "$terminal" >/dev/null 2>&1
 }
 
-# The agent machine is the image recipe's work: the recipe's SHA-256 is in the image.
 agent_machine_is_made_by_the_image_recipe() {
   local got
   got="$(as root cat /etc/factory/image-recipe)"
   [ "$got" = "$(sha256sum <"$recipe" | cut -d' ' -f1)" ] || want "the SHA-256 of factory/image/agent-vm.sh, got: $got"
-  # The local target adds only the take-over user and the Nomad client's own files.
   [ "$(grep -c -E '^RUN ' "$here/agent-machine/Dockerfile")" = 4 ] || want "two RUN steps of the recipe and two of the local target in the Dockerfile"
   ! grep -v '^ *#' "$here/agent-machine/Dockerfile" | grep -q -E 'curl|apt-get|sudoers|insteadOf' || want "no install step of its own in the Dockerfile"
 }
@@ -380,8 +340,6 @@ wrapper_and_agent_cli_are_installed() {
   [[ $got == *" dev" ]] || want "the agent CLI of this checkout (dev), got: $got"
 }
 
-# The Nomad client (and so each raw_exec task) and a "docker exec" have the proxy
-# settings of the recipe's file, as a login and the Docker daemon have them on a VM.
 proxy_settings_come_from_the_recipes_file() {
   local file client exec_env
   file="$(as root grep -v '^#' /etc/factory/proxy.env | sort)"
@@ -403,8 +361,6 @@ check "a member of the access group reaches that core with 'sudo -u agent hc con
 check "Claude Code starts in an hc terminal in bypass mode with no first-run dialog, from a new home and a new CLAUDE_CONFIG_DIR" claude_starts_in_an_hc_terminal_with_no_first_run_dialog
 as agent hc server stop >/dev/null 2>&1
 
-# --- The network -----------------------------------------------------------------------
-
 tcp_open() { as agent timeout 5 bash -c "</dev/tcp/$1/$2" 2>/dev/null; }
 
 proxy_lets_an_allowed_host_through() {
@@ -420,7 +376,6 @@ proxy_refuses_other_hosts_and_ports() {
   [ "$(as agent curl -s -o /dev/null -w '%{http_code}' --max-time 20 http://example.com/)" = 403 ] || want "403 for plain HTTP to example.com"
   out="$(as agent curl -sS -o /dev/null --max-time 20 https://github.com:8443/ 2>&1)" && want "an allowed host on port 8443 refused"
   grep -q 403 <<<"$out" || want "Squid's 403 for CONNECT to port 8443, got: $out"
-  # An IP address whose PTR record is in an allowed domain (lb-140-82-112-3-iad.github.com).
   out="$(as agent curl -sS -o /dev/null --max-time 20 https://140.82.112.3/ 2>&1)" && want "an IP address with an allowed PTR record refused"
   grep -q 403 <<<"$out" || want "Squid's 403 for CONNECT to 140.82.112.3, got: $out"
 }
@@ -464,23 +419,20 @@ solidtrace_on_the_host_only_through_squid() {
   ! grep -q -i 'X-Squid-Error: ERR_ACCESS_DENIED' <<<"$headers" || want "Squid to let host.docker.internal:4000 through, got: $headers"
   [ "$(as agent curl -s -o /dev/null -w '%{http_code}' --max-time 20 http://host.docker.internal:4001/)" = 403 ] || want "403 for the host's port 4001"
   [ "$(as agent curl -s -o /dev/null -w '%{http_code}' --max-time 20 http://host.docker.internal:22/)" = 403 ] || want "403 for the host's port 22"
-  # Squid reaches the host only on an address that the bridge gateway reaches.
   if ! ss -H -l -t -n "sport = :4000" | awk -v gw="$gateway" '$4 ~ "^(0\\.0\\.0\\.0|\\*|\\[::\\]|" gw "):4000$" { found = 1 } END { exit !found }'; then
     skip "the dev EventStore does not listen on the host's port 4000 for the bridge ($gateway); the reply through Squid is not checked"
   fi
   [[ $code =~ ^[1-5][0-9][0-9]$ ]] && ! grep -q -i 'X-Squid-Error' <<<"$headers" || want "a reply from the dev EventStore through Squid, got: $headers"
 }
 
-# A raw_exec task gets the Nomad client's environment. With it, a request to the Dispatcher's
-# private listener goes direct, not to Squid (Squid refuses port 7600).
 dispatcher_request_does_not_go_through_squid() {
-  local proxy_env verbose
+  local proxy_env proxy_vars verbose
   proxy_env="$(as root sh -c "tr '\\0' '\\n' </proc/1/environ | grep -i -E '^(https?|no)_proxy='")"
   grep -q '^NO_PROXY=.*dispatcher' <<<"$proxy_env" || want "dispatcher in the Nomad client's NO_PROXY, got: $proxy_env"
   [ "$(grep -i '^no_proxy=' <<<"$proxy_env" | sort)" = "$(as root grep -i '^no_proxy=' /etc/environment | sort)" ] ||
     want "the same NO_PROXY in /etc/environment as in the Nomad client"
-  # shellcheck disable=SC2086 # One variable per word.
-  verbose="$(as agent env -i $proxy_env curl -v -sS -o /dev/null --max-time 5 "http://dispatcher:${DISPATCHER_PORT:-7600}/" 2>&1)" || true
+  mapfile -t proxy_vars <<<"$proxy_env"
+  verbose="$(as agent env -i "${proxy_vars[@]}" curl -v -sS -o /dev/null --max-time 5 "http://dispatcher:${DISPATCHER_PORT:-7600}/" 2>&1)" || true
   ! grep -q -i squid <<<"$verbose" || want "a direct request to the Dispatcher, got: $verbose"
   ! compose logs --no-log-prefix squid | grep -q dispatcher || want "no request to the Dispatcher in Squid's log"
 }
@@ -501,10 +453,6 @@ check "the agent machine reaches the dev SolidTrace on the host only through Squ
 check "a request to the Dispatcher's port, with the Nomad client's proxy settings, does not go through Squid" dispatcher_request_does_not_go_through_squid
 check "Squid logs each host" squid_logs_each_host
 
-# --- A raw_exec task at the kill boundary ----------------------------------------------
-
-# Runs the batch job in a file, waits up to $3 seconds (default 60) for its end, and
-# sets status (complete, failed or pending) and out (the task's stdout and stderr).
 run_batch_job() {
   local file="$1" id="$2" wait="${3:-60}" alloc
   status=""
@@ -547,11 +495,6 @@ kill_boundary_cases_pass_as_root_under_raw_exec() {
     want "the kill case ran, got: $out"
 }
 
-# The run-user cases of factory/wrapper (ticket 39), as root in a raw_exec task: the
-# wrapper changes to the run user agent for the harness, its tools and git. The tests
-# start a Dispatcher with SQLite through cgo, so the binary is static.
-# Builds the wrapper's tests, and copies them to the agent machine, one time for each
-# stack (each check runs in a subshell, so the agent machine keeps the mark).
 copy_wrapper_tests() {
   docker exec "$machine" test -x /opt/factory-checks/wrapper.test && return 0
   command -v go >/dev/null || skip "no Go here to build the wrapper's tests"
@@ -581,10 +524,6 @@ run_user_cases_pass_as_root_under_raw_exec() {
   done
 }
 
-# Cluster check 6 (ticket 61): the take-over cases of factory/wrapper, as root in a
-# raw_exec task with the run user agent. One case uses the image's real hc: the wrapper's
-# core is in the take-over Execution's cgroup with no SUDO_ variable, and the user
-# engineer reaches it with the printed command's 'sudo -u agent hc connect'.
 take_over_cases_pass_as_root_under_raw_exec() {
   copy_wrapper_tests
   run_batch_job "$here/checks/take-over-tests.nomad.hcl" take-over-tests 240
@@ -598,8 +537,6 @@ take_over_cases_pass_as_root_under_raw_exec() {
     want "the real hc case of an early attach ran, got: $(tail -n 30 <<<"$out")"
 }
 
-# The restore and restart cases of factory/wrapper (ticket 66), as root in a raw_exec
-# task with the run user agent: the restore's git runs as agent in the new checkout.
 restart_cases_pass_as_root_under_raw_exec() {
   copy_wrapper_tests
   run_batch_job "$here/checks/restart-tests.nomad.hcl" restart-tests 240
@@ -614,7 +551,6 @@ restart_cases_pass_as_root_under_raw_exec() {
   done
 }
 
-# The workload identity in a file (as the Nomad Runner gives it): root's only.
 the_identity_file_is_roots_only() {
   run_batch_job "$here/checks/identity-file-check.nomad.hcl" identity-file-check
   grep '^PASS' <<<"$out" | sed 's/^/note: /' >&2 || true
@@ -628,8 +564,6 @@ check "the wrapper's run-user cases pass as root under raw_exec, with the run us
 check "the run user cannot read a raw_exec task's identity file or reach its directory" the_identity_file_is_roots_only
 check "a take-over as root under raw_exec starts the real hc core as agent in the Execution's cgroup with no SUDO_ variable, and 'sudo -u agent hc connect' reaches it" take_over_cases_pass_as_root_under_raw_exec
 check "the restore and the restart after a lost machine pass as root under raw_exec, with the run user agent" restart_cases_pass_as_root_under_raw_exec
-
-# --- The end ---------------------------------------------------------------------------
 
 "$stack" down >/dev/null 2>&1
 docker rmi "$agent_vm_image" >/dev/null 2>&1

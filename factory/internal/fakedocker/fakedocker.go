@@ -1,17 +1,3 @@
-// Package fakedocker is the fake Docker of Seam 3: a docker program that
-// keeps its containers as files in a directory, so that a test can see
-// what the agent ran and what the wrapper's end procedure stopped. No test
-// may reach the real Docker of the dev box: the wrapper's end kills each
-// running container.
-//
-// The program knows three commands:
-//
-//	docker run [flags] IMAGE [COMMAND...]   a new running container; prints its id
-//	docker ps -q                            the ids of the running containers
-//	docker kill ID...                       stops each container; prints its id
-//
-// With Hang(true), each command waits for 60 seconds first, as a docker
-// whose daemon does not answer.
 package fakedocker
 
 import (
@@ -24,13 +10,10 @@ import (
 	"time"
 )
 
-// EnvDir names the directory of the fake Docker's state.
 const EnvDir = "FAKE_DOCKER_DIR"
 
-// Docker is the state of one fake Docker, as the test controls it.
 type Docker struct{ dir string }
 
-// New makes a fake Docker with its state in dir.
 func New(dir string) (*Docker, error) {
 	for _, d := range []string{"running", "killed"} {
 		if err := os.MkdirAll(filepath.Join(dir, d), 0o755); err != nil {
@@ -40,16 +23,12 @@ func New(dir string) (*Docker, error) {
 	return &Docker{dir: dir}, nil
 }
 
-// Dir is the state directory, for EnvDir.
 func (d *Docker) Dir() string { return d.dir }
 
-// Running gives the ids of the running containers.
 func (d *Docker) Running() []string { return list(filepath.Join(d.dir, "running")) }
 
-// Killed gives the ids of the containers that docker kill stopped.
 func (d *Docker) Killed() []string { return list(filepath.Join(d.dir, "killed")) }
 
-// Hang makes each later command wait 60 seconds first (false: no wait).
 func (d *Docker) Hang(on bool) error {
 	path := filepath.Join(d.dir, "hang")
 	if on {
@@ -72,7 +51,6 @@ func list(dir string) []string {
 	return ids
 }
 
-// Main is the docker program. args are the arguments after its name.
 func Main(args []string, getenv func(string) string, stdout, stderr io.Writer) int {
 	dir := getenv(EnvDir)
 	if dir == "" {

@@ -6,7 +6,6 @@ import { secondText } from '@/lib/overview'
 import { msText, waitText, type HealthStatus, type OverviewHealth as Health } from '@/lib/overviewHealth'
 
 const TONES = { ok: 'ok', warning: 'warn', error: 'error' } as const
-/** A status as a colour, a dot and words, never colour alone. */
 function StatusBadge({ status, children }: { status: HealthStatus; children: ReactNode }) {
   return (
     <Badge variant={TONES[status]} dot data-health-status={status}>
@@ -15,19 +14,11 @@ function StatusBadge({ status, children }: { status: HealthStatus; children: Rea
   )
 }
 
-/** How many of the slowest reads the panel lists; get_overview answers them all. */
 const SLOWEST_SHOWN = 5
 
 const WAIT_WORDS = { ok: 'Keeping up', warning: 'Behind', error: 'Far behind' }
 const READ_WORDS = { ok: 'Fast', warning: 'Slow', error: 'Very slow' }
 
-/**
- * The Overview's Health: Log processing's waits and Log reads' times per
- * Project, two short lines each so they fit a narrow panel, the slowest
- * reads, failing and Firing Monitors, and the range's new Issues and
- * Events. What EventStore answers is null when it didn't; Monitors and
- * Issues are Console's and always show.
- */
 export function OverviewHealth({ health, orgSlug }: { health: Health; orgSlug: string }) {
   const { projects, slowest_reads: slowest, monitors, issues, events } = health
   return (

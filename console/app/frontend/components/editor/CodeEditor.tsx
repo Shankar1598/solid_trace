@@ -1,5 +1,3 @@
-// The QueryEditor's CodeMirror, loaded on its own after the page has
-// painted. components/QueryEditor.tsx is the way in.
 import { useEffect, useRef } from 'react'
 import { acceptCompletion, autocompletion, closeBrackets, closeBracketsKeymap, closeCompletion } from '@codemirror/autocomplete'
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
@@ -13,10 +11,8 @@ import { useShortcut } from '../useShortcut'
 import { LINE_HEIGHT, PADDING_Y } from './size'
 import { diagnostics, highlightStyle, optionClass, queryLanguage, querySource } from './queryLanguage'
 
-// Marks the editor's own writes of the value it was given, which aren't edits.
 const external = Annotation.define<boolean>()
 
-/** The text box's name and what describes it, such as its mistakes. */
 function contentAttributes(label: string, describedBy: string | undefined) {
   return EditorView.contentAttributes.of({ 'aria-label': label, ...(describedBy ? { 'aria-describedby': describedBy } : {}) })
 }
@@ -40,12 +36,10 @@ export default function CodeEditor(props: QueryEditorProps) {
       state: EditorState.create({
         doc: value,
         extensions: [
-          // Ctrl+Enter runs everywhere, as the bar's hint says, and so does Cmd+Enter on a Mac.
           Prec.highest(keymap.of([
             { key: 'Mod-Enter', run: runQuery },
             { mac: 'Ctrl-Enter', run: runQuery },
           ])),
-          // Escape closes completions first (autocompletion's keymap comes before this), then leaves the editor.
           keymap.of([
             { key: 'Escape', run: v => { v.contentDOM.blur(); return true } },
             { key: 'Tab', run: acceptCompletion },
@@ -60,14 +54,12 @@ export default function CodeEditor(props: QueryEditorProps) {
           EditorView.lineWrapping,
           language === 'sql' ? sql({ dialect: PostgreSQL, upperCaseKeywords: true }) : language === 'query' ? queryLanguage : [],
           syntaxHighlighting(highlightStyle),
-          // A program has no completions yet.
           language === 'vrl' ? [] : autocompletion({
             icons: false,
             optionClass: language === 'query' ? optionClass : undefined,
             override: language === 'query' ? [querySource(() => latest.current.completions ?? { fields: [] })] : undefined,
           }),
           EditorState.readOnly.of(readOnly),
-          // Out of the explorer's clipped panels.
           tooltips({ parent: document.body }),
           hint ? placeholder(hint) : [],
           attributes.current.of(contentAttributes(label, describedBy)),
@@ -89,7 +81,6 @@ export default function CodeEditor(props: QueryEditorProps) {
       editor.destroy()
       view.current = null
     }
-    // One editor per mount: the value and mistakes follow below.
   }, [])
 
   useShortcut(props.focusShortcut ?? 'focus-query', props.focusShortcut ? () => {
@@ -99,7 +90,6 @@ export default function CodeEditor(props: QueryEditorProps) {
     editor.dispatch({ selection: { anchor: editor.state.doc.length } })
   } : null)
 
-  // A value set from outside, such as Back or a pivot, replaces the text.
   useEffect(() => {
     const editor = view.current
     if (!editor || editor.state.doc.toString() === props.value) return
@@ -110,7 +100,6 @@ export default function CodeEditor(props: QueryEditorProps) {
     view.current?.dispatch({ effects: attributes.current.reconfigure(contentAttributes(props.label, props.describedBy)) })
   }, [props.label, props.describedBy])
 
-  // The mistakes squiggle where they are until the next run or check; the editor moves them along with edits.
   useEffect(() => {
     const editor = view.current
     if (!editor) return
@@ -122,7 +111,6 @@ export default function CodeEditor(props: QueryEditorProps) {
   return <div ref={host} className="min-w-0" />
 }
 
-/** Sized and coloured as the app is: tokens from css/globals.css, so it follows dark and light. */
 function editorTheme(maxLines: number, minLines: number) {
   return EditorView.theme({
     '&': {
@@ -142,9 +130,6 @@ function editorTheme(maxLines: number, minLines: number) {
       minHeight: `${minLines * LINE_HEIGHT + 2 * PADDING_Y}px`,
       caretColor: 'var(--foreground)',
     },
-    // When typed text replaces a selection that starts in a keyword, Chromium
-    // can put the keyword's colour on the line as an inline style, and then
-    // the whole line shows in that colour. The line keeps the editor's colour.
     '.cm-line': { padding: '0 8px', color: 'inherit !important' },
     '.cm-placeholder': { color: 'var(--muted-foreground)' },
     '.cm-cursor': { borderLeftColor: 'var(--foreground)' },
@@ -162,7 +147,6 @@ function editorTheme(maxLines: number, minLines: number) {
       textDecorationSkipInk: 'none',
       textUnderlineOffset: '3px',
     },
-    // Tooltips hang off <body>, outside the editor's mono font: completions and diagnostics are the Query's words.
     '.cm-tooltip': {
       fontFamily: 'var(--font-mono)',
       backgroundColor: 'var(--popover)',

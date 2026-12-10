@@ -1,10 +1,3 @@
-// Package fake has small fakes of SolidTrace for the CLI's tests: Console's
-// OAuth server for the solidtrace-cli client, and the agent ingest API of
-// EventStore. They follow the rules of the real servers that the CLI must
-// see: one Organization for each Grant, PKCE S256, iss in the redirect,
-// refresh tokens that work once (a repeat in the next 60 seconds gets the
-// same pair again), and a reused refresh token that revokes the Grant after
-// those 60 seconds. They have no other rules.
 package fake
 
 import (
@@ -22,36 +15,25 @@ import (
 	"time"
 )
 
-// ClientID is the first-party client of the CLI.
 const ClientID = "solidtrace-cli"
 
-// AccessTokenLasts is how long an access token works, as in Console.
 const AccessTokenLasts = time.Hour
 
-// ReuseWindow is how long a used refresh token gets the same pair again,
-// as in Console. After it, a use revokes the Grant.
 const ReuseWindow = 60 * time.Second
 
-// Organization is one Organization of the signed-in user, with the
-// captured repositories of its Agent Project.
 type Organization struct {
 	Name         string
 	Slug         string
 	Repositories []string
-	// TaskLists are the entries of Repositories whose agents keep their
-	// Agent tasks.
-	TaskLists []string
+	TaskLists    []string
 }
 
-// AuthorizeRequest is what the CLI sent to the approval page.
 type AuthorizeRequest struct {
 	Query url.Values
 }
 
 type grant struct {
-	org string
-	// scope is what the client asked for: Console gives each Scope that
-	// the client asks for.
+	org     string
 	scope   string
 	revoked bool
 }
@@ -66,8 +48,7 @@ type refreshToken struct {
 	resource string
 	used     bool
 	usedAt   time.Time
-	// next is the pair that the use gave, for a repeat in ReuseWindow.
-	next pair
+	next     pair
 }
 
 type pair struct {
@@ -92,42 +73,23 @@ type deviceCode struct {
 	polls    int
 }
 
-// OAuth is a fake of Console's OAuth server.
 type OAuth struct {
 	Server *httptest.Server
 
-	mu sync.Mutex
-	// Now is the server's clock. Tests move it.
-	Now func() time.Time
-	// Organizations are the user's Organizations, by slug.
-	Organizations map[string]*Organization
-	// Pick is the slug of the Organization that the person picks on the
-	// approval page or the device page.
-	Pick string
-	// Deny makes the person deny on the approval page or the device page.
-	Deny bool
-	// Iss is the iss that the approval page sends back; "" sends the issuer.
-	Iss string
-	// ApproveAfterPolls is how many polls the device code answers
-	// authorization_pending before the person approves.
-	ApproveAfterPolls int
-	// SlowDownAt is the poll number (from 1) that answers slow_down.
-	SlowDownAt int
-	// DeviceExpiresIn is the device code's expires_in in seconds (600).
-	DeviceExpiresIn int
-	// RefreshDown makes the token endpoint answer 503 to a refresh.
-	RefreshDown bool
-	// DropRefreshAnswers is how many refreshes rotate the pair and then
-	// close the connection with no answer, as a lost answer does.
+	mu                 sync.Mutex
+	Now                func() time.Time
+	Organizations      map[string]*Organization
+	Pick               string
+	Deny               bool
+	Iss                string
+	ApproveAfterPolls  int
+	SlowDownAt         int
+	DeviceExpiresIn    int
+	RefreshDown        bool
 	DropRefreshAnswers int
-	// TokenEndpoint is the metadata's token endpoint; "" names the fake's.
-	TokenEndpoint string
-	// Issuer is the issuer that the metadata names, and the base of its
-	// endpoints; "" is the fake's URL. Console does not change the letter
-	// case of its Console URL setting.
-	Issuer string
-	// EditMetadata, when set, changes the metadata before it is sent.
-	EditMetadata func(meta map[string]any)
+	TokenEndpoint      string
+	Issuer             string
+	EditMetadata       func(meta map[string]any)
 
 	Authorizations   []AuthorizeRequest
 	DeviceRequests   []url.Values
@@ -143,7 +105,6 @@ type OAuth struct {
 	devices map[string]*deviceCode
 }
 
-// NewOAuth starts a fake OAuth server. Close it with Close.
 func NewOAuth(orgs ...Organization) *OAuth {
 	f := &OAuth{
 		Now:             time.Now,
@@ -170,21 +131,15 @@ func NewOAuth(orgs ...Organization) *OAuth {
 	return f
 }
 
-// Close stops the server.
 func (f *OAuth) Close() { f.Server.Close() }
 
-// URL is the issuer.
 func (f *OAuth) URL() string { return f.Server.URL }
 
-// Resource is the resource of the factory's Scopes.
 func (f *OAuth) Resource() string { return f.URL() + "/factory" }
 
-// Lock and Unlock let a test change the fake's fields while the CLI runs.
 func (f *OAuth) Lock()   { f.mu.Lock() }
 func (f *OAuth) Unlock() { f.mu.Unlock() }
 
-// Check answers which Organization an access token acts in, as EventStore
-// checks it: ok is false for an unknown, expired or revoked token.
 func (f *OAuth) Check(secret string) (*Organization, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -195,8 +150,6 @@ func (f *OAuth) Check(secret string) (*Organization, bool) {
 	return f.Organizations[token.grant.org], true
 }
 
-// AccessToken is a live access token of a new Grant in the Organization,
-// as a sign-in gives it.
 func (f *OAuth) AccessToken(slug string) string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -205,7 +158,6 @@ func (f *OAuth) AccessToken(slug string) string {
 	return f.newPair(g, f.Resource()).access
 }
 
-// RevokeGrants revokes every Grant, as Revoke on Settings → User does.
 func (f *OAuth) RevokeGrants() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -214,7 +166,6 @@ func (f *OAuth) RevokeGrants() {
 	}
 }
 
-// ExpireAccessTokens makes each access token expired at once.
 func (f *OAuth) ExpireAccessTokens() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -223,7 +174,6 @@ func (f *OAuth) ExpireAccessTokens() {
 	}
 }
 
-// GrantRevoked is true when some Grant is revoked.
 func (f *OAuth) GrantRevoked() bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -235,7 +185,6 @@ func (f *OAuth) GrantRevoked() bool {
 	return false
 }
 
-// DeviceCodes lists the user codes that the server gave.
 func (f *OAuth) DeviceCodes() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -246,7 +195,6 @@ func (f *OAuth) DeviceCodes() []string {
 	return codes
 }
 
-// issuer is Issuer, else the fake's URL. Hold f.mu.
 func (f *OAuth) issuer() string {
 	if f.Issuer != "" {
 		return f.Issuer
@@ -276,8 +224,6 @@ func (f *OAuth) metadata(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, meta)
 }
 
-// authorize is the approval page, with the person's choice made at once:
-// it redirects to the client's loopback redirect with the code.
 func (f *OAuth) authorize(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -378,12 +324,10 @@ func (f *OAuth) token(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if token.used && f.Now().Sub(token.usedAt) < ReuseWindow {
-			// A repeat in the window gets the same pair again.
 			f.answer(w, token.next)
 			return
 		}
 		if token.used {
-			// A copy is in other hands: Console revokes the Grant.
 			token.grant.revoked = true
 			oauthError(w, http.StatusBadRequest, "invalid_grant")
 			return
@@ -448,107 +392,64 @@ func (f *OAuth) answer(w http.ResponseWriter, p pair) {
 	})
 }
 
-// AgentAPI is a fake of the agent ingest API.
 type AgentAPI struct {
 	Server *httptest.Server
 	OAuth  *OAuth
 
-	mu sync.Mutex
-	// Version is the server's version header; "" sends none.
-	Version string
-	// MinimumVersion refuses an older solidtrace client with 426.
-	MinimumVersion string
-	// RefuseTokens answers 401 to each token.
-	RefuseTokens bool
-	// Calls counts the calls of the captured repositories list.
-	Calls      int
-	UserAgents []string
-	// Down answers 503 to each call.
-	Down bool
-	// UploadsDown answers 500 to each upload.
-	UploadsDown bool
-	// Refuse answers the status to each upload of a path.
-	Refuse map[string]int
-	// UploadDelay is how long each upload waits before it answers.
-	UploadDelay time.Duration
-	// Requests are the offsets calls and uploads, in order.
-	Requests []Request
-	// Sessions are the stored Agent sessions, by id.
-	Sessions map[string]*Session
-	// ConsoleURL is the start of the url of an Artifact; "" gives a
-	// url that starts with "/", as a server with no Console URL setting.
-	ConsoleURL string
-	// NoArtifacts answers 404 to an Artifact, as an older server.
-	NoArtifacts bool
-	// ArtifactLimit, when not 0, is the most bytes of an Artifact in
-	// place of BodyLimit, as a server with a lower limit than the CLI's.
-	ArtifactLimit int
-	// DownloadNotReady is how many downloads answer 503 with Retry-After
-	// before one gives the archive.
-	DownloadNotReady int
-	// DownloadLeavesOut is a path that the download does not give.
+	mu                sync.Mutex
+	Version           string
+	MinimumVersion    string
+	RefuseTokens      bool
+	Calls             int
+	UserAgents        []string
+	Down              bool
+	UploadsDown       bool
+	Refuse            map[string]int
+	UploadDelay       time.Duration
+	Requests          []Request
+	Sessions          map[string]*Session
+	ConsoleURL        string
+	NoArtifacts       bool
+	ArtifactLimit     int
+	DownloadNotReady  int
 	DownloadLeavesOut string
-	// DownloadBusy is how many downloads answer 503 with Retry-After 5,
-	// as the server does when it sends as many downloads as it can.
-	DownloadBusy int
-	// DownloadCutAfter is a path after whose file the download waits for
-	// the client to close it, for at most 2 seconds, and then stops the
-	// stream with no end of the archive.
-	DownloadCutAfter string
-	// DownloadsClosed counts the downloads that the client closed while
-	// they waited after DownloadCutAfter.
-	DownloadsClosed int
-	// Downloads counts the downloads that gave the archive.
-	Downloads int
-	// OlderServer answers /files as a server older than resume: 403 to
-	// another person's Agent session.
-	OlderServer bool
+	DownloadBusy      int
+	DownloadCutAfter  string
+	DownloadsClosed   int
+	Downloads         int
 
 	artifacts     map[string]*Artifact
 	artifactOrder []string
 }
 
-// Request is one offsets call or upload that the fake got.
 type Request struct {
 	Method    string
 	SessionID string
 	Query     url.Values
-	// Body is the decoded body of an upload.
-	Body   []byte
-	Status int
+	Body      []byte
+	Status    int
 }
 
-// Session is what the fake stores of one Agent session.
 type Session struct {
 	Harness, Repository, Folder string
 	Organization                string
-	// AnotherPerson is true for an Agent session that another person of
-	// the Organization uploaded, and RunID names the Run of a Run's.
-	AnotherPerson bool
-	RunID         string
-	Files         map[string]*File
+	AnotherPerson               bool
+	RunID                       string
+	Files                       map[string]*File
 }
 
-// File is the highest version of one path: its bytes as stored, from
-// offset 0. The bytes of a cut unit stop at its first 32 MiB, and End is
-// past them.
 type File struct {
 	Version     uint32
 	End         uint64
 	ContentHash string
 	Bytes       []byte
 	Cut         bool
-	// Partial is true when Retention dropped the file's start.
-	Partial bool
-	// Versions counts the versions that the fake got.
-	Versions int
+	Partial     bool
+	Versions    int
 }
 
-// BodyLimit is the most bytes that the server stores of one body: the
-// largest unit that it stores whole, and the largest Artifact.
 const BodyLimit = 32 << 20
 
-// Uploads are the upload requests that got 200.
 func (f *AgentAPI) Uploads() []Request {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -561,14 +462,12 @@ func (f *AgentAPI) Uploads() []Request {
 	return out
 }
 
-// AllRequests are the offsets calls and uploads.
 func (f *AgentAPI) AllRequests() []Request {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]Request(nil), f.Requests...)
 }
 
-// Stored is a copy of the stored file of a path, or nil.
 func (f *AgentAPI) Stored(sessionID, path string) *File {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -581,7 +480,6 @@ func (f *AgentAPI) Stored(sessionID, path string) *File {
 	return &c
 }
 
-// StoredSession is the stored Agent session's who and where, or nil.
 func (f *AgentAPI) StoredSession(sessionID string) *Session {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -593,7 +491,6 @@ func (f *AgentAPI) StoredSession(sessionID string) *Session {
 	return nil
 }
 
-// NewAgentAPI starts a fake agent ingest API that checks tokens with oauth.
 func NewAgentAPI(oauth *OAuth) *AgentAPI {
 	f := &AgentAPI{OAuth: oauth}
 	mux := http.NewServeMux()
@@ -606,21 +503,16 @@ func NewAgentAPI(oauth *OAuth) *AgentAPI {
 	return f
 }
 
-// Close stops the server.
 func (f *AgentAPI) Close() { f.Server.Close() }
 
-// URL is the ingest URL.
 func (f *AgentAPI) URL() string { return f.Server.URL }
 
-// Set changes the fake's fields while the CLI runs.
 func (f *AgentAPI) Set(change func(*AgentAPI)) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	change(f)
 }
 
-// check answers the down state, the version and the token, as each call
-// of the real API does. It is nil when it has answered.
 func (f *AgentAPI) check(w http.ResponseWriter, r *http.Request) *Organization {
 	f.mu.Lock()
 	version, minimum, refuse, down := f.Version, f.MinimumVersion, f.RefuseTokens, f.Down
@@ -676,7 +568,6 @@ func (f *AgentAPI) capturedRepositories(w http.ResponseWriter, r *http.Request) 
 	})
 }
 
-// olderThan compares solidtrace/<version> with minimum (major.minor.patch).
 func olderThan(userAgent, minimum string) bool {
 	client, ok := strings.CutPrefix(strings.Fields(userAgent + " ")[0], "solidtrace/")
 	if !ok {

@@ -3,19 +3,11 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import type { DashboardSection } from '@/lib/dashboards/dashboard'
 
-/** The select's value for no Section. */
 const NO_SECTION = 'none'
 
-/**
- * The editors' select of the Section a chart or a Text block is in: No
- * section, then the Dashboard's Sections in order, with the save's error
- * under it. The editors show it only when the Dashboard has Sections.
- */
 export function SectionSelect({ sections, value, error, onChange }: {
   sections: DashboardSection[]
-  /** The Section chosen, or null for none. */
   value: number | null
-  /** The save's error for the Section, if any. */
   error?: string
   onChange: (sectionId: number | null) => void
 }) {

@@ -2,9 +2,6 @@
 
 require "test_helper"
 
-# `/`, where signing in lands, opens the Overview of the Organization the user
-# last opened, while they are still in it, and otherwise of their first
-# Organization by name.
 class HomeControllerTest < ActionDispatch::IntegrationTest
   include IntegrationTestHelper
 
@@ -79,7 +76,6 @@ class HomeControllerTest < ActionDispatch::IntegrationTest
     get root_url
     assert_redirected_to overview_url(org_slug: @acme.slug)
 
-    # With none they can open, the last used one, which sends them to set-up.
     @acme.update!(require_two_factor: true)
     get root_url
     assert_redirected_to overview_url(org_slug: @meta.slug)

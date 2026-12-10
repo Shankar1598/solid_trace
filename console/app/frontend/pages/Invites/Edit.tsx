@@ -10,7 +10,6 @@ interface Invite {
   email: string
   name: string
   organization_name: string
-  // The email of someone else signed in on this browser, whom saving signs out.
   signed_in_as: string | null
 }
 
@@ -18,9 +17,6 @@ type InviteProps =
   | { token: string; org: string; invite: Invite; expired?: undefined }
   | { expired: string; invite?: undefined }
 
-// The page an Invite link opens: the Invited member's name and a password,
-// which sign them in to the Organization that invited them. A link that has
-// expired, was used or was revoked says so instead.
 export default function EditInvite(props: InviteProps) {
   if (props.invite === undefined) {
     return (

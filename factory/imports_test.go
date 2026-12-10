@@ -1,4 +1,3 @@
-// Package factory holds the module-wide checks of the factory module.
 package factory
 
 import (
@@ -8,9 +7,6 @@ import (
 	"testing"
 )
 
-// forbidden names each package in deps (lines of "<import path> <dir>")
-// that is a Console or EventStore package: by its import path, or by a
-// directory under repo's console/ or event_store/ (ADR 0019).
 func forbidden(deps, repo string) []string {
 	var found []string
 	for _, line := range strings.Split(strings.TrimSpace(deps), "\n") {

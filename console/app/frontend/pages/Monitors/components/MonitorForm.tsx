@@ -33,43 +33,17 @@ import { BuilderPanel, type ProjectOption } from '../../Logs/components/BuilderP
 
 const NO_FIELDS = fieldInfos([])
 const noValues = () => []
-/** How long typing pauses before the preview runs again. */
 const PREVIEW_DELAY_MS = 500
-/** The preview chart's span. */
 const CHART_HOURS = 24
-/** A run's range ends this long before it, as LogMonitor::PROCESSING_LAG. */
 const PROCESSING_LAG_MS = 60_000
-/** Groups listed under the chart; the rest are counted. */
 const GROUPS_SHOWN = 20
 
-/** How the text is edited: a Query in the Builder or as text, or the SQL of a Threshold monitor with SQL. */
 type Mode = ExplorerMode
 type Run = { status: 'running' } | { status: 'done'; table: LogTable } | { status: 'error'; message: string }
 type GroupsRun = { status: 'running' } | { status: 'done'; groups: PreviewGroup[] } | { status: 'error'; message: string }
 
-/**
- * Makes or edits a Monitor: its name, its Project, its kind, its text, its
- * schedule, its rule and its Integrations.
- *
- * - The text is a Query in the Builder or the Query editor, checked through
- *   validate. While SQL queries are on, a Threshold monitor can have SQL in
- *   place of the Query, in the Logs explorer's SQL editor.
- * - While SQL queries are off, the SQL of a Threshold monitor with SQL is
- *   read-only, and the form shows the reason.
- * - A Threshold monitor charts its Query over the last 24 hours, binned by
- *   its range, with the threshold drawn. It also lists the groups that a run
- *   now would fire.
- * - Comparing the change, the chart also has the Query over the Baseline's
- *   24 hours, on the same axis. The server lists the groups that would fire,
- *   compared as a run compares them.
- * - A Threshold monitor with SQL has no chart, because its SQL reads one
- *   range and has no time bins. The server lists its groups.
- *
- * Saving posts through Inertia. The server's errors show next to their fields.
- */
 export function MonitorForm({ monitor, monitorId, projects, integrations, orgSlug, sqlQueriesEnabled }: {
   monitor: MonitorSettings
-  /** The Monitor edited, or undefined for a new one. */
   monitorId?: number
   projects: ProjectOption[]
   integrations: IntegrationOption[]
@@ -81,22 +55,18 @@ export function MonitorForm({ monitor, monitorId, projects, integrations, orgSlu
   const [projectId, setProjectId] = useState(monitor.project_id ?? projects[0]?.id)
   const project = projects.find(p => p.id === projectId) ?? projects[0]
   const openedInSql = monitor.language === 'sql'
-  // The Query and the SQL are kept apart, so switching between them while the form is open loses neither.
   const [query, setQuery] = useState(openedInSql && project ? queryOf(EMPTY_BUILDER, project.slug) : monitor.query)
   const [sql, setSql] = useState(openedInSql ? monitor.query : '')
   const [mode, setMode] = useState<Mode>(openedInSql ? 'sql' : 'builder')
-  // Whether picking Match left the SQL, so that picking Threshold goes back to it.
   const [leftSql, setLeftSql] = useState(false)
   const sqlMode = mode === 'sql'
   const language: MonitorLanguage = sqlMode ? 'sql' : 'query'
-  /** The text a save or the groups preview sends: the SQL in SQL mode, else the Query. */
   const text = sqlMode ? sql : query
   const [builder, setBuilder] = useState<Builder | null>(null)
   const [intervalText, setIntervalText] = useState(String(monitor.interval_minutes))
   const [range, setRange] = useState(String(monitor.range_minutes))
   const [compare, setCompare] = useState<MonitorCompare>(monitor.compare ?? 'value')
   const [baseline, setBaseline] = useState<MonitorBaseline>(monitor.baseline ?? 'previous')
-  // Each comparison keeps its own operator, so switching back and forth keeps what was picked.
   const [operator, setOperator] = useState<ValueOperator>(
     OPERATORS.find(o => o === monitor.operator) ?? '>')
   const [direction, setDirection] = useState<ChangeOperator>(
@@ -113,14 +83,11 @@ export function MonitorForm({ monitor, monitorId, projects, integrations, orgSlu
   const [chart, setChart] = useState<Run>({ status: 'running' })
   const [now, setNow] = useState<Run>({ status: 'running' })
   const [changed, setChanged] = useState<GroupsRun>({ status: 'running' })
-  // Cmd/Ctrl+Enter in the Query, or Refresh, runs the preview again.
   const [again, setAgain] = useState(0)
 
   const rangeMinutes = wholeIn(range, 1, MAX_RANGE_MINUTES)
   const thresholdValue = threshold.trim() === '' || Number.isNaN(Number(threshold)) ? null : Number(threshold)
 
-  // The Builder reads its chips from validate: a Query it can't show opens in Query mode. A new
-  // Monitor's Query from the explorer loses its time bins, or, with no Summarize, is a Match monitor's.
   useEffect(() => {
     if (!project) return
     const controller = new AbortController()
@@ -144,13 +111,8 @@ export function MonitorForm({ monitor, monitorId, projects, integrations, orgSlu
       })
       .catch(() => { if (!controller.signal.aborted) setMode(m => (m === 'sql' ? m : 'query')) })
     return () => controller.abort()
-    // Once, for the Query the form opened with.
   }, [])
 
-  // A Threshold monitor's preview, a moment after the last change: the Query checked, then run
-  // over the range a run now reads, then binned by that range over the last 24 hours. Comparing
-  // the change, the server lists the groups (below), and the chart runs again over the
-  // Baseline's 24 hours.
   const previewRun = useRef<AbortController | null>(null)
   useEffect(() => {
     if (!project || kind !== 'threshold' || sqlMode) return
@@ -209,8 +171,6 @@ export function MonitorForm({ monitor, monitorId, projects, integrations, orgSlu
     }
   }, [query, project?.slug, rangeMinutes, kind, compare, baseline, sqlMode, again])
 
-  // Comparing the change, or for SQL, the groups that would fire now, a moment after the last
-  // change: read over both ranges and compared on the server, as a run reads and compares them.
   const comparesChange = compare === 'change'
   const groupsOnServer = comparesChange || sqlMode
   useEffect(() => {
@@ -276,8 +236,6 @@ export function MonitorForm({ monitor, monitorId, projects, integrations, orgSlu
       .catch(error => setNotice(error.message))
   }
 
-  // Into SQL with the SQL typed before, or else the readable SQL of the Query, as the Logs
-  // explorer opens SQL mode. A run sets the range, so the SQL needs no time condition.
   const openSql = () => {
     setMode('sql')
     if (sql.trim() !== '') return
@@ -287,7 +245,6 @@ export function MonitorForm({ monitor, monitorId, projects, integrations, orgSlu
       .catch(() => setNotice('The Query has mistakes, so it could not be written as SQL. Write the SQL here.'))
   }
 
-  // A Match monitor runs a Query: picking one leaves SQL, and picking Threshold goes back to it (kindPicked).
   const pickKind = (next: MonitorKind) => {
     setKind(next)
     const picked = kindPicked(next, { mode, leftSql }, sqlQueriesEnabled)
@@ -304,7 +261,6 @@ export function MonitorForm({ monitor, monitorId, projects, integrations, orgSlu
     e.preventDefault()
     setSaving(true)
     setErrors({})
-    // A Query is checked here first; SQL only by the server's dry run.
     if (!sqlMode) {
       try {
         const { errors: mistakes } = await validateQuery({ orgSlug, projectSlug: project.slug, query })
@@ -350,11 +306,8 @@ export function MonitorForm({ monitor, monitorId, projects, integrations, orgSlu
   const isThreshold = kind === 'threshold'
   const editing = textEditing(kind, language, sqlQueriesEnabled)
   const modes: Mode[] = editing.switch ? ['builder', 'query', 'sql'] : ['builder', 'query']
-  // The SQL's mistakes, from saving or from the preview, marked where ClickHouse places them.
   const sqlErrors = [...messagesOf(errors.sql), ...(sqlMode && changed.status === 'error' ? [changed.message] : [])]
   const sqlMarks = sqlErrors.flatMap(m => sqlErrorMarks(m, sql))
-  // The preview draws the Monitor's threshold with the same line that draws a Dashboard chart's
-  // Threshold lines. It stays the Monitor's threshold: it is not a Threshold line.
   const thresholdDrawn = comparesChange || thresholdValue === null
     ? undefined
     : [{ value: thresholdValue, label: `threshold ${thresholdValue}`, severity: 'critical' as const }]
@@ -365,7 +318,6 @@ export function MonitorForm({ monitor, monitorId, projects, integrations, orgSlu
   const listed = [...firing, ...(groups?.filter(g => !g.firing) ?? [])]
   const groupsRun: Run | GroupsRun = groupsOnServer ? changed : now
   const minimumValue = minimum.trim() !== '' && Number(minimum) > 0 ? Number(minimum) : null
-  // Comparing the value it follows the range; comparing the change it leads the rule's sentence.
   const compareField = (
     <div className="space-y-1">
       <Label>Compare</Label>
@@ -486,7 +438,6 @@ export function MonitorForm({ monitor, monitorId, projects, integrations, orgSlu
 
       <FormSection title={isThreshold ? 'When it fires' : 'When it runs'}>
         {isThreshold && comparesChange && (
-          // The change rule reads as one sentence, under the Compare that chose it.
           <div className="space-y-4">
             {compareField}
             <div className="w-fit max-w-full space-y-1">
@@ -696,10 +647,6 @@ function messagesOf(error: unknown): string[] {
   return (Array.isArray(error) ? error : error ? [error] : []).map(String)
 }
 
-/**
- * A field's errors from the server, each after the field's name, wrapping within the field's width rather than widening it.
- * With the SQL, an error at a position also shows the SQL's line and a caret under it, as the Logs explorer does.
- */
 function FieldError({ name, error, sql }: { name?: string; error: unknown; sql?: string }) {
   return (
     <>
@@ -712,7 +659,6 @@ function FieldError({ name, error, sql }: { name?: string; error: unknown; sql?:
   )
 }
 
-/** An error's prose, and for SQL that fails at a position, the SQL's line with a caret under it. */
 function ErrorText({ message, sql }: { message: string; sql?: string }) {
   return (
     <>
@@ -733,7 +679,6 @@ function RunView<R extends Run | GroupsRun>({ run, sql, children }: {
   return <>{children(run as Extract<R, { status: 'done' }>)}</>
 }
 
-/** A whole number typed in a field, within its bounds, or the low bound when it isn't one. */
 function wholeIn(text: string, low: number, high: number): number {
   const n = Math.round(Number(text))
   return Number.isFinite(n) ? Math.min(high, Math.max(low, n)) : low

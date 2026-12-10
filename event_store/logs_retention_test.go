@@ -16,8 +16,6 @@ import (
 	"github.com/solidtrace/event_store/storage"
 )
 
-// seedProject adds a Project's row to the Console database, with its own
-// Retention in days, or the instance default if retentionDays is 0.
 func seedProject(t *testing.T, sqlitePath string, projectID uint32, retentionDays int) {
 	t.Helper()
 	db, err := sql.Open("sqlite3", sqlitePath)
@@ -33,8 +31,6 @@ func seedProject(t *testing.T, sqlitePath string, projectID uint32, retentionDay
 	}
 }
 
-// postAndProcessTo sends one request of Logs to a Project with its key and
-// processes it.
 func postAndProcessTo(t *testing.T, env *TestEnv, projectID uint32, key string, logs ...string) {
 	t.Helper()
 	resp := sendLogs(t, env, fmt.Sprintf("/api/%d/logs", projectID), "application/json",
@@ -66,29 +62,22 @@ func TestALogOlderThanItsProjectsRetentionGetsItsReceiptTime(t *testing.T) {
 	}
 }
 
-// postAt sends one Log to a Project at its own time, with the clock at that
-// time, with its message as its user Attribute.
 func postAt(t *testing.T, env *TestEnv, projectID uint32, key, message string, at time.Time) {
 	t.Helper()
 	env.Clock.Set(at)
 	postAndProcessTo(t, env, projectID, key, logJSON(t, message, at, map[string]any{"user": message}))
 }
 
-// countedRange is a range that holds every Log the Retention and disk limit
-// tests send, in whole days.
 var countedRange = struct{ from, to time.Time }{
 	from: time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC),
 	to:   time.Date(2026, 10, 4, 0, 0, 0, 0, time.UTC),
 }
 
-// assertCounted checks that a Project's histogram over countedRange counts
-// want Logs, and that its Fields count want Logs with the user Attribute.
 func assertCounted(t *testing.T, env *TestEnv, projectID uint32, want int, when string) {
 	t.Helper()
 	assertCountedIn(t, env, projectID, countedRange.from, countedRange.to, want, when)
 }
 
-// assertCountedIn is assertCounted over [from, to), whole days.
 func assertCountedIn(t *testing.T, env *TestEnv, projectID uint32, from, to time.Time, want int, when string) {
 	t.Helper()
 	path := fmt.Sprintf("/api/%d/logs/histogram", projectID)
@@ -115,7 +104,6 @@ func TestRetentionDeletesEachProjectsDaysPastItsOwnRetention(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
 
-	// Project 123 keeps the default 30 days, Project 456 its own 7.
 	seedProject(t, env.SQLitePath, 123, 0)
 	seedProject(t, env.SQLitePath, 456, 7)
 	seedProjectKey(t, env.SQLitePath, 456, "other_public_key")
@@ -129,8 +117,6 @@ func TestRetentionDeletesEachProjectsDaysPastItsOwnRetention(t *testing.T) {
 	postAt(t, env, 456, "other_public_key", "last day past 7", day(9, 24, 23))
 	postAt(t, env, 456, "other_public_key", "first day within 7", day(9, 25, 0))
 
-	// At noon on 2 October, 30 days back is noon on 2 September: that day
-	// still holds Logs within Retention, so only the days before it go.
 	env.Clock.Set(testNow)
 	env.DeleteLogsPastRetention(t)
 
@@ -140,8 +126,6 @@ func TestRetentionDeletesEachProjectsDaysPastItsOwnRetention(t *testing.T) {
 			t.Errorf("Expected Project %d to keep %v %s, got %v", projectID, want, when, got)
 		}
 	}
-	// The days kept keep their counts: the histogram and the Fields count
-	// their Logs alone.
 	assertKept := func(when string) {
 		t.Helper()
 		assertMessages(123, when, "yesterday", "first day within 30")
@@ -166,7 +150,6 @@ func TestRetentionDeletesEachProjectsDaysPastItsOwnRetention(t *testing.T) {
 	assertKept("after another pass")
 }
 
-// consoleExec changes the Console database as Console would.
 func consoleExec(t *testing.T, env *TestEnv, query string, args ...any) {
 	t.Helper()
 	db, err := sql.Open("sqlite3", env.SQLitePath)
@@ -187,7 +170,6 @@ func TestADeletedProjectsLogsAreDeletedAndAProjectWithoutKeysKeepsItsOwn(t *test
 	seedProject(t, env.SQLitePath, 456, 0)
 	seedProjectKey(t, env.SQLitePath, 456, "other_public_key")
 
-	// Each Project gets Logs of two days, one of them late.
 	at := func(day, hour int) time.Time { return time.Date(2026, 10, day, hour, 10, 0, 0, time.UTC) }
 	for _, p := range []struct {
 		id  uint32
@@ -205,7 +187,6 @@ func TestADeletedProjectsLogsAreDeletedAndAProjectWithoutKeysKeepsItsOwn(t *test
 		t.Fatalf("Unexpected Logs of Project 123: %v", got)
 	}
 
-	// Project 123 loses its last key, and Project 456 is deleted.
 	consoleExec(t, env, "DELETE FROM project_keys WHERE project_id = 123")
 	consoleExec(t, env, "DELETE FROM projects WHERE id = 456")
 	env.DeleteLogsPastRetention(t)
@@ -242,9 +223,6 @@ func TestADeletedProjectsLogsAreDeletedAndAProjectWithoutKeysKeepsItsOwn(t *test
 	assertDeleted("after another pass")
 }
 
-// sqlUsersAndPolicies lists the SQL users of the environment's database and
-// their row policies, as an operator sees them with SHOW USERS and SHOW ROW
-// POLICIES.
 func sqlUsersAndPolicies(t *testing.T, env *TestEnv) (users, policies []string) {
 	t.Helper()
 	ctx := context.Background()
@@ -270,8 +248,6 @@ func sqlUsersAndPolicies(t *testing.T, env *TestEnv) (users, policies []string) 
 	return users, policies
 }
 
-// A deleted Project's SQL user, with its row policies, goes with its Logs,
-// and other Projects keep theirs.
 func TestADeletedProjectsSQLUserGoesWithItsLogs(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
@@ -330,14 +306,12 @@ func TestAnEmptyProjectsTableDeletesNoProjectsLogs(t *testing.T) {
 	seedProject(t, env.SQLitePath, 123, 0)
 	postAndProcess(t, env, logJSON(t, "kept", testNow, nil))
 
-	// Console's database comes back with no Projects, as after a reset.
 	consoleExec(t, env, "DELETE FROM projects")
 	env.DeleteLogsPastRetention(t)
 	if got := messages(latestLogs(t, env, 123, 10)); !slices.Equal(got, []string{"kept"}) {
 		t.Errorf("Expected the Logs kept while no Project exists, got %v", got)
 	}
 
-	// Once Projects exist again, a missing one's Logs go.
 	seedProject(t, env.SQLitePath, 456, 0)
 	env.DeleteLogsPastRetention(t)
 	if got := messages(latestLogs(t, env, 123, 10)); len(got) != 0 {
@@ -345,8 +319,6 @@ func TestAnEmptyProjectsTableDeletesNoProjectsLogs(t *testing.T) {
 	}
 }
 
-// localDiskUse is how much local disk each Project's day of Logs takes, by
-// "<Project> <day>", and all of them.
 func localDiskUse(t *testing.T, env *TestEnv) (map[string]int64, int64) {
 	t.Helper()
 	days, err := env.ClickHouseLogs.LogDiskUse()
@@ -362,7 +334,6 @@ func localDiskUse(t *testing.T, env *TestEnv) (map[string]int64, int64) {
 	return use, total
 }
 
-// enforceLogDiskLimit keeps the Logs on local disk within bytes.
 func enforceLogDiskLimit(t *testing.T, env *TestEnv, bytes int64) {
 	t.Helper()
 	if err := env.ClickHouseLogs.EnforceDiskLimit(storage.LogDiskLimit{Bytes: bytes}, []storage.DayFamily{storage.LogDays}); err != nil {
@@ -399,7 +370,6 @@ func TestTheDiskLimitDropsTheOldestDaysOfAnyProjectFirst(t *testing.T) {
 	postAt(t, env, 456, "other_public_key", "456 September 30th", time.Date(2026, 9, 30, 23, 10, 0, 0, time.UTC))
 	postAt(t, env, 123, "test_public_key", "123 October 1st", at(1, 8))
 	postAt(t, env, 456, "other_public_key", "456 October 1st", at(1, 9))
-	// One insert a day, so that no merge changes a day's size meanwhile.
 	env.Clock.Set(at(2, 11))
 	postAndProcessTo(t, env, 123, "test_public_key",
 		logJSON(t, "123 October 2nd", at(2, 10), map[string]any{"user": "ada"}),
@@ -420,13 +390,11 @@ func TestTheDiskLimitDropsTheOldestDaysOfAnyProjectFirst(t *testing.T) {
 	assertMessages(456, "at the limit", "456 October 1st", "456 September 30th")
 	assertMessages(123, "at the limit", "123 October 2nd again", "123 October 2nd", "123 October 1st")
 
-	// The oldest day goes, whichever Project's it is.
 	enforceLogDiskLimit(t, env, total-1)
 	assertMessages(456, "past the limit by a byte", "456 October 1st")
 	assertMessages(123, "past the limit by a byte", "123 October 2nd again", "123 October 2nd", "123 October 1st")
 	assertCounted(t, env, 456, 1, "past the limit by a byte")
 
-	// Of a day's Projects, the first goes first.
 	enforceLogDiskLimit(t, env, use["123 2026-10-02"])
 	assertMessages(456, "with room for one day")
 	assertMessages(123, "with room for one day", "123 October 2nd again", "123 October 2nd")

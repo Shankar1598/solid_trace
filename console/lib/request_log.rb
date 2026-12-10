@@ -4,16 +4,7 @@ require "active_support"
 require "active_support/logger"
 require "lograge"
 
-# Production's one log line per request, a JSON line on stdout, as the call
-# timings are, which Vector ships to the Meta Organization's Project, its
-# fields becoming Attributes (docs/adr/0011). Lograge writes it in place of
-# Rails' Started, Processing, Parameters and Completed lines.
-#
-# {"time":…,"level":"info","message":"GET /acme/logs 200, 41.2 ms","kind":"request",
-#  "method":"GET","path":"/acme/logs","controller":"LogsController","action":"index",
-#  "status":200,"duration_ms":41.2,"view_ms":3.1,"db_ms":1.4,"user_id":3,…}
 module RequestLog
-  # Params every request has, which say nothing the line doesn't.
   ROUTE_PARAMS = %w[controller action format].freeze
 
   class << self
@@ -29,16 +20,10 @@ module RequestLog
       lograge.before_format = method(:line)
     end
 
-    # The request's user, from the controller.
     def user(user)
       { user_id: user&.id, user_email: user&.email, user_name: user&.name }
     end
 
-    # What the request itself says: its id, which other lines it causes,
-    # such as its call timings, also carry, where it came from, and its
-    # params, filtered as Rails filters them, as one JSON string, not an
-    # Attribute for every param. And its trace id when Sentry traces it,
-    # sampled or not, which EventStore reads as the Log's (docs/traces.md).
     def request(event)
       request = event.payload[:request]
       params = event.payload[:params].except(*ROUTE_PARAMS)
@@ -52,9 +37,6 @@ module RequestLog
       }
     end
 
-    # The line, with the time, Level and message every Log has, and its
-    # times named as the call timings name theirs. An OAuth answer's line
-    # has no location, as a redirect back to a client carries its code.
     def line(data, _payload)
       duration_ms = data[:duration]&.round(1)
       dropped = [ :duration, :view, :db, :allocations ]

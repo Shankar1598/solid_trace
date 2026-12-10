@@ -1,8 +1,5 @@
 # frozen_string_literal: true
 
-# The operator's commands for instance admins, who change the install's
-# settings, such as email, in Console. The first user to sign up is one. There
-# is no UI to grant it yet.
 namespace :instance_admins do
   print_admins = lambda do
     emails = User.where(instance_admin: true).order(:email).pluck(:email)

@@ -15,10 +15,6 @@ import (
 // SlowDownStep is what slow_down adds to the poll interval (RFC 8628 §3.5).
 const SlowDownStep = 5 * time.Second
 
-// Device signs in with the device flow (RFC 8628): it asks for a code,
-// prints the code and the URL of the device page to out, and polls the
-// token endpoint until the person approves on another device, denies, or
-// the code expires.
 func (c *Client) Device(ctx context.Context, server Server, out io.Writer) (Tokens, error) {
 	if server.DeviceAuthorizationEndpoint == "" {
 		return Tokens{}, errors.New("the server has no device sign-in: use a machine with a browser")

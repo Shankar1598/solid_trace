@@ -9,10 +9,6 @@ import (
 	"github.com/google/uuid"
 )
 
-// One Agent session's page (spec, The agent ingest API: the read
-// endpoints for Console): its header, the totals of agent_sessions, and
-// its timeline from the derived Logs, in pages.
-
 type timelineStep struct {
 	ID         string   `json:"id"`
 	Time       string   `json:"time"`
@@ -150,8 +146,6 @@ func TestAMidTurnMessageShowsAtTheTimeTheAgentGotIt(t *testing.T) {
 			at = i
 		}
 	}
-	// The person wrote it during the Bash call, and the agent got it with
-	// the call's result: so it comes after the result, not before.
 	if at < 1 || steps[at].Role != "person" || steps[at-1].Role != "tool" || steps[at].Time != "2026-11-14T13:39:39.58Z" {
 		t.Fatalf("Expected the mid-turn message after the tool result, at its delivery time, got %q", stepTexts(steps))
 	}
@@ -229,7 +223,6 @@ func TestALongAgentSessionLoadsInPages(t *testing.T) {
 	var lines, want []string
 	start := time.Date(2026, 10, 2, 11, 0, 0, 0, time.UTC)
 	for i := 0; i < 25; i++ {
-		// Two lines at each second: a page can end between them.
 		at := start.Add(time.Duration(i/2) * time.Second).Format(time.RFC3339)
 		lines = append(lines, personAt(fmt.Sprintf("u%d", i), at, fmt.Sprintf("Message %02d", i)))
 		want = append(want, fmt.Sprintf("person: Message %02d", i))
@@ -269,7 +262,6 @@ func TestALongAgentSessionLoadsInPagesFromItsEndWithTheNewestOrder(t *testing.T)
 	var lines, want []string
 	start := time.Date(2026, 10, 2, 11, 0, 0, 0, time.UTC)
 	for i := 0; i < 25; i++ {
-		// Two lines at each second: a page can end between them.
 		at := start.Add(time.Duration(i/2) * time.Second).Format(time.RFC3339)
 		lines = append(lines, personAt(fmt.Sprintf("u%d", i), at, fmt.Sprintf("Message %02d", i)))
 		want = append([]string{fmt.Sprintf("person: Message %02d", i)}, want...)
@@ -338,8 +330,6 @@ func TestAnAgentSessionUploadedLateOverTwoStoredDaysShowsInTheOrderOfItsLines(t 
 	defer env.Cleanup()
 	o := newAgentOrganization(t, env)
 
-	// The lines of the day before the stored day get the stored time, and
-	// keep their own time in original.time.
 	env.Clock.Set(time.Date(2026, 10, 3, 0, 30, 0, 0, time.UTC))
 	first := jsonl(
 		personAt("u1", "2026-10-02T23:50:00.123Z", "One"),
@@ -391,7 +381,6 @@ func TestWithoutAMainTranscriptTheMainTimelineIsEmpty(t *testing.T) {
 	env.Clock.Set(time.Date(2026, 10, 2, 12, 0, 0, 0, time.UTC))
 	o := newAgentOrganization(t, env)
 
-	// The unit of the main transcript did not come yet.
 	expectStatus(t, uploadUnit(t, env, o.secret, laptopSession, unitUpload{path: "subagents/agent-zz.jsonl", body: jsonl(
 		`{"type":"user","uuid":"s1","isSidechain":true,"agentId":"zz","timestamp":"2026-10-02T11:00:02Z","message":{"role":"user","content":"S1"}}`,
 	)}), 200)
@@ -417,14 +406,12 @@ func TestAPageThatHoldsTheLastStepGivesNoCursor(t *testing.T) {
 	)}), 200)
 	env.ProcessAgentFiles(t)
 
-	// Exactly as many steps as the limit: no next page.
 	answer := readTimeline(t, env, o.project, laptopSession, map[string]any{"limit": 2})
 	expectTexts(t, "a full page", stepTexts(answer.Steps), []string{"person: One", "person: Two"})
 	if answer.NextCursor != "" {
 		t.Errorf("Expected no next_cursor when the page holds the last step, got %q", answer.NextCursor)
 	}
 
-	// One step more than the limit: a next page.
 	answer = readTimeline(t, env, o.project, laptopSession, map[string]any{"limit": 1})
 	expectTexts(t, "the first page", stepTexts(answer.Steps), []string{"person: One"})
 	if answer.NextCursor == "" {
@@ -446,7 +433,6 @@ func TestAPageFromTheLinkedStepStartsAtThatStep(t *testing.T) {
 	var lines []string
 	start := time.Date(2026, 10, 2, 11, 0, 0, 0, time.UTC)
 	for i := 0; i < 25; i++ {
-		// Two lines at each second: the place must tell them apart.
 		at := start.Add(time.Duration(i/2) * time.Second).Format(time.RFC3339)
 		lines = append(lines, personAt(fmt.Sprintf("u%d", i), at, fmt.Sprintf("Message %02d", i)))
 	}
@@ -484,7 +470,6 @@ func TestAPageFromTheLinkedStepStartsAtThatStep(t *testing.T) {
 			t.Errorf("%s: expected 400, got %d: %s", c.name, status, raw)
 		}
 	}
-	// An Agent session that the Project does not have is a 404, also with a bad from.
 	if status, raw := postQueryApp(t, env, fmt.Sprintf("/api/%d/agent-sessions/%s", o.project, uuid.New()), map[string]any{"from": "nope"}); status != 404 {
 		t.Errorf("an unknown Agent session with a bad from: expected 404, got %d: %s", status, raw)
 	}

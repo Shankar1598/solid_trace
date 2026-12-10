@@ -1,8 +1,5 @@
 # frozen_string_literal: true
 
-# EventStore writes the rows and keeps the bytes (ADR 0001:
-# event_store/storage/evidence_files.go writes this table, so change both in
-# the same commit).
 class CreateEvidenceFiles < ActiveRecord::Migration[8.1]
   def change
     create_table :evidence_files, id: :string do |t|

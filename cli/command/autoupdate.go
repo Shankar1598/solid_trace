@@ -8,8 +8,6 @@ import (
 	"github.com/solidtrace/cli/autoupdate"
 )
 
-// autoUpdateCommand turns auto-update on or off. The time of the last try
-// stays.
 func autoUpdateCommand(args []string, env Env) int {
 	if len(args) != 1 || (args[0] != "on" && args[0] != "off") {
 		return wrongCall(env, "auto-update")
@@ -20,7 +18,6 @@ func autoUpdateCommand(args []string, env Env) int {
 		return 1
 	}
 	defer unlock()
-	// A file that cannot be read is replaced.
 	s, err := autoupdate.Read(env.ConfigDir)
 	if err != nil {
 		s = autoupdate.State{}
@@ -38,8 +35,6 @@ func autoUpdateCommand(args []string, env Env) int {
 	return 0
 }
 
-// updateAfterCapture installs the instance's release server when
-// claimUpdate gives one. A problem goes to the log only.
 func updateAfterCapture(ctx context.Context, env Env, log *localLog, server string) {
 	if env.Update == nil {
 		return
@@ -60,10 +55,6 @@ func updateAfterCapture(ctx context.Context, env Env, log *localLog, server stri
 	log.Printf("auto-update: installed %s. The new plugin loads in the next Claude Code session, or after /reload-plugins.", tag)
 }
 
-// claimUpdate gives the release to install now ("": none), from the
-// setting and the instance's version server. It writes the time of the
-// try before it gives a release, so a failed install waits
-// autoupdate.Interval. While another process holds the lock, it gives "".
 func claimUpdate(env Env, server string) (string, error) {
 	unlock, err := autoupdate.Lock(env.ConfigDir)
 	if errors.Is(err, autoupdate.ErrBusy) {
@@ -88,8 +79,6 @@ func claimUpdate(env Env, server string) (string, error) {
 	return tag, nil
 }
 
-// autoUpdateLine is the line of `capture status` about auto-update, with
-// the instance's version server.
 func autoUpdateLine(env Env, server string) string {
 	s, err := autoupdate.Read(env.ConfigDir)
 	if err != nil {

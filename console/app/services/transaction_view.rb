@@ -1,21 +1,10 @@
 # frozen_string_literal: true
 
-# One Transaction as a user sees it on its page: its numbers over a range,
-# its p50 and p95 by release, where its time goes by Span op and by group
-# (op and description with literals replaced), the groups a request repeats
-# with their median and maximum repeats, and its slowest traces. Made here
-# once, so the page and the MCP server's get_transaction can't drift.
-#
-# Shares and averages are weighted by sample rate, as throughput is; the
-# percentiles are of the sampled requests. When EventStore can't answer,
-# the lists are empty and event_store says why.
 class TransactionView
   include EventStoreView
 
   attr_reader :project, :name, :range, :environment
 
-  # range is a McpTools::TimeRange, as TransactionsView.range reads it;
-  # environment nil reads every one.
   def initialize(project:, name:, range:, environment: nil)
     @project = project
     @name = name.to_s

@@ -30,8 +30,6 @@ func detach(input []byte) error {
 		w.Close()
 		return err
 	}
-	// The input is a few hundred bytes, far below a pipe's buffer, so the
-	// write does not wait for the child.
 	_, err = w.Write(input)
 	if cerr := w.Close(); err == nil {
 		err = cerr

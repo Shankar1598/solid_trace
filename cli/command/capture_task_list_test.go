@@ -18,10 +18,6 @@ import (
 	"github.com/solidtrace/cli/internal/fake"
 )
 
-// hookOutput runs the plugin's hook as Claude Code does for the event (with
-// the source of a SessionStart), and gives what it printed and whether it
-// started the background capture. inRun sets the agent's socket, as the
-// wrapper does in a Run.
 func (s *agentSession) hookOutput(event, source string, inRun bool) (out string, detached bool) {
 	s.w.t.Helper()
 	input, _ := json.Marshal(map[string]any{"session_id": s.id, "transcript_path": s.file(""), "cwd": s.cwd,
@@ -45,16 +41,12 @@ func (s *agentSession) hookOutput(event, source string, inRun bool) (out string,
 	return strings.TrimPrefix(s.w.stdout.String(), before), detached
 }
 
-// keepList makes the machine keep the captured repositories list: a
-// capture of the Agent session fetches it.
 func (s *agentSession) keepList() {
 	s.w.t.Helper()
 	s.write("", "{\"n\":1}\n")
 	s.stop()
 }
 
-// hookContext is the additionalContext of the one JSON object that the
-// SessionStart hook printed.
 func hookContext(t *testing.T, out string) string {
 	t.Helper()
 	var hook struct {
@@ -72,7 +64,6 @@ func hookContext(t *testing.T, out string) string {
 	return hook.HookSpecificOutput.AdditionalContext
 }
 
-// mustHave fails when text does not have each of want.
 func mustHave(t *testing.T, text string, want ...string) {
 	t.Helper()
 	for _, w := range want {
@@ -115,7 +106,6 @@ func TestSessionStartGivesTheHomeViewAndTheInstructionWhereTheTaskListIsOn(t *te
 	}
 }
 
-// After a compaction, the agent gets its Agent tasks back in the context.
 func TestSessionStartGivesTheAgentTasksOfTheAgentSession(t *testing.T) {
 	org := acme
 	org.TaskLists = []string{"bitbucket.org/acme/shop"}
@@ -130,7 +120,6 @@ func TestSessionStartGivesTheAgentTasksOfTheAgentSession(t *testing.T) {
 		}
 	}
 
-	// The hook finds the Agent session in its input, not in the environment.
 	w.claudeSession = ""
 	out, _ := s.hookOutput("SessionStart", "compact", false)
 	mustHave(t, hookContext(t, out), "\ntasks[1]{id,state,title}:\n"+
@@ -138,8 +127,6 @@ func TestSessionStartGivesTheAgentTasksOfTheAgentSession(t *testing.T) {
 		"\n  Run `solidtrace task list` to list all the Agent tasks\n")
 }
 
-// A long Agent session keeps the context small: the instruction comes
-// first, and the closed Agent tasks are only a count.
 func TestSessionStartGivesOnlyTheOpenAgentTasksAndACountOfTheClosedOnes(t *testing.T) {
 	org := acme
 	org.TaskLists = []string{"bitbucket.org/acme/shop"}
@@ -262,8 +249,6 @@ func TestSessionStartGivesNoContextOutsideACapturedRepository(t *testing.T) {
 	}
 }
 
-// The hook reads the kept list also when it is too old for a capture: it
-// sends no request, and a capture gets the list again.
 func TestSessionStartGivesTheContextFromAKeptListThatIsOld(t *testing.T) {
 	org := acme
 	org.TaskLists = []string{"bitbucket.org/acme/shop"}
@@ -279,8 +264,6 @@ func TestSessionStartGivesTheContextFromAKeptListThatIsOld(t *testing.T) {
 	}
 }
 
-// fakeGit puts a git first on PATH that writes a marker file and fails. It
-// gives the path of the marker.
 func fakeGit(t *testing.T) string {
 	t.Helper()
 	bin := t.TempDir()
@@ -346,8 +329,6 @@ func TestCaptureStatusShowsTheTaskListsOnOneLine(t *testing.T) {
 	}
 }
 
-// After a cd, the hook's cwd can be in another repository. The context is
-// that of the repository where the capture finds the Agent session.
 func TestSessionStartGivesTheContextOfTheRepositoryOfTheAgentSessionAfterACd(t *testing.T) {
 	for _, c := range []struct{ name, start, cd string }{
 		{"from the repository with the task list", "shop", "cart"},

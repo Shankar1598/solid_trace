@@ -1,8 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # The Skill feedback reports of an Organization in a range, newest first,
-  # at most limit, with the counts of all those that the filters select.
   class ListSkillFeedback < Base
     include SkillFeedbackTool
 

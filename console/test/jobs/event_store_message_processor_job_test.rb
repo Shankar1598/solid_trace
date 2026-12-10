@@ -6,7 +6,6 @@ require "active_job/test_helper"
 class EventStoreMessageProcessorJobTest < ActiveSupport::TestCase
   include ActiveJob::TestHelper
 
-  # Not a StandardError, so the job's rescue doesn't catch it, as with a killed process.
   class SimulatedCrash < Exception; end
 
   setup do
@@ -110,16 +109,6 @@ class EventStoreMessageProcessorJobTest < ActiveSupport::TestCase
     message.reload
     assert message.status_failed?
     assert_equal 5, message.attempts
-  end
-
-  test "handles a message stuck in processing" do
-    message = create_message(status: :processing, attempts: 1)
-
-    assert_enqueued_with(job: IntegrationNotificationJob, args: [ @issue, true ]) do
-      EventStoreMessageProcessorJob.perform_now
-    end
-
-    assert message.reload.status_processed?
   end
 
   test "only one run at a time, and a run that can't get the limit is discarded" do

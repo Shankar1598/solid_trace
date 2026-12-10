@@ -2,27 +2,19 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { statText, valueText } from '@/lib/charts/axis'
 import { INK, bytesText, type Overview } from '@/lib/overview'
 
-/**
- * One step of the band: its name, its bytes and Logs, and its colour. A step
- * is as wide as its bytes, on one linear scale for every step.
- */
 export interface BandStep {
   key: string
   name: string
   bytes: number
   logs: number
-  /** The step's fill, a colour token. */
   color: string
-  /** Hatched slices right after the step's block, on the same scale, such as what was dropped before it. */
   slices?: BandSlice[]
 }
 
-/** A hatched slice of the band: Logs dropped between two steps. */
 export interface BandSlice {
   key: string
   label: string
   bytes: number
-  /** The hatch's colour, a colour token. */
   color: string
 }
 
@@ -57,13 +49,6 @@ function hatch(color: string): string {
   return `repeating-linear-gradient(135deg, ${color} 0 2px, transparent 2px 6px)`
 }
 
-/**
- * The band: what arrived, what Log processing kept and what ClickHouse
- * holds, a row per step, each as wide as its bytes, so drops and compression
- * show before a number is read, with the compression ratio beside them as
- * the page's one large number. It fills once on first load, unless the
- * reader prefers reduced motion.
- */
 export function OverviewBand({ band }: { band: NonNullable<Overview['band']> }) {
   const steps = bandSteps(band)
   const widest = Math.max(1, ...steps.map(step => step.bytes + (step.slices ?? []).reduce((sum, s) => sum + s.bytes, 0)))

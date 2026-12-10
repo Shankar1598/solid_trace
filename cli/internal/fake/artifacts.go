@@ -37,8 +37,6 @@ var artifactTypes = []artifactKind{
 	{"text/markdown", "Markdown", MarkdownLimit, isText},
 }
 
-// HTMLLimit and MarkdownLimit are the largest HTML and Markdown Artifacts,
-// as EventStore keeps.
 const (
 	HTMLLimit     = 8 << 20
 	MarkdownLimit = 1 << 20
@@ -179,8 +177,6 @@ func artifactID(sessionID string, body []byte) string {
 	return fmt.Sprintf("%x-%x-%x-%x-%x", sum[0:4], sum[4:6], sum[6:8], sum[8:10], sum[10:16])
 }
 
-// StoredArtifacts are copies of the stored Artifacts, in the order of
-// their first upload.
 func (f *AgentAPI) StoredArtifacts() []Artifact {
 	f.mu.Lock()
 	defer f.mu.Unlock()

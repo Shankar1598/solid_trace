@@ -12,35 +12,19 @@ import (
 	"github.com/solidtrace/event_store/storage"
 )
 
-// CleanupStore deletes the days of families of day tables, Logs' the first.
-// *storage.ClickHouseLogs is the production adapter.
 type CleanupStore interface {
-	// DayProjects lists the Projects that have any days of a family.
 	DayProjects(f storage.DayFamily) ([]uint32, error)
-	// DeleteDaysBefore deletes a Project's days of a family before the UTC
-	// day of day.
 	DeleteDaysBefore(f storage.DayFamily, projectID uint32, day time.Time) error
-	// DeleteProjectDays deletes every day of a family of a Project.
 	DeleteProjectDays(f storage.DayFamily, projectID uint32) error
-	// EnforceDiskLimit keeps the families' days on local disk within limit:
-	// it moves the oldest days to the bucket, if there is one, and answers
-	// an error if that fails; with none, it deletes them.
 	EnforceDiskLimit(limit storage.LogDiskLimit, families []storage.DayFamily) error
 }
 
-// SQLUsers holds the Projects' SQL users: *storage.ClickHouseSQL.
 type SQLUsers interface {
-	// DropProjectUser drops a Project's SQL user, if it has one.
 	DropProjectUser(projectID uint32) error
 }
 
-// A Family is a family of day tables with its Retention.
 type Family struct {
-	Days storage.DayFamily
-	// Retention returns the Retention in whole days of every Project that
-	// exists, or 0 if its Retention is not valid, as
-	// (*storage.ConsoleSettings).ProjectLogRetention reads Log Retention
-	// from Console's projects table.
+	Days      storage.DayFamily
 	Retention func() (map[uint32]int, error)
 }
 
@@ -60,23 +44,12 @@ type RetentionPass struct {
 }
 
 const (
-	// cleanupAfterHour is how long after each hour start the cleanup runs.
-	cleanupAfterHour = 5 * time.Minute
-	// retryCleanupAfter is how soon a failed cleanup runs again.
+	cleanupAfterHour  = 5 * time.Minute
 	retryCleanupAfter = time.Minute
 )
 
 var artifactPassTimeout = 30 * time.Minute
 
-// Cleanup is the timer inside EventStore that keeps each family's days, as
-// Logs, from outliving their Retention or their Project, and from passing
-// the disk limit, and Artifacts from outliving Artifact Retention.
-// Once a UTC day by its clock, and when it starts, it deletes the days past
-// their family's Retention and every day of a deleted Project, then the
-// Artifacts past Artifact Retention; a few minutes past each hour
-// start, it enforces the disk limit. A failed run is tried again a minute
-// later. A run of Artifact Retention that read the setting is not: a file
-// that it could not delete waits for the next day's run.
 type Cleanup struct {
 	store     CleanupStore
 	sqlUsers  SQLUsers
@@ -89,9 +62,6 @@ type Cleanup struct {
 	*worker
 }
 
-// NewCleanup constructs the cleanup of families, which drops a deleted
-// Project's SQL user with its days, and of artifacts, which is nil for none.
-// It reads the time from clock.
 func NewCleanup(store CleanupStore, sqlUsers SQLUsers, diskLimit storage.LogDiskLimit, clock clock.Clock,
 	artifacts *Artifacts, families ...Family) *Cleanup {
 	return &Cleanup{
@@ -100,12 +70,10 @@ func NewCleanup(store CleanupStore, sqlUsers SQLUsers, diskLimit storage.LogDisk
 	}
 }
 
-// Start runs the timer in its own goroutine.
 func (c *Cleanup) Start() {
 	c.start(c.run)
 }
 
-// Stop stops the timer, waiting for a run in progress to end.
 func (c *Cleanup) Stop() {
 	c.halt()
 }
@@ -160,10 +128,6 @@ func (c *Cleanup) run() {
 	}
 }
 
-// RunDailyPass runs the daily pass now, apart from the timer's runs: the
-// days past their family's Retention, then the Artifacts past Artifact
-// Retention. It is the hook of the query API's POST /retention, for an
-// operator or a test that cannot wait for the next UTC day.
 func (c *Cleanup) RunDailyPass() (RetentionPass, error) {
 	c.passLock.Lock()
 	defer c.passLock.Unlock()
@@ -198,12 +162,10 @@ func (c *Cleanup) deleteArtifactPastRetention(now time.Time, retention map[int64
 	return sweep, err
 }
 
-// logRetry logs a cleanup that runs again soon.
 func logRetry(message string, err error) {
 	logger.L.Error(message, "error", err, "retry_in", retryCleanupAfter)
 }
 
-// days are the families' day tables.
 func (c *Cleanup) days() []storage.DayFamily {
 	days := make([]storage.DayFamily, len(c.families))
 	for i, f := range c.families {
@@ -212,17 +174,6 @@ func (c *Cleanup) days() []storage.DayFamily {
 	return days
 }
 
-// DeleteDaysPastRetention is the daily pass at now. For each family, it
-// deletes each Project's UTC days that lie wholly past the family's
-// Retention, and every day of a Project whose row is gone from Console's
-// projects table: that is how a deleted Project is told apart, not by its
-// keys, which Console deletes and adds freely.
-//
-// A day is kept while any of its time is within Retention, as ingest still
-// accepts rows of that time.
-//
-// A projects table with no rows deletes nothing: it is far likelier to be a
-// reset or restored Console database than every Project deleted.
 func (c *Cleanup) DeleteDaysPastRetention(now time.Time) error {
 	var failed []error
 	for _, f := range c.families {
@@ -233,7 +184,6 @@ func (c *Cleanup) DeleteDaysPastRetention(now time.Time) error {
 	return errors.Join(failed...)
 }
 
-// deletePastRetention is the daily pass over one family.
 func (c *Cleanup) deletePastRetention(f Family, now time.Time) error {
 	name := f.Days.Name
 	retention, err := f.Retention()
@@ -262,7 +212,6 @@ func (c *Cleanup) deletePastRetention(f Family, now time.Time) error {
 			err = c.store.DeleteDaysBefore(f.Days, projectID, storage.FirstLogDayKept(now, days))
 		}
 		if err != nil {
-			// The next pass tries again.
 			logger.L.Error("Deleting days past their Retention failed", "family", name, "project_id", projectID, "error", err)
 			failed = append(failed, fmt.Errorf("project %d: %w", projectID, err))
 		}

@@ -10,8 +10,6 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// EventStore's title and current step leave out the note, and find it by
-// this text (factoryNoteStarts in event_store/agentprocessing).
 func TestLostNoteHasTheStartThatEventStoreReads(t *testing.T) {
 	machine := "A message from the factory: the machine of this Run's last Execution "
 	for reason, start := range map[string]string{
@@ -25,9 +23,6 @@ func TestLostNoteHasTheStartThatEventStoreReads(t *testing.T) {
 	}
 }
 
-// The WIP commit's message has the tips of the Run's branch, and names the
-// files that the save left out. The restore reads the same tips and names
-// back, also a name with a new line.
 func TestTheTipsAndTheLeftOutFilesOfASaveComeBackFromItsMessage(t *testing.T) {
 	skipped := []string{"build/", "big.bin", "odd\nname.txt", `"quoted".txt`, `"a"`}
 	tip, other := strings.Repeat("a", 40), strings.Repeat("b", 40)
@@ -62,9 +57,6 @@ func TestTheMessageNamesAtMost200LeftOutFiles(t *testing.T) {
 	}
 }
 
-// The restore uses only a save of the Run that restores and of an Execution
-// that the Dispatcher names: a WIP commit of another Run, or of an
-// Execution that is not in the list, is not the Run's last work.
 func TestTheRestoreFindsOnlyASaveOfThisRunAndOfTheNamedExecutions(t *testing.T) {
 	e, _ := savingExecution(t, map[string]string{"a.txt": "one\n"}, nil)
 	writeFiles(t, e.checkout, map[string]string{"work.txt": "work\n"})

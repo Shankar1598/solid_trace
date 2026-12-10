@@ -12,9 +12,6 @@ import (
 	"github.com/solidtrace/cli/command"
 )
 
-// checkDigest has one run (u-block) with the findings F1 and F2, a commit
-// that fixes F1, an update block that records the fix, and a person's
-// message.
 const checkDigest = `{"sessions": [{"id": "s1", "title": "Parser work"}], "reviews": 0, "events": [
  {"seq": 0, "session": "s1", "uuid": "u-task", "time": "2026-11-03T08:00:00Z", "kind": "task", "text": "Build the parser."},
  {"seq": 1, "session": "s1", "uuid": "u-block", "time": "2026-11-03T08:10:00Z", "kind": "findings",

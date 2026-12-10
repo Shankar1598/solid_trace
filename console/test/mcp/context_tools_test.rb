@@ -2,7 +2,6 @@
 
 require "test_helper"
 
-# whoami and list_projects: who the agent acts as, and where.
 class McpContextToolsTest < ActiveSupport::TestCase
   include McpTestHelper
 
@@ -10,7 +9,6 @@ class McpContextToolsTest < ActiveSupport::TestCase
     @user = create(:user, name: "Ada", email: "ada@example.com")
     @acme = create(:organization, name: "Acme", slug: "acme")
     create(:organization_user, organization: @acme, user: @user, role: :admin)
-    # EventStore has no volume of any Project, unless a test says otherwise.
     stub_request(:post, "#{EventStore.base_url}/volumes").to_return(status: 200, body: { projects: [] }.to_json)
   end
 

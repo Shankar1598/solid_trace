@@ -2,8 +2,6 @@
 
 require "test_helper"
 
-# Where the MCP server's failures go (config/initializers/mcp.rb): a tool's
-# unexpected failure to the log and to Sentry, a client's mistake nowhere.
 class McpExceptionReporterTest < ActiveSupport::TestCase
   setup do
     @user = create(:user)
@@ -40,14 +38,12 @@ class McpExceptionReporterTest < ActiveSupport::TestCase
 
   private
 
-  # Keeps what goes to Sentry and the log while the block runs.
   def reporting(&block)
     Sentry.stub(:capture_exception, ->(error, **) { @sent << error }) do
       Rails.stub(:logger, ActiveSupport::Logger.new(@log), &block)
     end
   end
 
-  # Handles one JSON-RPC request as the server does for POST /mcp.
   def handle(method, **params)
     server = McpServer.build(user: @user, request_url: "http://console.test")
     reporting { server.handle({ jsonrpc: "2.0", id: 1, method: method, params: params }) }

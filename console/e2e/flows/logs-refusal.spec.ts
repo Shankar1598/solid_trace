@@ -3,20 +3,11 @@ import { logsPath, PROJECT } from '../support/data'
 import { builderRow, last24h, runBy, settled, streamRows, summaryLine } from '../support/logs'
 import { watchErrors } from '../support/screens'
 
-// A search EventStore refuses for reading too much, as the explorer shows it
-// in place of results: why, the estimate against the budget, the largest range
-// that fits and the busiest files, each a button that runs the narrower
-// Query, and Run anyway. The dev Project is far too small to be refused, so
-// the refusal is stubbed for an unforced search over more than three hours
-// with no file filter, as EventStore answers it; narrower and forced runs go
-// through to the dev stack.
-
 const SEARCH = `['${PROJECT}']\n| search "Performing"`
 const HOUR = 3600_000
 
 const refused = (page: Page) => page.locator('[data-refusal]')
 
-/** A run of the explorer or its histogram: its Query, range and whether it was forced. */
 interface Asked {
   path: string
   query: string
@@ -25,7 +16,6 @@ interface Asked {
   force: boolean
 }
 
-/** EventStore's refusal of a search over [from, to), with the last two hours as the largest range that fits. */
 function overBudget(from: number, to: number) {
   const iso = (ms: number) => new Date(ms).toISOString().replace('.000Z', 'Z')
   return {
@@ -52,11 +42,6 @@ function overBudget(from: number, to: number) {
   }
 }
 
-/**
- * Answers `refusal` for the explorer's runs and histograms that EventStore
- * would refuse: unforced, with no file filter, over more than three hours.
- * The rest go through. Returns what was asked, in order.
- */
 async function refuseLongSearches(page: Page, refusal: (from: number, to: number) => object = overBudget): Promise<Asked[]> {
   const asked: Asked[] = []
   await page.route(/\/logs\/(query|histogram)\?/, route => {
@@ -75,7 +60,6 @@ async function refuseLongSearches(page: Page, refusal: (from: number, to: number
   return asked
 }
 
-/** Opens the explorer's Builder on the search over a fixed 24 h, and waits for its answer. */
 async function openSearch(page: Page) {
   await page.goto(logsPath(`${last24h('builder')}&${new URLSearchParams({ q: SEARCH })}`))
   await settled(page)
@@ -86,20 +70,17 @@ test('a search that reads too much shows the refusal; a busy file filters it, an
   const asked = await refuseLongSearches(page)
   await openSearch(page)
 
-  // The refusal in place of results, not an error; the histogram follows it.
   await expect(refused(page)).toContainText('Not run: this Query matches text')
   await expect(refused(page)).toContainText('Would read about 12.3 GiB in 31.2M Logs')
   await expect(refused(page)).toContainText('A Query that matches text may read 4 GiB')
   await expect(refused(page).getByRole('button', { name: /^Last 2h/ })).toBeVisible()
   await expect(refused(page).getByRole('button', { name: /^api\.log/ })).toBeVisible()
-  // Logs with no file are named, but no filter keeps them.
   await expect(refused(page).getByText('no file', { exact: true })).toBeVisible()
   await expect(refused(page).getByRole('button', { name: /no file/ })).toHaveCount(0)
   await expect(refused(page).getByRole('button', { name: 'Run anyway' })).toBeVisible()
   await expect(page.getByText("Not counted: the Query wasn't run.")).toBeVisible()
   await expect(page.getByText(/The Query failed/)).toHaveCount(0)
 
-  // A busy file: a Where chip in the Builder, and the search runs on that file.
   await runBy(page, () => refused(page).getByRole('button', { name: /^api\.log/ }).click())
   await expect(builderRow(page, 'Where').getByRole('button', { name: 'file == "api.log"', exact: true })).toBeVisible()
   await expect(refused(page)).toHaveCount(0)
@@ -108,7 +89,6 @@ test('a search that reads too much shows the refusal; a busy file filters it, an
   expect(filtered.query).toContain('search "Performing"')
   expect(filtered.force).toBe(false)
 
-  // Back to the refused search, then Run anyway: the run and its histogram ask with force.
   await page.goBack()
   await settled(page)
   await expect(refused(page)).toBeVisible()

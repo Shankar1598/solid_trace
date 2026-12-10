@@ -5,20 +5,6 @@ import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { ADMIN, ADMIN_STATE, ORG, PROJECT } from '../support/data'
 
-// A screenshot pass over the factory pages, to look at by eye (the UI
-// screenshot pass of the deferred work). It starts the factory demo (six
-// Runs: done, done with no artifacts, waiting on a person, failed, stopped,
-// running) against this stack, adds two Runs from run events that the demo
-// cannot make (a taken-over Run, and a Run with a lost Execution), and
-// shoots each factory page at desktop (1440 px) and phone (390 px) width, in
-// light and dark. The screenshots go outside the repo, to
-// UI_PASS_DIR (default ~/.cache/solid-trace/factory-demo/screens/ui-pass).
-// Beside each shot, the flow checks the page for sideways overflow, boxes
-// that scroll inside on a phone, and raw values ("undefined", "null",
-// "None") in the text, and writes what it finds to problems.txt there.
-// A full `bun run e2e` leaves it out (playwright.config.ts, onRequest). Run it
-// alone: bun run e2e e2e/flows/ui-pass.spec.ts (through run-flow.sh).
-
 const INGEST_URL = process.env.E2E_INGEST_URL ?? 'http://localhost:4000'
 const OUT = process.env.UI_PASS_DIR ?? join(homedir(), '.cache/solid-trace/factory-demo/screens/ui-pass')
 const consoleDir = resolve(__dirname, '../..')
@@ -57,7 +43,6 @@ let lostRun = ''
 let eventToken: { id: number; secret: string } | undefined
 const problems: string[] = []
 
-/** One run event, as the Dispatcher sends it (see factory/dispatcher/events.go recordEvent). */
 function runEvent(id: string, seq: number, at: Date, kind: string, state: string, details: Record<string, unknown> = {}) {
   return {
     time: at.toISOString(), level: 'info', message: `Run ${id}: ${kind}`,
@@ -67,7 +52,6 @@ function runEvent(id: string, seq: number, at: Date, kind: string, state: string
     'factory.project': PROJECT, repository: `bitbucket.org/example/${PROJECT}`, folder: '',
     'actor.kind': 'person', 'actor.id': '7', 'actor.name': 'Ana Admin',
     ...details,
-    // The Run's starter, whoever caused this event.
     'run.started_by.kind': 'person', 'run.started_by.id': '7', 'run.started_by.name': 'Ana Admin',
   }
 }
@@ -115,7 +99,6 @@ test('the demo and two more Runs are up', async () => {
   runs = [...list.matchAll(/^ {2}(\S+) {2}\S.*$/gm)].map(m => m[1])
   expect(runs, demo.out()).toHaveLength(6)
 
-  // The two Runs that the demo does not make, from run events.
   const made = JSON.parse(rails(`
     org = Organization.find_by!(slug: ${JSON.stringify(ORG)})
     admin = User.find_by!(email: ${JSON.stringify(ADMIN.email)})
@@ -156,7 +139,6 @@ test('the demo and two more Runs are up', async () => {
 
 test('every factory page at both sizes and themes', async ({ browser, baseURL }) => {
   test.setTimeout(900_000)
-  // Sign in once for the contexts below.
   const login = await browser.newContext({ baseURL })
   const lp = await login.newPage()
   await lp.goto('/login')
@@ -201,8 +183,6 @@ test('every factory page at both sizes and themes', async ({ browser, baseURL })
         await p.goto(`/${ORG}/dashboards`)
         await p.getByRole('link', { name: 'Factory', exact: true }).first().click()
         await expect(p.getByRole('heading', { name: 'Factory', exact: true })).toBeVisible()
-        // The Charts run their Queries. The dev Console answers 'busy' to a Chart that
-        // starts while others run: Refresh until none says so.
         for (let i = 0; i < 6; i++) {
           for (let j = 0; j < 30; j++) {
             if (await p.getByRole('status', { name: "Running the chart's Query" }).count() === 0) break
@@ -227,14 +207,12 @@ test('every factory page at both sizes and themes', async ({ browser, baseURL })
         const errors: string[] = []
         page.on('pageerror', e => errors.push(`pageerror: ${e.message}`))
         page.on('console', m => {
-          // The dev Console may answer 503 (busy) to the explorer's first run.
           if (m.type() === 'error' && !/status of 503/.test(m.text())) errors.push(`console: ${m.text()}`)
         })
         try {
           await s.go(page)
           await page.waitForLoadState('networkidle', { timeout: 20_000 }).catch(() => {})
           await page.waitForTimeout(600)
-          // The app scrolls an inner box, not the document: grow the viewport to the content.
           const extra = await page.evaluate(() => {
             let most = 0
             for (const el of document.querySelectorAll('*')) {
@@ -281,8 +259,6 @@ test('every factory page at both sizes and themes', async ({ browser, baseURL })
   }
 })
 
-// The confirm checkbox of Settings -> Agent sessions: with a new entry, the
-// box and its notice show, and a click on the box ticks it (nothing covers it).
 for (const width of [1280, 1440, 390]) {
   test(`the confirm checkbox of the captured repositories works at ${width} px`, async ({ browser, baseURL }) => {
     const ctx = await browser.newContext({ baseURL, viewport: { width, height: 800 }, storageState: join(consoleDir, ADMIN_STATE) })
@@ -295,8 +271,6 @@ for (const width of [1280, 1440, 390]) {
     await box.scrollIntoViewIfNeeded()
     mkdirSync(OUT, { recursive: true })
     await page.screenshot({ path: join(OUT, `settings-agent-sessions-confirm--${width}.png`), animations: 'disabled' })
-    // The id is on the visible box (not on a hidden input at the window's top left), and
-    // nothing covers it: the element at its centre is the box.
     await expect(box).toHaveAttribute('role', 'checkbox')
     const covered = await box.evaluate(el => {
       const r = el.getBoundingClientRect()

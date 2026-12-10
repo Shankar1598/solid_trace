@@ -9,22 +9,17 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// restoreWorld is a store with dev environments, for the choice of the
-// save that a dev environment restores.
 type restoreWorld struct {
 	t  *testing.T
 	s  *store
 	at time.Time
 }
 
-// devEnvironment is one dev environment of the world.
 type devEnvironment struct {
 	id, organization, project, person, branch, state string
 	fresh, closed                                    bool
 }
 
-// mine is a dev environment of Ana in the Organization 7, Project 42, on
-// the base branch main, that a stop ended.
 func mine(id string) devEnvironment {
 	return devEnvironment{id: id, organization: "7", project: "42", person: ana.id, branch: "main",
 		state: dispatcherapi.StateStopped}
@@ -55,9 +50,6 @@ func (w *restoreWorld) add(r devEnvironment) {
 	}
 }
 
-// ended adds the ended Execution id of the Run, which ended minute
-// minutes after the world's time. ready is true when its shell was ready:
-// its end call then said that it made a save.
 func (w *restoreWorld) ended(run, id string, minute int, ready bool) {
 	w.t.Helper()
 	end := w.at.Add(time.Duration(minute) * time.Minute)
@@ -74,8 +66,6 @@ func (w *restoreWorld) ended(run, id string, minute int, ready bool) {
 	}
 }
 
-// saved sets what the Execution id saved: saved from its end call, and
-// notSaved (notSavedFailed, notSavedNoEndCall or "").
 func (w *restoreWorld) saved(id string, saved bool, notSaved string) {
 	w.t.Helper()
 	if _, err := w.s.db.Exec(`UPDATE executions SET saved = ?, not_saved = ? WHERE id = ?`, saved, notSaved,
@@ -84,7 +74,6 @@ func (w *restoreWorld) saved(id string, saved bool, notSaved string) {
 	}
 }
 
-// restoreOf is the Restore of the new Execution "new" of the Run.
 func (w *restoreWorld) restoreOf(run string) *dispatcherapi.Restore {
 	w.t.Helper()
 	tx, err := w.s.db.Begin()
@@ -99,10 +88,6 @@ func (w *restoreWorld) restoreOf(run string) *dispatcherapi.Restore {
 	return got
 }
 
-// The first Execution of a dev environment restores the last save of the
-// person's dev environments of the same Project and base branch: of the
-// dev environment whose shell ended last, not of the one that started
-// last.
 func TestADevEnvironmentRestoresTheNewestSaveOfTheSamePersonProjectAndBranch(t *testing.T) {
 	w := newRestoreWorld(t)
 	for _, r := range []devEnvironment{mine("old"), mine("newest"), mine("late")} {
@@ -121,9 +106,6 @@ func TestADevEnvironmentRestoresTheNewestSaveOfTheSamePersonProjectAndBranch(t *
 	}
 }
 
-// A dev environment of another person, Project, base branch or
-// Organization is not the person's work on that branch, and its save is
-// not restored.
 func TestADevEnvironmentRestoresNoSaveOfAnotherPersonProjectBranchOrOrganization(t *testing.T) {
 	w := newRestoreWorld(t)
 	other := func(id string, change func(*devEnvironment)) devEnvironment {
@@ -150,9 +132,6 @@ func TestADevEnvironmentRestoresNoSaveOfAnotherPersonProjectBranchOrOrganization
 	}
 }
 
-// A dev environment whose shell was never ready made no save of the
-// person's work, a Run that runs did not end with its save, and a closed
-// Run's WIP ref is deleted: the restore passes over each of them.
 func TestTheRestorePassesOverADevEnvironmentWithNoShellOneThatRunsAndAClosedOne(t *testing.T) {
 	w := newRestoreWorld(t)
 	w.add(mine("saved"))
@@ -174,8 +153,6 @@ func TestTheRestorePassesOverADevEnvironmentWithNoShellOneThatRunsAndAClosedOne(
 	}
 }
 
-// A dev environment started fresh restores no save of an earlier dev
-// environment.
 func TestAFreshDevEnvironmentRestoresNoEarlierSave(t *testing.T) {
 	w := newRestoreWorld(t)
 	w.add(mine("saved"))
@@ -189,17 +166,12 @@ func TestAFreshDevEnvironmentRestoresNoEarlierSave(t *testing.T) {
 	}
 }
 
-// A later Execution of the same dev environment (a new VM for the same
-// Run) restores the Run's own save first, also when another dev
-// environment of the branch ended after it, and also when the Run is
-// fresh. A failed save at the end is in the Restore.
 func TestALaterExecutionOfADevEnvironmentRestoresItsOwnSaveFirst(t *testing.T) {
 	w := newRestoreWorld(t)
 	same := mine("same")
 	same.fresh, same.state = true, dispatcherapi.StateQueued
 	w.add(same)
 	w.ended("same", "x-first", 5, true)
-	// The save at the end failed, after a checkpoint.
 	w.saved("x-first", true, notSavedFailed)
 	w.add(mine("other"))
 	w.ended("other", "x-other", 20, true)
@@ -210,10 +182,6 @@ func TestALaterExecutionOfADevEnvironmentRestoresItsOwnSaveFirst(t *testing.T) {
 	}
 }
 
-// A dev environment that made no save (the person changed nothing, so
-// the save at the end was skipped) does not hide the save of an earlier
-// one. An Execution with no end call can have pushed a checkpoint, so it
-// counts.
 func TestTheRestorePassesOverADevEnvironmentThatMadeNoSave(t *testing.T) {
 	w := newRestoreWorld(t)
 	w.add(mine("saved"))
@@ -236,8 +204,6 @@ func TestTheRestorePassesOverADevEnvironmentThatMadeNoSave(t *testing.T) {
 	}
 }
 
-// restoreRuns are the Runs of a Restore and its Older, in order ("" is
-// the Execution's own Run).
 func restoreRuns(r *dispatcherapi.Restore) []string {
 	if r == nil {
 		return nil
@@ -249,10 +215,6 @@ func restoreRuns(r *dispatcherapi.Restore) []string {
 	return runs
 }
 
-// The save at the end of the last dev environment failed, and it has no
-// checkpoint. The Restore names it first, with SaveFailed, so that the
-// shell says that its save at the end failed, and then the older save
-// that the wrapper restores instead.
 func TestAFailedEndSaveWithNoCheckpointComesFirstAndTheOlderSaveAfterIt(t *testing.T) {
 	w := newRestoreWorld(t)
 	w.add(mine("older"))
@@ -270,8 +232,6 @@ func TestAFailedEndSaveWithNoCheckpointComesFirstAndTheOlderSaveAfterIt(t *testi
 	}
 }
 
-// newEnvironment inserts the queued dev environment id of Ana on the base
-// branch main, made at at.
 func newEnvironment(t *testing.T, s *store, id string, at time.Time) {
 	t.Helper()
 	run := storedRun{Run: dispatcherapi.Run{ID: id, Organization: "example", Project: "shop",
@@ -284,8 +244,6 @@ func newEnvironment(t *testing.T, s *store, id string, at time.Time) {
 	}
 }
 
-// startShell adds the Execution id to the Run, starts it at at, and makes
-// its shell ready. It gives the start, with the Restore.
 func startShell(t *testing.T, s *store, run, id string, at time.Time) startedRun {
 	t.Helper()
 	if ok, err := s.addExecution(run, id, at); !ok || err != nil {
@@ -299,11 +257,6 @@ func startShell(t *testing.T, s *store, run, id string, at time.Time) startedRun
 	return r
 }
 
-// A dev environment B restores the save of A. B's VM goes with no end
-// call before its first checkpoint, so B's WIP ref has no save. B's
-// Execution on a new VM, and the next dev environment C, still get A's
-// save after B's: an Execution that made no save does not hide the save
-// that it restored.
 func TestALostExecutionWithNoSaveDoesNotHideTheSaveThatItRestored(t *testing.T) {
 	s := testStore(t, filepath.Join(t.TempDir(), "d.sqlite3"))
 	at := time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)
@@ -330,7 +283,6 @@ func TestALostExecutionWithNoSaveDoesNotHideTheSaveThatItRestored(t *testing.T) 
 		!slices.Equal(restoreRuns(got), []string{"", "ra"}) {
 		t.Errorf("B on the new VM restores %+v: want B's own save of eb1 first, then A's save", got)
 	}
-	// The person stops B, and changed nothing on the new VM: no save.
 	if err := s.endExecution("eb2", dispatcherapi.ExecutionEnd{Reason: dispatcherapi.EndStopped},
 		t0.Add(time.Hour)); err != nil {
 		t.Fatal(err)
@@ -344,10 +296,6 @@ func TestALostExecutionWithNoSaveDoesNotHideTheSaveThatItRestored(t *testing.T) 
 	}
 }
 
-// The person stops A and starts B on the same branch at once. A is
-// stopped, but its Execution still runs the save at the end. B waits for
-// it, and then restores A's save, not the older save of Z. After the
-// limit, a dev environment waits no more.
 func TestTheNextDevEnvironmentWaitsForTheSaveAtTheEndOfTheOneThatAStopEnded(t *testing.T) {
 	s := testStore(t, filepath.Join(t.TempDir(), "d.sqlite3"))
 	at := time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)
@@ -381,8 +329,6 @@ func TestTheNextDevEnvironmentWaitsForTheSaveAtTheEndOfTheOneThatAStopEnded(t *t
 		t.Errorf("B restores %+v: want A's save first", b.restore)
 	}
 
-	// C starts while B's save at the end runs, and B's Execution never
-	// ends: after the limit, C continues with the saves that exist.
 	stopB := at.Add(8 * time.Hour)
 	if err := s.stopRun("7", "rb", actor{kind: actorPerson, id: ana.id, name: ana.name}, "stopped by "+ana.name,
 		stopB); err != nil {
@@ -398,8 +344,6 @@ func TestTheNextDevEnvironmentWaitsForTheSaveAtTheEndOfTheOneThatAStopEnded(t *t
 	}
 }
 
-// An Execution that saved before its shell (the save at the end on a VM
-// that came back, after a setup that failed) has a save, with no ready_at.
 func TestAnExecutionThatSavedBeforeItsShellHasASave(t *testing.T) {
 	w := newRestoreWorld(t)
 	w.add(mine("kept"))

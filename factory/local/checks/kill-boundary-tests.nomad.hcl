@@ -1,9 +1,3 @@
-# A raw_exec task that runs the cgroup cases of the wrapper's kill boundary
-# (factory/internal/killboundary) as root, as the wrapper runs on an agent VM. The
-# process trees of the cases run as the run user. KILLBOUNDARY_REQUIRED makes a case
-# that skips fail, so the run proves each case here.
-# The smoke script builds the test binary, copies it to the agent machine, runs this
-# job and reads its output.
 job "kill-boundary-tests" {
   type = "batch"
 

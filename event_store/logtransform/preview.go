@@ -9,10 +9,8 @@ import (
 	"github.com/solidtrace/event_store/models"
 )
 
-// MaxPreviewLogs caps the Logs a preview is given.
 const MaxPreviewLogs = 200
 
-// Preview is what a draft program does with some Logs. Nothing is stored.
 type Preview struct {
 	Results []Result `json:"results"`
 	Kept    int      `json:"kept"`
@@ -20,9 +18,6 @@ type Preview struct {
 	Failed  int      `json:"failed"`
 }
 
-// Result is what a draft program does with one Log: Before is the Log as it
-// arrived, and After the Log Log processing would store, unless the program
-// dropped the Log or failed on it with Error.
 type Result struct {
 	Before  models.Log  `json:"before"`
 	After   *models.Log `json:"after,omitempty"`
@@ -30,17 +25,10 @@ type Result struct {
 	Error   string      `json:"error,omitempty"`
 }
 
-// GivenLogsError is what is wrong with the Logs a preview was given.
 type GivenLogsError struct{ reason string }
 
 func (e *GivenLogsError) Error() string { return e.reason }
 
-// Preview runs program on a Project's Logs as Log processing would once it
-// is saved, and stores nothing. The Logs are logs, JSON objects normalised
-// first as Log ingest normalises a sender's Logs, or the Project's recent
-// arrivals when there are none. When the program doesn't compile, it
-// returns the check's errors instead. A GivenLogsError says what is wrong
-// with logs.
 func (t *Transforms) Preview(projectID uint32, program string, logs []json.RawMessage) (Preview, Check, error) {
 	retentionDays, err := t.console.LogRetentionDays(projectID)
 	if err != nil {
@@ -57,7 +45,6 @@ func (t *Transforms) Preview(projectID uint32, program string, logs []json.RawMe
 
 	preview := Preview{Results: make([]Result, len(arrivals))}
 	if empty(program) {
-		// No program: Log processing stores each Log as it arrived.
 		for i, a := range arrivals {
 			preview.Results[i] = Result{Before: a.log, After: &a.log}
 		}
@@ -95,8 +82,6 @@ func (t *Transforms) Preview(projectID uint32, program string, logs []json.RawMe
 	return preview, check, nil
 }
 
-// given normalises the Logs a preview was given, as Log ingest normalises
-// a request's Logs.
 func (t *Transforms) given(logs []json.RawMessage, retentionDays int) ([]arrival, error) {
 	if len(logs) > MaxPreviewLogs {
 		return nil, &GivenLogsError{fmt.Sprintf("a preview takes at most %d Logs", MaxPreviewLogs)}

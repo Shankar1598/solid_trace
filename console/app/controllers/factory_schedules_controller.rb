@@ -1,9 +1,5 @@
 # frozen_string_literal: true
 
-# Pauses and continues a Project's schedule at the Dispatcher, at once.
-# Each member of the Organization can do this, as with the CLI: a member
-# who sees a schedule misbehave stops it with no Admin. With no Dispatcher
-# URL, 404. Console has no form to make a schedule.
 class FactorySchedulesController < ApplicationController
   before_action :set_current_org
   before_action :set_project

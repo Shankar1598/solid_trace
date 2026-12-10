@@ -1,7 +1,3 @@
-// Package fakemetadata is the Machine notice fake of Seam 3: a small GCE
-// metadata server that answers instance/preempted for each machine, as
-// GCE does, with wait_for_change, last_etag and timeout_sec. The test
-// preempts a machine when it chooses.
 package fakemetadata
 
 import (
@@ -13,8 +9,6 @@ import (
 	"time"
 )
 
-// Server is the fake metadata server. Each machine has its own path
-// prefix (URL), so one server serves each wrapper of a test.
 type Server struct {
 	server *httptest.Server
 
@@ -30,18 +24,14 @@ type machine struct {
 	waits     int
 }
 
-// New starts the server.
 func New() *Server {
 	s := &Server{machines: map[string]*machine{}}
 	s.server = httptest.NewServer(http.HandlerFunc(s.serve))
 	return s
 }
 
-// Close stops the server.
 func (s *Server) Close() { s.server.Close() }
 
-// URL is the metadata URL of a machine, as the wrapper's
-// WRAPPER_METADATA_URL takes it: the computeMetadata/v1/ root.
 func (s *Server) URL(name string) string { return s.server.URL + "/" + name + "/computeMetadata/v1/" }
 
 func (s *Server) machine(name string) *machine {
@@ -53,8 +43,6 @@ func (s *Server) machine(name string) *machine {
 	return m
 }
 
-// Preempt sets the machine's instance/preempted to TRUE, and answers each
-// wait for a change.
 func (s *Server) Preempt(name string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -68,8 +56,6 @@ func (s *Server) Preempt(name string) {
 	m.changed = make(chan struct{})
 }
 
-// Requests are how many reads of the machine's instance/preempted came,
-// and how many of them waited for a change.
 func (s *Server) Requests(name string) (reads, waits int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -77,7 +63,6 @@ func (s *Server) Requests(name string) (reads, waits int) {
 	return m.reads, m.waits
 }
 
-// value is the answer at this time: the value and its ETag.
 func (m *machine) value() (string, string) {
 	v := "FALSE"
 	if m.preempted {
@@ -107,7 +92,6 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	value, etag := m.value()
 	changed := m.changed
 	s.mu.Unlock()
-	// A wait answers at once when the caller's ETag is old.
 	if wait && (q.Get("last_etag") == "" || q.Get("last_etag") == etag) {
 		timeout := 60 * time.Second
 		if sec, err := strconv.Atoi(q.Get("timeout_sec")); err == nil && sec > 0 {

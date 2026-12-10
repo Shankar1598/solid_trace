@@ -1,8 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # Gives a Project's key new values, so its old ones no longer send. For the
-  # Organization's admins.
   class RotateKey < Base
     include ProjectKeyTool
 

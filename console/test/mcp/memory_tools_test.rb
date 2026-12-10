@@ -3,11 +3,6 @@
 require "test_helper"
 require "webmock/minitest"
 
-# list_memories, get_memory, create_memory, update_memory and delete_memory:
-# the Factory memory of a Project, through the Dispatcher's memory API with
-# Console's factory token for the user, and the memory in get_run. The
-# Dispatcher's answers are stubbed in the shape of cli/dispatcherapi
-# (MemoryList, Memory, MemoryVersion).
 class McpMemoryToolsTest < ActiveSupport::TestCase
   include McpTestHelper
 
@@ -57,7 +52,6 @@ class McpMemoryToolsTest < ActiveSupport::TestCase
     assert_equal "http://console.test/acme/factory_memory", got.link
   end
 
-  # The Dispatcher keeps the files of a Project that SolidTrace deleted, also when a new Project takes its slug.
   test "list_memories lists only the files of the Organization's current Factory Projects, as the page does" do
     stub_dispatcher(:get, "/memory", body: { files: [ file("db.md"), file("old.md", project: "checkout", project_id: "999999"),
                                                       file("gone.md", project: "gone", project_id: "999998") ] })
@@ -244,14 +238,12 @@ class McpMemoryToolsTest < ActiveSupport::TestCase
 
   private
 
-  # The Agent Project's run events for Run id: one created event, in the state done.
   def stub_run(agent, id)
     stub_request(:get, "#{EventStore.base_url}/api/#{agent.id}/runs/#{id}")
       .to_return(status: 200, headers: { "Content-Type" => "application/json" },
                  body: { run: { "id" => id, "seq" => 1, "time" => "2026-11-15T11:00:00Z", "kind" => "created", "state" => "done" }, events: [] }.to_json)
   end
 
-  # A stub of the Dispatcher's /api/v1 path. request is the JSON body that it must get.
   def stub_dispatcher(method, path, body: nil, status: 200, error: nil, request: nil)
     stub = stub_request(method, "#{DISPATCHER}/api/v1#{path}")
     stub = stub.with { |sent| JSON.parse(sent.body) == request } if request
@@ -266,8 +258,6 @@ class McpMemoryToolsTest < ActiveSupport::TestCase
     { kind: "person", person: { id: "7", name: "Ana" } }
   end
 
-  # project_id is the id of the Organization's Project of the slug project,
-  # unless a test gives it.
   def file(name, project: "checkout", project_id: nil, version: 1, text: nil)
     project_id ||= @acme.projects.find_by(slug: project)&.id.to_s
     { project: project, project_id: project_id, name: name, description: "Facts", version: version, hash: "h#{version}", text: text,

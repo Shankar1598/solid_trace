@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # One of a Project's Logs, whole, as the explorer's inspector shows it.
   class GetLog < Base
     description "Answers one of a Project's Logs whole: its time, level, message, service, environment, trace_id, " \
                 "span_id and every Attribute, as EventStore keeps them. query_logs' lines give a Log's id and time."
@@ -35,8 +34,6 @@ module McpTools
       raise ToolError, "time must be an ISO 8601 time, such as the Log's time in its query_logs line."
     end
 
-    # The explorer over the second of the Log's time, which shows it among
-    # the few Logs of that second.
     def link(log)
       second = Time.iso8601(log["time"].to_s).utc.floor
       links.explorer(project, range: TimeRange.new(from: second, to: second + 1.second))

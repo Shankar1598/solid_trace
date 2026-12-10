@@ -23,7 +23,6 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// session is one harness process, driven as the wrapper drives Claude Code.
 type session struct {
 	t      *testing.T
 	cmd    *exec.Cmd
@@ -77,7 +76,6 @@ func (s *session) message(uuid, text string) {
 	s.send(map[string]any{"type": "user", "uuid": uuid, "message": map[string]any{"role": "user", "content": text}})
 }
 
-// until reads events up to the first that match, and gives the events read.
 func (s *session) until(match func(map[string]any) bool) []map[string]any {
 	s.t.Helper()
 	var seen []map[string]any
@@ -98,7 +96,6 @@ func (s *session) until(match func(map[string]any) bool) []map[string]any {
 	}
 }
 
-// end closes stdin and gives the exit code.
 func (s *session) end() int {
 	s.t.Helper()
 	s.stdin.Close()
@@ -177,8 +174,6 @@ func TestReplayEchoCarriesTheUUIDOfTheMessage(t *testing.T) {
 	if e["isReplay"] != true || e["session_id"] != sessionID {
 		t.Fatalf("echo = %v; want isReplay true and the session id", e)
 	}
-	// As Claude Code 2.1.325 does: the command_lifecycle events name the
-	// message's uuid, and the init event comes before the echo.
 	if got := strings.Join(types(echo), " "); !strings.HasSuffix(got, "system/init user") || echo[0]["command_uuid"] != first {
 		t.Fatalf("events before the echo %s (first %v); want the lifecycle events with the uuid, then init", got, echo[0])
 	}
@@ -196,8 +191,6 @@ func TestReplayEchoCarriesTheUUIDOfTheMessage(t *testing.T) {
 	checkParentChain(t, lines)
 }
 
-// A message after the stream's last turn starts a new turn, as in Claude
-// Code: the Harness does not exit while stdin is open.
 func TestMessageAfterTheLastTurnGetsADefaultTurn(t *testing.T) {
 	s := start(t, "turn-with-tool-call", t.TempDir(), "--session-id", sessionID)
 	s.message(first, "Show the status.")
@@ -207,7 +200,6 @@ func TestMessageAfterTheLastTurnGetsADefaultTurn(t *testing.T) {
 		s.until(echoOf(id))
 		turn := s.until(is("result", "success"))
 		got := types(turn)
-		// As in the recorded second turn: after the echo, a new init event.
 		if got[0] != "system/init" || got[len(got)-2] != "assistant" {
 			t.Fatalf("turn for %s = %v; want init, an assistant reply and a success result after the echo", id, got)
 		}
@@ -361,8 +353,6 @@ func TestDisallowedToolIsNotInTheInitEvent(t *testing.T) {
 	}
 }
 
-// The recorded init event, from the real Claude Code with --disallowedTools
-// AskUserQuestion in bypass mode, has no AskUserQuestion.
 func TestRecordedInitHasNoAskUserQuestion(t *testing.T) {
 	for _, name := range fakeharness.Names() {
 		b, _ := fakeharness.Stream(name)
@@ -394,9 +384,6 @@ func TestResumeContinuesTheSameTranscript(t *testing.T) {
 	checkParentChain(t, lines)
 }
 
-// checkParentChain checks that each transcript line with a uuid has the
-// uuid of the line with a uuid before it as its parentUuid, and that the
-// first has none. A transcript reader follows this chain.
 func checkParentChain(t *testing.T, lines []map[string]any) {
 	t.Helper()
 	var previous any
@@ -474,9 +461,6 @@ func TestScriptFromATestFile(t *testing.T) {
 	}
 }
 
-// Claude Code names a message's uuid before it delivers the message (the
-// command_lifecycle events): the Harness takes the message, plays events
-// with its uuid, and gives the echo at the deliver step.
 func TestMessageNamedBeforeItsDelivery(t *testing.T) {
 	script := filepath.Join(t.TempDir(), "script.jsonl")
 	os.WriteFile(script, []byte(strings.Join([]string{
@@ -506,8 +490,6 @@ func TestMessageNamedBeforeItsDelivery(t *testing.T) {
 	}
 }
 
-// Each recorded stream is in a public repository: no secret, no name of the
-// first team or of its systems, no private repository, host or person.
 func TestStreamsHoldNoPrivateData(t *testing.T) {
 	forbidden := []*regexp.Regexp{
 		regexp.MustCompile(`/home/|/Users/|/root/`),
@@ -527,11 +509,6 @@ func TestStreamsHoldNoPrivateData(t *testing.T) {
 	}
 }
 
-// localPatterns reads the names of the first team and of its systems from
-// the checkout's own list (info/forbidden-patterns in the git directory,
-// which the pre-commit hook also uses). The list is not in the repository,
-// so that the repository does not name them. Where it is absent, only the
-// generic checks run.
 func localPatterns(t *testing.T) []*regexp.Regexp {
 	out, err := exec.Command("git", "rev-parse", "--git-common-dir").Output()
 	if err != nil {
@@ -552,8 +529,6 @@ func localPatterns(t *testing.T) []*regexp.Regexp {
 	return res
 }
 
-// withStopHook writes a script and the settings of one Stop hook (a shell
-// command), and starts the Harness with them.
 func withStopHook(t *testing.T, hook string, lines ...string) *session {
 	t.Helper()
 	dir := t.TempDir()
@@ -587,10 +562,6 @@ func firstText(e map[string]any) string {
 	return text
 }
 
-// The stop step runs the Stop hooks of --settings, as Claude Code does at
-// the end of a turn: a refusal (the decision block, or exit code 2) gives
-// the feedback event and the agent's next reply, and the next stop has
-// stop_hook_active. An allowed stop goes on to the result.
 func TestTheStopStepRunsTheStopHookUntilItAllowsTheStop(t *testing.T) {
 	dir := t.TempDir()
 	log := filepath.Join(dir, "inputs.log")
@@ -643,7 +614,6 @@ esac`
 	}
 }
 
-// await_eof waits for the close of stdin, and the stream goes on after it.
 func TestAwaitEOFGoesOnWhenStdinCloses(t *testing.T) {
 	s := withStopHook(t, `true`, `{"fake":"await_message"}`, successResult, `{"fake":"await_eof"}`,
 		textReply("After the close."), `{"fake":"exit","code":4}`)
@@ -660,8 +630,6 @@ func TestAwaitEOFGoesOnWhenStdinCloses(t *testing.T) {
 	}
 }
 
-// A Stop hook that never allows the stop ends the Harness with code 3
-// after 10 refusals, so that a test sees the loop.
 func TestAStopHookThatAlwaysRefusesEndsTheHarness(t *testing.T) {
 	s := withStopHook(t, `echo '{"decision":"block","reason":"No."}'`,
 		`{"fake":"await_message"}`, `{"fake":"stop"}`, successResult)
@@ -671,9 +639,6 @@ func TestAStopHookThatAlwaysRefusesEndsTheHarness(t *testing.T) {
 	}
 }
 
-// A Stop hook that fails (an exit code that is not 0 or 2) does not
-// refuse the stop, as in Claude Code. With no Stop hook, the step does
-// nothing.
 func TestAStopHookThatFailsAllowsTheStop(t *testing.T) {
 	s := withStopHook(t, `echo broken >&2; exit 1`, `{"fake":"await_message"}`, `{"fake":"stop"}`, successResult)
 	s.message(first, "Fix it.")

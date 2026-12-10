@@ -44,33 +44,23 @@ export interface ProjectOption {
   id: number
   name: string
   slug: string
-  /** How many days back the Project's Logs go: its Retention. */
   log_retention_days: number
 }
 
 interface BuilderPanelProps {
   builder: Builder
-  /** The Project whose Logs the Query reads, and those it can read instead. */
   project: ProjectOption
   projects: ProjectOption[]
   onProject: (slug: string) => void
-  /** Fields to suggest: the built-in fields and the Attributes of recent Logs, with their types. */
   fields: FieldInfo[]
-  /** A Field's common values in recent Logs, to suggest. */
   valuesOf: (field: string) => ChipValue[]
-  /**
-   * The Dashboard's filters, which a chip's value and the search can be, as
-   * `$name`. The Chart editor passes them; elsewhere there are none.
-   */
   filters?: DashboardFilter[]
-  /** A changed Builder, which runs at once. */
   onChange: (builder: Builder) => void
 }
 
 const EMPTY_SUMMARIZE: Summarize = { aggregates: [], by: [] }
 const NO_FILTERS: DashboardFilter[] = []
 
-/** What the editors suggest. */
 interface Suggestions {
   fields: FieldInfo[]
   valuesOf: (field: string) => ChipValue[]
@@ -78,23 +68,14 @@ interface Suggestions {
 }
 const SuggestionsContext = createContext<Suggestions>({ fields: [], valuesOf: () => [], filters: NO_FILTERS })
 
-/** Offered for what's typed into a Field list, when no Field seen is just that. */
 const TYPED_FIELD = { hint: 'not seen' }
 
-/**
- * The Builder's clauses, one row each: the Project, Where filters, Summarize
- * functions by Fields and time bins, then the search, sort and limit, each
- * row there once More has added it. Each + adds a clause in steps (pick a
- * Field, then say how) and clicking one edits it; every change runs the Query.
- */
 export function BuilderPanel({ builder, project, projects, onProject, fields, valuesOf, filters = NO_FILTERS, onChange }: BuilderPanelProps) {
   const summarize = builder.summarize ?? EMPTY_SUMMARIZE
   const changeSummarize = (next: Summarize) => onChange(setSummarize(builder, next))
   const sortColumns = builder.summarize ? summarizeColumns(builder.summarize) : null
   const searching = builder.search !== '' || builder.searchFilter !== undefined
-  // What More can still add: once added, each has a row of its own.
   const more = MORE.filter(k => (k === 'search' ? !searching : k === 'sort' ? !builder.sort : builder.take === undefined))
-  // The search's text, where $name of a search filter makes the search that filter.
   const applySearch = (text: string) => {
     const name = filterNamed(text, filters.filter(f => f.kind === 'search'))
     onChange(name ? searchByFilter(builder, name) : search(builder, text))
@@ -141,7 +122,6 @@ export function BuilderPanel({ builder, project, projects, onProject, fields, va
           <Add label="Add a function" editor={close => (
             <AggregateEditor onApply={a => { close(); onChange(addAggregate(builder, a)) }} />
           )} />
-          {/* by and its groups wrap as one, so on a phone by leads the groups rather than trailing the functions. */}
           <span className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
             <span className={cn('ml-2 mr-0.5', MUTED_TEXT)}>by</span>
             {summarize.by.map((g, i) => (
@@ -234,7 +214,6 @@ export function BuilderPanel({ builder, project, projects, onProject, fields, va
   )
 }
 
-/** The Project by its slug, as the Query names it; the list shows each one's name too. */
 function ProjectSelect({ project, projects, onChange }: { project: ProjectOption; projects: ProjectOption[]; onChange: (slug: string) => void }) {
   const items = Object.fromEntries(projects.map(p => [p.slug, p.slug]))
   return (
@@ -252,7 +231,6 @@ function ProjectSelect({ project, projects, onChange }: { project: ProjectOption
   )
 }
 
-/** A clause row: its label, then its clauses, which wrap under one another rather than under the label. */
 function Row({ label, muted, children }: { label: string; muted?: boolean; children: React.ReactNode }) {
   return (
     <div className="relative flex min-h-8 items-start gap-1.5 py-0.5">
@@ -263,8 +241,6 @@ function Row({ label, muted, children }: { label: string; muted?: boolean; child
   )
 }
 
-
-/** A clause: click it to edit it in a popover, × to remove it. */
 function Clause({ title, editor, onRemove, children }: {
   title: string
   editor: (close: () => void) => React.ReactNode
@@ -273,7 +249,6 @@ function Clause({ title, editor, onRemove, children }: {
 }) {
   const [open, setOpen] = useState(false)
   return (
-    // At most the row's width, so a long clause truncates on a phone rather than pushing its × out of reach.
     <span className={cn('inline-flex h-6 max-w-[min(24rem,100%)] items-stretch border bg-muted/40 font-mono', open && 'border-ring')}>
       <Popover.Root open={open} onOpenChange={setOpen}>
         <Popover.Trigger className="min-w-0 truncate px-2 text-left hover:bg-muted" title={`${title} (click to edit)`}>
@@ -294,7 +269,6 @@ function Clause({ title, editor, onRemove, children }: {
   )
 }
 
-/** A + that opens a clause's editor; `shortcut` opens it from the keyboard too. */
 function Add({ label, shortcut, editor }: { label: string; shortcut?: ShortcutId; editor: (close: () => void) => React.ReactNode }) {
   const [open, setOpen] = useState(false)
   useShortcut(shortcut ?? 'focus-query', shortcut ? () => setOpen(true) : null)
@@ -324,7 +298,6 @@ function EditorPopup({ children }: { children: React.ReactNode }) {
   )
 }
 
-/** A step's heading, with the way back to the step before when there is one. */
 function StepHeader({ onBack, hint, children }: { onBack?: () => void; hint?: string; children: React.ReactNode }) {
   return (
     <div className="flex h-8 shrink-0 items-center gap-1 border-b pr-2 pl-1">
@@ -340,7 +313,6 @@ function StepHeader({ onBack, hint, children }: { onBack?: () => void; hint?: st
   )
 }
 
-/** A step's form: its controls, then a note on the left of Apply. Enter applies too. */
 function StepForm({ onSubmit, disabled, note, children }: {
   onSubmit: () => void
   disabled: boolean
@@ -358,7 +330,6 @@ function StepForm({ onSubmit, disabled, note, children }: {
   )
 }
 
-/** One choice of a few, side by side. */
 function Segmented<T extends string>({ label, options, value, onChange }: {
   label: string
   options: { value: T; label: string }[]
@@ -388,7 +359,6 @@ function Segmented<T extends string>({ label, options, value, onChange }: {
 
 const INPUT = 'h-7 w-full border bg-background px-2 text-xs outline-none placeholder:text-muted-foreground focus:border-ring'
 
-/** A native select with our chevron, inset like the inputs' padding, in place of the browser's arrow. */
 function NativeSelect(props: React.SelectHTMLAttributes<HTMLSelectElement>) {
   return (
     <div className="relative">
@@ -405,7 +375,6 @@ function ValueText({ value }: { value: ChipValue | FilterReference }) {
     : <span className={LITERAL_TEXT}>{String(value)}</span>
 }
 
-/** A filter as the Query reads it, its values coloured by type. */
 function FilterText({ chip }: { chip: Chip }) {
   if (chip.op === 'exists' || chip.op === 'missing') {
     return <>{chip.field} <span className={MUTED_TEXT}>{chip.op === 'exists' ? 'exists' : 'is missing'}</span></>
@@ -476,24 +445,16 @@ const OP_GROUPS: { label: string; ops: { op: FilterOp; label: string }[] }[] = [
 
 const isTextOp = (op: FilterOp) => op.includes('contains') || op.includes('startswith')
 const isListOp = (op: FilterOp) => op === 'in' || op === '!in'
-/** The operators a Dashboard filter can be the value of. */
 const takesFilter = (op: FilterOp) => op === '==' || op === '!=' || isTextOp(op)
 
-/**
- * The Dashboard filter a value typed as `$name` is, or null. With the
- * Dashboard's filters given, typing a filter's $name, or picking it, makes
- * that filter the value; for ==, "$name" in quotes is still text.
- */
 function filterNamed(text: string, filters: DashboardFilter[]): string | null {
   const name = /^\$(\w+)$/.exec(text.trim())?.[1]
   return name !== undefined && filters.some(f => f.name === name) ? name : null
 }
 
-/** Dashboard filters as picks, each its $name with its label, under their heading. */
 const filterPicks = (filters: DashboardFilter[]): PickOption[] =>
   filters.map(f => ({ value: `$${f.name}`, hint: f.label, group: 'Dashboard filters' }))
 
-/** The text a filter's value is edited as: a list comma-separated, a Dashboard filter as $name. */
 function filterValueText(chip: Chip | undefined): string {
   if (!chip || chip.value === null) return ''
   if (isFilterReference(chip.value)) return `$${chip.value.filter}`
@@ -501,7 +462,6 @@ function filterValueText(chip: Chip | undefined): string {
   return isTextOp(chip.op) ? String(chip.value) : editableText(chip.value)
 }
 
-/** The filter the editor holds, or null while it's incomplete. */
 function filterOf(field: string, op: FilterOp, value: string, filters: DashboardFilter[]): Chip | null {
   if (op === 'exists' || op === 'missing') return { field, op, value: null }
   const named = filterNamed(value, filters)
@@ -514,7 +474,6 @@ function filterOf(field: string, op: FilterOp, value: string, filters: Dashboard
   return value.trim() === '' ? null : { field, op, value: parseValue(value) }
 }
 
-/** A word on how the filter matches, where it may not be what was meant. */
 function filterNote(field: string, type: string | undefined, op: FilterOp, value: string, filters: DashboardFilter[]): string | null {
   if (op === 'exists' || op === 'missing') return null
   if (filterNamed(value, filters) !== null) {
@@ -535,7 +494,6 @@ function filterNote(field: string, type: string | undefined, op: FilterOp, value
   return null
 }
 
-/** Adds or edits a filter: pick the Field, then the operator and value. */
 function FilterEditor({ chip, onApply }: { chip?: Chip; onApply: (chip: Chip) => void }) {
   const { fields, valuesOf, filters } = useContext(SuggestionsContext)
   const [field, setField] = useState(chip?.field ?? '')
@@ -590,21 +548,17 @@ function ConditionStep({ field, type, values, filters, op, onOp, value, onValue,
   const needsValue = op !== 'exists' && op !== 'missing'
   const list = isListOp(op)
   const typed = valueOptions(values, isTextOp(op))
-  // A type on every value says nothing when they all share it.
   const seen = new Set(typed.map(o => o.hint)).size > 1 ? typed : typed.map(o => ({ ...o, hint: undefined }))
-  // The Dashboard's filters come first, each under its heading, where the operator takes one.
   const offered = takesFilter(op) ? filters : []
   const options: PickOption[] = offered.length === 0 ? seen : [
     ...filterPicks(offered),
     ...seen.map(o => ({ ...o, group: 'Seen in recent Logs' })),
   ]
   const known = options.map(o => o.value)
-  // A value picked shows the others still; a value being typed narrows them.
   const shown = list ? narrow(options, listFragment(value, known)) : narrow(options, known.includes(value.trim()) ? '' : value)
   const { active, setActive, onKeyDown } = useHighlight(shown, -1, o => pick(o))
   const next = filterOf(field, op, value, filters)
 
-  // A value applies the filter, as one click should; in a list it's added or taken out.
   function pick(o: PickOption) {
     if (!list) {
       const chip = filterOf(field, op, o.value, filters)
@@ -669,7 +623,6 @@ const FNS: PickOption[] = [
 
 const PERCENTS = ['50', '75', '90', '95', '99', '99.9']
 
-/** Adds or edits a function: pick it, then its Field (and a percentile's percentage). */
 function AggregateEditor({ aggregate, onApply }: { aggregate?: Aggregate; onApply: (a: Aggregate) => void }) {
   const { fields } = useContext(SuggestionsContext)
   const [fn, setFn] = useState<AggregateFn | null>(aggregate && !WITHOUT_FIELD.has(aggregate.fn) ? aggregate.fn : null)
@@ -698,7 +651,6 @@ function AggregateEditor({ aggregate, onApply }: { aggregate?: Aggregate; onAppl
             value={percent}
             onChange={p => {
               setPercent(p)
-              // An existing percentile changes at once, as every change does.
               if (field) apply(field, p)
             }}
           />
@@ -722,7 +674,6 @@ const BIN_OPTIONS: PickOption[] = BINS.map(bin => {
   return { value: `bin:${bin}`, label: text, text, hint: bin === 'auto' ? 'follows the range' : undefined, group: 'Time' }
 })
 
-/** Adds or edits a by column: time in bins, or a Field. */
 function GroupEditor({ group, onApply }: { group?: Group; onApply: (g: Group) => void }) {
   const { fields } = useContext(SuggestionsContext)
   const chosen = group ? (group.bin ? `bin:${group.bin}` : group.field) : undefined
@@ -741,12 +692,10 @@ function GroupEditor({ group, onApply }: { group?: Group; onApply: (g: Group) =>
 const MORE = ['search', 'sort', 'limit'] as const
 type More = (typeof MORE)[number]
 
-/** "a", "a or b", "a, b or c". */
 function listText(words: string[]): string {
   return words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} or ${words.at(-1)}`
 }
 
-/** Adds a search, sort or limit, those of kinds; straight into its step when there's one. */
 function MoreEditor({ kinds, columns, onSearch, onSort, onLimit }: {
   kinds: readonly More[]
   columns: string[] | null
@@ -767,10 +716,6 @@ function MoreEditor({ kinds, columns, onSearch, onSort, onLimit }: {
   return <MenuList label="Add" options={kinds.map(k => options[k])} onPick={value => setKind(value as More)} />
 }
 
-/**
- * Searches the message and every string Attribute, ignoring case: the search
- * stage. Its text can be one of the Dashboard's search filters, as $q.
- */
 function SearchStep({ text: initial, onBack, onApply }: { text?: string; onBack?: () => void; onApply: (text: string) => void }) {
   const { filters } = useContext(SuggestionsContext)
   const [text, setText] = useState(initial ?? '')
@@ -793,7 +738,6 @@ function SearchStep({ text: initial, onBack, onApply }: { text?: string; onBack?
   )
 }
 
-/** columns: what a Summarize makes, or null to sort Logs by any Field. */
 function SortStep({ columns, sortKey, onBack, onApply }: {
   columns: string[] | null
   sortKey?: SortKey
@@ -812,7 +756,6 @@ function SortStep({ columns, sortKey, onBack, onApply }: {
           value={asc ? 'asc' : 'desc'}
           onChange={order => {
             setAsc(order === 'asc')
-            // An existing sort changes at once, as every change does.
             if (sortKey) onApply({ column: sortKey.column, asc: order === 'asc' })
           }}
         />

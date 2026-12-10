@@ -9,10 +9,6 @@ import (
 	"time"
 )
 
-// Who said each person message of a Run's Agent session: the read endpoint
-// of the Agent session page joins the Run's message events to the person
-// messages at read time (spec, Who said each person message).
-
 type timelineAuthor struct {
 	Kind string `json:"kind"`
 	ID   string `json:"id"`
@@ -29,9 +25,6 @@ func textSHA256(text string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// messageRunEvent is a run event of the kind that names a message, as the
-// Dispatcher sends it: the message's uuid and the hash of its text, and the
-// actor that said it.
 func messageRunEvent(run runSnapshot, seq int, at time.Time, kind, executionID, messageID, text, actorKind, actorID, actorName string) map[string]any {
 	event := runEvent(run, seq, at, kind)
 	event["execution"] = map[string]any{"id": executionID}
@@ -98,20 +91,14 @@ func TestTheAgentSessionOfARunSaysWhoSaidEachPersonMessage(t *testing.T) {
 			uuid, at.Add(time.Duration(sec)*time.Second).Format(time.RFC3339), text, source)
 	}
 	expectStatus(t, uploadUnit(t, env, runSecret, runSession, unitUpload{path: "session.jsonl", runID: run.id, project: "checkout", folder: "web", body: jsonl(
-		// Execution 1: the task, a message during a tool call, hook feedback,
-		// and a message that no uuid names.
 		person("t1", 0, task),
 		replyAt("a1", at.Add(5*time.Second).Format(time.RFC3339), "msg_1", "claude-opus-5-5", `{"type":"text","text":"On it."}`),
 		queued("q1", "m-mid", 10, "Also check the footer"),
 		person("stray", 20, "A line that no event names"),
-		// Execution 2: its first message, and two messages with the same text
-		// that the fallback matches in order.
 		person("m-first", 600, "Use the shop style"),
 		person("no-uuid-1", 610, "Continue"),
 		person("no-uuid-2", 620, "Check the totals"),
-		// Execution 3, a take-over: what the person typed has no event.
 		person("typed-1", 1200, "Show me the diff"),
-		// A message whose event arrives after the first read.
 		person("m-late", 1210, "One more thing"),
 	)}), 200)
 	env.ProcessAgentFiles(t)
@@ -120,16 +107,12 @@ func TestTheAgentSessionOfARunSaysWhoSaidEachPersonMessage(t *testing.T) {
 		e := messageRunEvent(run, seq, when, "execution_started", execution, "", "", "person", "7", "Ana")
 		return e
 	}
-	// The started event names the task, and its actor is the person who started the Run.
 	e1 := messageRunEvent(run, 1, at, "execution_started", x1, "t1", task, "person", "7", "Ana")
 	e2 := messageRunEvent(run, 2, at.Add(9*time.Second), "message_delivered", x1, "m-mid", "Also check the footer", "sender", "ci", "CI bot")
 	e3 := started(3, at.Add(590*time.Second), x2)
 	e4 := messageRunEvent(run, 4, at.Add(591*time.Second), "message_delivered", x2, "m-first", "Use the shop style", "person", "7", "Ana")
-	// The uuid of these two is not in the record: Seam 4 found no uuid.
 	e5 := messageRunEvent(run, 5, at.Add(605*time.Second), "message_delivered", x2, "w-1", "Continue", "schedule", "s1", "Nightly")
 	e6 := messageRunEvent(run, 6, at.Add(606*time.Second), "message_delivered", x2, "w-2", "Check the totals", "tracker", "u9", "Bo")
-	// The Dispatcher writes the take-over at the take-over call, before
-	// the take-over Execution starts.
 	e7 := messageRunEvent(run, 7, at.Add(1189*time.Second), "take_over", x3, "", "", "person", "11", "Cy")
 	e8 := started(8, at.Add(1190*time.Second), x3)
 	expectStatus(t, sendRunEvents(t, env, o.dispatcherSecret, e1, e2, e3, e4, e5, e6, e7, e8), 200)
@@ -154,7 +137,6 @@ func TestTheAgentSessionOfARunSaysWhoSaidEachPersonMessage(t *testing.T) {
 		expectAuthor(t, authors, "Show me the diff", "person", "Cy")
 	})
 
-	// An event that arrives after the parse gives the author on the next read.
 	t.Run("an event after the parse still gives the author on the next read", func(t *testing.T) {
 		late := messageRunEvent(run, 9, at.Add(1205*time.Second), "message_delivered", x3, "m-late", "One more thing", "person", "12", "Di")
 		expectStatus(t, sendRunEvents(t, env, o.dispatcherSecret, late), 200)
@@ -185,8 +167,6 @@ func TestTheFallbackMatchesTheHashOfTheTextInOrderInsideTheExecution(t *testing.
 		messageRunEvent(run, 1, at, "execution_started", "run_fallback-x1", "w-task", "Fix the cart total", "person", "7", "Ana"),
 		messageRunEvent(run, 2, at.Add(59*time.Second), "message_delivered", "run_fallback-x1", "w-1", "Continue", "person", "7", "Ana"),
 		messageRunEvent(run, 3, at.Add(119*time.Second), "message_delivered", "run_fallback-x1", "w-2", "Continue", "person", "8", "Bo"),
-		// Written but never delivered: it has no proof, so the fallback does
-		// not use it.
 		messageRunEvent(run, 4, at.Add(170*time.Second), "message_written", "run_fallback-x1", "w-3", "Continue", "person", "9", "Cy"),
 	}
 	expectStatus(t, sendRunEvents(t, env, o.dispatcherSecret, events...), 200)

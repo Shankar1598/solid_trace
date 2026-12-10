@@ -6,17 +6,10 @@ module Notifiers
 
     EVENTS_API_URL = "https://events.pagerduty.com/v2/enqueue".freeze
 
-    # Where events go: PAGERDUTY_EVENTS_URL when set, so development and
-    # tests can send them to a stub, else PagerDuty's Events API. The
-    # operator sets it, so it may be plain http (HttpDelivery#post_json).
     def self.events_url
       ENV["PAGERDUTY_EVENTS_URL"].presence || EVENTS_API_URL
     end
 
-    # +kind+ is the Notification kind and selects the message. A batched kind
-    # lists every Issue in +issues+; the others describe +issues.first+. A
-    # kind of IntegrationNotification::MESSAGE_KINDS sends +message+, a
-    # Notifiers::Message.
     def initialize(integration, kind:, issues: [], message: nil, previous_assignee_name: nil, new_assignee_name: nil)
       @integration = integration
       @kind = kind
@@ -26,8 +19,6 @@ module Notifiers
       @new_assignee_name = new_assignee_name
     end
 
-    # Raises NotConfigured without a routing key, and DeliveryFailed when
-    # the provider does not accept the message.
     def call
       raise NotConfigured, "No routing key" if routing_key.blank?
 
@@ -63,9 +54,6 @@ module Notifiers
     # PagerDuty's limit on a summary.
     MAX_SUMMARY = 1024
 
-    # A Monitor's trigger, or the resolve that closes the incident its
-    # trigger opened, by the same dedup key. A message with no action
-    # changes no incident, so nothing is sent.
     def monitor_payload
       raise Skipped, "PagerDuty gets no event for this message: the incident stays open." if message.action.nil?
 

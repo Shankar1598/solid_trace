@@ -23,8 +23,6 @@ func openPebble(t *testing.T, path string) *storage.PebbleWriter {
 	return pebble
 }
 
-// openAt opens ingest at start on a Pebble whose last heartbeat is lastBeat
-// before it, or which has none when lastBeat is 0.
 func openAt(t *testing.T, lastBeat time.Duration) ingestgap.Gap {
 	t.Helper()
 	logger.Init()
@@ -47,7 +45,7 @@ func TestTheIngestGapHoldsForItsLengthFromOneToTenMinutes(t *testing.T) {
 	cases := []struct {
 		name     string
 		lastBeat time.Duration
-		until    time.Time // zero: no gap
+		until    time.Time
 	}{
 		{"a first start, with no heartbeat", 0, time.Time{}},
 		{"a heartbeat 5 s old", 5 * time.Second, time.Time{}},
@@ -75,16 +73,12 @@ func TestTheIngestGapHoldsForItsLengthFromOneToTenMinutes(t *testing.T) {
 	}
 }
 
-// A heartbeat later than the start, as after the clock steps back, is no
-// gap.
 func TestAHeartbeatAfterTheStartIsNoGap(t *testing.T) {
 	if gap := ingestgap.Measure(start.Add(time.Hour), true, start); gap.Holds(start) {
 		t.Fatalf("Expected no gap, got one until %v", gap.Until)
 	}
 }
 
-// Ingest writes a heartbeat as it opens and every 5 s after, so the next
-// start measures the gap from the last time ingest was open.
 func TestIngestWritesAHeartbeatAtItsOpenAndEveryFiveSeconds(t *testing.T) {
 	logger.Init()
 	path := filepath.Join(t.TempDir(), "pebble")
@@ -106,7 +100,6 @@ func TestIngestWritesAHeartbeatAtItsOpenAndEveryFiveSeconds(t *testing.T) {
 	pebble.StopWrites()
 	pebble.Close()
 
-	// The next start, 2 min after the last heartbeat, holds 2 min.
 	reopened := openPebble(t, path)
 	defer reopened.Close()
 	last := start.Add(3 * ingestgap.BeatEvery)
@@ -122,9 +115,6 @@ func TestIngestWritesAHeartbeatAtItsOpenAndEveryFiveSeconds(t *testing.T) {
 	assertLastBeat(t, reopened, restart)
 }
 
-// As ingest closes, it writes a last heartbeat, so the next start measures
-// its gap from the close: a deploy's restart of some seconds holds nothing,
-// although the last regular heartbeat was up to 5 s before the close.
 func TestIngestWritesALastHeartbeatAsItCloses(t *testing.T) {
 	logger.Init()
 	path := filepath.Join(t.TempDir(), "pebble")
@@ -140,14 +130,11 @@ func TestIngestWritesALastHeartbeatAsItCloses(t *testing.T) {
 	stop()
 	assertLastBeat(t, pebble, closed)
 
-	// After stop, ingest writes no more heartbeats.
 	clk.Advance(ingestgap.BeatEvery)
 	assertLastBeat(t, pebble, closed)
 	pebble.StopWrites()
 	pebble.Close()
 
-	// A restart 12 s after the close holds nothing, though it is 16 s after
-	// the last regular heartbeat.
 	reopened := openPebble(t, path)
 	defer reopened.Close()
 	restart := closed.Add(12 * time.Second)
@@ -184,10 +171,6 @@ func waitForLastBeat(t *testing.T, pebble *storage.PebbleWriter, want time.Time)
 	}
 }
 
-// With the system clock, the end of the hold keeps the monotonic reading of
-// the open. So the hold ends on the monotonic clock: at most its length
-// after the open in real time, also when the wall clock is set back after a
-// boot with a clock that was ahead.
 func TestTheHoldEndsOnTheMonotonicClock(t *testing.T) {
 	logger.Init()
 	pebble := openPebble(t, filepath.Join(t.TempDir(), "pebble"))

@@ -10,14 +10,6 @@ import (
 	"time"
 )
 
-// Redaction on upload: the server replaces each byte that a Redaction
-// pattern matches with '*' before it stores a unit of an Agent session's
-// file. So the stored unit has the length of the original, each offset is
-// the client's offset, and each line stays valid JSON.
-
-// fakeSecret is prefix and then n characters of alphabet. The test secrets
-// are made at run time, so that the source holds no text in a credential's
-// format for a secret scanner to find.
 func fakeSecret(alphabet string, n int, parts ...string) string {
 	var b strings.Builder
 	for _, part := range parts {
@@ -34,7 +26,6 @@ const (
 	alnumAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
 )
 
-// defaultSecrets are one secret in each format of the default list.
 func defaultSecrets() map[string]string {
 	return map[string]string{
 		"Anthropic API key":          fakeSecret(tokenAlphabet, 93, "sk-ant-", "api03-") + "AA",
@@ -49,9 +40,6 @@ func defaultSecrets() map[string]string {
 
 func stars(text string) string { return strings.Repeat("*", len(text)) }
 
-// setRedactionPatterns saves the extra Redaction patterns, as an Instance
-// admin does on Settings → Instance. Console checks them first; a test
-// that saves a pattern Console refuses acts as a hand edit of the database.
 func setRedactionPatterns(t *testing.T, env *TestEnv, patterns ...string) {
 	t.Helper()
 	raw, _ := json.Marshal(patterns)
@@ -68,7 +56,6 @@ func setRedactionPatterns(t *testing.T, env *TestEnv, patterns ...string) {
 	}
 }
 
-// expectJSONLines fails unless each line of text is valid JSON.
 func expectJSONLines(t *testing.T, text string) {
 	t.Helper()
 	for _, line := range strings.Split(strings.TrimSuffix(text, "\n"), "\n") {
@@ -90,8 +77,6 @@ func TestAgentSessionRedactionOnUpload(t *testing.T) {
 	o := newAgentOrganization(t, env)
 	session := laptopSession
 	offset := 0
-	// upload adds body to session.jsonl at the next offset and returns
-	// what the server stored of it.
 	upload := func(t *testing.T, body string, headers map[string]string) string {
 		t.Helper()
 		before := len(storedBytes(t, env, o.project, session, "session.jsonl"))
@@ -144,7 +129,6 @@ func TestAgentSessionRedactionOnUpload(t *testing.T) {
 
 	t.Run("a secret right after a JSON escape, as at the start of a line of output, is replaced", func(t *testing.T) {
 		for name, secret := range defaultSecrets() {
-			// json.Marshal writes \n, \t and > (for '>').
 			for _, before := range []string{"pw:\n", "user\tpw\t", ">"} {
 				line := textLine(before + secret + "\n")
 				want := strings.ReplaceAll(line, secret, stars(secret))
@@ -153,8 +137,6 @@ func TestAgentSessionRedactionOnUpload(t *testing.T) {
 				}
 			}
 		}
-		// The decoded text has a word character before the app password:
-		// a backslash and an n (\\n), or an A (A).
 		app := defaultSecrets()["Bitbucket app password"]
 		for _, line := range []string{textLine(`pw:\n` + app), `{"text":"pw:\u0041` + app + `"}` + "\n"} {
 			if got := upload(t, line, nil); got != line {
@@ -267,7 +249,6 @@ func TestAgentSessionRedactionOnUpload(t *testing.T) {
 	})
 }
 
-// patternCheckAnswer is the Redaction pattern check's answer.
 type patternCheckAnswer struct {
 	Errors []struct {
 		Index   int    `json:"index"`

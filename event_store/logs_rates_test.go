@@ -6,24 +6,12 @@ import (
 	"time"
 )
 
-// rateAt is a time on October 2nd, 2026, from 10:00.
 func rateAt(minute, second, ms int) time.Time {
 	return time.Date(2026, 10, 2, 10, minute, second, ms*int(time.Millisecond), time.UTC)
 }
 
-// rateRange is the range the rate tests read: 10:00:30 to 10:03:15, so the
-// 1m bins of 10:00 and 10:03 lie half and a quarter in it.
 var rateRange = struct{ from, to time.Time }{from: rateAt(0, 30, 0), to: rateAt(3, 15, 0)}
 
-// seedRateLogs stores requests to /v2/search from shops a, b and c:
-//   - 10:00, 30s in the range: 2 at 10:00:40 and 1 at 10:00:41, from c;
-//   - 10:01: at 10:01:05, 1 from a and 5 from b; at 10:01:30, 5 from a and
-//     1 from b; so no second but two has a request;
-//   - 10:02: 4 at 10:02:07.100, 5 at 10:02:07.900 and 6 at 10:02:08, from c;
-//   - 10:03, 15s in the range: 3 at 10:03:10, from c.
-//
-// One request before the range and one after it, and a health check in it,
-// are never counted.
 func seedRateLogs(t *testing.T, env *TestEnv) {
 	t.Helper()
 	var logs []string
@@ -55,17 +43,12 @@ func TestRateAndPeakRateCountRequestsPerSecondOfEachBin(t *testing.T) {
 
 	search := `where path == "/v2/search" | `
 	cases := map[string]tableCase{
-		// A bin's rate is its count over its seconds in the range, empty
-		// seconds too, so 10:01's is 0.2 though its two busy seconds
-		// average 6; its peak is its busiest second's count.
 		search + `summarize count(), rate(), peak_rate() by bin(time, 1m)`: {"time,count_,rate_,peak_rate_", []string{
 			`["2026-10-02T10:00:00Z",3,0.1,2]`,
 			`["2026-10-02T10:01:00Z",12,0.2,6]`,
 			`["2026-10-02T10:02:00Z",15,0.25,9]`,
 			`["2026-10-02T10:03:00Z",3,0.2,3]`,
 		}, false},
-		// Within groups, rates add up to the bin's and peaks don't: a and
-		// b each peak at 5, in different seconds.
 		search + `summarize rate(), peak_rate() by bin(time, 1m), shop`: {"time,shop,rate_,peak_rate_", []string{
 			`["2026-10-02T10:00:00Z","c",0.1,2]`,
 			`["2026-10-02T10:01:00Z","a",0.1,5]`,
@@ -76,13 +59,11 @@ func TestRateAndPeakRateCountRequestsPerSecondOfEachBin(t *testing.T) {
 		search + `summarize per_minute = rate() * 60 by bin(time, 1m)`: {"time,per_minute", []string{
 			`["2026-10-02T10:00:00Z",6]`, `["2026-10-02T10:01:00Z",12]`, `["2026-10-02T10:02:00Z",15]`, `["2026-10-02T10:03:00Z",12]`,
 		}, false},
-		// With no time bin, the bin is the range: 33 requests in 165s.
 		search + `summarize count(), rate(), peak_rate()`:       {"count_,rate_,peak_rate_", []string{`[33,0.2,9]`}, false},
 		`where path == "/none" | summarize rate(), peak_rate()`: {"rate_,peak_rate_", []string{`[0,0]`}, false},
 	}
 	assertTablesIn(t, env, cases, rateRange.from, rateRange.to, "once stored")
 
-	// The chart's hints, and its totals over the whole range.
 	query := search + `summarize rate(), peak_rate() by bin(time, 1m)`
 	if got, want := hintsOf(runCharted(t, env, query, rateRange.from, rateRange.to)), "time[60s] rate_[rate] peak_rate_[peak_rate], fill"; got != want {
 		t.Errorf("%s\n want %s\n got  %s", query, want, got)
@@ -109,8 +90,6 @@ func TestRatesNeedBinsOfTheLogsTime(t *testing.T) {
 			Message: `peak_rate() counts rows in each second of the Logs' own time, which these rows don't have`, Line: 1, Column: 52, EndLine: 1, EndColumn: 63},
 		`extend time = time | summarize n = count() by bin(time, 1m) | summarize peak_rate()`: {
 			Message: `peak_rate() counts rows in each second of the Logs' own time, which these rows don't have`, Line: 1, Column: 73, EndLine: 1, EndColumn: 84},
-		// rate() divides by the seconds of a bin of the Logs' own time, so
-		// a bin of another time is refused, not read as the whole range.
 		`extend time = time - 1h | summarize rate() by bin(time, 1m)`: {
 			Message: `rate() needs a time bin of the Logs' own time, such as bin(time, 1m)`, Line: 1, Column: 37, EndLine: 1, EndColumn: 43},
 		`extend t = time - 1h | summarize n = rate() by bin(t, 1m), service`: {
@@ -135,7 +114,6 @@ func TestRatesNeedBinsOfTheLogsTime(t *testing.T) {
 		`summarize n = count() by bin(time, 1m) | summarize rate()`,
 		`summarize n = count() by bin(time, 1m) | summarize rate() by time`,
 		`extend t = time - 1h | summarize rate() by bin(time, 1m), bin(t, 1h)`,
-		// After distinct, peak_rate() counts the rows in each second.
 		`distinct time, shop | summarize peak_rate() by bin(time, 1m)`,
 	} {
 		if v := validateQuery(t, env, query); len(v.Errors) != 0 {

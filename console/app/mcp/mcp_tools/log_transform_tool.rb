@@ -1,17 +1,9 @@
 # frozen_string_literal: true
 
 module McpTools
-  # What the Log transform tools share: how a program is written, the program
-  # argument, a version as they answer it, and VRL's errors. Any member reads
-  # and previews a Project's Log transform; only its Organization's admins
-  # change it (LogTransformSave), as on its page.
   module LogTransformTool
     extend ActiveSupport::Concern
 
-    # How a program is written and what Log processing does with it: what .
-    # holds, what is stored, what a failure does and which functions are left
-    # out. get_log_transform answers it as how_to_write, so it costs the
-    # agent's context only when it works on a Log transform.
     LANGUAGE = <<~TEXT.squish
       A Project's Log transform is a VRL program, the language of Vector's transforms
       (functions: https://vector.dev/docs/reference/vrl/functions/), which Log processing runs on each of the Project's Logs before storing it.
@@ -35,20 +27,16 @@ module McpTools
 
     PROGRAM = { type: "string", description: "The VRL program, at most 64 KB. An empty one is none." }.freeze
 
-    # Where the tools that take a program send the agent for LANGUAGE.
     HOW_TO_WRITE = "get_log_transform's how_to_write says how a program is written."
 
     private
 
-    # A version's id, who saved it (nil once they're gone) and when.
     def version_json(version)
       saver = version.user
       { version: version.id, saved_by: saver && { name: saver.name, email: saver.email },
         saved_at: version.created_at.utc.iso8601 }
     end
 
-    # The tool error for a program that doesn't compile: VRL's formatted
-    # errors, one after another.
     def compile_errors!(lead, errors)
       raise ToolError, [ lead, *errors.pluck("text") ].join("\n")
     end

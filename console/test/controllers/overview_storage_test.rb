@@ -2,8 +2,6 @@
 
 require "test_helper"
 
-# The Overview's Storage section: the whole install's disk, bucket and old
-# Parquet files, from EventStore's /overview, for Instance admins only.
 class OverviewStorageTest < ActionDispatch::IntegrationTest
   include IntegrationTestHelper
 
@@ -18,7 +16,6 @@ class OverviewStorageTest < ActionDispatch::IntegrationTest
     travel_to Time.utc(2026, 10, 2, 13, 0, 0)
   end
 
-  # An answer of EventStore's /overview, with Storage when asked for it.
   def answer(storage: nil)
     {
       from: "2026-10-02", to: "2026-10-02", has_logs: true, ingest_counts_since: "2026-10-01T00:00:00Z",

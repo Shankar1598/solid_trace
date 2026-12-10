@@ -1,21 +1,9 @@
 # frozen_string_literal: true
 
 class Overview
-  # The Overview's Health section: how long Log processing keeps each
-  # Project's Log batches waiting and how fast its Log reads ran over the
-  # last 24 hours, from EventStore's answer (nil when there's none), and
-  # Monitors whose last run failed, Firing Monitors, and new Issues, which
-  # Console holds, so they show whatever EventStore does. The range's Events
-  # are EventStore's count.
-  #
-  # Each item has a status, ok, warning or error, which the page shows as a
-  # colour, an icon and words.
   class Health
-    # A Log batch waiting longer than these is a warning, then an error.
     WAIT_SECONDS = { warning: 60, error: 600 }.freeze
-    # A read, or a Project's 95th percentile, slower than these, in ms.
     READ_MS = { warning: 1_000, error: 10_000 }.freeze
-    # How many of the range's new Issues are named.
     NEWEST_ISSUES = 5
 
     def initialize(organization:, projects:, from:, to:, answer:)
@@ -32,8 +20,6 @@ class Overview
 
     private
 
-    # Each Project, in the Organization's order, with its oldest waiting Log
-    # batch, its reads of the last 24 hours (nil for none) and its Events.
     def projects
       return unless @health
 
@@ -65,8 +51,6 @@ class Overview
       end
     end
 
-    # The enabled Monitors whose last run failed, and those Firing, as the
-    # Monitors page derives it: any of its groups firing.
     def monitors
       enabled = @organization.monitors.enabled.includes(:project, :states).order(:name, :id).to_a
       failing = enabled.select { |m| m.last_error.present? }.map do |monitor|
@@ -81,7 +65,6 @@ class Overview
       { failing: failing, firing: firing }
     end
 
-    # The Issues first seen in the range, the newest named.
     def issues
       scope = Issue.where(project_id: @projects.map(&:id), first_seen_at: @from...@to)
       count = scope.count

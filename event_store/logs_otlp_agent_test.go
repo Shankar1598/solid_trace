@@ -14,14 +14,8 @@ import (
 	"go.opentelemetry.io/collector/pdata/pmetric/pmetricotlp"
 )
 
-// The Agent Project's key stores only the OTLP records of a Captured
-// repository, by each record's own vcs.repository.url.full. The others are
-// counted as filtered, and the sender gets no rejection for them.
-
 const agentKey = "agent_key"
 
-// agentKeyProject is an Organization's Agent Project with the key agentKey,
-// and entries as its Captured repositories.
 func agentKeyProject(t *testing.T, env *TestEnv, entries ...string) uint32 {
 	t.Helper()
 	rows := newConsoleRows(t, env)
@@ -33,14 +27,8 @@ func agentKeyProject(t *testing.T, env *TestEnv, entries ...string) uint32 {
 	return uint32(project)
 }
 
-// repositoryRecord is one OTLP record of a request, under a resource of its
-// own: its own vcs.repository.url.full and its resource's, "" for none.
 type repositoryRecord struct{ name, own, resource string }
 
-// claudeCodeRecords are the records of one export from Claude Code: one of
-// the Captured repository, one of another repository, one sent before
-// Claude Code reads the remote, and one with the repository only on the
-// resource.
 func claudeCodeRecords(prefix string) []repositoryRecord {
 	return []repositoryRecord{
 		{prefix + "captured", "https://github.com/acme/shop", ""},
@@ -94,8 +82,6 @@ func otlpMetricPoints(t *testing.T, records []repositoryRecord) []byte {
 	return body
 }
 
-// sendAgentOTLP posts a protobuf body to an OTLP route with the Agent
-// Project's key, and expects 200 with no rejected record.
 func sendAgentOTLP(t *testing.T, env *TestEnv, path string, body []byte) {
 	t.Helper()
 	resp := sendOTLP(t, env, path, "application/x-protobuf", body, map[string]string{"Authorization": "Bearer " + agentKey})
@@ -123,8 +109,6 @@ func sendAgentOTLP(t *testing.T, env *TestEnv, path string, body []byte) {
 	}
 }
 
-// filteredOverview flushes the Ingest counts and answers the Overview of
-// project for the clock's day.
 func filteredOverview(t *testing.T, env *TestEnv, project uint32) overviewAnswer {
 	t.Helper()
 	day := env.Clock.Now()
@@ -181,8 +165,6 @@ func TestTheAgentProjectsKeyStoresNothingWithNoCapturedRepository(t *testing.T) 
 	}
 }
 
-// Run events come in with the Dispatcher's API token, not the key, so the
-// filter does not apply to them, though they have no repository URL.
 func TestRunEventsAreStoredBesideTheAgentProjectsKeyAndNotFiltered(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
@@ -211,12 +193,6 @@ func TestRunEventsAreStoredBesideTheAgentProjectsKeyAndNotFiltered(t *testing.T)
 	}
 }
 
-// A key holder can send a record of a Captured repository with the
-// Attributes of a run event, of a Dispatcher's warning or of an Agent
-// session's step. EventStore stores each in the file otel, with the file
-// sent as original.file. So the Runs list, the Run page, the Dispatcher's
-// Logs and the Agent session's page show only what the Dispatcher and the
-// upload sent, also for an Agent session with a file named otel.
 func TestTheAgentProjectsKeyAddsNoRunNoDispatcherLogAndNoAgentSessionStep(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()

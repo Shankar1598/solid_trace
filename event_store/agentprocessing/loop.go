@@ -15,24 +15,16 @@ const (
 	maxBackoff = 30 * time.Second
 )
 
-// ErrStopped is returned when Stop ends processing.
 var ErrStopped = errors.New("agent file processing stopped")
 
-// loop is the worker that Agent file processing and the parse share: it
-// runs step for each Project that has work, one at a time, and retries a
-// Project whose step fails with backoff while the others carry on.
 type loop struct {
-	// name is the work, for the log.
 	name string
-	// step does the next piece of a Project's work. more reports whether
-	// more may be waiting.
 	step func(projectID uint32) (more bool, err error)
 
 	mu      sync.Mutex
 	pending map[uint32]struct{}
 	wake    chan struct{}
 
-	// Used only by the worker.
 	failing map[uint32]*failure
 
 	stop     chan struct{}
@@ -41,7 +33,6 @@ type loop struct {
 	started  bool
 }
 
-// failure is when a Project whose step failed is tried again.
 type failure struct {
 	retryAt time.Time
 	backoff time.Duration
@@ -59,7 +50,6 @@ func newLoop(name string, step func(projectID uint32) (bool, error)) *loop {
 	}
 }
 
-// Notify marks a Project as having new work and wakes the worker.
 func (l *loop) Notify(projectID uint32) {
 	l.mu.Lock()
 	l.pending[projectID] = struct{}{}
@@ -70,7 +60,6 @@ func (l *loop) Notify(projectID uint32) {
 	}
 }
 
-// Start runs the worker in its own goroutine.
 func (l *loop) Start() {
 	l.started = true
 	go func() {
@@ -91,8 +80,6 @@ func (l *loop) Start() {
 	}()
 }
 
-// Stop stops the worker and waits for it to exit. Work not yet done is
-// done after a restart, from the cursor.
 func (l *loop) Stop() {
 	l.stopOnce.Do(func() { close(l.stop) })
 	if l.started {
@@ -100,8 +87,6 @@ func (l *loop) Stop() {
 	}
 }
 
-// ProcessUntilCaughtUp does the work until no Project has more. A failing
-// Project is retried after its backoff, so it only returns ErrStopped.
 func (l *loop) ProcessUntilCaughtUp() error {
 	for {
 		select {
@@ -129,8 +114,6 @@ func (l *loop) ProcessUntilCaughtUp() error {
 	}
 }
 
-// takeDue takes a pending Project that isn't waiting to be retried, or
-// returns the earliest retry time, zero if none is pending.
 func (l *loop) takeDue() (projectID uint32, ok bool, retryAt time.Time) {
 	now := time.Now()
 	l.mu.Lock()
@@ -148,7 +131,6 @@ func (l *loop) takeDue() (projectID uint32, ok bool, retryAt time.Time) {
 	return 0, false, retryAt
 }
 
-// processProject does a Project's next step, or has it retried later.
 func (l *loop) processProject(projectID uint32) {
 	more, err := l.step(projectID)
 	if err != nil {

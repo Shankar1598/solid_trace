@@ -3,7 +3,6 @@
 class HealthController < ApplicationController
   skip_before_action :authenticate_user!, only: [:show]
 
-  # GET /health
   def show
     checks = {
       database: check_database,

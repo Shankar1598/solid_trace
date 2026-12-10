@@ -9,36 +9,18 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// The Factory memory in SQLite: each version of each memory file is one
-// row of memory_versions, and no row changes. The current version of a
-// file is its highest version. The rules of a write are in memory.go.
-
-// memoryHead is a version of one memory file: the highest version, or
-// the version that a write adds.
 type memoryHead struct {
 	version, base int
 	hash          string
-	// twoWriters is the mark of two writers (see decideMemoryWrite).
-	twoWriters bool
+	twoWriters    bool
 }
 
 func (h memoryHead) deleted() bool { return h.hash == "" }
 
-// errMemoryExists refuses a person's new file when the file has a
-// current version.
 var errMemoryExists = errors.New("the memory file exists")
 
-// errNoSettings refuses a write to a Project with no Factory settings.
 var errNoSettings = errors.New("the Project has no Factory settings")
 
-// saveMemory applies the writes to the memory of the Organization's
-// Project in one transaction: the deletes first, then the other writes,
-// each in its order. Thus a delete makes room for an add of the same save
-// at the limit of files. Each write gets its result at its index, or the
-// refusal of the write. It also gives the number of current files of the
-// Project after the writes. The writes have one writer and one write of
-// each name. Only a database error or a Project with no Factory settings
-// refuses all of them.
 func (s *store) saveMemory(organizationID, projectID string, writes []memoryWrite, at time.Time) ([]memoryResult, int, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -60,9 +42,6 @@ func (s *store) saveMemory(organizationID, projectID string, writes []memoryWrit
 		WHERE m.project_id = ? AND m.hash != ''`, projectID, projectID).Scan(&files); err != nil {
 		return nil, 0, err
 	}
-	// written is the number of versions that the writer wrote: the Run of
-	// a Run's writer in all, a person in the Project in the last day. A
-	// person's delete adds no text, so it does not count.
 	var written int
 	if len(writes) > 0 {
 		var err error
@@ -123,8 +102,6 @@ func (s *store) saveMemory(organizationID, projectID string, writes []memoryWrit
 	return results, files, tx.Commit()
 }
 
-// memoryHeadOf reads the highest version of the file name (nil when the
-// file has no version).
 func memoryHeadOf(tx *sql.Tx, projectID, name string) (*memoryHead, error) {
 	var h memoryHead
 	err := tx.QueryRow(`SELECT version, base_version, hash, two_writers FROM memory_versions
@@ -136,14 +113,6 @@ func memoryHeadOf(tx *sql.Tx, projectID, name string) (*memoryHead, error) {
 	return &h, err
 }
 
-// memoryRepeat finds the version that the write repeats (0 for none):
-// the newest version that the writer wrote of the file, when it has the
-// base and the hash of the write. A Run's writer is its Execution. A
-// person's write repeats only when it gives the version that the person
-// opened, which is the base of the version that it made. Thus a retry
-// after a lost answer gets the stored version, also when another writer
-// wrote after it. A new write after a later write of the same writer,
-// such as an add again after a delete, is not a repeat.
 func memoryRepeat(tx *sql.Tx, projectID string, w memoryWrite, hash string) (int, error) {
 	column, writer, base := "writer_execution", w.writer.ExecutionID, w.base
 	if w.byPerson() {
@@ -171,12 +140,8 @@ func memoryRepeat(tx *sql.Tx, projectID string, w memoryWrite, hash string) (int
 	return version, nil
 }
 
-// writerFields are the columns of a version's writer, in the order of
-// writerArgs and writerRow.dest.
 var writerFields = []string{"writer_kind", "writer_run", "writer_execution", "writer_user_id", "writer_user_name"}
 
-// writerColumns lists the writer's columns of the table ("" for no
-// table name).
 func writerColumns(table string) string {
 	if table == "" {
 		return strings.Join(writerFields, ", ")
@@ -192,10 +157,8 @@ func writerArgs(w dispatcherapi.MemoryWriter) []any {
 	return []any{w.Kind, w.RunID, w.ExecutionID, writerPersonID, writerPersonName}
 }
 
-// writerRow is a writer as its columns keep it.
 type writerRow struct{ kind, run, execution, userID, userName string }
 
-// dest gives the scan targets of the writer's columns.
 func (r *writerRow) dest() []any {
 	return []any{&r.kind, &r.run, &r.execution, &r.userID, &r.userName}
 }
@@ -208,10 +171,6 @@ func (r writerRow) writer() dispatcherapi.MemoryWriter {
 	return w
 }
 
-// memoryFiles reads the current memory files of the Organization, of its
-// Project projectID ("" is each Project), and of the file name ("" is
-// each file), with their text, by Project and name. A file whose highest
-// version is a delete is not current.
 func (s *store) memoryFiles(organizationID, projectID, name string) ([]dispatcherapi.MemoryFile, error) {
 	rows, err := s.db.Query(`WITH cur AS (SELECT m.project_id, m.name, MAX(m.version) AS version
 			FROM memory_versions m JOIN factory_settings fs ON fs.project_id = m.project_id
@@ -250,9 +209,6 @@ func (s *store) memoryFiles(organizationID, projectID, name string) ([]dispatche
 	return files, rows.Err()
 }
 
-// memoryHistory reads the newest versions of the file name of the
-// Organization's Project, at most dispatcherapi.MaxMemoryHistory, with their text,
-// newest first. older is true when the file has older versions.
 func (s *store) memoryHistory(organizationID, projectID, name string) (versions []dispatcherapi.MemoryVersion, older bool, err error) {
 	versions, err = s.memoryVersions(`fs.organization_id = ? AND m.project_id = ? AND m.name = ? ORDER BY m.version DESC
 		LIMIT ?`, true, organizationID, projectID, name, dispatcherapi.MaxMemoryHistory+1)
@@ -262,8 +218,6 @@ func (s *store) memoryHistory(organizationID, projectID, name string) (versions 
 	return versions, false, err
 }
 
-// runMemory reads the versions that the Run wrote, with no text, oldest
-// first.
 func (s *store) runMemory(runID string) ([]dispatcherapi.MemoryVersion, error) {
 	return s.memoryVersions(`m.writer_run = ? ORDER BY m.written_at, fs.project_slug, m.name, m.version`,
 		false, runID)

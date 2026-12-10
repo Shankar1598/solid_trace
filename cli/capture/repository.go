@@ -20,8 +20,6 @@ type Repository struct {
 	Folder string
 }
 
-// gitEnvironment is the hook's environment with no variable that points
-// git at another repository than the working directory's.
 func gitEnvironment() []string {
 	var env []string
 	for _, kv := range os.Environ() {
@@ -79,12 +77,9 @@ func Remotes(ctx context.Context, cwd string) (names []string, folder string, ok
 	}
 	prefix, err := git(ctx, cwd, "rev-parse", "--show-prefix")
 	if err != nil {
-		// Not a repository, or one that git refuses to read.
 		return nil, "", false, nil
 	}
 	folder = strings.Trim(strings.TrimSpace(prefix), "/")
-	// The remotes as configured, then as git rewrites them (url.insteadOf).
-	// "origin" comes first in each, then the others in git's order.
 	configured, err := git(ctx, cwd, "config", "--get-regexp", `^remote\..*\.url$`)
 	if err != nil && configured != "" {
 		return nil, "", false, err
@@ -125,8 +120,6 @@ func Remotes(ctx context.Context, cwd string) (names []string, folder string, ok
 	return unique, folder, true, nil
 }
 
-// sshHosts are the hosts that some services use only for git over SSH,
-// with the host of the same service for HTTPS.
 var sshHosts = map[string]string{
 	"ssh.bitbucket.org":    "bitbucket.org",
 	"altssh.bitbucket.org": "bitbucket.org",
@@ -182,9 +175,6 @@ func Normalise(remote string) (string, bool) {
 	return host + "/" + path, true
 }
 
-// printable reports whether each character of s is a letter, mark, number,
-// punctuation, symbol or the ASCII space, so that a name cannot hold a line
-// break, a Unicode line or paragraph separator, or a bidi control.
 func printable(s string) bool {
 	return !strings.ContainsFunc(s, func(r rune) bool { return !unicode.IsPrint(r) })
 }

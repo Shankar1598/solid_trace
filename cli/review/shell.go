@@ -7,10 +7,6 @@ import (
 	"strings"
 )
 
-// commitMessages are the messages of the git commit and git merge commands
-// that a Bash command runs, one for each such command, and "" for one that
-// gives no message on the command line. A git command in a heredoc's body
-// or in a quoted text is not run, so it is not in the list.
 func commitMessages(command string) []string {
 	var messages []string
 	for _, c := range shellCommands(command) {
@@ -34,8 +30,6 @@ func subject(message string) string {
 	return collapse(strings.Join(first, " "))
 }
 
-// reviewTrailers are the values of the Review-Findings trailers in commit
-// messages, such as "run 1: F2, F5".
 func reviewTrailers(messages []string) []string {
 	// As git does, the trailers are the last paragraph of the message, and
 	// only when each of its lines is a trailer or a folded line of one.
@@ -63,20 +57,14 @@ func reviewTrailers(messages []string) []string {
 	return out
 }
 
-// trailerLine is a "Token: value" line of git's trailers.
 var trailerLine = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]*: `)
 
-// shellCommand is a simple command of a Bash command: its words with the
-// quotes taken out, and the bodies of its heredocs and here-strings.
 type shellCommand struct {
-	words []string
-	stdin []string
-	// outputAway is true when the command's output goes to a pipe, a file
-	// or a $(…), and so not to the tool result.
+	words      []string
+	stdin      []string
 	outputAway bool
 }
 
-// commandPrefixes are the words before a command that do not name it.
 var commandPrefixes = map[string]bool{
 	"if": true, "then": true, "else": true, "elif": true, "while": true, "until": true, "do": true,
 	"!": true, "{": true, "time": true, "env": true, "command": true, "exec": true,
@@ -84,14 +72,11 @@ var commandPrefixes = map[string]bool{
 
 var assignment = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
 
-// gitOptionsWithValue are the git options before the subcommand that take
-// the next word as their value.
 var gitOptionsWithValue = map[string]bool{
 	"-C": true, "-c": true, "--git-dir": true, "--work-tree": true, "--namespace": true,
 	"--config-env": true, "--super-prefix": true,
 }
 
-// commandWords are the words of c from the word that names the command.
 func commandWords(c *shellCommand) []string {
 	w := c.words
 	for len(w) > 0 && (commandPrefixes[w[0]] || assignment.MatchString(w[0])) {
@@ -127,14 +112,11 @@ func commitMessage(c *shellCommand) (string, bool) {
 	return messageOf(w[1:], c.stdin), true
 }
 
-// messageOf is the commit message that the arguments of git commit or git
-// merge give: each -m is a paragraph, and -F - reads the heredoc.
 func messageOf(args, stdin []string) string {
 	var paragraphs, trailers []string
 	fromStdin := false
 	for i := 0; i < len(args); i++ {
 		a := args[i]
-		// value is the option's value: attached to it, else the next word.
 		value := func(attached string, has bool) string {
 			if has || i+1 >= len(args) {
 				return attached
@@ -154,7 +136,6 @@ func messageOf(args, stdin []string) string {
 			trailers = append(trailers, value(v, has))
 		case strings.HasPrefix(a, "--") || !strings.HasPrefix(a, "-") || a == "-":
 		default:
-			// A group of short options, such as -am "text" or -qmtext.
 			for j := 1; j < len(a); j++ {
 				rest := a[j+1:]
 				switch a[j] {
@@ -181,10 +162,6 @@ func messageOf(args, stdin []string) string {
 	return message
 }
 
-// shellCommands splits a Bash command into its simple commands, at the
-// operators, the new lines and the parentheses. It reads quotes, escapes,
-// comments, heredocs and $(…) as Bash does, well enough to find the git
-// commands and their messages; it does not expand variables.
 func shellCommands(src string) []*shellCommand {
 	p := shellParser{src: src}
 	return p.commands(false)
@@ -203,8 +180,6 @@ type heredoc struct {
 	tabs  bool
 }
 
-// commands reads simple commands up to the end of src, or in a $(…) up to
-// its closing parenthesis.
 func (p *shellParser) commands(inSubstitution bool) []*shellCommand {
 	var cmds []*shellCommand
 	cur := &shellCommand{}
@@ -260,7 +235,6 @@ func (p *shellParser) commands(inSubstitution bool) []*shellCommand {
 		default:
 			start := p.pos
 			w := p.word()
-			// The number of a file descriptor, as in 2>&1, is not a word.
 			if (p.at(0) == '<' || p.at(0) == '>') && strings.Trim(p.src[start:p.pos], "0123456789") == "" {
 				p.fd = p.src[start:p.pos]
 				continue
@@ -272,7 +246,6 @@ func (p *shellParser) commands(inSubstitution bool) []*shellCommand {
 	return cmds
 }
 
-// at is the byte n bytes after the parser's place, or 0 at the end.
 func (p *shellParser) at(n int) byte {
 	if p.pos+n < len(p.src) {
 		return p.src[p.pos+n]
@@ -280,8 +253,6 @@ func (p *shellParser) at(n int) byte {
 	return 0
 }
 
-// redirect reads a redirection: a heredoc or here-string becomes a body
-// of cur's stdin, and the target of another redirection is skipped.
 func (p *shellParser) redirect(cur *shellCommand, pending *[]heredoc) {
 	op := p.pos
 	for p.pos < len(p.src) && strings.IndexByte("<>&|-", p.src[p.pos]) >= 0 && p.pos-op < 3 {
@@ -305,7 +276,6 @@ func (p *shellParser) redirect(cur *shellCommand, pending *[]heredoc) {
 	}
 }
 
-// heredocBody reads the lines up to the line that is delim.
 func (p *shellParser) heredocBody(delim string, tabs bool) string {
 	var body strings.Builder
 	for p.pos < len(p.src) {
@@ -325,8 +295,6 @@ func (p *shellParser) heredocBody(delim string, tabs bool) string {
 	return body.String()
 }
 
-// word reads one word up to a space or an operator, with its quotes and
-// escapes taken out.
 func (p *shellParser) word() string {
 	var w strings.Builder
 	for p.pos < len(p.src) {
@@ -406,9 +374,6 @@ func (p *shellParser) ansiQuoted(w *strings.Builder) {
 	}
 }
 
-// substitution reads a $(…). Its value is the body of its heredoc when it
-// is only a cat of a heredoc, as in -m "$(cat <<'EOF' … EOF)". Else it is
-// the text of the $(…).
 func (p *shellParser) substitution() string {
 	start := p.pos
 	p.pos += 2

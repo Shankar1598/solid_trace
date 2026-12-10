@@ -1,9 +1,5 @@
 # frozen_string_literal: true
 
-# Recovery codes, outside any Organization's pages: a new set is shown once,
-# right after it's made (ShowsRecoveryCodes), and making a new set, which
-# replaces the old, needs a second-step answer in the same request.
-# Rate-limited as signing in is.
 class RecoveryCodesController < ApplicationController
   include ShowsRecoveryCodes
   include UsesPasskeys

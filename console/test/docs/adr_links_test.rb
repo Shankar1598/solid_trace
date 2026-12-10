@@ -1,8 +1,5 @@
 require "test_helper"
 
-# A link to an ADR in the docs gives the ADR's number in its text. The number
-# must be the number of the file that the link goes to, and a file in this
-# repo must exist, so that a reader who looks up the ADR by its number finds it.
 class AdrLinksTest < ActiveSupport::TestCase
   DOCS = Rails.root.join("../docs")
   LINK = /\[ADR (\d{4})\]\(([^)]*?(\d{4})-[^)]*\.md)\)/

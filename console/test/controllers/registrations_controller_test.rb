@@ -2,9 +2,6 @@
 
 require "test_helper"
 
-# On a fresh VM install, the Meta Organization is seeded before anyone signs
-# up, and the person who set up the instance signs up first (ADR 0011). After
-# that, sign-up is closed unless the operator opens it: people join by Invite.
 class RegistrationsControllerTest < ActionDispatch::IntegrationTest
   include SessionCookieHelper
 

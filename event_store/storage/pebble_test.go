@@ -91,19 +91,13 @@ func TestPebbleWriterRefusesWritesOnceClosed(t *testing.T) {
 	})
 }
 
-// Ingest writes before processing prepares, as while ClickHouse starts. A
-// batch written then, with the clock behind the Processing cursor, must come
-// after the cursor. Else processing never reads it.
 func TestBatchWrittenAtOpenComesAfterTheProcessingCursor(t *testing.T) {
 	const project = 7
 	for _, kind := range []struct {
-		name string
-		// setCursor sets the Project's Processing cursor of this kind.
+		name      string
 		setCursor func(w *PebbleWriter, cursor uuid.UUID) error
-		// write writes one batch of this kind, and after counts the
-		// batches after the cursor.
-		write func(w *PebbleWriter) error
-		after func(w *PebbleWriter, cursor uuid.UUID) (int, error)
+		write     func(w *PebbleWriter) error
+		after     func(w *PebbleWriter, cursor uuid.UUID) (int, error)
 	}{
 		{
 			name: "Log",
@@ -182,10 +176,6 @@ func TestBatchWrittenAtOpenComesAfterTheProcessingCursor(t *testing.T) {
 	}
 }
 
-// The Logs from before the switch to ClickHouse move the Log processing
-// cursors after the open. A Log batch written after that, with the clock
-// behind a moved cursor, must come after it. Else Log processing deletes it
-// unstored.
 func TestLogBatchWrittenAfterTheCursorsMoveComesAfterThem(t *testing.T) {
 	logger.Init()
 	writer, err := NewPebbleWriter(&config.Config{PebblePath: filepath.Join(t.TempDir(), "pebble")})
@@ -212,8 +202,6 @@ func TestLogBatchWrittenAfterTheCursorsMoveComesAfterThem(t *testing.T) {
 	}
 }
 
-// Event processing reads a Project forward from a processing cursor, so a
-// reader must never see an Event key while a lower one is still uncommitted.
 func TestConcurrentWritesCommitInUUIDOrder(t *testing.T) {
 	logger.Init()
 	writer, err := NewPebbleWriter(&config.Config{PebblePath: filepath.Join(t.TempDir(), "pebble")})
@@ -281,14 +269,13 @@ func TestConcurrentWritesCommitInUUIDOrder(t *testing.T) {
 }
 
 func TestReceiveTimeForEventKey(t *testing.T) {
-	// A UUIDv7 whose first 48 bits are the Unix time 2026-09-30T12:34:56.789Z in ms.
 	receivedAt := time.Date(2026, 9, 30, 12, 34, 56, 789_000_000, time.UTC)
 	var u uuid.UUID
 	ms := uint64(receivedAt.UnixMilli())
 	for i := range 6 {
 		u[i] = byte(ms >> (40 - 8*i))
 	}
-	u[6] = 0x70 // version 7
+	u[6] = 0x70
 
 	got := ReceiveTimeForEventKey(KeyForEvent(3, u.String()))
 	if !got.Equal(receivedAt) {
@@ -301,7 +288,6 @@ func TestKeyForEvent(t *testing.T) {
 
 	key := KeyForEvent(7, u.String())
 
-	// Format: project ID (4 bytes, big-endian) + UUID (16 bytes)
 	if len(key) != 20 {
 		t.Fatalf("Expected key length 20, got %d", len(key))
 	}

@@ -2,8 +2,6 @@
 
 require "test_helper"
 
-# The trace page: one trace's Spans across the Organization's Projects, from
-# EventStore's /trace, for any member.
 class TracesControllerTest < ActionDispatch::IntegrationTest
   include IntegrationTestHelper
 
@@ -19,7 +17,6 @@ class TracesControllerTest < ActionDispatch::IntegrationTest
     @trace_url = "#{EventStore.base_url}/trace"
   end
 
-  # A Span as EventStore's /trace answers it.
   def span(project, span_id, parent, op, description, start_ms, duration_ms, self_ms, segment: nil, status: "ok", group: span_id)
     {
       project_id: project.id, span_id: span_id, parent_span_id: parent, segment_id: segment || span_id,
@@ -59,8 +56,6 @@ class TracesControllerTest < ActionDispatch::IntegrationTest
     assert_equal TRACE_ID, trace["trace_id"]
     assert_equal({ "available" => true }, trace["event_store"])
     assert_equal 120_000, trace["duration_us"]
-    # Each Span under its parent, children in start order, with its depth
-    # and its start from the trace's.
     assert_equal [
       [ "a1", 0, 0, "Api" ], [ "a3", 1, 40_000, "Api" ], [ "a4", 2, 50_000, "Api" ],
       [ "c1", 3, 52_000, "Rates" ], [ "a5", 1, 110_000, "Api" ]
@@ -79,8 +74,6 @@ class TracesControllerTest < ActionDispatch::IntegrationTest
 
     trace = trace_props(trace_url(org_slug: "acme", trace_id: TRACE_ID))
 
-    # Only the member's own Projects are asked for, and a Span of any other
-    # is left out.
     assert_requested asked
     assert_equal [], trace["spans"]
     assert_not_includes response.body, "Secret"
@@ -102,7 +95,6 @@ class TracesControllerTest < ActionDispatch::IntegrationTest
     assert_nil trace["sampled"]
   end
 
-  # A Log as EventStore's /trace answers it.
   def log(project, id, time, message)
     { project_id: project.id, id: id, time: time, level: "info", message: message, service: "web", trace_id: TRACE_ID, attributes: {} }
   end
@@ -136,16 +128,13 @@ class TracesControllerTest < ActionDispatch::IntegrationTest
     assert_equal true, trace["sampled"]
     assert_equal [ [ "Rendering order", "Api" ], [ "Fetching rates", "Rates" ] ],
       trace["logs"].map { |l| [ l["message"], l.dig("project", "name") ] }
-    # Each Log opens in the explorer over its second, among the trace's Logs.
     assert_equal "/acme/projects/rates/logs?from=2026-10-02T11%3A00%3A00.000Z&mode=query" \
                  "&q=where+trace_id+%3D%3D+%22#{TRACE_ID}%22&to=2026-10-02T11%3A00%3A01.000Z", trace["logs"][1]["url"]
     assert_equal false, trace["more_logs"]
-    # Each Project's Logs of the trace, over the time read.
     links = trace["logs_links"].to_h { |l| [ l.dig("project", "name"), l["url"] ] }
     assert_equal [ "Api", "Rates" ], links.keys
     assert_equal "/acme/projects/api/logs?from=2026-10-02T10%3A55%3A00.000Z&mode=query" \
                  "&q=where+trace_id+%3D%3D+%22#{TRACE_ID}%22&to=2026-10-02T11%3A05%3A00.120Z", links["Api"]
-    # Each Issue with its Events in the trace, opening on its first.
     assert_equal [
       [ "Rates stale", "Rates", 1, "/acme/projects/rates/issues/#{stale.number}?event_id=c-1" ],
       [ "Payment declined", "Api", 2, "/acme/projects/api/issues/#{payment.number}?event_id=a-1" ]
@@ -179,13 +168,10 @@ class TracesControllerTest < ActionDispatch::IntegrationTest
       trace_id: TRACE_ID,
       spans: [
         span(@api, "a1", "", "http.server", "OrdersController#show", 0, 120, 45),
-        # An N+1: three queries of one group, one after another.
         span(@api, "a10", "a1", "db.sql.active_record", "SELECT * FROM line_items WHERE id = 1", 10, 5, 5, segment: "a1", group: "items"),
         span(@api, "a11", "a1", "db.sql.active_record", "SELECT * FROM line_items WHERE id = 2", 20, 5, 5, segment: "a1", group: "items"),
         span(@api, "a12", "a1", "db.sql.active_record", "SELECT * FROM line_items WHERE id = 3", 30, 5, 5, segment: "a1", group: "items"),
         span(@api, "a3", "a1", "template.render", "orders/show.html.erb", 40, 60, 20, segment: "a1"),
-        # Under the view, the HTTP call is what it waited for; the cache
-        # read ran beside it.
         span(@api, "a4", "a3", "http.client", "GET https://rates.example.com/rates", 50, 30, 30, segment: "a1"),
         span(@api, "a6", "a3", "cache.get", "rates", 60, 10, 10, segment: "a1"),
         span(@api, "a5", "a1", "db.sql.active_record", "COMMIT", 110, 5, 5, segment: "a1")
@@ -211,8 +197,6 @@ class TracesControllerTest < ActionDispatch::IntegrationTest
       trace_id: TRACE_ID,
       spans: [
         span(@api, "a1", "", "http.server", "OrdersController#show", 0, 100, 0),
-        # The request waited on the call; the query ran beside it and ended
-        # first.
         span(@api, "a2", "a1", "db.sql.active_record", "SELECT 1", 0, 90, 90, segment: "a1"),
         span(@api, "a3", "a1", "http.client", "GET https://rates.example.com/rates", 20, 80, 80, segment: "a1")
       ],

@@ -7,12 +7,8 @@ import (
 	"time"
 )
 
-// textLog is a Log whose text differs in case from another's, isn't ASCII,
-// or holds LIKE's wildcards. An empty note or street is one the Log lacks.
 type textLog struct{ message, note, street string }
 
-// textLogs are listed newest first. Each but two has its message as its
-// note; elsewhere holds its text only in street.
 var textLogs = []textLog{
 	{"Disk FULL", "Disk FULL", ""},
 	{"disk full", "", ""},
@@ -29,8 +25,6 @@ var textLogs = []textLog{
 	{"elsewhere", "", "ÜBER STRAßE"},
 }
 
-// postTextLogs sends textLogs as one request, a minute apart, the last of
-// them at start plus a minute.
 func postTextLogs(t *testing.T, env *TestEnv, start time.Time) {
 	t.Helper()
 	logs := make([]string, len(textLogs))
@@ -47,7 +41,6 @@ func postTextLogs(t *testing.T, env *TestEnv, start time.Time) {
 	postAndProcess(t, env, logs...)
 }
 
-// allTextLogsBut lists textLogs' messages, newest first, but those given.
 func allTextLogsBut(but ...string) []string {
 	var messages []string
 	for _, l := range textLogs {
@@ -58,8 +51,6 @@ func allTextLogsBut(but ...string) []string {
 	return messages
 }
 
-// sqlMessages runs a Query's readable SQL in SQL mode over [from, to) and
-// returns its rows' messages.
 func sqlMessages(t *testing.T, env *TestEnv, query string, from, to time.Time) []string {
 	t.Helper()
 	sql := readableSQL(t, env, query)
@@ -84,7 +75,6 @@ func TestTextMatchesFindTheSameLogsOnTimeAndLate(t *testing.T) {
 	defer env.Cleanup()
 	setSQLQueries(t, env, true)
 
-	// At 10:29, hour 10's Logs come on time and yesterday's late.
 	yesterday := time.Date(2026, 10, 1, 15, 0, 0, 0, time.UTC)
 	env.Clock.Set(onTestDay(10, 29))
 	postTextLogs(t, env, onTestDay(10, 0))

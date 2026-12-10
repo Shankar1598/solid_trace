@@ -17,8 +17,6 @@ func TestAttributesAreOneJSONObjectInNameOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// As encoding/json writes a map: names sorted, HTML escaped, an invalid
-	// byte replaced, and JSON values kept as they are.
 	want := `{"a\u2028":"bad ` + "\uFFFD" + ` byte","b":"\u003cb\u003e\u0026\u003c/b\u003e","cached":true,` +
 		`"n.big":1e+21,"n.small":1e-7,"n.whole":200,"n.zero":-0,"tags":["\u003ca\u003e",1.50,{"z":1,"a":2}]}`
 	if string(got) != want {
