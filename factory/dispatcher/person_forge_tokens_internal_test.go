@@ -83,7 +83,7 @@ func taskOf(t *testing.T, d *Dispatcher, run, id string, at time.Time) (*httptes
 		t.Fatal(err)
 	}
 	rec := httptest.NewRecorder()
-	d.task(rec, httptest.NewRequest("POST", "/task", nil), e)
+	d.task(rec, httptest.NewRequest("POST", "/task", strings.NewReader("{}")), e)
 	var task dispatcherapi.Task
 	if rec.Code == http.StatusOK {
 		if err := json.Unmarshal(rec.Body.Bytes(), &task); err != nil {

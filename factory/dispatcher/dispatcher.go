@@ -396,6 +396,7 @@ func (d *Dispatcher) startRun(w http.ResponseWriter, r *http.Request, p person) 
 	run := storedRun{
 		Run: dispatcherapi.Run{
 			ID:           newRunID(),
+			Kind:         dispatcherapi.RunTask,
 			State:        dispatcherapi.StateQueued,
 			Project:      settings.Project,
 			Prompt:       start.Prompt,

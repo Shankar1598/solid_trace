@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -278,9 +277,9 @@ func (d *Dispatcher) forgeAccess(e storedExecution, connection string) (forgeAcc
 const maxPlace = 1024
 
 func checkPlace(p dispatcherapi.TaskRequest) string {
-	for _, v := range []string{p.VM, p.Attach, p.Version} {
+	for _, v := range []string{p.VM, p.Attach} {
 		if len(v) > maxPlace || !utf8.ValidString(v) || strings.ContainsAny(v, "\n\r\x00") {
-			return "vm, attach and version must be one line of UTF-8 text of at most 1 KiB"
+			return "vm and attach must be one line of UTF-8 text of at most 1 KiB"
 		}
 	}
 	return ""

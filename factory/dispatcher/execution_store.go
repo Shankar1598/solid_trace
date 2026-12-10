@@ -188,9 +188,8 @@ type startedRun struct {
 
 func (s *store) setPlace(id string, place dispatcherapi.TaskRequest) error {
 	_, err := s.db.Exec(`UPDATE executions SET vm = CASE WHEN ? != '' THEN ? ELSE vm END,
-		attach = CASE WHEN ? != '' THEN ? ELSE attach END,
-		wrapper_version = CASE WHEN ? != '' THEN ? ELSE wrapper_version END WHERE id = ? AND state != ?`,
-		place.VM, place.VM, place.Attach, place.Attach, place.Version, place.Version, id, dispatcherapi.ExecutionEnded)
+		attach = CASE WHEN ? != '' THEN ? ELSE attach END WHERE id = ? AND state != ?`,
+		place.VM, place.VM, place.Attach, place.Attach, id, dispatcherapi.ExecutionEnded)
 	return err
 }
 
@@ -288,9 +287,7 @@ func (s *store) startExecution(id string, at time.Time, limits dispatcherapi.Lim
 				if run.cause.any() {
 					text = run.cause.withStandingTask(text)
 				}
-				if knowsHandBack(wrapperVersion) {
-					text = dispatcherapi.CommandsNote(run.taskList) + text
-				}
+				text = dispatcherapi.CommandsNote(run.taskList) + text
 				details["message.id"] = dispatcherapi.TaskMessageID(id)
 				details["message.sha256"] = dispatcherapi.TextSHA256(text)
 			}

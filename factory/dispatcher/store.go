@@ -399,6 +399,8 @@ var migrations = []string{
 	ALTER TABLE vms ADD COLUMN previous_skipped TEXT NOT NULL DEFAULT '';`,
 
 	`ALTER TABLE executions RENAME COLUMN report_evidence TO report_artifacts;`,
+
+	`ALTER TABLE executions DROP COLUMN wrapper_version;`,
 }
 
 type store struct {

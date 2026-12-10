@@ -382,8 +382,7 @@ type Task struct {
 	ExecutionID string `json:"execution_id"`
 	Prompt      string `json:"prompt"`
 	// MessageID is the uuid that the wrapper gives the prompt when it
-	// writes it to the harness (see TaskMessageID). "" from an older Dispatcher: the
-	// wrapper makes a uuid.
+	// writes it to the harness (see TaskMessageID).
 	MessageID string `json:"message_id,omitempty"`
 	// Repository is host/workspace/name.
 	Repository string `json:"repository"`
@@ -578,13 +577,11 @@ const EnvironmentEnded = "dev environment ended"
 const WrapperLost = "wrapper lost"
 
 // TaskRequest is the body of the wrapper's task call: the machine that
-// the Execution runs on, the command that attaches a person to a
-// take-over there, and the wrapper's version. A wrapper from before the
-// hand-back sends no version, and does not know the hand-back command.
+// the Execution runs on, and the command that attaches a person to a
+// take-over there.
 type TaskRequest struct {
-	VM      string `json:"vm,omitempty"`
-	Attach  string `json:"attach,omitempty"`
-	Version string `json:"version,omitempty"`
+	VM     string `json:"vm,omitempty"`
+	Attach string `json:"attach,omitempty"`
 }
 
 // EndAnswer is the Dispatcher's answer to an end call. TakeOver is the id

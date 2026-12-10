@@ -23,7 +23,6 @@ import (
 
 	"github.com/solidtrace/cli/agentsocket"
 	"github.com/solidtrace/cli/dispatcherapi"
-	"github.com/solidtrace/cli/version"
 	"github.com/solidtrace/factory/internal/killboundary"
 )
 
@@ -135,8 +134,7 @@ func execute(ctx context.Context, cfg *config, boundary killBoundary, runUser ru
 	if kept != nil {
 		tries = endTries
 	}
-	task, err := c.task(ctx, dispatcherapi.TaskRequest{VM: cfg.vm, Attach: cfg.attachCommand(runUser.name),
-		Version: version.Version}, tries)
+	task, err := c.task(ctx, dispatcherapi.TaskRequest{VM: cfg.vm, Attach: cfg.attachCommand(runUser.name)}, tries)
 	if err != nil {
 		fmt.Fprintln(stderr, "wrapper:", err)
 		boundary.Remove(emptyWait)
@@ -754,9 +752,6 @@ func (e *execution) runHarness(environ []string) dispatcherapi.ExecutionEnd {
 
 func (e *execution) follow(stdout *os.File, exited <-chan struct{}) dispatcherapi.ExecutionEnd {
 	taskUUID := e.task.MessageID
-	if taskUUID == "" {
-		taskUUID = newUUID()
-	}
 	text := e.task.Prompt
 	if !e.resumed {
 		text = dispatcherapi.CommandsNote(e.task.TaskList) + text
