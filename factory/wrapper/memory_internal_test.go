@@ -567,6 +567,34 @@ func TestAfterALostSaveAnswerTheNextChangeGoesFromTheStoredVersion(t *testing.T)
 	}
 }
 
+func TestAfterALostSaveAnswerOfAMaskedFileTheWrapperFindsTheStoredVersion(t *testing.T) {
+	const value = "lin_api_memory-value"
+	m, fake, dir, _ := memoryOf(t, dispatcherapi.MemoryFile{Name: "db.md", Text: "one", Version: 2})
+	m.client.mask = newMask([]string{value})
+	if err := m.restore(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	writeMemoryFile(t, filepath.Join(dir, "db.md"), "the token is "+value)
+	fake.lose = memoryTries
+	m.save(context.Background(), memoryTries)
+	masked := "the token is " + strings.Repeat("*", len(value))
+	if got := fake.file("db.md"); got.Version != 3 || got.Text != masked {
+		t.Fatalf("the fake has %+v, want version 3 with the value masked", got)
+	}
+
+	calls := fake.calls()
+	m.save(context.Background(), memoryTries)
+	if got := fake.calls(); got != calls {
+		t.Errorf("a save with no change after the lost answer sent %+v", fake.lastSave())
+	}
+	writeMemoryFile(t, filepath.Join(dir, "db.md"), "three "+value)
+	m.save(context.Background(), memoryTries)
+	want := dispatcherapi.MemoryChange{Name: "db.md", BaseVersion: 3, Text: "three " + strings.Repeat("*", len(value))}
+	if got := fake.lastSave(); !slices.Equal(got, []dispatcherapi.MemoryChange{want}) {
+		t.Errorf("the save sent %+v, want %+v", got, want)
+	}
+}
+
 func TestARefusedDeleteGoesAgainOnlyWhenTheFileComesBack(t *testing.T) {
 	m, fake, dir, _ := memoryOf(t, dispatcherapi.MemoryFile{Name: "db.md", Text: "one", Version: 2})
 	fake.refuse["db.md"] = "db.md changed after the base version 2"

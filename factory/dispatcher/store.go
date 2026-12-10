@@ -402,6 +402,17 @@ var migrations = []string{
 
 	`ALTER TABLE executions DROP COLUMN wrapper_version;`,
 	`ALTER TABLE connections ADD COLUMN email TEXT NOT NULL DEFAULT '';`,
+
+	`CREATE TABLE run_secrets (
+		organization_id TEXT NOT NULL,
+		project_id TEXT NOT NULL,
+		name TEXT NOT NULL,
+		value BLOB NOT NULL,
+		set_by_id TEXT NOT NULL,
+		set_by_name TEXT NOT NULL,
+		set_at INTEGER NOT NULL,
+		PRIMARY KEY (organization_id, project_id, name)
+	);`,
 }
 
 type store struct {

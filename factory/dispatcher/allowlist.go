@@ -65,7 +65,7 @@ func (a *allowlist) content(extra []string) string {
 	all := append(slices.Clone(a.base), extra...)
 	var b strings.Builder
 	b.WriteString("# Squid's allowlist. The SolidTrace Dispatcher writes this file: the default list, SolidTrace's\n" +
-		"# hosts and the allowed_hosts of each repository's factory file. Do not edit it.\n")
+		"# hosts, and the allowed_hosts and MCP server hosts of each repository's factory file. Do not edit it.\n")
 	seen := map[string]bool{}
 	for _, h := range all {
 		if seen[h] || covered(h, all) {
@@ -192,7 +192,7 @@ func (s *store) allowedHosts() ([]string, error) {
 		if err != nil {
 			return nil, errors.New("an Execution's factory file is not valid JSON: " + err.Error())
 		}
-		all = append(all, file.AllowedHosts...)
+		all = append(all, file.hosts()...)
 	}
 	return all, live.Err()
 }

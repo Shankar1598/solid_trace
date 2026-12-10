@@ -80,6 +80,9 @@ func (d *Dispatcher) wrapper(next executionHandler) http.HandlerFunc {
 	}
 }
 
+const wrapperDoesNotKnowMCPServers = "the agent VM image has a wrapper from before MCP servers in Runs: " +
+	"an operator bakes the agent VM image again with the Dispatcher's release"
+
 func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecution) {
 	if e.state == dispatcherapi.ExecutionEnded {
 		writeProblem(w, http.StatusConflict, errEnded.Error())
@@ -148,6 +151,27 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 	file, err := d.store.factoryFile(e.id)
 	if err != nil {
 		d.serverError(w, "read the Execution's factory file", err)
+		return
+	}
+	if len(file.mcpServersOf(e.kind)) > 0 && !place.KnowsMCPServers {
+		d.endByDispatcher(e.id, wrapperDoesNotKnowMCPServers, nil)
+		writeProblem(w, http.StatusConflict, wrapperDoesNotKnowMCPServers)
+		return
+	}
+	servers, secrets, err := d.store.resolveMCPServers(e.organizationID, e.projectID, file.mcpServersOf(e.kind))
+	repeatedTaskOfStartedExecution := e.state != dispatcherapi.ExecutionDispatched
+	if err != nil && repeatedTaskOfStartedExecution {
+		writeProblem(w, http.StatusServiceUnavailable, err.Error())
+		return
+	}
+	var secretErr runSecretError
+	if errors.As(err, &secretErr) {
+		d.endByDispatcher(e.id, err.Error(), nil)
+		writeProblem(w, http.StatusConflict, err.Error())
+		return
+	}
+	if err != nil {
+		d.serverError(w, "open the Run secrets of the Project", err)
 		return
 	}
 	setup, limits := file.executionOf(e.kind)
@@ -235,6 +259,8 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 		Limits:            run.limits,
 		Uploads:           uploads,
 		MCP:               mcp,
+		MCPServers:        servers,
+		Secrets:           secrets,
 		FactoryFile:       file.Path,
 		Setup:             setup,
 		Checks:            file.Checks,

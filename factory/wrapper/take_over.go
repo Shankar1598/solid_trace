@@ -88,7 +88,7 @@ func (e *execution) renewSecrets() error {
 
 func (e *execution) interactiveArgs() []string {
 	args := []string{"--permission-mode", "bypassPermissions", "--settings", e.cfg.harnessSettings()}
-	if e.task.MCP != nil {
+	if e.hasMCP() {
 		args = append(args, "--mcp-config", e.cfg.mcpConfig())
 	}
 	if _, err := e.uploads.root().Stat(e.task.SessionID + ".jsonl"); err == nil {

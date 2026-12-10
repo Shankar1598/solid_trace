@@ -134,7 +134,8 @@ func execute(ctx context.Context, cfg *config, boundary killBoundary, runUser ru
 	if kept != nil {
 		tries = endTries
 	}
-	task, err := c.task(ctx, dispatcherapi.TaskRequest{VM: cfg.vm, Attach: cfg.attachCommand(runUser.name)}, tries)
+	task, err := c.task(ctx, dispatcherapi.TaskRequest{VM: cfg.vm, Attach: cfg.attachCommand(runUser.name),
+		KnowsMCPServers: true}, tries)
 	if err != nil {
 		fmt.Fprintln(stderr, "wrapper:", err)
 		boundary.Remove(emptyWait)
@@ -143,6 +144,7 @@ func execute(ctx context.Context, cfg *config, boundary killBoundary, runUser ru
 		}
 		return 1, "", nil
 	}
+	c.mask = newMask(task.Secrets)
 	if cfg.projectName == "" {
 		cfg.projectName = projectDirName(task.Repository)
 	}
@@ -674,7 +676,7 @@ func (e *execution) headless() []string {
 	args := []string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
 		"--replay-user-messages", "--permission-mode", "bypassPermissions", "--disallowedTools", "AskUserQuestion",
 		"--settings", e.cfg.harnessSettings()}
-	if e.task.MCP != nil {
+	if e.hasMCP() {
 		args = append(args, "--mcp-config", e.cfg.mcpConfig())
 	}
 	if e.resumed {

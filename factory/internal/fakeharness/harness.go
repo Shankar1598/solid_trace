@@ -211,8 +211,10 @@ type harness struct {
 
 const EnvMemoryDir = "FAKE_HARNESS_MEMORY_DIR"
 
+const EnvMCPConfig = "FAKE_HARNESS_MCP_CONFIG"
+
 func (h *harness) stepEnv() []string {
-	env := append(os.Environ(), "CLAUDE_CODE_SESSION_ID="+h.sessionID)
+	env := append(os.Environ(), "CLAUDE_CODE_SESSION_ID="+h.sessionID, EnvMCPConfig+"="+h.flags.mcpConfig)
 	var settings struct {
 		AutoMemoryDirectory string `json:"autoMemoryDirectory"`
 	}

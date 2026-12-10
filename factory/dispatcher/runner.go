@@ -124,6 +124,9 @@ func (d *Dispatcher) dispatch(ctx context.Context, runID string) {
 		return
 	}
 	file, err := d.dispatchFactoryFile(ctx, run, id)
+	if err == nil {
+		err = d.store.checkRunSecretsOpen(run.organizationID, run.projectID, file.mcpServersOf(run.kind))
+	}
 	if err != nil {
 		d.log.Warn("the factory file fails a Run", "run", runID, "execution", id, "error", err)
 		d.dispatchFailed(run, runID, id, err.Error())
@@ -186,12 +189,12 @@ func (d *Dispatcher) dispatchFactoryFile(ctx context.Context, run checkoutOfRun,
 		err = d.store.setFactoryFile(executionID, encoded)
 	}
 	if err == nil && run.keptFile == "" {
-		err = d.store.setRepositoryHosts(run.repository, run.folder, file.AllowedHosts, d.now())
+		err = d.store.setRepositoryHosts(run.repository, run.folder, file.hosts(), d.now())
 	}
 	if err != nil {
 		return factoryFile{}, fmt.Errorf("the Dispatcher could not keep the factory file: %w", err)
 	}
-	if err := d.refreshAllowlist(); err != nil && !d.allowlist.has(file.AllowedHosts) {
+	if err := d.refreshAllowlist(); err != nil && !d.allowlist.has(file.hosts()) {
 		return factoryFile{}, fmt.Errorf("the Dispatcher could not add the allowed hosts of the factory file "+
 			"to the Squid allowlist: %w", err)
 	}

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -42,6 +43,11 @@ func runsCLI(t *testing.T, runs []dispatcherapi.Run, args ...string) (int, strin
 
 func dispatcherCLI(t *testing.T, handler http.HandlerFunc, args ...string) (int, string, string) {
 	t.Helper()
+	return dispatcherCLIIn(t, nil, handler, args...)
+}
+
+func dispatcherCLIIn(t *testing.T, stdin io.Reader, handler http.HandlerFunc, args ...string) (int, string, string) {
+	t.Helper()
 	dispatcher := httptest.NewServer(handler)
 	t.Cleanup(dispatcher.Close)
 	config := t.TempDir()
@@ -51,7 +57,7 @@ func dispatcherCLI(t *testing.T, handler http.HandlerFunc, args ...string) (int,
 	}
 	var stdout, stderr bytes.Buffer
 	code := command.Run(context.Background(), append(args, "--dispatcher", dispatcher.URL),
-		command.Env{Stdout: &stdout, Stderr: &stderr, ConfigDir: config, HTTP: dispatcher.Client(), Now: time.Now})
+		command.Env{Stdin: stdin, Stdout: &stdout, Stderr: &stderr, ConfigDir: config, HTTP: dispatcher.Client(), Now: time.Now})
 	return code, stdout.String(), stderr.String()
 }
 

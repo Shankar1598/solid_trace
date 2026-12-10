@@ -84,6 +84,18 @@ func controlAPI(env *factorytest.Env, children *childTokens) http.Handler {
 		env.Forge.AddRepo(body.Name, nil)
 		w.WriteHeader(http.StatusNoContent)
 	})
+	mux.HandleFunc("POST /push", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Repo, Message string
+			Files         map[string]string
+		}
+		if json.NewDecoder(r.Body).Decode(&body) != nil || body.Repo == "" || len(body.Files) == 0 || body.Message == "" {
+			http.Error(w, `give {"repo": "workspace/name", "files": {...}, "message": "..."}`, http.StatusBadRequest)
+			return
+		}
+		env.Forge.Push(body.Repo, "main", body.Files, body.Message)
+		w.WriteHeader(http.StatusNoContent)
+	})
 	mux.HandleFunc("POST /agent", func(w http.ResponseWriter, r *http.Request) {
 		var body struct{ Lines []string }
 		if json.NewDecoder(r.Body).Decode(&body) != nil || len(body.Lines) == 0 {

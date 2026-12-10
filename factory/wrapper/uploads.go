@@ -61,9 +61,10 @@ func newUploads(cfg config, c *client, task dispatcherapi.Task, log io.Writer, m
 	u.capturer = &capture.Capturer{
 		API: &agentapi.Client{IngestURL: task.IngestURL, HTTP: &http.Client{Timeout: 30 * time.Second, Transport: transport},
 			Tokens: u, Version: version.Version, Warnings: log},
-		Dir: cfg.uploadState(),
-		Now: time.Now,
-		Log: func(format string, args ...any) { fmt.Fprintf(log, "wrapper: upload: "+format+"\n", args...) },
+		Dir:  cfg.uploadState(),
+		Now:  time.Now,
+		Mask: c.mask.bytes,
+		Log:  func(format string, args ...any) { fmt.Fprintf(log, "wrapper: upload: "+format+"\n", args...) },
 	}
 	return u
 }

@@ -229,6 +229,8 @@ A [Skill feedback](../GLOSSARY.md) report says that an output of a skill, such a
 
 These three exist only while the Factory is on. Each member of the Organization can call them, as with the CLI. As `start_run`, a token with only `mcp:read` or a token that reads only one Project cannot call them. The Run page shows each message, interrupt and stop with the owner of the token as its actor.
 
+No tool sets, reads, lists or deletes a Project's Run secrets (the tokens that the MCP servers of its task Runs use, such as a Linear API key), because a token must not set or read another token. An Admin sets them with `solidtrace projects secrets set`, and each member lists their names with `solidtrace projects secrets list`. The Dispatcher refuses each call with a token that has no factory scope.
+
 **Factory memory**
 
 These tools call the Dispatcher, so they exist only while the Factory is on (Settings → Instance has a Dispatcher URL). They do what a member does on the Factory memory page. Each member of the Organization can read, add, change and delete. The owner of the token is the writer of a change. A change applies to the next Execution of any Run of the Project. The history keeps every version. `project` is a Project's slug. A Project needs Factory settings to have memory. A file's `name` is one plain file name of at most 64 bytes that ends in `.md`. It has only letters, digits, spaces and `. _ -`. It is never `MEMORY.md`: the Dispatcher makes that file from the files. A Project has at most 200 files of at most 64 KiB each. `list_memories` and `get_memory` only read, so a token with `mcp:read` can call them. A token that reads only one Project cannot call them.

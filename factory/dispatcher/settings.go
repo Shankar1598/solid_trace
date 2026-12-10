@@ -353,6 +353,18 @@ const maxToken = 8 << 10
 
 var atMostMaxToken = fmt.Sprintf("at most %d KiB", maxToken>>10)
 
+func checkLineToken(token, missing, notPrintable string) string {
+	if token == "" || len(token) > maxToken {
+		return missing
+	}
+	for i := 0; i < len(token); i++ {
+		if token[i] < '!' || token[i] > '~' {
+			return notPrintable
+		}
+	}
+	return ""
+}
+
 func (d *Dispatcher) saveConnection(w http.ResponseWriter, r *http.Request, p person) {
 	name := r.PathValue("name")
 	if !connectionPattern.MatchString(name) {

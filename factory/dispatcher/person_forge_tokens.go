@@ -26,21 +26,6 @@ func personTokenPurpose(organizationID, personID string) string {
 	return "person forge token " + organizationID + "/" + personID
 }
 
-// checkPersonForgeToken is why a token cannot be a forge token ("" is
-// none): git's credential helper gives it on one line, so it is printable
-// ASCII with no space. The text never holds the token.
-func checkPersonForgeToken(token string) string {
-	if token == "" || len(token) > maxToken {
-		return "a Personal Bitbucket token is necessary (" + atMostMaxToken + ")"
-	}
-	for i := 0; i < len(token); i++ {
-		if token[i] < '!' || token[i] > '~' {
-			return "a Personal Bitbucket token is printable ASCII with no space: copy it again from your Atlassian account"
-		}
-	}
-	return ""
-}
-
 // commitName is the name of a person's commits: their name with no <, >
 // or control character (git refuses them, or reads them as the email),
 // cut to maxCommitName bytes. A name that has nothing left is the email.
@@ -81,7 +66,9 @@ func (d *Dispatcher) setPersonForgeToken(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	token := strings.TrimSpace(set.Token)
-	if problem := checkPersonForgeToken(token); problem != "" {
+	// git's credential helper gives the token on one line.
+	if problem := checkLineToken(token, "a Personal Bitbucket token is necessary ("+atMostMaxToken+")",
+		"a Personal Bitbucket token is printable ASCII with no space: copy it again from your Atlassian account"); problem != "" {
 		writeProblem(w, http.StatusBadRequest, problem)
 		return
 	}

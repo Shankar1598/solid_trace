@@ -115,6 +115,10 @@ func (m *memorySync) restore(ctx context.Context) error {
 	return nil
 }
 
+func (m *memorySync) maskedAsTheDispatcherStoresIt(text string) string {
+	return string(m.client.mask.bytes([]byte(text)))
+}
+
 func (m *memorySync) writeIndex(text string) {
 	if err := m.write(dispatcherapi.MemoryIndex, text); err != nil {
 		m.noteRestore(dispatcherapi.MemoryIndex + ": not restored: " + err.Error())
@@ -277,6 +281,7 @@ func (m *memorySync) changes() ([]memoryChange, error) {
 			m.setNote(&s.note, name+": not saved: "+err.Error())
 			continue
 		}
+		text = m.maskedAsTheDispatcherStoresIt(text)
 		hash := dispatcherapi.TextSHA256(text)
 		switch {
 		case hash == s.hash:

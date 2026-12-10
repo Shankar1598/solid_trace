@@ -88,6 +88,11 @@ type Capturer struct {
 	Now    func() time.Time
 	// Log writes one line to the local log.
 	Log func(format string, args ...any)
+	// Mask, when set, changes the bytes of each unit before it is sent,
+	// with no change of their length. The content hash and the offsets
+	// stay those of the file on disk. A unit whose length Mask changes
+	// fails its upload.
+	Mask func([]byte) []byte
 }
 
 var sessionIDShape = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)

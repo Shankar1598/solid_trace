@@ -263,14 +263,14 @@ solidtrace runs get [--dispatcher URL] RUN_ID
 		},
 		{
 			name:     "projects",
-			synopsis: "projects list|get|set  List, show or save the Factory settings of Projects",
+			synopsis: "projects list|get|set|secrets  List, show or save the Factory settings and Run secrets of Projects",
 			run:      projects,
 			help: `solidtrace projects list [--dispatcher URL]
     List the Factory settings of your Organization's Projects. The
     folder / is the root. An empty base_branch is the repository's
     default branch, and an empty connection is no connection.
 solidtrace projects get [--dispatcher URL] PROJECT
-    Show a Project's Factory settings.
+    Show a Project's Factory settings and the names of its Run secrets.
 solidtrace projects set PROJECT --repository REPOSITORY [--folder FOLDER]
         [--base-branch BRANCH] [--connection NAME] [--dispatcher URL]
     Save a Project's Factory settings (an Admin only). REPOSITORY is
@@ -278,6 +278,25 @@ solidtrace projects set PROJECT --repository REPOSITORY [--folder FOLDER]
     repository, each with its folder. Each value that you do not give
     is cleared: no folder is the root, and no base branch is the
     repository's default branch.
+solidtrace projects secrets list [--dispatcher URL] PROJECT
+    List the Project's Run secrets: each name, who set it and when,
+    never the value.
+solidtrace projects secrets set [--dispatcher URL] PROJECT NAME < VALUE
+    Set the Run secret NAME, such as LINEAR_TOKEN, with the value on
+    stdin, or replace its value (an Admin only). The MCP servers of the
+    Factory file use it as ${NAME} in a header. The value is printable
+    ASCII with no space and none of " \ < > &, 8 characters to 8 KiB.
+    A header value that is not secret stays in the Factory file. The
+    Dispatcher keeps it encrypted and never gives it back. The next task
+    Run of the Project gets it, and its agent, the member who starts it
+    and a member who takes it over can read the value on the Run's VM.
+    Any member of the Organization can take a Run over, so give a secret
+    no more access than you give each member, and the least access that
+    the agent needs: text from an Issue, a Log or a ticket can steer the
+    agent.
+solidtrace projects secrets delete [--dispatcher URL] PROJECT NAME
+    Delete the Run secret NAME (an Admin only). A running Execution
+    keeps its value.
 `,
 		},
 		{

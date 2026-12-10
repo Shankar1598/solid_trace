@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -109,6 +110,34 @@ type Env struct {
 	squid        string
 	failsMu      sync.Mutex
 	fails        map[string][]int
+	tasksMu      sync.Mutex
+	tasks        map[string]dispatcherapi.Task
+}
+
+func (e *Env) Task(execution string) dispatcherapi.Task {
+	e.tasksMu.Lock()
+	defer e.tasksMu.Unlock()
+	return e.tasks[execution]
+}
+
+func (e *Env) serveTask(w http.ResponseWriter, r *http.Request, execution string) {
+	answer := httptest.NewRecorder()
+	e.current.Load().Handler().ServeHTTP(answer, r)
+	if answer.Code == http.StatusOK {
+		var task dispatcherapi.Task
+		if err := json.Unmarshal(answer.Body.Bytes(), &task); err != nil {
+			e.t.Errorf("the task of %s is not JSON: %v", execution, err)
+		}
+		e.tasksMu.Lock()
+		if e.tasks == nil {
+			e.tasks = map[string]dispatcherapi.Task{}
+		}
+		e.tasks[execution] = task
+		e.tasksMu.Unlock()
+	}
+	maps.Copy(w.Header(), answer.Header())
+	w.WriteHeader(answer.Code)
+	_, _ = w.Write(answer.Body.Bytes())
 }
 
 func (e *Env) FailExecutionCalls(verb string, statuses ...int) {
@@ -377,6 +406,11 @@ func New(t testing.TB, options ...Option) *Env {
 	}
 	e.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if e.failCall(w, r) {
+			return
+		}
+		rest, _ := strings.CutPrefix(r.URL.Path, dispatcherapi.Path+"/executions/")
+		if execution, ok := strings.CutSuffix(rest, "/task"); ok && r.Method == "POST" && rest != r.URL.Path {
+			e.serveTask(w, r, execution)
 			return
 		}
 		e.current.Load().Handler().ServeHTTP(w, r)

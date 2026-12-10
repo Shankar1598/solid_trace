@@ -2,6 +2,7 @@ package dispatcher
 
 import (
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -21,7 +22,7 @@ func TestTheExampleFactoryFileIsValid(t *testing.T) {
 	if f.MachineKind != "standard" || f.Setup == "" || len(f.Checks) != 2 || len(f.AllowedHosts) != 2 ||
 		f.Limits.IdleSeconds != 45*60 || f.Limits.TotalSeconds != 12*3600 || len(f.SaveExclude) != 2 ||
 		f.Environment.Setup != "bin/dev-start" || f.Environment.Limits.IdleSeconds != 3600 ||
-		f.Environment.Limits.TotalSeconds != 12*3600 {
+		f.Environment.Limits.TotalSeconds != 12*3600 || len(f.MCPServers) != 1 {
 		t.Errorf("the example gives %+v", f)
 	}
 }
@@ -93,6 +94,74 @@ func TestTheLimitsOfAFactoryFileAreOneMinuteOrMoreInWholeSeconds(t *testing.T) {
 			if problem != "" || got != c.seconds {
 				t.Errorf("%s = %q: %d seconds, problem %q, want %d seconds", name, c.value, got, problem, c.seconds)
 			}
+		}
+	}
+}
+
+func TestTheMCPServersOfAFactoryFileKeepTheirRunSecretNames(t *testing.T) {
+	d := &Dispatcher{}
+	f, problem := d.parseFactoryFile([]byte(`allowed_hosts = ["api.stripe.com"]
+[[mcp_servers]]
+name = " linear "
+url = "https://mcp.linear.app/mcp"
+headers = { Authorization = "Bearer ${LINEAR_TOKEN}", "X-Key" = "${A}-$B-${A}" }
+
+[[mcp_servers]]
+name = "docs_2"
+url = "https://MCP.Example.com:443/mcp"
+`))
+	if problem != "" {
+		t.Fatal(problem)
+	}
+	if len(f.MCPServers) != 2 || f.MCPServers[0].Name != "linear" || f.MCPServers[0].URL != "https://mcp.linear.app/mcp" ||
+		f.MCPServers[0].Headers["Authorization"] != "Bearer ${LINEAR_TOKEN}" || f.MCPServers[0].Headers["X-Key"] != "${A}-$B-${A}" ||
+		f.MCPServers[1].Name != "docs_2" || f.MCPServers[1].Headers != nil {
+		t.Errorf("the servers are %+v", f.MCPServers)
+	}
+	if hosts := f.hosts(); !slices.Equal(hosts, []string{"api.stripe.com", "mcp.linear.app", "mcp.example.com"}) {
+		t.Errorf("the hosts are %q", hosts)
+	}
+}
+
+func TestAnMCPServerThatIsNotValidFailsTheFactoryFile(t *testing.T) {
+	d := &Dispatcher{}
+	server := func(name, url, headers string) string {
+		return "[[mcp_servers]]\nname = \"" + name + "\"\nurl = \"" + url + "\"\nheaders = { " + headers + " }\n"
+	}
+	const example = "https://example.com"
+	for body, want := range map[string]string{
+		server("solidtrace", example, ""): "MCP server 1: the name solidtrace is reserved for SolidTrace's own " +
+			"MCP server, which an Issue or a Monitor Run gets",
+		server("Linear", example, ""): `MCP server 1: the name must be 1 to 32 lower-case letters, digits, '_' ` +
+			`or '-', not "Linear"`,
+		server("linear", "http://example.com", ""): "the MCP server linear: the url must be an https URL",
+		server("linear", "example.com/mcp", ""):    "the MCP server linear: the url must be an https URL",
+		server("linear", "https://10.0.0.3/mcp", ""): `the MCP server linear: the url's host must be a host name, ` +
+			`such as mcp.linear.app, not "10.0.0.3"`,
+		server("linear", "https://me:pw@example.com/mcp", ""):                       "the url must not have a user or a password",
+		server("linear", example, "") + server("linear", "https://example.org", ""): "two MCP servers have the name linear",
+		server("linear-${A}", example, ""):                                          "MCP server 1: only a header value can name a Run secret",
+		server("linear", example+"/${A}", ""):                                       "MCP server 1: only a header value can name a Run secret",
+		server("linear", example, `"X-${A}" = "b"`):                                 "MCP server 1: only a header value can name a Run secret",
+		server("linear", example, `"Bad Name" = "b"`):                               `the MCP server linear: "Bad Name" is not a header name`,
+		server("linear", example, `Authorization = "Bearer ${linear_token}"`): "the MCP server linear: the header " +
+			"Authorization has ${linear_token}, but a Run secret's name is 1 to 64 capital letters",
+		server("linear", example, `Authorization = "Bearer ${}"`): "the header Authorization has ${}, but",
+		server("linear", example, `Authorization = "Bearer ${LINEAR_TOKEN"`): "the MCP server linear: the header " +
+			"Authorization has a ${ with no }",
+		server("linear", example, `Authorization = "a\nb"`): "the value of the header Authorization must be " +
+			"printable ASCII on one line",
+		server("linear", example, `"X-Key" = "a", "x-key" = "b"`): "the MCP server linear: two headers have the " +
+			"name x-key",
+		server("linear", example, `Authorization = "a", "X-Api" = "b", authorization = "c"`): "the MCP server " +
+			"linear: two headers have the name authorization",
+		server("linear", "https://mcp.example.com:8443/mcp", ""): "the MCP server linear: the url must use the " +
+			"port 443, not 8443",
+		"[[mcp_servers]]\nname = \"linear\"\nurl = \"https://example.com\"\nenv = { A = \"b\" }\n": "unknown key " +
+			"mcp_servers.env",
+	} {
+		if _, problem := d.parseFactoryFile([]byte(body)); !strings.Contains(problem, want) {
+			t.Errorf("%q: the problem is %q, want %q", body, problem, want)
 		}
 	}
 }

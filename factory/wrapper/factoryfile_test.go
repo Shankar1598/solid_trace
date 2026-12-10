@@ -150,6 +150,18 @@ func TestAFactoryFileWithAnErrorFailsTheRunWithAClearReason(t *testing.T) {
 		{"a check with no command", "[[checks]]\nname = \"test\"", []string{"the check test has no command"}},
 		{"two checks of one name", "[[checks]]\nname = \"test\"\ncommand = \"a\"\n[[checks]]\nname = \"test\"\ncommand = \"b\"",
 			[]string{"two checks have the name test"}},
+		{"an MCP server named solidtrace", "[[mcp_servers]]\nname = \"solidtrace\"\nurl = \"https://example.com/mcp\"",
+			[]string{"MCP server 1: the name solidtrace is reserved"}},
+		{"an MCP server over http", "[[mcp_servers]]\nname = \"linear\"\nurl = \"http://mcp.linear.app/mcp\"",
+			[]string{"the MCP server linear: the url must be an https URL", `"http://mcp.linear.app/mcp"`}},
+		{"two MCP servers of one name", "[[mcp_servers]]\nname = \"linear\"\nurl = \"https://mcp.linear.app/mcp\"\n" +
+			"[[mcp_servers]]\nname = \"linear\"\nurl = \"https://example.com/mcp\"",
+			[]string{"two MCP servers have the name linear"}},
+		{"a Run secret in an MCP server's URL", "[[mcp_servers]]\nname = \"linear\"\n" +
+			"url = \"https://mcp.linear.app/mcp?key=${LINEAR_TOKEN}\"",
+			[]string{"MCP server 1: only a header value can name a Run secret with ${...}"}},
+		{"a stdio MCP server", "[[mcp_servers]]\nname = \"notion\"\ncommand = \"npx\"",
+			[]string{"unknown key mcp_servers.command", "[[mcp_servers]] name, url and headers"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -354,12 +366,13 @@ func TestTwoProjectsInOneRepositoryWithDifferentFoldersKeepTheHostsOfBoth(t *tes
 
 func TestARunningExecutionKeepsItsHostsWhenTheSettingsNameAnotherRepository(t *testing.T) {
 	env, ana := newEnv(t)
-	env.Forge.Push("example/shop", "main", map[string]string{factoryFile(""): `allowed_hosts = ["api.stripe.com"]`},
-		"Extra hosts")
+	env.Forge.Push("example/shop", "main", map[string]string{factoryFile(""): `allowed_hosts = ["api.stripe.com"]` +
+		docsServer}, "Extra hosts")
 	here, reached := marker(t)
 	proceed := filepath.Join(t.TempDir(), "proceed")
 	env.Runner.Agent(takeTask, here, shell(`while [ ! -e `+proceed+` ]; do sleep 0.05; done; `+
-		`grep -qx api.stripe.com `+env.Config.SquidAllowlist+` && solidtrace report --outcome done --summary "Reached it"`),
+		`grep -qx api.stripe.com `+env.Config.SquidAllowlist+` && grep -qx `+docsHost+` `+env.Config.SquidAllowlist+
+		` && solidtrace report --outcome done --summary "Reached it"`),
 		reply, result, waitForEnd)
 	id := start(t, env, ana, "Fix the cart")
 	reached()
@@ -369,8 +382,10 @@ func TestARunningExecutionKeepsItsHostsWhenTheSettingsNameAnotherRepository(t *t
 		"repository": "bitbucket.org/example/other", "connection": factorytest.ForgeConnection}); a.Status != http.StatusOK {
 		t.Fatalf("save the settings of shop: %d %s", a.Status, a.Body)
 	}
-	if !slices.Contains(strings.Split(env.Allowlist(), "\n"), "api.stripe.com") {
-		t.Errorf("while the Execution runs, the allowlist has no api.stripe.com:\n%s", env.Allowlist())
+	for _, host := range []string{"api.stripe.com", docsHost} {
+		if !slices.Contains(strings.Split(env.Allowlist(), "\n"), host) {
+			t.Errorf("while the Execution runs, the allowlist has no %s:\n%s", host, env.Allowlist())
+		}
 	}
 	if err := os.WriteFile(proceed, nil, 0o644); err != nil {
 		t.Fatal(err)
@@ -392,11 +407,12 @@ func TestAFailedSquidReloadFailsARunThatNeedsAnExtraHostAndTheNextChangeReloadsA
 
 	runDone(t, env, ana)
 
-	env.Forge.Push("example/shop", "main", map[string]string{factoryFile(""): `allowed_hosts = ["api.stripe.com"]`},
-		"Extra hosts")
-	run := waitFor(t, env, ana, start(t, env, ana, "Fix the cart"), dispatcherapi.StateFailed)
-	if !strings.Contains(run.Reason, "Squid allowlist") || !strings.Contains(run.Reason, "reload Squid") {
-		t.Errorf("the reason %q does not name the Squid allowlist and the reload", run.Reason)
+	for _, file := range []string{docsServer, `allowed_hosts = ["api.stripe.com"]`} {
+		env.Forge.Push("example/shop", "main", map[string]string{factoryFile(""): file}, "Extra hosts")
+		run := waitFor(t, env, ana, start(t, env, ana, "Fix the cart"), dispatcherapi.StateFailed)
+		if !strings.Contains(run.Reason, "Squid allowlist") || !strings.Contains(run.Reason, "reload Squid") {
+			t.Errorf("%s: the reason %q does not name the Squid allowlist and the reload", file, run.Reason)
+		}
 	}
 	if got := env.SquidReloads(); got != reloads {
 		t.Errorf("Squid got %d reloads while it was down, want %d", got, reloads)

@@ -2,7 +2,10 @@ package wrapper
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"testing"
 
 	"github.com/solidtrace/cli/dispatcherapi"
@@ -45,5 +48,39 @@ func TestAnAPITokenIsWrittenToAFileOfTheSecretsDirectory(t *testing.T) {
 	}
 	if info, err := os.Stat(cfg.mcpToken()); err != nil || info.Mode().Perm() != 0o440 {
 		t.Errorf("the token file's mode: %v, %v, want 440", info, err)
+	}
+}
+
+func TestTheHeadersHelperReadsTheTokenFromASecretsPathWithAQuote(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "it's")
+	if err := os.Mkdir(dir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	cfg := testConfig(dir)
+	e := setupExecution(t, cfg, &bytes.Buffer{}, dispatcherapi.Task{
+		MCP: &dispatcherapi.MCPToken{Token: "st_Ab1-2.3_x", URL: "https://solidtrace.example/mcp"}})
+	if err := os.MkdirAll(cfg.secrets(), 0o750); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := e.writeMCP(); err != nil {
+		t.Fatal(err)
+	}
+
+	b, err := os.ReadFile(cfg.mcpConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var config struct {
+		MCPServers map[string]struct {
+			HeadersHelper string `json:"headersHelper"`
+		} `json:"mcpServers"`
+	}
+	if err := json.Unmarshal(b, &config); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command("sh", "-c", config.MCPServers[mcpServerName].HeadersHelper).Output()
+	if want := `{"Authorization":"Bearer st_Ab1-2.3_x"}`; err != nil || string(out) != want {
+		t.Errorf("the headers helper gives %q, %v, want %s", out, err, want)
 	}
 }

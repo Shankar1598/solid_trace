@@ -22,6 +22,7 @@ type client struct {
 	url, execution, identityFile string
 	http                         *http.Client
 	prHTTP                       *http.Client
+	mask                         mask
 }
 
 type answer struct {
@@ -50,7 +51,7 @@ func (c *client) send(ctx context.Context, h *http.Client, verb string, body any
 		return answer{}, err
 	}
 	url := c.url + dispatcherapi.Path + "/executions/" + c.execution + "/" + verb
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(payload))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(c.mask.bytes(payload)))
 	if err != nil {
 		return answer{}, err
 	}

@@ -29,10 +29,11 @@ type factoryFile struct {
 	Checks      []dispatcherapi.Check `json:"checks,omitempty"`
 	// AllowedHosts are in Squid's form: a name that starts with a dot
 	// also matches each subdomain.
-	AllowedHosts []string             `json:"allowed_hosts,omitempty"`
-	Limits       dispatcherapi.Limits `json:"limits"`
-	SaveExclude  []string             `json:"save_exclude,omitempty"`
-	Environment  environmentFile      `json:"environment"`
+	AllowedHosts []string                  `json:"allowed_hosts,omitempty"`
+	Limits       dispatcherapi.Limits      `json:"limits"`
+	SaveExclude  []string                  `json:"save_exclude,omitempty"`
+	MCPServers   []dispatcherapi.MCPServer `json:"mcp_servers,omitempty"`
+	Environment  environmentFile           `json:"environment"`
 }
 
 type environmentFile struct {
@@ -56,6 +57,13 @@ func (f factoryFile) executionOf(kind dispatcherapi.RunKind) (setup string, limi
 		return f.Environment.Setup, f.environmentLimits()
 	}
 	return f.Setup, f.limits()
+}
+
+func (f factoryFile) mcpServersOf(kind dispatcherapi.RunKind) []dispatcherapi.MCPServer {
+	if kind == dispatcherapi.RunEnvironment {
+		return nil
+	}
+	return f.MCPServers
 }
 
 func withDefaults(l, defaults dispatcherapi.Limits) dispatcherapi.Limits {
@@ -132,6 +140,7 @@ type factoryFileTOML struct {
 		Idle  *string `toml:"idle"`
 		Total *string `toml:"total"`
 	} `toml:"environment"`
+	MCPServers []mcpServerTOML `toml:"mcp_servers"`
 }
 
 var checkName = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
@@ -156,7 +165,7 @@ func (d *Dispatcher) parseFactoryFile(body []byte) (factoryFile, string) {
 		}
 		return factoryFile{}, "it has the unknown key " + strings.Join(names, ", ") +
 			"; the keys are machine_kind, setup, allowed_hosts, save_exclude, [limits] idle and total, " +
-			"[[checks]] name and command, and [environment] setup, idle and total"
+			"[[checks]] name and command, [environment] setup, idle and total, and [[mcp_servers]] name, url and headers"
 	}
 	var f factoryFile
 	if in.MachineKind != nil {
@@ -203,6 +212,10 @@ func (d *Dispatcher) parseFactoryFile(body []byte) (factoryFile, string) {
 			return factoryFile{}, fmt.Sprintf("save_exclude: %q is not a pattern", p)
 		}
 		f.SaveExclude = append(f.SaveExclude, p)
+	}
+	var problem string
+	if f.MCPServers, problem = parseMCPServers(in.MCPServers); problem != "" {
+		return factoryFile{}, problem
 	}
 	for _, l := range []struct {
 		name  string

@@ -430,6 +430,14 @@ type Task struct {
 	// Run). The wrapper writes it to a file of the secrets directory, which
 	// the run user reads.
 	MCP *MCPToken `json:"mcp,omitempty"`
+	// MCPServers are the MCP servers of the factory file, with each
+	// ${NAME} in a header value changed to the value of the Project's Run
+	// secret NAME. Each task Run gets them, whatever started it; a dev
+	// environment gets none. No server has the name solidtrace.
+	MCPServers []MCPServer `json:"mcp_servers,omitempty"`
+	// Secrets are the values of the Run secrets that MCPServers use, each
+	// value one time. The wrapper keeps each value out of what it uploads.
+	Secrets []string `json:"secrets,omitempty"`
 	// Limits are the Execution's time limits: the factory file's, or the
 	// defaults.
 	Limits Limits `json:"limits"`
@@ -578,10 +586,12 @@ const WrapperLost = "wrapper lost"
 
 // TaskRequest is the body of the wrapper's task call: the machine that
 // the Execution runs on, and the command that attaches a person to a
-// take-over there.
+// take-over there. A wrapper from before MCP servers in Runs does not send
+// KnowsMCPServers: it gives the agent no server of Task.MCPServers.
 type TaskRequest struct {
-	VM     string `json:"vm,omitempty"`
-	Attach string `json:"attach,omitempty"`
+	VM              string `json:"vm,omitempty"`
+	Attach          string `json:"attach,omitempty"`
+	KnowsMCPServers bool   `json:"knows_mcp_servers,omitempty"`
 }
 
 // EndAnswer is the Dispatcher's answer to an end call. TakeOver is the id
@@ -838,6 +848,14 @@ type MCPToken struct {
 	Token     string    `json:"token"`
 	ExpiresAt time.Time `json:"expires_at"`
 	URL       string    `json:"url"`
+}
+
+// MCPServer is a remote MCP server that the harness calls over HTTPS,
+// with the headers of each request.
+type MCPServer struct {
+	Name    string            `json:"name"`
+	URL     string            `json:"url"`
+	Headers map[string]string `json:"headers,omitempty"`
 }
 
 // EnvMCPTokenFile is the name of the variable in the harness's
@@ -1179,6 +1197,31 @@ type SetPersonForgeToken struct {
 // when the person set it (nil: no token).
 type PersonForgeToken struct {
 	SetAt *time.Time `json:"set_at"`
+}
+
+// RunSecretsPath is the Run secrets of a Project, under Path, with the
+// Project's slug in place of {project}: GET lists them (RunSecrets), for
+// each member. PUT and DELETE of RunSecretsPath/NAME set (SetRunSecret)
+// and delete one, for an Admin only. No answer holds a value.
+const RunSecretsPath = "/projects/{project}/secrets"
+
+// RunSecret is a Run secret of a Project, with no value: the Dispatcher
+// keeps the value sealed and never gives it back.
+type RunSecret struct {
+	Name  string    `json:"name"`
+	SetBy Person    `json:"set_by"`
+	SetAt time.Time `json:"set_at"`
+}
+
+// RunSecrets is the list of a Project's Run secrets, by name.
+type RunSecrets struct {
+	Secrets []RunSecret `json:"secrets"`
+}
+
+// SetRunSecret is the body of a set of a Run secret. It makes the
+// secret, or replaces its value.
+type SetRunSecret struct {
+	Value string `json:"value"`
 }
 
 // SaveConnection is the body of a save of a connection. It makes the
@@ -1822,6 +1865,28 @@ func (c *Client) CreateSender(ctx context.Context, save SaveSender) (NewSender, 
 	var sender NewSender
 	err := c.call(ctx, http.MethodPost, "/senders", save, &sender)
 	return sender, err
+}
+
+func runSecretsPath(project string) string {
+	return strings.Replace(RunSecretsPath, "{project}", url.PathEscape(project), 1)
+}
+
+// RunSecrets lists a Project's Run secrets, with no value.
+func (c *Client) RunSecrets(ctx context.Context, project string) ([]RunSecret, error) {
+	var list RunSecrets
+	err := c.call(ctx, http.MethodGet, runSecretsPath(project), nil, &list)
+	return list.Secrets, err
+}
+
+// SetRunSecret sets a Project's Run secret name to value, or replaces
+// its value (an Admin only).
+func (c *Client) SetRunSecret(ctx context.Context, project, name, value string) error {
+	return c.call(ctx, http.MethodPut, runSecretsPath(project)+"/"+url.PathEscape(name), SetRunSecret{Value: value}, nil)
+}
+
+// DeleteRunSecret deletes a Project's Run secret name (an Admin only).
+func (c *Client) DeleteRunSecret(ctx context.Context, project, name string) error {
+	return c.call(ctx, http.MethodDelete, runSecretsPath(project)+"/"+url.PathEscape(name), nil, nil)
 }
 
 // DeleteSender deletes a sender (an Admin only). Its webhook URL then

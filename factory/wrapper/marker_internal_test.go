@@ -14,7 +14,7 @@ import (
 
 func TestAfterTheMarkerNoMessageIsWrittenToStdinButTheInterruptRequestIs(t *testing.T) {
 	r, w := io.Pipe()
-	e := newExecution(context.Background(), config{}, nil, dispatcherapi.Task{}, io.Discard, nil, runUser{})
+	e := newExecution(context.Background(), config{}, newClient(config{}), dispatcherapi.Task{}, io.Discard, nil, runUser{})
 	e.stdin = w
 	lines := make(chan string, 8)
 	go func() {
@@ -59,7 +59,7 @@ func TestAfterTheMarkerNoMessageIsWrittenToStdinButTheInterruptRequestIs(t *test
 
 func TestAStdinWriteThatIsBlockedDoesNotHoldTheMarkerOrTheClose(t *testing.T) {
 	_, w := io.Pipe()
-	e := newExecution(context.Background(), config{}, nil, dispatcherapi.Task{}, io.Discard, nil, runUser{})
+	e := newExecution(context.Background(), config{}, newClient(config{}), dispatcherapi.Task{}, io.Discard, nil, runUser{})
 	e.stdin = w
 	written := make(chan error, 1)
 	go func() { written <- e.writeTask([]byte(`{"type":"user","n":1}`)) }()
