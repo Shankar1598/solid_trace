@@ -8,11 +8,25 @@ import (
 	"syscall"
 )
 
-// isTerminal is true when f is a character device, as a terminal is. A
-// pipe or a file is not, so an agent's shell and a script get the print.
+// attachRunner is runAttach when stdin and stdout are a terminal, else nil:
+// then the CLI prints the attach command, for an agent's shell or a
+// script.
+func attachRunner(stdin, stdout *os.File) func(string) (int, error) {
+	if isTerminal(stdin) && isTerminal(stdout) {
+		return runAttach
+	}
+	return nil
+}
+
+// isTerminal is true when f is a character device that is not the null
+// device. A pipe, a file and /dev/null are not terminals.
 func isTerminal(f *os.File) bool {
 	info, err := f.Stat()
-	return err == nil && info.Mode()&os.ModeCharDevice != 0
+	if err != nil || info.Mode()&os.ModeCharDevice == 0 {
+		return false
+	}
+	null, err := os.Stat(os.DevNull)
+	return err == nil && !os.SameFile(info, null)
 }
 
 // runAttach runs command with sh -c, the person's terminal and the CLI's
