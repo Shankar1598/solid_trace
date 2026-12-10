@@ -79,14 +79,32 @@ func (m metadataClient) get(ctx context.Context, path string, query url.Values, 
 	return strings.TrimSpace(string(body)), resp.Header.Get("ETag"), nil
 }
 
-// machineZone reads instance/zone (projects/<number>/zones/<zone>). It
-// gives "" for a zone that is not a dispatcherapi.PlaceName, because the
-// Dispatcher refuses a task call with that zone.
-func machineZone(ctx context.Context, cfg config, log io.Writer) string {
+const (
+	zoneTries = 4
+	zoneRetry = 2 * time.Second
+)
+
+// machineZone reads instance/zone (projects/<number>/zones/<zone>), with
+// zoneTries tries retry apart. It gives "" when each try fails, and for a
+// zone that is not a dispatcherapi.PlaceName, because the Dispatcher
+// refuses a task call with that zone.
+func machineZone(ctx context.Context, cfg config, log io.Writer, retry time.Duration) string {
 	if cfg.machineNotice != noticeGCE {
 		return ""
 	}
-	value, _, err := newMetadataClient(cfg.metadataURL).get(ctx, "instance/zone", nil, metadataWait)
+	metadata := newMetadataClient(cfg.metadataURL)
+	var value string
+	var err error
+	for try := 1; ; try++ {
+		value, _, err = metadata.get(ctx, "instance/zone", nil, metadataWait)
+		if err == nil || try == zoneTries || ctx.Err() != nil {
+			break
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(retry):
+		}
+	}
 	zone := value[strings.LastIndexByte(value, '/')+1:]
 	if err == nil && !dispatcherapi.PlaceName(zone) {
 		err = fmt.Errorf("instance/zone %.80q has no zone name at its end", value)

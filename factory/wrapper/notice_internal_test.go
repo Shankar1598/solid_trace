@@ -10,6 +10,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -126,10 +127,10 @@ func TestTheZoneIsTheLastPartOfInstanceZoneOnGCEAndEmptyOtherwise(t *testing.T) 
 	defer metadata.Close()
 	var log bytes.Buffer
 	gce := config{machineNotice: noticeGCE, metadataURL: metadata.URL("vm-1")}
-	if got := machineZone(context.Background(), gce, &log); got != fakemetadata.Zone || log.Len() != 0 {
+	if got := machineZone(context.Background(), gce, &log, 0); got != fakemetadata.Zone || log.Len() != 0 {
 		t.Errorf("on GCE the zone is %q (%s), want %q", got, log.String(), fakemetadata.Zone)
 	}
-	if got := machineZone(context.Background(), config{machineNotice: noticeNone, metadataURL: metadata.URL("vm-1")}, &log); got != "" {
+	if got := machineZone(context.Background(), config{machineNotice: noticeNone, metadataURL: metadata.URL("vm-1")}, &log, 0); got != "" {
 		t.Errorf("with no Machine notice the zone is %q, want none", got)
 	}
 
@@ -138,7 +139,7 @@ func TestTheZoneIsTheLastPartOfInstanceZoneOnGCEAndEmptyOtherwise(t *testing.T) 
 	}))
 	defer down.Close()
 	gce.metadataURL = down.URL
-	if got := machineZone(context.Background(), gce, &log); got != "" ||
+	if got := machineZone(context.Background(), gce, &log, 0); got != "" ||
 		strings.Count(log.String(), "\n") != 1 || !strings.Contains(log.String(), "503") {
 		t.Errorf("with a metadata server that fails the zone is %q, and the log:\n%s", got, log.String())
 	}
@@ -149,7 +150,43 @@ func TestTheZoneIsTheLastPartOfInstanceZoneOnGCEAndEmptyOtherwise(t *testing.T) 
 	}))
 	defer page.Close()
 	gce.metadataURL = page.URL
-	if got := machineZone(context.Background(), gce, &log); got != "" || strings.Count(log.String(), "\n") != 1 {
+	if got := machineZone(context.Background(), gce, &log, 0); got != "" || strings.Count(log.String(), "\n") != 1 {
 		t.Errorf("with a 200 answer that is an HTML page the zone is %q, and the log:\n%s", got, log.String())
+	}
+}
+
+func TestTheZoneReadTriesAgainAfterAFailureAndThenGivesNoZone(t *testing.T) {
+	var mu sync.Mutex
+	reads, failures := 0, 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		if reads++; reads <= failures {
+			http.Error(w, "down", http.StatusServiceUnavailable)
+			return
+		}
+		fmt.Fprint(w, "projects/123456789/zones/"+fakemetadata.Zone)
+	}))
+	defer server.Close()
+	gce := config{machineNotice: noticeGCE, metadataURL: server.URL}
+	for _, c := range []struct {
+		failures, reads int
+		want            string
+	}{
+		{zoneTries - 1, zoneTries, fakemetadata.Zone},
+		{zoneTries, zoneTries, ""},
+	} {
+		mu.Lock()
+		reads, failures = 0, c.failures
+		mu.Unlock()
+		var log bytes.Buffer
+		got := machineZone(context.Background(), gce, &log, time.Millisecond)
+		mu.Lock()
+		n := reads
+		mu.Unlock()
+		if got != c.want || n != c.reads || (c.want == "") != (log.Len() > 0) {
+			t.Errorf("with %d failed reads: the zone is %q after %d reads, and the log:\n%s\nwant %q after %d reads",
+				c.failures, got, n, log.String(), c.want, c.reads)
+		}
 	}
 }

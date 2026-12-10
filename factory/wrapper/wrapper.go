@@ -99,7 +99,7 @@ func Main(ctx context.Context, getenv func(string) string, environ []string, std
 		boundary.Remove(emptyWait)
 		return 2
 	}
-	cfg.zone = machineZone(ctx, cfg, stderr)
+	cfg.zone = machineZone(ctx, cfg, stderr, zoneRetry)
 	var kept *keptWork
 	for {
 		code, next, left := execute(ctx, &cfg, boundary, runUser, environ, stderr, kept)
