@@ -12,7 +12,6 @@ label="factory-local.environment-of=$project"
 case "$op" in
 create)
   kind="${3:?the machine kind}"
-  previous="${4:-}"
   if [ "$($docker inspect -f '{{.State.Running}}' "$firewall" 2>/dev/null)" = true ] &&
     [ "$($docker inspect -f '{{.State.Running}}' "$machine" 2>/dev/null)" = true ] &&
     $docker exec "$machine" test -s /var/lib/nomad/client/intro_token.jwt; then
@@ -32,20 +31,11 @@ create)
   for part in workspace home; do
     $docker volume create --label "$label" "$project-$vm-$part" >/dev/null
   done
-  set --
-  if [ -n "$previous" ]; then
-    for part in workspace home; do
-      $docker volume inspect "$project-$previous-$part" >/dev/null 2>&1 ||
-        { echo "environment-vm: there is no kept disk $previous" >&2; exit 1; }
-    done
-    set -- --volume "$project-$previous-workspace:/mnt/previous-disk/workspace:ro" \
-      --volume "$project-$previous-home:/mnt/previous-disk/home/agent:ro"
-  fi
   $docker run --detach --name "$machine" --label "$label" --network "container:$firewall" \
     --cap-add SYS_ADMIN --security-opt apparmor=unconfined --cgroupns private \
     --volume "${project}_nomad-bin:/opt/nomad/bin:ro" --memory 1536m --cpus 2 --pids-limit 2048 \
-    --volume "$project-$vm-workspace:/workspace" --volume "$project-$vm-home:/home/agent" "$@" \
-    --env WRAPPER_PREVIOUS_DISK=/mnt/previous-disk factory-local/agent-machine:dev >/dev/null
+    --volume "$project-$vm-workspace:/workspace" --volume "$project-$vm-home:/home/agent" \
+    factory-local/agent-machine:dev >/dev/null
   # The node's name and pool, before the Nomad client starts: it waits for its introduction
   # token.
   printf 'name = "%s"\n\nclient {\n  node_pool = "%s"\n}\n' "$vm" "$kind" |

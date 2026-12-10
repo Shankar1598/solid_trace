@@ -120,7 +120,7 @@ DISPATCHER_LISTEN=$(bridge_ip):7600
 DISPATCHER_NOMAD_ADDR=http://$(published nomad-api 4646)
 DISPATCHER_NOMAD_TOKEN=$nomad_token
 DISPATCHER_MACHINE_KINDS=default=1024,$environment_kind=1024:environment:2
-DISPATCHER_ENVIRONMENT_CREATE=environment-vm create {vm} {kind} {previous_disk}
+DISPATCHER_ENVIRONMENT_CREATE=environment-vm create {vm} {kind}
 DISPATCHER_ENVIRONMENT_DELETE=environment-vm delete {vm}
 DISPATCHER_ENVIRONMENT_DISK_DELETE=environment-vm delete-disk {disk}
 DISPATCHER_ENVIRONMENT_DISK_KEEP=${FACTORY_STACK_ENVIRONMENT_DISK_KEEP:-168h}
