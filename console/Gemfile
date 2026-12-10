@@ -54,8 +54,8 @@ group :test do
   gem "webmock"
 end
 
-gem "tailwindcss-ruby", "~> 4.1"
-gem "tailwindcss-rails", "~> 4.4"
+gem "tailwindcss-ruby", "~> 4.3"
+gem "tailwindcss-rails", "~> 4.7"
 
 gem "sentry-ruby", "~> 6.2"
 gem "sentry-rails", "~> 6.2"
@@ -63,8 +63,8 @@ gem "sentry-rails", "~> 6.2"
 gem "msgpack"
 gem "zstd-ruby"
 
-gem "vite_rails", "~> 3.0"
-gem "inertia_rails", "~> 3.16"
+gem "vite_rails", "~> 3.11"
+gem "inertia_rails", "~> 3.24"
 
 gem "connection_pool"
 gem "rest-client"
@@ -73,9 +73,9 @@ gem "discard"
 
 gem "pundit", "~> 2.5"
 
-gem "mcp", "~> 1.8"
+gem "mcp", "~> 1.13"
 
-gem "lograge", "~> 0.15"
+gem "lograge", "~> 0.16"
 
 gem "rotp", "~> 6.4"
 gem "rqrcode", "~> 3.2"
