@@ -54,6 +54,11 @@ type Env struct {
 	// OpenTerminal opens the person's terminal, for `bitbucket login`. Nil,
 	// or an error, means that the process has no terminal.
 	OpenTerminal func() (Terminal, error)
+	// RunAttach runs the attach command of a take-over or of a dev
+	// environment with sh -c, the person's terminal and the CLI's
+	// environment, and gives its exit code. Nil means that stdin or stdout
+	// is not a terminal, so the CLI prints the command.
+	RunAttach func(command string) (exitCode int, err error)
 }
 
 type verb struct {

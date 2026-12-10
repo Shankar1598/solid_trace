@@ -197,6 +197,7 @@ func takeOver(ctx context.Context, args []string, env Env) int {
 	flags := flag.NewFlagSet("take-over", flag.ContinueOnError)
 	flags.SetOutput(env.Stderr)
 	dispatcherURL := flags.String("dispatcher", "", "the Dispatcher's URL (kept for the next commands)")
+	noAttach := flags.Bool("no-attach", false, "print the command that attaches you, and do not run it")
 	positional, ok := parseInterspersed(flags, args)
 	if !ok {
 		return 2
@@ -218,13 +219,15 @@ func takeOver(ctx context.Context, args []string, env Env) int {
 	if run.State == dispatcherapi.StateQueued {
 		fmt.Fprintf(env.Stdout, "Run %s is queued for the take-over: a new Execution continues its Agent session in a "+
 			"terminal.\n", run.ID)
-		fmt.Fprintf(env.Stdout, "When the take-over Execution runs, the Run page shows its machine and the command "+
-			"that attaches you.\n%s\n", run.URL)
-		return 0
+	} else {
+		var vm string
+		if n := len(run.Executions); n > 0 {
+			vm = run.Executions[n-1].VM
+		}
+		fmt.Fprintf(env.Stdout, "Run %s is taken over. Its Agent session continues in a terminal on %s.\n", run.ID, vm)
 	}
-	printTakenOver(env.Stdout, run, "continues")
-	fmt.Fprintf(env.Stdout, "The terminal is ready when the Run page shows the take-over Execution as running.\n%s\n", run.URL)
-	return 0
+	fmt.Fprintln(env.Stdout, "Waiting until the terminal is ready (Ctrl-C stops the wait, not the take-over).")
+	return attachTerminal(ctx, env, client, run, "take-over", *noAttach)
 }
 
 func handBack(ctx context.Context, args []string, env Env) int {

@@ -205,18 +205,20 @@ solidtrace env list [--dispatcher URL]
 			name:     "take-over",
 			synopsis: "take-over RUN_ID  Take over a Run in a terminal",
 			run:      takeOver,
-			help: `solidtrace take-over [--dispatcher URL] RUN_ID
+			help: `solidtrace take-over [--no-attach] [--dispatcher URL] RUN_ID
     Take over a Run. A running Run: its agent is interrupted, and the same
-    Agent session continues in a terminal on the same machine. It
-    prints the machine and the command that attaches you (for example
-    in the Herdr app). When you leave the Agent session, a report that
-    you made in it sets the Run's state; with no report, the Run waits
-    on a person. To give the Run back to the agent, use hand-back.
-    A Run that waits on a person, is done, failed or
-    stopped is queued: a new Execution continues its Agent session in a
-    terminal on a new machine, and the Run page shows the machine and
-    the command that attaches you. A Run that waits on an account
-    limit refuses it, with the reset time.
+    Agent session continues in a terminal on the same machine. A Run
+    that waits on a person, is done, failed or stopped is queued: a new
+    Execution continues its Agent session in a terminal on a new
+    machine. A Run that waits on an account limit refuses it, with the
+    reset time. The command waits until the terminal is ready, and then
+    attaches you to it with the attach command that the Dispatcher
+    gives. When you leave the terminal, the take-over goes on:
+    solidtrace attach RUN_ID attaches you again. With --no-attach, or
+    when stdin or stdout is not a terminal, it prints the attach command
+    and does not run it. When the Agent session ends, a report that you
+    made in it sets the Run's state; with no report, the Run waits on a
+    person. To give the Run back to the agent, use hand-back.
 `,
 		},
 		{
