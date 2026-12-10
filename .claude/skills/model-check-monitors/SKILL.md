@@ -12,10 +12,10 @@ Tests check the orders of steps that someone wrote down. These models let TLC tr
 Use it when a change touches a file or function in the coverage record below. To see what changed since the sync commit, committed or not:
 
 ```sh
-git diff --stat 3c96a93e -- console/app/services/monitor_evaluation.rb console/app/services/integration_notification.rb console/app/models/notification.rb console/app/models/log_monitor.rb console/app/jobs/monitor_evaluation_job.rb console/app/jobs/monitor_scheduler_job.rb console/app/jobs/integration_notification_processor_job.rb console/app/jobs/event_threshold_job.rb console/app/jobs/integration_notification_job.rb console/app/controllers/monitors_controller.rb console/app/mcp/mcp_tools/run_monitor.rb console/Gemfile.lock
+git diff --stat fe3932e4 -- console/app/services/monitor_evaluation.rb console/app/services/integration_notification.rb console/app/models/notification.rb console/app/models/log_monitor.rb console/app/jobs/monitor_evaluation_job.rb console/app/jobs/monitor_scheduler_job.rb console/app/jobs/monitor_status_job.rb console/app/jobs/integration_notification_processor_job.rb console/app/jobs/event_threshold_job.rb console/app/jobs/integration_notification_job.rb console/app/controllers/monitors_controller.rb console/app/mcp/mcp_tools/run_monitor.rb console/app/services/notifiers console/Gemfile.lock
 ```
 
-Changes to messages, payloads, Query reading, groups and thresholds are outside the models. In `Gemfile.lock`, only a change of `solid_queue` matters.
+Changes to messages, payloads, Query reading, groups and thresholds are outside the models. In `console/app/services/notifiers`, only a change of what an adapter raises (`Skipped`, `NotConfigured`, `Refused`, an error) matters. In `Gemfile.lock`, only a change of `solid_queue` matters: read its `Semaphore`, `Job::ConcurrencyControls`, `BlockedExecution` and `Dispatcher::Maintenance` against the models.
 
 ## Run it
 
@@ -32,7 +32,7 @@ From the repo root:
   - Exit 2: TLC could not run, or the model has an error.
   - TLC's output for each rule is in `~/.cache/solid-trace/model-check-monitors/<time>/<config>-<rule>/tlc.out`. The last line of the run gives that folder.
   - `bin/check DeliveryLong` checks only that config.
-- **`bin/mutants`:** for 8 broken variants of the code, it changes a copy of the model in the same way. Each variant must break its rule, or the rule checks nothing. Run it after each change to a model or a rule.
+- **`bin/mutants`:** for 9 broken variants of the code, it changes a copy of the model in the same way. Each variant must break its rule, or the rule checks nothing. Run it after each change to a model or a rule.
 - **`COVERAGE=1 bin/check`:** also names each action that TLC never takes in a config. Only an action that the config turns off may be in that list, such as `Expire` where nothing can expire. Any other action in it is a model error, such as an `UNCHANGED` that conflicts with the action's own change. Run it after each change to a model.
 
 The first run installs Java (`java@temurin-25`) and TLC (`tla2tools.jar` 1.7.4, pinned by its sha256) with mise. Only that first run needs the network.
@@ -53,7 +53,7 @@ Each rule is an INVARIANT. The harm follows each one.
 | Delivery | `SentAtMostOnce` | The provider gets each Notification once. | A duplicate Slack message, email or PagerDuty event. |
 | Delivery | `ResolveAfterTrigger` | A resolve never goes before the trigger that it closes, while that trigger can still go. | PagerDuty gets a resolve, and then a trigger that stays open. |
 | Delivery | `NoRowLeftBehind` | When no run and no tick has work left, each row has its outcome: sent, skipped, or failed for the last time. | A page waits for ever. |
-| Delivery | `NoResolveAlone` | In the Monitor status chain, a "running again" never goes after the "not running" before it was given up. | The team is told that Monitors run again, but was never told that they stopped. |
+| Delivery | `NoResolveAlone` | In the Monitor status chain, a "running again" never goes after the "not running" before it ended with nothing sent: skipped, refused, or failed for the last time. | The team is told that Monitors run again, but was never told that they stopped. |
 | EventThreshold | `OneThresholdRow` | An Integration gets one threshold reached Notification for an Issue in a window. | One message for each Event that arrived together. |
 
 Each config sets the environment that the code can meet:
@@ -62,7 +62,7 @@ Each config sets the environment that the code can meet:
 | --- | --- |
 | `MonitorRuns` | Runs end within `RUN_LEASE` (5 minutes), as the code assumes. |
 | `MonitorRunsSlow` | A run can take longer than `RUN_LEASE`, and another run then takes the Monitor. |
-| `Delivery` | Each tick ends within 2 minutes of its dispatch, and no process dies. |
+| `Delivery` | Each tick ends within 2 minutes of its dispatch, and no process dies. In each Delivery config, the provider can fail, and the adapter can skip a row (PagerDuty with no action, the Factory provider for a resolve, `NotConfigured`) or the receiver can refuse it (the Factory provider's 4xx other than 429). |
 | `DeliveryStatus` | As `Delivery`, for the Monitor status chain: a "not running", then a "running again", with `never_told?`. |
 | `DeliveryLong` | A tick can wait or run longer than 2 minutes, which `limits_concurrency duration:` allows. |
 | `DeliveryTickDies` | A tick's process can die while it delivers. |
@@ -87,7 +87,7 @@ Each config sets the environment that the code can meet:
     - Load the Monitor again after the take.
     - In `#record`, write only when `run_started_at` is still this run's started time.
 - **F2. Two ticks can deliver at the same time. Run: `DeliveryLong`.**
-  - Solid Queue deletes the tick's semaphore 2 minutes after the dispatch, also while the tick still waits or runs. Then the next tick runs too.
+  - Solid Queue (1.7.2) deletes the tick's semaphore 2 minutes after the dispatch, also while the tick still waits or runs. Then the next tick runs too.
   - `deliver_monitor_rows` marks each row `processing` only just before it sends it, and `mark_rows` does not check the status.
   - So both ticks send a row that both plucked (`SentAtMostOnce`).
   - Or tick 1 is still sending the firing row when tick 2 plucks only the resolved row and sends it first (`ResolveAfterTrigger`).
@@ -120,7 +120,7 @@ Each config sets the environment that the code can meet:
 
 ## Coverage record
 
-**Sync commit:** `3c96a93e` (main, 2026-11-22). At that commit, each action below describes the code that it names.
+**Sync commit:** `fe3932e4` (main, 2026-12-10). At that commit, each action below describes the code that it names. Solid Queue is 1.7.2: a job gives its slot back only to the semaphore row that it took, so a tick whose semaphore expired no longer frees a newer tick's semaphore (`holder` in Delivery and EventThreshold).
 
 | Model action | Code |
 | --- | --- |
@@ -131,12 +131,12 @@ Each config sets the environment that the code can meet:
 | MonitorRuns `Release` | the `ensure` in `MonitorEvaluation.run` |
 | MonitorRuns `Expire` | `MonitorEvaluation::RUN_LEASE` |
 | MonitorRuns `Save` | `MonitorsController#update`, and `LogMonitor`'s `resolve_groups` callbacks |
-| Delivery `Write`, `ScheduleAfterWrite`, `WriterDies` | `MonitorEvaluation#record`: `IntegrationNotification.monitor_changes`, then `.schedule_ticks` |
-| Delivery `Dispatch`, `Expire`, `TickDies` | `IntegrationNotificationProcessorJob` `limits_concurrency` (to: 1, duration: 2 minutes, on_conflict: :discard); Solid Queue 1.3.1 `Semaphore`, `Dispatcher::ConcurrencyMaintenance`, `ClaimedExecution.fail_all_with` |
+| Delivery `Write`, `ScheduleAfterWrite`, `WriterDies` | `MonitorEvaluation#record`: `IntegrationNotification.monitor_changes`, then `.schedule_ticks`. In the status chain: `IntegrationNotification.monitor_status` (`MonitorStatusJob`) or `.monitor_deleted`: the rows in a transaction, then `schedule_ticks` |
+| Delivery `Dispatch`, `Expire`, `TickDies` | `IntegrationNotificationProcessorJob` `limits_concurrency` (to: 1, duration: 2 minutes, on_conflict: :discard); Solid Queue 1.7.2 `Semaphore` (`wait`, and `signal` to `semaphore_to_release`), `Dispatcher::Maintenance#expire_semaphores`, `ClaimedExecution.fail_all_with` |
 | Delivery `Pluck` | `IntegrationNotification.deliver_pending`: `Notification.pending_for(...).pluck(:id)`; `Notification.deliverable` |
-| Delivery `Mark`, `Send` | `IntegrationNotification#deliver_monitor_rows`, `#never_told?` (with `StatusChain`), `#deliver_monitor_message`; `Notification.mark_rows` |
+| Delivery `Mark`, `Send` | `IntegrationNotification#deliver_monitor_rows`, `#never_told?` (with `StatusChain`) and `Notification.undelivered`, `#deliver_monitor_message` (sent; `Skipped` or `NotConfigured`: skipped; `Refused`: refused; any other error: failed); `Notification.mark_rows` |
 | Delivery `Follow` | the end of `deliver_pending`: `deliverable.exists?`, then `schedule_tick(wait: RATE_LIMIT_WINDOW)` |
-| EventThreshold `Dispatch`, `Unblock`, `Expire` | `EventThresholdJob` `limits_concurrency` (key: the Issue, duration: 2 minutes, on_conflict: block); Solid Queue 1.3.1 `BlockedExecution` |
+| EventThreshold `Dispatch`, `Unblock`, `Expire` | `EventThresholdJob` `limits_concurrency` (key: the Issue, duration: 2 minutes, on_conflict: block); Solid Queue 1.7.2 `Semaphore`, `Job#unblock_next_blocked_job`, `BlockedExecution` |
 | EventThreshold `Check`, `Count`, `Insert` | `IntegrationNotification.check_event_threshold`, `#apply_rules`, `#event_threshold_reached?`, `#threshold_reached_since?`, `#record`; `EventThresholdJob`'s `retry_on` |
 
 ## Scope
@@ -150,13 +150,15 @@ A pass covers only these bounds, not every size.
 
 The models leave out:
 - Match timeouts and the skip after `TIMEOUTS_BEFORE_SKIPPING`.
+- Held Threshold runs (`EventStore::Incomplete`, `#held`). A held run writes what a failed run writes: no cursor, no state and no Notification. A Match run is never held.
+- `held_since` and `not_running_since`, which the Monitor status chain reads.
 - Arming.
 - EventStore errors in a run.
 - Deletion of a Monitor or an Integration.
 - Issue rows and `BATCHED_KINDS`.
 - The rate limit window, which only delays a tick.
-- `NotConfigured`.
 - The values and groups that a Threshold run reads.
 - More than one group or Integration.
+- In the status chain, a `MonitorStatusJob` that dies after its commit. `DeliveryWriterDies` checks only a Monitor run's rows. From the code, the next `MonitorStatusJob` (each minute) schedules a tick while status rows are deliverable, so F4 does not apply to the status chain.
 
 `MaxTries` stands for `MONITOR_RETRY_FOR` (6 hours). In Delivery, `Follow` is one step, because nothing slow runs between the `exists?` check and the end of the job, and a new row's tick waits `INITIAL_DELAY`.

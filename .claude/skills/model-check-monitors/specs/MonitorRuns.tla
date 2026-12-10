@@ -21,7 +21,9 @@
 (* come from the range that ends at its now, so NoStaleWrite stands for it.*)
 (* Left out: Match timeouts and the skip after TIMEOUTS_BEFORE_SKIPPING,   *)
 (* arming, EventStore errors (a failed run writes no cursor and no state), *)
-(* and deletion of the Monitor.                                            *)
+(* a held Threshold run (EventStore::Incomplete -> #held), which writes    *)
+(* as a failed run does, and deletion of the Monitor. A Match run is never *)
+(* held.                                                                   *)
 (***************************************************************************)
 EXTENDS Naturals
 

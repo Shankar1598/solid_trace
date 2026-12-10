@@ -12,7 +12,7 @@ A test runs the crash points that someone wrote down. This model lets TLC try **
 Use it when a change touches a file or function in the coverage record below. To see what changed since the sync commit, committed or not:
 
 ```sh
-git diff --stat 89ba9d93 -- event_store/main.go event_store/clickhouse_start.go event_store/logprocessing/processor.go event_store/storage/pebble_logs.go event_store/storage/logs_clickhouse.go event_store/storage/logs_clickhouse_read.go event_store/handler/logs.go event_store/ingest/logs.go
+git diff --stat fe3932e4 -- event_store/main.go event_store/clickhouse_start.go event_store/logprocessing/processor.go event_store/storage/pebble.go event_store/storage/pebble_logs.go event_store/storage/logs_clickhouse.go event_store/storage/logs_clickhouse_read.go event_store/handler/logs.go event_store/ingest/logs.go
 ```
 
 Changes to normalising, the Log transform, Attributes, the key counts and the reads other than `ScanLogsIngestedAfter` are outside the model.
@@ -70,10 +70,10 @@ The 4 configs set the environment that the code can meet:
     3. The power fails: ClickHouse loses the part.
     4. `Prepare` deletes the batch at or below the cursor. The Logs are then in neither store (`NoLoggedLogLost`), and a Match monitor misses them (`MatchMissesNoLog`).
   - In `LogIngestPowerLossSynced`, both rules hold. So a ClickHouse that syncs its parts closes this loss. Check the ClickHouse 26.8 settings, and measure the insert cost, before you act on it.
-- **D1. A power loss can lose a Log after its 200. Runs: both power-loss configs.** `WriteLogBatch` writes with `pebble.NoSync`, and its comment says: "a process crash loses nothing". A Log that is not on disk yet is lost on a power loss. This is the code's choice, so it is not a finding.
+- **D1. A power loss can lose a Log after its 200. Runs: both power-loss configs.** `WriteLogBatch` writes with `pebble.NoSync`: a process crash loses nothing, because the OS keeps the write, but a Log that is not on disk yet is lost on a power loss. This is the code's choice, so it is not a finding. Its comment said so until `65b77d4c` removed the comments. This line now records the choice.
 - **D2. If a range goes again after its dedup entry left the window, its Logs are stored twice. Run: `LogIngestWindowPassed`.**
   - This needs more than 10,000 blocks inserted into `logs` between a try and its retry.
-  - The `logsDedupWindow` comment gives the reason that this does not happen: "A range is inserted again within seconds, while each Project inserts about once a second." That holds while the retry backoff (at most 30 s) times the busy Projects stays well below 10,000.
+  - The reason that this does not happen, which the `logsDedupWindow` comment gave until `65b77d4c` removed the comments: "A range is inserted again within seconds, while each Project inserts about once a second." That holds while the retry backoff (`maxBackoff`, at most 30 s) times the busy Projects stays well below 10,000.
   - Keep that true when you change `maxBackoff`, `logsDedupWindow`, or how often each Project inserts.
 
 L1 and D1 are accepted: they are the cost of no fsync, which the code chooses for its insert and ingest speed.
@@ -97,7 +97,7 @@ L1 and D1 are accepted: they are the cost of no fsync, which the code chooses fo
 
 ## Coverage record
 
-**Sync commit:** `89ba9d93` (2026-11-26). At that commit, each action below describes the code that it names.
+**Sync commit:** `fe3932e4` (main, 2026-12-10). At that commit, each action below describes the code that it names. Since `89ba9d93`, the covered code changed only in names (`justAfter` in `pebble.go`, the ClickHouse error code constants), comments, the Artifacts rename, a cleanup family for the counts, and the order of the last ingest heartbeat at shutdown.
 
 | Model action | Code |
 | --- | --- |
