@@ -63,9 +63,6 @@ func startedExecution(t *testing.T, w *adminWorld) (storedExecution, time.Time) 
 	return e, started.startedAt
 }
 
-// A wrapper whose machine goes during its task call cancels the call's
-// context. The make of the Execution's token still goes on: else the task
-// call fails the Run before the Runner's lost event can restart it.
 func TestAWrapperThatGoesDuringItsCallDoesNotStopTheMakeOfItsToken(t *testing.T) {
 	w := newAdminWorld(t)
 	e, started := startedExecution(t, w)

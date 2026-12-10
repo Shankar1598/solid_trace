@@ -168,10 +168,6 @@ func TestTheMarkerStopsAPRCallWhosePushHangs(t *testing.T) {
 	}
 }
 
-// endsAfterKill tells if pid ends within 2 s. The kill of the push's
-// process group returns when the kernel has the signal, not when each
-// process ended. The forge's side of the push is not a child of the
-// wrapper, so the wrapper does not wait for it.
 func endsAfterKill(pid int) bool {
 	for deadline := time.Now().Add(2 * time.Second); ; time.Sleep(time.Millisecond) {
 		stat, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")

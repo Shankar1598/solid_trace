@@ -187,9 +187,7 @@ func (d *Dispatcher) executionExpiry(e storedExecution, started time.Time) (time
 
 // executionToken makes a child token for the running Execution and keeps
 // it for the revocation, and gives its secret. A token made while the
-// Execution ended is revoked at once, and gives errEnded. The make does
-// not stop when the wrapper goes: the Runner's event ends the Execution,
-// and the end step revokes the token.
+// Execution ended is revoked at once, and gives errEnded.
 func (d *Dispatcher) executionToken(ctx context.Context, e storedExecution, want child) (string, error) {
 	id, secret, err := d.children.make(context.WithoutCancel(ctx), want)
 	if err != nil {
