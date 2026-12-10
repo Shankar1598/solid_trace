@@ -150,9 +150,13 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 				writeProblem(w, http.StatusConflict, why)
 				return
 			}
-			if _, err := d.store.requeueExecution(e.id, why, d.now()); err != nil {
+			ended, err := d.store.requeueExecution(e.id, why, d.now())
+			if err != nil {
 				d.serverError(w, "put the Run back in the queue", err)
 				return
+			}
+			if ended {
+				d.revokeTokens(e.id)
 			}
 			d.wakeDispatch()
 			writeProblem(w, http.StatusConflict, why)
