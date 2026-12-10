@@ -120,8 +120,9 @@ func (b *Bitbucket) CloneURL(repository string) (string, error) {
 
 // CredentialConfig gives a credential helper for GitURL only, with the
 // user name GitUser. It first clears each other helper for that URL, so
-// a helper of the machine cannot answer in its place. The helper reads the file each time, so a
-// new token in the file applies at the next git command.
+// a helper of the machine cannot answer in its place. The helper reads
+// the file each time, so a new token in the file applies at the next git
+// command.
 func (b *Bitbucket) CredentialConfig(tokenFile string) ([]GitSetting, error) {
 	if !filepath.IsAbs(tokenFile) || strings.ContainsAny(tokenFile, "'\n\r") {
 		return nil, fmt.Errorf("the token file must be an absolute path with no ' and no line break, not %q", tokenFile)

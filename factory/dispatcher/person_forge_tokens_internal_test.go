@@ -141,8 +141,6 @@ func TestOnlyADevEnvironmentsTaskGetsThePersonsForgeToken(t *testing.T) {
 			rec.Code, task.ForgeUsername, task.Committer, task.ForgeToken == "connection-secret")
 	}
 
-	// A connection that holds an account's API token gives a task Run the
-	// git user name of an API token, and the factory's identity.
 	if _, err := d.store.saveConnection("7", "bitbucket", connection{kind: "bitbucket", token: "ATATT-bot-secret", email: "bot@example.com"}, dana, now); err != nil {
 		t.Fatal(err)
 	}
