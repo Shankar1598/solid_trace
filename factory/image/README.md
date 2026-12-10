@@ -8,6 +8,7 @@
 |---|---|---|
 | Claude Code | `/usr/local/bin/claude` | pinned in the recipe (`CLAUDE_CODE_VERSION`), checked by its SHA-256 |
 | `hc` (Herdr core) | `/usr/local/bin/hc`, a link to `herdr-core` | pinned in the recipe (`HC_VERSION`), checked by its SHA-256 |
+| Vector, which the wrapper starts to send a Run's Logs | `/usr/local/bin/vector` | pinned in the recipe (`VECTOR_VERSION`, the version of the install's Vector), checked by its SHA-256 |
 | The wrapper | `/usr/local/bin/factory-wrapper` (the Nomad Runner's default command) | the version that `build` gives it (`factory-wrapper version`) |
 | The agent CLI | `/usr/local/bin/solidtrace` | the version that `build` gives it (`solidtrace --version`) |
 | Claude Code's first-run dialogs, accepted | `/etc/claude-code/managed-settings.json` and the template `/etc/factory/claude.json`, owned by root | |
