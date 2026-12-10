@@ -110,15 +110,15 @@ func TestOnlyADevEnvironmentsTaskGetsThePersonsForgeToken(t *testing.T) {
 	w := newAdminWorld(t)
 	d, now := w.d, w.clock()
 	dana := person{id: "9", email: "dana@example.com"}
-	if _, err := d.store.saveConnection("7", "bitbucket", "bitbucket", "connection-secret", "", dana, now); err != nil {
+	if _, err := d.store.saveConnection("7", "bitbucket", connection{kind: "bitbucket", token: "connection-secret"}, dana, now); err != nil {
 		t.Fatal(err)
 	}
-	connection, _, err := d.store.connectionKind("7", "bitbucket")
+	connectionID, _, err := d.store.connectionKind("7", "bitbucket")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := d.store.saveSettings("7", "42", "shop", dispatcherapi.SaveFactorySettings{
-		Repository: "bitbucket.org/example/shop", Connection: "bitbucket"}, connection, nil, dana, now); err != nil {
+		Repository: "bitbucket.org/example/shop", Connection: "bitbucket"}, connectionID, nil, dana, now); err != nil {
 		t.Fatal(err)
 	}
 	ana := dispatcherapi.Committer{Name: "Ana Lima", Email: "ana@example.com"}
@@ -143,7 +143,7 @@ func TestOnlyADevEnvironmentsTaskGetsThePersonsForgeToken(t *testing.T) {
 
 	// A connection that holds an account's API token gives a task Run the
 	// git user name of an API token, and the factory's identity.
-	if _, err := d.store.saveConnection("7", "bitbucket", "bitbucket", "ATATT-bot-secret", "bot@example.com", dana, now); err != nil {
+	if _, err := d.store.saveConnection("7", "bitbucket", connection{kind: "bitbucket", token: "ATATT-bot-secret", email: "bot@example.com"}, dana, now); err != nil {
 		t.Fatal(err)
 	}
 	insertStartedRun(t, d.store, "task2", dispatcherapi.RunTask, now)

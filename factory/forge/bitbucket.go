@@ -119,9 +119,8 @@ func (b *Bitbucket) CloneURL(repository string) (string, error) {
 }
 
 // CredentialConfig gives a credential helper for GitURL only, with the
-// user name GitUser. It first
-// clears each other helper for that URL, so a helper of the machine
-// cannot answer in its place. The helper reads the file each time, so a
+// user name GitUser. It first clears each other helper for that URL, so
+// a helper of the machine cannot answer in its place. The helper reads the file each time, so a
 // new token in the file applies at the next git command.
 func (b *Bitbucket) CredentialConfig(tokenFile string) ([]GitSetting, error) {
 	if !filepath.IsAbs(tokenFile) || strings.ContainsAny(tokenFile, "'\n\r") {
@@ -410,7 +409,8 @@ func hint(status int) string {
 		return "The connection's token is not valid or has expired: an Admin sets a new one with 'solidtrace connections set'"
 	case status == http.StatusForbidden:
 		return "The connection's token lacks a scope or an access: it needs repository:write and pullrequest:write " +
-			"(an access token), or write:repository:bitbucket and write:pullrequest:bitbucket (an API token), " +
+			"(an access token), or read:repository:bitbucket, write:repository:bitbucket, read:pullrequest:bitbucket " +
+			"and write:pullrequest:bitbucket (an API token), " +
 			"on the repository; an Admin sets a new one with 'solidtrace connections set'"
 	case status == http.StatusNotFound:
 		return "Check the repository in the Project's Factory settings, and that the connection's token can see it"

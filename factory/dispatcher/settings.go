@@ -415,7 +415,7 @@ func (d *Dispatcher) saveConnection(w http.ResponseWriter, r *http.Request, p pe
 			"(at most 254 characters), not "+quote(save.Email))
 		return
 	}
-	made, err := d.store.saveConnection(p.organization.id, name, save.Kind, save.Token, save.Email, p, d.now().UTC())
+	made, err := d.store.saveConnection(p.organization.id, name, connection{kind: save.Kind, token: save.Token, email: save.Email}, p, d.now().UTC())
 	if err != nil {
 		d.serverError(w, "save the connection", err)
 		return

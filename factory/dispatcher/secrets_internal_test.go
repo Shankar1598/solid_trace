@@ -38,7 +38,7 @@ func TestAConnectionsTokenOpensAfterARestartForItsOrganizationOnly(t *testing.T)
 	path := filepath.Join(t.TempDir(), "d.sqlite3")
 	s := testStore(t, path)
 	dana := person{id: "1", email: "dana@example.com"}
-	if _, err := s.saveConnection("7", "bitbucket", "bitbucket", "api-token", "bot@example.com", dana, time.Now()); err != nil {
+	if _, err := s.saveConnection("7", "bitbucket", connection{kind: "bitbucket", token: "api-token", email: "bot@example.com"}, dana, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	s.close()
@@ -48,7 +48,7 @@ func TestAConnectionsTokenOpensAfterARestartForItsOrganizationOnly(t *testing.T)
 		t.Errorf("the connection is %+v, %v; want %+v", c, err, want)
 	}
 
-	if _, err := s.saveConnection("7", "bitbucket", "bitbucket", "second-token", "", dana, time.Now()); err != nil {
+	if _, err := s.saveConnection("7", "bitbucket", connection{kind: "bitbucket", token: "second-token"}, dana, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	s.close()
@@ -68,7 +68,7 @@ func TestASealedTokenDoesNotOpenInAnotherRow(t *testing.T) {
 	s := testStore(t, filepath.Join(t.TempDir(), "d.sqlite3"))
 	dana := person{id: "1", email: "dana@example.com"}
 	for _, name := range []string{"one", "two"} {
-		if _, err := s.saveConnection("7", name, "bitbucket", "token-of-"+name, "", dana, time.Now()); err != nil {
+		if _, err := s.saveConnection("7", name, connection{kind: "bitbucket", token: "token-of-" + name}, dana, time.Now()); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -291,6 +291,10 @@ func TestABitbucketConnectionKeepsTheEmailOfAnAPIToken(t *testing.T) {
 	if c := listed(); c.Name != "bitbucket" {
 		t.Errorf("a refused save made a connection: %+v", c)
 	}
+	if a := dana.API("PUT", "/api/v1/connections/bitbucket", dispatcherapi.SaveConnection{Kind: "bitbucket",
+		Token: "x", Email: "bot@" + strings.Repeat("e", 250)}); a.Status != http.StatusOK {
+		t.Errorf("an email of 254 B: %d %s, want 200", a.Status, a.Body)
+	}
 }
 
 func TestAConnectionKeepsATokenOfAtMost8KiB(t *testing.T) {

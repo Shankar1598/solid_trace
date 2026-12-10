@@ -113,9 +113,10 @@ func orText(value, none string) string {
 }
 
 // connections is 'connections list', 'connections set NAME --kind
-// bitbucket [--email EMAIL]', which reads the token from stdin, and 'connections
-// webhook-secret NAME', which reads the webhook secret from stdin, so that
-// neither is in the shell's history or in the list of processes.
+// bitbucket [--email EMAIL]', which reads the token from stdin, and
+// 'connections webhook-secret NAME', which reads the webhook secret from
+// stdin, so that neither is in the shell's history or in the list of
+// processes.
 // 'connections add linear NAME' installs the Linear app (addLinear).
 func connections(ctx context.Context, args []string, env Env) int {
 	const use = "solidtrace connections: give list, set NAME --kind bitbucket [--email EMAIL] with the token on stdin, " +
@@ -213,11 +214,11 @@ func connections(ctx context.Context, args []string, env Env) int {
 		if c.LastWebhookAt != nil {
 			last = c.LastWebhookAt.UTC().Format(timeFormat)
 		}
-		kind := c.Kind
+		shownKind := c.Kind
 		if c.Email != "" {
-			kind += " (API token of " + c.Email + ")"
+			shownKind += " (API token of " + c.Email + ")"
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", c.Name, kind, c.UpdatedAt.UTC().Format(timeFormat), c.UpdatedBy.Name,
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", c.Name, shownKind, c.UpdatedAt.UTC().Format(timeFormat), c.UpdatedBy.Name,
 			last, url)
 	}
 	tw.Flush()

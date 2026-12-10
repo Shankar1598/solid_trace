@@ -326,7 +326,7 @@ func (d *Dispatcher) installLinear(w http.ResponseWriter, r *http.Request, p per
 		d.serverError(w, "save the connection", err)
 		return
 	}
-	made, err := d.store.saveConnection(p.organization.id, name, dispatcherapi.TrackerLinear, string(sealed), "", p, d.now().UTC())
+	made, err := d.store.saveConnection(p.organization.id, name, connection{kind: dispatcherapi.TrackerLinear, token: string(sealed)}, p, d.now().UTC())
 	if err != nil {
 		d.serverError(w, "save the connection", err)
 		return

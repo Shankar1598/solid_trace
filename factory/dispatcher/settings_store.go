@@ -145,7 +145,7 @@ func connectionPurpose(id string) string { return "connection " + id }
 
 // saveConnection makes the Organization's connection with name, or
 // replaces its kind, token and email. The token is sealed.
-func (s *store) saveConnection(organizationID, name, kind, token, email string, by person, at time.Time) (bool, error) {
+func (s *store) saveConnection(organizationID, name string, c connection, by person, at time.Time) (bool, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return false, err
@@ -159,12 +159,12 @@ func (s *store) saveConnection(organizationID, name, kind, token, email string, 
 		id = newRunID()
 		_, err = tx.Exec(`INSERT INTO connections (id, organization_id, organization_slug, name, kind, token, email,
 			updated_at, updated_by_id, updated_by_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, organizationID,
-			by.organization.slug, name, kind, s.sealer.seal(connectionPurpose(id), []byte(token)), email, at.UnixMicro(),
+			by.organization.slug, name, c.kind, s.sealer.seal(connectionPurpose(id), []byte(c.token)), c.email, at.UnixMicro(),
 			by.id, by.email)
 	case err == nil:
 		_, err = tx.Exec(`UPDATE connections SET organization_slug = ?, kind = ?, token = ?, email = ?, updated_at = ?,
-			updated_by_id = ?, updated_by_name = ? WHERE id = ?`, by.organization.slug, kind,
-			s.sealer.seal(connectionPurpose(id), []byte(token)), email, at.UnixMicro(), by.id, by.email, id)
+			updated_by_id = ?, updated_by_name = ? WHERE id = ?`, by.organization.slug, c.kind,
+			s.sealer.seal(connectionPurpose(id), []byte(c.token)), c.email, at.UnixMicro(), by.id, by.email, id)
 	}
 	if err != nil {
 		return false, err
