@@ -72,8 +72,8 @@ func (e *execution) keepCheckout(ctx context.Context, environ []string) (bool, e
 		return false, err
 	}
 	checkout := e.cfg.checkout(repository)
-	from := e.checkoutMark(ctx, environ, checkout)
-	if from == "" {
+	markedRun := e.checkoutMark(ctx, environ, checkout)
+	if markedRun == "" {
 		return false, nil
 	}
 	e.restoring.Store(false)
@@ -81,7 +81,7 @@ func (e *execution) keepCheckout(ctx context.Context, environ []string) (bool, e
 	if err := e.renewSecrets(); err != nil {
 		return false, err
 	}
-	if err := e.runUser.mkdirAll(e.cfg.cache); err != nil {
+	if err := e.makeRunUserDirs(); err != nil {
 		return false, err
 	}
 	if err := e.uploads.prepare(e.runUser); err != nil {
@@ -99,14 +99,14 @@ func (e *execution) keepCheckout(ctx context.Context, environ []string) (bool, e
 	if info, err := os.Stat(e.workDir); err != nil || !info.IsDir() {
 		return false, fmt.Errorf("the checkout has no folder %s, the Project's folder", folder)
 	}
-	if from == e.task.RunID {
+	if markedRun == e.task.RunID {
 		e.addShellNote(cameBackNote(e.task.LostMachine))
 		fmt.Fprintf(e.log, "wrapper: the VM came back: the wrapper keeps the checkout %s and the home of the Run %s\n",
-			checkout, from)
+			checkout, markedRun)
 	} else {
-		e.addShellNote(fmt.Sprintf("your checkout, home and Docker data from %s are on this VM as you left them.", from))
+		e.addShellNote(earlierRunNote(markedRun))
 		fmt.Fprintf(e.log, "wrapper: the data disk has the checkout %s and the home of the Run %s: the wrapper keeps "+
-			"them, with no clone and no restore\n", checkout, from)
+			"them, with no clone and no restore\n", checkout, markedRun)
 	}
 	return true, nil
 }
@@ -134,6 +134,10 @@ func cameBackNote(l *dispatcherapi.LostMachine) string {
 	}
 	return went + " and came back with its disk: your checkout, your home and the Docker volumes are as they were, " +
 		"and the setup command ran again."
+}
+
+func earlierRunNote(markedRun string) string {
+	return fmt.Sprintf("your checkout, home and Docker data from %s are on this VM as you left them.", markedRun)
 }
 
 func (e *execution) addShellNote(line string) {

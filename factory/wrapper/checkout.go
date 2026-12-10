@@ -74,15 +74,8 @@ func (e *execution) checkoutRun(ctx context.Context, environ []string) error {
 	if err := e.makeSecrets(); err != nil {
 		return err
 	}
-	for _, dir := range []string{e.cfg.workspace, e.cfg.home, e.cfg.cache} {
-		if err := e.runUser.mkdirAll(dir); err != nil {
-			return err
-		}
-		// A mount point, such as the folder of a data disk, stays after the
-		// delete above, with the owner that the mount gave it.
-		if err := e.runUser.give(dir); err != nil {
-			return err
-		}
+	if err := e.makeRunUserDirs(); err != nil {
+		return err
 	}
 	if err := e.writeGitConfig(secrets); err != nil {
 		return err
@@ -156,6 +149,22 @@ func (e *execution) checkoutRun(ctx context.Context, environ []string) error {
 		}
 		e.resumed = resumed
 		e.task.SessionID = session
+	}
+	return nil
+}
+
+// makeRunUserDirs makes the workspace, the home and the cache of the run
+// user, or gives them to the run user when they are there. A mount point,
+// such as the folder of a data disk, stays after a delete, with the owner
+// that the mount gave it.
+func (e *execution) makeRunUserDirs() error {
+	for _, dir := range []string{e.cfg.workspace, e.cfg.home, e.cfg.cache} {
+		if err := e.runUser.mkdirAll(dir); err != nil {
+			return err
+		}
+		if err := e.runUser.give(dir); err != nil {
+			return err
+		}
 	}
 	return nil
 }
