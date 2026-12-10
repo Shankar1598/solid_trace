@@ -25,7 +25,7 @@ func forgeWorld(t *testing.T, wipRefs string) (*Dispatcher, *fakeforge.Forge) {
 func TestAProjectsForgeUsesItsConnectionsToken(t *testing.T) {
 	d, f := forgeWorld(t, "")
 	dana := person{id: "1", email: "dana@example.com"}
-	if _, err := d.store.saveConnection("7", "bitbucket", "bitbucket", f.Token, dana, time.Now()); err != nil {
+	if _, err := d.store.saveConnection("7", "bitbucket", connection{kind: "bitbucket", token: f.Token}, dana, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	f.Push("example/shop", "agent/r1", map[string]string{"fix.txt": "x\n"}, "Fix")
@@ -42,7 +42,7 @@ func TestAProjectsForgeUsesItsConnectionsToken(t *testing.T) {
 		t.Errorf("the default WIP ref is %s", ref)
 	}
 
-	if _, err := d.store.saveConnection("7", "gitlab", "gitlab", f.Token, dana, time.Now()); err != nil {
+	if _, err := d.store.saveConnection("7", "gitlab", connection{kind: "gitlab", token: f.Token}, dana, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	for _, c := range []struct{ org, name, want string }{
@@ -59,7 +59,7 @@ func TestAProjectsForgeUsesItsConnectionsToken(t *testing.T) {
 
 func TestTheOperatorSettingMovesTheWorkInProgressRefs(t *testing.T) {
 	d, f := forgeWorld(t, forge.WIPInBranches)
-	if _, err := d.store.saveConnection("7", "bitbucket", "bitbucket", f.Token, person{id: "1"}, time.Now()); err != nil {
+	if _, err := d.store.saveConnection("7", "bitbucket", connection{kind: "bitbucket", token: f.Token}, person{id: "1"}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	fg, err := d.projectForge("7", "bitbucket")

@@ -1122,8 +1122,12 @@ const ForgeBitbucket = "bitbucket"
 // Connection is a forge or tracker connection of the Organization. The
 // Dispatcher never gives its token or its webhook secret.
 type Connection struct {
-	Name      string    `json:"name"`
-	Kind      string    `json:"kind"`
+	Name string `json:"name"`
+	Kind string `json:"kind"`
+	// Email is the email of the Atlassian account of a Bitbucket
+	// connection whose token is that account's API token ("" when the
+	// token is an access token).
+	Email     string    `json:"email,omitempty"`
 	UpdatedAt time.Time `json:"updated_at"`
 	UpdatedBy Person    `json:"updated_by"`
 	// WebhookURL is the public URL to paste into the connection's service,
@@ -1178,10 +1182,14 @@ type PersonForgeToken struct {
 }
 
 // SaveConnection is the body of a save of a connection. It makes the
-// connection, or replaces its token.
+// connection, or replaces its token and its email together.
 type SaveConnection struct {
 	Kind  string `json:"kind"`
 	Token string `json:"token"`
+	// Email is the email of the Atlassian account when Token is that
+	// account's API token, for a Bitbucket connection only. "" makes
+	// Token an access token.
+	Email string `json:"email,omitempty"`
 }
 
 // TrackerLinear is the kind of a Linear connection.

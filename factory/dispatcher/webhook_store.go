@@ -74,8 +74,8 @@ func (s *store) withToken(id string) (WebhookSource, error) {
 		return source, err
 	}
 	source.hasSecret = len(secret) > 0
-	_, token, err := s.connection(source.organizationID, source.Name)
-	source.Token = token
+	c, err := s.connection(source.organizationID, source.Name)
+	source.Token = c.token
 	return source, err
 }
 

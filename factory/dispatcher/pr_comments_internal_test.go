@@ -18,7 +18,7 @@ func TestAMessageOfALargeReviewKeepsTheLimitAndSaysWhatDidNotFit(t *testing.T) {
 	for id := 2; id <= 6; id++ {
 		comments = append(comments, forge.Comment{ID: id, Author: reviewer("Ravi"), Text: big, File: "a.go", Line: id})
 	}
-	r := readReview(comments, reviewer("factory"), "/agent")
+	r := readReview(comments, "/agent", "r1")
 	text, in := r.message(r.triggers[0], r.others)
 	if len(text) > dispatcherapi.MaxMessage {
 		t.Fatalf("the message has %d bytes, more than %d", len(text), dispatcherapi.MaxMessage)
@@ -43,7 +43,7 @@ func TestTheThreadOfAReplyIsItsFirstComment(t *testing.T) {
 		{ID: 5, Author: reviewer("Asha"), Text: "Orphan", Parent: 4},
 		{ID: 6, Author: reviewer("Asha"), Text: "/agent go"},
 	}
-	r := readReview(comments, reviewer("factory"), "/agent")
+	r := readReview(comments, "/agent", "r1")
 	if r.thread[3] != 1 || r.thread[5] != 5 {
 		t.Errorf("threads: %v; want 3 in thread 1, and 5 in its own", r.thread)
 	}

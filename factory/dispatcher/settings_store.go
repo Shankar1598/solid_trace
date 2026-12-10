@@ -130,7 +130,7 @@ func (s *store) connectionID(organizationID, name string) (string, error) {
 
 func connectionPurpose(id string) string { return "connection " + id }
 
-func (s *store) saveConnection(organizationID, name, kind, token string, by person, at time.Time) (bool, error) {
+func (s *store) saveConnection(organizationID, name string, c connection, by person, at time.Time) (bool, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return false, err
@@ -142,13 +142,14 @@ func (s *store) saveConnection(organizationID, name, kind, token string, by pers
 	switch {
 	case made:
 		id = newRunID()
-		_, err = tx.Exec(`INSERT INTO connections (id, organization_id, organization_slug, name, kind, token, updated_at,
-			updated_by_id, updated_by_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, organizationID, by.organization.slug,
-			name, kind, s.sealer.seal(connectionPurpose(id), []byte(token)), at.UnixMicro(), by.id, by.email)
+		_, err = tx.Exec(`INSERT INTO connections (id, organization_id, organization_slug, name, kind, token, email,
+			updated_at, updated_by_id, updated_by_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, organizationID,
+			by.organization.slug, name, c.kind, s.sealer.seal(connectionPurpose(id), []byte(c.token)), c.email, at.UnixMicro(),
+			by.id, by.email)
 	case err == nil:
-		_, err = tx.Exec(`UPDATE connections SET organization_slug = ?, kind = ?, token = ?, updated_at = ?,
-			updated_by_id = ?, updated_by_name = ? WHERE id = ?`, by.organization.slug, kind,
-			s.sealer.seal(connectionPurpose(id), []byte(token)), at.UnixMicro(), by.id, by.email, id)
+		_, err = tx.Exec(`UPDATE connections SET organization_slug = ?, kind = ?, token = ?, email = ?, updated_at = ?,
+			updated_by_id = ?, updated_by_name = ? WHERE id = ?`, by.organization.slug, c.kind,
+			s.sealer.seal(connectionPurpose(id), []byte(c.token)), c.email, at.UnixMicro(), by.id, by.email, id)
 	}
 	if err != nil {
 		return false, err
@@ -163,7 +164,7 @@ type storedConnection struct {
 }
 
 func (s *store) connections(organizationID string) ([]storedConnection, error) {
-	rows, err := s.db.Query(`SELECT id, name, kind, updated_at, updated_by_id, updated_by_name,
+	rows, err := s.db.Query(`SELECT id, name, kind, email, updated_at, updated_by_id, updated_by_name,
 		webhook_secret IS NOT NULL, last_webhook_at, `+trackerColumns+` FROM connections WHERE organization_id = ?
 		ORDER BY name`, organizationID)
 	if err != nil {
@@ -175,7 +176,7 @@ func (s *store) connections(organizationID string) ([]storedConnection, error) {
 		var c storedConnection
 		var updated int64
 		var lastWebhook sql.NullInt64
-		if err := rows.Scan(append([]any{&c.id, &c.Name, &c.Kind, &updated, &c.UpdatedBy.ID, &c.UpdatedBy.Name,
+		if err := rows.Scan(append([]any{&c.id, &c.Name, &c.Kind, &c.Email, &updated, &c.UpdatedBy.ID, &c.UpdatedBy.Name,
 			&c.WebhookSecret, &lastWebhook}, trackerFields(&c.tracker)...)...); err != nil {
 			return nil, err
 		}
@@ -199,24 +200,26 @@ func (s *store) connectionKind(organizationID, name string) (string, string, err
 	return id, kind, err
 }
 
-func (s *store) connectionToken(organizationID, name string) (string, error) {
-	_, token, err := s.connection(organizationID, name)
-	return token, err
+type connection struct {
+	kind, token string
+	email       string
 }
 
-func (s *store) connection(organizationID, name string) (string, string, error) {
-	var id, kind string
+func (s *store) connection(organizationID, name string) (connection, error) {
+	var id string
+	var c connection
 	var sealed []byte
-	err := s.db.QueryRow(`SELECT id, kind, token FROM connections WHERE organization_id = ? AND name = ?`,
-		organizationID, name).Scan(&id, &kind, &sealed)
+	err := s.db.QueryRow(`SELECT id, kind, token, email FROM connections WHERE organization_id = ? AND name = ?`,
+		organizationID, name).Scan(&id, &c.kind, &sealed, &c.email)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", "", errNotFound
+		return connection{}, errNotFound
 	}
 	if err != nil {
-		return "", "", err
+		return connection{}, err
 	}
 	token, err := s.sealer.open(connectionPurpose(id), sealed)
-	return kind, string(token), err
+	c.token = string(token)
+	return c, err
 }
 
 func listOf(routes []dispatcherapi.Route) []dispatcherapi.Route {

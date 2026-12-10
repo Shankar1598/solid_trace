@@ -111,7 +111,7 @@ func orText(value, none string) string {
 }
 
 func connections(ctx context.Context, args []string, env Env) int {
-	const use = "solidtrace connections: give list, set NAME --kind bitbucket with the token on stdin, " +
+	const use = "solidtrace connections: give list, set NAME --kind bitbucket [--email EMAIL] with the token on stdin, " +
 		"webhook-secret NAME with the webhook secret on stdin, " +
 		"or add linear NAME --client-id ID with the client secret on stdin"
 	if len(args) > 0 && args[0] == "add" {
@@ -125,9 +125,11 @@ func connections(ctx context.Context, args []string, env Env) int {
 	flags := flag.NewFlagSet("connections "+verb, flag.ContinueOnError)
 	flags.SetOutput(env.Stderr)
 	dispatcherURL := flags.String("dispatcher", "", "the Dispatcher's URL (kept for the next commands)")
-	kind := dispatcherapi.ForgeBitbucket
+	kind, email := dispatcherapi.ForgeBitbucket, ""
 	if verb == "set" {
 		flags.StringVar(&kind, "kind", dispatcherapi.ForgeBitbucket, "the kind of forge: bitbucket (Bitbucket Cloud)")
+		flags.StringVar(&email, "email", "", "the email of the Atlassian account when the token is its API token "+
+			"(bitbucket only; none: the token is an access token)")
 	}
 	positional, ok := parseInterspersed(flags, args[1:])
 	if !ok {
@@ -148,12 +150,16 @@ func connections(ctx context.Context, args []string, env Env) int {
 			fmt.Fprintf(env.Stderr, "solidtrace connections set: %v\n", err)
 			return 2
 		}
-		c, err := client.SaveConnection(ctx, positional[0], dispatcherapi.SaveConnection{Kind: kind, Token: token})
+		c, err := client.SaveConnection(ctx, positional[0], dispatcherapi.SaveConnection{Kind: kind, Token: token, Email: email})
 		if err != nil {
 			fmt.Fprintf(env.Stderr, "solidtrace connections set: %v\n", err)
 			return 1
 		}
-		fmt.Fprintf(env.Stdout, "The %s connection %s is saved. The Dispatcher keeps its token encrypted.\n", c.Kind, c.Name)
+		with := ""
+		if c.Email != "" {
+			with = ", with the API token of " + c.Email
+		}
+		fmt.Fprintf(env.Stdout, "The %s connection %s is saved%s. The Dispatcher keeps its token encrypted.\n", c.Kind, c.Name, with)
 		return 0
 	}
 	if verb == "webhook-secret" {
@@ -198,7 +204,11 @@ func connections(ctx context.Context, args []string, env Env) int {
 		if c.LastWebhookAt != nil {
 			last = c.LastWebhookAt.UTC().Format(timeFormat)
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", c.Name, c.Kind, c.UpdatedAt.UTC().Format(timeFormat), c.UpdatedBy.Name,
+		shownKind := c.Kind
+		if c.Email != "" {
+			shownKind += " (API token of " + c.Email + ")"
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", c.Name, shownKind, c.UpdatedAt.UTC().Format(timeFormat), c.UpdatedBy.Name,
 			last, url)
 	}
 	tw.Flush()

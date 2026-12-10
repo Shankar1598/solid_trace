@@ -47,10 +47,27 @@ func writeAnswer(w http.ResponseWriter, status int, body any) {
 	w.Write(append(data, '\n'))
 }
 
+// caller is who sends an API request: FactoryAuthor for "Bearer <Token>",
+// the person of an API token for basic authentication with its email
+// (AddAPIToken), and "" for each other request. The caller holds f.mu.
+func (f *Forge) caller(r *http.Request) string {
+	if r.Header.Get("Authorization") == "Bearer "+f.Token {
+		return FactoryAuthor
+	}
+	email, token, ok := r.BasicAuth()
+	if !ok || token == "" || f.apiTokens[email] != token {
+		return ""
+	}
+	return f.personTokens[token]
+}
+
 func (f *Forge) api(h func(r *http.Request, repo string) (int, any, *apiError)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		if r.Header.Get("Authorization") != "Bearer "+f.Token {
+		f.mu.Lock()
+		who := f.caller(r)
+		f.mu.Unlock()
+		if who == "" {
 			writeAnswer(w, http.StatusUnauthorized, (&apiError{message: "Token is invalid or not supported for this endpoint."}).body())
 			return
 		}
@@ -128,6 +145,15 @@ func appAccount(name string) map[string]any {
 		"account_id": "557058:app-" + name, "uuid": "{app-" + name + "}"}
 }
 
+// author is Bitbucket's account object of the author name: an app user
+// for the access token (FactoryAuthor) or a bot, else a person.
+func author(name string, bot bool) map[string]any {
+	if bot || name == FactoryAuthor {
+		return appAccount(name)
+	}
+	return account(name)
+}
+
 func endpoint(repo, branch string) map[string]any {
 	return map[string]any{"branch": map[string]any{"name": branch},
 		"repository": map[string]any{"type": "repository", "full_name": repo}}
@@ -138,7 +164,7 @@ func (f *Forge) prJSON(repo string, p *PR) map[string]any {
 	return map[string]any{
 		"type": "pullrequest", "id": p.ID, "title": p.Title, "description": p.Description,
 		"summary": map[string]any{"raw": p.Description, "markup": "markdown"},
-		"state":   p.State, "author": account(p.Author),
+		"state":   p.State, "author": author(p.Author, false),
 		"source": endpoint(repo, p.Source), "destination": endpoint(repo, p.Destination),
 		"close_source_branch": false, "comment_count": len(f.comments[repo][p.ID]),
 		"created_on": p.Created.Format(time.RFC3339Nano), "updated_on": p.Updated.Format(time.RFC3339Nano),
@@ -147,10 +173,7 @@ func (f *Forge) prJSON(repo string, p *PR) map[string]any {
 }
 
 func commentJSON(pr int, c *Comment) map[string]any {
-	user := account(c.Author)
-	if c.Bot {
-		user = appAccount(c.Author)
-	}
+	user := author(c.Author, c.Bot)
 	body := c.Body
 	if c.Deleted {
 		body = ""
@@ -214,7 +237,7 @@ func (f *Forge) openPR(r *http.Request, repo string) (int, any, *apiError) {
 	}
 	now := time.Now().UTC()
 	p := &PR{ID: len(f.prs[repo]) + 1, Title: in.Title, Description: in.Description, Source: source,
-		Destination: destination, State: "OPEN", Author: FactoryAuthor, Created: now, Updated: now}
+		Destination: destination, State: "OPEN", Author: f.caller(r), Created: now, Updated: now}
 	p.Link = fmt.Sprintf("%s/%s/pull-requests/%d", f.url, repo, p.ID)
 	f.prs[repo] = append(f.prs[repo], p)
 	return http.StatusCreated, f.prJSON(repo, p), nil
@@ -363,7 +386,7 @@ func (f *Forge) postComment(r *http.Request, repo string) (int, any, *apiError) 
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil || in.Content.Raw == "" {
 		return 0, nil, fieldError("content", "This field is required.")
 	}
-	c := Comment{Author: FactoryAuthor, Body: in.Content.Raw}
+	c := Comment{Author: f.caller(r), Body: in.Content.Raw}
 	if in.Inline != nil {
 		c.File, c.Line = in.Inline.Path, in.Inline.To
 	}

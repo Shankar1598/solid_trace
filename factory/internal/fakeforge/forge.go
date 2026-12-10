@@ -75,6 +75,7 @@ type Forge struct {
 	apiCalls     int
 	public       map[string]bool
 	personTokens map[string]string
+	apiTokens    map[string]string
 	pushes       []Push
 }
 
@@ -85,6 +86,16 @@ func (f *Forge) AddPersonToken(token, person string) {
 		f.personTokens = map[string]string{}
 	}
 	f.personTokens[token] = person
+}
+
+func (f *Forge) AddAPIToken(email, token, person string) {
+	f.AddPersonToken(token, person)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.apiTokens == nil {
+		f.apiTokens = map[string]string{}
+	}
+	f.apiTokens[email] = token
 }
 
 func (f *Forge) Pushes() []Push {
