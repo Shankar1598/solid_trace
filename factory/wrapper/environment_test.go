@@ -50,7 +50,7 @@ func startNthEnvironment(t *testing.T, env *factorytest.Env, p *factorytest.Pers
 	if got.Code != 0 || m == nil {
 		t.Fatalf("solidtrace env start: exit %d\n%s%s\n%s", got.Code, got.Stdout, got.Stderr, env.Logs())
 	}
-	if !strings.HasSuffix(m[3], " sudo -u "+env.Runner.RunUser().Username+" hc connect") ||
+	if !strings.HasSuffix(m[3], " sudo -u "+env.Runner.RunUser().Username+" hc attach shell") ||
 		!strings.Contains(got.Stdout, "Run `solidtrace stop "+m[1]+"` to end it") {
 		t.Errorf("solidtrace env start:\n%s", got.Stdout)
 	}
@@ -118,7 +118,7 @@ func TestADevEnvironmentIsALoginShellAndItsStopSavesTheWorkOfItsSubmodule(t *tes
 	}
 	list := ana.CLI("env", "list")
 	if list.Code != 0 || !strings.Contains(list.Stdout, "environments[1]{id,kind,branch,state,attach}:\n  "+id+
-		",dev-local,main,taken_over,docker exec -i -u engineer "+run.Executions[0].VM) {
+		",dev-local,main,taken_over,docker exec -it -u engineer "+run.Executions[0].VM) {
 		t.Errorf("solidtrace env list: exit %d\n%s%s", list.Code, list.Stdout, list.Stderr)
 	}
 

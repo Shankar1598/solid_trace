@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -94,14 +95,15 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 	}
 	var place dispatcherapi.TaskRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody)).Decode(&place); err != nil {
-		writeProblem(w, http.StatusBadRequest, "the body must be a JSON object with vm and attach")
+		writeProblem(w, http.StatusBadRequest, "the body must be a JSON object with vm, zone and run_user")
 		return
 	}
 	if problem := checkPlace(place); problem != "" {
 		writeProblem(w, http.StatusBadRequest, problem)
 		return
 	}
-	if err := d.store.setPlace(e.id, place); err != nil {
+	at := placeOf(place, e)
+	if err := d.store.setPlace(e.id, at, at.attach(d.config.takeOverAttach())); err != nil {
 		d.serverError(w, "keep the Execution's machine", err)
 		return
 	}
@@ -325,15 +327,51 @@ func (d *Dispatcher) forgeAccess(e storedExecution, name string) (forgeAccess, e
 	return forgeAccess{user: d.bitbucket(c).GitUser(), token: c.token}, nil
 }
 
-const maxPlace = 1024
+const maxPlace = 255
+
+// placeName is a VM, zone or run user name. A person's CLI runs the attach
+// command with these names in it, so a name is never a shell word or an
+// option.
+var placeName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
 func checkPlace(p dispatcherapi.TaskRequest) string {
-	for _, v := range []string{p.VM, p.Attach} {
-		if len(v) > maxPlace || !utf8.ValidString(v) || strings.ContainsAny(v, "\n\r\x00") {
-			return "vm and attach must be one line of UTF-8 text of at most 1 KiB"
+	for _, v := range []string{p.VM, p.Zone, p.RunUser} {
+		if v != "" && (len(v) > maxPlace || !placeName.MatchString(v)) {
+			return "vm, zone and run_user must each be empty or a name of at most 255 letters, digits, " +
+				"'.', '_' and '-' that starts with a letter or a digit"
 		}
 	}
 	return ""
+}
+
+// place is where an Execution runs, and the terminal that a person
+// attaches to there.
+type place struct {
+	vm, zone, runUser, terminal string
+}
+
+func placeOf(p dispatcherapi.TaskRequest, e storedExecution) place {
+	return place{vm: p.VM, zone: p.Zone, runUser: p.RunUser, terminal: terminalOf(e.kind, e.form)}
+}
+
+func terminalOf(kind dispatcherapi.RunKind, form string) string {
+	switch {
+	case kind == dispatcherapi.RunEnvironment:
+		return dispatcherapi.TerminalShell
+	case form == dispatcherapi.FormInteractive:
+		return dispatcherapi.TerminalTakeOver
+	}
+	return ""
+}
+
+// attach is the Take-over setting with the names of the place. With no VM,
+// run user or terminal, there is no command.
+func (p place) attach(template string) string {
+	if p.vm == "" || p.runUser == "" || p.terminal == "" {
+		return ""
+	}
+	return strings.NewReplacer("{vm}", p.vm, "{zone}", p.zone, "{run_user}", p.runUser, "{terminal}", p.terminal).
+		Replace(template)
 }
 
 func (d *Dispatcher) report(w http.ResponseWriter, r *http.Request, e storedExecution) {

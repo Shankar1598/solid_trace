@@ -415,6 +415,9 @@ var migrations = []string{
 	);`,
 
 	`ALTER TABLE executions ADD COLUMN logs_project TEXT NOT NULL DEFAULT '';`,
+
+	`ALTER TABLE executions ADD COLUMN zone TEXT NOT NULL DEFAULT '';
+	ALTER TABLE executions ADD COLUMN run_user TEXT NOT NULL DEFAULT '';`,
 }
 
 type store struct {

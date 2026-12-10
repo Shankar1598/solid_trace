@@ -381,7 +381,7 @@ func (r *Runner) Agent(lines ...string) {
 
 func VM(execution string) string { return "agent-vm-" + execution }
 
-const TakeOverAttach = "docker exec -i -u engineer {vm} sudo -u {run_user} hc connect"
+const TakeOverAttach = "docker exec -it -u engineer {vm} sudo -u {run_user} hc attach {terminal}"
 
 func Workload(execution string) string { return "fake-runner:" + execution }
 
@@ -450,7 +450,6 @@ func (r *Runner) Dispatch(ctx context.Context, x dispatcher.RunnerExecution) (st
 		wrapper.EnvMount + "=" + filepath.Join(r.bin, "mount"),
 		wrapper.EnvPreviousDisk + "=" + r.PreviousDisk(),
 		wrapper.EnvVM + "=" + VM(x.Execution),
-		wrapper.EnvTakeOverAttach + "=" + TakeOverAttach,
 		wrapper.EnvWorkspace + "=" + r.Workspace(x.Execution),
 		wrapper.EnvHome + "=" + r.Home(x.Execution),
 		wrapper.EnvCache + "=" + r.Cache(),

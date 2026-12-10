@@ -282,7 +282,7 @@ type Execution struct {
 	Form string `json:"form,omitempty"`
 	// VM is the machine that the Execution runs on, as its wrapper names
 	// it, and Attach the command that attaches a person to a take-over on
-	// it (the wrapper's Take-over setting).
+	// it (the Dispatcher's Take-over setting).
 	VM     string `json:"vm,omitempty"`
 	Attach string `json:"attach,omitempty"`
 	// TakenOverBy is the person who took the Run over, for an Execution
@@ -592,15 +592,27 @@ const EnvironmentEnded = "dev environment ended"
 // wrapper ended with no end call.
 const WrapperLost = "wrapper lost"
 
+// The names of the hc terminals that the wrapper starts, and that a person
+// attaches to: the Agent session of a take-over, and the shell of a dev
+// environment. A headless Execution has no terminal.
+const (
+	TerminalTakeOver = "take-over"
+	TerminalShell    = "shell"
+)
+
 // TaskRequest is the body of the wrapper's task call: the machine that
-// the Execution runs on, and the command that attaches a person to a
-// take-over there. A wrapper from before MCP servers in Runs does not send
-// KnowsMCPServers: it gives the agent no server of Task.MCPServers. A
-// wrapper from before Run Logs does not send KnowsLogs: it gets no
-// Task.Logs.
+// the Execution runs on (its VM, its zone on GCE, "" off GCE) and the run
+// user. With the Execution's terminal, the Dispatcher puts them in its
+// Take-over setting to make the Execution's Attach. The wrapper sends only
+// these names, never a command: the agent can change what the wrapper
+// sends. A wrapper from before MCP
+// servers in Runs does not send KnowsMCPServers: it gives the agent no
+// server of Task.MCPServers. A wrapper from before Run Logs does not send
+// KnowsLogs: it gets no Task.Logs.
 type TaskRequest struct {
 	VM              string `json:"vm,omitempty"`
-	Attach          string `json:"attach,omitempty"`
+	Zone            string `json:"zone,omitempty"`
+	RunUser         string `json:"run_user,omitempty"`
 	KnowsMCPServers bool   `json:"knows_mcp_servers,omitempty"`
 	KnowsLogs       bool   `json:"knows_logs,omitempty"`
 }

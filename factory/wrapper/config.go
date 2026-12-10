@@ -22,21 +22,20 @@ const (
 	// to change them (root owns them), or the wrapper stops. A Nomad task's
 	// directory is not such a directory: Nomad's data_dir is 0700. So the
 	// Nomad Runner names one under nomadrunner.DefaultExecutionsDir.
-	EnvDir            = "WRAPPER_DIR"
-	EnvHarness        = "WRAPPER_HARNESS"
-	EnvDocker         = "WRAPPER_DOCKER"
-	EnvWorkspace      = "WRAPPER_WORKSPACE"
-	EnvHome           = "WRAPPER_HOME"
-	EnvPreviousDisk   = "WRAPPER_PREVIOUS_DISK"
-	EnvMount          = "WRAPPER_MOUNT"
-	EnvCache          = "WRAPPER_CACHE"
-	EnvUploadEvery    = "WRAPPER_UPLOAD_EVERY"
-	EnvMachineNotice  = "WRAPPER_MACHINE_NOTICE"
-	EnvMetadataURL    = "WRAPPER_METADATA_URL"
-	EnvClockFile      = "WRAPPER_CLOCK_FILE"
-	EnvVM             = "WRAPPER_VM"
-	EnvTakeOverAttach = "WRAPPER_TAKE_OVER_ATTACH"
-	EnvHC             = "WRAPPER_HC"
+	EnvDir           = "WRAPPER_DIR"
+	EnvHarness       = "WRAPPER_HARNESS"
+	EnvDocker        = "WRAPPER_DOCKER"
+	EnvWorkspace     = "WRAPPER_WORKSPACE"
+	EnvHome          = "WRAPPER_HOME"
+	EnvPreviousDisk  = "WRAPPER_PREVIOUS_DISK"
+	EnvMount         = "WRAPPER_MOUNT"
+	EnvCache         = "WRAPPER_CACHE"
+	EnvUploadEvery   = "WRAPPER_UPLOAD_EVERY"
+	EnvMachineNotice = "WRAPPER_MACHINE_NOTICE"
+	EnvMetadataURL   = "WRAPPER_METADATA_URL"
+	EnvClockFile     = "WRAPPER_CLOCK_FILE"
+	EnvVM            = "WRAPPER_VM"
+	EnvHC            = "WRAPPER_HC"
 	// EnvClaudeTemplate is the image's template of .claude.json (default
 	// /etc/factory/claude.json): the take-over puts its keys in the run
 	// user's .claude.json, so that Claude Code shows no first-run dialog.
@@ -47,8 +46,6 @@ const (
 	// event says why.
 	EnvVector = "WRAPPER_VECTOR"
 )
-
-const DefaultTakeOverAttach = "ssh {vm} sudo -u {run_user} hc connect"
 
 const limitEvery = time.Second
 
@@ -64,16 +61,12 @@ type config struct {
 	machineNotice, metadataURL                                   string
 	clock                                                        func() time.Time
 	limitEvery                                                   time.Duration
-	vm, attach, hc                                               string
+	vm, hc                                                       string
 	machine                                                      machine
 	previousDisk, mount                                          string
 }
 
 func (c config) previousDir() string { return filepath.Join(c.home, "previous") }
-
-func (c config) attachCommand(runUser string) string {
-	return strings.NewReplacer("{vm}", c.vm, "{run_user}", runUser).Replace(c.attach)
-}
 
 func fileClock(path string) (func() time.Time, error) {
 	read := func() (time.Time, error) {
@@ -118,7 +111,6 @@ func loadConfig(getenv func(string) string) (config, error) {
 		clock:          time.Now,
 		limitEvery:     limitEvery,
 		vm:             getenv(EnvVM),
-		attach:         getenv(EnvTakeOverAttach),
 		hc:             getenv(EnvHC),
 		claudeTemplate: getenv(EnvClaudeTemplate),
 		machine:        machineAt(getenv(EnvMachineRoot)),
@@ -127,9 +119,6 @@ func loadConfig(getenv func(string) string) (config, error) {
 	}
 	if c.vm == "" {
 		c.vm, _ = os.Hostname()
-	}
-	if c.attach == "" {
-		c.attach = DefaultTakeOverAttach
 	}
 	if c.hc == "" {
 		c.hc = "hc"

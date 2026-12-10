@@ -13,7 +13,7 @@ import (
 
 func (e *execution) environment() bool { return e.task.Kind == dispatcherapi.RunEnvironment }
 
-const shellName = "shell"
+const shellName = dispatcherapi.TerminalShell
 
 const (
 	quickExit  = 10 * time.Second

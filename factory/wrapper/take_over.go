@@ -134,7 +134,7 @@ func (e *execution) runInteractive(environ []string) dispatcherapi.ExecutionEnd 
 	}
 	e.mu.Unlock()
 	argv := append([]string{program, HarnessEnvCommand, envFile, e.cfg.claudeTemplate, "--", e.cfg.harness}, e.interactiveArgs()...)
-	address, err := e.startTerminal("take-over", argv...)
+	address, err := e.startTerminal(dispatcherapi.TerminalTakeOver, argv...)
 	if err != nil {
 		return failed(err)
 	}

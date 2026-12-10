@@ -186,10 +186,11 @@ type startedRun struct {
 	previousDisk                            *dispatcherapi.PreviousDisk
 }
 
-func (s *store) setPlace(id string, place dispatcherapi.TaskRequest) error {
+func (s *store) setPlace(id string, p place, attach string) error {
 	_, err := s.db.Exec(`UPDATE executions SET vm = CASE WHEN ? != '' THEN ? ELSE vm END,
+		zone = CASE WHEN ? != '' THEN ? ELSE zone END, run_user = CASE WHEN ? != '' THEN ? ELSE run_user END,
 		attach = CASE WHEN ? != '' THEN ? ELSE attach END WHERE id = ? AND state != ?`,
-		place.VM, place.VM, place.Attach, place.Attach, id, dispatcherapi.ExecutionEnded)
+		p.vm, p.vm, p.zone, p.zone, p.runUser, p.runUser, attach, attach, id, dispatcherapi.ExecutionEnded)
 	return err
 }
 

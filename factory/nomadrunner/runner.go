@@ -28,7 +28,6 @@ type Config struct {
 	DefaultKind    string
 	Command        string
 	Args           []string
-	TakeOverAttach string
 	WrapperURL     string
 	// ExecutionsDir is the directory on the agent machine that holds the
 	// directory of each Execution, <ExecutionsDir>/<execution> (the
@@ -43,15 +42,14 @@ type Config struct {
 
 func FromConfig(c dispatcher.Config, log *slog.Logger) Config {
 	return Config{
-		Address:        c.NomadAddress,
-		Token:          c.NomadToken,
-		Namespace:      c.NomadNamespace,
-		Kinds:          c.MachineKinds,
-		DefaultKind:    c.DefaultMachineKind,
-		Command:        c.WrapperCommand,
-		WrapperURL:     c.WrapperURL,
-		TakeOverAttach: c.TakeOverAttach,
-		Log:            log,
+		Address:     c.NomadAddress,
+		Token:       c.NomadToken,
+		Namespace:   c.NomadNamespace,
+		Kinds:       c.MachineKinds,
+		DefaultKind: c.DefaultMachineKind,
+		Command:     c.WrapperCommand,
+		WrapperURL:  c.WrapperURL,
+		Log:         log,
 	}
 }
 
@@ -262,9 +260,6 @@ func (r *Runner) job(kind dispatcher.MachineKind) *api.Job {
 		"WRAPPER_VM":             "${node.unique.name}",
 		"WRAPPER_DOCKER":         "docker",
 		"WRAPPER_VECTOR":         "/usr/local/bin/vector",
-	}
-	if r.cfg.TakeOverAttach != "" {
-		task.Env["WRAPPER_TAKE_OVER_ATTACH"] = r.cfg.TakeOverAttach
 	}
 	task.KillTimeout = &killTimeout
 	task.KillSignal = "SIGTERM"

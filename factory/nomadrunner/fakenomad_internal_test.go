@@ -394,7 +394,7 @@ func TestTheJobGivesTheWrapperADirectoryOutsideNomadsDataDir(t *testing.T) {
 	}
 }
 
-func TestTheJobGivesTheWrapperItsMachineAndTheTakeOverSetting(t *testing.T) {
+func TestTheJobGivesTheWrapperItsMachine(t *testing.T) {
 	_, r := newFakeNomad(t)
 	env := r.job(r.cfg.Kinds[0]).TaskGroups[0].Tasks[0].Env
 	if got := env["WRAPPER_VM"]; got != "${node.unique.name}" {
@@ -405,13 +405,5 @@ func TestTheJobGivesTheWrapperItsMachineAndTheTakeOverSetting(t *testing.T) {
 	}
 	if got := env["WRAPPER_VECTOR"]; got != "/usr/local/bin/vector" {
 		t.Errorf("WRAPPER_VECTOR is %q, want the image's Vector, /usr/local/bin/vector", got)
-	}
-	if got, ok := env["WRAPPER_TAKE_OVER_ATTACH"]; ok {
-		t.Errorf("with no Take-over setting the job sets WRAPPER_TAKE_OVER_ATTACH=%q", got)
-	}
-	const attach = "docker exec -i -u engineer factory-local-{vm} sudo -u {run_user} hc connect"
-	r.cfg.TakeOverAttach = attach
-	if got := r.job(r.cfg.Kinds[0]).TaskGroups[0].Tasks[0].Env["WRAPPER_TAKE_OVER_ATTACH"]; got != attach {
-		t.Errorf("WRAPPER_TAKE_OVER_ATTACH is %q, want %q", got, attach)
 	}
 }

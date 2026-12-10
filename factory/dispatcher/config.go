@@ -229,6 +229,14 @@ const DefaultTriggerWord = "/agent"
 
 func (c Config) triggerWord() string { return cmp.Or(c.TriggerWord, DefaultTriggerWord) }
 
+// DefaultTakeOverAttach is the Take-over setting when the operator sets
+// none. {vm}, {zone} and {run_user} are the names that the Execution's
+// wrapper sends ({zone} is empty off GCE), and {terminal} the name of the
+// Execution's hc terminal. hc attach needs a terminal, so ssh needs -t.
+const DefaultTakeOverAttach = "ssh -t {vm} sudo -u {run_user} hc attach {terminal}"
+
+func (c Config) takeOverAttach() string { return cmp.Or(c.TakeOverAttach, DefaultTakeOverAttach) }
+
 const (
 	EnvSenderStartsPerMinute = "DISPATCHER_SENDER_STARTS_PER_MINUTE"
 	EnvSenderActiveRuns      = "DISPATCHER_SENDER_ACTIVE_RUNS"
@@ -433,6 +441,9 @@ func (c Config) Check() error {
 		problems = append(problems, EnvTriggerWord+" (the word that starts a comment to a Run) must be one word "+
 			"with no spaces, not "+fmt.Sprintf("%q", c.TriggerWord))
 	}
+	if strings.ContainsAny(c.TakeOverAttach, "\n\x00") {
+		problems = append(problems, EnvTakeOverAttach+" must be one line")
+	}
 	if c.SquidAllowlist != "" && c.DefaultAllowlist == "" {
 		problems = append(problems, EnvDefaultAllowlist+" (the default allowlist, such as the reference "+
 			"configuration's squid/allowlist.txt) is not set, and "+EnvSquidAllowlist+" is")
@@ -499,9 +510,6 @@ func (c Config) nomadProblems() []string {
 		problems = append(problems, EnvWrapperURL+" (the private listener's URL as an agent machine reaches it) is not set")
 	} else if u, err := url.Parse(c.WrapperURL); err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
 		problems = append(problems, EnvWrapperURL+" must be an http:// or https:// URL, not "+fmt.Sprintf("%q", c.WrapperURL))
-	}
-	if strings.ContainsAny(c.TakeOverAttach, "\n\x00") {
-		problems = append(problems, EnvTakeOverAttach+" must be one line")
 	}
 	if !strings.HasPrefix(c.WrapperCommand, "/") {
 		problems = append(problems, EnvWrapperCommand+" must be an absolute path, not "+fmt.Sprintf("%q", c.WrapperCommand))

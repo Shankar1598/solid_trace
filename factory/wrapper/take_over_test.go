@@ -129,7 +129,7 @@ func TestATakeOverOfARunningRunContinuesTheAgentSessionInATerminalOnTheSameMachi
 	vm, attach := takeOverCLI(t, env, ben, id)
 
 	runUser := env.Runner.RunUser().Username
-	if want := "docker exec -i -u engineer " + factorytest.VM(first.ID) + " sudo -u " + runUser + " hc connect"; vm != factorytest.VM(first.ID) || attach != want {
+	if want := "docker exec -it -u engineer " + factorytest.VM(first.ID) + " sudo -u " + runUser + " hc attach take-over"; vm != factorytest.VM(first.ID) || attach != want {
 		t.Errorf("the take-over printed the machine %q and the attach command %q, want %q and %q", vm, attach,
 			factorytest.VM(first.ID), want)
 	}
@@ -683,10 +683,12 @@ func TestATakeOverOnTheAgentMachineRunsTheRealHcCoreThatAPersonAttachesTo(t *tes
 	id := inToolCallRun(t, env, ana)
 	vm, attach := takeOverCLI(t, env, ana, id)
 	runUser := env.Runner.RunUser()
-	connect, ok := strings.CutPrefix(attach, "docker exec -i -u engineer "+vm+" ")
-	if !ok || connect != "sudo -u "+runUser.Username+" hc connect" {
+	if attach != "docker exec -it -u engineer "+vm+" sudo -u "+runUser.Username+" hc attach take-over" {
 		t.Fatalf("the attach command is %q", attach)
 	}
+	// hc attach needs a person's terminal: the test reads the core with
+	// the protocol of hc connect, as the same user.
+	connect := "sudo -u " + runUser.Username + " hc connect"
 	run := takeOverRuns(t, env, ana, id)
 	takeOver := run.Executions[1]
 
