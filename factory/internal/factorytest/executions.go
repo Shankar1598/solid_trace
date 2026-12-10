@@ -310,8 +310,7 @@ func newRunner(e *Env, runUser *user.User) (*Runner, error) {
 			return nil, err
 		}
 	}
-	mount := "#!/bin/sh\nprintf '%s\\n' \"$*\" >>'" + r.Mounts() + "'\n"
-	if err := os.WriteFile(filepath.Join(r.bin, "mount"), []byte(mount), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(r.bin, "mount"), []byte("#!/bin/sh\n"), 0o755); err != nil {
 		return nil, err
 	}
 	if r.key, err = rsa.GenerateKey(rand.Reader, 2048); err != nil {
@@ -637,8 +636,6 @@ func (r *Runner) Home(execution string) string {
 	}
 	return filepath.Join(r.dir, "machines", r.machine(execution), "home")
 }
-
-func (r *Runner) Mounts() string { return filepath.Join(r.dir, "mounts") }
 
 func (r *Runner) ExecutionDir(execution string) string {
 	return filepath.Join(r.dir, "executions", execution)

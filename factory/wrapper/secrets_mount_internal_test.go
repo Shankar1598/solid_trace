@@ -76,3 +76,12 @@ func TestABusyFolderIsEmptiedOnlyWhenNothingIsInIt(t *testing.T) {
 		}
 	}
 }
+
+func TestAMountPointIsFoundOnlyWhereAFileSystemIsMounted(t *testing.T) {
+	if !mountPoint("/") {
+		t.Error("mountPoint(\"/\") = false, want true: the root is always a mount point")
+	}
+	if dir := t.TempDir(); mountPoint(dir) {
+		t.Errorf("mountPoint(%q) = true, want false for a plain folder", dir)
+	}
+}
