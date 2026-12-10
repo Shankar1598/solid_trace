@@ -149,7 +149,7 @@ func (d *Dispatcher) dispatch(ctx context.Context, runID string) {
 	}
 	file, err := d.dispatchFactoryFile(ctx, run, id)
 	if err == nil {
-		_, _, err = d.store.resolveMCPServers(run.organizationID, run.projectID, file.mcpServersOf(run.kind))
+		err = d.store.checkRunSecretsOpen(run.organizationID, run.projectID, file.mcpServersOf(run.kind))
 	}
 	if err != nil {
 		d.log.Warn("the factory file fails a Run", "run", runID, "execution", id, "error", err)

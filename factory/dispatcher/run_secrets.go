@@ -17,10 +17,11 @@ var runSecretName = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,63}$`)
 const badRunSecretName = "a Run secret's name is 1 to 64 capital letters, digits and _, and starts with a letter, " +
 	"such as LINEAR_TOKEN"
 
-const minRunSecret = 8
+const shortestMaskableRunSecret = 8
 
 var shortRunSecret = fmt.Sprintf("a Run secret's value has at least %d characters, because the wrapper masks each "+
-	"value in what it sends. Write a header value that is not secret in the Factory file", minRunSecret)
+	"value in what it sends, and the mask of a shorter value would break JSON numbers and keys. "+
+	"Write a header value that is not secret in the Factory file", shortestMaskableRunSecret)
 
 func runSecretPurpose(organizationID, projectID, name string) string {
 	return "run secret " + organizationID + "/" + projectID + "/" + name
@@ -61,7 +62,7 @@ func (d *Dispatcher) setRunSecret(w http.ResponseWriter, r *http.Request, p pers
 	// The value goes in an HTTP header.
 	problem := checkLineToken(value, "a Run secret needs its value ("+atMostMaxToken+")",
 		"a Run secret's value is printable ASCII with no space or line break")
-	if problem == "" && len(value) < minRunSecret {
+	if problem == "" && len(value) < shortestMaskableRunSecret {
 		problem = shortRunSecret
 	}
 	if problem != "" {

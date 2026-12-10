@@ -114,6 +114,11 @@ func (f factoryFile) hosts() []string {
 	return hosts
 }
 
+func (s *store) checkRunSecretsOpen(organizationID, projectID string, servers []dispatcherapi.MCPServer) error {
+	_, _, err := s.resolveMCPServers(organizationID, projectID, servers)
+	return err
+}
+
 func (s *store) resolveMCPServers(organizationID, projectID string, servers []dispatcherapi.MCPServer) (
 	[]dispatcherapi.MCPServer, []string, error) {
 	var names []string

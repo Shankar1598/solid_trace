@@ -54,7 +54,7 @@ func (e *execution) writeMCP() error {
 		if err := writeSecret(e.runUser, e.cfg.mcpToken(), []byte(mcp.Token), 0o440); err != nil {
 			return err
 		}
-		helper := `printf '{"Authorization":"Bearer %s"}' "$(cat '` + e.cfg.mcpToken() + `')"`
+		helper := `printf '{"Authorization":"Bearer %s"}' "$(cat ` + shellQuote(e.cfg.mcpToken()) + `)"`
 		servers[mcpServerName] = map[string]any{"type": "http", "url": mcp.URL, "headersHelper": helper}
 	}
 	config, err := json.Marshal(map[string]any{"mcpServers": servers})

@@ -193,6 +193,10 @@ func (m *memorySync) restore(ctx context.Context) error {
 	return nil
 }
 
+func (m *memorySync) maskedAsTheDispatcherStoresIt(text string) string {
+	return string(m.client.mask.bytes([]byte(text)))
+}
+
 // writeIndex writes MEMORY.md, which the wrapper never sends.
 func (m *memorySync) writeIndex(text string) {
 	if err := m.write(dispatcherapi.MemoryIndex, text); err != nil {
@@ -380,7 +384,7 @@ func (m *memorySync) changes() ([]memoryChange, error) {
 			m.setNote(&s.note, name+": not saved: "+err.Error())
 			continue
 		}
-		text = string(m.client.mask.bytes([]byte(text)))
+		text = m.maskedAsTheDispatcherStoresIt(text)
 		hash := dispatcherapi.TextSHA256(text)
 		switch {
 		case hash == s.hash:

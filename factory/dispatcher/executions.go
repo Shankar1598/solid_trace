@@ -169,7 +169,8 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 		return
 	}
 	servers, secrets, err := d.store.resolveMCPServers(e.organizationID, e.projectID, file.mcpServersOf(e.kind))
-	if err != nil && e.state != dispatcherapi.ExecutionDispatched {
+	repeatedTaskOfStartedExecution := e.state != dispatcherapi.ExecutionDispatched
+	if err != nil && repeatedTaskOfStartedExecution {
 		writeProblem(w, http.StatusServiceUnavailable, err.Error())
 		return
 	}
