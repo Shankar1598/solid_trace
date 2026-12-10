@@ -111,7 +111,7 @@ The title is one line that says what the change does. The body is a briefing tha
      ```markdown
      | Claim | Test | Failed without the fix | Live | Files |
      |---|---|---|---|---|
-     | AC1: The list shows each name, and never the value | `TestTheListShowsNoValue` | yes | the flow's `list` | [Text: the flow](<link>) |
+     | AC1: The list shows each name, and never the value | `TestTheListShowsNoValue` | yes | the flow's `list` | [Text: the flow](https://console.example.com/acme/artifacts/7c1d2e3f-4a5b-4c6d-8e9f-0a1b2c3d4e5f) |
      | AC2 (not checked): A Member cannot set a secret | none | | no | |
      | A Run with a missing secret fails at its start | `TestAMissingSecretFailsTheRun` | not seen | no | |
      ```
