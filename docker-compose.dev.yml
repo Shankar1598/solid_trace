@@ -2,7 +2,7 @@ name: solidtrace-dev
 
 services:
   clickhouse:
-    image: clickhouse/clickhouse-server:26.8.34.13
+    image: clickhouse/clickhouse-server:26.8.57.3
     container_name: solidtrace-clickhouse
     restart: unless-stopped
     network_mode: host

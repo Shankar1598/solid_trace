@@ -7,6 +7,8 @@ export type PasskeyOffer =
 
 export type PasskeyOfferHere = PasskeyOffer & { here: boolean }
 
+export type PublicKeyCredentialJSON = Record<string, any>
+
 export function passkeysElsewhere(offer: PasskeyOffer): string {
   return offer.offered
     ? `Passkeys work at ${offer.url}.`

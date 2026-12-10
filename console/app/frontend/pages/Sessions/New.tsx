@@ -14,6 +14,7 @@ import {
   passkeyOptions,
   passkeysSupported,
   type PasskeyOfferHere,
+  type PublicKeyCredentialJSON,
 } from '@/lib/passkeys'
 
 export default function Login({ sign_up_allowed, passkey_offer }: { sign_up_allowed: boolean, passkey_offer: PasskeyOfferHere }) {

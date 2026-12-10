@@ -24,6 +24,7 @@ import {
   passkeysElsewhere,
   passkeysSupported,
   type PasskeyOfferHere,
+  type PublicKeyCredentialJSON,
 } from '@/lib/passkeys'
 
 export interface PasskeyRow {

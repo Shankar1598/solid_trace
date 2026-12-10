@@ -5,7 +5,7 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { getPasskey, passkeyCancelled, passkeyOptions } from '@/lib/passkeys'
+import { getPasskey, passkeyCancelled, passkeyOptions, type PublicKeyCredentialJSON } from '@/lib/passkeys'
 import { PasswordInput } from '@/components/PasswordInput'
 
 export type SecondStepAnswer = { code: string; recovery_code: string }
