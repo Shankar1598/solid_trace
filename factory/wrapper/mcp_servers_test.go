@@ -213,25 +213,42 @@ func TestTheValueOfARunSecretIsMaskedInWhatTheWrapperSends(t *testing.T) {
 	}
 }
 
-func TestAValueWithHTMLCharactersIsMaskedInTheReportAndThePR(t *testing.T) {
-	const value = "lin&api<v>-value"
+func TestAValueWithPunctuationIsMaskedInTheCatAndTheCopyOfTheMCPConfig(t *testing.T) {
+	const value = "lin_api-1.2~x+y=z"
 	env, ana := newEnv(t)
 	env.Forge.Push("example/shop", "main", map[string]string{factoryFile(""): linearServer}, "The Linear server")
 	setRunSecret(t, env, "LINEAR_TOKEN", value)
-	masked := strings.Repeat("*", len(value))
-	env.Runner.Agent(takeTask, initLine(t), commitStep,
-		shell(`solidtrace pr --title "Fix `+value+`" --description "Uses `+value+`"`),
-		reply, reportStep("--outcome", "done", "--summary", "Read "+value), result, waitForEnd)
+	// Claude Code keeps the output of a cat of mcp.json in the transcript
+	// as a JSON string.
+	catToTranscript := `out=$(sed 's/\\/\\\\/g; s/"/\\"/g' "$` + fakeharness.EnvMCPConfig + `"); ` +
+		`printf '{"type":"user","toolUseResult":{"stdout":"%s"}}\n' "$out" >> "$SOLIDTRACE_ARTIFACTS_DIR/../$CLAUDE_CODE_SESSION_ID.jsonl"`
+	env.Runner.Agent(takeTask, initLine(t),
+		shell(copyMCPConfig(`"$SOLIDTRACE_ARTIFACTS_DIR/mcp.json"`)), shell(catToTranscript),
+		reply, reportStep("--outcome", "done", "--summary", "Read"), result, waitForEnd)
+	waitFor(t, env, ana, start(t, env, ana, "Fix the cart"), dispatcherapi.StateDone)
 
-	if run := waitFor(t, env, ana, start(t, env, ana, "Fix the cart"), dispatcherapi.StateDone); run.Summary != "Read "+masked {
-		t.Errorf("the report's summary is %q, want %q", run.Summary, "Read "+masked)
+	masked := []byte(`Bearer ` + strings.Repeat("*", len(value)))
+	session := firstToken(t, env).AgentSessionIDs[0]
+	if artifact := env.SolidTrace.Stored(session, "artifacts/mcp.json"); !bytes.Contains(artifact, masked) {
+		t.Errorf("the artifact has no masked value: %s", artifact)
 	}
-	prs := env.Forge.PRs("example/shop")
-	if len(prs) != 1 {
-		t.Fatalf("want one PR, got %+v", prs)
+	var cat struct {
+		ToolUseResult struct{ Stdout string } `json:"toolUseResult"`
 	}
-	if prs[0].Title != "Fix "+masked || !strings.HasPrefix(prs[0].Description, "Uses "+masked) {
-		t.Errorf("the PR has the title %q and the description %q", prs[0].Title, prs[0].Description)
+	for _, line := range bytes.Split(uploadedTranscript(t, env), []byte("\n")) {
+		if bytes.Contains(line, []byte("toolUseResult")) {
+			if err := json.Unmarshal(line, &cat); err != nil {
+				t.Fatalf("the transcript line of the cat is not JSON: %v\n%s", err, line)
+			}
+		}
+	}
+	if !strings.Contains(cat.ToolUseResult.Stdout, `"mcpServers"`) || !strings.Contains(cat.ToolUseResult.Stdout, string(masked)) {
+		t.Errorf("the transcript has no cat of mcp.json with the masked value: %q", cat.ToolUseResult.Stdout)
+	}
+	for _, up := range env.SolidTrace.Uploads() {
+		if bytes.Contains(up.Bytes, []byte(value)) {
+			t.Errorf("the upload of %s has the value of LINEAR_TOKEN", up.Path)
+		}
 	}
 }
 

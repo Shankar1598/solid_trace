@@ -2,13 +2,12 @@ package wrapper
 
 import "testing"
 
-func TestTheMaskHidesEachValueAsItIsAndInAJSONString(t *testing.T) {
-	m := newMask([]string{"tok", `a"b\c`, "tok_long", ""})
+func TestTheMaskHidesEachValue(t *testing.T) {
+	m := newMask([]string{"tok", "tok_long", ""})
 	for in, want := range map[string]string{
-		"key tok_long and tok":   "key ******** and ***",
-		`a"b\c`:                  "*****",
-		`{"text":"a\"b\\c end"}`: `{"text":"******* end"}`,
-		"nothing here":           "nothing here",
+		"key tok_long and tok":    "key ******** and ***",
+		`{"text":"tok_long end"}`: `{"text":"******** end"}`,
+		"nothing here":            "nothing here",
 	} {
 		if got := string(m.bytes([]byte(in))); got != want {
 			t.Errorf("mask of %q is %q, want %q", in, got, want)

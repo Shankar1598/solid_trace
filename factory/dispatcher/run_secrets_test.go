@@ -111,6 +111,11 @@ func TestARunSecretThatIsNotValidIsRefused(t *testing.T) {
 		{"a value with DEL", "LINEAR_TOKEN", dispatcherapi.SetRunSecret{Value: "lin\x7fzq9"}, "no space"},
 		{"a value with a UTF-8 character", "LINEAR_TOKEN", dispatcherapi.SetRunSecret{Value: "lin\u00e9zq9"}, "no space"},
 		{"a value of 7 characters", "LINEAR_TOKEN", dispatcherapi.SetRunSecret{Value: "zq9abcd"}, "at least 8 characters"},
+		{"a value with a quote", "LINEAR_TOKEN", dispatcherapi.SetRunSecret{Value: `zq9ab"cde`}, "JSON writes them"},
+		{"a value with a backslash", "LINEAR_TOKEN", dispatcherapi.SetRunSecret{Value: `zq9ab\cde`}, "JSON writes them"},
+		{"a value with <", "LINEAR_TOKEN", dispatcherapi.SetRunSecret{Value: "zq9ab<cde"}, "JSON writes them"},
+		{"a value with >", "LINEAR_TOKEN", dispatcherapi.SetRunSecret{Value: "zq9ab>cde"}, "JSON writes them"},
+		{"a value with &", "LINEAR_TOKEN", dispatcherapi.SetRunSecret{Value: "zq9ab&cde"}, "JSON writes them"},
 		{"a value over 8 KiB", "LINEAR_TOKEN", dispatcherapi.SetRunSecret{Value: "zq9" + strings.Repeat("s", 8<<10-2)},
 			"at most 8 KiB"},
 		{"an unknown field", "LINEAR_TOKEN", map[string]string{"value": "zq9", "secret": "zq9"}, "a JSON object with value"},
@@ -129,6 +134,9 @@ func TestARunSecretThatIsNotValidIsRefused(t *testing.T) {
 	}
 	if a := dana.API("PUT", path+"LINEAR_TOKEN", dispatcherapi.SetRunSecret{Value: "zq9abcde"}); a.Status != http.StatusOK {
 		t.Errorf("a value of 8 characters: %d %s, want 200", a.Status, a.Body)
+	}
+	if a := dana.API("PUT", path+"LINEAR_TOKEN", dispatcherapi.SetRunSecret{Value: "lin_api-1.2~x+y=z!#$%'()*,/:;?@[]^`{|}"}); a.Status != http.StatusOK {
+		t.Errorf("a value with the other punctuation: %d %s, want 200", a.Status, a.Body)
 	}
 	if a := dana.API("DELETE", path+"NOTION_TOKEN", nil); a.Status != http.StatusNotFound ||
 		!strings.Contains(string(a.Body), "has no Run secret NOTION_TOKEN") {

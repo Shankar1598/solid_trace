@@ -23,6 +23,14 @@ var shortRunSecret = fmt.Sprintf("a Run secret's value has at least %d character
 	"value in what it sends, and the mask of a shorter value would break JSON numbers and keys. "+
 	"Write a header value that is not secret in the Factory file", shortestMaskableRunSecret)
 
+// jsonEscaped are the printable ASCII characters that Go's encoding/json
+// writes in another form. With none of them, each JSON form of a value is
+// the value, so the wrapper's mask finds it.
+const jsonEscaped = `"\<>&`
+
+const runSecretJSONEscaped = `a Run secret's value has none of " \ < > &, because JSON writes them in another form, ` +
+	"and the wrapper masks a value only as it is"
+
 func runSecretPurpose(organizationID, projectID, name string) string {
 	return "run secret " + organizationID + "/" + projectID + "/" + name
 }
@@ -64,6 +72,9 @@ func (d *Dispatcher) setRunSecret(w http.ResponseWriter, r *http.Request, p pers
 		"a Run secret's value is printable ASCII with no space or line break")
 	if problem == "" && len(value) < shortestMaskableRunSecret {
 		problem = shortRunSecret
+	}
+	if problem == "" && strings.ContainsAny(value, jsonEscaped) {
+		problem = runSecretJSONEscaped
 	}
 	if problem != "" {
 		writeProblem(w, http.StatusBadRequest, problem)

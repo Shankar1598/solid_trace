@@ -212,7 +212,7 @@ The agent of a task Run can use remote MCP servers, such as Linear's or Notion's
    solidtrace projects secrets list my-project
    ```
 
-   The list shows each name, who set it and when, and never the value. `solidtrace projects secrets delete my-project LINEAR_TOKEN` deletes it. A name is capital letters, digits and `_`, and starts with a letter. A value has at least 8 characters, because the wrapper masks each value in what it sends (see the mask below). Write a header value that is not secret, such as a team name, in the Factory file.
+   The list shows each name, who set it and when, and never the value. `solidtrace projects secrets delete my-project LINEAR_TOKEN` deletes it. A name is capital letters, digits and `_`, and starts with a letter. A value has at least 8 characters and none of `"` `\` `<` `>` `&`, because the wrapper masks each value in what it sends (see the mask below). JSON writes these five characters in another form, and the mask finds a value only as it is. Write a header value that is not secret, such as a team name, in the Factory file.
 
 2. The repository's `.solidtrace/factory.toml` names the servers. `${NAME}` in a header value is the Run secret `NAME`:
 

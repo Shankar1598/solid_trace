@@ -31,6 +31,12 @@ const WrittenWholeFolder = "solidtrace"
 // first UnitLimit bytes with its full size.
 const UnitLimit = 32 << 20
 
+// maskReach is the longest value that Mask hides: a Run secret's value
+// is at most 8 KiB (the Dispatcher's maxToken). A unit cut at UnitLimit
+// is read this much past the cut, so that Mask sees each whole value
+// across the cut.
+const maskReach = 8 << 10
+
 // state is what capture keeps of an Agent session between calls: each
 // file that is not .jsonl as it was at the last attempt.
 type state struct {
@@ -184,6 +190,7 @@ func (u *upload) send(ctx context.Context, unit agentapi.Unit) (agentapi.Uploade
 		}
 		unit.Bytes = masked
 	}
+	unit.Bytes = unit.Bytes[:min(len(unit.Bytes), UnitLimit)]
 	return u.c.API.Upload(ctx, u.in.SessionID, unit)
 }
 
@@ -225,15 +232,15 @@ func (u *upload) lines(ctx context.Context, path string) error {
 }
 
 // nextLines reads the whole lines from offset, at most UnitLimit bytes.
-// A line longer than UnitLimit gives its first UnitLimit bytes and its
-// full size; else size is 0. A line with no newline yet gives nil. The
-// search for the end of a long line stops when ctx ends.
+// A line longer than UnitLimit gives its first UnitLimit+maskReach bytes
+// and its full size; else size is 0. A line with no newline yet gives
+// nil. The search for the end of a long line stops when ctx ends.
 func nextLines(ctx context.Context, f *os.File, offset, end uint64) (body []byte, size uint64, err error) {
-	buf := make([]byte, min(end-offset, UnitLimit))
+	buf := make([]byte, min(end-offset, UnitLimit+maskReach))
 	if _, err := f.ReadAt(buf, int64(offset)); err != nil {
 		return nil, 0, err
 	}
-	if i := bytes.LastIndexByte(buf, '\n'); i >= 0 {
+	if i := bytes.LastIndexByte(buf[:min(len(buf), UnitLimit)], '\n'); i >= 0 {
 		return buf[:i+1], 0, nil
 	}
 	if len(buf) < UnitLimit {
@@ -295,7 +302,7 @@ func (u *upload) whole(ctx context.Context, path string, previous, next state) e
 		u.pending = true
 		return nil
 	}
-	body := make([]byte, min(info.Size(), UnitLimit))
+	body := make([]byte, min(info.Size(), UnitLimit+maskReach))
 	if _, err := f.ReadAt(body, 0); err != nil {
 		return err
 	}

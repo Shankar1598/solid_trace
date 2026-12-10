@@ -53,16 +53,12 @@ func (c *client) send(ctx context.Context, h *http.Client, verb string, body any
 	if err != nil {
 		return answer{}, fmt.Errorf("read the workload identity: %w", err)
 	}
-	// With no HTML escapes, a JSON string has a value of a Run secret as
-	// the mask finds it.
-	var payload bytes.Buffer
-	enc := json.NewEncoder(&payload)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(body); err != nil {
+	payload, err := json.Marshal(body)
+	if err != nil {
 		return answer{}, err
 	}
 	url := c.url + dispatcherapi.Path + "/executions/" + c.execution + "/" + verb
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(c.mask.bytes(payload.Bytes())))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(c.mask.bytes(payload)))
 	if err != nil {
 		return answer{}, err
 	}
