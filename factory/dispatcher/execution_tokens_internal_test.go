@@ -63,6 +63,23 @@ func startedExecution(t *testing.T, w *adminWorld) (storedExecution, time.Time) 
 	return e, started.startedAt
 }
 
+// A wrapper whose machine goes during its task call cancels the call's
+// context. The make of the Execution's token still goes on: else the task
+// call fails the Run before the Runner's lost event can restart it.
+func TestAWrapperThatGoesDuringItsCallDoesNotStopTheMakeOfItsToken(t *testing.T) {
+	w := newAdminWorld(t)
+	e, started := startedExecution(t, w)
+	gone, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	if _, err := w.d.sessionToken(gone, e, started); err != nil {
+		t.Fatalf("the token of a call whose wrapper went: %v", err)
+	}
+	if ids, err := w.d.store.tokensToRevoke("e-1"); err != nil || len(ids) != 1 {
+		t.Errorf("the Execution keeps the tokens %v (%v), want the one for the revocation", ids, err)
+	}
+}
+
 // The token call reads that the Execution runs, then adds the Agent
 // session id. The end call can come between the two: the add must see
 // the end itself, so that no id is added to the Run after its end step.
