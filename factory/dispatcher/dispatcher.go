@@ -61,7 +61,6 @@ type Dispatcher struct {
 	allowlist   *allowlist
 	dispatching sync.Map
 	retries     dispatchRetries
-	branchReads branchReads
 	prLocks     runLocks
 	wake        chan struct{}
 

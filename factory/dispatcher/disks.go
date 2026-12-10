@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/solidtrace/cli/dispatcherapi"
@@ -25,6 +26,8 @@ func (s *store) keep() time.Duration {
 	return DefaultEnvironmentDiskKeep
 }
 
+var errNoBaseBranch = errors.New("the default branch of the Project is not known yet")
+
 func dataDiskName(runID string, n int) string {
 	name := instanceName("data-", runID)
 	if n > 1 {
@@ -37,27 +40,29 @@ func dataDiskName(runID string, n int) string {
 // create that runs again, or a replacement VM, which has its Run's disk),
 // else the free disk of its key that was used last (not for a fresh Run),
 // else a new disk. A free disk at the end of its keep time is not chosen:
-// the VM loop can be deleting it.
+// the VM loop can be deleting it. While the Run's base branch is not
+// known, no disk has its key: the VM gets no disk.
 func (s *store) chooseDataDisk(vm string, at time.Time) (string, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return "", err
 	}
 	defer tx.Rollback()
-	var disk, runID string
+	var disk, runID, branch string
 	var fresh bool
-	if err := tx.QueryRow(`SELECT v.data_disk, r.id, r.fresh FROM vms v JOIN runs r ON r.id = v.run_id
-		WHERE v.name = ?`, vm).Scan(&disk, &runID, &fresh); err != nil {
+	if err := tx.QueryRow(`SELECT v.data_disk, r.id, r.fresh, r.base_branch FROM vms v JOIN runs r ON r.id = v.run_id
+		WHERE v.name = ?`, vm).Scan(&disk, &runID, &fresh, &branch); err != nil {
 		return "", err
 	}
 	if disk != "" {
 		return disk, nil
 	}
+	if branch == "" {
+		return "", errNoBaseBranch
+	}
 	if !fresh {
 		err := tx.QueryRow(`SELECT d.name FROM vms v JOIN runs r ON r.id = v.run_id
-			JOIN disks d ON d.organization_id = r.organization_id AND d.project_id = r.project_id
-				AND d.started_by_kind = r.started_by_kind AND d.started_by_id = r.started_by_id
-				AND d.base_branch = r.base_branch AND d.machine_kind = v.machine_kind
+			JOIN disks d ON `+sameEnvironmentKey("d", "r")+` AND d.machine_kind = v.machine_kind
 			WHERE v.name = ? AND d.vm = '' AND d.deleted_at IS NULL AND d.attached_at IS NOT NULL
 				AND d.last_used_at > ?
 			ORDER BY d.last_used_at DESC, d.name DESC LIMIT 1`, vm, at.Add(-s.keep()).UnixMicro()).Scan(&disk)
@@ -72,11 +77,10 @@ func (s *store) chooseDataDisk(vm string, at time.Time) (string, error) {
 			return "", err
 		}
 		disk = dataDiskName(runID, n+1)
-		if _, err := tx.Exec(`INSERT INTO disks (name, run_id, machine_kind, last_used_at, organization_id, project_id,
-			started_by_kind, started_by_id, base_branch)
-			SELECT ?, r.id, v.machine_kind, ?, r.organization_id, r.project_id, r.started_by_kind, r.started_by_id,
-				r.base_branch FROM vms v JOIN runs r ON r.id = v.run_id WHERE v.name = ?`,
-			disk, at.UnixMicro(), vm); err != nil {
+		if _, err := tx.Exec(`INSERT INTO disks (name, run_id, machine_kind, last_used_at, `+
+			strings.Join(environmentKey, ", ")+`)
+			SELECT ?, r.id, v.machine_kind, ?, r.`+strings.Join(environmentKey, ", r.")+`
+			FROM vms v JOIN runs r ON r.id = v.run_id WHERE v.name = ?`, disk, at.UnixMicro(), vm); err != nil {
 			return "", err
 		}
 	}
@@ -95,8 +99,36 @@ func moveDataDisk(tx *sql.Tx, from, to string) error {
 	if _, err := tx.Exec(`UPDATE disks SET vm = ? WHERE vm = ?`, to, from); err != nil {
 		return err
 	}
-	_, err := tx.Exec(`UPDATE vms SET data_disk = COALESCE((SELECT name FROM disks WHERE vm = ?), '') WHERE name = ?`,
-		to, to)
+	if _, err := tx.Exec(`UPDATE vms SET data_disk = COALESCE((SELECT name FROM disks WHERE vm = ?), '')
+		WHERE name = ?`, to, to); err != nil {
+		return err
+	}
+	return recordDiskWait(tx, from)
+}
+
+// recordDiskWait keeps in the create error of the VM that waits for the
+// delete of the VM old, which has its data disk, why its create does not
+// run. When old is deleted, it clears it, so that the create runs at once.
+func recordDiskWait(tx *sql.Tx, old string) error {
+	var disk, deleteError string
+	var deleted bool
+	err := tx.QueryRow(`SELECT data_disk, deleted_at IS NOT NULL, delete_error FROM vms WHERE name = ?`, old).
+		Scan(&disk, &deleted, &deleteError)
+	if errors.Is(err, sql.ErrNoRows) || disk == "" {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	why := ""
+	if !deleted {
+		why = fmt.Sprintf("waiting for the delete of %s, which has the data disk %s", old, disk)
+		if deleteError != "" {
+			why += ": its delete failed, and the Dispatcher tries it again each minute: " + deleteError
+		}
+	}
+	_, err = tx.Exec(`UPDATE vms SET create_error = ? WHERE data_disk = ? AND name != ? AND created_at IS NULL
+		AND deleted_at IS NULL AND run_id = (SELECT run_id FROM vms WHERE name = ?)`, why, disk, old, old)
 	return err
 }
 

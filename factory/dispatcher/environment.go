@@ -328,8 +328,8 @@ func (c Config) environmentCommand(cmd vmCommand) (string, error) {
 				n.what, n.value)
 		}
 	}
-	// An operator's create command can still name {previous_disk}: the
-	// Dispatcher gives a new VM no Kept disk, so it is empty.
+	// {previous_disk} is a name of the old create command. It is always
+	// empty, so that an old command line still works.
 	return strings.NewReplacer(op.word, cmd.target(), "{kind}", cmd.machineKind, "{data_disk}", cmd.dataDisk,
 		"{previous_disk}", "").Replace(template), nil
 }
@@ -461,9 +461,20 @@ func reasonWaitingForSave(run string) string {
 		"its end (at most %d minutes)", run, int(endSaveWait.Minutes()))
 }
 
-const sameKeySQL = `r.organization_id = me.organization_id AND r.project_id = me.project_id AND r.kind = me.kind
-	AND r.started_by_kind = me.started_by_kind AND r.started_by_id = me.started_by_id
-	AND r.base_branch = me.base_branch`
+// environmentKey is the columns of the key of a person's dev environments
+// and data disks: the person, the Project and the base branch.
+var environmentKey = []string{"organization_id", "project_id", "started_by_kind", "started_by_id", "base_branch"}
+
+// sameEnvironmentKey is the SQL that matches the key of the rows a and b.
+func sameEnvironmentKey(a, b string) string {
+	match := make([]string, len(environmentKey))
+	for i, c := range environmentKey {
+		match[i] = a + "." + c + " = " + b + "." + c
+	}
+	return strings.Join(match, " AND ")
+}
+
+var sameKeySQL = sameEnvironmentKey("r", "me") + " AND r.kind = me.kind"
 
 func savingEnvironment(tx *sql.Tx, runID string, at time.Time) (string, error) {
 	var run string

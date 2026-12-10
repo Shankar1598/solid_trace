@@ -444,8 +444,8 @@ var migrations = []string{
 	ALTER TABLE disks ADD COLUMN vm TEXT NOT NULL DEFAULT '';
 	ALTER TABLE disks ADD COLUMN attached_at INTEGER;
 	CREATE UNIQUE INDEX disks_by_vm ON disks (vm) WHERE vm != '';
-	CREATE INDEX disks_free ON disks (organization_id, project_id, started_by_id, base_branch, machine_kind,
-		last_used_at) WHERE vm = '' AND deleted_at IS NULL;
+	CREATE INDEX disks_free ON disks (organization_id, project_id, started_by_kind, started_by_id, base_branch,
+		machine_kind, last_used_at) WHERE vm = '' AND deleted_at IS NULL;
 	ALTER TABLE vms ADD COLUMN data_disk TEXT NOT NULL DEFAULT '';
 	CREATE INDEX vms_by_data_disk ON vms (data_disk) WHERE data_disk != '';`,
 }

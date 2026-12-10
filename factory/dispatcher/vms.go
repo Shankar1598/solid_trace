@@ -109,7 +109,7 @@ func (d *Dispatcher) vmLoop(ctx context.Context, every time.Duration) {
 		}
 		disks, err := d.store.disksToDelete(d.now().Add(-d.store.keep()))
 		if err != nil {
-			d.log.Error("could not read the kept disks", "error", err)
+			d.log.Error("could not read the data disks to delete", "error", err)
 		}
 		for _, c := range append(vmCommands(vms, retry), diskCommands(disks, retry)...) {
 			key := c.key()
@@ -145,8 +145,7 @@ func (d *Dispatcher) runVMCommand(ctx context.Context, c vmCommand) {
 	}
 	var err error
 	if c.op == vmCreate {
-		d.prepareCreate(ctx, c)
-		c.dataDisk, err = d.store.chooseDataDisk(c.vm, d.now())
+		c.dataDisk, err = d.prepareCreate(ctx, c)
 	}
 	var line string
 	if err == nil {
@@ -176,33 +175,20 @@ func (d *Dispatcher) runVMCommand(ctx context.Context, c vmCommand) {
 	}
 }
 
-func (d *Dispatcher) prepareCreate(ctx context.Context, c vmCommand) {
-	if run, err := d.store.runCheckout(c.run); err == nil && run.baseBranch == "" && d.branchReads.due(c.run, d.now()) {
-		d.keepDefaultBranch(ctx, c.run, run)
+// prepareCreate gives the create its data disk. The disk's key has the
+// Run's base branch, so a Run that names none first reads the default
+// branch of its repository.
+func (d *Dispatcher) prepareCreate(ctx context.Context, c vmCommand) (string, error) {
+	run, err := d.store.runCheckout(c.run)
+	if err != nil {
+		return "", err
 	}
-}
-
-type branchReads struct {
-	mu   sync.Mutex
-	runs map[string]time.Time
-}
-
-func (b *branchReads) due(runID string, now time.Time) bool {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if last, ok := b.runs[runID]; ok && now.Sub(last) < vmRetryEvery {
-		return false
-	}
-	for run, last := range b.runs {
-		if now.Sub(last) >= vmRetryEvery {
-			delete(b.runs, run)
+	if run.baseBranch == "" {
+		if err := d.keepDefaultBranch(ctx, c.run, run); err != nil {
+			return "", fmt.Errorf("%w: %w", errNoBaseBranch, err)
 		}
 	}
-	if b.runs == nil {
-		b.runs = map[string]time.Time{}
-	}
-	b.runs[runID] = now
-	return true
+	return d.store.chooseDataDisk(c.vm, d.now())
 }
 
 func (d *Dispatcher) stopWorkloads(ctx context.Context, runID string) {
@@ -292,6 +278,11 @@ func (s *store) recordVMCommand(c vmCommand, result error, at time.Time) error {
 		}
 	case result == nil:
 		err = freeDataDisk(tx, c.vm, at)
+		if err == nil {
+			err = recordDiskWait(tx, c.vm)
+		}
+	default:
+		err = recordDiskWait(tx, c.vm)
 	}
 	if err != nil {
 		return err

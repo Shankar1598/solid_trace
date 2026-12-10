@@ -1,10 +1,15 @@
 package dispatcher
 
 import (
+	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -34,18 +39,22 @@ func insertDevRun(t *testing.T, s *store, r devRun) {
 type dataDiskRow struct {
 	name, run, person, project, branch, kind, vm string
 	lastUsed                                     time.Time
-	neverAttached                                bool
+	neverAttached, deleted                       bool
 }
 
 func insertDataDisk(t *testing.T, s *store, d dataDiskRow) {
 	t.Helper()
-	var attached any = d.lastUsed.UnixMicro()
+	var attached, deleted any = d.lastUsed.UnixMicro(), nil
 	if d.neverAttached {
 		attached = nil
 	}
+	if d.deleted {
+		deleted = d.lastUsed.UnixMicro()
+	}
 	if _, err := s.db.Exec(`INSERT INTO disks (name, run_id, machine_kind, last_used_at, organization_id, project_id,
-		started_by_kind, started_by_id, base_branch, vm, attached_at) VALUES (?, ?, ?, ?, '7', ?, '', ?, ?, ?, ?)`,
-		d.name, d.run, d.kind, d.lastUsed.UnixMicro(), d.project, d.person, d.branch, d.vm, attached); err != nil {
+		started_by_kind, started_by_id, base_branch, vm, attached_at, deleted_at)
+		VALUES (?, ?, ?, ?, '7', ?, '', ?, ?, ?, ?, ?)`,
+		d.name, d.run, d.kind, d.lastUsed.UnixMicro(), d.project, d.person, d.branch, d.vm, attached, deleted); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -116,11 +125,15 @@ func TestTwoCreatesOfTheSameKeyAtTheSameTimeGetTwoDisks(t *testing.T) {
 	insertDataDisk(t, s, dataDiskRow{name: "data-r0", run: "r0", person: ana.id, project: "42", branch: "main",
 		kind: "dev-us-east1", lastUsed: at.Add(-time.Hour)})
 	got := make([]string, 2)
+	errs := make([]error, 2)
 	var wg sync.WaitGroup
 	for i, vm := range []string{"env-r1", "env-r2"} {
-		wg.Go(func() { got[i] = choose(t, s, vm, at) })
+		wg.Go(func() { got[i], errs[i] = s.chooseDataDisk(vm, at) })
 	}
 	wg.Wait()
+	if err := errors.Join(errs...); err != nil {
+		t.Fatal(err)
+	}
 	slices.Sort(got)
 	if got[0] == got[1] || !slices.Contains(got, "data-r0") ||
 		!(slices.Contains(got, "data-r1") || slices.Contains(got, "data-r2")) {
@@ -175,8 +188,8 @@ func TestTheDeleteOfADevVMFreesItsDataDiskForTheNextDevEnvironmentOfTheKey(t *te
 			"its VM", d)
 	}
 
-	insertDevRun(t, s, devRun{id: "r2", person: ana.id, project: "42", state: dispatcherapi.StateQueued,
-		created: deleted})
+	insertDevRun(t, s, devRun{id: "r2", person: ana.id, project: "42", branch: "main",
+		state: dispatcherapi.StateQueued, created: deleted})
 	if got := choose(t, s, "env-r2", deleted); got != "data-r1" {
 		t.Fatalf("the data disk of the next dev environment is %s, want data-r1", got)
 	}
@@ -200,8 +213,8 @@ func TestTheDeleteOfADevVMFreesItsDataDiskForTheNextDevEnvironmentOfTheKey(t *te
 
 func TestTheCreateOfADevVMGetsItsDataDiskAndNoKeptDisk(t *testing.T) {
 	w := newVMWorld(t, `echo "create {vm} [{previous_disk}] {data_disk}" >>LOG`, "true", func(s *store, at time.Time) {
-		insertDevRun(t, s, devRun{id: "r0", person: ana.id, project: "42", state: dispatcherapi.StateStopped,
-			created: at.Add(-2 * time.Hour)})
+		insertDevRun(t, s, devRun{id: "r0", person: ana.id, project: "42", branch: "main",
+			state: dispatcherapi.StateStopped, created: at.Add(-2 * time.Hour)})
 		if _, err := s.db.Exec(`UPDATE vms SET created_at = ?, deleted_at = ? WHERE name = 'env-r0'`,
 			at.Add(-2*time.Hour).UnixMicro(), at.Add(-time.Hour).UnixMicro()); err != nil {
 			t.Fatal(err)
@@ -210,7 +223,7 @@ func TestTheCreateOfADevVMGetsItsDataDiskAndNoKeptDisk(t *testing.T) {
 			VALUES ('env-r0', 'r0', 'dev-us-east1', ?)`, at.Add(-30*time.Minute).UnixMicro()); err != nil {
 			t.Fatal(err)
 		}
-		insertDataDisk(t, s, dataDiskRow{name: "data-r0", run: "r0", person: ana.id, project: "42",
+		insertDataDisk(t, s, dataDiskRow{name: "data-r0", run: "r0", person: ana.id, project: "42", branch: "main",
 			kind: "dev-us-east1", lastUsed: at.Add(-time.Hour)})
 	})
 	if got := w.log(t, 1); !slices.Equal(got, []string{"create env-r1 [] data-r0"}) {
@@ -223,7 +236,7 @@ func TestAReplacementVMGetsItsRunsDataDiskAfterTheDeleteOfTheOldVM(t *testing.T)
 		func(s *store, at time.Time) {
 			choose(t, s, "env-r1", at.Add(-time.Hour))
 			insertDataDisk(t, s, dataDiskRow{name: "data-r0", run: "r0", person: ana.id, project: "42",
-				kind: "dev-us-east1", lastUsed: at.Add(-time.Minute)})
+				branch: "main", kind: "dev-us-east1", lastUsed: at.Add(-time.Minute)})
 			lostAndWaiting(t, s, at, at.Add(-DefaultEnvironmentReturnWait-time.Second))
 		})
 	within(t, "the create of env-r1-2", func() bool { return slices.Contains(w.log(t, 1), "create env-r1-2 data-r1") })
@@ -240,8 +253,8 @@ func TestAReplacementVMGetsItsRunsDataDiskAfterTheDeleteOfTheOldVM(t *testing.T)
 func TestThePoolMaximumCountsNoFreeDataDisk(t *testing.T) {
 	at := time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)
 	s := testStore(t, t.TempDir()+"/d.sqlite3")
-	insertDevRun(t, s, devRun{id: "old", person: ana.id, project: "42", state: dispatcherapi.StateStopped,
-		created: at.Add(-time.Hour)})
+	insertDevRun(t, s, devRun{id: "old", person: ana.id, project: "42", branch: "main",
+		state: dispatcherapi.StateStopped, created: at.Add(-time.Hour)})
 	choose(t, s, "env-old", at.Add(-time.Hour))
 	if err := s.recordVMCommand(vmCommand{op: vmCreate, run: "old", vm: "env-old"}, nil, at); err != nil {
 		t.Fatal(err)
@@ -339,5 +352,191 @@ func TestTheVMLoopDeletesADiskAfterTheKeepTimeOfTheConfig(t *testing.T) {
 		if line == "disk-delete data-new dev-us-east1" {
 			t.Error("the disk data-new was deleted before the end of its keep time of 1 hour")
 		}
+	}
+}
+
+func TestADevVMGetsNoDataDiskWhileItsBaseBranchIsNotKnown(t *testing.T) {
+	at := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
+	s := testStore(t, t.TempDir()+"/d.sqlite3")
+	insertDevRun(t, s, devRun{id: "r1", person: ana.id, project: "42", state: dispatcherapi.StateQueued, created: at})
+	insertDataDisk(t, s, dataDiskRow{name: "data-r0", run: "r0", person: ana.id, project: "42", kind: "dev-us-east1",
+		lastUsed: at.Add(-time.Hour)})
+	if disk, err := s.chooseDataDisk("env-r1", at); !errors.Is(err, errNoBaseBranch) {
+		t.Errorf("a create with no base branch gets the data disk %q (%v), want the error %q", disk, err,
+			errNoBaseBranch)
+	}
+	if n := count(t, s, `SELECT count(*) FROM disks WHERE name != 'data-r0' OR vm != ''`); n != 0 {
+		t.Errorf("%d disks are new or have a VM, want none", n)
+	}
+}
+
+func TestACreateWaitsForTheDefaultBranchOfItsDevEnvironment(t *testing.T) {
+	var known atomic.Bool
+	forge := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if !known.Load() {
+			http.Error(w, "the forge is down", http.StatusServiceUnavailable)
+			return
+		}
+		w.Write([]byte(`{"mainbranch": {"name": "main"}}`))
+	}))
+	t.Cleanup(forge.Close)
+	w := newVMWorldOf(t, []MachineKind{{Name: "dev-us-east1", MemoryMB: 1024, Purpose: PurposeEnvironment, Max: 15}},
+		"echo create {vm} {data_disk} >>LOG", "true", func(s *store, _ time.Time) {
+			if _, err := s.db.Exec(`UPDATE runs SET base_branch = '', repository = 'bitbucket.org/example/shop'
+				WHERE id = 'r1'`); err != nil {
+				t.Fatal(err)
+			}
+		}, func(c *Config) { c.BitbucketAPIURL = forge.URL })
+	within(t, "the create error of the unknown default branch", func() bool {
+		e := vmOf(t, w.s).createError
+		return strings.HasPrefix(e, errNoBaseBranch.Error()+": ") && strings.Contains(e, "the forge is down")
+	})
+	if data, _ := os.ReadFile(filepath.Join(w.dir, "log")); len(data) != 0 {
+		t.Errorf("the create ran with no base branch: %q", data)
+	}
+	if n := count(t, w.s, `SELECT count(*) FROM disks`); n != 0 {
+		t.Errorf("%d data disks with no base branch, want none", n)
+	}
+	known.Store(true)
+	if got := w.log(t, 1); got[0] != "create env-r1 data-r1" {
+		t.Fatalf("the commands are %q, want the create of env-r1 with data-r1", got)
+	}
+	if n := count(t, w.s, `SELECT count(*) FROM disks WHERE name = 'data-r1' AND base_branch = 'main'`); n != 1 {
+		t.Error("the data disk data-r1 does not have the default branch main in its key")
+	}
+}
+
+func TestAReplacementVMShowsWhyItsCreateWaits(t *testing.T) {
+	s := testStore(t, t.TempDir()+"/d.sqlite3")
+	at := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
+	environmentRun(t, s, at, false)
+	choose(t, s, "env-r1", at)
+	lostAndWaiting(t, s, at, at)
+	if _, err := s.replaceVM("r1", DefaultEnvironmentReturnWait, at.Add(DefaultEnvironmentReturnWait)); err != nil {
+		t.Fatal(err)
+	}
+	createError := func() string {
+		t.Helper()
+		var e string
+		if err := s.db.QueryRow(`SELECT create_error FROM vms WHERE name = 'env-r1-2'`).Scan(&e); err != nil {
+			t.Fatal(err)
+		}
+		return e
+	}
+	const wait = "waiting for the delete of env-r1, which has the data disk data-r1"
+	if got := createError(); got != wait {
+		t.Errorf("the create error of env-r1-2 is %q, want %q", got, wait)
+	}
+	deleted := at.Add(time.Hour)
+	if err := s.recordVMCommand(vmCommand{op: vmDelete, run: "r1", vm: "env-r1", replaced: true},
+		errors.New("exit status 1: the zone is busy"), deleted); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := createError(), wait+": its delete failed, and the Dispatcher tries it again each minute: "+
+		"exit status 1: the zone is busy"; got != want {
+		t.Errorf("after a failed delete of env-r1, the create error of env-r1-2 is %q, want %q", got, want)
+	}
+	if err := s.recordVMCommand(vmCommand{op: vmDelete, run: "r1", vm: "env-r1", replaced: true}, nil,
+		deleted); err != nil {
+		t.Fatal(err)
+	}
+	vms, err := s.runVMs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []vmCommand{{op: vmCreate, run: "r1", vm: "env-r1-2", machineKind: "dev-us-east1"}}
+	if got := vmCommands(vms, false); !slices.Equal(got, want) || createError() != "" {
+		t.Errorf("after the delete of env-r1, the VM commands are %+v and the create error is %q, want %+v and none",
+			got, createError(), want)
+	}
+}
+
+func TestAFreeDataDiskAtItsKeepTimeOrDeletedIsNotChosen(t *testing.T) {
+	at := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
+	for _, c := range []struct {
+		name   string
+		change func(*dataDiskRow)
+	}{
+		{"at its keep time", func(d *dataDiskRow) { d.lastUsed = at.Add(-DefaultEnvironmentDiskKeep) }},
+		{"deleted", func(d *dataDiskRow) { d.deleted = true }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := testStore(t, t.TempDir()+"/d.sqlite3")
+			insertDevRun(t, s, devRun{id: "r1", person: ana.id, project: "42", branch: "main",
+				state: dispatcherapi.StateQueued, created: at})
+			row := dataDiskRow{name: "data-r0", run: "r0", person: ana.id, project: "42", branch: "main",
+				kind: "dev-us-east1", lastUsed: at.Add(-time.Hour)}
+			c.change(&row)
+			insertDataDisk(t, s, row)
+			if got := choose(t, s, "env-r1", at); got != "data-r1" {
+				t.Errorf("the data disk of env-r1 is %s, want the new disk data-r1", got)
+			}
+		})
+	}
+}
+
+func TestAFailedCreateLeavesItsNewDataDiskUnused(t *testing.T) {
+	at := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
+	later := at.Add(time.Hour)
+	s := testStore(t, t.TempDir()+"/d.sqlite3")
+	environmentRun(t, s, at, false)
+	choose(t, s, "env-r1", at)
+	if err := s.recordVMCommand(vmCommand{op: vmCreate, run: "r1", vm: "env-r1"},
+		errors.New("exit status 1: no capacity in the zone"), at); err != nil {
+		t.Fatal(err)
+	}
+	if created := eventsOf(t, s, eventDiskCreated); len(created) != 0 {
+		t.Errorf("the disk_created events are %v, want none after a failed create", created)
+	}
+	if n := count(t, s, `SELECT count(*) FROM disks WHERE name = 'data-r1' AND attached_at IS NULL`); n != 1 {
+		t.Error("data-r1 has a first use after a failed create")
+	}
+	if err := s.stopRun("7", "r1", ana, "stopped by "+ana.name, later); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.recordVMCommand(vmCommand{op: vmDelete, run: "r1", vm: "env-r1"}, nil, later); err != nil {
+		t.Fatal(err)
+	}
+	insertDevRun(t, s, devRun{id: "r2", person: ana.id, project: "42", branch: "main",
+		state: dispatcherapi.StateQueued, created: later})
+	if got := choose(t, s, "env-r2", later); got != "data-r2" {
+		t.Errorf("the next dev environment of the key gets %s, want the new disk data-r2: no VM used data-r1", got)
+	}
+}
+
+func TestTheRunShowsTheDeleteOfItsDataDisk(t *testing.T) {
+	at := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
+	deleted := at.Add(DefaultEnvironmentDiskKeep + time.Hour)
+	s := testStore(t, t.TempDir()+"/d.sqlite3")
+	environmentRun(t, s, at, false)
+	choose(t, s, "env-r1", at)
+	if err := s.recordVMCommand(vmCommand{op: vmCreate, run: "r1", vm: "env-r1"}, nil, at); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.stopRun("7", "r1", ana, "stopped by "+ana.name, at); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.recordVMCommand(vmCommand{op: vmDelete, run: "r1", vm: "env-r1"}, nil, at); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.recordDiskDelete(vmCommand{op: diskDelete, run: "r1", disk: "data-r1"}, nil, deleted); err != nil {
+		t.Fatal(err)
+	}
+	if d := runWithDisk(t, s, "r1").DataDisk; d == nil || d.DeletedAt == nil || !d.DeletedAt.Equal(deleted) ||
+		d.DeletesAt != nil {
+		t.Errorf("the data disk of r1 is %+v, want data-r1 with its delete time and no deletes_at", d)
+	}
+}
+
+func TestASecondNewDataDiskOfARunHasTheSuffix2(t *testing.T) {
+	at := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
+	s := testStore(t, t.TempDir()+"/d.sqlite3")
+	environmentRun(t, s, at, false)
+	choose(t, s, "env-r1", at)
+	if _, err := s.db.Exec(`INSERT INTO vms (name, run_id, machine_kind) VALUES ('env-r1-2', 'r1', 'dev-us-east1')`); err != nil {
+		t.Fatal(err)
+	}
+	if got := choose(t, s, "env-r1-2", at); got != "data-r1-2" {
+		t.Errorf("the second new data disk of r1 is %s, want data-r1-2", got)
 	}
 }
