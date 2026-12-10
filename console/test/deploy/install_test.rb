@@ -39,6 +39,59 @@ class InstallTest < ActiveSupport::TestCase
     assert_equal lines, File.read(env_file).lines
   end
 
+  test "after an upgrade, the install deletes the older images of its services and keeps the release before" do
+    images = %w[
+      ghcr.io/shankar1598/solid-trace-console:v0.28.0 ghcr.io/shankar1598/solid-trace-console:v0.29.3
+      ghcr.io/shankar1598/solid-trace-console:v0.30.0 ghcr.io/shankar1598/solid-trace-console:<none>
+      ghcr.io/shankar1598/solid-trace-event-store:v0.28.0 ghcr.io/shankar1598/solid-trace-event-store:v0.30.0
+      clickhouse/clickhouse-server:26.8.34.13 clickhouse/clickhouse-server:26.8.57.3
+      caddy:2.11.8-alpine caddy:2.11.9-alpine
+    ]
+    # The fake docker lists the images of a repository, records each delete,
+    # and refuses to delete the old ClickHouse, as when a container uses it.
+    script = <<~'BASH'
+      source "$1"
+      as_root() { "$@"; }
+      compose() {
+        printf '%s\n' ghcr.io/shankar1598/solid-trace-console:v0.30.0 ghcr.io/shankar1598/solid-trace-event-store:v0.30.0 \
+          clickhouse/clickhouse-server:26.8.57.3 caddy:2.11.9-alpine
+      }
+      docker() {
+        case "$1 $2" in
+          "image ls") grep "^$3:" "$IMAGES" ;;
+          "image rm") [[ $3 == clickhouse/clickhouse-server:26.8.34.13 ]] && return 1; echo "$3" >> "$DELETED" ;;
+          *) exit 97 ;;
+        esac
+      }
+      remove_old_images v0.29.3
+    BASH
+    File.write(File.join(@dir, "images"), images.join("\n") + "\n")
+    deleted = File.join(@dir, "deleted")
+    FileUtils.touch(deleted)
+    output, status = Open3.capture2e({ "IMAGES" => File.join(@dir, "images"), "DELETED" => deleted },
+      "bash", "-c", script, "install", File.join(@dir, "install"))
+
+    assert status.success?, output
+    assert_equal %w[caddy:2.11.8-alpine ghcr.io/shankar1598/solid-trace-console:v0.28.0
+      ghcr.io/shankar1598/solid-trace-event-store:v0.28.0], File.read(deleted).lines.map(&:chomp).sort
+    assert_includes output, "Deleted the images of older releases"
+    refute_includes output, "clickhouse-server:26.8.34.13"
+  end
+
+  test "a first install deletes no image" do
+    script = <<~'BASH'
+      source "$1"
+      as_root() { "$@"; }
+      compose() { echo ghcr.io/shankar1598/solid-trace-console:v0.30.0; }
+      docker() { [[ "$1 $2" == "image ls" ]] && { echo ghcr.io/shankar1598/solid-trace-console:v0.30.0; return; }; exit 97; }
+      remove_old_images ""
+    BASH
+    output, status = Open3.capture2e("bash", "-c", script, "install", File.join(@dir, "install"))
+
+    assert status.success?, output
+    assert_empty output
+  end
+
   private
 
   def env_file
