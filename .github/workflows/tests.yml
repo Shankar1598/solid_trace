@@ -215,6 +215,17 @@ jobs:
             ~/go/pkg/mod
           key: go-factory-wrapper-${{ hashFiles('mise.toml', 'factory/go.sum', 'cli/go.sum') }}
           restore-keys: go-factory-wrapper-
+      - name: Install the agent VM's Vector
+        run: |
+          eval "$(grep -E '^VECTOR_(VERSION|SHA256)=' factory/image/agent-vm.sh)"
+          url=$(grep -oE 'https://github\.com/vectordotdev/vector/releases/[^"]+' factory/image/agent-vm.sh)
+          url=${url//\$VECTOR_VERSION/$VECTOR_VERSION}
+          dir=$RUNNER_TEMP/vector
+          mkdir -p "$dir"
+          curl -fsSL -o "$dir/vector.tar.gz" "$url"
+          echo "$VECTOR_SHA256  $dir/vector.tar.gz" | sha256sum -c -
+          tar -xzf "$dir/vector.tar.gz" -C "$dir" --strip-components=3 ./vector-x86_64-unknown-linux-musl/bin/vector
+          echo "FACTORYTEST_VECTOR=$dir/vector" >>"$GITHUB_ENV"
       - name: Test
         working-directory: factory
         env:
