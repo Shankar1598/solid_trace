@@ -117,11 +117,13 @@ solidtrace capture status [--all]
     id and its link in Console. With --interactive, the Run starts in
     a terminal that you attach to, with no headless agent first: the
     agent works on PROMPT there. The command waits until the terminal
-    is ready, and attaches you to it, as take-over does; --no-attach
-    prints the attach command in its place. When the Agent session
-    ends, the Run ends as a take-over does. The first Dispatcher verb needs
-    --dispatcher with the Dispatcher's URL, which your operator gives;
-    later verbs use the same URL.
+    is ready, and attaches you to it, as take-over does. With
+    --no-attach, or when stdin or stdout is not a terminal, it waits
+    until the Execution runs, and prints the machine and the attach
+    command. When you exit the Agent session, the Run ends as a
+    take-over does. The first Dispatcher verb needs --dispatcher with
+    the Dispatcher's URL, which your operator gives; later verbs use
+    the same URL.
 `,
 		},
 		{
@@ -137,11 +139,12 @@ solidtrace capture status [--all]
     [environment], and your shell. With no --project, the Project is
     the one whose Factory settings name the current git repository. It
     prints the Run's id and link, waits until the shell is ready, and
-    attaches you to it. When you leave the shell, the dev environment
-    goes on: solidtrace attach RUN_ID attaches you again. With
-    --no-attach, or when stdin or stdout is not a terminal, it prints
-    the attach command and does not run it. The dev environment ends at a
-    stop (solidtrace stop RUN_ID), after its idle limit with no one
+    attaches you to it. When you leave the shell (Ctrl-\), the dev
+    environment goes on: solidtrace attach RUN_ID attaches you again.
+    With --no-attach, or when stdin or stdout is not a terminal, it
+    prints the attach command when the shell is ready, and does not run
+    it. The dev environment ends at a stop (solidtrace stop RUN_ID),
+    after its idle limit with no one
     attached or logged in (default 1 hour), or at its total limit
     (default 12 hours), with a warning in the shell 10 minutes before.
     At the end, the work that you did not commit is saved to the Run's
@@ -218,12 +221,13 @@ solidtrace env list [--dispatcher URL]
     machine. A Run that waits on an account limit refuses it, with the
     reset time. The command waits until the terminal is ready, and then
     attaches you to it with the attach command that the Dispatcher
-    gives. When you leave the terminal, the take-over goes on:
-    solidtrace attach RUN_ID attaches you again. With --no-attach, or
-    when stdin or stdout is not a terminal, it prints the attach command
-    and does not run it. When the Agent session ends, a report that you
-    made in it sets the Run's state; with no report, the Run waits on a
-    person. To give the Run back to the agent, use hand-back.
+    gives. When you leave the terminal (Ctrl-\), the take-over goes
+    on: solidtrace attach RUN_ID attaches you again. With --no-attach,
+    or when stdin or stdout is not a terminal, it does not wait: it
+    prints the machine and the attach command, or that the Run is
+    queued. When you exit the Agent session, a report that you made in
+    it sets the Run's state; with no report, the Run waits on a person.
+    To give the Run back to the agent, use hand-back.
 `,
 		},
 		{
@@ -235,10 +239,11 @@ solidtrace env list [--dispatcher URL]
     to the shell of a dev environment, with the attach command that the
     Dispatcher gives. When the terminal is not ready yet, the command
     waits (Ctrl-C stops the wait). A Run with no take-over or dev
-    environment that runs refuses it. When you leave the terminal, the
-    take-over or the dev environment goes on. With --no-attach, or when
-    stdin or stdout is not a terminal, it prints the attach command and
-    does not run it.
+    environment that runs refuses it. When you leave the terminal
+    (Ctrl-\), the take-over or the dev environment goes on. With
+    --no-attach, or when stdin or stdout is not a terminal, it does not
+    wait: it prints the attach command when the Execution runs, else
+    that the command is not known yet.
 `,
 		},
 		{
