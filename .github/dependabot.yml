@@ -1,5 +1,8 @@
 # Console's Dockerfile names its Ruby through an ARG, which Dependabot can't
 # follow; bump .ruby-version and the ARG together by hand.
+# ClickHouse stays on its LTS line (docs/adr/0016), so Dependabot proposes only
+# its patch releases; a move to the next LTS is a choice. Bump
+# docker-compose.dev.yml to the same pin, as a test asks.
 version: 2
 updates:
 - package-ecosystem: bundler
@@ -52,6 +55,9 @@ updates:
   directory: /deploy
   schedule:
     interval: weekly
+  ignore:
+  - dependency-name: clickhouse/clickhouse-server
+    update-types: [version-update:semver-major, version-update:semver-minor]
 - package-ecosystem: github-actions
   directory: /
   schedule:
