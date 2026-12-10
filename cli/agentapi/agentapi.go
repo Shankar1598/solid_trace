@@ -225,6 +225,9 @@ func (c *Client) uploadClient(ctx context.Context, size int) (context.Context, c
 
 const MaxArtifactBytes = 32 << 20
 
+// MaxHTMLArtifactBytes is the most bytes of an HTML Artifact.
+const MaxHTMLArtifactBytes = 8 << 20
+
 // MaxMarkdownArtifactBytes is the most bytes of a Markdown Artifact.
 const MaxMarkdownArtifactBytes = 1 << 20
 

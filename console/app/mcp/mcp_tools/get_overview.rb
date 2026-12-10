@@ -5,7 +5,7 @@ module McpTools
   class GetOverview < Base
     description "Answers an Organization's Overview over today, the last 7 or the last 30 whole UTC days: " \
                 "band, the Logs and bytes received (decoded, and as sent), kept by Log processing and stored by " \
-                "ClickHouse of the range's days, with the compression ratio (kept over the stored bytes of the days with Source counts), unreadable Logs, " \
+                "ClickHouse of the range's days, with the compression ratio (kept over stored bytes of only the days that have Source counts and are still stored), unreadable Logs, " \
                 "Logs the Agent Project's key filtered out as not of a Captured repository, " \
                 "Logs the Log transform dropped and requests turned away as overloaded; " \
                 "rates, Logs, bytes and requests a second, each an average and the busiest second, by arrival time; " \

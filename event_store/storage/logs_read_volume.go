@@ -16,7 +16,8 @@ import (
 // that the range holds.
 type LogVolume struct {
 	From, To time.Time
-	// Days are the days of the range with Source counts, oldest first.
+	// Days are the days of the range with Source counts and counts by
+	// minute, oldest first.
 	Days []DayVolume
 }
 
@@ -25,9 +26,10 @@ type DayVolume struct {
 	Day time.Time
 	// Sources are the whole day's Source counts, by Service and file.
 	Sources []SourceVolume
-	// Logs is the whole day's Logs by the counts by minute, and Share the
-	// part of them in the range: 1 for a day the range covers, else by the
-	// counts by minute, or by time for a day they hold none of.
+	// Logs is the whole day's Logs by its Source counts, and Share the
+	// part of them that the range still stores, by the counts by minute, at
+	// most 1. The disk limit can delete a day's Logs and keep its Source
+	// counts, so a day that gets Logs again holds fewer than they count.
 	Logs  int64
 	Share float64
 }
@@ -46,8 +48,10 @@ type MinuteLogs struct {
 }
 
 // LogVolume reads what the counts say of a Project's Logs of [from, to). A
-// minute partly in the range counts whole. Its reads aren't tagged as Log
-// reads: they size a read rather than make one.
+// minute partly in the range counts whole. It reads the counts by minute
+// first, and the Source counts only from the oldest day that they hold, as
+// the older days' Source counts can be in the bucket. Its reads aren't
+// tagged as Log reads: they size a read rather than make one.
 func (s *ClickHouseLogs) LogVolume(ctx context.Context, projectID uint32, from, to time.Time) (LogVolume, error) {
 	from, to = storableRange(from, to)
 	volume := LogVolume{From: from, To: to}
@@ -57,62 +61,64 @@ func (s *ClickHouseLogs) LogVolume(ctx context.Context, projectID uint32, from, 
 	ctx = untagged(ctx)
 	firstDay, lastDay := LogDay(from), LogDay(to.Add(-time.Microsecond))
 
+	byMinute := fmt.Sprintf(`SELECT toDate(minute) AS day, toInt64(sumIf(logs, minute >= %s AND minute < %s))
+		FROM log_minute_counts
+		WHERE project_id = %d AND minute >= %s AND minute < %s
+		GROUP BY day HAVING sum(logs) > 0`, chsql.Time(from.Truncate(time.Minute)), chsql.Time(to),
+		projectID, chsql.Time(firstDay), chsql.Time(lastDay.Add(24*time.Hour)))
+	inRange := map[time.Time]int64{}
+	oldest := lastDay
+	err := s.scanVolume(ctx, byMinute, func(rows interface{ Scan(...any) error }) error {
+		var day time.Time
+		var in int64
+		if err := rows.Scan(&day, &in); err != nil {
+			return err
+		}
+		day = LogDay(day)
+		inRange[day] = in
+		oldest = earliestTime(oldest, day)
+		return nil
+	})
+	if err != nil {
+		return LogVolume{}, fmt.Errorf("read the counts by minute of the range: %w", err)
+	}
+	if len(inRange) == 0 {
+		return volume, nil
+	}
+
 	sources := fmt.Sprintf(`SELECT day, service, file, toInt64(sum(logs)), toInt64(sum(bytes))
 		FROM log_source_counts
 		WHERE project_id = %d AND day >= toDate('%s') AND day <= toDate('%s')
-		GROUP BY day, service, file ORDER BY day, service, file`, projectID, dayString(firstDay), dayString(lastDay))
+		GROUP BY day, service, file ORDER BY day, service, file`, projectID, dayString(oldest), dayString(lastDay))
 	days := map[time.Time]*DayVolume{}
-	err := s.scanVolume(ctx, sources, func(rows interface{ Scan(...any) error }) error {
+	err = s.scanVolume(ctx, sources, func(rows interface{ Scan(...any) error }) error {
 		var day time.Time
 		var source SourceVolume
 		if err := rows.Scan(&day, &source.Service, &source.File, &source.Logs, &source.Bytes); err != nil {
 			return err
 		}
 		day = LogDay(day)
+		if _, stored := inRange[day]; !stored {
+			return nil
+		}
 		d, ok := days[day]
 		if !ok {
 			d = &DayVolume{Day: day}
 			days[day] = d
 		}
 		d.Sources = append(d.Sources, source)
+		d.Logs += source.Logs
 		return nil
 	})
 	if err != nil {
 		return LogVolume{}, fmt.Errorf("read the Source counts of the range: %w", err)
 	}
 
-	byMinute := fmt.Sprintf(`SELECT toDate(minute) AS day, toInt64(sum(logs)), toInt64(sumIf(logs, minute >= %s AND minute < %s))
-		FROM log_minute_counts
-		WHERE project_id = %d AND minute >= %s AND minute < %s
-		GROUP BY day`, chsql.Time(from.Truncate(time.Minute)), chsql.Time(to),
-		projectID, chsql.Time(firstDay), chsql.Time(lastDay.Add(24*time.Hour)))
-	inRange := map[time.Time]int64{}
-	err = s.scanVolume(ctx, byMinute, func(rows interface{ Scan(...any) error }) error {
-		var day time.Time
-		var logs, in int64
-		if err := rows.Scan(&day, &logs, &in); err != nil {
-			return err
-		}
-		if d, ok := days[LogDay(day)]; ok {
-			d.Logs = logs
-			inRange[d.Day] = in
-		}
-		return nil
-	})
-	if err != nil {
-		return LogVolume{}, fmt.Errorf("read the counts by minute of the range: %w", err)
-	}
-
 	for _, d := range days {
-		start, end := latestTime(d.Day, from), earliestTime(d.Day.Add(24*time.Hour), to)
-		switch {
-		case start.Equal(d.Day) && end.Equal(d.Day.Add(24*time.Hour)):
-			d.Share = 1
-		case d.Logs > 0:
-			d.Share = float64(inRange[d.Day]) / float64(d.Logs)
-		default:
-			d.Share = float64(end.Sub(start)) / float64(24*time.Hour)
+		if d.Logs == 0 {
+			continue
 		}
+		d.Share = min(1, float64(inRange[d.Day])/float64(d.Logs))
 		volume.Days = append(volume.Days, *d)
 	}
 	slices.SortFunc(volume.Days, func(a, b DayVolume) int { return a.Day.Compare(b.Day) })

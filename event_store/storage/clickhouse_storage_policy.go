@@ -132,6 +132,11 @@ type localCache struct {
 	hours atomic.Int64
 }
 
+var countsTTLs = map[string]string{
+	"log_ingest_counts": bucketTTL("second", CountsLocalDays*24),
+	"log_source_counts": bucketTTL("day", CountsLocalDays*24),
+}
+
 // useBucket, at start, sets the TTL of each family's main table
 // (dayFamilies) with no bucket: none, so parts stay on local disk. With a
 // bucket it leaves each TTL as it is, for UseLocalCacheHours to set from
@@ -140,6 +145,18 @@ type localCache struct {
 func (ch *ClickHouse) useBucket(ctx context.Context, bucket *config.ObjectStore) error {
 	ch.localCache.set = -1
 	ch.localCache.hours.Store(DefaultLocalCacheHours)
+	for _, table := range CountDays.Tables {
+		ttl, ok := countsTTLs[table]
+		if !ok {
+			return fmt.Errorf("no TTL in countsTTLs for the %s table", table)
+		}
+		if bucket == nil {
+			ttl = ""
+		}
+		if err := ch.setTTL(ctx, table, ttl); err != nil {
+			return err
+		}
+	}
 	if bucket == nil {
 		for _, f := range dayFamilies {
 			if err := ch.setTTL(ctx, f.Tables[0], ""); err != nil {

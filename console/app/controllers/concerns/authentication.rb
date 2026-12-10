@@ -43,7 +43,7 @@ module Authentication
     end
 
     def request_authentication
-      session[:return_to_after_authenticating] = request.url
+      session[:return_to_after_authenticating] = request.url unless from_frame?
       redirect_to login_path
     end
 

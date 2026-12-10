@@ -28,7 +28,7 @@ export interface Overview {
   /** logs is null when EventStore didn't answer. */
   empty: { projects: boolean; logs: boolean | null }
   ingest_counts: { since: string | null; starts_after_range: boolean } | null
-  /** When Source counts begin, a UTC day; the ratio is taken only over the days that have them. */
+  /** When Source counts begin, a UTC day; the ratio is taken only over the days that have them and are still stored. */
   source_counts: { since: string | null; starts_after_range: boolean } | null
   band: {
     received: { logs: number; bytes: number; bytes_on_wire: number; requests: number }
@@ -139,6 +139,7 @@ export interface OverviewProject {
   retention_is_default: boolean
   oldest_day: string | null
   all_days: { logs: number; bytes: number }
+  /** When its last Log arrived in the last 31 days; null when none did. */
   last_log_at: string | null
   /** Whether its last Log arrived over an hour ago; null when none has. */
   stale: boolean | null

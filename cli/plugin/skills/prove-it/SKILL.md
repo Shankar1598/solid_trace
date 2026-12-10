@@ -1,6 +1,6 @@
 ---
 name: prove-it
-description: Prove the change of this session. Pick the verification skill that fits the change, run it, upload its screenshots and videos to SolidTrace as Artifacts, and reply with each claim, its result and the links.
+description: Prove the change of this session. Pick the verification skill that fits the change, run it, upload its screenshots, videos and HTML pages to SolidTrace as Artifacts, and reply with each claim, its result and the links.
 disable-model-invocation: true
 ---
 
@@ -26,18 +26,18 @@ Before a step that takes minutes, such as the start of a stack, tell the person 
 
 Done when: each claim has a result (passes, fails, or not proved, with why), and the files and the command output that show it.
 
-## 4. Upload the screenshots and videos
+## 4. Upload the screenshots, videos and pages
 
 Upload them as `open-pr/SKILL.md` › Write the PR › **The Artifacts** says (`${CLAUDE_SKILL_DIR}/../open-pr/SKILL.md`), with three changes. Where that part says this PR, read the claims of step 1. Upload the files that show a failure too, with a caption that starts `Fails:`. Keep each link for the reply, not for a PR body.
 
-SolidTrace takes only images and videos. A claim that only text proves, such as a test run or a command's output, gets no link: its proof goes in the reply.
+Upload only images, videos and HTML pages. A claim that only text proves, such as a test run or a command's output, gets no link: its proof goes in the reply.
 
 ## 5. Reply
 
 For each claim, in the order of step 1:
 
 - the claim and its result: **Passes**, **Fails** or **Not proved**;
-- the links of its files, when it has files, as `[Screenshot: <caption>](<link>)` or `[Video: <caption>](<link>)`;
+- the links of its files, when it has files, as `[Screenshot: <caption>](<link>)`, `[Video: <caption>](<link>)` or `[Page: <caption>](<link>)`;
 - the text proof: the command that ran, and the lines of its output that show the result, in a code block of at most 15 lines.
 
 Start the reply with the skill that ran and the count of claims that pass. End it with each upload that failed, with its file and the error that the command printed.

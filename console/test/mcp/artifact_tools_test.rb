@@ -5,7 +5,7 @@ require "webmock/minitest"
 
 # list_artifacts and get_artifact: an Organization's Artifacts
 # by Agent session, as the Artifacts page shows them, and one
-# file, with the text of a Markdown file. EventStore's answers are stubbed
+# file, with the text of a Markdown file or an HTML page. EventStore's answers are stubbed
 # in the shape of its POST /api/:project_id/agent-sessions/by-id and GET
 # /artifacts/:id/content.
 class McpArtifactToolsTest < ActiveSupport::TestCase
@@ -18,6 +18,7 @@ class McpArtifactToolsTest < ActiveSupport::TestCase
   REPORT = "4c2d1e3f-2b4d-4f6a-8c0e-3d5b7f9a1c4e"
   GONE = "2c3d4e5f-2b4d-4f6a-8c0e-3d5b7f9a1c4e"
   OTHER = "1a2b3c4d-2b4d-4f6a-8c0e-3d5b7f9a1c4e"
+  PAGE = "1b2c3d4e-2b4d-4f6a-8c0e-3d5b7f9a1c4e"
 
   setup do
     @admin = create(:user, name: "Ada")
@@ -179,6 +180,24 @@ class McpArtifactToolsTest < ActiveSupport::TestCase
     assert_equal [ "é" * 5, nil ], last.values_at("text", "next_text_from")
     past = call_tool(:get_artifact, user: @member, id: REPORT, text_from: text.size + 10).json
     assert_equal [ "", text.size, nil ], past.values_at("text", "text_chars", "next_text_from")
+  end
+
+  test "get_artifact gives the HTML source of a page in pages, as for a Markdown file" do
+    source = "<!doctype html><title>Flow report</title><script>document.title = 'ran'</script>"
+    html = source + ("é" * McpTools::GetArtifact::TEXT_CHARS)
+    artifact(PAGE, session: LATER, content_type: "text/html", byte_size: html.bytesize, caption: "Flow report")
+    stub_content(PAGE, html)
+
+    first = call_tool(:get_artifact, user: @member, id: PAGE)
+    last = call_tool(:get_artifact, user: @member, id: PAGE, text_from: first.json["next_text_from"]).json
+
+    assert_not first.error?
+    assert_equal "text/html", first.json.dig("artifact", "content_type")
+    assert first.json["text"].start_with?(source)
+    assert_equal [ McpTools::GetArtifact::TEXT_CHARS, html.size, McpTools::GetArtifact::TEXT_CHARS ],
+      [ first.json["text"].size, first.json["text_chars"], first.json["next_text_from"] ]
+    assert_equal [ "é" * source.size, nil ], last.values_at("text", "next_text_from")
+    assert_equal "http://console.test/acme/artifacts/#{PAGE}", first.link
   end
 
   test "get_artifact stops a read that gives more bytes than the file has" do
