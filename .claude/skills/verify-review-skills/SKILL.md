@@ -91,7 +91,7 @@ There is no UI to click. The headless session is the user path: a person types t
 | `ACC-flow` | AC2 went `not_proved`, with an acceptance finding whose outcome is `fixed` by a fix event, then `proved` in a later acceptance run. | tickets-and-acceptance |
 | `ACC-checker` | Each acceptance run names one reviewer, `acceptance`, on `sonnet` (the role's default), and a checker subagent that read `open-pr/acceptance.md` ran on Sonnet. | tickets-and-acceptance |
 | `ACC-decision`, `ACC-check` | The record has a `decisions` entry with `by: person`, and `review check` passes on the record of `review final`. | tickets-and-acceptance |
-| `ACC-pr` | The local PR file (`evidence/solidtrace-pr/`) has the `Tickets:` line, a `### AC<n>:` block for each criterion, **Decided during the build** and its table header. | tickets-and-acceptance |
+| `ACC-pr` | The local PR file (`evidence/solidtrace-pr/`) has the `Tickets:` line, a row of the Verification table for each criterion, and only the `##` sections of pstack's Opening a PR, in their order, with Why, What changed and Verification. | tickets-and-acceptance |
 | `copy` | Each solidtrace skill line of the session is under the plugin copy, not the installed plugin. | T6 |
 | `run` | `claude` ended with no error. | |
 | `tokens`, `usage` | `INFO`: the tokens of the session for each model (each `message.id` once), and `usage.json` before and after. | |

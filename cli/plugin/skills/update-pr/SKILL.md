@@ -95,12 +95,12 @@ The final review of `open-pr` saw the PR up to the last reviewed head (step 1). 
 
 ## Step 6: write the PR
 
-Write the body from this round's record, for the PR as it is now. Where a fix of this round changes what a **What changes** section says, write that section again.
+Write the body from this round's record, for the PR as it is now. Where a fix of this round changes what a bullet of **What changed** says, write that bullet again. Keep the link to the Review record from the earlier body: each round has the same page.
 
 Show the fixes after human review in two places:
 
-- After the `Tickets:` line, or first when there is none: `Round <N>: <count> fixes after human review. See **Fixed after human review**.`
-- In **Review**, a group **Fixed after human review** after **Check these before you merge**: one item for each finding of the human-review block of this round. Give what the person found, what the fix does, who made the fix (the person, or the agent at the person's request), and the short hash of its commit. These findings are not in **Fixed by the reviews**. The human-review findings of earlier rounds go in **Changed outside the reviews**, each with its round.
+- After the `Tickets:` line, or first when there is none: `Round <N>: <count> fixes after human review. See **Fixed after human review** in Verification.`
+- In **Verification**, a group **Fixed after human review** before the table: one item for each finding of the human-review block of this round. Give what the person found, what the fix does, who made the fix (the person, or the agent at the person's request), and the short hash of its commit. The Review record has the human-review findings of earlier rounds.
 
 Keep the link of an Artifact of the earlier body only when its file still shows how the PR works now. When the fixes of this round change what a file shows, remove its link, or replace it with the link of a new file. Upload only the files that prove the fixes of this round, not the files of the earlier links. An upload of the same file in the same Agent session gives its earlier link, and keeps the caption of its first upload: for a file that did not change, write its earlier link with its first caption, and for a new caption, upload a new file, for example a new screenshot. A failed upload gives no link: say why in the final reply.
 

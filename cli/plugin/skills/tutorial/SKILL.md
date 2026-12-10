@@ -102,7 +102,7 @@ Skip it for a one-file fix, a text or style change, or a small config change. Ke
 
 ### 6. Close the PR
 
-Read the PR and its evidence. The **Check these before you merge** part lists the findings that need your decision. When something looks wrong, fix it yourself, or ask your agent to fix it. Then type what you fixed, and what is still to fix:
+Read the PR and its evidence. The **Blast Radius** section says what the change can break, and lists the findings that need your decision. When something looks wrong, fix it yourself, or ask your agent to fix it. Then type what you fixed, and what is still to fix:
 
 ```
 /solidtrace:update-pr I changed how the two kinds of pins merge. Also fix the empty state of the list.

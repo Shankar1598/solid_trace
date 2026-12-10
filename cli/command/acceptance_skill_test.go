@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-func TestTheOpenPRSkillWritesTheTicketsTheCriteriaAndTheDecisions(t *testing.T) {
+func TestTheOpenPRSkillWritesTheTicketsTheCriteriaAndThePstackSections(t *testing.T) {
 	data, err := os.ReadFile(openPRSkill)
 	if err != nil {
 		t.Fatal(err)
@@ -14,10 +14,8 @@ func TestTheOpenPRSkillWritesTheTicketsTheCriteriaAndTheDecisions(t *testing.T) 
 	skill := string(data)
 	for _, want := range []string{
 		"`Tickets: [ACME-12](<url>) (project [Reports](<url>))`",
-		"`### AC1: <text>`",
-		"    | ID | By | Decision | Why | Notes |\n    |---|---|---|---|---|\n",
-		"**Decided during the build:**",
-		"as **Acceptance**",
+		"     | Claim | Test | Failed without the fix | Live | Files |\n",
+		"`acceptance` is **Acceptance**",
 		"Read `${CLAUDE_SKILL_DIR}/acceptance.md`, and follow it.",
 		"the `acceptance` line of `solidtrace review models`",
 	} {
@@ -25,7 +23,12 @@ func TestTheOpenPRSkillWritesTheTicketsTheCriteriaAndTheDecisions(t *testing.T) 
 			t.Errorf("open-pr/SKILL.md does not have %q", want)
 		}
 	}
-	if i, j := strings.Index(skill, "**Check these before you merge:**"), strings.Index(skill, "  - **Decided during the build:**"); i < 0 || j < i {
-		t.Errorf("Decided during the build does not come after Check these before you merge")
+	at := -1
+	for _, section := range []string{"Why", "What changed", "Scope", "Tradeoffs", "Blast Radius", "Verification"} {
+		i := strings.Index(skill, "- **`## "+section+"`**")
+		if i <= at {
+			t.Errorf("open-pr/SKILL.md does not have the section %s after the one before it", section)
+		}
+		at = i
 	}
 }

@@ -1156,10 +1156,11 @@ def check_acceptance(run, s, calls, cli):
         out.append(("FAIL", "ACC-pr", "no local PR file"))
         return out
     body = prs[-1].read_text()
+    heads = re.findall(r"^## (.+?)\s*$", body, re.M)
+    sections = ["Why", "What changed", "Scope", "Tradeoffs", "Blast Radius", "Verification"]
     want = {"Tickets line": re.search(r"^Tickets: .*ACME-12", body, re.M),
-            "criterion blocks": len(re.findall(r"^### (ACME-12 )?AC[123]: ", body, re.M)) == 3,
-            "Decided during the build": "**Decided during the build:**" in body,
-            "decision table": "| ID | By | Decision | Why | Notes |" in body}
+            "criterion rows": len(re.findall(r"^\| (ACME-12 )?AC[123]\b", body, re.M)) == 3,
+            "pstack sections in order": {"Why", "What changed", "Verification"} <= set(heads) and heads == [h for h in sections if h in heads]}
     missing = [k for k, v in want.items() if not v]
     out.append(("FAIL" if missing else "PASS", "ACC-pr", f"{prs[-1].name}: " + (f"missing {missing}" if missing else "has " + ", ".join(want))))
     return out

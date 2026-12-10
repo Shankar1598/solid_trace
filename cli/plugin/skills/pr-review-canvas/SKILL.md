@@ -30,12 +30,12 @@ Write the HTML that goes in `<body>` to `"$dir/body.html"`. Explain the PR clear
 **When `open-pr` or `update-pr` wrote the PR body** (it ends with `SolidTrace Review record · round N`, or `<!-- solidtrace-record round N -->` from plugin 0.24 and earlier), the body already holds the review. Build the page on it, and do not invent findings:
 
 - **Header**: the title, the PR link, the author, the state, the branches, and the stats (`.pill.add`, `.pill.del`, `.pill.files`).
-- **Summary** (`.summary`): each `##` section of What changes, in short sentences.
-- **Check these before you merge** (`.verdict`), near the top: the items of this group of the Review section, with their labels, in the same order. An older body has no such group: put its deferred, disputed, accepted and open findings, and its confirmations not given, in the box, as the Review section of `${CLAUDE_SKILL_DIR}/../open-pr/SKILL.md` groups them. With no such items, leave the box out.
-- **Core files**: the files of Where to look first, in its order, each as an open `.file-card` with a `.file-note` that says why to read it. Then the other files that change behavior.
-- **Files to skim**: the files of the skim line of Where to look, and the other mechanical files (generated files, lockfiles, test data, renames with no change), as collapsed `.bp-section` cards.
-- **Evidence**: the line about the live check, then one block for each claim, in its order, with its tests, its live check and the links of its Artifacts, then the Full run block. An older body has one list of checks and one list of links: show them as they are.
-- **Review**: the other groups of the Review section (Fixed by the reviews, Changed outside the reviews), and the count line, with the range of commits that the reviews covered (`<base7>..<head7>`).
+- **Summary** (`.summary`): the Why section, each bullet of What changed, then the items of Scope and Tradeoffs, in short sentences.
+- **Blast Radius** (`.verdict`), near the top: the items of Blast Radius, with their labels, in the same order. An older body has a group **Check these before you merge** in its Review section: put its items in the box. With no such items, leave the box out.
+- **Core files**: the files that What changed names for a reviewer to read first, in their order, each as an open `.file-card` with a `.file-note` that says why to read it. Then the other files that change behavior. An older body names them in Where to look.
+- **Files to skim**: the files of the skim line of What changed (in an older body, of Where to look), and the other mechanical files (generated files, lockfiles, test data, renames with no change), as collapsed `.bp-section` cards.
+- **Evidence**: the first line of Verification, its table, its Not checked items and its line on the full run. An older body has an Evidence section with one block for each claim: show its blocks in their order.
+- **Review**: the line of Verification with the review counts, and its link to the Review record. An older body has a Review section: show its other groups and its count line.
 
 **Any other PR body**: write the header, a summary of what the PR does in plain words, the core files open, the mechanical files collapsed, and a review checklist at the end.
 
