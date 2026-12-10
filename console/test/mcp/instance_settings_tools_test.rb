@@ -37,7 +37,7 @@ class McpInstanceSettingsToolsTest < ActiveSupport::TestCase
       "logs_text_match_budget_mb" => 4096, "logs_read_threads" => 0, "local_cache_hours" => 24,
       "console_url" => nil, "console_url_fallback" => { "url" => "http://console.test", "source" => "request" },
       "ingest_url" => nil, "ingest_url_fallback" => { "url" => "http://console.test:4000", "source" => "console_url" },
-      "dispatcher_url" => nil, "dispatcher_webhook_url" => nil, "redaction_patterns" => [], "redaction_defaults" => InstanceSetting::REDACTION_DEFAULTS },
+      "redaction_patterns" => [], "redaction_defaults" => InstanceSetting::REDACTION_DEFAULTS },
       answer.json["editable"])
     assert_equal({ "open" => false, "command" => "bin/rails instance_settings:set SIGN_UP_OPEN=true|false" },
       answer.json["sign_up"])
@@ -245,39 +245,63 @@ class McpInstanceSettingsToolsTest < ActiveSupport::TestCase
     assert_equal false, answer.json.dig("sign_up", "open")
   end
 
-  test "update_instance_settings sets the Dispatcher URL, refuses one that is not http(s), and empty clears it" do
-    answer = call_tool(:update_instance_settings, user: @instance_admin, dispatcher_url: "http://10.100.0.3:8080/")
-    assert_not answer.error?, answer.text
-    assert_equal "http://10.100.0.3:8080", answer.json.dig("editable", "dispatcher_url")
+  test "get_instance_settings lists each Organization's Dispatcher URLs" do
+    create(:organization, name: "Beta", slug: "beta", dispatcher_url: "http://10.100.0.4:7610")
 
-    answer = call_tool(:update_instance_settings, user: @instance_admin, dispatcher_url: "ftp://10.100.0.3")
-    assert answer.error?
-    assert_match "must be http:// or https://", answer.text
-    assert_equal "http://10.100.0.3:8080", InstanceSetting.current.dispatcher_url
+    answer = call_tool(:get_instance_settings, user: @instance_admin)
 
-    answer = call_tool(:update_instance_settings, user: @org_admin, dispatcher_url: "http://198.51.100.92:8080")
-    assert answer.error?
-    assert_equal "http://10.100.0.3:8080", InstanceSetting.current.dispatcher_url
-
-    answer = call_tool(:update_instance_settings, user: @instance_admin, dispatcher_url: "")
-    assert_nil answer.json.dig("editable", "dispatcher_url")
+    assert_equal [ { "slug" => "acme", "dispatcher_url" => nil, "dispatcher_webhook_url" => nil },
+                   { "slug" => "beta", "dispatcher_url" => "http://10.100.0.4:7610", "dispatcher_webhook_url" => nil } ],
+      answer.json["organizations"]
   end
 
-  test "update_instance_settings sets the Dispatcher's public webhook URL, and refuses one that is not http(s)" do
-    answer = call_tool(:update_instance_settings, user: @instance_admin, dispatcher_webhook_url: "https://factory.example.com/")
+  test "update_instance_settings sets the Dispatcher URLs of the Organizations that it names, and keeps the rest" do
+    beta = create(:organization, name: "Beta", slug: "beta", dispatcher_url: "http://10.100.0.4:7610",
+                                 dispatcher_webhook_url: "https://beta.example.com")
+
+    answer = call_tool(:update_instance_settings, user: @instance_admin,
+      organizations: [ { "slug" => "acme", "dispatcher_url" => "http://10.100.0.3:8080/",
+                         "dispatcher_webhook_url" => "https://factory.example.com/" } ])
     assert_not answer.error?, answer.text
-    assert_equal "https://factory.example.com", answer.json.dig("editable", "dispatcher_webhook_url")
+    assert_equal [ { "slug" => "acme", "dispatcher_url" => "http://10.100.0.3:8080",
+                     "dispatcher_webhook_url" => "https://factory.example.com" },
+                   { "slug" => "beta", "dispatcher_url" => "http://10.100.0.4:7610",
+                     "dispatcher_webhook_url" => "https://beta.example.com" } ], answer.json["organizations"]
 
-    answer = call_tool(:update_instance_settings, user: @instance_admin, dispatcher_webhook_url: "ftp://factory.example.com")
+    answer = call_tool(:update_instance_settings, user: @instance_admin,
+      organizations: [ { "slug" => "beta", "dispatcher_url" => "" } ])
+    assert_not answer.error?, answer.text
+    assert_equal [ nil, "https://beta.example.com" ], [ beta.reload.dispatcher_url, beta.dispatcher_webhook_url ]
+    assert_equal "http://10.100.0.3:8080", @acme.reload.dispatcher_url
+  end
+
+  test "update_instance_settings refuses a URL that is not http(s), or an unknown slug, and then changes nothing" do
+    {
+      [ { "slug" => "acme", "dispatcher_url" => "ftp://10.100.0.3" } ] =>
+        "organizations acme.dispatcher_url must be http:// or https://",
+      [ { "slug" => "acme", "dispatcher_webhook_url" => "factory.example.com" } ] =>
+        "organizations acme.dispatcher_webhook_url must be http:// or https://",
+      [ { "slug" => "acme", "dispatcher_url" => "http://10.100.0.3:8080" }, { "slug" => "nope", "dispatcher_url" => "" } ] =>
+        "organizations nope.slug is not an Organization",
+    }.each do |rows, message|
+      answer = call_tool(:update_instance_settings, user: @instance_admin, log_all_reads: true, organizations: rows)
+
+      assert answer.error?, rows.inspect
+      assert_match message, answer.text
+      assert_nil @acme.reload.dispatcher_url
+      assert_not InstanceSetting.current.log_all_reads?
+    end
+  end
+
+  test "an Organization admin who is not an Instance admin cannot set a Dispatcher URL" do
+    @acme.update!(dispatcher_url: "http://10.100.0.3:8080")
+
+    answer = call_tool(:update_instance_settings, user: @org_admin,
+      organizations: [ { "slug" => "acme", "dispatcher_url" => "http://198.51.100.92:8080",
+                         "dispatcher_webhook_url" => "http://198.51.100.92:8080" } ])
+
     assert answer.error?
-    assert_match "must be http:// or https://", answer.text
-
-    answer = call_tool(:update_instance_settings, user: @org_admin, dispatcher_webhook_url: "http://198.51.100.92:8080")
-    assert answer.error?
-    assert_equal "https://factory.example.com", InstanceSetting.current.dispatcher_webhook_url
-
-    answer = call_tool(:update_instance_settings, user: @instance_admin, dispatcher_webhook_url: "")
-    assert_nil answer.json.dig("editable", "dispatcher_webhook_url")
+    assert_equal [ "http://10.100.0.3:8080", nil ], [ @acme.reload.dispatcher_url, @acme.dispatcher_webhook_url ]
   end
 
   test "an Organization admin who isn't an instance admin is refused by each tool, and changes nothing" do

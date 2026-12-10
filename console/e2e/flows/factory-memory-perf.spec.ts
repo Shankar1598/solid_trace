@@ -54,7 +54,7 @@ test('the list page answers within 300 ms with 3 Projects of 200 files each', as
   const made = rails(`
     org = Organization.find_by!(slug: ${JSON.stringify(ORG)})
     token = Oauth::ConsoleToken.issue(user: User.find_by!(email: ${JSON.stringify(ADMIN.email)}), organization: org)
-    base = InstanceSetting.current.dispatcher_url.chomp("/")
+    base = org.dispatcher_url.chomp("/")
     jobs = Queue.new
     ${JSON.stringify(SLUGS)}.each { |slug| 200.times { |i| jobs << [slug, format("note-%03d.md", i)] } }
     jobs.close

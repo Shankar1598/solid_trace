@@ -7,8 +7,9 @@ export function FactoryConnection() {
     <div className="space-y-2 pt-6 border-t" data-testid="factory-connection">
       <h3 className="text-sm font-semibold">Connection</h3>
       <p className="text-sm text-muted-foreground">
-        The Factory has no URL. Console sends to the Dispatcher of Settings → Instance, through a Webhook sender that it
-        makes at the Dispatcher when you add this Integration, and deletes with it. Each Issue that a rule below
+        The Factory has no URL. Console sends to this Organization&apos;s Dispatcher, which an Instance admin sets in
+        Settings → Instance, through a Webhook sender that it makes at the Dispatcher when you add this Integration,
+        and deletes with it. Each Issue that a rule below
         applies to, and each Monitor that names this Integration, starts a Run in the Project of the Issue or the
         Monitor, or gives the Run that is already active for it. A Monitor&apos;s resolve starts no Run.
       </p>

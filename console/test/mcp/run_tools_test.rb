@@ -394,7 +394,7 @@ class McpRunToolsTest < ActiveSupport::TestCase
     writers = %w[hand_back_run interrupt_run message_run start_run stop_run]
     assert_empty listed_tools.map { |tool| tool[:name] } & writers
 
-    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    @acme.update!(dispatcher_url: DISPATCHER)
     read = McpServer.build(user: @user, request_url: CONSOLE_URL, read_only: true).handle(
       { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} })[:result][:tools].map { |tool| tool[:name] }
     limited = McpServer.build(user: @user, request_url: CONSOLE_URL, project: @checkout).handle(
@@ -406,7 +406,7 @@ class McpRunToolsTest < ActiveSupport::TestCase
   end
 
   test "hand_back_run hands the Run back as the user, with the message or none, and links to its Run page" do
-    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    @acme.update!(dispatcher_url: DISPATCHER)
     queued = { "id" => "r9", "state" => "taken_over", "reason" => "taken over by Ana", "project" => "checkout" }
     with_message = stub_dispatcher_hand_back("r9", { "text" => "Open the PR" }, queued)
     no_message = stub_dispatcher_hand_back("r9", {}, queued)
@@ -426,7 +426,7 @@ class McpRunToolsTest < ActiveSupport::TestCase
   end
 
   test "hand_back_run gives the Dispatcher's refusal as a tool error, and refuses a Run id that is not one with no call" do
-    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    @acme.update!(dispatcher_url: DISPATCHER)
     stub_request(:post, "#{DISPATCHER}/api/v1/runs/r9/hand-back").to_return(status: 409,
       headers: { "Content-Type" => "application/json" },
       body: { error: "the Run is running: only a taken-over Run can be handed back" }.to_json)
@@ -442,7 +442,7 @@ class McpRunToolsTest < ActiveSupport::TestCase
   end
 
   test "message_run, interrupt_run and stop_run call the Dispatcher as the user, and link to the Run page" do
-    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    @acme.update!(dispatcher_url: DISPATCHER)
     message = stub_dispatcher_post("r9", "messages", { "text" => "Also fix the tax" },
       { "id" => "m1", "run_id" => "r9", "accepted_at" => "2026-11-15T12:00:00Z", "continued" => true })
     interrupt = stub_dispatcher_post("r9", "interrupt", { "text" => "Stop, use the cart API" },
@@ -469,8 +469,29 @@ class McpRunToolsTest < ActiveSupport::TestCase
     end
   end
 
+  test "a user in two Organizations gets the Factory tools while one has a Dispatcher, and each call goes to its Organization's own" do
+    beta = create(:organization, slug: "beta")
+    create(:organization_user, organization: beta, user: @user, role: :member)
+    @acme.update!(dispatcher_url: DISPATCHER)
+    any = stub_request(:any, /.*/)
+
+    names = McpServer.build(user: @user, request_url: CONSOLE_URL).handle(
+      { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} },
+    ).dig(:result, :tools).map { |tool| tool[:name] }
+    beta_only = McpServer.build(user: @user, request_url: CONSOLE_URL, organization: beta).handle(
+      { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} },
+    ).dig(:result, :tools).map { |tool| tool[:name] }
+    stopped = call_tool(:stop_run, user: @user, organization: "beta", run: "r9")
+
+    assert_includes names, "stop_run"
+    assert_not_includes beta_only, "stop_run"
+    assert stopped.error?
+    assert_equal "The Organization beta has no Dispatcher URL. An Instance admin sets it in Settings → Instance.", stopped.text
+    assert_not_requested any
+  end
+
   test "message_run, interrupt_run and stop_run give the Dispatcher's refusals as tool errors, and make no call for a Run id that is not one" do
-    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    @acme.update!(dispatcher_url: DISPATCHER)
     refuse = ->(run, verb, status, error, sent = nil) do
       stub = stub_request(:post, "#{DISPATCHER}/api/v1/runs/#{run}/#{verb}")
       stub = stub.with { |request| JSON.parse(request.body) == sent } if sent
@@ -507,7 +528,7 @@ class McpRunToolsTest < ActiveSupport::TestCase
   end
 
   test "message_run, interrupt_run and stop_run say when the Dispatcher does not answer in time" do
-    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    @acme.update!(dispatcher_url: DISPATCHER)
     stub_request(:post, %r{\A#{DISPATCHER}/api/v1/runs/r9/}).to_timeout
 
     answers = [ call_tool(:message_run, user: @user, run: "r9", message: "Hi"), call_tool(:interrupt_run, user: @user, run: "r9"),
@@ -521,7 +542,7 @@ class McpRunToolsTest < ActiveSupport::TestCase
 
   test "the server instructions name message_run, interrupt_run, stop_run and how to use solidtrace wait only while the Factory is on" do
     off = McpServer.build(user: @user, request_url: CONSOLE_URL).instructions
-    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    @acme.update!(dispatcher_url: DISPATCHER)
     on = McpServer.build(user: @user, request_url: CONSOLE_URL).instructions
 
     [ "message_run", "interrupt_run", "stop_run", "solidtrace wait", "as a background command", "run the wait again",
@@ -532,7 +553,7 @@ class McpRunToolsTest < ActiveSupport::TestCase
   end
 
   test "start_run starts a Run as the user, headless or interactive, and links to its Run page" do
-    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    @acme.update!(dispatcher_url: DISPATCHER)
     queued = { "id" => "r9", "state" => "queued", "reason" => "", "kind" => "task", "project" => "checkout", "prompt" => "Fix the cart" }
     headless = stub_dispatcher_start({ "project" => "checkout", "prompt" => "Fix the cart", "kind" => "task", "interactive" => false }, queued)
     interactive = stub_dispatcher_start(
@@ -555,7 +576,7 @@ class McpRunToolsTest < ActiveSupport::TestCase
   end
 
   test "start_run starts a dev environment on its machine kind with no prompt" do
-    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    @acme.update!(dispatcher_url: DISPATCHER)
     started = stub_dispatcher_start({ "project" => "checkout", "kind" => "environment", "machine_kind" => "us-east1", "branch" => "develop",
                                      "interactive" => false },
       { "id" => "r7", "state" => "queued", "reason" => "queued to start in a terminal for Ana", "kind" => "environment",
@@ -571,7 +592,7 @@ class McpRunToolsTest < ActiveSupport::TestCase
   end
 
   test "start_run starts a fresh dev environment, and sends fresh only when it is true" do
-    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    @acme.update!(dispatcher_url: DISPATCHER)
     queued = { "id" => "r8", "state" => "queued", "reason" => "", "kind" => "environment", "project" => "checkout", "prompt" => "" }
     fresh = stub_dispatcher_start({ "project" => "checkout", "kind" => "environment", "machine_kind" => "us-east1", "interactive" => false,
                                    "fresh" => true }, queued)
@@ -588,7 +609,7 @@ class McpRunToolsTest < ActiveSupport::TestCase
   end
 
   test "start_run gives the kind of a task Run as run_kind" do
-    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    @acme.update!(dispatcher_url: DISPATCHER)
     queued = { "id" => "r9", "state" => "queued", "reason" => "", "project" => "checkout", "prompt" => "Fix the cart" }
     stub_dispatcher_start({ "project" => "checkout", "prompt" => "Fix the cart", "kind" => "task", "interactive" => false },
       queued.merge("kind" => "task"))
@@ -597,7 +618,7 @@ class McpRunToolsTest < ActiveSupport::TestCase
   end
 
   test "start_run gives the Dispatcher's refusal of a dev environment as a tool error" do
-    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    @acme.update!(dispatcher_url: DISPATCHER)
     stub_request(:post, "#{DISPATCHER}/api/v1/runs").with { |sent| JSON.parse(sent.body)["kind"] == "environment" }
       .to_return(status: 409, headers: { "Content-Type" => "application/json" },
         body: { error: "dev-us-east1 is full (15 of 15): stop one of your environments, or select another region" }.to_json)
@@ -609,7 +630,7 @@ class McpRunToolsTest < ActiveSupport::TestCase
   end
 
   test "start_run gives the Dispatcher's refusal as a tool error, and refuses another Organization's Project with no call" do
-    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    @acme.update!(dispatcher_url: DISPATCHER)
     stub_request(:post, "#{DISPATCHER}/api/v1/runs").to_return(status: 400, headers: { "Content-Type" => "application/json" },
       body: { error: "the prompt is 65537 bytes; it is at most 64 KiB (65536 bytes)" }.to_json)
 

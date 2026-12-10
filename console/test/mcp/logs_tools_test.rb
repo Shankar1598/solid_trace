@@ -352,7 +352,7 @@ class McpLogsToolsTest < ActiveSupport::TestCase
 
     assert answer.error?
     assert_equal "SQL queries are turned off on this instance.", answer.text
-    assert_not McpTools::RunSql.listed?
+    assert_not McpTools::RunSql.listed?(factory_on: false)
     assert_not_requested run
   end
 

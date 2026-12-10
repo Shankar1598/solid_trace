@@ -51,7 +51,7 @@ module McpTools
 
       detail = RunDetail.new(answer).to_h.merge(logs: RunView.logs(answer["run"], Array(answer["events"])))
       detail = detail.merge(run_task_lists(answer))
-      detail = detail.merge(run_memory(id)) if Dispatcher.on?
+      detail = detail.merge(run_memory(id)) if Dispatcher.on?(organization)
       environment = RunView.environment(answer["run"], Array(answer["events"]))
       detail = environment.merge(detail) if environment
       json(detail, link: links.run(organization, id))

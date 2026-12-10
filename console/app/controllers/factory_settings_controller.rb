@@ -6,7 +6,7 @@ class FactorySettingsController < ApplicationController
   FORM_ERRORS = [ 400, 422 ].freeze
 
   def update
-    raise ActiveRecord::RecordNotFound unless Dispatcher.on?
+    raise ActiveRecord::RecordNotFound unless Dispatcher.on?(@current_org)
 
     project = @current_org.projects.find_by!(slug: params[:project_slug])
     return head :forbidden unless policy(project).update?

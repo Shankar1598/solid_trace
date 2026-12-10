@@ -105,12 +105,13 @@ module McpServer
 
   def self.build(user:, request_url:, organization: nil, read_only: false, project: nil)
     organization = project.organization if project
-    tools = TOOLS.select(&:listed?)
+    factory_on = organization ? Dispatcher.on?(organization) : user.organizations.where.not(dispatcher_url: nil).exists?
+    tools = TOOLS.select { |tool| tool.listed?(factory_on: factory_on) }
     tools = tools.reject(&:instance_admin_only?) if organization
     tools = tools.select(&:read_only?) if read_only || project
     tools = tools.select(&:reads_one_project?) if project
     instructions = INSTRUCTIONS
-    instructions += FACTORY_INSTRUCTIONS if Dispatcher.on?
+    instructions += FACTORY_INSTRUCTIONS if factory_on
     instructions += "This token reads only the Project #{project.slug} in #{organization.slug}.\n" if project
     MCP::Server.new(
       name: "solidtrace",

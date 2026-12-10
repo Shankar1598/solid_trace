@@ -39,6 +39,12 @@ interface RestartGroup {
   unavailable?: string
 }
 
+interface DispatcherRow {
+  slug: string
+  dispatcher_url: string | null
+  dispatcher_webhook_url: string | null
+}
+
 interface InstanceSettings {
   editable: {
     sql_queries_enabled: boolean
@@ -56,11 +62,10 @@ interface InstanceSettings {
     console_url_fallback: UrlFallback | null
     ingest_url: string | null
     ingest_url_fallback: UrlFallback | null
-    dispatcher_url: string | null
-    dispatcher_webhook_url: string | null
     redaction_patterns: string[]
     redaction_defaults: string
   }
+  organizations: DispatcherRow[]
   sign_up: { open: boolean, command: string }
   passkeys: PasskeyOffer
   restart_to_change: RestartGroup[]
@@ -84,8 +89,6 @@ export default function SettingsInstance({ settings }: { settings: InstanceSetti
     local_cache_hours: String(editable.local_cache_hours),
     console_url: editable.console_url ?? '',
     ingest_url: editable.ingest_url ?? '',
-    dispatcher_url: editable.dispatcher_url ?? '',
-    dispatcher_webhook_url: editable.dispatcher_webhook_url ?? '',
     redaction_patterns: editable.redaction_patterns.join('\n'),
   })
   const patternErrors = ([] as string[]).concat((errors.redaction_patterns as string | string[] | undefined) ?? [])
@@ -175,44 +178,6 @@ export default function SettingsInstance({ settings }: { settings: InstanceSetti
                 </p>
                 <p className="text-xs text-muted-foreground" data-testid="ingest-url-fallback">
                   {fallbackHint(editable.ingest_url_fallback)}
-                </p>
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="dispatcher_url">Dispatcher URL</Label>
-                <Input
-                  id="dispatcher_url"
-                  inputMode="url"
-                  placeholder="http://10.0.0.5:8080"
-                  value={data.dispatcher_url}
-                  onChange={(e) => setData('dispatcher_url', e.target.value)}
-                />
-                {errors.dispatcher_url && <p className="text-sm font-medium text-destructive">{errors.dispatcher_url}</p>}
-                <p className="text-xs text-muted-foreground" data-testid="dispatcher-url-description">
-                  The Factory&apos;s Dispatcher, as http(s)://host[:port][/path] on its private network, where
-                  Console&apos;s server reaches it. Console calls it as the person who uses the page, with a token
-                  that has only the factory scope and works for 5 minutes. With no URL, Console shows no part of the
-                  Factory that needs the Dispatcher.
-                </p>
-                {editable.dispatcher_url && <DispatcherStatusLine />}
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="dispatcher_webhook_url">Dispatcher public webhook URL (optional)</Label>
-                <Input
-                  id="dispatcher_webhook_url"
-                  inputMode="url"
-                  placeholder="https://factory.example.com"
-                  value={data.dispatcher_webhook_url}
-                  onChange={(e) => setData('dispatcher_webhook_url', e.target.value)}
-                />
-                {errors.dispatcher_webhook_url && (
-                  <p className="text-sm font-medium text-destructive">{errors.dispatcher_webhook_url}</p>
-                )}
-                <p className="text-xs text-muted-foreground" data-testid="dispatcher-webhook-url-description">
-                  Only the Factory Integration provider uses it. Set it when Console&apos;s server has no private path
-                  to the Dispatcher: the provider then sends to /webhooks/generic/&lt;sender id&gt; under this URL, not
-                  under the Dispatcher URL. It is the Dispatcher&apos;s DISPATCHER_WEBHOOK_URL.
                 </p>
               </div>
 
@@ -433,6 +398,8 @@ export default function SettingsInstance({ settings }: { settings: InstanceSetti
           </form>
         </Card>
 
+        <DispatchersCard rows={settings.organizations} path={`${path}/dispatchers`} />
+
         <AlertDialog open={confirmingHours} onOpenChange={setConfirmingHours}>
           <AlertDialogContent data-testid="local-cache-hours-confirm">
             <AlertDialogHeader>
@@ -524,11 +491,91 @@ export default function SettingsInstance({ settings }: { settings: InstanceSetti
   )
 }
 
-function DispatcherStatusLine() {
-  const { dispatcher } = usePage<{ dispatcher?: DispatcherStatus | null }>().props
+function DispatchersCard({ rows, path }: { rows: DispatcherRow[], path: string }) {
+  const { data, setData, put, processing, errors } = useForm({
+    organizations: rows.map((row) => ({
+      slug: row.slug,
+      dispatcher_url: row.dispatcher_url ?? '',
+      dispatcher_webhook_url: row.dispatcher_webhook_url ?? '',
+    })),
+  })
+  const problems = errors as Record<string, string | undefined>
+  const change = (index: number, field: 'dispatcher_url' | 'dispatcher_webhook_url', value: string) =>
+    setData('organizations', data.organizations.map((row, i) => (i === index ? { ...row, [field]: value } : row)))
+
+  const save: React.FormEventHandler = (e) => {
+    e.preventDefault()
+    put(path, { preserveScroll: true, onError: () => toast.error("Dispatcher URLs weren't saved") })
+  }
+
   return (
-    <Deferred data="dispatcher" fallback={<p className="text-xs text-muted-foreground">Checking the Dispatcher…</p>}>
-      {dispatcher ? <DispatcherStatusText status={dispatcher} /> : <></>}
+    <Card data-testid="dispatchers">
+      <form onSubmit={save}>
+        <CardHeader>
+          <CardTitle>Factory Dispatchers</CardTitle>
+          <CardDescription>
+            Each Organization&apos;s Factory uses its own Dispatcher. The Dispatcher URL is the Dispatcher&apos;s private
+            API, as http(s)://host[:port][/path], where Console&apos;s server reaches it. Console calls it as the person
+            who uses the page, with a token that has only the factory scope and works for 5 minutes. With no URL,
+            Console shows no part of the Organization&apos;s Factory that needs the Dispatcher. Only the Factory
+            Integration provider uses the public webhook URL (the Dispatcher&apos;s DISPATCHER_WEBHOOK_URL): set it when
+            Console&apos;s server has no private path to the Dispatcher. The provider then sends to
+            /webhooks/generic/&lt;sender id&gt; under it.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="divide-y pb-2">
+          {data.organizations.map((row, index) => (
+            <section key={row.slug} className="space-y-3 py-4 first:pt-0" aria-label={row.slug} data-testid={`dispatcher-row-${row.slug}`}>
+              <h3 className="font-mono text-sm font-medium">{row.slug}</h3>
+              {problems[`${row.slug}.slug`] && (
+                <p className="text-sm font-medium text-destructive">{problems[`${row.slug}.slug`]}</p>
+              )}
+              <div className="space-y-2">
+                <Label htmlFor={`dispatcher_url_${row.slug}`}>Dispatcher URL</Label>
+                <Input
+                  id={`dispatcher_url_${row.slug}`}
+                  inputMode="url"
+                  placeholder="http://10.0.0.5:8080"
+                  value={row.dispatcher_url}
+                  onChange={(e) => change(index, 'dispatcher_url', e.target.value)}
+                />
+                {problems[`${row.slug}.dispatcher_url`] && (
+                  <p className="text-sm font-medium text-destructive">{problems[`${row.slug}.dispatcher_url`]}</p>
+                )}
+                {rows[index].dispatcher_url && <DispatcherStatusLine slug={row.slug} />}
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor={`dispatcher_webhook_url_${row.slug}`}>Dispatcher public webhook URL (optional)</Label>
+                <Input
+                  id={`dispatcher_webhook_url_${row.slug}`}
+                  inputMode="url"
+                  placeholder="https://factory.example.com"
+                  value={row.dispatcher_webhook_url}
+                  onChange={(e) => change(index, 'dispatcher_webhook_url', e.target.value)}
+                />
+                {problems[`${row.slug}.dispatcher_webhook_url`] && (
+                  <p className="text-sm font-medium text-destructive">{problems[`${row.slug}.dispatcher_webhook_url`]}</p>
+                )}
+              </div>
+            </section>
+          ))}
+        </CardContent>
+        <CardFooter className="justify-end">
+          <Button type="submit" disabled={processing}>
+            {processing ? 'Saving…' : 'Save Dispatcher URLs'}
+          </Button>
+        </CardFooter>
+      </form>
+    </Card>
+  )
+}
+
+function DispatcherStatusLine({ slug }: { slug: string }) {
+  const { dispatchers } = usePage<{ dispatchers?: Record<string, DispatcherStatus> | null }>().props
+  const status = dispatchers?.[slug]
+  return (
+    <Deferred data="dispatchers" fallback={<p className="text-xs text-muted-foreground">Checking the Dispatcher…</p>}>
+      {status ? <DispatcherStatusText status={status} /> : <></>}
     </Deferred>
   )
 }

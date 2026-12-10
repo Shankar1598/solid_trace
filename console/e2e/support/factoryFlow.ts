@@ -102,8 +102,8 @@ export function factoryFlow(name: string, entry: string) {
 
     async start(baseURL: string) {
       oldSettings = JSON.parse(rails(`
-        settings = InstanceSetting.current
-        print({ console_url: settings.console_url.to_s, dispatcher_url: settings.dispatcher_url.to_s }.to_json)
+        print({ console_url: InstanceSetting.current.console_url.to_s,
+                dispatcher_url: Organization.find_by!(slug: ${JSON.stringify(ORG)}).dispatcher_url.to_s }.to_json)
       `))
       rmSync(work, { recursive: true, force: true })
       mkdirSync(work, { recursive: true })
@@ -140,7 +140,7 @@ export function factoryFlow(name: string, entry: string) {
       const line = new Promise<string>(done => createInterface({ input: flowstack!.stdout }).once('line', done))
       stack = JSON.parse(await Promise.race([line, exited]))
 
-      rails(`InstanceSetting.current.update!(dispatcher_url: ${JSON.stringify(stack!.dispatcher_url)})`)
+      rails(`Organization.find_by!(slug: ${JSON.stringify(ORG)}).update!(dispatcher_url: ${JSON.stringify(stack!.dispatcher_url)})`)
       await self.control('POST', '/repos', { name: `example/${PROJECT}` })
     },
 
@@ -155,7 +155,8 @@ export function factoryFlow(name: string, entry: string) {
       const restore: string[] = []
       if (oldSettings) {
         const value = (v: string) => (v ? JSON.stringify(v) : 'nil')
-        restore.push(`InstanceSetting.current.update!(console_url: ${value(oldSettings.console_url)}, dispatcher_url: ${value(oldSettings.dispatcher_url)})`)
+        restore.push(`InstanceSetting.current.update!(console_url: ${value(oldSettings.console_url)})`)
+        restore.push(`Organization.find_by!(slug: ${JSON.stringify(ORG)}).update!(dispatcher_url: ${value(oldSettings.dispatcher_url)})`)
       }
       if (dispatcherTokenId) restore.push(`ApiToken.where(id: ${dispatcherTokenId}).destroy_all`)
       if (restore.length) rails(restore.join('\n'))

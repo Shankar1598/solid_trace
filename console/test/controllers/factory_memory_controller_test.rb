@@ -15,7 +15,7 @@ class FactoryMemoryControllerTest < ActionDispatch::IntegrationTest
     create(:project, organization: @organization, name: "Shop", slug: "shop")
     create(:project, organization: @organization, name: "Admin", slug: "admin")
     create(:project, organization: create(:organization, slug: "theirs"), name: "Secret", slug: "secret")
-    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    @organization.update!(dispatcher_url: DISPATCHER)
   end
 
   def inertia
@@ -273,7 +273,7 @@ class FactoryMemoryControllerTest < ActionDispatch::IntegrationTest
   end
 
   test "each action is 404 with no Dispatcher URL" do
-    InstanceSetting.current.update!(dispatcher_url: nil)
+    @organization.update!(dispatcher_url: nil)
     sign_in_as(@member)
 
     get "/acme/factory_memory", headers: inertia

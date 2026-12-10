@@ -545,14 +545,14 @@ class RunPageTest < ActionDispatch::IntegrationTest
 
     assert_equal false, page.dig("stop", "can")
 
-    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    @organization.update!(dispatcher_url: DISPATCHER)
 
     assert_equal true, page.dig("stop", "can")
     assert_equal stop_run_path(org_slug: "acme", id: "run_1"), page.dig("stop", "path")
   end
 
   test "a Run that is done cannot stop" do
-    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    @organization.update!(dispatcher_url: DISPATCHER)
     stub_run
     stub_artifact("artifacts/report.md", "Fixed.", "text/markdown")
     sign_in_as(@member)
@@ -561,7 +561,7 @@ class RunPageTest < ActionDispatch::IntegrationTest
   end
 
   test "a closed Run cannot stop, also when its last state is running" do
-    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    @organization.update!(dispatcher_url: DISPATCHER)
     stub_run(events.first(4), pr_outcome: "declined", closed: true)
     sign_in_as(@member)
 
@@ -570,7 +570,7 @@ class RunPageTest < ActionDispatch::IntegrationTest
   end
 
   test "the Stop button sends a stop with a factory token for the signed-in user, and the page shows the stopped state" do
-    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    @organization.update!(dispatcher_url: DISPATCHER)
     stub_run(events.first(4))
     stop = stub_request(:post, "#{DISPATCHER}/api/v1/runs/run_1/stop")
       .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: { id: "run_1", state: "stopped" }.to_json)
@@ -588,7 +588,7 @@ class RunPageTest < ActionDispatch::IntegrationTest
   end
 
   test "a stop that the Dispatcher refuses shows its error" do
-    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    @organization.update!(dispatcher_url: DISPATCHER)
     stub_request(:post, "#{DISPATCHER}/api/v1/runs/run_1/stop")
       .to_return(status: 409, headers: { "Content-Type" => "application/json" }, body: { error: "the Run is closed" }.to_json)
     sign_in_as(@member)
@@ -608,7 +608,7 @@ class RunPageTest < ActionDispatch::IntegrationTest
   end
 
   test "the Memory list has each version of the Factory memory that the Run wrote, with a link to that version" do
-    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    @organization.update!(dispatcher_url: DISPATCHER)
     stub_run
     stub_artifact("artifacts/report.md", "Fixed.", "text/markdown")
     writer = { kind: "run", run_id: "run_1", execution_id: "x1" }
@@ -635,7 +635,7 @@ class RunPageTest < ActionDispatch::IntegrationTest
     page
     assert_nil response.parsed_body["props"].fetch("run_memory")
 
-    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    @organization.update!(dispatcher_url: DISPATCHER)
     assert_equal({ "versions" => [], "error" => nil }, run_memory)
 
     stub_request(:get, "#{DISPATCHER}/api/v1/runs/run_1").to_timeout
@@ -645,7 +645,7 @@ class RunPageTest < ActionDispatch::IntegrationTest
   end
 
   test "the page does not wait for the Dispatcher: the Factory memory loads after the page shows" do
-    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    @organization.update!(dispatcher_url: DISPATCHER)
     stub_run
     stub_artifact("artifacts/report.md", "Fixed.", "text/markdown")
     dispatcher = stub_request(:get, "#{DISPATCHER}/api/v1/runs/run_1").to_timeout
@@ -658,7 +658,7 @@ class RunPageTest < ActionDispatch::IntegrationTest
   end
 
   test "the Memory list says why when the Dispatcher refuses the Run with a status other than 404" do
-    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    @organization.update!(dispatcher_url: DISPATCHER)
     stub_run
     stub_artifact("artifacts/report.md", "Fixed.", "text/markdown")
     sign_in_as(@member)
@@ -672,7 +672,7 @@ class RunPageTest < ActionDispatch::IntegrationTest
   end
 
   test "a member who is not in the Organization gets 404 for the page, the Run artifacts and the stop" do
-    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    @organization.update!(dispatcher_url: DISPATCHER)
     sign_in_as(create(:user))
 
     get run_path(org_slug: "acme", id: "run_1")

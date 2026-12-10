@@ -206,11 +206,11 @@ class McpBaseTest < ActiveSupport::TestCase
     sql_tool = Class.new(McpTools::Base) { needs_sql_queries! }
     InstanceSetting.current.update!(sql_queries_enabled: false)
 
-    assert McpTools::Whoami.listed?
-    assert_not sql_tool.listed?
+    assert McpTools::Whoami.listed?(factory_on: false)
+    assert_not sql_tool.listed?(factory_on: false)
 
     InstanceSetting.current.update!(sql_queries_enabled: true)
-    assert sql_tool.listed?
+    assert sql_tool.listed?(factory_on: false)
   end
 
   test "arguments build the input schema, with the required ones" do

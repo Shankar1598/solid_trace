@@ -27,11 +27,10 @@ class InstanceSettingsAnswer
         console_url_fallback: PublicUrls.console_url_fallback(@request_url, env: @env),
         ingest_url: @settings.ingest_url,
         ingest_url_fallback: PublicUrls.ingest_url_fallback(@request_url, settings: @settings, env: @env),
-        dispatcher_url: @settings.dispatcher_url,
-        dispatcher_webhook_url: @settings.dispatcher_webhook_url,
         redaction_patterns: @settings.redaction_patterns,
         redaction_defaults: InstanceSetting::REDACTION_DEFAULTS,
       },
+      organizations: Organization.dispatcher_url_rows,
       sign_up: {
         open: @settings.sign_up_open,
         command: SIGN_UP_COMMAND,

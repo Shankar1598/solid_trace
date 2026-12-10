@@ -15,8 +15,7 @@ class FactoryNotifierTest < ActiveSupport::TestCase
 
   setup do
     travel_to NOW
-    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
-    @organization = create(:organization, slug: "acme")
+    @organization = create(:organization, slug: "acme", dispatcher_url: DISPATCHER)
     @project = create(:project, organization: @organization, name: "Shop")
     @factory = @organization.integrations.create!(provider: "factory", sender_id: "snd_1", sender_secret: SECRET,
       settings: { "notify_on_event_threshold" => "0" })
@@ -172,7 +171,7 @@ class FactoryNotifierTest < ActiveSupport::TestCase
   end
 
   test "with the public webhook URL set, the provider sends there" do
-    InstanceSetting.current.update!(dispatcher_webhook_url: "https://factory.example.com/hooks/")
+    @organization.update!(dispatcher_webhook_url: "https://factory.example.com/hooks/")
     public_webhook = stub_request(:post, "https://factory.example.com/hooks/webhooks/generic/snd_1").to_return(accepted)
     IntegrationNotification.issue_received_event(create(:issue, project: @project), newly_created: true)
 
@@ -184,7 +183,7 @@ class FactoryNotifierTest < ActiveSupport::TestCase
   end
 
   test "with no Dispatcher URL, or no sender, the row is skipped and nothing is sent" do
-    InstanceSetting.current.update!(dispatcher_url: nil)
+    @organization.update!(dispatcher_url: nil)
     IntegrationNotification.issue_received_event(create(:issue, project: @project), newly_created: true)
     IntegrationNotification.deliver_pending(@factory.id)
 
@@ -192,7 +191,7 @@ class FactoryNotifierTest < ActiveSupport::TestCase
     assert_match(/Dispatcher URL/, Notification.sole.error_message)
 
     Notification.delete_all
-    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    @organization.update!(dispatcher_url: DISPATCHER)
     @factory.update!(sender_id: nil)
     IntegrationNotification.issue_received_event(create(:issue, project: @project), newly_created: true)
     IntegrationNotification.deliver_pending(@factory.id)
@@ -228,7 +227,7 @@ class FactoryNotifierTest < ActiveSupport::TestCase
   end
 
   test "an Issue link longer than the webhook takes is left out, and the delivery still goes" do
-    organization = create(:organization, slug: "a" * 2100)
+    organization = create(:organization, slug: "a" * 2100, dispatcher_url: DISPATCHER)
     factory = organization.integrations.create!(provider: "factory", sender_id: "snd_2", sender_secret: SECRET)
     stub_request(:post, "#{DISPATCHER}/webhooks/generic/snd_2").to_return(accepted)
     IntegrationNotification.issue_received_event(create(:issue, project: create(:project, organization: organization)),
