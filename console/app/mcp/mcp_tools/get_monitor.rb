@@ -1,8 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # A Monitor with its groups, last runs and Integrations, as its page shows
-  # it.
   class GetMonitor < Base
     include MonitorTool
 

@@ -1,14 +1,8 @@
 # frozen_string_literal: true
 
-# Saves the Factory section of a Project's settings at the Dispatcher
-# (FactorySettings), and the first save in an Organization makes its starter
-# Dashboard (FactoryDashboard). Only an Admin of the Organization saves; anyone else
-# gets 403, with no call to the Dispatcher. With no Dispatcher URL, 404.
 class FactorySettingsController < ApplicationController
   before_action :set_current_org
 
-  # The Dispatcher's statuses for a value that it refuses: the form shows
-  # them under its fields.
   FORM_ERRORS = [ 400, 422 ].freeze
 
   def update

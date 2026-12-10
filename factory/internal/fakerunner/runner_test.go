@@ -16,7 +16,6 @@ import (
 	"github.com/solidtrace/factory/internal/fakerunner"
 )
 
-// The test binary is also the wrapper: FAKE_WRAPPER says what it does.
 func TestMain(m *testing.M) {
 	switch mode := os.Getenv("FAKE_WRAPPER"); {
 	case mode == "":
@@ -36,7 +35,6 @@ func TestMain(m *testing.M) {
 		signal.Ignore(syscall.SIGTERM)
 		time.Sleep(time.Hour)
 	case mode == "child", mode == "setsid-child":
-		// A wrapper often starts the Harness in a session of its own.
 		child := exec.Command("sleep", "300")
 		child.SysProcAttr = &syscall.SysProcAttr{Setsid: mode == "setsid-child"}
 		child.Start()
@@ -50,7 +48,6 @@ func TestMain(m *testing.M) {
 		os.WriteFile("child.pid", []byte(strconv.Itoa(child.Process.Pid)), 0o600)
 		<-c
 		time.Sleep(200 * time.Millisecond)
-		// A killed child that is not yet reaped is a zombie (state Z).
 		stat, _ := os.ReadFile(fmt.Sprintf("/proc/%d/stat", child.Process.Pid))
 		if f := strings.Fields(string(stat)); len(f) > 2 && f[2] != "Z" {
 			fmt.Println("child-alive")

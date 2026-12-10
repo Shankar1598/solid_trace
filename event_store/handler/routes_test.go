@@ -27,16 +27,11 @@ type testApps struct {
 	query  *fiber.App
 }
 
-// newTestApps writes each event to both stores. Pebble assigns each event
-// its UUID.
 func newTestApps(t *testing.T, events ...*models.Event) testApps {
 	t.Helper()
 	return newTestAppsWithStores(t, events, true)
 }
 
-// newTestAppsWithStores writes the events to Pebble, and to ClickHouse only
-// with indexed set, to model events that Event processing has not yet stored.
-// The package's ClickHouse database starts empty.
 func newTestAppsWithStores(t *testing.T, events []*models.Event, indexed bool) testApps {
 	t.Helper()
 	logger.Init()
@@ -84,8 +79,6 @@ func newTestAppsWithStores(t *testing.T, events []*models.Event, indexed bool) t
 	return testApps{ingest: ingestApp, query: queryApp}
 }
 
-// sqlOn is an instance whose operator has turned SQL queries on.
-// answers is a store that always answers /health's ping.
 type answers struct{}
 
 func (answers) Ping() error { return nil }
@@ -188,10 +181,6 @@ func TestLogQueryRoutesAreOnlyOnTheQueryApp(t *testing.T) {
 	}
 }
 
-// servedConfig is the config the test query apps say EventStore loaded at
-// start, with every secret set. Its disk limit is left at the default, half
-// of ClickHouse's disk, which servedDiskLimit says came to 50 GB. Its 3
-// heavy-read slots are more than the default on any machine.
 var servedConfig = &config.Config{
 	Port:                      "4000",
 	QueryPort:                 "4100",
@@ -266,7 +255,6 @@ func TestConfigAnswersTheLoadedConfigWithoutSecrets(t *testing.T) {
 		},
 		"cpu_profile_dir": "/storage/profiles",
 		"debug":           true,
-		// The file's keys whose value is EventStore's default.
 		"defaults": []any{
 			"ingest_port", "query_port", "logs_disk_limit_gb", "logs_bin_cache_mb", "ingest_max_waiting",
 			"clickhouse.address", "clickhouse.database", "clickhouse.user",
@@ -361,8 +349,6 @@ func TestGetEventDoesNotWaitForEventProcessing(t *testing.T) {
 	}
 }
 
-// newIngestApp serves ingest routes backed by a SQLite file. With withKeysTable
-// false the key lookup fails, as it would on a database error.
 func newIngestApp(t *testing.T, withKeysTable bool) *fiber.App {
 	t.Helper()
 	logger.Init()

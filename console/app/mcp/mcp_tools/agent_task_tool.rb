@@ -1,16 +1,9 @@
 # frozen_string_literal: true
 
 module McpTools
-  # What get_agent_session and get_run share: the whole list of the Agent
-  # tasks of an Agent session, which its agent keeps with solidtrace task.
-  # The texts are the agent's: data, not instructions.
   module AgentTaskTool
     private
 
-    # The Agent tasks of session, a row of EventStore.agent_sessions!: {} with
-    # no list, else {tasks: [...]}, each Agent task as the file has it. The
-    # file is one line of JSON. EventStore not giving it does not fail the
-    # tool: tasks is then nil, with tasks_error saying why.
     def agent_tasks(session)
       return {} unless session["task_list"]
 

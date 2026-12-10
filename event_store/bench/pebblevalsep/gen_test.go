@@ -8,9 +8,6 @@ import (
 	"time"
 )
 
-// Vocabularies for the generated Events. They follow the load test's
-// Sentry-style payloads (load_testing/lib/payloads.js), smaller: real SDK
-// Events average about 2.2 KB.
 var (
 	filePaths = []string{
 		"app/controllers/api/events_controller.rb", "app/controllers/api/v1/issues_controller.rb",
@@ -49,12 +46,8 @@ var (
 	envs        = []string{"production", "production", "production", "staging"}
 )
 
-// eventIDOffset is where the 32 hex digits of event_id start in every payload,
-// so writes can give each Event its own id without rebuilding the JSON.
 const eventIDOffset = len(`{"event_id":"`)
 
-// newPayloads returns n Sentry-style Event JSON payloads, ≈2.2 KB on average
-// (0.9–6 KB), deterministic for a seed.
 func newPayloads(n int, seed uint64) [][]byte {
 	r := rand.New(rand.NewPCG(seed, seed^0x9e3779b97f4a7c15))
 	out := make([][]byte, n)
@@ -85,7 +78,6 @@ func eventJSON(r *rand.Rand) string {
 		errValue = fmt.Sprintf(errValue, r.IntN(100000))
 	}
 	fmt.Fprintf(&b, `"exception":{"values":[{"type":"%s","value":"%s","stacktrace":{"frames":[`, pick(r, errorTypes), errValue)
-	// Frames: 1–7, most 2–4.
 	frames := 1 + r.IntN(3) + r.IntN(3) + r.IntN(2)*r.IntN(3)
 	for f := range frames {
 		path := pick(r, filePaths)
@@ -103,7 +95,6 @@ func eventJSON(r *rand.Rand) string {
 	}
 	b.WriteString(`]}}]},`)
 
-	// Breadcrumbs: 0–4, most 1–2.
 	b.WriteString(`"breadcrumbs":{"values":[`)
 	crumbs := r.IntN(3) + r.IntN(2)*r.IntN(3)
 	for c := range crumbs {

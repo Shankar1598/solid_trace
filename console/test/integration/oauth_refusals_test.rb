@@ -2,10 +2,6 @@
 
 require "test_helper"
 
-# The refusals of sign-in through the browser: a bad client or redirect URI
-# shows an error page and never sends the browser on; other bad parameters
-# go back to the client with an OAuth error; a code exchange with any wrong
-# value fails; and a confidential client must authenticate.
 class OauthRefusalsTest < ActionDispatch::IntegrationTest
   include IntegrationTestHelper
   include PasskeyTestHelper
@@ -17,8 +13,6 @@ class OauthRefusalsTest < ActionDispatch::IntegrationTest
     create(:organization_user, organization: @acme, user: @user, role: :admin)
     open_console_at
   end
-
-  # A bad client or redirect URI
 
   test "an unknown, missing or unregistered client or redirect URI shows the error page and never redirects, before and after sign-in" do
     client_id = registered_client
@@ -92,8 +86,6 @@ class OauthRefusalsTest < ActionDispatch::IntegrationTest
     end
   end
 
-  # Other bad parameters
-
   test "after sign-in, each bad parameter goes back to the client with the OAuth error, state and iss" do
     sign_in_as @user
     client_id = registered_client
@@ -166,8 +158,6 @@ class OauthRefusalsTest < ActionDispatch::IntegrationTest
     assert_equal 0, Oauth::PendingRequest.count
     assert_equal 0, Oauth::Grant.count
   end
-
-  # Deny and the pending request
 
   test "Deny goes back to the client with access_denied, state and iss, and makes no Grant" do
     sign_in_as @user
@@ -282,23 +272,18 @@ class OauthRefusalsTest < ActionDispatch::IntegrationTest
       assert_equal "Oauth/Error", response.parsed_body["component"]
       assert_nil response.headers["X-Inertia-Location"]
 
-      # The same user from another address.
       deny(approval_page(client_id)["request"], ip: "198.51.100.92")
       assert_response :too_many_requests
 
-      # Another user from the same address.
       delete session_url
       sign_in_as other
       deny(approval_page(client_id)["request"])
       assert_response :too_many_requests
 
-      # Another user from another address.
       deny(approval_page(client_id)["request"], ip: "10.100.0.3")
       assert_response :conflict
     end
   end
-
-  # The code exchange
 
   test "the code exchange answers invalid_grant for an unknown or missing code, a wrong code_verifier, client_id or redirect_uri" do
     code = approved_code
@@ -404,8 +389,6 @@ class OauthRefusalsTest < ActionDispatch::IntegrationTest
     assert_equal "unsupported_grant_type", response.parsed_body["error"]
   end
 
-  # Confidential clients
-
   test "a confidential client gets its client_secret once, with client_secret_expires_at 0" do
     %w[client_secret_basic client_secret_post].each do |method|
       register(client_name: "Server app", redirect_uris: [ "https://app.example.com/callback" ], token_endpoint_auth_method: method)
@@ -460,7 +443,6 @@ class OauthRefusalsTest < ActionDispatch::IntegrationTest
 
     [ basic(client_id, "#{secret}x"), basic(client_id, ""), basic("nobody", secret), {},
       { "Authorization" => "Basic not-base64!" }, { "Authorization" => "Bearer #{secret}" },
-      # Parts that are not UTF-8, form-encoded or raw.
       raw_basic("%FF:x"), raw_basic("\xFF\xFE:x".b), raw_basic("#{client_id}:%FF") ].each do |headers|
       exchange(code, client_id: (client_id unless headers.key?("Authorization")), headers: headers)
       assert_response :unauthorized, headers.inspect
@@ -475,7 +457,6 @@ class OauthRefusalsTest < ActionDispatch::IntegrationTest
     assert_equal "invalid_client", response.parsed_body["error"]
     assert_equal 'Basic realm="SolidTrace"', response.headers["WWW-Authenticate"]
 
-    # Basic for one client with the client_id of another.
     exchange(code, client_id: registered_client, headers: basic(client_id, secret))
     assert_response :unauthorized
     assert_equal "invalid_client", response.parsed_body["error"]
@@ -506,8 +487,6 @@ class OauthRefusalsTest < ActionDispatch::IntegrationTest
     assert_equal "invalid_client", response.parsed_body["error"]
   end
 
-  # Limits and errors
-
   test "/oauth/token is limited to 60 a minute for each IP address and for each client_id" do
     store = ActiveSupport::Cache::MemoryStore.new
     Oauth::TokensController.cache_store.stub(:increment, ->(*args, **options) { store.increment(*args, **options) }) do
@@ -521,19 +500,15 @@ class OauthRefusalsTest < ActionDispatch::IntegrationTest
       assert_equal "invalid_request", response.parsed_body["error"]
       assert response.parsed_body["error_description"].present?
 
-      # The same client_id from another address.
       exchange("unknown", client_id: "client-a", headers: { "REMOTE_ADDR" => "198.51.100.92" })
       assert_response :too_many_requests
 
-      # The client_id in Basic counts as the client_id.
       exchange("unknown", client_id: nil, headers: basic("client-a", "x").merge("REMOTE_ADDR" => "198.51.100.92"))
       assert_response :too_many_requests
 
-      # Another client_id from the same address.
       exchange("unknown", client_id: "client-b")
       assert_response :too_many_requests
 
-      # Another client_id from another address.
       exchange("unknown", client_id: "client-b", headers: { "REMOTE_ADDR" => "10.100.0.3" })
       assert_response :unauthorized
     end
@@ -595,12 +570,10 @@ class OauthRefusalsTest < ActionDispatch::IntegrationTest
     { "Authorization" => "Basic #{Base64.strict_encode64(pair)}" }
   end
 
-  # Authorization: Basic with pair as it is, not form-encoded.
   def raw_basic(pair)
     { "Authorization" => "Basic #{Base64.strict_encode64(pair)}" }
   end
 
-  # A code from a signed-in Approve with this PKCE challenge.
   def approved_code(organization: @acme, challenge: CHALLENGE)
     return super(organization: organization) if challenge == CHALLENGE
 

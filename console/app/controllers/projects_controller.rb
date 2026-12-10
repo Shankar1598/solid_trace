@@ -48,9 +48,6 @@ class ProjectsController < ApplicationController
     end
   end
 
-  # Deletes the Project with its Issues, keys, Monitors and Dashboard charts.
-  # EventStore deletes its Logs and Events in its next daily cleanups, once the
-  # Project's row is gone.
   def destroy
     authorize @project
 
@@ -60,9 +57,6 @@ class ProjectsController < ApplicationController
 
   private
 
-  # The Factory section, only with a Dispatcher URL. The page loads the
-  # settings after it shows, so a Dispatcher that does not answer never
-  # slows the page.
   def factory_props
     return {} unless Dispatcher.on?
 
@@ -74,7 +68,6 @@ class ProjectsController < ApplicationController
       },
       factory: InertiaRails.defer do
         section = FactorySettings.new(user: current_user, project: @project).section(admin: policy(@project).update?)
-        # Settings that a save with the CLI or the API made have not passed Console yet.
         FactoryDashboard.make_once(organization: @current_org, user: current_user) if section[:settings]
         section
       end,

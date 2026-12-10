@@ -21,26 +21,11 @@ import (
 	"github.com/solidtrace/factory/internal/factorytest"
 )
 
-// The factory demo (bin/factory-demo): the real Dispatcher and the real
-// wrapper with the Seam 3 fakes, connected to the person's running dev
-// SolidTrace, with six Runs of different outcomes to look at in Console.
-//
-//	flowstack demo up     set up, start the Runs, wait for Ctrl-C, put back
-//	flowstack demo down   stop a running demo, and put back what it changed
-//
-// Console's side of the set-up is the rake tasks in
-// console/lib/tasks/factory_demo.rake. The demo keeps what it changed in
-// console/tmp/factory-demo.json until it has put it back, so a demo that
-// died (SIGKILL, a power cut) is cleaned up by the next up or down.
-
-// token is an API token that the rake task made.
 type token struct {
 	ID     int    `json:"id"`
 	Secret string `json:"secret,omitempty"`
 }
 
-// demoState is what the rake task made and the demo changed. The Console
-// task's "down" reads it too; the secrets are not kept in the file.
 type demoState struct {
 	PID           int    `json:"pid"`
 	Org           string `json:"org"`
@@ -91,7 +76,6 @@ func runDemo(args []string) int {
 	return demoUp(f)
 }
 
-// findConsole looks for console/ in the working directory and above.
 func findConsole() (string, error) {
 	dir, err := os.Getwd()
 	if err != nil {
@@ -136,7 +120,6 @@ func writeState(f demoFlags, s *demoState) error {
 	return os.WriteFile(statePath(f), data, 0o600)
 }
 
-// rails runs a rake task of Console and gives its last line of output.
 func rails(f demoFlags, task string, env ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
@@ -152,8 +135,6 @@ func rails(f demoFlags, task string, env ...string) (string, error) {
 	return strings.TrimSpace(lines[len(lines)-1]), nil
 }
 
-// putBack puts back the settings, deletes the tokens, and forgets the
-// state. It is safe to call it again.
 func putBack(f demoFlags, s *demoState) error {
 	data, _ := json.Marshal(s)
 	if _, err := rails(f, "factory_demo:down", "DEMO_STATE="+string(data)); err != nil {
@@ -173,8 +154,6 @@ func alive(pid int) bool {
 	return err == nil || errors.Is(err, syscall.EPERM)
 }
 
-// isDemo is true when the process is a demo of this program (so that a
-// process that has an old demo's pid is not stopped).
 func isDemo(pid int) bool {
 	cmdline, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/cmdline")
 	return err == nil && bytes.Contains(cmdline, []byte("demo\x00up"))
@@ -203,7 +182,6 @@ func demoDown(f demoFlags) int {
 			return 1
 		}
 	}
-	// A demo that ended by itself has put back and removed its state.
 	if s, err = readState(f); err != nil {
 		fmt.Fprintln(os.Stderr, "demo:", err)
 		return 1
@@ -258,8 +236,6 @@ func demoUp(f demoFlags) int {
 		fmt.Fprintln(os.Stderr, "demo:", err)
 		return 1
 	}
-	// The first cleanup is the last one: after the Dispatcher stops and
-	// sends its last events with its token.
 	t.Cleanup(func() {
 		tell("Putting back the settings...")
 		if err := putBack(f, &state); err != nil {
@@ -312,12 +288,10 @@ func demoUp(f demoFlags) int {
 	code := 0
 	switch {
 	case ctx.Err() != nil:
-		// Ctrl-C while the Runs start.
 	case err != nil:
 		fmt.Fprintf(os.Stderr, "demo: %v\nDispatcher log:\n%s", err, env.Logs())
 		code = 1
 	default:
-		// One Run closes, so that the starter Factory Dashboard has a closed event to draw.
 		tell("Merging the PR of the first Run on the fake Forge...")
 		if err := s.MergeFirstPR(ctx, env, runs[0]); err != nil {
 			fmt.Fprintf(os.Stderr, "demo: the merge did not close the first Run (the Dashboard stays empty): %v\n", err)

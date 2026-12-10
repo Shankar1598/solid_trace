@@ -20,12 +20,6 @@ import (
 	"github.com/solidtrace/factory/internal/fakeforge"
 )
 
-// Dev environments: a Run of the kind environment, whose Execution is the
-// run user's login shell in an hc terminal, with no harness.
-
-// environmentEnv is an environment with the environment kind dev-local,
-// whose VM commands do nothing, and the Project shop with the factory
-// file.
 func environmentEnv(t *testing.T, factoryFile string) (*factorytest.Env, *factorytest.Person) {
 	t.Helper()
 	env := factorytest.New(t, factorytest.Executions, func(e *factorytest.Env) {
@@ -42,15 +36,11 @@ func environmentEnv(t *testing.T, factoryFile string) (*factorytest.Env, *factor
 
 var readyLine = regexp.MustCompile(`(?m)^Dev environment (\S+) is ready on (\S+)\.\nAttach with:\n  (.+)$`)
 
-// startEnvironment runs 'solidtrace env start' in the region local, and
-// gives the Run id, after the shell is ready, and the shell's terminal.
 func startEnvironment(t *testing.T, env *factorytest.Env, p *factorytest.Person) (id, terminal string) {
 	t.Helper()
 	return startNthEnvironment(t, env, p, 1)
 }
 
-// startNthEnvironment is startEnvironment for the nth terminal of the
-// fake hc, with more arguments of 'solidtrace env start'.
 func startNthEnvironment(t *testing.T, env *factorytest.Env, p *factorytest.Person, n int,
 	args ...string) (id, terminal string) {
 	t.Helper()
@@ -71,8 +61,6 @@ func startNthEnvironment(t *testing.T, env *factorytest.Env, p *factorytest.Pers
 	return m[1], terminal
 }
 
-// userShell is the login shell of the user name, as getent passwd gives
-// it.
 func userShell(t *testing.T, name string) string {
 	t.Helper()
 	out, err := exec.Command("getent", "passwd", name).Output()
@@ -83,7 +71,6 @@ func userShell(t *testing.T, name string) string {
 	return fields[6]
 }
 
-// eventsWait waits until the Run has n events of kind, and gives them.
 func eventsWait(t *testing.T, env *factorytest.Env, id, kind string, n int) []map[string]any {
 	t.Helper()
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
@@ -108,8 +95,6 @@ func TestADevEnvironmentIsALoginShellAndItsStopSavesTheWorkOfItsSubmodule(t *tes
 	id, terminal := startEnvironment(t, env, ana)
 	run := getRun(t, ana, id)
 	execution := run.Executions[0].ID
-	// The environment setup command ran, not the task Run's, and its
-	// background work did not hold the start.
 	if b, err := os.ReadFile(filepath.Join(env.Runner.Home(execution), "setup.txt")); err != nil ||
 		string(b) != "started\n" {
 		t.Errorf("the setup command wrote %q, %v", b, err)
@@ -137,7 +122,6 @@ func TestADevEnvironmentIsALoginShellAndItsStopSavesTheWorkOfItsSubmodule(t *tes
 		t.Errorf("solidtrace env list: exit %d\n%s%s", list.Code, list.Stdout, list.Stderr)
 	}
 
-	// The person works in the shell, with no commit.
 	typeLine(t, env, terminal, "echo hello-$((40+2))", "hello-42")
 	typeLine(t, env, terminal, "echo changed > vendor/lib/lib.rb && echo top > app.txt && echo done-1", "done-1")
 
@@ -172,9 +156,6 @@ func TestADevEnvironmentIsALoginShellAndItsStopSavesTheWorkOfItsSubmodule(t *tes
 	if list := ana.CLI("env", "list"); !strings.Contains(list.Stdout, "environments[0]:") {
 		t.Errorf("solidtrace env list after the stop:\n%s", list.Stdout)
 	}
-	// After the end call, the wrapper deletes the secrets, and keeps the
-	// checkout and the home on the VM's disk: the delete of the VM keeps
-	// the disk for the person's next dev environment.
 	secrets := filepath.Join(filepath.Dir(env.Runner.Socket(execution)), "secrets")
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		if _, err := os.Stat(secrets); os.IsNotExist(err) {
@@ -193,8 +174,6 @@ func TestADevEnvironmentIsALoginShellAndItsStopSavesTheWorkOfItsSubmodule(t *tes
 	}
 }
 
-// pushersSince are the people who pushed to the fake Forge after the
-// first n pushes.
 func pushersSince(env *factorytest.Env, n int) []string {
 	var users []string
 	for _, p := range env.Forge.Pushes()[n:] {
@@ -203,10 +182,6 @@ func pushersSince(env *factorytest.Env, n int) []string {
 	return users
 }
 
-// A dev environment clones, commits and saves as the person who started
-// it, with their own token, and with their name and email as Console has
-// them at the start, not at the token's set. A task Run of the same
-// person pushes with the connection's token, as the factory.
 func TestOnlyADevEnvironmentWorksWithThePersonsTokenAndIdentity(t *testing.T) {
 	env, ana := environmentEnv(t, "")
 	saveSettings(t, env, "", "")
@@ -223,7 +198,6 @@ func TestOnlyADevEnvironmentWorksWithThePersonsTokenAndIdentity(t *testing.T) {
 		t.Errorf("the task Run's commit is by %q, want the factory", got)
 	}
 
-	// Ana changes her name and email in Console after she set her token.
 	ana.Rename("Ana Lima", "ana.lima@example.com")
 	env.Clock.Advance(time.Minute)
 	id, terminal := startEnvironment(t, env, ana)
@@ -251,8 +225,6 @@ func TestOnlyADevEnvironmentWorksWithThePersonsTokenAndIdentity(t *testing.T) {
 	}
 }
 
-// A person who leaves the shell gets a new one: only a stop or a limit
-// ends a dev environment.
 func TestADevEnvironmentStartsANewShellWhenThePersonLeavesIt(t *testing.T) {
 	env, ana := environmentEnv(t, "")
 	id, terminal := startEnvironment(t, env, ana)
@@ -267,8 +239,6 @@ func TestADevEnvironmentStartsANewShellWhenThePersonLeavesIt(t *testing.T) {
 	}
 }
 
-// A shell that exits 3 times in a row at once cannot start: the dev
-// environment ends.
 func TestADevEnvironmentEndsWhenItsShellExitsThreeTimesInARowAtOnce(t *testing.T) {
 	env, ana := environmentEnv(t, "")
 	id, terminal := startEnvironment(t, env, ana)
@@ -287,9 +257,6 @@ func TestADevEnvironmentEndsWhenItsShellExitsThreeTimesInARowAtOnce(t *testing.T
 	}
 }
 
-// A setup command that fails ends the dev environment: the end says why,
-// with the end of the command's output, and 'solidtrace env start' says
-// that the dev environment is not ready.
 func TestADevEnvironmentWhoseSetupCommandFailsEndsWithItsOutput(t *testing.T) {
 	env, ana := environmentEnv(t, "[environment]\n"+`setup = "echo the-stack-did-not-start; exit 7"`+"\n")
 	got := ana.CLI("env", "start", "--dispatcher", env.URL(), "--project", "shop", "--region", "local")
@@ -311,8 +278,6 @@ func TestADevEnvironmentWhoseSetupCommandFailsEndsWithItsOutput(t *testing.T) {
 	}
 }
 
-// utmpLogin is a utmp record of a login session of the process pid on
-// the terminal line.
 func utmpLogin(pid int, line string) []byte {
 	r := make([]byte, 384)
 	binary.NativeEndian.PutUint16(r[0:2], 7)
@@ -321,7 +286,6 @@ func utmpLogin(pid int, line string) []byte {
 	return r
 }
 
-// machineFile writes body to the file path of the fake machine root.
 func machineFile(t *testing.T, root, path, body string) string {
 	t.Helper()
 	path = filepath.Join(root, path)
@@ -334,9 +298,6 @@ func machineFile(t *testing.T, root, path, body string) string {
 	return path
 }
 
-// shellOnPTS8 makes pts/8 (tty_nr 136:8) the controlling terminal of the
-// shell of the terminal on the fake machine, and gives the file that the
-// shell's terminal shows.
 func shellOnPTS8(t *testing.T, env *factorytest.Env, terminal string) string {
 	t.Helper()
 	b, _ := os.ReadFile(filepath.Join(env.Runner.TakeOver.Dir(), terminal, "pid"))
@@ -346,8 +307,6 @@ func shellOnPTS8(t *testing.T, env *factorytest.Env, terminal string) string {
 	return machineFile(t, root, "dev/pts/8", "")
 }
 
-// logInOnPTS7 logs Ana in on pts/7 of the fake machine, with this test's
-// process as the session's process, and gives the file that pts/7 shows.
 func logInOnPTS7(t *testing.T, env *factorytest.Env) string {
 	t.Helper()
 	root := env.Runner.MachineRoot()
@@ -356,16 +315,12 @@ func logInOnPTS7(t *testing.T, env *factorytest.Env) string {
 	return machineFile(t, root, "dev/pts/7", "")
 }
 
-// The lines of the wrapper's log when the scan of the machine changes.
 const (
 	noOneLine    = "wrapper: no one is on the machine; the idle time counts"
 	pts7Line     = "wrapper: on the machine: 0 hc connect, the login sessions [pts/7]"
 	scanFailLine = "wrapper: read who is on the machine; no idle time counts until it works"
 )
 
-// waitForScan waits until the wrapper's log of the Execution has line n
-// times. Each scan of the machine that saw a change logs a line, so a
-// test knows that the wrapper saw the machine at the clock's time.
 func waitForScan(t *testing.T, env *factorytest.Env, execution, line string, n int) {
 	t.Helper()
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
@@ -379,7 +334,6 @@ func waitForScan(t *testing.T, env *factorytest.Env, execution, line string, n i
 	}
 }
 
-// waitForWarning waits until the terminal file shows the warning.
 func waitForWarning(t *testing.T, env *factorytest.Env, execution, file, warning string) {
 	t.Helper()
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
@@ -393,28 +347,20 @@ func waitForWarning(t *testing.T, env *factorytest.Env, execution, file, warning
 	}
 }
 
-// With no hc connect and no login session for its idle limit, a dev
-// environment ends: first a warning to its shell and to each login
-// session, then the end, with the WIP save. A login session keeps it.
 func TestADevEnvironmentWithNoOneOnItsMachineEndsAtItsIdleLimitAfterAWarning(t *testing.T) {
 	env, ana := environmentEnv(t, "[environment]\nidle = \"15m\"\n")
 	id, terminal := startEnvironment(t, env, ana)
 	execution := getRun(t, ana, id).Executions[0].ID
 	root := env.Runner.MachineRoot()
-	// The first scan after the shell is ready saw no one: the next scan is
-	// after the clock moves.
 	waitForScan(t, env, execution, noOneLine, 1)
 	shell := shellOnPTS8(t, env, terminal)
 	login := logInOnPTS7(t, env)
 
-	// Logged in for longer than the idle limit: the dev environment stays.
 	env.Clock.Advance(20 * time.Minute)
 	waitForScan(t, env, execution, pts7Line, 1)
 	if run := getRun(t, ana, id); run.State != dispatcherapi.StateTakenOver {
 		t.Fatalf("with a login session, the dev environment is %s (%s)", run.State, run.Reason)
 	}
-	// Ana logs out: after 6 minutes (less than 10 minutes before the end),
-	// the warning goes to the shell.
 	if err := os.Remove(filepath.Join(root, "run", "utmp")); err != nil {
 		t.Fatal(err)
 	}
@@ -436,8 +382,6 @@ func TestADevEnvironmentWithNoOneOnItsMachineEndsAtItsIdleLimitAfterAWarning(t *
 	}
 }
 
-// While the scan of the machine fails, no idle time counts: the idle
-// time counts from the last scan that failed.
 func TestNoIdleTimeCountsWhileTheScanOfTheMachineFails(t *testing.T) {
 	env, ana := environmentEnv(t, "[environment]\nidle = \"15m\"\n")
 	id, terminal := startEnvironment(t, env, ana)
@@ -445,7 +389,6 @@ func TestNoIdleTimeCountsWhileTheScanOfTheMachineFails(t *testing.T) {
 	waitForScan(t, env, execution, noOneLine, 1)
 	shell := shellOnPTS8(t, env, terminal)
 
-	// With no proc/, the scan fails.
 	proc := filepath.Join(env.Runner.MachineRoot(), "proc")
 	if err := os.Rename(proc, proc+".off"); err != nil {
 		t.Fatal(err)
@@ -463,12 +406,8 @@ func TestNoIdleTimeCountsWhileTheScanOfTheMachineFails(t *testing.T) {
 	}
 }
 
-// Before the shell is ready (the clone and the setup command), no idle
-// time counts: the idle time counts from the first check after the shell
-// is ready.
 func TestNoIdleTimeCountsBeforeTheShellIsReady(t *testing.T) {
 	dir := t.TempDir()
-	// As root, the run user writes here.
 	if err := os.Chmod(dir, 0o777); err != nil {
 		t.Fatal(err)
 	}
@@ -487,7 +426,6 @@ func TestNoIdleTimeCountsBeforeTheShellIsReady(t *testing.T) {
 			t.Fatalf("the setup command did not start: %d %s\n%s", a.Status, a.Body, env.Logs())
 		}
 	}
-	// A slow setup command: 20 minutes, more than the idle limit.
 	env.Clock.Advance(20 * time.Minute)
 	if err := os.WriteFile(release, nil, 0o644); err != nil {
 		t.Fatal(err)
@@ -504,9 +442,6 @@ func TestNoIdleTimeCountsBeforeTheShellIsReady(t *testing.T) {
 		"*** SolidTrace: This dev environment ends in 9m: no one was attached or logged in for 6m")
 }
 
-// The wrapper scans the machine each 15 seconds of its clock, not at
-// each check of the limits (each 20 ms in a test): a scan reads the
-// command line of each process.
 func TestTheWrapperScansTheMachineEach15Seconds(t *testing.T) {
 	env, ana := environmentEnv(t, "")
 	id, _ := startEnvironment(t, env, ana)
@@ -523,7 +458,6 @@ func TestTheWrapperScansTheMachineEach15Seconds(t *testing.T) {
 	waitForScan(t, env, execution, pts7Line, 1)
 }
 
-// The warning before the total limit goes to each login session too.
 func TestTheTotalLimitWarningGoesToEachLoginSession(t *testing.T) {
 	env, ana := environmentEnv(t, "[environment]\ntotal = \"30m\"\n")
 	id, _ := startEnvironment(t, env, ana)
@@ -535,8 +469,6 @@ func TestTheTotalLimitWarningGoesToEachLoginSession(t *testing.T) {
 		"*** SolidTrace: This dev environment ends in 9m, at its total limit of 30m.")
 }
 
-// stopEnvironment stops the dev environment id, and waits until it is
-// stopped.
 func stopEnvironment(t *testing.T, env *factorytest.Env, p *factorytest.Person, id string) {
 	t.Helper()
 	if got := p.CLI("stop", "--dispatcher", env.URL(), id); got.Code != 0 {
@@ -545,9 +477,6 @@ func stopEnvironment(t *testing.T, env *factorytest.Env, p *factorytest.Person, 
 	waitFor(t, env, p, id, dispatcherapi.StateStopped)
 }
 
-// workAndStop starts the first dev environment of the Project shop, which
-// has the submodule vendor/lib, changes a file of the checkout and a file
-// of the submodule with no commit, and stops it. It gives the Run id.
 func workAndStop(t *testing.T) (*factorytest.Env, *factorytest.Person, string) {
 	t.Helper()
 	env, ana := environmentEnv(t, "")
@@ -559,11 +488,6 @@ func workAndStop(t *testing.T) (*factorytest.Env, *factorytest.Person, string) {
 	return env, ana, first
 }
 
-// The next dev environment of the same branch restores the work that the
-// last one did not commit, in the checkout and in the submodule, and its
-// first shell says so: a new shell after the person leaves it does not.
-// A dev environment started with --fresh has a clean checkout, and its
-// shell is the login shell alone.
 func TestTheNextDevEnvironmentOfTheBranchRestoresTheLastSave(t *testing.T) {
 	env, ana, first := workAndStop(t)
 
@@ -597,8 +521,6 @@ func TestTheNextDevEnvironmentOfTheBranchRestoresTheLastSave(t *testing.T) {
 	}
 }
 
-// expectLoginShellAlone checks that the terminal runs the run user's
-// login shell, with no line about a restore before it.
 func expectLoginShellAlone(t *testing.T, env *factorytest.Env, terminal string) {
 	t.Helper()
 	var argv []string
@@ -609,9 +531,6 @@ func expectLoginShellAlone(t *testing.T, env *factorytest.Env, terminal string) 
 	}
 }
 
-// A dev environment with no --branch is of the repository's default
-// branch: the next dev environment of that branch by its name restores
-// its save.
 func TestADevEnvironmentOfTheDefaultBranchRestoresTheSaveOfOneWithNoBranch(t *testing.T) {
 	env, ana, first := workAndStop(t)
 
@@ -622,9 +541,6 @@ func TestADevEnvironmentOfTheDefaultBranchRestoresTheSaveOfOneWithNoBranch(t *te
 	}
 }
 
-// A dev environment that the person did not change saves nothing at its
-// end, and does not hide the last save: the next dev environment of the
-// branch restores it.
 func TestADevEnvironmentWithNoSaveDoesNotHideTheLastSave(t *testing.T) {
 	env, ana, first := workAndStop(t)
 	second, _ := startNthEnvironment(t, env, ana, 2, "--fresh")
@@ -637,10 +553,6 @@ func TestADevEnvironmentWithNoSaveDoesNotHideTheLastSave(t *testing.T) {
 	}
 }
 
-// forgeSave is what the agent of a task Run can do with the forge token:
-// it force-pushes to the WIP ref of the dev environment run, in the
-// Forge's repository repo, a commit with the subject and the parent of the
-// save there, and a tree with files changed on the branch main.
 func forgeSave(t *testing.T, env *factorytest.Env, repo, run string, files map[string]string) {
 	t.Helper()
 	ref := "refs/agent-wip/" + run
@@ -656,12 +568,6 @@ func forgeSave(t *testing.T, env *factorytest.Env, repo, run string, files map[s
 	env.Forge.Git(repo, "update-ref", ref, forged)
 }
 
-// The agent of a task Run has the forge token, and can push a commit of
-// its choice, with the subject of a save, to the WIP ref of a dev
-// environment, of the checkout or of a submodule. The next dev
-// environment of the branch does not restore it: the wrapper of a dev
-// environment recorded each commit that it saved, and the restore takes
-// only a recorded commit. The shell says what did not come back.
 func TestTheNextDevEnvironmentDoesNotRestoreASaveThatItsWrapperDidNotRecord(t *testing.T) {
 	for _, c := range []struct {
 		name, repo, file, want, line string
@@ -694,9 +600,6 @@ func TestTheNextDevEnvironmentDoesNotRestoreASaveThatItsWrapperDidNotRecord(t *t
 	}
 }
 
-// shellLine is the first line that the terminal shows before the login
-// shell ("": none): the line about the restore. The line about the kept
-// disk of the last VM comes after it.
 func shellLine(t *testing.T, env *factorytest.Env, terminal string) string {
 	t.Helper()
 	var argv []string
@@ -708,10 +611,6 @@ func shellLine(t *testing.T, env *factorytest.Env, terminal string) string {
 	return first
 }
 
-// When the base branch has a commit that came after the save, the next
-// dev environment merges the save onto it (a 3-way merge): the work and
-// the new commit are both there, the branch is at the new commit, and the
-// shell says so.
 func TestTheNextDevEnvironmentRestoresASaveOnTopOfTheNewCommitsOfTheBranch(t *testing.T) {
 	env, ana, first := workAndStop(t)
 	env.Forge.Push("example/shop", "main", map[string]string{"other.txt": "other\n"}, "A commit after the save")
@@ -735,9 +634,6 @@ func TestTheNextDevEnvironmentRestoresASaveOnTopOfTheNewCommitsOfTheBranch(t *te
 	}
 }
 
-// When the save conflicts with a commit of the base branch that came
-// after it, the commit wins: the next dev environment does not restore
-// the save, keeps it in its own ref, and its shell says where it is.
 func TestTheNextDevEnvironmentDoesNotRestoreASaveThatConflictsWithTheBranch(t *testing.T) {
 	env, ana, first := workAndStop(t)
 	env.Forge.Push("example/shop", "main", map[string]string{"app.txt": "other\n"}, "A commit after the save")
@@ -762,11 +658,6 @@ func TestTheNextDevEnvironmentDoesNotRestoreASaveThatConflictsWithTheBranch(t *t
 	}
 }
 
-// The time of the total limit's warning passes while the setup command
-// runs (a slow setup, or a VM that came back late in the Run's 12
-// hours): no shell is there, and no one is logged in. The warning waits
-// for the shell, and the people on the machine get it before the total
-// end.
 func TestTheTotalWarningComesWhenTheShellIsReady(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.Chmod(dir, 0o777); err != nil {
@@ -788,8 +679,6 @@ func TestTheTotalWarningComesWhenTheShellIsReady(t *testing.T) {
 		}
 	}
 	execution := getRun(t, ana, run.ID).Executions[0].ID
-	// A slow setup: 21 minutes, into the 10 minutes before the total end.
-	// The limits tick each 20 ms: many ticks come with no shell.
 	env.Clock.Advance(21 * time.Minute)
 	time.Sleep(300 * time.Millisecond)
 	if out := env.Runner.Fake.Output(execution); strings.Contains(out, "wrapper: the warning went to") {

@@ -1,16 +1,5 @@
 # frozen_string_literal: true
 
-# Child tokens, for the Dispatcher (GLOSSARY: API token). The Dispatcher
-# sends the Dispatcher's token as Authorization: Bearer, and makes a child
-# token for one Execution, or revokes one of its children at the
-# Execution's end. ApiToken.issue_child! refuses a child that is wider than
-# its parent. Like McpController, no Session and no CSRF.
-#
-# POST /api/child_tokens takes JSON: name, scopes, expires_at, and the
-# limits agent_session_ids and project_id. It answers 201 with api_token
-# (as the API tokens page lists it) and secret, which is answered only
-# here. DELETE /api/child_tokens/:id answers 204, or 404 for a token that
-# is not a child of the caller.
 class ChildTokensController < ActionController::API
   include ApiTokenFields
 
@@ -44,15 +33,12 @@ class ChildTokensController < ActionController::API
     head :no_content
   end
 
-  # The caller's user, for the request's log line (RequestLog).
   def current_user
     @parent&.user
   end
 
   private
 
-  # The caller must be a live Dispatcher's token that acts in its
-  # Organization (not refused there for Require two-factor).
   def authenticate_parent!
     secret = request.authorization.to_s[/\ABearer +(\S+)\z/i, 1]
     bearer = BearerToken.authenticate(secret)

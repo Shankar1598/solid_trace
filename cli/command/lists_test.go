@@ -8,8 +8,6 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// listCLI runs `solidtrace <noun> list` against a Dispatcher that answers
-// the GET of path with the JSON of answer.
 func listCLI(t *testing.T, noun, path string, answer any) (int, string, string) {
 	t.Helper()
 	return dispatcherCLI(t, func(w http.ResponseWriter, r *http.Request) {
@@ -64,9 +62,6 @@ func TestTheListsAreTOONTablesWithTheirHelpLines(t *testing.T) {
 	}
 }
 
-// A person copies a webhook URL from the connections list into the
-// connection's service, so the list is a table for people, with each URL
-// bare.
 func TestTheConnectionsListIsATableWithEachWebhookURLBare(t *testing.T) {
 	code, out, stderr := listCLI(t, "connections", "/connections", dispatcherapi.Connections{Connections: []dispatcherapi.Connection{
 		{Name: "forge", Kind: "bitbucket", UpdatedAt: created, UpdatedBy: ann},

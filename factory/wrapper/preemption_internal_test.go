@@ -12,12 +12,10 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// fakeClock is a clock that moves only when the test advances it.
 type fakeClock struct {
 	mu      sync.Mutex
 	now     time.Time
 	waiters []fakeWaiter
-	// changes counts each new and each stopped waiter.
 	changes int
 }
 
@@ -59,10 +57,6 @@ func (c *fakeClock) Timer(d time.Duration) (<-chan time.Time, func()) {
 	}
 }
 
-// advanceToNext moves the clock to the earliest waiter and fires each
-// waiter that is due. It is false when no one waits, or when the waiters
-// changed since the last call: the handler's goroutines are not all
-// waiting yet.
 func (c *fakeClock) advanceToNext(seen *int) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -91,8 +85,6 @@ func (c *fakeClock) advanceToNext(seen *int) bool {
 	return true
 }
 
-// stepLog keeps the steps that the handler started, with the clock's
-// time since the notice, and when each step's context ended.
 type stepLog struct {
 	mu      sync.Mutex
 	clock   *fakeClock
@@ -107,8 +99,6 @@ func (l *stepLog) start(name string) {
 	l.started = append(l.started, name)
 }
 
-// hang is a step that never returns by itself: it waits until its
-// context ends and records the time.
 func (l *stepLog) hang(ctx context.Context, name string) {
 	l.start(name)
 	<-ctx.Done()
@@ -117,8 +107,6 @@ func (l *stepLog) hang(ctx context.Context, name string) {
 	l.mu.Unlock()
 }
 
-// waitEnded waits until n steps recorded the end of their context: a
-// step goes on after the handler moved on.
 func (l *stepLog) waitEnded(t *testing.T, n int) {
 	t.Helper()
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
@@ -134,8 +122,6 @@ func (l *stepLog) waitEnded(t *testing.T, n int) {
 	}
 }
 
-// drive runs the handler and moves the fake clock on each time that the
-// handler waits, until the handler returns.
 func drive(t *testing.T, clock *fakeClock, handle func() dispatcherapi.Preemption) dispatcherapi.Preemption {
 	t.Helper()
 	done := make(chan dispatcherapi.Preemption, 1)
@@ -150,8 +136,6 @@ func drive(t *testing.T, clock *fakeClock, handle func() dispatcherapi.Preemptio
 		if time.Now().After(deadline) {
 			t.Fatal("the handler did not return in 10 s of real time")
 		}
-		// Each goroutine of the handler gets time to start its wait
-		// before the clock moves.
 		time.Sleep(10 * time.Millisecond)
 		clock.advanceToNext(&seen)
 	}
@@ -285,8 +269,6 @@ func TestAStepThatFailsIsAProblemAndTheNextStepsStillRun(t *testing.T) {
 	}
 }
 
-// A notice that the wrapper takes late (the read of the notice after a
-// SIGTERM) leaves less time: the hard limit counts from the notice.
 func TestTheHardLimitCountsFromTheNoticeNotFromTheStartOfTheHandler(t *testing.T) {
 	clock := newFakeClock()
 	notice := clock.Now().Add(-95 * time.Second)
@@ -315,9 +297,6 @@ func TestTheHardLimitCountsFromTheNoticeNotFromTheStartOfTheHandler(t *testing.T
 	}
 }
 
-// A marker or a read of the last checkpoint that does not return (a
-// stdin write that blocks, a saver that hangs) holds the handler for at
-// most markLimit each, and the next steps still run.
 func TestAMarkerOrACheckpointReadThatHangsDoesNotStopTheNextSteps(t *testing.T) {
 	clock := newFakeClock()
 	notice := clock.Now()

@@ -13,12 +13,8 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// The work-in-progress save on a real clone: what the remote gets, and
-// what stays as it was in the agent's checkout.
-
 const saveRunID = "run1"
 
-// commitFiles commits files in the clone at dir.
 func commitFiles(t *testing.T, dir string, files map[string]string, message string) {
 	t.Helper()
 	writeFiles(t, dir, files)
@@ -39,9 +35,6 @@ func writeFiles(t *testing.T, dir string, files map[string]string) {
 	}
 }
 
-// savingExecution is an Execution after its setup: a clone, on the Run's
-// branch, of a remote whose main has these files. It gives the Execution
-// and the remote.
 func savingExecution(t *testing.T, files map[string]string, change func(*dispatcherapi.Task)) (*execution, string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -67,7 +60,6 @@ func savingExecution(t *testing.T, files map[string]string, change func(*dispatc
 	return e, remote
 }
 
-// agentState is what the agent sees of its checkout.
 func agentState(t *testing.T, checkout string) string {
 	t.Helper()
 	path := gitRun(t, "-C", checkout, "rev-parse", "--path-format=absolute", "--git-path", "index")
@@ -152,8 +144,6 @@ func TestTheWIPCommitMessageHasTheTimeTheRunTheExecutionTheReasonAndSkipCI(t *te
 	}
 }
 
-// The agent works while a checkpoint runs: an untracked file that goes
-// after the save listed it does not stop the save.
 func TestAnUntrackedFileThatGoesDuringTheSaveDoesNotStopTheSave(t *testing.T) {
 	e, remote := savingExecution(t, nil, nil)
 	writeFiles(t, e.checkout, map[string]string{"kept.txt": "kept\n", "gone.txt": "gone\n"})
@@ -161,8 +151,6 @@ func TestAnUntrackedFileThatGoesDuringTheSaveDoesNotStopTheSave(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A git that deletes gone.txt right after the save lists the
-	// untracked files.
 	bin := t.TempDir()
 	script := "#!/bin/sh\n" + shellQuote(real) + " \"$@\"; code=$?\n" +
 		"case \" $* \" in *\" --others \"*) case \" $* \" in *\" --ignored \"*) ;; *) rm -f " +

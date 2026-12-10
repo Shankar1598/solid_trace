@@ -1,10 +1,5 @@
 # frozen_string_literal: true
 
-# Signing in's second step: after a right password, a user with Two-factor
-# gives a code, a Recovery code or an answer from one of their Passkeys here
-# (User#pass_second_step says what it accepts) within five minutes, and
-# only then gets a Session, with the Remember me they chose. Rate-limited as
-# signing in is.
 class SecondStepsController < ApplicationController
   include UsesPasskeys
 
@@ -19,13 +14,10 @@ class SecondStepsController < ApplicationController
   def new
     render inertia: "Sessions/SecondStep", props: {
       authenticator_app: @user.authenticator_app?,
-      # Whether "Use a passkey" can work: a page at the Console URL, and a
-      # Passkey of the user's for its host.
       passkey: passkeys_here? && @user.passkeys.exists?(host: passkey_offer.host),
     }
   end
 
-  # Options asking for an answer from one of the pending user's Passkeys.
   def passkey_options
     render json: passkey_proof_options(@user, :second_step)
   end

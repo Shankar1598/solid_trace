@@ -2,8 +2,6 @@
 
 require "test_helper"
 
-# Console's URL and ingest's URL: the instance setting, else the env var, else
-# the request's address (Console) or Console's host at port 4000 (ingest).
 class PublicUrlsTest < ActiveSupport::TestCase
   REQUEST = "http://10.0.0.5:3000"
 

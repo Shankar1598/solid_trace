@@ -8,7 +8,6 @@ import (
 	"github.com/solidtrace/cli/agenttask"
 )
 
-// docs/agent-sessions.md quotes the instruction that the agents get.
 func TestTheDocsQuoteTheInstruction(t *testing.T) {
 	docs, err := os.ReadFile("../../docs/agent-sessions.md")
 	if err != nil {

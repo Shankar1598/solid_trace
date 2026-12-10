@@ -2,14 +2,10 @@
 
 require "test_helper"
 
-# The email settings tools: the install's SMTP server and sender, which only
-# an instance admin reads or changes, as on Settings → Email (ADR 0015). They
-# take no Organization, and never answer the password.
 class McpEmailSettingsToolsTest < ActiveSupport::TestCase
   include McpTestHelper
   include ActionMailer::TestHelper
 
-  # An SMTP server that refuses to sign in.
   class RefusingSmtp
     def initialize(_settings); end
 

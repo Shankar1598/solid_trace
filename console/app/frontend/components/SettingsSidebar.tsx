@@ -40,7 +40,6 @@ function useSettingsItems() {
         }
       ]
     },
-    // The install's settings, which apply to every Organization: only an instance admin sees them.
     ...(current_user?.instance_admin ? [{
       group: 'Install',
       items: [
@@ -78,11 +77,9 @@ function useSettingsItems() {
   ]
 }
 
-/** Below md, where the sidebar is hidden: the same pages as a row of tabs that scrolls sideways. */
 export function SettingsTabs() {
   const settingsItems = useSettingsItems()
   const row = useRef<HTMLElement>(null)
-  // The current page's tab may sit past the edge: bring it into the row.
   useEffect(() => {
     row.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   })
@@ -117,12 +114,10 @@ export function SettingsSidebar() {
   return (
     <div className="w-64 flex-shrink-0 border-r bg-card h-full hidden md:block">
       <div className="flex flex-col h-full">
-        {/* Header */}
         <div className="h-14 flex items-center px-6 border-b">
           <span className="text-sm font-semibold">Settings</span>
         </div>
 
-        {/* Navigation */}
         <div className="flex-1 py-6 px-3 space-y-6 overflow-y-auto">
           {settingsItems.map((group) => (
             <div key={group.group} className="space-y-2">

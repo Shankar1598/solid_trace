@@ -9,8 +9,6 @@ import (
 	"time"
 )
 
-// seedTwoProjects gives Project 123 the language Logs, fy late among them,
-// and an Event, and Project 456 a Log and an Event of its own.
 func seedTwoProjects(t *testing.T, env *TestEnv) {
 	t.Helper()
 	seedProjectKey(t, env.SQLitePath, 456, "other_public_key")
@@ -22,8 +20,6 @@ func seedTwoProjects(t *testing.T, env *TestEnv) {
 	env.Process(t)
 }
 
-// wideOpen widens SQL's range as far as a query can: it may, within its own
-// Project.
 const wideOpen = " SETTINGS SQL_from = '1970-01-01 00:00:00', SQL_to = '2200-01-01 00:00:00'"
 
 func TestSQLSeesOnlyItsOwnProjectsLogsAndEventsWhateverItAsks(t *testing.T) {
@@ -56,8 +52,7 @@ func TestSQLSeesOnlyItsOwnProjectsLogsAndEventsWhateverItAsks(t *testing.T) {
 		"SELECT count() FROM logs l JOIN events e ON l.project_id = e.project_id":                            {`[6]`},
 		"WITH named AS (SELECT message FROM logs), again AS (SELECT * FROM named) SELECT count() FROM again": {`[6]`},
 		"SELECT ';DROP TABLE logs' AS text -- ; DROP":                                                        {`[";DROP TABLE logs"]`},
-		// The catalogue shows only the three tables.
-		"SELECT name FROM system.tables ORDER BY name": {`["events"]`, `["logs"]`, `["spans"]`},
+		"SELECT name FROM system.tables ORDER BY name":                                                       {`["events"]`, `["logs"]`, `["spans"]`},
 		"SHOW TABLES": {`["events"]`, `["logs"]`, `["spans"]`},
 	}
 	for query, want := range cases {
@@ -66,7 +61,6 @@ func TestSQLSeesOnlyItsOwnProjectsLogsAndEventsWhateverItAsks(t *testing.T) {
 		}
 	}
 
-	// logs and events show the explorer's range, which a query may widen.
 	from, to := languageAt(10, 20), languageAt(11, 0)
 	if got, want := in("SELECT message FROM logs ORDER BY time", from, to), []string{`["bob"]`, `["cy"]`, `["fy"]`}; !slices.Equal(got, want) {
 		t.Errorf("Expected the Logs of [10:20, 11:00), got %v", got)
@@ -84,7 +78,6 @@ func TestSQLSeesOnlyItsOwnProjectsSpansInItsRange(t *testing.T) {
 	defer env.Cleanup()
 	setSQLQueries(t, env, true)
 	seedProjectKey(t, env.SQLitePath, 124, "go_public_key")
-	// Project 123's Rails request at 11:00 called Project 124's service.
 	postEnvelopeWithKey(t, env, "test_public_key", transactionFixture(t, "sentry-ruby-6.3-rails"))
 	postEnvelopeWithKey(t, env, "go_public_key", transactionFixture(t, "sentry-go-0.47"))
 	env.ProcessSpans(t)
@@ -112,7 +105,6 @@ func TestSQLSeesOnlyItsOwnProjectsSpansInItsRange(t *testing.T) {
 		}
 	}
 
-	// spans shows the explorer's range by start, which a query may widen.
 	before := languageAt(10, 0)
 	if got := in("SELECT count() FROM spans", before, before.Add(time.Hour)); !slices.Equal(got, []string{`[0]`}) {
 		t.Errorf("Expected no Spans before 11:00, got %v", got)
@@ -122,8 +114,6 @@ func TestSQLSeesOnlyItsOwnProjectsSpansInItsRange(t *testing.T) {
 	}
 }
 
-// sqlRefusal runs SQL for Project 123 that must be refused, and returns
-// the error the answer carries.
 func sqlRefusal(t *testing.T, env *TestEnv, query string) string {
 	t.Helper()
 	status, raw := runSQL(t, env, 123, sqlRequest{SQL: query, From: allTime.from, To: allTime.to})
@@ -144,7 +134,6 @@ func TestSQLCantReadAnotherTableAFileAURLTheBucketOrASystemTable(t *testing.T) {
 	db := env.ClickHouseConfig.Database
 
 	for _, sql := range []string{
-		// EventStore's other tables.
 		"SELECT * FROM log_key_counts",
 		"SELECT * FROM " + db + ".log_minute_counts",
 		"SELECT * FROM log_ingest_counts",
@@ -152,7 +141,6 @@ func TestSQLCantReadAnotherTableAFileAURLTheBucketOrASystemTable(t *testing.T) {
 		"SELECT * FROM schema_migrations",
 		"SELECT * FROM trace_index",
 		"SELECT * FROM logs WHERE project_id IN (SELECT project_id FROM log_key_counts)",
-		// The server's.
 		"SELECT * FROM system.users",
 		"SELECT * FROM system.query_log",
 		"SELECT * FROM system.processes",
@@ -160,16 +148,13 @@ func TestSQLCantReadAnotherTableAFileAURLTheBucketOrASystemTable(t *testing.T) {
 		"SELECT * FROM system.row_policies",
 		"SELECT * FROM information_schema.tables",
 		"SHOW USERS",
-		// Files: the old Log files are where file() reads.
 		"SELECT * FROM file('project=456/day=2026-10-02/hour=10/data.parquet')",
 		"SELECT file('project=456/day=2026-10-02/hour=10/data.parquet')",
-		// URLs, the bucket and other servers.
 		"SELECT * FROM url('http://127.0.0.1:4201/?query=SELECT%201', 'LineAsString')",
 		"SELECT * FROM s3('http://127.0.0.1:9000/solidtrace/clickhouse/x.bin')",
 		"SELECT * FROM s3('http://127.0.0.1:9000/solidtrace/logs/x.parquet', 'key', 'secret', 'Parquet')",
 		"SELECT * FROM remote('127.0.0.1:4200', system.users, 'default')",
 		"SELECT * FROM remote('127.0.0.1:4200', " + db + ".logs, 'solidtrace')",
-		// Other users.
 		"EXECUTE AS solidtrace SELECT * FROM log_key_counts",
 	} {
 		if got := sqlRefusal(t, env, sql); !strings.Contains(got, "Not enough privileges") {

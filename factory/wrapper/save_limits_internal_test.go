@@ -11,9 +11,6 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// What the work-in-progress save leaves out, and names.
-
-// sparseFile makes a file of size bytes that takes no disk.
 func sparseFile(t *testing.T, path string, size int64) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -29,7 +26,6 @@ func sparseFile(t *testing.T, path string, size int64) {
 	}
 }
 
-// savedFiles are the files of the save on the remote.
 func savedFiles(t *testing.T, remote string) []string {
 	t.Helper()
 	return strings.Split(gitRun(t, "--git-dir", remote, "ls-tree", "-r", "--name-only", "refs/agent-wip/"+saveRunID), "\n")
@@ -40,7 +36,6 @@ func TestASaveLeavesOutIgnoredFilesThePatternsAndBigUntrackedFilesAndNamesThem(t
 		task.SaveExclude = []string{"*.log", "tmp/"}
 	})
 	checkout := e.checkout
-	// A tracked file that .gitignore matches is still saved.
 	writeFiles(t, checkout, map[string]string{"tracked.tmp": "one\n"})
 	gitRun(t, "-C", checkout, "add", "-f", "tracked.tmp")
 	commitFiles(t, checkout, nil, "A tracked file that .gitignore matches")
@@ -79,8 +74,6 @@ func TestASaveLeavesOutIgnoredFilesThePatternsAndBigUntrackedFilesAndNamesThem(t
 	}
 }
 
-// The untracked files count to 50 MiB in git's order: the file that goes
-// over it, and each file after it, are left out.
 func TestASaveLeavesOutEachUntrackedFileAfter50MiB(t *testing.T) {
 	e, remote := savingExecution(t, nil, nil)
 	for _, name := range strings.Split("abcdefghijk", "") {
@@ -104,8 +97,6 @@ func TestASaveLeavesOutEachUntrackedFileAfter50MiB(t *testing.T) {
 	}
 }
 
-// An untracked file that git cannot read, as a container can write it, is
-// a file that the save leaves out, and does not stop the save.
 func TestASaveLeavesOutAnUntrackedFileThatGitCannotRead(t *testing.T) {
 	if os.Getuid() == 0 {
 		t.Skip("root reads each file")

@@ -1,15 +1,9 @@
-# Ships every SolidTrace container's output to the Meta Organization's Project
-# as Logs (docs/adr/0011). Vector reads it from Docker, so the services keep
-# logging to stdout and `docker compose logs` works as before.
-#
 # Run the tests below after a change:
 #   docker run --rm -v ./deploy/vector:/etc/vector:ro timberio/vector:<tag> test /etc/vector/vector.yaml
 
 sources:
   containers:
     type: docker_logs
-    # This Compose project's containers, as deploy/docker-compose.yml names
-    # them, without Vector's own.
     include_labels:
       - com.docker.compose.project=solid-trace
     exclude_containers:
@@ -24,8 +18,6 @@ transforms:
     fields:
       match: [container_id, timestamp, message]
 
-  # One Docker line becomes one Log: its time, Level and message, its Compose
-  # service as the Service and its container as an Attribute.
   lines:
     type: remap
     inputs: [once]
@@ -35,18 +27,14 @@ transforms:
 
       json, err = parse_json(line)
       if err == null && is_object(json) {
-        # Caddy, and Console's request lines and call timings. EventStore
-        # reads their time, level and msg or message.
         log = object!(json)
       } else if match(line, r'^(DEBUG|INFO|WARN|ERROR|FATAL|ANY) ') {
-        # Rails: INFO message
         parts = parse_regex!(line, r'(?s)^(?P<level>[A-Z]+) (?P<message>.*)$')
         log.level = parts.level
         log.message = parts.message
       } else {
         logfmt, err = parse_logfmt(line)
         if err == null && exists(logfmt.level) && (exists(logfmt.message) || exists(logfmt.msg)) {
-          # EventStore: timestamp=... level=info message=... caller=...
           log = logfmt
           if log.kind == "log_read_sql" {
             # logfmt has only strings; these are numbers, as in Console's
@@ -65,7 +53,6 @@ transforms:
             log.slowest_ms = to_float(log.slowest_ms) ?? log.slowest_ms
           }
         } else {
-          # Anything else, such as Puma's start-up lines or a backtrace.
           log.message = line
         }
       }
@@ -81,13 +68,11 @@ sinks:
   solidtrace:
     type: http
     inputs: [lines]
-    # Log ingest's key-only route, which finds the Project from the key.
     uri: http://127.0.0.1:4000/api/logs
     method: post
     auth:
       strategy: bearer
-      # deploy/install writes it to deploy/.env. A deleted Project's key gets
-      # a 401, and Vector drops the request. Read from the environment only
+      # Read from the environment only
       # through VECTOR_DANGEROUSLY_ALLOW_ENV_VAR_INTERPOLATION (checked on
       # 0.58.0), which docker-compose.yml sets; without it Vector sends the
       # placeholder below as written and every request gets a 401.
@@ -101,8 +86,6 @@ sinks:
         Content-Type: application/x-ndjson
     batch:
       timeout_secs: 1
-    # EventStore may not be up yet; requests are retried until it is,
-    # including on a 503 while it is busy.
     healthcheck:
       enabled: false
 

@@ -14,11 +14,6 @@ import (
 	"github.com/solidtrace/event_store/storage"
 )
 
-// AgentArtifactHandler answers Console's read of one Artifact of an
-// Agent session: a file that the agent put under artifacts/ in the Agent
-// session directory, as the Run page shows it. Console sends the
-// Organization's Agent Project, and checks that the Run's report names the
-// file.
 type AgentArtifactHandler struct {
 	files AgentDownloads
 }
@@ -27,24 +22,15 @@ func NewAgentArtifactHandler(files AgentDownloads) *AgentArtifactHandler {
 	return &AgentArtifactHandler{files: files}
 }
 
-// RegisterAgentArtifactRoute mounts the read of one Artifact on the
-// loopback query listener.
 func RegisterAgentArtifactRoute(app *fiber.App, h *AgentArtifactHandler) {
 	app.Get("/api/:project_id/agent-sessions/:session_id/artifacts", h.Show)
 }
 
 const (
 	agentArtifactTimeout = 30 * time.Second
-	// agentArtifactsDir is the folder of the Agent session directory that
-	// holds the Artifacts.
-	agentArtifactsDir = "artifacts/"
+	agentArtifactsDir    = "artifacts/"
 )
 
-// Show answers GET /api/:project_id/agent-sessions/:session_id/artifacts
-// ?path=artifacts/<name>: the stored bytes of the highest version of that
-// path, with the media type of its name. 400 for a path that is not a
-// plain path under artifacts/; 404 when the Agent session or the file is
-// not in the Project.
 func (h *AgentArtifactHandler) Show(c *fiber.Ctx) error {
 	projectID, err := parseProjectID(c)
 	if err != nil {
@@ -87,15 +73,11 @@ func (h *AgentArtifactHandler) Show(c *fiber.Ctx) error {
 	return c.Send(body.Bytes())
 }
 
-// artifactPath reports whether name is a clean relative path of a file
-// under artifacts/.
 func artifactPath(name string) bool {
 	return strings.HasPrefix(name, agentArtifactsDir) && len(name) > len(agentArtifactsDir) &&
 		path.Clean(name) == name && !strings.Contains(name, "\x00")
 }
 
-// artifactType is the media type of an Artifact by its extension,
-// application/octet-stream when it has none that is known.
 func artifactType(name string) string {
 	switch strings.ToLower(path.Ext(name)) {
 	case ".md":

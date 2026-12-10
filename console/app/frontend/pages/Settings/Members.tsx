@@ -17,8 +17,6 @@ import { toast } from 'sonner'
 
 const ROLES = { admin: 'Admin', member: 'Member' }
 
-// What taking a row away says: revoking an Invited member's invite, or
-// removing a member.
 const removal = (invited: boolean) => invited
   ? { title: 'Revoke invite', label: 'Revoke invite for', question: 'Are you sure you want to revoke this invite?', failed: 'Failed to revoke invite' }
   : { title: 'Remove member', label: 'Remove', question: 'Are you sure you want to remove this member?', failed: 'Failed to remove member' }
@@ -33,7 +31,6 @@ interface SettingsMembersProps {
       }
       role: 'admin' | 'member'
       invited: boolean
-      // Only admins get it, and only on Invited rows.
       invite_url?: string
     }>
   }
@@ -42,7 +39,6 @@ interface SettingsMembersProps {
 
 export default function SettingsMembers({ organization, can_manage_members }: SettingsMembersProps) {
   const { current_user } = usePage<SharedProps>().props
-  // The invite link to show, when the browser wouldn't copy it.
   const [shownLink, setShownLink] = useState<string | null>(null)
 
   const { data, setData, post, processing, errors, reset, transform } = useForm({
@@ -52,7 +48,6 @@ export default function SettingsMembers({ organization, can_manage_members }: Se
 
   const submitMember: React.FormEventHandler = (e) => {
     e.preventDefault()
-    // The controller reads params[:member].
     transform((data) => ({ member: data }))
     post(`/${organization.slug}/settings/organization_users`, {
       onSuccess: () => {

@@ -10,7 +10,6 @@ import (
 	"github.com/solidtrace/cli/command"
 )
 
-// tty is the controlling terminal of the process, /dev/tty.
 type tty struct {
 	file   *os.File
 	reader *bufio.Reader
@@ -30,8 +29,6 @@ func (t *tty) Write(p []byte) (int, error) { return t.file.Write(p) }
 
 func (t *tty) Close() error { return t.file.Close() }
 
-// ReadLine reads a line. hidden turns off the echo with stty, and turns it
-// on again also when ctx stops (Ctrl-C).
 func (t *tty) ReadLine(ctx context.Context, hidden bool) (string, error) {
 	if hidden {
 		saved, err := t.stty("-g")
@@ -63,7 +60,6 @@ func (t *tty) ReadLine(ctx context.Context, hidden bool) (string, error) {
 	}
 }
 
-// stty runs stty with arg on the terminal, and returns its output.
 func (t *tty) stty(arg string) (string, error) {
 	cmd := exec.Command("stty", arg)
 	cmd.Stdin = t.file

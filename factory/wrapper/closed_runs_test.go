@@ -11,17 +11,11 @@ import (
 	"github.com/solidtrace/factory/internal/fakeforge"
 )
 
-// The Dispatcher checks the PRs of Active Runs every 5 minutes of its
-// clock, and closes a Run whose PR is merged or declined, or that had no
-// activity for 30 days. A Closed Run keeps its last state.
-
 const (
 	prCheckEvery = 5 * time.Minute
 	closeAfter   = 30 * 24 * time.Hour
 )
 
-// runWithPR runs a Run whose agent opens a PR and reports done, and gives
-// the Run id and its PR on the fake forge.
 func runWithPR(t *testing.T, env *factorytest.Env, ana *factorytest.Person) (string, fakeforge.PR) {
 	t.Helper()
 	out := t.TempDir()
@@ -36,8 +30,6 @@ func runWithPR(t *testing.T, env *factorytest.Env, ana *factorytest.Person) (str
 	return id, prs[len(prs)-1]
 }
 
-// addWIPRef gives the Run a work-in-progress ref on the fake forge, as a
-// save of the Run's work makes.
 func addWIPRef(t *testing.T, env *factorytest.Env, id string) string {
 	t.Helper()
 	main, ok := env.Forge.Ref("example/shop", "refs/heads/main")
@@ -49,8 +41,6 @@ func addWIPRef(t *testing.T, env *factorytest.Env, id string) string {
 	return ref
 }
 
-// waitForKind waits up to 10 s until SolidTrace has a run event of kind
-// for the Run, and gives the Run's events.
 func waitForKind(t *testing.T, env *factorytest.Env, id, kind string) []map[string]any {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
@@ -66,7 +56,6 @@ func waitForKind(t *testing.T, env *factorytest.Env, id, kind string) []map[stri
 	}
 }
 
-// ofKind are the events of kind.
 func ofKind(events []map[string]any, kind string) []map[string]any {
 	var got []map[string]any
 	for _, ev := range events {
@@ -77,8 +66,6 @@ func ofKind(events []map[string]any, kind string) []map[string]any {
 	return got
 }
 
-// notClosed checks that the Run is not closed and has no PR outcome, in
-// the API and in its events.
 func notClosed(t *testing.T, env *factorytest.Env, ana *factorytest.Person, id, when string) {
 	t.Helper()
 	run := getRun(t, ana, id)
@@ -91,8 +78,6 @@ func notClosed(t *testing.T, env *factorytest.Env, ana *factorytest.Person, id, 
 	}
 }
 
-// closedEvent checks that the Run's last two events are the PR outcome
-// (when outcome is not "") and the close, and gives the close.
 func closedEvent(t *testing.T, env *factorytest.Env, id, state, outcome, reason string) map[string]any {
 	t.Helper()
 	events := waitForKind(t, env, id, "closed")
@@ -125,8 +110,6 @@ func TestAMergedPRGivesThePROutcomeAtTheNextCheckAndClosesTheRun(t *testing.T) {
 	wip := addWIPRef(t, env, id)
 	env.Forge.SetState("example/shop", pr.ID, "MERGED")
 
-	// The Dispatcher checked the PRs when it started, at this clock time:
-	// the next check is 5 minutes later.
 	env.CheckClosedRuns()
 	env.Clock.Advance(prCheckEvery - time.Second)
 	env.CheckClosedRuns()
@@ -153,7 +136,6 @@ func TestAMergedPRGivesThePROutcomeAtTheNextCheckAndClosesTheRun(t *testing.T) {
 		t.Errorf("runs get does not show the PR outcome and the close:\n%s", got.Stdout)
 	}
 
-	// A Closed Run is not checked again, and closes one time only.
 	count := len(env.RunEvents(id))
 	env.Clock.Advance(prCheckEvery)
 	env.CheckClosedRuns()
@@ -171,8 +153,6 @@ func TestADeclinedPRClosesTheRunAfterAForgeFault(t *testing.T) {
 			id, pr := runWithPR(t, env, ana)
 			env.Forge.SetState("example/shop", pr.ID, state)
 
-			// The forge fails the check: the Run stays as it is, and the
-			// next check records the outcome.
 			env.Forge.FailNext(http.StatusInternalServerError, "Something went wrong")
 			env.Clock.Advance(prCheckEvery)
 			env.CheckClosedRuns()
@@ -207,19 +187,16 @@ func TestARunDoneWithNoPRClosesWhen30DaysPassWithNoActivity(t *testing.T) {
 		reply, result, waitForEnd)
 	id := start(t, env, ana, "Fix the flaky cart test")
 	waitFor(t, env, ana, id, dispatcherapi.StateRunning)
-	// The Execution ends 10 minutes after the Run's start.
 	const works = 10 * time.Minute
 	env.Clock.Advance(works)
 	open()
 	waitFor(t, env, ana, id, dispatcherapi.StateDone)
 	wip := addWIPRef(t, env, id)
 
-	// The 30 days count from the end of the Execution, not from the start.
 	env.Clock.Advance(closeAfter - works)
 	env.CheckClosedRuns()
 	notClosed(t, env, ana, id, "30 days after the Run's start")
 
-	// The end of the Execution was the last activity.
 	env.Clock.Advance(works - time.Second)
 	env.CheckClosedRuns()
 	notClosed(t, env, ana, id, "1 s before 30 days after the end of the Execution")
@@ -279,9 +256,6 @@ func TestTheWIPRefDeleteIsTriedAgainAtTheNextCheck(t *testing.T) {
 	}
 }
 
-// After a delete that the forge accepts, the Dispatcher sends no more
-// deletes of the Closed Run's WIP ref: a ref with that name that is made
-// again on the forge stays.
 func TestTheDispatcherDeletesTheWIPRefOfAClosedRunOneTime(t *testing.T) {
 	env, ana := newEnv(t)
 	id, pr := runWithPR(t, env, ana)
@@ -329,8 +303,6 @@ func TestTheDispatcherStopsTryingToDeleteAWIPRefADayAfterTheClose(t *testing.T) 
 	}
 }
 
-// An open PR keeps the Run active, so its dedupe_key starts no Run; when
-// the PR is merged, the Run is closed and a delivery starts a new Run.
 func TestARunWithAnOpenPRKeepsItsDedupeKeyUntilThePRIsMerged(t *testing.T) {
 	env, ana := newEnv(t)
 	sender, path := env.Sender("Alerts")
@@ -356,9 +328,6 @@ func TestARunWithAnOpenPRKeepsItsDedupeKeyUntilThePRIsMerged(t *testing.T) {
 	}
 }
 
-// A PR merged while an Execution runs gives the PR outcome at the next
-// check, but the Run stays open until the Execution ends: a WIP ref
-// that the Execution saves after the check is deleted at the close.
 func TestAPRMergedWhileAnExecutionRunsClosesTheRunWhenTheExecutionEnds(t *testing.T) {
 	env, ana := newEnv(t)
 	out := t.TempDir()
@@ -390,7 +359,6 @@ func TestAPRMergedWhileAnExecutionRunsClosesTheRunWhenTheExecutionEnds(t *testin
 		t.Errorf("the Run is %s, closed at %v, PR outcome %q; want running, not closed, merged", run.State,
 			run.ClosedAt, run.PROutcome)
 	}
-	// The Execution saves its work after the check.
 	wip := addWIPRef(t, env, id)
 
 	open()

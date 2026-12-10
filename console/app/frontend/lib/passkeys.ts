@@ -1,27 +1,22 @@
 import { csrfToken } from './apiTokens'
 import { shortUserAgent } from './userAgent'
 
-/** Where Passkeys are offered (PasskeyOffer): at the Console URL's host, or not, with why. */
 export type PasskeyOffer =
   | { offered: true, host: string, url: string }
   | { offered: false, reason: string }
 
-/** PasskeyOffer, and whether this page, opened where it is, can use them. */
 export type PasskeyOfferHere = PasskeyOffer & { here: boolean }
 
-/** What a page opened elsewhere says instead of the Passkey controls (UsesPasskeys#passkeys_elsewhere). */
 export function passkeysElsewhere(offer: PasskeyOffer): string {
   return offer.offered
     ? `Passkeys work at ${offer.url}.`
     : `Passkeys aren't offered on this install. ${offer.reason}`
 }
 
-/** Whether this browser does WebAuthn at all. */
 export function passkeysSupported(): boolean {
   return typeof window !== 'undefined' && 'PublicKeyCredential' in window && !!navigator.credentials
 }
 
-/** Whether the browser offers Passkeys in an input's autofill (conditional mediation). */
 export async function passkeyAutofillAvailable(): Promise<boolean> {
   if (!passkeysSupported() || typeof PublicKeyCredential.isConditionalMediationAvailable !== 'function') return false
   try {
@@ -31,7 +26,6 @@ export async function passkeyAutofillAvailable(): Promise<boolean> {
   }
 }
 
-/** Fetches a ceremony's options from Console (a POST, as it keeps the challenge). Throws Console's error. */
 export async function passkeyOptions<T>(path: string): Promise<T> {
   const response = await fetch(path, {
     method: 'POST',
@@ -43,7 +37,6 @@ export async function passkeyOptions<T>(path: string): Promise<T> {
   return body as T
 }
 
-/** Makes a Passkey with the browser's authenticator; returns it as JSON for Console. */
 export async function createPasskey(options: PublicKeyCredentialCreationOptionsJSON): Promise<PublicKeyCredentialJSON> {
   const publicKey = typeof PublicKeyCredential.parseCreationOptionsFromJSON === 'function'
     ? PublicKeyCredential.parseCreationOptionsFromJSON(options)
@@ -52,11 +45,6 @@ export async function createPasskey(options: PublicKeyCredentialCreationOptionsJ
   return credentialToJSON(credential as PublicKeyCredential)
 }
 
-/**
- * Asks the browser's authenticator for a Passkey's answer; returns it as JSON
- * for Console. Conditional mediation shows the Passkeys in the autofill of
- * an input whose autocomplete has "webauthn", until signal aborts.
- */
 export async function getPasskey(
   options: PublicKeyCredentialRequestOptionsJSON,
   { mediation, signal }: { mediation?: CredentialMediationRequirement, signal?: AbortSignal } = {},
@@ -68,12 +56,10 @@ export async function getPasskey(
   return credentialToJSON(credential as PublicKeyCredential)
 }
 
-/** Whether an error from the browser means the user closed its dialog or another ceremony replaced it. */
 export function passkeyCancelled(error: unknown): boolean {
   return error instanceof DOMException && (error.name === 'NotAllowedError' || error.name === 'AbortError')
 }
 
-/** A default name for a new Passkey, from the browser and OS, as "Chrome on macOS". */
 export function defaultPasskeyName(userAgent: string = navigator.userAgent): string {
   return shortUserAgent(userAgent)
 }

@@ -21,8 +21,6 @@ const (
 
 var binaries = []string{"solidtrace-darwin-amd64", "solidtrace-darwin-arm64", "solidtrace-linux-amd64", "solidtrace-linux-arm64"}
 
-// release makes the release files of v0.19.0 in a dist directory that holds
-// the four binaries, as cli/build leaves it.
 func release(t *testing.T) string {
 	t.Helper()
 	dist := t.TempDir()
@@ -39,7 +37,6 @@ func release(t *testing.T) string {
 	return dist
 }
 
-// pluginRoot is a cli folder whose plugin folder has the manifest.
 func pluginRoot(t *testing.T, manifest string) string {
 	t.Helper()
 	root := t.TempDir()
@@ -79,7 +76,6 @@ func TestTheReleaseHasTheBinariesTheInstallScriptAndOneChecksumFile(t *testing.T
 		t.Fatalf("release files:\n%v\nwant\n%v", names, want)
 	}
 
-	// Each other file is in the checksum file, in sha256sum's format.
 	sums, _ := os.ReadFile(filepath.Join(dist, "SHA256SUMS"))
 	if n := strings.Count(string(sums), "\n"); n != len(want)-1 {
 		t.Fatalf("SHA256SUMS has %d lines, want %d:\n%s", n, len(want)-1, sums)
@@ -139,8 +135,6 @@ func TestTheReleaseRefusesATagThatIsNotThePluginVersion(t *testing.T) {
 
 var changelogName = regexp.MustCompile(`^v(\d+)\.(\d+)\.(\d+)\.md$`)
 
-// The release commit adds docs/changelogs/<tag>.md and sets plugin.json's
-// version. This test fails in CI when it does only the first.
 func TestThePluginVersionIsTheVersionOfTheNewestChangelog(t *testing.T) {
 	entries, err := os.ReadDir(filepath.Join(repoDir, "docs", "changelogs"))
 	if err != nil {
@@ -173,8 +167,6 @@ func TestThePluginVersionIsTheVersionOfTheNewestChangelog(t *testing.T) {
 	}
 }
 
-// Claude Code installs <plugin>@<marketplace>. Console, the setup script and
-// `solidtrace capture status` use solidtrace@solidtrace.
 func TestTheMarketplaceAtTheRepositoryRootGivesThePluginOfCliAsSolidtraceAtSolidtrace(t *testing.T) {
 	m := readJSON(t, filepath.Join(repoDir, ".claude-plugin", "marketplace.json"))
 	plugins, _ := m["plugins"].([]any)
@@ -231,8 +223,6 @@ func TestEachHookOfThePluginStartsCaptureInTheBackground(t *testing.T) {
 	}
 }
 
-// hookCommand is the command of each hook: the plugin's bin/solidtrace,
-// which finds the CLI also when its folder is not on PATH.
 const hookCommand = `"${CLAUDE_PLUGIN_ROOT}/bin/solidtrace" capture --detach`
 
 // runHook runs hookCommand as Claude Code does (sh -c, with
@@ -251,8 +241,6 @@ func runHook(t *testing.T, home, path string) (string, error) {
 	return string(out), err
 }
 
-// fakeCLI writes a solidtrace in dir that writes its arguments and its
-// stdin to the file log.
 func fakeCLI(t *testing.T, dir, log string) {
 	t.Helper()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -303,22 +291,19 @@ func TestTheHookWithNoCLINamesTheSetupCommand(t *testing.T) {
 }
 
 func TestThePluginsHoldNoInstanceURLAndNoSecret(t *testing.T) {
-	// One plugin serves every install: `login` gives the CLI its
-	// instance. The homepage is the public repository, and a skill can
-	// name a public forge's site or API.
 	url := regexp.MustCompile(`[a-z]+://[^\s"]+`)
 	secret := regexp.MustCompile(`(?i)token|secret|password|bearer|authorization|api[_-]?key`)
 	checkNoInstanceURLAndNoSecret(t, pluginDir, url, secret)
 }
 
-// publicHosts are the public forges and the public sources of the video
-// tools of same-page, with their subdomains. A host that cannot be an
+// publicHosts are the public forges, the public sources of the video
+// tools of same-page, and the font host of the pr-review-canvas page, with
+// their subdomains. A host that cannot be an
 // instance (localhost, a placeholder such as <bucket>, or a name of the
 // reserved example and test domains) and a file URL are allowed too.
-var publicHosts = []string{"github.com", "githubusercontent.com", "bitbucket.org", "bytebucket.org", "gitlab.com", "astral.sh", "registry.npmjs.org"}
+var publicHosts = []string{"github.com", "githubusercontent.com", "bitbucket.org", "bytebucket.org", "gitlab.com", "astral.sh", "registry.npmjs.org", "fonts.googleapis.com", "fonts.gstatic.com"}
 
 func publicURL(u string) bool {
-	// A URL in a shell string can run into an escape, such as \n.
 	u, _, _ = strings.Cut(u, `\`)
 	if strings.HasPrefix(u, "file:") {
 		return true
@@ -340,23 +325,24 @@ func publicURL(u string) bool {
 
 func TestAPublicURLIsAForgeOrCannotBeAnInstance(t *testing.T) {
 	for u, want := range map[string]bool{
-		"https://api.bitbucket.org/2.0/repositories":    true,
-		"https://cli.github.com)":                       true,
-		"https://raw.githubusercontent.com/o/r/v1/x.sh": true,
-		"https://gitlab.com/example-team/app":           true,
-		"https://avatar.example/a.png":                  true,
-		"http://localhost:1":                            true,
-		`http://localhost:1\n'`:                         true,
-		"file://$tmp/api":                               true,
-		"file://}":                                      true,
-		"https://astral.sh/uv/0.12.10/install.sh":       true,
-		"gs://<bucket>/vendor/gsap.min.js":              true,
-		"gs://`":                                        true,
-		"gs://team-bucket/gsap.min.js":                  false,
-		"https://solidtrace.acme.dev/":                  false,
-		"https://github.com.acme.dev/":                  false,
-		"http://10.0.0.3:4000/":                         false,
-		"https://console.solidtrace.internal/projects/": false,
+		"https://api.bitbucket.org/2.0/repositories":     true,
+		"https://cli.github.com)":                        true,
+		"https://raw.githubusercontent.com/o/r/v1/x.sh":  true,
+		"https://gitlab.com/example-team/app":            true,
+		"https://avatar.example/a.png":                   true,
+		"http://localhost:1":                             true,
+		`http://localhost:1\n'`:                          true,
+		"file://$tmp/api":                                true,
+		"file://}":                                       true,
+		"https://astral.sh/uv/0.12.10/install.sh":        true,
+		"https://fonts.googleapis.com/css2?family=Inter": true,
+		"gs://<bucket>/vendor/gsap.min.js":               true,
+		"gs://`":                                         true,
+		"gs://team-bucket/gsap.min.js":                   false,
+		"https://solidtrace.acme.dev/":                   false,
+		"https://github.com.acme.dev/":                   false,
+		"http://10.0.0.3:4000/":                          false,
+		"https://console.solidtrace.internal/projects/":  false,
 	} {
 		if got := publicURL(u); got != want {
 			t.Errorf("publicURL(%q) = %v, want %v", u, got, want)
@@ -379,7 +365,6 @@ func checkNoInstanceURLAndNoSecret(t *testing.T, dir string, url, secret *regexp
 				t.Errorf("%s holds the URL %s", path, u)
 			}
 		}
-		// The README is prose for people; the JSON files are what runs.
 		if s := secret.FindString(string(data)); s != "" && filepath.Ext(path) == ".json" {
 			t.Errorf("%s holds %q", path, s)
 		}

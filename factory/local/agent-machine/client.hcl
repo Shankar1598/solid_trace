@@ -1,8 +1,3 @@
-# The Nomad client of the agent machine. It runs as root, and its raw_exec tasks run
-# as root: the wrapper changes to the run user itself. The image recipe's
-# /etc/nomad.d/factory.hcl turns raw_exec on and sets max_kill_timeout (120 seconds) for
-# the Runner's job; Nomad reads both files.
-
 data_dir  = "/var/lib/nomad"
 bind_addr = "0.0.0.0"
 

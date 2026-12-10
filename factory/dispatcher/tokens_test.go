@@ -12,8 +12,6 @@ import (
 	"github.com/solidtrace/factory/internal/recorder"
 )
 
-// eachPersonCall sends each Run verb that a person has with token, and
-// returns the answers by verb.
 func eachPersonCall(env *factorytest.Env, token, runID string) map[string]factorytest.Answer {
 	return map[string]factorytest.Answer{
 		"start": env.API(token, "POST", "/api/v1/runs", dispatcherapi.StartRun{Project: "checkout", Prompt: "Fix it"}),
@@ -22,7 +20,6 @@ func eachPersonCall(env *factorytest.Env, token, runID string) map[string]factor
 	}
 }
 
-// checksOf is the number of token checks that SolidTrace got for token.
 func checksOf(env *factorytest.Env, token string) int {
 	n := 0
 	for _, c := range env.SolidTrace.CallsTo("/oauth/introspect") {
@@ -71,8 +68,6 @@ func TestATokenWithOnlyTheFactoryScopeCanStartGetAndListRuns(t *testing.T) {
 
 func TestTheAPIRefusesATokenWithNoScopeOrWithoutTheFactoryScope(t *testing.T) {
 	cases := map[string]struct{ scope, want string }{
-		// SolidTrace gives the scope mcp for an API token made with no
-		// scope (ApiToken#effective_scopes).
 		"no scope":                 {"mcp", "acts only over the MCP server"},
 		"an empty scope":           {"", "acts only over the MCP server"},
 		"only spaces":              {"   ", "acts only over the MCP server"},
@@ -81,8 +76,7 @@ func TestTheAPIRefusesATokenWithNoScopeOrWithoutTheFactoryScope(t *testing.T) {
 		"a scope that starts so":   {"factory:admin", "no factory scope"},
 		"a scope that ends so":     {"notfactory", "no factory scope"},
 		"the scope in other cases": {"Factory", "no factory scope"},
-		// The Dispatcher's own token sends run events; it starts no Run.
-		"the run events scope": {"run_events:write", "no factory scope"},
+		"the run events scope":     {"run_events:write", "no factory scope"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -219,8 +213,6 @@ func TestAKeptAnswerIsOnlyForItsOwnToken(t *testing.T) {
 	ana.API("POST", "/api/v1/runs", dispatcherapi.StartRun{Project: "checkout", Prompt: "Fix it"}).JSON(t, &run)
 	bo := env.PersonIn("Bo", recorder.Organization{ID: 8, Slug: "other", Name: "Other"}, "admin")
 
-	// The Dispatcher serves only the Organization of its own token, so
-	// it refuses each call of Bo; it must never act as Ana for him.
 	for verb, a := range eachPersonCall(env, bo.Token, run.ID) {
 		if a.Status != http.StatusForbidden || !strings.Contains(string(a.Body), "serves the Organization example") {
 			t.Errorf("another Organization's %s: %d %s, want 403 that names the Organization example", verb, a.Status, a.Body)
@@ -244,9 +236,8 @@ func TestTheDispatcherSaysWhenSolidTraceRefusesItsOwnToken(t *testing.T) {
 		t.Fatalf("status with an active token: %d %s, want 200 and token_active", status.Status, status.Body)
 	}
 
-	// The Admin who made the Dispatcher's token leaves the Organization.
 	env.SolidTrace.Revoke(factorytest.DispatcherToken)
-	env.Clock.Advance(10 * time.Second) // the status keeps its answer for 10 s
+	env.Clock.Advance(10 * time.Second)
 
 	status = env.API("", "GET", "/api/v1/status", nil)
 	var down dispatcherapi.Status

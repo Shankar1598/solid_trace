@@ -14,8 +14,6 @@ import (
 	"github.com/solidtrace/cli/review"
 )
 
-// sessionIDPattern keeps an Agent session's id from making a glob or a
-// path of another folder.
 var sessionIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 
 func reviewCommand(ctx context.Context, args []string, env Env) int {
@@ -43,7 +41,6 @@ func reviewCommand(ctx context.Context, args []string, env Env) int {
 	return 2
 }
 
-// stringList is a flag that can be given more than once.
 type stringList []string
 
 func (l *stringList) String() string     { return strings.Join(*l, ",") }
@@ -84,7 +81,6 @@ func reviewDigest(args []string, env Env) int {
 			fmt.Fprintf(env.Stderr, "solidtrace review digest: %v\n", err)
 			return 1
 		}
-		// The same files that review sessions reads for a session.
 		subagents, _ := filepath.Glob(filepath.Join(filepath.Dir(path), id, "subagents", "*.jsonl"))
 		sources = append(sources, source{id, path, subagents})
 	}
@@ -129,7 +125,6 @@ func readDigest(path, id string, skills *regexp.Regexp, subagentPaths []string) 
 
 func printJSON(env Env, verb string, v any) int {
 	out := json.NewEncoder(env.Stdout)
-	// The texts hold code: keep <, > and & as they are.
 	out.SetEscapeHTML(false)
 	out.SetIndent("", "  ")
 	if err := out.Encode(v); err != nil {
@@ -139,8 +134,6 @@ func printJSON(env Env, verb string, v any) int {
 	return 0
 }
 
-// severalTranscripts is a session id with a transcript in more than one
-// Claude project folder.
 type severalTranscripts struct {
 	id, projects string
 	paths        []string
@@ -150,8 +143,6 @@ func (e severalTranscripts) Error() string {
 	return fmt.Sprintf("%d transcripts of the Agent session %s in %s: %v", len(e.paths), e.id, e.projects, e.paths)
 }
 
-// sessionTranscript is the main transcript of the Agent session id: the
-// one <projects>/<folder>/<id>.jsonl.
 func sessionTranscript(projects, id string) (string, error) {
 	if !sessionIDPattern.MatchString(id) {
 		return "", fmt.Errorf("%q is not an Agent session id", id)

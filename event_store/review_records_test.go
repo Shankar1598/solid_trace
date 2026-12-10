@@ -10,12 +10,6 @@ import (
 	"time"
 )
 
-// The Review records of an Agent Project (ADR 0024): the parse finds the
-// record file that solidtrace review final writes in the Agent session's
-// folder, or the block that an older session ends its final reply with,
-// and the read API lists the newest record of each PR and gives one record
-// whole, with the rounds of its PR.
-
 const reviewSession = "2c4e6a8b-0d1f-4e3a-9b5c-7d9f1b3d5e7a"
 
 type listedReviewRecord struct {
@@ -52,10 +46,6 @@ type reviewRecordAnswer struct {
 	} `json:"rounds"`
 }
 
-// prRecord is a Review record of round of pr ("" for none) with findings
-// findings: one in four found by a person and the others fixed by
-// reviewers, each with a long scenario, so that a record of 200 findings
-// is past the Log limit of 64 KiB.
 func prRecord(pr string, round, findings int) string {
 	var b strings.Builder
 	prJSON := "null"
@@ -78,7 +68,6 @@ func prRecord(pr string, round, findings int) string {
 	return b.String()
 }
 
-// finalReply is an assistant line that ends with the record's block.
 func finalReply(record string) string {
 	line, _ := json.Marshal(map[string]any{
 		"type": "assistant", "uuid": "a9", "timestamp": "2026-10-02T11:30:00Z",
@@ -125,8 +114,6 @@ func TestTheReviewRecordsListTheNewestRecordOfEachPRAndGiveEachRecordWhole(t *te
 	if len(first) <= 64<<10 {
 		t.Fatalf("Expected a record past the Log limit, got %d bytes", len(first))
 	}
-	// Round 1 in one Agent session; round 2, and a record with no PR, in
-	// another, a day later.
 	opening := jsonl(transcript[0], finalReply(first))
 	expectStatus(t, uploadUnit(t, env, o.secret, laptopSession, unitUpload{path: "session.jsonl", body: opening}), 200)
 	env.ProcessAgentFiles(t)
@@ -138,7 +125,6 @@ func TestTheReviewRecordsListTheNewestRecordOfEachPRAndGiveEachRecordWhole(t *te
 	if len(answer.ReviewRecords) != 2 || answer.More {
 		t.Fatalf("Expected one row for the PR and one for the record with no PR, got %+v", answer)
 	}
-	// The same store time: the later line comes first.
 	none, newest := answer.ReviewRecords[0], answer.ReviewRecords[1]
 	if newest.Key != pr || newest.PR != pr || newest.Round != 2 || newest.SessionID != reviewSession || newest.Earlier != 1 ||
 		newest.Title != "Cart page, round 2" || newest.Findings != 8 || newest.Fixed != 6 || newest.Missed != 2 || newest.ConfirmationsNotGiven != 1 {
@@ -173,16 +159,10 @@ func TestTheReviewRecordsListTheNewestRecordOfEachPRAndGiveEachRecordWhole(t *te
 	if status, _ := showReviewRecord(t, env, o.project, map[string]any{"key": pr, "id": newest.ID}); status != 400 {
 		t.Errorf("Expected 400 for a key and an id, got %d", status)
 	}
-	// Another Project's reads find nothing.
 	if other := listReviewRecords(t, env, o.project+1000); len(other.ReviewRecords) != 0 {
 		t.Errorf("Expected no Review records in another Project, got %+v", other)
 	}
 
-	// The record of each Agent session, for the links of the Agent
-	// sessions pages: round 1 is the record of its session, though its PR
-	// has a newer round; the later line of the other session is its
-	// record; a session with no record, or one not asked for, is not in
-	// the answer.
 	const noRecord = "6f1e3a5c-2b4d-4f6a-8c0e-3d5b7f9a1c4e"
 	if got := sessionReviewRecords(t, env, o.project, laptopSession, reviewSession, noRecord); len(got) != 2 ||
 		got[laptopSession] != (sessionRecord{ID: shown.Rounds[1].ID, PR: pr, Round: 1}) ||
@@ -202,7 +182,6 @@ func TestTheReviewRecordsListTheNewestRecordOfEachPRAndGiveEachRecordWhole(t *te
 	if status, raw := postQueryApp(t, env, path, map[string]any{"session_ids": []string{"not-a-session"}}); status != 400 {
 		t.Errorf("Expected 400 for a session id that is not a UUID, got %d: %s", status, raw)
 	}
-	// As many ids as the Agent sessions list gives rows, and no more.
 	ids := make([]string, 501)
 	for i := range ids {
 		ids[i] = fmt.Sprintf("00000000-0000-4000-8000-%012d", i)
@@ -243,7 +222,6 @@ func TestAReviewRecordParsedAgainAfterACrashIsListedOnce(t *testing.T) {
 	if err := env.AgentFileProcessor.ProcessUntilCaughtUp(); err != nil {
 		t.Fatal(err)
 	}
-	// The parse inserts, and EventStore stops before it moves its cursor.
 	crashed := make(chan struct{})
 	env.FlakyLogs.failAfterInsert(connectionLost, func() {
 		env.FlakyLogs.goDown()
@@ -309,14 +287,11 @@ func TestARecordFileOfAnAgentSessionIsListedWholeAndARoundWrittenAgainReplacesIt
 	}
 }
 
-// Retention and the Agent Project's deletion drop a Review record with the
-// day of its Agent session.
 func TestTheReviewRecordsFollowTheRetentionAndTheDeletionOfTheAgentProject(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
 	o := newAgentOrganization(t, env)
 	consoleExec(t, env, "UPDATE projects SET log_retention_days = 2 WHERE id = ?", o.project)
-	// With no Project left, the cleanup deletes nothing.
 	o.rows.project(o.organization)
 
 	at := func(day int) time.Time { return time.Date(2026, 10, day, 12, 0, 0, 0, time.UTC) }
@@ -338,7 +313,6 @@ func TestTheReviewRecordsFollowTheRetentionAndTheDeletionOfTheAgentProject(t *te
 		t.Fatalf("Expected the records of October 1 and 4, got %v", got)
 	}
 
-	// Retention of 2 days on October 6th keeps October 4th.
 	env.Clock.Set(at(6))
 	env.DeleteLogsPastRetention(t)
 	if got := keys(); len(got) != 1 || got[0] != "https://github.com/acme/shop/pull/4" {

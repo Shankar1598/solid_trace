@@ -22,9 +22,6 @@ import (
 	"github.com/solidtrace/event_store/storage"
 )
 
-// startOn starts EventStore's stores as main does, on a storage directory
-// that may hold the DuckDB release's logs.duckdb and prepare-clickhouse's
-// prepared/, and returns why the start stopped, if it did.
 func startOn(t *testing.T, dir string) error {
 	t.Helper()
 	pebble, err := storage.NewPebbleWriter(&config.Config{PebblePath: filepath.Join(dir, "pebble")})
@@ -55,7 +52,6 @@ func TestUnpreparedDuckDBDataStopsTheStart(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "prepare-clickhouse") {
 		t.Fatalf("Expected the start to stop and name prepare-clickhouse, got %v", err)
 	}
-	// It stops each time, until the Logs are prepared.
 	if err := startOn(t, dir); err == nil {
 		t.Fatal("Expected the second start to stop too")
 	}
@@ -82,7 +78,6 @@ func TestDuckDBDataThatAppearsAfterAStartWithoutAnyStopsTheNextStart(t *testing.
 		t.Fatalf("Expected a new store to start, got %v", err)
 	}
 
-	// The DuckDB release ran on the store since, as after a rollback.
 	if err := os.WriteFile(filepath.Join(dir, "logs.duckdb"), []byte("the DuckDB release's Logs"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -91,8 +86,6 @@ func TestDuckDBDataThatAppearsAfterAStartWithoutAnyStopsTheNextStart(t *testing.
 	}
 }
 
-// writeMarker writes a prepared folder's marker, as prepare-clickhouse
-// does at the end of a run.
 func writeMarker(t *testing.T, dir string, preparedAt time.Time) {
 	t.Helper()
 	marker := fmt.Sprintf(`{"release":"v0.9.1","prepared_at":%q}`, preparedAt.Format(time.RFC3339))
@@ -116,14 +109,12 @@ func TestDuckDBDataStartsOncePreparedAndStopsTheStartAgainAfterARollback(t *test
 		t.Fatalf("Expected it to start again, got %v", err)
 	}
 
-	// The DuckDB release starts again on it, which removes the marker.
 	if err := os.Remove(filepath.Join(dir, "prepared", "marker.json")); err != nil {
 		t.Fatal(err)
 	}
 	if err := startOn(t, dir); err == nil || !strings.Contains(err.Error(), "prepare-clickhouse") {
 		t.Fatalf("Expected the start after a rollback to stop and name prepare-clickhouse, got %v", err)
 	}
-	// Prepared again, it starts.
 	writeMarker(t, filepath.Join(dir, "prepared"), switchTime.Add(time.Hour))
 	if err := startOn(t, dir); err != nil {
 		t.Fatalf("Expected the store prepared again to start, got %v", err)
@@ -140,41 +131,27 @@ func TestEachMarkerIsLoadedOnceReplacingTheLastOnesFiles(t *testing.T) {
 	firstDay := []attributeCount{{"user", "string", 4}, {"duration_ms", "number", 2}, {"plan", "string", 2}, {"cached", "bool", 1}}
 	secondDay := []attributeCount{{"user", "string", 2}, {"cached", "bool", 1}, {"duration_ms", "number", 1}, {"plan", "string", 1}}
 
-	// Retention deletes the 1st's files and their rows.
 	env.Clock.Set(time.Date(2026, 11, 1, 0, 30, 0, 0, time.UTC))
 	env.DeleteLogsPastRetention(t)
 	assertAttributes(t, getFields(t, env, 3, first, second, ""), nil, "the 1st, past Retention")
 
-	// The marker loaded isn't loaded again.
 	env.Reopen(t)
 	assertAttributes(t, getFields(t, env, 3, first, second, ""), nil, "the 1st, after a restart")
 
-	// A marker of another run, after a rollback, is loaded in place of the
-	// last one's files: what it prepared is read, once.
 	writeMarker(t, filepath.Join(env.dir, "prepared"), switchTime.Add(time.Hour))
 	env.Reopen(t)
 	assertAttributes(t, getFields(t, env, 3, first, second, ""), firstDay, "the 1st, prepared again")
 	assertAttributes(t, getFields(t, env, 3, second, second.Add(time.Hour), ""), secondDay, "the 2nd, prepared again")
 }
 
-// preparedFixture is an install prepare-clickhouse prepared, written by the
-// last DuckDB release's tests: its prepared/, its Log file store and its
-// bucket's objects, and logs.ndjson, the Logs they hold.
 const preparedFixture = "testdata/prepared_clickhouse"
 
-// switchTime is when the fixture was prepared, its marker's prepared_at.
 var switchTime = time.Date(2026, 10, 2, 0, 30, 0, 0, time.UTC)
 
-// fixtureProjects are the fixture's Projects: 2, quiet, whose hours 07 and
-// 09 of 2026-10-01 are only in the bucket, and 3, busy, whose hour 10 of
-// 2026-10-01 is in quarter-hour files and a late file.
 var fixtureProjects = []uint32{2, 3}
 
-// fixtureKey is a fixture Project's key.
 func fixtureKey(projectID uint32) string { return fmt.Sprintf("fixture-key-%d", projectID) }
 
-// seedFixtureProjects adds the fixture's Projects to Console's database,
-// with a Retention of 30 days and a key each.
 func seedFixtureProjects(t *testing.T, env *TestEnv) {
 	t.Helper()
 	for _, projectID := range fixtureProjects {
@@ -183,7 +160,6 @@ func seedFixtureProjects(t *testing.T, env *TestEnv) {
 	}
 }
 
-// fixtureLog is one of logs.ndjson's Logs.
 type fixtureLog struct {
 	ProjectID   uint32    `json:"project_id"`
 	ID          uuid.UUID `json:"id"`
@@ -200,7 +176,6 @@ type fixtureLog struct {
 	} `json:"attributes"`
 }
 
-// fixtureLogs reads the Logs the fixture's Log files hold.
 func fixtureLogs(t *testing.T) []fixtureLog {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join(preparedFixture, "logs.ndjson"))
@@ -218,9 +193,6 @@ func fixtureLogs(t *testing.T) []fixtureLog {
 	return logs
 }
 
-// insertFixtureLogs stores the fixture's Logs in ClickHouse with their ids,
-// as Log processing stores Logs that come after the switch: the answers the
-// old files must give.
 func insertFixtureLogs(t *testing.T, env *TestEnv) {
 	t.Helper()
 	for _, log := range fixtureLogs(t) {
@@ -237,11 +209,6 @@ func insertFixtureLogs(t *testing.T, env *TestEnv) {
 	}
 }
 
-// usePreparedFixture makes env an install prepare-clickhouse prepared, as
-// configure: prepared/ beside logs.duckdb, the Log file store where the dev
-// ClickHouse's file() reads it, and the bucket's objects in the S3
-// stand-in, under a prefix of the test's own. It skips the test without
-// them.
 func usePreparedFixture(t *testing.T, env *TestEnv) {
 	t.Helper()
 	bucket := *clickhousetest.S3StandIn(t)
@@ -270,10 +237,6 @@ func usePreparedFixture(t *testing.T, env *TestEnv) {
 	env.OldLogFiles.Bucket = &bucket
 }
 
-// usePreparedFixtureLocally is usePreparedFixture without the bucket, as an
-// install whose bucket is no longer configured: the files only the bucket
-// has are kept but not read. It returns where the Log file store is in the
-// dev ClickHouse's user files, and skips the test without them.
 func usePreparedFixtureLocally(t *testing.T, env *TestEnv) string {
 	t.Helper()
 	name := strings.Trim(notPlainName.ReplaceAllString(strings.ToLower(t.Name()), "_"), "_")
@@ -297,7 +260,6 @@ func usePreparedFixtureLocally(t *testing.T, env *TestEnv) string {
 
 var notPlainName = regexp.MustCompile(`[^a-z0-9_]+`)
 
-// copyDir copies the files under from to the same paths under to.
 func copyDir(t *testing.T, from, to string) {
 	t.Helper()
 	err := filepath.WalkDir(from, func(path string, entry fs.DirEntry, err error) error {
@@ -320,9 +282,6 @@ func copyDir(t *testing.T, from, to string) {
 	}
 }
 
-// postAfterTheSwitch posts the Logs the fixture's Projects send after the
-// switch, and processes them: late Logs of old hours, one of the switch's
-// hour before the switch, and Logs after it.
 func postAfterTheSwitch(t *testing.T, env *TestEnv) {
 	t.Helper()
 	at := func(day, hour, minute int) time.Time { return time.Date(2026, 10, day, hour, minute, 0, 0, time.UTC) }
@@ -338,10 +297,6 @@ func postAfterTheSwitch(t *testing.T, env *TestEnv) {
 	)
 }
 
-// oldAndNewAnswers runs answers on an install whose Logs from before the
-// switch are the fixture's old files, and on one where the same Logs were
-// stored in ClickHouse, each with the same Logs posted after the switch,
-// and returns both: the second is what the first must answer.
 func oldAndNewAnswers(t *testing.T, answers func(env *TestEnv) map[string]string) (got, want map[string]string) {
 	t.Helper()
 	inClickHouse := newTestEnv(t, func(env *TestEnv) { seedFixtureProjects(t, env) })
@@ -359,7 +314,6 @@ func oldAndNewAnswers(t *testing.T, answers func(env *TestEnv) map[string]string
 	return answers(prepared), want
 }
 
-// assertSameAnswers checks each answer against the one wanted.
 func assertSameAnswers(t *testing.T, got, want map[string]string) {
 	t.Helper()
 	for _, name := range slices.Sorted(maps.Keys(want)) {
@@ -369,9 +323,6 @@ func assertSameAnswers(t *testing.T, got, want map[string]string) {
 	}
 }
 
-// pagesOf runs a Query for a Project over [from, to) in pages of size Logs,
-// following each next cursor, and returns every Log listed, without ids:
-// those of the Logs posted after the switch differ between installs.
 func pagesOf(t *testing.T, env *TestEnv, projectID uint32, query string, from, to time.Time, size int) []listedLog {
 	t.Helper()
 	req := queryRequest{Query: query, From: from, To: to, Limit: size}
@@ -391,7 +342,6 @@ func pagesOf(t *testing.T, env *TestEnv, projectID uint32, query string, from, t
 	return nil
 }
 
-// pageQueries are Queries of Log rows over the fixture's Projects.
 var pageQueries = []string{
 	``,
 	`where user == "ada"`,
@@ -410,7 +360,6 @@ var pageQueries = []string{
 	`where isnotnull(plan)`,
 }
 
-// fixtureRanges are time ranges over the old hours, the switch and after.
 var fixtureRanges = []struct {
 	name     string
 	from, to time.Time
@@ -423,8 +372,6 @@ var fixtureRanges = []struct {
 	{"up to the switch", allTime.from, switchTime},
 }
 
-// tableOf runs a Query that returns a table for a Project over [from, to),
-// and returns its columns and rows as JSON.
 func tableOf(t *testing.T, env *TestEnv, projectID uint32, query string, from, to time.Time) string {
 	t.Helper()
 	status, raw := postQueryApp(t, env, fmt.Sprintf("/api/%d/logs/query", projectID), queryRequest{Query: query, From: from, To: to})
@@ -436,7 +383,6 @@ func tableOf(t *testing.T, env *TestEnv, projectID uint32, query string, from, t
 	return string(table)
 }
 
-// tableQueries are Queries of tables over the fixture's Projects.
 var tableQueries = []string{
 	`summarize count()`,
 	`summarize count() by user`,
@@ -460,8 +406,6 @@ func TestTablesOverOldHoursAndTheSwitchAnswerAsClickHouseWould(t *testing.T) {
 		for _, projectID := range fixtureProjects {
 			for _, r := range fixtureRanges {
 				for _, query := range tableQueries {
-					// Twice: the second run takes the bins of ended hours
-					// from the bin cache.
 					for _, run := range []string{"first", "again"} {
 						answers[fmt.Sprintf("Project %d, %s, %s run: %s", projectID, r.name, run, query)] = tableOf(t, env, projectID, query, r.from, r.to)
 					}
@@ -476,8 +420,6 @@ func TestTablesOverOldHoursAndTheSwitchAnswerAsClickHouseWould(t *testing.T) {
 	}
 }
 
-// histogramOf is a Project's histogram, as JSON with only its buckets that
-// count any Logs.
 func histogramOf(t *testing.T, env *TestEnv, projectID uint32, req histogramRequest) string {
 	t.Helper()
 	status, raw := postQueryApp(t, env, fmt.Sprintf("/api/%d/logs/histogram", projectID), req)
@@ -492,14 +434,11 @@ func histogramOf(t *testing.T, env *TestEnv, projectID uint32, req histogramRequ
 func TestHistogramsOverOldHoursAndTheSwitchCountWhatClickHouseWould(t *testing.T) {
 	day := func(d, hour, minute int) time.Time { return time.Date(2026, 10, d, hour, minute, 0, 0, time.UTC) }
 	requests := []histogramRequest{
-		// Every Log, by minute or more: counted by minute after the old
-		// files, and from them and logs before.
 		{From: day(1, 9, 0), To: day(2, 2, 0), BucketSeconds: 60},
 		{From: day(1, 0, 0), To: day(3, 0, 0), BucketSeconds: 3600},
 		{From: day(1, 10, 0), To: day(2, 1, 30), BucketSeconds: 900},
 		{From: day(1, 10, 2), To: day(2, 0, 50)},
 		{From: switchTime, To: day(2, 3, 0), BucketSeconds: 300},
-		// Some Logs, or buckets of seconds: from the Logs themselves.
 		{Query: `where user == "hal" or plan == "pro"`, From: day(1, 0, 0), To: day(3, 0, 0), BucketSeconds: 3600},
 		{Query: `search "order"`, From: day(1, 10, 0), To: day(2, 1, 30), BucketSeconds: 600},
 		{From: day(1, 10, 0), To: day(1, 10, 30), BucketSeconds: 30},
@@ -552,7 +491,6 @@ func TestFieldsOfOldDaysCountWhatTheDuckDBReleaseCounted(t *testing.T) {
 	defer env.Cleanup()
 	first, second := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 10, 2, 0, 0, 0, 0, time.UTC)
 
-	// The DuckDB release never counted a late Log, such as the 10:05 one.
 	assertAttributes(t, getFields(t, env, 3, first, second, ""), []attributeCount{
 		{"user", "string", 4}, {"duration_ms", "number", 2}, {"plan", "string", 2}, {"cached", "bool", 1},
 	}, "Project 3's first day")
@@ -560,7 +498,6 @@ func TestFieldsOfOldDaysCountWhatTheDuckDBReleaseCounted(t *testing.T) {
 		{"path", "string", 4},
 	}, "Project 2's two days")
 
-	// Logs inserted since the switch count with them, late ones too.
 	postAfterTheSwitch(t, env)
 	assertAttributes(t, getFields(t, env, 3, first, second, ""), []attributeCount{
 		{"user", "string", 5}, {"duration_ms", "number", 3}, {"plan", "string", 3}, {"cached", "bool", 1},
@@ -570,8 +507,6 @@ func TestFieldsOfOldDaysCountWhatTheDuckDBReleaseCounted(t *testing.T) {
 	}, "Project 3's second day")
 }
 
-// oldFilesLeft lists the old Log files left in env's Log file store and in
-// its bucket, as "local <key>" and "bucket <key>".
 func oldFilesLeft(t *testing.T, env *TestEnv) []string {
 	t.Helper()
 	var left []string
@@ -602,8 +537,6 @@ func oldFilesLeft(t *testing.T, env *TestEnv) []string {
 	return left
 }
 
-// hourCounts is a Chart's table of a Project's Logs by hour over the
-// fixture's days.
 func hourCounts(t *testing.T, env *TestEnv, projectID uint32) string {
 	t.Helper()
 	return tableOf(t, env, projectID, `summarize count() by bin(time, 1h)`,
@@ -618,8 +551,6 @@ func TestRetentionDeletesOldLogFilesPastIt(t *testing.T) {
 	defer env.Cleanup()
 	postAfterTheSwitch(t, env)
 
-	// The Chart's bins of old hours are kept, so the second run reads
-	// none.
 	env.Clock.Set(time.Date(2026, 10, 31, 12, 0, 0, 0, time.UTC))
 	before := hourCounts(t, env, 3)
 	hits, _ := env.ClickHouseLogs.BinCacheStats()
@@ -629,15 +560,12 @@ func TestRetentionDeletesOldLogFilesPastIt(t *testing.T) {
 	if hitsAgain, _ := env.ClickHouseLogs.BinCacheStats(); hitsAgain-hits != 48 {
 		t.Fatalf("Expected the second run to take all 48 hours from the bin cache, got %d", hitsAgain-hits)
 	}
-	// Retention passing with nothing past it deletes nothing.
 	env.DeleteLogsPastRetention(t)
 	allFiles := oldFilesLeft(t, env)
 	if len(allFiles) != 14 {
 		t.Fatalf("Expected the fixture's 6 local copies and 8 objects, got %v", allFiles)
 	}
 
-	// Half an hour past midnight on 1 November, 30 days back is 2 October:
-	// the 1st goes.
 	env.Clock.Set(time.Date(2026, 11, 1, 0, 30, 0, 0, time.UTC))
 	env.DeleteLogsPastRetention(t)
 
@@ -701,8 +629,6 @@ func TestADeletedProjectsOldLogFilesAreDeleted(t *testing.T) {
 	assertDeleted("after a restart")
 }
 
-// ingestedAfter runs a Query of a Project's Logs ingested after a Log
-// batch, as a Match monitor does.
 func ingestedAfter(t *testing.T, env *TestEnv, projectID uint32, query, afterBatch string, limit int) ingestedPage {
 	t.Helper()
 	answer := answerOf(t, env, fmt.Sprintf("/api/%d/logs/query", projectID),
@@ -720,11 +646,8 @@ func TestAMatchMonitorReadsTheLogsStoredBeforeTheSwitchSinceItsLastRun(t *testin
 		usePreparedFixture(t, env)
 	})
 	defer env.Cleanup()
-	// The last Log batch the DuckDB release stored for Project 3.
 	const preparedCursor = "01a0fa00-edc0-705e-aa45-8bd4afaf37fd"
 
-	// The Monitor last ran before the switch, after the batch of the 1st's
-	// first two Logs: it reads the Logs of the batches stored since.
 	page := ingestedAfter(t, env, 3, ``, "01a0f6eb-be80-779f-a5aa-16f24fd08419", 100)
 	want := []string{"order paid", "order placed", "plan changed", "plan chosen", "order shipped"}
 	if got := messages(page.Logs); !slices.Equal(got, want) || page.Total != 5 || page.IngestCursor != preparedCursor {
@@ -735,7 +658,6 @@ func TestAMatchMonitorReadsTheLogsStoredBeforeTheSwitchSinceItsLastRun(t *testin
 		t.Errorf("Expected the newest 2 of 3 matching Logs, got %v of %d", got, page.Total)
 	}
 
-	// Its next run reads the Logs stored after the switch only.
 	postAfterTheSwitch(t, env)
 	page = ingestedAfter(t, env, 3, ``, preparedCursor, 100)
 	if got := messages(page.Logs); !slices.Equal(got, []string{"order paid", "order placed", "order placed", "order refunded"}) {
@@ -749,9 +671,6 @@ func TestAKeyPromotedAfterAFileWasWrittenReadsAsMissingInIt(t *testing.T) {
 		usePreparedFixture(t, env)
 	})
 	defer env.Cleanup()
-	// The fixture's files all have their day's columns. As if region had
-	// been promoted on the 1st after every file was written, the day's set
-	// gets a column no file has.
 	if err := env.ClickHouse.Conn().Exec(context.Background(),
 		"INSERT INTO old_log_promoted_sets (project_id, day, type, key, column_name, partway) VALUES (3, '2026-10-01', 'string', 'region', 'attrs_string.region', false)"); err != nil {
 		t.Fatal(err)
@@ -772,8 +691,6 @@ func TestAnOldFileWhoseLocalCopyIsGoneIsReadFromTheBucket(t *testing.T) {
 	env := newTestEnv(t, func(env *TestEnv) {
 		seedFixtureProjects(t, env)
 		usePreparedFixture(t, env)
-		// As an operator might have deleted it, the local copy of Project
-		// 3's first hour of the 2nd is gone; its object is in the bucket.
 		if err := os.Remove(filepath.Join(env.OldLogFiles.LocalDir, "project=3", "day=2026-10-02", "hour=00", "data.parquet")); err != nil {
 			t.Fatal(err)
 		}
@@ -811,8 +728,6 @@ func TestPagesOverOldHoursAndTheSwitchListTheLogsClickHouseWould(t *testing.T) {
 	}
 }
 
-// timedLogs lists a Project's Logs, newest first, each as its time and
-// message.
 func timedLogs(t *testing.T, env *TestEnv, projectID uint32) []string {
 	t.Helper()
 	var listed []string
@@ -822,7 +737,6 @@ func timedLogs(t *testing.T, env *TestEnv, projectID uint32) []string {
 	return listed
 }
 
-// fixtureLocalBytes is how much disk the fixture's local copies take.
 func fixtureLocalBytes(t *testing.T) int64 {
 	t.Helper()
 	var total int64
@@ -864,8 +778,6 @@ func TestTheDiskLimitDeletesTheLocalCopiesOfOldFilesTheBucketHasFirst(t *testing
 	allFiles := oldFilesLeft(t, env)
 	_, total := localDiskUse(t, env)
 
-	// The local copy of the oldest day's file goes, Project 2's of the 1st:
-	// it is read from the bucket.
 	enforceLogDiskLimit(t, env, total-1)
 	assertListed("past the limit by a byte")
 	want := slices.DeleteFunc(slices.Clone(allFiles), func(file string) bool {
@@ -875,7 +787,6 @@ func TestTheDiskLimitDeletesTheLocalCopiesOfOldFilesTheBucketHasFirst(t *testing
 		t.Errorf("Expected only Project 2's local copy of the 1st gone\n want %v\n got  %v", want, left)
 	}
 
-	// With no room for any, every local copy goes, and no Log.
 	enforceLogDiskLimit(t, env, total-fixtureLocalBytes(t))
 	assertListed("with no room for the local copies")
 	want = slices.DeleteFunc(slices.Clone(allFiles), func(file string) bool { return strings.HasPrefix(file, "local ") })
@@ -897,8 +808,6 @@ func TestWithoutABucketTheDiskLimitDeletesTheOldestOldDaysBeforeTheOldestPartiti
 	project2, project3 := timedLogs(t, env, 2), timedLogs(t, env, 3)
 	_, total := localDiskUse(t, env)
 
-	// The oldest day of old files goes, Project 2's 1st, and not the
-	// partition of its Log of the 1st stored since the switch.
 	enforceLogDiskLimit(t, env, total-1)
 	want := slices.DeleteFunc(slices.Clone(project2), func(log string) bool { return log == "2026-10-01 10:04 GET /health" })
 	if got := timedLogs(t, env, 2); len(want) != len(project2)-1 || !slices.Equal(got, want) {
@@ -908,8 +817,6 @@ func TestWithoutABucketTheDiskLimitDeletesTheOldestOldDaysBeforeTheOldestPartiti
 		t.Errorf("Expected Project 3's Logs unchanged\n want %v\n got  %v", project3, got)
 	}
 
-	// With no room for old files, they all go, and then the oldest
-	// partition.
 	enforceLogDiskLimit(t, env, total-fixtureLocalBytes(t)-1)
 	assertGone := func(when string) {
 		t.Helper()

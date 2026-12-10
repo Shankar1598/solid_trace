@@ -16,7 +16,6 @@ import (
 	"github.com/solidtrace/event_store/models"
 )
 
-// problem is an error or a warning the check route reports in a program.
 type problem struct {
 	Message string `json:"message"`
 	Code    int    `json:"code"`
@@ -25,14 +24,11 @@ type problem struct {
 	Text    string `json:"text"`
 }
 
-// checkAnswer is the check route's answer.
 type checkAnswer struct {
 	Errors   []problem `json:"errors"`
 	Warnings []problem `json:"warnings"`
 }
 
-// checkProgram checks a program through the check route, as Console does
-// while an admin types it.
 func checkProgram(t *testing.T, env *TestEnv, program string) checkAnswer {
 	t.Helper()
 	status, raw := postQueryApp(t, env, "/api/123/logs/transform/check", map[string]string{"program": program})
@@ -99,7 +95,6 @@ func TestCheckRefusesAProgramOver64KB(t *testing.T) {
 	}
 }
 
-// previewResult is what a preview's program did with one Log.
 type previewResult struct {
 	Before  listedLog  `json:"before"`
 	After   *listedLog `json:"after"`
@@ -107,8 +102,6 @@ type previewResult struct {
 	Error   string     `json:"error"`
 }
 
-// previewAnswer is the preview route's answer: the results, or the errors
-// when the program doesn't compile.
 type previewAnswer struct {
 	Results []previewResult `json:"results"`
 	Kept    int             `json:"kept"`
@@ -117,8 +110,6 @@ type previewAnswer struct {
 	Errors  []problem       `json:"errors"`
 }
 
-// previewProgram previews a program for Project 123 through the preview
-// route, on logs or, when there are none, on the recent arrivals.
 func previewProgram(t *testing.T, env *TestEnv, program string, logs ...string) previewAnswer {
 	t.Helper()
 	status, raw := postPreview(t, env, program, logs...)
@@ -173,7 +164,6 @@ func TestAPreviewOfGivenLogsIsWhatLogProcessingWouldStore(t *testing.T) {
 	}
 	kept, dropped, failed := got.Results[0], got.Results[1], got.Results[2]
 
-	// Each Log is normalised as Log ingest normalises it, before the program.
 	if kept.Before.Level != "info" || kept.Before.Service != "jobs" || len(kept.Before.Attributes) != 0 || kept.Before.ID == "" {
 		t.Errorf("Expected the Log before as ingest normalises it, got %+v", kept.Before)
 	}
@@ -193,7 +183,6 @@ func TestAPreviewOfGivenLogsIsWhatLogProcessingWouldStore(t *testing.T) {
 		t.Fatalf("Expected a preview to store nothing, got %+v", stored)
 	}
 
-	// Saved, the same program stores what the preview showed.
 	seedLogTransform(t, env, 123, program)
 	postAndProcess(t, env, logs...)
 	stored := latestLogs(t, env, 123, 10)
@@ -232,7 +221,6 @@ func TestAPreviewTakesUpTo200JSONObjects(t *testing.T) {
 	}
 }
 
-// serviceLog is a Log of a Service with a message.
 func serviceLog(t *testing.T, service, message string) models.Log {
 	t.Helper()
 	log := logAt(t, message, "2026-10-02T11:00:00Z")
@@ -302,7 +290,6 @@ func TestTheRecentArrivalsKeepAtMost4MBOfAProjectsLogs(t *testing.T) {
 	}
 }
 
-// transformStats is the stats route's answer.
 type transformStats struct {
 	VersionID     *int64  `json:"version_id"`
 	Processed     int     `json:"processed"`
@@ -312,8 +299,6 @@ type transformStats struct {
 	CompileError  *string `json:"compile_error"`
 }
 
-// statsOf reads the running counts of Project 123's Log transform through
-// the stats route.
 func statsOf(t *testing.T, env *TestEnv) transformStats {
 	t.Helper()
 	req, _ := http.NewRequest("GET", "/api/123/logs/transform/stats", nil)
@@ -332,7 +317,6 @@ func statsOf(t *testing.T, env *TestEnv) transformStats {
 	return stats
 }
 
-// currentVersion is the id of Project 123's current Log transform version.
 func currentVersion(t *testing.T, env *TestEnv) int64 {
 	t.Helper()
 	db, err := sql.Open("sqlite3", env.SQLitePath)
@@ -436,7 +420,6 @@ func TestAPreviewOfADraftThatDoesNotCompileGivesTheChecksErrors(t *testing.T) {
 		t.Errorf("Expected the check's error and no results, got %+v", got)
 	}
 
-	// An empty program is no Log transform: each Log is stored as it arrived.
 	got = previewProgram(t, env, " \n", log)
 	if len(got.Results) != 1 || got.Kept != 1 || !reflect.DeepEqual(got.Results[0].After, &got.Results[0].Before) {
 		t.Errorf("Expected the Log kept as it arrived, got %+v", got)

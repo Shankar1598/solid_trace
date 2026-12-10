@@ -10,11 +10,6 @@ import (
 	"time"
 )
 
-// The Run page reads one Run's events: each event carries the details of
-// its kind (an Execution's account and VM, a report's checks and artifact
-// paths) beside the Run's snapshot, and EventStore gives one file under
-// artifacts/ of an Agent session, for the page to show.
-
 func TestTheRunPageReadsTheDetailsOfEachEvent(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()

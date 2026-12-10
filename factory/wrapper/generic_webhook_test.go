@@ -9,8 +9,6 @@ import (
 	"github.com/solidtrace/factory/internal/factorytest"
 )
 
-// deliver sends a signed generic webhook delivery for the Project shop
-// with the dedupe key, and gives the 202 answer.
 func deliver(t *testing.T, env *factorytest.Env, path, secret, delivery, key string) dispatcherapi.GenericWebhookAnswer {
 	t.Helper()
 	raw, _ := json.Marshal(dispatcherapi.GenericWebhook{Project: "shop", Prompt: "Fix " + delivery, DedupeKey: key})
@@ -23,9 +21,6 @@ func deliver(t *testing.T, env *factorytest.Env, path, secret, delivery, key str
 	return answer
 }
 
-// A Run that waits on a person is active, so it keeps its dedupe_key, but
-// it has no Execution queued or live, so it does not count to the
-// sender's limit of live Runs. A done Run frees its dedupe_key.
 func TestADoneRunFreesItsDedupeKeyAndARunThatWaitsOnAPersonIsNotLive(t *testing.T) {
 	env := factorytest.New(t, factorytest.Executions, func(e *factorytest.Env) { e.Config.SenderActiveRuns = 1 })
 	env.Project("shop")

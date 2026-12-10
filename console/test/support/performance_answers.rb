@@ -1,13 +1,6 @@
 # frozen_string_literal: true
 
-# EventStore's /transactions and /transaction answers for a Project, stood in
-# at its URL, and what the Performance pages and their MCP tools make of
-# them. The page tests and the tool tests check the same values, so the
-# pages' props and the tools' answers agree.
 module PerformanceAnswers
-  # Production's Transactions as EventStore answers them: 3 sampled requests
-  # of OrdersController#show standing for 28, and the Rack requests named by
-  # their URL, folded into one name.
   TRANSACTIONS = {
     environments: [ "production", "staging" ],
     transactions: [
@@ -25,7 +18,6 @@ module PerformanceAnswers
 
   SLOWEST_TRACE = "7e3f0e4a9b3d4e6f8a7b6c5d4e3f0002"
 
-  # OrdersController#show's breakdown as EventStore answers it.
   TRANSACTION = {
     name: "OrdersController#show", sampled: 3, throughput: 28 / 3600.0, p50_us: 120_000, p95_us: 228_000, p99_us: 237_600,
     error_rate: 1 / 7.0, time_consumed_us: 2_640_000.0, bucket_seconds: 900,
@@ -55,7 +47,6 @@ module PerformanceAnswers
     ],
   }.freeze
 
-  # transactions replaces TRANSACTIONS' rows.
   def stub_transactions(project, from:, to:, environment: "", transactions: TRANSACTIONS[:transactions])
     stub_request(:post, "#{EventStore.base_url}/api/#{project.id}/transactions")
       .with(body: { from: from, to: to, environment: environment }.to_json)
@@ -68,7 +59,6 @@ module PerformanceAnswers
       .to_return(status: 200, body: TRANSACTION.merge(from: from, to: to).to_json)
   end
 
-  # Performance as the page and list_transactions answer it.
   def assert_performance(performance, span:, environment:)
     assert_equal({ "available" => true }, performance["event_store"])
     assert_equal span, performance.dig("range", "span")
@@ -78,13 +68,10 @@ module PerformanceAnswers
 
     orders, unparameterised = performance["transactions"]
     assert_equal [ "OrdersController#show", "OrdersController#show" ], orders.values_at("name", "label")
-    # Throughput a minute, estimated from 28 requests in an hour's sample.
     assert_in_delta 28 / 60.0, orders["throughput_per_minute"], 1e-9
     assert_equal [ 3, 120_000, 228_000, 237_600, 2_640_000.0 ], orders.values_at("sampled", "p50_us", "p95_us", "p99_us", "time_consumed_us")
     assert_in_delta 1 / 7.0, orders["error_rate"], 1e-9
     assert_in_delta 4 / 60.0, orders.dig("previous", "throughput_per_minute"), 1e-9
-    # Each number's change: a share of the previous number, and the error
-    # rate's in points.
     change = orders["change"]
     assert_in_delta 6.0, change["throughput_per_minute"], 1e-9
     assert_in_delta 0.0, change["p50_us"], 1e-9
@@ -98,7 +85,6 @@ module PerformanceAnswers
     assert_nil unparameterised["change"]
   end
 
-  # OrdersController#show as its page and get_transaction answer it.
   def assert_transaction(transaction)
     assert_equal({ "available" => true }, transaction["event_store"])
     assert_equal [ "OrdersController#show", "OrdersController#show" ], transaction.values_at("name", "label")

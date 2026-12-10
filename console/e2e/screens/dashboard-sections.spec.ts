@@ -2,10 +2,6 @@ import { expect, test, type Locator, type Page } from '@playwright/test'
 import { ORG } from '../support/data'
 import { shoot, useTheme, watchErrors } from '../support/screens'
 
-// Dashboard Sections, for reading by eye: a chart in no Section, an open
-// Section of two charts, a folded Section, a Section's menu, and an empty
-// Section.
-
 test.beforeEach(async ({ page }, info) => { await useTheme(page, info) })
 
 const SOURCE = "['solid-trace-project']"

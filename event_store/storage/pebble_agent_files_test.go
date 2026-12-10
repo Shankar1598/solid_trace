@@ -10,11 +10,6 @@ import (
 	"github.com/solidtrace/event_store/pkg/logger"
 )
 
-// A token limited to a Run's Agent sessions writes for any person (a
-// different person can continue a Run), but only to an Agent session of
-// that Run. The Dispatcher adds to a Run each Agent session id that the
-// wrapper finds in the project directory, and the agent can write any
-// UUID there.
 func TestARunsTokenWritesOnlyAnAgentSessionOfItsRun(t *testing.T) {
 	logger.Init()
 	writer, err := NewPebbleWriter(&config.Config{PebblePath: filepath.Join(t.TempDir(), "pebble")})
@@ -55,7 +50,6 @@ func TestARunsTokenWritesOnlyAnAgentSessionOfItsRun(t *testing.T) {
 		}
 	}
 
-	// The same Run goes on, for another person too.
 	if _, stored, err := writer.WriteAgentFileUnit(project, AgentUpload{Unit: unit(run, 11, "run-0193", "next", 9),
 		AnyPerson: true}); err != nil || !stored {
 		t.Errorf("the Run's own Agent session: stored %v, %v", stored, err)

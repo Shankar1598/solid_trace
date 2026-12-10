@@ -5,8 +5,6 @@ import (
 	"time"
 )
 
-// extractTraceID reads the id of the Event's trace, its trace context's
-// trace_id, lowercased: "" when it has none of 32 hex digits.
 func extractTraceID(payload map[string]interface{}) string {
 	contexts, _ := payload["contexts"].(map[string]interface{})
 	trace, _ := contexts["trace"].(map[string]interface{})
@@ -18,9 +16,6 @@ func extractTraceID(payload map[string]interface{}) string {
 	return id
 }
 
-// extractTimestamp reads the event's "timestamp", which Sentry allows as
-// either Unix seconds or an RFC 3339 string (UTC when it has no offset).
-// Without a usable one, the Event's receive time is its timestamp.
 func extractTimestamp(payload map[string]interface{}, receivedAt time.Time) time.Time {
 	switch timestamp := payload["timestamp"].(type) {
 	case float64:

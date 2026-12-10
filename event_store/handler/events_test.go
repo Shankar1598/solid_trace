@@ -11,7 +11,6 @@ import (
 	"github.com/solidtrace/event_store/models"
 )
 
-// eventAt is an Event of project 1 for a fingerprint at a given time.
 func eventAt(fingerprintID int64, at time.Time) *models.Event {
 	event := newEvent(1)
 	event.IssueFingerprintID = fingerprintID
@@ -71,8 +70,6 @@ func TestEventCountHonoursTheTimeWindow(t *testing.T) {
 	}
 }
 
-// Regression: the count ignored the window and returned the lifetime count,
-// so a threshold compared against every Event the Issue ever had.
 func TestWindowedEventCountIsNotTheLifetimeCount(t *testing.T) {
 	now := time.Now().UTC()
 	app := newTestApps(t,

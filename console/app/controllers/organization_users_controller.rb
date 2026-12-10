@@ -69,7 +69,6 @@ class OrganizationUsersController < ApplicationController
     @organization_user = @current_org.organization_users.find(params[:id])
     authorize @organization_user
 
-    # Prevent removing the last member
     if @current_org.organization_users.count <= 1
       redirect_to organization_users_path(org_slug: @current_org.slug), alert: "Cannot remove the last member of the organization"
       return
@@ -89,7 +88,6 @@ class OrganizationUsersController < ApplicationController
     params.require(:member).permit(:email, :name)
   end
 
-  # The only thing an admin changes on a member is their role
   def role_param
     params.require(:organization_user).require(:role)
   end

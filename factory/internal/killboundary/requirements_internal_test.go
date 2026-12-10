@@ -8,9 +8,6 @@ import (
 	"testing"
 )
 
-// These cases run on each machine: they give the open a cgroup root that
-// is not cgroup v2, or one with no cgroup.kill.
-
 func TestOpenRefusesWhenCgroupV2IsAbsent(t *testing.T) {
 	root := t.TempDir()
 	_, err := openIn(root, "/", "execution-1", func(string) (int64, error) { return 0x01021994, nil }) // tmpfs

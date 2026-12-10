@@ -1,8 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # A Project's Log transform, as its page shows it: the program, its recent
-  # versions and EventStore's running counts.
   class GetLogTransform < Base
     include LogTransformTool
 
@@ -39,8 +37,6 @@ module McpTools
 
     private
 
-    # EventStore's running counts, or nil when it can't give them: the
-    # program and versions are still answered, as the page still shows them.
     def running_counts
       EventStore.log_transform_stats(project_id: project.id)
     rescue EventStore::Unavailable, EventStore::Rejected => e

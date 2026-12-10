@@ -13,16 +13,11 @@ import (
 	"github.com/solidtrace/factory/internal/fakeforge"
 )
 
-// prRun makes the Run runID of the Organization org with the running
-// Execution executionID, whose Project has Factory settings for the fake
-// forge's example/shop, and pushes the Run's branch.
 func prRun(t *testing.T, d *Dispatcher, f *fakeforge.Forge, org, project, runID, executionID string) storedExecution {
 	t.Helper()
 	return prRunWith(t, d, f, org, project, runID, executionID, true)
 }
 
-// prRunWith is prRun; when start is false, the Execution stays
-// dispatched (its wrapper did not take its task).
 func prRunWith(t *testing.T, d *Dispatcher, f *fakeforge.Forge, org, project, runID, executionID string,
 	start bool) storedExecution {
 	t.Helper()
@@ -76,9 +71,6 @@ func prWorld(t *testing.T) (*Dispatcher, *fakeforge.Forge) {
 	return d, f
 }
 
-// The wrapper's pr call can go while the forge opens the PR: its client
-// times out, or the agent's process is killed. The forge still opens the
-// PR, so the Dispatcher waits for it and records it on the Run.
 func TestAPRThatTheForgeOpensAfterTheWrapperWentIsRecorded(t *testing.T) {
 	d, f := prWorld(t)
 	e := prRun(t, d, f, "7", "42", "r-1", "e-1")
@@ -111,8 +103,6 @@ func TestAPRThatTheForgeOpensAfterTheWrapperWentIsRecorded(t *testing.T) {
 	}
 }
 
-// A slow forge call of one Run does not make the pr calls of other Runs
-// wait.
 func TestAPRCallOfOneRunDoesNotWaitOnTheForgeCallOfAnother(t *testing.T) {
 	d, f := prWorld(t)
 	slow := prRun(t, d, f, "7", "42", "r-1", "e-1")
@@ -148,15 +138,12 @@ func TestAPRCallOfOneRunDoesNotWaitOnTheForgeCallOfAnother(t *testing.T) {
 	}
 }
 
-// callPR makes the pr call of the Execution e and gives its answer.
 func callPR(d *Dispatcher, e storedExecution, text dispatcherapi.PRText) *httptest.ResponseRecorder {
 	rec := httptest.NewRecorder()
 	d.pr(rec, prTextRequest(context.Background(), text), e)
 	return rec
 }
 
-// noPR fails the test when the forge has a PR or the Run has a PR
-// opened event.
 func noPR(t *testing.T, d *Dispatcher, f *fakeforge.Forge) {
 	t.Helper()
 	if prs := f.PRs("example/shop"); len(prs) != 0 {
@@ -199,7 +186,6 @@ func TestCheckPRText(t *testing.T) {
 	}
 }
 
-// A title with a line break is refused before the forge.
 func TestAPRTitleWithALineBreakIsRefused(t *testing.T) {
 	d, f := prWorld(t)
 	e := prRun(t, d, f, "7", "42", "r-1", "e-1")
@@ -210,7 +196,6 @@ func TestAPRTitleWithALineBreakIsRefused(t *testing.T) {
 	noPR(t, d, f)
 }
 
-// Only a running Execution can open or update its Run's PR.
 func TestAPRCallOfAnExecutionThatIsNotRunningIsRefused(t *testing.T) {
 	d, f := prWorld(t)
 	ended := prRun(t, d, f, "7", "42", "r-1", "e-1")
@@ -231,8 +216,6 @@ func TestAPRCallOfAnExecutionThatIsNotRunningIsRefused(t *testing.T) {
 	noPR(t, d, f)
 }
 
-// The first pr call of a Run opens the PR, so it needs a title. A later
-// call can change only the description.
 func TestTheFirstPRCallNeedsATitle(t *testing.T) {
 	d, f := prWorld(t)
 	e := prRun(t, d, f, "7", "42", "r-1", "e-1")
@@ -253,8 +236,6 @@ func TestTheFirstPRCallNeedsATitle(t *testing.T) {
 	}
 }
 
-// Two pr calls of one Run at the same time open one PR: the second waits
-// for the first, then updates the PR that the first opened.
 func TestTwoPRCallsOfOneRunOpenOnePR(t *testing.T) {
 	d, f := prWorld(t)
 	e := prRun(t, d, f, "7", "42", "r-1", "e-1")
@@ -265,8 +246,6 @@ func TestTwoPRCallsOfOneRunOpenOnePR(t *testing.T) {
 
 	secondDone := make(chan *httptest.ResponseRecorder, 1)
 	go func() { secondDone <- callPR(d, e, dispatcherapi.PRText{Title: "Second"}) }()
-	// Release the forge when the second call waits on the Run's lock, or
-	// when it ended without a wait.
 	var second *httptest.ResponseRecorder
 	deadline := time.Now().Add(10 * time.Second)
 	for second == nil && !waitsOnLock(d, "r-1") {
@@ -295,8 +274,6 @@ func TestTwoPRCallsOfOneRunOpenOnePR(t *testing.T) {
 	}
 }
 
-// waitsOnLock is true when two pr calls of the Run hold or wait on its
-// lock.
 func waitsOnLock(d *Dispatcher, runID string) bool {
 	d.prLocks.mu.Lock()
 	defer d.prLocks.mu.Unlock()

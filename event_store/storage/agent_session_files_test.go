@@ -6,9 +6,6 @@ import (
 	"testing"
 )
 
-// checkAgentFileRows checks that rows cover unit from offset without gaps,
-// that no row is longer than agentFileRowBytes, and that the rows joined
-// are unit.
 func checkAgentFileRows(t *testing.T, offset uint64, unit []byte, rows []agentFileRow) {
 	t.Helper()
 	next := offset
@@ -34,7 +31,7 @@ func TestAgentFileRowsEndAfterANewline(t *testing.T) {
 	for len(unit) < 3*agentFileRowBytes {
 		unit = append(unit, line...)
 	}
-	unit = append(unit, `{"type":"partial"`...) // the last line has no newline yet
+	unit = append(unit, `{"type":"partial"`...)
 
 	const offset = 4096
 	rows := agentFileRows(offset, unit)

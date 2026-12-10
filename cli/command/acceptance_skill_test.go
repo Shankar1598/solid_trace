@@ -6,9 +6,6 @@ import (
 	"testing"
 )
 
-// The PR body of open-pr shows the tickets, a block for each acceptance
-// criterion and the build's decisions as a table, and its Acceptance step
-// gives the checker its own file.
 func TestTheOpenPRSkillWritesTheTicketsTheCriteriaAndTheDecisions(t *testing.T) {
 	data, err := os.ReadFile(openPRSkill)
 	if err != nil {

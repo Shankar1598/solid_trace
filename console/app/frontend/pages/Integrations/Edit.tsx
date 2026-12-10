@@ -16,7 +16,6 @@ import { toast } from 'sonner'
 interface IntegrationsEditProps {
   integration: Integration
   providers: { [key: string]: string }
-  /** False for a member on a Factory Integration: only an Admin changes it. */
   can_manage: boolean
 }
 
@@ -26,7 +25,7 @@ export default function IntegrationsEdit({ integration, can_manage }: Integratio
   const { data, setData, put, processing, errors } = useForm({
     provider: integration.provider,
     name: integration.name || '',
-    active: integration.enabled, // Mapping from serializer's 'enabled' key
+    active: integration.enabled,
     settings: {
       webhook_url: (integration.settings as any)?.webhook_url || '',
       routing_key: (integration.settings as any)?.routing_key || '',
@@ -78,7 +77,6 @@ export default function IntegrationsEdit({ integration, can_manage }: Integratio
                 )}
               </div>
 
-              {/* Dynamic fields based on provider */}
               {integration.provider === 'slack' && (
                 <div className="space-y-6 pt-6 border-t">
                   <h3 className="text-sm font-semibold">Connection</h3>

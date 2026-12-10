@@ -7,9 +7,6 @@ import { identity, type Identity } from './data'
 
 const consoleDir = resolve(__dirname, '../..')
 
-// The records of workers 1 and up (data.ts), made as db/seeds.rb makes
-// worker 0's: an Organization and a Project with a key, an admin (also an
-// Instance admin) and a member.
 const WORKER_RECORDS = `
   JSON.parse(ENV.fetch("E2E_IDENTITIES")).each do |w|
     org = Organization.find_or_create_by!(slug: w["org"]) { |o| o.name = "SolidTrace Org" }
@@ -27,10 +24,6 @@ const WORKER_RECORDS = `
   end
 `
 
-// Makes sure the dev database has the records of each of the run's workers,
-// signs each worker's admin in once and saves the session for its tests, and
-// makes sure each worker's Project has Logs across the last 24 hours, sending
-// dummy Logs through ingest when it has too few or an hour has none.
 export default async function globalSetup(config: FullConfig) {
   const project = config.projects[0]
   const env = (more: Record<string, string> = {}) => ({ ...process.env, ...more })
@@ -48,13 +41,11 @@ export default async function globalSetup(config: FullConfig) {
   }
   await browser.close()
 
-  // dev:logs spends most of its time in Rails' boot and in ingest, so the Projects fill at once.
   await Promise.all(empty.map(slug => promisify(execFile)('mise', ['exec', '--', 'bin/rails', 'dev:logs'], {
     cwd: consoleDir, env: env({ PROJECT: slug, COUNT: '20000', HOURS: '24', SEED: '42' }), timeout: 300_000,
   })))
 }
 
-/** Signs the worker's admin in and saves the session. True when the worker's Project needs dummy Logs. */
 async function signInAndCheckLogs(browser: Browser, baseURL: string, worker: Identity): Promise<boolean> {
   const statePath = resolve(consoleDir, worker.adminState)
   mkdirSync(dirname(statePath), { recursive: true })
@@ -65,9 +56,6 @@ async function signInAndCheckLogs(browser: Browser, baseURL: string, worker: Ide
   await page.click('button[type=submit]')
   await page.waitForURL(url => !url.pathname.startsWith('/login'), { timeout: 30_000 })
 
-  // Flows chart the last 24 hours and zoom into its middle, so every hour
-  // needs Logs, not only enough of them in all. The newest two hours may be
-  // empty, so a run soon after a top-up doesn't send more.
   const hour = 3600 * 1000
   const to = new Date()
   const from = new Date(to.getTime() - 24 * hour)

@@ -33,8 +33,6 @@ func (downloadFiles) AgentFilesInserted(uint32, []storage.AgentFileState) (bool,
 	return true, nil
 }
 
-// heldDownloads reads one file of one byte, but only after release is
-// closed: a download at the pace of a slow client.
 type heldDownloads struct {
 	reading chan struct{}
 	release chan struct{}
@@ -56,11 +54,6 @@ type answer struct {
 	body       string
 }
 
-// heldDownloadServer serves the download of one Agent session with held
-// reads. get asks for it with the token of a query: user=N is the person
-// N's token with sessions:download, list=1 gives it a list of ids in
-// place of the Scope, and run=1 makes it a Run's child token. release
-// lets the held reads end.
 func heldDownloadServer(t *testing.T) (get func(query string) answer, downloads heldDownloads, release func()) {
 	t.Helper()
 	logger.Init()
@@ -72,7 +65,6 @@ func heldDownloadServer(t *testing.T) (get func(query string) answer, downloads 
 		user, _ := strconv.ParseInt(c.Query("user"), 10, 64)
 		token := auth.Token{UserID: user, Organization: auth.Organization{ID: 1}, Scopes: []string{ScopeSessionsDownload}}
 		if c.Query("list") != "" || c.Query("run") != "" {
-			// A person's own API token with a list of ids is not a child.
 			token.Scopes = []string{ScopeSessionsRead}
 			token.AgentSessionIDs = []string{sessionID}
 			token.Child = c.Query("run") != ""
@@ -85,7 +77,6 @@ func heldDownloadServer(t *testing.T) (get func(query string) answer, downloads 
 		t.Fatal(err)
 	}
 	go func() { _ = app.Listener(listener) }()
-	// A failed check must not leave held reads that keep the Shutdown.
 	release = sync.OnceFunc(func() { close(downloads.release) })
 	t.Cleanup(func() {
 		release()
@@ -93,8 +84,6 @@ func heldDownloadServer(t *testing.T) (get func(query string) answer, downloads 
 	})
 	url := "http://" + listener.Addr().String() + "/agent-sessions/" + sessionID + "/download"
 
-	// A download over the limit that waits for the held reads fails at
-	// the timeout, and does not keep the test.
 	client := &http.Client{Timeout: 5 * time.Second}
 	get = func(query string) answer {
 		resp, err := client.Get(url + query)
@@ -112,8 +101,6 @@ func heldDownloadServer(t *testing.T) (get func(query string) answer, downloads 
 	return get, downloads, release
 }
 
-// awaitRead waits until a download reads, and fails if done answers
-// first.
 func awaitRead(t *testing.T, downloads heldDownloads, done <-chan answer, what string) {
 	t.Helper()
 	select {
@@ -125,7 +112,6 @@ func awaitRead(t *testing.T, downloads heldDownloads, done <-chan answer, what s
 	}
 }
 
-// expectBusy fails unless got is the 503 with Retry-After of the limit.
 func expectBusy(t *testing.T, got answer, what string) {
 	t.Helper()
 	if got.status != http.StatusServiceUnavailable || got.retryAfter != agentDownloadRetryAfter ||
@@ -135,11 +121,6 @@ func expectBusy(t *testing.T, got answer, what string) {
 	}
 }
 
-// While agentDownloadsAtOnce downloads by people's tokens read, the next
-// person's download gets 503 with Retry-After, and the ClickHouse pool
-// keeps connections for the rest of the server. A Run's token is not in
-// the limit: its download reads, so members' slow downloads do not stop
-// the restores of Runs. When they end, a download gets 200.
 func TestAgentDownloadsOverTheLimitGet503WithRetryAfter(t *testing.T) {
 	get, downloads, release := heldDownloadServer(t)
 
@@ -170,11 +151,6 @@ func TestAgentDownloadsOverTheLimitGet503WithRetryAfter(t *testing.T) {
 	}
 }
 
-// One person has at most 1 download that reads: with slow reads, a person
-// must not take all of agentDownloadsAtOnce and stop each other person's
-// resume. Another person's download in the limit reads, and so does a
-// Run's child token of the same person. When the download ends, the
-// person can download again.
 func TestAgentDownloadsLimitEachPersonToOne(t *testing.T) {
 	get, downloads, release := heldDownloadServer(t)
 

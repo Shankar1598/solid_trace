@@ -2,16 +2,11 @@ import { expect, test, type Page } from '@playwright/test'
 import { ORG, PROJECT } from '../support/data'
 import { shoot, useTheme, watchErrors } from '../support/screens'
 
-// Every page at phone width: none may scroll sideways or put a control past
-// the screen's right edge. Runs only in the phone projects.
-
 test.beforeEach(async ({ page }, info) => {
   test.skip(!info.project.name.includes('phone'), 'phone only')
   await useTheme(page, info)
 })
 
-// Elements whose box runs past the viewport's right edge, skipping ones
-// inside a box that scrolls sideways on purpose (tables, code).
 async function offscreen(page: Page) {
   return page.evaluate(() => {
     const width = document.documentElement.clientWidth

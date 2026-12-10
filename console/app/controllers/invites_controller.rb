@@ -1,10 +1,5 @@
 # frozen_string_literal: true
 
-# An Invite link (User#invite_path): an Invited member sets their name and a
-# password, which signs them in to the Organization the link came from, and
-# signs out anyone else signed in on this browser. A link works once, for
-# seven days, and only while they're Invited and still a member of that
-# Organization, so revoking the invite kills it.
 class InvitesController < ApplicationController
   EXPIRED = "That invite link has expired or was already used. Ask an admin for a new one."
 

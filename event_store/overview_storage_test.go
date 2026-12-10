@@ -11,10 +11,6 @@ import (
 	"github.com/solidtrace/event_store/storage"
 )
 
-// The Overview's Storage: the whole install's disk against the disk limit,
-// the bucket and the old Log files, answered only when asked for, as Console
-// asks for Instance admins.
-
 type overviewStorage struct {
 	DiskLimitBytes    int64    `json:"disk_limit_bytes"`
 	LocalBytes        int64    `json:"local_bytes"`
@@ -34,8 +30,6 @@ type overviewStorage struct {
 	} `json:"old_files"`
 }
 
-// overviewStorageOf asks the query app for the Overview of projects over
-// the UTC days from to to, with Storage, and returns its Storage.
 func overviewStorageOf(t *testing.T, env *TestEnv, from, to time.Time, projects ...uint32) overviewStorage {
 	t.Helper()
 	status, raw := postQueryApp(t, env, "/overview", overviewRequest{
@@ -64,7 +58,6 @@ func TestStorageAnswersTheInstallsLocalDiskAgainstTheDiskLimitOnlyWhenAsked(t *t
 	seedProject(t, env.SQLitePath, 123, 60)
 
 	day := func(month, day int) time.Time { return time.Date(2026, time.Month(month), day, 9, 0, 0, 0, time.UTC) }
-	// Today is 2 October: the last 7 days are 25 September to 1 October.
 	postAt(t, env, 123, "test_public_key", "too old to count as growth", day(9, 20))
 	postAt(t, env, 123, "test_public_key", "the last 7 days", day(9, 28))
 	postAt(t, env, 456, "other_public_key", "another Organization's, the same install", day(9, 30))
@@ -98,8 +91,6 @@ func TestStorageAnswersTheInstallsLocalDiskAgainstTheDiskLimitOnlyWhenAsked(t *t
 	if got.DaysUntilLimit != nil {
 		t.Errorf("Expected no days until the limit with none set in the test environment, got %v", *got.DaysUntilLimit)
 	}
-	// At steady state each Project keeps its Retention's days of its last
-	// 7 days' average: 60 days of 123's and 30 of 456's.
 	lastWeekOf := func(projectID uint32) float64 {
 		return float64(overview(t, env, day(9, 25), day(10, 1), projectID).Band.Stored.Bytes) / 7
 	}
@@ -108,8 +99,6 @@ func TestStorageAnswersTheInstallsLocalDiskAgainstTheDiskLimitOnlyWhenAsked(t *t
 		t.Errorf("Expected %d bytes on local disk at steady state, got %d", projected, got.ProjectedBytes)
 	}
 
-	// The limit main works out at start. Under steady state's bytes, 10
-	// days' growth past the disk use is 10 days off.
 	env.LogDiskLimit = storage.LogDiskLimit{Bytes: local + int64(10*got.GrowthBytesPerDay)}
 	if env.LogDiskLimit.Bytes >= projected {
 		t.Fatalf("Expected the limit, %d bytes, under steady state's %d", env.LogDiskLimit.Bytes, projected)
@@ -123,8 +112,6 @@ func TestStorageAnswersTheInstallsLocalDiskAgainstTheDiskLimitOnlyWhenAsked(t *t
 		t.Errorf("Expected 10 days until the limit, got %v (stays under: %v)", got.DaysUntilLimit, got.StaysUnderLimit)
 	}
 
-	// Over steady state's bytes, Retention deletes as much as arrives
-	// before the limit is reached: no day count.
 	env.LogDiskLimit = storage.LogDiskLimit{Bytes: projected + 1}
 	env.Reopen(t)
 	got = overviewStorageOf(t, env, testNow, testNow, 123)
@@ -132,7 +119,6 @@ func TestStorageAnswersTheInstallsLocalDiskAgainstTheDiskLimitOnlyWhenAsked(t *t
 		t.Errorf("Expected it to stay under the limit at %d bytes, with no day count, got %+v", projected, got)
 	}
 
-	// Past the limit, it's now.
 	env.LogDiskLimit = storage.LogDiskLimit{Bytes: local - 1}
 	env.Reopen(t)
 	if got := overviewStorageOf(t, env, testNow, testNow, 123); got.DaysUntilLimit == nil || *got.DaysUntilLimit != 0 {
@@ -143,7 +129,6 @@ func TestStorageAnswersTheInstallsLocalDiskAgainstTheDiskLimitOnlyWhenAsked(t *t
 func TestStorageCountsSpansAsTheDiskLimitDoes(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
-	// Project 123 keeps its Logs 60 days and its Spans 10.
 	seedProject(t, env.SQLitePath, 123, 60)
 	consoleExec(t, env, "UPDATE projects SET trace_retention_days = 10 WHERE id = 123")
 
@@ -168,7 +153,6 @@ func TestStorageCountsSpansAsTheDiskLimitDoes(t *testing.T) {
 	if want := float64(logs+spans.StoredBytes) / 7; math.Abs(got.GrowthBytesPerDay-want) > 0.01 {
 		t.Errorf("Expected the last 7 days' Logs and Spans a day's growth, %.2f, got %.2f", want, got.GrowthBytesPerDay)
 	}
-	// Each at steady state keeps its own Retention's days.
 	if want := int64(float64(logs)/7*60 + float64(spans.StoredBytes)/7*10); math.Abs(float64(got.ProjectedBytes-want)) > 1 {
 		t.Errorf("Expected %d bytes on local disk at steady state, got %d", want, got.ProjectedBytes)
 	}
@@ -180,7 +164,6 @@ func TestStorageAnswersTheOldLogFilesKeptAndWhenRetentionDeletesTheLast(t *testi
 		usePreparedFixtureLocally(t, env)
 	})
 	defer env.Cleanup()
-	// Project 2 keeps its Logs 40 days, Project 3 the fixture's 30.
 	consoleExec(t, env, "UPDATE projects SET log_retention_days = 40 WHERE id = 2")
 
 	got := overviewStorageOf(t, env, testNow, testNow, 3)
@@ -188,12 +171,9 @@ func TestStorageAnswersTheOldLogFilesKeptAndWhenRetentionDeletesTheLast(t *testi
 	if old == nil {
 		t.Fatalf("Expected the old Log files, got none")
 	}
-	// The fixture's 8 files of 1 and 2 October, 6 with local copies.
 	if old.Files != 8 || old.LocalBytes != fixtureLocalBytes(t) || old.NewestDay != "2026-10-02" {
 		t.Errorf("Expected 8 files of %d local bytes, the newest of 2 October, got %+v", fixtureLocalBytes(t), *old)
 	}
-	// 2 October kept 40 days is deleted on 12 November, whichever
-	// Organization asks.
 	if old.PassesRetentionOn == nil || *old.PassesRetentionOn != "2026-11-12" {
 		t.Errorf("Expected the last to pass Retention on 2026-11-12, got %v", old.PassesRetentionOn)
 	}
@@ -201,7 +181,6 @@ func TestStorageAnswersTheOldLogFilesKeptAndWhenRetentionDeletesTheLast(t *testi
 		t.Errorf("Expected the disk limit's %d local bytes, the old files' among them, got %d", local, got.LocalBytes)
 	}
 
-	// Once Retention has deleted them all, there are none.
 	env.Clock.Set(time.Date(2026, 11, 12, 0, 30, 0, 0, time.UTC))
 	env.DeleteLogsPastRetention(t)
 	if got := overviewStorageOf(t, env, testNow, testNow, 3); got.OldFiles != nil {
@@ -215,7 +194,6 @@ func TestStorageProjectsTheRawDaysOfAnAgentProjectAtItsRetention(t *testing.T) {
 	o := newAgentOrganization(t, env)
 	consoleExec(t, env, "UPDATE projects SET log_retention_days = 90 WHERE id = ?", o.project)
 
-	// 30 September is in the last 7 days of 2 October.
 	env.Clock.Set(time.Date(2026, 9, 30, 12, 0, 0, 0, time.UTC))
 	expectStatus(t, uploadUnit(t, env, o.secret, laptopSession, unitUpload{path: "session.jsonl", body: lines("a raw line")}), 200)
 	env.ProcessAgentFiles(t)
@@ -226,8 +204,6 @@ func TestStorageProjectsTheRawDaysOfAnAgentProjectAtItsRetention(t *testing.T) {
 		t.Fatalf("Expected the raw layer on local disk, got %d bytes", raw)
 	}
 	got := overviewStorageOf(t, env, testNow, testNow, uint32(o.project))
-	// With no bucket, the raw days stay on local disk for the Agent
-	// Project's Retention, as the disk limit counts them.
 	if want := int64(float64(raw) / 7 * 90); math.Abs(float64(got.ProjectedBytes-want)) > 1 {
 		t.Errorf("Expected the raw layer's %d bytes on local disk at steady state, got %d", want, got.ProjectedBytes)
 	}

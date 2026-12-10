@@ -1,13 +1,4 @@
 #!/bin/sh
-# Starts the agent machine of the local factory stack: it prepares cgroup v2 for the
-# Nomad client and the wrapper, then starts the Nomad client.
-#
-# The container gets SYS_ADMIN (and no AppArmor profile) so that this script can make
-# the cgroup file system writable, as it is on a VM, and so that the Nomad client can
-# mount each task's secrets directory. Root on the agent machine is then root on the
-# dev box, not root on a VM (README), so the run user has no capabilities and no way
-# to root. The container has no NET_ADMIN, so no process here can change the firewall
-# (agent-firewall).
 set -eu
 
 cg=/sys/fs/cgroup
@@ -38,8 +29,6 @@ for _ in $(seq 1 120); do
   sleep 1
 done
 [ -s "$intro_token" ] || { echo "agent-machine: no Nomad introduction token at $intro_token in 120 seconds" >&2; exit 1; }
-# The proxy settings of the image recipe, as systemd gives them to the Nomad client on a
-# VM (EnvironmentFile). Each raw_exec task gets the client's environment.
 set -a
 . /etc/factory/proxy.env
 set +a

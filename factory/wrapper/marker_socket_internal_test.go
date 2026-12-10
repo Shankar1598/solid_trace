@@ -15,14 +15,10 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// startingBoundary is a kill boundary that starts its commands, so that a
-// check runs.
 type startingBoundary struct{ fakeBoundary }
 
 func (*startingBoundary) Start(cmd *exec.Cmd) error { return cmd.Start() }
 
-// A check that runs when the preempting marker comes stops at once: its
-// process group is gone well before the halt's kill, and it is no record.
 func TestTheMarkerStopsARunningCheckAtOnce(t *testing.T) {
 	e, _ := executionWithDispatcher(t, &startingBoundary{fakeBoundary{emptyAfter: 1}})
 	e.workDir = t.TempDir()
@@ -66,8 +62,6 @@ func TestTheMarkerStopsARunningCheckAtOnce(t *testing.T) {
 	}
 }
 
-// After the preempting marker, the agent's socket refuses a new check and
-// a new pr call: no check runs, and the Dispatcher gets no pr call.
 func TestAfterTheMarkerTheSocketRefusesANewCheckAndANewPRCall(t *testing.T) {
 	e, d := executionWithDispatcher(t, &startingBoundary{fakeBoundary{emptyAfter: 1}})
 	e.workDir = t.TempDir()
@@ -96,9 +90,6 @@ func TestAfterTheMarkerTheSocketRefusesANewCheckAndANewPRCall(t *testing.T) {
 	}
 }
 
-// A pr call whose push hangs (the forge's side holds it) when the
-// preempting marker comes stops at once, with the forge's side of the
-// push, and frees the push before the end for the save of the work.
 func TestTheMarkerStopsAPRCallWhosePushHangs(t *testing.T) {
 	e, d := executionWithDispatcher(t, &fakeBoundary{emptyAfter: 1})
 	e.cfg.dir = t.TempDir()

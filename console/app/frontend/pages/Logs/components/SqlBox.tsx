@@ -6,13 +6,11 @@ interface SqlBoxProps {
   text: string
   onChange: (text: string) => void
   onRun: () => void
-  /** Leaving SQL mode with edited SQL: asking before discarding it. */
   leaving: boolean
   onDiscard: () => void
   onStay: () => void
 }
 
-/** SQL mode's editable SQL, run only on Run, and the prompt to leave it. */
 export function SqlBox({ text, onChange, onRun, leaving, onDiscard, onStay }: SqlBoxProps) {
   return (
     <div className="border-b bg-muted/30 px-3 py-2">

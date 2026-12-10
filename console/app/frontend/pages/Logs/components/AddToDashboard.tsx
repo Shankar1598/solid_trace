@@ -13,15 +13,9 @@ import type { SharedProps } from '@/types'
 
 const NEW = 'new'
 
-/**
- * Add to dashboard, beside the explorer's chart switch: saves the Project,
- * the Query that ran and the chart shown to a Dashboard, a new one or one
- * of the Organization's, then links to it. The explorer stays as it is.
- */
 export function AddToDashboard({ projectId, query, viz }: { projectId: number; query: string; viz: DashboardViz }) {
   const { props } = usePage<SharedProps>()
   const orgSlug = props.current_org?.slug ?? ''
-  // Dashboards made here since the page loaded, which the shared props don't have yet.
   const [made, setMade] = useState<{ id: number; name: string }[]>([])
   const dashboards = [...(props.org_dashboards ?? []), ...made.filter(m => !props.org_dashboards?.some(d => d.id === m.id))]
   const [open, setOpen] = useState(false)

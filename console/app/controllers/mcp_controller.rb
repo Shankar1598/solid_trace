@@ -1,9 +1,5 @@
 # frozen_string_literal: true
 
-# The MCP server: JSON-RPC at POST /mcp, where an agent acts as the user whose
-# API token it presents (docs/adr/0009-mcp-server-in-console-with-api-tokens.md).
-# Each request gets its own server and stateless transport, which answer it
-# with one JSON response, so no stream holds a Puma thread.
 class McpController < ActionController::API
   include TimesCalls
 
@@ -30,25 +26,21 @@ class McpController < ActionController::API
     self.response_body = body
   end
 
-  # There is no stream to GET and no session to DELETE.
   def method_not_allowed
     response.set_header("Allow", "POST")
     render json: { jsonrpc: "2.0", id: nil, error: { code: JsonRpcHandler::ErrorCode::INVALID_REQUEST, message: "Method not allowed" } },
       status: :method_not_allowed
   end
 
-  # The token's user, for the request's log line (RequestLog).
   def current_user
     @bearer&.user
   end
 
   private
 
-  # The token comes only in Authorization: Bearer, never in the query string.
   def authenticate_token!
     secret = request.authorization.to_s[/\ABearer +(\S+)\z/i, 1]
     @bearer = BearerToken.authenticate(secret, issuer: issuer)
-    # An OAuth token works only at the resource it was given for.
     @bearer = nil if @bearer&.oauth? && !Oauth::Issuer.same_resource?(@bearer.resource, issuer.mcp_resource)
     if @bearer
       @bearer.record_use
@@ -76,10 +68,6 @@ class McpController < ActionController::API
     render json: { error: problem }, status: :forbidden
   end
 
-  # The name of the first tool that the request calls and that is not a
-  # read tool, in one JSON-RPC message or a batch; nil when there is none.
-  # A body that is not JSON goes to the transport, which answers its parse
-  # error; a name that is no tool gets the transport's "not found".
   def write_tool_called
     messages = Array.wrap(JSON.parse(request.raw_post))
     messages.each do |message|

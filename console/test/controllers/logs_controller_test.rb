@@ -718,7 +718,6 @@ class LogsControllerTest < ActionDispatch::IntegrationTest
     JSON.parse(response.body)["props"]
   end
 
-  # A prop the explorer loads after it opens, as Inertia asks for a deferred one.
   def explorer_page_prop(name)
     get project_logs_url(@project, org_slug: @organization.slug), headers: {
       "X-Inertia" => "true", "X-Inertia-Version" => ViteRuby.digest,

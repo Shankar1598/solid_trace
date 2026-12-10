@@ -5,7 +5,6 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 
-// Where a user in no Organization makes one, and becomes its admin.
 export default function NewOrganization() {
   const { data, setData, post, processing, errors, transform } = useForm({
     name: '',

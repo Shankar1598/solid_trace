@@ -2,9 +2,6 @@
 
 require "test_helper"
 
-# Seam 2: a member makes an API token with Scopes, limits, one Organization
-# and an expiry on Settings → API tokens & MCP, and the page shows them. A
-# token that asks for more than the user can give is refused at save.
 class ApiTokenScopesTest < ActionDispatch::IntegrationTest
   include IntegrationTestHelper
 
@@ -76,8 +73,6 @@ class ApiTokenScopesTest < ActionDispatch::IntegrationTest
     assert_equal [ { "id" => @acme.id, "slug" => "acme", "name" => "Acme" } ], page_props["organizations"]
   end
 
-  # Refusals at save
-
   test "a scope that is not in the registry is refused with a clear error" do
     [ [ "admin" ], [ "mcp", "MCP" ], [ "factory " ], [ "" ] ].each do |scopes|
       refused(scopes: scopes, organization_id: @acme.id)
@@ -85,8 +80,6 @@ class ApiTokenScopesTest < ActionDispatch::IntegrationTest
     end
   end
 
-  # A field that was dropped would make a wider token than the one asked
-  # for: an unscoped token, or mcp:read with no Project limit.
   test "a field in the wrong shape is refused, never dropped" do
     [ { scopes: "factory" }, { scopes: { name: "factory" } }, { scopes: [ { name: "factory" } ] },
       { scopes: [ "mcp:read" ], project_id: { id: @shop.id } }, { scopes: [ "mcp:read" ], project_id: [ @shop.id ] },
@@ -136,8 +129,6 @@ class ApiTokenScopesTest < ActionDispatch::IntegrationTest
     assert_match "Give the Agent session ids as a list", errors["limits"].join
   end
 
-  # An empty list reaches no Agent session. If it became "no list", the
-  # token would reach every Agent session of the Organization.
   test "an empty list of Agent session ids is refused, never made into no limit" do
     [ [], [ nil ] ].each do |ids|
       refused(scopes: [ "sessions:write" ], organization_id: @acme.id, agent_session_ids: ids)

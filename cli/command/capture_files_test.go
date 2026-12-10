@@ -42,7 +42,6 @@ func TestCaptureUploadsSubagentsWorkflowAgentsAndToolResultsWithTheAgentSession(
 			t.Errorf("%s after the first call: %q, want %q", path, got, want)
 		}
 	}
-	// A file that is not .jsonl may still change: it waits for the next call.
 	if got := s.stored(s.id + "/tool-results/t1.txt"); got != "" {
 		t.Errorf("tool result uploaded at its first sight: %q", got)
 	}
@@ -153,7 +152,7 @@ func TestTwoCaptureCallsForOneAgentSessionAtTheSameTimeUploadEachByteOnce(t *tes
 	}
 	s.write("", content.String())
 	s.write("subagents/agent-a1.jsonl", content.String())
-	s.stop() // the list is now in the cache
+	s.stop()
 
 	s.add("", content.String())
 	s.add("subagents/agent-a1.jsonl", content.String())
@@ -188,7 +187,7 @@ func TestACaptureFailureGoesToTheLocalLogOnly(t *testing.T) {
 	s := w.capturedSession()
 	s.write("", "{\"n\":1}\n")
 	w.agent.Set(func(f *fake.AgentAPI) { f.UploadsDown = true })
-	s.stop() // checks exit 0 and an empty stderr
+	s.stop()
 	if !strings.Contains(w.captureLog(), "500") {
 		t.Errorf("log: %s", w.captureLog())
 	}
@@ -293,8 +292,6 @@ func TestAForbiddenOrFailedUploadStopsTheCall(t *testing.T) {
 	}
 }
 
-// The HTTP client's Timeout is for the small calls: an upload of a large
-// unit on a slow link can take longer.
 func TestAnUploadIsNotStoppedByTheTimeoutOfTheSmallCalls(t *testing.T) {
 	w := newWorld(t, acme)
 	s := w.capturedSession()
@@ -311,7 +308,6 @@ func TestAnUploadIsNotStoppedByTheTimeoutOfTheSmallCalls(t *testing.T) {
 	}
 }
 
-// posts are the upload requests for a path, also the refused ones.
 func (w *world) posts(path string) []fake.Request {
 	var posts []fake.Request
 	for _, r := range w.agent.AllRequests() {
@@ -322,9 +318,6 @@ func (w *world) posts(path string) []fake.Request {
 	return posts
 }
 
-// A call that stops early keeps what the last call saw of the paths that
-// it did not reach: a file that did not change goes at the next call, and
-// does not wait one more call as if it were new.
 func TestACallThatStopsEarlyKeepsWhatItDidNotReach(t *testing.T) {
 	w := newWorld(t, acme)
 	s := w.capturedSession()
@@ -364,8 +357,6 @@ func TestAnEmptyFileIsNotUploaded(t *testing.T) {
 	}
 }
 
-// outside is a file out of the Claude projects directory, such as a
-// secrets file.
 func (w *world) outside(content string) string {
 	w.t.Helper()
 	path := filepath.Join(w.t.TempDir(), "secrets")

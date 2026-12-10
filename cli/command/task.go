@@ -118,10 +118,8 @@ func taskListing(args []string, env Env) int {
 	return 0
 }
 
-// taskAddHelp is the next step that adds an Agent task.
 const taskAddHelp = "Run `solidtrace task add <title>` to add an Agent task"
 
-// writeTasks writes the Agent tasks as the table "tasks".
 func writeTasks(w io.Writer, tasks []agenttask.Task) {
 	rows := make([][]string, len(tasks))
 	for i, t := range tasks {
@@ -130,7 +128,6 @@ func writeTasks(w io.Writer, tasks []agenttask.Task) {
 	axi.Table(w, "tasks", []string{"id", "state", "title"}, rows)
 }
 
-// taskSession is the Agent session of a task command and its transcript.
 func taskSession(flagValue string, env Env) (transcript, sessionID string, err error) {
 	sessionID, ok := agentSessionID(flagValue, env)
 	if !ok {
@@ -140,10 +137,6 @@ func taskSession(flagValue string, env Env) (transcript, sessionID string, err e
 	return transcript, sessionID, err
 }
 
-// changeTasks runs change on the list of the Agent session, writes the list
-// when change changed it, and prints the Agent task. It starts no upload:
-// outside a Run, the PostToolUse hook of the same Bash call does, and in a
-// Run, the wrapper does.
 func changeTasks(verb, session string, env Env, change func(*agenttask.List, time.Time) (*agenttask.Task, bool, error)) int {
 	fail := func(err error) int {
 		fmt.Fprintf(env.Stderr, "solidtrace %s: %v\n", verb, err)
@@ -157,8 +150,6 @@ func changeTasks(verb, session string, env Env, change func(*agenttask.List, tim
 	if err := makeFolders(projectFolder, filepath.Dir(path)); err != nil {
 		return fail(err)
 	}
-	// The lock is on the folder, so it must be there first: a lock file in it
-	// would upload with the Agent session.
 	unlock, err := lockFolder(filepath.Dir(path))
 	if err != nil {
 		return fail(err)
@@ -180,8 +171,6 @@ func changeTasks(verb, session string, env Env, change func(*agenttask.List, tim
 		}
 		data = append(data, '\n')
 		size := len(data)
-		// Only an added task can be refused: the file keeps room for the
-		// moves of each task, so that a start, done or drop always fits.
 		if len(list.Tasks) > tasks {
 			longest, err := json.Marshal(list.Longest())
 			if err != nil {
@@ -200,7 +189,6 @@ func changeTasks(verb, session string, env Env, change func(*agenttask.List, tim
 	return 0
 }
 
-// lockFolder waits for the exclusive lock of the folder at path.
 func lockFolder(path string) (unlock func(), err error) {
 	f, err := os.Open(path)
 	if err != nil {

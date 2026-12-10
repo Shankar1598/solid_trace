@@ -15,11 +15,6 @@ import { cn } from '@/lib/utils'
 
 const chartsText = (n: number) => `${n} ${n === 1 ? 'chart' : 'charts'}`
 
-/**
- * A Section's header row: a chevron that folds or unfolds it for this viewer,
- * its title, the count of its charts while folded, and a menu to add a chart
- * or a Text block in it, rename it, move it up or down, or delete it.
- */
 export function SectionHeader({ section, chartCount, folded, first, last, onToggle, onAddChart, onAddText, onRename, onMove, onDelete }: {
   section: DashboardSection
   chartCount: number
@@ -30,7 +25,6 @@ export function SectionHeader({ section, chartCount, folded, first, last, onTogg
   onAddChart: () => void
   onAddText: () => void
   onRename: () => void
-  /** -1 moves it up one place, 1 down one. */
   onMove: (by: -1 | 1) => void
   onDelete: () => void
 }) {
@@ -65,13 +59,10 @@ export function SectionHeader({ section, chartCount, folded, first, last, onTogg
   )
 }
 
-/** Adds a Section, last, or renames one. Saving posts through Inertia, which reloads the Dashboard. */
 export function SectionDialog({ section, orgSlug, dashboardId, search, onClose }: {
-  /** The Section renamed, or null for a new one. */
   section: DashboardSection | null
   orgSlug: string
   dashboardId: number
-  /** The Dashboard's URL search, so it keeps its range and filter values after saving. */
   search: string
   onClose: () => void
 }) {
@@ -96,7 +87,6 @@ export function SectionDialog({ section, orgSlug, dashboardId, search, onClose }
           <div className="space-y-2">
             <Label htmlFor="section-title">Title</Label>
             <Input id="section-title" value={form.data.title} maxLength={200} autoFocus onChange={e => form.setData('title', e.target.value)} />
-            {/* Title's errors, and the Dashboard's when it has as many Sections as it can. */}
             {Object.entries(form.errors as Record<string, string>).map(([field, message]) => (
               <p key={field} className="text-sm text-destructive">{field[0].toUpperCase()}{field.slice(1)} {message}</p>
             ))}
@@ -112,7 +102,6 @@ export function SectionDialog({ section, orgSlug, dashboardId, search, onClose }
   )
 }
 
-/** Asks before a Section is deleted; its charts stay on the Dashboard in no Section. */
 export function DeleteSectionDialog({ section, chartCount, orgSlug, dashboardId, search, onClose }: {
   section: DashboardSection | null
   chartCount: number

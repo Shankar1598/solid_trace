@@ -81,8 +81,6 @@ func TestCompileKeepsWarningsWithTheProgram(t *testing.T) {
 	}
 }
 
-// sidekiqProgram is the spec's probe program: it parses a sidekiq.log job
-// line into four Attributes and deletes the message.
 const sidekiqProgram = `
 parsed, err = parse_regex(.message, r'^\S+ (?P<pid>\d+) TID-(?P<tid>\S+) (?P<worker>\S+) JID-(?P<jid>\S+) INFO: (?P<status>start|done|fail)(?:: (?P<duration>[\d.]+) sec)?')
 if err == null {
@@ -153,7 +151,6 @@ func TestRunFailsWhenTheProgramLeavesANonObject(t *testing.T) {
 }
 
 func TestRunTurnsAPanicIntoAFailureForThatLog(t *testing.T) {
-	// encode_charset panics on bytes that aren't UTF-8, such as 0xff.
 	program := compile(t, `.out = encode_charset!(decode_base64!(.data), "utf-8")`)
 	outcomes, err := program.Run([]map[string]any{{"data": "/w=="}, {"data": "aGk="}})
 	if err != nil {

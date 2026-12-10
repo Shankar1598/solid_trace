@@ -10,8 +10,6 @@ import (
 	"time"
 )
 
-// setSQLQueries turns the instance's SQL queries setting on or off, as the
-// operator does in Console.
 func setSQLQueries(t *testing.T, env *TestEnv, on bool) {
 	t.Helper()
 	db, err := sql.Open("sqlite3", env.SQLitePath)
@@ -28,7 +26,6 @@ func setSQLQueries(t *testing.T, env *TestEnv, on bool) {
 	}
 }
 
-// sqlRequest is a run of SQL, as the console sends it.
 type sqlRequest struct {
 	SQL        string              `json:"sql"`
 	From       time.Time           `json:"from"`
@@ -36,14 +33,11 @@ type sqlRequest struct {
 	Parameters map[string][]string `json:"parameters,omitempty"`
 }
 
-// runSQL runs SQL for a Project and returns the status and the raw answer.
 func runSQL(t *testing.T, env *TestEnv, projectID uint32, req sqlRequest) (int, []byte) {
 	t.Helper()
 	return postQueryApp(t, env, fmt.Sprintf("/api/%d/logs/sql", projectID), req)
 }
 
-// sqlTable runs SQL for Project 123 that must succeed, and returns its
-// table's column names and its rows as JSON, one row per element.
 func sqlTable(t *testing.T, env *TestEnv, req sqlRequest) ([]string, []string) {
 	t.Helper()
 	status, raw := runSQL(t, env, 123, req)
@@ -98,7 +92,7 @@ func TestSQLsLogsHoldTheProjectsLogsOfTheExplorersRange(t *testing.T) {
 	seedLanguageLogs(t, env)
 	env.Clock.Set(languageAt(10, 29))
 	postAndProcessTo(t, env, 456, "other_public_key", logJSON(t, "other", languageAt(10, 35), map[string]any{"duration": 1}))
-	postLateLanguageLog(t, env) // fy, late
+	postLateLanguageLog(t, env)
 
 	query := `SELECT project_id, message, attributes.duration.:Float64 AS duration, attributes.user.:String AS user
 		FROM logs ORDER BY time`
@@ -135,9 +129,6 @@ func TestSQLsLogsHoldTheProjectsLogsOfTheExplorersRange(t *testing.T) {
 	}
 }
 
-// attributes is an object of each Log's string, number and bool Attributes,
-// nested by their names' dots, and attrs_json a map of their arrays and
-// objects as JSON text, whichever inserts their Logs came in.
 func TestSQLReadsAttributesAsJSONAndTheJSONTextMap(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
@@ -160,7 +151,6 @@ func TestSQLReadsAttributesAsJSONAndTheJSONTextMap(t *testing.T) {
 	}
 }
 
-// readableSQL asks for a Query's readable SQL, over all time.
 func readableSQL(t *testing.T, env *TestEnv, query string) string {
 	t.Helper()
 	status, raw := postQueryApp(t, env, "/api/123/logs/readable-sql", queryRequest{Query: query, From: allTime.from, To: allTime.to})
@@ -181,7 +171,7 @@ func TestReadableSQLRunThroughRunSQLReturnsTheQuerysRows(t *testing.T) {
 	defer env.Cleanup()
 	setSQLQueries(t, env, true)
 	seedLanguageLogs(t, env)
-	postLateLanguageLog(t, env) // ada, bob, cy and di in files, ed hot, fy late
+	postLateLanguageLog(t, env)
 
 	logRows := []string{
 		``,
@@ -215,7 +205,7 @@ func TestReadableSQLRunThroughRunSQLReturnsTheQuerysRows(t *testing.T) {
 		}
 	}
 
-	tables := map[string]bool{ // each Query, and whether its rows have an order
+	tables := map[string]bool{
 		`summarize count() by level`:                                          false,
 		`summarize n = count(), avg(duration), max(duration) by service`:      false,
 		`summarize count() by status`:                                         false,

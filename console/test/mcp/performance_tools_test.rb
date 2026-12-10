@@ -2,8 +2,6 @@
 
 require "test_helper"
 
-# list_transactions and get_transaction: a Project's Transactions and one
-# Transaction's breakdown, as the Performance pages show them.
 class McpPerformanceToolsTest < ActiveSupport::TestCase
   include McpTestHelper
   include PerformanceAnswers
@@ -107,7 +105,6 @@ class McpPerformanceToolsTest < ActiveSupport::TestCase
 
   private
 
-  # count Transaction names as EventStore answers them.
   def named(count)
     Array.new(count) { |index| { name: "Job#{index}", sampled: 1 } }
   end

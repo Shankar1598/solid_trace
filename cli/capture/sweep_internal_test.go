@@ -10,10 +10,6 @@ import (
 	"github.com/solidtrace/cli/agentapi"
 )
 
-// The sweep tests in ./command prove the statuses that the offsets call and
-// an upload give to the sweep. A 409 or a 400 of an upload stays in the
-// upload (the path is pending), so those tests cannot reach this rule for
-// them: this table holds the full rule.
 func TestStopsTheSweep(t *testing.T) {
 	for _, tc := range []struct {
 		err   error

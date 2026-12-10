@@ -1,4 +1,3 @@
-/** A browser's user agent in short, from the browser and OS, as "Chrome on macOS". */
 export function shortUserAgent(userAgent: string): string {
   const browser =
     /Edg\//.test(userAgent) ? 'Edge'

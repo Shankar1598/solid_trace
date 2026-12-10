@@ -2,8 +2,6 @@
 
 require "test_helper"
 
-# A user in no Organization, such as one who just signed up or was archived
-# from their only one, makes an Organization or is invited to one.
 class OrganizationsControllerTest < ActionDispatch::IntegrationTest
   include IntegrationTestHelper
 

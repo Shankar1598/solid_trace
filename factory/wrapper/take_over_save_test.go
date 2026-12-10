@@ -11,11 +11,6 @@ import (
 	"github.com/solidtrace/factory/internal/factorytest"
 )
 
-// The save at the end of a take-over and its restore in the Run's next
-// Execution, through the Dispatcher, the wrappers and the fake Forge.
-
-// takeOverWith takes a running Run over as ana, and runs command in the
-// take-over's terminal as the person.
 func takeOverWith(t *testing.T, env *factorytest.Env, ana *factorytest.Person, command string) (id, terminal string) {
 	t.Helper()
 	id = inToolCallRun(t, env, ana)
@@ -58,8 +53,6 @@ func TestTheWorkThatAPersonDidNotCommitInATakeOverIsBackInTheNextExecution(t *te
 	}
 }
 
-// A take-over that changed nothing makes no save, and the next Execution
-// gets no note.
 func TestATakeOverWithNoChangeSavesNothing(t *testing.T) {
 	env, ana := newEnv(t)
 	id, terminal := takeOverWith(t, env, ana, "true")
@@ -83,9 +76,6 @@ func TestATakeOverWithNoChangeSavesNothing(t *testing.T) {
 	}
 }
 
-// A person's push to the Run's branch after the take-over's save wins:
-// the next Execution starts from the branch, and the first message says
-// where the saved work is.
 func TestAPersonsPushAfterTheTakeOversSaveWinsOverTheSavedWork(t *testing.T) {
 	env, ana := newEnv(t)
 	id, terminal := takeOverWith(t, env, ana, "echo mine >person.txt")
@@ -118,8 +108,6 @@ func TestAPersonsPushAfterTheTakeOversSaveWinsOverTheSavedWork(t *testing.T) {
 	}
 }
 
-// The Execution after a take-over loses its machine before it saves: the
-// Execution after it restores the take-over's save, the newest save.
 func TestALostMachineAfterATakeOverRestoresTheTakeOversSave(t *testing.T) {
 	env, ana := newEnv(t)
 	id, terminal := takeOverWith(t, env, ana, "echo mine >person.txt")
@@ -144,9 +132,6 @@ func TestALostMachineAfterATakeOverRestoresTheTakeOversSave(t *testing.T) {
 	}
 }
 
-// A take-over of a Run that waits on a person after a take-over starts on
-// a new machine with the first take-over's save, and saves its own work at
-// its end.
 func TestASecondTakeOverGetsTheFirstTakeOversSaveAndSavesItsOwnWork(t *testing.T) {
 	env, ana := newEnv(t)
 	id, first := takeOverWith(t, env, ana, "echo mine >person.txt")
@@ -178,14 +163,8 @@ func TestASecondTakeOverGetsTheFirstTakeOversSaveAndSavesItsOwnWork(t *testing.T
 	}
 }
 
-// personCommits is the person's commit of cart.txt in the take-over's
-// terminal, and a change after it that the person does not commit.
 const personCommits = "echo fixed >cart.txt && git add cart.txt && git commit -q -m 'Fix the cart' && echo mine >person.txt"
 
-// A push to the Run's branch during a take-over makes the push of the
-// person's commit at its end fail. The WIP ref keeps the save at the end,
-// which has the commit: the push does not replace it with the branch's
-// tip. The next Execution finds the save, and the other push wins.
 func TestAFailedPushAtTheEndOfATakeOverKeepsTheSave(t *testing.T) {
 	env, ana := newEnv(t)
 	id, terminal := takeOverWith(t, env, ana, personCommits)
@@ -226,9 +205,6 @@ func TestAFailedPushAtTheEndOfATakeOverKeepsTheSave(t *testing.T) {
 	}
 }
 
-// A forge that refuses the save at the end of a take-over: the end call
-// says so, and the push of the person's commit still goes. The first
-// message of the next Execution says that the work is not back.
 func TestAFailedSaveAtTheEndOfATakeOverIsInTheEndAndInTheFirstMessageAndThePushStillGoes(t *testing.T) {
 	env, ana := newEnv(t)
 	id, terminal := takeOverWith(t, env, ana, personCommits)
@@ -255,8 +231,6 @@ func TestAFailedSaveAtTheEndOfATakeOverIsInTheEndAndInTheFirstMessageAndThePushS
 	}
 }
 
-// setupThatWaitsOnce pushes a factory file whose setup command waits at
-// its first run only. It gives a wait until that run waits.
 func setupThatWaitsOnce(t *testing.T, env *factorytest.Env) (waits func()) {
 	t.Helper()
 	waiting := filepath.Join(env.Runner.SharedDir("setup-"+filepath.Base(t.TempDir())), "waiting")
@@ -272,8 +246,6 @@ func setupThatWaitsOnce(t *testing.T, env *factorytest.Env) (waits func()) {
 	}
 }
 
-// stopInTheSetup stops the Run while the setup command of its Execution n
-// waits, and checks that the Execution ended so.
 func stopInTheSetup(t *testing.T, env *factorytest.Env, ana *factorytest.Person, id string, n int) {
 	t.Helper()
 	if got := ana.CLI("stop", "--dispatcher", env.URL(), id); got.Code != 0 {
@@ -288,8 +260,6 @@ func stopInTheSetup(t *testing.T, env *factorytest.Env, ana *factorytest.Person,
 	}
 }
 
-// expectThePersonsFileBack sends a message to the stopped Run, and checks
-// that its next Execution has the work of the take-over.
 func expectThePersonsFileBack(t *testing.T, env *factorytest.Env, ana *factorytest.Person, id string) {
 	t.Helper()
 	look, seen := lookStep(t, env, "person.txt")
@@ -301,9 +271,6 @@ func expectThePersonsFileBack(t *testing.T, env *factorytest.Env, ana *factoryte
 	}
 }
 
-// A take-over that ends before its terminal starts saves nothing: the WIP
-// ref keeps the save that its setup restored, and the end call has no
-// failed save. The next Execution restores that save.
 func TestATakeOverThatEndsInItsSetupSavesNothingAndTheNextExecutionRestoresTheSaveBefore(t *testing.T) {
 	env, ana := newEnv(t)
 	id, first := takeOverWith(t, env, ana, "echo mine >person.txt")
@@ -323,8 +290,6 @@ func TestATakeOverThatEndsInItsSetupSavesNothingAndTheNextExecutionRestoresTheSa
 	expectThePersonsFileBack(t, env, ana, id)
 }
 
-// A headless Execution that is stopped in its setup did no work: the
-// Execution after it restores the save of the take-over before.
 func TestAStopInTheSetupAfterAHandBackKeepsTheWorkOfTheTakeOver(t *testing.T) {
 	env, ana := newEnv(t)
 	id, _ := takeOverWith(t, env, ana, "echo mine >person.txt")
@@ -337,8 +302,6 @@ func TestAStopInTheSetupAfterAHandBackKeepsTheWorkOfTheTakeOver(t *testing.T) {
 	expectThePersonsFileBack(t, env, ana, id)
 }
 
-// A take-over of a headless Execution in its setup gets the save of the
-// take-over before, and saves the work of both at its end.
 func TestATakeOverInTheSetupAfterAHandBackGetsTheWorkOfTheTakeOverBefore(t *testing.T) {
 	env, ana := newEnv(t)
 	id, _ := takeOverWith(t, env, ana, "echo mine >person.txt")
@@ -369,9 +332,6 @@ func TestATakeOverInTheSetupAfterAHandBackGetsTheWorkOfTheTakeOverBefore(t *test
 	}
 }
 
-// A take-over of a running Run whose terminal does not start saves the
-// headless agent's work in the kept checkout, and the next Execution
-// restores it.
 func TestTheWorkOfTheAgentIsBackAfterATakeOverWhoseTerminalDoesNotStart(t *testing.T) {
 	env, ana := newEnv(t)
 	step, stepped := agentShell(t, env, "echo agent >agent.txt")
@@ -399,10 +359,6 @@ func TestTheWorkOfTheAgentIsBackAfterATakeOverWhoseTerminalDoesNotStart(t *testi
 	}
 }
 
-// With no push of a person after the save, the work comes back also when
-// the remote branch has commits that HEAD at the save does not have: the
-// person amended a pushed commit, or left HEAD on another branch. The
-// first message names the remote branch to merge.
 func TestTheWorkIsBackWhenTheRemoteBranchHasOnlyOtherCommitsOfTheTakeOver(t *testing.T) {
 	const commit = "echo fixed >cart.txt && git add cart.txt && git commit -q -m 'Fix the cart' && "
 	for name, command := range map[string]string{
@@ -434,8 +390,6 @@ func TestTheWorkIsBackWhenTheRemoteBranchHasOnlyOtherCommitsOfTheTakeOver(t *tes
 	}
 }
 
-// A take-over whose setup made no checkout saves nothing, and the end
-// call has no failed save.
 func TestATakeOverWithNoCheckoutSavesNothing(t *testing.T) {
 	env, ana := newEnv(t)
 	env.Runner.Agent(takeTask, initLine(t), done("Fixed."), reply, result, waitForEnd)

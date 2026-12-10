@@ -11,8 +11,6 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// readyShell records that the shell of the running Execution id was
-// ready.
 func readyShell(t *testing.T, s *store, id string, at time.Time) {
 	t.Helper()
 	if err := s.recordStartStep(id, dispatcherapi.StartStep{Step: dispatcherapi.StepReady, At: at}, at); err != nil {
@@ -20,8 +18,6 @@ func readyShell(t *testing.T, s *store, id string, at time.Time) {
 	}
 }
 
-// nextExecution adds the Execution id to the queued Run r1, and starts
-// it when started: it gives what the task call gives.
 func nextExecution(t *testing.T, s *store, id string, at time.Time, started bool) startedRun {
 	t.Helper()
 	if ok, err := s.addExecution("r1", id, at); !ok || err != nil {
@@ -37,11 +33,6 @@ func nextExecution(t *testing.T, s *store, id string, at time.Time, started bool
 	return run
 }
 
-// A dev environment whose machine is lost (a Spot preemption with the
-// wrapper's end call, or with no call) is not stopped: it waits for its
-// VM to come back. The next Execution goes to the same VM, as a take-over
-// by the same person, and its Restore is the Run's own save, which the
-// wrapper uses only when the VM's disk has no checkout of the Run.
 func TestALostDevEnvironmentWaitsForTheSameVM(t *testing.T) {
 	for _, c := range []struct {
 		name    string
@@ -108,10 +99,6 @@ func TestALostDevEnvironmentWaitsForTheSameVM(t *testing.T) {
 	}
 }
 
-// The total limit of a dev environment counts from the start of its
-// first Execution: the Execution after a lost machine gets the time that
-// was used (UsedSeconds), and the Dispatcher's backstop stops it at the
-// total limit of the Run plus backstopMargin, not of the Execution.
 func TestTheTotalLimitOfADevEnvironmentCountsFromItsFirstStart(t *testing.T) {
 	s := testStore(t, filepath.Join(t.TempDir(), "d.sqlite3"))
 	at := time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)
@@ -135,8 +122,6 @@ func TestTheTotalLimitOfADevEnvironmentCountsFromItsFirstStart(t *testing.T) {
 	}
 }
 
-// The Run's reason says that it waits for its VM until the Runner gives
-// the next Execution a machine: then the VM is back.
 func TestTheReasonSaysThatTheRunWaitsForItsVMUntilTheVMIsBack(t *testing.T) {
 	s := testStore(t, filepath.Join(t.TempDir(), "d.sqlite3"))
 	at := time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)
@@ -159,8 +144,6 @@ func TestTheReasonSaysThatTheRunWaitsForItsVMUntilTheVMIsBack(t *testing.T) {
 	}
 }
 
-// The return of the VM does not count toward MaxLostInARow: a VM that
-// gives the person a shell after each return comes back each time.
 func TestTheReturnOfTheVMDoesNotCountTowardMaxLostInARow(t *testing.T) {
 	s := testStore(t, filepath.Join(t.TempDir(), "d.sqlite3"))
 	at := time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)
@@ -179,13 +162,10 @@ func TestTheReturnOfTheVMDoesNotCountTowardMaxLostInARow(t *testing.T) {
 	}
 }
 
-// A VM that is lost again and again before the shell is ready does not
-// come back for ever: the fourth time in a row ends the dev environment.
 func TestAVMLostTooOftenBeforeTheShellEndsTheDevEnvironment(t *testing.T) {
 	s := testStore(t, filepath.Join(t.TempDir(), "d.sqlite3"))
 	at := time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)
 	environmentRun(t, s, at, true)
-	// The shell of e1 was ready: its loss does not count.
 	readyShell(t, s, "e1", at)
 	if _, err := s.loseMachine("e1", at); err != nil {
 		t.Fatal(err)
@@ -210,10 +190,6 @@ func TestAVMLostTooOftenBeforeTheShellEndsTheDevEnvironment(t *testing.T) {
 	}
 }
 
-// The Execution that waited for a VM until its replacement did not start
-// and lost no machine: the count of lost machines before the shell
-// passes over it. So the VM that is lost before the shell on each side of
-// a replacement reaches the limit all the same.
 func TestTheCountOfLostMachinesPassesOverAReplacement(t *testing.T) {
 	s := testStore(t, filepath.Join(t.TempDir(), "d.sqlite3"))
 	at := time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)
@@ -244,8 +220,6 @@ func TestTheCountOfLostMachinesPassesOverAReplacement(t *testing.T) {
 	}
 }
 
-// A stop while the dev environment waits for its VM ends it: the
-// Execution that waits ends at once, and the VM goes.
 func TestAStopEndsADevEnvironmentThatWaitsForItsVM(t *testing.T) {
 	s := testStore(t, filepath.Join(t.TempDir(), "d.sqlite3"))
 	at := time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)
@@ -265,10 +239,6 @@ func TestAStopEndsADevEnvironmentThatWaitsForItsVM(t *testing.T) {
 	}
 }
 
-// The person stops the dev environment, and its VM is lost during the
-// wrapper's end save (a preemption with the end call, or a machine lost
-// with no call): the Run stays stopped. It is not queued for its VM, and
-// the VM goes.
 func TestAStoppedDevEnvironmentWhoseVMIsLostAtTheEndStaysStopped(t *testing.T) {
 	for _, c := range []struct {
 		name string
@@ -310,9 +280,6 @@ func TestAStoppedDevEnvironmentWhoseVMIsLostAtTheEndStaysStopped(t *testing.T) {
 	}
 }
 
-// lostAndWaiting makes the dev environment r1 whose shell was ready on
-// env-r1, and whose machine was lost at lost: the Execution e2 (of the
-// workload w2) waits for the VM.
 func lostAndWaiting(t *testing.T, s *store, at, lost time.Time) {
 	t.Helper()
 	if _, err := s.startExecution("e1", at, defaultLimits); err != nil {
@@ -331,10 +298,6 @@ func lostAndWaiting(t *testing.T, s *store, at, lost time.Time) {
 	}
 }
 
-// When the VM does not come back in the wait limit, the Dispatcher ends
-// the Execution that waits for it and stops its workload, gives the Run
-// a new VM, and deletes the old VM, also when the create of the new one
-// fails. A run event says so.
 func TestAVMThatDoesNotComeBackInTheWaitLimitIsReplaced(t *testing.T) {
 	w := newVMWorld(t, "echo create {vm} >>LOG; exit 1", "echo delete {vm} >>LOG", func(s *store, at time.Time) {
 		lostAndWaiting(t, s, at, at.Add(-DefaultEnvironmentReturnWait-time.Second))
@@ -365,12 +328,6 @@ func TestAVMThatDoesNotComeBackInTheWaitLimitIsReplaced(t *testing.T) {
 	}
 }
 
-// The delete of a replaced VM stops no workload of the Run: only the
-// replacement stops the workload of the Execution that waited (w2). The
-// commands are exactly that stop, the delete of the old VM and the create
-// of the new one, in any order: the VM loop runs the two VMs at the same
-// time. The Run's next Execution, on the new VM, is dispatched with the
-// factory file of e1.
 func TestTheDeleteOfAReplacedVMStopsNoWorkload(t *testing.T) {
 	w := newVMWorld(t, "echo create {vm} >>LOG", "echo delete {vm} >>LOG", func(s *store, at time.Time) {
 		file, err := encodeFactoryFile(factoryFile{Path: FactoryFileName})
@@ -391,7 +348,6 @@ func TestTheDeleteOfAReplacedVMStopsNoWorkload(t *testing.T) {
 			t.Fatalf("the VM loop did not delete env-r1 and make env-r1-2: the commands are %q", w.log(t, 1))
 		}
 	}
-	// A retry pass after the commands adds no command.
 	time.Sleep(200 * time.Millisecond)
 	got := w.log(t, 3)
 	slices.Sort(got)
@@ -400,10 +356,6 @@ func TestTheDeleteOfAReplacedVMStopsNoWorkload(t *testing.T) {
 	}
 }
 
-// After the replacement, the next Execution goes to the new VM and
-// restores the Run's own save. The old VM is to delete with no stop of
-// the Run's workloads, and the new VM is to make. Before the wait limit,
-// and after the VM came back, there is no replacement.
 func TestTheNextExecutionOnTheNewVMRestoresTheRunsOwnSave(t *testing.T) {
 	s := testStore(t, filepath.Join(t.TempDir(), "d.sqlite3"))
 	at := time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)
@@ -437,13 +389,10 @@ func TestTheNextExecutionOnTheNewVMRestoresTheRunsOwnSave(t *testing.T) {
 	if run.restore == nil || run.restore.Run != "" || !slices.Equal(run.restore.Executions, []string{"e1"}) {
 		t.Errorf("the Restore on the new VM is %+v, want the Run's own save of e1", run.restore)
 	}
-	// The Execution that the replacement ended lost no machine: the last
-	// lost machine is still e1's.
 	wantLost := dispatcherapi.LostMachine{Reason: dispatcherapi.MachineLost, At: lost}
 	if run.lostMachine == nil || *run.lostMachine != wantLost {
 		t.Errorf("the lost machine on the new VM is %+v, want %+v", run.lostMachine, wantLost)
 	}
-	// A third VM after a second loss is the Run's third.
 	if _, err := s.loseMachine("e3", lost.Add(wait)); err != nil {
 		t.Fatal(err)
 	}
@@ -452,8 +401,6 @@ func TestTheNextExecutionOnTheNewVMRestoresTheRunsOwnSave(t *testing.T) {
 	}
 }
 
-// A VM that came back (the Runner placed the waiting Execution) is not
-// replaced.
 func TestAVMThatCameBackIsNotReplaced(t *testing.T) {
 	s := testStore(t, filepath.Join(t.TempDir(), "d.sqlite3"))
 	at := time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)
@@ -467,9 +414,6 @@ func TestAVMThatCameBackIsNotReplaced(t *testing.T) {
 	}
 }
 
-// A dev environment that waits for its lost VM to come back gets no
-// warning Log of a long VM wait: its wait has its own limit. After the
-// replacement, the Execution on the new VM can get one.
 func TestAReturnWaitGetsNoVMWaitWarning(t *testing.T) {
 	s := testStore(t, filepath.Join(t.TempDir(), "d.sqlite3"))
 	at := time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)
@@ -490,7 +434,6 @@ func TestAReturnWaitGetsNoVMWaitWarning(t *testing.T) {
 	}
 }
 
-// eventsOf are the run events of kind in the outbox, oldest first.
 func eventsOf(t *testing.T, s *store, kind string) []map[string]any {
 	t.Helper()
 	rows, err := s.db.Query(`SELECT body FROM outbox ORDER BY id`)
@@ -518,10 +461,6 @@ func eventsOf(t *testing.T, s *store, kind string) []map[string]any {
 	return events
 }
 
-// The run event of a dev environment's lost machine says whether the Run
-// waits for its VM (restart), and the count of lost machines before the
-// shell in a row: a preemption with the end call, and a machine lost with
-// no call. At the limit, the restart is false.
 func TestTheLostMachineEventOfADevEnvironmentHasTheReturnFields(t *testing.T) {
 	s := testStore(t, filepath.Join(t.TempDir(), "d.sqlite3"))
 	at := time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)
@@ -543,8 +482,6 @@ func TestTheLostMachineEventOfADevEnvironmentHasTheReturnFields(t *testing.T) {
 		p["execution.id"] != "e1" {
 		t.Errorf("the preemption event of e1 has %+v (%v), want the restart and 1 in a row", got, p)
 	}
-	// The shell of e1 was not ready: each loss counts, and e4's is the
-	// fourth.
 	for i, id := range []string{"e2", "e3", "e4"} {
 		nextExecution(t, s, id, at, true)
 		if _, err := s.loseMachine(id, at); err != nil {

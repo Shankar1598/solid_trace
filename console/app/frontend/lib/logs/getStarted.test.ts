@@ -41,7 +41,6 @@ describe('snippets for an empty Project', () => {
 
   it('gives the Collector a config file with receivers, the bare Ingest URL and the key', () => {
     const config = code('otel-collector')
-    // No YAML parser is in the dependencies, so the shape is checked by lines.
     expect(config.split('\n').filter(l => /^\S/.test(l))).toEqual(['receivers:', 'exporters:', 'service:'])
     expect(config).toContain('receivers:\n  otlp:\n    protocols:\n      grpc: {}\n      http: {}\n')
     expect(config).toContain('exporters:\n  otlp_http:\n')
@@ -49,7 +48,6 @@ describe('snippets for an empty Project', () => {
     expect(config).toMatch(/\n    endpoint: http:\/\/localhost:4000\n/)
     expect(config).toContain('    headers:\n      Authorization: "Bearer abc123"')
     expect(config).toContain('  pipelines:\n    logs:\n      receivers: [otlp]\n      exporters: [otlp_http]\n')
-    // The same exporter sends metrics, to /v1/metrics, which the exporter adds to the endpoint.
     expect(config).toContain('    metrics:\n      receivers: [otlp]\n      exporters: [otlp_http]')
     expect(config).not.toContain('/v1/metrics')
     expect(config).not.toContain('OTEL_')
@@ -69,7 +67,6 @@ describe('snippets for an empty Project', () => {
       'OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http://localhost:4000/v1/metrics',
       'OTEL_EXPORTER_OTLP_METRICS_HEADERS=Authorization=Bearer%20abc123',
       'OTEL_EXPORTER_OTLP_METRICS_PROTOCOL=http/protobuf',
-      // A sum of cumulative values is too large, so metrics go as deltas.
       'OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta',
     ])
     expect(sdk).not.toContain('/api/')

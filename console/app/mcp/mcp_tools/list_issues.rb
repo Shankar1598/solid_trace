@@ -1,12 +1,9 @@
 # frozen_string_literal: true
 
 module McpTools
-  # Lists an Organization's Issues, a page at a time, filtered and sorted as
-  # its Issues page does (IssueList).
   class ListIssues < Base
     include IssueTool
 
-    # The columns of an Issue's row. get_issue gives the others.
     COLUMNS = %i[project number title culprit status events_count first_seen_at last_seen_at assignee].freeze
 
     description "Lists the Organization's Issues, #{IssueList::PER_PAGE} a page, the most recently seen first, as its Issues page does. " \
@@ -31,7 +28,6 @@ module McpTools
 
     def run
       filters = { status: arguments[:status], query: arguments[:query].presence, sort: arguments[:sort] }
-      # A token with a Project limit lists only that Project's Issues.
       filters[:project_id] = (arguments.key?(:project) ? project : limited_project)&.id
       list = IssueList.new(organization, page: arguments[:page], **filters)
 

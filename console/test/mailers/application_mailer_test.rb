@@ -2,9 +2,6 @@
 
 require "test_helper"
 
-# Every message reads the SMTP server and the sender from the instance
-# settings when it's sent, so a change on the Email settings page applies to
-# the next one, with no restart (ADR 0015).
 class ApplicationMailerTest < ActionMailer::TestCase
   test "over SMTP, a message goes through the instance settings' server, from their sender" do
     InstanceSetting.current.update!(smtp_address: "smtp.example.com", smtp_port: 465, smtp_username: "apikey",

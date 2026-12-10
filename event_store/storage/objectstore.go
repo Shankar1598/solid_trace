@@ -20,30 +20,19 @@ import (
 	"github.com/solidtrace/event_store/config"
 )
 
-// ObjectStore keeps files in a bucket, each under a key such as
-// project=1/day=2026-10-01/hour=07/data.parquet. Keys are relative to the
-// store's prefix. A nil ObjectStore means everything stays on local disk.
 type ObjectStore interface {
-	// Put uploads the file at localPath as key, replacing any object there.
 	Put(ctx context.Context, key, localPath string) error
-	// Delete deletes key's object. A key with no object is not an error.
 	Delete(ctx context.Context, key string) error
-	// List returns the objects whose keys begin with prefix, by key.
 	List(ctx context.Context, prefix string) ([]StoredObject, error)
-	// Get reads length bytes of key's object from offset. The caller closes
-	// the reader. length must be more than 0.
 	Get(ctx context.Context, key string, offset, length int64) (io.ReadCloser, error)
 }
 
-// StoredObject is one object of an ObjectStore.
 type StoredObject struct {
-	Key      string // relative to the store's prefix
+	Key      string
 	Size     int64
 	Modified time.Time
 }
 
-// NewObjectStore returns the bucket of an object_store config, reached
-// through the S3 API, or nil if cfg is nil.
 func NewObjectStore(cfg *config.ObjectStore) ObjectStore {
 	if cfg == nil {
 		return nil
@@ -65,12 +54,9 @@ func NewObjectStore(cfg *config.ObjectStore) ObjectStore {
 	return &s3Store{client: s3.New(options), bucket: cfg.Bucket, prefix: cfg.Prefix}
 }
 
-// signNothingGCSRewrites keeps Accept-Encoding out of each request's
-// signature and drops the x-id query parameter the SDK adds to PUT and
-// DELETE. GCS's front end rewrites Accept-Encoding before GCS checks the
-// signature, so a signed one never matches, and GCS rejects x-id
-// (aws/aws-sdk-go-v2#1816; rclone does the same for GCS). S3, MinIO and R2
-// need neither, so every kind gets it.
+// GCS's front end rewrites Accept-Encoding before GCS checks the
+// signature, so a signed one never matches, and GCS rejects the x-id query
+// parameter the SDK adds to PUT and DELETE (aws/aws-sdk-go-v2#1816).
 func signNothingGCSRewrites(stack *middleware.Stack) error {
 	type acceptEncoding struct{}
 	before := middleware.FinalizeMiddlewareFunc("UnsignAcceptEncodingAndDropXID",
@@ -78,7 +64,6 @@ func signNothingGCSRewrites(stack *middleware.Stack) error {
 			if req, ok := in.Request.(*smithyhttp.Request); ok {
 				if value := req.Header.Get("Accept-Encoding"); value != "" {
 					req.Header.Del("Accept-Encoding")
-					// Kept in the context, as requests run concurrently.
 					ctx = middleware.WithStackValue(ctx, acceptEncoding{}, value)
 				}
 				req.URL.RawQuery = withoutXID(req.URL.RawQuery)
@@ -101,8 +86,6 @@ func signNothingGCSRewrites(stack *middleware.Stack) error {
 	)
 }
 
-// withoutXID returns a raw query without its x-id parameters, leaving the
-// others exactly as they were encoded.
 func withoutXID(rawQuery string) string {
 	if !strings.Contains(rawQuery, "x-id=") {
 		return rawQuery
@@ -112,19 +95,15 @@ func withoutXID(rawQuery string) string {
 	return strings.Join(parts, "&")
 }
 
-// s3Store is an ObjectStore on the S3 API: AWS S3, GCS with HMAC keys,
-// MinIO or R2.
 type s3Store struct {
 	client *s3.Client
 	bucket string
-	prefix string // empty, or ending in "/"
-	// pageSize caps the keys a List request asks for; 0 is the bucket's
-	// own limit, 1,000 on S3. Tests set it to page through small lists.
+	prefix string
+	// 0 is the bucket's own limit, 1,000 on S3.
 	pageSize int32
 }
 
-// Put uploads the file in one PUT, its body read from the file as it is
-// sent, so nothing is held in memory. One PUT takes up to 5 GB.
+// One PUT takes up to 5 GB.
 func (s *s3Store) Put(ctx context.Context, key, localPath string) error {
 	if err := checkObjectKey(key); err != nil {
 		return err
@@ -210,23 +189,17 @@ func (s *s3Store) Get(ctx context.Context, key string, offset, length int64) (io
 	return out.Body, nil
 }
 
-// location names key's object in errors, as s3://<bucket>/<prefix><key>.
 func (s *s3Store) location(key string) string {
 	return "s3://" + s.bucket + "/" + s.prefix + key
 }
 
-// isNotFound reports whether err is the bucket answering NoSuchKey, as GCS
-// does to a DELETE of a missing object. Any other 404 is not: NoSuchBucket,
-// or one with no code (which the SDK calls NotFound) from something that
-// isn't the bucket. Nothing was deleted, so a deleter must not count it as
-// done.
+// GCS answers NoSuchKey to a DELETE of a missing object. The SDK calls a
+// 404 with no code NotFound, from something that isn't the bucket.
 func isNotFound(err error) bool {
 	var apiErr smithy.APIError
 	return errors.As(err, &apiErr) && apiErr.ErrorCode() == "NoSuchKey"
 }
 
-// checkObjectKey reports an error if key isn't a relative, slash-separated
-// path inside the store: empty, absolute, or with a "." or ".." part.
 func checkObjectKey(key string) error {
 	if !fs.ValidPath(key) || key == "." {
 		return fmt.Errorf("object key %q isn't a relative path such as project=1/day=2026-10-01/hour=07/data.parquet", key)

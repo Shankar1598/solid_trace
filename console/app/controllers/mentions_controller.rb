@@ -6,7 +6,6 @@ class MentionsController < ApplicationController
   def index
     @users = @current_org.users
 
-    # Support query filtering for remote-filtering mode
     if params[:query].present?
       @users = @users.where("name LIKE ? OR email LIKE ?", "%#{params[:query]}%", "%#{params[:query]}%")
     end

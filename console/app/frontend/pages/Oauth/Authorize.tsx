@@ -12,10 +12,6 @@ type Props = {
   revoke_hint: string
 }
 
-// The approval page (Oauth::AuthorizationsController): an OAuth client asks
-// to act as the user in one Organization. The form sends only the pending
-// request's key, the Organization's id and the decision; Console sends the
-// browser back to the client.
 export default function Authorize({ request, client, loopback_warning, organizations, no_organization, revoke_hint }: Props) {
   const [processing, setProcessing] = useState(false)
 
@@ -31,7 +27,6 @@ export default function Authorize({ request, client, loopback_warning, organizat
       <div className="space-y-5 text-sm">
         <div className="space-y-1">
           <p className="text-base font-medium">{client.name}</p>
-          {/* A published name: the client owns the host that publishes it. A registered name is only its claim. */}
           <p className={client.name_checked ? 'text-muted-foreground' : 'text-amber-700 dark:text-amber-400'}>
             {client.name_note}
           </p>

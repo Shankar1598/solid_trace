@@ -2,8 +2,6 @@
 
 require "test_helper"
 
-# A Project's keys: only the Organization's admins make, rotate and delete
-# them (ProjectKeyPolicy).
 class ProjectKeysControllerTest < ActionDispatch::IntegrationTest
   include IntegrationTestHelper
 

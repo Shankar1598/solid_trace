@@ -12,33 +12,19 @@ import (
 	"github.com/solidtrace/event_store/storage"
 )
 
-// AgentTotals reads the totals of Agent sessions from agent_sessions
-// (*storage.ClickHouseLogs).
 type AgentTotals interface {
 	AgentSessionTotals(ctx context.Context, projectID uint32, sessionIDs ...uuid.UUID) ([]storage.AgentSessionTotals, error)
 }
 
-// agentTotalsTimeout bounds the read of the totals call.
 const agentTotalsTimeout = 30 * time.Second
 
-// maxTotalsSessions is the most Agent session ids of one totals call.
 const maxTotalsSessions = 100
 
-// agentTotalsAnswer is the totals call's answer: the sums of the Agent
-// sessions, and Complete, false while the parse has not inserted each
-// unit stored of them.
 type agentTotalsAnswer struct {
 	agentSessionsTotals
 	Complete bool `json:"complete"`
 }
 
-// AgentSessionTotals answers GET /agent-session-totals?agent_session_ids=
-// <id>,<id>: the summed agent_sessions rows of the Agent sessions, as the
-// Agent sessions list sums them. Only a token with sessions:read whose
-// list has each id gets it, so the Dispatcher's child token for a Run
-// reads only that Run's totals. An id with no upload adds nothing. The
-// answer does not wait for the parse: complete is false while the parse
-// has not caught up with each unit stored of the Agent sessions.
 func (h *AgentHandler) AgentSessionTotals(c *fiber.Ctx) error {
 	token := agentToken(c)
 	if token.AgentSessionIDs == nil {

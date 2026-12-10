@@ -1,16 +1,3 @@
-# The Charts of the starter Factory Dashboard (app/services/factory_dashboard.rb).
-# EventStore's tests read this file too (event_store/factory_dashboard_queries_test.go):
-# they run each Query on closed run events, so a Query that EventStore
-# cannot run fails there.
-#
-# Each Query reads the `closed` run events of the Projects that the Dashboard
-# filter `project` picks (all with no value), and returns a time bin and one
-# number. It reads only the files of run events (`runs/<run id>`), so a Log
-# that the Agent Project's key sent, which is in the file `otel`, is not
-# counted. The Dispatcher sends each run event at least once, and a repeat has
-# the same run.id, run.seq and time as the first. The `distinct` stage drops
-# the repeats, so a Run counts one time in each bin: its columns are the
-# time, the Run's id and seq, and the value that the Chart needs.
 charts:
   - title: Tokens for each merged PR
     options: { unit: tokens, decimals: 0 }

@@ -3,7 +3,6 @@
 require "test_helper"
 require "rake"
 
-# The operator grants and removes instance admin: there is no UI for it yet.
 class InstanceAdminsTaskTest < ActiveSupport::TestCase
   setup do
     Rails.application.load_tasks unless Rake::Task.task_defined?("instance_admins:grant")

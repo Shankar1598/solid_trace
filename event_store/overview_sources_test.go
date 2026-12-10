@@ -9,9 +9,6 @@ import (
 	"time"
 )
 
-// The Overview's Source counts: the Logs and bytes Log processing kept, by
-// Project, day, Service and file, and the Logs the Log transform dropped.
-
 type overviewKept struct {
 	Logs  int64 `json:"logs"`
 	Bytes int64 `json:"bytes"`
@@ -26,7 +23,6 @@ type overviewSource struct {
 	DroppedByTransform int64  `json:"dropped_by_transform"`
 }
 
-// sourcesAnswer is the part of the Overview Source counts answer.
 type sourcesAnswer struct {
 	Band struct {
 		Kept               overviewKept `json:"kept"`
@@ -43,8 +39,6 @@ type sourcesAnswer struct {
 	} `json:"sources"`
 }
 
-// sourcesOverview asks the query app for the Overview of projects over the
-// UTC days from to to, and reads its Source counts.
 func sourcesOverview(t *testing.T, env *TestEnv, from, to time.Time, projects ...uint32) sourcesAnswer {
 	t.Helper()
 	status, raw := postQueryApp(t, env, "/overview", overviewRequest{
@@ -60,7 +54,6 @@ func sourcesOverview(t *testing.T, env *TestEnv, from, to time.Time, projects ..
 	return answer
 }
 
-// sourceLogs is n Logs of a Service and file ("" for none) at testNow.
 func sourceLogs(t *testing.T, n int, service, file, message string) []string {
 	t.Helper()
 	attributes := map[string]any{}
@@ -85,8 +78,6 @@ func TestTheOverviewAnswersWhatWasKeptAndTheBiggestSources(t *testing.T) {
 	seedProjectKey(t, env.SQLitePath, 456, "other_public_key")
 	seedLogTransform(t, env, 123, `if .message == "drop" { abort }`)
 
-	// A Log's bytes are its message and its Attributes' JSON: "hello" and
-	// {"file":"a.log"} are 5 + 16 bytes, "job done" and {} are 8 + 2.
 	var web []string
 	web = append(web, sourceLogs(t, 3, "web", "a.log", "hello")...)
 	web = append(web, sourceLogs(t, 2, "web", "a.log", "drop")...)
@@ -107,15 +98,12 @@ func TestTheOverviewAnswersWhatWasKeptAndTheBiggestSources(t *testing.T) {
 		t.Errorf("Expected each Project's kept Logs, got %+v", got.Projects)
 	}
 
-	// web's a.log sent the most, its dropped Logs too; api's b.log is the
-	// biggest by bytes. A dropped Log counts under where it came from.
 	webFile := overviewSource{ProjectID: 123, Service: "web", File: "a.log", Logs: 3, Bytes: 63, DroppedByTransform: 2}
 	worker := overviewSource{ProjectID: 123, Service: "worker", Logs: 2, Bytes: 20}
 	api := overviewSource{ProjectID: 456, Service: "api", File: "b.log", Logs: 1, Bytes: 40}
 	assertSources(t, "by Logs", got.Sources.ByLogs, webFile, worker, api)
 	assertSources(t, "by bytes", got.Sources.ByBytes, webFile, api, worker)
 
-	// They're by the Logs' own day.
 	if yesterday := sourcesOverview(t, env, testNow.AddDate(0, 0, -1), testNow.AddDate(0, 0, -1), 123, 456); yesterday.Band.Kept != (overviewKept{}) ||
 		len(yesterday.Sources.ByLogs) != 0 {
 		t.Errorf("Expected nothing kept yesterday, got %+v", yesterday)
@@ -155,8 +143,6 @@ func TestARangeOfLogsInsertedAgainIsCountedOnce(t *testing.T) {
 	defer env.Cleanup()
 	seedProject(t, env.SQLitePath, 123, 0)
 
-	// The insert lands, but Log processing hears it failed, and inserts the
-	// range again.
 	env.FlakyLogs.failAfterInsert(connectionLost, nil)
 	body := "[" + strings.Join(sourceLogs(t, 2, "web", "a.log", "hello"), ",") + "]"
 	if counts := postLogs(t, env, "application/json", body); counts.Accepted != 2 {
@@ -169,45 +155,12 @@ func TestARangeOfLogsInsertedAgainIsCountedOnce(t *testing.T) {
 	}
 }
 
-func TestRetentionAndProjectDeletionDeleteSourceCounts(t *testing.T) {
-	env := setupTestEnv(t)
-	defer env.Cleanup()
-	seedProject(t, env.SQLitePath, 123, 7)
-	seedProject(t, env.SQLitePath, 456, 0)
-	seedProjectKey(t, env.SQLitePath, 456, "other_public_key")
-
-	// Source counts are by the Logs' own day, as Retention deletes them.
-	tenDaysAgo := testNow.AddDate(0, 0, -10)
-	postAt(t, env, 123, "test_public_key", "old", tenDaysAgo)
-	postAt(t, env, 123, "test_public_key", "new", testNow)
-	postAt(t, env, 456, "other_public_key", "old", tenDaysAgo)
-	env.Clock.Set(testNow)
-
-	kept := func(projectID uint32) int64 {
-		return sourcesOverview(t, env, tenDaysAgo, testNow, projectID).Band.Kept.Logs
-	}
-	env.DeleteLogsPastRetention(t)
-	if got := kept(123); got != 1 {
-		t.Errorf("Expected Retention of 7 days to keep only today's counts, got %d Logs", got)
-	}
-	if got := kept(456); got != 1 {
-		t.Errorf("Expected Retention of 30 days to keep the counts, got %d Logs", got)
-	}
-
-	consoleExec(t, env, "DELETE FROM projects WHERE id = 456")
-	env.DeleteLogsPastRetention(t)
-	if got := kept(456); got != 0 {
-		t.Errorf("Expected a deleted Project's counts deleted, got %d Logs", got)
-	}
-}
-
-// countedAnswer is the part of the Overview that the kept-over-stored ratio
-// reads: the stored bytes of the days with Source counts, and when they
-// begin.
 type countedAnswer struct {
 	SourceCountsSince *string `json:"source_counts_since"`
 	Band              struct {
+		Kept               overviewKept   `json:"kept"`
 		Stored             overviewStored `json:"stored"`
+		KeptCountedBytes   int64          `json:"kept_counted_bytes"`
 		StoredCountedBytes int64          `json:"stored_counted_bytes"`
 	} `json:"band"`
 	Days []struct {
@@ -216,6 +169,7 @@ type countedAnswer struct {
 	} `json:"days"`
 	Projects []struct {
 		ProjectID          uint32 `json:"project_id"`
+		KeptCountedBytes   int64  `json:"kept_counted_bytes"`
 		StoredCountedBytes int64  `json:"stored_counted_bytes"`
 	} `json:"projects"`
 }
@@ -242,7 +196,6 @@ func TestTheOverviewAnswersTheStoredBytesOfOnlyTheDaysWithSourceCounts(t *testin
 	yesterday := testNow.AddDate(0, 0, -1)
 	postAndProcessTo(t, env, 123, "test_public_key",
 		logJSON(t, "today", testNow, nil), logJSON(t, "yesterday", yesterday, map[string]any{"service": "web"}))
-	// Yesterday's Logs as if stored before Source counts began.
 	dropSourceCounts := func(day time.Time) {
 		t.Helper()
 		if err := env.ClickHouse.Conn().Exec(context.Background(),
@@ -273,5 +226,28 @@ func TestTheOverviewAnswersTheStoredBytesOfOnlyTheDaysWithSourceCounts(t *testin
 	dropSourceCounts(testNow)
 	if none := countedOverview(t, env, testNow.AddDate(0, 0, -6), testNow, 123); none.Band.StoredCountedBytes != 0 || none.SourceCountsSince != nil {
 		t.Errorf("Expected no day counted and no Source counts, got %+v", none)
+	}
+}
+
+func TestTheRatioComparesOnlyTheDaysThatAreStillStored(t *testing.T) {
+	env := setupTestEnv(t)
+	defer env.Cleanup()
+	seedProject(t, env.SQLitePath, 123, 3)
+	tenDaysAgo := testNow.AddDate(0, 0, -10)
+	postAt(t, env, 123, "test_public_key", "the Logs of ten days ago", tenDaysAgo)
+	postAt(t, env, 123, "test_public_key", "today", testNow)
+	env.DeleteLogsPastRetention(t)
+
+	got := countedOverview(t, env, testNow.AddDate(0, 0, -29), testNow, 123)
+	today := countedOverview(t, env, testNow, testNow, 123)
+	if got.Band.Kept.Logs != 2 || got.Band.Stored.Bytes != today.Band.Stored.Bytes {
+		t.Fatalf("Expected 2 Logs kept and only today's stored, got %+v", got.Band)
+	}
+	want := today.Band.Kept.Bytes
+	if want <= 0 || got.Band.KeptCountedBytes != want || got.Band.StoredCountedBytes != today.Band.Stored.Bytes {
+		t.Errorf("Expected the ratio's kept bytes to be today's %d, and its stored bytes today's %d, got %+v", want, today.Band.Stored.Bytes, got.Band)
+	}
+	if len(got.Projects) != 1 || got.Projects[0].KeptCountedBytes != want || got.Projects[0].StoredCountedBytes != today.Band.Stored.Bytes {
+		t.Errorf("Expected the Project's ratio to compare today's bytes alone, got %+v", got.Projects)
 	}
 }

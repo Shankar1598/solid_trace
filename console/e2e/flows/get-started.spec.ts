@@ -4,10 +4,6 @@ import { resolve } from 'node:path'
 import { ORG } from '../support/data'
 import { watchErrors } from '../support/screens'
 
-// An empty Project's Logs page: snippets with its ingest URL and key filled
-// in, and Send a test Log, which shows the Log in the stream at once. Each run
-// makes its own Project, since a test Log leaves it empty no more.
-
 const name = `Empty ${Date.now()}`
 const slug = name.toLowerCase().replace(' ', '-')
 const firstLogs = 'Send this Project its first Logs'
@@ -15,7 +11,6 @@ const ingest = process.env.E2E_INGEST_URL ?? 'http://localhost:4000'
 const ingestHost = new URL(ingest).host
 
 test.afterAll(() => {
-  // So the flows' Projects don't pile up in the Project lists.
   execFileSync('mise', ['exec', '--', 'bin/rails', 'runner', `Project.find_by(slug: ${JSON.stringify(slug)})&.destroy`], {
     cwd: resolve(__dirname, '../..'), stdio: 'pipe', timeout: 120_000,
   })
@@ -31,8 +26,6 @@ test('an empty Project shows how to send it Logs, and a test Log shows at once',
   await page.goto(`/${ORG}/projects/${slug}/logs?range=1h`)
   await expect(page.getByRole('heading', { name: firstLogs })).toBeVisible()
 
-  // The snippets carry the new Project's own key, and the key-only Log route.
-  // The panel shown: the panel of the tab before stays for a moment, inert.
   const shown = page.getByRole('tabpanel').and(page.locator(':not([inert])'))
   await expect(shown).toContainText(/Authorization: Bearer [0-9a-f]{32}/)
   await expect(shown).toContainText(`${ingest}/api/logs`)

@@ -1,8 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # Adds a note to a Skill feedback report as the user, closes it or opens
-  # it again.
   class UpdateSkillFeedback < Base
     include SkillFeedbackTool
 

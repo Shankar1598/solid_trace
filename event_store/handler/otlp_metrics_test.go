@@ -17,9 +17,6 @@ import (
 	"github.com/solidtrace/event_store/storage"
 )
 
-// metricsFixtureFunc returns a function that answers the bytes of the file
-// ../ingest/normalise/testdata/otlp/<name>: claude_code_metrics.pb has 12
-// metric data points, and claude_code_metrics.json has 6.
 func metricsFixtureFunc(t *testing.T, name string) func() []byte {
 	t.Helper()
 	body, err := os.ReadFile("../ingest/normalise/testdata/otlp/" + name)
@@ -29,8 +26,6 @@ func metricsFixtureFunc(t *testing.T, name string) func() []byte {
 	return func() []byte { return body }
 }
 
-// metricsResponse expects resp to be 200 with an OTLP metrics export response
-// in wantType, with body as its body, and decodes it.
 func metricsResponse(t *testing.T, resp *http.Response, body []byte, wantType string) pmetricotlp.ExportResponse {
 	t.Helper()
 	if resp.StatusCode != 200 {
@@ -57,7 +52,6 @@ func TestOTLPMetricsAreOneLogBatchOfALogForEachDataPointAndAnsweredInTheirEncodi
 		header                          map[string]string
 		logs                            string
 	}{
-		// As a Collector sends by default.
 		{"gzip protobuf", "application/x-protobuf", "application/x-protobuf", func() []byte { return gzipped(metricsFixtureFunc(t, "claude_code_metrics.pb")()) }, map[string]string{"Content-Encoding": "gzip"}, "Logs: 12"},
 		{"JSON", "application/json; charset=utf-8", "application/json", metricsFixtureFunc(t, "claude_code_metrics.json"), nil, "Logs: 6"},
 	}
@@ -81,7 +75,6 @@ func TestOTLPMetricsAreOneLogBatchOfALogForEachDataPointAndAnsweredInTheirEncodi
 	}
 }
 
-// encoded compresses body in the content coding.
 func encoded(t *testing.T, coding string, body []byte) []byte {
 	t.Helper()
 	var out bytes.Buffer
@@ -111,10 +104,6 @@ func encoded(t *testing.T, coding string, body []byte) []byte {
 	return out.Bytes()
 }
 
-// The keys and content codings of /v1/metrics are those of /v1/logs. This
-// does not check the counts of an overloaded request (RequestsOverloaded):
-// the handler tests can't read the Ingest counts, because sendToIngestApp
-// builds its Service with no writer for them.
 func TestOTLPMetricsTakeTheKeysAndContentCodingsOfTheLogRouteAndRefuseItsLimits(t *testing.T) {
 	protobuf := metricsFixtureFunc(t, "claude_code_metrics.pb")
 	asProtobuf := map[string]string{"Content-Type": "application/x-protobuf"}
@@ -210,8 +199,6 @@ func TestAnOTLPDataPointOverOneMBAsALogIsARejectedDataPoint(t *testing.T) {
 	gauge.SetName("queue.depth")
 	points := gauge.SetEmptyGauge().DataPoints()
 	points.AppendEmpty().SetDoubleValue(1)
-	// 20 strings of 60 KB each: no per-Log limit cuts them, and together
-	// they are over 1 MB.
 	big := points.AppendEmpty()
 	big.SetDoubleValue(2)
 	for i := range 20 {

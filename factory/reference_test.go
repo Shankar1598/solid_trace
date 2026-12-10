@@ -10,17 +10,12 @@ import (
 	"github.com/solidtrace/factory/dispatcher"
 )
 
-// The reference configuration's example is the operator's start: the Dispatcher must
-// accept it, once the operator sets the two secrets, and read each value as the
-// operator guide says.
 func TestTheReferenceConfigurationStartsTheDispatcher(t *testing.T) {
 	secrets := map[string]string{
 		"DISPATCHER_SOLIDTRACE_TOKEN": "stk_example",
 		"DISPATCHER_NOMAD_TOKEN":      "nomad-example",
-		// The image's own setting (factory/Dockerfile): the example does not name it.
-		"DISPATCHER_DATABASE": "/var/lib/dispatcher/dispatcher.sqlite3",
-		// 32 bytes, as 'openssl rand -base64 32' makes.
-		"DISPATCHER_ENCRYPTION_KEY": "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
+		"DISPATCHER_DATABASE":         "/var/lib/dispatcher/dispatcher.sqlite3",
+		"DISPATCHER_ENCRYPTION_KEY":   "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
 	}
 	config, err := dispatcher.LoadConfig(filepath.Join("reference", "dispatcher.env.example"),
 		func(name string) string { return secrets[name] })
@@ -36,7 +31,6 @@ func TestTheReferenceConfigurationStartsTheDispatcher(t *testing.T) {
 	if config.NomadAddress != "http://10.100.0.3:4646" || len(config.MachineKinds) != 1 || config.MachineKinds[0].Name != "standard" {
 		t.Errorf("Nomad %q, machine kinds %v", config.NomadAddress, config.MachineKinds)
 	}
-	// Console does not serve the agent ingest: with no ingest URL, no Agent session arrives.
 	if config.SolidTraceIngestURL != "https://solidtrace.example.com:4443" {
 		t.Errorf("the ingest URL is %q, want SolidTrace's ingest on port 4443", config.SolidTraceIngestURL)
 	}
@@ -45,7 +39,6 @@ func TestTheReferenceConfigurationStartsTheDispatcher(t *testing.T) {
 	}
 }
 
-// Each name in the example, set or commented out, is a setting that the Dispatcher knows.
 func TestEachNameInTheReferenceConfigurationIsASettingOfTheDispatcher(t *testing.T) {
 	example, err := os.ReadFile(filepath.Join("reference", "dispatcher.env.example"))
 	if err != nil {

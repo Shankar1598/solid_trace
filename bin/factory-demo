@@ -1,8 +1,4 @@
 #!/usr/bin/env sh
-# The factory demo: the real Dispatcher and wrapper with mock data (a fake
-# Claude Code, Forge and Runner) against your running dev stack. It starts
-# six Runs of different outcomes; open the Console pages that it prints.
-#
 #   bin/factory-demo up     start the demo; Ctrl-C stops it and puts back the settings
 #   bin/factory-demo down   stop a demo that runs elsewhere, and put back its settings
 #

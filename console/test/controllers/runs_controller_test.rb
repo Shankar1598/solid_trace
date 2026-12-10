@@ -3,11 +3,6 @@
 require "test_helper"
 require "webmock/minitest"
 
-# The Runs page (Organization navigation): the Runs of the Organization's
-# Agent Project from their run events, as EventStore's /runs answers them,
-# Active Runs first, over 30 days by default, with the Project and state
-# filters in the URL. Each member sees it; someone outside the Organization
-# gets 404.
 class RunsControllerTest < ActionDispatch::IntegrationTest
   include IntegrationTestHelper
 
@@ -67,7 +62,6 @@ class RunsControllerTest < ActionDispatch::IntegrationTest
     assert waiting["active"]
     assert_not done["active"]
     assert_equal({ "project" => nil, "state" => nil }, view["filters"])
-    # The Projects whose Runs can be listed: not the Agent Project itself.
     assert_equal [ { "name" => "Shop", "slug" => "shop" } ], view["projects"]
     assert_equal false, view["more"]
     assert view.dig("event_store", "available")

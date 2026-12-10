@@ -2,9 +2,6 @@
 
 require "test_helper"
 
-# "Forgot your password?": an email gets a link, the link opens a form for a
-# new password, and the new password ends every session. Whether a user has
-# the email is never said.
 class PasswordsControllerTest < ActionDispatch::IntegrationTest
   include ActionMailer::TestHelper
   include IntegrationTestHelper
@@ -80,8 +77,6 @@ class PasswordsControllerTest < ActionDispatch::IntegrationTest
     assert User.authenticate_by(email: @user.email, password: "new-password")
   end
 
-  # A reset is how a user takes their account back, so whatever a stolen
-  # session made goes too: an API token works without the password.
   test "a reset revokes the user's API tokens, so the MCP server refuses them" do
     _token, secret = ApiToken.issue!(user: @user, name: "Laptop")
 

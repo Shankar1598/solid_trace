@@ -2,9 +2,6 @@
 
 require "test_helper"
 
-# db/seeds.rb makes the users and Organization that development and the
-# end-to-end flows sign in with. db:prepare runs it on a fresh database, so on
-# a production install it must make nothing.
 class SeedsTest < ActiveSupport::TestCase
   test "in development it makes the seed Organization and users" do
     load_seeds("development")

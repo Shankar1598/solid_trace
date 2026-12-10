@@ -2,14 +2,9 @@
 
 require "test_helper"
 
-# An admin's invite by email: someone new made an Invited user, emailed
-# their invite link when mail is set up; an existing user added; an archived
-# membership brought back. Anyone else's
-# invite is refused before it changes anything.
 class MemberInviteTest < ActiveSupport::TestCase
   include ActionMailer::TestHelper
 
-  # The Console URL the admin invites on, which Invite links start with.
   CONSOLE = "http://console.test"
 
   setup do

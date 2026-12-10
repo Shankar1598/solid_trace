@@ -3,8 +3,6 @@
 require "test_helper"
 
 module Oauth
-  # The daily cleanup deletes the OAuth rows that no one can see or use any
-  # more, and keeps each row until its time passes, also by one second.
   class CleanupJobTest < ActiveSupport::TestCase
     include ActiveSupport::Testing::TimeHelpers
 
@@ -16,8 +14,6 @@ module Oauth
       @organization = create(:organization)
       create(:organization_user, organization: @organization, user: @user)
     end
-
-    # Clients
 
     test "deletes a registered client older than 7 days with no Grant, and keeps a younger one" do
       old = client(age: 7.days + 1.second)
@@ -60,8 +56,6 @@ module Oauth
       assert Client.exists?(old.id)
     end
 
-    # Codes
-
     test "deletes expired codes and keeps a code until it expires" do
       grant = grant(client(age: 1.minute), first_token_at: 1.minute.ago)
       expired = code(grant, expires_at: 1.second.ago)
@@ -72,8 +66,6 @@ module Oauth
       assert_not Code.exists?(expired.id)
       assert Code.exists?(live.id)
     end
-
-    # Grants
 
     test "deletes a Grant that has had no token after 10 minutes, with its code, and keeps a younger one" do
       old = grant(client(age: 1.hour), age: 10.minutes + 1.second)
@@ -94,8 +86,6 @@ module Oauth
 
       assert Grant.exists?(old.id)
     end
-
-    # Tokens
 
     test "deletes tokens that expired more than 7 days ago, and keeps those that expired less long ago" do
       grant = grant(client(age: 60.days), age: 60.days, first_token_at: 60.days.ago)
@@ -148,8 +138,6 @@ module Oauth
       assert_not Token.exists?(used.id)
       assert Token.exists?(replacement.id)
     end
-
-    # Pending requests
 
     test "deletes expired pending requests and keeps fresh ones" do
       kept_for = client(age: 1.hour)

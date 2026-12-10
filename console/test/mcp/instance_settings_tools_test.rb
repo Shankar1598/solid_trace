@@ -3,15 +3,10 @@
 require "test_helper"
 require "webmock/minitest"
 
-# The instance settings tools: the install's settings as Settings → Instance
-# shows them, and the four that apply at once, which only an instance admin
-# reads or changes. They take no Organization, never answer a secret, and
-# can't change Sign-up or anything that needs a restart.
 class McpInstanceSettingsToolsTest < ActiveSupport::TestCase
   include McpTestHelper
 
   setup do
-    # EventStore's config, with its ClickHouse password set and no bucket.
     stub_request(:get, %r{/config\z}).to_return(status: 200, headers: { "Content-Type" => "application/json" },
       body: { "ingest_port" => "4000", "query_port" => "4100", "pebble_path" => "/storage/pebble",
         "message_queue_path" => "/storage/mq.sqlite3", "sqlite_path" => "/storage/console.sqlite3",
@@ -167,8 +162,6 @@ class McpInstanceSettingsToolsTest < ActiveSupport::TestCase
     assert_nil InstanceSetting.current.console_url
   end
 
-  # Passkeys are made for the Console URL's host (ADR 0018): an agent can't
-  # strand them by accident.
   test "update_instance_settings refuses a Console URL on another host while Passkeys exist for it, unless confirmed" do
     InstanceSetting.current.update!(console_url: "http://localhost:4001")
     @org_admin.passkeys.create!(credential_id: "a", public_key: "public key", name: "MacBook", host: "localhost")

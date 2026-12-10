@@ -12,13 +12,8 @@ import (
 	"github.com/solidtrace/factory/internal/factorytest"
 )
 
-// settle gives the wrapper time to read what the harness wrote, and to
-// see a change of the machines' clock. The clock moves only when the test
-// moves it, so this wait is in real time only.
 const settle = 300 * time.Millisecond
 
-// stillRunning fails the test when the Run is not running with its one
-// Execution.
 func stillRunning(t *testing.T, env *factorytest.Env, p *factorytest.Person, id, after string) {
 	t.Helper()
 	time.Sleep(settle)
@@ -32,7 +27,6 @@ func stillRunning(t *testing.T, env *factorytest.Env, p *factorytest.Person, id,
 func TestThirtyMinutesWithNoOutputEventFailTheRunWithTheReasonTimeout(t *testing.T) {
 	env, ana := newEnv(t)
 	here, reached := marker(t)
-	// A long tool call: no event on the output stream.
 	env.Runner.Agent(takeTask, initLine(t), here, inToolCall, interrupted, thenEOF)
 	id := start(t, env, ana, "Fix the cart")
 	reached()
@@ -67,13 +61,10 @@ func TestEightHoursInTotalFailTheRunWithTheReasonTimeoutAlsoWithOutput(t *testin
 		t.Fatal(err)
 	}
 	busy, _ := json.Marshal(map[string]any{"fake": "busy", "ms": 20, "event": event, "eof_code": 7})
-	// The agent works with output all the time: only the total limit
-	// can end it.
 	env.Runner.Agent(takeTask, initLine(t), here, string(busy), interrupted, thenEOF)
 	id := start(t, env, ana, "Fix the cart")
 	reached()
 
-	// Steps shorter than the idle limit, each with output after it.
 	for range 16 {
 		env.Clock.Advance(29 * time.Minute)
 		time.Sleep(250 * time.Millisecond)
@@ -97,8 +88,6 @@ func TestTheDispatcherStopsAnExecutionThatPassesItsTotalLimitPlusFifteenMinutes(
 	env.Runner.Agent(takeTask, initLine(t), here, inToolCall, interrupted, thenEOF)
 	id := start(t, env, ana, "Fix the cart")
 	reached()
-	// The wrapper's timers do not fire: only the Dispatcher's backstop
-	// can end the Execution.
 	env.Runner.HoldClock()
 
 	env.Clock.Advance(8*time.Hour + 15*time.Minute)
@@ -124,10 +113,6 @@ func TestTheDispatcherStopsAnExecutionThatPassesItsTotalLimitPlusFifteenMinutes(
 
 func TestTheIdleLimitEndsAnExecutionWhoseHarnessDoesNotReadItsTask(t *testing.T) {
 	env, ana := newEnv(t)
-	// A harness that hangs at its start and never reads stdin. The prompt
-	// is at the Dispatcher's limit of 64 KiB, so the task's line, with its
-	// JSON and the note of the commands, is larger than a pipe's buffer
-	// (64 KiB): the write of the task blocks.
 	here := filepath.Join(t.TempDir(), "here")
 	program := filepath.Join(t.TempDir(), "claude-that-hangs")
 	if err := os.WriteFile(program, []byte("#!/bin/sh\ntouch "+here+"\nexec sleep 600\n"), 0o700); err != nil {
@@ -158,7 +143,6 @@ func TestTheDispatcherStopsAWedgedWrapperThroughTheRunnerAfterTheBackstop(t *tes
 	env.Runner.Agent(takeTask, initLine(t), here, inToolCall, interrupted, thenEOF)
 	id := start(t, env, ana, "Fix the cart")
 	reached()
-	// The wrapper hangs: it takes no command, and its timers do not fire.
 	execution := env.Runner.Dispatched()[0]
 	if err := env.Runner.Fake.Freeze(execution); err != nil {
 		t.Fatal(err)
@@ -167,7 +151,6 @@ func TestTheDispatcherStopsAWedgedWrapperThroughTheRunnerAfterTheBackstop(t *tes
 	env.Clock.Advance(8*time.Hour + 15*time.Minute + time.Second)
 	waitForEvent(t, env, id, "stop")
 	time.Sleep(settle)
-	// The wrapper gets the time of the end procedure for the stop command.
 	if run := getRun(t, ana, id); run.State != dispatcherapi.StateStopped ||
 		run.Executions[0].State != dispatcherapi.ExecutionRunning {
 		t.Fatalf("before the stop's grace the Run is %s, its Execution %s", run.State, run.Executions[0].State)

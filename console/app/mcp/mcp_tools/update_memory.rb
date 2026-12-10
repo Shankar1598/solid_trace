@@ -1,8 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # A new version of a Factory memory file, as the Factory memory page's
-  # edit makes.
   class UpdateMemory < Base
     include MemoryTool
 

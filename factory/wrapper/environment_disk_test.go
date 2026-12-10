@@ -13,12 +13,6 @@ import (
 	"github.com/solidtrace/factory/internal/factorytest"
 )
 
-// The next dev environment of the same branch gets the kept disk of the
-// last one: the Dispatcher's create gives the VM that disk, the wrapper
-// mounts it read only at ~/previous, and the first shell says whose files
-// are there and until when. Neither dev environment names a branch: the
-// create of the second VM keeps the default branch first, as the disk is
-// of the same base branch.
 func TestTheNextDevEnvironmentMountsTheDiskOfTheLastOne(t *testing.T) {
 	creates := filepath.Join(t.TempDir(), "creates")
 	env := factorytest.New(t, factorytest.Executions, func(e *factorytest.Env) {
@@ -31,7 +25,6 @@ func TestTheNextDevEnvironmentMountsTheDiskOfTheLastOne(t *testing.T) {
 	env.Forge.Push("example/shop", "main", map[string]string{".solidtrace/factory.toml": ""}, "The factory file")
 	ana := env.Member("Ana")
 	ana.SetForgeToken()
-	// The fake mount shows this folder at ~/previous.
 	notes := filepath.Join(env.Runner.PreviousDisk(), "home", "agent", "notes.txt")
 	if err := os.MkdirAll(filepath.Dir(notes), 0o755); err != nil {
 		t.Fatal(err)
@@ -43,7 +36,6 @@ func TestTheNextDevEnvironmentMountsTheDiskOfTheLastOne(t *testing.T) {
 	first, _ := startEnvironment(t, env, ana)
 	stopEnvironment(t, env, ana, first)
 
-	// The wrapper starts after the create, as on a VM.
 	env.Runner.HoldMachines()
 	started := make(chan factorytest.Result, 1)
 	go func() {
@@ -76,8 +68,6 @@ func TestTheNextDevEnvironmentMountsTheDiskOfTheLastOne(t *testing.T) {
 	}
 	typeLine(t, env, terminal, "cat ~/previous/home/agent/notes.txt && echo read-$((1+1))", "kept\nread-2")
 	run := getRun(t, ana, m[1])
-	// The secrets of each Execution are on a tmpfs mount, so that the kept
-	// disk has no token.
 	secrets := func(run string) string {
 		return "-t tmpfs -o mode=0700,size=16m,nosuid,nodev,noexec tmpfs " +
 			filepath.Join(env.Runner.ExecutionDir(getRun(t, ana, run).Executions[0].ID), "secrets")

@@ -6,7 +6,6 @@ import type { SharedProps } from '@/types'
 import type { ProjectOption } from '../Logs/components/BuilderPanel'
 import { MonitorForm } from './components/MonitorForm'
 
-/** Edits a Monitor. */
 export default function MonitorsEdit({ monitor, projects, integrations, sql_queries_enabled }: {
   monitor: Monitor
   projects: ProjectOption[]

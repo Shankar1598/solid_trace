@@ -24,8 +24,6 @@ import (
 
 var takenOverLine = regexp.MustCompile(`(?m)^Run (\S+) is taken over\. Its Agent session continues in a terminal on (\S+)\.\nAttach with:\n  (.+)$`)
 
-// takeOverCLI runs 'solidtrace take-over' as p, and gives the machine and
-// the attach command that it printed.
 func takeOverCLI(t *testing.T, env *factorytest.Env, p *factorytest.Person, id string) (vm, attach string) {
 	t.Helper()
 	got := p.CLI("take-over", "--dispatcher", env.URL(), id)
@@ -36,12 +34,8 @@ func takeOverCLI(t *testing.T, env *factorytest.Env, p *factorytest.Person, id s
 	return m[2], m[3]
 }
 
-// inToolCallRun starts a Run whose agent works in a long tool call, and
-// waits until it is there.
 func inToolCallRun(t *testing.T, env *factorytest.Env, p *factorytest.Person) string {
 	t.Helper()
-	// The marker is where the run user can write: the take-over cases
-	// also run as root on the local factory stack (cluster check 6).
 	path := filepath.Join(env.Runner.SharedDir(fmt.Sprintf("marker-%d", time.Now().UnixNano())), "here")
 	here := shell("touch " + path)
 	reached := func() {
@@ -61,13 +55,9 @@ func inToolCallRun(t *testing.T, env *factorytest.Env, p *factorytest.Person) st
 	return id
 }
 
-// takeOverTerminal waits until the take-over Execution runs and the
-// harness shows its screen in the terminal, and gives the Run and the
-// terminal.
 func takeOverTerminal(t *testing.T, env *factorytest.Env, p *factorytest.Person, id string) (dispatcherapi.Run, string) {
 	t.Helper()
 	run := takeOverRuns(t, env, p, id)
-	// One terminal for each take-over of the test.
 	terminal, err := env.Runner.TakeOver.WaitForTerminal(max(1, len(env.Runner.TakeOver.Terminals())), 30*time.Second)
 	if err == nil {
 		_, err = env.Runner.TakeOver.WaitForScreen(terminal, `"subtype":"init"`, 30*time.Second)
@@ -78,8 +68,6 @@ func takeOverTerminal(t *testing.T, env *factorytest.Env, p *factorytest.Person,
 	return run, terminal
 }
 
-// takeOverRuns waits until the take-over Execution runs, and gives the
-// Run.
 func takeOverRuns(t *testing.T, env *factorytest.Env, p *factorytest.Person, id string) dispatcherapi.Run {
 	t.Helper()
 	deadline := time.Now().Add(30 * time.Second)
@@ -101,7 +89,6 @@ func takeOverRuns(t *testing.T, env *factorytest.Env, p *factorytest.Person, id 
 	return run
 }
 
-// screenInit is the harness's init event on the terminal's screen.
 func screenInit(t *testing.T, screen string) map[string]any {
 	t.Helper()
 	for _, line := range strings.Split(screen, "\n") {
@@ -114,8 +101,6 @@ func screenInit(t *testing.T, screen string) map[string]any {
 	return nil
 }
 
-// typeLine types a line into the terminal as the person, and waits until
-// the harness shows want.
 func typeLine(t *testing.T, env *factorytest.Env, terminal, line, want string) string {
 	t.Helper()
 	if err := env.Runner.TakeOver.Type(terminal, line); err != nil {
@@ -170,8 +155,6 @@ func TestATakeOverOfARunningRunContinuesTheAgentSessionInATerminalOnTheSameMachi
 		t.Errorf("the take-over is a new dispatch on the Runner (%v): it must be in the same allocation", got)
 	}
 
-	// The same Agent session, in bypass mode, with AskUserQuestion: a
-	// person is there.
 	started := eventsOf(env, id, "execution_started")
 	if len(started) != 2 {
 		t.Fatalf("want two execution_started events, got %v", started)
@@ -184,8 +167,6 @@ func TestATakeOverOfARunningRunContinuesTheAgentSessionInATerminalOnTheSameMachi
 	if tools, _ := init["tools"].([]any); !slices.Contains(tools, any("AskUserQuestion")) || init["permissionMode"] != "bypassPermissions" {
 		t.Errorf("the interactive harness has the tools %v in %v mode, want AskUserQuestion in bypass mode", init["tools"], init["permissionMode"])
 	}
-	// The take-over event names the person, and so does the take-over
-	// Execution's start: each person message in it is from Ben.
 	takeOverEvent := waitForEvent(t, env, id, "take_over")
 	if takeOverEvent["actor.name"] != "ben@example.com" || takeOverEvent["run.state"] != dispatcherapi.StateTakenOver ||
 		takeOverEvent["execution.id"] != takeOver.ID || takeOverEvent["execution.vm"] != vm || takeOverEvent["execution.attach"] != attach {
@@ -195,7 +176,6 @@ func TestATakeOverOfARunningRunContinuesTheAgentSessionInATerminalOnTheSameMachi
 		s["execution.form"] != dispatcherapi.FormInteractive || s["agent.session_id"] != started[0]["agent.session_id"] {
 		t.Errorf("the take-over Execution's start event: %v", s)
 	}
-	// The core is the run user's, started by the wrapper: no SUDO_ name.
 	coreEnv, uid := env.Runner.TakeOver.Core()
 	if want, _ := strconv.Atoi(env.Runner.RunUser().Uid); uid != want {
 		t.Errorf("the hc core runs as the user id %d, want the run user's %d", uid, want)
@@ -206,8 +186,6 @@ func TestATakeOverOfARunningRunContinuesTheAgentSessionInATerminalOnTheSameMachi
 		}
 	}
 
-	// The person talks to the agent: the Stop hook never refuses, though
-	// there is no report.
 	screen := typeLine(t, env, terminal, "Why does the cart fail?", "Done.")
 	time.Sleep(100 * time.Millisecond)
 	if screen = env.Runner.TakeOver.Screen(terminal); strings.Contains(screen, "Stop hook feedback") {
@@ -225,7 +203,6 @@ func TestATakeOverOfARunningRunContinuesTheAgentSessionInATerminalOnTheSameMachi
 	if e := run.Executions[1]; e.EndReason != dispatcherapi.EndSessionEnded || e.ExitCode == nil || *e.ExitCode != 0 {
 		t.Errorf("the take-over Execution ended with %q and exit code %v", e.EndReason, e.ExitCode)
 	}
-	// The end procedure left no process of the take-over.
 	pid, err := os.ReadFile(filepath.Join(env.Runner.TakeOver.Dir(), terminal, "pid"))
 	if err != nil {
 		t.Fatal(err)
@@ -233,7 +210,6 @@ func TestATakeOverOfARunningRunContinuesTheAgentSessionInATerminalOnTheSameMachi
 	if n, _ := strconv.Atoi(strings.TrimSpace(string(pid))); alive(n) {
 		t.Errorf("the harness of the take-over (pid %d) still runs after the end", n)
 	}
-	// The wrapper deletes the workspace after its end call.
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		_, err := os.Stat(env.Runner.Workspace(first.ID))
 		if os.IsNotExist(err) {
@@ -246,9 +222,6 @@ func TestATakeOverOfARunningRunContinuesTheAgentSessionInATerminalOnTheSameMachi
 	}
 }
 
-// The take-over of an Issue or a Monitor Run keeps SolidTrace's MCP
-// server: the harness gets the MCP configuration, and the take-over
-// Execution's own MCP token in a file that the run user reads.
 func TestATakeOverOfAnIssueRunKeepsSolidTracesMCPServerWithTheTakeOversToken(t *testing.T) {
 	env, ana := newEnv(t)
 	sender, path := env.FactorySender("Factory")
@@ -279,9 +252,6 @@ func TestATakeOverOfAnIssueRunKeepsSolidTracesMCPServerWithTheTakeOversToken(t *
 	waitUntil(t, "the end step revokes the take-over's MCP token", func() bool { return mcpTokens(env)[1].Revoked })
 }
 
-// The file with the interactive harness's environment (it has the account
-// token) is the wrapper's: the run user's group reads it, and no other
-// user does.
 func TestTheTakeOversHarnessEnvironmentFileIsForTheRunUserOnly(t *testing.T) {
 	env, ana := newEnv(t)
 	id := inToolCallRun(t, env, ana)
@@ -300,14 +270,10 @@ func TestTheTakeOversHarnessEnvironmentFileIsForTheRunUserOnly(t *testing.T) {
 	waitFor(t, env, ana, id, dispatcherapi.StateWaitingOnPerson)
 }
 
-// A take-over during the headless Execution's setup stops that setup: the
-// take-over does the full setup again, with the setup command, and does
-// not take the checkout that the stopped setup left.
 func TestATakeOverDuringTheSetupDoesTheFullSetupWithTheSetupCommand(t *testing.T) {
 	env, ana := newEnv(t)
 	shared := env.Runner.SharedDir("setup-" + filepath.Base(t.TempDir()))
 	runs, waiting := filepath.Join(shared, "runs"), filepath.Join(shared, "waiting")
-	// The first run of the setup command waits until the take-over stops it.
 	env.Forge.Push("example/shop", "main", map[string]string{
 		factoryFile(""): `setup = "echo run >> ` + runs + ` && test $(wc -l < ` + runs + `) -gt 1 || { touch ` + waiting +
 			` && sleep 300; }"`,
@@ -339,16 +305,12 @@ func TestATakeOverDuringTheSetupDoesTheFullSetupWithTheSetupCommand(t *testing.T
 	waitFor(t, env, ana, id, dispatcherapi.StateWaitingOnPerson)
 }
 
-// The take-over keeps the interrupted agent's work that is not committed:
-// when the Dispatcher cannot be reached, or fails, the take-over's task
-// call goes again, as the end call does.
 func TestATakeOverSendsItsTaskCallAgainAndKeepsTheAgentsWork(t *testing.T) {
 	env, ana := newEnv(t)
 	work, reached := agentShell(t, env, "echo 'the agent work' > wip.txt")
 	env.Runner.Agent(takeTask, initLine(t), work, inToolCall, interrupted, thenEOF)
 	id := start(t, env, ana, "Fix the cart")
 	reached()
-	// A 5xx answer, then no connection.
 	env.FailExecutionCalls("task", http.StatusServiceUnavailable, 0)
 
 	takeOverCLI(t, env, ana, id)
@@ -362,9 +324,6 @@ func TestATakeOverSendsItsTaskCallAgainAndKeepsTheAgentsWork(t *testing.T) {
 	waitFor(t, env, ana, id, dispatcherapi.StateWaitingOnPerson)
 }
 
-// A 4xx answer to the take-over's task call does not change when the call
-// goes again, and the last of the tries is the end: then the wrapper
-// deletes the kept work, and the take-over Execution does not start.
 func TestATakeOverWhoseTaskCallFailsDeletesTheKeptWork(t *testing.T) {
 	for name, c := range map[string]struct {
 		statuses []int
@@ -420,15 +379,12 @@ func TestAReportDuringTheTakeOverSetsTheRunsStateWhenTheAgentSessionEnds(t *test
 	}
 }
 
-// A take-over has no output event: while Claude Code works, only the total
-// limit ends it.
 func TestATakeOverThatWorksEndsAtTheTotalLimit(t *testing.T) {
 	env, ana := newEnv(t)
 	id := inToolCallRun(t, env, ana)
 	takeOverCLI(t, env, ana, id)
 	_, terminal := takeOverTerminal(t, env, ana, id)
 
-	// A long tool call: Claude Code works for longer than the idle limit.
 	setStatus(t, env, terminal, "working")
 	env.Clock.Advance(dispatcherapi.DefaultIdleLimit + time.Minute)
 	time.Sleep(settle)
@@ -456,7 +412,6 @@ func TestAMessageDuringTheTakeOverIsKeptAndStartsANewExecutionWhenTheTakeOverEnd
 	takeOverCLI(t, env, ana, id)
 	_, terminal := takeOverTerminal(t, env, ana, id)
 
-	// The next Execution takes the message, and reports.
 	env.Runner.Agent(takeTask, initLine(t), done("Added the test."), reply, result, waitForEnd)
 	message := send(t, env, ana, id, "Add a test for the cart")
 	time.Sleep(settle)
@@ -502,8 +457,6 @@ func TestStopDuringTheTakeOverEndsTheInteractiveExecutionAndGivesStopped(t *test
 	}
 }
 
-// The refusals of a take-over of a Run with no live Execution are in
-// take_over_idle_test.go.
 func TestATakeOverIsRefusedForNoRunForAnotherOrganizationAndForATakenOverRun(t *testing.T) {
 	env, ana := newEnv(t)
 	ben := env.Member("Ben")
@@ -549,23 +502,14 @@ func TestALostMachineDuringTheTakeOverMakesTheRunWaitOnAPersonWithTheReason(t *t
 	}
 }
 
-// A core that is not in the Execution's cgroup (a person's hc connect
-// started it before the wrapper's) would run the take-over's harness
-// outside the kill boundary, with the account's token: the wrapper kills
-// that core before it starts a terminal, and starts its own core in the
-// cgroup. The early connection drops; the take-over goes on, and no
-// stray core stays.
 func TestAnHcCoreOutsideTheExecutionsCgroupIsKilledAndTheTakeOverStartsItsOwnCore(t *testing.T) {
 	env, ana := newEnv(t)
 	var attr *syscall.SysProcAttr
 	if os.Geteuid() == 0 {
-		// The run user's core, as a person's early hc connect starts it.
 		uid, _ := strconv.Atoi(env.Runner.RunUser().Uid)
 		gid, _ := strconv.Atoi(env.Runner.RunUser().Gid)
 		attr = &syscall.SysProcAttr{Credential: &syscall.Credential{Uid: uint32(uid), Gid: uint32(gid)}}
 	}
-	// The test's process is outside each Execution's cgroup: so is the
-	// core, and each terminal that it starts.
 	outside, err := env.Runner.TakeOver.StartCore(env.Runner.HCProgram(), attr)
 	if err != nil {
 		t.Fatal(err)
@@ -585,8 +529,6 @@ func TestAnHcCoreOutsideTheExecutionsCgroupIsKilledAndTheTakeOverStartsItsOwnCor
 	case <-time.After(10 * time.Second):
 		t.Error("the core outside the cgroup still runs")
 	}
-	// The terminal's holder is a child of the wrapper's core: it is in the
-	// take-over Execution's cgroup.
 	holder, err := os.ReadFile(filepath.Join(env.Runner.TakeOver.Dir(), terminal, "holder"))
 	if err != nil {
 		t.Fatal(err)
@@ -605,9 +547,6 @@ func TestAnHcCoreOutsideTheExecutionsCgroupIsKilledAndTheTakeOverStartsItsOwnCor
 	}
 }
 
-// connectAsPerson runs the attach command's sudo part as the user
-// engineer (a member of the access group on the local factory stack),
-// sends one request of the hc API, and gives its result.
 func connectAsPerson(t *testing.T, connect, method string, params map[string]any) (json.RawMessage, error) {
 	t.Helper()
 	request, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
@@ -627,8 +566,6 @@ func connectAsPerson(t *testing.T, connect, method string, params map[string]any
 	return reply.Result, nil
 }
 
-// runUserHCOutside are the hc processes of the user uid that are not in
-// the boundary.
 func runUserHCOutside(t *testing.T, uid string, boundary *killboundary.Boundary) []string {
 	t.Helper()
 	entries, err := os.ReadDir("/proc")
@@ -660,11 +597,6 @@ func runUserHCOutside(t *testing.T, uid string, boundary *killboundary.Boundary)
 	return found
 }
 
-// A person's 'sudo -u <run user> hc connect' before the take-over starts
-// a core of the run user outside each Execution's cgroup, with the
-// person's SUDO_ names. The take-over kills it before it starts its own
-// core in its cgroup: no hc process of the run user is outside that
-// cgroup during the take-over, and none stays after it.
 func TestAnEarlyAttachOnTheAgentMachineLeavesNoHcCoreOutsideTheTakeOversCgroup(t *testing.T) {
 	env, ana := newEnv(t)
 	env.Runner.UseRealHC()
@@ -684,7 +616,6 @@ func TestAnEarlyAttachOnTheAgentMachineLeavesNoHcCoreOutsideTheTakeOversCgroup(t
 		t.Fatal(err)
 	}
 
-	// The person attaches again, and finds the take-over's terminal.
 	var terminal string
 	for deadline := time.Now().Add(30 * time.Second); terminal == ""; time.Sleep(200 * time.Millisecond) {
 		result, err := connectAsPerson(t, connect, "terminal.list", map[string]any{})
@@ -720,10 +651,6 @@ func TestAnEarlyAttachOnTheAgentMachineLeavesNoHcCoreOutsideTheTakeOversCgroup(t
 	})
 }
 
-// Cluster check 6: on the agent machine (the local factory stack), the
-// wrapper starts the real hc core as the run user in the take-over
-// Execution's cgroup, with no SUDO_ variable, and a person attaches with
-// the printed command's 'sudo -u <run user> hc connect' to that core.
 func TestATakeOverOnTheAgentMachineRunsTheRealHcCoreThatAPersonAttachesTo(t *testing.T) {
 	env, ana := newEnv(t)
 	env.Runner.UseRealHC()
@@ -737,7 +664,6 @@ func TestATakeOverOnTheAgentMachineRunsTheRealHcCoreThatAPersonAttachesTo(t *tes
 	run := takeOverRuns(t, env, ana, id)
 	takeOver := run.Executions[1]
 
-	// The person finds the take-over's terminal.
 	var terminal string
 	deadline := time.Now().Add(30 * time.Second)
 	for terminal == "" {
@@ -801,7 +727,6 @@ func TestATakeOverOnTheAgentMachineRunsTheRealHcCoreThatAPersonAttachesTo(t *tes
 		}
 	}
 
-	// The person sees the resumed Agent session, and leaves it.
 	var screen string
 	deadline = time.Now().Add(30 * time.Second)
 	for !strings.Contains(screen, `"subtype":"init"`) {

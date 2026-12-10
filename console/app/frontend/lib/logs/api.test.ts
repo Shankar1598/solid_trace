@@ -1,12 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fetchHistogram, fetchLogPage, fetchRun } from './api'
 
-// The explorer's runs through Console's proxy of EventStore, with fetch
-// standing in for Console: what each answer becomes, and what a run asks.
-
 const range = { orgSlug: 'acme', projectSlug: 'shop', from: new Date('2026-10-23T09:00:00Z'), to: new Date('2026-10-30T09:00:00Z') }
 
-/** EventStore's refusal of a search over its budget, as Console passes it on. */
 const refusal = {
   message: 'Not run: this Query matches text (search, contains, startswith or =~ on message, or a function of message), so it reads the text of every Log '
     + 'that its filters on service and file keep: about 12.4 GiB in 31.2M Logs from 2026-10-23T09:00:00Z to 2026-10-30T09:00:00Z, '
@@ -23,7 +19,6 @@ const refusal = {
   narrower_query: { query: "['shop']\n| where file == \"production.log\"\n| search \"boom\"", from: '2026-10-23T09:00:00Z', to: '2026-10-30T09:00:00Z' },
 }
 
-/** Console answering every request with `body`; the URLs asked for. */
 function answer(body: unknown, status = 200): string[] {
   const urls: string[] = []
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {

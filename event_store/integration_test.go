@@ -39,95 +39,55 @@ import (
 )
 
 type TestEnv struct {
-	App          *fiber.App
-	QueryApp     *fiber.App
-	PebbleWriter *storage.PebbleWriter
-	EventWriter  *recordingEventWriter
-	// ClickHouse is EventStore's database on the dev ClickHouse: the test
-	// package's own (clickhousetest), emptied for each test. Reopen keeps it.
-	ClickHouse       *storage.ClickHouse
-	ClickHouseConfig config.ClickHouse
-	SQLiteWriter     *storage.SQLiteWriter
-	Issues           *flakyIssueRepository
-	Processor        *processing.Processor
-	EventCleanup     *processing.Cleanup
-	BatchLock        *sync.Mutex
-	// ClickHouseLogs is the Logs in ClickHouse, which Log processing
-	// inserts into and Log rows, tables and histograms are read from, with
-	// its bin cache.
-	ClickHouseLogs *storage.ClickHouseLogs
-	// FlakyLogs is ClickHouseLogs as Log processing sees it, which a test
-	// can break.
-	FlakyLogs *flakyLogStore
-	// IngestService is Log ingest, whose Ingest counts a test writes with
-	// FlushIngestCounts, to FlakyIngestCounts, ClickHouseLogs as ingest
-	// sees it, which a test can break.
+	App               *fiber.App
+	QueryApp          *fiber.App
+	PebbleWriter      *storage.PebbleWriter
+	EventWriter       *recordingEventWriter
+	ClickHouse        *storage.ClickHouse
+	ClickHouseConfig  config.ClickHouse
+	SQLiteWriter      *storage.SQLiteWriter
+	Issues            *flakyIssueRepository
+	Processor         *processing.Processor
+	EventCleanup      *processing.Cleanup
+	BatchLock         *sync.Mutex
+	ClickHouseLogs    *storage.ClickHouseLogs
+	FlakyLogs         *flakyLogStore
 	IngestService     *ingest.Service
 	FlakyIngestCounts *flakyIngestCounts
-	// IngestMaxWaiting is ingest's wait limit, 100 unless a test changes
-	// it: 0 turns every request away as overloaded.
-	IngestMaxWaiting int
-	// LogDiskLimit is the disk limit the Overview's Storage answers, none
-	// unless a test sets it; Log cleanup has none.
-	LogDiskLimit storage.LogDiskLimit
+	IngestMaxWaiting  int
+	LogDiskLimit      storage.LogDiskLimit
 
-	LogProcessor *logprocessing.Processor
-	// SpanProcessor is Span processing, which inserts into FlakySpans.
-	SpanProcessor *spanprocessing.Processor
-	FlakySpans    *flakySpanStore
-	// AgentFileProcessor is Agent file processing, which inserts the
-	// agent ingest API's units into agent_session_files.
+	LogProcessor       *logprocessing.Processor
+	SpanProcessor      *spanprocessing.Processor
+	FlakySpans         *flakySpanStore
 	AgentFileProcessor *agentprocessing.Processor
-	// AgentParser is the parse, which makes each stored .jsonl line into a
-	// Log of the Agent Project, into FlakyLogs.
-	AgentParser *agentprocessing.Parser
-	// ConsoleSettings reads Console's settings, as Retention.
-	ConsoleSettings *storage.ConsoleSettings
-	Artifacts       *storage.Artifacts
-	// LogCleanup cleans up every family of day tables, Spans' too.
-	LogCleanup  *logprocessing.Cleanup
-	LogsHandler *handler.LogsHandler
-	// SQL runs SQL queries, each as its Project's SQL user, within
-	// SQLLimits, storage's defaults unless a test changes them.
-	SQL        *storage.ClickHouseSQL
-	SQLLimits  storage.SQLLimits
-	MQWriter   *storage.MessageQueueWriter
-	MQPath     string
-	SQLitePath string
-	// ServerVersion is the version that the agent ingest API says it is,
-	// v0.19.0 unless a test changes it.
-	ServerVersion string
-	ConsoleURL    string
+	AgentParser        *agentprocessing.Parser
+	ConsoleSettings    *storage.ConsoleSettings
+	Artifacts          *storage.Artifacts
+	LogCleanup         *logprocessing.Cleanup
+	LogsHandler        *handler.LogsHandler
+	SQL                *storage.ClickHouseSQL
+	SQLLimits          storage.SQLLimits
+	MQWriter           *storage.MessageQueueWriter
+	MQPath             string
+	SQLitePath         string
+	ServerVersion      string
+	ConsoleURL         string
 
-	// LogTransforms runs each Project's Log transform in Log processing.
-	// Restart keeps it; Reopen makes a new one.
 	LogTransforms *logtransform.Transforms
 
-	// Clock is what Log ingest and Log processing take as now. It starts at
-	// testNow and moves only when a test moves it.
 	Clock *clock.Manual
 
-	// BucketConfig, if set, is the object_store: the logs table's parts
-	// move to its bucket (logs_bucket_test.go) once as old as Console's
-	// local_cache_hours (setLocalCacheHours).
-	BucketConfig *config.ObjectStore
-	// LocalCacheInterval is how often LocalCache reads local_cache_hours:
-	// a minute, as in main, unless a test changes it.
+	BucketConfig       *config.ObjectStore
 	LocalCacheInterval time.Duration
 	LocalCache         *storage.LocalCacheFollower
-	// BinCacheBytes is the bin cache's size, 64 MiB unless a test changes
-	// it; 0 turns it off.
-	BinCacheBytes int64
-	// OldLogFiles is where the Logs from before the switch are: by default
-	// logs.duckdb, prepared/ and logs_parquet/ in the environment's
-	// directory, which hold none (usePreparedFixture sets them).
-	OldLogFiles storage.OldLogFiles
+	BinCacheBytes      int64
+	OldLogFiles        storage.OldLogFiles
 
-	dir   string // holds Pebble, SQLite and the Logs from before the switch
+	dir   string
 	close func()
 }
 
-// Process runs Event processing until every stored Event is handled.
 func (env *TestEnv) Process(t *testing.T) {
 	t.Helper()
 	if err := env.Processor.ProcessUntilCaughtUp(); err != nil {
@@ -135,7 +95,6 @@ func (env *TestEnv) Process(t *testing.T) {
 	}
 }
 
-// ProcessLogs runs Log processing until every stored Log batch is handled.
 func (env *TestEnv) ProcessLogs(t *testing.T) {
 	t.Helper()
 	if err := env.LogProcessor.ProcessUntilCaughtUp(); err != nil {
@@ -143,8 +102,6 @@ func (env *TestEnv) ProcessLogs(t *testing.T) {
 	}
 }
 
-// ProcessSpans runs Span processing until every stored Transaction is
-// handled.
 func (env *TestEnv) ProcessSpans(t *testing.T) {
 	t.Helper()
 	if err := env.SpanProcessor.ProcessUntilCaughtUp(); err != nil {
@@ -152,8 +109,6 @@ func (env *TestEnv) ProcessSpans(t *testing.T) {
 	}
 }
 
-// ProcessAgentFiles runs Agent file processing until every stored unit of
-// an Agent session's file is in ClickHouse.
 func (env *TestEnv) ProcessAgentFiles(t *testing.T) {
 	t.Helper()
 	if err := env.AgentFileProcessor.ProcessUntilCaughtUp(); err != nil {
@@ -164,9 +119,6 @@ func (env *TestEnv) ProcessAgentFiles(t *testing.T) {
 	}
 }
 
-// flakySpanStore is ClickHouse's Span tables as Span processing uses them,
-// except that the next failAfterInsert inserts fail once they have stored
-// their Spans, as when ClickHouse's answer is lost.
 type flakySpanStore struct {
 	*storage.ClickHouse
 	failAfterInsert atomic.Int32
@@ -184,8 +136,6 @@ func (s *flakySpanStore) InsertSpans(projectID uint32, insert storage.SpanInsert
 	return nil
 }
 
-// DeleteLogsPastRetention runs the daily pass at the clock's time: each Project's
-// Logs past its Retention, and every Log of a deleted Project, are deleted.
 func (env *TestEnv) DeleteLogsPastRetention(t *testing.T) {
 	t.Helper()
 	if err := env.LogCleanup.DeleteDaysPastRetention(env.Clock.Now()); err != nil {
@@ -193,8 +143,6 @@ func (env *TestEnv) DeleteLogsPastRetention(t *testing.T) {
 	}
 }
 
-// Restart starts a new Event processing, Log processing and Agent file
-// processing on the same stores, as after an EventStore restart or crash.
 func (env *TestEnv) Restart(t *testing.T) {
 	t.Helper()
 	env.Processor.Stop()
@@ -212,8 +160,6 @@ func (env *TestEnv) Restart(t *testing.T) {
 	env.startAgentProcessing(t)
 }
 
-// startAgentProcessing makes and prepares new Agent file processing and a
-// new parse on the environment's stores, as at an EventStore start.
 func (env *TestEnv) startAgentProcessing(t *testing.T) {
 	t.Helper()
 	env.AgentParser = agentprocessing.NewParser(env.PebbleWriter, env.FlakyLogs, env.ConsoleSettings)
@@ -227,12 +173,8 @@ func (env *TestEnv) startAgentProcessing(t *testing.T) {
 	}
 }
 
-// testNow is where the test environment's clock starts.
 var testNow = time.Date(2026, 10, 2, 12, 0, 0, 0, time.UTC)
 
-// flakyIssueRepository is the real SQLite IssueRepository, except that its
-// next failFinds lookups fail, as when SQLite is busy, and that recording seen
-// counts fails while failSeen is set.
 type flakyIssueRepository struct {
 	*storage.SQLiteWriter
 	failFinds atomic.Int32
@@ -258,61 +200,42 @@ func (r *flakyIssueRepository) FindIssueByFingerprint(projectID uint32, fingerpr
 	return r.SQLiteWriter.FindIssueByFingerprint(projectID, fingerprint)
 }
 
-// flakyLogStore is the real ClickHouse logs table as Log processing uses it,
-// except while a test breaks it: then inserting Logs fails with the test's
-// error, for every Project or only some, and while it is down, every call
-// fails. It can also let inserts through and then fail them, as when
-// ClickHouse takes an insert but its answer is lost, or EventStore crashes
-// before it hears it.
 type flakyLogStore struct {
 	*storage.ClickHouseLogs
-	// attempts counts inserts tried, failed or not: each try at a
-	// Project's Logs makes one.
 	attempts atomic.Int32
 
-	mu       sync.Mutex
-	storeErr error
-	projects []uint32 // the Projects whose Logs fail; all if empty
-	down     bool
-	// afterInsert fails the next inserts, once they have stored their Logs,
-	// with its error, and then calls its then, if set.
+	mu          sync.Mutex
+	storeErr    error
+	projects    []uint32
+	down        bool
 	afterInsert []insertFailure
 }
 
-// insertFailure fails an insert that has stored its Logs with err, and then
-// calls then, if set.
 type insertFailure struct {
 	err  error
 	then func()
 }
 
-// fail makes inserting the Logs of projects, or of every Project, fail with
-// err. Trying Logs without storing them still works, as on a full disk.
 func (s *flakyLogStore) fail(err error, projects ...uint32) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.storeErr, s.projects = err, projects
 }
 
-// failAfterInsert makes the next insert fail with err once it has stored its
-// Logs, and then calls then, if set.
 func (s *flakyLogStore) failAfterInsert(err error, then func()) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.afterInsert = append(s.afterInsert, insertFailure{err, then})
 }
 
-// goDown makes every call fail, as when ClickHouse doesn't answer at all.
 func (s *flakyLogStore) goDown() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.storeErr, s.projects, s.down = connectionLost, nil, true
 }
 
-// connectionLost is how an insert fails when ClickHouse is gone.
 var connectionLost = &clickhouse.Exception{Code: 210, Name: "DB::NetException", Message: "Connection reset by peer"}
 
-// recover ends every failure.
 func (s *flakyLogStore) recover() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -334,8 +257,6 @@ func (s *flakyLogStore) isDown() bool {
 	return s.down
 }
 
-// nextAfterInsert takes the failure the next insert gets once it has stored
-// its Logs, if any.
 func (s *flakyLogStore) nextAfterInsert() (insertFailure, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -378,18 +299,12 @@ func (s *flakyLogStore) Ping() error {
 	return s.ClickHouseLogs.Ping()
 }
 
-// consoleTestDir holds Console's test database: the files of config/
-// database.yml's test databases.
 const consoleTestDir = "../storage/sqlite/test"
 
 var consoleTestFiles = []string{"solid_trace.sqlite3", "message_queue.sqlite3"}
 
-// consoleTemplate is Console's test database as db:reset makes it, made once
-// for each run, in consoleTestDir/template.
 var consoleTemplate = sync.OnceValues(makeConsoleTemplate)
 
-// resetTestDB puts Console's test database as db:reset makes it in place of
-// the one the test before used.
 func resetTestDB(t *testing.T) {
 	t.Helper()
 	template, err := consoleTemplate()
@@ -409,9 +324,6 @@ func resetTestDB(t *testing.T) {
 	}
 }
 
-// makeConsoleTemplate runs bin/rails db:reset (RAILS_ENV=test) and copies
-// each file it made into the template's directory, which it returns. Each
-// file is checkpointed first, so that it holds every row without its WAL.
 func makeConsoleTemplate() (string, error) {
 	cmd := exec.Command("bin/rails", "db:reset")
 	_, filename, _, ok := runtime.Caller(0)
@@ -456,9 +368,6 @@ func copyFile(from, to string) error {
 	return os.WriteFile(to, data, 0o644)
 }
 
-// resetClickHouse gives the test the package's ClickHouse database migrated
-// and with no rows. A test on a storage policy of its own gets a new
-// database, as its tables are made on that policy.
 func resetClickHouse(t *testing.T, env *TestEnv) {
 	t.Helper()
 	if env.ClickHouseConfig.StoragePolicy != "" || env.BucketConfig != nil {
@@ -475,15 +384,12 @@ func resetClickHouse(t *testing.T, env *TestEnv) {
 	})
 }
 
-// recordingEventWriter records the UUID of each Event written, because an
-// ingest response doesn't carry it.
 type recordingEventWriter struct {
 	mu     sync.Mutex
 	writer ingest.EventWriter
 	uuids  []string
 }
 
-// setWriter makes w write through writer, keeping the UUIDs recorded so far.
 func (w *recordingEventWriter) setWriter(writer ingest.EventWriter) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -509,7 +415,6 @@ func (w *recordingEventWriter) UUIDs() []string {
 	return slices.Clone(w.uuids)
 }
 
-// seedProjectKey adds a Project's public key to the Console database.
 func seedProjectKey(t *testing.T, sqlitePath string, projectID uint32, publicKey string) {
 	t.Helper()
 	db, err := sql.Open("sqlite3", sqlitePath)
@@ -526,8 +431,6 @@ func setupTestEnv(t *testing.T) *TestEnv {
 	return newTestEnv(t, nil)
 }
 
-// newTestEnv is setupTestEnv, with configure, if set, changing the
-// environment before its stores open.
 func newTestEnv(t *testing.T, configure func(*TestEnv)) *TestEnv {
 	logger.Init()
 	resetTestDB(t)
@@ -556,8 +459,6 @@ func newTestEnv(t *testing.T, configure func(*TestEnv)) *TestEnv {
 	return env
 }
 
-// open opens every store on the environment's files, and builds Event
-// processing, Log processing and both apps on them.
 func (env *TestEnv) open(t *testing.T) {
 	t.Helper()
 
@@ -572,7 +473,6 @@ func (env *TestEnv) open(t *testing.T) {
 	}
 	clickHouseLogs := storage.NewClickHouseLogs(clickHouse, pebbleWriter)
 	clickHouseLogs.UseBinCache(env.BinCacheBytes)
-	// Before Log processing, as in main.
 	old := env.OldLogFiles
 	if old.LogsDuckDB == "" {
 		old = storage.OldLogFiles{
@@ -594,7 +494,6 @@ func (env *TestEnv) open(t *testing.T) {
 		t.Fatalf("Failed to create MQ Writer: %v", err)
 	}
 
-	// Initialize Auth
 	projectAuth, err := auth.NewProjectAuth(env.SQLitePath)
 	if err != nil {
 		t.Fatalf("Failed to create auth: %v", err)
@@ -629,6 +528,7 @@ func (env *TestEnv) open(t *testing.T) {
 	env.SQL = storage.NewClickHouseSQL(clickHouse, env.SQLLimits)
 	env.LogCleanup = logprocessing.NewCleanup(env.ClickHouseLogs, env.SQL, storage.LogDiskLimit{}, env.Clock, nil,
 		logprocessing.Family{Days: storage.LogDays, Retention: consoleSettings.ProjectLogRetention},
+		logprocessing.Family{Days: storage.CountDays, Retention: storage.CountRetention(consoleSettings.ProjectLogRetention)},
 		logprocessing.Family{Days: storage.SpanDays, Retention: consoleSettings.ProjectTraceRetention},
 		logprocessing.Family{Days: storage.AgentDays, Retention: consoleSettings.ProjectLogRetention})
 	env.FlakySpans = &flakySpanStore{ClickHouse: clickHouse}
@@ -643,7 +543,6 @@ func (env *TestEnv) open(t *testing.T) {
 	}
 	env.startAgentProcessing(t)
 
-	// Setup Handler
 	env.EventWriter.setWriter(pebbleWriter)
 	ingestService := ingest.NewService(ingest.Config{
 		Events:       env.EventWriter,
@@ -709,8 +608,6 @@ func (env *TestEnv) open(t *testing.T) {
 	}
 }
 
-// FlushIngestCounts writes the Ingest counts of the seconds that have ended
-// by the clock, as ingest's flusher does about once a second.
 func (env *TestEnv) FlushIngestCounts(t *testing.T) {
 	t.Helper()
 	if err := env.IngestService.FlushIngestCounts(); err != nil {
@@ -718,16 +615,11 @@ func (env *TestEnv) FlushIngestCounts(t *testing.T) {
 	}
 }
 
-// flakyIngestCounts is ClickHouseLogs as ingest's flusher writes to it,
-// except that a write failAfterWrite set up fails once it has stored its
-// rows.
 type flakyIngestCounts struct {
 	*storage.ClickHouseLogs
 	failNext atomic.Bool
 }
 
-// failAfterWrite makes the next write fail once it has stored its rows, as
-// when ClickHouse's answer is lost.
 func (c *flakyIngestCounts) failAfterWrite() {
 	c.failNext.Store(true)
 }
@@ -742,14 +634,10 @@ func (c *flakyIngestCounts) WriteIngestCounts(token string, counts []models.Inge
 	return nil
 }
 
-// Cleanup closes every store.
 func (env *TestEnv) Cleanup() {
 	env.close()
 }
 
-// Reopen closes every store and opens them again on the same files, with new
-// processing and apps, as when EventStore exits and starts again. Unlike
-// Restart, nothing held in memory survives.
 func (env *TestEnv) Reopen(t *testing.T) {
 	t.Helper()
 	env.close()
@@ -760,13 +648,11 @@ func TestStoreIngestion(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
 
-	// 2. Prepare Request
 	sampleEventBytes := getSampleEventJSON()
 
 	req, _ := http.NewRequest("POST", "/api/123/store?sentry_key=test_public_key", bytes.NewReader(sampleEventBytes))
 	req.Header.Set("Content-Type", "application/json")
 
-	// 3. Execute
 	resp, err := env.App.Test(req, 2000)
 	if err != nil {
 		t.Fatalf("Request failed: %v", err)
@@ -777,7 +663,6 @@ func TestStoreIngestion(t *testing.T) {
 		t.Fatalf("Expected 200, got %d: %s", resp.StatusCode, string(body))
 	}
 
-	// 4. Verification
 	env.Process(t)
 
 	params := storage.QueryParams{
@@ -797,7 +682,6 @@ func TestStoreIngestion(t *testing.T) {
 		t.Errorf("Expected ProjectID 123, got %d", persistedEvent.ProjectID)
 	}
 
-	// Verify custom tag
 	if val, ok := persistedEvent.Tags["custom_tag"]; !ok || val != "custom_value" {
 		t.Errorf("Expected custom_tag=custom_value, got %v", val)
 	}
@@ -806,7 +690,6 @@ func TestStoreIngestion(t *testing.T) {
 		t.Errorf("Unexpected release: %s", persistedEvent.Release)
 	}
 
-	// Verify Pebble
 	key := storage.KeyForEvent(persistedEvent.ProjectID, persistedEvent.EventUUID)
 	rawJSON, err := env.PebbleWriter.GetEvent(key)
 	if err != nil {
@@ -827,10 +710,6 @@ func TestEnvelopeIngestion(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
 
-	// Construct an envelope body
-	// Line 1: Envelope Header
-	// Line 2: Item Header
-	// Line 3: Payload
 	envelopeHeader := `{"event_id": "9b7d475493954601ab7f3b599b2578cb", "sent_at": "2026-01-24T15:00:00Z"}`
 	eventPayload := `{"event_id": "9b7d475493954601ab7f3b599b2578cb", "message": "Envelope Test", "environment": "production"}`
 	itemHeader := fmt.Sprintf(`{"type": "event", "length": %d}`, len(eventPayload))
@@ -850,7 +729,6 @@ func TestEnvelopeIngestion(t *testing.T) {
 		t.Fatalf("Expected 200, got %d: %s", resp.StatusCode, string(respBody))
 	}
 
-	// Verification
 	env.Process(t)
 
 	params := storage.QueryParams{
@@ -861,8 +739,6 @@ func TestEnvelopeIngestion(t *testing.T) {
 		t.Fatalf("Query Events failed: %v", err)
 	}
 
-	// We might have events from other tests if running in parallel?
-	// t.TempDir ensures isolation per test function run.
 	if len(events) != 1 {
 		t.Fatalf("Expected 1 event, got %d", len(events))
 	}
@@ -876,21 +752,18 @@ func TestQueryEndpoints(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
 
-	// 1. Seed an event via Store endpoint
 	sampleEventBytes := getSampleEventJSON()
 	req, _ := http.NewRequest("POST", "/api/123/store?sentry_key=test_public_key", bytes.NewReader(sampleEventBytes))
 	req.Header.Set("Content-Type", "application/json")
 	env.App.Test(req, 2000)
 	env.Process(t)
 
-	// Get the generated event UUID from ClickHouse
 	events, _ := env.ClickHouse.QueryEvents(storage.QueryParams{ProjectID: 123})
 	if len(events) == 0 {
 		t.Fatal("Setup failed: no events seeded")
 	}
 	eventUUID := events[0].EventUUID
 
-	// 2. Test GET /api/:project_id/events
 	listReq, _ := http.NewRequest("GET", "/api/123/events?limit=10", nil)
 	listResp, err := env.QueryApp.Test(listReq, 2000)
 	if err != nil {
@@ -905,7 +778,6 @@ func TestQueryEndpoints(t *testing.T) {
 		t.Errorf("List expected 1 event, got %d", len(listEvents))
 	}
 
-	// 3. Test GET /api/:project_id/events/count
 	countReq, _ := http.NewRequest("GET", "/api/123/events/count", nil)
 	countResp, err := env.QueryApp.Test(countReq, 2000)
 	if err != nil {
@@ -917,7 +789,6 @@ func TestQueryEndpoints(t *testing.T) {
 		t.Errorf("Count expected 1, got %d", countRes["count"])
 	}
 
-	// 4. Test GET /api/:project_id/events/:event_uuid
 	getReq, _ := http.NewRequest("GET", "/api/123/events/"+eventUUID, nil)
 	getResp, err := env.QueryApp.Test(getReq, 2000)
 	if err != nil {
@@ -927,7 +798,6 @@ func TestQueryEndpoints(t *testing.T) {
 		t.Errorf("GetEvent expected 200, got %d", getResp.StatusCode)
 	}
 
-	// Verify content matches sample payload
 	var payload map[string]interface{}
 	json.NewDecoder(getResp.Body).Decode(&payload)
 	if payload["event_id"] != "8a6c475493954601ab7f3b599b2578ca" {
@@ -992,8 +862,6 @@ func TestIngestAfterWriterStopsIsServiceUnavailable(t *testing.T) {
 	}
 }
 
-// assertRetryAfterAFewSeconds checks that a response tells the sender to
-// retry in a few seconds.
 func assertRetryAfterAFewSeconds(t *testing.T, resp *http.Response) {
 	t.Helper()
 	header := resp.Header.Get("Retry-After")

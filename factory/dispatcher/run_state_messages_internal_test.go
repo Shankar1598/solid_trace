@@ -9,11 +9,6 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// The rows of P4 that Seam 3 cannot reach before the states exist
-// (waiting on an account limit, ticket 63; taken over, ticket 61), and
-// the boundaries of a message that queues a stopped Run whose Execution
-// still ends.
-
 var messenger = actor{kind: actorPerson, id: "1", name: "ana@example.com"}
 
 func runState(t *testing.T, s *store, id string) dispatcherapi.Run {
@@ -42,7 +37,6 @@ func TestAMessageToARunThatWaitsOnAnAccountLimitIsKeptUntilTheRunContinues(t *te
 	}
 	setState(t, d.store, "r-1", dispatcherapi.StateWaitingOnAccountLimit)
 
-	// 20 days later a message comes. It does not continue the Run.
 	w.advance(20 * 24 * time.Hour)
 	accepted, err := d.store.acceptMessage("7", "r-1", messenger, "Also fix the tax", w.clock())
 	if err != nil || accepted.Continued {
@@ -55,7 +49,6 @@ func TestAMessageToARunThatWaitsOnAnAccountLimitIsKeptUntilTheRunContinues(t *te
 		t.Errorf("the queued Runs are %v (%v): the message queued the Run", ids, err)
 	}
 
-	// The message is activity: the 30 days count from it.
 	idle := func(at time.Time) bool {
 		runs, err := d.store.idleRuns(at.Add(-closeAfter))
 		if err != nil {
@@ -70,8 +63,6 @@ func TestAMessageToARunThatWaitsOnAnAccountLimitIsKeptUntilTheRunContinues(t *te
 		t.Errorf("the Run has activity 30 days after the message")
 	}
 
-	// When the Run continues (ticket 63 queues it), its next Execution
-	// gets the message and resumes the Agent session.
 	setState(t, d.store, "r-1", dispatcherapi.StateQueued)
 	if ok, err := d.store.addExecution("r-1", "e-2", w.clock()); !ok || err != nil {
 		t.Fatalf("add the Execution: %v %v", ok, err)
@@ -111,9 +102,6 @@ func TestAMessageToATakenOverRunIsKeptAndNotTypedIntoTheTerminal(t *testing.T) {
 	}
 }
 
-// A stop ends a running Execution with a stop command: the Execution can
-// still be in its end when a message queues the Run. That end, in each
-// form, leaves the Run queued, with the message, for a new Execution.
 func TestTheEndOfAStoppedExecutionLeavesTheRunThatAMessageQueued(t *testing.T) {
 	for name, end := range map[string]func(s *store, at time.Time) error{
 		"the end call": func(s *store, at time.Time) error {
@@ -139,7 +127,6 @@ func TestTheEndOfAStoppedExecutionLeavesTheRunThatAMessageQueued(t *testing.T) {
 			if err != nil || !accepted.Continued {
 				t.Fatalf("a message to the stopped Run: %+v %v, want it continued", accepted, err)
 			}
-			// The ending Execution does not get the message.
 			if commands, err := commandsIn(d.store.db, "e-1", 0, dispatcherapi.CommandMessage); err != nil ||
 				len(commands) != 0 {
 				t.Errorf("the stopped Execution got the message commands %+v (%v)", commands, err)
@@ -169,9 +156,6 @@ func TestTheEndOfAStoppedExecutionLeavesTheRunThatAMessageQueued(t *testing.T) {
 	}
 }
 
-// A running Run whose wrapper already agreed to end has no Execution that
-// takes a message, and its end cannot continue a Run whose PR has an
-// outcome: the message is refused, not kept with no delivery.
 func TestAMessageToARunningRunWhosePRHasAnOutcomeAndWhoseEndIsAgreedIsRefusedAsClosed(t *testing.T) {
 	w := newAdminWorld(t)
 	d := w.d
@@ -200,7 +184,6 @@ func TestAMessageToADoneRunWhosePRHasAnOutcomeIsRefusedAsClosed(t *testing.T) {
 	if err := d.store.savePROutcome("r-1", dispatcherapi.PRMerged, w.clock()); err != nil {
 		t.Fatal(err)
 	}
-	// The running Execution still takes a message.
 	if _, err := d.store.acceptMessage("7", "r-1", messenger, "One more test", w.clock()); err != nil {
 		t.Fatalf("a message to the running Execution: %v", err)
 	}
@@ -208,7 +191,6 @@ func TestAMessageToADoneRunWhosePRHasAnOutcomeIsRefusedAsClosed(t *testing.T) {
 		w.clock()); err != nil {
 		t.Fatal(err)
 	}
-	// Before the close pass: the Run cannot continue.
 	_, err := d.store.acceptMessage("7", "r-1", messenger, "Also fix the tax", w.clock())
 	var refused *notMessageable
 	if !errors.As(err, &refused) || !refused.closed {

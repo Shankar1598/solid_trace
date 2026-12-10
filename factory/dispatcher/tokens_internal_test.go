@@ -12,10 +12,6 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// These tests use the internal package to see the number of kept answers,
-// and to give the status call a request context that is cancelled.
-
-// checksOf is the number of token checks that SolidTrace got for token.
 func (w *adminWorld) checksOf(token string) int {
 	n := 0
 	for _, c := range w.solidTrace.CallsTo("/oauth/introspect") {
@@ -47,7 +43,6 @@ func TestTheDispatcherKeepsAtMostKeepLimitAnswersAndStillAcceptsATokenOverTheLim
 		t.Fatalf("%d kept answers, want %d", n, keepLimit)
 	}
 
-	// The token over the limit is accepted, but its answer is not kept.
 	over := tokens[keepLimit]
 	w.mustCall(over)
 	if n := w.checksOf(over); n != 2 {
@@ -58,8 +53,6 @@ func TestTheDispatcherKeepsAtMostKeepLimitAnswersAndStillAcceptsATokenOverTheLim
 		t.Errorf("a token in the limit: %d token checks for 2 calls, want 1 (its answer is kept)", n)
 	}
 
-	// After 60 s the kept answers are out of date: the next check drops
-	// them and keeps its own answer.
 	w.advance(keepFor)
 	w.mustCall(over)
 	w.mustCall(over)

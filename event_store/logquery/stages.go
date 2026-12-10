@@ -9,64 +9,47 @@ import (
 	"github.com/solidtrace/event_store/logquery/parser"
 )
 
-// stage is one compiled stage.
 type stage interface {
 	isStage()
 }
 
-// whereStage keeps the rows its predicate holds for.
 type whereStage struct {
 	predicate expr
 }
 
-// searchStage keeps the Logs whose message or any string Attribute contains
-// one of terms, ignoring case.
 type searchStage struct {
 	terms []string
 }
 
-// namedValue is a column a stage makes: its name and value.
 type namedValue struct {
 	name string
 	x    expr
 	span parser.Span
 }
 
-// projectStage makes a table of its columns.
 type projectStage struct{ columns []namedValue }
 
-// extendStage adds columns to the rows, replacing any of the same name.
 type extendStage struct{ columns []namedValue }
 
-// summarizeStage makes a table of its by columns, then its aggregates, with
-// one row per distinct by.
 type summarizeStage struct{ by, aggregates []namedValue }
 
-// sortKey is one key of a sort: descending unless asc, NULLs last when
-// descending and first when ascending unless said otherwise.
 type sortKey struct {
 	x          expr
 	asc        bool
 	nullsFirst bool
 }
 
-// sortStage sorts the rows.
 type sortStage struct{ keys []sortKey }
 
-// takeStage keeps the first n rows: the first in order if the rows are
-// sorted, else the newest Logs, else any.
 type takeStage struct{ n int }
 
-// topStage keeps the first n rows sorted by key.
 type topStage struct {
 	n   int
 	key sortKey
 }
 
-// countStage makes a table of one row: Count, the number of rows.
 type countStage struct{}
 
-// distinctStage makes a table of its columns' distinct combinations.
 type distinctStage struct{ columns []namedValue }
 
 func (whereStage) isStage()     {}
@@ -80,8 +63,6 @@ func (topStage) isStage()       {}
 func (countStage) isStage()     {}
 func (distinctStage) isStage()  {}
 
-// stage compiles the next stage of q, whose tail so far says what a
-// summarize's by columns bin.
 func (c *compiler) stage(s parser.Stage, q *Query) (stage, error) {
 	switch s := s.(type) {
 	case *parser.WhereStage:
@@ -96,7 +77,6 @@ func (c *compiler) stage(s parser.Stage, q *Query) (stage, error) {
 		}
 		switch term := s.Term.(type) {
 		case *parser.Param:
-			// search $q keeps every Log while the filter is All.
 			if terms := c.valuesOf(term); len(terms) > 0 {
 				return searchStage{terms: terms}, nil
 			}
@@ -187,8 +167,6 @@ func (c *compiler) stage(s parser.Stage, q *Query) (stage, error) {
 	}
 }
 
-// columns compiles the columns of project, extend, summarize or distinct,
-// naming those not named. aggregates is as expr takes it.
 func (c *compiler) columns(exprs []*parser.NamedExpr, aggregates *rateBasis) ([]namedValue, error) {
 	columns := make([]namedValue, 0, len(exprs))
 	for i, e := range exprs {
@@ -216,8 +194,6 @@ func (c *compiler) columns(exprs []*parser.NamedExpr, aggregates *rateBasis) ([]
 	return columns, nil
 }
 
-// aggregateName is the name KQL gives an unnamed aggregate, such as count_,
-// avg_duration or percentile_duration_95.
 func aggregateName(x expr) string {
 	a, ok := x.(aggregate)
 	if !ok {
@@ -230,8 +206,6 @@ func aggregateName(x expr) string {
 	return name
 }
 
-// hasAggregate reports whether x has an aggregate of function fn, or of any
-// function if fn is "".
 func hasAggregate(x expr, fn string) bool {
 	switch x := x.(type) {
 	case aggregate:
@@ -248,7 +222,6 @@ func hasAggregate(x expr, fn string) bool {
 	return false
 }
 
-// uniqueNames refuses columns of the same name, at the second.
 func uniqueNames(columns []namedValue) error {
 	seen := map[string]bool{}
 	for _, col := range columns {
@@ -280,7 +253,6 @@ func (c *compiler) sortKey(k *parser.SortKey) (sortKey, error) {
 	return sortKey{x: x, asc: k.Asc, nullsFirst: nullsFirst}, nil
 }
 
-// rowCount reads take's or top's number of rows.
 func rowCount(lit *parser.BasicLit) (int, error) {
 	n, err := strconv.Atoi(lit.Value)
 	if err != nil || n < 0 {
@@ -289,8 +261,6 @@ func rowCount(lit *parser.BasicLit) (int, error) {
 	return n, nil
 }
 
-// narrow narrows the Query's range by the conditions on time that every Log
-// of its head must meet: those of its where stages joined by and.
 func (q *Query) narrow() {
 	if q.from.IsZero() && q.to.IsZero() {
 		return
@@ -340,7 +310,6 @@ func (q *Query) narrowBy(p expr) {
 	}
 }
 
-// flipped is the operator that keeps x <op> y true with its sides swapped.
 var flipped = map[compareOp]compareOp{opEq: opEq, opNE: opNE, opLT: opGT, opLE: opGE, opGT: opLT, opGE: opLE}
 
 func latest(a, b time.Time) time.Time {
@@ -357,10 +326,6 @@ func earliest(a, b time.Time) time.Time {
 	return a
 }
 
-// finish works out what the Query returns. A tail of take stages, and sorts
-// newest first, keeps Log rows; any other stage makes a table. A table of
-// Logs, as top gives, has the built-in fields, then the Attributes the Query
-// names, then the columns extend added.
 func (q *Query) finish(c *compiler) {
 	for _, s := range q.tail {
 		switch s := s.(type) {
@@ -410,7 +375,6 @@ func (q *Query) finish(c *compiler) {
 	q.shape = shapeOf(q.tail, q.output)
 }
 
-// newestFirst reports whether a sort keeps Logs newest first, as they come.
 func newestFirst(keys []sortKey) bool {
 	if len(keys) != 1 || keys[0].asc {
 		return false

@@ -16,14 +16,10 @@ import (
 	"github.com/solidtrace/factory/internal/fakelinear"
 )
 
-// linearSecret is the webhook secret of the Linear connections.
 const linearSecret = "linear-signing-secret"
 
-// rosaOnLinear is a person of the Linear workspace.
 var rosaOnLinear = fakelinear.User{ID: "lin-rosa", Name: "Rosa"}
 
-// linearEnv is an Env with the Linear connection "issues" (webhook
-// secret linearSecret), and the Project shop with its default route.
 func linearEnv(t *testing.T) (*factorytest.Env, string) {
 	t.Helper()
 	env := factorytest.New(t)
@@ -62,8 +58,6 @@ func TestALinearTicketMovedToTheReadyStatusStartsARunThroughTheWebhook(t *testin
 		t.Errorf("the Run was started by %+v, want %+v", run.StartedBy, want)
 	}
 
-	// A comment's webhook on the same ticket, and the backstop, start no
-	// second Run, and the backstop does not warn: a webhook announced it.
 	env.LinearWebhook(path, linearSecret, "d-2", "Comment", "issue-1")
 	env.Clock.Advance(5*time.Minute + time.Second)
 	settle()
@@ -185,8 +179,6 @@ func TestALinearWebhookWithAWrongSignatureOrATimestampOutside60SecondsGets401(t 
 		t.Fatalf("the refused webhooks started %d Runs", len(list))
 	}
 
-	// 60 seconds old is in the window; the same delivery again queues
-	// nothing.
 	header, body := signed("ok-1", now.Add(-60*time.Second))
 	a := env.Webhook(path, header, body)
 	if a.Status != http.StatusOK || !strings.Contains(string(a.Body), `"queued":true`) {
@@ -198,8 +190,6 @@ func TestALinearWebhookWithAWrongSignatureOrATimestampOutside60SecondsGets401(t 
 	}
 }
 
-// readyTicket puts a ready ticket on the fake Linear and sends its
-// webhook.
 func readyTicket(t *testing.T, env *factorytest.Env, path, id string) {
 	t.Helper()
 	env.Linear.Put(fakelinear.Issue{ID: id, Identifier: strings.ToUpper(id), Title: "Fix " + id,
@@ -211,7 +201,6 @@ func readyTicket(t *testing.T, env *factorytest.Env, path, id string) {
 
 func TestAnExpiredLinearAccessTokenIsRefreshedWithTheRotatingRefreshToken(t *testing.T) {
 	env, path := linearEnv(t)
-	// The access token lasts 24 hours.
 	env.Clock.Advance(25 * time.Hour)
 	readyTicket(t, env, path, "issue-4")
 	waitForRuns(t, env, 1)
@@ -219,8 +208,6 @@ func TestAnExpiredLinearAccessTokenIsRefreshedWithTheRotatingRefreshToken(t *tes
 		t.Fatalf("Linear gave %d refreshes, want 1", n)
 	}
 
-	// The next refresh, after a restart, uses the new refresh token: the
-	// fake refuses the old one.
 	env.Restart()
 	env.Clock.Advance(25 * time.Hour)
 	readyTicket(t, env, path, "issue-5")
@@ -243,8 +230,6 @@ func TestALinearAccessTokenThatLinearRefusesBeforeItsExpiryIsRefreshedOneTime(t 
 func TestALinearCallThatGets401AfterARefreshStopsWithNoSecondRefresh(t *testing.T) {
 	env, _ := linearEnv(t)
 	env.Linear.RefuseAccessTokens()
-	// The backstop refreshes the expired token first; Linear refuses the
-	// new access token too.
 	env.Clock.Advance(25 * time.Hour)
 	deadline := time.Now().Add(10 * time.Second)
 	for !strings.Contains(env.Logs(), "a reconcile step failed") && time.Now().Before(deadline) {
@@ -266,8 +251,6 @@ func TestALinearAccessTokenIsRefreshedWhenItExpiresInLessThan5Minutes(t *testing
 	}{{4 * time.Minute, 1}, {6 * time.Minute, 0}} {
 		t.Run(c.left.String(), func(t *testing.T) {
 			env, path := linearEnv(t)
-			// The Dispatcher's token expires fakelinear.TokenLife - 1 s
-			// after the install.
 			env.Clock.Advance(fakelinear.TokenLife - time.Second - c.left)
 			readyTicket(t, env, path, "issue-40")
 			waitForRuns(t, env, 1)
@@ -298,7 +281,6 @@ func TestALinearTicketGoesToTheProjectOfItsLabelInTheProjectLabelGroup(t *testin
 	mustSaveRoutes(t, env, "admin", route("issues", "Admin app"))
 	env.Linear.Put(fakelinear.Issue{ID: "issue-8", Identifier: "ENG-8", Title: "Fix the login", Status: "Ready for agent",
 		Labels: []fakelinear.Label{{Name: "Bug"}, {Name: "Admin app", Group: "Project"}}}, rosaOnLinear)
-	// A label of that name in another group is not the routing field.
 	env.Linear.Put(fakelinear.Issue{ID: "issue-9", Identifier: "ENG-9", Title: "Fix the cart", Status: "Ready for agent",
 		Labels: []fakelinear.Label{{Name: "Admin app", Group: "Area"}}}, rosaOnLinear)
 	env.LinearWebhook(path, linearSecret, "d-8", "Issue", "issue-8")
@@ -320,7 +302,6 @@ func TestTheNoRouteCommentAndAStatusChangeShowAsTheAppOnLinear(t *testing.T) {
 	settle()
 	env.Linear.Put(fakelinear.Issue{ID: "issue-10", Identifier: "ENG-10", Title: "Fix the cart", Status: "Ready for agent"},
 		rosaOnLinear)
-	// The comment comes later than the ticket's last change.
 	env.Clock.Advance(time.Second)
 	env.LinearWebhook(path, linearSecret, "d-10", "Issue", "issue-10")
 	deadline := time.Now().Add(10 * time.Second)
@@ -332,8 +313,6 @@ func TestTheNoRouteCommentAndAStatusChangeShowAsTheAppOnLinear(t *testing.T) {
 		!strings.Contains(comments[0].Body, "Project") {
 		t.Fatalf("the comments are %+v, want one by the app on issue-10 that names the label group Project", comments)
 	}
-	// The app's own comment is not a new edit of the ticket: the
-	// backstops post no second comment.
 	for range 2 {
 		env.Clock.Advance(5*time.Minute + time.Second)
 		settle()
@@ -357,14 +336,11 @@ func TestTheNoRouteCommentAndAStatusChangeShowAsTheAppOnLinear(t *testing.T) {
 	}
 }
 
-// addLinear runs 'connections add linear issues' as p with the client
-// secret, on the callback port, with the flags.
 func addLinear(env *factorytest.Env, p *factorytest.Person, clientSecret, port string, flags ...string) factorytest.Result {
 	return p.LinearCLI(clientSecret, append([]string{"connections", "add", "linear", "issues", "--client-id",
 		fakelinear.ClientID, "--port", port, "--dispatcher", env.URL()}, flags...)...)
 }
 
-// noConnections checks that the Organization has no connection.
 func noConnections(t *testing.T, env *factorytest.Env) {
 	t.Helper()
 	var list dispatcherapi.Connections
@@ -450,14 +426,12 @@ func TestAnInstallOfLinearAgainKeepsTheWebhookSecretAndUsesTheNewTokens(t *testi
 	waitForRuns(t, env, 1)
 }
 
-// design is a second team of the workspace.
 var design = fakelinear.Team{ID: "team-des", Key: "DES", Name: "Design"}
 
 func TestALinearConnectionIsOfOneTeamAndATicketOfAnotherTeamStartsNoRun(t *testing.T) {
 	env := factorytest.New(t)
 	env.Linear.AddTeam(design)
 	port := env.LinearCallbackPort()
-	// The app reads two teams: the install must name one.
 	r := addLinear(env, env.Admin(), fakelinear.ClientSecret+"\n", port)
 	if r.Code != 1 || !strings.Contains(r.Stderr, "--team") || !strings.Contains(r.Stderr, "ENG") ||
 		!strings.Contains(r.Stderr, "DES") {
@@ -486,8 +460,6 @@ func TestALinearConnectionIsOfOneTeamAndATicketOfAnotherTeamStartsNoRun(t *testi
 	mustSaveRoutes(t, env, "shop", route("issues", ""))
 	settle()
 
-	// A ready ticket of Design, through its webhook and the backstop, and
-	// a ready ticket of Engineering through the backstop.
 	env.Linear.Put(fakelinear.Issue{ID: "issue-20", Identifier: "DES-1", Team: "DES", Title: "Draw the icons",
 		Status: "Ready for agent"}, rosaOnLinear)
 	env.LinearWebhook(path, linearSecret, "d-20", "Issue", "issue-20")

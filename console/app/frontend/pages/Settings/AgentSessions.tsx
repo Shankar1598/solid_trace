@@ -12,15 +12,12 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { addedEntries, parseEntries } from '@/lib/capturedRepositories'
 import { SharedProps } from '@/types'
 
-// One Admin's confirm of the capture notice: who, when, and the entries it was for.
 interface Confirmation {
   user: string | null
   at: string
   entries: string[]
 }
 
-// Whether each forge token is set (the page never gets a token), the newest
-// good read of the PR states, and how many PRs have an error.
 type TokenStatus = 'set' | 'unreadable' | 'none'
 interface PrStates {
   bitbucket_token: TokenStatus
@@ -30,7 +27,6 @@ interface PrStates {
   errors: number
 }
 
-// Organization settings → Agent sessions (AgentSessionSettingsController).
 interface AgentSessionsProps {
   agent_sessions: {
     on: boolean
@@ -58,7 +54,6 @@ export default function SettingsAgentSessions({ agent_sessions, notice_text, can
   const added = agent_sessions.on ? addedEntries(saved, draft) : draft
   const needsConfirm = added.length > 0
 
-  // A form can't send an empty array, so [""] is the empty list.
   transform((data) => ({
     captured_repositories: draft.length > 0 ? draft : [''],
     confirmed: data.confirmed ? '1' : '0',
@@ -167,9 +162,6 @@ export default function SettingsAgentSessions({ agent_sessions, notice_text, can
         {!can_manage && <p className="text-xs text-muted-foreground">Only an Admin can change this list.</p>}
       </FormSection>
 
-      {/* The form starts again from the props when a save changes the captured entries or the task lists, so that
-          it does not send a removed entry again. The empty string divides the two lists in the key: no entry is
-          empty, so ["a"] with [] and [] with ["a"] give different keys. */}
       {agent_sessions.on && (
         <TaskLists
           key={[...saved, '', ...agent_sessions.task_list_repositories].join('\n')}
@@ -210,13 +202,8 @@ export default function SettingsAgentSessions({ agent_sessions, notice_text, can
   )
 }
 
-/**
- * The task lists: one checkbox for each captured repository. The agents of
- * the repositories that are on are told to keep a list of their Agent tasks.
- */
 function TaskLists({ path, captured, on, canManage }: { path: string; captured: string[]; on: string[]; canManage: boolean }) {
   const { data, setData, patch, processing, errors, transform } = useForm({ entries: on })
-  // A form can't send an empty array, so [""] is the empty list.
   transform((data) => ({ task_list_repositories: data.entries.length > 0 ? data.entries : [''] }))
   const toggle = (entry: string, checked: boolean) =>
     setData('entries', checked ? [...data.entries, entry] : data.entries.filter(e => e !== entry))
@@ -318,11 +305,6 @@ const TOKEN_TEXT: Record<'bitbucket' | 'github', Record<TokenStatus, string>> = 
   },
 }
 
-/**
- * The PR states: the tokens with which Console reads, every 10 minutes,
- * whether each PR of the Review records is open, merged or closed. The page
- * shows only whether a token is set, never the token.
- */
 function PrStatesSection({ path, states, canManage }: { path: string; states: PrStates; canManage: boolean }) {
   return (
     <FormSection

@@ -13,16 +13,10 @@ import (
 	"github.com/solidtrace/factory/internal/recorder"
 )
 
-// The wrapper's token call and the end call can run at the same time: the
-// end step can read the Execution's tokens before the token call keeps
-// its new one. Through the API the order is not under the test's control,
-// so this test ends the Execution between the token call's start and the
-// make.
 func TestAChildTokenMadeAfterTheEndIsRevokedAtOnce(t *testing.T) {
 	w := newAdminWorld(t)
 	d, now := w.d, w.clock()
 	e, started := startedExecution(t, w)
-	// The end step ran: it revoked no token, as none was kept yet.
 	if err := d.store.endExecution("e-1", dispatcherapi.ExecutionEnd{Reason: dispatcherapi.EndHarnessExited}, now); err != nil {
 		t.Fatal(err)
 	}
@@ -42,7 +36,6 @@ func TestAChildTokenMadeAfterTheEndIsRevokedAtOnce(t *testing.T) {
 	}
 }
 
-// startedExecution is the world's Run r-1 with its Execution e-1 running.
 func startedExecution(t *testing.T, w *adminWorld) (storedExecution, time.Time) {
 	t.Helper()
 	d, now := w.d, w.clock()
@@ -79,9 +72,6 @@ func TestAWrapperThatGoesDuringItsCallDoesNotStopTheMakeOfItsToken(t *testing.T)
 	}
 }
 
-// The token call reads that the Execution runs, then adds the Agent
-// session id. The end call can come between the two: the add must see
-// the end itself, so that no id is added to the Run after its end step.
 func TestAnAgentSessionIDIsNotAddedToTheRunOfAnEndedExecution(t *testing.T) {
 	w := newAdminWorld(t)
 	d, now := w.d, w.clock()
@@ -107,9 +97,6 @@ func TestAnAgentSessionIDIsNotAddedToTheRunOfAnEndedExecution(t *testing.T) {
 	}
 }
 
-// A new current Agent session (the resume was not possible) joins the
-// running Execution's Run and becomes its current one. An ended
-// Execution's Run gets none.
 func TestANewCurrentAgentSessionJoinsTheRunOfARunningExecutionOnly(t *testing.T) {
 	w := newAdminWorld(t)
 	d, now := w.d, w.clock()
@@ -141,9 +128,6 @@ func TestANewCurrentAgentSessionJoinsTheRunOfARunningExecutionOnly(t *testing.T)
 	}
 }
 
-// The end step revokes only the tokens that are not revoked yet: an end
-// step that runs again, or a token that a first end step revoked, sends
-// no second revoke to SolidTrace.
 func TestTheEndStepRevokesOnlyTheTokensThatAreNotRevoked(t *testing.T) {
 	w := newAdminWorld(t)
 	d, now := w.d, w.clock()
@@ -157,7 +141,6 @@ func TestTheEndStepRevokesOnlyTheTokensThatAreNotRevoked(t *testing.T) {
 	if len(tokens) != 2 {
 		t.Fatalf("want two child tokens, got %+v", tokens)
 	}
-	// The first token is revoked already (by an earlier end step).
 	if err := d.store.tokenRevoked(tokens[0].ID, now); err != nil {
 		t.Fatal(err)
 	}
@@ -207,7 +190,7 @@ func TestATaskCallAfterTheRemovalOfItsAccountRevokesTheTokensOfTheFirstCall(t *t
 			t.Fatal(err)
 		}
 		rec := httptest.NewRecorder()
-		d.task(rec, httptest.NewRequest(http.MethodPost, "/task", nil), e)
+		d.task(rec, httptest.NewRequest(http.MethodPost, "/task", strings.NewReader("{}")), e)
 		return rec
 	}
 	if first := call(); first.Code != http.StatusOK {

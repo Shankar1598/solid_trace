@@ -8,11 +8,8 @@ import (
 	"strings"
 )
 
-// Bitbucket Cloud's PR comments and the repository's visibility, from the
-// REST API 2.0 reference (api-group-pullrequests, api-group-repositories).
 // The token's pullrequest:write scope covers the comment calls, and
-// repository:write covers the read of the repository. Cluster check 10
-// (ticket 88) checks the calls and scopes on Bitbucket Cloud.
+// repository:write covers the read of the repository.
 
 // accountJSON is Bitbucket's account object: type is user for a person,
 // and app_user for an access token or an app.
@@ -70,13 +67,8 @@ func (c commentJSON) comment() Comment {
 	return out
 }
 
-// maxCommentPages is the most pages of comments that PRComments reads:
-// 100 pages of 100 comments.
 const maxCommentPages = 100
 
-// PRComments is GET .../pullrequests/{id}/comments, 100 on each page, and
-// each next page. A next page must be on the same API and repository: the
-// token goes nowhere else.
 func (b *Bitbucket) PRComments(ctx context.Context, repository string, id int) ([]Comment, error) {
 	const action = "read the PR's comments"
 	workspace, name, err := b.split(repository)
@@ -113,8 +105,6 @@ func (b *Bitbucket) PRComments(ctx context.Context, repository string, id int) (
 	}
 }
 
-// PostPRComment is POST .../pullrequests/{id}/comments with content.raw,
-// and parent.id for a reply.
 func (b *Bitbucket) PostPRComment(ctx context.Context, repository string, id int, comment NewComment) (Comment, error) {
 	const action = "post a comment on the PR"
 	if strings.TrimSpace(comment.Text) == "" {
@@ -130,8 +120,6 @@ func (b *Bitbucket) PostPRComment(ctx context.Context, repository string, id int
 	return out.comment(), err
 }
 
-// Private is is_private of GET /repositories/{workspace}/{repo_slug}. An
-// answer with no is_private is an error, not a public repository.
 func (b *Bitbucket) Private(ctx context.Context, repository string) (bool, error) {
 	var repo struct {
 		IsPrivate *bool `json:"is_private"`

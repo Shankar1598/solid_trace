@@ -1,8 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # The Review records of an Organization, as its Review records page lists
-  # them (ReviewRecordsView): the newest record of each PR, at most limit.
   class ListReviewRecords < Base
     include AgentSessionTool
 

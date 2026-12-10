@@ -2,8 +2,6 @@
 
 require "test_helper"
 
-# The install's email settings: the SMTP server and the sender, with the
-# password encrypted with keys derived from SECRET_KEY_BASE (ADR 0015).
 class InstanceSettingTest < ActiveSupport::TestCase
   test "the SMTP password is kept encrypted, and reads back as typed" do
     InstanceSetting.current.update!(smtp_address: "smtp.example.com", smtp_username: "apikey",
@@ -219,10 +217,8 @@ class InstanceSettingTest < ActiveSupport::TestCase
       assert_equal [ "must start with https://, as Console started with HTTPS. HTTPS changes only with " \
                      "CONSOLE_URL's scheme in deploy/.env and a restart" ], settings.errors[:console_url]
 
-      # An unchanged one isn't checked again, so the other settings still save.
       assert InstanceSetting.current.update_editable({ log_all_reads: true })
       assert InstanceSetting.current.update_editable({ console_url: "https://console.example.com" })
-      # bin/rails instance_settings:set saves any scheme, for recovery.
       assert InstanceSetting.current.update(console_url: "http://console.example.com")
     end
   end

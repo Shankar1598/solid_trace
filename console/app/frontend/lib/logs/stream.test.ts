@@ -45,7 +45,6 @@ describe('the stream of Logs', () => {
 
 describe('filling the stream while EventStore answers short', () => {
   it('fetches on until it has a page of Logs, showing each answer', async () => {
-    // EventStore answers after its scan budget with what it found.
     const answers = [page(3, 0, 'c2'), page(3, 5, 'c3'), page(8, 200, 'c4')]
     const cursors: Array<string | null> = []
     const shown: number[] = []
@@ -93,7 +92,6 @@ describe('filling the stream while EventStore answers short', () => {
 
   it('stops when cancelled', async () => {
     let fetched = 0
-    // A cancelled run's fetch rejects.
     const filling = fillStream(startStream(page(0, 0, 'c1')), async () => {
       fetched++
       throw new DOMException('Aborted', 'AbortError')

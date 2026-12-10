@@ -1,6 +1,3 @@
-// The Query language for CodeMirror: colours from the lexer, completions from
-// lib/logs/completions.ts, and validate's mistakes as diagnostics. Loaded
-// only with the editor.
 import { startCompletion, type Completion, type CompletionSource } from '@codemirror/autocomplete'
 import { HighlightStyle, StreamLanguage } from '@codemirror/language'
 import type { Diagnostic } from '@codemirror/lint'
@@ -56,7 +53,6 @@ export const queryLanguage = StreamLanguage.define<LexState>({
   languageData: { commentTokens: { line: '//' } },
 })
 
-/** The editor's colours, from the app's tokens (css/globals.css), in both themes. */
 export const highlightStyle = HighlightStyle.define([
   { tag: [tags.keyword, tags.separator], color: 'var(--syntax-keyword)' },
   { tag: [tags.operatorKeyword, tags.operator, tags.compareOperator, tags.logicOperator, tags.arithmeticOperator], color: 'var(--syntax-operator)' },
@@ -71,7 +67,6 @@ export const highlightStyle = HighlightStyle.define([
   { tag: [tags.typeName, tags.special(tags.variableName)], color: 'var(--syntax-function)' },
 ])
 
-/** completeQuery as a CodeMirror source, reading the Fields and values from `sources` when asked. */
 export function querySource(sources: () => CompletionSources): CompletionSource {
   return context => {
     const answer = completeQuery(context.state.doc.toString(), context.pos, sources(), context.explicit)
@@ -103,19 +98,16 @@ function completion(o: QueryCompletion, index: number, ranks: Map<string, number
         userEvent: 'input.complete',
         scrollIntoView: true,
       })
-      // What comes next: a stage's Fields, a Field's operators, an operator's values.
       if (o.reopen) setTimeout(() => startCompletion(view))
     },
   }
 }
 
-/** A function's arguments and a stage's form read on from its name; a type sits at the right. */
 export function optionClass(completion: Completion): string {
   if (completion.type === 'function') return 'cm-st-call'
   return completion.type === 'stage' || completion.type === 'keyword' ? 'cm-st-form' : 'cm-st-typed'
 }
 
-/** Validate's mistakes as diagnostics on `text`: a squiggle each, its message on hover. */
 export function diagnostics(text: string, problems: QueryProblem[]): Diagnostic[] {
   return problems.map(p => ({ ...problemSpan(text, p), severity: 'error', message: p.message }))
 }

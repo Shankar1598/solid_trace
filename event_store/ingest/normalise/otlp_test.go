@@ -17,8 +17,6 @@ import (
 	"github.com/solidtrace/event_store/models"
 )
 
-// otlpLog is one OTLP log record with the resource and the scope it is sent
-// under, for a test to fill.
 type otlpLog struct {
 	logs     plog.Logs
 	resource pcommon.Resource
@@ -37,8 +35,6 @@ func (l otlpLog) normalise() (models.Log, normalise.Outcome) {
 	return normalise.OTLP(l.resource, l.scope, l.record, receipt)
 }
 
-// normaliseOTLPRecord normalises a log record that fill fills, under an
-// empty resource and scope.
 func normaliseOTLPRecord(fill func(plog.LogRecord)) models.Log {
 	l := newOTLPLog()
 	fill(l.record)
@@ -66,8 +62,6 @@ func TestOTLPAttributesOfEachLayerShareOneFlatNamespaceAndTheRecordWins(t *testi
 	if outcome != normalise.Kept {
 		t.Errorf("Expected the Log kept, got %v", outcome)
 	}
-	// No layer prefix. A kvlist is flattened to dotted names, also when a
-	// lower layer gave the dotted name, and an array is one value.
 	want := map[string]any{
 		"host.name":            "web-1",
 		"shared":               "record",
@@ -122,8 +116,6 @@ func TestAnOTLPTimeOutsideTheWindowIsKeptAsOriginalTime(t *testing.T) {
 	if !log.Time.Equal(receivedAt) {
 		t.Errorf("Expected the receipt time, got %v", log.Time)
 	}
-	// The nanoseconds are more digits than a DOUBLE holds, so they stay exact
-	// as a string.
 	want := map[string]any{"original.time": strconv.FormatInt(old.UnixNano(), 10)}
 	if got := attributes(t, log); !reflect.DeepEqual(got, want) {
 		t.Errorf("Expected Attributes %v, got %v", want, got)
@@ -161,8 +153,6 @@ func TestWithNoSeverityNumberTheSeverityTextGivesTheLevel(t *testing.T) {
 		{"err", 0, "error", map[string]any{}},
 		{"Information", 0, "", map[string]any{"original.level": "Information"}},
 		{"", 0, "", map[string]any{}},
-		// A number out of the range is no Level, so the text is used, or the
-		// number is kept when there is no text.
 		{"info", 25, "info", map[string]any{}},
 		{"", 25, "", map[string]any{"original.level": 25.0}},
 	}
@@ -202,7 +192,6 @@ func TestAnOTLPBodyOfAnotherTypeIsKeptAsOriginalMessage(t *testing.T) {
 		{"double", func(v pcommon.Value) { v.SetDouble(0.5) }, 0.5},
 		{"bool", func(v pcommon.Value) { v.SetBool(true) }, true},
 		{"array", func(v pcommon.Value) { v.SetEmptySlice().FromRaw([]any{"a", "b"}) }, []any{"a", "b"}},
-		// Bytes aren't text, so they are no message.
 		{"bytes", func(v pcommon.Value) { v.SetEmptyBytes().FromRaw([]byte{0xde, 0xad, 0xbe, 0xef}) }, "3q2+7w=="},
 	}
 	for _, c := range cases {
@@ -265,7 +254,6 @@ func TestOTLPEnvironmentComesFromTheNewNameElseTheOldName(t *testing.T) {
 	if log.Environment != "staging" {
 		t.Errorf("Expected environment staging, got %q", log.Environment)
 	}
-	// The name used is consumed; the other stays an Attribute.
 	want := map[string]any{"deployment.environment": "old"}
 	if got := attributes(t, log); !reflect.DeepEqual(got, want) {
 		t.Errorf("Expected Attributes %v, got %v", want, got)
@@ -370,9 +358,7 @@ func TestOTLPIntsAreNumbersUnlessADoubleCannotHoldThemExactly(t *testing.T) {
 	})
 
 	want := models.Attributes{
-		// The smallest int64 is a power of two, which a DOUBLE holds exactly.
 		Number: map[string]float64{"status": 200, "max_exact": 9007199254740992, "min": math.MinInt64, "ratio": 0.5},
-		// JSON has no NaN, so it is a string.
 		String: map[string]string{"past_exact": "9007199254740993", "not_a_number": "NaN"},
 	}
 	if !reflect.DeepEqual(log.Attributes, want) {
@@ -420,8 +406,6 @@ func TestOTLPAttributesNamedAsBuiltInFieldsOrSolidTraceAreKeptAsOriginal(t *test
 	}
 }
 
-// The rename of an attribute named message wins over the sender's own
-// original.message, as the JSON route's original.<field> does.
 func TestAnOTLPAttributeRenamedToOriginalMessageWinsOverTheSendersOwn(t *testing.T) {
 	log := normaliseOTLPRecord(func(r plog.LogRecord) {
 		r.Attributes().PutStr("message", "renamed")
@@ -456,23 +440,8 @@ func TestOTLPFlagsCountsSchemaURLsAndAUsedSeverityTextAreNotKept(t *testing.T) {
 	}
 }
 
-// The fixtures are one request that otelcol 0.165.0 sent to two otlp_http
-// exporters, one in protobuf and one in JSON, both decoded from gzip. The
-// Collector received three Logs from telemetrygen v0.165.0:
-//
-//	telemetrygen logs --logs 3 --body "order placed" \
-//	  --severity-number 13 --severity-text Warn \
-//	  --trace-id 5b8efff798038103d269b633813fc60c --span-id b0e6f15b45c36b12 \
-//	  --otlp-attributes 'service.name="checkout"' \
-//	  --otlp-attributes 'deployment.environment.name="staging"' \
-//	  --otlp-attributes 'host.name="web-1"' \
-//	  --telemetry-attributes 'http.request.method="POST"' \
-//	  --telemetry-attributes 'order.id=9007199254740993' \
-//	  --telemetry-attributes 'retried=false' --telemetry-attributes 'tags=["a","b"]'
 var collectorReceipt = normalise.Receipt{At: time.Date(2026, 11, 23, 23, 13, 0, 0, time.UTC), RetentionDays: 30}
 
-// collectorLogs decodes a fixture with decode and normalises each of its log
-// records.
 func collectorLogs(t *testing.T, name string, decode func(plogotlp.ExportRequest, []byte) error) []models.Log {
 	t.Helper()
 	body, err := os.ReadFile("testdata/otlp/" + name)
@@ -508,7 +477,6 @@ func TestACollectorsProtobufAndJSONRequestsGiveTheSameLogs(t *testing.T) {
 	if !reflect.DeepEqual(protobuf, fromJSON) {
 		t.Errorf("Expected the same Logs\nprotobuf: %+v\nJSON:     %+v", protobuf, fromJSON)
 	}
-	// OTLP JSON writes ids as hex, not as base64.
 	for i := range fromJSON {
 		if got := fromJSON[i].TraceID; got != protobuf[i].TraceID || got != "5b8efff798038103d269b633813fc60c" {
 			t.Errorf("Expected Log %d's trace id 5b8efff798038103d269b633813fc60c in both, got %q and %q", i, protobuf[i].TraceID, got)

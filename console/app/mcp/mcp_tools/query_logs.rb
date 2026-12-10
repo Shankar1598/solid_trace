@@ -1,8 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # Runs a Query on a Project's Logs, as the Logs explorer does: a page of
-  # Logs, one line each, with the cursor of the next page, or a table.
   class QueryLogs < Base
     DEFAULT_LIMIT = 50
     MAX_LIMIT = 200
@@ -81,9 +79,6 @@ module McpTools
       json({ project: project.slug, from: table["from"] || from, to: table["to"] || to, **Table.compact(table) }, link: link)
     end
 
-    # A header, a line per Log and, when there are older Logs, how to read
-    # them. EventStore may answer fewer Logs than the limit, or none, with a
-    # cursor, when it stops reading at its scan budget.
     def logs_answer(answer, link)
       logs = Array(answer["logs"])
       cursor = answer["next_cursor"].presence
@@ -96,10 +91,6 @@ module McpTools
       text(lines.join("\n"), link: link)
     end
 
-    # EventStore's refusal of a Query that would read more than it may: its
-    # message, which says how much, the largest range that fits, the busiest
-    # files and a narrower Query, then that Query as query_logs' arguments.
-    # An answer, not an error: the agent narrows the Query and runs it.
     def refusal_lines(refusal)
       lines = [ refusal["message"].to_s ]
       narrower = refusal["narrower_query"]
@@ -110,8 +101,6 @@ module McpTools
       lines
     end
 
-    # How much the Query would read, and whether it may, with the refusal a
-    # run would get.
     def estimate_answer(answer, link)
       estimate = answer["estimate"].to_h
       line = "Estimate, not run: the Query would read about #{estimate['logs'].to_i.to_fs(:delimited)} Logs, " \
@@ -129,7 +118,6 @@ module McpTools
       text(lines.join("\n"), link: link)
     end
 
-    # bytes in GiB or MiB, to a tenth, as EventStore writes them.
     def size_text(bytes)
       unit, size = bytes >= 1.gigabyte ? [ "GiB", 1.gigabyte ] : [ "MiB", 1.megabyte ]
       "#{format('%.1f', (bytes.to_f / size).floor(1)).delete_suffix('.0')} #{unit}"

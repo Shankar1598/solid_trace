@@ -3,11 +3,6 @@
 require "test_helper"
 require "webmock/minitest"
 
-# The starter 'Factory' Dashboard: made one time for an Organization, on the
-# Agent Project, when Console first sees the Organization's Factory settings
-# (a save in the Factory section, a read of the section, or the first read
-# of the Runs page that finds a Run), with a Dashboard filter for the Project
-# and four Charts from the closed run events.
 class FactoryDashboardTest < ActionDispatch::IntegrationTest
   include IntegrationTestHelper
   include TwoFactorTestHelper
@@ -70,8 +65,6 @@ class FactoryDashboardTest < ActionDispatch::IntegrationTest
     assert_equal [ [ 0, 0 ], [ 6, 0 ], [ 0, 4 ], [ 6, 4 ] ], charts.map { |chart| [ chart.x, chart.y ] }
   end
 
-  # EventStore's test (event_store/factory_dashboard_queries_test.go) runs the Queries of this file
-  # on closed run events: the Charts must be what it ran.
   test "the Charts have the Queries of config/factory_dashboard_queries.yml, which EventStore's tests run" do
     stub_dispatcher(settings: nil)
     sign_in_as(@admin)

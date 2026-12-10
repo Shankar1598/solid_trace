@@ -8,12 +8,8 @@ x-logging: &logging
     max-size: 50m
     max-file: "5"
 
-# Console's image, shared by the dashboard, the background jobs and db_prepare.
 x-console: &console
-  # deploy/install sets SOLIDTRACE_VERSION: a release's tag, whose images it
-  # pulls from GitHub's registry, or dev, which it builds from this checkout.
   image: ghcr.io/shankar1598/solid-trace-console:${SOLIDTRACE_VERSION:-dev}
-  # Built by the console service or pulled by deploy/install, never by Compose.
   pull_policy: never
   network_mode: host
   environment: &console-environment
@@ -23,29 +19,19 @@ x-console: &console
     # Without HTTPS, Thruster faces clients directly, so it ignores X-Forwarded-*
     # headers they send. With HTTPS, deploy/setup-gcp sets it to true: Caddy sets them.
     FORWARD_HEADERS: ${FORWARD_HEADERS:-false}
-    # Console writes its own line per request, with its user (RequestLog), so
-    # Thruster writes none.
     LOG_REQUESTS: "false"
     # Well above a run's 30 s timeout (EventStoreProxy::RUN_TIMEOUT_SECONDS).
     # At Thruster's default, also 30 s, it closed the connection just before a
     # timed-out run answered, so the client got an empty error, not the
     # timeout's advice.
     HTTP_WRITE_TIMEOUT: "60"
-    # Optional: only Sentry's DSN is in the credentials, which SENTRY_DSN overrides.
     RAILS_MASTER_KEY: ${RAILS_MASTER_KEY:-}
-    # The Meta Project's DSN and the share of requests and jobs Console traces
-    # into it, which deploy/install writes (docs/traces.md).
     SENTRY_DSN: ${SENTRY_DSN:-}
     SENTRY_TRACES_SAMPLE_RATE: ${SENTRY_TRACES_SAMPLE_RATE:-}
     SECRET_KEY_BASE: ${SECRET_KEY_BASE:?run deploy/install, which writes it to deploy/.env}
     EVENT_STORE_URL: http://127.0.0.1:4100
-    # Where Console sends an empty Project's test Log.
     EVENT_STORE_INGEST_URL: http://127.0.0.1:4000
-    # Where SDKs and shippers reach ingest, for the Logs page's snippets.
-    # Unset, they show this host at port 4000.
     PUBLIC_INGEST_URL: ${PUBLIC_INGEST_URL:-}
-    # Console's public URL, from deploy/setup-gcp, for links in emails. The SMTP
-    # server is set on Console's Email settings page.
     CONSOLE_URL: ${CONSOLE_URL:-}
   volumes:
     - ./data/storage:/storage
@@ -53,7 +39,6 @@ x-console: &console
   logging: *logging
 
 services:
-  # Dashboard. Thruster serves it on port 3000 and proxies to Puma on 3001.
   # The image runs as a non-root user, which can't bind a port below 1024 on
   # the host network, so Console isn't on port 80.
   console:
@@ -63,15 +48,12 @@ services:
       db_prepare:
         condition: service_completed_successfully
 
-  # Background jobs
   jobs:
     <<: *console
     command: ["bin/jobs", "start"]
     depends_on:
       - console
 
-  # Event ingestion and storage. Ingest listens on port 4000 directly, behind
-  # Caddy on 4443 with HTTPS on.
   event_store:
     image: ghcr.io/shankar1598/solid-trace-event-store:${SOLIDTRACE_VERSION:-dev}
     pull_policy: never
@@ -79,13 +61,9 @@ services:
     network_mode: host
     environment:
       EVENT_STORE_CONFIG: /etc/solid-trace/event_store.yml
-      # The object_store bucket's key, if event_store.yml has one.
       SOLIDTRACE_OBJECT_STORE_KEY_ID: ${SOLIDTRACE_OBJECT_STORE_KEY_ID:-}
       SOLIDTRACE_OBJECT_STORE_SECRET: ${SOLIDTRACE_OBJECT_STORE_SECRET:-}
-      # EventStore's password on ClickHouse.
       SOLIDTRACE_CLICKHOUSE_PASSWORD: ${SOLIDTRACE_CLICKHOUSE_PASSWORD:?run deploy/install, which writes it to deploy/.env}
-      # Console's public URL, for the link of an uploaded Artifact when the
-      # Console URL instance setting is not set.
       CONSOLE_URL: ${CONSOLE_URL:-}
     # Pebble's tables each hold a file descriptor. 1048576 is the most the
     # kernel allows by default (fs.nr_open).
@@ -102,16 +80,10 @@ services:
     depends_on:
       db_prepare:
         condition: service_completed_successfully
-      # Started, not healthy: ingest takes Logs and Events while ClickHouse
-      # starts, and EventStore waits for ClickHouse itself.
       clickhouse:
         condition: service_started
 
-  # Keeps Logs and Events for EventStore, on 127.0.0.1:4200 only, with
-  # deploy/clickhouse's config. EventStore adds the bucket volume to its
-  # storage policy, from event_store.yml's object_store, in its conf.d.
   clickhouse:
-    # The patch bin/clickhouse-dev runs too; change both together.
     image: clickhouse/clickhouse-server:26.8.34.13
     network_mode: host
     environment:
@@ -125,7 +97,6 @@ services:
       # limit, ClickHouse 26.8 returns freed pages at once and scans run
       # about 1.9x slower.
       SOLIDTRACE_CLICKHOUSE_MEMORY_BYTES: ${SOLIDTRACE_CLICKHOUSE_MEMORY_BYTES:-0}
-      # The bucket volume reads the object_store's key from these.
       SOLIDTRACE_OBJECT_STORE_KEY_ID: ${SOLIDTRACE_OBJECT_STORE_KEY_ID:-}
       SOLIDTRACE_OBJECT_STORE_SECRET: ${SOLIDTRACE_OBJECT_STORE_SECRET:-}
     ulimits:
@@ -138,9 +109,6 @@ services:
       # EventStore writes it (clickhouse.config_dir); ClickHouse reloads it.
       - ./data/storage/clickhouse/conf.d:/etc/clickhouse-server/conf.d:ro
       - ./data/clickhouse:/var/lib/clickhouse
-      # The Log file store, for Log files written before the switch, at
-      # ClickHouse's user_files_path: event_store.yml's logs_parquet_path,
-      # which deploy/install finds on this machine.
       - ${SOLIDTRACE_LOG_FILE_STORE:-./data/storage/duckdb/production/logs_parquet}:/logs_parquet:ro
     healthcheck:
       test: ["CMD", "clickhouse", "client", "--port", "4200", "--query", "SELECT 1"]
@@ -150,8 +118,7 @@ services:
     restart: unless-stopped
     logging: *logging
 
-  # TLS in front of Console (443) and ingest (4443), only with HTTPS on in
-  # deploy/setup-gcp, which sets COMPOSE_PROFILES=https. It runs as root, so it can
+  # It runs as root, so it can
   # bind ports 80 and 443.
   caddy:
     image: caddy:2.11.8-alpine
@@ -167,28 +134,20 @@ services:
     restart: unless-stopped
     logging: *logging
 
-  # Creates or migrates Console's tables, which EventStore also writes, seeds
-  # the Meta Organization once (docs/adr/0011), then exits.
   db_prepare:
     <<: *console
     environment:
       <<: *console-environment
-      # Its Project's key, which deploy/install writes. Unset, nothing is seeded.
       META_PROJECT_KEY: ${META_PROJECT_KEY:-}
     command: ["bin/rails", "db:prepare", "meta_organization:seed"]
     restart: "no"
-    # So Vector is reading the containers' output before db_prepare writes any.
     depends_on:
       - vector
 
-  # Sends every other service's output to the Meta Organization's Project as
-  # Logs, through Log ingest on port 4000 (docs/adr/0011). Lines written while
-  # it is down are not sent; they stay in `docker compose logs`.
   vector:
     image: timberio/vector:0.60.0-alpine
     network_mode: host
     environment:
-      # The same key db_prepare seeds the Project with.
       META_PROJECT_KEY: ${META_PROJECT_KEY:-}
       # The only way the key above reaches vector.yaml (checked on 0.58.0): off
       # by default since Vector 0.5x, so a config from elsewhere can't read the

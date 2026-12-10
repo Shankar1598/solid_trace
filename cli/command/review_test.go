@@ -41,7 +41,6 @@ func decodeDigest(t *testing.T, out string) digest {
 	return d
 }
 
-// transcript writes lines as a transcript file and gives its path.
 func transcript(t *testing.T, lines ...map[string]any) string {
 	t.Helper()
 	var b strings.Builder
@@ -378,7 +377,6 @@ func TestReviewDigestTakesAFindingsBlockWithNoReviewStartAsAReview(t *testing.T)
 	if want := []string{"task", "person", "agent_text", "findings", "agent_text"}; !reflect.DeepEqual(kinds(d), want) {
 		t.Fatalf("kinds: %v, want %v\n%s", kinds(d), want, stdout)
 	}
-	// reviews counts review starts, and a findings block alone is not one.
 	if d.Reviews != 0 {
 		t.Errorf("reviews: %d, want 0", d.Reviews)
 	}
@@ -449,7 +447,6 @@ func TestReviewDigestSkipsACompactSummary(t *testing.T) {
 	}
 }
 
-// in sets the session and the time of a transcript line.
 func in(l map[string]any, session, at string) map[string]any {
 	l["sessionId"], l["timestamp"] = session, at
 	return l
@@ -501,7 +498,6 @@ func TestReviewDigestOfTwoSessionsPutsTheirEventsInTimeOrder(t *testing.T) {
 	}
 }
 
-// withID sets the id of a tool use.
 func withID(block map[string]any, id string) map[string]any {
 	block["id"] = id
 	return block

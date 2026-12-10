@@ -10,9 +10,6 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// pr opens the Run's PR, or updates its title and description, through
-// the wrapper on the agent's socket. It works only inside a Run. It
-// never merges.
 func pr(ctx context.Context, args []string, env Env) int {
 	flags := flag.NewFlagSet("pr", flag.ContinueOnError)
 	flags.SetOutput(env.Stderr)

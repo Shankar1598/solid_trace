@@ -81,7 +81,7 @@ def load_beats(path, need_say):
 
 MARKS = (["gap"], ["new"])
 LEGEND = {"gap": "Red, dashed: missing today", "new": "Green, dashed: new in this PR"}
-MARK_CLASS = {"gap": "gap", "new": "prnew"}  # not "new": the step script sets that class on the parts of each step
+MARK_CLASS = {"gap": "gap", "new": "prnew"}
 
 
 def check_diagram(d, where):
@@ -377,7 +377,7 @@ def hyperframes_tarball(url):
         shutil.rmtree(cache, ignore_errors=True)
     try:
         tmp.rename(cache)
-    except OSError:  # another run renamed its install first
+    except OSError:
         shutil.rmtree(tmp, ignore_errors=True)
     return package
 

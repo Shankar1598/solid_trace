@@ -19,7 +19,6 @@ func (w *world) signedInToken() (string, error) {
 	return w.env().Source().Token(context.Background())
 }
 
-// api is the agent ingest API client that a later command (capture) uses.
 func (w *world) api() *agentapi.Client {
 	env := w.env()
 	return &agentapi.Client{IngestURL: w.agent.URL(), HTTP: env.HTTP, Tokens: env.Source(), Version: w.version,
@@ -69,8 +68,6 @@ func TestAnExpiredAccessTokenIsRefreshedWithTheRotatingRefreshToken(t *testing.T
 		t.Errorf("the used refresh token is still in the file")
 	}
 
-	// The next expiry uses the new refresh token: the used one is never
-	// sent again, so Console never sees a reuse.
 	w.clock.Add(61 * time.Minute)
 	if _, err := w.api().CapturedRepositories(context.Background()); err != nil {
 		t.Fatalf("second call after the expiry: %v", err)
@@ -82,7 +79,6 @@ func TestAnExpiredAccessTokenIsRefreshedWithTheRotatingRefreshToken(t *testing.T
 		t.Errorf("the Grant was revoked: a refresh token was used twice")
 	}
 
-	// A live token is not refreshed.
 	if _, err := w.api().CapturedRepositories(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +95,6 @@ func TestAnAccessTokenIsRefreshedInTheLastMinuteBeforeItsExpiry(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 61 seconds before the expiry, the token is live.
 	w.clock.Add(expires.Sub(w.clock.Now()) - 61*time.Second)
 	if _, err := w.signedInToken(); err != nil {
 		t.Fatal(err)
@@ -108,8 +103,6 @@ func TestAnAccessTokenIsRefreshedInTheLastMinuteBeforeItsExpiry(t *testing.T) {
 		t.Fatalf("refreshed %d times 61 seconds before the expiry, want 0", w.oauth.RefreshRequests)
 	}
 
-	// 59 seconds before it, the token could expire on the way to the
-	// server, so the CLI refreshes it first.
 	w.clock.Add(2 * time.Second)
 	if _, err := w.signedInToken(); err != nil {
 		t.Fatal(err)
@@ -137,7 +130,6 @@ func TestARefusedRefreshTokenTellsThePersonToSignInAgain(t *testing.T) {
 		t.Errorf("the instance URL is gone: %v", stored)
 	}
 
-	// Later calls do not send the refused token again.
 	_, err = w.signedInToken()
 	if !errors.Is(err, signin.ErrSignInAgain) {
 		t.Errorf("err = %v", err)
@@ -146,7 +138,6 @@ func TestARefusedRefreshTokenTellsThePersonToSignInAgain(t *testing.T) {
 		t.Errorf("refreshes: %d, want 1", w.oauth.RefreshRequests)
 	}
 
-	// 'solidtrace login' with no URL signs in again at the same instance.
 	w.oauth.Lock()
 	w.oauth.Organizations["acme"].Repositories = []string{"bitbucket.org/acme/shop"}
 	w.oauth.Unlock()
@@ -183,7 +174,6 @@ func TestARefreshWhoseAnswerIsLostIsSentAgainAtOnceAndKeepsTheGrant(t *testing.T
 	w := newWorld(t, acme)
 	w.signIn()
 	before := w.stored()
-	// Console rotates the pair, but its answer does not come back.
 	w.oauth.DropRefreshAnswers = 1
 	w.clock.Add(61 * time.Minute)
 
@@ -203,8 +193,6 @@ func TestARefreshWhoseAnswerIsLostIsSentAgainAtOnceAndKeepsTheGrant(t *testing.T
 		t.Errorf("the pair of the repeat is not stored")
 	}
 
-	// The stored pair is the live chain: a later capture, after the 60
-	// seconds of the repeat, refreshes with no reuse.
 	w.clock.Add(61 * time.Minute)
 	if _, err := w.api().CapturedRepositories(context.Background()); err != nil {
 		t.Fatalf("call after the next expiry: %v", err)
@@ -227,8 +215,6 @@ func TestTwoProcessesThatRefreshAtTheSameTimeUseTheRefreshTokenOnce(t *testing.T
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			// Each has its own Source and its own open of the lock file,
-			// as two capture processes have.
 			tokens[i], errs[i] = w.env().Source().Token(context.Background())
 		}()
 	}
@@ -253,7 +239,6 @@ func TestTwoProcessesThatRefreshAtTheSameTimeUseTheRefreshTokenOnce(t *testing.T
 func TestA401RefreshesTheTokenOnceAndTriesAgain(t *testing.T) {
 	w := newWorld(t, acme)
 	w.signIn()
-	// The server ends the token before its stored expiry.
 	w.oauth.ExpireAccessTokens()
 
 	list, err := w.api().CapturedRepositories(context.Background())
@@ -271,7 +256,6 @@ func TestA401RefreshesTheTokenOnceAndTriesAgain(t *testing.T) {
 func TestA401AfterTheRefreshTellsThePersonToSignInAgain(t *testing.T) {
 	w := newWorld(t, acme)
 	w.signIn()
-	// The agent ingest API refuses each token, also the new one.
 	w.agent.Set(func(a *fake.AgentAPI) { a.RefuseTokens = true })
 
 	_, err := w.api().CapturedRepositories(context.Background())
@@ -295,7 +279,6 @@ func TestACredentialsFileThatOtherUsersCanReadIsRefused(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 
-	// A new sign-in replaces the file with one that only the user reads.
 	if code := w.login(); code != 0 {
 		t.Fatalf("login: exit %d\nstderr: %s", code, w.stderr)
 	}

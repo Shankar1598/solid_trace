@@ -14,52 +14,22 @@ import (
 	"github.com/vmihailenco/msgpack/v5"
 )
 
-// The agent ingest API stores each unit of an Agent session's file that it
-// accepts as one Agent file batch in Pebble, as Log ingest stores a Log
-// batch, and Agent file processing inserts the batches into
-// agent_session_files about one time a second. In the same Pebble write it
-// keeps the state of the file (its highest version and its end offset) and
-// of the Agent session (who and where it is), which the upload checks and
-// the offsets call answers at once, before an insert.
-
-// AgentSession is who and where an Agent session is, as its first upload
-// gave it. The msgpack tags are the stored format: do not rename them.
 type AgentSession struct {
-	// UserID is the person: the user of the token that uploaded it.
-	UserID int64 `msgpack:"user_id"`
-	// Harness is the coding agent, as claude-code.
-	Harness string `msgpack:"harness"`
-	// Repository is the matched remote, as host/workspace/name.
-	Repository string `msgpack:"repository"`
-	// Folder is the path inside the repository, "" for its root.
-	Folder string `msgpack:"folder"`
-	// RunID and Project are set for the Agent session of a Run: its id
-	// and its Project in the factory.
-	RunID   string `msgpack:"run_id"`
-	Project string `msgpack:"project"`
-	// ParentSessionID is the Agent session that this one was forked or
-	// cleared from, when the uploader recorded one; "" for none.
+	UserID          int64  `msgpack:"user_id"`
+	Harness         string `msgpack:"harness"`
+	Repository      string `msgpack:"repository"`
+	Folder          string `msgpack:"folder"`
+	RunID           string `msgpack:"run_id"`
+	Project         string `msgpack:"project"`
 	ParentSessionID string `msgpack:"parent_session_id,omitempty"`
-	// Flags are the AgentFlag bits of each unit stored of the Agent
-	// session: it has a cut unit, or a trimmed .jsonl file.
-	Flags uint8 `msgpack:"flags"`
+	Flags           uint8  `msgpack:"flags"`
 }
 
-// The flags of a unit (the flags column of agent_session_files) and of an
-// Agent session (each flag of one of its units). The values are stored:
-// do not change them.
 const (
-	// AgentFlagCut is a unit over agent ingest's 32 MiB limit, stored
-	// cut: its bytes are its first 32 MiB, and its last row's end offset
-	// is its end on disk. This is the marker of the cut.
-	AgentFlagCut uint8 = 1
-	// AgentFlagTrimmed is the first unit of a new version of a .jsonl
-	// file: the file became shorter than what the server had of it.
+	AgentFlagCut     uint8 = 1
 	AgentFlagTrimmed uint8 = 2
 )
 
-// AgentFlagNames are the names of the flags set in flags, as the API
-// gives them.
 func AgentFlagNames(flags uint8) []string {
 	names := []string{}
 	if flags&AgentFlagCut != 0 {
@@ -71,8 +41,6 @@ func AgentFlagNames(flags uint8) []string {
 	return names
 }
 
-// AgentFileUnit is one unit of a file of an Agent session: for a .jsonl
-// file, whole lines from Offset. The msgpack tags are the stored format.
 type AgentFileUnit struct {
 	SessionID   uuid.UUID    `msgpack:"session_id"`
 	Path        string       `msgpack:"path"`
@@ -82,14 +50,10 @@ type AgentFileUnit struct {
 	Bytes       []byte       `msgpack:"bytes"`
 	StoredAt    time.Time    `msgpack:"stored_at"`
 	Session     AgentSession `msgpack:"session"`
-	// Size is the size of the unit on disk when it is more than Bytes (a
-	// cut unit), else 0.
-	Size uint64 `msgpack:"size,omitempty"`
-	// Flags are the unit's AgentFlag bits.
-	Flags uint8 `msgpack:"flags,omitempty"`
+	Size        uint64       `msgpack:"size,omitempty"`
+	Flags       uint8        `msgpack:"flags,omitempty"`
 }
 
-// End is the offset after the unit on disk.
 func (u AgentFileUnit) End() uint64 {
 	if u.Size > uint64(len(u.Bytes)) {
 		return u.Offset + u.Size
@@ -97,28 +61,19 @@ func (u AgentFileUnit) End() uint64 {
 	return u.Offset + uint64(len(u.Bytes))
 }
 
-// AgentFileState is what the server has of one path of an Agent session:
-// its highest version, with the end offset and hash of what is stored of
-// it. The msgpack tags are the stored format.
 type AgentFileState struct {
-	Path        string `msgpack:"-"`
-	Version     uint32 `msgpack:"version"`
-	EndOffset   uint64 `msgpack:"end_offset"`
-	ContentHash string `msgpack:"content_hash"`
-	// Batch is the Agent file batch of the last unit stored of the path,
-	// uuid.Nil in a state from before it was kept. Once Agent file
-	// processing's cursor is at it, the path's units are in ClickHouse.
-	Batch uuid.UUID `msgpack:"batch"`
+	Path        string    `msgpack:"-"`
+	Version     uint32    `msgpack:"version"`
+	EndOffset   uint64    `msgpack:"end_offset"`
+	ContentHash string    `msgpack:"content_hash"`
+	Batch       uuid.UUID `msgpack:"batch"`
 }
 
-// AgentFileBatch is one stored unit, under its batch id.
 type AgentFileBatch struct {
 	ID   uuid.UUID
 	Unit AgentFileUnit
 }
 
-// AgentUploadConflict is an upload that does not continue what is stored:
-// State is what the server has of the path.
 type AgentUploadConflict struct {
 	Reason string
 	State  AgentFileState
@@ -126,37 +81,15 @@ type AgentUploadConflict struct {
 
 func (c *AgentUploadConflict) Error() string { return c.Reason }
 
-// ErrAgentSessionOfAnotherPerson is an upload, or a read of the offsets,
-// from a person to an Agent session that another person uploaded.
 var ErrAgentSessionOfAnotherPerson = errors.New("the Agent session is another person's")
 
-// ErrAgentSessionOfAnotherRun is an upload of a token limited to a Run's
-// Agent sessions to an Agent session that is not of the unit's Run: a
-// person's own Agent session, or another Run's.
 var ErrAgentSessionOfAnotherRun = errors.New("the Agent session is not of this Run")
 
-// AgentUpload is a unit to store. AnyPerson lets the upload add to an
-// Agent session of another person: a token limited to a Run's Agent
-// sessions may, as different people continue a Run. It adds only to an
-// Agent session of the unit's Run.
 type AgentUpload struct {
 	Unit      AgentFileUnit
 	AnyPerson bool
 }
 
-// Keyspaces, each the reserved Project id 0 and a prefix, apart from those
-// of Log and Transaction batches:
-//   - "agentunits/" + Project + batch id: the Agent file batches;
-//   - "agentfile/" + Project + session id + path: an AgentFileState;
-//   - "agentsession/" + Project + session id: an AgentSession;
-//   - "agentcursor/" and "agentinsert/" + Project: Agent file
-//     processing's cursor and recorded range;
-//   - "agentparsecursor/" and "agentparseinsert/" + Project: the parse's
-//     cursor and recorded range. The parse reads only the batches that
-//     Agent file processing has stored, so its cursor is never past that
-//     cursor, and it deletes the batches it has parsed;
-//   - "agentparsestate/" + Project: what the parse keeps from one range
-//     to the next, written with its cursor.
 var (
 	agentFileBatchKeyspace    = append(eventKeyPrefix(0), "agentunits/"...)
 	agentFileBatchKeyspaceEnd = append(eventKeyPrefix(0), "agentunits0"...)
@@ -207,15 +140,10 @@ func agentParseInsertKey(projectID uint32) []byte {
 	return binary.BigEndian.AppendUint32(append(eventKeyPrefix(0), "agentparseinsert/"...), projectID)
 }
 
-// AgentParseCursor returns the id of the last Agent file batch whose lines
-// the parse has made into Logs for a Project, or uuid.Nil.
 func (w *PebbleWriter) AgentParseCursor(projectID uint32) (uuid.UUID, error) {
 	return w.logBatchID(agentParseCursorKey(projectID))
 }
 
-// SetAgentParseCursor moves a Project's parse cursor once the Logs of its
-// range are inserted, in one write with the parse state after the range.
-// NoSync, as SetLogProcessingCursor.
 func (w *PebbleWriter) SetAgentParseCursor(projectID uint32, cursor uuid.UUID, state []byte) error {
 	batch := w.db.NewBatch()
 	defer batch.Close()
@@ -232,10 +160,6 @@ func (w *PebbleWriter) SetAgentParseCursor(projectID uint32, cursor uuid.UUID, s
 	return batch.Commit(pebble.NoSync)
 }
 
-// AgentParseState returns what the parse keeps of a Project from one range
-// to the next, as the parse encoded it, or nil. It moves with the cursor,
-// so a range parsed again after a crash reads the state that it read the
-// first time.
 func (w *PebbleWriter) AgentParseState(projectID uint32) ([]byte, error) {
 	value, closer, err := w.db.Get(agentParseStateKey(projectID))
 	if errors.Is(err, pebble.ErrNotFound) {
@@ -248,40 +172,16 @@ func (w *PebbleWriter) AgentParseState(projectID uint32) ([]byte, error) {
 	return bytes.Clone(value), nil
 }
 
-// RecordAgentParseInsert records, synced, the last batch of the range that
-// the parse is about to insert, as RecordLogInsert.
 func (w *PebbleWriter) RecordAgentParseInsert(projectID uint32, upTo uuid.UUID) error {
 	return w.db.Set(agentParseInsertKey(projectID), upTo[:], pebble.Sync)
 }
 
-// RecordedAgentParseInsert returns the last batch of the range that the
-// parse last recorded for a Project, or uuid.Nil.
 func (w *PebbleWriter) RecordedAgentParseInsert(projectID uint32) (uuid.UUID, error) {
 	return w.logBatchID(agentParseInsertKey(projectID))
 }
 
-// agentFileBatchFormat is the first byte of every Agent file batch value.
 const agentFileBatchFormat byte = 1
 
-// WriteAgentFileUnit stores a unit when it continues what the server has of
-// its path, in one Pebble write with the new state of the path and, for a
-// new Agent session, the Agent session:
-//   - at the stored end offset of the stored version, it is added;
-//   - at offset 0 of a version higher than the stored one (none is version
-//     0), it starts that version;
-//   - when it lies wholly within what is stored of the stored version, it
-//     is a repeat, and nothing is stored (stored false);
-//   - else it leaves a gap, overlaps the end, or is of an older version:
-//     an *AgentUploadConflict.
-//
-// A file that is not .jsonl is uploaded whole with its content hash: with
-// the stored hash it is a repeat of any version from the stored one, and
-// with another hash it must be a higher version. The first unit of a new
-// version of a .jsonl file (a trim) is flagged AgentFlagTrimmed. The Agent
-// session gets the flags of each unit.
-//
-// The unit must not be empty. One mutex serialises the check and the
-// write, so two uploads of one path never both pass.
 func (w *PebbleWriter) WriteAgentFileUnit(projectID uint32, upload AgentUpload) (state AgentFileState, stored bool, err error) {
 	unit := upload.Unit
 	encode := func() (*bytes.Buffer, error) {
@@ -292,7 +192,6 @@ func (w *PebbleWriter) WriteAgentFileUnit(projectID uint32, upload AgentUpload) 
 		}
 		return &buf, nil
 	}
-	// Encoded before the lock; again in the rare case that the flags change.
 	buf, err := encode()
 	if err != nil {
 		return state, false, err
@@ -358,7 +257,6 @@ func (w *PebbleWriter) WriteAgentFileUnit(projectID uint32, upload AgentUpload) 
 		session = unit.Session
 		session.Flags = 0
 	}
-	// An uploader can learn the parent after the first upload.
 	newParent := known && session.ParentSessionID == "" && unit.Session.ParentSessionID != ""
 	if newParent {
 		session.ParentSessionID = unit.Session.ParentSessionID
@@ -397,7 +295,6 @@ func (w *PebbleWriter) WriteAgentFileUnit(projectID uint32, upload AgentUpload) 
 	if err := batch.Set(stateKey, encodedState, nil); err != nil {
 		return have, false, err
 	}
-	// NoSync, as for Logs: a 200 means stored as a Log batch is.
 	if err := batch.Commit(pebble.NoSync); err != nil {
 		return have, false, err
 	}
@@ -429,9 +326,6 @@ func (w *PebbleWriter) agentFileState(key []byte) (AgentFileState, error) {
 	return state, nil
 }
 
-// AgentSessionFiles returns what the server has of an Agent session: who
-// and where it is, and the state of each path, in path order. known is
-// false for an Agent session with no upload.
 func (w *PebbleWriter) AgentSessionFiles(projectID uint32, sessionID uuid.UUID) (session AgentSession, known bool, files []AgentFileState, err error) {
 	session, known, err = w.agentSession(projectID, sessionID)
 	if err != nil || !known {
@@ -456,9 +350,6 @@ func (w *PebbleWriter) AgentSessionFiles(projectID uint32, sessionID uuid.UUID) 
 	return session, known, files, iter.Error()
 }
 
-// AgentFilesInserted reports whether Agent file processing has inserted
-// into ClickHouse each unit stored of files, the states that
-// AgentSessionFiles gave: its cursor is at or after each one's batch.
 func (w *PebbleWriter) AgentFilesInserted(projectID uint32, files []AgentFileState) (bool, error) {
 	cursor, err := w.AgentFileCursor(projectID)
 	if err != nil {
@@ -467,9 +358,6 @@ func (w *PebbleWriter) AgentFilesInserted(projectID uint32, files []AgentFileSta
 	return cursorPassed(cursor, files), nil
 }
 
-// AgentFilesParsed reports whether the parse has inserted the Logs and
-// the agent_sessions totals of each unit stored of files, the states that
-// AgentSessionFiles gave: its cursor is at or after each one's batch.
 func (w *PebbleWriter) AgentFilesParsed(projectID uint32, files []AgentFileState) (bool, error) {
 	cursor, err := w.AgentParseCursor(projectID)
 	if err != nil {
@@ -478,7 +366,6 @@ func (w *PebbleWriter) AgentFilesParsed(projectID uint32, files []AgentFileState
 	return cursorPassed(cursor, files), nil
 }
 
-// cursorPassed is true when cursor is at or after the batch of each file.
 func cursorPassed(cursor uuid.UUID, files []AgentFileState) bool {
 	for _, f := range files {
 		if bytes.Compare(f.Batch[:], cursor[:]) > 0 {
@@ -488,14 +375,10 @@ func cursorPassed(cursor uuid.UUID, files []AgentFileState) bool {
 	return true
 }
 
-// AgentFileBatchesAfter returns a Project's Agent file batches after the
-// batch with id after, in id order, uuid.Nil starting at its first. It
-// stops once they hold maxBytes or more, so it returns at least one batch
-// when there is one.
 func (w *PebbleWriter) AgentFileBatchesAfter(projectID uint32, after uuid.UUID, maxBytes int) ([]AgentFileBatch, error) {
 	lower := agentFileBatchPrefix(projectID)
 	if after != uuid.Nil {
-		lower = append(agentFileBatchKey(projectID, after), 0)
+		lower = justAfter(agentFileBatchKey(projectID, after))
 	}
 	iter, err := w.db.NewIter(&pebble.IterOptions{LowerBound: lower, UpperBound: agentFileBatchUpperBound(projectID)})
 	if err != nil {
@@ -524,14 +407,10 @@ func (w *PebbleWriter) AgentFileBatchesAfter(projectID uint32, after uuid.UUID, 
 	return batches, iter.Error()
 }
 
-// DeleteAgentFileBatchesUpTo deletes a Project's Agent file batches up to
-// and including the batch with id upTo. NoSync, as DeleteLogBatchesUpTo.
 func (w *PebbleWriter) DeleteAgentFileBatchesUpTo(projectID uint32, upTo uuid.UUID) error {
-	return w.db.DeleteRange(agentFileBatchPrefix(projectID), append(agentFileBatchKey(projectID, upTo), 0), pebble.NoSync)
+	return w.db.DeleteRange(agentFileBatchPrefix(projectID), justAfter(agentFileBatchKey(projectID, upTo)), pebble.NoSync)
 }
 
-// ProjectsWithAgentFileBatches returns every Project that has at least one
-// Agent file batch, reading one key per Project.
 func (w *PebbleWriter) ProjectsWithAgentFileBatches() ([]uint32, error) {
 	iter, err := w.db.NewIter(&pebble.IterOptions{LowerBound: agentFileBatchKeyspace, UpperBound: agentFileBatchKeyspaceEnd})
 	if err != nil {
@@ -547,43 +426,22 @@ func (w *PebbleWriter) ProjectsWithAgentFileBatches() ([]uint32, error) {
 	return projects, iter.Error()
 }
 
-// AgentFileCursor returns the id of the last Agent file batch whose unit
-// Agent file processing has stored for a Project, or uuid.Nil.
 func (w *PebbleWriter) AgentFileCursor(projectID uint32) (uuid.UUID, error) {
 	return w.logBatchID(agentFileCursorKey(projectID))
 }
 
-// SetAgentFileCursor moves a Project's Agent file processing cursor once
-// its range is stored. NoSync, as SetLogProcessingCursor.
 func (w *PebbleWriter) SetAgentFileCursor(projectID uint32, cursor uuid.UUID) error {
 	return w.db.Set(agentFileCursorKey(projectID), cursor[:], pebble.NoSync)
 }
 
-// RecordAgentFileInsert records, synced, the last batch of the range Agent
-// file processing is about to insert, as RecordLogInsert.
 func (w *PebbleWriter) RecordAgentFileInsert(projectID uint32, upTo uuid.UUID) error {
 	return w.db.Set(agentFileInsertKey(projectID), upTo[:], pebble.Sync)
 }
 
-// RecordedAgentFileInsert returns the last batch of the range Agent file
-// processing last recorded for a Project, or uuid.Nil.
 func (w *PebbleWriter) RecordedAgentFileInsert(projectID uint32) (uuid.UUID, error) {
 	return w.logBatchID(agentFileInsertKey(projectID))
 }
 
-// LogIngestCursor returns a Project's ingest cursor: the highest batch id
-// such that every Log of a batch up to it is in ClickHouse, and no Log of a
-// batch up to it comes later. The read of the Logs ingested after a batch
-// reads up to it. Two workers insert a Project's Logs: Log processing, from
-// Log batches, and the parse, from Agent file batches. Both take their ids
-// from one sequence, and each inserts in id order and moves its cursor after
-// the insert. So the ingest cursor is the higher of the two cursors that no
-// batch of the other worker, still waiting, comes before. A batch written
-// after this read has a higher id than every batch now in Pebble. It is
-// uuid.Nil while neither worker has inserted Logs for the Project. It can be
-// lower than a cursor it gave before, when the worker of that cursor has
-// gone past a batch of the other that waits; that cursor stays valid
-// (ClickHouseLogs.ScanLogsIngestedAfter).
 func (w *PebbleWriter) LogIngestCursor(projectID uint32) (uuid.UUID, error) {
 	logs, err := w.LogProcessingCursor(projectID)
 	if err != nil {
@@ -611,13 +469,10 @@ func (w *PebbleWriter) LogIngestCursor(projectID uint32) (uuid.UUID, error) {
 	return cursor, nil
 }
 
-// firstBatchAfter returns the id of the first batch in [prefix, upper)
-// after the batch with id after, and whether there is one. Each key ends
-// with its batch id.
 func (w *PebbleWriter) firstBatchAfter(prefix, upper []byte, after uuid.UUID) (uuid.UUID, bool, error) {
 	lower := prefix
 	if after != uuid.Nil {
-		lower = append(append(bytes.Clone(prefix), after[:]...), 0)
+		lower = justAfter(append(bytes.Clone(prefix), after[:]...))
 	}
 	iter, err := w.db.NewIter(&pebble.IterOptions{LowerBound: lower, UpperBound: upper})
 	if err != nil {

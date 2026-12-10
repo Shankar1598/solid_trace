@@ -1,8 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # Renames a Section, or moves it to another position among the Dashboard's
-  # Sections.
   class UpdateSection < Base
     include DashboardTool
 

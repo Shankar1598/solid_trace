@@ -12,18 +12,10 @@ import (
 	"github.com/solidtrace/factory/internal/factorytest"
 )
 
-// Account limits and the switch: the transitions of a Run whose account
-// reaches its usage limit, as the harness's result reports it.
-
-// usageLimit are the harness's lines when the account reaches its usage
-// limit at the first request of a turn, as the usage-limit stream has
-// them: an assistant error and an error result whose text gives the reset
-// time. Then the harness exits with code 1.
 func usageLimit(reset time.Time) []string {
 	return limitLines(fmt.Sprintf("Claude AI usage limit reached|%d", reset.Unix()))
 }
 
-// limitLines are the usage-limit lines with text as the error text.
 func limitLines(text string) []string {
 	assistant, _ := json.Marshal(map[string]any{"type": "assistant", "error": "rate_limit", "parent_tool_use_id": nil,
 		"session_id": "", "uuid": "", "message": map[string]any{"id": "msg_01Limit", "type": "message",
@@ -34,8 +26,6 @@ func limitLines(text string) []string {
 	return []string{string(assistant), string(result), `{"fake":"exit","code":1}`}
 }
 
-// rejected is the harness's rate_limit_event when the account is at its
-// usage limit until reset.
 func rejected(reset time.Time) string {
 	b, _ := json.Marshal(map[string]any{"type": "rate_limit_event", "session_id": "", "uuid": "",
 		"rate_limit_info": map[string]any{"status": "rejected", "resetsAt": reset.Unix(), "rateLimitType": "five_hour",
@@ -56,13 +46,10 @@ func script(lines ...any) []string {
 	return out
 }
 
-// switchAccount runs 'solidtrace switch-account' for the Run.
 func switchAccount(env *factorytest.Env, p *factorytest.Person, id string) factorytest.Result {
 	return p.CLI("switch-account", "--dispatcher", env.URL(), id)
 }
 
-// limitOf is the reset time that 'dispatcher accounts list' shows for
-// the account ("-" is none).
 func limitOf(t *testing.T, env *factorytest.Env, account string) string {
 	t.Helper()
 	got := env.Operator("", "list")
@@ -106,8 +93,6 @@ func TestAUsageLimitWithAnotherAccountFreeMovesTheRunToItAndResumesTheAgentSessi
 		t.Errorf("the second Execution is on %q, and the Run is done with %q", second.Account, run.Summary)
 	}
 
-	// At the end of the first Execution, the Run was queued on the free
-	// account at once.
 	ended := eventsOf(env, id, "execution_ended")
 	if len(ended) == 0 || ended[0]["run.state"] != dispatcherapi.StateQueued ||
 		ended[0]["execution.account"] != factorytest.DefaultAccount {
@@ -119,8 +104,6 @@ func TestAUsageLimitWithAnotherAccountFreeMovesTheRunToItAndResumesTheAgentSessi
 		t.Errorf("the account_switched event: %v", switched)
 	}
 
-	// The new Execution continues the same Agent session on the Run's
-	// branch: it restored the Agent session (one download).
 	started := eventsOf(env, id, "execution_started")
 	if len(started) != 2 || started[0]["agent.session_id"] != started[1]["agent.session_id"] ||
 		started[1]["execution.account"] != "pool-2" {
@@ -131,8 +114,6 @@ func TestAUsageLimitWithAnotherAccountFreeMovesTheRunToItAndResumesTheAgentSessi
 			env.SolidTrace.Downloads())
 	}
 
-	// The account is not free until its reset time: the Credential source
-	// has its limit, and a new Run does not get it.
 	if got := limitOf(t, env, factorytest.DefaultAccount); got != reset.UTC().Format("2006-01-02 15:04 UTC") {
 		t.Errorf("pool-1 is at its limit until %q, want %s", got, reset)
 	}
@@ -143,9 +124,6 @@ func TestAUsageLimitWithAnotherAccountFreeMovesTheRunToItAndResumesTheAgentSessi
 	}
 }
 
-// A Run that waits on an account limit for 30 days (the pool had no
-// account) is Closed: an account that is free again, and a person's
-// switch, do not continue it.
 func TestAClosedRunThatWaitsOnAnAccountLimitIsNotContinuedByAFreeAccountOrASwitch(t *testing.T) {
 	env, ana := newEnv(t)
 	env.Runner.Agent(script(takeTask, initLine(t), usageLimit(env.Clock.Now().Add(2*time.Hour)))...)
@@ -163,7 +141,6 @@ func TestAClosedRunThatWaitsOnAnAccountLimitIsNotContinuedByAFreeAccountOrASwitc
 	env.AddAccount("pool-2", secondToken)
 	env.Clock.Advance(time.Minute)
 	time.Sleep(settle)
-	// Ana's sign-in has ended after 31 days: Ben signs in now.
 	ben := env.Member("Ben")
 	got := switchAccount(env, ben, id)
 	if got.Code != 1 || !strings.Contains(got.Stderr, "409") {
@@ -195,14 +172,12 @@ func TestAUsageLimitWithNoAccountFreeWaitsAndContinuesAtTheResetTime(t *testing.
 		t.Errorf("runs get does not show the reset time:\n%s", got.Stdout)
 	}
 
-	// A message waits on the Run (P4), and is delivered when it continues.
 	got := ana.CLI("message", "--dispatcher", env.URL(), id, "Also fix the tax")
 	m := acceptedLine.FindStringSubmatch(got.Stdout)
 	if got.Code != 0 || m == nil || strings.Contains(got.Stdout, continuedLine) {
 		t.Fatalf("solidtrace message: exit %d\n%s%s", got.Code, got.Stdout, got.Stderr)
 	}
 
-	// One minute before the reset time, the Run still waits.
 	env.Clock.Advance(2*time.Hour - time.Minute)
 	time.Sleep(300 * time.Millisecond)
 	if run := getRun(t, ana, id); run.State != dispatcherapi.StateWaitingOnAccountLimit || len(run.Executions) != 1 {
@@ -219,8 +194,6 @@ func TestAUsageLimitWithNoAccountFreeWaitsAndContinuesAtTheResetTime(t *testing.
 		delivered[0]["execution.id"] != run.Executions[1].ID {
 		t.Errorf("the message's delivered events: %v", delivered)
 	}
-	// The Dispatcher's queued events (they give the reason for the wait for a
-	// VM) carry no "continued_from": the continue has its own queued event.
 	var continued []map[string]any
 	for _, ev := range eventsOf(env, id, "queued") {
 		if ev["run.continued_from"] == dispatcherapi.StateWaitingOnAccountLimit {
@@ -237,12 +210,9 @@ func TestTheResetTimeComesFromTheRateLimitEventOrIsOneHourWhenTheHarnessGivesNon
 		lines []string
 		want  string
 	}{
-		// Newer Claude Code versions say the time in words; the
-		// rate_limit_event has it.
 		"rate limit event": {script(rejected(time.Date(2026, 11, 14, 13, 0, 0, 0, time.UTC)),
 			limitLines("You've hit your limit · resets 1pm (UTC)")), "2026-11-14 13:00 UTC"},
-		"no reset time": {limitLines("Claude AI usage limit reached"), "2026-11-14 10:00 UTC"},
-		// A reset time that has passed is not a reset time.
+		"no reset time":     {limitLines("Claude AI usage limit reached"), "2026-11-14 10:00 UTC"},
 		"a past reset time": {usageLimit(time.Date(2025, 11, 14, 20, 0, 0, 0, time.UTC)), "2026-11-14 10:00 UTC"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -260,8 +230,6 @@ func TestTheResetTimeComesFromTheRateLimitEventOrIsOneHourWhenTheHarnessGivesNon
 	}
 }
 
-// The third limit signal: an error result whose text names the limit, with
-// no rate_limit_event and no assistant rate_limit error before it.
 func TestAnErrorResultWithTheLimitTextAloneIsAUsageLimit(t *testing.T) {
 	env, ana := newEnv(t)
 	limited, _ := json.Marshal(map[string]any{"type": "result", "subtype": "success", "is_error": true, "num_turns": 1,
@@ -278,8 +246,6 @@ func TestAnErrorResultWithTheLimitTextAloneIsAUsageLimit(t *testing.T) {
 	}
 }
 
-// A rejected rate_limit_event before a turn that works (the account uses
-// its overage) is not a usage limit: the result is not an error.
 func TestARejectedRateLimitEventBeforeASuccessfulResultIsNotAUsageLimit(t *testing.T) {
 	env, ana := newEnv(t)
 	env.Runner.Agent(takeTask, initLine(t), rejected(env.Clock.Now().Add(time.Hour)), done("Fixed"), reply, result, waitForEnd)
@@ -309,8 +275,6 @@ func TestAReportBeforeTheUsageLimitSetsTheOutcomeAndTheAccountIsAtItsLimit(t *te
 	}
 }
 
-// waitAtLimit sets the fallback of cluster check 5: a Run stays on its
-// account and waits for its reset.
 func waitAtLimit(t *testing.T, env *factorytest.Env) {
 	t.Helper()
 	env.Config.AtAccountLimit = dispatcher.AtAccountLimitWait
@@ -321,7 +285,6 @@ func TestWithTheWaitSettingARunWaitsForItsOwnAccountWhenAnotherIsFree(t *testing
 	env, ana := newEnv(t)
 	waitAtLimit(t, env)
 	env.AddAccount("pool-2", secondToken)
-	// pool-1 is at its limit for a minute, so that the Run gets pool-2.
 	env.MarkAtLimit(factorytest.DefaultAccount, env.Clock.Now().Add(time.Minute))
 	reset := env.Clock.Now().Add(time.Hour)
 	env.Runner.Agent(script(takeTask, initLine(t), usageLimit(reset))...)
@@ -332,7 +295,6 @@ func TestWithTheWaitSettingARunWaitsForItsOwnAccountWhenAnotherIsFree(t *testing
 	if onlyExecution(t, run).Account != "pool-2" {
 		t.Fatalf("the Run is on %q", onlyExecution(t, run).Account)
 	}
-	// pool-1 is free, but the Run waits for pool-2.
 	env.Clock.Advance(time.Minute)
 	time.Sleep(300 * time.Millisecond)
 	if run := getRun(t, ana, id); run.State != dispatcherapi.StateWaitingOnAccountLimit || len(run.Executions) != 1 {
@@ -374,15 +336,11 @@ func TestSwitchAccountMovesAWaitingRunToAFreeAccount(t *testing.T) {
 		t.Errorf("the account_switched event: %v", switched)
 	}
 
-	// The Run is done now: only a Run that waits on an account limit
-	// switches.
 	if got := switchAccount(env, ana, id); got.Code == 0 || !strings.Contains(got.Stderr, "waits on an account limit") {
 		t.Errorf("switch-account on a done Run: exit %d\n%s%s", got.Code, got.Stdout, got.Stderr)
 	}
 }
 
-// With the wait setting, a queued Run whose own account is at its limit
-// stays queued and waits for it; a person can still switch its account.
 func TestWithTheWaitSettingSwitchAccountMovesAQueuedRunThatWaitsForItsAccount(t *testing.T) {
 	env, ana := newEnv(t)
 	waitAtLimit(t, env)
@@ -454,7 +412,6 @@ func TestStopOnARunThatWaitsOnAnAccountLimitStopsIt(t *testing.T) {
 	if run := getRun(t, ana, id); run.State != dispatcherapi.StateStopped {
 		t.Fatalf("the Run is %s, want stopped", run.State)
 	}
-	// After the reset time, the stopped Run does not continue.
 	env.Clock.Advance(time.Hour)
 	time.Sleep(300 * time.Millisecond)
 	if run := getRun(t, ana, id); run.State != dispatcherapi.StateStopped || len(run.Executions) != 1 {
@@ -462,9 +419,6 @@ func TestStopOnARunThatWaitsOnAnAccountLimitStopsIt(t *testing.T) {
 	}
 }
 
-// A Run that waits on an account limit is active: a delivery with its
-// dedupe_key gives that Run and starts none, so two Runs do not work on
-// the same Issue when the reset time comes.
 func TestARunThatWaitsOnAnAccountLimitKeepsItsDedupeKey(t *testing.T) {
 	env, ana := newEnv(t)
 	sender, path := env.Sender("Alerts")

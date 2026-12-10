@@ -11,12 +11,8 @@ import (
 	"github.com/solidtrace/factory/internal/recorder"
 )
 
-// The person's own forge token, for dev environments.
-
 const forgeTokenPath = dispatcherapi.Path + dispatcherapi.PersonForgeTokenPath
 
-// forgeTokenState sends the method to the person's token, as Console
-// does, and gives the answer's state.
 func forgeTokenState(t *testing.T, p *factorytest.Person, method string, body any) (int, *time.Time, string) {
 	t.Helper()
 	a := p.ConsoleAPI(method, forgeTokenPath, body)
@@ -27,8 +23,6 @@ func forgeTokenState(t *testing.T, p *factorytest.Person, method string, body an
 	return a.Status, state.SetAt, string(a.Body)
 }
 
-// A person sets, reads and clears only their own token. No answer and
-// no log line holds the token: an answer has only when it was set.
 func TestAPersonSetsReadsAndClearsOnlyTheirOwnForgeToken(t *testing.T) {
 	env := environmentEnv(t)
 	ana, ben := env.Member("Ana"), env.Member("Ben")
@@ -46,7 +40,6 @@ func TestAPersonSetsReadsAndClearsOnlyTheirOwnForgeToken(t *testing.T) {
 		t.Errorf("Ana's token after the set: %s", body)
 	}
 
-	// Ben sees and clears only his own: Ana's token stays.
 	if _, got, body := forgeTokenState(t, ben, "GET", nil); got != nil {
 		t.Errorf("Ben's token: %s, want none: Ana's is not his", body)
 	}
@@ -60,7 +53,6 @@ func TestAPersonSetsReadsAndClearsOnlyTheirOwnForgeToken(t *testing.T) {
 		t.Errorf("Ana's dev environment after Ben's clear: %d %s", a.Status, a.Body)
 	}
 
-	// Ana clears hers.
 	if status, got, body := forgeTokenState(t, ana, "DELETE", nil); status != http.StatusOK || got != nil {
 		t.Errorf("Ana's clear: %d %s, want no token", status, body)
 	}
@@ -72,8 +64,6 @@ func TestAPersonSetsReadsAndClearsOnlyTheirOwnForgeToken(t *testing.T) {
 	}
 }
 
-// A dev environment of a person with no token is refused at the start,
-// with what to do. A task Run needs no token of the person.
 func TestADevEnvironmentOfAPersonWithNoForgeTokenIsRefused(t *testing.T) {
 	env := environmentEnv(t)
 	ana := env.Member("Ana")
@@ -81,7 +71,6 @@ func TestADevEnvironmentOfAPersonWithNoForgeTokenIsRefused(t *testing.T) {
 
 	a := startEnvironment(ana, "dev-us-east1")
 	if a.Status != http.StatusConflict || !strings.Contains(string(a.Body), want) {
-		// The CLI waits for a dev environment that it started: stop here.
 		t.Fatalf("the start with no token: %d %s, want 409 with %q", a.Status, a.Body, want)
 	}
 	got := ana.CLI("env", "start", "--dispatcher", env.URL(), "--project", "shop", "--region", "us-east1")
@@ -103,8 +92,6 @@ func TestADevEnvironmentOfAPersonWithNoForgeTokenIsRefused(t *testing.T) {
 	}
 }
 
-// A set that is not valid is refused with the reason, and the reason
-// never holds the token.
 func TestASetOfAForgeTokenThatIsNotValidIsRefused(t *testing.T) {
 	env := environmentEnv(t)
 	ana := env.Member("Ana")
@@ -130,10 +117,6 @@ func TestASetOfAForgeTokenThatIsNotValidIsRefused(t *testing.T) {
 	}
 }
 
-// Only Console's own token sets and clears the Personal Bitbucket token:
-// a token must not set another token. A CLI login token, an API token
-// with the factory Scope and an OAuth token of another client get 403,
-// and the token stays as it was. Each can read when it was set.
 func TestOnlyConsolesTokenSetsAndClearsThePersonalBitbucketToken(t *testing.T) {
 	env := environmentEnv(t)
 	ana := env.Member("Ana")

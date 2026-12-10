@@ -13,17 +13,8 @@ import (
 	"github.com/solidtrace/factory/internal/recorder"
 )
 
-// The closing event of a Run carries its totals (story 122): the times
-// from the trigger to the first Execution, to the PR and to its outcome,
-// the interventions, the Executions and restarts, and the tokens and cost
-// of the Run's Agent sessions, which the Dispatcher reads from
-// SolidTrace's totals call with a child token for those Agent sessions.
-
-// interventionKinds are the kinds of totals.interventions.<kind>.
 var interventionKinds = []string{"message", "interrupt", "stop", "take_over", "account_switch", "continue"}
 
-// runSessionsOf are the Agent session ids of the Execution tokens of the
-// Run, oldest first.
 func runSessionsOf(env *factorytest.Env, id string) []string {
 	var ids []string
 	for _, c := range env.SolidTrace.ChildTokens() {
@@ -39,7 +30,6 @@ func runSessionsOf(env *factorytest.Env, id string) []string {
 	return ids
 }
 
-// totalsTokenOf is the child token of the Run's totals call.
 func totalsTokenOf(t *testing.T, env *factorytest.Env, id string) recorder.ChildToken {
 	t.Helper()
 	var got []recorder.ChildToken
@@ -63,7 +53,6 @@ func number(t *testing.T, ev map[string]any, name string) float64 {
 	return n
 }
 
-// expectNumbers checks the numbers of the closing event.
 func expectNumbers(t *testing.T, ev map[string]any, want map[string]float64) {
 	t.Helper()
 	for name, n := range want {
@@ -73,7 +62,6 @@ func expectNumbers(t *testing.T, ev map[string]any, want map[string]float64) {
 	}
 }
 
-// expectAbsent checks that the closing event has none of names.
 func expectAbsent(t *testing.T, ev map[string]any, names ...string) {
 	t.Helper()
 	for _, name := range names {
@@ -83,8 +71,6 @@ func expectAbsent(t *testing.T, ev map[string]any, names ...string) {
 	}
 }
 
-// expectInterventions checks totals.interventions.total and each kind
-// (the kinds not in want are 0).
 func expectInterventions(t *testing.T, ev map[string]any, total int, want map[string]int) {
 	t.Helper()
 	numbers := map[string]float64{"totals.interventions.total": float64(total)}
@@ -107,8 +93,6 @@ func TestAMergedRunsClosingEventHasTheTimesTheOutcomeTheCountsAndTheTotals(t *te
 		reportStep("--outcome", "done", "--summary", "Fixed the cart test"), reply, result, waitForEnd)
 	id := start(t, env, ana, "Fix the flaky cart test")
 
-	// The first Execution waits 90 s for a machine, and the PR opens 2
-	// minutes after its start.
 	waitUntil(t, "the Execution waits for a machine", func() bool { return len(env.Runner.Waiting()) == 1 })
 	env.Clock.Advance(90 * time.Second)
 	env.Runner.GiveMachines()
@@ -126,11 +110,8 @@ func TestAMergedRunsClosingEventHasTheTimesTheOutcomeTheCountsAndTheTotals(t *te
 	}
 	env.SolidTrace.SetSessionTotals(sessions[0], recorder.SessionTotals{Input: 1200, Output: 3400, CacheRead: 56000,
 		CacheWrite: 7800, CostUSD: cost(0.42)})
-	// Another Agent session's totals are not the Run's.
 	env.SolidTrace.SetSessionTotals("9b2f6c1e-0d3a-4e5b-8c7d-6e5f4a3b2c1d", recorder.SessionTotals{Input: 1, CostUSD: cost(9)})
 
-	// The next PR check is 5 minutes after the Dispatcher's start: 90 s
-	// after the PR opened.
 	env.Forge.SetState("example/shop", prs[0].ID, "MERGED")
 	env.Clock.Advance(90 * time.Second)
 	env.CheckClosedRuns()
@@ -159,8 +140,6 @@ func TestAMergedRunsClosingEventHasTheTimesTheOutcomeTheCountsAndTheTotals(t *te
 			closed["run.trigger"], closed["factory.project"], closed["run.pr.outcome"])
 	}
 
-	// The totals call's token reads only the Run's Agent sessions, and
-	// stops after the call.
 	tok := totalsTokenOf(t, env, id)
 	if !slices.Equal(tok.Scopes, []string{"sessions:read"}) || !slices.Equal(tok.AgentSessionIDs, sessions) {
 		t.Errorf("the totals token has the scopes %v and the Agent sessions %v; want sessions:read for %v",
@@ -258,14 +237,11 @@ func TestWhenSolidTraceGivesNoTotalsTheRunClosesWithTotalsThatAreNotComplete(t *
 func TestInterventionsAreCountedByKindAlsoForARunWithATakeOver(t *testing.T) {
 	env, ana := newEnv(t)
 	ben := env.Member("Ben")
-	// The marks are where the run user can write: this case also runs as
-	// root on the local factory stack (cluster check 6).
 	working, inTool := agentShell(t, env, "true")
 	env.Runner.Agent(takeTask, initLine(t), working, inToolCall, interrupted, thenEOF)
 	id := start(t, env, ana, "Fix the cart")
 	inTool()
 
-	// An interrupt, then a message that continues the Run.
 	interrupt(t, env, ben, id)
 	waitFor(t, env, ana, id, dispatcherapi.StateWaitingOnPerson)
 	here, reached := agentShell(t, env, "true")
@@ -273,7 +249,6 @@ func TestInterventionsAreCountedByKindAlsoForARunWithATakeOver(t *testing.T) {
 	send(t, env, ana, id, "The cart total must include the tax")
 	reached()
 
-	// A take-over, and a stop during it.
 	takeOverCLI(t, env, ana, id)
 	takeOverTerminal(t, env, ana, id)
 	if got := ben.CLI("stop", "--dispatcher", env.URL(), id); got.Code != 0 {
@@ -291,8 +266,6 @@ func TestInterventionsAreCountedByKindAlsoForARunWithATakeOver(t *testing.T) {
 	env.CheckClosedRuns()
 
 	closed := closedEvent(t, env, id, dispatcherapi.StateStopped, "", "no_activity")
-	// The message that continued the Run is a message and a continue: the
-	// total counts each event one time.
 	expectInterventions(t, closed, 4, map[string]int{"interrupt": 1, "message": 1, "continue": 1, "take_over": 1,
 		"stop": 1})
 	expectNumbers(t, closed, map[string]float64{"run.executions": 3, "totals.restarts": 0,
@@ -363,8 +336,6 @@ func TestAnAutomaticRestartIsCountedApartFromTheExecutions(t *testing.T) {
 	expectInterventions(t, closed, 0, nil)
 }
 
-// A machine that went with no notice to the wrapper sends the machine_lost
-// event with restart true: it counts as an automatic restart too.
 func TestARestartAfterALostMachineIsCountedApartFromTheExecutions(t *testing.T) {
 	env, ana := newEnv(t)
 	env.Runner.Agent(takeTask, initLine(t), waitForever(t, env))

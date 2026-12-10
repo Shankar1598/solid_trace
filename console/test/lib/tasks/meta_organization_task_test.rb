@@ -3,8 +3,6 @@
 require "test_helper"
 require "rake"
 
-# db_prepare seeds the Meta Organization after db:prepare, with the project
-# key deploy/install wrote to deploy/.env (ADR 0011).
 class MetaOrganizationTaskTest < ActiveSupport::TestCase
   KEY = "0123456789abcdef0123456789abcdef"
 

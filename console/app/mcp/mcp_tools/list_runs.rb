@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # The Runs of an Organization, as its Runs page lists them.
   class ListRuns < Base
     include RunTool
 
@@ -9,8 +8,6 @@ module McpTools
     DEFAULT_SPAN = "30d"
     DEFAULT_LIMIT = 25
     MOST = 500
-    # The columns of a Run's row. get_run gives the others: repository,
-    # folder, base branch and closed.
     COLUMNS = %w[id state reason active run_kind machine_kind vm project title trigger actor pr_url pr_outcome executions last_event_at link summary question].freeze
 
     description <<~TEXT.squish
@@ -43,7 +40,7 @@ module McpTools
         project: factory_project&.slug, state: arguments[:state].presence, limit: arguments[:limit] || DEFAULT_LIMIT,
         waiting_reports: true)
       runs = Array(answer["runs"]).map do |run|
-        run.merge("run_kind" => RunKind.of(run), "actor" => run.dig("actor", "name"), "pr_url" => run.dig("pr", "url"), "pr_outcome" => run.dig("pr", "outcome"),
+        run.merge("actor" => run.dig("actor", "name"), "pr_url" => run.dig("pr", "url"), "pr_outcome" => run.dig("pr", "outcome"),
           "last_event_at" => run["time"] && Time.iso8601(run["time"]).utc.iso8601(3), "link" => links.run(organization, run["id"]))
       end
       json({ runs: Table.of(runs, COLUMNS, whole: %w[id]), more: answer["more"] || false, reports_missing: answer["reports_missing"] }.compact,
@@ -59,8 +56,6 @@ module McpTools
       end
     end
 
-    # The Project of the project filter: one of the Organization's, not
-    # its Agent Project.
     def factory_project
       return if arguments[:project].blank?
 

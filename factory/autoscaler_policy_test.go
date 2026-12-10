@@ -15,12 +15,9 @@ import (
 // at the first evaluation, which needs Nomad and Google Cloud. policyProblems checks that rest
 // from the Autoscaler's source: these are its names.
 var (
-	// The strategies in the Autoscaler's binary.
 	autoscalerStrategies = []string{"target-value", "pass-through", "threshold", "fixed-value"}
-	// The cluster queries of the nomad-apm plugin.
-	nomadAPMQueries = []string{"percentage-allocated_cpu", "percentage-allocated_memory"}
-	// The node selector strategies of a cluster target.
-	nodeSelectors = []string{"least_busy", "newest_create_index", "empty", "empty_ignore_system"}
+	nomadAPMQueries      = []string{"percentage-allocated_cpu", "percentage-allocated_memory"}
+	nodeSelectors        = []string{"least_busy", "newest_create_index", "empty", "empty_ignore_system"}
 	// The keys of the gce-mig target's config. The target ignores another key, so a key with a
 	// typo takes the default (node_selector_strategy: least_busy, which can remove a busy VM).
 	gceMIGKeys = []string{"project", "region", "zone", "mig_name", "credentials", "retry_attempts",
@@ -28,8 +25,6 @@ var (
 		"node_purge", "node_selector_strategy", "dry-run"}
 )
 
-// policyProblems is what is wrong with the policy file text, with the agent's config: the
-// APMs and the targets that the config names (and the nomad-apm, which loads with no block).
 func policyProblems(config, name, text string) []string {
 	var problems []string
 	bad := func(format string, args ...any) { problems = append(problems, fmt.Sprintf(format, args...)) }
@@ -143,7 +138,6 @@ func blocks(body *hclsyntax.Body, kind string) []*hclsyntax.Block {
 	return found
 }
 
-// attrValue is the value of a constant attribute.
 func attrValue(body *hclsyntax.Body, name string) (cty.Value, bool) {
 	a, ok := body.Attributes[name]
 	if !ok {
@@ -153,7 +147,6 @@ func attrValue(body *hclsyntax.Body, name string) (cty.Value, bool) {
 	return v, !diags.HasErrors() && v.IsKnown() && !v.IsNull()
 }
 
-// stringAttr is the value of a constant string attribute ("" is none).
 func stringAttr(body *hclsyntax.Body, name string) string {
 	if v, ok := attrValue(body, name); ok && v.Type() == cty.String {
 		return v.AsString()
@@ -161,8 +154,6 @@ func stringAttr(body *hclsyntax.Body, name string) string {
 	return ""
 }
 
-// A check of the static check: each change makes a policy that the Autoscaler loads, but that
-// fails at its first evaluation, or that does not do what docs/factory.md says.
 func TestTheStaticPolicyCheckFindsWhatTheAutoscalerChecksOnlyAtItsFirstEvaluation(t *testing.T) {
 	config := reference(t, "autoscaler", "autoscaler.hcl")
 	standard := reference(t, "autoscaler", "policies", "standard.hcl")

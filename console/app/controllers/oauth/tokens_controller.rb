@@ -1,20 +1,8 @@
 # frozen_string_literal: true
 
 module Oauth
-  # The token endpoint. The authorization_code grant exchanges a code from
-  # the approval page for an access token (sto_, 1 hour) and a refresh token
-  # (str_). The request must give the code's client_id, the same
-  # redirect_uri, the code's resource or none, and the code_verifier whose
-  # S256 is the code's code_challenge; any difference is invalid_grant.
-  #
   # Each answer's scope is the access token's Scopes: the sign-in's Scopes
   # for the token's resource (RFC 8707 §2.2).
-  #
-  # The refresh_token grant gives a new pair for a refresh token, which
-  # works once (Token#rotate!). Its Grant must be live and the Grant's
-  # client must ask. A used refresh token in the 60 seconds after its first
-  # use gets the same pair again; after that, it revokes the Grant.
-  #
   # The device code grant (RFC 8628 §3.4) is the program's poll: it answers
   # authorization_pending until the user approves on the device page,
   # slow_down (and 5 seconds more on the interval) when the program polls
@@ -22,8 +10,6 @@ module Oauth
   # 10 minutes, and the tokens once, with one conditional update.
   class TokensController < ApiController
     TOO_MANY = "Too many token requests. Try again in a minute."
-    # 60 a minute for each IP address and for each client_id (for
-    # solidtrace-cli, for each IP address: see client_limit_key).
     rate_limit to: 60, within: 1.minute, only: :create, name: "ip",
                with: -> { oauth_error("invalid_request", TOO_MANY, status: :too_many_requests) }
     rate_limit to: 60, within: 1.minute, only: :create, name: "client",
@@ -65,7 +51,6 @@ module Oauth
 
       resource = grant_resource(grant)
       tokens = token.rotate!(resource: resource)
-      # A used refresh token after the window: a copy is in other hands.
       return invalid_refresh(revoke: grant) unless tokens
 
       grant.touch_last_used
@@ -78,15 +63,12 @@ module Oauth
       }
     end
 
-    # The Grant's resource that the request names, else the Grant's first.
     def grant_resource(grant)
       return grant.resources.first if params[:resource].blank?
 
       grant.resources.find { |resource| Issuer.same_resource?(params[:resource], resource) }
     end
 
-    # Whether the request names no scope, or only Scopes of the Grant. The
-    # new pair always has every Scope of the Grant.
     def scope_in_grant?(grant)
       params[:scope].blank? || (params[:scope].is_a?(String) && (params[:scope].split - grant.scopes).empty?)
     end
@@ -142,9 +124,6 @@ module Oauth
       render_tokens(code)
     end
 
-    # An access token for the code's resource and a refresh token, under
-    # the code's Grant. The scope is the access token's: the code's Scopes
-    # for its resource.
     def render_tokens(code)
       tokens = Token.issue_pair!(grant: code.grant, resource: code.resource)
       render json: {

@@ -1,10 +1,5 @@
 # frozen_string_literal: true
 
-# The operator's commands for the instance settings (InstanceSetting). SQL
-# queries, the default Retention, log-all-reads and log-MCP-reads also change
-# on Settings → Instance and over the MCP server; Sign-up changes only here, so a stolen
-# instance admin session or API token can't open the install to anyone.
-# Instance admins set email in Console (instance_admins.rake).
 namespace :instance_settings do
   print_settings = lambda do |settings|
     puts "SQL queries: #{settings.sql_queries_enabled? ? "on" : "off"}"
@@ -46,9 +41,6 @@ namespace :instance_settings do
     if ENV.key?("DEFAULT_LOG_RETENTION_DAYS")
       changes[:default_log_retention_days] = ENV["DEFAULT_LOG_RETENTION_DAYS"]
     end
-    # Not CONSOLE_URL and PUBLIC_INGEST_URL, which Console's container already
-    # has. Any scheme saves here, unlike on the page, to recover from a Console
-    # URL that doesn't work; blank clears one.
     changes[:console_url] = ENV["CONSOLE_URL_SETTING"] if ENV.key?("CONSOLE_URL_SETTING")
     changes[:ingest_url] = ENV["INGEST_URL_SETTING"] if ENV.key?("INGEST_URL_SETTING")
 

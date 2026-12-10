@@ -73,7 +73,6 @@ describe('colouring a Query', () => {
     expect(kinds(`where ['$type'] == $type`)).toEqual([
       ['where', 'stage'], ["['$type']", 'name'], ['==', 'operator'], ['$type', 'parameter'],
     ])
-    // $ is still part of a name, but no longer starts one.
     expect(kinds('a$b $ $1')).toEqual([['a$b', 'field'], ['$', 'invalid'], ['$', 'invalid'], ['1', 'number']])
   })
 })

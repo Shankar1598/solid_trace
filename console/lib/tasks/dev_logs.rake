@@ -4,10 +4,6 @@ require "json"
 require "net/http"
 require "securerandom"
 
-# Dummy Logs for development: sends a Project made-up Logs through EventStore's
-# Log ingest, as a shipper or a Sentry SDK would. Most go to the JSON route as
-# NDJSON; a few go as Sentry envelope `log` items. The senders' key spellings
-# vary (msg/ts/severity, nested objects) so normalisation has work to do.
 namespace :dev do
   desc "Send dummy Logs to EventStore. PROJECT=<slug> (default: first Project), COUNT=20000, HOURS=24, " \
     "INGEST_URL=http://localhost:4000, SEED=<int>"
@@ -49,8 +45,6 @@ namespace :dev do
   end
 end
 
-# Builds the dummy Logs. Each "request" yields a few Logs sharing a trace and
-# request id; an incident a few hours back adds a burst of errors.
 class DummyLogs
   SERVICES = %w[api worker billing web].freeze
   ENVIRONMENTS = [ "production", "production", "production", "staging" ].freeze
@@ -64,14 +58,12 @@ class DummyLogs
     uri = URI.join(base, path)
     response = Net::HTTP.post(uri, body, headers)
     abort "\n#{uri} answered #{response.code}: #{response.body}" unless response.is_a?(Net::HTTPSuccess)
-    # The JSON route answers counts; the envelope route answers a bare "OK".
     counts = JSON.parse(response.body) rescue {}
     counts.is_a?(Hash) ? counts.select { |_, value| value.is_a?(Integer) } : {}
   rescue Errno::ECONNREFUSED
     abort "\nNothing is listening at #{base}. Is EventStore running (bin/dev)?"
   end
 
-  # A Sentry envelope with one `log` item, in the shape current SDKs send.
   def self.envelope(logs)
     items = logs.map do |log|
       attributes = log.except("time", "level", "message", "service", "environment", "trace_id")
@@ -102,7 +94,6 @@ class DummyLogs
     @incident_at = now - [ hours * 3600 / 4, 3 * 3600 ].min
   end
 
-  # Logs in senders' varied spellings, or (styled: false) always time/level/message.
   def take(count, styled: true)
     logs = []
     logs.concat(request_logs(styled)) while logs.size < count
@@ -177,7 +168,6 @@ class DummyLogs
         "message" => declined ? "Card declined for #{customer}" : "Charge succeeded",
         "payment" => { "amount" => amount, "currency" => currency, "provider" => "stripe" },
         "customer.id" => customer, "payment.declined" => declined,
-        # A Stripe-style id too large for a DOUBLE, kept exact as a string.
         "charge.number" => 9_007_199_254_740_993 + random.rand(1000))
     ]
   end
@@ -192,7 +182,6 @@ class DummyLogs
     ]
   end
 
-  # Spells some Logs the way other loggers do: pino/zap-ish keys, epoch times.
   def styled(log, at)
     case random.rand
     when 0...0.7
@@ -206,7 +195,6 @@ class DummyLogs
   end
 
   def random_time
-    # Busier in the last few hours, with a burst around the incident.
     offset = random.rand < 0.08 ? (@incident_at - @from) + random.rand(-900.0..900.0) : (@now - @from) * (random.rand**0.6)
     [ [ @from + offset, @from ].max, @now ].min
   end

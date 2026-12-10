@@ -6,8 +6,6 @@ import (
 	"testing"
 )
 
-// Each example block of findings.md is a block that review block takes,
-// so that an agent that copies one gets no refusal.
 func TestTheExampleBlocksOfFindingsMdPassCheckBlock(t *testing.T) {
 	data, err := os.ReadFile("../plugin/skills/code-review/findings.md")
 	if err != nil {

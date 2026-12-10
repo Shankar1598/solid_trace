@@ -6,11 +6,9 @@ import { Label } from '@/components/ui/label'
 import { PasswordInput } from '@/components/PasswordInput'
 
 interface EditPasswordProps {
-  // The reset link's token, which the new password is saved under.
   token: string
 }
 
-// The page a reset link opens: a new password, entered twice.
 export default function EditPassword({ token }: EditPasswordProps) {
   const { data, setData, put, processing, errors } = useForm({
     password: '',

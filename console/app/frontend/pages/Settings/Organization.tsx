@@ -11,21 +11,13 @@ import { monitorStatusItems, monitorStatusParam, NO_MONITOR_STATUS } from '@/lib
 import { Organization } from '@/types'
 import { toast } from 'sonner'
 
-// Require two-factor (OrganizationSettingsController): whether it's on,
-// whether this user may change it (an admin who has Two-factor), and how
-// many members it asks to set it up.
 interface RequireTwoFactor {
   on: boolean
   can_change: boolean
-  // Whether the user viewing the page has Two-factor.
   you_have_two_factor: boolean
   members_without_two_factor: number
 }
 
-// The Monitor status Integration (OrganizationSettingsController): the one
-// chosen, or null, and those that can be chosen. The Factory provider is not
-// one. can_change: whether the viewer is an admin, who alone chooses it.
-// after_minutes: how long a Monitor is not running before it is told.
 interface MonitorStatusSetting {
   integration_id: number | null
   can_change: boolean

@@ -1,10 +1,5 @@
 # frozen_string_literal: true
 
-# A Notification is about an Issue or about one group of a Monitor, never
-# both. Like issue_id, monitor_id has no foreign key: a Monitor may be deleted
-# while its rows wait, and delivery then records them as skipped. A Monitor's
-# rows carry the group they are about ("" for a Monitor of one group), and
-# are delivered in order per group.
 class AddMonitorToNotifications < ActiveRecord::Migration[8.1]
   def change
     change_column_null :notifications, :issue_id, true

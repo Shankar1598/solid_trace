@@ -11,10 +11,6 @@ import (
 	"time"
 )
 
-// The Overview's Health: how long Log processing keeps each Project's Log
-// batches waiting, how fast its Log reads ran over the last day, and the
-// Events of the range.
-
 type overviewHealth struct {
 	Processing []struct {
 		ProjectID     uint32    `json:"project_id"`
@@ -41,8 +37,6 @@ type overviewHealth struct {
 	} `json:"events"`
 }
 
-// flushQueryLog has ClickHouse write its query_log, which it otherwise does
-// every few seconds.
 func flushQueryLog(t *testing.T, env *TestEnv) {
 	t.Helper()
 	if err := env.ClickHouse.Conn().Exec(context.Background(), "SYSTEM FLUSH LOGS"); err != nil {
@@ -50,8 +44,6 @@ func flushQueryLog(t *testing.T, env *TestEnv) {
 	}
 }
 
-// freshProjectIDs are Project ids this run of the test alone uses: the
-// query_log keeps the reads of earlier runs on the same database.
 func freshProjectIDs(n int) []uint32 {
 	base := 1_000_000 + rand.Uint32N(3_000_000_000)
 	ids := make([]uint32, n)
@@ -61,7 +53,6 @@ func freshProjectIDs(n int) []uint32 {
 	return ids
 }
 
-// getQueryApp gets path from the query app, which must answer 200.
 func getQueryApp(t *testing.T, env *TestEnv, path string) {
 	t.Helper()
 	req, _ := http.NewRequest("GET", path, nil)
@@ -72,7 +63,6 @@ func getQueryApp(t *testing.T, env *TestEnv, path string) {
 }
 
 func TestTheOverviewAnswersEachProjectsReadTimesAndTheSlowestReadsWithTheirKinds(t *testing.T) {
-	// With no bin cache, each histogram is read from ClickHouse.
 	env := newTestEnv(t, func(env *TestEnv) { env.BinCacheBytes = 0 })
 	defer env.Cleanup()
 	setSQLQueries(t, env, true)
@@ -84,9 +74,6 @@ func TestTheOverviewAnswersEachProjectsReadTimesAndTheSlowestReadsWithTheirKinds
 		postAndProcessTo(t, env, id, fmt.Sprintf("key_%d", i), logJSON(t, "hello", testNow, nil))
 	}
 
-	// The first Project's newest page and a table; the second's histogram,
-	// Fields, a Log by id and a SQL query; the other Project isn't the
-	// Organization's.
 	runQuery(t, env, first, queryRequest{Query: "", From: allTime.from, To: allTime.to})
 	runQuery(t, env, first, queryRequest{Query: "summarize count()", From: allTime.from, To: allTime.to})
 	runQuery(t, env, other, queryRequest{Query: "", From: allTime.from, To: allTime.to})
@@ -109,7 +96,6 @@ func TestTheOverviewAnswersEachProjectsReadTimesAndTheSlowestReadsWithTheirKinds
 			t.Errorf("Expected Project %d's median and 95th percentile, got %+v", p.ProjectID, p)
 		}
 	}
-	// The second Project's newest page is a read too.
 	if want := map[uint32]int64{first: 2, second: 5}; !maps.Equal(reads, want) {
 		t.Errorf("Expected reads %v, got %v", want, reads)
 	}
@@ -147,8 +133,6 @@ func TestAProjectWhoseLogBatchesWaitAnswersItsOldestWait(t *testing.T) {
 	seedProject(t, env.SQLitePath, 456, 0)
 	seedProjectKey(t, env.SQLitePath, 456, "other_public_key")
 
-	// Project 123's batches wait: one from 12:00:00 and one from 12:00:30.
-	// Project 456's is processed.
 	sendLogsAt(t, env, 456, "other_public_key", testNow, "["+logJSON(t, "stored", testNow, nil)+"]", nil)
 	env.ProcessLogs(t)
 	sendLogsAt(t, env, 123, "test_public_key", testNow, "["+logJSON(t, "waits", testNow, nil)+"]", nil)

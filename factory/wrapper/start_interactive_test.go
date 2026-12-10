@@ -17,10 +17,6 @@ var (
 		`on (\S+)\.\nAttach with:\n  (.+)$`)
 )
 
-// An interactive start runs no headless agent: the Run's first Execution
-// is the person's take-over, and its Agent session starts in the terminal.
-// Its first message is that of a headless Run: the factory's commands,
-// then the prompt, here the longest that a start accepts.
 func TestAnInteractiveStartRunsTheFirstExecutionInATerminalWithTheCommandsAndThePromptAsTheFirstMessage(t *testing.T) {
 	env, ana := newEnv(t)
 
@@ -83,11 +79,6 @@ func TestAnInteractiveStartRunsTheFirstExecutionInATerminalWithTheCommandsAndThe
 		"message.sha256": dispatcherapi.TextSHA256(dispatcherapi.CommandsNote(false) + prompt)})
 }
 
-// After an interactive start, the Run goes on as after a take-over. The
-// push at the end of the take-over is the first push of the Run's branch.
-// A message continues the Run: a headless Execution resumes the Agent
-// session of the terminal, with the work that the person did not commit,
-// and opens the PR. The take-over of the start is not an intervention.
 func TestAfterAnInteractiveStartAHeadlessExecutionResumesTheSessionWithTheWorkAndOpensThePR(t *testing.T) {
 	env, ana := newEnv(t)
 	c := continueFromTerminalToPR(t, env, ana, personCommits, "Open the PR", func(id, terminal string) {
@@ -100,7 +91,6 @@ func TestAfterAnInteractiveStartAHeadlessExecutionResumesTheSessionWithTheWorkAn
 	})
 	id := c.id
 
-	// The resume downloads the Agent session that the terminal uploaded.
 	if n := env.SolidTrace.Downloads(); n != 1 {
 		t.Errorf("%d downloads of the Agent session, want 1: the headless Execution did not resume it", n)
 	}

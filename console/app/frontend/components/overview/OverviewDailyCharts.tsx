@@ -8,12 +8,6 @@ import { cn } from '@/lib/utils'
 
 type Daily = NonNullable<Overview['daily']>
 
-/**
- * The Overview's daily Charts, each with its table folded below: Logs per
- * day stacked by Project, received and stored bytes as grouped bars on one
- * axis, and the average and peak Logs per second as two lines. Three across
- * on wide screens, stacked on a phone.
- */
 export function OverviewDailyCharts({ daily }: { daily: Daily }) {
   const { series, days } = daily
   const logs = useMemo(() => days.map(d => ({ day: d.day, ...d.logs })), [days])
@@ -71,22 +65,13 @@ interface DailySeries {
 
 type DailyPoint = { day: string } & Record<string, number | string>
 
-/** The plot's height, the room under it for the day axis, and over it. */
 const HEIGHT_PX = 144
 const X_AXIS_PX = 24
 const TOP_PX = 8
-/** The most series labelled directly, at the right of the plot; past it, the legend alone names them. */
 const DIRECT_LABELS = 4
 const LABEL_GUTTER_PX = 84
-/** The least room a direct label takes, up and down. */
 const LABEL_PX = 14
 
-/**
- * One daily Chart: its legend, its plot over the range's days, one value
- * axis, a tooltip on each day, and its table below. Two to four series are
- * also labelled directly at the right, beside the last day's marks; a single
- * series needs neither labels nor a legend.
- */
 function DailyChart({ id, title, description, form, series, data, value, exact = value, bytes = false, note }: {
   id: string
   title: string
@@ -94,12 +79,9 @@ function DailyChart({ id, title, description, form, series, data, value, exact =
   form: 'stacked' | 'grouped' | 'lines'
   series: DailySeries[]
   data: DailyPoint[]
-  /** A value as the axis, table and labels write it. */
   value: (n: number) => string
-  /** A value as the tooltip writes it. */
   exact?: (n: number) => string
   bytes?: boolean
-  /** A line under a day's tooltip. */
   note?: (day: string) => string | null
 }) {
   const config = useMemo<ChartConfig>(() => Object.fromEntries(series.map(s => [s.key, { label: s.name, color: s.color }])), [series])
@@ -119,7 +101,6 @@ function DailyChart({ id, title, description, form, series, data, value, exact =
         <span className="text-sm font-medium">{title}</span>
         <span className="ml-2 text-xs text-muted-foreground">{description}</span>
       </figcaption>
-      {/* A single series has no legend; its row is kept so the three plots line up. */}
       {series.length > 1 ? (
         <ul className="flex h-4 flex-wrap gap-x-3 overflow-hidden text-xs" aria-label={`${title} legend`} data-chart-legend>
           {series.map(s => (
@@ -152,7 +133,6 @@ function DailyChart({ id, title, description, form, series, data, value, exact =
                   strokeWidth={2}
                   strokeLinecap="round"
                   strokeLinejoin="round"
-                  // A single day draws no line, so its point gets a dot.
                   dot={data.length === 1 ? { r: 4, fill: `var(--color-${s.key})`, stroke: 'var(--card)', strokeWidth: 2 } : false}
                   activeDot={{ r: 4, stroke: 'var(--card)', strokeWidth: 2 }}
                   isAnimationActive={false}
@@ -177,7 +157,6 @@ function DailyChart({ id, title, description, form, series, data, value, exact =
                   stackId={form === 'stacked' ? 'logs' : undefined}
                   fill={`var(--color-${s.key})`}
                   maxBarSize={24}
-                  // As QueryChart's: square, with a surface line between stacked segments.
                   stroke={form === 'stacked' ? 'var(--card)' : undefined}
                   strokeWidth={form === 'stacked' ? 1 : 0}
                   isAnimationActive={false}
@@ -245,7 +224,6 @@ interface TooltipProps {
   note?: (day: string) => string | null
 }
 
-/** A day's tooltip: its date and each series' value, the day's note under them. */
 function Tooltip({ value, note, ...props }: TooltipProps) {
   const day = props.payload?.[0]?.payload?.day
   const extra = day && note ? note(day) : null
@@ -262,11 +240,6 @@ function Tooltip({ value, note, ...props }: TooltipProps) {
   )
 }
 
-/**
- * Where each series' direct label sits: beside the last day's mark, at the
- * middle of its segment when stacked, at its end otherwise, pushed apart so
- * none overlap. A segment too thin to hold a label leaves it to the legend.
- */
 function directLabels(series: DailySeries[], last: DailyPoint, form: 'stacked' | 'grouped' | 'lines', max: number, num: (p: DailyPoint, key: string) => number) {
   const plot = HEIGHT_PX - X_AXIS_PX - TOP_PX
   const y = (v: number) => TOP_PX + plot * (1 - (max > 0 ? v / max : 0))
@@ -285,10 +258,6 @@ function directLabels(series: DailySeries[], last: DailyPoint, form: 'stacked' |
   return placed
 }
 
-/**
- * A daily Chart's numbers, a row per day, so nothing rests on colour alone,
- * folded under the Chart so the Overview fits one view.
- */
 function DailyTable({ title, series, data, value }: { title: string; series: DailySeries[]; data: DailyPoint[]; value: (n: number) => string }) {
   return (
     <details className="text-xs">

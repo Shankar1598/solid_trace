@@ -54,7 +54,6 @@ export function IssueSidebar({ issue, orgSlug }: IssueSidebarProps) {
 
   const [localAssigneeValue, setLocalAssigneeValue] = useState(assigneeValue)
 
-  // Sync local state with prop
   useEffect(() => {
     setLocalAssigneeValue(assigneeValue)
   }, [assigneeValue])
@@ -69,7 +68,7 @@ export function IssueSidebar({ issue, orgSlug }: IssueSidebarProps) {
       {
         preserveScroll: true,
         onError: () => {
-          setLocalAssigneeValue(assigneeValue) // Revert on error
+          setLocalAssigneeValue(assigneeValue)
           toast.error('Failed to update assignee')
         },
       }

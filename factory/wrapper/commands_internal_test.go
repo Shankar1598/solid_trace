@@ -17,10 +17,6 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// EventStore's title and current step give the task after the note, and
-// find the note by these two texts (runTask in event_store/agentprocessing).
-// runTask cuts the message at the first end, so the note has it one time.
-// The two forms of the note have the same start and end.
 func TestCommandsNoteHasTheStartAndTheEndThatEventStoreReads(t *testing.T) {
 	for _, taskList := range []bool{false, true} {
 		note := dispatcherapi.CommandsNote(taskList)
@@ -43,10 +39,6 @@ func TestCommandsNoteTellsTheAgentToKeepItsAgentTasksOnlyWithTheTaskList(t *test
 	}
 }
 
-// The wrapper asks for the commands after the last one that it got, so
-// that it does not act on a command again. A command of a kind that the
-// wrapper does not know does not end the poll: the next call must give
-// its seq as after.
 func TestTheCommandsCallAsksForTheCommandsAfterTheLastOneThatTheWrapperGot(t *testing.T) {
 	var mu sync.Mutex
 	var afters []int64
@@ -59,7 +51,6 @@ func TestTheCommandsCallAsksForTheCommandsAfterTheLastOneThatTheWrapperGot(t *te
 		afters = append(afters, req.After)
 		calls := len(afters)
 		mu.Unlock()
-		// After the first command, or after 4 calls: the Execution ended.
 		if req.After >= 1 || calls >= 4 {
 			w.WriteHeader(http.StatusConflict)
 			return

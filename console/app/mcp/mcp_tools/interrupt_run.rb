@@ -1,8 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # The interrupt of a running Run, as 'solidtrace interrupt' sends it: the
-  # Dispatcher's interrupt, called as the user with Console's factory token.
   class InterruptRun < Base
     include RunTool
 

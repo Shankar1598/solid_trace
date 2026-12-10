@@ -12,39 +12,21 @@ import (
 	"github.com/solidtrace/event_store/storage"
 )
 
-// fields says where the rows being written against keep each Field and
-// column: a source of Logs (Columns), or a relation of a tail's chain.
 type fields interface {
-	// Column is the rows' column of the given name, such as a table's or
-	// one extend added.
 	Column(name string) string
 	BuiltIn(name string) string
 	Attribute(t storage.AttributeType, key string) string
 }
 
-// Columns says where a source of Logs keeps each Field, as SQL, such as
-// storage.ClickHouseColumns for the logs table.
 type Columns interface {
 	fields
-	// SearchText is the text search reads besides message: every string
-	// Attribute's value, joined by \0.
 	SearchText() string
 }
 
-// stringColumns are fields with a column that holds a string Attribute's
-// value, or ” for a Log whose Attribute isn't a string, such as the logs
-// table's file: a filter on it skips the Logs of other files.
 type stringColumns interface {
 	StringColumn(key string) (string, bool)
 }
 
-// Where writes the Query's head, its leading where and search stages, as one
-// ClickHouse SQL condition on a source of Logs whose columns cols describes,
-// or "" if the head keeps every Log.
-//
-// Conditions are two-valued, as a person reads them: a comparison with a
-// Field a Log lacks is false, and its negation true. So != keeps Logs missing
-// the Field, and not(a == b) is a != b.
 func (q *Query) Where(cols Columns) string {
 	var conditions []string
 	for _, s := range q.head {
@@ -61,10 +43,8 @@ func (q *Query) Where(cols Columns) string {
 	return "(" + strings.Join(conditions, ") AND (") + ")"
 }
 
-// Filter writes the Query's head as Where does, in two parts: the tests that
-// read message, search among them, and the rest. A read can test the rest
-// first, and read message only for the Logs that pass them: left to itself,
-// ClickHouse 26.8 may read all of message first.
+// Left to itself, ClickHouse 26.8 may read all of message before the other
+// tests.
 func (q *Query) Filter(cols Columns) storage.Filter {
 	var rest, message []string
 	for _, s := range q.head {
@@ -90,7 +70,6 @@ func (q *Query) Filter(cols Columns) storage.Filter {
 	return storage.Filter{Rest: all(rest), Message: all(message)}
 }
 
-// conjuncts are the conditions all of which p is: those it ands.
 func conjuncts(p expr) []expr {
 	if p, ok := p.(and); ok {
 		return append(conjuncts(p.x), conjuncts(p.y)...)
@@ -98,8 +77,6 @@ func conjuncts(p expr) []expr {
 	return []expr{p}
 }
 
-// isMessage reports whether x is a Log's message as it is: the built-in
-// field, or a column a stage copied it to, renamed or not.
 func isMessage(x expr) bool {
 	switch x := x.(type) {
 	case fieldRef:
@@ -110,7 +87,6 @@ func isMessage(x expr) bool {
 	return false
 }
 
-// readsMessage reports whether x reads a Log's message.
 func readsMessage(x expr) bool {
 	switch x := x.(type) {
 	case fieldRef, columnRef:
@@ -149,12 +125,6 @@ func readsMessage(x expr) bool {
 	return false
 }
 
-// writeCondition writes a condition, or its negation when negate is set, for
-// a WHERE clause. Negations are pushed down to the tests, and each negated
-// test is written true or false for every row, so that SQL's NULLs never
-// leak out as "unknown". A test not negated may be NULL where a value is
-// missing, which a WHERE reads as false, and is kept plain so that ClickHouse
-// can use it to skip granules.
 func writeCondition(p expr, f fields, negate bool) string {
 	switch p := p.(type) {
 	case and:
@@ -195,8 +165,6 @@ func writeCondition(p expr, f fields, negate bool) string {
 	return test
 }
 
-// writeCompare writes x <op> y, or its negation. Values of different types
-// are never equal: == between them is false, and != true.
 func writeCompare(p compare, f fields, negate bool) string {
 	equal := p.op == opEq || p.op == opNE
 	if equal && p.x.typ() != p.y.typ() {
@@ -211,7 +179,6 @@ func writeCompare(p compare, f fields, negate bool) string {
 	x, y := writeValue(p.x, f), writeValue(p.y, f)
 	if equal {
 		if (p.op == opEq) != negate {
-			// NULL, for a missing value, keeps the row out.
 			return x + " = " + y
 		}
 		return x + " IS DISTINCT FROM " + y
@@ -223,10 +190,6 @@ func writeCompare(p compare, f fields, negate bool) string {
 	return test
 }
 
-// stringColumnCompare returns the column that holds a string Attribute
-// compared with a string that isn't empty, and the string as SQL, if f has
-// one. The column equals the string just when the Attribute does, since a Log
-// without the Attribute, or with one of another type, holds ”.
 func stringColumnCompare(p compare, f fields) (column, value string, ok bool) {
 	columns, ok := f.(stringColumns)
 	if !ok {
@@ -245,8 +208,6 @@ func stringColumnCompare(p compare, f fields) (column, value string, ok bool) {
 	return column, chsql.String(lit.String), ok
 }
 
-// writeIsEmpty writes a test, true or false for every row, that x is missing
-// or an empty string.
 func writeIsEmpty(x expr, f fields) string {
 	switch x.typ() {
 	case stringType:
@@ -264,8 +225,6 @@ func writeIsEmpty(x expr, f fields) string {
 	return "(" + writeValue(x, f) + " IS NULL)"
 }
 
-// writeValue writes an expression as a value. A condition's value is true or
-// false, never NULL.
 func writeValue(x expr, f fields) string {
 	switch x := x.(type) {
 	case fieldRef:
@@ -295,7 +254,6 @@ func writeValue(x expr, f fields) string {
 	case literal:
 		return writeLiteral(x.Literal)
 	case compare, isEmpty, and, or, not, textMatch:
-		// ClickHouse's tests are UInt8s; a value is a Bool.
 		return "toBool(coalesce(" + writeCondition(x, f, false) + ", false))"
 	case arith:
 		return "(" + writeValue(x.x, f) + " " + x.op + " " + writeValue(x.y, f) + ")"
@@ -309,15 +267,10 @@ func writeValue(x expr, f fields) string {
 	panic(fmt.Sprintf("logquery: unknown expression %T", x))
 }
 
-// dynamicValue writes the parts of an Attribute read without a type, in
-// dynamicParts' order, as one tuple: the part of its type set and the rest
-// NULL, or every part NULL where the Log lacks the Attribute, since
-// ClickHouse has no NULL tuple.
 func dynamicValue(parts []string) string {
 	return "tuple(" + strings.Join(parts, ", ") + ")"
 }
 
-// dynamicOf writes a dynamic value from its parts by type.
 func dynamicOf(part func(storage.AttributeType) string) string {
 	parts := make([]string, len(dynamicParts))
 	for i, t := range dynamicParts {
@@ -326,8 +279,6 @@ func dynamicOf(part func(storage.AttributeType) string) string {
 	return dynamicValue(parts)
 }
 
-// dynamicPart writes the part of v, a dynamic value, that holds values of
-// type t.
 func dynamicPart(v string, t storage.AttributeType) string {
 	for i, part := range dynamicParts {
 		if part == t {
@@ -337,8 +288,6 @@ func dynamicPart(v string, t storage.AttributeType) string {
 	panic("logquery: no dynamic part of type " + string(t))
 }
 
-// dynamicMissing writes a test, true or false for every row, that v, a
-// dynamic value, is missing: no part is set.
 func dynamicMissing(v string) string {
 	tests := make([]string, len(dynamicParts))
 	for i, t := range dynamicParts {
@@ -347,9 +296,6 @@ func dynamicMissing(v string) string {
 	return "(" + strings.Join(tests, " AND ") + ")"
 }
 
-// writeTextMatch writes a text match with ClickHouse's string functions.
-// Where case doesn't count, both sides are lowercased by lowerUTF8, or the
-// pattern is looked for with a case-insensitive position.
 func writeTextMatch(m textMatch, f fields) string {
 	x, term := writeValue(m.x, f), chsql.String(m.pattern)
 	switch {
@@ -372,9 +318,6 @@ func writeTextMatch(m textMatch, f fields) string {
 	panic(fmt.Sprintf("logquery: unknown text match %d", m.op))
 }
 
-// caseInsensitivePosition writes where pattern starts in x, ignoring case,
-// from 1, or 0 if x doesn't hold it. An ASCII pattern takes the ASCII form,
-// which is faster: only ASCII bytes can match it.
 func caseInsensitivePosition(x, pattern string) string {
 	for _, r := range pattern {
 		if r >= utf8.RuneSelf {
@@ -401,7 +344,6 @@ func writeCall(c call, f fields) string {
 		return "trunc(" + writeToNumber(c.args[0], f) + ")"
 	case "bin", "floor":
 		if c.args[0].typ() == timeType {
-			// Bins of microseconds start at the epoch, whatever their size.
 			return "toStartOfInterval(" + arg(0) + ", " + arg(1) + ")"
 		}
 		return "(floor(" + arg(0) + " / " + arg(1) + ") * " + arg(1) + ")"
@@ -418,8 +360,6 @@ func writeCall(c call, f fields) string {
 	panic("logquery: unknown function " + c.fn)
 }
 
-// writeToString writes x as a string, as KQL's tostring does: a number
-// without a fraction has no decimal point.
 func writeToString(x expr, f fields) string {
 	switch x.typ() {
 	case stringType:
@@ -438,9 +378,6 @@ func writeToString(x expr, f fields) string {
 	return "toString(" + writeValue(x, f) + ")"
 }
 
-// partsOf returns the parts of x, a dynamic value, by type: an Attribute's
-// typed values, those of the JSON value parse_json reads or a path reaches,
-// or the elements of a dynamic column's tuple.
 func partsOf(x expr, f fields) func(storage.AttributeType) string {
 	switch x := x.(type) {
 	case fieldRef:
@@ -455,11 +392,6 @@ func partsOf(x expr, f fields) func(storage.AttributeType) string {
 	return func(t storage.AttributeType) string { return dynamicPart(v, t) }
 }
 
-// jsonParts returns the parts by type of the value that v, JSON text, holds:
-// its string, number or bool, or raw, the JSON text of an array or object.
-// The others are NULL, and all are where v holds null or isn't JSON. Each
-// is read only once its type is known, since ClickHouse reads a string such
-// as "12" as a number.
 func jsonParts(v, raw string) func(storage.AttributeType) string {
 	is := "JSONType(" + v + ")"
 	return func(t storage.AttributeType) string {
@@ -475,9 +407,6 @@ func jsonParts(v, raw string) func(storage.AttributeType) string {
 	}
 }
 
-// parsedParts returns the parts by type of parse_json(s): those of the JSON
-// value s holds, an array or object as its JSON text without spaces, or, as
-// KQL has it, s itself as a string where s isn't JSON.
 func parsedParts(s string) func(storage.AttributeType) string {
 	parts := jsonParts(s, "JSONExtractRaw("+s+")")
 	return func(t storage.AttributeType) string {
@@ -488,9 +417,6 @@ func parsedParts(s string) func(storage.AttributeType) string {
 	}
 }
 
-// jsonText writes the JSON text of x, a dynamic value, that a path reaches
-// into: the text parse_json reads, the value a path reached, or an array's
-// or object's JSON text. Anything else holds no member or element.
 func jsonText(x expr, f fields) string {
 	switch x := x.(type) {
 	case parsedJSON:
@@ -501,10 +427,6 @@ func jsonText(x expr, f fields) string {
 	return partsOf(x, f)(storage.JSONAttribute)
 }
 
-// writeMember writes the JSON text of the value at m's path, or the empty
-// string where there is none. Each name and index on the path is one argument of
-// ClickHouse's JSON functions, never part of a path's text. An index reaches
-// only into an array, as ClickHouse's would take an object's nth member too.
 func writeMember(m member, f fields) string {
 	args := []string{jsonText(m.x, f)}
 	var arrays []string
@@ -514,7 +436,6 @@ func writeMember(m member, f fields) string {
 			continue
 		}
 		arrays = append(arrays, "JSONType("+strings.Join(args, ", ")+") = 'Array'")
-		// ClickHouse counts elements from 1, and from the end from -1.
 		index := step.index
 		if index >= 0 {
 			index++
@@ -532,8 +453,6 @@ func numberText(n string) string {
 	return fmt.Sprintf("if(%[1]s = trunc(%[1]s) AND abs(%[1]s) < 1e15, toString(toInt64(%[1]s)), toString(%[1]s))", n)
 }
 
-// writeToNumber writes x as a number: a string is read as one, NULL if it
-// isn't.
 func writeToNumber(x expr, f fields) string {
 	switch x.typ() {
 	case numberType:
@@ -550,10 +469,6 @@ func writeToNumber(x expr, f fields) string {
 	return "toFloat64OrNull(toString(" + writeValue(x, f) + "))"
 }
 
-// writeExtract writes extract(regex, group, source): what the group matched
-// at the regex's first match. No match, an empty one, and a group the regex
-// doesn't have give no value, as KQL's null, which for a string is its
-// empty string.
 func writeExtract(c call, f fields) string {
 	regex, group := c.args[0].(literal).String, c.args[1].(literal).Number
 	if group > float64(regexp.MustCompile(regex).NumSubexp()) {
@@ -562,10 +477,6 @@ func writeExtract(c call, f fields) string {
 	return fmt.Sprintf("nullIf(regexpExtract(%s, %s, %d), '')", writeValue(c.args[2], f), chsql.String(regex), int(group))
 }
 
-// writeSubstring writes substring(source, start [, length]) in characters.
-// KQL's start counts from 0, or back from the end when negative, and never
-// before the first character; ClickHouse's counts from 1. A range past the
-// end stops there, and a length below zero takes nothing.
 func writeSubstring(c call, f fields) string {
 	s := writeValue(c.args[0], f)
 	var from string
@@ -581,13 +492,8 @@ func writeSubstring(c call, f fields) string {
 	return "substringUTF8(" + s + ", " + from + ", greatest(toInt64(" + writeValue(c.args[2], f) + "), 0))"
 }
 
-// writeRound writes round(number [, precision]) as KQL rounds: to precision
-// digits after the point, or before it when negative, with halves away from
-// zero, where ClickHouse's round takes a Float64's halves to even. The
-// number is scaled by an exact power of ten, multiplied for digits after the
-// point and divided for digits before it, so that 2.15 to one digit scales
-// to 21.5 and rounds to 2.2, as in KQL. Scaled to 2^52 or more, it has no
-// fraction left to round.
+// KQL rounds halves away from zero, where ClickHouse's round takes a
+// Float64's halves to even.
 func writeRound(c call, f fields) string {
 	x, digits := writeValue(c.args[0], f), "0"
 	if len(c.args) == 2 {
@@ -600,18 +506,11 @@ func writeRound(c call, f fields) string {
 		scaled, x, digits, rounded, scale)
 }
 
-// writeAggregate writes one of summarize's functions. Over no rows, or no
-// values, sum, avg, min, max and percentile are NULL, as SQL has them, rather
-// than ClickHouse's 0 or 1970: their -OrNull forms. dcount counts the
-// values present, approximately past some thousands; percentile is a
-// t-digest's estimate.
 func writeAggregate(a aggregate, f fields) string {
 	switch a.fn {
 	case "count":
 		return "count()"
 	case "rate":
-		// Every row of a group is in the same bin, so min() reads the
-		// bin's seconds in range: none in an empty range.
 		return "coalesce(count() / nullIf(minOrNull(" + f.Column(binSecondsColumn) + "), 0), 0)"
 	case "peak_rate":
 		return "coalesce(maxOrNull(" + f.Column(secondCountColumn) + "), 0)"
@@ -644,8 +543,6 @@ func writeLiteral(l Literal) string {
 	}
 }
 
-// writeSearch writes a case-insensitive contains of any of terms over
-// message and every string Attribute's value.
 func writeSearch(terms []string, cols Columns) string {
 	var matches []string
 	for _, term := range terms {

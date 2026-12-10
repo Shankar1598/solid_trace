@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-# An Integration as a Monitor's form and page, and the MCP server, know it:
-# without its settings, which hold webhook URLs and keys.
 class IntegrationOptionSerializer
   def self.list(integrations)
     integrations.map { |integration| new(integration).as_json }

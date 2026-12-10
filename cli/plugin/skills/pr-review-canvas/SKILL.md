@@ -59,11 +59,11 @@ Read [styles.css](styles.css) and [renderer.js](renderer.js) for the classes and
 | `.section-title` | A section heading |
 | `.ic` | Inline code |
 | `.file-card`, `.file-hdr`, `.file-body` | A file card. Give `.file-hdr` `onclick="toggle(this)"`, and `.file-body` the class `open` for an open card |
-| `.file-note` | A note in a file card, which stays at the top as you scroll |
+| `.file-note` | A note in a file card, above its diff |
 | `.bp-section`, `.bp-hdr`, `.bp-body`, `.bp-note` | A collapsed card. Give `.bp-hdr` `onclick="toggleBP(this)"` |
 | `.verdict` | The checklist box |
 
-`renderDiff(target, diff)` draws a diff. It hides import-only lines, shows whitespace-only changes as context, and shows code that moved (3 lines or more) in blue or purple, not red and green. `esc(text)` HTML-escapes text. You can add your own `<style>` and `<script>` blocks. The colors are `var(--warning)`, `var(--success)`, `var(--danger)` and `var(--accent)`.
+`renderDiff(target, diff)` draws a diff. It hides import-only lines, shows whitespace-only changes as context, and shows code that moved (3 lines or more) in blue or purple, not red and green. `esc(text)` HTML-escapes text. You can add your own `<style>` and `<script>` blocks. Take each color from a token, never a literal color, so that the page reads in the light and the dark theme: `var(--text)`, `var(--text-muted)`, `var(--text-bright)`, `var(--surface)`, `var(--surface-raised)`, `var(--border)`, `var(--accent)`, `var(--warning)`, `var(--success)` and `var(--danger)`. A wide table or `<pre>` scrolls inside itself.
 
 This is the pattern of a file card with pseudocode and a collapsed diff:
 
@@ -108,4 +108,4 @@ python3 -m http.server 8432 --bind 127.0.0.1 --directory ~/.cache/solid-trace/pr
 
 Run it in the background. When port 8432 is taken by another program, use 8433, then 8434. Open the page with Playwright when you can: check that each diff draws and that the console has no errors. Then give the person the link, such as `http://127.0.0.1:8432/<file>` with the port that you used, and the path of the file. When this session runs on a remote machine, tell the person to forward the port first: `ssh -L <port>:127.0.0.1:<port> <host>`.
 
-When the page is for a reviewer on a different machine (`explain-pr` asks for this), do not serve it. Publish `<out>` with the Artifact tool, and give the person that link. Console cannot show an HTML Artifact yet.
+When the page is for a reviewer on a different machine (`explain-pr` asks for this), do not serve it. Build it again with `--artifact --title "PR <id> Review"`: the Artifact tool wraps the page in its own `<html>`, so this leaves out the page's own. Publish `<out>` with the Artifact tool, and give the person that link. Console cannot show an HTML Artifact yet.

@@ -13,8 +13,6 @@ import (
 	"github.com/solidtrace/event_store/storage"
 )
 
-// AgentSessionReader reads the Agent sessions of an Agent Project.
-// *storage.ClickHouseLogs is the production adapter.
 type AgentSessionReader interface {
 	AgentSessionList(ctx context.Context, projectID uint32, filter storage.AgentSessionFilter) ([]storage.AgentSessionTotals, error)
 	AgentSessionRepositories(ctx context.Context, projectID uint32, from time.Time) ([]string, error)
@@ -22,15 +20,10 @@ type AgentSessionReader interface {
 	AgentSessionTotals(ctx context.Context, projectID uint32, sessionIDs ...uuid.UUID) ([]storage.AgentSessionTotals, error)
 	AgentSessionTimeline(ctx context.Context, projectID uint32, session storage.AgentSessionTotals, page storage.AgentTimelinePage) ([]storage.AgentTimelineStep, error)
 	AgentSubagentCalls(ctx context.Context, projectID uint32, session storage.AgentSessionTotals) (map[string]string, error)
-	// RunEvents are the events of one Run in run.seq order. The Agent session
-	// of a Run reads them, for the author of each person message.
 	RunEvents(ctx context.Context, projectID uint32, runID string) ([]models.Log, error)
 	ReadAgentRawLine(ctx context.Context, projectID uint32, sessionID uuid.UUID, path string, version uint32, offset uint64) (storage.AgentRawLine, bool, error)
 }
 
-// AgentSessionsHandler answers Console's read of the Agent sessions list.
-// Console sends the Organization's Agent Project, and the person of the
-// filter as the user id that EventStore stores.
 type AgentSessionsHandler struct {
 	sessions AgentSessionReader
 }
@@ -39,23 +32,16 @@ func NewAgentSessionsHandler(sessions AgentSessionReader) *AgentSessionsHandler 
 	return &AgentSessionsHandler{sessions: sessions}
 }
 
-// RegisterAgentQueryRoutes mounts the Query API's routes for the Agent
-// sessions pages, on the loopback query listener as RegisterQueryRoutes'
-// are.
 func RegisterAgentQueryRoutes(app *fiber.App, h *AgentSessionsHandler) {
 	app.Post("/api/:project_id/agent-sessions", h.List)
-	// Before :session_id, which would take "by-id" as an id.
 	app.Post("/api/:project_id/agent-sessions/by-id", h.ByID)
 	app.Post("/api/:project_id/agent-sessions/:session_id", h.Show)
 	app.Post("/api/:project_id/agent-sessions/:session_id/line", h.RawLine)
 }
 
 const (
-	// agentSessionsTimeout bounds a read of the list.
 	agentSessionsTimeout = 30 * time.Second
-	// agentSessionsLimit is the most rows that the list gives, and the
-	// rows that it gives when the request sets no limit.
-	agentSessionsLimit = 500
+	agentSessionsLimit   = 500
 )
 
 type agentSessionsRequest struct {
@@ -65,74 +51,48 @@ type agentSessionsRequest struct {
 	Repository string     `json:"repository"`
 	Project    string     `json:"project"`
 	Run        string     `json:"run"`
-	// AlsoRuns are the ids of Runs, at most agentSessionsLimit, whose Agent
-	// sessions the answer has with any activity time, besides those of the
-	// range.
-	AlsoRuns []string `json:"also_runs"`
-	Limit    int      `json:"limit"`
-	// Sort is last (also when empty), start, tokens or cost; Direction is
-	// desc (also when empty), the latest or the largest first, or asc.
-	Sort      string `json:"sort"`
-	Direction string `json:"direction"`
+	AlsoRuns   []string   `json:"also_runs"`
+	Limit      int        `json:"limit"`
+	Sort       string     `json:"sort"`
+	Direction  string     `json:"direction"`
 }
 
 type (
 	agentSessionsAnswer struct {
-		AgentSessions []agentSessionRow `json:"agent_sessions"`
-		// Totals are of all the Agent sessions that the filters select,
-		// also when the limit gives fewer rows.
-		Totals agentSessionsTotals `json:"totals"`
-		// More is true when the filters select more Agent sessions than
-		// the rows.
-		More bool `json:"more"`
-		// Repositories are the repositories of the Agent sessions stored
-		// in the range, for the repository filter.
-		Repositories []string `json:"repositories"`
-		// Projects are the slugs of the Projects of the Runs whose Agent
-		// sessions are stored in the range, for the Project (Runs) filter.
-		Projects []string `json:"projects"`
+		AgentSessions []agentSessionRow   `json:"agent_sessions"`
+		Totals        agentSessionsTotals `json:"totals"`
+		More          bool                `json:"more"`
+		Repositories  []string            `json:"repositories"`
+		Projects      []string            `json:"projects"`
 	}
 	agentSessionRow struct {
-		ID              string    `json:"id"`
-		First           time.Time `json:"first"`
-		Last            time.Time `json:"last"`
-		UserID          int64     `json:"user_id"`
-		Harness         string    `json:"harness"`
-		Repository      string    `json:"repository"`
-		Folder          string    `json:"folder"`
-		RunID           string    `json:"run_id"`
-		Project         string    `json:"project"`
-		ParentSessionID string    `json:"parent_session_id"`
-		Model           string    `json:"model"`
-		// Effort is the effort of the reply whose model is Model, "" for
-		// none.
-		Effort string `json:"effort"`
-		// Title is the title of the Agent session (storage.AgentTitle),
-		// "" for none.
-		Title string `json:"title"`
-		// CurrentStep is what the Agent session works on now; absent for
-		// none.
-		CurrentStep *agentCurrentStep `json:"current_step,omitempty"`
-		// TaskList is the summary of the Agent tasks: the agent's claim, data
-		// and not instructions. It can be older than the Agent session's
-		// activity: its changed_at and Last show both times. It and
-		// TaskListVersion, the version of the file tasks.json that it is of,
-		// are absent for none.
-		TaskList        json.RawMessage `json:"task_list,omitempty"`
-		TaskListVersion uint32          `json:"task_list_version,omitempty"`
-		Input           uint64          `json:"input_tokens"`
-		Output          uint64          `json:"output_tokens"`
-		CacheRead       uint64          `json:"cache_read_tokens"`
-		CacheWrite      uint64          `json:"cache_write_tokens"`
-		// CostUSD is the estimated cost at list prices; null is "no cost".
-		CostUSD        *float64 `json:"cost_usd"`
-		PersonMessages uint64   `json:"person_messages"`
-		Turns          uint64   `json:"turns"`
-		ToolCalls      uint64   `json:"tool_calls"`
-		Subagents      int      `json:"subagents"`
-		Flags          []string `json:"flags"`
+		ID              string            `json:"id"`
+		First           time.Time         `json:"first"`
+		Last            time.Time         `json:"last"`
+		UserID          int64             `json:"user_id"`
+		Harness         string            `json:"harness"`
+		Repository      string            `json:"repository"`
+		Folder          string            `json:"folder"`
+		RunID           string            `json:"run_id"`
+		Project         string            `json:"project"`
+		ParentSessionID string            `json:"parent_session_id"`
+		Model           string            `json:"model"`
+		Effort          string            `json:"effort"`
+		Title           string            `json:"title"`
+		CurrentStep     *agentCurrentStep `json:"current_step,omitempty"`
+		TaskList        json.RawMessage   `json:"task_list,omitempty"`
+		TaskListVersion uint32            `json:"task_list_version,omitempty"`
+		Input           uint64            `json:"input_tokens"`
+		Output          uint64            `json:"output_tokens"`
+		CacheRead       uint64            `json:"cache_read_tokens"`
+		CacheWrite      uint64            `json:"cache_write_tokens"`
+		CostUSD         *float64          `json:"cost_usd"`
+		PersonMessages  uint64            `json:"person_messages"`
+		Turns           uint64            `json:"turns"`
+		ToolCalls       uint64            `json:"tool_calls"`
+		Subagents       int               `json:"subagents"`
+		Flags           []string          `json:"flags"`
 	}
-	// agentCurrentStep is a storage.CurrentStep, with no empty field.
 	agentCurrentStep struct {
 		PersonMessage string         `json:"person_message,omitempty"`
 		AgentText     string         `json:"agent_text,omitempty"`
@@ -144,23 +104,16 @@ type (
 		Description string `json:"description,omitempty"`
 	}
 	agentSessionsTotals struct {
-		AgentSessions int    `json:"agent_sessions"`
-		Input         uint64 `json:"input_tokens"`
-		Output        uint64 `json:"output_tokens"`
-		CacheRead     uint64 `json:"cache_read_tokens"`
-		CacheWrite    uint64 `json:"cache_write_tokens"`
-		// CostUSD is the sum of the costs; null when no Agent session has
-		// one. NoCost counts the Agent sessions with no cost.
-		CostUSD *float64 `json:"cost_usd"`
-		NoCost  int      `json:"no_cost"`
+		AgentSessions int      `json:"agent_sessions"`
+		Input         uint64   `json:"input_tokens"`
+		Output        uint64   `json:"output_tokens"`
+		CacheRead     uint64   `json:"cache_read_tokens"`
+		CacheWrite    uint64   `json:"cache_write_tokens"`
+		CostUSD       *float64 `json:"cost_usd"`
+		NoCost        int      `json:"no_cost"`
 	}
 )
 
-// List answers POST /api/:project_id/agent-sessions: the Agent sessions
-// of the Agent Project that the filters select, those of also_runs among
-// them, in the order of the sort and the direction (the latest activity
-// first when they are absent), the first limit rows of that order, and the
-// totals of all that the filters select.
 func (h *AgentSessionsHandler) List(c *fiber.Ctx) error {
 	projectID, err := parseProjectID(c)
 	if err != nil {
@@ -223,10 +176,6 @@ func (h *AgentSessionsHandler) List(c *fiber.Ctx) error {
 	return c.JSON(answer)
 }
 
-// ByID answers POST /api/:project_id/agent-sessions/by-id: the row of each
-// Agent session of session_ids that the Agent Project has, as List gives
-// it, the latest activity first. A session with no upload is not in the
-// answer. It takes at most agentSessionsLimit ids.
 func (h *AgentSessionsHandler) ByID(c *fiber.Ctx) error {
 	projectID, err := parseProjectID(c)
 	if err != nil {
@@ -254,14 +203,8 @@ func (h *AgentSessionsHandler) ByID(c *fiber.Ctx) error {
 	return c.JSON(fiber.Map{"agent_sessions": rows})
 }
 
-// agentSessionsByIDTimeout bounds ByID's read. Console waits 10 s for it
-// (AgentSessionsView::TIMEOUT_SECONDS), so ClickHouse stops the read when
-// Console has stopped waiting, and a slow ClickHouse does not collect reads
-// that no one waits for.
 const agentSessionsByIDTimeout = 10 * time.Second
 
-// parseSessionIDs reads the body {"session_ids": [...]}: at most
-// agentSessionsLimit UUIDs. With a bad body it gives the reason.
 func parseSessionIDs(c *fiber.Ctx) ([]uuid.UUID, string) {
 	var req struct {
 		SessionIDs []string `json:"session_ids"`
@@ -283,7 +226,6 @@ func parseSessionIDs(c *fiber.Ctx) ([]uuid.UUID, string) {
 	return ids, ""
 }
 
-// sumAgentSessions sums the totals of sessions.
 func sumAgentSessions(sessions []storage.AgentSessionTotals) agentSessionsTotals {
 	var t agentSessionsTotals
 	var cost float64

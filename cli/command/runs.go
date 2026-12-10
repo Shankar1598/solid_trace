@@ -24,22 +24,12 @@ import (
 	"github.com/solidtrace/cli/internal/axi"
 )
 
-// dispatcherFile keeps the Dispatcher URL that --dispatcher last gave.
 const dispatcherFile = "dispatcher.json"
 
-// takeOverPoll is the time between two reads of a Run that an
-// interactive start waits on.
 const takeOverPoll = time.Second
 
-// noAnswerReads is how many reads, one after the other, can get no
-// answer before a wait on a Run stops: the wait of the interactive start,
-// and 'solidtrace wait'.
 const noAnswerReads = 30
 
-// start makes a queued Run with a Project and a prompt. With
-// --interactive, the Run starts in the person's take-over: the command
-// waits until its Execution runs, and prints the command that attaches
-// the person.
 func start(ctx context.Context, args []string, env Env) int {
 	flags := flag.NewFlagSet("start", flag.ContinueOnError)
 	flags.SetOutput(env.Stderr)
@@ -101,8 +91,6 @@ func start(ctx context.Context, args []string, env Env) int {
 	return 0
 }
 
-// waitUntilStarted reads the queued Run every takeOverPoll until it is not
-// queued, and gives it. It prints each new reason of the queued Run.
 func waitUntilStarted(ctx context.Context, env Env, client *dispatcherapi.Client,
 	run dispatcherapi.Run) (dispatcherapi.Run, error) {
 	reason := run.Reason
@@ -115,10 +103,6 @@ func waitUntilStarted(ctx context.Context, env Env, client *dispatcherapi.Client
 	})
 }
 
-// pollRun reads the Run every takeOverPoll until done is true for it, and
-// gives it. done gets the Run first, then each Run that a read gives. A
-// read with no answer does not end the wait, up to noAnswerReads of them
-// one after the other.
 func pollRun(ctx context.Context, env Env, client *dispatcherapi.Client, run dispatcherapi.Run,
 	done func(dispatcherapi.Run) bool) (dispatcherapi.Run, error) {
 	for !done(run) {
@@ -136,9 +120,6 @@ func pollRun(ctx context.Context, env Env, client *dispatcherapi.Client, run dis
 	return run, nil
 }
 
-// readThroughNoAnswer calls read, and calls it again after a pause while
-// it gets no answer (noAnswer), as during a restart of the Dispatcher, up
-// to noAnswerReads calls in a row.
 func readThroughNoAnswer[T any](ctx context.Context, env Env, pause time.Duration, read func() (T, error)) (T, error) {
 	for n := 1; ; n++ {
 		v, err := read()
@@ -151,8 +132,6 @@ func readThroughNoAnswer[T any](ctx context.Context, env Env, pause time.Duratio
 	}
 }
 
-// noAnswer is true when a call got no answer from the Dispatcher, or a
-// server error, as during a restart of the Dispatcher.
 func noAnswer(err error) bool {
 	if answer, ok := errors.AsType[*dispatcherapi.Error](err); ok {
 		return answer.Status/100 == 5
@@ -161,7 +140,6 @@ func noAnswer(err error) bool {
 	return network || errors.Is(err, io.ErrUnexpectedEOF)
 }
 
-// stop stops a Run.
 func stop(ctx context.Context, args []string, env Env) int {
 	flags := flag.NewFlagSet("stop", flag.ContinueOnError)
 	flags.SetOutput(env.Stderr)
@@ -188,8 +166,6 @@ func stop(ctx context.Context, args []string, env Env) int {
 	return 0
 }
 
-// switchAccount moves a Run that waits on an account limit to another
-// free account.
 func switchAccount(ctx context.Context, args []string, env Env) int {
 	flags := flag.NewFlagSet("switch-account", flag.ContinueOnError)
 	flags.SetOutput(env.Stderr)
@@ -217,9 +193,6 @@ func switchAccount(ctx context.Context, args []string, env Env) int {
 	return 0
 }
 
-// takeOver takes over a Run. For a running Run it prints the machine and
-// the command that attaches the person. A Run with no live Execution is
-// queued: its Run page shows them when the take-over Execution runs.
 func takeOver(ctx context.Context, args []string, env Env) int {
 	flags := flag.NewFlagSet("take-over", flag.ContinueOnError)
 	flags.SetOutput(env.Stderr)
@@ -254,8 +227,6 @@ func takeOver(ctx context.Context, args []string, env Env) int {
 	return 0
 }
 
-// handBack hands a taken-over Run back to the agent, with a message or
-// none.
 func handBack(ctx context.Context, args []string, env Env) int {
 	flags := flag.NewFlagSet("hand-back", flag.ContinueOnError)
 	flags.SetOutput(env.Stderr)
@@ -284,9 +255,6 @@ func handBack(ctx context.Context, args []string, env Env) int {
 	return 0
 }
 
-// printTakenOver prints the machine of a taken-over Run's take-over
-// Execution (its last Execution), where its Agent session starts or
-// continues, and the command that attaches the person there.
 func printTakenOver(w io.Writer, run dispatcherapi.Run, session string) {
 	var e dispatcherapi.Execution
 	if n := len(run.Executions); n > 0 {
@@ -296,7 +264,6 @@ func printTakenOver(w io.Writer, run dispatcherapi.Run, session string) {
 	fmt.Fprintf(w, "Attach with:\n  %s\n", e.Attach)
 }
 
-// message sends a message to a Run.
 func message(ctx context.Context, args []string, env Env) int {
 	flags := flag.NewFlagSet("message", flag.ContinueOnError)
 	flags.SetOutput(env.Stderr)
@@ -330,8 +297,6 @@ func message(ctx context.Context, args []string, env Env) int {
 	return 0
 }
 
-// interrupt interrupts the agent of a running Run, with a message or
-// none.
 func interrupt(ctx context.Context, args []string, env Env) int {
 	flags := flag.NewFlagSet("interrupt", flag.ContinueOnError)
 	flags.SetOutput(env.Stderr)
@@ -364,18 +329,10 @@ func interrupt(ctx context.Context, args []string, env Env) int {
 	return 0
 }
 
-// waitPoll is the time between two reads of the Runs that 'solidtrace
-// wait' waits on.
 const waitPoll = 15 * time.Second
 
-// runIDShape is the shape of a Run id: the Dispatcher makes 16 lower-case
-// letters and digits, and the forge accepts at most 64.
 var runIDShape = regexp.MustCompile(`^[a-z0-9]{1,64}$`)
 
-// wait reads the given Runs every waitPoll, the first time at once, until
-// one or more of them waits on a person, is done, failed, stopped or
-// closed, and prints those Runs. It looks at the state, not at a change,
-// so a Run that already waits ends the wait at the first read.
 func wait(ctx context.Context, args []string, env Env) int {
 	flags := flag.NewFlagSet("wait", flag.ContinueOnError)
 	flags.SetOutput(env.Stderr)
@@ -442,8 +399,6 @@ func wait(ctx context.Context, args []string, env Env) int {
 	}
 }
 
-// endsTheWait is true for a Run that waits on a person, is done, failed,
-// stopped or closed.
 func endsTheWait(r dispatcherapi.Run) bool {
 	switch r.State {
 	case dispatcherapi.StateWaitingOnPerson, dispatcherapi.StateDone, dispatcherapi.StateFailed,
@@ -453,12 +408,8 @@ func endsTheWait(r dispatcherapi.Run) bool {
 	return r.ClosedAt != nil
 }
 
-// labelWidth is the width of the label column of printEndedRun.
 const labelWidth = 10
 
-// printEndedRun prints a Run that ended the wait. The reason, the question
-// and the summary are agent text: each line after the first is indented
-// under the first, so that a line of the text cannot look like a label.
 func printEndedRun(out io.Writer, r dispatcherapi.Run) {
 	indent := "\n" + strings.Repeat(" ", labelWidth)
 	field := func(label, text string) {
@@ -477,8 +428,6 @@ func printEndedRun(out io.Writer, r dispatcherapi.Run) {
 	field("Link:", r.URL)
 }
 
-// plainText is s with each character that a terminal does not print,
-// other than a new line, written as its Go escape, such as \x1b.
 func plainText(s string) string {
 	var b strings.Builder
 	for _, r := range strings.TrimSpace(s) {
@@ -492,7 +441,6 @@ func plainText(s string) string {
 	return b.String()
 }
 
-// runs is 'runs list' and 'runs get <id>'.
 func runs(ctx context.Context, args []string, env Env) int {
 	if len(args) == 0 || (args[0] != "list" && args[0] != "get") {
 		fmt.Fprintln(env.Stderr, "solidtrace runs: give list, or get RUN_ID")
@@ -547,7 +495,6 @@ func runs(ctx context.Context, args []string, env Env) int {
 	return 0
 }
 
-// runHelp is the next steps for a Run in its state.
 func runHelp(r dispatcherapi.Run) []string {
 	if r.ClosedAt != nil {
 		return nil
@@ -572,9 +519,6 @@ func runHelp(r dispatcherapi.Run) []string {
 	return nil
 }
 
-// environmentHelp is the next steps for a dev environment: it takes no
-// message, hand-back or take-over, and it is never continued after it
-// ended.
 func environmentHelp(r dispatcherapi.Run) []string {
 	switch r.State {
 	case dispatcherapi.StateDone, dispatcherapi.StateFailed, dispatcherapi.StateStopped:
@@ -584,7 +528,6 @@ func environmentHelp(r dispatcherapi.Run) []string {
 		"Run `solidtrace stop " + r.ID + "` to end the dev environment"}
 }
 
-// waitHelp is the next step that waits on the Run id.
 func waitHelp(id string) string {
 	return "Run `solidtrace wait " + id + "` in the background to wait until the Run needs a person or ends"
 }
@@ -642,7 +585,6 @@ func printRun(out io.Writer, r dispatcherapi.Run) {
 	}
 }
 
-// firstLine is the first line of s, cut to at most n characters.
 func firstLine(s string, n int) string {
 	line, _, more := strings.Cut(strings.TrimSpace(s), "\n")
 	runes := []rune(line)
@@ -655,9 +597,6 @@ func firstLine(s string, n int) string {
 	return line
 }
 
-// parseInterspersed parses flags that come before, between or after the
-// positional arguments. After "--", each argument is positional, also one
-// that starts with "-".
 func parseInterspersed(flags *flag.FlagSet, args []string) ([]string, bool) {
 	var positional []string
 	for {
@@ -677,8 +616,6 @@ func parseInterspersed(flags *flag.FlagSet, args []string) ([]string, bool) {
 	}
 }
 
-// dispatcher is the client of the Dispatcher at given, or else at the URL
-// that an earlier --dispatcher kept. A given URL is kept for later.
 func (env Env) dispatcher(given string) (*dispatcherapi.Client, error) {
 	var kept keptDispatcher
 	if given != "" {
@@ -710,7 +647,6 @@ type keptDispatcher struct {
 	URL string `json:"url"`
 }
 
-// keptDispatcherURL is the Dispatcher URL that an earlier --dispatcher kept.
 func keptDispatcherURL(configDir string) (string, error) {
 	path := filepath.Join(configDir, dispatcherFile)
 	data, err := os.ReadFile(path)

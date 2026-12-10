@@ -14,17 +14,13 @@ import (
 
 var handedBackLine = regexp.MustCompile(`(?m)^Run (\S+) is handed back\. The take-over ends`)
 
-// continuedRun is a Run that a person started in a terminal, and that a
-// headless Execution continued to its PR after the take-over ended.
 type continuedRun struct {
 	id       string
 	terminal string
 	run      dispatcherapi.Run
-	// seen is the headless agent's look at its checkout (lookStep).
-	seen func(name string) string
+	seen     func(name string) string
 }
 
-// startInteractive starts a Run in a terminal for Ana, and gives its id.
 func startInteractive(t *testing.T, env *factorytest.Env, ana *factorytest.Person) string {
 	t.Helper()
 	got := ana.CLI("start", "--dispatcher", env.URL(), "--project", "shop", "--interactive", "Fix the cart total")
@@ -35,8 +31,6 @@ func startInteractive(t *testing.T, env *factorytest.Env, ana *factorytest.Perso
 	return m[1]
 }
 
-// startInTerminal starts a Run in a terminal for Ana, and gives the Run's
-// id and the terminal, when the harness's screen shows screen.
 func startInTerminal(t *testing.T, env *factorytest.Env, ana *factorytest.Person, screen string) (id, terminal string) {
 	t.Helper()
 	id = startInteractive(t, env, ana)
@@ -50,14 +44,6 @@ func startInTerminal(t *testing.T, env *factorytest.Env, ana *factorytest.Person
 	return id, terminal
 }
 
-// continueFromTerminalToPR starts a Run in a terminal, where the person
-// types typed. typed makes person.txt, and does not commit it. end ends
-// the take-over, and gives the message to the agent. The headless
-// Execution after it commits person.txt and opens the PR. The function
-// checks that the headless Execution resumes the Agent session of the
-// terminal with person.txt back and not committed, and with the message.
-// It also checks that the Run is done with its PR, from its branch, with
-// person.txt.
 func continueFromTerminalToPR(t *testing.T, env *factorytest.Env, ana *factorytest.Person, typed, message string,
 	end func(id, terminal string)) continuedRun {
 	t.Helper()
@@ -105,7 +91,6 @@ func continueFromTerminalToPR(t *testing.T, env *factorytest.Env, ana *factoryte
 	return continuedRun{id: id, terminal: terminal, run: run, seen: seen}
 }
 
-// handBack hands the Run back with message through the CLI.
 func handBack(t *testing.T, env *factorytest.Env, ana *factorytest.Person, id, message string) {
 	t.Helper()
 	got := ana.CLI("hand-back", "--dispatcher", env.URL(), id, message)
@@ -114,11 +99,6 @@ func handBack(t *testing.T, env *factorytest.Env, ana *factorytest.Person, id, m
 	}
 }
 
-// The hand-back, through the CLI, the Dispatcher and the wrappers: the
-// person starts a Run in a terminal, changes a file with no commit, and
-// hands the Run back with a message. The hand-back command ends the
-// take-over with the save, and a headless Execution resumes the same
-// Agent session with the message and the change, and opens the PR.
 func TestAHandBackEndsTheTakeOverAndAHeadlessExecutionContinuesWithTheWorkAndOpensThePR(t *testing.T) {
 	env, ana := newEnv(t)
 	c := continueFromTerminalToPR(t, env, ana, "echo mine >person.txt", "Open the PR",
@@ -138,10 +118,6 @@ func TestAHandBackEndsTheTakeOverAndAHeadlessExecutionContinuesWithTheWorkAndOpe
 	}
 }
 
-// A hand-back that comes while the take-over's setup runs waits for the
-// terminal. An end of the setup would save nothing, so the work that the
-// checkout has would go with the machine. The terminal starts, then the
-// hand-back ends the take-over, and a headless Execution continues.
 func TestAHandBackDuringTheTakeOversSetupWaitsForTheTerminal(t *testing.T) {
 	env, ana := newEnv(t)
 	dir := env.Runner.SharedDir("setup-" + filepath.Base(t.TempDir()))

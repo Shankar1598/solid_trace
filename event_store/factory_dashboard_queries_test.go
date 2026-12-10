@@ -9,11 +9,6 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// The four Charts of Console's starter Factory Dashboard. Console keeps
-// their Queries in config/factory_dashboard_queries.yml; the tests run them
-// here, on closed run events, so that a Query that EventStore cannot run, or
-// that counts a repeated closed event twice, fails.
-
 type dashboardChart struct {
 	Title string `yaml:"title"`
 	Query string `yaml:"query"`
@@ -41,8 +36,6 @@ func dashboardCharts(t *testing.T) map[string]string {
 	return queries
 }
 
-// closedRunEvent is the closed event of a Run in the file given, as
-// EventStore stores it.
 func closedRunEvent(t *testing.T, file, runID, project, reason string, tokens, toPR, toOutcome, interventions int) string {
 	t.Helper()
 	return logJSON(t, "Run "+runID+": closed", languageAt(10, 10), map[string]any{
@@ -53,8 +46,6 @@ func closedRunEvent(t *testing.T, file, runID, project, reason string, tokens, t
 	})
 }
 
-// chartValues runs a Chart's Query for the day of the Logs, with the Project
-// filter set to projects, and returns the number of each row.
 func chartValues(t *testing.T, env *TestEnv, query string, projects ...string) []float64 {
 	t.Helper()
 	req := queryRequest{Query: query, From: languageAt(0, 0), To: languageAt(0, 0).AddDate(0, 0, 1)}
@@ -103,11 +94,6 @@ func TestTheFactoryDashboardChartsRunAndCountEachRunOnce(t *testing.T) {
 	charts := dashboardCharts(t)
 
 	env.Clock.Set(languageAt(10, 29))
-	// Run a: merged, 100 tokens, 2 h, 3 interventions. Its closed event comes
-	// twice, as the Dispatcher's sender can send it. Run b: merged, 300 tokens,
-	// 1 h, 4 interventions. Run c: declined, 7 interventions, of the other Project.
-	// A closed event that the Agent Project's key sent is in the file otel,
-	// and no Chart counts it.
 	a := closedRunEvent(t, "runs/run_a", "run_a", "shop", "pr_merged", 100, 3600, 3600, 3)
 	b := closedRunEvent(t, "runs/run_b", "run_b", "shop", "pr_merged", 300, 3600, 0, 4)
 	c := closedRunEvent(t, "runs/run_c", "run_c", "api", "pr_declined", 50, 600, 600, 7)
@@ -119,7 +105,6 @@ func TestTheFactoryDashboardChartsRunAndCountEachRunOnce(t *testing.T) {
 	assertChartValue(t, "acceptance", chartValues(t, env, charts["Acceptance rate"]), 200.0/3)
 	assertChartValue(t, "interventions", chartValues(t, env, charts["Interventions for each Run"]), 14.0/3)
 
-	// The Project filter picks the Runs of its Projects.
 	assertChartValue(t, "acceptance of shop", chartValues(t, env, charts["Acceptance rate"], "shop"), 100)
 	assertChartValue(t, "interventions of api", chartValues(t, env, charts["Interventions for each Run"], "api"), 7)
 	assertChartValue(t, "interventions of shop and api", chartValues(t, env, charts["Interventions for each Run"], "shop", "api"), 14.0/3)

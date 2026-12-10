@@ -66,7 +66,6 @@ describe('value ticks', () => {
 })
 
 describe('value labels', () => {
-  /** The labels a value axis shows for values up to max. */
   const labels = (max: number) => {
     const { ticks, step } = valueTicks(0, max)
     return ticks.map(tickLabel(step))
@@ -93,8 +92,6 @@ describe('value labels', () => {
     }
   })
 
-  // Compact units differ by locale: lakh and crore in India, 万 and 億 in
-  // Japan. A tick reads exactly whatever unit the viewer's locale picks.
   const labelsIn = (locale: string, max: number) => {
     const { ticks, step } = valueTicks(0, max)
     return ticks.map(tickLabel(step, locale))
@@ -148,7 +145,6 @@ describe('values in a tooltip or a stat tile', () => {
 
 describe('time labels near the edges', () => {
   it('leave out a label that would run past the chart, keeping those that fit', () => {
-    // A plot from 40 to 588 px of a 600 px chart, over 0–100; each label is 72 px wide.
     expect(ticksInside([0, 25, 50, 75, 98], [0, 100], [40, 588], 600, 36)).toEqual([0, 25, 50, 75])
     expect(ticksInside([0, 50, 100], [0, 100], [10, 588], 600, 36)).toEqual([50])
   })

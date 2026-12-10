@@ -1,8 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # A delete of a Factory memory file, as the Factory memory page's delete
-  # makes it.
   class DeleteMemory < Base
     include MemoryTool
 

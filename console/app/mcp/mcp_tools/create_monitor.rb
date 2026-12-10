@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # Makes a Monitor with its Integrations, as the New Monitor form does.
   class CreateMonitor < Base
     include MonitorTool
 

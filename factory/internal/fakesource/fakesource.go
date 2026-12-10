@@ -1,8 +1,3 @@
-// Package fakesource is the fake webhook source of Seam 3: a connection
-// kind "fake" whose webhooks a test signs and sends, and whose API state
-// (the changes that the Dispatcher has not acted on) a test sets. The
-// tracker and forge kinds (Notion, Linear, Bitbucket) follow the same
-// contract with their own signature and delivery headers.
 package fakesource
 
 import (
@@ -21,49 +16,32 @@ import (
 	"github.com/solidtrace/factory/dispatcher"
 )
 
-// Kind is the connection kind of the fake source.
 const Kind = "fake"
 
-// OtherKind is a second kind of the fake source, with the same
-// signature, deliveries and API, for a test of a webhook URL whose
-// <kind> is not the connection's kind.
 const OtherKind = "fakeother"
 
-// The headers of a delivery. The signature is "sha256=" and the hex
-// HMAC-SHA256 of the raw body, as Bitbucket's.
 const (
 	SignatureHeader = "Fake-Signature"
 	DeliveryHeader  = "Fake-Delivery"
 )
 
-// Backstop is how often the Dispatcher's timer reconciles a fake
-// connection.
 const Backstop = 5 * time.Minute
 
-// Window is the age at which a delivery's timestamp is too old, as
-// Linear's webhookTimestamp.
 const Window = 60 * time.Second
 
-// Body is a delivery's body. Entity "" announces a change of the whole
-// source. Timestamp (Unix ms, 0 is none) must be within Window of the
-// Dispatcher's clock.
 type Body struct {
 	Entity    string `json:"entity"`
 	Timestamp int64  `json:"timestamp,omitempty"`
 	Padding   string `json:"padding,omitempty"`
 }
 
-// Reconcile is one reconcile step that the Dispatcher ran.
 type Reconcile struct {
 	Connection string
 	Entity     string
-	// Acted are the changes that the step found and acted on.
-	Acted []string
-	// Failed is true for a step that FailNext made fail.
-	Failed bool
+	Acted      []string
+	Failed     bool
 }
 
-// Source is the fake source's API, for all fake connections together.
 type Source struct {
 	mu         sync.Mutex
 	changes    []change
@@ -73,11 +51,8 @@ type Source struct {
 	fail       int
 }
 
-// New is a source with no changes.
 func New() *Source { return &Source{changed: make(chan struct{})} }
 
-// Change makes a change of entity at the connection's service, which the
-// next reconcile step of entity (or of the whole connection) finds.
 func (s *Source) Change(connection, entity string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -89,15 +64,12 @@ func (s *Source) Change(connection, entity string) {
 
 type change struct{ connection, entity string }
 
-// Reconciles are the reconcile steps so far, oldest first.
 func (s *Source) Reconciles() []Reconcile {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return slices.Clone(s.reconciles)
 }
 
-// WaitFor waits up to 10 s for a reconcile step that matches, and gives
-// it.
 func (s *Source) WaitFor(match func(Reconcile) bool) (Reconcile, bool) {
 	deadline := time.After(10 * time.Second)
 	for {
@@ -117,7 +89,6 @@ func (s *Source) WaitFor(match func(Reconcile) bool) (Reconcile, bool) {
 	}
 }
 
-// Hold makes each reconcile step wait until release.
 func (s *Source) Hold() (release func()) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -136,29 +107,22 @@ func (s *Source) Hold() (release func()) {
 	}
 }
 
-// FailNext makes the next n reconcile steps fail, as when the service's
-// API answers 5xx or its rate limit is reached. A failed step acts on
-// nothing.
 func (s *Source) FailNext(n int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.fail = n
 }
 
-// ErrFailed is the error of a step that FailNext made fail.
 var ErrFailed = errors.New("the fake source's API failed")
 
-// Sign is the signature header's value for body with secret.
 func Sign(secret string, body []byte) string {
 	mac := hmac.New(sha256.New, []byte(secret))
 	mac.Write(body)
 	return "sha256=" + hex.EncodeToString(mac.Sum(nil))
 }
 
-// WebhookKind is the fake source as a kind of the Dispatcher's webhooks.
 func (s *Source) WebhookKind() dispatcher.WebhookKind { return kind{s, Kind} }
 
-// OtherWebhookKind is the fake source as the kind OtherKind.
 func (s *Source) OtherWebhookKind() dispatcher.WebhookKind { return kind{s, OtherKind} }
 
 type kind struct {

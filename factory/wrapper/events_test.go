@@ -7,7 +7,6 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// kinds are the event kinds of events, in order.
 func kinds(events []map[string]any) []string {
 	var got []string
 	for _, ev := range events {
@@ -16,13 +15,8 @@ func kinds(events []map[string]any) []string {
 	return got
 }
 
-// placedReason is the reason of the Dispatcher's queued event when the
-// Runner places an Execution before its wrapper's task call.
 const placedReason = "starting on a machine: the Runner placed the Execution, and the wrapper has not started it yet"
 
-// withoutPlaced are the events with no placement event. The fake Runner
-// places each Execution as it starts its wrapper, so the placement event
-// comes before the task call nearly always, but not always.
 func withoutPlaced(events []map[string]any) []map[string]any {
 	return slices.DeleteFunc(slices.Clone(events), func(ev map[string]any) bool {
 		return ev["event.kind"] == "queued" && ev["run.reason"] == placedReason
@@ -51,9 +45,6 @@ func TestARunIsDoneWhileEventStoreIsDownAndItsEventsArriveInOrderWhenItIsBack(t 
 	}
 
 	env.SolidTrace.EventStoreDown(false)
-	// The second queued event is the Dispatcher's: it gives the Run the reason
-	// for the wait for a VM. A third queued event, of the placement, gives
-	// the reason that it starts.
 	var all []map[string]any
 	waitUntil(t, "the execution_ended event", func() bool {
 		all = env.RunEvents(id)
@@ -142,7 +133,6 @@ func TestAWrapperThatExitsBeforeItsEndCallSendsItsExitCodeOnTheExecutionEndedEve
 	id := start(t, env, ana, "Fix the cart")
 
 	run := waitFor(t, env, ana, id, dispatcherapi.StateFailed)
-	// The wrapper did not ask for its task, so the Execution never started.
 	var events []map[string]any
 	waitUntil(t, "the execution_ended event", func() bool {
 		events = withoutPlaced(env.RunEvents(id))

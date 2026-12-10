@@ -14,11 +14,8 @@ import (
 	"github.com/google/uuid"
 )
 
-// nilBatch is the ingest_cursor of a Project Log processing has stored
-// nothing for: the nil UUID.
 const nilBatch = "00000000-0000-0000-0000-000000000000"
 
-// ingestedPage is the answer to a run with after_batch.
 type ingestedPage struct {
 	Logs         []listedLog `json:"logs"`
 	NextCursor   *string     `json:"next_cursor"`
@@ -26,9 +23,6 @@ type ingestedPage struct {
 	Total        int         `json:"total"`
 }
 
-// runAfterBatch runs a Query of Project 123 for the Logs ingested after the
-// Log batch afterBatch, "" to arm a Monitor, with any more of the request in
-// extra.
 func runAfterBatch(t *testing.T, env *TestEnv, query, afterBatch string, extra map[string]any) ingestedPage {
 	t.Helper()
 	body := map[string]any{"query": query, "after_batch": afterBatch}
@@ -52,9 +46,6 @@ func runAfterBatch(t *testing.T, env *TestEnv, query, afterBatch string, extra m
 	return page
 }
 
-// matchMonitor runs a Query as a Match monitor does: armed with an empty
-// after_batch, then each run reads the Logs ingested after the last run's
-// ingest_cursor, and keeps the new one.
 type matchMonitor struct {
 	t      *testing.T
 	env    *TestEnv
@@ -71,8 +62,6 @@ func armMonitor(t *testing.T, env *TestEnv, query string) *matchMonitor {
 	return &matchMonitor{t: t, env: env, query: query, cursor: page.IngestCursor}
 }
 
-// run runs the Monitor's Query once, with any more of the request in extra,
-// and returns the messages of the Logs it read, newest first.
 func (m *matchMonitor) run(extra map[string]any) []string {
 	m.t.Helper()
 	page := runAfterBatch(m.t, m.env, m.query, m.cursor, extra)
@@ -87,8 +76,6 @@ func TestAMatchMonitorReadsTheLogsIngestedSinceItsLastRun(t *testing.T) {
 	at := func(minute int) time.Time { return testNow.Add(time.Duration(minute) * time.Minute) }
 	env.Clock.Set(at(-1))
 
-	// Armed before Log processing has stored anything for the Project, a
-	// Monitor goes from the nil batch, and reads everything stored after.
 	first := armMonitor(t, env, "")
 	if first.cursor != nilBatch {
 		t.Errorf("Expected a Project with nothing stored to arm at the nil batch, got %q", first.cursor)
@@ -113,7 +100,6 @@ func TestAMatchMonitorReadsTheLogsIngestedSinceItsLastRun(t *testing.T) {
 		t.Errorf("Expected both Monitors to move to the same new cursor, got %q and %q (armed at %q)", first.cursor, second.cursor, armed)
 	}
 
-	// Nothing new: the next run reads none, and keeps the cursor.
 	cursor := second.cursor
 	if got := second.run(nil); len(got) != 0 {
 		t.Errorf("Expected a run with nothing new to read none, got %v", got)
@@ -136,8 +122,6 @@ func TestAMatchMonitorReadsLateLogsWhateverTheirTimeAndTheRange(t *testing.T) {
 	yesterday := func(hour, minute int) time.Time { return today(hour, minute).AddDate(0, 0, -1) }
 	env.Clock.Set(today(12, 29))
 	monitor := armMonitor(t, env, "")
-	// The last quarter hour, as a Threshold monitor reads: it holds none
-	// of the late Logs, and a run after a batch reads them all the same.
 	quarterHour := map[string]any{"from": today(12, 15), "to": today(12, 30)}
 
 	postAndProcess(t, env,
@@ -149,7 +133,6 @@ func TestAMatchMonitorReadsLateLogsWhateverTheirTimeAndTheRange(t *testing.T) {
 		t.Errorf("Expected the late Logs read with the new one, %v, got %v", want, got)
 	}
 
-	// One more late Log of yesterday's hour 10.
 	postAndProcess(t, env, logJSON(t, "late yesterday ten", yesterday(10, 20), nil))
 	if got, want := monitor.run(quarterHour), []string{"late yesterday ten"}; !slices.Equal(got, want) {
 		t.Errorf("Expected only the new late Log, %v, got %v", want, got)
@@ -165,7 +148,6 @@ func TestTheLogsIngestedAfterABatchAreFilteredWhateverTheirTime(t *testing.T) {
 
 	at := func(hour, minute int) time.Time { return time.Date(2026, 10, 2, hour, minute, 0, 0, time.UTC) }
 	env.Clock.Set(at(10, 29))
-	// A Log of hour 10 stored before the Monitor is armed is never read.
 	postAndProcess(t, env, logJSON(t, "before", at(10, 5), map[string]any{"user": "ada"}))
 	armed := armMonitor(t, env, "").cursor
 	postAndProcess(t, env, logJSON(t, "ten", at(10, 40), map[string]any{"user": "ada", "status": 500}))
@@ -177,7 +159,6 @@ func TestTheLogsIngestedAfterABatchAreFilteredWhateverTheirTime(t *testing.T) {
 		``:                    {"eleven", "ten", "late"},
 		`where user == "ada"`: {"ten", "late"},
 		`where status >= 500`: {"ten"},
-		// The message is read only for the Logs the rest keep.
 		`where user == "ada" and message startswith "t"`: {"ten"},
 		`where user == "ada" | search "LATE"`:            {"late"},
 	}
@@ -190,7 +171,6 @@ func TestTheLogsIngestedAfterABatchAreFilteredWhateverTheirTime(t *testing.T) {
 		}
 	}
 
-	// A restart reads the same.
 	env.Reopen(t)
 	for query := range queries {
 		if got := read(query); !reflect.DeepEqual(got, want[query]) {
@@ -205,9 +185,6 @@ func TestNoLogIsMissedOrReadTwiceWhenRequestsStoreTheirBatchesOutOfOrder(t *test
 	env.Clock.Set(testNow.Add(-time.Minute))
 	monitor := armMonitor(t, env, "")
 
-	// Two requests at once: the first is normalised first, so its Log has
-	// the lower id, but the second stores its batch first, and Log
-	// processing stores it before the first's batch is there.
 	first := logAt(t, "first request", "2026-10-02T11:50:00Z")
 	second := logAt(t, "second request", "2026-10-02T11:40:00Z")
 	storeLogBatch(t, env, 123, second)
@@ -221,7 +198,6 @@ func TestNoLogIsMissedOrReadTwiceWhenRequestsStoreTheirBatchesOutOfOrder(t *test
 		t.Errorf("Expected the first request's Log, stored later with a lower id, got %v", got)
 	}
 
-	// The other order: both batches are stored before Log processing runs.
 	third, fourth := logAt(t, "third request", "2026-10-02T11:30:00Z"), logAt(t, "fourth request", "2026-10-02T11:35:00Z")
 	storeLogBatch(t, env, 123, third)
 	storeLogBatch(t, env, 123, fourth)
@@ -239,8 +215,6 @@ func TestEveryLogOfConcurrentRequestsIsReadByExactlyOneRun(t *testing.T) {
 	defer env.Cleanup()
 	monitor := armMonitor(t, env, "")
 
-	// Two senders post at once, while Log processing runs in the
-	// background and the Monitor runs again and again.
 	const senders, requests = 2, 25
 	var sending sync.WaitGroup
 	for sender := range senders {
@@ -320,10 +294,6 @@ func TestLogsNotYetProcessedAreReadByTheNextRun(t *testing.T) {
 	}
 }
 
-// A power loss can lose the Log processing cursor's NoSync write after a run
-// was given it. The cursor is then behind the Monitor's, and the batches
-// between go again: the Monitor read their Logs already, so its cursor
-// stays where it is.
 func TestAMatchMonitorsCursorNeverMovesBackWhenTheProcessingCursorDoes(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
@@ -381,8 +351,6 @@ func TestARunAfterABatchFiltersCountsPastItsLimitAndTakesOnlyLogRows(t *testing.
 		t.Errorf("Expected no warnings, got %v of %d", messages(page.Logs), page.Total)
 	}
 
-	// The Logs read are as any run lists them: the batch they came in isn't
-	// a Field, and a sender's own batch Attribute is kept.
 	page = runAfterBatch(t, env, errors, armed, map[string]any{"limit": 1})
 	if len(page.Logs) != 1 || !reflect.DeepEqual(page.Logs[0], latestLogs(t, env, 123, 1)[0]) {
 		t.Errorf("Expected the Log as a run lists it, got %+v", page.Logs)
@@ -409,8 +377,6 @@ func TestARunAfterABatchFiltersCountsPastItsLimitAndTakesOnlyLogRows(t *testing.
 		t.Errorf("Expected batch in a Query to be the sender's Attribute, got %v", rows)
 	}
 
-	// Only a Query of Log rows runs after a batch, armed or not; a Query
-	// with mistakes, and an after_batch that isn't a batch id, answer 400.
 	for _, after := range []string{"", armed} {
 		for _, query := range []string{`summarize count()`, `where level == "error" | project message`} {
 			answer := answerOf(t, env, "/api/123/logs/query", map[string]any{"query": query, "after_batch": after}, 400)
@@ -423,8 +389,6 @@ func TestARunAfterABatchFiltersCountsPastItsLimitAndTakesOnlyLogRows(t *testing.
 			t.Errorf("Expected a Query with mistakes after %q to list them, got %s", after, mustMarshal(t, answer))
 		}
 	}
-	// A null after_batch is neither absent nor "": a Monitor that sends
-	// its unset cursor must not get an ordinary run back.
 	for _, after := range []any{"not a batch", "1234", 5, nil} {
 		body := map[string]any{"query": ``, "after_batch": after, "from": allTime.from, "to": allTime.to}
 		if status, raw := postQueryApp(t, env, "/api/123/logs/query", body); status != 400 || !strings.Contains(string(raw), "after_batch must be") {

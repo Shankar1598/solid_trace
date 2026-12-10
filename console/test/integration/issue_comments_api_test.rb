@@ -2,11 +2,6 @@
 
 require "test_helper"
 
-# Seam 2: the Dispatcher adds a comment to an Issue, such as an Issue Run's
-# cause report, with POST /api/issue_comments and a token with
-# issues:comment. A comment from the Dispatcher's token, or from one of its
-# child tokens, shows "Factory" with the Run's link as its author, not the
-# Admin who made the token.
 class IssueCommentsApiTest < ActionDispatch::IntegrationTest
   include IntegrationTestHelper
 
@@ -25,8 +20,6 @@ class IssueCommentsApiTest < ActionDispatch::IntegrationTest
     @dispatcher, @secret = ApiToken.issue!(user: @admin, name: "Dispatcher", scopes: DISPATCHER_SCOPES,
                                            organization_id: @acme.id, expires_at: 30.days.from_now)
   end
-
-  # Factory comments
 
   test "the Dispatcher's token adds a comment that shows Factory with the Run's link as its author" do
     assert_difference -> { @issue.comments.count }, 1 do
@@ -92,8 +85,6 @@ class IssueCommentsApiTest < ActionDispatch::IntegrationTest
     assert_equal "The cause.", comment["body"]
   end
 
-  # A person's token with issues:comment comments as that person.
-
   test "a person's own token with issues:comment adds the comment as that person, and cannot link a Run" do
     _, mine = ApiToken.issue!(user: @member, name: "Mine", scopes: [ "issues:comment" ], organization_id: @acme.id)
 
@@ -106,8 +97,6 @@ class IssueCommentsApiTest < ActionDispatch::IntegrationTest
     assert_equal({ "name" => "Mo" }, response.parsed_body.dig("comment", "author"))
     assert_equal "Mo", issue_page_comments.sole.dig("user", "name")
   end
-
-  # Refusals
 
   test "a token without issues:comment cannot add the comment" do
     _, mcp = ApiToken.issue!(user: @admin, name: "MCP", scopes: [ "mcp" ], organization_id: @acme.id)

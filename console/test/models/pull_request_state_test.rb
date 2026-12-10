@@ -2,8 +2,6 @@
 
 require "test_helper"
 
-# The state of each PR of an Agent Project's Review records, and the forge
-# tokens of the Agent Project with which PullRequestStatesJob reads them.
 class PullRequestStateTest < ActiveSupport::TestCase
   PR = "https://bitbucket.org/acme/shop/pull-requests/7"
 
@@ -35,8 +33,6 @@ class PullRequestStateTest < ActiveSupport::TestCase
 
     assert_equal after_review, PullRequestState.answer(@project, PR)["after_review"]
   end
-
-  # After the review
 
   def commit(sha, at: Time.utc(2026, 12, 1, 8), subject: "A change", parents: [ "0" * 40 ])
     Forge::Commit.new(sha: sha, at: at, subject: subject, parents: parents)

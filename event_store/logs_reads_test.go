@@ -12,8 +12,6 @@ import (
 	"time"
 )
 
-// listLatest lists Project 123's latest Logs through the query app without
-// failing the test, so that it can run in its own goroutine.
 func listLatest(env *TestEnv) ([]string, error) {
 	raw, err := json.Marshal(queryRequest{From: allTime.from, To: allTime.to, Limit: 100})
 	if err != nil {
@@ -36,9 +34,6 @@ func listLatest(env *TestEnv) ([]string, error) {
 	return messages(page.Logs), nil
 }
 
-// startLongRead starts an SQL query of Project 123 that runs until it is
-// cancelled, and waits a moment for it to begin. It returns the cancel, and
-// where the read's error arrives.
 func startLongRead(t *testing.T, env *TestEnv) (context.CancelFunc, <-chan error) {
 	t.Helper()
 	setSQLQueries(t, env, true)
@@ -65,7 +60,6 @@ func TestALongReadHoldsUpNeitherLogProcessingNorOtherReads(t *testing.T) {
 	cancel, longRead := startLongRead(t, env)
 	defer cancel()
 
-	// Log processing stores new Logs, and another read lists them.
 	postLogs(t, env, "application/json", logJSON(t, "while reading", testNow, nil))
 	type listing struct {
 		messages []string
@@ -100,7 +94,6 @@ func TestALongReadHoldsUpNeitherLogProcessingNorOtherReads(t *testing.T) {
 	default:
 	}
 
-	// Cancelling the read stops its query.
 	cancel()
 	select {
 	case err := <-longRead:

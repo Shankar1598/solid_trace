@@ -1,7 +1,3 @@
-# A raw_exec task with the wrapper's workload identity in a file, as the Nomad Runner
-# gives it. As root it reads the JWT; as the run user it cannot, and it cannot reach
-# the task's directory (the wrapper's own files), and the task's environment has no
-# token. The task prints PASS or the first problem.
 job "identity-file-check" {
   type = "batch"
 

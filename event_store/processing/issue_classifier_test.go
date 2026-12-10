@@ -4,10 +4,6 @@ import (
 	"testing"
 )
 
-// ---------------------------------------------------------------------------
-// classifyIssue — integration of all sub-functions
-// ---------------------------------------------------------------------------
-
 func TestClassifyIssue_BasicException(t *testing.T) {
 	payload := map[string]interface{}{
 		"exception": map[string]interface{}{
@@ -48,7 +44,6 @@ func TestClassifyIssue_CustomFingerprint(t *testing.T) {
 
 	result := classifyIssue(payload)
 
-	// Custom fingerprint should differ from default
 	defaultResult := classifyIssue(map[string]interface{}{
 		"message": "Something went wrong",
 	})
@@ -66,7 +61,6 @@ func TestClassifyIssue_CustomFingerprintWithDefault(t *testing.T) {
 
 	result := classifyIssue(payload)
 
-	// Should include the default fingerprint components AND the extra salt
 	defaultResult := classifyIssue(map[string]interface{}{
 		"message": "Something went wrong",
 	})
@@ -75,10 +69,6 @@ func TestClassifyIssue_CustomFingerprintWithDefault(t *testing.T) {
 		t.Errorf("fingerprint with extra salt should differ from pure default")
 	}
 }
-
-// ---------------------------------------------------------------------------
-// extractTitle
-// ---------------------------------------------------------------------------
 
 func TestExtractTitle_ExceptionMapWithValues(t *testing.T) {
 	payload := map[string]interface{}{
@@ -97,7 +87,6 @@ func TestExtractTitle_ExceptionMapWithValues(t *testing.T) {
 }
 
 func TestExtractTitle_ExceptionArray(t *testing.T) {
-	// Some SDKs send exception as a bare array (not wrapped in {values: [...]})
 	payload := map[string]interface{}{
 		"exception": []interface{}{
 			map[string]interface{}{
@@ -229,10 +218,6 @@ func TestExtractTitle_TruncatesLongTitle(t *testing.T) {
 		t.Errorf("expected title to be truncated to 250 chars, got %d", len(got))
 	}
 }
-
-// ---------------------------------------------------------------------------
-// extractCulprit
-// ---------------------------------------------------------------------------
 
 func TestExtractCulprit_ExplicitCulprit(t *testing.T) {
 	payload := map[string]interface{}{
@@ -415,7 +400,6 @@ func TestExtractCulprit_StacktraceNativePlatform(t *testing.T) {
 }
 
 func TestExtractCulprit_FramePlatformOverridesEventPlatform(t *testing.T) {
-	// Frame-level platform takes precedence over event-level
 	payload := map[string]interface{}{
 		"platform": "ruby",
 		"exception": map[string]interface{}{
@@ -440,7 +424,6 @@ func TestExtractCulprit_FramePlatformOverridesEventPlatform(t *testing.T) {
 	}
 
 	got := extractCulprit(payload)
-	// Should use JS format because the frame overrides platform
 	assertEqual(t, "culprit", "onClick(app.js:10)", got)
 }
 
@@ -480,7 +463,6 @@ func TestExtractCulprit_PrefersInAppFrame(t *testing.T) {
 	}
 
 	got := extractCulprit(payload)
-	// Should pick the in_app frame (scanning from end), which is "validate"
 	assertEqual(t, "culprit", "validate in app/models/user.rb:20", got)
 }
 
@@ -541,7 +523,6 @@ func TestExtractCulprit_SyntheticMechanismReturnsEmpty(t *testing.T) {
 }
 
 func TestExtractCulprit_TopLevelStacktrace(t *testing.T) {
-	// Some SDKs put stacktrace at the top level, not inside exceptions
 	payload := map[string]interface{}{
 		"platform": "ruby",
 		"stacktrace": map[string]interface{}{
@@ -656,10 +637,6 @@ func TestExtractCulprit_Empty(t *testing.T) {
 	assertEqual(t, "culprit", "", got)
 }
 
-// ---------------------------------------------------------------------------
-// determineKind
-// ---------------------------------------------------------------------------
-
 func TestDetermineKind_CSPReport(t *testing.T) {
 	payload := map[string]interface{}{
 		"csp-report": map[string]interface{}{},
@@ -699,7 +676,6 @@ func TestDetermineKind_Default(t *testing.T) {
 }
 
 func TestDetermineKind_CSPReportTakesPrecedence(t *testing.T) {
-	// If both csp-report and exception exist, CSP wins
 	payload := map[string]interface{}{
 		"csp-report": map[string]interface{}{},
 		"exception": map[string]interface{}{
@@ -710,10 +686,6 @@ func TestDetermineKind_CSPReportTakesPrecedence(t *testing.T) {
 	got := determineKind(payload)
 	assertEqual(t, "kind", "csp", got)
 }
-
-// ---------------------------------------------------------------------------
-// computeFingerprint
-// ---------------------------------------------------------------------------
 
 func TestComputeFingerprint_DefaultIsStable(t *testing.T) {
 	fp1 := computeFingerprint("Error: boom", "app.rb:42", "error", nil)
@@ -749,8 +721,6 @@ func TestComputeFingerprint_CustomWithDefaultExpansion(t *testing.T) {
 	defaultFP := computeFingerprint("Error: boom", "app.rb:42", "error", nil)
 	expandedFP := computeFingerprint("Error: boom", "app.rb:42", "error", []string{"{{ default }}"})
 
-	// {{ default }} alone should produce the same as no custom fingerprint
-	// because it expands to "title||culprit||kind" which is the same as the default format
 	if defaultFP != expandedFP {
 		t.Errorf("{{ default }} alone should equal default fingerprint; got %s vs %s", defaultFP, expandedFP)
 	}
@@ -772,16 +742,11 @@ func TestComputeFingerprint_MultipleCustomParts(t *testing.T) {
 		t.Error("fingerprint should not be empty")
 	}
 
-	// Same parts should be stable
 	fp2 := computeFingerprint("Error: boom", "app.rb:42", "error", []string{"group-a", "group-b"})
 	if fp != fp2 {
 		t.Errorf("same custom parts should produce same fingerprint; got %s vs %s", fp, fp2)
 	}
 }
-
-// ---------------------------------------------------------------------------
-// extractCustomFingerprint
-// ---------------------------------------------------------------------------
 
 func TestExtractCustomFingerprint_NotPresent(t *testing.T) {
 	payload := map[string]interface{}{}
@@ -811,10 +776,6 @@ func TestExtractCustomFingerprint_SkipsNonStrings(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// truncate
-// ---------------------------------------------------------------------------
-
 func TestTruncate_ShortString(t *testing.T) {
 	got := truncate("hello", 10)
 	assertEqual(t, "truncate", "hello", got)
@@ -831,14 +792,9 @@ func TestTruncate_LongString(t *testing.T) {
 }
 
 func TestTruncate_DoesNotSplitMultibyteCharacter(t *testing.T) {
-	// "é" is two bytes; a 2-byte cut would land inside it.
 	got := truncate("aéb", 2)
 	assertEqual(t, "truncate", "a", got)
 }
-
-// ---------------------------------------------------------------------------
-// Multiple exceptions — culprit uses last exception's stacktrace
-// ---------------------------------------------------------------------------
 
 func TestExtractCulprit_MultipleExceptionsUsesLastStacktrace(t *testing.T) {
 	payload := map[string]interface{}{
@@ -878,13 +834,8 @@ func TestExtractCulprit_MultipleExceptionsUsesLastStacktrace(t *testing.T) {
 	}
 
 	got := extractCulprit(payload)
-	// Should use the last stacktrace (WrapperError's)
 	assertEqual(t, "culprit", "wrap in app/wrapper.rb:10", got)
 }
-
-// ---------------------------------------------------------------------------
-// helpers
-// ---------------------------------------------------------------------------
 
 func assertEqual(t *testing.T, field, expected, actual string) {
 	t.Helper()

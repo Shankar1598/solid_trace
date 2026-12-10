@@ -16,21 +16,15 @@ import (
 
 const sessionID = "6f1c2a7e-3b4d-4e5f-8a9b-0c1d2e3f4a5b"
 
-// agentSession is one Claude Code Agent session on the machine: its
-// working directory and its files under the Claude projects directory.
 type agentSession struct {
 	w   *world
 	id  string
 	cwd string
-	// dir is the Claude project directory that holds <id>.jsonl and <id>/.
 	dir string
 }
 
-// gitRepo makes a git repository in a temp dir with the remotes, as
-// name=url pairs, and returns its path.
 func (w *world) gitRepo(remotes ...string) string {
 	w.t.Helper()
-	// capture's git must not read the machine's own git config.
 	w.t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	w.t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	repo := filepath.Join(w.t.TempDir(), "repo")
@@ -57,14 +51,11 @@ func (w *world) git(dir string, args ...string) string {
 	return string(out)
 }
 
-// session is an Agent session that Claude Code started in cwd.
 func (w *world) session(cwd string) *agentSession {
 	w.t.Helper()
 	return w.sessionWithID(sessionID, cwd)
 }
 
-// sessionWithID is an Agent session with its own id, in the machine's one
-// Claude projects directory.
 func (w *world) sessionWithID(id, cwd string) *agentSession {
 	w.t.Helper()
 	dir := w.projectFolder(cwd)
@@ -74,7 +65,6 @@ func (w *world) sessionWithID(id, cwd string) *agentSession {
 	return &agentSession{w: w, id: id, cwd: cwd, dir: dir}
 }
 
-// projectsDir is the machine's Claude projects directory.
 func (w *world) projectsDir() string {
 	if w.projects == "" {
 		w.projects = filepath.Join(w.t.TempDir(), "claude", "projects")
@@ -82,8 +72,6 @@ func (w *world) projectsDir() string {
 	return w.projects
 }
 
-// write writes a file of the Agent session: "" is <id>.jsonl, other paths
-// are under <id>/.
 func (s *agentSession) write(path, content string) {
 	s.w.t.Helper()
 	full := s.file(path)
@@ -95,7 +83,6 @@ func (s *agentSession) write(path, content string) {
 	}
 }
 
-// add adds content at the end of a file of the Agent session.
 func (s *agentSession) add(path, content string) {
 	s.w.t.Helper()
 	f, err := os.OpenFile(s.file(path), os.O_APPEND|os.O_WRONLY, 0)
@@ -115,11 +102,8 @@ func (s *agentSession) file(path string) string {
 	return filepath.Join(s.dir, s.id, filepath.FromSlash(path))
 }
 
-// main is the server path of the main .jsonl file.
 func (s *agentSession) main() string { return s.id + ".jsonl" }
 
-// hook runs capture as a hook of the event runs it, with the hook input on
-// stdin, and checks that it exits 0 with nothing on stderr.
 func (s *agentSession) hook(event string) {
 	s.w.t.Helper()
 	input, _ := json.Marshal(map[string]any{
@@ -142,7 +126,6 @@ func (s *agentSession) hook(event string) {
 
 func (s *agentSession) stop() { s.w.t.Helper(); s.hook("Stop") }
 
-// stored is what the server has of a path, "" when it has nothing.
 func (s *agentSession) stored(path string) string {
 	if f := s.w.agent.Stored(s.id, path); f != nil {
 		return string(f.Bytes)
@@ -150,10 +133,8 @@ func (s *agentSession) stored(path string) string {
 	return ""
 }
 
-// uploads are the upload requests that the server stored or repeated.
 func (w *world) uploads() []fake.Request { return w.agent.Uploads() }
 
-// captureLog is the local log of capture.
 func (w *world) captureLog() string {
 	data, _ := os.ReadFile(filepath.Join(w.dir, "capture.log"))
 	return string(data)
@@ -303,7 +284,6 @@ func TestCaptureKeepsTheListForTenMinutes(t *testing.T) {
 		t.Errorf("the list was asked again in its 10 minutes")
 	}
 
-	// An Admin removes the repository: after 10 minutes, its uploads stop.
 	w.oauth.Lock()
 	w.oauth.Organizations["acme"].Repositories = []string{"bitbucket.org/acme/other"}
 	w.oauth.Unlock()
@@ -335,9 +315,6 @@ func TestCaptureMatchesARemoteThatGitRewrites(t *testing.T) {
 	}
 }
 
-// The match uses the directory where the Agent session started (the cwd of
-// the first line of <id>.jsonl that has one), not the hook's cwd, which
-// follows each cd of the agent.
 func TestCaptureMatchesTheDirectoryWhereTheAgentSessionStarted(t *testing.T) {
 	t.Run("started outside, the hook cwd is captured", func(t *testing.T) {
 		w := newWorld(t, acme)

@@ -61,33 +61,24 @@ interface AgentSessionProps {
   timeline_path: string
   line_path: string
   parent_path: string | null
-  /** The Review record of this Agent session, null for none. */
   review_record: SessionReviewRecord | null
-  /** False when EventStore could not say whether it has one. */
   review_record_known: boolean
   artifacts: Artifact[]
-  /** The place of the step that the page's link names: the timeline starts at it. Null for none. */
   linked_step: string | null
 }
 
-/** The URL of the raw lines of this Agent session, for 'Show full'. */
 const LinePath = createContext('')
 
-/** What the timelines show besides the person messages and the agent replies. */
 const Show = createContext<TimelineShow>({ tools: true, thinking: true })
 
-/** The order of the timelines: the oldest step first, or the newest. */
 const Order = createContext<TimelineOrder>('oldest')
 
-/** True inside a subagent's own timeline, whose steps need no subagent badge. */
 const InSubagent = createContext(false)
 
-/** The place of the linked step, which the timeline marks; null for none. */
 const LinkedStep = createContext<string | null>(null)
 
 const SHOW_KEY = 'solid-trace.agent-session.show'
 
-/** What the viewer chose to see, and in which order. */
 type Choices = TimelineShow & { order: TimelineOrder }
 
 const ORDERS = [
@@ -95,7 +86,6 @@ const ORDERS = [
   { value: 'newest' as const, label: 'Newest first' },
 ]
 
-/** The viewer's last choices, kept in the browser only as a convenience. The oldest step first when none is kept. */
 function readChoices(): Choices {
   try {
     const saved = JSON.parse(localStorage.getItem(SHOW_KEY) ?? '{}')
@@ -109,18 +99,9 @@ function saveChoices(choices: Choices) {
   try {
     localStorage.setItem(SHOW_KEY, JSON.stringify(choices))
   } catch {
-    // The choices are only a convenience.
   }
 }
 
-/**
- * The Agent session page: the header of one Agent session and its
- * timeline of person messages, agent replies and tool calls, with each
- * subagent inside the tool call that started it, the oldest step first or
- * the newest. A long timeline loads in pages, from the start in the oldest
- * order and from the end in the newest. A search shows the steps of this Agent session, its subagents'
- * too, that have the text; 'Show full' on a cut value reads its raw line.
- */
 export default function AgentSessionShow({ agent_session: view }: { agent_session: AgentSessionProps }) {
   const session = view.agent_session
   const title = session && titleOf(session)
@@ -129,7 +110,6 @@ export default function AgentSessionShow({ agent_session: view }: { agent_sessio
   const [artifact, setArtifact] = useState<string | null>(null)
   const linked = view.linked_step
   const fromStart = usePage().url.split('?')[0]
-  // A link to a message shows the timeline from it in the oldest order, and does not change the kept order.
   const order = linked ? 'oldest' : choices.order
   useEffect(() => { if (linked) document.querySelector('[data-linked]')?.scrollIntoView({ block: 'center' }) }, [])
   const show: TimelineShow = { tools: choices.tools, thinking: choices.thinking }
@@ -194,7 +174,6 @@ export default function AgentSessionShow({ agent_session: view }: { agent_sessio
                     The timeline starts at a linked message. <Link href={fromStart} className="underline underline-offset-2">Show from the start</Link>
                   </p>
                 )}
-                {/* The page comes with the first page of the oldest order, from the linked step if any; the newest order loads its own. */}
                 <Transcript key={order} base={view.timeline_path} subagents={view.subagents}
                   first={order === 'oldest' ? { steps: view.steps, next_cursor: view.next_cursor } : null} />
               </LinkedStep.Provider>
@@ -218,7 +197,6 @@ function Toggle({ id, label, checked, onChange }: { id: string; label: string; c
   )
 }
 
-/** The steps of the Agent session, its subagents' too, that have the text, in pages, in the order chosen. */
 function SearchResults({ base, search, order }: { base: string; search: string; order: TimelineOrder }) {
   const [steps, setSteps] = useState<TimelineStep[] | null>(null)
   const [cursor, setCursor] = useState<string | null>(null)
@@ -237,7 +215,6 @@ function SearchResults({ base, search, order }: { base: string; search: string; 
       setLoading(false)
     }
   }
-  // The first page once: a new search or order makes a new SearchResults (its key).
   useEffect(() => { void load(null) }, [])
   return (
     <div className="space-y-2" data-section="search-results">
@@ -258,7 +235,6 @@ function Header({ session, costLabel, parentPath, record }: {
   session: AgentSessionRow
   costLabel: string
   parentPath: string | null
-  /** undefined when not known. */
   record: SessionReviewRecord | null | undefined
 }) {
   const model = modelText(session.model, undefined)
@@ -307,7 +283,6 @@ function Header({ session, costLabel, parentPath, record }: {
   )
 }
 
-/** The command that continues this Agent session on another machine, with Copy. */
 function Resume({ session }: { session: AgentSessionRow }) {
   const command = resumeCommand(session.id)
   return (
@@ -328,12 +303,6 @@ function None({ text = 'None' }: { text?: string }) {
   return <span className="text-muted-foreground">{text}</span>
 }
 
-/**
- * One transcript's timeline, the main one or a subagent's, in the order
- * chosen, with a button for its next page at the end: the later steps in
- * the oldest order, the earlier steps in the newest. With no first page,
- * it loads its first page itself.
- */
 function Transcript({ base, path, subagents, first }: { base: string; path?: string; subagents: TimelineSubagent[]; first: TimelinePage | null }) {
   const order = useContext(Order)
   const [steps, setSteps] = useState(() => (first ? addPage([], first.steps, order) : []))
@@ -355,10 +324,7 @@ function Transcript({ base, path, subagents, first }: { base: string; path?: str
       setLoading(false)
     }
   }
-  // The first page once, when none came with the page: a new order makes a new Transcript (its key).
   useEffect(() => { if (!first) void load(null) }, [])
-  // A subagent's own subagents show inside it, so the main timeline shows
-  // only those that no call names.
   const show = useContext(Show)
   const linked = useContext(LinkedStep)
   const items = showItems(timelineItems(steps, path ? subagents.filter(s => s.tool_use_id) : subagents, cursor === null, order, path ? null : linked), show, linked)
@@ -397,7 +363,6 @@ function Item({ item, base, subagents }: { item: ShownItem; base: string; subage
   return <ToolCall tool={item} base={base} subagents={subagents} />
 }
 
-/** The classes of the one-line button that opens a tool call or a group. */
 const FOLD = 'flex w-full min-w-0 items-center gap-2 px-3 py-1 text-left text-xs text-muted-foreground outline-none hover:bg-muted/40 hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring'
 
 function Fold({ open }: { open: boolean }) {
@@ -406,10 +371,6 @@ function Fold({ open }: { open: boolean }) {
     : <ChevronRight className="h-3.5 w-3.5 shrink-0" aria-hidden />
 }
 
-/**
- * A run of tool calls as one line that tells how many calls of each tool
- * it has. It opens to show each call as one line.
- */
 function ToolGroup({ tools, base, subagents }: { tools: ToolItem[]; base: string; subagents: TimelineSubagent[] }) {
   const [open, setOpen] = useState(false)
   const first = (tools[0].call ?? tools[0].result)!
@@ -435,16 +396,10 @@ function ToolGroup({ tools, base, subagents }: { tools: ToolItem[]; base: string
   )
 }
 
-/**
- * A tool call as one line: the tool and what it did. It opens to show the
- * input and the output. A subagent that the call started always shows.
- */
 function ToolCall({ tool, base, subagents }: { tool: ToolItem; base: string; subagents: TimelineSubagent[] }) {
   const [open, setOpen] = useState(false)
   const { call, result, subagent } = tool
   if (subagent) {
-    // The call only starts the subagent, and its output is Claude Code's
-    // note to the main agent, so the subagent is what shows.
     return (
       <div data-step="tool" data-tool={(call ?? result)!.tool_name}>
         <Subagent subagent={subagent} base={base} subagents={subagents} started={tool} />
@@ -477,14 +432,6 @@ function ToolCall({ tool, base, subagents }: { tool: ToolItem; base: string; sub
   )
 }
 
-/**
- * One message, weighted by whom it is from, so that a person who scrolls
- * sees the conversation first: the person's messages are the strongest,
- * the agent's replies are cards, its thinking is quiet text, and the text
- * that Claude Code adds (commands, skills, reminders) is quiet and folds.
- * A slash command or a shell command (`! ls`) is the person's: it shows
- * as they typed it, in mono, with Claude Code's output under it.
- */
 function Message({ step, output }: { step: TimelineStep; output?: TimelineStep }) {
   const inSubagent = useContext(InSubagent)
   const linked = useContext(LinkedStep) === step.place || undefined
@@ -533,10 +480,6 @@ function Message({ step, output }: { step: TimelineStep; output?: TimelineStep }
   )
 }
 
-/**
- * The output of a slash command, under the command, as Claude Code's
- * terminal shows it: quiet, after the ⎿ mark, with no colour codes.
- */
 function CommandOutput({ step }: { step: TimelineStep }) {
   const error = step.text.includes('<local-command-stderr>')
   return (
@@ -549,11 +492,6 @@ function CommandOutput({ step }: { step: TimelineStep }) {
   )
 }
 
-/**
- * The summary that Claude Code writes when it compacts the conversation:
- * one quiet line, as a tool call, that opens to the summary. Claude Code's
- * tags in it show as headings.
- */
 function CompactionSummary({ step }: { step: TimelineStep }) {
   const [open, setOpen] = useState(false)
   return (
@@ -573,7 +511,6 @@ function CompactionSummary({ step }: { step: TimelineStep }) {
   )
 }
 
-/** The header row of a message. With link, the step's place, a button copies a link to the message. */
 function StepTitle({ step, label, icon, subagentBadge = true, link }: {
   step: TimelineStep; label: string; icon: React.ReactNode; subagentBadge?: boolean; link?: string
 }) {
@@ -613,11 +550,6 @@ function Value({ label, step, error = false }: { label: string; step: TimelineSt
 
 const SHORT = 1200
 
-/**
- * A step's text: a long one opens on request, and a cut one says so and
- * gives 'Show full', which reads the step's raw line. With markdown, the
- * text is drawn as Markdown, as the agent writes its replies.
- */
 function Text({ step, mono = false, markdown = false, text: shownText, short = SHORT }: {
   step: TimelineStep
   mono?: boolean
@@ -682,11 +614,6 @@ function Text({ step, mono = false, markdown = false, text: shownText, short = S
   )
 }
 
-/**
- * A subagent inside its parent, named by the description that the main
- * agent gave it. Its steps load when a member opens it; the tool call that
- * started it is one folded line above them.
- */
 function Subagent({ subagent, base, subagents, started }: {
   subagent: TimelineSubagent
   base: string

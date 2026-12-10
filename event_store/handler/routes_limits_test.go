@@ -5,8 +5,6 @@ import (
 	"time"
 )
 
-// The ingest app reads a body of its full limit in time from a client that
-// sends at the slowest rate it serves.
 func TestTheIngestAppReadsAFullUnitAtTheSlowestUploadRate(t *testing.T) {
 	app := NewIngestApp(nil, nil, IngestOptions{IdleTimeout: 10 * time.Second})
 	read := app.Config().ReadTimeout

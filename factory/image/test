@@ -1,24 +1,9 @@
 #!/usr/bin/env bash
-# The test of the agent VM image recipe (README.md). In one command it builds the
-# wrapper and the agent CLI, runs the recipe in a clean Debian container, checks what
-# the recipe made, and deletes the container. Exit 0 when each check passes.
-#
-#   factory/image/test
-#   TEST_ONLY='<regex>' factory/image/test   only the checks whose names match
-#
-# The recipe runs here with the run user agent (fixed: the wrapper's default) and an
-# access group that is not the default, so that the group's name in the sudoers rule
-# comes from the recipe's settings. The local
-# factory stack's smoke check (factory/local/smoke) checks the default names, on a
-# container that the same recipe made. It needs Docker, Go and the internet (apt, and
-# the downloads of Claude Code and hc). The downloads stay in the Docker volume
-# factory-image-test-downloads; FACTORY_IMAGE_TEST_CLEAN=1 deletes it at the end.
 set -uo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
 recipe="$here/agent-vm.sh"
-# The recipe's base image: the one that the local stack's Dockerfile names.
 base="$(awk 'toupper($1) == "FROM" { print $2; exit }' "$repo/factory/local/agent-machine/Dockerfile")"
 pinned() { sed -n "s/^$1=//p" "$recipe"; }
 container="factory-image-test-$$"
@@ -52,21 +37,16 @@ check() {
 }
 want() { echo "want: $*" >&2; return 1; }
 
-# Runs a command in the container as a user.
 as() { local user="$1"; shift; docker exec -i -u "$user" -w / "$container" "$@"; }
 
-# The settings of this test's run of the recipe.
 settings=(-e FACTORY_ACCESS_GROUP=eng-team
   -e FACTORY_PROXY_URL=http://10.100.0.3:3128 -e FACTORY_DISPATCHER_HOST=10.100.0.3
   -e FACTORY_BIN_DIR=/bins -e FACTORY_DOWNLOAD_CACHE=/var/cache/factory-image)
-# Runs the recipe (a copy of it, with $1 as its path in the container) with the settings
-# and the extra options in "${@:2}", as root.
 run_recipe() {
   local path="$1"
   shift
   docker exec -i -u root "${settings[@]}" "$@" "$container" "$path"
 }
-# Expects the recipe to refuse, with a message that has $1, and to change nothing.
 refused() {
   local message="$1" out
   shift
@@ -88,12 +68,8 @@ docker run -d --name "$container" -m 1g --cpus 2 \
   -v "$here:/recipe:ro" -v "$work/bin:/bins:ro" -v "$work:/work:ro" -v "$cache:/var/cache/factory-image" \
   --entrypoint sleep "$base" infinity >/dev/null || { echo "FAIL  no clean Debian container"; exit 1; }
 
-# --- The recipe refuses bad settings, and changes nothing -------------------------------
-
 recipe_refuses_bad_settings() {
   refused "must run as root" docker exec -i -u nobody "${settings[@]}" "$container" /recipe/agent-vm.sh
-  # The run user is agent, the wrapper's default: nothing gives another name to the
-  # wrapper (WRAPPER_RUN_USER), so the recipe refuses another name.
   refused "FACTORY_RUN_USER" run_recipe /recipe/agent-vm.sh -e FACTORY_RUN_USER=runner
   refused "FACTORY_RUN_USER" run_recipe /recipe/agent-vm.sh -e FACTORY_RUN_USER=root
   refused "FACTORY_RUN_USER" run_recipe /recipe/agent-vm.sh -e 'FACTORY_RUN_USER=agent ALL=(ALL) NOPASSWD: ALL'
@@ -112,8 +88,6 @@ LD_PRELOAD=/tmp/x.so"
   refused "no phase" docker exec -i -u root "${settings[@]}" "$container" /recipe/agent-vm.sh other
 }
 
-# A user agent that is already on the machine with the user id 0 is not the run user: the
-# harness never runs as root. The run stops before it changes anything.
 recipe_refuses_a_run_user_with_the_user_id_0() {
   local out status=0
   as root useradd --non-unique --uid 0 --no-create-home agent
@@ -125,7 +99,6 @@ recipe_refuses_a_run_user_with_the_user_id_0() {
     want "no change after a refusal"
 }
 
-# A download whose SHA-256 is not the pinned one is not installed. The run stops there.
 recipe_refuses_a_download_with_another_sha256() {
   local out
   sed 's/^HC_SHA256=.*/HC_SHA256=0000000000000000000000000000000000000000000000000000000000000000/' "$recipe" >"$work/agent-vm-bad-sha.sh"
@@ -144,7 +117,6 @@ check "the recipe refuses bad settings, and changes nothing" recipe_refuses_bad_
 check "the recipe refuses a run user agent with the user id 0, and changes nothing" recipe_refuses_a_run_user_with_the_user_id_0
 check "the recipe does not install a download whose SHA-256 is not the pinned one" recipe_refuses_a_download_with_another_sha256
 
-# The run of the recipe. A second run changes nothing and does not fail.
 echo "test: running the recipe"
 if ! run_recipe /recipe/agent-vm.sh >"$work/run1.log" 2>&1; then
   echo "FAIL  the recipe did not run"
@@ -161,10 +133,6 @@ recipe_runs_a_second_time() {
 }
 check "a second run of the recipe changes nothing" recipe_runs_a_second_time
 
-# The take-over rule is the one sudoers rule ("no general sudo"). A base image with
-# another file in /etc/sudoers.d (such as a cloud guest agent's rule), or with a member
-# of the group sudo (Debian's /etc/sudoers gives it all commands), makes the recipe
-# fail with a clear message. $1 sets up the base image, $2 removes it again.
 recipe_refuses_another_sudo_rule() {
   local setup="$1" undo="$2" out status=0
   as root sh -c "$setup"
@@ -190,8 +158,6 @@ recipe_refuses_a_user_whose_primary_group_is_sudo() {
 }
 check "the recipe fails when a user's primary group is sudo" recipe_refuses_a_user_whose_primary_group_is_sudo
 
-# --- Each part at its pinned version -----------------------------------------------------
-
 each_part_is_at_its_pinned_version() {
   local got
   got="$(as agent claude --version)"
@@ -202,7 +168,6 @@ each_part_is_at_its_pinned_version() {
   [ "$got" = "$version" ] || want "the wrapper $version, got: $got"
   got="$(as agent solidtrace --version)"
   [[ $got == *" $version" ]] || want "the agent CLI $version, got: $got"
-  # Where the Nomad Runner's job starts the wrapper (dispatcher.DefaultWrapperCommand).
   as root test -x /usr/local/bin/factory-wrapper || want "the wrapper at /usr/local/bin/factory-wrapper"
 }
 
@@ -223,7 +188,6 @@ parts_are_roots_and_the_run_user_cannot_change_them() {
 
 # The wrapper reads Claude Code's status of a take-over's terminal from 'hc get --json'
 # (hcTerminal in factory/wrapper/take_over.go): status with its state, and status_ms.
-# The fake hc of the wrapper's tests gives the same fields.
 hc_gives_the_terminal_status_that_the_wrapper_reads() {
   as agent hc schema 2>/dev/null | python3 -c '
 import json, sys
@@ -245,8 +209,6 @@ check "each part is at its pinned version: Claude Code, hc, the wrapper and the 
 check "hc get gives the terminal's status that the wrapper reads: its state, and status_ms" hc_gives_the_terminal_status_that_the_wrapper_reads
 check "root owns each part, and the run user cannot change one" parts_are_roots_and_the_run_user_cannot_change_them
 
-# --- The run user and the sudoers rule ---------------------------------------------------
-
 run_user_is_not_root_and_is_in_the_docker_group() {
   local groups
   [ "$(as root id -u agent)" != 0 ] || want "the run user is not root"
@@ -261,14 +223,12 @@ run_user_is_not_root_and_is_in_the_docker_group() {
 access_group_member_has_exactly_one_rule() {
   local rules
   as root visudo -c >/dev/null || want "visudo accepts the sudoers files"
-  # A person of the Google group: OS Login gives the access group on a VM.
   as root sh -c 'getent passwd person >/dev/null || useradd --create-home --groups eng-team person'
   rules="$(as person sudo -n -l | sed -n '/may run the following commands/,$p' | sed 1d | sed 's/^ *//' | grep -v '^$')"
   [ "$rules" = "(agent) NOPASSWD: /usr/local/bin/hc connect" ] || want "one rule, got: $rules"
   [ "$(as root ls /etc/sudoers.d | tr '\n' ' ')" = "README factory-take-over " ] || want "only the take-over rule in /etc/sudoers.d"
 }
 
-# Runs sudo as a user and expects sudo itself to refuse (the command never starts).
 sudo_refused() {
   local user="$1" out
   shift
@@ -291,7 +251,6 @@ take_over_rule_refuses_everything_else() {
   sudo_refused agent -u agent hc connect
   sudo_refused agent /bin/sh -c 'echo RAN'
   sudo_refused nobody -u agent hc connect
-  # The rule names the access group of the settings only.
   as root sh -c 'getent passwd other >/dev/null || useradd --create-home --groups docker other'
   sudo_refused other -u agent hc connect
 }
@@ -300,8 +259,6 @@ check "the run user is not root, is in the docker group and has no password" run
 check "'sudo -l' for a member of the access group shows one rule: hc connect as the run user, no password" access_group_member_has_exactly_one_rule
 check "sudo refuses each other command, user and option" take_over_rule_refuses_everything_else
 
-# --- Claude Code's first-run dialogs ------------------------------------------------------
-
 dialogs_are_accepted_in_roots_files() {
   local settings_file=/etc/claude-code/managed-settings.json
   as root grep -q '"skipDangerousModePermissionPrompt": true' "$settings_file" || want "no bypass-mode warning in the managed settings"
@@ -309,8 +266,6 @@ dialogs_are_accepted_in_roots_files() {
   as root grep -q '"hasCompletedOnboarding": true' /etc/factory/claude.json || want "the onboarding done in the template"
 }
 check "the managed settings and the template of .claude.json accept the first-run dialogs" dialogs_are_accepted_in_roots_files
-
-# --- The proxy settings and git ------------------------------------------------------------
 
 proxy_settings_apply_to_tools_and_the_docker_daemon() {
   local want_env got line
@@ -327,8 +282,6 @@ no_proxy=localhost,127.0.0.1,169.254.169.254,metadata.google.internal,10.100.0.3
   while IFS= read -r line; do
     grep -q -x -F -- "$line" <<<"$got" || want "$line in a login of the run user"
   done <<<"$want_env"
-  # The Docker daemon and the Nomad client (and so its tasks: the wrapper and the
-  # harness) get the same file from systemd.
   for unit in docker nomad; do
     got="$(as root cat "/etc/systemd/system/$unit.service.d/factory-proxy.conf" | grep -v '^#')"
     [ "$got" = "$(printf '[Service]\nEnvironmentFile=/etc/factory/proxy.env')" ] || want "the proxy file for $unit.service, got: $got"

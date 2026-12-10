@@ -2,10 +2,6 @@ import { test, expect, type Page } from '@playwright/test'
 import { expectEditorText, holdSqlQueries, openLogs, releaseSqlQueries, runBy } from '../support/logs'
 import { failedLoad, shoot, useTheme, watchErrors } from '../support/screens'
 
-// The QueryEditor: a coloured Query, completions open for stages and for
-// Fields, a mistake squiggled with its message, SQL coloured, and the box
-// shown while CodeMirror loads.
-
 test.beforeEach(async ({ page }, info) => { await useTheme(page, info) })
 
 const SOURCE = "['solid-trace-project']"
@@ -62,7 +58,6 @@ test('a mistake squiggled, its message on hover', async ({ page }) => {
 test('loading: the text in a box of the same size', async ({ page }) => {
   const errors = watchErrors(page)
   await openLogs(page)
-  // Hold CodeMirror's module so the box stays as it shows while loading.
   await page.route(/editor\/CodeEditor/, () => {})
   await page.getByRole('button', { name: 'Query', exact: true }).click()
   await expect(page.getByText(SOURCE, { exact: true })).toBeVisible()

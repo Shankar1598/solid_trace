@@ -9,27 +9,18 @@ import (
 	"github.com/solidtrace/event_store/models"
 )
 
-// A trace's Logs and Events are those that carry its id: a Log's trace_id,
-// and an Event's, which Event processing reads from its trace context.
-
-// traceLinksMigration indexes Logs by trace id and gives Events one. Its
-// version's hundreds are the ticket that added it (Traces 03). The indexes
-// apply to parts made from now on: existing parts aren't rewritten, so a
-// read of them scans their trace ids, and Events stored before have none.
+// ClickHouse applies new indexes to parts made from then on only.
 var traceLinksMigration = clickHouseMigration{version: 2301, statements: []string{
 	`ALTER TABLE logs ADD INDEX IF NOT EXISTS trace_id trace_id TYPE bloom_filter(0.01) GRANULARITY 1`,
 	`ALTER TABLE events ADD COLUMN IF NOT EXISTS trace_id String DEFAULT ''`,
 	`ALTER TABLE events ADD INDEX IF NOT EXISTS trace_id trace_id TYPE bloom_filter(0.01) GRANULARITY 1`,
 }}
 
-// TraceLog is a Log of a trace, with its Project.
 type TraceLog struct {
 	ProjectID uint32 `json:"project_id"`
 	models.Log
 }
 
-// TraceLogs reads at most limit of a trace's Logs among projectIDs', from
-// from to to, in time order.
 func (ch *ClickHouse) TraceLogs(ctx context.Context, projectIDs []uint32, traceID string, from, to time.Time, limit int) ([]TraceLog, error) {
 	ctx = TagRead(ctx, projectIDs[0], ReadTrace)
 	rows, err := ch.conn.Query(ctx, `
@@ -56,7 +47,6 @@ func (ch *ClickHouse) TraceLogs(ctx context.Context, projectIDs []uint32, traceI
 	return logs, rows.Err()
 }
 
-// TracedEvent is an Event of a trace.
 type TracedEvent struct {
 	ProjectID          uint32
 	UUID               string
@@ -64,8 +54,6 @@ type TracedEvent struct {
 	Timestamp          time.Time
 }
 
-// TraceEvents reads at most limit of a trace's Events among projectIDs', in
-// time order: those from from to to, or of any time when from is zero.
 func (ch *ClickHouse) TraceEvents(ctx context.Context, projectIDs []uint32, traceID string, from, to time.Time, limit int) ([]TracedEvent, error) {
 	ctx = TagRead(ctx, projectIDs[0], ReadTrace)
 	within := ""

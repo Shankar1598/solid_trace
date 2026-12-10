@@ -10,11 +10,8 @@ import (
 	"time"
 )
 
-// wholeNumber is how a whole number of milliseconds is written in JSON.
 var wholeNumber = regexp.MustCompile(`^[0-9]+$`)
 
-// answerOf posts a run to the query app, expects status, and returns the
-// answer's top-level fields.
 func answerOf(t *testing.T, env *TestEnv, path string, body map[string]any, status int) map[string]json.RawMessage {
 	t.Helper()
 	got, raw := postQueryApp(t, env, path, body)
@@ -28,8 +25,6 @@ func answerOf(t *testing.T, env *TestEnv, path string, body map[string]any, stat
 	return answer
 }
 
-// onlyErrorMessage is the message of a run's 504 or 400, which must be the
-// only error.
 func onlyErrorMessage(t *testing.T, answer map[string]json.RawMessage) string {
 	t.Helper()
 	var errors []struct {
@@ -50,8 +45,7 @@ func TestEveryRunSaysHowLongItTook(t *testing.T) {
 	runs := []struct {
 		path string
 		body map[string]any
-		// has is a field the answer must have besides elapsed_ms.
-		has string
+		has  string
 	}{
 		{"/api/123/logs/query", map[string]any{"query": `where duration > 100`}, "logs"},
 		{"/api/123/logs/query", map[string]any{"query": `summarize count() by service`}, "table"},
@@ -99,9 +93,6 @@ func TestARunPastItsTimeoutIsStoppedOnTheServer(t *testing.T) {
 	seedLanguageLogs(t, env)
 	setSQLQueries(t, env, true)
 
-	// SQL that would run for hours. The handler answers only once
-	// ClickHouse has returned, so a quick 504 means the query itself was
-	// stopped.
 	slow := `SELECT sum(cityHash64(number)) FROM numbers(1000000000000)`
 	began := time.Now()
 	answer := answerOf(t, env, "/api/123/logs/sql", map[string]any{
@@ -113,11 +104,6 @@ func TestARunPastItsTimeoutIsStoppedOnTheServer(t *testing.T) {
 		t.Errorf("Expected a message saying the run was stopped after 0.25 s, and to try a simpler query, got %q", got)
 	}
 
-	// Runs of a Query and histograms hand their timeout to their scan: one
-	// of a microsecond has ended before the scan takes a connection. That a
-	// run of Log rows stops part-way is the test below.
-	// A run after a batch reads no time range, so it isn't told to shorten
-	// one.
 	shorter, ingested := "try a shorter time range", "too many Logs were ingested since the last run"
 	runs := []struct {
 		path   string
@@ -137,7 +123,6 @@ func TestARunPastItsTimeoutIsStoppedOnTheServer(t *testing.T) {
 		}
 	}
 
-	// The stopped runs leave nothing behind that stops the next.
 	if _, rows := runTable(t, env, `summarize count()`); len(rows) != 1 || rows[0] != "[5]" {
 		t.Errorf("Expected a run after the timeouts to count 5 Logs, got %v", rows)
 	}
@@ -149,19 +134,15 @@ func TestARunOfLogRowsPastItsTimeoutIsStoppedPartWay(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
 
-	// A year between two Logs is some 8,760 hours to read, one at a time,
-	// for a Query no Log passes.
 	seedProject(t, env.SQLitePath, 123, 400)
 	postAndProcess(t, env, logJSON(t, "new", testNow, nil), logJSON(t, "old", testNow.AddDate(-1, 0, 0), nil))
 	none := map[string]any{"query": `where message == "none"`, "from": allTime.from, "to": allTime.to}
 
-	// Half a second reads only some of them.
 	env.LogsHandler.ScanBudget = 500 * time.Millisecond
 	if page := answerOf(t, env, "/api/123/logs/query", none, 200); string(page["next_cursor"]) == "null" {
 		t.Fatalf("Expected a run to read for its budget and leave hours to go on from, got %s", mustMarshal(t, page))
 	}
 
-	// So a timeout of 0.25 s stops the run while it reads them.
 	none["timeout_seconds"] = 0.25
 	began := time.Now()
 	answer := answerOf(t, env, "/api/123/logs/query", none, 504)
@@ -188,7 +169,6 @@ func TestATimeoutMustBeAPositiveNumberOfSeconds(t *testing.T) {
 	}
 }
 
-// mustMarshal writes a decoded answer back as JSON.
 func mustMarshal(t *testing.T, answer map[string]json.RawMessage) []byte {
 	t.Helper()
 	raw, err := json.Marshal(answer)
@@ -198,9 +178,6 @@ func mustMarshal(t *testing.T, answer map[string]json.RawMessage) []byte {
 	return raw
 }
 
-// Each run Console asks with X-Log-SQL logs every SQL statement it ran
-// for it, with the request id and user Console sent, so a Console call
-// timing leads to the SQL its Query became. A run not asked logs none.
 func TestEveryRunLogsTheSQLItRanWithItsRequestID(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
@@ -210,19 +187,15 @@ func TestEveryRunLogsTheSQLItRanWithItsRequestID(t *testing.T) {
 	type run struct {
 		path, read string
 		body       map[string]any
-		// ran is SQL one of the run's statements must hold.
-		ran []string
+		ran        []string
 	}
 	runs := []run{
 		{"/api/123/logs/query", "query", map[string]any{"query": `where duration > 100`}, []string{"duration"}},
-		// The message is read only for the Logs the other tests keep.
 		{"/api/123/logs/query", "query", map[string]any{"query": `where duration > 100 and message contains "e"`}, []string{"PREWHERE"}},
 		{"/api/123/logs/query", "match", map[string]any{"query": ``, "after_batch": "00000000-0000-0000-0000-000000000000"}, []string{"toUInt128(batch)"}},
 		{"/api/123/logs/query", "query", map[string]any{"query": `summarize count() by service`}, []string{"count()", "GROUP BY"}},
 		{"/api/123/logs/histogram", "histogram", map[string]any{"query": `where level == "error"`}, []string{"toStartOfInterval"}},
-		// With no filter, the histogram reads the counts kept by minute.
 		{"/api/123/logs/histogram", "histogram", map[string]any{"query": ``}, []string{"log_minute_counts"}},
-		// SQL logs the SQL as written.
 		{"/api/123/logs/sql", "sql", map[string]any{"sql": `SELECT count(*) FROM logs`}, []string{"SELECT count(*) FROM logs"}},
 	}
 	for i, run := range runs {

@@ -3,10 +3,6 @@
 require "test_helper"
 require "rake"
 
-# A client keeps its sign-in with refresh tokens that work once, and a
-# Grant stops when a refresh token comes back late, when the client signs
-# out (/oauth/revoke), and when the user, the member or the Console URL
-# changes so that the sign-in must not go on.
 class OauthRefreshAndRevocationTest < ActionDispatch::IntegrationTest
   include IntegrationTestHelper
   include PasskeyTestHelper
@@ -20,8 +16,6 @@ class OauthRefreshAndRevocationTest < ActionDispatch::IntegrationTest
     create(:dashboard, organization: @acme, name: "Shop errors")
     open_console_at
   end
-
-  # Rotation
 
   test "a refresh answers a new access token and a new refresh token, and the old access token works until it expires" do
     first = signed_in_tokens
@@ -78,7 +72,6 @@ class OauthRefreshAndRevocationTest < ActionDispatch::IntegrationTest
     assert_equal 1, Oauth::Token.refresh.where(used_at: nil).count
     assert_mcp_works second["access_token"]
 
-    # The chain goes on from the one new refresh token.
     travel 2.minutes
     refresh(second["refresh_token"])
     assert_response :ok
@@ -144,7 +137,6 @@ class OauthRefreshAndRevocationTest < ActionDispatch::IntegrationTest
     assert_not_includes stored.first, newest["access_token"]
     assert_not_includes stored.first, newest["refresh_token"]
 
-    # The job has not run yet: a use after the window still never reads them.
     travel 61.seconds
     refresh(old)
     assert_invalid_grant
@@ -261,8 +253,6 @@ class OauthRefreshAndRevocationTest < ActionDispatch::IntegrationTest
     assert_response :bad_request
     assert_equal "unauthorized_client", response.parsed_body["error"]
   end
-
-  # Sign-out: /oauth/revoke
 
   test "revoking an access token revokes the whole Grant and answers 200" do
     tokens = signed_in_tokens
@@ -383,7 +373,6 @@ class OauthRefreshAndRevocationTest < ActionDispatch::IntegrationTest
       revoke("sto_x", client_id: "a")
       assert_response :too_many_requests
       assert_equal "invalid_request", response.parsed_body["error"]
-      # The same client_id from another address.
       revoke("sto_x", client_id: "a", headers: { "REMOTE_ADDR" => "198.51.100.92" })
       assert_response :too_many_requests
 
@@ -394,8 +383,6 @@ class OauthRefreshAndRevocationTest < ActionDispatch::IntegrationTest
       assert_response :unauthorized
     end
   end
-
-  # When the user, the member or the Console URL changes
 
   test "a password reset revokes every Grant of the user, and another user's Grant goes on" do
     first = signed_in_tokens
@@ -463,7 +450,6 @@ class OauthRefreshAndRevocationTest < ActionDispatch::IntegrationTest
     refresh(tokens["refresh_token"])
     assert_invalid_grant
 
-    # The Grant for the other Organization goes on.
     assert_mcp_works beta_tokens["access_token"]
     refresh(beta_tokens["refresh_token"], client_id: beta_client)
     assert_response :ok
@@ -490,7 +476,6 @@ class OauthRefreshAndRevocationTest < ActionDispatch::IntegrationTest
     create(:organization_user, organization: @acme, user: admin, role: :admin)
     sign_in_as admin
 
-    # Console runs with HTTPS, so the setting must start with https://.
     PublicUrls.stub(:https?, true) do
       patch instance_settings_url(org_slug: @acme.slug), params: { instance_settings: { console_url: "https://observe.example.com" } }
     end
@@ -528,8 +513,6 @@ class OauthRefreshAndRevocationTest < ActionDispatch::IntegrationTest
 
   private
 
-  # The token answer of a sign-in for another user, Grace, in @acme. Leaves
-  # @client_id as it was.
   def grace_signed_in_tokens
     ada = @user
     client_id = @client_id
@@ -560,8 +543,6 @@ class OauthRefreshAndRevocationTest < ActionDispatch::IntegrationTest
     ENV["CONSOLE_URL"] = previous
   end
 
-  # The token answer of a sign-in for organization, with @client_id its
-  # client.
   def signed_in_tokens(organization: @acme)
     exchange(approved_code(organization: organization))
     assert_response :ok

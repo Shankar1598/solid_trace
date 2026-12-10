@@ -1,9 +1,5 @@
 # frozen_string_literal: true
 
-# A user's Passkeys (ADR 0018): each one's credential id and public key, its
-# sign count, the name the user gave it, the host it was made for (the
-# relying-party ID, the Console URL's host then), and when it was last used.
-# Users gain a WebAuthn user handle, made with their first Passkey.
 class CreatePasskeys < ActiveRecord::Migration[8.1]
   def change
     create_table :passkeys do |t|

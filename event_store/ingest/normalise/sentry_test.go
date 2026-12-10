@@ -11,8 +11,6 @@ import (
 	"github.com/solidtrace/event_store/models"
 )
 
-// normaliseSentry normalises the JSON object text as one record of a Sentry
-// envelope's log item.
 func normaliseSentry(t *testing.T, text string, r normalise.Receipt) (models.Log, normalise.Outcome) {
 	t.Helper()
 	var record map[string]json.RawMessage
@@ -22,9 +20,6 @@ func normaliseSentry(t *testing.T, text string, r normalise.Receipt) (models.Log
 	return normalise.Sentry(record, r)
 }
 
-// A record as sentry-ruby 7.1 sends it for
-// Sentry.logger.info("User %s has logged in!", "ada"): LogEvent#to_h, with the
-// attributes Scope#apply_to_telemetry adds.
 const rubyRecord = `{
 	"level": "info",
 	"timestamp": 1790942340.25,
@@ -59,7 +54,6 @@ func TestASentryRecordFillsTheBuiltInFieldsAndUnwrapsItsAttributes(t *testing.T)
 	if got := builtInsOf(log); got != want {
 		t.Errorf("Expected %+v, got %+v", want, got)
 	}
-	// sentry.environment is consumed; the other sentry.* keys stay.
 	wantAttributes := map[string]any{
 		"sentry.message.template":    "User %s has logged in!",
 		"sentry.message.parameter.0": "ada",
@@ -73,9 +67,6 @@ func TestASentryRecordFillsTheBuiltInFieldsAndUnwrapsItsAttributes(t *testing.T)
 	}
 }
 
-// A record as sentry-javascript 11.4 sends it (core/src/logs/internal.ts),
-// with attributes of every type a Sentry SDK sends, some of them named like
-// JSON aliases.
 const javascriptRecord = `{
 	"timestamp": 1790942340.25,
 	"level": "warn",
@@ -113,9 +104,6 @@ func TestTypedSentryAttributesAreUnwrappedToValuesOfTheirOwnType(t *testing.T) {
 	if got := builtInsOf(log); got != want {
 		t.Errorf("Expected %+v, got %+v", want, got)
 	}
-	// Each value keeps its type; the unit is dropped with the type. A whole
-	// number a DOUBLE can't hold is kept exactly, as a string. JSON aliases
-	// mean nothing here, and a record's other fields are Attributes too.
 	wantAttributes := map[string]any{
 		"duration":                    12.0,
 		"cart.total":                  1250.75,
@@ -136,7 +124,6 @@ func TestTypedSentryAttributesAreUnwrappedToValuesOfTheirOwnType(t *testing.T) {
 }
 
 func TestASentryTimestampInRFC3339FillsTheTime(t *testing.T) {
-	// sentry-go 0.49 marshals Log.Timestamp, a time.Time, as RFC 3339.
 	log, _ := normaliseSentry(t, `{
 		"timestamp": "2026-10-02T11:59:00.25Z",
 		"trace_id": "5b8efff798038103d269b633813fc60c",
@@ -166,7 +153,6 @@ func TestSentryRecordsFollowTheSameRulesAsJSONLogs(t *testing.T) {
 	if outcome != normalise.Truncated {
 		t.Errorf("Expected the Log truncated, got %v", outcome)
 	}
-	// A time older than the Retention becomes the receipt time.
 	if !log.Time.Equal(receivedAt) {
 		t.Errorf("Expected the receipt time, got %v", log.Time)
 	}

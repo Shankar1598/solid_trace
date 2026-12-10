@@ -1,9 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # What the Skill feedback tools share: a Skill feedback report as they
-  # answer it. No Console page shows the reports, so their answers end with
-  # no link.
   module SkillFeedbackTool
     private
 

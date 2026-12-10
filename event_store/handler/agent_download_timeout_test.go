@@ -12,8 +12,6 @@ import (
 	"github.com/solidtrace/event_store/storage"
 )
 
-// endlessDownloads gives rows of 1 MB until a write fails, as the read of
-// a large Agent session does.
 type endlessDownloads struct{}
 
 func (endlessDownloads) AgentDownloadFiles(context.Context, uint32, uuid.UUID) ([]storage.AgentDownloadFile, error) {
@@ -29,8 +27,6 @@ func (endlessDownloads) ReadAgentDownload(_ context.Context, _ uint32, _ uuid.UU
 	}
 }
 
-// A client that keeps its connection open but stops reading must not keep
-// the download: at the timeout, the write that waits for the client stops.
 func TestAgentDownloadOfAClientThatStopsReading(t *testing.T) {
 	logger.Init()
 	h := &AgentHandler{downloads: endlessDownloads{}}

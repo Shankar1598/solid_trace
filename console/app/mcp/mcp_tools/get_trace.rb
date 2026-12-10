@@ -1,8 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # One trace across the Organization's Projects, as the trace page shows it,
-  # summarised by TraceView so that a trace of thousands of Spans fits.
   class GetTrace < Base
     description "Answers a trace, every Span, Log and Event sharing its id across the Organization's Projects, summarised: " \
                 "transactions, its Transactions (each segment's Project, name and duration); spans, its Spans with " \

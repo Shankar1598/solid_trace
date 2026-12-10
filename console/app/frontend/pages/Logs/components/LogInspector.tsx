@@ -34,26 +34,19 @@ import { LEVEL_TEXT } from './LogStream'
 import { Tag, copy, valueText, type ColumnControl } from './TagMenu'
 import { LITERAL_TEXT, MUTED_TEXT, STRING_TEXT } from './valueStyle'
 
-/** What the inspector's lines can add to the Query. */
 export interface InspectorActions {
-  /** Adds a where filter; null where the Query can't take one, as in SQL mode. */
   filter: ((chip: Chip) => void) | null
-  /** Counts the Query's Logs by a Field; null outside the Builder. */
   groupBy: ((field: string) => void) | null
-  /** Charts a number's Field: its average over time; null where the Query can't be summarized. */
   chart: ((field: string) => void) | null
-  /** Shows the Logs of the Log's Service a minute either side of it, with it highlighted; null in SQL mode. */
   around: ((log: Log) => void) | null
   columns: ColumnControl
 }
 
 interface LogInspectorProps {
-  /** The Log as the stream has it, shown until EventStore's copy arrives. */
   log: Log
   orgSlug: string
   projectSlug: string
   actions: InspectorActions
-  /** Opens the Log above or below this one in the stream; null at its ends. */
   onNewer: (() => void) | null
   onOlder: (() => void) | null
   onClose: () => void
@@ -74,19 +67,11 @@ function saveTab(tab: Tab) {
   try {
     localStorage.setItem(TAB_KEY, tab)
   } catch {
-    // The tab is only a convenience.
   }
 }
 
-/** One tooltip for every button in the inspector, as the tag menu is one menu for every tag. */
 const TipHandle = createContext<TooltipPrimitive.Handle<string> | null>(null)
 
-/**
- * One Log, over the right of the stream (it doesn't narrow it): its time and
- * main Fields as tags, its message, then its Fields as a table or its JSON.
- * Hovering a line offers it to the Query: show only, hide, has the Field,
- * count by it, a column, or copy. j and k step through the stream.
- */
 export function LogInspector({ log: listed, orgSlug, projectSlug, actions, onNewer, onOlder, onClose }: LogInspectorProps) {
   const [fetched, setFetched] = useState<{ log: Log | null; error: string | null } | null>(null)
   const [tab, setTab] = useState<Tab>(readTab)
@@ -104,7 +89,6 @@ export function LogInspector({ log: listed, orgSlug, projectSlug, actions, onNew
     return () => controller.abort()
   }, [orgSlug, projectSlug, listed.id, listed.time])
 
-  // Esc closes it; k and j step to the newer and older Log.
   useShortcut('close', onClose)
   useShortcut('newer', onNewer)
   useShortcut('older', onOlder)
@@ -121,7 +105,6 @@ export function LogInspector({ log: listed, orgSlug, projectSlug, actions, onNew
         <header className="border-b px-3 pt-2.5 pb-2">
           <div className="flex items-start gap-2">
             <div className="min-w-0 flex-1">
-              {/* Wraps on a phone rather than cutting the time short. */}
               <h2 className="text-sm">
                 <span className="text-muted-foreground">Log</span> <span className="font-mono">{localTime(log.time)}</span>
               </h2>
@@ -188,7 +171,6 @@ export function LogInspector({ log: listed, orgSlug, projectSlug, actions, onNew
   )
 }
 
-/** One of the header's main Fields: a tag, so it opens the tag menu. */
 function Pill({ field, value, children }: { field: string; value: string; children: React.ReactNode }) {
   return (
     <Tag field={field} value={value} columnable className="inline-flex h-6 items-center gap-1.5 border px-2 font-mono">
@@ -197,7 +179,6 @@ function Pill({ field, value, children }: { field: string; value: string; childr
   )
 }
 
-/** The Log's Fields, name and value, under Log and Attributes; typing narrows them. */
 function FieldTable({ log, actions }: { log: Log; actions: InspectorActions }) {
   const [typed, setTyped] = useState('')
   const t = typed.trim().toLowerCase()
@@ -250,7 +231,6 @@ function FieldRow({ field: { name, value }, actions }: { field: InspectorField; 
   )
 }
 
-/** A value coloured by type; plainStrings leaves text uncoloured, as a table reads best. */
 function ValueText({ value, plainStrings }: { value: AttributeValue; plainStrings?: boolean }) {
   if (typeof value === 'string') return <span className={plainStrings ? undefined : STRING_TEXT}>{plainStrings ? value : JSON.stringify(value)}</span>
   if (typeof value === 'number' || typeof value === 'boolean') return <span className={LITERAL_TEXT}>{String(value)}</span>
@@ -258,7 +238,6 @@ function ValueText({ value, plainStrings }: { value: AttributeValue; plainString
   return <span className={MUTED_TEXT}>{JSON.stringify(value)}</span>
 }
 
-/** The Log's JSON a line each, numbered, its brackets folding. */
 function JsonView({ log, actions }: { log: Log; actions: InspectorActions }) {
   const lines = useMemo(() => jsonLines(log), [log])
   const [folded, setFolded] = useState<Set<number>>(() => new Set())
@@ -346,14 +325,12 @@ const TOKEN_CLASS: Record<JsonLine['kind'], string> = {
   close: MUTED_TEXT,
 }
 
-/** Why a Field's value can't be added to the Query as a filter, or null when it can. */
 function filterBlock(field: string, actions: InspectorActions): string | null {
   if (field === 'time') return 'The time range filters on time.'
   if (!actions.filter) return 'SQL takes no filters from here.'
   return null
 }
 
-/** A line's buttons that add its Field to the Query, shown while it's hovered. */
 function LineActions({ field, value, actions }: { field: string; value: AttributeValue; actions: InspectorActions }) {
   const blocked = filterBlock(field, actions)
   const scalar = canFilter(value)
@@ -387,7 +364,6 @@ function LineActions({ field, value, actions }: { field: string; value: Attribut
   )
 }
 
-/** An array Field's element: Logs whose Field contains it, or doesn't. */
 function ElementActions({ field, value, actions }: { field: string; value: AttributeValue; actions: InspectorActions }) {
   const blocked = filterBlock(field, actions)
   const scalar = canFilter(value)
@@ -414,7 +390,6 @@ function Toolbar({ children }: { children: React.ReactNode }) {
   )
 }
 
-/** A small icon button whose label shows in the inspector's tooltip; disabled ones still say why. */
 function IconButton({ label, onClick, disabled, pressed, children }: {
   label: string
   onClick: () => void

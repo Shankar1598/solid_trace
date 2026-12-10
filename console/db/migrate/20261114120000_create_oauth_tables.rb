@@ -1,12 +1,7 @@
 # frozen_string_literal: true
 
-# OAuth for the MCP server: the OAuth clients, the Grants that users approve,
-# the authorization codes, the OAuth tokens (access and refresh), and the
-# approval page's pending requests. Codes and tokens are kept only as
-# SHA-256 digests, as API tokens are.
 class CreateOauthTables < ActiveRecord::Migration[8.1]
   def change
-    # A registered (DCR) client. client_id is what the client sends.
     create_table :oauth_clients do |t|
       t.string :kind, null: false
       t.string :client_id, null: false, index: { unique: true }
@@ -19,7 +14,6 @@ class CreateOauthTables < ActiveRecord::Migration[8.1]
       t.timestamps
     end
 
-    # One approval by a user of a client, for one Organization.
     create_table :oauth_grants do |t|
       t.references :user, null: false, foreign_key: true
       t.references :oauth_client, null: false, foreign_key: true
@@ -61,8 +55,6 @@ class CreateOauthTables < ActiveRecord::Migration[8.1]
       t.timestamps
     end
 
-    # A request to the approval page that Console checked, kept for 10
-    # minutes under a random key. The Rails session holds only the key.
     create_table :oauth_pending_requests do |t|
       t.string :key, null: false, index: { unique: true }
       t.references :oauth_client, null: false, foreign_key: true

@@ -5,8 +5,6 @@ import (
 	"strings"
 )
 
-// Chapter is one chapter marker of an MP4 Artifact: where it starts, in
-// milliseconds from the start of the video, and its title.
 type Chapter struct {
 	StartMS int64  `json:"start_ms"`
 	Title   string `json:"title"`
@@ -52,8 +50,6 @@ func MP4Chapters(data []byte) []Chapter {
 	return chapters
 }
 
-// mp4Box finds the body of the box at the path of types, from the top of
-// data.
 func mp4Box(data []byte, path ...string) ([]byte, bool) {
 	for len(path) > 0 {
 		found := false

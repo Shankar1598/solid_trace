@@ -9,8 +9,6 @@ import (
 	"testing"
 )
 
-// acceptanceBlock is a findings event of s1 with an acceptance run of
-// ACME-12 and its findings.
 func acceptanceBlock(uuid string, run int, title, criteria string, findings ...string) string {
 	return fmt.Sprintf(`{"session": "s1", "uuid": %q, "kind": "findings", "findings": {"version": 3, "run": %d, "skill": "acceptance",
  "trigger": "open-pr", "stage": "final", "step": "ACME-12", "base": %q, "head": %q,
@@ -47,9 +45,6 @@ const (
  {"id": "AC4", "text": "A picker sets it.", "status": "moved", "decision": "D2"}`
 )
 
-// acceptanceDigest has the build's decisions, an acceptance run where AC2
-// is not proved, the commit that fixes its finding, and a second run where
-// AC2 is proved. D3 changes D1.
 var acceptanceDigest = recDigest(
 	decisionsBlock("u-d1", decisionD1+", "+decisionD2),
 	acceptanceBlock("u-a1", 1, "Saved columns", criteriaRun1, acceptanceFinding("F1", "fix")),
@@ -98,7 +93,6 @@ func TestReviewRecordKeepsTheTicketsTheAcceptanceCriteriaAndTheDecisions(t *test
 	if f := recordFinding(t, record, "1.F1"); f["outcome"] != "fixed" {
 		t.Errorf("1.F1: %v", f["outcome"])
 	}
-	// AC1's text did not change, so its earlier result has no text.
 	if got := asJSON(t, recordCriterion(t, record, "AC1")["earlier"]); got != `[{"evidence":["u-a1"],"run":1,"status":"proved"}]` {
 		t.Errorf("AC1 earlier: %s", got)
 	}
@@ -173,7 +167,7 @@ func TestReviewCheckAndReviewFinalRefuseACriterionOrADecisionThatTheRecordDoesNo
 				t.Errorf("review check: exit %d, problems %v\nwant %q", code, out.Problems, c.want)
 			}
 			if strings.Contains(c.want, " of the block ") {
-				return // review final has no digest
+				return
 			}
 			projects, _ := finalProjects(t)
 			if code, _, stderr := runFinal(t, projects, asJSON(t, record)); code != 1 || !strings.Contains(stderr, c.want) {
@@ -183,8 +177,6 @@ func TestReviewCheckAndReviewFinalRefuseACriterionOrADecisionThatTheRecordDoesNo
 	}
 }
 
-// personDecisionDigest has a message of the person after the build's
-// first decisions.
 var personDecisionDigest = recDigest(
 	decisionsBlock("u-d1", decisionD1+", "+decisionD2),
 	`{"session": "s1", "uuid": "u-person", "kind": "person", "text": "Use the second design, with one row for each user."}`,

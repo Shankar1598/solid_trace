@@ -3,23 +3,9 @@
 require "net/http"
 require "json"
 
-# Console's calls to the Dispatcher's private API, at the Dispatcher URL of
-# Settings → Instance, as the signed-in user. Each call sends a new
-# Console's factory token (Oauth::ConsoleToken) for that user in one
-# Organization, so the Dispatcher checks the user and their role there as
-# it does for each person.
-#
-#   Dispatcher.new(user: current_user, organization: @current_org).request(:get, "/api/v1/projects")
-#
-# A Dispatcher that does not answer, or answers with what is not HTTP or
-# not JSON, raises Unavailable; an answer with an error status raises
-# Refused. Each message says what went wrong, for the page to show.
 class Dispatcher
-  # The Dispatcher did not answer: no URL is set, the connection failed or
-  # timed out, or the answer was not HTTP or not JSON.
   class Unavailable < StandardError; end
 
-  # The Dispatcher answered with an error status. message is its error text.
   class Refused < StandardError
     attr_reader :status, :body
 
@@ -33,19 +19,13 @@ class Dispatcher
 
   OPEN_TIMEOUT = 3
   READ_TIMEOUT = 10
-  # The limits of a call that must not hold a page or an MCP answer for
-  # long: a short wait, and no second request after a timeout.
   SHORT = { open_timeout: 1, read_timeout: 3, max_retries: 0 }.freeze
   STATUS_PATH = "/api/v1/status"
 
-  # Whether the Dispatcher URL is set. Without it, Console shows no part of
-  # the Factory that needs the Dispatcher.
   def self.on?(settings: InstanceSetting.current)
     settings.dispatcher_url.present?
   end
 
-  # limits are Net::HTTP's open_timeout, read_timeout and max_retries
-  # (SHORT, or the defaults).
   def initialize(user:, organization:, settings: InstanceSetting.current, limits: {})
     @user = user
     @organization = organization
@@ -53,7 +33,6 @@ class Dispatcher
     @limits = { open_timeout: OPEN_TIMEOUT, read_timeout: READ_TIMEOUT }.merge(limits)
   end
 
-  # The answer to method on path (with body as JSON, if given), parsed.
   def request(method, path, body: nil)
     status, parsed = call(method, path, body)
     raise Refused.new(status, parsed) unless status.between?(200, 299)
@@ -61,9 +40,6 @@ class Dispatcher
     parsed
   end
 
-  # The Dispatcher's status: { "version", "solidtrace" => { "url",
-  # "token_active", "error" } }. It answers 503 when SolidTrace refuses the
-  # Dispatcher's own token, with the same body.
   def status
     code, parsed = call(:get, STATUS_PATH, nil)
     return parsed if [ 200, 503 ].include?(code) && parsed.is_a?(Hash) && parsed.key?("solidtrace")

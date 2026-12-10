@@ -16,7 +16,6 @@ import (
 	"github.com/solidtrace/factory/internal/factorytest"
 )
 
-// checkStep is a step that runs 'solidtrace check' with args.
 func checkStep(dir, name string, args ...string) string {
 	quoted := make([]string, len(args))
 	for i, a := range args {
@@ -25,7 +24,6 @@ func checkStep(dir, name string, args ...string) string {
 	return recorded(dir, name, strings.TrimSpace("solidtrace check "+strings.Join(quoted, " ")))
 }
 
-// reportEvents gives the Run's report events, oldest first.
 func reportEvents(env *factorytest.Env, id string) []map[string]any {
 	var reports []map[string]any
 	for _, ev := range env.RunEvents(id) {
@@ -36,7 +34,6 @@ func reportEvents(env *factorytest.Env, id string) []map[string]any {
 	return reports
 }
 
-// eventChecks gives the checks of a report event.
 func eventChecks(t *testing.T, ev map[string]any) []map[string]any {
 	t.Helper()
 	list, _ := ev["report.checks"].([]any)
@@ -129,14 +126,12 @@ command = "echo 'cart.go:3: unused'; exit 3"
 		t.Errorf("the report's delivered-message counter: %v", reports[0]["report.delivered_messages"])
 	}
 
-	// The full summary is in artifacts/report.md of the Agent session.
 	session := firstToken(t, env).AgentSessionIDs[0]
 	report := string(env.SolidTrace.Stored(session, "artifacts/report.md"))
 	if !strings.Contains(report, "Fixed the cart test.\nThe lint still fails.") || !strings.Contains(report, "lint") {
 		t.Errorf("artifacts/report.md:\n%s", report)
 	}
 
-	// A check passed, but the Run has no PR.
 	if !slices.Equal(run.Flags, []string{dispatcherapi.FlagNoPR}) {
 		t.Errorf("the Run's flags: %q", run.Flags)
 	}
@@ -188,8 +183,6 @@ func TestACheckResultThatTheAgentWritesItselfIsNotACheck(t *testing.T) {
 		return err == nil
 	})
 
-	// The agent writes its own check result and artifact paths in the
-	// report's body on its socket.
 	body := `{"outcome":"done","summary":"All green","checks":[{"name":"test","command":"go test ./...",` +
 		`"exit_status":0,"passed":true,"output":"ok"}],"artifacts":["artifacts/fake.png"],"delivered_messages":7}`
 	req, _ := http.NewRequestWithContext(context.Background(), "POST", "http://agent"+agentsocket.ReportPath,
@@ -215,8 +208,6 @@ func TestACheckResultThatTheAgentWritesItselfIsNotACheck(t *testing.T) {
 	if artifact := strs(reports[0]["report.artifacts"]); slices.Contains(artifact, "artifacts/fake.png") {
 		t.Errorf("a path that is not there went on: %q", artifact)
 	}
-	// The wrapper can send the report before it reads the replay echo of
-	// the task: the counter is then 0.
 	if n := reports[0]["report.delivered_messages"]; n != float64(0) && n != float64(1) {
 		t.Errorf("the delivered-message counter is the agent's: %v", n)
 	}
@@ -225,8 +216,6 @@ func TestACheckResultThatTheAgentWritesItselfIsNotACheck(t *testing.T) {
 	}
 }
 
-// evidenceBlock gives the text between the Evidence markers of a PR's
-// description, and the count of start markers.
 func evidenceBlock(description string) (string, int) {
 	n := strings.Count(description, dispatcherapi.EvidenceStart)
 	start := strings.Index(description, dispatcherapi.EvidenceStart)
@@ -257,7 +246,6 @@ command = "true"
 	id := start(t, env, ana, "Fix the cart")
 	runLink := getRun(t, ana, id).URL
 
-	// The first report: no check passed.
 	var first string
 	waitUntil(t, "the PR has the Evidence block of the first report", func() bool {
 		prs := env.Forge.PRs("example/shop")
@@ -281,7 +269,6 @@ command = "true"
 	var last string
 	waitUntil(t, "the PR has the Evidence block of the second report", func() bool {
 		last = env.Forge.PRs("example/shop")[0].Description
-		// Only the block of the second report has a passed check.
 		block, _ := evidenceBlock(last)
 		return strings.Contains(block, "- pass: test") && !strings.Contains(block, "no artifacts")
 	})
@@ -329,8 +316,6 @@ func TestTheWrapperSendsNoCheckOrArtifactPathThatTheDispatcherRefuses(t *testing
 	long := strings.Repeat("d", 250)
 	env.Runner.Agent(takeTask, initLine(t),
 		checkStep(out, "long", ": "+strings.Repeat("x", dispatcherapi.MaxCheckText)+"; true"),
-		// 19 checks, then two new checks at the same time: one of them
-		// is the 20th, and the other gets no record.
 		shell(`for i in $(seq 1 19); do solidtrace check "true $i" >/dev/null || exit 1; done
 solidtrace check "sleep 0.3; true a" >/dev/null & solidtrace check "sleep 0.3; true b" >/dev/null & wait`),
 		shell(`d="$SOLIDTRACE_ARTIFACTS_DIR/`+long+"/"+long+"/"+long+"/"+long+`" && mkdir -p "$d" && echo x > "$d/`+long+`.txt"
@@ -356,9 +341,6 @@ printf x > "$SOLIDTRACE_ARTIFACTS_DIR/$(printf 'bad\377')" && printf x > "$SOLID
 	}
 }
 
-// The checks of commands near MaxCheckText, which JSON writes as 6 bytes
-// for each byte (\u003c), can make a report larger than the Dispatcher's
-// body limit. The wrapper refuses the check that can do so.
 func TestTheWrapperRecordsNoChecksThatMakeTheReportTooLarge(t *testing.T) {
 	env, ana := newEnv(t)
 	out := t.TempDir()

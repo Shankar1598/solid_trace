@@ -1,9 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # Runs SQL on a Project's Logs, as the explorer's SQL mode does. The server
-  # lists it only while SQL queries are on. EventStore runs it as the
-  # Project's SQL user, which sees only the Project's logs, events and spans.
   class RunSql < Base
     description <<~TEXT.squish
       Runs a ClickHouse SQL SELECT on the logs table, which holds the Project's Logs over the range and no others, and

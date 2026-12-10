@@ -4,11 +4,6 @@ require "test_helper"
 require "active_job/test_helper"
 require "webmock/minitest"
 
-# The Notification outbox delivers to a 'Factory' Integration as to Slack,
-# in the generic signed webhook's format: one request for each Issue, and
-# one for each change of a Monitor's group, to the Dispatcher's
-# /webhooks/generic/<sender id>. Observes only the requests that the
-# Dispatcher gets and the Notification rows' outcomes.
 class FactoryNotifierTest < ActiveSupport::TestCase
   include ActiveJob::TestHelper
   include ActiveSupport::Testing::TimeHelpers
@@ -290,7 +285,6 @@ class FactoryNotifierTest < ActiveSupport::TestCase
       body: { run_id: "run_1", url: "http://localhost:3000/acme/runs/run_1", started: true }.to_json }
   end
 
-  # Each request the Dispatcher got: its headers and parsed body, oldest first.
   def received
     signatures = []
     WebMock::RequestRegistry.instance.requested_signatures.each do |signature, count|
@@ -302,8 +296,6 @@ class FactoryNotifierTest < ActiveSupport::TestCase
     end
   end
 
-  # A Monitor of @project that sends to @factory, saved without the Query
-  # check, which needs EventStore: MonitorQueryCheck's own tests cover it.
   def saved_monitor(**attributes)
     build(:monitor, project: @project, integrations: [ @factory ], **attributes).tap { |m| m.save!(validate: false) }
   end

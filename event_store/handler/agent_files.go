@@ -16,22 +16,12 @@ import (
 	"github.com/solidtrace/event_store/storage"
 )
 
-// The caps on an upload of a unit of an Agent session's file.
 const (
-	// agentUnitLimit is the most bytes of one unit once decoded: for a
-	// .jsonl file, whole lines up to the last newline. A larger unit is
-	// stored cut at this size, and flagged.
 	agentUnitLimit = 32 << 20
-	// agentBodyLimit caps the body of an upload as sent: one unit and at
-	// most 1 MiB of request overhead. It is also the ingest app's limit.
 	agentBodyLimit = agentUnitLimit + 1<<20
-	// agentPathLimit is the longest path of a file under the Agent session
-	// root, in bytes.
 	agentPathLimit = 1024
 )
 
-// AgentFiles stores the units of Agent sessions' files and answers what the
-// server has of them (*storage.PebbleWriter).
 type AgentFiles interface {
 	WriteAgentFileUnit(projectID uint32, upload storage.AgentUpload) (storage.AgentFileState, bool, error)
 	AgentSessionFiles(projectID uint32, sessionID uuid.UUID) (storage.AgentSession, bool, []storage.AgentFileState, error)
@@ -39,9 +29,6 @@ type AgentFiles interface {
 	AgentFilesParsed(projectID uint32, files []storage.AgentFileState) (bool, error)
 }
 
-// agentSessionOf checks the Agent session id of the path against the
-// token's limit, and finds the token's Agent Project. ok is false when it
-// has answered.
 func (h *AgentHandler) agentSessionOf(c *fiber.Ctx, token auth.Token) (projectID uint32, sessionID uuid.UUID, ok bool, err error) {
 	text := c.Params("session_id")
 	sessionID, parseErr := uuid.Parse(text)
@@ -57,8 +44,6 @@ func (h *AgentHandler) agentSessionOf(c *fiber.Ctx, token auth.Token) (projectID
 	return projectID, sessionID, ok, err
 }
 
-// agentProjectOf finds the token's Agent Project. ok is false when it has
-// answered.
 func (h *AgentHandler) agentProjectOf(c *fiber.Ctx, token auth.Token) (projectID uint32, ok bool, err error) {
 	projectID, on, err := h.settings.AgentProject(token.Organization.ID)
 	if err != nil {
@@ -95,11 +80,6 @@ func anotherPersons(c *fiber.Ctx, sessionID uuid.UUID) error {
 		"error": fmt.Sprintf("Agent session %s was uploaded by another person. Only its person, or a token of its Run, adds to it.", sessionID)})
 }
 
-// AgentSessionFiles answers what the server has of an Agent session: who
-// and where it is, and for each path its highest version with its end
-// offset and hash. The solidtrace CLI asks before it uploads, and sends
-// only what is new. An Agent session with no upload has no files. Another
-// person's Agent session gets 403, except with sessions:download.
 func (h *AgentHandler) AgentSessionFiles(c *fiber.Ctx) error {
 	token := agentToken(c)
 	projectID, sessionID, ok, err := h.agentSessionOf(c, token)
@@ -137,29 +117,6 @@ func (h *AgentHandler) AgentSessionFiles(c *fiber.Ctx) error {
 	return c.JSON(answer)
 }
 
-// UploadAgentFile stores one unit of a file of an Agent session: the body
-// is its bytes, from the offset in the query, of the path and version in
-// the query. For a .jsonl file a unit is whole lines; a trimmed file starts
-// a new version at offset 0. Another file is whole, at offset 0, with its
-// content_hash: a changed file is a new version. A unit over 32 MiB is
-// sent as its first 32 MiB with size, its size on disk. The query also
-// names the harness, the repository (host/workspace/name) and the folder
-// inside it; a token limited to a Run's Agent sessions also names the Run
-// (run_id) and its Project (project), and adds only to an Agent session
-// of that Run, else 403. Any other token's repository must match the
-// captured repositories, else 403. A fork or a /clear sends
-// parent_session_id, the Agent session it came from, when the uploader
-// knows it.
-//
-// A 200 means the bytes are stored, as for Log ingest; Agent file
-// processing inserts them into ClickHouse about one time a second. A
-// repeat of a unit, or a file with the stored hash, stores nothing new. An
-// upload that leaves a gap or overlaps the stored end offset gets 409 with
-// that end offset.
-//
-// Before it is stored, each byte of the unit that a Redaction pattern
-// matches becomes '*' (package redaction). So the stored unit has the
-// length of the original, and the end offset is the client's.
 func (h *AgentHandler) UploadAgentFile(c *fiber.Ctx) error {
 	token := agentToken(c)
 	projectID, sessionID, ok, err := h.agentSessionOf(c, token)
@@ -189,9 +146,6 @@ func (h *AgentHandler) UploadAgentFile(c *fiber.Ctx) error {
 	if len(body) == 0 {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "The body is empty: send the bytes of the unit."})
 	}
-	// The body is the whole unit unless the client sent its first 32 MiB
-	// with a larger size. A whole .jsonl unit ends with a newline, also when
-	// the server cuts it, so that each end offset is on a line boundary.
 	whole := unit.Size == 0 || unit.Size == uint64(len(body))
 	if whole && strings.HasSuffix(unit.Path, ".jsonl") && body[len(body)-1] != '\n' {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
@@ -200,10 +154,6 @@ func (h *AgentHandler) UploadAgentFile(c *fiber.Ctx) error {
 	if body, problem = cutUnit(&unit, body); problem != "" {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": problem})
 	}
-	// The one Redaction point: after the body is decoded and cut, and
-	// before any byte is stored. A unit whose patterns cannot be read is
-	// not stored, as a secret could stay in it; the client sends it again
-	// later.
 	patterns, err := h.redaction.Current()
 	if err != nil {
 		logger.L.Error("Failed to read the Redaction patterns", "error", err)
@@ -243,8 +193,6 @@ func (h *AgentHandler) UploadAgentFile(c *fiber.Ctx) error {
 	return c.JSON(fiber.Map{"path": state.Path, "version": state.Version, "end_offset": state.EndOffset, "stored": stored})
 }
 
-// agentUnitOf reads the unit's address and its Agent session's who and
-// where from the query, or answers what is wrong with them.
 func agentUnitOf(c *fiber.Ctx, token auth.Token) (storage.AgentFileUnit, string) {
 	unit := storage.AgentFileUnit{
 		Path:        c.Query("path"),
@@ -305,11 +253,6 @@ func agentUnitOf(c *fiber.Ctx, token auth.Token) (storage.AgentFileUnit, string)
 	return unit, ""
 }
 
-// cutUnit cuts a unit over agentUnitLimit to its first agentUnitLimit
-// bytes, flags it cut and keeps its size on disk. The CLI sends such a unit
-// as its first 32 MiB with size, its full size; a body that decodes to more
-// is cut here. It answers what is wrong with a size that does not fit the
-// body.
 func cutUnit(unit *storage.AgentFileUnit, body []byte) ([]byte, string) {
 	size := max(unit.Size, uint64(len(body)))
 	if unit.Size != 0 && unit.Size < uint64(len(body)) {
@@ -328,10 +271,6 @@ func cutUnit(unit *storage.AgentFileUnit, body []byte) ([]byte, string) {
 	return body[:agentUnitLimit], ""
 }
 
-// capturedRepository checks that a repository matches an entry of the
-// captured repositories, for a token that is not limited to a Run's Agent
-// sessions. This stops an old client that has no check, not a dishonest
-// one. ok is false when it has answered.
 func (h *AgentHandler) capturedRepository(c *fiber.Ctx, token auth.Token, repository string) (ok bool, err error) {
 	entries, err := h.settings.CapturedRepositories(token.Organization.ID)
 	if err != nil {
@@ -348,8 +287,6 @@ func (h *AgentHandler) capturedRepository(c *fiber.Ctx, token auth.Token, reposi
 		repository, token.Organization.Name)})
 }
 
-// relativePathProblem is what is wrong with a path under a root, or "": it
-// must be relative, with no . or .. part, and in UTF-8.
 func relativePathProblem(name, p string) string {
 	switch {
 	case p == "":
@@ -364,8 +301,6 @@ func relativePathProblem(name, p string) string {
 	return ""
 }
 
-// repositoryShape reports whether a repository is host/workspace/name, with
-// more parts for a workspace in groups.
 func repositoryShape(repository string) bool {
 	parts := strings.Split(repository, "/")
 	if len(parts) < 3 {

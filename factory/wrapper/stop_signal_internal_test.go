@@ -15,9 +15,6 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// A stop command sets the stopping state before the end starts. The
-// Runner's SIGTERM after the stop is then not the machine's stop: no
-// preemption handler starts, and the stop command ends the Execution.
 func TestASIGTERMAfterAStopCommandStartsNoPreemptionHandler(t *testing.T) {
 	dispatcher := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req dispatcherapi.CommandsRequest

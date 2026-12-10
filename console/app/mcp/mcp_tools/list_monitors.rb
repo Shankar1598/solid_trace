@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # Lists an Organization's Monitors, as its Monitors page does.
   class ListMonitors < Base
     include MonitorTool
 

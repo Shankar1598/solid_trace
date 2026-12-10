@@ -7,13 +7,10 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/solidtrace/event_store/storage"
 )
 
-// The Overview: an Organization's Ingest counts and stored Logs, answered by
-// the query app's POST /overview for its Projects and a range of UTC days.
-
-// overviewRequest is what Console sends: the Organization's Projects and the
-// first and last UTC day.
 type overviewRequest struct {
 	ProjectIDs     []uint32 `json:"project_ids"`
 	From           string   `json:"from"`
@@ -92,8 +89,6 @@ type overviewProject struct {
 	FilteredLogs int64      `json:"filtered_logs"`
 }
 
-// overview asks the query app for the Overview of projects over the UTC
-// days from to to.
 func overview(t *testing.T, env *TestEnv, from, to time.Time, projects ...uint32) overviewAnswer {
 	t.Helper()
 	status, raw := postQueryApp(t, env, "/overview", overviewRequest{
@@ -109,8 +104,6 @@ func overview(t *testing.T, env *TestEnv, from, to time.Time, projects ...uint32
 	return answer
 }
 
-// sendLogsAt sends one request to a Project's Log route with its key, with
-// the clock at at, and returns the body as sent.
 func sendLogsAt(t *testing.T, env *TestEnv, projectID uint32, key string, at time.Time, body string, headers map[string]string) {
 	t.Helper()
 	env.Clock.Set(at)
@@ -140,19 +133,14 @@ func TestTheOverviewAnswersWhatArrivedAndItsRatesBySecondOfArrival(t *testing.T)
 		return strings.Join(each, ",")
 	}
 
-	// At 12:00:00 Project 123 sends 2 Logs and an element that isn't one,
-	// and Project 456 sends 3 Logs gzipped: 6 received in the second, 3
-	// from each.
 	first := "[" + logs(2, at(0)) + ",5]"
 	gzippedBody := string(gzipped(t, []byte("["+logs(3, at(0))+"]")))
 	sendLogsAt(t, env, 123, "test_public_key", at(0), first, nil)
 	sendLogsAt(t, env, 456, "other_public_key", at(0), gzippedBody, map[string]string{"Content-Encoding": "gzip"})
-	// At 12:00:05 Project 123 sends 4 Logs in 3 requests.
 	fifth := []string{"[" + logs(2, at(5)) + "]", "[" + logs(1, at(5)) + "]", "[" + logs(1, at(5)) + "]"}
 	for _, body := range fifth {
 		sendLogsAt(t, env, 123, "test_public_key", at(5), body, nil)
 	}
-	// Project 789 isn't the Organization's.
 	sendLogsAt(t, env, 789, "third_public_key", at(5), "["+logs(9, at(5))+"]", nil)
 
 	today := testNow
@@ -183,7 +171,6 @@ func TestTheOverviewAnswersWhatArrivedAndItsRatesBySecondOfArrival(t *testing.T)
 		t.Errorf("Expected Ingest counts since %v, got %v", at(0), got.IngestCountsSince)
 	}
 
-	// The day so far is 12:01:00, 43,260 seconds.
 	seconds := int64(12*3600 + 60)
 	if got.Rates.Seconds != seconds {
 		t.Errorf("Expected rates over %d seconds, got %d", seconds, got.Rates.Seconds)
@@ -200,9 +187,6 @@ func TestTheOverviewAnswersWhatArrivedAndItsRatesBySecondOfArrival(t *testing.T)
 		peak   int64
 		peakAt time.Time
 	}{
-		// The Organization's busiest second sums its Projects: 6 at
-		// 12:00:00, though neither sent more than 3 then, and 123 sent 4
-		// at 12:00:05.
 		"Logs":     {got.Rates.Logs, 10, 6, at(0)},
 		"bytes":    {got.Rates.Bytes, int64(decoded), busiestBytes, busiestBytesAt},
 		"requests": {got.Rates.Requests, 5, 3, at(5)},
@@ -224,7 +208,6 @@ func TestTheOverviewAnswersWhatArrivedAndItsRatesBySecondOfArrival(t *testing.T)
 		t.Errorf("Expected no Storage unless asked, got %s", got.Storage)
 	}
 
-	// Yesterday had none of it, and no last five minutes.
 	yesterday := overview(t, env, today.AddDate(0, 0, -1), today.AddDate(0, 0, -1), 123, 456)
 	if yesterday.Band.Received != (overviewReceived{}) || yesterday.Rates.Logs.PeakAt != nil || yesterday.Rates.LastFiveMinutes != nil {
 		t.Errorf("Expected nothing yesterday, got %+v and %+v", yesterday.Band, yesterday.Rates)
@@ -276,9 +259,6 @@ func TestTheOverviewAnswersEachDayAndEachProject(t *testing.T) {
 		return "[" + strings.Join(all, ",") + "]"
 	}
 
-	// Yesterday at 10:00:00, 123 sends 2 Logs and 456 sends 1: 3 in the
-	// second. Today at 11:00:00 123 sends 2 of today and 1 of five days
-	// ago, and at 11:00:01 1 more. 789 sends nothing.
 	sent := map[string]string{
 		"yesterday 123": body(logs(yesterdayAt, 2)),
 		"yesterday 456": body(logs(yesterdayAt, 1)),
@@ -301,9 +281,6 @@ func TestTheOverviewAnswersEachDayAndEachProject(t *testing.T) {
 		return n
 	}
 
-	// Each day: what arrived on it, its busiest second of the Projects
-	// together, the average over its seconds so far, and each Project's
-	// Logs received.
 	if len(got.Days) != 2 {
 		t.Fatalf("Expected 2 days, got %+v", got.Days)
 	}
@@ -340,8 +317,6 @@ func TestTheOverviewAnswersEachDayAndEachProject(t *testing.T) {
 		t.Errorf("Expected today's 3 Logs stored, got %+v", s)
 	}
 
-	// Each Project, in the order asked: the range's totals and rate, every
-	// day it keeps, and when its last Log arrived.
 	if len(got.Projects) != 3 {
 		t.Fatalf("Expected 3 Projects, got %+v", got.Projects)
 	}
@@ -393,12 +368,10 @@ func TestAFailedWriteOfIngestCountsRetriedCountsOnce(t *testing.T) {
 
 	postLogs(t, env, "application/json", logJSON(t, "one", testNow, nil))
 	env.Clock.Advance(time.Second)
-	// The write lands, but ingest is told it failed.
 	env.FlakyIngestCounts.failAfterWrite()
 	if err := env.IngestService.FlushIngestCounts(); err == nil {
 		t.Fatal("Expected the write to fail")
 	}
-	// A Log arrives before the retry.
 	postLogs(t, env, "application/json", logJSON(t, "two", testNow, nil))
 	env.Clock.Advance(time.Second)
 	env.FlushIngestCounts(t)
@@ -408,38 +381,80 @@ func TestAFailedWriteOfIngestCountsRetriedCountsOnce(t *testing.T) {
 	}
 }
 
-func TestRetentionAndProjectDeletionDeleteIngestCounts(t *testing.T) {
+func TestIngestAndSourceCountsOutliveTheLogsForAYearAndGoWithTheirProject(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
-	seedProject(t, env.SQLitePath, 123, 7)
+	seedProject(t, env.SQLitePath, 123, 3)
 	seedProject(t, env.SQLitePath, 456, 0)
 	seedProjectKey(t, env.SQLitePath, 456, "other_public_key")
 
-	// Ingest counts are by the day of arrival, so Retention deletes a
-	// day's counts by it, whatever the Logs' own days.
-	tenDaysAgo := testNow.AddDate(0, 0, -10)
-	sendLogsAt(t, env, 123, "test_public_key", tenDaysAgo, "["+logJSON(t, "old", tenDaysAgo, nil)+"]", nil)
-	sendLogsAt(t, env, 123, "test_public_key", testNow, "["+logJSON(t, "new", tenDaysAgo, nil)+"]", nil)
-	sendLogsAt(t, env, 456, "other_public_key", tenDaysAgo, "["+logJSON(t, "old", tenDaysAgo, nil)+"]", nil)
+	overAYearAgo, tenDaysAgo := testNow.AddDate(0, 0, -366), testNow.AddDate(0, 0, -10)
+	send := func(projectID uint32, key string, at time.Time) {
+		t.Helper()
+		sendLogsAt(t, env, projectID, key, at, "["+logJSON(t, "log", at, nil)+"]", nil)
+		env.ProcessLogs(t)
+	}
+	send(123, "test_public_key", overAYearAgo)
+	send(123, "test_public_key", tenDaysAgo)
+	send(123, "test_public_key", testNow)
+	send(456, "other_public_key", tenDaysAgo)
 	env.Clock.Set(testNow.Add(time.Second))
 	env.FlushIngestCounts(t)
-	env.ProcessLogs(t)
 
-	received := func(projectID uint32) int64 {
-		return overview(t, env, tenDaysAgo, testNow, projectID).Band.Received.Logs
+	type shown struct{ received, kept, stored int64 }
+	day := func(projectID uint32, at time.Time) shown {
+		t.Helper()
+		got := overview(t, env, at, at, projectID)
+		return shown{got.Band.Received.Logs, sourcesOverview(t, env, at, at, projectID).Band.Kept.Logs, got.Band.Stored.Logs}
+	}
+	if got := day(123, overAYearAgo); got.received != 1 || got.kept != 1 {
+		t.Fatalf("Expected the counts of over a year ago before Retention, got %+v", got)
 	}
 	env.DeleteLogsPastRetention(t)
-	if got := received(123); got != 1 {
-		t.Errorf("Expected Retention of 7 days to keep only today's counts, got %d Logs", got)
+	if got := day(123, tenDaysAgo); got != (shown{1, 1, 0}) {
+		t.Errorf("Expected a Project with 3 days of Retention to keep the counts of 10 days ago, but not its Logs, got %+v", got)
 	}
-	if got := received(456); got != 1 {
-		t.Errorf("Expected Retention of 30 days to keep the counts, got %d Logs", got)
+	if got := day(123, overAYearAgo); got != (shown{}) {
+		t.Errorf("Expected the counts of over a year ago deleted, got %+v", got)
+	}
+	if got := day(123, testNow); got != (shown{1, 1, 1}) {
+		t.Errorf("Expected today's Logs and counts kept, got %+v", got)
+	}
+	if got := day(456, tenDaysAgo); got != (shown{1, 1, 1}) {
+		t.Errorf("Expected Retention of 30 days to keep the Logs and counts of 10 days ago, got %+v", got)
 	}
 
 	consoleExec(t, env, "DELETE FROM projects WHERE id = 456")
 	env.DeleteLogsPastRetention(t)
-	if got := received(456); got != 0 {
-		t.Errorf("Expected a deleted Project's counts deleted, got %d Logs", got)
+	if got := day(456, tenDaysAgo); got != (shown{}) {
+		t.Errorf("Expected a deleted Project's counts deleted, got %+v", got)
+	}
+}
+
+func TestTheOverviewFindsTheLastLogArrivalInTheLast31DaysAlone(t *testing.T) {
+	env := setupTestEnv(t)
+	defer env.Cleanup()
+	seedProject(t, env.SQLitePath, 123, 3)
+
+	arrive := func(at time.Time) overviewAnswer {
+		t.Helper()
+		sendLogsAt(t, env, 123, "test_public_key", at, "["+logJSON(t, "log", at, nil)+"]", nil)
+		env.ProcessLogs(t)
+		env.Clock.Set(testNow)
+		env.FlushIngestCounts(t)
+		env.DeleteLogsPastRetention(t)
+		return overview(t, env, testNow, testNow, 123)
+	}
+	thirtyTwoDaysAgo, thirtyDaysAgo := testNow.AddDate(0, 0, -storage.CountsLocalDays-1), testNow.AddDate(0, 0, -storage.CountsLocalDays+1)
+	got := arrive(thirtyTwoDaysAgo)
+	if received := overview(t, env, thirtyTwoDaysAgo, thirtyTwoDaysAgo, 123).Band.Received.Logs; received != 1 {
+		t.Fatalf("Expected the Ingest counts of 32 days ago kept, got %d Logs received", received)
+	}
+	if got.HasLogs || got.Projects[0].LastLogAt != nil {
+		t.Errorf("Expected no Logs and no last Log by the Ingest counts of 32 days ago, got %t and %v", got.HasLogs, got.Projects[0].LastLogAt)
+	}
+	if got := arrive(thirtyDaysAgo); !got.HasLogs || got.Projects[0].LastLogAt == nil || !got.Projects[0].LastLogAt.Equal(thirtyDaysAgo) {
+		t.Errorf("Expected Logs and the last Log at %v by the Ingest counts of 30 days ago, got %t and %v", thirtyDaysAgo, got.HasLogs, got.Projects[0].LastLogAt)
 	}
 }
 
@@ -464,7 +479,6 @@ func TestTheOverviewAnswersStoredBytesOnLocalDiskAndInTheBucket(t *testing.T) {
 	if s := got.Band.Stored; s.Logs != 2 || s.Bytes != s.LocalBytes+s.BucketBytes {
 		t.Errorf("Expected both days stored, got %+v", s)
 	}
-	// Storage's bucket is the install's: here the one old day.
 	if s := overviewStorageOf(t, env, now, now, 123); !s.Bucket || s.BucketBytes != byDay[old.Format(time.DateOnly)].BucketBytes || s.DaysUntilLimit != nil {
 		t.Errorf("Expected the bucket's %d bytes and no days until the limit, got %+v", byDay[old.Format(time.DateOnly)].BucketBytes, s)
 	}

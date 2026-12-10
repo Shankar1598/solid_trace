@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # Stores a Skill feedback report as the user, in the Organization.
   class SubmitSkillFeedback < Base
     include SkillFeedbackTool
 

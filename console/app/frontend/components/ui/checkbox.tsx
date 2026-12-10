@@ -6,9 +6,6 @@ import { Tick02Icon } from "@hugeicons/core-free-icons"
 
 function Checkbox({ className, ...props }: CheckboxPrimitive.Root.Props) {
   return (
-    // A native button, so that an `id` and a label's `for` reach the visible box. On the default
-    // span they reach the visually hidden input, which sits fixed at the top left of the window
-    // (under the sidebar), so that a click on `#id` there hit the sidebar.
     <CheckboxPrimitive.Root
       nativeButton
       render={<button type="button" />}

@@ -16,20 +16,12 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// tokenMargin: the Execution's child token expires at the Execution's
-// total limit plus tokenMargin, so the expiry is the backstop of the
-// revocation.
 const tokenMargin = time.Hour
 
-// maxRunSessions is the most Agent session ids that one Run can have. It
-// stops a wrapper that asks for each id that the run user writes.
 const maxRunSessions = 32
 
-// sessionScopes are the scopes of an Execution's child token.
 var sessionScopes = []string{"sessions:write", "sessions:read"}
 
-// mcpScopes are the scopes of an Issue or a Monitor Run's MCP token, for
-// the Run's Project only.
 var mcpScopes = []string{"mcp:read"}
 
 // sessionIDPattern is an Agent session id as Claude Code makes it: a UUID
@@ -41,25 +33,19 @@ var (
 	errTooManySessions = fmt.Errorf("a Run can have at most %d Agent sessions", maxRunSessions)
 )
 
-// childTokens makes and revokes child tokens at Console, with the
-// Dispatcher's token.
 type childTokens struct {
 	url, token string
 	http       *http.Client
 }
 
-// child is a child token to make: its name, scopes, expiry and limits.
 type child struct {
-	name    string
-	scopes  []string
-	expires time.Time
-	// sessionIDs is the limit to Agent sessions (nil is none).
+	name       string
+	scopes     []string
+	expires    time.Time
 	sessionIDs []string
-	// projectID is the limit to one SolidTrace Project ("" is none).
-	projectID string
+	projectID  string
 }
 
-// make makes the child token, and gives its id and secret.
 func (c *childTokens) make(ctx context.Context, want child) (id, secret string, err error) {
 	request := map[string]any{"name": want.name, "scopes": want.scopes,
 		"expires_at": want.expires.UTC().Format(time.RFC3339)}
@@ -91,8 +77,6 @@ func (c *childTokens) make(ctx context.Context, want child) (id, secret string, 
 	return answer.APIToken.ID.String(), answer.Secret, nil
 }
 
-// revoke revokes the child token id. A token that SolidTrace does not
-// know (404) is revoked already.
 func (c *childTokens) revoke(ctx context.Context, id string) error {
 	resp, err := c.send(ctx, http.MethodDelete, c.url+"/api/child_tokens/"+url.PathEscape(id), nil)
 	if err != nil {
@@ -135,10 +119,6 @@ func (c cancelOnClose) Close() error {
 	return err
 }
 
-// sessionToken makes a child token for the Run's Agent sessions, which
-// expires at the Execution's total limit plus tokenMargin from its start,
-// and keeps it for the revocation. A token made while the Execution ended
-// is revoked at once, and gives errEnded.
 func (d *Dispatcher) sessionToken(ctx context.Context, e storedExecution, started time.Time) (dispatcherapi.SessionToken, error) {
 	ids, current, err := d.store.runSessions(e.runID)
 	if err != nil {
@@ -156,9 +136,6 @@ func (d *Dispatcher) sessionToken(ctx context.Context, e storedExecution, starte
 	return dispatcherapi.SessionToken{Token: secret, ExpiresAt: expires, AgentSessionIDs: ids, SessionID: current}, nil
 }
 
-// mcpToken makes the MCP token of an Issue or a Monitor Run's Execution:
-// mcp:read for the Run's Project only, with the Execution's expiry. It is
-// kept for the revocation as the Execution's other token is.
 func (d *Dispatcher) mcpToken(ctx context.Context, e storedExecution, started time.Time) (*dispatcherapi.MCPToken, error) {
 	if e.projectID == "" {
 		return nil, errors.New("the Run has no SolidTrace Project id")
@@ -175,8 +152,6 @@ func (d *Dispatcher) mcpToken(ctx context.Context, e storedExecution, started ti
 	return &dispatcherapi.MCPToken{Token: secret, ExpiresAt: expires, URL: d.config.SolidTraceURL + "/mcp"}, nil
 }
 
-// executionExpiry is the expiry of an Execution's tokens: its total limit
-// plus tokenMargin from its start.
 func (d *Dispatcher) executionExpiry(e storedExecution, started time.Time) (time.Time, error) {
 	limit, err := d.store.totalLimit(e.id)
 	if err != nil {
@@ -185,9 +160,6 @@ func (d *Dispatcher) executionExpiry(e storedExecution, started time.Time) (time
 	return started.Add(limit + tokenMargin).UTC().Truncate(time.Second), nil
 }
 
-// executionToken makes a child token for the running Execution and keeps
-// it for the revocation, and gives its secret. A token made while the
-// Execution ended is revoked at once, and gives errEnded.
 func (d *Dispatcher) executionToken(ctx context.Context, e storedExecution, want child) (string, error) {
 	id, secret, err := d.children.make(context.WithoutCancel(ctx), want)
 	if err != nil {
@@ -202,9 +174,6 @@ func (d *Dispatcher) executionToken(ctx context.Context, e storedExecution, want
 	return secret, nil
 }
 
-// token is the wrapper's token call: it adds a new Agent session id to
-// the Run (a /clear, or a second Claude Code process), and gives a new
-// child token for each of the Run's Agent sessions.
 func (d *Dispatcher) token(w http.ResponseWriter, r *http.Request, e storedExecution) {
 	var req dispatcherapi.TokenRequest
 	if !decode(w, r, &req, "the body must be a JSON object with agent_session_id") {
@@ -242,8 +211,6 @@ func (d *Dispatcher) token(w http.ResponseWriter, r *http.Request, e storedExecu
 	}
 }
 
-// revokeTokens revokes the child tokens of an ended Execution: the end
-// step. A failure is logged; the token's expiry is the backstop.
 func (d *Dispatcher) revokeTokens(executionID string) {
 	ids, err := d.store.tokensToRevoke(executionID)
 	if err != nil {
@@ -262,8 +229,6 @@ func (d *Dispatcher) revokeTokens(executionID string) {
 	}
 }
 
-// runSessions are the Run's Agent session ids, oldest first, and its
-// current one.
 func (s *store) runSessions(runID string) (ids []string, current string, err error) {
 	if err := s.db.QueryRow(`SELECT session_id FROM runs WHERE id = ?`, runID).Scan(&current); err != nil {
 		return nil, "", err
@@ -283,7 +248,6 @@ func (s *store) runSessions(runID string) (ids []string, current string, err err
 	return ids, current, rows.Err()
 }
 
-// runningSince is the start of a running Execution, else errEnded.
 func (s *store) runningSince(executionID string) (time.Time, error) {
 	var started sql.NullInt64
 	var state string
@@ -297,13 +261,6 @@ func (s *store) runningSince(executionID string) (time.Time, error) {
 	return time.UnixMicro(started.Int64).UTC(), nil
 }
 
-// addRunSession adds an Agent session id to the running Execution's Run.
-// It does not make it the Run's current Agent session (runs.session_id,
-// which the next Execution resumes and which has artifacts/): a new file in
-// the project directory can be the transcript of a second Claude Code
-// process that a tool started. Only a sure signal moves the current one
-// (newCurrentSession, after a resume that is not possible). An id that
-// the Run has is no change; an id of another Run gives errOtherRun.
 func (s *store) addRunSession(executionID, sessionID string, at time.Time) error {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -341,11 +298,6 @@ func (s *store) addRunSession(executionID, sessionID string, at time.Time) error
 	return tx.Commit()
 }
 
-// newCurrentSession adds a new Agent session id to the running
-// Execution's Run and makes it the Run's current Agent session: the
-// Execution could not resume the current one (the spec, The Run model: "If
-// a resume is not possible, a new Agent session joins the same Run"). The
-// later Executions resume the new one, and it has the Run's artifacts/.
 func (s *store) newCurrentSession(executionID string, at time.Time) error {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -377,9 +329,6 @@ func (s *store) newCurrentSession(executionID string, at time.Time) error {
 	return tx.Commit()
 }
 
-// addExecutionToken keeps a child token of a running Execution. When the
-// Execution is not running, it keeps nothing and gives errEnded: its end
-// step may have read the tokens already.
 func (s *store) addExecutionToken(executionID, id string, expires time.Time) error {
 	res, err := s.db.Exec(`INSERT INTO execution_tokens (id, execution_id, expires_at)
 		SELECT ?, id, ? FROM executions WHERE id = ? AND state = ?`, id, expires.UnixMicro(), executionID,
@@ -393,7 +342,6 @@ func (s *store) addExecutionToken(executionID, id string, expires time.Time) err
 	return nil
 }
 
-// tokensToRevoke are the Execution's child tokens that are not revoked.
 func (s *store) tokensToRevoke(executionID string) ([]string, error) {
 	rows, err := s.db.Query(`SELECT id FROM execution_tokens WHERE execution_id = ? AND revoked_at IS NULL`, executionID)
 	if err != nil {

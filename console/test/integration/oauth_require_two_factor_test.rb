@@ -2,18 +2,12 @@
 
 require "test_helper"
 
-# Require two-factor at the approval page: Approve for a requiring
-# Organization by a member without Two-factor sends them to the
-# Authenticator app set-up, which returns to the same approval page only for
-# that Organization and for 10 minutes. A Grant made before the rule gets
-# the MCP server's own refusal.
 class OauthRequireTwoFactorTest < ActionDispatch::IntegrationTest
   include IntegrationTestHelper
   include PasskeyTestHelper
   include TwoFactorTestHelper
   include OauthTestHelper
 
-  # Time stands still unless a test moves it, so a code's step is certain.
   setup do
     freeze_time
     @user = create(:user, name: "Ada", email: "ada@example.com")
@@ -98,7 +92,6 @@ class OauthRequireTwoFactorTest < ActionDispatch::IntegrationTest
     assert_equal overview_path(org_slug: "beta"), recovery_codes_page["continue_to"]
     assert_nil session[:return_after_set_up]
 
-    # Once Two-factor is on, the set-up page returns at once, also for Acme.
     get new_authenticator_app_url(org: "acme")
     assert_redirected_to overview_url(org_slug: "acme")
   end
@@ -220,7 +213,6 @@ class OauthRequireTwoFactorTest < ActionDispatch::IntegrationTest
 
   private
 
-  # Another member of Acme and Beta, with no Two-factor.
   def new_member
     create(:user).tap do |user|
       create(:organization_user, organization: @acme, user: user, role: :member)
@@ -228,23 +220,18 @@ class OauthRequireTwoFactorTest < ActionDispatch::IntegrationTest
     end
   end
 
-  # The set-up page's props for org.
   def set_up_page_for(org)
     get new_authenticator_app_url(org: org), headers: inertia
     assert_equal "Settings/TwoFactorSetUp", response.parsed_body["component"]
     response.parsed_body["props"]
   end
 
-  # Sets up the Authenticator app from the set-up page for org, as the user
-  # would.
   def set_up_two_factor(org:)
     secret = set_up_page_for(org)["secret"]
     post authenticator_app_url, params: { code: code_for(secret), org: org, proof: { password: "password" } }.compact
     assert_equal "Two-factor is on.", flash[:notice]
   end
 
-  # Signs in @user, registers a client (@client_id) and opens its approval
-  # page. Returns the pending request's key.
   def signed_in_approval_page
     sign_in_as @user
     @client_id = registered_client

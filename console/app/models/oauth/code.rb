@@ -1,14 +1,6 @@
 # frozen_string_literal: true
 
 module Oauth
-  # An authorization code: 32 random bytes, base64url, that last 60 seconds
-  # and work once. Console keeps its SHA-256 digest, the PKCE S256
-  # code_challenge, the redirect URI, the Scopes and the resource; never the
-  # code itself or the request's state.
-  #
-  # A device code (DeviceCode) is a Code of kind device. Its client is known
-  # only by client_id until a signed-in user types its user code on the
-  # device page; Approve sets its Grant, Deny its denied_at.
   class Code < ApplicationRecord
     LASTS = 60.seconds
 
@@ -18,7 +10,6 @@ module Oauth
     validates :kind, inclusion: { in: %w[authorization device] }
     validates :client, presence: true, unless: :client_id?
 
-    # Makes an authorization code under grant and returns it with its secret.
     def self.issue_authorization!(grant:, code_challenge:, redirect_uri:, resource:)
       secret = Secret.generate
       code = create!(kind: "authorization", code_digest: Secret.digest(secret), client: grant.client, grant: grant,
@@ -37,25 +28,18 @@ module Oauth
       expires_at <= Time.current
     end
 
-    # Marks the code used with one conditional update, so of two parallel
-    # requests only one uses it. True for the request that used it.
     def use!
       self.class.where(id: id, used_at: nil).update_all(used_at: Time.current) == 1
     end
 
-    # Whether the device code waits for a decision: not expired, approved,
-    # denied or used.
     def waiting?
       !expired? && oauth_grant_id.nil? && denied_at.nil? && used_at.nil?
     end
 
-    # Approves the waiting device code under grant, with one conditional
-    # update, so of two decisions at once only one counts. True for that one.
     def approve!(grant)
       waiting_row.update_all(oauth_grant_id: grant.id) == 1
     end
 
-    # Denies the waiting device code. True when this call denied it.
     def deny!
       waiting_row.update_all(denied_at: Time.current) == 1
     end

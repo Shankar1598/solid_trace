@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_01_26_040000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_04_120100) do
   create_table "console_messages", force: :cascade do |t|
     t.integer "attempts", default: 0
     t.datetime "created_at", null: false

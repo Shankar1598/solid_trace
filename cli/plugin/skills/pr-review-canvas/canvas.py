@@ -2,8 +2,12 @@
 """Split a PR's unified diff into one patch per file, and build the canvas page.
 
   canvas.py files DIFF                         one line per file: key, status, +adds, -dels, path
-  canvas.py page DIFF BODY OUT                 write the page: template + styles + renderer + BODY + patches
+  canvas.py page DIFF BODY OUT [--artifact] [--title T]
+                                               write the page: template + styles + renderer + BODY + patches.
+                                               --artifact leaves out <!doctype>, <html>, <head> and <body>, because
+                                               the Artifact tool wraps the page in its own. The title is T, else the h1.
 """
+import html
 import json
 import re
 import sys
@@ -82,20 +86,30 @@ def cmd_files(diff):
         print(f"{f['key']}\t{f['status']}\t+{f['adds']}\t-{f['dels']}\t{path}")
 
 
-def cmd_page(diff, body, out):
+def cmd_page(diff, body, out, artifact=False, title=None):
     patches = {f["key"]: f["patch"] for f in parse(Path(diff).read_text(errors="replace"))}
     # A patch can hold "</script>": escape <, > and & so the JSON cannot end its script tag.
     safe = json.dumps(patches).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+    body_text = Path(body).read_text()
+    if title is None:
+        h1 = re.search(r"<h1[^>]*>(.*?)</h1>", body_text, re.S)
+        title = html.unescape(re.sub(r"<[^>]+>", "", h1.group(1))).strip() if h1 else "PR review"
     page = (
         (HERE / "template.html").read_text()
+        .replace("{{TITLE}}", html.escape(title))
         .replace("/* INJECT_CSS */", (HERE / "styles.css").read_text())
         .replace("/* INJECT_JS */", (HERE / "renderer.js").read_text())
         .replace('{"__PR_DIFFS_PLACEHOLDER__":true}', safe)
-        .replace("<!-- INJECT_BODY -->", Path(body).read_text())
+        .replace("<!-- INJECT_BODY -->", body_text)
     )
+    if not artifact:
+        head, sep, rest = page.partition("<!-- BODY -->")
+        page = ('<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="UTF-8">\n'
+                '<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">\n'
+                f"{head}</head>\n<body>\n{rest}</body>\n</html>\n")
     Path(out).parent.mkdir(parents=True, exist_ok=True)
     Path(out).write_text(page)
-    used = set(re.findall(r'data-diff="([^"]+)"', Path(body).read_text()))
+    used = set(re.findall(r'data-diff="([^"]+)"', body_text))
     missing = sorted(used - patches.keys())
     print(f"wrote {out}: {len(patches)} patches, {len(used)} diff placeholders")
     if missing:
@@ -107,7 +121,15 @@ if __name__ == "__main__":
     args = sys.argv[1:]
     if len(args) == 2 and args[0] == "files":
         cmd_files(args[1])
-    elif len(args) == 4 and args[0] == "page":
-        cmd_page(*args[1:])
+    elif len(args) >= 4 and args[0] == "page":
+        rest, artifact, title = args[4:], False, None
+        while rest:
+            if rest[0] == "--artifact":
+                artifact, rest = True, rest[1:]
+            elif rest[0] == "--title" and len(rest) > 1:
+                title, rest = rest[1], rest[2:]
+            else:
+                sys.exit(__doc__)
+        cmd_page(*args[1:4], artifact=artifact, title=title)
     else:
         sys.exit(__doc__)

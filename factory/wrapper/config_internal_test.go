@@ -5,9 +5,6 @@ import (
 	"testing"
 )
 
-// The end deletes the workspace and the home: a configuration that makes
-// one of them the root, a relative path, or a folder in another of the
-// three is refused, with the name of the variable.
 func TestAWorkspaceHomeOrCacheThatTheEndCouldDeleteTooMuchOfIsRefused(t *testing.T) {
 	base := map[string]string{EnvDispatcherURL: "http://127.0.0.1:1", EnvExecution: "e-1", EnvIdentityFile: "/run/identity",
 		EnvWorkspace: "/srv/workspace", EnvHome: "/srv/home", EnvCache: "/srv/cache"}

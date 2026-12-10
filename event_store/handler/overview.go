@@ -13,35 +13,22 @@ import (
 	"github.com/solidtrace/event_store/storage"
 )
 
-// OverviewHandler answers an Organization's Overview: what arrived, from
-// Ingest counts, and what is stored, from ClickHouse's parts. It never reads
-// logs or spans, so it costs about what a small Chart does.
 type OverviewHandler struct {
-	logs  *storage.ClickHouseLogs
-	clock clock.Clock
-	// Storage's (overview_storage.go).
+	logs            *storage.ClickHouseLogs
+	clock           clock.Clock
 	diskLimit       storage.LogDiskLimit
 	retention       RetentionReader
 	localCacheHours func() int
 }
 
-// OverviewConfig is what the Overview reads.
 type OverviewConfig struct {
-	Logs *storage.ClickHouseLogs
-	// Clock gives now: how far into the range Today is, and the last five
-	// minutes.
-	Clock clock.Clock
-	// DiskLimit is the disk limit in effect, worked out at start, and
-	// Retention each Project's Retention, for Storage.
-	DiskLimit storage.LogDiskLimit
-	Retention RetentionReader
-	// LocalCacheHours is how long Logs stay on local disk before they move
-	// to the bucket, with one, as now (storage.ClickHouse.LocalCacheHours):
-	// an Instance admin changes it on Settings → Instance.
+	Logs            *storage.ClickHouseLogs
+	Clock           clock.Clock
+	DiskLimit       storage.LogDiskLimit
+	Retention       RetentionReader
 	LocalCacheHours func() int
 }
 
-// NewOverviewHandler answers the Overview from cfg.
 func NewOverviewHandler(cfg OverviewConfig) *OverviewHandler {
 	return &OverviewHandler{
 		logs: cfg.Logs, clock: cfg.Clock, diskLimit: cfg.DiskLimit, retention: cfg.Retention, localCacheHours: cfg.LocalCacheHours,
@@ -49,18 +36,11 @@ func NewOverviewHandler(cfg OverviewConfig) *OverviewHandler {
 }
 
 const (
-	// maxOverviewDays is the longest range an Overview may cover.
 	maxOverviewDays = 31
-	// overviewTimeout bounds the Overview's reads together.
 	overviewTimeout = 10 * time.Second
-	// lastMinutes is the window of the rate of right now.
-	lastMinutes = 5 * time.Minute
+	lastMinutes     = 5 * time.Minute
 )
 
-// overviewRequest is the Organization's Projects, Console's to know, and
-// the first and last UTC day of the range, as 2026-10-02. include_storage
-// asks for the install's Storage, which Console asks for Instance admins
-// only.
 type overviewRequest struct {
 	ProjectIDs     []uint32 `json:"project_ids"`
 	From           string   `json:"from"`
@@ -68,55 +48,38 @@ type overviewRequest struct {
 	IncludeStorage bool     `json:"include_storage"`
 }
 
-// overviewQuery is a request read: its scope, the seconds from its first
-// day up to the end of its last, and now.
 type overviewQuery struct {
 	scope    storage.OverviewScope
-	from, to time.Time // the first and the last day
+	from, to time.Time
 	now      time.Time
 	storage  bool
 }
 
-// elapsed is how much of the range has passed by now: all of it for past
-// days, up to now for Today, none for days to come.
 func (q overviewQuery) elapsed() time.Duration {
 	return min(max(q.now.Sub(q.scope.From), 0), q.scope.To.Sub(q.scope.From))
 }
 
-// overviewData is what the Overview's parts read, each its own field, in
-// parallel. A part added to the Overview adds its field here, its read to
-// overviewParts and its share of the answer to assemble.
 type overviewData struct {
-	ingest    storage.IngestTotals
-	since     time.Time
-	hasSince  bool
-	stored    []storage.StoredLogDay
-	lastLogs  int64
-	hasRecent bool
-	hasLogs   bool
-	// The range's Ingest counts by day, of the Projects together and of
-	// each; each Project's stored Logs of every day; and when each last
-	// received a Log.
-	ingestDays     []storage.IngestDay
-	projectDays    []storage.IngestDay
-	storedProjects []storage.StoredProject
-	arrivals       map[uint32]time.Time
-	// Each source's Source counts over the range's days, the Project days
-	// that have them, and the install's first day of them.
+	ingest          storage.IngestTotals
+	since           time.Time
+	hasSince        bool
+	stored          []storage.StoredLogDay
+	lastLogs        int64
+	hasRecent       bool
+	hasLogs         bool
+	ingestDays      []storage.IngestDay
+	projectDays     []storage.IngestDay
+	storedProjects  []storage.StoredProject
+	arrivals        map[uint32]time.Time
 	sources         []storage.SourceCount
-	sourceDays      []storage.LogProjectDay
+	sourceDays      []storage.SourceCountDay
 	sourcesSince    time.Time
 	hasSourcesSince bool
-	// The range's days of stored Spans.
-	spanDays []storage.StoredLogDay
-	// Health's reads (overview_health.go).
-	health overviewHealthData
-	// Storage's reads, when asked for (overview_storage.go).
-	storage overviewStorageData
+	spanDays        []storage.StoredLogDay
+	health          overviewHealthData
+	storage         overviewStorageData
 }
 
-// overviewParts are the Overview's reads. Each fills only its own fields of
-// overviewData, so they run together.
 func (h *OverviewHandler) overviewParts(q overviewQuery, d *overviewData) []func(context.Context) error {
 	return []func(context.Context) error{
 		func(ctx context.Context) (err error) {
@@ -132,7 +95,7 @@ func (h *OverviewHandler) overviewParts(q overviewQuery, d *overviewData) []func
 			return err
 		},
 		func(ctx context.Context) (err error) {
-			d.hasLogs, err = h.logs.HasLogs(ctx, q.scope.ProjectIDs)
+			d.hasLogs, err = h.logs.HasLogs(ctx, q.scope.ProjectIDs, q.now)
 			return err
 		},
 		func(ctx context.Context) (err error) {
@@ -152,7 +115,7 @@ func (h *OverviewHandler) overviewParts(q overviewQuery, d *overviewData) []func
 			return err
 		},
 		func(ctx context.Context) (err error) {
-			d.arrivals, err = h.logs.LastLogArrivals(ctx, q.scope.ProjectIDs)
+			d.arrivals, err = h.logs.LastLogArrivals(ctx, q.scope.ProjectIDs, q.now)
 			return err
 		},
 		func(ctx context.Context) (err error) {
@@ -168,7 +131,6 @@ func (h *OverviewHandler) overviewParts(q overviewQuery, d *overviewData) []func
 			return err
 		},
 		func(ctx context.Context) (err error) {
-			// Only a range that holds now has a right now.
 			if q.now.Before(q.scope.From) || !q.now.Before(q.scope.To) {
 				return nil
 			}
@@ -179,73 +141,6 @@ func (h *OverviewHandler) overviewParts(q overviewQuery, d *overviewData) []func
 	}
 }
 
-// POST /overview
-//
-// Answers the Overview of the Projects project_ids over the UTC days from
-// to to (2026-10-02, at most 31 days):
-//
-//   - band: received, every Log, element or line that arrived, with the
-//     bytes decoded and as sent and the requests; unreadable_logs, those that
-//     weren't Logs; filtered_logs, the OTLP records of the Agent Project's
-//     key that are not of a Captured repository, and so not stored;
-//     overloaded_requests, those turned away; kept, the Logs of
-//     the range's days Log processing stored, and their bytes, each Log's
-//     message and Attributes' JSON; dropped_by_transform, the Logs of those
-//     days the Log transform dropped; and stored, the range's days of Logs as
-//     ClickHouse holds them, compressed on local disk and in the bucket,
-//     raw_bytes before compression.
-//   - rates: Logs, bytes and requests a second, each an average over the
-//     seconds of the range so far and the peak, the busiest second of the
-//     Projects together, with that second; last_five_minutes, the Logs a
-//     second of the last five minutes, when the range holds now.
-//   - days: each day of the range, with what is stored of it, what
-//     arrived on it, its Logs a second (the average over its seconds so
-//     far, and its busiest second of the Projects together), and each
-//     Project's Logs received, in the order of project_ids.
-//   - projects: each Project of project_ids, in that order, with what it
-//     received and stored of the range, its Logs a second over the range,
-//     all_days, its stored Logs and bytes of every day it keeps and the
-//     oldest of them (null with none), last_log_at, the second its last
-//     Log arrived, by Ingest counts (null with none), and kept,
-//     dropped_by_transform and filtered_logs, as the band's.
-//   - sources: by_logs, the Services and files of the Projects that sent the
-//     most Logs over the range's days, kept and dropped by the Log transform
-//     together, and by_bytes, those that kept the most bytes, at most
-//     maxSources each, with their Project, Logs kept, bytes and Logs
-//     dropped.
-//   - ingest_counts_since: the first second Ingest counts hold for any
-//     Project, so a range that starts before it isn't read as quiet.
-//   - source_counts_since: the first day Source counts hold for any
-//     Project, null with none; and band.stored_counted_bytes and each
-//     Project's, the stored bytes of only the Project days that have Source
-//     counts, so kept over stored compares the same days.
-//   - has_logs: whether any of the Projects has Logs stored of any day, or
-//     Ingest counts of Logs received.
-//   - spans, and each Project's: received, the Spans of the Transactions
-//     that arrived, one for each Transaction and each of its Spans, and
-//     received_bytes, those Transactions' bytes, by second of arrival; and
-//     stored, the Spans of the range's days as ClickHouse holds them, by
-//     their start, with stored_bytes compressed, on local disk and in the
-//     bucket. None of it is counted as Logs.
-//   - health: processing, each Project's oldest Log batch waiting for Log
-//     processing, with how long it has waited; reads, each Project's Log
-//     reads of the last 24 hours, whatever the range, with their median and
-//     95th percentile in ms, and the slowest reads with their kind and when
-//     they began; events, each Project's Events of the range. A Project with
-//     none is left out of each.
-//   - storage, only with include_storage: the whole install's, every
-//     Project's: local_bytes, the Logs and Spans on ClickHouse's local disk
-//     and the old Log files' local copies, which the disk limit counts,
-//     against disk_limit_bytes, the limit in effect, with disk_bytes and
-//     free_bytes of that disk; bucket_bytes, the Logs and Spans in the
-//     bucket; growth_bytes_per_day, the bytes of a day's Logs and Spans over
-//     the last 7 whole days, and days_until_limit at that growth (null with
-//     a bucket, which they move to); and old_files, the old Log files from before the switch: how many,
-//     their local copies' bytes, their newest day and passes_retention_on, the
-//     day Retention deletes the last of them (null with none).
-//
-// Received and rates are by second of arrival; kept, sources and stored are
-// by the Logs' own days. A request that isn't one answers 400 with {"error"}.
 func (h *OverviewHandler) Overview(c *fiber.Ctx) error {
 	var req overviewRequest
 	if err := c.BodyParser(&req); err != nil {
@@ -297,7 +192,6 @@ func (h *OverviewHandler) readOverviewRequest(req overviewRequest) (overviewQuer
 	}, ""
 }
 
-// The Overview's answer.
 type (
 	overviewAnswer struct {
 		From              string            `json:"from"`
@@ -322,6 +216,7 @@ type (
 		Kept               overviewKept     `json:"kept"`
 		DroppedByTransform int64            `json:"dropped_by_transform"`
 		Stored             overviewStored   `json:"stored"`
+		KeptCountedBytes   int64            `json:"kept_counted_bytes"`
 		StoredCountedBytes int64            `json:"stored_counted_bytes"`
 	}
 	overviewSpans struct {
@@ -381,6 +276,7 @@ type (
 		Kept               overviewKept     `json:"kept"`
 		DroppedByTransform int64            `json:"dropped_by_transform"`
 		FilteredLogs       int64            `json:"filtered_logs"`
+		KeptCountedBytes   int64            `json:"kept_counted_bytes"`
 		StoredCountedBytes int64            `json:"stored_counted_bytes"`
 		Spans              overviewSpans    `json:"spans"`
 	}
@@ -398,7 +294,6 @@ func (r *overviewReceived) add(c models.IngestCount) {
 	r.Requests += c.Requests
 }
 
-// rateOver is a total a second over seconds, with its busiest second.
 func rateOver(seconds, total int64, peak storage.Peak) overviewRate {
 	r := overviewRate{Peak: peak.Count}
 	if seconds > 0 {
@@ -410,7 +305,6 @@ func rateOver(seconds, total int64, peak storage.Peak) overviewRate {
 	return r
 }
 
-// busier is the busier of two peaks, the earlier of equals.
 func busier(a, b storage.Peak) storage.Peak {
 	if b.Count > a.Count || (b.Count == a.Count && b.Count > 0 && b.At.Before(a.At)) {
 		return b
@@ -438,7 +332,6 @@ func (s *overviewStored) add(d storage.StoredLogDay) {
 	s.RawBytes += d.RawBytes
 }
 
-// assembleOverview makes the answer of what the parts read.
 func assembleOverview(q overviewQuery, d overviewData) overviewAnswer {
 	a := overviewAnswer{From: q.from.Format(time.DateOnly), To: q.to.Format(time.DateOnly)}
 	if d.hasSince {
@@ -487,8 +380,6 @@ func assembleOverview(q overviewQuery, d overviewData) overviewAnswer {
 	for _, in := range d.ingestDays {
 		day := &a.Days[byDay[in.Day]]
 		day.Received.add(in.IngestCount)
-		// A day's average is over its seconds so far: all of a past day's,
-		// Today's up to now.
 		elapsed := min(max(q.now.Sub(in.Day), 0), 24*time.Hour)
 		day.LogsPerSecond = rateOver(int64(elapsed/time.Second), in.LogsReceived, in.PeakLogs)
 	}

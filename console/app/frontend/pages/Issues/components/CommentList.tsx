@@ -20,8 +20,6 @@ export default function CommentList({ comments, currentUser, issueId, projectId,
     content: ''
   })
 
-  // We need to construct the URL manually or via a route helper if available
-  // Ideally Inertia props would include the issue URL or we'd use a route helper
   const handlePostComment = () => {
     if (!data.content || data.content === '<p></p>' || processing) return
 

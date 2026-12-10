@@ -3,12 +3,6 @@
 require "test_helper"
 require "webmock/minitest"
 
-# list_runs and get_run: the Runs of an Organization and one Run, read from
-# the run events in its Agent Project, as the Runs page and the Run page
-# show them. EventStore's answers are stubbed in the shape of its POST
-# /api/:project_id/runs and GET /api/:project_id/runs/:run_id. start_run
-# starts a Run through the Dispatcher, whose answers are stubbed in the
-# shape of cli/dispatcherapi.
 class McpRunToolsTest < ActiveSupport::TestCase
   include McpTestHelper
 
@@ -296,16 +290,13 @@ class McpRunToolsTest < ActiveSupport::TestCase
     assert_equal [], got["disks"], "a VM that is not deleted has no kept disk"
   end
 
-  # The delete of a dev environment's VM keeps its disk until its keep time
-  # ends. get_run gives each kept disk, and when the Dispatcher deletes it
-  # or deleted it. No other tool reads or deletes a kept disk.
   test "get_run gives the kept disks of a dev environment's VMs and when they are deleted" do
     run = summary("r1", state: "stopped", run_kind: "environment").merge("machine_kind" => "dev-us-east1", "vm" => "env-r1-2")
     stub_run("r1", run, [
       event(1, "2026-11-15T10:00:00Z", "queued"),
       event(2, "2026-11-15T10:30:00Z", "disk_kept", "disk.name" => "env-r1", "disk.deletes_at" => "2026-11-22T10:30:00Z"),
       event(3, "2026-11-15T11:00:00Z", "disk_kept", "disk.name" => "env-r1-2", "disk.deletes_at" => "2026-11-22T11:00:00Z"),
-      event(4, "2026-11-22T10:31:00Z", "disk_deleted", "disk.name" => "env-r1"),
+      event(4, "2026-11-22T10:31:00Z", "disk_deleted", "disk.name" => "env-r1")
     ])
 
     got = call_tool(:get_run, user: @user, run: "r1").json
@@ -346,20 +337,6 @@ class McpRunToolsTest < ActiveSupport::TestCase
     assert_equal "task", got.dig("run", "run_kind")
     assert_equal [], got.keys & %w[attach ready start_steps]
     assert_equal "execution_started", got["events"].first["kind"], "an event keeps its own kind"
-  end
-
-  # An EventStore from before the dev environments gives no run_kind: each
-  # of its Runs is a task Run.
-  test "get_run and list_runs give a task Run when EventStore gives no run_kind" do
-    old = summary("r1", state: "running").except("run_kind")
-    stub_run("r1", old, [ event(1, "2026-11-15T10:00:00Z", "execution_started", "execution.id" => "x1") ])
-    stub_runs(from: "2026-10-16T12:00:00.000Z", to: "2026-11-15T12:00:00.000Z", runs: [ old ])
-
-    got = call_tool(:get_run, user: @user, run: "r1").json
-    row, = call_tool(:list_runs, user: @user).rows("runs")
-
-    assert_equal [ "task", "task" ], [ got.dig("run", "run_kind"), row["run_kind"] ]
-    assert_equal [], got.keys & %w[attach ready start_steps]
   end
 
   test "get_run gives each Execution's form, and the attach command of a take-over" do
@@ -517,14 +494,12 @@ class McpRunToolsTest < ActiveSupport::TestCase
     end
   end
 
-  # A headless start sends no interactive field: a Dispatcher older than it
-  # refuses a body with a field that it does not know.
   test "start_run starts a Run as the user, headless or interactive, and links to its Run page" do
     InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
-    queued = { "id" => "r9", "state" => "queued", "reason" => "", "project" => "checkout", "prompt" => "Fix the cart" }
-    headless = stub_dispatcher_start({ "project" => "checkout", "prompt" => "Fix the cart" }, queued)
+    queued = { "id" => "r9", "state" => "queued", "reason" => "", "kind" => "task", "project" => "checkout", "prompt" => "Fix the cart" }
+    headless = stub_dispatcher_start({ "project" => "checkout", "prompt" => "Fix the cart", "kind" => "task", "interactive" => false }, queued)
     interactive = stub_dispatcher_start(
-      { "project" => "checkout", "prompt" => "Fix the cart", "branch" => "release/2.0", "interactive" => true },
+      { "project" => "checkout", "prompt" => "Fix the cart", "branch" => "release/2.0", "kind" => "task", "interactive" => true },
       queued.merge("reason" => "queued to start in a terminal for Ana"))
 
     first = call_tool(:start_run, user: @user, project: "checkout", prompt: "Fix the cart")
@@ -542,11 +517,10 @@ class McpRunToolsTest < ActiveSupport::TestCase
     end
   end
 
-  # A dev environment sends kind and machine_kind, and no prompt or
-  # interactive: the Dispatcher makes it a take-over by the user.
   test "start_run starts a dev environment on its machine kind with no prompt" do
     InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
-    started = stub_dispatcher_start({ "project" => "checkout", "kind" => "environment", "machine_kind" => "us-east1", "branch" => "develop" },
+    started = stub_dispatcher_start({ "project" => "checkout", "kind" => "environment", "machine_kind" => "us-east1", "branch" => "develop",
+                                     "interactive" => false },
       { "id" => "r7", "state" => "queued", "reason" => "queued to start in a terminal for Ana", "kind" => "environment",
         "machine_kind" => "dev-us-east1", "project" => "checkout", "prompt" => "" })
 
@@ -562,30 +536,27 @@ class McpRunToolsTest < ActiveSupport::TestCase
   test "start_run starts a fresh dev environment, and sends fresh only when it is true" do
     InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
     queued = { "id" => "r8", "state" => "queued", "reason" => "", "kind" => "environment", "project" => "checkout", "prompt" => "" }
-    fresh = stub_dispatcher_start({ "project" => "checkout", "kind" => "environment", "machine_kind" => "us-east1", "fresh" => true }, queued)
+    fresh = stub_dispatcher_start({ "project" => "checkout", "kind" => "environment", "machine_kind" => "us-east1", "interactive" => false,
+                                   "fresh" => true }, queued)
 
     got = call_tool(:start_run, user: @user, project: "checkout", kind: "environment", machine_kind: "us-east1", fresh: true)
 
     assert_not got.error?, got.text
     assert_requested fresh
     WebMock.reset!
-    restores = stub_dispatcher_start({ "project" => "checkout", "kind" => "environment", "machine_kind" => "us-east1" }, queued)
+    restores = stub_dispatcher_start({ "project" => "checkout", "kind" => "environment", "machine_kind" => "us-east1", "interactive" => false },
+                                      queued)
     call_tool(:start_run, user: @user, project: "checkout", kind: "environment", machine_kind: "us-east1", fresh: false)
     assert_requested restores
   end
 
-  # A Dispatcher from before the dev environments gives no kind: its Run is
-  # a task Run.
   test "start_run gives the kind of a task Run as run_kind" do
     InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
     queued = { "id" => "r9", "state" => "queued", "reason" => "", "project" => "checkout", "prompt" => "Fix the cart" }
-    stub_dispatcher_start({ "project" => "checkout", "prompt" => "Fix the cart" }, queued.merge("kind" => "task"))
-    assert_equal "task", call_tool(:start_run, user: @user, project: "checkout", prompt: "Fix the cart").json["run_kind"]
-
-    WebMock.reset!
-    stub_dispatcher_start({ "project" => "checkout", "prompt" => "Fix the cart" }, queued)
-    old = call_tool(:start_run, user: @user, project: "checkout", prompt: "Fix the cart").json
-    assert_equal [ "task", false ], [ old["run_kind"], old.key?("kind") ]
+    stub_dispatcher_start({ "project" => "checkout", "prompt" => "Fix the cart", "kind" => "task", "interactive" => false },
+      queued.merge("kind" => "task"))
+    got = call_tool(:start_run, user: @user, project: "checkout", prompt: "Fix the cart").json
+    assert_equal [ "task", false ], [ got["run_kind"], got.key?("kind") ]
   end
 
   test "start_run gives the Dispatcher's refusal of a dev environment as a tool error" do
@@ -625,8 +596,6 @@ class McpRunToolsTest < ActiveSupport::TestCase
       "executions" => executions, "active" => active, "closed" => closed }
   end
 
-  # A run event as EventStore answers it: a Log with flat Attributes,
-  # with the base branch on each event and the file that ingest gives it.
   def event(seq, time, kind, extra = {})
     attributes = { "run.id" => "r1", "run.seq" => seq, "event.id" => "r1-#{seq}", "event.kind" => kind, "run.state" => "running",
                    "run.reason" => "", "factory.project" => "checkout", "repository" => "bitbucket.org/acme/shop", "folder" => "web",
@@ -644,7 +613,6 @@ class McpRunToolsTest < ActiveSupport::TestCase
       .to_return(status: 200, body: { runs: runs, more: more, reports_missing: reports_missing }.compact.to_json, headers: { "Content-Type" => "application/json" })
   end
 
-  # The Dispatcher's start, as cli/dispatcherapi's StartRun and Run give it.
   def stub_dispatcher_start(request, run)
     stub_request(:post, "#{DISPATCHER}/api/v1/runs").with { |sent| JSON.parse(sent.body) == request }
       .to_return(status: 201, headers: { "Content-Type" => "application/json" }, body: run.to_json)

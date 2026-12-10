@@ -1,10 +1,3 @@
-// Package fakelinear is the fake Linear of Seam 3: one OAuth application
-// with its approval page and token endpoint, and the GraphQL operations
-// that the factory sends, on issues kept in memory. Its access tokens
-// last 24 hours by the test's clock, and each refresh rotates the refresh
-// token. A token of an install with actor=app acts as the app's own user,
-// so its status changes and comments show as the app; another token acts
-// as the person who approved the install.
 package fakelinear
 
 import (
@@ -27,71 +20,52 @@ import (
 	"time"
 )
 
-// The fake's OAuth application.
 const (
 	ClientID     = "factory-app"
 	ClientSecret = "factory-app-secret"
 )
 
-// TokenLife is how long an access token lasts.
 const TokenLife = 24 * time.Hour
 
-// App is the app's own user; Installer is the person who approves the
-// install.
 var (
 	App       = User{ID: "app-user-1", Name: "SolidTrace Factory", App: true}
 	Installer = User{ID: "user-ana", Name: "Ana"}
 )
 
-// Engineering is the team of the workspace at the start. AddTeam adds
-// another.
 var Engineering = Team{ID: "team-eng", Key: "ENG", Name: "Engineering"}
 
-// Team is a team of the workspace.
 type Team struct{ ID, Key, Name string }
 
-// Statuses are the statuses of each team.
 var Statuses = []string{"Backlog", "Ready for agent", "Agent working", "In review", "Waiting on you", "Done"}
 
-// User is a Linear user. Guest is a guest of the workspace; App is an
-// app's own user.
 type User struct {
 	ID, Name   string
 	Guest, App bool
 }
 
-// By is the author of a comment: a User, or else a bot actor (an
-// integration) or an external user, by name.
 type By struct {
 	User          *User
 	Bot, External string
 }
 
-// Label is a label of an issue; Group is the name of its label group ("" is
-// none).
 type Label struct{ Name, Group string }
 
-// Issue is one issue. Team is the key of its team ("" is Engineering).
 type Issue struct {
 	ID, Identifier, Title, Description, Status string
 	Team                                       string
 	Labels                                     []Label
 }
 
-// Comment is a comment that a token posted.
 type Comment struct {
 	Issue, Body string
 	Author      User
 }
 
-// comment is a comment on an issue: a token's, or one that AddComment
-// added.
 type comment struct {
 	id, issue, body string
 	by              By
 	created, edited time.Time
-	// posted is a comment that a token posted.
-	posted bool
+	posted          bool
 }
 
 type statusChange struct {
@@ -116,28 +90,22 @@ type session struct {
 	expires time.Time
 }
 
-// Linear is the fake Linear.
 type Linear struct {
 	mu     sync.Mutex
 	server *httptest.Server
-	// url is the base URL that the links name.
-	url string
-	now func() time.Time
+	url    string
+	now    func() time.Time
 
-	redirectURI string
-	// Deny makes the approval page deny the install; Forged makes the
-	// browser first send a redirect with a wrong state.
+	redirectURI  string
 	deny, forged bool
 
-	codes     map[string]grant
-	access    map[string]session
-	refresh   map[string]bool
-	refreshes int
-	// refusedRefresh refuses each refresh (a revoked install).
+	codes          map[string]grant
+	access         map[string]session
+	refresh        map[string]bool
+	refreshes      int
 	refusedRefresh bool
-	// refusedAccess refuses each access token, also a new one.
-	refusedAccess bool
-	actors        []string
+	refusedAccess  bool
+	actors         []string
 
 	teams    []Team
 	issues   map[string]*issue
@@ -145,13 +113,10 @@ type Linear struct {
 	comments []*comment
 }
 
-// New starts the fake with the clock now. The test's cleanup stops it.
 func New(t interface{ Cleanup(func()) }, now func() time.Time) *Linear {
 	return start(t, now, nil, "")
 }
 
-// NewAt starts the fake on the listener l, with url as its base URL, for
-// a process that other machines reach by a name (the local factory stack).
 func NewAt(t interface{ Cleanup(func()) }, now func() time.Time, l net.Listener, url string) *Linear {
 	return start(t, now, l, strings.TrimRight(url, "/"))
 }
@@ -177,77 +142,60 @@ func start(t interface{ Cleanup(func()) }, now func() time.Time, ln net.Listener
 	return l
 }
 
-// URL is the base of the API.
 func (l *Linear) URL() string { return l.url }
 
-// AuthorizeURL is the approval page.
 func (l *Linear) AuthorizeURL() string { return l.url + "/oauth/authorize" }
 
-// IssueURL is the page of the issue.
 func IssueURL(identifier string) string { return "https://linear.app/example/issue/" + identifier }
 
-// Register sets the callback URL of the app.
 func (l *Linear) Register(redirectURI string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.redirectURI = redirectURI
 }
 
-// Deny makes the approval page deny each install.
 func (l *Linear) Deny() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.deny = true
 }
 
-// Forged makes the browser send a redirect with a wrong state before the
-// approval's own redirect.
 func (l *Linear) Forged() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.forged = true
 }
 
-// RefuseRefresh refuses each refresh from now on, as for a revoked
-// install.
 func (l *Linear) RefuseRefresh() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.refusedRefresh = true
 }
 
-// RevokeAccessTokens stops each access token before its expiry; the
-// refresh tokens still work.
 func (l *Linear) RevokeAccessTokens() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	clear(l.access)
 }
 
-// RefuseAccessTokens refuses each access token from now on (401), also
-// the new access token of a refresh; the refresh tokens still work.
 func (l *Linear) RefuseAccessTokens() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.refusedAccess = true
 }
 
-// Refreshes counts the refreshes that the token endpoint gave.
 func (l *Linear) Refreshes() int {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.refreshes
 }
 
-// Actors gives the actor parameter of each approval, in order.
 func (l *Linear) Actors() []string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return slices.Clone(l.actors)
 }
 
-// Browser is a person's browser that opens the approval page and
-// approves: it follows the redirect to the app's callback URL.
 func (l *Linear) Browser(page string) error {
 	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		Timeout: 10 * time.Second}
@@ -364,7 +312,6 @@ func (l *Linear) token(w http.ResponseWriter, r *http.Request) {
 		"expires_in": int(TokenLife/time.Second) - 1, "scope": "read write", "refresh_token": refreshToken})
 }
 
-// AddTeam adds a team to the workspace, which each install can read.
 func (l *Linear) AddTeam(t Team) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -380,7 +327,6 @@ func (l *Linear) team(key string) Team {
 	return Engineering
 }
 
-// Put adds the issue, or replaces it, as the user by.
 func (l *Linear) Put(i Issue, by User) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -398,7 +344,6 @@ func (l *Linear) Put(i Issue, by User) {
 	l.issues[i.ID] = old
 }
 
-// SetStatus sets the status of the issue as the user by.
 func (l *Linear) SetStatus(id, status string, by User) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -413,7 +358,6 @@ func (l *Linear) setStatus(id, status string, by User) {
 	i.history = append(i.history, statusChange{at: now, by: by, status: status})
 }
 
-// Status gives the status of the issue and the user who set it.
 func (l *Linear) Status(id string) (string, User) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -421,7 +365,6 @@ func (l *Linear) Status(id string) (string, User) {
 	return i.Status, i.history[len(i.history)-1].by
 }
 
-// Comments gives the comments that tokens posted, in order.
 func (l *Linear) Comments() []Comment {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -434,8 +377,6 @@ func (l *Linear) Comments() []Comment {
 	return list
 }
 
-// AddComment adds a comment on the issue, and gives its id. A comment
-// changes the issue's updatedAt.
 func (l *Linear) AddComment(issueID, body string, by By) string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -454,7 +395,6 @@ func (l *Linear) addComment(i *issue, body string, by By, posted bool) string {
 	return c.id
 }
 
-// EditComment changes the text of a comment.
 func (l *Linear) EditComment(id, body string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -494,9 +434,6 @@ func (c *comment) json() map[string]any {
 		"editedAt": edited, "user": user, "botActor": bot, "externalUser": external}
 }
 
-// Webhook is a webhook of the type (Issue, Comment) about the issue at the
-// time at, signed with secret. A Comment webhook names the issue as its
-// issueId.
 func Webhook(secret, delivery, kind, issueID string, at time.Time) (http.Header, []byte) {
 	data := map[string]any{"id": issueID}
 	if kind != "Issue" {
@@ -507,7 +444,6 @@ func Webhook(secret, delivery, kind, issueID string, at time.Time) (http.Header,
 	return Signed(secret, delivery, body), body
 }
 
-// Signed gives the headers of a delivery of body, signed with secret.
 func Signed(secret, delivery string, body []byte) http.Header {
 	mac := hmac.New(sha256.New, []byte(secret))
 	mac.Write(body)
@@ -529,7 +465,6 @@ func (i *issue) json(team Team) map[string]any {
 		labels = append(labels, map[string]any{"name": label.Name, "parent": parent})
 	}
 	history := []map[string]any{}
-	// Newest first, as a list in any order must be read.
 	for _, h := range slices.Backward(i.history) {
 		history = append(history, map[string]any{"createdAt": h.at.Format(time.RFC3339Nano),
 			"actor": map[string]string{"id": h.by.ID, "name": h.by.Name}, "toState": map[string]string{"name": h.status}})
@@ -640,7 +575,6 @@ func (l *Linear) graphQL(w http.ResponseWriter, r *http.Request) {
 			graphQLError(w, err.Error())
 			return
 		}
-		// A comment changes the issue's updatedAt too.
 		l.addComment(i, str("body"), By{User: &actor}, true)
 		data = map[string]any{"commentCreate": map[string]bool{"success": true}}
 	case "TicketComments":

@@ -1,22 +1,6 @@
 # frozen_string_literal: true
 
-# An admin's invite of someone to an Organization by email, from the Members
-# page or the MCP server's invite_member. It finds the user by email, or
-# makes an Invited one with a random password nobody knows; then brings back
-# their archived membership, or adds one. An Invited user is emailed their
-# Invite link when mail is set up (ApplicationMailer.configured?), at Console's
-# URL as it is when the email is sent; request_url, the address the admin
-# invited from, is the last fallback (PublicUrls.console_url).
-#
-# Only the Organization's admins invite (UserPolicy and
-# OrganizationUserPolicy): anyone else's invite raises
-# Pundit::NotAuthorizedError before it changes anything.
 class MemberInvite
-  # What the invite did: :invited (an Invited user's membership, made or
-  # brought back), :added or :reactivated, with the membership and whether
-  # the Invite link was emailed; :already_invited, with the membership of
-  # someone already Invited here, who has an Invite link to hand over; or
-  # nil, with error saying why not.
   Result = Data.define(:outcome, :membership, :emailed, :error) do
     def done?
       error.nil?

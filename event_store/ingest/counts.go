@@ -13,26 +13,18 @@ import (
 	"github.com/solidtrace/event_store/pkg/logger"
 )
 
-// IngestCountsWriter stores Ingest counts. Rows written again with the same
-// token must be stored once: a write that failed may have stored them.
 type IngestCountsWriter interface {
 	WriteIngestCounts(token string, counts []models.IngestCount) error
 }
 
-// countsFlushEvery is how often the flusher writes the seconds that have
-// ended.
 const countsFlushEvery = time.Second
 
-// ingestCounts holds the Ingest counts of the seconds not yet written, and
-// the write that failed, if any.
 type ingestCounts struct {
 	writer IngestCountsWriter
 
 	mu      sync.Mutex
 	seconds map[projectSecond]*models.IngestCount
 
-	// flushMu orders flushes, and guards pending: the rows of a write that
-	// failed, retried with the same token before any second is taken.
 	flushMu sync.Mutex
 	pending []models.IngestCount
 	token   string
@@ -46,7 +38,6 @@ type projectSecond struct {
 	second    int64
 }
 
-// count adds what one request held to its Project's second of arrival.
 func (c *ingestCounts) count(projectID uint32, at time.Time, counted models.IngestCount) {
 	if c.writer == nil {
 		return
@@ -62,9 +53,6 @@ func (c *ingestCounts) count(projectID uint32, at time.Time, counted models.Inge
 	row.Add(counted)
 }
 
-// flush writes the write that failed, if any, and then the seconds before
-// before (Unix seconds), as one write with a new token. Rows are sorted, so
-// that a retry sends the same block.
 func (c *ingestCounts) flush(before int64) error {
 	if c.writer == nil {
 		return nil
@@ -101,8 +89,6 @@ func (c *ingestCounts) flush(before int64) error {
 	return nil
 }
 
-// FlushIngestCounts writes the Ingest counts of the seconds that have ended
-// by the clock, after the write that failed last, if any.
 func (s *Service) FlushIngestCounts() error {
 	if err := s.counts.flush(s.clock.Now().Unix()); err != nil {
 		return fmt.Errorf("write Ingest counts: %w", err)
@@ -110,8 +96,6 @@ func (s *Service) FlushIngestCounts() error {
 	return nil
 }
 
-// StartFlushingIngestCounts writes the seconds that have ended about once
-// a second, until StopFlushingIngestCounts.
 func (s *Service) StartFlushingIngestCounts() {
 	s.counts.stop, s.counts.stopped = make(chan struct{}), make(chan struct{})
 	go func() {
@@ -129,8 +113,6 @@ func (s *Service) StartFlushingIngestCounts() {
 	}()
 }
 
-// StopFlushingIngestCounts stops the flusher and writes every second, the
-// current one too. Call it once ingest takes no more requests.
 func (s *Service) StopFlushingIngestCounts() {
 	if s.counts.stop != nil {
 		close(s.counts.stop)

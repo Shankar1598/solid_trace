@@ -14,12 +14,6 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// TestProbeWrapperStartToHarnessStart measures the time from the start of
-// the wrapper to the start of the harness, through the real Dispatcher
-// and the real wrapper, with PROBE_MEMORY_FILES memory files of 64 KB in
-// the Project (0 by default). It runs only with WRAPPER_START_PROBE=1:
-//
-//	WRAPPER_START_PROBE=1 PROBE_MEMORY_FILES=200 go test -p 1 -count=1 -v -run TestProbeWrapperStartToHarnessStart ./wrapper
 func TestProbeWrapperStartToHarnessStart(t *testing.T) {
 	if os.Getenv("WRAPPER_START_PROBE") == "" {
 		t.Skip("a probe: set WRAPPER_START_PROBE=1")

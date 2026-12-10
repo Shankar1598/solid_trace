@@ -18,29 +18,17 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// fakeMemory is the Dispatcher's memory calls of one Execution: its
-// current files, and each save call that it got.
 type fakeMemory struct {
-	mu    sync.Mutex
-	files map[string]dispatcherapi.MemoryFile
-	index string
-	// saves are the changes of each save call, and sizes the size of each
-	// body.
-	saves [][]dispatcherapi.MemoryChange
-	sizes []int
-	// refuse gives the error of a change of the name.
-	refuse map[string]string
-	// status is the answer of each call when it is not 0.
-	status int
-	// lose is how many save calls get a 502 in place of their answer, after
-	// the fake stored them.
-	lose int
-	// tryAgain gives each refusal TryAgain.
+	mu       sync.Mutex
+	files    map[string]dispatcherapi.MemoryFile
+	index    string
+	saves    [][]dispatcherapi.MemoryChange
+	sizes    []int
+	refuse   map[string]string
+	status   int
+	lose     int
 	tryAgain bool
-	// limit is the most files: as the Dispatcher, the fake refuses an add
-	// above it with TryAgain (0 for no limit).
-	limit int
-	// requests is the number of calls that the fake got.
+	limit    int
 	requests int
 }
 
@@ -79,8 +67,6 @@ func (f *fakeMemory) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				result.Version = f.files[c.Name].Version + 1
 				delete(f.files, c.Name)
 			case f.files[c.Name].Hash == dispatcherapi.TextSHA256(c.Text):
-				// The text of the current version: as the Dispatcher, no new
-				// version.
 				result.Version, result.Hash = f.files[c.Name].Version, f.files[c.Name].Hash
 			default:
 				result.Version, result.Hash = f.files[c.Name].Version+1, dispatcherapi.TextSHA256(c.Text)
@@ -101,7 +87,6 @@ func (f *fakeMemory) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// lastSave is the changes of the last save call (nil: none).
 func (f *fakeMemory) lastSave() []dispatcherapi.MemoryChange {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -111,14 +96,12 @@ func (f *fakeMemory) lastSave() []dispatcherapi.MemoryChange {
 	return f.saves[len(f.saves)-1]
 }
 
-// file is the fake's current file name.
 func (f *fakeMemory) file(name string) dispatcherapi.MemoryFile {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.files[name]
 }
 
-// tries is the number of calls that the fake got, also the refused ones.
 func (f *fakeMemory) tries() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -131,9 +114,6 @@ func (f *fakeMemory) calls() int {
 	return len(f.saves)
 }
 
-// memoryOf is a memory sync of the Execution x with the fake Dispatcher,
-// which has the files. It gives the sync, the fake, the memory folder
-// and the wrapper's log.
 func memoryOf(t *testing.T, files ...dispatcherapi.MemoryFile) (*memorySync, *fakeMemory, string, *bytes.Buffer) {
 	t.Helper()
 	fake := &fakeMemory{files: map[string]dispatcherapi.MemoryFile{}, refuse: map[string]string{}}
@@ -147,15 +127,11 @@ func memoryOf(t *testing.T, files ...dispatcherapi.MemoryFile) (*memorySync, *fa
 	return syncWith(t, fake, cfg, &log), fake, cfg.memoryDir(), &log
 }
 
-// emptyMemory is the memory sync of an Execution whose Project has no
-// memory yet, in the folder of cfg.
 func emptyMemory(t *testing.T, cfg config, log io.Writer) *memorySync {
 	t.Helper()
 	return syncWith(t, &fakeMemory{files: map[string]dispatcherapi.MemoryFile{}}, cfg, log)
 }
 
-// syncWith is the memory sync of the Execution x, in the folder of cfg,
-// with the fake Dispatcher.
 func syncWith(t *testing.T, fake *fakeMemory, cfg config, log io.Writer) *memorySync {
 	t.Helper()
 	server := httptest.NewServer(fake)
@@ -196,7 +172,6 @@ func changeNames(changes []dispatcherapi.MemoryChange) []string {
 
 func TestTheRestoreWritesTheFilesAndMemoryMdOfTheProject(t *testing.T) {
 	m, _, dir, _ := memoryOf(t, dispatcherapi.MemoryFile{Name: "db.md", Text: "Run make dbz first.\n", Version: 3})
-	// What an Execution before left in the folder goes.
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -288,8 +263,6 @@ func TestALinkInTheFolderIsNotFollowed(t *testing.T) {
 	}
 	secret := filepath.Join(t.TempDir(), "secret")
 	writeMemoryFile(t, secret, "a file of root's")
-	// A link in place of a known file, a new link, and a second link of a
-	// file outside the folder.
 	if err := os.Remove(filepath.Join(dir, "db.md")); err != nil {
 		t.Fatal(err)
 	}
@@ -336,7 +309,6 @@ func TestASecondEndPassSendsNothingNew(t *testing.T) {
 	if fake.calls() != 1 {
 		t.Errorf("%d save calls after two passes with no change, want 1: %+v", fake.calls(), fake.saves)
 	}
-	// The next change goes from the version that the save made.
 	writeMemoryFile(t, filepath.Join(dir, "db.md"), "two")
 	m.save(context.Background(), memoryTries)
 	want := []dispatcherapi.MemoryChange{{Name: "db.md", BaseVersion: 1, Text: "two"}}
@@ -367,7 +339,6 @@ func TestAFileOverTheLimitsIsNotSentAndTheEndCallSaysSo(t *testing.T) {
 			t.Errorf("the problems %q do not say %q", problems, want)
 		}
 	}
-	// A file that gets under the limit is saved, and its problem goes.
 	writeMemoryFile(t, filepath.Join(dir, "big.md"), "small now")
 	m.save(context.Background(), memoryTries)
 	if strings.Contains(strings.Join(m.problems(), "\n"), "big.md") {
@@ -399,9 +370,6 @@ func TestARefusedChangeIsReportedAndGoesAgainOnlyWhenItChanges(t *testing.T) {
 	}
 }
 
-// With no download, the folder has only a MEMORY.md that says so: the
-// agent can tell it from a Project with no memory. The save never sends
-// that MEMORY.md.
 func TestAFailedDownloadLeavesAMemoryMdThatSaysSoAndTheEndCallSaysSo(t *testing.T) {
 	m, fake, dir, _ := memoryOf(t, dispatcherapi.MemoryFile{Name: "db.md", Text: "one", Version: 1})
 	fake.status = http.StatusBadGateway
@@ -423,7 +391,6 @@ func TestAFailedDownloadLeavesAMemoryMdThatSaysSoAndTheEndCallSaysSo(t *testing.
 		!strings.Contains(problems[0], "502") {
 		t.Errorf("problems %q", problems)
 	}
-	// The saves work when the Dispatcher answers again.
 	fake.status = 0
 	writeMemoryFile(t, filepath.Join(dir, "new.md"), "new")
 	m.save(context.Background(), memoryTries)
@@ -481,8 +448,6 @@ func TestASaveAtTheLimitGoesInCallsUnderTheBodyLimit(t *testing.T) {
 	}
 }
 
-// A download at the limit is larger than the other answers of the
-// Dispatcher: 200 files of 64 KB, which JSON can make 6 times larger.
 func TestARestoreAtTheLimitWritesEachFile(t *testing.T) {
 	var files []dispatcherapi.MemoryFile
 	text := strings.Repeat("<", dispatcherapi.MaxMemoryFileSize)
@@ -516,8 +481,6 @@ func TestABatchHasAtMostTheChangesOfOneCall(t *testing.T) {
 	}
 }
 
-// The temporary file of a write has a short name, so that a name at the
-// file system's limit of 255 bytes is restored.
 func TestTheRestoreWritesAFileWithANameAtTheFileSystemsLimit(t *testing.T) {
 	name := strings.Repeat("a", 255-len(".md")) + ".md"
 	m, _, dir, _ := memoryOf(t, dispatcherapi.MemoryFile{Name: name, Text: "long", Version: 1})
@@ -534,9 +497,6 @@ func TestTheRestoreWritesAFileWithANameAtTheFileSystemsLimit(t *testing.T) {
 	}
 }
 
-// The agent can put a link in place of the memory folder before a
-// take-over's restore. The restore removes the link, and does not write
-// through it.
 func TestARestoreRemovesALinkInPlaceOfTheFolder(t *testing.T) {
 	m, _, dir, _ := memoryOf(t, dispatcherapi.MemoryFile{Name: "db.md", Text: "one", Version: 1})
 	if err := m.restore(context.Background()); err != nil {
@@ -565,9 +525,6 @@ func TestARestoreRemovesALinkInPlaceOfTheFolder(t *testing.T) {
 	}
 }
 
-// The Dispatcher stored a save whose answer the wrapper did not get. The
-// next change of the file goes from the version that the save made, so it
-// gets no mark of two writers, and a delete is not refused as stale.
 func TestAfterALostSaveAnswerTheNextChangeGoesFromTheStoredVersion(t *testing.T) {
 	for _, c := range []struct {
 		name   string
@@ -603,7 +560,6 @@ func TestAfterALostSaveAnswerTheNextChangeGoesFromTheStoredVersion(t *testing.T)
 			if got := fake.lastSave(); !slices.Equal(got, []dispatcherapi.MemoryChange{c.want}) {
 				t.Errorf("the save sent %+v, want %+v", got, c.want)
 			}
-			// The note of the failed save goes after a good save.
 			if got := m.problems(); got != nil {
 				t.Errorf("problems %q, want none", got)
 			}
@@ -632,8 +588,6 @@ func TestARefusedDeleteGoesAgainOnlyWhenTheFileComesBack(t *testing.T) {
 	}
 }
 
-// An add after a delete goes from the version of the delete, so the
-// Dispatcher does not take it as a repeat of the add before the delete.
 func TestAnAddAfterADeleteGoesFromTheVersionOfTheDelete(t *testing.T) {
 	m, fake, dir, _ := memoryOf(t, dispatcherapi.MemoryFile{Name: "db.md", Text: "one", Version: 2})
 	if err := m.restore(context.Background()); err != nil {
@@ -676,14 +630,10 @@ func TestTheEndCallListsAtMostMaxMemoryNotesProblems(t *testing.T) {
 	}
 }
 
-// An uploads with no memory sync, as some tests make, saves no memory.
 func TestAPassWithNoMemorySyncSavesNothing(t *testing.T) {
 	(&uploads{}).finish(context.Background())
 }
 
-// At the limit of files, the agent deletes z.md and adds a.md in one pass.
-// The delete goes first. An add that the Dispatcher refuses at the limit
-// goes again at the next save, with no change.
 func TestAtTheLimitOfFilesTheDeleteGoesFirstAndARefusedAddGoesAgain(t *testing.T) {
 	m, fake, dir, _ := memoryOf(t, dispatcherapi.MemoryFile{Name: "z.md", Text: "old", Version: 1})
 	if err := m.restore(context.Background()); err != nil {
@@ -714,12 +664,6 @@ func TestAtTheLimitOfFilesTheDeleteGoesFirstAndARefusedAddGoesAgain(t *testing.T
 	}
 }
 
-// The Project has 195 files, and another writer adds 5 after the
-// restore. A hostile agent deletes 2 files and writes 1,000 new files of
-// 64 KB. Each save sends at most one call, with at most the adds that the
-// Project has room for as the wrapper knows it, and at least one add as a
-// probe. The Dispatcher applies the deletes before the adds, so after
-// the adds that it refuses at the limit, the Project has no room.
 func TestAtTheLimitOfFilesASaveSendsOnlyTheAddsThatTheProjectHasRoomFor(t *testing.T) {
 	var files []dispatcherapi.MemoryFile
 	for i := range dispatcherapi.MaxMemoryFiles - 5 {
@@ -780,10 +724,6 @@ func TestAtTheLimitOfFilesASaveSendsOnlyTheAddsThatTheProjectHasRoomFor(t *testi
 	}
 }
 
-// The Project has the most files, and the agent writes 3 new files. Ana
-// deletes 3 files in Console during the Run. The probe finds the room,
-// and the answer's number of files lets the next save send the other
-// adds.
 func TestWhenAPersonDeletesFilesDuringTheRunTheAgentsAddsAreSaved(t *testing.T) {
 	var files []dispatcherapi.MemoryFile
 	for i := range dispatcherapi.MaxMemoryFiles {
@@ -823,9 +763,6 @@ func TestWhenAPersonDeletesFilesDuringTheRunTheAgentsAddsAreSaved(t *testing.T) 
 	}
 }
 
-// Another writer adds x.md, and the wrapper learns of it from a download
-// after a lost answer. The agent's add of x.md with the same text makes
-// no file, so the Project keeps its room for 2 more adds.
 func TestAnAddThatMakesNoFileDoesNotTakeRoom(t *testing.T) {
 	var files []dispatcherapi.MemoryFile
 	for i := range dispatcherapi.MaxMemoryFiles - 4 {
@@ -861,8 +798,6 @@ func TestAnAddThatMakesNoFileDoesNotTakeRoom(t *testing.T) {
 	}
 }
 
-// The save of the end gets a context that ended (the upload took the
-// time). It sends nothing, and the end call lists each changed file.
 func TestEachFileThatASaveHasNoTimeForIsInTheEndCall(t *testing.T) {
 	m, fake, dir, _ := memoryOf(t, dispatcherapi.MemoryFile{Name: "old.md", Text: "one", Version: 1})
 	if err := m.restore(context.Background()); err != nil {
@@ -888,9 +823,6 @@ func TestEachFileThatASaveHasNoTimeForIsInTheEndCall(t *testing.T) {
 	}
 }
 
-// The agent writes notes.txt, which the wrapper does not save, then
-// renames it to notes.md. The end call does not list notes.txt, a file
-// that is gone.
 func TestTheNoteOfAFileGoesWhenTheFileLeavesTheFolder(t *testing.T) {
 	m, fake, dir, _ := memoryOf(t)
 	if err := m.restore(context.Background()); err != nil {
@@ -910,8 +842,6 @@ func TestTheNoteOfAFileGoesWhenTheFileLeavesTheFolder(t *testing.T) {
 	}
 }
 
-// A Dispatcher that does not answer stops a pass of the uploads for at
-// most passMemoryWait: the save of a pass has one try.
 func TestTheSaveOfAPassHasOneTry(t *testing.T) {
 	m, fake, dir, _ := memoryOf(t)
 	if err := m.restore(context.Background()); err != nil {

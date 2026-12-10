@@ -17,24 +17,14 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// The wait of 'solidtrace start --interactive' until the Run's Execution
-// runs, against a Dispatcher that answers the start with a queued Run and
-// each read of it with the next Run of reads (the last one again after
-// the end).
-
 const queuedRunURL = "https://console.example.com/acme/runs/r1"
 
-// startInteractive runs 'solidtrace start --interactive' signed in, with
-// sleep as the CLI's wait between two reads, and gives its exit code,
-// stdout and stderr.
 func startInteractive(t *testing.T, sleep func(context.Context, time.Duration) error,
 	reads ...dispatcherapi.Run) (int, string, string) {
 	t.Helper()
 	return startInteractiveWith(t, sleep, nil, reads...)
 }
 
-// startInteractiveWith is startInteractive, with fail to answer the read n
-// (from 0) in place of its Run when fail gives true.
 func startInteractiveWith(t *testing.T, sleep func(context.Context, time.Duration) error,
 	fail func(w http.ResponseWriter, n int) bool, reads ...dispatcherapi.Run) (int, string, string) {
 	t.Helper()
@@ -78,10 +68,6 @@ func startInteractiveWith(t *testing.T, sleep func(context.Context, time.Duratio
 
 func noWait(context.Context, time.Duration) error { return nil }
 
-// A Run that leaves queued for a state other than taken over, such as a
-// stop while it waits for a machine: the command fails with the state and
-// its reason, and prints no attach command. Each new reason of the queued
-// Run is printed once.
 func TestStartInteractiveFailsWhenTheRunIsNotTakenOver(t *testing.T) {
 	waiting := dispatcherapi.Run{State: dispatcherapi.StateQueued, Reason: "waiting for a VM"}
 	code, stdout, stderr := startInteractive(t, noWait, waiting, waiting,
@@ -98,8 +84,6 @@ func TestStartInteractiveFailsWhenTheRunIsNotTakenOver(t *testing.T) {
 	}
 }
 
-// A taken-over Run: the command prints the machine and the attach command
-// of the take-over Execution.
 func TestStartInteractivePrintsTheAttachCommandWhenTheRunIsTakenOver(t *testing.T) {
 	code, stdout, stderr := startInteractive(t, noWait, dispatcherapi.Run{State: dispatcherapi.StateTakenOver,
 		Executions: []dispatcherapi.Execution{{ID: "x1", VM: "agent-vm-x1", Attach: "ssh agent-vm-x1 -t hc connect"}}})
@@ -111,8 +95,6 @@ func TestStartInteractivePrintsTheAttachCommandWhenTheRunIsTakenOver(t *testing.
 	}
 }
 
-// A stopped wait (Ctrl-C cancels the context) ends the command at once,
-// and says that the Run goes on.
 func TestStartInteractiveStopsTheWaitWhenItsContextEnds(t *testing.T) {
 	code, stdout, stderr := startInteractive(t, func(context.Context, time.Duration) error { return context.Canceled },
 		dispatcherapi.Run{State: dispatcherapi.StateQueued})
@@ -125,8 +107,6 @@ func TestStartInteractiveStopsTheWaitWhenItsContextEnds(t *testing.T) {
 	}
 }
 
-// A read with no answer, or with a server error, does not end the wait: a
-// restart of the Dispatcher gives some of them.
 func TestStartInteractiveWaitsThroughReadsWithNoAnswer(t *testing.T) {
 	code, stdout, stderr := startInteractiveWith(t, noWait, func(w http.ResponseWriter, n int) bool {
 		switch n {
@@ -147,8 +127,6 @@ func TestStartInteractiveWaitsThroughReadsWithNoAnswer(t *testing.T) {
 	}
 }
 
-// A failure that lasts, or that a new read does not help, ends the wait:
-// the command gives the error, and says that the Run goes on.
 func TestStartInteractiveSaysThatTheRunGoesOnWhenItCannotReadIt(t *testing.T) {
 	for status, reads := range map[int]int{http.StatusServiceUnavailable: 30, http.StatusForbidden: 1} {
 		got := 0

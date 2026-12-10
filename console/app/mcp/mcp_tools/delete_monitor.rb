@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # Deletes a Monitor, which resolves its firing groups first.
   class DeleteMonitor < Base
     include MonitorTool
 

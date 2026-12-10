@@ -8,17 +8,8 @@ import (
 	"github.com/solidtrace/event_store/storage"
 )
 
-// The activity of an Agent session (agent_sessions.first_time and
-// last_time) is the times of its lines that have a timestamp. Claude Code
-// writes many lines with no timestamp (ai-title, last-prompt, mode,
-// permission-mode, cost-state…). Such a line gets a time for its Log, but
-// it is not activity: else a unit that starts with such lines, as in an
-// old Agent session uploaded again, makes the Agent session active at the
-// upload time.
-
 var activitySession = uuid.MustParse("3c5e7a9b-1d2f-4a6b-8c0d-2e4f6a8b0c1d")
 
-// untimed are lines that Claude Code writes with no timestamp.
 var untimed = []string{
 	`{"type":"mode","mode":"default","sessionId":"x"}`,
 	`{"type":"permission-mode","permissionMode":"default","sessionId":"x"}`,
@@ -36,8 +27,6 @@ func activityUnit(offset uint64, stored time.Time, lines ...string) storage.Agen
 	return u
 }
 
-// daysOf parses the ranges in order and gives the rows of the main
-// transcript.
 func daysOf(ranges ...[]storage.AgentFileUnit) []storage.AgentSessionDay {
 	var state parseState
 	var all []storage.AgentSessionDay
@@ -79,8 +68,6 @@ func TestALineWithNoTimestampIsNotActivity(t *testing.T) {
 		if !row.Last.Equal(storage.NoActivity) {
 			t.Errorf("Expected no activity (last %s) for the untimed lines, got last %s", storage.NoActivity, row.Last)
 		}
-		// The first time is the stored time: it is never before the lines
-		// that were stored, so it does not move the Agent session's start.
 		if !row.First.Equal(stored) {
 			t.Errorf("Expected the stored time %s as the first time, got %s", stored, row.First)
 		}

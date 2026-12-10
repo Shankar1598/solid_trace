@@ -1,8 +1,3 @@
-# The local factory stack (factory/local/README.md). Start and stop it with
-# factory/local/stack; do not use this file for a deploy.
-#
-# This is the only file that names Nomad's image. Nomad is not shipped (ADR 0019).
-# The whole stack is under 3 GB of memory (mem_limit on each container).
 # Each image that the stack pulls has a tag and a digest: the tag names the version, and
 # the digest makes a pull repeatable (a tag such as Squid's "_beta" channel moves).
 name: factory-local
@@ -12,7 +7,6 @@ x-nomad-image: &nomad-image hashicorp/nomad:2.1.1@sha256:1a9a0a9ab149a6dd05fd521
 services:
   nomad:
     image: *nomad-image
-    # Copy Nomad's binary to the agent machine's volume, then start the server.
     entrypoint:
       - /bin/sh
       - -c
@@ -35,15 +29,12 @@ services:
     volumes:
       - ./squid/squid.conf:/etc/squid/squid.conf:ro
       - ../reference/squid/allowlist.txt:/etc/squid/allowlist.txt:ro
-    # The only service with a way out: the egress network, and the host.
     networks: [factory, egress]
     extra_hosts:
       - host.docker.internal:host-gateway
     mem_limit: 256m
     cpus: 1
 
-  # Owns the agent machine's network namespace and its firewall rules. environment-vm
-  # starts a dev environment's firewall with the same settings: change both together.
   agent-firewall:
     build: ./agent-firewall
     image: factory-local/agent-firewall:dev
@@ -54,16 +45,11 @@ services:
     networks: [factory]
     mem_limit: 32m
 
-  # environment-vm starts a dev environment's VM with the same settings: change both
-  # together.
   agent-machine:
     build:
-      # The image recipe (../image/agent-vm.sh) makes it. "stack up" first builds the
-      # wrapper and the agent CLI into agent-machine/bin.
       context: ./agent-machine
       additional_contexts:
         image: ../image
-      # agent-vm with the local take-over user (agent-machine/Dockerfile).
       target: local
     image: factory-local/agent-machine:dev
     network_mode: service:agent-firewall
@@ -72,9 +58,6 @@ services:
         condition: service_healthy
       nomad:
         condition: service_healthy
-    # SYS_ADMIN and no AppArmor profile: cgroup v2 writable, and Nomad's task mounts
-    # (see agent-machine/entrypoint.sh). No NET_ADMIN, no Docker socket, not privileged.
-    # Root here is root on the dev box (README), so the run user has no way to root.
     cap_add: [SYS_ADMIN]
     security_opt: ["apparmor:unconfined"]
     cgroup: private
@@ -85,7 +68,6 @@ services:
     pids_limit: 2048
 
 networks:
-  # No route out of this network. Squid is the only way out.
   factory:
     internal: true
   egress: {}

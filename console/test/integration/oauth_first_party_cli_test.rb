@@ -3,12 +3,6 @@
 require "test_helper"
 require "webmock/minitest"
 
-# Seam 2: solidtrace-cli, the one OAuth client built into Console, which
-# `solidtrace login` uses. It is public, and proves the code with PKCE on a
-# loopback redirect at any port; it is the only client that is not
-# published (CIMD) and still gets the device flow. No other client gets
-# its loopback redirect or its device flow, and no registration or
-# published description takes its client_id.
 class OauthFirstPartyCliTest < ActionDispatch::IntegrationTest
   include IntegrationTestHelper
   include PasskeyTestHelper
@@ -34,8 +28,6 @@ class OauthFirstPartyCliTest < ActionDispatch::IntegrationTest
     open_console_at
     sign_in_as @user
   end
-
-  # The browser sign-in
 
   test "the approval page shows solidtrace-cli as first-party, with the text of sessions:write and factory" do
     props = cli_approval_page
@@ -161,10 +153,6 @@ class OauthFirstPartyCliTest < ActionDispatch::IntegrationTest
     assert_oauth_error "invalid_client", status: :unauthorized
   end
 
-  # The engineer's notice: which repositories upload, to which Organization,
-  # and that each member reads them. The same text as `solidtrace login`
-  # prints after the sign-in.
-
   test "the approval page says which repositories upload, to which Organization, and that each member reads them" do
     beta = create(:organization, name: "Beta", slug: "beta")
     create(:organization_user, organization: beta, user: @user, role: :member)
@@ -203,8 +191,6 @@ class OauthFirstPartyCliTest < ActionDispatch::IntegrationTest
 
     assert_nil cli_approval_page(scope: "factory")["organizations"].sole["capture_notice"]
   end
-
-  # The device flow
 
   test "solidtrace-cli signs in with a device code: the device page shows it as first-party, with its scopes" do
     answer = cli_device_code
@@ -289,8 +275,6 @@ class OauthFirstPartyCliTest < ActionDispatch::IntegrationTest
     assert_oauth_error "invalid_client", status: :unauthorized
   end
 
-  # Its client_id
-
   test "a registration cannot take the solidtrace-cli client_id or its checked name" do
     register(client_id: CLI, client_name: "SolidTrace CLI", redirect_uris: [ CLI_REDIRECT ])
     assert_response :created
@@ -369,8 +353,6 @@ class OauthFirstPartyCliTest < ActionDispatch::IntegrationTest
     end
   end
 
-  # The limits
-
   test "the limits of solidtrace-cli count by IP address: other addresses cannot use up the count of a user" do
     tokens = cli_tokens
     with_limits(Oauth::TokensController) do
@@ -388,13 +370,10 @@ class OauthFirstPartyCliTest < ActionDispatch::IntegrationTest
       assert_response :ok
       assert_not introspect(access)["active"]
 
-      # One address still has its limit.
       60.times { ask_for_device_code(ip: "203.0.113.100") }
       assert_oauth_error "invalid_request", status: :too_many_requests
     end
   end
-
-  # Signed-in clients
 
   test "Settings → User lists each solidtrace-cli sign-in, and Revoke stops it at once" do
     browser = cli_tokens
@@ -421,7 +400,6 @@ class OauthFirstPartyCliTest < ActionDispatch::IntegrationTest
 
   private
 
-  # Serves a published description at PUBLISHED from a public address.
   def with_published_description(**changes)
     resolver = Oauth::PublishedDescription.resolver
     Oauth::PublishedDescription.resolver = ->(_host) { [ "198.51.100.92" ] }
@@ -457,13 +435,11 @@ class OauthFirstPartyCliTest < ActionDispatch::IntegrationTest
     post oauth_device_authorization_url, params: { client_id: client_id, scope: scope }, headers: { "REMOTE_ADDR" => ip }
   end
 
-  # Counts the rate limits of controller in memory (the test cache is a null store).
   def with_limits(controller, &block)
     store = ActiveSupport::Cache::MemoryStore.new
     controller.cache_store.stub(:increment, ->(*args, **options) { store.increment(*args, **options) }, &block)
   end
 
-  # Agent sessions on in organization, as one of its Admins turns them on.
   def turn_on_agent_sessions(organization, entries)
     admin = create(:user)
     create(:organization_user, organization: organization, user: admin, role: :admin)
@@ -476,7 +452,6 @@ class OauthFirstPartyCliTest < ActionDispatch::IntegrationTest
     response.parsed_body
   end
 
-  # The approval props on the device page after the user types user_code.
   def device_approval_page(user_code)
     post device_url, params: { user_code: user_code }, headers: inertia_headers
     assert_response :redirect

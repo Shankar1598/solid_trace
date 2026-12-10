@@ -17,42 +17,28 @@ import (
 	"time"
 )
 
-// IdentityAudience is the audience that a wrapper's workload identity JWT
-// must have. The Nomad job template asks for it in its identity block.
 const IdentityAudience = "solidtrace-dispatcher"
 
-// identitySkew is the clock difference between the Runner and the
-// Dispatcher that the check accepts for nbf and iat.
 const identitySkew = time.Minute
 
 var errBadIdentity = errors.New("the workload identity is not valid")
 
-// identityCheck checks a wrapper's workload identity JWT against the
-// Runner's JWKS (RS256). It keeps the keys, and reads the JWKS again when
-// a JWT names a key that it does not have (the Runner turned its keys),
-// at most once in jwksInterval.
 type identityCheck struct {
 	jwksURL string
 	http    *http.Client
 	now     func() time.Time
 
-	mu   sync.Mutex
-	keys map[string]*rsa.PublicKey
-	// read is the time of the last read of the JWKS; reading is the read
-	// that is in progress (nil when there is none).
+	mu      sync.Mutex
+	keys    map[string]*rsa.PublicKey
 	read    time.Time
 	reading *jwksRead
 }
 
-// jwksRead is one read of the JWKS. done closes when it ends.
 type jwksRead struct {
 	done chan struct{}
 	err  error
 }
 
-// jwksInterval is the shortest time between two reads of the JWKS. Any
-// caller can send a JWT with a kid that is not known: without this limit,
-// each such JWT would read the JWKS again.
 const jwksInterval = 30 * time.Second
 
 type identityClaims struct {
@@ -63,7 +49,6 @@ type identityClaims struct {
 	IssuedAt  *int64   `json:"iat"`
 }
 
-// audience is a JWT's aud: one string or a list.
 type audience []string
 
 func (a *audience) UnmarshalJSON(b []byte) error {
@@ -80,16 +65,11 @@ func (a *audience) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-// Identity is a workload identity JWT that the Dispatcher checked: the
-// Runner signed it for the Dispatcher's audience, and it is valid now.
-// The Runner's Workload gives the workload that holds it.
 type Identity struct {
 	Subject string
-	// Claims are each claim of the JWT, as JSON.
-	Claims map[string]json.RawMessage
+	Claims  map[string]json.RawMessage
 }
 
-// StringClaim gives the claim name when it is a JSON string, else "".
 func (i Identity) StringClaim(name string) string {
 	var v string
 	if json.Unmarshal(i.Claims[name], &v) != nil {
@@ -98,8 +78,6 @@ func (i Identity) StringClaim(name string) string {
 	return v
 }
 
-// check checks token and gives the identity that it holds. Each failure
-// is errBadIdentity (with the reason, for the log).
 func (c *identityCheck) check(ctx context.Context, token string) (Identity, error) {
 	sub, err := c.verify(ctx, token)
 	if err != nil {
@@ -112,8 +90,6 @@ func (c *identityCheck) check(ctx context.Context, token string) (Identity, erro
 	return Identity{Subject: sub, Claims: claims}, nil
 }
 
-// verify checks the signature and the standard claims of token, and gives
-// its subject.
 func (c *identityCheck) verify(ctx context.Context, token string) (string, error) {
 	parts := strings.Split(token, ".")
 	if len(parts) != 3 {
@@ -178,10 +154,6 @@ func decodeSegment(segment string, v any) error {
 	return json.Unmarshal(b, v)
 }
 
-// key gives the key with id kid. When it does not have that key, it reads
-// the JWKS again, at most once in jwksInterval. Only one read is in
-// progress at a time, and the read is not done under c.mu, so that a JWT
-// with a known key never waits for it.
 func (c *identityCheck) key(ctx context.Context, kid string) (*rsa.PublicKey, error) {
 	for checked := false; ; checked = true {
 		c.mu.Lock()
@@ -209,8 +181,6 @@ func (c *identityCheck) key(ctx context.Context, kid string) (*rsa.PublicKey, er
 		c.reading = read
 		c.mu.Unlock()
 
-		// The read is for all callers that wait on it: a caller that goes
-		// away does not stop it.
 		keys, err := c.fetch(context.WithoutCancel(ctx))
 		c.mu.Lock()
 		c.reading, read.err = nil, err

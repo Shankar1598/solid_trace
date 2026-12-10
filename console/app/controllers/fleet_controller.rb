@@ -1,9 +1,5 @@
 # frozen_string_literal: true
 
-# The Fleet page (Coding agents navigation): what each agent of the
-# Organization works on now. FleetView builds it. Each member sees it;
-# someone outside the Organization gets 404 (set_current_org). With Agent
-# sessions off, the page tells how to turn them on.
 class FleetController < ApplicationController
   layout "dashboard"
 

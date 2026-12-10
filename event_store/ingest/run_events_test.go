@@ -8,9 +8,6 @@ import (
 	"github.com/solidtrace/event_store/ingest/normalise"
 )
 
-// The server puts each Log of the Dispatcher in its own range: a file
-// Attribute that the sender sends, of any type, becomes the string file
-// runs/<run id> or dispatcher, and is in no other map.
 func TestRunEventFileIsAStringOfTheServer(t *testing.T) {
 	receipt := normalise.Receipt{At: time.Date(2026, 11, 15, 10, 0, 0, 0, time.UTC), RetentionDays: 30}
 	for _, file := range []string{`5`, `true`, `{"a":1}`, `"elsewhere"`} {

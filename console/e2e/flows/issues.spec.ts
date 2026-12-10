@@ -4,10 +4,6 @@ import { resolve } from 'node:path'
 import { ORG } from '../support/data'
 import { watchErrors } from '../support/screens'
 
-// The Issues page's filters and table, on Issues each run makes in its own
-// Project of the seed Organization, last seen today, 5 days ago, 20 days
-// ago and 60 days ago.
-
 const slug = `flow-issues-${Date.now()}`
 
 const rails = (code: string) =>

@@ -17,11 +17,6 @@ import (
 	"github.com/solidtrace/cli/internal/fake"
 )
 
-// The request cases of the agent ingest API run against this fake here,
-// and against the real API in EventStore's test environment
-// (event_store/agent_cases_test.go): the fake cannot drift from it.
-
-// casesFile is shared with EventStore's tests.
 const casesFile = "../../agentapi/testdata/agent-ingest-cases.json"
 
 type requestCases struct {
@@ -60,8 +55,6 @@ func TestTheFakeAnswersTheRequestCasesOfTheAgentIngestAPI(t *testing.T) {
 	defer oauth.Close()
 	api := fake.NewAgentAPI(oauth)
 	defer api.Close()
-	// The real server works out its minimum version from its own version;
-	// the fake is told it.
 	api.Version, api.MinimumVersion = cases.ServerVersion, "0.16.0"
 	tokens := map[string]string{"member": oauth.AccessToken("acme"), "wrong": "sto_wrong", "none": ""}
 
@@ -144,8 +137,6 @@ func checkStep(t *testing.T, i int, s requestStep, session, serverVersion string
 	}
 }
 
-// subset is "" when got has each key of want with its value; a list needs
-// each item in order.
 func subset(want, got any, at string) string {
 	switch w := want.(type) {
 	case map[string]any:

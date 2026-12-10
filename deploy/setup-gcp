@@ -184,10 +184,6 @@ finish() {
 # Replace the example below. Set TOTAL_STAGES to match the stages you write.
 # ──────────────────────────────────────────────────────────────────────────
 
-# Configures a SolidTrace install, then runs deploy/install: the public URLs and
-# HTTPS, and where older Logs go (this machine's disk or a GCS bucket). Run it again to change any of them. Email is
-# set up in Console, on the Email settings page.
-#
 #   deploy/setup-gcp
 
 TOTAL_STAGES=9
@@ -200,13 +196,11 @@ SERVICE_ACCOUNT=solid-trace
 as_root() { if [[ $EUID -eq 0 ]]; then "$@"; else sudo "$@"; fi; }
 compose() { as_root docker compose --project-directory "$DEPLOY_DIR" -f "$DEPLOY_DIR/docker-compose.yml" "$@"; }
 
-# ask_default KEY "Prompt" DEFAULT is ask, taking DEFAULT when nothing is typed or saved.
 ask_default() {
   if _existing "$1" >/dev/null; then ask "$1" "$2"; else ask "$1" "$2 [$3]"; fi
   [[ -n ${!1} ]] || printf -v "$1" '%s' "$3"
 }
 
-# ask_required KEY "Prompt" (secret|plain) asks until something is entered.
 ask_required() {
   while :; do
     if [[ ${3:-plain} == secret ]]; then ask_secret "$1" "$2"; else ask "$1" "$2"; fi
@@ -227,15 +221,12 @@ write_env_quoted() {
   write_env "$1" "'$value'"
 }
 
-# write_config CONTENT replaces the config's content.
 write_config() { printf '%s\n' "$1" > "$CONFIG_FILE"; }
 
-# gcp_metadata PATH prints a value from GCP's metadata server, or nothing off GCP.
 gcp_metadata() {
   curl -fsS -m 2 -H 'Metadata-Flavor: Google' "http://metadata.google.internal/computeMetadata/v1/$1" 2>/dev/null || true
 }
 
-# open_cloud_shell opens Cloud Shell once a run; later stages reuse its tab.
 CLOUD_SHELL_OPEN=0
 open_cloud_shell() {
   (( CLOUD_SHELL_OPEN )) && return
@@ -243,11 +234,8 @@ open_cloud_shell() {
   CLOUD_SHELL_OPEN=1
 }
 
-# command_block COMMAND prints a command to copy, in bold.
 command_block() { printf '\n%s%s%s\n\n' "$BOLD" "$1" "$RESET"; }
 
-# public_host_problem HOST prints why Let's Encrypt can't give HOST a
-# certificate, or nothing. HOST is an IPv4 address or a domain.
 public_host_problem() {
   local host=$1 a b
   if [[ $host =~ ^([0-9]{1,3})\.([0-9]{1,3})\.[0-9]{1,3}\.[0-9]{1,3}$ ]]; then
@@ -263,7 +251,6 @@ public_host_problem() {
   fi
 }
 
-# The config without the object_store block this wizard writes.
 config_without_object_store() {
   awk '/^# Written by deploy\/setup/ { next }
     /^object_store:/ { skip = 1; next }
@@ -271,12 +258,10 @@ config_without_object_store() {
     { skip = 0; print }' "$CONFIG_FILE"
 }
 
-# An install from before deploy/data must move its data and config first.
 "$DEPLOY_DIR/install" --check-old-paths
 
 banner "SolidTrace setup"
 
-# ── 1 ─────────────────────────────────────────────────────────────────────
 stage "Public URLs and HTTPS"
 say "Links in Console's emails, and the Logs page's snippets for SDKs, use the"
 say "URLs people reach this machine at: its domain or its public IP."
@@ -319,10 +304,8 @@ if [[ $HTTPS == yes ]]; then
   # Caddy sets X-Forwarded-For, so Console sees each client's IP.
   write_env FORWARD_HEADERS true
 else
-  # One stage fewer: no firewall rules for HTTPS.
   TOTAL_STAGES=$((TOTAL_STAGES - 1))
   if [[ -n $(_existing PUBLIC_HOST || true) ]]; then
-    # The URLs saved with HTTPS on point at Caddy, which won't run now.
     sed -i -E '/^(PUBLIC_HOST|CONSOLE_URL|PUBLIC_INGEST_URL)=/d' "$ENV_FILE"
   fi
   host=$(hostname -I 2>/dev/null | awk '{ print $1 }')
@@ -344,7 +327,6 @@ write_env PUBLIC_INGEST_URL "$PUBLIC_INGEST_URL"
 pause
 
 if [[ $HTTPS == yes ]]; then
-  # ── 2 ───────────────────────────────────────────────────────────────────
   stage "A static IP and the firewall"
   say "The certificate and every DSN name $PUBLIC_HOST, so it mustn't change: an"
   say "ephemeral IP can, when the machine stops. And Let's Encrypt and SDKs must"
@@ -373,7 +355,6 @@ if [[ $HTTPS == yes ]]; then
   step "In Cloud Shell, run these."
   printf '\n%s' "$BOLD"
   if [[ -z $static_ip ]]; then
-    # Creates the static address only if the IP isn't one already.
     cat <<EOF
 gcloud compute addresses list --project=${project:-<project>} --filter="address=${external_ip:-<external IP>}" --format="value(name)" | grep -q . || gcloud compute addresses create solidtrace-ip --project=${project:-<project>} --region=${region:-<region>} --addresses=${external_ip:-<external IP>}
 
@@ -397,7 +378,6 @@ EOF
   pause "Press Enter once they've run"
 fi
 
-# ── 3 ─────────────────────────────────────────────────────────────────────
 stage "Email"
 say "Console emails new Issues, Monitor alerts and invitations through an SMTP"
 say "server: your email provider's, or a service such as Amazon SES or Postmark."
@@ -410,7 +390,6 @@ if [[ -n $(_existing SMTP_ADDRESS || true) ]]; then
 fi
 pause
 
-# ── 4 ─────────────────────────────────────────────────────────────────────
 stage "Storage"
 say "EventStore keeps Logs and Events on this machine's disk. A GCS bucket can"
 say "hold Logs older than a day instead, for far less than disk; recent Logs,"
@@ -427,18 +406,15 @@ while :; do
   STORAGE=""
 done
 write_env STORAGE "$STORAGE"
-# Three GCS stages fewer.
 [[ $STORAGE == gcs ]] || TOTAL_STAGES=$((TOTAL_STAGES - 3))
 
 if [[ $STORAGE == gcs ]]; then
-  # This machine's project and region, when it's on GCP. Stage 2 may have read them.
   [[ -n ${project-} ]] || project=$(gcp_metadata project/project-id)
   if [[ -z ${region-} ]]; then
     zone=$(gcp_metadata instance/zone); zone=${zone##*/}
     region=${zone%-*}
   fi
 
-  # ── 5 ───────────────────────────────────────────────────────────────────
   stage "GCS: the bucket"
   say "EventStore gets a bucket of its own for older Logs."
   printf '\n'
@@ -471,7 +447,6 @@ if [[ $STORAGE == gcs ]]; then
     pause "Press Enter once it's run"
   fi
 
-  # ── 6 ───────────────────────────────────────────────────────────────────
   stage "GCS: the $SERVICE_ACCOUNT service account"
   SERVICE_ACCOUNT_EMAIL=$SERVICE_ACCOUNT@$GCP_PROJECT_ID.iam.gserviceaccount.com
   say "EventStore reaches the bucket as the $SERVICE_ACCOUNT service account, which"
@@ -490,7 +465,6 @@ if [[ $STORAGE == gcs ]]; then
   command_block "gcloud storage buckets add-iam-policy-binding gs://$GCS_BUCKET --member=serviceAccount:$SERVICE_ACCOUNT_EMAIL --role=roles/storage.objectUser"
   pause "Press Enter once it's run"
 
-  # ── 7 ───────────────────────────────────────────────────────────────────
   stage "GCS: the HMAC key"
   say "EventStore reaches GCS through its S3 API, with an HMAC key for $SERVICE_ACCOUNT."
   printf '\n'
@@ -511,7 +485,6 @@ if [[ $STORAGE == gcs ]]; then
   pause
 fi
 
-# ── 8 ─────────────────────────────────────────────────────────────────────
 stage "EventStore's config"
 CONFIG_CHANGED=0
 if [[ ! -f $CONFIG_FILE ]]; then
@@ -553,7 +526,6 @@ else
 fi
 pause
 
-# ── 9 ─────────────────────────────────────────────────────────────────────
 stage "Start SolidTrace"
 say "deploy/install installs Docker if it's missing, then pulls the release's"
 say "images and starts everything with these settings."

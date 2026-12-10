@@ -8,9 +8,6 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// A ticket whose Run is queued, running or waiting on a person has an
-// Active Run: a new edit of the ticket starts no second Run. A ticket
-// whose Run is done or failed can start a Run of a new edit.
 func TestOnlyATicketWithAnActiveRunOrARunOfItsEditHasARun(t *testing.T) {
 	active := map[string]bool{
 		dispatcherapi.StateQueued:          true,

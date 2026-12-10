@@ -16,7 +16,6 @@ import (
 	"github.com/solidtrace/factory/internal/recorder"
 )
 
-// runCount is the count of the Organization's Runs.
 func runCount(t *testing.T, env *factorytest.Env) int {
 	t.Helper()
 	a := env.API(adminToken(t, env), "GET", "/api/v1/runs", nil)
@@ -25,7 +24,6 @@ func runCount(t *testing.T, env *factorytest.Env) int {
 	return len(runs.Runs)
 }
 
-// adminToken is the token of an Admin of the Organization.
 func adminToken(t *testing.T, env *factorytest.Env) string {
 	t.Helper()
 	return env.PersonIn("Reader", factorytest.Organization, "admin").Token
@@ -88,7 +86,6 @@ func TestADeliveryWithNoValidSignatureOrAnOldTimestampGets401AndStartsNoRun(t *t
 	}
 }
 
-// hashOf is the hex HMAC-SHA256 of the body alone, with no timestamp.
 func hashOf(t *testing.T, secret string, body []byte) string {
 	t.Helper()
 	mac := hmac.New(sha256.New, []byte(secret))
@@ -110,8 +107,6 @@ func TestADeliveryForAProjectWithNoFactorySettingsGets422AndAWarningThatNamesThe
 		t.Errorf("the warning: %v", warning)
 	}
 
-	// The same delivery id is not kept: when an Admin saves the settings,
-	// the sender's retry starts the Run.
 	if a := admin(t, env).API("PUT", "/api/v1/projects/docs/settings",
 		dispatcherapi.SaveFactorySettings{Repository: "bitbucket.org/example/docs"}); a.Status != http.StatusOK {
 		t.Fatalf("save the settings of docs: %d %s", a.Status, a.Body)
@@ -144,8 +139,6 @@ func TestADeliveryForAProjectOfAnotherOrganizationOrNotInTheSendersListIsRefused
 	accepted(t, sendGeneric(t, env, shopPath, shopOnly.Secret, "d-3", shopDelivery()))
 	accepted(t, sendGeneric(t, env, allPath, all.Secret, "d-4", dispatcherapi.GenericWebhook{Project: "cart", Prompt: "Fix it"}))
 
-	// The list keeps the Project's id: a new slug of shop still matches,
-	// and a new Project with the old slug does not.
 	env.SolidTrace.SetProject(factorytest.Organization.Slug, recorder.Project{ID: 101, Slug: "store", Name: "store"})
 	accepted(t, sendGeneric(t, env, shopPath, shopOnly.Secret, "d-5", dispatcherapi.GenericWebhook{Project: "store", Prompt: "Fix it"}))
 	env.Project("shop")
@@ -160,8 +153,6 @@ func TestASenderOfAnOrganizationThatTheDispatcherNoLongerServesGets403AndStartsN
 	env.Project("shop")
 	sender, path := env.Sender("Alerts")
 
-	// The operator gives the Dispatcher a token of another Organization,
-	// which also has a Project shop with Factory settings.
 	other := recorder.Organization{ID: 8, Slug: "other", Name: "Other"}
 	env.SolidTrace.SetProject(other.Slug, recorder.Project{ID: 900, Slug: "shop", Name: "shop"})
 	env.SolidTrace.Token(factorytest.DispatcherToken, recorder.Answer{
@@ -185,8 +176,6 @@ func TestASenderOfAnOrganizationThatTheDispatcherNoLongerServesGets403AndStartsN
 		t.Fatalf("the refused delivery started %d Runs in the other Organization", len(runs.Runs))
 	}
 
-	// The operator gives the first token back: the sender starts Runs again,
-	// and the refused delivery started none there.
 	env.SolidTrace.Token(factorytest.DispatcherToken, recorder.Answer{
 		Sub: "1", Username: "dana@example.com", Scope: "run_events:write issues:comment tokens:create mcp:read",
 		Organizations: []recorder.Organization{{ID: factorytest.Organization.ID, Slug: factorytest.Organization.Slug,
@@ -246,8 +235,6 @@ func TestARepeatedDeliveryIDOrSignatureGivesTheFirstRunFor7Days(t *testing.T) {
 	if repeat.Started || repeat.RunID != first.RunID {
 		t.Errorf("a repeated delivery id: %+v, want the Run %s and no start", repeat, first.RunID)
 	}
-	// The delivery id is not signed: the same signed request under a new
-	// delivery id is a replay.
 	replay := factorytest.GenericDelivery(sender.Secret, "d-1", env.Clock.Now(), raw)
 	replay.Set(dispatcherapi.HeaderDelivery, "d-other")
 	if a := accepted(t, env.Webhook(path, replay, raw)); a.Started || a.RunID != first.RunID {
@@ -285,8 +272,6 @@ func TestASixthRunQueuedOrLiveGets429AndADedupeHitDoesNot(t *testing.T) {
 		t.Errorf("a dedupe hit at the limit: %+v, want the Run %s", got, keyed.RunID)
 	}
 	accepted(t, sendGeneric(t, env, otherPath, other.Secret, "d-8", shopDelivery()))
-	// The refused delivery was not kept: its retry is refused again by
-	// the limit, not given a Run.
 	if a := sendGeneric(t, env, path, sender.Secret, "d-6", shopDelivery()); a.Status != http.StatusTooManyRequests {
 		t.Errorf("the retry of the refused delivery: %d %s, want 429", a.Status, a.Body)
 	}
@@ -300,7 +285,6 @@ func TestTheEleventhStartInAMinuteGets429WithRetryAfter(t *testing.T) {
 		accepted(t, sendGeneric(t, env, path, sender.Secret, "d-"+strconv.Itoa(i), shopDelivery()))
 		env.Clock.Advance(time.Second)
 	}
-	// The first start was 10 s ago: it leaves the minute in 50 s.
 	a := sendGeneric(t, env, path, sender.Secret, "d-10", shopDelivery())
 	if a.Status != http.StatusTooManyRequests || a.Header.Get("Retry-After") != "50" {
 		t.Fatalf("the 11th start: %d %s Retry-After %q, want 429 with 50", a.Status, a.Body, a.Header.Get("Retry-After"))
@@ -334,12 +318,11 @@ func TestADeliveryWithABodyThatIsNotValidGets400(t *testing.T) {
 		attributes["a"+strconv.Itoa(i)] = "v"
 	}
 	for name, b := range map[string]dispatcherapi.GenericWebhook{
-		"no project":           {Prompt: "Fix it"},
-		"no prompt":            {Project: "shop", Prompt: "  "},
-		"a prompt over 64 KiB": {Project: "shop", Prompt: strings.Repeat("a", 64<<10+1)},
-		"a branch with ..":     {Project: "shop", Prompt: "Fix it", Branch: "main/../x"},
-		"a javascript: link":   {Project: "shop", Prompt: "Fix it", Link: "javascript:alert(1)"},
-		// These links have a host, so only the scheme check refuses them.
+		"no project":             {Prompt: "Fix it"},
+		"no prompt":              {Project: "shop", Prompt: "  "},
+		"a prompt over 64 KiB":   {Project: "shop", Prompt: strings.Repeat("a", 64<<10+1)},
+		"a branch with ..":       {Project: "shop", Prompt: "Fix it", Branch: "main/../x"},
+		"a javascript: link":     {Project: "shop", Prompt: "Fix it", Link: "javascript:alert(1)"},
 		"a javascript:// link":   {Project: "shop", Prompt: "Fix it", Link: "javascript://example.com/%0Aalert(1)"},
 		"an ftp:// link":         {Project: "shop", Prompt: "Fix it", Link: "ftp://example.com/x"},
 		"a file:// link":         {Project: "shop", Prompt: "Fix it", Link: "file://host/x"},
@@ -383,7 +366,6 @@ func TestADeliveryWithABodyThatIsNotValidGets400(t *testing.T) {
 	}
 }
 
-// linkOf gives an https:// link of n bytes.
 func linkOf(n int) string {
 	const prefix = "https://example.com/"
 	return prefix + strings.Repeat("a", n-len(prefix))
@@ -408,7 +390,6 @@ func TestAGenericWebhookPathOfNoSenderOrAnotherMethodGets404AndABigBodyGets413(t
 	if a := env.Webhook(path, h, raw); a.Status != http.StatusAccepted {
 		t.Fatalf("a valid delivery: %d %s", a.Status, a.Body)
 	}
-	// The private listener serves the same handler.
 	if a := env.API("", "POST", path, raw); a.Status != http.StatusUnauthorized {
 		t.Errorf("the private listener with no signature: %d, want 401", a.Status)
 	}
@@ -432,7 +413,6 @@ func TestOnlyTheFactoryIntegrationsSenderCanSendTheAttributesOfAnIssueOrAMonitor
 	if n := runCount(t, env); n != 0 {
 		t.Fatalf("another sender started %d Runs with the attributes of the Factory Integration", n)
 	}
-	// Its other attributes are as before.
 	accepted(t, sendGeneric(t, env, alertsPath, alerts.Secret, "d-other", dispatcherapi.GenericWebhook{
 		Project: "shop", Prompt: "Fix it", Attributes: map[string]string{"ticket": "T-1", "solidtrace": "x"}}))
 

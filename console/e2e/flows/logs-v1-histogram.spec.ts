@@ -2,9 +2,6 @@ import { test, expect, type Page } from '@playwright/test'
 import { builderRow, last24h, logCount, openLogs, settled, summaryLine, timeRange } from '../support/logs'
 import { watchErrors } from '../support/screens'
 
-// The histogram strip: drag across it, or click a bar, to zoom the range;
-// a per-Level count in the summary line filters on that Level.
-
 const range = (page: Page) => {
   const params = new URL(page.url()).searchParams
   return { from: params.get('from'), to: params.get('to'), span: params.get('range') }
@@ -29,14 +26,12 @@ test('dragging across the strip zooms to the bars dragged over, and clicking a b
   const dragged = range(page)
   expect(dragged.span).toBeNull()
   const span = (Date.parse(dragged.to!) - Date.parse(dragged.from!)) / 3600_000
-  // About 30% of 24 h, give or take a bar at each end.
   expect(span).toBeGreaterThan(6)
   expect(span).toBeLessThan(8.5)
   await expect(timeRange(page)).not.toHaveText(/Last 24 hours/)
   const zoomed = await logCount(page)
   expect(zoomed).toBeLessThan(all)
 
-  // Click one bar: its time only.
   const after = (await strip.boundingBox())!
   await page.mouse.click(after.x + after.width * 0.5, after.y + after.height / 2)
   await settled(page)
@@ -63,7 +58,6 @@ test('a Level count in the summary line filters on that Level', async ({ page })
   await expect(builderRow(page, 'Where').getByRole('button', { name: 'level == "warn"', exact: true })).toBeVisible()
   expect(await logCount(page)).toBe(warnCount)
 
-  // Clicking it again keeps the one filter.
   await summaryLine(page).getByRole('button', { name: /^warn [\d,]+$/ }).click()
   await settled(page)
   await expect(builderRow(page, 'Where').getByRole('button', { name: /^Remove/ })).toHaveCount(1)

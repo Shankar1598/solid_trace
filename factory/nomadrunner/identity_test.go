@@ -20,12 +20,8 @@ import (
 	"github.com/solidtrace/factory/nomadrunner"
 )
 
-// printIdentity is the task of these tests in place of the wrapper: it
-// prints the JWT that Nomad gives the allocation, and waits.
 const printIdentity = `echo "jwt $(cat "$WRAPPER_IDENTITY_FILE")"; exec sleep 600`
 
-// identityOf gives the workload identity JWT that the allocation of the
-// dispatched job got from Nomad.
 func (s *stack) identityOf(t *testing.T, job string) (jwt, alloc string) {
 	t.Helper()
 	alloc = s.alloc(t, job).ID
@@ -34,7 +30,6 @@ func (s *stack) identityOf(t *testing.T, job string) (jwt, alloc string) {
 	return strings.TrimSpace(jwt), alloc
 }
 
-// part decodes one part of a JWT.
 func part(t *testing.T, jwt string, i int) map[string]any {
 	t.Helper()
 	b, err := base64.RawURLEncoding.DecodeString(strings.Split(jwt, ".")[i])
@@ -57,7 +52,6 @@ func encode(t *testing.T, v any) string {
 	return base64.RawURLEncoding.EncodeToString(b)
 }
 
-// signed is header.claims signed with key (RS256).
 func signed(t *testing.T, key *rsa.PrivateKey, header, claims map[string]any) string {
 	t.Helper()
 	input := encode(t, header) + "." + encode(t, claims)
@@ -73,13 +67,10 @@ func TestTheTaskCallNeedsTheWorkloadIdentityOfTheAllocationOfItsExecution(t *tes
 	s := theStack(t)
 	r := s.runner(t, printIdentity)
 	env := factorytest.New(t, factorytest.WithRunner(r))
-	// Nomad signs with the real time.
 	env.Clock.Advance(time.Since(env.Clock.Now()))
 	env.Project("shop")
 	ana := env.Member("Ana")
 
-	// Two Runs, so two allocations of the same job: their JWTs have the
-	// same subject.
 	var runs, executions, jwts, allocs [2]string
 	for i := range runs {
 		a := ana.API("POST", "/api/v1/runs", dispatcherapi.StartRun{Project: "shop", Prompt: "Fix the cart"})
@@ -113,13 +104,10 @@ func TestTheTaskCallNeedsTheWorkloadIdentityOfTheAllocationOfItsExecution(t *tes
 	if jwts[0] == "" || jwts[1] == "" {
 		t.Fatalf("no JWT of an Execution: %q", jwts)
 	}
-	// So the Dispatcher cannot tell them apart by the subject.
 	if sa, sb := part(t, jwts[0], 1)["sub"], part(t, jwts[1], 1)["sub"]; sa != sb {
 		t.Logf("Nomad gave the two allocations different subjects: %v, %v", sa, sb)
 	}
 
-	// A JWT of a Nomad job that is not the Runner's, for the same
-	// audience.
 	other := s.otherJob(t)
 
 	header, claims := part(t, jwts[0], 0), part(t, jwts[0], 1)
@@ -162,13 +150,10 @@ func TestTheTaskCallNeedsTheWorkloadIdentityOfTheAllocationOfItsExecution(t *tes
 			t.Errorf("the task of Execution %s is for %s of Run %s", execution, task.ExecutionID, task.RunID)
 		}
 	}
-	// The JWT of b is still refused for a, after the two task calls.
 	if got := env.API(jwts[1], "POST", "/api/v1/executions/"+a+"/report", map[string]string{}); got.Status != http.StatusUnauthorized {
 		t.Errorf("the report call of %s with the JWT of %s: %d", a, b, got.Status)
 	}
 
-	// The Dispatcher sees the end: a wrapper that is gone before its end
-	// call fails its Run.
 	if err := r.Stop(t.Context(), jobs[0].ID); err != nil {
 		t.Fatal(err)
 	}
@@ -193,8 +178,6 @@ func TestTheTaskCallNeedsTheWorkloadIdentityOfTheAllocationOfItsExecution(t *tes
 	}
 }
 
-// otherJob runs a Nomad job that is not the Runner's, with a workload
-// identity for the Dispatcher's audience, and gives its JWT.
 func (s *stack) otherJob(t *testing.T) string {
 	t.Helper()
 	id := "test-other-" + random(t)
