@@ -1,6 +1,6 @@
 # Bookworm, as the builder and the final image are, so the library's glibc
 # symbols resolve.
-FROM rust:1.99-slim-bookworm AS vrl
+FROM rust:1.100-slim-bookworm AS vrl
 
 WORKDIR /vrl
 
