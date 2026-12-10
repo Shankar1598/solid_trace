@@ -35,19 +35,15 @@ def gh_json(*args):
     return [x for page in re.split(r"(?<=\])\s*(?=\[)", text) if page for x in json.loads(page)] if text.startswith("[") else json.loads(text or "null")
 
 
-def main():
-    if len(sys.argv) not in (2, 3) or not sys.argv[1].startswith("v"):
-        sys.exit(__doc__)
-    tag = sys.argv[1]
-    sha = subprocess.run(["git", "rev-parse", sys.argv[2] if len(sys.argv) == 3 else "HEAD"],
-                         capture_output=True, text=True, cwd=ROOT, check=True).stdout.strip()
+def check(tag, sha, tests=True):
+    """Return (record lines, failures). bin/release calls it with tests=False before it pushes."""
     repo = gh_json("repo", "view", "--json", "nameWithOwner")["nameWithOwner"]
     failures, record = [], []
 
-    runs = gh_json("run", "list", "--workflow", "tests.yml", "--commit", sha, "--json", "databaseId,status,conclusion,url")
-    if not runs:
+    runs = gh_json("run", "list", "--workflow", "tests.yml", "--commit", sha, "--json", "databaseId,status,conclusion,url") if tests else []
+    if tests and not runs:
         failures.append(f"no Tests run for {sha[:12]}: push it to main or to a ci/ branch")
-    else:
+    elif runs:
         run = runs[0]
         jobs = gh_json("run", "view", str(run["databaseId"]), "--json", "jobs")["jobs"]
         bad = [j["name"] for j in jobs if j["conclusion"] != "success"]
@@ -85,7 +81,16 @@ def main():
             failures.append(f"open finding {key} ({what}) {url} is not named in the Release record by its id, "
                             f"its package or 'alert {number}': fix it, accept it in .trivyignore.yaml with "
                             "expired_at, dismiss it in GitHub with the reason, or name it there as left open on purpose")
+    return record, failures
 
+
+def main():
+    if len(sys.argv) not in (2, 3) or not sys.argv[1].startswith("v"):
+        sys.exit(__doc__)
+    tag = sys.argv[1]
+    sha = subprocess.run(["git", "rev-parse", sys.argv[2] if len(sys.argv) == 3 else "HEAD"],
+                         capture_output=True, text=True, cwd=ROOT, check=True).stdout.strip()
+    record, failures = check(tag, sha)
     print("\n".join(record))
     if failures:
         print("\nNot ready to tag:\n" + "\n".join(f"- {f}" for f in failures), file=sys.stderr)

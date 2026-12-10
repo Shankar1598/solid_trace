@@ -1,0 +1,213 @@
+#!/usr/bin/env python3
+"""Cut a release. Two steps, with the notes written between them.
+
+    bin/release prepare normal|minor   # normal: 0.30.1 -> 0.31.0, minor: 0.30.1 -> 0.30.2
+    bin/release publish <tag>
+
+prepare sets cli/plugin/.claude-plugin/plugin.json's version, writes docs/changelogs/<tag>.md
+from a template with TODO(release) markers, and prints the facts to write the notes from: the
+commits since the last tag, the changed migrations and config, and the open security findings.
+It commits nothing.
+
+publish refuses while the notes have a TODO(release) marker. Then it commits the notes and the
+version on main, pushes main, waits for the Tests run of the commit, runs bin/release-check,
+tags, pushes the tag, creates the GitHub release with the notes (without the Release record),
+waits for the release's image build and Scan images, adds those runs to the Release record,
+and commits and pushes that. Each step reads what exists (the commit, the tag, the release,
+the runs), so after a stop (a red job, a new finding to name, a push that is not a
+fast-forward) fix the cause and run publish again: it continues from where it stopped.
+"""
+import importlib.machinery
+import importlib.util
+import json
+import re
+import subprocess
+import sys
+import tempfile
+import time
+
+loader = importlib.machinery.SourceFileLoader("release_check", __file__ + "-check")
+rc = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+loader.exec_module(rc)
+ROOT, gh, gh_json = rc.ROOT, rc.gh, rc.gh_json
+
+PLUGIN = ROOT / "cli/plugin/.claude-plugin/plugin.json"
+TODO = "TODO(release)"
+UPGRADE_PATHS = ["console/db", "factory/dispatcher/store.go", "event_store/storage", "deploy", "factory/reference", "factory/image"]
+POLL, WAIT_LIMIT = 30, 60 * 60
+
+
+def git(*args, check=True):
+    out = subprocess.run(["git", *args], capture_output=True, text=True, cwd=ROOT)
+    if check and out.returncode != 0:
+        sys.exit(f"git {' '.join(args)}: {out.stderr.strip()}")
+    return out.stdout.strip() if check else out
+
+
+def changelog(tag):
+    return ROOT / "docs/changelogs" / f"{tag}.md"
+
+
+def last_tag():
+    return git("tag", "--list", "v*", "--sort=-v:refname").splitlines()[0]
+
+
+def prepare(kind):
+    prev = last_tag()
+    major, minor, patch = map(int, prev[1:].split("."))
+    tag = f"v{major}.{minor + 1}.0" if kind == "normal" else f"v{major}.{minor}.{patch + 1}"
+    if git("tag", "--list", tag):
+        sys.exit(f"{tag} exists")
+
+    PLUGIN.write_text(re.sub(r'("version":\s*")[^"]*(")', rf"\g<1>{tag[1:]}\g<2>", PLUGIN.read_text(), count=1))
+    notes = changelog(tag)
+    if not notes.exists():
+        found = re.search(r"^- Security findings before tagging:(.*?)(?=^- |\Z)", changelog(prev).read_text(), re.S | re.M)
+        security = f"{TODO} check each line, copied from {prev}'s record:{found.group(1).rstrip() if found else ' none'}"
+        reason = "it has new behaviour" if kind == "normal" else "it has fixes only"
+        notes.write_text(f"""# {tag}
+
+{TODO}: one paragraph that says what changes for a user. It's still a 0.x prototype, not yet hardened for production.
+
+## {"Added" if kind == "normal" else "Fixed"}
+
+- {TODO}
+
+## Upgrading from {prev}
+
+{TODO}: the steps, or `bin/upgrade {tag}` when there is no other step.
+
+## Release record
+
+- What it ships: on {prev}, {TODO}.
+- The version: a {kind} release, because {reason}.
+- Migrations and config: {TODO}.
+- Security findings before tagging: {security}
+""")
+
+    print(f"{tag}: set {PLUGIN.relative_to(ROOT)}, and {notes.relative_to(ROOT)} has {notes.read_text().count(TODO)} {TODO} markers.\n")
+    print(f"Commits on main since {prev}:")
+    print(git("log", "--first-parent", "--format=%h %s", f"{prev}..HEAD").replace("\n", "\n  ").join(["  ", ""]))
+    print(f"\nChanged migrations and config since {prev}:")
+    print(" " + (git("diff", "--stat=120", f"{prev}..HEAD", "--", *UPGRADE_PATHS) or "none"))
+    _, failures = rc.check(tag, "HEAD", tests=False)
+    print("\nTo name in the Release record before publish:")
+    print("\n".join(f"- {f}" for f in failures) or "  nothing")
+    print(f"\nWrite the notes, then: bin/release publish {tag}")
+
+
+def wait_run(workflow, sha=None, event=None, after=None):
+    """Wait for the newest run of the workflow (of the commit, or created at or after `after`) to complete."""
+    args = ["run", "list", "--workflow", workflow, "--limit", "10", "--json", "databaseId,status,conclusion,url,createdAt,updatedAt"]
+    args += ["--commit", sha] if sha else []
+    args += ["--event", event] if event else []
+    start, last = time.time(), None
+    while time.time() - start < WAIT_LIMIT:
+        runs = [r for r in gh_json(*args) if not after or r["createdAt"] >= after]
+        run = runs[0] if runs else None
+        state = run and (run["status"], run["url"])
+        if state != last:
+            print(f"{workflow}: {run['status']} {run['url']}" if run else f"{workflow}: no run yet", flush=True)
+            last = state
+        if run and run["status"] == "completed":
+            if run["conclusion"] != "success":
+                jobs = gh_json("run", "view", str(run["databaseId"]), "--json", "jobs")["jobs"]
+                bad = ", ".join(j["name"] for j in jobs if j["conclusion"] != "success")
+                sys.exit(f"{workflow} run {run['url']} is {run['conclusion']} ({bad}). Fix it or "
+                         f"`gh run rerun {run['databaseId']} --failed`, then run publish again.")
+            return run
+        time.sleep(POLL)
+    sys.exit(f"{workflow}: no completed run after {WAIT_LIMIT // 60} minutes. Run publish again to wait more.")
+
+
+def push_main():
+    git("fetch", "-q", "origin", "main")
+    if git("rev-parse", "HEAD") == git("rev-parse", "origin/main"):
+        return
+    if git("merge-base", "--is-ancestor", "origin/main", "HEAD", check=False).returncode != 0:
+        sys.exit("main and origin/main have diverged: rebase main on origin/main, then run publish again.")
+    git("push", "-q", "origin", "HEAD:main")
+
+
+def commit(paths, message):
+    git("add", "--", *paths)
+    git("commit", "-q", "-m", message + "\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>")
+
+
+def publish(tag):
+    notes = changelog(tag)
+    text = notes.read_text() if notes.exists() else sys.exit(f"{notes.relative_to(ROOT)} does not exist: run prepare first")
+    if TODO in text:
+        sys.exit(f"{notes.relative_to(ROOT)} still has {text.count(TODO)} {TODO} markers")
+    if git("branch", "--show-current") != "main":
+        sys.exit("check out main first")
+    ours = {str(PLUGIN.relative_to(ROOT)), str(notes.relative_to(ROOT))}
+    dirty = {line[3:] for line in git("status", "--porcelain", "--untracked-files=all").splitlines()}
+    if dirty - ours:
+        sys.exit(f"other changes in the checkout: {', '.join(sorted(dirty - ours))}")
+
+    tagged = git("rev-parse", "-q", "--verify", f"{tag}^{{commit}}", check=False).stdout.strip()
+    if not tagged:
+        _, failures = rc.check(tag, "HEAD", tests=False)
+        if failures:
+            sys.exit("Not ready to push:\n" + "\n".join(f"- {f}" for f in failures))
+        if dirty:
+            commit(sorted(dirty), f"Add {tag}'s notes and Release record, and set the plugin's version")
+        push_main()
+    sha = tagged or git("rev-parse", "HEAD")
+
+    tests = wait_run("tests.yml", sha=sha)
+    record, failures = rc.check(tag, sha)
+    if failures:
+        sys.exit("Not ready to tag:\n" + "\n".join(f"- {f}" for f in failures))
+    if not tagged:
+        git("tag", "-a", tag, "-m", tag, sha)
+    if not git("ls-remote", "--tags", "origin", f"refs/tags/{tag}"):
+        git("push", "-q", "origin", tag)
+    if subprocess.run(["gh", "release", "view", tag], capture_output=True, cwd=ROOT).returncode != 0:
+        public = re.split(r"^## Release record\b", notes.read_text(), flags=re.M)[0].rstrip() + "\n"
+        with tempfile.NamedTemporaryFile("w", suffix=".md") as f:
+            f.write(public)
+            f.flush()
+            gh("release", "create", tag, "--title", tag, "--notes-file", f.name, "--verify-tag")
+        print(f"created the GitHub release {tag}", flush=True)
+
+    images = wait_run("release.yml", sha=sha, event="release")
+    scan = wait_run("scan-images.yml", event="workflow_run", after=images["createdAt"])
+    repo = gh_json("repo", "view", "--json", "nameWithOwner")["nameWithOwner"]
+    new = [a for a in gh_json("api", f"repos/{repo}/code-scanning/alerts?state=open", "--paginate")
+           if a["created_at"] >= images["createdAt"]]
+    assets = [a["name"] for a in gh_json("release", "view", tag, "--json", "assets")["assets"]]
+
+    text = notes.read_text()
+    if images["url"] not in text:
+        found = ("new findings: " + ", ".join(f"alert {a['number']} ({a['rule']['id']}, {a['most_recent_instance']['location']['path']})"
+                                              for a in new)) if new else "no new finding"
+        lines = (record if tests["url"] not in text else []) + [
+            f"- Images: the release run ({images['url']}) passed, {images['createdAt']} to {images['updatedAt']}. "
+            f"The release has {len(assets)} files: {', '.join(assets)}.",
+            f"- Security findings after the images: Scan images ({scan['url']}) passed, "
+            f"{scan['createdAt']} to {scan['updatedAt']}, with {found}.",
+        ]
+        notes.write_text(text.rstrip() + "\n" + "\n".join(lines) + "\n")
+        commit([str(notes.relative_to(ROOT))], f"Add {tag}'s tests, image build and image scan to its Release record")
+    push_main()
+
+    if new:
+        sys.exit(f"Released {tag}, but Scan images found {len(new)} new findings: write the decision on each "
+                 f"in {notes.relative_to(ROOT)}'s Release record, then commit and push it.")
+    print(f"Released {tag}. Give the user: bin/upgrade {tag}")
+
+
+def main():
+    match sys.argv[1:]:
+        case ["prepare", ("normal" | "minor") as kind]:
+            prepare(kind)
+        case ["publish", tag] if re.fullmatch(r"v\d+\.\d+\.\d+", tag):
+            publish(tag)
+        case _:
+            sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    main()
