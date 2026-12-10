@@ -140,6 +140,44 @@ func TestASubmoduleOnBitbucketsSSHOnlyHostClonesOverHTTPS(t *testing.T) {
 	}
 }
 
+// A repository access token reads one repository only, so it cannot
+// clone a submodule that is another repository of the workspace. A
+// connection with an account's Atlassian API token can: the task Run
+// clones the submodule, pushes and opens its PR as that account.
+func TestATaskRunWithAnAPITokenConnectionClonesASubmoduleOfTheWorkspace(t *testing.T) {
+	env, ana := newEnv(t)
+	env.Forge.AddRepo("example/lib", map[string]string{"lib.rb": "lib"})
+	env.Forge.AddSubmodule("example/shop", "main", "vendor/lib", "git@bitbucket.org:example/lib.git", "example/lib")
+	env.Forge.AddAPIToken("bot@example.com", "ATATT-bot-token", "bot")
+	if a := env.Admin().API("PUT", "/api/v1/connections/"+factorytest.ForgeConnection, dispatcherapi.SaveConnection{
+		Kind: "bitbucket", Token: "ATATT-bot-token", Email: "bot@example.com"}); a.Status != http.StatusOK {
+		t.Fatalf("save the API token connection: %d %s", a.Status, a.Body)
+	}
+	env.Runner.Agent(takeTask, shell(`test -f vendor/lib/lib.rb && echo work > work.txt && git add work.txt && `+
+		`git commit -q -m "Do the work" && solidtrace pr --title "Use the library" --description "It uses lib." && `+
+		`solidtrace report --outcome done --summary "Used the library"`),
+		reply, result, waitForEnd)
+
+	id := start(t, env, ana, "Use the library")
+	run := waitFor(t, env, ana, id, dispatcherapi.StateDone)
+	if run.Summary != "Used the library" {
+		t.Fatalf("the Run: %+v\n%s", run, env.Runner.Fake.Output(env.Runner.Dispatched()[0]))
+	}
+	pushes := env.Forge.Pushes()
+	if len(pushes) == 0 {
+		t.Fatal("the Run pushed nothing")
+	}
+	for _, p := range pushes {
+		if p.User != "bot" {
+			t.Errorf("a push by %s; want each push with the API token of bot: %+v", p.User, pushes)
+		}
+	}
+	if prs := env.Forge.PRs("example/shop"); len(prs) != 1 || prs[0].Author != "bot" ||
+		prs[0].Source != dispatcherapi.RunBranch(id) {
+		t.Errorf("the PRs = %+v; want the Run's PR by bot", prs)
+	}
+}
+
 func TestTheEndDeletesTheWorkspaceTheRunUsersHomeAndTheSecretsAndKeepsTheCaches(t *testing.T) {
 	env, ana := newEnv(t)
 	env.Runner.Agent(takeTask, shell(`mkdir -p "$XDG_CACHE_HOME/gems" && echo kept > "$XDG_CACHE_HOME/gems/rack" && `+
