@@ -105,7 +105,7 @@ module McpServer
 
   def self.build(user:, request_url:, organization: nil, read_only: false, project: nil)
     organization = project.organization if project
-    factory_on = organization ? Dispatcher.on?(organization) : user.organizations.where.not(dispatcher_url: nil).exists?
+    factory_on = organization ? Dispatcher.on?(organization) : user.organizations.with_dispatcher.exists?
     tools = TOOLS.select { |tool| tool.listed?(factory_on: factory_on) }
     tools = tools.reject(&:instance_admin_only?) if organization
     tools = tools.select(&:read_only?) if read_only || project

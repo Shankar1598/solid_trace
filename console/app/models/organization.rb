@@ -27,6 +27,18 @@ class Organization < ApplicationRecord
                             "https://factory.example.com",
   }.freeze
 
+  DispatcherUrlsSave = Data.define(:problems) do
+    def saved?
+      problems.empty?
+    end
+
+    def message
+      "Not saved: #{problems.map { |key, messages| "organizations #{key} #{messages.join(', ')}" }.join('; ')}."
+    end
+  end
+
+  scope :with_dispatcher, -> { where.not(dispatcher_url: nil) }
+
   DISPATCHER_URL_FORMATS.each do |attribute, format|
     normalizes attribute, with: ->(value) { PublicUrls.clean(value) }
     validate -> { errors.add(attribute, format) unless PublicUrls.well_formed?(self[attribute], path: true) },
@@ -56,7 +68,7 @@ class Organization < ApplicationRecord
     order(:slug).map { |org| { slug: org.slug, **org.slice(*DISPATCHER_URL_FORMATS.keys).symbolize_keys } }
   end
 
-  def self.assign_dispatcher_urls(rows)
+  def self.save_dispatcher_urls(rows)
     rows = rows.map { |row| row.to_h.symbolize_keys }
     slugs = rows.map { |row| row[:slug].to_s }
     found = where(slug: slugs).index_by(&:slug)
@@ -74,7 +86,8 @@ class Organization < ApplicationRecord
       organization.validate
       organization.errors.each { |error| (problems["#{organization.slug}.#{error.attribute}"] ||= []) << error.message }
     end
-    [ found.values, problems ]
+    transaction { found.each_value(&:save!) } if problems.empty?
+    DispatcherUrlsSave.new(problems)
   end
 
   def factory_project_choices

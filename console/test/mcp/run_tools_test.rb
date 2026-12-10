@@ -469,6 +469,17 @@ class McpRunToolsTest < ActiveSupport::TestCase
     end
   end
 
+  test "a token with no Organization lists no Factory tool while only an Organization that the user is not in has a Dispatcher" do
+    Organization.find_by!(slug: "theirs").update!(dispatcher_url: DISPATCHER)
+    factory_tools = McpServer::TOOLS.select(&:needs_factory?).map(&:name_value)
+
+    assert_not_empty factory_tools
+    assert_empty listed_tools.map { |tool| tool[:name] } & factory_tools
+
+    @acme.update!(dispatcher_url: DISPATCHER)
+    assert_equal factory_tools.sort, (listed_tools.map { |tool| tool[:name] } & factory_tools).sort
+  end
+
   test "a user in two Organizations gets the Factory tools while one has a Dispatcher, and each call goes to its Organization's own" do
     beta = create(:organization, slug: "beta")
     create(:organization_user, organization: beta, user: @user, role: :member)

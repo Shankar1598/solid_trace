@@ -7,6 +7,28 @@ class MoveDispatcherUrlsToOrganizationsTest < ActiveSupport::TestCase
 
   BEFORE = 20261209120000
   AFTER = 20261210120000
+  MOVED_COLUMNS = {
+    "instance_settings" => %w[dispatcher_url dispatcher_webhook_url],
+    "organizations" => %w[dispatcher_url dispatcher_webhook_url],
+  }.freeze
+  ROWS = { "notifications" => { "monitor_id" => nil, "group_key" => nil } }.freeze
+
+  test "up and down keep every row of every table" do
+    with_own_database do |connection|
+      ActiveRecord::Migration.suppress_messages { load Rails.root.join("db/schema.rb") }
+      migrate(:down, BEFORE)
+      fill(connection)
+      before = rows(connection)
+
+      migrate(:up, AFTER)
+      assert_equal before, rows(connection)
+      assert_empty connection.select_rows("PRAGMA foreign_key_check")
+
+      migrate(:down, BEFORE)
+      assert_equal before, rows(connection)
+      assert_empty connection.select_rows("PRAGMA foreign_key_check")
+    end
+  end
 
   test "up copies the instance's Dispatcher URLs into each Organization, and drops them from the instance" do
     with_own_database do |connection|
@@ -66,6 +88,38 @@ class MoveDispatcherUrlsToOrganizationsTest < ActiveSupport::TestCase
   def migrate(direction, version)
     ActiveRecord::Migration.suppress_messages do
       ActiveRecord::Base.connection_pool.migration_context.public_send(direction, version)
+    end
+  end
+
+  def tables(connection)
+    connection.tables - %w[schema_migrations ar_internal_metadata]
+  end
+
+  def fill(connection)
+    connection.disable_referential_integrity do
+      tables(connection).each do |table|
+        row = connection.columns(table).to_h { |c| [ c.name, value(c) ] }.merge(ROWS.fetch(table, {}))
+        connection.execute("INSERT INTO #{table} (#{row.keys.join(', ')}) VALUES (#{row.values.map { |v| connection.quote(v) }.join(', ')})")
+      end
+    end
+    assert_empty connection.select_rows("PRAGMA foreign_key_check")
+  end
+
+  def value(column)
+    case column.type
+    when :integer, :float, :decimal then 1
+    when :boolean then false
+    when :datetime then "2026-12-10 12:00:00"
+    when :date then "2026-12-10"
+    when :json then "{}"
+    else "x"
+    end
+  end
+
+  def rows(connection)
+    tables(connection).to_h do |table|
+      columns = connection.columns(table).map(&:name) - MOVED_COLUMNS.fetch(table, [])
+      [ table, connection.select_rows("SELECT #{columns.join(', ')} FROM #{table}") ]
     end
   end
 end

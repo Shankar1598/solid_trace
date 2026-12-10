@@ -132,4 +132,17 @@ class OrganizationTest < ActiveSupport::TestCase
       end
     end
   end
+
+  test "a slug given twice is an error, and no Organization is saved" do
+    acme = create(:organization, slug: "acme")
+    beta = create(:organization, slug: "beta")
+
+    change = Organization.save_dispatcher_urls([ { slug: "beta", dispatcher_url: "http://10.0.0.6:7600" },
+                                                 { slug: "acme", dispatcher_url: "http://10.0.0.5:7600" },
+                                                 { slug: "acme", dispatcher_url: "http://10.0.0.7:7600" } ])
+
+    assert_not change.saved?
+    assert_equal({ "acme.slug" => [ "is in the list more than once" ] }, change.problems)
+    assert_equal [ nil, nil ], [ acme.reload.dispatcher_url, beta.reload.dispatcher_url ]
+  end
 end

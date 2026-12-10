@@ -293,6 +293,26 @@ class McpInstanceSettingsToolsTest < ActiveSupport::TestCase
     end
   end
 
+  test "update_instance_settings saves no Dispatcher URL when another setting is wrong" do
+    answer = call_tool(:update_instance_settings, user: @instance_admin, default_log_retention_days: 0,
+      organizations: [ { "slug" => "acme", "dispatcher_url" => "http://10.100.0.3:8080" } ])
+
+    assert answer.error?
+    assert_nil @acme.reload.dispatcher_url
+  end
+
+  test "update_instance_settings refuses the instance's old Dispatcher URL arguments, tells to use organizations, and saves nothing" do
+    answer = call_tool(:update_instance_settings, user: @instance_admin, log_all_reads: true,
+      dispatcher_url: "http://10.100.0.3:8080", dispatcher_webhook_url: "https://factory.example.com")
+
+    assert answer.error?
+    assert_equal "Not saved: update_instance_settings has no dispatcher_url or dispatcher_webhook_url now. Each " \
+                 "Organization has its own Dispatcher URLs: give them in organizations, one row for each Organization, " \
+                 "with its slug.", answer.text
+    assert_nil @acme.reload.dispatcher_url
+    assert_not InstanceSetting.current.log_all_reads?
+  end
+
   test "an Organization admin who is not an Instance admin cannot set a Dispatcher URL" do
     @acme.update!(dispatcher_url: "http://10.100.0.3:8080")
 

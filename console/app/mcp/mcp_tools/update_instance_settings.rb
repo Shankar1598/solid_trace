@@ -88,20 +88,25 @@ module McpTools
 
     def run
       require_instance_admin!("change the instance settings")
-      organizations, problems = Organization.assign_dispatcher_urls(Array(arguments[:organizations]))
-      if problems.any?
-        raise ToolError, "Not saved: #{problems.map { |key, messages| "organizations #{key} #{messages.join(', ')}" }.join('; ')}."
+      moved = arguments.keys.map(&:to_s) & %w[dispatcher_url dispatcher_webhook_url]
+      if moved.any?
+        raise ToolError, "Not saved: update_instance_settings has no #{moved.join(' or ')} now. Each Organization has " \
+                         "its own Dispatcher URLs: give them in organizations, one row for each Organization, with its slug."
       end
 
       settings = InstanceSetting.current
-      unless settings.update_editable(arguments, confirm_passkeys_stop_working: arguments[:confirm_passkeys_stop_working] == true)
-        if settings.errors.of_kind?(:base, :passkeys_stop_working)
-          raise ToolError, "Not saved: #{settings.errors[:base].first} Tell the user, and call again with " \
-                           "confirm_passkeys_stop_working: true to change it anyway."
+      InstanceSetting.transaction do
+        change = Organization.save_dispatcher_urls(Array(arguments[:organizations]))
+        raise ToolError, change.message unless change.saved?
+
+        unless settings.update_editable(arguments, confirm_passkeys_stop_working: arguments[:confirm_passkeys_stop_working] == true)
+          if settings.errors.of_kind?(:base, :passkeys_stop_working)
+            raise ToolError, "Not saved: #{settings.errors[:base].first} Tell the user, and call again with " \
+                             "confirm_passkeys_stop_working: true to change it anyway."
+          end
+          raise ToolError, "Not saved: #{settings.errors.full_messages.join('; ')}."
         end
-        raise ToolError, "Not saved: #{settings.errors.full_messages.join('; ')}."
       end
-      Organization.transaction { organizations.each(&:save!) }
 
       settings_answer(settings)
     end

@@ -8,10 +8,10 @@ class InstanceSettingsController < ApplicationController
 
   def show
     settings = InstanceSetting.current
-    with_url = Organization.where.not(dispatcher_url: nil).order(:slug).to_a
+    organizations = Organization.with_dispatcher.order(:slug).to_a
     render inertia: "Settings/Instance", props: {
       settings: InstanceSettingsAnswer.new(settings, request_url: request.base_url).as_json,
-      dispatchers: with_url.any? ? InertiaRails.defer { dispatcher_statuses(with_url) } : nil,
+      dispatchers: organizations.any? ? InertiaRails.defer { dispatcher_statuses(organizations) } : nil,
     }
   end
 
@@ -31,12 +31,11 @@ class InstanceSettingsController < ApplicationController
 
   def dispatchers
     rows = params.permit(organizations: [ :slug, :dispatcher_url, :dispatcher_webhook_url ]).fetch(:organizations, [])
-    organizations, problems = Organization.assign_dispatcher_urls(rows)
-    if problems.empty?
-      Organization.transaction { organizations.each(&:save!) }
+    change = Organization.save_dispatcher_urls(rows)
+    if change.saved?
       redirect_to instance_settings_path(org_slug: @current_org.slug), notice: "Dispatcher URLs saved"
     else
-      redirect_to instance_settings_path(org_slug: @current_org.slug), inertia: { errors: problems.transform_values(&:first) }
+      redirect_to instance_settings_path(org_slug: @current_org.slug), inertia: { errors: change.problems.transform_values(&:first) }
     end
   end
 
@@ -48,7 +47,7 @@ class InstanceSettingsController < ApplicationController
   end
 
   def dispatcher_status(organization)
-    status = Dispatcher.new(user: current_user, organization: organization).status
+    status = Dispatcher.new(user: current_user, organization: organization, limits: Dispatcher::SHORT).status
     solidtrace = status["solidtrace"].is_a?(Hash) ? status["solidtrace"] : {}
     { version: status["version"].presence, token_active: solidtrace["token_active"] == true,
       token_error: solidtrace["error"].presence }.compact

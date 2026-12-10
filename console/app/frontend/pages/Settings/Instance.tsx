@@ -398,7 +398,7 @@ export default function SettingsInstance({ settings }: { settings: InstanceSetti
           </form>
         </Card>
 
-        <DispatchersCard rows={settings.organizations} path={`${path}/dispatchers`} />
+        <DispatchersCard key={JSON.stringify(settings.organizations)} rows={settings.organizations} path={`${path}/dispatchers`} />
 
         <AlertDialog open={confirmingHours} onOpenChange={setConfirmingHours}>
           <AlertDialogContent data-testid="local-cache-hours-confirm">
@@ -491,8 +491,11 @@ export default function SettingsInstance({ settings }: { settings: InstanceSetti
   )
 }
 
+const DISPATCHER_FIELDS = ['dispatcher_url', 'dispatcher_webhook_url'] as const
+type DispatcherField = typeof DISPATCHER_FIELDS[number]
+
 function DispatchersCard({ rows, path }: { rows: DispatcherRow[], path: string }) {
-  const { data, setData, put, processing, errors } = useForm({
+  const { data, setData, transform, put, processing, errors } = useForm({
     organizations: rows.map((row) => ({
       slug: row.slug,
       dispatcher_url: row.dispatcher_url ?? '',
@@ -500,11 +503,17 @@ function DispatchersCard({ rows, path }: { rows: DispatcherRow[], path: string }
     })),
   })
   const problems = errors as Record<string, string | undefined>
-  const change = (index: number, field: 'dispatcher_url' | 'dispatcher_webhook_url', value: string) =>
+  const change = (index: number, field: DispatcherField, value: string) =>
     setData('organizations', data.organizations.map((row, i) => (i === index ? { ...row, [field]: value } : row)))
 
   const save: React.FormEventHandler = (e) => {
     e.preventDefault()
+    transform((form) => ({
+      organizations: form.organizations.flatMap((row, index) => {
+        const changed = DISPATCHER_FIELDS.filter((field) => row[field] !== (rows[index][field] ?? ''))
+        return changed.length ? [{ slug: row.slug, ...Object.fromEntries(changed.map((field) => [field, row[field]])) }] : []
+      }),
+    }))
     put(path, { preserveScroll: true, onError: () => toast.error("Dispatcher URLs weren't saved") })
   }
 
