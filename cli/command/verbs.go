@@ -507,8 +507,8 @@ solidtrace review record --digest PATH [--notes PATH] [--pr URL] [--pr-body FILE
     that the record cannot read or place is a warning on stderr. Exit
     1 when the notes name a finding, a confirmation or an evidence uuid
     that is not there, or are not of their shape, or when the PR body
-    has more than 65536 characters (GitHub's limit); 2 when a file
-    cannot be read.
+    has more than 65536 characters (GitHub's limit) or more than 60
+    lines; 2 when a file cannot be read.
 solidtrace review fixed [COMMIT]
     Print one solidtrace-findings update block for each run that the
     Review-Findings trailers of COMMIT (default HEAD) name, with a fix

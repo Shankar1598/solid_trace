@@ -369,6 +369,19 @@ func TestReviewRecordRefusesAPRBodyOverGitHubsLimit(t *testing.T) {
 	}
 }
 
+func TestReviewRecordRefusesAPRBodyOfMoreThanSixtyLines(t *testing.T) {
+	digest := writeText(t, "digest.json", recordDigest)
+	atLimit := strings.Repeat("line\n", 60)
+
+	if code, record, stderr := runRecord(t, "--digest", digest, "--pr-body", writeText(t, "body.md", atLimit)); code != 0 || record["pr_body"] != atLimit {
+		t.Fatalf("60 lines: exit %d\n%s", code, stderr)
+	}
+	code, _, stderr := runRecord(t, "--digest", digest, "--pr-body", writeText(t, "long.md", atLimit+"line"))
+	if want := "solidtrace review record: the PR body has 61 lines, more than the limit of 60: make it shorter\n"; code != 1 || stderr != want {
+		t.Fatalf("exit %d\nstderr: %q", code, stderr)
+	}
+}
+
 func TestReviewRecordCutsThePersonsWords(t *testing.T) {
 	long := strings.Repeat("é", 300)
 	notes := `{"events": [{"finding": "1.F6", "type": "person", "said": "` + long + `", "asks": "dig", "source": "record", "evidence": ["u-person"]}]}`

@@ -1,6 +1,7 @@
 package command
 
 import (
+	"bytes"
 	"errors"
 	"flag"
 	"fmt"
@@ -12,6 +13,9 @@ import (
 
 // prBodyLimit is the most characters that GitHub takes in a PR body.
 const prBodyLimit = 65536
+
+// prBodyLineLimit is the most lines that a PR body can have, to keep it short.
+const prBodyLineLimit = 60
 
 func reviewRecord(args []string, env Env) int {
 	flags := flag.NewFlagSet("review record", flag.ContinueOnError)
@@ -67,6 +71,10 @@ func reviewRecord(args []string, env Env) int {
 			fmt.Fprintf(env.Stderr, "solidtrace review record: the PR body has %d characters, more than GitHub's limit of %d\n", n, prBodyLimit)
 			return 1
 		}
+		if n := lineCount(body); n > prBodyLineLimit {
+			fmt.Fprintf(env.Stderr, "solidtrace review record: the PR body has %d lines, more than the limit of %d: make it shorter\n", n, prBodyLineLimit)
+			return 1
+		}
 		opts.PRBody = string(body)
 	}
 	record, warnings, err := review.BuildRecord(digest, opts)
@@ -85,4 +93,12 @@ func reviewRecord(args []string, env Env) int {
 		fmt.Fprintf(env.Stderr, "solidtrace review record: warning: %s\n", w)
 	}
 	return printJSON(env, "review record", record)
+}
+
+func lineCount(text []byte) int {
+	n := bytes.Count(text, []byte("\n"))
+	if len(text) > 0 && text[len(text)-1] != '\n' {
+		n++
+	}
+	return n
 }
