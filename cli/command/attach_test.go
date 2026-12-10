@@ -100,7 +100,7 @@ var readyAt = time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
 
 func takeOverExecution(state string, ready bool) dispatcherapi.Execution {
 	e := dispatcherapi.Execution{ID: "x1", State: state, VM: "agent-vm-x1", Attach: attachCommand,
-		Form: dispatcherapi.FormInteractive}
+		Terminal: dispatcherapi.TerminalTakeOver, Form: dispatcherapi.FormInteractive}
 	if ready {
 		e.ReadyAt = &readyAt
 	}
@@ -119,10 +119,7 @@ func TestTakeOverAttachesOnceWhenTheTerminalIsReady(t *testing.T) {
 	}
 	want := "Run r1 is taken over. Its Agent session continues in a terminal on agent-vm-x1.\n" +
 		"Waiting until the terminal is ready (Ctrl-C stops the wait, not the Run).\n" +
-		"Attaching: " + attachCommand + "\n" +
-		"\nYou left the terminal. The take-over goes on.\n" +
-		"help[2]:\n  Run `solidtrace attach r1` to attach again\n" +
-		"  Run `solidtrace hand-back r1 \"message\"` to give the Run back to the agent\n"
+		"Attaching: " + attachCommand + "\n" + leftTheTerminal
 	if got.stdout != want {
 		t.Errorf("stdout:\n%s\nwant:\n%s", got.stdout, want)
 	}
@@ -242,15 +239,73 @@ func TestAnAttachCommandThatFailsGivesItsExitCodeAndTheCommand(t *testing.T) {
 	}
 }
 
-func TestAnEmptyAttachCommandAsksForANewAgentImage(t *testing.T) {
+func TestAnEmptyAttachCommandSaysThatTheImageOrTheExecutionIsOlderThanTheDispatcher(t *testing.T) {
 	e := takeOverExecution(dispatcherapi.ExecutionRunning, false)
-	e.Attach = ""
+	e.Attach, e.Terminal = "", ""
 	f := fakeRun{posted: takenOver(e)}
 	f.reads = []dispatcherapi.Run{f.posted}
 	got := f.run(t, exitCode(0), "take-over", "r1")
 
-	if got.code != 1 || len(got.ran) != 0 || !strings.Contains(got.stderr, "must bake the agent image again") {
-		t.Errorf("exit %d, ran %q\nstderr:\n%s", got.code, got.ran, got.stderr)
+	want := "solidtrace take-over: the Dispatcher has no attach command for the terminal. The agent image is older " +
+		"than the Dispatcher (the operator must bake the agent image again), or the Run started before the " +
+		"Dispatcher's upgrade.\n"
+	if got.code != 1 || len(got.ran) != 0 || got.stderr != want {
+		t.Errorf("exit %d, ran %q\nstderr:\n%s\nwant:\n%s", got.code, got.ran, got.stderr, want)
+	}
+}
+
+// olderDispatcherTakeOver is what a Dispatcher from before the Terminal
+// field gives for a take-over: the command that its wrapper sent, and no
+// ready time, because that wrapper reports no StepReady for a take-over.
+func olderDispatcherTakeOver() dispatcherapi.Run {
+	e := takeOverExecution(dispatcherapi.ExecutionRunning, false)
+	e.Attach, e.Terminal = "ssh agent-vm-x1 sudo -u agent hc connect", ""
+	return takenOver(e)
+}
+
+const olderDispatcherLine = "The Dispatcher is older than this CLI. This CLI runs only an attach command from a " +
+	"Dispatcher of its release, so it does not run this one:\n  ssh agent-vm-x1 sudo -u agent hc connect\n"
+
+func TestTakeOverOnAnOlderDispatcherPrintsItsAttachCommandAndDoesNotRunItOrWait(t *testing.T) {
+	polls := 0
+	f := fakeRun{posted: olderDispatcherTakeOver(), reads: []dispatcherapi.Run{olderDispatcherTakeOver()},
+		sleep: func(context.Context, time.Duration) error {
+			if polls++; polls > 100 {
+				return context.Canceled
+			}
+			return nil
+		}}
+	for how, got := range map[string]attachResult{
+		"take-over":   f.run(t, exitCode(0), "take-over", "r1"),
+		"attach":      f.run(t, exitCode(0), "attach", "r1"),
+		"--no-attach": f.run(t, exitCode(0), "attach", "--no-attach", "r1"),
+	} {
+		if got.code != 0 || len(got.ran) != 0 || !strings.HasSuffix(got.stdout, olderDispatcherLine) || got.stderr != "" {
+			t.Errorf("%s: exit %d, ran %q\nstdout:\n%s\nstderr:\n%s\nwant exit 0, no command run, and the end:\n%s",
+				how, got.code, got.ran, got.stdout, got.stderr, olderDispatcherLine)
+		}
+	}
+	if polls != 0 {
+		t.Errorf("the CLI waited %d polls for a ready time that an older wrapper never sends", polls)
+	}
+	got := f.run(t, exitCode(0), "take-over", "--no-attach", "r1")
+	if got.code != 0 || len(got.ran) != 0 || !strings.Contains(got.stdout, olderDispatcherLine) ||
+		strings.Contains(got.stdout, "Attach with") {
+		t.Errorf("take-over --no-attach: exit %d\nstdout:\n%s\nwant the line:\n%s", got.code, got.stdout, olderDispatcherLine)
+	}
+}
+
+func TestEnvStartOnAnOlderDispatcherDoesNotRunItsAttachCommand(t *testing.T) {
+	older := shell(dispatcherapi.ExecutionRunning, true)
+	older.Executions[0].Attach, older.Executions[0].Terminal = "ssh agent-vm-x1 sudo -u agent hc connect", ""
+	f := fakeRun{posted: older, reads: []dispatcherapi.Run{older}}
+	for how, got := range map[string]attachResult{
+		"attach":      f.run(t, exitCode(0), "env", "start", "--region", "asia-south1", "--project", "shop"),
+		"--no-attach": f.run(t, exitCode(0), "env", "start", "--region", "asia-south1", "--project", "shop", "--no-attach"),
+	} {
+		if got.code != 0 || len(got.ran) != 0 || !strings.HasSuffix(got.stdout, olderDispatcherLine) {
+			t.Errorf("%s: exit %d, ran %q\nstdout:\n%s\nstderr:\n%s", how, got.code, got.ran, got.stdout, got.stderr)
+		}
 	}
 }
 
@@ -268,7 +323,7 @@ func TestTakeOverSaysThatTheRunGoesOnWhenTheWaitStops(t *testing.T) {
 
 func shell(state string, ready bool) dispatcherapi.Run {
 	e := takeOverExecution(state, ready)
-	e.Attach = "ssh -t env-vm-x1 sudo -u agent hc attach shell"
+	e.Attach, e.Terminal = "ssh -t env-vm-x1 sudo -u agent hc attach shell", dispatcherapi.TerminalShell
 	return dispatcherapi.Run{State: dispatcherapi.StateTakenOver, Kind: dispatcherapi.RunEnvironment,
 		MachineKind: "env-asia-south1", Executions: []dispatcherapi.Execution{e}}
 }
@@ -373,13 +428,61 @@ func TestAfterTheShellEndsTheCLISaysThatTheDevEnvironmentEnded(t *testing.T) {
 	}
 }
 
-func TestWhenTheReadAfterTheAttachFailsTheCLISaysThatTheTakeOverGoesOn(t *testing.T) {
-	ready := takenOver(takeOverExecution(dispatcherapi.ExecutionRunning, true))
-	got := fakeRun{reads: []dispatcherapi.Run{ready}, forbidden: map[int]bool{1: true}}.run(t, exitCode(0), "attach", "r1")
+const leftTheTerminal = "\nThe terminal closed. If you left it (Ctrl-\\), the take-over goes on. If you exited the " +
+	"Agent session, the take-over ends.\n" +
+	"help[3]:\n  Run `solidtrace attach r1` to attach again, if you left the terminal\n" +
+	"  Run `solidtrace runs get r1` to see if the take-over ended\n" +
+	"  Run `solidtrace hand-back r1 \"message\"` to give the Run back to the agent\n"
 
-	if got.code != 0 || got.reads != 2 ||
-		!strings.Contains(got.stdout, "\nYou left the terminal. The take-over goes on.\nhelp[2]:\n") {
+func TestWhenTheTakeOverStillRunsSecondsAfterTheAttachTheCLISaysBothWaysTheTerminalCanClose(t *testing.T) {
+	ready := takenOver(takeOverExecution(dispatcherapi.ExecutionRunning, true))
+	sleeps := 0
+	got := fakeRun{reads: []dispatcherapi.Run{ready}, sleep: func(context.Context, time.Duration) error {
+		sleeps++
+		return nil
+	}}.run(t, exitCode(0), "attach", "r1")
+
+	if got.code != 0 || got.reads != 5 || sleeps != 3 || !strings.HasSuffix(got.stdout, leftTheTerminal) {
+		t.Errorf("exit %d after %d reads and %d sleeps\nstdout:\n%s\nwant 4 reads one second apart after the attach, "+
+			"and the end:\n%s", got.code, got.reads, sleeps, got.stdout, leftTheTerminal)
+	}
+}
+
+func TestWhenTheReadsAfterTheAttachFailTheCLISaysBothWaysTheTerminalCanClose(t *testing.T) {
+	ready := takenOver(takeOverExecution(dispatcherapi.ExecutionRunning, true))
+	got := fakeRun{reads: []dispatcherapi.Run{ready}, forbidden: map[int]bool{1: true, 2: true, 3: true, 4: true}}.run(t,
+		exitCode(0), "attach", "r1")
+
+	if got.code != 0 || got.reads != 5 || !strings.HasSuffix(got.stdout, leftTheTerminal) {
 		t.Errorf("exit %d after %d reads\nstdout:\n%s\nstderr:\n%s", got.code, got.reads, got.stdout, got.stderr)
+	}
+}
+
+func TestWhenTheTakeOverEndsSecondsAfterTheAttachTheCLISaysHowTheRunEnded(t *testing.T) {
+	ready := takenOver(takeOverExecution(dispatcherapi.ExecutionRunning, true))
+	done := dispatcherapi.Run{State: dispatcherapi.StateWaitingOnPerson, Reason: "the take-over ended with no report",
+		Executions: []dispatcherapi.Execution{{ID: "x0", State: dispatcherapi.ExecutionEnded},
+			takeOverExecution(dispatcherapi.ExecutionEnded, true)}}
+	got := fakeRun{reads: []dispatcherapi.Run{ready, ready, ready, done}}.run(t, exitCode(0), "attach", "r1")
+
+	want := "\nThe take-over ended. Run r1 is waiting_on_person (the take-over ended with no report).\n" +
+		queuedRunURL + "\n"
+	if got.code != 0 || got.reads != 4 || !strings.HasSuffix(got.stdout, want) || strings.Contains(got.stdout, "Ctrl-\\") {
+		t.Errorf("exit %d after %d reads\nstdout:\n%s\nwant the end:\n%s", got.code, got.reads, got.stdout, want)
+	}
+}
+
+func TestAfterAVMLossTheCLISaysThatTheDevEnvironmentGoesOn(t *testing.T) {
+	back := dispatcherapi.Run{State: dispatcherapi.StateQueued, Kind: dispatcherapi.RunEnvironment,
+		Reason:     "waiting for the VM to come back (preempted)",
+		Executions: []dispatcherapi.Execution{takeOverExecution(dispatcherapi.ExecutionEnded, true)}}
+	got := fakeRun{reads: []dispatcherapi.Run{shell(dispatcherapi.ExecutionRunning, true), back}}.run(t,
+		exitCode(0), "attach", "r1")
+
+	want := "\nThe dev environment goes on. Run r1 is queued (waiting for the VM to come back (preempted)).\n" +
+		queuedRunURL + "\nhelp[2]:\n  Run `solidtrace attach r1` to attach again\n  Run `solidtrace stop r1` to end it\n"
+	if got.code != 0 || !strings.HasSuffix(got.stdout, want) || strings.Contains(got.stdout, "ended") {
+		t.Errorf("exit %d\nstdout:\n%s\nwant the end:\n%s", got.code, got.stdout, want)
 	}
 }
 

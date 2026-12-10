@@ -267,7 +267,11 @@ func printTakenOver(w io.Writer, run dispatcherapi.Run, session string, withAtta
 		e = run.Executions[n-1]
 	}
 	fmt.Fprintf(w, "Run %s is taken over. Its Agent session %s in a terminal on %s.\n", run.ID, session, e.VM)
-	if withAttach && e.Attach != "" {
+	switch {
+	case !withAttach || e.Attach == "":
+	case e.Terminal == "":
+		printOlderDispatcher(w, e)
+	default:
 		fmt.Fprintf(w, "Attach with:\n  %s\n", e.Attach)
 	}
 }

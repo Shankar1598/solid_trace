@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 
 	"github.com/solidtrace/cli/dispatcherapi"
 	"github.com/solidtrace/cli/internal/axi"
@@ -16,6 +17,7 @@ const (
 	terminalNone terminalState = iota
 	terminalWaiting
 	terminalNoCommand
+	terminalOlderDispatcher
 	terminalReady
 )
 
@@ -35,6 +37,8 @@ func terminalOf(run dispatcherapi.Run) (dispatcherapi.Execution, terminalState) 
 		return e, terminalWaiting
 	case e.Attach == "":
 		return e, terminalNoCommand
+	case e.Terminal == "":
+		return e, terminalOlderDispatcher
 	case e.ReadyAt == nil:
 		return e, terminalWaiting
 	}
@@ -46,23 +50,40 @@ type terminalWords struct {
 	runNoun        string
 	notLiveMessage string
 	afterLeaving   string
+	leftHelp       []string
+	goesOn         string
 	ended          string
 	endHint        string
+	// reads is how many times the CLI reads the Run after the attach
+	// command exits, one second apart, until it sees how the terminal
+	// ended.
+	reads int
 }
 
 func wordsOf(run dispatcherapi.Run) terminalWords {
+	attachAgain := "Run `solidtrace attach " + run.ID + "` to attach again"
 	if run.Kind == dispatcherapi.RunEnvironment {
+		stop := "Run `solidtrace stop " + run.ID + "` to end it"
 		return terminalWords{terminal: "shell", runNoun: "dev environment",
 			notLiveMessage: fmt.Sprintf("the dev environment is %s (%s)", run.State, run.Reason),
 			afterLeaving:   "You left the shell. The dev environment goes on.",
+			leftHelp:       []string{attachAgain, stop},
+			goesOn:         "The dev environment goes on.",
 			ended:          "The dev environment ended.",
-			endHint:        "Run `solidtrace stop " + run.ID + "` to end it"}
+			endHint:        stop,
+			reads:          1}
 	}
+	handBack := "Run `solidtrace hand-back " + run.ID + " \"message\"` to give the Run back to the agent"
 	return terminalWords{terminal: "terminal", runNoun: "Run",
 		notLiveMessage: fmt.Sprintf("the Run is %s, not taken over (%s)", run.State, run.Reason),
-		afterLeaving:   "You left the terminal. The take-over goes on.",
-		ended:          "The take-over ended.",
-		endHint:        "Run `solidtrace hand-back " + run.ID + " \"message\"` to give the Run back to the agent"}
+		afterLeaving: "The terminal closed. If you left it (Ctrl-\\), the take-over goes on. If you exited the " +
+			"Agent session, the take-over ends.",
+		leftHelp: []string{attachAgain + ", if you left the terminal",
+			"Run `solidtrace runs get " + run.ID + "` to see if the take-over ended", handBack},
+		goesOn:  "The take-over goes on.",
+		ended:   "The take-over ended.",
+		endHint: handBack,
+		reads:   4}
 }
 
 func (w terminalWords) waitLine() string {
@@ -107,9 +128,14 @@ func waitForTerminal(ctx context.Context, env Env, client *dispatcherapi.Client,
 }
 
 func printNoCommand(env Env, verb string, words terminalWords) {
-	fmt.Fprintf(env.Stderr, "solidtrace %s: the Dispatcher has no attach command for the %s, because the "+
-		"agent image is older than the Dispatcher. The operator must bake the agent image again.\n",
-		verb, words.terminal)
+	fmt.Fprintf(env.Stderr, "solidtrace %s: the Dispatcher has no attach command for the %s. The agent image is "+
+		"older than the Dispatcher (the operator must bake the agent image again), or the %s started before the "+
+		"Dispatcher's upgrade.\n", verb, words.terminal, words.runNoun)
+}
+
+func printOlderDispatcher(w io.Writer, e dispatcherapi.Execution) {
+	fmt.Fprintf(w, "The Dispatcher is older than this CLI. This CLI runs only an attach command from a "+
+		"Dispatcher of its release, so it does not run this one:\n  %s\n", e.Attach)
 }
 
 func attachTerminal(ctx context.Context, env Env, client *dispatcherapi.Client, run dispatcherapi.Run,
@@ -117,6 +143,10 @@ func attachTerminal(ctx context.Context, env Env, client *dispatcherapi.Client, 
 	run, e, ok := waitForTerminal(ctx, env, client, run, verb)
 	if !ok {
 		return 1
+	}
+	if e.Terminal == "" {
+		printOlderDispatcher(env.Stdout, e)
+		return 0
 	}
 	fmt.Fprintf(env.Stdout, "Attaching: %s\n", e.Attach)
 	code, err := env.RunAttach(e.Attach)
@@ -132,18 +162,36 @@ func attachTerminal(ctx context.Context, env Env, client *dispatcherapi.Client, 
 	return 0
 }
 
+// printAfterAttach says how the terminal ended. When the person exits the
+// Agent session of a take-over, its Execution ends some seconds later, so
+// the CLI reads the Run again for a few seconds before it says that the
+// take-over goes on.
 func printAfterAttach(ctx context.Context, env Env, client *dispatcherapi.Client, run dispatcherapi.Run,
 	attached dispatcherapi.Execution) {
 	words := wordsOf(run)
-	now, err := client.Get(ctx, run.ID)
-	if err == nil {
-		if e, _ := terminalOf(now); e.ID != attached.ID || e.State != dispatcherapi.ExecutionRunning {
-			fmt.Fprintf(env.Stdout, "\n%s Run %s is %s (%s).\n%s\n", words.ended, now.ID, now.State, now.Reason, now.URL)
-			return
+	var now dispatcherapi.Run
+	changed := false
+	for read := 0; read < words.reads && !changed; read++ {
+		if read > 0 && env.Sleep(ctx, takeOverPoll) != nil {
+			break
 		}
+		got, err := client.Get(ctx, run.ID)
+		if err != nil {
+			continue
+		}
+		e, _ := terminalOf(got)
+		now, changed = got, e.ID != attached.ID || e.State != dispatcherapi.ExecutionRunning
 	}
-	fmt.Fprintf(env.Stdout, "\n%s\n", words.afterLeaving)
-	axi.Help(env.Stdout, "Run `solidtrace attach "+run.ID+"` to attach again", words.endHint)
+	switch {
+	case !changed:
+		fmt.Fprintf(env.Stdout, "\n%s\n", words.afterLeaving)
+		axi.Help(env.Stdout, words.leftHelp...)
+	case now.State == dispatcherapi.StateQueued || now.State == dispatcherapi.StateTakenOver:
+		fmt.Fprintf(env.Stdout, "\n%s Run %s is %s (%s).\n%s\n", words.goesOn, now.ID, now.State, now.Reason, now.URL)
+		axi.Help(env.Stdout, "Run `solidtrace attach "+run.ID+"` to attach again", words.endHint)
+	default:
+		fmt.Fprintf(env.Stdout, "\n%s Run %s is %s (%s).\n%s\n", words.ended, now.ID, now.State, now.Reason, now.URL)
+	}
 }
 
 func attach(ctx context.Context, args []string, env Env) int {
@@ -189,6 +237,9 @@ func printAttachCommand(env Env, run dispatcherapi.Run) int {
 		fmt.Fprintf(env.Stdout, "The attach command of %s %s is not known yet: its Execution does not run yet.\n%s\n",
 			words.runNoun, run.ID, run.URL)
 		axi.Help(env.Stdout, "Run `solidtrace attach "+run.ID+"` again when the Execution runs")
+		return 0
+	case state == terminalOlderDispatcher:
+		printOlderDispatcher(env.Stdout, e)
 		return 0
 	case state == terminalWaiting:
 		fmt.Fprintf(env.Stdout, "The %s is not ready yet.\n", words.terminal)

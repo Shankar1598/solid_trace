@@ -128,7 +128,7 @@ func TestWithNoTakeOverSettingTheTaskCallAndTheTakeOverUseTheDefault(t *testing.
 		}
 		for _, e := range executions {
 			if e.ID == execution {
-				return e.Attach
+				return e.Attach + " (" + e.Terminal + ")"
 			}
 		}
 		t.Fatalf("the Run %s has no Execution %s: %+v", run, execution, executions)
@@ -173,11 +173,11 @@ func TestWithNoTakeOverSettingTheTaskCallAndTheTakeOverUseTheDefault(t *testing.
 	if takeOver == "e-1" {
 		takeOver = executions[1].ID
 	}
-	if got := attachOf("r1", takeOver); got != "ssh -t agent-1 sudo -u agent hc attach take-over" {
+	if got := attachOf("r1", takeOver); got != "ssh -t agent-1 sudo -u agent hc attach take-over (take-over)" {
 		t.Errorf("the take-over's attach command from the take-over is %q", got)
 	}
 	taskCall(takeOver)
-	if got := attachOf("r1", takeOver); got != "ssh -t agent-1 sudo -u agent hc attach take-over" {
+	if got := attachOf("r1", takeOver); got != "ssh -t agent-1 sudo -u agent hc attach take-over (take-over)" {
 		t.Errorf("the take-over's attach command from its task call is %q", got)
 	}
 
@@ -189,7 +189,7 @@ func TestWithNoTakeOverSettingTheTaskCallAndTheTakeOverUseTheDefault(t *testing.
 		t.Fatalf("add the dev environment's Execution: %v %v", ok, err)
 	}
 	taskCall("e-env")
-	if got := attachOf("env1", "e-env"); got != "ssh -t agent-1 sudo -u agent hc attach shell" {
+	if got := attachOf("env1", "e-env"); got != "ssh -t agent-1 sudo -u agent hc attach shell (shell)" {
 		t.Errorf("the dev environment's attach command is %q", got)
 	}
 }

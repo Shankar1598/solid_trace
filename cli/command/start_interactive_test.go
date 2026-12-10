@@ -95,7 +95,7 @@ func TestStartInteractiveAttachesWhenTheTerminalIsReady(t *testing.T) {
 		t.Fatalf("exit %d, ran %q after %v reads; want the command once, after the third read\nstderr:\n%s",
 			got.code, got.ran, got.readsBefore, got.stderr)
 	}
-	if !strings.Contains(got.stdout, "You left the terminal. The take-over goes on.\n") {
+	if !strings.HasSuffix(got.stdout, leftTheTerminal) {
 		t.Errorf("stdout:\n%s", got.stdout)
 	}
 }

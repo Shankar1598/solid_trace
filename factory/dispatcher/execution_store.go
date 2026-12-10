@@ -764,7 +764,8 @@ func executionsIn(ctx context.Context, q interface {
 }, runID string) ([]dispatcherapi.Execution, error) {
 	rows, err := q.QueryContext(ctx, `SELECT id, state, dispatched_at, started_at, ended_at, task_delivered_at, end_reason,
 		exit_code, background_tasks_killed, account, form, vm, attach, taken_over_by_id, taken_over_by_name, ready_at,
-		logs_project FROM executions WHERE run_id = ? ORDER BY dispatched_at, rowid`, runID)
+		logs_project, (SELECT kind FROM runs WHERE runs.id = executions.run_id) FROM executions WHERE run_id = ?
+		ORDER BY dispatched_at, rowid`, runID)
 	if err != nil {
 		return nil, err
 	}
@@ -775,10 +776,14 @@ func executionsIn(ctx context.Context, q interface {
 		var dispatched int64
 		var started, ended, delivered, exit, ready sql.NullInt64
 		var byID, byName string
+		var kind dispatcherapi.RunKind
 		if err := rows.Scan(&e.ID, &e.State, &dispatched, &started, &ended, &delivered, &e.EndReason, &exit,
 			&e.BackgroundTasksKilled, &e.Account, &e.Form, &e.VM, &e.Attach, &byID, &byName, &ready,
-			&e.LogsProject); err != nil {
+			&e.LogsProject, &kind); err != nil {
 			return nil, err
+		}
+		if e.Attach != "" {
+			e.Terminal = terminalOf(kind, e.Form)
 		}
 		if e.Form == "" {
 			e.Form = dispatcherapi.FormHeadless

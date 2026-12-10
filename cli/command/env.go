@@ -70,6 +70,10 @@ func envStart(ctx context.Context, args []string, env Env) int {
 	if !ok {
 		return 1
 	}
+	if e.Terminal == "" {
+		printOlderDispatcher(env.Stdout, e)
+		return 0
+	}
 	fmt.Fprintf(env.Stdout, "Dev environment %s is ready on %s.\nAttach with:\n  %s\n", run.ID, e.VM, e.Attach)
 	axi.Help(env.Stdout, "Run `solidtrace stop "+run.ID+"` to end it: the work that you did not commit is saved, "+
 		"and the database state is lost", "Run `solidtrace env list` to list your dev environments")

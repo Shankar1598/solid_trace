@@ -1,6 +1,7 @@
 package wrapper_test
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/solidtrace/cli/command"
 	"github.com/solidtrace/cli/dispatcherapi"
 	"github.com/solidtrace/factory/internal/factorytest"
 	"github.com/solidtrace/factory/internal/fakemetadata"
@@ -853,5 +855,62 @@ func TestATakeOverOnTheAgentMachineRunsTheRealHcCoreThatAPersonAttachesTo(t *tes
 		if alive(pid) {
 			t.Errorf("the hc process %d still runs after the end", pid)
 		}
+	}
+}
+
+func realSleep(ctx context.Context, d time.Duration) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(d):
+		return nil
+	}
+}
+
+func TestAfterThePersonExitsTheAgentSessionAttachSaysThatTheTakeOverEnded(t *testing.T) {
+	env, ana := newEnv(t)
+	id := inToolCallRun(t, env, ana)
+	takeOverCLI(t, env, ana, id)
+	_, terminal := takeOverTerminal(t, env, ana, id)
+	waitForEvent(t, env, id, "start_step")
+	got := ana.CLIWith(func(e *command.Env) {
+		e.Sleep = realSleep
+		e.RunAttach = func(string) (int, error) {
+			leave(t, env, terminal)
+			for !env.Runner.TakeOver.Finished(terminal) {
+				time.Sleep(5 * time.Millisecond)
+			}
+			return 0, nil
+		}
+	}, "attach", "--dispatcher", env.URL(), id)
+
+	if got.Code != 0 || !strings.Contains(got.Stdout, "\nThe take-over ended. Run "+id+" is waiting_on_person") ||
+		strings.Contains(got.Stdout, "goes on") {
+		t.Errorf("solidtrace attach: exit %d\nstdout:\n%s\nstderr:\n%s\nwant that the take-over ended", got.Code,
+			got.Stdout, got.Stderr)
+	}
+}
+
+func TestATakeOverReportsItsReadyStepAgainAfterTheDispatcherFailsTheCallForSomeSeconds(t *testing.T) {
+	env, ana := newEnv(t)
+	id := inToolCallRun(t, env, ana)
+	env.FailExecutionCalls("step", http.StatusServiceUnavailable, http.StatusServiceUnavailable,
+		http.StatusServiceUnavailable)
+	takeOverCLI(t, env, ana, id)
+	takeOverTerminal(t, env, ana, id)
+	polls, ran := 0, ""
+	got := ana.CLIWith(func(e *command.Env) {
+		e.RunAttach = func(command string) (int, error) { ran = command; return 0, nil }
+		e.Sleep = func(ctx context.Context, d time.Duration) error {
+			if polls++; polls > 300 {
+				return context.Canceled
+			}
+			return realSleep(ctx, 50*time.Millisecond)
+		}
+	}, "attach", "--dispatcher", env.URL(), id)
+
+	if ran == "" || env.FailingCalls("step") != 0 {
+		t.Errorf("solidtrace attach did not attach in 15 s (%d step calls still to fail): exit %d\nstdout:\n%s\nstderr:\n%s",
+			env.FailingCalls("step"), got.Code, got.Stdout, got.Stderr)
 	}
 }

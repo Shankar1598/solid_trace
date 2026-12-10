@@ -416,8 +416,11 @@ var migrations = []string{
 
 	`ALTER TABLE executions ADD COLUMN logs_project TEXT NOT NULL DEFAULT '';`,
 
+	// An attach command from before this step is the one that a wrapper
+	// sent, not one from the Take-over setting: the CLI must never run it.
 	`ALTER TABLE executions ADD COLUMN zone TEXT NOT NULL DEFAULT '';
-	ALTER TABLE executions ADD COLUMN run_user TEXT NOT NULL DEFAULT '';`,
+	ALTER TABLE executions ADD COLUMN run_user TEXT NOT NULL DEFAULT '';
+	UPDATE executions SET attach = '' WHERE run_user = '';`,
 }
 
 type store struct {

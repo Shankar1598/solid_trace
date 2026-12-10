@@ -283,9 +283,14 @@ type Execution struct {
 	Form string `json:"form,omitempty"`
 	// VM is the machine that the Execution runs on, as its wrapper names
 	// it, and Attach the command that attaches a person to a take-over on
-	// it (the Dispatcher's Take-over setting).
-	VM     string `json:"vm,omitempty"`
-	Attach string `json:"attach,omitempty"`
+	// it (the Dispatcher's Take-over setting). Terminal is the hc terminal
+	// that Attach attaches to (TerminalTakeOver or TerminalShell). A
+	// Dispatcher sets it only for an Attach that it made from its
+	// Take-over setting: an older Dispatcher gives the command that its
+	// wrapper sent, and no Terminal, and the CLI does not run that command.
+	VM       string `json:"vm,omitempty"`
+	Attach   string `json:"attach,omitempty"`
+	Terminal string `json:"terminal,omitempty"`
 	// TakenOverBy is the person who took the Run over, for an Execution
 	// in the interactive form.
 	TakenOverBy *Person `json:"taken_over_by,omitempty"`

@@ -559,6 +559,12 @@ func (p *Person) RunCLI(dir, stdin string, args ...string) Result {
 	return p.runCLI(dir, stdin, nil, args...)
 }
 
+// CLIWith runs the CLI with the Env that change changes, for example with
+// a RunAttach.
+func (p *Person) CLIWith(change func(*command.Env), args ...string) Result {
+	return p.runCLI("", "", change, args...)
+}
+
 func shortSleep(ctx context.Context, d time.Duration) error {
 	timer := time.NewTimer(min(d, 20*time.Millisecond))
 	defer timer.Stop()
