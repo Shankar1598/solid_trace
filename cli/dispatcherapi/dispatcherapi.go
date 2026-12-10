@@ -668,6 +668,30 @@ type StartStep struct {
 	At   time.Time `json:"at"`
 }
 
+// The Run Logs events that a wrapper sends (LogsEvent.Event).
+const (
+	// LogsStarted: Vector started and sends the Execution's Run Logs.
+	LogsStarted = "started"
+	// LogsNotSent: the Execution sends no more Run Logs. Reason says why.
+	LogsNotSent = "not sent"
+	// LogsStopped: the end stopped Vector, after DrainSeconds.
+	LogsStopped = "stopped"
+)
+
+// LogsEvent is the body of the wrapper's logs call: what occurred to the
+// Vector process that sends the Execution's Run Logs, at At on the
+// wrapper's clock. The Dispatcher records a run event for each.
+type LogsEvent struct {
+	Event string `json:"event"`
+	// Reason is why the Logs are not sent (LogsNotSent), or why the last
+	// Logs can be lost (LogsStopped).
+	Reason string `json:"reason,omitempty"`
+	// DrainSeconds is the time from the stop signal to the exit of Vector
+	// (LogsStopped).
+	DrainSeconds float64   `json:"drain_seconds,omitempty"`
+	At           time.Time `json:"at"`
+}
+
 // Limits are the time limits of an Execution, in seconds. At a limit, the
 // wrapper interrupts the agent and ends the Execution with the reason
 // EndTimeout. A take-over at its idle limit ends as a hand-back

@@ -1,11 +1,14 @@
 package dispatcher
 
 import (
+	"errors"
 	"fmt"
+	"net/http"
 	"path"
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/solidtrace/cli/dispatcherapi"
 )
@@ -88,4 +91,57 @@ type logsStart struct {
 	// notSent is why the Execution sends no Logs although its factory
 	// file has [logs].
 	notSent string
+}
+
+// logsEventKinds are the run event kinds of the wrapper's logs events.
+var logsEventKinds = map[string]string{dispatcherapi.LogsStarted: eventLogsStarted,
+	dispatcherapi.LogsNotSent: eventLogsNotSent, dispatcherapi.LogsStopped: eventLogsStopped}
+
+func (d *Dispatcher) logsEvent(w http.ResponseWriter, r *http.Request, e storedExecution) {
+	var ev dispatcherapi.LogsEvent
+	if !decode(w, r, &ev, "the body must be a JSON object with event and at") {
+		return
+	}
+	kind, ok := logsEventKinds[ev.Event]
+	if !ok {
+		writeProblem(w, http.StatusBadRequest, fmt.Sprintf("the event must be %s, %s or %s",
+			dispatcherapi.LogsStarted, dispatcherapi.LogsNotSent, dispatcherapi.LogsStopped))
+		return
+	}
+	details := map[string]any{"execution.id": e.id, "logs.wrapper_time": ev.At.UTC().Format(time.RFC3339Nano)}
+	if ev.Reason != "" {
+		details["logs.reason"] = ev.Reason
+	}
+	if ev.Event == dispatcherapi.LogsStopped {
+		details["logs.drain_seconds"] = ev.DrainSeconds
+	}
+	err := d.store.recordLogsEvent(e.id, kind, details, d.now())
+	switch {
+	case errors.Is(err, errEnded):
+		writeProblem(w, http.StatusConflict, errEnded.Error())
+	case err != nil:
+		d.serverError(w, "record the logs event", err)
+	default:
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+func (s *store) recordLogsEvent(executionID, kind string, details map[string]any, at time.Time) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var runID, state string
+	if err := tx.QueryRow(`SELECT run_id, state FROM executions WHERE id = ?`, executionID).Scan(&runID,
+		&state); err != nil {
+		return err
+	}
+	if state != dispatcherapi.ExecutionRunning {
+		return errEnded
+	}
+	if err := recordEvent(tx, at, runID, kind, details); err != nil {
+		return err
+	}
+	return s.commit(tx)
 }

@@ -26,7 +26,9 @@ const (
 	eventPROpened         = "pr_opened"
 	eventPROutcome        = "pr_outcome"
 	eventClosed           = "closed"
+	eventLogsStarted      = "logs_started"
 	eventLogsNotSent      = "logs_not_sent"
+	eventLogsStopped      = "logs_stopped"
 )
 
 const (

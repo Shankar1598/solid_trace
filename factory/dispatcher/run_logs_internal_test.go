@@ -238,3 +238,47 @@ func TestADevEnvironmentGetsNoLogs(t *testing.T) {
 		t.Errorf("the dev environment has the logs_not_sent events %+v, want none", events)
 	}
 }
+
+func callLogs(t *testing.T, d *Dispatcher, execution, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	e, err := d.store.execution(execution)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	d.logsEvent(rec, httptest.NewRequest("POST", "/logs", strings.NewReader(body)), e)
+	return rec
+}
+
+func TestTheLogsCallOfAWrapperRecordsEachLogsEventOfItsExecution(t *testing.T) {
+	w := newAdminWorld(t)
+	w.solidTrace.EventStoreDown(true)
+	d := w.d
+	saveShopSettings(t, w)
+	setTestRunSecret(t, d.store, "7", "42", "RUN_LOGS_KEY", logsKey)
+	addFileExecution(t, w, "r1", factoryFile{Logs: runLogs})
+	decodedTask(t, callTaskAs(t, d, "r1-e", `{"knows_mcp_servers":true,"knows_logs":true}`))
+
+	for _, body := range []string{`{"event":"started","at":"2026-12-10T10:00:00Z"}`,
+		`{"event":"not sent","reason":"Vector exited","at":"2026-12-10T10:01:00Z"}`,
+		`{"event":"stopped","drain_seconds":1.5,"at":"2026-12-10T10:05:00Z"}`} {
+		if rec := callLogs(t, d, "r1-e", body); rec.Code != http.StatusNoContent {
+			t.Errorf("the logs call %s: %d %s, want 204", body, rec.Code, rec.Body)
+		}
+	}
+	if rec := callLogs(t, d, "r1-e", `{"event":"paused","at":"2026-12-10T10:00:00Z"}`); rec.Code != http.StatusBadRequest {
+		t.Errorf("the logs call with an unknown event: %d %s, want 400", rec.Code, rec.Body)
+	}
+
+	started, stopped := eventsOf(t, d.store, eventLogsStarted), eventsOf(t, d.store, eventLogsStopped)
+	if len(started) != 1 || started[0]["execution.id"] != "r1-e" ||
+		started[0]["logs.wrapper_time"] != "2026-12-10T10:00:00Z" {
+		t.Errorf("the logs_started events are %+v", started)
+	}
+	if len(stopped) != 1 || stopped[0]["logs.drain_seconds"] != 1.5 {
+		t.Errorf("the logs_stopped events are %+v, want one with logs.drain_seconds 1.5", stopped)
+	}
+	if notSent := eventsOf(t, d.store, eventLogsNotSent); len(notSent) != 1 || notSent[0]["logs.reason"] != "Vector exited" {
+		t.Errorf("the logs_not_sent events are %+v, want one with the reason", notSent)
+	}
+}
