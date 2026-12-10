@@ -9,7 +9,7 @@ require (
 	github.com/hashicorp/nomad/api v0.0.0-20261029144823-d0f210429976
 	github.com/mattn/go-sqlite3 v1.14.53
 	github.com/solidtrace/cli v0.0.0
-	github.com/zclconf/go-cty v1.19.0
+	github.com/zclconf/go-cty v1.20.0
 )
 
 require (
