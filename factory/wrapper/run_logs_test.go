@@ -26,10 +26,7 @@ const runLogsKey = "st_run-logs-key-for-the-wrapper-tests"
 // that it gives back, and writes term there at SIGTERM, then exits.
 func useFakeVector(t *testing.T, env *factorytest.Env) string {
 	t.Helper()
-	dir := t.TempDir()
-	if err := os.Chmod(dir, 0o777); err != nil {
-		t.Fatal(err)
-	}
+	dir := env.Runner.SharedDir("vector")
 	program := filepath.Join(dir, "vector")
 	script := `#!/bin/sh
 echo "$@" >DIR/args
