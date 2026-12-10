@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
@@ -26,7 +26,7 @@ func storeStatus(env *TestEnv, payload string) (int, error) {
 }
 
 func storeStatusTo(env *TestEnv, projectID uint32, publicKey, payload string) (int, error) {
-	req, _ := http.NewRequest("POST", fmt.Sprintf("/api/%d/store?sentry_key=%s", projectID, publicKey), bytes.NewBufferString(payload))
+	req := httptest.NewRequest("POST", fmt.Sprintf("/api/%d/store?sentry_key=%s", projectID, publicKey), bytes.NewBufferString(payload))
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := env.App.Test(req, 2000)
 	if err != nil {
@@ -51,7 +51,7 @@ func postEventTo(t *testing.T, env *TestEnv, projectID uint32, publicKey, payloa
 
 func listEvents(t *testing.T, env *TestEnv) []models.Event {
 	t.Helper()
-	req, _ := http.NewRequest("GET", "/api/123/events", nil)
+	req := httptest.NewRequest("GET", "/api/123/events", nil)
 	resp, err := env.QueryApp.Test(req, 2000)
 	if err != nil {
 		t.Fatalf("List request failed: %v", err)
@@ -147,7 +147,7 @@ func TestEventIsQueryableOnlyAfterProcessing(t *testing.T) {
 	if events := listEvents(t, env); len(events) != 0 {
 		t.Fatalf("Expected no Events in queries before processing, got %d", len(events))
 	}
-	req, _ := http.NewRequest("GET", "/api/123/events/"+eventUUID, nil)
+	req := httptest.NewRequest("GET", "/api/123/events/"+eventUUID, nil)
 	if resp, err := env.QueryApp.Test(req, 2000); err != nil || resp.StatusCode != 200 {
 		t.Fatalf("Expected the Event readable by UUID before processing, got %v %v", resp, err)
 	}

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -113,7 +114,7 @@ func newEvent(projectID uint32) *models.Event {
 
 func send(t *testing.T, app *fiber.App, method, path string) *http.Response {
 	t.Helper()
-	req, _ := http.NewRequest(method, path, strings.NewReader("{}"))
+	req := httptest.NewRequest(method, path, strings.NewReader("{}"))
 	resp, err := app.Test(req, 5000)
 	if err != nil {
 		t.Fatalf("%s %s failed: %v", method, path, err)
@@ -155,7 +156,7 @@ func TestQueryRoutesAreOnlyOnTheQueryApp(t *testing.T) {
 func TestLogQueryRoutesAreOnlyOnTheQueryApp(t *testing.T) {
 	apps := newTestApps(t)
 	post := func(app *fiber.App, path, body string) int {
-		req, _ := http.NewRequest(http.MethodPost, path, strings.NewReader(body))
+		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		resp, err := app.Test(req, 5000)
 		if err != nil {

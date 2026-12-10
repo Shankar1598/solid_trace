@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"slices"
 	"strings"
@@ -301,7 +301,7 @@ type transformStats struct {
 
 func statsOf(t *testing.T, env *TestEnv) transformStats {
 	t.Helper()
-	req, _ := http.NewRequest("GET", "/api/123/logs/transform/stats", nil)
+	req := httptest.NewRequest("GET", "/api/123/logs/transform/stats", nil)
 	resp, err := env.QueryApp.Test(req, 10000)
 	if err != nil {
 		t.Fatalf("GET stats failed: %v", err)

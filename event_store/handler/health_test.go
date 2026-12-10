@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -46,7 +46,7 @@ func TestHealthSaysWhichPartIsUp(t *testing.T) {
 				code  int
 				check string
 			}{{"ingest", ingestApp, tc.ingestCode, tc.ingestCheck}, {"query", queryApp, tc.queryCode, tc.queryCheck}} {
-				req, _ := http.NewRequest("GET", "/health", nil)
+				req := httptest.NewRequest("GET", "/health", nil)
 				resp, err := port.app.Test(req)
 				if err != nil {
 					t.Fatalf("%s /health: %v", port.name, err)
@@ -95,7 +95,7 @@ func TestIngestHealthHasNoErrorTextOfAFailedStartStep(t *testing.T) {
 		app   *fiber.App
 		leaks bool
 	}{{"ingest", ingestApp, false}, {"query", queryApp, true}} {
-		req, _ := http.NewRequest("GET", "/health", nil)
+		req := httptest.NewRequest("GET", "/health", nil)
 		resp, err := tc.app.Test(req)
 		if err != nil {
 			t.Fatalf("%s /health: %v", tc.name, err)

@@ -3,7 +3,7 @@ package main_test
 import (
 	"fmt"
 	"io"
-	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"reflect"
 	"testing"
@@ -65,7 +65,7 @@ func artifactPath(projectID int64, sessionID, path string) string {
 
 func getArtifact(t *testing.T, env *TestEnv, path string) (int, string, string) {
 	t.Helper()
-	req, _ := http.NewRequest("GET", path, nil)
+	req := httptest.NewRequest("GET", path, nil)
 	resp, err := env.QueryApp.Test(req, 10000)
 	if err != nil {
 		t.Fatalf("GET %s: %v", path, err)

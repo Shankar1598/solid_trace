@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"reflect"
@@ -98,10 +99,7 @@ func agentCaseRequest(t *testing.T, session string, tokens map[string]string, s 
 	if len(q) > 0 {
 		target += "?" + q.Encode()
 	}
-	req, err := http.NewRequest(s.Method, target, bytes.NewReader(body))
-	if err != nil {
-		t.Fatal(err)
-	}
+	req := httptest.NewRequest(s.Method, target, bytes.NewReader(body))
 	if s.Gzip {
 		req.Header.Set("Content-Encoding", "gzip")
 	}

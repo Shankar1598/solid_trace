@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"slices"
 	"strings"
@@ -57,7 +58,7 @@ func uploadUnit(t *testing.T, env *TestEnv, secret, sessionID string, u unitUplo
 			query.Set(name, value)
 		}
 	}
-	req, _ := http.NewRequest("POST", agentFilesPath(sessionID)+"?"+query.Encode(), bytes.NewReader(u.body))
+	req := httptest.NewRequest("POST", agentFilesPath(sessionID)+"?"+query.Encode(), bytes.NewReader(u.body))
 	req.Header.Set("Content-Type", "application/octet-stream")
 	req.Header.Set("Authorization", "Bearer "+secret)
 	for name, value := range u.headers {

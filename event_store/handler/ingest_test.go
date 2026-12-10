@@ -3,6 +3,7 @@ package handler
 import (
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/gofiber/fiber/v2"
@@ -34,7 +35,7 @@ func TestRenderIngestErrorStatus(t *testing.T) {
 				return (&IngestHandler{}).renderIngestError(c, tt.err)
 			})
 
-			req, _ := http.NewRequest(http.MethodPost, "/", nil)
+			req := httptest.NewRequest(http.MethodPost, "/", nil)
 			resp, err := app.Test(req)
 			if err != nil {
 				t.Fatalf("request failed: %v", err)

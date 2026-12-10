@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"reflect"
 	"strings"
@@ -29,7 +30,7 @@ func otlpFixture(t *testing.T, name string) []byte {
 
 func sendOTLP(t *testing.T, env *TestEnv, path, contentType string, body []byte, headers map[string]string) *http.Response {
 	t.Helper()
-	req, _ := http.NewRequest("POST", path, bytes.NewReader(body))
+	req := httptest.NewRequest("POST", path, bytes.NewReader(body))
 	req.Header.Set("Content-Type", contentType)
 	for name, value := range headers {
 		req.Header.Set(name, value)

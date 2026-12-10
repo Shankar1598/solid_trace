@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"slices"
 	"strings"
@@ -16,7 +16,7 @@ import (
 
 func getQuery(t *testing.T, env *TestEnv, path string) (int, []byte) {
 	t.Helper()
-	req, _ := http.NewRequest("GET", path, nil)
+	req := httptest.NewRequest("GET", path, nil)
 	resp, err := env.QueryApp.Test(req, 10000)
 	if err != nil {
 		t.Fatalf("GET %s failed: %v", path, err)

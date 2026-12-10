@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -650,7 +651,7 @@ func TestStoreIngestion(t *testing.T) {
 
 	sampleEventBytes := getSampleEventJSON()
 
-	req, _ := http.NewRequest("POST", "/api/123/store?sentry_key=test_public_key", bytes.NewReader(sampleEventBytes))
+	req := httptest.NewRequest("POST", "/api/123/store?sentry_key=test_public_key", bytes.NewReader(sampleEventBytes))
 	req.Header.Set("Content-Type", "application/json")
 
 	resp, err := env.App.Test(req, 2000)
@@ -716,7 +717,7 @@ func TestEnvelopeIngestion(t *testing.T) {
 
 	body := envelopeHeader + "\n" + itemHeader + "\n" + eventPayload
 
-	req, _ := http.NewRequest("POST", "/api/123/envelope?sentry_key=test_public_key", bytes.NewBufferString(body))
+	req := httptest.NewRequest("POST", "/api/123/envelope?sentry_key=test_public_key", bytes.NewBufferString(body))
 	req.Header.Set("Content-Type", "application/x-sentry-envelope")
 
 	resp, err := env.App.Test(req, 2000)
@@ -753,7 +754,7 @@ func TestQueryEndpoints(t *testing.T) {
 	defer env.Cleanup()
 
 	sampleEventBytes := getSampleEventJSON()
-	req, _ := http.NewRequest("POST", "/api/123/store?sentry_key=test_public_key", bytes.NewReader(sampleEventBytes))
+	req := httptest.NewRequest("POST", "/api/123/store?sentry_key=test_public_key", bytes.NewReader(sampleEventBytes))
 	req.Header.Set("Content-Type", "application/json")
 	env.App.Test(req, 2000)
 	env.Process(t)
@@ -764,7 +765,7 @@ func TestQueryEndpoints(t *testing.T) {
 	}
 	eventUUID := events[0].EventUUID
 
-	listReq, _ := http.NewRequest("GET", "/api/123/events?limit=10", nil)
+	listReq := httptest.NewRequest("GET", "/api/123/events?limit=10", nil)
 	listResp, err := env.QueryApp.Test(listReq, 2000)
 	if err != nil {
 		t.Fatalf("List request failed: %v", err)
@@ -778,7 +779,7 @@ func TestQueryEndpoints(t *testing.T) {
 		t.Errorf("List expected 1 event, got %d", len(listEvents))
 	}
 
-	countReq, _ := http.NewRequest("GET", "/api/123/events/count", nil)
+	countReq := httptest.NewRequest("GET", "/api/123/events/count", nil)
 	countResp, err := env.QueryApp.Test(countReq, 2000)
 	if err != nil {
 		t.Fatalf("Count request failed: %v", err)
@@ -789,7 +790,7 @@ func TestQueryEndpoints(t *testing.T) {
 		t.Errorf("Count expected 1, got %d", countRes["count"])
 	}
 
-	getReq, _ := http.NewRequest("GET", "/api/123/events/"+eventUUID, nil)
+	getReq := httptest.NewRequest("GET", "/api/123/events/"+eventUUID, nil)
 	getResp, err := env.QueryApp.Test(getReq, 2000)
 	if err != nil {
 		t.Fatalf("GetEvent request failed: %v", err)
@@ -807,7 +808,7 @@ func TestQueryEndpoints(t *testing.T) {
 
 func postStore(t *testing.T, env *TestEnv) *http.Response {
 	t.Helper()
-	req, _ := http.NewRequest("POST", "/api/123/store?sentry_key=test_public_key", bytes.NewReader(getSampleEventJSON()))
+	req := httptest.NewRequest("POST", "/api/123/store?sentry_key=test_public_key", bytes.NewReader(getSampleEventJSON()))
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := env.App.Test(req, 2000)
 	if err != nil {
@@ -830,7 +831,7 @@ func TestEventIsReadableByUUIDAsSoonAsItIsAcknowledged(t *testing.T) {
 		t.Fatalf("Expected 1 Event written, got %d", len(uuids))
 	}
 
-	getReq, _ := http.NewRequest("GET", "/api/123/events/"+uuids[0], nil)
+	getReq := httptest.NewRequest("GET", "/api/123/events/"+uuids[0], nil)
 	getResp, err := env.QueryApp.Test(getReq, 2000)
 	if err != nil {
 		t.Fatalf("GetEvent request failed: %v", err)

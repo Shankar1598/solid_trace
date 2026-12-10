@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"math/rand/v2"
-	"net/http"
+	"net/http/httptest"
 	"slices"
 	"testing"
 	"time"
@@ -55,7 +55,7 @@ func freshProjectIDs(n int) []uint32 {
 
 func getQueryApp(t *testing.T, env *TestEnv, path string) {
 	t.Helper()
-	req, _ := http.NewRequest("GET", path, nil)
+	req := httptest.NewRequest("GET", path, nil)
 	resp, err := env.QueryApp.Test(req, 10000)
 	if err != nil || resp.StatusCode != 200 {
 		t.Fatalf("GET %s: %v %v", path, resp, err)
