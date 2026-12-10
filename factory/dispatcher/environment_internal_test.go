@@ -45,8 +45,10 @@ func environmentRun(t *testing.T, s *store, at time.Time, started bool) {
 type jwtRunner struct{ jwks string }
 
 func (r jwtRunner) Dispatch(context.Context, RunnerExecution) (string, error) { return "w", nil }
-func (r jwtRunner) Workload(_ context.Context, identity Identity) (string, error) {
-	return identity.Subject, nil
+// jwtRunner runs each workload on the dev environment's VM env-r1, in the
+// zone europe-west4-b.
+func (r jwtRunner) Workload(_ context.Context, identity Identity) (Workload, error) {
+	return Workload{Name: identity.Subject, VM: "env-r1", Zone: "europe-west4-b"}, nil
 }
 func (r jwtRunner) Events(ctx context.Context, _ int) ([]RunnerEvent, error) {
 	<-ctx.Done()

@@ -21,6 +21,9 @@ type storedExecution struct {
 	form                                 string
 	follows                              string
 	kind                                 dispatcherapi.RunKind
+	// vm and zone name the machine of the wrapper that calls: the
+	// wrapper middleware sets them from the Runner.
+	vm, zone string
 }
 
 func (e storedExecution) interactive() bool { return e.form == dispatcherapi.FormInteractive }

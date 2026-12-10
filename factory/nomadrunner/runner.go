@@ -83,7 +83,7 @@ type Runner struct {
 	registered map[string]bool
 	executions map[string]string
 	tracked    map[string]*tracked
-	workloads  map[string]string
+	workloads  map[string]dispatcher.Workload
 }
 
 type tracked struct {
@@ -127,7 +127,7 @@ func New(cfg Config) (*Runner, error) {
 	}
 	r := &Runner{cfg: cfg, client: client, log: cfg.Log,
 		registered: map[string]bool{}, executions: map[string]string{},
-		tracked: map[string]*tracked{}, workloads: map[string]string{}}
+		tracked: map[string]*tracked{}, workloads: map[string]dispatcher.Workload{}}
 	if _, ok := r.kind(cfg.DefaultKind); !ok {
 		return nil, fmt.Errorf("nomadrunner: the default kind %q is not a machine kind", cfg.DefaultKind)
 	}
@@ -257,7 +257,6 @@ func (r *Runner) job(kind dispatcher.MachineKind) *api.Job {
 		"WRAPPER_EXECUTION_ID":   "${NOMAD_META_" + MetaExecution + "}",
 		"WRAPPER_IDENTITY_FILE":  "${NOMAD_SECRETS_DIR}/nomad_" + IdentityName + ".jwt",
 		"WRAPPER_DIR":            path.Join(r.cfg.ExecutionsDir, "${NOMAD_META_"+MetaExecution+"}"),
-		"WRAPPER_VM":             "${node.unique.name}",
 		"WRAPPER_DOCKER":         "docker",
 		"WRAPPER_VECTOR":         "/usr/local/bin/vector",
 	}
@@ -279,36 +278,45 @@ func (r *Runner) job(kind dispatcher.MachineKind) *api.Job {
 	return job
 }
 
-// Workload gives the dispatched job of the allocation that holds the JWT.
-// The subject does not tell it: each dispatch of a job has the same
-// subject. The allocation id claim does, and Nomad says which job the
-// allocation is of.
-func (r *Runner) Workload(ctx context.Context, identity dispatcher.Identity) (string, error) {
+// Workload gives the dispatched job of the allocation that holds the JWT,
+// and the allocation's node. The subject does not tell the job: each
+// dispatch of a job has the same subject. The allocation id claim does,
+// and Nomad says which job and node the allocation is of.
+func (r *Runner) Workload(ctx context.Context, identity dispatcher.Identity) (dispatcher.Workload, error) {
 	alloc := identity.StringClaim("nomad_allocation_id")
 	if alloc == "" || identity.StringClaim("nomad_namespace") != r.cfg.Namespace {
-		return "", dispatcher.ErrUnknownWorkload
+		return dispatcher.Workload{}, dispatcher.ErrUnknownWorkload
 	}
 	r.mu.Lock()
-	job, ok := r.workloads[alloc]
+	w, ok := r.workloads[alloc]
 	r.mu.Unlock()
 	if ok {
-		return job, nil
+		return w, nil
 	}
 	a, _, err := r.client.Allocations().Info(alloc, (&api.QueryOptions{}).WithContext(ctx))
 	if notFound(err) {
-		return "", dispatcher.ErrUnknownWorkload
+		return dispatcher.Workload{}, dispatcher.ErrUnknownWorkload
 	}
 	if err != nil {
-		return "", fmt.Errorf("read the Nomad allocation %s: %w", alloc, err)
+		return dispatcher.Workload{}, fmt.Errorf("read the Nomad allocation %s: %w", alloc, err)
 	}
 	if a.Namespace != r.cfg.Namespace || !r.ours(a.JobID) {
-		return "", dispatcher.ErrUnknownWorkload
+		return dispatcher.Workload{}, dispatcher.ErrUnknownWorkload
 	}
+	node, _, err := r.client.Nodes().Info(a.NodeID, (&api.QueryOptions{}).WithContext(ctx))
+	if err != nil {
+		return dispatcher.Workload{}, fmt.Errorf("read the Nomad node %s: %w", a.NodeID, err)
+	}
+	w = dispatcher.Workload{Name: a.JobID, VM: a.NodeName, Zone: node.Attributes[gceZone]}
 	r.mu.Lock()
-	r.workloads[alloc] = a.JobID
+	r.workloads[alloc] = w
 	r.mu.Unlock()
-	return a.JobID, nil
+	return w, nil
 }
+
+// gceZone is the node attribute that Nomad's GCE fingerprinter sets to the
+// zone of the machine.
+const gceZone = "platform.gce.zone"
 
 func notFound(err error) bool {
 	var unexpected api.UnexpectedResponseError

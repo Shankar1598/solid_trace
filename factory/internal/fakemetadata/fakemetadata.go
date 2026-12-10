@@ -71,22 +71,14 @@ func (m *machine) value() (string, string) {
 	return v, strconv.Itoa(m.etag)
 }
 
-const Zone = "us-central1-a"
-
 func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	name, path, ok := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
-	if !ok || r.Method != http.MethodGet ||
-		(path != "computeMetadata/v1/instance/preempted" && path != "computeMetadata/v1/instance/zone") {
+	if !ok || path != "computeMetadata/v1/instance/preempted" || r.Method != http.MethodGet {
 		http.NotFound(w, r)
 		return
 	}
 	if r.Header.Get("Metadata-Flavor") != "Google" {
 		http.Error(w, "Missing Metadata-Flavor:Google header.", http.StatusForbidden)
-		return
-	}
-	if path == "computeMetadata/v1/instance/zone" {
-		w.Header().Set("Metadata-Flavor", "Google")
-		w.Write([]byte("projects/123456789/zones/" + Zone))
 		return
 	}
 	q := r.URL.Query()

@@ -101,7 +101,6 @@ func (r *Runner) observe(ctx context.Context, a *api.AllocationListStub) error {
 		return nil
 	}
 	r.mu.Lock()
-	r.workloads[a.ID] = a.JobID
 	t := r.tracked[execution]
 	if t == nil {
 		t = &tracked{}

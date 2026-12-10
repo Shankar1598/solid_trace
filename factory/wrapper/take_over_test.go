@@ -19,7 +19,6 @@ import (
 	"github.com/solidtrace/cli/command"
 	"github.com/solidtrace/cli/dispatcherapi"
 	"github.com/solidtrace/factory/internal/factorytest"
-	"github.com/solidtrace/factory/internal/fakemetadata"
 	"github.com/solidtrace/factory/internal/killboundary"
 	"github.com/solidtrace/factory/internal/recorder"
 	"github.com/solidtrace/factory/wrapper"
@@ -135,7 +134,7 @@ func TestATakeOverOfARunningRunContinuesTheAgentSessionInATerminalOnTheSameMachi
 	vm, attach := takeOverCLI(t, env, ben, id)
 
 	runUser := env.Runner.RunUser().Username
-	if want := "gcloud compute ssh " + factorytest.VM(first.ID) + " --zone " + fakemetadata.Zone +
+	if want := "gcloud compute ssh " + factorytest.VM(first.ID) + " --zone " + factorytest.Zone +
 		" --tunnel-through-iap -- -t sudo -u " + runUser + " hc attach take-over"; vm != factorytest.VM(first.ID) || attach != want {
 		t.Errorf("the take-over printed the machine %q and the attach command %q, want %q and %q", vm, attach,
 			factorytest.VM(first.ID), want)

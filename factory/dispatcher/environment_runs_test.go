@@ -350,8 +350,8 @@ func (r *kindRunner) node(run string) string {
 	return r.nodes[run]
 }
 
-func (r *kindRunner) Workload(context.Context, dispatcher.Identity) (string, error) {
-	return "", dispatcher.ErrUnknownWorkload
+func (r *kindRunner) Workload(context.Context, dispatcher.Identity) (dispatcher.Workload, error) {
+	return dispatcher.Workload{}, dispatcher.ErrUnknownWorkload
 }
 
 func (r *kindRunner) Events(ctx context.Context, _ int) ([]dispatcher.RunnerEvent, error) {

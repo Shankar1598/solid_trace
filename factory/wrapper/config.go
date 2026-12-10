@@ -34,7 +34,6 @@ const (
 	EnvMachineNotice = "WRAPPER_MACHINE_NOTICE"
 	EnvMetadataURL   = "WRAPPER_METADATA_URL"
 	EnvClockFile     = "WRAPPER_CLOCK_FILE"
-	EnvVM            = "WRAPPER_VM"
 	EnvHC            = "WRAPPER_HC"
 	// EnvClaudeTemplate is the image's template of .claude.json (default
 	// /etc/factory/claude.json): the take-over puts its keys in the run
@@ -61,7 +60,7 @@ type config struct {
 	machineNotice, metadataURL                                   string
 	clock                                                        func() time.Time
 	limitEvery                                                   time.Duration
-	vm, zone, hc                                                 string
+	hc                                                           string
 	machine                                                      machine
 	previousDisk, mount                                          string
 }
@@ -110,15 +109,11 @@ func loadConfig(getenv func(string) string) (config, error) {
 		metadataURL:    getenv(EnvMetadataURL),
 		clock:          time.Now,
 		limitEvery:     limitEvery,
-		vm:             getenv(EnvVM),
 		hc:             getenv(EnvHC),
 		claudeTemplate: getenv(EnvClaudeTemplate),
 		machine:        machineAt(getenv(EnvMachineRoot)),
 		previousDisk:   cmp.Or(getenv(EnvPreviousDisk), "/dev/disk/by-id/google-previous-part1"),
 		mount:          cmp.Or(getenv(EnvMount), "mount"),
-	}
-	if c.vm == "" {
-		c.vm, _ = os.Hostname()
 	}
 	if c.hc == "" {
 		c.hc = "hc"

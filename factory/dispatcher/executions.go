@@ -73,10 +73,11 @@ func (d *Dispatcher) wrapper(next executionHandler) http.HandlerFunc {
 			writeProblem(w, http.StatusBadGateway, "the Dispatcher could not reach the Runner")
 			return
 		}
-		if workload != e.workload {
+		if workload.Name != e.workload {
 			refuse("the JWT is of another workload")
 			return
 		}
+		e.vm, e.zone = workload.VM, workload.Zone
 		next(w, r, e)
 	}
 }
@@ -94,14 +95,15 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 	}
 	var request dispatcherapi.TaskRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody)).Decode(&request); err != nil {
-		writeProblem(w, http.StatusBadRequest, "the body must be a JSON object with vm, zone and run_user")
+		writeProblem(w, http.StatusBadRequest, "the body must be a JSON object with run_user")
 		return
 	}
-	if problem := checkPlace(request); problem != "" {
-		writeProblem(w, http.StatusBadRequest, problem)
+	if request.RunUser != "" && !dispatcherapi.PlaceName(request.RunUser) {
+		writeProblem(w, http.StatusBadRequest, "run_user must be empty or a name of at most 255 letters, digits, "+
+			"'.', '_' and '-' that starts with a letter or a digit")
 		return
 	}
-	machine := placeOf(request, e)
+	machine := place{vm: e.vm, zone: e.zone, runUser: request.RunUser, terminal: terminalOf(e.kind, e.form)}
 	if err := d.store.setPlace(e.id, machine, machine.attach(d.config.takeOverAttach())); err != nil {
 		d.serverError(w, "keep the Execution's machine", err)
 		return
@@ -326,22 +328,8 @@ func (d *Dispatcher) forgeAccess(e storedExecution, name string) (forgeAccess, e
 	return forgeAccess{user: d.bitbucket(c).GitUser(), token: c.token}, nil
 }
 
-func checkPlace(p dispatcherapi.TaskRequest) string {
-	for _, v := range []string{p.VM, p.Zone, p.RunUser} {
-		if v != "" && !dispatcherapi.PlaceName(v) {
-			return "vm, zone and run_user must each be empty or a name of at most 255 letters, digits, " +
-				"'.', '_' and '-' that starts with a letter or a digit"
-		}
-	}
-	return ""
-}
-
 type place struct {
 	vm, zone, runUser, terminal string
-}
-
-func placeOf(p dispatcherapi.TaskRequest, e storedExecution) place {
-	return place{vm: p.VM, zone: p.Zone, runUser: p.RunUser, terminal: terminalOf(e.kind, e.form)}
 }
 
 func terminalOf(kind dispatcherapi.RunKind, form string) string {
@@ -354,8 +342,11 @@ func terminalOf(kind dispatcherapi.RunKind, form string) string {
 	return ""
 }
 
+// attach gives "" when the Runner names the machine with a name that is
+// not a dispatcherapi.PlaceName: the node reports its own zone.
 func (p place) attach(template string) string {
-	if p.vm == "" || p.runUser == "" || p.terminal == "" {
+	if !dispatcherapi.PlaceName(p.vm) || (p.zone != "" && !dispatcherapi.PlaceName(p.zone)) || p.runUser == "" ||
+		p.terminal == "" {
 		return ""
 	}
 	return strings.NewReplacer("{vm}", p.vm, "{zone}", p.zone, "{run_user}", p.runUser, "{terminal}", p.terminal).

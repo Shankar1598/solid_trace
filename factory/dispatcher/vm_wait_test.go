@@ -21,8 +21,8 @@ func (r *noVMRunner) Dispatch(_ context.Context, x dispatcher.RunnerExecution) (
 	return "no-vm:" + x.Execution, nil
 }
 
-func (r *noVMRunner) Workload(context.Context, dispatcher.Identity) (string, error) {
-	return "", dispatcher.ErrUnknownWorkload
+func (r *noVMRunner) Workload(context.Context, dispatcher.Identity) (dispatcher.Workload, error) {
+	return dispatcher.Workload{}, dispatcher.ErrUnknownWorkload
 }
 
 func (r *noVMRunner) Events(ctx context.Context, from int) ([]dispatcher.RunnerEvent, error) {

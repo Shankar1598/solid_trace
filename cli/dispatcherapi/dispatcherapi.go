@@ -281,7 +281,7 @@ type Execution struct {
 	BackgroundTasksKilled int `json:"background_tasks_killed,omitempty"`
 	// Form is FormHeadless or FormInteractive (a take-over).
 	Form string `json:"form,omitempty"`
-	// VM is the machine that the Execution runs on, as its wrapper names
+	// VM is the machine that the Execution runs on, as its Runner names
 	// it, and Attach the command that attaches a person to a take-over on
 	// it (the Dispatcher's Take-over setting). Terminal is the hc terminal
 	// that Attach attaches to (TerminalTakeOver or TerminalShell). A
@@ -606,29 +606,26 @@ const (
 	TerminalShell    = "shell"
 )
 
-// TaskRequest is the body of the wrapper's task call: the machine that
-// the Execution runs on (its VM, its zone on GCE, "" off GCE) and the run
-// user. With the Execution's terminal, the Dispatcher puts them in its
-// Take-over setting to make the Execution's Attach. The wrapper sends only
-// these names, never a command, because the agent can change what the
-// wrapper sends. Each name must be empty or a PlaceName.
+// TaskRequest is the body of the wrapper's task call. RunUser is the user
+// that runs the agent. The Dispatcher puts it, the Execution's terminal,
+// and the Runner's names of the machine and its zone in its Take-over
+// setting to make the Execution's Attach. The wrapper sends no machine
+// name and no command, because the agent can change what the wrapper
+// sends. RunUser must be empty or a PlaceName.
 //
 // A wrapper from before MCP servers in Runs does not send KnowsMCPServers:
 // it gives the agent no server of Task.MCPServers. A wrapper from before
 // Run Logs does not send KnowsLogs: it gets no Task.Logs.
 type TaskRequest struct {
-	VM              string `json:"vm,omitempty"`
-	Zone            string `json:"zone,omitempty"`
 	RunUser         string `json:"run_user,omitempty"`
 	KnowsMCPServers bool   `json:"knows_mcp_servers,omitempty"`
 	KnowsLogs       bool   `json:"knows_logs,omitempty"`
 }
 
-// PlaceName tells if name can be a VM, zone or run user name of a
-// TaskRequest: at most 255 letters, digits, '.', '_' and '-', and the first
-// is a letter or a digit. A person's CLI runs the attach command with these
-// names in it, so a name is never a shell word or an option. The Dispatcher
-// refuses a request with another name.
+// PlaceName tells if name can be a VM, zone or run user name in an
+// attach command: at most 255 letters, digits, '.', '_' and '-', and the
+// first is a letter or a digit. A person's CLI runs the attach command with
+// these names in it, so a name is never a shell word or an option.
 func PlaceName(name string) bool {
 	return len(name) <= 255 && placeName.MatchString(name)
 }
