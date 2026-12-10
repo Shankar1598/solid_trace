@@ -211,12 +211,13 @@ func (e *execution) terminalEnded(code *int, reason, why string) dispatcherapi.E
 
 // startCore starts the hc core as the run user in the Execution's cgroup,
 // with the run user's names and home, and no secret. It is the wrapper's
-// child, so it has no SUDO_ variable (a core that 'sudo hc connect'
-// starts has them, and takes the person's user from them).
+// child, so it has no SUDO_ variable (a core that 'sudo hc attach' or
+// 'sudo hc connect' starts has them, and takes the person's user from
+// them).
 //
 // The core and its holders must be in the Execution's cgroup before a
 // terminal starts: a core that was there before (a person's early hc
-// connect, or systemd started it) runs its terminals outside it, and the
+// attach or hc connect, or systemd started it) runs its terminals outside it, and the
 // end would not kill the terminal's program. checkCore kills such a core,
 // and the next start is the wrapper's own: the early connection drops,
 // and the person attaches again. Only a core that starts again outside
@@ -446,7 +447,7 @@ func (e *execution) checkCore() error {
 	for deadline := time.Now().Add(hcWait); time.Now().Before(deadline) && slices.ContainsFunc(killed, runs); {
 		time.Sleep(10 * time.Millisecond)
 	}
-	return fmt.Errorf("%w (processes %v): a core started before the wrapper's, such as by an early hc connect, "+
+	return fmt.Errorf("%w (processes %v): a core started before the wrapper's, such as by an early hc attach or hc connect, "+
 		"or by systemd; try the take-over again", errCoreOutside, outside)
 }
 

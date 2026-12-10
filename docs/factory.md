@@ -450,6 +450,7 @@ gcloud compute disks delete {disk} --zone=<the disk's zone> --quiet
 - **Upgrade:** set `SOLIDTRACE_VERSION` to the new release. Copy the new release's `factory/reference/environment-vm` to `/etc/solid-trace-factory/environment-vm` (`install -m 755 factory/reference/environment-vm /etc/solid-trace-factory/environment-vm`): the reference `docker-compose.yml` mounts it in the Dispatcher's container, also when you have no environment kind, and Docker makes a directory at a mount path that has no file. Then run `docker compose pull && docker compose up -d`. The Dispatcher changes its database by itself. Bake a new agent VM image with the same release's archives.
   For the first release after v0.28.0, upgrade the Dispatcher and the agent VM image together. In that release, the wrapper's report names its files in the field `artifacts`, not `evidence`. A wrapper and a Dispatcher of different releases refuse the reports of each other.
   For the first release after v0.29.3, bake the agent VM image again after you upgrade the Dispatcher. An older wrapper does not give the agent the [MCP servers](#mcp-servers-in-runs) of the Factory file: the Dispatcher fails each Run whose Factory file has an MCP server until the image has the new wrapper.
+  For the release with `hc attach` (see [The take-over setting](#the-take-over-setting)), bake the agent VM image again after you upgrade the Dispatcher, and change a `DISPATCHER_TAKE_OVER_ATTACH` that ends with `hc connect` to `-t ... hc attach {terminal}`. The Dispatcher now makes the attach command, and the wrapper sends the run user and the zone: a take-over on an older wrapper's VM has no attach command, and an older image refuses `hc attach`.
   For the release with [Run Logs](#run-logs), bake the agent VM image again after you upgrade the Dispatcher: the image installs Vector, and the Run Logs of an older wrapper are not sent (a `logs_not_sent` event says why). Add `[logs]` to a Factory file only after the Dispatcher runs that release: an older Dispatcher refuses the unknown key `logs`, and then each Run of that repository fails at its start.
 - **Back up:** the Docker volume `solid-trace-factory_dispatcher-data` (the SQLite file) and the encryption key. Without the key, the secrets in the database are lost.
 - **Stop all work:** stop a Run with `solidtrace stop RUN_ID`, or the whole factory with `docker compose stop`.
@@ -459,3 +460,26 @@ gcloud compute disks delete {disk} --zone=<the disk's zone> --quiet
 ## The settings
 
 [`dispatcher.env.example`](../factory/reference/dispatcher.env.example) lists each setting of the Dispatcher with its meaning. `dispatcher accounts` and `dispatcher version` are the two commands of the binary, and the image's entry point runs them.
+
+### The take-over setting
+
+`DISPATCHER_TAKE_OVER_ATTACH` is the command that attaches a person to the terminal of a take-over or of a dev environment. `solidtrace take-over`, `solidtrace env start`, `get_run` and the Run page show it. The Dispatcher makes it for each Execution from the template, with these names:
+
+- `{vm}`: the VM, as Nomad names the node.
+- `{zone}`: the VM's zone, from GCE's metadata server. Off GCE, it is empty.
+- `{run_user}`: the run user.
+- `{terminal}`: the hc terminal, `take-over` or `shell` (a dev environment).
+
+The wrapper on the VM sends only the VM, the zone and the run user, and the Dispatcher refuses a name that is not only letters, digits, `.`, `_` and `-`. The agent can change what the wrapper sends, and the person runs the command on their computer, so the command comes from your template only. A headless Execution has no terminal and no command.
+
+The default is `ssh -t {vm} sudo -u {run_user} hc attach {terminal}`. On Google Cloud, the agent VMs have no public address, and their names and zones change. Use IAP:
+
+```
+DISPATCHER_TAKE_OVER_ATTACH=gcloud compute ssh {vm} --project PROJECT --zone {zone} --tunnel-through-iap --strict-host-key-checking=no -- -t sudo -u {run_user} hc attach {terminal}
+```
+
+- `-t` is necessary: `hc attach` needs a terminal.
+- `--strict-host-key-checking=no` is a correct addition: a Spot VM comes back with new host keys, and the IAP tunnel already authenticates the connection to the VM.
+- A person who uses the Herdr app adds the VM with `hc machine add --via` and the same command, with `hc connect` in place of `hc attach {terminal}`. `hc connect` speaks the hc protocol, and shows nothing in a terminal.
+
+The image's take-over rule lets the access group run exactly `hc attach take-over`, `hc attach shell` and `hc connect` as the run user (see the [recipe's guide](../factory/image/README.md#the-take-over-rule)).
