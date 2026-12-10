@@ -121,7 +121,7 @@ services:
   # It runs as root, so it can
   # bind ports 80 and 443.
   caddy:
-    image: caddy:2.11.8-alpine
+    image: caddy:2.11.9-alpine
     profiles: [https]
     network_mode: host
     environment:
