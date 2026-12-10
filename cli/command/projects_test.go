@@ -11,10 +11,6 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// projectDispatcher answers GET of shop's Factory settings with settings
-// (nil is a 404 with a problem), and GET of its Run secrets with secrets
-// (nil is a bare 404, as from a Dispatcher that is older than Run
-// secrets). It counts every request in requests.
 func projectDispatcher(settings *dispatcherapi.FactorySettings, secrets []dispatcherapi.RunSecret,
 	requests *int) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -37,8 +33,6 @@ func projectDispatcher(settings *dispatcherapi.FactorySettings, secrets []dispat
 var shopSettings = &dispatcherapi.FactorySettings{Project: "shop", Repository: "bitbucket.org/acme/shop",
 	UpdatedAt: created, UpdatedBy: ann}
 
-// An Admin can set a Run secret on a Project that has no Factory
-// settings: 'projects get' shows its names and how to save the settings.
 func TestProjectsGetShowsTheRunSecretsOfAProjectWithNoFactorySettings(t *testing.T) {
 	var requests int
 	code, out, stderr := dispatcherCLI(t, projectDispatcher(nil, []dispatcherapi.RunSecret{{Name: "LINEAR_TOKEN"}}, &requests),
@@ -50,9 +44,6 @@ func TestProjectsGetShowsTheRunSecretsOfAProjectWithNoFactorySettings(t *testing
 	}
 }
 
-// A new CLI against a Dispatcher that is older than Run secrets: the
-// list of a Project whose settings it read gets a bare 404. 'projects
-// get' shows the settings and says that the Run secrets are unknown.
 func TestProjectsGetAgainstAnOlderDispatcherShowsTheSettings(t *testing.T) {
 	var requests int
 	code, out, stderr := dispatcherCLI(t, projectDispatcher(shopSettings, nil, &requests), "projects", "get", "shop")
@@ -68,9 +59,6 @@ func TestProjectsGetAgainstAnOlderDispatcherShowsTheSettings(t *testing.T) {
 	}
 }
 
-// A Project that has no Factory settings at an older Dispatcher, or that
-// SolidTrace does not have, gets 404 on both: 'projects get' gives the
-// settings' error.
 func TestProjectsGetOfAProjectThatNothingKnowsFails(t *testing.T) {
 	var requests int
 	code, out, stderr := dispatcherCLI(t, projectDispatcher(nil, nil, &requests), "projects", "get", "shop")
@@ -79,8 +67,6 @@ func TestProjectsGetOfAProjectThatNothingKnowsFails(t *testing.T) {
 	}
 }
 
-// A wrong 'projects secrets' command gives the usage with exit 2 and
-// sends no request.
 func TestAWrongProjectsSecretsCommandGivesTheUsage(t *testing.T) {
 	for _, args := range [][]string{
 		{},
@@ -104,8 +90,6 @@ func TestAWrongProjectsSecretsCommandGivesTheUsage(t *testing.T) {
 	}
 }
 
-// An error of the read of stdin is not an empty stdin: 'projects secrets
-// set' gives the error with exit 1 and sends no request.
 func TestProjectsSecretsSetGivesAnErrorOfStdin(t *testing.T) {
 	var requests int
 	code, out, stderr := dispatcherCLIIn(t, iotest.ErrReader(errors.New("input/output error")),

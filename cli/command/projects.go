@@ -18,9 +18,6 @@ import (
 	"github.com/solidtrace/cli/internal/axi"
 )
 
-// projects is 'projects list', 'projects get PROJECT' and 'projects set
-// PROJECT --repository R [--folder F] [--base-branch B] [--connection C]'.
-// 'projects secrets' is the Run secrets of a Project (projectSecrets).
 func projects(ctx context.Context, args []string, env Env) int {
 	const use = "solidtrace projects: give list, get PROJECT, set PROJECT --repository REPOSITORY, " +
 		"or secrets list|set|delete PROJECT [NAME]"
@@ -82,11 +79,6 @@ func projects(ctx context.Context, args []string, env Env) int {
 	return 0
 }
 
-// getProject prints a Project's Factory settings and the names of its Run
-// secrets. An Admin can set a Run secret on a Project that has no Factory
-// settings, so it prints the names then too. A 404 on the list of a
-// Project whose settings it read comes from a Dispatcher that is older
-// than Run secrets: it prints the settings and says so.
 func getProject(ctx context.Context, client *dispatcherapi.Client, project string, env Env) int {
 	settings, settingsErr := client.Settings(ctx, project)
 	secrets, secretsErr := client.RunSecrets(ctx, project)
@@ -125,10 +117,6 @@ func isNotFound(err error) bool {
 	return errors.As(err, &answer) && answer.Status == http.StatusNotFound
 }
 
-// projectSecrets is 'projects secrets list PROJECT', 'projects secrets
-// set PROJECT NAME', which reads the value from stdin, so that it is not
-// in the shell's history or in the list of processes, and 'projects
-// secrets delete PROJECT NAME'. No command prints a value.
 func projectSecrets(ctx context.Context, args []string, env Env) int {
 	const use = "solidtrace projects secrets: give list PROJECT, set PROJECT NAME with the value on stdin, " +
 		"or delete PROJECT NAME"
@@ -337,11 +325,8 @@ func connections(ctx context.Context, args []string, env Env) int {
 	return 0
 }
 
-// errNoToken is readToken's error when stdin has no token.
 var errNoToken = errors.New("give the token on stdin, such as: solidtrace connections set NAME --kind bitbucket < token-file")
 
-// readToken reads the first line of stdin. It gives errNoToken when there
-// is no stdin or the line is empty, and an error of the read as it is.
 func readToken(stdin io.Reader) (string, error) {
 	if stdin == nil {
 		return "", errNoToken

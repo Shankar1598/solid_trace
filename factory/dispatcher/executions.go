@@ -170,11 +170,6 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 	}
 	servers, secrets, err := d.store.resolveMCPServers(e.organizationID, e.projectID, file.mcpServersOf(e.kind))
 	if err != nil && e.state != dispatcherapi.ExecutionDispatched {
-		// The wrapper calls again when it did not get the answer of its
-		// task call. That second call does not end the started Execution:
-		// a change to the Run secrets applies at the next Execution. The
-		// 503 makes the wrapper try again, so a short database error does
-		// not end the Run.
 		writeProblem(w, http.StatusServiceUnavailable, err.Error())
 		return
 	}

@@ -12,13 +12,8 @@ import (
 	"github.com/solidtrace/factory/internal/recorder"
 )
 
-// The Run secrets of a Project.
-
 const runSecretValue = "lin_api_run-secret-for-tests"
 
-// An Admin sets a Run secret with the value on stdin. The list shows its
-// name, who set it and when, and no answer, output or log line holds the
-// value.
 func TestAnAdminSetsARunSecretAndTheListShowsNoValue(t *testing.T) {
 	env := factorytest.New(t)
 	env.Project("shop")
@@ -51,9 +46,6 @@ func TestAnAdminSetsARunSecretAndTheListShowsNoValue(t *testing.T) {
 	}
 }
 
-// A Member lists the names and cannot set or delete. An Admin's CLI token
-// sets and deletes. A token with only MCP scopes is refused on each
-// route.
 func TestOnlyAnAdminSetsAndDeletesARunSecretAndAnMCPTokenIsRefused(t *testing.T) {
 	env := factorytest.New(t)
 	env.Project("shop")
@@ -100,15 +92,11 @@ func TestOnlyAnAdminSetsAndDeletesARunSecretAndAnMCPTokenIsRefused(t *testing.T)
 	}
 }
 
-// A name or a value that is not valid is refused with the reason, which
-// never holds the value. A delete of a name that the Project does not
-// have and a Project that SolidTrace does not have get 404.
 func TestARunSecretThatIsNotValidIsRefused(t *testing.T) {
 	env := factorytest.New(t)
 	env.Project("shop")
 	dana := admin(t, env)
 	path := "/api/v1/projects/shop/secrets/"
-	// Each value holds zq9, which no reason may hold.
 	for _, c := range []struct {
 		about, name string
 		body        any
@@ -156,9 +144,6 @@ func TestARunSecretThatIsNotValidIsRefused(t *testing.T) {
 	}
 }
 
-// A Run secret belongs to the Project, not to its slug: it follows the
-// Project when its slug changes, and a new Project with the old slug
-// does not get it.
 func TestARunSecretFollowsTheProjectWhenItsSlugChanges(t *testing.T) {
 	env := factorytest.New(t)
 	project := env.Project("shop")
@@ -178,8 +163,6 @@ func TestARunSecretFollowsTheProjectWhenItsSlugChanges(t *testing.T) {
 	}
 }
 
-// A second Admin's set replaces the value, and the list then shows that
-// Admin and the time of the second set.
 func TestASecondAdminsSetReplacesWhoSetTheRunSecretAndWhen(t *testing.T) {
 	env := factorytest.New(t)
 	env.Project("shop")
@@ -200,8 +183,6 @@ func TestASecondAdminsSetReplacesWhoSetTheRunSecretAndWhen(t *testing.T) {
 	}
 }
 
-// The route trims the value that it stores, as the CLI does: a value
-// with a line break at its end opens with no line break.
 func TestTheRouteStoresTheTrimmedRunSecretValue(t *testing.T) {
 	env := factorytest.New(t)
 	project := env.Project("shop")
@@ -217,8 +198,6 @@ func TestTheRouteStoresTheTrimmedRunSecretValue(t *testing.T) {
 	}
 }
 
-// An Admin can set a Run secret on a Project that has no Factory
-// settings, and 'projects get' then shows its name.
 func TestProjectsGetShowsTheRunSecretsOfAProjectWithNoFactorySettings(t *testing.T) {
 	env := factorytest.New(t)
 	env.SolidTraceProject("shop")

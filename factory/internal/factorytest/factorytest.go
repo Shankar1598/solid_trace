@@ -158,22 +158,16 @@ type Env struct {
 	// in place of the Dispatcher's (FailExecutionCalls).
 	failsMu sync.Mutex
 	fails   map[string][]int
-	// tasks are the last task that the Dispatcher gave the wrapper of each
-	// Execution (Task).
 	tasksMu sync.Mutex
 	tasks   map[string]dispatcherapi.Task
 }
 
-// Task is the last task that the Dispatcher gave the wrapper of the
-// Execution (the zero Task: none).
 func (e *Env) Task(execution string) dispatcherapi.Task {
 	e.tasksMu.Lock()
 	defer e.tasksMu.Unlock()
 	return e.tasks[execution]
 }
 
-// serveTask serves a wrapper's task call, and keeps the task of an
-// answer 200.
 func (e *Env) serveTask(w http.ResponseWriter, r *http.Request, execution string) {
 	answer := httptest.NewRecorder()
 	e.current.Load().Handler().ServeHTTP(answer, r)

@@ -20,10 +20,6 @@ func setTestRunSecret(t *testing.T, s *store, organizationID, projectID, name, v
 	}
 }
 
-// A Run secret is sealed in the database. It opens after a restart for
-// its own Organization, Project and name only: a sealed value that is
-// copied to the row of another Organization, Project or name does not
-// open.
 func TestARunSecretIsSealedAndOpensOnlyForItsOrganizationProjectAndName(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "d.sqlite3")
 	s := testStore(t, path)
@@ -67,8 +63,6 @@ func TestARunSecretIsSealedAndOpensOnlyForItsOrganizationProjectAndName(t *testi
 	}
 }
 
-// A set of a name that the Project has replaces its value, and a delete
-// removes it.
 func TestASetReplacesARunSecretAndADeleteRemovesIt(t *testing.T) {
 	s := testStore(t, filepath.Join(t.TempDir(), "d.sqlite3"))
 	setTestRunSecret(t, s, "7", "42", "LINEAR_TOKEN", "old-value")

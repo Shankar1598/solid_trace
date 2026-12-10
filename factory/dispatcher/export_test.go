@@ -27,8 +27,6 @@ func (d *Dispatcher) SetTicketStatus(ctx context.Context, name, ticket, status s
 	return fmt.Errorf("no tracker connection %s", name)
 }
 
-// OpenRunSecrets opens the Run secrets names of a Project, as the task of
-// an Execution does, for the tests before the task gives them.
 func (d *Dispatcher) OpenRunSecrets(organizationID, projectID string, names []string) (map[string]string, error) {
 	return d.store.openRunSecrets(organizationID, projectID, names)
 }

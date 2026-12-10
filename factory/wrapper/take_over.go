@@ -77,8 +77,6 @@ func (e *execution) setupTakeOver(ctx context.Context, environ []string) error {
 	if err := e.renewSecrets(); err != nil {
 		return err
 	}
-	// The take-over Execution's MCP configuration, with its own MCP token
-	// (an Issue or a Monitor Run).
 	if err := e.writeMCP(); err != nil {
 		return err
 	}
@@ -128,13 +126,6 @@ func (e *execution) renewSecrets() error {
 	return e.writeGitConfig(secrets)
 }
 
-// interactiveArgs is the command line of the interactive form: the same
-// Agent session, in bypass mode, with the harness's settings (no Stop
-// hook), with AskUserQuestion, and with the MCP configuration of the
-// headless form. With no transcript of the Agent session on the
-// machine (no Execution before started its harness), the session starts
-// with its id, and its first message is that of a headless Execution: the
-// factory's commands and the Run's task.
 func (e *execution) interactiveArgs() []string {
 	args := []string{"--permission-mode", "bypassPermissions", "--settings", e.cfg.harnessSettings()}
 	if e.hasMCP() {

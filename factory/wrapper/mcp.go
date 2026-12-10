@@ -18,9 +18,6 @@ import (
 // change. The harness gets an MCP configuration (--mcp-config) whose
 // server 'solidtrace' reads the token from that file for each request,
 // so the token is in no environment and in no file of the checkout.
-//
-// The MCP servers of the Factory file (Task.MCPServers) go into the same
-// configuration, with the values of the Run secrets in their headers.
 
 // mcpServerName is the name of SolidTrace's MCP server in the harness.
 const mcpServerName = "solidtrace"
@@ -32,14 +29,8 @@ var mcpTokenPattern = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,512}$`)
 func (c config) mcpToken() string  { return filepath.Join(c.secrets(), "mcp-token") }
 func (c config) mcpConfig() string { return filepath.Join(c.secrets(), "mcp.json") }
 
-// hasMCP tells if the harness gets an MCP configuration: the task has
-// MCP servers of the Factory file, or an MCP token.
 func (e *execution) hasMCP() bool { return e.task.MCP != nil || len(e.task.MCPServers) > 0 }
 
-// writeMCP writes the harness's MCP configuration to the secrets
-// directory: the Factory file's MCP servers with their headers, and
-// SolidTrace's server when the task has an MCP token, which goes to a
-// file of its own. With no server, it writes nothing.
 func (e *execution) writeMCP() error {
 	if !e.hasMCP() {
 		return nil
@@ -63,7 +54,6 @@ func (e *execution) writeMCP() error {
 		if err := writeSecret(e.runUser, e.cfg.mcpToken(), []byte(mcp.Token), 0o440); err != nil {
 			return err
 		}
-		// The secrets directory's path has no quote (setup checks it).
 		helper := `printf '{"Authorization":"Bearer %s"}' "$(cat '` + e.cfg.mcpToken() + `')"`
 		servers[mcpServerName] = map[string]any{"type": "http", "url": mcp.URL, "headersHelper": helper}
 	}

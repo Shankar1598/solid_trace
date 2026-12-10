@@ -4,18 +4,6 @@ import { join } from 'node:path'
 import { MEMBER, ORG, PROJECT } from '../support/data'
 import { factoryFlow, signedInPage } from '../support/factoryFlow'
 
-// The Run secrets of a Project, with the real `solidtrace` CLI and the
-// real Dispatcher against this stack's Console, which checks each token
-// with its real role. The Admin sets a Run secret with the value on
-// stdin, and the list shows its name, who set it and when, never the
-// value. The member lists the names, and the Dispatcher refuses the
-// member's set and delete. The Admin deletes it.
-//
-// Then a task Run uses the secret: the Project's Factory file has an MCP
-// server whose header names it. The real wrapper gives the fake harness
-// the server with the value in its header. The agent writes the value in
-// its reply, and the Agent session in Console shows it masked.
-
 const ENTRY = 'flows.example/flowteam/*'
 const flow = factoryFlow('run-secrets', ENTRY)
 const VALUE = `lin_api_flow-secret-${flow.run}`
@@ -55,14 +43,12 @@ test('an Admin sets and deletes a Run secret; a member only lists the names', as
   let r = cli(admin(), ['projects', 'set', PROJECT, '--repository', `bitbucket.org/example/${PROJECT}`])
   expect(r.code, r.out + r.err).toBe(0)
 
-  // AC1: the Admin sets the secret with the value on stdin.
   r = cli(admin(), ['projects', 'secrets', 'set', PROJECT, 'LINEAR_TOKEN'], VALUE + '\n')
   expect(r.code, r.out + r.err).toBe(0)
   r = cli(admin(), ['projects', 'secrets', 'list', PROJECT])
   expect(r.code, r.out + r.err).toBe(0)
   expect(r.out).toMatch(/secrets\[1\]\{name,set_by,set_at\}:\n {2}LINEAR_TOKEN,admin@solidtrace\.local,"\d{4}-\d\d-\d\d \d\d:\d\d UTC"\n/)
 
-  // AC2: the member lists the names and is refused on set and delete.
   r = cli(member(), ['projects', 'secrets', 'list', PROJECT])
   expect(r.code, r.out + r.err).toBe(0)
   expect(r.out).toContain('LINEAR_TOKEN,admin@solidtrace.local')
@@ -75,13 +61,11 @@ test('an Admin sets and deletes a Run secret; a member only lists the names', as
   expect(r.code).toBe(1)
   expect(r.err).toContain('only an Admin')
 
-  // The Admin's CLI token deletes it.
   r = cli(admin(), ['projects', 'secrets', 'delete', PROJECT, 'LINEAR_TOKEN'])
   expect(r.code, r.out + r.err).toBe(0)
   r = cli(member(), ['projects', 'secrets', 'list', PROJECT])
   expect(r.out).toContain('has no Run secrets')
 
-  // No output and no line of the Dispatcher's log holds the value.
   for (const text of [...outputs, flow.log()]) expect(text).not.toContain('flow-secret')
   await memberPage.close()
 })
@@ -107,8 +91,6 @@ test('a Run gets the MCP server with the Run secret, and Console shows the value
   await control('POST', '/push', { repo: `example/${PROJECT}`, files: { '.solidtrace/factory.toml': FACTORY_FILE },
     message: 'The Linear server' })
 
-  // The scripted agent keeps a copy of its --mcp-config, and writes the
-  // value in its reply.
   const kept = join(flow.work, 'mcp.json')
   const line = (o: unknown) => JSON.stringify(o)
   await control('POST', '/agent', { lines: [
@@ -128,13 +110,11 @@ test('a Run gets the MCP server with the Run secret, and Console shows the value
   await expect.poll(() => solidtrace(admin(), ['runs', 'get', ...dispatcher, runId]).out,
     { message: `Run ${runId} is done\n${flow.log()}`, timeout: 90_000, intervals: [1_000] }).toMatch(/^State:\s+done$/m)
 
-  // The harness got the server with the value in its header.
   const config = JSON.parse(readFileSync(kept, 'utf8'))
   console.log(`the harness's MCP servers: ${Object.keys(config.mcpServers).join(', ')}`)
   expect(config.mcpServers.linear).toEqual({ type: 'http', url: 'https://mcp.linear.app/mcp',
     headers: { Authorization: `Bearer ${VALUE}` } })
 
-  // Console shows the uploaded Agent session with the value masked.
   const session = (await flow.childTokens()).filter(t => t.agent_session_ids?.length).at(-1)!.agent_session_ids[0]
   const masked = `The Linear token is ${'*'.repeat(VALUE.length)}.`
   await expect(async () => {

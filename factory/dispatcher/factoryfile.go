@@ -37,12 +37,10 @@ type factoryFile struct {
 	Checks      []dispatcherapi.Check `json:"checks,omitempty"`
 	// AllowedHosts are in Squid's form: a name that starts with a dot
 	// also matches each subdomain.
-	AllowedHosts []string             `json:"allowed_hosts,omitempty"`
-	Limits       dispatcherapi.Limits `json:"limits"`
-	SaveExclude  []string             `json:"save_exclude,omitempty"`
-	// MCPServers are the file's [[mcp_servers]], with each ${NAME} of a
-	// header value as the file has it.
-	MCPServers []dispatcherapi.MCPServer `json:"mcp_servers,omitempty"`
+	AllowedHosts []string                  `json:"allowed_hosts,omitempty"`
+	Limits       dispatcherapi.Limits      `json:"limits"`
+	SaveExclude  []string                  `json:"save_exclude,omitempty"`
+	MCPServers   []dispatcherapi.MCPServer `json:"mcp_servers,omitempty"`
 	// Environment is the file's [environment]: what a dev environment's
 	// Execution runs in place of Setup, and its limits in place of
 	// Limits.
@@ -82,8 +80,6 @@ func (f factoryFile) executionOf(kind dispatcherapi.RunKind) (setup string, limi
 	return f.Setup, f.limits()
 }
 
-// mcpServersOf is the MCP servers of an Execution of a Run of kind. A dev
-// environment runs no agent: it gets no MCP server and no Run secret.
 func (f factoryFile) mcpServersOf(kind dispatcherapi.RunKind) []dispatcherapi.MCPServer {
 	if kind == dispatcherapi.RunEnvironment {
 		return nil
@@ -155,11 +151,6 @@ func (d *Dispatcher) readFactoryFile(ctx context.Context, f forge.Forge, reposit
 //	setup = "bin/dev-start"
 //	idle = "1h"
 //	total = "12h"
-//
-//	[[mcp_servers]]
-//	name = "linear"
-//	url = "https://mcp.linear.app/mcp"
-//	headers = { Authorization = "Bearer ${LINEAR_TOKEN}" }
 type factoryFileTOML struct {
 	MachineKind  *string  `toml:"machine_kind"`
 	Setup        *string  `toml:"setup"`

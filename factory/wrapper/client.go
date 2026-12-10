@@ -23,8 +23,7 @@ type client struct {
 	http                         *http.Client
 	// prHTTP is for the pr call, which waits on the forge.
 	prHTTP *http.Client
-	// mask is the Run secrets' mask of each call's body, from the task.
-	mask mask
+	mask   mask
 }
 
 // answer is one answer of the Dispatcher.

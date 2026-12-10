@@ -16,13 +16,6 @@ import (
 	"time"
 )
 
-// The Squid allowlist. The Dispatcher writes the file that Squid reads as
-// the operator's default list, SolidTrace's hosts (the agents upload
-// through the proxy), and the extra hosts of the factory file of each
-// repository that a Project names: its allowed_hosts and the host of each
-// MCP server. One list is for all agent machines. When the file changes,
-// the Dispatcher runs the reload command.
-
 // DefaultSquidReload is the command that makes Squid read its
 // configuration again when none is set.
 const DefaultSquidReload = "squid -k reconfigure"

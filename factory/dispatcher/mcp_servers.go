@@ -11,37 +11,24 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// The MCP servers of the factory file: remote servers that the harness of
-// each task Run calls over HTTPS. A header value can name a Run secret of
-// the Project as ${NAME}. The database keeps the file with each ${NAME}:
-// only the task call puts the values in (resolveMCPServers).
-
-// solidTraceMCPServer is the name of SolidTrace's own MCP server, which
-// the wrapper gives an Issue or a Monitor Run.
 const solidTraceMCPServer = "solidtrace"
 
 // mcpServerName is the form of an MCP server's name. The harness puts it
 // in the name of each tool of the server.
 var mcpServerName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
 
-// headerName is the form of an HTTP header's name.
 var headerName = regexp.MustCompile("^[A-Za-z0-9!#$%&'*+.^_`|~-]+$")
 
-// secretRef is a ${...} in a header value.
 var secretRef = regexp.MustCompile(`\$\{[^}]*\}`)
 
-// secretName is the name in a ${NAME} that secretRef found.
 func secretName(ref string) string { return ref[2 : len(ref)-1] }
 
-// mcpServerTOML is one [[mcp_servers]] of the factory file.
 type mcpServerTOML struct {
 	Name    string            `toml:"name"`
 	URL     string            `toml:"url"`
 	Headers map[string]string `toml:"headers"`
 }
 
-// parseMCPServers checks the file's MCP servers, and gives the first
-// problem.
 func parseMCPServers(in []mcpServerTOML) ([]dispatcherapi.MCPServer, string) {
 	var servers []dispatcherapi.MCPServer
 	for i, s := range in {
@@ -81,8 +68,6 @@ func parseMCPServers(in []mcpServerTOML) ([]dispatcherapi.MCPServer, string) {
 	return servers, ""
 }
 
-// mcpServerHost gives the host of an MCP server's URL in Squid's form, or
-// the problem with the URL.
 func mcpServerHost(raw string) (string, string) {
 	u, err := url.Parse(raw)
 	switch {
@@ -101,7 +86,6 @@ func mcpServerHost(raw string) (string, string) {
 	return host, ""
 }
 
-// checkHeader gives the problem with a header of an MCP server.
 func checkHeader(name, value string) string {
 	if !headerName.MatchString(name) {
 		return fmt.Sprintf("%q is not a header name", name)
@@ -120,8 +104,6 @@ func checkHeader(name, value string) string {
 	return ""
 }
 
-// hosts are the hosts that the file's Executions reach through Squid: its
-// allowed_hosts and the host of each MCP server.
 func (f factoryFile) hosts() []string {
 	hosts := slices.Clone(f.AllowedHosts)
 	for _, s := range f.MCPServers {
@@ -132,10 +114,6 @@ func (f factoryFile) hosts() []string {
 	return hosts
 }
 
-// resolveMCPServers gives the servers with the value of each Run secret
-// that a header names, and the values in use, each one time. The error is
-// the reason that fails the Run: a server names a Run secret that the
-// Project does not have, or a value does not open. It holds no value.
 func (s *store) resolveMCPServers(organizationID, projectID string, servers []dispatcherapi.MCPServer) (
 	[]dispatcherapi.MCPServer, []string, error) {
 	var names []string

@@ -11,8 +11,6 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// mcpTask calls the task of a new Execution of a new Run of the Project
-// 42, whose factory file has the servers.
 func mcpTask(t *testing.T, w *adminWorld, run string, servers []dispatcherapi.MCPServer) *httptest.ResponseRecorder {
 	t.Helper()
 	d, now := w.d, w.clock()
@@ -34,7 +32,6 @@ func mcpTask(t *testing.T, w *adminWorld, run string, servers []dispatcherapi.MC
 	return callTask(t, d, run+"-e")
 }
 
-// callTask sends the wrapper's task call of the Execution.
 func callTask(t *testing.T, d *Dispatcher, execution string) *httptest.ResponseRecorder {
 	t.Helper()
 	e, err := d.store.execution(execution)
@@ -46,10 +43,6 @@ func callTask(t *testing.T, d *Dispatcher, execution string) *httptest.ResponseR
 	return rec
 }
 
-// The task puts the value of each Run secret in each header that names
-// it, and gives each value in Secrets one time. A $ with no braces stays
-// as it is. A value that does not open fails the Run, with no value in
-// the reason.
 func TestTheTaskResolvesEachRunSecretAndAValueThatDoesNotOpenFailsTheRun(t *testing.T) {
 	w := newAdminWorld(t)
 	d := w.d
@@ -96,11 +89,6 @@ func TestTheTaskResolvesEachRunSecretAndAValueThatDoesNotOpenFailsTheRun(t *test
 	}
 }
 
-// The wrapper sends the task call again when it did not get the answer.
-// When an Admin deleted a Run secret between the two calls, the second
-// call does not end the started Execution: it answers 503, and the
-// wrapper tries again. After the Admin sets the secret again, the call
-// gives the new value.
 func TestASecondTaskCallAfterADeleteOfARunSecretDoesNotEndTheExecution(t *testing.T) {
 	w := newAdminWorld(t)
 	d := w.d

@@ -246,10 +246,6 @@ func TestATakeOverOfARunningRunContinuesTheAgentSessionInATerminalOnTheSameMachi
 	}
 }
 
-// The take-over of an Issue or a Monitor Run keeps its MCP servers: the
-// harness gets the MCP configuration of the headless form, with the
-// Factory file's servers and SolidTrace's, and the take-over Execution's
-// own MCP token in a file that the run user reads.
 func TestATakeOverOfAnIssueRunKeepsItsMCPServersWithTheTakeOversToken(t *testing.T) {
 	env, ana := newEnv(t)
 	env.Forge.Push("example/shop", "main", map[string]string{factoryFile(""): linearServer}, "The Linear server")
@@ -286,8 +282,6 @@ func TestATakeOverOfAnIssueRunKeepsItsMCPServersWithTheTakeOversToken(t *testing
 	}
 }
 
-// The take-over of a person's Run, which has no MCP token, gets the
-// Factory file's MCP servers in its --mcp-config.
 func TestATakeOverOfAPersonsRunGetsTheFactoryFilesMCPServers(t *testing.T) {
 	env, ana := newEnv(t)
 	env.Forge.Push("example/shop", "main", map[string]string{factoryFile(""): linearServer}, "The Linear server")

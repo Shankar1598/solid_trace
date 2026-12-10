@@ -40,8 +40,6 @@ func wantNote(t *testing.T, env *factorytest.Env, taskList bool) {
 	}
 }
 
-// runStarts are the ways to start a Run of the Project shop, other than an
-// Issue or a Monitor. Each gives the Run's id.
 var runStarts = map[string]func(t *testing.T, env *factorytest.Env, ana *factorytest.Person) string{
 	"a person": func(t *testing.T, env *factorytest.Env, ana *factorytest.Person) string {
 		return start(t, env, ana, "Fix the cart total")

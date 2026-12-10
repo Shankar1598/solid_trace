@@ -611,10 +611,6 @@ func TestAfterALostSaveAnswerTheNextChangeGoesFromTheStoredVersion(t *testing.T)
 	}
 }
 
-// A memory file that holds the value of a Run secret: the Dispatcher
-// stores it masked. After a lost answer of its save, the wrapper finds the
-// stored version, so the next save sends nothing, and a change goes from
-// that version.
 func TestAfterALostSaveAnswerOfAMaskedFileTheWrapperFindsTheStoredVersion(t *testing.T) {
 	const value = "lin_api_memory-value"
 	m, fake, dir, _ := memoryOf(t, dispatcherapi.MemoryFile{Name: "db.md", Text: "one", Version: 2})

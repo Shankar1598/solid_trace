@@ -18,8 +18,6 @@ import (
 	"github.com/solidtrace/factory/internal/fakeharness"
 )
 
-// The MCP servers of the factory file, with the Project's Run secrets.
-
 const linearServer = `
 [[mcp_servers]]
 name = "linear"
@@ -29,7 +27,6 @@ headers = { Authorization = "Bearer ${LINEAR_TOKEN}", "X-Team" = "shop" }
 
 const linearToken = "lin_api_value-for-the-mcp-tests"
 
-// docsServer is an MCP server with no header: it needs no Run secret.
 const docsServer = `
 [[mcp_servers]]
 name = "docs"
@@ -38,7 +35,6 @@ url = "https://` + docsHost + `/mcp"
 
 const docsHost = "mcp.docs.example.org"
 
-// setRunSecret sets the Run secret name of the Project shop, as an Admin.
 func setRunSecret(t *testing.T, env *factorytest.Env, name, value string) {
 	t.Helper()
 	a := env.Admin().API("PUT", "/api/v1/projects/shop/secrets/"+name, dispatcherapi.SetRunSecret{Value: value})
@@ -47,8 +43,6 @@ func setRunSecret(t *testing.T, env *factorytest.Env, name, value string) {
 	}
 }
 
-// wantLinear fails the test unless the task has the linear server with
-// the value of LINEAR_TOKEN in its header, and the value in Secrets.
 func wantLinear(t *testing.T, task dispatcherapi.Task) {
 	t.Helper()
 	want := []dispatcherapi.MCPServer{{Name: "linear", URL: "https://mcp.linear.app/mcp",
@@ -59,7 +53,6 @@ func wantLinear(t *testing.T, task dispatcherapi.Task) {
 	}
 }
 
-// harnessMCPServer is a server of the harness's MCP configuration.
 type harnessMCPServer struct {
 	Type          string            `json:"type"`
 	URL           string            `json:"url"`
@@ -67,20 +60,14 @@ type harnessMCPServer struct {
 	HeadersHelper string            `json:"headersHelper"`
 }
 
-// copyMCPConfig is the shell command that copies the harness's
-// --mcp-config to the file kept.
 func copyMCPConfig(kept string) string {
 	return `cp "$` + fakeharness.EnvMCPConfig + `" ` + kept
 }
 
-// keepMCPConfig is a step that copies the harness's --mcp-config to the
-// file kept.
 func keepMCPConfig(kept string) string {
 	return shell(copyMCPConfig(kept))
 }
 
-// keptMCPServers are the servers of the MCP configuration that
-// keepMCPConfig kept.
 func keptMCPServers(t *testing.T, kept string) map[string]harnessMCPServer {
 	t.Helper()
 	var config struct {
@@ -96,9 +83,6 @@ func keptMCPServers(t *testing.T, kept string) map[string]harnessMCPServer {
 	return config.MCPServers
 }
 
-// wantHarnessLinear fails the test unless the harness's MCP servers are
-// linear with the value of LINEAR_TOKEN in its header and, for an Issue or
-// a Monitor Run (solidtrace), SolidTrace's server.
 func wantHarnessLinear(t *testing.T, servers map[string]harnessMCPServer, solidtrace bool) {
 	t.Helper()
 	want := harnessMCPServer{Type: "http", URL: "https://mcp.linear.app/mcp",
@@ -118,10 +102,6 @@ func wantHarnessLinear(t *testing.T, servers map[string]harnessMCPServer, solidt
 	}
 }
 
-// Each way that starts a task Run gives its Execution the factory file's
-// MCP servers with the Run secrets in their headers, and the harness gets
-// them in its --mcp-config. An Issue or a Monitor Run also keeps its MCP
-// token of SolidTrace.
 func TestEachTaskRunGetsTheMCPServersWithTheRunSecrets(t *testing.T) {
 	starts := maps.Clone(runStarts)
 	for name, attributes := range map[string]map[string]string{
@@ -151,8 +131,6 @@ func TestEachTaskRunGetsTheMCPServersWithTheRunSecrets(t *testing.T) {
 	}
 }
 
-// The host of each MCP server is in Squid's allowlist with no
-// allowed_hosts line for it.
 func TestTheHostOfAnMCPServerIsInTheAllowlist(t *testing.T) {
 	env, ana := newEnv(t)
 	env.Forge.Push("example/shop", "main", map[string]string{factoryFile(""): linearServer}, "The Linear server")
@@ -166,10 +144,6 @@ func TestTheHostOfAnMCPServerIsInTheAllowlist(t *testing.T) {
 const missingLinearToken = "the Factory file's MCP server linear needs the Run secret LINEAR_TOKEN: " +
 	"an Admin sets it with solidtrace projects secrets set"
 
-// A Run whose MCP server names a Run secret that the Project does not
-// have fails at its dispatch with the reason, before a machine starts.
-// After a delete of the secret, the next Run fails so too. When the
-// delete comes after the dispatch, the task call fails the Run.
 func TestAnMCPServerWithNoRunSecretFailsTheRunWithTheReason(t *testing.T) {
 	env, ana := newEnv(t)
 	env.Forge.Push("example/shop", "main", map[string]string{factoryFile(""): linearServer}, "The Linear server")
@@ -203,10 +177,6 @@ func TestAnMCPServerWithNoRunSecretFailsTheRunWithTheReason(t *testing.T) {
 	}
 }
 
-// The agent can read the value of a Run secret (its MCP configuration has
-// it) and write it. What the wrapper sends out of the machine has '*' of
-// the same length in its place: the uploaded Agent session and its
-// artifacts, the report, and the PR's title and description.
 func TestTheValueOfARunSecretIsMaskedInWhatTheWrapperSends(t *testing.T) {
 	env, ana := newEnv(t)
 	env.Forge.Push("example/shop", "main", map[string]string{factoryFile(""): linearServer}, "The Linear server")
@@ -243,9 +213,6 @@ func TestTheValueOfARunSecretIsMaskedInWhatTheWrapperSends(t *testing.T) {
 	}
 }
 
-// A value with '&', '<' or '>' is masked in the report and in the PR's
-// title and description. The calls to the Dispatcher have no HTML
-// escapes, so their JSON has the value as the mask finds it.
 func TestAValueWithHTMLCharactersIsMaskedInTheReportAndThePR(t *testing.T) {
 	const value = "lin&api<v>-value"
 	env, ana := newEnv(t)
@@ -268,8 +235,6 @@ func TestAValueWithHTMLCharactersIsMaskedInTheReportAndThePR(t *testing.T) {
 	}
 }
 
-// A delete of a Run secret applies at the next Execution: a running
-// Execution keeps the MCP servers that it got, and its Run ends done.
 func TestARunningExecutionKeepsItsMCPServersAfterTheRunSecretIsDeleted(t *testing.T) {
 	env, ana := newEnv(t)
 	env.Forge.Push("example/shop", "main", map[string]string{factoryFile(""): linearServer}, "The Linear server")
@@ -288,14 +253,11 @@ func TestARunningExecutionKeepsItsMCPServersAfterTheRunSecretIsDeleted(t *testin
 	wantHarnessLinear(t, keptMCPServers(t, kept), false)
 }
 
-// A Run secret whose value does not open with the Dispatcher's key fails
-// the Run at its dispatch with the reason, before a machine starts.
 func TestARunSecretThatDoesNotOpenFailsTheRunAtItsDispatch(t *testing.T) {
 	env, ana := newEnv(t)
 	env.Forge.Push("example/shop", "main", map[string]string{factoryFile(""): linearServer}, "The Linear server")
 	setRunSecret(t, env, "LINEAR_TOKEN", linearToken)
 	setRunSecret(t, env, "NOTION_TOKEN", "ntn_value-for-the-mcp-tests")
-	// A sealed value opens only for its own name.
 	db, err := sql.Open("sqlite3", "file:"+env.Config.Database+"?_busy_timeout=5000")
 	if err != nil {
 		t.Fatal(err)
@@ -317,9 +279,6 @@ func TestARunSecretThatDoesNotOpenFailsTheRunAtItsDispatch(t *testing.T) {
 	}
 }
 
-// A dev environment runs no agent: its task has no MCP server and no Run
-// secret, and an MCP server whose Run secret the Project does not have
-// does not stop it.
 func TestADevEnvironmentGetsNoMCPServerAndNoRunSecret(t *testing.T) {
 	env, ana := environmentEnv(t, linearServer+`
 [[mcp_servers]]

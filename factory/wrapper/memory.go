@@ -249,8 +249,6 @@ func plainName(name string) bool {
 	return name != "" && name != "." && name != ".." && !strings.ContainsAny(name, "/\x00")
 }
 
-// memoryChange is a change to send, with the hash of its text. The text
-// has the values of the Run secrets masked, as the Dispatcher stores it.
 type memoryChange struct {
 	dispatcherapi.MemoryChange
 	hash string
@@ -382,9 +380,6 @@ func (m *memorySync) changes() ([]memoryChange, error) {
 			m.setNote(&s.note, name+": not saved: "+err.Error())
 			continue
 		}
-		// The Dispatcher stores the text with the values of the Run
-		// secrets masked (client.send). Each hash is of that text, so that
-		// it compares with the Dispatcher's hash.
 		text = string(m.client.mask.bytes([]byte(text)))
 		hash := dispatcherapi.TextSHA256(text)
 		switch {

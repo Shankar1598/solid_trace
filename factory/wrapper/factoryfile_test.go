@@ -423,7 +423,6 @@ func TestAFailedSquidReloadFailsARunThatNeedsAnExtraHostAndTheNextChangeReloadsA
 	// A Run with no extra host does not need the reload.
 	runDone(t, env, ana)
 
-	// The host of an MCP server is an extra host too.
 	for _, file := range []string{docsServer, `allowed_hosts = ["api.stripe.com"]`} {
 		env.Forge.Push("example/shop", "main", map[string]string{factoryFile(""): file}, "Extra hosts")
 		run := waitFor(t, env, ana, start(t, env, ana, "Fix the cart"), dispatcherapi.StateFailed)

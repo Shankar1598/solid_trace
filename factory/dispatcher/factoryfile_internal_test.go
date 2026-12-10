@@ -107,9 +107,6 @@ func TestTheLimitsOfAFactoryFileAreOneMinuteOrMoreInWholeSeconds(t *testing.T) {
 	}
 }
 
-// [[mcp_servers]] gives each server with its headers as the file has
-// them: the ${NAME} of a header value stays until the task call. Each
-// server's host joins the hosts of the allowlist.
 func TestTheMCPServersOfAFactoryFileKeepTheirRunSecretNames(t *testing.T) {
 	d := &Dispatcher{}
 	f, problem := d.parseFactoryFile([]byte(`allowed_hosts = ["api.stripe.com"]
@@ -135,7 +132,6 @@ url = "https://MCP.Example.com:443/mcp"
 	}
 }
 
-// A file whose MCP server is not valid fails with the reason.
 func TestAnMCPServerThatIsNotValidFailsTheFactoryFile(t *testing.T) {
 	d := &Dispatcher{}
 	server := func(name, url, headers string) string {

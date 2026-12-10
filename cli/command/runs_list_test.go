@@ -50,7 +50,6 @@ func dispatcherCLI(t *testing.T, handler http.HandlerFunc, args ...string) (int,
 	return dispatcherCLIIn(t, nil, handler, args...)
 }
 
-// dispatcherCLIIn is dispatcherCLI with stdin.
 func dispatcherCLIIn(t *testing.T, stdin io.Reader, handler http.HandlerFunc, args ...string) (int, string, string) {
 	t.Helper()
 	dispatcher := httptest.NewServer(handler)

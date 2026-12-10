@@ -12,42 +12,20 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// The Run secrets of a Project: named values that the MCP servers of the
-// Factory file use in the task Runs of the Project. Each member of the
-// Organization lists the names, with who set each and when. Only an
-// Admin sets and deletes them. No answer, log line, run event or error
-// text holds a value: nobody reads a value back. Only the Dispatcher
-// opens them (resolveMCPServers): at the dispatch of a task Run's
-// Execution, to fail the Run when one is missing, and at its task call,
-// which gives the values to the wrapper.
-//
-// A secret belongs to the SolidTrace Project id, not to its slug, as the
-// Factory settings do: it follows the Project when its slug changes, and
-// a new Project that takes the slug of a deleted Project does not get
-// its secrets.
-
-// runSecretName is the form of a Run secret's name, such as LINEAR_TOKEN.
 var runSecretName = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,63}$`)
 
 const badRunSecretName = "a Run secret's name is 1 to 64 capital letters, digits and _, and starts with a letter, " +
 	"such as LINEAR_TOKEN"
 
-// minRunSecret is the length of the shortest Run secret value. The
-// wrapper changes each value to '*' in all that it sends (its mask). A
-// short value, such as 42 or id, is also in JSON keys and numbers, so its
-// mask would break each call to the Dispatcher and each transcript line.
 const minRunSecret = 8
 
 var shortRunSecret = fmt.Sprintf("a Run secret's value has at least %d characters, because the wrapper masks each "+
 	"value in what it sends. Write a header value that is not secret in the Factory file", minRunSecret)
 
-// runSecretPurpose is the purpose of a sealed Run secret, so that a
-// sealed value copied to another Project's or name's row does not open.
 func runSecretPurpose(organizationID, projectID, name string) string {
 	return "run secret " + organizationID + "/" + projectID + "/" + name
 }
 
-// runSecretNamed gives the request's {name}, or answers 400.
 func runSecretNamed(w http.ResponseWriter, r *http.Request) (string, bool) {
 	name := r.PathValue("name")
 	if !runSecretName.MatchString(name) {
@@ -153,7 +131,6 @@ func (s *store) deleteRunSecret(organizationID, projectID, name string) error {
 	return err
 }
 
-// runSecrets lists the Project's Run secrets by name, with no value.
 func (s *store) runSecrets(organizationID, projectID string) ([]dispatcherapi.RunSecret, error) {
 	rows, err := s.db.Query(`SELECT name, set_by_id, set_by_name, set_at FROM run_secrets
 		WHERE organization_id = ? AND project_id = ? ORDER BY name`, organizationID, projectID)
@@ -174,9 +151,6 @@ func (s *store) runSecrets(organizationID, projectID string) ([]dispatcherapi.Ru
 	return secrets, rows.Err()
 }
 
-// openRunSecrets opens the Project's Run secrets of the names, for the
-// task of an Execution. A name that the Project does not have is not in
-// the map: the caller says which MCP server needs it.
 func (s *store) openRunSecrets(organizationID, projectID string, names []string) (map[string]string, error) {
 	values := make(map[string]string, len(names))
 	for _, name := range names {
