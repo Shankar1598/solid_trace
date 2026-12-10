@@ -1,25 +1,3 @@
-// Command localfakes is the fake Forge and the fake Tracker of the local
-// factory stack (factory/local/README.md): the Seam 3 fakes in a container,
-// on fixed ports, so that the Dispatcher and the agent machine reach them
-// by their service names.
-//
-// Its environment:
-//
-//	FAKES_FORGE_LISTEN    the fake Forge's address (default :80)
-//	FAKES_FORGE_URL       its base URL, as the other containers reach it (default http://forge)
-//	FAKES_TRACKER_LISTEN  the fake Tracker's (fake Linear's) address (default :8080)
-//	FAKES_TRACKER_URL     its base URL (default http://tracker:8080)
-//	FAKES_REPOS           the repositories to make, "workspace/name" separated by spaces
-//	FAKES_REPO_FILES      a directory: its files are the first commit of each repository
-//	FAKES_SUBMODULES      the submodules to add, "workspace/name:path=workspace/sub" separated
-//	                      by spaces: a new repository sub, at path on the main branch of name,
-//	                      with a relative URL in .gitmodules
-//	FAKES_PERSON_TOKENS   the people's own forge tokens (the Personal Bitbucket token of a dev
-//	                      environment), "token=person" separated by spaces
-//
-// The fake Forge's token is fakeforge's test token: the stack is local, and
-// the fake holds no real data. The process keeps its repositories in a
-// temporary directory, and deletes them when it stops (SIGTERM or SIGINT).
 package main
 
 import (
@@ -93,8 +71,6 @@ func listen(t *processTB, addr string) net.Listener {
 	return l
 }
 
-// readFiles gives each file under dir by its path relative to dir (nil
-// when dir is "": the fake Forge then makes a README).
 func readFiles(dir string) (map[string]string, error) {
 	if dir == "" {
 		return nil, nil
@@ -115,10 +91,7 @@ func readFiles(dir string) (map[string]string, error) {
 	return files, err
 }
 
-// processTB is the testing.TB that the fakes need, for a process: a
-// failure stops the process, and the cleanups run at the end.
 type processTB struct {
-	// TB is nil: it gives the type testing.TB's private method.
 	testing.TB
 	mu       sync.Mutex
 	cleanups []func()
@@ -155,7 +128,6 @@ func (p *processTB) Fatalf(format string, args ...any) {
 	os.Exit(1)
 }
 
-// cleanup runs the cleanups one time, last first.
 func (p *processTB) cleanup() {
 	p.mu.Lock()
 	cleanups := p.cleanups

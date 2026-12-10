@@ -14,14 +14,8 @@ import (
 	"github.com/solidtrace/factory/internal/fakesource"
 )
 
-// Bitbucket's webhook gives the PR outcome at once: pullrequest:fulfilled
-// and pullrequest:rejected queue a reconcile of the PR, which reads the
-// PR's state from the forge, records the outcome and closes the Run. The
-// 5-minute check stays as the backstop.
-
 const forgeSecret = "the-bitbucket-webhook-secret"
 
-// queued gives the "queued" of a webhook's 200 answer.
 func queued(t *testing.T, a factorytest.Answer) bool {
 	t.Helper()
 	var got struct {
@@ -41,8 +35,6 @@ func TestAFulfilledWebhookGivesThePROutcomeMergedAndClosesTheRunBeforeTheNextChe
 	env.CheckClosedRuns()
 	notClosed(t, env, ana, id, "before the merge")
 
-	// The clock does not move, so the 5-minute check does not run again:
-	// only the webhook can give the outcome.
 	env.Forge.SetState("example/shop", pr.ID, "MERGED")
 	a := env.ForgeWebhook(path, forgeSecret, "{req-1}", fakeforge.EventPRFulfilled, env.Forge.PRWebhook("example/shop", pr.ID))
 	if a.Status != 200 || !queued(t, a) {
@@ -54,7 +46,6 @@ func TestAFulfilledWebhookGivesThePROutcomeMergedAndClosesTheRunBeforeTheNextChe
 		t.Errorf("the Run has the PR outcome %q and is closed at %v, want merged at %s", run.PROutcome, run.ClosedAt,
 			env.Clock.Now())
 	}
-	// The close deletes the WIP ref after the closed event.
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
 		if _, ok := env.Forge.Ref("example/shop", wip); !ok {
 			break
@@ -65,9 +56,6 @@ func TestAFulfilledWebhookGivesThePROutcomeMergedAndClosesTheRunBeforeTheNextChe
 	}
 }
 
-// barrier sends a webhook of the fake source and waits for its reconcile
-// step. The reconcile steps run one at a time in order, so each step that
-// an earlier webhook queued ran. The fake source calls no forge.
 func barrier(t *testing.T, env *factorytest.Env) {
 	t.Helper()
 	const secret = "the-barrier-secret"
@@ -107,8 +95,6 @@ func TestTheOutcomeIsTheStateThatTheForgeGivesNotTheWebhooksBody(t *testing.T) {
 	id, pr := runWithPR(t, env, ana)
 	env.CheckClosedRuns()
 
-	// A signed webhook says that the PR is merged, but the forge has it
-	// open: the Run stays open.
 	env.Forge.SetState("example/shop", pr.ID, "MERGED")
 	body := env.Forge.PRWebhook("example/shop", pr.ID)
 	env.Forge.SetState("example/shop", pr.ID, "OPEN")
@@ -118,8 +104,6 @@ func TestTheOutcomeIsTheStateThatTheForgeGivesNotTheWebhooksBody(t *testing.T) {
 	barrier(t, env)
 	notClosed(t, env, ana, id, "after a webhook of a PR that the forge has open")
 
-	// A webhook of the same PR number in another repository, and one of
-	// an absent PR, read nothing from the forge.
 	before := env.Forge.APICalls()
 	for uuid, raw := range map[string]string{
 		"{other-repo}": `{"pullrequest":{"id":` + strconv.Itoa(pr.ID) + `},"repository":{"full_name":"example/other"}}`,
@@ -154,7 +138,6 @@ func TestAWebhookWithNoValidSignatureGets401AndDoesNothing(t *testing.T) {
 	env.Forge.SetState("example/shop", pr.ID, "MERGED")
 	body := env.Forge.PRWebhook("example/shop", pr.ID)
 
-	// With no webhook secret, the connection verifies nothing.
 	if a := env.ForgeWebhook(path, forgeSecret, "{no-secret}", fakeforge.EventPRFulfilled, body); a.Status != 401 {
 		t.Errorf("a webhook to a connection with no secret: %d %s, want 401", a.Status, a.Body)
 	}
@@ -188,8 +171,6 @@ func TestAWebhookWithNoValidSignatureGets401AndDoesNothing(t *testing.T) {
 		}
 	}
 	notClosed(t, env, ana, id, "after the refused webhooks")
-	// A refused webhook keeps no delivery id: the same request UUID,
-	// signed, is not a repeat.
 	if a := env.ForgeWebhook(path, forgeSecret, "{req}", fakeforge.EventPRFulfilled, body); a.Status != 200 || !queued(t, a) {
 		t.Errorf("the signed webhook after the refusals: %d %s, want 200 queued", a.Status, a.Body)
 	}
@@ -272,7 +253,6 @@ func TestARepeatedRequestUUIDDoesNothingAndTheBackstopGivesTheOutcome(t *testing
 	id, pr := runWithPR(t, env, ana)
 	env.CheckClosedRuns()
 
-	// The first delivery reads the PR while it is open.
 	body := env.Forge.PRWebhook("example/shop", pr.ID)
 	if a := env.ForgeWebhook(path, forgeSecret, "{req-1}", fakeforge.EventPRFulfilled, body); a.Status != 200 || !queued(t, a) {
 		t.Fatalf("the first delivery: %d %s, want 200 queued", a.Status, a.Body)
@@ -292,7 +272,6 @@ func TestARepeatedRequestUUIDDoesNothingAndTheBackstopGivesTheOutcome(t *testing
 	}
 	notClosed(t, env, ana, id, "after the repeat")
 
-	// The 5-minute check is the backstop.
 	env.Clock.Advance(prCheckEvery)
 	env.CheckClosedRuns()
 	closedEvent(t, env, id, dispatcherapi.StateDone, "merged", "pr_merged")

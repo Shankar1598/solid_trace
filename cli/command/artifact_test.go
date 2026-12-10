@@ -288,7 +288,6 @@ func TestArtifactAddGivesTheServersMessageWhenTheServerRefusesTheSize(t *testing
 	}
 }
 
-// artifactHelpHint is the last line of each call that artifact cannot run.
 const artifactHelpHint = "help[1]:\n  Run `solidtrace artifact --help`\n"
 
 func TestArtifactWithNoAddOrNoFileExits2BeforeItUploads(t *testing.T) {

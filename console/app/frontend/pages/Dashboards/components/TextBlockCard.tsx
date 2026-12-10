@@ -7,13 +7,6 @@ import {
 import type { TextBlock } from '@/lib/dashboards/dashboard'
 import { cn } from '@/lib/utils'
 
-/**
- * A Text block on the Dashboard: its Markdown, under its title when it has
- * one, with a menu to edit, duplicate or delete it. It runs nothing, so the
- * range, the filters and a refresh don't change it. In Edit mode the header
- * is the handle that drags the card, so a block with no title shows one
- * then.
- */
 export function TextBlockCard({ block, editing, onEdit, onDuplicate, onDelete }: {
   block: TextBlock
   editing: boolean
@@ -46,7 +39,6 @@ export function TextBlockCard({ block, editing, onEdit, onDuplicate, onDelete }:
           {menu}
         </div>
       ) : (
-        // With no title, the menu is in the text's top-right corner.
         <div className="absolute top-1 right-1 bg-card">{menu}</div>
       )}
       <div className={cn('min-h-0 flex-1 overflow-auto px-3 py-2', !title && !editing && 'pr-9')} data-text-body>

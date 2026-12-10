@@ -2,11 +2,6 @@ import { describe, expect, it } from 'vitest'
 import fixture from '../../../../test/fixtures/files/explorer_links.json'
 import { stateFromSearch, type ExplorerState, type Mode, type TimeRange, type Viz } from './explorerState'
 
-// The MCP server's links to the explorer. The Rails test of the same fixture
-// (test/mcp/logs_tools_test.rb) checks that McpTools::Links#explorer builds
-// each url; this checks that the explorer opens each in the state the agent
-// ran.
-
 interface FixtureState {
   range: { kind: string; span?: string; from?: string; to?: string }
   mode: string

@@ -5,8 +5,6 @@ class CommentSerializer
     @comment = comment
   end
 
-  # user is the member who wrote it; nil for a Factory comment, whose run
-  # is its Run's id and Run page (nil for a member's).
   def as_json(*)
     user = @comment.user
 

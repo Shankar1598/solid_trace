@@ -22,9 +22,7 @@ import (
 
 // WrittenWholeFolder is the folder under an Agent session's own folder
 // where solidtrace writes each file with a rename: the capture sends such a
-// file at once, as it is never half written. EventStore reads the Review
-// records in its review-records folder (reviewRecordFolder in
-// event_store/agentprocessing/review_record.go).
+// file at once, as it is never half written.
 const WrittenWholeFolder = "solidtrace"
 
 // UnitLimit is the largest unit: a longer line or file is sent as its
@@ -37,8 +35,6 @@ const UnitLimit = 32 << 20
 // across the cut.
 const maskReach = 8 << 10
 
-// state is what capture keeps of an Agent session between calls: each
-// file that is not .jsonl as it was at the last attempt.
 type state struct {
 	Seen map[string]seenFile `json:"seen"`
 }
@@ -50,24 +46,16 @@ type seenFile struct {
 }
 
 type upload struct {
-	c    *Capturer
-	in   Input
-	repo Repository
-	// root is the Claude project directory: the paths are relative to it.
-	root string
-	// dir is the project directory of a Run's upload: each read goes
-	// through it (RunUpload.Dir).
-	dir    *os.Root
-	server map[string]agentapi.AgentSessionFile
-	// settledBefore: a file that did not change since then is sent whole
-	// (the sweep). Zero in a hook's call.
+	c             *Capturer
+	in            Input
+	repo          Repository
+	root          string
+	dir           *os.Root
+	server        map[string]agentapi.AgentSessionFile
 	settledBefore time.Time
-	// pending is true when a file is left for a later call.
-	pending bool
-	// forRun is set for a Run's upload (UploadRun).
-	forRun *RunUpload
-	// parent is the Agent session that this one was forked from, or "".
-	parent string
+	pending       bool
+	forRun        *RunUpload
+	parent        string
 }
 
 func (u *upload) run(ctx context.Context) error {
@@ -96,9 +84,6 @@ func (u *upload) run(ctx context.Context) error {
 		var answer *agentapi.Error
 		if errors.Is(err, errNotRegular) ||
 			errors.As(err, &answer) && (answer.Status == http.StatusConflict || answer.Status == http.StatusBadRequest) {
-			// The server has other bytes than the offsets call said (the
-			// next call asks again), or refuses this path, or a Run's file
-			// is not a regular file now: the other paths still go.
 			u.c.Log("%s: %s: %v", u.in.SessionID, path, err)
 			u.pending = true
 			continue
@@ -114,9 +99,6 @@ func (u *upload) run(ctx context.Context) error {
 	return failed
 }
 
-// paths are the Agent session's files: <id>.jsonl and each regular file
-// under <id>/ (subagents, workflow agents, tool results), relative to the
-// project directory, in a fixed order.
 func (u *upload) paths() ([]string, error) {
 	paths := []string{}
 	lstat := func(name string) (fs.FileInfo, error) { return os.Lstat(filepath.Join(u.root, name)) }
@@ -136,14 +118,9 @@ func (u *upload) paths() ([]string, error) {
 			return nil, err
 		}
 	}
-	// WalkDir gives the files under each directory in lexical order.
 	return paths, nil
 }
 
-// walk adds each regular file under dir, a directory of the project
-// directory, relative to the project directory. A dir that is not there
-// adds nothing. A Run's upload walks through u.dir, so that no link takes
-// the walk out of the project directory.
 func (u *upload) walk(paths []string, dir string) ([]string, error) {
 	walk, rel := filepath.WalkDir, func(p string) (string, error) { return filepath.Rel(u.root, p) }
 	if u.dir != nil {
@@ -194,9 +171,6 @@ func (u *upload) send(ctx context.Context, unit agentapi.Unit) (agentapi.Uploade
 	return u.c.API.Upload(ctx, u.in.SessionID, unit)
 }
 
-// lines sends the whole lines of a .jsonl file after the server's end
-// offset. A file shorter than that end was trimmed: it goes again from
-// offset 0 as a new version.
 func (u *upload) lines(ctx context.Context, path string) error {
 	f, err := u.open(path)
 	if err != nil {
@@ -231,10 +205,6 @@ func (u *upload) lines(ctx context.Context, path string) error {
 	return nil
 }
 
-// nextLines reads the whole lines from offset, at most UnitLimit bytes.
-// A line longer than UnitLimit gives its first UnitLimit+maskReach bytes
-// and its full size; else size is 0. A line with no newline yet gives
-// nil. The search for the end of a long line stops when ctx ends.
 func nextLines(ctx context.Context, f *os.File, offset, end uint64) (body []byte, size uint64, err error) {
 	buf := make([]byte, min(end-offset, UnitLimit+maskReach))
 	if _, err := f.ReadAt(buf, int64(offset)); err != nil {
@@ -246,7 +216,6 @@ func nextLines(ctx context.Context, f *os.File, offset, end uint64) (body []byte
 	if len(buf) < UnitLimit {
 		return nil, 0, nil
 	}
-	// One line over UnitLimit: find its end.
 	chunk := make([]byte, 1<<20)
 	for at := offset + UnitLimit; at < end; {
 		if err := ctx.Err(); err != nil {
@@ -267,10 +236,6 @@ func nextLines(ctx context.Context, f *os.File, offset, end uint64) (body []byte
 	return nil, 0, nil
 }
 
-// whole sends a file that is not .jsonl with its hash, when the server
-// does not have that hash, and the file did not change since the last
-// attempt or the Agent session ends. A file under
-// <id>/WrittenWholeFolder/ goes at once. A new hash is a new version.
 func (u *upload) whole(ctx context.Context, path string, previous, next state) error {
 	f, err := u.open(path)
 	if err != nil {
@@ -298,7 +263,6 @@ func (u *upload) whole(ctx context.Context, path string, previous, next state) e
 	settled := !u.settledBefore.IsZero() && info.ModTime().Before(u.settledBefore)
 	atOnce := strings.HasPrefix(path, u.in.SessionID+"/"+WrittenWholeFolder+"/")
 	if previous.Seen[path] != seen && u.in.HookEventName != SessionEnd && !settled && !atOnce {
-		// It may still change: it goes at the next call if it does not.
 		u.pending = true
 		return nil
 	}
@@ -317,8 +281,6 @@ func (u *upload) whole(ctx context.Context, path string, previous, next state) e
 	return err
 }
 
-// errNotRegular is a path of a Run's Agent session that is not a regular
-// file when it is open.
 var errNotRegular = errors.New("not a regular file")
 
 // open opens a path of the Agent session. A Run's upload opens it inside
@@ -344,7 +306,6 @@ func (u *upload) open(path string) (*os.File, error) {
 	return f, nil
 }
 
-// hashOf is the content hash of f. It stops when ctx ends.
 func hashOf(ctx context.Context, f *os.File) (string, error) {
 	h := sha256.New()
 	if _, err := io.Copy(h, ctxReader{ctx, io.NewSectionReader(f, 0, 1<<62)}); err != nil {
@@ -353,7 +314,6 @@ func hashOf(ctx context.Context, f *os.File) (string, error) {
 	return "sha256:" + hex.EncodeToString(h.Sum(nil)), nil
 }
 
-// ctxReader stops a read when its context ends.
 type ctxReader struct {
 	ctx context.Context
 	r   io.Reader
@@ -378,8 +338,6 @@ func (u *upload) readState() state {
 	return s
 }
 
-// writeState keeps what this call saw. A call that stopped early keeps
-// what it did not reach as the previous call saw it.
 func (u *upload) writeState(next, previous state, stopped bool) error {
 	if stopped {
 		for path, seen := range previous.Seen {

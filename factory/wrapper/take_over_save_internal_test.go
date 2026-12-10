@@ -12,10 +12,6 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// The save at the end of a take-over saves nothing for a checkout that
-// is as the clone made it. Else it saves, also when a checkpoint saved
-// the same work: its reason tells the restore that it has all the work of
-// the take-over.
 func TestTheSaveAtTheEndOfATakeOverSavesAllTheWorkOfTheTakeOver(t *testing.T) {
 	e, remote := savingExecution(t, map[string]string{"app.txt": "one\n"}, nil)
 	ctx := context.Background()
@@ -47,15 +43,11 @@ func TestTheSaveAtTheEndOfATakeOverSavesAllTheWorkOfTheTakeOver(t *testing.T) {
 	}
 }
 
-// takeOverOfEx1 is the Restore after a take-over by ana@example.com that
-// was the Execution ex1.
 func takeOverOfEx1() *dispatcherapi.Restore {
 	return &dispatcherapi.Restore{Reason: dispatcherapi.TakeOverEnded, LostAt: time.Now(), Executions: []string{"ex1"},
 		By: "ana@example.com"}
 }
 
-// restoreAfter sets up the Execution ex2 with restore, and the WIP ref of
-// remote.
 func restoreAfter(t *testing.T, remote string, restore *dispatcherapi.Restore) *execution {
 	t.Helper()
 	task := dispatcherapi.Task{RunID: saveRunID, ExecutionID: "ex2", Repository: "bitbucket.org/example/shop",
@@ -69,15 +61,10 @@ func restoreAfter(t *testing.T, remote string, restore *dispatcherapi.Restore) *
 	return e
 }
 
-// The first message after a take-over tells what came back: all the work
-// that was not committed, only the work of the last checkpoint when the
-// save at the end failed, or no changes. It claims no commit, and names
-// the files that the save left out.
 func TestTheFirstMessageAfterATakeOverTellsWhatCameBack(t *testing.T) {
 	ctx := context.Background()
 	for _, c := range []struct {
-		name string
-		// work is what the person and the wrapper did in ex1.
+		name       string
 		work       func(t *testing.T, e *execution)
 		saveFailed bool
 		want, not  []string
@@ -134,9 +121,6 @@ func TestTheFirstMessageAfterATakeOverTellsWhatCameBack(t *testing.T) {
 	}
 }
 
-// After a lost machine whose save has no changes that were not committed,
-// the first message says that the branch is at the HEAD of the save, and
-// not that changes are in the working tree.
 func TestTheFirstMessageAfterALostMachineWhoseSaveHasOnlyCommitsHasNoWorkingTreeChanges(t *testing.T) {
 	first, remote := savingExecution(t, map[string]string{"app.txt": "one\n"}, nil)
 	commitFiles(t, first.checkout, map[string]string{"app.txt": "two\n"}, "The agent's commit")
@@ -167,8 +151,6 @@ func TestTheFirstMessageAfterALostMachineWhoseSaveHasOnlyCommitsHasNoWorkingTree
 	}
 }
 
-// expectNote checks that the first message has each text of want, and none
-// of not.
 func expectNote(t *testing.T, e *execution, want, not []string) {
 	t.Helper()
 	for _, text := range want {
@@ -183,8 +165,6 @@ func expectNote(t *testing.T, e *execution, want, not []string) {
 	}
 }
 
-// A person who discarded a change that a checkpoint saved committed
-// nothing, and the first message claims no commit.
 func TestTheFirstMessageClaimsNoCommitOfAPersonWhoDiscardedTheWork(t *testing.T) {
 	ctx := context.Background()
 	first, remote := savingExecution(t, map[string]string{"app.txt": "one\n"}, nil)
@@ -202,9 +182,6 @@ func TestTheFirstMessageClaimsNoCommitOfAPersonWhoDiscardedTheWork(t *testing.T)
 	expectNote(t, e, []string{"has no changes that were not committed."}, []string{"committed all the work", "not staged"})
 }
 
-// A take-over whose only work is a file that the save leaves out still
-// saves, so that the first message names the file. A file that .gitignore
-// excludes is no work.
 func TestATakeOverWithOnlyALeftOutFileSavesAndNamesIt(t *testing.T) {
 	ctx := context.Background()
 	first, remote := savingExecution(t, map[string]string{".gitignore": "build/\n"}, nil)
@@ -223,9 +200,6 @@ func TestATakeOverWithOnlyALeftOutFileSavesAndNamesIt(t *testing.T) {
 		"The save left out these files, so they are not back: build/, big.bin."}, []string{"not staged"})
 }
 
-// The first message after an Execution whose wrapper ended with no end
-// call says so, and what came back. With no save of a take-over that has a
-// failed save, it says that the work is not back.
 func TestTheFirstMessageTellsOfALostWrapperAndOfAFailedSave(t *testing.T) {
 	ctx := context.Background()
 	first, remote := savingExecution(t, map[string]string{"app.txt": "one\n"}, nil)
@@ -242,7 +216,6 @@ func TestTheFirstMessageTellsOfALostWrapperAndOfAFailedSave(t *testing.T) {
 		Executions: []string{"ex0", "ex1"}}), []string{"the wrapper of this Run's last Execution ended with no end call",
 		"Your work is back", "at the end of the take-over"}, []string{"the machine of"})
 
-	// The save of an older take-over is not that of the last one.
 	older := &dispatcherapi.Restore{Reason: dispatcherapi.TakeOverEnded, LostAt: time.Now(),
 		Executions: []string{"ex0", "ex1"}, By: "ben@example.com"}
 	expectNote(t, restoreAfter(t, remote, older), []string{"the take-over of this Run by ben@example.com ended",

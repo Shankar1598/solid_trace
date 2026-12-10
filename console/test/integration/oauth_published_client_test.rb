@@ -3,12 +3,6 @@
 require "test_helper"
 require "webmock/minitest"
 
-# Sign-in through the browser for a client whose client_id is the HTTPS URL
-# of its published description (a Client ID Metadata Document), as Claude
-# Code uses. Console fetches the description only for a signed-in user,
-# with SSRF guards and limits, keeps a copy, and the token endpoint uses
-# that copy. WebMock serves the description; the host's addresses come from
-# a stubbed resolver.
 class OauthPublishedClientTest < ActionDispatch::IntegrationTest
   include IntegrationTestHelper
   include PasskeyTestHelper
@@ -39,8 +33,6 @@ class OauthPublishedClientTest < ActionDispatch::IntegrationTest
     Oauth::PublishedDescription.limit_store = nil
     Oauth::PublishedDescription.time_limit = Oauth::PublishedDescription::TIMEOUT
   end
-
-  # Before sign-in: the form check only
 
   test "before sign-in a published client gets only the form check, and no request goes out" do
     get oauth_authorize_url(authorize_params)
@@ -83,8 +75,6 @@ class OauthPublishedClientTest < ActionDispatch::IntegrationTest
     end
   end
 
-  # After sign-in: the fetch and the checks
-
   test "a description that names another client_id, lacks the redirect URI, or is for a confidential client shows the error page" do
     sign_in_as @user
     {
@@ -97,7 +87,6 @@ class OauthPublishedClientTest < ActionDispatch::IntegrationTest
       { token_endpoint_auth_method: "client_secret_post" } => /confidential client/,
       { token_endpoint_auth_method: "private_key_jwt" } => /confidential client/,
     }.each_with_index do |(changes, message), index|
-      # Each case has its own client_id, so no earlier case's copy is used.
       client_id = "https://client.example.com/clients/#{index}.json"
       stub_request(:get, client_id).to_return(status: 200, body: description(client_id: client_id, **changes).to_json,
                                               headers: { "Content-Type" => "application/json" })
@@ -265,8 +254,6 @@ class OauthPublishedClientTest < ActionDispatch::IntegrationTest
     assert_equal "Claude Code", approval_page.dig("client", "name")
   end
 
-  # The kept copy
-
   test "Console does not fetch again before the cache time, and fetches again on the page after it" do
     publish(headers: { "Cache-Control" => "public, max-age=3600" })
     sign_in_as @user
@@ -296,7 +283,7 @@ class OauthPublishedClientTest < ActionDispatch::IntegrationTest
 
       [ [ lasts - 1.minute, 1 ], [ lasts + 1.minute, 2 ] ].each do |later, fetches|
         travel(later) do
-          sign_in_as @user # A Session does not last 24 hours.
+          sign_in_as @user
           approval_page(client_id: client_id)
         end
         assert_requested :get, client_id, times: fetches
@@ -319,7 +306,7 @@ class OauthPublishedClientTest < ActionDispatch::IntegrationTest
     publish
     code = approved_code
     stub_request(:get, CLIENT_ID).to_raise(Errno::ECONNREFUSED)
-    travel 2.hours # The copy is old; the token endpoint still does not fetch.
+    travel 2.hours
     travel_back
     WebMock.reset_executed_requests!
 
@@ -336,7 +323,7 @@ class OauthPublishedClientTest < ActionDispatch::IntegrationTest
     old = response.parsed_body["refresh_token"]
     stub_request(:get, CLIENT_ID).to_raise(Errno::ECONNREFUSED)
     WebMock.reset_executed_requests!
-    travel 2.hours # The copy was fresh for 1 hour.
+    travel 2.hours
     assert_not Oauth::Client.find_by!(client_id: CLIENT_ID).fresh?
 
     post oauth_token_url, params: { grant_type: "refresh_token", refresh_token: old, client_id: CLIENT_ID }
@@ -356,8 +343,6 @@ class OauthPublishedClientTest < ActionDispatch::IntegrationTest
     assert_not_requested :get, CLIENT_ID
   end
 
-  # Fetch limits
-
   test "fetches are limited to 10 in 3 minutes for each user" do
     Oauth::PublishedDescription.limit_store = ActiveSupport::Cache::MemoryStore.new
     sign_in_as @user
@@ -371,10 +356,8 @@ class OauthPublishedClientTest < ActionDispatch::IntegrationTest
     assert_match(/too many clients/, error_page(client_id: "https://client.example.com/clients/10.json"))
     assert_not_requested :get, "https://client.example.com/clients/10.json"
 
-    # A kept fresh copy needs no fetch, so it is not limited.
     approval_page(client_id: "https://client.example.com/clients/0.json")
 
-    # Another user is not limited.
     other = create(:user, email: "bob@example.com")
     create(:organization_user, organization: @acme, user: other)
     open_console_at
@@ -452,8 +435,6 @@ class OauthPublishedClientTest < ActionDispatch::IntegrationTest
     assert_nil response.headers["X-Inertia-Location"]
   end
 
-  # The full browser grant
-
   test "the full browser grant with a published client ends in a working POST /mcp whoami" do
     freeze_time
     secret = with_authenticator_app
@@ -518,7 +499,6 @@ class OauthPublishedClientTest < ActionDispatch::IntegrationTest
       grant_types: %w[authorization_code refresh_token], token_endpoint_auth_method: "none" }.merge(changes).compact
   end
 
-  # Serves the description at url, with headers.
   def publish(url = CLIENT_ID, headers: { "Cache-Control" => "max-age=3600" }, **changes)
     stub_request(:get, url).to_return(status: 200, body: description(client_id: url, **changes).to_json,
                                       headers: { "Content-Type" => "application/json" }.merge(headers))
@@ -529,7 +509,6 @@ class OauthPublishedClientTest < ActionDispatch::IntegrationTest
       code_challenge_method: "S256", scope: "mcp", resource: RESOURCE, state: state }
   end
 
-  # The approval page's props, for a signed-in user.
   def approval_page(**options)
     get oauth_authorize_url(authorize_params(**options)), headers: inertia_headers
     assert_response :ok
@@ -542,12 +521,10 @@ class OauthPublishedClientTest < ActionDispatch::IntegrationTest
                               headers: inertia_headers
   end
 
-  # The query of the URL that the last Approve sent the browser to.
   def redirect_query
     URI.decode_www_form(URI(response.headers["X-Inertia-Location"]).query).to_h
   end
 
-  # A code from a signed-in Approve.
   def approved_code
     sign_in_as @user
     approve(approval_page["request"])
@@ -566,9 +543,6 @@ class OauthPublishedClientTest < ActionDispatch::IntegrationTest
     post mcp_url, params: { jsonrpc: "2.0", id: 1, method: method, params: params }.to_json, headers: headers
   end
 
-  # Runs the block with a plain-HTTP host on this computer in place of the
-  # client's HTTPS host. The host reads the request, then reply writes the
-  # answer to the socket. The block's value is returned.
   def serve_locally(reply)
     server = TCPServer.new("127.0.0.1", 0)
     host = Thread.new do
@@ -594,7 +568,6 @@ class OauthPublishedClientTest < ActionDispatch::IntegrationTest
     server&.close
   end
 
-  # The error page's message, for a signed-in user; it never redirects.
   def error_page(**options)
     get oauth_authorize_url(authorize_params(**options)), headers: inertia_headers
     assert_response :bad_request

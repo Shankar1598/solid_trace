@@ -36,23 +36,13 @@ func main() {
 	run(ctx, cfg)
 }
 
-// run serves EventStore on cfg until ctx is done, and then shuts it down.
-//
-// It opens the stores on local disk and the ingest port first, and runs the
-// steps that need ClickHouse in the background (clickHouseStart). Ingest
-// writes only into Pebble, so a ClickHouse that is slow to start, as after a
-// restart of the machine, does not stop it.
 func run(ctx context.Context, cfg *config.Config) {
-	// Initialize storage
 	pebbleWriter, err := storage.NewPebbleWriter(cfg)
 	if err != nil {
 		logger.L.Fatal("Failed to open Pebble", "error", err)
 	}
 	defer pebbleWriter.Close()
 
-	// Event processing stores Events' rows in ClickHouse, and Event reads
-	// read them there. Log processing inserts Logs into it, and Log rows,
-	// single Logs, Match monitors and Fields read them there.
 	clickHouse, err := storage.NewClickHouse(cfg.ClickHouse, cfg.ObjectStore)
 	if err != nil {
 		logger.L.Fatal("Failed to open ClickHouse", "error", err)
@@ -72,14 +62,12 @@ func run(ctx context.Context, cfg *config.Config) {
 		logger.L.Fatal("Failed to open the Artifacts", "error", err)
 	}
 
-	// Initialize Message Queue Writer (for Event Store -> Rails)
 	messageQueueWriter, err := storage.NewMessageQueueWriter(cfg.MessageQueuePath)
 	if err != nil {
 		logger.L.Fatal("Failed to open Message Queue Writer", "error", err)
 	}
 	defer messageQueueWriter.Close()
 
-	// Initialize auth
 	projectAuth, err := auth.NewProjectAuth(cfg.SQLitePath)
 	if err != nil {
 		logger.L.Fatal("Failed to connect to SQLite", "error", err)
@@ -92,21 +80,16 @@ func run(ctx context.Context, cfg *config.Config) {
 	}
 	defer consoleSettings.Close()
 
-	// The Event cleanup never runs inside a batch: they share batchLock.
 	var batchLock sync.Mutex
 	processor := processing.New(pebbleWriter, clickHouse, messageQueueWriter, sqliteWriter, &batchLock)
-	// Deletes a deleted Project's Events, holding batchLock while it does.
 	eventCleanup := processing.NewCleanup(pebbleWriter, clickHouse, sqliteWriter, consoleSettings, &batchLock, clock.System{})
 	logTransforms := logtransform.New(consoleSettings, clock.System{})
 	logProcessor := logprocessing.New(pebbleWriter, clickHouseLogs, logTransforms, clock.System{})
 	spanProcessor := spanprocessing.New(pebbleWriter, clickHouse)
-	// The parse makes each line that Agent file processing stores into a
-	// Log of the Agent Project, with no Log transform.
 	agentParser := agentprocessing.NewParser(pebbleWriter, clickHouseLogs, consoleSettings)
 	agentFileProcessor := agentprocessing.New(pebbleWriter, clickHouse, agentParser.Notify)
 	sqlQueries := storage.NewClickHouseSQL(clickHouse, storage.DefaultSQLLimits())
 
-	// CPU profiles are written only when the file names their directory.
 	var profiler *cpuprofile.Profiler
 	if cfg.CPUProfileDir != "" {
 		if profiler, err = cpuprofile.New(cfg.CPUProfileDir, clock.System{}); err != nil {
@@ -132,12 +115,9 @@ func run(ctx context.Context, cfg *config.Config) {
 	start := newClickHouseStart(clickHouse)
 	healthHandler := handler.NewHealthHandler(pebbleWriter, start)
 
-	// Setup Fiber: public ingest and loopback-only query API on separate listeners
 	app := handler.NewIngestApp(ingestHandler, healthHandler, handler.IngestOptions{
 		IdleTimeout: cfg.IngestIdleTimeout, RefuseForwardedHTTP: cfg.IngestRefuseForwardedHTTP,
 	})
-	// The agent ingest API checks the tokens that Console makes, from its
-	// database, as Project keys are checked.
 	agentTokens, err := auth.NewTokens(cfg.SQLitePath)
 	if err != nil {
 		logger.L.Fatal("Failed to open Console's tokens", "error", err)
@@ -149,14 +129,12 @@ func run(ctx context.Context, cfg *config.Config) {
 		ConsoleURL: os.Getenv("CONSOLE_URL"), Clock: clock.System{}, Version: serverVersion(),
 	}))
 
-	// The query routes are served once the ClickHouse start has passed.
 	queryApp := fiber.New(fiber.Config{
 		DisableStartupMessage: true,
 	})
 	queryApp.Get("/health", healthHandler.Health)
 	queryApp.Use(start.serveQueries)
 
-	// The query API has no authentication, so it is only reachable from this machine.
 	queryAddr := "127.0.0.1:" + cfg.QueryPort
 	go func() {
 		logger.L.Info("Starting query server", "addr", queryAddr)
@@ -165,8 +143,6 @@ func run(ctx context.Context, cfg *config.Config) {
 		}
 	}()
 
-	// The ingest gap is measured as the ingest port opens, before the
-	// ClickHouse start, so the time that ClickHouse takes is not in it.
 	ingestGap, stopIngestBeats, err := ingestgap.Open(pebbleWriter, clock.System{})
 	if err != nil {
 		logger.L.Warn("Reading the last ingest heartbeat failed: this start holds no Monitor for an ingest gap", "error", err)
@@ -198,9 +174,6 @@ func run(ctx context.Context, cfg *config.Config) {
 	go func() {
 		defer wg.Done()
 		ingestErr = app.ShutdownWithTimeout(5 * time.Second)
-		// Ingest takes no more requests: the last ingest heartbeat, so the
-		// next start measures its gap from now, not from the end of the
-		// shutdown.
 		stopIngestBeats()
 	}()
 	go func() { defer wg.Done(); start.stop(5 * time.Second) }()
@@ -208,14 +181,10 @@ func run(ctx context.Context, cfg *config.Config) {
 	if queryErr != nil || ingestErr != nil {
 		logger.L.Error("HTTP shutdown timed out", "query_error", queryErr, "ingest_error", ingestErr)
 	}
-	// The last seconds' ingest counts are written.
 	ingestService.StopFlushingIngestCounts()
 
-	// Every later write returns ErrShuttingDown, so nothing reaches Pebble
-	// after the deferred Close.
 	pebbleWriter.StopWrites()
 
-	// Then the stores close through the defers above.
 	for _, stop := range start.workerStops() {
 		stop()
 	}
@@ -224,8 +193,6 @@ func run(ctx context.Context, cfg *config.Config) {
 	}
 }
 
-// serverVersion is the release that this binary is, as the image build sets
-// SOLIDTRACE_VERSION (v0.19.0); dev for a build from a checkout.
 func serverVersion() string {
 	if version := os.Getenv("SOLIDTRACE_VERSION"); version != "" {
 		return version

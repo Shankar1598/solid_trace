@@ -1,12 +1,5 @@
 # frozen_string_literal: true
 
-# The Review records page (Organization navigation): the newest Review
-# record of each PR that the Agent sessions of the Organization's Agent
-# Project hold, and the page of one record. ReviewRecordsView and
-# ReviewRecordView build them. Each member sees them, as each member reads
-# the Agent sessions; someone outside the Organization gets 404
-# (set_current_org). With Agent sessions off, the list tells how to turn
-# them on.
 class ReviewRecordsController < ApplicationController
   layout "dashboard"
 
@@ -19,10 +12,6 @@ class ReviewRecordsController < ApplicationController
     render inertia: "ReviewRecords/Index", props: { review_records: props }
   end
 
-  # One record: the newest of the PR of key, or the record with id, with
-  # the rounds of its PR and the Artifacts of the rounds' Agent
-  # sessions. 404 when the Organization has no Agent Project or EventStore
-  # has no such record.
   def show
     view = ReviewRecordView.new(organization: @current_org, key: params[:key], id: params[:id])
     raise ActiveRecord::RecordNotFound unless view.found?

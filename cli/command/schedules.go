@@ -13,7 +13,6 @@ import (
 	"github.com/solidtrace/cli/internal/axi"
 )
 
-// schedules is 'schedules list|get|create|update|pause|continue|delete'.
 func schedules(ctx context.Context, args []string, env Env) int {
 	verbs := []string{"list", "get", "create", "update", "pause", "continue", "delete"}
 	if len(args) == 0 || !slices.Contains(verbs, args[0]) {

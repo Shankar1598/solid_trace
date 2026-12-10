@@ -2,10 +2,6 @@
 
 require "test_helper"
 
-# CaptureSetup takes the CLI and the plugin of the instance's release only for
-# a release tag. Any other version (a development build, or text that only
-# contains a tag) gets the newest release's CLI, the plugin of main and a
-# note, because the tag goes into a shell command and into machine settings.
 class CaptureSetupTest < ActiveSupport::TestCase
   RELEASES = "https://github.com/Shankar1598/solid_trace/releases"
 
@@ -25,7 +21,6 @@ class CaptureSetupTest < ActiveSupport::TestCase
     end
   end
 
-  # With no ref, Claude Code adds the marketplace of the default branch, main.
   test "a version that is not exactly a release tag gives the newest release's CLI, the marketplace with no ref and a note" do
     [ "dev", "v0.19", "xv0.19.0", "v0.19.0y", "v0.19.0 extra", "v1.2.3;id", "v1.2.3\nid", "v0.19.0-", "" ].each do |version|
       page = props(version)
@@ -52,7 +47,6 @@ class CaptureSetupTest < ActiveSupport::TestCase
     assert_includes page[:install_prompt], "Ingest URL https://solidtrace.example.com:4443."
   end
 
-  # With no SOLIDTRACE_VERSION, the script installs the newest release.
   test "a development build's setup command and install prompt take the script and the guide of main, with no version" do
     page = props("dev")
 
@@ -64,8 +58,6 @@ class CaptureSetupTest < ActiveSupport::TestCase
     assert_not_includes page[:install_prompt], "dev"
   end
 
-  # Auto-update lets the releases run code with no person present, so the
-  # person turns it on.
   test "the setup command and the install prompt leave auto-update off" do
     page = props("v0.28.0")
 
@@ -73,7 +65,6 @@ class CaptureSetupTest < ActiveSupport::TestCase
     assert_not_includes page[:install_prompt], "auto-update"
   end
 
-  # The command goes to sh: a URL with a shell character stays one word.
   test "the setup command quotes a URL for the shell" do
     page = CaptureSetup.props(organization: @organization, version: "v0.28.0",
                               console_url: "https://solidtrace.example.com", ingest_url: "https://x.example.com/$(id)")

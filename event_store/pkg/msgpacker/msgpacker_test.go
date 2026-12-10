@@ -24,20 +24,17 @@ func TestPackUnpack(t *testing.T) {
 
 	p := New(ModeRaw)
 
-	// Pack the data (uncompressed)
 	packed, err := p.Pack(original)
 	if err != nil {
 		t.Fatalf("Pack failed: %v", err)
 	}
 
-	// Unpack the data
 	var unpacked TestStruct
 	err = p.Unpack(packed, &unpacked)
 	if err != nil {
 		t.Fatalf("Unpack failed: %v", err)
 	}
 
-	// Verify the data matches
 	if unpacked.Message != original.Message {
 		t.Errorf("Message mismatch: got %s, want %s", unpacked.Message, original.Message)
 	}
@@ -53,7 +50,6 @@ func TestPackUnpack(t *testing.T) {
 }
 
 func TestPackAlwaysUsesRawMarker(t *testing.T) {
-	// Even large payloads should be uncompressed with ModeRaw
 	largeData := make(map[string]string)
 	for i := 0; i < 1000; i++ {
 		largeData[string(rune(i))] = "some data that would normally compress"
@@ -71,14 +67,12 @@ func TestPackAlwaysUsesRawMarker(t *testing.T) {
 		t.Fatalf("Pack failed: %v", err)
 	}
 
-	// First byte should be the raw marker
 	if packed[0] != markerRaw {
 		t.Errorf("Expected raw marker (%d), got %d", markerRaw, packed[0])
 	}
 }
 
 func TestPackAndCompressUsesZstd(t *testing.T) {
-	// Create a large payload
 	largeData := make(map[string]string)
 	for i := 0; i < 1000; i++ {
 		largeData[string(rune(i))] = "some data that will make this large enough for compression"
@@ -92,18 +86,15 @@ func TestPackAndCompressUsesZstd(t *testing.T) {
 
 	p := New(ModeZstd)
 
-	// Pack with defaults (Zstd, Level 3, 10KB threshold)
 	packed, err := p.Pack(large)
 	if err != nil {
 		t.Fatalf("Pack failed: %v", err)
 	}
 
-	// First byte should be the zstd marker
 	if packed[0] != markerZstd {
 		t.Errorf("Expected zstd marker (%d), got %d", markerZstd, packed[0])
 	}
 
-	// Unpack and verify
 	var unpacked TestStruct
 	err = p.Unpack(packed, &unpacked)
 	if err != nil {
@@ -116,7 +107,6 @@ func TestPackAndCompressUsesZstd(t *testing.T) {
 }
 
 func TestPackRespectsThreshold(t *testing.T) {
-	// Small payload below default threshold (10KB)
 	small := TestStruct{
 		Message: "small",
 		Count:   1,
@@ -128,7 +118,6 @@ func TestPackRespectsThreshold(t *testing.T) {
 		t.Fatalf("Pack failed: %v", err)
 	}
 
-	// Should be raw because it's small
 	if packed[0] != markerRaw {
 		t.Errorf("Expected raw marker for small payload, got %d", packed[0])
 	}
@@ -140,10 +129,9 @@ func TestPackWithCustomOptions(t *testing.T) {
 		Count:   1,
 	}
 
-	// Force compression with low threshold
 	opts := Options{
 		Threshold: 1,
-		ZstdLevel: 1, // Fastest
+		ZstdLevel: 1,
 	}
 	p := New(ModeZstd, opts)
 
@@ -156,7 +144,6 @@ func TestPackWithCustomOptions(t *testing.T) {
 		t.Errorf("Expected zstd marker with low threshold, got %d", packed[0])
 	}
 
-	// Unpack and verify
 	var unpacked TestStruct
 	err = p.Unpack(packed, &unpacked)
 	if err != nil {
@@ -179,7 +166,6 @@ func TestEmptyData(t *testing.T) {
 
 func TestUnknownMarker(t *testing.T) {
 	p := New(ModeZstd)
-	// Create data with an invalid marker
 	invalidData := []byte{99, 1, 2, 3, 4}
 
 	var result TestStruct
@@ -190,7 +176,6 @@ func TestUnknownMarker(t *testing.T) {
 }
 
 func TestCompressionActuallyReducesSize(t *testing.T) {
-	// Create highly compressible data
 	repeatedData := make(map[string]string)
 	for i := 0; i < 100; i++ {
 		repeatedData[string(rune(i))] = "repeated text repeated text repeated text repeated text"
@@ -202,11 +187,9 @@ func TestCompressionActuallyReducesSize(t *testing.T) {
 		Metadata: repeatedData,
 	}
 
-	// Pack uncompressed with ModeRaw
 	pRaw := New(ModeRaw)
 	rawPacked, _ := pRaw.Pack(data)
 
-	// Pack compressed with explicit low threshold to ensure compression happens
 	opts := Options{Threshold: 1024}
 	pZstd := New(ModeZstd, opts)
 	compressedPacked, err := pZstd.Pack(data)
@@ -214,20 +197,17 @@ func TestCompressionActuallyReducesSize(t *testing.T) {
 		t.Fatalf("Pack failed: %v", err)
 	}
 
-	// Unpack to verify it works
 	var unpacked TestStruct
 	err = pZstd.Unpack(compressedPacked, &unpacked)
 	if err != nil {
 		t.Fatalf("Unpack failed: %v", err)
 	}
 
-	// The compressed size should be significantly smaller
 	t.Logf("Raw size: %d, Compressed size: %d", len(rawPacked), len(compressedPacked))
 	if len(compressedPacked) >= len(rawPacked) {
 		t.Error("Compression didn't reduce size")
 	}
 
-	// Verify data integrity
 	if len(unpacked.Metadata) != len(data.Metadata) {
 		t.Error("Metadata was corrupted during compression")
 	}
@@ -239,7 +219,6 @@ func TestUnpackHandlesCompressedData(t *testing.T) {
 		Count:   1,
 	}
 
-	// Force compression
 	opts := Options{
 		Threshold: 1,
 		ZstdLevel: 1,
@@ -255,15 +234,12 @@ func TestUnpackHandlesCompressedData(t *testing.T) {
 		t.Fatalf("Expected compressed data")
 	}
 
-	// Unpack should work
 	var result TestStruct
 	err = p.Unpack(packed, &result)
 	if err != nil {
 		t.Errorf("Expected no error when unpacking compressed data, got %v", err)
 	}
 }
-
-// Benchmarks
 
 func BenchmarkPackRaw(b *testing.B) {
 	largeData := make(map[string]string)

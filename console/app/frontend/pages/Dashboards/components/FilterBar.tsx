@@ -13,27 +13,19 @@ import {
 type SelectFilter = Extract<DashboardFilter, { kind: 'select' }>
 type SearchFilter = Extract<DashboardFilter, { kind: 'search' }>
 
-/** All, in a select: options are never empty, so '' stands for it. */
 const ALL = ''
 
-/** The times the Dashboard last ran over, which a field select's values are read from. */
 interface Shown {
   from: Date
   to: Date
 }
 
-/**
- * The Dashboard's filters under its header, each a select or a search box
- * whose values the charts that name it run with, and the Filters button that
- * edits them. A filter opens on its default values, or on All when it has none.
- */
 export function FilterBar({ filters, values, orgSlug, dashboardId, shown, onChange, onEdit }: {
   filters: DashboardFilter[]
   values: FilterValues
   orgSlug: string
   dashboardId: number
   shown: Shown
-  /** A filter's new values; none is All. */
   onChange: (name: string, values: string[]) => void
   onEdit: () => void
 }) {
@@ -58,11 +50,6 @@ export function FilterBar({ filters, values, orgSlug, dashboardId, shown, onChan
   )
 }
 
-/**
- * A select's value and onValueChange, with All as ALL, for one value or for
- * several. Of several, All is ticked while nothing else is; ticking it clears
- * the others.
- */
 function choiceOf(values: string[], onChange: (values: string[]) => void) {
   return {
     one: { value: values[0] ?? ALL, onValueChange: (next: string | null) => onChange(next ? [next] : []) },
@@ -73,12 +60,10 @@ function choiceOf(values: string[], onChange: (values: string[]) => void) {
   }
 }
 
-/** A select's trigger text: the filter's label, then what is chosen. */
 function ChosenLabel({ filter, values }: { filter: SelectFilter; values: string[] }) {
   return <span className="truncate"><span className="text-muted-foreground">{filter.label}:</span> {chosenText(filter, values)}</span>
 }
 
-/** A select of a fixed list: All at the top, then its options, one value or several. */
 function SelectControl({ filter, items: options, values, onChange }: {
   filter: SelectFilter; items: FilterOption[]; values: string[]; onChange: (values: string[]) => void
 }) {
@@ -101,17 +86,10 @@ function SelectControl({ filter, items: options, values, onChange }: {
     : <Select {...choice.one}>{parts}</Select>
 }
 
-/** A field select's values as its dropdown last loaded them, and whether a load is running or failed. */
 type Loaded = { status: 'loading' | 'loaded'; values: FieldValue[] } | { status: 'failed'; error: string; values: FieldValue[] }
 
 const labelOf = (value: string) => (value === ALL ? 'All' : value)
 
-/**
- * A select of a field's values: All, then the field's most common values over
- * the times the Dashboard shows, loaded when the dropdown opens and again when
- * it opens after those times changed, so a Dashboard opens without loading
- * them. Typing narrows the list.
- */
 function FieldSelectControl({ filter, values, shown, load, onChange }: {
   filter: SelectFilter
   values: string[]
@@ -136,7 +114,7 @@ function FieldSelectControl({ filter, values, shown, load, onChange }: {
       next => setLoaded({ status: 'loaded', values: next }),
       error => {
         if (controller.signal.aborted) return
-        loadedOver.current = null // Opening it again tries again.
+        loadedOver.current = null
         setLoaded({ status: 'failed', error: error instanceof Error ? error.message : String(error), values: [] })
       },
     )
@@ -184,7 +162,6 @@ function FieldSelectControl({ filter, values, shown, load, onChange }: {
     : <Combobox {...shared} {...choice.one}>{parts}</Combobox>
 }
 
-/** A search box: its text runs on Enter, and clearing it is All. */
 function SearchControl({ filter, value, onChange }: { filter: SearchFilter; value: string; onChange: (value: string) => void }) {
   const [draft, setDraft] = useState(value)
   useEffect(() => setDraft(value), [value])

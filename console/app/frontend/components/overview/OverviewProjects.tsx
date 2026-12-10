@@ -5,12 +5,6 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { statText, valueText } from '@/lib/charts/axis'
 import { bytesText, chartColor, dayText, rateText, secondText, shareText, type OverviewProject } from '@/lib/overview'
 
-/**
- * The Overview's Projects, one row each in creation order, wearing the
- * colour each wears in the Logs per day Chart. A row opens that Project's
- * Logs; a Project with no Logs yet says so and links to its setup, which is
- * its Logs page's Get started.
- */
 export function OverviewProjects({ projects, orgSlug }: { projects: OverviewProject[]; orgSlug: string }) {
   const logsPath = (p: OverviewProject) => `/${orgSlug}/projects/${p.slug}/logs`
   return (
@@ -90,9 +84,8 @@ function Num({ value, exact }: { value: string; exact?: string }) {
   return <TableCell className="text-right font-mono tabular-nums whitespace-nowrap" title={exact}>{value}</TableCell>
 }
 
-/** When the last Log arrived, marked with an icon and words when over an hour ago. */
 function LastLog({ project }: { project: OverviewProject }) {
-  if (!project.last_log_at) return <span className="text-muted-foreground">Not counted yet</span>
+  if (!project.last_log_at) return <span className="text-muted-foreground">None in the last 31 days</span>
   const ago = `${formatDistanceToNow(new Date(project.last_log_at))} ago`
   return project.stale ? (
     <span className="inline-flex items-center gap-1" title={secondText(project.last_log_at)} data-stale>

@@ -4,9 +4,6 @@ require "test_helper"
 require "active_job/test_helper"
 require "webmock/minitest"
 
-# Drives the Integration notification module through its three entry points and
-# observes only the outside world: Notification rows, outbound HTTP (WebMock),
-# mail handed to ActionMailer and scheduled jobs.
 class IntegrationNotificationTest < ActiveSupport::TestCase
   include ActiveJob::TestHelper
   include ActionMailer::TestHelper
@@ -29,10 +26,6 @@ class IntegrationNotificationTest < ActiveSupport::TestCase
   teardown do
     travel_back
   end
-
-  # ---------------------------------------------------------------------------
-  # Issue received an Event: the new-Issue rule
-  # ---------------------------------------------------------------------------
 
   test "a new Issue writes one issue created row per active Integration and schedules the tick" do
     email = @organization.integrations.create!(
@@ -80,10 +73,6 @@ class IntegrationNotificationTest < ActiveSupport::TestCase
       IntegrationNotification.issue_received_event(issue, newly_created: false)
     end
   end
-
-  # ---------------------------------------------------------------------------
-  # Deliver pending notifications: batching
-  # ---------------------------------------------------------------------------
 
   test "pending issue created rows are delivered as one batch message" do
     first = create(:issue, project: @project, title: "First failure")
@@ -163,10 +152,6 @@ class IntegrationNotificationTest < ActiveSupport::TestCase
     )
   end
 
-  # ---------------------------------------------------------------------------
-  # Deliver pending notifications: rate limit
-  # ---------------------------------------------------------------------------
-
   test "a tick inside the rate-limit window reschedules itself for when the window opens" do
     IntegrationNotification.issue_received_event(create(:issue, project: @project), newly_created: true)
     IntegrationNotification.deliver_pending(@slack.id)
@@ -192,10 +177,6 @@ class IntegrationNotificationTest < ActiveSupport::TestCase
     assert_requested(:post, SLACK_URL, times: 2)
     assert_equal 0, Notification.status_pending.count
   end
-
-  # ---------------------------------------------------------------------------
-  # Deliver pending notifications: failed deliveries and bounded retries
-  # ---------------------------------------------------------------------------
 
   {
     "a Slack 500" => -> { stub_request(:post, SLACK_URL).to_return(status: 500, body: "internal error") },
@@ -270,10 +251,6 @@ class IntegrationNotificationTest < ActiveSupport::TestCase
     assert_equal 2, row.attempts
   end
 
-  # ---------------------------------------------------------------------------
-  # Deliver pending notifications: rows that cannot be delivered are skipped
-  # ---------------------------------------------------------------------------
-
   test "rows for an inactive Integration are skipped without delivery and not retried" do
     IntegrationNotification.issue_received_event(create(:issue, project: @project), newly_created: true)
     @slack.update!(active: false)
@@ -338,10 +315,6 @@ class IntegrationNotificationTest < ActiveSupport::TestCase
       assert_not_requested(:post, "https://events.pagerduty.com/v2/enqueue")
     end
   end
-
-  # ---------------------------------------------------------------------------
-  # Issue received an Event: the event threshold check
-  # ---------------------------------------------------------------------------
 
   test "the threshold fires when the windowed count lands exactly on the threshold" do
     issue = threshold_issue
@@ -502,10 +475,6 @@ class IntegrationNotificationTest < ActiveSupport::TestCase
     assert_requested(:post, SLACK_URL, times: 3)
   end
 
-  # ---------------------------------------------------------------------------
-  # Issue assignment changed: the assignment rule
-  # ---------------------------------------------------------------------------
-
   test "an assignment change writes one assignment changed row per active Integration and schedules the tick" do
     enable_assignment_rule
     email = @organization.integrations.create!(
@@ -622,8 +591,6 @@ class IntegrationNotificationTest < ActiveSupport::TestCase
 
   private
 
-  # An existing Issue with a fingerprint, and the Slack threshold rule on at
-  # three Events in five minutes.
   def threshold_issue(title: "Spiking")
     @slack.update!(settings: @slack.settings.merge(
       "notify_on_event_threshold" => "1", "event_threshold" => "3", "time_window_minutes" => "5"

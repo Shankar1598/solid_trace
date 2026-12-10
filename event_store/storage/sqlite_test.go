@@ -6,9 +6,6 @@ import (
 	"testing"
 )
 
-// issueTablesDDL copies the tables SQLiteWriter writes from
-// console/db/schema.rb, which owns them. Keep the unique indexes in step: the
-// concurrency test depends on them.
 const issueTablesDDL = `
 CREATE TABLE issues (
 	id INTEGER PRIMARY KEY AUTOINCREMENT,

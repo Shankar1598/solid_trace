@@ -10,15 +10,8 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// pollRetry is how long the wrapper waits after a commands call that
-// failed, before the next one.
 const pollRetry = time.Second
 
-// pollCommands is the long poll for the Dispatcher's commands: the
-// Dispatcher holds each call until it has a command or a wait passed. So
-// the Dispatcher reaches the wrapper with no inbound path to the agent
-// machine. It ends with ctx, or when the Dispatcher says that the
-// Execution ended.
 func (e *execution) pollCommands(ctx context.Context) {
 	var after int64
 	failing := false
@@ -38,7 +31,6 @@ func (e *execution) pollCommands(ctx context.Context) {
 			err = json.Unmarshal(a.body, &commands)
 		}
 		if err != nil {
-			// One line for each outage, not one for each try.
 			if !failing {
 				fmt.Fprintln(e.log, "wrapper: the commands call failed; the wrapper tries again:", err)
 			}
@@ -58,13 +50,9 @@ func (e *execution) pollCommands(ctx context.Context) {
 			after = max(after, c.Seq)
 			switch c.Kind {
 			case dispatcherapi.CommandStop:
-				// The stopping state is set first: the Runner's SIGTERM
-				// after the stop is then not the machine's stop.
 				e.stopping.Store(true)
 				e.beginEnd(dispatcherapi.EndStopped, "", true)
 			case dispatcherapi.CommandTakeOver:
-				// The usual end procedure; the end call's answer names the
-				// take-over Execution, which starts on this machine.
 				e.beginEnd(dispatcherapi.EndTakenOver, "", true)
 			case dispatcherapi.CommandHandBack:
 				why := ""
@@ -85,10 +73,6 @@ func (e *execution) pollCommands(ctx context.Context) {
 	}
 }
 
-// watchLimits ends the Execution at its limits, which count on cfg.clock:
-// the total limit from start (the task call), and the idle limit from the
-// last event of the harness's output. The end interrupts the agent, and
-// its reason is EndTimeout.
 func (e *execution) watchLimits(ctx context.Context, start time.Time) {
 	idle, total := e.task.Limits.Idle(), e.task.Limits.Total()
 	tick := time.NewTicker(e.cfg.limitEvery)

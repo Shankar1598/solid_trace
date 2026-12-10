@@ -12,9 +12,6 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// fakeMount is a mount program that writes its arguments, one line for
-// each call, to the file calls, and exits with the status in the file
-// exit (0 when it is not there).
 func fakeMount(t *testing.T) (program, calls, exit string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -27,8 +24,6 @@ func fakeMount(t *testing.T) (program, calls, exit string) {
 	return program, calls, exit
 }
 
-// previousDiskExecution is a dev environment's Execution whose task has
-// the kept disk p, with the mount program and the disk source.
 func previousDiskExecution(t *testing.T, program, source string, p *dispatcherapi.PreviousDisk) (*execution,
 	*bytes.Buffer) {
 	t.Helper()
@@ -37,12 +32,6 @@ func previousDiskExecution(t *testing.T, program, source string, p *dispatcherap
 		task: dispatcherapi.Task{Kind: dispatcherapi.RunEnvironment, PreviousDisk: p}}, &log
 }
 
-// The wrapper mounts the kept disk at ~/previous, read only, with no
-// set-user-ID programs, no device files and no programs that run from
-// it. A block device mounts as ext4 with no journal replay, else as xfs
-// with no log recovery and no UUID check (the disk is a clone of the boot
-// disk's image), and a folder as a bind. The first shell says whose files
-// are there, or why they are not there.
 func TestTheKeptDiskMountsReadOnlyAtPrevious(t *testing.T) {
 	kept := &dispatcherapi.PreviousDisk{Disk: "env-r0", Run: "r0",
 		KeptUntil: time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC)}
@@ -53,11 +42,10 @@ func TestTheKeptDiskMountsReadOnlyAtPrevious(t *testing.T) {
 	folder := t.TempDir()
 	for _, c := range []struct {
 		name, source string
-		// exit is the fake mount's exit status ("": 0).
-		exit      string
-		p         *dispatcherapi.PreviousDisk
-		wantCalls []string
-		wantNote  string
+		exit         string
+		p            *dispatcherapi.PreviousDisk
+		wantCalls    []string
+		wantNote     string
 	}{
 		{name: "a block device", source: device, p: kept,
 			wantCalls: []string{"-o ro,noload,nosuid,nodev,noexec " + device + " TARGET"},
@@ -104,8 +92,6 @@ func TestTheKeptDiskMountsReadOnlyAtPrevious(t *testing.T) {
 	}
 }
 
-// Root makes ~/previous and mounts on it, so it follows no link that the
-// run user left there: a link or a file at ~/previous stops the mount.
 func TestTheKeptDiskDoesNotMountOnALinkOrAFile(t *testing.T) {
 	for _, c := range []struct {
 		name  string
@@ -139,10 +125,6 @@ func TestTheKeptDiskDoesNotMountOnALinkOrAFile(t *testing.T) {
 	}
 }
 
-// The secrets directory of an Execution is a tmpfs mount, so that a token
-// never gets to the disk, which the delete of a dev environment's VM keeps.
-// A wrapper that cannot mount keeps the secrets on the disk, and writes why
-// to its log. The delete removes the directory.
 func TestTheSecretsAreOnATmpfsMount(t *testing.T) {
 	for _, fails := range []bool{false, true} {
 		program, calls, exit := fakeMount(t)
@@ -176,8 +158,6 @@ func TestTheSecretsAreOnATmpfsMount(t *testing.T) {
 	}
 }
 
-// The create command attaches the kept disk after the VM runs: the
-// wrapper waits for it, for at most previousDiskWait.
 func TestTheWrapperWaitsForTheKeptDisk(t *testing.T) {
 	defer func(wait time.Duration) { previousDiskWait = wait }(previousDiskWait)
 	previousDiskWait = 5 * time.Second
@@ -201,9 +181,6 @@ func TestTheWrapperWaitsForTheKeptDisk(t *testing.T) {
 	}
 }
 
-// A folder that is a mount point (the volumes of a VM of a dev environment
-// on the local stack) is not removed: os.RemoveAll gives EBUSY, in a
-// *PathError. It counts as deleted only when nothing is in it.
 func TestABusyFolderIsEmptiedOnlyWhenNothingIsInIt(t *testing.T) {
 	empty, full := t.TempDir(), t.TempDir()
 	if err := os.WriteFile(filepath.Join(full, "notes.txt"), nil, 0o644); err != nil {
@@ -227,11 +204,8 @@ func TestABusyFolderIsEmptiedOnlyWhenNothingIsInIt(t *testing.T) {
 	}
 }
 
-// A target that is a mount point already stays: an earlier Execution on
-// the same VM mounted the disk there.
 func TestTheKeptDiskIsNotMountedTwice(t *testing.T) {
 	program, calls, _ := fakeMount(t)
-	// / is a mount point of each mount namespace.
 	if err := mountReadOnly(program, runUser{}, t.TempDir(), "/"); err != nil {
 		t.Fatal(err)
 	}

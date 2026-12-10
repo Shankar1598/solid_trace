@@ -16,12 +16,8 @@ const trackerSecret = "whsec-for-tests"
 
 var rosa = faketracker.User{ID: "u-7", Name: "Rosa"}
 
-// boardPath is the webhook path of the connection board (the tests of
-// this package do not run in parallel).
 var boardPath string
 
-// trackerEnv is an Env with Executions, the Project shop, and the
-// tracker connection board with the default route to shop.
 func trackerEnv(t *testing.T) (*factorytest.Env, *factorytest.Person) {
 	t.Helper()
 	env, ana := newEnv(t)
@@ -35,8 +31,6 @@ func trackerEnv(t *testing.T) (*factorytest.Env, *factorytest.Person) {
 	return env, ana
 }
 
-// ticketRun puts the ticket T-1 in the ready status, announces it, and
-// gives the id of the Run that it started.
 func ticketRun(t *testing.T, env *factorytest.Env, ana *factorytest.Person) string {
 	t.Helper()
 	env.Tracker.Put("board", faketracker.Ticket{ID: "T-1", Title: "Fix the cart total",
@@ -59,8 +53,6 @@ func ticketRun(t *testing.T, env *factorytest.Env, ana *factorytest.Person) stri
 	}
 }
 
-// waitForWriteBack waits up to 10 s until the ticket T-1 has n comments
-// and its last status is status, and gives the comments.
 func waitForWriteBack(t *testing.T, env *factorytest.Env, n int, status string) []string {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
@@ -70,7 +62,6 @@ func waitForWriteBack(t *testing.T, env *factorytest.Env, n int, status string) 
 			comments = append(comments, c.Body)
 		}
 		if len(comments) >= n && env.Tracker.Status("board", "T-1") == status {
-			// Nothing more arrives.
 			time.Sleep(300 * time.Millisecond)
 			if got := env.Tracker.Comments("board"); len(got) != n {
 				t.Fatalf("the ticket has %d comments, want %d: %+v", len(got), n, got)
@@ -242,8 +233,6 @@ func TestACommentThatFailsIsSentAgainInOrder(t *testing.T) {
 	wantStatuses(t, env, "Agent working", "Waiting on you")
 }
 
-// prThen is an agent that opens a PR and then runs end: the steps after
-// the pr call.
 func prThen(t *testing.T, env *factorytest.Env, end ...string) {
 	t.Helper()
 	steps := append([]string{takeTask, initLine(t), commitStep, shell(`solidtrace pr --title "Fix the cart total"`)},
@@ -300,7 +289,6 @@ func TestATicketThatRefusesCommentsDoesNotHoldBackAnotherRun(t *testing.T) {
 		reply, result, waitForEnd)
 	first := ticketRun(t, env, ana)
 	waitFor(t, env, ana, first, dispatcherapi.StateDone)
-	// The waits of T-1's started step become seconds long.
 	time.Sleep(4500 * time.Millisecond)
 
 	env.Tracker.Put("board", faketracker.Ticket{ID: "T-2", Title: "Fix the tax", Status: faketracker.ReadyStatus},
@@ -330,8 +318,6 @@ func TestATicketThatRefusesCommentsDoesNotHoldBackAnotherRun(t *testing.T) {
 	}
 }
 
-// waitForLog waits up to 10 s until the Dispatcher's log has part, and
-// gives the log.
 func waitForLog(t *testing.T, env *factorytest.Env, part string) string {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
@@ -348,8 +334,6 @@ func waitForLog(t *testing.T, env *factorytest.Env, part string) string {
 
 const gaveUp = "the Dispatcher gave it up"
 
-// waitForLogCount waits up to 10 s until the Dispatcher's log has part n
-// times.
 func waitForLogCount(t *testing.T, env *factorytest.Env, part string, n int) {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
@@ -373,8 +357,6 @@ func TestAStepOfADeletedTicketIsGivenUpAtOnce(t *testing.T) {
 	open()
 	waitFor(t, env, ana, id, dispatcherapi.StateDone)
 	logs := waitForLog(t, env, gaveUp)
-	// The waits of a retry are 250 ms and more: a retry comes in this
-	// time.
 	time.Sleep(600 * time.Millisecond)
 	logs = env.Logs()
 	if n := strings.Count(logs, gaveUp); n != 1 || strings.Contains(logs, "tries again") {
@@ -398,9 +380,6 @@ func TestAStepThatFailsForADayIsGivenUp(t *testing.T) {
 	}
 
 	env.Clock.Advance(24 * time.Hour)
-	// The Run has two steps with a comment, started and done. The loop
-	// gives up the first, then tries the second at once: the comments stay
-	// refused until it gave up both.
 	waitForLogCount(t, env, gaveUp, 2)
 	env.Tracker.AcceptComments("board", "T-1")
 	time.Sleep(1500 * time.Millisecond)

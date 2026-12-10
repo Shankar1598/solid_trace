@@ -1,15 +1,10 @@
 # frozen_string_literal: true
 
-# A Project's Log transform page: the program in an editor that EventStore's
-# check underlines as it's typed, its running counts, and its last versions.
-# Any member reads it, and checks and previews a draft; only the
-# Organization's admins save and restore, through LogTransformSave.
 class LogTransformsController < ApplicationController
   include EventStoreProxy
 
   layout "dashboard"
 
-  # How many of the newest versions the page lists.
   VERSIONS_SHOWN = 20
 
   SAVED = "Log transform saved. It applies to Logs processed from now on; stored Logs don't change."
@@ -22,27 +17,18 @@ class LogTransformsController < ApplicationController
     render inertia: "LogTransform/Show", props: page_props
   end
 
-  # POST with program: EventStore's check of a draft, {errors, warnings},
-  # each with byte offsets into the program, for the editor's underlines.
   def check
     render json: EventStore.check_log_transform(project_id: @project.id, program: params[:program].to_s)
   end
 
-  # POST with program, and logs pasted as JSON objects: EventStore's preview
-  # of a draft on those Logs, or on the recent arrivals without them. Each
-  # Log before and after, dropped or the error, with the kept, dropped and
-  # failed counts; or the check's errors when the draft doesn't compile.
-  # Nothing is stored.
   def preview
     render json: EventStore.preview_log_transform(project_id: @project.id, program: params[:program].to_s, logs: pasted_logs)
   end
 
-  # PATCH with program: saves it as the newest version, for admins.
   def update
     save(params[:program].to_s)
   end
 
-  # POST with version_id: saves that version's program again as the newest.
   def restore
     save(@project.log_transform_versions.find(params[:version_id]).program)
   end
@@ -88,8 +74,6 @@ class LogTransformsController < ApplicationController
     }
   end
 
-  # The running counts, or nil when EventStore can't give them: the page
-  # still shows the program.
   def stats
     EventStore.log_transform_stats(project_id: @project.id)
   rescue EventStore::Unavailable, EventStore::Rejected => e

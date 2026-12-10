@@ -8,27 +8,6 @@ import { EFFORT, fakeAnthropicKey, longSession, manyMessagesSession, MODEL, open
 import { expectFits, shoot, watchErrors } from '../support/screens'
 import { newContext } from '../support/video'
 
-// Laptop Agent sessions, from the real capture to the pages. The admin and
-// the member each sign in the real `solidtrace` CLI with the device flow
-// (`solidtrace login --device`): the CLI shows a code, the flow types it on
-// the device page and approves. Then fixture transcripts in each person's
-// Claude projects folder go up through `solidtrace capture`, as the plugin's
-// SessionEnd hook runs it, to this stack's EventStore. The flow checks the
-// Agent sessions page (rows, totals, the person and repository filters) and
-// one Agent session page: a subagent inside its parent, 'Show full' on a cut
-// tool output, and a secret shown as '*'. Each row and the page show the
-// Agent session's title: the person's /rename, else the start of the first
-// person message.
-//
-// The second test captures two open-pr Agent sessions of one PR, and checks
-// its Review record on the Review records pages and over MCP. The newer
-// session has its record as a file in its own folder, as solidtrace review
-// final writes it, and the older one in its final reply.
-//
-// OAuth needs a Console URL: the flow sets this stack's own, and puts the
-// old one back after. The flow stack's ClickHouse keeps the rows of earlier
-// runs, so each run uses its own repositories under one captured entry.
-
 const RUN = Date.now().toString(36)
 const ENTRY = 'flows.example/flowteam/*'
 const APP = `flows.example/flowteam/app-${RUN}`
@@ -49,7 +28,6 @@ const rails = (code: string) => execFileSync('mise', ['exec', '--', 'bin/rails',
   cwd: consoleDir, stdio: 'pipe', timeout: 120_000,
 }).toString().trim()
 
-/** One laptop: a person's CLI config folder and Claude Code config folder. */
 type Machine = { config: string; claude: string; env: NodeJS.ProcessEnv }
 
 function machine(name: string): Machine {
@@ -60,7 +38,6 @@ function machine(name: string): Machine {
   return { config, claude, env: { ...process.env, SOLIDTRACE_CONFIG_DIR: config, CLAUDE_CONFIG_DIR: claude, DISPLAY: '', WAYLAND_DISPLAY: '' } }
 }
 
-/** A git repository with an origin remote at the repository, host/workspace/name. */
 function gitRepository(repository: string): string {
   const [host, workspace, name] = repository.split('/')
   const dir = join(work, 'repos', name)
@@ -71,19 +48,16 @@ function gitRepository(repository: string): string {
   return dir
 }
 
-/** The Claude project folder of a working directory, as Claude Code names it. */
 function projectDir(m: Machine, cwd: string): string {
   return join(m.claude, 'projects', cwd.replace(/[^A-Za-z0-9]/g, '-'))
 }
 
-/** Runs `solidtrace capture` with the hook's input (SessionEnd unless named), as the plugin does. */
 function capture(m: Machine, session: FixtureSession, cwd: string, event = 'SessionEnd') {
   const transcript = writeSession(projectDir(m, cwd), session)
   const input = { session_id: session.id, transcript_path: transcript, cwd, hook_event_name: event }
   execFileSync(cli, ['capture'], { input: JSON.stringify(input), env: m.env, cwd, stdio: 'pipe', timeout: 60_000 })
 }
 
-/** Runs `solidtrace review final` on a file of the record in the Agent session, as open-pr does; answers its line. */
 function reviewFinal(m: Machine, session: FixtureSession, cwd: string, record: string): string {
   writeSession(projectDir(m, cwd), session)
   const file = join(work, `record-${randomUUID()}.json`)
@@ -93,7 +67,6 @@ function reviewFinal(m: Machine, session: FixtureSession, cwd: string, record: s
   }).toString().trim()
 }
 
-/** `solidtrace login --device`: the flow types the CLI's code on the device page and approves. */
 async function signIn(page: Page, m: Machine, origin: string) {
   const child = spawn(cli, ['login', '--device', '--ingest-url', INGEST_URL, origin], { env: m.env, stdio: ['ignore', 'pipe', 'pipe'] })
   let out = ''
@@ -110,7 +83,6 @@ async function signIn(page: Page, m: Machine, origin: string) {
     await page.getByLabel('Code').fill(code)
     await page.getByRole('button', { name: 'Continue' }).click()
     await expect(page.getByText('SolidTrace CLI', { exact: true })).toBeVisible()
-    // The engineer's notice: what uploads, before the approval.
     await expect(page.getByRole('note', { name: 'What uploads' })).toContainText(ENTRY)
     await page.getByRole('button', { name: 'Approve' }).click()
     await expect(page.getByRole('status')).toBeVisible()
@@ -134,7 +106,6 @@ async function signedInPage(browser: Browser, user: { email: string; password: s
   return page
 }
 
-/** The ids of the rows on the Agent sessions page. */
 async function rowIds(page: Page): Promise<string[]> {
   const ids = await page.getByRole('table', { name: 'Agent sessions' }).locator('tr[data-session]')
     .evaluateAll(rows => rows.map(r => r.getAttribute('data-session')!))
@@ -168,8 +139,6 @@ test.beforeAll(({ baseURL }) => {
   })
 
   oldConsoleUrl = rails('print InstanceSetting.current.console_url.to_s')
-  // Agent sessions on, with the flow's captured entry: the Admin's turn-on
-  // or a save that adds the entry, each with the confirm.
   rails(`
     InstanceSetting.current.update!(console_url: ${JSON.stringify(new URL(baseURL!).origin)})
     org = Organization.find_by!(slug: ${JSON.stringify(ORG)})
@@ -197,8 +166,6 @@ test('laptop Agent sessions upload through the real capture and show on the Agen
   const admin = machine('admin')
   const member = machine('member')
 
-  // Each person signs the CLI in with the device flow. Opening the
-  // Organization first makes it the one the approval page picks.
   await page.goto(`/${ORG}/agent_sessions`)
   await signIn(page, admin, origin)
   const memberPage = await signedInPage(browser, MEMBER)
@@ -206,7 +173,6 @@ test('laptop Agent sessions upload through the real capture and show on the Agen
   await signIn(memberPage, member, origin)
   await memberPage.context().close()
 
-  // The fixture transcripts, and the capture at each SessionEnd.
   const appDir = gitRepository(APP)
   const toolsDir = gitRepository(TOOLS)
   const elsewhereDir = gitRepository(ELSEWHERE)
@@ -232,8 +198,6 @@ test('laptop Agent sessions upload through the real capture and show on the Agen
   capture(admin, notCaptured, elsewhereDir)
   capture(member, members, appDir)
 
-  // The capture log has no failure, only the session outside the list;
-  // `capture status` shows what uploaded.
   const captureLog = (m: Machine) => existsSync(join(m.config, 'capture.log')) ? readFileSync(join(m.config, 'capture.log'), 'utf8') : ''
   expect(captureLog(admin).trim().split('\n')).toEqual([
     expect.stringMatching(new RegExp(`^\\S+ ${notCaptured.id}: not in the captured repositories \\(.*notes-${RUN}\\), nothing sent$`)),
@@ -244,10 +208,6 @@ test('laptop Agent sessions upload through the real capture and show on the Agen
   expect(status).toMatch(new RegExp(`${tools.id}\\s+uploaded\\s+${TOOLS}`))
   expect(status).toMatch(new RegExp(`${notCaptured.id}\\s+not captured`))
 
-  // The member's CLI cannot add to the admin's Agent session: EventStore
-  // refuses the upload of a transcript with the admin's session id with
-  // 403. The totals below show that the admin's Agent session did not
-  // change.
   const other = shortSession(appDir, 'Read the admin session.', { input: 900, output: 900, cacheRead: 900, cacheWrite: 900 })
   const impostor: FixtureSession = { id: long.id, files: { [`${long.id}.jsonl`]: other.files[`${other.id}.jsonl`].replaceAll(other.id, long.id) } }
   capture(member, impostor, appDir)
@@ -255,7 +215,6 @@ test('laptop Agent sessions upload through the real capture and show on the Agen
     expect.stringMatching(new RegExp(`^\\S+ capture ${long.id}: upload ${long.id}\\.jsonl: the agent ingest API answered 403: Agent session ${long.id} was uploaded by another person\\.`)),
   )
 
-  // The Agent sessions page, once EventStore has parsed the uploads.
   await expect(async () => {
     await page.goto(`/${ORG}/agent_sessions`)
     const ids = await rowIds(page)
@@ -263,7 +222,6 @@ test('laptop Agent sessions upload through the real capture and show on the Agen
   }).toPass({ timeout: 90_000, intervals: [1_000, 2_000, 3_000] })
   expect(await rowIds(page)).not.toContain(notCaptured.id)
 
-  // The repository filter: the two Agent sessions in the app repository.
   await choose(page, 'Repository', APP)
   await expect(page).toHaveURL(new RegExp(`repository=${encodeURIComponent(APP)}`))
   await expect.poll(() => rowIds(page)).toEqual([long.id, members.id].sort())
@@ -274,14 +232,10 @@ test('laptop Agent sessions upload through the real capture and show on the Agen
   const longRow = table.locator(`tr[data-session="${long.id}"]`)
   await expect(longRow).toContainText(ADMIN_NAME)
   await expect(longRow).toContainText(APP)
-  // The Model column has the model and the effort of the latest reply.
   await expect(longRow).toContainText(`${MODEL} · ${EFFORT}`)
   await expect(longRow).toContainText('680')
   await expect(table.locator(`tr[data-session="${members.id}"]`)).toContainText(MEMBER_NAME)
 
-  // The title comes first: the person's /rename, on one line cut with an
-  // ellipsis, with all of it as the hover text; else the start of the
-  // first person message.
   const longTitleLink = longRow.locator('td[data-cell="title"] a')
   await expect(longTitleLink).toHaveText(longTitle)
   await expect(longTitleLink).toHaveAttribute('title', longTitle)
@@ -289,12 +243,8 @@ test('laptop Agent sessions upload through the real capture and show on the Agen
   await expect.poll(() => longTitleLink.evaluate(a => a.scrollWidth > a.clientWidth), { message: 'the long title is cut' }).toBe(true)
   await expect(table.locator(`tr[data-session="${members.id}"] td[data-cell="title"] a`)).toHaveText('Fix the cart total.')
 
-  // A sortable heading sorts the list at EventStore, before its limit: the
-  // most tokens first, then the fewest. The list opens with the latest
-  // activity first. The order is in the URL, and a filter keeps it.
   const orderedIds = () => table.locator('tr[data-session]').evaluateAll(rows => rows.map(r => r.getAttribute('data-session')!))
   await expect(table.getByRole('columnheader', { name: 'Last activity' })).toHaveAttribute('aria-sort', 'descending')
-  // The last activity reads as how long ago, with the time in its hover text.
   const last = table.locator(`tr[data-session="${members.id}"] td[data-cell="last"] time`)
   await expect(last).toHaveText(/ ago$/)
   await expect(last).toHaveAttribute('title', /^[A-Z][a-z]{2} \d{1,2}, \d{2}:\d{2}:\d{2}$/)
@@ -310,7 +260,6 @@ test('laptop Agent sessions upload through the real capture and show on the Agen
   await expect(table.getByRole('columnheader', { name: 'Last activity' })).not.toHaveAttribute('aria-sort')
   await expect.poll(orderedIds).toEqual([members.id, long.id])
 
-  // The person filter, with the repository filter: one person's rows.
   await choose(page, 'Person', MEMBER_NAME)
   await expect.poll(() => rowIds(page)).toEqual([members.id])
   await expect(page).toHaveURL(/[?&]sort=tokens&direction=asc(&|$)/)
@@ -319,18 +268,13 @@ test('laptop Agent sessions upload through the real capture and show on the Agen
   await expect.poll(() => rowIds(page)).toEqual([long.id])
   await expectTotals(page, { 'Agent sessions': '1', Tokens: '680', Input: '50', Output: '90', 'Cache read': '410', 'Cache write': '130' })
 
-  // The other repository.
   await choose(page, 'Repository', TOOLS)
   await expect.poll(() => rowIds(page)).toEqual([tools.id])
   await expect(table.locator(`tr[data-session="${tools.id}"] td[data-cell="title"] a`)).toHaveText('Update the build script.')
   await expectTotals(page, { 'Agent sessions': '1', Tokens: '154' })
 
-  // The Agent session page of the long session. A click anywhere on the
-  // row opens it, not only on the name: here on the start time.
   await choose(page, 'Repository', APP)
   await expect.poll(() => rowIds(page)).toEqual([long.id])
-  // The person's cell is plain text, not a link of its own: the row opens
-  // the Agent session, and the title is the row's link.
   const personCell = table.locator(`tr[data-session="${long.id}"] td`).nth(3)
   await expect(personCell).toHaveText(ADMIN_NAME)
   await expect(personCell.getByRole('link')).toHaveCount(0)
@@ -339,43 +283,30 @@ test('laptop Agent sessions upload through the real capture and show on the Agen
   await expect(page.getByText(long.id, { exact: true })).toBeVisible()
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(longTitle)
 
-  // The header and each person step name the person whose CLI uploaded it.
   const header = page.locator('[data-section="agent-session-header"]')
   const fact = (label: string) => header.locator('div > div').filter({ hasText: new RegExp(`^${label}$`) }).locator('xpath=following-sibling::div')
   await expect(fact('Person')).toHaveText(ADMIN_NAME)
-  // The model and the effort of the main transcript's latest reply, not
-  // the subagent's.
   await expect(fact('Model')).toHaveText(MODEL)
   await expect(fact('Effort')).toHaveText(EFFORT)
 
-  // The secret shows as '*', byte for byte.
   const person = page.locator('[data-step="person"]').first()
   await expect(person).toContainText(ADMIN_NAME)
   await expect(person).toContainText(`My key is ${'*'.repeat(secret.length)} for the test server.`)
   expect(await page.content()).not.toContain(secret)
 
-  // The subagent shows inside the Agent tool call that started it, and its
-  // steps load when it is opened.
   const agentCall = page.locator('[data-step="tool"][data-tool="Agent"]')
   const subagent = agentCall.locator(`[data-subagent="${subagentId}"]`)
   await expect(subagent).toBeVisible()
-  // It is named by the description that the main agent gave it.
   await subagent.getByRole('button', { name: /^Subagent: Find the cart code/ }).click()
   await expect(subagent.getByText('It is in cart.go.', { exact: true })).toBeVisible()
   await expect(subagent.locator('[data-step="agent"] [data-model]')).toHaveText(`${SUBAGENT_MODEL} · ${SUBAGENT_EFFORT}`)
-  // Inside the subagent its steps need no badge that names it again.
   await expect(subagent.getByText(`subagent ${subagentId}`, { exact: true })).toHaveCount(0)
-  // The subagent's prompt is not from a person, so it has no person's name.
   const prompt = subagent.locator('[data-step="not from a person"]')
   await expect(prompt).toContainText('Find the cart code.')
   await expect(prompt).toContainText('Not from a person')
   await expect(prompt).not.toContainText(ADMIN_NAME)
   await expect(subagent.locator('[data-step="person"]')).toHaveCount(0)
 
-  // The /compact shows once, as the person typed it, with Claude Code's
-  // output under it and no colour codes of the terminal. The caveat for
-  // the model does not show. The summary is one folded line, and its tags
-  // show as headings.
   const transcript = page.locator('[data-transcript="main"]')
   const command = transcript.locator('[data-step="person"][data-command]').filter({ hasText: '/compact' })
   await expect(command).toHaveCount(1)
@@ -383,9 +314,6 @@ test('laptop Agent sessions upload through the real capture and show on the Agen
   await expect(transcript.locator('[data-step="person"]').filter({ hasText: '/compact' })).toHaveCount(1)
   await expect(transcript).not.toContainText('[2m')
   await expect(transcript).not.toContainText('Caveat')
-  // A shell command (`! terraform plan`) shows in the same way: as the
-  // person typed it, with its stdout and then its stderr under it, and no
-  // tags or colour codes of the terminal.
   const shell = transcript.locator('[data-step="person"][data-command]').filter({ hasText: '! terraform plan' })
   await expect(shell).toHaveCount(1)
   await expect(shell.locator('pre.font-mono').first()).toHaveText('! terraform plan')
@@ -404,9 +332,6 @@ test('laptop Agent sessions upload through the real capture and show on the Agen
   await expect(summary.locator('strong').first()).toHaveText('Tools used before summary')
   await expect(summary).not.toContainText('<tools-used-before-summary>')
 
-  // The Bash output is past the Log limit: cut, and 'Show full' reads the
-  // whole raw line, which has the end marker and the second secret redacted.
-  // A tool call shows as one line, its description; it opens on a click.
   const bash = page.locator('[data-step="tool"][data-tool="Bash"]')
   await expect(bash).toContainText('Print many lines')
   await expect(bash.getByText('Output', { exact: true })).toHaveCount(0)
@@ -422,18 +347,12 @@ test('laptop Agent sessions upload through the real capture and show on the Agen
   await bash.getByRole('button', { name: 'Show the step' }).click()
   await expect(raw).toHaveCount(0)
 
-  // With tool calls turned off, the tool calls go, and the subagent that
-  // the Agent tool call started stays, with its name. The choice stays
-  // after a reload. The two choices are switches: a click on the label
-  // turns one, and Space turns the one with the focus.
   const toolCalls = page.getByRole('switch', { name: 'Show tool calls' })
   const thinking = page.getByRole('switch', { name: 'Show agent thinking' })
   await expect(toolCalls).toHaveAttribute('aria-checked', 'true')
   await expect(thinking).toHaveAttribute('aria-checked', 'true')
   await page.getByText('Show tool calls', { exact: true }).click()
   await expect(toolCalls).toHaveAttribute('aria-checked', 'false')
-  // An on switch looks on: its fill is not the fill of an off switch, also
-  // in the dark theme.
   const fill = (l: Locator) => l.evaluate(e => getComputedStyle(e).backgroundColor)
   expect(await fill(thinking)).not.toBe(await fill(toolCalls))
   await expect(bash).toHaveCount(0)
@@ -447,10 +366,6 @@ test('laptop Agent sessions upload through the real capture and show on the Agen
   await expect(toolCalls).toHaveAttribute('aria-checked', 'true')
   await expect(bash).toBeVisible()
 
-  // The order: the oldest step first by default, as a chat reads. The
-  // newest order loads the end of the timeline and shows the last reply
-  // first, with the subagent still inside its tool call. The choice stays
-  // after a reload.
   const main = page.locator('[data-transcript="main"]')
   const firstStep = main.locator(':scope > [data-step]').first()
   await expect(page.getByRole('button', { name: 'Oldest first' })).toHaveAttribute('aria-pressed', 'true')
@@ -459,13 +374,10 @@ test('laptop Agent sessions upload through the real capture and show on the Agen
   await expect(main).toHaveAttribute('data-order', 'newest')
   await expect(firstStep).toHaveAttribute('data-step', 'agent')
   await expect(firstStep).toContainText('The cart code is in cart.go, and the command printed its lines.')
-  // Each reply's title has its model and its effort.
   await expect(firstStep.locator('[data-model]')).toHaveText(`${MODEL} · ${EFFORT}`)
-  // The agent's reply shows as Markdown: code and bold, with no marks left.
   await expect(firstStep.locator('code')).toHaveText('cart.go')
   await expect(firstStep.locator('strong')).toHaveText('its lines')
   await expect(firstStep).not.toContainText('**')
-  // A GitHub table in the reply shows as a table.
   await expect(firstStep.locator('table td').first()).toHaveText('cart.go')
   await expect(firstStep).not.toContainText('| ---')
   await expect(main.locator(':scope > [data-step]').last()).toHaveAttribute('data-step', 'person')
@@ -479,12 +391,6 @@ test('laptop Agent sessions upload through the real capture and show on the Agen
   expect(errors).toEqual([])
 })
 
-/**
- * A PR's Review record, as open-pr and update-pr write it (version 2, one
- * line of JSON): the first four findings each show one path of a finding,
- * and the rest make the record longer than a Log keeps (64 KiB) when there
- * are many.
- */
 function reviewRecord(pr: string, round: number, findings: number): string {
   const f = (n: number) => `${round}.F${n}`
   const scenario = 'The cart page adds the line totals before it applies the discount, so a cart with a coupon shows a total that is too high. '.repeat(3)
@@ -593,9 +499,6 @@ test('the record file of an open-pr Agent session, or the final reply of an olde
   await expect(table.locator(`tr[data-review-record="${elsewherePr}"]`)).toHaveCount(0)
   await shoot(page, 'review-records-list')
 
-  // The record's page: the story, the review run, each finding with its
-  // decisions in order, the confirmations, and the other round. The text
-  // is the agent's, so it shows as text, never as HTML.
   await row.getByRole('link', { name: pr }).click()
   await expect(page).toHaveURL(new RegExp(`/${ORG}/review_records/record\\?key=`))
   await expect(page.getByRole('heading', { level: 1 })).toContainText(pr)
@@ -618,7 +521,6 @@ test('the record file of an open-pr Agent session, or the final reply of an olde
   await expect(finding('2.F1')).toContainText('<img src=x onerror="window.__reviewRecordScript=1">')
   await expect(finding('2.F1').locator('img')).toHaveCount(0)
   expect(await page.evaluate(() => (window as unknown as Record<string, unknown>).__reviewRecordScript)).toBeUndefined()
-  // The last finding is past the 64 KiB of a Log: the record is whole.
   await expect(finding('2.F240')).toContainText('Name 240 is not clear')
   const confirmations = page.getByRole('table', { name: 'Confirmations' })
   await expect(confirmations.locator('tr[data-confirmation="C1"]')).toContainText('Given')
@@ -632,8 +534,6 @@ test('the record file of an open-pr Agent session, or the final reply of an olde
   await expect(page.locator('[data-section="review-record-header"]')).toContainText('6 (4 fixed, 2 missed by the reviews)')
   await expect(page.getByRole('table', { name: 'Findings' }).locator('tr[data-finding]')).toHaveCount(6)
 
-  // Over MCP, with a token that only reads: the same row, and the record as
-  // the agent wrote it, with its findings in pages.
   const secret = rails(`
     org = Organization.find_by!(slug: ${JSON.stringify(ORG)})
     admin = User.find_by!(email: ${JSON.stringify(ADMIN.email)})
@@ -651,9 +551,6 @@ test('the record file of an open-pr Agent session, or the final reply of an olde
     const text: string = body.result.content.map((c: { text: string }) => c.text).join('\n')
     return text.split('\nConsole: ')
   }
-  // Each Agent session links its own round: the list's rows and the
-  // session's page. Round 1's session links round 1, though its PR has a
-  // newer round.
   await page.goto(`/${ORG}/agent_sessions`)
   await expect(sidebar.getByRole('link', { name: 'Agent sessions' })).toHaveAttribute('aria-current', 'page')
   const sessionRecord = (id: string) => page.locator(`tr[data-session="${id}"] [data-review-record-link]`)
@@ -695,11 +592,6 @@ test('the record file of an open-pr Agent session, or the final reply of an olde
   expect(errors).toEqual([])
 })
 
-// The Agent session page gives the command that continues the Agent session
-// on another machine, with Copy, at desktop and phone width, in light and
-// dark. The admin and the member, whose Agent session it is not, get the
-// same text: on the first machine the command continues it, on another it
-// starts a new Agent session from its history.
 test('the Agent session page gives the command that resumes it on another machine, and Copy copies it', async ({ page, browser, baseURL }) => {
   test.setTimeout(180_000)
   const errors = watchErrors(page)
@@ -712,7 +604,6 @@ test('the Agent session page gives the command that resumes it on another machin
   const session = shortSession(dir, 'Continue the cart work on my Mac.', { input: 2, output: 3, cacheRead: 4, cacheWrite: 5 })
   capture(laptop, session, dir)
 
-  // The list first: the Agent session page is 404 until EventStore parsed the upload.
   await expect(async () => {
     await page.goto(`/${ORG}/agent_sessions`)
     expect(await rowIds(page)).toContain(session.id)
@@ -729,7 +620,6 @@ test('the Agent session page gives the command that resumes it on another machin
   for (const size of [{ name: 'desktop', width: 1440, height: 900 }, { name: 'phone', width: 390, height: 844 }]) {
     await page.setViewportSize({ width: size.width, height: size.height })
     for (const theme of ['light', 'dark'] as const) {
-      // The theme switch is in the sidebar, which a phone hides: set the kept choice, and reload.
       await page.evaluate(t => localStorage.setItem('theme', t), theme)
       await page.reload()
       await expect.poll(isDark).toBe(theme === 'dark')
@@ -742,7 +632,6 @@ test('the Agent session page gives the command that resumes it on another machin
       await expect(page.getByText('Resume command copied').first()).toBeVisible()
       expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(command)
 
-      // The layout scrolls inside main, so main and the command box show a sideways scroll.
       await expectFits(resume.locator('[data-command="resume"]'))
       const across = await page.locator('main').evaluate(el => el.scrollWidth - el.clientWidth)
       expect(across, `sideways scroll of main at ${size.width} px`).toBeLessThanOrEqual(0)
@@ -751,7 +640,6 @@ test('the Agent session page gives the command that resumes it on another machin
     }
   }
 
-  // For the member, the admin's Agent session is another person's: the text is the same.
   const memberPage = await signedInPage(browser, MEMBER)
   await memberPage.goto(`/${ORG}/agent_sessions/${session.id}`)
   const memberResume = memberPage.locator('[data-section="resume"]')
@@ -771,7 +659,6 @@ test('Copy link on a message far into a long Agent session opens the timeline at
   await page.goto(`/${ORG}/agent_sessions`)
   await signIn(page, laptop, origin)
   const dir = gitRepository(`flows.example/flowteam/link-${RUN}`)
-  // 250 turns are 500 steps: the link to Message 110 (step 219) is on the second page, and its own page of 200 has a next page.
   const session = manyMessagesSession(dir, 250, { input: 2, output: 3, cacheRead: 4, cacheWrite: 5 })
   capture(laptop, session, dir)
 
@@ -793,7 +680,6 @@ test('Copy link on a message far into a long Agent session opens the timeline at
   const link = await page.evaluate(() => navigator.clipboard.readText())
   expect(link).toMatch(new RegExp(`^${origin}/${ORG}/agent_sessions/${session.id}\\?step=[A-Za-z0-9_-]+$`))
 
-  // Another member opens the link: the timeline starts at the message, which is marked and in view.
   const member = await signedInPage(browser, MEMBER)
   const memberErrors = watchErrors(member)
   await member.goto(link)
@@ -808,7 +694,6 @@ test('Copy link on a message far into a long Agent session opens the timeline at
   await expect(notice).toContainText('The timeline starts at a linked message.')
   await member.screenshot({ path: test.info().outputPath('linked-message.png'), animations: 'disabled' })
 
-  // The later steps still load in pages.
   await expect(message(member, 'Message 250')).toHaveCount(0)
   await member.locator('[data-transcript="main"]').getByRole('button', { name: 'Load more steps' }).click()
   await expect(message(member, 'Message 250')).toHaveCount(1)
@@ -819,7 +704,6 @@ test('Copy link on a message far into a long Agent session opens the timeline at
   await expect(member.locator('[data-linked]')).toHaveCount(0)
   await expect(member.locator('[data-notice="linked-step"]')).toHaveCount(0)
 
-  // A choice of the order leaves the linked view too.
   await member.goto(link)
   await expect(member.locator('[data-linked]')).toHaveCount(1)
   await member.getByRole('button', { name: 'Newest first' }).click()

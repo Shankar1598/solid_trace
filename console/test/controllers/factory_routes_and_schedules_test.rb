@@ -3,11 +3,6 @@
 require "test_helper"
 require "webmock/minitest"
 
-# The tracker routes and the schedules in the Factory section of a
-# Project's settings. Console reads them from the Dispatcher's API as the
-# signed-in user. An Admin adds and removes routes; each member sees the
-# routes and the schedules, and pauses a schedule. There is no form to
-# make a schedule.
 class FactoryRoutesAndSchedulesTest < ActionDispatch::IntegrationTest
   include IntegrationTestHelper
   include TwoFactorTestHelper
@@ -329,7 +324,6 @@ class FactoryRoutesAndSchedulesTest < ActionDispatch::IntegrationTest
     response.parsed_body
   end
 
-  # The deferred factory prop, as the page loads it after it shows.
   def factory_prop
     get project_url(@project.slug, org_slug: @organization.slug),
       headers: inertia.merge("X-Inertia-Partial-Component" => "Projects/Show", "X-Inertia-Partial-Data" => "factory")

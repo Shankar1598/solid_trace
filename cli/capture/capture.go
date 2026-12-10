@@ -1,14 +1,5 @@
 // Package capture uploads the new bytes of one Agent session from the
 // machine to the agent ingest API, when its repository is captured.
-//
-// The order keeps each byte of another repository on the machine: get the
-// captured repositories list (a local cache of at most 10 minutes), match
-// the git remotes of the directory where the Agent session started (not
-// the hook's cwd, which follows each cd), and only then ask what the server
-// has and send what is new. A .jsonl file goes as whole lines from the
-// server's end offset; another file goes whole, with its hash, when it did
-// not change since the last attempt, or at SessionEnd. One lock for each
-// Agent session stops two uploads of it at the same time.
 package capture
 
 import (
@@ -79,7 +70,7 @@ func (in *Input) Decode(d *json.Decoder) error {
 		}
 	}
 	if len(missing) > 0 {
-		_, err := d.Token() // the end of the object
+		_, err := d.Token()
 		return err
 	}
 	return nil
@@ -123,18 +114,11 @@ func (c *Capturer) Capture(ctx context.Context, in Input) error {
 	return c.one(ctx, in, list, &pass{})
 }
 
-// pass is one call of capture: a hook's call for its Agent session, or a
-// sweep of each Agent session on the machine.
 type pass struct {
-	sweep bool
-	// settledBefore: in a sweep, a file that did not change since then is
-	// sent whole, as at SessionEnd.
+	sweep         bool
 	settledBefore time.Time
-	// matches keeps the match of each start directory in a sweep.
-	matches map[string]match
-	// stopped is the failure that stopped a sweep: each later Agent session
-	// with bytes to send gets it, with no request.
-	stopped error
+	matches       map[string]match
+	stopped       error
 }
 
 type match struct {
@@ -156,8 +140,6 @@ func (p *pass) match(ctx context.Context, start string, list []string) (Reposito
 	return m.repo, m.ok, m.err
 }
 
-// one captures one Agent session with the list in hand and keeps its
-// record. Nothing is sent before the match passes.
 func (c *Capturer) one(ctx context.Context, in Input, list []string, p *pass) error {
 	start := StartDir(in.TranscriptPath, in.Cwd)
 	repo, ok, err := p.match(ctx, start, list)
@@ -179,11 +161,9 @@ func (c *Capturer) one(ctx context.Context, in Input, list []string, p *pass) er
 		return nil
 	}
 
-	// The next PostToolUse, or the Stop, sends what is left.
 	wait := !p.sweep && !in.toolUse()
 	unlock, err := c.lock(ctx, in.SessionID, wait)
 	if errors.Is(err, errBusy) {
-		// Another call uploads it now.
 		return nil
 	}
 	if err != nil {
@@ -204,7 +184,6 @@ func (c *Capturer) one(ctx context.Context, in Input, list []string, p *pass) er
 	return nil
 }
 
-// startLines and startBytes limit how much of <id>.jsonl StartDir reads.
 const (
 	startLines = 64
 	startBytes = 8 << 20
@@ -238,8 +217,6 @@ func StartDir(transcriptPath, hookCwd string) string {
 	return hookCwd
 }
 
-// firstCwd is the cwd of the first line of the transcript that has one, ""
-// when no line has one.
 func firstCwd(transcriptPath string) string {
 	f, err := os.Open(transcriptPath)
 	if err != nil {
@@ -286,12 +263,8 @@ func ClaudeProjectFolder(path string) string {
 	return string(name[:200]) + "-" + strconv.FormatInt(max(int64(hash), -int64(hash)), 36)
 }
 
-// errBusy is the answer of a lock that does not wait, when another
-// process holds it.
 var errBusy = errors.New("another capture holds the lock")
 
-// lock waits until this process alone uploads the Agent session. With
-// wait false it answers errBusy at once when another process holds it.
 func (c *Capturer) lock(ctx context.Context, name string, wait bool) (func(), error) {
 	dir := filepath.Join(c.Dir, "capture")
 	if err := os.MkdirAll(dir, 0o700); err != nil {

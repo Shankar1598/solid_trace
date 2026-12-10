@@ -9,10 +9,6 @@ import (
 	"github.com/google/uuid"
 )
 
-// BenchmarkEncodeLogPage times encoding a page of Logs as the Query route
-// answers it: Fiber's c.JSON calls json.Marshal on a fiber.Map.
-//
-//	go test -run '^$' -bench . -benchmem -count 6 ./models/
 func BenchmarkEncodeLogPage(b *testing.B) {
 	logs := make([]Log, 200)
 	at := time.Date(2026, 10, 21, 12, 0, 0, 0, time.UTC)

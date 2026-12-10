@@ -186,8 +186,6 @@ func (l *List) Add(title string, now time.Time) (*Task, bool) {
 	return &l.Tasks[len(l.Tasks)-1], true
 }
 
-// longestTime is a time with the longest JSON that a change writes: UTC to
-// the millisecond, with no zero at the end of the fraction.
 var longestTime = time.Date(9999, 12, 31, 23, 59, 59, 999e6, time.UTC)
 
 // Longest is l with each task in its longest form: dropped, with started_at

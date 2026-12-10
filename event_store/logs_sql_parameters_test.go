@@ -8,9 +8,6 @@ import (
 	"testing"
 )
 
-// The Project's SQL user, read-only with readonly = 1 CONST, takes query
-// parameters over the native protocol, and ClickHouse reads each value as
-// the text form of its type.
 func TestSQLUserTakesQueryParametersOfEachFilterType(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
@@ -42,8 +39,6 @@ func TestSQLUserTakesQueryParametersOfEachFilterType(t *testing.T) {
 	}
 }
 
-// The SQL a Dashboard's SQL Chart saves: a select of services, a search box
-// and an optional level, each written to match every Log at All.
 const filteredSQL = `SELECT message FROM logs
 	WHERE (empty({service:Array(String)}) OR service IN {service:Array(String)})
 	AND ({q:String} = '' OR positionCaseInsensitive(attributes.path.:String, {q:String}) > 0)

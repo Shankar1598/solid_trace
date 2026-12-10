@@ -27,7 +27,6 @@ import {
   type Summarize,
 } from './builder'
 
-/** A Builder's Query text after its source, for tests of its stages. */
 const stagesOf = (builder: Builder) => queryOf(builder, 'my-api').replace(/^\['my-api'\](\n\| )?/, '')
 
 describe('the Query text of a Builder', () => {
@@ -138,7 +137,6 @@ describe('the Query text of a Builder', () => {
       "where ['and'] == \"x\"",
       "where ['flags.true'] == \"x\"",
       "where ['a..b'] == \"x\"",
-      // $ starts a Dashboard filter, so a name can't start with it.
       "where ['$type'] == \"x\"",
       "where ['meta.$id'] == \"x\"",
       'where price$ == "x"',
@@ -236,8 +234,6 @@ describe('filtering from a tag', () => {
   })
 
   it('Hide this adds field != value, which keeps Logs that don\'t have the Field', () => {
-    // != keeps Logs missing the Field (the Query language's rule), so Hide
-    // is written as != and never as a == on another value.
     const hidden = hide(EMPTY_BUILDER, 'level', 'debug')
 
     expect(hidden.filters).toEqual([{ field: 'level', op: '!=', value: 'debug' }])
@@ -362,7 +358,6 @@ describe('Summarize, sort and limit', () => {
     expect(addAggregate(limited, { fn: 'count' }).take).toBeUndefined()
     expect(groupBy(limited, 'service').take).toBeUndefined()
 
-    // A limit on the table's rows stays while the Summarize changes.
     const top = setTake(groupBy(EMPTY_BUILDER, 'service'), 10)
     expect(addAggregate(top, { fn: 'avg', field: 'duration_ms' }).take).toBe(10)
     expect(groupBy(top, 'region').take).toBe(10)

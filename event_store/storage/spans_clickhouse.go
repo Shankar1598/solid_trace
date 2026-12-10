@@ -11,19 +11,9 @@ import (
 	"github.com/solidtrace/event_store/models"
 )
 
-// spansDedupWindow is how many of the last inserts' blocks the Span tables
-// remember, as logsDedupWindow is for Logs.
 const spansDedupWindow = 10000
 
-// spansTablesMigration makes the spans table, every Project's Spans, and the
-// trace index, one row per Transaction. Its version's hundreds are the
-// ticket that added it (Traces 02, numbered past the Logs effort's).
 var spansTablesMigration = clickHouseMigration{version: 2101, statements: []string{
-	// Partitioned so that no part mixes Projects or days, as logs is, and
-	// sorted by Transaction, so that a Transaction's Spans are read alone.
-	// group_hash is a hash of the op and the description with literals
-	// replaced; repeats is how many Spans of the Transaction share it.
-	// Times are microseconds.
 	`CREATE TABLE IF NOT EXISTS spans (
 		project_id UInt32,
 		trace_id String,
@@ -49,8 +39,6 @@ var spansTablesMigration = clickHouseMigration{version: 2101, statements: []stri
 	PARTITION BY (project_id, toDate(start))
 	ORDER BY (project_id, transaction, start)
 	SETTINGS storage_policy = '` + ClickHouseStoragePolicy + `', non_replicated_deduplication_window = ` + fmt.Sprint(spansDedupWindow),
-	// Sorted by trace id, so that a trace's Transactions are found in any
-	// of the Organization's Projects without reading spans.
 	`CREATE TABLE IF NOT EXISTS trace_index (
 		trace_id String,
 		project_id UInt32,
@@ -63,12 +51,8 @@ var spansTablesMigration = clickHouseMigration{version: 2101, statements: []stri
 	SETTINGS storage_policy = '` + ClickHouseStoragePolicy + `', non_replicated_deduplication_window = ` + fmt.Sprint(spansDedupWindow),
 }}
 
-// SpanDays are a Project's Spans and the trace index of them, kept for its
-// trace Retention.
 var SpanDays = DayFamily{Name: "Spans", Tables: []string{"spans", "trace_index"}, TimeColumn: "start"}
 
-// SpanInsert is the Spans of a range of a Project's Transaction batches, the
-// batches after After up to UpTo, which name the insert to ClickHouse.
 type SpanInsert struct {
 	After, UpTo uuid.UUID
 	Spans       []models.Span
@@ -78,9 +62,6 @@ func (i SpanInsert) token(projectID uint32) string {
 	return fmt.Sprintf("spans-%d-%s-%s", projectID, i.After, i.UpTo)
 }
 
-// InsertSpans inserts a range's Spans into spans, and each segment's row into
-// trace_index, with the range's dedup token: a range inserted again, whole
-// or in part, is stored once.
 func (ch *ClickHouse) InsertSpans(projectID uint32, insert SpanInsert) error {
 	if len(insert.Spans) == 0 {
 		return nil
@@ -123,20 +104,13 @@ func (ch *ClickHouse) InsertSpans(projectID uint32, insert SpanInsert) error {
 	return nil
 }
 
-// TracedSpan is a stored Span with its Project.
 type TracedSpan struct {
 	ProjectID uint32
 	models.Span
 }
 
-// traceSpanMargin is how far before its Transaction's start, or after its
-// end, a Span is still looked for.
 const traceSpanMargin = time.Minute
 
-// Trace reads a trace's Spans among projectIDs' in start order, each
-// segment before the Spans that start with it. It finds the trace's
-// Transactions in the trace index first, so that it reads only their parts
-// of spans.
 func (ch *ClickHouse) Trace(ctx context.Context, projectIDs []uint32, traceID string) ([]TracedSpan, error) {
 	ctx = TagRead(ctx, projectIDs[0], ReadTrace)
 	rows, err := ch.conn.Query(ctx, `

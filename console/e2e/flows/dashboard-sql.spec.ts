@@ -3,14 +3,6 @@ import { ORG, PROJECT } from '../support/data'
 import { expectEditorText, holdSqlQueries, releaseSqlQueries, setSqlQueries } from '../support/logs'
 import { watchErrors } from '../support/screens'
 
-// SQL Charts on a Dashboard, with SQL queries on: a member adds a chart in
-// the editor's SQL tab, which opens with the Query's readable SQL and shows
-// how SQL names a filter. The SQL names a select and a search box as
-// ClickHouse query parameters; the filter bar narrows the chart, and All
-// gives every Log again. SQL that gives a filter another type answers its
-// error in the editor, and Save stays off. With SQL queries off, the chart
-// says so in place of its data, and the editor has no SQL tab.
-
 test.beforeAll(() => { holdSqlQueries() })
 test.afterAll(() => { releaseSqlQueries() })
 
@@ -19,7 +11,6 @@ const SQL = `SELECT count() AS n FROM logs
 WHERE (empty({level:Array(String)}) OR level IN {level:Array(String)})
 AND ({q:String} = '' OR positionCaseInsensitive(message, {q:String}) > 0)`
 
-// The off chart's data answers 403, a preview of a bad type 400, which the browser logs.
 const REFUSED = /status of (400 \(Bad Request\)|403 \(Forbidden\))/
 
 const card = (page: Page, title: string) => page.locator(`[data-chart-card="${title}"]`)
@@ -52,7 +43,6 @@ test('a member adds a SQL Chart that the filter bar narrows, and sees it while S
   const path = new URL(page.url()).pathname
   await page.goto(`${path}?from=${from.toISOString()}&to=${to.toISOString()}`)
 
-  // A select of levels and a search box.
   await page.getByRole('button', { name: 'Filters', exact: true }).click()
   const filters = page.getByRole('dialog')
   await filters.getByRole('button', { name: 'Add filter' }).click()
@@ -66,7 +56,6 @@ test('a member adds a SQL Chart that the filter bar narrows, and sees it while S
   await filters.getByRole('button', { name: 'Save' }).click()
   await expect(filters).toHaveCount(0)
 
-  // A Query chart of every Log, to compare with.
   await page.getByRole('button', { name: 'Add chart' }).click()
   let editor = page.getByRole('dialog')
   await choose(page, editor.getByRole('combobox', { name: 'Project' }).first(), 'SolidTrace Project')
@@ -77,7 +66,6 @@ test('a member adds a SQL Chart that the filter bar narrows, and sees it while S
   await editor.getByRole('button', { name: 'Add chart' }).click()
   await expect(editor).toHaveCount(0)
 
-  // The SQL tab opens with the Query's readable SQL, and says how SQL names a filter.
   await page.getByRole('button', { name: 'Add chart' }).click()
   editor = page.getByRole('dialog')
   await choose(page, editor.getByRole('combobox', { name: 'Project' }).first(), 'SolidTrace Project')
@@ -87,7 +75,6 @@ test('a member adds a SQL Chart that the filter bar narrows, and sees it while S
   await expect(editor.locator('[data-chart-sql-help]')).toContainText('(empty({level:Array(String)}) OR service IN {level:Array(String)})')
   await expect(editor.locator('[data-chart-sql-help]')).toContainText("({q:String} = '' OR positionCaseInsensitive(message, {q:String}) > 0)")
 
-  // A filter of another type answers its error, and Save stays off.
   await editor.getByLabel('SQL', { exact: true }).fill('SELECT count() FROM logs WHERE level = {level:UInt8}')
   await expect(editor.locator('[data-chart-error]')).toContainText('{level:UInt8}: a Dashboard filter\'s type must be Array(String), String or Nullable(String)')
   await expect(editor.getByRole('button', { name: 'Add chart' })).toBeDisabled()
@@ -103,7 +90,6 @@ test('a member adds a SQL Chart that the filter bar narrows, and sees it while S
   expect(all).toBeGreaterThan(0)
   await expect.poll(() => numberOf(page, 'SQL count')).toBe(all)
 
-  // error narrows the SQL Chart, and only it runs again.
   const runs: string[] = []
   page.on('request', request => { if (/\/charts\/\d+\/data\?/.test(request.url())) runs.push(request.url()) })
   const level = page.getByRole('combobox', { name: 'Level', exact: true })
@@ -117,12 +103,10 @@ test('a member adds a SQL Chart that the filter bar narrows, and sees it while S
   expect(runs).toHaveLength(1)
   expect(await numberOf(page, 'Total')).toBe(all)
 
-  // All gives every Log again.
   await choose(page, level, 'All')
   await expect(page).not.toHaveURL(/v_level=/)
   await expect.poll(() => numberOf(page, 'SQL count')).toBe(all)
 
-  // A search box narrows it to the matching Logs, and empty is All.
   const find = page.getByRole('textbox', { name: 'Find' })
   ran = page.waitForResponse(r => isData(r) && new URL(r.url()).searchParams.get('v_q') === 'Upstream')
   await find.fill('Upstream')
@@ -134,7 +118,6 @@ test('a member adds a SQL Chart that the filter bar narrows, and sees it while S
   await page.getByRole('button', { name: 'Clear Find' }).click()
   await expect.poll(() => numberOf(page, 'SQL count')).toBe(all)
 
-  // With SQL queries off, the chart says so in place of its data, and the editor has no SQL tab.
   setSqlQueries(false)
   try {
     await page.reload()

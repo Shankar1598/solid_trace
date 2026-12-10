@@ -14,31 +14,21 @@ import (
 	"github.com/solidtrace/cli/internal/fake"
 )
 
-// The SessionStart sweep: each Agent session on the machine whose
-// repository is captured gets what it did not send, also after a crash, a
-// failed upload or a change to the list.
-
 const (
 	crashedID = "0a5b8c1d-2e3f-4a5b-8c6d-7e8f9a0b1c2d"
 	newID     = "9e8d7c6b-5a4f-4e3d-8c2b-1a0f9e8d7c6b"
 	otherID   = "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f"
 )
 
-// begin writes <id>.jsonl as Claude Code does: its first line has the
-// working directory where the Agent session started. The sweep has no
-// hook input, so it reads that line.
 func (s *agentSession) begin(content string) {
 	s.w.t.Helper()
 	s.write("", s.started(content))
 }
 
-// started is content after the first line that begin writes.
 func (s *agentSession) started(content string) string {
 	return `{"type":"user","cwd":"` + s.cwd + `"}` + "\n" + content
 }
 
-// startSession runs the SessionStart hook of a new Agent session in cwd:
-// it starts the sweep.
 func (w *world) startSession(cwd string) *agentSession {
 	w.t.Helper()
 	s := w.sessionWithID(newID, cwd)
@@ -46,8 +36,6 @@ func (w *world) startSession(cwd string) *agentSession {
 	return s
 }
 
-// age makes each file of the Agent session older than the clock by d, as
-// files that a crashed Claude Code left.
 func (s *agentSession) age(d time.Duration) {
 	s.w.t.Helper()
 	at := s.w.clock.Now().Add(-d)
@@ -70,7 +58,6 @@ func (w *world) status(args ...string) string {
 	return w.stdout.String()[before:]
 }
 
-// statusOf is the line of 'capture status --all' for an Agent session.
 func (w *world) statusOf(id string) string {
 	w.t.Helper()
 	for _, line := range strings.Split(w.status("--all"), "\n") {
@@ -89,7 +76,6 @@ func TestTheSweepUploadsWhatACrashedClaudeCodeLeft(t *testing.T) {
 	crashed := w.sessionWithID(crashedID, repo)
 	crashed.begin("{\"n\":1}\n")
 	crashed.stop()
-	// Claude Code crashed after these: no hook ran.
 	crashed.add("", "{\"n\":2}\n")
 	crashed.write("tool-results/t1.txt", "output that no hook saw")
 	crashed.age(time.Hour)
@@ -124,8 +110,6 @@ func TestTheSweepWaitsForAFileThatChangesNow(t *testing.T) {
 	}
 }
 
-// A file that was not settled at the first sweep stays pending: the next
-// sweep sends it when it settles, also when nothing changed in between.
 func TestTheNextSweepSendsAFileThatSettledWithNoChange(t *testing.T) {
 	w := newWorld(t, acme)
 	w.signIn()
@@ -192,7 +176,6 @@ func TestTheSweepUploadsARepositoryAddedLaterAndStopsForARemovedOne(t *testing.T
 		t.Errorf("status after: %q", line)
 	}
 
-	// An Admin removes it again: the new lines stay on the machine.
 	w.oauth.Lock()
 	w.oauth.Organizations["acme"].Repositories = []string{"bitbucket.org/acme/shop"}
 	w.oauth.Unlock()
@@ -243,8 +226,6 @@ func TestAfterAnExpiredSignInTheSweepSendsWhatIsMissing(t *testing.T) {
 	s.begin("{\"n\":1}\n")
 	s.stop()
 
-	// The sign-in ends: the access token expires and its Grant is revoked,
-	// so the rotating refresh token is refused.
 	w.oauth.RevokeGrants()
 	w.oauth.ExpireAccessTokens()
 	s.add("", "{\"n\":2}\n")
@@ -276,8 +257,6 @@ func TestTheSweepStopsAtAFailureOfEachUploadAndMarksTheRestFailed(t *testing.T) 
 
 	w.startSession(repo)
 	if n := len(w.agent.AllRequests()); n > 2 {
-		// The list call is not in Requests: one offsets call and one upload
-		// at most, for the first Agent session with new bytes.
 		t.Errorf("the sweep went on after a server failure: %d requests", n)
 	}
 	for _, id := range []string{crashedID, otherID} {
@@ -287,9 +266,6 @@ func TestTheSweepStopsAtAFailureOfEachUploadAndMarksTheRestFailed(t *testing.T) 
 	}
 }
 
-// A refusal of one Agent session (400, 403, 404, 409) does not stop the
-// sweep. A failure that the next Agent session would get too (401, 500)
-// stops it, and the next Agent session gets that failure with no request.
 func TestWhichRefusalsStopTheSweep(t *testing.T) {
 	for _, tc := range []struct {
 		status int
@@ -306,8 +282,6 @@ func TestWhichRefusalsStopTheSweep(t *testing.T) {
 			w := newWorld(t, acme)
 			w.signIn()
 			repo := w.gitRepo("origin=https://bitbucket.org/acme/shop.git")
-			// The sweep reads the files of a project directory in name
-			// order: a comes before b.
 			a := w.sessionWithID(crashedID, repo)
 			a.begin("{\"a\":1}\n")
 			b := w.sessionWithID(otherID, repo)
@@ -330,7 +304,6 @@ func TestWhichRefusalsStopTheSweep(t *testing.T) {
 			if sentB {
 				t.Errorf("the sweep went on after a %d", tc.status)
 			}
-			// The next Agent session gets the failure of the upload of a.
 			if line := w.statusOf(otherID); !strings.Contains(line, "failed") || !strings.Contains(line, a.main()) {
 				t.Errorf("status of the next Agent session: %q", line)
 			}
@@ -416,13 +389,11 @@ func TestWithNoListTheSweepMarksTheChangedAgentSessionsOfACapturedRepositoryFail
 	private := w.sessionWithID(otherID, t.TempDir())
 	private.begin("{\"n\":1}\n")
 	private.stop()
-	// Claude Code crashed after these lines.
 	crashed.add("", "{\"n\":2}\n")
 	private.add("", "{\"n\":2}\n")
 	crashed.age(time.Hour)
 	private.age(time.Hour)
 
-	// The cached list expires, and the sweep has no network.
 	w.clock.Add(10 * time.Minute)
 	w.agent.Set(func(f *fake.AgentAPI) { f.Down = true })
 	w.startSession(repo)
@@ -439,7 +410,6 @@ func TestTheSweepSendsTheNewLinesOfATranscriptWithNoWorkingDirectory(t *testing.
 	w.signIn()
 	repo := w.gitRepo("origin=https://bitbucket.org/acme/shop.git")
 	s := w.sessionWithID(crashedID, repo)
-	// No line has a cwd: the hook's cwd matched the repository.
 	s.write("", "{\"n\":1}\n")
 	s.stop()
 	s.add("", "{\"n\":2}\n")
@@ -454,8 +424,6 @@ func TestTheSweepSendsTheNewLinesOfATranscriptWithNoWorkingDirectory(t *testing.
 	}
 }
 
-// holdLock holds a lock of capture as another process does, until the
-// returned function is called.
 func (w *world) holdLock(name string) func() {
 	w.t.Helper()
 	dir := filepath.Join(w.dir, "capture")
@@ -558,8 +526,6 @@ func TestCaptureStatusWithNoNetworkShowsTheListKeptOnThisMachine(t *testing.T) {
 	}
 }
 
-// installPlugin writes Claude Code's record of the SolidTrace plugin, and
-// its settings when settings is not "".
 func (w *world) installPlugin(settings string) {
 	w.t.Helper()
 	claude := filepath.Dir(w.projectsDir())
@@ -609,7 +575,6 @@ func TestCaptureStatusBeforeTheFirstHookSaysThatCaptureIsReady(t *testing.T) {
 	w := newWorld(t, acme)
 	w.signIn()
 	w.installPlugin("")
-	// An Agent session of before the install: no hook ran for it.
 	w.sessionWithID(otherID, t.TempDir()).begin("{\"n\":1}\n")
 
 	out := w.status()

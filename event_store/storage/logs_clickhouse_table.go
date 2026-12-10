@@ -15,35 +15,16 @@ import (
 	"github.com/solidtrace/event_store/pkg/logger"
 )
 
-// TableScan asks for a table worked out from a Project's Logs in a time
-// range.
 type TableScan struct {
 	ProjectID uint32
-	// From and To are the time range, [From, To).
-	From, To time.Time
-	// Where, if set, returns the SQL condition a Log must meet. An empty
-	// Filter keeps every Log.
-	Where func(LogColumns) Filter
-	// Select returns the select list the Logs are read with.
-	Select func(LogColumns) string
-	// Query returns the query that works the table out from logs, the
-	// query that reads the Logs.
-	Query func(logs string) string
-	// Bins, if set, says the table is made bin by bin, so that bins of
-	// hours that have ended can come from the bin cache.
-	Bins *TableBins
-	// Now is the time the scan runs at: the hours before its hour have
-	// ended.
-	Now time.Time
+	From, To  time.Time
+	Where     func(LogColumns) Filter
+	Select    func(LogColumns) string
+	Query     func(logs string) string
+	Bins      *TableBins
+	Now       time.Time
 }
 
-// ScanLogTable runs a query over a Project's Logs in a time range and
-// returns its rows. Each value is as ClickHouse gives it, with NULL as nil:
-// a string, a number, a bool, a time, or a tuple's values as a []any.
-//
-// With Bins and the bin cache on, it runs over only the bins the cache
-// lacks, and keeps those of hours that have ended (scanBinnedTable).
-// Cancelling ctx stops it.
 func (s *ClickHouseLogs) ScanLogTable(ctx context.Context, scan TableScan) ([][]any, error) {
 	from, to := storableRange(scan.From, scan.To)
 	if !to.After(from) {
@@ -56,20 +37,16 @@ func (s *ClickHouseLogs) ScanLogTable(ctx context.Context, scan TableScan) ([][]
 	return s.queryTable(ctx, scan.Query(s.tableSource(scan, []timeSpan{{from, to}})))
 }
 
-// timeSpan is the time range [from, to).
 type timeSpan struct {
 	from, to time.Time
 }
 
-// tableSource is the query that reads a table's Logs of spans, which are in
-// time order and apart: those in logs, and those in the old Log files.
 func (s *ClickHouseLogs) tableSource(scan TableScan, spans []timeSpan) string {
 	conditions := []string{fmt.Sprintf("project_id = %d", scan.ProjectID), timeSpans(spans)}
 	source := fmt.Sprintf("SELECT %s FROM logs %s", scan.Select(ClickHouseColumns{}), whereClause(conditions, filterOf(scan.Where)))
 	return source + s.old.tableSources(scan, spans)
 }
 
-// timeSpans is the condition that time is in one of spans.
 func timeSpans(spans []timeSpan) string {
 	inSpans := make([]string, len(spans))
 	for i, span := range spans {
@@ -78,8 +55,6 @@ func timeSpans(spans []timeSpan) string {
 	return "(" + strings.Join(inSpans, " OR ") + ")"
 }
 
-// queryTable runs a query and reads its rows, as ScanLogTable returns them,
-// recording it in ctx's ReadStatements.
 func (s *ClickHouseLogs) queryTable(ctx context.Context, query string) (table [][]any, err error) {
 	began := time.Now()
 	defer func() { recordStatement(ctx, query, began, err) }()
@@ -107,8 +82,6 @@ func (s *ClickHouseLogs) queryTable(ctx context.Context, query string) (table []
 	return table, rows.Err()
 }
 
-// plainValue is a value clickhouse-go scanned, with pointers followed and
-// NULL as nil, in a tuple's values too.
 func plainValue(v reflect.Value) any {
 	for v.IsValid() && (v.Kind() == reflect.Pointer || v.Kind() == reflect.Interface) {
 		if v.IsNil() {
@@ -129,39 +102,14 @@ func plainValue(v reflect.Value) any {
 	return v.Interface()
 }
 
-// The bin cache keeps, in memory, the rows of a chart's time bins of hours
-// that have ended, so that a chart run again, as a Dashboard refreshes,
-// reads only the bins it lacks and the hours still going.
-//
-// A bin's rows are worked out from its Logs alone (logquery.Query.Bins), and
-// are keyed by the Project, the Query, the bins' size, the bin's start and
-// the generations of the hours it covers. A (Project, hour)'s generation
-// changes once Log processing has inserted Logs of that hour, or its day's
-// Logs are deleted, so a bin from before is never taken again; it leaves the cache as the least recently
-// used. Generations are in memory too, so a restart empties both together.
-//
-// A bin of an hour that hasn't ended isn't kept: Logs still arrive in it, and
-// would change its generation at once.
-
-// maxCachedBins is the most bins a run takes from the cache or adds to it; a
-// run with more bins in its range runs as if there were no cache.
 const maxCachedBins = 20_000
 
-// TableBins says that a table's rows are made bin by bin, ordered by bin
-// first, which lets a scan take bins from the bin cache.
 type TableBins struct {
-	// Size is the bins' size. Each bin starts a whole number of sizes
-	// after 1970, and its start is the first column of its rows.
-	Size time.Duration
-	// Query identifies the table's Query: two with the same Query make the
-	// same rows from the same Logs.
+	Size  time.Duration
 	Query string
-	// Limit is the most rows the table has, where its query stops too.
 	Limit int
 }
 
-// UseBinCache keeps up to maxBytes of bins' rows in the bin cache, which
-// starts empty; 0 turns it off. Without it, there is no cache.
 func (s *ClickHouseLogs) UseBinCache(maxBytes int64) {
 	if maxBytes <= 0 {
 		s.bins.Store(nil)
@@ -170,8 +118,6 @@ func (s *ClickHouseLogs) UseBinCache(maxBytes int64) {
 	s.bins.Store(newBinCache(maxBytes))
 }
 
-// BinCacheStats returns how many bins runs have taken from the bin cache,
-// and how many they worked out because it lacked them, since UseBinCache.
 func (s *ClickHouseLogs) BinCacheStats() (hits, misses int64) {
 	cache := s.bins.Load()
 	if cache == nil {
@@ -180,22 +126,16 @@ func (s *ClickHouseLogs) BinCacheStats() (hits, misses int64) {
 	return cache.hits.Load(), cache.misses.Load()
 }
 
-// projectHour is an hour of a Project's Logs.
 type projectHour struct {
 	projectID uint32
-	hour      int64 // Unix seconds
+	hour      int64
 }
 
-// generations are the bin cache's generations of (Project, hour)s: 0 until
-// Logs are inserted into the hour, then changed on each insert, and when
-// Retention, Project deletion or the disk limit deletes the hour's day.
 type generations struct {
 	mu   sync.Mutex
 	byID map[projectHour]uint64
 }
 
-// bump changes the generation of each hour of a Project that the batches'
-// Logs are in.
 func (g *generations) bump(projectID uint32, batches []LogBatch) {
 	hours := map[projectHour]bool{}
 	for _, batch := range batches {
@@ -213,8 +153,6 @@ func (g *generations) bump(projectID uint32, batches []LogBatch) {
 	}
 }
 
-// bumpDay changes the generation of each hour of a Project's UTC day, as
-// when its Logs are deleted.
 func (g *generations) bumpDay(projectID uint32, day time.Time) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -226,7 +164,6 @@ func (g *generations) bumpDay(projectID uint32, day time.Time) {
 	}
 }
 
-// key writes the generations of a Project's hours that [start, end) covers.
 func (g *generations) key(key *strings.Builder, projectID uint32, start, end time.Time) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -236,11 +173,6 @@ func (g *generations) key(key *strings.Builder, projectID uint32, start, end tim
 	}
 }
 
-// scanBinnedTable is ScanLogTable for a table made bin by bin, with the bin
-// cache: each bin wholly in [from, to) whose hours have ended comes from the
-// cache if it has it. The rest of the range is worked out in one query, and
-// its bins of hours that have ended are kept in the cache. The rows are those
-// the query over the whole range would give.
 func (s *ClickHouseLogs) scanBinnedTable(ctx context.Context, scan TableScan, cache *binCache, from, to time.Time) ([][]any, error) {
 	size := scan.Bins.Size
 	whole := []timeSpan{{from, to}}
@@ -251,9 +183,6 @@ func (s *ClickHouseLogs) scanBinnedTable(ctx context.Context, scan TableScan, ca
 	if to.Sub(from)/size > maxCachedBins {
 		return s.queryTable(ctx, scan.Query(s.tableSource(scan, whole)))
 	}
-	// The keys are read before the query runs: a bin worked out from Logs
-	// inserted after its key was read is kept under a key no run reads
-	// again.
 	var bins []timeBin
 	for start := first; !start.Add(size).After(to); start = start.Add(size) {
 		end := start.Add(size)
@@ -268,12 +197,9 @@ func (s *ClickHouseLogs) scanBinnedTable(ctx context.Context, scan TableScan, ca
 		bins = append(bins, bin)
 	}
 	if len(bins) == 0 {
-		// No hour of the range has ended, as in the explorer's last hour.
 		return s.queryTable(ctx, scan.Query(s.tableSource(scan, whole)))
 	}
 
-	// What the cache lacks is worked out in one query, in spans between
-	// the bins it had.
 	var spans []timeSpan
 	at := from
 	for _, bin := range bins {
@@ -296,8 +222,6 @@ func (s *ClickHouseLogs) scanBinnedTable(ctx context.Context, scan TableScan, ca
 		}
 	}
 
-	// A bin is kept with all its rows: when the query stopped at its limit,
-	// only those of the bins before its last row's.
 	byStart := map[int64][][]any{}
 	for _, row := range rows {
 		start, err := rowBin(row)
@@ -326,8 +250,6 @@ func (s *ClickHouseLogs) scanBinnedTable(ctx context.Context, scan TableScan, ca
 	cache.misses.Add(int64(misses))
 	logger.L.Debug("Bin cache", "project_id", scan.ProjectID, "hits", hits, "misses", misses, "spans", len(spans))
 
-	// The rows in order of their bins, as the query sorts its rows by bin
-	// first: the cached bins' between the query's.
 	table := make([][]any, 0, min(len(rows)+hits, scan.Bins.Limit))
 	next := 0
 	for _, bin := range bins {
@@ -344,15 +266,12 @@ func (s *ClickHouseLogs) scanBinnedTable(ctx context.Context, scan TableScan, ca
 	return table[:min(len(table), scan.Bins.Limit)], nil
 }
 
-// binCache is the bin cache: bins' rows by key, the least recently used
-// dropped first once they take more than maxBytes.
 type binCache struct {
 	mu       sync.Mutex
 	maxBytes int64
 	bytes    int64
-	// recent holds *binEntry, the most recently used first.
-	recent  *list.List
-	entries map[string]*list.Element
+	recent   *list.List
+	entries  map[string]*list.Element
 
 	hits, misses atomic.Int64
 }
@@ -378,7 +297,6 @@ func (c *binCache) get(key string) ([][]any, bool) {
 	return element.Value.(*binEntry).rows, true
 }
 
-// put keeps a bin's rows, which no one may change after.
 func (c *binCache) put(key string, rows [][]any) {
 	entry := &binEntry{key: key, rows: rows, bytes: binEntryBytes(key, rows)}
 	if entry.bytes > c.maxBytes {
@@ -401,7 +319,6 @@ func (c *binCache) put(key string, rows [][]any) {
 	}
 }
 
-// binEntryBytes guesses the memory a bin's entry takes.
 func binEntryBytes(key string, rows [][]any) int64 {
 	n := int64(160 + len(key))
 	for _, row := range rows {
@@ -439,8 +356,6 @@ func valueBytes(v any) int64 {
 	return 8
 }
 
-// timeBin is one bin of a run's range that may come from the cache: key is
-// its key, and rows its rows when hit says the cache had them.
 type timeBin struct {
 	start, end time.Time
 	key        string
@@ -448,7 +363,6 @@ type timeBin struct {
 	hit        bool
 }
 
-// binStart is the start of the bin of size that t is in.
 func binStart(t time.Time, size time.Duration) time.Time {
 	us, step := t.UnixMicro(), size.Microseconds()
 	start := us / step * step
@@ -458,8 +372,6 @@ func binStart(t time.Time, size time.Duration) time.Time {
 	return time.UnixMicro(start).UTC()
 }
 
-// rowBin is the start of a row's bin, its first column, in microseconds
-// since 1970.
 func rowBin(row []any) (int64, error) {
 	if len(row) > 0 {
 		if start, ok := row[0].(time.Time); ok {
@@ -469,7 +381,6 @@ func rowBin(row []any) (int64, error) {
 	return 0, fmt.Errorf("a binned table's row starts with %v, not its bin's time", row)
 }
 
-// mustRowBin is rowBin of a row rowBin has read before.
 func mustRowBin(row []any) int64 {
 	start, _ := rowBin(row)
 	return start

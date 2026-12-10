@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-# A Project's keys, which only the Organization's admins change
-# (ProjectKeyPolicy).
 class ProjectKeysController < ApplicationController
   before_action :set_current_org
   before_action :set_project

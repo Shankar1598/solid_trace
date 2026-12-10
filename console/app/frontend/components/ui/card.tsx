@@ -11,7 +11,6 @@ function Card({
     <div
       data-slot="card"
       data-size={size}
-      // An outlined panel on the page. A form wrapping its parts spaces them as the card would.
       className={cn("border bg-card text-card-foreground gap-4 overflow-hidden rounded-none py-4 text-xs/relaxed [&>form]:flex [&>form]:flex-col [&>form]:gap-4 data-[size=sm]:[&>form]:gap-2 has-data-[slot=card-footer]:pb-0 has-[>img:first-child]:pt-0 data-[size=sm]:gap-2 data-[size=sm]:py-3 data-[size=sm]:has-data-[slot=card-footer]:pb-0 *:[img:first-child]:rounded-none *:[img:last-child]:rounded-none group/card flex flex-col", className)}
       {...props}
     />

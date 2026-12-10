@@ -271,7 +271,6 @@ class ProjectsControllerTest < ActionDispatch::IntegrationTest
     JSON.parse(response.body)["props"]
   end
 
-  # A prop the Project page loads after it opens, as Inertia asks for a deferred one.
   def project_page_prop(name)
     get project_url(@project, org_slug: @organization.slug), headers: {
       "X-Inertia" => "true", "X-Inertia-Version" => ViteRuby.digest,

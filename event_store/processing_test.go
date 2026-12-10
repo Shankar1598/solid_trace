@@ -21,12 +21,10 @@ import (
 	"github.com/zerodha/logf"
 )
 
-// storeStatus sends a payload to the ingest app's store endpoint.
 func storeStatus(env *TestEnv, payload string) (int, error) {
 	return storeStatusTo(env, 123, "test_public_key", payload)
 }
 
-// storeStatusTo sends a payload to a Project's store endpoint.
 func storeStatusTo(env *TestEnv, projectID uint32, publicKey, payload string) (int, error) {
 	req, _ := http.NewRequest("POST", fmt.Sprintf("/api/%d/store?sentry_key=%s", projectID, publicKey), bytes.NewBufferString(payload))
 	req.Header.Set("Content-Type", "application/json")
@@ -37,13 +35,11 @@ func storeStatusTo(env *TestEnv, projectID uint32, publicKey, payload string) (i
 	return resp.StatusCode, nil
 }
 
-// postEvent stores a payload through the ingest app and returns its UUID.
 func postEvent(t *testing.T, env *TestEnv, payload string) string {
 	t.Helper()
 	return postEventTo(t, env, 123, "test_public_key", payload)
 }
 
-// postEventTo stores a payload for a Project and returns its UUID.
 func postEventTo(t *testing.T, env *TestEnv, projectID uint32, publicKey, payload string) string {
 	t.Helper()
 	if status, err := storeStatusTo(env, projectID, publicKey, payload); err != nil || status != 200 {
@@ -53,7 +49,6 @@ func postEventTo(t *testing.T, env *TestEnv, projectID uint32, publicKey, payloa
 	return uuids[len(uuids)-1]
 }
 
-// listEvents returns the Project's Events from the query app.
 func listEvents(t *testing.T, env *TestEnv) []models.Event {
 	t.Helper()
 	req, _ := http.NewRequest("GET", "/api/123/events", nil)
@@ -85,8 +80,6 @@ type consoleMessage struct {
 	IssueIDs []int64
 }
 
-// consoleMessages returns the messages EventStore enqueued for the Console,
-// oldest first.
 func consoleMessages(t *testing.T, env *TestEnv) []consoleMessage {
 	t.Helper()
 	db, err := sql.Open("sqlite3", env.MQPath)
@@ -121,7 +114,6 @@ func consoleMessages(t *testing.T, env *TestEnv) []consoleMessage {
 	return messages
 }
 
-// sqliteQuery runs a single-value query against the Console database.
 func sqliteQuery(t *testing.T, env *TestEnv, dest interface{}, query string, args ...interface{}) {
 	t.Helper()
 	db, err := sql.Open("sqlite3", env.SQLitePath)
@@ -188,7 +180,6 @@ func TestEventsWithNoProcessingCursorAreCaughtUp(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
 
-	// Stored, then EventStore stops before processing any of them.
 	first := postEvent(t, env, divideByZero)
 	second := postEvent(t, env, nilError)
 
@@ -203,9 +194,6 @@ func TestEventsWithNoProcessingCursorAreCaughtUp(t *testing.T) {
 	}
 }
 
-// storedBeforeACrash leaves what a crash after a batch's insert and before
-// its cursor moved leaves: the batch's range recorded in Pebble and its rows
-// in ClickHouse, inserted with the range's token.
 func storedBeforeACrash(t *testing.T, env *TestEnv, r storage.EventRange, rows ...models.Event) {
 	t.Helper()
 	if err := env.PebbleWriter.RecordEventRange(r); err != nil {
@@ -216,9 +204,6 @@ func storedBeforeACrash(t *testing.T, env *TestEnv, r storage.EventRange, rows .
 	}
 }
 
-// crashBeforeCounting runs Event processing until a batch's rows are stored
-// in ClickHouse and recording its seen counts fails, then stops it there, as
-// a crash between a batch's insert and its cursor move would.
 func crashBeforeCounting(t *testing.T, env *TestEnv) {
 	t.Helper()
 	env.Issues.failSeen.Store(true)
@@ -243,7 +228,6 @@ func TestABatchStoredBeforeACrashIsStoredOnce(t *testing.T) {
 	first := postEvent(t, env, eventAt("a", "2026-01-24T09:00:00Z"))
 	second := postEvent(t, env, eventAt("b", "2026-01-24T10:00:00Z"))
 	crashBeforeCounting(t, env)
-	// One more arrives before the restart.
 	third := postEvent(t, env, eventAt("a", "2026-01-24T11:00:00Z"))
 
 	env.Restart(t)
@@ -263,8 +247,6 @@ func TestARangeStoredBeforeACrashIsNotStoredAgain(t *testing.T) {
 	second := postEvent(t, env, divideByZero)
 	third := postEvent(t, env, divideByZero)
 
-	// ClickHouse holds the first two Events, and the cursor is still at the
-	// start.
 	at := time.Date(2026, 1, 24, 14, 29, 30, 0, time.UTC)
 	storedBeforeACrash(t, env, storage.EventRange{ProjectID: 123, Through: second},
 		models.Event{ProjectID: 123, EventUUID: first, Timestamp: at},
@@ -276,8 +258,6 @@ func TestARangeStoredBeforeACrashIsNotStoredAgain(t *testing.T) {
 	if got, want := eventUUIDs(listEvents(t, env)), []string{first, second, third}; !slices.Equal(got, want) {
 		t.Errorf("Expected each Event once, %v, got %v", want, got)
 	}
-	// The crash came before the Console was told, so the range's replay
-	// tells it of the new Issue, and the next batch of the Event after it.
 	messages := consoleMessages(t, env)
 	if len(messages) != 2 || messages[0].Type != "issue_created" || messages[1].Type != "issue_received_event" {
 		t.Errorf("Expected issue_created, then issue_received_event, got %+v", messages)
@@ -288,8 +268,6 @@ func TestReplayedEventOfAnIssueCreatedBeforeACrashIsNotNew(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
 
-	// A crash after the Event's Issue was created, before its cursor moved.
-	// md5("crash-gap"): the fingerprint of an Event with fingerprint ["crash-gap"].
 	issueID, _, _, created, err := env.SQLiteWriter.FindOrCreateIssue(123, "71a1cb3dca40e1469777955e96799af3", "Crash gap", "", "default")
 	if err != nil || !created {
 		t.Fatalf("Seed Issue: created=%v err=%v", created, err)
@@ -299,8 +277,6 @@ func TestReplayedEventOfAnIssueCreatedBeforeACrashIsNotNew(t *testing.T) {
 	env.Restart(t)
 	env.Process(t)
 
-	// The accepted gap: the Console hears of an Event on an existing Issue,
-	// never of the new Issue.
 	messages := consoleMessages(t, env)
 	want := []consoleMessage{{Type: "issue_received_event", IssueIDs: []int64{issueID}}}
 	if len(messages) != 1 || messages[0].Type != want[0].Type || !slices.Equal(messages[0].IssueIDs, want[0].IssueIDs) {
@@ -437,7 +413,6 @@ func TestPoisonEventIsSkippedAndLaterEventsAreProcessed(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
 
-	// Valid JSON, so ingest stores it, but not an Event object.
 	poison := postEvent(t, env, `[]`)
 	later := postEvent(t, env, divideByZero)
 	env.Process(t)
@@ -445,13 +420,11 @@ func TestPoisonEventIsSkippedAndLaterEventsAreProcessed(t *testing.T) {
 	if got := eventUUIDs(listEvents(t, env)); !slices.Equal(got, []string{later}) {
 		t.Errorf("Expected only [%s] indexed, got %v", later, got)
 	}
-	// The skipped Event's raw payload stays readable.
 	raw, err := env.PebbleWriter.GetEvent(storage.KeyForEvent(123, poison))
 	if err != nil || string(raw) != `[]` {
 		t.Errorf("Expected the poison Event's payload kept, got %q %v", raw, err)
 	}
 
-	// Skipped for good: a restart doesn't pick it up again.
 	env.Restart(t)
 	env.Process(t)
 	if got := len(listEvents(t, env)); got != 1 {
@@ -490,11 +463,8 @@ func TestEventWhoseRowClickHouseCantHoldIsSkippedAndTheRestStored(t *testing.T) 
 	}
 }
 
-// farFuture is an Event whose timestamp is far past the years ClickHouse's
-// DateTime64 holds, so its row can't be stored.
 const farFuture = `{"message":"far future","timestamp":9000000000000000}`
 
-// processWithin is Process with a timeout, for processing that may hang.
 func processWithin(t *testing.T, env *TestEnv, timeout time.Duration) {
 	t.Helper()
 	done := make(chan error, 1)
@@ -511,7 +481,6 @@ func processWithin(t *testing.T, env *TestEnv, timeout time.Duration) {
 	}
 }
 
-// captureLogs sends the logger's output to a buffer until the test ends.
 func captureLogs(t *testing.T) *bytes.Buffer {
 	t.Helper()
 	var logs bytes.Buffer
@@ -567,7 +536,6 @@ type seenCounts struct {
 	firstSeenAt, lastSeenAt string
 }
 
-// issueSeenCounts reads the seen counts Event processing keeps on an Issue.
 func issueSeenCounts(t *testing.T, env *TestEnv, issueID int64) seenCounts {
 	t.Helper()
 	db, err := sql.Open("sqlite3", env.SQLitePath)
@@ -584,8 +552,6 @@ func issueSeenCounts(t *testing.T, env *TestEnv, issueID int64) seenCounts {
 	return counts
 }
 
-// storedSeenCounts works the seen counts of each Issue out of the Project's
-// Events in ClickHouse.
 func storedSeenCounts(t *testing.T, env *TestEnv) map[int64]seenCounts {
 	t.Helper()
 	events, err := env.ClickHouse.QueryEvents(storage.QueryParams{ProjectID: 123, Limit: 1000})
@@ -610,8 +576,6 @@ func storedSeenCounts(t *testing.T, env *TestEnv) map[int64]seenCounts {
 	return counts
 }
 
-// assertSeenCountsMatchStored checks every Issue of the Project against its
-// Events in ClickHouse, and that there are wantIssues of them.
 func assertSeenCountsMatchStored(t *testing.T, env *TestEnv, wantIssues int) {
 	t.Helper()
 	want := storedSeenCounts(t, env)
@@ -633,8 +597,6 @@ func TestIssueSeenCountsMatchTheStoredEventsAfterABurst(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
 
-	// Out of timestamp order, so first and last seen aren't just the first
-	// and last Events processed.
 	postEvent(t, env, eventAt("a", "2026-01-24T14:29:31Z"))
 	postEvent(t, env, eventAt("b", "2026-01-24T10:00:00Z"))
 	postEvent(t, env, eventAt("a", "2026-01-24T09:15:00Z"))
@@ -657,14 +619,12 @@ func TestReplayedBatchDoesNotCountEventsAgain(t *testing.T) {
 	third := postEvent(t, env, eventAt("b", "2026-01-24T11:00:00Z"))
 	env.Process(t)
 
-	// A crash after the second batch's counts, before its cursor moved.
 	if err := env.PebbleWriter.SetProcessingCursor(123, first); err != nil {
 		t.Fatalf("Roll back processing cursor: %v", err)
 	}
 	if err := env.PebbleWriter.RecordEventRange(storage.EventRange{ProjectID: 123, After: first, Through: third}); err != nil {
 		t.Fatalf("Record the second batch's range: %v", err)
 	}
-	// One more Event arrives before the restart.
 	postEvent(t, env, eventAt("b", "2026-01-24T08:00:00Z"))
 
 	env.Restart(t)
@@ -686,8 +646,6 @@ func TestReplayAfterTheInsertCountsTheStoredRowsOnce(t *testing.T) {
 	second := postEvent(t, env, divideByZero)
 	postEvent(t, env, divideByZero)
 
-	// A crash after a batch of the second Event was inserted, before its
-	// counts were recorded: the cursor is before it.
 	var fingerprintID int64
 	sqliteQuery(t, env, &fingerprintID, "SELECT id FROM issue_fingerprints WHERE issue_id = ?", issueID)
 	cursor, err := env.PebbleWriter.ProcessingCursor(123)
@@ -715,7 +673,6 @@ func TestEventSkippedForBadContentIsNotCounted(t *testing.T) {
 	postEvent(t, env, divideByZero)
 	processWithin(t, env, 10*time.Second)
 
-	// The far-future Event got an Issue, but its row was never stored.
 	var farFutureIssue int64
 	sqliteQuery(t, env, &farFutureIssue, "SELECT id FROM issues WHERE project_id = 123 AND title = 'far future'")
 	if got := issueSeenCounts(t, env, farFutureIssue); got != (seenCounts{}) {

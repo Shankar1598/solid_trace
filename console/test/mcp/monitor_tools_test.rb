@@ -3,9 +3,6 @@
 require "test_helper"
 require "webmock/minitest"
 
-# The Monitor tools: an Organization's Monitors and Integrations, saving a
-# Monitor with its Integrations, turning it off and on, and Run now, each
-# answer linking to the Monitor.
 class McpMonitorToolsTest < ActiveSupport::TestCase
   include McpTestHelper
   include MonitorTestHelper
@@ -25,8 +22,6 @@ class McpMonitorToolsTest < ActiveSupport::TestCase
     stub_monitor_query_check(@their_project)
     @their_monitor = create(:monitor, project: @their_project, name: "Theirs", integrations: [ @their_integration ])
   end
-
-  # Reading
 
   test "list_monitors answers the Organization's Monitors by name with their status, firing groups and last run, linking to its Monitors page" do
     @monitor.update_columns(last_run_at: Time.utc(2026, 10, 3, 9))
@@ -125,8 +120,6 @@ class McpMonitorToolsTest < ActiveSupport::TestCase
     assert call_tool(:set_monitor_status_integration, user: @user).error?, "integration_id is required: null, not left out, chooses None"
     assert_equal @slack, @acme.reload.monitor_status_integration
   end
-
-  # Saving
 
   test "create_monitor makes a Monitor with its Integrations once EventStore has checked its Query, linking to it" do
     query = "['shop']\n| where level == 'error'\n| summarize count() by service"
@@ -305,7 +298,6 @@ class McpMonitorToolsTest < ActiveSupport::TestCase
       assert_equal [ "2026-10-03T09:54:00Z", "2026-10-03T09:59:00Z", "2026-10-02T09:54:00Z", "2026-10-02T09:59:00Z" ],
         switched.values_at("from", "to", "baseline_from", "baseline_to")
 
-      # Edited since its last run, so the run's ranges aren't the Monitor's.
       @monitor.reload.update!(compare: "change", baseline: "previous", operator: "rises", threshold: 50)
       @monitor.states.create!(group_key: api, status: "firing", since: Time.current, last_value: 30, last_baseline: 60)
       travel 1.minute
@@ -353,8 +345,6 @@ class McpMonitorToolsTest < ActiveSupport::TestCase
     assert_equal @shop, @monitor.reload.project
   end
 
-  # On and off
-
   test "update_monitor turns a Monitor off, resolving its firing groups, and on again, checking its Query again" do
     @monitor.states.create!(group_key: "", status: "firing", since: Time.current, last_value: 42)
     WebMock::RequestRegistry.instance.reset!
@@ -401,8 +391,6 @@ class McpMonitorToolsTest < ActiveSupport::TestCase
     assert Integration.exists?(@slack.id)
     assert_equal "http://console.test/acme/monitors", answer.link
   end
-
-  # Run now
 
   test "run_monitor runs a free Monitor at once: it fires, tells its Integrations, and says what it found" do
     travel_to Time.utc(2026, 10, 3, 10) do
@@ -496,8 +484,6 @@ class McpMonitorToolsTest < ActiveSupport::TestCase
     assert_equal "disabled", listed["status"]
     assert_equal "disabled", call_tool(:get_monitor, user: @user, monitor: @monitor.id).json["status"]
   end
-
-  # SQL
 
   SQL = "SELECT service, count() AS errors FROM logs WHERE level = 'error' GROUP BY service"
 
@@ -673,8 +659,6 @@ class McpMonitorToolsTest < ActiveSupport::TestCase
     [ /use query first/i, /join, a subquery, a window/, /events or spans/, /logs, events and spans/,
       /range is set outside the SQL/, /group columns and one number column/ ].each { |words| assert_match words, sql }
   end
-
-  # Another Organization's
 
   test "another Organization's Monitor is not found, and its Monitors and Integrations aren't listed" do
     no_monitor = "No such Monitor. list_monitors lists them."

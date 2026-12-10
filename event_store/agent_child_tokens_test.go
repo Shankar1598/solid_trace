@@ -7,14 +7,6 @@ import (
 	"time"
 )
 
-// Child tokens at the agent ingest API: the Dispatcher's token makes a
-// child token for one Execution, with sessions:write and sessions:read for
-// the Run's Agent session ids (Console, ApiToken.issue_child!). EventStore
-// gives the child only those Agent sessions, and refuses it once it or its
-// parent no longer works.
-
-// dispatcherScopes are the Scopes of the Dispatcher's token
-// (Oauth::Scopes::DISPATCHER).
 var dispatcherScopes = []string{"run_events:write", "issues:comment", "tokens:create"}
 
 func TestAgentChildTokens(t *testing.T) {
@@ -62,9 +54,6 @@ func TestAgentChildTokens(t *testing.T) {
 		second, _ := child(parent)
 		expectStatus(t, uploadUnit(t, env, first, runSession, run), 200)
 
-		// Console's delete of the parent also deletes its children (the
-		// foreign key). Here only the parent's row goes, so EventStore's
-		// own check of the parent is what refuses the children.
 		deleteWithoutForeignKeys(t, env, parent)
 
 		expectStatus(t, uploadUnit(t, env, first, runSession, run), 401)
@@ -81,8 +70,6 @@ func TestAgentChildTokens(t *testing.T) {
 		expectStatus(t, uploadUnit(t, env, secret, runSession, run), 401)
 	})
 
-	// The Dispatcher adds to a Run each Agent session id that the wrapper
-	// finds, and the agent can write any id there.
 	t.Run("a child token does not add to a person's own Agent session that its list names", func(t *testing.T) {
 		expectStatus(t, uploadUnit(t, env, o.secret, otherSession, unitUpload{path: "session.jsonl", body: lines("Mine")}), 200)
 		secret, _ := o.rows.apiToken(apiTokenRow{user: o.user, organization: o.organization,
@@ -108,8 +95,6 @@ func TestAgentChildTokens(t *testing.T) {
 	})
 }
 
-// deleteWithoutForeignKeys deletes the API token id on a connection with
-// no foreign keys, so the rows that point to it stay.
 func deleteWithoutForeignKeys(t *testing.T, env *TestEnv, id int64) {
 	t.Helper()
 	db, err := sql.Open("sqlite3", env.SQLitePath+"?_foreign_keys=0")

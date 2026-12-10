@@ -21,20 +21,12 @@ func NewProjectAuth(sqlitePath string) (*ProjectAuth, error) {
 	return &ProjectAuth{db: db}, nil
 }
 
-// ProjectKey is what a Project key gives, as Console's tables say at the
-// time of the request (ADR 0001).
 type ProjectKey struct {
-	ProjectID uint32
-	// Agent is true for a key of an Organization's Agent Project. That key
-	// works on the OTLP routes only, and stores only the records of
-	// CapturedRepositories, the Agent Project's list as Console saved it.
+	ProjectID            uint32
 	Agent                bool
 	CapturedRepositories []string
 }
 
-// ValidateKey returns the Project of a key, with ProjectID 0 for an unknown
-// key. The Agent Project and its Captured repositories are read with the
-// key, so a change to the list applies to the next request.
 func (a *ProjectAuth) ValidateKey(publicKey string) (ProjectKey, error) {
 	var (
 		key   ProjectKey

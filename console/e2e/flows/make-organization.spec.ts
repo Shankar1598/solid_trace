@@ -3,11 +3,6 @@ import { execFileSync } from 'node:child_process'
 import { resolve } from 'node:path'
 import { watchErrors } from '../support/screens'
 
-// Someone who signs up is in no Organization, so they make one, become its
-// admin and land on its Overview. Each run opens sign-up, which the dev
-// database's seeded users would otherwise close, signs up its own user and
-// deletes it, with its Organization, after.
-
 const stamp = Date.now()
 const email = `flow-signup-${stamp}@solidtrace.local`
 const name = `Flow Org ${stamp}`

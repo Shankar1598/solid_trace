@@ -1,9 +1,6 @@
-// A preview of a draft Log transform: the Logs pasted to run it on, and
-// EventStore's answer, each Log before and after, dropped or the error.
 import type { Log } from '../logs/stream'
 import type { ProgramCheck } from './program'
 
-/** One Log's outcome: kept with what it became, dropped by abort, or failed with VRL's error (stored as it arrived). */
 export type PreviewResult =
   | { before: Log; after: Log }
   | { before: Log; dropped: true }
@@ -16,14 +13,8 @@ export interface Preview {
   failed: number
 }
 
-/** What a preview answers: the results, or the check's errors when the draft doesn't compile. */
 export type PreviewAnswer = { preview: Preview } | { check: ProgramCheck }
 
-/**
- * Logs pasted as a JSON array of objects, or one object, as a sender would
- * send them; or what's wrong with the text. None at all is wrong, as a
- * preview without Logs runs on the recent arrivals.
- */
 export function pastedLogs(text: string): { logs: object[] } | { error: string } {
   if (text.trim() === '') return { error: 'Paste at least one Log.' }
   let value: unknown

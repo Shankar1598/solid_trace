@@ -12,17 +12,10 @@ import (
 	"github.com/solidtrace/factory/internal/factorytest"
 )
 
-// A dev environment whose VM came back after it was lost (a Spot VM with
-// a stateful boot disk: the same name, the same disk) keeps the checkout
-// and the run user's home that are on the disk: no clone and no restore.
-// The setup command runs again, and the new shell says that the VM came
-// back.
 func TestADevEnvironmentKeepsItsCheckoutOnAVMThatCameBack(t *testing.T) {
 	env, ana := environmentEnv(t, "[environment]\n"+`setup = "echo run >> \"$HOME/setups.txt\""`+"\n")
 	id, terminal := startEnvironment(t, env, ana)
 	first := getRun(t, ana, id).Executions[0].ID
-	// The person changes the checkout with no commit, and writes data in
-	// the home.
 	typeLine(t, env, terminal, `echo changed > app.txt && echo data > "$HOME/data.txt" && echo done-1`, "done-1")
 
 	if err := env.Runner.Fake.LoseMachine(first); err != nil {
@@ -61,9 +54,6 @@ func TestADevEnvironmentKeepsItsCheckoutOnAVMThatCameBack(t *testing.T) {
 	typeLine(t, env, second, "cat app.txt && echo done-2", "done-2")
 }
 
-// A checkout on the disk that the wrapper did not mark complete (the VM
-// went during the clone or the restore) is not kept: the setup deletes
-// it, clones again, and restores the Run's save.
 func TestACheckoutThatIsNotCompleteIsNotKept(t *testing.T) {
 	env, ana := environmentEnv(t, "[environment]\n")
 	id, terminal := startEnvironment(t, env, ana)
@@ -86,8 +76,6 @@ func TestACheckoutThatIsNotCompleteIsNotKept(t *testing.T) {
 	}
 }
 
-// expectSaved checks that the WIP ref of the Run id on the forge has
-// app.txt with the person's change.
 func expectSaved(t *testing.T, env *factorytest.Env, id string) {
 	t.Helper()
 	ref := "refs/agent-wip/" + id
@@ -97,11 +85,6 @@ func expectSaved(t *testing.T, env *factorytest.Env, id string) {
 	}
 }
 
-// A dev environment's VM is lost before a checkpoint, and comes back with
-// its disk: the wrapper keeps the checkout, which has the person's work.
-// When the setup command then fails, the dev environment ends, and its
-// save at the end keeps the work on the disk: the VM is deleted at the
-// end.
 func TestTheWorkOnAKeptCheckoutIsSavedWhenTheSetupFails(t *testing.T) {
 	env, ana := environmentEnv(t, "[environment]\n"+
 		`setup = "if [ -e \"$HOME/once\" ]; then echo the-stack-did-not-start; exit 5; fi; touch \"$HOME/once\""`+"\n")
@@ -116,8 +99,6 @@ func TestTheWorkOnAKeptCheckoutIsSavedWhenTheSetupFails(t *testing.T) {
 	expectSaved(t, env, id)
 }
 
-// The same with a stop by the person while the setup command runs again
-// on the VM that came back.
 func TestTheWorkOnAKeptCheckoutIsSavedAtAStopDuringTheSetup(t *testing.T) {
 	env, ana := environmentEnv(t, "[environment]\n"+
 		`setup = "if [ -e \"$HOME/once\" ]; then touch \"$HOME/second\"; sleep 20; fi; touch \"$HOME/once\""`+"\n")

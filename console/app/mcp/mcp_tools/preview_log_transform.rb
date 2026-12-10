@@ -1,15 +1,11 @@
 # frozen_string_literal: true
 
 module McpTools
-  # Runs a draft Log transform on a Project's recent arrivals, or on Logs the
-  # agent gives, storing nothing, as the Log transform page's preview does.
   class PreviewLogTransform < Base
     include LogTransformTool
 
     MAX_LOGS = 200
-    # How many results the answer holds in full.
     IN_FULL = 20
-    # How many of the failures' errors a cut answer lists.
     FAILURES = 10
 
     description "Runs a draft program on a Project's recent arrivals, the newest Logs of each Service as they arrived, " \
@@ -39,8 +35,6 @@ module McpTools
 
     private
 
-    # Each error the results failed with, with how many Logs, most first,
-    # then first seen.
     def failures(results)
       results.filter_map { |result| result["error"] }.tally.sort_by.with_index { |(_, logs), seen| [ -logs, seen ] }
         .first(FAILURES).map { |error, logs| { error: error, logs: logs } }

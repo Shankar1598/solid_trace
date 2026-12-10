@@ -59,9 +59,8 @@ func RecordOf(dir, sessionID string) (r Record, ok bool) {
 }
 
 // SetFork keeps the start directory and the parent in the record of a
-// fork that resume starts, with the other fields of the record. The first
-// cwd of its history can be a folder of another machine, and the sweep has
-// no hook cwd. Each later record of the fork keeps the parent.
+// fork that resume starts, with the other fields of the record. Each
+// later record of the fork keeps the parent.
 func SetFork(dir, sessionID, startDir, parent string) error {
 	c := &Capturer{Dir: dir}
 	r, _ := RecordOf(dir, sessionID)
@@ -93,8 +92,6 @@ func (c *Capturer) recordFailed(sessionID string, r Record, err error) {
 	c.record(sessionID, r)
 }
 
-// fingerprint sums up the files of an Agent session: their number, their
-// sizes and the latest change time.
 func fingerprint(root, sessionID string) string {
 	var n, size, latest int64
 	add := func(info fs.FileInfo) {

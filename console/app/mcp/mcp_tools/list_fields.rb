@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # A Project's Fields, the names a Query reads, as EventStore counts them.
   class ListFields < Base
     DEFAULT_SPAN = "24h"
     MAX_LIMIT = 500

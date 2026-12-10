@@ -6,8 +6,6 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { PasswordInput } from '@/components/PasswordInput'
 
-// The sign-up form, or, when sign-up is closed, why: people then join by
-// Invite.
 export default function Register({ closed }: { closed?: string }) {
   if (closed !== undefined) {
     return (
@@ -32,8 +30,6 @@ function RegisterForm() {
     password_confirmation: '',
   })
 
-  // RegistrationsController reads the fields under user. Unwrapped, Rails
-  // would wrap them under registration, after the controller.
   transform((data) => ({ user: data }))
 
   const submit: FormEventHandler = (e) => {

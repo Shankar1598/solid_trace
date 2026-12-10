@@ -2,8 +2,6 @@ package logprocessing
 
 import "sync"
 
-// worker is the lifecycle shared by Log processing and the cleanup: one
-// goroutine that runs until stop closes.
 type worker struct {
 	stop     chan struct{}
 	stopOnce sync.Once
@@ -15,7 +13,6 @@ func newWorker() *worker {
 	return &worker{stop: make(chan struct{}), done: make(chan struct{})}
 }
 
-// start runs run in its own goroutine. run must return once stop closes.
 func (w *worker) start(run func()) {
 	w.started = true
 	go func() {
@@ -24,7 +21,6 @@ func (w *worker) start(run func()) {
 	}()
 }
 
-// halt closes stop and, if run started, waits for it to return.
 func (w *worker) halt() {
 	w.stopOnce.Do(func() { close(w.stop) })
 	if w.started {

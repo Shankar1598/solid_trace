@@ -8,8 +8,6 @@ import (
 	"github.com/solidtrace/cli/agenttask"
 )
 
-// verbs are the commands of solidtrace, in the order of the index. init
-// sets them, so that a verb's run can find the help of a verb in them.
 var verbs []verb
 
 func init() {

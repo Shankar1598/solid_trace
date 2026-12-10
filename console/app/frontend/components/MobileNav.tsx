@@ -7,11 +7,6 @@ import { Button } from '@/components/ui/button'
 import { SharedProps } from '@/types'
 import { Sidebar } from './Sidebar'
 
-/**
- * The phone's frame, below md where the sidebar is hidden: a bar with the
- * Organization's name and a menu button that slides the sidebar in from the
- * left. Following a link in it closes it.
- */
 export function MobileNav() {
   const { url, props } = usePage<SharedProps>()
   const [open, setOpen] = useState(false)

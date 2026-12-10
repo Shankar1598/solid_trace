@@ -1,8 +1,3 @@
-# A raw_exec task that does what the wrapper does at the kill boundary (cluster check 13):
-# as root, it makes a child cgroup (cgroup v2), starts a process in it as the run user
-# (a shell with a child, and a process in a session of its own), and stops them all
-# with cgroup.kill. It also checks that the task has no NET_ADMIN.
-# The smoke script runs it and reads its output.
 job "cgroup-check" {
   type = "batch"
 
@@ -35,7 +30,6 @@ job "cgroup-check" {
           mkdir "$child"
           [ -e "$child/cgroup.kill" ] || fail "no cgroup.kill in $child"
 
-          # The child shell joins the cgroup, then changes to the run user.
           bash -c 'echo $$ >"$1/cgroup.procs" && exec setpriv --reuid agent --regid agent --init-groups -- bash -c "sleep 300 & setsid sleep 300 & wait"' _ "$child" &
           for _ in $(seq 1 50); do
             [ "$(wc -l <"$child/cgroup.procs")" -ge 3 ] && break

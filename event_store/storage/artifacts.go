@@ -20,35 +20,23 @@ import (
 	"github.com/google/uuid"
 )
 
-// MaxArtifactBytes is the largest Artifact: 32 MiB, which fits in
-// the ingest app's body limit. A type can have a lower limit (MaxBytes).
 const MaxArtifactBytes = 32 << 20
 
-// Artifact is a row of Console's artifacts table, which EventStore
-// writes (ADR 0001; Console's migrations own its schema, see
-// console/db/schema.rb).
 type Artifact struct {
-	ID             uuid.UUID
-	OrganizationID int64
-	AgentSessionID uuid.UUID
-	SHA256         string
-	Caption        string
-	ContentType    string
-	ByteSize       int64
-	// StorageKey is the key of the bytes in the bucket, or their path under
-	// the Artifacts folder: evidence/org=<id>/<id>.<ext> (artifactKeyPrefix).
-	StorageKey string
-	// UploadedByUserID is 0 after Console deletes the user.
+	ID               uuid.UUID
+	OrganizationID   int64
+	AgentSessionID   uuid.UUID
+	SHA256           string
+	Caption          string
+	ContentType      string
+	ByteSize         int64
+	StorageKey       string
 	UploadedByUserID int64
 	CreatedAt        time.Time
 	DeletedAt        *time.Time
-	// Chapters are the chapter markers of an MP4 file (MP4Chapters), nil
-	// for a file with none. Only Add sets them: Console reads them.
-	Chapters []Chapter
+	Chapters         []Chapter
 }
 
-// ArtifactUpload is one upload of an Artifact: its bytes, with the
-// type that their first bytes have (ArtifactContentType).
 type ArtifactUpload struct {
 	OrganizationID int64
 	AgentSessionID uuid.UUID
@@ -117,7 +105,6 @@ func isWebM(b []byte) bool {
 		bytes.Contains(head[docType:min(len(head), docType+12)], []byte("webm"))
 }
 
-// isText takes UTF-8 with no NUL byte. A binary file almost never is.
 func isText(b []byte) bool {
 	return len(b) > 0 && bytes.IndexByte(b, 0) < 0 && utf8.Valid(b)
 }
@@ -135,10 +122,8 @@ type ArtifactType struct{ t *artifactType }
 
 func (t ArtifactType) String() string { return t.t.contentType }
 
-// Name is the short name of the type, as "PNG" or "Markdown".
 func (t ArtifactType) Name() string { return t.t.name }
 
-// MaxBytes is the largest file of the type.
 func (t ArtifactType) MaxBytes() int { return t.t.maxBytes }
 
 func ArtifactContentType(data []byte) (ArtifactType, bool) {
@@ -153,10 +138,6 @@ func ArtifactContentType(data []byte) (ArtifactType, bool) {
 	return ArtifactType{}, false
 }
 
-// artifactKeyPrefix starts the key of each Artifact. It keeps its old name,
-// "evidence/", because the bucket and the folder of production already hold
-// objects under it, and each row keeps its storage_key: a new name would move
-// every object.
 const artifactKeyPrefix = "evidence/"
 
 func artifactStorageKey(organizationID int64, id uuid.UUID, t ArtifactType) string {
@@ -173,10 +154,6 @@ type Artifacts struct {
 	dir    string
 }
 
-// NewArtifacts keeps the rows through sqlite's write pool, and the
-// bytes in bucket, or under dir when bucket is nil. The temporary files of
-// uploads go in dir/tmp, which it empties: a file there is from an upload
-// that stopped.
 func NewArtifacts(sqlite *SQLiteWriter, bucket ObjectStore, dir string) (*Artifacts, error) {
 	tmp := filepath.Join(dir, "tmp")
 	if err := os.RemoveAll(tmp); err != nil {
@@ -188,12 +165,6 @@ func NewArtifacts(sqlite *SQLiteWriter, bucket ObjectStore, dir string) (*Artifa
 	return &Artifacts{db: sqlite.db, bucket: bucket, dir: dir}, nil
 }
 
-// Add stores an uploaded Artifact, and reports whether it is new. The
-// same bytes again to the same Agent session give the row of the first
-// upload, and store nothing, while that row is within its Organization's
-// Artifact Retention. A row past it is deleted first, as the next run of
-// Artifact Retention would delete it, and the upload gets a new row.
-// The bytes are stored before the row, so a row always has its bytes.
 func (e *Artifacts) Add(ctx context.Context, upload ArtifactUpload) (Artifact, bool, error) {
 	sum := sha256.Sum256(upload.Bytes)
 	hash := hex.EncodeToString(sum[:])
@@ -336,8 +307,6 @@ func (e *Artifacts) Artifact(ctx context.Context, id uuid.UUID) (Artifact, bool,
 	return scanArtifact(e.db.QueryRowContext(ctx, "SELECT "+artifactColumns+" FROM artifacts WHERE id = ?", id.String()))
 }
 
-// OpenArtifact reads length bytes of file's bytes from offset. The
-// caller closes the reader.
 func (e *Artifacts) OpenArtifact(ctx context.Context, file Artifact, offset, length int64) (io.ReadCloser, error) {
 	if e.bucket != nil {
 		return e.bucket.Get(ctx, file.StorageKey, offset, length)

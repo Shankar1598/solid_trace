@@ -1,10 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # What the Dashboard, Section and Chart tools share: the dashboard, section
-  # and chart arguments, the records they name in the Organization, and a
-  # Dashboard and a Chart as the tools answer them. Any member of the Organization can see,
-  # make, change and delete its Dashboards, as in the UI.
   module DashboardTool
     extend ActiveSupport::Concern
 
@@ -17,8 +13,6 @@ module McpTools
                    "and a position past the last puts it last.",
     }.freeze
 
-    # A Dashboard filter as the Dashboard keeps it, which get_dashboard
-    # answers and the Dashboard validates.
     FILTER = {
       type: "object",
       properties: {
@@ -151,8 +145,6 @@ module McpTools
       },
     }.freeze
 
-    # The sql argument of add_chart and update_chart, listed only while SQL
-    # queries are on, and what the tools' descriptions say of it then.
     CHART_SQL = {
       type: "string",
       description: "A SQL query (ClickHouse SQL) that the Chart runs in place of a Query. Use query first. Use sql only when the " \
@@ -169,19 +161,16 @@ module McpTools
     CHART_SQL_NOTE = "A Chart that needs a join, a subquery, a window, or the events or spans tables takes sql in place of query."
 
     class_methods do
-      # The organization and dashboard arguments, which #dashboard reads.
       def takes_dashboard
         takes_organization
         argument :dashboard, DASHBOARD, required: true
       end
 
-      # And the chart argument, which #chart reads.
       def takes_chart
         takes_dashboard
         argument :chart, CHART, required: true
       end
 
-      # And the section argument, which #section reads.
       def takes_section
         takes_dashboard
         argument :section, SECTION, required: true
@@ -191,8 +180,6 @@ module McpTools
         DASHBOARD_FIELDS.each { |name, schema| argument name, schema, required: required.include?(name) }
       end
 
-      # A Chart's project and fields. The project is a slug in the
-      # Organization, which #project reads.
       def takes_chart_fields(required: [])
         argument :project, { type: "string", description: "The slug of the Project the Chart's Query runs on. list_projects lists them." },
           required: required.include?(:project)
@@ -205,28 +192,22 @@ module McpTools
 
     private
 
-    # The Dashboard the dashboard argument names, in #organization.
     def dashboard
       @dashboard ||= organization.dashboards.find(arguments[:dashboard])
     end
 
-    # The Chart the chart argument names, on #dashboard.
     def chart
       @chart ||= dashboard.charts.find(arguments[:chart])
     end
 
-    # The Section the section argument names, on #dashboard.
     def section
       @section ||= dashboard.sections.find(arguments[:section])
     end
 
-    # The fields of names given in the arguments, as the record takes them.
     def given(names)
       arguments.slice(*names)
     end
 
-    # The Chart fields given, with query or sql as the Chart's text and
-    # language.
     def chart_fields
       raise ToolError, "Give query or sql, not both: a Chart runs one of them." if arguments.key?(:query) && arguments.key?(:sql)
 
@@ -236,14 +217,6 @@ module McpTools
       fields
     end
 
-    # Saves a Chart whose fields are valid. A new Chart, or one whose Query,
-    # language or Project changed, is saved only when EventStore finds no
-    # mistakes in its Query on its Project, and the Query names only the
-    # Dashboard's filters, as the chart editor checks before it saves. The
-    # check compiles the Query and runs nothing. A SQL Chart's SQL is run
-    # over no time instead, which reads no rows, with its filters as All:
-    # its answer names the filters it uses. A Text block has no Query to
-    # check.
     def save_chart!(chart)
       chart.validate!
       if !chart.text? && (chart.new_record? || chart.query_changed? || chart.language_changed? || chart.project_id_changed?)
@@ -259,7 +232,6 @@ module McpTools
       chart.save!
     end
 
-    # The filters a Chart's Query names, which validate finds.
     def query_filter_names(chart)
       validation = EventStore.validate_logs_query(project_id: chart.project_id, query: chart.query)
       if Array(validation["errors"]).any?
@@ -269,7 +241,6 @@ module McpTools
       Array(validation["parameters"])
     end
 
-    # The filters a SQL Chart's SQL names, from a run over no time.
     def sql_filter_names(chart)
       now = Time.current
       answer = EventStore.run_logs_sql(project_id: chart.project_id, sql: chart.query, from: now, to: now,
@@ -280,14 +251,10 @@ module McpTools
       raise ActiveRecord::RecordInvalid, chart
     end
 
-    # What a refusal of names the Dashboard has no filters of says of them,
-    # listing its filters: "isn't one of this Dashboard's filters (level, q)".
     def not_its_filters(names)
       "#{names.one? ? "isn't one" : "aren't any"} of this Dashboard's filters (#{dashboard.filter_names.join(', ').presence || 'it has none'})"
     end
 
-    # A Dashboard with its Sections and Charts, in the order the page reads
-    # them.
     def dashboard_json(dashboard)
       charts = dashboard.charts.includes(:project).to_a
       DashboardSerializer.new(dashboard, chart_count: charts.size).as_json.merge(
@@ -300,8 +267,6 @@ module McpTools
       DashboardSectionSerializer.new(section).as_json
     end
 
-    # A Chart, with the slug of its Project, which the tools take; a Text
-    # block has none.
     def chart_json(chart)
       DashboardChartSerializer.new(chart).as_json.merge(project: chart.project&.slug)
     end

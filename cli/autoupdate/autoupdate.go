@@ -1,6 +1,3 @@
-// Package autoupdate decides when this machine installs the release of
-// its SolidTrace instance, and keeps that setting in the config directory.
-// The background capture asks it after each upload.
 package autoupdate
 
 import (
@@ -15,23 +12,17 @@ import (
 	"time"
 )
 
-// File is the setting and the time of the last try, in the config
-// directory.
 const File = "auto-update.json"
 
-// lockName is the lock of File.
 const lockName = "auto-update.lock"
 
-// Interval is the shortest time between two tries.
 const Interval = time.Hour
 
-// State is the content of File. No file is the zero State: off.
 type State struct {
 	Enabled bool      `json:"enabled"`
 	LastTry time.Time `json:"last_try,omitzero"`
 }
 
-// Reason is why there is no update.
 type Reason string
 
 const (
@@ -43,14 +34,8 @@ const (
 	TriedRecently Reason = "the last try was less than 1 hour ago"
 )
 
-// tagPattern is a release tag. Only a tag of this form goes into a
-// command line.
 var tagPattern = regexp.MustCompile(`^v(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$`)
 
-// Decide gives the release to install ("" with the reason when there is
-// none): the instance's version server, when the setting is on, cli and
-// server are release tags, server is newer than cli, and the last try was
-// Interval or more before now.
 func Decide(s State, cli, server string, now time.Time) (string, Reason) {
 	if !s.Enabled {
 		return "", Off
@@ -75,7 +60,6 @@ func Decide(s State, cli, server string, now time.Time) (string, Reason) {
 	return server, ""
 }
 
-// IsTag is true when s is a release tag vX.Y.Z.
 func IsTag(s string) bool { return tagPattern.MatchString(s) }
 
 func parse(tag string) ([3]int, bool) {
@@ -99,7 +83,6 @@ func newer(a, b [3]int) bool {
 	return false
 }
 
-// Read reads File in dir.
 func Read(dir string) (State, error) {
 	var s State
 	data, err := os.ReadFile(filepath.Join(dir, File))
@@ -115,7 +98,6 @@ func Read(dir string) (State, error) {
 	return s, nil
 }
 
-// Write replaces File in dir with s.
 func Write(dir string, s State) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
@@ -139,12 +121,8 @@ func Write(dir string, s State) error {
 	return os.Rename(tmp.Name(), filepath.Join(dir, File))
 }
 
-// ErrBusy is the answer of Lock when another process holds the lock.
 var ErrBusy = errors.New("another solidtrace holds the auto-update lock")
 
-// Lock makes this process the only one that reads and writes File, and
-// returns the function that lets it go. It does not wait: it answers
-// ErrBusy when another process holds the lock.
 func Lock(dir string) (func(), error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err

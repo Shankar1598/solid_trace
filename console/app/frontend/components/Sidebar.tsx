@@ -87,7 +87,6 @@ export function Sidebar({ className }: SidebarProps) {
   return (
     <div className={cn("min-h-screen border-r bg-card text-card-foreground dark:border-sidebar-border dark:bg-sidebar dark:text-sidebar-foreground md:flex hidden w-[240px] flex-shrink-0 flex-col justify-between z-20", className)}>
       <div className="flex flex-col flex-1">
-        {/* Organization Header: a selector with two or more Organizations */}
         <div className="h-14 flex items-center px-4 border-b">
           {organizations.length > 1 ? (
             <DropdownMenu>
@@ -105,7 +104,6 @@ export function Sidebar({ className }: SidebarProps) {
                     <DropdownMenuItem
                       key={org.slug}
                       aria-current={current ? 'page' : undefined}
-                      // The current Organization only closes the menu.
                       render={current ? undefined : <Link href={orgSwitchUrl(url, org.slug)} />}
                     >
                       <span className="min-w-0 flex-1 truncate">{org.name}</span>
@@ -136,7 +134,6 @@ export function Sidebar({ className }: SidebarProps) {
         </nav>
       </div>
 
-      {/* User Footer */}
       <div className="p-3 border-t">
         <div className="flex items-center justify-between p-2 hover:bg-muted/50 transition-colors cursor-pointer group mb-1">
           <div className="flex items-center gap-3 overflow-hidden">

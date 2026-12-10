@@ -18,18 +18,14 @@ import (
 	"github.com/solidtrace/cli/internal/fake"
 )
 
-// world is one engineer's machine and one SolidTrace: the fake OAuth server
-// and the fake agent ingest API.
 type world struct {
-	t     *testing.T
-	oauth *fake.OAuth
-	agent *fake.AgentAPI
-	dir   string
-	// projects is the machine's Claude projects directory.
-	projects string
-	stdout   *syncBuffer
-	stderr   *syncBuffer
-	// httpTimeout is the HTTP client's Timeout; 0 is 10 s.
+	t             *testing.T
+	oauth         *fake.OAuth
+	agent         *fake.AgentAPI
+	dir           string
+	projects      string
+	stdout        *syncBuffer
+	stderr        *syncBuffer
 	httpTimeout   time.Duration
 	browser       func(url string) error
 	opened        []string
@@ -37,16 +33,11 @@ type world struct {
 	slept         []time.Duration
 	version       string
 	claudeSession string
-	// cwd is the current directory of the command ("" is the test's).
-	cwd string
-	// started are the starts of Claude Code, as StartClaude got them.
-	started [][]string
-	// tmp is TMPDIR of resume ("" before the first resume).
-	tmp string
-	// updates are the release tags that auto-update installed, and
-	// updateErr is the answer of each install.
-	updates   []string
-	updateErr error
+	cwd           string
+	started       [][]string
+	tmp           string
+	updates       []string
+	updateErr     error
 }
 
 type syncBuffer struct {
@@ -99,8 +90,6 @@ func newWorld(t *testing.T, orgs ...fake.Organization) *world {
 	w.agent.Version = "v0.19.0"
 	t.Cleanup(w.oauth.Close)
 	t.Cleanup(w.agent.Close)
-	// The person's browser: it opens the approval page, which redirects
-	// to the CLI's loopback callback at once.
 	w.browser = func(url string) error {
 		w.opened = append(w.opened, url)
 		go func() {
@@ -144,7 +133,6 @@ func (w *world) env() command.Env {
 	}
 }
 
-// run runs the CLI with args and returns its exit code.
 func (w *world) run(args ...string) int {
 	w.t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)

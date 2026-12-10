@@ -2,10 +2,6 @@ import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, Table
 import { statText, valueText } from '@/lib/charts/axis'
 import { bytesText, chartColor, type OverviewSpanCounts, type OverviewSpans as Spans } from '@/lib/overview'
 
-/**
- * The Overview's Spans: each Project that has any, in creation order and
- * wearing its Chart colour, and the total.
- */
 export function OverviewSpans({ spans }: { spans: Spans }) {
   return (
     <Table aria-label="Spans">

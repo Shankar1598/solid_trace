@@ -30,12 +30,6 @@ export function ArtifactThumb({ file, className }: { file: Artifact; className?:
   }
 }
 
-/**
- * The tiles of some Artifacts, each a link to its page, and their
- * popup. A plain click opens the file in the popup (`openId`), whose
- * Previous and Next move through these files only; a click with Cmd,
- * Ctrl, Shift or the middle button opens its page, as a link does.
- */
 export function ArtifactStrip({ files, openId, onOpenChange }: {
   files: Artifact[]
   openId: string | null
@@ -67,7 +61,6 @@ export function ArtifactStrip({ files, openId, onOpenChange }: {
   )
 }
 
-/** The Artifacts of a page, as a strip under a heading. */
 export function ArtifactList({ files, openId, onOpenChange }: {
   files: Artifact[]
   openId: string | null

@@ -6,7 +6,6 @@ import type { SharedProps } from '@/types'
 import type { ProjectOption } from '../Logs/components/BuilderPanel'
 import { MonitorForm } from './components/MonitorForm'
 
-/** A new Monitor, from the explorer's Project, Query and range when it came from there. */
 export default function MonitorsNew({ monitor, projects, integrations, sql_queries_enabled }: {
   monitor: MonitorSettings
   projects: ProjectOption[]

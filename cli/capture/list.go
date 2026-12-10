@@ -23,9 +23,6 @@ type CachedList struct {
 	TaskListRepositories []string  `json:"task_list_repositories,omitempty"`
 }
 
-// list is the captured repositories list: the cached one while it is
-// younger than ListLasts and of the same sign-in, else a new one from the
-// server. With no list in hand it is an error, and nothing is sent.
 func (c *Capturer) list(ctx context.Context) ([]string, error) {
 	path := filepath.Join(c.Dir, ListFile)
 	now := c.Now()
@@ -58,7 +55,6 @@ func ReadCachedList(dir, signin string) (list CachedList, ok bool) {
 	return list, true
 }
 
-// writeFile replaces a file in one step, with mode 0600.
 func writeFile(path string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err

@@ -15,13 +15,10 @@ import (
 	"github.com/solidtrace/factory/internal/recorder"
 )
 
-// secondReply is an assistant line that the agent writes after a gate.
 const secondReply = `{"type":"assistant","message":{"id":"msg_02Second","type":"message","role":"assistant","model":"claude-haiku-5-5","content":[{"type":"text","text":"The second reply."}],"stop_reason":"end_turn"},"parent_tool_use_id":null,"session_id":"","uuid":""}`
 
-// A new Agent session id, as a /clear makes one.
 const clearedID = "0b0f6a52-1c1e-4d7e-9a43-5d2f0c7e9b11"
 
-// waitUntil waits up to 20 s for ok.
 func waitUntil(t *testing.T, what string, ok func() bool) {
 	t.Helper()
 	for deadline := time.Now().Add(20 * time.Second); !ok(); time.Sleep(20 * time.Millisecond) {
@@ -31,16 +28,12 @@ func waitUntil(t *testing.T, what string, ok func() bool) {
 	}
 }
 
-// firstToken is the child token of the Run's first Execution, made at its
-// task call.
 func firstToken(t *testing.T, env *factorytest.Env) recorder.ChildToken {
 	t.Helper()
 	waitUntil(t, "the Dispatcher made a child token", func() bool { return len(env.SolidTrace.ChildTokens()) > 0 })
 	return env.SolidTrace.ChildTokens()[0]
 }
 
-// allRevoked waits until each child token is revoked: the end step
-// revokes them after the Execution shows ended.
 func allRevoked(t *testing.T, env *factorytest.Env) {
 	t.Helper()
 	waitUntil(t, "each child token is revoked", func() bool {
@@ -53,8 +46,6 @@ func allRevoked(t *testing.T, env *factorytest.Env) {
 	})
 }
 
-// ingest calls the recorder's agent ingest API with token, as a client
-// that holds it would.
 func ingest(t *testing.T, env *factorytest.Env, token, session string) int {
 	t.Helper()
 	req, _ := http.NewRequest("GET", env.SolidTrace.URL()+recorder.AgentSessionsPath+session+"/files", nil)
@@ -70,8 +61,6 @@ func ingest(t *testing.T, env *factorytest.Env, token, session string) int {
 func TestTheRecorderGetsTheRunsTranscriptDuringTheExecutionAndTheLastBytesAtTheEnd(t *testing.T) {
 	env, ana := newEnv(t)
 	wait, open := gate(t)
-	// The end deletes the run user's home: the agent keeps a copy of the
-	// project directory after its last reply.
 	kept := filepath.Join(t.TempDir(), "kept")
 	env.Runner.Agent(takeTask, initLine(t), reply, wait, secondReply,
 		reportStep("--outcome", "done", "--summary", "Fixed"),
@@ -80,7 +69,6 @@ func TestTheRecorderGetsTheRunsTranscriptDuringTheExecutionAndTheLastBytesAtTheE
 	id := start(t, env, ana, "Fix the cart")
 	session := firstToken(t, env).AgentSessionIDs[0]
 	transcript := session + ".jsonl"
-	// While the agent waits, the first reply is uploaded.
 	waitUntil(t, "the first reply is uploaded during the Execution", func() bool {
 		return bytes.Contains(env.SolidTrace.Stored(session, transcript), []byte("msg_01Thin"))
 	})
@@ -122,7 +110,6 @@ func TestTheExecutionsTokenIsForTheRunsAgentSessionUntilTheTotalLimitPlusOneHour
 	if !slices.Equal(tok.Scopes, []string{"sessions:write", "sessions:read"}) || len(tok.AgentSessionIDs) != 1 {
 		t.Errorf("scopes %v, Agent sessions %v", tok.Scopes, tok.AgentSessionIDs)
 	}
-	// The total limit is 8 hours.
 	if want := started.Add(9 * time.Hour); !tok.ExpiresAt.Equal(want) {
 		t.Errorf("the token expires at %s, not %s", tok.ExpiresAt, want)
 	}
@@ -139,8 +126,6 @@ func TestTheExecutionsTokenIsForTheRunsAgentSessionUntilTheTotalLimitPlusOneHour
 
 func TestTheRunUserNeverGetsTheExecutionsToken(t *testing.T) {
 	env, ana := newEnv(t)
-	// The agent looks for a child token in its environment and in each
-	// file of the Execution's directory that it can read (its parent).
 	env.Runner.Agent(takeTask, initLine(t),
 		shell(`! env | grep -q "stk_""child" && ! grep -rqs "stk_""child" .. && `+
 			`solidtrace report --outcome done --summary "No token here"`),
@@ -186,7 +171,6 @@ func TestFilesUnderArtifactUploadWithTheTranscriptAndNoLinkLeavesTheProjectDirec
 func TestANewAgentSessionIDIsAddedToTheRunWithANewToken(t *testing.T) {
 	env, ana := newEnv(t)
 	wait, open := gate(t)
-	// A /clear: Claude Code goes on in a new Agent session file.
 	env.Runner.Agent(takeTask, initLine(t), reply,
 		shell(`printf '{"type":"user","message":{"role":"user","content":"after the clear"}}\n' > `+
 			`"$CLAUDE_CONFIG_DIR/projects/$CLAUDE_CODE_PROJECT_DIR_NAME/`+clearedID+`.jsonl"`),
@@ -227,8 +211,6 @@ func TestANewAgentSessionIDIsAddedToTheRunWithANewToken(t *testing.T) {
 func TestANewAgentSessionFileDoesNotMoveTheRunsCurrentAgentSession(t *testing.T) {
 	env, ana := newEnv(t)
 	wait, open := gate(t)
-	// A tool starts a second Claude Code process: it gets the harness's
-	// environment, so its transcript goes into the Run's project directory.
 	env.Runner.Agent(takeTask, initLine(t), reply,
 		shell(`printf '{"type":"user","message":{"role":"user","content":"summarise the diff"}}\n' > `+
 			`"$CLAUDE_CONFIG_DIR/projects/$CLAUDE_CODE_PROJECT_DIR_NAME/`+clearedID+`.jsonl"`),
@@ -243,8 +225,6 @@ func TestANewAgentSessionFileDoesNotMoveTheRunsCurrentAgentSession(t *testing.T)
 	open()
 	waitFor(t, env, ana, id, dispatcherapi.StateDone)
 
-	// artifacts/ stays with the harness's own Agent session, which the
-	// next Execution resumes.
 	if got := string(env.SolidTrace.Stored(first, "artifacts/check.txt")); got != "all green" {
 		t.Errorf("artifacts/check.txt of the Run's Agent session: %q", got)
 	}
@@ -261,8 +241,6 @@ func TestAnAgentSessionIDOfAnotherRunIsNotAddedAndNotReached(t *testing.T) {
 	other := firstToken(t, env).AgentSessionIDs[0]
 	before := env.SolidTrace.Stored(other, other+".jsonl")
 
-	// The second Run's agent writes a file with the first Run's id, to
-	// get a token for it.
 	env.Runner.Agent(takeTask, initLine(t),
 		shell(`printf '{"type":"user","message":{"role":"user","content":"stolen"}}\n' > `+
 			`"$CLAUDE_CONFIG_DIR/projects/$CLAUDE_CODE_PROJECT_DIR_NAME/`+other+`.jsonl" && sleep 0.5`),
@@ -311,7 +289,6 @@ func TestTheTokenCallRefusesWhatIsNotTheRunningExecutionsToAsk(t *testing.T) {
 		t.Errorf("B's Agent session for A: %d %s", got.Status, got.Body)
 	}
 
-	// A Run has at most 32 Agent sessions: its first and 31 more.
 	for i := 1; i <= 32; i++ {
 		id := strings.Replace(clearedID, "9b11", "9b"+string(rune('a'+i/16))+string("0123456789abcdef"[i%16]), 1)
 		got := token(identityA, a, dispatcherapi.TokenRequest{AgentSessionID: id})
@@ -336,7 +313,6 @@ func TestTheTokenCallRefusesWhatIsNotTheRunningExecutionsToAsk(t *testing.T) {
 	if got := token(identityA, a, dispatcherapi.TokenRequest{}); got.Status != http.StatusConflict {
 		t.Errorf("a token after the end: %d %s", got.Status, got.Body)
 	}
-	// The end step revokes each of them, after the Execution shows ended.
 	waitUntil(t, "each token of the ended Execution is revoked", func() bool {
 		for _, tok := range env.SolidTrace.ChildTokens() {
 			if strings.Contains(tok.Name, a) && !tok.Revoked {
@@ -357,7 +333,6 @@ func TestARefusedTokenGetsANewOneAndTheUploadsGoOn(t *testing.T) {
 	first := firstToken(t, env)
 	session := first.AgentSessionIDs[0]
 	waitUntil(t, "the first upload", func() bool { return len(env.SolidTrace.Stored(session, session+".jsonl")) > 0 })
-	// SolidTrace stops the token (as when it was revoked there).
 	env.SolidTrace.Revoke(first.Secret)
 	open()
 	waitFor(t, env, ana, id, dispatcherapi.StateDone)
@@ -415,7 +390,6 @@ func TestUploadsGoThroughTheProxyAndTheDispatcherCallsDoNot(t *testing.T) {
 	id := start(t, env, ana, "Fix the cart")
 	waitFor(t, env, ana, id, dispatcherapi.StateDone)
 
-	// The ingest host is in no DNS: only the proxy reaches it.
 	session := firstToken(t, env).AgentSessionIDs[0]
 	if len(env.SolidTrace.Stored(session, session+".jsonl")) == 0 {
 		t.Fatal("no upload reached SolidTrace")

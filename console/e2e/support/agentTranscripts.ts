@@ -2,33 +2,21 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
-// Fixture transcripts for the Agent sessions flow, in the shape of Claude
-// Code's .jsonl files: each line has the cwd and the session id, a reply has
-// its model, its effort and its usage, and a subagent has its own file under
-// <session>/subagents/. The flow writes them into a Claude projects folder,
-// and the real `solidtrace capture` uploads them. Times are a few minutes
-// before now, so the Agent sessions page's 7-day range holds them.
-
 export const MODEL = 'claude-opus-5-5'
 
-/** The summary of the long session's /compact, in the shape of Claude Code's. */
 export const COMPACTION_SUMMARY = 'This session is being continued from a previous conversation that ran out of context. The summary below covers the earlier portion of the conversation.\n\n<tools-used-before-summary>Agent</tools-used-before-summary>\n\nSummary:\n1. The person asked where the cart code is.'
 export const SUBAGENT_MODEL = 'claude-sonnet-5-5'
-/** The effort of the main transcript's replies, and of the subagent's. */
 export const EFFORT = 'high'
 export const SUBAGENT_EFFORT = 'low'
 
-/** The tokens of one request, by kind. */
 export type Usage = { input: number; output: number; cacheRead: number; cacheWrite: number }
 
-/** A secret in the shape of an Anthropic API key, made at run time so that no key-shaped literal is in the repo. */
 export function fakeAnthropicKey(): string {
   return ['sk', 'ant', 'api03'].join('-') + '-' + randomBytes(30).toString('hex')
 }
 
 type Line = Record<string, unknown>
 
-/** One transcript: its lines and the line maker that fills the shared fields. */
 class Transcript {
   readonly lines: Line[] = []
   private parent: string | null = null
@@ -75,11 +63,6 @@ class Transcript {
     })
   }
 
-  /**
-   * A /compact as Claude Code writes it: the person's input, a caveat for
-   * the model, the command in its tags, the boundary, the summary, and the
-   * command's output with the terminal's colour codes.
-   */
   compact(summary: string) {
     this.person('/compact')
     this.add({
@@ -98,17 +81,11 @@ class Transcript {
     })
   }
 
-  /**
-   * A shell command (`! terraform plan`) as Claude Code writes it: the
-   * person's command in <bash-input>, then its output in <bash-stdout> and
-   * <bash-stderr>, with the terminal's colour codes.
-   */
   shell(command: string, stdout: string, stderr: string) {
     this.person(`<bash-input>${command}</bash-input>`)
     this.person(`<bash-stdout>${stdout}</bash-stdout><bash-stderr>${stderr}</bash-stderr>`)
   }
 
-  /** A title line as Claude Code writes it: an ai-title, or a person's /rename (custom-title). No uuid, no time. */
   title(kind: 'ai' | 'custom', text: string) {
     this.lines.push(kind === 'ai'
       ? { type: 'ai-title', aiTitle: text, sessionId: this.sessionId }
@@ -120,10 +97,8 @@ class Transcript {
   }
 }
 
-/** A fixture Agent session: its id and its files, by path relative to the Claude project folder. */
 export type FixtureSession = { id: string; files: Record<string, string> }
 
-/** A short Agent session: one person message and one reply. */
 export function shortSession(cwd: string, text: string, usage: Usage, start = minutesAgo(20)): FixtureSession {
   const id = randomUUID()
   const main = new Transcript(id, cwd, start)
@@ -132,11 +107,6 @@ export function shortSession(cwd: string, text: string, usage: Usage, start = mi
   return { id, files: { [`${id}.jsonl`]: main.text() } }
 }
 
-/**
- * An Agent session of count turns: each a person message `Message <n>`
- * (from 001) and the reply `Reply <n>`, so its timeline has more than one
- * page when 2 * count is more than 200 steps.
- */
 export function manyMessagesSession(cwd: string, count: number, usage: Usage): FixtureSession {
   const id = randomUUID()
   const main = new Transcript(id, cwd, minutesAgo(20))
@@ -148,14 +118,6 @@ export function manyMessagesSession(cwd: string, count: number, usage: Usage): F
   return { id, files: { [`${id}.jsonl`]: main.text() } }
 }
 
-/**
- * The long Agent session: a person message with a secret, an Agent tool call
- * whose subagent has its own transcript, and a Bash call whose output is
- * past the Log limit of 64 KiB, with a second secret and an end marker
- * after the cut. Claude Code gives it a title, and the person renames it
- * to opts.title; a later title of Claude Code's does not change it. The
- * subagent's own title lines are not the Agent session's.
- */
 export function longSession(cwd: string, opts: {
   personText: string; title: string; subagentId: string; subagentReply: string; outputEnd: string; secret: string
   usage: Usage[]; subagentUsage: Usage
@@ -168,7 +130,6 @@ export function longSession(cwd: string, opts: {
   main.title('ai', 'Find the cart code')
 
   const sub = new Transcript(id, cwd, new Date(start.getTime() + 3_000), { isSidechain: true, agentId: opts.subagentId })
-  // A subagent's prompt is a user line of its own file: not from a person.
   sub.person('Find the cart code.')
   sub.reply([{ type: 'text', text: opts.subagentReply }], opts.subagentUsage, SUBAGENT_MODEL, SUBAGENT_EFFORT)
   sub.title('custom', 'A subagent name')
@@ -192,15 +153,6 @@ export function longSession(cwd: string, opts: {
   }
 }
 
-/**
- * An open-pr Agent session: the person starts the skill, whose text comes
- * in as a user line with its own example record. The agent runs
- * solidtrace review final on the file of the PR's Review record, and the
- * final reply gives only the PR. The test runs that command itself, so the
- * record file is not in the fixture. With `inReply`, the session is one
- * from before that command: the final reply ends with the record in its
- * block.
- */
 export function openPrSession(cwd: string, opts: { exampleRecord: string; record: string; minutesAgo: number; inReply?: boolean }): FixtureSession {
   const id = randomUUID()
   const main = new Transcript(id, cwd, minutesAgo(opts.minutesAgo))
@@ -221,7 +173,6 @@ export function openPrSession(cwd: string, opts: { exampleRecord: string; record
   return { id, files: { [`${id}.jsonl`]: main.text() } }
 }
 
-/** Writes the session's files under the Claude project folder; answers the main transcript's path. */
 export function writeSession(projectDir: string, session: FixtureSession): string {
   for (const [path, text] of Object.entries(session.files)) {
     const file = join(projectDir, path)

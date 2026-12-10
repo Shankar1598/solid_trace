@@ -95,7 +95,6 @@ async function upload(caption: string, body: Buffer) {
   return ingest('artifacts', { caption }, body)
 }
 
-// Under Bun, Playwright's request API cannot parse a set-cookie, so the bytes route is read with curl and the member's cookies.
 async function curlHeaders(context: BrowserContext, url: string, headers: string[]): Promise<string> {
   const cookie = (await context.cookies()).map(c => `${c.name}=${c.value}`).join('; ')
   const args = ['-s', '-o', '/dev/null', '-D', '-', '-H', `Cookie: ${cookie}`, ...headers.flatMap(h => ['-H', h]), url]
@@ -191,7 +190,6 @@ test('an HTML Artifact runs its script in a locked frame under a warning, and se
   await member.close()
 })
 
-// Over plain HTTP a browser sends no Sec-Fetch-Dest, so Console would not send the page to the frame (ADR 0028).
 test('an HTML Artifact on a page that is not a secure context shows the HTTPS notice, not a frame', async ({ browser }) => {
   const page = await upload(`${CAPTION} over HTTP`, Buffer.from(report(outsideUrl) + '<!-- over HTTP -->\n'))
   const member = await newContext(browser, { storageState: { cookies: [], origins: [] } })

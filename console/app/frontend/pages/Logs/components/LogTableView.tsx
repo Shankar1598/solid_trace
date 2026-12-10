@@ -16,39 +16,22 @@ const ROW_HEIGHT = 24
 const CHAR_PX = 7.5
 const MIN_WIDTH = 64
 const MAX_WIDTH = 420
-/** A cell's padding (px-3) and its tag's (px-0.5), around the text. */
 const CELL_PADDING = 24 + 4
-/** Rows read to size the columns: enough to see their usual width. */
 const SIZING_ROWS = 200
-/** The column of a totals row's series colour. */
 const SWATCH_WIDTH = 20
 
-/** How the explorer draws a table: the chart asked for, and what changes it. */
 export interface TableChart {
   viz: Viz
   onViz: (viz: Viz) => void
-  /** Runs the explorer over the range dragged across a time chart. */
   onZoom: (range: AbsoluteRange) => void
-  /** Each series' colour from the last chart, so a re-run repaints none. */
   colors: ColorSlots
-  /** The series hidden from the last chart's legend, so a re-run or a zoom shows none of them again. */
   hidden: HiddenSeries
-  /** Controls beside the switch for the form shown, such as Add to dashboard. */
   beside?: (shown: Shown) => React.ReactNode
 }
 
-/**
- * A tabular Query's result, in place of the stream. A table that can be drawn
- * shows its chart above it, with a switch between the chart's forms and the
- * table alone; the two scroll together when the room is short, as on a phone.
- * Under a time chart, the rows are the table's totals when the run has them:
- * a row per group over the range, with its series' colour, so the table
- * reads as the legend.
- */
 export function LogTableView({ table, elapsedMs = null, chart }: { table: LogTable; elapsedMs?: number | null; chart?: TableChart }) {
   const model = useMemo(() => chartOf(table), [table])
   const colors = chart?.colors
-  // The colours QueryChart gives the series from the same slots; it keeps them for the next table.
   const swatches = useMemo(
     () => (table.totals && colors ? totalsColors(keepColors(model, colors.current).model, table.totals) : null),
     [model, table.totals, colors],
@@ -68,8 +51,6 @@ export function LogTableView({ table, elapsedMs = null, chart }: { table: LogTab
   const form = formFor(model, chart.viz)
   const totals = form && model.kind === 'time' ? table.totals : undefined
   const grouped = model.kind === 'time' && model.series.some(s => s.split.length > 0)
-  // The shape's own form (Line over time, Bars over categories, a Number)
-  // leaves no trace in the URL, so it never carries over to another shape.
   const onShow = (shown: Shown) => chart.onViz(shown === forms[0] || shown === 'stat' ? 'auto' : shown)
   const control = (
     <div className="flex items-center gap-2">
@@ -85,7 +66,6 @@ export function LogTableView({ table, elapsedMs = null, chart }: { table: LogTab
           : <div className="flex justify-end px-3 py-1.5">{control}</div>}
       </div>
       {totals ? <RunLine text={totalsLine(grouped ? totals.rows.length : null, elapsedMs)} /> : line}
-      {/* A single number is its table: Table shows the cell. */}
       {form !== 'stat' && (
         <div className="min-h-48 flex-1">
           {totals ? <TableRows table={totals} swatches={swatches} /> : <TableRows table={table} />}
@@ -95,11 +75,6 @@ export function LogTableView({ table, elapsedMs = null, chart }: { table: LogTab
   )
 }
 
-/**
- * The table's rows, virtualised. Cells of Field-like columns are tags, so Show
- * only this and Hide this pivot from them. With swatches, each row starts
- * with its series' colour.
- */
 function TableRows({ table, swatches = null }: { table: LogTable | LogTotals; swatches?: (string | null)[] | null }) {
   const scrollRef = useRef<HTMLDivElement>(null)
   const widths = useMemo(() => columnWidths(table), [table])
@@ -159,7 +134,6 @@ function TableRows({ table, swatches = null }: { table: LogTable | LogTotals; sw
   )
 }
 
-/** What the run found and how long it took: "12 rows · 230 ms". */
 function RunLine({ text }: { text: string }) {
   return (
     <div className="shrink-0 border-b px-3 py-1 text-[11px] text-muted-foreground tabular-nums" data-run-line>
@@ -168,7 +142,6 @@ function RunLine({ text }: { text: string }) {
   )
 }
 
-/** A legend entry's value menu: the entry itself shows and hides its series. */
 function legendValue(field: string, value: SplitValue) {
   return (
     <Tag field={field} value={value} label={`Menu for ${field} = ${valueText(value, 40)}`} className="flex h-5 items-center px-0.5 text-muted-foreground hover:text-foreground">
@@ -190,7 +163,6 @@ function Cell({ column, value }: { column: TableColumn; value: AttributeValue })
   )
 }
 
-/** Each column wide enough for its name and its usual value, within bounds. */
 function columnWidths(table: LogTable | LogTotals): number[] {
   return table.columns.map((c, i) => {
     let chars = c.name.length

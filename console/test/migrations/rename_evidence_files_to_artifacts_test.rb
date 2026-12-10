@@ -2,21 +2,13 @@
 
 require "test_helper"
 
-# SQLite renames a column by making the table again: it copies the rows,
-# drops the table and makes it from the copy. The drop of projects runs the
-# ON DELETE actions of the tables that point at it, and so can delete their
-# rows. The rename of Evidence files to Artifacts runs as `db:migrate` runs
-# it, on a database of its own with one row in every table, and keeps every
-# row, up and down.
 class RenameEvidenceFilesToArtifactsTest < ActiveSupport::TestCase
   self.use_transactional_tests = false
 
   BEFORE = 20261202140000
   AFTER = 20261206100000
-  # The names before the rename, by the names after it.
   OLD_TABLE = { "artifacts" => "evidence_files" }.freeze
   OLD_COLUMN = { "artifact_retention_days" => "evidence_retention_days" }.freeze
-  # Values that a check constraint needs.
   ROWS = { "notifications" => { "monitor_id" => nil, "group_key" => nil } }.freeze
 
   test "the migration up and down keeps every row of every table" do
@@ -60,8 +52,6 @@ class RenameEvidenceFilesToArtifactsTest < ActiveSupport::TestCase
     connection.tables - %w[schema_migrations ar_internal_metadata]
   end
 
-  # One row in each table, with every whole number 1. Each table's row has
-  # id 1, so each foreign key points at a row.
   def fill(connection)
     connection.disable_referential_integrity do
       tables(connection).each do |table|
@@ -83,8 +73,6 @@ class RenameEvidenceFilesToArtifactsTest < ActiveSupport::TestCase
     end
   end
 
-  # Each table's rows, by its name before the rename, with its columns in
-  # the order of their names before the rename.
   def rows(connection)
     tables(connection).to_h do |table|
       columns = connection.columns(table).map(&:name).sort_by { |c| OLD_COLUMN.fetch(c, c) }

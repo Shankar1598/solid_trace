@@ -14,8 +14,6 @@ import (
 	"github.com/solidtrace/factory/internal/factorytest"
 )
 
-// saveSettings saves the Factory settings of the Project shop, with the
-// fake Forge's connection.
 func saveSettings(t *testing.T, env *factorytest.Env, folder, baseBranch string) {
 	t.Helper()
 	a := env.Admin().API("PUT", "/api/v1/projects/shop/settings", map[string]string{
@@ -26,8 +24,6 @@ func saveSettings(t *testing.T, env *factorytest.Env, folder, baseBranch string)
 	}
 }
 
-// startOn runs 'solidtrace start' for the Project shop with more flags,
-// and gives the Run id.
 func startOn(t *testing.T, env *factorytest.Env, p *factorytest.Person, prompt string, flags ...string) string {
 	t.Helper()
 	args := append([]string{"start", "--dispatcher", env.URL(), "--project", "shop"}, flags...)
@@ -39,8 +35,6 @@ func startOn(t *testing.T, env *factorytest.Env, p *factorytest.Person, prompt s
 	return m[1]
 }
 
-// commitAndReport is the agent's work: a commit of a file that it does
-// not push, and a report of done.
 func commitAndReport(file string) []string {
 	return []string{takeTask, shell(`echo work > ` + file + ` && git add ` + file + ` && git commit -q -m "Do the work" && ` +
 		`solidtrace report --outcome done --summary "Did the work"`), reply, result, waitForEnd}
@@ -113,7 +107,6 @@ func TestASubmoduleWithAnSSHURLClonesOverHTTPSWithTheCredentialHelper(t *testing
 	env.Forge.AddSubmodule("example/shop", "main", "vendor/lib", "git@bitbucket.org:example/lib.git", "example/lib")
 	env.Forge.AddRepo("example/gem", map[string]string{"gem.rb": "gem"})
 	gem := filepath.Join(t.TempDir(), "gem")
-	// The agent's own clone of a private gem over ssh goes over HTTPS too.
 	env.Runner.Agent(takeTask, shell(`test -f vendor/lib/lib.rb && git clone -q ssh://git@bitbucket.org/example/gem.git `+gem+
 		` && test -f `+gem+`/gem.rb && solidtrace report --outcome done --summary "Both"`), reply, result, waitForEnd)
 
@@ -153,11 +146,7 @@ func TestTheEndDeletesTheWorkspaceTheRunUsersHomeAndTheSecretsAndKeepsTheCaches(
 		t.Fatalf("the Run: %+v", run)
 	}
 	execution := onlyExecution(t, run).ID
-	// The secrets folder (WRAPPER_DIR/secrets, beside the agent's socket)
-	// holds the forge token and the credential helper.
 	secrets := filepath.Join(filepath.Dir(env.Runner.Socket(execution)), "secrets")
-	// The wrapper deletes them after its end call: the end call's answer
-	// can be a take-over, which uses the workspace and the home.
 	deadline := time.Now().Add(10 * time.Second)
 	for _, dir := range []string{env.Runner.Workspace(execution), env.Runner.Home(execution), secrets} {
 		for ; ; time.Sleep(20 * time.Millisecond) {
@@ -207,8 +196,6 @@ func TestAnUnpushedCommitIsPushedWhenTheAgentAsksForAPerson(t *testing.T) {
 
 func TestTheForgeTokenGoesOnlyToTheForge(t *testing.T) {
 	env, ana := newEnv(t)
-	// Another git server that asks for credentials, as a private or
-	// missing repository on another host does.
 	var mu sync.Mutex
 	var auth []string
 	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -237,8 +224,6 @@ func TestTheForgeTokenGoesOnlyToTheForge(t *testing.T) {
 func TestTheWrappersPushRunsNoHookAndNoRemoteOfTheAgent(t *testing.T) {
 	env, ana := newEnv(t)
 	marker := filepath.Join(t.TempDir(), "hook-ran")
-	// The agent's hooks and configuration in the checkout: a pre-push
-	// hook, a hooks path, and an origin that goes nowhere.
 	env.Runner.Agent(takeTask, shell(`printf '#!/bin/sh\ntouch `+marker+`\n' > .git/hooks/pre-push && chmod +x .git/hooks/pre-push && `+
 		`mkdir -p ../hooks && cp .git/hooks/pre-push ../hooks/ && git config core.hooksPath "$PWD/../hooks" && `+
 		`git remote set-url origin /nowhere.git && echo work > work.txt && git add work.txt && git commit -q -m Work && `+
@@ -256,8 +241,6 @@ func TestTheWrappersPushRunsNoHookAndNoRemoteOfTheAgent(t *testing.T) {
 
 func TestARefusedPushKeepsTheCommitsInTheWIPRefAndTheEndSaysSo(t *testing.T) {
 	env, ana := newEnv(t)
-	// A person pushes to the Run's branch while the agent works: the
-	// wrapper's push is not a fast-forward.
 	env.Runner.Agent(takeTask, shell(`b=$(git rev-parse --abbrev-ref HEAD) && `+
 		`p=$(git commit-tree -p origin/main -m "A person's commit" HEAD^{tree}) && git push -q origin "$p:refs/heads/$b" && `+
 		`echo work > work.txt && git add work.txt && git commit -q -m Work && `+

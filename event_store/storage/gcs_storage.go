@@ -79,7 +79,7 @@ func (s *GCSStorage) List(prefix, delimiter string) ([]string, error) {
 		}
 
 		name := attrs.Name
-		if attrs.Prefix != "" { // handled by delimiter
+		if attrs.Prefix != "" {
 			name = attrs.Prefix
 		}
 

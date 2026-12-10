@@ -11,14 +11,6 @@ class ProjectTest < ActiveSupport::TestCase
     assert_equal "my-project", project.slug
   end
 
-  # The DuckDB release reads projects.log_file_order, so the column stays
-  # for a rollback to it, though every Project's Logs are sorted by Service
-  # and file now.
-  test "the Log file order's column stays for a rollback, but a Project doesn't read it" do
-    assert_includes Project.connection.columns(:projects).map(&:name), "log_file_order"
-    assert_not create(:project).has_attribute?(:log_file_order)
-  end
-
   test "captured repositories are a setting of the Agent Project only" do
     project = build(:project, captured_repositories: [ "github.com/acme/shop" ])
 
@@ -37,9 +29,6 @@ class ProjectTest < ActiveSupport::TestCase
     assert_equal [ "can't be blank" ], project.errors[:name]
   end
 
-  # A Project is found by its slug in its Organization, at
-  # /:org_slug/projects/:slug, so a slug no Project could be reached at is
-  # refused, on the name the slug is made from.
   test "a name that gives no slug is refused" do
     [ "日本語", "Проект", "!!!" ].each do |name|
       project = build(:project, name: name, slug: nil)
@@ -76,6 +65,15 @@ class ProjectTest < ActiveSupport::TestCase
     project = create(:project, slug: "my-project")
 
     assert_equal "my-project", project.to_param
+  end
+
+  test "logs_url gives the path that the Get started page's logsRoute gives" do
+    get_started = Rails.root.join("app/frontend/lib/logs/getStarted.ts")
+    route = get_started.read[%r{function logsRoute\b.*?pathname = `\$\{[^`]*\}(/[^`]*)`}m, 1]
+    assert route, "#{get_started} has no logsRoute path: point this test at where it is now"
+
+    assert_equal "https://ingest.example.com/base#{route}", build(:project).logs_url("https://ingest.example.com/base/"),
+                 "Project#logs_url (app/models/project.rb) must give the path of logsRoute (#{get_started})"
   end
 
   test "platform returns ruby" do

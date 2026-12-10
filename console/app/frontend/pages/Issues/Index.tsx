@@ -22,7 +22,6 @@ import {
   TableRow,
 } from "@/components/ui/table"
 
-
 const SORT_OPTIONS = {
   last_seen: 'Last seen',
   first_seen: 'First seen',
@@ -46,7 +45,6 @@ export default function IssuesIndex({ issues, pagination, projects, filters }: I
   const pageIds = issues.map(issue => issue.id)
   const allOnPage = allTicked(ticked, pageIds)
 
-  // A new page or filter, or a change made, starts with nothing ticked.
   useEffect(() => setTicked([]), [issues])
 
   const updateStatus = (status: 'resolved' | 'unresolved') =>
@@ -54,7 +52,6 @@ export default function IssuesIndex({ issues, pagination, projects, filters }: I
 
   useEffect(() => {
     const handler = setTimeout(() => {
-      // Only trigger if the search term has actually changed from what's currently filtered
       if (searchTerm !== (filters.query || '')) {
         router.get(
           getFilterUrl({ query: searchTerm }),
@@ -117,7 +114,6 @@ export default function IssuesIndex({ issues, pagination, projects, filters }: I
             </Select>
           </div>
 
-          {/* On a phone the search takes a line of its own, under the filters. */}
           <div className="relative order-last basis-full sm:order-none sm:basis-0 sm:flex-1">
             <Input
               className="pl-2 text-sm"
@@ -171,7 +167,6 @@ export default function IssuesIndex({ issues, pagination, projects, filters }: I
                 </div>
               </TableHead>
               <TableHead>Issue</TableHead>
-              {/* A phone keeps the Issue and when it was last seen. */}
               <TableHead className="text-right px-4 w-24 sm:w-32">Last seen</TableHead>
               <TableHead className="hidden sm:table-cell text-right px-4 w-32">Age</TableHead>
               <TableHead className="hidden sm:table-cell text-right px-4 w-24">Events</TableHead>

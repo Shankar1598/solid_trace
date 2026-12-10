@@ -11,26 +11,18 @@ import (
 	"time"
 )
 
-// sentTransaction is a captured Transaction sent again as another request:
-// under its own trace id, at another time, its times stretched by scale, at
-// another sample rate, release or environment, with another status or none,
-// and without some of its Spans.
 type sentTransaction struct {
-	fixture string
-	traceID string
-	at      time.Time
-	scale   float64
-	// rate is the envelope's sample rate; "" keeps the fixture's, "none"
-	// sends none.
+	fixture     string
+	traceID     string
+	at          time.Time
+	scale       float64
 	rate        string
 	release     string
 	environment string
-	// status is the segment's; "" keeps the fixture's, "none" sends none.
-	status string
-	drop   []string // span ids left out
+	status      string
+	drop        []string
 }
 
-// envelope is the fixture's envelope, changed as the Transaction says.
 func (s sentTransaction) envelope(t *testing.T) string {
 	t.Helper()
 	lines := strings.SplitN(transactionFixture(t, s.fixture), "\n", 3)
@@ -106,22 +98,14 @@ func seconds(t *testing.T, v any) float64 {
 
 func traceIDOf(n int) string { return fmt.Sprintf("7e3f0e4a9b3d4e6f8a7b6c5d4e3f%04x", n) }
 
-// The Transactions the Performance tests send to Project 123, around
-// testNow, 12:00. The range read is 11:00 to 12:00, so its previous period is
-// 10:00 to 11:00. The Rails request takes 120 ms as captured.
 var performanceTransactions = []sentTransaction{
-	// In the range, in production: two at 25%, each standing for 4
-	// requests, and one at 5%, standing for 20.
 	{fixture: "sentry-ruby-6.3-rails", traceID: traceIDOf(1), at: at(11, 10)},
 	{fixture: "sentry-ruby-6.3-rails", traceID: traceIDOf(2), at: at(11, 20), scale: 2, status: "internal_error",
 		drop: []string{"a000000000000012"}},
-	// sentry-ruby sends no status when none was set: it isn't an error.
 	{fixture: "sentry-ruby-5.28-rails", traceID: traceIDOf(3), at: at(11, 30), scale: 0.5, rate: "0.05",
 		release: "api@1.5.0", status: "none", drop: []string{"a000000000000012"}},
 	{fixture: "sentry-ruby-6.3-url", traceID: traceIDOf(4), at: at(11, 40)},
-	// In staging, with no sample rate: it stands for itself.
 	{fixture: "sentry-ruby-6.3-rails", traceID: traceIDOf(7), at: at(11, 50), environment: "staging", rate: "none"},
-	// In the previous period, and before it.
 	{fixture: "sentry-ruby-6.3-rails", traceID: traceIDOf(5), at: at(10, 30)},
 	{fixture: "sentry-ruby-6.3-rails", traceID: traceIDOf(6), at: at(9, 30)},
 }
@@ -190,11 +174,6 @@ func TestTransactionsAreWeightedBySampleRateAndComparedWithThePreviousPeriod(t *
 	sendPerformanceTransactions(t, env)
 
 	got := readTransactions(t, env, 123, at(11, 0), at(12, 0), "production")
-	// OrdersController#show stands for 4 + 4 + 20 = 28 requests in the
-	// hour, of which the 4 that failed are errors. They took 120, 240 and
-	// 60 ms, so it consumed 4×120 + 4×240 + 20×60 = 2,640 ms. Its
-	// percentiles are of the three sampled, unweighted. The Rack request
-	// stands for 4 that failed in 10 ms.
 	want := []string{
 		"OrdersController#show: 3 sampled, 0.007778/s, p50 120000us p95 228000us p99 237600us, errors 0.1429, consumed 2640000us; " +
 			"before: 1 sampled, 0.001111/s, p50 120000us p95 120000us p99 120000us, errors 0.0000, consumed 480000us",
@@ -212,7 +191,6 @@ func TestTransactionsAreWeightedBySampleRateAndComparedWithThePreviousPeriod(t *
 		t.Errorf("Expected the range's environments, got %v", got.Environments)
 	}
 
-	// Every environment's: staging's request stands for itself.
 	all := readTransactions(t, env, 123, at(11, 0), at(12, 0), "")
 	if len(all.Transactions) != 2 || all.Transactions[0].Sampled != 4 ||
 		math.Abs(all.Transactions[0].Throughput-29.0/3600) > 1e-9 {
@@ -295,13 +273,6 @@ func TestATransactionsTimeIsBrokenDownByOpGroupAndReleaseWithItsRepeatsAndSlowes
 		t.Errorf("Expected the Transaction's numbers as Performance lists them, got %s: %s", got.Name, got.transactionStats)
 	}
 
-	// Each request's self time by op, in ms, as captured: the segment's 35,
-	// the queries' 25, the view's 30 and the HTTP call's 30. The two
-	// requests without the third line item spent its 5 ms in the segment,
-	// and took twice and half as long. Weighted 4, 4 and 20, the segment
-	// spent 4×35 + 4×80 + 20×20 = 860 ms of the 2,640, the queries
-	// 4×25 + 4×40 + 20×10 = 460, the view and the call 4×30 + 4×60 + 20×15
-	// = 660 each. Each is over 28 requests on average.
 	var ops []string
 	for _, o := range got.Ops {
 		ops = append(ops, fmt.Sprintf("%s %.4f %.0fus", o.Op, o.Share, o.AvgSelfTimeUs))
@@ -312,8 +283,6 @@ func TestATransactionsTimeIsBrokenDownByOpGroupAndReleaseWithItsRepeatsAndSlowes
 		t.Errorf("Expected self time by op\n  %s\ngot\n  %s", strings.Join(wantOps, "\n  "), strings.Join(ops, "\n  "))
 	}
 
-	// By group, the queries apart: the line items' 4×15 + 4×20 + 20×5 = 240
-	// and the order's 4×10 + 4×20 + 20×5 = 220.
 	var groups []string
 	for _, g := range got.Groups {
 		groups = append(groups, fmt.Sprintf("%s %s %.4f %.0fus", g.Op, g.Normalised, g.Share, g.AvgSelfTimeUs))
@@ -332,7 +301,6 @@ func TestATransactionsTimeIsBrokenDownByOpGroupAndReleaseWithItsRepeatsAndSlowes
 		t.Errorf("Expected self time by group\n  %s\ngot\n  %s", strings.Join(wantGroups, "\n  "), strings.Join(groups, "\n  "))
 	}
 
-	// The line items ran 3, 2 and 2 times.
 	var repeats []string
 	for _, r := range got.Repeats {
 		repeats = append(repeats, fmt.Sprintf("%s %s median %g max %d in %d", r.Op, r.Normalised, r.Median, r.Max, r.Sampled))
@@ -342,7 +310,6 @@ func TestATransactionsTimeIsBrokenDownByOpGroupAndReleaseWithItsRepeatsAndSlowes
 		t.Errorf("Expected the repeated line items, %v, got %v", wantRepeats, repeats)
 	}
 
-	// p50 and p95 by release, over the range and a minute at a time.
 	var releases []string
 	for _, r := range got.Releases {
 		line := fmt.Sprintf("%s %d p50 %d p95 %d:", r.Release, r.Sampled, r.P50Us, r.P95Us)
@@ -374,7 +341,6 @@ func TestATransactionsTimeIsBrokenDownByOpGroupAndReleaseWithItsRepeatsAndSlowes
 		t.Errorf("Expected the slowest traces\n  %s\ngot\n  %s", strings.Join(wantSlowest, "\n  "), strings.Join(slowest, "\n  "))
 	}
 
-	// Another name, environment or Project has none of these.
 	if got := readTransaction(t, env, 123, "OrdersController#show", at(11, 0), at(12, 0), "staging"); got.Sampled != 1 || len(got.Repeats) != 1 {
 		t.Errorf("Expected staging's one request, got %s", got.transactionStats)
 	}
@@ -387,7 +353,6 @@ func TestATransactionsTimeIsBrokenDownByOpGroupAndReleaseWithItsRepeatsAndSlowes
 func TestATransactionsBreakdownKeepsItsNewestTwentyReleases(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
-	// 25 releases, a minute apart, the oldest first.
 	for i := range 25 {
 		sent := sentTransaction{fixture: "sentry-ruby-6.3-rails", traceID: traceIDOf(100 + i), at: at(11, 10+i),
 			release: fmt.Sprintf("api@1.%d.0", i)}

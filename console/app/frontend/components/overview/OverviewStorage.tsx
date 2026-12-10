@@ -10,16 +10,9 @@ const ICONS = { ok: CheckCircle2, warning: AlertTriangle, error: XCircle }
 const WORDS = { ok: 'Within the limit', warning: 'Near the limit', error: 'Past the limit' }
 const FILLS: Record<StorageStatus, string> = { ok: 'bg-primary', warning: 'bg-warning', error: 'bg-destructive' }
 
-/**
- * The Overview's Storage, for Instance admins: the whole install's local
- * disk use as a meter against the disk limit, with a status in words and an
- * icon, then quiet lines for the free disk, the bucket, the growth and the
- * old Parquet files from before the switch to ClickHouse.
- */
 export function OverviewStorage({ storage }: { storage: Storage }) {
   const status = limitStatus(storage)
   const Icon = ICONS[status]
-  // From the bytes, not the rounded share, so a sliver reads as under 0.1%.
   const share = storage.disk_limit_bytes > 0 ? storage.local_bytes / storage.disk_limit_bytes : null
   const old = storage.old_files
   return (

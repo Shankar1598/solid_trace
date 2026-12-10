@@ -9,15 +9,8 @@ import (
 	"github.com/solidtrace/factory/internal/factorytest"
 )
 
-// The idle limit of a take-over (T4): a take-over with no work in its
-// terminal for the factory file's idle limit ends as a hand-back with the
-// message that the person left, and a headless Execution continues.
-
 const leftMessage = "ana@example.com left the take-over: continue the task, and report when it is done."
 
-// setStatus sets the status of the terminal's program, as Claude Code
-// reports it to hc, changed now. The wrapper reads it before the clock
-// moves.
 func setStatus(t *testing.T, env *factorytest.Env, terminal, state string) {
 	t.Helper()
 	if err := env.Runner.TakeOver.SetStatus(terminal, state, env.Clock.Now()); err != nil {
@@ -26,13 +19,6 @@ func setStatus(t *testing.T, env *factorytest.Env, terminal, state string) {
 	checked(t, env, terminal)
 }
 
-// checked waits until the wrapper did one whole check of the terminal
-// after now, or the terminal's program ended. The check is the read of hc
-// get, of the clock and of the transcript. A second new read of hc get
-// starts after the first check ended, so the first check saw the clock
-// before the test moves it. A fixed wait is too short when the wrapper is
-// slow, as with -race: the clock then moves before the wrapper starts to
-// count the idle time, and the take-over never gets idle.
 func checked(t *testing.T, env *factorytest.Env, terminal string) {
 	t.Helper()
 	n := env.Runner.TakeOver.Reads(terminal)
@@ -41,7 +27,6 @@ func checked(t *testing.T, env *factorytest.Env, terminal string) {
 	})
 }
 
-// stillTakenOver checks that the take-over did not end.
 func stillTakenOver(t *testing.T, env *factorytest.Env, ana *factorytest.Person, id, terminal, after string) {
 	t.Helper()
 	checked(t, env, terminal)
@@ -50,9 +35,6 @@ func stillTakenOver(t *testing.T, env *factorytest.Env, ana *factorytest.Person,
 	}
 }
 
-// idleEnd checks that the take-over ended as a hand-back at the idle
-// limit, and that a headless Execution continued with the message that
-// Ana left.
 func idleEnd(t *testing.T, env *factorytest.Env, ana *factorytest.Person, id, terminal, limit string) {
 	t.Helper()
 	run := waitFor(t, env, ana, id, dispatcherapi.StateDone)
@@ -71,12 +53,6 @@ func idleEnd(t *testing.T, env *factorytest.Env, ana *factorytest.Person, id, te
 	}
 }
 
-// The take-over is idle for the factory file's idle limit: Claude Code's
-// status is not working. The take-over ends as a hand-back: the save of
-// the work that Ana did not commit, the push and the end call follow, and
-// a headless Execution resumes the Agent session with the work and the
-// message that Ana left, and opens the PR. The message is no
-// intervention.
 func TestATakeOverIdleForTheIdleLimitEndsAsAHandBackAndAHeadlessExecutionContinuesWithTheWorkAndOpensThePR(t *testing.T) {
 	env, ana := newEnv(t)
 	env.Forge.Push("example/shop", "main", map[string]string{factoryFile(""): "[limits]\nidle = \"5m\""},
@@ -105,9 +81,6 @@ func TestATakeOverIdleForTheIdleLimitEndsAsAHandBackAndAHeadlessExecutionContinu
 	expectInterventions(t, closed, 0, map[string]int{})
 }
 
-// A long tool call keeps Claude Code's status working: the take-over is
-// not idle, also after more than the idle limit. When the status changes
-// to idle, the idle limit counts from that change.
 func TestATakeOverThatWorksForLongerThanTheIdleLimitDoesNotEnd(t *testing.T) {
 	env, ana := newEnv(t)
 	id, terminal := startInTerminal(t, env, ana, "Done.")
@@ -123,8 +96,6 @@ func TestATakeOverThatWorksForLongerThanTheIdleLimitDoesNotEnd(t *testing.T) {
 	idleEnd(t, env, ana, id, terminal, "30m0s")
 }
 
-// A turn that starts and ends between two reads of hc leaves the status
-// idle, with a new status_ms: the idle limit counts from that change.
 func TestATurnBetweenTwoReadsOfTheStatusMovesTheStartOfTheIdleTime(t *testing.T) {
 	env, ana := newEnv(t)
 	id, terminal := startInTerminal(t, env, ana, "Done.")
@@ -140,9 +111,6 @@ func TestATurnBetweenTwoReadsOfTheStatusMovesTheStartOfTheIdleTime(t *testing.T)
 	idleEnd(t, env, ana, id, terminal, "30m0s")
 }
 
-// With no status from hc, a new line of the transcript is the work: the
-// take-over is idle when its transcript has no new line for the idle
-// limit.
 func TestWithNoStatusATakeOverIsIdleWhenItsTranscriptHasNoNewLineForTheIdleLimit(t *testing.T) {
 	env, ana := newEnv(t)
 	id, terminal := startInTerminal(t, env, ana, "Done.")
@@ -160,9 +128,6 @@ func TestWithNoStatusATakeOverIsIdleWhenItsTranscriptHasNoNewLineForTheIdleLimit
 	idleEnd(t, env, ana, id, terminal, "30m0s")
 }
 
-// A take-over that has a report, which the person left at its prompt, ends
-// at the idle limit with the outcome of the report. No headless Execution
-// continues it.
 func TestATakeOverWithAReportEndsAtTheIdleLimitWithTheReportsOutcome(t *testing.T) {
 	env, ana := newEnv(t)
 	id, terminal := startInTerminal(t, env, ana, "Done.")

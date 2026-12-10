@@ -34,7 +34,6 @@ describe('the bucket size of a range', () => {
   })
 })
 
-/** Empty one-minute buckets from `first` for `n` minutes, as EventStore answers them. */
 function minutes(first: string, n: number) {
   const start = new Date(first).getTime()
   return {

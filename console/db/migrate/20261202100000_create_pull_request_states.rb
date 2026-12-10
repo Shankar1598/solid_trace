@@ -1,9 +1,5 @@
 # frozen_string_literal: true
 
-# The state of each PR of an Agent Project's Review records, as its forge
-# (Bitbucket Cloud or GitHub) gave it the last time that
-# PullRequestStatesJob read it. url is the PR's URL as the Review record has
-# it, in lower case and with no "/" at the end (PullRequestState.url_key).
 class CreatePullRequestStates < ActiveRecord::Migration[8.1]
   def change
     create_table :pull_request_states do |t|

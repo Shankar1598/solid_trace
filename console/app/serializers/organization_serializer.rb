@@ -1,9 +1,6 @@
 # frozen_string_literal: true
 
 class OrganizationSerializer
-  # invite_base_url is the Console URL that Invited members' invite_url
-  # starts with (User#invite_url); leave it out for anyone but an admin, who
-  # alone invites.
   def initialize(organization, include_members: false, invite_base_url: nil)
     @organization = organization
     @include_members = include_members

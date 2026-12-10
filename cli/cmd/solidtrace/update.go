@@ -11,17 +11,8 @@ import (
 	"github.com/solidtrace/cli/autoupdate"
 )
 
-// setupURL is the setup script of a release tag.
 const setupURL = "https://raw.githubusercontent.com/Shankar1598/solid_trace/%s/cli/setup-claude-code.sh"
 
-// update runs the setup script of the release tag, with the folder of this
-// binary as SOLIDTRACE_INSTALL_DIR. The script installs the CLI, the
-// marketplace and the plugin of tag. Its output goes to log.
-//
-// The update has no time limit, and it does not use the context. A stop
-// between the remove of the old marketplace and the add of the new one
-// leaves the machine with no plugin, and then no hook runs capture to
-// repair it.
 func update(_ context.Context, tag string, log io.Writer) error {
 	if !autoupdate.IsTag(tag) {
 		return fmt.Errorf("%q is not a release tag", tag)

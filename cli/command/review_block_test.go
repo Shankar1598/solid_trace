@@ -14,8 +14,6 @@ import (
 	"github.com/solidtrace/cli/command"
 )
 
-// runBlockCommand runs review block in dir. In a blockRepository, the
-// made-up hashes hashA and hashB of stdin become its base and head.
 func runBlockCommand(t *testing.T, dir, stdin string) (int, string, string) {
 	t.Helper()
 	if base, head, err := blockCommits(dir); err == nil {
@@ -27,8 +25,6 @@ func runBlockCommand(t *testing.T, dir, stdin string) (int, string, string) {
 	return code, stdout.String(), stderr.String()
 }
 
-// blockRepository makes a repository with the commit base, then the
-// commit head on main, and the commit side on the branch side from base.
 func blockRepository(t *testing.T) string {
 	t.Helper()
 	repo := tempDir(t)
@@ -46,7 +42,6 @@ func blockRepository(t *testing.T) string {
 	return repo
 }
 
-// blockCommits gives the hashes of base and head in a blockRepository.
 func blockCommits(dir string) (base, head string, err error) {
 	out, err := exec.Command("git", "-C", dir, "rev-parse", "main~1", "main").Output()
 	hashes := strings.Fields(string(out))
@@ -57,9 +52,8 @@ func blockCommits(dir string) (base, head string, err error) {
 }
 
 const (
-	hashA = "0123456789abcdef0123456789abcdef01234567"
-	hashB = "89abcdef0123456789abcdef0123456789abcdef"
-	// validRunBlock has each field of a run block, on several lines.
+	hashA         = "0123456789abcdef0123456789abcdef01234567"
+	hashB         = "89abcdef0123456789abcdef0123456789abcdef"
 	validRunBlock = `{"version": 3, "run": 3, "skill": "code-review", "trigger": "agent", "stage": "step", "step": "otlp-03",
  "base": "` + hashA + `", "head": "` + hashB + `",
  "reviewers": [{"name": "bugs-and-spec", "model": "opus", "effort": "xhigh"}],
@@ -76,8 +70,6 @@ const (
               {"type": "triage", "decision": "fix", "why": "w", "tradeoffs": "t", "approved_by": "author"}]}],
  "confirmations": [{"id": "C1", "reviewer": "tests", "ask": "run the tests"}],
  "dropped": [{"reviewer": "bugs-and-spec", "title": "A nil map", "why": "no input reaches it"}]}`
-	// validRunBlockV2 is a run block of version 2, from a plugin that is
-	// older than the CLI: dropped gives a count for each reviewer.
 	validRunBlockV2 = `{"version": 2, "run": 1, "skill": "code-review", "trigger": "agent", "stage": "step", "step": "otlp-03",
  "base": "` + hashA + `", "head": "` + hashB + `", "reviewers": [], "verifier": null, "findings": [], "confirmations": [],
  "dropped": {"bugs-and-spec": 0}}`
@@ -141,7 +133,6 @@ func TestReviewBlockReadsAtMostOneMiBOfStdin(t *testing.T) {
 	}
 }
 
-// spoilBlock decodes block, changes it, and gives it as JSON.
 func spoilBlock(t *testing.T, block string, spoil func(b map[string]any)) string {
 	t.Helper()
 	b := decodeJSON(t, block)
@@ -297,8 +288,6 @@ func TestReviewBlockNamesEachProblem(t *testing.T) {
 			"findings[1].found_by.self: is not true or false"},
 		{"update 0", validUpdateBlock, func(b map[string]any) { b["update"] = 0 }, "update: 0 is not an integer of 1 or more"},
 	}
-	// A problem of the format comes before the check of the commits, so the
-	// folder needs no repository.
 	dir := tempDir(t)
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -366,7 +355,7 @@ func TestReviewBlockRefusesACommitValueThatIsNotTheFullHashOfACommit(t *testing.
 		block    string
 		spoil    func(b map[string]any)
 		path     string
-		fullHash string // the hash that the line gives, when git resolves the value
+		fullHash string
 	}{
 		{"a base that is a shell variable", validRunBlock, run("$B", head), "base", ""},
 		{"a base that is a command", validRunBlock, run("$(git rev-parse main)", head), "base", ""},

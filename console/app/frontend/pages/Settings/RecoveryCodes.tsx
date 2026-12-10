@@ -8,15 +8,10 @@ import { Button, buttonVariants } from '@/components/ui/button'
 import { copyToClipboard } from '@/lib/clipboard'
 
 interface RecoveryCodesProps {
-  // A new set of Recovery codes, which Console doesn't keep.
   codes: string[]
-  // Where Continue goes: Settings → User, or the Organization set-up came from.
   continue_to: string
 }
 
-// A new set of Recovery codes, shown once, right after it's made
-// (RecoveryCodesController): when the user first gets Two-factor, or makes a
-// new set on Settings → User.
 export default function RecoveryCodes({ codes, continue_to }: RecoveryCodesProps) {
   const text = [
     `SolidTrace Recovery codes for ${window.location.host}`,

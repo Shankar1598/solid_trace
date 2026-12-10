@@ -9,78 +9,58 @@ import (
 	"unicode/utf8"
 )
 
-// TokenKind is the kind of a Token.
 type TokenKind int
 
 const (
-	// TokenIdentifier is a name: a stage, a function, a Field or a keyword
-	// such as true. Its Value is the name. A dotted name is several of these
-	// joined by TokenDot.
 	TokenIdentifier TokenKind = 1 + iota
-	// TokenQuotedIdentifier is a name in brackets, ['…'] or ["…"], for names
-	// that aren't plain identifiers. Its Value is the name, unquoted.
 	TokenQuotedIdentifier
-	// TokenNumber is a number such as 200, 1.5 or 1e3. Its Value is as
-	// written.
 	TokenNumber
-	// TokenString is a string in single or double quotes. Its Value is the
-	// string, its escapes resolved.
 	TokenString
-	// TokenTimespan is a number with a unit of time, such as 1h or 90s. Its
-	// Value is as written.
 	TokenTimespan
-	// TokenDateTime is datetime(…), a point in time. Its Value is what the
-	// parentheses hold, unquoted.
 	TokenDateTime
-	// TokenParam is a Dashboard filter, $ and its name, such as $service.
-	// Its Value is the name, without the $.
 	TokenParam
 
-	TokenAnd // the keyword and
-	TokenOr  // the keyword or
+	TokenAnd
+	TokenOr
 
-	TokenPipe     // |
-	TokenDot      // .
-	TokenComma    // ,
-	TokenLParen   // (
-	TokenRParen   // )
-	TokenLBracket // [
-	TokenRBracket // ]
-	TokenPlus     // +
-	TokenMinus    // -
-	TokenStar     // *
-	TokenSlash    // /
-	TokenMod      // %
-	TokenAssign   // =
-	TokenEq       // ==
-	TokenNE       // !=
-	TokenLT       // <
-	TokenLE       // <=
-	TokenGT       // >
-	TokenGE       // >=
-	TokenEqCI     // =~
-	TokenNECI     // !~
-	TokenBang     // !, before a word operator such as !in
+	TokenPipe
+	TokenDot
+	TokenComma
+	TokenLParen
+	TokenRParen
+	TokenLBracket
+	TokenRBracket
+	TokenPlus
+	TokenMinus
+	TokenStar
+	TokenSlash
+	TokenMod
+	TokenAssign
+	TokenEq
+	TokenNE
+	TokenLT
+	TokenLE
+	TokenGT
+	TokenGE
+	TokenEqCI
+	TokenNECI
+	TokenBang
 
-	// Word operators. The scanner gives them as TokenIdentifier (and
-	// TokenBang); the parser reads them into a BinaryExpr's Op.
-	TokenContains        // contains
-	TokenNotContains     // !contains
-	TokenContainsCS      // contains_cs
-	TokenNotContainsCS   // !contains_cs
-	TokenStartsWith      // startswith
-	TokenNotStartsWith   // !startswith
-	TokenStartsWithCS    // startswith_cs
-	TokenNotStartsWithCS // !startswith_cs
-	TokenMatchesRegex    // matches regex
-	TokenIn              // in
-	TokenNotIn           // !in
+	TokenContains
+	TokenNotContains
+	TokenContainsCS
+	TokenNotContainsCS
+	TokenStartsWith
+	TokenNotStartsWith
+	TokenStartsWithCS
+	TokenNotStartsWithCS
+	TokenMatchesRegex
+	TokenIn
+	TokenNotIn
 
-	// TokenError is text that isn't a token. Its Value says why.
 	TokenError TokenKind = -1
 )
 
-// Token is one token of a Query's text.
 type Token struct {
 	Kind  TokenKind
 	Span  Span
@@ -91,7 +71,6 @@ var symbols = []struct {
 	text string
 	kind TokenKind
 }{
-	// Longest first.
 	{"==", TokenEq}, {"!=", TokenNE}, {"=~", TokenEqCI}, {"!~", TokenNECI}, {"<=", TokenLE}, {">=", TokenGE},
 	{"!", TokenBang},
 	{"|", TokenPipe}, {".", TokenDot}, {",", TokenComma}, {"(", TokenLParen}, {")", TokenRParen},
@@ -99,8 +78,6 @@ var symbols = []struct {
 	{"/", TokenSlash}, {"%", TokenMod}, {"=", TokenAssign}, {"<", TokenLT}, {">", TokenGT},
 }
 
-// Scan splits a Query's text into tokens. Text that isn't a token becomes a
-// TokenError, and scanning goes on after it.
 func Scan(source string) []Token {
 	s := &scanner{source: source}
 	var tokens []Token
@@ -131,7 +108,6 @@ func (s *scanner) skipSpaceAndComments() {
 		case unicode.IsSpace(r):
 			s.pos += size
 		case strings.HasPrefix(rest, "//"):
-			// A comment runs to the end of its line.
 			if end := strings.IndexByte(rest, '\n'); end >= 0 {
 				s.pos += end + 1
 			} else {
@@ -198,8 +174,6 @@ func (s *scanner) identifier() Token {
 	return Token{Kind: kind, Span: newSpan(start, s.pos), Value: value}
 }
 
-// param scans a Dashboard filter, $name. The name is read as an identifier
-// is.
 func (s *scanner) param() Token {
 	start := s.pos
 	s.pos++
@@ -212,9 +186,6 @@ func (s *scanner) param() Token {
 	return Token{Kind: TokenParam, Span: newSpan(start, s.pos), Value: s.source[start+1 : s.pos]}
 }
 
-// dateTime scans the parentheses of datetime(…), whose text is a time
-// unquoted, as in datetime(2026-10-02T10:00:00Z), or quoted. It reports false,
-// moving nothing, when no parenthesis follows.
 func (s *scanner) dateTime(start int) (Token, bool) {
 	open := s.pos
 	for open < len(s.source) && (s.source[open] == ' ' || s.source[open] == '\t') {
@@ -236,8 +207,6 @@ func (s *scanner) dateTime(start int) (Token, bool) {
 	return Token{Kind: TokenDateTime, Span: newSpan(start, s.pos), Value: text}, true
 }
 
-// timespanUnits are the units a timespan can be written in, as KQL spells
-// them.
 var timespanUnits = map[string]time.Duration{
 	"d": 24 * time.Hour, "day": 24 * time.Hour, "days": 24 * time.Hour,
 	"h": time.Hour, "hr": time.Hour, "hrs": time.Hour, "hour": time.Hour, "hours": time.Hour,
@@ -249,7 +218,6 @@ var timespanUnits = map[string]time.Duration{
 	"tick": 100 * time.Nanosecond, "ticks": 100 * time.Nanosecond,
 }
 
-// ParseTimespan reads a timespan as TokenTimespan holds it, such as 1.5h.
 func ParseTimespan(text string) (time.Duration, error) {
 	i := strings.IndexFunc(text, func(r rune) bool { return !isDigit(r) && r != '.' })
 	if i <= 0 {
@@ -266,7 +234,6 @@ func ParseTimespan(text string) (time.Duration, error) {
 	return time.Duration(n * float64(unit)), nil
 }
 
-// number scans, an optional fraction and an optional exponent.
 func (s *scanner) number() Token {
 	start := s.pos
 	s.digits()
@@ -306,7 +273,6 @@ func (s *scanner) digits() {
 	}
 }
 
-// string scans a string in single or double quotes, with backslash escapes.
 func (s *scanner) string() Token {
 	start := s.pos
 	value, end, msg := unquote(s.source, start)
@@ -317,7 +283,6 @@ func (s *scanner) string() Token {
 	return Token{Kind: TokenString, Span: newSpan(start, end), Value: value}
 }
 
-// quotedIdentifier scans ['name'] or ["name"].
 func (s *scanner) quotedIdentifier() Token {
 	start := s.pos
 	value, end, msg := unquote(s.source, start+1)
@@ -332,9 +297,6 @@ func (s *scanner) quotedIdentifier() Token {
 	return Token{Kind: TokenQuotedIdentifier, Span: newSpan(start, s.pos), Value: value}
 }
 
-// unquote reads the quoted string that starts at source[start], and returns
-// its value and the offset just past its closing quote, or a message saying
-// what is wrong with it.
 func unquote(source string, start int) (string, int, string) {
 	quote := source[start]
 	var b strings.Builder
@@ -371,8 +333,6 @@ func unquote(source string, start int) (string, int, string) {
 	return "", len(source), "unterminated string"
 }
 
-// isIdentStart reports whether r can start a name. $ can't, as it starts a
-// Dashboard filter; a Field whose name starts with $ is written ['$type'].
 func isIdentStart(r rune) bool {
 	return r == '_' || unicode.IsLetter(r)
 }

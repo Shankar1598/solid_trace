@@ -11,8 +11,6 @@ import (
 	"github.com/solidtrace/event_store/models"
 )
 
-// processLogsWithin is ProcessLogs with a timeout, for processing that may
-// hang.
 func processLogsWithin(t *testing.T, env *TestEnv, timeout time.Duration) {
 	t.Helper()
 	done := make(chan error, 1)
@@ -29,7 +27,6 @@ func processLogsWithin(t *testing.T, env *TestEnv, timeout time.Duration) {
 	}
 }
 
-// logAt is a Log with a message at an RFC 3339 time.
 func logAt(t *testing.T, message, at string) models.Log {
 	t.Helper()
 	ts, err := time.Parse(time.RFC3339, at)
@@ -39,9 +36,6 @@ func logAt(t *testing.T, message, at string) models.Log {
 	return models.Log{ID: uuid.Must(uuid.NewV7()), Time: ts.UTC(), Message: message}
 }
 
-// unstorableLog is a Log whose time is past the days a partition can name, so
-// it can't be stored. Log ingest never stores one: a test writes it with
-// storeLogBatch.
 func unstorableLog(message string) models.Log {
 	return models.Log{
 		ID:      uuid.Must(uuid.NewV7()),
@@ -50,8 +44,6 @@ func unstorableLog(message string) models.Log {
 	}
 }
 
-// storeLogBatch stores Logs for a Project as one Log batch, as Log ingest
-// does after normalising a request.
 func storeLogBatch(t *testing.T, env *TestEnv, projectID uint32, logs ...models.Log) {
 	t.Helper()
 	if err := env.PebbleWriter.WriteLogBatch(projectID, logs, env.Clock.Now()); err != nil {
@@ -72,7 +64,6 @@ func TestALogClickHouseCannotStoreIsSkippedAndTheRestOfItsBatchIsStored(t *testi
 		bad,
 		logAt(t, "same batch, after", "2026-10-02T11:00:03Z"),
 	)
-	// A batch of nothing but a bad Log, among the same Logs to store.
 	alsoBad := unstorableLog("also unstorable")
 	storeLogBatch(t, env, 123, alsoBad)
 	postLogs(t, env, "application/json", `{"message": "after", "time": "2026-10-02T11:00:04Z"}`)
@@ -88,7 +79,6 @@ func TestALogClickHouseCannotStoreIsSkippedAndTheRestOfItsBatchIsStored(t *testi
 		}
 	}
 
-	// Skipped for good: after a restart nothing is stored again.
 	env.Reopen(t)
 	processLogsWithin(t, env, 10*time.Second)
 	if got := messages(latestLogs(t, env, 123, 10)); !slices.Equal(got, want) {
@@ -120,15 +110,12 @@ func TestALoneLogClickHouseCannotStoreIsSkippedAndLaterLogsAreStored(t *testing.
 	}
 }
 
-// startLogProcessing runs Log processing until it is caught up, in the
-// background. Wait for it with its result.
 func startLogProcessing(env *TestEnv) <-chan error {
 	done := make(chan error, 1)
 	go func() { done <- env.LogProcessor.ProcessUntilCaughtUp() }()
 	return done
 }
 
-// caughtUpWithin waits for background Log processing to return.
 func caughtUpWithin(t *testing.T, env *TestEnv, done <-chan error, timeout time.Duration) {
 	t.Helper()
 	select {
@@ -143,7 +130,6 @@ func caughtUpWithin(t *testing.T, env *TestEnv, done <-chan error, timeout time.
 	}
 }
 
-// waitFor polls until ok holds, failing the test after timeout.
 func waitFor(t *testing.T, timeout time.Duration, what string, ok func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(timeout)
@@ -155,13 +141,12 @@ func waitFor(t *testing.T, timeout time.Duration, what string, ok func() bool) {
 	}
 }
 
-// diskFull is how ClickHouse fails an insert when the disk is full.
 var diskFull = &clickhouse.Exception{Code: 243, Name: "DB::Exception", Message: "Cannot reserve 1.00 MiB, not enough space"}
 
 func TestLogsWaitOutAStoreFailureAndNoneIsLost(t *testing.T) {
 	failures := map[string]func(*flakyLogStore){
 		"ClickHouse unavailable": func(s *flakyLogStore) { s.goDown() },
-		"disk full":          func(s *flakyLogStore) { s.fail(diskFull) },
+		"disk full":              func(s *flakyLogStore) { s.fail(diskFull) },
 	}
 	for name, breakStore := range failures {
 		t.Run(name, func(t *testing.T) {
@@ -178,7 +163,6 @@ func TestLogsWaitOutAStoreFailureAndNoneIsLost(t *testing.T) {
 			tries := env.FlakyLogs.attempts.Load()
 			done := startLogProcessing(env)
 
-			// Retried with backoff, and nothing is stored meanwhile.
 			waitFor(t, 5*time.Second, "Log processing to retry", func() bool { return env.FlakyLogs.attempts.Load() >= tries+4 })
 			if got := messages(latestLogs(t, env, 123, 10)); !slices.Equal(got, []string{"before"}) {
 				t.Errorf("Expected only [before] while the store fails, got %v", got)
@@ -212,13 +196,11 @@ func TestAFailingLogProjectDoesNotHoldUpOtherProjectsOrEvents(t *testing.T) {
 	done := startLogProcessing(env)
 	waitFor(t, 5*time.Second, "Project 123 to be retried", func() bool { return env.FlakyLogs.attempts.Load() >= tries+3 })
 
-	// While Project 123 keeps failing, another Project's Logs are stored...
 	resp := sendLogs(t, env, "/api/456/logs", "application/json", `{"message": "for 456"}`, map[string]string{"Authorization": "Bearer other_public_key"})
 	decodeLogCounts(t, resp)
 	waitFor(t, 5*time.Second, "Project 456's Log to be stored", func() bool {
 		return slices.Equal(messages(latestLogs(t, env, 456, 10)), []string{"for 456"})
 	})
-	// ...and Events are processed.
 	eventUUID := postEvent(t, env, divideByZero)
 	env.Process(t)
 	if got := eventUUIDs(listEvents(t, env)); !slices.Equal(got, []string{eventUUID}) {
@@ -235,7 +217,6 @@ func TestAFailingLogProjectDoesNotHoldUpOtherProjectsOrEvents(t *testing.T) {
 	}
 }
 
-// backlogLines returns the lines of output that say Log processing is behind.
 func backlogLines(output string) []string {
 	var lines []string
 	for _, line := range strings.Split(output, "\n") {
@@ -252,12 +233,10 @@ func TestTheBacklogLineNamesAProjectWhoseLogsWaitTooLong(t *testing.T) {
 	seedProjectKey(t, env.SQLitePath, 456, "other_public_key")
 	output := captureLogs(t)
 
-	// Project 123's Logs can't be stored; Project 456's can.
 	env.FlakyLogs.fail(diskFull, 123)
 	postLogs(t, env, "application/json", `{"message": "waiting"}`)
 	resp := sendLogs(t, env, "/api/456/logs", "application/json", `{"message": "stored"}`, map[string]string{"Authorization": "Bearer other_public_key"})
 	decodeLogCounts(t, resp)
-	// A Log batch is as old as the time it was received at.
 	written := env.Clock.Now()
 
 	env.Clock.Set(written.Add(30 * time.Second))
@@ -283,7 +262,6 @@ func TestTheBacklogLineNamesAProjectWhoseLogsWaitTooLong(t *testing.T) {
 	caughtUpWithin(t, env, done, 10*time.Second)
 }
 
-// commitLines returns the lines of output that count a Project's commits.
 func commitLines(output string, projectID string) []string {
 	var lines []string
 	for _, line := range strings.Split(output, "\n") {
@@ -299,7 +277,6 @@ func TestTheCommitsLineCountsAProjectsCommitsBatchesAndLogsEachMinute(t *testing
 	defer env.Cleanup()
 	output := captureLogs(t)
 
-	// Two commits within a minute: two Logs in one batch, then one.
 	postLogs(t, env, "application/json", `[{"message": "one"}, {"message": "two"}]`)
 	processLogsWithin(t, env, 5*time.Second)
 	postLogs(t, env, "application/json", `{"message": "three"}`)
@@ -320,7 +297,6 @@ func TestTheCommitsLineCountsAProjectsCommitsBatchesAndLogsEachMinute(t *testing
 		}
 	}
 
-	// The next minute counts afresh, and a Project with no commits gets no line.
 	env.Clock.Set(env.Clock.Now().Add(time.Minute))
 	processLogsWithin(t, env, 5*time.Second)
 	if lines := commitLines(output.String(), "123"); len(lines) != 1 {

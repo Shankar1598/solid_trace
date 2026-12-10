@@ -1,8 +1,4 @@
 #!/bin/sh
-# Squid with the Dispatcher (compose.dispatcher.yml): the Dispatcher writes the allowlist
-# file, and this loop makes Squid read it again when it changes, as the reference
-# configuration's systemd path unit does (factory/reference/systemd/squid-allowlist.path).
-# Then it starts Squid as the image does.
 set -eu
 list=/etc/squid/allowlist.txt
 (

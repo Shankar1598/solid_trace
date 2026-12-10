@@ -1,8 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # The Factory memory of an Organization's Projects, as the Factory memory
-  # page lists it.
   class ListMemories < Base
     include MemoryTool
 

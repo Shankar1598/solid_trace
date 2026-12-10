@@ -39,8 +39,6 @@ func TestEventStoreIsUnhealthyWhileClickHouseIsUnreachable(t *testing.T) {
 	defer env.Cleanup()
 	assertHealth(t, env, fiber.StatusOK, "ok")
 
-	// ClickHouse fails after the start passed. The ingest port's /health
-	// still answers 200, as ingest writes only into Pebble.
 	link.Cut()
 	assertHealthOn(t, "ingest", env.App, fiber.StatusOK, "down")
 	assertHealthOn(t, "query", env.QueryApp, fiber.StatusServiceUnavailable, "down")
@@ -49,10 +47,6 @@ func TestEventStoreIsUnhealthyWhileClickHouseIsUnreachable(t *testing.T) {
 	assertHealth(t, env, fiber.StatusOK, "ok")
 }
 
-// EventStore's own connection reads attributes, a JSON column, whatever
-// form ClickHouse sends it in. A sort over several parts with no LIMIT
-// merges their blocks, and the form 26.8 sends that in is one clickhouse-go
-// can't read unless it asks for JSON flattened.
 func TestEventStoresConnectionReadsAttributesSortedAcrossSeveralParts(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
@@ -88,8 +82,6 @@ func TestEventStoresConnectionReadsAttributesSortedAcrossSeveralParts(t *testing
 	}
 }
 
-// assertHealth checks /health on both apps: its status, and whether its
-// ClickHouse check is "ok" or anything else ("not ok").
 func assertHealth(t *testing.T, env *TestEnv, status int, clickHouse string) {
 	t.Helper()
 	for name, app := range map[string]*fiber.App{"ingest": env.App, "query": env.QueryApp} {
@@ -104,8 +96,6 @@ func assertHealth(t *testing.T, env *TestEnv, status int, clickHouse string) {
 	}
 }
 
-// assertHealthOn checks /health on app: its status, and its "clickhouse",
-// "ready", "starting" or "down".
 func assertHealthOn(t *testing.T, name string, app *fiber.App, status int, clickHouse string) {
 	t.Helper()
 	if health := getHealth(t, name, app, status); health.ClickHouse != clickHouse {
@@ -118,7 +108,6 @@ type healthBody struct {
 	Checks     map[string]string `json:"checks"`
 }
 
-// getHealth gets /health from app, and checks its status.
 func getHealth(t *testing.T, name string, app *fiber.App, status int) healthBody {
 	t.Helper()
 	req, _ := http.NewRequest("GET", "/health", nil)
@@ -137,8 +126,6 @@ func getHealth(t *testing.T, name string, app *fiber.App, status int) healthBody
 	return health
 }
 
-// cuttableLink forwards TCP connections to a server until it is cut, as a
-// network between EventStore and ClickHouse that can fail.
 type cuttableLink struct {
 	listener net.Listener
 	target   string
@@ -165,7 +152,6 @@ func newCuttableLink(t *testing.T, target string) *cuttableLink {
 
 func (l *cuttableLink) Addr() string { return l.listener.Addr().String() }
 
-// Cut closes every connection, and closes new ones at once, until Restore.
 func (l *cuttableLink) Cut() {
 	l.mu.Lock()
 	defer l.mu.Unlock()

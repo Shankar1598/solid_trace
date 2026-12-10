@@ -13,10 +13,6 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// The secret files and the wrapper's state files are never in a save, and
-// the save runs no program of the agent's git configuration.
-
-// remoteObjects is each object that the remote has, with its content.
 func remoteObjects(t *testing.T, remote string) string {
 	t.Helper()
 	out, err := exec.Command("git", "--git-dir", remote, "cat-file", "--batch-all-objects", "--batch").CombinedOutput()
@@ -39,7 +35,6 @@ func TestASaveHasNoSecretFileAndNoStateFileOfTheWrapperAlsoThroughALink(t *testi
 	if err := os.WriteFile(e.cfg.runState(), []byte(`{"state":"`+secret+`"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// The agent links to the secret file and to the state file.
 	for name, target := range map[string]string{"token": token, "state.json": e.cfg.runState(), "dir": e.cfg.dir} {
 		if err := os.Symlink(target, filepath.Join(e.checkout, name)); err != nil {
 			t.Fatal(err)
@@ -103,10 +98,6 @@ func TestASaveRunsNoProgramOfTheAgentsGitConfiguration(t *testing.T) {
 	}
 }
 
-// The wrapper never reads the agent's .git/info/exclude: git reads it as
-// the run user, with the agent's rights. A link at .git/info or at
-// info/exclude to a file of root's gives no copy of that file in the
-// save's folder, and the agent's own patterns still apply.
 func TestTheWrapperCopiesNoFileThatTheAgentsInfoExcludeNames(t *testing.T) {
 	for _, link := range []string{"info", "info/exclude"} {
 		t.Run(link, func(t *testing.T) {

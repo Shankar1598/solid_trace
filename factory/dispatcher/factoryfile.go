@@ -16,21 +16,13 @@ import (
 	"github.com/solidtrace/factory/forge"
 )
 
-// FactoryFileName is the factory file's path in a Project's folder, and
-// at the repository's root.
 const FactoryFileName = ".solidtrace/factory.toml"
 
-// maxFactoryFile is the largest factory file that the Dispatcher reads.
 const maxFactoryFile = 64 << 10
 
-// factoryFileWait is the longest time that the read of a factory file
-// from the forge can take.
 const factoryFileWait = time.Minute
 
-// factoryFile is what the Dispatcher keeps of a Run's factory file for
-// one Execution. Its zero value is no file: the defaults.
 type factoryFile struct {
-	// Path is the path of the file in the repository ("" is none).
 	Path        string                `json:"path,omitempty"`
 	MachineKind string                `json:"machine_kind,omitempty"`
 	Setup       string                `json:"setup,omitempty"`
@@ -41,29 +33,18 @@ type factoryFile struct {
 	Limits       dispatcherapi.Limits      `json:"limits"`
 	SaveExclude  []string                  `json:"save_exclude,omitempty"`
 	MCPServers   []dispatcherapi.MCPServer `json:"mcp_servers,omitempty"`
-	// Environment is the file's [environment]: what a dev environment's
-	// Execution runs in place of Setup, and its limits in place of
-	// Limits.
-	Environment environmentFile `json:"environment"`
+	Environment  environmentFile           `json:"environment"`
 }
 
-// environmentFile is the [environment] of a factory file.
 type environmentFile struct {
-	// Setup is the command that starts the dev environment's background
-	// work (such as the dev stack) and returns.
 	Setup  string               `json:"setup,omitempty"`
 	Limits dispatcherapi.Limits `json:"limits"`
 }
 
-// limits are the file's limits, with the default for each that it does
-// not set.
 func (f factoryFile) limits() dispatcherapi.Limits {
 	return withDefaults(f.Limits, defaultLimits)
 }
 
-// environmentLimits are the limits of a dev environment's Execution: the
-// file's [environment] limits, with the default for each that it does
-// not set.
 func (f factoryFile) environmentLimits() dispatcherapi.Limits {
 	return withDefaults(f.Environment.Limits, dispatcherapi.Limits{
 		IdleSeconds:  int64(dispatcherapi.DefaultEnvironmentIdleLimit / time.Second),
@@ -71,8 +52,6 @@ func (f factoryFile) environmentLimits() dispatcherapi.Limits {
 	})
 }
 
-// executionOf is the setup command and the limits of an Execution of a
-// Run of kind.
 func (f factoryFile) executionOf(kind dispatcherapi.RunKind) (setup string, limits dispatcherapi.Limits) {
 	if kind == dispatcherapi.RunEnvironment {
 		return f.Environment.Setup, f.environmentLimits()
@@ -87,8 +66,6 @@ func (f factoryFile) mcpServersOf(kind dispatcherapi.RunKind) []dispatcherapi.MC
 	return f.MCPServers
 }
 
-// withDefaults is l with the limit of defaults for each that it does not
-// set.
 func withDefaults(l, defaults dispatcherapi.Limits) dispatcherapi.Limits {
 	if l.IdleSeconds > 0 {
 		defaults.IdleSeconds = l.IdleSeconds
@@ -99,8 +76,6 @@ func withDefaults(l, defaults dispatcherapi.Limits) dispatcherapi.Limits {
 	return defaults
 }
 
-// factoryFilePaths are the places of the factory file, in the order that
-// the Dispatcher looks: the Project's folder first, then the root.
 func factoryFilePaths(folder string) []string {
 	folder = strings.Trim(folder, "/")
 	if folder == "" {
@@ -109,10 +84,6 @@ func factoryFilePaths(folder string) []string {
 	return []string{path.Join(folder, FactoryFileName), FactoryFileName}
 }
 
-// readFactoryFile reads the factory file of a repository from its default
-// branch only, so that a change on a branch does not apply until a person
-// merges it. No file gives the defaults. Each error is fit for the reason
-// on a Run.
 func (d *Dispatcher) readFactoryFile(ctx context.Context, f forge.Forge, repository, folder string) (factoryFile, error) {
 	ctx, cancel := context.WithTimeout(ctx, factoryFileWait)
 	defer cancel()
@@ -172,11 +143,8 @@ type factoryFileTOML struct {
 	MCPServers []mcpServerTOML `toml:"mcp_servers"`
 }
 
-// checkName is the form of a check's name.
 var checkName = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
 
-// parseFactoryFile reads and checks the file. It gives the first problem,
-// with its line where TOML gives one.
 func (d *Dispatcher) parseFactoryFile(body []byte) (factoryFile, string) {
 	if len(body) > maxFactoryFile {
 		return factoryFile{}, fmt.Sprintf("it is larger than %d KiB", maxFactoryFile>>10)
@@ -269,10 +237,6 @@ func (d *Dispatcher) parseFactoryFile(body []byte) (factoryFile, string) {
 	return f, ""
 }
 
-// checkMachineKind is the problem with a machine kind that the operator
-// did not define, or that is an environment kind: a task Run never goes
-// to an environment kind. A Dispatcher with no kinds (no Runner on Nomad)
-// takes each name.
 func (d *Dispatcher) checkMachineKind(name string) string {
 	if len(d.config.MachineKinds) == 0 {
 		return ""
@@ -289,13 +253,10 @@ func (d *Dispatcher) checkMachineKind(name string) string {
 	return ""
 }
 
-// hostLabel is one part of a host name.
 var hostLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
-// squidHost gives a host of the factory file in Squid's dstdomain form:
-// *.example.com and .example.com become .example.com, which matches
-// example.com and each of its subdomains. It refuses an IP address, a
-// port, a scheme, a path and a name of one part.
+// In Squid's dstdomain form, .example.com matches example.com and each of
+// its subdomains.
 func squidHost(h string) (string, bool) {
 	h = strings.ToLower(strings.TrimSpace(h))
 	wildcard := false
@@ -313,7 +274,6 @@ func squidHost(h string) (string, bool) {
 			return "", false
 		}
 	}
-	// The last part has a letter: no IP address.
 	if strings.Trim(labels[len(labels)-1], "0123456789") == "" {
 		return "", false
 	}
@@ -323,7 +283,6 @@ func squidHost(h string) (string, bool) {
 	return h, true
 }
 
-// encodeFactoryFile is the file as the executions row keeps it.
 func encodeFactoryFile(f factoryFile) (string, error) {
 	b, err := json.Marshal(f)
 	return string(b), err

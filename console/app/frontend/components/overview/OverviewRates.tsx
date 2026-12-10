@@ -1,11 +1,6 @@
 import { valueText } from '@/lib/charts/axis'
 import { bytesText, rateText, secondText, type Overview, type OverviewRate } from '@/lib/overview'
 
-/**
- * Rates by arrival time, one row per measure: the average over the range so
- * far, then the busiest second of the Projects together, with its time.
- * Today also has the last five minutes.
- */
 export function OverviewRates({ rates }: { rates: NonNullable<Overview['rates']> }) {
   return (
     <dl className="divide-y text-sm">

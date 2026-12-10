@@ -3,9 +3,6 @@
 require "test_helper"
 require "sentry/test_helper"
 
-# What Console sends its own Sentry (the Meta Project, docs/traces.md): its
-# Issues unless a failure would only loop back to the Meta Organization, and
-# the Transactions its traces_sampler keeps.
 class ConsoleSentryTest < ActiveSupport::TestCase
   include Sentry::TestHelper
 
@@ -102,7 +99,6 @@ class ConsoleSentryTest < ActiveSupport::TestCase
       transaction("LogsController#index", op: "http.server")
     end
 
-    # As another process saves it: this one's read is kept until it's due again.
     InstanceSetting.current.update_columns(send_console_issues: false, trace_console: false)
     Sentry.capture_exception(RuntimeError.new("before the read is due"))
     assert_equal 3, sentry_events.count { |event| event.is_a?(Sentry::ErrorEvent) }
@@ -116,8 +112,6 @@ class ConsoleSentryTest < ActiveSupport::TestCase
 
   private
 
-  # Sentry configured as config/initializers/sentry.rb does with
-  # SENTRY_TRACES_SAMPLE_RATE=rate.
   def tracing_at(rate)
     Sentry.configuration.traces_sample_rate = rate
     Sentry.configuration.traces_sampler = ->(context) { ConsoleSentry.traces_sample_rate(context, rate) }

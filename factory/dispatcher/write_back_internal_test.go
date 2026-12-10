@@ -30,7 +30,6 @@ func TestThePROpenedCommentListsEachCheckAndSaysNoArtifactsWithNoPassedCheck(t *
 	}
 }
 
-// writeBackRun is a Run of the ticket T-1 in a new store.
 func writeBackRun(t *testing.T) *store {
 	t.Helper()
 	s := testStore(t, filepath.Join(t.TempDir(), "d.sqlite3"))
@@ -46,8 +45,6 @@ func writeBackRun(t *testing.T) *store {
 	return s
 }
 
-// queueStep sets the Run's state and PR, and queues the write-back step of
-// the run event kind of the Execution.
 func queueStep(t *testing.T, s *store, kind, execution, state, prURL string) {
 	t.Helper()
 	if _, err := s.db.Exec(`UPDATE runs SET state = ?, pr_url = ?, summary = 'Fixed.' WHERE id = 'r-1'`, state,
@@ -67,8 +64,6 @@ func queueStep(t *testing.T, s *store, kind, execution, state, prURL string) {
 	}
 }
 
-// queuedSteps are the Run's write-back steps, oldest first, as
-// "step status comment".
 func queuedSteps(t *testing.T, s *store) []string {
 	t.Helper()
 	rows, err := s.db.Query(`SELECT step, status, comment FROM ticket_writes WHERE run_id = 'r-1' ORDER BY id`)
@@ -88,8 +83,6 @@ func queuedSteps(t *testing.T, s *store) []string {
 	return steps
 }
 
-// A person answers a question, and the Run gets a second Execution: only
-// the first Execution says that the Run started.
 func TestOnlyTheFirstExecutionOfARunPostsTheStartedStep(t *testing.T) {
 	s := writeBackRun(t)
 	queueStep(t, s, eventExecutionStarted, "e-1", dispatcherapi.StateRunning, "")
@@ -102,8 +95,6 @@ func TestOnlyTheFirstExecutionOfARunPostsTheStartedStep(t *testing.T) {
 	}
 }
 
-// A second done of the same PR sets the review status again and posts no
-// second PR-opened comment; a new PR gets its own comment.
 func TestEachPRGetsOnePROpenedComment(t *testing.T) {
 	const first, second = "https://bitbucket.org/example/shop/pull-requests/1",
 		"https://bitbucket.org/example/shop/pull-requests/2"

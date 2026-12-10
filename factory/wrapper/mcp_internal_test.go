@@ -11,9 +11,6 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// The MCP token goes into a shell command and a JSON header with no
-// quoting, so a token that is not an API token (a quote, a space, a shell
-// word) is refused, and no file of the secrets directory is written.
 func TestAnMCPTokenThatIsNotAnAPITokenIsRefusedAndNoFileIsWritten(t *testing.T) {
 	for _, token := range []string{"st_abc'; touch pwned; '", "st_abc def", "st_abc$(id)", "st_abc\"", ""} {
 		cfg := testConfig(t.TempDir())
@@ -34,7 +31,6 @@ func TestAnMCPTokenThatIsNotAnAPITokenIsRefusedAndNoFileIsWritten(t *testing.T) 
 	}
 }
 
-// An API token is written to a file that only the wrapper changes (0440).
 func TestAnAPITokenIsWrittenToAFileOfTheSecretsDirectory(t *testing.T) {
 	cfg := testConfig(t.TempDir())
 	e := setupExecution(t, cfg, &bytes.Buffer{}, dispatcherapi.Task{

@@ -1,11 +1,5 @@
 # frozen_string_literal: true
 
-# Evidence files are Artifacts now. EventStore writes the artifacts table and
-# reads projects.artifact_retention_days (event_store/storage/artifacts.go and
-# console_settings.go, ADR 0001: change both in the same commit). Its insert
-# names the partial unique index's columns in ON CONFLICT, so the index keeps
-# its WHERE deleted_at IS NULL.
-#
 # On SQLite, rename_column makes the projects table again: it copies the
 # rows, drops the table and makes it from the copy. The drop runs the ON
 # DELETE actions of the tables that point at projects, and so deletes their

@@ -23,8 +23,6 @@ func runReport(socket string, args ...string) (int, string, string) {
 	return code, stdout.String(), stderr.String()
 }
 
-// wrapperSocket is a wrapper's socket that answers each report with
-// status and problem, and keeps what it got.
 func wrapperSocket(t *testing.T, status int, problem string) (string, *[]dispatcherapi.Report) {
 	t.Helper()
 	dir, err := os.MkdirTemp("", "report-")

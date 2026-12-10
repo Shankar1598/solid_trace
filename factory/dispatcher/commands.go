@@ -12,65 +12,38 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// Commands go to a wrapper by its long poll (the commands call), so no
-// inbound path to an agent machine is needed. The stop verb and the
-// backstop add a stop command for the Run's live Execution.
-
-// defaultLimits are the limits of an Execution whose factory file sets
-// none.
 var defaultLimits = dispatcherapi.Limits{
 	IdleSeconds:  int64(dispatcherapi.DefaultIdleLimit / time.Second),
 	TotalSeconds: int64(dispatcherapi.DefaultTotalLimit / time.Second),
 }
 
-// backstopMargin: the Dispatcher stops an Execution that passes its total
-// limit by more than this. The wrapper's own timer ends it at the limit.
 const backstopMargin = 15 * time.Minute
 
-// stopGrace is how long a wrapper has to end its Execution after a stop
-// command (the interrupt, the push, the uploads and the end call). After
-// it, the backstop stops the workload through the Runner.
 const stopGrace = 5 * time.Minute
 
-// runnerStopWait is the limit of one Runner.Stop call.
 const runnerStopWait = 30 * time.Second
 
-// endStoppedByRunner is the end reason of an Execution whose wrapper did
-// not act on its stop command, so that the Runner stopped it.
 const endStoppedByRunner = dispatcherapi.EndStopped + ": the wrapper did not end the Execution after its stop command, so the Runner stopped it"
 
-// backstopEvery is how often the backstop looks for such Executions
-// (Options.BackstopEvery replaces it).
 const backstopEvery = time.Minute
 
-// pollWait is the longest time that a commands call waits for a command.
-// It is shorter than the wrapper's 30 s client timeout.
 const pollWait = 20 * time.Second
 
-// eventStop is the stop event: its actor is the person (or the
-// Dispatcher) who stopped the Run.
 const eventStop = "stop"
 
-// actorDispatcher is the actor kind of the Dispatcher's own interventions,
-// such as the backstop's stop.
 const actorDispatcher = "dispatcher"
 
-// dispatcherActor is the Dispatcher as the actor of an event.
 var dispatcherActor = actor{kind: actorDispatcher, name: "Dispatcher"}
 
-// stoppable are the states that a stop changes to stopped.
 var stoppable = []string{dispatcherapi.StateQueued, dispatcherapi.StateRunning, dispatcherapi.StateWaitingOnPerson,
 	dispatcherapi.StateWaitingOnAccountLimit, dispatcherapi.StateTakenOver}
 
-// actor is who caused an intervention.
 type actor struct{ kind, id, name string }
 
 func (a actor) details() map[string]any {
 	return map[string]any{"actor.kind": a.kind, "actor.id": a.id, "actor.name": a.name}
 }
 
-// notStoppable is the error of a stop of a Run in a state that a stop
-// does not change.
 type notStoppable struct {
 	state  string
 	closed bool
@@ -84,13 +57,11 @@ func (e *notStoppable) Error() string {
 	return "the Run is " + e.state + ": only a queued, running, taken-over or waiting Run can be stopped"
 }
 
-// signal wakes each waiting commands call when a command is added.
 type signal struct {
 	mu sync.Mutex
 	ch chan struct{}
 }
 
-// wait gives a channel that closes at the next wake.
 func (s *signal) wait() <-chan struct{} {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -109,10 +80,6 @@ func (s *signal) wake() {
 	}
 }
 
-// stopRun is the stop verb of a person: the Run is stopped at once, with
-// a stop event that names the person. A live Execution gets the stop
-// command; one that the Runner has but whose wrapper did not take its
-// task ends at once.
 func (d *Dispatcher) stopRun(w http.ResponseWriter, r *http.Request, p person) {
 	id := r.PathValue("id")
 	by := actor{kind: actorPerson, id: p.id, name: p.email}
@@ -138,8 +105,6 @@ func (d *Dispatcher) stopRun(w http.ResponseWriter, r *http.Request, p person) {
 	writeJSON(w, http.StatusOK, d.withURL(run, p))
 }
 
-// stopRun stops a Run of the Organization in a stoppable state, in one
-// transaction. It gives errNotFound or a *notStoppable.
 func (s *store) stopRun(organizationID, runID string, by actor, reason string, at time.Time) error {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -159,8 +124,6 @@ func (s *store) stopRun(organizationID, runID string, by actor, reason string, a
 	if !slices.Contains(stoppable, state) {
 		return &notStoppable{state: state}
 	}
-	// A Closed Run keeps its last state. It has no Execution queued or
-	// live: the close waits for the end of the Execution.
 	if closed {
 		return &notStoppable{state: state, closed: true}
 	}
@@ -170,13 +133,8 @@ func (s *store) stopRun(organizationID, runID string, by actor, reason string, a
 	return s.commit(tx)
 }
 
-// stopInTx stops the Run in tx: with run, its state becomes stopped with
-// a stop event of by. Each Execution of the Run that has not ended stops
-// too: a running one gets one stop command, and a dispatched one (its
-// wrapper has not taken its task) ends at once with the reason stopped.
 func stopInTx(tx *sql.Tx, runID string, by actor, reason string, run bool, at time.Time) error {
 	if run {
-		// A stop also ends a take-over that queued the Run.
 		if _, err := tx.Exec(`UPDATE runs SET state = ?, reason = ?, question = '', summary = '', take_over_by_id = '',
 			take_over_by_name = '' WHERE id = ?`, dispatcherapi.StateStopped, reason, runID); err != nil {
 			return err
@@ -226,10 +184,6 @@ func stopInTx(tx *sql.Tx, runID string, by actor, reason string, run bool, at ti
 	return nil
 }
 
-// commands is the wrapper's commands call, a long poll: it answers with
-// the Execution's commands after the request's After as soon as there is
-// one, or with none after pollWait. An ended Execution gets 409, so its
-// wrapper stops asking.
 func (d *Dispatcher) commands(w http.ResponseWriter, r *http.Request, e storedExecution) {
 	var req dispatcherapi.CommandsRequest
 	if !decode(w, r, &req, "the body must be a JSON object with after") {
@@ -266,8 +220,6 @@ func (d *Dispatcher) commands(w http.ResponseWriter, r *http.Request, e storedEx
 	}
 }
 
-// commandsAfter gives the Execution's commands after seq after, oldest
-// first, and whether the Execution has ended.
 func (s *store) commandsAfter(executionID string, after int64) ([]dispatcherapi.Command, bool, error) {
 	var state string
 	if err := s.db.QueryRow(`SELECT state FROM executions WHERE id = ?`, executionID).Scan(&state); err != nil {
@@ -277,10 +229,6 @@ func (s *store) commandsAfter(executionID string, after int64) ([]dispatcherapi.
 	return list, state == dispatcherapi.ExecutionEnded, err
 }
 
-// executionBackstopLoop stops each Execution that passed its total limit plus
-// backstopMargin: its wrapper did not end it at the limit. It also stops
-// through the Runner each Execution whose wrapper did not act on its stop
-// command in stopGrace: a wrapper that hangs takes no command.
 func (d *Dispatcher) executionBackstopLoop(ctx context.Context) {
 	for {
 		d.backstop()
@@ -311,9 +259,6 @@ func (d *Dispatcher) backstop() {
 	}
 }
 
-// stopThroughTheRunner stops the workload of each running Execution whose
-// stop command is stopGrace old or older, once. The Runner's end event then
-// ends the Execution (watchLoop) with endStoppedByRunner.
 func (d *Dispatcher) stopThroughTheRunner(ctx context.Context) {
 	due, err := d.store.unansweredStops(d.now().Add(-stopGrace))
 	if err != nil {
@@ -321,7 +266,6 @@ func (d *Dispatcher) stopThroughTheRunner(ctx context.Context) {
 		return
 	}
 	for _, e := range due {
-		// Before the call: the end event can come before Stop returns.
 		if _, done := d.runnerStopped.LoadOrStore(e.id, true); done {
 			continue
 		}
@@ -337,8 +281,6 @@ func (d *Dispatcher) stopThroughTheRunner(ctx context.Context) {
 	}
 }
 
-// unansweredStops gives the running Executions that have a workload and a
-// stop command made at or before before.
 func (s *store) unansweredStops(before time.Time) ([]storedExecution, error) {
 	rows, err := s.db.Query(`SELECT DISTINCT e.id, e.workload FROM executions e
 		JOIN commands c ON c.execution_id = e.id WHERE e.state = ? AND e.workload != '' AND c.kind = ?
@@ -358,9 +300,6 @@ func (s *store) unansweredStops(before time.Time) ([]storedExecution, error) {
 	return list, rows.Err()
 }
 
-// pastTheBackstop gives the running Executions whose total limit
-// (from totalStartSQL) plus backstopMargin passed before now, and that
-// have no stop command yet.
 func (s *store) pastTheBackstop(now time.Time) ([]string, error) {
 	rows, err := s.db.Query(`SELECT id FROM executions e WHERE state = ? AND started_at IS NOT NULL
 		AND `+totalStartSQL+` + (CASE WHEN total_limit > 0 THEN total_limit ELSE ? END) * 1000000 + ? < ?
@@ -382,9 +321,6 @@ func (s *store) pastTheBackstop(now time.Time) ([]string, error) {
 	return ids, rows.Err()
 }
 
-// backstopStop stops the Run of an Execution past the backstop, as the
-// Dispatcher. A Run that is not in a stoppable state keeps its state, and
-// its live Executions get the stop command all the same.
 func (s *store) backstopStop(executionID string, at time.Time) error {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -403,8 +339,6 @@ func (s *store) backstopStop(executionID string, at time.Time) error {
 	return s.commit(tx)
 }
 
-// totalLimit is the total limit that the Execution keeps (the default
-// before its task call).
 func (s *store) totalLimit(executionID string) (time.Duration, error) {
 	var seconds int64
 	if err := s.db.QueryRow(`SELECT total_limit FROM executions WHERE id = ?`, executionID).Scan(&seconds); err != nil {

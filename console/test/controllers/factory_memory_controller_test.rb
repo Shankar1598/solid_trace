@@ -3,18 +3,10 @@
 require "test_helper"
 require "webmock/minitest"
 
-# The Factory memory page: the list with its Project filter and made
-# MEMORY.md, the page of one file with its history, and add, edit and
-# delete, through the Dispatcher's memory API with Console's factory token
-# for the signed-in user. The Dispatcher's answers are stubbed in the shape
-# of cli/dispatcherapi (MemoryList, Memory, MemoryVersion). With no
-# Dispatcher URL each action is 404, and someone outside the Organization
-# gets 404 with no call.
 class FactoryMemoryControllerTest < ActionDispatch::IntegrationTest
   include IntegrationTestHelper
 
   DISPATCHER = "http://10.100.0.3:8080"
-
 
   setup do
     @organization = create(:organization, slug: "acme")
@@ -34,8 +26,6 @@ class FactoryMemoryControllerTest < ActionDispatch::IntegrationTest
     { kind: "run", run_id: "run_1", execution_id: "x1" }
   end
 
-  # project_id is the id of the Organization's Project of the slug project,
-  # unless a test gives it.
   def file(name, project: "shop", project_id: nil, version: 1, text: nil, two_writers: false)
     project_id ||= @organization.projects.find_by(slug: project)&.id.to_s
     { project: project, project_id: project_id, name: name, description: "Run make dbz first", version: version,
@@ -68,8 +58,6 @@ class FactoryMemoryControllerTest < ActionDispatch::IntegrationTest
   end
 
   test "the list has each file of the Organization's Projects with its page, and the Projects of the filter, with the member's token" do
-    # gone: a Project deleted in Console, whose Factory settings stay in the Dispatcher. old.md: of a deleted
-    # Project whose slug the Project shop took. ci.md: of admin, which had the slug ops when the Dispatcher saw it.
     stub_dispatcher(:get, "/memory", body: { files: [ file("db.md", two_writers: true), file("ci.md", project: "ops", project_id: Project.find_by!(slug: "admin").id.to_s),
                                                       file("old.md", project: "gone", project_id: "999999"), file("old.md", project: "shop", project_id: "999998") ] })
     sign_in_as(@member)
@@ -138,7 +126,6 @@ class FactoryMemoryControllerTest < ActionDispatch::IntegrationTest
     stub_dispatcher(:get, "/projects/shop/memory/db.md", body: { current: file("db.md", text: "x"), history: [ version(1) ] })
     sign_in_as(@member)
 
-    # The page's Vite tags with no entries, so that the test does not build the frontend.
     ViteRuby.instance.manifest.stub(:resolve_entries, { scripts: [], imports: [], stylesheets: [] }) do
       get "/acme/factory_memory/shop/db.md"
     end
@@ -194,7 +181,6 @@ class FactoryMemoryControllerTest < ActionDispatch::IntegrationTest
     end
   end
 
-  # Console has no path for such a name: it goes to the Dispatcher, which says what is wrong.
   [ "", "notes/db.md" ].each do |name|
     test "add of the name #{name.inspect} shows the Dispatcher's refusal as the form's error" do
       error = "the name #{name.inspect} of a memory file must end in .md, such as testing.md"

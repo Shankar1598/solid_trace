@@ -18,8 +18,6 @@ import (
 	"github.com/solidtrace/factory/wrapper"
 )
 
-// Lines of a turn that the interrupt request stops, as Claude Code gives
-// them (the recorded stream interrupt).
 const (
 	awaitInterrupt = `{"fake":"await_interrupt","eof_code":1}`
 	interruptLine  = `{"type":"user","message":{"role":"user","content":[{"type":"text","text":"[Request interrupted by user for tool use]"}]},"parent_tool_use_id":null,"session_id":"","uuid":""}`
@@ -29,8 +27,6 @@ const (
 	exitWhenStdinCloses = `{"fake":"await_message","eof_code":1}`
 )
 
-// ready is a step that writes an Artifact, then a file that tells
-// the test that the agent works.
 func ready(t *testing.T) (step string, wait func()) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "ready")
@@ -43,13 +39,10 @@ func ready(t *testing.T) (step string, wait func()) {
 	}
 }
 
-// interruptedTurn is a turn that waits in a tool call until the interrupt
-// request comes.
 func interruptedTurn(t *testing.T, step string) []string {
 	return []string{takeTask, initLine(t), step, reply, awaitInterrupt, interruptLine, errorResult, exitWhenStdinCloses}
 }
 
-// eventOf is the run event of kind, or fails the test.
 func eventOf(t *testing.T, events []map[string]any, kind string) map[string]any {
 	t.Helper()
 	for _, ev := range events {
@@ -61,16 +54,12 @@ func eventOf(t *testing.T, events []map[string]any, kind string) map[string]any 
 	return nil
 }
 
-// awaitEvent waits until the Run has an event of kind, and gives the first.
 func awaitEvent(t *testing.T, env *factorytest.Env, run, kind string) map[string]any {
 	t.Helper()
 	waitUntil(t, "a "+kind+" event", func() bool { return slices.Contains(kinds(env.RunEvents(run)), kind) })
 	return eventOf(t, env.RunEvents(run), kind)
 }
 
-// checkSaved checks what the preemption handler saved: the last bytes of
-// the transcript and the Artifacts are at SolidTrace, and the
-// preemption event says so.
 func checkSaved(t *testing.T, env *factorytest.Env, run dispatcherapi.Run, reason string) map[string]any {
 	t.Helper()
 	execution := run.Executions[0]
@@ -91,8 +80,6 @@ func checkSaved(t *testing.T, env *factorytest.Env, run dispatcherapi.Run, reaso
 	if got := string(env.SolidTrace.Stored(session, "artifacts/notes.txt")); got != "the cart total is right" {
 		t.Errorf("the Artifact at SolidTrace: %q", got)
 	}
-	// The run events come to SolidTrace after the end call: the Run can
-	// be queued again before they all came.
 	waitUntil(t, "the preemption's run events", func() bool {
 		got := kinds(env.RunEvents(run.ID))
 		return slices.Contains(got, "preempting") && slices.Contains(got, "preemption") &&
@@ -166,8 +153,6 @@ func TestASIGTERMWithNoStopCommandEndsTheExecutionAsMachineStopped(t *testing.T)
 	}
 }
 
-// With a 0-second notice, the shutdown's SIGTERM comes with the notice.
-// The same steps run once, and the reason is preempted.
 func TestWithA0SecondNoticeTheSameStepsRunOnceAndTheReasonIsPreempted(t *testing.T) {
 	env, ana := newEnv(t)
 	step, working := ready(t)
@@ -200,8 +185,6 @@ func countOf(list []string, s string) int {
 	return n
 }
 
-// After the notice, a report does not count, and the halt stops an agent
-// that does not answer the interrupt request.
 func TestAReportAfterTheNoticeIsRefusedAndTheHaltStopsAnAgentThatIgnoresTheInterrupt(t *testing.T) {
 	env, ana := newEnv(t)
 	step, working := ready(t)
@@ -233,8 +216,6 @@ func TestAReportAfterTheNoticeIsRefusedAndTheHaltStopsAnAgentThatIgnoresTheInter
 	}
 }
 
-// A last upload that gets no answer stops at its limit, and the
-// Execution still ends with what was saved.
 func TestALastUploadThatHangsStopsAtItsLimitAndTheExecutionStillEnds(t *testing.T) {
 	env, ana := newEnv(t)
 	step, working := ready(t)
@@ -264,8 +245,6 @@ func TestALastUploadThatHangsStopsAtItsLimitAndTheExecutionStillEnds(t *testing.
 	}
 }
 
-// An Artifact that SolidTrace does not take is a problem of the
-// last upload in the preemption event.
 func TestAnArtifactThatTheLastUploadDidNotSendIsAProblem(t *testing.T) {
 	env, ana := newEnv(t)
 	env.SolidTrace.RefusePath("artifacts/notes.txt")
@@ -294,8 +273,6 @@ func TestAnArtifactThatTheLastUploadDidNotSendIsAProblem(t *testing.T) {
 	}
 }
 
-// A transcript that SolidTrace has only in part, after the last upload, is
-// a problem in the preemption event: the saved state is not complete.
 func TestATranscriptThatTheLastUploadDidNotSendIsAProblem(t *testing.T) {
 	env, ana := newEnv(t)
 	step, working := ready(t)
@@ -322,9 +299,6 @@ func TestATranscriptThatTheLastUploadDidNotSendIsAProblem(t *testing.T) {
 	}
 }
 
-// The preemption event has each part of the wrapper's report: what was
-// saved (a work-in-progress commit, the files left out, the transcript
-// offset), the age of the last checkpoint and the times.
 func TestThePreemptionEventRecordsWhatWasSavedAndTheAgeOfTheLastCheckpoint(t *testing.T) {
 	env, ana := newEnv(t)
 	wait, open := gate(t)
@@ -400,9 +374,6 @@ func TestTheDispatcherRefusesAPreemptionCallThatIsNotValid(t *testing.T) {
 	}
 }
 
-// A notice that comes after the end procedure of the usual end, while it
-// pushes the Run's branch: the usual end has the end, so no preemption
-// handler starts, and the usual end call goes.
 func TestANoticeDuringThePushBeforeTheEndStartsNoPreemptionHandler(t *testing.T) {
 	env, ana := newEnv(t)
 	dir := env.Runner.SharedDir("slow-push")
@@ -447,8 +418,6 @@ func TestANoticeDuringThePushBeforeTheEndStartsNoPreemptionHandler(t *testing.T)
 	}
 }
 
-// waitForExit waits until the Execution's wrapper exited, and gives its
-// exit code.
 func waitForExit(t *testing.T, env *factorytest.Env, execution string) int {
 	t.Helper()
 	waitUntil(t, "the wrapper exits", func() bool {

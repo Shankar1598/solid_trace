@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # The install's email settings, for instance admins.
   class GetEmailSettings < Base
     include EmailSettingsTool
 

@@ -5,10 +5,6 @@ import (
 	"testing"
 )
 
-// The lines that Claude Code writes for a slash command, as /compact
-// writes them: the person's input, a caveat for the model, the command
-// with its arguments, and the command's output. The person typed the
-// command; the caveat and the output are Claude Code's.
 var compactLines = []struct {
 	name, line, role string
 }{
@@ -20,8 +16,6 @@ var compactLines = []struct {
 	{"an output in a text block", `{"type":"user","uuid":"c5","timestamp":"2026-11-11T15:00:56Z","message":{"role":"user","content":[{"type":"text","text":"<local-command-stdout>Set model to Opus</local-command-stdout>"}]}}`, roleNotPerson},
 }
 
-// The lines that Claude Code writes for a shell command (`! ls`): the
-// person's command, and its output with the terminal's colour codes.
 var shellLines = []struct {
 	name, line, role string
 }{

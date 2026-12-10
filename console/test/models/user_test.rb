@@ -27,8 +27,6 @@ class UserTest < ActiveSupport::TestCase
     assert_includes user.errors[:email], "has already been taken"
   end
 
-  # One person, one user: an email is kept trimmed and in lower case, and
-  # found in any case.
   test "an email is kept trimmed and in lower case" do
     user = create(:user, email: "  Grace.Hopper@Example.COM ")
 

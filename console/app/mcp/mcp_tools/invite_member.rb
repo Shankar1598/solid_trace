@@ -1,8 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # Invites someone to an Organization by email, as its Members page does
-  # (MemberInvite). For the Organization's admins.
   class InviteMember < Base
     description "Invites someone to an Organization as a member, by email. Someone new to SolidTrace is Invited: " \
                 "the answer's invite_link lets them set a password and sign in, and is emailed to them when mail is " \

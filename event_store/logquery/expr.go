@@ -13,19 +13,15 @@ import (
 	"github.com/solidtrace/event_store/storage"
 )
 
-// valueType is the type of a compiled expression.
 type valueType int
 
 const (
-	// anyType, as the type asked of an expression, asks for none.
 	anyType valueType = iota
 	stringType
 	numberType
 	boolType
 	timeType
 	timespanType
-	// dynamicType is an Attribute read without a type: its value may be a
-	// string, a number, a bool or JSON, and differ from Log to Log.
 	dynamicType
 )
 
@@ -48,7 +44,6 @@ func (t valueType) String() string {
 	}
 }
 
-// attributeType is the type of Attribute a value of type t is read from.
 func (t valueType) attributeType() (storage.AttributeType, bool) {
 	switch t {
 	case stringType:
@@ -61,57 +56,39 @@ func (t valueType) attributeType() (storage.AttributeType, bool) {
 	return "", false
 }
 
-// dynamicParts are the types an Attribute read without a type is made of,
-// in the order a dynamic value's tuple holds them.
 var dynamicParts = []storage.AttributeType{
 	storage.StringAttribute, storage.NumberAttribute, storage.BoolAttribute, storage.JSONAttribute,
 }
 
-// expr is a compiled, typed expression.
 type expr interface {
 	typ() valueType
 }
 
-// fieldRef is a Log's Field: a built-in field, or an Attribute read as type
-// t (dynamicType reads it as whatever type each Log holds).
 type fieldRef struct {
 	name    string
 	builtIn bool
 	t       valueType
 }
 
-// attributeText is an Attribute read as text by contains: its string, or
-// else the JSON text of an array or deep nesting, so that an array is one
-// value contains can search.
 type attributeText struct{ name string }
 
-// jsonValueText is a value parse_json or a path gives, read as text by
-// contains as an Attribute is: its string, or else the JSON text of an array
-// or object.
 type jsonValueText struct{ x expr }
 
-// columnRef is a column of a table, or one extend added to Logs. message is
-// set when it holds the Log's message as it is.
 type columnRef struct {
 	name    string
 	t       valueType
 	message bool
 }
 
-// partOf is the part of a dynamic column holding values of type t.
 type partOf struct {
 	x expr
 	t valueType
 }
 
-// literal is a value written in a Query, or worked out from one, such as
-// ago(1h).
 type literal struct {
 	Literal
 }
 
-// Literal is a value written in a Query: a string, a number, a bool, a time
-// or a timespan.
 type Literal struct {
 	Kind     parser.LiteralKind
 	String   string
@@ -121,7 +98,6 @@ type Literal struct {
 	Timespan time.Duration
 }
 
-// Value is the literal as a Go value.
 func (l Literal) Value() any {
 	switch l.Kind {
 	case parser.NumberLiteral:
@@ -152,8 +128,6 @@ func (l Literal) valueType() valueType {
 	}
 }
 
-// compare is x <op> y. == and != never coerce: values of different types are
-// never equal.
 type compare struct {
 	x  expr
 	op compareOp
@@ -171,7 +145,6 @@ const (
 	opGE compareOp = ">="
 )
 
-// textMatch tests a string against a pattern written in the Query.
 type textMatch struct {
 	op            matchOp
 	x             expr
@@ -188,11 +161,8 @@ const (
 	matchEquals
 )
 
-// isEmpty is true for a missing value or an empty string.
 type isEmpty struct{ x expr }
 
-// always is true for every row: a comparison with a Dashboard filter set to
-// All. A where whose condition is always drops out of the Query.
 type always struct{}
 
 func isAlways(x expr) bool {
@@ -204,47 +174,36 @@ type and struct{ x, y expr }
 type or struct{ x, y expr }
 type not struct{ x expr }
 
-// arith is x <op> y on numbers, or a time plus or minus a timespan.
 type arith struct {
 	op   string
 	x, y expr
 	t    valueType
 }
 
-// negative is -x.
 type negative struct{ x expr }
 
-// call is a scalar function.
 type call struct {
 	fn   string
 	args []expr
 	t    valueType
 }
 
-// parsedJSON is parse_json(x): the value x, JSON text, holds, a dynamic
-// value; or, as KQL has it, x itself as a string where x isn't JSON.
 type parsedJSON struct{ x expr }
 
-// member is the value at path in x's value, a dynamic value: a member of an
-// object, an element of an array, and so on into it. It is dynamic too.
 type member struct {
 	x    expr
 	path []pathStep
 }
 
-// pathStep is one step of a path into a dynamic value: a member's name, or
-// an element's index, from 0, or from the end when negative.
 type pathStep struct {
 	key     string
 	index   int
 	element bool
 }
 
-// aggregate is one of summarize's functions.
 type aggregate struct {
-	fn string
-	x  expr // nil for count()
-	// percent is percentile's second argument.
+	fn      string
+	x       expr
 	percent float64
 	t       valueType
 }
@@ -269,7 +228,6 @@ func (parsedJSON) typ() valueType    { return dynamicType }
 func (member) typ() valueType        { return dynamicType }
 func (jsonValueText) typ() valueType { return stringType }
 
-// condition compiles an expression that must be a condition.
 func (c *compiler) condition(e parser.Expr) (expr, error) {
 	x, err := c.expr(e, anyType, nil)
 	if err != nil {
@@ -281,10 +239,6 @@ func (c *compiler) condition(e parser.Expr) (expr, error) {
 	return x, nil
 }
 
-// expr compiles an expression. want is the type its context asks for, which
-// decides the type an Attribute is read as; anyType reads it as dynamic.
-// aggregates, if not nil, allows summarize's functions, and is what its
-// rates are counted in.
 func (c *compiler) expr(e parser.Expr, want valueType, aggregates *rateBasis) (expr, error) {
 	switch e := e.(type) {
 	case *parser.Ident:
@@ -314,7 +268,6 @@ func (c *compiler) expr(e parser.Expr, want valueType, aggregates *rateBasis) (e
 	return nil, errorAt(e, "unexpected expression")
 }
 
-// misplaced is the mistake of a Dashboard filter where it can't go.
 func (c *compiler) misplaced(p *parser.Param) *Error {
 	if c.inNot {
 		return errorAt(p, "$%s can't go inside not(…), where All would keep nothing; exclude with != instead", p.Name)
@@ -322,7 +275,6 @@ func (c *compiler) misplaced(p *parser.Param) *Error {
 	return p.Misplaced()
 }
 
-// name compiles a name: a column, a built-in field or an Attribute.
 func (c *compiler) name(id *parser.Ident, want valueType) (expr, error) {
 	name := id.Name
 	if alias, ok := fieldAliases[name]; ok && !id.Quoted {
@@ -354,9 +306,6 @@ func (c *compiler) name(id *parser.Ident, want valueType) (expr, error) {
 	return fieldRef{name: name, t: dynamicType}, nil
 }
 
-// typed is x read as want asks: the part of a dynamic value that holds
-// values of that type, when want asks for a type an Attribute can hold, as a
-// name of no fixed type is read.
 func typed(x expr, want valueType) expr {
 	if _, ok := want.attributeType(); ok && x.typ() == dynamicType {
 		return partOf{x: x, t: want}
@@ -364,9 +313,6 @@ func typed(x expr, want valueType) expr {
 	return x
 }
 
-// member compiles x.name, x["name"] or x[index]: the member or element of
-// x's value, a dynamic value, read as want asks. A path into a path is one
-// path.
 func (c *compiler) member(e parser.Expr, want valueType, aggregates *rateBasis) (expr, error) {
 	var of, index parser.Expr
 	var accessor parser.Span
@@ -396,8 +342,6 @@ func (c *compiler) member(e parser.Expr, want valueType, aggregates *rateBasis) 
 	return typed(m, want), nil
 }
 
-// pathStep compiles what is in the brackets of x[…]: a name in quotes, or a
-// whole number, written in the Query.
 func (c *compiler) pathStep(e parser.Expr) (pathStep, error) {
 	x, err := c.expr(e, anyType, nil)
 	if err != nil {
@@ -413,7 +357,6 @@ func (c *compiler) pathStep(e parser.Expr) (pathStep, error) {
 	return pathStep{}, errorAt(e, `expected an index written in the Query: a whole number, such as [0], or a name in quotes, such as ["store-id"]`)
 }
 
-// literal compiles a literal as written.
 func (c *compiler) literal(lit *parser.BasicLit) (Literal, error) {
 	switch lit.Kind {
 	case parser.StringLiteral:
@@ -448,8 +391,6 @@ func numberLiteral(lit *parser.BasicLit, negative bool) (Literal, error) {
 	return Literal{Kind: parser.NumberLiteral, Number: n}, nil
 }
 
-// dateTimeLayouts are the ways a datetime(…) can be written. A time without
-// a zone is UTC.
 var dateTimeLayouts = []string{
 	time.RFC3339Nano, "2006-01-02T15:04:05.999999999", "2006-01-02 15:04:05.999999999Z07:00",
 	"2006-01-02 15:04:05.999999999", "2006-01-02T15:04", "2006-01-02 15:04", time.DateOnly,
@@ -509,15 +450,12 @@ var compareOps = map[parser.TokenKind]compareOp{
 	parser.TokenLT: opLT, parser.TokenLE: opLE, parser.TokenGT: opGT, parser.TokenGE: opGE,
 }
 
-// textOp is an operator that tests a string against a pattern: what it
-// tests, whether case counts, and whether it is negated.
 type textOp struct {
 	op            matchOp
 	caseSensitive bool
 	negated       bool
 }
 
-// match is x tested against pattern.
 func (t textOp) match(x expr, pattern string) expr {
 	var m expr = textMatch{op: t.op, x: x, pattern: pattern, caseSensitive: t.caseSensitive}
 	if t.negated {
@@ -526,7 +464,6 @@ func (t textOp) match(x expr, pattern string) expr {
 	return m
 }
 
-// textOps are the operators that test a string against a pattern.
 var textOps = map[parser.TokenKind]textOp{
 	parser.TokenContains:        {matchContains, false, false},
 	parser.TokenNotContains:     {matchContains, false, true},
@@ -586,8 +523,7 @@ func (c *compiler) binary(e *parser.BinaryExpr, aggregates *rateBasis) (expr, er
 	return nil, &Error{Span: e.OpSpan, Message: "unsupported operator"}
 }
 
-// checkRegex checks a regular expression written in the Query at node, as
-// ClickHouse will run it: Go's regexp and ClickHouse both take RE2's syntax.
+// Go's regexp and ClickHouse both take RE2's syntax.
 func checkRegex(node parser.Node, pattern string) error {
 	if _, err := regexp.Compile(pattern); err != nil {
 		return errorAt(node, "invalid regular expression: %s", strings.TrimPrefix(err.Error(), "error parsing regexp: "))
@@ -595,8 +531,6 @@ func checkRegex(node parser.Node, pattern string) error {
 	return nil
 }
 
-// textOperand compiles the string a text operator tests. contains reads an
-// Attribute as text, arrays and deep nesting as JSON.
 func (c *compiler) textOperand(e parser.Expr, opSpan parser.Span, text textOp, aggregates *rateBasis) (expr, error) {
 	x, err := c.expr(e, stringType, aggregates)
 	if err != nil {
@@ -615,7 +549,6 @@ func (c *compiler) textOperand(e parser.Expr, opSpan parser.Span, text textOp, a
 	return x, nil
 }
 
-// isJSONValue reports whether x is a value parse_json or a path gives.
 func isJSONValue(x expr) bool {
 	switch x.(type) {
 	case parsedJSON, member:
@@ -624,10 +557,6 @@ func isJSONValue(x expr) bool {
 	return false
 }
 
-// predicate compiles a where's condition, in which a Dashboard filter may be
-// compared with ==, !=, =~, !~ and the text operators but matches regex,
-// joined by and and or. A comparison with a filter set to All is always, and
-// and and or fold it away.
 func (c *compiler) predicate(e parser.Expr) (expr, error) {
 	switch e := e.(type) {
 	case *parser.ParenExpr:
@@ -662,17 +591,12 @@ func (c *compiler) predicate(e parser.Expr) (expr, error) {
 	return c.condition(e)
 }
 
-// filterOps are the operators a Dashboard filter can be compared with, each
-// set to whether the filter can go on either side of it.
 var filterOps = map[parser.TokenKind]bool{
 	parser.TokenEq: true, parser.TokenNE: true, parser.TokenEqCI: true, parser.TokenNECI: true,
 	parser.TokenContains: false, parser.TokenNotContains: false, parser.TokenContainsCS: false, parser.TokenNotContainsCS: false,
 	parser.TokenStartsWith: false, parser.TokenNotStartsWith: false, parser.TokenStartsWithCS: false, parser.TokenNotStartsWithCS: false,
 }
 
-// filterSides splits a comparison with a Dashboard filter into the filter and
-// what it is compared with. The filter is on the right, or on either side of
-// ==, !=, =~ and !~.
 func filterSides(e *parser.BinaryExpr) (*parser.Param, parser.Expr, bool) {
 	eitherSide, ok := filterOps[e.Op]
 	if !ok {
@@ -687,15 +611,6 @@ func filterSides(e *parser.BinaryExpr) (*parser.Param, parser.Expr, bool) {
 	return nil, nil, false
 }
 
-// filter compiles side <op> $name, a comparison with a Dashboard filter. One
-// value compares as if written there as a string; with several, a positive
-// operator matches any of them and a negated one none. With none, the
-// comparison is always, and what compiling side noted is forgotten, so that
-// the Query compiles as if the comparison weren't there.
-//
-// A value is text. Compared with an Attribute, or a column of no fixed
-// type, it matches the text or the number or bool it reads as; with a
-// column of another type, the value it reads as, or else nothing.
 func (c *compiler) filter(e *parser.BinaryExpr, p *parser.Param, side parser.Expr) (expr, error) {
 	if _, ok := side.(*parser.Param); ok {
 		return nil, errorAt(p, "compare $%s with a field, as in service == $%s", p.Name, p.Name)
@@ -754,8 +669,6 @@ func (c *compiler) filter(e *parser.BinaryExpr, p *parser.Param, side parser.Exp
 	return all, nil
 }
 
-// valuesOf notes that the Query names the Dashboard filter p, and returns
-// its values, leaving out empty ones: none for All.
 func (c *compiler) valuesOf(p *parser.Param) []string {
 	if !slices.Contains(c.parameters, p.Name) {
 		c.parameters = append(c.parameters, p.Name)
@@ -769,8 +682,6 @@ func (c *compiler) valuesOf(p *parser.Param) []string {
 	return values
 }
 
-// untyped reports whether x, read as a string, is a value of no fixed type:
-// an Attribute, or a dynamic column.
 func untyped(x expr) bool {
 	switch x := x.(type) {
 	case fieldRef:
@@ -781,7 +692,6 @@ func untyped(x expr) bool {
 	return false
 }
 
-// readsAs is the number or bool a filter's text value reads as, if any.
 func readsAs(v string) (Literal, bool) {
 	if n, err := strconv.ParseFloat(v, 64); err == nil && !math.IsInf(n, 0) && !math.IsNaN(n) {
 		return Literal{Kind: parser.NumberLiteral, Number: n}, true
@@ -792,8 +702,6 @@ func readsAs(v string) (Literal, bool) {
 	return Literal{}, false
 }
 
-// valueAs is a filter's text value as a value of type t, when it reads as
-// one, or else as text.
 func valueAs(t valueType, v string) Literal {
 	if l, ok := readsAs(v); ok && l.valueType() == t {
 		return l
@@ -801,13 +709,10 @@ func valueAs(t valueType, v string) Literal {
 	return Literal{Kind: parser.StringLiteral, String: v}
 }
 
-// source quotes the Query's text at span, for messages.
 func (c *compiler) source(span parser.Span) string {
 	return fmt.Sprintf("%q", c.text[span.Start:span.End])
 }
 
-// compare compiles x <op> y. The side with a type decides the type the
-// other is read as.
 func (c *compiler) compare(e *parser.BinaryExpr, op compareOp, aggregates *rateBasis) (expr, error) {
 	y, err := c.expr(e.Y, anyType, aggregates)
 	if err != nil {
@@ -841,8 +746,6 @@ func (c *compiler) compare(e *parser.BinaryExpr, op compareOp, aggregates *rateB
 	return compare{x: x, op: op, y: y}, nil
 }
 
-// concrete is the type to ask of the other side of a comparison with a
-// value of type t.
 func concrete(t valueType) valueType {
 	if t == dynamicType {
 		return anyType
@@ -850,8 +753,6 @@ func concrete(t valueType) valueType {
 	return t
 }
 
-// in compiles x in (a, b, …) as x == a or x == b …, and !in as its negation,
-// so !in keeps Logs missing the Field.
 func (c *compiler) in(e *parser.BinaryExpr, aggregates *rateBasis) (expr, error) {
 	list := e.Y.(*parser.ListExpr)
 	var match expr
@@ -899,7 +800,6 @@ func (c *compiler) arith(e *parser.BinaryExpr, aggregates *rateBasis) (expr, err
 	case x.typ() == timeType && y.typ() == timespanType && (op == "+" || op == "-"):
 		if xl, ok := x.(literal); ok {
 			if yl, ok := y.(literal); ok {
-				// Worked out now, so that a range can be narrowed by it.
 				d := yl.Timespan
 				if op == "-" {
 					d = -d
@@ -914,17 +814,12 @@ func (c *compiler) arith(e *parser.BinaryExpr, aggregates *rateBasis) (expr, err
 	return nil, errorAt(e, "can't apply %s to a %s and a %s", op, x.typ(), y.typ())
 }
 
-// function describes a scalar function: its arguments' types, and its
-// result's type given theirs.
 type function struct {
 	args   []valueType
 	result func(args []expr) valueType
 
-	// optional is how many of args, at the end, a call may leave out.
 	optional int
-	// usage says what the function takes, such as "a number and an optional
-	// precision", for a call with the wrong number of arguments.
-	usage string
+	usage    string
 }
 
 func fixed(t valueType) func([]expr) valueType {
@@ -950,7 +845,6 @@ var scalarFunctions = map[string]function{
 	"round": {args: []valueType{numberType, numberType}, result: fixed(numberType), optional: 1,
 		usage: "a number and an optional precision, as in round(duration, 2)"},
 
-	// A dynamic value read from JSON text, and an array's length.
 	"parse_json": {args: []valueType{stringType}, result: fixed(dynamicType),
 		usage: "one string, as in parse_json(message)"},
 	"array_length": {args: []valueType{anyType}, result: fixed(numberType),
@@ -1057,8 +951,6 @@ func (c *compiler) call(e *parser.CallExpr, want valueType, aggregates *rateBasi
 	return call{fn: name, args: args, t: fn.result(args)}, nil
 }
 
-// checkCall checks the types of a scalar function's arguments where its
-// table doesn't say all.
 func checkCall(name string, e *parser.CallExpr, args []expr) error {
 	switch name {
 	case "tolower", "toupper", "strlen":
@@ -1117,8 +1009,6 @@ func checkCall(name string, e *parser.CallExpr, args []expr) error {
 	return nil
 }
 
-// timespan compiles an argument that must be a timespan written in the
-// Query.
 func (c *compiler) timespan(e parser.Expr) (time.Duration, error) {
 	x, err := c.expr(e, timespanType, nil)
 	if err != nil {
@@ -1138,8 +1028,6 @@ func (c *compiler) now() time.Time {
 	return c.bounds.Now.UTC()
 }
 
-// autoBin is the bin size bin_auto picks for a time range: the smallest of
-// a ladder of sizes that splits it into at most about 100 bins.
 func autoBin(span time.Duration) time.Duration {
 	ladder := []time.Duration{
 		time.Second, 5 * time.Second, 10 * time.Second, 30 * time.Second,
@@ -1157,8 +1045,6 @@ func autoBin(span time.Duration) time.Duration {
 	return ladder[len(ladder)-1]
 }
 
-// aggregate compiles one of summarize's functions, whose rates are counted
-// in basis.
 func (c *compiler) aggregate(e *parser.CallExpr, basis rateBasis) (expr, error) {
 	name := e.Func.Name
 	switch name {
@@ -1229,7 +1115,6 @@ func (c *compiler) aggregate(e *parser.CallExpr, basis rateBasis) (expr, error) 
 			return nil, err
 		}
 		if x.typ() == dynamicType {
-			// An Attribute's least or greatest value is a number's.
 			if x, err = c.number(e.Args[0], name); err != nil {
 				return nil, err
 			}
@@ -1238,7 +1123,7 @@ func (c *compiler) aggregate(e *parser.CallExpr, basis rateBasis) (expr, error) 
 			return nil, errorAt(e.Args[0], "%s takes a number, a string or a time, not a bool", name)
 		}
 		return aggregate{fn: name, x: x, t: x.typ()}, nil
-	default: // dcount
+	default:
 		x, err := c.expr(e.Args[0], anyType, nil)
 		if err != nil {
 			return nil, err
@@ -1247,7 +1132,6 @@ func (c *compiler) aggregate(e *parser.CallExpr, basis rateBasis) (expr, error) 
 	}
 }
 
-// number compiles an argument that must be a number.
 func (c *compiler) number(e parser.Expr, fn string) (expr, error) {
 	x, err := c.expr(e, numberType, nil)
 	if err != nil {
@@ -1259,8 +1143,6 @@ func (c *compiler) number(e parser.Expr, fn string) (expr, error) {
 	return x, nil
 }
 
-// fieldName is the name of the first Field or column an expression reads,
-// for naming the columns of summarize and project.
 func fieldName(x expr) string {
 	switch x := x.(type) {
 	case fieldRef:
@@ -1289,8 +1171,6 @@ func fieldName(x expr) string {
 	case parsedJSON:
 		return fieldName(x.x)
 	case member:
-		// The last name on the path, as resource_type in
-		// parse_json(message).resource_type.
 		for i := len(x.path) - 1; i >= 0; i-- {
 			if !x.path[i].element {
 				return x.path[i].key

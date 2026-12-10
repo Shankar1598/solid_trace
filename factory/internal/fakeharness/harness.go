@@ -1,56 +1,3 @@
-// Package fakeharness is the scripted Harness of Seam 3. It takes the place
-// of `claude -p --input-format stream-json --output-format stream-json`: it
-// reads the wrapper's messages on stdin, plays a recorded stream on stdout,
-// gives a replay echo with the uuid of each message that it delivers, and
-// writes the Agent session's transcript directory, as Claude Code does.
-//
-// A stream is a .jsonl file. Each line is an event that the Harness writes
-// to stdout, or a step for the player (an object with a "fake" key):
-//
-//	{"fake":"about", ...}                  notes on the stream; the player skips it
-//	{"fake":"await_message"}               wait for the next message and deliver it at a turn start
-//	{"fake":"await_message","mid_turn":true}  the same, delivered in the middle of a turn
-//	{"fake":"await_message","eof_code":1}  exit code if stdin closes first (default 0)
-//	{"fake":"await_message","echo":false}  wait for the next message, and deliver it later
-//	{"fake":"deliver","message":0}         deliver message 0 (the first message read)
-//	{"fake":"deliver","message":1,"mid_turn":true}  the same, in the middle of a turn
-//	{"fake":"await_interrupt"}             wait for the interrupt control request
-//	{"fake":"await_eof"}                   wait until stdin closes, then go on: a turn that Claude Code
-//	                                       starts by itself, as at a background task's end
-//	{"fake":"busy","ms":20,"event":{...}}  write the event every 20 ms until the interrupt control
-//	                                       request (eof_code as for await_interrupt): an agent that works
-//	                                       for a long time with output
-//	{"fake":"sleep","ms":100}              wait in real time
-//	{"fake":"exit","code":1}               exit at once
-//	{"fake":"run","args":["solidtrace","report","--outcome","done"]}
-//	                                       run a program in the working directory, as the agent's
-//	                                       Bash tool does; its output goes to stderr
-//	{"fake":"tool","args":["sleep","300"],"eof_code":7}
-//	                                       the same, as a foreground tool call that the interrupt control
-//	                                       request stops: the Harness kills the program's process group,
-//	                                       as Claude Code stops a tool's processes, and goes on (eof_code
-//	                                       when stdin closes first). A program that exits first goes on too
-//	{"fake":"stop","replies":[[...],[...]]}  end the turn: run the Stop hooks of --settings, as Claude
-//	                                       Code does before the result. Each refusal gives the feedback
-//	                                       event, then the lines of the next reply (the last one again
-//	                                       when there are more refusals), and the hooks run again, until
-//	                                       they allow the stop. After 10 refusals the Harness exits
-//	                                       with code 3.
-//
-// At the end of the stream the Harness exits with code 0. A stream that
-// ends with await_message waits between turns, as Claude Code does: for
-// each later message it gives the replay echo, then plays a default turn
-// (the stream's init event, an assistant text and a success result), and
-// waits again, until stdin closes.
-// In each event, the
-// player sets "session_id" to the Agent session id, gives "uuid" a new
-// value, and puts the uuid of message N in place of each string
-// "$message:N" (Claude Code names a message's uuid in events such as
-// command_lifecycle before it delivers the message); in the init event it also sets "cwd" and "permissionMode" and
-// removes the --disallowedTools from "tools".
-//
-// A test or the wrapper chooses the stream with FAKE_HARNESS_STREAM (a name
-// from Names) or FAKE_HARNESS_SCRIPT (a file path).
 package fakeharness
 
 import (
@@ -76,10 +23,8 @@ import (
 //go:embed streams/*.jsonl
 var streams embed.FS
 
-// Version is the Claude Code version that the recorded streams follow.
 const Version = "2.1.325"
 
-// Names gives the names of the recorded streams, in order.
 func Names() []string {
 	entries, _ := streams.ReadDir("streams")
 	var names []string
@@ -90,8 +35,6 @@ func Names() []string {
 	return names
 }
 
-// Stream gives the recorded stream with this name, or an error that names
-// the streams that there are.
 func Stream(name string) ([]byte, error) {
 	b, err := streams.ReadFile(path.Join("streams", name+".jsonl"))
 	if err != nil || strings.ContainsAny(name, "/\\") {
@@ -100,24 +43,16 @@ func Stream(name string) ([]byte, error) {
 	return b, nil
 }
 
-// MainIfAsked runs the Harness and exits when the environment asks for it
-// (FAKE_HARNESS=1). Call it first in a TestMain, so that the test binary
-// itself is the harness program: see Command.
 func MainIfAsked() {
 	if os.Getenv("FAKE_HARNESS") == "1" {
 		os.Exit(Main(os.Args[1:], os.Stdin, os.Stdout, os.Stderr, os.Getenv))
 	}
 }
 
-// Command gives the program and the environment that start the Harness
-// with the stream that has this name, when the test binary calls
-// MainIfAsked in its TestMain.
 func Command(stream string) (program string, env []string) {
 	return os.Args[0], []string{"FAKE_HARNESS=1", "FAKE_HARNESS_STREAM=" + stream}
 }
 
-// Main is the Harness program. args are the command-line arguments after
-// the program name.
 func Main(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv func(string) string) int {
 	f, err := parseFlags(args)
 	if err != nil {
@@ -146,14 +81,11 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv func(
 type flags struct {
 	sessionID, resume, permissionMode string
 	settings                          string
-	// mcpConfig is the file of --mcp-config ("": none).
-	mcpConfig  string
-	replay     bool
-	disallowed map[string]bool
-	// print is the headless form (-p); with no -p, the interactive form.
-	print bool
-	// prompt is the prompt of the command line ("": none).
-	prompt string
+	mcpConfig                         string
+	replay                            bool
+	disallowed                        map[string]bool
+	print                             bool
+	prompt                            string
 }
 
 func parseFlags(args []string) (flags, error) {
@@ -202,7 +134,6 @@ func parseFlags(args []string) (flags, error) {
 		case "--model", "--setting-sources", "--append-system-prompt", "--allowedTools", "--allowed-tools", "--add-dir":
 			get()
 		default:
-			// The first argument that is not an option is the prompt.
 			if !strings.HasPrefix(args[i], "-") && f.prompt == "" {
 				f.prompt = args[i]
 			}
@@ -237,8 +168,6 @@ func loadScript(getenv func(string) string) ([]map[string]any, error) {
 	return ParseScript(b)
 }
 
-// ParseScript reads a stream's lines, and refuses a line that is not a
-// JSON object or a step that the player does not know.
 func ParseScript(b []byte) ([]map[string]any, error) {
 	var lines []map[string]any
 	for n, raw := range strings.Split(string(b), "\n") {
@@ -277,12 +206,9 @@ type harness struct {
 	lastUUID   any
 	in         chan inbound
 	interrupts chan struct{}
-	messages   []map[string]any // the messages read, in order
+	messages   []map[string]any
 }
 
-// EnvMemoryDir names the auto memory folder (autoMemoryDirectory of the
-// --settings) in the environment of each program that a step runs, as
-// Claude Code tells the agent where its memory is.
 const EnvMemoryDir = "FAKE_HARNESS_MEMORY_DIR"
 
 const EnvMCPConfig = "FAKE_HARNESS_MCP_CONFIG"
@@ -298,15 +224,13 @@ func (h *harness) stepEnv() []string {
 	return env
 }
 
-// readSettings decodes the --settings into v: a file, or the JSON text.
-// With no --settings, it leaves v as it is.
 func (h *harness) readSettings(v any) error {
 	if h.flags.settings == "" {
 		return nil
 	}
 	b, err := os.ReadFile(h.flags.settings)
 	if err != nil {
-		b = []byte(h.flags.settings) // --settings can be the JSON text
+		b = []byte(h.flags.settings)
 	}
 	return json.Unmarshal(b, v)
 }
@@ -340,8 +264,6 @@ func (h *harness) openTranscript(getenv func(string) string) error {
 		return fmt.Errorf("Session ID %s is already in use.", h.sessionID)
 	}
 	if h.flags.resume != "" {
-		// A resumed session continues the parentUuid chain from the last
-		// line of the transcript that has a uuid.
 		b, err := os.ReadFile(file)
 		if err != nil {
 			return err
@@ -376,8 +298,6 @@ func ProjectDirName(cwd string) string {
 	}, cwd)
 }
 
-// read takes stdin lines. It answers each control request at once, and
-// keeps each user message for the player to deliver.
 func (h *harness) read(stdin io.Reader) {
 	sc := bufio.NewScanner(stdin)
 	sc.Buffer(make([]byte, 1<<20), 16<<20)
@@ -406,7 +326,7 @@ func (h *harness) read(stdin io.Reader) {
 }
 
 func (h *harness) play(script []map[string]any, stderr io.Writer) int {
-	var last map[string]any // the last line that is not notes
+	var last map[string]any
 	for _, line := range script {
 		if line["fake"] != "about" {
 			last = line
@@ -418,7 +338,6 @@ func (h *harness) play(script []map[string]any, stderr io.Writer) int {
 	if last == nil || last["fake"] != "await_message" {
 		return 0
 	}
-	// A message came after the stream's last turn.
 	for {
 		h.defaultTurn(script)
 		next := <-h.in
@@ -430,7 +349,6 @@ func (h *harness) play(script []map[string]any, stderr io.Writer) int {
 	}
 }
 
-// step plays one line of a stream. With exit, the Harness exits with code.
 func (h *harness) step(line map[string]any, stderr io.Writer) (code int, exit bool) {
 	switch line["fake"] {
 	case nil:
@@ -457,7 +375,6 @@ func (h *harness) step(line map[string]any, stderr io.Writer) (code int, exit bo
 			return intOf(line["eof_code"]), true
 		}
 	case "await_eof":
-		// The messages that come first are read, not delivered.
 		for next := <-h.in; ; next = <-h.in {
 			if next.eof {
 				h.in <- next
@@ -485,13 +402,8 @@ func (h *harness) step(line map[string]any, stderr io.Writer) (code int, exit bo
 	return 0, false
 }
 
-// maxStopRefusals is how many refusals of one stop the Harness takes
-// before it exits with code 3: a hook that never allows a stop is a fault
-// that a test must see.
 const maxStopRefusals = 10
 
-// stop runs the Stop hooks until they allow the stop. After each refusal
-// it gives the feedback event, and plays the agent's next reply.
 func (h *harness) stop(line map[string]any, stderr io.Writer) (int, bool) {
 	replies, _ := line["replies"].([]any)
 	for refusals := 0; ; refusals++ {
@@ -569,8 +481,6 @@ func (h *harness) runStopHooks(active bool, stderr io.Writer) (reason string, re
 	return strings.Join(reasons, "\n"), len(reasons) > 0
 }
 
-// defaultTurn plays a short turn for a message that the stream does not
-// script: the stream's init event, an assistant text and a success result.
 func (h *harness) defaultTurn(script []map[string]any) {
 	model := "claude-haiku-5-5"
 	for _, line := range script {
@@ -590,9 +500,6 @@ func (h *harness) defaultTurn(script []map[string]any) {
 		"num_turns": 1, "result": text, "stop_reason": "end_turn", "session_id": "", "total_cost_usd": 0})
 }
 
-// deliver gives the replay echo of a message and writes it to the
-// transcript: as a user line at a turn start, or as the three queue lines
-// of a message absorbed in the middle of a turn.
 func (h *harness) deliver(msg map[string]any, midTurn bool) {
 	id, _ := msg["uuid"].(string)
 	if id == "" {
@@ -616,8 +523,6 @@ func (h *harness) deliver(msg map[string]any, midTurn bool) {
 		"commandUuid": id, "deliveryId": delivery})
 }
 
-// busy writes the step's event every ms milliseconds until the interrupt
-// control request. It is false when stdin closed first.
 func (h *harness) busy(step map[string]any) bool {
 	ev, _ := step["event"].(map[string]any)
 	tick := time.NewTicker(time.Duration(max(intOf(step["ms"]), 1)) * time.Millisecond)
@@ -667,8 +572,6 @@ func (h *harness) event(line map[string]any) {
 	}
 }
 
-// fill gives a deep copy of v with the uuid of message N in place of each
-// string "$message:N".
 func (h *harness) fill(v any) any {
 	switch v := v.(type) {
 	case map[string]any:
@@ -716,8 +619,6 @@ func (h *harness) writeTranscript(line map[string]any) {
 	h.transcript.Write(append(b, '\n'))
 }
 
-// run runs the step's program with the harness's environment, in its
-// working directory, and waits for it.
 func (h *harness) run(line map[string]any, stderr io.Writer) {
 	raw, _ := line["args"].([]any)
 	var args []string
@@ -738,10 +639,6 @@ func (h *harness) run(line map[string]any, stderr io.Writer) {
 	}
 }
 
-// tool runs the step's program as a foreground tool call, in a process
-// group of its own, until it exits or the interrupt control request
-// comes. At the interrupt it kills the group and waits for the program.
-// It is false when stdin closed first (the group is killed then too).
 func (h *harness) tool(line map[string]any, stderr io.Writer) bool {
 	raw, _ := line["args"].([]any)
 	var args []string

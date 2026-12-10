@@ -1,8 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # The hand-back of a taken-over Run, as 'solidtrace hand-back' does it: the
-  # Dispatcher's hand-back, called as the user with Console's factory token.
   class HandBackRun < Base
     include RunTool
 

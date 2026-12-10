@@ -50,7 +50,6 @@ func Extract(archive io.Reader, root *os.Root, only string,
 		if err != nil {
 			return nil, fmt.Errorf("read the download: %w", err)
 		}
-		// SolidTrace stores files only: no folder, link or device.
 		if h.Typeflag != tar.TypeReg {
 			continue
 		}
@@ -69,7 +68,6 @@ func Extract(archive io.Reader, root *os.Root, only string,
 			}
 			continue
 		}
-		// Each folder of the path that is not there yet.
 		parts := strings.Split(name, "/")
 		for i := 1; i < len(parts); i++ {
 			folder := filepath.Join(parts[:i]...)

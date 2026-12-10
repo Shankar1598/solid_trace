@@ -12,15 +12,12 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// devRun is a dev environment of the Organization 7, for insertDevRun.
 type devRun struct {
 	id, person, project, branch, state string
 	fresh                              bool
 	created                            time.Time
 }
 
-// insertDevRun adds the dev environment r, with its VM env-<id> (not made
-// yet).
 func insertDevRun(t *testing.T, s *store, r devRun) {
 	t.Helper()
 	if _, err := s.db.Exec(`INSERT INTO runs (id, organization_id, organization_slug, project, project_id, prompt,
@@ -35,7 +32,6 @@ func insertDevRun(t *testing.T, s *store, r devRun) {
 	}
 }
 
-// chosenDisk is choosePreviousDisk of the VM vm, which must not wait.
 func chosenDisk(t *testing.T, s *store, vm string, at time.Time) string {
 	t.Helper()
 	disk, wait, err := s.choosePreviousDisk(vm, at)
@@ -45,12 +41,6 @@ func chosenDisk(t *testing.T, s *store, vm string, at time.Time) string {
 	return disk
 }
 
-// The new VM of a dev environment mounts the newest kept disk of the same
-// Organization, Project, person and base branch: never the disk of
-// another person, branch or Project, nor a disk that another VM mounts, nor
-// a disk whose keep time ended. Its later creates give the same disk. A
-// fresh dev environment mounts no disk of another Run, and a VM that
-// replaces a lost VM mounts the lost VM's disk, also in a fresh one.
 func TestANewDevVMMountsTheNewestKeptDiskOfThePersonAndBranch(t *testing.T) {
 	at := time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)
 	s := testStore(t, t.TempDir()+"/d.sqlite3")
@@ -78,7 +68,6 @@ func TestANewDevVMMountsTheNewestKeptDiskOfThePersonAndBranch(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// A live dev environment of Ana's branch mounts the disk env-mounted.
 	insertDevRun(t, s, devRun{id: "live", person: "ana", project: "42", branch: "main",
 		state: dispatcherapi.StateTakenOver, created: at.Add(-time.Minute)})
 	if _, err := s.db.Exec(`UPDATE vms SET previous_disk = 'env-mounted' WHERE name = 'env-live'`); err != nil {
@@ -93,8 +82,6 @@ func TestANewDevVMMountsTheNewestKeptDiskOfThePersonAndBranch(t *testing.T) {
 	if got := chosenDisk(t, s, "env-next", at.Add(time.Minute)); got != "env-newest" {
 		t.Errorf("the next create gives %q, want env-newest again", got)
 	}
-	// The disk is on the VM env-next: another dev environment of the branch
-	// gets the next one.
 	insertDevRun(t, s, devRun{id: "second", person: "ana", project: "42", branch: "main",
 		state: dispatcherapi.StateQueued, created: at})
 	if got := chosenDisk(t, s, "env-second", at); got != "env-older" {
@@ -105,8 +92,6 @@ func TestANewDevVMMountsTheNewestKeptDiskOfThePersonAndBranch(t *testing.T) {
 	if got := chosenDisk(t, s, "env-fresh", at); got != "" {
 		t.Errorf("a fresh dev environment mounts %q, want no disk", got)
 	}
-	// The VM env-fresh was lost and deleted: the VM that replaces it mounts
-	// its disk.
 	if _, err := s.db.Exec(`UPDATE vms SET created_at = ?, deleted_at = ? WHERE name = 'env-fresh'`,
 		at.UnixMicro(), at.Add(time.Hour).UnixMicro()); err != nil {
 		t.Fatal(err)
@@ -130,8 +115,6 @@ func TestANewDevVMMountsTheNewestKeptDiskOfThePersonAndBranch(t *testing.T) {
 	}
 }
 
-// waitsFor fails the test when the create of the VM vm at at does not
-// wait.
 func waitsFor(t *testing.T, s *store, vm string, at time.Time) {
 	t.Helper()
 	if disk, wait, err := s.choosePreviousDisk(vm, at); err != nil || !wait {
@@ -140,8 +123,6 @@ func waitsFor(t *testing.T, s *store, vm string, at time.Time) {
 	}
 }
 
-// skippedOf is what the first shell of the VM vm says about the disk that
-// it does not mount after its wait.
 func skippedOf(t *testing.T, s *store, vm string) string {
 	t.Helper()
 	var skipped string
@@ -151,13 +132,6 @@ func skippedOf(t *testing.T, s *store, vm string) string {
 	return skipped
 }
 
-// The create of a VM of a dev environment waits for the delete of the VM whose disk is to
-// be the newest: the VM of an ended dev environment of the same branch, and
-// the Run's own VM that the new VM replaces. It waits for at most
-// previousDiskWait from its first wait, also while the delete fails (the VM
-// loop tries it again each minute). After the wait, it chooses from the
-// disks that are kept, and the first shell says which disk is not mounted,
-// and why.
 func TestTheCreateOfADevVMWaitsForTheDeleteOfTheVMWhoseDiskItMounts(t *testing.T) {
 	at := time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)
 	prepare := func(t *testing.T) *store {
@@ -221,9 +195,6 @@ func TestTheCreateOfADevVMWaitsForTheDeleteOfTheVMWhoseDiskItMounts(t *testing.T
 			t.Errorf("the task's disk is %+v (%v), want no disk and the line about env-ended", p, err)
 		}
 	})
-	// The delete of the lost VM fails, and the VM loop tries it again each
-	// minute: the new VM waits through the failures, and mounts the lost
-	// VM's disk after the delete.
 	t.Run("the Run's own VM that the new VM replaces", func(t *testing.T) {
 		s := prepare(t)
 		if _, err := s.db.Exec(`UPDATE vms SET created_at = ? WHERE name = 'env-next'`, at.UnixMicro()); err != nil {
@@ -255,8 +226,6 @@ func TestTheCreateOfADevVMWaitsForTheDeleteOfTheVMWhoseDiskItMounts(t *testing.T
 			t.Errorf("the shell says %q, want no line about a disk that is not mounted", got)
 		}
 	})
-	// The lost VM's delete fails for all of the wait: the new VM mounts no
-	// disk, and its first shell says why the lost VM's disk is not there.
 	t.Run("the Run's own VM whose delete fails for all of the wait", func(t *testing.T) {
 		s := prepare(t)
 		if _, err := s.db.Exec(`UPDATE vms SET created_at = ?, delete_error = 'exit status 1: quota'
@@ -284,9 +253,6 @@ func TestTheCreateOfADevVMWaitsForTheDeleteOfTheVMWhoseDiskItMounts(t *testing.T
 	})
 }
 
-// A create with the kept disk that fails maxCreatesWithDisk times (the
-// disk's zone has no capacity) is tried again with no disk. The task says
-// why the VM has no disk, and the disk is free for another VM.
 func TestADevVMIsMadeWithNoDiskAfterTwoFailedCreatesWithIt(t *testing.T) {
 	w := newVMWorld(t, `echo create {vm} {previous_disk} >>LOG; test -z "{previous_disk}" ||
 		{ echo "ZONE_RESOURCE_POOL_EXHAUSTED in us-east1-b" >&2; exit 1; }`, "true",
@@ -330,8 +296,6 @@ func TestADevVMIsMadeWithNoDiskAfterTwoFailedCreatesWithIt(t *testing.T) {
 	}
 }
 
-// The maximum of a pool counts its VMs, not the kept disks of VMs that are
-// deleted.
 func TestThePoolMaximumCountsNoKeptDisk(t *testing.T) {
 	at := time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)
 	s := testStore(t, t.TempDir()+"/d.sqlite3")
@@ -356,8 +320,6 @@ func TestThePoolMaximumCountsNoKeptDisk(t *testing.T) {
 	}
 }
 
-// keptDiskOf adds the kept disk name of the dev environment runID, kept at
-// at, with the row of its VM.
 func keptDiskOf(t *testing.T, s *store, name, runID string, at time.Time) {
 	t.Helper()
 	if _, err := s.db.Exec(`INSERT INTO vms (name, run_id, machine_kind, created_at, deleted_at)
@@ -370,8 +332,6 @@ func keptDiskOf(t *testing.T, s *store, name, runID string, at time.Time) {
 	}
 }
 
-// diskDeleted waits until the kept disk name is deleted, or fails after
-// 5 s.
 func diskDeleted(t *testing.T, s *store, name string) {
 	t.Helper()
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
@@ -384,10 +344,6 @@ func diskDeleted(t *testing.T, s *store, name string) {
 	}
 }
 
-// The VM loop deletes each kept disk after its keep time (7 days), and
-// tries a failed delete again, with one warning Log. A disk that a VM
-// mounts stays until that VM is deleted: its keep time does not start
-// again.
 func TestTheDispatcherDeletesAKeptDiskAfterItsKeepTime(t *testing.T) {
 	var now time.Time
 	w := newVMWorld(t, "true", "true", func(s *store, at time.Time) {
@@ -424,7 +380,6 @@ func TestTheDispatcherDeletesAKeptDiskAfterItsKeepTime(t *testing.T) {
 			t.Fatal("SolidTrace has no run event disk_deleted of env-old")
 		}
 	}
-	// The VM that mounts env-mounted goes: then env-mounted goes too.
 	if err := w.s.stopRun("7", "r1", ana, "stopped by "+ana.name, now); err != nil {
 		t.Fatal(err)
 	}
@@ -436,9 +391,6 @@ func TestTheDispatcherDeletesAKeptDiskAfterItsKeepTime(t *testing.T) {
 	}
 }
 
-// The delete of a dev environment's VM keeps its disk: the Dispatcher records the disk
-// with the VM's Run, and the Run gets the run event disk_kept with the end
-// of the keep time. A VM that no create made has no disk.
 func TestTheDeleteOfADevVMKeepsItsDisk(t *testing.T) {
 	at := time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)
 	deleted := at.Add(time.Hour)
@@ -449,7 +401,6 @@ func TestTheDeleteOfADevVMKeepsItsDisk(t *testing.T) {
 		wantDisk bool
 	}{
 		{"a VM that the create made", nil, true, true},
-		// The create can have made the VM before it failed.
 		{"a VM whose create failed", errors.New("no capacity in the zone"), true, true},
 		{"a VM with no create", nil, false, false},
 	} {
@@ -494,9 +445,6 @@ func TestTheDeleteOfADevVMKeepsItsDisk(t *testing.T) {
 	}
 }
 
-// The operator's DISPATCHER_ENVIRONMENT_DISK_KEEP gets to the VM loop: with
-// a keep time of 1 hour, a disk kept 2 hours ago is deleted, and a disk
-// kept 30 minutes ago stays.
 func TestTheVMLoopDeletesADiskAfterTheKeepTimeOfTheConfig(t *testing.T) {
 	w := newVMWorldOf(t, []MachineKind{{Name: "dev-us-east1", MemoryMB: 1024, Purpose: PurposeEnvironment, Max: 15}},
 		"true", "true", func(s *store, at time.Time) {
@@ -514,9 +462,6 @@ func TestTheVMLoopDeletesADiskAfterTheKeepTimeOfTheConfig(t *testing.T) {
 	}
 }
 
-// Each part of the key chooses the disk: a dev environment of another
-// Organization, kind or kind of starter, with the same person id, Project
-// and branch, does not give its disk, also when its disk is newer.
 func TestEachPartOfTheKeyChoosesTheKeptDisk(t *testing.T) {
 	at := time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)
 	s := testStore(t, t.TempDir()+"/d.sqlite3")
@@ -526,7 +471,6 @@ func TestEachPartOfTheKeyChoosesTheKeptDisk(t *testing.T) {
 		{"kind", "kind = 'task'"},
 		{"starter", "started_by_kind = 'schedule'"},
 	} {
-		// The disks of the other keys are newer than the disk of the same key.
 		kept := at.Add(-time.Hour + time.Duration(i)*time.Minute)
 		insertDevRun(t, s, devRun{id: r.id, person: "ana", project: "42", branch: "main",
 			state: dispatcherapi.StateStopped, created: kept.Add(-time.Hour)})
@@ -551,9 +495,6 @@ func TestEachPartOfTheKeyChoosesTheKeptDisk(t *testing.T) {
 	}
 }
 
-// Only a failed create with the disk counts toward maxCreatesWithDisk. A
-// failed delete does not count, and a failed create keeps its error for
-// the shell.
 func TestOnlyAFailedCreateCountsTowardTheCreatesWithADisk(t *testing.T) {
 	at := time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)
 	s := testStore(t, t.TempDir()+"/d.sqlite3")
@@ -587,8 +528,6 @@ func TestOnlyAFailedCreateCountsTowardTheCreatesWithADisk(t *testing.T) {
 	}
 }
 
-// A fresh dev environment mounts no disk of another Run, so it does not
-// wait for the delete of another Run's VM.
 func TestAFreshDevEnvironmentDoesNotWaitForAnotherRunsVM(t *testing.T) {
 	at := time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)
 	s := testStore(t, t.TempDir()+"/d.sqlite3")

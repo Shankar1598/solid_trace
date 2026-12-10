@@ -8,10 +8,6 @@ import (
 	"github.com/solidtrace/factory/forge"
 )
 
-// projectForge gives the Forge of the Organization's connection with
-// name, with the connection's token. The PR calls and the delete of a
-// Run's work-in-progress ref go through it. Each error is fit for the
-// reason on a Run.
 func (d *Dispatcher) projectForge(organizationID, name string) (forge.Forge, error) {
 	if name == "" {
 		return nil, errors.New("the Project's Factory settings name no forge connection: " +
@@ -32,9 +28,6 @@ func (d *Dispatcher) projectForge(organizationID, name string) (forge.Forge, err
 		Token: token, WIPRefs: d.config.WIPRefs}, nil
 }
 
-// repositoryForge is the Forge of the connection with name, or, for a
-// Project that names no connection, Bitbucket with no token (a public
-// repository).
 func (d *Dispatcher) repositoryForge(organizationID, name string) (forge.Forge, error) {
 	if name == "" {
 		return &forge.Bitbucket{APIURL: d.config.BitbucketAPIURL, GitURL: d.config.BitbucketGitURL,

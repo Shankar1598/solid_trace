@@ -25,13 +25,8 @@ class ArtifactBytesController < ApplicationController
 
   private
 
-  # A file is not a page, so its Organization does not become the last
-  # used one, as a page's does.
   def page_opened? = false
 
-  # A browser keeps the bytes of a page for its frame only: an open of the
-  # file URL in a tab must come to this action again, to go to the
-  # Artifact page.
   def policy_headers(file)
     return { "Content-Security-Policy" => "sandbox" } unless file.html?
 
@@ -57,7 +52,6 @@ class ArtifactBytesController < ApplicationController
     plain_answer("EventStore can't read the Artifact. Try again shortly.", :bad_gateway)
   end
 
-  # EventStore keeps a text file only when it is UTF-8.
   def served_type(file)
     file.content_type.start_with?("text/") ? "#{file.content_type}; charset=utf-8" : file.content_type
   end

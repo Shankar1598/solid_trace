@@ -48,7 +48,6 @@ func TestTheDemoRunsReachTheirStatesAndTheLongRunStaysRunningUntilStopped(t *tes
 		}
 		return run
 	}
-	// Done with a PR, two checks that passed and one Artifact.
 	first := get(0)
 	if first.PRURL == "" || len(first.Flags) != 0 {
 		t.Errorf("the first Run: PR %q, flags %q", first.PRURL, first.Flags)
@@ -64,15 +63,12 @@ func TestTheDemoRunsReachTheirStatesAndTheLongRunStaysRunningUntilStopped(t *tes
 	if artifact := artifactPaths(reports[0]); !slices.Contains(artifact, "artifacts/cart-total.txt") {
 		t.Errorf("the first Run's Artifact: %q", artifact)
 	}
-	// Done, no artifacts.
 	if second := get(1); !slices.Equal(second.Flags, []string{dispatcherapi.FlagNoArtifacts}) || second.PRURL == "" {
 		t.Errorf("the second Run: PR %q, flags %q", second.PRURL, second.Flags)
 	}
-	// The question.
 	if events := env.RunEvents(runs[2].ID); !strings.Contains(strings.Join(reportQuestions(events), "\n"), "currency") {
 		t.Errorf("the third Run's report has no question: %v", events)
 	}
-	// The stopped Run is stopped; the long Run still works.
 	if stopped := get(4); stopped.State != dispatcherapi.StateStopped {
 		t.Errorf("the stopped Run is %s", stopped.State)
 	}
@@ -80,8 +76,6 @@ func TestTheDemoRunsReachTheirStatesAndTheLongRunStaysRunningUntilStopped(t *tes
 		t.Errorf("the long Run is %s", long.State)
 	}
 
-	// The demo merges the first Run's PR on the fake Forge, so that the Run
-	// closes and the starter Dashboard has a closed event to draw.
 	if err := s.MergeFirstPR(ctx, env, runs[0]); err != nil {
 		t.Fatalf("%v\nDispatcher log:\n%s", err, env.Logs())
 	}
@@ -95,7 +89,6 @@ func TestTheDemoRunsReachTheirStatesAndTheLongRunStaysRunningUntilStopped(t *tes
 		t.Errorf("the first Run has no closed event with the reason pr_merged: %v", closed)
 	}
 
-	// The demo's end stops the long Run, so that it does not stay running.
 	s.StopRunning(ctx, runs)
 	if long := get(5); long.State != dispatcherapi.StateStopped {
 		t.Errorf("after the end of the demo, the long Run is %s", long.State)

@@ -40,7 +40,6 @@ func (h *IngestHandler) extractSentryKey(c *fiber.Ctx) string {
 	return c.Query("sentry_key")
 }
 
-// POST /api/:project_id/store
 func (h *IngestHandler) Store(c *fiber.Ctx) error {
 	publicKey := h.extractSentryKey(c)
 	if publicKey == "" {
@@ -64,7 +63,6 @@ func (h *IngestHandler) Store(c *fiber.Ctx) error {
 	return c.SendStatus(200)
 }
 
-// POST /api/:project_id/envelope
 func (h *IngestHandler) Envelope(c *fiber.Ctx) error {
 	publicKey := h.extractSentryKey(c)
 	if publicKey == "" {
@@ -88,8 +86,6 @@ func (h *IngestHandler) Envelope(c *fiber.Ctx) error {
 	return c.SendStatus(200)
 }
 
-// POST /api/:project_id/logs
-// The key must belong to the Project in the path.
 func (h *IngestHandler) Logs(c *fiber.Ctx) error {
 	return h.ingestLogs(c, false, func(projectID uint32) bool {
 		pathProjectID, err := parseProjectID(c)
@@ -97,19 +93,12 @@ func (h *IngestHandler) Logs(c *fiber.Ctx) error {
 	}, h.storeJSONLogs)
 }
 
-// POST /api/logs
-// The Project is the one the key belongs to.
 func (h *IngestHandler) KeyOnlyLogs(c *fiber.Ctx) error {
 	return h.ingestLogs(c, false, anyProject, h.storeJSONLogs)
 }
 
 func anyProject(uint32) bool { return true }
 
-// ingestLogs authenticates the request's project key, refuses it unless
-// projectAllowed accepts its Project, reads the body within the Log route's
-// limits, and gives it to store to ingest as that Project's Logs and answer.
-// otlp is true for the OTLP routes, the only ones for the Agent Project's
-// key.
 func (h *IngestHandler) ingestLogs(
 	c *fiber.Ctx,
 	otlp bool,
@@ -139,8 +128,6 @@ func (h *IngestHandler) ingestLogs(
 	return store(c, key, body)
 }
 
-// storeJSONLogs ingests a body of the JSON Log route, and answers with its
-// counts.
 func (h *IngestHandler) storeJSONLogs(c *fiber.Ctx, key auth.ProjectKey, body ingest.Body) error {
 	counts, err := h.ingest.IngestLogs(key.ProjectID, body, strings.EqualFold(mediaType(c), "application/x-ndjson"))
 	if err != nil {
@@ -149,8 +136,6 @@ func (h *IngestHandler) storeJSONLogs(c *fiber.Ctx, key auth.ProjectKey, body in
 	return c.JSON(counts)
 }
 
-// bearerToken returns the token of an "Authorization: Bearer <token>" header,
-// or "".
 func bearerToken(c *fiber.Ctx) string {
 	scheme, token, ok := strings.Cut(c.Get(fiber.HeaderAuthorization), " ")
 	if !ok || !strings.EqualFold(scheme, "Bearer") {
@@ -159,8 +144,6 @@ func bearerToken(c *fiber.Ctx) string {
 	return strings.TrimSpace(token)
 }
 
-// mediaType returns the media type of the request's Content-Type, with its
-// parameters removed.
 func mediaType(c *fiber.Ctx) string {
 	mediaType, _, _ := strings.Cut(c.Get(fiber.HeaderContentType), ";")
 	return strings.TrimSpace(mediaType)
@@ -171,9 +154,6 @@ var (
 	errAgentProjectKey   = errors.New("the Agent Project's key on a route that is not OTLP")
 )
 
-// validateKey returns the Project of a key. The Agent Project's key works
-// on the OTLP routes only (otlp), so that it writes no Event, no Span and no
-// JSON or Sentry Log.
 func (h *IngestHandler) validateKey(publicKey string, otlp bool) (auth.ProjectKey, error) {
 	key, err := h.auth.ValidateKey(publicKey)
 	if err != nil {
@@ -188,10 +168,6 @@ func (h *IngestHandler) validateKey(publicKey string, otlp bool) (auth.ProjectKe
 	return key, nil
 }
 
-// renderKeyError returns 401 for an unknown key, and 403 for the Agent
-// Project's key on a route that is not OTLP. A failed lookup is our fault,
-// so it is a 500 and is logged here. Sentry SDKs do not retry on these
-// statuses: an event that gets any non-2xx response is lost.
 func (h *IngestHandler) renderKeyError(c *fiber.Ctx, err error) error {
 	switch {
 	case errors.Is(err, errInvalidProjectKey):
@@ -203,8 +179,6 @@ func (h *IngestHandler) renderKeyError(c *fiber.Ctx, err error) error {
 	return c.Status(500).JSON(fiber.Map{"error": "Internal error"})
 }
 
-// retryAfterSeconds is how long an overloaded or stopping ingest asks the
-// sender to wait before retrying.
 const retryAfterSeconds = "5"
 
 func (h *IngestHandler) renderIngestError(c *fiber.Ctx, err error) error {

@@ -23,7 +23,6 @@ import (
 	"github.com/valyala/fasthttp"
 )
 
-// gzipped compresses body as a shipper's gzip encoder does.
 func gzipped(t *testing.T, body []byte) []byte {
 	t.Helper()
 	var out bytes.Buffer
@@ -37,8 +36,6 @@ func gzipped(t *testing.T, body []byte) []byte {
 	return out.Bytes()
 }
 
-// storedGzip wraps body in gzip without compressing it, so the gzip body is
-// a little larger than body.
 func storedGzip(t *testing.T, body []byte) []byte {
 	t.Helper()
 	var out bytes.Buffer
@@ -52,7 +49,6 @@ func storedGzip(t *testing.T, body []byte) []byte {
 	return out.Bytes()
 }
 
-// zstdCompressed compresses body as a shipper's zstd encoder does.
 func zstdCompressed(t *testing.T, body []byte) []byte {
 	t.Helper()
 	encoder, err := zstd.NewWriter(nil)
@@ -63,8 +59,6 @@ func zstdCompressed(t *testing.T, body []byte) []byte {
 	return encoder.EncodeAll(body, nil)
 }
 
-// sendEncoded posts a body with a Content-Encoding to an ingest path of
-// Project 123, with its key.
 func sendEncoded(t *testing.T, env *TestEnv, path, contentType, encoding string, body []byte) *http.Response {
 	t.Helper()
 	req, _ := http.NewRequest("POST", path+"?sentry_key=test_public_key", bytes.NewReader(body))
@@ -74,9 +68,6 @@ func sendEncoded(t *testing.T, env *TestEnv, path, contentType, encoding string,
 	}
 	resp, err := env.App.Test(req, 10000)
 	if errors.Is(err, fasthttp.ErrBodyTooLarge) {
-		// The server refused a body over the ingest app's limit before its
-		// handler ran. It answered 413 and closed the connection, which
-		// app.Test reports as this error instead of the response.
 		return &http.Response{StatusCode: http.StatusRequestEntityTooLarge, Body: http.NoBody}
 	}
 	if err != nil {
@@ -111,7 +102,6 @@ func TestGzipZstdAndIdentityLogBodiesAreStored(t *testing.T) {
 	}
 }
 
-// ndjsonOfSize is NDJSON Logs with the given message, at least n bytes long.
 func ndjsonOfSize(message string, n int) []byte {
 	line := []byte(fmt.Sprintf(`{"message":%q}`+"\n", message))
 	return bytes.Repeat(line, n/len(line)+1)
@@ -153,8 +143,6 @@ func TestOnlyTheLogRouteTakesABodyOver4MB(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
 
-	// 6 MB as sent: over the Event routes' cap of 4 MB, under the Log route's
-	// 10 MB.
 	payload := []byte(`{"message":"` + strings.Repeat("x", 6<<20) + `"}`)
 
 	resp := sendEncoded(t, env, "/api/123/logs", "application/json", "", payload)
@@ -175,8 +163,6 @@ func TestOnlyTheLogRouteTakesABodyOver4MB(t *testing.T) {
 	}
 }
 
-// brotliCompressed compresses body as sentry-python does when the brotli
-// module is installed.
 func brotliCompressed(t *testing.T, body []byte) []byte {
 	t.Helper()
 	var out bytes.Buffer
@@ -190,7 +176,6 @@ func brotliCompressed(t *testing.T, body []byte) []byte {
 	return out.Bytes()
 }
 
-// deflated compresses body in HTTP's deflate coding, the zlib format.
 func deflated(t *testing.T, body []byte) []byte {
 	t.Helper()
 	var out bytes.Buffer
@@ -204,7 +189,6 @@ func deflated(t *testing.T, body []byte) []byte {
 	return out.Bytes()
 }
 
-// logEnvelope is an envelope holding one log item with one record.
 func logEnvelope(body string) []byte {
 	record := fmt.Sprintf(`{"timestamp":1790942340.25,"level":"info","body":%q,"attributes":{}}`, body)
 	return []byte(`{"sent_at":"2026-10-02T12:00:00Z"}` + sentryItem(logItemHeader(1), `{"items":[`+record+`]}`))
@@ -215,8 +199,8 @@ func TestEnvelopesInEachEncodingSentrySDKsUseAreStored(t *testing.T) {
 	defer env.Cleanup()
 
 	encode := map[string]func(*testing.T, []byte) []byte{
-		"gzip":    gzipped,          // sentry-ruby, sentry-javascript on Node, and most others
-		"br":      brotliCompressed, // sentry-python with brotli installed
+		"gzip":    gzipped,
+		"br":      brotliCompressed,
 		"deflate": deflated,
 		"zstd":    zstdCompressed,
 	}
@@ -227,7 +211,6 @@ func TestEnvelopesInEachEncodingSentrySDKsUseAreStored(t *testing.T) {
 			t.Errorf("%s: expected 200, got %d: %s", encoding, resp.StatusCode, raw)
 		}
 	}
-	// sentry-ruby sends an empty Content-Encoding when it doesn't compress.
 	req, _ := http.NewRequest("POST", "/api/123/envelope?sentry_key=test_public_key", bytes.NewReader(logEnvelope("uncompressed")))
 	req.Header["Content-Encoding"] = []string{""}
 	if resp, err := env.App.Test(req, 2000); err != nil || resp.StatusCode != 200 {
@@ -241,7 +224,6 @@ func TestEnvelopesInEachEncodingSentrySDKsUseAreStored(t *testing.T) {
 		t.Errorf("Expected Logs %v, got %v", want, got)
 	}
 
-	// An Event sent to the store route compressed, as before.
 	if resp := sendEncoded(t, env, "/api/123/store", "application/json", "gzip", gzipped(t, []byte(divideByZero))); resp.StatusCode != 200 {
 		raw, _ := io.ReadAll(resp.Body)
 		t.Errorf("store: expected 200, got %d: %s", resp.StatusCode, raw)
@@ -255,7 +237,6 @@ func TestEventRouteBodiesOver50MBDecodedGet413AndNothingIsStored(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
 
-	// Log records past 50 MB in one log item.
 	record := `{"timestamp":1790942340.25,"level":"info","body":"over the decoded cap","attributes":{}}`
 	records := strings.Repeat(record+",", (50<<20)/len(record)+1)
 	envelope := []byte(`{}` + sentryItem(logItemHeader(1), `{"items":[`+records+record+`]}`))
@@ -315,8 +296,6 @@ func TestBodiesInAnUnknownOrBrokenEncodingAreRefusedAndNothingIsStored(t *testin
 	}
 }
 
-// heldEventWriter stores nothing: each write says it began, then waits to be
-// let go, so a test can hold ingest's waiting places full.
 type heldEventWriter struct {
 	began   chan struct{}
 	letGo   chan struct{}
@@ -334,7 +313,6 @@ func TestAnOverloadedIngestTurnsBodiesAwayBeforeDecodingThem(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
 
-	// An ingest app with one waiting place, which an Event holds.
 	projectAuth, err := auth.NewProjectAuth(env.SQLitePath)
 	if err != nil {
 		t.Fatalf("Failed to create auth: %v", err)
@@ -367,8 +345,6 @@ func TestAnOverloadedIngestTurnsBodiesAwayBeforeDecodingThem(t *testing.T) {
 	}()
 	<-events.began
 
-	// Bodies that decode past the 50 MB cap would get 413 if they were
-	// decoded; overloaded, they get 503 first.
 	bomb := ndjsonOfSize("bomb", 60<<20)
 	for _, b := range []struct {
 		path, encoding string
@@ -385,7 +361,6 @@ func TestAnOverloadedIngestTurnsBodiesAwayBeforeDecodingThem(t *testing.T) {
 		}
 	}
 
-	// Once the place is free, the cap applies as before.
 	close(events.letGo)
 	if resp := <-held; resp == nil || resp.StatusCode != 200 {
 		t.Fatalf("Expected the held Event stored, got %v", resp)

@@ -1,10 +1,5 @@
 # frozen_string_literal: true
 
-# Signing in with a Passkey alone, from the sign-in page's button or its
-# email field's autofill: a discoverable-credential assertion with user
-# verification, for the Console URL's host. Success makes the Session at
-# once, with the Remember me the page sent, and no code. Rate-limited as
-# signing in is.
 class PasskeySignInsController < ApplicationController
   include UsesPasskeys
 

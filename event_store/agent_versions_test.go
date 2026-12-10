@@ -9,11 +9,6 @@ import (
 	"testing"
 )
 
-// The versions of a path of an Agent session: a trimmed .jsonl file starts
-// a new version from offset 0, a changed file that is not .jsonl is a new
-// version, and a unit over 32 MiB is stored cut. Also the captured
-// repositories check of an upload.
-
 const (
 	trimSession   = "5a0e7c43-9b1d-4e2f-8c6a-3d4b5e6f7a81"
 	cutSession    = "9e2d4c61-7a3b-4f5e-b1c8-0a9d8e7f6c52"
@@ -26,14 +21,11 @@ const (
 	overSession   = "4e6a8c0b-2d4f-4a6c-9e1b-a3c5e7f9b1d9"
 )
 
-// rowOf is one row of agent_session_files.
 type rowOf struct {
 	offset, endOffset, size int
 	flags                   int
 }
 
-// storedRows is the rows of a version of a path, in offset order, once
-// Agent file processing has caught up.
 func storedRows(t *testing.T, env *TestEnv, projectID int64, sessionID, path string, version int) []rowOf {
 	t.Helper()
 	env.ProcessAgentFiles(t)

@@ -3,13 +3,6 @@
 require "test_helper"
 require "webmock/minitest"
 
-# The Run page: one Run from its run events, as EventStore's GET
-# /runs/:run_id answers them. It shows the state with its reason, the
-# trigger and actor, the Project, repository, folder and base branch, the
-# PR, the Executions, the events and interventions, the last report with
-# its checks and Artifacts, the Agent sessions and the CLI commands.
-# The Stop button calls the Dispatcher with Console's factory token for the
-# signed-in user. Someone outside the Organization gets 404.
 class RunPageTest < ActionDispatch::IntegrationTest
   include IntegrationTestHelper
 
@@ -26,7 +19,6 @@ class RunPageTest < ActionDispatch::IntegrationTest
     @project = AgentSessionsSettings.turn_on(organization: @organization, user: @admin,
       entries: [ "github.com/acme/shop" ], confirmed: "1").project
     travel_to Time.utc(2026, 10, 3, 12, 0, 0)
-    # The Dispatcher's Run, for its Factory memory, while the Factory is on: none unless a test says so.
     stub_request(:get, "#{DISPATCHER}/api/v1/runs/run_1")
       .to_return(status: 404, headers: { "Content-Type" => "application/json" }, body: { error: "no Run run_1" }.to_json)
   end
@@ -94,8 +86,6 @@ class RunPageTest < ActionDispatch::IntegrationTest
     response.parsed_body.dig("props", "run")
   end
 
-  # The Factory memory that the Run wrote, which the page loads after it
-  # shows (a deferred prop).
   def run_memory
     get run_path(org_slug: "acme", id: "run_1"), headers: { "X-Inertia" => "true", "X-Inertia-Version" => ViteRuby.digest,
       "X-Inertia-Partial-Component" => "Runs/Show", "X-Inertia-Partial-Data" => "run_memory" }
@@ -195,9 +185,6 @@ class RunPageTest < ActionDispatch::IntegrationTest
     assert_nil view["environment"], "a task Run is not a dev environment"
   end
 
-  # A dev environment: the person's shell on a new VM, with no agent. Its
-  # Run page has the attach command, the VM, the machine kind and the start
-  # steps in place of the take-over, and no report, PR or hand-back.
   test "a dev environment shows its attach command, VM, machine kind and start steps, and no take-over, report or hand-back" do
     attach = "docker exec -i -u engineer env-run_1 sudo -u agent hc connect"
     ana = { kind: "person", id: "7", name: "Ana" }
@@ -262,8 +249,6 @@ class RunPageTest < ActionDispatch::IntegrationTest
       interventions.map { |e| [ e["kind"], e.dig("actor", "name") ] }
   end
 
-  # As in the closing totals: the take-over of an interactive start is how
-  # the Run starts. EventStore gives run.started_interactive as a JSON true.
   test "the take-over of an interactive start is an event but not an intervention, and a later take-over is one" do
     ana = { kind: "person", id: "7", name: "Ana" }
     list = [
@@ -281,8 +266,6 @@ class RunPageTest < ActionDispatch::IntegrationTest
     assert_equal [ 3 ], view["interventions"].map { |e| e["seq"] }
   end
 
-  # The Dispatcher's own switch of an account is not a person's intervention,
-  # and the closing totals do not count it (totals.interventions, ticket 84).
   test "an account switch by the Dispatcher is an event but not an intervention, and shows the old and the new account" do
     dispatcher = { kind: "dispatcher", id: "", name: "Dispatcher" }
     list = events + [
@@ -457,7 +440,6 @@ class RunPageTest < ActionDispatch::IntegrationTest
 
     assert_response :success
     assert_match "attachment", response.headers["Content-Disposition"]
-    # A download is never served with the file's own type, so a browser opens none of it as a page.
     assert_equal "application/octet-stream", response.media_type
   end
 

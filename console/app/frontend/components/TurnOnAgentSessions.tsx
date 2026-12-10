@@ -3,7 +3,6 @@ import { Bot } from 'lucide-react'
 import { buttonVariants } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 
-/** Shown in place of a page's rows while the Organization has no Agent Project: how to turn Agent sessions on. */
 export function TurnOnAgentSessions({ canTurnOn, settingsPath }: { canTurnOn: boolean; settingsPath: string }) {
   return (
     <Card className="border-dashed" data-notice="agent-sessions-off">

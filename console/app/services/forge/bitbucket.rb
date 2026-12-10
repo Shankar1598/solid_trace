@@ -10,8 +10,6 @@ module Forge
     PATH = %r{\A/(?<repo>#{SEGMENT}/#{SEGMENT})/pull-requests/(?<number>\d+)\z}
     STATES = { "OPEN" => "open", "MERGED" => "merged", "DECLINED" => "closed", "SUPERSEDED" => "closed" }.freeze
 
-    # The adapter of the Agent Project, or nil when it has no Bitbucket
-    # token: then its Bitbucket PRs are not read.
     def self.for(project)
       token = project.readable_forge_token(:bitbucket_token)
       token && new(token: token, email: project.bitbucket_email)
@@ -52,7 +50,6 @@ module Forge
       url = "#{API}/repositories/#{link.repo}/pullrequests/#{link.number}/commits?pagelen=100"
       commits = []
       while url
-        # The token goes only to the API.
         raise ReadFailed, "#{call}: #{NAME} gave a page that is not on #{API}" unless url.is_a?(String) && url.start_with?("#{API}/")
 
         page = get(call, url)

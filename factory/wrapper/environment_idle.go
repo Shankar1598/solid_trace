@@ -14,66 +14,31 @@ import (
 	"time"
 )
 
-// The idle rule of a dev environment. It is idle when no person is on
-// its machine: no hc connect process (a person attached to the shell) and
-// no login session (utmp, as who reads it). The rule is a pure function
-// (environmentClock.next) of what one scan of the machine saw (presence),
-// so a test gives it any machine; the scan (machine) reads /proc and
-// utmp under a root that a test can give.
-
-// environmentWarning is how long before the idle or the total end the
-// people on the machine get a warning.
 const environmentWarning = 10 * time.Minute
 
-// presenceEvery is how often, on the limits' clock, the wrapper scans a
-// dev environment's machine for the people on it: a scan reads the
-// command line of each process.
 const presenceEvery = 15 * time.Second
 
-// presence is what one scan of a dev environment's machine saw.
 type presence struct {
-	// connects is the count of hc connect processes: a person is attached.
-	connects int
-	// logins are the terminals of the login sessions, such as pts/0.
-	logins []string
-	// idleSuspended is true when no idle time counts: the shell is not
-	// ready, or the scan failed.
+	connects      int
+	logins        []string
 	idleSuspended bool
-	// noShell is true when the shell is not ready: a warning would reach
-	// no terminal, so it waits for the shell.
-	noShell bool
+	noShell       bool
 }
 
-// environmentLimits are the limits of a dev environment, and the time of
-// the warning before each end.
 type environmentLimits struct{ idle, total, warning time.Duration }
 
-// environmentClock is the state of the idle rule between two scans.
 type environmentClock struct {
-	// start is the dev environment's start: the total limit counts from
-	// it.
-	start time.Time
-	// idleSince is the last time that a person was on the machine, or
-	// that no idle time counted.
-	idleSince time.Time
-	// warnedIdle and warnedTotal are true when the warning of that end
-	// went. A person who comes back resets warnedIdle.
+	start                   time.Time
+	idleSince               time.Time
 	warnedIdle, warnedTotal bool
 }
 
-// newEnvironmentClock is the clock of an Execution that started at
-// start, after the dev environment's earlier Executions used the time
-// used of its total limit (dispatcherapi.Limits.UsedSeconds). The idle
-// time counts from start.
 func newEnvironmentClock(start time.Time, used time.Duration) environmentClock {
 	return environmentClock{start: start.Add(-used), idleSince: start}
 }
 
-// environmentStep is what the rule does after a scan: a warning to the
-// people on the machine, and the end, with its reason ("" is none).
 type environmentStep struct{ warning, end string }
 
-// next is the clock after a scan at now that saw p, and what to do.
 func (c environmentClock) next(p presence, now time.Time, l environmentLimits) (environmentClock, environmentStep) {
 	if p.idleSuspended || p.connects > 0 || len(p.logins) > 0 {
 		c.idleSince, c.warnedIdle = now, false
@@ -102,16 +67,10 @@ func (c environmentClock) next(p presence, now time.Time, l environmentLimits) (
 	return c, step
 }
 
-// warnAt tells if the time passed (of the limit) is in the warning time
-// before the limit's end. A limit of the warning time or less has its
-// warning as soon as some time passed: a person on the machine (passed
-// 0) gets no warning.
 func warnAt(passed, limit, warning time.Duration) bool {
 	return passed > 0 && passed >= limit-min(warning, limit)
 }
 
-// span is d to the second, with no zero minutes or seconds at the end:
-// 1h, 10m, 1h30m, 45s.
 func span(d time.Duration) string {
 	s := d.Round(time.Second).String()
 	if strings.HasSuffix(s, "m0s") {
@@ -123,12 +82,8 @@ func span(d time.Duration) string {
 	return s
 }
 
-// machine is where the idle rule sees the people on the machine: root's
-// proc/ (the processes), run/utmp (the login sessions) and dev/ (their
-// terminals). root is / on a VM.
 type machine struct{ root string }
 
-// machineAt is the machine at root ("" is /).
 func machineAt(root string) machine {
 	if root == "" {
 		root = "/"
@@ -138,9 +93,6 @@ func machineAt(root string) machine {
 
 func (m machine) path(p string) string { return filepath.Join(m.root, p) }
 
-// people scans the machine: the hc connect processes, and the login
-// sessions of utmp whose process runs. A machine with no utmp has no
-// login sessions.
 func (m machine) people() (presence, error) {
 	var p presence
 	entries, err := os.ReadDir(m.path("proc"))
@@ -151,8 +103,6 @@ func (m machine) people() (presence, error) {
 		if _, err := strconv.Atoi(entry.Name()); err != nil {
 			continue
 		}
-		// A process that ended since the read of the folder has no
-		// command line.
 		b, err := os.ReadFile(filepath.Join(m.path("proc"), entry.Name(), "cmdline"))
 		if err == nil && hcConnect(strings.Split(strings.TrimRight(string(b), "\x00"), "\x00")) {
 			p.connects++
@@ -172,8 +122,6 @@ func (m machine) people() (presence, error) {
 	return p, nil
 }
 
-// hcConnect tells if the command line args is hc connect: a person's
-// attach command runs it while the person is attached.
 func hcConnect(args []string) bool {
 	if len(args) < 2 || args[1] != "connect" {
 		return false
@@ -191,9 +139,6 @@ const (
 	utmpLineEnd     = 40
 )
 
-// loginSessions are the terminals of the login sessions (USER_PROCESS
-// records) of the utmp file b whose process runs (alive). A record whose
-// process does not run is stale: its session ended with no logout.
 func loginSessions(b []byte, alive func(pid int) bool) []string {
 	var ttys []string
 	for off := 0; off+utmpRecord <= len(b); off += utmpRecord {
@@ -211,9 +156,6 @@ func loginSessions(b []byte, alive func(pid int) bool) []string {
 	return ttys
 }
 
-// terminal is a terminal that a warning can go to: a pseudo-terminal or
-// a console, under dev/. Root writes the warning, so no other path is
-// taken from utmp.
 var terminal = regexp.MustCompile(`^(pts/[0-9]+|tty[0-9]+)$`)
 
 // ttyOf is the controlling terminal of the process pid, such as pts/3,
@@ -252,7 +194,6 @@ func (m machine) ttyOf(pid int) (string, bool) {
 	return tty, terminal.MatchString(tty)
 }
 
-// write writes text to the terminal tty (such as pts/0), as wall does.
 func (m machine) write(tty, text string) error {
 	if !terminal.MatchString(tty) {
 		return fmt.Errorf("%q is not a terminal", tty)

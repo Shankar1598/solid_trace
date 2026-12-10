@@ -1,10 +1,5 @@
 # frozen_string_literal: true
 
-# Where one group of a Threshold monitor stands: ok or firing since a time,
-# with the number its last run gave (nil for no data). group_key is the
-# group's columns as a JSON object in the table's order, or "" when the
-# Monitor has one group. A change of status is what sends a firing or
-# resolved Notification, so a group that stays firing sends nothing more.
 class MonitorState < ApplicationRecord
   enum :status, { ok: "ok", firing: "firing" }, prefix: true, validate: true
 
@@ -12,7 +7,6 @@ class MonitorState < ApplicationRecord
 
   validates :since, presence: true
 
-  # The group's columns, name to value, or {} for a Monitor of one group.
   def group
     MonitorState.group_of(group_key)
   end

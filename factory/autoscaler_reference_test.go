@@ -14,8 +14,6 @@ import (
 // digest: the digest of a tag can move, so a new version of the Autoscaler is a change here.
 const autoscalerImage = "hashicorp/nomad-autoscaler:0.6.0@sha256:1140c079acaa8cfc0769f7add3553ea06f589673c4500d2139e01aa447575cad"
 
-// The fallback policy reads Prometheus: the operator adds this block to autoscaler.hcl
-// (docs/factory.md).
 const prometheusBlock = `
 apm "prometheus" {
   driver = "prometheus"
@@ -25,12 +23,8 @@ apm "prometheus" {
 }
 `
 
-// autoscalerRequired is the environment variable that makes a skip of the Autoscaler's
-// tests (no Docker, or no image) a failure. The release run sets it (docs/agents/testing.md),
-// as KILLBOUNDARY_REQUIRED for the kill boundary.
 const autoscalerRequired = "AUTOSCALER_REFERENCE_REQUIRED"
 
-// skipAutoscaler skips the test with the reason, or fails it when autoscalerRequired is set.
 func skipAutoscaler(t *testing.T, format string, args ...any) {
 	t.Helper()
 	if os.Getenv(autoscalerRequired) != "" {
@@ -83,8 +77,6 @@ func autoscalerLogs(t *testing.T, config string, policies map[string]string, wan
 	}
 }
 
-// reference reads a file of factory/reference, with the placeholder of the server's address
-// set.
 func reference(t *testing.T, path ...string) string {
 	t.Helper()
 	data, err := os.ReadFile(filepath.Join(append([]string{"reference"}, path...)...))
@@ -94,7 +86,6 @@ func reference(t *testing.T, path ...string) string {
 	return strings.ReplaceAll(string(data), "SERVER_IP", "127.0.0.1")
 }
 
-// handlers counts the policies that the Autoscaler accepted: it makes a handler for each.
 func handlers(log string) int { return strings.Count(log, "creating new policy handler") }
 
 func rejected(log string) bool {
@@ -103,8 +94,6 @@ func rejected(log string) bool {
 		strings.Contains(log, "error getting the target for the policy handler") || strings.Contains(log, "failed to setup plugins")
 }
 
-// checkPolicies checks each policy with the static check (policyProblems), which needs no
-// Docker: the Autoscaler's binary below checks the rest only at the first evaluation.
 func checkPolicies(t *testing.T, config string, policies map[string]string) {
 	t.Helper()
 	for name, text := range policies {
@@ -152,8 +141,6 @@ func TestTheFallbackScalingPolicyPassesTheAutoscalersOwnValidation(t *testing.T)
 	}
 }
 
-// A check of the check: the Autoscaler's log shows a policy that it refuses, so a pass above
-// means that the Autoscaler read the policies.
 func TestTheAutoscalersValidationRefusesAMinimumOverTheMaximum(t *testing.T) {
 	bad := strings.Replace(reference(t, "autoscaler", "policies", "standard.hcl"), "min     = 1", "min     = 11", 1)
 

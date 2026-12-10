@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # The install's settings, for instance admins.
   class GetInstanceSettings < Base
     include InstanceSettingsTool
 

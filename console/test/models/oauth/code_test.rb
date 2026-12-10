@@ -2,9 +2,6 @@
 
 require "test_helper"
 
-# The decisions on a device code that the HTTP tests cannot make certain:
-# two decisions read one waiting device code, and both try to decide it.
-# Only the first counts.
 class Oauth::CodeTest < ActiveSupport::TestCase
   RESOURCE = "https://console.example.com/mcp"
 

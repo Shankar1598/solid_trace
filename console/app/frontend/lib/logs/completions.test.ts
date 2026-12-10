@@ -14,7 +14,6 @@ const SOURCES: CompletionSources = {
   source: "['my-api']",
 }
 
-/** Completions where | marks the cursor. */
 function at(text: string, sources = SOURCES, explicit = false) {
   const pos = text.indexOf('|CURSOR|')
   const plain = text.replace('|CURSOR|', '')
@@ -61,7 +60,6 @@ describe('Fields and functions', () => {
     expect(answer?.options.find(o => o.label === 'duration_ms')).toMatchObject({ type: 'field', detail: 'number' })
     expect(answer?.options.find(o => o.label === 'level')).toMatchObject({ type: 'field', detail: 'string' })
     expect(answer?.options.find(o => o.label === 'tolower')).toMatchObject({ type: 'function', detail: '(s)' })
-    // Aggregates belong to summarize.
     expect(answer?.options.map(o => o.label)).not.toContain('avg')
   })
 
@@ -86,7 +84,6 @@ describe('Fields and functions', () => {
     const groups = at("['my-api'] | summarize count() by ")!.options
     expect(groups.slice(0, 2).map(o => o.label)).toEqual(['bin_auto', 'bin'])
     expect(groups.map(o => o.label)).toContain('service')
-    // Time bins come written out: bin_auto whole, bin waiting for its size.
     expect(groups[0]).toMatchObject({ apply: 'bin_auto(time)', cursor: 'bin_auto(time)'.length })
     expect(groups[1]).toMatchObject({ apply: 'bin(time, )', cursor: 'bin(time, '.length })
   })
@@ -165,7 +162,6 @@ describe('where nothing is offered', () => {
   it('once a word is typed in full and starts no other option', () => {
     expect(at("['my-api'] | sort by time desc")).toBeNull()
     expect(at("['my-api'] | where")).toBeNull()
-    // The editor narrows the list to what is typed; countif still starts with count.
     expect(labels("['my-api'] | summarize count")).toContain('countif')
     expect(labels("['my-api'] | where", SOURCES, true)).toContain('where')
   })

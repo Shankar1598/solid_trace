@@ -9,11 +9,6 @@ import (
 	"strings"
 )
 
-// Bitbucket Cloud's webhooks. Bitbucket signs the raw body with the
-// webhook's secret (HMAC-SHA256, X-Hub-Signature: sha256=<hex>), names
-// the event in X-Event-Key and the delivery in X-Request-UUID.
-
-// The webhook events of Bitbucket Cloud that the tests send.
 const (
 	EventPRFulfilled = "pullrequest:fulfilled"
 	EventPRRejected  = "pullrequest:rejected"
@@ -22,15 +17,12 @@ const (
 	EventPush        = "repo:push"
 )
 
-// Sign is Bitbucket's X-Hub-Signature of body with secret.
 func Sign(secret string, body []byte) string {
 	mac := hmac.New(sha256.New, []byte(secret))
 	mac.Write(body)
 	return "sha256=" + hex.EncodeToString(mac.Sum(nil))
 }
 
-// Delivery is the headers of a Bitbucket webhook of the event, with the
-// request UUID, signed with secret.
 func Delivery(secret, requestUUID, event string, body []byte) http.Header {
 	h := http.Header{}
 	h.Set("Content-Type", "application/json")
@@ -43,15 +35,12 @@ func Delivery(secret, requestUUID, event string, body []byte) http.Header {
 	return h
 }
 
-// repositoryJSON is Bitbucket's repository object in a webhook.
 func repositoryJSON(repo string) map[string]any {
 	_, slug, _ := strings.Cut(repo, "/")
 	return map[string]any{"type": "repository", "full_name": repo, "name": slug,
 		"uuid": "{" + repo + "}", "is_private": true}
 }
 
-// PRWebhook is the body of a pullrequest webhook of the PR as the forge
-// has it now.
 func (f *Forge) PRWebhook(repo string, id int) []byte {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -64,8 +53,6 @@ func (f *Forge) PRWebhook(repo string, id int) []byte {
 	return body
 }
 
-// CommentWebhook is the body of the pullrequest:comment_created webhook
-// of a comment on the PR, as the forge has them now.
 func (f *Forge) CommentWebhook(repo string, pr, comment int) []byte {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -80,8 +67,6 @@ func (f *Forge) CommentWebhook(repo string, pr, comment int) []byte {
 	return body
 }
 
-// PushWebhook is the body of the repo:push webhook of a push of commit to
-// the full ref name in repo.
 func PushWebhook(repo, ref, commit string) []byte {
 	kind, name := "branch", strings.TrimPrefix(ref, "refs/heads/")
 	if name == ref {
@@ -96,8 +81,6 @@ func PushWebhook(repo, ref, commit string) []byte {
 	return body
 }
 
-// APICalls is the number of REST API calls with the forge's token to a
-// repository that it has.
 func (f *Forge) APICalls() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()

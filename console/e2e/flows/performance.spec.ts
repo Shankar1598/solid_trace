@@ -6,10 +6,6 @@ import { ORG } from '../support/data'
 import { watchErrors } from '../support/screens'
 import { pickQuickRange } from '../support/logs'
 
-// Performance: Transactions sent to a Project of the run's own list by the
-// time they consume, sort by another column, and open a Transaction and
-// then one of its slowest traces.
-
 const ingest = process.env.E2E_INGEST_URL ?? 'http://localhost:4000'
 const name = `Performance ${Date.now()}`
 const slug = name.toLowerCase().replace(' ', '-')
@@ -18,8 +14,6 @@ const runner = (code: string) => execFileSync('mise', ['exec', '--', 'bin/rails'
   cwd: resolve(__dirname, '../..'), stdio: 'pipe', timeout: 120_000,
 }).toString().trim()
 
-// An envelope as sentry-ruby frames it: one request taking ms, with a query
-// under it, sampled at rate.
 function envelope(key: string, traceId: string, transaction: string, ms: number, rate: string): string {
   const start = Date.now() / 1000 - 60
   const event = {
@@ -51,8 +45,6 @@ test.afterAll(() => {
 
 test('Performance lists Transactions by time consumed, sorts, and opens a Transaction and its slowest trace', async ({ page, request }) => {
   const errors = watchErrors(page)
-  // The slow one took 400 ms once; the busy one 20 ms, sampled at 1%, so
-  // it stands for 100 requests and 2 s.
   const slowTrace = randomBytes(16).toString('hex')
   for (const sent of [
     envelope(key, slowTrace, 'SlowController#show', 400, '1'),
@@ -66,7 +58,6 @@ test('Performance lists Transactions by time consumed, sorts, and opens a Transa
   }
 
   await page.goto(`/${ORG}/issues`)
-  // The sidebar's Performance opens a Project's, and the filter row picks another.
   await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Performance' }).click()
   await expect(page).toHaveURL(new RegExp(`/${ORG}/projects/[^/]+/performance`))
   await expect(page.getByRole('heading', { name: 'Performance', level: 1 })).toBeVisible()
@@ -74,7 +65,6 @@ test('Performance lists Transactions by time consumed, sorts, and opens a Transa
   await page.getByRole('option', { name }).click()
   await expect(page).toHaveURL(new RegExp(`/${ORG}/projects/${slug}/performance\\?range=24h$`))
 
-  // Span processing stores them within a second or so.
   const table = page.getByRole('table', { name: 'Transactions' })
   const names = table.locator('tbody tr td:first-child a')
   await expect(async () => {
@@ -86,7 +76,6 @@ test('Performance lists Transactions by time consumed, sorts, and opens a Transa
   await table.getByRole('button', { name: 'p95' }).click()
   await expect(names).toHaveText(['SlowController#show', 'BusyController#index'])
 
-  // The range is kept in the URL, and carried to the Transaction.
   await pickQuickRange(page, '7 days')
   await expect(page).toHaveURL(/range=7d/)
   await table.getByRole('link', { name: 'SlowController#show' }).click()

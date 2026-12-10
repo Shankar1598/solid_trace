@@ -10,7 +10,6 @@ import (
 	"strings"
 )
 
-// The values that a record (open-pr/record.md, version 2) can give.
 var (
 	outcomes     = []string{"fixed", "ignored_by_person", "disputed", "deferred", "ignored_trivial", "open"}
 	eventKind    = []string{"found", "refound", "triage", "verify", "person", "agent", "fix"}
@@ -20,28 +19,22 @@ var (
 	storyKeys    = []string{"started_from", "changes", "reviews", "sessions"}
 )
 
-// outcomeDecision is the last triage decision that an outcome needs.
 var outcomeDecision = map[string]string{"ignored_trivial": "trivial", "disputed": "dispute", "deferred": "defer"}
 
-// CheckResult is what Check found in a record.
 type CheckResult struct {
 	Runs       int            `json:"runs"`
 	Outcomes   map[string]int `json:"outcomes"`
 	FoundBy    map[string]int `json:"found_by"`
 	PushedBack int            `json:"pushed_back"`
 	Problems   []string       `json:"problems"`
-	// Warnings are what the record cannot hold, such as a block of the
-	// digest that cannot be read.
-	Warnings []string `json:"warnings"`
+	Warnings   []string       `json:"warnings"`
 }
 
-// checkedRecord is the part of a record that Check reads.
 type checkedRecord struct {
-	Sessions []SessionTitle `json:"sessions"`
-	// Round is raw, so that a round of null or 1.5 is a problem and not 0.
-	Round   json.RawMessage `json:"round"`
-	Story   map[string]any  `json:"story"`
-	Reviews []struct {
+	Sessions []SessionTitle  `json:"sessions"`
+	Round    json.RawMessage `json:"round"`
+	Story    map[string]any  `json:"story"`
+	Reviews  []struct {
 		Run      int    `json:"run"`
 		BlockRun int    `json:"block_run"`
 		Session  string `json:"session"`
@@ -69,8 +62,7 @@ type checkedFinding struct {
 }
 
 type checkedEvent struct {
-	Type string `json:"type"`
-	// Run is the run of a refound event.
+	Type       string   `json:"type"`
 	Run        *int     `json:"run"`
 	Decision   string   `json:"decision"`
 	Asks       string   `json:"asks"`
@@ -83,8 +75,6 @@ func (f checkedFinding) has(eventType string) bool {
 	return slices.ContainsFunc(f.Events, func(e checkedEvent) bool { return e.Type == eventType })
 }
 
-// fixStands is true when a fix event comes after the last refound event:
-// record.md counts a fix only when no later run reports the finding again.
 func (f checkedFinding) fixStands() bool {
 	types := make([]string, len(f.Events))
 	for i, e := range f.Events {
@@ -93,17 +83,11 @@ func (f checkedFinding) fixStands() bool {
 	return fixAfterRefound(types)
 }
 
-// placedEvent is the type of an event and its place: the seq of its first
-// evidence in the digest.
 type placedEvent struct {
 	kind  string
 	place int
 }
 
-// fixCovers is true when a fix event and the commit at the place commit
-// have no refound event between them. Then a Review-Findings trailer of the
-// commit needs no fix of its own; a fix before a later run found the
-// finding again does not cover a commit after that run.
 func fixCovers(events []placedEvent, commit int) bool {
 	events = slices.Clone(events)
 	slices.SortStableFunc(events, func(a, b placedEvent) int { return cmp.Compare(a.place, b.place) })
@@ -134,8 +118,6 @@ func fixAfterRefound(types []string) bool {
 	return fix > refound
 }
 
-// inRun is true when f is a finding of run: its own run, or a run that
-// found it again.
 func (f checkedFinding) inRun(run int) bool {
 	if f.Run != nil && *f.Run == run {
 		return true
@@ -143,7 +125,6 @@ func (f checkedFinding) inRun(run int) bool {
 	return slices.ContainsFunc(f.Events, func(e checkedEvent) bool { return e.Type == "refound" && e.Run != nil && *e.Run == run })
 }
 
-// checkedBlock is the part of a solidtrace-findings block that Check reads.
 type checkedBlock struct {
 	Update   any `json:"update"`
 	Findings []struct {
@@ -154,12 +135,6 @@ type checkedBlock struct {
 
 var roundPattern = regexp.MustCompile(`^[1-9][0-9]*$`)
 
-// Check checks a record against the digest that it was made from: that each
-// value is known, that each claim cites events of the digest, that each
-// finding and decision of each block is in the record, that each outcome
-// agrees with its events, and that each acceptance criterion and decision
-// agrees with the others (acceptanceProblems). An error is a digest or a
-// record that is not valid JSON of their shape.
 func Check(digestJSON, recordJSON []byte) (CheckResult, error) {
 	var d Digest
 	if err := json.Unmarshal(digestJSON, &d); err != nil {
@@ -201,9 +176,8 @@ func Check(digestJSON, recordJSON []byte) (CheckResult, error) {
 }
 
 type checker struct {
-	d Digest
-	r checkedRecord
-	// seq is the place of each uuid in the digest.
+	d   Digest
+	r   checkedRecord
 	seq map[string]int
 	res CheckResult
 }
@@ -278,8 +252,6 @@ func (c *checker) finding(f checkedFinding) {
 		c.problem("%s: the outcome is fixed, and a later run found it again", id)
 	}
 	if need, ok := outcomeDecision[f.Outcome]; ok {
-		// record.md: a finding is also deferred when the person said to do
-		// it later.
 		personDefers := f.Outcome == "deferred" &&
 			slices.ContainsFunc(f.Events, func(e checkedEvent) bool { return e.Type == "person" && e.Asks == "defer" })
 		switch {
@@ -313,10 +285,6 @@ func (c *checker) finding(f checkedFinding) {
 	}
 }
 
-// blocks checks that each finding of each block, update blocks too, is in
-// the record, with at least as many block events that cite the block as
-// the block gives. The findings of an update block must be findings of
-// the run that it names, from the same writer.
 func (c *checker) blocks() {
 	runs := c.runs()
 	for _, e := range c.d.Events {
@@ -367,9 +335,6 @@ func (c *checker) blocks() {
 	}
 }
 
-// decisions checks that each decision of each decision block is in the
-// record, with a supersedes when the block gives one, and that each
-// decision cites events of the digest.
 func (c *checker) decisions() {
 	for _, e := range c.d.Events {
 		if e.Kind != KindFindings || !isDecisionBlock(e.Findings) {
@@ -404,14 +369,11 @@ func (c *checker) decisions() {
 	}
 }
 
-// runKey is a block's run in the transcript that wrote it.
 type runKey struct {
 	session, writer string
 	blockRun        int
 }
 
-// runs are the record's runs of each block run. Older records give a
-// subagent's block the main writer, so one key can have more runs.
 func (c *checker) runs() map[runKey][]int {
 	runs := map[runKey][]int{}
 	for _, rv := range c.r.Reviews {
@@ -421,10 +383,6 @@ func (c *checker) runs() map[runKey][]int {
 	return runs
 }
 
-// commits checks that each finding that a commit's Review-Findings trailer
-// names has a fix event that covers the commit (see fixCovers). The
-// trailer's run is the latest block of that run before the commit, in the
-// commit's session and writer: the main transcript's.
 func (c *checker) commits() {
 	for _, e := range c.d.Events {
 		for _, value := range e.ReviewFindings {
@@ -447,9 +405,6 @@ func (c *checker) commits() {
 	}
 }
 
-// runAt is the record's run of the latest block of the block run k before
-// the place at, or 0 for none. A writer can give a block run again, as an
-// older subagent with no writer of its own or a count that started again.
 func (c *checker) runAt(k runKey, at int) int {
 	run := 0
 	for _, rv := range c.r.Reviews {
@@ -473,8 +428,6 @@ func (c *checker) placed(f checkedFinding) []placedEvent {
 	return events
 }
 
-// ParseReviewFindings reads the value of a Review-Findings trailer, such as
-// "run 1: F2, F5": the block's run and the ids of its findings.
 func ParseReviewFindings(value string) (run int, ids []string, err error) {
 	head, list, _ := strings.Cut(value, ":")
 	words := strings.Fields(head)
@@ -501,8 +454,6 @@ func sessionIDs(sessions []SessionTitle) []string {
 	return slices.Compact(ids)
 }
 
-// empty is true for a JSON value that is missing, null, false, 0, "", []
-// or {}.
 func empty(v any) bool {
 	switch v := v.(type) {
 	case nil:

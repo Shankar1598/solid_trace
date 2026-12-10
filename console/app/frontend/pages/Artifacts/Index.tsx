@@ -15,7 +15,6 @@ const DESCRIPTION = 'The screenshots, videos and Markdown files that agents uplo
 
 export default function ArtifactsIndex({ groups, older, before_at, review_records_known, event_store }: ArtifactsProps) {
   const slug = usePage<SharedProps>().props.current_org?.slug ?? ''
-  // One open file for the page: each session's popup finds it only in its own files.
   const [openId, setOpenId] = useState<string | null>(null)
   return (
     <DashboardLayout>

@@ -22,18 +22,12 @@
   --accent: oklch(0.97 0 0);
   --accent-foreground: oklch(0.205 0 0);
   --destructive: oklch(0.58 0.22 27);
-  /* The tones a badge or a status takes besides destructive: Tailwind's 700s on white, 300s and 400s on black. */
   --info: oklch(50% 0.134 242.749);
   --warning: oklch(55.5% 0.163 48.998);
   --success: oklch(52.7% 0.154 150.069);
   --border: oklch(0.922 0 0);
   --input: oklch(0.922 0 0);
   --ring: oklch(0.708 0 0);
-  /*
-   * Chart series, in this order and never cycled: the dataviz skill's
-   * categorical palette, checked with its validator on the card (#ffffff).
-   * Slots 3-5 are under 3:1 on white, so a chart always has its table below.
-   */
   --chart-1: #2a78d6;
   --chart-2: #eb6834;
   --chart-3: #1baf7a;
@@ -42,14 +36,6 @@
   --chart-6: #008300;
   --chart-7: #4a3aa7;
   --chart-8: #e34948;
-  /*
-   * Shades of each slot's hue, for the groups of one column when a chart
-   * gives each of several columns a hue: 2 deeper, 3 paler, 4 deepest. Ink
-   * steps away from the card and paper towards it, so the dark theme only
-   * swaps them. The steps keep a shade 0.07 or more (OKLab) from the others
-   * of its hue on both cards; the paler shade of slot 4 is 1.75:1 on white,
-   * as slots 3-5 are under 3:1.
-   */
   --chart-ink: #000000;
   --chart-paper: #ffffff;
   --chart-1-2: color-mix(in oklab, var(--chart-1) 72%, var(--chart-ink));
@@ -76,12 +62,6 @@
   --chart-8-2: color-mix(in oklab, var(--chart-8) 72%, var(--chart-ink));
   --chart-8-3: color-mix(in oklab, var(--chart-8) 75%, var(--chart-paper));
   --chart-8-4: color-mix(in oklab, var(--chart-8) 50%, var(--chart-ink));
-  /*
-   * The Levels' colours, worn by the histogram strip and by series of Levels
-   * alike (sky, amber, red), checked with the dataviz validator in stack
-   * order. The greys step 0.15 apart in lightness so neighbours stay
-   * distinct; debug is the stronger grey, trace the fainter.
-   */
   --chart-level-trace: #a3a3a3;
   --chart-level-debug: #737373;
   --chart-level-info: oklch(68.5% 0.169 237.323);
@@ -89,12 +69,6 @@
   --chart-level-error: oklch(63.7% 0.237 25.331);
   --chart-level-fatal: oklch(44.4% 0.177 26.899);
   --chart-level-none: #d4d4d4;
-  /*
-   * The QueryEditor's colours (Tailwind's 700s on white, 300s and 400s on
-   * black): strings green and literals violet as the stream writes values,
-   * stages and keywords sky, operators pink, functions amber and bracketed
-   * names orange.
-   */
   --syntax-keyword: oklch(50% 0.134 242.749);
   --syntax-operator: oklch(52.5% 0.223 3.958);
   --syntax-function: oklch(55.5% 0.163 48.998);
@@ -102,7 +76,6 @@
   --syntax-literal: oklch(49.1% 0.27 292.581);
   --syntax-name: oklch(55.3% 0.195 38.402);
   --syntax-parameter: oklch(60.9% 0.126 221.723);
-  /* Square corners everywhere; only status dots and avatars are round (rounded-full). */
   --radius: 0;
   --sidebar: oklch(0.985 0 0);
   --sidebar-foreground: oklch(0.145 0 0);
@@ -115,14 +88,8 @@
 }
 
 .dark {
-  /*
-   * A scale of greys, not black and white: the page 0.205, the sidebar a step
-   * lighter (0.225), what floats 0.25, hover and selection 0.28. Text is soft
-   * (0.90 main, 0.65 secondary) so it does not glow on the dark page.
-   */
   --background: oklch(0.205 0 0);
   --foreground: oklch(0.90 0 0);
-  /* Panels are the page itself, outlined; only what floats (popovers, menus) is lifted. */
   --card: oklch(0.205 0 0);
   --card-foreground: oklch(0.90 0 0);
   --popover: oklch(0.25 0 0);
@@ -142,7 +109,6 @@
   --border: oklch(1 0 0 / 6%);
   --input: oklch(1 0 0 / 15%);
   --ring: oklch(0.556 0 0);
-  /* The same hues stepped for the dark card (#171717), checked there. */
   --chart-1: #3987e5;
   --chart-2: #d95926;
   --chart-3: #199e70;
@@ -151,7 +117,6 @@
   --chart-6: #008300;
   --chart-7: #9085e9;
   --chart-8: #e66767;
-  /* Shades step away from the dark card with white, towards it with black. */
   --chart-ink: #ffffff;
   --chart-paper: #000000;
   --chart-level-trace: #737373;
@@ -159,7 +124,6 @@
   --chart-level-info: oklch(68.5% 0.169 237.323);
   --chart-level-warn: oklch(76.9% 0.188 70.08);
   --chart-level-error: oklch(63.7% 0.237 25.331);
-  /* Dark red is 2.1:1 on the dark card, so fatal steps lighter than error here, as the stream's fatal text does. */
   --chart-level-fatal: oklch(80.8% 0.114 19.571);
   --chart-level-none: #454545;
   --syntax-keyword: oklch(74.6% 0.16 232.661);
@@ -169,7 +133,6 @@
   --syntax-literal: oklch(70.2% 0.183 293.541);
   --syntax-name: oklch(83.7% 0.128 66.29);
   --syntax-parameter: oklch(78.9% 0.154 211.53);
-  /* One step lighter than the page, so the sidebar separates by tone, not by a line. */
   --sidebar: oklch(0.225 0 0);
   --sidebar-foreground: oklch(0.90 0 0);
   --sidebar-primary: oklch(0.87 0 0);
@@ -181,10 +144,6 @@
 }
 
 @theme inline {
-  /*
-   * The interface (titles, navigation, buttons, labels, prose) is sans; data
-   * (timestamps, values, Log messages, Queries, IDs, code) is mono.
-   */
   --font-sans: 'IBM Plex Sans Variable', ui-sans-serif, system-ui, sans-serif;
   --font-mono: 'JetBrains Mono Variable', ui-monospace, SFMono-Regular, Menlo, monospace;
   --color-sidebar-ring: var(--sidebar-ring);
@@ -263,7 +222,6 @@
   }
 }
 
-/* A small label over a group: Settings' nav groups, an Issue's facts, the inspector's sections. */
 @utility caps-label {
   @apply text-[11px] font-medium uppercase tracking-wider text-muted-foreground;
 }

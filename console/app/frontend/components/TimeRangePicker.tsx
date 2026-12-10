@@ -21,17 +21,10 @@ import { cn } from '@/lib/utils'
 interface TimeRangePickerProps {
   range: TimeRange
   onChange: (range: TimeRange) => void
-  /** The Retention in days: longer ranges are turned away, since their Logs are gone. */
   retentionDays?: number
   className?: string
 }
 
-/**
- * The time range of the Logs explorer, Dashboards and Monitors: a button
- * naming the range, opening quick ranges (one click picks one), a box for
- * typed ranges such as `2h` or `yesterday`, and start and end dates in local
- * time.
- */
 export function TimeRangePicker({ range, onChange, retentionDays, className }: TimeRangePickerProps) {
   const [open, setOpen] = useState(false)
   const label = rangeLabel(range, new Date())
@@ -58,7 +51,6 @@ export function TimeRangePicker({ range, onChange, retentionDays, className }: T
             initialFocus={typedBox}
             className="flex max-h-(--available-height) w-[min(20rem,calc(100vw-1rem))] flex-col overflow-y-auto bg-popover text-xs text-popover-foreground shadow-md ring-1 ring-foreground/10 outline-none"
           >
-            {/* Mounted per opening, so each starts from the range as it is. */}
             {open && <PickerForm range={range} retentionDays={retentionDays} onPick={pick} onCancel={() => setOpen(false)} />}
           </Popover.Popup>
         </Popover.Positioner>
@@ -82,7 +74,6 @@ function PickerForm({ range, retentionDays, onPick, onCancel }: {
 }) {
   const now = useRef(new Date()).current
   const [typed, setTyped] = useState('')
-  // Dates the member has edited; until then they show the range typed, or the current one.
   const [dates, setDates] = useState<{ start: string; end: string } | null>(null)
 
   const parsed = parseRange(typed, now)
@@ -91,7 +82,6 @@ function PickerForm({ range, retentionDays, onPick, onCancel }: {
   const start = dates?.start ?? localInput(shown.from)
   const end = dates?.end ?? localInput(shown.to)
 
-  // What Apply would pick: the typed range, else the edited dates.
   const choice: Parsed | null = parsed ?? (dates ? absoluteFromInputs(dates.start, dates.end) : null)
   const tooLong = choice && 'range' in choice && longerThan(choice.range, retentionDays)
   const problem = choice && 'error' in choice ? choice.error : tooLong ? retentionNote(retentionDays!) : null
@@ -192,7 +182,6 @@ function DateInput({ label, value, onChange }: { label: string; value: string; o
 const INPUT = 'h-8 w-full border bg-background px-2 text-xs outline-none placeholder:text-muted-foreground focus:border-ring'
 const QUICK = 'h-8 border px-1 text-xs outline-none focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring/50'
 
-/** What a typed range reads as: its name, and the times it covers now. */
 function reading(range: TimeRange, now: Date): string {
   if (range.kind === 'absolute') return rangeLabel(range, now)
   const { from } = resolveRange(range, now)

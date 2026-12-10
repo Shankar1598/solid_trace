@@ -10,20 +10,12 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// endedExecution is an ended Execution of a Run, as the store keeps it.
 type endedExecution struct {
 	id, endReason, form, by, lost, notSaved string
-	// started is false for an Execution that did not start.
-	started bool
-	// worked is true when its harness or its terminal started: the end
-	// has an exit code.
-	worked bool
+	started                                 bool
+	worked                                  bool
 }
 
-// The Restore of a new Execution after a take-over: the walk over the
-// Run's ended Executions, newest first, passes over an Execution that
-// changed no saved work, or whose work can be lost. It stops at an
-// Execution that worked, and whose end kept its work.
 func TestTheRestoreAfterATakeOver(t *testing.T) {
 	takeOver := endedExecution{id: "t1", endReason: dispatcherapi.EndSessionEnded, form: dispatcherapi.FormInteractive,
 		by: "ana@example.com", started: true, worked: true}
@@ -45,8 +37,7 @@ func TestTheRestoreAfterATakeOver(t *testing.T) {
 	restoreOfT2AndT1 := &dispatcherapi.Restore{Reason: dispatcherapi.TakeOverEnded, Executions: []string{"t2", "t1"},
 		By: "ben@example.com"}
 	for _, c := range []struct {
-		name string
-		// executions are the Run's ended Executions, oldest first.
+		name       string
 		executions []endedExecution
 		want       *dispatcherapi.Restore
 	}{
@@ -128,7 +119,6 @@ func TestTheRestoreAfterATakeOver(t *testing.T) {
 				got.By != c.want.By || got.SaveFailed != c.want.SaveFailed {
 				t.Fatalf("the Restore is %+v, want %+v", got, c.want)
 			}
-			// The end of the newest Execution that the Restore names.
 			if want := endOf(c.executions, c.want.Executions[0], at); !got.LostAt.Equal(want) {
 				t.Errorf("the Restore's time is %s, want %s", got.LostAt, want)
 			}
@@ -136,21 +126,15 @@ func TestTheRestoreAfterATakeOver(t *testing.T) {
 	}
 }
 
-// endOf is the end time that TestTheRestoreAfterATakeOver gives the
-// Execution id.
 func endOf(executions []endedExecution, id string, at time.Time) time.Time {
 	i := slices.IndexFunc(executions, func(e endedExecution) bool { return e.id == id })
 	return at.Add(time.Duration(i)*time.Minute + 30*time.Second)
 }
 
-// The ends that the Dispatcher keeps, through a hand-back: a failed save
-// at the end of the take-over is in the Restore. The take-over stays in
-// the Restore when the wrapper of the next Execution dies in its setup,
-// and when the setup of the one after it fails.
 func TestTheRestoreKeepsTheSaveOfATakeOverUntilAnExecutionWorks(t *testing.T) {
 	w := newAdminWorld(t)
 	handBackPeople(w)
-	takenOverRun(t, w, "0.28.0")
+	takenOverRun(t, w)
 	s := w.d.store
 	if rec := handBackCall(w, "stk_ana", "r-1", `{"text":"Go on"}`); rec.Code != 200 {
 		t.Fatal(rec.Code, rec.Body)

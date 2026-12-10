@@ -16,9 +16,6 @@ import (
 	"github.com/solidtrace/factory/wrapper"
 )
 
-// stopStep ends the agent's turn: the harness runs the wrapper's Stop
-// hook, and after the n-th refusal it plays replies[n] (the last one again
-// after more refusals).
 func stopStep(replies ...[]string) string {
 	var rs [][]json.RawMessage
 	for _, r := range replies {
@@ -32,8 +29,6 @@ func stopStep(replies ...[]string) string {
 	return string(b)
 }
 
-// feedback is the Stop hook feedback that the agent got, from the Run's
-// transcript as SolidTrace stores it: one text for each refusal.
 func feedback(t *testing.T, env *factorytest.Env) []string {
 	t.Helper()
 	session := firstToken(t, env).AgentSessionIDs[0]
@@ -52,8 +47,6 @@ func feedback(t *testing.T, env *factorytest.Env) []string {
 	return texts
 }
 
-// kindsOf names each refusal: "background tasks", "no report" or "tasks in
-// progress".
 func kindsOf(t *testing.T, texts []string) []string {
 	t.Helper()
 	var kinds []string
@@ -185,8 +178,6 @@ func TestTheRefusalForBackgroundTasksNamesHowManyRun(t *testing.T) {
 	}
 }
 
-// A new turn can refuse again for background tasks: here a turn that the
-// harness starts by itself after the first result, while the wrapper ends.
 func TestANewTurnRefusesAgainForBackgroundTasks(t *testing.T) {
 	env, ana := newEnv(t)
 	env.Runner.Agent(takeTask, initLine(t), backgroundTasks(1), reportStep("--outcome", "done", "--summary", "Fixed"),
@@ -201,9 +192,6 @@ func TestANewTurnRefusesAgainForBackgroundTasks(t *testing.T) {
 	}
 }
 
-// A hook that has no run state allows the stop and refuses nothing: with
-// no file, a refusal could not be counted, and so never end. The outcome
-// still comes only from the report.
 func TestTheStopHookAllowsTheStopWhenItHasNoRunState(t *testing.T) {
 	dir := t.TempDir()
 	broken := filepath.Join(dir, "broken.json")
@@ -267,9 +255,6 @@ func TestTheRunStateFileIsOutsideTheCheckout(t *testing.T) {
 	}
 }
 
-// The agent can lock the run state file. A lock that it holds does not
-// hold the report's answer for long, and the Execution still ends at a
-// stop.
 func TestALockOnTheRunStateDoesNotHoldTheEndOfTheExecution(t *testing.T) {
 	env, ana := newEnv(t)
 	ben := env.Member("Ben")
@@ -280,8 +265,6 @@ func TestALockOnTheRunStateDoesNotHoldTheEndOfTheExecution(t *testing.T) {
 		reportStep("--outcome", "done", "--summary", "Fixed"), inToolCall, interrupted, thenEOF)
 	id := start(t, env, ana, "Fix the cart")
 
-	// The test holds the lock (as the agent's own process could), until
-	// the test ends: the cgroup kill does not free it.
 	deadline := time.Now().Add(30 * time.Second)
 	var path []byte
 	for len(path) == 0 {
@@ -315,7 +298,6 @@ func TestALockOnTheRunStateDoesNotHoldTheEndOfTheExecution(t *testing.T) {
 	}
 }
 
-// taskStep is a step that runs 'solidtrace task' with args.
 func taskStep(args ...string) string {
 	b, _ := json.Marshal(map[string]any{"fake": "run", "args": append([]string{"solidtrace", "task"}, args...)})
 	return string(b)
@@ -369,8 +351,6 @@ func TestADoneReportWithAnAgentTaskInProgressIsRefusedOneTimeForEachReport(t *te
 	}
 }
 
-// The hook names at most 3 Agent tasks, and allows the stop when it cannot
-// read the list.
 func TestTheStopHookReadsTheAgentTasksOfItsInput(t *testing.T) {
 	const session = "6f1c2a7e-3b4d-4e5f-8a9b-0c1d2e3f4a5b"
 	task := func(n int, state string) string {
@@ -383,11 +363,9 @@ func TestTheStopHookReadsTheAgentTasksOfItsInput(t *testing.T) {
 		task(5, "in_progress"))
 	inProgress := func(p string) error { return os.WriteFile(p, []byte(list(task(1, "in_progress"))), 0o600) }
 	cases := []struct {
-		name string
-		file func(path string) error
-		want string
-		// session is the session_id of the input ("" is the session), and
-		// relative makes the transcript_path relative to the hook's cwd.
+		name     string
+		file     func(path string) error
+		want     string
 		session  string
 		relative bool
 	}{

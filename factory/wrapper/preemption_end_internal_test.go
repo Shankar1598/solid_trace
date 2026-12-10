@@ -17,8 +17,6 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// fakeDispatcher records the wrapper's calls by verb, and answers each
-// with 204.
 type fakeDispatcher struct {
 	mu    sync.Mutex
 	calls map[string][][]byte
@@ -30,8 +28,6 @@ func (d *fakeDispatcher) got(verb string) [][]byte {
 	return d.calls[verb]
 }
 
-// executionWithDispatcher is an Execution whose client calls a fake
-// Dispatcher.
 func executionWithDispatcher(t *testing.T, boundary killBoundary) (*execution, *fakeDispatcher) {
 	t.Helper()
 	d := &fakeDispatcher{calls: map[string][][]byte{}}
@@ -52,8 +48,6 @@ func executionWithDispatcher(t *testing.T, boundary killBoundary) (*execution, *
 	return newExecution(context.Background(), cfg, newClient(cfg), dispatcherapi.Task{}, io.Discard, boundary, runUser{}), d
 }
 
-// A save that leaves out more files than the end call keeps: the end call
-// names maxSkipped of them, and a problem gives the count of the others.
 func TestTheEndCallAfterThePreemptionNamesAtMostMaxSkippedFiles(t *testing.T) {
 	e, d := executionWithDispatcher(t, &fakeBoundary{emptyAfter: 1})
 	var skipped []string
@@ -79,10 +73,6 @@ func TestTheEndCallAfterThePreemptionNamesAtMostMaxSkippedFiles(t *testing.T) {
 	}
 }
 
-// A report on the agent's socket after the preempting marker is refused
-// before the wrapper sends it: the Dispatcher gets no report call.
-// The end call after the preemption comes after the save of the Factory
-// memory, and lists the memory problems.
 func TestTheEndCallAfterThePreemptionSavesTheMemoryAndListsItsProblems(t *testing.T) {
 	e, d := executionWithDispatcher(t, &fakeBoundary{emptyAfter: 1})
 	m, fake, dir, _ := memoryOf(t)
@@ -130,9 +120,6 @@ func TestAReportAfterTheMarkerDoesNotGoToTheDispatcher(t *testing.T) {
 	}
 }
 
-// After the preemption handler, the wrapper exits with 0 only when the
-// Dispatcher took the end call and the end procedure emptied the
-// Execution's cgroup.
 func TestTheWrapperExitsWith1WhenTheEndProcedureLeftProcesses(t *testing.T) {
 	cases := []struct {
 		name       string
@@ -159,9 +146,6 @@ func TestTheWrapperExitsWith1WhenTheEndProcedureLeftProcesses(t *testing.T) {
 	}
 }
 
-// A notice in the setup, before the project directory is open: the last
-// upload has nothing to send, and the handler still ends with the end
-// call that has the preemption.
 func TestAPreemptionBeforeTheProjectDirectoryIsOpenEndsWithTheEndCall(t *testing.T) {
 	e, d := executionWithDispatcher(t, &fakeBoundary{emptyAfter: 1})
 	e.cfg.dir = t.TempDir()

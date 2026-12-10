@@ -1,6 +1,3 @@
-//! The VRL runtime behind EventStore's `vrl` Go package. Go calls the
-//! `st_vrl_*` functions over cgo; see `../vrl.h` for the contract.
-//!
 //! Every export catches panics: one must never unwind into Go.
 
 use std::any::Any;
@@ -26,7 +23,6 @@ const MAX_DEPTH: usize = 64;
 /// The msgpack timestamp extension type, as Go writes time.Time.
 const TIMESTAMP: i8 = -1;
 
-/// A byte buffer Rust allocated and Go hands back to `st_vrl_buf_free`.
 #[repr(C)]
 pub struct Buf {
     ptr: *mut u8,
@@ -44,7 +40,6 @@ impl Buf {
     }
 }
 
-/// A compiled program and what it runs with.
 pub struct Compiled {
     program: Program,
     timezone: TimeZone,
@@ -56,7 +51,6 @@ fn functions() -> Vec<Box<dyn Function>> {
     functions
 }
 
-/// Keeps panics off stderr: each one is reported as a failure instead.
 fn quiet_panics() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| panic::set_hook(Box::new(|_| {})));
@@ -79,10 +73,6 @@ unsafe fn bytes<'a>(ptr: *const u8, len: usize) -> &'a [u8] {
     }
 }
 
-/// Compiles `source`. Returns the program, or null when it has errors. Writes
-/// its diagnostics (errors, or the program's warnings) to `diagnostics` as a
-/// msgpack array of maps.
-///
 /// # Safety
 /// `source` points to `len` readable bytes, and `diagnostics` to a `Buf`
 /// the caller frees with `st_vrl_buf_free`.
@@ -108,7 +98,7 @@ pub unsafe extern "C" fn st_vrl_compile(
         ),
     };
     let encoded = panic::catch_unwind(AssertUnwindSafe(|| encode_diagnostics(&source, &list)))
-        .unwrap_or_else(|_| vec![0x90]); // an empty msgpack array
+        .unwrap_or_else(|_| vec![0x90]);
     unsafe { *diagnostics = Buf::from_vec(encoded) };
     match compiled {
         Some(compiled) => Box::into_raw(Box::new(compiled)),
@@ -172,12 +162,6 @@ fn encode_diagnostics(source: &str, list: &[Diagnostic]) -> Vec<u8> {
     out
 }
 
-/// Runs a program on Logs. `logs` is a msgpack array of bin, each one Log's
-/// msgpack map. Writes one outcome per Log to `outcomes`, as a msgpack
-/// array: `[0, log]` kept, `[1]` dropped by abort, `[2, error]` failed.
-/// Returns 0, or 1 with the error text in `outcomes` when the whole call
-/// fails.
-///
 /// # Safety
 /// `compiled` came from `st_vrl_compile` and isn't freed until this returns,
 /// `logs` points to `len` readable bytes, and `outcomes` to a `Buf` the
@@ -217,14 +201,12 @@ fn run(compiled: &Compiled, mut logs: &[u8]) -> Result<Vec<u8>, String> {
         let (log, rest) = logs.split_at(len);
         logs = rest;
         scratch.clear();
-        // Each Log's outcome goes to scratch first, so a panic part way
-        // through never leaves half an outcome in out.
         match panic::catch_unwind(AssertUnwindSafe(|| {
             run_one(compiled, &mut runtime, log, &mut scratch)
         })) {
             Ok(()) => out.extend_from_slice(&scratch),
             Err(payload) => {
-                runtime = Runtime::default(); // it may hold half-set variables
+                runtime = Runtime::default();
                 write_failed(&mut out, &panic_text(payload));
             }
         }
@@ -336,7 +318,6 @@ fn to_float(f: f64) -> Result<Value, String> {
         .map_err(|_| "the Log holds NaN".to_string())
 }
 
-/// Reads msgpack's timestamp extension in its 4, 8 and 12 byte forms.
 fn timestamp(b: &[u8]) -> Option<DateTime<Utc>> {
     let (secs, nanos) = match b.len() {
         4 => (u32::from_be_bytes(b.try_into().ok()?) as i64, 0),
@@ -362,7 +343,6 @@ fn encode_value(out: &mut Vec<u8>, value: &Value, depth: usize) -> Result<(), St
     match value {
         Value::Null => rmp::encode::write_nil(out).unwrap(),
         Value::Boolean(b) => rmp::encode::write_bool(out, *b).unwrap(),
-        // Always int64 and float64, which Go decodes as such.
         Value::Integer(n) => rmp::encode::write_i64(out, *n).unwrap(),
         Value::Float(f) => rmp::encode::write_f64(out, f.into_inner()).unwrap(),
         Value::String(s) => rmp::encode::write_str(out, s).unwrap(),
@@ -390,8 +370,6 @@ fn encode_value(out: &mut Vec<u8>, value: &Value, depth: usize) -> Result<(), St
     Ok(())
 }
 
-/// Frees a program `st_vrl_compile` returned. Null is ignored.
-///
 /// # Safety
 /// `compiled` is null or came from `st_vrl_compile`, and isn't used again.
 #[unsafe(no_mangle)]
@@ -403,8 +381,6 @@ pub unsafe extern "C" fn st_vrl_program_free(compiled: *mut Compiled) {
     }
 }
 
-/// Frees a buffer Rust returned.
-///
 /// # Safety
 /// `buf` came from this library, and isn't used again.
 #[unsafe(no_mangle)]

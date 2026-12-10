@@ -10,7 +10,6 @@ import { TRACE_ID, tracePath } from '@/lib/traces'
 import { Issue, Event } from '@/types'
 import { BreadcrumbsList } from './BreadcrumbsList'
 
-/** The id of the trace the Event was raised in, from its trace context, or null. */
 function traceIdOf(event: Event): string | null {
   const id = (event.event_data as { contexts?: { trace?: { trace_id?: unknown } } } | null)?.contexts?.trace?.trace_id
   return typeof id === 'string' && TRACE_ID.test(id) ? id : null
@@ -24,7 +23,6 @@ interface OverviewTabContentProps {
   current_org: { slug: string }
 }
 
-/** The frames switch's tabs, drawn as the app's segmented switches are. */
 const FRAMES_TAB = 'h-full flex-none border-0 border-l px-2.5 text-xs first:border-l-0 data-active:bg-primary data-active:text-primary-foreground dark:data-active:bg-primary dark:data-active:text-primary-foreground dark:data-active:border-transparent'
 
 export function OverviewTabContent({
@@ -216,7 +214,6 @@ export function OverviewTabContent({
         </div>
       )}
 
-      {/* Breadcrumbs Section */}
       {event && event.event_data && (event.event_data as any).breadcrumbs && (
         <BreadcrumbsList breadcrumbs={(event.event_data as any).breadcrumbs} />
       )}

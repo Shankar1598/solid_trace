@@ -10,24 +10,12 @@ import (
 	"github.com/solidtrace/event_store/storage"
 )
 
-// ScopeRunEventsWrite lets a token, the Dispatcher's, send run events to
-// its Organization's Agent Project. It starts no Run: the Dispatcher's API
-// needs the factory scope.
 const ScopeRunEventsWrite = "run_events:write"
 
-// RunEventsIngest stores the Dispatcher's batches of run events as Logs
-// (*ingest.Service).
 type RunEventsIngest interface {
 	IngestRunEvents(projectID uint32, body ingest.Body) (ingest.LogCounts, error)
 }
 
-// SendRunEvents answers POST /api/agent/v1/run-events: a batch of the
-// Dispatcher's Logs, a JSON array, one object or NDJSON, as the JSON Log
-// route takes them. Each run event has the Attributes run.id and run.seq;
-// a Log with no run.id is one of the Dispatcher's warnings. They are stored
-// in the token's Organization's Agent Project. The answer is that of the
-// JSON Log route: a 200 means that the Logs are stored, and the counts say
-// which were dropped.
 func (h *AgentHandler) SendRunEvents(c *fiber.Ctx) error {
 	token := agentToken(c)
 	projectID, on, err := h.settings.AgentProject(token.Organization.ID)

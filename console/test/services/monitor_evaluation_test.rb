@@ -4,10 +4,6 @@ require "test_helper"
 require "active_job/test_helper"
 require "webmock/minitest"
 
-# Runs Monitors through MonitorEvaluation.run with EventStore stubbed
-# (WebMock) and the clock fixed, and observes what a member and an
-# Integration would: the Monitor, its states and runs, and the
-# Notifications written.
 class MonitorEvaluationTest < ActiveSupport::TestCase
   include ActiveJob::TestHelper
   include ActiveSupport::Testing::TimeHelpers
@@ -35,10 +31,6 @@ class MonitorEvaluationTest < ActiveSupport::TestCase
   teardown do
     travel_back
   end
-
-  # ---------------------------------------------------------------------------
-  # Threshold: transitions
-  # ---------------------------------------------------------------------------
 
   test "a Threshold run reads [now - range - 60 s, now - 60 s) with the run timeout" do
     monitor = threshold_monitor(range_minutes: 15)
@@ -114,10 +106,6 @@ class MonitorEvaluationTest < ActiveSupport::TestCase
     assert Notification.sole.status_sent?
   end
 
-  # ---------------------------------------------------------------------------
-  # Threshold: groups
-  # ---------------------------------------------------------------------------
-
   test "notifying by group, each row is a group keyed by its other columns" do
     monitor = threshold_monitor(notify_by_group: true)
     api = { "service" => "api" }.to_json
@@ -147,7 +135,6 @@ class MonitorEvaluationTest < ActiveSupport::TestCase
     assert_equal 189, monitor.runs.sole.firing
 
     travel 1.minute
-    # Every number grows by one; s0 to s9 (ok) and s199 (firing) are gone; s200 is new.
     answer_table(rows.call((10..198).to_a + [ 200 ], 1), columns: [ SERVICE, COUNT_COLUMN ])
     writes = []
     counting = ->(*, payload) { writes << payload[:sql] if payload[:sql].match?(/\A\s*(INSERT|UPDATE|DELETE)\b.*monitor_states/im) }
@@ -407,10 +394,6 @@ class MonitorEvaluationTest < ActiveSupport::TestCase
     assert monitor.states.all?(&:status_ok?)
   end
 
-  # ---------------------------------------------------------------------------
-  # Threshold: comparing the change
-  # ---------------------------------------------------------------------------
-
   test "a change run reads its range, then the range just before it with what's left of the run's 30 s" do
     monitor = change_monitor(range_minutes: 15)
     asked = []
@@ -643,10 +626,6 @@ class MonitorEvaluationTest < ActiveSupport::TestCase
     assert_requested(:post, @query_url, times: 1)
   end
 
-  # ---------------------------------------------------------------------------
-  # Threshold: no data
-  # ---------------------------------------------------------------------------
-
   test "no rows are ok and send nothing" do
     monitor = threshold_monitor
     answer_table([])
@@ -676,10 +655,6 @@ class MonitorEvaluationTest < ActiveSupport::TestCase
     assert_equal [ [ "", "ok" ], [ { "service" => "api" }.to_json, "ok" ] ],
       monitor.states.order(:group_key).pluck(:group_key, :status)
   end
-
-  # ---------------------------------------------------------------------------
-  # Threshold: EventStore down
-  # ---------------------------------------------------------------------------
 
   test "EventStore down, answering 5xx or timing out records last_error, changes no state, and runs again at the next tick" do
     monitor = threshold_monitor(interval_minutes: 10)
@@ -746,10 +721,6 @@ class MonitorEvaluationTest < ActiveSupport::TestCase
     assert_match "The Query returns Logs, not a table", monitor.reload.last_error
     assert_equal 0, Notification.count + MonitorState.count
   end
-
-  # ---------------------------------------------------------------------------
-  # Threshold: held while the Logs are not complete
-  # ---------------------------------------------------------------------------
 
   test "a Threshold run asks EventStore to hold it while the Project's Logs are not complete" do
     answer_table([ [ 3 ] ])
@@ -878,10 +849,6 @@ class MonitorEvaluationTest < ActiveSupport::TestCase
     assert monitor.runs.sole.status_ok?
   end
 
-  # ---------------------------------------------------------------------------
-  # Not running
-  # ---------------------------------------------------------------------------
-
   test "the first failed run sets not_running_since, later failed runs keep it, and a run that compares clears it" do
     monitor = threshold_monitor
     stub_request(:post, @query_url).to_return(status: 503, body: "starting")
@@ -967,10 +934,6 @@ class MonitorEvaluationTest < ActiveSupport::TestCase
     evaluate(monitor)
     assert_nil monitor.reload.not_running_since
   end
-
-  # ---------------------------------------------------------------------------
-  # Threshold: SQL
-  # ---------------------------------------------------------------------------
 
   test "a SQL run reads its SQL over [now - range - 60 s, now - 60 s) on EventStore's SQL endpoint, at most 10 s" do
     monitor = sql_monitor(range_minutes: 15)
@@ -1123,10 +1086,6 @@ class MonitorEvaluationTest < ActiveSupport::TestCase
     assert_equal MonitorEvaluation::SQL_OFF, run.error
     assert_not_requested(:post, @sql_url)
   end
-
-  # ---------------------------------------------------------------------------
-  # Match
-  # ---------------------------------------------------------------------------
 
   test "a Match run reads after its cursor, keeps the new cursor and sends one message with the newest ten Logs" do
     monitor = match_monitor
@@ -1325,22 +1284,16 @@ class MonitorEvaluationTest < ActiveSupport::TestCase
     MonitorEvaluation.run(monitor.reload, Time.current)
   end
 
-  # A Monitor telling Slack, saved with the requests its Query check made
-  # forgotten.
   def threshold_monitor(**attributes)
     create(:monitor, project: @project, operator: ">", threshold: 10, integrations: [ @slack ], **attributes)
       .tap { WebMock::RequestRegistry.instance.reset! }
   end
 
-  # A Monitor comparing the change from the range just before, by service.
   def change_monitor(**attributes)
     threshold_monitor(compare: "change", baseline: "previous", operator: "rises", threshold: 50,
       notify_by_group: true, **attributes)
   end
 
-  # Answers the current range with now and the Baseline range, offset
-  # earlier (by default just before it), with before, rows of service and
-  # count_, for a Monitor of range_minutes run at the current time.
   def answer_ranges(now:, before:, range_minutes: 5, offset: range_minutes.minutes)
     to = Time.current - LogMonitor::PROCESSING_LAG
     { to => now, to - offset => before }.each do |end_at, rows|
@@ -1349,24 +1302,19 @@ class MonitorEvaluationTest < ActiveSupport::TestCase
     end
   end
 
-  # The services of a Monitor's firing groups.
   def firing_services(monitor)
     monitor.states.select(&:status_firing?).map { |state| state.group["service"] }.sort
   end
 
-  # A Monitor of one group's status, last value and last Baseline.
   def state_of(monitor)
     monitor.states.sole.then { |state| [ state.status, state.last_value, state.last_baseline ] }
   end
 
-  # A SQL Threshold monitor telling Slack, saved with SQL queries on and
-  # the requests its save check made forgotten.
   def sql_monitor(**attributes)
     stub_monitor_sql_check(@project, columns: [ SERVICE, ERRORS ])
     threshold_monitor(language: "sql", query: "SELECT service, count() AS errors FROM logs GROUP BY service", **attributes)
   end
 
-  # Answers a SQL Monitor's read with rows of service and errors.
   def answer_sql(rows, columns: [ SERVICE, ERRORS ])
     stub_request(:post, @sql_url)
       .to_return(status: 200, body: { table: { columns: columns, rows: rows, truncated: false } }.to_json)
@@ -1379,8 +1327,6 @@ class MonitorEvaluationTest < ActiveSupport::TestCase
     end
   end
 
-  # Answers a Threshold run's reads as EventStore answers a run sent with
-  # hold_if_incomplete while the Project's Logs are not complete.
   def answer_incomplete(**facts)
     stub_request(:post, @query_url).with(body: hash_including("from", "to"))
       .to_return(status: 200, body: { incomplete: facts }.to_json)
@@ -1391,8 +1337,6 @@ class MonitorEvaluationTest < ActiveSupport::TestCase
       .to_return(status: 200, body: { table: { columns: columns, rows: rows, truncated: false } }.to_json)
   end
 
-  # Answers rows once +change+ has run, as if it was made while EventStore
-  # worked on the run.
   def answer_table_while(rows, columns: [ COUNT_COLUMN ], &change)
     stub_request(:post, @query_url).with(body: hash_including("from", "to")).to_return do
       change.call
@@ -1407,7 +1351,6 @@ class MonitorEvaluationTest < ActiveSupport::TestCase
     }.to_json)
   end
 
-  # count Logs a second apart, newest first.
   def logs(count, newest: NOW - 30.seconds)
     count.times.map do |i|
       { "id" => "log-#{i}", "time" => (newest - i).iso8601, "level" => "error", "service" => "checkout",
@@ -1419,12 +1362,10 @@ class MonitorEvaluationTest < ActiveSupport::TestCase
     { errors: [ { message: message } ] }.to_json
   end
 
-  # The [from, to) the newest monitor_matched row links to.
   def matched_range
     Notification.where(kind: "monitor_matched").order(:id).last.payload.values_at("from", "to")
   end
 
-  # Each Notification written, oldest first: kind, group and value.
   def notifications
     Notification.order(:id).map { |row| [ row.kind, row.group_key, row.payload["value"] ] }
   end

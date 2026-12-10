@@ -2,8 +2,6 @@
 
 require "test_helper"
 
-# get_trace: one trace across the Organization's Projects, summarised so that
-# a large one fits an agent's context, from the builder the trace page uses.
 class McpTraceToolsTest < ActiveSupport::TestCase
   include McpTestHelper
 
@@ -43,8 +41,6 @@ class McpTraceToolsTest < ActiveSupport::TestCase
   end
 
   test "get_trace keeps a trace of 2,000 Spans within its budget, the most self time first, with its Issues and query_logs arguments" do
-    # A report: 1,500 Spans each its own, and an N+1 of 499 queries under
-    # the segment, one after another.
     spans = [ span("s0", "", "http.server", "ReportsController#show", 0, 2_000_000, 1_000) ]
     1_500.times do |i|
       spans << span(format("a%05d", i), "s0", "function", "step #{i} " + ("x" * 300), i * 1_000, 1_000 - (i % 900), 1_000 - (i % 900))
@@ -63,10 +59,6 @@ class McpTraceToolsTest < ActiveSupport::TestCase
     trace = got.json
     assert_operator got.body.bytesize, :<, 64_000, "get_trace answered #{got.body.bytesize} bytes"
     assert_equal [ TRACE_ID, true, 2_000, 2_000_000 ], trace.values_at("trace_id", "sampled", "span_count", "duration_us")
-    # The 499 queries are one row; with the segment and 1,500 steps that's
-    # 1,502 rows. Every one is on the critical path, as the steps and
-    # queries ran one after another. The answer gives 200 rows in all: its
-    # one Transaction, the first 50 of the critical path, and 149 rows.
     rows = trace["spans"]
     assert_equal [ 1, 50, 149 ], [ trace["transactions"].size, trace["critical_path"].size, rows.size ]
     assert_equal({ "transactions" => 0, "critical_path" => 1_452, "rows" => 1_353, "spans" => 2_000 - 499 - 148 },
@@ -75,8 +67,6 @@ class McpTraceToolsTest < ActiveSupport::TestCase
     assert_equal rows.map { |r| r["self_time_us"] }.sort.reverse, rows.map { |r| r["self_time_us"] }
     assert_operator rows.map { |r| r["description"].size }.max, :<=, TraceView::SUMMARY_DESCRIPTION
     assert_equal [ "s0", "a00000", "a00001" ], trace["critical_path"].first(3)
-    # Its Issues, for get_issue, and the query_logs arguments that read its
-    # Logs in each Project that has any.
     assert_equal [ { "project" => "api", "issue" => @issue.number, "title" => "Payment declined", "events" => 1, "event" => "e-1" } ],
       trace["issues"]
     assert_equal [ "api", "rates" ], trace["trace_logs"].map { |t| t.dig("arguments", "project") }

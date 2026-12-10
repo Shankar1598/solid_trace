@@ -8,13 +8,8 @@ import (
 	"github.com/solidtrace/event_store/handler"
 )
 
-// lastTwoHours is the 2 hours up to testNow. A search of busySources
-// over them reads about 3.2 GB: past a quarter of the budget, so heavy, but
-// within it.
 var lastTwoHours = struct{ from, to time.Time }{from: testNow.Add(-2 * time.Hour), to: testNow}
 
-// busyRefusalOf is a run's refusal, failing the test unless it is a busy
-// one: the message to run them one at a time, and no ways to read less.
 func busyRefusalOf(t *testing.T, what string, answer map[string]json.RawMessage) {
 	t.Helper()
 	refusal := refusalOf(t, answer)
@@ -35,8 +30,6 @@ func busyRefusalOf(t *testing.T, what string, answer map[string]json.RawMessage)
 	}
 }
 
-// heavyReadsTestEnv is a TestEnv whose Project 123 is as busy as the busiest production Project,
-// with one heavy-read slot.
 func heavyReadsTestEnv(t *testing.T) *TestEnv {
 	t.Helper()
 	env := setupTestEnv(t)
@@ -50,7 +43,6 @@ func TestAHeavyReadIsRefusedWhileAnotherRunsAndRunsOnceItEnds(t *testing.T) {
 	env := heavyReadsTestEnv(t)
 	defer env.Cleanup()
 	query := `search "timeout" | summarize count() by file`
-	// Another large Query is running.
 	release, _ := env.LogsHandler.HeavyReads.Take(123, `search "deadlock"`, lastTwoHours.from, lastTwoHours.to)
 
 	busyRefusalOf(t, "a checked run", checkedRun(t, env, query, lastTwoHours.from, lastTwoHours.to, nil))
@@ -65,12 +57,10 @@ func TestAHeavyReadIsRefusedWhileAnotherRunsAndRunsOnceItEnds(t *testing.T) {
 	}
 }
 
-// The Logs explorer runs a Query and its histogram at once.
 func TestTheHistogramOfAHeavyQueryRunsBesideItsRun(t *testing.T) {
 	env := heavyReadsTestEnv(t)
 	defer env.Cleanup()
 	query := `search "timeout"`
-	// The explorer's run of the Query is reading.
 	release, _ := env.LogsHandler.HeavyReads.Take(123, query, lastTwoHours.from, lastTwoHours.to)
 	defer release()
 
@@ -84,8 +74,6 @@ func TestTheHistogramOfAHeavyQueryRunsBesideItsRun(t *testing.T) {
 	busyRefusalOf(t, "the Query over another range", histogram(lastTwoHours.from.Add(30*time.Minute)))
 }
 
-// The Logs explorer's user edits a large search while its read runs on:
-// Console still waits on it after the browser has gone.
 func TestAnExplorerRunReplacesItsUsersOlderHeavyReadAndNoOneElses(t *testing.T) {
 	env := heavyReadsTestEnv(t)
 	defer env.Cleanup()

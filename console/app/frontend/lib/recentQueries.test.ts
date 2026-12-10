@@ -12,7 +12,6 @@ const broken: StorageLike = {
   removeItem: () => { throw new Error('SecurityError') },
 }
 
-// The viewer the tests read and record as.
 const ME = 7
 
 const ran = (query: string, at: number) => ({ query, search: `?range=1h&mode=query&q=${encodeURIComponent(query)}`, at })

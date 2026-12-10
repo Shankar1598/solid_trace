@@ -4,10 +4,6 @@ import { resolve } from 'node:path'
 import { ORG } from '../support/data'
 import { watchErrors } from '../support/screens'
 
-// Remember me on the sign-in page: unticked, the Session's cookie expires 24
-// hours from signing in; ticked, 7 days. Each run makes its own user, a
-// member of the seed Organization so that signing in lands on its Overview.
-
 const email = `flow-remember-${Date.now()}@solidtrace.local`
 const password = 'remember-password-1'
 const hour = 3600
@@ -33,7 +29,6 @@ async function signIn(page: Page, rememberMe: boolean) {
   await page.getByLabel('Email').fill(email)
   const field = page.getByLabel('Password', { exact: true })
   await field.fill(password)
-  // The eye button shows the password and hides it again.
   await expect(field).toHaveAttribute('type', 'password')
   await page.getByRole('button', { name: 'Show password' }).click()
   await expect(field).toHaveAttribute('type', 'text')

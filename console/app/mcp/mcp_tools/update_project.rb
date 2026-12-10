@@ -1,10 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # Changes a Project's settings, as its Project page does: its description and
-  # its Log and trace Retention; and the Agent Project's Artifact Retention, as
-  # Settings → Agent sessions does. For the Organization's admins
-  # (ProjectPolicy).
   class UpdateProject < Base
     description "Changes a Project's description, which says what it holds so agents can tell which Project to query, " \
                 "or how many days back its Logs and its traces' Spans are kept, or, for the Agent Project, how many days its Artifacts are kept. " \

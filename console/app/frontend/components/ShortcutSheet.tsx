@@ -2,7 +2,6 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { SHORTCUTS, keyLabel } from '@/lib/shortcuts'
 import { onMac } from './useShortcut'
 
-/** The ? sheet: every shortcut in the registry, with its keys. */
 export function ShortcutSheet({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const mac = onMac()
   return (

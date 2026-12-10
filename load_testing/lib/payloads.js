@@ -1,11 +1,4 @@
-/**
- * K6 Load Test Payload Generator
- *
- * Generates large, realistic Sentry-compatible event payloads (~8-10KB each)
- * with detailed stacktraces, breadcrumbs, contexts, and metadata.
- */
 
-// Simple random hex string generator (k6-compatible)
 function randomHex(length) {
   const chars = '0123456789abcdef';
   let result = '';
@@ -15,17 +8,14 @@ function randomHex(length) {
   return result;
 }
 
-// Generate a random integer between min and max (inclusive)
 function randomInt(min, max) {
   return Math.floor(Math.random() * (max - min + 1)) + min;
 }
 
-// Generate a UUID v4 format string
 function generateUUID() {
   return `${randomHex(8)}-${randomHex(4)}-4${randomHex(3)}-${randomHex(4)}-${randomHex(12)}`;
 }
 
-// Realistic file paths for stacktrace frames
 const FILE_PATHS = [
   'app/controllers/api/events_controller.rb',
   'app/controllers/api/v1/issues_controller.rb',
@@ -56,7 +46,6 @@ const FILE_PATHS = [
   '/usr/local/lib/ruby/3.2.0/socket.rb',
 ];
 
-// Function names for stacktrace frames
 const FUNCTION_NAMES = [
   'call', 'process', 'handle', 'execute', 'run', 'perform', 'invoke',
   'dispatch', 'route', 'render', 'validate', 'authenticate', 'authorize',
@@ -66,7 +55,6 @@ const FUNCTION_NAMES = [
   'before_action', 'after_action', 'around_action', 'rescue_from',
 ];
 
-// Error types for exceptions
 const ERROR_TYPES = [
   'ZeroDivisionError',
   'NoMethodError',
@@ -84,7 +72,6 @@ const ERROR_TYPES = [
   'Errno::ECONNREFUSED',
 ];
 
-// Error messages
 const ERROR_MESSAGES = [
   'divided by 0',
   "undefined method `foo' for nil:NilClass",
@@ -102,20 +89,15 @@ const ERROR_MESSAGES = [
   'Connection refused - connect(2) for 127.0.0.1:5432',
 ];
 
-// Breadcrumb categories
 const BREADCRUMB_CATEGORIES = [
   'http', 'navigation', 'ui.click', 'console', 'xhr', 'fetch',
   'websocket', 'query', 'redis', 'sidekiq', 'mailer',
 ];
 
-// Browser names for context
 const BROWSERS = ['Chrome', 'Firefox', 'Safari', 'Edge', 'Opera'];
 const OS_NAMES = ['macOS', 'Windows', 'Linux', 'iOS', 'Android'];
 const DEVICE_TYPES = ['Desktop', 'Mobile', 'Tablet'];
 
-/**
- * Generate a realistic stacktrace with 20-30 frames
- */
 function generateStacktrace() {
   const frameCount = randomInt(20, 30);
   const frames = [];
@@ -156,9 +138,6 @@ function generateStacktrace() {
   return { frames };
 }
 
-/**
- * Generate breadcrumbs array (10-15 entries)
- */
 function generateBreadcrumbs() {
   const count = randomInt(10, 15);
   const breadcrumbs = [];
@@ -188,9 +167,6 @@ function generateBreadcrumbs() {
   return breadcrumbs;
 }
 
-/**
- * Generate browser/OS/device contexts
- */
 function generateContexts() {
   return {
     browser: {
@@ -225,9 +201,6 @@ function generateContexts() {
   };
 }
 
-/**
- * Generate user context
- */
 function generateUser() {
   const userId = randomInt(1, 10000);
   return {
@@ -243,9 +216,6 @@ function generateUser() {
   };
 }
 
-/**
- * Generate extra data with various metadata
- */
 function generateExtra() {
   return {
     request_id: generateUUID(),
@@ -276,30 +246,20 @@ function generateExtra() {
   };
 }
 
-/**
- * Global counter for fingerprint rotation
- */
 let globalEventCounter = 0;
 let currentFingerprint = randomHex(32);
 
-/**
- * Generate or rotate fingerprint based on interval
- * @param {number} interval - How often to create a new fingerprint (-1 = never)
- */
 export function getFingerprint(interval) {
   globalEventCounter++;
 
   if (interval === -1) {
-    // Single issue scenario - always use same fingerprint
     return currentFingerprint;
   }
 
   if (interval === 1) {
-    // Per-event scenario - always new fingerprint
     return randomHex(32);
   }
 
-  // Rotate every N events
   if (globalEventCounter % interval === 1) {
     currentFingerprint = randomHex(32);
   }
@@ -307,19 +267,11 @@ export function getFingerprint(interval) {
   return currentFingerprint;
 }
 
-/**
- * Reset the global counter (useful between test runs)
- */
 export function resetCounter() {
   globalEventCounter = 0;
   currentFingerprint = randomHex(32);
 }
 
-/**
- * Generate a large, realistic Sentry-compatible event payload
- * @param {number} fingerprintInterval - How often to rotate fingerprint
- * @returns {object} Event payload object
- */
 export function generateEvent(fingerprintInterval) {
   const errorIndex = randomInt(0, ERROR_TYPES.length - 1);
   const fingerprint = getFingerprint(fingerprintInterval);
@@ -336,10 +288,8 @@ export function generateEvent(fingerprintInterval) {
     transaction: `/api/v1/projects/${randomInt(1, 100)}/events`,
     logger: 'rails',
 
-    // Custom fingerprint for issue grouping
     fingerprint: [fingerprint],
 
-    // Tags for filtering
     tags: {
       environment: 'load-test',
       server: `web-${randomInt(1, 10)}`,
@@ -351,7 +301,6 @@ export function generateEvent(fingerprintInterval) {
       k6_test: 'true',
     },
 
-    // Main error information
     exception: {
       values: [
         {
@@ -369,7 +318,6 @@ export function generateEvent(fingerprintInterval) {
       ],
     },
 
-    // Message (fallback)
     message: {
       formatted: `Error in EventsController: ${ERROR_MESSAGES[errorIndex]}`,
       message: ERROR_MESSAGES[errorIndex],
@@ -379,21 +327,16 @@ export function generateEvent(fingerprintInterval) {
     // Culprit (deprecated but included for compatibility)
     culprit: 'app/controllers/api/events_controller.rb in create',
 
-    // Detailed contexts
     contexts: generateContexts(),
 
-    // User information
     user: generateUser(),
 
-    // Breadcrumb trail
     breadcrumbs: {
       values: generateBreadcrumbs(),
     },
 
-    // Extra metadata
     extra: generateExtra(),
 
-    // Request data
     request: {
       url: `https://app.solidtrace.io/api/v1/projects/${randomInt(1, 100)}/events`,
       method: 'POST',
@@ -424,7 +367,6 @@ export function generateEvent(fingerprintInterval) {
       },
     },
 
-    // SDK information
     sdk: {
       name: 'sentry.ruby',
       version: '5.16.0',
@@ -436,7 +378,6 @@ export function generateEvent(fingerprintInterval) {
       ],
     },
 
-    // Modules/dependencies
     modules: {
       rails: '7.1.0',
       puma: '6.4.0',

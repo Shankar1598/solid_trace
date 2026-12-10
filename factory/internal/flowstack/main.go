@@ -1,45 +1,3 @@
-// Command flowstack is the factory part of the Seam 5 flow stack: the
-// real Dispatcher and the real wrapper against the real SolidTrace (the
-// dev Console and EventStore), with the Seam 3 fakes for the Runner, the
-// Harness, the Forge and the Tracker only. A Playwright flow
-// (console/e2e/flows/runs.spec.ts) builds it, starts it, and stops it.
-//
-// Its environment:
-//
-//	FLOWSTACK_CONSOLE_URL        Console (the OAuth issuer, child tokens, MCP)
-//	FLOWSTACK_INGEST_URL         EventStore's ingest (run events, uploads)
-//	DISPATCHER_SOLIDTRACE_TOKEN  the Dispatcher's API token at Console
-//
-// When it is ready, it prints one JSON line on stdout: the Dispatcher's
-// URL, the URL of its control API, and the fake Forge's token. It stops
-// when its stdin closes or at SIGTERM, and then stops each wrapper.
-//
-// The control API is for the flow only, and is not the Dispatcher's:
-//
-//	POST /repos {"name": "workspace/name"}  a repository on the fake Forge
-//	POST /push {"repo": "workspace/name", "files": {...}, "message": "..."}
-//	                                        a person's push of the files to main on the fake Forge
-//	POST /agent {"lines": [...]}            the harness script of the next Execution
-//	GET  /executions                        the Executions that the Runner started
-//	GET  /executions/<id>/output            what the Execution's wrapper wrote (its log)
-//	GET  /terminals                         the take-over terminals that hc run started, oldest first
-//	POST /terminals/<n>/type {"line": "...", "want": "...", "shell": false}
-//	                                        types a line into the nth terminal (from 1), as the person,
-//	                                        when its harness started (at once with shell, a dev
-//	                                        environment's shell), and waits until its screen holds want
-//	POST /person-tokens {"token": "...", "person": "..."}
-//	                                        a person's API token on the fake Forge
-//	GET  /pushes                            the git pushes on the fake Forge, with who pushed (the token's person)
-//	GET  /commits?repo=workspace/name&ref=  the commit of the ref, and the authors of it and its parent
-//	GET  /child-tokens                      each child token that Console made, with its scopes,
-//	                                        Agent sessions and Project limit
-//
-// "flowstack demo up" and "flowstack demo down" are the factory demo
-// (bin/factory-demo, demo.go): the same Dispatcher for a person's dev
-// stack, with Runs of different outcomes.
-//
-// The program is also the wrapper, the harness and the agent's solidtrace
-// CLI, by its program name (factorytest.MainIfAsked).
 package main
 
 import (
@@ -109,9 +67,6 @@ func run() int {
 	return 0
 }
 
-// withEnvironmentKind gives the Dispatcher the environment machine kind
-// dev-local, for the dev environments of a flow. Its VM commands do
-// nothing: each Execution is a local wrapper process.
 func withEnvironmentKind(e *factorytest.Env) {
 	e.Config.MachineKinds = append(slices.Clone(factorytest.MachineKinds),
 		dispatcher.MachineKind{Name: "dev-local", MemoryMB: 1024, Purpose: dispatcher.PurposeEnvironment, Max: 2})
@@ -172,7 +127,6 @@ func controlAPI(env *factorytest.Env, children *childTokens) http.Handler {
 		}
 		hc := env.Runner.TakeOver
 		terminal, err := hc.WaitForTerminal(n, time.Minute)
-		// A dev environment's terminal is a shell, with no harness to start.
 		if err == nil && !body.Shell {
 			_, err = hc.WaitForScreen(terminal, `"subtype":"init"`, time.Minute)
 		}
@@ -222,22 +176,15 @@ func writeJSON(w http.ResponseWriter, v any) {
 	json.NewEncoder(w).Encode(v)
 }
 
-// childToken is one child token that Console made for the Dispatcher.
 type childToken struct {
 	ID              any      `json:"id"`
 	Secret          string   `json:"secret"`
 	Scopes          []string `json:"scopes"`
 	AgentSessionIDs []string `json:"agent_session_ids"`
-	// ProjectID is the Project limit of an mcp:read token (an Issue or a
-	// Monitor Run's), and "" for a token with none.
-	ProjectID string `json:"project_id"`
-	ExpiresAt string `json:"expires_at"`
+	ProjectID       string   `json:"project_id"`
+	ExpiresAt       string   `json:"expires_at"`
 }
 
-// childTokens is the Dispatcher's transport to SolidTrace. It keeps each
-// child token that Console makes (POST /api/child_tokens), so that the
-// flow can use an Execution's token as the wrapper does. The wrapper
-// keeps it in memory only; this is the flow's one way to see it.
 type childTokens struct {
 	next http.RoundTripper
 
@@ -289,8 +236,6 @@ func (c *childTokens) RoundTrip(req *http.Request) (*http.Response, error) {
 	return resp, nil
 }
 
-// projectID is a Project limit as text: Console's ids are numbers, and the
-// request may send one as a number or as a string. Nothing gives "".
 func projectID(v any) string {
 	switch id := v.(type) {
 	case nil:
@@ -308,12 +253,7 @@ func (c *childTokens) list() []childToken {
 	return append([]childToken{}, c.tokens...)
 }
 
-// processTB is the testing.TB that factorytest needs, for a process that
-// is not a test: a failure prints its message and stops the process, and
-// the cleanups run at the end, last first. Only the methods that
-// factorytest and its fakes call are here; another method panics.
 type processTB struct {
-	// TB is nil: it gives the type testing.TB's private method.
 	testing.TB
 	mu       sync.Mutex
 	cleanups []func()
@@ -354,7 +294,6 @@ func (p *processTB) Fatalf(format string, args ...any) {
 
 func (p *processTB) Skipf(format string, args ...any) { p.Fatalf(format, args...) }
 
-// cleanup runs the cleanups one time, last first.
 func (p *processTB) cleanup() {
 	p.mu.Lock()
 	cleanups := p.cleanups

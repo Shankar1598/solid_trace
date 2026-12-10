@@ -11,8 +11,6 @@ import (
 	"github.com/solidtrace/event_store/models"
 )
 
-// The oldest waiting Log batch is the first after the Processing cursor: a
-// batch that Log processing stored but has not deleted yet does not wait.
 func TestTheOldestWaitingLogBatchIsTheFirstAfterTheCursor(t *testing.T) {
 	w, err := NewPebbleWriter(&config.Config{PebblePath: filepath.Join(t.TempDir(), "pebble")})
 	if err != nil {
@@ -47,7 +45,6 @@ func TestTheOldestWaitingLogBatchIsTheFirstAfterTheCursor(t *testing.T) {
 		t.Fatalf("Move the cursor: %v", err)
 	}
 	assertWaiting("with the cursor at the second batch, none deleted", batches[2].ID)
-	// The Overview's Health reads the same oldest waiting batch.
 	others, err := w.LogBatchesAfter(8, uuid.Nil, 100)
 	if err != nil || len(others) != 1 {
 		t.Fatalf("Expected 1 batch of Project 8, got %d (%v)", len(others), err)
@@ -62,8 +59,6 @@ func TestTheOldestWaitingLogBatchIsTheFirstAfterTheCursor(t *testing.T) {
 		t.Fatalf("Health: expected %v, got %v (%v)", want, got, err)
 	}
 
-	// As Log processing does, the batches up to the cursor are deleted, the
-	// cursor's batch too.
 	if err := w.DeleteLogBatchesUpTo(7, batches[1].ID); err != nil {
 		t.Fatalf("Delete the stored batches: %v", err)
 	}
@@ -75,11 +70,6 @@ func TestTheOldestWaitingLogBatchIsTheFirstAfterTheCursor(t *testing.T) {
 	assertWaiting("with the cursor at the last batch", uuid.Nil)
 }
 
-// A clock 10 min ahead writes a batch, and comes back. The batch id floor
-// keeps the next ids at that time, also after a restart. So the oldest
-// waiting batch's id is after now. Log processing that does not reach it
-// is behind once the batch has waited LogProcessingLag since this process
-// first read it, and a batch that it reaches starts a new wait.
 func TestABatchWhoseIdIsAheadWaitsFromWhenItWasFirstRead(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "pebble")
 	w, err := NewPebbleWriter(&config.Config{PebblePath: path})

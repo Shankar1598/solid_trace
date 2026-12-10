@@ -11,7 +11,6 @@ import (
 	"github.com/solidtrace/cli/command"
 )
 
-// cli runs solidtrace with args on a machine with no sign-in.
 func cli(t *testing.T, args ...string) (code int, stdout, stderr string) {
 	t.Helper()
 	var out, errOut bytes.Buffer
@@ -40,7 +39,6 @@ func TestHelpGivesOneLineForEachCommandAndTheNextSteps(t *testing.T) {
 	}
 }
 
-// Each command in the index has its help, which starts with its forms.
 func TestEachCommandOfTheIndexHasItsHelp(t *testing.T) {
 	_, index, _ := cli(t, "--help")
 	_, lines, _ := strings.Cut(index, "commands[26]:\n")
@@ -82,7 +80,6 @@ func TestHelpAfterTwoDashesIsAnArgument(t *testing.T) {
 	}
 }
 
-// The arguments of check are a command, so only a first -h asks for help.
 func TestHelpOfCheckIsOnlyAFirstHelpFlag(t *testing.T) {
 	if code, out, _ := cli(t, "check", "-h"); code != 0 || !strings.HasPrefix(out, "solidtrace check [COMMAND...]\n") {
 		t.Errorf("check -h: exit %d\n%s", code, out)
@@ -92,7 +89,6 @@ func TestHelpOfCheckIsOnlyAFirstHelpFlag(t *testing.T) {
 	}
 }
 
-// The hook command reads its input on stdin; its help must not wait for it.
 func TestCaptureHelpDoesNotReadStdin(t *testing.T) {
 	stdin, writer := io.Pipe()
 	defer writer.Close()
@@ -147,8 +143,6 @@ func TestVersion(t *testing.T) {
 	}
 }
 
-// A wrong call prints the help of its verb on stderr, after the error
-// line when there is one, with exit 2.
 func TestAWrongCallPrintsTheHelpOfItsVerb(t *testing.T) {
 	for _, c := range []struct {
 		verb  string

@@ -14,17 +14,12 @@ import (
 	"github.com/solidtrace/factory/internal/factorytest"
 )
 
-// factoryFile is the path of the factory file in a folder ("" is the
-// root).
 func factoryFile(folder string) string { return filepath.Join(folder, ".solidtrace/factory.toml") }
 
-// reportsDone is an agent that reports done at once.
 func reportsDone() []string {
 	return []string{takeTask, reportStep("--outcome", "done", "--summary", "Done"), reply, result, waitForEnd}
 }
 
-// runDone starts a Run of the Project shop with flags, waits until it is
-// done, and gives its one Execution.
 func runDone(t *testing.T, env *factorytest.Env, ana *factorytest.Person, flags ...string) dispatcherapi.Execution {
 	t.Helper()
 	env.Runner.Agent(reportsDone()...)
@@ -55,7 +50,6 @@ func TestAChangeOnABranchAppliesOnlyAfterAMergeToTheDefaultBranch(t *testing.T) 
 	env.Forge.Push("example/shop", "main", map[string]string{factoryFile(""): `machine_kind = "standard"`}, "A factory file")
 	env.Forge.Push("example/shop", "feature", map[string]string{factoryFile(""): `machine_kind = "large"`}, "A bigger machine")
 
-	// Also a Run whose base branch is the branch.
 	if kind := env.Runner.MachineKind(runDone(t, env, ana, "--branch", "feature").ID); kind != "standard" {
 		t.Errorf("before the merge, the machine kind is %q, want the default branch's standard", kind)
 	}
@@ -89,7 +83,6 @@ command = "golangci-lint run"
 	id := start(t, env, ana, "Fix the cart")
 	execution := waitFor(t, env, ana, id, dispatcherapi.StateRunning).Executions[0].ID
 
-	// The task call again, as the wrapper: it gives the same task.
 	a := env.API(env.Runner.Identity(factorytest.Workload(execution)), "POST", "/api/v1/executions/"+execution+"/task",
 		map[string]string{})
 	if a.Status != http.StatusOK {
@@ -191,7 +184,6 @@ func TestAFactoryFileWithAnErrorFailsTheRunWithAClearReason(t *testing.T) {
 
 func TestAFactoryFileThatTheForgeDoesNotGiveFailsTheRunWithTheReason(t *testing.T) {
 	env, ana := newEnv(t)
-	// The connection's token is not the Forge's token.
 	if a := env.Admin().API("PUT", "/api/v1/connections/"+factorytest.ForgeConnection, map[string]string{
 		"kind": "bitbucket", "token": "a-token-that-the-forge-refuses"}); a.Status/100 != 2 {
 		t.Fatalf("save the connection: %d %s", a.Status, a.Body)
@@ -273,13 +265,10 @@ func TestTheAllowlistHoldsTheDefaultListAndTheExtraHostsOfEachRepositoryThatAPro
 		t.Errorf("Squid got %d reloads for the first allowlist", reloads)
 	}
 
-	env.Forge.Push("example/shop", "main", map[string]string{factoryFile(""):
-	// A wildcard, and a host that it matches already.
-	`allowed_hosts = ["api.stripe.com", "*.Example.com", "www.example.com"]`}, "Extra hosts")
+	env.Forge.Push("example/shop", "main", map[string]string{factoryFile(""): `allowed_hosts = ["api.stripe.com", "*.Example.com", "www.example.com"]`}, "Extra hosts")
 	env.Forge.Push("example/admin", "main", map[string]string{factoryFile(""): `allowed_hosts = ["api.stripe.com", ".sentry.io"]`},
 		"Extra hosts")
 
-	// The agent of the Run has its repository's hosts already.
 	env.Runner.Agent(takeTask, shell(`grep -qx api.stripe.com `+env.Config.SquidAllowlist+` && `+
 		`solidtrace report --outcome done --summary "Reached it"`), reply, result, waitForEnd)
 	waitFor(t, env, ana, start(t, env, ana, "Fix the cart"), dispatcherapi.StateDone)
@@ -291,7 +280,6 @@ func TestTheAllowlistHoldsTheDefaultListAndTheExtraHostsOfEachRepositoryThatAPro
 		t.Errorf("Squid got %d reloads after a change, want %d", got, reloads+1)
 	}
 
-	// The same hosts again: no change, no reload.
 	runDone(t, env, ana)
 	env.Restart()
 	if got := env.SquidReloads(); got != reloads+1 {
@@ -310,7 +298,6 @@ func TestTheAllowlistHoldsTheDefaultListAndTheExtraHostsOfEachRepositoryThatAPro
 		t.Errorf("after a Run of admin, the allowlist is\n%s\nwant\n%s", got, both)
 	}
 
-	// A repository that no Project names now gives no host.
 	env.Forge.AddRepo("example/other", nil)
 	if a := env.Admin().API("PUT", "/api/v1/projects/admin/settings", map[string]string{
 		"repository": "bitbucket.org/example/other", "connection": factorytest.ForgeConnection}); a.Status != http.StatusOK {
@@ -336,8 +323,6 @@ func TestOrphanedSettingsGiveNoHostsToTheAllowlist(t *testing.T) {
 		t.Fatalf("after a Run of shop, the allowlist has no api.stripe.com:\n%s", env.Allowlist())
 	}
 
-	// SolidTrace deletes the Project, and the next list of the settings
-	// marks them orphaned. No live Execution holds the host.
 	env.SolidTrace.DeleteProject(factorytest.Organization.Slug, shop.ID)
 	var list dispatcherapi.ProjectList
 	ana.API("GET", "/api/v1/projects", nil).JSON(t, &list)
@@ -420,7 +405,6 @@ func TestAFailedSquidReloadFailsARunThatNeedsAnExtraHostAndTheNextChangeReloadsA
 		t.Fatal(err)
 	}
 
-	// A Run with no extra host does not need the reload.
 	runDone(t, env, ana)
 
 	for _, file := range []string{docsServer, `allowed_hosts = ["api.stripe.com"]`} {

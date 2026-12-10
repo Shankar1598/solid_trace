@@ -17,11 +17,6 @@ import (
 	"github.com/solidtrace/event_store/storage"
 )
 
-// TestAStartAfterAnIngestGapHoldsARunThatAsks starts EventStore on a Pebble
-// whose last ingest heartbeat is 2 min old, as after ingest was down for
-// 2 min. Through the query port, a Query that asks for hold_if_incomplete
-// answers {"incomplete"} with ingest_gap until about 2 min after the start,
-// and a Query that does not ask answers its table.
 func TestAStartAfterAnIngestGapHoldsARunThatAsks(t *testing.T) {
 	logger.Init()
 	resetTestDB(t)
@@ -54,7 +49,6 @@ func TestAStartAfterAnIngestGapHoldsARunThatAsks(t *testing.T) {
 		} `json:"incomplete"`
 		Table json.RawMessage `json:"table"`
 	}
-	// run answers 0 while the query port takes no connections.
 	run := func(hold bool) (int, answer, string) {
 		now := time.Now()
 		raw, _ := json.Marshal(thresholdRun{
@@ -76,7 +70,6 @@ func TestAStartAfterAnIngestGapHoldsARunThatAsks(t *testing.T) {
 		return status, got, body
 	}
 
-	// The query port answers 503 until the ClickHouse start has passed.
 	deadline := time.Now().Add(60 * time.Second)
 	status, got, body := run(false)
 	for status != 200 && time.Now().Before(deadline) {
@@ -99,12 +92,6 @@ func TestAStartAfterAnIngestGapHoldsARunThatAsks(t *testing.T) {
 	}
 }
 
-// TestTheLastIngestHeartbeatIsWrittenAsIngestCloses stops EventStore while
-// its start waits for a ClickHouse that takes connections and never
-// answers, so the rest of the shutdown takes seconds. The last ingest
-// heartbeat is about the time that ingest closed, not the end of the
-// shutdown: so the next start measures its gap from the close. The whole
-// shutdown fits Docker's 10 s stop grace period.
 func TestTheLastIngestHeartbeatIsWrittenAsIngestCloses(t *testing.T) {
 	logger.Init()
 	resetTestDB(t)

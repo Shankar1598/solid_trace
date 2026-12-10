@@ -1,7 +1,3 @@
-// Package fakerunner is the fake Runner of Seam 3. In place of Nomad, it
-// starts the wrapper of each Execution as a local process, reports the
-// Execution's state changes and its end, stops it, and loses the machine
-// when a test asks.
 package fakerunner
 
 import (
@@ -18,56 +14,41 @@ import (
 	"time"
 )
 
-// State is the state of an Execution on the Runner.
 type State string
 
 const (
 	Pending  State = "pending"
 	Running  State = "running"
-	Complete State = "complete" // the wrapper exited with code 0
-	Failed   State = "failed"   // the wrapper exited with another code, or did not start
-	Lost     State = "lost"     // the machine went with no notice
+	Complete State = "complete"
+	Failed   State = "failed"
+	Lost     State = "lost"
 )
 
-// Ended tells if the state is an end.
 func (s State) Ended() bool { return s == Complete || s == Failed || s == Lost }
 
-// Execution is what the Dispatcher gives the Runner to start.
 type Execution struct {
 	ID  string
-	Env []string // added to the Runner's environment for the wrapper
+	Env []string
 }
 
-// Event is one state change of an Execution.
 type Event struct {
 	Execution string
 	State     State
-	ExitCode  int  // when the state is Complete or Failed
-	Stopped   bool // the end came from Stop
+	ExitCode  int
+	Stopped   bool
 	Err       string
 	At        time.Time
 }
 
-// Options configure the Runner.
 type Options struct {
-	// Command is the wrapper program and its arguments. Required.
-	Command []string
-	// Env is the base environment of each wrapper (default os.Environ()).
-	Env []string
-	// Dir is where each Execution gets its own directory <Dir>/<id> with
-	// its output file, and its working directory <Dir>/<id>/alloc/task
-	// (default a temp directory that Close removes).
-	Dir string
-	// KillTimeout is the time from SIGTERM to SIGKILL on Stop (default 5 s).
+	Command     []string
+	Env         []string
+	Dir         string
 	KillTimeout time.Duration
 }
 
-// MarkEnv is the environment variable that marks each process of an
-// Execution, as a cgroup marks the processes of a Nomad task. A process
-// keeps it when it goes to a process group or a session of its own.
 const MarkEnv = "FAKERUNNER_EXECUTION"
 
-// Runner runs Executions as local processes.
 type Runner struct {
 	opts    Options
 	tempDir string
@@ -79,7 +60,7 @@ type Runner struct {
 }
 
 type proc struct {
-	mark    string // the value of MarkEnv for this Execution
+	mark    string
 	cmd     *exec.Cmd
 	state   State
 	stopped bool
@@ -87,7 +68,6 @@ type proc struct {
 	done    chan struct{}
 }
 
-// New makes a Runner.
 func New(opts Options) (*Runner, error) {
 	if len(opts.Command) == 0 {
 		return nil, errors.New("fakerunner: Options.Command is required")
@@ -110,8 +90,6 @@ func New(opts Options) (*Runner, error) {
 	return r, nil
 }
 
-// Dispatch starts the Execution's wrapper. The Execution is pending, then
-// running; its end comes as an event.
 func (r *Runner) Dispatch(ctx context.Context, e Execution) error {
 	r.mu.Lock()
 	if _, ok := r.procs[e.ID]; ok || e.ID == "" {
@@ -124,8 +102,6 @@ func (r *Runner) Dispatch(ctx context.Context, e Execution) error {
 	r.record(e.ID, Event{State: Pending})
 	r.mu.Unlock()
 
-	// Others can reach the directory (a wrapper as root gives the run user
-	// its agent's socket there), and only its user changes it.
 	if err := os.MkdirAll(dir, 0o711); err != nil {
 		return r.failStart(e.ID, p, err)
 	}
@@ -133,10 +109,6 @@ func (r *Runner) Dispatch(ctx context.Context, e Execution) error {
 	if err != nil {
 		return r.failStart(e.ID, p, err)
 	}
-	// The working directory is the task's own, in a directory that only
-	// the wrapper's user (root on an agent machine) reaches, as Nomad's
-	// task directory <data_dir>/alloc/<id>/<task> is: the run user cannot
-	// even stat it.
 	task := filepath.Join(dir, "alloc", "task")
 	if err := os.MkdirAll(task, 0o700); err != nil {
 		return r.failStart(e.ID, p, err)
@@ -145,8 +117,6 @@ func (r *Runner) Dispatch(ctx context.Context, e Execution) error {
 	cmd.Dir = task
 	cmd.Env = append(append(append([]string{}, r.opts.Env...), e.Env...), MarkEnv+"="+p.mark)
 	cmd.Stdout, cmd.Stderr = out, out
-	// A process group of its own, and the mark, so that a kill takes each
-	// process of the Execution.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := cmd.Start(); err != nil {
 		out.Close()
@@ -190,7 +160,6 @@ func (r *Runner) wait(id string, p *proc, out *os.File) {
 	r.record(id, ev)
 }
 
-// record keeps an event. The caller holds r.mu.
 func (r *Runner) record(id string, ev Event) {
 	ev.Execution, ev.At = id, time.Now()
 	if p := r.procs[id]; p != nil {
@@ -200,10 +169,6 @@ func (r *Runner) record(id string, ev Event) {
 	r.changed.Broadcast()
 }
 
-// Stop asks the wrapper to stop (SIGTERM to the wrapper only, so that its
-// child processes still run while it stops them), and kills each process
-// of the Execution after the kill timeout, as Nomad stops a task. It
-// returns when the Execution ended.
 func (r *Runner) Stop(ctx context.Context, id string) error {
 	r.mu.Lock()
 	p, ok := r.procs[id]
@@ -226,8 +191,6 @@ func (r *Runner) Stop(ctx context.Context, id string) error {
 	return nil
 }
 
-// Signal sends sig to the Execution's wrapper only, as the machine's
-// shutdown does before the machine goes. Nothing is killed after it.
 func (r *Runner) Signal(id string, sig os.Signal) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -238,9 +201,6 @@ func (r *Runner) Signal(id string, sig os.Signal) error {
 	return p.cmd.Process.Signal(sig)
 }
 
-// Freeze stops the Execution's wrapper process with SIGSTOP, as a wrapper
-// that hangs: it makes no call and its timers do not fire. The processes
-// that it started go on. Stop and LoseMachine still end it.
 func (r *Runner) Freeze(id string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -251,8 +211,6 @@ func (r *Runner) Freeze(id string) error {
 	return p.cmd.Process.Signal(syscall.SIGSTOP)
 }
 
-// LoseMachine takes the Execution's machine away with no notice: each of
-// its processes is killed at once, and the Execution is lost.
 func (r *Runner) LoseMachine(id string) error {
 	r.mu.Lock()
 	p, ok := r.procs[id]
@@ -267,8 +225,6 @@ func (r *Runner) LoseMachine(id string) error {
 	return nil
 }
 
-// State gives the Execution's last state, and false when the Runner does
-// not know it.
 func (r *Runner) State(id string) (State, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -279,9 +235,6 @@ func (r *Runner) State(id string) (State, bool) {
 	return p.state, true
 }
 
-// Events gives the events from number `from` on, waiting until there is
-// at least one or ctx ends. The Dispatcher's watch loop calls it with the
-// count that it has seen.
 func (r *Runner) Events(ctx context.Context, from int) ([]Event, error) {
 	stop := context.AfterFunc(ctx, func() {
 		r.mu.Lock()
@@ -300,7 +253,6 @@ func (r *Runner) Events(ctx context.Context, from int) ([]Event, error) {
 	return append([]Event{}, r.events[from:]...), nil
 }
 
-// Wait gives the Execution's end event.
 func (r *Runner) Wait(ctx context.Context, id string) (Event, error) {
 	for seen := 0; ; {
 		evs, err := r.Events(ctx, seen)
@@ -316,13 +268,11 @@ func (r *Runner) Wait(ctx context.Context, id string) (Event, error) {
 	}
 }
 
-// Output gives what the Execution's wrapper wrote to stdout and stderr.
 func (r *Runner) Output(id string) string {
 	b, _ := os.ReadFile(filepath.Join(r.opts.Dir, id, "output.log"))
 	return string(b)
 }
 
-// Close kills each process that still runs, and removes the temp directory.
 func (r *Runner) Close() {
 	r.mu.Lock()
 	var running []*proc
@@ -341,8 +291,6 @@ func (r *Runner) Close() {
 	}
 }
 
-// killAll sends SIGKILL to the wrapper's process group and to each process
-// that has the Execution's mark, until no marked process is left.
 func killAll(p *proc) {
 	syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL)
 	mark := []byte(MarkEnv + "=" + p.mark + "\x00")
@@ -359,8 +307,6 @@ func killAll(p *proc) {
 	}
 }
 
-// markedPIDs gives each process whose environment holds the mark. An
-// ended process that is not yet reaped has no environment.
 func markedPIDs(mark []byte) []int {
 	entries, _ := os.ReadDir("/proc")
 	var pids []int

@@ -2,9 +2,6 @@
 
 require "test_helper"
 
-# How an MCP client finds where to sign in: the 401 from POST /mcp and the
-# two metadata documents (RFC 9728, RFC 8414), and the rule that turns OAuth
-# on only at an HTTPS or loopback Console URL.
 class OauthDiscoveryTest < ActionDispatch::IntegrationTest
   ISSUER = "https://console.example.com"
 
@@ -39,7 +36,6 @@ class OauthDiscoveryTest < ActionDispatch::IntegrationTest
 
   test "OAuth is off with no Console URL, at a plain http:// one on another host, or at one that is not an origin" do
     assert_equal [ 404, 404 ], metadata_statuses, "no Console URL"
-    # The request's host is never used, also when it is HTTPS or loopback.
     [ [ true, "console.example.com" ], [ false, "localhost:4001" ], [ false, "127.0.0.1:3000" ] ].each do |secure, host|
       https!(secure)
       host! host
@@ -85,9 +81,6 @@ class OauthDiscoveryTest < ActionDispatch::IntegrationTest
                                                 "urn:ietf:params:oauth:grant-type:device_code" ],
                    "code_challenge_methods_supported" => [ "S256" ],
                    "token_endpoint_auth_methods_supported" => [ "none", "client_secret_post", "client_secret_basic" ],
-                   # Only the Scopes that a sign-in can ask for: never
-                   # sessions:read, run_events:write, issues:comment or
-                   # tokens:create.
                    "scopes_supported" => [ "mcp", "mcp:read", "sessions:write", "sessions:download", "factory" ],
                    "client_id_metadata_document_supported" => true,
                    "authorization_response_iss_parameter_supported" => true }, response.parsed_body)
@@ -177,9 +170,6 @@ class OauthDiscoveryTest < ActionDispatch::IntegrationTest
     post "/mcp#{query}", params: { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }.to_json, headers: headers
   end
 
-  # The statuses of the authorization server metadata and the protected
-  # resource metadata (in that order, so response is the second), with the
-  # Console URL setting and CONSOLE_URL given, each blank when nil.
   def metadata_statuses(setting: nil, env: nil)
     InstanceSetting.current.tap { |settings| settings.console_url = setting }.save!(validate: false)
     env ? ENV["CONSOLE_URL"] = env : ENV.delete("CONSOLE_URL")

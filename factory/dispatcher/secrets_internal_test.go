@@ -21,8 +21,6 @@ func testStore(t *testing.T, path string) *store {
 	return s
 }
 
-// addTestAccount puts one subscription account in the pool of s, so that
-// addExecution gives a queued Run its Execution.
 func addTestAccount(t *testing.T, s *store) {
 	t.Helper()
 	if _, err := s.addAccount("pool-1", "sk-ant-oat01-test-pool-1", time.Unix(0, 0)); err != nil {
@@ -30,9 +28,6 @@ func addTestAccount(t *testing.T, s *store) {
 	}
 }
 
-// The Forge reads a connection's token for a Run (ticket 37): the token
-// that an Admin saved comes back after a restart, for its Organization
-// only.
 func TestAConnectionsTokenOpensAfterARestartForItsOrganizationOnly(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "d.sqlite3")
 	s := testStore(t, path)
@@ -54,8 +49,6 @@ func TestAConnectionsTokenOpensAfterARestartForItsOrganizationOnly(t *testing.T)
 	}
 }
 
-// A sealed token that is copied to another connection's row does not
-// open there.
 func TestASealedTokenDoesNotOpenInAnotherRow(t *testing.T) {
 	s := testStore(t, filepath.Join(t.TempDir(), "d.sqlite3"))
 	dana := person{id: "1", email: "dana@example.com"}

@@ -16,7 +16,6 @@ class AddMonitorStatusToOrganizationsTest < ActiveSupport::TestCase
     "monitors" => %w[not_running_since not_running_told_integration_id held_since],
     "monitor_runs" => %w[held_reason],
   }.freeze
-  # Values that a check constraint needs.
   ROWS = { "notifications" => { "monitor_id" => nil, "group_key" => nil } }.freeze
 
   test "the migrations up and down keep every row of every table" do
@@ -59,8 +58,6 @@ class AddMonitorStatusToOrganizationsTest < ActiveSupport::TestCase
     connection.tables - %w[schema_migrations ar_internal_metadata]
   end
 
-  # One row in each table, with every whole number 1. Each table's row has
-  # id 1, so each foreign key points at a row.
   def fill(connection)
     connection.disable_referential_integrity do
       tables(connection).each do |table|

@@ -4,8 +4,6 @@ class IssuesController < ApplicationController
   layout "dashboard"
   before_action :set_current_org
 
-  # The page lists the Issues seen in the last 14 days unless it's asked for
-  # another of IssueList::RANGES, or for all of them with "all".
   def index
     range = IssueList::RANGES.key?(params[:range]) || params[:range] == "all" ? params[:range] : "14d"
     list = IssueList.new(@current_org, status: params[:status], query: params[:query], project_id: params[:project_id],
@@ -84,8 +82,6 @@ class IssuesController < ApplicationController
     redirect_to project_issue_path(@project, @issue, org_slug: @current_org.slug), notice: "Issue unresolved"
   end
 
-  # PATCH with ids, the Issues ticked on the Issues page, and status. Changes
-  # each of the Organization's Issues among them as resolve and unresolve do.
   def update_status
     status = params.require(:status)
     return head :bad_request unless Issue.statuses.key?(status)
@@ -99,10 +95,6 @@ class IssuesController < ApplicationController
 
   private
 
-  # The Issue's Event (params[:event_id], else its latest) with the Events
-  # either side, and a page of its Events, newest first. When EventStore
-  # can't read Events, @events_unavailable says why, so the page doesn't show
-  # the Issue as having none.
   def load_events(page, per_page)
     if (context = @issue.event_with_context!(params[:event_id]))
       @event = context[:event]

@@ -11,11 +11,6 @@ const SEVERITIES: { value: ThresholdRow['severity']; label: string }[] = [
   { value: 'critical', label: 'Critical' },
 ]
 
-/**
- * The chart editor's threshold lines of a line or area chart: a row for
- * each, of its value, label and severity, which a member adds and removes,
- * at most MAX_THRESHOLDS.
- */
 export function ThresholdsField({ rows, onChange }: { rows: ThresholdRow[]; onChange: (rows: ThresholdRow[]) => void }) {
   const change = (index: number, changed: Partial<ThresholdRow>) => onChange(rows.map((row, i) => (i === index ? { ...row, ...changed } : row)))
   return (

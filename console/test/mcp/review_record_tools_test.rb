@@ -3,11 +3,6 @@
 require "test_helper"
 require "webmock/minitest"
 
-# list_review_records and get_review_record: the newest Review record of
-# each PR in an Organization's Agent Project, as the Review records page
-# lists them, and one record whole, as the Review record page shows it.
-# EventStore's answers are stubbed in the shape of its POST
-# /api/:project_id/review-records and /review-records/record.
 class McpReviewRecordToolsTest < ActiveSupport::TestCase
   include McpTestHelper
 
@@ -25,8 +20,6 @@ class McpReviewRecordToolsTest < ActiveSupport::TestCase
     @agent = create(:project, organization: @acme, name: "Agent sessions", slug: "agent-sessions", agent: true)
     create(:organization, slug: "theirs")
   end
-
-  # list_review_records
 
   test "list_review_records lists the newest record of each PR with its counts and a link to its page" do
     asked = stub_list(body: { limit: 50 }, rows: [ row.merge(earlier: 1), row(key: SESSION, pr: "", round: 1).merge(earlier: 0) ])
@@ -67,8 +60,6 @@ class McpReviewRecordToolsTest < ActiveSupport::TestCase
     assert got.error?
     assert_match "EventStore can't read the Review records", got.text
   end
-
-  # get_review_record
 
   test "get_review_record answers the record with its first 30 findings, the number of findings, its row, the rounds of its PR and a link" do
     record = record_json(findings: 75)
@@ -138,8 +129,6 @@ class McpReviewRecordToolsTest < ActiveSupport::TestCase
     assert_not_requested :post, %r{/review-records}
   end
 
-  # Claude Code cuts a tool's answer past 25,000 tokens, which is 100,000
-  # characters at 4 characters a token.
   test "the first page of a record of 200 large findings is less than 100,000 characters" do
     record = JSON.generate(JSON.parse(record_json).merge("findings" => Array.new(200) { |i| large_finding(i + 1) }))
     assert_operator record.size, :>, 400_000
@@ -212,8 +201,6 @@ class McpReviewRecordToolsTest < ActiveSupport::TestCase
     assert_match "Try again shortly", got.text
   end
 
-  # Both
-
   test "a user who is not a member of the Organization gets an error, and EventStore is not asked" do
     outsider = create(:user)
     create(:organization_user, organization: Organization.find_by!(slug: "theirs"), user: outsider)
@@ -247,8 +234,6 @@ class McpReviewRecordToolsTest < ActiveSupport::TestCase
       pr: pr, round: round, title: "Cart page", findings: 4, fixed: 2, missed: 3, confirmations_not_given: 1 }
   end
 
-  # A record as an agent writes it, with HTML in its text, and findings F1,
-  # F2 and on.
   def record_json(findings: 0)
     JSON.pretty_generate({
       version: 2, sessions: [ { id: SESSION, title: "Cart page" } ], pr: PR, pr_body: "## Cart page\n\nAdds a cart page.", round: 2,
@@ -263,8 +248,6 @@ class McpReviewRecordToolsTest < ActiveSupport::TestCase
     })
   end
 
-  # A large finding: about 2,000 characters of JSON, about twice the mean
-  # of the findings of a 145 KB record.
   def large_finding(number)
     why = "The cart page adds the line totals before it applies the discount, so a cart with a coupon shows a total that is too high. "
     { id: "F#{number}", block_id: "B#{number}", run: 1, found_by: { kind: "reviewer", name: "bugs-and-spec" }, kind: "bug", severity: "high",

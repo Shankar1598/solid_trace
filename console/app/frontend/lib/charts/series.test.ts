@@ -16,7 +16,6 @@ function table(columns: TableColumn[], rows: unknown[][], extra: Partial<LogTabl
   return { columns, rows, truncated: false, ...extra }
 }
 
-/** The model's series and points, for a time series or bars. */
 function drawable(model: ChartModel) {
   if (model.kind !== 'time' && model.kind !== 'bars') throw new Error(`expected series, got ${model.kind}`)
   return model
@@ -62,7 +61,6 @@ describe('a time series', () => {
       ['2026-10-09T10:00:00Z', null, false, 1, 9],
     ])))
 
-    // Split values by the total of the first number column, then each number column in the table's order.
     expect(model.series.map(s => s.name)).toEqual([
       'api · true · count_', 'api · true · countif_', 'no service · false · count_', 'no service · false · countif_',
     ])
@@ -99,7 +97,6 @@ describe('a time series', () => {
 })
 
 describe('a by column over an Attribute', () => {
-  // EventStore types a by column over an Attribute as dynamic: its cells are the JSON values the Logs hold.
   const path: TableColumn = { name: 'http.path', type: 'dynamic' }
   const status: TableColumn = { name: 'http.status', type: 'dynamic' }
 
@@ -144,7 +141,6 @@ describe('bins the range covers in part', () => {
   const days = (first: number, n: number) => Array.from({ length: n }, (_, i) => [new Date(Date.UTC(2026, 9, first + i)).toISOString(), 10])
 
   it('are faded, a bar each, and for a line the half of a bin around each point', () => {
-    // A week from 11:00 to 11:00: eight day bins, the first and last partial.
     const week = drawable(chartOf(table([DAY, COUNT], days(2, 8), { from: '2026-10-02T11:00:00Z', to: '2026-10-09T11:00:00Z' })))
     const day = 86_400_000
 
@@ -154,7 +150,6 @@ describe('bins the range covers in part', () => {
   })
 
   it('are not faded when they are most of the chart, and a note says so', () => {
-    // A day from 11:34 to 11:34 has two day bins, both partial.
     const twoDays = drawable(chartOf(table([DAY, COUNT], days(10, 2), { from: '2026-10-10T11:34:00Z', to: '2026-10-11T11:34:00Z' })))
     const lastOnly = drawable(chartOf(table([DAY, COUNT], days(10, 2), { from: '2026-10-10T00:00:00Z', to: '2026-10-11T11:34:00Z' })))
 
@@ -176,7 +171,6 @@ describe('filling empty bins', () => {
   it('fills the bins from the range\'s first to its last with zero counts', () => {
     const model = drawable(chartOf(table([TIME, COUNT], [['2026-10-09T10:05:00Z', 4]], { fill_gaps: true, ...range })))
 
-    // Bins start on whole multiples of their size, so the first starts before from.
     expect(model.points).toEqual([
       { x: at('2026-10-09T09:55:00Z'), s0: 0 },
       { x: at('2026-10-09T10:00:00Z'), s0: 0 },
@@ -211,9 +205,7 @@ describe('filling empty bins', () => {
 
     expect(value('10:00:30')).toBeNull()
     expect(value('10:03:30')).toBeNull()
-    // 10:05 is missed: the two minutes from 10:04 to 10:06 are twice the usual spacing.
     expect([value('10:04:30'), value('10:05:00'), value('10:05:30')]).toEqual([0, 0, 0])
-    // The last bin's row may be yet to come.
     expect(value('10:07:30')).toBeNull()
   })
 
@@ -244,7 +236,6 @@ describe('filling empty bins', () => {
       ['2026-10-09T10:10:00Z', 'api', 9],
     ], { fill_gaps: false, ...range })))
 
-    // From the first row's bin to the last: nothing is known beyond them.
     expect(model.points).toEqual([
       { x: at('2026-10-09T10:00:00Z'), s0: 12, s1: 3 },
       { x: at('2026-10-09T10:05:00Z'), s0: null, s1: null },
@@ -290,7 +281,6 @@ describe('filling empty bins', () => {
 
 describe('many series', () => {
   const services = Array.from({ length: MAX_SERIES + 4 }, (_, i) => `svc-${String(i).padStart(2, '0')}`)
-  // svc-00 has the fewest Logs, the last the most.
   const rows = services.flatMap((s, i) => [['2026-10-09T10:00:00Z', s, i + 1], ['2026-10-09T10:05:00Z', s, i + 1]])
 
   it('keeps the series with the largest totals, largest first, and says how many were left out', () => {
@@ -306,7 +296,6 @@ describe('many series', () => {
     const LAG: TableColumn = { name: 'lag_hours', type: 'number' }
     const MAX_LAG: TableColumn = { name: 'max_lag', type: 'number', agg: 'max' }
     const STORE: TableColumn = { name: 'store', type: 'string' }
-    // Each flat store lags 0.5 h in each of 10 bins (a sum of 5); store 612 lags 0.2 h, then 2.0 h in the last bin (a sum of 3.8).
     const bins = Array.from({ length: 10 }, (_, i) => `2026-10-09T${String(10 + i).padStart(2, '0')}:00:00Z`)
     const flat = Array.from({ length: MAX_SERIES + 1 }, (_, i) => `flat-${i}`)
     const lagRows = [
@@ -370,7 +359,6 @@ describe('many series', () => {
   })
 
   it('ranks a cut table of 10,000 split values at once, ties in the rows\' order', () => {
-    // count() by bin_auto(time), user.id: every id once with 1 to 3 Logs, so most totals tie.
     const USER: TableColumn = { name: 'user.id', type: 'string' }
     const ids = Array.from({ length: 10_000 }, (_, i) => `user-${i}`)
     const many = ids.map((id, i) => [`2026-10-09T${String(i % 24).padStart(2, '0')}:00:00Z`, id, 1 + (i % 3)])
@@ -463,7 +451,6 @@ describe('bars', () => {
 
     expect(model).toMatchObject({ kind: 'bars', category: 'service', omitted: 0, omittedCategories: 0 })
     expect(model.series.map(s => s.name)).toEqual(['count_'])
-    // Largest first, so the bars read as a ranking.
     expect(model.points).toEqual([{ x: 'api', s0: 12 }, { x: 'web', s0: 7 }, { x: 'billing', s0: 3 }])
   })
 
@@ -576,7 +563,6 @@ describe('panels', () => {
 })
 
 describe('a chart of several columns', () => {
-  // The first team's Chart: events received and processed per second, by region, both in /s.
   const REGION: TableColumn = { name: 'region_code', type: 'string' }
   const RECEIVED: TableColumn = { name: 'received', type: 'number' }
   const PROCESSED: TableColumn = { name: 'processed', type: 'number' }
@@ -587,7 +573,6 @@ describe('a chart of several columns', () => {
 
     expect(drawable(chartOf(table([TIME, REGION, RECEIVED, PROCESSED], rows), { unit: '/s' })).panels.map(p => p.columns))
       .toEqual([['received', 'processed']])
-    // Without a unit, each renamed column measures something of its own.
     expect(drawable(chartOf(table([TIME, REGION, RECEIVED, PROCESSED], rows))).panels.map(p => p.columns))
       .toEqual([['received'], ['processed']])
   })
@@ -595,7 +580,6 @@ describe('a chart of several columns', () => {
   it('gives each column over one axis a hue, and each group a shade of it, named with its column', () => {
     const model = drawable(chartOf(table([TIME, REGION, RECEIVED, PROCESSED], regions('r4', 'r7', 'r1', 'r2', 'r9')), { unit: '/s' }))
 
-    // As many groups as leave each column its hue: the four with the largest received totals.
     expect(model.legend.map(e => [e.name, e.color])).toEqual([
       ['r4 · received', 'var(--chart-1)'], ['r4 · processed', 'var(--chart-2)'],
       ['r7 · received', 'var(--chart-1-2)'], ['r7 · processed', 'var(--chart-2-2)'],
@@ -608,7 +592,6 @@ describe('a chart of several columns', () => {
     const colors = (model: ChartModel) => Object.fromEntries(drawable(model).legend.map(e => [e.name, e.color]))
     const first = keepColors(chartOf(table([TIME, REGION, RECEIVED, PROCESSED], regions('r4', 'r7')), { unit: '/s' }), new Map())
 
-    // r7 now leads, a new region comes, and processed is the first column.
     const rows = regions('r7', 'r4', 'r1').map(([time, region, received, processed]) => [time, region, processed, received])
     const next = keepColors(chartOf(table([TIME, REGION, PROCESSED, RECEIVED], rows), { unit: '/s' }), first.slots)
 
@@ -623,7 +606,6 @@ describe('a chart of several columns', () => {
 
     expect(model.legend.map(e => e.name)).toEqual(['r4', 'r7'])
     expect(model.series.map(s => s.label)).toEqual(['r4 · received', 'r4 · processed', 'r7 · received', 'r7 · processed'])
-    // One column needs no name.
     expect(drawable(chartOf(table([TIME, REGION, RECEIVED], [['2026-10-09T10:00:00Z', 'r4', 3]]))).series.map(s => s.label)).toEqual(['r4'])
   })
 })
@@ -636,11 +618,9 @@ describe('colours kept from the last chart', () => {
     const first = keepColors(chartOf(table([TIME, SERVICE, COUNT], rows([['api', 40], ['worker', 30], ['web', 20], ['billing', 10]]))), new Map())
     expect(colors(first.model)).toEqual({ api: 'var(--chart-1)', worker: 'var(--chart-2)', web: 'var(--chart-3)', billing: 'var(--chart-4)' })
 
-    // api hidden, and billing now outranks web.
     const filtered = keepColors(chartOf(table([TIME, SERVICE, COUNT], rows([['worker', 30], ['billing', 25], ['web', 20]]))), first.slots)
     expect(colors(filtered.model)).toEqual({ worker: 'var(--chart-2)', billing: 'var(--chart-4)', web: 'var(--chart-3)' })
 
-    // api back, and a new service: the lowest slots free.
     const back = keepColors(chartOf(table([TIME, SERVICE, COUNT], rows([['api', 40], ['worker', 30], ['cron', 5]]))), filtered.slots)
     expect(colors(back.model)).toEqual({ api: 'var(--chart-1)', worker: 'var(--chart-2)', cron: 'var(--chart-3)' })
   })
@@ -649,13 +629,11 @@ describe('colours kept from the last chart', () => {
     const count = keepColors(chartOf(table([TIME, SERVICE, COUNT], rows([['api', 40], ['worker', 30], ['web', 20], ['billing', 10]]))), new Map())
     expect(colors(count.model)).toEqual({ api: 'var(--chart-1)', worker: 'var(--chart-2)', web: 'var(--chart-3)', billing: 'var(--chart-4)' })
 
-    // avg, count: two panels of one column each, ranked by avg, where worker leads.
     const avgs = { api: 20, worker: 90, web: 15, billing: 60 } as Record<string, number>
     const twoRows = Object.entries({ api: 40, worker: 30, web: 20, billing: 10 }).map(([s, n]) => ['2026-10-09T10:00:00Z', s, avgs[s], n])
     const both = keepColors(chartOf(table([TIME, SERVICE, AVG, COUNT], twoRows)), count.slots)
     expect(colors(both.model)).toEqual(colors(count.model))
 
-    // avg alone: one measure again.
     const avgRows = Object.entries(avgs).map(([s, n]) => ['2026-10-09T10:00:00Z', s, n])
     const avg = keepColors(chartOf(table([TIME, SERVICE, AVG], avgRows)), both.slots)
     expect(colors(avg.model)).toEqual(colors(count.model))
@@ -681,11 +659,9 @@ describe('series hidden from the last chart', () => {
     const first = chartOf(table([TIME, SERVICE, COUNT], rows(['api', 'web', 'worker'])))
     const hidden = new Set([idOf(first, 'api'), idOf(first, 'worker')])
 
-    // A zoom or a re-run: the same services.
     const next = chartOf(table([TIME, SERVICE, COUNT], rows(['web', 'api', 'worker', 'billing'])))
     expect(keepHidden(next, hidden)).toEqual(new Set([idOf(next, 'api'), idOf(next, 'worker')]))
 
-    // A filter takes worker away: it is shown again when it comes back.
     const filtered = chartOf(table([TIME, SERVICE, COUNT], rows(['api', 'web'])))
     expect(keepHidden(filtered, hidden)).toEqual(new Set([idOf(filtered, 'api')]))
   })
@@ -787,10 +763,8 @@ describe('the totals under a time chart', () => {
     const one = bins([TIME, COUNT], [['2026-10-09T10:00:00Z', 4]])
     expect(totalsColors(one, { columns: [COUNT], rows: [[4]], truncated: false })).toEqual([null])
 
-    // Columns of different units each have a panel, where a group wears one hue.
     const panels = bins([TIME, SERVICE, COUNT, AVG], [['2026-10-09T10:00:00Z', 'api', 4, 10]])
     expect(totalsColors(panels, { columns: [SERVICE, COUNT, AVG], rows: [['api', 4, 10]], truncated: false })).toEqual(['var(--chart-1)'])
-    // Columns of one unit share a panel, where a group has a hue for each.
     const MAX: TableColumn = { name: 'max_duration_ms', type: 'number', agg: 'max' }
     const shared = bins([TIME, SERVICE, AVG, MAX], [['2026-10-09T10:00:00Z', 'api', 4, 10]])
     expect(totalsColors(shared, { columns: [SERVICE, AVG, MAX], rows: [['api', 4, 10]], truncated: false })).toEqual([null])

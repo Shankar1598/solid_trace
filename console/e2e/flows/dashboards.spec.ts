@@ -3,31 +3,20 @@ import { ORG, PROJECT } from '../support/data'
 import { last24h, openLogs, pickQuickRange, runBy } from '../support/logs'
 import { failedLoad, watchErrors } from '../support/screens'
 
-// Dashboards: a member makes one, adds a chart from the explorer's Add to
-// dashboard and another in the chart editor, changes the range and sees the
-// charts run again, moves a chart and finds it moved after a reload, then
-// deletes a chart and the Dashboard.
-
 const SOURCE = `['${PROJECT}']`
 
 const card = (page: Page, title: string) => page.locator(`[data-chart-card="${title}"]`)
 const cards = (page: Page) => page.locator('[data-chart-card]')
 
-/** Picks an option of a Select, found by its accessible name. */
 async function choose(page: Page, select: Locator, option: string) {
   await select.click()
   await page.getByRole('option', { name: option, exact: true }).click()
 }
 
-/**
- * Points the chart editor at SOURCE's Project. It starts on the first Project
- * by name, which is another one once `bin/rails dev:data` has run.
- */
 async function useProject(page: Page, editor: Locator) {
   await choose(page, editor.getByRole('combobox', { name: 'Project' }).first(), 'SolidTrace Project')
 }
 
-/** Waits for each of `count` charts to have run: its data answered, and nothing left running. */
 async function chartsRan(page: Page, count: number) {
   await expect(page.getByRole('status', { name: "Running the chart's Query" })).toHaveCount(0)
   await expect(cards(page)).toHaveCount(count)
@@ -40,12 +29,10 @@ async function size(locator: Locator) {
 }
 
 test('a member builds a Dashboard from the explorer and the editor, ranges it, lays it out and deletes it', async ({ page }) => {
-  // About 45 s alone, and more with other workers beside it.
   test.setTimeout(120_000)
   const errors = watchErrors(page)
   const name = `Flow dashboard ${Date.now()}`
 
-  // Make the Dashboard from the list; it opens empty, saying how to start.
   await page.goto(`/${ORG}/dashboards`)
   await page.getByRole('button', { name: 'New dashboard' }).first().click()
   await page.getByLabel('Name').fill(name)
@@ -53,13 +40,11 @@ test('a member builds a Dashboard from the explorer and the editor, ranges it, l
   await expect(page.getByRole('heading', { name })).toBeVisible()
   await expect(page.getByText(/No charts yet/)).toBeVisible()
   const dashboardUrl = page.url()
-  // The sidebar lights Dashboards alone.
   const nav = page.getByRole('navigation', { name: 'Main' })
   await expect(nav.getByRole('link', { name: 'Dashboards' })).toHaveClass(/bg-secondary/)
   await expect(nav.getByRole('link', { name: 'Logs' })).not.toHaveClass(/bg-secondary/)
   await expect(nav.getByRole('link', { name: 'Projects' })).not.toHaveClass(/bg-secondary/)
 
-  // Add to dashboard, beside the explorer's chart switch, saves the Query as drawn.
   await openLogs(page, last24h('query'))
   await page.getByLabel('Query', { exact: true }).fill(`${SOURCE}\n| summarize count() by bin_auto(time), level`)
   await runBy(page, () => page.getByLabel('Query', { exact: true }).press('Control+Enter'))
@@ -77,7 +62,6 @@ test('a member builds a Dashboard from the explorer and the editor, ranges it, l
   await pickQuickRange(page, '1 day')
   await chartsRan(page, 1)
   await expect(card(page, 'Logs by level').getByRole('figure')).toHaveAttribute('aria-label', /^Bar chart of .* over time$/)
-  // The chart fills its card under the legend, so the card never scrolls, however many lines the legend takes.
   const body = card(page, 'Logs by level').locator('[data-chart-body]')
   for (const height of [420, 220]) {
     await card(page, 'Logs by level').evaluate((el, h) => { el.style.height = `${h}px` }, height)
@@ -88,9 +72,6 @@ test('a member builds a Dashboard from the explorer and the editor, ranges it, l
   }
   await card(page, 'Logs by level').evaluate(el => { el.style.height = '' })
 
-  // Add a chart in the editor: a Query whose single number shows as a stat.
-  // The preview runs as a chart does, with the Query in a POST body, never
-  // through the explorer's run, which has no timeout.
   const explorerRuns: string[] = []
   const noteExplorerRun = (request: Request) => { if (request.url().includes('/logs/query')) explorerRuns.push(request.url()) }
   page.on('request', noteExplorerRun)
@@ -115,7 +96,6 @@ test('a member builds a Dashboard from the explorer and the editor, ranges it, l
   await chartsRan(page, 2)
   await expect(card(page, 'Total Logs').locator('[data-chart-stat]')).toContainText(/\d Logs$/)
 
-  // A new range runs every chart again over it, and the URL keeps it.
   const reruns: URL[] = []
   page.on('request', request => {
     if (/\/charts\/\d+\/data\?/.test(request.url())) reruns.push(new URL(request.url()))
@@ -130,7 +110,6 @@ test('a member builds a Dashboard from the explorer and the editor, ranges it, l
     expect(url.searchParams.has('query')).toBe(false)
   }
 
-  // Edit layout: resize the first chart from its corner; the size is saved and kept after a reload.
   const first = page.locator('.react-grid-item').filter({ has: card(page, 'Logs by level') })
   const before = await size(first)
   await page.getByRole('button', { name: 'Edit layout' }).click()
@@ -151,13 +130,11 @@ test('a member builds a Dashboard from the explorer and the editor, ranges it, l
   await expect(page).toHaveURL(/range=2d/)
   expect(await size(page.locator('.react-grid-item').filter({ has: card(page, 'Logs by level') }))).toEqual(resized)
 
-  // Duplicate a chart; open it in the explorer over its Project, Query and the range shown.
   await card(page, 'Logs by level').getByRole('button', { name: 'Menu for Logs by level' }).click()
   await page.getByRole('menuitem', { name: 'Duplicate' }).click()
   await chartsRan(page, 3)
   await expect(card(page, 'Logs by level (copy)').getByRole('figure')).toHaveAttribute('aria-label', /^Bar chart of /)
 
-  // Hovering one time chart marks its time on the other, and on itself draws none; leaving it takes the mark away.
   const marked = (title: string) => card(page, title).locator('.chart-marked-time')
   const plot = await card(page, 'Logs by level').locator('.recharts-surface').first().boundingBox()
   if (!plot) throw new Error('no plot')
@@ -174,7 +151,6 @@ test('a member builds a Dashboard from the explorer and the editor, ranges it, l
   await page.goBack()
   await chartsRan(page, 3)
 
-  // Delete a chart, confirming it, then the Dashboard.
   await card(page, 'Total Logs').getByRole('button', { name: 'Menu for Total Logs' }).click()
   await page.getByRole('menuitem', { name: 'Delete' }).click()
   await page.getByRole('alertdialog').getByRole('button', { name: 'Delete chart' }).click()
@@ -216,7 +192,6 @@ test('a grouped line chart draws its threshold line once, above every value, out
   expect(entries.length).toBeGreaterThan(1)
   await expect(chart.locator('.chart-threshold-line')).toHaveCount(0)
 
-  // A threshold far above every count: the preview draws it as the member types it.
   await chart.getByRole('button', { name: 'Menu for Logs by level' }).click()
   await page.getByRole('menuitem', { name: 'Edit' }).click()
   await editor.getByRole('button', { name: 'Add threshold' }).click()
@@ -224,7 +199,6 @@ test('a grouped line chart draws its threshold line once, above every value, out
   await editor.getByLabel('Threshold 1 label').fill('Limit')
   await editor.getByRole('group', { name: 'Threshold 1 severity' }).getByRole('button', { name: 'Critical' }).click()
   await expect(editor.locator('[data-chart-preview] .chart-threshold-line')).toHaveCount(1)
-  // The preview shows the table as Table, its cells tags, and then the line again.
   const viz = editor.getByRole('group', { name: 'Viz' })
   await viz.getByRole('button', { name: 'Table' }).click()
   await expect(editor.locator('[data-chart-preview] [data-table-row]').first()).toBeVisible()
@@ -234,7 +208,6 @@ test('a grouped line chart draws its threshold line once, above every value, out
   await expect(editor).toHaveCount(0)
   await chartsRan(page, 1)
 
-  // One line whatever the levels, its label at the line, inside the plot, and the legend as it was.
   await expect(chart.locator('.chart-threshold-line')).toHaveCount(1)
   await expect(chart.getByRole('figure').getByText('Limit', { exact: true })).toBeVisible()
   const plot = await chart.locator('.recharts-cartesian-grid').boundingBox()
@@ -259,7 +232,6 @@ test('a line chart of two renamed columns by a field shares one value axis once 
   await page.getByRole('button', { name: 'Create dashboard' }).click()
   await expect(page.getByRole('heading', { name })).toBeVisible()
 
-  // As the first team's Chart: two renamed columns of one unit, split by a field.
   await page.getByRole('button', { name: 'Add chart' }).click()
   const editor = page.getByRole('dialog')
   await useProject(page, editor)
@@ -276,7 +248,6 @@ test('a line chart of two renamed columns by a field shares one value axis once 
   const chart = card(page, 'Received and processed')
   const legend = chart.locator('[data-chart-legend] [data-chart-series]')
 
-  // With no unit, each renamed column has a value axis, and the legend an entry for each group.
   await expect(chart.locator('[data-chart-axis]')).toHaveCount(2)
   await expect(legend.filter({ hasText: ' · ' })).toHaveCount(0)
 
@@ -287,7 +258,6 @@ test('a line chart of two renamed columns by a field shares one value axis once 
   await expect(editor).toHaveCount(0)
   await chartsRan(page, 1)
 
-  // With the unit: one value axis, labelled in it, and an entry for each group and column.
   await expect(legend.filter({ hasText: / · received$/ }).first()).toBeVisible({ timeout: 30_000 })
   await expect(chart.locator('[data-chart-axis]')).toHaveCount(0)
   await expect(chart.locator('[data-chart-panel]')).toHaveCount(0)
@@ -316,7 +286,6 @@ test('a chart whose Query fails shows the error in its card, and the rest of the
   await page.getByRole('button', { name: 'Create dashboard' }).click()
   await expect(page.getByRole('heading', { name })).toBeVisible()
 
-  // A Query that answers Logs has no table to chart: the preview and the card say what to do.
   await page.getByRole('button', { name: 'Add chart' }).click()
   const editor = page.getByRole('dialog')
   await useProject(page, editor)
@@ -330,7 +299,6 @@ test('a chart whose Query fails shows the error in its card, and the rest of the
   await expect(card(page, 'Errors').getByRole('alert')).toContainText('This Query answers Logs, not a table')
   await expect(page.getByRole('button', { name: 'Refresh' })).toBeEnabled()
 
-  // Editing the chart fixes it: its Query now counts the error Logs.
   await card(page, 'Errors').getByRole('button', { name: 'Menu for Errors' }).click()
   await page.getByRole('menuitem', { name: 'Edit' }).click()
   await expect(editor.getByLabel('Title')).toHaveValue('Errors')
@@ -343,7 +311,6 @@ test('a chart whose Query fails shows the error in its card, and the rest of the
   await expect(card(page, 'Errors').locator('[data-chart-stat]')).toBeVisible()
   await expect(card(page, 'Errors').getByRole('alert')).toHaveCount(0)
 
-  // The palette jumps to the Dashboard from any page.
   await page.goto(`/${ORG}/issues`)
   await page.keyboard.press('Control+k')
   await page.getByLabel('Search the palette').fill(name)

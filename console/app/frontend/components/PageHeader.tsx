@@ -5,25 +5,14 @@ import { cn } from '@/lib/utils'
 
 interface PageHeaderProps {
   title: ReactNode
-  /** Beside the title: its status, as a Badge. */
   badge?: ReactNode
-  /** One line under the title. */
   description?: ReactNode
-  /** Above the title on a nested page. */
   breadcrumbs?: BreadcrumbItem[]
-  /** On the right: the page's buttons. */
   actions?: ReactNode
-  /** The browser tab's title, when `title` isn't plain text. */
   tabTitle?: string
   className?: string
 }
 
-/**
- * Every page's header: breadcrumbs, title and description on the left, the
- * page's buttons on the right. A top-level page keeps the breadcrumbs' line
- * empty, so a title sits at the same height on every page. The title names
- * the browser tab too.
- */
 export function PageHeader({ title, badge, description, breadcrumbs, actions, tabTitle, className }: PageHeaderProps) {
   const tab = tabTitle ?? (typeof title === 'string' ? title : undefined)
   return (

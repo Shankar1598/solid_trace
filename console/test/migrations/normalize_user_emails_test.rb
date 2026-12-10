@@ -3,10 +3,6 @@
 require "test_helper"
 require Rails.root.join("db/migrate/20261018090000_normalize_user_emails")
 
-# Emails as users typed them before User normalized them, trimmed and put in
-# lower case. Of users that would then share an email, one keeps it, so it
-# can still be signed in with: the one already in lower case, or else the
-# oldest. The others stay as typed, and the migration names them.
 class NormalizeUserEmailsTest < ActiveSupport::TestCase
   test "an email is trimmed and put in lower case, and signs in" do
     grace = user_typed(" Grace@Example.COM ")
@@ -43,14 +39,12 @@ class NormalizeUserEmailsTest < ActiveSupport::TestCase
 
   private
 
-  # A user whose email is stored exactly as given, as before User normalized it.
   def user_typed(email)
     user = create(:user, email: "tmp-#{SecureRandom.hex(4)}@example.com", password: "password123")
     User.where(id: user.id).update_all([ "email = ?", email ])
     user
   end
 
-  # What the migration says.
   def migrate
     out = StringIO.new
     original, $stdout = $stdout, out

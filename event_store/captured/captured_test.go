@@ -9,10 +9,6 @@ import (
 	"github.com/solidtrace/event_store/captured"
 )
 
-// The cases of the Captured repositories match run here and in the
-// solidtrace CLI (cli/capture/repository_cases_test.go): the two copies of
-// Matches cannot drift.
-
 const repositoryCasesFile = "../../cli/capture/testdata/captured-repository-cases.json"
 
 type repositoryCases struct {
@@ -56,8 +52,6 @@ func TestMatchesGivesTheResultOfEachSharedCase(t *testing.T) {
 	}
 }
 
-// Each clone's url gives its names, and each entry keeps the clone's
-// telemetry as the case says.
 func TestAnEntryKeepsTheTelemetryOfEachSharedClone(t *testing.T) {
 	for _, clone := range readRepositoryCases(t).Clones {
 		t.Run(clone.Name, func(t *testing.T) {
@@ -74,8 +68,6 @@ func TestAnEntryKeepsTheTelemetryOfEachSharedClone(t *testing.T) {
 	}
 }
 
-// A value that is not the web address of a repository has no name, so the
-// filter keeps no record with it.
 func TestAValueThatIsNotARepositoryURLHasNoName(t *testing.T) {
 	for _, value := range []string{
 		"",
@@ -112,8 +104,6 @@ func TestAURLNameHasNoPortQueryOrFragment(t *testing.T) {
 	}
 }
 
-// An empty list keeps no record: the Agent Project's key then writes
-// nothing.
 func TestAFilterOfNoEntriesKeepsNoRecord(t *testing.T) {
 	if captured.NewFilter(nil).Keeps("https://github.com/acme/shop") {
 		t.Error("A filter of no entries keeps a record")

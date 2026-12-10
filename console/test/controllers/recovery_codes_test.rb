@@ -2,10 +2,6 @@
 
 require "test_helper"
 
-# Recovery codes, through Console's pages: shown once when the user first
-# gets Two-factor, each accepted once in place of a code, counted on
-# Settings → User, replaced by a new set, and thrown away with the last
-# factor.
 class RecoveryCodesTest < ActionDispatch::IntegrationTest
   include IntegrationTestHelper
   include TwoFactorTestHelper
@@ -102,7 +98,6 @@ class RecoveryCodesTest < ActionDispatch::IntegrationTest
     get recovery_codes_url
     assert_redirected_to user_settings_url
 
-    # A Recovery code from the new set is proof for the next one.
     post recovery_codes_url, params: { recovery_code: page["codes"].first }
     newest = recovery_codes_page["codes"]
     get user_settings_url, headers: inertia

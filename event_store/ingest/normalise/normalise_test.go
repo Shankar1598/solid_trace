@@ -17,12 +17,8 @@ import (
 
 var receivedAt = time.Date(2026, 10, 2, 12, 0, 0, 0, time.UTC)
 
-// receipt is a Log received at receivedAt for a Project that keeps Logs for
-// 30 days.
 var receipt = normalise.Receipt{At: receivedAt, RetentionDays: 30}
 
-// normaliseJSON normalises the JSON object text as the JSON route's sender
-// sent it.
 func normaliseJSON(t *testing.T, text string, r normalise.Receipt) (models.Log, normalise.Outcome) {
 	t.Helper()
 	var object map[string]json.RawMessage
@@ -32,8 +28,6 @@ func normaliseJSON(t *testing.T, text string, r normalise.Receipt) (models.Log, 
 	return normalise.JSON(object, r)
 }
 
-// attributes returns a Log's Attributes as a reader sees them: one object,
-// each value with its own type.
 func attributes(t *testing.T, log models.Log) map[string]any {
 	t.Helper()
 	raw, err := json.Marshal(log.Attributes)
@@ -56,14 +50,12 @@ func TestMessageComesFromTheFirstAliasPresent(t *testing.T) {
 	if log.Message != "from msg" {
 		t.Errorf("Expected the message from msg, got %q", log.Message)
 	}
-	// The aliases ranked lower stay Attributes; the one used is consumed.
 	want := map[string]any{"log": "from log", "body": "from body"}
 	if got := attributes(t, log); !reflect.DeepEqual(got, want) {
 		t.Errorf("Expected Attributes %v, got %v", want, got)
 	}
 }
 
-// builtIns is a Log's built-in fields, to compare in one go.
 type builtIns struct {
 	Time                                                  time.Time
 	Level, Message, Service, Environment, TraceID, SpanID string
@@ -76,7 +68,6 @@ func builtInsOf(log models.Log) builtIns {
 func TestEachBuiltInFieldIsFilledFromAnyOfItsAliases(t *testing.T) {
 	const traceID, spanID = "4bf92f3577b34da6a3ce929d0e0e4736", "00f067aa0ba902b7"
 	at := time.Date(2026, 10, 2, 11, 59, 0, 0, time.UTC)
-	// Every Log has a time, so it is in each expectation.
 	cases := []struct {
 		object string
 		want   builtIns
@@ -110,7 +101,6 @@ func TestEachBuiltInFieldIsFilledFromAnyOfItsAliases(t *testing.T) {
 			if got := builtInsOf(log); got != c.want {
 				t.Errorf("Expected %+v, got %+v", c.want, got)
 			}
-			// The alias is consumed.
 			if got := attributes(t, log); len(got) != 0 {
 				t.Errorf("Expected no Attributes, got %v", got)
 			}
@@ -150,7 +140,6 @@ func TestAValueThatCannotFillItsFieldIsKeptAsOriginal(t *testing.T) {
 		{`{"msg": 42}`, map[string]any{"original.message": 42.0}},
 		{`{"service": ["a", "b"]}`, map[string]any{"original.service": []any{"a", "b"}}},
 		{`{"env": true}`, map[string]any{"original.environment": true}},
-		// SolidTrace's original.<field> wins over a sender's own.
 		{`{"level": "loud", "original.level": "mine"}`, map[string]any{"original.level": "loud"}},
 	}
 	for _, c := range cases {
@@ -182,7 +171,7 @@ func TestTimeIsReadFromISO8601OrAnEpochInAnyUnit(t *testing.T) {
 		`"2026-10-02T12:59:30.5+0100"`:     at.Add(500 * time.Millisecond),
 		`"2026-10-02 11:59:30Z"`:           at,
 		`"2026-10-02t11:59:30z"`:           at,
-		`"2026-10-02T11:59:30"`:            at, // no zone is UTC
+		`"2026-10-02T11:59:30"`:            at,
 		`"2026-10-02 11:59:30.25"`:         at.Add(250 * time.Millisecond),
 		`1790942370`:                       at,
 		`1790942370.25`:                    at.Add(250 * time.Millisecond),
@@ -211,11 +200,11 @@ func TestATimeOutsideRetentionOrAnHourAheadBecomesTheReceiptTime(t *testing.T) {
 		days     int
 		replaced bool
 	}{
-		{`"2026-09-02T12:00:00Z"`, 30, false}, // 30 days back, exactly
+		{`"2026-09-02T12:00:00Z"`, 30, false},
 		{`"2026-09-02T11:59:59Z"`, 30, true},
 		{`"2026-09-02T11:59:59Z"`, 31, false},
 		{`"2026-09-25T11:59:59Z"`, 7, true},
-		{`"2026-10-02T13:00:00Z"`, 30, false}, // 1 hour ahead, exactly
+		{`"2026-10-02T13:00:00Z"`, 30, false},
 		{`"2026-10-02T13:00:01Z"`, 30, true},
 		{`0`, 30, true},
 		{`-1790942370`, 30, true},
@@ -261,8 +250,7 @@ func TestNestedObjectsAreFlattenedToDottedNames(t *testing.T) {
 	want := map[string]any{
 		"http.method":          "GET",
 		"http.response.status": 200.0,
-		// An array is one value; objects inside it aren't flattened.
-		"tags": []any{"a", map[string]any{"b": 1.0}},
+		"tags":                 []any{"a", map[string]any{"b": 1.0}},
 	}
 	if got := attributes(t, log); !reflect.DeepEqual(got, want) {
 		t.Errorf("Expected Attributes %v, got %v", want, got)
@@ -308,7 +296,6 @@ func TestBuiltInAliasesAreFoundInTheirNestedForm(t *testing.T) {
 	}
 }
 
-// nested returns levels objects, one inside the next, around value.
 func nested(levels int, value string) string {
 	object := value
 	for i := levels; i >= 1; i-- {
@@ -327,7 +314,6 @@ func TestNestingPastTenLevelsIsKeptAsJSONFromThatDepth(t *testing.T) {
 	if got := attributes(t, log); !reflect.DeepEqual(got, want) {
 		t.Errorf("Expected Attributes %v, got %v", want, got)
 	}
-	// Nothing was cut.
 	if outcome != normalise.Kept {
 		t.Errorf("Expected the Log kept whole, got %v", outcome)
 	}
@@ -385,14 +371,12 @@ func TestASendersSolidTraceKeysAreKeptAsOriginal(t *testing.T) {
 
 const kb = 1024
 
-// truncatedFlag tells whether a Log carries solidtrace.truncated = true.
 func truncatedFlag(log models.Log) bool {
 	return log.Attributes.Bool["solidtrace.truncated"]
 }
 
 func TestStringsAreTruncatedAt64KBAndTheLogMarked(t *testing.T) {
 	long := strings.Repeat("a", 70*kb)
-	// Cutting at 64 KB exactly would split a two-byte character.
 	accented := "a" + strings.Repeat("é", 40*kb)
 	log, outcome := normaliseJSON(t, `{"msg": "`+long+`", "accented": "`+accented+`", "service": "`+long+`", "fits": "`+long[:64*kb]+`"}`, receipt)
 
@@ -430,8 +414,6 @@ func TestAttributeNamesOver256BytesAreDropped(t *testing.T) {
 	}
 }
 
-// numbered returns a JSON object of n Attributes, k0000 = 0 and so on,
-// written in reverse order.
 func numbered(n int) string {
 	pairs := make([]string, n)
 	for i := range n {
@@ -467,7 +449,6 @@ func TestPast1000AttributesTheExcessIsDroppedInNameOrder(t *testing.T) {
 	}
 }
 
-// sized returns a JSON object of n string Attributes of size bytes each.
 func sized(n, size int) string {
 	pairs := make([]string, n)
 	for i := range n {
@@ -483,7 +464,6 @@ func TestALogStillOver1MBIsDropped(t *testing.T) {
 	if _, outcome := normaliseJSON(t, `{"list": ["`+strings.Repeat("v", 1024*kb)+`"]}`, receipt); outcome != normalise.Dropped {
 		t.Errorf("Expected a Log holding a 1 MB list dropped, got %v", outcome)
 	}
-	// Strings are cut before the Log is measured.
 	if _, outcome := normaliseJSON(t, sized(15, 100*kb), receipt); outcome != normalise.Truncated {
 		t.Errorf("Expected a Log of 15 strings cut to 64 KB kept, got %v", outcome)
 	}
@@ -499,7 +479,6 @@ func TestEpochsAndNumbersPastADoublesRangeAreReadQuickly(t *testing.T) {
 	if got := log.Attributes.String["a"]; got != "1e999999" {
 		t.Errorf("Expected a number past a DOUBLE's range kept as written, got %q", got)
 	}
-	// Kept as a string, so cut as one.
 	if got := log.Attributes.String["b"]; got != "1"+strings.Repeat("0", 64*kb-1) {
 		t.Errorf("Expected a whole number past a DOUBLE's range kept as a string, got %d digits", len(got))
 	}

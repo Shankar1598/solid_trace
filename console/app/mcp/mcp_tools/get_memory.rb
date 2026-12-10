@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # One Factory memory file with its history, as its page shows it.
   class GetMemory < Base
     include MemoryTool
 

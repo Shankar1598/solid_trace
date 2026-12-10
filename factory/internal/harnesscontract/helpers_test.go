@@ -1,8 +1,5 @@
 package harnesscontract_test
 
-// Tests of the helpers of the contract checks. They run in the usual
-// suites, with no Claude Code.
-
 import (
 	"encoding/json"
 	"os"
@@ -125,7 +122,6 @@ func TestRemoveMadeGlobalKeepsOtherBackups(t *testing.T) {
 	for _, f := range made {
 		must(t, os.WriteFile(f, []byte(ours), 0o600))
 	}
-	// A backup of the person's own settings, written during the run.
 	must(t, os.WriteFile(other, []byte(theirs), 0o600))
 	removeMadeGlobal()
 	for _, f := range made {

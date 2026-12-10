@@ -32,7 +32,6 @@ func TestLoginWithDevicePrintsACodeAndFinishesWhenThePersonApproves(t *testing.T
 			t.Errorf("stdout has no %q:\n%s", want, out)
 		}
 	}
-	// Two pending answers, then the tokens: three polls, 5 seconds apart.
 	if len(w.oauth.Polls) != 3 {
 		t.Errorf("polls: %d, want 3", len(w.oauth.Polls))
 	}
@@ -89,7 +88,6 @@ func TestLoginWithDeviceStopsWhenTheCodeExpires(t *testing.T) {
 	if !strings.Contains(w.stderr.String(), "expired") {
 		t.Errorf("stderr: %s", w.stderr)
 	}
-	// 10 minutes at 5 seconds: about 120 polls, never more.
 	if n := len(w.oauth.Polls); n > 121 {
 		t.Errorf("polled %d times after the code expired", n)
 	}

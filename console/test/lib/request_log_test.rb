@@ -3,9 +3,6 @@
 require "test_helper"
 require "request_log"
 
-# Production's one JSON line per request, which Vector ships as a Log with
-# Attributes (docs/adr/0011). Lograge isn't on in tests, so these build the
-# line from what lograge hands RequestLog.
 class RequestLogTest < ActiveSupport::TestCase
   test "a request's line has its time, Level, message, user, id and filtered params" do
     user = build(:user, id: 3, name: "Ana María", email: "ana@example.com")

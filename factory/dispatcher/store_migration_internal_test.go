@@ -13,8 +13,6 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// databaseBefore is a database of the schema steps before the step that
-// has text, and the index of that step.
 func databaseBefore(t *testing.T, text string) (*sql.DB, string, int) {
 	t.Helper()
 	step := -1
@@ -42,10 +40,6 @@ func databaseBefore(t *testing.T, text string) (*sql.DB, string, int) {
 	return db, path, step
 }
 
-// The execution_saves schema step runs on a database with a dev
-// environment whose Execution ended with a save. No save of it is
-// recorded after the step, so its next dev environment gets a Restore
-// with no recorded save: the wrapper restores no commit of its WIP ref.
 func TestTheExecutionSavesStepRecordsNoSaveOfAnEarlierExecution(t *testing.T) {
 	db, path, _ := databaseBefore(t, "CREATE TABLE execution_saves")
 	for _, id := range []string{"r-old", "r-next"} {
@@ -85,11 +79,6 @@ func TestTheExecutionSavesStepRecordsNoSaveOfAnEarlierExecution(t *testing.T) {
 	}
 }
 
-// The vms schema step moves the VM columns of runs to vms, on a database
-// of the step before with Runs: a row for the VM of each dev environment,
-// with the state of its create and its delete, and no row for a task Run.
-// Then runVMs gives the VMs that are not deleted, and no Run waits for a
-// lost VM.
 func TestTheVMsStepMovesTheVMOfEachDevEnvironment(t *testing.T) {
 	step := -1
 	for i, m := range migrations {
@@ -190,10 +179,6 @@ func TestTheVMsStepMovesTheVMOfEachDevEnvironment(t *testing.T) {
 	}
 }
 
-// The disks schema step runs on a database with the VM of a live dev
-// environment and the VM of an ended one that is deleted. The deleted VM
-// lost its disk with it, before this step: it has no kept disk. No VM has
-// a disk to mount yet. Then the delete of the live VM keeps its disk.
 func TestTheDisksStepKeepsNoDiskOfAVMThatIsDeleted(t *testing.T) {
 	db, path, _ := databaseBefore(t, "CREATE TABLE disks")
 	for _, r := range []struct {

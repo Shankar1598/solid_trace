@@ -11,9 +11,6 @@ import (
 	"github.com/solidtrace/event_store/pkg/logger"
 )
 
-// The deletes the Event cleanup runs for a deleted Project: each takes that
-// Project's rows and leaves every other Project's.
-
 func TestDeleteProjectEventsDeletesOnlyThatProjectsEventsCursorAndRange(t *testing.T) {
 	logger.Init()
 	writer, err := NewPebbleWriter(&config.Config{PebblePath: filepath.Join(t.TempDir(), "pebble")})

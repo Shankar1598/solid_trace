@@ -16,30 +16,19 @@ import (
 	"time"
 )
 
-// DefaultSquidReload is the command that makes Squid read its
-// configuration again when none is set.
 const DefaultSquidReload = "squid -k reconfigure"
 
-// squidReloadWait is the longest time of the reload command.
 const squidReloadWait = 30 * time.Second
 
-// allowlist writes Squid's allowlist.
 type allowlist struct {
-	// file is the allowlist that Squid reads ("" is none: the Dispatcher
-	// does not write one).
-	file string
-	// base are the default list and SolidTrace's hosts.
-	base []string
-	// reload is a shell command.
+	file   string
+	base   []string
 	reload string
 
-	mu sync.Mutex
-	// loaded is the content that Squid has: the file's content at the
-	// start, then the last one that a reload took.
+	mu     sync.Mutex
 	loaded string
 }
 
-// newAllowlist reads the operator's default list.
 func newAllowlist(c Config) (*allowlist, error) {
 	a := &allowlist{file: c.SquidAllowlist, reload: c.SquidReload}
 	if a.file == "" {
@@ -70,8 +59,7 @@ func newAllowlist(c Config) (*allowlist, error) {
 	return a, nil
 }
 
-// content is the allowlist file with extra hosts. A host that a name
-// with a leading dot already matches is left out, as Squid warns of it.
+// Squid warns of a host that a name with a leading dot already matches.
 func (a *allowlist) content(extra []string) string {
 	slices.Sort(extra)
 	all := append(slices.Clone(a.base), extra...)
@@ -89,7 +77,6 @@ func (a *allowlist) content(extra []string) string {
 	return b.String()
 }
 
-// covered tells if another name of list, with a leading dot, matches h.
 func covered(h string, list []string) bool {
 	for _, d := range list {
 		if strings.HasPrefix(d, ".") && d != h && (h == d[1:] || strings.HasSuffix(h, d)) {
@@ -99,9 +86,6 @@ func covered(h string, list []string) bool {
 	return false
 }
 
-// write writes the allowlist with extra hosts when it changed, and then
-// reloads Squid. A failed reload is tried again at the next write. The
-// caller holds a.mu.
 func (a *allowlist) write(extra []string) error {
 	want := a.content(extra)
 	if want == a.loaded {
@@ -124,7 +108,6 @@ func (a *allowlist) write(extra []string) error {
 	return nil
 }
 
-// has tells if the list that Squid loaded allows each of hosts.
 func (a *allowlist) has(hosts []string) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -142,10 +125,6 @@ func (a *allowlist) has(hosts []string) bool {
 	return true
 }
 
-// refreshAllowlist writes the allowlist from the hosts that the database
-// keeps, and gives the error of the write or of the reload. It holds the
-// lock from the read to the reload, so that a refresh that read the
-// database earlier cannot write its older list after a newer one.
 func (d *Dispatcher) refreshAllowlist() error {
 	a := d.allowlist
 	if a.file == "" {
@@ -163,8 +142,6 @@ func (d *Dispatcher) refreshAllowlist() error {
 	return err
 }
 
-// setRepositoryHosts keeps the extra hosts of the factory file that the
-// Dispatcher read for a repository and a Project folder.
 func (s *store) setRepositoryHosts(repository, folder string, hosts []string, at time.Time) error {
 	if hosts == nil {
 		hosts = []string{}
@@ -179,11 +156,6 @@ func (s *store) setRepositoryHosts(repository, folder string, hosts []string, at
 	return err
 }
 
-// allowedHosts are the extra hosts of each repository and folder that the
-// Factory settings of a Project name (orphaned settings name none), and
-// the hosts of the factory file of each Execution that has not ended. An
-// Execution of a Run that started before a change of the settings keeps
-// its hosts until it ends.
 func (s *store) allowedHosts() ([]string, error) {
 	rows, err := s.db.Query(`SELECT h.hosts FROM repository_hosts h WHERE EXISTS (SELECT 1 FROM factory_settings s
 		WHERE s.repository = h.repository AND s.folder = h.folder AND s.orphaned_at IS NULL)`)

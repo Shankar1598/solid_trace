@@ -17,14 +17,6 @@ import { OverviewStorage } from '@/components/overview/OverviewStorage'
 import { OVERVIEW_RANGES, dayText, secondText, type Overview, type OverviewRangeName } from '@/lib/overview'
 import type { SharedProps } from '@/types'
 
-/**
- * An Organization's Overview: what came in and what was kept, over whole
- * UTC days, laid out as a dashboard of panels that fits about one view on a
- * wide screen. Its sections come from Console's Overview builder; each is
- * its own component under components/overview, in the order below.
- * Compared with other tools is left off the page for now; get_overview
- * still answers it. Today refreshes every minute while the tab is visible.
- */
 export default function OverviewShow({ overview }: { overview: Overview }) {
   const orgSlug = usePage<SharedProps>().props.current_org?.slug ?? ''
   const { range, band, rates } = overview

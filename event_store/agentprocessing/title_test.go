@@ -11,16 +11,8 @@ import (
 	"github.com/solidtrace/event_store/storage"
 )
 
-// The title of an Agent session (agent_sessions.title): the last
-// custom-title of the main transcript, else its last ai-title, else the
-// start of its first person message. A subagent's transcript gives none.
-
 var titleSession = uuid.MustParse("7d3e9a1c-4b2f-4c6d-8e0a-1f3b5d7c9e2a")
 
-// noteWithTaskList is the form of the factory's note (CommandsNote in
-// cli/dispatcherapi) for a Project that has the task list on: the
-// instruction to keep the Agent tasks is between the commands and the
-// task. The other cases have the form with no instruction.
 const noteWithTaskList = "You work in a SolidTrace factory Run. Use these commands:\n" +
 	"- 'solidtrace check' runs the checks.\n\n" +
 	"Keep a task list, so that a person can see your work at each time:\n" +
@@ -49,8 +41,6 @@ func unitOf(path string, offset uint64, lines ...string) storage.AgentFileUnit {
 	}
 }
 
-// titleOf parses the ranges in order, and gives the title of the file at
-// path as ClickHouse merges its rows: the max of their titles.
 func titleOf(t *testing.T, path string, ranges ...[]storage.AgentFileUnit) storage.AgentTitle {
 	t.Helper()
 	var title storage.AgentTitle
@@ -153,8 +143,6 @@ func TestTheTitleOfAnAgentSession(t *testing.T) {
 	})
 
 	t.Run("a range without the start of the transcript gives no first person message", func(t *testing.T) {
-		// As for an Agent session parsed before titles, which continues:
-		// its first person message is in a range parsed before.
 		later := unitOf(main, 4096, person("And the docs"))
 		if got := titleOf(t, main, []storage.AgentFileUnit{later}); got != (storage.AgentTitle{}) {
 			t.Errorf("Expected no title, got %+v", got)
@@ -180,12 +168,6 @@ func TestTheTitleOfAnAgentSession(t *testing.T) {
 	})
 
 	t.Run("a live Agent session uploaded in many small parts keeps its last ai-title", func(t *testing.T) {
-		// As Claude Code writes a live Agent session: each turn is a person
-		// message, then lines with no timestamp (last-prompt, ai-title, mode,
-		// permission-mode), then the agent's reply. The hooks and the sweep
-		// upload it in parts that start and end anywhere between lines: a
-		// part can end on an ai-title, or hold only untimed lines. The parts
-		// are on two stored days, and a subagent's parts come between them.
 		var lines []string
 		for turn := 1; turn <= 14; turn++ {
 			at := time.Date(2026, 11, 22, 23, 40+turn, 0, 0, time.UTC).Format(time.RFC3339)
@@ -204,7 +186,6 @@ func TestTheTitleOfAnAgentSession(t *testing.T) {
 			var offset, subOffset uint64
 			for start, part := 0, 0; start < len(lines); start, part = start+size, part+1 {
 				unit := unitOf(main, offset, lines[start:min(start+size, len(lines))]...)
-				// The first parts on one day, the others on the next.
 				unit.StoredAt = time.Date(2026, 11, 22, 23, 50, 0, 0, time.UTC).Add(time.Duration(part) * 3 * time.Minute)
 				offset += uint64(len(unit.Bytes))
 				sub := unitOf(subagent, subOffset, person("Read the cart"), aiTitle("Reading the cart"))
@@ -245,10 +226,6 @@ func TestTheTitleOfAnAgentSession(t *testing.T) {
 	})
 }
 
-// The current step of an Agent session: the last person message, the last
-// agent text, the last tool call and the kind of the last line with a time
-// of its own, of the main transcript only.
-
 func agentLine(blocks string) string {
 	return `{"type":"assistant","uuid":"a","timestamp":"2026-11-20T10:00:05Z","message":{"id":"m","role":"assistant","model":"claude-opus-5-5","content":[` + blocks + `]}}`
 }
@@ -265,8 +242,6 @@ func toolBlock(name, input string) string {
 	return `{"type":"tool_use","id":"toolu_1","name":"` + name + `","input":` + input + `}`
 }
 
-// stepOf parses the units in one range and gives the current step of the
-// main transcript's row.
 func stepOf(t *testing.T, units ...storage.AgentFileUnit) storage.CurrentStep {
 	t.Helper()
 	_, days, _, _ := parseUnits(units, 30, parseState{})

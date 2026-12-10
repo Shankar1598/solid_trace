@@ -7,9 +7,6 @@ import (
 
 const refusedSession = "5e2a7c14-9b3d-4a68-b0f1-6c8d3e7a9b25"
 
-// An upload names a path and a folder under the Agent session's root, and
-// the Agent session. Each form that could point outside the root, or name
-// the same file in two ways, is refused with 400 and nothing is stored.
 func TestAnUploadWithAPathThatIsNotPlainIsRefused(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
@@ -41,9 +38,6 @@ func TestAnUploadWithAPathThatIsNotPlainIsRefused(t *testing.T) {
 	}
 }
 
-// The Agent session id is the 36-character UUID with hyphens, as the
-// harness gives it. Another form of the same UUID (no hyphens, braces, a
-// URN) would be a second name for it, so it is refused.
 func TestAnAgentSessionIdThatIsNotInTheHarnessFormIsRefused(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
@@ -64,9 +58,6 @@ func TestAnAgentSessionIdThatIsNotInTheHarnessFormIsRefused(t *testing.T) {
 
 const oneByteGapSession = "2d9f4b60-7a1c-4e35-8c92-3b5e0a6d7f18"
 
-// The server stores a unit only at its end offset. A gap of one byte is a
-// gap, and a file that is not .jsonl with another hash at the same version
-// is not stored, even when its size is the same.
 func TestAnUploadWithAGapOfOneByteOrAnotherHashAtTheSameVersionIsRefused(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()

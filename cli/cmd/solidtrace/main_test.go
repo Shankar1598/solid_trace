@@ -7,8 +7,6 @@ import (
 	"time"
 )
 
-// script writes an executable shell script with body, as a fake open or
-// xdg-open.
 func script(t *testing.T, body string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "xdg-open")

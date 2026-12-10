@@ -12,8 +12,6 @@ import (
 	"github.com/solidtrace/factory/internal/factorytest"
 )
 
-// noVMRunner is a Runner on a cluster at its maximum: it takes each
-// Execution, and gives no machine to it until a test says so.
 type noVMRunner struct {
 	mu     sync.Mutex
 	events []dispatcher.RunnerEvent
@@ -47,14 +45,12 @@ func (r *noVMRunner) Events(ctx context.Context, from int) ([]dispatcher.RunnerE
 func (r *noVMRunner) Stop(context.Context, string) error { return nil }
 func (r *noVMRunner) JWKSURL() string                    { return "" }
 
-// place says that Nomad placed the Execution on a machine.
 func (r *noVMRunner) place(execution string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.events = append(r.events, dispatcher.RunnerEvent{Execution: execution, State: dispatcher.RunnerPending})
 }
 
-// vmWaitEnv is an Environment with a Run whose Execution waits for a VM.
 func vmWaitEnv(t *testing.T) (*factorytest.Env, *noVMRunner, string, string) {
 	t.Helper()
 	runner := &noVMRunner{}
@@ -77,7 +73,6 @@ func vmWaitEnv(t *testing.T) (*factorytest.Env, *noVMRunner, string, string) {
 	return env, runner, id, run.Executions[0].ID
 }
 
-// vmWaitWarnings counts the warning Logs about a wait for a VM.
 func vmWaitWarnings(env *factorytest.Env) []map[string]any {
 	var found []map[string]any
 	for _, ev := range env.SolidTrace.RunEvents() {
@@ -88,7 +83,6 @@ func vmWaitWarnings(env *factorytest.Env) []map[string]any {
 	return found
 }
 
-// loopLooks gives the dispatch loop (50 ms in the tests) time to look.
 func loopLooks() { time.Sleep(300 * time.Millisecond) }
 
 func TestARunThatWaitsMoreThanTenMinutesForAVMGivesOneWarningLog(t *testing.T) {
@@ -151,8 +145,6 @@ func TestTheWarningLogComesOnceAlsoWhenTheDispatcherStartsAgain(t *testing.T) {
 	}
 }
 
-// When the Runner places the Execution on a machine, the Run no longer
-// waits for a VM: its reason says that it starts.
 func TestARunWhoseExecutionIsPlacedIsQueuedWithTheReasonThatItStarts(t *testing.T) {
 	env, runner, id, execution := vmWaitEnv(t)
 	runner.place(execution)
@@ -172,7 +164,6 @@ func TestARunWhoseExecutionIsPlacedIsQueuedWithTheReasonThatItStarts(t *testing.
 		t.Fatalf("the Run is %s with reason %q, want queued with a reason that says the Runner placed it", run.State,
 			run.Reason)
 	}
-	// No warning comes for a placed Execution.
 	env.Clock.Advance(time.Hour)
 	loopLooks()
 	if got := vmWaitWarnings(env); len(got) != 0 {
@@ -192,9 +183,6 @@ func TestTheRunEventOfADispatchedExecutionCarriesTheReasonForTheWait(t *testing.
 	}
 }
 
-// The Console pages read a Run's state and reason from its last run
-// event: when the Runner places the Execution, a queued event carries the
-// reason that it starts. A second event of the same placement adds none.
 func TestTheRunEventOfAPlacedExecutionCarriesTheReasonThatItStarts(t *testing.T) {
 	env, runner, id, execution := vmWaitEnv(t)
 	before := len(env.WaitForRunEvents(id, 3))
@@ -216,8 +204,6 @@ func TestTheRunEventOfAPlacedExecutionCarriesTheReasonThatItStarts(t *testing.T)
 	}
 }
 
-// A dev environment's Execution (form interactive) waits for its own VM:
-// after 10 minutes with no machine, it gives the warning Log too.
 func TestADevEnvironmentThatWaitsMoreThanTenMinutesForItsVMGivesAWarningLog(t *testing.T) {
 	env := environmentEnv(t, factorytest.WithRunner(&noVMRunner{}))
 	ana := developer(env, "Ana")

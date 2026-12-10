@@ -32,10 +32,6 @@ class MonitorsControllerTest < ActionDispatch::IntegrationTest
     ENV["EVENT_STORE_URL"] = @previous_url
   end
 
-  # ---------------------------------------------------------------------------
-  # Pages
-  # ---------------------------------------------------------------------------
-
   test "a member lists the Organization's Monitors with their status, Project, kind and last run" do
     stub_monitor_query_check(@project)
     firing = create(:monitor, project: @project, name: "Slow pages", last_run_at: Time.utc(2026, 10, 3, 9))
@@ -131,10 +127,6 @@ class MonitorsControllerTest < ActionDispatch::IntegrationTest
     InstanceSetting.current.update!(sql_queries_enabled: true)
     assert_equal true, inertia_page(edit_monitor_url(@monitor, org_slug: @organization.slug), "Monitors/Edit")["sql_queries_enabled"]
   end
-
-  # ---------------------------------------------------------------------------
-  # Saving
-  # ---------------------------------------------------------------------------
 
   test "a member makes a Threshold monitor with its Integrations and is taken to it" do
     post monitors_url(org_slug: @organization.slug), params: { monitor: monitor_params(name: "Errors by service") }, as: :json
@@ -365,10 +357,6 @@ class MonitorsControllerTest < ActionDispatch::IntegrationTest
     assert_equal [ outside, outside ], seen
   end
 
-  # ---------------------------------------------------------------------------
-  # Run now
-  # ---------------------------------------------------------------------------
-
   test "Run now runs the Monitor at once: it fires and tells its Integrations" do
     travel_to Time.utc(2026, 10, 3, 10) do
       stub_request(:post, "#{@base_url}/api/#{@project.id}/logs/query")
@@ -455,10 +443,6 @@ class MonitorsControllerTest < ActionDispatch::IntegrationTest
     assert_empty @monitor.runs
   end
 
-  # ---------------------------------------------------------------------------
-  # Preview
-  # ---------------------------------------------------------------------------
-
   test "the preview runs a Query on one of the Organization's Projects as a chart runs, with its timeout" do
     stub_request(:post, "#{@base_url}/api/#{@project.id}/logs/query")
       .with(body: {
@@ -506,9 +490,6 @@ class MonitorsControllerTest < ActionDispatch::IntegrationTest
     end
     assert_response :service_unavailable
   end
-
-  # Comparing the change, the groups that would fire now come from the
-  # server, read and compared as a run reads and compares them.
 
   test "the groups preview reads the range a run would now, then the range just before it, with the run's timeouts" do
     travel_to Time.utc(2026, 10, 17, 12, 0, 0)
@@ -686,8 +667,6 @@ class MonitorsControllerTest < ActionDispatch::IntegrationTest
     assert_not_requested(:post, %r{/logs/})
   end
 
-  # The form previews the SQL as it is typed, and only EventStore can say
-  # that it does not run. The flow monitors-sql.spec.ts expects this 400.
   test "the groups preview of SQL that does not run gives EventStore's refusal as a 400, as the explorer's SQL run does" do
     InstanceSetting.current.update!(sql_queries_enabled: true)
     refusal = "Unknown expression identifier `levl` in scope SELECT levl, count() AS n FROM logs GROUP BY levl."
@@ -706,10 +685,6 @@ class MonitorsControllerTest < ActionDispatch::IntegrationTest
     holding_every_chart_run { preview_groups }
     assert_response :service_unavailable
   end
-
-  # ---------------------------------------------------------------------------
-  # Scoping
-  # ---------------------------------------------------------------------------
 
   test "someone outside the Organization finds none of its Monitors" do
     sign_in_as(@outsider)
@@ -762,8 +737,6 @@ class MonitorsControllerTest < ActionDispatch::IntegrationTest
     "['#{@project.slug}'] | summarize count() by service"
   end
 
-  # The groups preview's answer for a Monitor comparing the change from the
-  # range just before, by service, with overrides.
   def preview_groups(**overrides)
     post preview_groups_monitors_url(org_slug: @organization.slug), params: {
       monitor: {
@@ -774,9 +747,6 @@ class MonitorsControllerTest < ActionDispatch::IntegrationTest
     response.parsed_body
   end
 
-  # Freezes the clock and answers the 5-minute range a run now reads with
-  # now, and the range offset before it (by default the range just before)
-  # with before: rows of service and count_.
   def answer_ranges(now:, before:, range_minutes: 5, offset: range_minutes.minutes)
     freeze_time
     to = Time.current - LogMonitor::PROCESSING_LAG
@@ -787,7 +757,6 @@ class MonitorsControllerTest < ActionDispatch::IntegrationTest
     end
   end
 
-  # The services of the groups a preview says would fire.
   def firing_in(answer)
     assert_response :success
     answer["groups"].select { |g| g["firing"] }.map { |g| g["group"]["service"] }.sort

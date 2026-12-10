@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# The test of factory/image/release-files, which the release job runs: it makes the files of
-# a test release in a temporary directory and checks them. It needs Go. About 20 seconds.
-#
-#   factory/image/test-release-files
 set -uo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -28,7 +24,6 @@ file "$work/bin/factory-wrapper" | grep -q 'statically linked' || fail "the wrap
   fail "the recipe archive lacks the recipe or its files/"
 cmp -s "$here/agent-vm.sh" "$work/recipe/agent-vm.sh" || fail "the recipe in the archive is not the recipe of this checkout"
 
-# The same files give the same archives.
 "$here/release-files" "$work/again" "$tag" >/dev/null 2>&1
 cmp -s "$work/dist/factory-SHA256SUMS" "$work/again/factory-SHA256SUMS" || fail "a second run gives other archives"
 

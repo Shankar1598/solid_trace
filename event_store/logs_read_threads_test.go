@@ -9,11 +9,6 @@ import (
 	"time"
 )
 
-// The Log read threads an Instance admin sets on Settings → Instance are
-// ClickHouse's max_threads for every tagged Log read, from the next request.
-
-// setLogReadThreads sets the Log read threads, as an Instance admin does on
-// Settings → Instance.
 func setLogReadThreads(t *testing.T, env *TestEnv, threads int) {
 	t.Helper()
 	db, err := sql.Open("sqlite3", env.SQLitePath)
@@ -29,8 +24,6 @@ func setLogReadThreads(t *testing.T, env *TestEnv, threads int) {
 	}
 }
 
-// runTaggedReads runs a Project's newest page, a table, a forced table, a
-// histogram, its Fields, a Log by id and its Transactions.
 func runTaggedReads(t *testing.T, env *TestEnv, projectID uint32) {
 	t.Helper()
 	page := runQuery(t, env, projectID, queryRequest{Query: "", From: allTime.from, To: allTime.to})
@@ -48,9 +41,6 @@ func runTaggedReads(t *testing.T, env *TestEnv, projectID uint32) {
 	readTransactions(t, env, projectID, testNow.AddDate(0, 0, -7), testNow.Add(time.Minute), "")
 }
 
-// readThreadsOf is the max_threads each of a Project's tagged statements ran
-// with, as query_log keeps their changed settings, by kind of read: "" for
-// none, so ClickHouse's default. A forced read's kind ends in " (forced)".
 func readThreadsOf(t *testing.T, env *TestEnv, projectID uint32) map[string][]string {
 	t.Helper()
 	flushQueryLog(t, env)
@@ -85,8 +75,6 @@ func readThreadsOf(t *testing.T, env *TestEnv, projectID uint32) map[string][]st
 	return threads
 }
 
-// assertReadThreads fails the test unless each kind of tagged read ran, and
-// every statement of each ran with max_threads want, "" for none.
 func assertReadThreads(t *testing.T, what string, threads map[string][]string, want string) {
 	t.Helper()
 	for _, kind := range []string{"newest page", "table", "table (forced)", "histogram", "Fields", "Log by id", "transactions"} {
@@ -103,7 +91,6 @@ func assertReadThreads(t *testing.T, what string, threads map[string][]string, w
 }
 
 func TestTheLogReadThreadsSetInConsoleAreEachTaggedReadsMaxThreadsFromTheNextRead(t *testing.T) {
-	// With no bin cache, each histogram is read from ClickHouse.
 	env := newTestEnv(t, func(env *TestEnv) { env.BinCacheBytes = 0 })
 	defer env.Cleanup()
 	ids := freshProjectIDs(4)
@@ -116,16 +103,12 @@ func TestTheLogReadThreadsSetInConsoleAreEachTaggedReadsMaxThreadsFromTheNextRea
 	setLogReadThreads(t, env, 8)
 	runTaggedReads(t, env, ids[0])
 
-	// 0 sets none, so ClickHouse's own default applies.
 	setLogReadThreads(t, env, 0)
 	runTaggedReads(t, env, ids[1])
 
-	// A change applies from the next read, without a restart.
 	setLogReadThreads(t, env, 16)
 	runTaggedReads(t, env, ids[2])
 
-	// A value out of range, which only Console's validations prevent, is 0,
-	// and is logged.
 	logs := captureLogs(t)
 	setLogReadThreads(t, env, 65)
 	runTaggedReads(t, env, ids[3])
@@ -139,9 +122,6 @@ func TestTheLogReadThreadsSetInConsoleAreEachTaggedReadsMaxThreadsFromTheNextRea
 	}
 }
 
-// SQL queries run as their Project's SQL user, with its own limits: the Log
-// read threads don't apply to them, nor could they: the SQL users' profile
-// fixes max_threads.
 func TestTheLogReadThreadsDontApplyToSQLQueries(t *testing.T) {
 	env := newTestEnv(t, func(env *TestEnv) { env.SQLLimits.Threads = 1 })
 	defer env.Cleanup()

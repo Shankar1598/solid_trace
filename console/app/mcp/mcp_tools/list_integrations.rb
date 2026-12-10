@@ -1,8 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # Lists an Organization's Integrations, without their settings, as the
-  # Monitor form offers them, and its Monitor status Integration.
   class ListIntegrations < Base
     description "Lists the Organization's Integrations, which Monitors tell what they find: id, name, provider and whether " \
                 "it's enabled. create_monitor and update_monitor take their ids as integration_ids. " \

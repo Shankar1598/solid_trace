@@ -14,8 +14,6 @@ import (
 	"github.com/solidtrace/event_store/pkg/clickhousetest"
 )
 
-// getQuery sends a GET to the query app and returns the status and the raw
-// answer.
 func getQuery(t *testing.T, env *TestEnv, path string) (int, []byte) {
 	t.Helper()
 	req, _ := http.NewRequest("GET", path, nil)
@@ -28,8 +26,6 @@ func getQuery(t *testing.T, env *TestEnv, path string) (int, []byte) {
 	return resp.StatusCode, raw
 }
 
-// getEventsJSON GETs one of the Event reads, expecting 200, and decodes its
-// answer into v.
 func getEventsJSON(t *testing.T, env *TestEnv, path string, v any) {
 	t.Helper()
 	status, raw := getQuery(t, env, path)
@@ -41,7 +37,6 @@ func getEventsJSON(t *testing.T, env *TestEnv, path string, v any) {
 	}
 }
 
-// listedUUIDs is the UUIDs of the Events a list read answers, in its order.
 func listedUUIDs(t *testing.T, env *TestEnv, path string) []string {
 	t.Helper()
 	var events []struct {
@@ -55,7 +50,6 @@ func listedUUIDs(t *testing.T, env *TestEnv, path string) []string {
 	return uuids
 }
 
-// countOf is what the count read answers.
 func countOf(t *testing.T, env *TestEnv, path string) int64 {
 	t.Helper()
 	var body struct {
@@ -65,8 +59,6 @@ func countOf(t *testing.T, env *TestEnv, path string) int64 {
 	return body.Count
 }
 
-// eventContext is what the context read answers: the Event and its
-// neighbours over its Issue's Events.
 type eventContext struct {
 	UUID, Prev, Next string
 }
@@ -84,7 +76,6 @@ func contextOf(t *testing.T, env *TestEnv, path string) eventContext {
 	return eventContext{body.Event.UUID, body.Prev, body.Next}
 }
 
-// fingerprintOf is the id of the fingerprint of the Issue titled title.
 func fingerprintOf(t *testing.T, env *TestEnv, title string) int64 {
 	t.Helper()
 	var id int64
@@ -99,7 +90,6 @@ func TestEventReadsListCountAndPageThroughAnIssuesEvents(t *testing.T) {
 	at := func(hour int) string {
 		return time.Date(2026, 9, 30, hour, 0, 0, 0, time.UTC).Format(time.RFC3339)
 	}
-	// Posted out of time order, and across two months.
 	second := postEvent(t, env, eventAt("a", at(12)))
 	first := postEvent(t, env, eventAt("a", "2026-08-31T23:00:00Z"))
 	other := postEvent(t, env, eventAt("b", at(11)))
@@ -192,7 +182,6 @@ func TestEventsAtTheSameTimeArePagedEachOnce(t *testing.T) {
 		t.Errorf("Expected each Event on one page, got %v of %v", paged, posted)
 	}
 
-	// From the latest, prev reaches every Event once, and next leads back.
 	at := contextOf(t, env, "/api/123/events/context")
 	visited := []string{at.UUID}
 	for at.Prev != "" {
@@ -228,7 +217,6 @@ func TestEventReadsAnswer503WhileClickHouseIsUnreachable(t *testing.T) {
 			t.Errorf("Expected GET %s to answer 503 while ClickHouse is unreachable, got %d: %s", path, status, raw)
 		}
 	}
-	// The raw Event is in Pebble, so it is still read.
 	if status, raw := getQuery(t, env, "/api/123/events/"+event); status != 200 {
 		t.Errorf("Expected the Event by UUID while ClickHouse is unreachable, got %d: %s", status, raw)
 	}

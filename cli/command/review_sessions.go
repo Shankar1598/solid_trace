@@ -66,8 +66,6 @@ func reviewSessions(ctx context.Context, args []string, env Env) int {
 		subagents, _ := filepath.Glob(filepath.Join(filepath.Dir(f.TranscriptPath), f.ID, "subagents", "*.jsonl"))
 		s, inRepo, err := review.Link(f.ID, f.TranscriptPath, subagents, change)
 		if err != nil {
-			// A transcript can be removed or be not readable: only the
-			// current session's transcript is necessary.
 			if isCurrent {
 				return fail(err)
 			}
@@ -92,10 +90,6 @@ func reviewSessions(ctx context.Context, args []string, env Env) int {
 	return printJSON(env, "review sessions", list)
 }
 
-// readChange reads with git what the PR of branch changes since base, in
-// the repository of dir. An empty branch is the current branch, and an
-// empty base is the merge base of the branch with origin/HEAD, else with
-// main.
 func readChange(ctx context.Context, dir, branch, base string) (review.Change, review.SessionList, error) {
 	git := func(args ...string) (string, error) { return gitOutput(ctx, dir, args...) }
 	top, err := git("rev-parse", "--show-toplevel")
@@ -142,8 +136,6 @@ func readChange(ctx context.Context, dir, branch, base string) (review.Change, r
 	return c, review.SessionList{Branch: branch, Base: base, Commits: len(c.Subjects), Files: len(c.Files)}, nil
 }
 
-// gitOutput runs git with args in the repository of dir, and gives its
-// output with no new line at the end.
 func gitOutput(ctx context.Context, dir string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
 	out, err := cmd.Output()

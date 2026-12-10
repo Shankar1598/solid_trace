@@ -3,11 +3,6 @@
 require "test_helper"
 require "webmock/minitest"
 
-# The Fleet page (Coding agents navigation): the Active Runs and the Agent
-# sessions of the Organization's Agent Project with their current step,
-# from EventStore's /runs and /agent-sessions. Each member sees it; someone
-# outside the Organization gets 404; with Agent sessions off, it tells how
-# to turn them on.
 class FleetControllerTest < ActionDispatch::IntegrationTest
   include IntegrationTestHelper
 
@@ -79,7 +74,6 @@ class FleetControllerTest < ActionDispatch::IntegrationTest
     project = turn_on
     stub_runs(project, run_row("working"), run_row("waits", state: "waiting_on_person", time: "2026-10-03T07:00:00Z", question: "Which rule wins?"),
       run_row("over", state: "done", active: false))
-    # The half second is later, but its text sorts before the Z.
     stub_sessions(project, session_row("older", last: "2026-10-03T11:00:00Z"), session_row("newer", last: "2026-10-03T11:00:00.5Z"),
       session_row("of working", run_id: "working"), session_row("of waits", run_id: "waits", last: "2026-10-03T06:59:00Z"))
     sign_in_as(@member)

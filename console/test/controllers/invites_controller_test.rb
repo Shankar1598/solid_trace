@@ -2,9 +2,6 @@
 
 require "test_helper"
 
-# An Invite link: it opens a form for the Invited member's name and a
-# password, which signs them in to the Organization it came from. A link
-# works once, for seven days, and only while they're still a member there.
 class InvitesControllerTest < ActionDispatch::IntegrationTest
   include IntegrationTestHelper
   include SessionCookieHelper

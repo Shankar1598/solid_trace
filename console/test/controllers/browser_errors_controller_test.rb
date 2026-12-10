@@ -3,9 +3,6 @@
 require "test_helper"
 require "sentry/test_helper"
 
-# The frontend's errors reach Console's Sentry, the Meta Project on an
-# install, through Console: a signed-in browser's envelope is sent on as it
-# is, with Console's DSN, while Send Console's Issues is on (docs/traces.md).
 class BrowserErrorsControllerTest < ActionDispatch::IntegrationTest
   include IntegrationTestHelper
   include Sentry::TestHelper

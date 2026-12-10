@@ -1,9 +1,3 @@
-// Command releasefiles makes the files that each GitHub release gives
-// beside the binaries of cli/build: the install script and one checksum
-// file. The release workflow runs it after cli/build:
-//
-//	go run ./internal/releasefiles -tag v0.19.0 -repository owner/name
-//
 // The Claude Code plugin is not a release file. Claude Code gets it from the
 // marketplace file at the repository root (.claude-plugin/marketplace.json)
 // at the release's tag. So the release refuses a tag that is not the version
@@ -24,24 +18,19 @@ import (
 	"strings"
 )
 
-// The names of the release files.
 const (
 	Install = "install.sh"
 	Sums    = "SHA256SUMS"
 )
 
-// pluginManifest is the plugin's plugin.json, in the cli folder.
 var pluginManifest = filepath.Join("plugin", ".claude-plugin", "plugin.json")
 
 type options struct {
-	// Dist holds the binaries; the other release files go there too.
-	Dist string
-	// Root is the cli folder, which holds the plugin folder.
+	Dist          string
 	Root          string
 	InstallScript string
 	Tag           string
-	// Repository is the public GitHub repository, owner/name.
-	Repository string
+	Repository    string
 }
 
 var (
@@ -88,7 +77,6 @@ func write(o options) error {
 	return writeSums(o.Dist)
 }
 
-// pluginVersion is the version in the plugin.json at path.
 func pluginVersion(path string) (string, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -103,8 +91,6 @@ func pluginVersion(path string) (string, error) {
 	return manifest.Version, nil
 }
 
-// writeSums writes the checksum file of each other file in dir, in the
-// format of sha256sum and shasum -a 256.
 func writeSums(dir string) error {
 	entries, err := os.ReadDir(dir)
 	if err != nil {

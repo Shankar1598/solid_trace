@@ -2,9 +2,6 @@
 
 require "test_helper"
 
-# The routes that redirect with the Organization slug of the path, which
-# a router decodes: a slug with an encoded "/" must not send the browser to
-# another host.
 class SlugRedirectsTest < ActionDispatch::IntegrationTest
   ID = "11111111-2222-3333-4444-555555555555"
 

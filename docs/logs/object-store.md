@@ -6,6 +6,7 @@ EventStore keeps Logs and Events in ClickHouse, on local disk. With a bucket, Cl
 
 - **Logs older than the hours on local disk.** ClickHouse keeps Logs in parts, each of one Project's UTC day. A part moves to the bucket once its newest Log is as many hours old as **Hours on local disk** on Console's Settings → Instance says (`local_cache_hours`, 24 by default; see [Changing the hours on local disk](#changing-the-hours-on-local-disk)). A Log that old when it is stored goes straight to the bucket. The bucket holds them under `<prefix>clickhouse/`, in ClickHouse's own layout, and ClickHouse reads them in place, with a read cache of up to 10 GiB on local disk.
 - **Log files from before the switch to ClickHouse.** The Log files written before the switch stay where they were, under `<prefix>logs/`, and are read in place until Retention deletes them. Nothing new is written there.
+- **The Overview's Ingest counts and Source counts older than 31 days.** They stay for a year, or for the Project's Log Retention when it is longer, so the Overview shows Projects whose Logs Retention deleted. Its ranges read only the last 31 days, which stay on local disk.
 
 Everything else stays on local disk: the histogram's counts, the Fields' counts, Events, Pebble and the databases. ClickHouse keeps on local disk the list of the parts it moved, so a backup or a disk snapshot must include ClickHouse's data directory: the bucket alone can't be restored from.
 

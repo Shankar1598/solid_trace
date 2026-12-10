@@ -3,9 +3,6 @@
 require "test_helper"
 require "webmock/minitest"
 
-# Console's calls to the Dispatcher's private API, as later pages make them
-# (the Stop button, the Factory section): the body goes as JSON with
-# Console's factory token, and each failure is an error with a clear message.
 class DispatcherTest < ActiveSupport::TestCase
   DISPATCHER = "http://10.100.0.3:8080/factory"
 
@@ -72,9 +69,6 @@ class DispatcherTest < ActiveSupport::TestCase
     server&.close
   end
 
-  # A Dispatcher at a real server that takes each request and never
-  # answers. The block gets a lambda that gives the methods of the
-  # requests that came since its last call.
   def with_silent_dispatcher
     server = TCPServer.new("127.0.0.1", 0)
     requests = Queue.new
@@ -115,7 +109,6 @@ class DispatcherTest < ActiveSupport::TestCase
     end
   end
 
-  # The Run page and get_run show the Run also when the Dispatcher does not answer.
   test "the read of a Run's Factory memory gives up after the short limits" do
     with_silent_dispatcher do |sent|
       started = Process.clock_gettime(Process::CLOCK_MONOTONIC)

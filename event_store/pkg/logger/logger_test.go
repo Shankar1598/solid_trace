@@ -8,8 +8,6 @@ import (
 	"time"
 )
 
-// Under Docker, EventStore's output is a pipe, not a terminal. Vector ships
-// it as Logs, so a colour code would end up inside a message.
 func TestNoColourWhenTheOutputIsNotATerminal(t *testing.T) {
 	out, err := os.Create(filepath.Join(t.TempDir(), "out.log"))
 	if err != nil {
@@ -32,7 +30,6 @@ func TestNoColourWhenTheOutputIsNotATerminal(t *testing.T) {
 	}
 }
 
-// A time with spaces in it would split into several logfmt keys.
 func TestTheTimestampIsOneLogfmtValue(t *testing.T) {
 	out, err := os.Create(filepath.Join(t.TempDir(), "out.log"))
 	if err != nil {

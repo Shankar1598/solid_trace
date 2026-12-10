@@ -1,9 +1,5 @@
 # frozen_string_literal: true
 
-# Every minute, at second 30 (config/recurring.yml): tells each Organization's Monitor
-# status Integration which Monitors do not run, and which run again
-# (IntegrationNotification.monitor_status). An Organization with no Monitor
-# status Integration and Monitors told to one has their marks cleared.
 class MonitorStatusJob < ApplicationJob
   queue_as :default
 

@@ -1,27 +1,5 @@
 name: Tests
 
-# Runs the full suites of docs/agents/testing.md, each suite in its own job,
-# on each PR, on each push to main, on each push to a ci/ branch (to try a
-# change to this workflow without a PR), and by hand. A release tags a commit
-# of main only when this workflow's run of that commit is green.
-#
-# Each runner has its own dev ClickHouse, MinIO and Console test database, so
-# the EventStore suite and the Rails suite can run at the same time here.
-#
-# The mise action installs the tools that mise.toml names, at the same
-# versions as on a dev box. Each Go test job runs go test -json through
-# .github/scripts/go-test: the job summary shows the time of each package and
-# the 50 slowest tests, and the job uploads the JSON and the summary.
-#
-# These checks of testing.md are not in this workflow:
-# - The Harness contract checks (factory/internal/harnesscontract) need a
-#   Claude login and cost money.
-# - factory/local/test-runner starts a local Nomad stack of its own, and
-#   factory/image/test, factory/test-dispatcher-image and
-#   factory/image/test-release-files build images or release files. Run them
-#   when their parts change, and before a release.
-# - The second test of e2e/flows/monitor-status.spec.ts cuts EventStore's
-#   query port for 3 minutes, on a stack of its own.
 
 on:
   pull_request:
@@ -29,8 +7,6 @@ on:
     branches: [main, "ci/**"]
   workflow_dispatch:
 
-# A new run of a PR or a branch stops the older one. Each commit of main gets
-# its own run, so a release can find the run of the commit to tag.
 concurrency:
   group: tests-${{ github.event.pull_request.number || (github.ref == 'refs/heads/main' && github.sha) || github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
@@ -39,8 +15,6 @@ permissions:
   contents: read
 
 env:
-  # Console's gems, outside the checkout, so that no test sees them as files
-  # of the repository.
   BUNDLE_PATH: ${{ github.workspace }}/../bundle
   SHARDS: 4
 
@@ -106,9 +80,6 @@ jobs:
           path: ${{ env.BUNDLE_PATH }}
           key: gems-${{ hashFiles('mise.toml', 'console/Gemfile.lock') }}
           restore-keys: gems-
-      # The root package's tests make Console's test database with
-      # bin/rails db:reset, and send through docs/traces/ruby with Console's
-      # bundle.
       - name: Install Console's gems
         working-directory: console
         run: bundle install --jobs 4
@@ -121,8 +92,8 @@ jobs:
         env:
           GO_TEST_DIR: ${{ runner.temp }}/go-test
         run: |
-          # shellcheck disable=SC2046
-          ../.github/scripts/go-test event-store -p 1 -count=1 -timeout 60m $(go list ./... | grep -v /bench/)
+          mapfile -t packages < <(go list ./... | grep -v /bench/)
+          ../.github/scripts/go-test event-store -p 1 -count=1 -timeout 60m "${packages[@]}"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -149,8 +120,6 @@ jobs:
           path: ~/.bun/install/cache
           key: bun-${{ hashFiles('mise.toml', 'console/bun.lock') }}
           restore-keys: bun-
-      # Vite builds the test assets (config/vite.json, autoBuild), so the
-      # suite needs the packages too.
       - name: Install the gems and the packages
         working-directory: console
         run: |
@@ -186,9 +155,6 @@ jobs:
         working-directory: console
         run: bun run test
 
-  # The factory module without its wrapper package, which the next job runs.
-  # The tests run in a delegated cgroup, and KILLBOUNDARY_REQUIRED makes a
-  # test fail where it would skip for want of a kill boundary.
   factory:
     name: Factory Go
     runs-on: ubuntu-24.04
@@ -208,8 +174,6 @@ jobs:
       - name: Vet
         working-directory: factory
         run: go vet ./...
-      # The reference Squid test skips when the pinned image of the local
-      # stack is not pulled.
       - name: Pull the Squid image
         working-directory: factory
         run: |
@@ -222,9 +186,8 @@ jobs:
           KILLBOUNDARY_REQUIRED: "1"
           AUTOSCALER_REFERENCE_REQUIRED: "1"
         run: |
-          # shellcheck disable=SC2046
-          ../.github/scripts/delegated-scope ../.github/scripts/go-test factory -race -count=1 -timeout 60m \
-            $(go list ./... | grep -vx github.com/solidtrace/factory/wrapper)
+          mapfile -t packages < <(go list ./... | grep -vx github.com/solidtrace/factory/wrapper)
+          ../.github/scripts/delegated-scope ../.github/scripts/go-test factory -race -count=1 -timeout 60m "${packages[@]}"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -232,8 +195,6 @@ jobs:
           path: ${{ runner.temp }}/go-test
           retention-days: 14
 
-  # factory/wrapper alone takes about 25 min, so each of $SHARDS jobs runs
-  # one part of its tests: each $SHARDS-th test in the order of go test -list.
   factory-wrapper:
     name: Factory wrapper (${{ matrix.shard }})
     runs-on: ubuntu-24.04
@@ -273,9 +234,6 @@ jobs:
           path: ${{ runner.temp }}/go-test
           retention-days: 14
 
-  # The flows run against a stack of the verify-solidtrace skill, and each
-  # job runs one part of the spec files (playwright --shard). runs.spec.ts
-  # starts the factory's wrapper, so the flows run in a delegated cgroup.
   playwright:
     name: Playwright (${{ matrix.shard }})
     runs-on: ubuntu-24.04
@@ -339,8 +297,6 @@ jobs:
       - name: Stop the stack
         if: always()
         run: .claude/skills/verify-solidtrace/bin/verify down || true
-      # The evidence has the reporter's output, a trace of each test and the
-      # stack's log. The flow stack's logs are the Dispatcher's.
       - uses: actions/upload-artifact@v7
         if: failure()
         with:

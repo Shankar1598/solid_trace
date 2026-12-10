@@ -9,15 +9,10 @@ import (
 	"time"
 )
 
-// An Execution's wrapper has a commands call open all the time. A stop of
-// the Dispatcher must not wait for the long poll: the call gets 503 at
-// once, and the stop ends with no error.
 func TestAStopOfTheDispatcherAnswersAnOpenCommandsCallWith503AndDoesNotWait(t *testing.T) {
 	w := newAdminWorld(t)
 	d := w.d
 	startedExecution(t, w)
-	// The commands call of e-1 with no check of the workload identity: the
-	// test is of the stop, not of the identity.
 	d.handler = http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		e, err := d.store.execution("e-1")
 		if err != nil {

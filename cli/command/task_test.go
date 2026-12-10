@@ -14,7 +14,6 @@ import (
 	"github.com/solidtrace/cli/command"
 )
 
-// taskWorld is the Agent session finalSession, with a clock that a test sets.
 type taskWorld struct {
 	t       *testing.T
 	project string
@@ -39,7 +38,6 @@ func (w *taskWorld) run(args ...string) (int, string, string) {
 	return code, stdout.String(), stderr.String()
 }
 
-// must runs a command that must print want.
 func (w *taskWorld) must(want string, args ...string) {
 	w.t.Helper()
 	if code, out, stderr := w.run(args...); code != 0 || out != want+"\n" || stderr != "" {
@@ -47,7 +45,6 @@ func (w *taskWorld) must(want string, args ...string) {
 	}
 }
 
-// refused runs a command that must exit with code and say want.
 func (w *taskWorld) refused(code int, want string, args ...string) {
 	w.t.Helper()
 	if got, out, stderr := w.run(args...); got != code || out != "" || !strings.Contains(stderr, want) {
@@ -55,7 +52,6 @@ func (w *taskWorld) refused(code int, want string, args ...string) {
 	}
 }
 
-// listed is what task list prints for these rows of the table.
 func listed(rows ...string) string {
 	if len(rows) == 0 {
 		return "no tasks\nhelp[1]:\n  Run `solidtrace task add <title>` to add an Agent task"
@@ -278,8 +274,6 @@ func TestEachTaskOfAFullListCanStillBeStartedDoneAndDropped(t *testing.T) {
 					break
 				}
 			}
-			// The longest time that a change writes: JSON drops the zeros at
-			// the end of the fraction.
 			w.now = time.Date(2026, 12, 2, 9, 59, 59, 999_999_999, time.UTC)
 			for _, verb := range []string{"start", "done", "drop"} {
 				for i := 1; i <= n; i++ {
@@ -292,7 +286,6 @@ func TestEachTaskOfAFullListCanStillBeStartedDoneAndDropped(t *testing.T) {
 					}
 				}
 			}
-			// The add was refused only when the list had no room for one more task.
 			if size := len(readFile(t, w.file())); size < 65536-512 {
 				t.Errorf("Expected a full file after the moves, got %d bytes", size)
 			}

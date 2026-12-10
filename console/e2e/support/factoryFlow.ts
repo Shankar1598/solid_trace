@@ -7,24 +7,12 @@ import { ADMIN, ORG, PROJECT } from './data'
 import { consoleDir, INGEST_URL, rails } from './rails'
 import { newContext } from './video'
 
-// The factory's Seam 5 flows (runs.spec.ts, factory-integration.spec.ts):
-// the real Dispatcher and the real wrapper against this stack's Console,
-// EventStore and ClickHouse. This file builds the factory's flow stack
-// (factory/internal/flowstack: the Dispatcher with the Seam 3 fakes for the
-// Runner, the Harness, the Forge and the Tracker), starts it, and gives the
-// flow the real `solidtrace` CLI, signed in with the device flow, and the
-// flow stack's control API.
-
-/** The flow stack: its Dispatcher's URL, its control API and the fake Forge's token. */
 export type Stack = { dispatcher_url: string; control_url: string; forge_token: string }
 
-/** One person's computer: the CLI's config folder and its environment. */
 export type Machine = { config: string; env: NodeJS.ProcessEnv }
 
-/** One child token that Console made for the Dispatcher (GET /child-tokens of the flow stack). */
 export type ChildToken = { secret: string; scopes: string[]; agent_session_ids: string[]; project_id: string }
 
-/** Each regular file under dir, by its path in dir. */
 export function filesIn(dir: string): Record<string, Buffer> {
   const files: Record<string, Buffer> = {}
   const walk = (d: string) => {
@@ -38,7 +26,6 @@ export function filesIn(dir: string): Record<string, Buffer> {
   return files
 }
 
-/** A page of a new browser context, signed in as the user. */
 export async function signedInPage(browser: Browser, user: { email: string; password: string }): Promise<Page> {
   const context = await newContext(browser, { storageState: { cookies: [], origins: [] } })
   const page = await context.newPage()
@@ -50,11 +37,6 @@ export async function signedInPage(browser: Browser, user: { email: string; pass
   return page
 }
 
-/**
- * One factory flow: `name` makes its work folder and its log file, and
- * `entry` is the captured-repository entry that the CLI's sign-in reads.
- * Call start() in beforeAll and stop() in afterAll.
- */
 export function factoryFlow(name: string, entry: string) {
   const run = Date.now().toString(36)
   const work = join(consoleDir, 'tmp', `e2e-${name}-${run}`)
@@ -65,14 +47,12 @@ export function factoryFlow(name: string, entry: string) {
   let flowstack: ChildProcessWithoutNullStreams | undefined
   let flowstackLog = ''
   let dispatcherTokenId = 0
-  /** The dev box's settings before the flow changes them; unset until start() reads them. */
   let oldSettings: { console_url: string; dispatcher_url: string } | undefined
 
   const self = {
     run,
     work,
     cli,
-    /** The Dispatcher's log so far, to show with a failure. */
     log: () => flowstackLog,
     stack: () => stack!,
 
@@ -82,13 +62,11 @@ export function factoryFlow(name: string, entry: string) {
       return { config, env: { ...process.env, SOLIDTRACE_CONFIG_DIR: config, DISPLAY: '', WAYLAND_DISPLAY: '' } }
     },
 
-    /** Runs the person's CLI; the flow checks the exit code itself. */
     solidtrace(m: Machine, args: string[], input = '') {
       const r = spawnSync(cli, args, { env: m.env, input, timeout: 60_000 })
       return { code: r.status, out: r.stdout.toString(), err: r.stderr.toString() }
     },
 
-    /** `solidtrace login --device`: the flow types the CLI's code on the device page and approves. */
     async signIn(page: Page, m: Machine, origin: string) {
       const child = spawn(cli, ['login', '--device', '--ingest-url', INGEST_URL, origin], { env: m.env, stdio: ['ignore', 'pipe', 'pipe'] })
       let out = ''
@@ -110,7 +88,6 @@ export function factoryFlow(name: string, entry: string) {
       }
     },
 
-    /** The flow stack's control API (loopback, for the flow only). */
     async control(method: string, path: string, body?: unknown) {
       const resp = await fetch(stack!.control_url + path, {
         method, headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body),
@@ -119,19 +96,11 @@ export function factoryFlow(name: string, entry: string) {
       return resp.status === 204 ? undefined : resp.json()
     },
 
-    /** Each child token that Console made for the Dispatcher so far, oldest first. */
     async childTokens(): Promise<ChildToken[]> {
       return (await self.control('GET', '/child-tokens')).child_tokens
     },
 
-    /**
-     * Builds the CLI and the flow stack, turns Agent sessions on, makes the
-     * Dispatcher's token, starts the flow stack, and sets the Dispatcher URL.
-     * Call it first in beforeAll, with a 420 s timeout.
-     */
     async start(baseURL: string) {
-      // Read the dev box's settings first, before any step that can fail, so
-      // that stop() always puts back the real values and never clears them.
       oldSettings = JSON.parse(rails(`
         settings = InstanceSetting.current
         print({ console_url: settings.console_url.to_s, dispatcher_url: settings.dispatcher_url.to_s }.to_json)
@@ -145,8 +114,6 @@ export function factoryFlow(name: string, entry: string) {
         cwd: resolve(consoleDir, '../factory'), stdio: 'pipe', timeout: 240_000,
       })
 
-      // Agent sessions on, with a captured entry (the CLI's sign-in reads the
-      // list), and the Dispatcher's own token, made by the Admin.
       const origin = new URL(baseURL).origin
       const made = JSON.parse(rails(`
         InstanceSetting.current.update!(console_url: ${JSON.stringify(origin)})
@@ -177,7 +144,6 @@ export function factoryFlow(name: string, entry: string) {
       await self.control('POST', '/repos', { name: `example/${PROJECT}` })
     },
 
-    /** Stops the flow stack, and puts back what start() read. Call it in afterAll. */
     async stop() {
       if (flowstack && flowstack.exitCode === null) {
         const gone = new Promise(done => flowstack!.on('exit', done))
@@ -185,9 +151,7 @@ export function factoryFlow(name: string, entry: string) {
         await Promise.race([gone, new Promise(done => setTimeout(done, 20_000))])
         flowstack.kill('SIGKILL')
       }
-      // The Dispatcher's log, to read after a failure.
       writeFileSync(join(consoleDir, 'tmp', `e2e-${name}-flowstack.log`), flowstackLog)
-      // Put back only what start() read: a failed read changed nothing.
       const restore: string[] = []
       if (oldSettings) {
         const value = (v: string) => (v ? JSON.stringify(v) : 'nil')

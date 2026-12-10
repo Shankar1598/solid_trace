@@ -1,10 +1,5 @@
 # frozen_string_literal: true
 
-# Any member manages the Organization's Integrations, except a 'Factory'
-# Integration: only an Admin makes, changes or deletes it, because it
-# starts Runs and Console makes and deletes its Webhook sender at the
-# Dispatcher as that Admin (FactorySender). A member gets 403, with no call
-# to the Dispatcher.
 class IntegrationsController < ApplicationController
   layout "dashboard"
   before_action :set_current_org
@@ -45,8 +40,6 @@ class IntegrationsController < ApplicationController
     }
   end
 
-  # The provider does not change: the Edit page shows no provider field,
-  # and a Factory Integration keeps its sender.
   def update
     if @integration.update(integration_params)
       redirect_to integrations_path(org_slug: @current_org.slug), notice: "Integration updated successfully."
@@ -55,11 +48,6 @@ class IntegrationsController < ApplicationController
     end
   end
 
-  # Console deletes its own record first, with the Integration's outbox
-  # rows, and then a Factory Integration's sender. Thus a local failure
-  # never leaves an Integration with no sender. When the Dispatcher cannot
-  # delete the sender, Console warns that it stays in the CLI's list of
-  # senders.
   def destroy
     @integration.destroy!
     warning = delete_factory_sender if @integration.factory?
@@ -89,9 +77,6 @@ class IntegrationsController < ApplicationController
     redirect_to new_integration_path(org_slug: @current_org.slug), inertia: { errors: errors }
   end
 
-  # Makes the sender at the Dispatcher, then the record. With no Dispatcher
-  # URL, or when the Dispatcher does not make the sender, there is no
-  # Integration and the form shows the reason.
   def make_factory_integration
     unless Dispatcher.on?
       return refuse_new(provider: [ "needs the Dispatcher URL, which an Instance admin sets in Settings → Instance" ])
@@ -114,7 +99,6 @@ class IntegrationsController < ApplicationController
     Rails.logger.warn("Console could not delete the unused sender #{@integration.sender_id}: #{e.message}")
   end
 
-  # nil when the sender is deleted, else the warning to show.
   def delete_factory_sender
     return if @integration.sender_id.blank?
 
@@ -126,7 +110,6 @@ class IntegrationsController < ApplicationController
       "The sender stays in `solidtrace senders list`; an Admin deletes it with `solidtrace senders delete #{id}`."
   end
 
-  # The Integration's last delivery that failed, with the reason, or nil.
   def last_failure
     row = Notification.last_failure(@integration)
     row && { at: row.updated_at.iso8601, reason: row.error_message, retried: row.retried? }

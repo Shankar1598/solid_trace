@@ -1,10 +1,3 @@
-// Package review reads Claude Code transcripts as a short timeline of
-// their reviews: the task, the person's messages, the commits and the
-// subagents' prompts, and from the first review on also each review's
-// start, the agent's texts, the findings blocks, the subagents' reports
-// and the edits. A small agent reads the timeline, not the transcripts, to
-// record what happened to each finding. It also finds the Agent sessions
-// that a PR's branch links to.
 package review
 
 import (
@@ -21,29 +14,20 @@ import (
 	"time"
 )
 
-// Digest is the timeline of one or more Agent sessions.
 type Digest struct {
-	Sessions []SessionTitle `json:"sessions"`
-	Reviews  int            `json:"reviews"`
-	// Plugin is the version of the solidtrace plugin of the latest skill
-	// load in the main transcripts, as a block's Plugin, and "" when it is
-	// not known.
-	Plugin string  `json:"plugin,omitempty"`
-	Events []Entry `json:"events"`
-	// A Digest from Read also keeps all the events of its session, the
-	// times of its start and of its first review, and the time of its
-	// Plugin, for Merge.
+	Sessions                  []SessionTitle `json:"sessions"`
+	Reviews                   int            `json:"reviews"`
+	Plugin                    string         `json:"plugin,omitempty"`
+	Events                    []Entry        `json:"events"`
 	all                       []Entry
 	start, reviewed, pluginAt time.Time
 }
 
-// SessionTitle is an Agent session of a Digest.
 type SessionTitle struct {
 	ID    string `json:"id"`
 	Title string `json:"title"`
 }
 
-// Kind is what an Entry records.
 type Kind string
 
 const (
@@ -58,7 +42,6 @@ const (
 	KindCommit      Kind = "commit"
 )
 
-// Trigger is who started a review.
 type Trigger string
 
 const (
@@ -66,66 +49,39 @@ const (
 	TriggerAgent  Trigger = "agent"
 )
 
-// Entry is one step of the timeline. Each Kind sets only its own fields:
-// task, person, agent_text and subagent_report set Text; review_start sets
-// Skill, Trigger and Args; delegate sets Text (the subagent's description
-// and prompt); findings sets Findings, and Error when the block is not
-// valid JSON (Findings is then null), Writer for a block of a subagent's
-// transcript, Plugin and Cost; edit sets Tool and File; commit sets
-// Command, and ReviewFindings from the message's Review-Findings trailers.
 type Entry struct {
-	Seq      int             `json:"seq"`
-	Session  string          `json:"session"`
-	UUID     string          `json:"uuid"`
-	Time     string          `json:"time"`
-	Kind     Kind            `json:"kind"`
-	Text     string          `json:"text,omitempty"`
-	Skill    string          `json:"skill,omitempty"`
-	Trigger  Trigger         `json:"trigger,omitempty"`
-	Args     string          `json:"args,omitempty"`
-	Findings json.RawMessage `json:"findings,omitempty"`
-	Error    string          `json:"error,omitempty"`
-	// Writer is the agent id of the subagent whose transcript has the
-	// block, and "" for the main transcript. Plugin is the version of the
-	// solidtrace plugin that the block's transcript loaded last before the
-	// block, and "" when it is not known.
-	Writer  string `json:"writer,omitempty"`
-	Plugin  string `json:"plugin,omitempty"`
-	Cost    *Cost  `json:"cost,omitempty"`
-	Tool    string `json:"tool,omitempty"`
-	File    string `json:"file,omitempty"`
-	Command string `json:"command,omitempty"`
-	// ReviewFindings are kept whole, because Command is cut.
-	ReviewFindings []string `json:"review_findings,omitempty"`
-	// gated is true for an agent's text, an edit or a subagent's report
-	// from before the session's first review.
-	gated bool
-	// fromCall is true for a block from the output of solidtrace review
-	// block or solidtrace review fixed.
-	fromCall bool
-	// spanStart is the start of the span of a findings entry's Cost.
-	spanStart time.Time
+	Seq            int             `json:"seq"`
+	Session        string          `json:"session"`
+	UUID           string          `json:"uuid"`
+	Time           string          `json:"time"`
+	Kind           Kind            `json:"kind"`
+	Text           string          `json:"text,omitempty"`
+	Skill          string          `json:"skill,omitempty"`
+	Trigger        Trigger         `json:"trigger,omitempty"`
+	Args           string          `json:"args,omitempty"`
+	Findings       json.RawMessage `json:"findings,omitempty"`
+	Error          string          `json:"error,omitempty"`
+	Writer         string          `json:"writer,omitempty"`
+	Plugin         string          `json:"plugin,omitempty"`
+	Cost           *Cost           `json:"cost,omitempty"`
+	Tool           string          `json:"tool,omitempty"`
+	File           string          `json:"file,omitempty"`
+	Command        string          `json:"command,omitempty"`
+	ReviewFindings []string        `json:"review_findings,omitempty"`
+	gated          bool
+	spanStart      time.Time
 }
 
-// DefaultSkills matches the names of the usual review skills: a name whose
-// last part (after the last ":") is review or interrogate, or ends in
-// -review, such as code-review, pstack:interrogate and a team's
-// <team>-review. It does not match preview-deploy.
 const DefaultSkills = `(^|:)(review|interrogate)$|-review$`
 
-// The most characters of a text, of a subagent's report, of a subagent's
-// prompt, and of a commit command. A review often runs in subagents, so
-// their reports hold the findings and get more.
 const (
-	maxText     = 4000
-	maxSubagent = 8000
-	maxPrompt   = 1500
-	maxCommand  = 300
-	// reviewTrailer names the findings that a commit fixes.
+	maxText       = 4000
+	maxSubagent   = 8000
+	maxPrompt     = 1500
+	maxCommand    = 300
 	reviewTrailer = "Review-Findings:"
 )
 
-// agentTools are the tools that start a subagent.
 var agentTools = map[string]bool{"Agent": true, "Task": true}
 
 // A subagent that runs in the background reports in a later message: a
@@ -142,8 +98,6 @@ const findingsFence = "```solidtrace-findings"
 // as the end of an output that Claude Code cut.
 const noClosingFence = "the solidtrace-findings block has no closing ```"
 
-// editTools are the tools that change a file, with the input field that
-// names the file.
 var editTools = map[string]string{
 	"Edit":         "file_path",
 	"Write":        "file_path",
@@ -161,17 +115,11 @@ var notFromThePerson = []string{
 	"<local-command-caveat>",
 }
 
-// Subagent is the transcript of one subagent of an Agent session, with
-// the subagent's agent id.
 type Subagent struct {
 	ID         string
 	Transcript io.Reader
 }
 
-// Read reads the main transcript of one Agent session into its Digest,
-// and from the transcripts of its subagents the blocks that solidtrace
-// review block and solidtrace review fixed printed. The session's id is
-// the transcript's sessionId, else id.
 func Read(r io.Reader, id string, skills *regexp.Regexp, subagents ...Subagent) (Digest, error) {
 	b := builder{
 		skills:     skills,
@@ -213,9 +161,7 @@ func Read(r io.Reader, id string, skills *regexp.Regexp, subagents ...Subagent) 
 	for i, events := range sources {
 		setCosts(events, spends[i], spends[1:])
 	}
-	events := withoutCopies(mergeByTime(sources))
-	// A review that ran only in a subagent starts the review of the
-	// session at the time of its first block.
+	events := mergeByTime(sources)
 	if !subagentReview.IsZero() && (reviewed.IsZero() || subagentReview.Before(reviewed)) {
 		reviewed = subagentReview
 		for i, t := range eventTimes(events) {
@@ -243,9 +189,6 @@ func Read(r io.Reader, id string, skills *regexp.Regexp, subagents ...Subagent) 
 	return d, nil
 }
 
-// subagentBlocks are the findings entries of the solidtrace review block
-// and solidtrace review fixed commands in a subagent's transcript, with
-// the subagent's agent id as their writer, and what the subagent spent.
 func subagentBlocks(r io.Reader, id string) ([]Entry, transcriptSpend, error) {
 	calls := map[string]blockCall{}
 	var ctx blockContext
@@ -283,9 +226,6 @@ func subagentBlocks(r io.Reader, id string) ([]Entry, transcriptSpend, error) {
 	return out, ctx.spend, err
 }
 
-// blockCall is a Bash tool use that runs solidtrace review block or
-// solidtrace review fixed, with the blocks that it gives on stdin (see
-// blockCommand).
 type blockCall struct {
 	bodies []string
 	block  bool
@@ -303,15 +243,6 @@ func blockCallOf(bl block) (blockCall, bool) {
 	return blockCall{bodies: bodies, block: isBlock}, ok
 }
 
-// entries are the findings entries of a block call, at the line of its
-// result: the complete blocks of its output, in order. The CLI prints a
-// block only after its checks pass, so these are the checked blocks, with
-// the values that the shell expanded. Claude Code keeps only the start of
-// a long output, so the stdin bodies after the printed blocks give the
-// rest, but not for a failed call: its stdin can hold a refused block. A
-// review block call that did not fail and gives no block is an entry with
-// an error, so that the record does not lose its run with no word. review
-// fixed prints nothing for a commit with no trailers.
 func (c blockCall) entries(l line, result block) []Entry {
 	text, _ := contentText(result.Content)
 	found := findings(l, text)
@@ -330,38 +261,9 @@ func (c blockCall) entries(l line, result block) []Entry {
 		e.Findings, e.Error = json.RawMessage("null"), "the output of the solidtrace review command has no solidtrace-findings block"
 		found = []Entry{e}
 	}
-	for i := range found {
-		found[i].fromCall = true
-	}
 	return found
 }
 
-// withoutCopies is events without each findings entry from a text or a
-// report whose block is the same JSON as the block of a call: older
-// skills also put a subagent's block in its report.
-func withoutCopies(events []Entry) []Entry {
-	called := map[string]bool{}
-	for _, e := range events {
-		if e.Kind == KindFindings && e.fromCall && e.Error == "" {
-			called[string(e.Findings)] = true
-		}
-	}
-	out := make([]Entry, 0, len(events))
-	for _, e := range events {
-		if e.Kind == KindFindings && !e.fromCall && e.Error == "" && called[string(e.Findings)] {
-			continue
-		}
-		out = append(out, e)
-	}
-	return out
-}
-
-// Merge puts the Digests in one: their events in time order, each
-// session's own events in the order of its transcript, and the events of
-// an earlier Digest first when their times are equal. A session that
-// starts after the first review of a Digest keeps all its events, also
-// those from before a review of its own. Its Plugin is that of the latest
-// skill load.
 func Merge(digests ...Digest) Digest {
 	var first time.Time
 	for _, d := range digests {
@@ -387,9 +289,6 @@ func Merge(digests ...Digest) Digest {
 	return all
 }
 
-// mergeByTime puts the events of sources in one list in time order: each
-// source's own events in their order, and the events of an earlier source
-// first when their times are equal.
 func mergeByTime(sources [][]Entry) []Entry {
 	heads := make([]int, len(sources))
 	times := make([][]time.Time, len(sources))
@@ -412,8 +311,6 @@ func mergeByTime(sources [][]Entry) []Entry {
 	}
 }
 
-// timeline is the events of d: all of them when keepGated is true, else
-// those from the session's first review on and the story before it.
 func (d Digest) timeline(keepGated bool) []Entry {
 	if d.all == nil {
 		return d.Events
@@ -427,8 +324,6 @@ func (d Digest) timeline(keepGated bool) []Entry {
 	return events
 }
 
-// eventTimes are the times of events. An event whose time is not valid
-// takes the time of the event before it, so that it stays in its place.
 func eventTimes(events []Entry) []time.Time {
 	times := make([]time.Time, len(events))
 	var last time.Time
@@ -491,9 +386,8 @@ func (o *origin) notAPerson() bool { return o != nil && o.Kind != "" && o.Kind !
 type message struct {
 	Model   string          `json:"model"`
 	Content json.RawMessage `json:"content"`
-	// An assistant message has an id and its usage.
-	ID    string `json:"id"`
-	Usage usage  `json:"usage"`
+	ID      string          `json:"id"`
+	Usage   usage           `json:"usage"`
 }
 
 type block struct {
@@ -516,32 +410,21 @@ type queuedCommand struct {
 }
 
 type builder struct {
-	skills  *regexp.Regexp
-	session string
-	titles  titles
-	reviews int
-	events  []Entry
-	hasTask bool
-	// reviewed is true from the first review on, a review start or a
-	// findings block: only then do the agent's texts, the edits and the
-	// subagents' reports go in the timeline. The events from before it
-	// are gated.
-	reviewed bool
-	// start is the time of the first line, now of the last line with a
-	// time, and reviewedAt of the line of the first review.
+	skills                 *regexp.Regexp
+	session                string
+	titles                 titles
+	reviews                int
+	events                 []Entry
+	hasTask                bool
+	reviewed               bool
 	start, now, reviewedAt time.Time
-	// subagents are the ids of the tool uses that started a subagent, asks
-	// those of AskUserQuestion, and blockCalls those of solidtrace review
-	// block and solidtrace review fixed.
-	subagents  map[string]bool
-	asks       map[string]bool
-	blockCalls map[string]blockCall
-	// edits has the index in events of each edit, by its tool use id, and
-	// rejected the edits whose tool result is an error.
-	edits    map[string]int
-	rejected map[int]bool
-	paths    paths
-	ctx      blockContext
+	subagents              map[string]bool
+	asks                   map[string]bool
+	blockCalls             map[string]blockCall
+	edits                  map[string]int
+	rejected               map[int]bool
+	paths                  paths
+	ctx                    blockContext
 }
 
 func (b *builder) add(l line) {
@@ -604,8 +487,6 @@ func (b *builder) markReviewed() {
 	}
 }
 
-// addGated adds an event that is in the timeline only from a review on,
-// and gives its index.
 func (b *builder) addGated(e Entry) int {
 	e.gated = !b.reviewed
 	b.events = append(b.events, e)
@@ -618,7 +499,6 @@ func (b *builder) assistantBlock(l line, bl block) {
 		if strings.TrimSpace(bl.Text) == "" {
 			return
 		}
-		// A findings block marks a review, also with no review start before it.
 		found := findings(l, bl.Text)
 		if slices.ContainsFunc(found, isReview) {
 			b.markReviewed()
@@ -663,7 +543,6 @@ func (b *builder) assistantBlock(l line, bl block) {
 			e.Tool, e.File = bl.Name, b.paths.relative(l.Cwd, path)
 			b.edits[bl.ID] = b.addGated(e)
 		}
-		// A subagent's work often lands with a git merge -m command.
 		if bl.Name == "Bash" {
 			if messages := commitMessages(input.Command); len(messages) > 0 {
 				e := newEntry(l, KindCommit)
@@ -683,8 +562,6 @@ func (b *builder) personMessage(l line, text string) {
 		text = strings.TrimSpace("/" + name + " " + args)
 	}
 	isReview := isCommand && name != "" && b.skills.MatchString(name)
-	// A command such as /clear or /model is not the task, but a skill such
-	// as /tdd or /open-pr is the work.
 	isTask := !b.hasTask && (!isCommand || name != "" && !housekeeping[name])
 	if isTask {
 		b.hasTask = true
@@ -696,15 +573,12 @@ func (b *builder) personMessage(l line, text string) {
 		b.reviewStart(l, name, TriggerPerson, args)
 		return
 	}
-	// A command before the task, such as the /clear that starts the
-	// session, is not a step of the work.
 	if isTask || !b.hasTask {
 		return
 	}
 	b.person(l, text)
 }
 
-// housekeeping are the slash commands of Claude Code that do no work.
 var housekeeping = map[string]bool{
 	"add-dir": true, "agents": true, "bashes": true, "clear": true, "compact": true, "config": true,
 	"context": true, "cost": true, "doctor": true, "effort": true, "exit": true, "export": true,
@@ -740,10 +614,6 @@ const (
 	rejectedBecause = "the user said:"
 )
 
-// toolResults reads a user line that is not the person's: the tool
-// results, a hand-back message, or a task notification. A tool result has
-// the person's answer to a question, the person's words when they rejected
-// a tool use, or a subagent's report.
 func (b *builder) toolResults(l line) {
 	var m message
 	if json.Unmarshal(l.Message, &m) != nil {
@@ -772,7 +642,6 @@ func (b *builder) toolResults(l line) {
 func (b *builder) toolResult(l line, bl block) {
 	text, _ := contentText(bl.Content)
 	if bl.IsError {
-		// The tool did not change the file.
 		if i, ok := b.edits[bl.ToolUseID]; ok {
 			b.rejected[i] = true
 		}
@@ -803,9 +672,6 @@ func (b *builder) toolResult(l line, bl block) {
 	}
 }
 
-// notice adds the result of a task notification as a subagent's report,
-// when it is long or holds a findings block. A short result with no block
-// is only a note that a task ended.
 func (b *builder) notice(l line, s string) {
 	if !strings.HasPrefix(strings.TrimSpace(s), "<task-notification>") {
 		return
@@ -833,9 +699,6 @@ func noticeResult(s string) (string, bool) {
 	return strings.TrimSpace(after[:i]), true
 }
 
-// report adds a subagent's report. A report with a findings block is a
-// review that a subagent ran, so it counts from before the first review
-// start too.
 func (b *builder) report(l line, text string) {
 	found := findings(l, text)
 	if slices.ContainsFunc(found, isReview) {
@@ -847,8 +710,6 @@ func (b *builder) report(l line, text string) {
 	b.events = append(b.events, found...)
 }
 
-// findings are the findings entries of a text, one for each
-// ```solidtrace-findings block in it, in order.
 func findings(l line, text string) []Entry {
 	var out []Entry
 	lines := strings.Split(text, "\n")
@@ -874,15 +735,10 @@ func findings(l line, text string) []Entry {
 	return out
 }
 
-// isReview is true for a findings entry that is not a decision block: a
-// build decision can come long before the first review, and does not
-// start it.
 func isReview(e Entry) bool {
 	return !isDecisionBlock(e.Findings)
 }
 
-// isDecisionBlock is true for a block of build decisions: it has decisions,
-// and no run and no update.
 func isDecisionBlock(raw json.RawMessage) bool {
 	var b struct {
 		Run, Update, Decisions json.RawMessage
@@ -890,7 +746,6 @@ func isDecisionBlock(raw json.RawMessage) bool {
 	return json.Unmarshal(raw, &b) == nil && b.Run == nil && b.Update == nil && len(b.Decisions) > 0 && string(b.Decisions) != "null"
 }
 
-// blockEntry is the findings entry of the JSON of one block.
 func blockEntry(l line, body []byte) Entry {
 	e := newEntry(l, KindFindings)
 	e.Findings = json.RawMessage("null")
@@ -910,9 +765,6 @@ func blockEntry(l line, body []byte) Entry {
 	return e
 }
 
-// personText is the text of a user line that a person wrote. Hook
-// feedback, a skill's text, a compaction's summary, a subagent's line, a
-// tool's result and the text that Claude Code writes itself are not.
 func personText(l line) (string, bool) {
 	if l.IsMeta || l.IsCompactSummary || l.Origin.notAPerson() {
 		return "", false
@@ -940,8 +792,6 @@ func queuedPersonText(l line) (string, bool) {
 	return text, ok && fromThePerson(text)
 }
 
-// queuedNotice is the text of a background task's notice that Claude Code
-// queued while the agent worked.
 func queuedNotice(l line) (string, bool) {
 	var a queuedCommand
 	if json.Unmarshal(l.Attachment, &a) != nil || a.Type != "queued_command" || a.CommandMode != "task-notification" {
@@ -963,8 +813,6 @@ func fromThePerson(text string) bool {
 	return true
 }
 
-// contentText is the text of a user content: a string, or text blocks. A
-// content with a tool result is not a message.
 func contentText(raw json.RawMessage) (string, bool) {
 	var s string
 	if json.Unmarshal(raw, &s) == nil {
@@ -990,7 +838,6 @@ func blocksOf(raw json.RawMessage) []block {
 	return blocks
 }
 
-// tagText is the text in the first <name>…</name> of text, trimmed.
 func tagText(text, name string) (string, bool) {
 	_, after, ok := strings.Cut(text, "<"+name+">")
 	if !ok {
@@ -1000,7 +847,6 @@ func tagText(text, name string) (string, bool) {
 	return strings.TrimSpace(inside), ok
 }
 
-// cut is text cut to at most limit characters, with "…" at the end.
 func cut(text string, limit int) string {
 	runes := []rune(text)
 	if len(runes) <= limit {
@@ -1009,11 +855,8 @@ func cut(text string, limit int) string {
 	return string(runes[:limit]) + "…"
 }
 
-// paths makes the paths of a transcript's edits relative to their git
-// top level.
 type paths struct {
-	tops topLevels
-	// start is the first cwd of the transcript.
+	tops  topLevels
 	start string
 }
 
@@ -1023,12 +866,6 @@ func (p *paths) see(cwd string) {
 	}
 }
 
-// relative is path relative to the git top level of cwd. A worktree is
-// often removed when its work ends, so for a cwd that is not there now the
-// top level is the .claude/worktrees/<name> folder that holds cwd. Else,
-// when no folder above cwd holds .git, it is the transcript's first cwd
-// when that holds cwd: the top level of a worktree outside the
-// repository, where the agent started.
 func (p *paths) relative(cwd, path string) string {
 	if cwd != "" && filepath.IsAbs(path) {
 		if _, err := os.Stat(cwd); err != nil {
@@ -1049,8 +886,6 @@ func (p *paths) relative(cwd, path string) string {
 	return p.tops.relative(cwd, path)
 }
 
-// claudeWorktree is the folder of the Claude Code worktree that holds dir,
-// <repository>/.claude/worktrees/<name>, or "" for none.
 func claudeWorktree(dir string) string {
 	sep := string(filepath.Separator)
 	marker := sep + ".claude" + sep + "worktrees" + sep
@@ -1066,7 +901,6 @@ func claudeWorktree(dir string) string {
 	return dir[:i+len(marker)+len(name)]
 }
 
-// within is path relative to top, when path is in top.
 func within(top, path string) (string, bool) {
 	rel, err := filepath.Rel(top, path)
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
@@ -1075,11 +909,8 @@ func within(top, path string) (string, bool) {
 	return rel, true
 }
 
-// topLevels keeps the git top level of each cwd that relative looked up.
 type topLevels map[string]string
 
-// relative is path relative to the git top level of cwd, when path is in
-// it. Else it is path.
 func (tops topLevels) relative(cwd, path string) string {
 	if cwd == "" || !filepath.IsAbs(path) {
 		return path
@@ -1101,8 +932,6 @@ func (tops topLevels) top(cwd string) string {
 	return top
 }
 
-// gitTopLevel is the nearest folder at or above dir that holds .git (a
-// folder, or a worktree's file), or "" for none.
 func gitTopLevel(dir string) string {
 	for dir = filepath.Clean(dir); ; {
 		if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {

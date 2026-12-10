@@ -11,55 +11,19 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// The Execution of a dev environment (dispatcherapi.RunEnvironment). The
-// wrapper clones the Run's branch with its submodules, runs the factory
-// file's environment setup command (it starts the background work, such
-// as the dev stack, and returns), and starts the run user's login shell
-// in an hc terminal. A person attaches with the attach command of a
-// take-over. There is no harness, no agent's socket, no upload, no
-// account and no MCP token.
-//
-// The end of the Execution is a stop, the idle limit, the total limit
-// (environment_idle.go), or a lost machine. It is the end of a take-over
-// with no push of the Run's branch: the WIP save with the submodules, the
-// container kill, and the end call, which says why. When the person
-// leaves the shell, a new shell starts: the exit of a shell does not end
-// the dev environment. Only a stop or a limit ends it.
-//
-// A lost machine ends the Execution, not the dev environment. A dev VM is
-// a Spot VM with a stateful boot disk: after Google takes it back, it
-// comes back with the same name and the same disk, and the Dispatcher
-// gives the dev environment's next Execution to it. Then the wrapper
-// keeps the checkout, the run user's home and the Docker volumes
-// (keepCheckout): no clone and no restore. The setup command runs again,
-// and starts the stack on the old data. A VM that does not come back is
-// replaced: the next Execution, on a new VM, restores the last save, and
-// the stack's data of the old VM is lost.
-
-// environment tells if the Execution is a dev environment's.
 func (e *execution) environment() bool { return e.task.Kind == dispatcherapi.RunEnvironment }
 
-// shellName is the name of the hc terminal of a dev environment's shell.
 const shellName = "shell"
 
-// quickExit is the time in which a shell that exits counts as one that
-// cannot start, and quickExits how many such shells in a row end the
-// dev environment.
 const (
 	quickExit  = 10 * time.Second
 	quickExits = 3
 )
 
-// stepTries is how many times the wrapper sends a step call that got no
-// answer, or a server error.
 const stepTries = 3
 
-// workEnvironment sets up a dev environment's Execution and runs its
-// shell, and gives the end call's body. It records the time of each start
-// step.
 func (e *execution) workEnvironment(ctx context.Context, environ []string) dispatcherapi.ExecutionEnd {
 	setupFailed := func(err error) dispatcherapi.ExecutionEnd {
-		// A stop or a limit during the setup stops the clone.
 		if end, ok := e.endedEarly(); ok {
 			return end
 		}
@@ -83,21 +47,14 @@ func (e *execution) workEnvironment(ctx context.Context, environ []string) dispa
 	}
 	e.reportStep(dispatcherapi.StepSetup)
 	e.setupDone = true
-	// The checkpoint saves the person's work while the shell runs: a
-	// machine can go with no notice.
 	checkpointing, stopCheckpoints := context.WithCancel(e.marked)
 	defer stopCheckpoints()
 	go e.checkpoints(checkpointing, e.cfg.clock())
 	return e.runShell(environ)
 }
 
-// checkoutRunKey is the key in the checkout's git configuration that
-// names the dev environment's Run. The wrapper sets it when the checkout
-// is complete: after the clone and the restore.
 const checkoutRunKey = "factory.run"
 
-// markCheckout marks the checkout of a dev environment complete
-// (checkoutRunKey).
 func (e *execution) markCheckout(ctx context.Context, environ []string) error {
 	if _, _, err := e.git(ctx, environ, e.checkout, "config", "--local", checkoutRunKey, e.task.RunID); err != nil {
 		return fmt.Errorf("mark the checkout of the Run: %w", err)
@@ -105,18 +62,6 @@ func (e *execution) markCheckout(ctx context.Context, environ []string) error {
 	return nil
 }
 
-// keepCheckout keeps the complete checkout of the Run (markCheckout) and
-// the run user's home that an earlier Execution of the same dev
-// environment left on this VM's disk. It is false when the disk has no
-// complete checkout of the Run (hasCompleteCheckout): then checkoutRun
-// deletes what is there, clones, and restores the save. Else root writes
-// the new secret files and the git configuration (renewSecrets) before
-// the run user's next process, as setupTakeOver does, and the first shell
-// says that the VM came back.
-//
-// The checkout can have commits after the last save, so no commit counts
-// as the start of the branch (startTip): the save at the end is never
-// skipped as untouched.
 func (e *execution) keepCheckout(ctx context.Context, environ []string) (bool, error) {
 	repository, err := checkRepository(e.task.Repository)
 	if err != nil {
@@ -130,9 +75,6 @@ func (e *execution) keepCheckout(ctx context.Context, environ []string) (bool, e
 	if !e.hasCompleteCheckout(ctx, environ, checkout) {
 		return false, nil
 	}
-	// The complete checkout has the person's own work, newer than the WIP
-	// ref's save, and the VM is deleted at the end: a save before the shell
-	// (the save at the end of a setup that failed, or of a stop) keeps it.
 	e.restoring.Store(false)
 	e.checkout = checkout
 	if err := e.renewSecrets(); err != nil {
@@ -159,10 +101,6 @@ func (e *execution) keepCheckout(ctx context.Context, environ []string) (bool, e
 	return true, nil
 }
 
-// hasCompleteCheckout tells if checkout is a complete checkout of the Run
-// (markCheckout) that an earlier Execution left on this VM's disk. Its git
-// runs as the run user, reads only the checkout's configuration, and
-// exits before keepCheckout writes the secrets.
 func (e *execution) hasCompleteCheckout(ctx context.Context, environ []string, checkout string) bool {
 	if info, err := os.Lstat(filepath.Join(checkout, ".git")); err != nil || !info.IsDir() {
 		return false
@@ -176,9 +114,6 @@ func (e *execution) hasCompleteCheckout(ctx context.Context, environ []string, c
 	return true
 }
 
-// cameBackNote is the line of the first shell on a VM that came back. l
-// is the Run's last lost machine: why and when the VM went (nil: not
-// known, as from an older Dispatcher).
 func cameBackNote(l *dispatcherapi.LostMachine) string {
 	went := "this VM was lost"
 	if l != nil && l.Reason != "" {
@@ -188,8 +123,6 @@ func cameBackNote(l *dispatcherapi.LostMachine) string {
 		"and the setup command ran again."
 }
 
-// addShellNote adds line to the lines that the first shell of the dev
-// environment shows. Each line starts with "SolidTrace: ".
 func (e *execution) addShellNote(line string) {
 	if e.shellNote != "" {
 		e.shellNote += "\n"
@@ -197,9 +130,6 @@ func (e *execution) addShellNote(line string) {
 	e.shellNote += "SolidTrace: " + line
 }
 
-// reportStep tells the Dispatcher that the start step name ended now. The
-// Dispatcher records it as a run event. A step call that fails does not
-// stop the start.
 func (e *execution) reportStep(name string) {
 	body := dispatcherapi.StartStep{Step: name, At: e.cfg.clock().UTC()}
 	ctx, cancel := context.WithTimeout(context.Background(), hcWait)
@@ -223,10 +153,6 @@ func (e *execution) reportStep(name string) {
 	}
 }
 
-// runShell starts the hc core as the run user in the Execution's cgroup,
-// and the run user's login shell in an hc terminal of it, in the
-// Project's folder. It waits until the end started, and gives the end
-// call's body.
 func (e *execution) runShell(environ []string) dispatcherapi.ExecutionEnd {
 	failed := func(err error) dispatcherapi.ExecutionEnd {
 		return dispatcherapi.ExecutionEnd{Reason: dispatcherapi.EndSetupFailed, Error: "start the shell: " + err.Error()}
@@ -238,10 +164,7 @@ func (e *execution) runShell(environ []string) dispatcherapi.ExecutionEnd {
 	if err := e.startShell(shell); err != nil {
 		return failed(err)
 	}
-	// The start of the end ends the shell; the kill after endWait ends
-	// what is left, the core and the setup's background work too.
 	e.mu.Lock()
-	// The person works now: a save replaces the save that the WIP ref has.
 	e.restoring.Store(false)
 	e.stopTerminal = func() {
 		if out, err := e.hc("kill", e.shellAddress()); err != nil {
@@ -250,7 +173,6 @@ func (e *execution) runShell(environ []string) dispatcherapi.ExecutionEnd {
 	}
 	ending, stop := e.ending, e.stopTerminal
 	if ending {
-		// The end started before the shell: it ends now.
 		e.kill = time.AfterFunc(endWait, e.killAll)
 	}
 	e.mu.Unlock()
@@ -262,8 +184,6 @@ func (e *execution) runShell(environ []string) dispatcherapi.ExecutionEnd {
 	return e.terminalEnded(e.waitForShell(shell), dispatcherapi.EndHarnessExited, "the shell's terminal is gone")
 }
 
-// startShell starts the login shell in a new hc terminal, and keeps its
-// address (shellAddress). The first shell shows the shellNote first.
 func (e *execution) startShell(shell string) error {
 	argv := []string{shell, "-l"}
 	if e.shellNote != "" {
@@ -278,24 +198,16 @@ func (e *execution) startShell(shell string) error {
 	return nil
 }
 
-// shellAddress is the hc terminal of the dev environment's shell ("": it
-// did not start).
 func (e *execution) shellAddress() string {
 	address, _ := e.shell.Load().(string)
 	return address
 }
 
-// waitForShell waits until the end started and the shell ended, and
-// gives the shell's exit code (nil when the core is gone, as after the
-// end's kill). When the person leaves the shell before the end, a new
-// shell starts. A shell that cannot start (quickExits in a row that exit
-// in quickExit) ends the Execution.
 func (e *execution) waitForShell(shell string) *int {
 	tick := time.NewTicker(e.cfg.limitEvery)
 	defer tick.Stop()
 	started, quick := e.cfg.clock(), 0
 	for failures := 0; ; <-tick.C {
-		// After the cgroup kill, no program of the terminal is left.
 		if e.killed.Load() {
 			return nil
 		}
@@ -336,8 +248,6 @@ func (e *execution) waitForShell(shell string) *int {
 	}
 }
 
-// loginShell is the login shell of the user name in /etc/passwd, or
-// /bin/sh when it names none.
 func loginShell(name string) string {
 	b, err := os.ReadFile("/etc/passwd")
 	if err != nil {
@@ -352,16 +262,6 @@ func loginShell(name string) string {
 	return "/bin/sh"
 }
 
-// watchEnvironment ends a dev environment at its limits, which count on
-// cfg.clock: the total limit from start (the task call) less the time
-// that the Run's earlier Executions used (Limits.UsedSeconds), and the
-// idle limit from the last time that a person was on the machine, or that
-// no idle time counted (environmentClock). No idle time counts until the
-// tick after the shell is ready, and while the scan fails. The limits
-// count each limitEvery; the scan of the machine is each presenceEvery,
-// and between two scans the last scan holds. Each change of what the
-// scan saw goes to the log. Before each end, it warns the people on the
-// machine. It replaces watchLimits.
 func (e *execution) watchEnvironment(ctx context.Context, start time.Time) {
 	limits := environmentLimits{idle: e.task.Limits.Idle(), total: e.task.Limits.Total(), warning: environmentWarning}
 	clock := newEnvironmentClock(start, e.task.Limits.Used())
@@ -370,13 +270,9 @@ func (e *execution) watchEnvironment(ctx context.Context, start time.Time) {
 	var (
 		seen    presence
 		scanErr error
-		// scanned is the clock's time of the last scan.
 		scanned time.Time
-		// ready is true when the shell was ready at the last tick.
-		ready bool
-		// said is the last line about the people on the machine in the
-		// log.
-		said string
+		ready   bool
+		said    string
 	)
 	for {
 		select {
@@ -424,8 +320,6 @@ func (e *execution) watchEnvironment(ctx context.Context, start time.Time) {
 	}
 }
 
-// warnPeople writes the warning text to the shell's terminal and to the
-// terminal of each login session (logins), as wall does.
 func (e *execution) warnPeople(text string, logins []string) {
 	ttys := logins
 	if address := e.shellAddress(); address != "" {

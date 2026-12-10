@@ -21,7 +21,6 @@ var (
 	pointStart = time.Date(2026, 10, 2, 11, 58, 0, 0, time.UTC)
 )
 
-// metricLogs normalises each data point of each metric in metrics.
 func metricLogs(t *testing.T, metrics pmetric.Metrics, r normalise.Receipt) []models.Log {
 	t.Helper()
 	var points []normalise.MetricPoint
@@ -43,15 +42,11 @@ func metricLogs(t *testing.T, metrics pmetric.Metrics, r normalise.Receipt) []mo
 	return logs
 }
 
-// normaliseMetric normalises the one metric that fill fills, under an empty
-// resource and scope, and returns the Log of each of its data points.
 func normaliseMetric(t *testing.T, fill func(pmetric.Metric)) []models.Log {
 	t.Helper()
 	return metricLogs(t, oneMetric(func(_ pcommon.Resource, _ pcommon.InstrumentationScope, m pmetric.Metric) { fill(m) }), receipt)
 }
 
-// oneMetric returns metrics with the one metric that fill fills, under the
-// resource and the scope that fill also fills.
 func oneMetric(fill func(pcommon.Resource, pcommon.InstrumentationScope, pmetric.Metric)) pmetric.Metrics {
 	metrics := pmetric.NewMetrics()
 	resourceMetrics := metrics.ResourceMetrics().AppendEmpty()
@@ -60,7 +55,6 @@ func oneMetric(fill func(pcommon.Resource, pcommon.InstrumentationScope, pmetric
 	return metrics
 }
 
-// onePoint returns the only Log in logs.
 func onePoint(t *testing.T, logs []models.Log) models.Log {
 	t.Helper()
 	if len(logs) != 1 {
@@ -69,7 +63,6 @@ func onePoint(t *testing.T, logs []models.Log) models.Log {
 	return logs[0]
 }
 
-// timed sets a data point's start time and time.
 func timed(p interface {
 	SetStartTimestamp(pcommon.Timestamp)
 	SetTimestamp(pcommon.Timestamp)
@@ -84,7 +77,6 @@ func TestASumDataPointIsALogWithTheMetricNameAsItsMessage(t *testing.T) {
 		want        string
 	}{
 		{pmetric.AggregationTemporalityDelta, "delta"},
-		// A cumulative value is stored as it comes, not as a delta.
 		{pmetric.AggregationTemporalityCumulative, "cumulative"},
 	}
 	for _, c := range cases {
@@ -106,8 +98,6 @@ func TestASumDataPointIsALogWithTheMetricNameAsItsMessage(t *testing.T) {
 			if got := builtInsOf(log); got != want {
 				t.Errorf("Expected\n%+v\ngot\n%+v", want, got)
 			}
-			// No metric.name, as the message holds it, and no description or
-			// monotonic flag.
 			wantAttributes := map[string]any{
 				"model":              "claude-haiku-5-5",
 				"metric.value":       0.25,
@@ -138,7 +128,6 @@ func TestAGaugeValueIsADoubleAlsoWhenSentAsAnInt(t *testing.T) {
 	if len(logs) != 2 {
 		t.Fatalf("Expected a Log for each data point, got %d", len(logs))
 	}
-	// A gauge has no temporality, and the metric has no unit.
 	for i, value := range []float64{42, 0.5} {
 		want := models.Attributes{
 			Number: map[string]float64{"metric.value": value},
@@ -229,10 +218,6 @@ func TestASummaryGivesItsCountAndSumAndNotItsQuantiles(t *testing.T) {
 	}
 }
 
-// Each metric. name is ours, also when the Log has no value of that name. A
-// sender's attribute of that name, in any layer and in the dotted or the
-// nested form, is kept as original.<name>, as one named message is. So a
-// sum of metric.value adds only the values of data points.
 func TestASendersAttributeNamedAsAMetricAttributeIsKeptAsOriginal(t *testing.T) {
 	cases := []struct {
 		name string
@@ -328,8 +313,6 @@ func TestASendersAttributeNamedAsAMetricAttributeIsKeptAsOriginal(t *testing.T) 
 	}
 }
 
-// A DOUBLE cannot hold 2^53 + 1, so it is the nearest DOUBLE, still a number
-// a sum adds up. An int Attribute keeps its exact digits as a string.
 func TestAnIntValueOver2To53IsTheNearestDouble(t *testing.T) {
 	log := onePoint(t, normaliseMetric(t, func(m pmetric.Metric) {
 		p := m.SetEmptyGauge().DataPoints().AppendEmpty()
@@ -369,15 +352,12 @@ func TestAMetricWithNoNameGivesLogsWithNoMessage(t *testing.T) {
 	if got := builtInsOf(log); got != want {
 		t.Errorf("Expected\n%+v\ngot\n%+v", want, got)
 	}
-	// No message is set, so there is no original.message either.
 	wantAttributes := map[string]any{"metric.value": 1.0, "metric.type": "sum"}
 	if got := attributes(t, log); !reflect.DeepEqual(got, wantAttributes) {
 		t.Errorf("Expected Attributes\n%v\ngot\n%v", wantAttributes, got)
 	}
 }
 
-// A data point has no observed time, so one with no time gets the time of
-// its receipt.
 func TestADataPointWithNoTimeGetsTheTimeOfItsReceipt(t *testing.T) {
 	log := onePoint(t, normaliseMetric(t, func(m pmetric.Metric) {
 		m.SetName("queue.depth")
@@ -410,8 +390,6 @@ func TestTheServiceAndEnvironmentComeFromTheResource(t *testing.T) {
 	}
 }
 
-// A metric name over 64 KB is cut, and the Log is marked, as a long message
-// is on the log route.
 func TestAMetricLogOverALimitIsTruncatedAndMarked(t *testing.T) {
 	long := strings.Repeat("a", 70*kb)
 	var points []normalise.MetricPoint
@@ -446,16 +424,8 @@ func TestADataPointWithNoRecordedValueHasNoValues(t *testing.T) {
 	}
 }
 
-// The fixtures are two real exports from Claude Code 2.1.323, with the email,
-// the account, organization, user and session ids and the OS version swapped
-// for fake values of the same length. The .pb and the .json fixtures are two
-// different exports, not one export in two encodings, so their data points
-// and costs differ. The protobuf one is the shutdown export of a session that
-// wrote and edited files, and the JSON one is from another session.
 var claudeCodeReceipt = normalise.Receipt{At: time.Date(2026, 11, 24, 12, 20, 0, 0, time.UTC), RetentionDays: 30}
 
-// claudeCodeLogs decodes a fixture with decode and normalises each of its
-// data points.
 func claudeCodeLogs(t *testing.T, name string, decode func(pmetricotlp.ExportRequest, []byte) error) []models.Log {
 	t.Helper()
 	body, err := os.ReadFile("testdata/otlp/" + name)
@@ -474,8 +444,7 @@ func TestAClaudeCodeExportGivesALogForEachDataPointAndItsCostAddsUp(t *testing.T
 		name   string
 		decode func(pmetricotlp.ExportRequest, []byte) error
 		points int
-		// cost is the sum of the claude_code.cost.usage values in the export.
-		cost float64
+		cost   float64
 	}{
 		{"claude_code_metrics.pb", pmetricotlp.ExportRequest.UnmarshalProto, 12, 0.0051069},
 		{"claude_code_metrics.json", pmetricotlp.ExportRequest.UnmarshalJSON, 6, 0.00309356},
@@ -518,7 +487,6 @@ func TestAClaudeCodeCostDataPointGivesTheseFieldsAndAttributes(t *testing.T) {
 	if got := builtInsOf(log); got != want {
 		t.Errorf("Expected\n%+v\ngot\n%+v", want, got)
 	}
-	// The user and organization ids are kept as sent (fake in the fixture).
 	wantAttributes := map[string]any{
 		"host.arch":                 "amd64",
 		"os.type":                   "linux",

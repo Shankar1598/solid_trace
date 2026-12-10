@@ -11,14 +11,8 @@ import (
 	"github.com/solidtrace/event_store/storage"
 )
 
-// Retention, Project deletion and the disk limit work over families of day
-// tables, Logs' the first. standInDays stands in for another family: one
-// table partitioned by Project and UTC day as EventStore's are, kept for
-// two days by its own Retention.
 var standInDays = storage.DayFamily{Name: "stand-ins", Tables: []string{"stand_in_days"}}
 
-// makeStandInDays makes the stand-in family's table, with a row of each
-// Project at each time.
 func makeStandInDays(t *testing.T, env *TestEnv, rows map[uint32][]time.Time) {
 	t.Helper()
 	ctx := context.Background()
@@ -36,7 +30,6 @@ func makeStandInDays(t *testing.T, env *TestEnv, rows map[uint32][]time.Time) {
 	}
 }
 
-// standInDaysKept lists the stand-in family's days, as "<Project> <day>".
 func standInDaysKept(t *testing.T, env *TestEnv) []string {
 	t.Helper()
 	rows, err := env.ClickHouse.Conn().Query(context.Background(),
@@ -63,8 +56,6 @@ func TestAnotherFamilyOfDayTablesKeepsItsOwnRetentionCountsTowardTheDiskLimitAnd
 	env := setupTestEnv(t)
 	defer env.Cleanup()
 
-	// Project 123 keeps its Logs the default 30 days; Project 456 is
-	// deleted.
 	seedProject(t, env.SQLitePath, 123, 0)
 	seedProject(t, env.SQLitePath, 456, 0)
 	at := func(month, day, hour int) time.Time {
@@ -93,9 +84,6 @@ func TestAnotherFamilyOfDayTablesKeepsItsOwnRetentionCountsTowardTheDiskLimitAnd
 		logprocessing.Family{Days: storage.LogDays, Retention: settings.ProjectLogRetention},
 		logprocessing.Family{Days: standInDays, Retention: twoDays})
 
-	// At noon on 2 October, two days back is noon on 30 September: the
-	// stand-ins' 28 September goes, and the Logs' stays. The deleted
-	// Project's stand-ins go with it.
 	consoleExec(t, env, "DELETE FROM projects WHERE id = 456")
 	env.Clock.Set(testNow)
 	if err := cleanup.DeleteDaysPastRetention(env.Clock.Now()); err != nil {
@@ -108,8 +96,6 @@ func TestAnotherFamilyOfDayTablesKeepsItsOwnRetentionCountsTowardTheDiskLimitAnd
 		t.Errorf("Expected the Logs %v after Retention, got %v", want, got)
 	}
 
-	// The stand-ins' local disk counts toward the disk limit: at the Logs'
-	// own size, the oldest day goes, whichever family's it is.
 	use, logsTotal := localDiskUse(t, env)
 	enforce := func(bytes int64) {
 		t.Helper()

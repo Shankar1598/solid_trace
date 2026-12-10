@@ -7,22 +7,14 @@ import (
 	"github.com/solidtrace/event_store/storage"
 )
 
-// The Overview's Health: how long Log processing keeps each Project's Log
-// batches waiting, how fast its Log reads ran over the last day, whatever
-// the range (query_log keeps only a few days), and the Events of the range.
-// Monitors and Issues are Console's to add.
-
-// slowestReads is how many of the slowest reads Health names.
 const slowestReads = 10
 
-// overviewHealthData is what Health's parts read.
 type overviewHealthData struct {
 	oldest []storage.WaitingLogBatch
 	reads  storage.LogReadTimes
 	events []storage.ProjectEvents
 }
 
-// healthParts are Health's reads, each filling its own field of d.
 func (h *OverviewHandler) healthParts(q overviewQuery, d *overviewHealthData) []func(context.Context) error {
 	return []func(context.Context) error{
 		func(context.Context) (err error) {
@@ -40,15 +32,12 @@ func (h *OverviewHandler) healthParts(q overviewQuery, d *overviewHealthData) []
 	}
 }
 
-// Health's answer.
 type (
 	healthAnswer struct {
 		Processing []overviewWaiting `json:"processing"`
 		Reads      overviewReads     `json:"reads"`
 		Events     []overviewEvents  `json:"events"`
 	}
-	// overviewWaiting is a Project's oldest Log batch waiting for Log
-	// processing: when it arrived and how long it has waited by now.
 	overviewWaiting struct {
 		ProjectID     uint32    `json:"project_id"`
 		OldestBatchAt time.Time `json:"oldest_batch_at"`
@@ -76,8 +65,6 @@ type (
 	}
 )
 
-// assembleHealth makes Health's answer: only the Projects with a batch
-// waiting, with reads, or with Events appear in each list.
 func assembleHealth(q overviewQuery, d overviewHealthData) healthAnswer {
 	health := healthAnswer{
 		Processing: []overviewWaiting{},

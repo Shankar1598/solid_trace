@@ -18,10 +18,6 @@ import (
 	"github.com/solidtrace/factory/wrapper"
 )
 
-// leaveProcesses is a step that starts three processes that outlive the
-// tool call, as an agent's tools leave them: a background child, a child
-// in a session of its own, and a child that ignores SIGTERM and SIGHUP.
-// It writes their pids to a file, and gives the file.
 func leaveProcesses(t *testing.T) (step, pids string) {
 	t.Helper()
 	pids = filepath.Join(t.TempDir(), "pids")
@@ -32,8 +28,6 @@ sh -c 'trap "" TERM HUP; echo $$ >>"$1"; exec sleep 300' _ "$p" >/dev/null 2>&1 
 while [ "$(wc -l <"$p")" -lt 3 ]; do sleep 0.01; done`), pids
 }
 
-// backgroundTasks is the harness's background_tasks_changed event with n
-// running tasks.
 func backgroundTasks(n int) string {
 	tasks := []map[string]any{}
 	for i := 0; i < n; i++ {
@@ -45,8 +39,6 @@ func backgroundTasks(n int) string {
 	return string(b)
 }
 
-// noProcessLeft fails the test for each pid in the file that has not
-// ended.
 func noProcessLeft(t *testing.T, pids string) {
 	t.Helper()
 	b, err := os.ReadFile(pids)
@@ -65,7 +57,6 @@ func noProcessLeft(t *testing.T, pids string) {
 	}
 }
 
-// alive tells if pid is a process that has not ended (a zombie has).
 func alive(pid int) bool {
 	stat, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
 	if err != nil {
@@ -159,10 +150,6 @@ func TestTheEndKillsTheBackgroundTasksThatStillRunAndCountsThem(t *testing.T) {
 	}
 }
 
-// The harness can write its last background_tasks_changed event and exit
-// before the wrapper reads that event. The count comes from the whole
-// output stream, not from the events that the wrapper read before the
-// kill.
 func TestTheCountOfKilledTasksIncludesTheEventsBeforeTheHarnessExit(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -176,8 +163,6 @@ func TestTheCountOfKilledTasksIncludesTheEventsBeforeTheHarnessExit(t *testing.T
 		t.Run(c.name, func(t *testing.T) {
 			env, ana := newEnv(t)
 			leave, _ := leaveProcesses(t)
-			// Many events in the pipe at the exit, so that the wrapper
-			// has not read the last one when it sees the exit.
 			script := []string{takeTask, initLine(t), leave}
 			for i := 0; i < 2000; i++ {
 				script = append(script, backgroundTasks(1))
@@ -209,7 +194,6 @@ func TestTheEndStopsEachRunningContainer(t *testing.T) {
 	if killed := env.Runner.Docker.Killed(); len(killed) != 2 {
 		t.Errorf("the end killed containers %v, want the agent's 2", killed)
 	}
-	// The end event says what the container step did.
 	if got := awaitEvent(t, env, id, "execution_ended")["execution.container_step"]; got != "killed 2 containers" {
 		t.Errorf("the end event's container step is %v, want killed 2 containers", got)
 	}
@@ -228,7 +212,6 @@ func TestWithNoDockerTheContainerStepIsSkipped(t *testing.T) {
 	if !strings.Contains(out, "no Docker") {
 		t.Errorf("the wrapper did not say that it skipped the container step:\n%s", out)
 	}
-	// The end event says so too (the local factory stack has no Docker).
 	got, _ := awaitEvent(t, env, id, "execution_ended")["execution.container_step"].(string)
 	if !strings.HasPrefix(got, "skipped: no Docker") {
 		t.Errorf("the end event's container step is %q, want skipped", got)
@@ -250,7 +233,6 @@ func TestADockerThatDoesNotAnswerHoldsTheEndForAtMostItsLimit(t *testing.T) {
 	open()
 	run := waitFor(t, env, ana, id, dispatcherapi.StateDone)
 
-	// The limit is 3 seconds; the fake Docker waits 60.
 	if took := time.Since(began); took > 15*time.Second {
 		t.Errorf("the end took %s with a Docker that does not answer", took)
 	}
@@ -259,15 +241,11 @@ func TestADockerThatDoesNotAnswerHoldsTheEndForAtMostItsLimit(t *testing.T) {
 	}
 }
 
-// The agent makes a cgroup in the Execution's cgroup, so that the
-// Execution's cgroup cannot go. The wrapper still sends the end call, and
-// then fails (exit 1), so that the Runner sees the leak.
 func TestTheWrapperFailsWhenTheEndProcedureLeavesTheExecutionsCgroup(t *testing.T) {
 	env, ana := newEnv(t)
 	env.Runner.Agent(takeTask, initLine(t),
 		shell(`mkdir "/sys/fs/cgroup$(sed -n 's/^0:://p' /proc/self/cgroup)/held"`),
 		reportStep("--outcome", "done", "--summary", "Fixed"), reply, result, waitForEnd)
-	// Before the environment removes the Execution's cgroup.
 	t.Cleanup(func() {
 		for _, execution := range env.Runner.Dispatched() {
 			if b, err := killboundary.Reopen(wrapper.CgroupName(execution)); err == nil {
@@ -294,11 +272,8 @@ func TestTheWrapperFailsWhenTheEndProcedureLeavesTheExecutionsCgroup(t *testing.
 	}
 }
 
-// When the task call fails, the wrapper removes the child cgroup that it
-// made: a retry of the Execution can make it again.
 func TestWhenTheTaskCallFailsTheWrapperRemovesTheChildCgroup(t *testing.T) {
 	env, _ := newEnv(t)
-	// The wrapper runs in a cgroup of the test's own, to look into.
 	b, err := killboundary.Open("task-fails-" + strconv.Itoa(os.Getpid()))
 	if err != nil {
 		t.Fatal(err)
@@ -309,8 +284,6 @@ func TestWhenTheTaskCallFailsTheWrapperRemovesTheChildCgroup(t *testing.T) {
 		b.Kill()
 		b.Remove(2 * time.Second)
 	})
-	// The Dispatcher has no Execution ex_unknown, so it refuses the task
-	// call.
 	identity := filepath.Join(t.TempDir(), "identity.jwt")
 	if err := os.WriteFile(identity, []byte(env.Runner.Identity(factorytest.Workload("ex_unknown"))), 0o600); err != nil {
 		t.Fatal(err)
@@ -343,7 +316,6 @@ func TestTheWrapperRefusesToStartWhenItCannotMakeTheChildCgroup(t *testing.T) {
 		t.Skip("root can write to each cgroup")
 	}
 	env, _ := newEnv(t)
-	// The wrapper runs in a cgroup that it cannot write to.
 	b, err := killboundary.Open("refuse-" + strconv.Itoa(os.Getpid()))
 	if err != nil {
 		t.Fatal(err)
@@ -383,8 +355,6 @@ func TestTheWrapperRefusesToStartWhenItCannotMakeTheChildCgroup(t *testing.T) {
 	}
 }
 
-// A release run sets killboundary.EnvRequired: with no kill boundary, the
-// wrapper's tests then fail, and a skip cannot look like a pass.
 func TestWithNoKillBoundaryTheTestsFailWhenTheBoundaryIsRequired(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root can write to each cgroup")
@@ -392,8 +362,6 @@ func TestWithNoKillBoundaryTheTestsFailWhenTheBoundaryIsRequired(t *testing.T) {
 	if err := killboundary.Check(); err != nil {
 		t.Skipf("no kill boundary here to make a read-only cgroup in: %v", err)
 	}
-	// This test binary runs one wrapper test in a cgroup that it cannot
-	// write to.
 	b, err := killboundary.Open("required-" + strconv.Itoa(os.Getpid()))
 	if err != nil {
 		t.Fatal(err)

@@ -15,8 +15,6 @@ import (
 	"github.com/solidtrace/factory/internal/recorder"
 )
 
-// admin is an Admin of factorytest.Organization whose CLI knows the
-// Dispatcher.
 func admin(t *testing.T, env *factorytest.Env) *factorytest.Person {
 	t.Helper()
 	dana := env.PersonIn("Dana", factorytest.Organization, "admin")
@@ -26,8 +24,6 @@ func admin(t *testing.T, env *factorytest.Env) *factorytest.Person {
 	return dana
 }
 
-// member is a member of factorytest.Organization whose CLI knows the
-// Dispatcher.
 func member(t *testing.T, env *factorytest.Env) *factorytest.Person {
 	t.Helper()
 	ana := env.Member("Ana")
@@ -93,9 +89,6 @@ func TestAnEmptyBaseBranchMeansTheRepositorysDefaultBranch(t *testing.T) {
 	}
 }
 
-// The task list is off for a new Project. A save that does not name it,
-// such as one of an older Console or of 'solidtrace projects set', keeps
-// the stored value. A member cannot change it.
 func TestAnAdminTurnsTheTaskListOnAndASaveThatDoesNotNameItKeepsIt(t *testing.T) {
 	env := factorytest.New(t)
 	env.SolidTraceProject("checkout")
@@ -372,8 +365,6 @@ func TestATriggerForAProjectThatSolidTraceDeletedIsRefusedAndTheSettingsAreOrpha
 		t.Errorf("%d Runs, want 0", len(runs.Runs))
 	}
 
-	// A new Project with the same slug is another Project: it has no
-	// Factory settings until an Admin saves them.
 	env.SolidTraceProject("checkout")
 	if a := ana.API("POST", "/api/v1/runs", dispatcherapi.StartRun{Project: "checkout", Prompt: "Fix it"}); a.Status != http.StatusUnprocessableEntity ||
 		!strings.Contains(string(a.Body), "no Factory settings") {
@@ -415,8 +406,6 @@ func TestTheSettingsFollowTheProjectWhenItsSlugChanges(t *testing.T) {
 		t.Errorf("the list is %+v, want cart, not orphaned", list.Projects)
 	}
 
-	// The Dispatcher keeps the new slug: when SolidTrace deletes the
-	// Project, the warning names cart.
 	env.SolidTrace.DeleteProject(factorytest.Organization.Slug, project.ID)
 	ana.API("GET", "/api/v1/projects", nil).JSON(t, &list)
 	if warning := orphanWarning(env.Logs()); !strings.Contains(warning, "project=cart") {
@@ -424,8 +413,6 @@ func TestTheSettingsFollowTheProjectWhenItsSlugChanges(t *testing.T) {
 	}
 }
 
-// orphanWarning is the Log line that says Factory settings are marked
-// orphaned.
 func orphanWarning(logs string) string {
 	for _, line := range strings.Split(logs, "\n") {
 		if strings.Contains(line, "marked orphaned") {
@@ -460,8 +447,6 @@ func TestASaveMakesOrphanedSettingsNotOrphanedAgain(t *testing.T) {
 	}
 }
 
-// checkout makes a git checkout with remote origin and the folders, and
-// returns its root.
 func checkout(t *testing.T, origin string, folders ...string) string {
 	t.Helper()
 	root := t.TempDir()
@@ -541,7 +526,6 @@ func TestStartListsTheMatchesAndStopsWhenNotExactlyOneProjectMatches(t *testing.
 		t.Errorf("%d Runs, want 0", len(runs.Runs))
 	}
 
-	// --project wins over the lookup.
 	id, _ := startIn(t, ana, filepath.Join(shop, "apps/checkout"), "--project", "checkout-v2", "Fix it")
 	var run dispatcherapi.Run
 	ana.API("GET", "/api/v1/runs/"+id, nil).JSON(t, &run)

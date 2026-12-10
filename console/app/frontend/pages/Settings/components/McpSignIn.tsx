@@ -4,17 +4,11 @@ import { MCP_DOCS, signInSnippets } from '@/lib/apiTokens'
 import { SnippetTabs } from './SnippetTabs'
 
 type McpSignInProps = {
-  /** Where a client adds the MCP server: with OAuth on, the resource at the Console URL's host. */
   mcp_url: string
-  /** Why MCP clients can't sign in through the browser on this install; null when they can. */
   browser_sign_in_note: string | null
   current_org?: { slug: string }
 }
 
-/**
- * Settings → API tokens & MCP, first: add the MCP server with only its URL,
- * and sign in through the browser. Where OAuth is off, it says why instead.
- */
 export function McpSignIn() {
   const { mcp_url: mcpUrl, browser_sign_in_note: note, current_org: org } = usePage<McpSignInProps>().props
   return (

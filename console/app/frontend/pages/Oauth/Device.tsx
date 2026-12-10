@@ -6,17 +6,11 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 
 type Props = {
-  // Type a code only from a program that you started yourself.
   warning: string
-  // A wrong or expired code.
   error: string | null
-  // After Approve or Deny: what to do now.
   done: string | null
 }
 
-// The device page (Oauth::DevicesController): the user types the code that
-// a program with no browser shows. The field always starts empty: no link
-// fills it, so a link that someone sends cannot approve their program.
 export default function Device({ warning, error, done }: Props) {
   const { data, setData, post, processing } = useForm({ user_code: '' })
 

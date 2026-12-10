@@ -14,7 +14,6 @@ import {
 import { parametersOf } from '@/lib/logs/queryLexer'
 import type { ProjectOption } from '../../Logs/components/BuilderPanel'
 
-/** A filter as the dialog edits it; saved filters keep their names. */
 interface Draft {
   key: number
   saved: boolean
@@ -22,14 +21,10 @@ interface Draft {
   label: string
   kind: DashboardFilter['kind']
   multiple: boolean
-  /** Where a select's options come from. */
   from: FilterOptions['from']
-  /** A fixed list's options as typed, one per line. */
   options: string
-  /** A field select's Project and field. */
   projectId: number | null
   field: string
-  /** The values the filter opens on; none is All. */
   defaults: string[]
 }
 
@@ -57,10 +52,6 @@ const optionsOf = (draft: Draft): FilterOptions => draft.from === 'field'
   ? { from: 'field', project_id: draft.projectId ?? 0, field: draft.field }
   : { from: 'list', items: optionsOfText(draft.options) }
 
-/**
- * A draft's default values as saved: a fixed list's keep only its options'
- * values, and a filter of one value keeps the first.
- */
 function defaultsOf(draft: Draft): string[] {
   let values = draft.defaults.map(v => v.trim()).filter(v => v !== '')
   if (draft.kind === 'select' && draft.from === 'list') {
@@ -78,14 +69,8 @@ const filterOf = (draft: Draft): DashboardFilter => {
     : { ...common, kind: 'select', multiple: draft.multiple, options: optionsOf(draft) }
 }
 
-/** No default value, in the select of a fixed list's options. */
 const NO_DEFAULT = ''
 
-/**
- * The values a filter opens on: for a fixed list, a select of its options;
- * otherwise a text, or one per line for a field select of several values.
- * None is All.
- */
 function DefaultControl({ draft, n, onChange }: { draft: Draft; n: number; onChange: (defaults: string[]) => void }) {
   const label = `Filter ${n} default`
   let control: React.ReactNode
@@ -141,24 +126,16 @@ const FIELDS: Record<string, string> = {
   'options.project_id': 'Project', 'options.field': 'Field',
 }
 
-/** A refusal of one filter's field, as `name` or `options[1].value`, as a sentence. */
 function errorText(field: string, message: string): string {
   const option = /^options\[(\d+)\](?:\.(\w+))?$/.exec(field)
   const subject = option ? `Option ${Number(option[1]) + 1}${option[2] ? `'s ${option[2]}` : ''}` : FIELDS[field] ?? field
   return `${subject} ${message}.`
 }
 
-/**
- * Adds, removes, reorders and edits a Dashboard's filters, and saves them as
- * one list. A Query names a filter as `$name`, so a saved filter's name can't
- * change; removing a filter that charts name asks first.
- */
 export function FiltersDialog({ dashboard, projects, orgSlug, search, onClose }: {
   dashboard: Dashboard & { charts: DashboardItem[] }
-  /** The Organization's Projects, one of which a select's field is read from. */
   projects: ProjectOption[]
   orgSlug: string
-  /** The Dashboard's URL search, so it keeps its range and filter values after saving. */
   search: string
   onClose: () => void
 }) {
@@ -187,7 +164,6 @@ export function FiltersDialog({ dashboard, projects, orgSlug, search, onClose }:
     setDrafts(ds => ds.filter(d => d.key !== key))
     setRemoving(null)
   }
-  // A Text block has no Query, so it names no filter.
   const chartsNaming = (name: string) => dashboard.charts.filter(c => c.query !== null && parametersOf(c.query).includes(name.trim()))
   const askOrRemove = (draft: Draft) => (chartsNaming(draft.name).length > 0 ? setRemoving(draft.key) : remove(draft.key))
 
@@ -203,7 +179,6 @@ export function FiltersDialog({ dashboard, projects, orgSlug, search, onClose }:
     })
   }
 
-  // Errors are keyed by a filter's place in the list saved: filters[1].name.
   const errorsOf = (index: number) => Object.entries(errors).flatMap(([key, message]) => {
     const prefix = `filters[${index}]`
     if (key !== prefix && !key.startsWith(`${prefix}.`)) return []

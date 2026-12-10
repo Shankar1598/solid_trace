@@ -6,14 +6,6 @@ import { shortSession, type FixtureSession } from '../support/agentTranscripts'
 import { ADMIN, ORG } from '../support/data'
 import { watchErrors } from '../support/screens'
 
-// The PR states: the PR's title as the name of its record, the State column of the Review records list, the State
-// line of the Review record page with the commits after the last review,
-// and the forge tokens on Settings → Agent sessions. The flow uploads five
-// Agent sessions with a Review record each,
-// as the capture does, and puts in the PR states that PullRequestStatesJob
-// keeps. The PRs are on a host that no forge adapter knows, so no run of the
-// job calls a forge.
-
 const RUN = Date.now().toString(36)
 const ENTRY = 'flows.example/flowteam/*'
 const REPOSITORY = `flows.example/flowteam/pr-states-${RUN}`
@@ -90,7 +82,6 @@ async function ingest(session: FixtureSession, query: Record<string, string>, bo
 
 const fileQuery = (path: string) => ({ path, version: '1', offset: '0', harness: 'claude-code', repository: REPOSITORY })
 
-/** Uploads the session's transcript, and the record as the file that solidtrace review final writes. */
 async function uploadWithRecord(session: FixtureSession, pr: string) {
   const [transcript, lines] = Object.entries(session.files)[0]
   await ingest(session, fileQuery(transcript), lines)
@@ -108,14 +99,12 @@ test('the Review records pages show the PR state, and an Admin saves the forge t
   const errors = watchErrors(page)
   for (const { pr, session } of sessions) await uploadWithRecord(session, pr)
 
-  // The list: a State column, empty for a PR with no state.
   const row = (pr: string) => page.locator(`[data-review-record="${pr}"]`)
   await expect(async () => {
     await page.goto(`/${ORG}/review_records`)
     for (const { pr } of sessions) await expect(row(pr)).toBeVisible({ timeout: 1_000 })
   }).toPass({ timeout: 30_000 })
   await expect(page.getByRole('columnheader', { name: 'State' })).toBeVisible()
-  // " · N after review" only when commits came after the last review.
   await expect(row(MERGED_PR).locator('[data-cell="state"]')).toHaveText('Merged · 2 after review')
   await expect(row(OPEN_PR).locator('[data-cell="state"]')).toHaveText('Open')
   await expect(row(NO_STATE_PR).locator('[data-cell="state"]')).toHaveText('')
@@ -123,9 +112,7 @@ test('the Review records pages show the PR state, and an Admin saves the forge t
   await expect(row(NO_NEW_COMMITS_PR).locator('[data-cell="state"]')).toHaveText('Closed')
   await page.screenshot({ path: test.info().outputPath('list.png') })
 
-  // The record page: one State line, the error of the last read, and the commits after the last review.
   const afterReview = page.locator('[data-fact="pr-after-review"]')
-  // The name of a record is its PR's title, as text, else the PR.
   await expect(row(OPEN_PR).getByRole('link', { name: OPEN_PR })).toBeVisible()
   await row(MERGED_PR).getByRole('link', { name: MERGED_TITLE }).click()
   await expect(page.locator('[data-title]')).toHaveText(MERGED_TITLE)
@@ -135,7 +122,6 @@ test('the Review records pages show the PR state, and an Admin saves the forge t
   const commits = afterReview.locator('[data-fact="pr-after-review-commits"] li')
   await expect(commits).toHaveCount(2)
   await expect(commits.nth(0)).toHaveText(/^cccccccccccc .+ Fix the cart total$/)
-  // A subject is text, never HTML.
   await expect(commits.nth(1)).toHaveText(/^dddddddddddd .+ Fix the <b>cart<\/b> page$/)
   await page.screenshot({ path: test.info().outputPath('record-after-review.png') })
   await page.goto(`/${ORG}/review_records/record?${new URLSearchParams({ key: OPEN_PR })}`)
@@ -152,7 +138,6 @@ test('the Review records pages show the PR state, and an Admin saves the forge t
   await expect(page.locator('[data-section="review-record-header"]')).toBeVisible()
   await expect(page.locator('[data-fact="pr-state"]')).toHaveCount(0)
 
-  // Settings → Agent sessions: the tokens are saved, and the page says only whether each is set.
   await page.goto(`/${ORG}/settings/agent_sessions`)
   const section = page.locator('[data-section="pr-states"]')
   await expect(section.locator('[data-fact="pr-states-read"]')).toContainText(/Last good read: .+\. \d+ PRs? ha(s|ve) an error\./)

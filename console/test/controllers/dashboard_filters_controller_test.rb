@@ -118,7 +118,6 @@ class DashboardFiltersControllerTest < ActionDispatch::IntegrationTest
       .to_return(status: 200, body: { table: table }.to_json)
   end
 
-  # Runs the block while this process holds every chart run it allows.
   def holding_every_chart_run(left = ChartRuns.limit, &block)
     left.zero? ? yield : ChartRuns.hold { holding_every_chart_run(left - 1, &block) }
   end

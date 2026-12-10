@@ -14,7 +14,6 @@ import (
 	"github.com/solidtrace/factory/internal/recorder"
 )
 
-// flakyRunner is a jwtRunner whose Dispatch fails while fail is true.
 type flakyRunner struct {
 	jwtRunner
 	fail atomic.Bool
@@ -27,10 +26,6 @@ func (r *flakyRunner) Dispatch(context.Context, RunnerExecution) (string, error)
 	return "w-next", nil
 }
 
-// retryWorld is a Dispatcher with a flakyRunner that fails, no forge
-// that answers, and the dev environment r1 of Ana: its Execution e1 kept
-// a factory file and lost its machine, so r1 waits for its VM. now is
-// the Dispatcher's clock, in Unix microseconds.
 type retryWorld struct {
 	d      *Dispatcher
 	s      *store
@@ -75,7 +70,7 @@ func newRetryWorld(t *testing.T) *retryWorld {
 	w.runner.fail.Store(true)
 	d, err := Open(Config{SolidTraceURL: solidTrace.URL(), SolidTraceToken: adminCallerToken, Database: path,
 		EncryptionKey: testEncryptionKey, BitbucketAPIURL: "http://127.0.0.1:1",
-		MachineKinds: []MachineKind{{Name: "dev-us-east1", MemoryMB: 1024, Purpose: PurposeEnvironment, Max: 15}},
+		MachineKinds:      []MachineKind{{Name: "dev-us-east1", MemoryMB: 1024, Purpose: PurposeEnvironment, Max: 15}},
 		EnvironmentCreate: "true", EnvironmentDelete: "true", EnvironmentDiskDelete: "true"},
 		Options{Now: func() time.Time { return time.UnixMicro(w.now.Load()).UTC() }, Runner: w.runner,
 			DispatchEvery: 10 * time.Millisecond})
@@ -87,13 +82,11 @@ func newRetryWorld(t *testing.T) *retryWorld {
 	return w
 }
 
-// advance moves the Dispatcher's clock by d, and wakes the dispatch loop.
 func (w *retryWorld) advance(d time.Duration) {
 	w.now.Add(d.Microseconds())
 	w.d.wakeDispatch()
 }
 
-// waitFor waits until query counts at least one row, or fails after 5 s.
 func (w *retryWorld) waitFor(t *testing.T, what, query string, args ...any) {
 	t.Helper()
 	for deadline := time.Now().Add(5 * time.Second); count(t, w.s, query, args...) == 0; time.Sleep(10 *
@@ -104,12 +97,6 @@ func (w *retryWorld) waitFor(t *testing.T, what, query string, args ...any) {
 	}
 }
 
-// A forge or a Runner error at a later dispatch of a dev environment
-// does not end it: its VM, or its last save, holds the person's work. The
-// Run stays queued, its VM stays, and the Dispatcher tries again after
-// dispatchRetryEvery. The later dispatch uses the factory file of the
-// first, with no read from the forge. Only failures in a row for the
-// return wait end the Run.
 func TestALaterDispatchOfADevEnvironmentThatFailsIsTriedAgain(t *testing.T) {
 	w := newRetryWorld(t)
 	w.waitFor(t, "end of the dispatch that failed", `SELECT count(*) FROM executions WHERE id != 'e1' AND state = ?
@@ -125,7 +112,6 @@ func TestALaterDispatchOfADevEnvironmentThatFailsIsTriedAgain(t *testing.T) {
 	if cmds := vmCommands([]runVM{vmOf(t, w.s)}, true); len(cmds) != 0 {
 		t.Errorf("the VM commands are %+v, want none: the VM of a queued dev environment stays", cmds)
 	}
-	// No new try before dispatchRetryEvery.
 	w.advance(dispatchRetryEvery - time.Second)
 	time.Sleep(100 * time.Millisecond)
 	if n := count(t, w.s, `SELECT count(*) FROM executions`); n != 2 {
@@ -139,8 +125,6 @@ func TestALaterDispatchOfADevEnvironmentThatFailsIsTriedAgain(t *testing.T) {
 		t.Errorf("after the new try, the dev environment is %s (%q), want queued for its VM", got.State, got.Reason)
 	}
 
-	// The VM is lost again, and the Runner fails for the return wait in a
-	// row: the Run ends.
 	var next string
 	if err := w.s.db.QueryRow(`SELECT id FROM executions WHERE workload = 'w-next'`).Scan(&next); err != nil {
 		t.Fatal(err)

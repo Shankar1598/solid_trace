@@ -14,13 +14,10 @@ import (
 	"github.com/solidtrace/event_store/pkg/logger"
 )
 
-// ready is a ClickHouse whose ping passes.
 type ready struct{}
 
 func (ready) Ping() error { return nil }
 
-// A stop while a step retries ends the retry before its wait ends. /health
-// shows the error of the step's last try while it retries.
 func TestStopEndsTheRetryOfAStep(t *testing.T) {
 	logger.Init()
 	start := newClickHouseStart(ready{})
@@ -52,8 +49,6 @@ func TestStopEndsTheRetryOfAStep(t *testing.T) {
 	}
 }
 
-// A worker cannot begin after the stop, also when the step before it passes
-// after the stop.
 func TestNoWorkerBeginsAfterTheStop(t *testing.T) {
 	logger.Init()
 	start := newClickHouseStart(ready{})
@@ -85,7 +80,6 @@ func TestNoWorkerBeginsAfterTheStop(t *testing.T) {
 	}
 }
 
-// The workers stop in the reverse order of their start.
 func TestWorkersStopLastFirst(t *testing.T) {
 	logger.Init()
 	start := newClickHouseStart(ready{})
@@ -108,8 +102,6 @@ func TestWorkersStopLastFirst(t *testing.T) {
 	}
 }
 
-// A step that fails once runs again, and the steps before it do not. Once
-// the last step passes, the ping is ClickHouse's.
 func TestAFailedStepRunsAgainAlone(t *testing.T) {
 	logger.Init()
 	start := newClickHouseStart(ready{})

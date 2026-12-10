@@ -2,9 +2,6 @@
 
 require "test_helper"
 
-# Settings → User lists the user's Signed-in clients (their live Grants that
-# have had a token), and Revoke stops one Grant's tokens at once while the
-# user's other Grants keep working.
 class OauthSignedInClientsTest < ActionDispatch::IntegrationTest
   include IntegrationTestHelper
   include PasskeyTestHelper
@@ -24,8 +21,6 @@ class OauthSignedInClientsTest < ActionDispatch::IntegrationTest
     create(:dashboard, organization: @beta, name: "Beta errors")
     open_console_at
   end
-
-  # The list
 
   test "a signed-in client is listed with its client, host, Organization, how it was approved, user agent and times" do
     freeze_time
@@ -188,8 +183,6 @@ class OauthSignedInClientsTest < ActionDispatch::IntegrationTest
     assert_redirected_to login_url
   end
 
-  # Revoke
-
   test "Revoke stops the Grant's access token and refresh token at once, and the user's other Grant keeps working" do
     revoked = signed_in(organization: @acme)
     kept = signed_in(organization: @beta)
@@ -297,9 +290,6 @@ class OauthSignedInClientsTest < ActionDispatch::IntegrationTest
 
   private
 
-  # Signs @user in (unless a client_id is given, which means a sign-in in
-  # this browser already), approves a client for organization with
-  # user_agent, and exchanges the code. The token answer.
   def signed_in(organization: @acme, client_id: nil, client_name: "Claude Code", user_agent: FIREFOX)
     unless client_id
       sign_in_as @user
@@ -317,8 +307,6 @@ class OauthSignedInClientsTest < ActionDispatch::IntegrationTest
     response.parsed_body
   end
 
-  # Grace, a member of Acme, signs in a client in her own browser. Her token
-  # answer; @grace is her.
   def grace_signs_in
     ada = @user
     @grace = @user = create(:user, name: "Grace", email: "grace@example.com")

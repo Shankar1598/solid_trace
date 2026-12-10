@@ -6,8 +6,6 @@ import (
 	"sort"
 )
 
-// RecordTicket is a tracker ticket that the work started from, as the
-// newest acceptance run of the ticket read it.
 type RecordTicket struct {
 	Tracker string         `json:"tracker"`
 	ID      string         `json:"id"`
@@ -16,15 +14,11 @@ type RecordTicket struct {
 	Project *RecordProject `json:"project"`
 }
 
-// RecordProject is the tracker's project of a ticket.
 type RecordProject struct {
 	Name string  `json:"name"`
 	URL  *string `json:"url"`
 }
 
-// RecordCriterion is one acceptance criterion of a ticket, with the result
-// of the newest acceptance run that has it, and the older results in
-// Earlier. Finding and Decision are record ids.
 type RecordCriterion struct {
 	Ticket    string         `json:"ticket"`
 	ID        string         `json:"id"`
@@ -41,8 +35,6 @@ type RecordCriterion struct {
 	Earlier   []RecordResult `json:"earlier"`
 }
 
-// RecordResult is an older result of an acceptance criterion. Text is the
-// criterion's text then, when it is not its newest text.
 type RecordResult struct {
 	Status   string   `json:"status"`
 	Run      int      `json:"run"`
@@ -51,9 +43,6 @@ type RecordResult struct {
 	Evidence []string `json:"evidence"`
 }
 
-// RecordDecision is a build decision of the agent or the person. ID is
-// D<n> for a decision of a block, in time order, and PD<n> for a decision
-// of the person that the notes found. Supersedes is a record id.
 type RecordDecision struct {
 	ID           string   `json:"id"`
 	BlockID      *string  `json:"block_id"`
@@ -69,8 +58,6 @@ type RecordDecision struct {
 	Evidence     []string `json:"evidence"`
 }
 
-// blockCriterion and blockDecision are the parts of a block that the record
-// copies.
 type blockCriterion struct {
 	ID, Text, Status  string
 	Test, Live, Why   *string
@@ -93,9 +80,6 @@ type criterionKey struct {
 	ticket, id string
 }
 
-// decisionBlock adds the decisions of a block, each with the next record
-// id. A block's ids count in its transcript, so a supersedes names the
-// latest decision of that id before it in the same transcript.
 func (b *recordBuilder) decisionBlock(e Entry, rb recordBlock) {
 	for _, d := range rb.Decisions {
 		rd := RecordDecision{ID: fmt.Sprintf("D%d", len(b.r.Decisions)+1), BlockID: textOrNil(d.ID), Session: e.Session,
@@ -111,8 +95,6 @@ func (b *recordBuilder) decisionBlock(e Entry, rb recordBlock) {
 	}
 }
 
-// decisionRef is the record id of the latest decision id of the block e's
-// transcript, else of its session's main transcript, or nil for none.
 func (b *recordBuilder) decisionRef(e Entry, id string) *string {
 	for _, writer := range []string{e.Writer, ""} {
 		if rid, ok := b.decisionAt[writerID{e.Session, writer, id}]; ok {
@@ -122,8 +104,6 @@ func (b *recordBuilder) decisionRef(e Entry, id string) *string {
 	return nil
 }
 
-// acceptanceRun keeps the ticket of an acceptance run and the result of
-// each criterion, which becomes the criterion's newest result.
 func (b *recordBuilder) acceptanceRun(e Entry, run int, rb recordBlock) {
 	t := *rb.Ticket
 	if i, ok := b.tickets[t.ID]; ok {
@@ -160,8 +140,6 @@ func (b *recordBuilder) acceptanceRun(e Entry, run int, rb recordBlock) {
 	}
 }
 
-// finishAcceptance keeps the text of an older result only when it is not
-// the newest text, and puts the decisions in time order.
 func (b *recordBuilder) finishAcceptance() {
 	for i := range b.r.Acceptance {
 		c := &b.r.Acceptance[i]
@@ -180,10 +158,6 @@ func (b *recordBuilder) firstPlace(evidence []string) int {
 	return b.place(RecordEvent{Evidence: evidence})
 }
 
-// acceptanceProblems are the problems of a record's acceptance criteria
-// and decisions that the record alone shows, for review check and review
-// final. state gives the outcome and the last triage decision of a
-// finding.
 func acceptanceProblems(acceptance []RecordCriterion, decisions []RecordDecision, state func(id string) (outcome, decision string, ok bool)) []string {
 	var problems []string
 	ids := map[string]bool{}
@@ -217,7 +191,6 @@ func acceptanceProblems(acceptance []RecordCriterion, decisions []RecordDecision
 	return problems
 }
 
-// lastDecision is the decision of the last triage event of events.
 func lastDecision[E any](events []E, triage func(E) (string, bool)) string {
 	last := ""
 	for _, e := range events {
@@ -228,7 +201,6 @@ func lastDecision[E any](events []E, triage func(E) (string, bool)) string {
 	return last
 }
 
-// recordState is the state function of acceptanceProblems for a Record.
 func recordState(findings []RecordFinding) func(string) (string, string, bool) {
 	return func(id string) (string, string, bool) {
 		i := slices.IndexFunc(findings, func(f RecordFinding) bool { return f.ID == id })

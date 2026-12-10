@@ -1,8 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # Changes a Monitor and its Integrations, as the Edit Monitor form does,
-  # and turns it off and on, as its page does.
   class UpdateMonitor < Base
     include MonitorTool
 
@@ -34,7 +32,6 @@ module McpTools
 
     private
 
-    # Whether enabled turns the Monitor off or on, rather than leaving it be.
     def switches?
       arguments.key?(:enabled) && arguments[:enabled] != monitor.enabled?
     end

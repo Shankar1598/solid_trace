@@ -16,7 +16,6 @@ const rails = (code: string) =>
 let agentSlug = ''
 
 test.beforeAll(() => {
-  // Made without the key the New Project page gives, so the page offers one.
   rails(`org = Organization.find_by!(slug: ${JSON.stringify(ORG)}); ` +
     `${JSON.stringify([forAdmin, forMember])}.each { |slug| org.projects.create!(name: slug, slug: slug) }`)
   agentSlug = rails(`org = Organization.find_by!(slug: ${JSON.stringify(ORG)}); ` +
@@ -41,7 +40,6 @@ test("an admin generates a key-less Project's key and sees its DSN", async ({ pa
 
   await expect(page.getByText('Key created successfully')).toBeVisible()
   await expect(noKeys(page)).toHaveCount(0)
-  // The DSN, the page's one read-only box.
   await expect(page.locator('input[readonly]')).toHaveValue(/^https?:\/\/[0-9a-f]{32}@[^/]+\/\d+$/)
   expect(errors).toEqual([])
 })

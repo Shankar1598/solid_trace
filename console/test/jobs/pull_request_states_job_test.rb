@@ -3,9 +3,6 @@
 require "test_helper"
 require "webmock/minitest"
 
-# PullRequestStatesJob: the state of each PR of each Agent Project's Review
-# records, from its forge. EventStore's list and the forges' answers are
-# stubbed in the shapes of their APIs.
 class PullRequestStatesJobTest < ActiveSupport::TestCase
   BITBUCKET = "https://bitbucket.org/acme/shop/pull-requests"
   GITHUB = "https://github.com/acme/shop/pull"
@@ -15,11 +12,9 @@ class PullRequestStatesJobTest < ActiveSupport::TestCase
 
   setup do
     @project = create(:project, agent: true, bitbucket_token: "bb-token")
-    create(:project) # not an Agent Project: never read
+    create(:project)
   end
 
-  # The list of the Review records of prs, and the newest record of each:
-  # with one reviewed run whose head is heads[pr], or with no head.
   def stub_records(prs, project: @project, heads: {})
     rows = prs.map { |pr| { key: pr, pr: pr, round: 1 } }
     stub_request(:post, "#{EventStore.base_url}/api/#{project.id}/review-records")
@@ -32,7 +27,6 @@ class PullRequestStatesJobTest < ActiveSupport::TestCase
     end
   end
 
-  # A commit as Bitbucket (hash:) or GitHub (sha:) lists it.
   def bitbucket_commit(hash, date, message, parents: [ "0" * 40 ])
     { hash: hash, date: date, message: message, parents: parents.map { |parent| { hash: parent } } }
   end
@@ -154,8 +148,6 @@ class PullRequestStatesJobTest < ActiveSupport::TestCase
     assert_equal "open", other.pull_request_states.sole.state
   end
 
-  # After the review
-
   test "an open GitHub PR keeps its commits after the reviewed head, oldest first, from all the pages, with no merge commit" do
     reviewed = "b" * 40
     stub_records([ "#{GITHUB}/1" ], heads: { "#{GITHUB}/1" => reviewed })
@@ -180,7 +172,6 @@ class PullRequestStatesJobTest < ActiveSupport::TestCase
     stub_records([ "#{BITBUCKET}/1" ], heads: { "#{BITBUCKET}/1" => "b" * 40 })
     stub_forge("#{BITBUCKET_API}/pullrequests/1", { state: "MERGED", destination: { branch: { name: "main" } }, merge_commit: { hash: MERGE[0, 12] } })
     stub_forge("#{BITBUCKET_API}/commit/#{MERGE[0, 12]}", { hash: MERGE, date: "2026-12-01T12:00:00+00:00" })
-    # Bitbucket gives the newest first, the PR's merge commit first of all.
     commits = stub_forge("#{BITBUCKET_API}/pullrequests/1/commits?pagelen=100", {
       values: [ bitbucket_commit(MERGE, "2026-12-01T12:00:00+00:00", "Merged in feature (pull request #1)", parents: [ "9" * 40, "c" * 40 ]),
                 bitbucket_commit("c" * 40, "2026-12-01T10:00:00+00:00", "Fix the list") ],

@@ -8,7 +8,6 @@ import (
 	"github.com/solidtrace/event_store/storage"
 )
 
-// storageConfig is what ClickHouse reads of ClickHouseStorageConfig.
 type storageConfig struct {
 	Disks struct {
 		Bucket struct {
@@ -63,7 +62,6 @@ func TestABucketAddsACachedVolumeOnItsClickHouseFolderAfterTheLocalOne(t *testin
 	if bucket.Type != "s3" || bucket.Endpoint != "http://127.0.0.1:9000/solidtrace-dev/dev/clickhouse/" || bucket.Region != "us-east-1" {
 		t.Errorf("bucket disk = %+v, want s3 at http://127.0.0.1:9000/solidtrace-dev/dev/clickhouse/ in us-east-1", bucket)
 	}
-	// The key is read from EventStore's environment variables, never written.
 	if bucket.KeyID.FromEnv != "SOLIDTRACE_OBJECT_STORE_KEY_ID" || bucket.Secret.FromEnv != "SOLIDTRACE_OBJECT_STORE_SECRET" {
 		t.Errorf("bucket key = %+v / %+v, want the object store's environment variables", bucket.KeyID, bucket.Secret)
 	}
@@ -76,7 +74,6 @@ func TestABucketAddsACachedVolumeOnItsClickHouseFolderAfterTheLocalOne(t *testin
 	if len(got.Volumes) != 1 || got.Volumes[0].Disk != "bucket_cache" || got.Volumes[0].Priority != 2 {
 		t.Errorf("volumes = %+v, want one on the cache, after the local volume", got.Volumes)
 	}
-	// Parts move to the bucket early once the local disk is 90% full.
 	if got.MoveFactor != "0.1" {
 		t.Errorf("move_factor = %q, want 0.1", got.MoveFactor)
 	}

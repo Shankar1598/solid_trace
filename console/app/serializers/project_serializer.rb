@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 class ProjectSerializer
-  # include_keys adds the Project's keys, with DSNs for ingest at ingest_url.
   def initialize(project, include_keys: false, ingest_url: nil)
     @project = project
     @include_keys = include_keys

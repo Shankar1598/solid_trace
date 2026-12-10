@@ -1,16 +1,9 @@
 # frozen_string_literal: true
 
-# Adds and removes the tracker routes of a Project's Factory settings at the
-# Dispatcher (FactorySettings). Only an Admin of the Organization changes
-# them; anyone else gets 403, with no call to the Dispatcher. With no
-# Dispatcher URL, 404.
 class FactoryRoutesController < ApplicationController
   before_action :set_current_org
   before_action :set_project
 
-  # The Dispatcher's statuses for a route that it refuses (a bad value, a
-  # pair in the list two times, no such tracker connection, a pair that
-  # another Project has): the section shows them under the routes.
   FORM_ERRORS = [ 400, 409, 422 ].freeze
 
   def create

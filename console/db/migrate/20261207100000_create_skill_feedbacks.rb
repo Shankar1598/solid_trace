@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-# Skill feedback (GLOSSARY): the reports that members' agents send through
-# the MCP server when an output of a skill did not help its reader.
 class CreateSkillFeedbacks < ActiveRecord::Migration[8.1]
   def change
     create_table :skill_feedbacks do |t|

@@ -1,10 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # Changes a Chart: its Project, title, Query, viz, options, place or
-  # Section. A new Project without a new Query points the Query's source at
-  # it, as the chart editor does. A Chart moved to another Section goes under
-  # its Charts unless a row is given.
   class UpdateChart < Base
     include DashboardTool
 
@@ -19,7 +15,6 @@ module McpTools
       changes = chart_fields
       if arguments.key?(:project)
         changes[:project] = project
-        # A SQL Chart's SQL reads the new Project's tables as it is.
         changes[:query] = with_source(chart.query, project.slug) unless changes.key?(:query) || chart.query.nil? || chart.language_sql?
       end
       changes[:options] = chart.options.merge(changes[:options].stringify_keys) if changes[:options].is_a?(Hash)

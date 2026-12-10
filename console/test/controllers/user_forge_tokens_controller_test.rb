@@ -3,11 +3,6 @@
 require "test_helper"
 require "webmock/minitest"
 
-# The user's Personal Bitbucket token on Settings → Account, for dev
-# environments: Console sets and clears it at the Dispatcher as the
-# signed-in user, and the page shows only when it was set, never the
-# token. The Dispatcher's answers are stubbed in the shape of
-# cli/dispatcherapi (PersonForgeToken).
 class UserForgeTokensControllerTest < ActionDispatch::IntegrationTest
   include IntegrationTestHelper
 
@@ -139,7 +134,6 @@ class UserForgeTokensControllerTest < ActionDispatch::IntegrationTest
 
   private
 
-  # The errors that the redirect keeps for the next page.
   def inertia_errors
     get "/acme/settings/user", headers: inertia
     response.parsed_body.dig("props", "errors")

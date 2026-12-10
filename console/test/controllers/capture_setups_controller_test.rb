@@ -2,10 +2,6 @@
 
 require "test_helper"
 
-# Seam 2: the capture setup page (Organization settings → Agent sessions →
-# Capture setup). Each member reads it: the install command of the
-# instance's version, the plugin, the managed-settings snippet, the login
-# command with the Ingest URL, and the captured repositories.
 class CaptureSetupsControllerTest < ActionDispatch::IntegrationTest
   include IntegrationTestHelper
 
@@ -54,8 +50,6 @@ class CaptureSetupsControllerTest < ActionDispatch::IntegrationTest
     assert_includes page["install_prompt"], "Console URL https://solidtrace.example.com, Ingest URL https://solidtrace.example.com:4443."
   end
 
-  # The marketplace file is in the repository: Claude Code clones only
-  # .claude-plugin and the plugin's folder, at the release's tag.
   test "the plugin install commands add the repository's marketplace at the release's tag and install solidtrace@solidtrace" do
     sign_in_as(@member)
 

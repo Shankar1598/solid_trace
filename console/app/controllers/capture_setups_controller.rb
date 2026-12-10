@@ -1,8 +1,5 @@
 # frozen_string_literal: true
 
-# Organization settings → Agent sessions → Capture setup (CaptureSetup):
-# how an engineer turns on capture on a laptop or a dev VM. Each member of
-# the Organization reads it; someone outside it gets 404 (set_current_org).
 class CaptureSetupsController < ApplicationController
   layout "dashboard"
 

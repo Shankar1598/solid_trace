@@ -1,7 +1,3 @@
-// Package linear is a small client of Linear: the OAuth token endpoint,
-// the GraphQL calls that the factory makes on tickets (Linear issues),
-// and the parse of Linear's webhooks. It keeps no state: the Dispatcher
-// keeps the tokens of each connection and refreshes them.
 package linear
 
 import (
@@ -20,22 +16,13 @@ import (
 	"time"
 )
 
-// The defaults of Linear.
 const (
-	// APIURL is the base of the GraphQL API (/graphql) and of the token
-	// endpoint (/oauth/token).
-	APIURL = "https://api.linear.app"
-	// SignatureHeader holds the hex HMAC-SHA256 of the raw body, with the
-	// webhook's signing secret.
+	APIURL          = "https://api.linear.app"
 	SignatureHeader = "Linear-Signature"
-	// DeliveryHeader holds the delivery id.
-	DeliveryHeader = "Linear-Delivery"
-	// Window is the longest time between a webhook's webhookTimestamp and
-	// its arrival.
-	Window = 60 * time.Second
+	DeliveryHeader  = "Linear-Delivery"
+	Window          = 60 * time.Second
 )
 
-// App is a Linear OAuth application.
 type App struct{ ClientID, ClientSecret string }
 
 // Tokens are the tokens of an install. The access token lasts 24 hours;
@@ -45,8 +32,6 @@ type Tokens struct {
 	ExpiresAt                 time.Time
 }
 
-// OAuthError is an error answer of the token endpoint, such as
-// invalid_grant for a used or revoked code or refresh token.
 type OAuthError struct {
 	Code, Description string
 	Status            int
@@ -60,19 +45,12 @@ func (e *OAuthError) Error() string {
 	return text
 }
 
-// ErrUnauthorized is a GraphQL call that Linear refused with 401: the
-// access token expired or was revoked.
 var ErrUnauthorized = errors.New("Linear refused the access token (401)")
 
-// ErrNotFound is an issue that Linear does not have, or that the token
-// cannot read.
 var ErrNotFound = errors.New("Linear has no such issue")
 
-// API is Linear's API at URL.
 type API struct {
-	// URL is the base ("" is APIURL).
-	URL string
-	// HTTP is the client (nil is a client with a 30-second timeout).
+	URL  string
 	HTTP *http.Client
 }
 
@@ -90,7 +68,6 @@ func (a API) client() *http.Client {
 	return a.HTTP
 }
 
-// Exchange exchanges the code of an approval for the tokens.
 func (a API) Exchange(ctx context.Context, app App, code, redirectURI, verifier string, now time.Time) (Tokens, error) {
 	form := url.Values{"grant_type": {"authorization_code"}, "code": {code}, "redirect_uri": {redirectURI},
 		"client_id": {app.ClientID}, "client_secret": {app.ClientSecret}}
@@ -100,7 +77,6 @@ func (a API) Exchange(ctx context.Context, app App, code, redirectURI, verifier 
 	return a.token(ctx, form, now)
 }
 
-// Refresh gives new tokens for the refresh token.
 func (a API) Refresh(ctx context.Context, app App, refreshToken string, now time.Time) (Tokens, error) {
 	return a.token(ctx, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {refreshToken},
 		"client_id": {app.ClientID}, "client_secret": {app.ClientSecret}}, now)
@@ -141,12 +117,10 @@ func (a API) token(ctx context.Context, form url.Values, now time.Time) (Tokens,
 		ExpiresAt: now.Add(time.Duration(t.ExpiresIn) * time.Second)}, nil
 }
 
-// graphQLError is one error of a GraphQL answer.
 type graphQLError struct {
 	Message string `json:"message"`
 }
 
-// graphQL sends one named operation and decodes its data into out.
 func (a API) graphQL(ctx context.Context, token, operation, query string, variables map[string]any, out any) error {
 	payload, err := json.Marshal(map[string]any{"operationName": operation, "query": query, "variables": variables})
 	if err != nil {
@@ -188,30 +162,23 @@ func (a API) graphQL(ctx context.Context, token, operation, query string, variab
 	return json.Unmarshal(answer.Data, out)
 }
 
-// User is a Linear user. An app's own user is the actor of what an
-// install with actor=app does.
 type User struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 }
 
-// Viewer is the user of the token: the app's own user for an install with
-// actor=app.
 func (a API) Viewer(ctx context.Context, token string) (User, error) {
 	var data struct{ Viewer User }
 	err := a.graphQL(ctx, token, "Viewer", `query Viewer { viewer { id name } }`, nil, &data)
 	return data.Viewer, err
 }
 
-// Team is a team of the workspace. Its key is the prefix of its issues'
-// identifiers, such as ENG.
 type Team struct {
 	ID   string `json:"id"`
 	Key  string `json:"key"`
 	Name string `json:"name"`
 }
 
-// Teams lists the teams that the token can read (at most 100).
 func (a API) Teams(ctx context.Context, token string) ([]Team, error) {
 	var data struct {
 		Teams struct{ Nodes []Team }
@@ -220,32 +187,23 @@ func (a API) Teams(ctx context.Context, token string) ([]Team, error) {
 	return data.Teams.Nodes, err
 }
 
-// Label is a label of an issue, with the name of its group ("" is a label
-// in no group).
 type Label struct{ Name, Group string }
 
-// StatusChange is one change of an issue's status.
 type StatusChange struct {
-	At time.Time
-	// By is the user who made the change (zero for an automation).
+	At     time.Time
 	By     User
 	Status string
 }
 
-// Issue is a Linear issue as the factory reads it.
 type Issue struct {
 	ID, Identifier, URL, Title, Description string
 	Status                                  string
-	// Team is the id of the issue's team.
-	Team      string
-	UpdatedAt time.Time
-	Labels    []Label
-	// LastStatusChange is the newest change of the status that Linear
-	// gives (zero is none).
-	LastStatusChange StatusChange
+	Team                                    string
+	UpdatedAt                               time.Time
+	Labels                                  []Label
+	LastStatusChange                        StatusChange
 }
 
-// issueFields are the fields of Issue.
 const issueFields = `id identifier url title description updatedAt state { name } team { id }
 labels(first: 50) { nodes { name parent { name } } }
 history(first: 50) { nodes { createdAt actor { id name } toState { name } } }`
@@ -292,8 +250,6 @@ func (j issueJSON) issue() Issue {
 		}
 		issue.Labels = append(issue.Labels, label)
 	}
-	// The newest change of the status, in any order of the list. Of two
-	// changes at the same time, the first in the list wins.
 	found := false
 	for _, h := range j.History.Nodes {
 		if h.ToState == nil || (found && !h.CreatedAt.After(issue.LastStatusChange.At)) {
@@ -309,8 +265,6 @@ func (j issueJSON) issue() Issue {
 	return issue
 }
 
-// Issue reads one issue. ErrNotFound is an issue that Linear does not
-// have.
 func (a API) Issue(ctx context.Context, token, id string) (Issue, error) {
 	var data struct{ Issue *issueJSON }
 	err := a.graphQL(ctx, token, "Ticket", `query Ticket($id: String!) { issue(id: $id) { `+issueFields+` } }`,
@@ -334,8 +288,6 @@ const PageSize = 25
 // one backstop cannot use much of the app's 5,000 requests an hour.
 const MaxPages = 20
 
-// IssuesInStatus lists the issues of the team (its id) whose status has
-// the name.
 func (a API) IssuesInStatus(ctx context.Context, token, team, status string) ([]Issue, error) {
 	var issues []Issue
 	var after any
@@ -368,8 +320,6 @@ func (a API) IssuesInStatus(ctx context.Context, token, team, status string) ([]
 	return issues, nil
 }
 
-// SetStatus sets the issue's status to the status of its team with the
-// name.
 func (a API) SetStatus(ctx context.Context, token, id, status string) error {
 	var data struct {
 		Issue *struct {
@@ -408,7 +358,6 @@ func (a API) SetStatus(ctx context.Context, token, id, status string) error {
 	return err
 }
 
-// Comment posts a comment of Markdown on the issue.
 func (a API) Comment(ctx context.Context, token, id, body string) error {
 	var done struct {
 		CommentCreate struct {
@@ -423,7 +372,6 @@ func (a API) Comment(ctx context.Context, token, id, body string) error {
 	return err
 }
 
-// Signature gives the signature of a webhook, from its SignatureHeader.
 func Signature(header http.Header) ([]byte, error) {
 	value := header.Get(SignatureHeader)
 	if value == "" {
@@ -432,37 +380,24 @@ func Signature(header http.Header) ([]byte, error) {
 	return hex.DecodeString(value)
 }
 
-// Comment is a comment on an issue, with its author: a user (a member, a
-// guest, or an app's own user), a bot actor (an integration), or an
-// external user (such as a customer from a support tool).
 type Comment struct {
-	ID, Body  string
-	CreatedAt time.Time
-	// EditedAt is the time of the last edit of its text (zero is none).
-	EditedAt time.Time
-	// User is nil when no Linear user wrote the comment.
-	User *CommentUser
-	// Bot is the name of the bot actor, and External the name of the
-	// external user ("" is none).
+	ID, Body      string
+	CreatedAt     time.Time
+	EditedAt      time.Time
+	User          *CommentUser
 	Bot, External string
 }
 
-// CommentUser is the Linear user who wrote a comment.
 type CommentUser struct {
-	ID, Name string
-	// Guest is a guest of the workspace; App is an app's own user.
+	ID, Name   string
 	Guest, App bool
 }
 
-// CommentsPageSize is the number of comments in one page of Comments,
-// and MaxCommentPages the most pages that it reads.
 const (
 	CommentsPageSize = 50
 	MaxCommentPages  = 10
 )
 
-// Comments lists the comments on the issue, oldest first, and gives the
-// id of the issue's team.
 func (a API) Comments(ctx context.Context, token, issueID string) (string, []Comment, error) {
 	type actor struct {
 		ID   string `json:"id"`
@@ -536,18 +471,12 @@ func (a API) Comments(ctx context.Context, token, issueID string) (string, []Com
 	return team, comments, nil
 }
 
-// Webhook is what a Linear webhook says.
 type Webhook struct {
-	// Type is the kind of entity, such as Issue or Comment.
 	Type, Action string
-	// Issue is the issue of the change: the entity of an Issue webhook,
-	// the issue of a Comment ("" for an entity of no issue).
-	Issue string
-	// Timestamp is the webhookTimestamp (zero is none).
-	Timestamp time.Time
+	Issue        string
+	Timestamp    time.Time
 }
 
-// ParseWebhook reads a webhook's body.
 func ParseWebhook(body []byte) (Webhook, error) {
 	var b struct {
 		Type             string `json:"type"`

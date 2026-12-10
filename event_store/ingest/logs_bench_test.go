@@ -20,20 +20,10 @@ import (
 	"github.com/solidtrace/event_store/models"
 )
 
-// The Log ingest benchmarks time the JSON work of one request: splitting its
-// body into Logs and normalising each, as IngestLogs and storeLogs do, but
-// without Pebble. Run them on each Go toolchain to compare its JSON engine:
-//
-//	go test -run '^$' -bench . -benchmem -count 6 ./ingest/
-
-// benchLogs is how many Logs a benchmark request carries.
 const benchLogs = 100
 
 var benchReceipt = normalise.Receipt{At: time.Date(2026, 10, 21, 12, 0, 0, 0, time.UTC), RetentionDays: 30}
 
-// benchLog is one JSON Log of about 1 KB, shaped like an application's
-// request Log: the built-in fields under their common aliases, nested
-// objects, an array, numbers, booleans and escaped strings.
 func benchLog(i int) string {
 	return fmt.Sprintf(`{"timestamp":"2026-10-21T11:%02d:%02d.%06dZ","level":"info",`+
 		`"message":"Completed 200 OK in %dms (Views: 41.2ms | ActiveRecord: 97.8ms) for GET /api/v1/products/search?q=shoes&page=%d \"café\"",`+
@@ -65,8 +55,6 @@ func benchNDJSONBody() []byte {
 	return body.Bytes()
 }
 
-// benchSentryPayload is one Sentry log item's payload, its records' fields
-// typed as sentry-go sends them.
 func benchSentryPayload() []byte {
 	records := make([]string, benchLogs)
 	for i := range records {
@@ -122,9 +110,6 @@ func BenchmarkLogBodyToLogs(b *testing.B) {
 	})
 }
 
-// benchOTLPRequest is the Logs of benchLog as one OTLP request: the service
-// and the environment on the resource, the other built-in fields in the
-// record's own fields, and the rest as its attributes.
 func benchOTLPRequest(b *testing.B) plogotlp.ExportRequest {
 	logs := plog.NewLogs()
 	resourceLogs := logs.ResourceLogs().AppendEmpty()
@@ -159,7 +144,6 @@ func benchOTLPRequest(b *testing.B) plogotlp.ExportRequest {
 	return plogotlp.NewExportRequestFromLogs(logs)
 }
 
-// otlpRequestLogs normalises each log record of an OTLP request.
 func otlpRequestLogs(request plogotlp.ExportRequest) []models.Log {
 	var logs []models.Log
 	for _, resourceLogs := range request.Logs().ResourceLogs().All() {
@@ -173,9 +157,6 @@ func otlpRequestLogs(request plogotlp.ExportRequest) []models.Log {
 	return logs
 }
 
-// BenchmarkOTLPBodyToLogs times the work of one OTLP request with the Logs of
-// BenchmarkLogBodyToLogs: decoding its body and normalising each Log. It
-// first checks that the Logs are the same as the JSON route's.
 func BenchmarkOTLPBodyToLogs(b *testing.B) {
 	request := benchOTLPRequest(b)
 	objects, _ := logObjects(benchArrayBody(), false)
@@ -218,10 +199,6 @@ func BenchmarkOTLPBodyToLogs(b *testing.B) {
 	}
 }
 
-// BenchmarkOTLPMetricBodyToLogs times the work of one OTLP metrics request,
-// a real Claude Code export of 12 metric data points: decoding its body and
-// normalising each metric data point as a Log. Its Logs/s compares with
-// BenchmarkOTLPBodyToLogs, whose request has 100 Logs.
 func BenchmarkOTLPMetricBodyToLogs(b *testing.B) {
 	for _, bench := range []struct {
 		name   string
@@ -254,8 +231,6 @@ func BenchmarkOTLPMetricBodyToLogs(b *testing.B) {
 	}
 }
 
-// BenchmarkTransformedLogs times normalising the objects a Log transform
-// returned, which goes through JSON once more.
 func BenchmarkTransformedLogs(b *testing.B) {
 	objects := make([]map[string]any, benchLogs)
 	for i := range objects {

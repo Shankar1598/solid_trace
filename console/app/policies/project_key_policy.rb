@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-# A Project's keys send Logs and Events to it, so only the Organization's
-# admins make, rotate and delete them, in the UI and the MCP server alike.
 class ProjectKeyPolicy < ApplicationPolicy
   def create?
     admin?

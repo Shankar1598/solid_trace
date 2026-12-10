@@ -14,8 +14,6 @@ import (
 
 const repo = "team/app"
 
-// agentGit runs git as the wrapper does: the token comes from a
-// credential helper, never from the URL.
 func agentGit(t *testing.T, token, dir string, args ...string) (string, error) {
 	t.Helper()
 	return agentGitWith(t, "!f() { echo username=x-token-auth; echo password="+token+"; }; f", dir, args...)
@@ -92,8 +90,6 @@ func TestPersonPushIsSeenByTheAgent(t *testing.T) {
 	}
 }
 
-// NewAt serves on the listener that it gets, and its links and clone URLs
-// name the public URL (the local factory stack's "http://forge").
 func TestNewAtServesOnTheListenerWithThePublicURL(t *testing.T) {
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
