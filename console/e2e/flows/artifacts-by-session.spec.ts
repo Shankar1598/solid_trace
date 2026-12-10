@@ -175,7 +175,11 @@ test('the Artifacts page shows one block for each Agent session, and a Markdown 
   await page.unroute(`**/${ORG}/artifacts/${report.id}/file`)
 
   await page.goto(`/${ORG}/artifacts/${report.id}`)
-  await expect(page.locator('[data-artifact="text"]').getByRole('heading', { level: 1 })).toHaveText(`Flow report ${RUN}`)
+  const pageText = page.locator('[data-artifact="text"]')
+  await expect(pageText.getByRole('heading', { level: 1 })).toHaveText(`Flow report ${RUN}`)
+  // On the file's page the text fills the page's width, not 72 characters a line.
+  const fills = await pageText.evaluate(el => Math.abs(el.getBoundingClientRect().width - el.parentElement!.getBoundingClientRect().width))
+  expect(fills).toBeLessThanOrEqual(1)
   await shot(page, 'artifact-markdown-page')
 
   await page.route(`**/${ORG}/artifacts/${report.id}/file`, route => route.fulfill({ status: 500, body: 'boom' }))

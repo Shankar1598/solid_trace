@@ -142,7 +142,7 @@ function ArtifactPage({ src, title, fit }: { src: string; title: string; fit: { 
 
 const FIT = {
   popup: { video: 'max-h-full', html: { box: 'h-full', frame: 'min-h-0 flex-1' }, text: 'max-h-full overflow-y-auto', image: 'max-h-full' },
-  page: { video: 'max-h-[75vh]', html: { box: '', frame: 'h-[80vh]' }, text: '', image: 'max-h-[75vh]' },
+  page: { video: 'max-h-[75vh]', html: { box: '', frame: 'h-[80vh]' }, text: 'max-w-none', image: 'max-h-[75vh]' },
 } as const
 
 export function ArtifactBody({ file, fit }: { file: Artifact; fit: keyof typeof FIT }) {
