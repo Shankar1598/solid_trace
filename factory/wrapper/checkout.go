@@ -480,6 +480,19 @@ func (e *execution) deleteSecrets() error {
 	return os.Remove(secrets)
 }
 
+func mountPoint(path string) bool {
+	b, err := os.ReadFile("/proc/self/mountinfo")
+	if err != nil {
+		return false
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		if fields := strings.Fields(line); len(fields) > 4 && fields[4] == path {
+			return true
+		}
+	}
+	return false
+}
+
 func removeAll(dir string) error {
 	if emptied(dir, os.RemoveAll(dir)) {
 		return nil

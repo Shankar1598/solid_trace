@@ -209,10 +209,6 @@ func TestTheDisksStepKeepsNoDiskOfAVMThatIsDeleted(t *testing.T) {
 	if n := count(t, s, `SELECT count(*) FROM disks`); n != 0 {
 		t.Errorf("%d kept disks after the step, want none", n)
 	}
-	if n := count(t, s, `SELECT count(*) FROM vms WHERE previous_disk IS NULL AND previous_failures = 0
-		AND previous_wait_since IS NULL AND previous_error = '' AND previous_skipped = ''`); n != 2 {
-		t.Errorf("%d VMs have no disk to mount chosen, want both", n)
-	}
 	vms, err := s.runVMs()
 	if err != nil || len(vms) != 1 || vms[0].vm != "env-r-live" {
 		t.Fatalf("runVMs gives %+v (%v), want the live VM", vms, err)
@@ -262,5 +258,51 @@ func TestTheRunUserStepClearsTheAttachCommandsThatWrappersSent(t *testing.T) {
 			t.Errorf("after the step the Executions of %s are %+v (%v), want the VM, no attach command and no terminal",
 				run, executions, err)
 		}
+	}
+}
+
+func TestTheStepThatDropsTheChosenKeptDiskKeepsEachVMAndKeptDisk(t *testing.T) {
+	db, path, _ := databaseBefore(t, "DROP COLUMN previous_disk")
+	for _, id := range []string{"r-old", "r-live"} {
+		if _, err := db.Exec(`INSERT INTO runs (id, organization_id, organization_slug, project, project_id, prompt,
+			state, started_by_id, started_by_name, created_at, kind, machine_kind, base_branch, vm) VALUES (?, '7',
+			'example', 'shop', '42', '', ?, ?, ?, 1, 'environment', 'dev-us-east1', 'main', ?)`, id,
+			dispatcherapi.StateTakenOver, ana.id, ana.name, "env-"+id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.Exec(`INSERT INTO vms (name, run_id, machine_kind, created_at, deleted_at) VALUES
+		('env-r-old', 'r-old', 'dev-us-east1', 10, 20)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO vms (name, run_id, machine_kind, created_at, previous_disk, previous_failures,
+		previous_wait_since, previous_error, previous_skipped) VALUES ('env-r-live', 'r-live', 'dev-us-east1', 30,
+		'env-r-old', 1, 25, 'no capacity', 'not deleted')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO disks (name, run_id, machine_kind, kept_at) VALUES
+		('env-r-old', 'r-old', 'dev-us-east1', 20)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	key, _ := base64.StdEncoding.DecodeString(testEncryptionKey)
+	s, err := openStore(path, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.close() })
+	if n := count(t, s, `SELECT count(*) FROM pragma_table_info('vms') WHERE name LIKE 'previous%'`); n != 0 {
+		t.Errorf("the VMs have %d columns of a chosen kept disk after the step, want none", n)
+	}
+	vms, err := s.runVMs()
+	if err != nil || len(vms) != 1 || vms[0].vm != "env-r-live" || !vms[0].created {
+		t.Errorf("runVMs gives %+v (%v), want the live VM, made", vms, err)
+	}
+	disks, err := s.disksToDelete(time.UnixMicro(20))
+	if err != nil || len(disks) != 1 || disks[0].name != "env-r-old" || disks[0].run != "r-old" {
+		t.Errorf("the disks to delete are %+v (%v), want env-r-old of r-old", disks, err)
 	}
 }

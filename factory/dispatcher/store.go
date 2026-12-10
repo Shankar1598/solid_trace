@@ -425,6 +425,12 @@ var migrations = []string{
 	`ALTER TABLE executions ADD COLUMN cloned_at INTEGER;
 	ALTER TABLE executions ADD COLUMN setup_at INTEGER;
 	ALTER TABLE runs ADD COLUMN start_queued_at INTEGER;`,
+
+	`ALTER TABLE vms DROP COLUMN previous_disk;
+	ALTER TABLE vms DROP COLUMN previous_failures;
+	ALTER TABLE vms DROP COLUMN previous_wait_since;
+	ALTER TABLE vms DROP COLUMN previous_error;
+	ALTER TABLE vms DROP COLUMN previous_skipped;`,
 }
 
 type store struct {

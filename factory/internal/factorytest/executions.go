@@ -310,13 +310,7 @@ func newRunner(e *Env, runUser *user.User) (*Runner, error) {
 			return nil, err
 		}
 	}
-	if err := os.MkdirAll(r.PreviousDisk(), 0o755); err != nil {
-		return nil, err
-	}
-	mount := "#!/bin/sh\nprintf '%s\\n' \"$*\" >>'" + r.Mounts() + "'\n" +
-		"[ \"$1 $2\" != '-t tmpfs' ] || exit 0\n" +
-		"for target; do :; done\n" +
-		"cp -R '" + r.PreviousDisk() + "/.' \"$target\"\n"
+	mount := "#!/bin/sh\nprintf '%s\\n' \"$*\" >>'" + r.Mounts() + "'\n"
 	if err := os.WriteFile(filepath.Join(r.bin, "mount"), []byte(mount), 0o755); err != nil {
 		return nil, err
 	}
@@ -452,7 +446,6 @@ func (r *Runner) Dispatch(ctx context.Context, x dispatcher.RunnerExecution) (st
 		fakehc.EnvDir + "=" + r.TakeOver.Dir(),
 		wrapper.EnvMachineRoot + "=" + r.MachineRoot(),
 		wrapper.EnvMount + "=" + filepath.Join(r.bin, "mount"),
-		wrapper.EnvPreviousDisk + "=" + r.PreviousDisk(),
 		wrapper.EnvWorkspace + "=" + r.Workspace(x.Execution),
 		wrapper.EnvHome + "=" + r.Home(x.Execution),
 		wrapper.EnvCache + "=" + r.Cache(),
@@ -644,8 +637,6 @@ func (r *Runner) Home(execution string) string {
 	}
 	return filepath.Join(r.dir, "machines", r.machine(execution), "home")
 }
-
-func (r *Runner) PreviousDisk() string { return filepath.Join(r.dir, "previous-disk") }
 
 func (r *Runner) Mounts() string { return filepath.Join(r.dir, "mounts") }
 

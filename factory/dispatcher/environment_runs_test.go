@@ -86,7 +86,8 @@ func TestADevEnvironmentStartsInATakeOverOnItsEnvironmentKind(t *testing.T) {
 		first + ",dev-us-east1,feature/cart,queued,no\n"; list.Code != 0 || !strings.Contains(list.Stdout, want) {
 		t.Errorf("solidtrace env list: exit %d\n%s%s\nwant %s", list.Code, list.Stdout, list.Stderr, want)
 	}
-	if !strings.Contains(list.Stdout, "the MCP tool get_run show it") {
+	if !strings.Contains(list.Stdout, "stay on its kept disk until the delete time") ||
+		strings.Contains(list.Stdout, "~/previous") {
 		t.Errorf("solidtrace env list does not say where the kept disks are:\n%s", list.Stdout)
 	}
 

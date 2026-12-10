@@ -115,13 +115,11 @@ func (d *Dispatcher) vmLoop(ctx context.Context, every time.Duration) {
 			running.Add(1)
 			go func() {
 				defer running.Done()
-				ran := d.runVMCommand(ctx, c)
+				d.runVMCommand(ctx, c)
 				mu.Lock()
 				delete(busy, key)
 				mu.Unlock()
-				if ran {
-					d.store.wakeVMs()
-				}
+				d.store.wakeVMs()
 			}()
 		}
 		mu.Unlock()
@@ -136,26 +134,19 @@ func (d *Dispatcher) vmLoop(ctx context.Context, every time.Duration) {
 	}
 }
 
-func (d *Dispatcher) runVMCommand(ctx context.Context, c vmCommand) bool {
+func (d *Dispatcher) runVMCommand(ctx context.Context, c vmCommand) {
 	if c.op == vmDelete && !c.replaced {
 		d.stopWorkloads(ctx, c.run)
 	}
-	var previous, line string
-	var err error
 	if c.op == vmCreate {
-		var wait bool
-		if previous, wait, err = d.prepareCreate(ctx, c); wait {
-			return false
-		}
+		d.prepareCreate(ctx, c)
 	}
-	if err == nil {
-		line, err = d.config.environmentCommand(c, previous)
-	}
+	line, err := d.config.environmentCommand(c)
 	if err == nil {
 		err = runShell(ctx, line)
 	}
 	if ctx.Err() != nil {
-		return true
+		return
 	}
 	op := vmOps[c.op]
 	if err := op.record(d.store, c, err, d.now()); err != nil {
@@ -173,14 +164,12 @@ func (d *Dispatcher) runVMCommand(ctx context.Context, c vmCommand) bool {
 			"each minute", "factory.run", c.run, op.attribute, c.target(), "factory.machine_kind", c.machineKind,
 			"error", err.Error())
 	}
-	return true
 }
 
-func (d *Dispatcher) prepareCreate(ctx context.Context, c vmCommand) (previous string, wait bool, err error) {
+func (d *Dispatcher) prepareCreate(ctx context.Context, c vmCommand) {
 	if run, err := d.store.runCheckout(c.run); err == nil && run.baseBranch == "" && d.branchReads.due(c.run, d.now()) {
 		d.keepDefaultBranch(ctx, c.run, run)
 	}
-	return d.store.choosePreviousDisk(c.vm, d.now())
 }
 
 type branchReads struct {
@@ -276,14 +265,7 @@ func (s *store) recordVMCommand(c vmCommand, result error, at time.Time) error {
 		if len(why) > maxVMError {
 			why = why[:maxVMError]
 		}
-		// A failed create with a kept disk counts toward
-		// maxCreatesWithDisk, and its error is why the VM does not mount the
-		// disk. A failed delete does not count. SQLite reads the old row in
-		// each expression of the SET.
-		withDisk := fmt.Sprintf(`(%t AND COALESCE(previous_disk, '') != '' AND previous_failures < %d)`,
-			c.op == vmCreate, maxCreatesWithDisk)
-		_, err = tx.Exec(`UPDATE vms SET `+failed+` = ?, previous_failures = previous_failures + `+withDisk+`,
-			previous_error = CASE WHEN `+withDisk+` THEN ? ELSE previous_error END WHERE name = ?`, why, why, c.vm)
+		_, err = tx.Exec(`UPDATE vms SET `+failed+` = ? WHERE name = ?`, why, c.vm)
 	} else {
 		_, err = tx.Exec(`UPDATE vms SET `+done+` = ?, `+failed+` = '' WHERE name = ?`, at.UnixMicro(), c.vm)
 	}

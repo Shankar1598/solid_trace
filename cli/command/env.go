@@ -120,6 +120,5 @@ func envList(ctx context.Context, args []string, env Env) int {
 	return 0
 }
 
-const keptDisksHelp = "The disk of an ended dev environment's VM is kept (7 days by default): the Run's page in " +
-	"Console and the MCP tool get_run show it, and the next dev environment of the same branch mounts the newest " +
-	"one at ~/previous"
+const keptDisksHelp = "The files of an ended dev environment's VM stay on its kept disk until the delete time " +
+	"(7 days by default): the Run's page in Console and the MCP tool get_run show the disk and its delete time"

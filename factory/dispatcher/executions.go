@@ -298,7 +298,6 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 		Restore:           run.restore,
 		Kind:              e.kind,
 		LostMachine:       run.lostMachine,
-		PreviousDisk:      run.previousDisk,
 	})
 }
 

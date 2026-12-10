@@ -300,7 +300,7 @@ func (c Config) environmentProblems() []string {
 	return problems
 }
 
-func (c Config) environmentCommand(cmd vmCommand, previous string) (string, error) {
+func (c Config) environmentCommand(cmd vmCommand) (string, error) {
 	op := vmOps[cmd.op]
 	template := op.template(c)
 	if strings.TrimSpace(template) == "" {
@@ -308,14 +308,15 @@ func (c Config) environmentCommand(cmd vmCommand, previous string) (string, erro
 		return "", fmt.Errorf("%s is not set: the Dispatcher cannot run the %s command of the %s %s", op.setting,
 			cmd.op, op.noun, cmd.target())
 	}
-	for _, name := range []struct{ what, value string }{{op.noun, cmd.target()}, {"machine kind", cmd.machineKind},
-		{"kept disk", cmp.Or(previous, "none")}} {
+	for _, name := range []struct{ what, value string }{{op.noun, cmd.target()}, {"machine kind", cmd.machineKind}} {
 		if !shellSafe.MatchString(name.value) {
 			return "", fmt.Errorf("the %s %q is empty or has a character that is not a letter, a digit, - or _",
 				name.what, name.value)
 		}
 	}
-	return strings.NewReplacer(op.word, cmd.target(), "{kind}", cmd.machineKind, "{previous_disk}", previous).
+	// An operator's create command can still name {previous_disk}: the
+	// Dispatcher gives a new VM no kept disk.
+	return strings.NewReplacer(op.word, cmd.target(), "{kind}", cmd.machineKind, "{previous_disk}", "").
 		Replace(template), nil
 }
 

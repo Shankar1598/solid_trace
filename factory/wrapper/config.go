@@ -27,7 +27,6 @@ const (
 	EnvDocker        = "WRAPPER_DOCKER"
 	EnvWorkspace     = "WRAPPER_WORKSPACE"
 	EnvHome          = "WRAPPER_HOME"
-	EnvPreviousDisk  = "WRAPPER_PREVIOUS_DISK"
 	EnvMount         = "WRAPPER_MOUNT"
 	EnvCache         = "WRAPPER_CACHE"
 	EnvUploadEvery   = "WRAPPER_UPLOAD_EVERY"
@@ -62,10 +61,8 @@ type config struct {
 	limitEvery                                                   time.Duration
 	hc                                                           string
 	machine                                                      machine
-	previousDisk, mount                                          string
+	mount                                                        string
 }
-
-func (c config) previousDir() string { return filepath.Join(c.home, "previous") }
 
 func fileClock(path string) (func() time.Time, error) {
 	read := func() (time.Time, error) {
@@ -112,7 +109,6 @@ func loadConfig(getenv func(string) string) (config, error) {
 		hc:             getenv(EnvHC),
 		claudeTemplate: getenv(EnvClaudeTemplate),
 		machine:        machineAt(getenv(EnvMachineRoot)),
-		previousDisk:   cmp.Or(getenv(EnvPreviousDisk), "/dev/disk/by-id/google-previous-part1"),
 		mount:          cmp.Or(getenv(EnvMount), "mount"),
 	}
 	if c.hc == "" {

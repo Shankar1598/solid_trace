@@ -506,35 +506,10 @@ type Task struct {
 	// came back says why and when the VM went. Restore can be of another
 	// Run: it does not say it.
 	LostMachine *LostMachine `json:"lost_machine,omitempty"`
-	// PreviousDisk is the kept disk of an earlier dev environment's VM that the dev
-	// environment's VM has read only (nil: none). The wrapper mounts it at
-	// ~/previous, and the first shell says whose files are there.
-	PreviousDisk *PreviousDisk `json:"previous_disk,omitempty"`
 	// TaskList is the Run's value of the Project's switch of the same
 	// name: the first message tells the agent to keep its Agent tasks
 	// (CommandsNote).
 	TaskList bool `json:"task_list,omitempty"`
-}
-
-// PreviousDisk is the kept disk of an earlier VM of a dev environment: of the newest ended
-// dev environment of the same person, Project and base branch, or of the
-// Run's own VM that a new VM replaced.
-type PreviousDisk struct {
-	// Disk is the disk's name: the name of its VM.
-	Disk string `json:"disk"`
-	// Run is the dev environment whose VM had the disk.
-	Run string `json:"run"`
-	// KeptUntil is when the keep time of the disk ends. The Dispatcher
-	// deletes it then, or after the VM that mounts it, when that is later.
-	KeptUntil time.Time `json:"kept_until"`
-	// NotMounted is why the VM does not have the disk ("": it has it, as
-	// the device previous).
-	NotMounted string `json:"not_mounted,omitempty"`
-	// Skipped is a sentence for the first shell: which disk of an earlier
-	// VM this VM does not mount, because the delete of that VM did not end
-	// in the Dispatcher's wait, and why ("": none). With Skipped, Disk can
-	// be "": the VM mounts no disk.
-	Skipped string `json:"skipped,omitempty"`
 }
 
 // LostMachine is a machine of a Run that went: why, and when the

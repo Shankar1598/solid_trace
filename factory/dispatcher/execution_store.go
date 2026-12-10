@@ -186,7 +186,6 @@ type startedRun struct {
 	cause                                   runCause
 	restore                                 *dispatcherapi.Restore
 	lostMachine                             *dispatcherapi.LostMachine
-	previousDisk                            *dispatcherapi.PreviousDisk
 }
 
 // setPlace keeps a VM and a zone only when they are dispatcherapi.PlaceName
@@ -270,9 +269,6 @@ func (s *store) startExecution(id string, at time.Time, limits dispatcherapi.Lim
 		return run, err
 	}
 	if run.lostMachine, err = lastLostMachine(tx, runID); err != nil {
-		return run, err
-	}
-	if run.previousDisk, err = previousDiskOf(tx, runID, s.keep()); err != nil {
 		return run, err
 	}
 	run.startedAt = time.UnixMicro(started).UTC()
