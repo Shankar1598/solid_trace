@@ -600,8 +600,9 @@ func attachAsPerson(t *testing.T, command, want string) {
 		"script", "-qfec", "stty cols 200 rows 50; exec "+command, "/dev/null")
 	cmd.Env = append(os.Environ(), "TERM=xterm-256color")
 	cmd.Stdout, cmd.Stderr = &screen, &screen
-	// script stops at the end of its input, so the input stays open
-	// until the end of the test.
+	// At the end of its input, script sends an end of file (Ctrl+D) to
+	// the command, and hc attach types it into the terminal. The input
+	// stays open until script ends.
 	input, err := cmd.StdinPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -613,13 +614,13 @@ func attachAsPerson(t *testing.T, command, want string) {
 	go func() { done <- cmd.Wait() }()
 	defer func() {
 		cmd.Process.Signal(syscall.SIGTERM)
-		input.Close()
 		select {
 		case <-done:
 		case <-time.After(10 * time.Second):
 			cmd.Process.Kill()
 			<-done
 		}
+		input.Close()
 	}()
 	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(200 * time.Millisecond) {
 		shown := terminalControl.ReplaceAllString(screen.String(), "")
