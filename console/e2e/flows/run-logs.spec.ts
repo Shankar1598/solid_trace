@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { ORG, PROJECT } from '../support/data'
 import { factoryFlow } from '../support/factoryFlow'
-import { rails } from '../support/rails'
+import { INGEST_URL, rails } from '../support/rails'
 import { watchErrors } from '../support/screens'
 
 // The flow stack's wrappers start this Vector, with no Docker program: the
@@ -12,15 +12,19 @@ const ENTRY = 'flows.example/flowteam/*'
 const flow = factoryFlow('run-logs', ENTRY)
 const LOGS_PROJECT = `run-logs-${flow.run}`
 const LINES = [`run logs flow ${flow.run}: the cart test starts`, `run logs flow ${flow.run}: the cart test passes`]
+const OTHER_RUN = `other-run-${flow.run}`
+const OTHER_LINE = `run logs flow ${flow.run}: a line of another Run`
 
 const { solidtrace, signIn, control } = flow
 const admin = () => flow.machine('admin')
 
-test.skip(!VECTOR, 'FACTORYTEST_VECTOR names no Vector program')
+// In CI, a missing Vector fails the flow: CI must not go green with no proof.
+test.skip(!VECTOR && !process.env.CI, 'FACTORYTEST_VECTOR names no Vector program')
 test.describe.configure({ mode: 'serial' })
 
 test.beforeAll(async ({ baseURL }) => {
   test.setTimeout(420_000)
+  expect(VECTOR, 'CI gives the flows the Vector of FACTORYTEST_VECTOR').toBeTruthy()
   await flow.start(baseURL!)
 })
 
@@ -29,11 +33,16 @@ test.afterAll(async () => {
   rails(`Project.find_by(slug: ${JSON.stringify(LOGS_PROJECT)})&.destroy`)
 })
 
-type Log = { message: string; service?: string; file?: string; attributes?: Record<string, unknown> }
+// A Log as EventStore.query_logs gives it: ingest keeps service as a Log
+// field, and the other fields of the line are its attributes.
+type Log = { time: string; message: string; service: string; attributes: Record<string, string> }
 
-const field = (log: Log, name: string) => log.attributes?.[name] ?? (log as Record<string, unknown>)[name]
+const queryLogs = (query: string): Log[] => JSON.parse(rails(`
+  project = Project.find_by!(slug: ${JSON.stringify(LOGS_PROJECT)})
+  print EventStore.query_logs(project_id: project.id, query: ${JSON.stringify(query)}, from: 1.hour.ago, to: 1.minute.from_now)["logs"].to_json
+`))
 
-test('a Run with [logs] sends the lines of its listed file to the Logs Project, and its Run page links to them', async ({ page, baseURL }) => {
+test('a Run with [logs] sends the lines of its listed file to the Logs Project, and its Run page links to only them', async ({ page, baseURL, request }) => {
   test.setTimeout(300_000)
   const errors = watchErrors(page)
   const origin = new URL(baseURL!).origin
@@ -76,21 +85,25 @@ test('a Run with [logs] sends the lines of its listed file to the Logs Project, 
   await expect.poll(() => solidtrace(admin(), ['runs', 'get', ...dispatcher, runId]).out,
     { message: `Run ${runId} is done\n${flow.log()}`, timeout: 120_000, intervals: [1_000] }).toMatch(/^State:\s+done$/m)
 
-  const query = `where run_id == "${runId}"`
   let logs: Log[] = []
   await expect.poll(() => {
-    logs = JSON.parse(rails(`
-      project = Project.find_by!(slug: ${JSON.stringify(LOGS_PROJECT)})
-      print EventStore.query_logs(project_id: project.id, query: ${JSON.stringify(query)}, from: 1.hour.ago, to: 1.minute.from_now)["logs"].to_json
-    `))
+    logs = queryLogs(`where run_id == "${runId}"`)
     return logs.map(l => l.message).sort()
-  }, { message: `the Run Logs of ${runId} in ${LOGS_PROJECT}\n${flow.log()}`, timeout: 90_000, intervals: [2_000] }).toEqual(LINES)
+  }, { message: `the Run Logs of ${runId} in ${LOGS_PROJECT}\n${flow.log()}`, timeout: 90_000, intervals: [2_000] }).toEqual([...LINES].sort())
   const execution = (await control('GET', '/executions') as { executions: string[] }).executions.at(-1)
   for (const log of logs) {
     console.log(`Log: ${JSON.stringify(log)}`)
-    expect([field(log, 'run_id'), field(log, 'execution_id'), field(log, 'file'), field(log, 'service')])
+    expect([log.attributes.run_id, log.attributes.execution_id, log.attributes.file, log.service])
       .toEqual([runId, execution, 'log/test.log', 'file'])
   }
+
+  // A line of another Run, with the same key and a time in this Run's range:
+  // the Run page's link must not show it.
+  const other = await request.post(`${INGEST_URL}/api/logs`, { headers: { Authorization: `Bearer ${key}` }, data: [{
+    message: OTHER_LINE, time: logs[0].time, service: 'file', file: 'log/test.log', run_id: OTHER_RUN,
+  }] })
+  expect(other.ok(), await other.text()).toBe(true)
+  await expect.poll(() => queryLogs(`where run_id == "${OTHER_RUN}"`).map(l => l.message), { timeout: 30_000 }).toEqual([OTHER_LINE])
 
   await expect(async () => {
     await page.goto(`/${ORG}/runs/${runId}`)
@@ -103,6 +116,7 @@ test('a Run with [logs] sends the lines of its listed file to the Logs Project, 
   await page.getByRole('link', { name: `Run Logs in ${LOGS_PROJECT}` }).click()
   await expect(page).toHaveURL(new RegExp(`/${ORG}/projects/${LOGS_PROJECT}/logs\\?.*q=where`))
   for (const text of LINES) await expect(page.getByText(text).first()).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByText(OTHER_LINE)).toHaveCount(0)
   await page.screenshot({ path: test.info().outputPath('run-logs-explorer.png') })
   expect(errors).toEqual([])
 })
