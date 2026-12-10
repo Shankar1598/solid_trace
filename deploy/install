@@ -138,6 +138,32 @@ pull_images() {
   done
 }
 
+# Each upgrade pulls about 1.2 GB of SolidTrace's images, and the images of
+# the releases before stayed until a pull filled the disk. So after a start,
+# the install deletes each image of its services' repositories that it does
+# not run. It keeps SolidTrace's images of the release before, for a rollback.
+# It does not touch the images of other repositories, and docker image rm
+# refuses an image that a container uses.
+remove_old_images() {
+  local previous=$1 image repo tag
+  local -A running=()
+  local -a removed=()
+  for image in $(compose config --images | sort -u); do
+    running[${image%:*}]=${image##*:}
+  done
+  for repo in "${!running[@]}"; do
+    for image in $(as_root docker image ls "$repo" --format '{{.Repository}}:{{.Tag}}'); do
+      tag=${image##*:}
+      [[ $tag == "<none>" || $tag == "${running[$repo]}" ]] && continue
+      [[ $repo == ghcr.io/shankar1598/solid-trace-* && $tag == "$previous" ]] && continue
+      as_root docker image rm "$image" >/dev/null 2>&1 && removed+=("$image")
+    done
+  done
+  (( ${#removed[@]} )) || return 0
+  say "Deleted the images of older releases"
+  printf '  %s\n' "${removed[@]}"
+}
+
 config_value() { sed -n "s/^$1:[[:space:]]*//p" "$CONFIG_FILE" 2>/dev/null | tail -n1 | tr -d "\"'" || true; }
 
 host_path() {
@@ -281,12 +307,14 @@ start_docker
 create_data_dirs
 create_config
 write_env
+previous_version=$(env_value SOLIDTRACE_VERSION)
 set_version
 set_log_file_store
 prepare_duckdb_logs
 start_services
 wait_for Console http://127.0.0.1:3000/up
 wait_for EventStore http://127.0.0.1:4000/health
+remove_old_images "$previous_version"
 
 host=$(hostname -I 2>/dev/null | awk '{ print $1 }')
 console_url="http://${host:-this-machine}:3000"
