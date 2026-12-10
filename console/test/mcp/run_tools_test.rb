@@ -304,6 +304,7 @@ class McpRunToolsTest < ActiveSupport::TestCase
     assert_equal [ [ "env-r1", "2026-11-22T10:30:00Z", "2026-11-22T10:31:00Z" ], [ "env-r1-2", "2026-11-22T11:00:00Z", nil ] ],
       got["disks"].map { |d| d.values_at("name", "deletes_at", "deleted_at") }
     assert_match "disks lists the disks of its VMs that the delete of each VM kept", McpTools::GetRun.description
+    assert_match "of each VM stay on its kept disk until deletes_at. No dev environment mounts a kept disk", McpTools::GetRun.description
   end
 
   test "get_run gives no attach command for a Closed dev environment, also when its last state is taken_over" do

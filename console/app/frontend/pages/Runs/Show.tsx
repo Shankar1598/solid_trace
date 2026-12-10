@@ -209,7 +209,7 @@ function Environment({ run, environment }: { run: RunRow; environment: RunEnviro
                 ))}
               </ul>
               {environment.disks.some(disk => !disk.deleted_at) && (
-                <p className="mt-1 text-xs text-muted-foreground">The next dev environment of this branch mounts the newest kept disk at ~/previous, read only.</p>
+                <p className="mt-1 text-xs text-muted-foreground">The files of the VM stay on its kept disk until the delete time. No dev environment mounts a kept disk.</p>
               )}
             </dd>
           </>
