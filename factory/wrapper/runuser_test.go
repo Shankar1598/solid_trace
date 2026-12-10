@@ -355,3 +355,32 @@ func TestTheRunUsersStopHookRefusesAStopWithNoReport(t *testing.T) {
 		t.Errorf("end reason %q", e.EndReason)
 	}
 }
+
+func TestTheRunUserOwnsAWorkspaceAndAHomeThatAreMountPoints(t *testing.T) {
+	needsRoot(t)
+	env, ana := newEnv(t)
+	env.Runner.BeforeDispatch(func(execution string) {
+		for _, dir := range []string{env.Runner.Workspace(execution), env.Runner.Home(execution)} {
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Error(err)
+				return
+			}
+			if out, err := exec.Command("mount", "--bind", dir, dir).CombinedOutput(); err != nil {
+				t.Errorf("mount --bind %s: %v: %s", dir, err, out)
+				return
+			}
+			t.Cleanup(func() { exec.Command("umount", "-l", dir).Run() })
+		}
+	})
+	env.Runner.Agent(takeTask, initLine(t),
+		shell(`{ stat -c %u ../../..; stat -c %u "$HOME"; } >"$SOLIDTRACE_ARTIFACTS_DIR/owners.new" && `+
+			`mv "$SOLIDTRACE_ARTIFACTS_DIR/owners.new" "$SOLIDTRACE_ARTIFACTS_DIR/owners"`),
+		reply, reportStep("--outcome", "done", "--summary", "Read the owners"), result, waitForEnd)
+
+	id := start(t, env, ana, "Fix the cart")
+	waitFor(t, env, ana, id, dispatcherapi.StateDone)
+	uid := env.Runner.RunUser().Uid
+	if got := strings.Fields(artifact(t, env, "owners")); !slices.Equal(got, []string{uid, uid}) {
+		t.Errorf("the workspace and the home have the owners %v, want the run user %s", got, uid)
+	}
+}

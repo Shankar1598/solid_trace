@@ -78,6 +78,11 @@ func (e *execution) checkoutRun(ctx context.Context, environ []string) error {
 		if err := e.runUser.mkdirAll(dir); err != nil {
 			return err
 		}
+		// A mount point, such as the folder of a data disk, stays after the
+		// delete above, with the owner that the mount gave it.
+		if err := e.runUser.give(dir); err != nil {
+			return err
+		}
 	}
 	if err := e.writeGitConfig(secrets); err != nil {
 		return err
