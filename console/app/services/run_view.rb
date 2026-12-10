@@ -127,8 +127,7 @@ class RunView
     sent = executions.select { |e| e[:logs_project] }
     return nil if sent.empty?
 
-    last = events.last&.dig("time")
-    to = executions.any? { |e| e[:live] } || last.nil? ? Time.current : Time.iso8601(last)
+    to = executions.any? { |e| e[:live] } ? Time.current : Time.iso8601(events.last["time"])
     { project: sent.last[:logs_project], query: "where run_id == \"#{run['id']}\"",
       from: (Time.iso8601(sent.first[:start]) - LOGS_MARGIN).utc.iso8601(3), to: (to + LOGS_MARGIN).utc.iso8601(3) }
   end

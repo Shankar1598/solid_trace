@@ -243,7 +243,7 @@ function Facts({ view }: { view: RunProps }) {
     ['Base branch', run.base_branch ? <span className="font-mono text-xs">{run.base_branch}</span> : <None text="The default branch" />],
   ]
   if (view.logs) facts.push(['Logs', view.logs.path
-    ? <Link href={view.logs.path} className="underline underline-offset-2" data-action="run-logs">Run Logs in {view.logs.project}</Link>
+    ? <Link href={view.logs.path} className="underline underline-offset-2">Run Logs in {view.logs.project}</Link>
     : <None text={`No Project ${view.logs.project} in this Organization`} />])
   if (!isEnvironment(run)) facts.push(
     ['PR', run.pr.url
