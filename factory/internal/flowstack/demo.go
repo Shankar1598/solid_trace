@@ -245,7 +245,7 @@ func demoUp(f demoFlags) int {
 
 	env := factorytest.New(t, factorytest.RealClock,
 		factorytest.AtSolidTrace(f.consoleURL, f.ingestURL, secrets.DispatcherToken.Secret),
-		factorytest.WithHTTP(&http.Client{Timeout: 30 * time.Second}), factorytest.Executions)
+		factorytest.WithHTTP(&http.Client{Timeout: 30 * time.Second}), factorytest.Executions, withVector)
 	env.Forge.AddRepo("example/"+f.project, demoRepository)
 
 	state.DispatcherURL = env.URL()
