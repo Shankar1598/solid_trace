@@ -115,7 +115,7 @@ func alive(pid int) bool {
 }
 
 // endsAfterKill tells if pid ends within 2 s. The kernel takes a killed
-// process out of its cgroup before the process becomes a zombie, so an
+// process out of its cgroup before the process becomes a zombie. Thus an
 // empty cgroup can still have processes that end a short time after.
 // Such a process runs no more code of its own.
 func endsAfterKill(pid int) bool {
