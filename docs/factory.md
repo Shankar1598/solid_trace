@@ -257,6 +257,7 @@ Each task Run of the Project gets the servers, whatever started it. A person, a 
 - The PR's title and description.
 - The Run's message events.
 - The saves of the Factory memory.
+- The [Run Logs](#run-logs). Vector masks each string of each Log before it sends it.
 
 After the mask, the SolidTrace server removes each match of its Redaction patterns from the Agent session, before it stores it. It does this for each Agent session. The mask does not apply to the agent's commits. It does not stop the agent when the agent sends a value to a host that it can reach.
 
@@ -289,7 +290,7 @@ A task Run can send the output of its dev stack and its tests to SolidTrace, as 
    files = ["log/development.log", "log/test.log"]  # optional: paths or globs in the checkout
    ```
 
-   `key` must be one `${NAME}` and nothing else. Each entry of `files` is relative to the checkout. An absolute path, a path with `..` or a glob that is not valid is an error of the file. The Dispatcher reads the block from the default branch only, so an agent cannot send its Logs to another place from its own branch.
+   `key` must be one `${NAME}` and nothing else. Each entry of `files` is relative to the checkout. An absolute path, a path with `..` or a glob that is not valid is an error of the file. A `**` must be a whole part of the path, such as `log/**/*.log`, not `log/**.log`. The Dispatcher reads the block from the default branch only, so an agent cannot send its Logs to another place from its own branch.
 
 **Each Log** has the fields that the parse of its line gives: `time`, `level`, `message`, and the other fields of a JSON, Rails or logfmt line. It also has:
 
@@ -301,18 +302,19 @@ A task Run can send the output of its dev stack and its tests to SolidTrace, as 
 | `run_id`, `execution_id` | the Run and the Execution |
 | `repository`, `branch` | the Run's repository and branch |
 
-**How it works.** After the checkout, the wrapper starts one Vector for the Execution, as the agent's user, in a cgroup of its own. Vector sends the Logs to `/api/logs` through Squid. At the end, after the container step, the wrapper stops Vector and gives it at most 10 seconds to send the last lines. A take-over that keeps the checkout reads the files from their end, because the Execution before sent their earlier lines. The key is masked as each Run secret is.
+**How it works.** After the checkout, the wrapper starts one Vector for the Execution, as the agent's user, in a cgroup of its own. Vector sends the Logs to `/api/logs` through Squid. At the end, after the container step, the wrapper stops Vector and gives it at most 10 seconds to send the last lines. A take-over that keeps the checkout reads the files from their end, because the Execution before sent their earlier lines. On a VM with no Docker program, Vector sends only the files. Vector masks each Run secret of the Execution in each Log, as the wrapper does (see [the mask](#mcp-servers-in-runs)).
 
-**The Run events** show what happened: `logs_started` (Vector sends the Logs), `logs_not_sent` (with `logs.reason`, for example a key that the ingest refused, or Vector that stopped early) and `logs_stopped` (with `logs.drain_seconds`, the time that Vector took to send the last lines and stop).
+**The Run events** show what happened: `logs_started` (Vector sends the Logs), `logs_not_sent` (with `logs.reason`, for example a key that the ingest refused, or Vector that stopped early) and `logs_stopped` (with `logs.drain_seconds`, the time that Vector took to send the last lines and stop). `logs_stopped` has a `logs.reason` when Logs were lost: Vector did not stop in its time and the wrapper killed it, or the ingest refused some batches (for example `Unauthorized` after a change of the key, or `Payload Too Large`) and Vector dropped them.
 
-**Read them** with the **Logs** link of the Run page. The link shows when an Execution of the Run had `[logs]`, also when nothing was sent: then the events say `logs_not_sent`. It opens the Logs explorer of the Project of the newest such Execution, with the Query `where run_id == "<run id>"`. Its range starts at the first Execution that had `[logs]` and ends at the end of the newest one, with one minute before and after. Over MCP, `get_run` gives `logs` with the Project, the Query and the range, and `query_logs` reads them.
+**Read them** with the **Logs** link of the Run page. The link shows when an Execution of the Run had `[logs]`, also when nothing was sent: then the events say `logs_not_sent`. It opens the Logs explorer of the Project of the newest such Execution, with the Query `where run_id == "<run id>"`. Its range starts at the first Execution that had `[logs]` and ends at the end of the newest one, with one minute before and after. Over MCP, `get_run` gives `logs` with the Project, the Query and the range, and `query_logs` reads them. An exception: when the agent VM has a wrapper from before Run Logs, the Execution sends nothing and its `logs_not_sent` event says why, but the Run page shows no Logs link, and `get_run` gives `logs: null`.
 
 **A Log keeps the time that its line gives.** A line with a time outside the range of the Run is not in the range of the link. For example, a test that freezes the clock writes lines with an old time. To find these Logs, query `where run_id == "<run id>"` with a wider range.
 
 - **A Log failure never fails a Run.** When Vector does not start, or stops early, the Run continues, and `logs_not_sent` gives the reason.
 - **A missing Run secret fails the Run at its start**, with the reason, as it does for an MCP server.
 - **Dev environments send no Run Logs.** They get no Run secrets.
-- **No volume limit.** The Retention of the Project limits the storage. A Vector that is lost with its VM loses the Logs that it did not send.
+- **A limit of 2 MB each second.** The Run Logs go to the same ingest as the Logs of production. So each Vector sends at most 2 requests of at most 1 MB each second. When a Run writes more, Vector reads its lines more slowly, and the Logs that it did not send in the 10 seconds of the end are lost (`logs_stopped` says so). The Retention of the Project limits the storage. A Vector that is lost with its VM loses the Logs that it did not send.
+- **End each line with a newline, and append to a file.** Vector does not send the last line of a file until it has a newline. When a command writes a file again from its start, such as `bin/test > log/test.log`, Vector does not send the new lines. Use `>>`, or a new file name for each run.
 
 ## Scaling
 
