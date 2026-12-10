@@ -10,22 +10,13 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// waitForStart reads the Run once a second until waitEnds gives true, and
-// shows its start on stdout while it waits (startStatus). The first read is
-// at once: the answer of a start has no start steps, and the person sees
-// the start steps sooner.
 func waitForStart(ctx context.Context, env Env, client *dispatcherapi.Client, run dispatcherapi.Run,
 	waitLine string, waitEnds func(dispatcherapi.Run) bool) (dispatcherapi.Run, error) {
 	if waitEnds(run) {
 		return run, nil
 	}
 	status := newStartStatus(env, run, waitLine)
-	for read := 0; ; read++ {
-		if read > 0 {
-			if err := env.Sleep(ctx, takeOverPoll); err != nil {
-				return run, err
-			}
-		}
+	for {
 		got, err := readThroughNoAnswer(ctx, env, takeOverPoll, func() (dispatcherapi.Run, error) {
 			return client.Get(ctx, run.ID)
 		})
@@ -38,10 +29,12 @@ func waitForStart(ctx context.Context, env Env, client *dispatcherapi.Client, ru
 		if done {
 			return run, nil
 		}
+		if err := env.Sleep(ctx, takeOverPoll); err != nil {
+			return run, err
+		}
 	}
 }
 
-// stepMark is the state of a row of the status block.
 type stepMark int
 
 const (
@@ -51,31 +44,15 @@ const (
 	stepNotReached
 )
 
-// stepRow is one row of the status block: a start step of the Run.
 type stepRow struct {
 	mark stepMark
 	step string
-	// took is the time of the step: for a done step, from the step before
-	// it; for the current step, until now. "" when it is not known.
 	took string
-	// note is the Run's reason on the current step while the Run is
-	// queued, and on a failed step.
 	note string
 }
 
-// startRows gives the rows of the status block of run, from steps: the
-// last start steps that the CLI got. An ended Run gives no steps, so the
-// caller keeps the steps of an earlier read. Each step before the last
-// step with a time is done, also when it has no time itself (a Run that
-// started before the Dispatcher's upgrade). The step after it is current,
-// or failed when the Run is no longer queued or taken over.
 func startRows(run dispatcherapi.Run, steps []dispatcherapi.RunStep, now time.Time) []stepRow {
-	currentIndex := 0
-	for i, s := range steps {
-		if s.At != nil {
-			currentIndex = i + 1
-		}
-	}
+	currentIndex := stepAfterLastReached(steps)
 	rows := make([]stepRow, len(steps))
 	var last *time.Time
 	for i, s := range steps {
@@ -107,16 +84,25 @@ func startRows(run dispatcherapi.Run, steps []dispatcherapi.RunStep, now time.Ti
 	return rows
 }
 
-// startEnded tells if the Run left its start: it is no longer queued or
-// taken over, so its terminal does not come.
+func stepAfterLastReached(steps []dispatcherapi.RunStep) int {
+	next := 0
+	for i, s := range steps {
+		if s.At != nil {
+			next = i + 1
+		}
+	}
+	return next
+}
+
+const (
+	cursorUp   = "\x1b[%dA"
+	clearToEnd = "\r\x1b[J"
+)
+
 func startEnded(run dispatcherapi.Run) bool {
 	return run.State != dispatcherapi.StateQueued && run.State != dispatcherapi.StateTakenOver
 }
 
-// stepTime is the time from since to at, as 0s, 59s, 1m 04s or 2h 05m.
-// The first step, with no step before it, takes 0s. The Dispatcher's times
-// and the clock of this computer can be in the wrong order: that is 0s
-// too, never a negative time.
 func stepTime(at, since *time.Time) string {
 	var d time.Duration
 	if since != nil {
@@ -134,12 +120,8 @@ func stepTime(at, since *time.Time) string {
 
 var spinner = []rune("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏")
 
-// stepMarks are the marks of the rows. On a terminal, while the wait goes
-// on, a frame of the spinner replaces the mark of the current step.
 var stepMarks = map[stepMark]string{stepDone: "✓", stepCurrent: "…", stepFailed: "✗", stepNotReached: "·"}
 
-// blockLines gives the lines of the status block: the header, then one
-// line for each row. The current step has currentMark.
 func blockLines(header string, rows []stepRow, currentMark string) []string {
 	lines := []string{header}
 	width := stepWidth(rows)
@@ -153,8 +135,6 @@ func blockLines(header string, rows []stepRow, currentMark string) []string {
 	return lines
 }
 
-// stepWidth is the width of the longest step name, so that the times are
-// in one column.
 func stepWidth(rows []stepRow) int {
 	width := 0
 	for _, r := range rows {
@@ -167,8 +147,6 @@ func rowLine(r stepRow, mark string, width int) string {
 	return strings.TrimRight(fmt.Sprintf("  %s %-*s %7s  %s", mark, width, r.step, r.took, r.note), " ")
 }
 
-// fitLine cuts a line to width-1 columns, so that it never wraps: a line
-// that wraps would put the redraw's cursor on the wrong line.
 func fitLine(line string, width int) string {
 	runes := []rune(line)
 	if len(runes) < width {
@@ -177,38 +155,23 @@ func fitLine(line string, width int) string {
 	return string(runes[:max(width-2, 0)]) + "…"
 }
 
-// defaultWidth is the width of a terminal that does not give its width
-// (Env.TerminalWidth gives 0).
 const defaultWidth = 80
 
-// startStatus shows a Run's start while the CLI waits for its terminal.
-// When the Dispatcher gives start steps, it shows the status block: on a
-// terminal, drawn again in place at each read; else one line for each
-// change. When it gives none (a Dispatcher from before the start steps),
-// it prints the wait line, and a line for each new reason of a queued Run.
 type startStatus struct {
-	out io.Writer
-	// width is env.TerminalWidth: nil when stdout is not a terminal.
+	out      io.Writer
 	width    func() int
 	now      func() time.Time
 	header   string
 	waitLine string
-	// steps are the last start steps that the CLI got.
-	steps []dispatcherapi.RunStep
+	steps    []dispatcherapi.RunStep
 
-	// drawn is how many lines the last draw on a terminal wrote.
 	drawn int
 	frame int
 
-	// printed is the last line printed for each step of the start whose
-	// queued step is at printedFor, when stdout is not a terminal. After a
-	// lost VM, the new start has a new queued time, and its steps print
-	// again.
 	printed       map[string]string
 	printedFor    *time.Time
 	headerPrinted bool
 
-	// waited and reason are for a Dispatcher from before the start steps.
 	waited bool
 	reason string
 }
@@ -223,7 +186,6 @@ func newStartStatus(env Env, run dispatcherapi.Run, waitLine string) *startStatu
 		waitLine: waitLine, printed: map[string]string{}, reason: run.Reason}
 }
 
-// show shows the Run of a read. done is true at the last read of the wait.
 func (s *startStatus) show(run dispatcherapi.Run, done bool) {
 	if len(run.StartSteps) > 0 {
 		s.steps = run.StartSteps
@@ -252,11 +214,6 @@ func (s *startStatus) showWithNoSteps(run dispatcherapi.Run, done bool) {
 	}
 }
 
-// draw draws the block again in place: the cursor goes up to the start of
-// the last draw, and the screen is cleared from there, so that no line of a
-// longer earlier block stays. The current step has a frame of the spinner;
-// at the last draw (done), the block stays on screen, so it has its still
-// mark.
 func (s *startStatus) draw(rows []stepRow, done bool) {
 	width := s.width()
 	if width <= 0 {
@@ -264,9 +221,9 @@ func (s *startStatus) draw(rows []stepRow, done bool) {
 	}
 	var b strings.Builder
 	if s.drawn > 0 {
-		fmt.Fprintf(&b, "\x1b[%dA", s.drawn)
+		fmt.Fprintf(&b, cursorUp, s.drawn)
 	}
-	b.WriteString("\r\x1b[J")
+	b.WriteString(clearToEnd)
 	currentMark := string(spinner[s.frame%len(spinner)])
 	if done {
 		currentMark = stepMarks[stepCurrent]
@@ -279,9 +236,6 @@ func (s *startStatus) draw(rows []stepRow, done bool) {
 	s.drawn, s.frame = len(lines), s.frame+1
 }
 
-// printChanges prints the header once, then a line for each step that the
-// Run reached, for each new reason on the current step, and for a failed
-// step. The current step's time is not printed: it changes at each read.
 func (s *startStatus) printChanges(rows []stepRow) {
 	if !s.headerPrinted {
 		s.headerPrinted = true
@@ -306,7 +260,6 @@ func (s *startStatus) printChanges(rows []stepRow) {
 	}
 }
 
-// queuedAt is the time of the queued step in the last start steps, or nil.
 func (s *startStatus) queuedAt() *time.Time {
 	for _, step := range s.steps {
 		if step.Step == dispatcherapi.StepQueued {

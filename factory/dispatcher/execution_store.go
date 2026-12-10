@@ -770,7 +770,6 @@ func (s *store) executionsOf(runID string) ([]dispatcherapi.Execution, error) {
 	return executionsIn(context.Background(), s.db, runID)
 }
 
-// contextQuerier is a database, connection or transaction that reads rows.
 type contextQuerier interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 }

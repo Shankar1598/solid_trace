@@ -13,7 +13,6 @@ import (
 
 var stepsFrom = time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
 
-// sec is the time s seconds after stepsFrom.
 func sec(s int) *time.Time {
 	t := stepsFrom.Add(time.Duration(s) * time.Second)
 	return &t
@@ -22,8 +21,6 @@ func sec(s int) *time.Time {
 var envStepNames = []string{dispatcherapi.StepQueued, dispatcherapi.StepVMCreated, dispatcherapi.StepPlaced,
 	dispatcherapi.StepStarted, dispatcherapi.StepCloned, dispatcherapi.StepSetup, dispatcherapi.StepReady}
 
-// withSteps gives run with the start steps of names, each reached at its
-// time in ats (nil: not reached).
 func withSteps(run dispatcherapi.Run, names []string, ats ...*time.Time) dispatcherapi.Run {
 	run.StartSteps = make([]dispatcherapi.RunStep, len(names))
 	for i, name := range names {
@@ -32,9 +29,6 @@ func withSteps(run dispatcherapi.Run, names []string, ats ...*time.Time) dispatc
 	return run
 }
 
-// clockFrom gives a clock that starts s seconds after stepsFrom, and a
-// sleep that moves it on. The sleep stops the wait at sleep number stopAt
-// (0: never).
 func clockFrom(s, stopAt int) (func() time.Time, func(context.Context, time.Duration) error) {
 	now, sleeps := *sec(s), 0
 	return func() time.Time { return now }, func(_ context.Context, d time.Duration) error {
@@ -61,9 +55,6 @@ const (
 
 var redraw = regexp.MustCompile(`(?:\x1b\[(\d+)A)?\r\x1b\[J`)
 
-// checkFrames checks that stdout is before, then each draw of the status
-// block in want, and gives the text after the last draw. Each draw must go
-// up by the lines of the draw before it, so that no line of it stays.
 func checkFrames(t *testing.T, stdout, before string, want ...[]string) string {
 	t.Helper()
 	draws := redraw.FindAllStringSubmatchIndex(stdout, -1)
@@ -234,15 +225,11 @@ func TestAFailureBeforeTheShellIsReadyShowsTheFailedStepWithTheReasonAndExits1(t
 func TestTheBlockShowsTheStepsOfEachReadAsTheyAre(t *testing.T) {
 	withoutVM := []string{dispatcherapi.StepQueued, dispatcherapi.StepPlaced, dispatcherapi.StepStarted,
 		dispatcherapi.StepCloned, dispatcherapi.StepSetup, dispatcherapi.StepReady}
-	// A Run from before the Dispatcher's upgrade has no time for its first
-	// step, and the Runner's and the wrapper's clocks can be in the wrong
-	// order.
 	first := withSteps(shell(dispatcherapi.ExecutionRunning, false), withoutVM, nil, sec(5), sec(2), nil, nil, nil)
 	now, sleep := clockFrom(10, 0)
 	f := fakeRun{now: now, sleep: sleep, width: 200, reads: []dispatcherapi.Run{
-		first, // the read of attach
 		first,
-		// After a lost VM, a new VM is made: the list gets longer.
+		first,
 		withSteps(queuedEnv("waiting for the VM to come back (preempted)"), envStepNames, sec(20), nil, nil, nil, nil,
 			nil, nil),
 		withSteps(shell(dispatcherapi.ExecutionRunning, true), withoutVM, sec(20), sec(21), sec(22), sec(23), sec(24), sec(25)),
@@ -342,8 +329,6 @@ func TestWhenStdoutIsNotATerminalANewStartAfterALostVMPrintsItsStepsAgain(t *tes
 	withoutVM := []string{dispatcherapi.StepQueued, dispatcherapi.StepPlaced, dispatcherapi.StepStarted,
 		dispatcherapi.StepCloned, dispatcherapi.StepSetup, dispatcherapi.StepReady}
 	const preempted = "waiting for the VM to come back (preempted)"
-	// Each step of the new start takes as long as in the first start, so
-	// its lines are the same as the lines of the first start.
 	f := fakeRun{posted: queuedEnv(""), reads: []dispatcherapi.Run{
 		withSteps(shell(dispatcherapi.ExecutionRunning, false), withoutVM, sec(0), sec(1), sec(2), nil, nil, nil),
 		withSteps(queuedEnv(preempted), envStepNames, sec(20), nil, nil, nil, nil, nil, nil),
@@ -376,8 +361,6 @@ func TestOnATerminalAReasonOfMoreThanOneLineIsOneLineOfTheBlock(t *testing.T) {
 	f := fakeRun{posted: queuedEnv(""), now: now, sleep: sleep, width: 200, reads: []dispatcherapi.Run{queued}}
 	got := f.run(t, exitCode(0), "env", "start", "--project", "shop", "--region", "asia-south1")
 
-	// checkFrames also checks that the second draw goes up by the 8 lines of
-	// the first draw.
 	block := func(mark, took string) []string {
 		return []string{envHeader,
 			"  ✓ queued              0s",
@@ -436,8 +419,6 @@ func TestStartInteractiveWithNoAttachShowsTheCurrentStepWithAStillMarkWhenTheWai
 	now, sleep := clockFrom(3, 0)
 	f := fakeRun{posted: dispatcherapi.Run{State: dispatcherapi.StateQueued}, now: now, sleep: sleep, width: 200,
 		reads: []dispatcherapi.Run{withSteps(queued, short, sec(0), nil, nil, nil, nil),
-			// The wait ends when the Run is taken over, before its terminal
-			// is ready.
 			withSteps(takenOver(takeOverExecution(dispatcherapi.ExecutionDispatched, false)), short, sec(0), sec(1),
 				sec(2), nil, nil)}}
 	got := f.run(t, exitCode(0), "start", "--project", "shop", "--interactive", "--no-attach", "Fix the cart")

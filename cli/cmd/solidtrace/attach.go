@@ -16,10 +16,6 @@ func attachRunner(stdin, stdout *os.File) func(string) (int, error) {
 	return nil
 }
 
-// terminalWidth gives a function that reads the width of the terminal of
-// f at each call (the person can make the window narrower during a wait),
-// or nil when f is not a terminal. It gives 0 when the terminal gives no
-// width: the command package has the default width.
 func terminalWidth(f *os.File) func() int {
 	if !isTerminal(f) {
 		return nil

@@ -31,11 +31,8 @@ type fakeRun struct {
 	dispatcherURL string
 	// proxied sends each request to the fake Dispatcher as to a proxy.
 	proxied bool
-	// now is the CLI's clock (nil: time.Now).
-	now func() time.Time
-	// width is the width of the terminal of stdout (0: stdout is not a
-	// terminal).
-	width int
+	now     func() time.Time
+	width   int
 }
 
 type attachResult struct {

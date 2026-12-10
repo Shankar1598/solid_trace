@@ -10,8 +10,6 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// startStepsOfGet is the start_steps JSON that GET gives for the Run ("" when
-// the Run has none).
 func startStepsOfGet(t *testing.T, w *adminWorld, id string) string {
 	t.Helper()
 	req := httptest.NewRequest(http.MethodGet, dispatcherapi.Path+"/runs/"+id, nil)

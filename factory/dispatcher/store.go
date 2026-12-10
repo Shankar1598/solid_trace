@@ -422,8 +422,6 @@ var migrations = []string{
 	ALTER TABLE executions ADD COLUMN run_user TEXT NOT NULL DEFAULT '';
 	UPDATE executions SET attach = '' WHERE run_user = '';`,
 
-	// The times of the start steps (dispatcherapi.RunStep). A Run with no
-	// start_queued_at was queued for its start when it was made.
 	`ALTER TABLE executions ADD COLUMN cloned_at INTEGER;
 	ALTER TABLE executions ADD COLUMN setup_at INTEGER;
 	ALTER TABLE runs ADD COLUMN start_queued_at INTEGER;`,

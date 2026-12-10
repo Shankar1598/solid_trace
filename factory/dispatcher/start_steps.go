@@ -8,10 +8,6 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// startStepsIn reads the steps of the Run's current start in a terminal:
-// the start of a dev environment, a take-over, or a start in a terminal. The
-// start's Execution is the Run's last Execution in the interactive form that
-// did not end. A Run that ended, or that runs headless, has no steps.
 func startStepsIn(ctx context.Context, q contextQuerier, r dispatcherapi.Run) ([]dispatcherapi.RunStep, error) {
 	if slices.Contains(endedStates, r.State) {
 		return nil, nil
@@ -39,9 +35,6 @@ func startStepsIn(ctx context.Context, q contextQuerier, r dispatcherapi.Run) ([
 		return nil, err
 	}
 	steps := []dispatcherapi.RunStep{{Step: dispatcherapi.StepQueued, At: timeOf(queued)}}
-	// A take-over of a running Run starts on the machine of its headless
-	// Execution: the Dispatcher creates no VM, and the Runner does not
-	// place it.
 	if !onHeadlessMachine {
 		if vmMadeForStart {
 			steps = append(steps, dispatcherapi.RunStep{Step: dispatcherapi.StepVMCreated, At: timeOf(vmCreated)})

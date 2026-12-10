@@ -323,17 +323,12 @@ var shellSafe = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
 
 const eventStartStep = "start_step"
 
-// wrapperSteps are the start steps that the wrapper's step call reports,
-// in their order, each with the column of executions that keeps its first
-// time.
 var wrapperSteps = []struct{ step, column string }{
 	{dispatcherapi.StepCloned, "cloned_at"},
 	{dispatcherapi.StepSetup, "setup_at"},
 	{dispatcherapi.StepReady, "ready_at"},
 }
 
-// wrapperStepColumn gives the column of a wrapper step, or "" for a step
-// that the wrapper does not report.
 func wrapperStepColumn(step string) string {
 	for _, s := range wrapperSteps {
 		if s.step == step {
