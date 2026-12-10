@@ -161,7 +161,7 @@ func (d *Dispatcher) executionExpiry(e storedExecution, started time.Time) (time
 }
 
 func (d *Dispatcher) executionToken(ctx context.Context, e storedExecution, want child) (string, error) {
-	id, secret, err := d.children.make(ctx, want)
+	id, secret, err := d.children.make(context.WithoutCancel(ctx), want)
 	if err != nil {
 		return "", err
 	}

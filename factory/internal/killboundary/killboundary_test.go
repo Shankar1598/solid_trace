@@ -105,6 +105,20 @@ func alive(pid int) bool {
 	return len(fields) > 0 && fields[0] != "Z" && fields[0] != "X"
 }
 
+// The kernel takes a killed process out of its cgroup before the process
+// becomes a zombie. Thus an empty cgroup can still have processes that end
+// a short time after. Such a process runs no more code of its own.
+func endsAfterKill(pid int) bool {
+	deadline := time.Now().Add(2 * time.Second)
+	for alive(pid) {
+		if time.Now().After(deadline) {
+			return false
+		}
+		time.Sleep(time.Millisecond)
+	}
+	return true
+}
+
 func TestKillStopsEachProcessInTheCgroupAlsoOneThatChangedItsSession(t *testing.T) {
 	b := open(t, "tree")
 	_, pids := tree(t, b)
@@ -127,7 +141,7 @@ func TestKillStopsEachProcessInTheCgroupAlsoOneThatChangedItsSession(t *testing.
 		t.Fatal(err)
 	}
 	for _, pid := range readPIDs(t, pids) {
-		if alive(pid) {
+		if !endsAfterKill(pid) {
 			t.Errorf("process %d is left after the kill", pid)
 		}
 	}
@@ -203,7 +217,7 @@ func TestReopenFindsAChildThatAnEndedProcessLeft(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, pid := range readPIDs(t, pids) {
-		if alive(pid) {
+		if !endsAfterKill(pid) {
 			t.Errorf("process %d is left", pid)
 		}
 	}
