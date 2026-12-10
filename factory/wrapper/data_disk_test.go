@@ -1,6 +1,7 @@
 package wrapper_test
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -104,5 +105,23 @@ func TestACheckoutOfAnEarlierRunThatIsNotCompleteIsClonedAgainWithTheLastSave(t 
 	execution := getRun(t, ana, second).Executions[0].ID
 	if out := env.Runner.Fake.Output(execution); !strings.Contains(out, "the disk has no complete checkout") {
 		t.Errorf("the wrapper kept a checkout that is not complete:\n%s", out)
+	}
+}
+
+func TestAPreemptionSavesAKeptCheckoutOfAnEarlierRunWithNoPushOfTheRunsBranch(t *testing.T) {
+	env, ana := dataDiskEnv(t, "")
+	first, terminal := startEnvironment(t, env, ana)
+	typeLine(t, env, terminal, `echo new > app.rb && echo done-$((1+1))`, "done-2")
+	stopAndFreeDisk(t, env, ana, first)
+	second, _ := startNthEnvironment(t, env, ana, 2)
+
+	env.Runner.Preempt(getRun(t, ana, second).Executions[0].ID)
+	preemption := awaitEvent(t, env, second, "preemption")
+	problems := fmt.Sprint(preemption["preemption.problems"])
+	if commit, _ := preemption["preemption.wip_commit"].(string); commit == "" || strings.Contains(problems, "push") {
+		t.Errorf("the preemption of a kept checkout: WIP commit %q, problems %s", commit, problems)
+	}
+	if got, ok := env.Forge.File("example/shop", "refs/agent-wip/"+second, "app.rb"); !ok || got != "new\n" {
+		t.Errorf("refs/agent-wip/%s has app.rb %q (%v), want the change", second, got, ok)
 	}
 }

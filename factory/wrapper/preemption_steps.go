@@ -109,6 +109,9 @@ func (e *execution) trigger(reason string, at time.Time) {
 
 func (e *execution) save(ctx context.Context, reason string) (savedWork, error) {
 	saved, err := e.saver.save(ctx, reason)
+	if e.environment() {
+		return saved, err
+	}
 	if failed := e.push(e.environ, saved.parent); failed != "" {
 		err = errors.Join(err, errors.New(failed))
 	}
