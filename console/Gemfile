@@ -57,7 +57,7 @@ end
 gem "tailwindcss-ruby", "~> 4.3"
 gem "tailwindcss-rails", "~> 4.7"
 
-gem "sentry-ruby", "~> 6.2"
+gem "sentry-ruby", "~> 6.7"
 gem "sentry-rails", "~> 6.2"
 
 gem "msgpack"
