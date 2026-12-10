@@ -16,10 +16,21 @@ set -eu
 docker=/opt/docker/bin/docker
 project="${FACTORY_STACK_PROJECT:?FACTORY_STACK_PROJECT}"
 op="${1:?create, delete or delete-disk}"
-vm="${2:?the VM or the disk}"
-machine="$project-$vm"
-firewall="$project-$vm-firewall"
 label="factory-local.environment-of=$project"
+
+# remove_volumes NAME: removes the volumes of the disk NAME. docker volume rm -f of a volume
+# that is not there exits 0, and of a volume that a container mounts fails.
+remove_volumes() {
+  $docker volume rm -f "$project-$1-workspace" "$project-$1-home" >/dev/null
+}
+
+case "$op" in
+create | delete)
+  vm="${2:?the VM}"
+  machine="$project-$vm"
+  firewall="$project-$vm-firewall"
+  ;;
+esac
 
 case "$op" in
 create)
@@ -57,16 +68,15 @@ create)
     cat >/var/lib/nomad/client/intro_token.jwt.new && mv /var/lib/nomad/client/intro_token.jwt.new /var/lib/nomad/client/intro_token.jwt'
   ;;
 delete)
-  # docker rm -f of a container that is not there exits 0, and so does docker volume rm -f of a
-  # volume that is not there. The volumes named after the VM are the VM's own disk from before
-  # the data disks: the delete removes them, as Google deletes a VM's boot disk.
+  # docker rm -f of a container that is not there exits 0. Volumes with the name of the VM are
+  # the VM's own disk, not a data disk: the delete removes them, as Google deletes a VM's boot
+  # disk.
   $docker rm -f "$machine" "$firewall" >/dev/null
-  $docker volume rm -f "$project-$vm-workspace" "$project-$vm-home" >/dev/null
+  remove_volumes "$vm"
   ;;
 delete-disk)
-  # A volume that a VM mounts is a failure. An old kept disk has the name of its VM, so this
-  # also removes its volumes.
-  $docker volume rm -f "$project-$vm-workspace" "$project-$vm-home" >/dev/null
+  # A disk with the name of a VM is an old kept disk: its volumes go too.
+  remove_volumes "${2:?the disk}"
   ;;
 *)
   echo "environment-vm: the command is create, delete or delete-disk, not $op" >&2
