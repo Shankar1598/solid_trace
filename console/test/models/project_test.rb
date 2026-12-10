@@ -67,6 +67,15 @@ class ProjectTest < ActiveSupport::TestCase
     assert_equal "my-project", project.to_param
   end
 
+  test "logs_url gives the path that the Get started page's logsRoute gives" do
+    get_started = Rails.root.join("app/frontend/lib/logs/getStarted.ts")
+    route = get_started.read[%r{function logsRoute\b.*?pathname = `\$\{[^`]*\}(/[^`]*)`}m, 1]
+    assert route, "#{get_started} has no logsRoute path: point this test at where it is now"
+
+    assert_equal "https://ingest.example.com/base#{route}", build(:project).logs_url("https://ingest.example.com/base/"),
+                 "Project#logs_url (app/models/project.rb) must give the path of logsRoute (#{get_started})"
+  end
+
   test "platform returns ruby" do
     project = create(:project)
 

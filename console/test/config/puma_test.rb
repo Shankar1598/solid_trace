@@ -15,6 +15,20 @@ class PumaTest < ActiveSupport::TestCase
     assert_operator production_threads - ChartRuns.limit(production_threads), :>=, ChartRuns::SPARE_THREADS
   end
 
+  test "the Environment page shows the thread count that config/puma.rb gives when RAILS_MAX_THREADS is unset" do
+    assert_equal production_threads, ConsoleEnvironment::DEFAULT_WEB_THREADS,
+                 "ConsoleEnvironment::DEFAULT_WEB_THREADS (app/services/console_environment.rb) must equal config/puma.rb's default"
+  end
+
+  test "the Environment page shows the job processes that config/queue.yml gives when JOB_CONCURRENCY is unset" do
+    previous = ENV.delete("JOB_CONCURRENCY")
+    queue = YAML.safe_load(ERB.new(Rails.root.join("config/queue.yml").read).result, aliases: true)
+    assert_equal queue.dig("production", "workers", 0, "processes"), ConsoleEnvironment::DEFAULT_JOB_PROCESSES.to_i,
+                 "ConsoleEnvironment::DEFAULT_JOB_PROCESSES (app/services/console_environment.rb) must equal config/queue.yml's default"
+  ensure
+    ENV["JOB_CONCURRENCY"] = previous if previous
+  end
+
   test "each production database has a connection for every Puma thread" do
     ActiveRecord::Base.configurations.configs_for(env_name: "production").each do |config|
       assert_operator config.configuration_hash[:max_connections].to_i, :>=, production_threads, config.name
