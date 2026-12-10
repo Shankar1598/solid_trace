@@ -5,7 +5,8 @@
 // makes. Tests read the refs and act as a person on the PRs.
 //
 // The API, with "Authorization: Bearer <token>" (a Bitbucket access
-// token), under APIURL() (<URL>/2.0):
+// token), or with basic authentication of an email and its API token
+// (AddAPIToken), under APIURL() (<URL>/2.0):
 //
 //	POST /repositories/{workspace}/{repo_slug}/pullrequests               {title, description, source.branch.name, destination.branch.name}
 //	GET  /repositories/{workspace}/{repo_slug}/pullrequests?q=&state=     q: source.branch.name, destination.branch.name, state with =, AND
@@ -58,7 +59,7 @@ type Push struct {
 }
 
 // FactoryAuthor is the author of the PRs and comments that come through
-// the API.
+// the API with the access token.
 const FactoryAuthor = "factory"
 
 // PR is a pull request on the fake Forge.
@@ -128,6 +129,9 @@ type Forge struct {
 	public map[string]bool
 	// personTokens are the people's API tokens, with the person of each.
 	personTokens map[string]string
+	// apiTokens are the API tokens that the API accepts, by the email of
+	// their account (AddAPIToken).
+	apiTokens map[string]string
 	// pushes are the git pushes, oldest first.
 	pushes []Push
 }
@@ -141,6 +145,20 @@ func (f *Forge) AddPersonToken(token, person string) {
 		f.personTokens = map[string]string{}
 	}
 	f.personTokens[token] = person
+}
+
+// AddAPIToken makes token the API token of person, as AddPersonToken
+// does, and the API accepts it too, with basic authentication and email
+// as the user name, as Bitbucket accepts an Atlassian API token. The PRs
+// and comments that it makes are by person.
+func (f *Forge) AddAPIToken(email, token, person string) {
+	f.AddPersonToken(token, person)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.apiTokens == nil {
+		f.apiTokens = map[string]string{}
+	}
+	f.apiTokens[email] = token
 }
 
 // Pushes are the git pushes that the Forge accepted, oldest first.

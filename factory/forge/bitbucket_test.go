@@ -68,7 +68,7 @@ func clone(t *testing.T, f *fakeforge.Forge, b *forge.Bitbucket) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	settings, err := b.CredentialConfig(tokenFile(t, f.Token))
+	settings, err := b.CredentialConfig(tokenFile(t, b.Token))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,6 +210,67 @@ func TestThePRStateFollowsTheForge(t *testing.T) {
 	}
 	if p, err := b.PR(ctx, repository, 2); err != nil || p.State != forge.PRDeclined {
 		t.Fatalf("PR 2 after the decline: %+v %v", p, err)
+	}
+}
+
+// Each kind of connection token gives the forge its own authentication.
+// An access token (no Email) goes as a bearer token with the git user
+// x-token-auth, and the work is the factory's. An Atlassian API token
+// goes with basic authentication of the account's email, and with the
+// git user x-bitbucket-api-token-auth, and the work is the person's.
+func TestEachKindOfTokenClonesPushesAndOpensAPR(t *testing.T) {
+	cases := []struct {
+		name, author string
+		bitbucket    func(f *fakeforge.Forge) *forge.Bitbucket
+	}{
+		{name: "an access token", author: fakeforge.FactoryAuthor, bitbucket: func(f *fakeforge.Forge) *forge.Bitbucket {
+			return &forge.Bitbucket{APIURL: f.APIURL(), GitURL: f.GitURL(), Token: f.Token}
+		}},
+		{name: "an API token", author: "dana", bitbucket: func(f *fakeforge.Forge) *forge.Bitbucket {
+			f.AddAPIToken("dana@example.com", "dana-api-token", "dana")
+			return &forge.Bitbucket{APIURL: f.APIURL(), GitURL: f.GitURL(), Token: "dana-api-token", Email: "dana@example.com"}
+		}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f, _ := newForge(t)
+			b := c.bitbucket(f)
+			ctx := context.Background()
+			work := clone(t, f, b)
+			if _, err := b.SaveWIP(ctx, work, repository, "r1", commitWork(t, work)); err != nil {
+				t.Fatal(err)
+			}
+			if err := b.DeleteWIP(ctx, repository, "r1"); err != nil {
+				t.Fatal(err)
+			}
+			pushes := f.Pushes()
+			if len(pushes) != 2 || pushes[0].User != c.author || pushes[1].User != c.author {
+				t.Errorf("the pushes = %+v; want two by %s", pushes, c.author)
+			}
+			f.Push(fakeRepo, "agent/r1", map[string]string{"fix.txt": "x\n"}, "Fix")
+			if _, err := b.OpenPR(ctx, repository, forge.NewPR{Source: "agent/r1", Title: "Fix"}); err != nil {
+				t.Fatal(err)
+			}
+			if prs := f.PRs(fakeRepo); len(prs) != 1 || prs[0].Author != c.author {
+				t.Errorf("the PRs on the forge = %+v; want one by %s", prs, c.author)
+			}
+		})
+	}
+}
+
+// An API token goes only with the email of its account, and never as a
+// bearer token.
+func TestAnAPITokenWithAnotherEmailOrNoEmailIsRefused(t *testing.T) {
+	ctx := context.Background()
+	for _, email := range []string{"other@example.com", ""} {
+		f, b := newForge(t)
+		f.AddAPIToken("dana@example.com", "dana-api-token", "dana")
+		b.Token, b.Email = "dana-api-token", email
+		_, err := b.PR(ctx, repository, 1)
+		var fe *forge.Error
+		if !errors.As(err, &fe) || fe.Status != http.StatusUnauthorized {
+			t.Errorf("the email %q: %v; want 401", email, err)
+		}
 	}
 }
 

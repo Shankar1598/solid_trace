@@ -11,7 +11,8 @@ import (
 // Bitbucket Cloud's PR comments and the repository's visibility, from the
 // REST API 2.0 reference (api-group-pullrequests, api-group-repositories).
 // The token's pullrequest:write scope covers the comment calls, and
-// repository:write covers the read of the repository. Cluster check 10
+// repository:write covers the read of the repository (for an API token:
+// write:pullrequest:bitbucket and read:repository:bitbucket). Cluster check 10
 // (ticket 88) checks the calls and scopes on Bitbucket Cloud.
 
 // accountJSON is Bitbucket's account object: type is user for a person,

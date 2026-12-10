@@ -33,19 +33,32 @@ const (
 	BitbucketAPITokenUser = "x-bitbucket-api-token-auth"
 )
 
-// Bitbucket is the Forge on Bitbucket Cloud, with one access token for
-// each Organization. The API calls send the token as a bearer token; git
-// gets it from a credential helper with the user name x-token-auth.
+// Bitbucket is the Forge on Bitbucket Cloud, with the token of one
+// connection of an Organization. The token is one of two kinds:
 //
-// The token needs the scopes repository:write (clone, push, the
-// work-in-progress ref) and pullrequest:write (open and update a PR).
+//   - An access token (a workspace, project or repository access token),
+//     when Email is "". The API calls send it as a bearer token, and git
+//     gets it with the user name x-token-auth. It needs the scopes
+//     repository:write (clone, push, the work-in-progress ref) and
+//     pullrequest:write (open and update a PR).
+//   - An Atlassian API token of a person's account, when Email is the
+//     account's email. The API calls send Email and the token with basic
+//     authentication, and git gets the token with the user name
+//     x-bitbucket-api-token-auth. It needs the scopes
+//     read:repository:bitbucket, write:repository:bitbucket,
+//     read:pullrequest:bitbucket and write:pullrequest:bitbucket. It
+//     reads each repository that the account can read, also the other
+//     repositories of the workspace that are submodules.
 type Bitbucket struct {
 	// APIURL is the base of the REST API 2.0 ("" is BitbucketAPIURL).
 	APIURL string
 	// GitURL is the base of the clone URLs ("" is BitbucketGitURL).
 	GitURL string
-	// Token is the connection's access token.
+	// Token is the connection's token.
 	Token string
+	// Email is the email of the Atlassian account whose API token Token
+	// is ("" when Token is an access token).
+	Email string
 	// WIPRefs is the place of the work-in-progress refs:
 	// WIPOutsideBranches ("" is the same) or WIPInBranches.
 	WIPRefs string
@@ -55,6 +68,14 @@ type Bitbucket struct {
 }
 
 var _ Forge = (*Bitbucket)(nil)
+
+// GitUser is the git user name that goes with Token.
+func (b *Bitbucket) GitUser() string {
+	if b.Email != "" {
+		return BitbucketAPITokenUser
+	}
+	return BitbucketTokenUser
+}
 
 func (b *Bitbucket) apiURL() string {
 	if b.APIURL == "" {
@@ -97,7 +118,8 @@ func (b *Bitbucket) CloneURL(repository string) (string, error) {
 	return b.gitURL() + "/" + url.PathEscape(workspace) + "/" + url.PathEscape(name) + ".git", nil
 }
 
-// CredentialConfig gives a credential helper for GitURL only. It first
+// CredentialConfig gives a credential helper for GitURL only, with the
+// user name GitUser. It first
 // clears each other helper for that URL, so a helper of the machine
 // cannot answer in its place. The helper reads the file each time, so a
 // new token in the file applies at the next git command.
@@ -106,7 +128,7 @@ func (b *Bitbucket) CredentialConfig(tokenFile string) ([]GitSetting, error) {
 		return nil, fmt.Errorf("the token file must be an absolute path with no ' and no line break, not %q", tokenFile)
 	}
 	key := "credential." + b.gitURL() + ".helper"
-	helper := `!f() { test "$1" = get || exit 0; echo username=` + BitbucketTokenUser +
+	helper := `!f() { test "$1" = get || exit 0; echo username=` + b.GitUser() +
 		`; printf 'password=%s\n' "$(cat '` + tokenFile + `')"; }; f`
 	return []GitSetting{{Key: key, Value: ""}, {Key: key, Value: helper}}, nil
 }
@@ -312,7 +334,11 @@ func (b *Bitbucket) send(ctx context.Context, action, repository, method, path s
 	if err != nil {
 		return nil, fail(0, err.Error(), "")
 	}
-	if b.Token != "" {
+	switch {
+	case b.Token == "":
+	case b.Email != "":
+		req.SetBasicAuth(b.Email, b.Token)
+	default:
 		req.Header.Set("Authorization", "Bearer "+b.Token)
 	}
 	req.Header.Set("Accept", "application/json")
@@ -384,6 +410,7 @@ func hint(status int) string {
 		return "The connection's token is not valid or has expired: an Admin sets a new one with 'solidtrace connections set'"
 	case status == http.StatusForbidden:
 		return "The connection's token lacks a scope or an access: it needs repository:write and pullrequest:write " +
+			"(an access token), or write:repository:bitbucket and write:pullrequest:bitbucket (an API token), " +
 			"on the repository; an Admin sets a new one with 'solidtrace connections set'"
 	case status == http.StatusNotFound:
 		return "Check the repository in the Project's Factory settings, and that the connection's token can see it"
