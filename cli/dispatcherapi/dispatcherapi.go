@@ -288,9 +288,9 @@ type Execution struct {
 	// TakenOverBy is the person who took the Run over, for an Execution
 	// in the interactive form.
 	TakenOverBy *Person `json:"taken_over_by,omitempty"`
-	// ReadyAt is when the shell of a dev environment's Execution was
-	// ready for a person to attach (StepReady). nil: not yet, or not a
-	// dev environment.
+	// ReadyAt is when the terminal of a take-over or of a dev
+	// environment's Execution was ready for a person to attach
+	// (StepReady). nil: not yet, or a headless Execution.
 	ReadyAt *time.Time `json:"ready_at,omitempty"`
 	// LogsProject is the slug of the Project that gets the Execution's Run
 	// Logs ("": the Execution sends none).
@@ -651,7 +651,7 @@ const (
 
 // The default limits of a dev environment's Execution. The factory
 // file's [environment] can change them. A dev environment is idle when no
-// person is attached to it (no hc connect) and no login session is open
+// person is attached to it (no hc attach or hc connect) and no login session is open
 // on its VM.
 const (
 	DefaultEnvironmentIdleLimit  = time.Hour
@@ -667,12 +667,14 @@ const (
 	// StepSetup: the environment setup command returned. It starts the
 	// background work and does not wait for it.
 	StepSetup = "setup returned"
-	// StepReady: the shell runs, and a person can attach.
+	// StepReady: the terminal runs, and a person can attach. A take-over
+	// reports it too, with no step before it.
 	StepReady = "shell ready"
 )
 
 // StartStep is the body of the wrapper's step call: a start step of a
-// dev environment's Execution ended at At, on the wrapper's clock. The
+// dev environment's or a take-over's Execution ended at At, on the
+// wrapper's clock. The
 // Dispatcher records a run event for each, so that a person sees which
 // step is slow, and StepReady sets the Execution's ReadyAt.
 type StartStep struct {

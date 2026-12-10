@@ -181,6 +181,14 @@ func TestATakeOverOfARunningRunContinuesTheAgentSessionInATerminalOnTheSameMachi
 		s["execution.form"] != dispatcherapi.FormInteractive || s["agent.session_id"] != started[0]["agent.session_id"] {
 		t.Errorf("the take-over Execution's start event: %v", s)
 	}
+	ready := waitForEvent(t, env, id, "start_step")
+	if ready["execution.id"] != takeOver.ID || ready["step.name"] != dispatcherapi.StepReady {
+		t.Errorf("the start step event: %v, want the take-over's terminal ready", ready)
+	}
+	if executions := getRun(t, ana, id).Executions; executions[0].ReadyAt != nil || executions[1].ReadyAt == nil {
+		t.Errorf("the headless Execution is ready at %v and the take-over at %v: want only the take-over ready",
+			executions[0].ReadyAt, executions[1].ReadyAt)
+	}
 	coreEnv, uid := env.Runner.TakeOver.Core()
 	if want, _ := strconv.Atoi(env.Runner.RunUser().Uid); uid != want {
 		t.Errorf("the hc core runs as the user id %d, want the run user's %d", uid, want)

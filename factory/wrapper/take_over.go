@@ -152,11 +152,13 @@ func (e *execution) runInteractive(environ []string) dispatcherapi.ExecutionEnd 
 	stop := e.stopTerminal
 	endAsHandBack := e.handBackDue && !ending
 	e.mu.Unlock()
-	if ending {
+	switch {
+	case ending:
 		go stop()
-	}
-	if endAsHandBack {
+	case endAsHandBack:
 		e.beginEnd(dispatcherapi.EndHandedBack, "", true)
+	default:
+		e.reportStep(dispatcherapi.StepReady)
 	}
 	return e.terminalEnded(e.waitForTerminal(address), dispatcherapi.EndSessionEnded, "")
 }
