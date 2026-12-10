@@ -38,7 +38,7 @@ class CaptureSetupTest < ActiveSupport::TestCase
     page = props("v0.28.0")
 
     assert_equal "curl -fsSL https://raw.githubusercontent.com/Shankar1598/solid_trace/v0.28.0/cli/setup-claude-code.sh | " \
-                 "SOLIDTRACE_VERSION=v0.28.0 SOLIDTRACE_CONSOLE_URL=https://solidtrace.example.com " \
+                 "SOLIDTRACE_AUTO_UPDATE=1 SOLIDTRACE_VERSION=v0.28.0 SOLIDTRACE_CONSOLE_URL=https://solidtrace.example.com " \
                  "SOLIDTRACE_INGEST_URL=https://solidtrace.example.com:4443 sh",
                  page[:setup_command]
     assert_includes page[:install_prompt], "https://raw.githubusercontent.com/Shankar1598/solid_trace/v0.28.0/cli/plugin/INSTALL.md"
@@ -51,18 +51,18 @@ class CaptureSetupTest < ActiveSupport::TestCase
     page = props("dev")
 
     assert_equal "curl -fsSL https://raw.githubusercontent.com/Shankar1598/solid_trace/main/cli/setup-claude-code.sh | " \
-                 "SOLIDTRACE_CONSOLE_URL=https://solidtrace.example.com SOLIDTRACE_INGEST_URL=https://solidtrace.example.com:4443 sh",
+                 "SOLIDTRACE_AUTO_UPDATE=1 SOLIDTRACE_CONSOLE_URL=https://solidtrace.example.com SOLIDTRACE_INGEST_URL=https://solidtrace.example.com:4443 sh",
                  page[:setup_command]
     assert_includes page[:install_prompt], "https://raw.githubusercontent.com/Shankar1598/solid_trace/main/cli/plugin/INSTALL.md"
     assert_includes page[:install_prompt], "version the newest release,"
     assert_not_includes page[:install_prompt], "dev"
   end
 
-  test "the setup command and the install prompt leave auto-update off" do
+  test "the setup command and the install prompt turn on auto-update" do
     page = props("v0.28.0")
 
-    assert_not_includes page[:setup_command], "SOLIDTRACE_AUTO_UPDATE"
-    assert_not_includes page[:install_prompt], "auto-update"
+    assert_includes page[:setup_command], "SOLIDTRACE_AUTO_UPDATE=1"
+    assert_includes page[:install_prompt], "Turn on auto-update."
   end
 
   test "the setup command quotes a URL for the shell" do

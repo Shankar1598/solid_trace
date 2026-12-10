@@ -135,7 +135,7 @@ help[3]:
 
 ### Auto-update
 
-With auto-update, this machine keeps the `solidtrace` CLI and the `solidtrace` plugin at the release of your SolidTrace instance. You do not run a command or set a timer. It is off until you turn it on:
+With auto-update, this machine keeps the `solidtrace` CLI and the `solidtrace` plugin at the release of your SolidTrace instance. You do not run a command or set a timer. The setup command of the Capture setup page turns it on. Without it, auto-update is off until you turn it on:
 
 ```bash
 solidtrace auto-update on

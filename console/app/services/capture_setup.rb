@@ -42,6 +42,7 @@ module CaptureSetup
 
   def setup_command(source, console_url, ingest_url)
     env = {
+      SOLIDTRACE_AUTO_UPDATE: "1",
       SOLIDTRACE_VERSION: source[:ref],
       SOLIDTRACE_CONSOLE_URL: console_url,
       SOLIDTRACE_INGEST_URL: ingest_url,
@@ -53,6 +54,7 @@ module CaptureSetup
     "Set up SolidTrace capture for Claude Code on this machine. " \
       "Read #{repository_files(source)}/cli/plugin/INSTALL.md and do its steps with these values: " \
       "version #{source[:ref] || "the newest release"}, Console URL #{console_url}, Ingest URL #{ingest_url}. " \
+      "Turn on auto-update. " \
       "Tell me when I must do a step myself."
   end
 
