@@ -2,6 +2,7 @@ package wrapper_test
 
 import (
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -51,9 +52,15 @@ func TestTheNextDevEnvironmentOfTheBranchKeepsTheCheckoutAndTheHomeOnItsDataDisk
 	typeLine(t, env, terminal, `git checkout -q -b my-work && echo new > app.rb && echo ignored > local.log && `+
 		`echo home > "$HOME/notes.txt" && echo done-$((1+1))`, "done-2")
 	disk := stopAndFreeDisk(t, env, ana, first)
+	if err := os.RemoveAll(env.Runner.Cache()); err != nil {
+		t.Fatal(err)
+	}
 
 	second, terminal := startNthEnvironment(t, env, ana, 2)
 	expectDisk(t, ana, second, disk, true)
+	if info, err := os.Stat(env.Runner.Cache()); err != nil || !info.IsDir() {
+		t.Errorf("the new VM has no cache folder for XDG_CACHE_HOME: %v", err)
+	}
 	if line, want := shellLine(t, env, terminal), "SolidTrace: your checkout, home and Docker data from "+first+
 		" are on this VM as you left them."; line != want {
 		t.Errorf("the shell's line is %q, want %q", line, want)
