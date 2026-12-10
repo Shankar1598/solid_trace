@@ -152,7 +152,7 @@ func TestTheMarkerStopsAPRCallWhosePushHangs(t *testing.T) {
 	if took := time.Since(marked); took > time.Second {
 		t.Errorf("the pr call stopped %s after the marker, want at once", took)
 	}
-	if err := syscall.Kill(pid, 0); err == nil {
+	if !endsAfterKill(pid) {
 		t.Errorf("the forge's side of the push (process %d) runs after the marker", pid)
 	}
 	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "the pr call stopped") {
@@ -165,5 +165,26 @@ func TestTheMarkerStopsAPRCallWhosePushHangs(t *testing.T) {
 	}
 	if n := len(d.got("pr")); n != 0 {
 		t.Errorf("the Dispatcher got %d pr calls after the marker", n)
+	}
+}
+
+// endsAfterKill tells if pid ends within 2 s. The kill of the push's
+// process group returns when the kernel has the signal, not when each
+// process ended. The forge's side of the push is not a child of the
+// wrapper, so the wrapper does not wait for it.
+func endsAfterKill(pid int) bool {
+	for deadline := time.Now().Add(2 * time.Second); ; time.Sleep(time.Millisecond) {
+		stat, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
+		if err != nil {
+			return true
+		}
+		s := string(stat)
+		state := strings.Fields(s[strings.LastIndexByte(s, ')')+1:])
+		if len(state) > 0 && (state[0] == "Z" || state[0] == "X") {
+			return true
+		}
+		if time.Now().After(deadline) {
+			return false
+		}
 	}
 }
