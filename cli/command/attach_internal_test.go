@@ -1,6 +1,10 @@
 package command
 
-import "testing"
+import (
+	"net/http"
+	"net/url"
+	"testing"
+)
 
 func TestTheCLIRunsAnAttachCommandOnlyFromAnHTTPSALoopbackOrATailnetDispatcher(t *testing.T) {
 	for url, want := range map[string]bool{
@@ -25,8 +29,22 @@ func TestTheCLIRunsAnAttachCommandOnlyFromAnHTTPSALoopbackOrATailnetDispatcher(t
 		"http://[::ffff:192.0.2.10]:7600":        false,
 		"%zz":                                    false,
 	} {
-		if got := runsAttachFrom(url); got != want {
+		if got := runsAttachFrom(url, nil); got != want {
 			t.Errorf("runsAttachFrom(%q) = %v, want %v", url, got, want)
+		}
+	}
+}
+
+func TestThroughAProxyTheCLIRunsAnAttachCommandOnlyOverHTTPS(t *testing.T) {
+	proxy := http.ProxyURL(&url.URL{Scheme: "http", Host: "192.0.2.20:3128"})
+	for dispatcherURL, want := range map[string]bool{
+		"https://dispatcher.example.com":         true,
+		"http://100.64.0.1:7600":                 false,
+		"http://dispatcher.tail1234.ts.net:7600": false,
+		"http://127.0.0.1:7600":                  false,
+	} {
+		if got := runsAttachFrom(dispatcherURL, proxy); got != want {
+			t.Errorf("through a proxy, runsAttachFrom(%q) = %v, want %v", dispatcherURL, got, want)
 		}
 	}
 }

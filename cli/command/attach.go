@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net/http"
 	"net/netip"
 	"net/url"
 	"strings"
@@ -143,15 +144,21 @@ func printOlderDispatcher(w io.Writer, e dispatcherapi.Execution) {
 
 // runsAttachFrom tells if the CLI runs an attach command that it got from
 // the Dispatcher at dispatcherURL: only over https, on the person's own
-// computer, or over the tailnet. Over plain http on another network, a
-// person who can change the traffic chooses the command.
-func runsAttachFrom(dispatcherURL string) bool {
+// computer, or over the tailnet with no proxy. Over plain http on another
+// network or through a proxy, a person who can change the traffic chooses
+// the command.
+func runsAttachFrom(dispatcherURL string, proxy func(*http.Request) (*url.URL, error)) bool {
 	u, err := url.Parse(dispatcherURL)
 	if err != nil {
 		return false
 	}
 	if u.Scheme == "https" {
 		return true
+	}
+	if proxy != nil {
+		if p, err := proxy(&http.Request{URL: u}); err != nil || p != nil {
+			return false
+		}
 	}
 	host := strings.ToLower(u.Hostname())
 	if host == "localhost" || strings.HasSuffix(host, ".ts.net") {
@@ -163,9 +170,23 @@ func runsAttachFrom(dispatcherURL string) bool {
 
 var tailnet = netip.MustParsePrefix("100.64.0.0/10")
 
+// proxyOf gives the proxy function of the client's transport, or nil when
+// the transport is not an *http.Transport.
+func proxyOf(client *http.Client) func(*http.Request) (*url.URL, error) {
+	transport := http.DefaultTransport
+	if client.Transport != nil {
+		transport = client.Transport
+	}
+	if t, ok := transport.(*http.Transport); ok {
+		return t.Proxy
+	}
+	return nil
+}
+
 func printPlainHTTP(w io.Writer, e dispatcherapi.Execution) {
-	fmt.Fprintf(w, "The Dispatcher is reached over plain http, so this CLI does not run a command that it got that "+
-		"way. Use an https Dispatcher URL or the tailnet (--dispatcher). The attach command:\n  %s\n", e.Attach)
+	fmt.Fprintf(w, "The Dispatcher is reached over plain http on another network or through a proxy, so this CLI "+
+		"does not run a command that it got that way. Use an https Dispatcher URL (--dispatcher), or the tailnet "+
+		"with no proxy (NO_PROXY). The attach command:\n  %s\n", e.Attach)
 }
 
 func attachTerminal(ctx context.Context, env Env, client *dispatcherapi.Client, run dispatcherapi.Run,
@@ -178,7 +199,7 @@ func attachTerminal(ctx context.Context, env Env, client *dispatcherapi.Client, 
 		printOlderDispatcher(env.Stdout, e)
 		return 0
 	}
-	if !runsAttachFrom(client.URL) {
+	if !runsAttachFrom(client.URL, proxyOf(client.HTTP)) {
 		printPlainHTTP(env.Stdout, e)
 		return 0
 	}

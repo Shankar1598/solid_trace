@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -28,6 +29,8 @@ type fakeRun struct {
 	// dispatcherURL is the URL that the CLI gets with --dispatcher. Each
 	// request still goes to the fake Dispatcher.
 	dispatcherURL string
+	// proxied sends each request to the fake Dispatcher as to a proxy.
+	proxied bool
 }
 
 type attachResult struct {
@@ -81,6 +84,10 @@ func (f fakeRun) run(t *testing.T, exit *int, args ...string) attachResult {
 			r.URL.Host = dispatcher.Listener.Addr().String()
 			return toFake.RoundTrip(r)
 		})
+	}
+	if f.proxied {
+		proxy, _ := url.Parse(dispatcher.URL)
+		client.Transport = &http.Transport{Proxy: http.ProxyURL(proxy)}
 	}
 	env := command.Env{Stdout: &stdout, Stderr: &stderr, ConfigDir: config, HTTP: client, Now: time.Now,
 		Sleep: noWait}
@@ -540,9 +547,12 @@ func TestAttachToAReadyTerminalAttachesWithNoWait(t *testing.T) {
 	}
 }
 
+const plainHTTPWhy = "The Dispatcher is reached over plain http on another network or through a proxy, so this " +
+	"CLI does not run a command that it got that way. Use an https Dispatcher URL (--dispatcher), or the tailnet " +
+	"with no proxy (NO_PROXY). The attach command:\n  " + attachCommand + "\n"
+
 func TestOverPlainHTTPToAnotherNetworkTheCLIPrintsTheAttachCommandAndDoesNotRunIt(t *testing.T) {
-	const why = "The Dispatcher is reached over plain http, so this CLI does not run a command that it got that " +
-		"way. Use an https Dispatcher URL or the tailnet (--dispatcher). The attach command:\n  " + attachCommand + "\n"
+	const why = plainHTTPWhy
 	ready := takenOver(takeOverExecution(dispatcherapi.ExecutionRunning, true))
 	f := fakeRun{posted: ready, reads: []dispatcherapi.Run{ready}, dispatcherURL: "http://192.0.2.10:7600"}
 	for how, got := range map[string]attachResult{
@@ -557,5 +567,16 @@ func TestOverPlainHTTPToAnotherNetworkTheCLIPrintsTheAttachCommandAndDoesNotRunI
 	f.dispatcherURL = "http://100.101.102.103:7600"
 	if got := f.run(t, exitCode(0), "attach", "r1"); len(got.ran) != 1 || got.ran[0] != attachCommand {
 		t.Errorf("over the tailnet the CLI ran %q, want the attach command\nstdout:\n%s", got.ran, got.stdout)
+	}
+}
+
+func TestOverPlainHTTPToTheTailnetThroughAProxyTheCLIPrintsTheAttachCommandAndDoesNotRunIt(t *testing.T) {
+	ready := takenOver(takeOverExecution(dispatcherapi.ExecutionRunning, true))
+	got := fakeRun{reads: []dispatcherapi.Run{ready}, dispatcherURL: "http://100.101.102.103:7600", proxied: true}.run(t,
+		exitCode(0), "attach", "r1")
+
+	if got.code != 0 || len(got.ran) != 0 || !strings.HasSuffix(got.stdout, plainHTTPWhy) || got.stderr != "" {
+		t.Errorf("exit %d, ran %q\nstdout:\n%s\nstderr:\n%s\nwant exit 0, no command run, and the end:\n%s",
+			got.code, got.ran, got.stdout, got.stderr, plainHTTPWhy)
 	}
 }
