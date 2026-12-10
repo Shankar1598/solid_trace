@@ -29,7 +29,6 @@ describe('bin size', () => {
 })
 
 describe('bin span', () => {
-  // A range within one day, and one across days.
   const day = { from: new Date(2026, 9, 9, 18), to: new Date(2026, 9, 9, 20) }
   const days = { from: new Date(2026, 9, 5), to: new Date(2026, 9, 12) }
 

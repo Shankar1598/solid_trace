@@ -17,8 +17,6 @@ func TestReviewModelsGivesTheDefaultForEachValueThatIsNotValid(t *testing.T) {
 	}
 }
 
-// An effort with + is the session's effort when that is higher:
-// bugs-and-spec runs at the session's effort, but never below high.
 func TestAnEffortWithAPlusIsTheSessionsEffortWhenItIsHigher(t *testing.T) {
 	for _, c := range []struct{ session, bugs, tests string }{
 		{"low", "high", "medium"},
@@ -35,8 +33,6 @@ func TestAnEffortWithAPlusIsTheSessionsEffortWhenItIsHigher(t *testing.T) {
 	}
 }
 
-// The defaults of review models and of code-review's models.md, which an
-// older CLI's agent reads, are the same.
 func TestModelsMdShowsTheDefaultModels(t *testing.T) {
 	data, err := os.ReadFile("../plugin/skills/code-review/models.md")
 	if err != nil {

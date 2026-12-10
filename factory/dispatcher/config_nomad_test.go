@@ -9,14 +9,13 @@ import (
 
 func nomadEnv(changes map[string]string) func(string) string {
 	env := map[string]string{
-		dispatcher.EnvSolidTraceURL:   "https://console.example.com",
-		dispatcher.EnvSolidTraceToken: "stk_x",
-		dispatcher.EnvDatabase:        "/var/lib/dispatcher/d.sqlite3",
-		dispatcher.EnvEncryptionKey:   "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
-		dispatcher.EnvNomadAddress:    "http://127.0.0.1:4646",
-		dispatcher.EnvMachineKinds:    "standard=12288, large=28672",
-		dispatcher.EnvWrapperURL:      "http://10.100.0.3:7600",
-		// Necessary only with an environment kind.
+		dispatcher.EnvSolidTraceURL:         "https://console.example.com",
+		dispatcher.EnvSolidTraceToken:       "stk_x",
+		dispatcher.EnvDatabase:              "/var/lib/dispatcher/d.sqlite3",
+		dispatcher.EnvEncryptionKey:         "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+		dispatcher.EnvNomadAddress:          "http://127.0.0.1:4646",
+		dispatcher.EnvMachineKinds:          "standard=12288, large=28672",
+		dispatcher.EnvWrapperURL:            "http://10.100.0.3:7600",
 		dispatcher.EnvEnvironmentCreate:     "environment-vm create {vm} {kind}",
 		dispatcher.EnvEnvironmentDelete:     "environment-vm delete {vm} {kind}",
 		dispatcher.EnvEnvironmentDiskDelete: "environment-vm delete-disk {disk} {kind}",
@@ -60,9 +59,6 @@ func TestTheMachineKindsAreNodePoolsAndTheFirstIsTheDefault(t *testing.T) {
 	}
 }
 
-// An environment kind has its purpose and its maximum. With no default
-// kind set, the default is the first agent kind, also when an environment
-// kind comes first.
 func TestAnEnvironmentKindHasItsPurposeAndMaximumAndIsNeverTheDefault(t *testing.T) {
 	c, err := dispatcher.LoadConfig("", nomadEnv(map[string]string{
 		dispatcher.EnvMachineKinds: "dev-us-east1=30000:environment:15, standard=12288, dev-us-west1 = 28000 : environment : 3"}))
@@ -90,8 +86,6 @@ func TestAnEnvironmentKindHasItsPurposeAndMaximumAndIsNeverTheDefault(t *testing
 	}
 }
 
-// With an environment kind, the commands that make and delete its VMs,
-// and delete their kept disks, are necessary. With none, they are not.
 func TestAnEnvironmentKindNeedsTheCommandsOfItsVMs(t *testing.T) {
 	kinds := "standard=12288,dev-us-east1=30000:environment:15"
 	for _, missing := range []string{dispatcher.EnvEnvironmentCreate, dispatcher.EnvEnvironmentDelete,
@@ -128,11 +122,9 @@ func TestTheConfigurationNamesTheOneWrongNomadSetting(t *testing.T) {
 		"standard=1024,dev=30000:environment", "standard=1024,dev=30000:environment:0",
 		"standard=1024,dev=30000:environment:x", "standard=1024,dev=30000:agent:15",
 		"standard=1024,dev=30000:environment:15:1", "standard=1024,dev=:environment:15",
-		// Task Runs need an agent kind.
 		"dev=30000:environment:15"} {
 		cases[dispatcher.EnvMachineKinds+" "+kinds] = map[string]string{dispatcher.EnvMachineKinds: kinds}
 	}
-	// The default kind must be an agent kind.
 	cases[dispatcher.EnvDefaultMachineKind+" dev"] = map[string]string{dispatcher.EnvDefaultMachineKind: "dev",
 		dispatcher.EnvMachineKinds: "standard=12288,dev=30000:environment:15"}
 	all := []string{dispatcher.EnvNomadAddress, dispatcher.EnvMachineKinds, dispatcher.EnvDefaultMachineKind,
@@ -151,7 +143,6 @@ func TestTheConfigurationNamesTheOneWrongNomadSetting(t *testing.T) {
 			}
 		})
 	}
-	// With no Nomad address there is no Runner, and the rest is not needed.
 	if _, err := dispatcher.LoadConfig("", nomadEnv(map[string]string{dispatcher.EnvNomadAddress: "",
 		dispatcher.EnvMachineKinds: "", dispatcher.EnvWrapperURL: ""})); err != nil {
 		t.Errorf("with no Nomad address: %v", err)

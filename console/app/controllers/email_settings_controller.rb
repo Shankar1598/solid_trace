@@ -1,8 +1,5 @@
 # frozen_string_literal: true
 
-# Settings → Email: the SMTP server and the sender Console sends every
-# Organization's email with. They're the install's, so only an instance admin
-# sees or changes them (ADR 0015). The password is write-only.
 class EmailSettingsController < ApplicationController
   layout "dashboard"
   before_action :set_current_org
@@ -24,7 +21,6 @@ class EmailSettingsController < ApplicationController
     end
   end
 
-  # Sends a test email at once, so the SMTP server's error, if any, is shown.
   def send_test
     to = params[:to].to_s.strip.presence || current_user.email
     failure = EmailSettingsMailer.send_test(to)

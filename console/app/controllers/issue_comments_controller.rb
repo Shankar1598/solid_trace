@@ -1,24 +1,6 @@
 # frozen_string_literal: true
 
-# Comments on Issues over the API, for a token with issues:comment, such as
-# the Dispatcher's cause report for an Issue Run. A comment from the
-# Dispatcher's token, or from one of its child tokens, has "Factory" and
-# the Run as its author, not the Admin who made the token (Comment). A
-# comment from another token with issues:comment is by the token's user,
-# as on the Issue page. Like McpController, no Session and no CSRF.
-#
-# POST /api/issue_comments takes JSON: project (the Project's slug in the
-# token's Organization), issue (its number), body (plain text) and, for
-# a Factory comment, run_id. It answers 201 with comment: id, author
-# ({name, run: {id, url}} for Factory, {name} for a member), body,
-# created_at and url (the comment on the Issue page). 422 {errors: {field:
-# [...]}} for a field it refuses; 404 for an Issue that is not in the
-# token's Organization (or its Project limit); 401 invalid_token; 403
-# insufficient_scope for a token without issues:comment; 403
-# two_factor_required when the Organization requires Two-factor and the
-# token's user has none.
 class IssueCommentsController < ActionController::API
-  # The longest body, in characters.
   MAX_BODY = 65_536
 
   UNAUTHORIZED = "Send a token with issues:comment as Authorization: Bearer st_…. This token is unknown, revoked " \
@@ -52,15 +34,12 @@ class IssueCommentsController < ActionController::API
     render json: { errors: e.record.errors.to_hash }, status: :unprocessable_content
   end
 
-  # The token's user, for the request's log line (RequestLog).
   def current_user
     @bearer&.user
   end
 
   private
 
-  # The caller must be a live token with issues:comment that acts in its
-  # Organization (not refused there for Require two-factor).
   def authenticate_token!
     secret = request.authorization.to_s[/\ABearer +(\S+)\z/i, 1]
     @bearer = BearerToken.authenticate(secret)
@@ -80,15 +59,11 @@ class IssueCommentsController < ActionController::API
     @bearer.record_use
   end
 
-  # Whether the token is the Dispatcher's, or one of its children: its
-  # comments are by Factory.
   def factory?
     token = @bearer.api_token
     token.present? && (token.dispatcher? || token.parent&.dispatcher? || false)
   end
 
-  # The Issue that project and issue name, in the token's Organization and
-  # in its Project limit, if it has one.
   def find_issue
     project = @bearer.organization.projects.find_by(slug: params[:project].to_s)
     return if project.nil? || (@bearer.project && project != @bearer.project)

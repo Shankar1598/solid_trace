@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # Resolves, unresolves and assigns an Issue, as its page does.
   class UpdateIssue < Base
     include IssueTool
 
@@ -29,8 +28,6 @@ module McpTools
 
     private
 
-    # The member the assignee argument names by email, ignoring case, or
-    # nil for unassigned.
     def assignee
       email = arguments[:assignee].to_s.strip
       return if email == UNASSIGNED

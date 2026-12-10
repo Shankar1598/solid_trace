@@ -7,8 +7,6 @@ import (
 	"github.com/solidtrace/event_store/storage"
 )
 
-// A SQL run stops by the SQL users' time limit whatever it asks for, so a
-// slow query can't hold ClickHouse's threads from ingest for long.
 func TestASQLRunStopsByItsCapWhateverItAsksFor(t *testing.T) {
 	limit := 30 * time.Second
 	short, long, wrong, tooLong := 0.25, 60.0, -1.0, float64(maxTimeoutSeconds+1)

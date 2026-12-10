@@ -14,12 +14,6 @@ import (
 	"github.com/solidtrace/factory/internal/faketracker"
 )
 
-// Comments on the ticket of a Run are messages to the Run. With no
-// Runner, a Run stays queued, and a queued Run keeps a message for its
-// next Execution: the accepted event shows each message. The wrapper's
-// tests continue a Run that waits on a person.
-
-// acceptedMessages are the message_accepted events of the Run.
 func acceptedMessages(env *factorytest.Env, runID string) []map[string]any {
 	var list []map[string]any
 	for _, ev := range env.RunEvents(runID) {
@@ -30,8 +24,6 @@ func acceptedMessages(env *factorytest.Env, runID string) []map[string]any {
 	return list
 }
 
-// waitForAccepted waits up to 10 s until the Run has n accepted messages,
-// then checks that no more arrive, and gives them.
 func waitForAccepted(t *testing.T, env *factorytest.Env, runID string, n int) []map[string]any {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
@@ -50,7 +42,6 @@ func waitForAccepted(t *testing.T, env *factorytest.Env, runID string, n int) []
 	return list
 }
 
-// wantMessage checks an accepted message's text and its tracker actor.
 func wantMessage(t *testing.T, ev map[string]any, text, id, name string) {
 	t.Helper()
 	if ev["message.text"] != text || ev["actor.kind"] != "tracker" || ev["actor.id"] != id || ev["actor.name"] != name {
@@ -59,8 +50,6 @@ func wantMessage(t *testing.T, ev map[string]any, text, id, name string) {
 	}
 }
 
-// boardRun puts the ticket T-1 of board in the ready status, announces
-// it, and gives its queued Run's id.
 func boardRun(t *testing.T, env *factorytest.Env, path string) string {
 	t.Helper()
 	env.Tracker.Put("board", faketracker.Ticket{ID: "T-1", Title: "Fix the cart total", Status: faketracker.ReadyStatus}, rosa)
@@ -88,14 +77,11 @@ func TestATriggerCommentOnTheTicketIsAMessageToItsRunOneTimeAndAgainAfterAnEdit(
 		t.Errorf("the accepted event does not name the ticket comment: %v", ev)
 	}
 
-	// The same comment, announced again and found by the backstop, is
-	// not a second message.
 	env.TrackerWebhook(path, secret, "d-c2", "T-1")
 	env.Clock.Advance(faketracker.Backstop + time.Second)
 	settle()
 	waitForAccepted(t, env, id, 1)
 
-	// An edit sends it again.
 	env.Tracker.EditComment("board", comment, "/agent Also fix the tax, and the shipping")
 	env.TrackerWebhook(path, secret, "d-c3", "T-1")
 	wantMessage(t, waitForAccepted(t, env, id, 2)[1], "/agent Also fix the tax, and the shipping", "u-7", "Rosa")
@@ -113,8 +99,6 @@ func TestABotsTriggerCommentDoesNothing(t *testing.T) {
 	}
 }
 
-// A Closed Run does not continue: a trigger comment on its ticket is no
-// message, and the Run stays Closed.
 func TestATriggerCommentOnTheTicketOfAClosedRunDoesNothing(t *testing.T) {
 	env, path := trackerEnv(t)
 	id := boardRun(t, env, path)
@@ -146,9 +130,6 @@ func TestATriggerCommentFromBeforeTheRunIsNotForIt(t *testing.T) {
 	env.Tracker.Put("board", faketracker.Ticket{ID: "T-1", Title: "Fix the cart total", Status: "Backlog"}, rosa)
 	env.Tracker.AddComment("board", "T-1", "/agent an old note", rosa)
 	env.Clock.Advance(2 * time.Minute)
-	// The ticket goes to the ready status with SetStatus, which keeps its
-	// comments: boardRun's Put makes a new ticket with none, and the old
-	// note would then not be there for the test to refuse.
 	env.Tracker.SetStatus("board", "T-1", faketracker.ReadyStatus, rosa)
 	if a := env.TrackerWebhook(path, secret, "d-ready", "T-1"); a.Status != http.StatusOK {
 		t.Fatalf("the webhook: %d %s", a.Status, a.Body)
@@ -162,7 +143,7 @@ func TestATriggerCommentFromBeforeTheRunIsNotForIt(t *testing.T) {
 func TestWithNoWebhookTheBackstopFindsANewTriggerComment(t *testing.T) {
 	env, path := trackerEnv(t)
 	id := boardRun(t, env, path)
-	settle() // the first reconcile step of the new connection
+	settle()
 	env.Tracker.AddComment("board", "T-1", "/agent Also fix the tax", rosa)
 	env.Clock.Advance(faketracker.Backstop - time.Second)
 	settle()
@@ -210,10 +191,6 @@ func TestTheTriggerWordIsOneWordAndSlashAgentByDefault(t *testing.T) {
 	}
 }
 
-// Notion.
-
-// notionRun puts a ready page (public or not) and announces it, and gives
-// the page and its queued Run's id.
 func notionRun(t *testing.T, env *factorytest.Env, db, path string, public bool) (string, string) {
 	t.Helper()
 	page := fakenotion.NewID()
@@ -256,7 +233,7 @@ func TestATriggerCommentOnANotionPagePublishedToTheWebDoesNothing(t *testing.T) 
 	page, id := notionRun(t, env, db, path, true)
 	env.Notion.AddComment(page, "/agent Use the second fix", rosaN)
 	notionComment(t, env, path, page)
-	waitForNotionCalls(t, env, "GET /v1/comments", 2) // the ready page's step, then the comment's
+	waitForNotionCalls(t, env, "GET /v1/comments", 2)
 	settle()
 	if n := len(acceptedMessages(env, id)); n != 0 {
 		t.Errorf("a comment on a public page is %d messages", n)
@@ -294,8 +271,6 @@ func TestWithNoWebhookTheNotionPollFindsANewTriggerCommentIn30Seconds(t *testing
 	wantMessage(t, waitForAccepted(t, env, id, 1)[0], "/agent Use the second fix", rosaN.ID, "Rosa")
 }
 
-// Linear.
-
 func linearRun(t *testing.T, env *factorytest.Env, path string) string {
 	t.Helper()
 	readyTicket(t, env, path, "issue-1")
@@ -329,9 +304,6 @@ func TestALinearTriggerCommentByAMemberOrAGuestIsAMessageAndByAnAppABotOrAnExter
 	}
 }
 
-// The connection is of one team. An issue that moved to another team is
-// not a ticket of the connection, so a person of the other team cannot
-// steer its Run with a comment.
 func TestATriggerCommentOnALinearIssueThatMovedToAnotherTeamDoesNothing(t *testing.T) {
 	env, path := linearEnv(t)
 	id := linearRun(t, env, path)
@@ -339,9 +311,6 @@ func TestATriggerCommentOnALinearIssueThatMovedToAnotherTeamDoesNothing(t *testi
 	env.Linear.Put(fakelinear.Issue{ID: "issue-1", Identifier: "DES-1", Team: "DES", Title: "Fix issue-1",
 		Status: "Ready for agent"}, rosaOnLinear)
 	env.Linear.AddComment("issue-1", "/agent Use the second fix", fakelinear.By{User: &rosaOnLinear})
-	// No webhook: the step of the whole connection (the backstop) reads
-	// the comments of each ticket of a Run. A webhook for the issue
-	// finds no ticket of the connection, and reads no comment.
 	env.Clock.Advance(5*time.Minute + time.Second)
 	settle()
 	if list := acceptedMessages(env, id); len(list) != 0 {
@@ -352,8 +321,6 @@ func TestATriggerCommentOnALinearIssueThatMovedToAnotherTeamDoesNothing(t *testi
 func TestTheLinearBackstopFindsATriggerCommentThatNoWebhookAnnounced(t *testing.T) {
 	env, path := linearEnv(t)
 	id := linearRun(t, env, path)
-	// A backstop after the ready ticket's webhook: the webhook announced
-	// the ticket until then.
 	env.Clock.Advance(5*time.Minute + time.Second)
 	settle()
 	env.Linear.AddComment("issue-1", "/agent Use the second fix", fakelinear.By{User: &rosaOnLinear})
@@ -364,11 +331,6 @@ func TestTheLinearBackstopFindsATriggerCommentThatNoWebhookAnnounced(t *testing.
 	}
 }
 
-// In poll mode, the poll every 30 seconds reads the comments of the
-// tickets whose Run is Active. A Run that is not Active and not Closed
-// (done, failed or stopped) still continues on a trigger comment, but
-// the Dispatcher reads its ticket's comments only every 5 minutes, so
-// that the poll keeps in Notion's rate limit.
 func TestInPollModeTheCommentsOfATicketWhoseRunIsNotActiveAreReadEvery5Minutes(t *testing.T) {
 	env, db, _ := notionEnv(t, "")
 	page := readyPage(env, db, "Fix the cart total")
@@ -380,7 +342,6 @@ func TestInPollModeTheCommentsOfATicketWhoseRunIsNotActiveAreReadEvery5Minutes(t
 	env.Notion.AddComment(page, "/agent Use the second fix", rosaN)
 	settle()
 	before := notionCalls(env, "GET /v1/comments")
-	// 4 minutes and 30 seconds after the first step of the connection.
 	for range 8 {
 		env.Clock.Advance(dispatcher.NotionPoll)
 		settle()

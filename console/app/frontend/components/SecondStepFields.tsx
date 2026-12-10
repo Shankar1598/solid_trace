@@ -8,19 +8,10 @@ import { Label } from '@/components/ui/label'
 import { getPasskey, passkeyCancelled, passkeyOptions } from '@/lib/passkeys'
 import { PasswordInput } from '@/components/PasswordInput'
 
-// What the second step accepts (User#pass_second_step): a code from the
-// Authenticator app, one of the user's Recovery codes, or an answer from one
-// of their Passkeys. Signing in, removing a factor and making new Recovery
-// codes all ask through these fields.
 export type SecondStepAnswer = { code: string; recovery_code: string }
 
 export const emptySecondStepAnswer: SecondStepAnswer = { code: '', recovery_code: '' }
 
-/**
- * Asks the browser for an answer from one of the user's Passkeys to the
- * options Console gives at optionsPath. Null when the user closed the
- * browser's dialog; other failures are shown.
- */
 export async function passkeyAnswer(optionsPath: string): Promise<PublicKeyCredentialJSON | null> {
   try {
     return await getPasskey(await passkeyOptions<PublicKeyCredentialRequestOptionsJSON>(optionsPath))
@@ -30,30 +21,23 @@ export async function passkeyAnswer(optionsPath: string): Promise<PublicKeyCrede
   }
 }
 
-/** Which answers the signed-in user can give to prove it's them, on Settings → User. */
 export type SecondStepProof = { authenticatorApp: boolean; passkey: boolean }
 
-/** Sends a request to path with an answer from one of the signed-in user's Passkeys, proving it's them. */
 export async function sendWithPasskeyProof(method: 'post' | 'delete', path: string) {
   const credential = await passkeyAnswer('/passkeys/proof_options')
   if (credential) router.visit(path, { method, data: { credential }, preserveScroll: true })
 }
 
-// Proof that it's the user, for adding a factor (User#add_factor): their
-// password while they have no Two-factor, else a second-step answer. Sent
-// as `proof`, beside the factor's own fields.
 export type FactorProof = SecondStepAnswer & { password: string }
 
 export const emptyFactorProof: FactorProof = { ...emptySecondStepAnswer, password: '' }
 
 export function FactorProofFields({ twoFactor, proof, answer, onChange, id, onPasskey }: {
-  // Whether the user has Two-factor already.
   twoFactor: boolean
   proof: SecondStepProof
   answer: FactorProof
   onChange: (answer: FactorProof) => void
   id: string
-  // "Use a passkey", when one of the user's Passkeys can answer here.
   onPasskey?: () => void
 }) {
   if (twoFactor) {
@@ -86,12 +70,9 @@ export function SecondStepFields({ answer, onChange, id = 'code', autoFocus, aut
   onChange: (answer: SecondStepAnswer) => void
   id?: string
   autoFocus?: boolean
-  // Whether the user has an Authenticator app; without one, a Recovery code.
   authenticatorApp?: boolean
-  // "Use a passkey", when one of the user's Passkeys can answer here.
   onPasskey?: () => void
 }) {
-  // One field at a time; switching clears both, so only the one shown is sent.
   const [recovery, setRecovery] = useState(!authenticatorApp)
   const switchTo = (useRecovery: boolean) => {
     setRecovery(useRecovery)

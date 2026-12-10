@@ -37,7 +37,6 @@ func TestAnAdminMakesASenderWhoseSecretShowsOneTime(t *testing.T) {
 		}
 	}
 
-	// The secret that the CLI showed signs the sender's deliveries.
 	path := "/webhooks/generic/" + id[1]
 	accepted(t, sendGeneric(t, env, path, secret[1], "d-1", shopDelivery()))
 	if list := mustCLI(t, ana, "senders", "list"); strings.Contains(list.Stdout, "never") {

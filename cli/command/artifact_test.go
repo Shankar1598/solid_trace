@@ -41,23 +41,24 @@ func TestArtifactAddUploadsEachFileToTheSessionOfClaudeCodeAndPrintsItsLink(t *t
 	shot := w.artifact("shot.png", pngHead, 86000)
 	video := w.artifact("flow.webm", webmHead, 3_500_000)
 	report := w.artifact("report.md", "# Flow report\n", 2000)
+	page := w.artifact("page.html", "<!doctype html><title>Flow report</title>", 5000)
 
-	if code := w.run("artifact", "add", shot, video, report, "--caption", "Review records list"); code != 0 {
+	if code := w.run("artifact", "add", shot, video, report, page, "--caption", "Review records list"); code != 0 {
 		t.Fatalf("exit %d\nstderr: %s", code, w.stderr)
 	}
 	lines := w.lines()
-	if len(lines) != 3 {
-		t.Fatalf("stdout: %q, want 3 lines", lines)
+	if len(lines) != 4 {
+		t.Fatalf("stdout: %q, want 4 lines", lines)
 	}
-	for i, want := range [][2]string{{"image/png", "84 KB"}, {"video/webm", "3.3 MB"}, {"text/markdown", "2 KB"}} {
+	for i, want := range [][2]string{{"image/png", "84 KB"}, {"video/webm", "3.3 MB"}, {"text/markdown", "2 KB"}, {"text/html", "5 KB"}} {
 		m := artifactLine.FindStringSubmatch(lines[i])
 		if m == nil || m[1] != want[0] || m[2] != want[1] {
 			t.Errorf("line %d: %q, want the link, %s and %s", i+1, lines[i], want[0], want[1])
 		}
 	}
 	stored := w.agent.StoredArtifacts()
-	if len(stored) != 3 {
-		t.Fatalf("stored: %d files, want 3", len(stored))
+	if len(stored) != 4 {
+		t.Fatalf("stored: %d files, want 4", len(stored))
 	}
 	for _, file := range stored {
 		if file.SessionID != w.claudeSession || file.Caption != "Review records list" {
@@ -131,7 +132,7 @@ func TestArtifactAddGoesOnAfterAFileThatFailsAndExits1(t *testing.T) {
 	}
 	stderr := w.stderr.String()
 	for _, want := range []string{
-		page + ": SolidTrace keeps only PNG, JPEG, WebP and GIF images, MP4 and WebM videos, and Markdown text files in UTF-8 as Artifacts",
+		page + ": SolidTrace keeps only PNG, JPEG, WebP and GIF images, MP4 and WebM videos, HTML pages in UTF-8 that start with <!doctype html> or <html>, and Markdown text files in UTF-8 as Artifacts",
 		missing + ": ",
 	} {
 		if !strings.Contains(stderr, want) {
@@ -140,17 +141,37 @@ func TestArtifactAddGoesOnAfterAFileThatFailsAndExits1(t *testing.T) {
 	}
 }
 
-func TestArtifactAddOfAMarkdownFileOver1MiBPrintsTheLimitThatTheServerGives(t *testing.T) {
+func TestArtifactAddOfAnHTMLOrMarkdownFileOverItsLimitPrintsTheLimitThatTheServerGives(t *testing.T) {
 	w := newWorld(t, acme)
 	w.signIn()
 	w.claudeSession = "0b6f3c1e-8d2a-4c5b-9e7f-1a2b3c4d5e6f"
 	report := w.artifact("report.md", "# Report\n", fake.MarkdownLimit+1)
+	page := w.artifact("page.html", "<html>", fake.HTMLLimit+1)
 
-	if code := w.run("artifact", "add", report); code != 1 {
+	if code := w.run("artifact", "add", report, page); code != 1 {
 		t.Fatalf("exit %d, want 1\nstderr: %s", code, w.stderr)
 	}
-	if want := report + ": A Markdown Artifact is at most 1 MiB; this one has 1048577 bytes."; !strings.Contains(w.stderr.String(), want) {
-		t.Errorf("stderr: %q, want %q", w.stderr, want)
+	for _, want := range []string{
+		report + ": An Artifact of type Markdown is at most 1 MiB; this one has 1048577 bytes.",
+		page + ": An Artifact of type HTML is at most 8 MiB; this one has 8388609 bytes.",
+	} {
+		if !strings.Contains(w.stderr.String(), want) {
+			t.Errorf("stderr: %q, want %q", w.stderr, want)
+		}
+	}
+}
+
+func TestHelpOfArtifactAddNamesEachTypeWithItsLimit(t *testing.T) {
+	_, out, _ := cli(t, "help", "artifact")
+	help := strings.Join(strings.Fields(out), " ")
+	for _, want := range []string{
+		"MP4 or WebM video, of at most 32 MiB;",
+		"an HTML page in UTF-8, of at most 8 MiB, that starts with <!doctype html> or <html> and holds all of its scripts, styles and pictures;",
+		"a Markdown text file in UTF-8, for example a test report, of at most 1 MiB.",
+	} {
+		if !strings.Contains(help, want) {
+			t.Errorf("help artifact does not say %q:\n%s", want, out)
+		}
 	}
 }
 
@@ -267,7 +288,6 @@ func TestArtifactAddGivesTheServersMessageWhenTheServerRefusesTheSize(t *testing
 	}
 }
 
-// artifactHelpHint is the last line of each call that artifact cannot run.
 const artifactHelpHint = "help[1]:\n  Run `solidtrace artifact --help`\n"
 
 func TestArtifactWithNoAddOrNoFileExits2BeforeItUploads(t *testing.T) {

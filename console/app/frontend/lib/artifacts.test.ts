@@ -34,15 +34,15 @@ describe('the video speed', () => {
     expect(readSpeed(storage)).toBe('2')
   })
 
-  it('is the speed that a viewer kept before the rename of Evidence files', () => {
+  it('is the speed that a viewer kept', () => {
     const storage = memoryStorage()
-    storage.setItem('solidtrace.evidenceVideo.speed', '2')
+    storage.setItem('solidtrace.artifactVideo.speed', '2')
     expect(readSpeed(storage)).toBe('2')
   })
 
   it('is 1x for a kept value that is not one of the speeds', () => {
     const storage = memoryStorage()
-    storage.setItem('solidtrace.evidenceVideo.speed', '16')
+    storage.setItem('solidtrace.artifactVideo.speed', '16')
     expect(readSpeed(storage)).toBe('1')
   })
 
@@ -67,22 +67,26 @@ describe('an Artifact', () => {
     expect(artifactTitle(file('video/webm'))).toBe('Video')
     expect(artifactTitle(file('text/markdown', 'Flow report'))).toBe('Text: Flow report')
     expect(artifactTitle(file('text/markdown; charset=utf-8'))).toBe('Text')
+    expect(artifactTitle(file('text/html', 'Flow report'))).toBe('Page: Flow report')
+    expect(artifactTitle(file('text/html'))).toBe('Page')
   })
 
-  it('shows as a video for each video type, as text for each text type, and else as an image', () => {
+  it('shows as a video for each video type, as a page for HTML, as text for each other text type, and else as an image', () => {
     for (const type of ['video/webm', 'video/mp4']) expect(artifactKind(file(type))).toEqual({ kind: 'video' })
+    expect(artifactKind(file('text/html'))).toEqual({ kind: 'html' })
     for (const type of ['text/markdown', 'text/markdown; charset=utf-8', 'text/plain']) expect(artifactKind(file(type))).toEqual({ kind: 'text' })
     for (const type of ['image/png', 'image/svg+xml', 'application/json']) expect(artifactKind(file(type))).toEqual({ kind: 'image' })
   })
 
   it('shows as the notice of its delete once Artifact Retention deleted it, whatever its type', () => {
-    for (const type of ['image/png', 'video/webm', 'text/markdown']) {
+    for (const type of ['image/png', 'video/webm', 'text/html', 'text/markdown']) {
       expect(artifactKind({ ...file(type), deleted_at: '2026-11-26T12:00:00Z' })).toEqual({ kind: 'deleted', deletedAt: '2026-11-26T12:00:00Z' })
     }
   })
 
   it('keeps the name of what it was once it is deleted', () => {
     expect(artifactTitle({ ...file('video/webm', 'Checkout'), deleted_at: '2026-11-26T12:00:00Z' })).toBe('Video: Checkout')
+    expect(artifactTitle({ ...file('text/html', 'Flow report'), deleted_at: '2026-11-26T12:00:00Z' })).toBe('Page: Flow report')
   })
 })
 

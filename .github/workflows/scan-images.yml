@@ -1,15 +1,5 @@
 name: Scan images
 
-# Scans the images deploy/docker-compose.yml runs, as bin/security's images
-# check does: Console's and EventStore's at latest (the newest release), and
-# the pinned ClickHouse, Caddy and Vector, and the Dispatcher's (which
-# factory/reference/docker-compose.yml runs on a factory's server VM), for
-# fixable high and critical CVEs, with .trivyignore.yaml's accepted ones left
-# out. Findings go to the repository's Security tab, one category per image, so an advisory published
-# after a release shows there without a rebuild. The job doesn't fail on a
-# finding; the Security tab keeps them open until a scan no longer sees them.
-#
-# Runs weekly, after each release's images are built, and by hand.
 
 on:
   schedule:
@@ -23,7 +13,6 @@ permissions:
   contents: read
 
 env:
-  # The version bin/security uses, run from its image pinned by digest.
   TRIVY_IMAGE: aquasec/trivy:0.76.1@sha256:790fd66d1697395d8693d1acaa1ea702406a20f109b6fc7bac8db623eca6c06c
 
 jobs:
@@ -57,8 +46,6 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v5
 
-      # Scanned once to JSON, then written as SARIF for the upload and as a
-      # table for the log.
       - name: Scan
         run: |
           trivy() { docker run --rm -v "$PWD:/work" -w /work "$TRIVY_IMAGE" "$@"; }

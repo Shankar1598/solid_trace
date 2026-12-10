@@ -6,13 +6,6 @@ import { ORG } from '../support/data'
 import { watchErrors } from '../support/screens'
 import { codeAfter } from '../support/totp'
 
-// Two-factor with an Authenticator app: set it up on Settings → User with a
-// code computed from the secret the page shows, keep the Recovery codes it
-// shows once, sign out, sign in with the password and a code, then with a
-// Recovery code, then remove it with a code. Each run makes its own
-// user, a member of the seed Organization so that signing in lands on its
-// Overview; the seeded admin never gets Two-factor.
-
 const email = `flow-two-factor-${Date.now()}@solidtrace.local`
 const password = 'flow-password-1'
 
@@ -51,8 +44,6 @@ test('an authenticator app is set up with a code, asked for after the password, 
   await expect(page.getByRole('img', { name: 'QR code for your Authenticator app' }).locator('svg')).toBeVisible()
   const secret = (await page.getByLabel('Secret key').textContent())!.replace(/\s/g, '')
 
-  // Turning it on needs the password too, so a Session alone can't; a wrong
-  // code doesn't turn it on.
   await page.getByLabel('2. Enter the code the app shows').fill('000000')
   await page.getByLabel('Your password').fill('not-the-password')
   await page.getByRole('button', { name: 'Turn on Two-factor' }).click()
@@ -67,7 +58,6 @@ test('an authenticator app is set up with a code, asked for after the password, 
   await page.getByLabel('Your password').fill(password)
   await page.getByRole('button', { name: 'Turn on Two-factor' }).click()
 
-  // The Recovery codes, shown once, downloaded as a text file.
   await page.waitForURL(url => url.pathname === '/recovery_codes')
   await expect(page.getByText('Two-factor is on.')).toBeVisible()
   const recoveryCodes = await page.getByRole('list', { name: 'Recovery codes' }).getByRole('listitem').allTextContents()
@@ -82,7 +72,6 @@ test('an authenticator app is set up with a code, asked for after the password, 
   await expect(page.getByText(/You have 10 Recovery codes left/)).toBeVisible()
 
   const signOut = async () => {
-    // Pages outside an Organization have no sidebar, so sign out from one in it.
     await page.goto(`/${ORG}/overview`)
     await page.getByTitle('Sign out').click()
     await page.waitForURL(url => url.pathname === '/login')

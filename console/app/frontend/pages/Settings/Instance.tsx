@@ -25,24 +25,20 @@ import type { PasskeyOffer } from '@/lib/passkeys'
 import { dispatcherStatusLine, type DispatcherStatus } from '@/lib/dispatcher'
 import { toast } from 'sonner'
 
-/** One setting read at start: where it comes from and the value in effect. A secret's value is only whether it's set. */
 interface RestartSetting {
   label: string
-  /** The env var or event_store.yml key. */
   source: string
   value: string | number | boolean | null
   default: boolean
   secret: boolean
 }
 
-/** A group of settings read at start, or why they couldn't be read. */
 interface RestartGroup {
   name: string
   settings?: RestartSetting[]
   unavailable?: string
 }
 
-/** The install's settings as InstanceSettingsAnswer builds them. */
 interface InstanceSettings {
   editable: {
     sql_queries_enabled: boolean
@@ -56,16 +52,12 @@ interface InstanceSettings {
     logs_text_match_budget_mb: number
     logs_read_threads: number
     local_cache_hours: number
-    /** null when blank; the fallback is what a blank one uses. */
     console_url: string | null
     console_url_fallback: UrlFallback | null
     ingest_url: string | null
     ingest_url_fallback: UrlFallback | null
-    /** The Dispatcher's private API, null when blank: then no part of the Factory that needs it shows. */
     dispatcher_url: string | null
-    /** The Dispatcher's public webhook URL, null when blank: only the Factory Integration provider uses it. */
     dispatcher_webhook_url: string | null
-    /** The extra Redaction patterns, after the defaults that redaction_defaults names. */
     redaction_patterns: string[]
     redaction_defaults: string
   }
@@ -74,10 +66,6 @@ interface InstanceSettings {
   restart_to_change: RestartGroup[]
 }
 
-/**
- * Settings → Instance, for instance admins: the settings that apply at once,
- * Sign-up and Passkeys (read-only), and what the install read at start.
- */
 export default function SettingsInstance({ settings }: { settings: InstanceSettings }) {
   const { current_org } = usePage<SharedProps>().props
   const path = `/${current_org!.slug}/settings/instance`
@@ -100,7 +88,6 @@ export default function SettingsInstance({ settings }: { settings: InstanceSetti
     dispatcher_webhook_url: editable.dispatcher_webhook_url ?? '',
     redaction_patterns: editable.redaction_patterns.join('\n'),
   })
-  // Each pattern EventStore refused, on its own line.
   const patternErrors = ([] as string[]).concat((errors.redaction_patterns as string | string[] | undefined) ?? [])
   const consoleRows = settings.restart_to_change.find((group) => group.name === 'Console')?.settings
   const sampleRate = consoleRows?.find((setting) => setting.source === 'SENTRY_TRACES_SAMPLE_RATE')?.value
@@ -109,8 +96,6 @@ export default function SettingsInstance({ settings }: { settings: InstanceSetti
   const [confirmingHours, setConfirmingHours] = useState(false)
   const oldHours = editable.local_cache_hours
   const newHours = Number(data.local_cache_hours)
-  // What a Console URL on another host would strand, as the save that was
-  // refused said it: the Passkeys made for the current host, with the counts.
   const [strandedPasskeys, setStrandedPasskeys] = useState<string | null>(null)
 
   const send = (confirmPasskeysStopWorking = false) => {
@@ -129,8 +114,6 @@ export default function SettingsInstance({ settings }: { settings: InstanceSetti
     })
   }
 
-  // A change of the hours on local disk, to a value that would save, is
-  // confirmed first; any other value is sent for its error.
   const save: React.FormEventHandler = (e) => {
     e.preventDefault()
     const hoursChange = /^\d+$/.test(data.local_cache_hours.trim()) && newHours !== oldHours && newHours <= 720
@@ -366,7 +349,6 @@ export default function SettingsInstance({ settings }: { settings: InstanceSetti
               </div>
 
               <div className="space-y-2">
-                {/* While Log all reads is on it times the MCP server's reads too, so this shows on and waits. */}
                 <label className="flex items-center gap-2 text-sm font-medium has-[:disabled]:text-muted-foreground">
                   <Checkbox
                     aria-label="Log MCP reads"
@@ -542,7 +524,6 @@ export default function SettingsInstance({ settings }: { settings: InstanceSetti
   )
 }
 
-/** The saved Dispatcher's status, which the page loads after it shows. */
 function DispatcherStatusLine() {
   const { dispatcher } = usePage<{ dispatcher?: DispatcherStatus | null }>().props
   return (
@@ -600,10 +581,6 @@ function display(setting: RestartSetting): string {
   return String(setting.value)
 }
 
-/**
- * Whether EventStore has a bucket, from its config's rows: true or false, or
- * null when its config couldn't be read.
- */
 function hasBucket(groups: RestartGroup[]): boolean | null {
   const eventStore = groups.find((group) => group.name === 'EventStore')?.settings
   if (!eventStore) return null

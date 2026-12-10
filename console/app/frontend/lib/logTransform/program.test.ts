@@ -15,7 +15,6 @@ describe("where the check's errors and warnings sit", () => {
   })
 
   it('counts bytes, so text after non-ASCII characters is marked where it is', () => {
-    // "é" is two bytes, "😀" four, and "日本" six: the check counts them so.
     const program = '.a = "é😀日本" + nope'
     const start = new TextEncoder().encode('.a = "é😀日本" + ').length
     expect(start).toBe(22)

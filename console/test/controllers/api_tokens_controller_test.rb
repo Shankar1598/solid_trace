@@ -38,8 +38,6 @@ class ApiTokensControllerTest < ActionDispatch::IntegrationTest
   test "the page notes that sign-in through the browser needs an HTTPS Console URL while OAuth is off, and not when on" do
     note = inertia_props(tokens_page_url)["browser_sign_in_note"]
     assert_match "Sign-in through the browser needs an HTTPS Console URL", note
-    # Settings → Instance cannot save an https:// Console URL while Console
-    # runs without HTTPS, so the note gives CONSOLE_URL and a restart.
     assert_match "sets CONSOLE_URL to an https:// address in deploy/.env and restarts Console", note
     settings = InstanceSetting.current.tap { |s| s.console_url = "https://console.example.com" }
     assert_not settings.valid?(:editable)
@@ -56,10 +54,6 @@ class ApiTokensControllerTest < ActionDispatch::IntegrationTest
     end
   end
 
-  # The page shows the sign-in snippet with mcp_url when there is no note. A
-  # client signs in only at the Console URL's host, so mcp_url must be the
-  # resource that the 401 and the metadata name, also when the page is
-  # opened on another host and the Console URL comes from CONSOLE_URL.
   test "with OAuth on, the MCP URL is the resource at the Console URL's host, not the request's" do
     ENV["CONSOLE_URL"] = "https://console.example.com"
     props = inertia_props(tokens_page_url)

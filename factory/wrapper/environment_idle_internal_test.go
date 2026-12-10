@@ -12,17 +12,12 @@ import (
 	"time"
 )
 
-// The idle rule of a dev environment, with fake scans of its machine.
-
 var testLimits = environmentLimits{idle: time.Hour, total: 12 * time.Hour, warning: 10 * time.Minute}
 
-// ticks runs the rule from start over the scans, one each minute, and
-// gives the step of each scan.
 func ticks(start time.Time, scans ...presence) []environmentStep {
 	return ticksWith(testLimits, start, scans...)
 }
 
-// ticksWith is ticks with the limits l.
 func ticksWith(l environmentLimits, start time.Time, scans ...presence) []environmentStep {
 	c := environmentClock{start: start, idleSince: start}
 	var steps []environmentStep
@@ -34,7 +29,6 @@ func ticksWith(l environmentLimits, start time.Time, scans ...presence) []enviro
 	return steps
 }
 
-// repeat is n scans that saw p.
 func repeat(p presence, n int) []presence {
 	scans := make([]presence, n)
 	for i := range scans {
@@ -72,9 +66,6 @@ func TestADevEnvironmentWithNoOneOnItsMachineWarnsThenEndsAtItsIdleLimit(t *test
 	}
 }
 
-// An idle limit or a total limit of the warning time (10 minutes) or
-// less has one warning, at the first scan with no one on the machine:
-// while a person is attached, or no idle time counts, no warning goes.
 func TestAShortLimitWarnsOnceWhenNoOneIsOnTheMachine(t *testing.T) {
 	start := time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)
 	for _, limit := range []time.Duration{5 * time.Minute, 10 * time.Minute} {
@@ -124,9 +115,6 @@ func TestAShortLimitWarnsOnceWhenNoOneIsOnTheMachine(t *testing.T) {
 	}
 }
 
-// An hc connect, a login session, or a shell that is not ready yet each
-// keep the dev environment: its idle time starts again after them, with
-// a new warning.
 func TestAPersonOnTheMachineKeepsTheDevEnvironment(t *testing.T) {
 	start := time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)
 	for name, present := range map[string]presence{"attached": attached, "logged in": loggedIn, "idle suspended": suspended} {
@@ -143,7 +131,6 @@ func TestAPersonOnTheMachineKeepsTheDevEnvironment(t *testing.T) {
 					ends = append(ends, i+1)
 				}
 			}
-			// Idle from minute 56: the warning at 56+50, the end at 56+60.
 			if !slices.Equal(warnings, []int{50, 106}) || !slices.Equal(ends, []int{116}) {
 				t.Errorf("the warnings at %v and the ends at %v, want [50 106] and [116]", warnings, ends)
 			}
@@ -157,8 +144,6 @@ func TestAPersonOnTheMachineKeepsTheDevEnvironment(t *testing.T) {
 	}
 }
 
-// The total limit counts from the Execution's start, also while a person
-// is attached: one warning 10 minutes before, then the end.
 func TestADevEnvironmentEndsAtItsTotalLimitAlsoWithAPersonAttached(t *testing.T) {
 	start := time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)
 	steps := ticks(start, repeat(attached, 12*60)...)
@@ -180,10 +165,6 @@ func TestADevEnvironmentEndsAtItsTotalLimitAlsoWithAPersonAttached(t *testing.T)
 	}
 }
 
-// The time of the total limit's warning passes while the shell is not
-// ready (a slow setup command): the warning reaches no terminal then, so
-// it waits, and goes at the first scan with the shell. The end does not
-// wait.
 func TestTheTotalWarningWaitsForTheShell(t *testing.T) {
 	start := time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)
 	l := environmentLimits{idle: time.Hour, total: 30 * time.Minute, warning: 10 * time.Minute}
@@ -205,10 +186,6 @@ func TestTheTotalWarningWaitsForTheShell(t *testing.T) {
 	}
 }
 
-// The total limit counts from the dev environment's first start: the
-// Execution after a lost machine, with 11 hours used, gets the warning 50
-// minutes after its start and the end 60 minutes after it. The idle time
-// counts from its own start.
 func TestTheTotalLimitCountsFromTheFirstStartAfterALostMachine(t *testing.T) {
 	start := time.Date(2026, 12, 4, 20, 0, 0, 0, time.UTC)
 	c := newEnvironmentClock(start, 11*time.Hour)
@@ -234,7 +211,6 @@ func TestTheTotalLimitCountsFromTheFirstStartAfterALostMachine(t *testing.T) {
 	}
 }
 
-// utmpRecord is one record of a utmp file.
 func utmpRecordOf(kind int16, pid int32, line string) []byte {
 	r := make([]byte, utmpRecord)
 	binary.NativeEndian.PutUint16(r[0:2], uint16(kind))
@@ -244,8 +220,6 @@ func utmpRecordOf(kind int16, pid int32, line string) []byte {
 	return r
 }
 
-// fakeMachine is a machine root with the processes (pid to command line)
-// and the utmp records.
 func fakeMachine(t *testing.T, processes map[int][]string, utmp ...[]byte) machine {
 	t.Helper()
 	root := t.TempDir()
@@ -281,9 +255,7 @@ func TestTheScanFindsTheHCConnectProcessesAndTheLiveLoginSessions(t *testing.T) 
 		20: {"sshd: ana@pts/0"},
 	},
 		utmpRecordOf(utmpUserProcess, 20, "pts/0"),
-		// A session whose process ended with no logout.
 		utmpRecordOf(utmpUserProcess, 21, "pts/1"),
-		// A login that ended (DEAD_PROCESS), and the boot record.
 		utmpRecordOf(8, 22, "pts/2"), utmpRecordOf(2, 0, "~"))
 	p, err := m.people()
 	if err != nil {
@@ -293,7 +265,6 @@ func TestTheScanFindsTheHCConnectProcessesAndTheLiveLoginSessions(t *testing.T) 
 		t.Errorf("the scan saw %d hc connect and the logins %v, want 2 and [pts/0]", p.connects, p.logins)
 	}
 
-	// A machine with no utmp (such as a container) has no login sessions.
 	p, err = fakeMachine(t, map[int][]string{14: {"/bin/bash", "-l"}}).people()
 	if err != nil || p.connects != 0 || len(p.logins) != 0 {
 		t.Errorf("a machine with no one: %+v, %v", p, err)
@@ -303,26 +274,21 @@ func TestTheScanFindsTheHCConnectProcessesAndTheLiveLoginSessions(t *testing.T) 
 	}
 }
 
-// statOf is a proc/<pid>/stat line of a process with the command name
-// and the tty_nr (the controlling terminal's device number).
 func statOf(pid int, name string, ttyNr uint64) string {
 	return strconv.Itoa(pid) + " (" + name + ") S 1 " + strconv.Itoa(pid) + " " + strconv.Itoa(pid) + " " +
 		strconv.FormatUint(ttyNr, 10) + " " + strconv.Itoa(pid) + " 4194560 0 0\n"
 }
 
-// The warning goes to the controlling terminal of the shell and of each
-// login session, and only to a terminal under dev/: root never writes a
-// file that a utmp line names.
 func TestAWarningGoesOnlyToATerminal(t *testing.T) {
 	m := fakeMachine(t, map[int][]string{})
 	for pid, want := range map[int]string{
-		30: "pts/4",   // 136:4
-		31: "pts/300", // 137:44
-		32: "tty2",    // 4:2
-		33: "",        // no controlling terminal
-		34: "",        // 8:0, a disk
-		35: "pts/7",   // a command name with ") " in it
-		36: "",        // no such process
+		30: "pts/4",
+		31: "pts/300",
+		32: "tty2",
+		33: "",
+		34: "",
+		35: "pts/7",
+		36: "",
 	} {
 		nr := map[int]uint64{30: 136<<8 | 4, 31: 137<<8 | 44, 32: 4<<8 | 2, 33: 0, 34: 8 << 8, 35: 136<<8 | 7}
 		name := "bash"

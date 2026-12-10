@@ -12,12 +12,6 @@ import { factorySectionShown } from '@/lib/dispatcher'
 import type { FactorySectionData, FactorySectionPaths, FactorySettingsValues } from '@/lib/dispatcher'
 
 /**
- * The Factory section of a Project's settings: the repository, folder and
- * default base branch that the Project's Runs use, the Agent task list,
- * the tracker routes and the schedules. The page shows it only
- * with a Dispatcher URL; it loads the settings from the Dispatcher after
- * the page shows. Admins edit; members read.
- *
  * It does not use <Deferred>: after a save, the redirect has no `factory`
  * until the page loads it again, and <Deferred> would then unmount the form
  * with the Dispatcher's error and the typed values. The section shows the
@@ -71,7 +65,6 @@ function FactoryBody({ factory, paths, canEdit }: {
       </>
     )
   }
-  // A new key after a save shows what the Dispatcher kept.
   return (
     <>
       <FactoryForm key={JSON.stringify(factory.settings)} paths={paths} canEdit={canEdit} settings={factory.settings} />
@@ -110,15 +103,14 @@ function FactoryForm({ paths, canEdit, settings }: {
   canEdit: boolean
   settings: FactorySettingsValues | null
 }) {
-  const taskListKnown = settings?.task_list !== undefined
-  const form = useForm<Required<FactorySettingsValues> & { factory?: string }>({
+  const form = useForm<FactorySettingsValues & { factory?: string }>({
     repository: settings?.repository ?? '',
     folder: settings?.folder ?? '',
     base_branch: settings?.base_branch ?? '',
     task_list: settings?.task_list ?? false,
   })
   form.transform(({ repository, folder, base_branch, task_list }) => ({
-    factory: taskListKnown ? { repository, folder, base_branch, task_list } : { repository, folder, base_branch },
+    factory: settings ? { repository, folder, base_branch, task_list } : { repository, folder, base_branch },
   }))
 
   const submit: React.FormEventHandler = (e) => {
@@ -148,7 +140,7 @@ function FactoryForm({ paths, canEdit, settings }: {
             <p className="text-xs text-muted-foreground">{field.hint}</p>
           </div>
         ))}
-        {taskListKnown && (
+        {settings && (
           <div className="flex items-start gap-2">
             <Checkbox
               id="factory-task_list"

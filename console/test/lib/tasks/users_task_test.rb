@@ -3,8 +3,6 @@
 require "test_helper"
 require "rake"
 
-# The operator resets the Two-factor of a user who has lost every factor and
-# every Recovery code: no Console page or MCP tool can.
 class UsersTaskTest < ActiveSupport::TestCase
   setup do
     Rails.application.load_tasks unless Rake::Task.task_defined?("users:reset_two_factor")

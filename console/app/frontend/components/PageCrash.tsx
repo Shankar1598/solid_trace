@@ -1,10 +1,5 @@
 import { Button, buttonVariants } from '@/components/ui/button'
 
-/**
- * What shows in place of a page that stopped with an error, in place of a
- * blank page. The error boundary has already sent the error to Console's
- * Sentry when it sends errors.
- */
 export function PageCrash({ error }: { error: unknown }) {
   const message = error instanceof Error ? error.message : String(error)
   return (

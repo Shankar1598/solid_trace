@@ -7,9 +7,6 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// The Dispatcher can send a command again (after a lost answer). A message
-// that the wrapper already has is not written again: the agent would get it
-// two times.
 func TestAMessageThatTheWrapperAlreadyHasIsNotWrittenAgain(t *testing.T) {
 	f := startFollow(t)
 	e := f.e

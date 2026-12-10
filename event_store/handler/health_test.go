@@ -13,15 +13,10 @@ import (
 	"github.com/solidtrace/event_store/handler"
 )
 
-// fails is a store whose ping returns err.
 type fails struct{ err error }
 
 func (f fails) Ping() error { return f.err }
 
-// /health on each port says which part is up. The ingest port answers 200
-// while ingest is up, so a load balancer keeps ingest in service while
-// ClickHouse starts or is down. The query port answers 200 only when both
-// are up.
 func TestHealthSaysWhichPartIsUp(t *testing.T) {
 	lastTry := errors.New("dial tcp 127.0.0.1:4200: connection refused")
 	for _, tc := range []struct {
@@ -78,9 +73,6 @@ func TestHealthSaysWhichPartIsUp(t *testing.T) {
 	}
 }
 
-// matchesCheck says whether a ClickHouse check is what a port gives. The
-// ingest port gives the fixed words alone. The query port's check has the
-// error.
 func matchesCheck(port, got, want string) bool {
 	if port == "ingest" {
 		return got == want
@@ -88,8 +80,6 @@ func matchesCheck(port, got, want string) bool {
 	return strings.Contains(got, want)
 }
 
-// The ingest port is public, so its /health has no error text of a failed
-// start step: no host, no path. The loopback query port keeps the detail.
 func TestIngestHealthHasNoErrorTextOfAFailedStartStep(t *testing.T) {
 	lastTry := errors.New("dial tcp 10.100.0.3:4200: connection refused; config_dir /storage/clickhouse/conf.d")
 	health := handler.NewHealthHandler(

@@ -1,11 +1,3 @@
-// Package faketracker is the fake tracker of Seam 3: a tracker kind
-// "faketracker" that keeps its tickets and comments in memory. A test
-// adds tickets and changes them as a tracker user would, sends the
-// webhook that announces a change, and reads the comments that the
-// Dispatcher posted. Its webhooks are signed and delivered as the fake
-// source's (fakesource.Sign, fakesource.SignatureHeader and
-// fakesource.DeliveryHeader). The Notion and Linear kinds implement the
-// same dispatcher.Tracker against their own APIs.
 package faketracker
 
 import (
@@ -24,89 +16,65 @@ import (
 	"github.com/solidtrace/factory/internal/fakesource"
 )
 
-// Kind is the connection kind of the fake tracker.
 const Kind = "faketracker"
 
-// The fake tracker's defaults.
 const (
 	ReadyStatus  = "Ready for agent"
 	RoutingField = "Project"
 )
 
-// Backstop is how often the Dispatcher's timer reconciles a fake tracker
-// connection.
 const Backstop = 5 * time.Minute
 
-// URL is the start of each ticket's URL: URL/<connection>/<id>.
 const URL = "https://tracker.example.com"
 
-// Body is a delivery's body: the ticket whose change it announces ("" is
-// the whole connection).
 type Body struct {
 	Ticket string `json:"ticket"`
 }
 
-// User is a tracker user. A Bot is a bot or an integration of the
-// tracker: its comments cannot steer a Run.
 type User struct {
 	ID, Name string
 	Bot      bool
 }
 
-// Ticket is one ticket of a connection.
 type Ticket struct {
 	ID, Title, Body, Status string
-	// Route is the value of the routing field.
-	Route string
+	Route                   string
 }
 
-// Comment is a comment that the Dispatcher posted.
 type Comment struct{ Ticket, Body string }
 
 type ticket struct {
 	Ticket
 	edit     int
 	statusBy User
-	// said are the comments on the ticket, oldest first: the users'
-	// comments and the Dispatcher's own.
-	said []*said
+	said     []*said
 }
 
-// said is a comment on a ticket.
 type said struct {
 	id, text string
 	edits    int
 	by       User
 	at       time.Time
-	// own is a comment that the Dispatcher posted.
-	own bool
+	own      bool
 }
 
-// Tracker is the fake tracker's API, for all its connections together.
 type Tracker struct {
-	// Now is the clock of the comments' times (time.Now when nil).
 	Now func() time.Time
 
 	mu       sync.Mutex
 	saids    int
 	tickets  map[string]map[string]*ticket
 	comments map[string][]Comment
-	// refused are the tickets (connection/id) whose comments fail.
-	refused map[string]bool
-	// statuses are the statuses that the Dispatcher set on each ticket
-	// (connection/id), oldest first.
+	refused  map[string]bool
 	statuses map[string][]string
 	edits    int
 }
 
-// New is a tracker with no tickets.
 func New() *Tracker {
 	return &Tracker{tickets: map[string]map[string]*ticket{}, comments: map[string][]Comment{},
 		refused: map[string]bool{}, statuses: map[string][]string{}}
 }
 
-// Put makes or replaces a ticket of the connection, as the user. It is a
-// new edit.
 func (t *Tracker) Put(connection string, tk Ticket, by User) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -117,20 +85,16 @@ func (t *Tracker) Put(connection string, tk Ticket, by User) {
 	t.tickets[connection][tk.ID] = &ticket{Ticket: tk, edit: t.edits, statusBy: by}
 }
 
-// Delete deletes a ticket of the connection, as the user. The tracker
-// then answers dispatcher.ErrNoTicket for it.
 func (t *Tracker) Delete(connection, id string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	delete(t.tickets[connection], id)
 }
 
-// SetStatus sets a ticket's status as the user. It is a new edit.
 func (t *Tracker) SetStatus(connection, id, status string, by User) {
 	t.change(connection, id, func(tk *ticket) { tk.Status, tk.statusBy = status, by })
 }
 
-// SetRoute sets a ticket's routing field. It is a new edit.
 func (t *Tracker) SetRoute(connection, id, value string) {
 	t.change(connection, id, func(tk *ticket) { tk.Route = value })
 }
@@ -147,7 +111,6 @@ func (t *Tracker) change(connection, id string, f func(*ticket)) {
 	tk.edit = t.edits
 }
 
-// Status is a ticket's status now.
 func (t *Tracker) Status(connection, id string) string {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -157,31 +120,24 @@ func (t *Tracker) Status(connection, id string) string {
 	return ""
 }
 
-// RefuseComments makes each comment on the ticket fail, as a token
-// without the capability to comment does.
 func (t *Tracker) RefuseComments(connection, id string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.refused[connection+"/"+id] = true
 }
 
-// AcceptComments makes the comments on the ticket work again.
 func (t *Tracker) AcceptComments(connection, id string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	delete(t.refused, connection+"/"+id)
 }
 
-// Statuses are the statuses that the Dispatcher set on the ticket,
-// oldest first.
 func (t *Tracker) Statuses(connection, id string) []string {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return slices.Clone(t.statuses[connection+"/"+id])
 }
 
-// Comments are the comments that the Dispatcher posted on the
-// connection's tickets, oldest first.
 func (t *Tracker) Comments(connection string) []Comment {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -195,8 +151,6 @@ func (t *Tracker) now() time.Time {
 	return time.Now().UTC()
 }
 
-// AddComment adds a comment of the user on a ticket of the connection,
-// and gives its id. A comment is not an edit of the ticket.
 func (t *Tracker) AddComment(connection, ticketID, text string, by User) string {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -210,7 +164,6 @@ func (t *Tracker) AddComment(connection, ticketID, text string, by User) string 
 	return c.id
 }
 
-// EditComment changes the text of the comment with id.
 func (t *Tracker) EditComment(connection, id, text string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -226,11 +179,8 @@ func (t *Tracker) EditComment(connection, id, text string) {
 	panic("faketracker: no comment " + id + " in " + connection)
 }
 
-// TicketURL is the URL of a ticket.
 func TicketURL(connection, id string) string { return URL + "/" + connection + "/" + id }
 
-// Delivery is the headers and the body of a delivery of the fake
-// tracker that announces a change of the ticket, signed with secret.
 func Delivery(secret, delivery, ticketID string) (http.Header, []byte) {
 	body, _ := json.Marshal(Body{Ticket: ticketID})
 	h := http.Header{}
@@ -240,7 +190,6 @@ func Delivery(secret, delivery, ticketID string) (http.Header, []byte) {
 	return h, body
 }
 
-// Tracker is the fake tracker as a kind of the Dispatcher's trackers.
 func (t *Tracker) Tracker() dispatcher.Tracker { return kind{t} }
 
 type kind struct{ t *Tracker }
@@ -265,8 +214,6 @@ func (kind) Defaults() dispatcherapi.TrackerSettings {
 	return dispatcherapi.TrackerSettings{ReadyStatus: ReadyStatus, RoutingField: RoutingField}
 }
 
-// token checks that the Dispatcher sends the connection's token, as a
-// real tracker's API would.
 func token(c dispatcher.TrackerConnection) error {
 	if c.Token != "fake-token-"+c.Name {
 		return errors.New("faketracker: the token of " + c.Name + " is " + strconv.Quote(c.Token))
@@ -339,8 +286,6 @@ func (k kind) Comment(_ context.Context, c dispatcher.TrackerConnection, id, bod
 	return nil
 }
 
-// Comments gives each comment on the ticket. Only a user who is not a
-// bot is an insider: the Dispatcher's own comments are not.
 func (k kind) Comments(_ context.Context, c dispatcher.TrackerConnection, id string) ([]dispatcher.TicketComment, error) {
 	if err := token(c); err != nil {
 		return nil, err

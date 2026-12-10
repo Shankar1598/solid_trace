@@ -12,20 +12,12 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// The restore of the saves of the submodules, after a lost machine, a
-// take-over, and in the next dev environment.
-
-// nextExecution is the task of the Execution ex2 that restores the work of
-// first's Run, on first's remote.
 func nextExecution(first *execution, restore *dispatcherapi.Restore) dispatcherapi.Task {
 	task := first.task
-	// The setup takes only an HTTPS git URL of the forge.
 	task.ExecutionID, task.GitURL, task.Restore = "ex2", "", restore
 	return task
 }
 
-// nextEnvironment is the task of the first Execution ex2 of the dev
-// environment run2, that restores the save of first's Run.
 func nextEnvironment(first *execution, restore *dispatcherapi.Restore) dispatcherapi.Task {
 	task := nextExecution(first, restore)
 	task.Kind, task.RunID, task.Branch = dispatcherapi.RunEnvironment, "run2", dispatcherapi.RunBranch("run2")
@@ -35,8 +27,6 @@ func nextEnvironment(first *execution, restore *dispatcherapi.Restore) dispatche
 	return task
 }
 
-// setUpWithSubmodules sets up an Execution of task, with first's git
-// environment (submodules over file://), and gives it after its setup.
 func setUpWithSubmodules(t *testing.T, first *execution, task dispatcherapi.Task) *execution {
 	t.Helper()
 	var log bytes.Buffer
@@ -48,8 +38,6 @@ func setUpWithSubmodules(t *testing.T, first *execution, task dispatcherapi.Task
 	return e
 }
 
-// bumpSubmodule commits files to lib's main, moves the gitlink of
-// vendor/lib on remote's main to that commit, and gives the commit.
 func bumpSubmodule(t *testing.T, remote, lib string, files map[string]string) string {
 	t.Helper()
 	libWork := filepath.Join(t.TempDir(), "lib")
@@ -66,12 +54,6 @@ func bumpSubmodule(t *testing.T, remote, lib string, files map[string]string) st
 	return commit
 }
 
-// The base branch moves its submodule to a new commit after the save of
-// a dev environment that changed the submodule. The next dev environment
-// merges the submodule's save onto that new commit, as the checkout's
-// save: the bump stays, and the saved change is in the submodule's working
-// tree. When the submodule's save conflicts with the new commit, the
-// submodule stays at the new commit, and the shell says where its save is.
 func TestASubmoduleSaveMergesOntoTheCommitThatTheMovedBranchHas(t *testing.T) {
 	for _, c := range []struct {
 		name     string
@@ -95,7 +77,6 @@ func TestASubmoduleSaveMergesOntoTheCommitThatTheMovedBranchHas(t *testing.T) {
 			if got := gitRun(t, "-C", sub, "rev-parse", "HEAD"); got != bumped {
 				t.Errorf("the submodule is at %s, want the branch's new commit of it %s", short(got), short(bumped))
 			}
-			// The short status says m for changed content, and M for new commits.
 			status := gitRun(t, "-C", e.checkout, "status", "--short")
 			if !c.conflict {
 				fileIs(t, filepath.Join(sub, "lib.txt"), "two\n")
@@ -118,21 +99,16 @@ func TestASubmoduleSaveMergesOntoTheCommitThatTheMovedBranchHas(t *testing.T) {
 	}
 }
 
-// lostMachineOfEx1 is the Restore after the machine of ex1 went, with the
-// saves that a dev environment's wrapper recorded.
 func lostMachineOfEx1(saves ...string) *dispatcherapi.Restore {
 	return &dispatcherapi.Restore{Reason: dispatcherapi.EndPreempted, LostAt: time.Now(), Executions: []string{"ex1"},
 		Saves: saves}
 }
 
-// environmentOfEx1 is the Restore of the save of the dev environment
-// whose Execution was ex1, with the saves that its wrapper recorded.
 func environmentOfEx1(saves ...string) *dispatcherapi.Restore {
 	return &dispatcherapi.Restore{Reason: dispatcherapi.EnvironmentEnded, LostAt: time.Now(), Executions: []string{"ex1"},
 		Saves: saves}
 }
 
-// fileIs checks the content of the file path.
 func fileIs(t *testing.T, path, want string) {
 	t.Helper()
 	if body, err := os.ReadFile(path); err != nil || string(body) != want {
@@ -140,8 +116,6 @@ func fileIs(t *testing.T, path, want string) {
 	}
 }
 
-// After a lost machine and after a take-over, the save of the submodule
-// comes back with the save of the checkout, and the first message says so.
 func TestTheSaveOfASubmoduleComesBackAfterALostMachineAndATakeOver(t *testing.T) {
 	ctx := context.Background()
 	for _, c := range []struct {
@@ -176,16 +150,11 @@ func TestTheSaveOfASubmoduleComesBackAfterALostMachineAndATakeOver(t *testing.T)
 	}
 }
 
-// A save pushes a submodule only when it changed. So the submodule's ref
-// can keep an older save, of work that the person discarded after it: the
-// restore does not put that save back, after a lost machine or in the next
-// dev environment.
 func TestTheRestoreDoesNotPutBackAnOlderSaveOfASubmodule(t *testing.T) {
 	for _, c := range []struct {
 		name string
 		kind dispatcherapi.RunKind
 		task func(first *execution, saves []string) dispatcherapi.Task
-		// note is what the restore told.
 		note func(e *execution) string
 	}{
 		{"a task Run", dispatcherapi.RunTask, func(first *execution, _ []string) dispatcherapi.Task {
@@ -222,7 +191,6 @@ func TestTheRestoreDoesNotPutBackAnOlderSaveOfASubmodule(t *testing.T) {
 	}
 }
 
-// The saves of a submodule in a submodule come back too.
 func TestTheSavesOfNestedSubmodulesComeBack(t *testing.T) {
 	first, _, _ := nestedSubmoduleExecution(t, 1)
 	outer := filepath.Join(first.checkout, "vendor", "lib")
@@ -240,9 +208,6 @@ func TestTheSavesOfNestedSubmodulesComeBack(t *testing.T) {
 	expectNote(t, e, []string{"The saved changes of the submodules vendor/lib, vendor/lib/vendor/lib are back too"}, nil)
 }
 
-// When the save of a submodule cannot come back, the restore names the
-// submodule: in the first message, and in the shell's line of a dev
-// environment. The save of the checkout comes back all the same.
 func TestTheRestoreNamesASubmoduleWhoseSaveDidNotComeBack(t *testing.T) {
 	for _, c := range []struct {
 		name    string
@@ -272,7 +237,6 @@ func TestTheRestoreNamesASubmoduleWhoseSaveDidNotComeBack(t *testing.T) {
 				t.Fatal(err)
 			}
 			e := setUpWithSubmodules(t, first, c.task(first))
-			// The submodule's repository is gone after the clone.
 			if err := os.Rename(lib, lib+".gone"); err != nil {
 				t.Fatal(err)
 			}

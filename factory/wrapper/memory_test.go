@@ -12,20 +12,12 @@ import (
 	"github.com/solidtrace/factory/internal/fakeharness"
 )
 
-// The Factory memory through the real Dispatcher and the real wrapper:
-// what one Run saves, the next Run of the Project reads.
-
-// dbMemory is the memory file that a Run's agent saves.
 const dbMemory = "---\nname: db\ndescription: the tests need make dbz first\n---\nRun make dbz before the tests.\n"
 
-// saveMemoryStep is a step in which the agent writes a memory file into
-// the memory folder that the harness's settings name.
 func saveMemoryStep(name, text string) string {
 	return shell(`printf '%s' '` + text + `' > "$` + fakeharness.EnvMemoryDir + `/` + name + `"`)
 }
 
-// showMemoryStep is a step in which the agent shows its memory folder in
-// the wrapper's log.
 var showMemoryStep = shell(`cd "$` + fakeharness.EnvMemoryDir + `" && for f in *; do echo "== $f"; cat "$f"; done >&2`)
 
 func TestWhatARunSavesTheNextRunOfTheProjectReads(t *testing.T) {
@@ -77,8 +69,6 @@ func TestAFileThatTheWrapperDoesNotSaveIsInTheEndEvent(t *testing.T) {
 	}
 }
 
-// memoryText is the current text of the Project shop's memory file name
-// ("" with none).
 func memoryText(t *testing.T, p *factorytest.Person, name string) string {
 	t.Helper()
 	got := p.API("GET", "/api/v1/projects/shop/memory/"+name, nil)
@@ -89,18 +79,11 @@ func memoryText(t *testing.T, p *factorytest.Person, name string) string {
 	return memory.History[0].Text
 }
 
-// Each end that is not the usual one saves the memory before its end
-// call: after the end call, the Dispatcher refuses the memory calls of
-// the Execution. The agent writes the file after the stop or the
-// preemption starts, and the wrappers make no upload pass during the
-// Execution, so only the last pass can save the file.
 func TestAStopAndAPreemptionSaveTheMemoryBeforeTheEndCall(t *testing.T) {
 	t.Run("stop", func(t *testing.T) {
 		env, ana := newEnv(t)
 		env.Runner.UploadsEvery(time.Hour)
 		here, reached := marker(t)
-		// The agent writes the file after the stop's interrupt: only the
-		// last save sends it.
 		env.Runner.Agent(takeTask, initLine(t), here, inToolCall, saveMemoryStep("db.md", dbMemory), interrupted, thenEOF)
 		id := start(t, env, ana, "Fix the cart")
 		reached()
@@ -118,7 +101,6 @@ func TestAStopAndAPreemptionSaveTheMemoryBeforeTheEndCall(t *testing.T) {
 		env, ana := newEnv(t)
 		env.Runner.UploadsEvery(time.Hour)
 		step, working := ready(t)
-		// The agent writes the file after the halt's interrupt.
 		env.Runner.Agent(takeTask, initLine(t), step, reply, awaitInterrupt, saveMemoryStep("db.md", dbMemory),
 			interruptLine, errorResult, exitWhenStdinCloses)
 		id := start(t, env, ana, "Fix the cart")
@@ -134,9 +116,6 @@ func TestAStopAndAPreemptionSaveTheMemoryBeforeTheEndCall(t *testing.T) {
 	})
 }
 
-// As root, the wrapper restores the memory folder and its files for the
-// run user: the agent owns them, and its change of a restored file is
-// saved.
 func TestTheRunUserOwnsTheRestoredMemoryAndChangesIt(t *testing.T) {
 	needsRoot(t)
 	env, ana := newEnv(t)
@@ -159,9 +138,6 @@ func TestTheRunUserOwnsTheRestoredMemoryAndChangesIt(t *testing.T) {
 	}
 }
 
-// A take-over gets the memory folder in its settings, and the Project's
-// current memory: what the headless Execution saved, and what a person
-// added since. Its own changes are saved at its end.
 func TestATakeOverRestoresTheCurrentMemoryAndSavesItsChanges(t *testing.T) {
 	env, ana := newEnv(t)
 	here, reached := marker(t)
@@ -189,9 +165,6 @@ func TestATakeOverRestoresTheCurrentMemoryAndSavesItsChanges(t *testing.T) {
 	}
 }
 
-// The agent saves db.md, deletes it, and saves it again with the same
-// text, with upload passes between the steps. The Project's memory has
-// db.md at the end.
 func TestAFileThatTheAgentDeletesAndSavesAgainIsInTheMemory(t *testing.T) {
 	env, ana := newEnv(t)
 	env.Runner.UploadsEvery(200 * time.Millisecond)
@@ -211,8 +184,6 @@ func TestAFileThatTheAgentDeletesAndSavesAgainIsInTheMemory(t *testing.T) {
 	}
 }
 
-// The Project has 200 memory files. In one pass the agent deletes z000.md
-// and adds a.md. The delete makes room for the add.
 func TestAnAddBesideADeleteAtTheLimitOfFilesIsSaved(t *testing.T) {
 	env, ana := newEnv(t)
 	for i := range dispatcherapi.MaxMemoryFiles {

@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # A new Factory memory file, as the Factory memory page's Add does.
   class CreateMemory < Base
     include MemoryTool
 

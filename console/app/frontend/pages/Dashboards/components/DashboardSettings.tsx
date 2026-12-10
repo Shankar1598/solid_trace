@@ -12,7 +12,6 @@ import { Textarea } from '@/components/ui/textarea'
 import type { Dashboard } from '@/lib/dashboards/dashboard'
 import { QUICK_RANGES } from '@/lib/timeRange'
 
-/** A Dashboard's name, description and default range, and deleting it. */
 export function DashboardSettings({ dashboard, orgSlug, search, onClose }: {
   dashboard: Dashboard; orgSlug: string; search: string; onClose: () => void
 }) {

@@ -1,8 +1,5 @@
 # frozen_string_literal: true
 
-# When a Match monitor's ingest_cursor was kept, so the explorer link of its
-# next message can start from there: the Logs it reads are those processed
-# since. Monitors already armed take their last run, or their last save.
 class AddIngestCursorAtToMonitors < ActiveRecord::Migration[8.1]
   def change
     add_column :monitors, :ingest_cursor_at, :datetime

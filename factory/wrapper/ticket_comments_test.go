@@ -10,10 +10,6 @@ import (
 	"github.com/solidtrace/factory/internal/factorytest"
 )
 
-// A trigger comment on the ticket continues a Run that waits on a
-// person. The operator's trigger word here is "SolidTrace", so that the
-// Dispatcher's own write-back comments ("SolidTrace Factory needs a
-// person ...") start with it too: they must not continue the Run.
 func TestATriggerCommentOnTheTicketContinuesARunThatWaitsOnAPersonAndTheDispatchersOwnDoesNot(t *testing.T) {
 	env := factorytest.New(t, factorytest.Executions, func(e *factorytest.Env) { e.Config.TriggerWord = "SolidTrace" })
 	env.Project("shop")
@@ -63,8 +59,6 @@ func TestATriggerCommentOnTheTicketContinuesARunThatWaitsOnAPersonAndTheDispatch
 	}
 }
 
-// A Run whose PR has an outcome is Closed: a trigger comment on its
-// ticket is no message, and it starts no Execution.
 func TestATriggerCommentOnTheTicketOfARunWhosePRIsMergedDoesNothing(t *testing.T) {
 	env, ana := trackerEnv(t)
 	env.Runner.Agent(takeTask, initLine(t), commitStep, shell(`solidtrace pr --title "Fix the cart total"`),

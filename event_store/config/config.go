@@ -17,134 +17,69 @@ import (
 )
 
 type Config struct {
-	Port       string
-	QueryPort  string // Query API port, always bound to 127.0.0.1
-	PebblePath string
-	// LogsDuckDBPath is where a DuckDB release kept its logs.duckdb. EventStore
-	// never opens it: it won't start while one is there that
-	// prepare-clickhouse didn't prepare, and reads what it prepared from
-	// prepared/ beside it.
-	LogsDuckDBPath string
-	// LogsParquetPath is the Log file store: the Log files a DuckDB release
-	// wrote, read in place until Retention deletes them.
-	LogsParquetPath string
-	// LogsDiskLimitBytes caps the Logs of every Project together on
-	// ClickHouse's local disk; past it, the oldest days move to the bucket,
-	// or are deleted without one. 0 caps them at half of that disk
-	// (storage.ClickHouseLogs.DiskLimit).
+	Port               string
+	QueryPort          string
+	PebblePath         string
+	LogsDuckDBPath     string
+	LogsParquetPath    string
 	LogsDiskLimitBytes int64
-	// LogsBinCacheBytes is the memory the bin cache keeps charts' bins in;
-	// 0 turns it off.
-	LogsBinCacheBytes int64
-	// LogsHeavyReadSlots is how many heavy Log reads may run at once across
-	// the instance (handler.HeavyReads); 0 caps none.
+	LogsBinCacheBytes  int64
 	LogsHeavyReadSlots int
 	SQLitePath         string // Rails SQLite for project key auth and issues
 	MessageQueuePath   string // Separate SQLite for event_store_messages
-	// ArtifactPath is the folder that keeps the bytes of Artifacts when
-	// there is no ObjectStore, and the temporary files of their uploads.
-	ArtifactPath string
+	ArtifactPath       string
 
-	// IngestMaxWaiting caps the requests waiting to store their Event.
-	// Past it, ingest answers 503.
-	IngestMaxWaiting int
-	// IngestIdleTimeout is how long ingest keeps a keep-alive connection
-	// that waits for its next request.
-	IngestIdleTimeout time.Duration
-	// IngestRefuseForwardedHTTP refuses ingest requests that a proxy
-	// forwarded from plain HTTP (handler.RefuseForwardedHTTP).
+	IngestMaxWaiting          int
+	IngestIdleTimeout         time.Duration
 	IngestRefuseForwardedHTTP bool
 
 	StorageTiers []StorageTier
 
-	// ObjectStore is the bucket that older Logs move to, and that holds the
-	// Log files of a DuckDB release, or nil when everything stays on local
-	// disk.
 	ObjectStore *ObjectStore
 
-	// ClickHouse is the server EventStore keeps Logs and Events in.
 	ClickHouse ClickHouse
 
-	// CPUProfileDir is where EventStore writes a CPU profile twice an hour
-	// (pkg/cpuprofile), or "" for none.
 	CPUProfileDir string
 
 	Debug bool
 
-	// Warnings are about keys of the file that do nothing now, for the start
-	// to log.
 	Warnings []string
 }
 
-// DefaultIngestIdleTimeoutSeconds is how long ingest keeps an idle
-// keep-alive connection unless the file says. It is short, as a client that
-// faces the internet may hold connections open to use them up.
 const DefaultIngestIdleTimeoutSeconds = 10
 
-// DefaultLogsBinCacheMB is the bin cache's size, in MiB, unless the file says.
 const DefaultLogsBinCacheMB = 64
 
-// DefaultLogsHeavyReadSlots is how many heavy Log reads may run at once on
-// a machine with cpus cores, unless the file says: one below 8 cores, two
-// from 8. A heavy read keeps every core ClickHouse has busy, as ClickHouse
-// reads with a thread a core, so a second one at once only shares them out.
-// On production's 2 vCPU in October 2026, ingest alone kept the load
-// average at 3.7–4.8, and five heavy reads an agent ran together all ran
-// past the 30 s timeout.
 func DefaultLogsHeavyReadSlots(cpus int) int {
 	return min(2, max(1, cpus/4))
 }
 
-// ObjectStore kinds.
 const (
 	ObjectStoreS3  = "s3"
 	ObjectStoreGCS = "gcs"
 )
 
-// GCSEndpoint is the S3-compatible endpoint of Google Cloud Storage, which
-// takes HMAC keys.
 const GCSEndpoint = "https://storage.googleapis.com"
 
-// ObjectStore is the object_store block: a bucket reached through the S3
-// API, on S3 or anything that speaks it (GCS with HMAC keys, MinIO, R2).
 type ObjectStore struct {
-	Kind   string // ObjectStoreS3 or ObjectStoreGCS
-	Bucket string
-	// Prefix is put before every key: empty, or ending in "/".
-	Prefix string
-	Region string
-	// Endpoint is the URL of the S3 API, such as http://127.0.0.1:9000, or
-	// empty for AWS's own. It is GCSEndpoint when Kind is gcs and none is
-	// given.
+	Kind     string
+	Bucket   string
+	Prefix   string
+	Region   string
 	Endpoint string
-	// KeyID and Secret come from SOLIDTRACE_OBJECT_STORE_KEY_ID and
-	// SOLIDTRACE_OBJECT_STORE_SECRET, never from the file.
-	KeyID  string
-	Secret string
+	KeyID    string
+	Secret   string
 }
 
-// ClickHouse is the clickhouse block: how EventStore reaches its ClickHouse
-// server, which runs beside it (deploy/clickhouse, bin/clickhouse-dev).
 type ClickHouse struct {
-	// Address is the server's native protocol, host:port.
-	Address string
-	// Database is EventStore's database, which it makes at start.
-	Database string
-	User     string
-	// Password comes from SOLIDTRACE_CLICKHOUSE_PASSWORD, never from the
-	// file. deploy/install generates it; bin/clickhouse-dev's has none.
-	Password string
-	// ConfigDir is the directory ClickHouse reads as its conf.d, where
-	// EventStore writes the storage policy's bucket volume from
-	// object_store. Empty, EventStore leaves the policy as it is.
-	ConfigDir string
-	// StoragePolicy is the storage policy EventStore's tables are made on,
-	// or "" for storage.ClickHouseStoragePolicy. It isn't in the file: tests
-	// give theirs a policy with a bucket volume of their own.
+	Address       string
+	Database      string
+	User          string
+	Password      string
+	ConfigDir     string
 	StoragePolicy string
 }
 
-// clickHouseFile is the clickhouse block as written in the file.
 type clickHouseFile struct {
 	Address   *string `yaml:"address"`
 	Database  *string `yaml:"database"`
@@ -152,16 +87,12 @@ type clickHouseFile struct {
 	ConfigDir *string `yaml:"config_dir"`
 }
 
-// objectStoreFile is the object_store block as written in the file.
 type objectStoreFile struct {
-	Kind     string  `yaml:"kind"`
-	Bucket   string  `yaml:"bucket"`
-	Prefix   *string `yaml:"prefix"`
-	Region   string  `yaml:"region"`
-	Endpoint string  `yaml:"endpoint"`
-	// v0.18.0's hours on local disk, which an Instance admin sets on
-	// Console's Settings → Instance now. It loads with a warning, and does
-	// nothing.
+	Kind            string    `yaml:"kind"`
+	Bucket          string    `yaml:"bucket"`
+	Prefix          *string   `yaml:"prefix"`
+	Region          string    `yaml:"region"`
+	Endpoint        string    `yaml:"endpoint"`
 	LocalCacheHours yaml.Node `yaml:"local_cache_hours"`
 }
 
@@ -185,14 +116,8 @@ type fileConfig struct {
 	CPUProfileDir             *string        `yaml:"cpu_profile_dir"`
 	Debug                     *bool          `yaml:"debug"`
 
-	// v0.17.0's budget of a Query that matches text, which an Instance
-	// admin sets on Console's Settings → Instance now. It loads with a
-	// warning, and does nothing.
 	LogsTextMatchBudgetMB yaml.Node `yaml:"logs_text_match_budget_mb"`
 
-	// A DuckDB release's keys. EventStore no longer uses DuckDB, so they
-	// load with a warning. duckdb_path and logs_duckdb_path still say
-	// where that release's logs.duckdb and Log files are.
 	DuckDBPath          *string `yaml:"duckdb_path"`
 	LogsDuckDBPath      *string `yaml:"logs_duckdb_path"`
 	ParquetStoragePath  *string `yaml:"parquet_storage_path"`
@@ -200,19 +125,11 @@ type fileConfig struct {
 	DuckDBMemoryLimit   *string `yaml:"duckdb_memory_limit"`
 	DuckDBExtensionDir  *string `yaml:"duckdb_extension_directory"`
 
-	// artifact_path's old name, which the v0.24.3 upgrade notes wrote. It
-	// loads with a warning, and artifact_path wins when both are set.
 	EvidencePath *string `yaml:"evidence_path"`
 }
 
-// duckDBDir is where a DuckDB release kept its databases and Log files
-// unless its config said otherwise: the development one, beside the other
-// stores.
 const duckDBDir = "../storage/duckdb/development"
 
-// Load reads the config from the file EVENT_STORE_CONFIG names, or
-// event_store.yml, over the defaults. It exits if the file can't be read or
-// holds a bad value.
 func Load() *Config {
 	configPath := "event_store.yml"
 	if v := os.Getenv("EVENT_STORE_CONFIG"); v != "" {
@@ -225,8 +142,6 @@ func Load() *Config {
 	return cfg
 }
 
-// LoadFile reads the config from the file at path over the defaults. A
-// missing file gives the defaults.
 func LoadFile(path string) (*Config, error) {
 	cfg := Defaults()
 	if err := applyFileConfig(cfg, path); err != nil {
@@ -235,8 +150,6 @@ func LoadFile(path string) (*Config, error) {
 	return cfg, nil
 }
 
-// Defaults is the config with no file, with the ClickHouse password from
-// the environment.
 func Defaults() *Config {
 	return &Config{
 		Port:             "4000",
@@ -246,18 +159,13 @@ func Defaults() *Config {
 		LogsParquetPath:  duckDBDir + "/logs_parquet",
 		SQLitePath:       "../storage/sqlite/development/solid_trace.sqlite3",
 		MessageQueuePath: "../storage/sqlite/development/message_queue.sqlite3",
-		// The name from before the rename of Evidence files, so that an
-		// install that never set artifact_path keeps its files.
-		ArtifactPath: "../storage/evidence/development",
+		ArtifactPath:     "../storage/evidence/development",
 
 		IngestMaxWaiting:   10000,
 		IngestIdleTimeout:  DefaultIngestIdleTimeoutSeconds * time.Second,
 		LogsBinCacheBytes:  DefaultLogsBinCacheMB << 20,
 		LogsHeavyReadSlots: DefaultLogsHeavyReadSlots(runtime.NumCPU()),
 
-		// bin/clickhouse-dev's server. ConfigDir is relative to
-		// event_store/, as the paths above are; in the Docker image, whose
-		// working directory is /app, it is /storage/clickhouse/conf.d.
 		ClickHouse: ClickHouse{
 			Address:   "127.0.0.1:4200",
 			Database:  "solidtrace",
@@ -375,13 +283,6 @@ func applyFileConfig(cfg *Config, path string) error {
 	return nil
 }
 
-// duckDBReleasesLogs works out where a DuckDB release kept logs.duckdb and
-// the Log files, and warns of each DuckDB key in the file.
-//
-// The Log files are at logs_parquet_path, else beside duckdb_path, as that
-// release had them. logs.duckdb is at logs_duckdb_path, else beside
-// duckdb_path, else beside the Log files, where a config with neither key
-// keeps them both.
 func duckDBReleasesLogs(cfg *Config, file *fileConfig) {
 	given := func(value *string) bool { return value != nil && *value != "" }
 	dir := duckDBDir
@@ -420,11 +321,8 @@ func duckDBReleasesLogs(cfg *Config, file *fileConfig) {
 	}
 }
 
-// plainName is a ClickHouse identifier that needs no quoting.
 var plainName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
-// clickHouse reads and checks the clickhouse block over ch's defaults. An
-// empty block leaves them.
 func clickHouse(ch *ClickHouse, node *yaml.Node) error {
 	if node.Kind == yaml.ScalarNode && node.Tag == "!!null" {
 		return nil
@@ -460,15 +358,10 @@ func clickHouse(ch *ClickHouse, node *yaml.Node) error {
 	return nil
 }
 
-// objectStore reads and checks the object_store block, with the keys from
-// the environment.
 func objectStore(node *yaml.Node) (*ObjectStore, error) {
 	if node.Kind == yaml.ScalarNode && node.Tag == "!!null" {
 		return nil, fmt.Errorf("the block is empty; remove it to keep everything on local disk")
 	}
-	// Checked strictly, so that a misspelt key fails rather than being
-	// silently left at its default. The node is decoded in place, so errors
-	// give lines in the file.
 	if err := onlyKnownKeys(node, objectStoreFile{}); err != nil {
 		return nil, err
 	}
@@ -529,8 +422,6 @@ func objectStore(node *yaml.Node) (*ObjectStore, error) {
 	return store, nil
 }
 
-// onlyKnownKeys fails on a key of the mapping node that no yaml tag of
-// fields names. yaml.v3 can only check this when decoding a whole document.
 func onlyKnownKeys(node *yaml.Node, fields any) error {
 	if node.Kind != yaml.MappingNode {
 		return fmt.Errorf("line %d: must be a block of keys", node.Line)
@@ -549,7 +440,6 @@ func onlyKnownKeys(node *yaml.Node, fields any) error {
 	return nil
 }
 
-// hasKey says whether the mapping node has key.
 func hasKey(node *yaml.Node, key string) bool {
 	for i := 0; i < len(node.Content); i += 2 {
 		if node.Content[i].Value == key {

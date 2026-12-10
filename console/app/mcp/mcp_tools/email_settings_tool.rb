@@ -1,15 +1,9 @@
 # frozen_string_literal: true
 
 module McpTools
-  # What the email settings tools share. The settings are the install's, for
-  # every Organization, so they take no Organization, and only an instance
-  # admin reads or changes them (Base#require_instance_admin!), as on
-  # Settings → Email (ADR 0015). The password is never answered: only whether
-  # one is saved, and readable.
   module EmailSettingsTool
     private
 
-    # The settings as Settings → Email shows them, linking to that page.
     def settings_answer(settings = InstanceSetting.current)
       shown = EmailSettingsSerializer.new(settings).as_json
       json(shown.merge(set_up: shown[:problem].nil?), link: instance_page_link(:email_settings))

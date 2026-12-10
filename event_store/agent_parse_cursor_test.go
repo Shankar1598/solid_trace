@@ -4,8 +4,6 @@ import (
 	"testing"
 )
 
-// The parse reads the batches that Agent file processing has inserted into
-// the raw layer, and no further: a Log's raw line is then always there.
 func TestTheParseStopsAtTheCursorOfAgentFileProcessing(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
@@ -17,7 +15,6 @@ func TestTheParseStopsAtTheCursorOfAgentFileProcessing(t *testing.T) {
 	if err := env.AgentFileProcessor.ProcessUntilCaughtUp(); err != nil {
 		t.Fatal(err)
 	}
-	// A unit that is stored in Pebble and not yet inserted.
 	expectStatus(t, uploadUnit(t, env, o.secret, laptopSession, unitUpload{path: "session.jsonl", offset: len(first), body: jsonl(transcript[2])}), 200)
 	if err := env.AgentParser.ProcessUntilCaughtUp(); err != nil {
 		t.Fatal(err)

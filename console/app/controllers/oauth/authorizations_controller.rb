@@ -1,26 +1,6 @@
 # frozen_string_literal: true
 
 module Oauth
-  # The approval page, where a user lets an OAuth client act as them in one
-  # Organization.
-  #
-  # GET checks the client and its redirect URI first: if either is bad, it
-  # shows an error page and never redirects. It then keeps the request as a
-  # PendingRequest, whose key alone goes into the Rails session, and with no
-  # Session sends the browser only to /login, which comes back to the short
-  # path ?request=<key>. A client_id that is an HTTPS URL (a published
-  # description) gets only the form check before sign-in; with a Session,
-  # Console fetches or reads the description (PublishedDescription) and
-  # checks the redirect URI against it, with the error page on a problem.
-  # With a Session it then checks the other parameters (an
-  # error there goes back to the client) and shows the page.
-  #
-  # POST takes only the request's key, the Organization's id and the
-  # decision. Approve makes a Grant and a code; both answers go back to the
-  # redirect URI that GET checked, never to one read from a parameter.
-  # Approve for an Organization with Require two-factor, by a user with no
-  # Two-factor, makes no Grant: it sends them to the Authenticator app
-  # set-up, which comes back to this page (ReturnsToOrganization).
   class AuthorizationsController < ApplicationController
     include ReturnsToOrganization
 
@@ -28,7 +8,6 @@ module Oauth
     skip_before_action :authenticate_user!
     before_action :require_oauth_on
     before_action :resume_session, only: :create
-    # Approve and Deny: 10 in 3 minutes for each user and for each IP address.
     rate_limit to: 10, within: 3.minutes, only: :create, name: "user",
                by: -> { current_user ? "user:#{current_user.id}" : "ip:#{request.remote_ip}" },
                with: -> { error_page(TOO_MANY_DECISIONS, status: :too_many_requests) }
@@ -94,9 +73,6 @@ module Oauth
       error_page(Issuer::OFF_DESCRIPTION) unless issuer.on?
     end
 
-    # The checked request, kept, or nil after an error page. A published
-    # client_id gets only the form check here: Console fetches its
-    # description only after sign-in.
     def start_request
       return start_published_request if PublishedDescription.url?(params[:client_id])
 
@@ -128,10 +104,6 @@ module Oauth
       ).tap { |pending| pending.remember(session) }
     end
 
-    # For a request from a published client_id, after sign-in: the client
-    # with a fresh copy of its description (fetched now if needed), whose
-    # redirect_uris must hold the request's. False after an error page,
-    # which never redirects.
     def published_client_checked(pending)
       return true unless pending.published?
 
@@ -147,15 +119,11 @@ module Oauth
       false
     end
 
-    # Sign-in (password and second step, or a Passkey) comes back to the
-    # short path of the approval page, not to the full authorize URL.
     def send_to_sign_in(pending)
       session[:return_to_after_authenticating] = oauth_authorize_path(request: pending.key)
       redirect_to login_path
     end
 
-    # The first problem with the request's other parameters, as an OAuth
-    # error and its description, or nil.
     def request_problem(pending)
       if pending.response_type.blank?
         [ "invalid_request", "Send response_type=code." ]
@@ -172,14 +140,10 @@ module Oauth
       end
     end
 
-    # The Scopes the request asks for (mcp when it names none), or nil when
-    # one is unknown or is not for OAuth (Scopes::Scope#oauth?).
     def scopes(pending)
       Scopes.requested(pending.scope)
     end
 
-    # The resource the code is for: the request's, when a Scope asked for is
-    # for it, else the Scopes' own; nil when no Scope is for it.
     def resource(pending)
       Scopes.resource_for(scopes(pending), pending.resource, issuer: issuer)
     end
@@ -209,8 +173,6 @@ module Oauth
       }
     end
 
-    # The user's Organizations, the last used one (as `/` opens it) first,
-    # the others by name.
     def organizations_last_used_first
       current_user.organizations_by_name.to_a
         .partition { |organization| organization.id == session[:last_organization_id] }.flatten
@@ -237,9 +199,6 @@ module Oauth
       organization.require_two_factor && !current_user.two_factor?
     end
 
-    # Require two-factor, as on every Console page: no Grant, but the
-    # Authenticator app set-up for the Organization, which comes back to
-    # this approval page once Two-factor is on.
     def send_to_set_up_two_factor(pending, organization)
       keep_return_after_set_up(oauth_authorize_path(request: pending.key), organization)
       redirect_to new_authenticator_app_path(org: organization.slug)

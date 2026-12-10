@@ -10,9 +10,6 @@ import (
 	"github.com/solidtrace/event_store/storage"
 )
 
-// An upload can end between any two lines: the Logs of a transcript are the
-// same wherever the ranges of the parse end.
-
 func toolCall(id, name string) string {
 	return fmt.Sprintf(`{"type":"assistant","uuid":"a-%s","timestamp":"2026-11-20T10:00:05Z","message":{"id":"m-%s","role":"assistant","model":"claude-opus-5-5","content":[{"type":"tool_use","id":%q,"name":%q,"input":{}}]}}`, id, id, id, name)
 }
@@ -21,17 +18,11 @@ func toolResult(id string) string {
 	return fmt.Sprintf(`{"type":"user","uuid":"r-%s","timestamp":"2026-11-20T10:02:01Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":%q,"content":"ok"}]}}`, id, id)
 }
 
-// midTurn is a message that Claude Code delivered in the middle of a turn:
-// its remove line, and then its attachment with the time that the person
-// wrote it.
 var midTurn = []string{
 	`{"type":"queue-operation","operation":"remove","reason":"absorbed_mid_turn","commandUuid":"q1","timestamp":"2026-11-20T10:02:00Z"}`,
 	`{"type":"attachment","uuid":"q","timestamp":"2026-11-20T10:00:07Z","attachment":{"type":"queued_command","prompt":"Also the docs","source_uuid":"q1"}}`,
 }
 
-// logsOf parses the lines with a range that ends after each of cuts lines.
-// The state goes through its stored form between the ranges, as in Pebble,
-// and each range is parsed two times, as after a crash.
 func logsOf(t *testing.T, lines []string, cuts ...int) []models.Log {
 	t.Helper()
 	var logs []models.Log
@@ -150,7 +141,6 @@ func TestAStateStoredBeforeTheOpenCallsIsRead(t *testing.T) {
 	}
 }
 
-// A queued prompt with an image is an array of blocks.
 func TestAQueuedMessageWithAnImageHasItsText(t *testing.T) {
 	queued := `{"type":"attachment","uuid":"q","timestamp":"2026-11-20T10:01:00Z","attachment":{"type":"queued_command","prompt":[` +
 		textBlock("Stop, do the checkout instead") + `,{"type":"image","source":{"type":"base64","media_type":"image/png","data":"AAAA"}}],"source_uuid":"q1"}}`

@@ -33,10 +33,6 @@ const buttonClasses = cva(
   }
 )
 
-/**
- * A button's classes, merged so a variant's border or background wins over
- * the base's: a Link styled as a button gets the same edges as a Button.
- */
 const buttonVariants = (props?: Parameters<typeof buttonClasses>[0]) => cn(buttonClasses(props))
 
 function Button({

@@ -9,17 +9,12 @@ import (
 	"time"
 )
 
-// logCase is one Log a sender sends, and the Log it expects listed back.
 type logCase struct {
 	name   string
 	object string
 	want   listedLog
 }
 
-// storeCases sends each case's Log, marked with its name in a "case"
-// Attribute, to Project 123 in one JSON array, runs Log processing, and checks
-// that each Log is listed as its case expects, apart from its id. It returns
-// the route's counts.
 func storeCases(t *testing.T, env *TestEnv, cases []logCase, extra ...string) logCounts {
 	t.Helper()
 	elements := make([]string, 0, len(cases)+len(extra))
@@ -53,7 +48,6 @@ func storeCases(t *testing.T, env *TestEnv, cases []logCase, extra ...string) lo
 	return counts
 }
 
-// withCase adds a "case" Attribute holding name to a JSON object.
 func withCase(t *testing.T, name, object string) string {
 	t.Helper()
 	quoted, _ := json.Marshal(name)
@@ -157,7 +151,7 @@ func TestLogTimeFormsAndTimesThatBecomeTheReceiptTime(t *testing.T) {
 
 	receivedAt := time.Date(2026, 10, 2, 12, 0, 5, 0, time.UTC)
 	env.Clock.Set(receivedAt)
-	at := time.Date(2026, 10, 2, 11, 59, 30, 0, time.UTC) // 1790942370
+	at := time.Date(2026, 10, 2, 11, 59, 30, 0, time.UTC)
 	replaced := func(original any) listedLog {
 		return listedLog{Time: receivedAt, Attributes: map[string]any{"original.time": original}}
 	}
@@ -233,7 +227,6 @@ func TestAttributesAreFlattenedAndKeepTheirTypes(t *testing.T) {
 	}
 }
 
-// nestedObject returns levels objects, one inside the next, around value.
 func nestedObject(levels int, value string) string {
 	object := value
 	for i := levels; i >= 1; i-- {
@@ -242,8 +235,6 @@ func nestedObject(levels int, value string) string {
 	return object
 }
 
-// manyAttributes returns a JSON object of n numbered Attributes, k0000 = 0
-// and so on.
 func manyAttributes(n int) string {
 	pairs := make([]string, n)
 	for i := range n {
@@ -279,7 +270,6 @@ func TestLogLimitsTruncateAndDropAndTheResponseCountsThem(t *testing.T) {
 		},
 		{
 			"past 1,000 Attributes the excess is dropped",
-			// With the case Attribute, which sorts first, 1,004 in all.
 			strings.Replace(manyAttributes(1004), `"k0000": 0, `, "", 1),
 			listedLog{Time: testNow, Attributes: func() map[string]any {
 				kept := make(map[string]any, 1000)

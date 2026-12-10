@@ -22,8 +22,6 @@ func forgeWorld(t *testing.T, wipRefs string) (*Dispatcher, *fakeforge.Forge) {
 	return d, f
 }
 
-// The Forge of a Project uses the token that an Admin saved in the named
-// connection of the same Organization.
 func TestAProjectsForgeUsesItsConnectionsToken(t *testing.T) {
 	d, f := forgeWorld(t, "")
 	dana := person{id: "1", email: "dana@example.com"}
@@ -44,8 +42,6 @@ func TestAProjectsForgeUsesItsConnectionsToken(t *testing.T) {
 		t.Errorf("the default WIP ref is %s", ref)
 	}
 
-	// The API accepts only the kinds that the Dispatcher knows; a row of
-	// another kind (from a later version) is refused, not used as Bitbucket.
 	if _, err := d.store.saveConnection("7", "gitlab", connection{kind: "gitlab", token: f.Token}, dana, time.Now()); err != nil {
 		t.Fatal(err)
 	}

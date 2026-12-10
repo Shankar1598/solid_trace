@@ -16,9 +16,7 @@ import (
 	"github.com/solidtrace/event_store/models"
 )
 
-// transactionPayload is the part of a Sentry transaction payload that Span
-// processing reads. See
-// https://develop.sentry.dev/sdk/data-model/event-payloads/transaction/
+// See https://develop.sentry.dev/sdk/data-model/event-payloads/transaction/
 type transactionPayload struct {
 	Transaction     string                  `json:"transaction"`
 	TransactionInfo struct{ Source string } `json:"transaction_info"`
@@ -34,8 +32,6 @@ type transactionPayload struct {
 	Spans []spanPayload `json:"spans"`
 }
 
-// spanPayload is a Span as SDKs send it, and the trace context, the
-// segment's own Span.
 type spanPayload struct {
 	TraceID        string                     `json:"trace_id"`
 	SpanID         string                     `json:"span_id"`
@@ -49,22 +45,15 @@ type spanPayload struct {
 	Data           map[string]json.RawMessage `json:"data"`
 }
 
-// rawTransactionAttribute holds the name an Unparameterised Transaction was
-// sent with.
 const rawTransactionAttribute = "transaction.raw"
 
-// errUnreadable marks a Transaction that can't be stored for what it holds.
 var errUnreadable = errors.New("transaction can't be read")
 
-// Spans' times must lie in the days a partition can name, as Logs' must.
 var (
 	firstStorableTime = time.Unix(0, 0).UTC()
 	endOfStorableTime = time.Date(2149, 6, 1, 0, 0, 0, 0, time.UTC)
 )
 
-// spansOf is a Transaction's rows: its segment, then each of its Spans, with
-// each one's self time, group and repeats worked out over the Transaction,
-// since all its Spans arrive together.
 func spansOf(transaction models.Transaction) ([]models.Span, error) {
 	var p transactionPayload
 	if err := json.Unmarshal(transaction.Payload, &p); err != nil {
@@ -121,7 +110,6 @@ func spansOf(transaction models.Transaction) ([]models.Span, error) {
 	return spans, nil
 }
 
-// spanRow is a Span's row before what its Transaction gives it.
 func spanRow(s spanPayload) (models.Span, error) {
 	start, err := timestamp(s.StartTimestamp)
 	if err != nil {
@@ -157,9 +145,7 @@ func spanRow(s spanPayload) (models.Span, error) {
 	}, nil
 }
 
-// timestamp reads a time as SDKs send it: a number of Unix seconds, as
-// sentry-ruby does, or an RFC 3339 string, as sentry-go does. Seconds are
-// read to the microsecond.
+// sentry-ruby sends Unix seconds, and sentry-go an RFC 3339 string.
 func timestamp(raw json.RawMessage) (time.Time, error) {
 	if len(raw) > 0 && raw[0] == '"' {
 		var s string
@@ -176,8 +162,6 @@ func timestamp(raw json.RawMessage) (time.Time, error) {
 	return time.UnixMicro(int64(math.Round(seconds * 1e6))).UTC(), nil
 }
 
-// attributeValue is a tag's or data's value as an Attribute: a string as it
-// is, anything else as its JSON.
 func attributeValue(raw json.RawMessage) string {
 	var s string
 	if json.Unmarshal(raw, &s) == nil {
@@ -186,9 +170,6 @@ func attributeValue(raw json.RawMessage) string {
 	return string(bytes.TrimSpace(raw))
 }
 
-// setSelfTimes sets each Span's self time: its duration less the time its
-// children cover within it. A Span whose parent isn't in its Transaction is
-// the segment's child.
 func setSelfTimes(spans []models.Span) {
 	index := make(map[string]int, len(spans))
 	for i, s := range spans {
@@ -210,8 +191,6 @@ func setSelfTimes(spans []models.Span) {
 	}
 }
 
-// covered is how much of a Span's time its children cover, overlaps counted
-// once.
 func covered(spans []models.Span, parent int, children []int) time.Duration {
 	start, end := spans[parent].Start, spans[parent].Start.Add(spans[parent].Duration)
 	type interval struct{ from, to time.Time }
@@ -243,7 +222,6 @@ func covered(spans []models.Span, parent int, children []int) time.Duration {
 	return total
 }
 
-// Literals a description's group ignores, in the order they are replaced.
 var (
 	quotedLiteral = regexp.MustCompile(`'(?:[^']|'')*'`)
 	uuidLiteral   = regexp.MustCompile(`(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b`)
@@ -252,9 +230,6 @@ var (
 	inList        = regexp.MustCompile(`(?i)\bIN\s*\(\s*\?(?:\s*,\s*\?)*\s*\)`)
 )
 
-// Normalised is a description with its literals replaced by ?: quoted
-// strings, UUIDs, hex ids, numbers, and IN lists of them. A group is of a
-// normalised description.
 func Normalised(description string) string {
 	d := quotedLiteral.ReplaceAllString(description, "?")
 	d = uuidLiteral.ReplaceAllString(d, "?")
@@ -268,7 +243,6 @@ func Normalised(description string) string {
 	return inList.ReplaceAllString(d, "IN (?)")
 }
 
-// group is the group of a Span's op and description: 16 hex digits.
 func group(op, description string) string {
 	h := fnv.New64a()
 	h.Write([]byte(op))

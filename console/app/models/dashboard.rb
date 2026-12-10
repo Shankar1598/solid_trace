@@ -1,27 +1,14 @@
 # frozen_string_literal: true
 
-# A page of charts that belongs to an Organization. Each chart runs a saved
-# Query on one of the Organization's Projects, over the range the page picks:
-# default_range until a member picks another. Its filters are the controls of
-# the bar under its header, whose values the Charts that name them in their
-# Queries ($name) run with (ADR 0014): a filter's default values until a
-# member picks others. Its Sections group its charts under
-# titles; a chart can also be in no Section.
 class Dashboard < ApplicationRecord
   AUTO_REFRESH = %w[off 15s 30s 1m 5m].freeze
-  # A span back from now, as the explorer's links hold a range: 15m, 1h, 7d.
   SPAN = /\A0*[1-9]\d*[mhd]\z/
   MAX_FILTERS = 20
-  # What a Query writes after $.
   FILTER_NAME = /\A[a-z_][a-z0-9_]{0,39}\z/
   MAX_FILTER_LABEL = 100
   MAX_OPTIONS = 200
   MAX_OPTION_TEXT = 200
   MAX_FIELD_NAME = 200
-  # A page's query string holds each filter's values under this and the
-  # filter's name, the key repeated for several values:
-  # ?range=1h&v_service=api&v_service=web. A filter missing from it has its
-  # default values, and a key with only an empty value is All.
   FILTER_KEY_PREFIX = "v_"
   MAX_SECTIONS = 50
 
@@ -46,21 +33,14 @@ class Dashboard < ApplicationRecord
     end
   end
 
-  # Filter values, {name => [values]}, as the keys of a page's query string.
   def self.filter_link_params(values)
     values.transform_keys { |name| "#{FILTER_KEY_PREFIX}#{name}" }
   end
 
-  # The row under every chart of the Section of section_id, or of no Section
-  # when it is nil: where a new chart in it goes.
   def bottom(section_id = nil)
     charts.where(section_id: section_id).maximum(Arel.sql("y + h")) || 0
   end
 
-  # Where a new chart w columns wide goes in the Section of section_id, or in
-  # no Section when it is nil, as [x, y]: beside the last row's charts when
-  # there is space for it, else under every chart. The last row starts at the
-  # largest y, so no chart is below it on the right.
   def place(section_id, w)
     group = charts.where(section_id: section_id).to_a
     return [ 0, 0 ] if group.empty?
@@ -74,11 +54,6 @@ class Dashboard < ApplicationRecord
     filters.map { |filter| filter["name"] }
   end
 
-  # The values of its filters in given, {name => value or [values]}, as
-  # EventStore's parameters, in the filters' order. Names it lacks and empty
-  # values are left out, so EventStore runs those filters as All. With
-  # defaults, a filter whose name given lacks has its default values; one
-  # given "" or [] is still All.
   def filter_values(given, defaults: false)
     given = given.to_h.stringify_keys
     filters.each_with_object({}) do |filter, found|
@@ -88,10 +63,6 @@ class Dashboard < ApplicationRecord
     end
   end
 
-  # The values given for its filters, {name => value or [values]}, as a link
-  # to its page holds them. The link leaves out a filter that given lacks, so
-  # the page opens it on its default values. A filter with default values that
-  # given sets to All gets [""], so the page opens it on All.
   def filter_link_values(given)
     given = given.to_h.stringify_keys
     filters.each_with_object({}) do |filter, link|
@@ -105,8 +76,6 @@ class Dashboard < ApplicationRecord
     end
   end
 
-  # The Project id and field of its filter name when that filter is a select
-  # of a field's values, or nil.
   def field_select(name)
     options = filters.find { |filter| filter["name"] == name }&.dig("options")
     [ options["project_id"], options["field"] ] if options.is_a?(Hash) && options["from"] == "field"
@@ -114,10 +83,6 @@ class Dashboard < ApplicationRecord
 
   private
 
-  # Each filter is {name, label, kind} and, for a select, multiple and
-  # options, and default when it has default values; an empty label is the
-  # name, and other keys go. What isn't a filter, and a search's multiple or
-  # options, are kept for filters_valid to refuse.
   def normalize_filters
     self.filters = filters.map { |filter| normalize_filter(filter) } if filters.is_a?(Array)
   end
@@ -140,17 +105,12 @@ class Dashboard < ApplicationRecord
     normalized
   end
 
-  # Default values are a list of strings, from a string or a list; blank ones go.
-  # Anything else is kept for filters_valid to refuse.
   def normalize_default(default)
     return default unless default.nil? || default.is_a?(String) || (default.is_a?(Array) && default.all?(String))
 
     Array(default).map(&:strip).reject(&:empty?)
   end
 
-  # A fixed list is {from: "list", items: [{label, value}]}, an empty label
-  # being the value. A field's values are {from: "field", project_id, field}:
-  # that field's most common values in that Project.
   def normalize_filter_options(options)
     return options unless options.is_a?(Hash)
 
@@ -172,8 +132,6 @@ class Dashboard < ApplicationRecord
     { "label" => item["label"].to_s.strip.presence || value, "value" => value }
   end
 
-  # Errors name the filter by its place in the list, from 0, as
-  # filters[1].name.
   def filters_valid
     return errors.add(:filters, "must be a list") unless filters.is_a?(Array)
     return errors.add(:filters, "are at most #{MAX_FILTERS}") if filters.size > MAX_FILTERS
@@ -200,8 +158,6 @@ class Dashboard < ApplicationRecord
     end
   end
 
-  # Default values: one for a search or a select of one value, those of a
-  # fixed list's options, each at most MAX_OPTION_TEXT characters.
   def default_valid(filter, at)
     default = filter["default"]
     return errors.add(at.to_sym, "must be a string or a list of strings") unless default.is_a?(Array) && default.all?(String)

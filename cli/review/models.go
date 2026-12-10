@@ -11,13 +11,9 @@ import (
 	"strings"
 )
 
-// defaultModels are the roles of the review skills with their default
-// values, in the order that review models prints them. Each value is a
-// model alias or inherit, and an optional effort. deep-review is a list:
-// one value for each adversary. code-review's models.md shows this table.
 var defaultModels = []struct {
 	role  string
-	value any // a string, or a []string for deep-review
+	value any
 }{
 	{"bugs-and-spec", "inherit high+"},
 	{"tests", "inherit"},
@@ -31,10 +27,6 @@ var defaultModels = []struct {
 	{"acceptance", "sonnet high"},
 }
 
-// RoleModel is the model and the effort of one role, or of one adversary
-// of deep-review (deep-review[1] and on). Model is inherit when the
-// session's alias is not known. Effort is "" only for the sessions role
-// with no effort in its value.
 type RoleModel struct {
 	Role, Model, Effort string
 }
@@ -43,20 +35,10 @@ func (r RoleModel) String() string {
 	return strings.TrimSpace(r.Role + " " + r.Model + " " + r.Effort)
 }
 
-// Inherit is the model alias ("" when it is not known) and the effort of
-// the session that runs the review, for inherit. An effort that is not
-// one of the levels, such as "", is high.
 type Inherit struct {
 	Alias, Effort string
 }
 
-// ReviewModels gives the model and the effort of each role: its value in
-// the [models] table of the review.toml text config, else its default. A
-// value that is not valid gives the default, with a problem. inherit is
-// the session's alias and, when the value has no effort, its effort. An
-// effort with +, such as high+, is that effort or the session's, the
-// higher of the two. A model with no effort runs at high, but the sessions
-// role gets an effort only from its value.
 func ReviewModels(config string, s Inherit) ([]RoleModel, []string) {
 	if !slices.Contains(blockEfforts, s.Effort) {
 		s.Effort = "high"
@@ -89,16 +71,11 @@ func ReviewModels(config string, s Inherit) ([]RoleModel, []string) {
 	return out, problems
 }
 
-// setting is one value of a role: a model alias or inherit, and an effort
-// ("" when the value has none). atLeast is the + of an effort such as
-// high+: the session's effort when it is higher.
 type setting struct {
 	model, effort string
 	atLeast       bool
 }
 
-// parseSettings gives the settings of a role's value: a string, or a list
-// of one or more strings. ok is false when a setting is not valid.
 func parseSettings(v any) (settings []setting, ok bool) {
 	values, isList := v.([]string)
 	if text, isText := v.(string); isText {
@@ -146,8 +123,6 @@ func (v setting) resolve(role string, effortOnlyFromValue bool, s Inherit) RoleM
 	return r
 }
 
-// SessionAlias is the model alias (opus, sonnet, haiku or fable) of the
-// latest assistant line of a transcript, or "" when no line has one.
 func SessionAlias(transcript io.Reader) (string, error) {
 	var alias string
 	err := eachLine(transcript, func(l line) {
@@ -165,13 +140,8 @@ func SessionAlias(transcript io.Reader) (string, error) {
 	return alias, err
 }
 
-// modelAlias finds the alias in a model id, such as claude-opus-5-5.
 var modelAlias = regexp.MustCompile(`claude-(?:[0-9]+-)*(opus|sonnet|haiku|fable)\b`)
 
-// modelsTable reads the keys of the [models] table of a TOML text. A
-// value is a string, a list of strings, or a tomlOther. It reads only
-// the TOML that review.toml uses; a line of the table that it cannot
-// read is a problem.
 func modelsTable(text string) (map[string]any, []string) {
 	set := map[string]any{}
 	var problems []string
@@ -191,7 +161,6 @@ func modelsTable(text string) (map[string]any, []string) {
 		key, value, ok := strings.Cut(l, "=")
 		key = strings.Trim(strings.TrimSpace(key), `"'`)
 		value = strings.TrimSpace(value)
-		// A list can go on over more lines, up to its closing bracket.
 		for ok && strings.HasPrefix(value, "[") && !strings.HasSuffix(value, "]") && i+1 < len(lines) {
 			i++
 			value = strings.TrimSpace(value + " " + withoutComment(lines[i]))
@@ -206,8 +175,6 @@ func modelsTable(text string) (map[string]any, []string) {
 	return set, problems
 }
 
-// tomlOther is a TOML value that is not a string or a list of strings,
-// such as a number.
 type tomlOther string
 
 func tomlValue(s string) (any, error) {
@@ -245,8 +212,6 @@ func tomlValue(s string) (any, error) {
 	return list, nil
 }
 
-// tomlString reads the string at the start of s, and gives the text after
-// it.
 func tomlString(s string) (string, string, error) {
 	if strings.HasPrefix(s, "'") {
 		end := strings.IndexByte(s[1:], '\'')
@@ -270,7 +235,6 @@ func tomlString(s string) (string, string, error) {
 	return "", "", errors.New("no closing quote")
 }
 
-// withoutComment is a line with no # comment. A # in a string stays.
 func withoutComment(l string) string {
 	var quote byte
 	for i := 0; i < len(l); i++ {

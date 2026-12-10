@@ -6,7 +6,6 @@ import ApprovalChoices, { type ApprovalOrganization } from '@/components/oauth/A
 type Props = {
   request: string
   client: { name: string; name_note: string }
-  // When and from which IP address the program asked for the code.
   asked_at: string
   asked_from: string
   organizations: ApprovalOrganization[]
@@ -14,11 +13,6 @@ type Props = {
   revoke_hint: string
 }
 
-// The device page after a right code (Oauth::DevicesController): the same
-// content as the approval page, and when and from where the program asked,
-// so the user can tell their own program from another person's. The form
-// sends only the pending request's key, the Organization's id and the
-// decision; the program then gets its answer when it polls.
 export default function DeviceApproval({ request, client, asked_at, asked_from, organizations, no_organization, revoke_hint }: Props) {
   const [processing, setProcessing] = useState(false)
 

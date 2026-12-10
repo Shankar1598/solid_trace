@@ -20,26 +20,13 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// The Linear app's install.
 const (
-	// LinearAuthorizeURL is Linear's approval page.
 	LinearAuthorizeURL = "https://linear.app/oauth/authorize"
-	// LinearCallbackPort is the default loopback port of the app's
-	// callback URL, http://localhost:<port>/callback.
 	LinearCallbackPort = 47615
-	// linearScope lets the app read the tickets, set their status and
-	// comment on them.
-	linearScope = "read,write"
-	// linearWait is how long the CLI waits for the approval.
-	linearWait = 10 * time.Minute
+	linearScope        = "read,write"
+	linearWait         = 10 * time.Minute
 )
 
-// addLinear is 'connections add linear NAME --client-id ID', with the
-// app's client secret on stdin. It opens Linear's approval page with
-// actor=app, so that what the factory does shows as the app, gets the
-// code at its loopback callback URL, and gives the code to the
-// Dispatcher, which exchanges it for the tokens. The tokens never reach
-// this machine.
 func addLinear(ctx context.Context, args []string, env Env) int {
 	const use = "solidtrace connections add linear NAME --client-id ID [--team KEY] [--port PORT] < CLIENT_SECRET"
 	flags := flag.NewFlagSet("connections add", flag.ContinueOnError)
@@ -136,15 +123,11 @@ func randomText() string {
 	return base64.RawURLEncoding.EncodeToString(b)
 }
 
-// approval is the code of an approval, or why there is none.
 type approval struct {
 	code string
 	err  error
 }
 
-// linearCallback answers the first redirect with the right state, and
-// sends its result. A redirect with a wrong state is refused and the wait
-// goes on, so another program on the machine cannot end the install.
 func linearCallback(state string, results chan<- approval) http.Handler {
 	var mu sync.Mutex
 	done := false

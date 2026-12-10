@@ -12,11 +12,6 @@ import (
 	"syscall"
 )
 
-// runSetupCommand runs the factory file's setup command with sh -c in
-// the agent's working directory as the run user, after the checkout and
-// before the harness. It runs in the Execution's kill boundary, so a process that it
-// leaves goes at the end. A stop or a limit (ctx) kills its process
-// group. A failure gives the exit status and the end of the output.
 func (e *execution) runSetupCommand(ctx context.Context, environ []string) error {
 	cmd := exec.CommandContext(ctx, "sh", "-c", e.task.Setup)
 	cmd.Dir = e.workDir
@@ -24,13 +19,9 @@ func (e *execution) runSetupCommand(ctx context.Context, environ []string) error
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	e.runUser.start(cmd)
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
-	// A process that the command leaves can hold the output open.
 	cmd.WaitDelay = gitWait
 	var out bytes.Buffer
 	cmd.Stdout = io.MultiWriter(&out, e.log)
-	// A dev environment's setup command starts its background work and
-	// returns. That work keeps its output: a file, not a pipe that closes
-	// when the command returns.
 	var log *os.File
 	if e.environment() {
 		var err error

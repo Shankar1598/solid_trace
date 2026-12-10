@@ -1,10 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { refusalView, type Refusal } from './refusal'
 
-// What the explorer shows in place of results when EventStore refuses a run:
-// the why, the estimate against the budget, ways to read less, and Run anyway.
-
-/** A search over a week of a busy Project, refused for reading 12.3 GiB, as EventStore writes it. */
 const overBudget: Refusal = {
   message: [
     'Not run: this Query matches text (search, contains, startswith or =~ on message, or a function of message), so it reads the text of every Log that its '
@@ -34,12 +30,10 @@ describe('a refusal in the explorer', () => {
   it('says why, sets the estimate against the budget, and offers a range, the busiest files and Run anyway', () => {
     const view = refusalView(overBudget)
 
-    // The rest of the message is the buttons below it.
     expect(view.message).toBe(
       'Not run: this Query matches text (search, contains, startswith or =~ on message, or a function of message), so it reads the text of every Log that its '
         + 'filters on service and file keep: about 12.3 GiB in 31.2M Logs from 2026-10-23T09:00:00Z to 2026-10-30T09:00:00Z, past the '
         + '4 GiB a Query that matches text may read.')
-    // Figures as EventStore writes them, to a tenth, so they agree with the message.
     expect(view.estimate).toEqual({ bytes: '12.3 GiB', logs: '31.2M Logs', budget: '4 GiB', budgetShare: expect.closeTo(0.3226, 3) })
     expect(view.range).toEqual({
       range: { kind: 'absolute', from: new Date('2026-10-28T07:12:00Z'), to: new Date('2026-10-30T09:00:00Z') },
@@ -48,7 +42,6 @@ describe('a refusal in the explorer', () => {
     })
     expect(view.files).toEqual([
       { service: 'indexer', file: 'production.log', logs: '20.1M Logs', bytes: '8.4 GiB' },
-      // Logs with no file can't be filtered on: file == "" misses them.
       { service: 'web', file: null, logs: '3M Logs', bytes: '858.3 MiB' },
     ])
     expect(view.runAnyway).toBe(true)

@@ -4,13 +4,6 @@ import { ADMIN, ORG, PROJECT } from '../support/data'
 import { factoryFlow } from '../support/factoryFlow'
 import { rails } from '../support/rails'
 
-// The Factory memory through the real Dispatcher and the real wrapper,
-// against this stack's Console and EventStore (the flow stack). The
-// scripted Claude Code reads autoMemoryDirectory from its --settings file.
-// Run A's agent writes db.md into that folder. Run B of the same Project
-// starts after A ends: its agent finds db.md and its MEMORY.md line, and
-// the Dispatcher's history has db.md version 1 by Run A.
-
 const ENTRY = 'flows.example/flowteam/*'
 const flow = factoryFlow('factory-memory-sync', ENTRY)
 const REPOSITORY = `bitbucket.org/example/${PROJECT}`
@@ -79,7 +72,6 @@ test('what Run A saves in its memory folder, Run B of the same Project reads', a
   expect(output).toContain(`== db.md\n${DB}`)
   expect(output).toContain('== MEMORY.md\n- [db](db.md) — the tests need make dbz first\n')
 
-  // The history, as Console reads it from the Dispatcher.
   const memory = JSON.parse(rails(`
     org = Organization.find_by!(slug: ${JSON.stringify(ORG)})
     admin = User.find_by!(email: ${JSON.stringify(ADMIN.email)})

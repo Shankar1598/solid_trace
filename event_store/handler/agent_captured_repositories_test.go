@@ -13,7 +13,6 @@ import (
 	"github.com/solidtrace/event_store/storage"
 )
 
-// olderConsoleSettings is a Console whose database has no task lists yet.
 type olderConsoleSettings struct{ AgentSettings }
 
 func (olderConsoleSettings) CapturedRepositories(int64) ([]string, error) {
@@ -26,8 +25,6 @@ func (olderConsoleSettings) TaskListRepositories(int64) ([]string, error) {
 	return nil, fmt.Errorf("%w: no such column: task_list_repositories", storage.ErrNoTaskLists)
 }
 
-// lockedConsoleSettings is a Console whose database fails the read of the
-// task lists.
 type lockedConsoleSettings struct{ olderConsoleSettings }
 
 func (lockedConsoleSettings) TaskListRepositories(int64) ([]string, error) {
@@ -70,8 +67,6 @@ func TestCapturedRepositoriesAnswersWithNoTaskListsWhenConsoleHasNone(t *testing
 	}
 }
 
-// The CLI keeps an answer for 10 minutes: an empty list for a failed read
-// would tell no agent to keep its tasks in that time.
 func TestCapturedRepositoriesFailsWhenTheTaskListsCannotBeRead(t *testing.T) {
 	status, body := getCapturedRepositories(t, lockedConsoleSettings{})
 	if status != fiber.StatusInternalServerError || body.Captured != nil || body.TaskLists != nil {

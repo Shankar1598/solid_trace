@@ -2,8 +2,6 @@
 
 require "test_helper"
 
-# A Project's Log transform versions: the newest is current, each keeps who
-# saved it until that user is gone, and they go with their Project.
 class LogTransformVersionTest < ActiveSupport::TestCase
   setup do
     @project = create(:project)

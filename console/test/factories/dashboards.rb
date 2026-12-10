@@ -19,7 +19,6 @@ FactoryBot.define do
     query { "['#{project.slug}']\n| summarize count() by bin_auto(time)" }
     viz { "line" }
 
-    # A Text block: Markdown, with no Project, Query or title.
     trait :text do
       viz { "text" }
       project { nil }
@@ -28,7 +27,6 @@ FactoryBot.define do
       text { "**Read me** first." }
     end
 
-    # A SQL Chart: ClickHouse SQL in query.
     trait :sql do
       language { "sql" }
       query { "SELECT level, count() AS n FROM logs WHERE (empty({level:Array(String)}) OR level IN {level:Array(String)}) GROUP BY level" }

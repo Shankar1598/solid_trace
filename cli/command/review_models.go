@@ -14,12 +14,8 @@ import (
 	"github.com/solidtrace/cli/review"
 )
 
-// reviewModelsFile is the review configuration of a repository, at its
-// git top level.
 const reviewModelsFile = ".solidtrace/review.toml"
 
-// reviewModels prints the model and the effort of each role of the review
-// skills, one line for each role and each adversary of deep-review.
 func reviewModels(ctx context.Context, args []string, env Env) int {
 	flags := flag.NewFlagSet("review models", flag.ContinueOnError)
 	flags.SetOutput(env.Stderr)
@@ -57,8 +53,6 @@ func reviewModels(ctx context.Context, args []string, env Env) int {
 	return 0
 }
 
-// readReviewConfig is the text of the review configuration of the git
-// repository of dir, or "" when it has none or dir is not in one.
 func readReviewConfig(ctx context.Context, dir string) (string, error) {
 	if dir == "" {
 		dir = "."

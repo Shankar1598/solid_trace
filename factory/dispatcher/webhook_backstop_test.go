@@ -18,20 +18,17 @@ func TestAtStartTheDispatcherReconcilesEachConnection(t *testing.T) {
 	reconciledOf(t, env, "tickets", "")
 	reconciledOf(t, env, "other", "")
 
-	env.Source.Change("tickets", "T-1") // a change while the Dispatcher is down
+	env.Source.Change("tickets", "T-1")
 	env.Restart()
 	r, ok := env.Source.WaitFor(func(r fakesource.Reconcile) bool { return r.Connection == "tickets" && len(r.Acted) > 0 })
 	if !ok || r.Entity != "" {
 		t.Fatalf("no reconcile step of tickets acted on the change at start: %+v", env.Source.Reconciles())
 	}
-	// The reconcile of other at start can come after the one of tickets.
 	waitForSteps(t, env, "other", "", 2)
 	settle()
 	if n := stepsOf(env, "other", ""); n != 2 {
 		t.Errorf("other has %d reconcile steps of the whole connection, want 2 (one each start)", n)
 	}
-	// The reconcile at start is not a backstop: a change from while the
-	// Dispatcher was down gives no warning.
 	for _, ev := range env.SolidTrace.RunEvents() {
 		if strings.Contains(ev["message"].(string), "backstop") {
 			t.Errorf("the reconcile at start warned: %v", ev)
@@ -44,7 +41,6 @@ func TestABackstopThatFindsAChangeWithNoWebhookWritesAWarningWithTheTimeOfTheLas
 	path := env.WebhookConnection("tickets", secret)
 	reconciledOf(t, env, "tickets", "")
 
-	// A change that a webhook announces gives no warning at the backstop.
 	env.Source.Change("tickets", "T-1")
 	deliver(t, env, path, "d-1", "T-1")
 	reconciledOf(t, env, "tickets", "T-1")
@@ -56,8 +52,6 @@ func TestABackstopThatFindsAChangeWithNoWebhookWritesAWarningWithTheTimeOfTheLas
 		t.Fatalf("a backstop that found nothing new warned")
 	}
 
-	// A change that no webhook announces: the next backstop acts on it and
-	// warns with the time of the last webhook.
 	env.Source.Change("tickets", "T-2")
 	env.Clock.Advance(fakesource.Backstop - time.Second)
 	settle()
@@ -94,7 +88,7 @@ func TestAWebhookThatArrivesWhileTheBackstopRunsSuppressesItsWarning(t *testing.
 	defer release()
 	env.Source.Change("tickets", "T-1")
 	env.Clock.Advance(fakesource.Backstop)
-	settle() // the backstop step is queued and waits
+	settle()
 	deliver(t, env, path, "d-1", "T-1")
 	release()
 	waitForSteps(t, env, "tickets", "", 2)
@@ -104,9 +98,6 @@ func TestAWebhookThatArrivesWhileTheBackstopRunsSuppressesItsWarning(t *testing.
 	}
 }
 
-// A connection with no webhook secret verifies no webhook (a poll-only
-// connection): its backstop finds each change, and that is no sign that
-// its webhooks stopped.
 func TestABackstopOfAConnectionWithNoWebhookSecretDoesNotWarn(t *testing.T) {
 	env := factorytest.New(t)
 	env.WebhookConnection("polled", "")
@@ -122,9 +113,6 @@ func TestABackstopOfAConnectionWithNoWebhookSecretDoesNotWarn(t *testing.T) {
 	}
 }
 
-// A webhook announced the change, but its own step failed: the next
-// backstop acts on the change and does not warn, because the webhooks
-// work. A change after that with no webhook still warns.
 func TestABackstopAfterAFailedWebhookStepDoesNotWarnOfTheAnnouncedChange(t *testing.T) {
 	env := factorytest.New(t)
 	path := env.WebhookConnection("tickets", secret)
@@ -152,11 +140,6 @@ func TestABackstopAfterAFailedWebhookStepDoesNotWarnOfTheAnnouncedChange(t *test
 	}
 }
 
-// A webhook's step for one entity is not a step of the whole connection:
-// it does not move the time from which the next backstop counts the
-// announcements. Here T-1's webhook came after the previous whole step
-// and its own step failed; a later webhook step for T-2 must not make
-// the backstop count from after T-1's announcement.
 func TestAWebhookStepForOneEntityDoesNotMoveTheTimeOfTheBackstop(t *testing.T) {
 	env := factorytest.New(t)
 	path := env.WebhookConnection("tickets", secret)
@@ -184,9 +167,6 @@ func TestAWebhookStepForOneEntityDoesNotMoveTheTimeOfTheBackstop(t *testing.T) {
 	}
 }
 
-// An announcement counts only from the previous step of the whole
-// connection on: a webhook of T-1 before that step does not hide a later
-// change of T-1 that no webhook announced.
 func TestAnAnnouncementBeforeThePreviousBackstopDoesNotHideALaterChange(t *testing.T) {
 	env := factorytest.New(t)
 	path := env.WebhookConnection("tickets", secret)
@@ -201,7 +181,7 @@ func TestAnAnnouncementBeforeThePreviousBackstopDoesNotHideALaterChange(t *testi
 		t.Fatalf("a backstop that found nothing new warned")
 	}
 
-	env.Source.Change("tickets", "T-1") // the webhooks stopped
+	env.Source.Change("tickets", "T-1")
 	env.Clock.Advance(fakesource.Backstop)
 	if w := env.WaitForWarning("found a change that no webhook announced"); w["factory.entities"] != "T-1" {
 		t.Errorf("the warning is %v, want one for T-1", w)
@@ -322,7 +302,6 @@ func TestAnAdminSetsAWebhookSecretWithTheCLIAndNoAnswerGivesIt(t *testing.T) {
 			t.Errorf("%s: %d %s, want %d", name, a.Status, a.Body, c.want)
 		}
 	}
-	// A new token keeps the webhook secret.
 	mustCLIIn(t, dana, "fake-token-2\n", "connections", "set", "tickets", "--kind", fakesource.Kind)
 	if a := env.Webhook(path, factorytest.FakeDelivery("the-secret-from-the-service", "d-2", raw), raw); a.Status != http.StatusOK {
 		t.Errorf("a webhook after a new token: %d %s, want 200", a.Status, a.Body)

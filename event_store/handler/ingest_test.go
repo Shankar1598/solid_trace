@@ -11,9 +11,6 @@ import (
 	"github.com/solidtrace/event_store/storage"
 )
 
-// Sentry SDKs retry no status, so these codes only decide what the SDK logs
-// and whether it backs off. A 429 would pause the SDK for 60s. Every 503
-// tells the sender to retry in a few seconds; nothing else does.
 func TestRenderIngestErrorStatus(t *testing.T) {
 	logger.Init()
 

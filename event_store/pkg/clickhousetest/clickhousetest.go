@@ -1,15 +1,3 @@
-// Package clickhousetest gives a Go test package a database of its own on
-// the dev ClickHouse that bin/clickhouse-dev starts.
-//
-// A package that reaches ClickHouse runs its tests through Main:
-//
-//	func TestMain(m *testing.M) { os.Exit(clickhousetest.Main(m)) }
-//
-// Its database, named after the worktree and the package's directory, is made
-// fresh before the tests and dropped after them, so packages and worktrees
-// can test at once. Config is how EventStore reaches it; Empty makes it fresh
-// again within the run, for a test that starts from nothing. Reset gives each
-// test a migrated database with no rows, and runs the migrations only once.
 package clickhousetest
 
 import (
@@ -28,11 +16,8 @@ import (
 	"github.com/solidtrace/event_store/config"
 )
 
-// database is the package's database, set by Main.
 var database string
 
-// Main makes the calling package's database fresh, runs its tests and drops
-// the database, returning the exit code for os.Exit.
 func Main(m *testing.M) int {
 	_, file, _, ok := runtime.Caller(1)
 	if !ok {
@@ -51,9 +36,6 @@ func Main(m *testing.M) int {
 	return code
 }
 
-// Config is the package's database on the dev ClickHouse, as EventStore's
-// clickhouse block would give it. It has no ConfigDir: tests leave the
-// server's storage policy alone.
 func Config() config.ClickHouse {
 	if database == "" {
 		panic("clickhousetest: call clickhousetest.Main from the package's TestMain")
@@ -66,8 +48,6 @@ func Config() config.ClickHouse {
 	}
 }
 
-// Empty drops the package's database and makes it again, with no tables and
-// no SQL users.
 func Empty(t testing.TB) {
 	t.Helper()
 	schema = nil
@@ -76,10 +56,6 @@ func Empty(t testing.TB) {
 	}
 }
 
-// drop drops db, and the SQL users, row policies and settings profile that
-// storage.ClickHouseSQL makes for its Projects, which are the server's, not
-// the database's: they are named after it, as <db>_sql and <db>_sql_<id>.
-// With again set, it makes db again.
 func drop(db string, again bool) error {
 	conn, err := open()
 	if err != nil {
@@ -104,10 +80,7 @@ func drop(db string, again bool) error {
 	return nil
 }
 
-// dropSQLUsers is the statements that drop db's SQL users, row policies and
-// settings profile.
 func dropSQLUsers(ctx context.Context, conn driver.Conn, db string) ([]string, error) {
-	// Every name is plain: [a-z0-9_].
 	var statements []string
 	rows, err := conn.Query(ctx, `
 		SELECT concat('DROP ROW POLICY IF EXISTS ', short_name, ' ON ', database, '.', table)
@@ -131,7 +104,6 @@ func dropSQLUsers(ctx context.Context, conn driver.Conn, db string) ([]string, e
 	return statements, rows.Err()
 }
 
-// bin/clickhouse-dev's server and EventStore's user on it.
 const (
 	devAddress = "127.0.0.1:4200"
 	devUser    = "solidtrace"
@@ -139,10 +111,7 @@ const (
 
 var notPlain = regexp.MustCompile(`[^a-z0-9_]+`)
 
-// databaseName names the database of the test package whose file is
-// file: test_<worktree>_<package directory>, the root package as main.
 func databaseName(file string) string {
-	// This file is <checkout>/event_store/pkg/clickhousetest/clickhousetest.go.
 	_, self, _, _ := runtime.Caller(0)
 	eventStore := filepath.Dir(filepath.Dir(filepath.Dir(self)))
 	worktree := filepath.Base(filepath.Dir(eventStore))
@@ -154,7 +123,6 @@ func databaseName(file string) string {
 	return strings.Trim(notPlain.ReplaceAllString(strings.ToLower(name), "_"), "_")
 }
 
-// open connects to the dev ClickHouse as EventStore's user.
 func open() (driver.Conn, error) {
 	return clickhouse.Open(&clickhouse.Options{
 		Addr:        []string{devAddress},

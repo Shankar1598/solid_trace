@@ -213,7 +213,6 @@ umask 077
 mkdir -p "$SCRIPTS" "$SECRETS"
 FROM=1
 
-# The usage text is the comment at the top of the stages.
 usage() { awk '/^# The factory.s Nomad cluster on Google Cloud/{p=1} p&&/^#/{sub(/^# ?/,""); print; next} p{exit}' "${BASH_SOURCE[0]}"; }
 
 while (($#)); do
@@ -225,19 +224,14 @@ while (($#)); do
 done
 [[ "$FROM" =~ ^[0-9]+$ ]] || { echo "gcp-wizard: --from needs a stage number" >&2; exit 2; }
 
-# The values of an earlier run, without eval.
 if [[ -f "$ENV_FILE" ]]; then
   while IFS= read -r line; do
     [[ "$line" =~ ^([A-Z_][A-Z0-9_]*)=(.*)$ ]] && printf -v "${BASH_REMATCH[1]}" '%s' "${BASH_REMATCH[2]}"
   done < "$ENV_FILE"
 fi
 
-# ── Helpers of this wizard ────────────────────────────────────────────────
-
-# remember KEY... writes each value to the values file.
 remember() { local k; for k; do write_env "$k" "${!k}"; done; }
 
-# need KEY... stops when a value from an earlier stage is missing.
 need() {
   local k
   for k; do
@@ -245,7 +239,6 @@ need() {
   done
 }
 
-# ask_default KEY "Prompt" DEFAULT is ask, with DEFAULT when there is no saved value.
 ask_default() {
   local key="$1" prompt="$2" def="$3" input
   if _existing "$key" >/dev/null; then
@@ -262,7 +255,6 @@ ask_default() {
   printf -v "$key" '%s' "${input:-$def}"
 }
 
-# begin "Name" starts a stage, or returns 1 to skip it before --from.
 begin() {
   if (( _STAGE_INDEX + 1 < FROM )); then
     _STAGE_INDEX=$((_STAGE_INDEX + 1))
@@ -277,7 +269,6 @@ show_cmd() {
   printf '\n'
 }
 
-# show_script FILE prints a script that a command sends to a VM.
 show_script() {
   printf '  %sThe script %s:%s\n' "$DIM" "$1" "$RESET"
   sed 's/^/    │ /' "$1"
@@ -297,7 +288,6 @@ choose() {
   done
 }
 
-# run_cmd "What it does" "command": shows the command, then runs it, waits for you, or skips.
 run_cmd() {
   local what="$1" cmd="$2" rc
   printf '\n'; step "$what"
@@ -323,7 +313,6 @@ run_cmd() {
   done
 }
 
-# run_capture KEY "What it does" "command" [secret]: the command's output becomes KEY.
 run_capture() {
   local key="$1" what="$2" cmd="$3" secret="${4:-}" out rc
   printf '\n'; step "$what"
@@ -353,7 +342,6 @@ run_capture() {
   done
 }
 
-# new_script NAME KEY... < body: writes $SCRIPTS/NAME.sh, with the values first.
 new_script() {
   local name="$1" k
   shift
@@ -365,19 +353,16 @@ new_script() {
   } > "$SCRIPT"
 }
 
-# embed DEST MODE < content: script text that writes content to DEST on the VM.
 embed() {
   printf "install -D -m %s /dev/stdin %q <<'__FACTORY_FILE__'\n" "$2" "$1"
   cat
   printf '__FACTORY_FILE__\n'
 }
 
-# on_vm SSH SCRIPT: the command that copies SCRIPT to a VM and runs it there as root.
 on_vm() {
   printf "%s 'f=\$(mktemp) && cat >\"\$f\" && sudo bash \"\$f\"; rc=\$?; rm -f \"\$f\"; exit \$rc' < %s" "$1" "$2"
 }
 
-# The host and port of a URL, with the scheme's port when it has none.
 url_host() { local u="${1#*://}"; u="${u%%/*}"; printf '%s' "${u%%:*}"; }
 url_port() {
   local u="${1#*://}"; u="${u%%/*}"
@@ -386,7 +371,6 @@ url_port() {
   else printf 80; fi
 }
 
-# fw NAME ARGS...: make a firewall rule when it is not there.
 fw() {
   local name="$1"; shift
   printf 'gcloud compute firewall-rules describe %s --project %s >/dev/null 2>&1 ||\n  gcloud compute firewall-rules create %s --project %s --network %s \\\n    %s' \
@@ -395,11 +379,8 @@ fw() {
 
 agent_ssh() { printf 'gcloud compute ssh %s --zone %s --project %s --tunnel-through-iap --' "$AGENT_VM" "$AGENT_ZONE" "$PROJECT"; }
 
-# ──────────────────────────────────────────────────────────────────────────
-
 banner "The factory's Nomad cluster on Google Cloud"
 
-# ── 1 ─────────────────────────────────────────────────────────────────────
 if begin "Google Cloud: the project, the APIs and the release"; then
   say "This wizard makes the factory's Nomad cluster: one Nomad server with the Dispatcher"
   say "and Squid, one agent VM, one Claude account, and a first Run that opens a PR."
@@ -426,7 +407,6 @@ if begin "Google Cloud: the project, the APIs and the release"; then
   remember RELEASE
 fi
 
-# ── 2 ─────────────────────────────────────────────────────────────────────
 if begin "Your SolidTrace, and where the server runs"; then
   need PROJECT
   ask SOLIDTRACE_VM "The name of the VM that runs SolidTrace (Console and EventStore):"
@@ -471,7 +451,6 @@ if begin "Your SolidTrace, and where the server runs"; then
   remember SERVER_MODE
 fi
 
-# ── 3 ─────────────────────────────────────────────────────────────────────
 if begin "The server VM, and how the wizard reaches it"; then
   need PROJECT SOLIDTRACE_VM SOLIDTRACE_ZONE SOLIDTRACE_SUBNET SOLIDTRACE_IP SERVER_MODE
   if [[ "$SERVER_MODE" == own ]]; then
@@ -514,7 +493,6 @@ if begin "The server VM, and how the wizard reaches it"; then
   run_cmd "Check that ssh and sudo work on the server VM" "$SERVER_SSH sudo true"
 fi
 
-# ── 4 ─────────────────────────────────────────────────────────────────────
 if begin "The firewall rules and the agent VMs' service account"; then
   need PROJECT SOLIDTRACE_NETWORK SERVER_IP SERVER_MODE SERVER_SSH_MODE SOLIDTRACE_IP
   say "Agent VMs get the tag factory-agent, the server VM the tag factory-server, on the network"
@@ -549,7 +527,6 @@ if begin "The firewall rules and the agent VMs' service account"; then
   gcloud iam service-accounts create factory-agent --display-name='Factory agent VMs' --project $PROJECT"
 fi
 
-# ── 5 ─────────────────────────────────────────────────────────────────────
 if begin "The server VM: Docker, Nomad and the Nomad server"; then
   need SERVER_IP SERVER_MODE SERVER_SSH SUBNET_RANGE
   new_script server-nomad SERVER_IP SERVER_MODE SUBNET_RANGE IAP_RANGE <<'EOF'
@@ -608,7 +585,6 @@ EOF
   run_cmd "Run the script on the server VM" "$(on_vm "$SERVER_SSH" "$SCRIPT")"
 fi
 
-# ── 6 ─────────────────────────────────────────────────────────────────────
 if begin "Nomad: the ACLs, the node pool and the Dispatcher's Nomad token"; then
   need SERVER_IP SERVER_SSH
   new_script server-acl SERVER_IP <<'EOF'
@@ -628,7 +604,6 @@ EOF
     printf '%s\n' 'node_pool "standard" {' '  description = "The standard machine kind"' '}' |
       embed /etc/solid-trace-factory/nomad/standard.pool.hcl 644
     embed /etc/solid-trace-factory/nomad/dispatcher-policy.hcl 644 < "$REF/nomad/dispatcher-policy.hcl"
-    # Two small commands for later stages, with the management token from its root-only file.
     embed /usr/local/sbin/factory-nomad 700 <<EOF2
 #!/bin/sh
 # Nomad's CLI with the management token (factory/setup/gcp-wizard).
@@ -661,7 +636,6 @@ EOF
   run_cmd "Run the script on the server VM" "$(on_vm "$SERVER_SSH" "$SCRIPT")"
 fi
 
-# ── 7 ─────────────────────────────────────────────────────────────────────
 if begin "Squid: the agent VMs' only way out"; then
   need SERVER_IP SERVER_SSH SUBNET_RANGE INGEST_URL
   ingest_host="$(url_host "$INGEST_URL")"; ingest_port="$(url_port "$INGEST_URL")"
@@ -689,7 +663,6 @@ EOF
     embed /etc/systemd/system/squid-allowlist.path 644 < "$REF/systemd/squid-allowlist.path"
     embed /etc/systemd/system/squid-allowlist.service 644 < "$REF/systemd/squid-allowlist.service"
     cat <<'EOF'
-# The Dispatcher writes this file later; until then it is the default list.
 if [ ! -s /etc/squid/factory/allowlist.txt ]; then
   cp /etc/solid-trace-factory/default-allowlist.txt /etc/squid/factory/allowlist.txt
 fi
@@ -709,7 +682,6 @@ EOF
   run_cmd "Run the script on the server VM" "$(on_vm "$SERVER_SSH" "$SCRIPT")"
 fi
 
-# ── 8 ─────────────────────────────────────────────────────────────────────
 if begin "The agent VM"; then
   need PROJECT SOLIDTRACE_ZONE SOLIDTRACE_SUBNET
   say "One Run takes the whole VM. It has no external address and a service account with no"
@@ -730,7 +702,6 @@ if begin "The agent VM"; then
   run_cmd "Check that ssh through IAP and sudo work on the agent VM" "$(agent_ssh) sudo true"
 fi
 
-# ── 9 ─────────────────────────────────────────────────────────────────────
 if begin "The agent VM: Docker, Nomad and the release's files"; then
   need SERVER_IP AGENT_VM AGENT_ZONE RELEASE
   say "All downloads go through Squid on the server VM ($SERVER_IP:3128)."
@@ -748,7 +719,6 @@ if ! command -v nomad >/dev/null 2>&1; then
   apt-get install -y -q nomad </dev/null
 fi
 nomad version
-# Nomad starts in the next stage, after the introduction token is in place.
 systemctl disable --now nomad >/dev/null 2>&1 || true
 # The package's nomad.hcl turns on a server and a client on 0.0.0.0: empty it.
 : >/etc/nomad.d/nomad.hcl
@@ -772,7 +742,6 @@ EOF
   run_cmd "Run the script on the agent VM" "$(on_vm "$(agent_ssh)" "$SCRIPT")"
 fi
 
-# ── 10 ────────────────────────────────────────────────────────────────────
 if begin "The agent VM: the image recipe, and the Nomad client joins"; then
   need SERVER_IP SERVER_SSH AGENT_VM AGENT_ZONE
   say "First the server makes an introduction token for this VM. It lasts 10 minutes, and goes"
@@ -816,7 +785,6 @@ EOF
   remember KIND_MEMORY_MB
 fi
 
-# ── 11 ────────────────────────────────────────────────────────────────────
 if begin "SolidTrace: the Dispatcher's token"; then
   need SOLIDTRACE_URL ORG_SLUG SERVER_SSH
   say "The Dispatcher reaches SolidTrace with one token, which acts as the Admin who makes it."
@@ -835,7 +803,6 @@ if begin "SolidTrace: the Dispatcher's token"; then
   unset DISPATCHER_TOKEN
 fi
 
-# ── 12 ────────────────────────────────────────────────────────────────────
 if begin "The Dispatcher: its settings, and start it"; then
   need SERVER_IP SERVER_SSH SOLIDTRACE_URL INGEST_URL KIND_MEMORY_MB RELEASE
   new_script server-dispatcher SERVER_IP SOLIDTRACE_URL INGEST_URL KIND_MEMORY_MB RELEASE <<'EOF'
@@ -853,7 +820,6 @@ if [ -s "$d/solidtrace.token" ]; then
   rm -f "$d/solidtrace.token"
 fi
 [ -n "$(getv DISPATCHER_SOLIDTRACE_TOKEN)" ] || { echo "no Dispatcher token: run the stage before"; exit 1; }
-# The key stays the same on each run: with another key, the Dispatcher does not start.
 [ -n "$(getv DISPATCHER_ENCRYPTION_KEY)" ] || setv DISPATCHER_ENCRYPTION_KEY "$(openssl rand -base64 32)"
 setv DISPATCHER_SOLIDTRACE_URL "$SOLIDTRACE_URL"
 setv DISPATCHER_SOLIDTRACE_INGEST_URL "$INGEST_URL"
@@ -897,7 +863,6 @@ EOF
   fi
 fi
 
-# ── 13 ────────────────────────────────────────────────────────────────────
 if begin "The Claude account"; then
   need SERVER_SSH_TTY SERVER_SSH
   say "Each Execution uses one Claude subscription account of the pool. One is enough for the pilot."
@@ -913,7 +878,6 @@ if begin "The Claude account"; then
     "$SERVER_SSH 'cd /opt/solid-trace-factory && sudo docker compose exec -T dispatcher dispatcher accounts list'"
 fi
 
-# ── 14 ────────────────────────────────────────────────────────────────────
 if begin "Console: turn on the factory"; then
   need SOLIDTRACE_URL ORG_SLUG SERVER_IP
   say "An Instance admin sets the Dispatcher's URL. Console's server calls it on the private address."
@@ -924,7 +888,6 @@ if begin "Console: turn on the factory"; then
   pause "Press Enter when it is saved."
 fi
 
-# ── 15 ────────────────────────────────────────────────────────────────────
 if begin "Your machine: the solidtrace CLI and the tunnel to the Dispatcher"; then
   need PROJECT SERVER_VM SERVER_ZONE SOLIDTRACE_URL RELEASE
   if ! command -v solidtrace >/dev/null 2>&1; then
@@ -947,7 +910,6 @@ curl -fsS http://localhost:$LOCAL_PORT/api/v1/status; echo"
   note "Later: the same gcloud command, without the '&', opens the tunnel again for the solidtrace verbs."
 fi
 
-# ── 16 ────────────────────────────────────────────────────────────────────
 if begin "Bitbucket: a test repository and its token"; then
   need LOCAL_PORT
   say "A small private repository for the first Run, so that no real code changes."
@@ -961,7 +923,6 @@ if begin "Bitbucket: a test repository and its token"; then
   run_cmd "Add .solidtrace/factory.toml to the repository (with your own git login)" \
     "d=\$(mktemp -d) && git clone -q https://bitbucket.org/$BB_WORKSPACE/$BB_REPO.git \"\$d\" && cd \"\$d\" &&
 mkdir -p .solidtrace && cat >.solidtrace/factory.toml <<'TOML'
-# The factory file of the pilot (docs/factory.md). One check: README.md has the pilot's line.
 [limits]
 idle = \"15m\"
 total = \"1h\"
@@ -995,7 +956,6 @@ git add .solidtrace/factory.toml && git commit -q -m 'Add the factory file' && g
     "solidtrace projects set $ST_PROJECT --repository bitbucket.org/$BB_WORKSPACE/$BB_REPO --connection $BB_CONNECTION"
 fi
 
-# ── 17 ────────────────────────────────────────────────────────────────────
 if begin "The first Run"; then
   need ST_PROJECT SOLIDTRACE_URL ORG_SLUG SERVER_SSH
   say "A small task that changes one line, so the Run shows each part: the checkout, the agent,"

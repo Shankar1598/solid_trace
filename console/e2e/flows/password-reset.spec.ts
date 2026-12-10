@@ -4,11 +4,6 @@ import { resolve } from 'node:path'
 import { ORG } from '../support/data'
 import { watchErrors } from '../support/screens'
 
-// "Forgot your password?" from the sign-in page: ask for a link, open it,
-// choose a new password, and sign in with it. The link comes from rails
-// runner, as the flow can't read the email. Each run makes its own user, a
-// member of the seed Organization so that signing in lands on its Overview.
-
 const email = `flow-reset-${Date.now()}@solidtrace.local`
 
 const rails = (code: string) =>

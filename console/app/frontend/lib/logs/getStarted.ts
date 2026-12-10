@@ -1,8 +1,3 @@
-// An empty Project's first steps: copy-paste snippets that send its Logs,
-// with its ingest URL and key filled in, and the wait for a test Log to be
-// readable.
-
-/** Where a Project's Logs go: ingest as SDKs and shippers reach it, and the Project's key. */
 export interface IngestTarget {
   url: string
   projectId: number
@@ -12,33 +7,27 @@ export interface IngestTarget {
 export interface Snippet {
   id: 'curl' | 'vector' | 'fluent-bit' | 'sentry' | 'otel-collector' | 'otel-sdk'
   label: string
-  /** What the snippet is: a shell command or a config file. */
   note: string
   code: string
 }
 
 const NO_KEY = 'YOUR_PROJECT_KEY'
 
-/** The JSON Log route, for curl and shippers. It finds the Project from the key alone. */
-// Project#logs_url in app/models/project.rb builds the same path.
 function logsRoute({ url }: IngestTarget): URL {
   const base = new URL(url)
   base.pathname = `${base.pathname.replace(/\/+$/, '')}/api/logs`
   return base
 }
 
-/** The DSN a Sentry SDK takes: the key as user, then ingest and the Project's id. */
 export function sentryDsn(target: IngestTarget): string {
   const base = new URL(target.url)
   return `${base.protocol}//${target.key ?? NO_KEY}@${base.host}${base.pathname.replace(/\/+$/, '')}/${target.projectId}`
 }
 
-/** The bare Ingest URL, without a trailing slash: a Collector adds /v1/logs or /v1/metrics to it, and an SDK needs it added. */
 function otlpEndpoint({ url }: IngestTarget): string {
   return new URL(url).href.replace(/\/+$/, '')
 }
 
-/** The snippets an empty Project shows: curl, Vector, Fluent Bit, a Sentry SDK, an OpenTelemetry Collector and an OpenTelemetry SDK. */
 export function snippets(target: IngestTarget): Snippet[] {
   const key = target.key ?? NO_KEY
   const route = logsRoute(target)
@@ -153,11 +142,6 @@ export function snippets(target: IngestTarget): Snippet[] {
 
 const sleepFor = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
 
-/**
- * Checks up to `tries` times, `delayMs` apart, until `check` answers true:
- * a Log ingest has stored is readable a moment later, once Log processing
- * has it. False when it never was.
- */
 export async function waitFor(
   check: () => Promise<boolean>,
   { tries = 20, delayMs = 500, sleep = sleepFor }: { tries?: number; delayMs?: number; sleep?: (ms: number) => Promise<void> } = {},

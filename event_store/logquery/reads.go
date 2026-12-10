@@ -7,31 +7,20 @@ import (
 	"github.com/solidtrace/event_store/logquery/parser"
 )
 
-// What a Query reads, for sizing it before it runs from the counts that
-// Source counts and the counts by minute keep: which Services and files its
-// leading filters keep, and whether it matches text in Logs' messages.
-
-// ReadScope is the Services and files a Query's leading where stages keep,
-// as their conditions joined by and pick them with == and in. Services and
-// Files are nil for any; empty, the Query keeps none. No other condition
-// narrows it, as ClickHouse reads the rows to test them.
 type ReadScope struct {
 	Services, Files []string
 }
 
-// Keeps reports whether the scope keeps a Source's Logs.
 func (s ReadScope) Keeps(service, file string) bool {
 	return (s.Services == nil || slices.Contains(s.Services, service)) &&
 		(s.Files == nil || slices.Contains(s.Files, file))
 }
 
-// OnFile is the scope narrowed to one file.
 func (s ReadScope) OnFile(file string) ReadScope {
 	s.Files = intersect(s.Files, []string{file})
 	return s
 }
 
-// Scope is the Services and files the Query's leading filters keep.
 func (q *Query) Scope() ReadScope {
 	var scope ReadScope
 	for _, s := range q.head {
@@ -50,9 +39,6 @@ func (q *Query) Scope() ReadScope {
 	return scope
 }
 
-// equalsAny reads a condition that keeps the Logs whose Field name, built in
-// or an Attribute, is one of some strings: name == "a", or such comparisons
-// joined by or, as in compiles to. ok is false for any other condition.
 func equalsAny(p expr, name string, builtIn bool) (values []string, ok bool) {
 	switch p := p.(type) {
 	case or:
@@ -77,7 +63,6 @@ func equalsAny(p expr, name string, builtIn bool) (values []string, ok bool) {
 	return nil, false
 }
 
-// intersect is the values in both a and b, nil standing for any value.
 func intersect(a, b []string) []string {
 	if a == nil {
 		return slices.Clone(b)
@@ -94,13 +79,6 @@ func intersect(a, b []string) []string {
 	return both
 }
 
-// MatchesText reports whether the Query matches text in Logs' messages, so
-// that it reads the text of every Log it scans: it has a search, tests
-// message with contains, startswith, =~, matches regex or their negations,
-// or calls a scalar function with message among its arguments, anywhere in
-// the Query. A column a stage copied message to, renamed or not, is message
-// here too, as in project message | where strlen(message) > 1000. message
-// alone, as project message reads it, doesn't match text.
 func (q *Query) MatchesText() bool {
 	for _, s := range slices.Concat(q.head, q.tail) {
 		var exprs []expr
@@ -141,8 +119,6 @@ func valuesOf(columns []namedValue) []expr {
 	return exprs
 }
 
-// readsMessageText reports whether x works on the text of message: tests it
-// against a pattern, or is a scalar function of it, such as strlen(message).
 func readsMessageText(x expr) bool {
 	switch x := x.(type) {
 	case textMatch:
@@ -155,7 +131,6 @@ func readsMessageText(x expr) bool {
 	return false
 }
 
-// anyOf reports whether f holds for x or any expression within it.
 func anyOf(x expr, f func(expr) bool) bool {
 	if x == nil {
 		return false
@@ -196,14 +171,10 @@ func anyOf(x expr, f func(expr) bool) bool {
 	return false
 }
 
-// OnFile is a Query's text with a where file == "<file>" first, after its
-// leading source if it has one, so that it reads only that file's Logs. The
-// text must compile.
 func OnFile(text, file string) string {
 	filter := "where file == " + quote(file)
 	tree, err := parser.Parse(text)
 	if err == nil && tree.Source != nil {
-		// The source's span is all of it: logs, or ['slug'].
 		end := tree.Source.NameSpan.End
 		return text[:end] + " | " + filter + text[end:]
 	}
@@ -217,7 +188,6 @@ func OnFile(text, file string) string {
 	return filter + " | " + rest
 }
 
-// quote writes s as a string a Query reads back as s.
 func quote(s string) string {
 	var b strings.Builder
 	b.WriteByte('"')

@@ -2,11 +2,6 @@
 
 require "test_helper"
 
-# Seam 2: the Dispatcher's token and its child tokens (GLOSSARY: API token).
-# An Admin makes the Dispatcher's token on Settings → API tokens & MCP. The
-# Dispatcher sends it to POST /api/child_tokens to make a child token for
-# one Execution, and to DELETE /api/child_tokens/:id to revoke one. A child
-# is never wider than its parent and never outlives it.
 class ChildTokensTest < ActionDispatch::IntegrationTest
   include IntegrationTestHelper
 
@@ -28,8 +23,6 @@ class ChildTokensTest < ActionDispatch::IntegrationTest
     _, @caller = ApiToken.issue!(user: create(:user), name: "Service")
     @parent_expiry = 30.days.from_now.change(usec: 0)
   end
-
-  # The Dispatcher's token
 
   test "an Admin makes the Dispatcher's token, and the page shows it" do
     sign_in_as(@admin)
@@ -83,8 +76,6 @@ class ChildTokensTest < ActionDispatch::IntegrationTest
     assert_nil body["parent"]
     assert parent.dispatcher?
   end
-
-  # Making a child token
 
   test "the Dispatcher makes a child token for one Execution, and introspection names its parent" do
     parent, secret = dispatcher_token
@@ -140,8 +131,6 @@ class ChildTokensTest < ActionDispatch::IntegrationTest
     end
   end
 
-  # A child with no scope would act as the Admin over MCP, in each
-  # Organization: the widest token there is.
   test "a child token with no scope is refused" do
     _, secret = dispatcher_token
 
@@ -225,8 +214,6 @@ class ChildTokensTest < ActionDispatch::IntegrationTest
     end
   end
 
-  # The model never gives a child tokens:create. If a child had it, it still
-  # must not make children, or it could make one that outlives it.
   test "a child token with tokens:create still makes no child token" do
     _, dispatcher = dispatcher_token
     child_id, child = child_token(dispatcher)
@@ -251,8 +238,6 @@ class ChildTokensTest < ActionDispatch::IntegrationTest
       refused_child(secret, scopes: [ "run_events:write" ], expires_at: 3.hours.from_now.iso8601, status: :unauthorized)
     end
   end
-
-  # Revoking
 
   test "the Dispatcher revokes a child token, and it stops at once" do
     _, secret = dispatcher_token
@@ -323,8 +308,6 @@ class ChildTokensTest < ActionDispatch::IntegrationTest
     end
   end
 
-  # The settings page
-
   test "the page lists the Dispatcher's token with its live children's count, not each child" do
     _, secret = dispatcher_token
     child_token(secret)
@@ -344,7 +327,6 @@ class ChildTokensTest < ActionDispatch::IntegrationTest
     ApiToken.issue!(user: @admin, name: name, scopes: DISPATCHER_SCOPES, organization_id: @acme.id, expires_at: expires_at)
   end
 
-  # A child with run_events:write; its id and secret.
   def child_token(parent_secret, expires_at: 3.hours.from_now)
     make_child(parent_secret, scopes: [ "run_events:write" ], expires_at: expires_at.iso8601)
     assert_response :created

@@ -3,9 +3,6 @@
 require "test_helper"
 require "webmock/minitest"
 
-# The forge adapters: which PR URLs they know, and what they read from
-# Bitbucket Cloud's and GitHub's answers, stubbed in the shape of their
-# APIs.
 class ForgeTest < ActiveSupport::TestCase
   BITBUCKET_PR = "https://api.bitbucket.org/2.0/repositories/acme/shop/pullrequests/7"
   GITHUB_PR = "https://api.github.com/repos/acme/shop/pulls/7"
@@ -22,8 +19,6 @@ class ForgeTest < ActiveSupport::TestCase
   def stub_json(url, body, status: 200)
     stub_request(:get, url).to_return(status: status, body: body.to_json, headers: { "Content-Type" => "application/json" })
   end
-
-  # Which URLs
 
   test "a PR URL on bitbucket.org or github.com gives its adapter, its repository and its number" do
     link = Forge.link("https://Bitbucket.org/Acme/Shop/pull-requests/7/")
@@ -42,8 +37,6 @@ class ForgeTest < ActiveSupport::TestCase
       "not a url at all"
     ].each { |pr| assert_nil Forge.link(pr), pr }
   end
-
-  # Bitbucket
 
   test "Bitbucket: an open PR gives its target branch, with the access token as Bearer" do
     asked = stub_json(BITBUCKET_PR, { title: "Fix the cart", state: "OPEN", destination: { branch: { name: "main" } } })
@@ -94,8 +87,6 @@ class ForgeTest < ActiveSupport::TestCase
     assert_kind_of Forge::Bitbucket, Forge::Bitbucket.for(project)
   end
 
-  # GitHub
-
   test "GitHub: an open, a merged and a closed PR, with no token for a public repository" do
     asked = stub_json(GITHUB_PR, { title: "Fix the cart", state: "open", base: { ref: "main" }, merged_at: nil, closed_at: nil })
       .with { |request| !request.headers.key?("Authorization") }
@@ -120,8 +111,6 @@ class ForgeTest < ActiveSupport::TestCase
 
     assert_requested asked
   end
-
-  # The commits of a PR
 
   test "Bitbucket: the commits of a PR come oldest first, with their parents, over each page and with the token" do
     stub_json("#{BITBUCKET_PR}/commits?pagelen=100", {
@@ -169,8 +158,6 @@ class ForgeTest < ActiveSupport::TestCase
     assert_equal "read the commits of PR 7: GitHub gave a commit with no hash", failed.message
     assert_not failed.stop?
   end
-
-  # Failures
 
   test "a refusal names the call and the status, never the token, and does not stop the forge" do
     { 401 => "the token is not valid", 403 => "the token cannot read the repository", 404 => "the PR is not there" }.each do |status, hint|

@@ -32,7 +32,6 @@ import { PerformanceFilters } from './components/PerformanceFilters'
 
 const TRACES_DOCS = 'https://github.com/solidtrace/solid_trace/blob/main/docs/traces.md'
 
-// A phone keeps the Transaction, its p95 and the time it consumed.
 const WIDE = 'hidden md:table-cell'
 
 const COLUMNS: { key: SortKey; label: string; title?: string; wide?: boolean }[] = [
@@ -45,21 +44,12 @@ const COLUMNS: { key: SortKey; label: string; title?: string; wide?: boolean }[]
   { key: 'time_consumed_us', label: 'Time consumed', title: 'Requests × their average duration, estimated as throughput is' },
 ]
 
-/**
- * A Project's Performance: one row per Transaction name over the range and
- * environment in the URL, with throughput, percentiles, error rate and time
- * consumed, each with its change from the period before. Sorted by time
- * consumed until a column's header is clicked. It reads as Issues does: a
- * filter row, its Project picker among them, over a framed table. Console's
- * TransactionsView builds it, as it does for list_transactions.
- */
 export default function PerformanceShow({ performance }: { performance: Performance }) {
   const org = usePage<SharedProps>().props.current_org?.slug ?? ''
   const { project, transactions } = performance
   const [sort, setSort] = useState<Sort>(DEFAULT_SORT)
   const rows = sortTransactions(transactions, sort)
   const range = rangeOfAnswer(performance.range)
-  // With nothing in the period before, no row is new against the others.
   const compared = transactions.some(t => t.previous)
   return (
     <DashboardLayout>
@@ -163,10 +153,6 @@ function TransactionTableRow({ row, compared, href }: { row: TransactionRow; com
   )
 }
 
-/**
- * A number, in full in its title, with its change from the period before
- * under it. A Transaction new in this range says so once, by its name.
- */
 function NumberCell({ row, number, text, exact, className }: { row: TransactionRow; number: NumberKey; text: string; exact: string; className?: string }) {
   const change = row.change?.[number]
   const label = row.previous ? changeText(number, change) : null

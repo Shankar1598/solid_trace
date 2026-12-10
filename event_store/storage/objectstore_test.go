@@ -21,10 +21,6 @@ import (
 	"github.com/solidtrace/event_store/config"
 )
 
-// minIOConfig is an object_store config for the bucket
-// SOLIDTRACE_TEST_S3_ENDPOINT serves, under a prefix of its own. The test
-// skips without it; ~/.cache/solid-trace/logs-v2-notes/setup.md says how to
-// run MinIO for it.
 func minIOConfig(t *testing.T) *config.ObjectStore {
 	t.Helper()
 	endpoint := os.Getenv("SOLIDTRACE_TEST_S3_ENDPOINT")
@@ -42,8 +38,6 @@ func minIOConfig(t *testing.T) *config.ObjectStore {
 	}
 }
 
-// minIOStore is an ObjectStore on cfg's bucket, whose objects are deleted
-// after the test.
 func minIOStore(t *testing.T, cfg *config.ObjectStore) *s3Store {
 	t.Helper()
 	store := NewObjectStore(cfg).(*s3Store)
@@ -69,7 +63,6 @@ func withoutModified(objects []StoredObject) []StoredObject {
 	return objects
 }
 
-// writeFile writes a local file and returns its path.
 func writeFile(t *testing.T, content string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "file")
@@ -79,8 +72,6 @@ func writeFile(t *testing.T, content string) string {
 	return path
 }
 
-// testObjectStore checks what every ObjectStore does. read returns the bytes
-// of key's object.
 func testObjectStore(t *testing.T, store ObjectStore, read func(key string) string) {
 	ctx := context.Background()
 	hour7 := "project=1/day=2026-10-01/hour=07/data.parquet"
@@ -119,7 +110,6 @@ func testObjectStore(t *testing.T, store ObjectStore, read func(key string) stri
 		t.Errorf("Expected no objects of project 3, got %v", got)
 	}
 
-	// A Put replaces the object at its key.
 	if err := store.Put(ctx, hour7, writeFile(t, "hour seven, again")); err != nil {
 		t.Fatalf("Put %s again: %v", hour7, err)
 	}
@@ -127,7 +117,6 @@ func testObjectStore(t *testing.T, store ObjectStore, read func(key string) stri
 		t.Errorf("Expected hour 7's object replaced, got %q", got)
 	}
 
-	// Deleting twice is fine: a deleter may retry.
 	for range 2 {
 		if err := store.Delete(ctx, hour7); err != nil {
 			t.Errorf("Delete %s: %v", hour7, err)
@@ -199,8 +188,7 @@ func TestNoObjectStoreConfigIsNoStore(t *testing.T) {
 }
 
 // GCS's S3 API answers 404 to a DELETE of a missing key, where S3 and MinIO
-// answer 204. A 404 for anything else, such as a missing bucket, deleted
-// nothing, so it is an error: a deleter mustn't count it as done.
+// answer 204.
 func TestDeletingAMissingObjectOnGCSIsNotAnError(t *testing.T) {
 	for _, test := range []struct {
 		name, body string
@@ -237,7 +225,7 @@ func TestDeletingAMissingObjectOnGCSIsNotAnError(t *testing.T) {
 
 // GCS's front end rewrites Accept-Encoding (to "identity,gzip(gfe)") before
 // it checks a request's signature, and it rejects the SDK's x-id query
-// parameter. So no request may sign Accept-Encoding or carry x-id.
+// parameter.
 func TestAnObjectStoresRequestsSignNoHeaderGCSRewrites(t *testing.T) {
 	type request struct{ method, query, signedHeaders, acceptEncoding string }
 	var (

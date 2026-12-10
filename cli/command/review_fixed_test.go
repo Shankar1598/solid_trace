@@ -20,8 +20,6 @@ func runFixed(t *testing.T, dir string, args ...string) (int, string, string) {
 	return code, stdout.String(), stderr.String()
 }
 
-// fixedBlocks reads the solidtrace-findings blocks of out, and fails when
-// out has text outside them.
 func fixedBlocks(t *testing.T, out string) []any {
 	t.Helper()
 	var blocks []any
@@ -57,8 +55,6 @@ func toAny(s []string) []any {
 	return out
 }
 
-// fixRepository makes a repository with a start commit, and a commit that
-// changes two files and has Review-Findings trailers of two runs.
 func fixRepository(t *testing.T) string {
 	repo := tempDir(t)
 	git(t, repo, "init", "-q", "-b", "main")

@@ -16,8 +16,6 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// runsCLI runs solidtrace signed in, against a Dispatcher that lists runs,
-// gives each of them by id, and starts Run "r9".
 func runsCLI(t *testing.T, runs []dispatcherapi.Run, args ...string) (int, string, string) {
 	t.Helper()
 	return dispatcherCLI(t, func(w http.ResponseWriter, r *http.Request) {
@@ -42,8 +40,6 @@ func runsCLI(t *testing.T, runs []dispatcherapi.Run, args ...string) (int, strin
 	}, args...)
 }
 
-// dispatcherCLI runs solidtrace signed in, with args and --dispatcher,
-// against a Dispatcher that answers with handler.
 func dispatcherCLI(t *testing.T, handler http.HandlerFunc, args ...string) (int, string, string) {
 	t.Helper()
 	dispatcher := httptest.NewServer(handler)
@@ -114,9 +110,6 @@ func TestRunsGetKeepsItsLinesAndGivesTheNextStepsOfTheState(t *testing.T) {
 	}
 }
 
-// A dev environment takes no message, hand-back or take-over: its next
-// steps are the attach command (env list) and the stop, and after its end
-// a new dev environment.
 func TestRunsGetGivesTheNextStepsOfADevEnvironment(t *testing.T) {
 	live := []string{"Run `solidtrace env list` to get the command that attaches to its shell",
 		"Run `solidtrace stop r1` to end the dev environment"}
@@ -141,7 +134,6 @@ func TestRunsGetGivesTheNextStepsOfADevEnvironment(t *testing.T) {
 	}
 }
 
-// runs.spec.ts finds the Run's id in the first line.
 func TestStartKeepsItsFirstLineAndGivesTheNextSteps(t *testing.T) {
 	code, out, stderr := runsCLI(t, nil, "start", "--project", "shop", "Fix the cart")
 	want := "Run r9 is queued.\nhttps://console.example.com/acme/runs/r9\nhelp[2]:\n" +

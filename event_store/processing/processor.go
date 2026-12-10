@@ -20,8 +20,6 @@ const (
 	batchSize    = 10000
 	tickInterval = time.Second
 
-	// contentRetries is how often an Event that fails on its content is
-	// retried before it is skipped.
 	contentRetries = 3
 
 	minBackoff = 100 * time.Millisecond
@@ -31,16 +29,10 @@ const (
 	backlogThreshold = time.Minute
 )
 
-// ErrStopped is returned when Stop abandons the batch in progress.
 var ErrStopped = errors.New("event processing stopped")
 
-// errStoppedBeforeRetry is ErrStopped from attempt, when Stop came while it
-// waited to retry an Event's content error. Unlike a store error, nothing
-// else is failing, so the batch can still finish without that Event.
 var errStoppedBeforeRetry = fmt.Errorf("%w before retrying an event", ErrStopped)
 
-// contentError marks an Event that can't be handled because of what it
-// contains. Every other error is a store error.
 type contentError struct{ err error }
 
 func (e contentError) Error() string { return e.err.Error() }
@@ -51,31 +43,19 @@ func isContentError(err error) bool {
 	return errors.As(err, &content)
 }
 
-// Processor is Event processing: one worker that reads each Project's Events
-// from Pebble after its processing cursor, and for each batch works out the
-// Issues, stores the Events' rows in ClickHouse, tells the Console, then
-// moves the cursor. It is the only place that does Issue work.
-//
-// Each batch is stored exactly once: its range is recorded in Pebble before
-// its insert, which carries a token made from the range. After a crash before
-// the cursor moved, the recorded range is processed again, and ClickHouse
-// drops the repeated insert.
 type Processor struct {
 	events  *storage.PebbleWriter
 	index   *storage.ClickHouse
 	console *storage.MessageQueueWriter
 	issues  IssueRepository
 
-	// batchLock is shared with the Event cleanup, so that a deleted Project's
-	// rows never go between a batch's insert and its cursor move.
 	batchLock sync.Locker
 
 	mu      sync.Mutex
-	pending map[uint32]struct{} // Projects that have new Events
+	pending map[uint32]struct{}
 	wake    chan struct{}
 
-	// Used only by the worker.
-	known            map[uint32]struct{} // Projects to check for a backlog
+	known            map[uint32]struct{}
 	lastBacklogCheck time.Time
 
 	stop     chan struct{}
@@ -84,8 +64,6 @@ type Processor struct {
 	done     chan struct{}
 }
 
-// New constructs Event processing. IssueRepository is the seam to Issue
-// persistence; storage.SQLiteWriter is the production adapter.
 func New(events *storage.PebbleWriter, index *storage.ClickHouse, console *storage.MessageQueueWriter, issues IssueRepository, batchLock sync.Locker) *Processor {
 	return &Processor{
 		events:    events,
@@ -101,8 +79,6 @@ func New(events *storage.PebbleWriter, index *storage.ClickHouse, console *stora
 	}
 }
 
-// Prepare runs once, before the worker starts. It marks every Project that
-// has Events as having new ones.
 func (p *Processor) Prepare() error {
 	projects, err := p.events.ProjectsWithEvents()
 	if err != nil {
@@ -114,7 +90,6 @@ func (p *Processor) Prepare() error {
 	return nil
 }
 
-// Notify marks a Project as having new Events and wakes the worker.
 func (p *Processor) Notify(projectID uint32) {
 	p.mu.Lock()
 	p.pending[projectID] = struct{}{}
@@ -126,14 +101,11 @@ func (p *Processor) Notify(projectID uint32) {
 	}
 }
 
-// Start runs the worker in its own goroutine.
 func (p *Processor) Start() {
 	p.started = true
 	go p.run()
 }
 
-// Stop stops the worker and waits for it to exit. A batch in progress is
-// abandoned, which is safe: its Events are handled again from the cursor.
 func (p *Processor) Stop() {
 	p.stopOnce.Do(func() { close(p.stop) })
 	if p.started {
@@ -160,8 +132,6 @@ func (p *Processor) run() {
 	}
 }
 
-// ProcessUntilCaughtUp processes batches until no Project has new Events.
-// Store errors are retried until they clear, so it only returns ErrStopped.
 func (p *Processor) ProcessUntilCaughtUp() error {
 	for {
 		p.checkBacklog()
@@ -192,15 +162,6 @@ func (p *Processor) takePending() (uint32, bool) {
 	return 0, false
 }
 
-// processBatch handles up to batchSize of a Project's Events after its
-// cursor. full reports whether more may be waiting.
-//
-// A Project with a recorded Event range gets that range again, all of it:
-// its insert may have been stored before the cursor moved.
-//
-// Stop abandons a batch while a step is retrying a store error, and a range
-// processed again. Otherwise the batch finishes with the Events whose Issue
-// work is done, so a graceful stop never loses an issue_created.
 func (p *Processor) processBatch(projectID uint32) (full bool, err error) {
 	if p.stopped() {
 		return false, ErrStopped
@@ -235,7 +196,6 @@ func (p *Processor) processBatch(projectID uint32) (full bool, err error) {
 		return false, err
 	}
 
-	// 1. SQLite: the Issue of each Event.
 	full = again || len(events) == batchSize
 	rows := make([]models.Event, 0, len(events))
 	for i, event := range events {
@@ -267,7 +227,6 @@ func (p *Processor) processBatch(projectID uint32) (full bool, err error) {
 		return false, ErrStopped
 	}
 
-	// 2. Pebble: record the range, unless it is the recorded one.
 	r := recorded
 	if !again {
 		r.Through = events[len(events)-1].EventUUID
@@ -276,25 +235,21 @@ func (p *Processor) processBatch(projectID uint32) (full bool, err error) {
 		}
 	}
 
-	// 3. ClickHouse: insert the rows, with the range's token.
 	stored, err := p.storeRows(r, rows)
 	if err != nil {
 		return false, err
 	}
 
-	// 4. SQLite: count the Events stored on their Issues.
 	if len(stored) > 0 {
 		if err := p.retry("record seen events", func() error { return p.issues.RecordSeenEvents(projectID, stored, r.Through) }); err != nil {
 			return false, err
 		}
 	}
 
-	// 5. Console messages, only after the rows can be queried.
 	if err := p.retry("enqueue console messages", func() error { return p.enqueueMessages(rows) }); err != nil {
 		return false, err
 	}
 
-	// 6. Pebble: move the cursor past the range.
 	if err := p.retry("move processing cursor", func() error { return p.events.SetProcessingCursor(projectID, r.Through) }); err != nil {
 		return false, err
 	}
@@ -302,11 +257,8 @@ func (p *Processor) processBatch(projectID uint32) (full bool, err error) {
 	return full, nil
 }
 
-// parseEvent parses an Event's JSON as encoding/json does. The v2 API parses
-// into a map in about half the time, but rejects duplicate names and invalid
-// UTF-8, which encoding/json accepts. So an Event it rejects is parsed again
-// by encoding/json, which keeps a name's last value and replaces an invalid
-// byte, as before.
+// The json v2 API parses into a map in about half the time, but rejects
+// duplicate names and invalid UTF-8, which encoding/json accepts.
 func parseEvent(raw []byte) (map[string]interface{}, error) {
 	var payload map[string]interface{}
 	if jsonv2.Unmarshal(raw, &payload) == nil {
@@ -317,8 +269,6 @@ func parseEvent(raw []byte) (map[string]interface{}, error) {
 	return payload, err
 }
 
-// issueWork derives an Event's row from its raw payload, finding or
-// creating its Issue and reopening the Issue if it is resolved.
 func (p *Processor) issueWork(event models.Event) (models.Event, error) {
 	payload, err := parseEvent(event.RawJSON)
 	if err != nil {
@@ -343,7 +293,6 @@ func (p *Processor) issueWork(event models.Event) (models.Event, error) {
 		}
 	}
 	if !isNewIssue && issueStatus == IssueStatusResolved {
-		// Domain rule: new Events reopen resolved Issues.
 		if err := p.issues.ReopenIssue(issueID); err != nil {
 			return models.Event{}, fmt.Errorf("reopen issue: %w", err)
 		}
@@ -366,11 +315,6 @@ func (p *Processor) issueWork(event models.Event) (models.Event, error) {
 	}, nil
 }
 
-// storeRows inserts the range's rows that the events table can hold, in one
-// insert, and returns them. A row it can't hold is skipped and logged; that
-// depends on the row alone, so a range processed again skips the same rows.
-// While ClickHouse fails, the insert is retried with backoff and the same
-// token, and no row is skipped.
 func (p *Processor) storeRows(r storage.EventRange, rows []models.Event) ([]models.Event, error) {
 	stored := make([]models.Event, 0, len(rows))
 	for _, row := range rows {
@@ -386,8 +330,6 @@ func (p *Processor) storeRows(r storage.EventRange, rows []models.Event) ([]mode
 	return stored, nil
 }
 
-// enqueueMessages sends issue_created for the Issues created in this batch and
-// issue_received_event for the other Issues that got Events.
 func (p *Processor) enqueueMessages(rows []models.Event) error {
 	newIssues := make(map[int64]bool)
 	existingIssues := make(map[int64]bool)
@@ -398,7 +340,6 @@ func (p *Processor) enqueueMessages(rows []models.Event) error {
 			existingIssues[row.IssueID] = true
 		}
 	}
-	// An Issue created in this batch gets only issue_created.
 	for id := range newIssues {
 		delete(existingIssues, id)
 	}
@@ -421,11 +362,6 @@ func (p *Processor) enqueueMessages(rows []models.Event) error {
 	return nil
 }
 
-// attempt runs a step for one Event, retrying store errors until they clear.
-// A content error is retried contentRetries times with backoff, then the Event
-// is skipped and logged with its key. The raw payload stays in Pebble. It
-// returns ErrStopped if Stop is called meanwhile, as errStoppedBeforeRetry
-// while waiting to retry a content error.
 func (p *Processor) attempt(step string, event models.Event, fn func() error) (skipped bool, err error) {
 	backoff := minBackoff
 	for try := 0; ; try++ {
@@ -443,7 +379,6 @@ func (p *Processor) attempt(step string, event models.Event, fn func() error) (s
 	}
 }
 
-// skip logs an Event that a step skips for its content, with its key.
 func (p *Processor) skip(step string, event models.Event, err error) {
 	logger.L.Error("Event processing skipped an event",
 		"step", step,
@@ -453,8 +388,6 @@ func (p *Processor) skip(step string, event models.Event, err error) {
 		"error", err)
 }
 
-// retry runs fn until it succeeds or returns a content error, backing off
-// after each store error. It returns ErrStopped if Stop is called meanwhile.
 func (p *Processor) retry(step string, fn func() error) error {
 	backoff := minBackoff
 	for {
@@ -470,8 +403,6 @@ func (p *Processor) retry(step string, fn func() error) error {
 	}
 }
 
-// wait sleeps for backoff, then doubles it up to maxBackoff. It returns false
-// if Stop is called meanwhile.
 func (p *Processor) wait(backoff *time.Duration) bool {
 	select {
 	case <-p.stop:
@@ -491,8 +422,6 @@ func (p *Processor) stopped() bool {
 	}
 }
 
-// checkBacklog runs logBacklog at most once per backlogInterval. It is called
-// from the processing loop, so a busy or failing worker still reports.
 func (p *Processor) checkBacklog() {
 	if time.Since(p.lastBacklogCheck) < backlogInterval {
 		return
@@ -501,8 +430,6 @@ func (p *Processor) checkBacklog() {
 	p.logBacklog()
 }
 
-// logBacklog logs each Project whose oldest unprocessed Event is older than
-// backlogThreshold, with how far behind it is.
 func (p *Processor) logBacklog() {
 	for projectID := range p.known {
 		cursor, err := p.events.ProcessingCursor(projectID)

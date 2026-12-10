@@ -11,14 +11,8 @@ import (
 // one query. Linear refuses a query above it.
 const MaxComplexity = 10_000
 
-// Complexity gives the complexity points of a GraphQL operation by
-// Linear's documented rules: a property costs 0.1 point, an object costs
-// 1 point, and a connection multiplies the points of its children by its
-// first argument (50 when it has none). A field with a nodes child is a
-// connection. The answer is in tenths of a point, to keep it exact.
 func Complexity(query string) (int, error) {
 	p := &parser{tokens: tokens(query)}
-	// Skip the operation's name and variables, to its selection set.
 	for depth := 0; ; {
 		t, ok := p.next()
 		if !ok {
@@ -58,8 +52,6 @@ func (p *parser) peek() string {
 	return p.tokens[p.at]
 }
 
-// set reads a selection set after its "{", up to its "}". It gives the
-// points (in tenths) and the names of its fields.
 func (p *parser) set() (int, []string, error) {
 	cost := 0
 	var names []string
@@ -71,7 +63,7 @@ func (p *parser) set() (int, []string, error) {
 		if name == "}" {
 			return cost, names, nil
 		}
-		if p.peek() == ":" { // an alias
+		if p.peek() == ":" {
 			p.next()
 			if name, ok = p.next(); !ok {
 				return 0, nil, fmt.Errorf("an alias has no field")
@@ -87,7 +79,7 @@ func (p *parser) set() (int, []string, error) {
 			}
 		}
 		if p.peek() != "{" {
-			cost++ // a property: 0.1 point
+			cost++
 			continue
 		}
 		p.next()
@@ -102,12 +94,10 @@ func (p *parser) set() (int, []string, error) {
 		case contains(childNames, "nodes"):
 			multiplier = 50
 		}
-		cost += 10 + multiplier*children // an object: 1 point
+		cost += 10 + multiplier*children
 	}
 }
 
-// arguments reads a field's arguments after its "(", up to its ")". It
-// gives the value of first (-1 is none).
 func (p *parser) arguments() (int, error) {
 	first := -1
 	for depth := 0; ; {
@@ -148,8 +138,6 @@ func contains(names []string, name string) bool {
 	return false
 }
 
-// tokens splits a query into names, numbers, variables and punctuation.
-// Commas are white space in GraphQL; a string is one token.
 func tokens(query string) []string {
 	var out []string
 	runes := []rune(query)
@@ -184,7 +172,6 @@ func tokens(query string) []string {
 	return out
 }
 
-// complexityError is Linear's refusal of a query above MaxComplexity.
 func complexityError(tenths int) string {
 	return fmt.Sprintf("Query too complex: the complexity is %s points, and the most is %d",
 		strings.TrimSuffix(strconv.FormatFloat(float64(tenths)/10, 'f', 1, 64), ".0"), MaxComplexity)

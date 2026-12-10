@@ -2,8 +2,6 @@
 
 require "test_helper"
 
-# get_overview's Storage: the whole install's, for Instance admins only, as
-# the Overview page shows it.
 class McpOverviewStorageToolsTest < ActiveSupport::TestCase
   include McpTestHelper
 

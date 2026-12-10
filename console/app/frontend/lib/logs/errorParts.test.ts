@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { errorParts, sqlErrorMarks } from './errorParts'
 
-// ClickHouse's messages, as it wrote them for this SQL.
 const expected = 'Expected one of: FINAL, SAMPLE, table, table function, subquery or list of joined tables, end of query.'
 
 describe('the parts of a run error', () => {

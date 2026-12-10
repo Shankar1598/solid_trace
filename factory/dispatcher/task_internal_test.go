@@ -4,15 +4,12 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// An Admin can change the Factory settings while a Run waits. The task
-// call of a later Execution then names the Run's own repository, folder
-// and base branch, as its start kept them: never the repository of one
-// settings version and the folder of another.
 func TestTheTaskNamesTheRunsRepositoryAndFolderAfterTheSettingsChange(t *testing.T) {
 	w := newAdminWorld(t)
 	d, now := w.d, w.clock()
@@ -35,7 +32,7 @@ func TestTheTaskNamesTheRunsRepositoryAndFolderAfterTheSettingsChange(t *testing
 	}
 
 	rec := httptest.NewRecorder()
-	d.task(rec, httptest.NewRequest("POST", "/task", nil), e)
+	d.task(rec, httptest.NewRequest("POST", "/task", strings.NewReader("{}")), e)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("the task call: %d %s", rec.Code, rec.Body)
 	}
@@ -50,9 +47,6 @@ func TestTheTaskNamesTheRunsRepositoryAndFolderAfterTheSettingsChange(t *testing
 	}
 }
 
-// The task gives the Run's task list as its start kept it: an Admin's
-// change of the Factory settings after the start applies to the next Runs
-// only.
 func TestTheTaskGivesTheRunsTaskListAfterTheSettingsChange(t *testing.T) {
 	for _, taskList := range []bool{true, false} {
 		w := newAdminWorld(t)
@@ -76,7 +70,7 @@ func TestTheTaskGivesTheRunsTaskListAfterTheSettingsChange(t *testing.T) {
 			t.Fatal(err)
 		}
 		rec := httptest.NewRecorder()
-		d.task(rec, httptest.NewRequest("POST", "/task", nil), e)
+		d.task(rec, httptest.NewRequest("POST", "/task", strings.NewReader("{}")), e)
 		var task dispatcherapi.Task
 		if err := json.Unmarshal(rec.Body.Bytes(), &task); rec.Code != http.StatusOK || err != nil {
 			t.Fatalf("the task call: %d %s", rec.Code, rec.Body)
@@ -87,20 +81,14 @@ func TestTheTaskGivesTheRunsTaskListAfterTheSettingsChange(t *testing.T) {
 	}
 }
 
-// The started event of a take-over that starts the Agent session has the
-// hash of the text that its wrapper gives the harness: the factory's note
-// in the form of the Run's task list, and the task. A wrapper that gives
-// no version (from before v0.28.0) gives the task alone.
 func TestTheTakeOverHashIsOfTheNoteInTheFormOfTheRunsTaskList(t *testing.T) {
 	for _, c := range []struct {
 		name     string
 		taskList bool
-		version  string
 		want     string
 	}{
-		{"the task list on", true, "v0.28.0", dispatcherapi.CommandsNote(true) + "Fix the cart"},
-		{"the task list off", false, "dev", dispatcherapi.CommandsNote(false) + "Fix the cart"},
-		{"a wrapper with no version", true, "", "Fix the cart"},
+		{"the task list on", true, dispatcherapi.CommandsNote(true) + "Fix the cart"},
+		{"the task list off", false, dispatcherapi.CommandsNote(false) + "Fix the cart"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			w := newAdminWorld(t)
@@ -113,9 +101,6 @@ func TestTheTakeOverHashIsOfTheNoteInTheFormOfTheRunsTaskList(t *testing.T) {
 			}
 			if ok, err := s.addExecution(run.ID, "t-1", now); !ok || err != nil {
 				t.Fatalf("add the Execution: %v %v", ok, err)
-			}
-			if err := s.setPlace("t-1", dispatcherapi.TaskRequest{Version: c.version}); err != nil {
-				t.Fatal(err)
 			}
 			if _, err := s.startExecution("t-1", now, defaultLimits); err != nil {
 				t.Fatal(err)

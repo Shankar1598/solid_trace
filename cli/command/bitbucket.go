@@ -13,11 +13,8 @@ import (
 	"strings"
 )
 
-// bitbucketUserURL is the Bitbucket Cloud API call that checks an email and
-// a token.
 const bitbucketUserURL = "https://api.bitbucket.org/2.0/user"
 
-// bitbucketTokenHelp tells the person where to make the token.
 const bitbucketTokenHelp = `open-pr and update-pr need a Bitbucket API token on bitbucket.org. To make one:
   1. Open https://id.atlassian.com/manage-profile/security/api-tokens
      (id.atlassian.com → Security → API tokens).
@@ -36,12 +33,8 @@ When the token expires, run solidtrace bitbucket login again.
 
 `
 
-// Terminal is the person's terminal (/dev/tty), for a value that must not
-// go through stdin, a file or an agent.
 type Terminal interface {
 	io.Writer
-	// ReadLine reads one line, with no echo when hidden is true. It
-	// returns when ctx stops.
 	ReadLine(ctx context.Context, hidden bool) (string, error)
 	Close() error
 }
@@ -98,8 +91,6 @@ func bitbucketFail(env Env, err error) int {
 	return 1
 }
 
-// bitbucketUser checks the email and the token with Bitbucket, and returns
-// the account's display name. An error never holds the token.
 func bitbucketUser(ctx context.Context, env Env, email, token string) (string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, bitbucketUserURL, nil)
 	if err != nil {
@@ -129,17 +120,11 @@ func bitbucketUser(ctx context.Context, env Env, email, token string) (string, e
 	return user.DisplayName, nil
 }
 
-// member is one key of a JSON object, with its value as it is in the file.
 type member struct {
 	key   string
 	value json.RawMessage
 }
 
-// setEnv sets each name to its value in the env object of the Claude Code
-// settings file at path. It keeps the other keys and their order. The file
-// then holds a token, so only its owner can read it: 0600 for a new file,
-// and the old mode with no access for the group and others. It writes a temporary file and
-// renames it, so a stop leaves the old file or the new file.
 func setEnv(path string, vars [][2]string) error {
 	if real, err := filepath.EvalSymlinks(path); err == nil {
 		path = real
@@ -205,7 +190,6 @@ func setEnv(path string, vars [][2]string) error {
 	return os.Rename(tmp.Name(), path)
 }
 
-// readObject reads a JSON object, with its keys in the order of the text.
 func readObject(data []byte) ([]member, error) {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	if tok, err := dec.Token(); err != nil {
@@ -234,8 +218,6 @@ func readObject(data []byte) ([]member, error) {
 	return members, nil
 }
 
-// setMember sets key to value: in its place when the object has the key,
-// else at the end.
 func setMember(members []member, key string, value json.RawMessage) []member {
 	for i, m := range members {
 		if m.key == key {
@@ -246,7 +228,6 @@ func setMember(members []member, key string, value json.RawMessage) []member {
 	return append(members, member{key: key, value: value})
 }
 
-// writeObject writes members as one JSON object, in their order.
 func writeObject(members []member) json.RawMessage {
 	var b bytes.Buffer
 	b.WriteByte('{')

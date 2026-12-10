@@ -13,15 +13,11 @@ module MessagePacker
   class WithCompression
     THRESHOLD = 10.kilobytes
 
-    # Single byte markers to identify the payload type
     MARKER_RAW  = [ 0 ].pack("C")
     MARKER_ZSTD = [ 1 ].pack("C")
 
     @default_zstd_level = 3
 
-    # Zstd level 3 is a good balance for mid or long term storage.
-    # Lower levels (e.g., -3 to 1) are faster but compress less.
-    # Higher levels (e.g., 5-19) compress more but are slower.
     def self.dump(object, compression_threshold: THRESHOLD, level: @default_zstd_level)
       packed = MessagePacker.dump(object)
 

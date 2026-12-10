@@ -4,11 +4,6 @@ import { resolve } from 'node:path'
 import { ORG } from '../support/data'
 import { watchErrors } from '../support/screens'
 
-// Trace Retention: the seeded admin, an instance admin, changes the default
-// on Settings → Instance, then a Project's own on its page, and clears it back
-// to the default. A Retention below a day is refused. Each run makes its own
-// Project, and the default is put back after.
-
 const slug = `flow-trace-retention-${Date.now()}`
 
 const rails = (code: string) =>

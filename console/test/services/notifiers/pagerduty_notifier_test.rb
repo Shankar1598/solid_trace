@@ -26,10 +26,6 @@ module Notifiers
         .to_return(status: 202, body: { "status" => "success" }.to_json)
     end
 
-    # -----------------------------------------------------------------------
-    # call — HTTP delivery and its reported outcome
-    # -----------------------------------------------------------------------
-
     test "posts JSON to the PagerDuty Events API and reports success on a 2xx response" do
       response = PagerdutyNotifier.new(@integration, kind: "issue_created", issues: [ @issue ]).call
 
@@ -99,10 +95,6 @@ module Notifiers
       assert_match "Timeout", error.message
     end
 
-    # -----------------------------------------------------------------------
-    # Payload: one Issue (threshold_reached)
-    # -----------------------------------------------------------------------
-
     test "threshold_reached payload includes the Issue summary, dedup_key and details" do
       notifier = PagerdutyNotifier.new(@integration, kind: "threshold_reached", issues: [ @issue ])
       notifier.call
@@ -128,10 +120,6 @@ module Notifiers
       end
     end
 
-    # -----------------------------------------------------------------------
-    # Payload: event_threshold_reached
-    # -----------------------------------------------------------------------
-
     test "threshold_reached payload has correct summary prefix" do
       notifier = PagerdutyNotifier.new(@integration, kind: "threshold_reached", issues: [ @issue ])
       notifier.call
@@ -142,10 +130,6 @@ module Notifiers
         true
       end
     end
-
-    # -----------------------------------------------------------------------
-    # Payload: issue_assignment_updated
-    # -----------------------------------------------------------------------
 
     test "assignment payload includes assignee names in custom_details" do
       notifier = PagerdutyNotifier.new(
@@ -167,10 +151,6 @@ module Notifiers
         true
       end
     end
-
-    # -----------------------------------------------------------------------
-    # Payload: issue_created (batched)
-    # -----------------------------------------------------------------------
 
     test "batch payload lists multiple issues with correct count" do
       issue2 = create(:issue, project: @project, title: "Second Error")
@@ -222,10 +202,6 @@ module Notifiers
       end
       assert_not_requested(:post, EVENTS_API_URL)
     end
-
-    # -----------------------------------------------------------------------
-    # Severity configuration
-    # -----------------------------------------------------------------------
 
     test "uses configured severity from integration settings" do
       @integration.settings["severity"] = "warning"

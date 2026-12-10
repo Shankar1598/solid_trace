@@ -4,7 +4,6 @@ import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import type { McpSnippet } from '@/lib/apiTokens'
 
-/** The snippets that add the MCP server to each client, one tab each, with Copy. */
 export function SnippetTabs({ snippets }: { snippets: McpSnippet[] }) {
   return (
     <Tabs defaultValue={snippets[0].id} className="gap-0">

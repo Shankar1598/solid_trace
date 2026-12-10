@@ -2,22 +2,12 @@ import { expect, test, type Page } from '@playwright/test'
 import { builderRow, DUMMY_LOGS, dummyLogs, last24h, openLogs, pickQuickRange, runBy, settled, streamRows } from '../support/logs'
 import { watchErrors } from '../support/screens'
 
-// Charts in the Logs explorer: a Summarize draws its table as a chart over
-// time, bars or a single number above the table. The switch over it picks
-// Line, Area, Bars or the table alone and stays in the URL; dragging across a
-// time chart narrows the range.
-
-// The dummy Logs, whose four Services the flows count, whatever else the dev Project holds.
 const SOURCE = DUMMY_LOGS
 
-/** The chart over the table, by its accessible name: "Line chart of api, billing … over time". */
 const chart = (page: Page) => page.getByRole('figure')
-/** The legend's buttons, one per series, each showing or hiding it. */
 const legend = (page: Page) => page.locator('[data-chart-series]')
 const viz = (page: Page, name: string) => page.getByRole('group', { name: 'Chart' }).getByRole('button', { name })
-/** The histogram strip over the result, which a table over time stands in for. */
 const strip = (page: Page) => page.locator('[data-histogram-strip]')
-/** The bin size a time chart reads beside its legend, such as "1m bins". */
 const binText = (page: Page) => page.locator('[data-chart-bin]')
 
 async function runQuery(page: Page, text: string) {
@@ -32,14 +22,12 @@ test('Summarize count by service in the Builder draws a series per service over 
   await openLogs(page, dummyLogs())
   await expect(page.getByText(/error rate/)).toBeVisible()
 
-  // One click: count() over time in automatic bins.
   await page.getByRole('button', { name: 'Add a function' }).click()
   await page.getByRole('option', { name: /^count/ }).click()
   await settled(page)
   await expect(builderRow(page, 'Summarize')).toContainText('bin_auto(time)')
   await expect(chart(page)).toHaveAttribute('aria-label', 'Line chart of count_ over time')
 
-  // by service: a series each, toggled from the legend.
   await page.getByRole('button', { name: 'Group by a Field or time' }).click()
   await page.getByLabel('Group by time or a Field…').fill('service')
   await page.getByRole('option', { name: /^service/ }).first().click()
@@ -53,8 +41,6 @@ test('Summarize count by service in the Builder draws a series per service over 
   await expect(legend(page).filter({ hasText: 'billing' })).toHaveAttribute('aria-pressed', 'false')
   await expect(chart(page).locator('.recharts-line-curve')).toHaveCount(series - 1)
 
-  // The chart stands in for the histogram strip; the table stays below it,
-  // a row per service with its count over the range and its series' colour.
   await expect(page.getByText(/error rate/)).toHaveCount(0)
   const header = page.locator('.sticky.top-0').filter({ hasText: 'count_' })
   await expect(header).toHaveText('servicecount_')
@@ -62,7 +48,6 @@ test('Summarize count by service in the Builder draws a series per service over 
   await expect(page.locator('[data-table-row]')).toHaveCount(series)
   await expect(page.locator('[data-table-row] [data-swatch]')).toHaveCount(series)
 
-  // Table shows the Query's own rows, one per bin and service.
   await viz(page, 'Table').click()
   await expect(header).toHaveText('timeservicecount_')
   await expect(page.locator('[data-run-line]')).toHaveText(/^[\d,]+ rows · /)
@@ -82,7 +67,6 @@ test('the chart switch changes the URL, survives a reload, and Table shows the t
     await expect(page).toHaveURL(new RegExp(`viz=${value}`))
     await expect(chart(page)).toHaveAttribute('aria-label', new RegExp(`^${kind} chart of `))
   }
-  // Line is a time chart's own form, so it leaves no trace in the URL.
   await viz(page, 'Line').click()
   await expect(page).not.toHaveURL(/viz=/)
   await expect(chart(page)).toHaveAttribute('aria-label', /^Line chart of /)
@@ -94,7 +78,6 @@ test('the chart switch changes the URL, survives a reload, and Table shows the t
   await expect(viz(page, 'Bars')).toHaveAttribute('aria-pressed', 'true')
   await expect(chart(page)).toHaveAttribute('aria-label', /^Bar chart of /)
 
-  // Table: the switch stays where it was, the chart goes, and the histogram strip stays away.
   const at = (await viz(page, 'Table').boundingBox())!.y
   await viz(page, 'Table').click()
   await expect(page).toHaveURL(/viz=table/)
@@ -165,7 +148,6 @@ test('dragging across a time chart narrows the range to the bins dragged over', 
   const to = new Date(after.get('to')!)
   expect(from.getTime()).toBeGreaterThan(new Date(before.get('from')!).getTime())
   expect(to.getTime()).toBeLessThan(new Date(before.get('to')!).getTime())
-  // Whole hours: the 1h bins dragged over, about 30% of the day.
   expect(from.getUTCMinutes()).toBe(0)
   expect((to.getTime() - from.getTime()) / 3_600_000).toBeGreaterThanOrEqual(5)
   expect((to.getTime() - from.getTime()) / 3_600_000).toBeLessThanOrEqual(10)
@@ -183,10 +165,8 @@ test('a time chart says its bin size, which follows a zoom and the range, and it
   const box = (await chart(page).locator('.recharts-cartesian-grid').boundingBox())!
   const y = box.y + box.height / 2
   await page.mouse.move(box.x + box.width / 2, y)
-  // A bin's start to its end, such as 19:02–19:03, with the date once when the range spans days.
   await expect(page.locator('.recharts-tooltip-wrapper')).toContainText(/\d\d:\d\d–(\w{3} \d\d )?\d\d:\d\d/)
 
-  // A zoom to about a third of the hour runs the Query again with smaller bins.
   await page.mouse.move(box.x + box.width * 0.3, y)
   await page.mouse.down()
   await page.mouse.move(box.x + box.width * 0.45, y, { steps: 5 })
@@ -209,9 +189,7 @@ test('summarize count() shows a single number, and by service shows bars', async
   await expect(stat).toContainText('count_')
   await expect(stat).toContainText(/\d/)
   await expect(viz(page, 'Number')).toHaveAttribute('aria-pressed', 'true')
-  // The number is its table, shown once.
   await expect(page.locator('.sticky.top-0').filter({ hasText: 'count_' })).toHaveCount(0)
-  // Not a time chart: the histogram strip stays.
   await expect(page.getByText(/error rate/)).toBeVisible()
 
   await runQuery(page, `${SOURCE}\n| summarize count() by service`)
@@ -219,10 +197,8 @@ test('summarize count() shows a single number, and by service shows bars', async
   await expect(chart(page).locator('.recharts-bar-rectangle')).toHaveCount(4)
   await expect(viz(page, 'Bars')).toHaveAttribute('aria-pressed', 'true')
   await expect(viz(page, 'Line')).toHaveCount(0)
-  // Bars over categories have no bins to tell of.
   await expect(binText(page)).toHaveCount(0)
 
-  // Table shows a single number's cell.
   await runQuery(page, `${SOURCE}\n| summarize count()`)
   await viz(page, 'Table').click()
   await expect(page.locator('.sticky.top-0').filter({ hasText: 'count_' })).toBeVisible()
@@ -237,7 +213,6 @@ test('the keyboard reaches the chart and sees its focus ring; a mouse press draw
   const surface = chart(page).locator('svg.recharts-surface')
   const ring = () => surface.evaluate(el => ({ focused: el === document.activeElement, outline: getComputedStyle(el).outlineStyle }))
 
-  // Tab on from the legend: through the switch, onto the chart.
   await legend(page).last().focus()
   for (let i = 0; i < 8 && !(await ring()).focused; i++) await page.keyboard.press('Tab')
   expect(await ring()).toEqual({ focused: true, outline: 'solid' })
@@ -278,9 +253,7 @@ test('a count by an Attribute is charted, over time and as bars', async ({ page 
   expect(errors).toEqual([])
 })
 
-/** Each legend entry's swatch colour, by its name. */
 async function legendColors(page: Page): Promise<Record<string, string>> {
-  // A key is a block or stroke of colour, or a dashed stroke for a series over the right value axis alone.
   return Object.fromEntries(await legend(page).evaluateAll(buttons => buttons.map(b => {
     const key = getComputedStyle(b.querySelector('span')!)
     return [(b as HTMLElement).innerText.trim(), key.backgroundColor === 'rgba(0, 0, 0, 0)' ? key.borderTopColor : key.backgroundColor]
@@ -309,18 +282,14 @@ test('two columns that measure different things share a plot over a value axis e
   await expect(page.locator('[data-chart-axis]')).toHaveText(['avg_duration_ms', 'count_'])
   await expect(chart(page).locator('.recharts-surface')).toHaveCount(1)
   await expect(chart(page).locator('.recharts-yAxis')).toHaveCount(2)
-  // A service wears one colour over both axes, with one legend entry; its count is dashed.
-  // Only some services log a duration, so fewer solid lines than dashed.
   expect((await legend(page).allInnerTexts()).sort()).toEqual(['api', 'billing', 'web', 'worker'])
   await expect(chart(page).locator(`.recharts-line-curve[stroke-dasharray="5 3"]`)).toHaveCount(4)
   await expect(chart(page).locator(`.recharts-line-curve:not([stroke-dasharray])`)).not.toHaveCount(0)
 
-  // Bars over two axes would hide each other, so they get a panel each over one time axis.
   await viz(page, 'Bars').click()
   await expect(page.locator('[data-chart-panel]')).toHaveText(['avg_duration_ms', 'count_'])
   await expect(chart(page).locator('.recharts-surface')).toHaveCount(2)
 
-  // Three units are more than two axes hold: a panel each.
   await viz(page, 'Line').click()
   await runQuery(page, `${SOURCE}\n| summarize avg(duration_ms), count(), rate() by bin_auto(time)`)
   await expect(page.locator('[data-chart-panel]')).toHaveCount(3)
@@ -334,7 +303,6 @@ test('two columns that measure different things share a plot over a value axis e
 
 test('a bin the range covers in part says so in the tooltip', async ({ page }) => {
   const errors = watchErrors(page)
-  // A range starting 7 minutes into an hour: its first hourly bin holds 53 minutes of Logs.
   const to = new Date(Math.floor(Date.now() / 3_600_000) * 3_600_000 + 7 * 60_000)
   const from = new Date(to.getTime() - 24 * 3_600_000)
   await openLogs(page, `?${new URLSearchParams({ from: from.toISOString(), to: to.toISOString(), mode: 'query' })}`)
@@ -361,7 +329,6 @@ test('the tooltip lists the series largest value first at the bin it shows', asy
   let unlike = 0
   for (let i = 1; i <= 12; i++) {
     await page.mouse.move(box.x + (box.width * i) / 13, box.y + box.height / 2)
-    // Each place is another bin, so the tooltip's label changes before its rows are read.
     await expect.poll(async () => (await tooltip.innerText()).split('\n')[0]).not.toBe(label)
     label = (await tooltip.innerText()).split('\n')[0]
     const values = (await tooltip.locator('span.font-mono').allInnerTexts()).map(text => Number(text.replace(/,/g, '')))
@@ -370,7 +337,6 @@ test('the tooltip lists the series largest value first at the bin it shows', asy
     expect(values, label).toEqual([...values].sort((a, b) => b - a))
     if (names.join() !== legendOrder.filter(name => names.includes(name)).join()) unlike++
   }
-  // The bins where the value order is not the legend's order: the ones a tooltip in the legend's order gets wrong.
   test.info().annotations.push({ type: 'bins in another order than the legend', description: String(unlike) })
   expect(errors).toEqual([])
 })
@@ -403,7 +369,6 @@ test('a series hidden from the legend stays hidden through a zoom and a re-run',
   await expect(api).toHaveAttribute('aria-pressed', 'false')
   await expect(chart(page).locator('.recharts-line-curve')).toHaveCount(3)
 
-  // A filter takes api away, and it comes back shown.
   await runQuery(page, `${SOURCE}\n| where service != "api"\n| summarize count() by bin(time, 1h), service`)
   await runQuery(page, `${SOURCE}\n| summarize count() by bin(time, 1h), service`)
   await expect(api).toHaveAttribute('aria-pressed', 'true')
@@ -418,7 +383,6 @@ test('a series keeps its colour when a function is added or removed', async ({ p
 
   await runQuery(page, `${SOURCE}\n| summarize avg(duration_ms), count() by bin_auto(time), service`)
   expect(await legendColors(page)).toEqual(count)
-  // Only some services log a duration, so avg alone draws fewer.
   await runQuery(page, `${SOURCE}\n| summarize avg(duration_ms) by bin_auto(time), service`)
   const avg = await legendColors(page)
   expect(Object.keys(avg).length).toBeGreaterThan(1)
@@ -441,7 +405,6 @@ test('lying bars on a desktop name each category apart, and show its value at th
 
 test('day bins a day range covers in part are drawn in full, with a note', async ({ page }) => {
   const errors = watchErrors(page)
-  // A day starting 7 minutes into an hour: both its day bins, and its first and last hourly bins, are partial.
   const to = new Date(Math.floor(Date.now() / 3_600_000) * 3_600_000 + 7 * 60_000)
   const from = new Date(to.getTime() - 24 * 3_600_000)
   await openLogs(page, `?${new URLSearchParams({ from: from.toISOString(), to: to.toISOString(), mode: 'query' })}`)
@@ -449,7 +412,6 @@ test('day bins a day range covers in part are drawn in full, with a note', async
   await expect(page.locator('[data-chart-legend]')).toContainText('first and last bins partial')
   await expect(chart(page).locator('.recharts-reference-area')).toHaveCount(0)
 
-  // Hourly bins: the partial ones are few, so they fade, and no note says so.
   await runQuery(page, `${SOURCE}\n| summarize count() by bin(time, 1h), service`)
   await expect(chart(page).locator('.recharts-reference-area')).toHaveCount(2)
   await expect(page.locator('[data-chart-legend]')).not.toContainText('partial')
@@ -459,7 +421,6 @@ test('day bins a day range covers in part are drawn in full, with a note', async
 test('a line joins its values across empty bins', async ({ page }) => {
   const errors = watchErrors(page)
   await openLogs(page, last24h('query'))
-  // Minute bins over a day leave most bins empty, and max() has no value in an empty bin.
   await runQuery(page, `${SOURCE}\n| summarize max(duration_ms) by bin(time, 1m), service`)
   const paths = await chart(page).locator('path.recharts-line-curve').evaluateAll(lines => lines.map(l => l.getAttribute('d') ?? ''))
   expect(paths.length).toBeGreaterThan(1)

@@ -11,8 +11,6 @@ import (
 	"github.com/solidtrace/cli/capture"
 )
 
-// A git that ends but leaves a child that keeps its output open must not
-// hold Remotes past the limit of its context.
 func TestRemotesStopsAtTheContextLimitWhenAChildOfGitKeepsTheOutputOpen(t *testing.T) {
 	bin := t.TempDir()
 	sleep, err := exec.LookPath("sleep")

@@ -21,10 +21,6 @@ module Notifiers
         .to_return(status: 200, body: "ok")
     end
 
-    # -----------------------------------------------------------------------
-    # call — HTTP delivery and its reported outcome
-    # -----------------------------------------------------------------------
-
     test "posts JSON to the configured webhook URL and reports success on a 2xx response" do
       response = SlackNotifier.new(@integration, kind: "issue_created", issues: [ @issue ]).call
 
@@ -78,9 +74,6 @@ module Notifiers
       assert_match "Timeout", error.message
     end
 
-    # A member sets the webhook URL, so outside development and test it
-    # can't make Console POST to a plain-http host, such as EventStore's
-    # query API.
     test "outside development and test, a webhook URL that isn't https is refused and nothing is posted" do
       [ "http://127.0.0.1:4100/api/1/logs/query", "ftp://hooks.example.com/x" ].each do |url|
         @integration.settings["webhook_url"] = url
@@ -105,10 +98,6 @@ module Notifiers
       assert_requested(:post, url)
     end
 
-    # -----------------------------------------------------------------------
-    # Payload: issue_created
-    # -----------------------------------------------------------------------
-
     test "threshold_reached payload lists the Issue fields" do
       notifier = SlackNotifier.new(@integration, kind: "threshold_reached", issues: [ @issue ])
       notifier.call
@@ -126,10 +115,6 @@ module Notifiers
       end
     end
 
-    # -----------------------------------------------------------------------
-    # Payload: event_threshold_reached
-    # -----------------------------------------------------------------------
-
     test "threshold_reached payload has correct header" do
       notifier = SlackNotifier.new(@integration, kind: "threshold_reached", issues: [ @issue ])
       notifier.call
@@ -142,10 +127,6 @@ module Notifiers
         true
       end
     end
-
-    # -----------------------------------------------------------------------
-    # Payload: issue_assignment_updated
-    # -----------------------------------------------------------------------
 
     test "assignment payload includes previous and new assignee names" do
       notifier = SlackNotifier.new(
@@ -188,10 +169,6 @@ module Notifiers
         true
       end
     end
-
-    # -----------------------------------------------------------------------
-    # Payload: issue_created (batched)
-    # -----------------------------------------------------------------------
 
     test "batch payload lists multiple issues" do
       issue2 = create(:issue, project: @project, title: "Second Error")
@@ -239,10 +216,6 @@ module Notifiers
         true
       end
     end
-
-    # -----------------------------------------------------------------------
-    # Unknown kind
-    # -----------------------------------------------------------------------
 
     test "an unknown kind raises and posts nothing" do
       assert_raises(ArgumentError) do

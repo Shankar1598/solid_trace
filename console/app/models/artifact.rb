@@ -1,13 +1,9 @@
 # frozen_string_literal: true
 
-# EventStore writes the rows and keeps the bytes (ADR 0001); Console only
-# reads them.
 class Artifact < ApplicationRecord
   belongs_to :organization
   belongs_to :uploaded_by_user, class_name: "User", optional: true
 
-  # The rows in upload order, the oldest first, as each page shows the
-  # files of an Agent session.
   def self.list_rows
     includes(:uploaded_by_user).order(:created_at, :id).map(&:listed)
   end
@@ -24,8 +20,12 @@ class Artifact < ApplicationRecord
     deleted_at.present?
   end
 
-  def markdown?
-    content_type == "text/markdown"
+  def text?
+    content_type == "text/markdown" || html?
+  end
+
+  def html?
+    content_type == "text/html"
   end
 
   def listed

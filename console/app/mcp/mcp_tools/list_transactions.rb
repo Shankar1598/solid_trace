@@ -1,9 +1,7 @@
 # frozen_string_literal: true
 
 module McpTools
-  # A Project's Transactions by name, as its Performance page lists them.
   class ListTransactions < Base
-    # The range argument of the Performance tools, whose default is a day.
     PERFORMANCE_RANGE = {
       type: "string",
       description: "How far back from now to read: a whole number of m, h or d, such as 1h, 24h or 7d. " \
@@ -11,9 +9,6 @@ module McpTools
     }.freeze
     ENVIRONMENT = { type: "string", description: "The environment to read, such as production. Every one when left out." }.freeze
     DEFAULT_LIMIT = 50
-    # EventStore answers at most 1000 Transaction names (maxTransactionNames
-    # in event_store/storage/spans_performance.go), and does not say that it
-    # cut them. So 1000 names can be more.
     MOST = 1000
     COLUMNS = %i[name label sampled throughput_per_minute p50_us p95_us p99_us error_rate time_consumed_us previous change].freeze
 

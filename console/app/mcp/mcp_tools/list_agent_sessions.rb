@@ -1,10 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # The Agent sessions of an Organization, as its Agent sessions page lists
-  # them (AgentSessionsView), at most limit rows. An MCP client reads only
-  # so much of one answer, so the rows are fewer than the page's, and they
-  # are a table with no column that has no value (Table.of).
   class ListAgentSessions < Base
     include AgentSessionTool
 
@@ -83,7 +79,6 @@ module McpTools
       raise ToolError, "limit must be a whole number from 1 to #{MOST}."
     end
 
-    # The member of the person filter, by email or user id.
     def person
       given = arguments[:person].to_s.strip
       return if given.empty?
@@ -93,8 +88,6 @@ module McpTools
       found || raise(ToolError, "No member #{given} in #{organization.slug}. list_members lists them.")
     end
 
-    # The Project of the project filter: one of the Organization's, not its
-    # Agent Project.
     def factory_project
       return if arguments[:project].blank?
 

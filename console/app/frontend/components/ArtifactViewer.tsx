@@ -1,5 +1,5 @@
 import { Link, usePage } from '@inertiajs/react'
-import { ChevronLeft, ChevronRight, ImageOff } from 'lucide-react'
+import { AppWindow, ChevronLeft, ChevronRight, ImageOff, TriangleAlert } from 'lucide-react'
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Markdown } from '@/components/Markdown'
@@ -13,12 +13,6 @@ import type { SharedProps } from '@/types'
 
 const SPEED_OPTIONS = SPEEDS.map(speed => ({ value: speed, label: `${speed}x` }))
 
-/**
- * A video of an Artifact, with the speed control under it. The speed
- * is kept for the next video. A video with chapters also has its chapter
- * bar under it, and its list of chapters at the side, or under it on a
- * narrow screen. className caps them together, and the video shrinks to fit.
- */
 function ArtifactPlayer({ src, title, chapters, className }: { src: string; title: string; chapters: Chapter[] | null; className?: string }) {
   const video = useRef<HTMLVideoElement>(null)
   const [speed, setSpeed] = useState(() => readSpeed(browserStorage()))
@@ -82,10 +76,6 @@ function ArtifactPlayer({ src, title, chapters, className }: { src: string; titl
   )
 }
 
-/**
- * The text of a Markdown Artifact, read from its bytes path, shown as
- * the PR body shows Markdown, in a panel of at most 72 characters a line.
- */
 function ArtifactText({ src, className }: { src: string; className?: string }) {
   const [read, setRead] = useState<{ text: string } | 'loading' | 'failed'>('loading')
   useEffect(() => {
@@ -105,14 +95,12 @@ function ArtifactText({ src, className }: { src: string; className?: string }) {
   if (read === 'loading') return <p className="text-sm text-muted-foreground" data-artifact-text="loading">Loading the text.</p>
   if (read === 'failed') return <p className="text-sm text-destructive" data-artifact-text="error">Console cannot read the text of this file. Try again shortly.</p>
   return (
-    // The panel scrolls with the keys too, so it takes the focus.
     <div tabIndex={0} className={cn('w-full max-w-[72ch] border p-4 focus-visible:outline-2 focus-visible:outline-ring', className)} data-artifact="text">
       <Markdown text={read.text} className="text-sm" />
     </div>
   )
 }
 
-/** The notice of an Artifact that Artifact Retention deleted. */
 function ArtifactDeletedNotice({ createdAt, deletedAt }: { createdAt: string; deletedAt: string }) {
   return (
     <Card className="border-dashed" data-notice="artifact-deleted">
@@ -124,16 +112,39 @@ function ArtifactDeletedNotice({ createdAt, deletedAt }: { createdAt: string; de
   )
 }
 
+/**
+ * The notice in place of an HTML page when Console is not on HTTPS. Over
+ * plain HTTP a browser does not tell Console that a request comes from a
+ * frame, so Console does not send the page (ADR 0028).
+ */
+function ArtifactHttpsNotice() {
+  return (
+    <Card className="border-dashed" data-notice="artifact-needs-https">
+      <CardContent className="flex items-center gap-2 py-6 text-sm text-muted-foreground">
+        <AppWindow className="h-4 w-4 shrink-0" aria-hidden />
+        Console shows an HTML page only when you open Console with HTTPS.
+      </CardContent>
+    </Card>
+  )
+}
+
+function ArtifactPage({ src, title, fit }: { src: string; title: string; fit: { box: string; frame: string } }) {
+  return (
+    <div className={cn('flex w-full flex-col gap-1', fit.box)}>
+      <p className="flex items-center gap-1.5 text-xs text-muted-foreground" data-notice="artifact-runs-script">
+        <TriangleAlert className="h-3.5 w-3.5 shrink-0" aria-hidden />
+        This page runs the agent's script. Do not type a password in it.
+      </p>
+      <iframe src={src} sandbox="allow-scripts" referrerPolicy="no-referrer" title={title} className={cn('w-full border bg-white', fit.frame)} data-artifact="html" />
+    </div>
+  )
+}
+
 const FIT = {
-  popup: { video: 'max-h-full', text: 'max-h-full overflow-y-auto', image: 'max-h-full' },
-  page: { video: 'max-h-[75vh]', text: '', image: 'max-h-[75vh]' },
+  popup: { video: 'max-h-full', html: { box: 'h-full', frame: 'min-h-0 flex-1' }, text: 'max-h-full overflow-y-auto', image: 'max-h-full' },
+  page: { video: 'max-h-[75vh]', html: { box: '', frame: 'h-[80vh]' }, text: '', image: 'max-h-[75vh]' },
 } as const
 
-/**
- * What an Artifact shows, by its kind: the notice of a deleted file,
- * the video with its speed control, the text of a Markdown file, or the
- * image. In the popup each fits the window; on the file's page, the page.
- */
 export function ArtifactBody({ file, fit }: { file: Artifact; fit: keyof typeof FIT }) {
   const slug = usePage<SharedProps>().props.current_org?.slug ?? ''
   const src = artifactBytesPath(slug, file.id)
@@ -141,19 +152,14 @@ export function ArtifactBody({ file, fit }: { file: Artifact; fit: keyof typeof 
   switch (shown.kind) {
     case 'deleted': return <ArtifactDeletedNotice createdAt={file.created_at} deletedAt={shown.deletedAt} />
     case 'video': return <ArtifactPlayer src={src} title={artifactTitle(file)} chapters={file.chapters} className={FIT[fit].video} />
+    case 'html': return window.isSecureContext
+      ? <ArtifactPage src={src} title={artifactTitle(file)} fit={FIT[fit].html} />
+      : <ArtifactHttpsNotice />
     case 'text': return <ArtifactText src={src} className={FIT[fit].text} />
     case 'image': return <img src={src} alt={artifactTitle(file)} className={cn('max-w-full border object-contain', FIT[fit].image)} data-artifact="image" />
   }
 }
 
-/**
- * The popup of one Artifact of `files`, the one whose id is `openId`:
- * the image fit to the window, the video with its speed control, the text
- * of a Markdown file, which scrolls in its panel, or the notice of a
- * deleted file; its whole caption; and the previous and the
- * next file (the buttons, or ← and →). Esc closes it. "More info" opens the
- * file's own page.
- */
 export function ArtifactViewer({ files, openId, onOpenChange }: {
   files: Artifact[]
   openId: string | null
@@ -168,7 +174,6 @@ export function ArtifactViewer({ files, openId, onOpenChange }: {
     if (to) onOpenChange(to.id)
   }
   const keys = (e: KeyboardEvent) => {
-    // A video's own controls take the arrows to seek, and the text panel takes them to scroll.
     if ((e.target as HTMLElement).closest('video, [data-artifact="text"]')) return
     if (e.key === 'ArrowLeft') move(-1)
     else if (e.key === 'ArrowRight') move(1)
@@ -180,9 +185,7 @@ export function ArtifactViewer({ files, openId, onOpenChange }: {
       {file && (
         <DialogContent
           onKeyDown={keys}
-          // The first focus goes to Next, not to a video, so ← and → move between the files when the popup opens.
           initialFocus={next}
-          // One height for every file, so Previous and Next stay where they are.
           className="flex h-[calc(100dvh-2rem)] flex-col overflow-y-auto sm:max-w-[min(72rem,calc(100%-2rem))]"
           data-artifact-viewer={file.id}
         >
@@ -190,13 +193,10 @@ export function ArtifactViewer({ files, openId, onOpenChange }: {
             <DialogTitle className="whitespace-pre-wrap [overflow-wrap:anywhere]">{artifactTitle(file)}</DialogTitle>
             <DialogDescription data-position>{index + 1} of {files.length}</DialogDescription>
           </DialogHeader>
-          {/* The file fits the space left by the caption, and at least 10rem: below that, the popup scrolls. */}
           <div className="flex min-h-40 flex-1 items-center justify-center">
             <ArtifactBody key={file.id} file={file} fit="popup" />
           </div>
-          {/* Previous and Next in the centre, More info at the right; on a phone, More info under them. */}
           <div className="flex flex-col items-center gap-2 sm:grid sm:grid-cols-[1fr_auto_1fr]">
-            {/* A button at the end stays focusable, so the focus stays in the popup for the arrows. */}
             <div className="flex items-center gap-2 sm:col-start-2" data-artifact-nav>
               <Button variant="outline" size="sm" onClick={() => move(-1)} disabled={index === 0} focusableWhenDisabled
                 className="data-disabled:opacity-50" aria-label="Previous Artifact">

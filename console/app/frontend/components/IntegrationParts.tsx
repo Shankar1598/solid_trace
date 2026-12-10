@@ -2,7 +2,6 @@ import { formatDistanceToNow } from 'date-fns'
 import { TriangleAlert } from 'lucide-react'
 import type { IntegrationFailure } from '@/types'
 
-/** The Factory provider's connection: it has no URL field, because Console sends only to the Dispatcher. */
 export function FactoryConnection() {
   return (
     <div className="space-y-2 pt-6 border-t" data-testid="factory-connection">
@@ -17,11 +16,6 @@ export function FactoryConnection() {
   )
 }
 
-/**
- * The Integration's last delivery that failed, with the reason. A sent
- * delivery after it hides it, but Console keeps sent rows for 1 day only,
- * so the text does not say that this delivery was the last one.
- */
 export function LastFailure({ failure }: { failure: IntegrationFailure }) {
   return (
     <div

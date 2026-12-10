@@ -1,5 +1,3 @@
-# The advisories osv-scanner (bin/security rust) leaves out, and why.
-
 [[IgnoredVulns]]
 id = "RUSTSEC-2024-0449"
 reason = """

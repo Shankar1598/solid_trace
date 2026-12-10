@@ -225,6 +225,9 @@ func (c *Client) uploadClient(ctx context.Context, size int) (context.Context, c
 
 const MaxArtifactBytes = 32 << 20
 
+// MaxHTMLArtifactBytes is the most bytes of an HTML Artifact.
+const MaxHTMLArtifactBytes = 8 << 20
+
 // MaxMarkdownArtifactBytes is the most bytes of a Markdown Artifact.
 const MaxMarkdownArtifactBytes = 1 << 20
 
@@ -287,8 +290,6 @@ func (c *Client) callWith(ctx context.Context, hc *http.Client, method, path str
 	return nil
 }
 
-// answer sends one request, with one refresh of the token and one more
-// try after a 401, and gives a 2xx answer. Any other status is an *Error.
 func (c *Client) answer(ctx context.Context, hc *http.Client, method, path string, body *requestBody) (*http.Response, error) {
 	token, err := c.Tokens.Token(ctx)
 	if err != nil {
@@ -398,8 +399,6 @@ func (c *Client) ServerVersion() string {
 	return c.server
 }
 
-// checkVersion keeps the server's version, and writes one warning line,
-// once, when it differs from the CLI's. No header gives no warning.
 func (c *Client) checkVersion(server string) {
 	if server == "" {
 		return

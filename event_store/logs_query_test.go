@@ -14,24 +14,20 @@ import (
 	"github.com/solidtrace/event_store/logquery"
 )
 
-// queryRequest is a run of a Query, as the console sends it.
 type queryRequest struct {
-	Query  string    `json:"query"`
-	From   time.Time `json:"from"`
-	To     time.Time `json:"to"`
-	Limit  int       `json:"limit,omitempty"`
-	Cursor string    `json:"cursor,omitempty"`
-	// Parameters are the values of the Dashboard filters the Query names.
+	Query      string              `json:"query"`
+	From       time.Time           `json:"from"`
+	To         time.Time           `json:"to"`
+	Limit      int                 `json:"limit,omitempty"`
+	Cursor     string              `json:"cursor,omitempty"`
 	Parameters map[string][]string `json:"parameters,omitempty"`
 }
 
-// queryPage is a run's answer.
 type queryPage struct {
 	Logs       []listedLog `json:"logs"`
 	NextCursor *string     `json:"next_cursor"`
 }
 
-// queryProblem is a mistake in a Query, as run and validate report it.
 type queryProblem struct {
 	Message   string `json:"message"`
 	Line      int    `json:"line"`
@@ -40,14 +36,11 @@ type queryProblem struct {
 	EndColumn int    `json:"end_column"`
 }
 
-// allTime is a time range wider than any Log's time in these tests.
 var allTime = struct{ from, to time.Time }{
 	from: time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC),
 	to:   time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC),
 }
 
-// postQueryApp posts a JSON body to the query app and returns the status and
-// the raw answer.
 func postQueryApp(t *testing.T, env *TestEnv, path string, body any) (int, []byte) {
 	t.Helper()
 	raw, err := json.Marshal(body)
@@ -64,7 +57,6 @@ func postQueryApp(t *testing.T, env *TestEnv, path string, body any) (int, []byt
 	return resp.StatusCode, answer
 }
 
-// runQuery runs a Query for a Project and returns its page of Logs.
 func runQuery(t *testing.T, env *TestEnv, projectID uint32, req queryRequest) queryPage {
 	t.Helper()
 	status, raw := postQueryApp(t, env, fmt.Sprintf("/api/%d/logs/query", projectID), req)
@@ -78,10 +70,6 @@ func runQuery(t *testing.T, env *TestEnv, projectID uint32, req queryRequest) qu
 	return page
 }
 
-// runQueryPages runs a Query for a Project and follows its next cursors, as
-// the Logs explorer does, until it has req.Limit Logs or there are no older
-// Logs. A run that spends its scan budget answers with fewer Logs and a
-// cursor, which a busy box reaches on a wide range of mostly empty hours.
 func runQueryPages(t *testing.T, env *TestEnv, projectID uint32, req queryRequest) []listedLog {
 	t.Helper()
 	limit := req.Limit
@@ -99,14 +87,11 @@ func runQueryPages(t *testing.T, env *TestEnv, projectID uint32, req queryReques
 	}
 }
 
-// queryMessages runs a Query over all time for Project 123 and returns the
-// messages of the Logs it matches, newest first.
 func queryMessages(t *testing.T, env *TestEnv, query string) []string {
 	t.Helper()
 	return messages(runQueryPages(t, env, 123, queryRequest{Query: query, From: allTime.from, To: allTime.to, Limit: 1000}))
 }
 
-// assertQueries checks each Query's messages, newest first.
 func assertQueries(t *testing.T, env *TestEnv, cases map[string][]string, when string) {
 	t.Helper()
 	for query, want := range cases {
@@ -163,7 +148,6 @@ func TestEachOperatorFindsLogsWhateverTheirTime(t *testing.T) {
 	}
 	assertQueries(t, env, cases, "once stored")
 
-	// A Log of 10:40 arrives at 12:05.
 	env.Clock.Set(at(12, 5))
 
 	postAndProcess(t, env, logJSON(t, "fy", at(10, 40), map[string]any{"status": 200, "user": "fy", "note": "full again"}))
@@ -178,7 +162,6 @@ func TestEachOperatorFindsLogsWhateverTheirTime(t *testing.T) {
 	cases[`search "full"`] = []string{"ed", "fy"}
 	assertQueries(t, env, cases, "with a late Log")
 
-	// zone is a key no Log had before.
 	postAndProcess(t, env, logJSON(t, "gus", at(12, 1), map[string]any{"zone": "z", "user": "gus"}))
 	assertQueries(t, env, map[string][]string{
 		`where zone == "z"`:   {"gus"},
@@ -188,8 +171,6 @@ func TestEachOperatorFindsLogsWhateverTheirTime(t *testing.T) {
 	}, "with a new key")
 }
 
-// pageThrough runs a Query page by page until no next cursor is left, and
-// returns each page's messages.
 func pageThrough(t *testing.T, env *TestEnv, req queryRequest) [][]string {
 	t.Helper()
 	var pages [][]string
@@ -210,7 +191,6 @@ func TestPagesContinueFromTheCursorAcrossHoursAndInserts(t *testing.T) {
 	defer env.Cleanup()
 
 	at := func(hour, minute int) time.Time { return time.Date(2026, 10, 2, hour, minute, 0, 0, time.UTC) }
-	// Three Logs share one time, so pages split them by id.
 	env.Clock.Set(at(10, 29))
 	postAndProcess(t, env,
 		logJSON(t, "a", at(10, 5), nil),
@@ -244,7 +224,6 @@ func TestPagesContinueFromTheCursorAcrossHoursAndInserts(t *testing.T) {
 		t.Errorf("Expected filtered pages to list %v, got %v", want, pages)
 	}
 
-	// The time range is [from, to).
 	page := runQuery(t, env, 123, queryRequest{From: at(10, 10), To: at(11, 20), Limit: 100})
 	if got, want := messages(page.Logs), []string{"e", "d", "c", "b", "late"}; !slices.Equal(slices.Sorted(slices.Values(got)), slices.Sorted(slices.Values(want))) || got[0] != "e" || got[4] != "late" {
 		t.Errorf("Expected %v in [10:10, 11:20), got %v", want, got)
@@ -260,8 +239,6 @@ func TestARareSearchFindsItsLogsNewestFirstAcrossDays(t *testing.T) {
 
 	start := time.Date(2026, 10, 1, 0, 30, 0, 0, time.UTC)
 	var expected []string
-	// A Log every hour for two days, processed as they arrive; three carry
-	// the rare value, in an Attribute or the message.
 	for h := range 48 {
 		now := start.Add(time.Duration(h) * time.Hour)
 		env.Clock.Set(now)
@@ -299,7 +276,6 @@ func TestASearchAnswersWhatItFoundOnceItsBudgetIsSpentAndPagesOn(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
 
-	// A Log an hour for five hours; the newest and the oldest match.
 	var logs []string
 	for h := 1; h <= 5; h++ {
 		logs = append(logs, logJSON(t, fmt.Sprintf("hour %d", h), testNow.Add(-time.Duration(h)*time.Hour+time.Minute),
@@ -309,7 +285,6 @@ func TestASearchAnswersWhatItFoundOnceItsBudgetIsSpentAndPagesOn(t *testing.T) {
 	postAndProcess(t, env, logs...)
 	env.Clock.Set(testNow)
 
-	// Every scan spends its budget on its first hour.
 	env.LogsHandler.ScanBudget = time.Nanosecond
 	req := queryRequest{Query: `where rare == true`, From: testNow.Add(-6 * time.Hour), To: testNow, Limit: 200}
 	pages := pageThrough(t, env, req)
@@ -320,7 +295,6 @@ func TestASearchAnswersWhatItFoundOnceItsBudgetIsSpentAndPagesOn(t *testing.T) {
 		t.Errorf("Expected a page an hour, the first with its match and the next empty, got %v", pages)
 	}
 
-	// A take still gives no more than it asks for.
 	req.Query = `where rare == true | take 1`
 	if got := slices.Concat(pageThrough(t, env, req)...); !slices.Equal(got, []string{"hour 1"}) {
 		t.Errorf("Expected take 1 to give one Log, got %v", got)
@@ -334,7 +308,6 @@ func TestQueriesAgreeAcrossDaysWithManyKeys(t *testing.T) {
 	day1 := testNow
 	day2 := testNow.AddDate(0, 0, 1)
 
-	// Day 1 has a Log with 100 keys, k000…k099, and one with extra.
 	env.Clock.Set(day1)
 	postAndProcess(t, env, logJSON(t, "full", day1, numberedKeys("k", 100, "a")))
 	postAndProcess(t, env, logJSON(t, "extra on day 1", day1.Add(time.Minute), map[string]any{"extra": "x", "k000": "a"}))
@@ -348,7 +321,6 @@ func TestQueriesAgreeAcrossDaysWithManyKeys(t *testing.T) {
 	}
 	assertQueries(t, env, cases, "on day 1")
 
-	// Day 2 has a Log with some of day 1's keys.
 	env.Clock.Set(day2)
 	postAndProcess(t, env, logJSON(t, "day 2", day2, map[string]any{"extra": "x", "k099": "a", "k000": "b"}))
 	cases[`where extra == "x"`] = []string{"day 2", "extra on day 1"}
@@ -358,7 +330,6 @@ func TestQueriesAgreeAcrossDaysWithManyKeys(t *testing.T) {
 	cases[`search "x"`] = []string{"day 2", "extra on day 1"}
 	assertQueries(t, env, cases, "on day 2")
 
-	// A late Log of day 1.
 	postAndProcess(t, env, logJSON(t, "late on day 1", day1.Add(2*time.Minute), map[string]any{"region": "eu", "k099": "a"}))
 	cases[`where region == "eu"`] = []string{"late on day 1"}
 	cases[`where k099 == "a"`] = []string{"day 2", "late on day 1", "full"}
@@ -368,17 +339,13 @@ func TestQueriesAgreeAcrossDaysWithManyKeys(t *testing.T) {
 	assertQueries(t, env, cases, "after a restart")
 }
 
-// validation is validate's answer.
 type validation struct {
-	Errors []queryProblem `json:"errors"`
-	// Chips is the Builder's chips as JSON, or null.
-	Chips  json.RawMessage  `json:"chips"`
-	Stages []validatedStage `json:"stages"`
-	// Parameters are the Dashboard filters the Query names.
-	Parameters []string `json:"parameters"`
+	Errors     []queryProblem   `json:"errors"`
+	Chips      json.RawMessage  `json:"chips"`
+	Stages     []validatedStage `json:"stages"`
+	Parameters []string         `json:"parameters"`
 }
 
-// validatedStage is where validate places one stage, and what it says of it.
 type validatedStage struct {
 	Line      int  `json:"line"`
 	Column    int  `json:"column"`
@@ -388,8 +355,6 @@ type validatedStage struct {
 	Builder   bool `json:"builder"`
 }
 
-// builderChips is validate's chips as compact JSON, leaving out the
-// summarize, sort and take of a Query without them, or "null".
 func builderChips(v validation) string {
 	var chips *logquery.Chips
 	if err := json.Unmarshal(v.Chips, &chips); err != nil || chips == nil {
@@ -436,7 +401,6 @@ func TestValidateGivesChipsForBuilderQueriesAndPlacesMistakes(t *testing.T) {
 			`{"field":"cached","op":"==","value":true},` +
 			`{"field":"http.status","op":"==","value":-1.5}],"search":null}`,
 		`search "" | where http.method == 'GET'`: `{"filters":[{"field":"http.method","op":"==","value":"GET"}],"search":""}`,
-		// Every operator the Builder offers.
 		`where duration >= 500 | where path startswith "/api" | where tags !contains "beta" | where status in (500, "502") | where user !in ("a") | where isnotnull(trace_id) | where isnull(['user.id'])`: `{"filters":[` +
 			`{"field":"duration","op":">=","value":500},` +
 			`{"field":"path","op":"startswith","value":"/api"},` +
@@ -445,7 +409,6 @@ func TestValidateGivesChipsForBuilderQueriesAndPlacesMistakes(t *testing.T) {
 			`{"field":"user","op":"!in","value":["a"]},` +
 			`{"field":"trace_id","op":"exists","value":null},` +
 			`{"field":"user.id","op":"missing","value":null}],"search":null}`,
-		// Summarize, sort and take after the filters.
 		`where level == "error" | summarize count(), avg(duration_ms), percentile(duration_ms, 95), dcount(user.id) by service, bin(_time, 5m) | sort by count_ desc, service asc | take 20`: `{"filters":[{"field":"level","op":"==","value":"error"}],"search":null,` +
 			`"summarize":{"aggregates":[{"fn":"count"},{"fn":"avg","field":"duration_ms"},{"fn":"percentile","field":"duration_ms","percent":95},{"fn":"dcount","field":"user.id"}],` +
 			`"by":[{"field":"service"},{"field":"time","bin":"5m"}]},` +
@@ -462,7 +425,6 @@ func TestValidateGivesChipsForBuilderQueriesAndPlacesMistakes(t *testing.T) {
 		}
 	}
 
-	// Valid Queries the Builder can't show.
 	for _, query := range []string{
 		`where a == 1 or b == 2`,
 		`where a == 1 and b == 2`,
@@ -510,12 +472,10 @@ func TestValidateGivesChipsForBuilderQueriesAndPlacesMistakes(t *testing.T) {
 		}
 	}
 
-	// A mistake leaves no stages to place.
 	if v := validateQuery(t, env, `where status = 200`); v.Stages == nil || len(v.Stages) != 0 {
 		t.Errorf("Expected no stages for a Query with mistakes, got %+v", v.Stages)
 	}
 
-	// A run refuses a Query with mistakes the same way.
 	status, raw := postQueryApp(t, env, "/api/123/logs/query", queryRequest{Query: `where startswith(message, "x")`, From: allTime.from, To: allTime.to})
 	var refused struct {
 		Errors []queryProblem `json:"errors"`
@@ -525,7 +485,6 @@ func TestValidateGivesChipsForBuilderQueriesAndPlacesMistakes(t *testing.T) {
 		t.Errorf("Expected 400 with the mistake, got %d: %s", status, raw)
 	}
 
-	// A run needs its time range, and a cursor it gave.
 	for name, req := range map[string]any{
 		"no time range":    map[string]string{"query": ""},
 		"from after to":    queryRequest{From: allTime.to, To: allTime.from},
@@ -567,7 +526,6 @@ func TestValidatePlacesEachStageAndSaysWhichTheBuilderCanShow(t *testing.T) {
 	}
 }
 
-// fetchLog fetches one Log by id, with its time as a hint if at is set.
 func fetchLog(t *testing.T, env *TestEnv, projectID uint32, id string, at *time.Time) (int, listedLog) {
 	t.Helper()
 	path := fmt.Sprintf("/api/%d/logs/%s", projectID, id)
@@ -598,8 +556,6 @@ func TestALogIsFetchedByIDWithOrWithoutItsTime(t *testing.T) {
 	postAndProcess(t, env, logJSON(t, "ten", at(10, 10), map[string]any{"user": "ada", "status": 200}))
 	env.Clock.Set(at(11, 29))
 	postAndProcess(t, env, logJSON(t, "eleven", at(11, 10), map[string]any{"user": "bob"}))
-	// A Log that comes two hours after its time, and one three days after,
-	// far from the time in its id.
 	env.Clock.Set(at(12, 5))
 	postAndProcess(t, env, logJSON(t, "late", at(10, 20), map[string]any{"user": "cy", "cached": true}))
 	postAndProcess(t, env, logJSON(t, "days late", at(10, 30).AddDate(0, 0, -3), map[string]any{"user": "di"}))

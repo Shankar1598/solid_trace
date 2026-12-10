@@ -1,11 +1,6 @@
 #!/usr/bin/env bash
-# Scans every part of SolidTrace for known security defects, locally. Each
-# check runs even when one before it fails, and a summary at the end says
-# which found something; it exits non-zero if any did.
-#
 #   bin/security                    # every check
 #   bin/security go rust            # only the checks named
-#
 # The checks:
 #   gems     Console's Ruby gems with known CVEs (bundler-audit)
 #   rails    Console's Rails code, statically (brakeman)
@@ -19,9 +14,6 @@
 #            docker-compose.yml run, at the latest release,
 #            for fixable high and critical CVEs (trivy; .trivyignore.yaml lists
 #            the accepted ones, each until a date)
-#
-# The tools not in console's Gemfile run through mise at the versions below,
-# so mise.toml stays as it is.
 
 set -uo pipefail
 
@@ -49,9 +41,6 @@ check_rust() {
 }
 check_secrets() { mise x "gitleaks@$GITLEAKS" -- gitleaks git --no-banner --redact "$root"; }
 
-# Console's, EventStore's and the Dispatcher's images are tagged by release;
-# latest is the newest one, which is what a VM upgrades to. The Dispatcher's is
-# in factory/reference/docker-compose.yml: a SolidTrace install does not run it.
 check_images() {
   local image status=0
   for image in $(grep -ohE 'image: *[^ ]+' "$root/deploy/docker-compose.yml" "$root/factory/reference/docker-compose.yml" |

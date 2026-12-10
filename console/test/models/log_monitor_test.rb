@@ -14,10 +14,6 @@ class LogMonitorTest < ActiveSupport::TestCase
     stub_monitor_query_check(@project, ingest_cursor: BATCH)
   end
 
-  # ---------------------------------------------------------------------------
-  # Scoping: everything a Monitor names belongs to its Organization
-  # ---------------------------------------------------------------------------
-
   test "a Monitor's Project must belong to its Organization" do
     other = create(:project, organization: create(:organization))
     monitor = build(:monitor, project: other, organization: @organization)
@@ -66,10 +62,6 @@ class LogMonitorTest < ActiveSupport::TestCase
     assert_equal [ theirs ], other_project.organization.monitors.to_a
   end
 
-  # ---------------------------------------------------------------------------
-  # What each kind needs
-  # ---------------------------------------------------------------------------
-
   test "a Threshold monitor needs an operator and a threshold, and a Match monitor neither" do
     monitor = build(:monitor, project: @project, operator: "=", threshold: nil)
     assert_not monitor.valid?
@@ -87,10 +79,6 @@ class LogMonitorTest < ActiveSupport::TestCase
     assert monitor.errors.key?(:interval_minutes)
     assert monitor.errors.key?(:range_minutes)
   end
-
-  # ---------------------------------------------------------------------------
-  # The Query check on save
-  # ---------------------------------------------------------------------------
 
   test "saving a Threshold monitor dry-runs its Query over its range, with the run timeout" do
     travel_to Time.utc(2026, 10, 17, 12, 0, 0) do
@@ -231,10 +219,6 @@ class LogMonitorTest < ActiveSupport::TestCase
     assert_equal BATCH, monitor.reload.ingest_cursor
   end
 
-  # ---------------------------------------------------------------------------
-  # SQL
-  # ---------------------------------------------------------------------------
-
   test "a Monitor's language is query unless it is saved with SQL" do
     assert create(:monitor, project: @project).language_query?
   end
@@ -327,10 +311,6 @@ class LogMonitorTest < ActiveSupport::TestCase
     assert_not_requested(:post, %r{/logs/sql})
   end
 
-  # ---------------------------------------------------------------------------
-  # Schedule
-  # ---------------------------------------------------------------------------
-
   test "a Monitor is due at its next run, give or take the tick, and never while turned off" do
     now = Time.utc(2026, 10, 17, 12, 0, 0)
     monitor = create(:monitor, project: @project)
@@ -410,10 +390,6 @@ class LogMonitorTest < ActiveSupport::TestCase
     monitor.update!(disabled_at: nil)
     assert_equal since, monitor.reload.not_running_since
   end
-
-  # ---------------------------------------------------------------------------
-  # Deleting
-  # ---------------------------------------------------------------------------
 
   test "deleting a Monitor deletes its states, runs and links, not its Integrations" do
     integration = @organization.integrations.create!(provider: "slack", settings: { "webhook_url" => "https://hooks.slack.com/x" })

@@ -14,17 +14,9 @@ import (
 	"github.com/solidtrace/event_store/ingest"
 )
 
-// The caps on an ingest request's body. A body over its route's cap as sent,
-// or over decodedBodyLimit once decoded, is refused with 413 and nothing in
-// it is stored.
 const (
-	// eventBodyLimit caps the body of the Event routes, as sent. It is Fiber's
-	// default, which every ingest route had before the Log route.
-	eventBodyLimit = 4 << 20
-	// logBodyLimit caps the body of the Log route, as sent.
-	logBodyLimit = 10 << 20
-	// decodedBodyLimit caps every ingest body once decoded. Decoding stops at
-	// it rather than inflating the whole body.
+	eventBodyLimit   = 4 << 20
+	logBodyLimit     = 10 << 20
 	decodedBodyLimit = 50 << 20
 )
 
@@ -34,13 +26,6 @@ var (
 	errUndecodableBody     = errors.New("request body does not decode as its Content-Encoding")
 )
 
-// requestBody returns the request's body, to be decoded from its
-// Content-Encoding (identity, gzip, deflate, br or zstd) only once the request
-// holds a waiting place: an overloaded ingest turns it away before spending
-// memory on decoding. A body over limit as sent is errBodyTooLarge, and an
-// unknown coding errUnsupportedEncoding, at once; one over decodedBodyLimit
-// once decoded is errBodyTooLarge from the decode.
-//
 // Fiber's c.Body() is not used: it inflates gzip, deflate and br with no cap
 // and passes zstd through undecoded.
 func requestBody(c *fiber.Ctx, limit int) (ingest.Body, error) {
@@ -55,7 +40,6 @@ func requestBody(c *fiber.Ctx, limit int) (ingest.Body, error) {
 	return ingest.EncodedBody(len(raw), func() ([]byte, error) { return decodeBody(raw, coding) }), nil
 }
 
-// decodeBody decodes a body sent in one content coding, "" for identity.
 func decodeBody(raw []byte, coding string) ([]byte, error) {
 	var decoder io.Reader
 	switch coding {
@@ -77,7 +61,6 @@ func decodeBody(raw []byte, coding string) ([]byte, error) {
 	case "br":
 		decoder = brotli.NewReader(bytes.NewReader(raw))
 	case "zstd":
-		// Synchronous, and refusing a window larger than the decoded cap.
 		r, err := zstd.NewReader(bytes.NewReader(raw), zstd.WithDecoderConcurrency(1), zstd.WithDecoderMaxMemory(decodedBodyLimit))
 		if err != nil {
 			return nil, errUndecodableBody
@@ -88,9 +71,6 @@ func decodeBody(raw []byte, coding string) ([]byte, error) {
 	return readDecoded(decoder)
 }
 
-// contentCoding returns the one content coding a Content-Encoding header
-// names, lower-cased, or "" for identity. Only one coding is decoded: a body
-// encoded twice is refused rather than decoded layer by layer.
 func contentCoding(header string) (string, error) {
 	var coding string
 	for _, name := range strings.Split(header, ",") {
@@ -110,7 +90,6 @@ func contentCoding(header string) (string, error) {
 	return coding, nil
 }
 
-// readDecoded reads a decoder to its end, or to just past decodedBodyLimit.
 func readDecoded(decoder io.Reader) ([]byte, error) {
 	body, err := io.ReadAll(io.LimitReader(decoder, decodedBodyLimit+1))
 	switch {
@@ -124,13 +103,10 @@ func readDecoded(decoder io.Reader) ([]byte, error) {
 	return body, nil
 }
 
-// isBodyError reports whether err is a request body's own: too large, in an
-// unsupported encoding, or not decoding as its encoding.
 func isBodyError(err error) bool {
 	return errors.Is(err, errBodyTooLarge) || errors.Is(err, errUnsupportedEncoding) || errors.Is(err, errUndecodableBody)
 }
 
-// renderBodyError answers a body that requestBody or its decode refused.
 func renderBodyError(c *fiber.Ctx, err error) error {
 	switch {
 	case errors.Is(err, errBodyTooLarge):

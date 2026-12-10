@@ -1,6 +1,5 @@
 import { toast } from 'sonner'
 
-/** Copies text, and a toast says whether it worked: "<what> copied". */
 export function copyText(text: string, what: string) {
   const clipboard = typeof navigator === 'undefined' ? undefined : navigator.clipboard
   if (!clipboard) {

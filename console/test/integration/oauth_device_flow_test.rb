@@ -3,14 +3,6 @@
 require "test_helper"
 require "webmock/minitest"
 
-# The device flow (RFC 8628), for clients with a published description
-# only. A program with no browser asks for a device code and shows the
-# user code and the device page's URL; the user signs in on another device,
-# types the code, sees where the program's description is published and
-# when and from which IP address it asked, and approves for one
-# Organization. The program polls the token endpoint for its tokens and
-# then calls POST /mcp. WebMock serves the description; the host's
-# addresses come from a stubbed resolver.
 class OauthDeviceFlowTest < ActionDispatch::IntegrationTest
   include IntegrationTestHelper
   include PasskeyTestHelper
@@ -24,8 +16,6 @@ class OauthDeviceFlowTest < ActionDispatch::IntegrationTest
   PROGRAM_ADDRESS = "203.0.113.7"
   USER_CODE = /\A[BCDFGHJKLMNPQRSTVWXZ]{4}-[BCDFGHJKLMNPQRSTVWXZ]{4}\z/
 
-  # Time stands still unless a test moves it, so the 10 minutes and the poll
-  # interval are exact.
   setup do
     freeze_time
     @user = create(:user, name: "Ada", email: "ada@example.com")
@@ -42,8 +32,6 @@ class OauthDeviceFlowTest < ActionDispatch::IntegrationTest
   teardown do
     Oauth::PublishedDescription.resolver = @resolver
   end
-
-  # Device authorization
 
   test "a client with a published description gets a device code, a user code and the device page's URL" do
     ask_for_device_code
@@ -197,17 +185,13 @@ class OauthDeviceFlowTest < ActionDispatch::IntegrationTest
       ask_for_device_code
       assert_oauth_error "invalid_request", status: :too_many_requests
 
-      # Another client_id from another address: a new count.
       ask_for_device_code(client_id: "https://other.example.com/client.json", ip: "203.0.113.8")
       assert_response :ok
 
-      # The same client_id from another address: the client's count is full.
       ask_for_device_code(ip: "203.0.113.9")
       assert_oauth_error "invalid_request", status: :too_many_requests
     end
   end
-
-  # The device page
 
   test "the device page needs a Session, and sign-in comes back to it without the code in the URL" do
     get device_url(user_code: "BCDF-GHJK")
@@ -283,16 +267,13 @@ class OauthDeviceFlowTest < ActionDispatch::IntegrationTest
       assert_response :too_many_requests
       assert_equal "Oauth/Error", response.parsed_body["component"]
 
-      # The same user from another address.
       enter "BCDF-GHJK", ip: "203.0.113.20"
       assert_response :too_many_requests
 
-      # Another user from the first address.
       sign_in_as other
       enter "BCDF-GHJK"
       assert_response :too_many_requests
 
-      # Another user from another address.
       enter "BCDF-GHJK", ip: "203.0.113.21"
       assert_response :unprocessable_entity
     end
@@ -528,8 +509,6 @@ class OauthDeviceFlowTest < ActionDispatch::IntegrationTest
     assert_not_equal device_path(request: key), recovery_codes_page["continue_to"]
   end
 
-  # Polling and the tokens
-
   test "after Approve the program gets its tokens once, and the access token works at POST /mcp" do
     publish
     answer = device_code_answer
@@ -708,44 +687,36 @@ class OauthDeviceFlowTest < ActionDispatch::IntegrationTest
       token_endpoint_auth_method: "none" }.merge(changes).compact
   end
 
-  # Serves the description at CLIENT_ID.
   def publish(headers: { "Cache-Control" => "max-age=3600" }, **changes)
     stub_request(:get, CLIENT_ID).to_return(status: 200, body: description(**changes).to_json,
                                             headers: { "Content-Type" => "application/json" }.merge(headers))
   end
 
-  # A kept copy of the description, fresh for an hour, as an earlier
-  # signed-in page leaves it; no request goes out in the test.
   def keep_description(**changes)
     Oauth::Client.create!(kind: "cimd", client_id: CLIENT_ID, name: "cli.example.com", redirect_uris: [], grant_types: [])
       .keep_description!(description(**changes).stringify_keys, fresh_for: 1.hour)
   end
 
-  # POST /oauth/device_authorization from the program's address.
   def ask_for_device_code(client_id: CLIENT_ID, ip: PROGRAM_ADDRESS, **params)
     post oauth_device_authorization_url, params: { client_id: client_id, **params }.compact,
                                          headers: { "REMOTE_ADDR" => ip }
     true
   end
 
-  # A device code answer for CLIENT_ID.
   def device_code_answer
     ask_for_device_code
     assert_response :ok
     response.parsed_body
   end
 
-  # A user code of the right form that is not code.
   def wrong_code(code)
     code == "BCDF-GHJK" ? "BCDF-GHJL" : "BCDF-GHJK"
   end
 
-  # Types a user code on the device page.
   def enter(user_code, ip: "127.0.0.1")
     post device_url, params: { user_code: user_code }, headers: inertia_headers.merge("REMOTE_ADDR" => ip)
   end
 
-  # The approval props on the device page after a right user code.
   def approval_page(user_code)
     enter user_code
     assert_response :redirect
@@ -766,7 +737,6 @@ class OauthDeviceFlowTest < ActionDispatch::IntegrationTest
                      headers: inertia_headers.merge("User-Agent" => user_agent)
   end
 
-  # The program's poll of the token endpoint.
   def poll(device_code, client_id: CLIENT_ID, headers: {}, **params)
     post oauth_token_url, params: { grant_type: DEVICE_GRANT, device_code: device_code, client_id: client_id, **params }.compact,
                           headers: { "REMOTE_ADDR" => PROGRAM_ADDRESS }.merge(headers)
@@ -784,7 +754,6 @@ class OauthDeviceFlowTest < ActionDispatch::IntegrationTest
     response.parsed_body["props"]
   end
 
-  # The request log's lines for the block's requests and redirects.
   def log_of
     lines = []
     record = ->(name, _start, _finish, _id, payload) do
@@ -804,7 +773,6 @@ class OauthDeviceFlowTest < ActionDispatch::IntegrationTest
     assert response.parsed_body["error_description"].present?
   end
 
-  # Runs the block with the controller's limits counted in a memory store.
   def with_limits(controller, &block)
     store = ActiveSupport::Cache::MemoryStore.new
     controller.cache_store.stub(:increment, ->(*args, **options) { store.increment(*args, **options) }, &block)

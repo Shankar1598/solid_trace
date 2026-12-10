@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # An Organization's Dashboards, as its Dashboards page lists them.
   class ListDashboards < Base
     include DashboardTool
 

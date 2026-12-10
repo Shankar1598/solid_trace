@@ -11,14 +11,10 @@ class SessionsController < ApplicationController
   def new
     render inertia: "Sessions/New", props: {
       sign_up_allowed: InstanceSetting.current.sign_up_allowed?,
-      # Whether "Sign in with a passkey" and the email field's autofill work
-      # here (PasskeySignInsController).
       passkey_offer: passkey_offer_prop,
     }
   end
 
-  # A right password signs in a user without Two-factor; one with it gets
-  # no Session yet, but the second step.
   def create
     clear_second_step
     if user = User.authenticate_by(email: params[:email], password: params[:password])

@@ -11,29 +11,10 @@ import (
 )
 
 const (
-	// defaultFieldAttributes is how many Attributes a Project's Fields list
-	// when the request gives no limit, and maxFieldAttributes the most.
 	defaultFieldAttributes = 100
 	maxFieldAttributes     = 500
 )
 
-// GET /api/:project_id/logs/fields?from&to&limit
-//
-// Answers a Project's Fields over [from, to) (RFC 3339), so that a client
-// can learn what a Query can read: {"built_in": [{"name", "type"}],
-// "attributes": [{"name", "type", "logs"}], "truncated"}.
-//
-//   - built_in are the built-in fields every Log has: time, a datetime, and
-//     the strings level, message, service, environment, trace_id and span_id.
-//   - attributes are the top Attributes of the UTC days the range touches,
-//     with how many Logs carried each, most first; type is "string",
-//     "number" or "bool", and a name whose values have two types is listed
-//     once for each. They come from Log processing's popularity counts
-//     (storage.ClickHouseLogs.AttributeCounts), so they leave out JSON Attributes.
-//   - truncated is true when there are more Attributes than limit (default
-//     100, at most 500).
-//
-// A range or limit that isn't one answers 400 with {"error"}.
 func (h *LogsHandler) Fields(c *fiber.Ctx) error {
 	projectID, err := parseProjectID(c)
 	if err != nil {

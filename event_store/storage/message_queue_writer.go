@@ -26,7 +26,6 @@ func NewMessageQueueWriter(path string) (*MessageQueueWriter, error) {
 		return nil, err
 	}
 
-	// Use Zstd level 3 (SpeedDefault) as requested (-3 or -5).
 	packer := msgpacker.New(msgpacker.ModeZstd, msgpacker.Options{
 		ZstdLevel: zstd.SpeedFastest,
 	})
@@ -51,7 +50,7 @@ func (w *MessageQueueWriter) EnqueueMessage(messageType string, payload interfac
 		INSERT INTO event_store_messages (message_type, payload, status, attempts, created_at, updated_at)
 		VALUES (?, ?, 0, 0, ?, ?)
 	`
-	now := time.Now().Format("2006-01-02 15:04:05.000000")
+	now := time.Now().Format(railsTimeLayout)
 	_, err = w.db.Exec(query, messageType, encodedPayload, now, now)
 	return err
 }

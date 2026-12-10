@@ -25,16 +25,6 @@ const artifactCaptionLimit = 200
 
 const artifactTimeout = 10 * time.Minute
 
-// UploadArtifact stores one Artifact of an Agent session: the body
-// is its bytes, and the query can give a caption. The type is found from
-// the bytes: PNG, JPEG, WebP, GIF, MP4 or WebM, else Markdown when the
-// bytes are text, else 415. A file over 32 MiB, or a Markdown file over
-// 1 MiB, gets 413. An Agent session that another person uploaded gets 403,
-// as UploadAgentFile answers. The file can come before its Agent session.
-//
-// 201 answers the new file's id, its Console URL, its type and its size.
-// The same bytes again to the same Agent session answer 200 with the first
-// upload's row, and store nothing.
 func (h *AgentHandler) UploadArtifact(c *fiber.Ctx) error {
 	token := agentToken(c)
 	projectID, sessionID, ok, err := h.agentSessionOf(c, token)
@@ -65,11 +55,11 @@ func (h *AgentHandler) UploadArtifact(c *fiber.Ctx) error {
 	contentType, known := storage.ArtifactContentType(body)
 	if coding, err := contentCoding(c.Get(fiber.HeaderContentEncoding)); err != nil || coding != "" || !known {
 		return c.Status(fiber.StatusUnsupportedMediaType).JSON(fiber.Map{
-			"error": "An Artifact is a PNG, JPEG, WebP or GIF image, an MP4 or WebM video, or a Markdown text file in UTF-8, sent as its bytes with no Content-Encoding."})
+			"error": "An Artifact is a PNG, JPEG, WebP or GIF image, an MP4 or WebM video, an HTML page in UTF-8, or a Markdown text file in UTF-8, sent as its bytes with no Content-Encoding."})
 	}
 	if len(body) > contentType.MaxBytes() {
 		return c.Status(fiber.StatusRequestEntityTooLarge).JSON(fiber.Map{
-			"error": fmt.Sprintf("A %s Artifact is at most %d MiB; this one has %d bytes.", contentType.Name(), contentType.MaxBytes()>>20, len(body))})
+			"error": fmt.Sprintf("An Artifact of type %s is at most %d MiB; this one has %d bytes.", contentType.Name(), contentType.MaxBytes()>>20, len(body))})
 	}
 
 	ctx, cancel := context.WithTimeout(c.UserContext(), artifactTimeout)
@@ -107,9 +97,6 @@ func (h *AgentHandler) UploadArtifact(c *fiber.Ctx) error {
 	})
 }
 
-// ArtifactsHandler serves Console's reads of Artifacts on the
-// loopback query listener. Console checks that the person is a member of
-// the file's Organization.
 type ArtifactsHandler struct {
 	files Artifacts
 }
@@ -168,9 +155,6 @@ func (h *ArtifactsHandler) Show(c *fiber.Ctx) error {
 	return c.JSON(answer)
 }
 
-// Content answers GET /artifacts/:id/content: the file's bytes, 200 for all
-// of them, or 206 for the one range of a Range header. 410 when Artifact
-// Retention deleted them.
 func (h *ArtifactsHandler) Content(c *fiber.Ctx) error {
 	file, found, err := h.find(c)
 	if err != nil || !found {

@@ -1,8 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # Changes a Dashboard's name, description, default range, auto-refresh or
-  # filters.
   class UpdateDashboard < Base
     include DashboardTool
 

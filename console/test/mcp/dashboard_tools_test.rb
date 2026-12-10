@@ -3,9 +3,6 @@
 require "test_helper"
 require "webmock/minitest"
 
-# The Dashboard, Section and Chart tools: an Organization's Dashboards, their
-# Sections and Charts, and a Chart's data, each answer linking to the
-# Dashboard.
 class McpDashboardToolsTest < ActiveSupport::TestCase
   include McpTestHelper
 
@@ -23,8 +20,6 @@ class McpDashboardToolsTest < ActiveSupport::TestCase
     @their_chart = create(:dashboard_chart, dashboard: @their_dashboard, project: @their_project)
     @their_section = create(:dashboard_section, dashboard: @their_dashboard, title: "Theirs")
   end
-
-  # Dashboards
 
   test "list_dashboards answers the Organization's Dashboards by name with their Chart counts, linking to its Dashboards page" do
     create(:dashboard, organization: @acme, name: "Api")
@@ -165,8 +160,6 @@ class McpDashboardToolsTest < ActiveSupport::TestCase
     assert_equal "http://console.test/acme/dashboards", answer.link
   end
 
-  # Sections
-
   test "add_section adds a Section last, or at the position given, linking to the Dashboard" do
     answer = call_tool(:add_section, user: @user, dashboard: @dashboard.id, title: "Errors")
 
@@ -236,8 +229,6 @@ class McpDashboardToolsTest < ActiveSupport::TestCase
     assert_equal "Theirs", @their_section.reload.title
     assert_equal 1, @their_dashboard.sections.count
   end
-
-  # Charts
 
   test "add_chart places the Chart under every Chart, linking to the Dashboard" do
     stub_query_check(@shop)
@@ -460,8 +451,6 @@ class McpDashboardToolsTest < ActiveSupport::TestCase
     assert_equal "http://console.test/acme/dashboards/#{@dashboard.id}", answer.link
   end
 
-  # Another Organization's
-
   test "another Organization's Dashboard is not found, and nothing of it changes" do
     no_dashboard = "No such Dashboard. list_dashboards lists them."
     theirs = { dashboard: @their_dashboard.id }
@@ -495,8 +484,6 @@ class McpDashboardToolsTest < ActiveSupport::TestCase
     assert_equal [ @chart ], @dashboard.charts.reload
     assert_equal @shop, @chart.reload.project
   end
-
-  # get_chart_data
 
   test "get_chart_data runs the Chart's saved Query over the Dashboard's range, with the chart timeout, linking to the Dashboard" do
     travel_to Time.utc(2026, 10, 3, 10) do
@@ -611,8 +598,6 @@ class McpDashboardToolsTest < ActiveSupport::TestCase
     assert_requested run, times: 1
   end
 
-  # SQL Charts
-
   CHART_SQL = "SELECT level, count() AS n FROM logs WHERE (empty({level:Array(String)}) OR level IN {level:Array(String)}) GROUP BY level"
 
   test "add_chart with sql adds a SQL Chart, checked by a run over no time, and get_chart_data runs it with filter values" do
@@ -697,15 +682,11 @@ class McpDashboardToolsTest < ActiveSupport::TestCase
 
   private
 
-  # Answers EventStore's check of a Query on project, with mistakes or none,
-  # and the names of the filters the Query names.
   def stub_query_check(project, mistakes: [], parameters: [])
     stub_request(:post, "#{EventStore.base_url}/api/#{project.id}/logs/validate")
       .to_return(status: 200, body: { errors: mistakes, source: nil, chips: nil, stages: [], parameters: parameters }.to_json)
   end
 
-  # Answers EventStore's run of a Chart's SQL on project over no time, with
-  # the names of the filters the SQL names.
   def stub_sql_check(project, parameters: [])
     stub_request(:post, "#{EventStore.base_url}/api/#{project.id}/logs/sql")
       .to_return(status: 200, body: { table: { columns: [], rows: [], truncated: false }, parameters: parameters }.to_json)

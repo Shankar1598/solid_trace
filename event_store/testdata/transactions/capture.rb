@@ -1,14 +1,3 @@
-# Captures the envelopes sentry-ruby sends for two Transactions, with fixed
-# ids and times so that each Span's self time is known. Run it with the
-# sentry-ruby version to capture on the load path:
-#
-#   ruby capture.rb <output prefix> <trace id> <second trace id>
-#
-# It writes <prefix>-rails.envelope and <prefix>-url.envelope.
-#
-# The first is a Rails request at a 25% sample rate: an N+1 of three line
-# items, and a view that calls a service over HTTP. The second is a Rack
-# request named by its raw URL.
 require "sentry-ruby"
 require "json"
 

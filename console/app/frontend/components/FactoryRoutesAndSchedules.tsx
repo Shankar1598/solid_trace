@@ -8,12 +8,6 @@ import { routeMatchText, scheduleNextText } from '@/lib/dispatcher'
 import type { FactoryRoute, FactorySchedule } from '@/lib/dispatcher'
 import { stateText, stateTone } from '@/lib/runs'
 
-/**
- * The tracker routes of the Factory section: which ready tickets go to
- * this Project. An Admin adds and removes routes; a member reads them. The
- * Dispatcher keeps the routes in the Factory settings, so a Project with
- * no settings has no routes.
- */
 export function FactoryRoutes({ routes, trackerConnections, path, canEdit, hasSettings }: {
   routes: FactoryRoute[]
   trackerConnections: string[]
@@ -102,7 +96,6 @@ export function FactoryRoutes({ routes, trackerConnections, path, canEdit, hasSe
           <Button type="submit" variant="outline" disabled={form.processing} data-action="add-route">
             {form.processing ? 'Adding…' : 'Add route'}
           </Button>
-          {/* Not in the field's box: space-y adds a bottom margin to the input above it, and the input then sits higher than its neighbour. */}
           <datalist id="factory-tracker-connections">
             {trackerConnections.map((name) => <option key={name} value={name} />)}
           </datalist>
@@ -119,11 +112,6 @@ function routeKey(route: FactoryRoute): string {
   return `${route.connection}\u0000${route.match}`
 }
 
-/**
- * The Project's schedules: each with its next time, its last Run and a
- * button that pauses it at once (or continues it). Each member can pause.
- * There is no form to make a schedule: the CLI makes them.
- */
 export function FactorySchedules({ schedules }: { schedules: FactorySchedule[] }) {
   const [changing, setChanging] = useState<string | null>(null)
   const change = (schedule: FactorySchedule) => {

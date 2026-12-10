@@ -1,8 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # Deletes a Section of a Dashboard. Its Charts stay on the Dashboard, in no
-  # Section.
   class DeleteSection < Base
     include DashboardTool
 

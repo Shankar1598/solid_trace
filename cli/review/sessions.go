@@ -8,46 +8,31 @@ import (
 	"time"
 )
 
-// Change is what a PR changes, as git gives it: the facts that link an
-// Agent session to the PR.
 type Change struct {
-	Branch string
-	// Subjects has the subject of each of the PR's commits.
+	Branch   string
 	Subjects []string
 	Files    []string
-	// Roots are the folders of the repository: its top level and each of
-	// its worktrees.
-	Roots []string
+	Roots    []string
 }
 
-// Session is an Agent session on this machine with its links to a PR.
 type Session struct {
 	ID      string    `json:"id"`
 	Title   string    `json:"title"`
 	First   time.Time `json:"first,omitzero"`
 	Last    time.Time `json:"last,omitzero"`
 	Current bool      `json:"current"`
-	// Strong is true when the session made a commit of the PR.
-	Strong bool  `json:"strong"`
-	Links  Links `json:"links"`
+	Strong  bool      `json:"strong"`
+	Links   Links     `json:"links"`
 }
 
-// Links are what link an Agent session to a PR.
 type Links struct {
-	// Commits is how many of the PR's commits have the subject of the
-	// message of a git commit or git merge command of the session.
-	Commits int `json:"commits"`
-	// BranchLines is how many lines of the transcripts the PR's branch
-	// was checked out for.
+	Commits     int `json:"commits"`
 	BranchLines int `json:"branch_lines"`
-	// Files is how many of the PR's files the session changed.
-	Files int `json:"files"`
+	Files       int `json:"files"`
 }
 
-// Any is true when the session has a link to the PR.
 func (l Links) Any() bool { return l.Commits > 0 || l.BranchLines > 0 || l.Files > 0 }
 
-// SessionList is the Agent sessions that can be the ones that made a PR.
 type SessionList struct {
 	Branch   string    `json:"branch"`
 	Base     string    `json:"base"`
@@ -56,11 +41,6 @@ type SessionList struct {
 	Sessions []Session `json:"sessions"`
 }
 
-// Link reads the transcripts of the Agent session id, its main transcript
-// and its subagents' transcripts, for its links to the PR of c. inRepo is
-// true when a line has a cwd in one of c's Roots, or when the session made
-// a commit of the PR or has lines on its branch: a worktree outside the
-// repository's folder is often removed when its work ends.
 func Link(id, main string, subagents []string, c Change) (s Session, inRepo bool, err error) {
 	k := linker{
 		c:        c,
@@ -93,10 +73,9 @@ func Link(id, main string, subagents []string, c Change) (s Session, inRepo bool
 }
 
 type linker struct {
-	c        Change
-	subjects []string
-	files    map[string]bool
-	// made has the index in c.Subjects of each commit that the session made.
+	c           Change
+	subjects    []string
+	files       map[string]bool
 	made        map[int]bool
 	changed     map[string]bool
 	branchLines int
@@ -154,7 +133,6 @@ func (k *linker) add(l line) {
 			NotebookPath string `json:"notebook_path"`
 		}
 		_ = json.Unmarshal(bl.Input, &input)
-		// A merge commit's subject is in its git merge -m command.
 		if bl.Name == "Bash" {
 			for _, message := range commitMessages(input.Command) {
 				made := subject(message)
@@ -177,7 +155,6 @@ func (k *linker) add(l line) {
 	}
 }
 
-// inside is true when dir is one of roots or in one of them.
 func inside(dir string, roots []string) bool {
 	dir = filepath.Clean(dir)
 	for _, root := range roots {
@@ -188,13 +165,10 @@ func inside(dir string, roots []string) bool {
 	return false
 }
 
-// collapse is s with each run of white space as one space, as git log %s
-// gives a subject.
 func collapse(s string) string { return strings.Join(strings.Fields(s), " ") }
 
 const maxTitle = 80
 
-// titles are the names of an Agent session in its main transcript.
 type titles struct {
 	custom, ai, first string
 }
@@ -206,16 +180,12 @@ func (t *titles) add(l line) {
 	case l.Type == "ai-title" && l.AITitle != "":
 		t.ai = l.AITitle
 	case t.first == "" && l.Type == "user" && !l.IsSidechain:
-		// A slash command such as /clear does not name the session.
 		if text, ok := personText(l); ok && !strings.Contains(text, "<command-name>") {
 			t.first = cut(strings.TrimSpace(text), maxTitle)
 		}
 	}
 }
 
-// title is the last name that a person gave the session, else the last
-// title that Claude Code made for it, else the start of its first person
-// message.
 func (t titles) title() string {
 	switch {
 	case t.custom != "":

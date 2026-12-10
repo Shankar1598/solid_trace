@@ -6,10 +6,6 @@ import (
 	"time"
 )
 
-// CountedLogs counts the Logs of each Project of projectIDs whose own time
-// is in [from, to), from the histogram's counts by minute, so from and to
-// should be whole minutes. It never reads logs. A Project with none is left
-// out.
 func (s *ClickHouseLogs) CountedLogs(ctx context.Context, projectIDs []uint32, from, to time.Time) (map[uint32]int64, error) {
 	rows, err := s.conn.Query(ctx, `
 		SELECT project_id, toInt64(sum(logs))

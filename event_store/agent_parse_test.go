@@ -14,11 +14,6 @@ import (
 	"github.com/solidtrace/event_store/storage"
 )
 
-// The background parse: after the raw layer has a unit of a .jsonl file,
-// each of its lines is one Log in the Agent Project, which a Query reads.
-
-// A short Claude Code transcript: a person's message, a reply with a tool
-// call, the tool's result, and a line with no timestamp.
 var transcript = []string{
 	`{"type":"user","uuid":"u1","sessionId":"x","timestamp":"2026-10-02T11:00:00Z","message":{"role":"user","content":"Add a cart page"}}`,
 	`{"type":"assistant","uuid":"a1","parentUuid":"u1","timestamp":"2026-10-02T11:00:05Z","message":{"id":"msg_1","role":"assistant","model":"claude-opus-5-5","content":[{"type":"tool_use","id":"toolu_1","name":"Read","input":{"file_path":"cart.go"}}]}}`,
@@ -30,8 +25,6 @@ func jsonl(lines ...string) []byte {
 	return []byte(strings.Join(lines, "\n") + "\n")
 }
 
-// sessionLogs is every Log of one Agent session in the Agent Project, by
-// the Query on its id, oldest first.
 func sessionLogs(t *testing.T, env *TestEnv, projectID int64, sessionID string) []listedLog {
 	t.Helper()
 	env.ProcessAgentFiles(t)
@@ -44,7 +37,6 @@ func sessionLogs(t *testing.T, env *TestEnv, projectID int64, sessionID string) 
 	return logs
 }
 
-// offsetsOfLines is the offset of each line of a unit at offset 0.
 func offsetsOfLines(lines []string) []float64 {
 	var offsets []float64
 	offset := 0
@@ -62,7 +54,6 @@ func TestTheParseMakesOneLogForEachLineOfAnAgentSession(t *testing.T) {
 
 	body := jsonl(transcript...)
 	expectStatus(t, uploadUnit(t, env, o.secret, laptopSession, unitUpload{path: "session.jsonl", folder: "web", body: body}), 200)
-	// A file that is not .jsonl has no Logs.
 	expectStatus(t, uploadUnit(t, env, o.secret, laptopSession, unitUpload{path: "tool-results/r1.txt", contentHash: "sha256:ee", body: []byte("package cart\n")}), 200)
 
 	logs := sessionLogs(t, env, o.project, laptopSession)
@@ -77,7 +68,6 @@ func TestTheParseMakesOneLogForEachLineOfAnAgentSession(t *testing.T) {
 		{"Add a cart page", "person", "", time.Date(2026, 10, 2, 11, 0, 0, 0, time.UTC)},
 		{`Read {"file_path":"cart.go"}`, "assistant", "Read", time.Date(2026, 10, 2, 11, 0, 5, 0, time.UTC)},
 		{"package cart", "tool", "Read", time.Date(2026, 10, 2, 11, 0, 6, 0, time.UTC)},
-		// A line with no timestamp has the time of the line before it.
 		{"Cart page", "", "", time.Date(2026, 10, 2, 11, 0, 6, 0, time.UTC)},
 	}
 	for i, log := range logs {
@@ -93,18 +83,12 @@ func TestTheParseMakesOneLogForEachLineOfAnAgentSession(t *testing.T) {
 		if tool, _ := a["agent.tool_name"].(string); tool != w.tool {
 			t.Errorf("Log %d: expected the tool %q, got %q", i, w.tool, tool)
 		}
-		// A laptop's Agent session is not a Run's.
 		if _, ok := a["factory.project"]; ok {
 			t.Errorf("Log %d: expected no factory.project, got %+v", i, a)
 		}
 	}
 }
 
-// A reply's Log has the effort of its line as agent.effort, next to
-// agent.model: the line's top-level effort, not its perTurnEffort. A line
-// with no effort, and a line that is not a reply, has no agent.effort. A
-// synthetic reply, which Claude Code writes itself, has no effort and does
-// not change the effort of the Agent session.
 func TestAReplyLogHasTheEffortOfItsLine(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
@@ -136,9 +120,6 @@ func TestAReplyLogHasTheEffortOfItsLine(t *testing.T) {
 	}
 }
 
-// A failed tool call and a system line of level error have the level
-// error, and each other line the level info, so that a Query or a Monitor
-// on level finds them.
 func TestAFailedToolCallAndASystemErrorHaveTheLevelError(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
@@ -163,10 +144,6 @@ func TestAFailedToolCallAndASystemErrorHaveTheLevelError(t *testing.T) {
 	}
 }
 
-// A line with no text, as Claude Code's own records and a thinking block
-// that it keeps with no text, has its kind as its message, so that it is
-// not an empty row in the Logs explorer. The Agent session page does not
-// show the lines with no role.
 func TestALineWithNoTextHasItsKindAsItsMessage(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
@@ -221,7 +198,7 @@ func TestALongStringIsCutAtTheLogLimitsAndTheLogKeepsTheOffsetOfItsRawLine(t *te
 	defer env.Cleanup()
 	o := newAgentOrganization(t, env)
 
-	long := strings.Repeat("cart ", 30000) // 150,000 bytes, past the 64 KiB cut
+	long := strings.Repeat("cart ", 30000)
 	lines := []string{transcript[0], fmt.Sprintf(`{"type":"user","timestamp":"2026-10-02T11:01:00Z","message":{"role":"user","content":%q}}`, long)}
 	expectStatus(t, uploadUnit(t, env, o.secret, laptopSession, unitUpload{path: "session.jsonl", body: jsonl(lines...)}), 200)
 
@@ -240,7 +217,6 @@ func TestALongStringIsCutAtTheLogLimitsAndTheLogKeepsTheOffsetOfItsRawLine(t *te
 		t.Errorf("Expected the raw line at offset %v of %d bytes, got %v and %v", want, len(lines[1]),
 			cut.Attributes["agent.raw.offset"], cut.Attributes["agent.raw.bytes"])
 	}
-	// The raw layer keeps the full line.
 	if got := storedBytes(t, env, o.project, laptopSession, "session.jsonl"); got != string(jsonl(lines...)) {
 		t.Errorf("Expected the raw layer to keep the full lines, got %d bytes", len(got))
 	}
@@ -258,8 +234,6 @@ func TestTheParseStoppedBetweenTheInsertAndTheCursorMakesEachLogOnce(t *testing.
 		t.Fatal(err)
 	}
 
-	// The parse inserts the Logs, and EventStore stops before it moves its
-	// cursor: the batches stay in Pebble.
 	crashed := make(chan struct{})
 	env.FlakyLogs.failAfterInsert(connectionLost, func() {
 		env.FlakyLogs.goDown()
@@ -272,7 +246,6 @@ func TestTheParseStoppedBetweenTheInsertAndTheCursorMakesEachLogOnce(t *testing.
 	case <-time.After(10 * time.Second):
 		t.Fatalf("Expected the parse to insert the Logs")
 	}
-	// A line that comes after the range.
 	second := jsonl(transcript[2])
 	expectStatus(t, uploadUnit(t, env, o.secret, laptopSession, unitUpload{path: "session.jsonl", offset: len(first), body: second}), 200)
 	env.Restart(t)
@@ -295,7 +268,6 @@ func TestTheParseStoppedBetweenTheInsertAndTheCursorMakesEachLogOnce(t *testing.
 		t.Fatalf("Expected each line once, %v, got %v", want, got)
 	}
 
-	// Nothing is parsed again later, either.
 	third := jsonl(transcript[3])
 	expectStatus(t, uploadUnit(t, env, o.secret, laptopSession, unitUpload{path: "session.jsonl", offset: len(first) + len(second), body: third}), 200)
 	if logs := sessionLogs(t, env, o.project, laptopSession); len(logs) != len(want)+1 {
@@ -318,8 +290,6 @@ func TestTheParseStoppedBetweenTheCursorAndTheDeleteDeletesTheParsedBatchesAtSta
 		t.Fatalf("Expected 1 Agent file batch, got %d: %v", len(batches), err)
 	}
 
-	// The parse inserts the Logs and moves its cursor, and EventStore stops
-	// before it deletes the batches.
 	crashed := make(chan struct{})
 	env.FlakyLogs.failAfterInsert(connectionLost, func() {
 		if err := env.PebbleWriter.SetAgentParseCursor(project, batches[0].ID, nil); err != nil {
@@ -354,7 +324,6 @@ func TestANewVersionAfterATrimIsParsedFromItsStartAndTheOldLogsStay(t *testing.T
 
 	expectStatus(t, uploadUnit(t, env, o.secret, laptopSession, unitUpload{path: "session.jsonl", body: jsonl(transcript[:3]...)}), 200)
 	env.ProcessAgentFiles(t)
-	// The file is trimmed to its last line, which is stored as version 2.
 	expectStatus(t, uploadUnit(t, env, o.secret, laptopSession, unitUpload{path: "session.jsonl", version: 2, body: jsonl(transcript[2])}), 200)
 
 	var got []string
@@ -375,9 +344,6 @@ func TestANewVersionAfterATrimIsParsedFromItsStartAndTheOldLogsStay(t *testing.T
 	}
 }
 
-// A line written on an earlier day than the day the server stored it, as in
-// an old Agent session that uploads late, has its Log on the day of its raw
-// row, so that the disk limit and Retention drop the two together.
 func TestALineOfAnEarlierDayHasItsLogOnTheDayOfItsRawRow(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
@@ -415,9 +381,6 @@ func TestALineOfAnEarlierDayHasItsLogOnTheDayOfItsRawRow(t *testing.T) {
 	expectKept([]string{"2026-10-21"}, []string{"October 21"}, "after the disk limit")
 }
 
-// A Match monitor on the Agent Project reads each Log that the parse makes
-// exactly once, also when Log batches of the same Project, such as run
-// events, are stored before the parse has caught up.
 func TestAMatchMonitorOnTheAgentProjectReadsEachParsedLogOnce(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
@@ -449,7 +412,6 @@ func TestAMatchMonitorOnTheAgentProjectReadsEachParsedLogOnce(t *testing.T) {
 		cursor = page.IngestCursor
 	}
 
-	// A unit is stored, and a run event comes after it before the parse.
 	expectStatus(t, uploadUnit(t, env, o.secret, laptopSession, unitUpload{path: "session.jsonl", body: lines("line 1")}), 200)
 	if err := env.AgentFileProcessor.ProcessUntilCaughtUp(); err != nil {
 		t.Fatal(err)
@@ -460,7 +422,6 @@ func TestAMatchMonitorOnTheAgentProjectReadsEachParsedLogOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	read()
-	// A run event waits for Log processing while the parse goes on.
 	expectStatus(t, uploadUnit(t, env, o.secret, laptopSession, unitUpload{path: "session.jsonl", offset: len(lines("line 1")), body: lines("line 2")}), 200)
 	storeRunEvent(t, env, project, "event 2")
 	expectStatus(t, uploadUnit(t, env, o.secret, laptopSession, unitUpload{path: "session.jsonl", offset: len(lines("line 1", "line 2")), body: lines("line 3")}), 200)
@@ -476,10 +437,6 @@ func TestAMatchMonitorOnTheAgentProjectReadsEachParsedLogOnce(t *testing.T) {
 	}
 }
 
-// The ingest cursor that a read gives is never lower than the cursor that
-// the read started after. When Log processing has gone past a unit that
-// waits for the parse, the parse cursor can be lower than the cursor that
-// an earlier read gave.
 func TestTheIngestCursorOfAReadIsNotLowerThanTheCursorItStartedAfter(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
@@ -509,13 +466,11 @@ func TestTheIngestCursorOfAReadIsNotLowerThanTheCursorItStartedAfter(t *testing.
 		cursor = page.IngestCursor
 	}
 
-	// The parse moves its cursor, then Log processing moves past it.
 	expectStatus(t, uploadUnit(t, env, o.secret, laptopSession, unitUpload{path: "session.jsonl", body: lines("line 1")}), 200)
 	env.ProcessAgentFiles(t)
 	storeRunEvent(t, env, project, "event 1")
 	env.ProcessLogs(t)
 	read()
-	// A unit waits for the parse, and a later run event is stored.
 	expectStatus(t, uploadUnit(t, env, o.secret, laptopSession, unitUpload{path: "session.jsonl", offset: len(lines("line 1")), body: lines("line 2")}), 200)
 	storeRunEvent(t, env, project, "event 2")
 	env.ProcessLogs(t)
@@ -529,8 +484,6 @@ func TestTheIngestCursorOfAReadIsNotLowerThanTheCursorItStartedAfter(t *testing.
 	}
 }
 
-// storeRunEvent stores a Log batch of one Log in a Project, as Log ingest
-// does, for Log processing.
 func storeRunEvent(t *testing.T, env *TestEnv, projectID uint32, message string) {
 	t.Helper()
 	log := models.Log{ID: uuid.Must(uuid.NewV7()), Time: env.Clock.Now(), Message: message}

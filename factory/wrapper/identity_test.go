@@ -17,8 +17,6 @@ import (
 	"github.com/solidtrace/factory/wrapper"
 )
 
-// twoRunningRuns starts two Runs whose agents wait at a gate, and gives
-// the Runs' ids, their Executions' ids and the gates.
 func twoRunningRuns(t *testing.T, env *factorytest.Env, ana *factorytest.Person, after ...string) (
 	runs, executions [2]string, opens [2]func()) {
 	t.Helper()
@@ -28,7 +26,6 @@ func twoRunningRuns(t *testing.T, env *factorytest.Env, ana *factorytest.Person,
 		runs[i] = start(t, env, ana, "Fix the cart")
 		executions[i] = waitFor(t, env, ana, runs[i], dispatcherapi.StateRunning).Executions[0].ID
 		opens[i] = open
-		// The wrapper serves the agent's socket after the clone.
 		for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); {
 			if _, err := os.Stat(env.Runner.Socket(executions[i])); err == nil {
 				break
@@ -68,9 +65,8 @@ func TestTheTaskCallNeedsTheWorkloadIdentityOfItsExecution(t *testing.T) {
 		"a JWT for another audience": env.Runner.Sign(with("aud", "nomad.example")),
 		"a JWT with no subject":      env.Runner.Sign(with("sub", nil)),
 		"a person's token":           ana.Token,
-		// The signature is a correct RS256 signature: only the alg is wrong.
-		"a JWT with alg none":  env.Runner.SignWithAlg("none", valid),
-		"a JWT with alg HS256": env.Runner.SignWithAlg("HS256", valid),
+		"a JWT with alg none":        env.Runner.SignWithAlg("none", valid),
+		"a JWT with alg HS256":       env.Runner.SignWithAlg("HS256", valid),
 	}
 	for name, token := range refused {
 		for _, verb := range []string{"task", "report", "end", "commands", "message", "compare-end", "memory", "memory/save"} {
@@ -80,7 +76,6 @@ func TestTheTaskCallNeedsTheWorkloadIdentityOfItsExecution(t *testing.T) {
 			}
 		}
 	}
-	// An Execution that does not exist, with a JWT that names it.
 	ghost := env.API(env.Runner.Identity(factorytest.Workload("nosuchexecution")), "POST",
 		"/api/v1/executions/nosuchexecution/task", map[string]string{})
 	if ghost.Status != http.StatusUnauthorized {
@@ -103,8 +98,6 @@ func TestTheAgentCannotReportForAnotherRun(t *testing.T) {
 	env, ana := newEnv(t)
 	runs, executions, opens := twoRunningRuns(t, env, ana, reply, result, waitForEnd)
 
-	// The agent of the first Run names the second Run and its Execution
-	// in a report on its own socket.
 	body := `{"outcome":"done","summary":"Done for the other Run","run_id":"` + runs[1] +
 		`","execution_id":"` + executions[1] + `"}`
 	req, _ := http.NewRequestWithContext(context.Background(), "POST", "http://agent"+agentsocket.ReportPath,
@@ -114,8 +107,6 @@ func TestTheAgentCannotReportForAnotherRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	resp.Body.Close()
-	// The agent holds no credential for the Dispatcher: a call with none,
-	// or with its own report's text, is refused.
 	direct := env.API("", "POST", "/api/v1/executions/"+executions[1]+"/report",
 		dispatcherapi.Report{Outcome: dispatcherapi.OutcomeDone, Summary: "Direct"})
 	if direct.Status != http.StatusUnauthorized {
@@ -144,10 +135,9 @@ func TestCallsOnAnEndedExecutionAreRefused(t *testing.T) {
 	identity := env.Runner.Identity(factorytest.Workload(execution))
 
 	for verb, body := range map[string]any{
-		"task":   map[string]string{},
-		"report": dispatcherapi.Report{Outcome: dispatcherapi.OutcomeFailed, Summary: "Late"},
-		"end":    dispatcherapi.ExecutionEnd{Reason: dispatcherapi.EndHarnessExited},
-		// The long poll answers at once, so the wrapper stops asking.
+		"task":     map[string]string{},
+		"report":   dispatcherapi.Report{Outcome: dispatcherapi.OutcomeFailed, Summary: "Late"},
+		"end":      dispatcherapi.ExecutionEnd{Reason: dispatcherapi.EndHarnessExited},
 		"commands": dispatcherapi.CommandsRequest{},
 		"message": dispatcherapi.MessageEvent{ID: "a-message", Event: dispatcherapi.MessageWritten,
 			At: env.Clock.Now()},
@@ -173,10 +163,6 @@ func TestTheWrapperUsesTheRenewedWorkloadIdentity(t *testing.T) {
 	id := start(t, env, ana, "Fix the cart")
 	execution := waitFor(t, env, ana, id, dispatcherapi.StateRunning).Executions[0].ID
 
-	// The Execution works longer than its first JWT is valid, and the
-	// Runner renews the JWT in the file. The agent's 2 hours with no
-	// output are not what this test checks: the wrapper's limits do not
-	// see them.
 	env.Runner.HoldClock()
 	env.Clock.Advance(2 * time.Hour)
 	env.Runner.RenewIdentity(execution)
@@ -189,11 +175,7 @@ func TestTheWrapperUsesTheRenewedWorkloadIdentity(t *testing.T) {
 }
 
 func TestTheAgentGetsItsOwnSocketAndNoneOfTheWrappersSettings(t *testing.T) {
-	// The Runner's machine gives the wrapper an agent's socket of its own:
-	// the agent must get the socket of its Execution.
 	t.Setenv(agentsocket.Env, "/inherited/agent.sock")
-	// Its Nomad gives it the Runner's names, and its environment can try to
-	// turn the subprocess environment scrub on (it stops each Bash call).
 	t.Setenv("NOMAD_TOKEN", "decoy-runner-token")
 	t.Setenv("NOMAD_SECRETS_DIR", "/decoy/secrets")
 	t.Setenv(wrapper.EnvSubprocessScrub, "1")
@@ -234,8 +216,6 @@ func TestTheAgentGetsItsOwnSocketAndNoneOfTheWrappersSettings(t *testing.T) {
 	if len(scrub) != 1 || scrub[0] != "0" {
 		t.Errorf("the subprocess environment scrub is %q, want off (0)", scrub)
 	}
-	// The wrapper's user and the run user's group send a report and read
-	// the forge token; nobody changes the secret files but the wrapper.
 	dir := filepath.Dir(socket)
 	for path, want := range map[string]os.FileMode{
 		socket:                        0o660,
@@ -250,7 +230,6 @@ func TestTheAgentGetsItsOwnSocketAndNoneOfTheWrappersSettings(t *testing.T) {
 			t.Errorf("%s has mode %o, want %o", filepath.Base(path), got, want)
 		}
 	}
-	// The token is in no file of the checkout, which the agent can commit.
 	filepath.WalkDir(filepath.Join(dir, "checkout"), func(path string, d fs.DirEntry, err error) error {
 		if err == nil && d.Type().IsRegular() {
 			if b, err := os.ReadFile(path); err == nil && bytes.Contains(b, []byte(env.Forge.Token)) {

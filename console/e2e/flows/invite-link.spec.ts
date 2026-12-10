@@ -5,12 +5,6 @@ import { ORG } from '../support/data'
 import { watchErrors } from '../support/screens'
 import { newContext } from '../support/video'
 
-// An admin invites someone new from the Members page and copies their invite
-// link from the Invited row. The invited person opens it in their own browser,
-// sets a name and password, and lands on the Organization's Overview; the link
-// then stops working. Each run invites its own email, removes the member from
-// the page at the end, and deletes the user after.
-
 const stamp = Date.now()
 const email = `flow-invite-${stamp}@solidtrace.local`
 const invitedName = `Flow Invite ${stamp}`
@@ -45,7 +39,6 @@ test('an invited person joins through the link copied from their Invited row', a
   const link = await page.evaluate(() => navigator.clipboard.readText())
   expect(new URL(link).pathname).toMatch(/^\/invites\//)
 
-  // The invited person, in a browser that nobody is signed in to.
   const invitedContext = await newContext(browser, { storageState: { cookies: [], origins: [] } })
   const invited = await invitedContext.newPage()
   const invitedErrors = watchErrors(invited)
@@ -58,13 +51,11 @@ test('an invited person joins through the link copied from their Invited row', a
   await invited.getByRole('button', { name: 'Set password and sign in' }).click()
   await invited.waitForURL(url => url.pathname === `/${ORG}/overview`)
 
-  // The link worked once, and only once.
   await invited.goto(link)
   await expect(invited.getByText('Invite link expired')).toBeVisible()
   expect(invitedErrors).toEqual([])
   await invitedContext.close()
 
-  // Back on the admin's page, they're an ordinary member now.
   await page.reload()
   const joined = page.getByRole('row').filter({ hasText: email })
   await expect(joined.getByText(chosenName)).toBeVisible()

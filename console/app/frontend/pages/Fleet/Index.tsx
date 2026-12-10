@@ -11,12 +11,6 @@ type FleetProps =
   | { on: false; can_turn_on: boolean; settings_path: string }
   | ({ on: true; settings_path: string } & FleetView)
 
-/**
- * The Fleet page: what each agent of the Organization works on now, from
- * its current step. It reads the rows again each 15 seconds while the tab
- * is visible, so that they change with no page reload. It starts no read
- * while one runs.
- */
 export default function FleetIndex({ fleet: view }: { fleet: FleetProps }) {
   const { current_org, factory_on } = usePage<SharedProps>().props
   const [reading, setReading] = useState(false)

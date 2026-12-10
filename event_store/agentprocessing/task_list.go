@@ -8,17 +8,13 @@ import (
 	"github.com/solidtrace/event_store/storage"
 )
 
-// taskListFormat is the version of the list that the parse reads, and
-// taskListLimit is the most bytes of the file.
 const (
 	taskListFormat = 1
 	taskListLimit  = 64 << 10
 )
 
-// taskListTasks is the most Agent tasks in each list of a taskListSummary.
 const taskListTasks = 3
 
-// taskListJSON is the part of tasks.json that its summary reads.
 type taskListJSON struct {
 	Version int        `json:"version"`
 	Tasks   []taskJSON `json:"tasks"`
@@ -32,11 +28,6 @@ type taskJSON struct {
 	EndedAt   time.Time `json:"ended_at"`
 }
 
-// taskListSummary is the task_list of agent_sessions, and of the Agent
-// session's row in the Query API. The counts are of each state. Current are
-// the Agent tasks in progress, the last started first, and LastDone the
-// titles of the done ones, the last ended first: at most taskListTasks of
-// each. A list of Agent sessions has one in each row, so it is short.
 type taskListSummary struct {
 	Queued     int           `json:"queued"`
 	InProgress int           `json:"in_progress"`
@@ -44,8 +35,7 @@ type taskListSummary struct {
 	Dropped    int           `json:"dropped"`
 	Current    []currentTask `json:"current"`
 	LastDone   []string      `json:"last_done"`
-	// ChangedAt is the greatest time of the list.
-	ChangedAt time.Time `json:"changed_at"`
+	ChangedAt  time.Time     `json:"changed_at"`
 }
 
 type currentTask struct {
@@ -53,10 +43,6 @@ type currentTask struct {
 	StartedAt time.Time `json:"started_at"`
 }
 
-// taskListOfFile is the summary, as JSON, of unit when it is a whole file
-// <session id>/solidtrace/tasks.json of its own Agent session; "" for
-// another unit, a cut file, or a file that is not a list of version 1 with
-// an Agent task.
 func taskListOfFile(unit storage.AgentFileUnit) string {
 	if unit.Path != unit.SessionID.String()+storage.AgentTaskListFile || unit.Offset != 0 || unit.Size > uint64(len(unit.Bytes)) ||
 		len(unit.Bytes) > taskListLimit {

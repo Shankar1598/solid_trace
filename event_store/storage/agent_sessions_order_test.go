@@ -8,10 +8,6 @@ import (
 	"github.com/google/uuid"
 )
 
-// The order of the Agent sessions list (spec, The agent ingest API: the
-// read endpoints for Console). It has no database: the seam is the totals
-// of the Agent sessions, as agentSessionTotals sums them.
-
 var orderAt = time.Date(2026, 10, 3, 9, 0, 0, 0, time.UTC)
 
 func orderSession(id string, startMinute, lastMinute int, tokens uint64, cost *float64) AgentSessionTotals {
@@ -19,8 +15,7 @@ func orderSession(id string, startMinute, lastMinute int, tokens uint64, cost *f
 		SessionID: uuid.MustParse(id),
 		First:     orderAt.Add(time.Duration(startMinute) * time.Minute),
 		Last:      orderAt.Add(time.Duration(lastMinute) * time.Minute),
-		// The tokens of each kind add up to the tokens of the sort.
-		Input: tokens / 4, Output: tokens / 4, CacheRead: tokens / 4, CacheWrite: tokens - 3*(tokens/4),
+		Input:     tokens / 4, Output: tokens / 4, CacheRead: tokens / 4, CacheWrite: tokens - 3*(tokens/4),
 		CostUSD: cost,
 	}
 }
@@ -35,8 +30,6 @@ const (
 	orderE = "00000000-0000-4000-8000-00000000000e"
 )
 
-// orderSessions are five Agent sessions: B and C tie on each number, D
-// and E have no cost, and E ties with A on its last activity.
 func orderSessions() []AgentSessionTotals {
 	return []AgentSessionTotals{
 		orderSession(orderE, 5, 50, 30, nil),
@@ -68,8 +61,6 @@ func TestTheAgentSessionsSortByEachColumnInBothDirectionsWithTiesByID(t *testing
 		{"the start, earliest first", AgentSessionOrder{Sort: AgentSortStart, Ascending: true}, []string{orderD, orderE, orderA, orderB, orderC}},
 		{"the tokens, most first", AgentSessionOrder{Sort: AgentSortTokens}, []string{orderD, orderB, orderC, orderA, orderE}},
 		{"the tokens, fewest first", AgentSessionOrder{Sort: AgentSortTokens, Ascending: true}, []string{orderE, orderA, orderB, orderC, orderD}},
-		// An Agent session with no cost comes after those with a cost, in
-		// both directions.
 		{"the cost, highest first", AgentSessionOrder{Sort: AgentSortCost}, []string{orderB, orderC, orderA, orderD, orderE}},
 		{"the cost, lowest first", AgentSessionOrder{Sort: AgentSortCost, Ascending: true}, []string{orderA, orderB, orderC, orderD, orderE}},
 	} {

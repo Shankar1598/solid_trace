@@ -30,8 +30,6 @@ func TestProfilesStartHalfAMinuteAndHalfAnHourPastTheHour(t *testing.T) {
 	}
 }
 
-// newTestProfiler is a Profiler of short profiles that keeps two, in a
-// directory of its own.
 func newTestProfiler(t *testing.T) *Profiler {
 	t.Helper()
 	logger.Init()

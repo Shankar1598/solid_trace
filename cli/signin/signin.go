@@ -1,11 +1,3 @@
-// Package signin signs the CLI in through SolidTrace OAuth as the
-// first-party client solidtrace-cli: the browser grant with a loopback
-// redirect and PKCE, or the device flow (RFC 8628) on a machine with no
-// browser. It asks for the factory's Scopes: sessions:write,
-// sessions:download and factory.
-//
-// Source gives a live access token from the stored sign-in, and refreshes
-// it with the rotating refresh token when it expires.
 package signin
 
 import (
@@ -25,34 +17,21 @@ import (
 )
 
 const (
-	// ClientID is the first-party OAuth client of the CLI in Console.
-	ClientID = "solidtrace-cli"
-	// Scope is what `solidtrace login` asks for.
-	Scope = "sessions:write " + ScopeSessionsDownload + " factory"
-	// ScopeSessionsDownload downloads the Agent sessions of the
-	// Organization, for `solidtrace resume`.
+	ClientID              = "solidtrace-cli"
+	Scope                 = "sessions:write " + ScopeSessionsDownload + " factory"
 	ScopeSessionsDownload = "sessions:download"
-	// ResourcePath is the resource of the factory's Scopes, under the
-	// issuer: the agent ingest API and the Dispatcher.
-	ResourcePath = "/factory"
-	// DeviceGrantType is the grant type of the device flow's poll.
-	DeviceGrantType = "urn:ietf:params:oauth:grant-type:device_code"
-	// BrowserWait is how long the browser grant waits for the approval,
-	// as long as Console keeps the approval request.
-	BrowserWait = 10 * time.Minute
+	ResourcePath          = "/factory"
+	DeviceGrantType       = "urn:ietf:params:oauth:grant-type:device_code"
+	BrowserWait           = 10 * time.Minute
 )
 
-// ErrSignInAgain is in the error when the server refuses the sign-in: the
-// refresh token is used, expired or revoked. Only a new sign-in helps.
 var ErrSignInAgain = errors.New("the sign-in has ended: run 'solidtrace login' again")
 
-// Client makes the OAuth requests.
 type Client struct {
 	HTTP      *http.Client
 	UserAgent string
 	Now       func() time.Time
-	// Sleep waits d, or less when ctx ends (the device flow's polls).
-	Sleep func(ctx context.Context, d time.Duration) error
+	Sleep     func(ctx context.Context, d time.Duration) error
 }
 
 // Server is what the CLI reads from the authorization server metadata
@@ -67,12 +46,10 @@ type Server struct {
 	IssInResponse bool
 }
 
-// Resource is the resource that the CLI's tokens are for.
 func (s Server) Resource() string {
 	return s.Issuer + ResourcePath
 }
 
-// Tokens is the answer of the token endpoint.
 type Tokens struct {
 	AccessToken  string
 	RefreshToken string
@@ -94,9 +71,6 @@ func (e *Error) Error() string {
 	return e.Code
 }
 
-// CleanURL checks a Console URL and returns it with no trailing slash. The
-// tokens go to it, so it must be https://, or http:// on a loopback host
-// (development), with no path, as Console's issuer is.
 func CleanURL(raw string) (string, error) {
 	raw = strings.TrimRight(strings.TrimSpace(raw), "/")
 	u, err := url.Parse(raw)
@@ -115,8 +89,6 @@ func CleanURL(raw string) (string, error) {
 	return strings.ToLower(u.Scheme) + "://" + strings.ToLower(u.Host), nil
 }
 
-// canonical is raw with its scheme and host in lowercase, or "" when raw is
-// not an absolute URL.
 func canonical(raw string) string {
 	u, err := url.Parse(raw)
 	if err != nil || u.Scheme == "" || u.Host == "" {
@@ -126,8 +98,6 @@ func canonical(raw string) string {
 	return u.String()
 }
 
-// Loopback is true for localhost and a loopback IP address: the only hosts
-// that the CLI sends tokens to over plain HTTP.
 func Loopback(host string) bool {
 	if strings.EqualFold(host, "localhost") {
 		return true
@@ -136,12 +106,9 @@ func Loopback(host string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-// Discover reads the authorization server metadata of the Console at
-// instanceURL (from CleanURL). The metadata's issuer must be that URL
-// (RFC 8414 §3.3), with the letter case of the scheme and the host
-// ignored, as Console's Oauth::Issuer.same_resource? compares. Console
-// keeps the case of its Console URL setting, so Server.Issuer is the
-// metadata's issuer, as Console writes it in iss and reads the resource.
+// The metadata's issuer must be that URL (RFC 8414 §3.3), with the letter
+// case of the scheme and the host ignored, as Console's
+// Oauth::Issuer.same_resource? compares.
 func (c *Client) Discover(ctx context.Context, instanceURL string) (Server, error) {
 	var meta struct {
 		Issuer                      string   `json:"issuer"`
@@ -177,7 +144,6 @@ func (c *Client) Discover(ctx context.Context, instanceURL string) (Server, erro
 	if !contains(meta.Methods, "S256") || meta.TokenEndpoint == "" {
 		return Server{}, fmt.Errorf("%s does not give the sign-in that the CLI needs (PKCE S256 and a token endpoint)", instanceURL)
 	}
-	// The codes and tokens go only to the issuer that the person named.
 	for _, endpoint := range []string{meta.AuthorizationEndpoint, meta.TokenEndpoint, meta.DeviceAuthorizationEndpoint} {
 		if endpoint != "" && !strings.HasPrefix(canonical(endpoint), canonical(issuer)+"/") {
 			return Server{}, fmt.Errorf("%s names an OAuth endpoint at another address (%q): the sign-in stopped", instanceURL, endpoint)
@@ -192,8 +158,6 @@ func (c *Client) Discover(ctx context.Context, instanceURL string) (Server, erro
 	}, nil
 }
 
-// Refresh exchanges a refresh token for a new pair. The old refresh token
-// works no more after this call, whatever its result.
 func (c *Client) Refresh(ctx context.Context, tokenEndpoint, refreshToken, resource string) (Tokens, error) {
 	return c.token(ctx, tokenEndpoint, url.Values{
 		"grant_type":    {"refresh_token"},
@@ -203,7 +167,6 @@ func (c *Client) Refresh(ctx context.Context, tokenEndpoint, refreshToken, resou
 	})
 }
 
-// token posts form to the token endpoint and reads the pair.
 func (c *Client) token(ctx context.Context, endpoint string, form url.Values) (Tokens, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(form.Encode()))
 	if err != nil {
@@ -256,8 +219,6 @@ func oauthError(resp *http.Response, body []byte) error {
 	return &StatusError{URL: resp.Request.URL.Redacted(), Status: resp.StatusCode, Text: resp.Status}
 }
 
-// StatusError is an answer of the token endpoint that is not a token and
-// not an OAuth error.
 type StatusError struct {
 	URL    string
 	Status int
@@ -273,7 +234,6 @@ func (c *Client) do(req *http.Request) (*http.Response, error) {
 	return c.HTTP.Do(req)
 }
 
-// random returns n random bytes as base64url, with no padding.
 func random(n int) string {
 	b := make([]byte, n)
 	if _, err := rand.Read(b); err != nil {

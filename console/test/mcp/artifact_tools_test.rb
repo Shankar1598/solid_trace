@@ -3,11 +3,6 @@
 require "test_helper"
 require "webmock/minitest"
 
-# list_artifacts and get_artifact: an Organization's Artifacts
-# by Agent session, as the Artifacts page shows them, and one
-# file, with the text of a Markdown file. EventStore's answers are stubbed
-# in the shape of its POST /api/:project_id/agent-sessions/by-id and GET
-# /artifacts/:id/content.
 class McpArtifactToolsTest < ActiveSupport::TestCase
   include McpTestHelper
 
@@ -18,6 +13,7 @@ class McpArtifactToolsTest < ActiveSupport::TestCase
   REPORT = "4c2d1e3f-2b4d-4f6a-8c0e-3d5b7f9a1c4e"
   GONE = "2c3d4e5f-2b4d-4f6a-8c0e-3d5b7f9a1c4e"
   OTHER = "1a2b3c4d-2b4d-4f6a-8c0e-3d5b7f9a1c4e"
+  PAGE = "1b2c3d4e-2b4d-4f6a-8c0e-3d5b7f9a1c4e"
 
   setup do
     @admin = create(:user, name: "Ada")
@@ -30,7 +26,6 @@ class McpArtifactToolsTest < ActiveSupport::TestCase
 
     artifact(SHOT, caption: "Cart page", created_at: Time.utc(2026, 11, 26, 10, 0, 0))
     artifact(VIDEO, content_type: "video/webm", byte_size: 1000, created_at: Time.utc(2026, 11, 26, 11, 0, 0))
-    # The newer file goes in first, so the rows are not stored in upload order.
     artifact(REPORT, session: LATER, content_type: "text/markdown", byte_size: 30, caption: "Flow report", created_at: Time.utc(2026, 11, 26, 12, 30, 0))
     artifact(GONE, session: LATER, created_at: Time.utc(2026, 11, 26, 9, 0, 0), deleted_at: Time.utc(2026, 11, 27, 3, 0, 0))
     artifact(OTHER, organization: @globex, content_type: "text/markdown", created_at: Time.utc(2026, 11, 26, 13, 0, 0))
@@ -38,8 +33,6 @@ class McpArtifactToolsTest < ActiveSupport::TestCase
       .to_return(status: 200, headers: { "Content-Type" => "application/json" },
                  body: { sessions: { LATER => { id: "r1", pr: "https://github.com/acme/shop/pull/7", round: 2 } } }.to_json)
   end
-
-  # list_artifacts
 
   test "list_artifacts lists the files by Agent session, the newest upload first, each session's files in upload order" do
     facts = stub_sessions(sessions: [
@@ -148,8 +141,6 @@ class McpArtifactToolsTest < ActiveSupport::TestCase
     assert_not_includes got.json["agent_sessions"].flat_map { |session| session["files"].pluck("id") }, OTHER
   end
 
-  # get_artifact
-
   test "get_artifact answers a Markdown file's facts, its text and a link" do
     text = "# Flow report\n\n✓ passed\n"
     bytes = stub_content(REPORT, text)
@@ -179,6 +170,24 @@ class McpArtifactToolsTest < ActiveSupport::TestCase
     assert_equal [ "é" * 5, nil ], last.values_at("text", "next_text_from")
     past = call_tool(:get_artifact, user: @member, id: REPORT, text_from: text.size + 10).json
     assert_equal [ "", text.size, nil ], past.values_at("text", "text_chars", "next_text_from")
+  end
+
+  test "get_artifact gives the HTML source of a page in pages, as for a Markdown file" do
+    source = "<!doctype html><title>Flow report</title><script>document.title = 'ran'</script>"
+    html = source + ("é" * McpTools::GetArtifact::TEXT_CHARS)
+    artifact(PAGE, session: LATER, content_type: "text/html", byte_size: html.bytesize, caption: "Flow report")
+    stub_content(PAGE, html)
+
+    first = call_tool(:get_artifact, user: @member, id: PAGE)
+    last = call_tool(:get_artifact, user: @member, id: PAGE, text_from: first.json["next_text_from"]).json
+
+    assert_not first.error?
+    assert_equal "text/html", first.json.dig("artifact", "content_type")
+    assert first.json["text"].start_with?(source)
+    assert_equal [ McpTools::GetArtifact::TEXT_CHARS, html.size, McpTools::GetArtifact::TEXT_CHARS ],
+      [ first.json["text"].size, first.json["text_chars"], first.json["next_text_from"] ]
+    assert_equal [ "é" * source.size, nil ], last.values_at("text", "next_text_from")
+    assert_equal "http://console.test/acme/artifacts/#{PAGE}", first.link
   end
 
   test "get_artifact stops a read that gives more bytes than the file has" do

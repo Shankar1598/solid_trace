@@ -2,10 +2,6 @@
 
 require "test_helper"
 
-# Console un-minifies the frames of the frontend's errors with its build's
-# source maps before it sends them to its Sentry. The fixture bundle is
-# test/fixtures/files/browser_source_maps/app/frontend/crash.ts, built with
-# esbuild as its first lines say.
 class BrowserSourceMapsTest < ActiveSupport::TestCase
   ROOT = Rails.root.join("test/fixtures/files/browser_source_maps")
   BUNDLE = ROOT.join("public/vite/assets/crash-test.js").read
@@ -93,8 +89,6 @@ class BrowserSourceMapsTest < ActiveSupport::TestCase
     JSON.parse(payload)
   end
 
-  # A frame as the browser SDK gives one, at needle in the minified bundle,
-  # with lines and columns from 1, in the minified function.
   def frame_at(needle, function = nil)
     index = BUNDLE.index(needle) or raise "#{needle} is not in the bundle"
     line = BUNDLE[0...index].count("\n") + 1

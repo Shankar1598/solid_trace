@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -14,17 +13,10 @@ import (
 	"github.com/solidtrace/factory/forge"
 )
 
-// maxReportText is the longest summary or question that a report keeps.
-// The full text also goes to artifacts/report.md (the wrapper writes it).
 const maxReportText = 64 << 10
 
 type executionHandler func(w http.ResponseWriter, r *http.Request, e storedExecution)
 
-// wrapper checks that the request comes from the wrapper of the
-// Execution in the path: its Bearer token must be a workload identity JWT
-// that the Runner signed, of the workload that the Runner gave for that
-// Execution. Each other token gets 401, with the same answer, so a caller
-// learns nothing of other Executions.
 func (d *Dispatcher) wrapper(next executionHandler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		refuse := func(why string) {
@@ -48,8 +40,6 @@ func (d *Dispatcher) wrapper(next executionHandler) http.HandlerFunc {
 			return
 		}
 		id := r.PathValue("id")
-		// The wrapper can call before the Runner's Dispatch returned the
-		// workload: wait for it.
 		if ready, ok := d.dispatching.Load(id); ok {
 			select {
 			case <-ready.(chan struct{}):
@@ -90,17 +80,13 @@ func (d *Dispatcher) wrapper(next executionHandler) http.HandlerFunc {
 	}
 }
 
-// task is the wrapper's task and secrets call. It starts the Execution:
-// the Run is running.
 func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecution) {
 	if e.state == dispatcherapi.ExecutionEnded {
 		writeProblem(w, http.StatusConflict, errEnded.Error())
 		return
 	}
-	// The body names the machine and the command to attach to a
-	// take-over there. A wrapper from before the take-over sends {}.
 	var place dispatcherapi.TaskRequest
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody)).Decode(&place); err != nil && !errors.Is(err, io.EOF) {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody)).Decode(&place); err != nil {
 		writeProblem(w, http.StatusBadRequest, "the body must be a JSON object with vm and attach")
 		return
 	}
@@ -132,20 +118,12 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 		d.serverError(w, "open the Execution's forge token", err)
 		return
 	}
-	// A dev environment runs no agent: it has no account, and its
-	// machine gets no account token.
 	var accountToken string
 	if e.kind != dispatcherapi.RunEnvironment {
 		accountToken, err = d.store.accountToken(e.account)
 		if errors.Is(err, errNotFound) {
-			// An operator removed the account after the dispatch. The Run is
-			// not lost: it goes back in the queue, and its next Execution gets
-			// a free account.
 			why := "the account " + e.account + " is no longer in the pool"
 			if e.interactive() && e.follows != "" {
-				// A take-over of a running Run is on its machine, not in the
-				// queue: the Run waits on a person. A take-over that queued
-				// its Run goes back in the queue, still a take-over.
 				d.endByDispatcher(e.id, why, nil)
 				writeProblem(w, http.StatusConflict, why)
 				return
@@ -178,13 +156,10 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 		d.serverError(w, "start the Execution", err)
 		return
 	}
-	// Each part of the checkout is the Run's. A Run from before the
-	// Dispatcher kept the repository uses the settings' repository.
 	repository := run.repository
 	if repository == "" {
 		repository = settings.Repository
 	}
-	// The clone URL is on the Dispatcher's Bitbucket Cloud (BitbucketGitURL).
 	gitURL := strings.TrimRight(d.config.BitbucketGitURL, "/")
 	if gitURL == "" {
 		gitURL = forge.BitbucketGitURL
@@ -201,9 +176,6 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 		writeProblem(w, http.StatusConflict, err.Error())
 		return
 	}
-	// A dev environment has no Agent session to upload: it gets no
-	// token for one. (A token with no Agent session id is not limited to
-	// the Run's Agent sessions.)
 	var uploads dispatcherapi.SessionToken
 	if e.kind != dispatcherapi.RunEnvironment {
 		uploads, err = d.sessionToken(r.Context(), e, run.startedAt)
@@ -274,19 +246,11 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 	})
 }
 
-// forgeAccess is how an Execution's checkout reaches the forge: the user
-// and the token that git's credential helper gives, and the identity of
-// its commits (nil: the factory's own).
 type forgeAccess struct {
 	user, token string
 	committer   *dispatcherapi.Committer
 }
 
-// forgeAccess gives the forge access of e. A dev environment clones,
-// saves and commits as the person who started it, with their own token
-// (errStarterHasNoForgeToken: that person has none). A task Run uses the
-// token of the connection ("": none), with the git user of the token's
-// kind, and commits as the factory.
 func (d *Dispatcher) forgeAccess(e storedExecution, name string) (forgeAccess, error) {
 	if e.kind == dispatcherapi.RunEnvironment {
 		own, err := d.store.starterForgeToken(e.runID)
@@ -308,23 +272,17 @@ func (d *Dispatcher) forgeAccess(e storedExecution, name string) (forgeAccess, e
 	return forgeAccess{user: d.bitbucket(c).GitUser(), token: c.token}, nil
 }
 
-// maxPlace is the longest machine name or attach command that a task
-// call keeps.
 const maxPlace = 1024
 
-// checkPlace refuses a machine name or an attach command that the Run
-// page cannot show as one line of text.
 func checkPlace(p dispatcherapi.TaskRequest) string {
-	for _, v := range []string{p.VM, p.Attach, p.Version} {
+	for _, v := range []string{p.VM, p.Attach} {
 		if len(v) > maxPlace || !utf8.ValidString(v) || strings.ContainsAny(v, "\n\r\x00") {
-			return "vm, attach and version must be one line of UTF-8 text of at most 1 KiB"
+			return "vm and attach must be one line of UTF-8 text of at most 1 KiB"
 		}
 	}
 	return ""
 }
 
-// report keeps the agent's report as the Execution's last valid report. A
-// report that is not valid is refused and changes nothing.
 func (d *Dispatcher) report(w http.ResponseWriter, r *http.Request, e storedExecution) {
 	var report dispatcherapi.Report
 	if !decode(w, r, &report, "the body must be a JSON object with outcome, summary and question") {
@@ -387,9 +345,6 @@ func checkReport(r dispatcherapi.Report) string {
 	return ""
 }
 
-// end is the wrapper's end call: the Execution ended, and the Run's state
-// is the outcome of its last valid report, or failed with the wrapper's
-// reason.
 func (d *Dispatcher) end(w http.ResponseWriter, r *http.Request, e storedExecution) {
 	var end dispatcherapi.ExecutionEnd
 	if !decode(w, r, &end, "the body must be a JSON object with reason, error, exit_code and task_delivered_at") {
@@ -412,8 +367,6 @@ func (d *Dispatcher) end(w http.ResponseWriter, r *http.Request, e storedExecuti
 	if len(end.Error) > maxReportText {
 		end.Error = strings.ToValidUTF8(end.Error[:maxReportText], "")
 	}
-	// The Credential source's limit signal: the account is not free until
-	// its reset time. The end then finds the Run another free account.
 	if end.Reason == dispatcherapi.EndUsageLimit && e.state == dispatcherapi.ExecutionRunning && e.account != "" {
 		until := limitResetTime(end.UsageLimitResetsAt, d.now())
 		if err := d.MarkAtLimit(e.account, until); err != nil {
@@ -425,8 +378,6 @@ func (d *Dispatcher) end(w http.ResponseWriter, r *http.Request, e storedExecuti
 	}
 	err := d.store.endExecution(e.id, end, d.now())
 	if errors.Is(err, errEnded) {
-		// The wrapper sends its end call again when it got no answer: the
-		// take-over that follows is the answer again.
 		if next, err := d.store.takeOverAfter(e.id); err == nil && next != "" {
 			writeJSON(w, http.StatusOK, dispatcherapi.EndAnswer{TakeOver: next})
 			return
@@ -438,13 +389,8 @@ func (d *Dispatcher) end(w http.ResponseWriter, r *http.Request, e storedExecuti
 		d.serverError(w, "end the Execution", err)
 		return
 	}
-	// The end step: the wrapper uploaded the last bytes before its end
-	// call, so the Execution's tokens go now.
 	d.revokeTokens(e.id)
-	// A message that was not delivered can queue the Run again.
 	d.wakeDispatch()
-	// A take-over that follows this Execution starts in the same
-	// allocation: the answer names it.
 	next, err := d.store.takeOverAfter(e.id)
 	if err != nil {
 		d.serverError(w, "find the take-over Execution", err)
@@ -457,9 +403,6 @@ func (d *Dispatcher) end(w http.ResponseWriter, r *http.Request, e storedExecuti
 	writeJSON(w, http.StatusOK, dispatcherapi.EndAnswer{TakeOver: next})
 }
 
-// preempting is the first step of the wrapper's preemption handler: the
-// machine of the Execution goes. The Dispatcher records it at once, so the
-// Run shows it before the end call.
 func (d *Dispatcher) preempting(w http.ResponseWriter, r *http.Request, e storedExecution) {
 	var p dispatcherapi.Preempting
 	if !decode(w, r, &p, "the body must be a JSON object with reason and notice_at") {

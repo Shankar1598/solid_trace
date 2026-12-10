@@ -103,7 +103,6 @@ describe('Logs around this one', () => {
   describe('when more than a page is newer than the Log', () => {
     const range = aroundLog(log).range
     const at = (ms: number): Log => ({ id: `n${ms}`, time: new Date(ms).toISOString(), message: 'tick', service: 'api', attributes: {} })
-    /** A stream of `count` Logs, one every `stepMs` back from the range's end. */
     const streamOf = (count: number, stepMs: number, nextCursor: string | null = 'more'): Stream => ({
       logs: Array.from({ length: count }, (_, i) => at(range.to.getTime() - stepMs * (i + 1))),
       nextCursor,
@@ -111,7 +110,6 @@ describe('Logs around this one', () => {
     })
 
     it('ends the range as long after the Log as the Logs loaded took to fill half a page', () => {
-      // 200 Logs 10 ms apart took 2 s, so 100 fit in the first second after the Log.
       expect(narrowAround(range, streamOf(200, 10), log)).toEqual({
         kind: 'absolute', from: range.from, to: new Date('2026-10-17T12:00:01.250Z'),
       })
@@ -122,18 +120,14 @@ describe('Logs around this one', () => {
     })
 
     it('leaves the range alone when narrowing it would end it no sooner, so older pages load instead', () => {
-      // 10 Logs over 30 s: half a page would need longer than the minute after the Log.
       expect(narrowAround(range, streamOf(10, 3_000), log)).toBeNull()
-      // Already ending just after the Log.
       const tight = { ...range, to: new Date('2026-10-17T12:00:00.251Z') }
       expect(narrowAround(tight, { logs: [at(tight.to.getTime())], nextCursor: 'more', target: PAGE_LOGS }, log)).toBeNull()
       expect(narrowAround(range, streamOf(0, 10), log)).toBeNull()
     })
 
     it('loads one more page instead when, at the rate the loaded Logs came in, it would reach the Log', () => {
-      // 200 Logs 200 ms apart reach 20 s after the Log: about 100 more Logs, which the next page holds.
       expect(narrowAround(range, streamOf(200, 200), log)).toBeNull()
-      // 200 Logs 100 ms apart reach 40 s after it: about 400 more, past the next page.
       expect(narrowAround(range, streamOf(200, 100), log)).toEqual({
         kind: 'absolute', from: range.from, to: new Date('2026-10-17T12:00:10.250Z'),
       })

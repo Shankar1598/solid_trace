@@ -18,13 +18,8 @@ class OrganizationUser < ApplicationRecord
   validates :role, presence: true
   validate :organization_must_have_at_least_one_admin
 
-  # A member who leaves loses the tokens of this Organization. An invite
-  # brings back this same row (MemberInvite), and the old tokens must not
-  # work again with it.
   after_discard :delete_api_tokens
 
-  # A removed member's Grants for the Organization stop now, and stay
-  # revoked if the member is added again (undiscard).
   after_discard { Oauth::Grant.where(user_id: user_id, organization_id: organization_id).revoke_all! }
 
   def admin?

@@ -1,27 +1,15 @@
 # frozen_string_literal: true
 
-# What Console read from its environment when it started: each setting's
-# label, the env var it comes from, the value in effect, whether that's the
-# default, and whether it's a secret. A secret's value is only whether it's
-# set. Changing any of them takes a restart (deploy/.env).
 class ConsoleEnvironment
-  # The defaults config/puma.rb and config/queue.yml fall back to. Both read
-  # ENV inline as they load, with nothing Console can ask afterwards, so a
-  # change to either default must be copied here.
   DEFAULT_WEB_THREADS = 10
   DEFAULT_JOB_PROCESSES = "1"
 
-  # The secrets, whose values never leave the server.
   SECRETS = { "SECRET_KEY_BASE" => "Secret key base", "SENTRY_DSN" => "Sentry DSN" }.freeze
 
   def initialize(env: ENV)
     @env = env
   end
 
-  # Console's URL and ingest's are instance settings (InstanceSettingsAnswer
-  # shows them with what a blank one falls back to), so CONSOLE_URL and
-  # PUBLIC_INGEST_URL aren't rows. Only HTTPS, which follows CONSOLE_URL's
-  # scheme at boot, is.
   def settings
     [
       row("HTTPS", "CONSOLE_URL", PublicUrls.https? ? "On" : "Off"),
@@ -31,8 +19,6 @@ class ConsoleEnvironment
       row("Web threads", "RAILS_MAX_THREADS", web_threads.to_s),
       row("Job processes", "JOB_CONCURRENCY", @env.fetch("JOB_CONCURRENCY", DEFAULT_JOB_PROCESSES)),
       row("Log level", "RAILS_LOG_LEVEL", Rails.application.config.log_level.to_s),
-      # The share of Console's requests and jobs Sentry traces into the Meta
-      # Project (docs/traces.md), none when unset.
       row("Traces sample rate", "SENTRY_TRACES_SAMPLE_RATE", @env["SENTRY_TRACES_SAMPLE_RATE"].presence),
       *SECRETS.map { |source, label| secret_row(label, source) },
     ]
@@ -48,8 +34,6 @@ class ConsoleEnvironment
     { label: label, source: source, value: @env[source].present?, default: @env[source].blank?, secret: true }
   end
 
-  # The threads of the Puma serving this request, or, outside Puma, the count
-  # config/puma.rb gives production.
   def web_threads
     (defined?(Puma::Server) && Puma::Server.current&.max_threads) || @env.fetch("RAILS_MAX_THREADS", DEFAULT_WEB_THREADS).to_i
   end

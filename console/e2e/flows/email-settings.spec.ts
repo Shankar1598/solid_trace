@@ -4,11 +4,6 @@ import { resolve } from 'node:path'
 import { ADMIN, MEMBER, ORG } from '../support/data'
 import { shoot, watchErrors } from '../support/screens'
 
-// Settings → Email: the seeded admin, an instance admin, sets up the SMTP
-// server and sends a test email, which development's letter_opener catches.
-// A member who isn't an instance admin sees no Email link. The settings are
-// put back as they were after.
-
 const rails = (code: string) =>
   execFileSync('mise', ['exec', '--', 'bin/rails', 'runner', code], {
     cwd: resolve(__dirname, '../..'), stdio: 'pipe', timeout: 120_000,

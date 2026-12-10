@@ -9,8 +9,6 @@ import (
 	"testing"
 )
 
-// fakeCurl puts a curl on PATH that runs body (with the URL in "$2") in
-// place of the download.
 func fakeCurl(t *testing.T, body string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -21,7 +19,6 @@ func fakeCurl(t *testing.T, body string) {
 }
 
 func TestUpdateRunsTheSetupScriptOfTheTagInTheFolderOfThisBinary(t *testing.T) {
-	// The fake download is a script that prints what it got.
 	fakeCurl(t, `printf 'echo "url=%s version=$SOLIDTRACE_VERSION dir=$SOLIDTRACE_INSTALL_DIR"\n' "$2"`)
 	var log bytes.Buffer
 	if err := update(context.Background(), "v0.28.0", &log); err != nil {

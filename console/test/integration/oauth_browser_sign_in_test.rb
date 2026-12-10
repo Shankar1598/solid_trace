@@ -3,10 +3,6 @@
 require "test_helper"
 require "request_log"
 
-# Sign-in through the browser, as an MCP client does it: the client
-# registers (DCR), opens the approval page, the user signs in and approves
-# for one Organization, the client exchanges the code with PKCE and calls
-# POST /mcp with the access token.
 class OauthBrowserSignInTest < ActionDispatch::IntegrationTest
   include IntegrationTestHelper
   include PasskeyTestHelper
@@ -23,8 +19,6 @@ class OauthBrowserSignInTest < ActionDispatch::IntegrationTest
     create(:dashboard, organization: @beta, name: "Blog errors")
     open_console_at
   end
-
-  # Registration
 
   test "registration makes a public client with the stored metadata, open to any origin" do
     register(client_name: "Claude Code", redirect_uris: [ REDIRECT_URI, "https://client.example.com/cb" ])
@@ -73,8 +67,6 @@ class OauthBrowserSignInTest < ActionDispatch::IntegrationTest
     end
   end
 
-  # Sign-in before approval
-
   test "with no Session the approval page sends the browser only to /login, and the password and second step come back" do
     freeze_time
     secret = with_authenticator_app
@@ -118,11 +110,9 @@ class OauthBrowserSignInTest < ActionDispatch::IntegrationTest
     assert_nil response.location
   end
 
-  # The approval page
-
   test "with a Session the page shows the unchecked name, the redirect host, the loopback warning, the Organizations and the Scope" do
     sign_in_as @user
-    get dashboards_url(org_slug: "beta"), headers: inertia_headers # Beta becomes the last used Organization.
+    get dashboards_url(org_slug: "beta"), headers: inertia_headers
     client_id = registered_client
 
     props = approval_page(client_id)
@@ -194,7 +184,6 @@ class OauthBrowserSignInTest < ActionDispatch::IntegrationTest
     assert_response :bad_request
     assert_equal "Oauth/Error", response.parsed_body["component"]
 
-    # Another browser, with no cookie, starts a request.
     send_requests_to(ISSUER)
     get oauth_authorize_url(authorize_params(client_id))
     assert_redirected_to login_url
@@ -217,8 +206,6 @@ class OauthBrowserSignInTest < ActionDispatch::IntegrationTest
     assert_equal 0, Oauth::Grant.count
   end
 
-  # Approve, the code and the token
-
   test "Approve answers an Inertia request with 409 and X-Inertia-Location to the redirect URI with code, state and iss" do
     sign_in_as @user
     client_id = registered_client
@@ -230,7 +217,7 @@ class OauthBrowserSignInTest < ActionDispatch::IntegrationTest
     location = URI(response.headers["X-Inertia-Location"])
     assert_equal "http://localhost:4567/callback", "#{location.scheme}://#{location.host}:#{location.port}#{location.path}"
     query = redirect_query
-    assert_match(/\A[A-Za-z0-9_-]{43}\z/, query["code"]) # 32 random bytes, base64url.
+    assert_match(/\A[A-Za-z0-9_-]{43}\z/, query["code"])
     assert_equal "xyz", query["state"]
     assert_equal ISSUER, query["iss"]
     assert_equal [ RESOURCE ], Oauth::Grant.sole.resources
@@ -326,7 +313,6 @@ class OauthBrowserSignInTest < ActionDispatch::IntegrationTest
   test "a user who leaves the Organization gets the 401 at /mcp, and an unused code is invalid_grant" do
     token = access_token(organization: @acme)
     code = approved_code(organization: @acme)
-    # With no callback, so the live-Grant check at use is what refuses.
     OrganizationUser.where(user: @user, organization: @acme).delete_all
 
     mcp "tools/call", token: token, name: "whoami", arguments: {}
@@ -366,8 +352,6 @@ class OauthBrowserSignInTest < ActionDispatch::IntegrationTest
     assert_equal 0, Oauth::Code.count
   end
 
-  # POST /mcp with the access token
-
   test "whoami with the access token answers only the picked Organization" do
     token = access_token(organization: @beta)
 
@@ -406,7 +390,6 @@ class OauthBrowserSignInTest < ActionDispatch::IntegrationTest
     mcp "tools/call", token: token, name: "get_instance_settings", arguments: {}
     assert_match(/Tool not found: get_instance_settings/, response.parsed_body["error"].to_json)
 
-    # An API token keeps them.
     _api_token, secret = ApiToken.issue!(user: @user, name: "Laptop")
     mcp "tools/list", token: secret
     assert_equal instance_tools.sort, (response.parsed_body.dig("result", "tools").map { |tool| tool["name"] } & instance_tools).sort
@@ -450,8 +433,6 @@ class OauthBrowserSignInTest < ActionDispatch::IntegrationTest
     assert_equal Time.current, Oauth::Grant.sole.last_used_at
   end
 
-  # Secrets out of the logs
-
   test "an Approve and a token request write no code, verifier or token to the request log" do
     sign_in_as @user
     client_id = registered_client
@@ -479,9 +460,6 @@ class OauthBrowserSignInTest < ActionDispatch::IntegrationTest
 
   private
 
-  # What the request log reads from the requests in the block: each
-  # request's params and path as RequestLog writes them, and each
-  # redirect's location as Rails logs it.
   def log_of
     lines = []
     record = ->(name, _start, _finish, _id, payload) do

@@ -2,11 +2,6 @@
 
 require "test_helper"
 
-# Skill feedback: a member's agent sends a report with
-# submit_skill_feedback, and every member of the Organization lists the
-# reports and their counts with list_skill_feedback. Members add notes to a
-# report, and close it or open it again, with update_skill_feedback. No other
-# Organization sees them.
 class McpSkillFeedbackToolsTest < ActiveSupport::TestCase
   include McpTestHelper
 
@@ -22,8 +17,6 @@ class McpSkillFeedbackToolsTest < ActiveSupport::TestCase
     create(:organization_user, organization: @acme, user: @ann, role: :member)
     create(:organization_user, organization: @acme, user: @bob, role: :admin)
   end
-
-  # Submitting
 
   test "submit_skill_feedback stores the report as the member and answers it as a row of list_skill_feedback" do
     answer = submit(user: @ann, skill: "  open-pr ", pr: PR, agent_session: SESSION.upcase)
@@ -76,8 +69,6 @@ class McpSkillFeedbackToolsTest < ActiveSupport::TestCase
     assert_match "No Organization theirs among yours", answer.text
     assert_empty SkillFeedback.all
   end
-
-  # Listing
 
   test "list_skill_feedback gives every member the reports, newest first, with counts by skill, kind, trigger and status" do
     submit(user: @ann, trigger: "person")

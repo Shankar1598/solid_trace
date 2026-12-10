@@ -17,32 +17,17 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// The pool of subscription accounts is the MVP's Credential source. The
-// four verbs of the interface are here: list the accounts (accounts), pick
-// one for an Execution (pickAccount, in the same transaction that adds
-// the Execution), mark one at its limit until a reset time (MarkAtLimit),
-// and give the token to the wrapper (accountToken, in the task call).
-
-// Account is one subscription account of the pool, with no token.
 type Account struct {
-	Name    string
-	AddedAt time.Time
-	// AtLimitUntil is the reset time of an account at its usage limit
-	// (nil: not at its limit).
-	AtLimitUntil *time.Time
-	// LiveExecutions counts the Executions on the account that have not
-	// ended.
+	Name           string
+	AddedAt        time.Time
+	AtLimitUntil   *time.Time
 	LiveExecutions int
 }
 
-// accountName is the form of an account's name, such as an email
-// address or "pool-1".
 var accountName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9@._+-]{0,99}$`)
 
 func accountPurpose(name string) string { return "account " + name }
 
-// addAccount adds an account to the pool, or replaces the token of the
-// account with that name (its limit stays). It is true for a replace.
 func (s *store) addAccount(name, token string, at time.Time) (bool, error) {
 	var replaced bool
 	err := s.db.QueryRow(`SELECT EXISTS (SELECT 1 FROM accounts WHERE name = ?)`, name).Scan(&replaced)
@@ -55,9 +40,6 @@ func (s *store) addAccount(name, token string, at time.Time) (bool, error) {
 	return replaced, err
 }
 
-// removeAccount takes an account out of the pool. Its live Executions
-// keep the token that they got. It is false when there is no such
-// account.
 func (s *store) removeAccount(name string) (bool, error) {
 	res, err := s.db.Exec(`DELETE FROM accounts WHERE name = ?`, name)
 	if err != nil {
@@ -67,8 +49,6 @@ func (s *store) removeAccount(name string) (bool, error) {
 	return n > 0, err
 }
 
-// accounts lists the pool, oldest first. A limit that ended before now is
-// not shown.
 func (s *store) accounts(now time.Time) ([]Account, error) {
 	rows, err := s.db.Query(`SELECT a.name, a.added_at, a.limited_until, (SELECT COUNT(*) FROM executions e
 		WHERE e.account = a.name AND e.state != ?) FROM accounts a ORDER BY a.added_at, a.name`,
@@ -94,11 +74,6 @@ func (s *store) accounts(now time.Time) ([]Account, error) {
 	return list, rows.Err()
 }
 
-// markAtLimit marks an account at its usage limit until the reset time.
-// It keeps a later reset time that the account has: a limit end with no
-// reset time from the harness (the one-hour default) does not make a
-// reset time that the harness gave before shorter. A limit that ended is
-// always earlier than a new reset time.
 func (s *store) markAtLimit(name string, until time.Time) error {
 	res, err := s.db.Exec(`UPDATE accounts SET limited_until = MAX(COALESCE(limited_until, 0), ?) WHERE name = ?`,
 		until.UnixMicro(), name)
@@ -111,8 +86,6 @@ func (s *store) markAtLimit(name string, until time.Time) error {
 	return nil
 }
 
-// accountToken opens the token of an account. It is errNotFound when the
-// account is no longer in the pool.
 func (s *store) accountToken(name string) (string, error) {
 	var sealed []byte
 	err := s.db.QueryRow(`SELECT token FROM accounts WHERE name = ?`, name).Scan(&sealed)
@@ -126,15 +99,10 @@ func (s *store) accountToken(name string) (string, error) {
 	return string(token), err
 }
 
-// limitLayout is how a reason and the operator command show a reset time.
 const limitLayout = "2006-01-02 15:04 UTC"
 
 func limitText(at time.Time) string { return at.UTC().Format(limitLayout) }
 
-// pickAccount picks the account for a new Execution: the free account (not
-// at its usage limit at now) with the fewest live Executions, other than
-// except ("" is none). With no free account, it gives "" and the reason
-// that the Run's page shows.
 func pickAccount(tx *sql.Tx, now time.Time, except string) (name, reason string, err error) {
 	err = tx.QueryRow(`SELECT a.name FROM accounts a WHERE (a.limited_until IS NULL OR a.limited_until <= ?)
 		AND a.name != ?
@@ -166,7 +134,6 @@ func pickAccount(tx *sql.Tx, now time.Time, except string) (name, reason string,
 		limitText(time.UnixMicro(first.Int64)), nil
 }
 
-// lastAccount is the account of the Run's last Execution ("" is none).
 func lastAccount(tx *sql.Tx, runID string) (string, error) {
 	var name string
 	err := tx.QueryRow(`SELECT account FROM executions WHERE run_id = ? AND account != ''
@@ -174,8 +141,6 @@ func lastAccount(tx *sql.Tx, runID string) (string, error) {
 	return name, ignoreNoRows(err)
 }
 
-// limitOf is the reset time of an account at its usage limit at now (nil:
-// it is free, or it is not in the pool).
 func limitOf(tx *sql.Tx, name string, now time.Time) (*time.Time, error) {
 	var limited sql.NullInt64
 	err := tx.QueryRow(`SELECT limited_until FROM accounts WHERE name = ?`, name).Scan(&limited)
@@ -188,12 +153,6 @@ func limitOf(tx *sql.Tx, name string, now time.Time) (*time.Time, error) {
 	return timeOf(limited), nil
 }
 
-// accountFor gives the account for the Run's next Execution at now, or ""
-// and the reason when there is none. The account that a switch chose
-// (runs.next_account) comes first when it is free. With the wait setting,
-// the Run stays on its account (the switch's, else its last Execution's)
-// and waits for its reset time. An account that is no longer in the pool
-// does not hold a Run.
 func (s *store) accountFor(tx *sql.Tx, runID string, now time.Time) (name, reason string, err error) {
 	var want string
 	if err := tx.QueryRow(`SELECT next_account FROM runs WHERE id = ?`, runID).Scan(&want); err != nil {
@@ -223,18 +182,11 @@ func (s *store) accountFor(tx *sql.Tx, runID string, now time.Time) (name, reaso
 	return pickAccount(tx, now, "")
 }
 
-// The reset time of an account at its usage limit, when the harness gives
-// none, or one that is not in the future: an hour from the end. A reset
-// time after maxLimitWait is cut to it, so that a wrong time does not take
-// an account out of the pool for longer than the weekly window.
 const (
 	defaultLimitWait = time.Hour
 	maxLimitWait     = 7 * 24 * time.Hour
 )
 
-// limitResetTime is the reset time of the account of an Execution that
-// ended at its usage limit at now, from the time that the harness gave
-// (nil: none).
 func limitResetTime(given *time.Time, now time.Time) time.Time {
 	switch {
 	case given == nil || !given.After(now):
@@ -245,20 +197,10 @@ func limitResetTime(given *time.Time, now time.Time) time.Time {
 	return *given
 }
 
-// eventAccountSwitched is the event of a Run that moves to another
-// account: account.old is the account at its usage limit, account.new
-// the account of the next Execution. Its actor is the person who switched
-// it, or the Dispatcher for the automatic switch.
 const eventAccountSwitched = "account_switched"
 
-// reasonAccountFree is the reason of a Run that waited on an account
-// limit and continues.
 const reasonAccountFree = "an account is free again: a new Execution resumes the Agent session"
 
-// atUsageLimit decides, in the end's transaction, where a Run goes when
-// its Execution on account ended at the usage limit: queued on another
-// free account (next is that account), or waiting on an account limit.
-// With the wait setting, it always waits for its own account.
 func (s *store) atUsageLimit(tx *sql.Tx, account string, now time.Time) (state, reason, next string, err error) {
 	at := "the account " + account + " is at its usage limit"
 	if account == "" {
@@ -285,8 +227,6 @@ func (s *store) atUsageLimit(tx *sql.Tx, account string, now time.Time) (state, 
 		EnvAtAccountLimit + "=" + AtAccountLimitWait + "); a person can switch its account", "", nil
 }
 
-// continueWaitingRuns queues each Run that waits on an account limit and
-// has an account at now: a new Execution resumes its Agent session.
 func (s *store) continueWaitingRuns(now time.Time) (int, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -337,17 +277,10 @@ func (s *store) continueWaitingRuns(now time.Time) (int, error) {
 	return continued, s.commit(tx)
 }
 
-// notSwitchable is the error of a switch of a Run's account that cannot
-// be done.
 type notSwitchable struct{ why string }
 
 func (e *notSwitchable) Error() string { return e.why }
 
-// switchAccount moves a Run of the Organization that waits on an account
-// limit (with the wait setting, also a queued Run that waits for its own
-// account) to another free account, in one transaction: the Run is queued,
-// and its next Execution gets that account. It gives the old and the new
-// account, errNotFound or a *notSwitchable.
 func (s *store) switchAccount(organizationID, runID string, by actor, at time.Time) (old, next string, err error) {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -366,9 +299,6 @@ func (s *store) switchAccount(organizationID, runID string, by actor, at time.Ti
 	}
 	waits := state == dispatcherapi.StateWaitingOnAccountLimit
 	if state == dispatcherapi.StateQueued && s.waitAtLimit {
-		// With the wait setting, a queued Run waits for its own account
-		// at its limit (accountFor holds it): it also waits on an account
-		// limit.
 		if waits, err = s.heldForAccount(tx, runID, at); err != nil {
 			return "", "", err
 		}
@@ -399,8 +329,6 @@ func (s *store) switchAccount(organizationID, runID string, by actor, at time.Ti
 	return old, next, s.commit(tx)
 }
 
-// heldForAccount is true when the queued Run has no Execution that has
-// not ended, and accountFor gives it no account at at.
 func (s *store) heldForAccount(tx *sql.Tx, runID string, at time.Time) (bool, error) {
 	var live bool
 	if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM executions WHERE run_id = ? AND state != ?)`, runID,
@@ -411,8 +339,6 @@ func (s *store) heldForAccount(tx *sql.Tx, runID string, at time.Time) (bool, er
 	return account == "", err
 }
 
-// switchAccount is a person's switch of the account of a Run that waits
-// on an account limit.
 func (d *Dispatcher) switchAccount(w http.ResponseWriter, r *http.Request, p person) {
 	id := r.PathValue("id")
 	old, next, err := d.store.switchAccount(p.organization.id, id, actor{kind: actorPerson, id: p.id, name: p.email},
@@ -439,8 +365,6 @@ func (d *Dispatcher) switchAccount(w http.ResponseWriter, r *http.Request, p per
 		URL: d.withURL(run, p).URL})
 }
 
-// MarkAtLimit marks an account at its usage limit until the reset time: no
-// new Execution gets it before then.
 func (d *Dispatcher) MarkAtLimit(name string, until time.Time) error {
 	if err := d.store.markAtLimit(name, until); errors.Is(err, errNotFound) {
 		return fmt.Errorf("no account %q in the pool", name)
@@ -451,12 +375,6 @@ func (d *Dispatcher) MarkAtLimit(name string, until time.Time) error {
 	return nil
 }
 
-// AccountsCommand is the operator command 'dispatcher accounts' on the
-// server VM: add, list and remove the subscription accounts of the pool.
-// It opens the Dispatcher's database itself, so it needs only the
-// database and the encryption key of the operator configuration (from
-// -config or DISPATCHER_CONFIG, and the environment). The Dispatcher sees
-// a change at its next look at the queue. It returns the exit code.
 func AccountsCommand(args []string, getenv func(string) string, now func() time.Time, stdin io.Reader,
 	stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("dispatcher accounts", flag.ContinueOnError)
@@ -493,8 +411,6 @@ func AccountsCommand(args []string, getenv func(string) string, now func() time.
 	}
 	var token string
 	if verb == "add" {
-		// Read to the end of the first line only: an operator pastes the
-		// token and presses Enter, and stdin stays open.
 		const maxLine = 64 << 10
 		line, err := bufio.NewReader(io.LimitReader(stdin, maxLine+1)).ReadString('\n')
 		if err != nil && !errors.Is(err, io.EOF) {

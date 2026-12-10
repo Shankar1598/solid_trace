@@ -2,7 +2,6 @@
 
 require "test_helper"
 
-# get_overview's Health: the same section the Overview page shows.
 class McpOverviewHealthToolsTest < ActiveSupport::TestCase
   include McpTestHelper
   include MonitorTestHelper

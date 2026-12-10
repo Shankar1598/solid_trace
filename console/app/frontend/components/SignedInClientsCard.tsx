@@ -17,15 +17,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { shortUserAgent } from '@/lib/userAgent'
 import type { SharedProps } from '@/types'
 
-/**
- * One of the user's Signed-in clients: a live Grant that has had a token
- * (UserSettingsController#signed_in_client).
- */
 export interface SignedInClientRow {
   id: number
-  // name_checked: the name comes from a published description at host, or
-  // first_party: the client is solidtrace-cli, part of Console (no host);
-  // else the client gave it (DCR), and host is its redirect URIs' host.
   client: { name: string, name_checked: boolean, host: string | null, first_party: boolean }
   organization: { name: string, slug: string }
   approved_via: 'browser' | 'device'
@@ -36,12 +29,6 @@ export interface SignedInClientRow {
 
 const date = (iso: string) => new Date(iso).toLocaleDateString(undefined, { dateStyle: 'medium' })
 
-/**
- * Settings → User → Signed-in clients: each MCP client, and the SolidTrace
- * CLI (solidtrace-cli), that the user signed in through the browser or a
- * device code, one row for each sign-in, and Revoke, which asks first
- * (SignedInClientsController).
- */
 export function SignedInClientsCard({ clients }: { clients: SignedInClientRow[] }) {
   const { current_org: currentOrg } = usePage<SharedProps>().props
   const [revoking, setRevoking] = useState<SignedInClientRow | null>(null)

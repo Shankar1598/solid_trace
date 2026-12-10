@@ -12,8 +12,6 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// After the preempting marker, no message goes to the harness's stdin;
-// only the halt's interrupt request does.
 func TestAfterTheMarkerNoMessageIsWrittenToStdinButTheInterruptRequestIs(t *testing.T) {
 	r, w := io.Pipe()
 	e := newExecution(context.Background(), config{}, nil, dispatcherapi.Task{}, io.Discard, nil, runUser{})
@@ -34,8 +32,6 @@ func TestAfterTheMarkerNoMessageIsWrittenToStdinButTheInterruptRequestIs(t *test
 	if err := e.writeTask([]byte(`{"type":"user","n":2}`)); !errors.Is(err, errMarked) {
 		t.Errorf("a message after the marker: %v, want refused", err)
 	}
-	// A person's message after the marker is not written: the end call
-	// gives it back.
 	e.mu.Lock()
 	e.stdin = w
 	e.mu.Unlock()
@@ -61,16 +57,12 @@ func TestAfterTheMarkerNoMessageIsWrittenToStdinButTheInterruptRequestIs(t *test
 	}
 }
 
-// A harness that does not read its stdin blocks a message write. The
-// marker and the close of stdin still return at once, and the close
-// stops the write.
 func TestAStdinWriteThatIsBlockedDoesNotHoldTheMarkerOrTheClose(t *testing.T) {
 	_, w := io.Pipe()
 	e := newExecution(context.Background(), config{}, nil, dispatcherapi.Task{}, io.Discard, nil, runUser{})
 	e.stdin = w
 	written := make(chan error, 1)
 	go func() { written <- e.writeTask([]byte(`{"type":"user","n":1}`)) }()
-	// The write blocks, because no one reads the pipe.
 	select {
 	case err := <-written:
 		t.Fatalf("the write returned with no reader: %v", err)

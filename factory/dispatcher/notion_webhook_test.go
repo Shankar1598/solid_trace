@@ -14,7 +14,6 @@ import (
 	"github.com/solidtrace/factory/internal/fakenotion"
 )
 
-// notionConnection reads the Notion connection "notion" as the Admin.
 func notionConnection(t *testing.T, env *factorytest.Env) dispatcherapi.Connection {
 	t.Helper()
 	a := env.Admin().API("GET", "/api/v1/connections", nil)
@@ -59,7 +58,6 @@ func TestANotionWebhookWithNoValidSignatureGets401AndStartsNoRun(t *testing.T) {
 			t.Errorf("%s: %d %s, want 401", name, a.Status, a.Body)
 		}
 	}
-	// The signature in another service's header.
 	h := http.Header{"Fake-Signature": {"sha256=" + good}}
 	if a := env.Webhook(path, h, body); a.Status != http.StatusUnauthorized {
 		t.Errorf("a signature in Fake-Signature: %d %s, want 401", a.Status, a.Body)
@@ -68,7 +66,6 @@ func TestANotionWebhookWithNoValidSignatureGets401AndStartsNoRun(t *testing.T) {
 	if list := runs(t, env); len(list) != 0 {
 		t.Fatalf("refused webhooks started %d Runs", len(list))
 	}
-	// A refused webhook is not a verified webhook: the poll stays at 30 s.
 	if c := notionConnection(t, env); c.LastWebhookAt != nil {
 		t.Errorf("the connection's last webhook is %v after refused webhooks only, want none", c.LastWebhookAt)
 	}
@@ -116,14 +113,11 @@ func TestNotionsVerificationRequestGivesTheTokenToTheOperatorOnly(t *testing.T) 
 			}
 		}
 	}
-	// It verifies nothing: the poll stays at 30 s, and nothing is queued.
 	if c := notionConnection(t, env); c.LastWebhookAt != nil || c.WebhookSecret {
 		t.Errorf("after the verification request the connection has last webhook %v and secret %v, want none",
 			c.LastWebhookAt, c.WebhookSecret)
 	}
 
-	// A body that is not only a verification token is a webhook, and it
-	// has no valid signature.
 	for name, body := range map[string]string{
 		"another field":        `{"verification_token":"secret_abc","id":"e-1"}`,
 		"two objects":          `{"verification_token":"secret_abc"}{"verification_token":"secret_def"}`,
@@ -141,8 +135,6 @@ func TestNotionsVerificationRequestGivesTheTokenToTheOperatorOnly(t *testing.T) 
 		t.Errorf("a signed verification request to a connection with no secret: %d %s, want 401", a.Status, a.Body)
 	}
 
-	// The Admin saves the token as the webhook secret: Notion's events,
-	// which it signs with the token, are verified.
 	if a := env.Admin().API("PUT", "/api/v1/connections/notion/webhook-secret",
 		dispatcherapi.SaveWebhookSecret{Secret: token}); a.Status != http.StatusOK {
 		t.Fatalf("save the webhook secret: %d %s", a.Status, a.Body)
@@ -165,7 +157,6 @@ func TestVerificationRequestsHaveALimitOfTheirOwn(t *testing.T) {
 	if a := env.Webhook(path, h, body); a.Status != http.StatusTooManyRequests || a.Header.Get("Retry-After") == "" {
 		t.Errorf("verification request %d: %d %s, want 429 with Retry-After", dispatcher.WebhookRateLimit+1, a.Status, a.Body)
 	}
-	// The verified webhooks of the connection still pass.
 	page := readyPage(env, db, "Fix the cart total")
 	if a := env.NotionWebhook(path, secret, fakenotion.PageEvent(fakenotion.NewID(), "page.created", page)); a.Status != http.StatusOK {
 		t.Fatalf("a signed event after the flood: %d %s", a.Status, a.Body)
@@ -181,8 +172,6 @@ func TestANotionEventIDThatTheDispatcherGotIsARepeat(t *testing.T) {
 	if a := env.NotionWebhook(path, secret, first); !strings.Contains(string(a.Body), `"queued":true`) {
 		t.Fatalf("the first delivery: %d %s", a.Status, a.Body)
 	}
-	// Notion sends the event again (its retry), and a second event with
-	// the same id and another body.
 	for _, body := range [][]byte{first, fakenotion.CommentEvent(event, page)} {
 		if a := env.NotionWebhook(path, secret, body); a.Status != http.StatusOK || !strings.Contains(string(a.Body), `"queued":false`) {
 			t.Errorf("a repeat of the event id: %d %s, want 200 and not queued", a.Status, a.Body)
@@ -206,7 +195,6 @@ func TestASignedNotionEventThatTheDispatcherCannotReadGets400(t *testing.T) {
 			t.Errorf("%s: %d %s, want 400", name, a.Status, a.Body)
 		}
 	}
-	// A page id with no dashes, as in a page's link, is the same page.
 	if a := env.NotionWebhook(path, secret, fakenotion.PageEvent(fakenotion.NewID(), "page.created",
 		strings.ReplaceAll(page, "-", ""))); a.Status != http.StatusOK {
 		t.Fatalf("a page id with no dashes: %d %s", a.Status, a.Body)
@@ -220,14 +208,11 @@ func TestASignedNotionEventThatTheDispatcherCannotReadGets400(t *testing.T) {
 func TestACommentOnAPageAndAChangeOfTheDatabaseReconcileAtOnce(t *testing.T) {
 	env, db, path := notionEnv(t, secret)
 	page := readyPage(env, db, "Fix the cart total")
-	// comment.created names the comment as its entity, and the page in
-	// data.page_id.
 	if a := env.NotionWebhook(path, secret, fakenotion.CommentEvent(fakenotion.NewID(), page)); a.Status != http.StatusOK {
 		t.Fatalf("the comment event: %d %s", a.Status, a.Body)
 	}
 	waitForRuns(t, env, 1)
 
-	// An event of the database announces the whole connection.
 	readyPage(env, db, "Fix the tax total")
 	if a := env.NotionWebhook(path, secret, fakenotion.Event(fakenotion.NewID(), "database.content_updated",
 		"database", db, nil)); a.Status != http.StatusOK {
@@ -251,7 +236,6 @@ func TestAPageOfAnotherDatabaseIsNotATicketOfTheConnection(t *testing.T) {
 	if list := runs(t, env); len(list) != 0 {
 		t.Fatalf("a page of another database started %d Runs", len(list))
 	}
-	// A trashed page of the database is not a ticket either.
 	trashed := readyPage(env, db, "Trashed")
 	env.Notion.Trash(trashed)
 	if a := env.NotionWebhook(path, secret, fakenotion.PageEvent(fakenotion.NewID(), "page.deleted", trashed)); a.Status != http.StatusOK {

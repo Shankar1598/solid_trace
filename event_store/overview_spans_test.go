@@ -6,8 +6,6 @@ import (
 	"time"
 )
 
-// overviewSpans is the Spans of the Overview's answer, of all its Projects
-// or of one: received by second of arrival, stored by the Spans' own days.
 type overviewSpans struct {
 	Received      int64 `json:"received"`
 	ReceivedBytes int64 `json:"received_bytes"`
@@ -17,8 +15,6 @@ type overviewSpans struct {
 	BucketBytes   int64 `json:"bucket_bytes"`
 }
 
-// overviewSpansOf asks for the Overview of projects over the UTC days from
-// to to, and answers its Spans in total and each Project's, in order.
 func overviewSpansOf(t *testing.T, env *TestEnv, from, to time.Time, projects ...uint32) (overviewSpans, []overviewSpans) {
 	t.Helper()
 	status, raw := postQueryApp(t, env, "/overview", overviewRequest{
@@ -48,15 +44,12 @@ func TestTheOverviewAnswersSpansReceivedAndStoredPerProjectAndInTotal(t *testing
 	defer env.Cleanup()
 	seedProjectKey(t, env.SQLitePath, 124, "go_public_key")
 
-	// Two Rails requests of 7 Spans each to Project 123, and the service
-	// they called to 124. The Spans start on 2 October, as they arrive.
 	postEnvelopeWithKey(t, env, "test_public_key", transactionFixture(t, "sentry-ruby-6.3-rails"))
 	postEnvelopeWithKey(t, env, "test_public_key", transactionFixture(t, "sentry-ruby-5.28-rails"))
 	postEnvelopeWithKey(t, env, "go_public_key", transactionFixture(t, "sentry-go-0.47"))
 	env.Clock.Advance(time.Second)
 	env.FlushIngestCounts(t)
 
-	// Received counts them on arrival, before Span processing stores them.
 	total, each := overviewSpansOf(t, env, testNow, testNow, 123, 124, 456)
 	goSpans := int64(len(goRows))
 	if total.Received != 14+goSpans || each[0].Received != 14 || each[1].Received != goSpans || each[2].Received != 0 {
@@ -79,7 +72,6 @@ func TestTheOverviewAnswersSpansReceivedAndStoredPerProjectAndInTotal(t *testing
 		t.Errorf("Expected the stored bytes on local disk, summed in all, got %+v and %+v", total, each)
 	}
 
-	// Spans aren't Logs: Projects that sent only Spans have none.
 	got := overview(t, env, testNow, testNow, 123, 124)
 	if got.Band.Received.Logs != 0 || got.Band.Received.Requests != 0 || got.Band.Stored.Logs != 0 {
 		t.Errorf("Expected no Logs received or stored, got %+v", got.Band)
@@ -87,7 +79,6 @@ func TestTheOverviewAnswersSpansReceivedAndStoredPerProjectAndInTotal(t *testing
 	if got.HasLogs {
 		t.Error("Expected Projects that sent only Spans to have no Logs")
 	}
-	// Nor are they another day's.
 	dayBefore := testNow.AddDate(0, 0, -1)
 	if total, _ := overviewSpansOf(t, env, dayBefore, dayBefore, 123, 124); total != (overviewSpans{}) {
 		t.Errorf("Expected no Spans the day before, got %+v", total)

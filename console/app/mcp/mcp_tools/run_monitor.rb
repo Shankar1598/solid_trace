@@ -1,15 +1,9 @@
 # frozen_string_literal: true
 
 module McpTools
-  # Run now: runs a Monitor at once, as its schedule would, while the call
-  # waits, and says what the run found, as the Monitor's page does. With
-  # preview, it reads what a threshold Monitor's run now would, as the
-  # Monitor form's preview does (MonitorEvaluation.preview), for a Monitor
-  # not saved yet or a saved one with changes, and saves and tells nothing.
   class RunMonitor < Base
     include MonitorTool
 
-    # The fields a preview takes: those a threshold Monitor's run reads.
     PREVIEW_FIELDS = %i[query range_minutes compare baseline minimum operator threshold notify_by_group alert_on_no_data].freeze
 
     description "Runs a Monitor now, as its schedule would, and says what the run found: how many groups are firing, or how " \
@@ -50,8 +44,6 @@ module McpTools
 
     private
 
-    # Comparing the change, each group as the run left it, firing first:
-    # its number, Baseline and change.
     def changes
       return [] unless monitor.compares_the_change?
 
@@ -65,8 +57,6 @@ module McpTools
       lines
     end
 
-    # What a run now would find for the Monitor previewed: the ranges it
-    # reads, how many groups would fire, and each group, firing first.
     def preview
       previewed = previewed_monitor
       found = ChartRuns.hold { MonitorEvaluation.preview(previewed, Time.current) }
@@ -84,9 +74,6 @@ module McpTools
       raise ToolError, e.message
     end
 
-    # The Monitor monitor names with the changes given, or a new threshold
-    # Monitor on project, not saved. A rule saving would refuse is refused
-    # before EventStore is asked.
     def previewed_monitor
       previewed = arguments.key?(:monitor) ? monitor : new_monitor
       previewed.assign_attributes(monitor_changes(previewed))

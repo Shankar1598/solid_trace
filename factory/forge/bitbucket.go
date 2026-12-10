@@ -16,15 +16,10 @@ import (
 	"time"
 )
 
-// The defaults of Bitbucket Cloud.
 const (
-	BitbucketAPIURL = "https://api.bitbucket.org/2.0"
-	BitbucketGitURL = "https://bitbucket.org"
-	// BitbucketHost is the host of the repositories in the Factory
-	// settings.
-	BitbucketHost = "bitbucket.org"
-	// BitbucketTokenUser is the git user name that goes with an access
-	// token (a workspace, project or repository access token).
+	BitbucketAPIURL    = "https://api.bitbucket.org/2.0"
+	BitbucketGitURL    = "https://bitbucket.org"
+	BitbucketHost      = "bitbucket.org"
 	BitbucketTokenUser = "x-token-auth"
 	// BitbucketAPITokenUser is the git user name that goes with a
 	// person's API token (an Atlassian account's token with Bitbucket
@@ -50,21 +45,12 @@ const (
 //     reads each repository that the account can read, also the other
 //     repositories of the workspace that are submodules.
 type Bitbucket struct {
-	// APIURL is the base of the REST API 2.0 ("" is BitbucketAPIURL).
-	APIURL string
-	// GitURL is the base of the clone URLs ("" is BitbucketGitURL).
-	GitURL string
-	// Token is the connection's token.
-	Token string
-	// Email is the email of the Atlassian account whose API token Token
-	// is ("" when Token is an access token).
-	Email string
-	// WIPRefs is the place of the work-in-progress refs:
-	// WIPOutsideBranches ("" is the same) or WIPInBranches.
+	APIURL  string
+	GitURL  string
+	Token   string
+	Email   string
 	WIPRefs string
-	// HTTP is the client of the API calls (nil is a client with a
-	// 30-second timeout).
-	HTTP *http.Client
+	HTTP    *http.Client
 }
 
 var _ Forge = (*Bitbucket)(nil)
@@ -91,7 +77,6 @@ func (b *Bitbucket) gitURL() string {
 	return strings.TrimRight(b.GitURL, "/")
 }
 
-// split gives the workspace and the repository slug of host/workspace/name.
 func (b *Bitbucket) split(repository string) (string, string, error) {
 	parts := strings.Split(repository, "/")
 	if len(parts) != 3 || !strings.EqualFold(parts[0], BitbucketHost) || parts[1] == "" || parts[2] == "" {
@@ -109,7 +94,6 @@ func quote(s string) string {
 	return s
 }
 
-// CloneURL is GitURL/<workspace>/<name>.git.
 func (b *Bitbucket) CloneURL(repository string) (string, error) {
 	workspace, name, err := b.split(repository)
 	if err != nil {
@@ -133,8 +117,6 @@ func (b *Bitbucket) CredentialConfig(tokenFile string) ([]GitSetting, error) {
 	return []GitSetting{{Key: key, Value: ""}, {Key: key, Value: helper}}, nil
 }
 
-// prJSON is the part of Bitbucket's pullrequest object that the factory
-// reads.
 type prJSON struct {
 	ID          int    `json:"id"`
 	Title       string `json:"title"`
@@ -174,7 +156,6 @@ func branch(name string) *branchJSON {
 	return &b
 }
 
-// OpenPR is POST /repositories/{workspace}/{repo_slug}/pullrequests.
 func (b *Bitbucket) OpenPR(ctx context.Context, repository string, pr NewPR) (PR, error) {
 	body := struct {
 		Title             string      `json:"title"`
@@ -191,8 +172,6 @@ func (b *Bitbucket) OpenPR(ctx context.Context, repository string, pr NewPR) (PR
 	return out.pr(), err
 }
 
-// UpdatePR is PUT /repositories/{workspace}/{repo_slug}/pullrequests/{id}
-// with only the fields that change.
 func (b *Bitbucket) UpdatePR(ctx context.Context, repository string, id int, text PRText) (PR, error) {
 	body := map[string]string{}
 	if text.Title != "" {
@@ -206,21 +185,16 @@ func (b *Bitbucket) UpdatePR(ctx context.Context, repository string, id int, tex
 	return out.pr(), err
 }
 
-// PR is GET /repositories/{workspace}/{repo_slug}/pullrequests/{id}.
 func (b *Bitbucket) PR(ctx context.Context, repository string, id int) (PR, error) {
 	var out prJSON
 	err := b.call(ctx, "read the PR", repository, http.MethodGet, fmt.Sprintf("/pullrequests/%d", id), nil, &out)
 	return out.pr(), err
 }
 
-// DefaultBranch is the repository's main branch (GET
-// /repositories/{workspace}/{repo_slug}).
 func (b *Bitbucket) DefaultBranch(ctx context.Context, repository string) (string, error) {
 	return b.mainBranch(ctx, "read the default branch", repository)
 }
 
-// mainBranch is mainbranch.name of GET /repositories/{workspace}/{repo_slug}
-// ("": an empty repository has none). action names the call in an error.
 func (b *Bitbucket) mainBranch(ctx context.Context, action, repository string) (string, error) {
 	var repo struct {
 		MainBranch struct {
@@ -231,9 +205,6 @@ func (b *Bitbucket) mainBranch(ctx context.Context, action, repository string) (
 	return repo.MainBranch.Name, err
 }
 
-// DefaultBranchFile reads the repository's main branch (mainBranch), its
-// commit (GET .../refs/branches/{name}), then each path at that commit
-// (GET .../src/{commit}/{path}) until one is there.
 func (b *Bitbucket) DefaultBranchFile(ctx context.Context, repository string, paths ...string) (string, []byte, error) {
 	const action = "read the factory file"
 	name, err := b.mainBranch(ctx, action, repository)
@@ -270,7 +241,6 @@ func (b *Bitbucket) DefaultBranchFile(ctx context.Context, repository string, pa
 	return "", nil, nil
 }
 
-// escapePath escapes each part of a slash-separated path.
 func escapePath(path string) string {
 	parts := strings.Split(path, "/")
 	for i, p := range parts {
@@ -279,7 +249,6 @@ func escapePath(path string) string {
 	return strings.Join(parts, "/")
 }
 
-// objectID tells if s is a full git object id in hex.
 func objectID(s string) bool {
 	if len(s) != 40 && len(s) != 64 {
 		return false
@@ -292,11 +261,8 @@ func objectID(s string) bool {
 	return true
 }
 
-// maxAnswer is the most of an answer that the Forge reads.
 const maxAnswer = 4 << 20
 
-// call sends one API request about the repository and decodes the
-// answer into out. Each failure is an *Error.
 func (b *Bitbucket) call(ctx context.Context, action, repository, method, path string, body, out any) error {
 	data, err := b.send(ctx, action, repository, method, path, body)
 	if err != nil {
@@ -309,8 +275,6 @@ func (b *Bitbucket) call(ctx context.Context, action, repository, method, path s
 	return nil
 }
 
-// send sends one API request about the repository and gives the answer's
-// body. Each failure is an *Error.
 func (b *Bitbucket) send(ctx context.Context, action, repository, method, path string, body any) ([]byte, error) {
 	workspace, name, err := b.split(repository)
 	if err != nil {
@@ -362,7 +326,6 @@ func (b *Bitbucket) send(ctx context.Context, action, repository, method, path s
 	return data, nil
 }
 
-// scrub removes the token from a text, so that no reason holds it.
 func (b *Bitbucket) scrub(s string) string {
 	if b.Token == "" {
 		return s
@@ -370,8 +333,6 @@ func (b *Bitbucket) scrub(s string) string {
 	return strings.ReplaceAll(s, b.Token, "[token]")
 }
 
-// errorMessage reads Bitbucket's error body {"type": "error", "error":
-// {"message", "fields"}}. A body of another shape gives its first line.
 func errorMessage(status int, data []byte) string {
 	var e struct {
 		Error struct {
@@ -401,7 +362,6 @@ func errorMessage(status int, data []byte) string {
 	return line
 }
 
-// hint says what a person can do about an HTTP status.
 func hint(status int) string {
 	switch {
 	case status == http.StatusUnauthorized:
@@ -421,11 +381,8 @@ func hint(status int) string {
 	return ""
 }
 
-// WIPRef is WIPRefs/<run id>.
 func (b *Bitbucket) WIPRef(runID string) (string, error) { return wipRef(b.WIPRefs, runID) }
 
-// SaveWIP force-pushes commit to the Run's work-in-progress ref. The
-// checkout's pre-push hook does not run.
 func (b *Bitbucket) SaveWIP(ctx context.Context, dir, repository, runID, commit string) (string, error) {
 	ref, err := b.WIPRef(runID)
 	if err != nil {
@@ -445,8 +402,6 @@ func (b *Bitbucket) SaveWIP(ctx context.Context, dir, repository, runID, commit 
 	return ref, nil
 }
 
-// DeleteWIP pushes a delete of the Run's work-in-progress ref and of its
-// kept save, from an empty repository in a temp directory.
 func (b *Bitbucket) DeleteWIP(ctx context.Context, repository, runID string) error {
 	ref, err := b.WIPRef(runID)
 	if err != nil {
@@ -461,9 +416,7 @@ func (b *Bitbucket) DeleteWIP(ctx context.Context, repository, runID string) err
 		return b.gitError("delete the work-in-progress ref "+ref, repository, out, err, "")
 	}
 	// git sends the delete of a full ref name also when the ref is not
-	// there, and the server only warns: a Run with no saved work is not
-	// an error. The wrapper keeps a lost Execution's save in
-	// <ref>-kept when a person's push wins over it: that ref goes too.
+	// there, and the server only warns.
 	out, err := b.push(ctx, dir, repository, ":"+ref, ":"+ref+"-kept")
 	if err != nil {
 		return b.gitError("delete the work-in-progress ref "+ref, repository, out, err, gitHint(out))
@@ -471,8 +424,6 @@ func (b *Bitbucket) DeleteWIP(ctx context.Context, repository, runID string) err
 	return nil
 }
 
-// gitHint gives the hint of the HTTP status that git's output tells, and
-// "" when the output tells none.
 func gitHint(out string) string {
 	switch {
 	case strings.Contains(out, "Authentication failed") || strings.Contains(out, "returned error: 401"):
@@ -483,8 +434,6 @@ func gitHint(out string) string {
 	return ""
 }
 
-// push runs git push to the repository's clone URL with the token in a
-// temp file that only this push reads.
 func (b *Bitbucket) push(ctx context.Context, dir, repository string, args ...string) (string, error) {
 	target, err := b.CloneURL(repository)
 	if err != nil {
@@ -518,8 +467,6 @@ func (b *Bitbucket) gitError(action, repository, out string, err error, hint str
 	return &Error{Forge: "Bitbucket", Action: action, Repository: repository, Message: message, Hint: hint}
 }
 
-// lastLines gives the last n lines of git's output that are not empty,
-// joined with "; ".
 func lastLines(out string, n int) string {
 	var lines []string
 	for _, line := range strings.Split(out, "\n") {
@@ -533,7 +480,6 @@ func lastLines(out string, n int) string {
 	return strings.Join(lines, "; ")
 }
 
-// runGit runs git with no prompt for a password.
 func runGit(ctx context.Context, dir string, extra []string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "git", append(extra, args...)...)
 	cmd.Dir = dir

@@ -12,13 +12,8 @@ const GROUP_TITLE: Record<FleetGroup, string> = { needs_you: 'Needs you', workin
 
 interface Props { slug: string; factoryOn: boolean; now: Date }
 
-/**
- * The rows of the Fleet page, in groups by what a person does with them.
- * Each text of an agent or a person is plain text.
- */
 export function FleetTable({ rows, ...props }: Props & { rows: FleetRow[] }) {
   const groups = groupRows(rows, props.now)
-  // Only a Run can wait on a person, so the group is there only with the Factory.
   const shown = FLEET_GROUPS.filter(group => groups[group].length > 0 || (group === 'needs_you' && props.factoryOn))
   return (
     <div className="overflow-x-auto border">
@@ -80,7 +75,6 @@ function Row({ row, group, slug, factoryOn, now }: Props & { row: FleetRow; grou
   )
 }
 
-/** How long ago the row last changed. A working row that has been silent too long for its group warns. */
 function Age({ last, now, group }: { last: string; now: Date; group: FleetGroup }) {
   const silent = group === 'working' && now.getTime() - Date.parse(last) >= QUIET_AFTER_MS
   return (
@@ -102,7 +96,6 @@ function Title({ row, slug, quiet, strong }: { row: FleetRow; slug: string; quie
   )
 }
 
-/** The Run or the person, the repository, and the state of a Run that the group does not say. */
 function Who({ row, slug, factoryOn, group }: { row: FleetRow; slug: string; factoryOn: boolean; group: FleetGroup }) {
   const href = row.run ? (factoryOn ? `/${slug}/runs/${row.run.id}` : null) : row.person && `/${slug}/agent_sessions?person=${row.person.id}`
   const text = row.run ? (row.run.project ? `Run in ${row.run.project}` : 'Run') : whoText(row)
@@ -117,7 +110,6 @@ function Who({ row, slug, factoryOn, group }: { row: FleetRow; slug: string; fac
   )
 }
 
-/** What the agent does now, and the last message of the person when the title does not say it. */
 function Activity({ row }: { row: FleetRow }) {
   const activity = activityOf(row.current_step)
   const message = row.current_step?.person_message
@@ -133,7 +125,6 @@ function Activity({ row }: { row: FleetRow }) {
   )
 }
 
-/** Why an agent is quiet, with its last text, in one line. Its last activity when its last line does not say why. */
 function AtRest({ row }: { row: FleetRow }) {
   const rest = restText(row.current_step)
   const last = rest ? row.current_step?.agent_text : activityOf(row.current_step)?.text
@@ -145,7 +136,6 @@ function AtRest({ row }: { row: FleetRow }) {
   )
 }
 
-/** The Agent tasks of the row, in one line when they fit; a long title is cut. */
 function Tasks({ row, group, now }: { row: FleetRow; group: FleetGroup; now: Date }) {
   const text = taskListText(row, group, now)
   if (!text) return null

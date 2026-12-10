@@ -6,19 +6,12 @@ import { ORG, PROJECT } from '../support/data'
 import { openLogs, streamRows } from '../support/logs'
 import { watchErrors } from '../support/screens'
 
-// A Transaction sent as a Sentry SDK sends it shows as a trace: its id
-// pasted into the command palette opens the waterfall of its Spans. An
-// Issue's Event and a Log of the trace open it too, with its Issues and
-// Logs, even when its SDK didn't sample it.
-
 const ingest = process.env.E2E_INGEST_URL ?? 'http://localhost:4000'
 
 const runner = (code: string) => execFileSync('mise', ['exec', '--', 'bin/rails', 'runner', code], {
   cwd: resolve(__dirname, '../..'), stdio: 'pipe', timeout: 120_000,
 }).toString().trim()
 
-// An envelope as sentry-ruby frames it: a request with a query under it,
-// at a 25% sample rate.
 function envelope(traceId: string, key: string): string {
   const start = Date.now() / 1000 - 5
   const span = (spanId: string, parent: string | null, op: string, description: string, from: number, to: number) => ({
@@ -55,7 +48,6 @@ test('a Transaction sent to a Project opens as a trace from the palette', async 
   await expect(page).toHaveURL(new RegExp(`/${ORG}/traces/${traceId}$`))
   await expect(page.getByRole('heading', { name: 'Trace', level: 1 })).toBeVisible()
 
-  // Span processing stores it within a second or so.
   const spans = page.getByRole('table', { name: 'Spans' })
   await expect(async () => {
     await page.reload()
@@ -74,7 +66,6 @@ test('a Transaction sent to a Project opens as a trace from the palette', async 
 
 const keyOf = () => runner(`puts Project.find_by!(slug: ${JSON.stringify(PROJECT)}).project_keys.first.public_key`)
 
-// An Event raised in a trace, as an envelope's event item.
 function eventItem(traceId: string, message: string): string {
   const event = {
     event_id: randomBytes(16).toString('hex'), platform: 'ruby', level: 'error', message,
@@ -99,7 +90,6 @@ async function send(request: APIRequestContext, key: string, traceId: string, me
   expect(logged.ok(), await logged.text()).toBe(true)
 }
 
-// The Issue page of the Event's Issue, once Event processing has made it.
 async function openIssue(page: Page, message: string) {
   let number = ''
   await expect(async () => {
@@ -109,7 +99,6 @@ async function openIssue(page: Page, message: string) {
   await page.goto(`/${ORG}/projects/${PROJECT}/issues/${number}`)
 }
 
-// The trace's Logs in the explorer, the first opened in the inspector.
 async function inspectLog(page: Page, traceId: string) {
   const search = `?${new URLSearchParams({ range: '1h', mode: 'query', q: `where trace_id == "${traceId}"` })}`
   await expect(async () => {
@@ -140,7 +129,6 @@ test("an Issue's Event and a Log open their trace, with its Spans, Issues and Lo
   await expect(page.getByRole('list', { name: 'Issues' })).toContainText(message)
   await expect(page.getByRole('list', { name: 'Logs' })).toContainText(`Charging card for ${message}`)
 
-  // The Issue links back to its Event.
   await page.getByRole('list', { name: 'Issues' }).getByRole('link', { name: message }).click()
   await expect(page).toHaveURL(/\/issues\/\d+\?event_id=/)
 

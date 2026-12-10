@@ -2,9 +2,6 @@ package main_test
 
 import "testing"
 
-// An uploader can learn the parent of an Agent session after its first
-// upload, and the server keeps the first parent that it was told: a later
-// upload that names another parent does not change it.
 func TestTheFirstParentOfAnAgentSessionIsKept(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()

@@ -18,9 +18,6 @@ import (
 	"github.com/solidtrace/event_store/storage"
 )
 
-// fakeAgentSessionReader records the filter of each read of the list and
-// the ids of each read of totals, and has the Agent sessions of totals. A
-// read of totals fails with err when it is set.
 type fakeAgentSessionReader struct {
 	filters []storage.AgentSessionFilter
 	asked   [][]uuid.UUID
@@ -71,8 +68,6 @@ func (f *fakeAgentSessionReader) ReadAgentRawLine(context.Context, uint32, uuid.
 	return storage.AgentRawLine{}, false, nil
 }
 
-// The sort and the direction of the Agent sessions list: each value goes
-// to the read as its order, and any other value gets 400 with no read.
 func TestTheAgentSessionsListTakesASortAndADirection(t *testing.T) {
 	const timeRange = `"from":"2026-10-01T00:00:00Z","to":"2026-10-04T00:00:00Z"`
 	cases := []struct {
@@ -121,9 +116,6 @@ func TestTheAgentSessionsListTakesASortAndADirection(t *testing.T) {
 	}
 }
 
-// The Agent sessions by id: the row of each id that the Project has, and
-// none for an id with no upload. A bad id or too many ids get 400 with no
-// read.
 func TestTheAgentSessionsByIDAreTheRowsOfTheIDsThatTheProjectHas(t *testing.T) {
 	stored, described, noStep, missing := uuid.New(), uuid.New(), uuid.New(), uuid.New()
 	reader := &fakeAgentSessionReader{totals: []storage.AgentSessionTotals{
@@ -189,8 +181,6 @@ func TestTheAgentSessionsByIDAreTheRowsOfTheIDsThatTheProjectHas(t *testing.T) {
 	}
 }
 
-// When the read of the Agent sessions by id fails, the answer is 500 with
-// no rows, not 200.
 func TestTheAgentSessionsByIDAnswer500WhenTheReadFails(t *testing.T) {
 	logger.Init()
 	reader := &fakeAgentSessionReader{err: errors.New("clickhouse: connection refused")}

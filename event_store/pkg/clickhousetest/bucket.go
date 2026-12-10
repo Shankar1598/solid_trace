@@ -18,34 +18,10 @@ import (
 	"github.com/solidtrace/event_store/config"
 )
 
-// BucketPolicy is the storage policy Bucket gives tests: EventStore's two
-// volumes, local and bucket, with the bucket volume on the S3 stand-in.
 const BucketPolicy = "solidtrace_test_bucket"
 
-// bucketPolicyFile is where Bucket writes BucketPolicy, in the dev
-// ClickHouse's conf.d.
 const bucketPolicyFile = "solidtrace-test-bucket.xml"
 
-// Bucket gives a test a bucket tier: it makes sure the dev ClickHouse has
-// BucketPolicy, and returns the object_store EventStore would be configured
-// with for the same bucket. A test makes EventStore's tables on BucketPolicy
-// through config.ClickHouse.StoragePolicy. Without an S3 stand-in, it skips
-// the test.
-//
-// The S3 stand-in is SOLIDTRACE_TEST_S3_ENDPOINT, with its key in
-// SOLIDTRACE_OBJECT_STORE_KEY_ID and SOLIDTRACE_OBJECT_STORE_SECRET, or else
-// the dev MinIO from docker-compose.dev.yml at http://127.0.0.1:9000, with
-// its development key. The bucket is SOLIDTRACE_TEST_S3_BUCKET, or
-// solidtrace-test, and ClickHouse keeps its parts there under
-// clickhouse-test/.
-//
-// The policy is written into the conf.d bin/clickhouse-dev mounts (the main
-// checkout's storage/clickhouse/conf.d), and stays: ClickHouse can't drop a
-// policy while it runs. Its key is written into it, as the dev ClickHouse
-// may have started without the key in its environment. Its move_factor is
-// 0, so that only the TTL and the disk limit move parts: the dev box's disk
-// is often fuller than the default 0.1 allows, which would move every part
-// at once.
 func Bucket(t testing.TB) *config.ObjectStore {
 	t.Helper()
 	bucket := s3StandIn(t)
@@ -66,19 +42,11 @@ func Bucket(t testing.TB) *config.ObjectStore {
 	return bucket
 }
 
-// S3StandIn is the object_store of the S3 stand-in that Bucket uses, with
-// no prefix, or skips the test without one. Unlike Bucket, it leaves the dev
-// ClickHouse's storage policies alone.
 func S3StandIn(t testing.TB) *config.ObjectStore {
 	t.Helper()
 	return s3StandIn(t)
 }
 
-// UserFiles is the directory the dev ClickHouse reads files from with
-// file(), its user_files_path: SOLIDTRACE_TEST_CLICKHOUSE_USER_FILES, or the
-// main checkout's storage/duckdb/development/logs_parquet, which
-// bin/clickhouse-dev mounts there. A file at <UserFiles>/a/b is file('a/b')
-// to it. It skips the test when the directory is missing.
 func UserFiles(t testing.TB) string {
 	t.Helper()
 	dir := os.Getenv("SOLIDTRACE_TEST_CLICKHOUSE_USER_FILES")
@@ -95,7 +63,6 @@ func UserFiles(t testing.TB) string {
 	return dir
 }
 
-// s3StandIn is the object_store of the S3 stand-in, or skips the test.
 func s3StandIn(t testing.TB) *config.ObjectStore {
 	t.Helper()
 	bucket := &config.ObjectStore{
@@ -112,7 +79,6 @@ func s3StandIn(t testing.TB) *config.ObjectStore {
 	if bucket.Endpoint != "" {
 		return bucket
 	}
-	// The dev MinIO from docker-compose.dev.yml, with its development key.
 	bucket.Endpoint = devMinIOEndpoint
 	bucket.KeyID = "solidtrace"
 	bucket.Secret = "solidtrace-dev"
@@ -122,7 +88,6 @@ func s3StandIn(t testing.TB) *config.ObjectStore {
 	return bucket
 }
 
-// devMinIOEndpoint is where docker-compose.dev.yml's MinIO listens.
 const devMinIOEndpoint = "http://127.0.0.1:9000"
 
 func reachable(url string) bool {
@@ -135,9 +100,6 @@ func reachable(url string) bool {
 	return resp.StatusCode == http.StatusOK
 }
 
-// devConfDir is the conf.d bin/clickhouse-dev mounts into the dev
-// ClickHouse: SOLIDTRACE_TEST_CLICKHOUSE_CONF_D, or the main checkout's
-// storage/clickhouse/conf.d.
 func devConfDir() (string, error) {
 	if dir := os.Getenv("SOLIDTRACE_TEST_CLICKHOUSE_CONF_D"); dir != "" {
 		return dir, nil
@@ -146,9 +108,6 @@ func devConfDir() (string, error) {
 	return filepath.Join(dir, "conf.d"), err
 }
 
-// DataDir is the directory bin/clickhouse-dev keeps the dev ClickHouse's
-// data in, its local disk: SOLIDTRACE_TEST_CLICKHOUSE_DATA, or the main
-// checkout's storage/clickhouse/data. It skips the test when it's missing.
 func DataDir(t testing.TB) string {
 	t.Helper()
 	dir := os.Getenv("SOLIDTRACE_TEST_CLICKHOUSE_DATA")
@@ -165,9 +124,7 @@ func DataDir(t testing.TB) string {
 	return dir
 }
 
-// devDir is bin/clickhouse-dev's storage/clickhouse in the main checkout.
 func devDir() (string, error) {
-	// This file is <checkout>/event_store/pkg/clickhousetest/bucket.go.
 	_, self, _, _ := runtime.Caller(0)
 	checkout := filepath.Dir(filepath.Dir(filepath.Dir(filepath.Dir(self))))
 	out, err := exec.Command("git", "-C", checkout, "rev-parse", "--path-format=absolute", "--git-common-dir").Output()
@@ -178,8 +135,6 @@ func devDir() (string, error) {
 	return filepath.Join(main, "storage", "clickhouse"), nil
 }
 
-// bucketPolicyConfig is BucketPolicy's config, as EventStore's own policy
-// with a bucket (storage.ClickHouseStorageConfig), with the key written in.
 func bucketPolicyConfig(bucket *config.ObjectStore) []byte {
 	text := func(s string) string {
 		var b strings.Builder
@@ -224,8 +179,6 @@ func bucketPolicyConfig(bucket *config.ObjectStore) []byte {
 `, BucketPolicy, text(bucket.Endpoint+"/"+bucket.Bucket+"/clickhouse-test/"), text(bucket.Region), text(bucket.KeyID), text(bucket.Secret))
 }
 
-// waitForBucketPolicy waits up to 30 s for the dev ClickHouse to load
-// BucketPolicy's bucket volume.
 func waitForBucketPolicy() error {
 	conn, err := clickhouse.Open(&clickhouse.Options{
 		Addr:        []string{devAddress},

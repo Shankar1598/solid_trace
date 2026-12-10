@@ -2,11 +2,6 @@
 
 require "test_helper"
 
-# The Overview's Compared with other tools: what the range's volume, scaled
-# to 30 days from the seconds it has had, would cost at Datadog's, Better Stack's and Axiom's list prices
-# at each Project's Retention, and GCP's internet egress for the bytes on the
-# wire. The expected dollars are worked by hand from the vendors' pricing
-# pages (checked 2026-10-24).
 class OverviewOtherToolsTest < ActionDispatch::IntegrationTest
   include IntegrationTestHelper
 
@@ -21,9 +16,6 @@ class OverviewOtherToolsTest < ActionDispatch::IntegrationTest
     travel_to Time.utc(2026, 10, 2, 13, 0, 0)
   end
 
-  # An answer of EventStore's /overview over a range that has had seconds
-  # so far, 7 whole days by default: Web received 7 GB in 7 million Logs and
-  # Api 700 GB in 70 million, 700 GiB on the wire.
   def answer(seconds: 7 * 86_400, stored_bytes: 0, raw_bytes: 0)
     received = ->(logs, bytes) { { logs: logs, bytes: bytes, bytes_on_wire: 0, requests: 1 } }
     {
@@ -59,20 +51,13 @@ class OverviewOtherToolsTest < ActionDispatch::IntegrationTest
 
     by_key = got["tools"].index_by { |t| t["key"] }
     assert_equal %w[datadog better_stack axiom], by_key.keys
-    # Web: 30 GB × $0.10 + 30M Logs × $2.55 (15 days, the shortest ≥ 10) = $79.50.
-    # Api: 3,000 GB × $0.10 + 300M × $3.75 (30 days, the longest listed) = $1,425.
     assert_equal 1504.5, by_key["datadog"]["monthly_usd"]
     assert by_key["datadog"]["beyond_list"], "Api's 45 days are past Datadog's listed retention"
-    # Web: 30 GB × $0.10 + 30 GB × 10/30 × $0.05 = $3.50.
-    # Api: 3,000 GB × $0.10 + 3,000 GB × 45/30 × $0.05 = $525.
     assert_equal 528.5, by_key["better_stack"]["monthly_usd"]
-    # $25 + (3,030 − 1,000 included) GB × $0.12 + ((10 + 4,500) GB-months ÷ 10 − 100 free) × $0.03,
-    # at 10× as nothing is stored to measure.
     assert_equal 279.13, by_key["axiom"]["monthly_usd"]
     assert_equal({ "ratio" => 10.0, "measured" => false }, by_key["axiom"]["compression"])
     assert(got["tools"].all? { |t| t["url"].start_with?("https://") && t["plan"].present? })
 
-    # 1,024 GiB × $0.12 + 1,976 GiB × $0.11.
     assert_equal 340.24, got["egress"]["monthly_usd"]
     assert_equal "https://cloud.google.com/vpc/network-pricing", got["egress"]["url"]
   end
@@ -87,7 +72,6 @@ class OverviewOtherToolsTest < ActionDispatch::IntegrationTest
     assert_equal({ "days" => 30, "seconds" => 2_592_000, "scaled" => false, "logs" => 77_000_000, "bytes" => 707_000_000_000,
                    "bytes_on_wire" => 700 * 2**30 }, got["volume"])
     datadog = got["tools"].find { |t| t["key"] == "datadog" }
-    # Web: 7 GB × $0.10 + 7M × $2.55; Api: 700 GB × $0.10 + 70M × $1.59 (3 days).
     assert_equal 199.85, datadog["monthly_usd"]
     assert_not datadog["beyond_list"]
   end
@@ -98,7 +82,6 @@ class OverviewOtherToolsTest < ActionDispatch::IntegrationTest
 
     axiom = other_tools("7d")["tools"].find { |t| t["key"] == "axiom" }
 
-    # $25 + 2,030 GB × $0.12 + (4,510 GB-months ÷ 5 − 100 free) × $0.03.
     assert_equal 292.66, axiom["monthly_usd"]
     assert_equal({ "ratio" => 5.0, "measured" => true }, axiom["compression"])
   end
@@ -110,11 +93,8 @@ class OverviewOtherToolsTest < ActionDispatch::IntegrationTest
 
     got = other_tools("today")
 
-    # 30 days over 6 hours is 120 times what arrived.
     assert_equal({ "days" => 1, "seconds" => 21_600, "scaled" => true, "logs" => 9_240_000_000,
                    "bytes" => 84_840_000_000_000, "bytes_on_wire" => 84_000 * 2**30 }, got["volume"])
-    # Web: 840 GB × $0.10 + 840 GB × 10/30 × $0.05 = $98.
-    # Api: 84,000 GB × $0.10 + 84,000 GB × 45/30 × $0.05 = $14,700.
     assert_equal 14_798.0, got["tools"].find { |t| t["key"] == "better_stack" }["monthly_usd"]
   end
 

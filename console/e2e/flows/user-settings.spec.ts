@@ -2,11 +2,6 @@ import { test, expect, type Page } from '@playwright/test'
 import { ORG } from '../support/data'
 import { watchErrors } from '../support/screens'
 
-// User settings' profile form saves the name from both places the page is
-// served, with and without an Organization, and the name is put back after.
-// The Passkeys card has a Name field too when the page is at the Console URL,
-// so the flow finds the profile's Name in the Profile form.
-
 const profileName = (page: Page) => page.getByRole('form', { name: 'Profile' }).getByLabel('Name', { exact: true })
 
 async function saveName(page: Page, path: string, name: string) {
@@ -19,8 +14,8 @@ async function saveName(page: Page, path: string, name: string) {
 }
 
 // The title names the path without the Organization's slug, which differs
-// in each Playwright worker (e2e/support/data.ts), and Playwright finds a test
-// in its worker by its title.
+// in each Playwright worker, and Playwright finds a test in its worker by its
+// title.
 for (const [shown, path] of [['/:org/settings/user', `/${ORG}/settings/user`], ['/user_settings', '/user_settings']]) {
   test(`the profile form saves the name at ${shown}`, async ({ page }) => {
     const errors = watchErrors(page)

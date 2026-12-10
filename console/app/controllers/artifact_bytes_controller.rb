@@ -1,14 +1,20 @@
 # frozen_string_literal: true
 
 class ArtifactBytesController < ApplicationController
+  skip_before_action :refuse_frame
   before_action :open_file_as_full_page
   before_action :set_current_org
 
   FILE_HEADERS = %w[Content-Type Content-Range Accept-Ranges Content-Disposition ETag].freeze
 
+  PAGE_POLICY = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; " \
+                "img-src data: blob:; font-src data:; media-src data: blob:; form-action 'none'; frame-ancestors 'self'; base-uri 'none'"
+
   def show
     file = @current_org.artifacts.find(params[:id].downcase)
-    response.headers.merge!("X-Content-Type-Options" => "nosniff", "Content-Security-Policy" => "sandbox", "Cache-Control" => "private")
+    return redirect_to artifact_path(id: file.id), status: :see_other if file.html? && request.headers["Sec-Fetch-Dest"] != "iframe"
+
+    response.headers.merge!("X-Content-Type-Options" => "nosniff", "Cache-Control" => "private", **policy_headers(file))
     return render plain: "Gone", status: :gone if file.deleted?
 
     keep_in_browser(file)
@@ -18,6 +24,14 @@ class ArtifactBytesController < ApplicationController
   end
 
   private
+
+  def page_opened? = false
+
+  def policy_headers(file)
+    return { "Content-Security-Policy" => "sandbox" } unless file.html?
+
+    { "Content-Security-Policy" => PAGE_POLICY, "Vary" => "Sec-Fetch-Dest" }
+  end
 
   def keep_in_browser(file)
     response.headers["ETag"] = %("#{file.sha256}")
@@ -38,7 +52,6 @@ class ArtifactBytesController < ApplicationController
     plain_answer("EventStore can't read the Artifact. Try again shortly.", :bad_gateway)
   end
 
-  # EventStore keeps a text file only when it is UTF-8.
   def served_type(file)
     file.content_type.start_with?("text/") ? "#{file.content_type}; charset=utf-8" : file.content_type
   end

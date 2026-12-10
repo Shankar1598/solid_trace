@@ -2,15 +2,10 @@
 
 require "test_helper"
 
-# Require two-factor on an Organization, through Console's pages: the switch
-# on the Organization's settings page, its pages sending members without
-# Two-factor to the set-up page, the Invite link, and removing the last
-# factor. The MCP refusal is in test/integration/mcp_test.rb.
 class RequireTwoFactorTest < ActionDispatch::IntegrationTest
   include IntegrationTestHelper
   include TwoFactorTestHelper
 
-  # Time stands still unless a test moves it, so a code's step is certain.
   setup do
     freeze_time
     @organization = create(:organization, name: "Acme", slug: "acme")
@@ -134,18 +129,15 @@ class RequireTwoFactorTest < ActionDispatch::IntegrationTest
     delete authenticator_app_url, params: { recovery_code: recovery_codes.first }
     assert_equal refused, flash[:alert]
 
-    # Nothing was removed, and the Recovery code given wasn't used up.
     get user_settings_url, headers: inertia
     assert_not_nil response.parsed_body.dig("props", "authenticator_app")
     assert_equal 10, response.parsed_body.dig("props", "recovery_codes_left")
     get overview_url(org_slug: "acme"), headers: inertia
     assert_response :success
 
-    # A wrong answer is still told it's wrong.
     delete authenticator_app_url, params: { code: wrong_code(secret) }
     assert_equal "That code didn't work. Try the newest one from your app.", flash[:alert]
 
-    # Once no Organization of theirs requires it, the factor goes.
     @organization.update!(require_two_factor: false)
     travel 30.seconds
     delete authenticator_app_url, params: { code: code_for(secret) }
@@ -158,8 +150,6 @@ class RequireTwoFactorTest < ActionDispatch::IntegrationTest
 
   private
 
-  # Sets up an Authenticator app for user through its set-up page, as they
-  # would, leaving them signed in. Returns the secret.
   def give_two_factor(user)
     sign_in_as user
     secret = set_up_page["secret"]

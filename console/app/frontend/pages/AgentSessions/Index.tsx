@@ -55,7 +55,6 @@ type AgentSessionsProps =
       projects: { name: string; slug: string }[]
       repositories: string[]
       search: SearchAcross
-      /** The Review record of each listed Agent session that has one, by its id. */
       review_records: Record<string, SessionReviewRecord>
     }
 
@@ -63,14 +62,6 @@ const ALL = '__all'
 
 const DESCRIPTION = 'Each Agent session of this Organization: the engineers\' in the captured repositories, and each Run\'s.'
 
-/**
- * The Agent sessions page: the Agent sessions of the Organization's Agent
- * Project that the filters select, in the order of the sorted column (the
- * latest activity first by default), with the totals of their tokens and
- * estimated cost. The range, the filters and the order are in the URL, so
- * that a filtered view can be shared. EventStore sorts the Agent sessions
- * before its limit, so that the rows are the first of all in that order.
- */
 export default function AgentSessionsIndex({ agent_sessions: view }: { agent_sessions: AgentSessionsProps }) {
   return (
     <DashboardLayout>
@@ -118,8 +109,6 @@ function SessionsList({ view }: { view: Extract<AgentSessionsProps, { on: true }
             onChange={value => filter({ repository: value })}
             last={!factory_on}
           />
-          {/* The Project and Run filters select the Agent sessions of Runs, so they show only while the Factory is on,
-              and the Project filter only when the range has Runs of a Project. */}
           {factory_on && (
             <>
               {view.projects.length > 0 && (
@@ -186,7 +175,6 @@ function FilterSelect({ label, all, value, options, onChange, last }: {
   return (
     <Select value={value ?? ALL} items={items} onValueChange={next => next && onChange(next === ALL ? null : next)}>
       <SelectTrigger aria-label={label} className={last ? 'border-0' : 'border-0 border-r'}><SelectValue /></SelectTrigger>
-      {/* As wide as the longest choice, so that a long repository shows in full; never wider than the window. */}
       <SelectContent className="w-max max-w-(--available-width) min-w-(--anchor-width)">
         {Object.entries(items).map(([v, text]) => <SelectItem key={v} value={v}>{text}</SelectItem>)}
       </SelectContent>
@@ -259,7 +247,6 @@ function SessionsTable({ rows, records, more, total, path, order, onSort }: {
               return (
               <TableRow key={row.id} data-session={row.id} className="cursor-pointer" onClick={e => openRow(e, `${path}/${row.id}`)}>
                 <TableCell className="max-w-56 md:max-w-xs xl:max-w-md" data-cell="title">
-                  {/* One line, cut with an ellipsis; the hover text has all of it. */}
                   <Link href={`${path}/${row.id}`} title={title.untitled ? row.id : title.text} className="block truncate font-medium underline-offset-2 hover:underline">
                     {title.untitled ? <span className="font-mono text-xs font-normal text-muted-foreground">{title.text}</span> : title.text}
                   </Link>
@@ -273,7 +260,6 @@ function SessionsTable({ rows, records, more, total, path, order, onSort }: {
                       Review record, round {record.round}
                     </Link>
                   )}
-                  {/* Below md the Start, Person or Run and Repository columns are hidden, so that the table fits: the title's cell gives them. */}
                   <div className="mt-1 flex min-w-0 gap-2 text-xs text-muted-foreground md:hidden">
                     <span className="truncate">{whoText(row)}</span>
                     <span className="shrink-0 font-mono">{timeText(row.first)}</span>
@@ -285,11 +271,9 @@ function SessionsTable({ rows, records, more, total, path, order, onSort }: {
                 </TableCell>
                 <TableCell className="font-mono text-xs whitespace-nowrap max-md:hidden">{timeText(row.first)}</TableCell>
                 <TableCell className="text-xs whitespace-nowrap max-md:hidden" data-cell="last">
-                  {/* How long ago, so that a live Agent session stands out; the hover text has the time. */}
                   <time dateTime={row.last} title={format(new Date(row.last), 'MMM d, HH:mm:ss')}>{agoText(row.last, now)}</time>
                 </TableCell>
                 <TableCell className="max-md:hidden">
-                  {/* Plain text: the row opens the Agent session, and the title is its link. */}
                   <span className={row.run ? 'font-mono text-xs' : undefined}>{whoText(row)}</span>
                   {row.flags.map(flag => <Badge key={flag} variant="warn" className="ml-1.5">{flag}</Badge>)}
                 </TableCell>
@@ -324,14 +308,6 @@ function SessionsTable({ rows, records, more, total, path, order, onSort }: {
   )
 }
 
-/**
- * The heading of a column that EventStore sorts the list by: a button that
- * sorts it descending first, and the other way on a second click. Only the
- * sorted column shows its direction. As only some columns sort, the others
- * show a quiet up-down arrow on hover and on focus, which takes its place
- * always, so that the heading does not move. A numeric heading keeps its
- * text at the right edge, with the arrow before it.
- */
 function SortHead({ sort, order, onSort, numeric, className, children }: {
   sort: AgentSort
   order: AgentSessionOrder
@@ -359,12 +335,6 @@ function SortHead({ sort, order, onSort, numeric, className, children }: {
   )
 }
 
-/**
- * Opens an Agent session when a click lands anywhere on its row. A click on
- * the title's link is the link's own, and a click that ends a text selection
- * does not open, so that the row's text can still be copied. Ctrl or Cmd
- * opens a new tab, as on the link.
- */
 function openRow(e: React.MouseEvent<HTMLTableRowElement>, href: string) {
   if ((e.target as HTMLElement).closest('a')) return
   if (window.getSelection()?.toString()) return
@@ -375,8 +345,6 @@ function openRow(e: React.MouseEvent<HTMLTableRowElement>, href: string) {
   router.visit(href)
 }
 
-// The time now, again each 30 seconds, so that "a few seconds ago" ages
-// while the page is open.
 function useNow(): Date {
   const [now, setNow] = useState(() => new Date())
   useEffect(() => {

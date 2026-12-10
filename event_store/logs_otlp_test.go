@@ -14,13 +14,8 @@ import (
 	"go.opentelemetry.io/collector/pdata/plog/plogotlp"
 )
 
-// The OTLP fixtures are one request that otelcol 0.165.0 sent to two
-// otlp_http exporters, one in protobuf and one in JSON, decoded from gzip:
-// three Logs from telemetrygen (see ingest/normalise/otlp_test.go).
 const otlpFixtures = "ingest/normalise/testdata/otlp/"
 
-// collectorSentAt is a time just after the fixtures' Logs, so that their own
-// times are in the time window.
 var collectorSentAt = time.Date(2026, 11, 23, 23, 13, 0, 0, time.UTC)
 
 func otlpFixture(t *testing.T, name string) []byte {
@@ -32,7 +27,6 @@ func otlpFixture(t *testing.T, name string) []byte {
 	return body
 }
 
-// sendOTLP posts a body to the OTLP Log route.
 func sendOTLP(t *testing.T, env *TestEnv, path, contentType string, body []byte, headers map[string]string) *http.Response {
 	t.Helper()
 	req, _ := http.NewRequest("POST", path, bytes.NewReader(body))
@@ -47,8 +41,6 @@ func sendOTLP(t *testing.T, env *TestEnv, path, contentType string, body []byte,
 	return resp
 }
 
-// otlpResponse expects 200 with an OTLP export response in contentType, and
-// decodes it.
 func otlpResponse(t *testing.T, resp *http.Response, contentType string) plogotlp.ExportResponse {
 	t.Helper()
 	raw, _ := io.ReadAll(resp.Body)
@@ -83,10 +75,8 @@ func TestOTLPProtobufAndJSONLogsAreStoredWithTheirFieldsAndCounted(t *testing.T)
 		sent, decoded             []byte
 		headers                   map[string]string
 	}{
-		// As a Collector sends by default.
 		"gzip protobuf": {"application/x-protobuf", "application/x-protobuf", gzipped(t, protobuf), protobuf, map[string]string{"Content-Encoding": "gzip"}},
-		// With encoding: json, and a parameter that changes nothing.
-		"JSON": {"application/json; charset=utf-8", "application/json", otlpFixture(t, "collector.json"), otlpFixture(t, "collector.json"), nil},
+		"JSON":          {"application/json; charset=utf-8", "application/json", otlpFixture(t, "collector.json"), otlpFixture(t, "collector.json"), nil},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -103,8 +93,6 @@ func TestOTLPProtobufAndJSONLogsAreStoredWithTheirFieldsAndCounted(t *testing.T)
 			expectNoneRejected(t, otlpResponse(t, resp, c.responseType))
 			env.ProcessLogs(t)
 
-			// The records' times in nanoseconds, as a Log keeps them: to
-			// the microsecond. Newest first.
 			times := []time.Time{
 				time.Date(2026, 11, 23, 23, 12, 34, 57_687_000, time.UTC),
 				time.Date(2026, 11, 23, 23, 12, 34, 57_682_000, time.UTC),
@@ -240,7 +228,6 @@ func TestATruncatedOTLPLogIsStoredAndNotRejected(t *testing.T) {
 	logs := plog.NewLogs()
 	record := logs.ResourceLogs().AppendEmpty().ScopeLogs().AppendEmpty().LogRecords().AppendEmpty()
 	record.Body().SetStr("long")
-	// Over the 64 KB per-string limit, so it is cut.
 	record.Attributes().PutStr("payload", strings.Repeat("x", 70<<10))
 	body, err := plogotlp.NewExportRequestFromLogs(logs).MarshalProto()
 	if err != nil {
@@ -274,8 +261,6 @@ func TestAnOTLPLogOverOneMBIsARejectedLogRecord(t *testing.T) {
 	logs := plog.NewLogs()
 	records := logs.ResourceLogs().AppendEmpty().ScopeLogs().AppendEmpty().LogRecords()
 	records.AppendEmpty().Body().SetStr("small")
-	// 20 strings of 60 KB each: no per-Log limit cuts them, and together
-	// they are over 1 MB.
 	big := records.AppendEmpty()
 	big.Body().SetStr("big")
 	for i := range 20 {

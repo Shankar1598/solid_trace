@@ -3,8 +3,6 @@
 require "test_helper"
 require Rails.root.join("db/migrate/20261111120000_add_expires_at_to_sessions")
 
-# Sessions signed in before Sessions expired keep working for 7 days from
-# the upgrade, so it doesn't sign everyone out at once.
 class AddExpiresAtToSessionsTest < ActiveSupport::TestCase
   test "a Session from before gets an expiry 7 days from the migration, and every Session needs one" do
     user = create(:user)

@@ -13,11 +13,8 @@ import (
 	"github.com/solidtrace/factory/internal/factorytest"
 )
 
-// The clock of each Env starts at Saturday 2026-11-14 09:00 UTC.
-
 var scheduleLine = regexp.MustCompile(`Schedule ([a-z0-9]+) is made\.`)
 
-// makeSchedule makes a schedule on the Project checkout through the API.
 func makeSchedule(t *testing.T, p *factorytest.Person, save dispatcherapi.SaveSchedule) dispatcherapi.Schedule {
 	t.Helper()
 	if save.Project == "" {
@@ -38,8 +35,6 @@ func makeSchedule(t *testing.T, p *factorytest.Person, save dispatcherapi.SaveSc
 	return s
 }
 
-// scheduleRuns are the Runs of the Organization that the schedule id
-// started, newest first.
 func scheduleRuns(t *testing.T, p *factorytest.Person, id string) []dispatcherapi.Run {
 	t.Helper()
 	var list dispatcherapi.Runs
@@ -67,7 +62,6 @@ func getSchedule(t *testing.T, p *factorytest.Person, id string) dispatcherapi.S
 func TestAScheduleFiresAtItsTimeInItsTimeZoneAndQueuesOneRunWithTheScheduleAsActor(t *testing.T) {
 	env := newEnv(t)
 	ana := env.Member("Ana")
-	// 09:00 in New York is 14:00 UTC on 2026-11-14 (EST).
 	s := makeSchedule(t, ana, dispatcherapi.SaveSchedule{Cron: "0 9 * * *", TimeZone: "America/New_York",
 		BaseBranch: "develop"})
 	want := time.Date(2026, 11, 14, 14, 0, 0, 0, time.UTC)
@@ -133,7 +127,6 @@ func TestAFireTimeWhileTheLastRunIsActiveIsSkippedWithAWarning(t *testing.T) {
 	if runs := scheduleRuns(t, ana, s.ID); len(runs) != 1 {
 		t.Fatalf("after the first fire time the schedule has %d Runs, want 1", len(runs))
 	}
-	// With no Runner the Run stays queued: it is active.
 	env.Clock.Advance(time.Hour)
 	env.CheckSchedules()
 	if runs := scheduleRuns(t, ana, s.ID); len(runs) != 1 {
@@ -153,12 +146,9 @@ func TestAFireTimeMissedWhileTheDispatcherWasDownGivesOneRunAtStartIfItIsLessTha
 	env := newEnv(t)
 	ana := env.Member("Ana")
 	hourly := makeSchedule(t, ana, dispatcherapi.SaveSchedule{Name: "Hourly", Cron: "0 * * * *"})
-	// Each Saturday at 10:00: the next one is 1 hour away.
 	weekly := makeSchedule(t, ana, dispatcherapi.SaveSchedule{Name: "Weekly", Cron: "0 10 * * 6", Project: "search"})
-	// Each Sunday at 10:00: the next one is Sunday 15 November.
 	sunday := makeSchedule(t, ana, dispatcherapi.SaveSchedule{Name: "Sunday", Cron: "0 10 * * 0", Project: "search"})
 
-	// Down from 09:00 to 14:30: the hourly schedule missed 10:00 to 14:00.
 	env.RestartAfter(5*time.Hour + 30*time.Minute)
 	env.CheckSchedules()
 	runs := scheduleRuns(t, ana, hourly.ID)
@@ -174,8 +164,6 @@ func TestAFireTimeMissedWhileTheDispatcherWasDownGivesOneRunAtStartIfItIsLessTha
 		t.Fatalf("the weekly fire time 4.5 hours old gave %d Runs, want 1", len(runs))
 	}
 
-	// Down from Saturday 14:30 to Monday 16 November 11:00: the Sunday
-	// fire time of 15 November 10:00 is 25 hours old.
 	env.RestartAfter(44*time.Hour + 30*time.Minute)
 	env.CheckSchedules()
 	if runs := scheduleRuns(t, ana, sunday.ID); len(runs) != 0 {
@@ -204,7 +192,6 @@ func TestPauseStopsTheNextFireAtOnceAndContinueStartsItAgain(t *testing.T) {
 		t.Fatalf("a paused schedule made %d Runs", len(runs))
 	}
 
-	// Continue at 11:00: the fire time of 10:00 was while it was paused.
 	a = ben.API("POST", "/api/v1/schedules/"+s.ID+"/continue", nil)
 	var continued dispatcherapi.Schedule
 	a.JSON(t, &continued)
@@ -260,7 +247,6 @@ func TestAnIntervalShorterThanTheMinimumIsRefusedAtSaveAndTheOperatorCanChangeIt
 	if a.Status != http.StatusBadRequest || !strings.Contains(string(a.Body), "1h0m0s") {
 		t.Errorf("a schedule every 30 minutes: %d %s, want 400 that names the minimum", a.Status, a.Body)
 	}
-	// One gap of 59 minutes, one time each day, is too short.
 	save.Cron = "0,59 3 * * *"
 	if a := ana.API("POST", "/api/v1/schedules", save); a.Status != http.StatusBadRequest {
 		t.Errorf("a schedule with a gap of 59 minutes: %d %s, want 400", a.Status, a.Body)
@@ -284,8 +270,6 @@ func TestAnIntervalShorterThanTheMinimumIsRefusedAtSaveAndTheOperatorCanChangeIt
 
 func TestAClockTimeThatComesTwoTimesWhenTheClocksGoBackFiresOneTime(t *testing.T) {
 	env := newEnv(t)
-	// On Sunday 2027-11-07 the clocks of New York go back at 02:00 EDT:
-	// 01:30 comes at 05:30 UTC (EDT) and again at 06:30 UTC (EST).
 	env.Clock.Advance(time.Date(2027, 11, 6, 12, 0, 0, 0, time.UTC).Sub(env.Clock.Now()))
 	ana := env.Member("Ana")
 	s := makeSchedule(t, ana, dispatcherapi.SaveSchedule{Cron: "30 1 * * *", TimeZone: "America/New_York"})
@@ -448,8 +432,6 @@ func TestAMemberManagesSchedulesWithTheCLI(t *testing.T) {
 }
 
 func TestAMissedFireTimeExactly24HoursOldGivesNoRunAndOneAMicrosecondYoungerGivesOneRun(t *testing.T) {
-	// Each Saturday at 10:00: the fire time is Saturday 14 November 10:00.
-	// Sunday 15 November 10:00 is exactly 24 hours after it.
 	for _, c := range []struct {
 		name string
 		down time.Duration
@@ -481,8 +463,6 @@ func TestAFireTimeOfAScheduleWhoseSettingsAreOrphanedIsSkippedWithAWarning(t *te
 	ana := env.Member("Ana")
 	s := makeSchedule(t, ana, dispatcherapi.SaveSchedule{Cron: "0 10 * * *"})
 
-	// The list of Factory settings marks the settings of a Project that
-	// SolidTrace no longer has as orphaned.
 	env.SolidTrace.DeleteProject(factorytest.Organization.Slug, project.ID)
 	var list dispatcherapi.ProjectList
 	ana.API("GET", "/api/v1/projects", nil).JSON(t, &list)
@@ -506,9 +486,6 @@ func TestASaveOfAScheduleForOrphanedSettingsIsRefused(t *testing.T) {
 	env := factorytest.New(t)
 	project := env.Project("checkout")
 	ana := env.Member("Ana")
-	// SolidTrace deletes the Project, the list marks its settings orphaned,
-	// and SolidTrace has the Project again: the settings stay orphaned
-	// until an Admin saves them.
 	env.SolidTrace.DeleteProject(factorytest.Organization.Slug, project.ID)
 	var list dispatcherapi.ProjectList
 	ana.API("GET", "/api/v1/projects", nil).JSON(t, &list)
@@ -536,7 +513,6 @@ func TestAnUpdateOfOnlyTheTimeZoneGivesTheNextFireTimeInTheNewZone(t *testing.T)
 	a := ana.API("PATCH", "/api/v1/schedules/"+s.ID, dispatcherapi.UpdateSchedule{TimeZone: &zone})
 	var got dispatcherapi.Schedule
 	a.JSON(t, &got)
-	// 09:00 in Kolkata is 03:30 UTC.
 	want := time.Date(2026, 11, 15, 3, 30, 0, 0, time.UTC)
 	if a.Status != http.StatusOK || got.TimeZone != zone || got.NextAt == nil || !got.NextAt.Equal(want) {
 		t.Errorf("update: %d %s, want the next time %s", a.Status, a.Body, want)

@@ -1,13 +1,6 @@
 # frozen_string_literal: true
 
-# Takes the Sentry envelopes of a signed-in user's browser, the Console
-# frontend's own errors, and sends them to Console's own Sentry, the Meta
-# Project on an install, as Sentry's tunnel option expects (docs/traces.md),
-# with their frames un-minified (BrowserSourceMaps). So the browser never
-# reaches EventStore and never holds the Meta Project's key. Its answer is 202
-# when it sent the envelope, and 204 when Console sends no Issues.
 class BrowserErrorsController < ApplicationController
-  # Larger than any one error's envelope; a body past it is refused unread.
   MAX_BYTES = 1.megabyte
 
   def create

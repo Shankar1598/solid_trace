@@ -1,15 +1,5 @@
 # frozen_string_literal: true
 
-# Monitors belong to an Organization and run a saved Query on one of its
-# Projects every interval_minutes. A Threshold monitor compares the number its
-# Query's summarize gives, per group, with a threshold over the last
-# range_minutes; a Match monitor reads the Logs ingested since its last run,
-# from ingest_cursor, the Log batch it has read up to.
-#
-# next_run_at is when the scheduler next runs it: nil runs it at the next
-# tick. timeouts_in_a_row counts a Match monitor's runs that EventStore
-# stopped at their timeout; at three it starts again from the newest Log
-# batch, and logs_skipped_at says when, until a message has said so.
 class CreateMonitors < ActiveRecord::Migration[8.1]
   def change
     create_table :monitors do |t|

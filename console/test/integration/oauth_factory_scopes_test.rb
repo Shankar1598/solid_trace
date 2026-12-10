@@ -2,10 +2,6 @@
 
 require "test_helper"
 
-# Seam 2: the factory Scopes in the registry, as an OAuth client meets them
-# on the approval page and at the token endpoint. Only the Scopes that a
-# sign-in needs are for OAuth: mcp, mcp:read, sessions:write,
-# sessions:download and factory.
 class OauthFactoryScopesTest < ActionDispatch::IntegrationTest
   include IntegrationTestHelper
   include PasskeyTestHelper

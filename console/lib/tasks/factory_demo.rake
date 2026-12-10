@@ -1,8 +1,5 @@
 # frozen_string_literal: true
 
-# The Console side of the factory demo (bin/factory-demo, factory/internal/flowstack): the settings
-# that the demo's Dispatcher needs, and the steps that put them back. Each task prints one JSON line
-# last. They run only in development and test, on the dev stack's database.
 namespace :factory_demo do
   demo = lambda do
     abort "factory_demo runs only in development and test" unless Rails.env.local?
@@ -24,7 +21,6 @@ namespace :factory_demo do
     old = { console_url: value.(settings.console_url), dispatcher_url: value.(settings.dispatcher_url) }
     console_url = ENV.fetch("DEMO_CONSOLE_URL")
 
-    # Agent sessions stay on after the demo: the Runs and their Agent sessions are there to look at.
     turned_on = org.agent_project.nil?
     if turned_on
       result = AgentSessionsSettings.turn_on(organization: org, user: admin, entries: [ "factory-demo.example/demo/*" ], confirmed: true)
@@ -34,7 +30,6 @@ namespace :factory_demo do
                                                     organization_id: org.id)
     person, person_secret = ApiToken.issue!(user: admin, name: "Factory demo: the person who starts the Runs", scopes: [ "factory" ],
                                             organization_id: org.id)
-    # The last change, so that a failure before it changes no setting.
     settings.update!(console_url: console_url)
     print({ org: org.slug, project: project.slug, admin: admin.email, console_url: console_url, old: old, turned_on: turned_on,
             dispatcher_token: { id: dispatcher.id, secret: dispatcher_secret },
@@ -47,8 +42,6 @@ namespace :factory_demo do
     InstanceSetting.current.update!(dispatcher_url: ENV.fetch("DEMO_DISPATCHER_URL"))
   end
 
-  # DEMO_STATE is the JSON that the demo kept: what up printed, with dispatcher_url (the one that the demo
-  # set). A setting that someone else changed since stays as it is. Safe to run more than one time.
   desc "Put back what the demo changed: DEMO_STATE"
   task down: :environment do
     demo.call

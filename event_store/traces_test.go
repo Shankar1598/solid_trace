@@ -14,22 +14,12 @@ import (
 	"time"
 )
 
-// The Transactions below are envelopes captured from sentry-ruby 5.28 and
-// 6.3 and from sentry-go 0.47, with fixed ids and times, by the programs in
-// testdata/transactions:
-//   - sentry-ruby-*-rails: a Rails request at a 25% sample rate, with an N+1
-//     of three line items and a view that calls a service over HTTP, in the
-//     traces 5c1f…2a10 (5.28) and 6d2f…2b10 (6.3);
-//   - sentry-ruby-*-url: a Rack request named by its raw URL;
-//   - sentry-go-0.47: the service answering that call in the 6.3 trace, at a
-//     5% sample rate.
 const (
 	ruby528Trace = "5c1f0e4a9b3d4e6f8a7b6c5d4e3f2a10"
 	ruby63Trace  = "6d2f0e4a9b3d4e6f8a7b6c5d4e3f2b10"
 	ruby63URL    = "6d2f0e4a9b3d4e6f8a7b6c5d4e3f2b11"
 )
 
-// transactionFixture reads a captured envelope.
 func transactionFixture(t *testing.T, name string) string {
 	t.Helper()
 	raw, err := os.ReadFile(filepath.Join("testdata", "transactions", name+".envelope"))
@@ -39,8 +29,6 @@ func transactionFixture(t *testing.T, name string) string {
 	return string(raw)
 }
 
-// postEnvelopeWithKey sends an envelope with a Project's key, as a Sentry SDK
-// does, and expects 200.
 func postEnvelopeWithKey(t *testing.T, env *TestEnv, key, envelope string) {
 	t.Helper()
 	req, _ := http.NewRequest("POST", "/api/1/envelope", bytes.NewBufferString(envelope))
@@ -56,7 +44,6 @@ func postEnvelopeWithKey(t *testing.T, env *TestEnv, key, envelope string) {
 	}
 }
 
-// traceSpan is a Span as the trace route answers it.
 type traceSpan struct {
 	ProjectID    uint32            `json:"project_id"`
 	SpanID       string            `json:"span_id"`
@@ -79,19 +66,15 @@ type traceSpan struct {
 	Attributes   map[string]string `json:"attributes"`
 }
 
-// row is a Span's place in its trace and its timing, as one line.
 func (s traceSpan) row() string {
 	return fmt.Sprintf("%d %s<-%s %s %q %s/%s %dus self %dus %q x%d",
 		s.ProjectID, s.SpanID, s.ParentSpanID, s.Op, s.Description, s.SegmentID, s.Transaction,
 		s.DurationUs, s.SelfTimeUs, s.Status, s.Repeats)
 }
 
-// traceAnswer is the trace route's answer.
 type traceAnswer struct {
-	TraceID string      `json:"trace_id"`
-	Spans   []traceSpan `json:"spans"`
-	// The trace's Logs, read from LogsFrom to LogsTo, and its Events by
-	// Issue.
+	TraceID  string       `json:"trace_id"`
+	Spans    []traceSpan  `json:"spans"`
 	Logs     []traceLog   `json:"logs"`
 	MoreLogs bool         `json:"more_logs"`
 	LogsFrom *time.Time   `json:"logs_from"`
@@ -99,7 +82,6 @@ type traceAnswer struct {
 	Issues   []traceIssue `json:"issues"`
 }
 
-// traceLog is a Log as the trace route answers it, with its Project.
 type traceLog struct {
 	ProjectID uint32    `json:"project_id"`
 	ID        string    `json:"id"`
@@ -108,8 +90,6 @@ type traceLog struct {
 	TraceID   string    `json:"trace_id"`
 }
 
-// traceIssue is an Issue's Events in a trace, by the Issue's fingerprint, as
-// the trace route answers them.
 type traceIssue struct {
 	ProjectID          uint32       `json:"project_id"`
 	IssueFingerprintID int64        `json:"issue_fingerprint_id"`
@@ -121,14 +101,11 @@ type traceEvent struct {
 	Timestamp time.Time `json:"timestamp"`
 }
 
-// readTrace asks the trace route for a trace across Projects.
 func readTrace(t *testing.T, env *TestEnv, traceID string, projectIDs ...uint32) traceAnswer {
 	t.Helper()
 	return readTraceAround(t, env, traceID, nil, projectIDs...)
 }
 
-// readTraceAround asks the trace route for a trace across Projects, with a
-// time hint unless hint is nil.
 func readTraceAround(t *testing.T, env *TestEnv, traceID string, hint *time.Time, projectIDs ...uint32) traceAnswer {
 	t.Helper()
 	body := map[string]any{"project_ids": projectIDs, "trace_id": traceID}
@@ -154,9 +131,6 @@ func rows(spans []traceSpan) []string {
 	return rows
 }
 
-// railsRows are the Rails request's Spans in Project 123, in start order:
-// the segment's self time is its 120 ms less its children's 10, 15 and
-// 60 ms, and the view's is its 60 ms less the HTTP call's 30.
 var railsRows = []string{
 	`123 a000000000000001<- http.server "OrdersController#show" a000000000000001/OrdersController#show 120000us self 35000us "ok" x1`,
 	`123 a000000000000002<-a000000000000001 db.sql.active_record "SELECT \"orders\".* FROM \"orders\" WHERE \"orders\".\"id\" = 42 LIMIT 1" a000000000000001/OrdersController#show 10000us self 10000us "" x1`,
@@ -167,8 +141,6 @@ var railsRows = []string{
 	`123 a000000000000004<-a000000000000003 http.client "GET https://rates.example.com/rates" a000000000000001/OrdersController#show 30000us self 30000us "ok" x1`,
 }
 
-// goRows are the service's Spans in Project 124, which answered the Rails
-// request's HTTP call: its segment's self time is its 26 ms less 4 and 15.
 var goRows = []string{
 	`124 c000000000000001<-a000000000000004 http.server "GET /rates" c000000000000001/GET /rates 26000us self 7000us "ok" x1`,
 	`124 c000000000000002<-c000000000000001 cache.get "rates:EUR" c000000000000001/GET /rates 4000us self 4000us "ok" x1`,
@@ -218,7 +190,6 @@ func TestTransactionsFromEachSDKAreAnsweredAsATraceAcrossItsProjects(t *testing.
 		}
 	}
 
-	// The 6.3 trace crosses into Project 124 where the HTTP call went.
 	both := readTrace(t, env, ruby63Trace, 123, 124)
 	if want := append(slices.Clone(railsRows), goRows...); !slices.Equal(rows(both.Spans), want) {
 		t.Errorf("Expected the trace across Projects 123 and 124\n  %s\ngot\n  %s",
@@ -233,7 +204,6 @@ func TestTransactionsFromEachSDKAreAnsweredAsATraceAcrossItsProjects(t *testing.
 		t.Errorf("Expected the service's segment tagged currency EUR, got %q", got)
 	}
 
-	// Only the given Projects' Spans are answered.
 	if got := readTrace(t, env, ruby63Trace, 124); !slices.Equal(rows(got.Spans), goRows) {
 		t.Errorf("Expected only Project 124's Spans, got\n  %s", strings.Join(rows(got.Spans), "\n  "))
 	}
@@ -246,8 +216,6 @@ func TestATransactionNamedByItsRawURLIsUnparameterisedAndARetryStoresItOnce(t *t
 	env := setupTestEnv(t)
 	defer env.Cleanup()
 
-	// ClickHouse stores the first insert but its answer is lost: Span
-	// processing inserts the same range again.
 	env.FlakySpans.failAfterInsert.Store(1)
 	postEnvelopeWithKey(t, env, "test_public_key", transactionFixture(t, "sentry-ruby-5.28-url"))
 	postEnvelopeWithKey(t, env, "test_public_key", transactionFixture(t, "sentry-ruby-6.3-url"))
@@ -281,7 +249,6 @@ func TestATransactionMakesNoIssueWhileItsEnvelopesEventAndLogsAreStored(t *testi
 		t.Fatalf("Expected a Transaction to make no Issue, got %d", issues)
 	}
 
-	// The 5.28 Transaction's envelope, with an event item and a log item.
 	envelope := strings.TrimRight(transactionFixture(t, "sentry-ruby-5.28-rails"), "\n") +
 		sentryItem(`{"type":"event"}`, `{"event_id":"9b7d475493954601ab7f3b599b2578cb","message":"Payment declined","environment":"production"}`) +
 		sentryItem(logItemHeader(1), `{"items":[{"timestamp":1790938800.05,"trace_id":"`+ruby528Trace+`","level":"warn","body":"Slow rates"}]}`)
@@ -308,8 +275,6 @@ func TestSpansPastTraceRetentionAndADeletedProjectsSpansAreDropped(t *testing.T)
 	env := setupTestEnv(t)
 	defer env.Cleanup()
 
-	// Project 123 keeps its Spans a day, 125 the default 14 days, and 124
-	// is deleted.
 	seedProject(t, env.SQLitePath, 123, 0)
 	consoleExec(t, env, "UPDATE projects SET trace_retention_days = 1 WHERE id = 123")
 	seedProject(t, env.SQLitePath, 124, 0)
@@ -323,7 +288,6 @@ func TestSpansPastTraceRetentionAndADeletedProjectsSpansAreDropped(t *testing.T)
 	env.ProcessSpans(t)
 	consoleExec(t, env, "DELETE FROM projects WHERE id = 124")
 
-	// Past midnight on 4 October, a day back is wholly past 2 October.
 	env.Clock.Set(time.Date(2026, 10, 4, 0, 30, 0, 0, time.UTC))
 	env.DeleteLogsPastRetention(t)
 

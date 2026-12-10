@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 module McpTools
-  # An Organization's members and their roles, as its Members page lists them.
   class ListMembers < Base
     description "Lists an Organization's members by name: each one's name, email and role (admin or member). " \
                 "update_issue assigns Issues by these emails."

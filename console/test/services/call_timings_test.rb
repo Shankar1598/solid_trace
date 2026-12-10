@@ -3,8 +3,6 @@
 require "test_helper"
 require "webmock/minitest"
 
-# The lines CallTimings writes for MCP tool calls and Log reads, with
-# EventStore stubbed.
 class CallTimingsTest < ActiveSupport::TestCase
   include McpTestHelper
 
@@ -23,8 +21,6 @@ class CallTimingsTest < ActiveSupport::TestCase
     create(:organization_user, organization: @acme, user: @user, role: :member)
     @shop = create(:project, organization: @acme, slug: "shop")
     @query_url = "#{EventStore.base_url}/api/#{@shop.id}/logs/query"
-    # Every read is timed, not only the MCP server's; the tests below that
-    # turn it off say so.
     InstanceSetting.current.update!(log_all_reads: true)
   end
 

@@ -16,8 +16,6 @@ import (
 
 func TestADispatchRunsOnTheNodePoolOfItsMachineKindAndWithNoKindOnTheDefault(t *testing.T) {
 	s := theStack(t)
-	// A node pool with no node: an Execution of that kind waits for a
-	// machine.
 	empty := "test-empty-" + random(t)
 	if _, err := s.api.NodePools().Register(&api.NodePool{Name: empty}, nil); err != nil {
 		t.Fatal(err)
@@ -97,7 +95,6 @@ func TestNomadNeverRestartsOrReschedulesTheWrapper(t *testing.T) {
 
 	workload := dispatch(t, r, "run-1", "exec-1", "")
 	ev.until("exec-1", dispatcher.RunnerFailed, 60*time.Second)
-	// Nomad's default would restart the task, and reschedule it later.
 	ev.none("exec-1", 5*time.Second)
 	allocs := s.allocs(t, workload)
 	if len(allocs) != 1 {
@@ -135,7 +132,6 @@ func TestTheJobReservesAllTheMemoryOfTheMachine(t *testing.T) {
 		t.Errorf("the task reserves %d MB, want %d", got, memory)
 	}
 	second := dispatch(t, r, "run-2", "exec-2", "")
-	// One Run on each machine: the second waits for the first to end.
 	time.Sleep(2 * time.Second)
 	if allocs := s.allocs(t, second); len(allocs) != 0 {
 		t.Errorf("the second Execution has an allocation while the first runs on the machine")
@@ -146,10 +142,6 @@ func TestTheJobReservesAllTheMemoryOfTheMachine(t *testing.T) {
 
 func TestStopGivesTheWrapperSIGTERMAndTheKillTimeout(t *testing.T) {
 	s := theStack(t)
-	// The wrapper's end takes longer than the job's default kill timeout (5
-	// seconds), and than the client's default max_kill_timeout (30 seconds),
-	// which clamps the job's kill timeout. The job's field does not show the
-	// clamp: only the task's own end does.
 	r := s.runner(t, `trap 'echo got TERM; sleep 35; echo stopped; exit 0' TERM; echo ready; while :; do sleep 1; done`)
 	ev := &events{t: t, r: r}
 
@@ -195,9 +187,6 @@ func TestALostMachineEndsItsExecutionAsLost(t *testing.T) {
 		t.Fatalf("the event is %+v, want lost", end)
 	}
 
-	// The Dispatcher restores the Run in a new Execution. When the machine
-	// comes back, its old task stops, and Nomad does not place the lost
-	// Execution again (on this machine or on another).
 	resume()
 	settled := time.Now().Add(15 * time.Second)
 	for deadline := time.Now().Add(45 * time.Second); ; time.Sleep(time.Second) {

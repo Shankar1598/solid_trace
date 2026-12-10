@@ -7,24 +7,6 @@ import { resolve } from 'node:path'
 import { ADMIN } from '../support/data'
 import { watchErrors } from '../support/screens'
 
-// Monitor status, in an Organization of its own, so that no other Monitor
-// is in its messages. An admin chooses a Slack Integration, whose webhook is
-// a local stub, as the Organization's Monitor status Integration.
-//
-// The first test runs in the usual suite. A Monitor that does not run shows
-// "Not running since" on the Monitors list, and the stub gets one "not
-// running" message about it.
-//
-// The second test cuts EventStore's query port. Two Monitors run. Then
-// Console cannot reach EventStore's query port for 3 minutes. The Monitors
-// list shows "Not running since", and the stub gets one "not running"
-// message that names both Monitors. When the port is back and the runs
-// compare again, it gets one "running again" message. The Monitors' own
-// Integration gets nothing. The stack must reach EventStore's query port
-// through a switch that the flow can turn off and on: E2E_QUERY_PORT_SWITCH
-// is a program that takes "off" or "on", such as e2e/query-port-switch
-// (docs/agents/testing.md). Without it, that test is skipped.
-
 const SWITCH = process.env.E2E_QUERY_PORT_SWITCH
 const CUT_MS = 3 * 60_000
 
@@ -34,7 +16,6 @@ interface Stub {
   bodies: string[]
 }
 
-/** A Slack incoming webhook on a free localhost port that records what it is sent. */
 function startSlackStub(): Promise<Stub> {
   const bodies: string[] = []
   const server = createServer((request, response) => {
@@ -52,7 +33,6 @@ function startSlackStub(): Promise<Stub> {
   }))
 }
 
-/** Runs Ruby in the dev Console, with env, and answers what it prints. */
 function rails(ruby: string, env: Record<string, string> = {}): string {
   return execFileSync('mise', ['exec', '--', 'bin/rails', 'runner', ruby], {
     cwd: resolve(__dirname, '../..'), env: { ...process.env, ...env }, stdio: 'pipe', timeout: 120_000,
@@ -72,7 +52,6 @@ let status: Stub
 let own: Stub
 const made = { status: '', own: '' }
 
-/** Makes Monitors that run each minute and never fire, telling the own Integration. Answers their ids. */
 function makeMonitors(names: string[]): string {
   return rails(
     `org = Organization.find_by!(slug: ENV["ORG"])
@@ -128,7 +107,6 @@ async function openMonitors(page: Page) {
   await expect(page.getByRole('heading', { name: 'Monitors' })).toBeVisible()
 }
 
-/** An admin chooses the stub's Slack Integration as the Monitor status Integration, and it is saved. */
 async function chooseStatusIntegration(page: Page) {
   await page.goto(`/${ORG}/settings/organization`)
   const card = page.getByRole('region', { name: 'Monitor status' })
@@ -147,12 +125,10 @@ async function chooseStatusIntegration(page: Page) {
 }
 
 test('an admin chooses the Monitor status Integration, and a Monitor that does not run shows "Not running since" and is told', async ({ page }, info) => {
-  // The check runs at second 30 of each minute, and the tick 10 s after it.
   test.setTimeout(3 * 60_000)
   await chooseStatusIntegration(page)
   await page.screenshot({ path: info.outputPath('settings-monitor-status.png') })
 
-  // A Monitor whose runs failed 3 minutes ago and that the scheduler does not run again in this test.
   const name = `Stopped ${stamp}`
   const id = makeMonitors([name])
   rails(
@@ -170,7 +146,6 @@ test('an admin chooses the Monitor status Integration, and a Monitor that does n
   expect(status.bodies[0]).toContain('EventStore connection error: flow')
   expect(status.bodies[0]).toContain('Open the Monitors')
   expect(own.bodies).toEqual([])
-  // With None chosen first, the deleted Monitor sends nothing more.
   rails('Organization.find_by!(slug: ENV["ORG"]).update!(monitor_status_integration: nil); LogMonitor.find(ENV["ID"]).destroy!',
     { ORG, ID: id })
 })
@@ -178,7 +153,6 @@ test('an admin chooses the Monitor status Integration, and a Monitor that does n
 test('the Monitor status Integration gets one "not running" and one "running again" message when EventStore\'s query port stops', async ({ page }, info) => {
   test.skip(!SWITCH, 'needs E2E_QUERY_PORT_SWITCH: a program that turns the stack\'s EventStore query port off and on')
   test.setTimeout(15 * 60_000)
-  // While the query port is off, pages that read EventStore answer errors.
   const errors = watchErrors(page, [/status of 50\d/])
   await chooseStatusIntegration(page)
   status.bodies.length = 0
@@ -186,12 +160,10 @@ test('the Monitor status Integration gets one "not running" and one "running aga
   const names = [`Status A ${stamp}`, `Status B ${stamp}`]
   const ids = makeMonitors(names)
 
-  // Both Monitors run and compare first.
   const ran = () => rails('print LogMonitor.where(id: ENV["IDS"].split(",")).where.not(last_run_at: nil).where(last_error: nil).count',
     { IDS: ids })
   await expect.poll(ran, { timeout: 150_000, intervals: [5000] }).toBe('2')
 
-  // Console cannot reach EventStore's query port: each run fails.
   queryPort('off')
   const cutAt = Date.now()
   const notRunningRows = page.locator(names.map(name => `[data-monitor-row="${name}"] [data-monitor-not-running]`).join(', '))
@@ -210,13 +182,11 @@ test('the Monitor status Integration gets one "not running" and one "running aga
   for (const name of names) expect(notRunning).toContain(name)
   expect(notRunning).toContain('EventStore connection error')
 
-  // The port comes back after 3 minutes. The runs compare again.
   await page.waitForTimeout(Math.max(0, CUT_MS - (Date.now() - cutAt)))
   queryPort('on')
   await expect.poll(() => said(status, /running again/).length, { timeout: 240_000, intervals: [5000] }).toBe(1)
   for (const name of names) expect(said(status, /running again/)[0]).toContain(name)
 
-  // A later tick sends nothing more, and the Monitors' own Integration got nothing.
   await page.waitForTimeout(75_000)
   writeFileSync(info.outputPath('status-messages.json'), JSON.stringify(status.bodies.map(body => JSON.parse(body)), null, 2))
   expect(status.bodies.length).toBe(2)

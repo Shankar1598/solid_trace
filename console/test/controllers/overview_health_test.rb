@@ -2,9 +2,6 @@
 
 require "test_helper"
 
-# The Overview's Health section: Log processing's waits and Log reads' times
-# from EventStore, and the Monitors, Issues and Events Console adds, which
-# still show when EventStore can't answer.
 class OverviewHealthTest < ActionDispatch::IntegrationTest
   include IntegrationTestHelper
   include MonitorTestHelper
@@ -32,7 +29,6 @@ class OverviewHealthTest < ActionDispatch::IntegrationTest
     create(:issue, project: @theirs, title: "Theirs", first_seen_at: Time.utc(2026, 10, 2, 10))
   end
 
-  # An answer of EventStore's /overview, Health and what the page needs.
   def answer
     {
       from: "2026-10-02", to: "2026-10-02", has_logs: true, ingest_counts_since: "2026-10-01T00:00:00Z",

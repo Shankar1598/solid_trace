@@ -8,15 +8,6 @@ import (
 	"github.com/solidtrace/event_store/storage"
 )
 
-// The rounds of a PR: the Review records of one key, newest first. The key
-// is the PR, or the Agent session id of a record with no PR. Newest is the
-// highest round, then the latest store. A trim makes a new version of a
-// path that repeats its old lines, and solidtrace review final writes a
-// round again as a new version of its file, so only the highest version
-// counts. Of one Agent session's records with the same PR and round, only
-// the last counts: a final reply that gave the same round again is one
-// round.
-
 var (
 	sessionA = uuid.MustParse("0b6c2f1e-6a51-4c8e-9a3d-0f6d1c2b3a41")
 	sessionB = uuid.MustParse("2c4e6a8b-0d1f-4e3a-9b5c-7d9f1b3d5e7a")
@@ -41,7 +32,6 @@ func TestTheReviewRecordsOfOneKeyAreTheRoundsOfOnePRNewestFirst(t *testing.T) {
 	const pr = "https://github.com/acme/shop/pull/7"
 	records := []storage.ReviewRecord{
 		record(sessionA, 1, 100, pr, 1, 9),
-		// Round 3, stored before round 2's record: the round decides.
 		record(sessionB, 1, 200, pr, 3, 10),
 		record(sessionA, 1, 900, pr, 2, 11),
 		record(sessionB, 1, 300, "", 1, 12),

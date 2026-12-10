@@ -3,10 +3,6 @@
 require "test_helper"
 require "open3"
 
-# What deploy/install writes to deploy/.env, which Compose hands Console:
-# among its secrets and settings, the Meta Project's DSN and the share of
-# Console's requests and jobs it traces (docs/traces.md). The install's
-# functions are run from a copy of it, so its deploy/.env is the copy's.
 class InstallTest < ActiveSupport::TestCase
   INSTALL = Rails.root.join("../deploy/install")
   KEY = "0123456789abcdef0123456789abcdef"
@@ -49,9 +45,6 @@ class InstallTest < ActiveSupport::TestCase
     File.join(@dir, ".env")
   end
 
-  # Runs the install's write_env, and answers deploy/.env as a Hash. Sourced,
-  # the install only defines its functions; should it ever do more, sudo and
-  # docker stop it before it changes anything.
   def write_env
     script = 'sudo() { exit 97; }; docker() { exit 97; }; source "$1" && write_env'
     output, status = Open3.capture2e("bash", "-c", script, "install", File.join(@dir, "install"))

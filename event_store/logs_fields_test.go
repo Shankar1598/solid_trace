@@ -9,7 +9,6 @@ import (
 	"time"
 )
 
-// fieldsAnswer is the query app's answer to a Project's Fields.
 type fieldsAnswer struct {
 	BuiltIn    []builtInField   `json:"built_in"`
 	Attributes []attributeCount `json:"attributes"`
@@ -27,15 +26,11 @@ type attributeCount struct {
 	Logs int64  `json:"logs"`
 }
 
-// everyBuiltInField is the built-in fields as docs/logs/query-language.md
-// lists them.
 var everyBuiltInField = []builtInField{
 	{"time", "datetime"}, {"level", "string"}, {"message", "string"}, {"service", "string"},
 	{"environment", "string"}, {"trace_id", "string"}, {"span_id", "string"},
 }
 
-// fieldsPath is the path of a Project's Fields over [from, to), with limit
-// unless it is "".
 func fieldsPath(projectID uint32, from, to time.Time, limit string) string {
 	params := url.Values{"from": {from.Format(time.RFC3339Nano)}, "to": {to.Format(time.RFC3339Nano)}}
 	if limit != "" {
@@ -44,7 +39,6 @@ func fieldsPath(projectID uint32, from, to time.Time, limit string) string {
 	return fmt.Sprintf("/api/%d/logs/fields?%s", projectID, params.Encode())
 }
 
-// getFields returns a Project's Fields over [from, to) from the query app.
 func getFields(t *testing.T, env *TestEnv, projectID uint32, from, to time.Time, limit string) fieldsAnswer {
 	t.Helper()
 	path := fieldsPath(projectID, from, to, limit)
@@ -59,8 +53,6 @@ func getFields(t *testing.T, env *TestEnv, projectID uint32, from, to time.Time,
 	return answer
 }
 
-// postHotTo sends a Project one Log per set of Attributes, all at one time,
-// with the clock at that time.
 func postHotTo(t *testing.T, env *TestEnv, projectID uint32, key string, at time.Time, attributes ...map[string]any) {
 	t.Helper()
 	env.Clock.Set(at)
@@ -71,8 +63,6 @@ func postHotTo(t *testing.T, env *TestEnv, projectID uint32, key string, at time
 	postAndProcessTo(t, env, projectID, key, logs...)
 }
 
-// assertAttributes checks an answer's Attributes, in order; want nil means
-// none, which is an empty list, not null.
 func assertAttributes(t *testing.T, got fieldsAnswer, want []attributeCount, when string) {
 	t.Helper()
 	if want == nil {
@@ -100,7 +90,6 @@ func TestFieldsSumEachAttributesLogsAcrossTheRangesDays(t *testing.T) {
 	if !reflect.DeepEqual(got.BuiltIn, everyBuiltInField) {
 		t.Errorf("Expected the built-in fields %v, got %v", everyBuiltInField, got.BuiltIn)
 	}
-	// One name can be two Attributes, one per type of its values.
 	assertAttributes(t, got, []attributeCount{
 		{"status", "number", 3},
 		{"route", "string", 2},
@@ -111,8 +100,6 @@ func TestFieldsSumEachAttributesLogsAcrossTheRangesDays(t *testing.T) {
 		t.Errorf("Expected every Attribute, got truncated")
 	}
 
-	// A limit of as many Attributes as there are is not truncated; one
-	// fewer is.
 	if got := getFields(t, env, 123, day, day.Add(48*time.Hour), "4"); len(got.Attributes) != 4 || got.Truncated {
 		t.Errorf("limit 4: expected 4 Attributes, not truncated, got %+v", got)
 	}
@@ -155,14 +142,10 @@ func TestFieldsAnswerTheTopAttributesUpToTheLimitAndItsCap(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
 
-	// k000 … k599 on one Log each, and k599 on two more, so that it ranks
-	// first and the others by name.
 	postHotTo(t, env, 123, "test_public_key", testNow, numberedKeys("k", 600, 1),
 		map[string]any{"k599": 1}, map[string]any{"k599": 1})
 	from, to := testNow.Add(-time.Hour), testNow.Add(time.Hour)
 
-	// Each limit is fewer than the 600 Attributes, so each answer is
-	// truncated.
 	for limit, want := range map[string]int{"": 100, "3": 3, "500": 500, "501": 500, "10000": 500} {
 		got := getFields(t, env, 123, from, to, limit)
 		if len(got.Attributes) != want || !got.Truncated {
@@ -186,8 +169,6 @@ func TestFieldsCountLogsThatComeLate(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
 
-	// A Log sent five hours after its time, one sent a day after, and one on
-	// time, each counted for its own day.
 	env.Clock.Set(testNow)
 	yesterday := testNow.AddDate(0, 0, -1)
 	postAndProcess(t, env,

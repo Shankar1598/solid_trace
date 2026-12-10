@@ -11,12 +11,8 @@ import (
 	"github.com/solidtrace/factory/internal/fakeforge"
 )
 
-// commitStep is a step in which the agent commits a change on the Run's
-// branch, and does not push it.
 var commitStep = shell(`echo "fixed" > cart.txt && git add cart.txt && git commit -q -m "Fix the cart"`)
 
-// recorded is a step that runs command, and writes its output and exit
-// code to a file in dir that the test reads.
 func recorded(dir, name, command string) string {
 	path := filepath.Join(dir, name)
 	return shell(command + " > " + path + " 2>&1; echo \"exit $?\" >> " + path)
@@ -53,7 +49,6 @@ func TestPROpensTheRunsPRAndASecondPRUpdatesIt(t *testing.T) {
 	if pr.Source != "agent/"+id || pr.Destination != "main" {
 		t.Errorf("the PR goes from %q to %q, not from agent/%s to main", pr.Source, pr.Destination, id)
 	}
-	// The report then adds the Evidence block after the agent's text.
 	agentText, _, _ := strings.Cut(pr.Description, dispatcherapi.EvidenceStart)
 	if pr.Title != "Fix the flaky cart test" || strings.TrimSpace(agentText) != "It waits on the event now." {
 		t.Errorf("the second pr did not update the PR: title %q, description %q", pr.Title, pr.Description)
@@ -68,11 +63,9 @@ func TestPROpensTheRunsPRAndASecondPRUpdatesIt(t *testing.T) {
 		t.Errorf("the second pr's output:\n%s", second)
 	}
 
-	// The pr pushed the agent's commit, so the PR has it.
 	if _, ok := env.Forge.File("example/shop", "refs/heads/agent/"+id, "cart.txt"); !ok {
 		t.Errorf("the Run's branch on the forge has no cart.txt")
 	}
-	// Never a merge: the PR stays open and the base branch did not move.
 	if pr.State != "OPEN" {
 		t.Errorf("the PR is %s, not OPEN", pr.State)
 	}

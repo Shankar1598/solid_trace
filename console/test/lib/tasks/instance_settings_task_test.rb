@@ -3,7 +3,6 @@
 require "test_helper"
 require "rake"
 
-# The operator's side of the instance settings that have no UI yet.
 class InstanceSettingsTaskTest < ActiveSupport::TestCase
   setup do
     Rails.application.load_tasks unless Rake::Task.task_defined?("instance_settings:set")
@@ -96,7 +95,6 @@ class InstanceSettingsTaskTest < ActiveSupport::TestCase
     assert_includes out, "Console URL: blank"
   end
 
-  # The page and MCP ask first (ADR 0018); a shell is for recovery.
   test "the operator moves Console's URL to another host without being asked about its Passkeys" do
     InstanceSetting.current.update!(console_url: "https://console.example.com")
     create(:user).passkeys.create!(credential_id: "a", public_key: "public key", name: "MacBook", host: "console.example.com")

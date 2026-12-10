@@ -20,10 +20,8 @@ import (
 	"github.com/solidtrace/cli/signin"
 )
 
-// pluginName is the SolidTrace plugin as Claude Code names it.
 const pluginName = "solidtrace@solidtrace"
 
-// step is one setup step of capture, with what to do when it is not done.
 type step struct {
 	state stepState
 	name  string
@@ -31,8 +29,6 @@ type step struct {
 	fix   string
 }
 
-// stepState is the state of a step. A step that waits is not a fault: it
-// waits for Claude Code to load the plugin.
 type stepState int
 
 const (
@@ -45,18 +41,12 @@ func (s stepState) mark() string {
 	return [...]string{notDone: "✗", done: "✓", waiting: "…"}[s]
 }
 
-// session is an Agent session on the machine with the record of its last
-// capture; ok is false when no capture looked at it.
 type session struct {
 	capture.FoundSession
 	record capture.Record
 	ok     bool
 }
 
-// captureStatus prints whether capture works on this machine: each setup
-// step as done or not done, the captured repositories, and a summary of
-// the Agent sessions on the machine. With --all it lists each Agent
-// session. It sends no byte of an Agent session.
 func captureStatus(ctx context.Context, args []string, env Env) int {
 	all := false
 	for _, a := range args {
@@ -165,8 +155,6 @@ func captureStatus(ctx context.Context, args []string, env Env) int {
 	return 0
 }
 
-// pluginStep finds the SolidTrace plugin in Claude Code's config
-// directory: installed, and not turned off in the person's settings.
 func pluginStep(claudeDir string) step {
 	s := step{name: "Claude Code plugin"}
 	var installed struct {
@@ -207,8 +195,6 @@ func pluginStep(claudeDir string) step {
 	return s
 }
 
-// machineSessions are the Agent sessions on the machine, newest first,
-// each with the record of its last capture.
 func machineSessions(env Env) ([]session, error) {
 	found, err := capture.Sessions(env.ClaudeProjectsDir)
 	if err != nil {
@@ -223,8 +209,6 @@ func machineSessions(env Env) ([]session, error) {
 	return sessions, nil
 }
 
-// uploadsStep tells when the hooks last ran capture, and how many Agent
-// sessions failed to upload.
 func uploadsStep(sessions []session, err error, now time.Time, log string) step {
 	s := step{name: "Uploads"}
 	if err != nil {
@@ -276,8 +260,6 @@ func printSteps(out io.Writer, steps []step) {
 	}
 }
 
-// printSummary counts the Agent sessions on the machine by state, and
-// shows the failures and the newest Agent sessions.
 func printSummary(out io.Writer, dir string, sessions []session) {
 	fmt.Fprintf(out, "\nAgent sessions on this machine (%s): %s\n", dir, number(len(sessions)))
 	if len(sessions) == 0 {
@@ -339,8 +321,6 @@ func printSummary(out io.Writer, dir string, sessions []session) {
 	fmt.Fprintln(out, "\nTo list each Agent session: solidtrace capture status --all")
 }
 
-// printCounts prints the counts of a map, most first; limit > 0 shows
-// only that many.
 func printCounts(out io.Writer, title string, counts map[string]int, limit int) {
 	if len(counts) == 0 {
 		return
@@ -366,7 +346,6 @@ func printCounts(out io.Writer, title string, counts map[string]int, limit int) 
 	}
 }
 
-// printEachSession lists each Agent session on the machine, newest first.
 func printEachSession(out io.Writer, dir string, sessions []session) {
 	fmt.Fprintf(out, "\nAgent sessions on this machine (%s), newest first:\n", dir)
 	if len(sessions) == 0 {
@@ -378,9 +357,6 @@ func printEachSession(out io.Writer, dir string, sessions []session) {
 	}
 }
 
-// stateText is the state of an Agent session from the record of its last
-// capture: uploaded, not captured, failed or not checked yet. withTime
-// adds the time of that capture.
 func stateText(s session, withTime bool) string {
 	if !s.ok {
 		return "not checked yet"
@@ -409,12 +385,10 @@ func startDir(r capture.Record) string {
 
 const timeFormat = "2006-01-02 15:04 UTC"
 
-// timeText is a time in the machine's time zone.
 func timeText(t time.Time) string {
 	return t.Local().Format("2006-01-02 15:04")
 }
 
-// ago is how long before now a time was, in words.
 func ago(now, t time.Time) string {
 	d := now.Sub(t)
 	switch {
@@ -436,7 +410,6 @@ func plural(n int, one, many string) string {
 	return number(n) + " " + many
 }
 
-// number is n with a comma in each group of three digits.
 func number(n int) string {
 	s := strconv.Itoa(n)
 	for i := len(s) - 3; i > 0; i -= 3 {

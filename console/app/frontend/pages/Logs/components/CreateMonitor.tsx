@@ -4,10 +4,6 @@ import { newMonitorHref } from '@/lib/monitors/monitor'
 import type { TimeRange } from '@/lib/timeRange'
 import type { SharedProps } from '@/types'
 
-/**
- * Create monitor, beside Add to dashboard: opens the New monitor page with
- * the Project, the Query that ran and the range it ran over.
- */
 export function CreateMonitor({ projectId, query, range }: { projectId: number; query: string; range: TimeRange }) {
   const orgSlug = usePage<SharedProps>().props.current_org?.slug ?? ''
   return (

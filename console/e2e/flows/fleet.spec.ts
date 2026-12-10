@@ -8,17 +8,10 @@ import { shortSession, writeSession, type FixtureSession } from '../support/agen
 import { watchErrors } from '../support/screens'
 import { factoryFlow } from '../support/factoryFlow'
 
-// Coding agents › Fleet, with the real Dispatcher, wrapper and capture (see
-// factoryFlow.ts): a Run that waits on a person, a Run that works, and a
-// local Agent session each have a row with the current step, the local one
-// has its Agent tasks too, and the rows change after a new upload with no
-// page reload.
-
 const ENTRY = 'flows.example/flowteam/*'
 const flow = factoryFlow('fleet', ENTRY)
 const RUN = flow.run
 const { solidtrace, signIn, control } = flow
-/** The Runs that the test started, which it ends also when it fails. */
 const started: string[] = []
 const claude = join(flow.work, 'claude')
 
@@ -66,7 +59,6 @@ test('the Fleet page shows each Run and local Agent session with its current ste
     return id
   }
 
-  // The first Run asks a person; the second one works until it is stopped.
   const waiting = await start(`Show the price in the cart ${RUN}`, [
     json({ fake: 'await_message' }), init, reply('The cart can show a price in two ways.'),
     json({ fake: 'run', args: ['solidtrace', 'report', '--outcome', 'needs-a-person', '--summary', 'Two ways fit.',
@@ -84,7 +76,6 @@ test('the Fleet page shows each Run and local Agent session with its current ste
     json({ fake: 'await_message' }), init, reply('I start the move of the order history.'), json({ fake: 'busy', ms: 1000, eof_code: 0 }),
   ])
 
-  // A local Agent session, captured as the plugin's hook runs it.
   const cwd = join(flow.work, 'app')
   mkdirSync(cwd, { recursive: true })
   const git = (...args: string[]) => execFileSync('git', args, { cwd, stdio: 'pipe', env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null' } })
@@ -100,16 +91,13 @@ test('the Fleet page shows each Run and local Agent session with its current ste
   const local = shortSession(cwd, 'Fix the tax rates.', { input: 1, output: 1, cacheRead: 1, cacheWrite: 1 }, new Date(Date.now() - 60_000))
   capture(local)
 
-  // Each row comes with no reload: the Runs', then the local session's.
   await page.evaluate(() => { document.body.dataset.sameDocument = 'yes' })
   await expect(row(working)).toContainText('I start the move of the order history.', { timeout: 90_000 })
   await expect(group('working').locator(`tr[data-run="${working}"]`)).toBeVisible()
   await expect(row(local.id)).toContainText('Done.', { timeout: 60_000 })
-  // The title says the person's message, so it is not shown a second time.
   await expect(row(local.id)).toContainText('Fix the tax rates.')
   await expect(row(local.id).locator('[data-text="person-message"]')).toHaveCount(0)
   await expect(row(local.id)).toContainText('Admin User')
-  // The Run that waits is first, with its question as plain text.
   const question = row(waiting).locator('[data-text="question"]')
   await expect(question).toContainText('Must the price use <b>the buyer\'s</b> currency?')
   await expect(question.locator('b')).toHaveCount(0)
@@ -117,11 +105,9 @@ test('the Fleet page shows each Run and local Agent session with its current ste
   await expect(page.locator('[data-summary]')).toContainText('1 needs you')
   await page.screenshot({ path: testInfo.outputPath('fleet.png'), animations: 'disabled' })
 
-  // A new upload of the local Agent session changes its row.
   const file = `${local.id}.jsonl`
   const lines = local.files[file].trimEnd().split('\n')
   const last = JSON.parse(lines.at(-1)!)
-  // Claude Code writes each block of a reply on its own line.
   const block = (content: object) => json({
     ...last, uuid: randomUUID(), parentUuid: last.uuid, timestamp: new Date().toISOString(),
     message: { ...last.message, id: `msg_${randomUUID()}`, content: [content] },
@@ -136,7 +122,6 @@ test('the Fleet page shows each Run and local Agent session with its current ste
   await expect(call).toContainText('Run <i>the tax tests</i>', { timeout: 60_000 })
   await expect(call.locator('i')).toHaveCount(0)
 
-  // The agent keeps Agent tasks, and each upload of them changes the row.
   const task = (...args: string[]) => {
     const r = solidtrace({ ...admin, env: { ...admin.env, CLAUDE_CONFIG_DIR: claude } }, ['task', ...args, '--session', local.id])
     expect(r.code, r.out + r.err).toBe(0)

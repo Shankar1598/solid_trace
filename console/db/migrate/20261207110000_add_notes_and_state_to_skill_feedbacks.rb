@@ -1,7 +1,5 @@
 # frozen_string_literal: true
 
-# Skill feedback (GLOSSARY): a report is open until a member closes it
-# (closed_at), and members add notes to it.
 class AddNotesAndStateToSkillFeedbacks < ActiveRecord::Migration[8.1]
   def change
     add_column :skill_feedbacks, :closed_at, :datetime

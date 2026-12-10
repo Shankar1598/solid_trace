@@ -1,28 +1,14 @@
 # frozen_string_literal: true
 
-# The Artifacts of an Organization by Agent session, as a member sees
-# them on the Artifacts page: the limit Agent sessions with the
-# newest uploads (PAGE_SIZE when left out), newest first, each with all its
-# files in upload order, its facts from EventStore and its Review record.
-# With before, the page starts after that Cursor. older is the Cursor of
-# the next page, nil on the last page.
-# A session's facts are nil when EventStore cannot answer, or has not
-# stored the session yet. review_records_known is false when EventStore
-# cannot give the Review records: then a nil review_record says nothing.
 class ArtifactsView
   include EventStoreView
 
   PAGE_SIZE = 20
-  # The most Agent sessions that an MCP client can ask for in one answer.
   MOST_SESSIONS = 100
 
   CURSOR_TEXT = /\A(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z)_(\h{8}-\h{4}-\h{4}-\h{4}-\h{12})\z/
 
-  # A place in the list: the time of a session's newest upload, and the
-  # session's id. The sessions after it have an older newest upload, or the
-  # same one and a lower id. As text: "2026-11-26T11:30:00.123456Z_<id>".
   Cursor = Data.define(:newest_at, :session_id) do
-    # nil when text is not a Cursor that to_s gave.
     def self.parse(text)
       match = CURSOR_TEXT.match(text.to_s) or return nil
       new(newest_at: Time.iso8601(match[1]), session_id: match[2].downcase)
@@ -34,15 +20,11 @@ class ArtifactsView
       "#{newest_at.utc.strftime('%Y-%m-%dT%H:%M:%S.%6NZ')}_#{session_id}"
     end
 
-    # The time as NEWEST gives it.
     def stored_at
       newest_at.utc.strftime("%Y-%m-%d %H:%M:%S.%6N")
     end
   end
 
-  # A session's newest upload as text that sorts as the time does.
-  # EventStore writes created_at with six fraction digits, and a row that
-  # Rails wrote leaves out a zero fraction. Padded, both compare exactly.
   NEWEST = "substr(MAX(created_at) || '.000000', 1, 26)"
 
   def initialize(organization:, limit: PAGE_SIZE, before: nil)
@@ -79,14 +61,10 @@ class ArtifactsView
     @records = ReviewRecordsView.of_sessions(organization: organization, session_ids: session_ids)
   end
 
-  # [session id, the time of its newest upload] pairs after before, the
-  # newest upload first: one more than limit, for older.
   def newest_uploads
     @newest_uploads ||= begin
       sessions = organization.artifacts.group(:agent_session_id)
       if before
-        # Each row of a session after the cursor is at or before its time, so
-        # the index on created_at skips the newer rows before the grouping.
         sessions = sessions.where("created_at <= ?", before.stored_at).having("#{NEWEST} < :at OR (#{NEWEST} = :at AND agent_session_id < :id)", at: before.stored_at, id: before.session_id)
       end
       sessions.order(Arel.sql("#{NEWEST} DESC"), agent_session_id: :desc).limit(limit + 1).maximum(:created_at).to_a
@@ -101,9 +79,6 @@ class ArtifactsView
     shown_newest_uploads.map(&:first)
   end
 
-  # The facts of each session that EventStore has, by its id. The page
-  # names the person or the Run from person and run, as the Agent sessions
-  # list does.
   def sessions
     @sessions ||= AgentSessionsView.named_rows(Array(answer&.dig("agent_sessions"))).to_h do |row|
       [ row["id"], { title: row["title"].presence, person: row["person"], run: row["run"], repository: row["repository"].presence, folder: row["folder"].presence } ]

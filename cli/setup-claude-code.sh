@@ -54,14 +54,9 @@ main() {
     v[0-9]*) ;;
     *) fail "a release is a tag such as v0.24.3, not $VERSION" ;;
   esac
-  # A release before the marketplace file was in the repository has no
-  # plugin that this script can add. Stop before the script changes a thing.
   curl -fsSIL -o /dev/null "https://raw.githubusercontent.com/$REPOSITORY/$VERSION/.claude-plugin/marketplace.json" \
     || fail "$VERSION has no .claude-plugin/marketplace.json, so this script cannot add its plugin: use a newer release"
   RELEASE_URL="https://github.com/$REPOSITORY/releases/download/$VERSION"
-  # The release workflow publishes the CLI some minutes after the tag. Stop
-  # before the plugin moves, so that the plugin and the CLI stay at one
-  # release.
   curl -fsSIL -o /dev/null "$RELEASE_URL/install.sh" \
     || fail "$VERSION has no published install.sh yet. Try again when its release is published"
   info "SolidTrace $VERSION (now: $("$ST" version 2>/dev/null || echo "no solidtrace in $BIN_DIR"))"
@@ -70,10 +65,7 @@ main() {
   # repository at the release's tag. Claude Code clones only that folder and
   # the plugin's. It does not add a marketplace of the same name at another
   # tag, so a move to a new tag removes the marketplace first. That also
-  # removes its plugins (also solidtrace-skills, of v0.24.3 and earlier), and
-  # the plugin keeps no data. When the add at the new tag fails, the script
-  # adds the old marketplace and the plugin again: with no plugin, no hook
-  # starts solidtrace, so auto-update cannot repair the machine.
+  # removes its plugins.
   old=""
   if marketplace_at_tag; then
     info "The SolidTrace marketplace is at $VERSION already"
@@ -95,15 +87,10 @@ main() {
     restore_marketplace "$old" "could not install solidtrace@$MARKETPLACE at $VERSION"
   fi
 
-  # The CLI comes after the marketplace and the plugin. When they fail, the
-  # script stops with the old CLI, so auto-update sees an older solidtrace
-  # and tries the whole update again at its next try.
   info "Installing the solidtrace CLI in $BIN_DIR"
   curl -fsSL "$RELEASE_URL/install.sh" | SOLIDTRACE_VERSION="$VERSION" SOLIDTRACE_INSTALL_DIR="$BIN_DIR" sh \
     || fail "the CLI install failed"
 
-  # The review skills use pstack, and autobuild needs it. When its install
-  # fails, the script goes on: capture matters more.
   if plugin_installed "$PSTACK"; then
     summary "pstack: installed already"
   elif install_pstack; then
@@ -117,8 +104,7 @@ main() {
     "$ST" auto-update on 2>/dev/null \
       || summary "solidtrace $VERSION has no auto-update. Use a newer release, then run: $ST auto-update on"
   fi
-  # The token goes from the terminal to settings.json through the CLI, not
-  # through an agent or a file. Through curl | sh, stdin is the script, so
+  # Through curl | sh, stdin is the script, so
   # the question reads /dev/tty. A process with no terminal cannot open it.
   if [ -z "${BITBUCKET_TOKEN:-}" ] && ! grep -qs '"BITBUCKET_TOKEN"' "$CLAUDE_SETTINGS"; then
     if (: </dev/tty) 2>/dev/null; then
@@ -133,8 +119,6 @@ main() {
     fi
   fi
 
-  # capture status exits 1 when one of its checks fails, also when this machine
-  # is signed in. So read its text, not its exit code, and do not pipe it.
   status="$("$ST" capture status 2>&1 || true)"
   if printf '%s\n' "$status" | grep -q "✓ Sign-in"; then
     info "This machine is signed in already"
@@ -183,15 +167,10 @@ find_claude() {
   done | sort -t. -k1,1n -k2,2n -k3,3n | tail -n 1 | cut -d' ' -f2- | grep .
 }
 
-# marketplace_object NAME reads `claude plugin marketplace list --json` and
-# prints the marketplace NAME on one line, with no spaces: such as
-# {"name":"solidtrace","source":"github","repo":"o/n","ref":"v0.25.0",...
 marketplace_object() {
   tr -d ' \n' | tr '}' '\n' | grep -E "\"name\":\"$1\"(,|\$)"
 }
 
-# field NAME reads a line of marketplace_object and prints the text value of
-# NAME, such as the repo or the ref.
 field() {
   sed -n "s/.*\"$1\":\"\([^\"]*\)\".*/\1/p"
 }
@@ -209,10 +188,6 @@ add_marketplace() {
   done
 }
 
-# restore_marketplace OLD WHY runs after the move to VERSION failed for the
-# reason WHY. It adds the marketplace OLD (a line of marketplace_object, or
-# empty when there was none) again, installs the plugin from it, and stops
-# the script.
 restore_marketplace() {
   repo="$(printf '%s\n' "$1" | field repo)"
   [ -n "$repo" ] || fail "$2. Run this script again."
@@ -225,20 +200,15 @@ restore_marketplace() {
   fail "$2, and could not add the marketplace again from $from. The solidtrace plugin is not installed. Run this script again."
 }
 
-# marketplace_at_tag is true when the marketplace MARKETPLACE is REPOSITORY
-# on GitHub at the tag VERSION.
 marketplace_at_tag() {
   claude plugin marketplace list --json </dev/null 2>/dev/null | marketplace_object "$MARKETPLACE" \
     | grep -F "\"repo\":\"$REPOSITORY\"" | grep -qF "\"ref\":\"$VERSION\""
 }
 
-# plugin_installed NAME is true when Claude Code has the plugin NAME.
 plugin_installed() {
   claude plugin list 2>/dev/null | grep -qE "(^|[[:space:]])$1\$"
 }
 
-# install_pstack adds the cursor-plugins marketplace (cursor/plugins on
-# GitHub) when it is not there, and installs pstack from it for this user.
 install_pstack() {
   info "Installing the pstack plugin"
   if ! claude plugin marketplace list --json </dev/null 2>/dev/null | marketplace_object cursor-plugins | grep -q .; then
@@ -247,10 +217,6 @@ install_pstack() {
   claude plugin install "$PSTACK" --scope user </dev/null
 }
 
-# video_tools installs the tools that same-page needs for its videos: uv
-# in ~/.local/bin, and ffmpeg and Node with Homebrew when it is there. Each
-# tool that it cannot install goes to the summary: the rest of SolidTrace
-# does not need them.
 video_tools() {
   missing=""
   if ! command -v uv >/dev/null 2>&1 && [ ! -x "$HOME/.local/bin/uv" ]; then
@@ -280,8 +246,6 @@ video_tools() {
   fi
 }
 
-# install_plugin NAME installs the plugin NAME, or updates it to the
-# marketplace's version. It fails when claude fails.
 install_plugin() {
   if plugin_installed "$1"; then
     claude plugin update "$1" </dev/null

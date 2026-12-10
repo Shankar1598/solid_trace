@@ -1,10 +1,6 @@
 # frozen_string_literal: true
 
-# The MCP server one request talks to (McpController): Console's tools, acting
-# as the user whose API token the request presents.
 module McpServer
-  # Every tool, in the order tools/list gives them. A tool is a class under
-  # McpTools (see McpTools::Base), and listing it here puts it on the server.
   TOOLS = [
     McpTools::Whoami,
     McpTools::ListProjects,
@@ -90,13 +86,12 @@ module McpServer
     get_issue's trace_logs finds an Event's Logs, and get_trace a trace's Spans, Issues and Logs across the Organization's Projects.
     list_agent_sessions lists the recorded Agent sessions of coding agents, and get_agent_session reads one's timeline in pages, or searches it.
     list_review_records lists the Review record of each PR, and get_review_record reads one, with its findings in pages: each finding of its reviews, every decision on it, and what the reviews missed.
-    list_artifacts lists the Artifacts that agents uploaded to prove their PRs, by Agent session, and get_artifact reads one, with the text of a Markdown file.
+    list_artifacts lists the Artifacts that agents uploaded to prove their PRs, by Agent session, and get_artifact reads one, with the text of a Markdown file or an HTML page.
     list_runs lists the factory's Runs, and get_run reads one Run's Executions, report and events.
     submit_skill_feedback sends a Skill feedback report when an output of a skill did not help its reader, list_skill_feedback lists the reports with their counts, and update_skill_feedback adds a note to a report, closes it or opens it again.
     An answer ends with a link to the Console page that shows it, for the user to open.
   TEXT
 
-  # The instructions' line for the tools that exist only while the Factory is on.
   FACTORY_INSTRUCTIONS = <<~TEXT
     list_memories lists the Factory memory that the Runs of each Project keep, and get_memory reads one file with its history.
     create_memory, update_memory and delete_memory change the files, as a person does on the Factory memory page.
@@ -108,23 +103,6 @@ module McpServer
     If the command is not found or fails, tell the person what it printed. get_run reads the state of a Run at any time.
   TEXT
 
-  # A server for one request, with the tools listed now: one that needs SQL
-  # queries, or an argument that does, only while they're on. request_url
-  # is the address the request reached Console at, which the tools' links
-  # fall back to (PublicUrls).
-  #
-  # organization is an OAuth token's one Organization: the tools then act
-  # only in it, and the install's settings tools are not on the server, as
-  # the user approved acting in one Organization only.
-  #
-  # read_only is for a token with mcp:read and not mcp: the server then has
-  # only the read tools, so no write tool can run.
-  #
-  # project is the Project limit of such a token, such as an Issue Run's
-  # token: the server then has only the read tools that read nothing
-  # outside one Project (McpTools::Base.reads_one_project!), in its
-  # Organization, and each refuses another Project. So the token reads no
-  # other Project, the Agent Project included.
   def self.build(user:, request_url:, organization: nil, read_only: false, project: nil)
     organization = project.organization if project
     tools = TOOLS.select(&:listed?)

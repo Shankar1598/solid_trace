@@ -23,7 +23,6 @@ class RecurringTest < ActiveSupport::TestCase
     task = tasks_for("production").fetch(:monitor_status)
     cron = Fugit.parse(task[:schedule])
 
-    # Solid Queue takes a schedule that Fugit parses as a cron.
     assert_instance_of Fugit::Cron, cron
     tick = Time.utc(2026, 10, 17, 12, 0, 0)
     assert_equal [ tick + 30.seconds, tick + 90.seconds ], [ cron.next_time(tick).to_t.utc, cron.next_time(tick + 31.seconds).to_t.utc ]

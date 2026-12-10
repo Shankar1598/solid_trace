@@ -18,8 +18,6 @@ func TestSQLThatWouldChangeAnythingIsRefusedAndChangesNothing(t *testing.T) {
 	setSQLQueries(t, env, true)
 	seedLanguageLogs(t, env)
 
-	// SQL can't read the key counts table, so the test reads it as the
-	// field list does.
 	keyCounts := func() []storage.AttributeCount {
 		t.Helper()
 		counts, _, err := env.ClickHouseLogs.AttributeCounts(context.Background(), 123, allTime.from, allTime.to, 1000)
@@ -57,7 +55,6 @@ func TestSQLThatWouldChangeAnythingIsRefusedAndChangesNothing(t *testing.T) {
 		}
 	}
 
-	// Nothing changed.
 	if after := keyCounts(); !slices.Equal(after, counts) {
 		t.Errorf("Expected the key counts unchanged\n want %v\n got  %v", counts, after)
 	}
@@ -96,7 +93,6 @@ func TestSQLStopsAtItsTimeAndMemoryLimits(t *testing.T) {
 	defer env.Cleanup()
 	setSQLQueries(t, env, true)
 
-	// SQL that would run for hours, asking for no timeout.
 	began := time.Now()
 	answer := answerOf(t, env, "/api/123/logs/sql", map[string]any{
 		"sql": `SELECT sum(cityHash64(number)) FROM numbers(1000000000000)`, "from": allTime.from, "to": allTime.to}, 504)
@@ -111,7 +107,6 @@ func TestSQLStopsAtItsTimeAndMemoryLimits(t *testing.T) {
 		t.Errorf("Expected SQL that needs more memory than its limit to be stopped, got %q", got)
 	}
 
-	// The next SQL runs as usual.
 	if _, rows := sqlTable(t, env, sqlRequest{SQL: "SELECT 1", From: allTime.from, To: allTime.to}); !slices.Equal(rows, []string{"[1]"}) {
 		t.Errorf("Expected SQL after the limits to run, got %v", rows)
 	}
@@ -126,7 +121,6 @@ func TestSQLThatDoesNotParseSaysWhatClickHouseSaysWithItsPosition(t *testing.T) 
 		"SELECT message FROM logs WHER level = 'error'",
 		"SELECT 'é', message\nFROM logs\nWHERE level = 'error' ORDR BY time",
 	} {
-		// ClickHouse's own message, as EventStore's user.
 		err := env.ClickHouse.Conn().Exec(context.Background(), query)
 		var exception *clickhouse.Exception
 		if !errors.As(err, &exception) {

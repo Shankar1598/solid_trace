@@ -7,15 +7,6 @@ import { logCount, settled, streamRows } from '../support/logs'
 import { field, fixture, ingest, inspector, logsSince } from '../support/otlp'
 import { failedLoad, watchErrors } from '../support/screens'
 
-// Claude Code telemetry into the Agent Project. An Admin makes the Agent
-// Project's one key on its page. The flow sends OTLP Logs and Metric data
-// points with that key. Some are of the Captured repository, and one of them
-// has a forged file and run.id. Others are of another repository or of no
-// repository, or have the repository on the resource only. EventStore keeps
-// only the records of the Captured repository, each in the file otel, and
-// counts the others as filtered out. The key gets 403 on routes that are not
-// OTLP. Run events sent with the Dispatcher's API token are stored as before.
-
 const RUN = Date.now().toString(36)
 const ENTRY = 'github.com/Example-Team/App'
 const CAPTURED = 'https://github.com/example-team/app'
@@ -171,7 +162,6 @@ async function agentOverview(page: Page): Promise<{ received: number; filtered: 
 }
 
 test("Claude Code's OpenTelemetry with the Agent Project's key keeps only the Captured repository's records, in the file otel", async ({ page, request }) => {
-  // The Logs search and the Overview's 7d range count whole UTC days, so the test runs inside one.
   const wait = msToUtcMidnight() < TEST_TIME ? msToUtcMidnight() + 1_000 : 0
   test.setTimeout(TEST_TIME + wait)
   if (wait) await page.waitForTimeout(wait)

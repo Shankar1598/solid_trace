@@ -8,8 +8,6 @@ import (
 	"github.com/klauspost/compress/zstd"
 )
 
-// TestGen checks the payloads are valid JSON and prints their size spread and
-// how well they compress, so the mix can be compared with real Events.
 func TestGen(t *testing.T) {
 	envOrSkip(t)
 	payloads := newPayloads(20_000, 1)
@@ -37,7 +35,6 @@ func TestGen(t *testing.T) {
 		total/len(sizes), sizes[0], q(0.1), q(0.5), q(0.9), q(0.99), sizes[len(sizes)-1],
 		100*float64(over512)/float64(len(sizes)), 100*float64(over2k)/float64(len(sizes)))
 
-	// Compress 32 KB runs of payloads, about one Pebble block's worth.
 	enc, _ := zstd.NewWriter(nil, zstd.WithEncoderLevel(zstd.SpeedFastest))
 	var raw, packed int
 	var block []byte

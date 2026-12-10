@@ -3,10 +3,6 @@
 require "test_helper"
 require "webmock/minitest"
 
-# The Factory section in a Project's settings: the Project's repository,
-# folder and default base branch, which Console reads and writes through
-# the Dispatcher's API as the signed-in user. Admins edit; members read.
-# It shows only when the Dispatcher URL is set.
 class FactorySectionTest < ActionDispatch::IntegrationTest
   include IntegrationTestHelper
   include TwoFactorTestHelper
@@ -36,7 +32,6 @@ class FactorySectionTest < ActionDispatch::IntegrationTest
 
     assert_redirected_to project_url(@project.slug, org_slug: @organization.slug)
     assert_equal "Factory settings saved", flash[:notice]
-    # The connection that the CLI set stays: Console sends it back as it read it.
     assert_requested(:put, settings_url) do |request|
       assert_match(/\ABearer stc_/, request.headers["Authorization"])
       assert_equal({ "repository" => "bitbucket.org/example/shop", "folder" => "apps/shop", "base_branch" => "develop",
@@ -78,19 +73,6 @@ class FactorySectionTest < ActionDispatch::IntegrationTest
     sign_in_as(@admin)
 
     patch factory_url, params: { factory: { repository: "bitbucket.org/example/shop" } }
-
-    assert_requested(:put, settings_url) { |request| assert_not JSON.parse(request.body).key?("task_list") }
-  end
-
-  test "with an older Dispatcher that gives no task list, the section has none and a save sends none" do
-    older = settings("bitbucket.org/example/shop").except(:task_list)
-    stub_list(older)
-    stub_request(:put, settings_url).to_return(json(older))
-    sign_in_as(@admin)
-
-    assert_not factory_prop["settings"].key?("task_list")
-
-    patch factory_url, params: { factory: { repository: "bitbucket.org/example/shop", task_list: true } }, as: :json
 
     assert_requested(:put, settings_url) { |request| assert_not JSON.parse(request.body).key?("task_list") }
   end
@@ -255,8 +237,6 @@ class FactorySectionTest < ActionDispatch::IntegrationTest
       task_list: task_list, orphaned: false }
   end
 
-  # The Organization's settings; the section also reads the Project's
-  # schedules and, for an Admin, the connections (none here).
   def stub_list(*projects)
     stub_request(:get, "#{DISPATCHER}/api/v1/schedules?project=#{@project.slug}").to_return(json({ schedules: [] }))
     stub_request(:get, "#{DISPATCHER}/api/v1/connections").to_return(json({ connections: [] }))
@@ -273,7 +253,6 @@ class FactorySectionTest < ActionDispatch::IntegrationTest
     response.parsed_body
   end
 
-  # The deferred factory prop, as the page loads it after it shows.
   def factory_prop
     get project_url(@project.slug, org_slug: @organization.slug),
       headers: inertia.merge("X-Inertia-Partial-Component" => "Projects/Show", "X-Inertia-Partial-Data" => "factory")

@@ -1,13 +1,6 @@
 # frozen_string_literal: true
 
 module Oauth
-  # Dynamic Client Registration (RFC 7591), open with no initial token, for
-  # clients that do not publish a description. A client registers with HTTPS
-  # or loopback redirect URIs as a public client (token_endpoint_auth_method
-  # none) or a confidential one (client_secret_basic or client_secret_post),
-  # which gets its client secret in this answer only. Its name is its own
-  # claim: the approval page says Console did not check it, and a missing
-  # one is "Unnamed client".
   class RegistrationsController < ApiController
     rate_limit to: 10, within: 3.minutes, only: :create, with: -> {
       oauth_error("invalid_request", "Too many registrations from this address. Try again in a few minutes.",

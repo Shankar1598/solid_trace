@@ -8,8 +8,6 @@ import (
 	"github.com/solidtrace/event_store/pkg/logger"
 )
 
-// volumesWindow is what Volumes cover: the last 24 hours, up to the end of
-// the minute now is in.
 const volumesWindow = 24 * time.Hour
 
 type (
@@ -27,21 +25,6 @@ type (
 	}
 )
 
-// POST /volumes
-//
-// Answers each Project of project_ids, in that order, with its volume over
-// the last 24 hours, for an agent to size a Query's range before running
-// it:
-//
-//   - logs_per_hour, its Logs an hour, by their own time, from the counts by
-//     minute;
-//   - bytes_per_hour, their bytes as Source counts measure them, each Log's
-//     message and Attributes' JSON: the Logs times the bytes a Log kept over
-//     the UTC days the 24 hours touch;
-//   - files, its Sources, a Service and file, that kept Logs on those days.
-//
-// It reads only the counts, never logs. A Project with no Logs answers
-// zeros. A request with no Projects answers 400 with {"error"}.
 func (h *OverviewHandler) Volumes(c *fiber.Ctx) error {
 	var req volumesRequest
 	if err := c.BodyParser(&req); err != nil || len(req.ProjectIDs) == 0 {
@@ -56,8 +39,6 @@ func (h *OverviewHandler) Volumes(c *fiber.Ctx) error {
 	if err != nil {
 		return h.volumesFailed(c, req, err)
 	}
-	// The last day is the last minute's, so a window ending at midnight
-	// doesn't take in the next day.
 	sources, err := h.logs.SourceCounts(ctx, req.ProjectIDs, from, to.Add(-time.Minute))
 	if err != nil {
 		return h.volumesFailed(c, req, err)

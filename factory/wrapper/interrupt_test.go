@@ -16,10 +16,6 @@ import (
 	"github.com/solidtrace/factory/internal/recorder"
 )
 
-// toolCall is a step that runs a foreground tool call until the interrupt
-// control request: the harness then stops the tool's processes, as Claude
-// Code does. The tool writes the pid of its child process to the file
-// that it gives, and its child runs for 300 s. The step's eof_code is 7.
 func toolCall(t *testing.T) (step, pidFile string) {
 	t.Helper()
 	pidFile = filepath.Join(t.TempDir(), "tool-pid")
@@ -28,8 +24,6 @@ func toolCall(t *testing.T) (step, pidFile string) {
 	return string(b), pidFile
 }
 
-// toolPid waits until the tool call's child process started, and gives
-// its pid.
 func toolPid(t *testing.T, pidFile string) int {
 	t.Helper()
 	deadline := time.Now().Add(30 * time.Second)
@@ -48,7 +42,6 @@ func toolPid(t *testing.T, pidFile string) int {
 	}
 }
 
-// stopped waits up to 10 s until pid ended.
 func stopped(t *testing.T, pid int, when string) {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
@@ -62,7 +55,6 @@ func stopped(t *testing.T, pid int, when string) {
 
 var interruptedLine = regexp.MustCompile(`(?m)^Run (\S+) is interrupted\.`)
 
-// interrupt runs 'solidtrace interrupt' as p, with a message or none.
 func interrupt(t *testing.T, env *factorytest.Env, p *factorytest.Person, id string, message ...string) factorytest.Result {
 	t.Helper()
 	got := p.CLI(append([]string{"interrupt", "--dispatcher", env.URL(), id}, message...)...)
@@ -86,8 +78,6 @@ func TestAnInterruptWithNoMessageEndsTheExecutionWithInterruptedAndTheRunWaitsOn
 	interrupt(t, env, ben, id)
 
 	run := waitFor(t, env, ana, id, dispatcherapi.StateWaitingOnPerson)
-	// error_during_execution after the wrapper's own interrupt is not a
-	// failure.
 	if run.Reason != dispatcherapi.EndInterrupted {
 		t.Errorf("the Run waits on a person with the reason %q, want %q", run.Reason, dispatcherapi.EndInterrupted)
 	}
@@ -120,8 +110,6 @@ func TestAnInterruptWithAMessageStopsTheToolCallAndTheAgentGetsTheMessageInTheSa
 	tool, pidFile := toolCall(t)
 	here, reached := marker(t)
 	wait, open := gate(t)
-	// After the interrupt's result, the next message starts a new turn,
-	// as Claude Code does.
 	env.Runner.Agent(takeTask, initLine(t), tool, interrupted, takeTask, here, wait,
 		reportStep("--outcome", "done", "--summary", "Used the new API"), reply, result, waitForEnd)
 	id := start(t, env, ana, "Fix the cart")
@@ -130,7 +118,6 @@ func TestAnInterruptWithAMessageStopsTheToolCallAndTheAgentGetsTheMessageInTheSa
 	got := interrupt(t, env, ana, id, "Use", "the new API")
 
 	reached()
-	// The tool call stopped at the interrupt, not at the end.
 	stopped(t, pid, "when the agent got the message")
 	stillRunning(t, env, ana, id, "the interrupt's message")
 	open()
@@ -152,7 +139,6 @@ func TestAnInterruptWithAMessageStopsTheToolCallAndTheAgentGetsTheMessageInTheSa
 	if seq(written) < seq(ev) || seq(delivered) < seq(written) {
 		t.Errorf("the events are not interrupt, written, delivered: %v %v %v", seq(ev), seq(written), seq(delivered))
 	}
-	// One intervention: no message_accepted event as well.
 	if accepted := messageEvents(env, id, mid)["message_accepted"]; len(accepted) != 0 {
 		t.Errorf("the interrupt's message has an accepted event too: %v", accepted)
 	}
@@ -169,7 +155,6 @@ func TestAnInterruptThatTheHarnessGivesNoResultForEndsTheExecutionAfterTheWait(t
 	env, ana := newEnv(t)
 	here, reached := marker(t)
 	wait, open := gate(t)
-	// A tool call that the interrupt does not stop: no result comes.
 	env.Runner.Agent(takeTask, initLine(t), here, wait, thenEOF)
 	id := start(t, env, ana, "Fix the cart")
 	reached()
@@ -213,8 +198,6 @@ func TestCompareAndEndGivesALaterInterruptAndAfterTheAgreementAnInterruptIsRefus
 	env, ana := newEnv(t)
 	here, reached := marker(t)
 	wait, open := gate(t)
-	// The agent's tool call does not stop at the interrupt; the agent
-	// then reports in the turn that the interrupt was for.
 	env.Runner.Agent(takeTask, initLine(t), here, wait, reportStep("--outcome", "done", "--summary", "Fixed"), reply,
 		result, waitForEnd)
 	id := start(t, env, ana, "Fix the cart")
@@ -236,8 +219,6 @@ func TestCompareAndEndGivesALaterInterruptAndAfterTheAgreementAnInterruptIsRefus
 	}
 	open()
 
-	// The interrupt is a person's choice: it wins over the report of the
-	// turn that it stopped, and the report's summary stays.
 	run := waitFor(t, env, ana, id, dispatcherapi.StateWaitingOnPerson)
 	if run.Reason != dispatcherapi.EndInterrupted || run.Summary != "Fixed" {
 		t.Errorf("the Run waits on a person with reason %q and summary %q", run.Reason, run.Summary)
@@ -287,7 +268,6 @@ func TestTheDispatcherRefusesAnInterruptOfARunWithNoLiveExecution(t *testing.T) 
 			t.Errorf("a refused interrupt is an event: %v", list)
 		}
 	}
-	// The CLI gives the Dispatcher's reason.
 	got := ana.CLI("interrupt", "--dispatcher", env.URL(), waiting)
 	if got.Code == 0 || !strings.Contains(got.Stderr, "no live Execution") {
 		t.Errorf("solidtrace interrupt of a Run that waits: exit %d\n%s%s", got.Code, got.Stdout, got.Stderr)
@@ -297,10 +277,6 @@ func TestTheDispatcherRefusesAnInterruptOfARunWithNoLiveExecution(t *testing.T) 
 	}
 }
 
-// betweenTurns starts a Run whose first turn ends while a person's
-// message is written but not delivered: the wrapper is then in the wait
-// for a new turn that delivers it (the give-back wait), and no turn runs.
-// The agent then waits until open, and then does the rest.
 func betweenTurns(t *testing.T, env *factorytest.Env, ana *factorytest.Person, rest ...string) (id, message string,
 	open func()) {
 	t.Helper()
@@ -324,7 +300,6 @@ func TestAnInterruptWithNoMessageBetweenTurnsEndsTheExecutionAtOnce(t *testing.T
 	id, message, open := betweenTurns(t, env, ana, thenEOF)
 	defer open()
 
-	// The give-back wait does not pass: the agent machine's clock stays.
 	interrupt(t, env, ana, id)
 
 	waitUntil(t, "the end of the first Execution", func() bool {
@@ -346,8 +321,6 @@ func TestAnInterruptWithAMessageBetweenTurnsWritesTheMessageAtOnceAndTheExecutio
 
 	interrupt(t, env, ana, id, "Use the new API")
 
-	// No turn runs, so no interrupt request goes and no result comes:
-	// the message is written at once.
 	mid, _ := waitForEvent(t, env, id, "interrupt")["message.id"].(string)
 	if mid == "" {
 		t.Fatal("the interrupt event has no message id")
@@ -368,7 +341,6 @@ func TestAnInterruptWithAMessageThatGetsNoResultWritesTheMessageAfterTheWait(t *
 	env, ana := newEnv(t)
 	here, reached := marker(t)
 	wait, open := gate(t)
-	// A tool call that the interrupt does not stop: no result comes.
 	env.Runner.Agent(takeTask, initLine(t), here, wait, takeTask,
 		reportStep("--outcome", "done", "--summary", "Used the new API"), reply, result, waitForEnd)
 	id := start(t, env, ana, "Fix the cart")

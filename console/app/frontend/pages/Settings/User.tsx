@@ -14,37 +14,23 @@ import { toast } from 'sonner'
 
 interface SettingsUserProps {
   user: User
-  // The Authenticator app once set up, or null.
   authenticator_app: { set_up_at: string } | null
-  // How many Recovery codes are unused, or null without Two-factor.
   recovery_codes_left: number | null
-  // Where Passkeys are offered and whether here, and the user's Passkeys,
-  // those for another host too.
   passkey_offer: PasskeyOfferHere
   passkeys: PasskeyRow[]
-  // The live Grants that have had a token, newest first.
   signed_in_clients: SignedInClientRow[]
-  // The Organization the set-up page sent the user from (?org=), which
-  // adding a first Passkey returns to.
   return_organization: { name: string; slug: string } | null
-  // The user's Personal Bitbucket token for dev environments: when it was set
-  // (null: not set), never the token. null on a page with no Organization
-  // or no Dispatcher.
   forge_token: ForgeTokenState | null
 }
 
 interface ForgeTokenState {
   set_at: string | null
-  // Where the form sets and clears the token.
   path: string
-  // Why the Dispatcher did not say whether the token is set.
   error: string | null
 }
 
 export default function SettingsUser({ user, authenticator_app, recovery_codes_left, passkey_offer, passkeys, signed_in_clients, return_organization, forge_token }: SettingsUserProps) {
   const { url } = usePage()
-  // How the user can prove it's them: a code, a Recovery code (always), or
-  // one of their Passkeys for this host, on a page opened there.
   const proof: SecondStepProof = {
     authenticatorApp: !!authenticator_app,
     passkey: passkey_offer.here && passkeysSupported() && passkeys.some((passkey) => !passkey.other_host),
@@ -60,7 +46,6 @@ export default function SettingsUser({ user, authenticator_app, recovery_codes_l
 
   const submit: React.FormEventHandler = (e) => {
     e.preventDefault()
-    // Saved where the page was served: User settings live with and without an Organization.
     put(url, {
       onError: () => toast.error('Failed to update profile')
     })
@@ -125,13 +110,8 @@ export default function SettingsUser({ user, authenticator_app, recovery_codes_l
   )
 }
 
-// The user's Personal Bitbucket token, which their dev environments clone,
-// save and commit with (UserForgeTokensController). The field is
-// write-only: the card shows only when the token was set.
 function ForgeTokenCard({ state }: { state: ForgeTokenState }) {
   const { data, setData, put, processing, reset } = useForm({ token: '' })
-  // Why a set or a clear failed (the page's errors, for the two), else
-  // why the Dispatcher did not say whether the token is set.
   const { errors } = usePage<{ errors: Record<string, string | undefined> }>().props
   const error = errors.forge_token ?? state.error
   const submit: React.FormEventHandler = (e) => {
@@ -190,9 +170,6 @@ function ForgeTokenCard({ state }: { state: ForgeTokenState }) {
   )
 }
 
-// Two-factor: set up an Authenticator app on its own page, or remove it with
-// a code, a Passkey or a Recovery code (AuthenticatorAppsController). Passkeys
-// count as Two-factor too, and have their own card.
 function TwoFactorCard({ authenticatorApp, hasPasskeys, proof }: {
   authenticatorApp: SettingsUserProps['authenticator_app']
   hasPasskeys: boolean
@@ -258,9 +235,6 @@ function TwoFactorCard({ authenticatorApp, hasPasskeys, proof }: {
   )
 }
 
-// Recovery codes: how many are left, and a new set, which replaces the old,
-// for a code, a Passkey or a Recovery code (RecoveryCodesController). The new set is
-// shown once on its own page.
 function RecoveryCodesCard({ left, proof }: { left: number, proof: SecondStepProof }) {
   const { data, setData, post, processing } = useForm(emptySecondStepAnswer)
 

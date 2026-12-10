@@ -60,7 +60,6 @@ describe('the order of the Agent sessions page', () => {
     expect(nextOrder({ sort: 'tokens', direction: 'desc' }, 'tokens')).toEqual({ sort: 'tokens', direction: 'asc' })
     expect(nextOrder({ sort: 'tokens', direction: 'asc' }, 'tokens')).toEqual({ sort: 'tokens', direction: 'desc' })
     expect(nextOrder({ sort: 'tokens', direction: 'asc' }, 'cost')).toEqual({ sort: 'cost', direction: 'desc' })
-    // The default order is the last activity descending, so a click on it flips it.
     expect(nextOrder({ sort: null, direction: null }, 'last')).toEqual({ sort: 'last', direction: 'asc' })
   })
 

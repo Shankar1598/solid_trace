@@ -10,30 +10,11 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// Comments on a ticket continue its Run (P4). A comment that starts with
-// the trigger word (default /agent) on the ticket of a Run is a message
-// to the Run, as a person's message from the CLI is. Only an insider's
-// comment steers a Run: the kind of the tracker says who that is (a
-// member or an invited guest; never the connection's own identity, a
-// bot, an integration, an external user, or a page that the public can
-// see). The comments go to the ticket's newest Run, and to no Run when
-// that Run is Closed. The reconcile step of a ticket reads its comments
-// when the ticket's newest Run is not Closed. The step of the whole
-// connection (the poll and the backstop) reads the comments of each
-// ticket with an Active Run, and, at most every commentsAllEvery, of each
-// ticket with a Run that is not Closed. A
-// comment goes to a Run one time, and again after an edit.
-
-// commentRun is the Run that a ticket's comments go to.
 type commentRun struct {
 	id, organizationID string
 	createdAt          time.Time
 }
 
-// commentRun is the newest Run of the connection's ticket. It is false
-// when the ticket has no Run, or when its newest Run is Closed: a
-// Closed Run does not continue, and an older Run of the ticket is not
-// for the comments.
 func (s *store) commentRun(connectionID, ticketID string) (commentRun, bool, error) {
 	var r commentRun
 	var created int64
@@ -55,15 +36,11 @@ func (s *store) commentRun(connectionID, ticketID string) (commentRun, bool, err
 // tracker's rate limit.
 const commentsAllEvery = 5 * time.Minute
 
-// commentPasses holds the time when each connection's step last read the
-// comments of each ticket whose Run is not Closed.
 type commentPasses struct {
 	mu sync.Mutex
 	at map[string]time.Time
 }
 
-// due is true when the connection's step reads the comments of each
-// ticket whose Run is not Closed at now; it then keeps now.
 func (p *commentPasses) due(connectionID string, now time.Time) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -77,8 +54,6 @@ func (p *commentPasses) due(connectionID string, now time.Time) bool {
 	return true
 }
 
-// commentTickets are the tickets of the connection that have a Run that
-// is not Closed, or, when all is false, that have an Active Run.
 func (s *store) commentTickets(connectionID string, all bool) ([]string, error) {
 	where, args := `closed_at IS NULL`, []any{connectionID}
 	if !all {
@@ -102,11 +77,6 @@ func (s *store) commentTickets(connectionID string, all bool) ([]string, error) 
 	return ids, rows.Err()
 }
 
-// acceptTicketComment keeps the edit of a trigger comment as read, and,
-// for an insider's comment, accepts it as a message to the Run, in one
-// transaction. It gives errCommentRead for an edit that it read before,
-// and the refusal of a Run that takes no message (the comment is then
-// read all the same).
 func (s *store) acceptTicketComment(connectionID, ticketID string, run commentRun, c TicketComment, text string,
 	more map[string]any, at time.Time) (dispatcherapi.MessageAccepted, error) {
 	tx, err := s.db.Begin()
@@ -147,8 +117,6 @@ func (s *store) acceptTicketComment(connectionID, ticketID string, run commentRu
 	return accepted, nil
 }
 
-// comments acts on the trigger comments on a ticket that has a Run that
-// is not Closed. It is true when a comment became a message to the Run.
 func (s *ticketStep) comments(ctx context.Context, ticketID string) (bool, error) {
 	d, c := s.d, s.c
 	run, ok, err := d.store.commentRun(c.ID, ticketID)

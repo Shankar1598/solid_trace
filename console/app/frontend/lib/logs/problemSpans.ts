@@ -1,13 +1,5 @@
-// Where validate's mistakes sit in a Query's text, for the editor's
-// squiggles. EventStore counts lines and columns from 1, columns in
-// characters (code points), and ends a span just past its last character.
 import type { QueryProblem } from './api'
 
-/**
- * A problem's span as offsets into `text` (UTF-16, as the editor counts),
- * `[from, to)`, never empty: a mistake at a point marks the word there, or
- * at the end of a line the word before it, as in `where level ==`.
- */
 export function problemSpan(text: string, problem: QueryProblem): { from: number; to: number } {
   const from = offsetOf(text, problem.line, problem.column)
   const to = Math.max(from, offsetOf(text, problem.end_line, problem.end_column))
@@ -15,14 +7,12 @@ export function problemSpan(text: string, problem: QueryProblem): { from: number
   if (text === '') return { from: 0, to: 0 }
 
   if (from < text.length && !/\s/.test(text[from])) return { from, to: wordEnd(text, from) }
-  // At a space or the end: the word before it.
   let end = from
   while (end > 0 && /\s/.test(text[end - 1])) end--
   if (end === 0) return { from, to: Math.min(text.length, from + 1) }
   return { from: wordStart(text, end), to: end }
 }
 
-/** The offset of a 1-based line and column, clamped to the text. */
 function offsetOf(text: string, line: number, column: number): number {
   let offset = 0
   for (let l = 1; l < line; l++) {

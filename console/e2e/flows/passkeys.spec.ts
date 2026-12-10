@@ -4,17 +4,6 @@ import { resolve } from 'node:path'
 import { ORG } from '../support/data'
 import { watchErrors } from '../support/screens'
 
-// Passkeys with Chromium's virtual authenticator, over CDP: on
-// http://localhost, where Passkeys are offered once the Console URL says so,
-// add one on Settings → User (the user's first factor, so Recovery codes
-// follow), sign out, and sign in with it alone: from the email field's
-// autofill, which the virtual authenticator answers as soon as the page
-// asks, then, in a browser without autofill, from "Sign in with a Passkey",
-// with Remember me. Last, the password, then the Passkey at the second
-// step. The run sets the Console URL to the flow's own address and puts back
-// what was there afterwards. Each run makes its own user, a member
-// of the seed Organization so that signing in lands on its Overview.
-
 const email = `flow-passkeys-${Date.now()}@solidtrace.local`
 const password = 'flow-password-1'
 const consoleUrl = new URL(process.env.E2E_BASE_URL ?? 'http://localhost:4001').origin
@@ -62,13 +51,10 @@ test('a Passkey is added on Settings → User and signs in alone, with Remember 
   await page.goto('/user_settings')
   const card = page.getByTestId('passkeys')
   await expect(card.getByText('Sign in with your fingerprint, face or PIN instead of your password.')).toBeVisible()
-  // Named by default from the browser and OS.
   await expect(card.getByLabel('Name')).toHaveValue(/^Chrome on /)
   await card.getByLabel('Name').fill('Flow laptop')
-  // A first factor needs the password, so a Session alone can't add one.
   await card.getByLabel('Your password').fill(password)
   await card.getByRole('button', { name: 'Add a Passkey' }).click()
-  // The first factor: Two-factor is on, and its Recovery codes are shown once.
   await page.waitForURL(url => url.pathname === '/recovery_codes')
   await expect(page.getByText('Passkey added.')).toBeVisible()
   await expect(page.getByRole('list', { name: 'Recovery codes' }).getByRole('listitem')).toHaveCount(10)
@@ -83,7 +69,6 @@ test('a Passkey is added on Settings → User and signs in alone, with Remember 
     return cookie.expires - signedInAt
   }
 
-  // No email, no password: the autofill's Passkey alone, without Remember me.
   await page.goto(`/${ORG}/overview`)
   let signedInAt = Date.now() / 1000
   await page.getByTitle('Sign out').click()
@@ -91,8 +76,6 @@ test('a Passkey is added on Settings → User and signs in alone, with Remember 
   await page.waitForURL(url => url.pathname === `/${ORG}/overview`)
   expect(Math.abs(await sessionLasts(signedInAt) - day)).toBeLessThan(60)
 
-  // A browser without autofill, opening the sign-in page afresh: the button,
-  // with Remember me.
   await page.addInitScript(() => {
     PublicKeyCredential.isConditionalMediationAvailable = async () => false
   })
@@ -107,7 +90,6 @@ test('a Passkey is added on Settings → User and signs in alone, with Remember 
   await page.goto('/user_settings')
   await expect(card.getByRole('listitem', { name: 'Flow laptop' }).getByText(/Last used/)).toBeVisible()
 
-  // The password alone doesn't sign in: the second step asks for the Passkey.
   await page.context().clearCookies()
   await page.goto('/login')
   await page.getByLabel('Email').fill(email)

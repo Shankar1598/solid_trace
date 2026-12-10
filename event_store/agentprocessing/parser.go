@@ -8,32 +8,14 @@ import (
 	"github.com/solidtrace/event_store/storage"
 )
 
-// LogStore is ClickHouse's Logs as the parse uses them.
-// *storage.ClickHouseLogs is the production adapter.
 type LogStore interface {
 	InsertLogBatches(projectID uint32, insert storage.LogInsert) error
 }
 
-// Retention is a Project's Log Retention, which normalise needs, as Log
-// ingest reads it. *storage.ConsoleSettings is the production adapter.
 type Retention interface {
 	LogRetentionDays(projectID uint32) (int, error)
 }
 
-// Parser is the parse: one worker, never in the ingest request, that makes
-// each line of the .jsonl units that Agent file processing has stored into
-// one Log of the Agent Project (ADR 0020). It reads a Project's Agent file
-// batches after its own cursor, up to Agent file processing's cursor, and
-// makes each Log exactly once:
-//  1. it records in Pebble the range of batches it is about to parse;
-//  2. it inserts their Logs, and what they add to the totals of each
-//     Agent session (agent_sessions), with a dedup token made from the
-//     range;
-//  3. it moves its cursor past the range and deletes the batches.
-//
-// After a crash or a failed insert, the recorded range is parsed and
-// inserted again with the same token, and ClickHouse drops what it already
-// has.
 type Parser struct {
 	*loop
 	batches   *storage.PebbleWriter
@@ -41,16 +23,12 @@ type Parser struct {
 	retention Retention
 }
 
-// NewParser constructs the parse.
 func NewParser(batches *storage.PebbleWriter, logs LogStore, retention Retention) *Parser {
 	p := &Parser{batches: batches, logs: logs, retention: retention}
 	p.loop = newLoop("The parse of Agent sessions", p.parseUnits)
 	return p
 }
 
-// Prepare runs once, before the worker starts. It deletes the batches that
-// a crash left in Pebble after they were parsed, and marks every Project
-// with batches as pending.
 func (p *Parser) Prepare() error {
 	projects, err := p.batches.ProjectsWithAgentFileBatches()
 	if err != nil {
@@ -71,9 +49,6 @@ func (p *Parser) Prepare() error {
 	return nil
 }
 
-// parseUnits parses the units of a Project's batches after its cursor that
-// Agent file processing has stored, up to about maxBytesPerInsert: or,
-// while the range it last recorded is past the cursor, that range again.
 func (p *Parser) parseUnits(projectID uint32) (more bool, err error) {
 	cursor, err := p.batches.AgentParseCursor(projectID)
 	if err != nil {

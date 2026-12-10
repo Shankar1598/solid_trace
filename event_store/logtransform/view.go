@@ -11,14 +11,6 @@ import (
 	"github.com/solidtrace/event_store/models"
 )
 
-// view is a Log as a program sees it as `.`. The built-in fields are at the
-// top level, each absent when the Log has none, except .message, which is
-// always a string; .time is a timestamp. The Attributes are nested by their
-// dots, as Vector shows them, each with its type: a JSON Attribute is an
-// array or object. An Attribute that can't nest, because a shorter name
-// already holds a value or it extends a built-in field's name, stays at the
-// top level under its dotted name. The Log's id isn't shown, nor an
-// Attribute named as a built-in field.
 func view(log models.Log) map[string]any {
 	v := map[string]any{"time": log.Time, "message": log.Message}
 	for name, value := range map[string]string{
@@ -34,9 +26,7 @@ func view(log models.Log) map[string]any {
 	}
 
 	values := attributeValues(log.Attributes)
-	// Sorted, a name comes after every name it extends, so "a" is placed
-	// before "a.b" finds it.
-	objects := make(map[string]bool) // the dotted names of objects made here
+	objects := make(map[string]bool)
 	for _, name := range slices.Sorted(maps.Keys(values)) {
 		if !normalise.IsField(name) {
 			place(v, objects, name, values[name])
@@ -45,10 +35,6 @@ func view(log models.Log) map[string]any {
 	return v
 }
 
-// keptNames are the names of a Log's Attributes that stay as they arrived,
-// whatever the program returns: those SolidTrace set, which the program sees
-// but can't change, and any named as a built-in field, which only a Sentry
-// record can have and the program can't see.
 func keptNames(a models.Attributes) []string {
 	var names []string
 	add := func(name string) {
@@ -71,8 +57,6 @@ func keptNames(a models.Attributes) []string {
 	return names
 }
 
-// forget deletes an Attribute from what a program returned, whether it is at
-// the top level under its whole name or nested by its dots.
 func forget(object map[string]any, name string) {
 	delete(object, name)
 	keys := strings.Split(name, ".")
@@ -86,7 +70,6 @@ func forget(object map[string]any, name string) {
 	delete(object, keys[len(keys)-1])
 }
 
-// keep gives to the Attribute name as from has it.
 func keep(from models.Attributes, to *models.Attributes, name string) {
 	copyValue(from.String, &to.String, name)
 	copyValue(from.Number, &to.Number, name)
@@ -105,10 +88,6 @@ func copyValue[V any](from map[string]V, to *map[string]V, name string) {
 	(*to)[name] = value
 }
 
-// place puts an Attribute's value in v, nested by the dots in its name, or at
-// the top level under its whole name when it can't nest. A built-in field's
-// name always holds its field, so an Attribute extending it, such as
-// service.version, never nests, even when the Log has no such field.
 func place(v map[string]any, objects map[string]bool, name string, value any) {
 	keys := strings.Split(name, ".")
 	if slices.Contains(keys, "") || normalise.IsField(keys[0]) {
@@ -140,9 +119,6 @@ func place(v map[string]any, objects map[string]bool, name string, value any) {
 	object[last] = value
 }
 
-// attributeValues are a Log's Attributes by name, as a program sees each
-// value. A whole Number is an integer, as a sender's JSON integer is in
-// Vector.
 func attributeValues(a models.Attributes) map[string]any {
 	values := make(map[string]any, len(a.String)+len(a.Number)+len(a.Bool)+len(a.JSON))
 	for name, s := range a.String {
@@ -160,8 +136,6 @@ func attributeValues(a models.Attributes) map[string]any {
 	return values
 }
 
-// maxExactInteger is the largest whole number a float64 holds exactly, with
-// every whole number below it.
 const maxExactInteger = 1 << 53
 
 func number(f float64) any {
@@ -171,9 +145,6 @@ func number(f float64) any {
 	return f
 }
 
-// fromJSON decodes a JSON Attribute, its numbers int64 when they are whole
-// and float64 otherwise. Text that isn't JSON, which normalising never
-// stores, stays a string.
 func fromJSON(text string) any {
 	decoder := json.NewDecoder(strings.NewReader(text))
 	decoder.UseNumber()

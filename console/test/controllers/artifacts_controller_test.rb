@@ -12,6 +12,9 @@ class ArtifactsControllerTest < ActionDispatch::IntegrationTest
   VIDEO = "9e1f3a5c-2b4d-4f6a-8c0e-3d5b7f9a1c4e"
   OTHER = "1a2b3c4d-2b4d-4f6a-8c0e-3d5b7f9a1c4e"
   REPORT = "4c2d1e3f-2b4d-4f6a-8c0e-3d5b7f9a1c4e"
+  PAGE = "1b2c3d4e-2b4d-4f6a-8c0e-3d5b7f9a1c4e"
+  PAGE_POLICY = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; " \
+                "font-src data:; media-src data: blob:; form-action 'none'; frame-ancestors 'self'; base-uri 'none'"
   LATER = "7d4e2a1b-6a51-4c8e-9a3d-0f6d1c2b3a41"
   LATER_SHOT = "8a1b2c3d-2b4d-4f6a-8c0e-3d5b7f9a1c4e"
   TIE = "0a000000-6a51-4c8e-9a3d-0f6d1c2b3a41"
@@ -66,7 +69,6 @@ class ArtifactsControllerTest < ActionDispatch::IntegrationTest
 
   test "a member sees the Artifacts by Agent session: the newest upload first, and the files of each in upload order" do
     project = AgentSessionsSettings.turn_on(organization: @organization, user: @admin, entries: [ "github.com/acme/shop" ], confirmed: "1").project
-    # The newer file goes in first, so the rows are not stored in upload order.
     artifact(LATER_SHOT, session: LATER, created_at: Time.utc(2026, 11, 26, 11, 30, 0))
     artifact(REPORT, session: LATER, content_type: "text/markdown", caption: "Flow report", created_at: Time.utc(2026, 11, 26, 9, 0, 0))
     facts = stub_request(:post, "#{EventStore.base_url}/api/#{project.id}/agent-sessions/by-id")
@@ -150,7 +152,6 @@ class ArtifactsControllerTest < ActionDispatch::IntegrationTest
 
   test "older pages give each session once, in order, also across a tie of a Rails row and an EventStore row" do
     artifact(LATER_SHOT, session: LATER, created_at: Time.utc(2026, 11, 26, 11, 30, 0))
-    # EventStore writes six fraction digits, where Rails leaves out a zero fraction: the same time as VIDEO's.
     Artifact.connection.execute(<<~SQL)
       INSERT INTO artifacts (id, organization_id, agent_session_id, sha256, content_type, byte_size, storage_key, created_at)
       VALUES ('#{TIE_SHOT}', #{@organization.id}, '#{TIE}', '#{sha256(TIE_SHOT)}', 'image/png', 84, 'artifacts/tie.png', '2026-11-26 11:00:00.000000')
@@ -316,6 +317,65 @@ class ArtifactsControllerTest < ActionDispatch::IntegrationTest
     assert_equal text, response.body.force_encoding(Encoding::UTF_8)
     assert_equal "nosniff", response.headers["X-Content-Type-Options"]
     assert_equal "sandbox", response.headers["Content-Security-Policy"]
+  end
+
+  test "the bytes of an HTML page go to a frame as UTF-8 HTML, with the policy that locks the page in it" do
+    html = "<!doctype html><p>✓ passed</p><script>document.title = 'ran'</script>"
+    artifact(PAGE, content_type: "text/html", byte_size: html.bytesize)
+    bytes = stub_request(:get, content_url(PAGE))
+      .to_return(status: 200, headers: { "Content-Type" => "text/html", "Content-Length" => html.bytesize.to_s }, body: html)
+    sign_in_as(@member)
+
+    get artifact_bytes_path(org_slug: "acme", id: PAGE), headers: { "Sec-Fetch-Dest" => "iframe" }
+
+    assert_response :ok
+    assert_equal html, response.body.force_encoding(Encoding::UTF_8)
+    assert_equal "text/html; charset=utf-8", response.headers["Content-Type"]
+    assert_equal "nosniff", response.headers["X-Content-Type-Options"]
+    assert_equal PAGE_POLICY, response.headers["Content-Security-Policy"]
+    assert_equal "Sec-Fetch-Dest", response.headers["Vary"]
+
+    get artifact_bytes_path(org_slug: "acme", id: PAGE), headers: { "Sec-Fetch-Dest" => "iframe", "If-None-Match" => response.headers["ETag"] }
+    assert_response :not_modified
+    assert_requested bytes, times: 1
+  end
+
+  test "an open of an HTML page's bytes that is not in a frame goes to its Artifact page, also with an ETag, and EventStore is not asked" do
+    artifact(PAGE, content_type: "text/html")
+    bytes = stub_request(:get, content_url(PAGE))
+    sign_in_as(@member)
+
+    [ { "Sec-Fetch-Dest" => "document" }, { "Sec-Fetch-Dest" => "frame" }, { "Sec-Fetch-Dest" => "empty" }, {},
+      { "Sec-Fetch-Dest" => "document", "If-None-Match" => %("#{sha256(PAGE)}") } ].each do |headers|
+      get artifact_bytes_path(org_slug: "acme", id: PAGE), headers: headers
+
+      assert_response :see_other, headers.inspect
+      assert_redirected_to artifact_path(org_slug: "acme", id: PAGE)
+    end
+    assert_not_requested bytes
+  end
+
+  test "a deleted HTML page opened in a tab goes to its Artifact page, and its frame gets 410 with the page policy" do
+    artifact(PAGE, content_type: "text/html", deleted_at: Time.utc(2026, 10, 30, 3, 0, 0))
+    bytes = stub_request(:get, content_url(PAGE))
+    sign_in_as(@member)
+
+    get artifact_bytes_path(org_slug: "acme", id: PAGE), headers: { "Sec-Fetch-Dest" => "document" }
+    assert_redirected_to artifact_path(org_slug: "acme", id: PAGE)
+
+    get artifact_bytes_path(org_slug: "acme", id: PAGE), headers: { "Sec-Fetch-Dest" => "iframe" }
+    assert_response :gone
+    assert_equal PAGE_POLICY, response.headers["Content-Security-Policy"]
+    assert_not_requested bytes
+  end
+
+  test "each Console page lets a frame load only from Console" do
+    sign_in_as(@member)
+
+    get artifact_path(org_slug: "acme", id: SHOT)
+
+    assert_response :ok
+    assert_equal "frame-src 'self'", response.headers["Content-Security-Policy"]
   end
 
   test "the browser keeps the bytes, and gets 304 for its ETag without a read from EventStore" do

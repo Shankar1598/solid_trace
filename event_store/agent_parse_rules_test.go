@@ -9,11 +9,6 @@ import (
 	"time"
 )
 
-// The parse rules (spec, Storage): the tokens of a reply once, its
-// estimated cost at list prices, and who sent each message.
-
-// reply is one assistant line of the reply msgID, with the usage that
-// Claude Code repeats on each line of the reply.
 func reply(uuid, msgID, model, block, usage string) string {
 	return `{"type":"assistant","uuid":"` + uuid + `","timestamp":"2026-10-02T11:00:05Z","message":{"id":"` + msgID +
 		`","role":"assistant","model":"` + model + `","content":[` + block + `],"usage":` + usage + `}}`
@@ -46,7 +41,6 @@ func TestTheTokensOfAReplyOfSeveralLinesAreOnItsLastLineOnly(t *testing.T) {
 		reply("a3", "msg_r", "claude-opus-5-5", `{"type":"tool_use","id":"toolu_1","name":"Read","input":{}}`, usage),
 		`{"type":"user","uuid":"u2","timestamp":"2026-10-02T11:00:06Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"package cart"}]}}`,
 	}
-	// The reply goes over two units, which one parse reads.
 	first := jsonl(lines[:2]...)
 	expectStatus(t, uploadUnit(t, env, o.secret, laptopSession, unitUpload{path: "session.jsonl", body: first}), 200)
 	expectStatus(t, uploadUnit(t, env, o.secret, laptopSession, unitUpload{path: "session.jsonl", offset: len(first), body: jsonl(lines[2:]...)}), 200)
@@ -71,8 +65,6 @@ func TestTheTokensOfAReplyOfSeveralLinesAreOnItsLastLineOnly(t *testing.T) {
 			t.Errorf("The last line of the reply: expected %s %v, got %v", name, want, last[name])
 		}
 	}
-	// Claude Opus 5.5: $4 input, $20 output, $0.20 cache read and $5 a
-	// 5-minute cache write, for each million tokens.
 	expectCost(t, "The last line of the reply", last, 10*4e-6+50*20e-6+1000*0.2e-6+100*5e-6)
 }
 
@@ -84,9 +76,6 @@ func TestAReplyThatTheParseReadsInTwoRangesHasItsTokensOnce(t *testing.T) {
 	usage := func(output, cacheWrite int) string {
 		return fmt.Sprintf(`{"input_tokens":10,"cache_creation_input_tokens":%d,"cache_read_input_tokens":1000,"output_tokens":%d}`, cacheWrite, output)
 	}
-	// The wrapper uploads every few seconds, and the parse runs after each
-	// upload, between two lines of one reply. The second reply's last line
-	// has more output and cache-write tokens than its first line.
 	ranges := [][]string{
 		{reply("a1", "msg_r", "claude-opus-5-5", `{"type":"text","text":"I read the cart."}`, usage(50, 0))},
 		{
@@ -122,9 +111,6 @@ func TestAReplyThatTheParseReadsInTwoRangesHasItsTokensOnce(t *testing.T) {
 			sums[id][name] += v
 		}
 	}
-	// msg_r has its tokens once, on its first line; msg_s on both lines,
-	// 20 and then 10 more output tokens, 100 and then 200 more cache-write
-	// tokens.
 	if withTokens != 3 {
 		t.Errorf("Expected 3 Logs with tokens, got %d: %+v", withTokens, logs)
 	}
@@ -136,8 +122,6 @@ func TestAReplyThatTheParseReadsInTwoRangesHasItsTokensOnce(t *testing.T) {
 				t.Errorf("%s: expected %v %s in all, got %v", id, v, name, sums[id][name])
 			}
 		}
-		// Claude Opus 5.5: $4 input, $20 output, $0.20 cache read and $5 a
-		// 5-minute cache write.
 		if cost := 10*4e-6 + output*20e-6 + 1000*0.2e-6 + last.cacheWrite*5e-6; math.Abs(sums[id]["agent.cost_usd"]-cost) > 1e-12 {
 			t.Errorf("%s: expected the cost %v USD in all, got %v", id, cost, sums[id]["agent.cost_usd"])
 		}
@@ -152,7 +136,6 @@ func TestAModelWithNoPriceHasItsTokensAndNoCost(t *testing.T) {
 	usage := `{"input_tokens":1000,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":100}`
 	lines := []string{
 		reply("a1", "msg_1", "claude-unknown-9", `{"type":"text","text":"Hello"}`, usage),
-		// A model id with a date has the price of its model.
 		reply("a2", "msg_2", "claude-haiku-4-5-20251001", `{"type":"text","text":"Hello"}`, usage),
 	}
 	expectStatus(t, uploadUnit(t, env, o.secret, laptopSession, unitUpload{path: "session.jsonl", body: jsonl(lines...)}), 200)
@@ -168,7 +151,6 @@ func TestAModelWithNoPriceHasItsTokensAndNoCost(t *testing.T) {
 	if cost, ok := unknown["agent.cost_usd"]; ok {
 		t.Errorf("Expected no cost for a model with no price, never 0, got %v", cost)
 	}
-	// Claude Haiku 4.5: $1 input and $5 output for each million tokens.
 	expectCost(t, "A dated Claude Haiku 4.5", logs[1].Attributes, 1000*1e-6+100*5e-6)
 }
 
@@ -177,8 +159,6 @@ func TestASyntheticReplyHasNoTokensAndNoCost(t *testing.T) {
 	defer env.Cleanup()
 	o := newAgentOrganization(t, env)
 
-	// Claude Code writes a synthetic reply itself, as when a request
-	// fails. Its usage is not a request's.
 	usage := `{"input_tokens":1000,"cache_creation_input_tokens":100,"cache_read_input_tokens":1000,"output_tokens":100}`
 	lines := []string{reply("a1", "msg_syn", "<synthetic>", `{"type":"text","text":"API Error"}`, usage)}
 	expectStatus(t, uploadUnit(t, env, o.secret, laptopSession, unitUpload{path: "session.jsonl", body: jsonl(lines...)}), 200)
@@ -203,20 +183,14 @@ func TestWhoSentEachUserLine(t *testing.T) {
 		`{"type":"user","uuid":"u1","timestamp":"2026-10-02T11:00:00Z","message":{"role":"user","content":"Add a cart page"}}`,
 		`{"type":"user","uuid":"u2","timestamp":"2026-10-02T11:00:01Z","message":{"role":"user","content":[{"type":"text","text":"Use the shop style"}]}}`,
 		`{"type":"user","uuid":"u3","isMeta":true,"timestamp":"2026-10-02T11:00:02Z","message":{"role":"user","content":"Stop hook feedback: run the report"}}`,
-		// The shapes of real transcripts: a person's message with its origin,
-		// the notice of a background task's end as a user line and as a
-		// queued message, and a subagent's hand-back.
 		`{"type":"user","uuid":"u4","timestamp":"2026-10-02T11:00:02.1Z","origin":{"kind":"human"},"promptSource":"typed","message":{"role":"user","content":"Run the tests"}}`,
 		`{"type":"user","uuid":"u5","timestamp":"2026-10-02T11:00:02.2Z","origin":{"kind":"task-notification"},"promptSource":"system","message":{"role":"user","content":"<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n</task-notification>"}}`,
 		`{"type":"user","uuid":"u6","timestamp":"2026-10-02T11:00:02.3Z","message":{"role":"user","content":"<task-notification>\n<task-id>b2</task-id>\n</task-notification>"}}`,
 		`{"type":"attachment","uuid":"q1","timestamp":"2026-10-02T11:00:02.4Z","attachment":{"type":"queued_command","prompt":"Also check the footer","source_uuid":"c1","commandMode":"prompt","origin":{"kind":"human"}}}`,
 		`{"type":"attachment","uuid":"q2","timestamp":"2026-10-02T11:00:02.5Z","attachment":{"type":"queued_command","prompt":"<task-notification>\n<task-id>b3</task-id>\n</task-notification>","source_uuid":"c2","commandMode":"task-notification","origin":{"kind":"task-notification","producer":"session-task"}}}`,
 		`{"type":"attachment","uuid":"q3","timestamp":"2026-10-02T11:00:02.6Z","attachment":{"type":"queued_command","prompt":"<task-notification>\n<task-id>b4</task-id>\n</task-notification>","source_uuid":"c3","commandMode":"task-notification"}}`,
-		// A queued notice that only its commandMode marks.
 		`{"type":"attachment","uuid":"q5","timestamp":"2026-10-02T11:00:02.65Z","attachment":{"type":"queued_command","prompt":"Background task b5 is done","source_uuid":"c5","commandMode":"task-notification"}}`,
 		`{"type":"attachment","uuid":"q4","timestamp":"2026-10-02T11:00:02.7Z","attachment":{"type":"queued_command","prompt":"<agent-message from=\"a0\">The report</agent-message>","source_uuid":"c4","commandMode":"prompt","isMeta":true,"origin":{"kind":"peer","from":"a0"}}}`,
-		// A sidechain line, as a subagent's prompt, in a file that is not
-		// under subagents/.
 		`{"type":"user","uuid":"u7","isSidechain":true,"timestamp":"2026-10-02T11:00:02.8Z","message":{"role":"user","content":"Find the cart code"}}`,
 	}
 	subagent := []string{
@@ -240,9 +214,6 @@ func TestWhoSentEachUserLine(t *testing.T) {
 	}
 }
 
-// The transcripts of the run model check (ticket 25 of the factory map),
-// reduced to the fields that the parse reads, with the text of tool output
-// and hook feedback removed.
 func uploadFixture(t *testing.T, env *TestEnv, o agentOrganization, name, sessionID string) []listedLog {
 	t.Helper()
 	body, err := os.ReadFile(filepath.Join("testdata", "agent_transcripts", name))
@@ -273,7 +244,6 @@ func TestAMessageDeliveredInTheMiddleOfATurnIsAPersonsMessageAtItsDeliveryTime(t
 	if a["agent.role"] != "person" || a["agent.source_uuid"] != "cc188e10-1c84-4980-a478-81fe09b70958" {
 		t.Errorf("Expected a person message with the source_uuid of the wrapper, got %+v", a)
 	}
-	// The time of the remove line, not the time that the message was written.
 	if want := time.Date(2026, 11, 14, 13, 39, 39, 580_000_000, time.UTC); !found[0].Time.Equal(want) {
 		t.Errorf("Expected the delivery time %s, got %s", want, found[0].Time)
 	}
@@ -285,8 +255,6 @@ func TestTheTranscriptsOfTheRunModelCheckGiveTheirCounts(t *testing.T) {
 	env.Clock.Set(time.Date(2026, 11, 14, 14, 0, 0, 0, time.UTC))
 	o := newAgentOrganization(t, env)
 
-	// The tokens and the cost come from each transcript's last cost-state
-	// line, which Claude Code wrote.
 	cases := []struct {
 		name, session                        string
 		person, notPerson, replies           int

@@ -12,8 +12,6 @@ import (
 	"github.com/solidtrace/event_store/models"
 )
 
-// seedLogTransform saves a version of a Project's Log transform in Console's
-// database, as Console does when an admin saves one. The newest is current.
 func seedLogTransform(t *testing.T, env *TestEnv, projectID uint32, program string) {
 	t.Helper()
 	consoleExec(t, env,
@@ -21,7 +19,6 @@ func seedLogTransform(t *testing.T, env *TestEnv, projectID uint32, program stri
 		projectID, program, time.Now())
 }
 
-// jobLine parses a job line such as "HardWorker done: 120 ms".
 const jobLine = `
 parsed = parse_regex!(.message, r'^(?P<worker>\S+) (?P<status>done|fail): (?P<ms>\d+) ms$')
 .worker = parsed.worker
@@ -80,7 +77,6 @@ del(.message)
 	}
 }
 
-// listedWithout lists a Project's Logs, newest first, without their ids.
 func listedWithout(t *testing.T, env *TestEnv, projectID uint32) []listedLog {
 	t.Helper()
 	logs := latestLogs(t, env, projectID, 100)
@@ -97,8 +93,6 @@ func TestAProgramThatChangesNothingLeavesEveryFieldAsItWas(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
 
-	// Project 123 has no Log transform, 456 an empty one, and 789 one that
-	// only adds an Attribute.
 	seedLogTransform(t, env, 456, "")
 	seedLogTransform(t, env, 789, ".touched = true")
 
@@ -109,10 +103,7 @@ func TestAProgramThatChangesNothingLeavesEveryFieldAsItWas(t *testing.T) {
 		Attributes: models.Attributes{
 			String: map[string]string{
 				"user": "ada", "big": "9007199254740993",
-				// Each can't nest under a value a shorter name holds.
 				"a": "holds a value", "service.name": "api", "time.zone": "UTC",
-				// Only a Sentry record can have an Attribute named as a
-				// built-in field.
 				"level": "a Sentry attribute",
 			},
 			Number: map[string]float64{"a.b": 1, "status": 200, "ratio": 0.5, "http.response.ms": 12.5},
@@ -175,7 +166,6 @@ func TestAbortDropsALogAndABatchLeftEmptyStillMovesTheCursor(t *testing.T) {
 	}
 }
 
-// transformError is the solidtrace.transform_error of a listed Log.
 func transformError(log listedLog) string {
 	why, _ := log.Attributes["solidtrace.transform_error"].(string)
 	return why
@@ -223,7 +213,6 @@ func TestAVersionThatDoesNotCompileStoresEveryLogAsItArrived(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()
 
-	// Neither the network nor the environment is there to call.
 	seedLogTransform(t, env, 123, `.page = http_request("http://127.0.0.1:8081/api/123/logs/query")`)
 	seedLogTransform(t, env, 456, `.home = get_env_var!("HOME")`)
 	seedLogTransform(t, env, 789, `.x = `)
@@ -277,9 +266,6 @@ func TestAnAttributeExtendingABuiltInFieldsNameStaysUnderItsDottedName(t *testin
 	env := setupTestEnv(t)
 	defer env.Cleanup()
 
-	// The Log has no Service, Level or trace id, but Attributes whose names
-	// extend theirs. Project 123's program looks at them, 456's sets the
-	// Service, and 789's only adds an Attribute.
 	seedLogTransform(t, env, 123, `
 .seen_service = exists(.service)
 .seen_version = ."service.version"

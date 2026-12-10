@@ -22,11 +22,8 @@ import (
 	"github.com/solidtrace/event_store/storage"
 )
 
-// waitingProject has a Log batch that Log processing has not stored.
-// Project 8 has none.
 const waitingProject = 7
 
-// incompleteAnswer is the part of a run's answer these tests read.
 type incompleteAnswer struct {
 	Incomplete *struct {
 		Reason        string     `json:"reason"`
@@ -36,9 +33,6 @@ type incompleteAnswer struct {
 	Table json.RawMessage `json:"table"`
 }
 
-// newIncompleteApp is a query app at now, by its clock, whose start had gap,
-// with a Log batch of waitingProject's written batchAge before now and not
-// stored, and its Logs handler.
 func newIncompleteApp(t *testing.T, now time.Time, batchAge time.Duration, gap ingestgap.Gap) (*fiber.App, *handler.LogsHandler) {
 	t.Helper()
 	logger.Init()
@@ -55,8 +49,6 @@ func newIncompleteApp(t *testing.T, now time.Time, batchAge time.Duration, gap i
 	return incompleteApp(t, pebble, clock.NewManual(now), gap)
 }
 
-// incompleteApp is a query app on pebble, at clk's time, whose start had gap,
-// and its Logs handler.
 func incompleteApp(t *testing.T, pebble *storage.PebbleWriter, clk clock.Clock, gap ingestgap.Gap) (*fiber.App, *handler.LogsHandler) {
 	t.Helper()
 	clickhousetest.Empty(t)
@@ -78,8 +70,6 @@ func incompleteApp(t *testing.T, pebble *storage.PebbleWriter, clk clock.Clock, 
 	return app, logs
 }
 
-// runOn posts a Threshold monitor's Query, or its SQL with sql set, for
-// projectID, with hold_if_incomplete as hold, and expects 200.
 func runOn(t *testing.T, app *fiber.App, now time.Time, projectID string, sql, hold bool) incompleteAnswer {
 	t.Helper()
 	status, answer := postRun(t, app, now, projectID, sql, hold)
@@ -93,7 +83,6 @@ func runOn(t *testing.T, app *fiber.App, now time.Time, projectID string, sql, h
 	return got
 }
 
-// postRun posts the run that runOn posts, and returns its status and answer.
 func postRun(t *testing.T, app *fiber.App, now time.Time, projectID string, sql, hold bool) (int, []byte) {
 	t.Helper()
 	body := map[string]any{
@@ -146,11 +135,6 @@ func TestARunThatAsksIsHeldWhileItsProjectsLogProcessingIsBehind(t *testing.T) {
 	}
 }
 
-// The clock was 10 min ahead for one batch, which Log processing stored.
-// The batch id floor keeps the ids of the batches after it at that time.
-// Then Log processing stops, and those batches wait: a run that asks is
-// held once they have waited a minute since EventStore first read them,
-// although their ids are after now.
 func TestARunThatAsksIsHeldWhenLogProcessingStopsAfterTheClockWasAhead(t *testing.T) {
 	logger.Init()
 	pebble, err := storage.NewPebbleWriter(&config.Config{PebblePath: filepath.Join(t.TempDir(), "pebble")})
@@ -192,8 +176,6 @@ func TestARunThatAsksIsHeldWhenLogProcessingStopsAfterTheClockWasAhead(t *testin
 	}
 }
 
-// A batch that has waited less than Console's PROCESSING_LAG is no backlog:
-// a Threshold monitor's range ends before it.
 func TestABatchUnderAMinuteOldDoesNotHold(t *testing.T) {
 	now := time.Now().UTC()
 	app, _ := newIncompleteApp(t, now, 30*time.Second, ingestgap.Gap{})
@@ -221,8 +203,6 @@ func TestARunThatAsksIsHeldForEveryProjectDuringTheIngestGap(t *testing.T) {
 	}
 }
 
-// A check that fails, as on a Pebble read error, answers 500 to a run that
-// asks, and a run that does not ask runs.
 func TestARunThatAsksAnswers500WhenTheCheckFails(t *testing.T) {
 	now := time.Now().UTC()
 	app, logs := newIncompleteApp(t, now, 2*time.Minute, ingestgap.Gap{})

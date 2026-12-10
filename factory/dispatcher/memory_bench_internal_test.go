@@ -13,16 +13,8 @@ import (
 	"github.com/solidtrace/factory/internal/recorder"
 )
 
-// The perf check of the memory call: the answer time at the limit (200
-// files of 64 KiB) on the real SQLite store, against the task call on the
-// same store. The memory call fails above memoryCallLimit.
-//
-//	go test -p 1 -run '^$' -bench 'TaskCall|MemoryCall' -benchtime 2s ./dispatcher/
-
 const memoryCallLimit = 200 * time.Millisecond
 
-// benchExecution opens a Dispatcher with the Project shop (id 42), its
-// Factory settings, and the running Execution e-1 of the Run r1.
 func benchExecution(b *testing.B) (*Dispatcher, storedExecution) {
 	b.Helper()
 	solidTrace := recorder.New(adminCallerToken)
@@ -62,7 +54,7 @@ func BenchmarkTaskCall(b *testing.B) {
 	d, e := benchExecution(b)
 	for b.Loop() {
 		rec := httptest.NewRecorder()
-		d.task(rec, httptest.NewRequest("POST", "/task", nil), e)
+		d.task(rec, httptest.NewRequest("POST", "/task", strings.NewReader("{}")), e)
 		if rec.Code != http.StatusOK {
 			b.Fatalf("the task call: %d %s", rec.Code, rec.Body)
 		}

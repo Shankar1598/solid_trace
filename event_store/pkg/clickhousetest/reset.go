@@ -11,16 +11,11 @@ import (
 	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
 )
 
-// schema is the package's database as Reset made it, once its migrations
-// ran. Reset empties a database that still has this schema. Empty clears
-// it.
 var schema *tables
 
-// tables is a database's schema: the CREATE query of each table and view,
-// by name, and the versions in schema_migrations.
 type tables struct {
 	create     map[string]string
-	noData     map[string]bool // views and Null tables, which TRUNCATE refuses
+	noData     map[string]bool
 	migrations string
 }
 
@@ -28,14 +23,6 @@ func (s *tables) same(other *tables) bool {
 	return maps.Equal(s.create, other.create) && s.migrations == other.migrations
 }
 
-// Reset gives a test the package's database with migrate's schema and no
-// rows, users or row policies. The first call drops the database, makes it
-// again and runs migrate on it, which makes the tables. A later call keeps
-// those tables, as long as no test changed them or schema_migrations: it
-// drops the SQL users, row policies, settings profile and each table that
-// migrate did not make, and it empties each table that keeps rows, but not
-// schema_migrations. When a test changed the schema, Reset makes the
-// database again, as the first call does.
 func Reset(t testing.TB, migrate func() error) {
 	t.Helper()
 	if schema != nil {
@@ -65,8 +52,6 @@ func Reset(t testing.TB, migrate func() error) {
 	schema = migrated
 }
 
-// emptyTables empties db, if its tables are want's: it reports false, with
-// nothing done, if a table of want is not there as want has it.
 func emptyTables(db string, want *tables) (bool, error) {
 	conn, err := open()
 	if err != nil {
@@ -111,7 +96,6 @@ func emptyTables(db string, want *tables) (bool, error) {
 	return true, nil
 }
 
-// readSchema reads db's tables and its schema_migrations.
 func readSchema(ctx context.Context, conn driver.Conn, db string) (*tables, error) {
 	rows, err := conn.Query(ctx, `
 		SELECT name, create_table_query, engine IN ('View', 'MaterializedView', 'Null', 'Dictionary')
@@ -143,8 +127,6 @@ func readSchema(ctx context.Context, conn driver.Conn, db string) (*tables, erro
 	return s, nil
 }
 
-// quote is name as an identifier: a materialized view's inner table has a
-// name such as .inner_id.<uuid>.
 func quote(name string) string {
 	return "`" + name + "`"
 }

@@ -52,7 +52,6 @@ func TestLoginPrintsOneWarningLineWhenTheServerVersionDiffers(t *testing.T) {
 		t.Errorf("warning: %q", line)
 	}
 
-	// One client warns once, whatever the number of calls.
 	api := w.api()
 	before := w.stderr.String()
 	for range 3 {
@@ -120,8 +119,6 @@ func TestLoginWithNoIngestURLAsksForIt(t *testing.T) {
 	if code := w.run("login", w.oauth.URL()); code != 2 {
 		t.Fatalf("exit %d, want 2\nstderr: %s", code, w.stderr)
 	}
-	// The Ingest URL is not always the Console URL's host at a known port
-	// (an HTTPS install has it at 4443), so the CLI does not guess it.
 	for _, want := range []string{"--ingest-url", "capture setup page"} {
 		if !strings.Contains(w.stderr.String(), want) {
 			t.Errorf("stderr has no %q: %s", want, w.stderr)
@@ -136,9 +133,6 @@ func TestLoginWithNoIngestURLAsksForIt(t *testing.T) {
 func TestLoginRefusesAnIngestURLThatIsNotHTTPS(t *testing.T) {
 	w := newWorld(t, acme)
 
-	// The access token goes to the Ingest URL, as to the Console URL.
-	// It must not carry credentials, a query or a fragment to the token's
-	// requests either.
 	for _, bad := range []string{"http://ingest.example.com", "http://10.100.0.3:4000", "ftp://ingest.example.com",
 		"https://user:pw@ingest.example.com", "https://ingest.example.com/?a=b", "https://ingest.example.com/#f"} {
 		if code := w.run("login", "--ingest-url", bad, w.oauth.URL()); code != 2 {

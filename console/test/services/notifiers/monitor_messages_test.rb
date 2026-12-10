@@ -3,8 +3,6 @@
 require "test_helper"
 require "webmock/minitest"
 
-# What each provider adapter sends for a Monitor's trigger, resolve and
-# matched Logs, from the Notification row MonitorEvaluation wrote.
 module Notifiers
   class MonitorMessagesTest < ActiveSupport::TestCase
     include ActionMailer::TestHelper
@@ -27,10 +25,6 @@ module Notifiers
       stub_request(:post, SLACK_URL).to_return(status: 200, body: "ok")
       stub_request(:post, PAGERDUTY_URL).to_return(status: 202, body: "{}")
     end
-
-    # -------------------------------------------------------------------------
-    # Slack
-    # -------------------------------------------------------------------------
 
     test "Slack: a trigger shows the value against the threshold and links to the explorer over the range read" do
       deliver(@slack, firing)
@@ -111,10 +105,6 @@ module Notifiers
         true
       end
     end
-
-    # -------------------------------------------------------------------------
-    # Comparing the change
-    # -------------------------------------------------------------------------
 
     test "Slack: a change trigger gives the number, its Baseline and the change, and links to both ranges" do
       deliver(@slack, row(IntegrationNotification::MONITOR_FIRING, GROUP, change_payload(120.0, 60.0)))
@@ -232,10 +222,6 @@ module Notifiers
       assert_match "Open the Baseline in the Logs explorer", mail.html_part.body.to_s
     end
 
-    # -------------------------------------------------------------------------
-    # PagerDuty
-    # -------------------------------------------------------------------------
-
     test "PagerDuty: a trigger and its resolve share the group's dedup key" do
       deliver(@pagerduty, firing)
       deliver(@pagerduty, resolved(value: 3))
@@ -272,10 +258,6 @@ module Notifiers
     ensure
       ENV["PAGERDUTY_EVENTS_URL"] = previous
     end
-
-    # -------------------------------------------------------------------------
-    # Email
-    # -------------------------------------------------------------------------
 
     test "Email: a trigger, a resolve and matched Logs each go to the mailer" do
       assert_enqueued_emails 3 do
@@ -329,7 +311,6 @@ module Notifiers
         "from" => "2026-10-17T11:44:00Z", "to" => "2026-10-17T11:59:00Z" }
     end
 
-    # A run comparing the change from the range just before: rises 50%.
     def change_payload(value, baseline)
       change = baseline.zero? ? (value.zero? ? 0.0 : nil) : (value - baseline) / baseline.abs * 100
       threshold_payload(value).merge("compare" => "change", "operator" => "rises", "threshold" => 50.0,

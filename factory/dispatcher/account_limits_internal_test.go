@@ -9,10 +9,6 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// The boundaries of the account-limit transitions that Seam 3 cannot
-// time: a stop before the end at the usage limit, and an account that
-// leaves the pool while a Run waits for it.
-
 func usageLimitEnd(at time.Time) dispatcherapi.ExecutionEnd {
 	return dispatcherapi.ExecutionEnd{Reason: dispatcherapi.EndUsageLimit, UsageLimitResetsAt: &at}
 }
@@ -36,12 +32,9 @@ func TestAStopBeforeTheEndAtTheUsageLimitWinsAndTheRunDoesNotSwitch(t *testing.T
 	if run := runState(t, d.store, "r-1"); run.State != dispatcherapi.StateStopped {
 		t.Errorf("the Run is %s, want stopped", run.State)
 	}
-	// A message continues the stopped Run on the free account.
 	if _, err := d.store.acceptMessage("7", "r-1", messenger, "Go on", w.clock()); err != nil {
 		t.Fatal(err)
 	}
-	// SolidTrace gets the events in order: each event of the end is there
-	// before the message's.
 	kinds := func() []string {
 		var list []string
 		for _, ev := range w.solidTrace.RunEvents() {
@@ -90,7 +83,6 @@ func TestWithTheWaitSettingARunWhoseAccountLeavesThePoolContinuesOnAFreeAccount(
 		t.Fatalf("with its account at its limit, %d Runs continued (%v)", n, err)
 	}
 
-	// The operator removes the account that the Run waits for.
 	if removed, err := d.store.removeAccount("pool-1"); !removed || err != nil {
 		t.Fatal(removed, err)
 	}
@@ -129,9 +121,6 @@ func TestTheResetTimeOfALimitIsInTheFutureAndAtMostAWeekAway(t *testing.T) {
 	}
 }
 
-// With the wait setting, only a queued Run that waits for its own account
-// switches: a queued Run with a dispatched Execution (it waits for a VM)
-// does not.
 func TestWithTheWaitSettingAQueuedRunWithADispatchedExecutionDoesNotSwitch(t *testing.T) {
 	w := newAdminWorld(t)
 	d := w.d
@@ -160,7 +149,6 @@ func TestWithTheWaitSettingAQueuedRunWithADispatchedExecutionDoesNotSwitch(t *te
 	}
 }
 
-// resetTimeOf is the reset time of the account's limit (nil: not at its limit).
 func resetTimeOf(t *testing.T, s *store, name string, now time.Time) *time.Time {
 	t.Helper()
 	list, err := s.accounts(now)
@@ -176,9 +164,6 @@ func resetTimeOf(t *testing.T, s *store, name string, now time.Time) *time.Time 
 	return nil
 }
 
-// A later limit end with an earlier reset time (the one-hour default when
-// the harness gives none) does not make a reset time that the harness
-// gave earlier shorter. A limit that has ended does not hold a new one.
 func TestALaterLimitWithAnEarlierResetTimeKeepsTheLaterResetTime(t *testing.T) {
 	w := newAdminWorld(t)
 	d := w.d
@@ -197,7 +182,6 @@ func TestALaterLimitWithAnEarlierResetTimeKeepsTheLaterResetTime(t *testing.T) {
 			t.Errorf("after a mark until +%v: at the limit until %v, want +%v", c.mark, got, c.want)
 		}
 	}
-	// Five hours on, the limit has ended: a new mark sets its own time.
 	later := now.Add(5 * time.Hour)
 	if err := d.MarkAtLimit("pool-1", later.Add(time.Hour)); err != nil {
 		t.Fatal(err)

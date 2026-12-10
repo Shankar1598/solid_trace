@@ -14,7 +14,6 @@ import (
 	"github.com/solidtrace/cli/signin"
 )
 
-// login signs in, stores the sign-in, and prints the engineer's notice.
 func login(ctx context.Context, args []string, env Env) int {
 	flags := flag.NewFlagSet("login", flag.ContinueOnError)
 	flags.SetOutput(env.Stderr)
@@ -40,7 +39,6 @@ func login(ctx context.Context, args []string, env Env) int {
 	store := env.store()
 	previous, err := store.Load()
 	if err != nil && !errors.Is(err, credentials.ErrNotSignedIn) {
-		// A file that we cannot use is replaced by the new sign-in.
 		previous = credentials.Credentials{}
 	}
 
@@ -108,8 +106,6 @@ func login(ctx context.Context, args []string, env Env) int {
 	return 0
 }
 
-// signIn uses the browser grant, or the device flow with --device, with no
-// browser on the machine, or when the browser does not open.
 func signIn(ctx context.Context, client *signin.Client, server signin.Server, device bool, env Env) (signin.Tokens, error) {
 	if !device && env.OpenBrowser != nil {
 		tokens, err := client.Browser(ctx, server, env.OpenBrowser, env.Stdout)
@@ -121,12 +117,6 @@ func signIn(ctx context.Context, client *signin.Client, server signin.Server, de
 	return client.Device(ctx, server, env.Stdout)
 }
 
-// ingestURL is --ingest-url, else the stored one for the same instance.
-// The CLI does not guess it from the Console URL: an install can have it
-// at another host or port (an HTTPS install has it at port 4443). The
-// login command on Console's capture setup page gives it. The access token
-// goes to it, so it must be https://, or http:// on a loopback host, as
-// the Console URL must.
 func ingestURL(flagValue, instance string, previous credentials.Credentials) (string, error) {
 	if flagValue != "" {
 		u, err := url.Parse(strings.TrimRight(strings.TrimSpace(flagValue), "/"))
@@ -151,7 +141,6 @@ func ingestURL(flagValue, instance string, previous credentials.Credentials) (st
 	return "", errors.New("give the Ingest URL with --ingest-url: the login command on Console's capture setup page has it")
 }
 
-// save replaces the stored sign-in, under the lock that a refresh takes.
 func save(ctx context.Context, store credentials.Store, c credentials.Credentials) error {
 	unlock, err := store.Lock(ctx)
 	if err != nil {
@@ -175,8 +164,6 @@ func keepOrganization(ctx context.Context, store credentials.Store, org agentapi
 	return store.Save(c)
 }
 
-// printNotice prints the engineer's notice: which repositories upload, to
-// which Organization, and that each member can read them.
 func printNotice(out io.Writer, list agentapi.CapturedRepositories) {
 	org := list.Organization.Name
 	fmt.Fprintf(out, "This sign-in is for the Organization %s (%s).\n\n", org, list.Organization.Slug)

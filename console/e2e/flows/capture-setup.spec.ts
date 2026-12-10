@@ -4,10 +4,6 @@ import { resolve } from 'node:path'
 import { ADMIN, ORG } from '../support/data'
 import { watchErrors } from '../support/screens'
 
-// Settings → Agent sessions → Capture setup gives an engineer two ways to set
-// up a machine: one command, and a prompt for Claude Code when the command
-// fails. Each copy button puts the text that the panel shows on the clipboard.
-
 test.use({ permissions: ['clipboard-read', 'clipboard-write'] })
 
 const rails = (code: string) =>
@@ -53,7 +49,6 @@ test('an engineer copies the one setup command, the install prompt and the page 
   await page.getByRole('button', { name: 'Copy link' }).click()
   expect(await clipboard(page)).toBe(`${origin}/${ORG}/settings/agent_sessions/setup`)
 
-  // The commands one by one stay closed until a click.
   const login = page.getByText(/^solidtrace login --ingest-url /)
   await expect(login).toBeHidden()
   await page.getByText('Install step by step', { exact: true }).click()

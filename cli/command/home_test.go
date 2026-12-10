@@ -10,8 +10,6 @@ import (
 	"github.com/solidtrace/cli/internal/fake"
 )
 
-// home runs bare solidtrace, and gives its stdout after the bin line. The
-// home view must exit 0, write nothing on stderr and send no request.
 func (w *world) home() string {
 	w.t.Helper()
 	before, stderr, requests := w.stdout.String(), w.stderr.String(), len(w.agent.AllRequests())

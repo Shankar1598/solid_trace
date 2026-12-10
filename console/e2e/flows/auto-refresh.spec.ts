@@ -3,15 +3,10 @@ import { ORG, PROJECT } from '../support/data'
 import { last24h, openLogs } from '../support/logs'
 import { watchErrors } from '../support/screens'
 
-// Auto-refresh: the Logs explorer and a new Dashboard run again every 15
-// seconds over a relative range, until another interval or Off is picked. The
-// page's clock is Playwright's, so the 15 seconds pass at once.
-
 const SOURCE = `['${PROJECT}']`
 
 const picker = (page: Page) => page.getByRole('combobox', { name: 'Auto-refresh' })
 
-/** Counts the requests whose URL matches `pattern` from now on. */
 function countRequests(page: Page, pattern: RegExp) {
   const seen = { count: 0 }
   page.on('request', request => {
@@ -34,14 +29,12 @@ test('the explorer runs again every 15s, and not once Off is picked', async ({ p
   const runs = countRequests(page, /\/logs\/query\?/)
   await page.clock.runFor('00:16')
   await expect.poll(() => runs.count).toBe(1)
-  // The run is quiet: the URL and the stream stay as they were.
   await expect(page).toHaveURL(/range=24h/)
 
   await choose(page, 'Off')
   await page.clock.runFor('00:31')
   expect(runs.count).toBe(1)
 
-  // The choice is kept in the browser.
   await page.reload()
   await expect(picker(page)).toHaveText(/Off/)
   expect(errors).toEqual([])
@@ -84,7 +77,6 @@ test('a new Dashboard runs its charts again every 15s', async ({ page }) => {
   await page.clock.runFor('00:16')
   await expect.poll(() => runs.count).toBe(1)
 
-  // Off is saved on the Dashboard: it stays off after a reload.
   await choose(page, 'Off')
   await page.reload()
   await expect(picker(page)).toHaveText(/Off/)

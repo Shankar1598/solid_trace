@@ -1,16 +1,8 @@
 # frozen_string_literal: true
 
-# Organization settings → Agent sessions: the turn-on of Agent sessions,
-# which makes the Organization's Agent Project, its captured repositories
-# and their task lists, through AgentSessionsSettings, its Artifact
-# Retention, and the forge tokens of the PR states. Each member
-# reads the page; only the Organization's Admins turn on and save, and
-# anyone else's write is 403. Someone outside the Organization gets 404
-# (set_current_org).
 class AgentSessionSettingsController < ApplicationController
   layout "dashboard"
 
-  # How many of the newest confirms the page lists.
   CONFIRMATIONS_SHOWN = 20
 
   before_action :set_current_org
@@ -21,21 +13,16 @@ class AgentSessionSettingsController < ApplicationController
     render inertia: "Settings/AgentSessions", props: page_props
   end
 
-  # The turn-on: makes the Agent Project with the captured repositories.
   def create
     answer AgentSessionsSettings.turn_on(organization: @current_org, user: current_user, entries: entries, confirmed: params[:confirmed]),
       "Agent sessions turned on"
   end
 
-  # A save of the captured repositories.
   def update
     answer AgentSessionsSettings.save(project: @current_org.agent_project, user: current_user, entries: entries,
       confirmed: params[:confirmed]), "Captured repositories saved"
   end
 
-  # A save of the captured repositories whose agents are told to keep their
-  # Agent tasks. No MCP tool names the captured repositories, so this
-  # switch stays with them in Console.
   def task_lists
     answer AgentSessionsSettings.save_task_lists(project: @current_org.agent_project,
       entries: entries(:task_list_repositories)), "Task lists saved"
@@ -46,10 +33,6 @@ class AgentSessionSettingsController < ApplicationController
       "Artifact Retention saved"
   end
 
-  # A save of the token with which Console reads the PR states of a forge
-  # (params[:forge]: bitbucket or github). The page never shows a token
-  # again. No MCP tool saves one: a secret stays out of an API token's
-  # reach.
   def forge_token
     answer AgentSessionsSettings.save_forge_token(project: @current_org.agent_project, forge: params[:forge],
       token: params[:token], email: params[:email]), "Token saved"
@@ -110,8 +93,6 @@ class AgentSessionSettingsController < ApplicationController
     }
   end
 
-  # Whether each forge token is set (never the token), the time of the
-  # newest good read, and how many PRs have an error.
   def pr_states(project)
     states = project.pull_request_states
     {

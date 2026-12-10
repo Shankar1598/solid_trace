@@ -45,8 +45,6 @@ func archiveOf(t *testing.T, files ...tarFile) *bytes.Buffer {
 	return &b
 }
 
-// extractIn extracts archive into dir, which it makes, and also gives the
-// paths that Extract gave.
 func extractIn(t *testing.T, archive io.Reader, dir string) ([]agentapi.ExtractedFile, []string, error) {
 	t.Helper()
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -75,7 +73,6 @@ func TestExtractGivesEachFileAndFolderThatItMakes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// artifacts/ was there before the extract.
 	want := []string{"s", "s/subagents", "s/subagents/a.jsonl", "artifacts/report.md"}
 	if strings.Join(given, " ") != strings.Join(want, " ") {
 		t.Errorf("given %v, want %v", given, want)

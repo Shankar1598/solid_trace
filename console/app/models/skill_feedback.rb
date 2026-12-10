@@ -1,20 +1,11 @@
 # frozen_string_literal: true
 
-# A Skill feedback report (GLOSSARY): a member's agent sends it through the
-# MCP server (submit_skill_feedback) when an output of a skill did not help
-# the person who read it. Every member of the Organization reads them
-# (list_skill_feedback). A member who leaves keeps their reports, as a
-# Comment's author does. A report is open until a member closes it, and
-# members add notes to it (update_skill_feedback).
 class SkillFeedback < ApplicationRecord
   KINDS = %w[missing_context wrong_claim unclear_word too_long other].freeze
-  # person: a person typed /solidtrace:skill-feedback or asked for feedback;
-  # agent: the agent started the skill by itself.
   TRIGGERS = %w[person agent].freeze
   STATUSES = %w[open closed].freeze
   SKILL_LENGTH = 100
   TEXT_LENGTH = 10_000
-  # An Agent session id, as Claude Code makes it.
   SESSION_ID = /\A\h{8}-\h{4}-\h{4}-\h{4}-\h{12}\z/
 
   belongs_to :organization

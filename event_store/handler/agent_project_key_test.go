@@ -12,10 +12,6 @@ import (
 	"go.opentelemetry.io/collector/pdata/pmetric/pmetricotlp"
 )
 
-// The Agent Project's key (key-agent, writeProjectKeys) works on the OTLP
-// routes only, and stores only the records of its Captured repository,
-// github.com/acme/shop.
-
 func TestTheAgentProjectsKeyIsRefusedOnTheRoutesThatAreNotOTLP(t *testing.T) {
 	const key = "?sentry_key=key-agent"
 	for _, c := range []logRouteCase{
@@ -36,9 +32,6 @@ func TestTheAgentProjectsKeyIsRefusedOnTheRoutesThatAreNotOTLP(t *testing.T) {
 	}
 }
 
-// sentRecord is one OTLP log record or metric data point of a request,
-// under a resource of its own: its own vcs.repository.url.full and its
-// resource's, each "" for none. Its name is its body or metric name.
 type sentRecord struct{ name, own, resource string }
 
 var agentRecords = []sentRecord{
@@ -92,10 +85,6 @@ func otlpMetricsOf(t *testing.T, records []sentRecord) []byte {
 	return body
 }
 
-// A record is kept only by its own vcs.repository.url.full: one on the
-// resource keeps none, as a sender can set it there for every record. The
-// records filtered out are not rejected. An ordinary Project's key stores
-// every record.
 func TestTheAgentProjectsKeyStoresOnlyTheOTLPRecordsOfACapturedRepository(t *testing.T) {
 	asProtobuf := map[string]string{"Content-Type": "application/x-protobuf"}
 	routes := []struct {
@@ -154,8 +143,6 @@ func TestTheAgentProjectsKeyStoresOnlyTheOTLPRecordsOfACapturedRepository(t *tes
 
 const capturedURL = "https://github.com/acme/shop"
 
-// storedAttributes are the Attributes of the stored Log with the message
-// given.
 func storedAttributes(t *testing.T, stored, message string) map[string]any {
 	t.Helper()
 	for _, line := range strings.Split(stored, "\n") {
@@ -171,9 +158,6 @@ func storedAttributes(t *testing.T, stored, message string) map[string]any {
 	return nil
 }
 
-// The JSON encoding of OTLP is filtered as protobuf is. A record whose vcs
-// is in the nested form only has no vcs.repository.url.full of its own,
-// so it is filtered out.
 func TestTheAgentProjectsKeyFiltersAJSONExportAndKeepsNoNestedRepository(t *testing.T) {
 	logs := plog.NewLogs()
 	logRecords := logs.ResourceLogs().AppendEmpty().ScopeLogs().AppendEmpty().LogRecords()
@@ -221,11 +205,6 @@ func TestTheAgentProjectsKeyFiltersAJSONExportAndKeepsNoNestedRepository(t *test
 	}
 }
 
-// The server, not the sender, puts each Log of the Agent Project's key in
-// its range: the file otel, which no read of Runs, of the Dispatcher's
-// Logs or of Agent sessions uses. A sender's file, from any layer, is
-// kept as original.file, and wins over the sender's own original.file. An
-// ordinary Project's key keeps the file as sent.
 func TestTheAgentProjectsKeyStoresEachRecordInTheFileOTel(t *testing.T) {
 	logs := plog.NewLogs()
 	onResource := logs.ResourceLogs().AppendEmpty()

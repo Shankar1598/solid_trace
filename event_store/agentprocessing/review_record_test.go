@@ -10,18 +10,6 @@ import (
 	"github.com/solidtrace/event_store/storage"
 )
 
-// The Review record of a PR (ADR 0024): solidtrace review final writes the
-// record to a file in the Agent session's own folder, and capture uploads
-// it. Before that, the open-pr and update-pr skills ended their final reply
-// with the record in a solidtrace-pr-record block. The parse keeps a record
-// file of the main Agent session, and the last block of an assistant line
-// of the main transcript, when it is a record of version 2 in valid JSON,
-// all of it, with its place and the counts that the Review records page
-// lists.
-
-// reviewRecord is a record of version 2 with four findings, one by each
-// kind of finder, and three confirmations: given, not given, and with no
-// answer.
 const reviewRecord = `{"version":2,"sessions":[{"id":"s1","title":"Cart page & <checkout>"}],"pr":"https://github.com/acme/shop/pull/7","round":2,` +
 	`"story":{"started_from":"Add a cart page…"},"reviews":[],` +
 	`"findings":[{"id":"1.F1","found_by":{"kind":"reviewer","name":"tests"},"outcome":"fixed"},` +
@@ -46,7 +34,6 @@ func finalReply(record string) string {
 	return reply("The PR is https://github.com/acme/shop/pull/7.\n\n```solidtrace-pr-record\n" + record + "\n```\n")
 }
 
-// recordsOf parses the units as one range and gives their Review records.
 func recordsOf(units ...storage.AgentFileUnit) []storage.ReviewRecord {
 	_, _, records, _ := parseUnits(units, 30, parseState{})
 	return records
@@ -146,7 +133,6 @@ func TestEachFinalReplyOfAnAgentSessionIsARecordAndAParseAgainGivesTheSameRows(t
 	}
 }
 
-// recordFile is the unit of a whole file at path of the Agent session.
 func recordFile(path string, version uint32, body string) storage.AgentFileUnit {
 	return storage.AgentFileUnit{
 		SessionID: titleSession, Path: path, Version: version, ContentHash: "sha256:x", Bytes: []byte(body),
@@ -155,7 +141,6 @@ func recordFile(path string, version uint32, body string) storage.AgentFileUnit 
 	}
 }
 
-// largeRecord is reviewRecord with findings past 150 KB.
 func largeRecord() string {
 	finding := `{"id":"F","found_by":{"kind":"reviewer"},"scenario":"` + strings.Repeat("The total is wrong with a coupon. ", 30) + `","outcome":"fixed"},`
 	return strings.Replace(reviewRecord, `"findings":[`, `"findings":[`+strings.Repeat(finding, 150), 1)

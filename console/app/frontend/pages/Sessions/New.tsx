@@ -16,15 +16,6 @@ import {
   type PasskeyOfferHere,
 } from '@/lib/passkeys'
 
-// Sign-up is offered only while RegistrationsController allows it: on an
-// install with users, once the operator has opened it. The Session lasts 24
-// hours, or 7 days with Remember me, which is unticked so that a shared
-// computer gets the shorter one.
-//
-// Where Passkeys work here, "Sign in with a passkey" and the email field's
-// autofill sign in with one alone, with the same Remember me
-// (PasskeySignInsController); opened at another address, the page says
-// where they work.
 export default function Login({ sign_up_allowed, passkey_offer }: { sign_up_allowed: boolean, passkey_offer: PasskeyOfferHere }) {
   const { data, setData, post, processing, errors } = useForm({
     email: '',
@@ -40,7 +31,6 @@ export default function Login({ sign_up_allowed, passkey_offer }: { sign_up_allo
   const passkeysHere = passkey_offer.here && passkeysSupported()
   const [passkeyBusy, setPasskeyBusy] = useState(false)
   const [passkeyError, setPasskeyError] = useState<string | null>(null)
-  // Read when the Passkey answers, which may be long after the page loaded.
   const rememberMe = useRef(data.remember_me)
   rememberMe.current = data.remember_me
   const autofill = useRef<AbortController | null>(null)
@@ -53,7 +43,6 @@ export default function Login({ sign_up_allowed, passkey_offer }: { sign_up_allo
     if (!passkeyCancelled(error)) setPasskeyError(error instanceof Error ? error.message : "That Passkey didn't work.")
   }
 
-  // The email field's autofill offers the user's Passkeys, where the browser can.
   useEffect(() => {
     if (!passkeysHere) return
     const controller = new AbortController()

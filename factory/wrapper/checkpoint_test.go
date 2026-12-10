@@ -13,11 +13,6 @@ import (
 	"github.com/solidtrace/factory/internal/factorytest"
 )
 
-// The checkpoint and the preemption handler's save, through the
-// Dispatcher, a wrapper and the fake Forge.
-
-// shellStep is a step that runs command in the agent's checkout, then
-// touches a file; the wait waits for that file.
 func shellStep(t *testing.T, command string) (step string, wait func()) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "done")
@@ -29,8 +24,6 @@ func shellStep(t *testing.T, command string) (step string, wait func()) {
 	}
 }
 
-// wipRefOf waits until the fake Forge has the ref at a commit that is not
-// old, and gives the commit.
 func wipRefOf(t *testing.T, env *factorytest.Env, ref, old string) string {
 	t.Helper()
 	var commit string
@@ -45,7 +38,6 @@ func wipRefOf(t *testing.T, env *factorytest.Env, ref, old string) string {
 var reasonOf = regexp.MustCompile(`^WIP \[skip ci\]: saved by the factory at \d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ, ` +
 	`Run (\S+), Execution (\S+), reason ([a-z -]+)\. Not reviewed\.$`)
 
-// wipReason checks the WIP commit's message and gives its reason.
 func wipReason(t *testing.T, env *factorytest.Env, commit, run, execution string) string {
 	t.Helper()
 	message := strings.TrimSpace(env.Forge.Git("example/shop", "log", "-1", "--format=%s", commit))
@@ -156,8 +148,6 @@ func TestACheckpointIntervalOf0SavesNothing(t *testing.T) {
 	}
 }
 
-// A forge that refuses refs outside refs/heads gets the save in
-// refs/heads/agent-wip/<run id>.
 func TestTheSaveFollowsTheForgesPlaceOfTheWIPRefs(t *testing.T) {
 	env, ana := newEnv(t)
 	env.Config.WIPRefs = forge.WIPInBranches

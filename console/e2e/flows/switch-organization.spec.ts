@@ -4,10 +4,6 @@ import { resolve } from 'node:path'
 import { MEMBER, ORG, logsPath } from '../support/data'
 import { watchErrors } from '../support/screens'
 
-// A user in two Organizations switches between them from the sidebar header
-// and the command palette, and `/` follows the last one they opened. Each run
-// makes its own user and second Organization, and deletes them after.
-
 const stamp = Date.now()
 const email = `flow-switch-${stamp}@solidtrace.local`
 const password = 'password-1'
@@ -49,23 +45,19 @@ test('a user in two Organizations switches from Logs, keeps it on /, and jumps b
   const errors = watchErrors(page)
   await signIn(page, { email, password })
 
-  // From a Project's Logs, the header lists both, the current one marked.
   await page.goto(logsPath('?range=1h'))
   await page.getByRole('button', { name: 'Switch Organization' }).click()
   await expect(page.getByRole('menuitem')).toHaveText([name, 'SolidTrace Org'])
   await expect(page.getByRole('menuitem', { name: 'SolidTrace Org' })).toHaveAttribute('aria-current', 'page')
   await expect(page.getByRole('menuitem', { name })).not.toHaveAttribute('aria-current')
 
-  // Picking the other lands on its Logs.
   await page.getByRole('menuitem', { name }).click()
   await page.waitForURL(url => url.pathname === `/${slug}/projects/${project}/logs`)
   await expect(page.getByRole('button', { name: 'Switch Organization' })).toContainText(name)
 
-  // `/` keeps them there.
   await page.goto('/')
   await page.waitForURL(url => url.pathname === `/${slug}/overview`)
 
-  // Picking the current one only closes the menu, without a visit.
   const visits: string[] = []
   const onRequest = (r: { url(): string; headers(): Record<string, string> }) => {
     const headers = r.headers()
@@ -80,7 +72,6 @@ test('a user in two Organizations switches from Logs, keeps it on /, and jumps b
   expect(visits).toEqual([])
   await expect(page.getByRole('button', { name: 'Switch Organization' })).toContainText(name)
 
-  // The palette's Organizations group lists only the other one, and jumps back.
   await page.keyboard.press('Control+k')
   await expect(palette(page)).toBeVisible()
   const group = palette(page).getByRole('group', { name: 'Organizations' })

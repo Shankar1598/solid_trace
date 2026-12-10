@@ -1,5 +1,5 @@
 import { usePage } from '@inertiajs/react'
-import { FileText, Film, ImageOff } from 'lucide-react'
+import { AppWindow, FileText, Film, ImageOff } from 'lucide-react'
 import { ArtifactViewer } from '@/components/ArtifactViewer'
 import { cn } from '@/lib/utils'
 import { artifactBytesPath, artifactKind, artifactPath, artifactTitle, isPlainClick, type Artifact } from '@/lib/artifacts'
@@ -12,6 +12,13 @@ export function ArtifactThumb({ file, className }: { file: Artifact; className?:
   switch (artifactKind(file).kind) {
     case 'deleted': return <span className={mark} title="Deleted" data-mark="deleted"><ImageOff className="h-4 w-4" aria-hidden /></span>
     case 'video': return <span className={mark} title="Video" data-mark="video"><Film className="h-4 w-4" aria-hidden /></span>
+    case 'html':
+      return (
+        <span className={cn(mark, 'flex-col gap-1')} title="Page" data-mark="html">
+          <AppWindow className="h-4 w-4" aria-hidden />
+          <span className="font-mono text-xs">{bytesText(file.byte_size)}</span>
+        </span>
+      )
     case 'text':
       return (
         <span className={cn(mark, 'flex-col gap-1')} title="Text" data-mark="text">
@@ -23,12 +30,6 @@ export function ArtifactThumb({ file, className }: { file: Artifact; className?:
   }
 }
 
-/**
- * The tiles of some Artifacts, each a link to its page, and their
- * popup. A plain click opens the file in the popup (`openId`), whose
- * Previous and Next move through these files only; a click with Cmd,
- * Ctrl, Shift or the middle button opens its page, as a link does.
- */
 export function ArtifactStrip({ files, openId, onOpenChange }: {
   files: Artifact[]
   openId: string | null
@@ -60,7 +61,6 @@ export function ArtifactStrip({ files, openId, onOpenChange }: {
   )
 }
 
-/** The Artifacts of a page, as a strip under a heading. */
 export function ArtifactList({ files, openId, onOpenChange }: {
   files: Artifact[]
   openId: string | null

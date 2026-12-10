@@ -2,15 +2,11 @@
 
 require "test_helper"
 
-# Two-factor with an Authenticator app, through Console's pages: setting it
-# up on its set-up page, the second step of signing in, and removing it.
-# Codes are computed from the secret the set-up page shows, as the app would.
 class TwoFactorTest < ActionDispatch::IntegrationTest
   include IntegrationTestHelper
   include TwoFactorTestHelper
   include SessionCookieHelper
 
-  # Time stands still unless a test moves it, so a code's step is certain.
   setup do
     freeze_time
     @user = create(:user, email: "ada@example.com")
@@ -22,12 +18,10 @@ class TwoFactorTest < ActionDispatch::IntegrationTest
     assert_match %r{\A<svg}, page["qr_code"]
     assert_match %r{\Aotpauth://totp/SolidTrace:ada%40example\.com\?secret=#{page["secret"]}&issuer=SolidTrace\z}, page["uri"]
 
-    # Not confirmed yet: the password alone still signs in.
     delete session_url
     post login_url, params: { email: @user.email, password: "password" }
     assert_redirected_to root_url
 
-    # The page keeps the secret being set up, so a reload shows the same one.
     assert_equal page["secret"], set_up_page["secret"]
     post authenticator_app_url, params: { code: code_for(page["secret"]), proof: { password: "password" } }
     assert_redirected_to recovery_codes_url
@@ -86,7 +80,6 @@ class TwoFactorTest < ActionDispatch::IntegrationTest
   test "a code is accepted for one step either side of now, not two" do
     secret = with_authenticator_app
 
-    # Each try is minutes after the last, so no step was accepted before.
     [ -30, 30 ].each do |drift|
       travel 2.minutes
       start_sign_in
@@ -219,7 +212,6 @@ class TwoFactorTest < ActionDispatch::IntegrationTest
     assert_redirected_to recovery_codes_url
     assert_equal overview_path(org_slug: organization.slug), recovery_codes_page["continue_to"]
 
-    # Another's Organization isn't named or returned to.
     get new_authenticator_app_url(org: create(:organization).slug)
     assert_redirected_to user_url(org_slug: organization.slug)
   end

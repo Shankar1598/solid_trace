@@ -3,11 +3,6 @@
 require "test_helper"
 require "webmock/minitest"
 
-# list_agent_sessions and get_agent_session: the Agent sessions of an
-# Organization's Agent Project, as the Agent sessions page lists them, and
-# one Agent session's header and a page of its timeline, as the Agent
-# session page shows them. EventStore's answers are stubbed in the shape of
-# its POST /api/:project_id/agent-sessions and /agent-sessions/:id.
 class McpAgentSessionToolsTest < ActiveSupport::TestCase
   include McpTestHelper
 
@@ -32,8 +27,6 @@ class McpAgentSessionToolsTest < ActiveSupport::TestCase
     create(:project, organization: create(:organization, slug: "theirs"), slug: "secret")
     travel_to Time.utc(2026, 10, 3, 12, 0, 0)
   end
-
-  # list_agent_sessions
 
   test "list_agent_sessions lists the last 7 days' Agent sessions with the person or the Run, the totals, and links" do
     asked = stub_list(from: "2026-09-26T12:00:00.000Z", to: "2026-10-03T12:00:00.000Z")
@@ -187,8 +180,6 @@ class McpAgentSessionToolsTest < ActiveSupport::TestCase
     assert_match "EventStore can't read the Agent sessions", got.text
   end
 
-  # get_agent_session
-
   test "get_agent_session answers the header, the subagents and one page of the timeline, and links to its page" do
     asked = stub_session(body: { limit: 50 })
 
@@ -340,8 +331,6 @@ class McpAgentSessionToolsTest < ActiveSupport::TestCase
     assert got.error?
     assert_match "Try again shortly", got.text
   end
-
-  # Both
 
   test "a user who is not a member of the Organization gets an error, and EventStore is not asked" do
     outsider = create(:user)

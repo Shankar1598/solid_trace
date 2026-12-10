@@ -4,17 +4,6 @@ import { ADMIN, ORG, PROJECT } from '../support/data'
 import { factoryFlow } from '../support/factoryFlow'
 import { rails } from '../support/rails'
 
-// A probe, not a regular flow: the server time of the Factory memory list
-// with 3 Projects × 200 files, against the Review records page on the same
-// stack. It fails above 300 ms. An absolute time is not stable on a loaded
-// runner, so the probe runs only with FACTORY_MEMORY_PERF=1:
-//
-//   FACTORY_MEMORY_PERF=1 .claude/skills/verify-solidtrace/bin/verify flow -- e2e/flows/factory-memory-perf.spec.ts
-//
-// It makes the Projects <PROJECT>-memory-2 and -memory-3, and deletes them
-// at the end. The memory files are in the flow stack's Dispatcher, which
-// stops with the probe.
-
 const ENTRY = 'flows.example/flowteam/*'
 const flow = factoryFlow('factory-memory-perf', ENTRY)
 const SLUGS = [PROJECT, `${PROJECT}-memory-2`, `${PROJECT}-memory-3`]
@@ -37,7 +26,6 @@ test.afterAll(async () => {
   await flow.stop()
 })
 
-// The time of Console's controller action, from its Server-Timing header.
 async function serverTime(page: Page, path: string): Promise<number> {
   const response = await page.request.get(path)
   expect(response.status(), path).toBe(200)
@@ -63,7 +51,6 @@ test('the list page answers within 300 ms with 3 Projects of 200 files each', as
     r = solidtrace(admin(), ['projects', 'set', slug, '--repository', `bitbucket.org/example/${slug}`, '--connection', 'forge', ...dispatcher])
     expect(r.code, r.out + r.err).toBe(0)
   }
-  // 600 files through the Dispatcher's API, 8 at a time, with one factory token of the admin.
   const made = rails(`
     org = Organization.find_by!(slug: ${JSON.stringify(ORG)})
     token = Oauth::ConsoleToken.issue(user: User.find_by!(email: ${JSON.stringify(ADMIN.email)}), organization: org)
@@ -93,7 +80,6 @@ test('the list page answers within 300 ms with 3 Projects of 200 files each', as
   await page.goto(`/${ORG}/factory_memory`)
   await expect(page.locator('tr[data-memory]')).toHaveCount(600)
 
-  // The baseline first: the Review records page on the same stack.
   const times = async (path: string) => {
     await serverTime(page, path)
     const all: number[] = []

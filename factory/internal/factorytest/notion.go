@@ -8,14 +8,8 @@ import (
 	"github.com/solidtrace/factory/internal/fakenotion"
 )
 
-// NotionToken is the integration token of the Notion connection with
-// name.
 func NotionToken(name string) string { return "ntn_fake_" + strings.ReplaceAll(name, "-", "_") }
 
-// NotionConnection makes a Notion connection with name for the database
-// of the fake Notion, as an Admin, with secret as its webhook secret (""
-// is none). Its token is NotionToken(name), which the fake Notion accepts.
-// It returns the path of its webhook URL, such as /webhooks/notion/<id>.
 func (e *Env) NotionConnection(name, secret, database string) string {
 	e.t.Helper()
 	e.Notion.Token(NotionToken(name))
@@ -45,7 +39,6 @@ func (e *Env) NotionConnection(name, secret, database string) string {
 	return path
 }
 
-// NotionWebhook sends a Notion event to path, signed with secret.
 func (e *Env) NotionWebhook(path, secret string, body []byte) Answer {
 	e.t.Helper()
 	return e.Webhook(path, fakenotion.Delivery(secret, body), body)

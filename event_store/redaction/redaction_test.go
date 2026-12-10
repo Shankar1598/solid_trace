@@ -11,8 +11,6 @@ import (
 	"github.com/solidtrace/event_store/redaction"
 )
 
-// The default patterns follow the rule that Console applies to the extra
-// ones, so no default replacement can break a JSON line.
 func TestEachDefaultPatternPassesTheCheck(t *testing.T) {
 	for _, p := range redaction.Defaults {
 		if err := redaction.Check(p.Expr); err != nil {
@@ -37,7 +35,6 @@ func TestFollowerFailsWhenTheExtraPatternsCannotBeRead(t *testing.T) {
 	}
 }
 
-// The character before an app password is read as JSON text decodes it.
 func TestAppPasswordStartsAWordAfterAJSONEscape(t *testing.T) {
 	app := "ATBB" + strings.Repeat("aB3", 10)
 	set, err := redaction.New(nil)
@@ -47,8 +44,6 @@ func TestAppPasswordStartsAWordAfterAJSONEscape(t *testing.T) {
 	for before, replaced := range map[string]bool{
 		`\n`: true, `\r`: true, `\t`: true, `\b`: true, `\f`: true, `\\\n`: true,
 		`\u002b`: true, `\u002B`: true, `\u00e9`: true,
-		// Ł and ş are letters, but not word characters of \b: their low
-		// bytes (A, _) are.
 		`\u0141`: true, `\u015f`: true,
 		`\\n`: false, `\u0041`: false, `\u005f`: false, `\\u002b`: false, `n`: false,
 	} {
@@ -64,9 +59,6 @@ func TestAppPasswordStartsAWordAfterAJSONEscape(t *testing.T) {
 	}
 }
 
-// Each default pattern replaces a credential of its shortest length, and
-// leaves the same text with one character less. The prefixes are joined at
-// run time, so that the source holds no text in a credential's format.
 func TestEachDefaultPatternHasItsMinimumLength(t *testing.T) {
 	set, err := redaction.New(nil)
 	if err != nil {
@@ -96,8 +88,6 @@ func TestEachDefaultPatternHasItsMinimumLength(t *testing.T) {
 	}
 }
 
-// A match that starts inside a \uXXXX escape keeps the escape, so the line
-// still decodes to the same characters where nothing was matched.
 func TestMatchInsideAUnicodeEscapeKeepsTheEscape(t *testing.T) {
 	set, err := redaction.New([]string{`[a-z0-9]{6,}`})
 	if err != nil {
@@ -114,8 +104,6 @@ func TestMatchInsideAUnicodeEscapeKeepsTheEscape(t *testing.T) {
 	}
 }
 
-// Check reads a literal as it is because no other character folds to a
-// quote or a backslash. If Unicode adds such a fold, Check must fold too.
 func TestNoCharacterFoldsToAQuoteOrABackslash(t *testing.T) {
 	for _, r := range []rune{'"', '\\'} {
 		if f := unicode.SimpleFold(r); f != r {
@@ -124,8 +112,6 @@ func TestNoCharacterFoldsToAQuoteOrABackslash(t *testing.T) {
 	}
 }
 
-// A character class that starts or ends on the quote or the backslash
-// can match it.
 func TestCheckRefusesAClassThatStartsOrEndsOnAQuoteOrABackslash(t *testing.T) {
 	for _, expr := range []string{
 		`[!-"]`, `["-#]`, `[#-\\]`, `[\\-^]`, `[^a-z]`, `[^ ]`, `(?i)"`, `(?i)\\`, `(?i)[!-"]`,

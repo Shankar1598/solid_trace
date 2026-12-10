@@ -10,7 +10,6 @@ import { copyText } from '@/components/copyText'
 import { cn } from '@/lib/utils'
 import { SharedProps } from '@/types'
 
-// Organization settings → Agent sessions → Capture setup (CaptureSetupsController).
 interface CaptureSetupProps {
   on: boolean
   captured_repositories: string[]
@@ -35,8 +34,6 @@ interface CaptureSetupProps {
 const DOCS = 'https://github.com/Shankar1598/solid_trace/blob/main/docs/agent-sessions.md'
 const LINK = 'underline underline-offset-4'
 
-// A block of text to copy: a command or a settings file. Long lines wrap, so
-// the block never scrolls sideways on a phone.
 function Snippet({ code, what }: { code: string; what: string }) {
   return (
     <div className="flex items-start border bg-muted/40">
@@ -55,8 +52,6 @@ function Snippet({ code, what }: { code: string; what: string }) {
   )
 }
 
-// One way to set up the machine: an outlined panel with its text to copy and
-// one primary button that copies it.
 function Method({ title, badge, description, children, copy, className }: {
   title: string
   badge?: ReactNode
@@ -82,7 +77,6 @@ function Method({ title, badge, description, children, copy, className }: {
   )
 }
 
-// A part of the page that most readers skip: closed until a click.
 function Disclosure({ title, description, children }: { title: string; description: string; children: ReactNode }) {
   return (
     <details className="group mt-6 border-t pt-6">
@@ -114,7 +108,6 @@ export default function SettingsCaptureSetup(props: CaptureSetupProps) {
   const { current_org } = usePage<SharedProps>().props
   const settingsPath = `/${current_org!.slug}/settings/agent_sessions`
   const settingsLink = <Link href={settingsPath} className={LINK}>Agent sessions</Link>
-  // A development build installs the newest release (CaptureSetup.setup_command).
   const release = props.version_note ? 'the newest release' : props.version
 
   return (

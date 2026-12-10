@@ -11,26 +11,18 @@ import (
 	"time"
 )
 
-// machineNotice is the Machine notice interface: it tells the wrapper
-// that the machine will be taken back.
 type machineNotice interface {
-	// Wait returns nil when the machine will be taken back, or the
-	// context's error when ctx ends first.
 	Wait(ctx context.Context) error
-	// Preempted reads the notice one time.
 	Preempted(ctx context.Context) (bool, error)
 }
 
-// Machine notice kinds (EnvMachineNotice).
 const (
 	noticeGCE  = "gce"
 	noticeNone = "none"
 )
 
-// defaultMetadataURL is the GCE metadata server's root.
 const defaultMetadataURL = "http://metadata.google.internal/computeMetadata/v1/"
 
-// noNotice is the Machine notice of a machine that has no such signal.
 type noNotice struct{}
 
 func (noNotice) Wait(ctx context.Context) error {
@@ -44,12 +36,10 @@ func (noNotice) Preempted(context.Context) (bool, error) { return false, nil }
 // taken back. Wait reads it one time, then waits for a change with
 // wait_for_change, and asks again after a timeout or an error.
 type gceNotice struct {
-	url  string
-	http *http.Client
-	log  io.Writer
-	// retry is the wait after an error.
-	retry time.Duration
-	// waitFor is the timeout_sec of a wait for a change.
+	url     string
+	http    *http.Client
+	log     io.Writer
+	retry   time.Duration
 	waitFor time.Duration
 }
 
@@ -64,7 +54,6 @@ func newGCENotice(metadataURL string, log io.Writer) *gceNotice {
 		retry: 5 * time.Second, waitFor: 60 * time.Second}
 }
 
-// read is one request; wait asks for a change from etag.
 func (g *gceNotice) read(ctx context.Context, wait bool, etag string) (preempted bool, newETag string, err error) {
 	target := g.url
 	limit := 5 * time.Second
@@ -135,7 +124,6 @@ func (g *gceNotice) Wait(ctx context.Context) error {
 	}
 }
 
-// newMachineNotice is the Machine notice of the configuration.
 func newMachineNotice(cfg config, log io.Writer) (machineNotice, error) {
 	switch cfg.machineNotice {
 	case noticeGCE:

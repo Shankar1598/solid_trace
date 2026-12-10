@@ -16,10 +16,6 @@ import (
 	"github.com/solidtrace/factory/internal/fakeharness"
 )
 
-// The test binary is also the wrapper, the harness and the agent's
-// solidtrace CLI (see factorytest.Executions).
-// lockedBuilder holds what wrapper.Main writes to its stderr. The wrapper
-// writes to it from more than one goroutine, as os.Stderr allows.
 type lockedBuilder struct {
 	mu sync.Mutex
 	b  strings.Builder
@@ -42,18 +38,13 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// Lines of the agent's scripts (fakeharness streams).
 const (
-	// takeTask waits for the wrapper's task and gives its replay echo.
-	takeTask = `{"fake":"await_message"}`
-	// waitForEnd waits between turns until the wrapper closes stdin.
+	takeTask   = `{"fake":"await_message"}`
 	waitForEnd = `{"fake":"await_message"}`
 	reply      = `{"type":"assistant","message":{"id":"msg_01Thin","type":"message","role":"assistant","model":"claude-haiku-5-5","content":[{"type":"text","text":"Done."}],"stop_reason":"end_turn"},"parent_tool_use_id":null,"session_id":"","uuid":""}`
 	result     = `{"type":"result","subtype":"success","is_error":false,"num_turns":1,"result":"Done.","stop_reason":"end_turn","session_id":"","uuid":"","total_cost_usd":0}`
 )
 
-// initLine is the recorded init event, with AskUserQuestion among the
-// tools, as Claude Code offers it with no --disallowedTools.
 func initLine(t *testing.T) string {
 	t.Helper()
 	stream, err := fakeharness.Stream("turn-with-tool-call")
@@ -72,20 +63,16 @@ func initLine(t *testing.T) string {
 	return ""
 }
 
-// shell is a step that runs a shell command, as the agent's Bash tool
-// does.
 func shell(command string) string {
 	b, _ := json.Marshal(map[string]any{"fake": "run", "args": []string{"sh", "-c", command}})
 	return string(b)
 }
 
-// reportStep is a step that runs 'solidtrace report' with args.
 func reportStep(args ...string) string {
 	b, _ := json.Marshal(map[string]any{"fake": "run", "args": append([]string{"solidtrace", "report"}, args...)})
 	return string(b)
 }
 
-// gate is a step that waits until the test opens the gate.
 func gate(t *testing.T) (step string, open func()) {
 	path := filepath.Join(t.TempDir(), "open")
 	return shell("while [ ! -e " + path + " ]; do sleep 0.02; done"), func() {
@@ -104,7 +91,6 @@ func newEnv(t *testing.T) (*factorytest.Env, *factorytest.Person) {
 
 var queuedLine = regexp.MustCompile(`(?m)^Run (\S+) is queued\.$`)
 
-// start runs 'solidtrace start' for the Project shop, and gives the Run id.
 func start(t *testing.T, env *factorytest.Env, p *factorytest.Person, prompt string) string {
 	t.Helper()
 	got := p.CLI("start", "--dispatcher", env.URL(), "--project", "shop", prompt)
@@ -126,8 +112,6 @@ func getRun(t *testing.T, p *factorytest.Person, id string) dispatcherapi.Run {
 	return run
 }
 
-// waitFor waits until the Run is in state and each of its Executions has
-// ended, or the Run's state is want and ended is false.
 func waitFor(t *testing.T, env *factorytest.Env, p *factorytest.Person, id, state string) dispatcherapi.Run {
 	t.Helper()
 	deadline := time.Now().Add(30 * time.Second)
@@ -165,8 +149,6 @@ func onlyExecution(t *testing.T, run dispatcherapi.Run) dispatcherapi.Execution 
 func TestARunIsRunningWhenItsExecutionStartsAndDoneWhenTheAgentReportsDone(t *testing.T) {
 	env, ana := newEnv(t)
 	wait, open := gate(t)
-	// The agent checks that it works on the Run's branch, from the base branch, in a clone whose
-	// remote URL holds no token, then reports.
 	env.Runner.Agent(takeTask, initLine(t), wait,
 		shell(`test -f README.md && git rev-parse --abbrev-ref HEAD | grep -q "^agent/" && git merge-base --is-ancestor origin/main HEAD && `+
 			`! git remote get-url origin | grep -q @ && `+

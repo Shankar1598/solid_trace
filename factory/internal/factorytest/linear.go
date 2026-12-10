@@ -12,9 +12,6 @@ import (
 	"github.com/solidtrace/factory/internal/fakelinear"
 )
 
-// LinearCLI runs the solidtrace CLI with stdin as its input, on a machine
-// whose browser approves on the fake Linear (Env.Linear) and whose CLI
-// opens the fake's approval page.
 func (p *Person) LinearCLI(stdin string, args ...string) Result {
 	return p.runCLI("", stdin, func(env *command.Env) {
 		env.OpenBrowser = p.env.Linear.Browser
@@ -22,8 +19,6 @@ func (p *Person) LinearCLI(stdin string, args ...string) Result {
 	}, args...)
 }
 
-// LinearCallbackPort registers the callback URL of a free loopback port in
-// the fake Linear's app, and gives the port, for the CLI's --port.
 func (e *Env) LinearCallbackPort() string {
 	e.t.Helper()
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
@@ -36,9 +31,6 @@ func (e *Env) LinearCallbackPort() string {
 	return port
 }
 
-// LinearConnection installs the fake Linear's app as the connection with
-// name, as an Admin with the CLI, with secret as its webhook secret ("" is
-// none). It returns the path of its webhook URL.
 func (e *Env) LinearConnection(name, secret string) string {
 	e.t.Helper()
 	port := e.LinearCallbackPort()
@@ -72,11 +64,8 @@ func (e *Env) LinearConnection(name, secret string) string {
 	return path
 }
 
-// Dispatcher is the running Dispatcher.
 func (e *Env) Dispatcher() *dispatcher.Dispatcher { return e.current.Load() }
 
-// LinearWebhook sends a Linear webhook of the kind (Issue, Comment) about
-// the issue to path, at the clock's time, signed with secret.
 func (e *Env) LinearWebhook(path, secret, delivery, kind, issueID string) Answer {
 	e.t.Helper()
 	header, body := fakelinear.Webhook(secret, delivery, kind, issueID, e.Clock.Now())

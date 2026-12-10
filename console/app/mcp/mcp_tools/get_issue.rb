@@ -1,16 +1,10 @@
 # frozen_string_literal: true
 
 module McpTools
-  # An Issue with one of its Events and its comments, as its page shows them.
-  # The Event comes from EventStore, as IssuesController#load_events reads
-  # it; while EventStore can't read Events, the Issue still answers, saying
-  # why its Event is left out.
   class GetIssue < Base
     include IssueTool
 
     COMMENTS_SHOWN = 20
-    # How far either side of the Event's time the query_logs hint reads its
-    # trace's Logs.
     TRACE_LOGS_AROUND = 1.hour
 
     description "Gives an Issue and one of its Events, its latest unless event names another: the exception's type and value " \
@@ -43,8 +37,6 @@ module McpTools
       { event: nil, events_unavailable: EventStore.events_unavailable_text(e) }
     end
 
-    # The query_logs arguments that read the Logs of the Event's trace, in
-    # its Project, around its time.
     def trace_logs(event)
       return unless event[:trace_id] && event[:time]
 

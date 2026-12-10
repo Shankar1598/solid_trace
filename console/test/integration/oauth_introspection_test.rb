@@ -3,10 +3,6 @@
 require "test_helper"
 require "request_log"
 
-# Token introspection (RFC 7662), as a service does it: it holds its own
-# API token, gets a token from a user, and asks Console who the token acts
-# as. One answer shape for an OAuth access token and an API token; every
-# other token is only active: false.
 class OauthIntrospectionTest < ActionDispatch::IntegrationTest
   include IntegrationTestHelper
   include PasskeyTestHelper
@@ -23,8 +19,6 @@ class OauthIntrospectionTest < ActionDispatch::IntegrationTest
     _, @caller = ApiToken.issue!(user: service, name: "Service")
     open_console_at
   end
-
-  # API tokens
 
   test "an active API token answers its user, every Organization with the role, mcp, the MCP server and no expiry" do
     token, secret = ApiToken.issue!(user: @user, name: "Laptop")
@@ -61,8 +55,6 @@ class OauthIntrospectionTest < ActionDispatch::IntegrationTest
     assert_equal [ "acme" ], response.parsed_body["organizations"].pluck("slug")
   end
 
-  # The MCP server refuses a token in such an Organization (McpTools::Base),
-  # so introspection does not say that the token acts there.
   test "an API token leaves out each Organization with Require two-factor until the user has Two-factor" do
     _, secret = ApiToken.issue!(user: @user, name: "Laptop")
     @acme.update_column(:require_two_factor, true)
@@ -88,8 +80,6 @@ class OauthIntrospectionTest < ActionDispatch::IntegrationTest
 
     assert_inactive
   end
-
-  # Scoped API tokens
 
   test "a scoped API token answers its user, its one Organization with the role, the scopes, the limits and the expiry" do
     shop = create(:project, organization: @acme, name: "Shop", slug: "shop")
@@ -159,8 +149,6 @@ class OauthIntrospectionTest < ActionDispatch::IntegrationTest
     end
   end
 
-  # OAuth access tokens
-
   test "an active OAuth access token answers its user, client, the Grant's one Organization, mcp, the resource and the hour" do
     freeze_time
     secret = access_token(organization: @acme)
@@ -211,8 +199,6 @@ class OauthIntrospectionTest < ActionDispatch::IntegrationTest
     assert_inactive
   end
 
-  # Ticket 06 revokes one access token alone (refresh rotation, /oauth/revoke)
-  # and keeps its Grant live.
   test "a revoked access token under a live Grant is not active, and the MCP server refuses it" do
     secret = access_token(organization: @acme)
     Oauth::Token.access.sole.update_column(:revoked_at, Time.current)
@@ -246,8 +232,6 @@ class OauthIntrospectionTest < ActionDispatch::IntegrationTest
     assert_inactive
   end
 
-  # That the token stays inactive when the member is added again is ticket
-  # 06's (the revoke on discard).
   test "the token of a removed member is not active" do
     secret = access_token(organization: @acme)
     @user.organization_users.find_by!(organization: @acme).discard!
@@ -284,8 +268,6 @@ class OauthIntrospectionTest < ActionDispatch::IntegrationTest
       assert_not response.parsed_body.key?("active")
     end
   end
-
-  # The caller
 
   test "a caller with no token, a bad token, or an OAuth access token gets 401 invalid_token and learns nothing" do
     _, secret = ApiToken.issue!(user: @user, name: "Laptop")
@@ -358,7 +340,6 @@ class OauthIntrospectionTest < ActionDispatch::IntegrationTest
       assert_equal "invalid_request", response.parsed_body["error"]
       assert_not response.parsed_body.key?("active")
 
-      # Another caller token from the same address.
       introspect(secret, caller: other_caller)
       assert_response :ok
 
@@ -389,7 +370,6 @@ class OauthIntrospectionTest < ActionDispatch::IntegrationTest
     assert_equal({ "active" => false }, response.parsed_body, message)
   end
 
-  # Each request's path and what RequestLog writes for it.
   def log_of
     lines = []
     record = ->(_name, _start, _finish, _id, payload) do
@@ -404,7 +384,6 @@ class OauthIntrospectionTest < ActionDispatch::IntegrationTest
     post oauth_introspect_url, params: params, headers: headers
   end
 
-  # The answer, with its Organizations in slug order.
   def sorted(body)
     body.merge("organizations" => body["organizations"]&.sort_by { |organization| organization["slug"] }).compact
   end

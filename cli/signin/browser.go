@@ -13,19 +13,8 @@ import (
 	"time"
 )
 
-// ErrNoBrowser is the error of Browser when open cannot open the approval
-// page. The caller can use the device flow then.
 var ErrNoBrowser = errors.New("could not open a browser")
 
-// Browser signs in with the browser grant: it listens on a loopback port
-// at 127.0.0.1, opens the approval page with open, and waits for the
-// redirect with the code. Then it exchanges the code (with the PKCE
-// verifier) for the tokens. It prints the approval page's URL to out, for
-// a person whose browser did not open.
-//
-// A redirect with a wrong state is refused and the wait goes on, so another
-// program on the machine cannot end the sign-in. A redirect with the right
-// state and an error, or with a wrong iss, ends it.
 func (c *Client) Browser(ctx context.Context, server Server, open func(string) error, out io.Writer) (Tokens, error) {
 	if server.AuthorizationEndpoint == "" {
 		return Tokens{}, errors.New("the server has no approval page for the browser sign-in")
@@ -98,7 +87,6 @@ type callback struct {
 }
 
 func callbackHandler(state string, server Server, results chan<- callback) http.Handler {
-	// One answer only: the first redirect with the right state.
 	var mu sync.Mutex
 	done := false
 	finish := func(w http.ResponseWriter, result callback, page string) {

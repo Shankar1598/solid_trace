@@ -14,8 +14,6 @@ import (
 	"github.com/solidtrace/factory/internal/fakeforge"
 )
 
-// repository is the name that the Factory settings keep, and fakeRepo the
-// same repository on the fake Forge.
 const (
 	repository = "bitbucket.org/team/app"
 	fakeRepo   = "team/app"
@@ -28,8 +26,6 @@ func newForge(t *testing.T) (*fakeforge.Forge, *forge.Bitbucket) {
 	return f, &forge.Bitbucket{APIURL: f.APIURL(), GitURL: f.GitURL(), Token: f.Token}
 }
 
-// git runs git with no global or system configuration, and with the
-// extra arguments first, as the wrapper does.
 func git(t *testing.T, dir string, extra []string, args ...string) (string, error) {
 	t.Helper()
 	cmd := exec.Command("git", append(extra, args...)...)
@@ -49,8 +45,6 @@ func mustGit(t *testing.T, dir string, extra []string, args ...string) string {
 	return strings.TrimSpace(out)
 }
 
-// tokenFile writes the token to a file outside the checkout, as the
-// wrapper writes its secret files.
 func tokenFile(t *testing.T, token string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "forge-token")
@@ -60,8 +54,6 @@ func tokenFile(t *testing.T, token string) string {
 	return path
 }
 
-// clone clones the repository with the credential helper and gives the
-// checkout.
 func clone(t *testing.T, f *fakeforge.Forge, b *forge.Bitbucket) string {
 	t.Helper()
 	url, err := b.CloneURL(repository)
@@ -105,7 +97,6 @@ func TestTheCredentialHelperGivesGitTheTokenAndTheURLHoldsNoToken(t *testing.T) 
 		t.Fatalf("the checkout's .git/config holds the token:\n%s", config)
 	}
 
-	// A push of the Run's branch with the same settings.
 	os.WriteFile(filepath.Join(work, "fix.txt"), []byte("fixed\n"), 0o644)
 	mustGit(t, work, nil, "checkout", "-q", "-b", "agent/r1")
 	mustGit(t, work, nil, "add", "fix.txt")
@@ -115,14 +106,11 @@ func TestTheCredentialHelperGivesGitTheTokenAndTheURLHoldsNoToken(t *testing.T) 
 		t.Fatalf("fix.txt on the remote = %q %v", body, ok)
 	}
 
-	// With no credential helper, git has no token and cannot clone.
 	if out, err := git(t, "", nil, "clone", "-q", url, filepath.Join(t.TempDir(), "c")); err == nil {
 		t.Fatalf("a clone with no credential helper worked:\n%s", out)
 	}
 }
 
-// The token goes only to the Forge's own host: a remote on another host
-// gets no password from the helper.
 func TestTheCredentialHelperGivesTheTokenToTheForgesHostOnly(t *testing.T) {
 	f, b := newForge(t)
 	settings, err := b.CredentialConfig(tokenFile(t, f.Token))
@@ -184,7 +172,6 @@ func TestOpenUpdateAndReadAPR(t *testing.T) {
 		t.Fatalf("on the forge after an update of the title only: %+v", p)
 	}
 
-	// With no destination, the PR goes to the repository's main branch.
 	f.Push(fakeRepo, "agent/r2", map[string]string{"b.txt": "b\n"}, "B")
 	if second, err := b.OpenPR(ctx, repository, forge.NewPR{Source: "agent/r2", Title: "B"}); err != nil || second.Destination != "main" {
 		t.Fatalf("a PR with no destination: %+v %v; want main", second, err)
@@ -213,11 +200,6 @@ func TestThePRStateFollowsTheForge(t *testing.T) {
 	}
 }
 
-// Each kind of connection token gives the forge its own authentication.
-// An access token (no Email) goes as a bearer token with the git user
-// x-token-auth, and the work is the factory's. An Atlassian API token
-// goes with basic authentication of the account's email, and with the
-// git user x-bitbucket-api-token-auth, and the work is the person's.
 func TestEachKindOfTokenClonesPushesAndOpensAPR(t *testing.T) {
 	cases := []struct {
 		name, author string
@@ -258,8 +240,6 @@ func TestEachKindOfTokenClonesPushesAndOpensAPR(t *testing.T) {
 	}
 }
 
-// An API token goes only with the email of its account, and never as a
-// bearer token.
 func TestAnAPITokenWithAnotherEmailOrNoEmailIsRefused(t *testing.T) {
 	ctx := context.Background()
 	for _, email := range []string{"other@example.com", ""} {
@@ -274,8 +254,6 @@ func TestAnAPITokenWithAnotherEmailOrNoEmailIsRefused(t *testing.T) {
 	}
 }
 
-// commitWork makes a commit of the work in the checkout that is not on a
-// branch, as the work-in-progress save does, and gives its id.
 func commitWork(t *testing.T, work string) string {
 	t.Helper()
 	os.WriteFile(filepath.Join(work, "half-done.txt"), []byte("half\n"), 0o644)
@@ -307,7 +285,6 @@ func TestASaveToTheWorkInProgressRefAndItsDelete(t *testing.T) {
 		t.Fatal("the save made a branch")
 	}
 
-	// A second save replaces the first: the push is a force push.
 	mustGit(t, work, nil, "reset", "-q", "--hard", "HEAD")
 	os.WriteFile(filepath.Join(work, "other.txt"), []byte("other\n"), 0o644)
 	mustGit(t, work, nil, "add", "-A")
@@ -319,8 +296,6 @@ func TestASaveToTheWorkInProgressRefAndItsDelete(t *testing.T) {
 		t.Fatalf("after the second save the ref is %s; want %s", sha, again)
 	}
 
-	// The wrapper keeps a lost Execution's save in <WIP ref>-kept when a
-	// person's push wins over it.
 	f.Git(fakeRepo, "update-ref", "refs/agent-wip/r1-kept", commit)
 
 	if err := b.DeleteWIP(ctx, repository, "r1"); err != nil {
@@ -332,14 +307,11 @@ func TestASaveToTheWorkInProgressRefAndItsDelete(t *testing.T) {
 	if _, ok := f.Ref(fakeRepo, "refs/agent-wip/r1-kept"); ok {
 		t.Fatal("refs/agent-wip/r1-kept is still there after the delete")
 	}
-	// A Run with no saved work has no ref to delete: that is not an error.
 	if err := b.DeleteWIP(ctx, repository, "r1"); err != nil {
 		t.Fatalf("a delete of an absent ref: %v", err)
 	}
 }
 
-// The fallback of cluster check 12: a forge that refuses refs outside
-// refs/heads gets the work-in-progress ref as a branch.
 func TestTheSettingPutsTheWorkInProgressRefUnderRefsHeads(t *testing.T) {
 	f, b := newForge(t)
 	ctx := context.Background()
@@ -387,8 +359,6 @@ func TestAWorkInProgressRefNeedsAValidRunIDAndSetting(t *testing.T) {
 	}
 }
 
-// An API error gives a reason that a person can act on, fit to show on
-// the Run, and never the token.
 func TestAnAPIErrorGivesAClearReason(t *testing.T) {
 	ctx := context.Background()
 	cases := []struct {
@@ -458,7 +428,6 @@ func TestAnAPIErrorGivesAClearReason(t *testing.T) {
 	}
 }
 
-// A git error names the ref and never holds the token.
 func TestAGitErrorGivesAClearReason(t *testing.T) {
 	f, b := newForge(t)
 	work := clone(t, f, b)
@@ -482,8 +451,6 @@ func TestAGitErrorGivesAClearReason(t *testing.T) {
 	}
 }
 
-// Only a refused ref gets the hint of the refs setting: a commit that is
-// not in the checkout gets none.
 func TestAPushOfAnUnknownCommitGetsNoHintOfTheRefsSetting(t *testing.T) {
 	f, b := newForge(t)
 	work := clone(t, f, b)
@@ -496,13 +463,10 @@ func TestAPushOfAnUnknownCommitGetsNoHintOfTheRefsSetting(t *testing.T) {
 	}
 }
 
-// errorTransport fails each request with the text of err.
 type errorTransport struct{ err error }
 
 func (e errorTransport) RoundTrip(*http.Request) (*http.Response, error) { return nil, e.err }
 
-// A reason never holds the token, also when Bitbucket's answer, the
-// network error or git's output holds it.
 func TestAReasonNeverHoldsTheTokenThatAnAnswerEchoes(t *testing.T) {
 	ctx := context.Background()
 	check := func(t *testing.T, token string, err error) {
@@ -536,8 +500,6 @@ func TestAReasonNeverHoldsTheTokenThatAnAnswerEchoes(t *testing.T) {
 	})
 }
 
-// A credential helper of the machine for the forge's URL does not answer
-// in place of the connection's token.
 func TestTheCredentialHelperReplacesAHelperOfTheMachine(t *testing.T) {
 	f, b := newForge(t)
 	global := filepath.Join(t.TempDir(), "gitconfig")
@@ -596,7 +558,6 @@ func TestTheDefaultBranchFileIsTheFirstPathThatIsOnTheDefaultBranch(t *testing.T
 		t.Errorf("the default branch is %q, %v; want main", branch, err)
 	}
 
-	// The default branch is the repository's, not main.
 	f.Git(fakeRepo, "symbolic-ref", "HEAD", "refs/heads/feature")
 	path, body, err := b.DefaultBranchFile(ctx, repository, "apps/admin/.solidtrace/factory.toml")
 	if err != nil || path != "apps/admin/.solidtrace/factory.toml" || string(body) != "branch\n" {

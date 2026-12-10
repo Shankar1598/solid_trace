@@ -10,10 +10,6 @@ import (
 	"time"
 )
 
-// A Run's upload reads files that the agent makes. The walk skips links
-// and files that are not regular, but the agent can swap a file between
-// the walk and the open: these tests call the open itself.
-
 func runUpload(t *testing.T) (*upload, string) {
 	t.Helper()
 	root := filepath.Join(t.TempDir(), "project")
@@ -44,7 +40,6 @@ func TestARunsUploadOpensNoFileOutsideTheProjectDirectory(t *testing.T) {
 		}
 	}
 
-	// A person's capture follows the link: Claude Code's files are theirs.
 	u.forRun = nil
 	f, err := u.open("artifacts/a.txt")
 	if err != nil {
@@ -83,7 +78,6 @@ func TestTheSearchForTheEndOfALongLineStopsWithTheContext(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer f.Close()
-	// A sparse file of zeros with no newline: the search reads to its end.
 	if err := f.Truncate(1 << 40); err != nil {
 		t.Skip("no sparse file here:", err)
 	}

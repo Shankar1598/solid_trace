@@ -10,21 +10,17 @@ class SessionsControllerTest < ActionDispatch::IntegrationTest
   end
 
   test "should login and logout" do
-    # Login
     post login_url, params: { email: @user.email, password: "password123" }
     assert_redirected_to root_url
     session_id = cookies[:session_id]
     assert_not_nil session_id
 
-    # Logout
     delete session_url
     assert_redirected_to login_url
 
-    # Verify session is destroyed
     assert_predicate cookies[:session_id], :blank?
     assert_nil Session.find_by(id: session_id)
 
-    # Verify we can't access protected page
     get root_url
     assert_redirected_to login_url
   end
@@ -113,7 +109,6 @@ class SessionsControllerTest < ActionDispatch::IntegrationTest
 
   private
 
-  # The cookie signing in set before Sessions expired: signed, for 20 years.
   def permanent_signed_cookie(value)
     jar = ActionDispatch::Request.new(Rails.application.env_config.deep_dup).cookie_jar
     jar.signed.permanent[:session_id] = value

@@ -7,7 +7,6 @@ import (
 	"github.com/solidtrace/event_store/vrl"
 )
 
-// jobLines are real sidekiq.log job lines from a busy production Project.
 var jobLines = []string{
 	"2026-10-21T06:58:49.598Z 9515 TID-gmxjgddu8 AnalyticsEventProcessorWorker JID-fb60f1964d1872965850d482 INFO: done: 0.575 sec",
 	"2026-10-21T06:58:49.576Z 14350 TID-gooxmac6s AnalyticsEventsIndexWorker JID-ab25342d5aa64d8eeca8becd INFO: done: 7.414 sec",
@@ -16,9 +15,6 @@ var jobLines = []string{
 	"2026-10-21T06:58:49.413Z 9006 TID-gsmeaghos RecentlyViewedCacheRefreshWorker JID-99136ad6004a1abf5252c935 INFO: done: 0.64 sec",
 }
 
-// otherLines are longer lines that aren't job lines, made up in the shape
-// of a Rails app's sidekiq.log. Most share the job lines' prefix, so the
-// regex gets far before it fails.
 var otherLines = []string{
 	`2026-10-21T06:58:49.601Z 14350 TID-gooxmac6s AnalyticsEventsIndexWorker JID-ab25342d5aa64d8eeca8becd WARN: Elasticsearch::Transport::Transport::Errors::ServiceUnavailable: [503] {"error":{"root_cause":[{"type":"es_rejected_execution_exception","reason":"rejected execution of coordinating operation [coordinating_and_primary_bytes=0, replica_bytes=0, all_bytes=0, coordinating_operation_bytes=1048576, max_coordinating_and_primary_bytes=107374182]"}]},"status":503}`,
 	"2026-10-21T06:58:49.602Z 14350 TID-gooxmac6s WARN: /app/vendor/bundle/ruby/3.3.0/gems/elasticsearch-transport-7.17.10/lib/elasticsearch/transport/transport/base.rb:218:in `__raise_transport_error'",
@@ -26,12 +22,6 @@ var otherLines = []string{
 	`2026-10-21T06:58:49.633Z 11075 TID-go1ft004g StoreSpecificShopifyAddToCartWorker JID-c81f02dd4649e07cb775304c INFO: Shopify API call POST https://acme-store.myshopify.com/admin/api/2024-01/graphql.json status=200 cost={"requestedQueryCost":12,"actualQueryCost":10,"throttleStatus":{"maximumAvailable":2000.0,"currentlyAvailable":1990,"restoreRate":100.0}} took=0.41s`,
 }
 
-// BenchmarkSidekiqProgram is the Log transform's probe (spec, Order of
-// work): the sidekiq program on Logs shaped as Log processing will pass
-// them, through the cgo bridge and msgpack both ways. It passes at about
-// 75 µs per Log or less. It runs in about ten seconds:
-//
-//	cd event_store && vrl/build && go test -run '^$' -bench SidekiqProgram ./vrl/
 func BenchmarkSidekiqProgram(b *testing.B) {
 	program, diagnostics := vrl.Compile(sidekiqProgram)
 	if program == nil {
@@ -39,7 +29,6 @@ func BenchmarkSidekiqProgram(b *testing.B) {
 	}
 	defer program.Free()
 
-	// One job line in five gives the mix production's 292 B a message.
 	mix := append([]string{}, jobLines...)
 	for range 5 {
 		mix = append(mix, otherLines...)
@@ -77,8 +66,6 @@ func BenchmarkSidekiqProgram(b *testing.B) {
 	}
 }
 
-// sidekiqLogs makes n Logs from the messages, in turn, as the indexer
-// Service's Logs look to a program.
 func sidekiqLogs(messages []string, n int) ([]map[string]any, int) {
 	logs := make([]map[string]any, n)
 	bytes := 0

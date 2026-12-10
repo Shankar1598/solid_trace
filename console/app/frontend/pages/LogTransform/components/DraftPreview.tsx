@@ -8,19 +8,12 @@ import { previewProgram } from '@/lib/logTransform/api'
 import { pastedLogs, type PreviewAnswer, type PreviewResult } from '@/lib/logTransform/preview'
 import { inspectorJson } from '@/lib/logs/inspector'
 
-// How many results show at first, and how many more each "Show more" adds.
 const RESULTS_SHOWN = 50
 
 type RunOn = 'recent' | 'pasted'
 
-/** The last preview: running, its answer for the draft it ran, or why there's none. */
 type Previewed = { running: true } | { program: string; answer: PreviewAnswer } | { failed: string }
 
-/**
- * Runs the draft on the Project's recent arrivals, or on Logs pasted as JSON,
- * and shows each Log before and after with the kept, dropped and failed
- * counts. Nothing is stored. Any member can.
- */
 export function DraftPreview({ orgSlug, projectSlug, draft }: { orgSlug: string; projectSlug: string; draft: string }) {
   const [runOn, setRunOn] = useState<RunOn>('recent')
   const [pasted, setPasted] = useState('')
@@ -136,7 +129,6 @@ function PreviewAnswerView({ answer, stale, shown, onShowMore }: {
   )
 }
 
-/** One Log before and after, side by side; or before and what stopped it. */
 function ResultItem({ result }: { result: PreviewResult }) {
   return (
     <li aria-label="Preview result" className="space-y-2 border p-3">

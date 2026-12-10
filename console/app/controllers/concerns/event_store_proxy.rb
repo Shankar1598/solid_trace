@@ -1,8 +1,5 @@
 # frozen_string_literal: true
 
-# For controllers that run Queries through EventStore's query app for the
-# browser: EventStore's refusals and failures as JSON, and the from and to of
-# a run's time range.
 module EventStoreProxy
   extend ActiveSupport::Concern
 
@@ -12,10 +9,6 @@ module EventStoreProxy
   # a timed-out run's answer is cut off.
   RUN_TIMEOUT_SECONDS = 30
 
-  # How long a SQL query may take before EventStore stops it, from the
-  # explorer or the MCP server: the same as a run, so that query_logs and
-  # run_sql stop at the same time. EventStore stops SQL by then whatever it
-  # is asked: its SQL users' limit, so a slow one holds up ingest no longer.
   SQL_TIMEOUT_SECONDS = RUN_TIMEOUT_SECONDS
 
   included do
@@ -45,7 +38,6 @@ module EventStoreProxy
     render json: { error: "EventStore is unavailable. Try again shortly." }, status: :bad_gateway
   end
 
-  # The from and to (ISO 8601) of a request that reads a time range.
   def set_time_range
     @from, @to = [ params[:from], params[:to] ].map do |value|
       Time.iso8601(value.to_s)

@@ -16,24 +16,19 @@ import {
 import { cn } from '@/lib/utils'
 import { LEVEL_TEXT } from './LogStream'
 
-/** The strip's state for the current run. */
 export type HistogramView =
   | { status: 'running' }
   | { status: 'cancelled' }
   | { status: 'error'; message: string }
-  /** EventStore didn't run the Query: the histogram follows its run. */
   | { status: 'refused' }
   | { status: 'done'; histogram: Histogram; from: Date; to: Date }
 
 const STRIP_HEIGHT = 48
-/** The heights of the placeholder's bars while Logs are counted, in percent: a quiet day with two busy hours. */
 const SKELETON_BARS = Array.from({ length: 60 }, (_, i) => 30 + 20 * Math.sin(i / 4) ** 2 + (i % 17 === 5 ? 40 : 0))
 const TIME_LABELS = 5
 
-/** Bottom to top in a bar, so errors sit on the axis where they're easiest to see. */
 const STACK: HistogramLevel[] = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'none']
 
-/** The Levels' colours, the ones series of Levels wear in a chart (globals.css). */
 const LEVEL_FILL: Record<HistogramLevel, string> = {
   trace: 'bg-(--chart-level-trace)',
   debug: 'bg-(--chart-level-debug)',
@@ -50,13 +45,10 @@ const LEVEL_NAME: Record<HistogramLevel, string> = {
 
 interface HistogramStripProps {
   view: HistogramView
-  /** Runs the explorer over a narrower range. */
   onZoom: (range: AbsoluteRange) => void
-  /** Filters on a Level, or null while no filter can be added. */
   onLevel: ((level: HistogramLevel) => void) | null
 }
 
-/** What the strip says while it has no counts. */
 function notCounted(view: Exclude<HistogramView, { status: 'done' }>): string {
   switch (view.status) {
     case 'running': return 'Counting Logs…'
@@ -66,7 +58,6 @@ function notCounted(view: Exclude<HistogramView, { status: 'done' }>): string {
   }
 }
 
-/** The summary line and a slim histogram of the run's Logs, stacked by Level. */
 export function HistogramStrip({ view, onZoom, onLevel }: HistogramStripProps) {
   return (
     <div className="border-b px-3 pt-1.5 pb-1" data-histogram-strip>
@@ -77,7 +68,6 @@ export function HistogramStrip({ view, onZoom, onLevel }: HistogramStripProps) {
         </>
       ) : (
         <>
-          {/* At least the summary line's height, growing when a long message wraps on a phone. */}
           <div className="min-h-5 text-[11px] leading-5 text-muted-foreground">
             {notCounted(view)}
           </div>
@@ -95,7 +85,6 @@ export function HistogramStrip({ view, onZoom, onLevel }: HistogramStripProps) {
 function SummaryLine({ histogram, onLevel }: { histogram: Histogram; onLevel: HistogramStripProps['onLevel'] }) {
   const rate = errorRate(histogram)
   return (
-    // On a phone the line wraps between its parts, never inside one.
     <div data-summary-line className="flex min-h-5 flex-wrap items-center gap-x-3 whitespace-nowrap text-[11px] text-muted-foreground tabular-nums">
       <span>
         <span className="font-medium text-foreground">{histogram.count.toLocaleString()}</span> {histogram.count === 1 ? 'Log' : 'Logs'}
@@ -138,7 +127,6 @@ function rateText(rate: number | null): string {
   return `${(rate * 100).toFixed(1)}%`
 }
 
-/** The bars: drag across them, or click one, to zoom to their time. */
 function Strip({ histogram, range, onZoom }: {
   histogram: Histogram; range: { from: Date; to: Date }; onZoom: HistogramStripProps['onZoom']
 }) {
@@ -188,7 +176,6 @@ function Strip({ histogram, range, onZoom }: {
             className={cn(
               'absolute whitespace-nowrap',
               k === 0 ? '' : k === all.length - 1 ? '-translate-x-full' : '-translate-x-1/2',
-              // A phone has room for the ends and the middle only.
               all.length === TIME_LABELS && (k === 1 || k === 3) && 'max-sm:hidden',
             )}
             style={{ left: `${at * 100}%` }}
@@ -215,10 +202,6 @@ function Bar({ bucket, max, selected, pattern }: { bucket: HistogramBucket; max:
   )
 }
 
-/**
- * The strip's time labels, `at` a fraction of its width: the range's start
- * and end at the edges, and the starts of a few bars between.
- */
 function timeLabels(buckets: HistogramBucket[], { from, to }: { from: Date; to: Date }): { at: number; time: Date }[] {
   const between = Math.min(TIME_LABELS - 2, buckets.length - 1)
   const inner = Array.from({ length: Math.max(0, between) }, (_, k) => {

@@ -1,10 +1,5 @@
 package fakeforge
 
-// The API follows Bitbucket Cloud's REST API 2.0 reference
-// (developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests):
-// the same paths, the same JSON names, the same error shape and the same
-// status codes, for the parts that the factory uses.
-
 import (
 	"encoding/json"
 	"fmt"
@@ -17,8 +12,6 @@ import (
 	"time"
 )
 
-// apiError is Bitbucket's error answer: {"type": "error", "error":
-// {"message": ..., "fields": {...}}}.
 type apiError struct {
 	status  int
 	message string
@@ -37,8 +30,6 @@ func fieldError(field, message string) *apiError {
 	return &apiError{http.StatusBadRequest, field + ": " + message, map[string][]string{field: {message}}}
 }
 
-// rawFile is an answer that is a file's content, not JSON (the src
-// endpoint).
 type rawFile []byte
 
 func writeAnswer(w http.ResponseWriter, status int, body any) {
@@ -93,8 +84,6 @@ func (f *Forge) api(h func(r *http.Request, repo string) (int, any, *apiError)) 
 			close(held.reached)
 			<-held.release
 		}
-		// The body holds the Forge's state, so encode it while f.mu is
-		// held: a test helper can change the same PR.
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		f.apiCalls++
@@ -115,18 +104,12 @@ func (f *Forge) api(h func(r *http.Request, repo string) (int, any, *apiError)) 
 	}
 }
 
-// FailNext makes the next API call get this status and Bitbucket's error
-// body with this message, as when Bitbucket is down or a token lacks a
-// scope.
 func (f *Forge) FailNext(status int, message string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.failNext = &apiError{status: status, message: message}
 }
 
-// FailAll makes each API call get this status and Bitbucket's error body
-// with this message, as when Bitbucket is down for a long time. Status 0
-// stops it.
 func (f *Forge) FailAll(status int, message string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -136,18 +119,12 @@ func (f *Forge) FailAll(status int, message string) {
 	}
 }
 
-// FailCommentPosts makes each post of a PR comment get this status, as
-// when Bitbucket fails only that call. Status 0 stops it.
 func (f *Forge) FailCommentPosts(status int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.failPosts = status
 }
 
-// HoldNextAPI makes the next API call wait until release, as a slow
-// forge. The channel closes when the call arrives. After the release the
-// forge does the call, also when its client went: a slow forge can open
-// a PR that its client did not wait for. The end of the test releases it.
 func (f *Forge) HoldNextAPI() (reached <-chan struct{}, release func()) {
 	h := &hang{reached: make(chan struct{}), release: make(chan struct{})}
 	f.mu.Lock()
@@ -158,14 +135,11 @@ func (f *Forge) HoldNextAPI() (reached <-chan struct{}, release func()) {
 	return h.reached, release
 }
 
-// account is Bitbucket's account object of an author who is a person.
 func account(name string) map[string]any {
 	return map[string]any{"type": "user", "display_name": name, "nickname": name,
 		"account_id": "557058:" + name, "uuid": "{" + name + "}"}
 }
 
-// appAccount is Bitbucket's account object of an app user: the account
-// of an access token or of an app, which is not a person.
 func appAccount(name string) map[string]any {
 	return map[string]any{"type": "app_user", "display_name": name, "kind": "repository_access_token",
 		"account_id": "557058:app-" + name, "uuid": "{app-" + name + "}"}
@@ -185,7 +159,6 @@ func endpoint(repo, branch string) map[string]any {
 		"repository": map[string]any{"type": "repository", "full_name": repo}}
 }
 
-// prJSON is a PR in Bitbucket's pullrequest shape. The caller holds f.mu.
 func (f *Forge) prJSON(repo string, p *PR) map[string]any {
 	self := fmt.Sprintf("%s/repositories/%s/pullrequests/%d", f.APIURL(), repo, p.ID)
 	return map[string]any{
@@ -199,7 +172,6 @@ func (f *Forge) prJSON(repo string, p *PR) map[string]any {
 	}
 }
 
-// commentJSON is a comment in Bitbucket's pullrequest_comment shape.
 func commentJSON(pr int, c *Comment) map[string]any {
 	user := author(c.Author, c.Bot)
 	body := c.Body
@@ -224,7 +196,6 @@ func commentJSON(pr int, c *Comment) map[string]any {
 	return out
 }
 
-// page is Bitbucket's paginated list, with all values on one page.
 func page(values []map[string]any) map[string]any {
 	if values == nil {
 		values = []map[string]any{}
@@ -250,7 +221,7 @@ func (f *Forge) openPR(r *http.Request, repo string) (int, any, *apiError) {
 		return 0, nil, fieldError("source", "This field is required.")
 	}
 	if destination == "" {
-		destination = "main" // the repository's main branch
+		destination = "main"
 	}
 	if !f.gitOK(f.bare(repo), "rev-parse", "--verify", "-q", "refs/heads/"+source) {
 		return 0, nil, fieldError("source", "Branch not found")
@@ -272,9 +243,6 @@ func (f *Forge) openPR(r *http.Request, repo string) (int, any, *apiError) {
 	return http.StatusCreated, f.prJSON(repo, p), nil
 }
 
-// queryTerm is one `field = "value"` term of a BBQL query that the fake
-// knows: source.branch.name, destination.branch.name and state, joined
-// with AND.
 var queryTerm = regexp.MustCompile(`^\s*(source\.branch\.name|destination\.branch\.name|state)\s*=\s*"([^"]*)"\s*$`)
 
 func (f *Forge) listPRs(r *http.Request, repo string) (int, any, *apiError) {
@@ -289,7 +257,6 @@ func (f *Forge) listPRs(r *http.Request, repo string) (int, any, *apiError) {
 			want[m[1]] = m[2]
 		}
 	}
-	// With no state parameter, Bitbucket lists only open PRs.
 	states := r.URL.Query()["state"]
 	if len(states) == 0 {
 		states = []string{"OPEN"}
@@ -338,8 +305,6 @@ func (f *Forge) getPR(r *http.Request, repo string) (int, any, *apiError) {
 	return http.StatusOK, f.prJSON(repo, p), nil
 }
 
-// updatePR changes the fields that the body holds; the others stay. Only
-// an open PR can change, as on Bitbucket.
 func (f *Forge) updatePR(r *http.Request, repo string) (int, any, *apiError) {
 	p, e := f.prFrom(r, repo)
 	if e != nil {
@@ -434,8 +399,6 @@ func (f *Forge) postComment(r *http.Request, repo string) (int, any, *apiError) 
 	return http.StatusCreated, commentJSON(p.ID, f.addComment(repo, p.ID, c)), nil
 }
 
-// getRepository is GET /repositories/{workspace}/{repo_slug}: the
-// repository's main branch is the bare repository's HEAD.
 func (f *Forge) getRepository(r *http.Request, repo string) (int, any, *apiError) {
 	head, err := f.git2(f.bare(repo), "symbolic-ref", "--short", "HEAD")
 	if err != nil {
@@ -445,7 +408,6 @@ func (f *Forge) getRepository(r *http.Request, repo string) (int, any, *apiError
 		"mainbranch": map[string]any{"type": "branch", "name": strings.TrimSpace(head)}}, nil
 }
 
-// getBranch is GET /repositories/{workspace}/{repo_slug}/refs/branches/{name}.
 func (f *Forge) getBranch(r *http.Request, repo string) (int, any, *apiError) {
 	name := r.PathValue("name")
 	hash, err := f.git2(f.bare(repo), "rev-parse", "--verify", "-q", "refs/heads/"+name+"^{commit}")
@@ -456,8 +418,6 @@ func (f *Forge) getBranch(r *http.Request, repo string) (int, any, *apiError) {
 		"target": map[string]any{"type": "commit", "hash": strings.TrimSpace(hash)}}, nil
 }
 
-// getSource is GET /repositories/{workspace}/{repo_slug}/src/{commit}/{path}:
-// a file's raw content at the commit, and 404 when it is not there.
 func (f *Forge) getSource(r *http.Request, repo string) (int, any, *apiError) {
 	commit, path := r.PathValue("commit"), r.PathValue("path")
 	out, err := f.git2(f.bare(repo), "cat-file", "blob", commit+":"+path)
@@ -467,7 +427,6 @@ func (f *Forge) getSource(r *http.Request, repo string) (int, any, *apiError) {
 	return http.StatusOK, rawFile(out), nil
 }
 
-// findComment is a comment of the PR, or nil. The caller holds f.mu.
 func (f *Forge) findComment(repo string, pr, id int) *Comment {
 	for _, c := range f.comments[repo][pr] {
 		if c.ID == id {
@@ -477,8 +436,6 @@ func (f *Forge) findComment(repo string, pr, id int) *Comment {
 	return nil
 }
 
-// addComment keeps a comment. A reply gets the file and line of its
-// parent. The caller holds f.mu.
 func (f *Forge) addComment(repo string, pr int, c Comment) *Comment {
 	f.nextID++
 	c.ID, c.Created = f.nextID, time.Now().UTC()

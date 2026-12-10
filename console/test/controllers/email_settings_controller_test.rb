@@ -2,13 +2,9 @@
 
 require "test_helper"
 
-# Settings → Email: the install's SMTP server and sender, which apply to every
-# Organization, so only an instance admin sees or changes them (ADR 0015). The
-# password is write-only: the page only says whether one is saved.
 class EmailSettingsControllerTest < ActionDispatch::IntegrationTest
   include IntegrationTestHelper
 
-  # An SMTP server that refuses to sign in.
   class RefusingSmtp
     def initialize(_settings); end
 

@@ -5,24 +5,15 @@ import (
 	"strings"
 )
 
-// price is the list price of a model, in US dollars for each million
-// tokens. A 5-minute cache write costs 1.25 times the input price and a
-// 1-hour cache write 2 times, as the cache-state lines of Claude Code
-// count them.
+// A 5-minute cache write costs 1.25 times the input price and a 1-hour
+// cache write 2 times, as the cache-state lines of Claude Code count them.
 type price struct {
 	input, output, cacheRead float64
-	// longAbove is the size of a prompt (input, cache read and cache write
-	// tokens) above which the request has the price long. 0: no such price.
-	longAbove int64
-	long      *price
-	// fast is true for a model with a fast mode, at 2 times its price.
-	fast bool
+	longAbove                int64
+	long                     *price
+	fast                     bool
 }
 
-// prices is the price table of the estimated cost: Anthropic's list prices
-// of the first-party API on 2026-11-03. A model that is not in it has no
-// cost. The cost is an estimate: a subscription, a discount or a partner
-// platform has other prices.
 var prices = map[string]price{
 	"claude-fable-5-2":  {input: 8, output: 40, cacheRead: 0.20, fast: true},
 	"claude-mythos-5-2": {input: 8, output: 40, cacheRead: 0.20, fast: true},
@@ -49,14 +40,11 @@ var prices = map[string]price{
 // claude-haiku-4-5-20251001 or claude-opus-5-5[1m].
 var modelSuffix = regexp.MustCompile(`(-\d{8}|\[[0-9a-z]+\])$`)
 
-// tokens are the tokens of one request, by kind.
 type tokens struct {
 	input, output, cacheRead, cacheWrite5m, cacheWrite1h int64
 	speed                                                string
 }
 
-// estimatedCost is the cost of a request at the list price of its model.
-// ok is false for a model with no price, which has no cost, never 0.
 func estimatedCost(model string, t tokens) (cost float64, ok bool) {
 	model = modelSuffix.ReplaceAllString(strings.TrimSpace(model), "")
 	p, ok := prices[model]

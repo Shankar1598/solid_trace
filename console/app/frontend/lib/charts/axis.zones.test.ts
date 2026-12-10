@@ -2,14 +2,9 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { format } from 'date-fns'
 import { timePattern, timeTicks } from './axis'
 
-// Time axes in zones whose offset is not whole hours (Kolkata, +5:30) or is
-// behind UTC (New York): ticks fall on round local times, and day bins,
-// which start at UTC midnights, say the local time they start at.
-
 const at = (time: string) => new Date(time).getTime()
 const zone = process.env.TZ
 
-/** Runs in a zone; Node reads TZ afresh each time it is set. */
 function inZone(tz: string) {
   process.env.TZ = tz
 }
