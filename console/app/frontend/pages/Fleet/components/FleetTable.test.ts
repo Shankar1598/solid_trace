@@ -2,7 +2,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { lineKindText, type FleetRow, type TaskList } from '@/lib/fleet'
-import { FleetTable } from './FleetTable'
+import { FleetTable, QUIET_SHOWN } from './FleetTable'
 
 const SESSION = '0b6c2f1e-6a51-4c8e-9a3d-0f6d1c2b3a41'
 const now = new Date('2026-12-02T12:00:00Z')
@@ -99,6 +99,13 @@ describe('the Fleet table', () => {
     }
     for (const page of Object.values(pages)) expect(page.match(/data-text="task-list"/g)).toHaveLength(1)
     expect(html({ ...session, current_step: step })).not.toContain('task-list')
+  })
+
+  it('shows the first quiet rows and a button for the others', () => {
+    const rows = Array.from({ length: QUIET_SHOWN + 2 }, (_, i): FleetRow => ({ ...session, ...old, id: `s${i}`, current_step: { agent_text: `Text ${i}` } }))
+    const quiet = groupHtml(renderToStaticMarkup(createElement(FleetTable, { rows, slug: 'acme', factoryOn: true, now })), 'quiet')!
+    expect(quiet.match(/data-session=/g)).toHaveLength(QUIET_SHOWN)
+    expect(quiet).toContain('Show 2 more')
   })
 
   it('names the Run of an Agent session with no link while the Factory is off', () => {

@@ -82,7 +82,7 @@ const STATE_TEXT: Record<RunState, string> = {
   stopped: 'Stopped',
 }
 
-type Tone = 'neutral' | 'info' | 'warn' | 'error' | 'ok'
+export type Tone = 'neutral' | 'info' | 'warn' | 'error' | 'ok'
 
 const STATE_TONE: Record<RunState, Tone> = {
   queued: 'info',
@@ -105,6 +105,13 @@ export function stateText(state: string): string {
 
 export function stateTone(state: string): Tone {
   return isRunState(state) ? STATE_TONE[state] : 'neutral'
+}
+
+const TRIGGER_TEXT: Record<string, string> = { schedule: 'Schedule', webhook: 'Webhook', tracker: 'Tracker' }
+
+export function startedText(run: Pick<RunRow, 'trigger' | 'actor'>): string {
+  if (run.trigger === 'person' || !run.trigger) return `Started by ${actorText(run.actor)}`
+  return `${Object.hasOwn(TRIGGER_TEXT, run.trigger) ? TRIGGER_TEXT[run.trigger] : run.trigger}: ${actorText(run.actor)}`
 }
 
 export function actorText(actor: RunActor): string {

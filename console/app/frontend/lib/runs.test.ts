@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { actorText, checkText, durationText, eventDetailText, eventKindText, executionDurationText, keptDiskText, runsSearch, startStepText, stateText, stateTone, waitingOnPersonFilters } from './runs'
+import { actorText, checkText, durationText, eventDetailText, eventKindText, executionDurationText, keptDiskText, runsSearch, startedText, startStepText, stateText, stateTone, waitingOnPersonFilters } from './runs'
 
 describe('keptDiskText', () => {
   const time = (at: string) => `<${at}>`
@@ -106,5 +106,16 @@ describe('actorText', () => {
     expect(actorText({ kind: 'person', id: '7', name: 'Ana' })).toBe('Ana')
     expect(actorText({ kind: 'schedule', id: 'nightly', name: '' })).toBe('schedule nightly')
     expect(actorText({ kind: '', id: '', name: '' })).toBe('Unknown')
+  })
+})
+
+describe('startedText', () => {
+  const actor = { kind: 'person', id: '7', name: 'Ada' }
+
+  it('names who started the Run, and the trigger when no person did', () => {
+    expect(startedText({ trigger: 'person', actor })).toBe('Started by Ada')
+    expect(startedText({ trigger: '', actor })).toBe('Started by Ada')
+    expect(startedText({ trigger: 'schedule', actor: { kind: 'schedule', id: 'nightly', name: '' } })).toBe('Schedule: schedule nightly')
+    expect(startedText({ trigger: 'constructor', actor })).toBe('constructor: Ada')
   })
 })

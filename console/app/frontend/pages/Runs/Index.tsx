@@ -1,20 +1,22 @@
 import { Link, router, usePage } from '@inertiajs/react'
 import { format } from 'date-fns'
-import { AlertTriangle, UserRound, Workflow } from 'lucide-react'
+import { AlertTriangle, GitPullRequest, UserRound, Workflow } from 'lucide-react'
 import DashboardLayout from '@/components/layouts/DashboardLayout'
 import { PageHeader } from '@/components/PageHeader'
+import { StateLabel, railClass } from '@/components/StateSignal'
 import { TimeRangePicker } from '@/components/TimeRangePicker'
 import { Badge } from '@/components/ui/badge'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { agoText } from '@/lib/agentSessions'
 import { rangeOfAnswer, type AnsweredRange } from '@/lib/performance'
 import {
-  actorText,
   isEnvironment,
   RUN_KINDS,
   runsSearch,
+  startedText,
   stateText,
   stateTone,
   waitingOnPersonFilters,
@@ -24,6 +26,7 @@ import {
   type RunState,
 } from '@/lib/runs'
 import type { TimeRange } from '@/lib/timeRange'
+import { cn } from '@/lib/utils'
 import type { SharedProps } from '@/types'
 
 type RunsProps =
@@ -42,7 +45,7 @@ type RunsProps =
 
 const ALL = '__all'
 
-const DESCRIPTION = 'Each Run of the factory in this Organization, from its run events. Active Runs come first.'
+const DESCRIPTION = 'Each Run of the factory in this Organization. Active Runs come first.'
 
 export default function RunsIndex({ runs: view }: { runs: RunsProps }) {
   return (
@@ -153,61 +156,42 @@ function FilterSelect({ label, all, value, options, onChange, last }: {
 }
 
 function RunsTable({ rows, more, projectNames, path }: { rows: RunRow[]; more: boolean; projectNames: Record<string, string>; path: string }) {
-  const projectLabel = (row: RunRow) => (row.project ? (projectNames[row.project] ?? row.project) : 'No Project')
+  const now = new Date()
+  const groups = [
+    { name: 'active', title: 'Active', rows: rows.filter(row => row.active) },
+    { name: 'other', title: 'Other Runs', rows: rows.filter(row => !row.active) },
+  ].filter(group => group.rows.length > 0)
   return (
     <div className="space-y-2">
       <div className="overflow-x-auto border">
-        <Table aria-label="Runs">
-          <TableHeader>
+        <Table aria-label="Runs" className="table-fixed max-sm:block">
+          <colgroup>
+            <col className="w-52 max-sm:w-0" />
+            <col />
+            <col className="w-36 max-lg:w-0" />
+            <col className="w-32 max-sm:w-0" />
+          </colgroup>
+          <TableHeader className="max-sm:hidden">
             <TableRow>
-              <TableHead>State</TableHead>
+              <TableHead className="pl-5">State</TableHead>
               <TableHead>Run</TableHead>
-              <TableHead className="max-[1399px]:hidden">Project</TableHead>
-              <TableHead className="max-[1399px]:hidden">Repository</TableHead>
-              <TableHead className="max-[1399px]:hidden">Trigger</TableHead>
-              <TableHead className="max-[1399px]:hidden">Started by</TableHead>
-              <TableHead className="max-sm:hidden">Last event</TableHead>
+              <TableHead className="max-lg:hidden">PR</TableHead>
+              <TableHead className="pr-4 text-right">Last event</TableHead>
             </TableRow>
           </TableHeader>
-          <TableBody>
-            {rows.map(row => (
-              <TableRow key={row.id} data-run={row.id} data-active={row.active || undefined}>
-                <TableCell className="align-top">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <Badge variant={stateTone(row.state)}>{stateText(row.state)}</Badge>
-                    {row.active && <Badge variant="count">Active</Badge>}
-                    {row.closed && <Badge>Closed</Badge>}
-                  </div>
-                  {row.reason && <div className="mt-1 max-w-56 whitespace-normal text-xs text-muted-foreground">{row.reason}</div>}
-                </TableCell>
-                <TableCell className="align-top">
-                  <Link href={`${path}/${row.id}`} className="block max-w-80 whitespace-normal text-sm underline-offset-2 hover:underline">
-                    {row.title || <span className="text-muted-foreground">No title</span>}
-                  </Link>
-                  <div className="font-mono text-xs text-muted-foreground">{row.id}</div>
-                  {isEnvironment(row) && (
-                    <div className="mt-1 flex flex-wrap items-center gap-1.5" data-run-kind={RUN_KINDS.environment}>
-                      <Badge variant="info">Dev environment</Badge>
-                      {row.machine_kind && <span className="font-mono text-xs text-muted-foreground">{row.machine_kind}</span>}
-                    </div>
-                  )}
-                  {/* Below 1400 px the four columns are hidden, so that the table fits; their values go here. */}
-                  <div className="mt-1 max-w-80 whitespace-normal break-words text-xs text-muted-foreground min-[1400px]:hidden">
-                    {[projectLabel(row), row.trigger, actorText(row.actor)].join(' · ')}
-                    <span className="sm:hidden"> · {format(new Date(row.time), 'MMM d, HH:mm')}</span>
-                  </div>
-                </TableCell>
-                <TableCell className="align-top text-sm max-[1399px]:hidden">{projectLabel(row)}</TableCell>
-                <TableCell className="align-top font-mono text-xs max-[1399px]:hidden">
-                  {row.repository}
-                  {row.folder && <span className="text-muted-foreground">/{row.folder}</span>}
-                </TableCell>
-                <TableCell className="align-top text-sm max-[1399px]:hidden">{row.trigger}</TableCell>
-                <TableCell className="align-top text-sm max-[1399px]:hidden">{actorText(row.actor)}</TableCell>
-                <TableCell className="align-top font-mono text-xs whitespace-nowrap max-sm:hidden">{format(new Date(row.time), 'MMM d, HH:mm')}</TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
+          {groups.map(group => (
+            <TableBody key={group.name} data-group={group.name} className="border-b last:border-0 max-sm:block">
+              {groups.length > 1 && (
+                <TableRow className="border-0 bg-muted/40 hover:bg-muted/40 max-sm:block">
+                  <th scope="rowgroup" colSpan={4} className="px-4 py-2 text-left text-sm font-semibold max-sm:block">
+                    <span className="mr-2">{group.title}</span>
+                    <Badge variant="count">{group.rows.length}</Badge>
+                  </th>
+                </TableRow>
+              )}
+              {group.rows.map(row => <RunRowView key={row.id} row={row} path={path} project={row.project ? (projectNames[row.project] ?? row.project) : 'No Project'} now={now} />)}
+            </TableBody>
+          ))}
         </Table>
       </div>
       {more && (
@@ -216,5 +200,52 @@ function RunsTable({ rows, more, projectNames, path }: { rows: RunRow[]; more: b
         </p>
       )}
     </div>
+  )
+}
+
+function RunRowView({ row, path, project, now }: { row: RunRow; path: string; project: string; now: Date }) {
+  const tone = stateTone(row.state)
+  const repository = `${row.repository}${row.folder ? `/${row.folder}` : ''}`
+  return (
+    <TableRow data-run={row.id} data-active={row.active || undefined} className={cn('max-sm:block sm:[&>td]:py-3', railClass(tone))}>
+      <TableCell className="pl-5 align-top whitespace-normal max-sm:block max-sm:pt-3 max-sm:pb-1">
+        <StateLabel tone={tone} live={row.state === 'running'}>{stateText(row.state)}</StateLabel>
+        {row.reason && <div className="mt-1 pl-4 text-xs break-words text-muted-foreground">{row.reason}</div>}
+      </TableCell>
+      <TableCell className="align-top whitespace-normal max-sm:block max-sm:py-1 max-sm:pl-9">
+        <Link href={`${path}/${row.id}`} className="block leading-snug font-medium underline-offset-2 hover:underline">
+          {row.title || <span className="font-normal text-muted-foreground">No title</span>}
+        </Link>
+        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+          <span>{project}</span>
+          <span className="break-all text-muted-foreground/80" title={repository}>{repository.split('/').slice(1).join('/') || repository}</span>
+          <span>{startedText(row)}</span>
+          {row.closed && <span className="border px-1">Closed</span>}
+        </div>
+        {isEnvironment(row) && (
+          <div className="mt-1.5 flex flex-wrap items-center gap-1.5" data-run-kind={RUN_KINDS.environment}>
+            <Badge variant="info">Dev environment</Badge>
+            {row.machine_kind && <span className="font-mono text-xs text-muted-foreground">{row.machine_kind}</span>}
+          </div>
+        )}
+        {row.pr.url && <div className="mt-1.5 lg:hidden"><Pr pr={row.pr} /></div>}
+      </TableCell>
+      <TableCell className="align-top max-lg:hidden"><Pr pr={row.pr} /></TableCell>
+      <TableCell className="pr-4 text-right align-top text-xs whitespace-nowrap max-sm:block max-sm:pt-0 max-sm:pb-3 max-sm:pl-9 max-sm:text-left">
+        <time dateTime={row.time} title={format(new Date(row.time), 'MMM d, HH:mm:ss')} className="text-muted-foreground tabular-nums">{agoText(row.time, now)}</time>
+      </TableCell>
+    </TableRow>
+  )
+}
+
+function Pr({ pr }: { pr: RunRow['pr'] }) {
+  if (!pr.url) return null
+  const outcome = pr.outcome || 'open'
+  const tone = outcome === 'merged' ? 'text-success' : outcome === 'open' ? 'text-info' : 'text-muted-foreground'
+  return (
+    <a href={pr.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-xs underline-offset-2 hover:underline" title={pr.url}>
+      <GitPullRequest className={cn('size-3.5', tone)} aria-hidden />
+      <span>PR {outcome}</span>
+    </a>
   )
 }

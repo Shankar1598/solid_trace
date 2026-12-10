@@ -1,6 +1,9 @@
 import { AlertTriangle, Radar } from 'lucide-react'
 import { Card, CardContent } from '@/components/ui/card'
-import { groupRows, type FleetRow } from '@/lib/fleet'
+import { StateDot } from '@/components/StateSignal'
+import { groupRows, type FleetGroup, type FleetRow } from '@/lib/fleet'
+import type { Tone } from '@/lib/runs'
+import { cn } from '@/lib/utils'
 import { FleetTable } from './FleetTable'
 
 export interface FleetView {
@@ -46,6 +49,7 @@ export function FleetList({ view, slug, factoryOn, now }: { view: FleetView; slu
           The first {view.rows.length.toLocaleString()} rows. Some Runs or Agent sessions are left out.
         </p>
       )}
+      <p className="text-xs text-muted-foreground">An agent's text is its own claim: SolidTrace does not check it.</p>
     </div>
   )
 }
@@ -53,11 +57,27 @@ export function FleetList({ view, slug, factoryOn, now }: { view: FleetView; slu
 export function FleetSummary({ view, factoryOn, now }: { view: FleetView; factoryOn: boolean; now: Date }) {
   const groups = groupRows(view.rows, now)
   if (!view.event_store.available || view.rows.length === 0) return null
-  const { needs_you, working, quiet } = groups
+  const count = (group: FleetGroup) => groups[group].length
+  const items: { group: FleetGroup; tone: Tone; text: string; live?: boolean }[] = [
+    ...(factoryOn ? [{ group: 'needs_you' as const, tone: (count('needs_you') > 0 ? 'warn' : 'neutral') as Tone, text: count('needs_you') === 1 ? 'needs you' : 'need you' }] : []),
+    { group: 'working', tone: count('working') > 0 ? 'info' : 'neutral', text: 'working', live: count('working') > 0 },
+    { group: 'quiet', tone: 'neutral', text: 'quiet' },
+  ]
   return (
-    <p role="status" className="text-sm text-muted-foreground" data-summary>
-      {factoryOn && <><span className={needs_you.length > 0 ? 'font-medium text-warning' : undefined}>{needs_you.length} {needs_you.length === 1 ? 'needs' : 'need'} you</span>, </>}
-      {working.length} working, {quiet.length} quiet
-    </p>
+    <div role="status" className="flex items-stretch border text-sm" data-summary>
+      {items.map(({ group, tone, text, live }) => {
+        const body = (
+          <>
+            <StateDot tone={tone} live={live} />
+            <span className={cn('font-semibold tabular-nums', tone === 'warn' && 'text-warning')}>{count(group)}</span>
+            <span className="text-muted-foreground"> {text}</span>
+          </>
+        )
+        const className = 'flex items-center gap-1.5 border-r px-3 py-1.5 last:border-r-0'
+        return count(group) > 0
+          ? <a key={group} href={`#fleet-${group}`} className={cn(className, 'hover:bg-muted')}>{body}</a>
+          : <span key={group} className={className}>{body}</span>
+      })}
+    </div>
   )
 }

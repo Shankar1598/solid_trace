@@ -1,11 +1,14 @@
 import { Deferred, Link, router } from '@inertiajs/react'
 import { format } from 'date-fns'
-import { AlertTriangle, Square } from 'lucide-react'
+import { AlertTriangle, Check, ChevronRight, Copy, FileText, GitPullRequest, Square, X } from 'lucide-react'
+import { copyText } from '@/components/copyText'
+import { Markdown } from '@/components/Markdown'
+import { StateLabel, railClass } from '@/components/StateSignal'
 import DashboardLayout from '@/components/layouts/DashboardLayout'
 import { PageHeader } from '@/components/PageHeader'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { WarningNotice } from '@/components/WarningNotice'
 import {
@@ -18,6 +21,7 @@ import {
   isEnvironment,
   keptDiskText,
   startStepText,
+  startedText,
   stateText,
   stateTone,
   type RunEnvironment,
@@ -26,7 +30,9 @@ import {
   type RunReport,
   type RunRow,
   type RunTakeOver,
+  type Tone,
 } from '@/lib/runs'
+import { cn } from '@/lib/utils'
 import { runChange, type MemoryVersion, type WithPath } from '@/lib/factoryMemory'
 
 interface RunProps {
@@ -51,6 +57,14 @@ interface RunMemory {
   error: string | null
 }
 
+function urlPath(url: string): string {
+  try {
+    return new URL(url).pathname.slice(1) || url
+  } catch {
+    return url
+  }
+}
+
 function when(time: string | null): string {
   return time ? format(new Date(time), 'MMM d, HH:mm:ss') : '-'
 }
@@ -64,20 +78,25 @@ export default function RunShow({ run: view, run_memory }: {
   run_memory?: RunMemory | null
 }) {
   const run = view.run
+  const tone = stateTone(run.state)
   return (
     <DashboardLayout>
       <PageHeader
         breadcrumbs={[{ label: 'Runs', href: view.list_path }, { label: run.title || run.id }]}
         title={run.title || 'Run'}
         tabTitle="Run"
-        badge={
-          <span className="flex items-center gap-1.5">
-            <Badge variant={stateTone(run.state)}>{stateText(run.state)}</Badge>
-            {run.active && <Badge variant="count">Active</Badge>}
-            {run.closed && <Badge>Closed</Badge>}
+        description={
+          <span className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1.5">
+            <span className="inline-flex flex-wrap items-baseline gap-x-2">
+              <StateLabel tone={tone} live={run.state === 'running'}>{stateText(run.state)}</StateLabel>
+              {run.reason && <span className="text-sm" data-run="reason">{run.reason}</span>}
+            </span>
+            {run.active && <span className="text-xs">Active</span>}
+            {run.closed && <span className="border px-1 text-xs">Closed</span>}
+            <span className="text-xs">{startedText(run)}</span>
+            <span className="font-mono text-xs">{run.id}</span>
           </span>
         }
-        description={<span className="font-mono text-xs">{run.id}</span>}
         actions={view.stop.can && <StopButton path={view.stop.path} />}
       />
       {!view.event_store.available && (
@@ -88,26 +107,38 @@ export default function RunShow({ run: view, run_memory }: {
           </CardContent>
         </Card>
       )}
-      {view.event_store.available && <div className="space-y-4">
-        {view.stop.sent_state && view.stop.sent_state !== run.state && (
-          <div className="border border-info/40 bg-info/10 px-3 py-2 text-sm" data-notice="stop-sent">
-            The Dispatcher says that the Run is {stateText(view.stop.sent_state).toLowerCase()}. The stop event shows here when it arrives.
+      {view.event_store.available && (
+        <div className="space-y-4">
+          {view.stop.sent_state && view.stop.sent_state !== run.state && (
+            <div className="border border-info/40 bg-info/10 px-3 py-2 text-sm" data-notice="stop-sent">
+              The Dispatcher says that the Run is {stateText(view.stop.sent_state).toLowerCase()}. The stop event shows here when it arrives.
+            </div>
+          )}
+          <div className="flex flex-col gap-4 xl:grid xl:grid-cols-[minmax(0,1fr)_22rem] xl:grid-rows-[auto_1fr] xl:items-start">
+            <div className="min-w-0 space-y-4 max-xl:order-1 xl:col-start-1">
+              {view.take_over && <TakeOver takeOver={view.take_over} />}
+              {view.environment && <Environment run={run} environment={view.environment} />}
+              {!isEnvironment(run) && (view.report
+                ? <Report report={view.report} message={view.commands.message} />
+                : <Section title="Report"><None text={run.active ? 'No report yet. The agent writes one when it ends its work or needs a person.' : 'The agent wrote no report.'} /></Section>)}
+            </div>
+            <div className="min-w-0 max-xl:contents xl:col-start-2 xl:row-span-2 xl:row-start-1 xl:space-y-4">
+              <div className="max-xl:order-2"><Facts view={view} /></div>
+              <div className="max-xl:order-4"><Commands commands={view.commands} /></div>
+            </div>
+            <div className="min-w-0 space-y-4 max-xl:order-3 xl:col-start-1">
+              <Executions executions={view.executions} />
+              {!isEnvironment(run) && (
+                <Deferred data="run_memory" fallback={<Section title="Memory"><None text="Loading the Factory memory…" /></Section>}>
+                  {run_memory ? <Memory memory={run_memory} /> : <></>}
+                </Deferred>
+              )}
+              <Events title="Interventions" events={view.interventions} empty="No person steered this Run." />
+              <Events title="Events" events={view.events} empty="No events." start={view.events[0]?.time} />
+            </div>
           </div>
-        )}
-        {view.take_over && <TakeOver takeOver={view.take_over} />}
-        {view.environment && <Environment run={run} environment={view.environment} />}
-        <Facts view={view} />
-        <Executions executions={view.executions} />
-        {!isEnvironment(run) && <>
-          {view.report ? <Report report={view.report} /> : <Section title="Report"><None text="No report yet." /></Section>}
-          <Deferred data="run_memory" fallback={<Section title="Memory"><None text="Loading the Factory memory…" /></Section>}>
-            {run_memory ? <Memory memory={run_memory} /> : <></>}
-          </Deferred>
-        </>}
-        <Events title="Interventions" events={view.interventions} empty="No person steered this Run." />
-        <Events title="Events" events={view.events} empty="No events." />
-        <Commands commands={view.commands} />
-      </div>}
+        </div>
+      )}
     </DashboardLayout>
   )
 }
@@ -156,12 +187,32 @@ function StopButton({ path }: { path: string }) {
   )
 }
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+function Section({ title, children, actions }: { title: string; children: React.ReactNode; actions?: React.ReactNode }) {
   return (
-    <Card data-section={title.toLowerCase()}>
-      <CardHeader className="pb-2"><CardTitle className="text-base">{title}</CardTitle></CardHeader>
-      <CardContent className="text-sm">{children}</CardContent>
-    </Card>
+    <section data-section={title.toLowerCase()} className="border bg-card">
+      <header className="flex items-center justify-between gap-3 border-b px-4 py-2.5">
+        <h2 className="text-sm font-semibold">{title}</h2>
+        {actions}
+      </header>
+      <div className="p-4 text-sm">{children}</div>
+    </section>
+  )
+}
+
+function CopyButton({ text, what }: { text: string; what: string }) {
+  return (
+    <Button variant="ghost" size="icon-sm" aria-label={`Copy the ${what.toLowerCase()}`} title={`Copy the ${what.toLowerCase()}`} onClick={() => copyText(text, what)}>
+      <Copy aria-hidden />
+    </Button>
+  )
+}
+
+function CommandLine({ command, what }: { command: string; what: string }) {
+  return (
+    <div className="flex items-start gap-1 border bg-muted/50 py-1 pr-1 pl-2.5">
+      <code className="min-w-0 flex-1 py-1 font-mono text-xs break-words whitespace-pre-wrap">{command}</code>
+      <CopyButton text={command} what={what} />
+    </div>
   )
 }
 
@@ -234,11 +285,10 @@ function Environment({ run, environment }: { run: RunRow; environment: RunEnviro
 function Facts({ view }: { view: RunProps }) {
   const run = view.run
   const facts: [string, React.ReactNode][] = [
-    ...(run.reason ? [['Reason', run.reason] as [string, React.ReactNode]] : []),
     ['Trigger', run.trigger || <None />],
     ['Started by', actorText(run.actor)],
     ['Project', view.project?.name ?? (run.project || <None />)],
-    ['Repository', <span className="font-mono text-xs">{run.repository}</span>],
+    ['Repository', <span className="font-mono text-xs [overflow-wrap:anywhere]" title={run.repository}>{run.repository.split('/').slice(1).join('/') || run.repository}</span>],
     ['Folder', run.folder ? <span className="font-mono text-xs">{run.folder}</span> : <None text="The root" />],
     ['Base branch', run.base_branch ? <span className="font-mono text-xs">{run.base_branch}</span> : <None text="The default branch" />],
   ]
@@ -247,15 +297,20 @@ function Facts({ view }: { view: RunProps }) {
     : <None text={`No Project ${view.logs.project} in this Organization`} />])
   if (!isEnvironment(run)) facts.push(
     ['PR', run.pr.url
-      ? <span><a href={run.pr.url} className="underline underline-offset-2" target="_blank" rel="noreferrer">{run.pr.url}</a>{run.pr.outcome ? ` (${run.pr.outcome})` : ' (open)'}</span>
+      ? (
+        <a href={run.pr.url} className="inline-flex items-start gap-1.5 underline-offset-2 hover:underline" target="_blank" rel="noreferrer">
+          <GitPullRequest className={cn('mt-0.5 size-3.5 shrink-0', run.pr.outcome === 'merged' ? 'text-success' : run.pr.outcome ? 'text-muted-foreground' : 'text-info')} aria-hidden />
+          <span className="min-w-0 [overflow-wrap:anywhere]"><span className="underline" title={run.pr.url}>{urlPath(run.pr.url)}</span>{run.pr.outcome ? ` (${run.pr.outcome})` : ' (open)'}</span>
+        </a>
+      )
       : <None text="No PR" />],
     ['Agent sessions', view.agent_sessions.length
-      ? <span className="flex flex-col">{view.agent_sessions.map(s => <Link key={s.id} href={s.path} className="font-mono text-xs underline underline-offset-2">{s.id}</Link>)}</span>
+      ? <span className="flex flex-col gap-0.5">{view.agent_sessions.map(s => <Link key={s.id} href={s.path} className="truncate font-mono text-xs underline underline-offset-2" title={s.id}>{s.id}</Link>)}</span>
       : <None />],
   )
   return (
     <Section title="Run">
-      <dl className="grid gap-x-6 gap-y-2 sm:grid-cols-[10rem_1fr]">
+      <dl className="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-x-4 gap-y-2.5">
         {facts.map(([label, value]) => (
           <div key={label} className="contents">
             <dt className="text-muted-foreground">{label}</dt>
@@ -293,23 +348,24 @@ function Executions({ executions }: { executions: RunExecution[] }) {
             <TableHeader>
               <TableRow>
                 <TableHead>Start</TableHead>
-                <TableHead>End</TableHead>
                 <TableHead>Duration</TableHead>
                 <TableHead>Reason</TableHead>
-                <TableHead>Account</TableHead>
-                <TableHead>VM</TableHead>
+                <TableHead>Machine</TableHead>
                 <TableHead>Form</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {executions.map(e => (
                 <TableRow key={e.id} data-execution={e.id}>
-                  <TableCell className="font-mono text-xs whitespace-nowrap">{when(e.start)}</TableCell>
-                  <TableCell className="font-mono text-xs whitespace-nowrap">{when(e.end)}</TableCell>
-                  <TableCell className="text-xs">{executionDurationText(e)}</TableCell>
-                  <TableCell className="text-xs">{e.reason ?? <None text="-" />}{e.exit_code !== null && <span className="text-muted-foreground"> (exit code {e.exit_code})</span>}</TableCell>
-                  <TableCell className="font-mono text-xs">{e.account ?? '-'}</TableCell>
-                  <TableCell className="font-mono text-xs">{e.vm ?? '-'}</TableCell>
+                  <TableCell className="font-mono text-xs whitespace-nowrap" title={e.end ? `Ended ${when(e.end)}` : undefined}>{when(e.start)}</TableCell>
+                  <TableCell className="text-xs whitespace-nowrap">
+                    {e.live ? <StateLabel tone="info" live className="text-xs">Live</StateLabel> : executionDurationText(e)}
+                  </TableCell>
+                  <TableCell className="text-xs whitespace-normal">{e.reason ?? <None text="-" />}{e.exit_code !== null && <span className="text-muted-foreground"> (exit code {e.exit_code})</span>}</TableCell>
+                  <TableCell className="font-mono text-xs whitespace-normal">
+                    <div>{e.account ?? '-'}</div>
+                    <div className="break-all text-muted-foreground">{e.vm ?? '-'}</div>
+                  </TableCell>
                   <TableCell className="text-xs">{e.form === 'interactive' ? 'Take-over' : 'Headless'}</TableCell>
                 </TableRow>
               ))}
@@ -322,85 +378,155 @@ function Executions({ executions }: { executions: RunExecution[] }) {
   )
 }
 
-function Report({ report }: { report: RunReport }) {
+const OUTCOME_TONE: Record<string, Tone> = { done: 'ok', failed: 'error' }
+
+function Report({ report, message }: { report: RunReport; message?: string }) {
   const images = report.artifacts.filter(e => e.image)
   const files = report.artifacts.filter(e => !e.image)
+  const tone = OUTCOME_TONE[report.outcome] ?? 'warn'
   return (
     <Section title="Report">
-      <div className="space-y-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge variant={report.outcome === 'done' ? 'ok' : report.outcome === 'failed' ? 'error' : 'warn'}>{eventKindText(report.outcome || 'report')}</Badge>
-          {report.no_artifacts && <Badge variant="warn" data-flag="no-artifacts">no artifacts</Badge>}
+      <div className="space-y-5">
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-3">
+            <StateLabel tone={tone}>{eventKindText(report.outcome || 'report')}</StateLabel>
+            {report.no_artifacts && <Badge variant="warn" data-flag="no-artifacts">no artifacts</Badge>}
+          </div>
+          {report.summary && <p className="max-w-[72ch] text-base leading-relaxed">{report.summary}</p>}
         </div>
-        {report.summary && <p>{report.summary}</p>}
-        {report.question && <p><span className="text-muted-foreground">Question: </span>{report.question}</p>}
+        {report.question && (
+          <div className={cn('space-y-3 bg-warning/5 py-3 pr-3 pl-4', railClass('warn'))} data-report="question">
+            <div>
+              <div className="mb-1 text-xs font-medium text-warning">The agent asks</div>
+              <p className="max-w-[68ch] text-base leading-snug font-medium whitespace-pre-wrap">{report.question}</p>
+            </div>
+            {message && (
+              <div className="space-y-1">
+                <div className="text-xs text-muted-foreground">Answer from a terminal:</div>
+                <CommandLine command={message} what="Command" />
+              </div>
+            )}
+          </div>
+        )}
         {report.cause_report && (
           <div>
-            <h3 className="mb-1 font-medium">Cause report</h3>
-            <p className="whitespace-pre-wrap">{report.cause_report}</p>
+            <h3 className="mb-1.5 font-medium">Cause report</h3>
+            <p className="max-w-[72ch] whitespace-pre-wrap">{report.cause_report}</p>
           </div>
         )}
         <div>
-          <h3 className="mb-1 font-medium">Checks</h3>
+          <h3 className="mb-1.5 font-medium">Checks</h3>
           {report.checks.length === 0 ? <None text="No checks." /> : (
-            <ul className="space-y-2">
+            <ul className="divide-y border">
               {report.checks.map((c, i) => (
-                <li key={`${c.name}-${i}`} data-check={c.name ?? c.command} className="border p-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Badge variant={c.passed ? 'ok' : 'error'}>{checkText(c)}</Badge>
-                    <span className="font-medium">{c.name}</span>
-                    <code className="text-xs text-muted-foreground">{c.command}</code>
+                <li key={`${c.name}-${i}`} data-check={c.name ?? c.command} className={cn('px-3 py-2', railClass(c.passed ? 'ok' : 'error'))}>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    {c.passed
+                      ? <Check className="size-4 shrink-0 text-success" aria-hidden />
+                      : <X className="size-4 shrink-0 text-destructive" aria-hidden />}
+                    <span className={cn('text-xs font-medium', c.passed ? 'text-success' : 'text-destructive')}>{checkText(c)}</span>
+                    {c.name && <span className="font-medium">{c.name}</span>}
+                    <code className="min-w-0 font-mono text-xs break-all text-muted-foreground">{c.command}</code>
                   </div>
-                  {c.output_tail && <pre className="mt-2 max-h-64 overflow-auto bg-muted p-2 text-xs whitespace-pre-wrap">{c.output_tail}</pre>}
+                  {c.output_tail && (
+                    <details className="mt-2" open={!c.passed}>
+                      <summary className="cursor-pointer text-xs text-muted-foreground hover:text-foreground">Output</summary>
+                      <pre className="mt-1.5 max-h-64 overflow-auto bg-muted p-2 font-mono text-xs whitespace-pre-wrap">{c.output_tail}</pre>
+                    </details>
+                  )}
                 </li>
               ))}
             </ul>
           )}
         </div>
         <div>
-          <h3 className="mb-1 font-medium">Artifacts</h3>
+          <h3 className="mb-1.5 font-medium">Artifacts</h3>
           {report.artifacts.length === 0 && <None text="No Run artifacts." />}
-          {images.map(e => (
-            <figure key={e.path} className="mb-3">
-              <img src={e.url} alt={e.path} className="max-h-[32rem] max-w-full border" data-artifact={e.path} />
-              <figcaption className="font-mono text-xs text-muted-foreground">{e.path}</figcaption>
-            </figure>
-          ))}
+          {images.length > 0 && (
+            <div className="mb-3 grid gap-3 sm:grid-cols-2">
+              {images.map(e => (
+                <figure key={e.path} className="border bg-muted/30">
+                  <a href={e.url} target="_blank" rel="noreferrer"><img src={e.url} alt={e.path} className="max-h-[32rem] w-full object-contain" data-artifact={e.path} /></a>
+                  <figcaption className="border-t px-2 py-1 font-mono text-xs text-muted-foreground">{e.path}</figcaption>
+                </figure>
+              ))}
+            </div>
+          )}
           {files.length > 0 && (
-            <ul className="list-disc pl-5">
-              {files.map(e => <li key={e.path}><a href={e.url} className="font-mono text-xs underline underline-offset-2">{e.path}</a></li>)}
+            <ul className="flex flex-wrap gap-2">
+              {files.map(e => (
+                <li key={e.path}>
+                  <a href={e.url} className="inline-flex items-center gap-1.5 border px-2 py-1 font-mono text-xs hover:bg-muted">
+                    <FileText className="size-3.5 text-muted-foreground" aria-hidden />{e.path}
+                  </a>
+                </li>
+              ))}
             </ul>
           )}
         </div>
         <div>
-          <h3 className="mb-1 font-medium">artifacts/report.md</h3>
           {report.report_md !== null
-            ? <pre className="max-h-[40rem] overflow-auto bg-muted p-3 text-xs leading-5 whitespace-pre-wrap" data-artifact="report.md">{report.report_md}</pre>
-            : <None text={report.report_md_error ?? 'No artifacts/report.md.'} />}
+            ? (
+              <details className="group border">
+                <summary className="flex cursor-pointer items-center gap-2 px-3 py-2 font-medium hover:bg-muted/50">
+                  <ChevronRight className="size-4 text-muted-foreground transition-transform group-open:rotate-90 motion-reduce:transition-none" aria-hidden />
+                  artifacts/report.md
+                  <span className="text-xs font-normal text-muted-foreground">The agent's full report</span>
+                </summary>
+                <div className="max-h-[40rem] overflow-auto border-t p-4 text-sm leading-relaxed" data-artifact="report.md">
+                  <Markdown text={report.report_md} />
+                </div>
+              </details>
+            )
+            : (
+              <>
+                <h3 className="mb-1.5 font-medium">artifacts/report.md</h3>
+                <None text={report.report_md_error ?? 'No artifacts/report.md.'} />
+              </>
+            )}
         </div>
       </div>
     </Section>
   )
 }
 
-function Events({ title, events, empty }: { title: string; events: RunEvent[]; empty: string }) {
+function Events({ title, events, empty, start }: { title: string; events: RunEvent[]; empty: string; start?: string }) {
   return (
     <Section title={title}>
       {events.length === 0 ? <None text={empty} /> : (
-        <ol className="space-y-1">
+        <ol>
           {events.map(e => (
-            <li key={`${title}-${e.seq}`} data-event={e.kind} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
-              <span className="font-mono text-xs whitespace-nowrap text-muted-foreground">{when(e.time)}</span>
-              <span className="font-medium">{eventKindText(e.kind)}</span>
-              {e.intervention && <span>by {actorText(e.actor)}</span>}
-              {e.detail && <span className="min-w-0 break-words text-muted-foreground">{eventDetailText(e.kind, e.detail)}</span>}
-              {e.reason && e.reason !== e.detail && <span className="text-xs text-muted-foreground">({e.reason})</span>}
+            <li
+              key={`${title}-${e.seq}`}
+              data-event={e.kind}
+              className="relative grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 pb-3 last:pb-0 after:absolute after:top-4 after:bottom-0 after:left-[3px] after:w-px after:bg-muted-foreground/25 last:after:hidden"
+            >
+              <span aria-hidden className={cn('mt-1.5 size-[7px] rounded-full ring-2 ring-card', eventDot(e))} />
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-baseline gap-x-2">
+                  <span className="font-medium">{eventKindText(e.kind)}</span>
+                  {e.intervention && <span>by {actorText(e.actor)}</span>}
+                  <time dateTime={e.time} className="ml-auto font-mono text-xs whitespace-nowrap text-muted-foreground" title={when(e.time)}>
+                    {start ? `+${durationText(Math.max(0, Math.round((Date.parse(e.time) - Date.parse(start)) / 1000)))}` : when(e.time)}
+                    <span className="max-sm:hidden"> · {format(new Date(e.time), 'HH:mm:ss')}</span>
+                  </time>
+                </div>
+                {e.detail && <div className="min-w-0 break-words text-muted-foreground">{eventDetailText(e.kind, e.detail)}</div>}
+                {e.reason && e.reason !== e.detail && <div className="text-xs text-muted-foreground">({e.reason})</div>}
+              </div>
             </li>
           ))}
         </ol>
       )}
     </Section>
   )
+}
+
+function eventDot(e: RunEvent): string {
+  if (e.intervention) return 'bg-warning'
+  if (e.kind === 'report' || e.kind.startsWith('pr_')) return 'bg-success'
+  if (e.kind === 'stop' || e.state === 'failed') return 'bg-destructive'
+  return 'bg-muted-foreground'
 }
 
 type CommandName = 'message' | 'take_over' | 'hand_back' | 'stop' | 'environments'
@@ -417,11 +543,11 @@ function Commands({ commands }: { commands: RunProps['commands'] }) {
   })
   return (
     <Section title="CLI commands">
-      <dl className="grid gap-x-6 gap-y-2 sm:grid-cols-[10rem_1fr]">
+      <dl className="space-y-3">
         {rows.map(([label, command]) => (
-          <div key={label} className="contents">
-            <dt className="text-muted-foreground">{label}</dt>
-            <dd><code className="bg-muted px-1.5 py-0.5 text-xs break-words whitespace-pre-wrap">{command}</code></dd>
+          <div key={label}>
+            <dt className="mb-1 text-xs text-muted-foreground">{label}</dt>
+            <dd><CommandLine command={command} what="Command" /></dd>
           </div>
         ))}
       </dl>

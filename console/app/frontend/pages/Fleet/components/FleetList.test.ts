@@ -41,10 +41,14 @@ describe('the Fleet list', () => {
     const summary = (rows: FleetRow[], available = true, factoryOn = true) => renderToStaticMarkup(createElement(FleetSummary, {
       view: { event_store: { available }, rows, more: false, questions_missing: false }, factoryOn, now: new Date('2026-12-02T12:00:00Z'),
     })).replace(/<!-- -->/g, '')
-    const text = summary([run, row])
+    const markup = summary([run, row])
+    const text = markup.replace(/<[^>]*>/g, '')
     expect(text).toContain('1 needs you')
-    expect(text).toContain(', 1 working, 0 quiet')
-    expect(summary([run, run])).toContain('2 need you')
+    expect(text).toContain('1 working')
+    expect(text).toContain('0 quiet')
+    expect(markup).toContain('href="#fleet-needs_you"')
+    expect(markup).not.toContain('href="#fleet-quiet"')
+    expect(summary([run, run]).replace(/<[^>]*>/g, '')).toContain('2 need you')
     expect(summary([row])).not.toContain('text-warning')
     expect(summary([row], true, false)).not.toContain('need you')
     expect(summary([])).toBe('')
