@@ -292,8 +292,10 @@ solidtrace projects secrets set [--dispatcher URL] PROJECT NAME < VALUE
     Dispatcher keeps it encrypted and never gives it back. The next task
     Run of the Project gets it, and its agent, the member who starts it
     and a member who takes it over can read the value on the Run's VM.
-    Give each secret the least access that the agent needs: text from
-    an Issue, a Log or a ticket can steer the agent.
+    Any member of the Organization can take a Run over, so give a secret
+    no more access than you give each member, and the least access that
+    the agent needs: text from an Issue, a Log or a ticket can steer the
+    agent.
 solidtrace projects secrets delete [--dispatcher URL] PROJECT NAME
     Delete the Run secret NAME (an Admin only). A running Execution
     keeps its value.
