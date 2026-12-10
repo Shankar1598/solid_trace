@@ -108,18 +108,18 @@ solidtrace capture status [--all]
 			name:     "start",
 			synopsis: "start PROMPT  Start a Run",
 			run:      start,
-			help: `solidtrace start [--project PROJECT] [--branch BRANCH] [--interactive] [--dispatcher URL]
-        PROMPT
+			help: `solidtrace start [--project PROJECT] [--branch BRANCH] [--interactive [--no-attach]]
+        [--dispatcher URL] PROMPT
     Start a Run: an agent works on PROMPT with the Factory settings of
     PROJECT. With no --project, the Project is the one whose Factory
     settings name the current git repository and a folder that holds
     the current folder (the deepest folder wins). It prints the Run's
     id and its link in Console. With --interactive, the Run starts in
     a terminal that you attach to, with no headless agent first: the
-    agent works on PROMPT there. The command waits until the Run's
-    Execution runs, and prints the machine and the command that
-    attaches you. When you leave the Agent session, the Run ends as a
-    take-over does. The first Dispatcher verb needs
+    agent works on PROMPT there. The command waits until the terminal
+    is ready, and attaches you to it, as take-over does; --no-attach
+    prints the attach command in its place. When the Agent session
+    ends, the Run ends as a take-over does. The first Dispatcher verb needs
     --dispatcher with the Dispatcher's URL, which your operator gives;
     later verbs use the same URL.
 `,
@@ -128,7 +128,8 @@ solidtrace capture status [--all]
 			name:     "env",
 			synopsis: "env start|list  Start a dev environment (a shell on a new VM), or list yours",
 			run:      envCommand,
-			help: `solidtrace env start --region REGION [--project PROJECT] [--branch BRANCH] [--fresh] [--dispatcher URL]
+			help: `solidtrace env start --region REGION [--project PROJECT] [--branch BRANCH] [--fresh] [--no-attach]
+        [--dispatcher URL]
     Start a dev environment: a new VM of the environment machine kind
     REGION (its name, or the region at the end of one kind's name, such
     as us-east1), with the repository of PROJECT cloned on a new
@@ -136,7 +137,10 @@ solidtrace capture status [--all]
     [environment], and your shell. With no --project, the Project is
     the one whose Factory settings name the current git repository. It
     prints the Run's id and link, waits until the shell is ready, and
-    prints the command that attaches you. The dev environment ends at a
+    attaches you to it. When you leave the shell, the dev environment
+    goes on: solidtrace attach RUN_ID attaches you again. With
+    --no-attach, or when stdin or stdout is not a terminal, it prints
+    the attach command and does not run it. The dev environment ends at a
     stop (solidtrace stop RUN_ID), after its idle limit with no one
     attached or logged in (default 1 hour), or at its total limit
     (default 12 hours), with a warning in the shell 10 minutes before.

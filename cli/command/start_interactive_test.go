@@ -84,14 +84,19 @@ func TestStartInteractiveFailsWhenTheRunIsNotTakenOver(t *testing.T) {
 	}
 }
 
-func TestStartInteractivePrintsTheAttachCommandWhenTheRunIsTakenOver(t *testing.T) {
-	code, stdout, stderr := startInteractive(t, noWait, dispatcherapi.Run{State: dispatcherapi.StateTakenOver,
-		Executions: []dispatcherapi.Execution{{ID: "x1", VM: "agent-vm-x1", Attach: "ssh agent-vm-x1 -t hc connect"}}})
+func TestStartInteractiveAttachesWhenTheTerminalIsReady(t *testing.T) {
+	queued := dispatcherapi.Run{State: dispatcherapi.StateQueued, Reason: "queued to start in a terminal"}
+	f := fakeRun{posted: queued, reads: []dispatcherapi.Run{queued,
+		takenOver(takeOverExecution(dispatcherapi.ExecutionRunning, false)),
+		takenOver(takeOverExecution(dispatcherapi.ExecutionRunning, true))}}
+	got := f.run(t, exitCode(0), "start", "--project", "shop", "--interactive", "Fix the cart")
 
-	want := "Run r1 is taken over. Its Agent session starts in a terminal on agent-vm-x1.\n" +
-		"Attach with:\n  ssh agent-vm-x1 -t hc connect\n"
-	if code != 0 || !strings.Contains(stdout, want) {
-		t.Errorf("exit %d\nstdout:\n%s\nstderr:\n%s\nwant:\n%s", code, stdout, stderr, want)
+	if got.code != 0 || len(got.ran) != 1 || got.ran[0] != attachCommand || got.readsBefore[0] != 3 {
+		t.Fatalf("exit %d, ran %q after %v reads; want the command once, after the third read\nstderr:\n%s",
+			got.code, got.ran, got.readsBefore, got.stderr)
+	}
+	if !strings.Contains(got.stdout, "You left the terminal. The take-over goes on.\n") {
+		t.Errorf("stdout:\n%s", got.stdout)
 	}
 }
 
@@ -119,10 +124,9 @@ func TestStartInteractiveWaitsThroughReadsWithNoAnswer(t *testing.T) {
 			w.Write([]byte("{"))
 		}
 		return n < 3
-	}, dispatcherapi.Run{State: dispatcherapi.StateTakenOver,
-		Executions: []dispatcherapi.Execution{{ID: "x1", VM: "agent-vm-x1", Attach: "ssh agent-vm-x1 -t hc connect"}}})
+	}, takenOver(takeOverExecution(dispatcherapi.ExecutionRunning, true)))
 
-	if code != 0 || !strings.Contains(stdout, "Attach with:\n  ssh agent-vm-x1 -t hc connect\n") {
+	if code != 0 || !strings.Contains(stdout, "Attach with:\n  "+attachCommand+"\n") {
 		t.Errorf("exit %d\nstdout:\n%s\nstderr:\n%s\nwant the attach command", code, stdout, stderr)
 	}
 }

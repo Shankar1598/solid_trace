@@ -2,7 +2,6 @@ package command
 
 import (
 	"context"
-	"errors"
 	"flag"
 	"fmt"
 	"strings"
@@ -32,6 +31,7 @@ func envStart(ctx context.Context, args []string, env Env) int {
 	branch := flags.String("branch", "", "the branch that the dev environment's branch starts from (default: the Project's default base branch, else the repository's default branch)")
 	fresh := flags.Bool("fresh", false, "start with a clean checkout: do not restore the work that your last dev "+
 		"environment of the same Project and branch did not commit")
+	noAttach := flags.Bool("no-attach", false, "print the command that attaches you, and do not run it")
 	dispatcherURL := flags.String("dispatcher", "", "the Dispatcher's URL (kept for the next commands)")
 	positional, ok := parseInterspersed(flags, args)
 	if !ok {
@@ -65,34 +65,7 @@ func envStart(ctx context.Context, args []string, env Env) int {
 	fmt.Fprintf(env.Stdout, "Dev environment %s is queued on %s.\n%s\n", run.ID, run.MachineKind, run.URL)
 	fmt.Fprintln(env.Stdout, "Waiting until its shell is ready: a new VM, the clone and the setup command "+
 		"(Ctrl-C stops the wait, not the dev environment).")
-	run, err = waitUntilStarted(ctx, env, client, run)
-	if err == nil {
-		run, err = waitUntilReady(ctx, env, client, run)
-	}
-	if err != nil {
-		if !errors.Is(err, context.Canceled) {
-			fmt.Fprintf(env.Stderr, "solidtrace env start: %v\n", err)
-		}
-		fmt.Fprintf(env.Stderr, "solidtrace env start: the wait stopped, and the dev environment goes on.\n%s\n", run.URL)
-		return 1
-	}
-	e, ready := readyExecution(run)
-	if !ready {
-		fmt.Fprintf(env.Stderr, "solidtrace env start: the dev environment is %s (%s)\n", run.State, run.Reason)
-		return 1
-	}
-	fmt.Fprintf(env.Stdout, "Dev environment %s is ready on %s.\nAttach with:\n  %s\n", run.ID, e.VM, e.Attach)
-	axi.Help(env.Stdout, "Run `solidtrace stop "+run.ID+"` to end it: the work that you did not commit is saved, "+
-		"and the database state is lost", "Run `solidtrace env list` to list your dev environments")
-	return 0
-}
-
-func waitUntilReady(ctx context.Context, env Env, client *dispatcherapi.Client,
-	run dispatcherapi.Run) (dispatcherapi.Run, error) {
-	return pollRun(ctx, env, client, run, func(run dispatcherapi.Run) bool {
-		_, ready := readyExecution(run)
-		return ready || run.State != dispatcherapi.StateTakenOver
-	})
+	return attachTerminal(ctx, env, client, run, "env start", *noAttach)
 }
 
 func readyExecution(run dispatcherapi.Run) (dispatcherapi.Execution, bool) {

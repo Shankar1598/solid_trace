@@ -195,3 +195,40 @@ func TestTakeOverSaysThatTheRunGoesOnWhenTheWaitStops(t *testing.T) {
 		t.Errorf("exit %d, ran %q, stderr %q; want 1, nothing, %q", got.code, got.ran, got.stderr, want)
 	}
 }
+
+func shell(state string, ready bool) dispatcherapi.Run {
+	e := takeOverExecution(state, ready)
+	e.Attach = "ssh -t env-vm-x1 sudo -u agent hc attach shell"
+	return dispatcherapi.Run{State: dispatcherapi.StateTakenOver, Kind: dispatcherapi.RunEnvironment,
+		MachineKind: "env-asia-south1", Executions: []dispatcherapi.Execution{e}}
+}
+
+func TestEnvStartAttachesToTheShellWhenItIsReady(t *testing.T) {
+	queued := dispatcherapi.Run{State: dispatcherapi.StateQueued, Kind: dispatcherapi.RunEnvironment,
+		MachineKind: "env-asia-south1"}
+	f := fakeRun{posted: queued, reads: []dispatcherapi.Run{shell(dispatcherapi.ExecutionRunning, false),
+		shell(dispatcherapi.ExecutionRunning, true)}}
+	got := f.run(t, exitCode(0), "env", "start", "--project", "shop", "--region", "asia-south1")
+
+	if got.code != 0 || len(got.ran) != 1 || got.readsBefore[0] != 2 {
+		t.Fatalf("exit %d, ran %q after %v reads; want the command once, after the second read\nstderr:\n%s",
+			got.code, got.ran, got.readsBefore, got.stderr)
+	}
+	want := "\nYou left the shell. The dev environment goes on.\n" +
+		"help[2]:\n  Run `solidtrace attach r1` to attach again\n  Run `solidtrace stop r1` to end it\n"
+	if !strings.HasSuffix(got.stdout, want) {
+		t.Errorf("stdout:\n%s\nwant the end:\n%s", got.stdout, want)
+	}
+}
+
+func TestEnvStartSaysThatTheDevEnvironmentGoesOnWhenTheWaitStops(t *testing.T) {
+	queued := dispatcherapi.Run{State: dispatcherapi.StateQueued, Kind: dispatcherapi.RunEnvironment}
+	f := fakeRun{posted: queued, reads: []dispatcherapi.Run{queued},
+		sleep: func(context.Context, time.Duration) error { return context.Canceled }}
+	got := f.run(t, exitCode(0), "env", "start", "--project", "shop", "--region", "asia-south1")
+
+	want := "solidtrace env start: the wait stopped, and the dev environment goes on.\n" + queuedRunURL + "\n"
+	if got.code != 1 || len(got.ran) != 0 || got.stderr != want {
+		t.Errorf("exit %d, ran %q, stderr %q; want 1, nothing, %q", got.code, got.ran, got.stderr, want)
+	}
+}
