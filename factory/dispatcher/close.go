@@ -214,7 +214,7 @@ func (d *Dispatcher) runForge(r closingRun) (forge.Forge, string, error) {
 	if repository == "" {
 		repository = settings.Repository
 	}
-	f, err := d.projectForge(r.organizationID, settings.Connection)
+	f, err := d.connectedForge(r.organizationID, repository, settings.Connection)
 	return f, repository, err
 }
 

@@ -78,7 +78,7 @@ func (d *Dispatcher) saveSettings(w http.ResponseWriter, r *http.Request, p pers
 	}
 	var connectionID string
 	if save.Connection != "" {
-		id, err := d.store.connectionID(p.organization.id, save.Connection)
+		id, kind, err := d.store.connectionKind(p.organization.id, save.Connection)
 		if errors.Is(err, errNotFound) {
 			writeProblem(w, http.StatusUnprocessableEntity, "no connection "+save.Connection+" in the Organization "+
 				p.organization.slug+": 'solidtrace connections list' lists them")
@@ -86,6 +86,11 @@ func (d *Dispatcher) saveSettings(w http.ResponseWriter, r *http.Request, p pers
 		}
 		if err != nil {
 			d.serverError(w, "save the Factory settings", err)
+			return
+		}
+		k, _ := forgeKindOf(save.Repository)
+		if err := k.refuses(save.Repository, save.Connection, kind); err != nil {
+			writeProblem(w, http.StatusUnprocessableEntity, err.Error())
 			return
 		}
 		connectionID = id
@@ -258,6 +263,9 @@ func cleanSettings(s *dispatcherapi.SaveFactorySettings) string {
 	if !ok || strings.Count(name, "/") < 2 {
 		return "the repository must be host/workspace/name or its clone URL, not " + quote(repository)
 	}
+	if _, err := forgeKindOf(name); err != nil {
+		return err.Error()
+	}
 	s.Repository = name
 
 	folder := strings.Trim(strings.TrimSpace(s.Folder), "/")
@@ -384,7 +392,7 @@ func (d *Dispatcher) saveConnection(w http.ResponseWriter, r *http.Request, p pe
 		writeProblem(w, http.StatusBadRequest, "a Linear connection is an install of the Linear app, with no token "+
 			"to give: run 'solidtrace connections add linear "+name+" --client-id ID < client-secret-file'")
 		return
-	case save.Kind != dispatcherapi.ForgeBitbucket && d.kinds[save.Kind] == nil:
+	case !isForgeKind(save.Kind) && d.kinds[save.Kind] == nil:
 		writeProblem(w, http.StatusBadRequest, "the kind of a connection must be "+
 			strings.Join(d.connectionKinds(), " or ")+", not "+quote(save.Kind))
 		return
@@ -411,9 +419,12 @@ func (d *Dispatcher) saveConnection(w http.ResponseWriter, r *http.Request, p pe
 }
 
 func (d *Dispatcher) connectionKinds() []string {
-	kinds := []string{dispatcherapi.ForgeBitbucket + " (Bitbucket Cloud)"}
+	var kinds []string
+	for _, host := range slices.Sorted(maps.Keys(forgeHosts)) {
+		kinds = append(kinds, forgeHosts[host].kind+" ("+forgeHosts[host].name+")")
+	}
 	for _, kind := range slices.Sorted(maps.Keys(d.kinds)) {
-		if kind != dispatcherapi.ForgeBitbucket {
+		if !isForgeKind(kind) {
 			kinds = append(kinds, kind)
 		}
 	}

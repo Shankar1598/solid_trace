@@ -171,7 +171,7 @@ func (d *Dispatcher) checkoutForge(run checkoutOfRun) (forge.Forge, string, erro
 	case !errors.Is(err, errNotFound):
 		return nil, "", fmt.Errorf("the Dispatcher could not read the Factory settings: %w", err)
 	}
-	f, err := d.repositoryForge(run.organizationID, connection)
+	f, err := d.forgeOf(run.organizationID, repository, connection)
 	return f, repository, err
 }
 

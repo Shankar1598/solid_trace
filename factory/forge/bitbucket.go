@@ -55,7 +55,6 @@ type Bitbucket struct {
 
 var _ Forge = (*Bitbucket)(nil)
 
-// GitUser is the git user name that goes with Token.
 func (b *Bitbucket) GitUser() string {
 	if b.Email != "" {
 		return BitbucketAPITokenUser
@@ -70,7 +69,7 @@ func (b *Bitbucket) apiURL() string {
 	return strings.TrimRight(b.APIURL, "/")
 }
 
-func (b *Bitbucket) gitURL() string {
+func (b *Bitbucket) GitBaseURL() string {
 	if b.GitURL == "" {
 		return BitbucketGitURL
 	}
@@ -99,7 +98,7 @@ func (b *Bitbucket) CloneURL(repository string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return b.gitURL() + "/" + url.PathEscape(workspace) + "/" + url.PathEscape(name) + ".git", nil
+	return b.GitBaseURL() + "/" + url.PathEscape(workspace) + "/" + url.PathEscape(name) + ".git", nil
 }
 
 // CredentialConfig gives a credential helper for GitURL only, with the
@@ -111,7 +110,7 @@ func (b *Bitbucket) CredentialConfig(tokenFile string) ([]GitSetting, error) {
 	if !filepath.IsAbs(tokenFile) || strings.ContainsAny(tokenFile, "'\n\r") {
 		return nil, fmt.Errorf("the token file must be an absolute path with no ' and no line break, not %q", tokenFile)
 	}
-	key := "credential." + b.gitURL() + ".helper"
+	key := "credential." + b.GitBaseURL() + ".helper"
 	helper := `!f() { test "$1" = get || exit 0; echo username=` + b.GitUser() +
 		`; printf 'password=%s\n' "$(cat '` + tokenFile + `')"; }; f`
 	return []GitSetting{{Key: key, Value: ""}, {Key: key, Value: helper}}, nil

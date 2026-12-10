@@ -51,7 +51,7 @@ func (d *Dispatcher) pr(w http.ResponseWriter, r *http.Request, e storedExecutio
 	if target.repository == "" {
 		target.repository = settings.Repository
 	}
-	f, err := d.projectForge(e.organizationID, settings.Connection)
+	f, err := d.connectedForge(e.organizationID, target.repository, settings.Connection)
 	if err != nil {
 		writeProblem(w, http.StatusConflict, err.Error())
 		return

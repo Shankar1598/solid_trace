@@ -30,7 +30,7 @@ func TestAProjectsForgeUsesItsConnectionsToken(t *testing.T) {
 	}
 	f.Push("example/shop", "agent/r1", map[string]string{"fix.txt": "x\n"}, "Fix")
 
-	fg, err := d.projectForge("7", "bitbucket")
+	fg, err := d.connectedForge("7", "bitbucket.org/example/shop", "bitbucket")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,8 +51,8 @@ func TestAProjectsForgeUsesItsConnectionsToken(t *testing.T) {
 		{"7", "other", "no forge connection other"},
 		{"8", "bitbucket", "no forge connection bitbucket"},
 	} {
-		if _, err := d.projectForge(c.org, c.name); err == nil || !strings.Contains(err.Error(), c.want) {
-			t.Errorf("projectForge(%q, %q): %v; want %q", c.org, c.name, err, c.want)
+		if _, err := d.connectedForge(c.org, "bitbucket.org/example/shop", c.name); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("connectedForge(%q, %q): %v; want %q", c.org, c.name, err, c.want)
 		}
 	}
 }
@@ -62,11 +62,28 @@ func TestTheOperatorSettingMovesTheWorkInProgressRefs(t *testing.T) {
 	if _, err := d.store.saveConnection("7", "bitbucket", connection{kind: "bitbucket", token: f.Token}, person{id: "1"}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	fg, err := d.projectForge("7", "bitbucket")
+	fg, err := d.connectedForge("7", "bitbucket.org/example/shop", "bitbucket")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if ref, _ := fg.WIPRef("r1"); ref != "refs/heads/agent-wip/r1" {
 		t.Errorf("the WIP ref with the setting is %s", ref)
+	}
+}
+
+func TestTheRepositorysHostChoosesItsForge(t *testing.T) {
+	d, f := forgeWorld(t, "")
+	fg, err := d.forgeOf("7", "bitbucket.org/example/shop", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if url, err := fg.CloneURL("bitbucket.org/example/shop"); err != nil || url != f.CloneURL("example/shop") {
+		t.Errorf("the clone URL is %q, %v; want the Bitbucket one %q", url, err, f.CloneURL("example/shop"))
+	}
+	if user := fg.GitUser(); user != forge.BitbucketTokenUser {
+		t.Errorf("the git user with no connection is %q", user)
+	}
+	if _, err := d.forgeOf("7", "gitlab.com/example/shop", ""); err == nil || !strings.Contains(err.Error(), "(bitbucket.org)") {
+		t.Errorf("a repository on an unknown host: %v; want the known hosts", err)
 	}
 }

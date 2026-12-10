@@ -330,6 +330,36 @@ func TestAProjectCanNameOnlyAConnectionThatTheOrganizationHas(t *testing.T) {
 	}
 }
 
+func TestAProjectsRepositoryMustBeOnAHostThatTheDispatcherKnows(t *testing.T) {
+	env := factorytest.New(t)
+	env.SolidTraceProject("checkout")
+	dana := admin(t, env)
+	r := dana.CLI("projects", "set", "checkout", "--repository", "gitlab.com/example/shop")
+	if r.Code == 0 || !strings.Contains(r.Stderr, "gitlab.com/example/shop") || !strings.Contains(r.Stderr, "(bitbucket.org)") {
+		t.Errorf("projects set with a repository on an unknown host: exit %d, stderr %q; want the known hosts", r.Code, r.Stderr)
+	}
+}
+
+func TestAProjectsConnectionMustBeOfTheKindOfItsRepositorysHost(t *testing.T) {
+	env := factorytest.New(t)
+	env.SolidTraceProject("checkout")
+	const token = "ntn_4217750512345678abcdEFGHijklMNOPqrstUVWX"
+	env.Notion.Token(token)
+	dana := admin(t, env)
+	if r := dana.RunCLI("", token+"\n", "connections", "set", "board", "--kind", "notion"); r.Code != 0 {
+		t.Fatalf("connections set: exit %d: %s", r.Code, r.Stderr)
+	}
+
+	a := dana.API("PUT", "/api/v1/projects/checkout/settings",
+		dispatcherapi.SaveFactorySettings{Repository: "bitbucket.org/example/shop", Connection: "board"})
+	if a.Status != http.StatusUnprocessableEntity || !strings.Contains(string(a.Body), `board is of the kind \"notion\"`) {
+		t.Errorf("a Bitbucket repository with a Notion connection: %d %s, want 422", a.Status, a.Body)
+	}
+	if a := dana.API("GET", "/api/v1/projects/checkout/settings", nil); a.Status != http.StatusNotFound {
+		t.Errorf("after the refused save, get: %d %s, want 404", a.Status, a.Body)
+	}
+}
+
 func TestTheDispatcherRefusesTheSettingsAndConnectionsOfAnotherOrganization(t *testing.T) {
 	env := factorytest.New(t)
 	env.SolidTraceProject("checkout")
