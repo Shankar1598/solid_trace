@@ -1,45 +1,60 @@
 #!/bin/sh
-# The commands that make and delete the VM of a dev environment, and delete the kept disk of a
-# deleted VM, on Google Cloud (docs/factory.md, "Environment pools"). The Dispatcher runs them in
-# its container:
+# The commands that make and delete the VM of a dev environment, and delete a data disk, on
+# Google Cloud (docs/factory.md, "Environment pools"). The Dispatcher runs them in its
+# container:
 #
-#   DISPATCHER_ENVIRONMENT_CREATE=/etc/solid-trace-factory/environment-vm create {vm} {kind}
+#   DISPATCHER_ENVIRONMENT_CREATE=/etc/solid-trace-factory/environment-vm create {vm} {kind} {data_disk}
 #   DISPATCHER_ENVIRONMENT_DELETE=/etc/solid-trace-factory/environment-vm delete {vm} {kind}
 #   DISPATCHER_ENVIRONMENT_DISK_DELETE=/etc/solid-trace-factory/environment-vm delete-disk {disk} {kind}
-#
-# A create command that still has {previous_disk} works: the Dispatcher makes it empty, and the
-# script ignores a fourth argument.
 #
 # Each environment kind is a regional managed instance group (MIG) with the kind's name and no
 # autoscaler. The create adds the instance {vm} to the kind's group, and the delete removes it
 # (the group's size changes with each). FACTORY_ENVIRONMENT_POOLS, in dispatcher.env, gives the
 # region of each kind, such as "dev-us-east1=us-east1 dev-us-west1=us-west1".
 #
-# The group's stateful policy has the boot disk with auto-delete NEVER. So the delete keeps the
-# VM's boot disk, which has the VM's name, and the Dispatcher deletes it after its keep time with
-# delete-disk. No VM gets a kept disk: a kept disk is a clone of the same image as a new boot
-# disk, with the same root partition UUID, so a VM that boots with it can take it as the root.
+# The data disk {data_disk} holds the person's workspace, home and Docker data. The image's
+# boot unit formats and mounts it (factory/image/agent-vm.sh). The create gives it to the
+# group as a stateful disk in the VM's per-instance configuration, with the device name "data"
+# and auto-delete NEVER, so the group makes the VM in the disk's zone, and the delete of the VM
+# keeps the disk. A disk that the region does not have, the create makes empty in a zone of the
+# group (FACTORY_ENVIRONMENT_DATA_DISK_TYPE, default pd-balanced, and
+# FACTORY_ENVIRONMENT_DATA_DISK_SIZE in GB, default 100). The group's stateful policy has the
+# boot disk with the delete rule ON_PERMANENT_INSTANCE_DELETION: the delete of the VM deletes
+# its boot disk. The Dispatcher deletes a data disk after its keep time with delete-disk, which
+# also deletes an old kept disk (the boot disk of a VM before the data disks).
+#
+# When Google does not make the VM in the disk's zone (no Spot capacity there), the group
+# keeps the VM and tries again. A disk that a VM used holds the person's files, so it stays in
+# its zone: the create fails with "waiting for Spot capacity in <zone>", and the Dispatcher
+# runs it again each minute until Google made the VM. A disk that no VM used is empty: the
+# create removes the VM from the group, deletes the disk, and makes the disk and the VM again
+# in the next zone of the group.
 #
 # It calls the Compute Engine API with curl. The token is the token of the server VM's service
 # account, from the metadata server. The Dispatcher's image has curl, and it has no gcloud. The
-# service account needs compute.instanceGroupManagers.get (listManagedInstances) and
-# compute.instanceGroupManagers.update (createInstances, deleteInstances) on the groups,
-# compute.regionOperations.get (the operation waits), and likely roles/iam.serviceAccountUser
-# on the dev pool's service account (not proven yet: docs/factory.md, "Environment pools"). For
-# the kept disks: compute.disks.list (the lookup), compute.disks.delete and
-# compute.zoneOperations.get.
+# service account needs compute.instanceGroupManagers.get (the group's zones and
+# listManagedInstances) and compute.instanceGroupManagers.update (createInstances,
+# deleteInstances) on the groups, compute.regionOperations.get and compute.zoneOperations.get
+# (the operation waits), compute.disks.list (the lookup of a disk), compute.disks.get (the
+# check that a VM used it), compute.disks.create, compute.disks.delete, and likely
+# compute.disks.use (the group attaches the disk) and roles/iam.serviceAccountUser on the dev
+# pool's service account. None of them is proven on Google Cloud yet (docs/factory.md,
+# "Environment pools").
 #
-# Exit 0 is done. A create of a VM that the group has exits 0 too. A delete of a VM that the
-# group does not have, and a delete of a disk that the region does not have, exit 0 too. A lookup
-# that Google does not answer is a failure. Each curl call has a time limit, and each limit ends
-# before the deadline, 570 seconds after the start: the Dispatcher kills a command after 10
-# minutes (docs/factory.md). A command that is not done at the deadline fails, and the
-# Dispatcher runs it again.
+# Exit 0 is done. A create of a VM that Google made exits 0 too. A delete of a VM that the
+# group does not have, and a delete of a disk that the region does not have, exit 0 too. A
+# lookup that Google does not answer is a failure. Each curl call has a time limit, and each
+# limit and each pause ends before the deadline, 570 seconds after the start: the Dispatcher
+# kills a command after 10 minutes (docs/factory.md). A command that is not done at the
+# deadline fails, and the Dispatcher runs it again.
 set -eu
 
 op="${1:?create, delete or delete-disk}"
 vm="${2:?the VM or the disk}"
 kind="${3:?the machine kind}"
+data="${4:-}"
+disk_type="${FACTORY_ENVIRONMENT_DATA_DISK_TYPE:-pd-balanced}"
+disk_size="${FACTORY_ENVIRONMENT_DATA_DISK_SIZE:-100}"
 
 region=""
 for pool in ${FACTORY_ENVIRONMENT_POOLS:-}; do
@@ -48,16 +63,23 @@ done
 [ -n "$region" ] || { echo "environment-vm: FACTORY_ENVIRONMENT_POOLS gives no region for the kind $kind" >&2; exit 1; }
 
 deadline=$(($(date +%s) + 570))
+late=""
 
 # left SECONDS: SECONDS, or the seconds to the deadline when they are fewer. After the deadline,
-# it fails.
+# it fails with $late, or with "not done" when $late is empty.
 left() {
   rest=$((deadline - $(date +%s)))
   if [ "$rest" -le 0 ]; then
-    echo "environment-vm: the $op of $vm is not done in 570 seconds" >&2
+    echo "${late:-environment-vm: the $op of $vm is not done in 570 seconds}" >&2
     return 1
   fi
   if [ "$1" -le "$rest" ]; then echo "$1"; else echo "$rest"; fi
+}
+
+# pause SECONDS: sleep, at most until the deadline.
+pause() {
+  seconds="$(left "$1")" || exit 1
+  sleep "$seconds"
 }
 
 metadata() {
@@ -86,16 +108,34 @@ post() {
   call POST "$1" "${3:-60}" --data "$2"
 }
 
-# The URL of the group's instance {vm} ("" when the group does not have it). The URL is there
-# also while Google makes the instance. Only a URL of the instance {vm} counts: the script does
-# not trust the server's filter. A list that fails is a failure, not an absent VM.
-instance() {
+# zone URL: the zone of the zonal resource URL.
+zone() {
+  rest="${1#*/zones/}"
+  echo "${rest%%/*}"
+}
+
+# look: reads the group's instance {vm}. It sets url to the instance's URL ("" when the group
+# does not have it; the URL is there also before Google made the instance), made to yes when
+# Google made the instance, and codes to the codes of Google's last error to make it. Only a
+# URL of the instance {vm} counts: the script does not trust the server's filter. When the
+# answer has other instances too, the script cannot tell whose state it reads, so that is a
+# failure. A list that fails is a failure, not an absent VM.
+look() {
   if ! answer="$(post "$group/listManagedInstances?filter=name%3D%22$vm%22" '')"; then
     echo "environment-vm: could not list the instances of the group $kind: $answer" >&2
-    return 1
+    exit 1
   fi
-  printf '%s\n' "$answer" | sed -n 's/.*"instance" *: *"\([^"]*\)".*/\1/p' |
-    grep -x ".*/instances/$vm" | head -n 1
+  instances="$(printf '%s\n' "$answer" | sed -n 's/.*"instance" *: *"\([^"]*\)".*/\1/p')"
+  url="$(printf '%s\n' "$instances" | grep -x ".*/instances/$vm" | head -n 1)"
+  made="" codes=""
+  [ -n "$url" ] || return 0
+  [ "$url" = "$instances" ] ||
+    { echo "environment-vm: the group $kind gives other instances with the instance $vm" >&2; exit 1; }
+  if printf '%s\n' "$answer" | grep -q '"instanceStatus"'; then
+    made=yes
+  fi
+  codes="$(printf '%s\n' "$answer" | sed -n 's/.*"code" *: *"\([A-Z_]*\)".*/\1/p' | sort -u | tr '\n' ' ')"
+  codes="${codes% }"
 }
 
 # disk NAME: the URL of the disk NAME in a zone of the region ("" when the region does not have
@@ -108,6 +148,24 @@ disk() {
   fi
   printf '%s\n' "$answer" | sed -n 's/.*"selfLink" *: *"\([^"]*\)".*/\1/p' |
     grep -x ".*/zones/$region-[a-z]*/disks/$1" | head -n 1
+}
+
+# used URL: whether a VM used the disk URL. Google gives a disk a last attach time at its
+# first attach.
+used() {
+  answer="$(call GET "$1" 30)" || { echo "environment-vm: could not read the disk $data: $answer" >&2; exit 1; }
+  printf '%s\n' "$answer" | grep -q '"lastAttachTimestamp"'
+}
+
+# newZone: the zone of the region for a new data disk. It is the first zone of the group, or,
+# after a move, the zone of the group after the zone that had no capacity ($moved).
+newZone() {
+  answer="$(call GET "$group" 30)" || { echo "environment-vm: could not read the group $kind: $answer" >&2; exit 1; }
+  zones="$(printf '%s\n' "$answer" | sed -n 's/.*"zone" *: *"[^"]*\/zones\/\([^"\/]*\)".*/\1/p' |
+    grep -x "$region-[a-z]*" || true)"
+  [ -n "$zones" ] || { echo "environment-vm: the group $kind has no zone of $region" >&2; exit 1; }
+  at="$(printf '%s\n' "$zones" | grep -n -x "${moved:-none}" | cut -d: -f1)"
+  printf '%s\n' "$zones" | sed -n "$((${at:-0} % $(printf '%s\n' "$zones" | wc -l) + 1))p"
 }
 
 # finish OPERATION: waits until Google's operation is done, and fails with its error. Each wait
@@ -127,18 +185,66 @@ finish() {
   done
 }
 
-case "$op" in
-create)
-  # An assignment, so that set -e stops at a failed lookup.
-  url="$(instance)"
-  [ -z "$url" ] || exit 0
-  finish "$(post "$group/createInstances" "{\"instances\": [{\"name\": \"$vm\"}]}")"
-  ;;
-delete)
-  url="$(instance)"
-  [ -n "$url" ] || exit 0
+# remove: removes the instance {vm} from the group, and waits until the group does not have it.
+# Then the VM no longer has its data disk, and its boot disk is deleted.
+remove() {
+  [ -n "$url" ] || return 0
   finish "$(post "$group/deleteInstances" \
     "{\"instances\": [\"$url\"], \"skipInstancesOnValidationError\": true}")"
+  while look; [ -n "$url" ]; do
+    pause 5
+  done
+}
+
+case "$op" in
+create)
+  [ -n "$data" ] ||
+    { echo "environment-vm: the create of $vm has no data disk: the create command must give {data_disk}" >&2; exit 1; }
+  moved=""
+  while :; do
+    look
+    [ "$made" != yes ] || exit 0
+    # An assignment, so that set -e stops at a failed lookup.
+    source="$(disk "$data")"
+    if [ -z "$source" ]; then
+      # A VM whose data disk is gone (a move that stopped half-way) cannot start.
+      if [ -n "$url" ]; then
+        remove
+        continue
+      fi
+      at="$(newZone)"
+      finish "$(post "$api/zones/$at/disks" \
+        "{\"name\": \"$data\", \"type\": \"zones/$at/diskTypes/$disk_type\", \"sizeGb\": \"$disk_size\"}")"
+      source="$(disk "$data")"
+      [ -n "$source" ] || { echo "environment-vm: the lookup does not find the new disk $data in $at" >&2; exit 1; }
+    fi
+    at="$(zone "$source")"
+    if [ -z "$url" ]; then
+      finish "$(post "$group/createInstances" "{\"instances\": [{\"name\": \"$vm\", \"preservedState\": {\"disks\": {\"data\": {\"source\": \"$source\", \"autoDelete\": \"NEVER\"}}}}]}")"
+    fi
+    late=""
+    if used "$source"; then
+      late="waiting for Spot capacity in $at: the data disk $data is in that zone, and Google has not made the VM $vm there yet"
+    fi
+    # Google makes the VM, or gives the error of its last try, in about a minute.
+    wait_end=$(($(date +%s) + 120))
+    while look; [ "$made" != yes ] && [ -z "$codes" ] && [ "$(date +%s)" -lt "$wait_end" ]; do
+      pause 10
+    done
+    [ "$made" != yes ] || exit 0
+    if [ -n "$late" ]; then
+      echo "$late${codes:+ ($codes)}" >&2
+      exit 1
+    fi
+    # No VM used the disk, so it is empty: move it to the next zone.
+    remove
+    finish "$(call DELETE "$source" 60)"
+    moved="$at"
+  done
+  ;;
+delete)
+  look
+  remove
   ;;
 delete-disk)
   url="$(disk "$vm")"
