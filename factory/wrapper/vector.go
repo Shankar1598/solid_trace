@@ -130,10 +130,10 @@ func logsURL(task dispatcherapi.Task) string {
 	return strings.TrimRight(task.IngestURL, "/") + "/api/logs"
 }
 
-// runProgram is the VRL program that masks the Run secrets in each Log,
-// and adds the Run's fields to it, and the file of a line from a file.
+// runProgram is the VRL program that masks the secrets of the task in each
+// Log, and adds the Run's fields to it, and the file of a line from a file.
 func runProgram(task dispatcherapi.Task) string {
-	return maskProgram(task.Secrets) +
+	return maskProgram(maskedInLogs(task)) +
 		".run_id = " + vrlString(task.RunID) + "\n" +
 		".execution_id = " + vrlString(task.ExecutionID) + "\n" +
 		".repository = " + vrlString(task.Repository) + "\n" +
@@ -141,21 +141,39 @@ func runProgram(task dispatcherapi.Task) string {
 		"if %file != null {\n  .file = %file\n  .service = \"file\"\n  del(.container)\n}\n"
 }
 
-// maskProgram does in each string of a Log what the wrapper's mask does.
+// maskedInLogs are the values that the Run Logs mask: the Run secrets,
+// and the tokens that the agent's processes can write in a Log. The
+// harness gives the account token to each process that the agent starts.
+func maskedInLogs(task dispatcherapi.Task) []string {
+	values := append(slices.Clone(task.Secrets), task.AccountToken, task.ForgeToken)
+	if task.MCP != nil {
+		values = append(values, task.MCP.Token)
+	}
+	return values
+}
+
+// maskProgram does in each key, string and number of a Log what the
+// wrapper's mask does.
 func maskProgram(secrets []string) string {
 	secrets = slices.DeleteFunc(slices.Clone(secrets), func(s string) bool { return s == "" })
 	if len(secrets) == 0 {
 		return ""
 	}
+	slices.Sort(secrets)
+	secrets = slices.Compact(secrets)
 	// A secret that has another secret in it goes first.
 	slices.SortFunc(secrets, func(a, b string) int { return cmp.Compare(len(b), len(a)) })
-	var b strings.Builder
-	b.WriteString(". = map_values(., recursive: true) -> |value| {\n  if is_string(value) {\n    text = string!(value)\n")
+	var replace strings.Builder
 	for _, s := range secrets {
-		fmt.Fprintf(&b, "    text = replace(text, %s, %s)\n", vrlString(s), vrlString(strings.Repeat("*", len(s))))
+		fmt.Fprintf(&replace, "  text = replace(text, %s, %s)\n", vrlString(s), vrlString(strings.Repeat("*", len(s))))
 	}
-	b.WriteString("    text\n  } else {\n    value\n  }\n}\n")
-	return b.String()
+	return ". = map_keys(., recursive: true) -> |key| {\n  text = key\n" + replace.String() + "  text\n}\n" +
+		". = map_values(., recursive: true) -> |value| {\n" +
+		"  if is_string(value) || is_integer(value) || is_float(value) {\n" +
+		"  text = to_string!(value)\n" + replace.String() +
+		// A number with no secret in it stays a number.
+		"  if is_string(value) || text != to_string!(value) { text } else { value }\n" +
+		"  } else {\n  value\n  }\n}\n"
 }
 
 // vrlString is s as a VRL string. VRL reads {{ in a string as a template,

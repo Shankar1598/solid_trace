@@ -688,12 +688,15 @@ func TestVectorMasksTheRunSecretsInEachStringOfALog(t *testing.T) {
 	e, d := executionWithLogs(t, program)
 	e.task.IngestURL = url
 	const secret, inside = "lin_api_{{run}}-secret-value", "secret-value"
-	e.task.Secrets = []string{inside, secret, testLogsKey}
+	const pin, account = "12345678", "sk-ant-oat01-account-token"
+	e.task.Secrets = []string{inside, secret, testLogsKey, pin}
+	e.task.AccountToken = account
 	writeTestLog(t, e, "the dev stack starts with LINEAR_TOKEN="+secret+"\n"+
-		`{"message":"a call","headers":{"authorization":"Bearer `+testLogsKey+`"},"tokens":["`+inside+`"]}`+"\n")
+		`{"message":"a call","headers":{"authorization":"Bearer `+testLogsKey+`"},"tokens":["`+inside+`"]}`+"\n"+
+		`{"message":"env CLAUDE_CODE_OAUTH_TOKEN=`+account+`","`+secret+`":true,"pin":`+pin+`,"count":3}`+"\n")
 
 	e.startLogs([]string{"PATH=" + os.Getenv("PATH")}, false)
-	waitForLogs(t, ingest, d, 2)
+	waitForLogs(t, ingest, d, 3)
 	e.stopLogs()
 
 	got := ingest.got()
@@ -706,6 +709,16 @@ func TestVectorMasksTheRunSecretsInEachStringOfALog(t *testing.T) {
 	}
 	if tokens := got[1]["tokens"]; !reflect.DeepEqual(tokens, []any{strings.Repeat("*", len(inside))}) {
 		t.Errorf("the tokens are %v, want the secret masked", tokens)
+	}
+	if m := got[2]["message"]; m != "env CLAUDE_CODE_OAUTH_TOKEN="+strings.Repeat("*", len(account)) {
+		t.Errorf("the message is %q, want the account token masked", m)
+	}
+	if _, ok := got[2][strings.Repeat("*", len(secret))]; !ok || got[2][secret] != nil {
+		t.Errorf("the Log is %v, want the secret in its key masked", got[2])
+	}
+	if got[2]["pin"] != strings.Repeat("*", len(pin)) || got[2]["count"] != 3.0 {
+		t.Errorf("pin is %v and count is %v, want the number secret masked and the other number kept",
+			got[2]["pin"], got[2]["count"])
 	}
 }
 

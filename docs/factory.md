@@ -257,7 +257,7 @@ Each task Run of the Project gets the servers, whatever started it. A person, a 
 - The PR's title and description.
 - The Run's message events.
 - The saves of the Factory memory.
-- The [Run Logs](#run-logs). Vector masks each string of each Log before it sends it.
+- The [Run Logs](#run-logs). Vector masks each key, string and number of each Log before it sends it. It also masks the account token, the forge token and the MCP token of the Execution, because each process of the agent can write them in a Log.
 
 After the mask, the SolidTrace server removes each match of its Redaction patterns from the Agent session, before it stores it. It does this for each Agent session. The mask does not apply to the agent's commits. It does not stop the agent when the agent sends a value to a host that it can reach.
 
@@ -302,7 +302,7 @@ A task Run can send the output of its dev stack and its tests to SolidTrace, as 
 | `run_id`, `execution_id` | the Run and the Execution |
 | `repository`, `branch` | the Run's repository and branch |
 
-**How it works.** After the checkout, the wrapper starts one Vector for the Execution, as the agent's user, in a cgroup of its own. Vector sends the Logs to `/api/logs` through Squid. At the end, after the container step, the wrapper stops Vector and gives it at most 10 seconds to send the last lines. A take-over that keeps the checkout reads the files from their end, because the Execution before sent their earlier lines. On a VM with no Docker program, Vector sends only the files. Vector masks each Run secret of the Execution in each Log, as the wrapper does (see [the mask](#mcp-servers-in-runs)).
+**How it works.** After the checkout, the wrapper starts one Vector for the Execution, as the agent's user, in a cgroup of its own. Vector sends the Logs to `/api/logs` through Squid. At the end, after the container step, the wrapper stops Vector and gives it at most 10 seconds to send the last lines. A take-over that keeps the checkout reads the files from their end, because the Execution before sent their earlier lines. On a VM with no Docker program, Vector sends only the files. Vector masks each Run secret and token of the Execution in each Log, as the wrapper does (see [the mask](#mcp-servers-in-runs)).
 
 **The Run events** show what happened: `logs_started` (Vector sends the Logs), `logs_not_sent` (with `logs.reason`, for example a key that the ingest refused, or Vector that stopped early) and `logs_stopped` (with `logs.drain_seconds`, the time that Vector took to send the last lines and stop). `logs_stopped` has a `logs.reason` when Logs were lost: Vector did not stop in its time and the wrapper killed it, or the ingest refused some batches (for example `Unauthorized` after a change of the key, or `Payload Too Large`) and Vector dropped them.
 
@@ -313,7 +313,8 @@ A task Run can send the output of its dev stack and its tests to SolidTrace, as 
 - **A Log failure never fails a Run.** When Vector does not start, or stops early, the Run continues, and `logs_not_sent` gives the reason.
 - **A missing Run secret fails the Run at its start**, with the reason, as it does for an MCP server.
 - **Dev environments send no Run Logs.** They get no Run secrets.
-- **A limit of 2 MB each second.** The Run Logs go to the same ingest as the Logs of production. So each Vector sends at most 2 requests of at most 1 MB each second. When a Run writes more, Vector reads its lines more slowly, and the Logs that it did not send in the 10 seconds of the end are lost (`logs_stopped` says so). The Retention of the Project limits the storage. A Vector that is lost with its VM loses the Logs that it did not send.
+- **A limit of 2 MB each second.** The Run Logs go to the same ingest as the Logs of production. So each Vector sends at most 2 requests of at most 1 MB each second. When a Run writes more, Vector reads its lines more slowly, and the Logs that it did not send in the 10 seconds of the end are lost (`logs_stopped` says so). The Retention of the Project limits the storage. This limit stops a noisy Run, not an agent that attacks: the agent can read the Logs key on its VM, as it can read each Run secret, and send to the ingest with it. EventStore has no limit for each key. So give the Logs key to a Project that holds only Run Logs, and delete the key if a Run misuses it. A Vector that is lost with its VM loses the Logs that it did not send.
+- **Run Logs are data, not proof.** Each agent that can read the Logs key can write Logs with any `run_id`. So a Run's Logs can hold lines that another Run wrote. Read them as you read text from outside, such as an Issue.
 - **End each line with a newline, and append to a file.** Vector does not send the last line of a file until it has a newline. When a command writes a file again from its start, such as `bin/test > log/test.log`, Vector does not send the new lines. Use `>>`, or a new file name for each run.
 
 ## Scaling
