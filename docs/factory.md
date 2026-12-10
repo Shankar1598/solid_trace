@@ -463,7 +463,7 @@ gcloud compute disks delete {disk} --zone=<the disk's zone> --quiet
 
 ### The take-over setting
 
-`DISPATCHER_TAKE_OVER_ATTACH` is the command that attaches a person to the terminal of a take-over or of a dev environment. `solidtrace take-over`, `solidtrace env start`, `get_run` and the Run page show it. The Dispatcher makes it for each Execution from the template, with these names:
+`DISPATCHER_TAKE_OVER_ATTACH` is the command that attaches a person to the terminal of a take-over or of a dev environment. `solidtrace take-over`, `solidtrace start --interactive`, `solidtrace env start` and `solidtrace attach` run it on the person's computer with `sh -c`, and `get_run` and the Run page show it. The Dispatcher makes it for each Execution from the template, with these names:
 
 - `{vm}`: the VM, as Nomad names the node.
 - `{zone}`: the VM's zone, from GCE's metadata server. Off GCE, it is empty.
