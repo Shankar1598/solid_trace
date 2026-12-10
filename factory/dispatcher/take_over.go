@@ -139,8 +139,8 @@ func (s *store) takeOver(organizationID, runID string, by actor, newID string, a
 		headless, dispatcherapi.CommandTakeOver, at.UnixMicro()); err != nil {
 		return false, err
 	}
-	if _, err := tx.Exec(`UPDATE runs SET state = ?, reason = ?, question = '', summary = '' WHERE id = ?`,
-		dispatcherapi.StateTakenOver, "taken over by "+by.name, runID); err != nil {
+	if _, err := tx.Exec(`UPDATE runs SET state = ?, reason = ?, question = '', summary = '', start_queued_at = ?
+		WHERE id = ?`, dispatcherapi.StateTakenOver, "taken over by "+by.name, at.UnixMicro(), runID); err != nil {
 		return false, err
 	}
 	details := by.details()
@@ -157,8 +157,8 @@ func (s *store) takeOver(organizationID, runID string, by actor, newID string, a
 
 func (s *store) queueTakeOver(tx *sql.Tx, runID, from string, by actor, at time.Time) error {
 	if _, err := tx.Exec(`UPDATE runs SET state = ?, reason = ?, question = '', summary = '', flags = '',
-		take_over_by_id = ?, take_over_by_name = ? WHERE id = ?`, dispatcherapi.StateQueued,
-		reasonQueuedForTakeOver(by.name), by.id, by.name, runID); err != nil {
+		take_over_by_id = ?, take_over_by_name = ?, start_queued_at = ? WHERE id = ?`, dispatcherapi.StateQueued,
+		reasonQueuedForTakeOver(by.name), by.id, by.name, at.UnixMicro(), runID); err != nil {
 		return err
 	}
 	details := by.details()

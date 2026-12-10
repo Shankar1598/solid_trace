@@ -77,10 +77,8 @@ func start(ctx context.Context, args []string, env Env) int {
 	if attaches(env, *noAttach) {
 		return attachTerminal(ctx, env, client, run, "start")
 	}
-	fmt.Fprintln(env.Stdout, "Waiting until its Execution runs (Ctrl-C stops the wait, not the Run).")
-	run, err = pollRun(ctx, env, client, run, func(run dispatcherapi.Run) bool {
-		return run.State != dispatcherapi.StateQueued
-	})
+	run, err = waitForStart(ctx, env, client, run, "Waiting until its Execution runs (Ctrl-C stops the wait, not the Run).",
+		func(run dispatcherapi.Run) bool { return run.State != dispatcherapi.StateQueued })
 	if err != nil {
 		if !errors.Is(err, context.Canceled) {
 			fmt.Fprintf(env.Stderr, "solidtrace start: %v\n", err)
@@ -99,33 +97,15 @@ func start(ctx context.Context, args []string, env Env) int {
 	return 0
 }
 
-func pollRun(ctx context.Context, env Env, client *dispatcherapi.Client, run dispatcherapi.Run,
-	done func(dispatcherapi.Run) bool) (dispatcherapi.Run, error) {
-	reason := run.Reason
-	for !done(run) {
-		if err := env.Sleep(ctx, takeOverPoll); err != nil {
-			return run, err
-		}
-		read, err := readThroughNoAnswer(ctx, env, takeOverPoll, func() (dispatcherapi.Run, error) {
-			return client.Get(ctx, run.ID)
-		})
-		if err != nil {
-			return run, err
-		}
-		run = read
-		if run.State == dispatcherapi.StateQueued && run.Reason != reason {
-			reason = run.Reason
-			fmt.Fprintf(env.Stdout, "The Run is queued (%s).\n", reason)
-		}
-	}
-	return run, nil
-}
-
-func readThroughNoAnswer[T any](ctx context.Context, env Env, pause time.Duration, read func() (T, error)) (T, error) {
+func readThroughNoAnswer[T any](ctx context.Context, env Env, pause time.Duration, failed func(read int),
+	read func() (T, error)) (T, error) {
 	for n := 1; ; n++ {
 		v, err := read()
 		if err == nil || ctx.Err() != nil || !noAnswer(err) || n == noAnswerReads {
 			return v, err
+		}
+		if failed != nil {
+			failed(n)
 		}
 		if err := env.Sleep(ctx, pause); err != nil {
 			return v, err
@@ -381,7 +361,7 @@ func wait(ctx context.Context, args []string, env Env) int {
 		return 1
 	}
 	for {
-		read, readErr := readThroughNoAnswer(ctx, env, waitPoll, func() ([]dispatcherapi.Run, error) {
+		read, readErr := readThroughNoAnswer(ctx, env, waitPoll, nil, func() ([]dispatcherapi.Run, error) {
 			got := make([]dispatcherapi.Run, 0, len(unique))
 			for _, id := range unique {
 				run, err := client.Get(ctx, id)

@@ -770,9 +770,11 @@ func (s *store) executionsOf(runID string) ([]dispatcherapi.Execution, error) {
 	return executionsIn(context.Background(), s.db, runID)
 }
 
-func executionsIn(ctx context.Context, q interface {
+type contextQuerier interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
-}, runID string) ([]dispatcherapi.Execution, error) {
+}
+
+func executionsIn(ctx context.Context, q contextQuerier, runID string) ([]dispatcherapi.Execution, error) {
 	rows, err := q.QueryContext(ctx, `SELECT id, state, dispatched_at, started_at, ended_at, task_delivered_at, end_reason,
 		exit_code, background_tasks_killed, account, form, vm, attach, taken_over_by_id, taken_over_by_name, ready_at,
 		logs_project, (SELECT kind FROM runs WHERE runs.id = executions.run_id) FROM executions WHERE run_id = ?

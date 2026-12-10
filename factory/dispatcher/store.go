@@ -421,6 +421,10 @@ var migrations = []string{
 	`ALTER TABLE executions ADD COLUMN zone TEXT NOT NULL DEFAULT '';
 	ALTER TABLE executions ADD COLUMN run_user TEXT NOT NULL DEFAULT '';
 	UPDATE executions SET attach = '' WHERE run_user = '';`,
+
+	`ALTER TABLE executions ADD COLUMN cloned_at INTEGER;
+	ALTER TABLE executions ADD COLUMN setup_at INTEGER;
+	ALTER TABLE runs ADD COLUMN start_queued_at INTEGER;`,
 }
 
 type store struct {
@@ -629,7 +633,10 @@ func (s *store) runWithExecutions(organizationID, id string) (dispatcherapi.Run,
 	if err != nil {
 		return r, err
 	}
-	r.Executions, err = executionsIn(ctx, conn, r.ID)
+	if r.Executions, err = executionsIn(ctx, conn, r.ID); err != nil {
+		return r, err
+	}
+	r.StartSteps, err = startStepsIn(ctx, conn, r)
 	return r, err
 }
 

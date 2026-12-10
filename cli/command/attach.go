@@ -104,10 +104,7 @@ func attaches(env Env, noAttach bool) bool {
 
 func waitForTerminal(ctx context.Context, env Env, client *dispatcherapi.Client, run dispatcherapi.Run,
 	verb string) (dispatcherapi.Run, dispatcherapi.Execution, bool) {
-	if _, state := terminalOf(run); state == terminalWaiting {
-		fmt.Fprintln(env.Stdout, wordsOf(run).waitLine())
-	}
-	run, err := pollRun(ctx, env, client, run, func(run dispatcherapi.Run) bool {
+	run, err := waitForStart(ctx, env, client, run, wordsOf(run).waitLine(), func(run dispatcherapi.Run) bool {
 		_, state := terminalOf(run)
 		return state != terminalWaiting
 	})

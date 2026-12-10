@@ -444,6 +444,10 @@ _Avoid_: attach (for the take-over itself), hijack
 The act of putting your terminal on the terminal of a **Take-over** or the shell of a **Dev environment**, with `solidtrace attach` or the attach command that the **Dispatcher** gives. You leave the terminal with Ctrl-\: the take-over or the dev environment goes on. When you exit the **Agent session**, the take-over ends.
 _Avoid_: connect, join, take over (for the attach)
 
+**Start step**:
+One step of the start of a **Run**'s terminal, from the ask for the start until a person can **Attach**. There are seven, in this order: queued, VM created, placed, started, cloned, setup returned and shell ready. A start has only its own start steps: VM created only when the **Dispatcher** creates a VM for it, and cloned and setup returned only for a **Dev environment** (a **Take-over** goes from started to shell ready). The Dispatcher records the time of each; the wrapper sends the last three. The CLI shows them in its status block while it waits for the terminal (`solidtrace env start`, `start --interactive`, `take-over` and `attach`). For a Dev environment, the Run page and the MCP tool `get_run` show them too.
+_Avoid_: step (alone), stage, phase
+
 **Hand-back**:
 The end of a **Take-over** in which the person gives the **Run** back to the agent, with a message or none. The work that the person did not commit is saved, and a headless **Execution** continues the same **Agent session** with that work and the message, to its report and PR. Only the person who took the Run over, or an Admin, can hand it back. A take-over that is idle for the idle limit, and has no report, also ends as a hand-back, with the message that the person left.
 _Avoid_: release, detach, give back (alone)

@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 
@@ -324,15 +323,32 @@ var shellSafe = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
 
 const eventStartStep = "start_step"
 
-var startSteps = []string{dispatcherapi.StepCloned, dispatcherapi.StepSetup, dispatcherapi.StepReady}
+var wrapperSteps = []struct{ step, column string }{
+	{dispatcherapi.StepCloned, "cloned_at"},
+	{dispatcherapi.StepSetup, "setup_at"},
+	{dispatcherapi.StepReady, "ready_at"},
+}
+
+func wrapperStepColumn(step string) string {
+	for _, s := range wrapperSteps {
+		if s.step == step {
+			return s.column
+		}
+	}
+	return ""
+}
 
 func (d *Dispatcher) startStep(w http.ResponseWriter, r *http.Request, e storedExecution) {
 	var step dispatcherapi.StartStep
 	if !decode(w, r, &step, "the body must be a JSON object with step and at") {
 		return
 	}
-	if !slices.Contains(startSteps, step.Step) {
-		writeProblem(w, http.StatusBadRequest, "the step must be one of "+strings.Join(startSteps, ", "))
+	if wrapperStepColumn(step.Step) == "" {
+		names := make([]string, len(wrapperSteps))
+		for i, s := range wrapperSteps {
+			names[i] = s.step
+		}
+		writeProblem(w, http.StatusBadRequest, "the step must be one of "+strings.Join(names, ", "))
 		return
 	}
 	err := d.store.recordStartStep(e.id, step, d.now())
@@ -361,11 +377,10 @@ func (s *store) recordStartStep(executionID string, step dispatcherapi.StartStep
 	if state != dispatcherapi.ExecutionRunning {
 		return errEnded
 	}
-	if step.Step == dispatcherapi.StepReady {
-		if _, err := tx.Exec(`UPDATE executions SET ready_at = ? WHERE id = ? AND ready_at IS NULL`, at.UnixMicro(),
-			executionID); err != nil {
-			return err
-		}
+	column := wrapperStepColumn(step.Step)
+	if _, err := tx.Exec(`UPDATE executions SET `+column+` = ? WHERE id = ? AND `+column+` IS NULL`, at.UnixMicro(),
+		executionID); err != nil {
+		return err
 	}
 	details := map[string]any{"execution.id": executionID, "step.name": step.Step,
 		"step.wrapper_time": step.At.UTC().Format(time.RFC3339Nano)}
