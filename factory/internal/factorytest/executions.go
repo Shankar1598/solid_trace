@@ -620,7 +620,23 @@ func (r *Runner) MachineKind(execution string) string {
 func (r *Runner) machine(execution string) string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return cmp.Or(r.nodes[execution], execution)
+	node := cmp.Or(r.nodes[execution], execution)
+	if disk, err := os.ReadFile(filepath.Join(r.dataDisks(), node)); err == nil {
+		return "data-disk-" + strings.TrimSpace(string(disk))
+	}
+	return node
+}
+
+func (r *Runner) dataDisks() string { return filepath.Join(r.dir, "data-disks") }
+
+// DataDiskCreate is a create command of a dev environment's VM that gives
+// the VM its data disk: the workspace and the home of each Execution on the
+// VM are the disk's, as the local environment-vm script does with its
+// volumes. With the command "true {data_disk}", each VM has its own
+// workspace and home, as with a new disk.
+func (r *Runner) DataDiskCreate() string {
+	dir := "'" + r.dataDisks() + "'"
+	return "mkdir -p " + dir + " && echo {data_disk} > " + dir + "/{vm}"
 }
 
 func (r *Runner) Workspace(execution string) string {

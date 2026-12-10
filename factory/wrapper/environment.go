@@ -31,9 +31,10 @@ func (e *execution) workEnvironment(ctx context.Context, environ []string) dispa
 	}
 	kept, err := e.keepCheckout(ctx, environ)
 	if err == nil && !kept {
-		if err = e.checkoutRun(ctx, environ); err == nil {
-			err = e.markCheckout(ctx, environ)
-		}
+		err = e.checkoutRun(ctx, environ)
+	}
+	if err == nil {
+		err = e.markCheckout(ctx, environ)
 	}
 	if err != nil {
 		return setupFailed(err)
@@ -71,12 +72,16 @@ func (e *execution) keepCheckout(ctx context.Context, environ []string) (bool, e
 		return false, err
 	}
 	checkout := e.cfg.checkout(repository)
-	if !e.hasCompleteCheckout(ctx, environ, checkout) {
+	from := e.checkoutMark(ctx, environ, checkout)
+	if from == "" {
 		return false, nil
 	}
 	e.restoring.Store(false)
 	e.checkout = checkout
 	if err := e.renewSecrets(); err != nil {
+		return false, err
+	}
+	if err := e.runUser.mkdirAll(e.cfg.cache); err != nil {
 		return false, err
 	}
 	if err := e.uploads.prepare(e.runUser); err != nil {
@@ -94,23 +99,32 @@ func (e *execution) keepCheckout(ctx context.Context, environ []string) (bool, e
 	if info, err := os.Stat(e.workDir); err != nil || !info.IsDir() {
 		return false, fmt.Errorf("the checkout has no folder %s, the Project's folder", folder)
 	}
-	e.addShellNote(cameBackNote(e.task.LostMachine))
-	fmt.Fprintf(e.log, "wrapper: the VM came back: the wrapper keeps the checkout %s and the home of the Run %s\n",
-		checkout, e.task.RunID)
+	if from == e.task.RunID {
+		e.addShellNote(cameBackNote(e.task.LostMachine))
+		fmt.Fprintf(e.log, "wrapper: the VM came back: the wrapper keeps the checkout %s and the home of the Run %s\n",
+			checkout, from)
+	} else {
+		e.addShellNote(fmt.Sprintf("your checkout, home and Docker data from %s are on this VM as you left them.", from))
+		fmt.Fprintf(e.log, "wrapper: the data disk has the checkout %s and the home of the Run %s: the wrapper keeps "+
+			"them, with no clone and no restore\n", checkout, from)
+	}
 	return true, nil
 }
 
-func (e *execution) hasCompleteCheckout(ctx context.Context, environ []string, checkout string) bool {
+// checkoutMark is the Run that made the checkout on the disk, from the mark
+// that the setup writes when the checkout is complete. It is empty when the
+// disk has no complete checkout.
+func (e *execution) checkoutMark(ctx context.Context, environ []string, checkout string) string {
 	if info, err := os.Lstat(filepath.Join(checkout, ".git")); err != nil || !info.IsDir() {
-		return false
+		return ""
 	}
 	run, _, err := e.git(ctx, environ, checkout, "config", "--local", "--get", checkoutRunKey)
-	if err != nil || strings.TrimSpace(run) != e.task.RunID {
-		fmt.Fprintf(e.log, "wrapper: the disk has no complete checkout of the Run %s: the setup clones again\n",
-			e.task.RunID)
-		return false
+	if run = strings.TrimSpace(run); err != nil || !plainRunID.MatchString(run) {
+		fmt.Fprintf(e.log, "wrapper: the disk has no complete checkout of the Run %s or of an earlier Run: "+
+			"the setup clones again\n", e.task.RunID)
+		return ""
 	}
-	return true
+	return run
 }
 
 func cameBackNote(l *dispatcherapi.LostMachine) string {

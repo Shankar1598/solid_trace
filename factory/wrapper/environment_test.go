@@ -20,14 +20,15 @@ import (
 	"github.com/solidtrace/factory/internal/fakeforge"
 )
 
-func environmentEnv(t *testing.T, factoryFile string) (*factorytest.Env, *factorytest.Person) {
+func environmentEnv(t *testing.T, factoryFile string, options ...factorytest.Option) (*factorytest.Env,
+	*factorytest.Person) {
 	t.Helper()
-	env := factorytest.New(t, factorytest.Executions, func(e *factorytest.Env) {
+	env := factorytest.New(t, append([]factorytest.Option{factorytest.Executions, func(e *factorytest.Env) {
 		e.Config.MachineKinds = append(slices.Clone(factorytest.MachineKinds),
 			dispatcher.MachineKind{Name: "dev-local", MemoryMB: 1024, Purpose: dispatcher.PurposeEnvironment, Max: 2})
 		e.Config.EnvironmentCreate, e.Config.EnvironmentDelete, e.Config.EnvironmentDiskDelete = "true {data_disk}", "true",
 			"true"
-	})
+	}}, options...)...)
 	env.Project("shop")
 	env.Forge.Push("example/shop", "main", map[string]string{".solidtrace/factory.toml": factoryFile}, "The factory file")
 	ana := env.Member("Ana")
