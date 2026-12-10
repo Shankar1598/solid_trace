@@ -252,7 +252,7 @@ func TestATakeOverOfAnIssueRunKeepsItsMCPServersWithTheTakeOversToken(t *testing
 	if servers, _ := init["mcp_servers"].([]any); len(servers) != 2 {
 		t.Errorf("the interactive harness has the MCP servers %v, want linear and solidtrace", init["mcp_servers"])
 	}
-	kept := filepath.Join(t.TempDir(), "mcp.json")
+	kept := sharedPath(t, env, "mcp.json")
 	typeLine(t, env, terminal, "!"+copyMCPConfig(kept)+" && echo kept", "kept")
 	wantHarnessLinear(t, keptMCPServers(t, kept), true)
 	mcp := mcpTokens(env)
@@ -281,7 +281,7 @@ func TestATakeOverOfAPersonsRunGetsTheFactoryFilesMCPServers(t *testing.T) {
 	if servers, _ := screenInit(t, env.Runner.TakeOver.Screen(terminal))["mcp_servers"].([]any); len(servers) != 1 {
 		t.Errorf("the interactive harness has the MCP servers %v, want linear", servers)
 	}
-	kept := filepath.Join(t.TempDir(), "mcp.json")
+	kept := sharedPath(t, env, "mcp.json")
 	typeLine(t, env, terminal, "!"+copyMCPConfig(kept)+" && echo kept", "kept")
 	wantHarnessLinear(t, keptMCPServers(t, kept), false)
 	if mcp := mcpTokens(env); len(mcp) != 0 {
