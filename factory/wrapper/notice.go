@@ -32,59 +32,95 @@ func (noNotice) Wait(ctx context.Context) error {
 
 func (noNotice) Preempted(context.Context) (bool, error) { return false, nil }
 
-// gceNotice is GCE's instance/preempted: TRUE when the machine will be
-// taken back. Wait reads it one time, then waits for a change with
-// wait_for_change, and asks again after a timeout or an error.
-type gceNotice struct {
-	url     string
-	http    *http.Client
-	log     io.Writer
-	retry   time.Duration
-	waitFor time.Duration
+// metadataClient reads GCE's metadata server. The server is on the
+// machine's own link: never a proxy.
+type metadataClient struct {
+	base string
+	http *http.Client
 }
 
-func newGCENotice(metadataURL string, log io.Writer) *gceNotice {
+func newMetadataClient(metadataURL string) metadataClient {
 	if !strings.HasSuffix(metadataURL, "/") {
 		metadataURL += "/"
 	}
 	direct := http.DefaultTransport.(*http.Transport).Clone()
-	// The metadata server is on the machine's own link: never a proxy.
 	direct.Proxy = nil
-	return &gceNotice{url: metadataURL + "instance/preempted", http: &http.Client{Transport: direct}, log: log,
-		retry: 5 * time.Second, waitFor: 60 * time.Second}
+	return metadataClient{base: metadataURL, http: &http.Client{Transport: direct}}
 }
 
-func (g *gceNotice) read(ctx context.Context, wait bool, etag string) (preempted bool, newETag string, err error) {
-	target := g.url
-	limit := 5 * time.Second
-	if wait {
-		q := url.Values{"wait_for_change": {"true"}, "timeout_sec": {fmt.Sprint(int(g.waitFor.Seconds()))}}
-		if etag != "" {
-			q.Set("last_etag", etag)
-		}
-		target += "?" + q.Encode()
-		limit = g.waitFor + 10*time.Second
+const metadataWait = 5 * time.Second
+
+func (m metadataClient) get(ctx context.Context, path string, query url.Values, limit time.Duration) (value, etag string,
+	err error) {
+	target := m.base + path
+	if len(query) > 0 {
+		target += "?" + query.Encode()
 	}
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
-		return false, "", err
+		return "", "", err
 	}
 	req.Header.Set("Metadata-Flavor", "Google")
-	resp, err := g.http.Do(req)
+	resp, err := m.http.Do(req)
 	if err != nil {
-		return false, "", err
+		return "", "", err
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 1024))
 	if err != nil {
-		return false, "", err
+		return "", "", err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return false, "", fmt.Errorf("the metadata server answered %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+		return "", "", fmt.Errorf("the metadata server answered %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
 	}
-	return strings.TrimSpace(string(body)) == "TRUE", resp.Header.Get("ETag"), nil
+	return strings.TrimSpace(string(body)), resp.Header.Get("ETag"), nil
+}
+
+// machineZone is the GCE zone of the machine, from instance/zone
+// (projects/<number>/zones/<zone>), and "" off GCE. A failure does not stop
+// the Execution: the zone is "", and the log has one line.
+func machineZone(ctx context.Context, cfg config, log io.Writer) string {
+	if cfg.machineNotice != noticeGCE {
+		return ""
+	}
+	value, _, err := newMetadataClient(cfg.metadataURL).get(ctx, "instance/zone", nil, metadataWait)
+	if err != nil {
+		fmt.Fprintf(log, "wrapper: the machine's zone: %v (the attach command has no zone)\n", err)
+		return ""
+	}
+	return value[strings.LastIndexByte(value, '/')+1:]
+}
+
+// gceNotice is GCE's instance/preempted: TRUE when the machine will be
+// taken back. Wait reads it one time, then waits for a change with
+// wait_for_change, and asks again after a timeout or an error.
+type gceNotice struct {
+	metadata metadataClient
+	log      io.Writer
+	retry    time.Duration
+	waitFor  time.Duration
+}
+
+const preemptedPath = "instance/preempted"
+
+func newGCENotice(metadataURL string, log io.Writer) *gceNotice {
+	return &gceNotice{metadata: newMetadataClient(metadataURL), log: log, retry: 5 * time.Second, waitFor: 60 * time.Second}
+}
+
+func (g *gceNotice) read(ctx context.Context, wait bool, etag string) (preempted bool, newETag string, err error) {
+	var q url.Values
+	limit := metadataWait
+	if wait {
+		q = url.Values{"wait_for_change": {"true"}, "timeout_sec": {fmt.Sprint(int(g.waitFor.Seconds()))}}
+		if etag != "" {
+			q.Set("last_etag", etag)
+		}
+		limit = g.waitFor + 10*time.Second
+	}
+	value, newETag, err := g.metadata.get(ctx, preemptedPath, q, limit)
+	return value == "TRUE", newETag, err
 }
 
 func (g *gceNotice) Preempted(ctx context.Context) (bool, error) {
@@ -103,7 +139,7 @@ func (g *gceNotice) Wait(ctx context.Context) error {
 		if err != nil {
 			if !failing {
 				fmt.Fprintf(g.log, "wrapper: the Machine notice: read %s: %v (the wrapper asks again every %s)\n",
-					g.url, err, g.retry)
+					g.metadata.base+preemptedPath, err, g.retry)
 			}
 			failing, wait, etag = true, false, ""
 			select {

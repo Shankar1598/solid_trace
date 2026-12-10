@@ -17,6 +17,7 @@ import (
 
 	"github.com/solidtrace/cli/dispatcherapi"
 	"github.com/solidtrace/factory/internal/factorytest"
+	"github.com/solidtrace/factory/internal/fakemetadata"
 	"github.com/solidtrace/factory/internal/killboundary"
 	"github.com/solidtrace/factory/internal/recorder"
 	"github.com/solidtrace/factory/wrapper"
@@ -121,15 +122,19 @@ func leave(t *testing.T, env *factorytest.Env, terminal string) {
 }
 
 func TestATakeOverOfARunningRunContinuesTheAgentSessionInATerminalOnTheSameMachine(t *testing.T) {
-	env, ana := newEnv(t)
-	ben := env.Member("Ben")
+	env := factorytest.New(t, factorytest.Executions, func(e *factorytest.Env) {
+		e.Config.TakeOverAttach = "gcloud compute ssh {vm} --zone {zone} --tunnel-through-iap -- -t sudo -u {run_user} hc attach {terminal}"
+	})
+	env.Project("shop")
+	ana, ben := env.Member("Ana"), env.Member("Ben")
 	id := inToolCallRun(t, env, ana)
 	first := getRun(t, ana, id).Executions[0]
 
 	vm, attach := takeOverCLI(t, env, ben, id)
 
 	runUser := env.Runner.RunUser().Username
-	if want := "docker exec -it -u engineer " + factorytest.VM(first.ID) + " sudo -u " + runUser + " hc attach take-over"; vm != factorytest.VM(first.ID) || attach != want {
+	if want := "gcloud compute ssh " + factorytest.VM(first.ID) + " --zone " + fakemetadata.Zone +
+		" --tunnel-through-iap -- -t sudo -u " + runUser + " hc attach take-over"; vm != factorytest.VM(first.ID) || attach != want {
 		t.Errorf("the take-over printed the machine %q and the attach command %q, want %q and %q", vm, attach,
 			factorytest.VM(first.ID), want)
 	}

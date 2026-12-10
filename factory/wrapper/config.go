@@ -61,7 +61,7 @@ type config struct {
 	machineNotice, metadataURL                                   string
 	clock                                                        func() time.Time
 	limitEvery                                                   time.Duration
-	vm, hc                                                       string
+	vm, zone, hc                                                 string
 	machine                                                      machine
 	previousDisk, mount                                          string
 }

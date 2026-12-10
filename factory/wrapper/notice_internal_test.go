@@ -103,9 +103,9 @@ func TestGCEsNoticeAsksAgainAfterATimeoutAndAfterAnError(t *testing.T) {
 
 func TestGCEsNoticeUsesNoProxy(t *testing.T) {
 	notice := newGCENotice(defaultMetadataURL, &bytes.Buffer{})
-	transport, ok := notice.http.Transport.(*http.Transport)
+	transport, ok := notice.metadata.http.Transport.(*http.Transport)
 	if !ok {
-		t.Fatalf("the Machine notice client's transport is %T", notice.http.Transport)
+		t.Fatalf("the Machine notice client's transport is %T", notice.metadata.http.Transport)
 	}
 	if transport.Proxy != nil {
 		t.Error("the Machine notice client can send its reads through the proxy of the wrapper's environment")
@@ -117,5 +117,28 @@ func TestNoNoticeWaitsUntilTheEnd(t *testing.T) {
 	defer cancel()
 	if err := (noNotice{}).Wait(ctx); !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("Wait: %v", err)
+	}
+}
+
+func TestTheZoneIsTheLastPartOfInstanceZoneOnGCEAndEmptyOtherwise(t *testing.T) {
+	metadata := fakemetadata.New()
+	defer metadata.Close()
+	var log bytes.Buffer
+	gce := config{machineNotice: noticeGCE, metadataURL: metadata.URL("vm-1")}
+	if got := machineZone(context.Background(), gce, &log); got != fakemetadata.Zone || log.Len() != 0 {
+		t.Errorf("on GCE the zone is %q (%s), want %q", got, log.String(), fakemetadata.Zone)
+	}
+	if got := machineZone(context.Background(), config{machineNotice: noticeNone, metadataURL: metadata.URL("vm-1")}, &log); got != "" {
+		t.Errorf("with no Machine notice the zone is %q, want none", got)
+	}
+
+	down := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "down", http.StatusServiceUnavailable)
+	}))
+	defer down.Close()
+	gce.metadataURL = down.URL
+	if got := machineZone(context.Background(), gce, &log); got != "" ||
+		strings.Count(log.String(), "\n") != 1 || !strings.Contains(log.String(), "503") {
+		t.Errorf("with a metadata server that fails the zone is %q, and the log:\n%s", got, log.String())
 	}
 }

@@ -99,6 +99,7 @@ func Main(ctx context.Context, getenv func(string) string, environ []string, std
 		boundary.Remove(emptyWait)
 		return 2
 	}
+	cfg.zone = machineZone(ctx, cfg, stderr)
 	var kept *keptWork
 	for {
 		code, next, left := execute(ctx, &cfg, boundary, runUser, environ, stderr, kept)
@@ -134,7 +135,7 @@ func execute(ctx context.Context, cfg *config, boundary killBoundary, runUser ru
 	if kept != nil {
 		tries = endTries
 	}
-	task, err := c.task(ctx, dispatcherapi.TaskRequest{VM: cfg.vm, RunUser: runUser.name,
+	task, err := c.task(ctx, dispatcherapi.TaskRequest{VM: cfg.vm, Zone: cfg.zone, RunUser: runUser.name,
 		KnowsMCPServers: true, KnowsLogs: true}, tries)
 	if err != nil {
 		fmt.Fprintln(stderr, "wrapper:", err)
