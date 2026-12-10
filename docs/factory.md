@@ -30,7 +30,7 @@ The reference configuration is in [`factory/reference/`](../factory/reference/RE
 ## Rules
 
 - **No agent runs on the SolidTrace VM.** Agents use much CPU and memory. They must not slow the ingest of Logs. Never run a Nomad client there. The Dispatcher, the Nomad server and Squid go on a server VM of their own: an e2-small is enough. You can put them on the SolidTrace VM, beside Console, but then each download of an agent goes through that VM ([ADR 0019](adr/0019-agents-run-on-nomad-and-the-factory-is-a-separable-module.md)). They use about 1 GB of memory there. That VM then holds the agents' secrets, and its Nomad server can run code on each agent VM.
-- **The factory is off unless you turn it on.** The files of a SolidTrace install (`deploy/`) have no part of the factory. A SolidTrace install with no Dispatcher URL (Settings → Instance) shows no part of the factory in Console: no Factory section, no Stop button and no Factory Integration provider. The Dispatcher itself refuses to start with no configuration.
+- **The factory is off unless you turn it on.** The files of a SolidTrace install (`deploy/`) have no part of the factory. An Organization with no Dispatcher URL (Settings → Instance) sees no part of the factory in Console: no Factory section, no Stop button and no Factory Integration provider. The Dispatcher itself refuses to start with no configuration.
 - **The Dispatcher's API is never public.** It listens only on the private address that you give. Only the webhook listener is public, and it serves only `POST /webhooks/<kind>/<id>`.
 - **One Run works on one VM.** The job of an Execution takes all the memory of the VM.
 
@@ -149,7 +149,7 @@ An Admin of the Organization opens **Settings → API tokens & MCP**, and makes 
 
 ### 7. Turn on the factory in Console
 
-An Instance admin opens **Settings → Instance**, and sets **Dispatcher URL** to the private URL that Console's server uses (here `http://10.100.0.3:7600`). Set **Dispatcher public webhook URL** (optional) to the public name of step 4. From now on, Console shows the Factory section of each Project, the Runs page, the Stop button and the Factory Integration provider. Clear the Dispatcher URL to turn them off again.
+An Instance admin opens **Settings → Instance**. Under **Factory Dispatchers**, in the row of the Organization that this Dispatcher serves, set **Dispatcher URL** to the private URL that Console's server uses (here `http://10.100.0.3:7600`). Set **Dispatcher public webhook URL** (optional) to the public name of step 4. From now on, Console shows that Organization the Factory section of each Project, the Runs page, the Stop button and the Factory Integration provider. Clear the Dispatcher URL to turn them off again. A Dispatcher serves one Organization: give each Organization that uses the factory its own Dispatcher, and its own row. The Instance admin need not be a member of the Organization: the row shows the Dispatcher's status also then.
 
 ### 8. Add the subscription accounts
 
@@ -454,7 +454,7 @@ gcloud compute disks delete {disk} --zone=<the disk's zone> --quiet
   For the release with [Run Logs](#run-logs), bake the agent VM image again after you upgrade the Dispatcher: the image installs Vector, and the Run Logs of an older wrapper are not sent (a `logs_not_sent` event says why). Add `[logs]` to a Factory file only after the Dispatcher runs that release: an older Dispatcher refuses the unknown key `logs`, and then each Run of that repository fails at its start.
 - **Back up:** the Docker volume `solid-trace-factory_dispatcher-data` (the SQLite file) and the encryption key. Without the key, the secrets in the database are lost.
 - **Stop all work:** stop a Run with `solidtrace stop RUN_ID`, or the whole factory with `docker compose stop`.
-- **Turn the factory off:** clear the Dispatcher URL in Settings → Instance, and stop the Dispatcher. A SolidTrace install is as it was before.
+- **Turn the factory off:** clear the Organization's Dispatcher URL in Settings → Instance, and stop the Dispatcher. A SolidTrace install is as it was before.
 - **Logs:** the Dispatcher writes its own events as Logs in the Agent Project (file `dispatcher`), and its process log to `docker compose logs dispatcher`.
 
 ## The settings
