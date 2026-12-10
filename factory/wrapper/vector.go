@@ -34,12 +34,20 @@ const vectorStopWait = 10 * time.Second
 
 // fileReadWait is the time that the end gives Vector to read the last
 // lines of the files before the stop signal. When the file source of
-// Vector (0.63.0) finds no new line, it waits up to 2.048 s before it reads
-// again, and the stop signal ends that wait with no last read.
+// Vector (0.63.0) finds no new line, it waits up to 2.048 s. Then it reads
+// again. The stop signal ends this wait with no last read.
 const fileReadWait = 2500 * time.Millisecond
 
 // logsCallWait is the longest time of one logs call, with its tries.
 const logsCallWait = 5 * time.Second
+
+// The Vector step of a preemption's end has no fileReadWait. Its stop
+// and its logs call fit in the time that the halt has after its other
+// waits (haltInterruptWait, haltEndWait and dockerWait).
+const (
+	preemptVectorWait   = 1500 * time.Millisecond
+	preemptLogsCallWait = 1 * time.Second
+)
 
 // keyCheckWait is the longest time of the check of the key.
 const keyCheckWait = 10 * time.Second
@@ -56,8 +64,10 @@ type vectorFile struct {
 // newVectorFile is the configuration of an Execution's Vector. It reads
 // the output of each container of the machine (docker), and the files of
 // task.Logs.Files in checkout. It sends each line as a Log, with the Run's
-// fields, to the Project of task.Logs.
-func newVectorFile(task dispatcherapi.Task, checkout, dataDir string, docker bool) vectorFile {
+// fields, to the Project of task.Logs. When the checkout has files of an
+// earlier Execution (continues), Vector reads them from their end. An
+// earlier Execution sent their lines.
+func newVectorFile(task dispatcherapi.Task, checkout, dataDir string, docker, continues bool) vectorFile {
 	f := vectorFile{DataDir: dataDir, Sources: map[string]map[string]any{},
 		Transforms: map[string]map[string]any{}, Sinks: map[string]map[string]any{}}
 	var lines []string
@@ -75,7 +85,11 @@ func newVectorFile(task dispatcherapi.Task, checkout, dataDir string, docker boo
 		for i, file := range task.Logs.Files {
 			include[i] = filepath.Join(checkout, file)
 		}
-		f.Sources["files"] = map[string]any{"type": "file", "include": include, "read_from": "beginning"}
+		readFrom := "beginning"
+		if continues {
+			readFrom = "end"
+		}
+		f.Sources["files"] = map[string]any{"type": "file", "include": include, "read_from": readFrom}
 		// lines replaces the whole event, so the path relative to the
 		// checkout goes past it in the event's metadata.
 		f.Transforms["file_path"] = map[string]any{"type": "remap", "inputs": []string{"files"},
@@ -143,19 +157,20 @@ type vector struct {
 }
 
 // startLogs starts the Vector that sends the Execution's Run Logs, after
-// the checkout and before the setup command. A Log failure never fails
-// the Execution: a logs_not_sent Run event gives the reason.
-func (e *execution) startLogs(environ []string) {
+// the checkout and before the setup command. continues is true when the
+// checkout has files of an earlier Execution of the Run. A Log failure
+// never fails the Execution: a logs_not_sent Run event gives the reason.
+func (e *execution) startLogs(environ []string, continues bool) {
 	if e.task.Logs == nil {
 		return
 	}
-	if err := e.startVector(environ); err != nil {
+	if err := e.startVector(environ, continues); err != nil {
 		fmt.Fprintln(e.log, "wrapper: the Run Logs are not sent:", err)
-		e.reportLogs(dispatcherapi.LogsEvent{Event: dispatcherapi.LogsNotSent, Reason: err.Error()})
+		e.reportLogs(dispatcherapi.LogsEvent{Event: dispatcherapi.LogsNotSent, Reason: err.Error()}, logsCallWait)
 	}
 }
 
-func (e *execution) startVector(environ []string) error {
+func (e *execution) startVector(environ []string, continues bool) error {
 	if e.cfg.vector == "" {
 		return errors.New("the machine has no Vector program (" + EnvVector + " is not set)")
 	}
@@ -184,12 +199,12 @@ func (e *execution) startVector(environ []string) error {
 	if err := e.runUser.give(data); err != nil {
 		return fmt.Errorf("give the Vector data directory to the run user: %w", err)
 	}
-	b, err := json.Marshal(newVectorFile(e.task, e.checkout, data, docker))
+	b, err := json.Marshal(newVectorFile(e.task, e.checkout, data, docker, continues))
 	if err != nil {
 		return err
 	}
 	config := e.cfg.vectorConfig()
-	if err := writeOwnSecret(e.runUser, config, b); err != nil {
+	if err := writeSecret(config, b, 0o400, e.runUser.own); err != nil {
 		return fmt.Errorf("write the Vector configuration: %w", err)
 	}
 	cgroup, err := killboundary.Open("vector-" + e.cfg.execution)
@@ -206,7 +221,6 @@ func (e *execution) startVector(environ []string) error {
 	// stops, also before the end.
 	v.cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGTERM}
 	e.runUser.start(v.cmd)
-	e.reportLogs(dispatcherapi.LogsEvent{Event: dispatcherapi.LogsStarted})
 	e.mu.Lock()
 	if e.logsStopped {
 		e.mu.Unlock()
@@ -222,6 +236,7 @@ func (e *execution) startVector(environ []string) error {
 		cgroup.Remove(emptyWait)
 		return fmt.Errorf("start Vector: %w", err)
 	}
+	e.reportLogs(dispatcherapi.LogsEvent{Event: dispatcherapi.LogsStarted}, logsCallWait)
 	go func() {
 		v.cmd.Wait()
 		if v.claimed.CompareAndSwap(false, true) {
@@ -230,18 +245,19 @@ func (e *execution) startVector(environ []string) error {
 				reason += ": " + out
 			}
 			fmt.Fprintln(e.log, "wrapper:", reason)
-			e.reportLogs(dispatcherapi.LogsEvent{Event: dispatcherapi.LogsNotSent, Reason: reason})
+			e.reportLogs(dispatcherapi.LogsEvent{Event: dispatcherapi.LogsNotSent, Reason: reason}, logsCallWait)
 		}
 		close(v.done)
 	}()
 	return nil
 }
 
-// stopLogs is the end's Vector step, after the container step, so that
-// Vector sends the last lines of the containers. It gives Vector the time
-// to read the last lines of the files, then sends SIGTERM. When Vector has
-// not sent what it has and exited in vectorWait from the start of the
-// step, the wrapper kills its cgroup.
+// stopLogs is the end's Vector step. It comes after the container step,
+// so that Vector sends the last lines of the containers. It gives Vector
+// fileReadWait to read the last lines of the files. Then it sends SIGTERM.
+// Vector must send what it has and exit in vectorStopWait from the start
+// of the step. If not, the wrapper kills its cgroup. In a preemption, the
+// step has no fileReadWait and shorter waits.
 func (e *execution) stopLogs() {
 	e.mu.Lock()
 	e.logsStopped = true
@@ -263,11 +279,15 @@ func (e *execution) stopLogs() {
 		<-v.done
 		return
 	}
+	stopWait, readWait, callWait := e.vectorWait, fileReadWait, logsCallWait
+	if e.owner.Load() == ownerPreemption {
+		stopWait, readWait, callWait = min(stopWait, preemptVectorWait), 0, preemptLogsCallWait
+	}
 	stop := time.Now()
-	waited := time.After(e.vectorWait)
+	waited := time.After(stopWait)
 	if len(e.task.Logs.Files) > 0 {
 		select {
-		case <-time.After(fileReadWait):
+		case <-time.After(readWait):
 		case <-v.done:
 		}
 	}
@@ -282,16 +302,18 @@ func (e *execution) stopLogs() {
 		}
 		<-v.done
 		ev.Reason = fmt.Sprintf("Vector did not stop in %s, so the wrapper killed it: the Logs that it had not sent are lost",
-			e.vectorWait)
+			stopWait)
 	}
 	ev.DrainSeconds = time.Since(stop).Seconds()
 	fmt.Fprintf(e.log, "wrapper: Vector stopped in %.1fs\n", ev.DrainSeconds)
-	e.reportLogs(ev)
+	e.reportLogs(ev, callWait)
 }
 
-func (e *execution) reportLogs(ev dispatcherapi.LogsEvent) {
+// reportLogs sends ev with the logs call. The call and its tries end in
+// wait.
+func (e *execution) reportLogs(ev dispatcherapi.LogsEvent, wait time.Duration) {
 	ev.At = e.cfg.clock().UTC()
-	ctx, cancel := context.WithTimeout(context.Background(), logsCallWait)
+	ctx, cancel := context.WithTimeout(context.Background(), wait)
 	defer cancel()
 	if _, err := e.client.callAgain(ctx, "logs", ev, 3); err != nil {
 		fmt.Fprintf(e.log, "wrapper: the logs call (%s): %v\n", ev.Event, err)
@@ -320,23 +342,4 @@ func checkLogsKey(ctx context.Context, url, key string) error {
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 	return fmt.Errorf("the ingest (%s) refused the key of logs.key: %s: %s", url, resp.Status,
 		strings.TrimSpace(string(body)))
-}
-
-// writeOwnSecret writes a new file that only the run user reads (0400).
-func writeOwnSecret(r runUser, path string, data []byte) error {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return err
-	}
-	_, err = f.Write(data)
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = r.give(path)
-	}
-	if err != nil {
-		return err
-	}
-	return os.Chmod(path, 0o400)
 }

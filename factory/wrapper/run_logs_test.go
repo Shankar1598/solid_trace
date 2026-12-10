@@ -21,16 +21,19 @@ files = ["log/test.log"]
 
 const runLogsKey = "st_run-logs-key-for-the-wrapper-tests"
 
-// useFakeVector gives the next Executions a program that plays Vector: it
+// useFakeVector gives the next Executions a program that plays Vector. It
 // keeps its arguments and a copy of its configuration in the directory
-// that it gives back, and writes term there at SIGTERM, then exits.
+// that it gives back: vector.json, and <execution>.json with the
+// execution of its data directory. At SIGTERM, it writes term there, then
+// exits.
 func useFakeVector(t *testing.T, env *factorytest.Env) string {
 	t.Helper()
 	dir := env.Runner.SharedDir("vector")
 	program := filepath.Join(dir, "vector")
 	script := `#!/bin/sh
 echo "$@" >DIR/args
-cp "$2" DIR/vector.json
+cat "$2" >DIR/vector.json
+cat "$2" >"DIR/$(sed -E 's/^\{"data_dir":"[^"]*\/vector-([^"]*)".*/\1/' "$2").json"
 trap 'echo term >DIR/term; exit 0' TERM
 while :; do sleep 0.05; done
 `
@@ -145,5 +148,46 @@ func TestARunWithNoLogsStartsNoVector(t *testing.T) {
 	}
 	if got := logsKinds(events); len(got) != 0 {
 		t.Errorf("the Run has the logs events %v, want none", got)
+	}
+}
+
+func TestATakeOverThatKeepsTheCheckoutStartsAVectorThatSendsNoLineOfTheExecutionBefore(t *testing.T) {
+	env, ana := newEnv(t)
+	env.Forge.Push("example/shop", "main", map[string]string{factoryFile(""): runLogsFile}, "The Run Logs")
+	setRunSecret(t, env, "RUN_LOGS_KEY", runLogsKey)
+	dir := useFakeVector(t, env)
+	id := inToolCallRun(t, env, ana)
+
+	takeOverCLI(t, env, ana, id)
+	run, terminal := takeOverTerminal(t, env, ana, id)
+	headless, takeOver := run.Executions[0], run.Executions[1]
+	readFrom := func(execution string) any {
+		t.Helper()
+		var file struct {
+			Sources map[string]map[string]any `json:"sources"`
+		}
+		path := filepath.Join(dir, execution+".json")
+		waitUntil(t, "the Vector configuration of "+execution, func() bool {
+			b, err := os.ReadFile(path)
+			return err == nil && json.Unmarshal(b, &file) == nil
+		})
+		return file.Sources["files"]["read_from"]
+	}
+	if got := readFrom(headless.ID); got != "beginning" {
+		t.Errorf("the Vector of the first Execution reads the files from the %v, want the beginning", got)
+	}
+	if got := readFrom(takeOver.ID); got != "end" {
+		t.Errorf("the Vector of the take-over reads the kept files from the %v, want the end: "+
+			"the lines that the Execution before sent go again", got)
+	}
+	leave(t, env, terminal)
+	waitFor(t, env, ana, id, dispatcherapi.StateWaitingOnPerson)
+
+	var started []any
+	for _, ev := range eventsOf(env, id, "logs_started") {
+		started = append(started, ev["execution.id"])
+	}
+	if !slices.Equal(started, []any{headless.ID, takeOver.ID}) {
+		t.Errorf("the logs_started events are of the Executions %v, want %s and %s", started, headless.ID, takeOver.ID)
 	}
 }

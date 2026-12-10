@@ -3,6 +3,7 @@ package wrapper
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -43,26 +45,54 @@ func TestTheLinesProgramIsTheSameAsTheOneOfSolidTracesOwnVector(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got := file.Transforms["lines"].Source; got != linesProgram {
-		t.Errorf("vector_lines.vrl is not the lines program of deploy/vector/vector.yaml: copy it again.\n"+
+		t.Errorf("vector_lines.vrl is not the same as the lines program of deploy/vector/vector.yaml. Copy it again.\n"+
 			"deploy/vector/vector.yaml:\n%s\nvector_lines.vrl:\n%s", got, linesProgram)
 	}
 }
 
+func TestTheAgentVMsVectorIsTheVersionOfSolidTracesOwnVector(t *testing.T) {
+	recipe, err := os.ReadFile("../image/agent-vm.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	compose, err := os.ReadFile("../../deploy/docker-compose.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	vm := regexp.MustCompile(`(?m)^VECTOR_VERSION=(\S+)$`).FindSubmatch(recipe)
+	own := regexp.MustCompile(`(?m)^\s*image: timberio/vector:(\S+)-alpine$`).FindSubmatch(compose)
+	if vm == nil || own == nil {
+		t.Fatalf("no VECTOR_VERSION in factory/image/agent-vm.sh (%q), or no timberio/vector image in "+
+			"deploy/docker-compose.yml (%q)", vm, own)
+	}
+	if string(vm[1]) != string(own[1]) {
+		t.Errorf("the agent VM installs Vector %s, but deploy/docker-compose.yml runs Vector %s", vm[1], own[1])
+	}
+}
+
 func TestTheVectorConfigurationReadsTheContainersOnlyWithDockerAndAlwaysTheListedFiles(t *testing.T) {
+	// The branch has a { and control characters. vector validate checks
+	// that vrlString's escapes are valid VRL.
 	task := dispatcherapi.Task{RunID: "r1", ExecutionID: "x1", Repository: `example.com/shop/"{{shop}}"`,
-		Branch: "agent/r1", IngestURL: "https://ingest.example.com/",
+		Branch: "agent/r1-{{x}}-\x07\t\x1b", IngestURL: "https://ingest.example.com/",
 		Logs: &dispatcherapi.TaskLogs{Project: "run-logs", Key: testLogsKey, Files: []string{"log/test.log", "tmp/*.log"}}}
 	const checkout = "/workspace/example.com/shop/shop"
-	for _, docker := range []bool{true, false} {
-		t.Run(fmt.Sprintf("docker %v", docker), func(t *testing.T) {
-			f := newVectorFile(task, checkout, "/var/lib/factory/executions/x1/vector-x1", docker)
+	for _, c := range []struct {
+		docker, continues bool
+		readFrom          string
+	}{{true, false, "beginning"}, {false, false, "beginning"}, {true, true, "end"}} {
+		t.Run(fmt.Sprintf("docker %v, continues %v", c.docker, c.continues), func(t *testing.T) {
+			f := newVectorFile(task, checkout, "/var/lib/factory/executions/x1/vector-x1", c.docker, c.continues)
 
-			if _, ok := f.Sources["containers"]; ok != docker {
-				t.Errorf("the configuration has the containers source: %v, want %v", ok, docker)
+			if _, ok := f.Sources["containers"]; ok != c.docker {
+				t.Errorf("the configuration has the containers source: %v, want %v", ok, c.docker)
 			}
 			include := f.Sources["files"]["include"]
 			if want := []string{checkout + "/log/test.log", checkout + "/tmp/*.log"}; !slices.Equal(include.([]string), want) {
 				t.Errorf("the files source reads %v, want %v", include, want)
+			}
+			if got := f.Sources["files"]["read_from"]; got != c.readFrom {
+				t.Errorf("the files source reads from the %v, want the %s", got, c.readFrom)
 			}
 			sink := f.Sinks["solidtrace"]
 			if sink["uri"] != "https://ingest.example.com/api/logs" || sink["auth"].(map[string]any)["token"] != testLogsKey {
@@ -115,6 +145,14 @@ func executionWithLogs(t *testing.T, program string) (*execution, *fakeDispatche
 	e.cfg.execution = fmt.Sprintf("x%d-%d", os.Getpid(), vectorExecutions.Add(1))
 	e.cfg.dir, e.cfg.vector, e.cfg.docker, e.cfg.clock = t.TempDir(), program, "", time.Now
 	e.checkout = t.TempDir()
+	cgroup := "vector-" + e.cfg.execution
+	t.Cleanup(func() {
+		// A test that fails before stopLogs leaves Vector and its cgroup.
+		if b, err := killboundary.Reopen(cgroup); err == nil {
+			_ = b.Kill()
+			_ = b.Remove(emptyWait)
+		}
+	})
 	if err := os.Mkdir(e.cfg.secrets(), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -172,11 +210,11 @@ func TestAVectorThatExitsAtOnceSendsLogsNotSentWithItsExitStatusAndItsLastLines(
 	program, _ := fakeVector(t, `echo "Configuration error: no sink" >&2; exit 78`)
 	e, d := executionWithLogs(t, program)
 
-	e.startLogs(nil)
+	e.startLogs(nil, false)
 	events := waitForLogsEvents(t, d, 2)
 	e.stopLogs()
 
-	if names := eventNames(logsEvents(t, d)); !slices.Equal(names, []string{"started", "not sent"}) {
+	if names := eventNames(logsEvents(t, d)); !slices.Equal(names, []string{"started", "not_sent"}) {
 		t.Fatalf("the logs events are %q, want started, then not sent, and no stopped", names)
 	}
 	if reason := events[1].Reason; !strings.Contains(reason, "exit status 78") ||
@@ -193,15 +231,8 @@ while :; do sleep 0.05; done`)
 	e.cfg.docker, e.task.Logs.Files = "/no/docker", nil
 	e.vectorWait = 300 * time.Millisecond
 
-	e.startLogs(nil)
-	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		if _, err := os.Stat(filepath.Join(dir, "ready")); err == nil {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("after 20 s, the fake Vector is not ready; the logs events are %+v", logsEvents(t, d))
-		}
-	}
+	e.startLogs(nil, false)
+	waitForReady(t, d, dir)
 	e.stopLogs()
 
 	events := logsEvents(t, d)
@@ -222,73 +253,212 @@ while :; do sleep 0.05; done`)
 	}
 }
 
-func TestAKeyThatTheIngestRefusesStartsNoVector(t *testing.T) {
-	program, dir := fakeVector(t, "exit 0")
-	e, d := executionWithLogs(t, program)
-	ingest := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusUnauthorized)
-		io.WriteString(w, `{"error":"Invalid project key"}`)
-	}))
-	t.Cleanup(ingest.Close)
-	e.task.IngestURL = ingest.URL
-
-	e.startLogs(nil)
-	e.stopLogs()
-
-	events := logsEvents(t, d)
-	if names := eventNames(events); !slices.Equal(names, []string{"not sent"}) {
-		t.Fatalf("the logs events are %q, want only not sent", names)
-	}
-	if reason := events[0].Reason; !strings.Contains(reason, "401") || !strings.Contains(reason, "Invalid project key") {
-		t.Errorf("the reason is %q, want the ingest's answer", reason)
-	}
-	if _, err := os.Stat(filepath.Join(dir, "args")); err == nil {
-		t.Errorf("Vector started with a key that the ingest refuses")
+// waitForReady waits for the file ready that a fake Vector writes in dir.
+func waitForReady(t *testing.T, d *fakeDispatcher, dir string) {
+	t.Helper()
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if _, err := os.Stat(filepath.Join(dir, "ready")); err == nil {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("after 20 s, the fake Vector is not ready; the logs events are %+v", logsEvents(t, d))
+		}
 	}
 }
 
-// TestVectorSendsTheLinesOfTheListedFilesAndTheLastLinesAtTheEnd runs the
-// real Vector against an ingest of the test.
-func TestVectorSendsTheLinesOfTheListedFilesAndTheLastLinesAtTheEnd(t *testing.T) {
-	program := os.Getenv(envTestVector)
-	if program == "" {
-		t.Skipf("no %s: this test runs the real Vector", envTestVector)
+func TestEachStartFailureStartsNoVectorAndSendsOnlyNotSentWithItsReason(t *testing.T) {
+	refuse := func(status int) func(*execution) {
+		return func(e *execution) {
+			ingest := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(status)
+				io.WriteString(w, `{"error":"Invalid project key"}`)
+			}))
+			t.Cleanup(ingest.Close)
+			e.task.IngestURL = ingest.URL
+		}
 	}
-	var mu sync.Mutex
-	var logs []map[string]any
-	var auth []string
-	ingest := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	for _, c := range []struct {
+		name   string
+		change func(*execution)
+		reason []string
+	}{
+		{"no such Vector program", func(e *execution) { e.cfg.vector = "/no/such/vector" },
+			[]string{"no Vector (/no/such/vector) on the machine"}},
+		{"nothing to send", func(e *execution) { e.task.Logs.Files = nil },
+			[]string{"nothing to send", EnvDocker, "logs.files is empty"}},
+		{"key answered 401", refuse(http.StatusUnauthorized), []string{"401", "Invalid project key"}},
+		{"key answered 403", refuse(http.StatusForbidden), []string{"403", "Invalid project key"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			program, dir := fakeVector(t, "exit 0")
+			e, d := executionWithLogs(t, program)
+			c.change(e)
+
+			e.startLogs(nil, false)
+			e.stopLogs()
+
+			events := logsEvents(t, d)
+			if names := eventNames(events); !slices.Equal(names, []string{"not_sent"}) {
+				t.Fatalf("the logs events are %q, want only not_sent", names)
+			}
+			for _, part := range c.reason {
+				if !strings.Contains(events[0].Reason, part) {
+					t.Errorf("the reason is %q, want %q in it", events[0].Reason, part)
+				}
+			}
+			if _, err := os.Stat(filepath.Join(dir, "args")); err == nil {
+				t.Errorf("Vector started")
+			}
+		})
+	}
+}
+
+func TestTheEndStopsVectorAfterItKillsTheContainers(t *testing.T) {
+	order := filepath.Join(t.TempDir(), "order")
+	docker := filepath.Join(t.TempDir(), "docker")
+	script := "#!/bin/sh\ncase $1 in\nps) echo c1 ;;\nkill) echo kill >>" + order + " ;;\nesac\n"
+	if err := os.WriteFile(docker, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	program, dir := fakeVector(t, `trap 'echo term >>`+order+`; exit 0' TERM
+touch $DIR/ready
+while :; do sleep 0.05; done`)
+	e, d := executionWithLogs(t, program)
+	e.cfg.docker, e.task.Logs.Files = docker, nil
+
+	e.startLogs(nil, false)
+	waitForReady(t, d, dir)
+	e.finish()
+
+	if b, _ := os.ReadFile(order); string(b) != "kill\nterm\n" {
+		t.Errorf("the end did %q, want the docker kill, then the SIGTERM of Vector", b)
+	}
+	if step := e.containerStep; step != "killed 1 containers" {
+		t.Errorf("the container step is %q", step)
+	}
+}
+
+func TestInAPreemptionTheVectorStepFitsInTheHaltLimit(t *testing.T) {
+	program, dir := fakeVector(t, `trap 'echo term >>$DIR/signals' TERM
+touch $DIR/ready
+while :; do sleep 0.05; done`)
+	e, d := executionWithLogs(t, program)
+	e.owner.Store(ownerPreemption)
+
+	e.startLogs(nil, false)
+	waitForReady(t, d, dir)
+	start := time.Now()
+	e.halt(context.Background(), dispatcherapi.EndPreempted)
+	took := time.Since(start)
+
+	// The other waits of the halt leave this much of haltLimit.
+	if left := haltLimit - haltInterruptWait - haltEndWait - dockerWait; took > left {
+		t.Errorf("the halt took %s with a Vector that does not stop, want at most %s", took, left)
+	}
+	events := logsEvents(t, d)
+	if names := eventNames(events); !slices.Equal(names, []string{"started", "stopped"}) ||
+		!strings.Contains(events[1].Reason, "killed") {
+		t.Errorf("the logs events are %+v, want started, then stopped with the kill", events)
+	}
+}
+
+// testIngest is an ingest of the test for the real Vector. It keeps the
+// Logs and the path and Authorization of each request.
+type testIngest struct {
+	mu   sync.Mutex
+	logs []map[string]any
+	auth []string
+}
+
+func newTestIngest(t *testing.T) (*testIngest, string) {
+	t.Helper()
+	in := &testIngest{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
-		mu.Lock()
-		defer mu.Unlock()
-		auth = append(auth, r.URL.Path+" "+r.Header.Get("Authorization"))
+		in.mu.Lock()
+		defer in.mu.Unlock()
+		in.auth = append(in.auth, r.URL.Path+" "+r.Header.Get("Authorization"))
 		for s := bufio.NewScanner(bytes.NewReader(body)); s.Scan(); {
 			var log map[string]any
 			if err := json.Unmarshal(s.Bytes(), &log); err != nil {
 				t.Errorf("a line of the body is not JSON: %q", s.Text())
 			}
-			logs = append(logs, log)
+			in.logs = append(in.logs, log)
 		}
 		w.Write([]byte(`{}`))
 	}))
-	t.Cleanup(ingest.Close)
-	e, d := executionWithLogs(t, program)
-	e.task.IngestURL = ingest.URL
+	t.Cleanup(server.Close)
+	return in, server.URL
+}
+
+func (in *testIngest) got() []map[string]any {
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	return slices.Clone(in.logs)
+}
+
+func realVector(t *testing.T) string {
+	t.Helper()
+	program := os.Getenv(envTestVector)
+	if program == "" {
+		t.Skipf("no %s: this test runs the real Vector", envTestVector)
+	}
+	return program
+}
+
+func writeTestLog(t *testing.T, e *execution, text string) string {
+	t.Helper()
 	path := filepath.Join(e.checkout, "log", "test.log")
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(path, []byte(`{"level":"INFO","message":"Started GET /cart"}`+"\n"+
-		"A line with no format\n"), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	got := func() []map[string]any {
-		mu.Lock()
-		defer mu.Unlock()
-		return slices.Clone(logs)
-	}
+	return path
+}
 
-	e.startLogs([]string{"PATH=" + os.Getenv("PATH")})
+func appendLine(t *testing.T, path, line string) {
+	t.Helper()
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+	if err == nil {
+		_, err = f.WriteString(line + "\n")
+		f.Close()
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// lockedLog is a wrapper log that a test reads while Vector writes it.
+type lockedLog struct {
+	mu sync.Mutex
+	b  strings.Builder
+}
+
+func (l *lockedLog) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *lockedLog) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
+}
+
+// TestVectorSendsTheLinesOfTheListedFilesAndTheLastLinesAtTheEnd runs the
+// real Vector against an ingest of the test.
+func TestVectorSendsTheLinesOfTheListedFilesAndTheLastLinesAtTheEnd(t *testing.T) {
+	program := realVector(t)
+	ingest, url := newTestIngest(t)
+	e, d := executionWithLogs(t, program)
+	e.task.IngestURL = url
+	path := writeTestLog(t, e, `{"level":"INFO","message":"Started GET /cart"}`+"\n"+"A line with no format\n")
+	got := ingest.got
+
+	e.startLogs([]string{"PATH=" + os.Getenv("PATH")}, false)
 	for deadline := time.Now().Add(20 * time.Second); len(got()) < 2; time.Sleep(50 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatalf("after 20 s, the ingest has the Logs %v; the logs events are %+v", got(), logsEvents(t, d))
@@ -296,14 +466,7 @@ func TestVectorSendsTheLinesOfTheListedFilesAndTheLastLinesAtTheEnd(t *testing.T
 	}
 	// Vector then waits its longest time before it reads the file again.
 	time.Sleep(fileReadWait)
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
-	if err == nil {
-		_, err = f.WriteString("WARN The last line before the end\n")
-		f.Close()
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
+	appendLine(t, path, "WARN The last line before the end")
 	e.stopLogs()
 
 	want := []map[string]any{
@@ -331,16 +494,47 @@ func TestVectorSendsTheLinesOfTheListedFilesAndTheLastLinesAtTheEnd(t *testing.T
 			t.Errorf("Log %d of a file has a container: %v", i, log)
 		}
 	}
-	mu.Lock()
-	for _, a := range auth {
+	ingest.mu.Lock()
+	for _, a := range ingest.auth {
 		if a != "/api/logs Bearer "+testLogsKey {
 			t.Errorf("a request to the ingest is %q, want /api/logs with the key", a)
 		}
 	}
-	mu.Unlock()
+	ingest.mu.Unlock()
 	events := logsEvents(t, d)
 	if names := eventNames(events); !slices.Equal(names, []string{"started", "stopped"}) || events[1].Reason != "" {
 		t.Errorf("the logs events are %+v, want started, then stopped with no reason", events)
 	}
 	t.Logf("Vector stopped in %.2f s", events[len(events)-1].DrainSeconds)
+}
+
+// TestTheVectorOfAContinuedCheckoutSendsOnlyTheNewLinesOfAFile runs the
+// real Vector on a file that has the lines of an earlier Execution.
+func TestTheVectorOfAContinuedCheckoutSendsOnlyTheNewLinesOfAFile(t *testing.T) {
+	program := realVector(t)
+	ingest, url := newTestIngest(t)
+	e, d := executionWithLogs(t, program)
+	e.task.IngestURL = url
+	log := &lockedLog{}
+	e.log = log
+	path := writeTestLog(t, e, "A line of the Execution before\n")
+
+	e.startLogs([]string{"PATH=" + os.Getenv("PATH")}, true)
+	for deadline := time.Now().Add(20 * time.Second); !strings.Contains(log.String(), "Found new file to watch"); time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("after 20 s, Vector watches no file; the logs events are %+v\n%s", logsEvents(t, d), log)
+		}
+	}
+	appendLine(t, path, "A line of this Execution")
+	for deadline := time.Now().Add(20 * time.Second); len(ingest.got()) < 1; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("after 20 s, the ingest has no Log; the logs events are %+v", logsEvents(t, d))
+		}
+	}
+	e.stopLogs()
+
+	all := ingest.got()
+	if len(all) != 1 || all[0]["message"] != "A line of this Execution" {
+		t.Errorf("the ingest has the Logs %v, want only the line of this Execution", all)
+	}
 }

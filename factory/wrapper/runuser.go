@@ -96,6 +96,14 @@ func (r runUser) share(path string, mode os.FileMode) error {
 	return os.Chmod(path, mode)
 }
 
+// own gives path to the run user, with mode.
+func (r runUser) own(path string, mode os.FileMode) error {
+	if err := r.give(path); err != nil {
+		return err
+	}
+	return os.Chmod(path, mode)
+}
+
 func (r runUser) mkdirAll(dir string) error {
 	if info, err := os.Lstat(dir); err == nil {
 		if !info.IsDir() {
@@ -154,7 +162,9 @@ func (r runUser) checkDir(dir string) error {
 	}
 }
 
-func writeSecret(r runUser, path string, data []byte, mode os.FileMode) error {
+// writeSecret writes a new file at path. Then set gives the file its
+// owner and mode: runUser.share or runUser.own.
+func writeSecret(path string, data []byte, mode os.FileMode, set func(string, os.FileMode) error) error {
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
@@ -166,7 +176,7 @@ func writeSecret(r runUser, path string, data []byte, mode os.FileMode) error {
 	if err != nil {
 		return err
 	}
-	return r.share(path, mode)
+	return set(path, mode)
 }
 
 func (r runUser) bits(st *syscall.Stat_t) uint32 {

@@ -260,7 +260,7 @@ func TestTheLogsCallOfAWrapperRecordsEachLogsEventOfItsExecution(t *testing.T) {
 	decodedTask(t, callTaskAs(t, d, "r1-e", `{"knows_mcp_servers":true,"knows_logs":true}`))
 
 	for _, body := range []string{`{"event":"started","at":"2026-12-10T10:00:00Z"}`,
-		`{"event":"not sent","reason":"Vector exited","at":"2026-12-10T10:01:00Z"}`,
+		`{"event":"not_sent","reason":"Vector exited","at":"2026-12-10T10:01:00Z"}`,
 		`{"event":"stopped","drain_seconds":1.5,"at":"2026-12-10T10:05:00Z"}`} {
 		if rec := callLogs(t, d, "r1-e", body); rec.Code != http.StatusNoContent {
 			t.Errorf("the logs call %s: %d %s, want 204", body, rec.Code, rec.Body)
@@ -280,5 +280,32 @@ func TestTheLogsCallOfAWrapperRecordsEachLogsEventOfItsExecution(t *testing.T) {
 	}
 	if notSent := eventsOf(t, d.store, eventLogsNotSent); len(notSent) != 1 || notSent[0]["logs.reason"] != "Vector exited" {
 		t.Errorf("the logs_not_sent events are %+v, want one with the reason", notSent)
+	}
+}
+
+func TestTheLogsCallOfAnExecutionThatDoesNotRunGets409AndRecordsNoEvent(t *testing.T) {
+	w := newAdminWorld(t)
+	w.solidTrace.EventStoreDown(true)
+	d := w.d
+	saveShopSettings(t, w)
+	setTestRunSecret(t, d.store, "7", "42", "RUN_LOGS_KEY", logsKey)
+	addFileExecution(t, w, "r1", factoryFile{Logs: runLogs})
+	decodedTask(t, callTaskAs(t, d, "r1-e", `{"knows_mcp_servers":true,"knows_logs":true}`))
+	if _, err := d.store.db.Exec(`UPDATE executions SET state = ? WHERE id = 'r1-e'`,
+		dispatcherapi.ExecutionEnded); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, body := range []string{`{"event":"started","at":"2026-12-10T10:00:00Z"}`,
+		`{"event":"not_sent","reason":"Vector exited","at":"2026-12-10T10:01:00Z"}`,
+		`{"event":"stopped","drain_seconds":1.5,"at":"2026-12-10T10:05:00Z"}`} {
+		if rec := callLogs(t, d, "r1-e", body); rec.Code != http.StatusConflict {
+			t.Errorf("the logs call %s of an ended Execution: %d %s, want 409", body, rec.Code, rec.Body)
+		}
+	}
+	for _, kind := range []string{eventLogsStarted, eventLogsNotSent, eventLogsStopped} {
+		if events := eventsOf(t, d.store, kind); len(events) != 0 {
+			t.Errorf("the ended Execution has the %s events %+v, want none", kind, events)
+		}
 	}
 }

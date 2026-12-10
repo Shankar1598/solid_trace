@@ -39,7 +39,7 @@ func (e *execution) writeMCP() error {
 		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
 			return errors.New("the task's MCP server URL is not an HTTPS URL")
 		}
-		if err := writeSecret(e.runUser, e.cfg.mcpToken(), []byte(mcp.Token), 0o440); err != nil {
+		if err := writeSecret(e.cfg.mcpToken(), []byte(mcp.Token), 0o440, e.runUser.share); err != nil {
 			return err
 		}
 		helper := `printf '{"Authorization":"Bearer %s"}' "$(cat ` + shellQuote(e.cfg.mcpToken()) + `)"`
@@ -49,7 +49,7 @@ func (e *execution) writeMCP() error {
 	if err != nil {
 		return err
 	}
-	return writeSecret(e.runUser, e.cfg.mcpConfig(), config, 0o440)
+	return writeSecret(e.cfg.mcpConfig(), config, 0o440, e.runUser.share)
 }
 
 func (e *execution) mcpEnv() []string {

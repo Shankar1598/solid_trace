@@ -66,7 +66,9 @@ func (e *execution) setupTakeOver(ctx context.Context, environ []string) error {
 	if info, err := os.Stat(e.workDir); err != nil || !info.IsDir() {
 		return fmt.Errorf("the checkout has no folder %s, the Project's folder", folder)
 	}
-	e.startLogs(environ)
+	// The kept checkout has the files of the Execution before. That
+	// Execution sent their lines.
+	e.startLogs(environ, true)
 	return nil
 }
 
@@ -118,7 +120,7 @@ func (e *execution) runInteractive(environ []string) dispatcherapi.ExecutionEnd 
 	harnessEnv := append(append(append(coreEnv(e.gitEnv(environ, e.cfg.socket())), e.uploads.claudeEnv(e.cfg)...),
 		e.mcpEnv()...), EnvAccountToken+"="+e.task.AccountToken, EnvSubprocessScrub+"=0")
 	envFile := filepath.Join(e.cfg.secrets(), "harness-env")
-	if err := writeSecret(e.runUser, envFile, []byte(strings.Join(harnessEnv, "\x00")), 0o440); err != nil {
+	if err := writeSecret(envFile, []byte(strings.Join(harnessEnv, "\x00")), 0o440, e.runUser.share); err != nil {
 		return failed(err)
 	}
 	if err := e.writeSettings(nil); err != nil {

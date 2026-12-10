@@ -673,7 +673,7 @@ const (
 	// LogsStarted: Vector started and sends the Execution's Run Logs.
 	LogsStarted = "started"
 	// LogsNotSent: the Execution sends no more Run Logs. Reason says why.
-	LogsNotSent = "not sent"
+	LogsNotSent = "not_sent"
 	// LogsStopped: the end stopped Vector, after DrainSeconds.
 	LogsStopped = "stopped"
 )

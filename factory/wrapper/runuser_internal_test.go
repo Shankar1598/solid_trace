@@ -103,7 +103,7 @@ func TestWriteSecretRefusesAFileOrALinkThatIsThere(t *testing.T) {
 	}
 	self := runUser{name: "me", uid: os.Geteuid(), gid: os.Getegid()}
 	for _, path := range []string{link, target} {
-		if err := writeSecret(self, path, []byte("secret"), 0o440); err == nil {
+		if err := writeSecret(path, []byte("secret"), 0o440, self.share); err == nil {
 			t.Errorf("writeSecret to %s that is there: no error", filepath.Base(path))
 		}
 	}
@@ -114,7 +114,7 @@ func TestWriteSecretRefusesAFileOrALinkThatIsThere(t *testing.T) {
 		t.Errorf("the file that was there: %v, %v", info.Mode(), err)
 	}
 	fresh := filepath.Join(dir, "new")
-	if err := writeSecret(self, fresh, []byte("secret"), 0o440); err != nil {
+	if err := writeSecret(fresh, []byte("secret"), 0o440, self.share); err != nil {
 		t.Fatalf("writeSecret to a new path: %v", err)
 	}
 	if got, _ := os.ReadFile(fresh); string(got) != "secret" {
