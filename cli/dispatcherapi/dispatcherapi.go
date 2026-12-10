@@ -693,7 +693,8 @@ const (
 )
 
 // RunStep is a step of a Run's start, with the Dispatcher's time when the
-// Run reached it. At is nil while the Run has not reached it.
+// Run reached it. At is nil while the Run has not reached it. The Run API
+// gives RunStep; the wrapper sends StartStep for one of its own steps.
 type RunStep struct {
 	Step string     `json:"step"`
 	At   *time.Time `json:"at,omitempty"`
@@ -716,8 +717,8 @@ const (
 // StartStep is the body of the wrapper's step call: a start step of a
 // dev environment's or a take-over's Execution ended at At, on the
 // wrapper's clock. The Dispatcher records a run event for each, so that a
-// person sees which step is slow, and StepReady sets the Execution's
-// ReadyAt.
+// person sees which step is slow. Each of the three steps sets its own
+// time on the Execution.
 type StartStep struct {
 	Step string    `json:"step"`
 	At   time.Time `json:"at"`

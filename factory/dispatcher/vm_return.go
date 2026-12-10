@@ -45,9 +45,11 @@ func waitForVMReturn(tx *sql.Tx, runID, id, lost string, started bool, at time.T
 		start_queued_at = CASE WHEN state = ? THEN ? ELSE start_queued_at END, question = '', summary = '',
 		take_over_by_id = (SELECT taken_over_by_id FROM executions WHERE id = ?),
 		take_over_by_name = (SELECT taken_over_by_name FROM executions WHERE id = ?)
-		WHERE id = ? AND (state = ? OR (state = ? AND NOT ?))`, dispatcherapi.StateQueued,
-		reasonWaitingForVMReturn(lost), at.UnixMicro(), dispatcherapi.StateTakenOver, at.UnixMicro(), id, id, runID, dispatcherapi.StateTakenOver,
-		dispatcherapi.StateQueued, started)
+		WHERE id = ? AND (state = ? OR (state = ? AND NOT ?))`,
+		dispatcherapi.StateQueued, reasonWaitingForVMReturn(lost), at.UnixMicro(), // state, reason, vm_lost_at
+		dispatcherapi.StateTakenOver, at.UnixMicro(), // start_queued_at
+		id, id, // take_over_by_id, take_over_by_name
+		runID, dispatcherapi.StateTakenOver, dispatcherapi.StateQueued, started) // WHERE
 	if err != nil {
 		return r, err
 	}

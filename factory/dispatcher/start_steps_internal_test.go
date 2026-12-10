@@ -82,6 +82,7 @@ func TestADevEnvironmentGivesEachStartStepWithTheTimeThatItReachedIt(t *testing.
 	if err := s.stopRun("7", "r1", ana, "stopped by "+ana.name, w.clock()); err != nil {
 		t.Fatal(err)
 	}
+	wantSteps(t, w, "r1", "stopped, with its Execution not yet ended", "")
 	if err := s.endExecution("e1", dispatcherapi.ExecutionEnd{Reason: dispatcherapi.EndStopped}, w.clock()); err != nil {
 		t.Fatal(err)
 	}
