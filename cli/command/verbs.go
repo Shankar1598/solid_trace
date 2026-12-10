@@ -154,7 +154,8 @@ solidtrace capture status [--all]
 solidtrace env list [--dispatcher URL]
     List your dev environments that are not ended, newest first, with
     the machine kind, the branch that each started from, the Run's
-    state, and the attach command when the shell is ready.
+    state, and if the shell is ready. Attach to one with solidtrace
+    attach.
 `,
 		},
 		{
@@ -223,6 +224,21 @@ solidtrace env list [--dispatcher URL]
     and does not run it. When the Agent session ends, a report that you
     made in it sets the Run's state; with no report, the Run waits on a
     person. To give the Run back to the agent, use hand-back.
+`,
+		},
+		{
+			name:     "attach",
+			synopsis: "attach RUN_ID  Attach to the terminal of a taken-over Run or a dev environment",
+			run:      attach,
+			help: `solidtrace attach [--no-attach] [--dispatcher URL] RUN_ID
+    Attach to the terminal of a taken-over Run (its Agent session), or
+    to the shell of a dev environment, with the attach command that the
+    Dispatcher gives. When the terminal is not ready yet, the command
+    waits (Ctrl-C stops the wait). A Run with no take-over or dev
+    environment that runs refuses it. When you leave the terminal, the
+    take-over or the dev environment goes on. With --no-attach, or when
+    stdin or stdout is not a terminal, it prints the attach command and
+    does not run it.
 `,
 		},
 		{

@@ -3,6 +3,7 @@ package command
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 
 	"github.com/solidtrace/cli/dispatcherapi"
@@ -122,4 +123,35 @@ func attachTerminal(ctx context.Context, env Env, client *dispatcherapi.Client, 
 	fmt.Fprintf(env.Stdout, "\n%s\n", words.left)
 	axi.Help(env.Stdout, "Run `solidtrace attach "+run.ID+"` to attach again", words.end)
 	return 0
+}
+
+func attach(ctx context.Context, args []string, env Env) int {
+	flags := flag.NewFlagSet("attach", flag.ContinueOnError)
+	flags.SetOutput(env.Stderr)
+	dispatcherURL := flags.String("dispatcher", "", "the Dispatcher's URL (kept for the next commands)")
+	noAttach := flags.Bool("no-attach", false, "print the command that attaches you, and do not run it")
+	positional, ok := parseInterspersed(flags, args)
+	if !ok {
+		return 2
+	}
+	if len(positional) != 1 {
+		fmt.Fprintln(env.Stderr, "solidtrace attach: give one RUN_ID")
+		return 2
+	}
+	client, err := env.dispatcher(*dispatcherURL)
+	if err != nil {
+		fmt.Fprintf(env.Stderr, "solidtrace attach: %v\n", err)
+		return 1
+	}
+	run, err := client.Get(ctx, positional[0])
+	if err != nil {
+		fmt.Fprintf(env.Stderr, "solidtrace attach: %v\n", err)
+		return 1
+	}
+	if _, state := terminalOf(run); state == terminalWaiting {
+		words := wordsOf(run)
+		fmt.Fprintf(env.Stdout, "Waiting until the %s is ready (Ctrl-C stops the wait, not the %s).\n",
+			words.terminal, words.run)
+	}
+	return attachTerminal(ctx, env, client, run, "attach", *noAttach)
 }

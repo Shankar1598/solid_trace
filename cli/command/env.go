@@ -68,14 +68,6 @@ func envStart(ctx context.Context, args []string, env Env) int {
 	return attachTerminal(ctx, env, client, run, "env start", *noAttach)
 }
 
-func readyExecution(run dispatcherapi.Run) (dispatcherapi.Execution, bool) {
-	if len(run.Executions) == 0 {
-		return dispatcherapi.Execution{}, false
-	}
-	e := run.Executions[len(run.Executions)-1]
-	return e, run.State == dispatcherapi.StateTakenOver && e.State == dispatcherapi.ExecutionRunning && e.ReadyAt != nil
-}
-
 func envList(ctx context.Context, args []string, env Env) int {
 	flags := flag.NewFlagSet("env list", flag.ContinueOnError)
 	flags.SetOutput(env.Stderr)
@@ -100,19 +92,19 @@ func envList(ctx context.Context, args []string, env Env) int {
 	}
 	rows := make([][]string, len(list))
 	for i, r := range list {
-		attach := ""
-		if e, ready := readyExecution(r); ready {
-			attach = e.Attach
+		ready := "no"
+		if _, state := terminalOf(r); state == terminalReady {
+			ready = "yes"
 		}
-		rows[i] = []string{r.ID, r.MachineKind, r.BaseBranch, r.State, attach}
+		rows[i] = []string{r.ID, r.MachineKind, r.BaseBranch, r.State, ready}
 	}
-	axi.Table(env.Stdout, "environments", []string{"id", "kind", "branch", "state", "attach"}, rows)
+	axi.Table(env.Stdout, "environments", []string{"id", "kind", "branch", "state", "ready"}, rows)
 	if len(list) == 0 {
 		axi.Help(env.Stdout, "Run `solidtrace env start --region <region>` to start a dev environment", keptDisksHelp)
 		return 0
 	}
-	axi.Help(env.Stdout, "Run the attach command of a dev environment to attach to its shell (empty: the shell is "+
-		"not ready yet)", "Run `solidtrace stop <id>` to end a dev environment", keptDisksHelp)
+	axi.Help(env.Stdout, "Run `solidtrace attach <id>` to attach to a dev environment's shell",
+		"Run `solidtrace stop <id>` to end a dev environment", keptDisksHelp)
 	return 0
 }
 
