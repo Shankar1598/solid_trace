@@ -14,34 +14,14 @@ import (
 	"github.com/solidtrace/event_store/pkg/logger"
 )
 
-// Retention, Project deletion and the disk limit delete a (Project, day) at a
-// time: every table they clean up is partitioned by Project and UTC day, so
-// each drops whole partitions, which costs ClickHouse no rewrite.
-
-// A DayFamily is a family of tables partitioned by (Project, day) whose days
-// go together: past the family's own Retention, with their Project, and past
-// the disk limit. CountDays is the exception: the disk limit leaves out its
-// days.
 type DayFamily struct {
-	// Name is what its rows are called in messages, as "Logs".
-	Name string
-	// Tables are its tables, its main one first. The disk limit counts the
-	// main table's local disk and moves its days to the bucket, where its
-	// parts also move once local_cache_hours old (UseLocalCacheHours). The others
-	// hold what is counted from it, which takes far less and stays on local
-	// disk. CountDays is the exception: both its tables move to the bucket
-	// once CountsLocalDays old (countsTTLs).
-	Tables []string
-	// TimeColumn is the main table's time, which its parts move to the
-	// bucket by.
-	TimeColumn string
-	// logs is set on LogDays alone, whose days are also in the old Log
-	// files from before the switch.
+	Name             string
+	Tables           []string
+	TimeColumn       string
 	logs             bool
 	outsideDiskLimit bool
 }
 
-// LogDays are a Project's Logs and what is counted from them for Queries.
 var LogDays = DayFamily{
 	Name:       "Logs",
 	Tables:     []string{"logs", "log_minute_counts", "log_key_counts"},
@@ -49,26 +29,16 @@ var LogDays = DayFamily{
 	logs:       true,
 }
 
-// CountDays are a Project's Ingest counts and Source counts, which the
-// Overview reads. They outlive the Logs (CountRetention). The disk limit
-// leaves them out, and their parts move to the bucket once
-// CountsLocalDays old (countsTTLs), not local_cache_hours old. The Ingest
-// counts' day is the day of arrival, not the Logs' own.
 var CountDays = DayFamily{
 	Name:             "Ingest and Source counts",
 	Tables:           []string{"log_ingest_counts", "log_source_counts"},
 	outsideDiskLimit: true,
 }
 
-// CountsLocalDays is how many days CountDays stay on local disk with a
-// bucket: the Overview's longest range.
 const CountsLocalDays = 31
 
 const countsKeptDays = 365
 
-// CountRetention is the Retention of CountDays, from logRetention, the
-// Retention of Logs: for each Project, its Log Retention or countsKeptDays,
-// whichever is longer. A Project with no valid Retention keeps its 0.
 func CountRetention(logRetention func() (map[uint32]int, error)) func() (map[uint32]int, error) {
 	return func() (map[uint32]int, error) {
 		retention, err := logRetention()
@@ -81,7 +51,6 @@ func CountRetention(logRetention func() (map[uint32]int, error)) func() (map[uin
 	}
 }
 
-// dayFamilies are EventStore's families of day tables.
 var dayFamilies = []DayFamily{LogDays, SpanDays, AgentDays}
 
 const cleanupTimeout = 30 * time.Minute
@@ -332,19 +301,6 @@ func (s *ClickHouseLogs) LogDiskUse() ([]LogDayUse, error) {
 	return use, nil
 }
 
-// EnforceDiskLimit keeps the families' days on local disk within limit,
-// with the local copies of the old Log files from before the switch.
-//
-// First it deletes the local copies of the oldest old files that the bucket
-// has, which reads then read there. With a bucket, it then moves the oldest
-// days of any Project there, as they would move once local_cache_hours old,
-// and deletes none: if the days on local disk are still past the limit, a
-// move failed, and it answers an error for the cleanup to try again soon.
-// Deleting would lose the day being written, the oldest left on local disk
-// once the older days are in the bucket. Without a bucket, it deletes the
-// oldest days, those of old files before the oldest partitions. A Project's
-// day goes from every family at once, each main table's partition with what
-// is counted from it. It leaves out CountDays.
 func (s *ClickHouseLogs) EnforceDiskLimit(limit LogDiskLimit, families []DayFamily) error {
 	if limit.Bytes <= 0 {
 		return fmt.Errorf("no Log disk limit: %d bytes", limit.Bytes)

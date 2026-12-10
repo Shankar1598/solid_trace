@@ -74,11 +74,6 @@ export const artifactPath = (slug: string, id: string) => `/${slug}/artifacts/${
 
 export const artifactBytesPath = (slug: string, id: string) => `${artifactPath(slug, id)}/file`
 
-/**
- * What an Artifact shows: the notice of a file that Artifact Retention
- * deleted, a video, an HTML page, the text of a Markdown file (EventStore
- * keeps another text body as text/markdown), or else an image.
- */
 export type ArtifactKind = { kind: 'deleted'; deletedAt: string } | { kind: StoredKind }
 
 type StoredKind = 'video' | 'html' | 'text' | 'image'

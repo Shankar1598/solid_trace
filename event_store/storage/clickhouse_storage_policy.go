@@ -112,11 +112,6 @@ var countsTTLs = map[string]string{
 	"log_source_counts": bucketTTL("day", CountsLocalDays*24),
 }
 
-// useBucket, at start, sets the TTL of each family's main table
-// (dayFamilies) with no bucket: none, so parts stay on local disk. With a
-// bucket it leaves each TTL as it is, for UseLocalCacheHours to set from
-// Console's setting, and takes the hours the logs table's TTL has for
-// LocalCacheHours until then.
 func (ch *ClickHouse) useBucket(ctx context.Context, bucket *config.ObjectStore) error {
 	ch.localCache.set = -1
 	ch.localCache.hours.Store(DefaultLocalCacheHours)

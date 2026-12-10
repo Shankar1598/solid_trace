@@ -128,11 +128,6 @@ function ArtifactHttpsNotice() {
   )
 }
 
-/**
- * An HTML page in its sandboxed frame, with a warning above it. The page's
- * script can still send data to another host, for example by WebRTC
- * (ADR 0028), so a person must not type a secret in it.
- */
 function ArtifactPage({ src, title, fit }: { src: string; title: string; fit: { box: string; frame: string } }) {
   return (
     <div className={cn('flex w-full flex-col gap-1', fit.box)}>
@@ -150,12 +145,6 @@ const FIT = {
   page: { video: 'max-h-[75vh]', html: { box: '', frame: 'h-[80vh]' }, text: '', image: 'max-h-[75vh]' },
 } as const
 
-/**
- * What an Artifact shows, by its kind: the notice of a deleted file,
- * the video with its speed control, an HTML page in a sandboxed frame,
- * the text of a Markdown file, or the image. In the popup each fits the
- * window; on the file's page, the page.
- */
 export function ArtifactBody({ file, fit }: { file: Artifact; fit: keyof typeof FIT }) {
   const slug = usePage<SharedProps>().props.current_org?.slug ?? ''
   const src = artifactBytesPath(slug, file.id)
@@ -171,14 +160,6 @@ export function ArtifactBody({ file, fit }: { file: Artifact; fit: keyof typeof 
   }
 }
 
-/**
- * The popup of one Artifact of `files`, the one whose id is `openId`:
- * the image fit to the window, the video with its speed control, an HTML
- * page or the text of a Markdown file, which scroll in their panel, or
- * the notice of a deleted file; its whole caption; and the previous and the
- * next file (the buttons, or ← and →). Esc closes it. "More info" opens the
- * file's own page.
- */
 export function ArtifactViewer({ files, openId, onOpenChange }: {
   files: Artifact[]
   openId: string | null

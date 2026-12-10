@@ -12,20 +12,14 @@ import (
 
 type LogVolume struct {
 	From, To time.Time
-	// Days are the days of the range with Source counts and counts by
-	// minute, oldest first.
-	Days []DayVolume
+	Days     []DayVolume
 }
 
 type DayVolume struct {
 	Day     time.Time
 	Sources []SourceVolume
-	// Logs is the whole day's Logs by its Source counts, and Share the
-	// part of them that the range still stores, by the counts by minute, at
-	// most 1. The disk limit can delete a day's Logs and keep its Source
-	// counts, so a day that gets Logs again holds fewer than they count.
-	Logs  int64
-	Share float64
+	Logs    int64
+	Share   float64
 }
 
 type SourceVolume struct {
@@ -38,11 +32,6 @@ type MinuteLogs struct {
 	Logs   int64
 }
 
-// LogVolume reads what the counts say of a Project's Logs of [from, to). A
-// minute partly in the range counts whole. It reads the counts by minute
-// first, and the Source counts only from the oldest day that they hold, as
-// the older days' Source counts can be in the bucket. Its reads aren't
-// tagged as Log reads: they size a read rather than make one.
 func (s *ClickHouseLogs) LogVolume(ctx context.Context, projectID uint32, from, to time.Time) (LogVolume, error) {
 	from, to = storableRange(from, to)
 	volume := LogVolume{From: from, To: to}

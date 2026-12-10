@@ -144,7 +144,6 @@ class OverviewControllerTest < ActionDispatch::IntegrationTest
     }
   end
 
-  # An answer's Project.
   def project(id, logs: 0, received_bytes: 0, kept_bytes: received_bytes, stored_bytes: 0, kept_counted_bytes: kept_bytes, stored_counted_bytes: stored_bytes,
               all_logs: 0, oldest_day: nil, last_log_at: nil)
     {

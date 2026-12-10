@@ -250,9 +250,6 @@ func TestWithABucketTheCountsMoveThereOnce31DaysOld(t *testing.T) {
 	}
 }
 
-// Every day table moves its parts by the hours on local disk Console has,
-// set at start, and again within the poll when an Instance admin changes
-// them, with no restart.
 func TestAChangeOfTheHoursOnLocalDiskMovesOlderPartsToTheBucketWithoutARestart(t *testing.T) {
 	env, now := setupBucketTestEnvWith(t, 24*30, func(env *TestEnv) { env.LocalCacheInterval = 100 * time.Millisecond })
 	defer env.Cleanup()

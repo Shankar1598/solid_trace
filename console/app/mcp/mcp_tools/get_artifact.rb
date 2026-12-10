@@ -1,11 +1,9 @@
 # frozen_string_literal: true
 
 module McpTools
-  # One Artifact of an Organization, as its page shows it, and the text
-  # of a Markdown file or an HTML page in pages. EventStore keeps a
-  # Markdown file of at most 1 MiB and an HTML page of at most 8 MiB, more
-  # than an MCP client takes in one answer: Claude Code cuts an answer past
-  # 25,000 tokens.
+  # Claude Code cuts an MCP answer past 25,000 tokens, and EventStore keeps
+  # a Markdown file of at most 1 MiB and an HTML page of at most 8 MiB, so
+  # the text comes in pages.
   class GetArtifact < Base
     TEXT_CHARS = 40_000
 
@@ -40,9 +38,6 @@ module McpTools
       { text: text[from...after] || "", text_chars: text.size, next_text_from: (after if after < text.size) }
     end
 
-    # The file's bytes from EventStore, as the bytes route reads them, as
-    # UTF-8 text: EventStore keeps a text file only when it is UTF-8.
-    # The read stops past the file's byte_size, which EventStore wrote.
     def text_of(file)
       body = +""
       EventStore.artifact_content(id: file.id) do |answer|

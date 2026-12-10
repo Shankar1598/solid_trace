@@ -65,13 +65,6 @@ class Overview
     { since: since&.iso8601, starts_after_range: since.nil? || since > @from }
   end
 
-  # Received → Kept → Stored: the bytes and Logs that arrived, what Log
-  # processing kept of the range's days (Source counts) and what ClickHouse
-  # holds of them, with the compression ratio, kept over stored bytes of
-  # only the days that have Source counts and are still stored;
-  # the Logs dropped between Received and Kept: unreadable, filtered out by
-  # the Agent Project's key as not of a Captured repository, or dropped by
-  # the Log transform; and the requests turned away beside it.
   def band
     return unless answer
 
@@ -121,13 +114,6 @@ class Overview
     { series: series, days: days }
   end
 
-  # One row per Project, in creation order: what it received, kept and
-  # stored of the range, the ratio (kept over stored bytes of its days
-  # that have Source counts and are still stored), the Logs the
-  # Log transform dropped, the Logs filtered out as not of a Captured
-  # repository, its share of the bytes received, its Logs a second, its Retention (the instance's when it
-  # has none) and the Logs it keeps of every day, and when its last Log
-  # arrived, stale when over an hour ago.
   def projects
     return unless answer
 

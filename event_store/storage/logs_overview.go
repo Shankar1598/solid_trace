@@ -184,10 +184,6 @@ func (s *ClickHouseLogs) IngestLogsBetween(ctx context.Context, projectIDs []uin
 	return logs, nil
 }
 
-// HasLogs is whether any Project of projectIDs has stored Logs of any day,
-// by the logs table's parts, or Ingest counts of Logs received in the
-// CountsLocalDays before now, which are on local disk. Ingest counts of
-// Spans alone aren't Logs.
 func (s *ClickHouseLogs) HasLogs(ctx context.Context, projectIDs []uint32, now time.Time) (bool, error) {
 	var has bool
 	if err := s.conn.QueryRow(ctx, `
@@ -207,9 +203,6 @@ func countsLocalSince(now time.Time) time.Time {
 	return now.Add(-CountsLocalDays * 24 * time.Hour)
 }
 
-// IngestDay sums a day of a scope's Ingest counts, the Projects together or
-// one Project's (ProjectID is 0 for the Projects together), with its
-// busiest second for Logs.
 type IngestDay struct {
 	models.IngestCount
 	Day      time.Time
@@ -285,9 +278,6 @@ func (s *ClickHouseLogs) StoredProjects(ctx context.Context, projectIDs []uint32
 	return projects, rows.Err()
 }
 
-// LastLogArrivals is the second each Project of projectIDs last received a
-// Log in, by its Ingest counts of the CountsLocalDays before now, which are
-// on local disk, for those that have.
 func (s *ClickHouseLogs) LastLogArrivals(ctx context.Context, projectIDs []uint32, now time.Time) (map[uint32]time.Time, error) {
 	rows, err := s.conn.Query(ctx, `
 		SELECT project_id, max(second) FROM log_ingest_counts

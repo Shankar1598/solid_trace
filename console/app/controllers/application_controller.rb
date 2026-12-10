@@ -40,7 +40,6 @@ class ApplicationController < ActionController::Base
     %w[iframe frame embed object].include?(request.headers["Sec-Fetch-Dest"])
   end
 
-  # Console's URL, for the links a page hands out (PublicUrls).
   def console_url
     PublicUrls.console_url(request.base_url)
   end

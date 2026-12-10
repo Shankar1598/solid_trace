@@ -3,11 +3,6 @@
 require "test_helper"
 require "webmock/minitest"
 
-# list_artifacts and get_artifact: an Organization's Artifacts
-# by Agent session, as the Artifacts page shows them, and one
-# file, with the text of a Markdown file or an HTML page. EventStore's answers are stubbed
-# in the shape of its POST /api/:project_id/agent-sessions/by-id and GET
-# /artifacts/:id/content.
 class McpArtifactToolsTest < ActiveSupport::TestCase
   include McpTestHelper
 

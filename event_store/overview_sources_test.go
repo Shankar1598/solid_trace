@@ -155,9 +155,6 @@ func TestARangeOfLogsInsertedAgainIsCountedOnce(t *testing.T) {
 	}
 }
 
-// countedAnswer is the part of the Overview that the kept-over-stored ratio
-// reads: the kept and stored bytes of the days that have Source counts and
-// are stored, and when Source counts begin.
 type countedAnswer struct {
 	SourceCountsSince *string `json:"source_counts_since"`
 	Band              struct {

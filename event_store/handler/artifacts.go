@@ -25,17 +25,6 @@ const artifactCaptionLimit = 200
 
 const artifactTimeout = 10 * time.Minute
 
-// UploadArtifact stores one Artifact of an Agent session: the body
-// is its bytes, and the query can give a caption. The type is found from
-// the bytes: PNG, JPEG, WebP, GIF, MP4 or WebM, else HTML when the bytes are
-// text that starts as an HTML page, else Markdown when they are text, else
-// 415. A file over 32 MiB, an HTML file over 8 MiB, or a Markdown file over
-// 1 MiB, gets 413. An Agent session that another person uploaded gets 403,
-// as UploadAgentFile answers. The file can come before its Agent session.
-//
-// 201 answers the new file's id, its Console URL, its type and its size.
-// The same bytes again to the same Agent session answer 200 with the first
-// upload's row, and store nothing.
 func (h *AgentHandler) UploadArtifact(c *fiber.Ctx) error {
 	token := agentToken(c)
 	projectID, sessionID, ok, err := h.agentSessionOf(c, token)

@@ -449,8 +449,6 @@ func TestAnEstimateSizesNothingOfADayWhoseLogsRetentionDeleted(t *testing.T) {
 	}
 }
 
-// The Logs explorer's histogram counts the Logs that pass the Query's
-// filters, so a search reads as much for it as for the run.
 func TestTheHistogramOfASearchOverTheBudgetIsRefusedToo(t *testing.T) {
 	env := setupTestEnv(t)
 	defer env.Cleanup()

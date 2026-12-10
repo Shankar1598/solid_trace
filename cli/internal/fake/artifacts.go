@@ -37,8 +37,6 @@ var artifactTypes = []artifactKind{
 	{"text/markdown", "Markdown", MarkdownLimit, isText},
 }
 
-// HTMLLimit and MarkdownLimit are the largest HTML and Markdown Artifacts,
-// as EventStore keeps.
 const (
 	HTMLLimit     = 8 << 20
 	MarkdownLimit = 1 << 20
