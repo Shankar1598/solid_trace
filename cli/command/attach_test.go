@@ -31,6 +31,11 @@ type fakeRun struct {
 	dispatcherURL string
 	// proxied sends each request to the fake Dispatcher as to a proxy.
 	proxied bool
+	// now is the CLI's clock (nil: time.Now).
+	now func() time.Time
+	// width is the width of the terminal of stdout (0: stdout is not a
+	// terminal).
+	width int
 }
 
 type attachResult struct {
@@ -93,6 +98,12 @@ func (f fakeRun) run(t *testing.T, exit *int, args ...string) attachResult {
 		Sleep: noWait}
 	if f.sleep != nil {
 		env.Sleep = f.sleep
+	}
+	if f.now != nil {
+		env.Now = f.now
+	}
+	if f.width > 0 {
+		env.TerminalWidth = func() int { return f.width }
 	}
 	if exit != nil {
 		env.RunAttach = func(command string) (int, error) {

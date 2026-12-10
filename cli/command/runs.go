@@ -77,10 +77,8 @@ func start(ctx context.Context, args []string, env Env) int {
 	if attaches(env, *noAttach) {
 		return attachTerminal(ctx, env, client, run, "start")
 	}
-	fmt.Fprintln(env.Stdout, "Waiting until its Execution runs (Ctrl-C stops the wait, not the Run).")
-	run, err = pollRun(ctx, env, client, run, func(run dispatcherapi.Run) bool {
-		return run.State != dispatcherapi.StateQueued
-	})
+	run, err = waitForStart(ctx, env, client, run, "Waiting until its Execution runs (Ctrl-C stops the wait, not the Run).",
+		func(run dispatcherapi.Run) bool { return run.State != dispatcherapi.StateQueued })
 	if err != nil {
 		if !errors.Is(err, context.Canceled) {
 			fmt.Fprintf(env.Stderr, "solidtrace start: %v\n", err)
@@ -97,28 +95,6 @@ func start(ctx context.Context, args []string, env Env) int {
 	axi.Help(env.Stdout, "Run `solidtrace attach "+run.ID+"` in a terminal: it waits until the terminal is ready, "+
 		"and attaches you")
 	return 0
-}
-
-func pollRun(ctx context.Context, env Env, client *dispatcherapi.Client, run dispatcherapi.Run,
-	done func(dispatcherapi.Run) bool) (dispatcherapi.Run, error) {
-	reason := run.Reason
-	for !done(run) {
-		if err := env.Sleep(ctx, takeOverPoll); err != nil {
-			return run, err
-		}
-		read, err := readThroughNoAnswer(ctx, env, takeOverPoll, func() (dispatcherapi.Run, error) {
-			return client.Get(ctx, run.ID)
-		})
-		if err != nil {
-			return run, err
-		}
-		run = read
-		if run.State == dispatcherapi.StateQueued && run.Reason != reason {
-			reason = run.Reason
-			fmt.Fprintf(env.Stdout, "The Run is queued (%s).\n", reason)
-		}
-	}
-	return run, nil
 }
 
 func readThroughNoAnswer[T any](ctx context.Context, env Env, pause time.Duration, read func() (T, error)) (T, error) {

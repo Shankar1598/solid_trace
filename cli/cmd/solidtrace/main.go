@@ -45,6 +45,7 @@ func main() {
 		Update:          update,
 		OpenTerminal:    openTerminal,
 		RunAttach:       attachRunner(os.Stdin, os.Stdout),
+		TerminalWidth:   terminalWidth(os.Stdout),
 	}
 	if home, err := os.UserHomeDir(); err == nil || os.Getenv("CLAUDE_CONFIG_DIR") != "" {
 		env.ClaudeProjectsDir = command.ClaudeProjectsDir(os.Getenv, home)

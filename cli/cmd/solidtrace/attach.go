@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"syscall"
+	"unsafe"
 )
 
 func attachRunner(stdin, stdout *os.File) func(string) (int, error) {
@@ -13,6 +14,26 @@ func attachRunner(stdin, stdout *os.File) func(string) (int, error) {
 		return runAttach
 	}
 	return nil
+}
+
+// terminalWidth gives a function that reads the width of the terminal of
+// f at each call (the person can make the window narrower during a wait),
+// or nil when f is not a terminal. A terminal that gives no width is 80
+// columns wide.
+func terminalWidth(f *os.File) func() int {
+	if !isTerminal(f) {
+		return nil
+	}
+	fd := f.Fd()
+	return func() int {
+		var size struct{ rows, columns, x, y uint16 }
+		_, _, errno := syscall.Syscall(syscall.SYS_IOCTL, fd, uintptr(syscall.TIOCGWINSZ),
+			uintptr(unsafe.Pointer(&size)))
+		if errno != 0 || size.columns == 0 {
+			return 80
+		}
+		return int(size.columns)
+	}
 }
 
 // isTerminal is false for /dev/null, which is a character device too.
