@@ -31,7 +31,7 @@ func envStart(ctx context.Context, args []string, env Env) int {
 	branch := flags.String("branch", "", "the branch that the dev environment's branch starts from (default: the Project's default base branch, else the repository's default branch)")
 	fresh := flags.Bool("fresh", false, "start with a clean checkout: do not restore the work that your last dev "+
 		"environment of the same Project and branch did not commit")
-	noAttach := flags.Bool("no-attach", false, "print the command that attaches you, and do not run it")
+	noAttach := noAttachFlag(flags)
 	dispatcherURL := flags.String("dispatcher", "", "the Dispatcher's URL (kept for the next commands)")
 	positional, ok := parseInterspersed(flags, args)
 	if !ok {
@@ -63,9 +63,17 @@ func envStart(ctx context.Context, args []string, env Env) int {
 		return 1
 	}
 	fmt.Fprintf(env.Stdout, "Dev environment %s is queued on %s.\n%s\n", run.ID, run.MachineKind, run.URL)
-	fmt.Fprintln(env.Stdout, "Waiting until its shell is ready: a new VM, the clone and the setup command "+
-		"(Ctrl-C stops the wait, not the dev environment).")
-	return attachTerminal(ctx, env, client, run, "env start", *noAttach)
+	if attaches(env, *noAttach) {
+		return attachTerminal(ctx, env, client, run, "env start")
+	}
+	run, e, ok := waitForTerminal(ctx, env, client, run, "env start")
+	if !ok {
+		return 1
+	}
+	fmt.Fprintf(env.Stdout, "Dev environment %s is ready on %s.\nAttach with:\n  %s\n", run.ID, e.VM, e.Attach)
+	axi.Help(env.Stdout, "Run `solidtrace stop "+run.ID+"` to end it: the work that you did not commit is saved, "+
+		"and the database state is lost", "Run `solidtrace env list` to list your dev environments")
+	return 0
 }
 
 func envList(ctx context.Context, args []string, env Env) int {

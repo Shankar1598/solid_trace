@@ -82,8 +82,8 @@ func TestADevEnvironmentStartsInATakeOverOnItsEnvironmentKind(t *testing.T) {
 		t.Errorf("the start with no branch: %d %s, want the title from develop", a.Status, a.Body)
 	}
 	list := ana.CLI("env", "list", "--dispatcher", env.URL())
-	if want := "environments[2]{id,kind,branch,state,attach}:\n  " + run.ID + ",dev-us-east1,develop,queued,\"\"\n  " +
-		first + ",dev-us-east1,feature/cart,queued,\"\"\n"; list.Code != 0 || !strings.Contains(list.Stdout, want) {
+	if want := "environments[2]{id,kind,branch,state,ready}:\n  " + run.ID + ",dev-us-east1,develop,queued,no\n  " +
+		first + ",dev-us-east1,feature/cart,queued,no\n"; list.Code != 0 || !strings.Contains(list.Stdout, want) {
 		t.Errorf("solidtrace env list: exit %d\n%s%s\nwant %s", list.Code, list.Stdout, list.Stderr, want)
 	}
 	if !strings.Contains(list.Stdout, "the MCP tool get_run show it") {

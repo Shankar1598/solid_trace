@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -20,11 +21,14 @@ const attachCommand = "ssh -t agent-vm-x1 sudo -u agent hc attach take-over"
 
 // fakeRun is a Dispatcher with one Run, r1. A POST (start, take-over)
 // gets posted, and the nth read of r1 gets reads[n] (the last one after
-// the end). sleep is the CLI's Sleep (nil: no wait).
+// the end), or 403 Forbidden when forbidden[n]. sleep is the CLI's Sleep
+// (nil: no wait). The attach command gives attachErr when it is not nil.
 type fakeRun struct {
-	posted dispatcherapi.Run
-	reads  []dispatcherapi.Run
-	sleep  func(context.Context, time.Duration) error
+	posted    dispatcherapi.Run
+	reads     []dispatcherapi.Run
+	forbidden map[int]bool
+	sleep     func(context.Context, time.Duration) error
+	attachErr error
 }
 
 // attachResult is what the CLI did: its exit code and output, and the
@@ -35,6 +39,7 @@ type attachResult struct {
 	stdout, stderr string
 	ran            []string
 	readsBefore    []int
+	reads          int
 }
 
 // run runs the CLI with args and --dispatcher. A nil exit means that the
@@ -52,9 +57,14 @@ func (f fakeRun) run(t *testing.T, exit *int, args ...string) attachResult {
 			run = f.posted
 		case r.Method == http.MethodGet && r.URL.Path == dispatcherapi.Path+"/runs/r1":
 			mu.Lock()
-			run = f.reads[min(reads, len(f.reads)-1)]
+			n := reads
 			reads++
 			mu.Unlock()
+			if f.forbidden[n] {
+				http.Error(w, `{"error":"forbidden"}`, http.StatusForbidden)
+				return
+			}
+			run = f.reads[min(n, len(f.reads)-1)]
 		default:
 			http.NotFound(w, r)
 			return
@@ -81,11 +91,11 @@ func (f fakeRun) run(t *testing.T, exit *int, args ...string) attachResult {
 			defer mu.Unlock()
 			result.ran = append(result.ran, command)
 			result.readsBefore = append(result.readsBefore, reads)
-			return *exit, nil
+			return *exit, f.attachErr
 		}
 	}
 	result.code = command.Run(context.Background(), append(args, "--dispatcher", dispatcher.URL), env)
-	result.stdout, result.stderr = stdout.String(), stderr.String()
+	result.stdout, result.stderr, result.reads = stdout.String(), stderr.String(), reads
 	return result
 }
 
@@ -118,7 +128,7 @@ func TestTakeOverAttachesOnceWhenTheTerminalIsReady(t *testing.T) {
 			"stdout:\n%s\nstderr:\n%s", got.code, got.ran, got.readsBefore, got.stdout, got.stderr)
 	}
 	want := "Run r1 is taken over. Its Agent session continues in a terminal on agent-vm-x1.\n" +
-		"Waiting until the terminal is ready (Ctrl-C stops the wait, not the take-over).\n" +
+		"Waiting until the terminal is ready (Ctrl-C stops the wait, not the Run).\n" +
 		"Attaching: " + attachCommand + "\n" +
 		"\nYou left the terminal. The take-over goes on.\n" +
 		"help[2]:\n  Run `solidtrace attach r1` to attach again\n" +
@@ -146,17 +156,87 @@ func TestTakeOverOfAQueuedRunWaitsUntilItsTerminalIsReady(t *testing.T) {
 	}
 }
 
-func TestNoAttachAndNoTerminalPrintTheCommandAndRunNothing(t *testing.T) {
-	f := fakeRun{posted: takenOver(takeOverExecution(dispatcherapi.ExecutionRunning, false)),
+func TestTakeOverOfARunningRunWithNoAttachOrNoTerminalPrintsTheCommandAtOnce(t *testing.T) {
+	f := fakeRun{posted: takenOver(takeOverExecution(dispatcherapi.ExecutionDispatched, false)),
 		reads: []dispatcherapi.Run{takenOver(takeOverExecution(dispatcherapi.ExecutionRunning, true))}}
 	for name, got := range map[string]attachResult{
 		"--no-attach": f.run(t, exitCode(0), "take-over", "--no-attach", "r1"),
 		"no terminal": f.run(t, nil, "take-over", "r1"),
 	} {
-		want := "The terminal is ready.\nAttach with:\n  " + attachCommand + "\n"
-		if got.code != 0 || len(got.ran) != 0 || !strings.Contains(got.stdout, want) ||
-			strings.Contains(got.stdout, "Attaching") {
-			t.Errorf("%s: exit %d, ran %q\nstdout:\n%s\nstderr:\n%s", name, got.code, got.ran, got.stdout, got.stderr)
+		want := "Run r1 is taken over. Its Agent session continues in a terminal on agent-vm-x1.\n" +
+			"Attach with:\n  " + attachCommand + "\n" + queuedRunURL + "\n"
+		if got.code != 0 || len(got.ran) != 0 || got.reads != 0 || !strings.HasPrefix(got.stdout, want) {
+			t.Errorf("%s: exit %d, ran %q after %d reads\nstdout:\n%s\nstderr:\n%s\nwant exit 0, no read and the start:\n%s",
+				name, got.code, got.ran, got.reads, got.stdout, got.stderr, want)
+		}
+	}
+}
+
+func TestTakeOverOfADoneRunWithNoAttachSaysThatItIsQueuedAtOnce(t *testing.T) {
+	queued := dispatcherapi.Run{State: dispatcherapi.StateQueued, Reason: "queued for the take-over by ana@example.com"}
+	got := fakeRun{posted: queued, reads: []dispatcherapi.Run{queued}}.run(t, exitCode(0), "take-over", "--no-attach", "r1")
+
+	if got.code != 0 || len(got.ran) != 0 || got.reads != 0 ||
+		!strings.HasPrefix(got.stdout, "Run r1 is queued for the take-over: a new Execution continues its Agent "+
+			"session in a terminal.\n"+queuedRunURL+"\n") || strings.Contains(got.stdout, "Waiting") {
+		t.Errorf("exit %d, ran %q after %d reads\nstdout:\n%s\nstderr:\n%s", got.code, got.ran, got.reads,
+			got.stdout, got.stderr)
+	}
+}
+
+func TestStartInteractiveWithNoAttachWaitsUntilTheRunStartsAndPrintsTheCommand(t *testing.T) {
+	queued := dispatcherapi.Run{State: dispatcherapi.StateQueued, Reason: "queued to start in a terminal"}
+	f := fakeRun{posted: queued, reads: []dispatcherapi.Run{queued,
+		takenOver(takeOverExecution(dispatcherapi.ExecutionDispatched, false)),
+		takenOver(takeOverExecution(dispatcherapi.ExecutionRunning, true))}}
+	got := f.run(t, exitCode(0), "start", "--project", "shop", "--interactive", "--no-attach", "Fix the cart")
+
+	want := "Run r1 is taken over. Its Agent session starts in a terminal on agent-vm-x1.\n" +
+		"Attach with:\n  " + attachCommand + "\n"
+	if got.code != 0 || len(got.ran) != 0 || got.reads != 2 || !strings.Contains(got.stdout, want) {
+		t.Errorf("exit %d, ran %q after %d reads\nstdout:\n%s\nstderr:\n%s\nwant exit 0 after 2 reads, and:\n%s",
+			got.code, got.ran, got.reads, got.stdout, got.stderr, want)
+	}
+}
+
+func TestEnvStartWithNoAttachWaitsUntilTheShellIsReadyAndPrintsTheCommand(t *testing.T) {
+	queued := dispatcherapi.Run{State: dispatcherapi.StateQueued, Kind: dispatcherapi.RunEnvironment,
+		MachineKind: "env-asia-south1"}
+	f := fakeRun{posted: queued, reads: []dispatcherapi.Run{shell(dispatcherapi.ExecutionRunning, false),
+		shell(dispatcherapi.ExecutionRunning, true)}}
+	got := f.run(t, exitCode(0), "env", "start", "--project", "shop", "--region", "asia-south1", "--no-attach")
+
+	want := "Waiting until the shell is ready (Ctrl-C stops the wait, not the dev environment).\n" +
+		"Dev environment r1 is ready on agent-vm-x1.\nAttach with:\n  ssh -t env-vm-x1 sudo -u agent hc attach shell\n"
+	if got.code != 0 || len(got.ran) != 0 || got.reads != 2 || !strings.Contains(got.stdout, want) {
+		t.Errorf("exit %d, ran %q after %d reads\nstdout:\n%s\nstderr:\n%s\nwant exit 0 after 2 reads, and:\n%s",
+			got.code, got.ran, got.reads, got.stdout, got.stderr, want)
+	}
+}
+
+func TestAttachWithNoAttachPrintsTheCommandAtOnceOrSaysThatItIsNotKnownYet(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		run  dispatcherapi.Run
+		want string
+	}{
+		{"ready", takenOver(takeOverExecution(dispatcherapi.ExecutionRunning, true)),
+			"The terminal is ready.\nAttach with:\n  " + attachCommand + "\n"},
+		{"not ready", takenOver(takeOverExecution(dispatcherapi.ExecutionRunning, false)),
+			"The terminal is not ready yet.\nAttach with:\n  " + attachCommand + "\n"},
+		{"dispatched", takenOver(takeOverExecution(dispatcherapi.ExecutionDispatched, false)),
+			"The attach command of Run r1 is not known yet: its Execution does not run yet.\n"},
+		{"queued", dispatcherapi.Run{State: dispatcherapi.StateQueued, Kind: dispatcherapi.RunEnvironment},
+			"The attach command of dev environment r1 is not known yet: its Execution does not run yet.\n"},
+	} {
+		for how, got := range map[string]attachResult{
+			"--no-attach": fakeRun{reads: []dispatcherapi.Run{c.run}}.run(t, exitCode(0), "attach", "--no-attach", "r1"),
+			"no terminal": fakeRun{reads: []dispatcherapi.Run{c.run}}.run(t, nil, "attach", "r1"),
+		} {
+			if got.code != 0 || len(got.ran) != 0 || got.reads != 1 || !strings.HasPrefix(got.stdout, c.want) {
+				t.Errorf("%s, %s: exit %d, ran %q after %d reads\nstdout:\n%s\nstderr:\n%s\nwant the start:\n%s",
+					c.name, how, got.code, got.ran, got.reads, got.stdout, got.stderr, c.want)
+			}
 		}
 	}
 }
@@ -272,5 +352,81 @@ func TestEnvListSaysIfEachShellIsReady(t *testing.T) {
 	}
 	if !strings.Contains(stdout, "Run `solidtrace attach <id>` to attach to a dev environment's shell") {
 		t.Errorf("no attach help in:\n%s", stdout)
+	}
+}
+
+func TestAfterTheAgentSessionEndsTheCLISaysHowTheRunEndedAndNotToAttachAgain(t *testing.T) {
+	ready := takenOver(takeOverExecution(dispatcherapi.ExecutionRunning, true))
+	done := dispatcherapi.Run{State: dispatcherapi.StateWaitingOnPerson, Reason: "the take-over ended with no report",
+		Executions: []dispatcherapi.Execution{{ID: "x0", State: dispatcherapi.ExecutionEnded},
+			takeOverExecution(dispatcherapi.ExecutionEnded, true)}}
+	got := fakeRun{reads: []dispatcherapi.Run{ready, done}}.run(t, exitCode(0), "attach", "r1")
+
+	want := "\nThe take-over ended. Run r1 is waiting_on_person (the take-over ended with no report).\n" +
+		queuedRunURL + "\n"
+	if got.code != 0 || len(got.ran) != 1 || !strings.HasSuffix(got.stdout, want) ||
+		strings.Contains(got.stdout, "You left") || strings.Contains(got.stdout, "attach again") {
+		t.Errorf("exit %d, ran %q\nstdout:\n%s\nstderr:\n%s\nwant the end:\n%s", got.code, got.ran, got.stdout,
+			got.stderr, want)
+	}
+}
+
+func TestAfterTheShellEndsTheCLISaysThatTheDevEnvironmentEnded(t *testing.T) {
+	stopped := shell(dispatcherapi.ExecutionEnded, true)
+	stopped.State, stopped.Reason = dispatcherapi.StateStopped, "the shell ended"
+	got := fakeRun{reads: []dispatcherapi.Run{shell(dispatcherapi.ExecutionRunning, true), stopped}}.run(t,
+		exitCode(0), "attach", "r1")
+
+	want := "\nThe dev environment ended. Run r1 is stopped (the shell ended).\n" + queuedRunURL + "\n"
+	if got.code != 0 || !strings.HasSuffix(got.stdout, want) || strings.Contains(got.stdout, "You left") {
+		t.Errorf("exit %d\nstdout:\n%s\nwant the end:\n%s", got.code, got.stdout, want)
+	}
+}
+
+func TestWhenTheReadAfterTheAttachFailsTheCLISaysThatTheTakeOverGoesOn(t *testing.T) {
+	ready := takenOver(takeOverExecution(dispatcherapi.ExecutionRunning, true))
+	got := fakeRun{reads: []dispatcherapi.Run{ready}, forbidden: map[int]bool{1: true}}.run(t, exitCode(0), "attach", "r1")
+
+	if got.code != 0 || got.reads != 2 ||
+		!strings.Contains(got.stdout, "\nYou left the terminal. The take-over goes on.\nhelp[2]:\n") {
+		t.Errorf("exit %d after %d reads\nstdout:\n%s\nstderr:\n%s", got.code, got.reads, got.stdout, got.stderr)
+	}
+}
+
+func TestAnAttachCommandThatCannotStartGivesTheErrorAndExit1(t *testing.T) {
+	ready := takenOver(takeOverExecution(dispatcherapi.ExecutionRunning, true))
+	got := fakeRun{reads: []dispatcherapi.Run{ready}, attachErr: errors.New("exec: /bin/sh: no such file")}.run(t,
+		exitCode(0), "attach", "r1")
+
+	want := "solidtrace attach: exec: /bin/sh: no such file\n"
+	if got.code != 1 || got.stderr != want || strings.Contains(got.stdout, "You left") {
+		t.Errorf("exit %d\nstdout:\n%s\nstderr:\n%s\nwant exit 1 and stderr:\n%s", got.code, got.stdout, got.stderr, want)
+	}
+}
+
+func TestAttachNeedsOneRunID(t *testing.T) {
+	got := fakeRun{reads: []dispatcherapi.Run{{}}}.run(t, exitCode(0), "attach")
+
+	if got.code != 2 || !strings.HasPrefix(got.stderr, "solidtrace attach: give one RUN_ID\n") || got.reads != 0 {
+		t.Errorf("exit %d after %d reads, stderr %q", got.code, got.reads, got.stderr)
+	}
+}
+
+func TestAttachGivesTheErrorWhenItCannotReadTheRun(t *testing.T) {
+	got := fakeRun{reads: []dispatcherapi.Run{{}}, forbidden: map[int]bool{0: true}}.run(t, exitCode(0), "attach", "r1")
+
+	if got.code != 1 || len(got.ran) != 0 || !strings.HasPrefix(got.stderr, "solidtrace attach: ") ||
+		!strings.Contains(got.stderr, "403") {
+		t.Errorf("exit %d, ran %q, stderr %q; want 1, nothing and the 403", got.code, got.ran, got.stderr)
+	}
+}
+
+func TestAttachToAReadyTerminalAttachesWithNoWait(t *testing.T) {
+	got := fakeRun{reads: []dispatcherapi.Run{takenOver(takeOverExecution(dispatcherapi.ExecutionRunning, true))}}.run(t,
+		exitCode(0), "attach", "r1")
+
+	if got.code != 0 || len(got.ran) != 1 || got.readsBefore[0] != 1 ||
+		!strings.HasPrefix(got.stdout, "Attaching: "+attachCommand+"\n") {
+		t.Errorf("exit %d, ran %q after %v reads\nstdout:\n%s", got.code, got.ran, got.readsBefore, got.stdout)
 	}
 }
