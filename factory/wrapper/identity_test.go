@@ -221,7 +221,7 @@ func TestTheAgentGetsItsOwnSocketAndNoneOfTheWrappersSettings(t *testing.T) {
 		socket:                        0o660,
 		filepath.Join(dir, "secrets"): 0o750,
 		filepath.Join(dir, "secrets", "forge-token"):    0o440,
-		filepath.Join(dir, "secrets", "git-credential"): 0o550,
+		filepath.Join(dir, "secrets", "git-credential"): 0o440,
 	} {
 		info, err := os.Stat(path)
 		if err != nil {

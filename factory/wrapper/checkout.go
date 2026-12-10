@@ -181,13 +181,14 @@ func (e *execution) writeGitConfig(secrets string) error {
 			"test \"$1\" = get || exit 0\n" +
 			"printf 'username=%s\\n' " + shellQuote(e.task.ForgeUsername) + "\n" +
 			"printf 'password=%s\\n' \"$(cat '" + token + "')\"\n"
-		if err := writeSecret(helper, []byte(script), 0o550, e.runUser.share); err != nil {
+		if err := writeSecret(helper, []byte(script), 0o440, e.runUser.share); err != nil {
 			return err
 		}
 		// Only for the forge's git URL: another host that asks for
 		// credentials gets none. The empty value first: no helper of the
-		// system's configuration.
-		b.WriteString("[credential \"" + gitURL + "/\"]\n\thelper =\n\thelper = " + gitValue(helper) + "\n")
+		// system's configuration. sh reads the helper, because the
+		// secrets tmpfs is noexec.
+		b.WriteString("[credential \"" + gitURL + "/\"]\n\thelper =\n\thelper = " + gitValue("!sh '"+helper+"'") + "\n")
 	}
 	if gitURL != "" {
 		host, _, _ := strings.Cut(e.task.Repository, "/")

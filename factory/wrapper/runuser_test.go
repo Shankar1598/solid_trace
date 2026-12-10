@@ -95,7 +95,7 @@ leak() { if "$@" >/dev/null 2>&1; then echo "LEAK: $*"; fi; }
   leak sh -c "echo x >>'$s/forge-token'"
   leak chmod 777 "$s/git-credential"
   leak touch "$s/new-file"
-  "$s/git-credential" get | grep -q '^password=.' && echo "the credential helper gives the forge token"
+  sh "$s/git-credential" get | grep -q '^password=.' && echo "the credential helper gives the forge token"
   tr '\0' '\n' </proc/$PPID/environ >"$SOLIDTRACE_ARTIFACTS_DIR/harness-env"
   env >"$SOLIDTRACE_ARTIFACTS_DIR/tool-env"
 } >"$SOLIDTRACE_ARTIFACTS_DIR/probe.new" 2>&1
