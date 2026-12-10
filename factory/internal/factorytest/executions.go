@@ -379,9 +379,13 @@ func (r *Runner) Agent(lines ...string) {
 	r.scripts = append(r.scripts, f.Name())
 }
 
+// VM and Zone are the fake Runner's names of the machine of an Execution
+// and of its zone.
 func VM(execution string) string { return "agent-vm-" + execution }
 
-const TakeOverAttach = "docker exec -i -u engineer {vm} sudo -u {run_user} hc connect"
+const Zone = "us-central1-a"
+
+const TakeOverAttach = "docker exec -it -u engineer {vm} sudo -u {run_user} hc attach {terminal}"
 
 func Workload(execution string) string { return "fake-runner:" + execution }
 
@@ -449,8 +453,6 @@ func (r *Runner) Dispatch(ctx context.Context, x dispatcher.RunnerExecution) (st
 		wrapper.EnvMachineRoot + "=" + r.MachineRoot(),
 		wrapper.EnvMount + "=" + filepath.Join(r.bin, "mount"),
 		wrapper.EnvPreviousDisk + "=" + r.PreviousDisk(),
-		wrapper.EnvVM + "=" + VM(x.Execution),
-		wrapper.EnvTakeOverAttach + "=" + TakeOverAttach,
 		wrapper.EnvWorkspace + "=" + r.Workspace(x.Execution),
 		wrapper.EnvHome + "=" + r.Home(x.Execution),
 		wrapper.EnvCache + "=" + r.Cache(),
@@ -590,15 +592,15 @@ func (r *Runner) Events(ctx context.Context, from int) ([]dispatcher.RunnerEvent
 	return out, err
 }
 
-func (r *Runner) Workload(_ context.Context, identity dispatcher.Identity) (string, error) {
+func (r *Runner) Workload(_ context.Context, identity dispatcher.Identity) (dispatcher.Workload, error) {
 	execution, ok := strings.CutPrefix(identity.Subject, Workload(""))
 	if !ok {
-		return "", dispatcher.ErrUnknownWorkload
+		return dispatcher.Workload{}, dispatcher.ErrUnknownWorkload
 	}
 	if _, known := r.Fake.State(execution); !known {
-		return "", dispatcher.ErrUnknownWorkload
+		return dispatcher.Workload{}, dispatcher.ErrUnknownWorkload
 	}
-	return identity.Subject, nil
+	return dispatcher.Workload{Name: identity.Subject, VM: VM(execution), Zone: Zone}, nil
 }
 
 func (r *Runner) Stop(ctx context.Context, workload string) error {

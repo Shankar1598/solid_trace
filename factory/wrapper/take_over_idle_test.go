@@ -52,7 +52,7 @@ func TestATakeOverOfADoneRunQueuesItThenContinuesTheAgentSessionInATerminal(t *t
 		t.Errorf("the take-over is not a new dispatch on its own machine: %v, VM %q", got, takeOver.VM)
 	}
 	runUser := env.Runner.RunUser().Username
-	if want := "docker exec -i -u engineer " + takeOver.VM + " sudo -u " + runUser + " hc connect"; takeOver.Attach != want {
+	if want := "docker exec -it -u engineer " + takeOver.VM + " sudo -u " + runUser + " hc attach take-over"; takeOver.Attach != want {
 		t.Errorf("the attach command is %q, want %q", takeOver.Attach, want)
 	}
 	init := screenInit(t, env.Runner.TakeOver.Screen(terminal))

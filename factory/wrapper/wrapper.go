@@ -134,7 +134,7 @@ func execute(ctx context.Context, cfg *config, boundary killBoundary, runUser ru
 	if kept != nil {
 		tries = endTries
 	}
-	task, err := c.task(ctx, dispatcherapi.TaskRequest{VM: cfg.vm, Attach: cfg.attachCommand(runUser.name),
+	task, err := c.task(ctx, dispatcherapi.TaskRequest{RunUser: runUser.name,
 		KnowsMCPServers: true, KnowsLogs: true}, tries)
 	if err != nil {
 		fmt.Fprintln(stderr, "wrapper:", err)

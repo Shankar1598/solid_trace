@@ -140,7 +140,7 @@ func TestTheRunUserOwnsTheRestoredMemoryAndChangesIt(t *testing.T) {
 
 func TestATakeOverRestoresTheCurrentMemoryAndSavesItsChanges(t *testing.T) {
 	env, ana := newEnv(t)
-	here, reached := marker(t)
+	here, reached := agentShell(t, env, "true")
 	env.Runner.Agent(takeTask, initLine(t), saveMemoryStep("db.md", dbMemory), here, inToolCall, interrupted, thenEOF)
 	id := start(t, env, ana, "Fix the cart")
 	reached()

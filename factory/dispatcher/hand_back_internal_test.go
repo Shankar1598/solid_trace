@@ -35,7 +35,7 @@ func takeOverDispatched(t *testing.T, w *adminWorld) {
 	if _, err := s.db.Exec(`UPDATE executions SET workload = 'w-1' WHERE id = 'e-1'`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.takeOver("7", "r-1", ana, "t-1", w.clock()); err != nil {
+	if _, err := s.takeOver("7", "r-1", ana, "t-1", w.clock(), DefaultTakeOverAttach); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.endExecution("e-1", dispatcherapi.ExecutionEnd{Reason: dispatcherapi.EndTakenOver}, w.clock()); err != nil {

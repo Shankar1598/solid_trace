@@ -208,7 +208,7 @@ run_user_has_no_way_to_root() {
 access_group_member_has_exactly_one_rule() {
   local rules
   rules="$(as engineer sudo -n -l | sed -n '/may run the following commands/,$p' | sed 1d | sed 's/^ *//' | grep -v '^$')"
-  [ "$rules" = "(agent) NOPASSWD: /usr/local/bin/hc connect" ] || want "one rule, got: $rules"
+  [ "$rules" = "(agent) NOPASSWD: /usr/local/bin/hc connect, /usr/local/bin/hc attach take-over, /usr/local/bin/hc attach shell" ] || want "one rule, got: $rules"
 }
 
 no_other_user_has_a_sudo_rule() {
@@ -238,9 +238,13 @@ take_over_rule_refuses_everything_else() {
   refused engineer -u agent hc ls
   refused engineer -u agent hc connect --help
   refused engineer -u agent /usr/local/bin/hc connect extra
+  refused engineer -u agent /usr/local/bin/hc attach other
+  refused engineer -u agent /usr/local/bin/hc attach take-over extra
+  refused engineer -u agent /usr/local/bin/hc attach
   refused engineer -u agent /bin/bash -c 'echo RAN'
   refused engineer -u agent claude --version
   refused engineer -u root /usr/local/bin/hc connect
+  refused engineer -u root /usr/local/bin/hc attach take-over
   refused engineer -E -u agent hc connect
   refused engineer -i
   refused agent -u agent hc connect
@@ -256,7 +260,7 @@ agent_vm_target_has_no_local_take_over_user() {
   [ "$(vm getent group factory-access | cut -d: -f4)" = "" ] || want "no member of the access group in the agent-vm target"
   vm getent passwd agent >/dev/null || want "the run user in the agent-vm target"
   vm visudo -c >/dev/null || want "the take-over rule in the agent-vm target"
-  [ "$(vm cat /etc/sudoers.d/factory-take-over | grep -v '^#')" = "%factory-access ALL=(agent) NOPASSWD: /usr/local/bin/hc connect" ] ||
+  [ "$(vm cat /etc/sudoers.d/factory-take-over | grep -v '^#')" = "%factory-access ALL=(agent) NOPASSWD: /usr/local/bin/hc connect, /usr/local/bin/hc attach take-over, /usr/local/bin/hc attach shell" ] ||
     want "the one take-over rule in the agent-vm target"
 }
 
@@ -264,7 +268,7 @@ check "the run user is not root and is in the docker group" run_user_is_not_root
 check "the image recipe's target (agent-vm) has no local take-over user" agent_vm_target_has_no_local_take_over_user
 check "visudo accepts the sudoers files" sudoers_is_valid
 check "the run user has no way to root: no other setuid program, no file capability, no password for root, no other sudo rule, no Docker daemon" run_user_has_no_way_to_root
-check "'sudo -l' for a member of the access group shows one rule: hc connect as the run user, no password" access_group_member_has_exactly_one_rule
+check "'sudo -l' for a member of the access group shows one rule: hc attach take-over, hc attach shell and hc connect as the run user, no password" access_group_member_has_exactly_one_rule
 check "the run user and other users have no sudo rule" no_other_user_has_a_sudo_rule
 check "sudo refuses each other command, user and option" take_over_rule_refuses_everything_else
 

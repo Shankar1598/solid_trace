@@ -403,6 +403,7 @@ func New(t testing.TB, options ...Option) *Env {
 		SquidAllowlist:   filepath.Join(squid, "allowlist.txt"),
 		DefaultAllowlist: filepath.Join(squid, "default-allowlist.txt"),
 		SquidReload:      "echo reload >> " + filepath.Join(squid, "reloads"),
+		TakeOverAttach:   TakeOverAttach,
 	}
 	e.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if e.failCall(w, r) {
@@ -556,6 +557,12 @@ func (p *Person) CLI(args ...string) Result {
 
 func (p *Person) RunCLI(dir, stdin string, args ...string) Result {
 	return p.runCLI(dir, stdin, nil, args...)
+}
+
+// CLIWith runs the CLI with the Env that change changes, for example with
+// a RunAttach.
+func (p *Person) CLIWith(change func(*command.Env), args ...string) Result {
+	return p.runCLI("", "", change, args...)
 }
 
 func shortSleep(ctx context.Context, d time.Duration) error {

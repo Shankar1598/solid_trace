@@ -18,9 +18,10 @@ type Runner interface {
 	// gives the Execution's task only to a JWT that Workload maps to it.
 	Dispatch(ctx context.Context, e RunnerExecution) (workload string, err error)
 	// Workload gives the workload that holds a workload identity JWT
-	// that the Dispatcher checked against the JWKS. It gives
-	// ErrUnknownWorkload when the JWT is of no workload of the Runner.
-	Workload(ctx context.Context, identity Identity) (string, error)
+	// that the Dispatcher checked against the JWKS, and the machine that
+	// runs it. It gives ErrUnknownWorkload when the JWT is of no workload
+	// of the Runner.
+	Workload(ctx context.Context, identity Identity) (Workload, error)
 	// Events gives the Runner's events from number from on, and waits
 	// until there is at least one or ctx ends.
 	Events(ctx context.Context, from int) ([]RunnerEvent, error)
@@ -34,6 +35,16 @@ type Runner interface {
 }
 
 var ErrUnknownWorkload = errors.New("the JWT is of no workload of the Runner")
+
+// Workload is a workload of the Runner, and the machine that runs it: VM
+// is the Runner's name of the machine (on Nomad, the node's name), and
+// Zone its GCE zone ("" off GCE). The attach command gets these names from
+// the Runner, not from the wrapper, because the agent can change what the
+// wrapper sends.
+type Workload struct {
+	Name     string
+	VM, Zone string
+}
 
 type RunnerExecution struct {
 	Run         string

@@ -108,27 +108,30 @@ solidtrace capture status [--all]
 			name:     "start",
 			synopsis: "start PROMPT  Start a Run",
 			run:      start,
-			help: `solidtrace start [--project PROJECT] [--branch BRANCH] [--interactive] [--dispatcher URL]
-        PROMPT
+			help: `solidtrace start [--project PROJECT] [--branch BRANCH] [--interactive [--no-attach]]
+        [--dispatcher URL] PROMPT
     Start a Run: an agent works on PROMPT with the Factory settings of
     PROJECT. With no --project, the Project is the one whose Factory
     settings name the current git repository and a folder that holds
     the current folder (the deepest folder wins). It prints the Run's
     id and its link in Console. With --interactive, the Run starts in
     a terminal that you attach to, with no headless agent first: the
-    agent works on PROMPT there. The command waits until the Run's
-    Execution runs, and prints the machine and the command that
-    attaches you. When you leave the Agent session, the Run ends as a
-    take-over does. The first Dispatcher verb needs
-    --dispatcher with the Dispatcher's URL, which your operator gives;
-    later verbs use the same URL.
+    agent works on PROMPT there. The command waits until the terminal
+    is ready, and attaches you to it, as take-over does. With
+    --no-attach, or when stdin or stdout is not a terminal, it waits
+    until the Execution runs, and prints the machine and the attach
+    command. When you exit the Agent session, the Run ends as a
+    take-over does. The first Dispatcher verb needs --dispatcher with
+    the Dispatcher's URL, which your operator gives; later verbs use
+    the same URL.
 `,
 		},
 		{
 			name:     "env",
 			synopsis: "env start|list  Start a dev environment (a shell on a new VM), or list yours",
 			run:      envCommand,
-			help: `solidtrace env start --region REGION [--project PROJECT] [--branch BRANCH] [--fresh] [--dispatcher URL]
+			help: `solidtrace env start --region REGION [--project PROJECT] [--branch BRANCH] [--fresh] [--no-attach]
+        [--dispatcher URL]
     Start a dev environment: a new VM of the environment machine kind
     REGION (its name, or the region at the end of one kind's name, such
     as us-east1), with the repository of PROJECT cloned on a new
@@ -136,8 +139,12 @@ solidtrace capture status [--all]
     [environment], and your shell. With no --project, the Project is
     the one whose Factory settings name the current git repository. It
     prints the Run's id and link, waits until the shell is ready, and
-    prints the command that attaches you. The dev environment ends at a
-    stop (solidtrace stop RUN_ID), after its idle limit with no one
+    attaches you to it. When you leave the shell (Ctrl-\), the dev
+    environment goes on: solidtrace attach RUN_ID attaches you again.
+    With --no-attach, or when stdin or stdout is not a terminal, it
+    prints the attach command when the shell is ready, and does not run
+    it. The dev environment ends at a stop (solidtrace stop RUN_ID),
+    after its idle limit with no one
     attached or logged in (default 1 hour), or at its total limit
     (default 12 hours), with a warning in the shell 10 minutes before.
     At the end, the work that you did not commit is saved to the Run's
@@ -150,7 +157,8 @@ solidtrace capture status [--all]
 solidtrace env list [--dispatcher URL]
     List your dev environments that are not ended, newest first, with
     the machine kind, the branch that each started from, the Run's
-    state, and the attach command when the shell is ready.
+    state, and if the shell is ready. Attach to one with solidtrace
+    attach.
 `,
 		},
 		{
@@ -205,18 +213,37 @@ solidtrace env list [--dispatcher URL]
 			name:     "take-over",
 			synopsis: "take-over RUN_ID  Take over a Run in a terminal",
 			run:      takeOver,
-			help: `solidtrace take-over [--dispatcher URL] RUN_ID
+			help: `solidtrace take-over [--no-attach] [--dispatcher URL] RUN_ID
     Take over a Run. A running Run: its agent is interrupted, and the same
-    Agent session continues in a terminal on the same machine. It
-    prints the machine and the command that attaches you (for example
-    in the Herdr app). When you leave the Agent session, a report that
-    you made in it sets the Run's state; with no report, the Run waits
-    on a person. To give the Run back to the agent, use hand-back.
-    A Run that waits on a person, is done, failed or
-    stopped is queued: a new Execution continues its Agent session in a
-    terminal on a new machine, and the Run page shows the machine and
-    the command that attaches you. A Run that waits on an account
-    limit refuses it, with the reset time.
+    Agent session continues in a terminal on the same machine. A Run
+    that waits on a person, is done, failed or stopped is queued: a new
+    Execution continues its Agent session in a terminal on a new
+    machine. A Run that waits on an account limit refuses it, with the
+    reset time. The command waits until the terminal is ready, and then
+    attaches you to it with the attach command that the Dispatcher
+    gives. When you leave the terminal (Ctrl-\), the take-over goes
+    on: solidtrace attach RUN_ID attaches you again. With --no-attach,
+    or when stdin or stdout is not a terminal, it does not wait: it
+    prints the machine and the attach command, or that the Run is
+    queued. When you exit the Agent session, a report that you made in
+    it sets the Run's state; with no report, the Run waits on a person.
+    To give the Run back to the agent, use hand-back.
+`,
+		},
+		{
+			name:     "attach",
+			synopsis: "attach RUN_ID  Attach to the terminal of a taken-over Run or a dev environment",
+			run:      attach,
+			help: `solidtrace attach [--no-attach] [--dispatcher URL] RUN_ID
+    Attach to the terminal of a taken-over Run (its Agent session), or
+    to the shell of a dev environment, with the attach command that the
+    Dispatcher gives. When the terminal is not ready yet, the command
+    waits (Ctrl-C stops the wait). A Run with no take-over or dev
+    environment that runs refuses it. When you leave the terminal
+    (Ctrl-\), the take-over or the dev environment goes on. With
+    --no-attach, or when stdin or stdout is not a terminal, it does not
+    wait: it prints the attach command when the Execution runs, else
+    that the command is not known yet.
 `,
 		},
 		{

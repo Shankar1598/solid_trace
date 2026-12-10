@@ -2,7 +2,6 @@ package command
 
 import (
 	"context"
-	"errors"
 	"flag"
 	"fmt"
 	"strings"
@@ -32,6 +31,7 @@ func envStart(ctx context.Context, args []string, env Env) int {
 	branch := flags.String("branch", "", "the branch that the dev environment's branch starts from (default: the Project's default base branch, else the repository's default branch)")
 	fresh := flags.Bool("fresh", false, "start with a clean checkout: do not restore the work that your last dev "+
 		"environment of the same Project and branch did not commit")
+	noAttach := noAttachFlag(flags)
 	dispatcherURL := flags.String("dispatcher", "", "the Dispatcher's URL (kept for the next commands)")
 	positional, ok := parseInterspersed(flags, args)
 	if !ok {
@@ -63,44 +63,21 @@ func envStart(ctx context.Context, args []string, env Env) int {
 		return 1
 	}
 	fmt.Fprintf(env.Stdout, "Dev environment %s is queued on %s.\n%s\n", run.ID, run.MachineKind, run.URL)
-	fmt.Fprintln(env.Stdout, "Waiting until its shell is ready: a new VM, the clone and the setup command "+
-		"(Ctrl-C stops the wait, not the dev environment).")
-	run, err = waitUntilStarted(ctx, env, client, run)
-	if err == nil {
-		run, err = waitUntilReady(ctx, env, client, run)
+	if attaches(env, *noAttach) {
+		return attachTerminal(ctx, env, client, run, "env start")
 	}
-	if err != nil {
-		if !errors.Is(err, context.Canceled) {
-			fmt.Fprintf(env.Stderr, "solidtrace env start: %v\n", err)
-		}
-		fmt.Fprintf(env.Stderr, "solidtrace env start: the wait stopped, and the dev environment goes on.\n%s\n", run.URL)
+	run, e, ok := waitForTerminal(ctx, env, client, run, "env start")
+	if !ok {
 		return 1
 	}
-	e, ready := readyExecution(run)
-	if !ready {
-		fmt.Fprintf(env.Stderr, "solidtrace env start: the dev environment is %s (%s)\n", run.State, run.Reason)
-		return 1
+	if e.Terminal == "" {
+		printOlderDispatcher(env.Stdout, e)
+		return 0
 	}
 	fmt.Fprintf(env.Stdout, "Dev environment %s is ready on %s.\nAttach with:\n  %s\n", run.ID, e.VM, e.Attach)
 	axi.Help(env.Stdout, "Run `solidtrace stop "+run.ID+"` to end it: the work that you did not commit is saved, "+
 		"and the database state is lost", "Run `solidtrace env list` to list your dev environments")
 	return 0
-}
-
-func waitUntilReady(ctx context.Context, env Env, client *dispatcherapi.Client,
-	run dispatcherapi.Run) (dispatcherapi.Run, error) {
-	return pollRun(ctx, env, client, run, func(run dispatcherapi.Run) bool {
-		_, ready := readyExecution(run)
-		return ready || run.State != dispatcherapi.StateTakenOver
-	})
-}
-
-func readyExecution(run dispatcherapi.Run) (dispatcherapi.Execution, bool) {
-	if len(run.Executions) == 0 {
-		return dispatcherapi.Execution{}, false
-	}
-	e := run.Executions[len(run.Executions)-1]
-	return e, run.State == dispatcherapi.StateTakenOver && e.State == dispatcherapi.ExecutionRunning && e.ReadyAt != nil
 }
 
 func envList(ctx context.Context, args []string, env Env) int {
@@ -127,19 +104,19 @@ func envList(ctx context.Context, args []string, env Env) int {
 	}
 	rows := make([][]string, len(list))
 	for i, r := range list {
-		attach := ""
-		if e, ready := readyExecution(r); ready {
-			attach = e.Attach
+		ready := "no"
+		if _, state := terminalOf(r); state == terminalReady {
+			ready = "yes"
 		}
-		rows[i] = []string{r.ID, r.MachineKind, r.BaseBranch, r.State, attach}
+		rows[i] = []string{r.ID, r.MachineKind, r.BaseBranch, r.State, ready}
 	}
-	axi.Table(env.Stdout, "environments", []string{"id", "kind", "branch", "state", "attach"}, rows)
+	axi.Table(env.Stdout, "environments", []string{"id", "kind", "branch", "state", "ready"}, rows)
 	if len(list) == 0 {
 		axi.Help(env.Stdout, "Run `solidtrace env start --region <region>` to start a dev environment", keptDisksHelp)
 		return 0
 	}
-	axi.Help(env.Stdout, "Run the attach command of a dev environment to attach to its shell (empty: the shell is "+
-		"not ready yet)", "Run `solidtrace stop <id>` to end a dev environment", keptDisksHelp)
+	axi.Help(env.Stdout, "Run `solidtrace attach <id>` to attach to a dev environment's shell",
+		"Run `solidtrace stop <id>` to end a dev environment", keptDisksHelp)
 	return 0
 }
 

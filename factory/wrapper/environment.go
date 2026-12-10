@@ -13,7 +13,7 @@ import (
 
 func (e *execution) environment() bool { return e.task.Kind == dispatcherapi.RunEnvironment }
 
-const shellName = "shell"
+const shellName = dispatcherapi.TerminalShell
 
 const (
 	quickExit  = 10 * time.Second
@@ -131,9 +131,27 @@ func (e *execution) addShellNote(line string) {
 }
 
 func (e *execution) reportStep(name string) {
-	body := dispatcherapi.StartStep{Step: name, At: e.cfg.clock().UTC()}
 	ctx, cancel := context.WithTimeout(context.Background(), hcWait)
 	defer cancel()
+	e.sendStep(ctx, name, stepTries)
+}
+
+// reportReady reports StepReady until the Dispatcher records it or ctx
+// ends, also over a restart of the Dispatcher: a person's CLI waits for
+// the ready time before it attaches. The Dispatcher keeps the first ready
+// time of an Execution.
+func (e *execution) reportReady(ctx context.Context) {
+	e.sendStep(ctx, dispatcherapi.StepReady, 0)
+}
+
+const stepWaitMax = 30 * time.Second
+
+// sendStep makes the step call until the Dispatcher answers with no
+// server error, for at most tries calls (0: no limit) while ctx lasts. The
+// wait between the calls doubles, from pollRetry to stepWaitMax.
+func (e *execution) sendStep(ctx context.Context, name string, tries int) {
+	body := dispatcherapi.StartStep{Step: name, At: e.cfg.clock().UTC()}
+	wait := pollRetry
 	for try := 1; ; try++ {
 		a, err := e.client.call(ctx, "step", body)
 		if err == nil && a.status/100 != 5 {
@@ -145,11 +163,21 @@ func (e *execution) reportStep(name string) {
 		if err == nil {
 			err = a.err("step")
 		}
-		if try == stepTries || ctx.Err() != nil {
+		if try == tries || ctx.Err() != nil {
 			fmt.Fprintf(e.log, "wrapper: the step call of %q failed: %v\n", name, err)
 			return
 		}
-		time.Sleep(pollRetry)
+		if try == 1 && tries == 0 {
+			fmt.Fprintf(e.log, "wrapper: the step call of %q failed: %v (the wrapper tries again until the "+
+				"Dispatcher records it)\n", name, err)
+		}
+		select {
+		case <-ctx.Done():
+			fmt.Fprintf(e.log, "wrapper: the step call of %q failed: %v\n", name, err)
+			return
+		case <-time.After(wait):
+		}
+		wait = min(2*wait, stepWaitMax)
 	}
 }
 
@@ -176,10 +204,12 @@ func (e *execution) runShell(environ []string) dispatcherapi.ExecutionEnd {
 		e.kill = time.AfterFunc(endWait, e.killAll)
 	}
 	e.mu.Unlock()
+	ready, stopReady := context.WithCancel(e.marked)
+	defer stopReady()
 	if ending {
 		go stop()
 	} else {
-		e.reportStep(dispatcherapi.StepReady)
+		go e.reportReady(ready)
 	}
 	return e.terminalEnded(e.waitForShell(shell), dispatcherapi.EndHarnessExited, "the shell's terminal is gone")
 }
@@ -293,10 +323,10 @@ func (e *execution) watchEnvironment(ctx context.Context, start time.Time) {
 			line = "the shell is not ready; no idle time counts"
 		case scanErr != nil:
 			line = "read who is on the machine; no idle time counts until it works"
-		case seen.connects == 0 && len(seen.logins) == 0:
+		case seen.attached == 0 && len(seen.logins) == 0:
 			line = "no one is on the machine; the idle time counts"
 		default:
-			line = fmt.Sprintf("on the machine: %d hc connect, the login sessions %v", seen.connects, seen.logins)
+			line = fmt.Sprintf("on the machine: %d hc attach or connect, the login sessions %v", seen.attached, seen.logins)
 		}
 		if line != said {
 			said = line

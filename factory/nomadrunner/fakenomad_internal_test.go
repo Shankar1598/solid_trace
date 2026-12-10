@@ -28,6 +28,7 @@ type fakeNomad struct {
 	nodes           []*api.NodeListStub
 	jobs            map[string]*api.Job
 	allocations     map[string]*api.Allocation
+	nodeInfo        map[string]*api.Node
 	stops           []string
 	failStops       int
 	allocationReads int
@@ -36,7 +37,7 @@ type fakeNomad struct {
 
 func newFakeNomad(t *testing.T) (*fakeNomad, *Runner) {
 	t.Helper()
-	f := &fakeNomad{index: map[string]uint64{"/v1/allocations": 1, "/v1/nodes": 1}, changed: make(chan struct{}), allocs: []*api.AllocationListStub{}, nodes: []*api.NodeListStub{}, jobs: map[string]*api.Job{}, allocations: map[string]*api.Allocation{}}
+	f := &fakeNomad{index: map[string]uint64{"/v1/allocations": 1, "/v1/nodes": 1}, changed: make(chan struct{}), allocs: []*api.AllocationListStub{}, nodes: []*api.NodeListStub{}, jobs: map[string]*api.Job{}, allocations: map[string]*api.Allocation{}, nodeInfo: map[string]*api.Node{}}
 	srv := httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(srv.Close)
 	r, err := New(Config{Address: srv.URL, Kinds: []dispatcher.MachineKind{{Name: "default", MemoryMB: 64}}, Command: "/bin/true"})
@@ -143,6 +144,8 @@ func (f *fakeNomad) serve(w http.ResponseWriter, req *http.Request) {
 		body = api.JobDeregisterResponse{}
 	case strings.HasPrefix(path, "/v1/job/"):
 		body = f.jobs[strings.TrimPrefix(path, "/v1/job/")]
+	case strings.HasPrefix(path, "/v1/node/"):
+		body = f.nodeInfo[strings.TrimPrefix(path, "/v1/node/")]
 	case strings.HasPrefix(path, "/v1/allocation/"):
 		f.allocationReads++
 		body = f.allocations[strings.TrimPrefix(path, "/v1/allocation/")]
@@ -188,28 +191,32 @@ func TestWorkloadKnowsOnlyTheAllocationsOfTheRunnersJobsInItsNamespace(t *testin
 	f, r := newFakeNomad(t)
 	ours := "factory-execution-default/dispatch-1-abc"
 	f.update("", func() {
-		f.allocations["a-ours"] = &api.Allocation{ID: "a-ours", Namespace: "default", JobID: ours}
+		f.allocations["a-ours"] = &api.Allocation{ID: "a-ours", Namespace: "default", JobID: ours, NodeID: "n-1",
+			NodeName: "agent-1"}
+		f.nodeInfo["n-1"] = &api.Node{ID: "n-1", Name: "agent-1", Attributes: map[string]string{
+			"platform.gce.zone": "europe-west4-b", "unique.platform.gce.hostname": "203.0.113.5"}}
 		f.allocations["a-other-job"] = &api.Allocation{ID: "a-other-job", Namespace: "default", JobID: "test-other-abc"}
 		f.allocations["a-other-dispatch"] = &api.Allocation{ID: "a-other-dispatch", Namespace: "default", JobID: "other-default/dispatch-1-abc"}
 		f.allocations["a-other-namespace"] = &api.Allocation{ID: "a-other-namespace", Namespace: "other", JobID: ours}
 	})
 	for _, alloc := range []string{"a-other-job", "a-other-dispatch", "a-other-namespace", "a-missing"} {
 		if job, err := r.Workload(t.Context(), identity(alloc, "default")); !errors.Is(err, dispatcher.ErrUnknownWorkload) {
-			t.Errorf("the JWT of allocation %s gives %q, %v; want ErrUnknownWorkload", alloc, job, err)
+			t.Errorf("the JWT of allocation %s gives %+v, %v; want ErrUnknownWorkload", alloc, job, err)
 		}
 	}
 	reads := f.allocationReads
 	for _, id := range []dispatcher.Identity{identity("", "default"), identity("a-ours", "other"), identity("a-ours", "")} {
 		if job, err := r.Workload(t.Context(), id); !errors.Is(err, dispatcher.ErrUnknownWorkload) {
-			t.Errorf("the JWT with claims %s gives %q, %v; want ErrUnknownWorkload", id.Claims, job, err)
+			t.Errorf("the JWT with claims %s gives %+v, %v; want ErrUnknownWorkload", id.Claims, job, err)
 		}
 	}
 	if f.allocationReads != reads {
 		t.Errorf("the Runner read %d allocations for JWTs that it refuses by their claims", f.allocationReads-reads)
 	}
 
-	if job, err := r.Workload(t.Context(), identity("a-ours", "default")); err != nil || job != ours {
-		t.Fatalf("the JWT of the Runner's allocation gives %q, %v", job, err)
+	want := dispatcher.Workload{Name: ours, VM: "agent-1", Zone: "europe-west4-b"}
+	if got, err := r.Workload(t.Context(), identity("a-ours", "default")); err != nil || got != want {
+		t.Fatalf("the JWT of the Runner's allocation gives %+v, %v; want %+v", got, err, want)
 	}
 	r.mu.Lock()
 	cached := len(r.workloads)
@@ -218,7 +225,7 @@ func TestWorkloadKnowsOnlyTheAllocationsOfTheRunnersJobsInItsNamespace(t *testin
 		t.Errorf("the Runner keeps %d allocations, want only its own", cached)
 	}
 	if job, err := r.Workload(t.Context(), identity("a-ours", "other")); !errors.Is(err, dispatcher.ErrUnknownWorkload) {
-		t.Errorf("a JWT of another namespace with a known allocation gives %q, %v", job, err)
+		t.Errorf("a JWT of another namespace with a known allocation gives %+v, %v", job, err)
 	}
 }
 
@@ -251,7 +258,9 @@ func TestAnExecutionOnOneNodeHasItsOwnJobWithTheNodesConstraint(t *testing.T) {
 	}
 
 	f.update("", func() {
-		f.allocations["a-1"] = &api.Allocation{ID: "a-1", Namespace: "default", JobID: want}
+		f.allocations["a-1"] = &api.Allocation{ID: "a-1", Namespace: "default", JobID: want, NodeID: "n-1",
+			NodeName: "env-r1"}
+		f.nodeInfo["n-1"] = &api.Node{ID: "n-1", Name: "env-r1"}
 	})
 	f.update("/v1/allocations", func() {
 		f.allocs = []*api.AllocationListStub{{ID: "a-1", Namespace: "default", JobID: want, NodeID: "n-1",
@@ -260,8 +269,9 @@ func TestAnExecutionOnOneNodeHasItsOwnJobWithTheNodesConstraint(t *testing.T) {
 	if ev := nextEvent(t, r, 0); ev.Execution != "e1" || ev.State != dispatcher.RunnerRunning {
 		t.Errorf("the event is %+v, want e1 running", ev)
 	}
-	if got, err := r.Workload(t.Context(), identity("a-1", "default")); err != nil || got != want {
-		t.Errorf("the JWT of the job's allocation gives %q, %v", got, err)
+	if got, err := r.Workload(t.Context(), identity("a-1", "default")); err != nil ||
+		got != (dispatcher.Workload{Name: want, VM: "env-r1"}) {
+		t.Errorf("the JWT of the job's allocation gives %+v, %v; want the job on env-r1, with no zone off GCE", got, err)
 	}
 	if err := r.Stop(t.Context(), want); err != nil || !slices.Contains(f.stopped(), want) {
 		t.Errorf("the stop: %v, stopped %v", err, f.stopped())
@@ -394,24 +404,13 @@ func TestTheJobGivesTheWrapperADirectoryOutsideNomadsDataDir(t *testing.T) {
 	}
 }
 
-func TestTheJobGivesTheWrapperItsMachineAndTheTakeOverSetting(t *testing.T) {
+func TestTheJobGivesTheWrapperTheImagesPrograms(t *testing.T) {
 	_, r := newFakeNomad(t)
 	env := r.job(r.cfg.Kinds[0]).TaskGroups[0].Tasks[0].Env
-	if got := env["WRAPPER_VM"]; got != "${node.unique.name}" {
-		t.Errorf("WRAPPER_VM is %q, want the node's name", got)
-	}
 	if got := env["WRAPPER_DOCKER"]; got != "docker" {
 		t.Errorf("WRAPPER_DOCKER is %q, want docker", got)
 	}
 	if got := env["WRAPPER_VECTOR"]; got != "/usr/local/bin/vector" {
 		t.Errorf("WRAPPER_VECTOR is %q, want the image's Vector, /usr/local/bin/vector", got)
-	}
-	if got, ok := env["WRAPPER_TAKE_OVER_ATTACH"]; ok {
-		t.Errorf("with no Take-over setting the job sets WRAPPER_TAKE_OVER_ATTACH=%q", got)
-	}
-	const attach = "docker exec -i -u engineer factory-local-{vm} sudo -u {run_user} hc connect"
-	r.cfg.TakeOverAttach = attach
-	if got := r.job(r.cfg.Kinds[0]).TaskGroups[0].Tasks[0].Env["WRAPPER_TAKE_OVER_ATTACH"]; got != attach {
-		t.Errorf("WRAPPER_TAKE_OVER_ATTACH is %q, want %q", got, attach)
 	}
 }

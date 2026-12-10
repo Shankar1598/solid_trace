@@ -110,7 +110,7 @@ test('the demo and two more Runs are up', async () => {
   const dee = { 'actor.kind': 'person', 'actor.id': '12', 'actor.name': 'Dee Member' }
   const dispatcher = { 'actor.kind': 'dispatcher', 'actor.id': '', 'actor.name': 'Dispatcher' }
   const vm = 'agent-machine-1'
-  const attach = 'docker exec -i -u engineer factory-local-agent-machine-1 sudo -u agent hc connect'
+  const attach = 'docker exec -it -u engineer factory-local-agent-machine-1 sudo -u agent hc attach take-over'
 
   takenOverRun = `uipass-taken-${RUN}`
   const t = takenOverRun

@@ -226,3 +226,41 @@ func TestTheDisksStepKeepsNoDiskOfAVMThatIsDeleted(t *testing.T) {
 		t.Errorf("%d kept disks of the live VM after its delete, want 1", n)
 	}
 }
+
+func TestTheRunUserStepClearsTheAttachCommandsThatWrappersSent(t *testing.T) {
+	db, path, _ := databaseBefore(t, "ADD COLUMN run_user")
+	for _, run := range []struct{ id, kind string }{{"r-task", "task"}, {"r-env", "environment"}} {
+		if _, err := db.Exec(`INSERT INTO runs (id, organization_id, organization_slug, project, project_id, prompt,
+			state, started_by_id, started_by_name, created_at, kind, machine_kind, base_branch) VALUES (?, '7',
+			'example', 'shop', '42', '', ?, ?, ?, 1, ?, '', 'main')`, run.id, dispatcherapi.StateTakenOver, ana.id,
+			ana.name, run.kind); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, e := range []struct{ id, run, form string }{{"x-take-over", "r-task", dispatcherapi.FormInteractive},
+		{"x-env", "r-env", ""}} {
+		if _, err := db.Exec(`INSERT INTO executions (id, run_id, state, dispatched_at, started_at, form, vm, attach)
+			VALUES (?, ?, ?, 1, 1, ?, 'vm-1', 'ssh vm-1 sudo -u agent hc connect')`, e.id, e.run,
+			dispatcherapi.ExecutionRunning, e.form); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	key, _ := base64.StdEncoding.DecodeString(testEncryptionKey)
+	s, err := openStore(path, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.close() })
+	for _, run := range []string{"r-task", "r-env"} {
+		executions, err := s.executionsOf(run)
+		if err != nil || len(executions) != 1 || executions[0].VM != "vm-1" || executions[0].Attach != "" ||
+			executions[0].Terminal != "" {
+			t.Errorf("after the step the Executions of %s are %+v (%v), want the VM, no attach command and no terminal",
+				run, executions, err)
+		}
+	}
+}

@@ -401,7 +401,7 @@ test('a member sets their Personal Bitbucket token, starts a dev environment ove
     expect(Object.keys(got).slice(0, 3)).toEqual(['attach', 'ready', 'start_steps'])
     const vm = `env-${runId.toLowerCase()}`
     expect([got.run.run_kind, got.run.machine_kind, got.run.vm]).toEqual(['environment', 'dev-local', vm])
-    expect(got.attach).toMatch(/ hc connect$/)
+    expect(got.attach).toMatch(/ hc attach shell$/)
     expect(got.start_steps.map((s: { name: string }) => s.name)).toEqual(['queued', 'VM ready', 'cloned', 'setup returned', 'shell ready'])
 
     const listed = await tool('list_runs', {})

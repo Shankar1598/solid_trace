@@ -55,10 +55,10 @@ To change a pinned version, change the version and its SHA-256 at the top of `ag
 ## The take-over rule
 
 ```
-%factory-access ALL=(agent) NOPASSWD: /usr/local/bin/hc connect
+%factory-access ALL=(agent) NOPASSWD: /usr/local/bin/hc connect, /usr/local/bin/hc attach take-over, /usr/local/bin/hc attach shell
 ```
 
-A member of the access group runs exactly `sudo -u agent hc connect`, with no password, and nothing else: no other command, no other argument, no other user, no `-E`, no shell. The run user and each other user have no sudo rule. This gives the person the run user's rights, and root on that VM through the `docker` group; that is accepted, because the VM holds one Run. Attach only to a core that the wrapper started: when no core runs, `hc connect` starts one of its own, and that core gets the `SUDO_*` variables.
+A member of the access group runs exactly `sudo -u agent hc attach take-over` (the terminal of a take-over), `sudo -u agent hc attach shell` (the shell of a dev environment) or `sudo -u agent hc connect` (the Herdr app), with no password, and nothing else: no other command, no other argument, no other user, no `-E`, no shell. The run user and each other user have no sudo rule. This gives the person the run user's rights, and root on that VM through the `docker` group; that is accepted, because the VM holds one Run. Attach only to a core that the wrapper started: when no core runs, `hc attach` or `hc connect` starts one of its own, and that core gets the `SUDO_*` variables.
 
 The rule is the one sudoers rule only when two more things are true:
 

@@ -21,6 +21,9 @@ type storedExecution struct {
 	form                                 string
 	follows                              string
 	kind                                 dispatcherapi.RunKind
+	// vm and zone name the machine of the wrapper that calls: the
+	// wrapper middleware sets them from the Runner.
+	vm, zone string
 }
 
 func (e storedExecution) interactive() bool { return e.form == dispatcherapi.FormInteractive }
@@ -186,10 +189,19 @@ type startedRun struct {
 	previousDisk                            *dispatcherapi.PreviousDisk
 }
 
-func (s *store) setPlace(id string, place dispatcherapi.TaskRequest) error {
+// setPlace keeps a VM and a zone only when they are dispatcherapi.PlaceName
+// names: the CLI prints the VM in the person's terminal.
+func (s *store) setPlace(id string, p place, attach string) error {
+	if !dispatcherapi.PlaceName(p.vm) {
+		p.vm = ""
+	}
+	if !dispatcherapi.PlaceName(p.zone) {
+		p.zone = ""
+	}
 	_, err := s.db.Exec(`UPDATE executions SET vm = CASE WHEN ? != '' THEN ? ELSE vm END,
+		zone = CASE WHEN ? != '' THEN ? ELSE zone END, run_user = CASE WHEN ? != '' THEN ? ELSE run_user END,
 		attach = CASE WHEN ? != '' THEN ? ELSE attach END WHERE id = ? AND state != ?`,
-		place.VM, place.VM, place.Attach, place.Attach, id, dispatcherapi.ExecutionEnded)
+		p.vm, p.vm, p.zone, p.zone, p.runUser, p.runUser, attach, attach, id, dispatcherapi.ExecutionEnded)
 	return err
 }
 
@@ -763,7 +775,8 @@ func executionsIn(ctx context.Context, q interface {
 }, runID string) ([]dispatcherapi.Execution, error) {
 	rows, err := q.QueryContext(ctx, `SELECT id, state, dispatched_at, started_at, ended_at, task_delivered_at, end_reason,
 		exit_code, background_tasks_killed, account, form, vm, attach, taken_over_by_id, taken_over_by_name, ready_at,
-		logs_project FROM executions WHERE run_id = ? ORDER BY dispatched_at, rowid`, runID)
+		logs_project, (SELECT kind FROM runs WHERE runs.id = executions.run_id) FROM executions WHERE run_id = ?
+		ORDER BY dispatched_at, rowid`, runID)
 	if err != nil {
 		return nil, err
 	}
@@ -774,10 +787,14 @@ func executionsIn(ctx context.Context, q interface {
 		var dispatched int64
 		var started, ended, delivered, exit, ready sql.NullInt64
 		var byID, byName string
+		var kind dispatcherapi.RunKind
 		if err := rows.Scan(&e.ID, &e.State, &dispatched, &started, &ended, &delivered, &e.EndReason, &exit,
 			&e.BackgroundTasksKilled, &e.Account, &e.Form, &e.VM, &e.Attach, &byID, &byName, &ready,
-			&e.LogsProject); err != nil {
+			&e.LogsProject, &kind); err != nil {
 			return nil, err
+		}
+		if e.Attach != "" {
+			e.Terminal = terminalOf(kind, e.Form)
 		}
 		if e.Form == "" {
 			e.Form = dispatcherapi.FormHeadless

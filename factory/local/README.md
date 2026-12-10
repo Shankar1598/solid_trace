@@ -117,12 +117,19 @@ The take-over attach template (`docker exec ... <project>-{vm} ...`) works for a
 The wrapper starts the `hc` core as the run user. Then a person attaches as a member of the access group, `factory-access`. On this stack that is the user `engineer`, which only the Dockerfile's `local` target has; the `agent-vm` target (the image recipe) has no member of the group:
 
 ```sh
-docker exec -i -u engineer factory-local-agent-machine-1 sudo -u agent hc connect
+docker exec -it -u engineer factory-local-agent-machine-1 sudo -u agent hc attach take-over
 ```
 
-Start the core before the first `hc connect`. When no core runs, `hc connect` starts one of its own, and that core gets the `SUDO_*` variables.
+`hc attach` needs a terminal, so `docker exec` needs `-t`. The Herdr app uses `hc connect`, which speaks the hc protocol on its input and output and shows nothing in a terminal. Start the core before the first `hc attach` or `hc connect`. When no core runs, they start one of their own, and that core gets the `SUDO_*` variables.
 
-For a take-over (`solidtrace take-over <run id>`), the wrapper of the Run's Execution continues on the machine in a new Execution, in a new cgroup. It starts the core as `agent` in that cgroup, with no `SUDO_*` or `HC_*` variable, and starts `claude --resume <session id>` in a terminal named `take-over`. Then it checks that the core and its holder are in the cgroup. When they are not (a core that an early `hc connect` started), it kills them and starts its own core: the early connection drops, and you attach again. Only a core that starts outside the cgroup again each time (such as one that systemd starts) stops the take-over. Wait until the Run page shows the take-over Execution as running before you attach. On this stack, `DISPATCHER_TAKE_OVER_ATTACH` is `docker exec -i -u engineer factory-local-{vm} sudo -u {run_user} hc connect` (the stack sets it with `FACTORY_STACK_DISPATCHER=1`): `{vm}` is the Nomad node's name (`agent-machine-1`). After `stack up` replaces the agent machine, wait until Nomad marks the old node down before a take-over: until then, Nomad can place the take-over on the old node, and it ends as a lost machine.
+For a take-over (`solidtrace take-over <run id>`), the wrapper of the Run's Execution continues on the machine in a new Execution, in a new cgroup. It starts the core as `agent` in that cgroup, with no `SUDO_*` or `HC_*` variable, and starts `claude --resume <session id>` in a terminal named `take-over`. Then it checks that the core and its holder are in the cgroup. When they are not (a core that an early `hc attach` or `hc connect` started), it kills them and starts its own core: the early connection drops, and you attach again. Only a core that starts outside the cgroup again each time (such as one that systemd starts) stops the take-over. `solidtrace take-over` and `solidtrace attach` wait until the terminal is ready, and then attach you. When you run the attach command yourself, first wait until `solidtrace attach --no-attach <run id>` says that the terminal is ready. On this stack, `DISPATCHER_TAKE_OVER_ATTACH` is `docker exec -it -u engineer factory-local-{vm} sudo -u {run_user} hc attach {terminal}` (the stack sets it with `FACTORY_STACK_DISPATCHER=1`): `{vm}` is the Nomad node's name (`agent-machine-1`). The Dispatcher of this stack listens on the `docker0` address over plain http, and the CLI runs an attach command only from an https, loopback or tailnet Dispatcher. So at `http://<docker0 address>:7600` the CLI prints the attach command and does not run it. To be attached, forward a loopback port to the Dispatcher and give the CLI that address once (later verbs keep it):
+
+```sh
+socat TCP-LISTEN:7600,bind=127.0.0.1,fork,reuseaddr TCP:<docker0 address>:7600 &
+solidtrace take-over --dispatcher http://127.0.0.1:7600 <run id>
+```
+
+After `stack up` replaces the agent machine, wait until Nomad marks the old node down before a take-over: until then, Nomad can place the take-over on the old node, and it ends as a lost machine.
 
 The smoke check runs the wrapper's take-over cases as root under raw_exec (`checks/take-over-tests.nomad.hcl`, cluster check 6). One case uses the image's real `hc`: the core is in the take-over Execution's cgroup with no `SUDO_` variable, and `engineer` reaches it with `sudo -u agent hc connect`. Only this check: `SMOKE_ONLY='take-over as root' factory/local/smoke`.
 

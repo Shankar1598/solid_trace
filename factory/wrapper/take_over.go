@@ -134,7 +134,7 @@ func (e *execution) runInteractive(environ []string) dispatcherapi.ExecutionEnd 
 	}
 	e.mu.Unlock()
 	argv := append([]string{program, HarnessEnvCommand, envFile, e.cfg.claudeTemplate, "--", e.cfg.harness}, e.interactiveArgs()...)
-	address, err := e.startTerminal("take-over", argv...)
+	address, err := e.startTerminal(dispatcherapi.TerminalTakeOver, argv...)
 	if err != nil {
 		return failed(err)
 	}
@@ -152,11 +152,15 @@ func (e *execution) runInteractive(environ []string) dispatcherapi.ExecutionEnd 
 	stop := e.stopTerminal
 	endAsHandBack := e.handBackDue && !ending
 	e.mu.Unlock()
-	if ending {
+	ready, stopReady := context.WithCancel(e.marked)
+	defer stopReady()
+	switch {
+	case ending:
 		go stop()
-	}
-	if endAsHandBack {
+	case endAsHandBack:
 		e.beginEnd(dispatcherapi.EndHandedBack, "", true)
+	default:
+		go e.reportReady(ready)
 	}
 	return e.terminalEnded(e.waitForTerminal(address), dispatcherapi.EndSessionEnded, "")
 }
@@ -209,16 +213,17 @@ func (e *execution) terminalEnded(code *int, reason, why string) dispatcherapi.E
 
 // startCore starts the hc core as the run user in the Execution's cgroup,
 // with the run user's names and home, and no secret. It is the wrapper's
-// child, so it has no SUDO_ variable (a core that 'sudo hc connect'
-// starts has them, and takes the person's user from them).
+// child, so it has no SUDO_ variable (a core that 'sudo hc attach' or
+// 'sudo hc connect' starts has them, and takes the person's user from
+// them).
 //
 // The core and its holders must be in the Execution's cgroup before a
-// terminal starts: a core that was there before (a person's early hc
-// connect, or systemd started it) runs its terminals outside it, and the
-// end would not kill the terminal's program. checkCore kills such a core,
-// and the next start is the wrapper's own: the early connection drops,
-// and the person attaches again. Only a core that starts again outside
-// each time fails the start.
+// terminal starts. A core that was there before (a person's early hc
+// attach or hc connect started it, or systemd did) runs its terminals
+// outside the cgroup, and the end would not kill the terminal's program.
+// checkCore kills such a core, and the next start is the wrapper's own:
+// the early connection drops, and the person attaches again. Only a core
+// that starts again outside each time fails the start.
 func (e *execution) startCore(environ []string) error {
 	e.coreEnv = coreEnv(e.gitEnv(environ, ""))
 	for try := 1; ; try++ {
@@ -444,8 +449,8 @@ func (e *execution) checkCore() error {
 	for deadline := time.Now().Add(hcWait); time.Now().Before(deadline) && slices.ContainsFunc(killed, runs); {
 		time.Sleep(10 * time.Millisecond)
 	}
-	return fmt.Errorf("%w (processes %v): a core started before the wrapper's, such as by an early hc connect, "+
-		"or by systemd; try the take-over again", errCoreOutside, outside)
+	return fmt.Errorf("%w (processes %v): a core started before the wrapper's, "+
+		"such as by an early hc attach or hc connect, or by systemd; try the take-over again", errCoreOutside, outside)
 }
 
 var errCoreOutside = errors.New("the hc core is not in the Execution's cgroup")

@@ -36,6 +36,7 @@ func start(ctx context.Context, args []string, env Env) int {
 	project := flags.String("project", "", "the Project whose Factory settings the Run uses")
 	branch := flags.String("branch", "", "the base branch of the Run (default: the Project's default base branch, else the repository's default branch)")
 	interactive := flags.Bool("interactive", false, "start the Run in a terminal that you attach to, with no headless agent first")
+	noAttach := noAttachFlag(flags)
 	dispatcherURL := flags.String("dispatcher", "", "the Dispatcher's URL (kept for the next commands)")
 	prompt, ok := parseInterspersed(flags, args)
 	if !ok {
@@ -73,8 +74,13 @@ func start(ctx context.Context, args []string, env Env) int {
 		return 0
 	}
 	fmt.Fprintf(env.Stdout, "Run %s is queued to start in a terminal.\n%s\n", run.ID, run.URL)
+	if attaches(env, *noAttach) {
+		return attachTerminal(ctx, env, client, run, "start")
+	}
 	fmt.Fprintln(env.Stdout, "Waiting until its Execution runs (Ctrl-C stops the wait, not the Run).")
-	run, err = waitUntilStarted(ctx, env, client, run)
+	run, err = pollRun(ctx, env, client, run, func(run dispatcherapi.Run) bool {
+		return run.State != dispatcherapi.StateQueued
+	})
 	if err != nil {
 		if !errors.Is(err, context.Canceled) {
 			fmt.Fprintf(env.Stderr, "solidtrace start: %v\n", err)
@@ -83,28 +89,19 @@ func start(ctx context.Context, args []string, env Env) int {
 		return 1
 	}
 	if run.State != dispatcherapi.StateTakenOver {
-		fmt.Fprintf(env.Stderr, "solidtrace start: the Run is %s, not taken over (%s)\n", run.State, run.Reason)
+		fmt.Fprintf(env.Stderr, "solidtrace start: %s\n", wordsOf(run).notLiveMessage)
 		return 1
 	}
-	printTakenOver(env.Stdout, run, "starts")
+	printTakenOver(env.Stdout, run, "starts", true)
 	fmt.Fprintln(env.Stdout, "The terminal is ready when the Execution's setup ends: the clone and the setup command.")
+	axi.Help(env.Stdout, "Run `solidtrace attach "+run.ID+"` in a terminal: it waits until the terminal is ready, "+
+		"and attaches you")
 	return 0
-}
-
-func waitUntilStarted(ctx context.Context, env Env, client *dispatcherapi.Client,
-	run dispatcherapi.Run) (dispatcherapi.Run, error) {
-	reason := run.Reason
-	return pollRun(ctx, env, client, run, func(run dispatcherapi.Run) bool {
-		if run.State == dispatcherapi.StateQueued && run.Reason != reason {
-			reason = run.Reason
-			fmt.Fprintf(env.Stdout, "The Run is queued (%s).\n", reason)
-		}
-		return run.State != dispatcherapi.StateQueued
-	})
 }
 
 func pollRun(ctx context.Context, env Env, client *dispatcherapi.Client, run dispatcherapi.Run,
 	done func(dispatcherapi.Run) bool) (dispatcherapi.Run, error) {
+	reason := run.Reason
 	for !done(run) {
 		if err := env.Sleep(ctx, takeOverPoll); err != nil {
 			return run, err
@@ -116,6 +113,10 @@ func pollRun(ctx context.Context, env Env, client *dispatcherapi.Client, run dis
 			return run, err
 		}
 		run = read
+		if run.State == dispatcherapi.StateQueued && run.Reason != reason {
+			reason = run.Reason
+			fmt.Fprintf(env.Stdout, "The Run is queued (%s).\n", reason)
+		}
 	}
 	return run, nil
 }
@@ -197,6 +198,7 @@ func takeOver(ctx context.Context, args []string, env Env) int {
 	flags := flag.NewFlagSet("take-over", flag.ContinueOnError)
 	flags.SetOutput(env.Stderr)
 	dispatcherURL := flags.String("dispatcher", "", "the Dispatcher's URL (kept for the next commands)")
+	noAttach := noAttachFlag(flags)
 	positional, ok := parseInterspersed(flags, args)
 	if !ok {
 		return 2
@@ -215,15 +217,19 @@ func takeOver(ctx context.Context, args []string, env Env) int {
 		fmt.Fprintf(env.Stderr, "solidtrace take-over: %v\n", err)
 		return 1
 	}
+	attached := attaches(env, *noAttach)
 	if run.State == dispatcherapi.StateQueued {
 		fmt.Fprintf(env.Stdout, "Run %s is queued for the take-over: a new Execution continues its Agent session in a "+
 			"terminal.\n", run.ID)
-		fmt.Fprintf(env.Stdout, "When the take-over Execution runs, the Run page shows its machine and the command "+
-			"that attaches you.\n%s\n", run.URL)
-		return 0
+	} else {
+		printTakenOver(env.Stdout, run, "continues", !attached)
 	}
-	printTakenOver(env.Stdout, run, "continues")
-	fmt.Fprintf(env.Stdout, "The terminal is ready when the Run page shows the take-over Execution as running.\n%s\n", run.URL)
+	if attached {
+		return attachTerminal(ctx, env, client, run, "take-over")
+	}
+	fmt.Fprintln(env.Stdout, run.URL)
+	axi.Help(env.Stdout, "Run `solidtrace attach "+run.ID+"` in a terminal: it waits until the terminal is ready, "+
+		"and attaches you", wordsOf(run).endHint)
 	return 0
 }
 
@@ -255,13 +261,19 @@ func handBack(ctx context.Context, args []string, env Env) int {
 	return 0
 }
 
-func printTakenOver(w io.Writer, run dispatcherapi.Run, session string) {
+func printTakenOver(w io.Writer, run dispatcherapi.Run, session string, withAttach bool) {
 	var e dispatcherapi.Execution
 	if n := len(run.Executions); n > 0 {
 		e = run.Executions[n-1]
 	}
 	fmt.Fprintf(w, "Run %s is taken over. Its Agent session %s in a terminal on %s.\n", run.ID, session, e.VM)
-	fmt.Fprintf(w, "Attach with:\n  %s\n", e.Attach)
+	switch {
+	case !withAttach || e.Attach == "":
+	case e.Terminal == "":
+		printOlderDispatcher(w, e)
+	default:
+		fmt.Fprintf(w, "Attach with:\n  %s\n", e.Attach)
+	}
 }
 
 func message(ctx context.Context, args []string, env Env) int {

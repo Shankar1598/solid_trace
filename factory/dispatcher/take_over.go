@@ -52,7 +52,7 @@ func (e *notTakeOverable) Error() string {
 func (d *Dispatcher) takeOverRun(w http.ResponseWriter, r *http.Request, p person) {
 	id := r.PathValue("id")
 	by := actor{kind: actorPerson, id: p.id, name: p.email}
-	queued, err := d.store.takeOver(p.organization.id, id, by, newRunID(), d.now())
+	queued, err := d.store.takeOver(p.organization.id, id, by, newRunID(), d.now(), d.config.takeOverAttach())
 	var refused *notTakeOverable
 	switch {
 	case errors.Is(err, errNotFound):
@@ -77,7 +77,8 @@ func (d *Dispatcher) takeOverRun(w http.ResponseWriter, r *http.Request, p perso
 	writeJSON(w, http.StatusOK, d.withURL(run, p))
 }
 
-func (s *store) takeOver(organizationID, runID string, by actor, newID string, at time.Time) (queued bool, err error) {
+func (s *store) takeOver(organizationID, runID string, by actor, newID string, at time.Time,
+	attachTemplate string) (queued bool, err error) {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return false, err
@@ -116,8 +117,10 @@ func (s *store) takeOver(organizationID, runID string, by actor, newID string, a
 		return false, &notTakeOverable{state: state, by: queuedBy}
 	}
 	var headless, workload string
-	err = tx.QueryRow(`SELECT id, workload FROM executions WHERE run_id = ? AND state = ? AND form = ''
-		ORDER BY dispatched_at DESC, rowid DESC LIMIT 1`, runID, dispatcherapi.ExecutionRunning).Scan(&headless, &workload)
+	machine := place{terminal: dispatcherapi.TerminalTakeOver}
+	err = tx.QueryRow(`SELECT id, workload, vm, zone, run_user FROM executions WHERE run_id = ? AND state = ? AND form = ''
+		ORDER BY dispatched_at DESC, rowid DESC LIMIT 1`, runID, dispatcherapi.ExecutionRunning).
+		Scan(&headless, &workload, &machine.vm, &machine.zone, &machine.runUser)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && workload == "") {
 		return false, &notTakeOverable{state: state}
 	}
@@ -125,10 +128,11 @@ func (s *store) takeOver(organizationID, runID string, by actor, newID string, a
 		return false, err
 	}
 	if _, err := tx.Exec(`INSERT INTO executions (id, run_id, state, dispatched_at, account, workload, factory_file,
-		vm, attach, form, taken_over_by_id, taken_over_by_name, after_execution)
-		SELECT ?, run_id, ?, ?, account, workload, factory_file, vm, attach, ?, ?, ?, id FROM executions WHERE id = ?`,
-		newID, dispatcherapi.ExecutionDispatched, at.UnixMicro(), dispatcherapi.FormInteractive, by.id, by.name,
-		headless); err != nil {
+		vm, zone, run_user, attach, form, taken_over_by_id, taken_over_by_name, after_execution)
+		SELECT ?, run_id, ?, ?, account, workload, factory_file, vm, zone, run_user, ?, ?, ?, ?, id FROM executions
+		WHERE id = ?`,
+		newID, dispatcherapi.ExecutionDispatched, at.UnixMicro(), machine.attach(attachTemplate),
+		dispatcherapi.FormInteractive, by.id, by.name, headless); err != nil {
 		return false, err
 	}
 	if _, err := tx.Exec(`INSERT INTO commands (execution_id, kind, created_at) VALUES (?, ?, ?)`,
