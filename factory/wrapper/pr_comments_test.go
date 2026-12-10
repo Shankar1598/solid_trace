@@ -225,12 +225,12 @@ func TestACommentOnAPublicRepositoryDoesNothing(t *testing.T) {
 	}
 }
 
-func TestACommentByTheDispatchersIdentityOrABotDoesNothing(t *testing.T) {
+func TestACommentByAnAccessTokenOrABotDoesNothing(t *testing.T) {
 	env, ana, path, id, pr := doneRunWithPR(t)
 	// The factory's access token opened the PR: its account is an app
 	// user, not a person.
 	prComment(t, env, path, pr.ID, fakeforge.Comment{Author: fakeforge.FactoryAuthor, Body: "/agent continue"})
-	nothingHappened(t, env, ana, id, pr.ID, "after a comment by the factory's identity")
+	nothingHappened(t, env, ana, id, pr.ID, "after a comment by the access token")
 	prComment(t, env, path, pr.ID, fakeforge.Comment{Author: "Pipelines", Body: "/agent fix the build", Bot: true})
 	prComment(t, env, path, pr.ID, fakeforge.Comment{Author: "Renovate", Body: "/agent merge this", Bot: true,
 		File: "cart.txt", Line: 1})

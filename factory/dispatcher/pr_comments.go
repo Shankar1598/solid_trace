@@ -32,8 +32,8 @@ import (
 // edit of each comment that it got: a comment goes to the Run one time,
 // and again after an edit. On a Closed Run, the factory answers the
 // trigger comment one time: at most one answer on the PR in a day. The
-// Run reads the answer when the factory posts it, so the answer never
-// goes to the Run, also when its author is a person (an API token).
+// answer never goes to a Run: it is not a trigger comment, and a Closed
+// Run takes no more messages.
 
 // commentsEntityPrefix is the start of the entity of a PR's comments.
 const commentsEntityPrefix = "comments:"
@@ -451,9 +451,8 @@ func readPRComments(tx *sql.Tx, runID string) (map[int]string, error) {
 }
 
 // answerClosed posts the answer comment of a Closed Run, as a reply to
-// the trigger comment, and keeps the answer as read by the Run. When the
-// post fails, the trigger comment is unread again, and the next try of
-// the step answers it.
+// the trigger comment. When the post fails, the trigger comment is unread
+// again, and the next try of the step answers it.
 func (d *Dispatcher) answerClosed(ctx context.Context, f forge.Forge, repository string, id int, runID string,
 	got acceptedComments, log []any) error {
 	link, err := d.store.runLink(d.config, runID)
@@ -464,7 +463,7 @@ func (d *Dispatcher) answerClosed(ctx context.Context, f forge.Forge, repository
 		"A comment cannot continue a Closed Run, so the factory did not act on this comment. To continue the work, " +
 		"start a new Run (for example with 'solidtrace start', or from a ticket). The factory gives this answer " +
 		"at most one time a day on this PR.\n\nThe Run: " + link
-	answer, err := f.PostPRComment(ctx, repository, id, forge.NewComment{Text: text, Parent: got.trigger.ID})
+	_, err = f.PostPRComment(ctx, repository, id, forge.NewComment{Text: text, Parent: got.trigger.ID})
 	if err != nil {
 		// The trigger is unread again, so that the next try answers it.
 		if _, undo := d.store.db.Exec(`UPDATE runs SET closed_answer_at = ? WHERE id = ? AND closed_answer_at = ?`,
@@ -476,9 +475,6 @@ func (d *Dispatcher) answerClosed(ctx context.Context, f forge.Forge, repository
 			d.log.Error("could not undo the read of a trigger comment", "run", runID, "error", undo)
 		}
 		return fmt.Errorf("the Run %s: %w", runID, err)
-	}
-	if err := d.store.skipPRComments(runID, []forge.Comment{answer}, d.now().UTC()); err != nil {
-		d.log.Error("could not keep the answer comment as read by the Run", append(log, "error", err)...)
 	}
 	d.log.Info("a trigger comment on the PR of a Closed Run got the answer that the Run is closed", log...)
 	return nil
