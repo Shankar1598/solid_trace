@@ -145,7 +145,7 @@ services:
       - vector
 
   vector:
-    image: timberio/vector:0.60.0-alpine
+    image: timberio/vector:0.63.0-alpine
     network_mode: host
     environment:
       META_PROJECT_KEY: ${META_PROJECT_KEY:-}
