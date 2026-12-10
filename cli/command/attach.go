@@ -6,6 +6,9 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net/netip"
+	"net/url"
+	"strings"
 
 	"github.com/solidtrace/cli/dispatcherapi"
 	"github.com/solidtrace/cli/internal/axi"
@@ -138,6 +141,33 @@ func printOlderDispatcher(w io.Writer, e dispatcherapi.Execution) {
 		"Dispatcher of its release, so it does not run this one:\n  %s\n", e.Attach)
 }
 
+// runsAttachFrom tells if the CLI runs an attach command that it got from
+// the Dispatcher at dispatcherURL: only over https, on the person's own
+// computer, or over the tailnet. Over plain http on another network, a
+// person who can change the traffic chooses the command.
+func runsAttachFrom(dispatcherURL string) bool {
+	u, err := url.Parse(dispatcherURL)
+	if err != nil {
+		return false
+	}
+	if u.Scheme == "https" {
+		return true
+	}
+	host := strings.ToLower(u.Hostname())
+	if host == "localhost" || strings.HasSuffix(host, ".ts.net") {
+		return true
+	}
+	ip, err := netip.ParseAddr(host)
+	return err == nil && (ip.IsLoopback() || tailnet.Contains(ip.Unmap()))
+}
+
+var tailnet = netip.MustParsePrefix("100.64.0.0/10")
+
+func printPlainHTTP(w io.Writer, e dispatcherapi.Execution) {
+	fmt.Fprintf(w, "The Dispatcher is reached over plain http, so this CLI does not run a command that it got that "+
+		"way. Use an https Dispatcher URL or the tailnet (--dispatcher). The attach command:\n  %s\n", e.Attach)
+}
+
 func attachTerminal(ctx context.Context, env Env, client *dispatcherapi.Client, run dispatcherapi.Run,
 	verb string) int {
 	run, e, ok := waitForTerminal(ctx, env, client, run, verb)
@@ -146,6 +176,10 @@ func attachTerminal(ctx context.Context, env Env, client *dispatcherapi.Client, 
 	}
 	if e.Terminal == "" {
 		printOlderDispatcher(env.Stdout, e)
+		return 0
+	}
+	if !runsAttachFrom(client.URL) {
+		printPlainHTTP(env.Stdout, e)
 		return 0
 	}
 	fmt.Fprintf(env.Stdout, "Attaching: %s\n", e.Attach)

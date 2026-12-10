@@ -25,6 +25,9 @@ type fakeRun struct {
 	forbidden map[int]bool
 	sleep     func(context.Context, time.Duration) error
 	attachErr error
+	// dispatcherURL is the URL that the CLI gets with --dispatcher. Each
+	// request still goes to the fake Dispatcher.
+	dispatcherURL string
 }
 
 type attachResult struct {
@@ -70,7 +73,16 @@ func (f fakeRun) run(t *testing.T, exit *int, args ...string) attachResult {
 	}
 	var stdout, stderr bytes.Buffer
 	var result attachResult
-	env := command.Env{Stdout: &stdout, Stderr: &stderr, ConfigDir: config, HTTP: dispatcher.Client(), Now: time.Now,
+	client, dispatcherURL := dispatcher.Client(), dispatcher.URL
+	if f.dispatcherURL != "" {
+		dispatcherURL = f.dispatcherURL
+		toFake := dispatcher.Client().Transport
+		client.Transport = roundTrip(func(r *http.Request) (*http.Response, error) {
+			r.URL.Host = dispatcher.Listener.Addr().String()
+			return toFake.RoundTrip(r)
+		})
+	}
+	env := command.Env{Stdout: &stdout, Stderr: &stderr, ConfigDir: config, HTTP: client, Now: time.Now,
 		Sleep: noWait}
 	if f.sleep != nil {
 		env.Sleep = f.sleep
@@ -84,10 +96,14 @@ func (f fakeRun) run(t *testing.T, exit *int, args ...string) attachResult {
 			return *exit, f.attachErr
 		}
 	}
-	result.code = command.Run(context.Background(), append(args, "--dispatcher", dispatcher.URL), env)
+	result.code = command.Run(context.Background(), append(args, "--dispatcher", dispatcherURL), env)
 	result.stdout, result.stderr, result.reads = stdout.String(), stderr.String(), reads
 	return result
 }
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func exitCode(n int) *int { return &n }
 
@@ -521,5 +537,25 @@ func TestAttachToAReadyTerminalAttachesWithNoWait(t *testing.T) {
 	if got.code != 0 || len(got.ran) != 1 || got.readsBefore[0] != 1 ||
 		!strings.HasPrefix(got.stdout, "Attaching: "+attachCommand+"\n") {
 		t.Errorf("exit %d, ran %q after %v reads\nstdout:\n%s", got.code, got.ran, got.readsBefore, got.stdout)
+	}
+}
+
+func TestOverPlainHTTPToAnotherNetworkTheCLIPrintsTheAttachCommandAndDoesNotRunIt(t *testing.T) {
+	const why = "The Dispatcher is reached over plain http, so this CLI does not run a command that it got that " +
+		"way. Use an https Dispatcher URL or the tailnet (--dispatcher). The attach command:\n  " + attachCommand + "\n"
+	ready := takenOver(takeOverExecution(dispatcherapi.ExecutionRunning, true))
+	f := fakeRun{posted: ready, reads: []dispatcherapi.Run{ready}, dispatcherURL: "http://192.0.2.10:7600"}
+	for how, got := range map[string]attachResult{
+		"take-over": f.run(t, exitCode(0), "take-over", "r1"),
+		"attach":    f.run(t, exitCode(0), "attach", "r1"),
+	} {
+		if got.code != 0 || len(got.ran) != 0 || !strings.HasSuffix(got.stdout, why) || got.stderr != "" {
+			t.Errorf("%s: exit %d, ran %q\nstdout:\n%s\nstderr:\n%s\nwant exit 0, no command run, and the end:\n%s",
+				how, got.code, got.ran, got.stdout, got.stderr, why)
+		}
+	}
+	f.dispatcherURL = "http://100.101.102.103:7600"
+	if got := f.run(t, exitCode(0), "attach", "r1"); len(got.ran) != 1 || got.ran[0] != attachCommand {
+		t.Errorf("over the tailnet the CLI ran %q, want the attach command\nstdout:\n%s", got.ran, got.stdout)
 	}
 }
