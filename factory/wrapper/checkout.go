@@ -36,6 +36,7 @@ func (e *execution) setup(ctx context.Context, environ []string) error {
 	if err := e.checkoutRun(ctx, environ); err != nil {
 		return err
 	}
+	e.startLogs(environ)
 	if e.task.Setup != "" {
 		return e.runSetupCommand(ctx, environ)
 	}

@@ -66,6 +66,7 @@ func (e *execution) setupTakeOver(ctx context.Context, environ []string) error {
 	if info, err := os.Stat(e.workDir); err != nil || !info.IsDir() {
 		return fmt.Errorf("the checkout has no folder %s, the Project's folder", folder)
 	}
+	e.startLogs(environ)
 	return nil
 }
 

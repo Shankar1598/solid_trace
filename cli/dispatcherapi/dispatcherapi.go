@@ -686,8 +686,8 @@ type LogsEvent struct {
 	// Reason is why the Logs are not sent (LogsNotSent), or why the last
 	// Logs can be lost (LogsStopped).
 	Reason string `json:"reason,omitempty"`
-	// DrainSeconds is the time from the stop signal to the exit of Vector
-	// (LogsStopped).
+	// DrainSeconds is the time from the start of the end's Vector step to
+	// the exit of Vector (LogsStopped).
 	DrainSeconds float64   `json:"drain_seconds,omitempty"`
 	At           time.Time `json:"at"`
 }

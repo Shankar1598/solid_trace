@@ -145,6 +145,7 @@ type Runner struct {
 	kinds        map[string]string
 	nodes        map[string]string
 	harness      string
+	vector       string
 	runUser      *user.User
 	broken       bool
 	noDocker     bool
@@ -253,6 +254,14 @@ func (r *Runner) UseHarness(program string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.harness = program
+}
+
+// UseVector gives the wrappers of the next Executions the Vector program
+// (WRAPPER_VECTOR). With none, they start no Vector.
+func (r *Runner) UseVector(program string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.vector = program
 }
 
 const keyID = "fake-runner-key"
@@ -395,6 +404,7 @@ func (r *Runner) Dispatch(ctx context.Context, x dispatcher.RunnerExecution) (st
 		docker = filepath.Join(r.dir, "no-docker", dockerName)
 	}
 	uploadEvery := cmp.Or(r.uploadEvery, UploadEvery)
+	vector := r.vector
 	r.mu.Unlock()
 	if program == "" {
 		program = r.Harness()
@@ -407,6 +417,7 @@ func (r *Runner) Dispatch(ctx context.Context, x dispatcher.RunnerExecution) (st
 		wrapper.EnvHarness + "=" + program,
 		wrapper.EnvRunUser + "=" + r.runUser.Username,
 		wrapper.EnvDocker + "=" + docker,
+		wrapper.EnvVector + "=" + vector,
 		fakedocker.EnvDir + "=" + r.Docker.Dir(),
 		wrapper.EnvHC + "=" + r.hc(),
 		fakehc.EnvDir + "=" + r.TakeOver.Dir(),

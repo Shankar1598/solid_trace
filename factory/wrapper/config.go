@@ -42,6 +42,10 @@ const (
 	// user's .claude.json, so that Claude Code shows no first-run dialog.
 	EnvClaudeTemplate = "WRAPPER_CLAUDE_TEMPLATE"
 	EnvMachineRoot    = "WRAPPER_MACHINE_ROOT"
+	// EnvVector is the Vector program that sends the Run Logs of an
+	// Execution with Task.Logs. "": the Execution sends none, and a Run
+	// event says why.
+	EnvVector = "WRAPPER_VECTOR"
 )
 
 const DefaultTakeOverAttach = "ssh {vm} sudo -u {run_user} hc connect"
@@ -52,6 +56,7 @@ const testLimitEvery = 20 * time.Millisecond
 
 type config struct {
 	dispatcherURL, execution, identityFile, dir, harness, docker string
+	vector                                                       string
 	workspace, home, cache                                       string
 	claudeConfig, projectName                                    string
 	claudeTemplate                                               string
@@ -101,6 +106,7 @@ func loadConfig(getenv func(string) string) (config, error) {
 		dir:            getenv(EnvDir),
 		harness:        getenv(EnvHarness),
 		docker:         getenv(EnvDocker),
+		vector:         getenv(EnvVector),
 		workspace:      getenv(EnvWorkspace),
 		home:           getenv(EnvHome),
 		cache:          getenv(EnvCache),
@@ -238,3 +244,7 @@ func (c config) memoryDir() string { return filepath.Join(c.home, "factory-memor
 func (c config) projectDir() string { return filepath.Join(c.claudeConfig, "projects", c.projectName) }
 
 func (c config) uploadState() string { return filepath.Join(c.dir, "uploads") }
+
+func (c config) vectorConfig() string { return filepath.Join(c.secrets(), "vector.json") }
+
+func (c config) vectorData() string { return filepath.Join(c.dir, "vector-"+c.execution) }

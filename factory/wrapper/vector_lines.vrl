@@ -1,0 +1,41 @@
+line = string(.message) ?? ""
+log = {}
+
+json, err = parse_json(line)
+if err == null && is_object(json) {
+  log = object!(json)
+} else if match(line, r'^(DEBUG|INFO|WARN|ERROR|FATAL|ANY) ') {
+  parts = parse_regex!(line, r'(?s)^(?P<level>[A-Z]+) (?P<message>.*)$')
+  log.level = parts.level
+  log.message = parts.message
+} else {
+  logfmt, err = parse_logfmt(line)
+  if err == null && exists(logfmt.level) && (exists(logfmt.message) || exists(logfmt.msg)) {
+    log = logfmt
+    if log.kind == "log_read_sql" {
+      # logfmt has only strings; these are numbers, as in Console's
+      # call timings, so a Query can sum and compare them.
+      log.project_id = to_int(log.project_id) ?? log.project_id
+      log.statement = to_int(log.statement) ?? log.statement
+      log.statements = to_int(log.statements) ?? log.statements
+      log.duration_ms = to_float(log.duration_ms) ?? log.duration_ms
+    } else if log.kind == "log_commits" {
+      log.project_id = to_int(log.project_id) ?? log.project_id
+      log.seconds = to_float(log.seconds) ?? log.seconds
+      log.commits = to_int(log.commits) ?? log.commits
+      log.batches = to_int(log.batches) ?? log.batches
+      log.logs = to_int(log.logs) ?? log.logs
+      log.took_ms = to_float(log.took_ms) ?? log.took_ms
+      log.slowest_ms = to_float(log.slowest_ms) ?? log.slowest_ms
+    }
+  } else {
+    log.message = line
+  }
+}
+
+if !exists(log.time) && !exists(log.timestamp) && !exists(log.ts) {
+  log.time = .timestamp
+}
+log.service = .label."com.docker.compose.service"
+log.container = .container_name
+. = log

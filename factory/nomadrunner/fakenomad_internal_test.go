@@ -403,6 +403,9 @@ func TestTheJobGivesTheWrapperItsMachineAndTheTakeOverSetting(t *testing.T) {
 	if got := env["WRAPPER_DOCKER"]; got != "docker" {
 		t.Errorf("WRAPPER_DOCKER is %q, want docker", got)
 	}
+	if got := env["WRAPPER_VECTOR"]; got != "/usr/local/bin/vector" {
+		t.Errorf("WRAPPER_VECTOR is %q, want the image's Vector, /usr/local/bin/vector", got)
+	}
 	if got, ok := env["WRAPPER_TAKE_OVER_ATTACH"]; ok {
 		t.Errorf("with no Take-over setting the job sets WRAPPER_TAKE_OVER_ATTACH=%q", got)
 	}
