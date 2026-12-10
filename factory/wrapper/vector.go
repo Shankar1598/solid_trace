@@ -49,7 +49,6 @@ const (
 	preemptLogsCallWait = 1 * time.Second
 )
 
-// keyCheckWait is the longest time of the check of the key.
 const keyCheckWait = 10 * time.Second
 
 // vectorFile is the part of Vector's configuration that the wrapper

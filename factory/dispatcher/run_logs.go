@@ -93,7 +93,6 @@ type logsStart struct {
 	notSent string
 }
 
-// logsEventKinds are the run event kinds of the wrapper's logs events.
 var logsEventKinds = map[string]string{dispatcherapi.LogsStarted: eventLogsStarted,
 	dispatcherapi.LogsNotSent: eventLogsNotSent, dispatcherapi.LogsStopped: eventLogsStopped}
 

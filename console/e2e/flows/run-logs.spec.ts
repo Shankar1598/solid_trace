@@ -18,7 +18,6 @@ const OTHER_LINE = `run logs flow ${flow.run}: a line of another Run`
 const { solidtrace, signIn, control } = flow
 const admin = () => flow.machine('admin')
 
-// In CI, a missing Vector fails the flow: CI must not go green with no proof.
 test.skip(!VECTOR && !process.env.CI, 'FACTORYTEST_VECTOR names no Vector program')
 test.describe.configure({ mode: 'serial' })
 

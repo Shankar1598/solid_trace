@@ -100,7 +100,6 @@ func TestTheVectorConfigurationReadsTheContainersOnlyWithDockerAndAlwaysTheListe
 	}
 }
 
-// validate runs vector validate on f with the real Vector.
 func validate(t *testing.T, f vectorFile) {
 	t.Helper()
 	program := os.Getenv(testvector.Env)
@@ -250,7 +249,6 @@ while :; do sleep 0.05; done`)
 	}
 }
 
-// waitForReady waits for the file ready that a fake Vector writes in dir.
 func waitForReady(t *testing.T, d *fakeDispatcher, dir string) {
 	t.Helper()
 	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
@@ -348,7 +346,6 @@ while :; do sleep 0.05; done`)
 	e.halt(context.Background(), dispatcherapi.EndPreempted)
 	took := time.Since(start)
 
-	// The other waits of the halt leave this much of haltLimit.
 	if left := haltLimit - haltInterruptWait - haltEndWait - dockerWait; took > left {
 		t.Errorf("the halt took %s with a Vector that does not stop, want at most %s", took, left)
 	}

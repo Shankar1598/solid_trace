@@ -118,8 +118,6 @@ type runSecretError struct{ reason string }
 
 func (e runSecretError) Error() string { return e.reason }
 
-// missingRunSecret is the error when the part what of the Factory file
-// needs the Run secret name and the Project does not have it.
 func missingRunSecret(what, name string) runSecretError {
 	return runSecretError{fmt.Sprintf("the Factory file's %s needs the Run secret %s: "+
 		"an Admin sets it with solidtrace projects secrets set", what, name)}
