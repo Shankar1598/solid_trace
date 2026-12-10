@@ -45,6 +45,7 @@ func environmentRun(t *testing.T, s *store, at time.Time, started bool) {
 type jwtRunner struct{ jwks string }
 
 func (r jwtRunner) Dispatch(context.Context, RunnerExecution) (string, error) { return "w", nil }
+
 // jwtRunner runs each workload on the dev environment's VM env-r1, in the
 // zone europe-west4-b.
 func (r jwtRunner) Workload(_ context.Context, identity Identity) (Workload, error) {
@@ -78,7 +79,7 @@ func (w *environmentWorld) advance(d time.Duration) {
 
 const anaToken = "stk_ana"
 
-func newEnvironmentWorld(t *testing.T) *environmentWorld {
+func newEnvironmentWorld(t *testing.T, configure ...func(*Config)) *environmentWorld {
 	t.Helper()
 	w := &environmentWorld{clock: time.Date(2026, 11, 14, 9, 0, 0, 0, time.UTC)}
 	solidTrace := recorder.New(adminCallerToken)
@@ -109,8 +110,12 @@ func newEnvironmentWorld(t *testing.T) *environmentWorld {
 	s.close()
 	jwks, srv := newTestJWKS(t)
 	w.jwks = jwks
-	d, err := Open(Config{SolidTraceURL: solidTrace.URL(), SolidTraceToken: adminCallerToken, Database: path,
-		EncryptionKey: testEncryptionKey}, Options{Now: w.now,
+	config := Config{SolidTraceURL: solidTrace.URL(), SolidTraceToken: adminCallerToken, Database: path,
+		EncryptionKey: testEncryptionKey}
+	for _, c := range configure {
+		c(&config)
+	}
+	d, err := Open(config, Options{Now: w.now,
 		Runner: jwtRunner{jwks: srv.URL}})
 	if err != nil {
 		t.Fatal(err)

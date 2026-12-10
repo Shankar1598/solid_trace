@@ -201,8 +201,9 @@ func TestWithNoTakeOverSettingTheTaskCallAndTheTakeOverUseTheDefault(t *testing.
 }
 
 func TestTheAttachCommandNamesTheRunnersMachineNotTheMachineThatTheWrapperSends(t *testing.T) {
-	w := newEnvironmentWorld(t)
-	w.d.config.TakeOverAttach = "gcloud compute ssh {vm} --zone {zone} -- -t sudo -u {run_user} hc attach {terminal}"
+	w := newEnvironmentWorld(t, func(c *Config) {
+		c.TakeOverAttach = "gcloud compute ssh {vm} --zone {zone} -- -t sudo -u {run_user} hc attach {terminal}"
+	})
 	rec := w.call(t, "/executions/e1/task", map[string]string{"vm": "203.0.113.5", "zone": "us-east1-b", "run_user": "agent"})
 	if rec.Code != http.StatusOK {
 		t.Fatalf("the task call: %d %s", rec.Code, rec.Body)
