@@ -299,12 +299,12 @@ func lostAndWaiting(t *testing.T, s *store, at, lost time.Time) {
 }
 
 func TestAVMThatDoesNotComeBackInTheWaitLimitIsReplaced(t *testing.T) {
-	w := newVMWorld(t, "echo create {vm} >>LOG; exit 1", "echo delete {vm} >>LOG", func(s *store, at time.Time) {
+	w := newVMWorld(t, "echo create {vm} {data_disk} >>LOG; exit 1", "echo delete {vm} >>LOG", func(s *store, at time.Time) {
 		lostAndWaiting(t, s, at, at.Add(-DefaultEnvironmentReturnWait-time.Second))
 	})
 	got := w.log(t, 3)
 	if !slices.Contains(got, "stop w2") || !slices.Contains(got, "delete env-r1") ||
-		!slices.Contains(got, "create env-r1-2") {
+		!slices.Contains(got, "create env-r1-2 data-r1") {
 		t.Fatalf("the commands are %q, want the stop of w2, the delete of env-r1 and the create of env-r1-2", got)
 	}
 	if n := count(t, w.s, `SELECT count(*) FROM executions WHERE id = 'e2' AND state = ? AND end_reason = ?`,
@@ -329,7 +329,7 @@ func TestAVMThatDoesNotComeBackInTheWaitLimitIsReplaced(t *testing.T) {
 }
 
 func TestTheDeleteOfAReplacedVMStopsNoWorkload(t *testing.T) {
-	w := newVMWorld(t, "echo create {vm} >>LOG", "echo delete {vm} >>LOG", func(s *store, at time.Time) {
+	w := newVMWorld(t, "echo create {vm} {data_disk} >>LOG", "echo delete {vm} >>LOG", func(s *store, at time.Time) {
 		file, err := encodeFactoryFile(factoryFile{Path: FactoryFileName})
 		if err == nil {
 			err = s.setFactoryFile("e1", file)
@@ -351,7 +351,7 @@ func TestTheDeleteOfAReplacedVMStopsNoWorkload(t *testing.T) {
 	time.Sleep(200 * time.Millisecond)
 	got := w.log(t, 3)
 	slices.Sort(got)
-	if want := []string{"create env-r1-2", "delete env-r1", "stop w2"}; !slices.Equal(got, want) {
+	if want := []string{"create env-r1-2 data-r1", "delete env-r1", "stop w2"}; !slices.Equal(got, want) {
 		t.Errorf("the commands are %q, want %q", got, want)
 	}
 }

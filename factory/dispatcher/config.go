@@ -358,8 +358,8 @@ func readConfig(path string, getenv func(string) string) (Config, error) {
 	if v := value(EnvEnvironmentDiskKeep); v != "" {
 		d, err := time.ParseDuration(v)
 		if err != nil || d <= 0 {
-			c.diskKeepProblem = EnvEnvironmentDiskKeep + " (how long the Dispatcher keeps the disk of a dev environment's VM " +
-				"after the VM's delete) must be a duration such as 168h, not " + fmt.Sprintf("%q", v)
+			c.diskKeepProblem = EnvEnvironmentDiskKeep + " (how long the Dispatcher keeps a data disk that no VM has " +
+				"after its last use) must be a duration such as 720h, not " + fmt.Sprintf("%q", v)
 		}
 		c.EnvironmentDiskKeep = d
 	}

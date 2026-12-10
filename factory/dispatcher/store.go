@@ -431,6 +431,23 @@ var migrations = []string{
 	ALTER TABLE vms DROP COLUMN previous_wait_since;
 	ALTER TABLE vms DROP COLUMN previous_error;
 	ALTER TABLE vms DROP COLUMN previous_skipped;`,
+
+	// A data disk has a key (NULL for an old Kept disk: no VM gets it),
+	// the VM that has it now ('' when it is free), and the time that a
+	// VM first started with it (NULL: no VM used it yet).
+	`ALTER TABLE disks RENAME COLUMN kept_at TO last_used_at;
+	ALTER TABLE disks ADD COLUMN organization_id TEXT;
+	ALTER TABLE disks ADD COLUMN project_id TEXT;
+	ALTER TABLE disks ADD COLUMN started_by_kind TEXT;
+	ALTER TABLE disks ADD COLUMN started_by_id TEXT;
+	ALTER TABLE disks ADD COLUMN base_branch TEXT;
+	ALTER TABLE disks ADD COLUMN vm TEXT NOT NULL DEFAULT '';
+	ALTER TABLE disks ADD COLUMN attached_at INTEGER;
+	CREATE UNIQUE INDEX disks_by_vm ON disks (vm) WHERE vm != '';
+	CREATE INDEX disks_free ON disks (organization_id, project_id, started_by_id, base_branch, machine_kind,
+		last_used_at) WHERE vm = '' AND deleted_at IS NULL;
+	ALTER TABLE vms ADD COLUMN data_disk TEXT NOT NULL DEFAULT '';
+	CREATE INDEX vms_by_data_disk ON vms (data_disk) WHERE data_disk != '';`,
 }
 
 type store struct {
@@ -642,7 +659,10 @@ func (s *store) runWithExecutions(organizationID, id string) (dispatcherapi.Run,
 	if r.Executions, err = executionsIn(ctx, conn, r.ID); err != nil {
 		return r, err
 	}
-	r.StartSteps, err = startStepsIn(ctx, conn, r)
+	if r.StartSteps, err = startStepsIn(ctx, conn, r); err != nil {
+		return r, err
+	}
+	r.DataDisk, err = dataDiskOf(ctx, conn, r.ID, s.keep())
 	return r, err
 }
 

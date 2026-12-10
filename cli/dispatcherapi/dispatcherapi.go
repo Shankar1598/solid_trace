@@ -205,8 +205,28 @@ type Run struct {
 	// Memory are the versions of the Factory memory that the Run wrote,
 	// oldest first, with no text. Only the read of one Run gives them.
 	Memory []MemoryVersion `json:"memory,omitempty"`
+	// DataDisk is the data disk of a dev environment's last VM (nil for a
+	// task Run, and before the create of its first VM).
+	DataDisk *DataDisk `json:"data_disk,omitempty"`
 	// URL is the Run's page in Console.
 	URL string `json:"url"`
+}
+
+// DataDisk is the persistent disk of a person's dev environments of one
+// Project, base branch and machine kind: the workspace, the home and the
+// Docker data.
+type DataDisk struct {
+	Name string `json:"name"`
+	// Run is the Run that made the disk.
+	Run string `json:"run"`
+	// New is true when this Run made the disk, and false when it reused
+	// the disk of an earlier Run.
+	New bool `json:"new"`
+	// DeletesAt is when the Dispatcher deletes the disk, while no VM has
+	// it (nil while a VM has it).
+	DeletesAt *time.Time `json:"deletes_at,omitempty"`
+	// DeletedAt is when the Dispatcher deleted the disk (nil before).
+	DeletedAt *time.Time `json:"deleted_at,omitempty"`
 }
 
 // The flags of a done Run.

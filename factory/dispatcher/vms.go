@@ -18,6 +18,9 @@ type runVM struct {
 	replaced                 bool
 	created                  bool
 	createError, deleteError string
+	// diskOnOtherVM: the VM replaces a VM that has its data disk and
+	// is not deleted yet.
+	diskOnOtherVM bool
 }
 
 type vmOp string
@@ -31,9 +34,11 @@ const (
 type vmCommand struct {
 	op                   vmOp
 	run, vm, machineKind string
-	disk                 string
-	failed               bool
-	replaced             bool
+	// disk is the disk of a disk delete, and dataDisk the data disk of a
+	// create.
+	disk, dataDisk string
+	failed         bool
+	replaced       bool
 }
 
 type vmOpSpec struct {
@@ -64,7 +69,7 @@ func vmCommands(vms []runVM, retry bool) []vmCommand {
 		switch {
 		case v.ended || v.replaced:
 			c.op, c.failed = vmDelete, v.deleteError != ""
-		case !v.created:
+		case !v.created && !v.diskOnOtherVM:
 			c.op, c.failed = vmCreate, v.createError != ""
 		default:
 			continue
@@ -138,10 +143,15 @@ func (d *Dispatcher) runVMCommand(ctx context.Context, c vmCommand) {
 	if c.op == vmDelete && !c.replaced {
 		d.stopWorkloads(ctx, c.run)
 	}
+	var err error
 	if c.op == vmCreate {
 		d.prepareCreate(ctx, c)
+		c.dataDisk, err = d.store.chooseDataDisk(c.vm, d.now())
 	}
-	line, err := d.config.environmentCommand(c)
+	var line string
+	if err == nil {
+		line, err = d.config.environmentCommand(c)
+	}
 	if err == nil {
 		err = runShell(ctx, line)
 	}
@@ -155,7 +165,7 @@ func (d *Dispatcher) runVMCommand(ctx context.Context, c vmCommand) {
 	switch {
 	case err == nil:
 		d.log.Info("the VM command is done", "command", string(c.op), "run", c.run, op.attribute, c.target(),
-			"machine_kind", c.machineKind)
+			"machine_kind", c.machineKind, "data_disk", c.dataDisk)
 	case c.failed:
 		d.log.Warn("the VM command failed again", "command", string(c.op), "run", c.run, op.attribute, c.target(),
 			"error", err)
@@ -231,7 +241,9 @@ func (s *store) runVMs() ([]runVM, error) {
 	rows, err := s.db.Query(`SELECT r.id, v.name, v.machine_kind,
 		r.state IN `+inList(len(endedStates))+` AND NOT EXISTS (SELECT 1 FROM executions e WHERE e.run_id = r.id
 			AND e.state != ?),
-		v.name != r.vm, v.created_at IS NOT NULL, v.create_error, v.delete_error
+		v.name != r.vm, v.created_at IS NOT NULL, v.create_error, v.delete_error,
+		v.data_disk != '' AND EXISTS (SELECT 1 FROM vms o WHERE o.data_disk = v.data_disk AND o.name != v.name
+			AND o.deleted_at IS NULL)
 		FROM vms v JOIN runs r ON r.id = v.run_id WHERE v.deleted_at IS NULL ORDER BY r.created_at, r.id, v.rowid`,
 		append(anys(endedStates), dispatcherapi.ExecutionEnded)...)
 	if err != nil {
@@ -242,7 +254,7 @@ func (s *store) runVMs() ([]runVM, error) {
 	for rows.Next() {
 		var v runVM
 		if err := rows.Scan(&v.run, &v.vm, &v.machineKind, &v.ended, &v.replaced, &v.created, &v.createError,
-			&v.deleteError); err != nil {
+			&v.deleteError, &v.diskOnOtherVM); err != nil {
 			return nil, err
 		}
 		vms = append(vms, v)
@@ -275,8 +287,11 @@ func (s *store) recordVMCommand(c vmCommand, result error, at time.Time) error {
 	switch {
 	case c.op == vmCreate:
 		err = setVMWaitReason(tx, c.vm, at)
+		if err == nil && result == nil {
+			err = recordDiskAttach(tx, c.vm, at)
+		}
 	case result == nil:
-		err = keepDisk(tx, c.vm, s.keep(), at)
+		err = freeDataDisk(tx, c.vm, at)
 	}
 	if err != nil {
 		return err

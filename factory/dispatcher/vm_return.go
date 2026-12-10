@@ -292,6 +292,9 @@ func (s *store) replaceVM(runID string, wait time.Duration, at time.Time) (repla
 	if err := setRunVM(tx, runID, r.vm); err != nil {
 		return r, err
 	}
+	if err := moveDataDisk(tx, r.old, r.vm); err != nil {
+		return r, err
+	}
 	if _, err := tx.Exec(`UPDATE runs SET vm_lost_at = NULL, reason = ? WHERE id = ?`,
 		reason+": a new VM, "+r.vm+", continues the dev environment with its last save", runID); err != nil {
 		return r, err

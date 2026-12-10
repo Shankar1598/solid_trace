@@ -27,7 +27,8 @@ func environmentEnv(t *testing.T, options ...factorytest.Option) *factorytest.En
 	t.Helper()
 	options = append([]factorytest.Option{func(e *factorytest.Env) {
 		e.Config.MachineKinds = environmentKinds
-		e.Config.EnvironmentCreate, e.Config.EnvironmentDelete, e.Config.EnvironmentDiskDelete = "true", "true", "true"
+		e.Config.EnvironmentCreate, e.Config.EnvironmentDelete, e.Config.EnvironmentDiskDelete = "true {data_disk}", "true",
+			"true"
 	}}, options...)
 	env := factorytest.New(t, options...)
 	env.Project("shop")
@@ -263,7 +264,7 @@ func TestThePoolMaximumCountsTheVMsThatAreNotDeleted(t *testing.T) {
 	runner := &kindRunner{kinds: map[string]string{}, nodes: map[string]string{}}
 	log := filepath.Join(t.TempDir(), "log")
 	env := environmentEnv(t, factorytest.WithRunner(runner), func(e *factorytest.Env) {
-		e.Config.EnvironmentCreate = "echo create {vm} >>" + log
+		e.Config.EnvironmentCreate = "echo create {vm} {data_disk} >>" + log
 		e.Config.EnvironmentDelete = "echo delete-failed {vm} >>" + log + "; false"
 	})
 	ana := developer(env, "Ana")
@@ -417,7 +418,7 @@ func TestADevEnvironmentGetsItsOwnVMAndItsExecutionGoesToIt(t *testing.T) {
 	runner := &kindRunner{kinds: map[string]string{}, nodes: map[string]string{}}
 	log := filepath.Join(t.TempDir(), "log")
 	env := environmentEnv(t, factorytest.WithRunner(runner), func(e *factorytest.Env) {
-		e.Config.EnvironmentCreate = "echo create {vm} {kind} >>" + log
+		e.Config.EnvironmentCreate = "echo create {vm} {kind} {data_disk} >>" + log
 		e.Config.EnvironmentDelete = "echo delete {vm} {kind} >>" + log
 	})
 	ana := developer(env, "Ana")
@@ -426,7 +427,8 @@ func TestADevEnvironmentGetsItsOwnVMAndItsExecutionGoesToIt(t *testing.T) {
 	var first, second, task dispatcherapi.Run
 	startEnvironment(ana, "dev-us-east1").JSON(t, &first)
 	vm := "env-" + first.ID
-	waitFor(t, "the create of the first VM", func() bool { return written() == "create "+vm+" dev-us-east1\n" })
+	disk := "data-" + first.ID
+	waitFor(t, "the create of the first VM", func() bool { return written() == "create "+vm+" dev-us-east1 "+disk+"\n" })
 	waitFor(t, "the dispatch of the first dev environment", func() bool { return runner.node(first.ID) != "" })
 	if got := runner.node(first.ID); got != vm {
 		t.Errorf("the dev environment's Execution goes to the node %q, want %q", got, vm)
@@ -440,12 +442,14 @@ func TestADevEnvironmentGetsItsOwnVMAndItsExecutionGoesToIt(t *testing.T) {
 	if a := ana.API("POST", "/api/v1/runs/"+first.ID+"/stop", nil); a.Status != http.StatusOK {
 		t.Fatalf("the stop: %d %s", a.Status, a.Body)
 	}
-	waitFor(t, "the delete of the first VM", func() bool {
-		return strings.HasSuffix(written(), "delete "+vm+" dev-us-east1\n")
+	waitFor(t, "the first VM's delete, which frees its data disk", func() bool {
+		var run dispatcherapi.Run
+		ana.API("GET", "/api/v1/runs/"+first.ID, nil).JSON(t, &run)
+		return run.DataDisk != nil && run.DataDisk.Name == disk && run.DataDisk.New && run.DataDisk.DeletesAt != nil
 	})
 	startEnvironment(ana, "dev-us-east1").JSON(t, &second)
-	waitFor(t, "the create of the second VM", func() bool {
-		return strings.HasSuffix(written(), "create env-"+second.ID+" dev-us-east1\n")
+	waitFor(t, "the create of the second VM with the first one's data disk", func() bool {
+		return strings.HasSuffix(written(), "create env-"+second.ID+" dev-us-east1 "+disk+"\n")
 	})
 	if second.ID == first.ID {
 		t.Error("the second dev environment has the first one's Run")

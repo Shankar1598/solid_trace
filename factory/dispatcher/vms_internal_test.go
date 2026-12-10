@@ -66,10 +66,17 @@ func TestTheVMCommandsBringEachVMToWhatItsRunNeeds(t *testing.T) {
 		t.Errorf("at a retry: %+v, want %+v", got, want)
 	}
 
-	create := Config{EnvironmentCreate: "vm create {vm} --kind={kind} {vm} {previous_disk}"}
-	line, err := create.environmentCommand(vmCommand{op: vmCreate, vm: "env-queued", machineKind: "dev"})
-	if err != nil || line != "vm create env-queued --kind=dev env-queued " {
-		t.Errorf("the create command is %q (%v), want no kept disk", line, err)
+	create := Config{EnvironmentCreate: "vm create {vm} --kind={kind} {vm} {data_disk} {previous_disk}"}
+	line, err := create.environmentCommand(vmCommand{op: vmCreate, vm: "env-queued", machineKind: "dev",
+		dataDisk: "data-queued"})
+	if err != nil || line != "vm create env-queued --kind=dev env-queued data-queued " {
+		t.Errorf("the create command is %q (%v), want the data disk and no kept disk", line, err)
+	}
+	for _, disk := range []string{"", "data-x;reboot"} {
+		if _, err := create.environmentCommand(vmCommand{op: vmCreate, vm: "env-queued", machineKind: "dev",
+			dataDisk: disk}); err == nil || !strings.Contains(err.Error(), "the data disk") {
+			t.Errorf("a create with the data disk %q: %v, want an error that names the data disk", disk, err)
+		}
 	}
 	diskRemove := Config{EnvironmentDiskDelete: "disk rm {disk} {kind} {vm}"}
 	line, err = diskRemove.environmentCommand(vmCommand{op: diskDelete, disk: "env-old", machineKind: "dev"})
@@ -255,8 +262,8 @@ func (w *vmWorld) log(t *testing.T, n int) []string {
 }
 
 func TestTheDispatcherMakesTheVMOfADevEnvironmentAndDeletesItAtTheEnd(t *testing.T) {
-	w := newVMWorld(t, "echo create {vm} {kind} >>LOG", "echo delete {vm} {kind} >>LOG", nil)
-	if got := w.log(t, 1); got[0] != "create env-r1 dev-us-east1" {
+	w := newVMWorld(t, "echo create {vm} {kind} {data_disk} >>LOG", "echo delete {vm} {kind} >>LOG", nil)
+	if got := w.log(t, 1); got[0] != "create env-r1 dev-us-east1 data-r1" {
 		t.Fatalf("the commands are %q, want the create of env-r1", got)
 	}
 	within(t, "the record of the create", func() bool { v := vmOf(t, w.s); return v.created && v.createError == "" })
@@ -276,7 +283,7 @@ func TestTheDispatcherMakesTheVMOfADevEnvironmentAndDeletesItAtTheEnd(t *testing
 }
 
 func TestAFailedCreateIsTriedAgain(t *testing.T) {
-	w := newVMWorld(t, "echo try >>LOG; test -e DIR/capacity || { echo no capacity in the zone; exit 1; }",
+	w := newVMWorld(t, "echo try {data_disk} >>LOG; test -e DIR/capacity || { echo no capacity in the zone; exit 1; }",
 		"true", nil)
 	w.log(t, 3)
 	v := vmOf(t, w.s)
@@ -303,7 +310,7 @@ func TestAFailedCreateIsTriedAgain(t *testing.T) {
 
 func TestAFailedCreateShowsNoCommandLine(t *testing.T) {
 	const secret = "marker-secret-7f3a"
-	w := newVMWorld(t, "TOKEN="+secret+"; echo no capacity in the zone; exit 3", "true", nil)
+	w := newVMWorld(t, "TOKEN="+secret+" DISK={data_disk}; echo no capacity in the zone; exit 3", "true", nil)
 	warnings := w.vmWarnings(t, 1)
 	v := vmOf(t, w.s)
 	var reason string
@@ -328,7 +335,7 @@ func TestAFailedCreateShowsNoCommandLine(t *testing.T) {
 }
 
 func TestTheDeleteOfAnEndedDevEnvironmentRunsAfterARestart(t *testing.T) {
-	w := newVMWorld(t, "echo create >>LOG", "echo delete {vm} >>LOG; test -e DIR/deletable",
+	w := newVMWorld(t, "echo create {data_disk} >>LOG", "echo delete {vm} >>LOG; test -e DIR/deletable",
 		func(s *store, at time.Time) {
 			if err := s.recordVMCommand(vmCommand{op: vmCreate, run: "r1", vm: "env-r1"}, nil, at); err != nil {
 				t.Fatal(err)
@@ -389,7 +396,8 @@ func (w *vmWorld) vmWarnings(t *testing.T, n int) []map[string]any {
 }
 
 func TestTheVMLoopRunsOneCommandAtATimeForEachVM(t *testing.T) {
-	w := newVMWorld(t, "echo start >>LOG; while [ ! -e DIR/go ]; do sleep 0.02; done; echo end >>LOG", "true", nil)
+	w := newVMWorld(t, "DISK={data_disk}; echo start >>LOG; while [ ! -e DIR/go ]; do sleep 0.02; done; "+
+		"echo end >>LOG", "true", nil)
 	w.log(t, 1)
 	for range 20 {
 		w.s.wakeVMs()
@@ -412,7 +420,7 @@ func TestTheVMLoopRunsOneCommandAtATimeForEachVM(t *testing.T) {
 }
 
 func TestACommandThatTheDispatchersCloseKillsKeepsNoError(t *testing.T) {
-	w := newVMWorld(t, "echo start >>LOG; exec sleep 30", "true", nil)
+	w := newVMWorld(t, "DISK={data_disk}; echo start >>LOG; exec sleep 30", "true", nil)
 	w.log(t, 1)
 	if err := w.d.Close(); err != nil {
 		t.Fatal(err)
@@ -479,7 +487,7 @@ func TestTheVMOfAnEndedDevEnvironmentIsDeletedWhenNoEnvironmentKindIsLeft(t *tes
 
 func TestAVMCommandWithNoTemplateIsAnError(t *testing.T) {
 	c := Config{EnvironmentCreate: "make {vm}"}
-	vm := vmCommand{vm: "env-r1", machineKind: "dev-us-east1"}
+	vm := vmCommand{vm: "env-r1", machineKind: "dev-us-east1", dataDisk: "data-r1"}
 	vm.op = vmDelete
 	if _, err := c.environmentCommand(vm); err == nil || !strings.Contains(err.Error(), EnvEnvironmentDelete) {
 		t.Errorf("a delete with no template: %v, want an error that names %s", err, EnvEnvironmentDelete)

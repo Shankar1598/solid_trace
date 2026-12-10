@@ -213,13 +213,50 @@ func TestTheDisksStepKeepsNoDiskOfAVMThatIsDeleted(t *testing.T) {
 	if err != nil || len(vms) != 1 || vms[0].vm != "env-r-live" {
 		t.Fatalf("runVMs gives %+v (%v), want the live VM", vms, err)
 	}
-	if err := s.recordVMCommand(vmCommand{op: vmDelete, run: "r-live", vm: "env-r-live"}, nil,
-		time.UnixMicro(40)); err != nil {
+}
+
+func TestTheDataDiskStepKeepsEachKeptDiskWithNoKeyUntilItsKeepTime(t *testing.T) {
+	db, path, _ := databaseBefore(t, "RENAME COLUMN kept_at TO last_used_at")
+	if _, err := db.Exec(`INSERT INTO runs (id, organization_id, organization_slug, project, project_id, prompt,
+		state, started_by_id, started_by_name, created_at, kind, machine_kind, base_branch, vm) VALUES
+		('r-old', '7', 'example', 'shop', '42', '', ?, ?, ?, 1, 'environment', 'dev-us-east1', 'main', 'env-r-old'),
+		('r-new', '7', 'example', 'shop', '42', '', ?, ?, ?, 2, 'environment', 'dev-us-east1', 'main', 'env-r-new')`,
+		dispatcherapi.StateStopped, ana.id, ana.name, dispatcherapi.StateQueued, ana.id, ana.name); err != nil {
 		t.Fatal(err)
 	}
-	n := count(t, s, `SELECT count(*) FROM disks WHERE name = 'env-r-live' AND run_id = 'r-live' AND kept_at = 40`)
-	if n != 1 {
-		t.Errorf("%d kept disks of the live VM after its delete, want 1", n)
+	if _, err := db.Exec(`INSERT INTO vms (name, run_id, machine_kind, created_at, deleted_at) VALUES
+		('env-r-old', 'r-old', 'dev-us-east1', 10, 20), ('env-r-new', 'r-new', 'dev-us-east1', NULL, NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO disks (name, run_id, machine_kind, kept_at, deleted_at) VALUES
+		('env-r-old', 'r-old', 'dev-us-east1', 20, NULL), ('env-r-gone', 'r-old', 'dev-us-east1', 5, 6)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	key, _ := base64.StdEncoding.DecodeString(testEncryptionKey)
+	s, err := openStore(path, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.close() })
+	if n := count(t, s, `SELECT count(*) FROM disks WHERE name = 'env-r-old' AND last_used_at = 20 AND vm = ''
+		AND organization_id IS NULL AND deleted_at IS NULL`); n != 1 {
+		t.Error("the Kept disk env-r-old is not free with its kept time as its last use and no key")
+	}
+	kept := time.UnixMicro(20)
+	if disks, err := s.disksToDelete(kept.Add(-time.Microsecond)); err != nil || len(disks) != 0 {
+		t.Errorf("before its kept time + the keep time, the disks to delete are %+v (%v), want none", disks, err)
+	}
+	disks, err := s.disksToDelete(kept)
+	if err != nil || len(disks) != 1 || disks[0].name != "env-r-old" || disks[0].run != "r-old" {
+		t.Errorf("at its kept time + the keep time, the disks to delete are %+v (%v), want env-r-old", disks, err)
+	}
+	if got := choose(t, s, "env-r-new", kept.Add(time.Hour)); got != "data-r-new" {
+		t.Errorf("the data disk of the next dev environment of the same person and branch is %s, want the new disk "+
+			"data-r-new: no VM gets a Kept disk", got)
 	}
 }
 

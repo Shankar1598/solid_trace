@@ -267,11 +267,13 @@ func (run *storedRun) asEnvironment(k MachineKind, p person, fresh bool) {
 }
 
 // maxVMName is the longest VM name: the limit of a Google Cloud instance
-// name.
+// or disk name.
 const maxVMName = 63
 
-func environmentVM(runID string) string {
-	name := []byte("env-" + strings.ToLower(runID))
+func environmentVM(runID string) string { return instanceName("env-", runID) }
+
+func instanceName(prefix, runID string) string {
+	name := []byte(prefix + strings.ToLower(runID))
 	for i, c := range name {
 		if (c < 'a' || c > 'z') && (c < '0' || c > '9') {
 			name[i] = '-'
@@ -289,13 +291,20 @@ func (c Config) environmentProblems() []string {
 	for _, setting := range []struct{ name, value, what string }{
 		{EnvEnvironmentCreate, c.EnvironmentCreate, "makes the VM {vm}"},
 		{EnvEnvironmentDelete, c.EnvironmentDelete, "deletes the VM {vm}"},
-		{EnvEnvironmentDiskDelete, c.EnvironmentDiskDelete, "deletes the kept disk {disk} of a VM"},
+		{EnvEnvironmentDiskDelete, c.EnvironmentDiskDelete, "deletes the data disk {disk}"},
 	} {
 		if setting.value == "" {
 			problems = append(problems, fmt.Sprintf("%s (the shell command that %s of a dev "+
 				"environment on the kind {kind}) is not set, and %s has the environment kinds %s", setting.name,
 				setting.what, EnvMachineKinds, strings.Join(kinds, ", ")))
 		}
+	}
+	if c.EnvironmentCreate != "" && !strings.Contains(c.EnvironmentCreate, "{data_disk}") {
+		problems = append(problems, fmt.Sprintf("%s does not name {data_disk}, and %s has the environment kinds %s. "+
+			"Each VM of a dev environment gets a data disk, and a create command with no {data_disk} makes a VM "+
+			"with no data disk. Change it as the upgrade note of the data disk in the changelog says, such as %q",
+			EnvEnvironmentCreate, EnvMachineKinds, strings.Join(kinds, ", "),
+			"environment-vm create {vm} {kind} {data_disk}"))
 	}
 	return problems
 }
@@ -308,16 +317,21 @@ func (c Config) environmentCommand(cmd vmCommand) (string, error) {
 		return "", fmt.Errorf("%s is not set: the Dispatcher cannot run the %s command of the %s %s", op.setting,
 			cmd.op, op.noun, cmd.target())
 	}
-	for _, name := range []struct{ what, value string }{{op.noun, cmd.target()}, {"machine kind", cmd.machineKind}} {
-		if !shellSafe.MatchString(name.value) {
+	type name struct{ what, value string }
+	names := []name{{op.noun, cmd.target()}, {"machine kind", cmd.machineKind}}
+	if cmd.op == vmCreate {
+		names = append(names, name{"data disk", cmd.dataDisk})
+	}
+	for _, n := range names {
+		if !shellSafe.MatchString(n.value) {
 			return "", fmt.Errorf("the %s %q is empty or has a character that is not a letter, a digit, - or _",
-				name.what, name.value)
+				n.what, n.value)
 		}
 	}
 	// An operator's create command can still name {previous_disk}: the
-	// Dispatcher gives a new VM no kept disk.
-	return strings.NewReplacer(op.word, cmd.target(), "{kind}", cmd.machineKind, "{previous_disk}", "").
-		Replace(template), nil
+	// Dispatcher gives a new VM no Kept disk, so it is empty.
+	return strings.NewReplacer(op.word, cmd.target(), "{kind}", cmd.machineKind, "{data_disk}", cmd.dataDisk,
+		"{previous_disk}", "").Replace(template), nil
 }
 
 var shellSafe = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
