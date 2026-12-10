@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
@@ -140,5 +141,15 @@ func TestTheZoneIsTheLastPartOfInstanceZoneOnGCEAndEmptyOtherwise(t *testing.T) 
 	if got := machineZone(context.Background(), gce, &log); got != "" ||
 		strings.Count(log.String(), "\n") != 1 || !strings.Contains(log.String(), "503") {
 		t.Errorf("with a metadata server that fails the zone is %q, and the log:\n%s", got, log.String())
+	}
+
+	log.Reset()
+	page := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, "<html><body>Welcome</body></html>")
+	}))
+	defer page.Close()
+	gce.metadataURL = page.URL
+	if got := machineZone(context.Background(), gce, &log); got != "" || strings.Count(log.String(), "\n") != 1 {
+		t.Errorf("with a 200 answer that is an HTML page the zone is %q, and the log:\n%s", got, log.String())
 	}
 }

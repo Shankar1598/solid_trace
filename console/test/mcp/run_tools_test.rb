@@ -264,7 +264,7 @@ class McpRunToolsTest < ActiveSupport::TestCase
     events = [ event(1, "2026-11-15T10:00:00Z", "created"), event(2, "2026-11-15T10:00:00Z", "queued"),
                event(3, "2026-11-15T10:00:00Z", "take_over", "run.started_interactive" => true),
                event(4, "2026-11-15T10:01:30Z", "execution_started", "execution.id" => "x1", "execution.vm" => "env-r1",
-                     "execution.form" => "interactive", "execution.attach" => "ssh env-r1 -t hc connect"),
+                     "execution.form" => "interactive", "execution.attach" => "ssh -t env-r1 sudo -u agent hc attach shell"),
                event(5, "2026-11-15T10:01:40Z", "start_step", "execution.id" => "x1", "step.name" => "cloned", "step.seconds" => 10.2),
                event(6, "2026-11-15T10:01:43Z", "start_step", "execution.id" => "x1", "step.name" => "setup returned", "step.seconds" => 13.1) ]
     ready = event(7, "2026-11-15T10:01:44Z", "start_step", "execution.id" => "x1", "step.name" => "shell ready", "step.seconds" => 14.0)
@@ -279,8 +279,8 @@ class McpRunToolsTest < ActiveSupport::TestCase
     ended = call_tool(:get_run, user: @user, run: "r1").json
 
     assert_equal %w[attach ready start_steps disks run], got.keys.first(5), "the attach command comes first"
-    assert_equal [ "ssh env-r1 -t hc connect", false ], starting.values_at("attach", "ready"), "the clone and the setup are done, the shell is not ready"
-    assert_equal [ "ssh env-r1 -t hc connect", true ], got.values_at("attach", "ready")
+    assert_equal [ "ssh -t env-r1 sudo -u agent hc attach shell", false ], starting.values_at("attach", "ready"), "the clone and the setup are done, the shell is not ready"
+    assert_equal [ "ssh -t env-r1 sudo -u agent hc attach shell", true ], got.values_at("attach", "ready")
     assert_equal [ [ "queued", "2026-11-15T10:00:00Z", nil ], [ "VM ready", "2026-11-15T10:01:30Z", 90 ], [ "cloned", "2026-11-15T10:01:40Z", 10 ],
                    [ "setup returned", "2026-11-15T10:01:43Z", 3 ], [ "shell ready", "2026-11-15T10:01:44Z", 1 ] ],
       got["start_steps"].map { |s| s.values_at("name", "time", "seconds") }
@@ -310,7 +310,7 @@ class McpRunToolsTest < ActiveSupport::TestCase
     stub_run("r1", summary("r1", state: "taken_over", closed: true, run_kind: "environment"),
       [ event(1, "2026-11-15T10:00:00Z", "queued"),
         event(2, "2026-11-15T10:01:30Z", "execution_started", "execution.id" => "x1", "execution.vm" => "env-r1",
-              "execution.form" => "interactive", "execution.attach" => "ssh env-r1 -t hc connect"),
+              "execution.form" => "interactive", "execution.attach" => "ssh -t env-r1 sudo -u agent hc attach shell"),
         event(3, "2026-11-15T10:01:44Z", "start_step", "execution.id" => "x1", "step.name" => "shell ready") ])
 
     got = call_tool(:get_run, user: @user, run: "r1").json
@@ -322,11 +322,11 @@ class McpRunToolsTest < ActiveSupport::TestCase
     stub_run("r1", summary("r1", state: "taken_over", active: true, run_kind: "environment"),
       [ event(1, "2026-11-15T10:00:00Z", "start_step", "execution.id" => "x0", "step.name" => "shell ready"),
         event(2, "2026-11-15T10:01:30Z", "execution_started", "execution.id" => "x1", "execution.vm" => "env-r1",
-              "execution.form" => "interactive", "execution.attach" => "ssh env-r1 -t hc connect") ])
+              "execution.form" => "interactive", "execution.attach" => "ssh -t env-r1 sudo -u agent hc attach shell") ])
 
     got = call_tool(:get_run, user: @user, run: "r1").json
 
-    assert_equal [ "ssh env-r1 -t hc connect", false ], got.values_at("attach", "ready"), "the shell of another Execution was ready"
+    assert_equal [ "ssh -t env-r1 sudo -u agent hc attach shell", false ], got.values_at("attach", "ready"), "the shell of another Execution was ready"
   end
 
   test "get_run gives a task Run its kind, and no attach command or start steps" do
@@ -382,11 +382,11 @@ class McpRunToolsTest < ActiveSupport::TestCase
         event(2, "2026-11-15T10:05:00Z", "execution_ended", "execution.id" => "x1", "execution.reason" => "taken over"),
         event(3, "2026-11-15T10:05:01Z", "take_over", "actor.name" => "Bo"),
         event(4, "2026-11-15T10:05:02Z", "execution_started", "execution.id" => "x2", "execution.vm" => "vm-a",
-              "execution.form" => "interactive", "execution.attach" => "ssh vm-a -t hc connect") ])
+              "execution.form" => "interactive", "execution.attach" => "ssh -t vm-a sudo -u agent hc attach take-over") ])
 
     got = call_tool(:get_run, user: @user, run: "r1")
 
-    assert_equal [ [ "x1", "headless", nil ], [ "x2", "interactive", "ssh vm-a -t hc connect" ] ],
+    assert_equal [ [ "x1", "headless", nil ], [ "x2", "interactive", "ssh -t vm-a sudo -u agent hc attach take-over" ] ],
       got.json["executions"].map { |e| e.values_at("id", "form", "attach") }
   end
 

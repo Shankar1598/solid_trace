@@ -15,6 +15,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
@@ -604,11 +605,12 @@ const (
 // the Execution runs on (its VM, its zone on GCE, "" off GCE) and the run
 // user. With the Execution's terminal, the Dispatcher puts them in its
 // Take-over setting to make the Execution's Attach. The wrapper sends only
-// these names, never a command: the agent can change what the wrapper
-// sends. A wrapper from before MCP
-// servers in Runs does not send KnowsMCPServers: it gives the agent no
-// server of Task.MCPServers. A wrapper from before Run Logs does not send
-// KnowsLogs: it gets no Task.Logs.
+// these names, never a command, because the agent can change what the
+// wrapper sends. Each name is empty or a PlaceName.
+//
+// A wrapper from before MCP servers in Runs does not send KnowsMCPServers:
+// it gives the agent no server of Task.MCPServers. A wrapper from before
+// Run Logs does not send KnowsLogs: it gets no Task.Logs.
 type TaskRequest struct {
 	VM              string `json:"vm,omitempty"`
 	Zone            string `json:"zone,omitempty"`
@@ -616,6 +618,17 @@ type TaskRequest struct {
 	KnowsMCPServers bool   `json:"knows_mcp_servers,omitempty"`
 	KnowsLogs       bool   `json:"knows_logs,omitempty"`
 }
+
+// PlaceName tells if name can be a VM, zone or run user name of a
+// TaskRequest: at most 255 letters, digits, '.', '_' and '-', and the first
+// is a letter or a digit. A person's CLI runs the attach command with these
+// names in it, so a name is never a shell word or an option. The Dispatcher
+// refuses a request with another name, and the wrapper does not send one.
+func PlaceName(name string) bool {
+	return len(name) <= 255 && placeName.MatchString(name)
+}
+
+var placeName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
 // TaskLogs is where the wrapper sends an Execution's Run Logs: the
 // output of the machine's containers and of the files that Files
@@ -651,8 +664,8 @@ const (
 
 // The default limits of a dev environment's Execution. The factory
 // file's [environment] can change them. A dev environment is idle when no
-// person is attached to it (no hc attach or hc connect) and no login session is open
-// on its VM.
+// person is attached to it (no hc attach or hc connect) and no login
+// session is open on its VM.
 const (
 	DefaultEnvironmentIdleLimit  = time.Hour
 	DefaultEnvironmentTotalLimit = 12 * time.Hour

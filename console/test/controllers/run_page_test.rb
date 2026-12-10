@@ -132,7 +132,7 @@ class RunPageTest < ActionDispatch::IntegrationTest
   end
 
   test "a taken-over Run shows its VM and the attach command, and the take-over's Execution is interactive" do
-    attach = "docker exec -i -u engineer factory-local-agent-machine-1 sudo -u agent hc connect"
+    attach = "docker exec -it -u engineer factory-local-agent-machine-1 sudo -u agent hc attach take-over"
     place = { "execution.vm" => "agent-machine-1", "execution.attach" => attach }
     list = events(last_state: "running").first(4) + [
       event(5, "2026-10-03T11:00:00Z", "execution_ended", "running", "execution.id" => "x1", "execution.vm" => "agent-machine-1",
@@ -154,7 +154,7 @@ class RunPageTest < ActionDispatch::IntegrationTest
   end
 
   test "a Run that a take-over queued shows the VM and the attach command of its take-over Execution" do
-    attach = "docker exec -i -u engineer factory-local-agent-machine-2 sudo -u agent hc connect"
+    attach = "docker exec -it -u engineer factory-local-agent-machine-2 sudo -u agent hc attach take-over"
     dee = { kind: "person", id: "12", name: "Dee" }
     list = events + [
       event(7, "2026-10-03T11:00:00Z", "take_over", "queued", actor: dee, "run.continued_from" => "done"),
@@ -186,7 +186,7 @@ class RunPageTest < ActionDispatch::IntegrationTest
   end
 
   test "a dev environment shows its attach command, VM, machine kind and start steps, and no take-over, report or hand-back" do
-    attach = "docker exec -i -u engineer env-run_1 sudo -u agent hc connect"
+    attach = "ssh -t env-run_1 sudo -u agent hc attach shell"
     ana = { kind: "person", id: "7", name: "Ana" }
     list = [
       event(1, "2026-10-03T10:00:00Z", "created", "queued"),

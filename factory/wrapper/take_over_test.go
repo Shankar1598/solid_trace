@@ -586,6 +586,58 @@ func TestAnHcCoreOutsideTheExecutionsCgroupIsKilledAndTheTakeOverStartsItsOwnCor
 	}
 }
 
+// terminalControl is a control sequence of a terminal: CSI, OSC or one
+// escape and one letter.
+var terminalControl = regexp.MustCompile(`\x1b(\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(\x07|\x1b\\)|[@-Z\\-_])`)
+
+// attachAsPerson runs command as the person, in a pseudo-terminal of 200
+// columns and 50 rows, until the screen shows want. Then it stops the
+// command, as a person who closes the terminal does.
+func attachAsPerson(t *testing.T, command, want string) {
+	t.Helper()
+	var screen lockedBuilder
+	cmd := exec.Command("runuser", "-u", "engineer", "--",
+		"script", "-qfec", "stty cols 200 rows 50; exec "+command, "/dev/null")
+	cmd.Env = append(os.Environ(), "TERM=xterm-256color")
+	cmd.Stdout, cmd.Stderr = &screen, &screen
+	// script stops at the end of its input, so the input stays open
+	// until the end of the test.
+	input, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("%s: %v", command, err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	defer func() {
+		cmd.Process.Signal(syscall.SIGTERM)
+		input.Close()
+		select {
+		case <-done:
+		case <-time.After(10 * time.Second):
+			cmd.Process.Kill()
+			<-done
+		}
+	}()
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(200 * time.Millisecond) {
+		shown := terminalControl.ReplaceAllString(screen.String(), "")
+		if strings.Contains(shown, want) {
+			return
+		}
+		select {
+		case err := <-done:
+			done <- err
+			t.Fatalf("%s ended (%v) before the screen showed %s:\n%q", command, err, want, shown)
+		default:
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("after 30 s the screen of %s does not show %s:\n%q", command, want, shown)
+		}
+	}
+}
+
 func connectAsPerson(t *testing.T, connect, method string, params map[string]any) (json.RawMessage, error) {
 	t.Helper()
 	request, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
@@ -696,11 +748,13 @@ func TestATakeOverOnTheAgentMachineRunsTheRealHcCoreThatAPersonAttachesTo(t *tes
 	id := inToolCallRun(t, env, ana)
 	vm, attach := takeOverCLI(t, env, ana, id)
 	runUser := env.Runner.RunUser()
-	if attach != "docker exec -it -u engineer "+vm+" sudo -u "+runUser.Username+" hc attach take-over" {
+	onMachine := "docker exec -it -u engineer " + vm + " "
+	if attach != onMachine+"sudo -u "+runUser.Username+" hc attach take-over" {
 		t.Fatalf("the attach command is %q", attach)
 	}
-	// hc attach needs a person's terminal: the test reads the core with
-	// the protocol of hc connect, as the same user.
+	// The test runs the part of the attach command that runs on the
+	// machine, as a person does. It reads the core with the protocol of
+	// hc connect, as the same user, to find the core's processes.
 	connect := "sudo -u " + runUser.Username + " hc connect"
 	run := takeOverRuns(t, env, ana, id)
 	takeOver := run.Executions[1]
@@ -783,6 +837,12 @@ func TestATakeOverOnTheAgentMachineRunsTheRealHcCoreThatAPersonAttachesTo(t *tes
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
+	attachAsPerson(t, strings.TrimPrefix(attach, onMachine), `"subtype":"init"`)
+	waitUntil(t, "the attach ended", func() bool {
+		return !slices.ContainsFunc(runUserHCOutside(t, runUser.Uid, nil), func(p string) bool {
+			return strings.HasSuffix(p, " attach take-over")
+		})
+	})
 	if _, err := connectAsPerson(t, connect, "terminal.send", map[string]any{"terminal": terminal, "text": "/exit"}); err != nil {
 		t.Fatal(err)
 	}

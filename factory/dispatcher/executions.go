@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -93,17 +92,17 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 		writeProblem(w, http.StatusConflict, errEnded.Error())
 		return
 	}
-	var place dispatcherapi.TaskRequest
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody)).Decode(&place); err != nil {
+	var request dispatcherapi.TaskRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody)).Decode(&request); err != nil {
 		writeProblem(w, http.StatusBadRequest, "the body must be a JSON object with vm, zone and run_user")
 		return
 	}
-	if problem := checkPlace(place); problem != "" {
+	if problem := checkPlace(request); problem != "" {
 		writeProblem(w, http.StatusBadRequest, problem)
 		return
 	}
-	at := placeOf(place, e)
-	if err := d.store.setPlace(e.id, at, at.attach(d.config.takeOverAttach())); err != nil {
+	machine := placeOf(request, e)
+	if err := d.store.setPlace(e.id, machine, machine.attach(d.config.takeOverAttach())); err != nil {
 		d.serverError(w, "keep the Execution's machine", err)
 		return
 	}
@@ -159,13 +158,13 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 		d.serverError(w, "read the Execution's factory file", err)
 		return
 	}
-	if len(file.mcpServersOf(e.kind)) > 0 && !place.KnowsMCPServers {
+	if len(file.mcpServersOf(e.kind)) > 0 && !request.KnowsMCPServers {
 		d.endByDispatcher(e.id, wrapperDoesNotKnowMCPServers, nil)
 		writeProblem(w, http.StatusConflict, wrapperDoesNotKnowMCPServers)
 		return
 	}
 	logs, logsNotSent := file.logsOf(e.kind), ""
-	if logs != nil && !place.KnowsLogs {
+	if logs != nil && !request.KnowsLogs {
 		logs, logsNotSent = nil, wrapperDoesNotKnowLogs
 	}
 	servers, serverSecrets, err := d.store.resolveMCPServers(e.organizationID, e.projectID, file.mcpServersOf(e.kind))
@@ -327,16 +326,9 @@ func (d *Dispatcher) forgeAccess(e storedExecution, name string) (forgeAccess, e
 	return forgeAccess{user: d.bitbucket(c).GitUser(), token: c.token}, nil
 }
 
-const maxPlace = 255
-
-// placeName is a VM, zone or run user name. A person's CLI runs the attach
-// command with these names in it, so a name is never a shell word or an
-// option.
-var placeName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
-
 func checkPlace(p dispatcherapi.TaskRequest) string {
 	for _, v := range []string{p.VM, p.Zone, p.RunUser} {
-		if v != "" && (len(v) > maxPlace || !placeName.MatchString(v)) {
+		if v != "" && !dispatcherapi.PlaceName(v) {
 			return "vm, zone and run_user must each be empty or a name of at most 255 letters, digits, " +
 				"'.', '_' and '-' that starts with a letter or a digit"
 		}

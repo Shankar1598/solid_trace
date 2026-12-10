@@ -9,6 +9,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/solidtrace/cli/dispatcherapi"
 )
 
 type machineNotice interface {
@@ -80,17 +82,23 @@ func (m metadataClient) get(ctx context.Context, path string, query url.Values, 
 
 // machineZone is the GCE zone of the machine, from instance/zone
 // (projects/<number>/zones/<zone>), and "" off GCE. A failure does not stop
-// the Execution: the zone is "", and the log has one line.
+// the Execution: the zone is "", and the log has one line. A zone that is
+// not a dispatcherapi.PlaceName is a failure too, because the Dispatcher
+// refuses a task call with that zone.
 func machineZone(ctx context.Context, cfg config, log io.Writer) string {
 	if cfg.machineNotice != noticeGCE {
 		return ""
 	}
 	value, _, err := newMetadataClient(cfg.metadataURL).get(ctx, "instance/zone", nil, metadataWait)
+	zone := value[strings.LastIndexByte(value, '/')+1:]
+	if err == nil && !dispatcherapi.PlaceName(zone) {
+		err = fmt.Errorf("instance/zone %.80q has no zone name at its end", value)
+	}
 	if err != nil {
 		fmt.Fprintf(log, "wrapper: the machine's zone: %v (the attach command has no zone)\n", err)
 		return ""
 	}
-	return value[strings.LastIndexByte(value, '/')+1:]
+	return zone
 }
 
 // gceNotice is GCE's instance/preempted: TRUE when the machine will be

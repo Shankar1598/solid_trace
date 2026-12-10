@@ -108,3 +108,88 @@ func TestTheTaskCallRefusesANameThatIsNotOnlyANameAndKeepsTheAttachCommand(t *te
 		t.Errorf("the Execution is %+v (%v), want the VM agent-1 and the setting with its names", executions, err)
 	}
 }
+
+func TestWithNoTakeOverSettingTheTaskCallAndTheTakeOverUseTheDefault(t *testing.T) {
+	w := newAdminWorld(t)
+	handBackPeople(w)
+	d, now := w.d, w.clock()
+	if d.config.TakeOverAttach != "" {
+		t.Fatalf("the test needs no Take-over setting, not %q", d.config.TakeOverAttach)
+	}
+	if err := d.store.saveSettings("7", "42", "shop", dispatcherapi.SaveFactorySettings{
+		Repository: "bitbucket.org/example/shop", BaseBranch: "main"}, "", nil, person{id: "1", email: "ana@example.com"}, now); err != nil {
+		t.Fatal(err)
+	}
+	attachOf := func(run, execution string) string {
+		t.Helper()
+		executions, err := d.store.executionsOf(run)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range executions {
+			if e.ID == execution {
+				return e.Attach
+			}
+		}
+		t.Fatalf("the Run %s has no Execution %s: %+v", run, execution, executions)
+		return ""
+	}
+	taskCall := func(id string) {
+		t.Helper()
+		e, err := d.store.execution(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rec := httptest.NewRecorder()
+		d.task(rec, httptest.NewRequest("POST", "/task", strings.NewReader(`{"vm": "agent-1", "run_user": "agent"}`)), e)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("the task call of %s: %d %s", id, rec.Code, rec.Body)
+		}
+	}
+
+	insertStartedRun(t, d.store, "r1", dispatcherapi.RunTask, now)
+	if ok, err := d.store.addExecution("r1", "e-1", now); !ok || err != nil {
+		t.Fatalf("add the Execution: %v %v", ok, err)
+	}
+	if _, err := d.store.startExecution("e-1", now, defaultLimits, logsStart{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.store.db.Exec(`UPDATE executions SET workload = 'w-1' WHERE id = 'e-1'`); err != nil {
+		t.Fatal(err)
+	}
+	taskCall("e-1")
+	req := httptest.NewRequest(http.MethodPost, dispatcherapi.Path+"/runs/r1/take-over", nil)
+	req.Header.Set("Authorization", "Bearer stk_ana")
+	rec := httptest.NewRecorder()
+	d.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("the take-over: %d %s", rec.Code, rec.Body)
+	}
+	executions, err := d.store.executionsOf("r1")
+	if err != nil || len(executions) != 2 {
+		t.Fatalf("after the take-over the Run has the Executions %+v (%v), want the headless one and the take-over", executions, err)
+	}
+	takeOver := executions[0].ID
+	if takeOver == "e-1" {
+		takeOver = executions[1].ID
+	}
+	if got := attachOf("r1", takeOver); got != "ssh -t agent-1 sudo -u agent hc attach take-over" {
+		t.Errorf("the take-over's attach command from the take-over is %q", got)
+	}
+	taskCall(takeOver)
+	if got := attachOf("r1", takeOver); got != "ssh -t agent-1 sudo -u agent hc attach take-over" {
+		t.Errorf("the take-over's attach command from its task call is %q", got)
+	}
+
+	if err := d.store.setPersonForgeToken("7", "1", "ATATT-ana", dispatcherapi.Committer{Name: "Ana", Email: "ana@example.com"}, now); err != nil {
+		t.Fatal(err)
+	}
+	insertStartedRun(t, d.store, "env1", dispatcherapi.RunEnvironment, now)
+	if ok, err := d.store.addExecution("env1", "e-env", now); !ok || err != nil {
+		t.Fatalf("add the dev environment's Execution: %v %v", ok, err)
+	}
+	taskCall("e-env")
+	if got := attachOf("env1", "e-env"); got != "ssh -t agent-1 sudo -u agent hc attach shell" {
+		t.Errorf("the dev environment's attach command is %q", got)
+	}
+}
