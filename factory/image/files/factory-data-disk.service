@@ -1,5 +1,6 @@
-# The mount of a dev environment's data disk (factory/image/agent-vm.sh). Nomad requires it: a
-# data disk that does not mount stops Nomad on the VM.
+# The mount of a dev environment's data disk (factory/image/agent-vm.sh). It starts at boot,
+# containerd and Docker want it, and Nomad requires it: a data disk that does not mount stops
+# Nomad on the VM.
 [Unit]
 Description=Mount the data disk of a dev environment
 Wants=network-online.target
@@ -12,3 +13,6 @@ RemainAfterExit=yes
 ExecStart=/usr/local/sbin/factory-data-disk
 StandardOutput=journal+console
 StandardError=journal+console
+
+[Install]
+WantedBy=multi-user.target

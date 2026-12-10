@@ -230,16 +230,24 @@ nomad_settings() {
 }
 
 # The data disk of a dev environment's VM: a boot unit mounts it before containerd, Docker and
-# Nomad, and Nomad requires the unit, so a data disk that does not mount stops Nomad. On a VM
-# with no data disk, the unit mounts nothing.
+# Nomad. The unit starts at boot by itself (multi-user.target wants it), and containerd and
+# Docker want it and start after it, also when Nomad starts later. Nomad requires the unit, so
+# a data disk that does not mount stops Nomad. On a VM with no data disk, the unit mounts
+# nothing. The link in multi-user.target.wants is what "systemctl enable" makes; the recipe
+# makes it itself, because a container of the image test has no systemd.
 data_disk() {
   put "$here/files/factory-data-disk" /usr/local/sbin/factory-data-disk 755
   put "$here/files/factory-data-disk.service" /etc/systemd/system/factory-data-disk.service 644
-  install -d -o root -g root -m 755 /etc/systemd/system/nomad.service.d
-  printf '%s\n' '# The data disk of a dev environment (factory/image/agent-vm.sh).' '[Unit]' \
-    'Requires=factory-data-disk.service' 'After=factory-data-disk.service' \
-    >/etc/systemd/system/nomad.service.d/factory-data-disk.conf
-  chmod 644 /etc/systemd/system/nomad.service.d/factory-data-disk.conf
+  install -d -o root -g root -m 755 /etc/systemd/system/multi-user.target.wants
+  ln -sfn /etc/systemd/system/factory-data-disk.service \
+    /etc/systemd/system/multi-user.target.wants/factory-data-disk.service
+  for unit in containerd:Wants docker:Wants nomad:Requires; do
+    install -d -o root -g root -m 755 "/etc/systemd/system/${unit%%:*}.service.d"
+    printf '%s\n' '# The data disk of a dev environment (factory/image/agent-vm.sh).' '[Unit]' \
+      "${unit#*:}=factory-data-disk.service" 'After=factory-data-disk.service' \
+      >"/etc/systemd/system/${unit%%:*}.service.d/factory-data-disk.conf"
+    chmod 644 "/etc/systemd/system/${unit%%:*}.service.d/factory-data-disk.conf"
+  done
 }
 
 factory_binaries() {
