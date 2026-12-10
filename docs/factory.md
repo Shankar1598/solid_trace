@@ -205,7 +205,7 @@ The command prints the Run's id and its link in Console. On the Run's page, the 
 
 The agent of a task Run can use remote MCP servers, such as Linear's or Notion's. It uses a token that an Admin keeps for the Project. For example, a person puts a plan in a Linear issue or a Notion page, and starts a Run that reads it. The agent then updates the issue or the page as it works.
 
-1. An Admin sets the token as a **Run secret** of the Project. The value goes on stdin, and nobody can read it back:
+1. An Admin sets the token as a **Run secret** of the Project. The value goes on stdin, and the Dispatcher never gives it back:
 
    ```sh
    solidtrace projects secrets set my-project LINEAR_TOKEN < linear-api-key-file
@@ -235,7 +235,7 @@ The agent of a task Run can use remote MCP servers, such as Linear's or Notion's
 
 Each task Run of the Project gets the servers, whatever started it. A person, a schedule, a tracker ticket, an Issue, a Monitor or a Webhook sender can start it. A take-over gets the same servers. A dev environment gets none. If a server names a Run secret that the Project does not have, the Run fails at its start with the reason.
 
-**Give each secret the least access.** Text from outside can steer a Run's agent. An Issue, a Log, a tracker ticket or a webhook can tell it to do a thing with its tools. So give the agent a Linear API key of a bot user that sees only the agent's team. Give it a Notion MCP token of a workspace that holds only what agents need. The agent can read the values, because they are in its MCP configuration.
+**Give each secret the least access.** Text from outside can steer a Run's agent. An Issue, a Log, a tracker ticket or a webhook can tell it to do a thing with its tools. So give the agent a Linear API key of a bot user that sees only the agent's team. Give it a Notion MCP token of a workspace that holds only what agents need. The agent can read the values, because they are in its MCP configuration. So can each member who starts a Run of the Project or takes one over: a take-over's terminal runs as the agent's user on the Run's VM. Give a secret no more access than you give each member of the Organization.
 
 **The mask.** Before the wrapper sends text out of the agent VM, it changes each character of each value to `*`. The length stays the same. The mask applies to:
 
