@@ -13,7 +13,9 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-var projectSlug = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
+// projectSlug matches each slug that Console makes from a Project's name
+// (Rails' parameterize), such as run-logs or _run-logs.
+var projectSlug = regexp.MustCompile(`^[a-z0-9_]([a-z0-9_-]*[a-z0-9_])?$`)
 
 type logsTOML struct {
 	Project *string  `toml:"project"`
@@ -56,11 +58,58 @@ func parseLogs(in *logsTOML) (*dispatcherapi.TaskLogs, string) {
 				"such as log/test.log", f)
 		case slices.Contains(strings.Split(f, "/"), ".."):
 			return nil, fmt.Sprintf("logs.files: %q has a .. element; give a path in the checkout, such as log/test.log", f)
-		case globErr != nil:
+		case globErr != nil || !vectorGlob(f):
 			return nil, fmt.Sprintf("logs.files: %q is not a valid glob; give a path or a glob such as log/*.log", f)
+		case strings.Contains(f, "**") && !recursiveGlob(f):
+			return nil, fmt.Sprintf("logs.files: %q has ** in a part of the path with other characters; "+
+				"** must be a whole part, such as log/**/*.log", f)
 		}
 	}
 	return &dispatcherapi.TaskLogs{Project: project, Key: key, Files: in.Files}, ""
+}
+
+// vectorGlob is false for a glob that Vector refuses for a reason other
+// than **: three or more * in a row, or a [ with no ] after one character.
+// These are the rules of the Rust glob crate (0.3), which Vector uses.
+func vectorGlob(f string) bool {
+	r := []rune(f)
+	for i := 0; i < len(r); i++ {
+		switch r[i] {
+		case '*':
+			n := 0
+			for i < len(r) && r[i] == '*' {
+				i, n = i+1, n+1
+			}
+			if n > 2 {
+				return false
+			}
+			i--
+		case '[':
+			// The first character of a class can be ], and ! at the start
+			// negates it.
+			first := i + 1
+			if first < len(r) && r[first] == '!' {
+				first++
+			}
+			end := slices.Index(r[min(first+1, len(r)):], ']')
+			if first >= len(r) || end < 0 {
+				return false
+			}
+			i = first + 1 + end
+		}
+	}
+	return true
+}
+
+// recursiveGlob is true when each ** of f is a whole part of the path, as
+// the Rust glob crate needs.
+func recursiveGlob(f string) bool {
+	for _, part := range strings.Split(f, "/") {
+		if strings.Contains(part, "**") && part != "**" {
+			return false
+		}
+	}
+	return true
 }
 
 // resolveLogs gives logs with its key changed from ${NAME} to the value

@@ -3,13 +3,20 @@ package dispatcher
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/solidtrace/cli/dispatcherapi"
+	"github.com/solidtrace/factory/internal/factorytest/testvector"
 )
 
 const logsKey = "st_run-logs-key-value"
@@ -102,7 +109,9 @@ func TestALogsTableThatIsNotValidFailsTheFactoryFile(t *testing.T) {
 		logs(good + "files = [\"log/test.log \"]\n"):        `logs.files: "log/test.log " has a space at its start or end`,
 		logs(good + "files = [\"log/[a.log\"]\n"):           `logs.files: "log/[a.log" is not a valid glob`,
 		logs(good + "files = [\"log/*.log\\\\\"]\n"):        `logs.files: "log/*.log\\" is not a valid glob`,
-		logs(good + "url = \"https://example.com\"\n"):      "unknown key logs.url; the keys are",
+		logs("project = \"-run-logs\"\nkey = \"${RUN_LOGS_KEY}\"\n"): `logs.project must be the slug of a Project, ` +
+			`such as run-logs, not "-run-logs"`,
+		logs(good + "url = \"https://example.com\"\n"): "unknown key logs.url; the keys are",
 	} {
 		if _, problem := d.parseFactoryFile([]byte(body)); !strings.Contains(problem, want) {
 			t.Errorf("%q: the problem is %q, want %q", body, problem, want)
@@ -112,6 +121,130 @@ func TestALogsTableThatIsNotValidFailsTheFactoryFile(t *testing.T) {
 		"and [logs] project, key and files") {
 		t.Errorf("the unknown key problem is %q, want the [logs] keys in the list", problem)
 	}
+}
+
+func TestTheLogsProjectCanBeEachSlugThatConsoleMakes(t *testing.T) {
+	d := &Dispatcher{}
+	// Console makes these from the names "_Run Logs", "Run Logs_" and "Run 2".
+	for _, slug := range []string{"_run-logs", "run-logs_", "run-2"} {
+		f, problem := d.parseFactoryFile([]byte("[logs]\nproject = \"" + slug + "\"\nkey = \"${RUN_LOGS_KEY}\"\n"))
+		if problem != "" || f.Logs == nil || f.Logs.Project != slug {
+			t.Errorf("project = %q gives the Logs %+v (%q), want the Project %s", slug, f.Logs, problem, slug)
+		}
+	}
+}
+
+// vectorGlobs are globs that the Factory file accepts, and globs that it
+// refuses because Vector 0.63.0 refuses them.
+var vectorGlobs = struct{ accepted, refused []string }{
+	accepted: []string{"log/test.log", "tmp/**/*.log", "./log/a..b.log", "**/*.log", "log/**", "log/?.log",
+		"log/[!a].log", "log/[a-c]*.log"},
+	refused: []string{"log/**.log", "**.log", "log/test**", "tmp/a**/x.log", "log/***.log", "log/[!].log"},
+}
+
+func TestAGlobThatVectorRefusesIsAnErrorOfTheFactoryFile(t *testing.T) {
+	d := &Dispatcher{}
+	parse := func(glob string) (*factoryFile, string) {
+		f, problem := d.parseFactoryFile([]byte("[logs]\nproject = \"run-logs\"\nkey = \"${RUN_LOGS_KEY}\"\nfiles = [\"" +
+			glob + "\"]\n"))
+		return &f, problem
+	}
+	for _, glob := range vectorGlobs.accepted {
+		if f, problem := parse(glob); problem != "" || f.Logs == nil || !slices.Equal(f.Logs.Files, []string{glob}) {
+			t.Errorf("files = [%q] gives %q, want no problem", glob, problem)
+		}
+	}
+	for _, glob := range vectorGlobs.refused {
+		want := fmt.Sprintf("logs.files: %q is not a valid glob", glob)
+		if strings.Contains(glob, "**") && !strings.Contains(glob, "***") {
+			want = fmt.Sprintf("logs.files: %q has ** in a part of the path with other characters; "+
+				"** must be a whole part, such as log/**/*.log", glob)
+		}
+		if _, problem := parse(glob); !strings.Contains(problem, want) {
+			t.Errorf("files = [%q] gives %q, want %q", glob, problem, want)
+		}
+	}
+}
+
+// TestTheRealVectorLoadsEachGlobThatTheFactoryFileAccepts runs the Vector
+// of the agent VM on the globs of vectorGlobs.
+func TestTheRealVectorLoadsEachGlobThatTheFactoryFileAccepts(t *testing.T) {
+	program := os.Getenv(testvector.Env)
+	if program == "" {
+		t.Skipf("no %s: this test runs the real Vector", testvector.Env)
+	}
+	if out := vectorOnGlobs(t, program, vectorGlobs.accepted); strings.Contains(out, "panicked") ||
+		!strings.Contains(out, "Found new file to watch") {
+		t.Errorf("Vector does not load the globs %q:\n%s", vectorGlobs.accepted, out)
+	}
+	var wg sync.WaitGroup
+	for _, glob := range vectorGlobs.refused {
+		wg.Go(func() {
+			if out := vectorOnGlobs(t, program, []string{glob}); !strings.Contains(out, "PatternError") {
+				t.Errorf("Vector loads the glob %q, which the Factory file refuses:\n%s", glob, out)
+			}
+		})
+	}
+	wg.Wait()
+}
+
+// vectorOnGlobs runs Vector with a file source of globs in a checkout
+// that has log/test.log. It gives the output of Vector after Vector found
+// a file or stopped on a glob, or after 10 s.
+func vectorOnGlobs(t *testing.T, program string, globs []string) string {
+	checkout := t.TempDir()
+	if err := os.Mkdir(filepath.Join(checkout, "log"), 0o755); err == nil {
+		err = os.WriteFile(filepath.Join(checkout, "log", "test.log"), []byte("a line\n"), 0o644)
+	}
+	include := make([]string, len(globs))
+	for i, glob := range globs {
+		include[i] = filepath.Join(checkout, glob)
+	}
+	config, err := json.Marshal(map[string]any{"data_dir": t.TempDir(),
+		"sources": map[string]any{"files": map[string]any{"type": "file", "include": include}},
+		"sinks":   map[string]any{"none": map[string]any{"type": "blackhole", "inputs": []string{"files"}}}})
+	path := filepath.Join(t.TempDir(), "vector.json")
+	if err == nil {
+		err = os.WriteFile(path, config, 0o600)
+	}
+	if err != nil {
+		t.Error(err)
+		return ""
+	}
+	var out lockedBuffer
+	cmd := exec.Command(program, "--config", path)
+	cmd.Stdout, cmd.Stderr = &out, &out
+	if err := cmd.Start(); err != nil {
+		t.Error(err)
+		return ""
+	}
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		if text := out.String(); strings.Contains(text, "Found new file to watch") || strings.Contains(text, "panicked") {
+			// A glob after the first one can still stop Vector.
+			time.Sleep(500 * time.Millisecond)
+			break
+		}
+	}
+	_ = cmd.Process.Kill()
+	_ = cmd.Wait()
+	return out.String()
+}
+
+type lockedBuffer struct {
+	mu sync.Mutex
+	b  strings.Builder
+}
+
+func (l *lockedBuffer) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *lockedBuffer) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
 }
 
 func TestTheTaskGivesTheLogsWithTheValueOfTheRunSecretAndTheRunShowsTheProject(t *testing.T) {
