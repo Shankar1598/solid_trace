@@ -292,6 +292,9 @@ type Execution struct {
 	// ready for a person to attach (StepReady). nil: not yet, or not a
 	// dev environment.
 	ReadyAt *time.Time `json:"ready_at,omitempty"`
+	// LogsProject is the slug of the Project that gets the Execution's Run
+	// Logs ("": the Execution sends none).
+	LogsProject string `json:"logs_project,omitempty"`
 }
 
 // Report outcomes.
@@ -435,9 +438,14 @@ type Task struct {
 	// secret NAME. Each task Run gets them, whatever started it; a dev
 	// environment gets none. No server has the name solidtrace.
 	MCPServers []MCPServer `json:"mcp_servers,omitempty"`
-	// Secrets are the values of the Run secrets that MCPServers use, each
-	// value one time. The wrapper keeps each value out of what it uploads.
+	// Secrets are the values of the Run secrets that MCPServers and Logs
+	// use, each value one time. The wrapper keeps each value out of what it
+	// uploads.
 	Secrets []string `json:"secrets,omitempty"`
+	// Logs is the [logs] table of the factory file, with the key changed
+	// to the value of its Run secret. nil: no [logs], a dev environment,
+	// or a wrapper from before Run Logs.
+	Logs *TaskLogs `json:"logs,omitempty"`
 	// Limits are the Execution's time limits: the factory file's, or the
 	// defaults.
 	Limits Limits `json:"limits"`
@@ -587,11 +595,27 @@ const WrapperLost = "wrapper lost"
 // TaskRequest is the body of the wrapper's task call: the machine that
 // the Execution runs on, and the command that attaches a person to a
 // take-over there. A wrapper from before MCP servers in Runs does not send
-// KnowsMCPServers: it gives the agent no server of Task.MCPServers.
+// KnowsMCPServers: it gives the agent no server of Task.MCPServers. A
+// wrapper from before Run Logs does not send KnowsLogs: it gets no
+// Task.Logs.
 type TaskRequest struct {
 	VM              string `json:"vm,omitempty"`
 	Attach          string `json:"attach,omitempty"`
 	KnowsMCPServers bool   `json:"knows_mcp_servers,omitempty"`
+	KnowsLogs       bool   `json:"knows_logs,omitempty"`
+}
+
+// TaskLogs is where the wrapper sends an Execution's Run Logs: the
+// output of the machine's containers and of the files that Files
+// matches.
+type TaskLogs struct {
+	// Project is the slug of the Project that gets the Logs.
+	Project string `json:"project"`
+	// Key is a key of Project. The factory file gives the Run secret
+	// that holds it, as ${NAME}.
+	Key string `json:"key"`
+	// Files are globs of paths relative to the checkout.
+	Files []string `json:"files,omitempty"`
 }
 
 // EndAnswer is the Dispatcher's answer to an end call. TakeOver is the id
