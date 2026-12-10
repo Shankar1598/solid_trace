@@ -12,7 +12,11 @@ class RunView
   DETAILS = {
     "message_accepted" => "message.text", "interrupt" => "message.text", "execution_ended" => "execution.reason",
     "report" => "report.outcome", "pr_opened" => "run.pr.url", "pr_outcome" => "run.pr.outcome",
+    "logs_not_sent" => "logs.reason",
   }.freeze
+  # The Run Logs' times come from the agent VM's clock, and the last ones
+  # arrive after the Run's last event.
+  LOGS_MARGIN = 1.minute
 
   attr_reader :organization, :id
 
@@ -94,7 +98,7 @@ class RunView
 
       e = by_id[a["execution.id"]] ||= { id: a["execution.id"], start: nil, end: nil, reason: nil, exit_code: nil,
                                          account: nil, vm: nil, form: "headless", attach: nil, duration_seconds: nil,
-                                         lost: false }
+                                         lost: false, logs_project: nil }
       e[:account] = a["execution.account"].presence || e[:account]
       e[:vm] = a["execution.vm"].presence || e[:vm]
       e.merge!(execution_form(a))
@@ -103,6 +107,7 @@ class RunView
         e[:reason] ||= a["machine_lost.reason"].presence
       elsif kind == "execution_started"
         e[:start] = log["time"]
+        e[:logs_project] = a["logs.project"].presence
       else
         e[:end] = log["time"]
         e[:reason] = a["execution.reason"].presence
@@ -113,6 +118,19 @@ class RunView
       e[:duration_seconds] = (Time.iso8601(e[:end]) - Time.iso8601(e[:start])).round if e[:start] && e[:end]
       e[:live] = !!e[:start] && e[:end].nil? && !e[:lost] && !run["closed"]
     end
+  end
+
+  # The Project, the Query and the range that read the Run Logs of the
+  # Run's newest Execution that sent some. nil: no Execution sent any.
+  def self.logs(run, events)
+    executions = executions(run, events).select { |e| e[:start] }
+    sent = executions.select { |e| e[:logs_project] }
+    return nil if sent.empty?
+
+    last = events.last&.dig("time")
+    to = executions.any? { |e| e[:live] } || last.nil? ? Time.current : Time.iso8601(last)
+    { project: sent.last[:logs_project], query: "where run_id == \"#{run['id']}\"",
+      from: (Time.iso8601(sent.first[:start]) - LOGS_MARGIN).utc.iso8601(3), to: (to + LOGS_MARGIN).utc.iso8601(3) }
   end
 
   def initialize(organization:, id:)
@@ -137,7 +155,7 @@ class RunView
       event_store: event_store, run: run, project: run_project, executions: executions, events: events,
       interventions: events.select { |e| e[:intervention] }, report: report_h(paths),
       agent_sessions: RunView.agent_session_ids(raw_events).map { |s| { id: s, path: paths.call(:agent_session, s) } },
-      take_over: environment ? nil : take_over, environment: environment,
+      take_over: environment ? nil : take_over, environment: environment, logs: logs_link,
       commands: environment ? environment_commands : commands,
     }
   end
@@ -197,8 +215,24 @@ class RunView
 
   def detail(kind, attributes)
     return "#{attributes['account.old']} to #{attributes['account.new']}" if kind == "account_switched" && attributes["account.new"].present?
+    return logs_stopped(attributes) if kind == "logs_stopped"
 
     DETAILS[kind] && attributes[DETAILS[kind]].presence
+  end
+
+  def logs_stopped(attributes)
+    seconds = attributes["logs.drain_seconds"]
+    [ seconds && "Vector stopped after #{seconds.to_f.round(1)} s", attributes["logs.reason"].presence ].compact.join(": ").presence
+  end
+
+  def logs_link
+    logs = RunView.logs(run, raw_events)
+    return nil unless logs
+
+    project = organization.projects.find_by(slug: logs[:project])
+    path = project && Rails.application.routes.url_helpers.project_logs_path(project, org_slug: organization.slug,
+      from: logs[:from], to: logs[:to], mode: "query", q: logs[:query])
+    { project: logs[:project], path: path }
   end
 
   def intervention?(kind, attributes)

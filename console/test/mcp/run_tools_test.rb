@@ -339,6 +339,30 @@ class McpRunToolsTest < ActiveSupport::TestCase
     assert_equal "execution_started", got["events"].first["kind"], "an event keeps its own kind"
   end
 
+  test "get_run gives the query_logs arguments of the Run Logs of the newest Execution that sent them" do
+    stub_run("r1", summary("r1", state: "done", executions: 2),
+      [ event(1, "2026-11-15T10:00:00Z", "execution_started", "execution.id" => "x1", "logs.project" => "old-logs"),
+        event(2, "2026-11-15T10:05:00Z", "logs_stopped", "execution.id" => "x1", "logs.drain_seconds" => 1.5),
+        event(3, "2026-11-15T10:05:01Z", "execution_ended", "execution.id" => "x1"),
+        event(4, "2026-11-15T10:30:00Z", "execution_started", "execution.id" => "x2", "logs.project" => "run-logs"),
+        event(5, "2026-11-15T10:40:00Z", "execution_ended", "execution.id" => "x2") ])
+
+    got = call_tool(:get_run, user: @user, run: "r1").json
+
+    assert_equal({ "project" => "run-logs", "query" => 'where run_id == "r1"', "from" => "2026-11-15T09:59:00.000Z",
+                   "to" => "2026-11-15T10:41:00.000Z" }, got["logs"])
+    assert_equal 1.5, got["events"][1].dig("details", "logs.drain_seconds")
+  end
+
+  test "get_run gives no logs for a Run whose Executions sent no Run Logs, and a live Run's range ends after now" do
+    stub_run("r1", summary("r1", state: "running"), [ event(1, "2026-11-15T10:00:00Z", "execution_started", "execution.id" => "x1") ])
+    assert_nil call_tool(:get_run, user: @user, run: "r1").json["logs"]
+
+    stub_run("r2", summary("r2", state: "running"),
+      [ event(1, "2026-11-15T10:00:00Z", "execution_started", "execution.id" => "x1", "logs.project" => "run-logs") ])
+    assert_equal "2026-11-15T12:01:00.000Z", call_tool(:get_run, user: @user, run: "r2").json.dig("logs", "to")
+  end
+
   test "get_run gives each Execution's form, and the attach command of a take-over" do
     stub_run("r1", summary("r1", state: "taken_over", kind: "execution_started", executions: 2),
       [ event(1, "2026-11-15T10:00:00Z", "execution_started", "execution.id" => "x1", "execution.vm" => "vm-a"),
