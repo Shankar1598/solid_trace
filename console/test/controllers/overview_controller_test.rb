@@ -16,7 +16,7 @@ class OverviewControllerTest < ActionDispatch::IntegrationTest
     travel_to Time.utc(2026, 10, 2, 13, 0, 0)
   end
 
-  def answer(received_bytes: 4000, kept_bytes: 3000, stored_bytes: 1000, stored_counted_bytes: stored_bytes,
+  def answer(received_bytes: 4000, kept_bytes: 3000, stored_bytes: 1000, kept_counted_bytes: kept_bytes, stored_counted_bytes: stored_bytes,
              since: "2026-10-02T09:00:00Z", source_counts_since: "2026-09-01")
     {
       from: "2026-10-02", to: "2026-10-02", has_logs: true, ingest_counts_since: since, source_counts_since: source_counts_since,
@@ -25,7 +25,7 @@ class OverviewControllerTest < ActionDispatch::IntegrationTest
         unreadable_logs: 2, filtered_logs: 4, overloaded_requests: 1,
         kept: { logs: 35, bytes: kept_bytes }, dropped_by_transform: 3,
         stored: { logs: 38, bytes: stored_bytes, local_bytes: stored_bytes, bucket_bytes: 0, raw_bytes: 3500 },
-        stored_counted_bytes: stored_counted_bytes,
+        kept_counted_bytes: kept_counted_bytes, stored_counted_bytes: stored_counted_bytes,
       },
       rates: {
         seconds: 46_800,
@@ -144,7 +144,8 @@ class OverviewControllerTest < ActionDispatch::IntegrationTest
     }
   end
 
-  def project(id, logs: 0, received_bytes: 0, kept_bytes: received_bytes, stored_bytes: 0, stored_counted_bytes: stored_bytes,
+  # An answer's Project.
+  def project(id, logs: 0, received_bytes: 0, kept_bytes: received_bytes, stored_bytes: 0, kept_counted_bytes: kept_bytes, stored_counted_bytes: stored_bytes,
               all_logs: 0, oldest_day: nil, last_log_at: nil)
     {
       project_id: id,
@@ -153,7 +154,7 @@ class OverviewControllerTest < ActionDispatch::IntegrationTest
       logs_per_second: { average: logs / 86_400.0, peak: logs, peak_at: logs.positive? ? "2026-10-02T10:00:00Z" : nil },
       all_days: { logs: all_logs, bytes: stored_bytes * 3, oldest_day: oldest_day },
       last_log_at: last_log_at,
-      kept: { logs: logs, bytes: kept_bytes }, dropped_by_transform: 1, filtered_logs: 2, stored_counted_bytes: stored_counted_bytes,
+      kept: { logs: logs, bytes: kept_bytes }, dropped_by_transform: 1, filtered_logs: 2, kept_counted_bytes: kept_counted_bytes, stored_counted_bytes: stored_counted_bytes,
     }
   end
 
@@ -169,6 +170,22 @@ class OverviewControllerTest < ActionDispatch::IntegrationTest
     assert_equal 6.0, overview["band"]["ratio"], "3,000 kept over the 500 stored of the counted days"
     assert_equal 8.0, overview["projects"][0]["ratio"], "2,400 kept over 300"
     assert_equal({ "since" => "2026-09-30", "starts_after_range" => true }, overview["source_counts"])
+  end
+
+  test "the ratio compares only the days still stored, when Retention deleted the Logs of older days" do
+    projects = [ project(@web.id, logs: 30, received_bytes: 3000, kept_bytes: 2400, stored_bytes: 300,
+                                  kept_counted_bytes: 1200, stored_counted_bytes: 300) ]
+    stub_request(:post, @overview_url).to_return(status: 200, body: answer(
+      kept_bytes: 3000, stored_bytes: 500, kept_counted_bytes: 1500, stored_counted_bytes: 500
+    ).merge(projects: projects).to_json)
+    sign_in_as(@member)
+
+    overview = overview_props(overview_url(org_slug: "acme", range: "30d"))
+
+    assert_equal 3000, overview["band"]["kept"]["bytes"], "the whole range's kept bytes"
+    assert_equal 3.0, overview["band"]["ratio"], "1,500 kept of the stored days over their 500 stored"
+    assert_equal 2400, overview["projects"][0]["kept_bytes"]
+    assert_equal 4.0, overview["projects"][0]["ratio"], "1,200 over 300"
   end
 
   test "with no day's Source counts there's no ratio" do

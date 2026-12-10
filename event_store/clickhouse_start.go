@@ -225,6 +225,7 @@ func (w *clickHouseWork) steps(ctx context.Context, start *clickHouseStart) []st
 				w.logCleanup = logprocessing.NewCleanup(w.logs, w.sqlQueries, w.diskLimit, clock.System{},
 					&logprocessing.Artifacts{Files: w.artifacts, Retention: w.settings.ArtifactRetention},
 					logprocessing.Family{Days: storage.LogDays, Retention: w.settings.ProjectLogRetention},
+					logprocessing.Family{Days: storage.CountDays, Retention: storage.CountRetention(w.settings.ProjectLogRetention)},
 					logprocessing.Family{Days: storage.SpanDays, Retention: w.settings.ProjectTraceRetention},
 					logprocessing.Family{Days: storage.AgentDays, Retention: w.settings.ProjectLogRetention})
 				w.logCleanup.Start()

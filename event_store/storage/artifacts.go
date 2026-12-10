@@ -60,8 +60,10 @@ var artifactTypes = []artifactType{
 	{contentType: "image/webp", extension: "webp", name: "WebP", maxBytes: MaxArtifactBytes, matches: func(b []byte) bool { return len(b) >= 12 && prefix("RIFF")(b) && string(b[8:12]) == "WEBP" }},
 	{contentType: "video/mp4", extension: "mp4", name: "MP4", maxBytes: MaxArtifactBytes, matches: isMP4},
 	{contentType: "video/webm", extension: "webm", name: "WebM", maxBytes: MaxArtifactBytes, matches: isWebM},
-	{contentType: "text/markdown", extension: "md", name: "Markdown", maxBytes: 1 << 20, matches: isText},
+	{contentType: "text/html", extension: "html", name: "HTML", maxBytes: 8 << 20, matches: isHTML},
 }
+
+var markdownType = artifactType{contentType: "text/markdown", extension: "md", name: "Markdown", maxBytes: 1 << 20, matches: isText}
 
 func prefix(magic string) func([]byte) bool {
 	return func(b []byte) bool { return bytes.HasPrefix(b, []byte(magic)) }
@@ -107,6 +109,15 @@ func isText(b []byte) bool {
 	return len(b) > 0 && bytes.IndexByte(b, 0) < 0 && utf8.Valid(b)
 }
 
+func isHTML(b []byte) bool {
+	start := bytes.TrimLeft(bytes.TrimPrefix(b, []byte("\xef\xbb\xbf")), "\t\n\f\r ")
+	return (hasPrefixFold(start, "<!doctype html") || hasPrefixFold(start, "<html")) && isText(b)
+}
+
+func hasPrefixFold(b []byte, prefix string) bool {
+	return len(b) >= len(prefix) && bytes.EqualFold(b[:len(prefix)], []byte(prefix))
+}
+
 type ArtifactType struct{ t *artifactType }
 
 func (t ArtifactType) String() string { return t.t.contentType }
@@ -120,6 +131,9 @@ func ArtifactContentType(data []byte) (ArtifactType, bool) {
 		if artifactTypes[i].matches(data) {
 			return ArtifactType{&artifactTypes[i]}, true
 		}
+	}
+	if markdownType.matches(data) {
+		return ArtifactType{&markdownType}, true
 	}
 	return ArtifactType{}, false
 }

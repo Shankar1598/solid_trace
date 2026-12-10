@@ -528,6 +528,7 @@ func (env *TestEnv) open(t *testing.T) {
 	env.SQL = storage.NewClickHouseSQL(clickHouse, env.SQLLimits)
 	env.LogCleanup = logprocessing.NewCleanup(env.ClickHouseLogs, env.SQL, storage.LogDiskLimit{}, env.Clock, nil,
 		logprocessing.Family{Days: storage.LogDays, Retention: consoleSettings.ProjectLogRetention},
+		logprocessing.Family{Days: storage.CountDays, Retention: storage.CountRetention(consoleSettings.ProjectLogRetention)},
 		logprocessing.Family{Days: storage.SpanDays, Retention: consoleSettings.ProjectTraceRetention},
 		logprocessing.Family{Days: storage.AgentDays, Retention: consoleSettings.ProjectLogRetention})
 	env.FlakySpans = &flakySpanStore{ClickHouse: clickHouse}

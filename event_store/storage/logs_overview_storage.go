@@ -6,10 +6,22 @@ import (
 	"time"
 )
 
+// The Overview's Storage reads, the whole install's: ClickHouse's local disk
+// and the day tables' parts on it and in the bucket, and the old Log files.
+
+// InstallStorage is how much the install's days take, every Project's of
+// each of dayFamilies.
 type InstallStorage struct {
-	LocalBytes           int64
-	BucketBytes          int64
-	RecentBytes          int64
+	// LocalBytes is what the disk limit counts: dayFamilies' main tables'
+	// parts on local disk and the old Log files' local copies.
+	LocalBytes int64
+	// BucketBytes is the main tables' parts in the bucket.
+	BucketBytes int64
+	// RecentBytes is the main tables' parts, local and in the bucket, of
+	// the days from the day of from up to the day of to, not included.
+	RecentBytes int64
+	// RecentBytesByProject is RecentBytes by family's Name and by Project,
+	// of those with any.
 	RecentBytesByProject map[string]map[uint32]int64
 	DiskBytes, FreeBytes int64
 	Bucket               bool

@@ -74,16 +74,22 @@ export const artifactPath = (slug: string, id: string) => `/${slug}/artifacts/${
 
 export const artifactBytesPath = (slug: string, id: string) => `${artifactPath(slug, id)}/file`
 
+/**
+ * What an Artifact shows: the notice of a file that Artifact Retention
+ * deleted, a video, an HTML page, the text of a Markdown file (EventStore
+ * keeps another text body as text/markdown), or else an image.
+ */
 export type ArtifactKind = { kind: 'deleted'; deletedAt: string } | { kind: StoredKind }
 
-type StoredKind = 'video' | 'text' | 'image'
+type StoredKind = 'video' | 'html' | 'text' | 'image'
 
-const kindOfType = (type: string): StoredKind => type.startsWith('video/') ? 'video' : type.startsWith('text/') ? 'text' : 'image'
+const kindOfType = (type: string): StoredKind =>
+  type.startsWith('video/') ? 'video' : type === 'text/html' ? 'html' : type.startsWith('text/') ? 'text' : 'image'
 
 export const artifactKind = (file: Pick<Artifact, 'content_type' | 'deleted_at'>): ArtifactKind =>
   file.deleted_at ? { kind: 'deleted', deletedAt: file.deleted_at } : { kind: kindOfType(file.content_type) }
 
-const KIND_NAMES: Record<StoredKind, string> = { video: 'Video', text: 'Text', image: 'Screenshot' }
+const KIND_NAMES: Record<StoredKind, string> = { video: 'Video', html: 'Page', text: 'Text', image: 'Screenshot' }
 
 export function artifactTitle(file: Artifact): string {
   const kind = KIND_NAMES[kindOfType(file.content_type)]

@@ -11,6 +11,7 @@ class ApplicationController < ActionController::Base
 
   rescue_from Pundit::NotAuthorizedError, with: :user_not_authorized
 
+  prepend_before_action :refuse_frame
   before_action :authenticate_user!
 
   TOO_MANY_TRIES = "Too many tries. Try again in a few minutes."
@@ -27,6 +28,19 @@ class ApplicationController < ActionController::Base
 
   private
 
+  # Console shows none of its own pages in a frame. An HTML Artifact runs in
+  # a frame of Console, and WebKit sends the viewer's cookies when that page
+  # navigates its frame to a Console URL (ADR 0028). So a request from a
+  # frame does nothing as the viewer.
+  def refuse_frame
+    head :forbidden if from_frame?
+  end
+
+  def from_frame?
+    %w[iframe frame embed object].include?(request.headers["Sec-Fetch-Dest"])
+  end
+
+  # Console's URL, for the links a page hands out (PublicUrls).
   def console_url
     PublicUrls.console_url(request.base_url)
   end

@@ -65,6 +65,13 @@ class Overview
     { since: since&.iso8601, starts_after_range: since.nil? || since > @from }
   end
 
+  # Received → Kept → Stored: the bytes and Logs that arrived, what Log
+  # processing kept of the range's days (Source counts) and what ClickHouse
+  # holds of them, with the compression ratio, kept over stored bytes of
+  # only the days that have Source counts and are still stored;
+  # the Logs dropped between Received and Kept: unreadable, filtered out by
+  # the Agent Project's key as not of a Captured repository, or dropped by
+  # the Log transform; and the requests turned away beside it.
   def band
     return unless answer
 
@@ -74,7 +81,7 @@ class Overview
       received: received.slice("logs", "bytes", "bytes_on_wire", "requests"),
       kept: { logs: kept["logs"].to_i, bytes: kept["bytes"].to_i },
       stored: stored.slice("logs", "bytes", "local_bytes", "bucket_bytes"),
-      ratio: ratio(kept["bytes"], band["stored_counted_bytes"]),
+      ratio: ratio(band["kept_counted_bytes"], band["stored_counted_bytes"]),
       unreadable_logs: band["unreadable_logs"],
       filtered_logs: band["filtered_logs"].to_i,
       dropped_by_transform: band["dropped_by_transform"].to_i,
@@ -114,6 +121,13 @@ class Overview
     { series: series, days: days }
   end
 
+  # One row per Project, in creation order: what it received, kept and
+  # stored of the range, the ratio (kept over stored bytes of its days
+  # that have Source counts and are still stored), the Logs the
+  # Log transform dropped, the Logs filtered out as not of a Captured
+  # repository, its share of the bytes received, its Logs a second, its Retention (the instance's when it
+  # has none) and the Logs it keeps of every day, and when its last Log
+  # arrived, stale when over an hour ago.
   def projects
     return unless answer
 
@@ -126,7 +140,7 @@ class Overview
       {
         **self.class.project_ref(project), color: color_of(project.id),
         logs: got.dig("received", "logs").to_i, received_bytes: received, kept_bytes: kept, stored_bytes: stored,
-        ratio: ratio(kept, got["stored_counted_bytes"]), dropped_by_transform: got["dropped_by_transform"].to_i,
+        ratio: ratio(got["kept_counted_bytes"], got["stored_counted_bytes"]), dropped_by_transform: got["dropped_by_transform"].to_i,
         filtered_logs: got["filtered_logs"].to_i,
         share: total.positive? ? (received.to_f / total).round(4) : nil,
         logs_per_second: rate_of(got["logs_per_second"]),

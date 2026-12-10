@@ -243,11 +243,6 @@ func (h *LogsHandler) largestRange(ctx context.Context, projectID uint32, size r
 			continue
 		}
 		start, end := latest(d.Day, e.From), earliest(d.Day.Add(24*time.Hour), e.To)
-		if d.Logs == 0 {
-			perMinute := inRange / end.Sub(start).Minutes()
-			fits := math.Floor((budget - read) / perMinute)
-			return rangeTo(end.Add(-time.Duration(fits)*time.Minute), e.To, read+fits*perMinute), nil
-		}
 		minutes, err := h.clickHouse.LogsByMinute(ctx, projectID, start, end)
 		if err != nil {
 			return nil, err

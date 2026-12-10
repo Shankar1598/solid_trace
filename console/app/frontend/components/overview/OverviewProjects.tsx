@@ -85,7 +85,7 @@ function Num({ value, exact }: { value: string; exact?: string }) {
 }
 
 function LastLog({ project }: { project: OverviewProject }) {
-  if (!project.last_log_at) return <span className="text-muted-foreground">Not counted yet</span>
+  if (!project.last_log_at) return <span className="text-muted-foreground">None in the last 31 days</span>
   const ago = `${formatDistanceToNow(new Date(project.last_log_at))} ago`
   return project.stale ? (
     <span className="inline-flex items-center gap-1" title={secondText(project.last_log_at)} data-stale>

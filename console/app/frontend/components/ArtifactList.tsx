@@ -1,5 +1,5 @@
 import { usePage } from '@inertiajs/react'
-import { FileText, Film, ImageOff } from 'lucide-react'
+import { AppWindow, FileText, Film, ImageOff } from 'lucide-react'
 import { ArtifactViewer } from '@/components/ArtifactViewer'
 import { cn } from '@/lib/utils'
 import { artifactBytesPath, artifactKind, artifactPath, artifactTitle, isPlainClick, type Artifact } from '@/lib/artifacts'
@@ -12,6 +12,13 @@ export function ArtifactThumb({ file, className }: { file: Artifact; className?:
   switch (artifactKind(file).kind) {
     case 'deleted': return <span className={mark} title="Deleted" data-mark="deleted"><ImageOff className="h-4 w-4" aria-hidden /></span>
     case 'video': return <span className={mark} title="Video" data-mark="video"><Film className="h-4 w-4" aria-hidden /></span>
+    case 'html':
+      return (
+        <span className={cn(mark, 'flex-col gap-1')} title="Page" data-mark="html">
+          <AppWindow className="h-4 w-4" aria-hidden />
+          <span className="font-mono text-xs">{bytesText(file.byte_size)}</span>
+        </span>
+      )
     case 'text':
       return (
         <span className={cn(mark, 'flex-col gap-1')} title="Text" data-mark="text">

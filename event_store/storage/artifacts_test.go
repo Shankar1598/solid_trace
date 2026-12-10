@@ -41,7 +41,17 @@ func TestTheTypeOfAnArtifactIsFoundFromItsBytes(t *testing.T) {
 		{"Markdown", "# Flow report\n\n- 3 passed, 0 failed: ✓\n", "text/markdown"},
 		{"a CLI transcript", "$ go test ./...\nok  \tgithub.com/solidtrace/cli\t0.4s\n", "text/markdown"},
 		{"SVG, which is text: kept as Markdown, never served as SVG", `<svg xmlns="http://www.w3.org/2000/svg">`, "text/markdown"},
-		{"HTML, which is text: kept as Markdown, never served as HTML", "<!doctype html>", "text/markdown"},
+		{"HTML with a doctype", "<!doctype html><title>Flow report</title>", "text/html"},
+		{"HTML with a doctype in capitals", "<!DOCTYPE HTML>", "text/html"},
+		{"HTML that starts with its html tag", `<html lang="en">`, "text/html"},
+		{"HTML in mixed case", "<HtMl>", "text/html"},
+		{"HTML after a BOM and whitespace", "\xef\xbb\xbf \t\r\n\f<!doctype html>", "text/html"},
+		{"HTML after whitespace and then a BOM: Markdown", " \xef\xbb\xbf<!doctype html>", "text/markdown"},
+		{"HTML after a non-breaking space: Markdown", "\u00a0<html>", "text/markdown"},
+		{"Markdown with an html tag after its first line", "# Report\n<html>\n", "text/markdown"},
+		{"a doctype that is not HTML: Markdown", "<!doctype svg>", "text/markdown"},
+		{"HTML that is not UTF-8", "<!doctype html><p>caf\xe9</p>", ""},
+		{"HTML with a NUL byte", "<html>\x00", ""},
 		{"a GIF whose bytes are also valid UTF-8", "GIF89a;", "image/gif"},
 		{"binary that is not UTF-8", "%PDF-1.7\n\xe2\xe3\xcf\xd3", ""},
 		{"text with a NUL byte", "# Report\x00\n", ""},
@@ -195,6 +205,22 @@ func refuseArtifactInserts(t *testing.T, e *Artifacts) {
 	if _, err := e.db.Exec(`CREATE TRIGGER refuse_artifacts BEFORE INSERT ON artifacts
 		BEGIN SELECT RAISE(ABORT, 'refused by the test'); END`); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestAnHTMLArtifactIsNamedHTMLHasALimitOf8MiBAndAKeyThatEndsInHTML(t *testing.T) {
+	data := []byte("<!doctype html><title>Flow report</title>")
+	contentType, _ := ArtifactContentType(data)
+	if contentType.Name() != "HTML" || contentType.MaxBytes() != 8<<20 {
+		t.Errorf("Expected HTML with a limit of 8 MiB, got %s with %d bytes", contentType.Name(), contentType.MaxBytes())
+	}
+	e := newTestArtifacts(t, newMemoryStore(), t.TempDir())
+	file, _, err := e.Add(context.Background(), artifactUpload(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "evidence/org=1/" + file.ID.String() + ".html"; file.ContentType != "text/html" || file.StorageKey != want {
+		t.Errorf("Expected text/html at %s, got %s at %s", want, file.ContentType, file.StorageKey)
 	}
 }
 
