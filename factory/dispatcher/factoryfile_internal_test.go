@@ -22,7 +22,7 @@ func TestTheExampleFactoryFileIsValid(t *testing.T) {
 	if f.MachineKind != "standard" || f.Setup == "" || len(f.Checks) != 2 || len(f.AllowedHosts) != 2 ||
 		f.Limits.IdleSeconds != 45*60 || f.Limits.TotalSeconds != 12*3600 || len(f.SaveExclude) != 2 ||
 		f.Environment.Setup != "bin/dev-start" || f.Environment.Limits.IdleSeconds != 3600 ||
-		f.Environment.Limits.TotalSeconds != 12*3600 || len(f.MCPServers) != 1 {
+		f.Environment.Limits.TotalSeconds != 12*3600 || len(f.MCPServers) != 1 || f.Logs == nil {
 		t.Errorf("the example gives %+v", f)
 	}
 }

@@ -118,8 +118,11 @@ type runSecretError struct{ reason string }
 
 func (e runSecretError) Error() string { return e.reason }
 
-func (s *store) checkRunSecretsOpen(organizationID, projectID string, servers []dispatcherapi.MCPServer) error {
-	_, _, err := s.resolveMCPServers(organizationID, projectID, servers)
+func (s *store) checkRunSecretsOpen(organizationID, projectID string, file factoryFile, kind dispatcherapi.RunKind) error {
+	_, _, err := s.resolveMCPServers(organizationID, projectID, file.mcpServersOf(kind))
+	if err == nil {
+		_, err = s.resolveLogs(organizationID, projectID, file.logsOf(kind))
+	}
 	return err
 }
 

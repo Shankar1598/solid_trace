@@ -44,7 +44,7 @@ func prRunWith(t *testing.T, d *Dispatcher, f *fakeforge.Forge, org, project, ru
 		t.Fatalf("add the Execution: %v %v", ok, err)
 	}
 	if start {
-		if _, err := d.store.startExecution(executionID, now, defaultLimits); err != nil {
+		if _, err := d.store.startExecution(executionID, now, defaultLimits, logsStart{}); err != nil {
 			t.Fatal(err)
 		}
 	}

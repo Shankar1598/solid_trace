@@ -249,7 +249,7 @@ func startShell(t *testing.T, s *store, run, id string, at time.Time) startedRun
 	if ok, err := s.addExecution(run, id, at); !ok || err != nil {
 		t.Fatalf("add %s: %v %v", id, ok, err)
 	}
-	r, err := s.startExecution(id, at, defaultLimits)
+	r, err := s.startExecution(id, at, defaultLimits, logsStart{})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -34,7 +34,7 @@ func environmentRun(t *testing.T, s *store, at time.Time, started bool) {
 	if !started {
 		return
 	}
-	if _, err := s.startExecution("e1", at, defaultLimits); err != nil {
+	if _, err := s.startExecution("e1", at, defaultLimits, logsStart{}); err != nil {
 		t.Fatal(err)
 	}
 	if got := runState(t, s, "r1"); got.State != dispatcherapi.StateTakenOver {

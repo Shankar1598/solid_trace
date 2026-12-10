@@ -26,7 +26,7 @@ func nextExecution(t *testing.T, s *store, id string, at time.Time, started bool
 	if !started {
 		return startedRun{}
 	}
-	run, err := s.startExecution(id, at, defaultLimits)
+	run, err := s.startExecution(id, at, defaultLimits, logsStart{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -282,7 +282,7 @@ func TestAStoppedDevEnvironmentWhoseVMIsLostAtTheEndStaysStopped(t *testing.T) {
 
 func lostAndWaiting(t *testing.T, s *store, at, lost time.Time) {
 	t.Helper()
-	if _, err := s.startExecution("e1", at, defaultLimits); err != nil {
+	if _, err := s.startExecution("e1", at, defaultLimits, logsStart{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.recordVMCommand(vmCommand{op: vmCreate, run: "r1", vm: "env-r1"}, nil, at); err != nil {

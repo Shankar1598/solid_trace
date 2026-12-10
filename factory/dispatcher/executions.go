@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -158,7 +159,14 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 		writeProblem(w, http.StatusConflict, wrapperDoesNotKnowMCPServers)
 		return
 	}
+	logs, logsNotSent := file.logsOf(e.kind), ""
+	if logs != nil && !place.KnowsLogs {
+		logs, logsNotSent = nil, wrapperDoesNotKnowLogs
+	}
 	servers, secrets, err := d.store.resolveMCPServers(e.organizationID, e.projectID, file.mcpServersOf(e.kind))
+	if err == nil {
+		logs, err = d.store.resolveLogs(e.organizationID, e.projectID, logs)
+	}
 	repeatedTaskOfStartedExecution := e.state != dispatcherapi.ExecutionDispatched
 	if err != nil && repeatedTaskOfStartedExecution {
 		writeProblem(w, http.StatusServiceUnavailable, err.Error())
@@ -174,8 +182,15 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 		d.serverError(w, "open the Run secrets of the Project", err)
 		return
 	}
+	start := logsStart{notSent: logsNotSent}
+	if logs != nil {
+		start.project = logs.Project
+		if !slices.Contains(secrets, logs.Key) {
+			secrets = append(secrets, logs.Key)
+		}
+	}
 	setup, limits := file.executionOf(e.kind)
-	run, err := d.store.startExecution(e.id, d.now(), limits)
+	run, err := d.store.startExecution(e.id, d.now(), limits, start)
 	if errors.Is(err, errEnded) {
 		writeProblem(w, http.StatusConflict, errEnded.Error())
 		return
@@ -261,6 +276,7 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 		MCP:               mcp,
 		MCPServers:        servers,
 		Secrets:           secrets,
+		Logs:              logs,
 		FactoryFile:       file.Path,
 		Setup:             setup,
 		Checks:            file.Checks,

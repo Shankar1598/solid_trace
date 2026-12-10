@@ -413,6 +413,8 @@ var migrations = []string{
 		set_at INTEGER NOT NULL,
 		PRIMARY KEY (organization_id, project_id, name)
 	);`,
+
+	`ALTER TABLE executions ADD COLUMN logs_project TEXT NOT NULL DEFAULT '';`,
 }
 
 type store struct {

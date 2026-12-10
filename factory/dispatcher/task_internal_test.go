@@ -102,7 +102,7 @@ func TestTheTakeOverHashIsOfTheNoteInTheFormOfTheRunsTaskList(t *testing.T) {
 			if ok, err := s.addExecution(run.ID, "t-1", now); !ok || err != nil {
 				t.Fatalf("add the Execution: %v %v", ok, err)
 			}
-			if _, err := s.startExecution("t-1", now, defaultLimits); err != nil {
+			if _, err := s.startExecution("t-1", now, defaultLimits, logsStart{}); err != nil {
 				t.Fatal(err)
 			}
 			var body string

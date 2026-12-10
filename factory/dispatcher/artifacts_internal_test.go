@@ -70,7 +70,7 @@ func TestTheEvidenceBlockHasTheChecksOfTheLastReportOfTheRun(t *testing.T) {
 	if ok, err := d.store.addExecution("r-1", "e-2", later); !ok || err != nil {
 		t.Fatalf("add the second Execution: %v %v", ok, err)
 	}
-	if _, err := d.store.startExecution("e-2", later, defaultLimits); err != nil {
+	if _, err := d.store.startExecution("e-2", later, defaultLimits, logsStart{}); err != nil {
 		t.Fatal(err)
 	}
 	reportOn(t, d, "e-2", []dispatcherapi.CheckResult{{Name: "test", Command: "true", Passed: true}})
