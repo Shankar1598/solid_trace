@@ -54,10 +54,6 @@ const AccountPerson = "user"
 
 func (a Account) Person() bool { return a.Kind == AccountPerson }
 
-func (a Account) Same(b Account) bool {
-	return (a.UUID != "" && a.UUID == b.UUID) || (a.ID != "" && a.ID == b.ID)
-}
-
 type Comment struct {
 	ID               int
 	Author           Account
@@ -93,7 +89,6 @@ type PR struct {
 	Destination string
 	State       PRState
 	Link        string
-	Author      Account
 }
 
 type NewPR struct {

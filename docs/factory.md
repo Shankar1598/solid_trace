@@ -83,7 +83,7 @@ The VMs that you make from the image use `--service-account=factory-agent@PROJEC
 
 ## From an empty server VM to a first Run
 
-You need: an Organization with Agent sessions turned on ([Agent sessions](agent-sessions.md)), where you are an Admin; an Instance admin for step 6; a Bitbucket Cloud repository and an access token for it; and a Claude subscription account for each account of the pool.
+You need: an Organization with Agent sessions turned on ([Agent sessions](agent-sessions.md)), where you are an Admin; an Instance admin for step 6; a Bitbucket Cloud repository and a token for it (an access token, or the Atlassian API token of an account: see step 10); and a Claude subscription account for each account of the pool.
 
 ### 1. Make the VMs and the network
 
@@ -190,6 +190,19 @@ solidtrace login https://solidtrace.example.com
 solidtrace connections set bitbucket-main --kind bitbucket --dispatcher http://10.100.0.3:7600 < bitbucket-token-file
 solidtrace projects set my-project --repository bitbucket.org/workspace/name --connection bitbucket-main
 ```
+
+A connection holds one of two kinds of token:
+
+1. **An access token**: a workspace, project or repository access token, as in the example above. A repository access token reads one repository only. So it cannot clone the submodules of a repository when they are other repositories.
+2. **The Atlassian API token of an account**, with the account's email:
+
+   ```sh
+   solidtrace connections set bitbucket-main --kind bitbucket --email bot@example.com < api-token-file
+   ```
+
+   Use it when the repository has submodules that are other repositories of the workspace, and the workspace has no Premium plan (so it has no workspace or project access token). The token reads each repository that the account can read, and the agent of each task Run can read the token: an agent that a prompt tricks can use it on each of those repositories, also in other workspaces. So give the account access only to the repositories that the factory needs. Make it in the account's Atlassian settings, as an API token with scopes for the app Bitbucket: `read:repository:bitbucket`, `write:repository:bitbucket`, `read:pullrequest:bitbucket` and `write:pullrequest:bitbucket`. The PRs and the comments of the factory then show that account as their author. The comments of that account on a Run's PR continue the Run, as the comments of each other person do. A comment that the agent of a Run posts with the token is also that account's comment: it can continue the Run, and Console shows that person as its sender. So an agent that a prompt tricks can continue its own Run again and again, with no person in the loop. To stop it, stop the Run, and use a dedicated account for the factory if the team has one. An API token has an expiry date of at most one year. Write down the date, and set a new token before it.
+
+A save replaces the token and the email together: a save with no `--email` makes the token an access token again. `solidtrace connections list` shows the email of each connection that holds an API token.
 
 The first Dispatcher verb needs `--dispatcher`. Later verbs use the same URL. Each Project can also be set in Console, in the Project's **Factory** section ([Agent sessions](agent-sessions.md)). Add `.solidtrace/factory.toml` to the repository when the Run needs a setup command, checks, more hosts or [MCP servers](#mcp-servers-in-runs) ([an example](../factory/reference/factory.toml)). It applies after a person merges it into the default branch.
 

@@ -12,6 +12,7 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 	"github.com/solidtrace/factory/dispatcher"
 	"github.com/solidtrace/factory/internal/factorytest"
+	"github.com/solidtrace/factory/internal/fakesource"
 	"github.com/solidtrace/factory/internal/recorder"
 )
 
@@ -231,6 +232,68 @@ func TestAnAdminAddsABitbucketConnectionAndAMemberListsItWithNoToken(t *testing.
 	}
 	if r := dana.RunCLI("", "", "connections", "set", "empty", "--kind", "bitbucket"); r.Code == 0 {
 		t.Errorf("connections set with no token on stdin: exit 0")
+	}
+}
+
+// A Bitbucket connection can hold the Atlassian API token of an account,
+// with that account's email. The list shows the email, so a person sees
+// which connections use an API token. A save with no email makes the
+// token an access token again.
+func TestABitbucketConnectionKeepsTheEmailOfAnAPIToken(t *testing.T) {
+	env := factorytest.New(t)
+	dana, ana := admin(t, env), member(t, env)
+	listed := func() dispatcherapi.Connection {
+		t.Helper()
+		var connections dispatcherapi.Connections
+		ana.API("GET", "/api/v1/connections", nil).JSON(t, &connections)
+		if len(connections.Connections) != 1 {
+			t.Fatalf("the connections are %+v", connections.Connections)
+		}
+		return connections.Connections[0]
+	}
+
+	a := dana.API("PUT", "/api/v1/connections/bitbucket", dispatcherapi.SaveConnection{Kind: "bitbucket",
+		Token: "ATATT-api-token", Email: " bot@example.com \n"})
+	var saved dispatcherapi.Connection
+	if a.JSON(t, &saved); a.Status != http.StatusOK || saved.Email != "bot@example.com" {
+		t.Fatalf("a save with an email: %d %s", a.Status, a.Body)
+	}
+	if c := listed(); c.Email != "bot@example.com" {
+		t.Errorf("the list after a save with an email: %+v", c)
+	}
+	if a := dana.API("PUT", "/api/v1/connections/bitbucket", dispatcherapi.SaveConnection{Kind: "bitbucket",
+		Token: "access-token"}); a.Status != http.StatusOK {
+		t.Fatalf("a save with no email: %d %s", a.Status, a.Body)
+	}
+	if c := listed(); c.Email != "" {
+		t.Errorf("the list after a save with no email: %+v; want no email", c)
+	}
+
+	for name, save := range map[string]dispatcherapi.SaveConnection{
+		"another kind":     {Kind: fakesource.Kind, Token: "x", Email: "bot@example.com"},
+		"no @":             {Kind: "bitbucket", Token: "x", Email: "bot.example.com"},
+		"two lines":        {Kind: "bitbucket", Token: "x", Email: "bot@example.com\nother@example.com"},
+		"a space":          {Kind: "bitbucket", Token: "x", Email: "bot @example.com"},
+		"a vertical tab":   {Kind: "bitbucket", Token: "x", Email: "bot\v@example.com"},
+		"a NUL":            {Kind: "bitbucket", Token: "x", Email: "bot@example.com\x00"},
+		"an escape":        {Kind: "bitbucket", Token: "x", Email: "bot@exa\x1b[2Jmple.com"},
+		"a NEL":            {Kind: "bitbucket", Token: "x", Email: "bot@example.com\u0085x"},
+		"a line separator": {Kind: "bitbucket", Token: "x", Email: "bot@exa\u2028mple.com"},
+		"a no-break space": {Kind: "bitbucket", Token: "x", Email: "bot@exa\u00a0mple.com"},
+		"only spaces":      {Kind: "bitbucket", Token: "x", Email: " \v\u00a0"},
+		"more than 254 B":  {Kind: "bitbucket", Token: "x", Email: "bot@" + strings.Repeat("e", 251)},
+	} {
+		if a := dana.API("PUT", "/api/v1/connections/other", save); a.Status != http.StatusBadRequest ||
+			!strings.Contains(string(a.Body), "email") {
+			t.Errorf("%s: %d %s, want 400 about the email", name, a.Status, a.Body)
+		}
+	}
+	if c := listed(); c.Name != "bitbucket" {
+		t.Errorf("a refused save made a connection: %+v", c)
+	}
+	if a := dana.API("PUT", "/api/v1/connections/bitbucket", dispatcherapi.SaveConnection{Kind: "bitbucket",
+		Token: "x", Email: "bot@" + strings.Repeat("e", 250)}); a.Status != http.StatusOK {
+		t.Errorf("an email of 254 B: %d %s, want 200", a.Status, a.Body)
 	}
 }
 

@@ -227,7 +227,23 @@ func noSettings(slug string) string {
 var (
 	baseBranchPattern = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._/-]{0,254}$`)
 	connectionPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}$`)
+	// emailPattern is the email of an Atlassian account: one '@' with
+	// text on each side. validEmail also limits its length and its
+	// characters.
+	emailPattern = regexp.MustCompile(`^[^@]+@[^@]+$`)
 )
+
+func validEmail(s string) bool {
+	if len(s) > 254 || !emailPattern.MatchString(s) {
+		return false
+	}
+	for _, r := range s {
+		if !unicode.IsGraphic(r) || unicode.IsSpace(r) {
+			return false
+		}
+	}
+	return true
+}
 
 func cleanSettings(s *dispatcherapi.SaveFactorySettings) string {
 	repository := strings.TrimSpace(s.Repository)
@@ -361,6 +377,8 @@ func (d *Dispatcher) saveConnection(w http.ResponseWriter, r *http.Request, p pe
 		return
 	}
 	save.Token = strings.TrimSpace(save.Token)
+	email := save.Email != ""
+	save.Email = strings.TrimSpace(save.Email)
 	switch {
 	case save.Kind == dispatcherapi.TrackerLinear:
 		writeProblem(w, http.StatusBadRequest, "a Linear connection is an install of the Linear app, with no token "+
@@ -373,14 +391,22 @@ func (d *Dispatcher) saveConnection(w http.ResponseWriter, r *http.Request, p pe
 	case save.Token == "" || len(save.Token) > maxToken:
 		writeProblem(w, http.StatusBadRequest, "a connection needs its token ("+atMostMaxToken+")")
 		return
+	case email && save.Kind != dispatcherapi.ForgeBitbucket:
+		writeProblem(w, http.StatusBadRequest, "only a "+dispatcherapi.ForgeBitbucket+
+			" connection takes an email (the email of the account of an Atlassian API token)")
+		return
+	case email && !validEmail(save.Email):
+		writeProblem(w, http.StatusBadRequest, "the email of an Atlassian API token must be one line with an '@', and no space or control character "+
+			"(at most 254 bytes), not "+quote(save.Email))
+		return
 	}
-	made, err := d.store.saveConnection(p.organization.id, name, save.Kind, save.Token, p, d.now().UTC())
+	made, err := d.store.saveConnection(p.organization.id, name, connection{kind: save.Kind, token: save.Token, email: save.Email}, p, d.now().UTC())
 	if err != nil {
 		d.serverError(w, "save the connection", err)
 		return
 	}
 	d.log.Info("an Admin saved a connection", "organization", p.organization.slug, "connection", name,
-		"kind", save.Kind, "made", made, "by", p.email)
+		"kind", save.Kind, "api_token", save.Email != "", "made", made, "by", p.email)
 	d.writeConnection(w, p.organization.id, name)
 }
 
@@ -443,7 +469,7 @@ func (d *Dispatcher) saveWebhookSecret(w http.ResponseWriter, r *http.Request, p
 		writeProblem(w, http.StatusBadRequest, "a webhook secret has 1 to 1024 characters")
 		return
 	}
-	kind, _, err := d.store.connection(p.organization.id, name)
+	c, err := d.store.connection(p.organization.id, name)
 	switch {
 	case errors.Is(err, errNotFound):
 		writeProblem(w, http.StatusNotFound, "no connection "+name+" in the Organization "+p.organization.slug+
@@ -452,8 +478,8 @@ func (d *Dispatcher) saveWebhookSecret(w http.ResponseWriter, r *http.Request, p
 	case err != nil:
 		d.serverError(w, "read the connection", err)
 		return
-	case d.kinds[kind] == nil:
-		writeProblem(w, http.StatusUnprocessableEntity, "a "+kind+" connection gets no webhooks from this Dispatcher")
+	case d.kinds[c.kind] == nil:
+		writeProblem(w, http.StatusUnprocessableEntity, "a "+c.kind+" connection gets no webhooks from this Dispatcher")
 		return
 	}
 	if err := d.store.saveWebhookSecret(p.organization.id, name, save.Secret); err != nil {

@@ -277,7 +277,7 @@ type forgeAccess struct {
 	committer   *dispatcherapi.Committer
 }
 
-func (d *Dispatcher) forgeAccess(e storedExecution, connection string) (forgeAccess, error) {
+func (d *Dispatcher) forgeAccess(e storedExecution, name string) (forgeAccess, error) {
 	if e.kind == dispatcherapi.RunEnvironment {
 		own, err := d.store.starterForgeToken(e.runID)
 		if errors.Is(err, errNotFound) {
@@ -288,16 +288,14 @@ func (d *Dispatcher) forgeAccess(e storedExecution, connection string) (forgeAcc
 		}
 		return forgeAccess{user: forge.BitbucketAPITokenUser, token: own.token, committer: &own.committer}, nil
 	}
-	access := forgeAccess{user: forge.BitbucketTokenUser}
-	if connection == "" {
-		return access, nil
+	var c connection
+	if name != "" {
+		var err error
+		if c, err = d.store.connection(e.organizationID, name); err != nil {
+			return forgeAccess{}, fmt.Errorf("open the connection's token: %w", err)
+		}
 	}
-	token, err := d.store.connectionToken(e.organizationID, connection)
-	if err != nil {
-		return forgeAccess{}, fmt.Errorf("open the connection's token: %w", err)
-	}
-	access.token = token
-	return access, nil
+	return forgeAccess{user: d.bitbucket(c).GitUser(), token: c.token}, nil
 }
 
 const maxPlace = 1024

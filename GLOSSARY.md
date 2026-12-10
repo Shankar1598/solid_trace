@@ -445,7 +445,7 @@ A **Project**'s trigger in the **Dispatcher** that starts a **Run** with its pro
 _Avoid_: cron job, timer, scheduled task
 
 **Trigger word**:
-The word at the start of a comment that makes the comment a message to a **Run**: `/agent`, unless the operator sets another. A comment on the Run's tracker ticket or PR that starts with it continues the Run. It is not a mention. Only a person whom the team let in can steer a Run so: never the **Dispatcher**'s own identity, a bot, an integration or an outsider.
+The word at the start of a comment that makes the comment a message to a **Run**: `/agent`, unless the operator sets another. A comment on the Run's tracker ticket or PR that starts with it continues the Run. It is not a mention. Only a person whom the team let in can steer a Run so: never the tracker connection's own identity, a bot, an integration or an outsider. The person who owns the API token of a forge connection can steer a Run on its PR.
 _Avoid_: command, mention, slash command
 
 ## Relationships

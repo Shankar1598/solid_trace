@@ -307,9 +307,17 @@ solidtrace projects secrets delete [--dispatcher URL] PROJECT NAME
     List your Organization's connections (never their tokens or
     secrets), with the webhook URL of each connection that sends
     webhooks and the time of its last webhook.
-solidtrace connections set NAME [--kind bitbucket] [--dispatcher URL] < TOKEN
+solidtrace connections set NAME [--kind bitbucket] [--email EMAIL] [--dispatcher URL] < TOKEN
     Save a connection with the token on stdin, or replace its token
-    (an Admin only). The Dispatcher keeps the token encrypted.
+    (an Admin only). The Dispatcher keeps the token encrypted. With no
+    --email, the token is a Bitbucket access token (of a workspace, a
+    project or a repository). With --email, the token is the Atlassian
+    API token of the account with that email: use it when a repository
+    has submodules that are other repositories of the workspace, and
+    the workspace has no workspace or project access token. The agent
+    of each task Run can read the token, so give the account access
+    only to the repositories that the factory needs. A save with no
+    --email makes the token an access token again.
 solidtrace connections add linear NAME --client-id ID [--team KEY] [--port PORT]
         [--dispatcher URL] < CLIENT_SECRET
     Install the Linear OAuth app as the connection NAME (an Admin only),

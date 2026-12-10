@@ -119,18 +119,11 @@ func (k bitbucketWebhooks) prComments(ctx context.Context, source WebhookSource,
 		d.log.Info("a comment on a PR of a public repository never continues a Run", log...)
 		return nil, nil
 	}
-	pr, err := f.PR(ctx, repository, id)
-	if err != nil {
-		return nil, fmt.Errorf("the Run %s: %w", run.id, err)
-	}
-	if pr.Author.ID == "" && pr.Author.UUID == "" {
-		return nil, fmt.Errorf("the Run %s: Bitbucket gives no author of the PR %d", run.id, id)
-	}
 	comments, err := f.PRComments(ctx, repository, id)
 	if err != nil {
 		return nil, fmt.Errorf("the Run %s: %w", run.id, err)
 	}
-	review := readReview(comments, pr.Author, d.config.triggerWord())
+	review := readReview(comments, d.config.triggerWord(), run.id)
 	if len(review.triggers) == 0 {
 		return nil, nil
 	}
@@ -185,7 +178,7 @@ type review struct {
 	thread   map[int]int
 }
 
-func readReview(comments []forge.Comment, own forge.Account, word string) review {
+func readReview(comments []forge.Comment, word, runID string) review {
 	byID := make(map[int]forge.Comment, len(comments))
 	for _, c := range comments {
 		byID[c.ID] = c
@@ -201,8 +194,8 @@ func readReview(comments []forge.Comment, own forge.Account, word string) review
 			root, resolved = parent, resolved || parent.Resolved
 		}
 		r.thread[c.ID] = root.ID
-		if resolved || c.Deleted || c.Pending || !c.Author.Person() || c.Author.Same(own) ||
-			strings.TrimSpace(c.Text) == "" {
+		if resolved || c.Deleted || c.Pending || !c.Author.Person() || strings.TrimSpace(c.Text) == "" ||
+			strings.HasPrefix(c.Text, closedAnswerStart(runID)) {
 			continue
 		}
 		if triggers(c.Text, word) {
@@ -370,13 +363,15 @@ func readPRComments(tx *sql.Tx, runID string) (map[int]string, error) {
 	return read, rows.Err()
 }
 
+func closedAnswerStart(runID string) string { return "Run " + runID + " is closed: " }
+
 func (d *Dispatcher) answerClosed(ctx context.Context, f forge.Forge, repository string, id int, runID string,
 	got acceptedComments, log []any) error {
 	link, err := d.store.runLink(d.config, runID)
 	if err != nil {
 		return err
 	}
-	text := "Run " + runID + " is closed: its PR is merged or declined, or it had no activity for 30 days. " +
+	text := closedAnswerStart(runID) + "its PR is merged or declined, or it had no activity for 30 days. " +
 		"A comment cannot continue a Closed Run, so the factory did not act on this comment. To continue the work, " +
 		"start a new Run (for example with 'solidtrace start', or from a ticket). The factory gives this answer " +
 		"at most one time a day on this PR.\n\nThe Run: " + link

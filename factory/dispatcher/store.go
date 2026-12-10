@@ -401,6 +401,7 @@ var migrations = []string{
 	`ALTER TABLE executions RENAME COLUMN report_evidence TO report_artifacts;`,
 
 	`ALTER TABLE executions DROP COLUMN wrapper_version;`,
+	`ALTER TABLE connections ADD COLUMN email TEXT NOT NULL DEFAULT '';`,
 
 	`CREATE TABLE run_secrets (
 		organization_id TEXT NOT NULL,

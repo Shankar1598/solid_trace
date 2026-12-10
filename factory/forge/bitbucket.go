@@ -28,21 +28,40 @@ const (
 	BitbucketAPITokenUser = "x-bitbucket-api-token-auth"
 )
 
-// Bitbucket is the Forge on Bitbucket Cloud, with one access token for
-// each Organization. The API calls send the token as a bearer token; git
-// gets it from a credential helper with the user name x-token-auth.
+// Bitbucket is the Forge on Bitbucket Cloud, with the token of one
+// connection of an Organization. The token is one of two kinds:
 //
-// The token needs the scopes repository:write (clone, push, the
-// work-in-progress ref) and pullrequest:write (open and update a PR).
+//   - An access token (a workspace, project or repository access token),
+//     when Email is "". The API calls send it as a bearer token, and git
+//     gets it with the user name x-token-auth. It needs the scopes
+//     repository:write (clone, push, the work-in-progress ref) and
+//     pullrequest:write (open and update a PR).
+//   - An Atlassian API token of a person's account, when Email is the
+//     account's email. The API calls send Email and the token with basic
+//     authentication, and git gets the token with the user name
+//     x-bitbucket-api-token-auth. It needs the scopes
+//     read:repository:bitbucket, write:repository:bitbucket,
+//     read:pullrequest:bitbucket and write:pullrequest:bitbucket. It
+//     reads each repository that the account can read, also the other
+//     repositories of the workspace that are submodules.
 type Bitbucket struct {
 	APIURL  string
 	GitURL  string
 	Token   string
+	Email   string
 	WIPRefs string
 	HTTP    *http.Client
 }
 
 var _ Forge = (*Bitbucket)(nil)
+
+// GitUser is the git user name that goes with Token.
+func (b *Bitbucket) GitUser() string {
+	if b.Email != "" {
+		return BitbucketAPITokenUser
+	}
+	return BitbucketTokenUser
+}
 
 func (b *Bitbucket) apiURL() string {
 	if b.APIURL == "" {
@@ -83,16 +102,17 @@ func (b *Bitbucket) CloneURL(repository string) (string, error) {
 	return b.gitURL() + "/" + url.PathEscape(workspace) + "/" + url.PathEscape(name) + ".git", nil
 }
 
-// CredentialConfig gives a credential helper for GitURL only. It first
-// clears each other helper for that URL, so a helper of the machine
-// cannot answer in its place. The helper reads the file each time, so a
-// new token in the file applies at the next git command.
+// CredentialConfig gives a credential helper for GitURL only, with the
+// user name GitUser. It first clears each other helper for that URL, so
+// a helper of the machine cannot answer in its place. The helper reads
+// the file each time, so a new token in the file applies at the next git
+// command.
 func (b *Bitbucket) CredentialConfig(tokenFile string) ([]GitSetting, error) {
 	if !filepath.IsAbs(tokenFile) || strings.ContainsAny(tokenFile, "'\n\r") {
 		return nil, fmt.Errorf("the token file must be an absolute path with no ' and no line break, not %q", tokenFile)
 	}
 	key := "credential." + b.gitURL() + ".helper"
-	helper := `!f() { test "$1" = get || exit 0; echo username=` + BitbucketTokenUser +
+	helper := `!f() { test "$1" = get || exit 0; echo username=` + b.GitUser() +
 		`; printf 'password=%s\n' "$(cat '` + tokenFile + `')"; }; f`
 	return []GitSetting{{Key: key, Value: ""}, {Key: key, Value: helper}}, nil
 }
@@ -117,13 +137,11 @@ type prJSON struct {
 			Href string `json:"href"`
 		} `json:"html"`
 	} `json:"links"`
-	Author accountJSON `json:"author"`
 }
 
 func (p prJSON) pr() PR {
 	return PR{ID: p.ID, Title: p.Title, Description: p.Description, State: PRState(p.State),
-		Source: p.Source.Branch.Name, Destination: p.Destination.Branch.Name, Link: p.Links.HTML.Href,
-		Author: p.Author.account()}
+		Source: p.Source.Branch.Name, Destination: p.Destination.Branch.Name, Link: p.Links.HTML.Href}
 }
 
 type branchJSON struct {
@@ -278,7 +296,11 @@ func (b *Bitbucket) send(ctx context.Context, action, repository, method, path s
 	if err != nil {
 		return nil, fail(0, err.Error(), "")
 	}
-	if b.Token != "" {
+	switch {
+	case b.Token == "":
+	case b.Email != "":
+		req.SetBasicAuth(b.Email, b.Token)
+	default:
 		req.Header.Set("Authorization", "Bearer "+b.Token)
 	}
 	req.Header.Set("Accept", "application/json")
@@ -346,6 +368,8 @@ func hint(status int) string {
 		return "The connection's token is not valid or has expired: an Admin sets a new one with 'solidtrace connections set'"
 	case status == http.StatusForbidden:
 		return "The connection's token lacks a scope or an access: it needs repository:write and pullrequest:write " +
+			"(an access token), or read:repository:bitbucket, write:repository:bitbucket, read:pullrequest:bitbucket " +
+			"and write:pullrequest:bitbucket (an API token), " +
 			"on the repository; an Admin sets a new one with 'solidtrace connections set'"
 	case status == http.StatusNotFound:
 		return "Check the repository in the Project's Factory settings, and that the connection's token can see it"
