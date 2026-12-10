@@ -600,6 +600,11 @@ var migrations = []string{
 
 	// Evidence files became Artifacts: the report's paths under artifacts/.
 	`ALTER TABLE executions RENAME COLUMN report_evidence TO report_artifacts;`,
+
+	// The email of the Atlassian account of a Bitbucket connection whose
+	// token is that account's API token ('' is an access token). It is
+	// not a secret, so it is not sealed.
+	`ALTER TABLE connections ADD COLUMN email TEXT NOT NULL DEFAULT '';`,
 }
 
 // store is the Dispatcher's SQLite database.

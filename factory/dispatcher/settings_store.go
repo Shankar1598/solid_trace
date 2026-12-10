@@ -144,8 +144,8 @@ func (s *store) connectionID(organizationID, name string) (string, error) {
 func connectionPurpose(id string) string { return "connection " + id }
 
 // saveConnection makes the Organization's connection with name, or
-// replaces its kind and token. The token is sealed.
-func (s *store) saveConnection(organizationID, name, kind, token string, by person, at time.Time) (bool, error) {
+// replaces its kind, token and email. The token is sealed.
+func (s *store) saveConnection(organizationID, name, kind, token, email string, by person, at time.Time) (bool, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return false, err
@@ -157,13 +157,14 @@ func (s *store) saveConnection(organizationID, name, kind, token string, by pers
 	switch {
 	case made:
 		id = newRunID()
-		_, err = tx.Exec(`INSERT INTO connections (id, organization_id, organization_slug, name, kind, token, updated_at,
-			updated_by_id, updated_by_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, organizationID, by.organization.slug,
-			name, kind, s.sealer.seal(connectionPurpose(id), []byte(token)), at.UnixMicro(), by.id, by.email)
+		_, err = tx.Exec(`INSERT INTO connections (id, organization_id, organization_slug, name, kind, token, email,
+			updated_at, updated_by_id, updated_by_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, organizationID,
+			by.organization.slug, name, kind, s.sealer.seal(connectionPurpose(id), []byte(token)), email, at.UnixMicro(),
+			by.id, by.email)
 	case err == nil:
-		_, err = tx.Exec(`UPDATE connections SET organization_slug = ?, kind = ?, token = ?, updated_at = ?,
+		_, err = tx.Exec(`UPDATE connections SET organization_slug = ?, kind = ?, token = ?, email = ?, updated_at = ?,
 			updated_by_id = ?, updated_by_name = ? WHERE id = ?`, by.organization.slug, kind,
-			s.sealer.seal(connectionPurpose(id), []byte(token)), at.UnixMicro(), by.id, by.email, id)
+			s.sealer.seal(connectionPurpose(id), []byte(token)), email, at.UnixMicro(), by.id, by.email, id)
 	}
 	if err != nil {
 		return false, err
@@ -184,7 +185,7 @@ type storedConnection struct {
 // connections reads the Organization's connections, by name, with no
 // token and no webhook secret.
 func (s *store) connections(organizationID string) ([]storedConnection, error) {
-	rows, err := s.db.Query(`SELECT id, name, kind, updated_at, updated_by_id, updated_by_name,
+	rows, err := s.db.Query(`SELECT id, name, kind, email, updated_at, updated_by_id, updated_by_name,
 		webhook_secret IS NOT NULL, last_webhook_at, `+trackerColumns+` FROM connections WHERE organization_id = ?
 		ORDER BY name`, organizationID)
 	if err != nil {
@@ -196,7 +197,7 @@ func (s *store) connections(organizationID string) ([]storedConnection, error) {
 		var c storedConnection
 		var updated int64
 		var lastWebhook sql.NullInt64
-		if err := rows.Scan(append([]any{&c.id, &c.Name, &c.Kind, &updated, &c.UpdatedBy.ID, &c.UpdatedBy.Name,
+		if err := rows.Scan(append([]any{&c.id, &c.Name, &c.Kind, &c.Email, &updated, &c.UpdatedBy.ID, &c.UpdatedBy.Name,
 			&c.WebhookSecret, &lastWebhook}, trackerFields(&c.tracker)...)...); err != nil {
 			return nil, err
 		}
@@ -222,28 +223,31 @@ func (s *store) connectionKind(organizationID, name string) (string, string, err
 	return id, kind, err
 }
 
-// connectionToken opens the token of the Organization's connection with
-// name.
-func (s *store) connectionToken(organizationID, name string) (string, error) {
-	_, token, err := s.connection(organizationID, name)
-	return token, err
+// connection is a connection of an Organization with its opened token.
+type connection struct {
+	kind, token string
+	// email is the email of the Atlassian account whose API token the
+	// token is ("" for an access token).
+	email string
 }
 
-// connection gives the kind of the Organization's connection with name,
-// and opens its token. The Forge reads them for a Run.
-func (s *store) connection(organizationID, name string) (string, string, error) {
-	var id, kind string
+// connection gives the Organization's connection with name, with its
+// opened token.
+func (s *store) connection(organizationID, name string) (connection, error) {
+	var id string
+	var c connection
 	var sealed []byte
-	err := s.db.QueryRow(`SELECT id, kind, token FROM connections WHERE organization_id = ? AND name = ?`,
-		organizationID, name).Scan(&id, &kind, &sealed)
+	err := s.db.QueryRow(`SELECT id, kind, token, email FROM connections WHERE organization_id = ? AND name = ?`,
+		organizationID, name).Scan(&id, &c.kind, &sealed, &c.email)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", "", errNotFound
+		return connection{}, errNotFound
 	}
 	if err != nil {
-		return "", "", err
+		return connection{}, err
 	}
 	token, err := s.sealer.open(connectionPurpose(id), sealed)
-	return kind, string(token), err
+	c.token = string(token)
+	return c, err
 }
 
 // listOf is routes, or an empty list for nil: the API gives a list.

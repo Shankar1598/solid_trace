@@ -28,7 +28,7 @@ func prRunWith(t *testing.T, d *Dispatcher, f *fakeforge.Forge, org, project, ru
 	t.Helper()
 	now := time.Now().UTC()
 	dana := person{id: "1", email: "dana@example.com"}
-	if _, err := d.store.saveConnection(org, "bitbucket", "bitbucket", f.Token, dana, now); err != nil {
+	if _, err := d.store.saveConnection(org, "bitbucket", "bitbucket", f.Token, "", dana, now); err != nil {
 		t.Fatal(err)
 	}
 	connection, err := d.store.connectionID(org, "bitbucket")

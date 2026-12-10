@@ -285,8 +285,9 @@ type forgeAccess struct {
 // forgeAccess gives the forge access of e. A dev environment clones,
 // saves and commits as the person who started it, with their own token
 // (errStarterHasNoForgeToken: that person has none). A task Run uses the
-// token of the connection ("": none), as the factory.
-func (d *Dispatcher) forgeAccess(e storedExecution, connection string) (forgeAccess, error) {
+// token of the connection ("": none), with the git user of the token's
+// kind, and commits as the factory.
+func (d *Dispatcher) forgeAccess(e storedExecution, name string) (forgeAccess, error) {
 	if e.kind == dispatcherapi.RunEnvironment {
 		own, err := d.store.starterForgeToken(e.runID)
 		if errors.Is(err, errNotFound) {
@@ -297,16 +298,14 @@ func (d *Dispatcher) forgeAccess(e storedExecution, connection string) (forgeAcc
 		}
 		return forgeAccess{user: forge.BitbucketAPITokenUser, token: own.token, committer: &own.committer}, nil
 	}
-	access := forgeAccess{user: forge.BitbucketTokenUser}
-	if connection == "" {
-		return access, nil
+	var c connection
+	if name != "" {
+		var err error
+		if c, err = d.store.connection(e.organizationID, name); err != nil {
+			return forgeAccess{}, fmt.Errorf("open the connection's token: %w", err)
+		}
 	}
-	token, err := d.store.connectionToken(e.organizationID, connection)
-	if err != nil {
-		return forgeAccess{}, fmt.Errorf("open the connection's token: %w", err)
-	}
-	access.token = token
-	return access, nil
+	return forgeAccess{user: d.bitbucket(c).GitUser(), token: c.token}, nil
 }
 
 // maxPlace is the longest machine name or attach command that a task

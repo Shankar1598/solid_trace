@@ -110,7 +110,7 @@ func TestOnlyADevEnvironmentsTaskGetsThePersonsForgeToken(t *testing.T) {
 	w := newAdminWorld(t)
 	d, now := w.d, w.clock()
 	dana := person{id: "9", email: "dana@example.com"}
-	if _, err := d.store.saveConnection("7", "bitbucket", "bitbucket", "connection-secret", dana, now); err != nil {
+	if _, err := d.store.saveConnection("7", "bitbucket", "bitbucket", "connection-secret", "", dana, now); err != nil {
 		t.Fatal(err)
 	}
 	connection, _, err := d.store.connectionKind("7", "bitbucket")
@@ -139,6 +139,19 @@ func TestOnlyADevEnvironmentsTaskGetsThePersonsForgeToken(t *testing.T) {
 		task.Committer != nil {
 		t.Errorf("the task Run's task: %d, user %q, committer %+v, token is the connection's: %v",
 			rec.Code, task.ForgeUsername, task.Committer, task.ForgeToken == "connection-secret")
+	}
+
+	// A connection that holds an account's API token gives a task Run the
+	// git user name of an API token, and the factory's identity.
+	if _, err := d.store.saveConnection("7", "bitbucket", "bitbucket", "ATATT-bot-secret", "bot@example.com", dana, now); err != nil {
+		t.Fatal(err)
+	}
+	insertStartedRun(t, d.store, "task2", dispatcherapi.RunTask, now)
+	rec, task = taskOf(t, d, "task2", "e-task2", now)
+	if rec.Code != http.StatusOK || task.ForgeToken != "ATATT-bot-secret" || task.ForgeUsername != forge.BitbucketAPITokenUser ||
+		task.Committer != nil {
+		t.Errorf("the task Run's task with an API token: %d, user %q, committer %+v, token is the connection's: %v",
+			rec.Code, task.ForgeUsername, task.Committer, task.ForgeToken == "ATATT-bot-secret")
 	}
 
 	// Ana clears her token: her next dev environment's Execution ends.
