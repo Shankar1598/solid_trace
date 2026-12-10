@@ -297,8 +297,10 @@ solidtrace connections set NAME [--kind bitbucket] [--email EMAIL] [--dispatcher
     project or a repository). With --email, the token is the Atlassian
     API token of the account with that email: use it when a repository
     has submodules that are other repositories of the workspace, and
-    the workspace has no workspace or project access token. A save
-    with no --email makes the token an access token again.
+    the workspace has no workspace or project access token. The agent
+    of each task Run can read the token, so give the account access
+    only to the repositories that the factory needs. A save with no
+    --email makes the token an access token again.
 solidtrace connections add linear NAME --client-id ID [--team KEY] [--port PORT]
         [--dispatcher URL] < CLIENT_SECRET
     Install the Linear OAuth app as the connection NAME (an Admin only),
