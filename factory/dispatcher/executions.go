@@ -84,6 +84,9 @@ func (d *Dispatcher) wrapper(next executionHandler) http.HandlerFunc {
 const wrapperDoesNotKnowMCPServers = "the agent VM image has a wrapper from before MCP servers in Runs: " +
 	"an operator bakes the agent VM image again with the Dispatcher's release"
 
+const wrapperDoesNotKnowLogs = "the agent VM image has a wrapper from before Run Logs: " +
+	"an operator bakes the agent VM image again with the Dispatcher's release"
+
 func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecution) {
 	if e.state == dispatcherapi.ExecutionEnded {
 		writeProblem(w, http.StatusConflict, errEnded.Error())
@@ -163,9 +166,10 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 	if logs != nil && !place.KnowsLogs {
 		logs, logsNotSent = nil, wrapperDoesNotKnowLogs
 	}
-	servers, secrets, err := d.store.resolveMCPServers(e.organizationID, e.projectID, file.mcpServersOf(e.kind))
+	servers, serverSecrets, err := d.store.resolveMCPServers(e.organizationID, e.projectID, file.mcpServersOf(e.kind))
+	var logsSecrets []string
 	if err == nil {
-		logs, err = d.store.resolveLogs(e.organizationID, e.projectID, logs)
+		logs, logsSecrets, err = d.store.resolveLogs(e.organizationID, e.projectID, logs)
 	}
 	repeatedTaskOfStartedExecution := e.state != dispatcherapi.ExecutionDispatched
 	if err != nil && repeatedTaskOfStartedExecution {
@@ -182,12 +186,15 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 		d.serverError(w, "open the Run secrets of the Project", err)
 		return
 	}
+	var secrets []string
+	for _, value := range slices.Concat(serverSecrets, logsSecrets) {
+		if !slices.Contains(secrets, value) {
+			secrets = append(secrets, value)
+		}
+	}
 	start := logsStart{notSent: logsNotSent}
 	if logs != nil {
 		start.project = logs.Project
-		if !slices.Contains(secrets, logs.Key) {
-			secrets = append(secrets, logs.Key)
-		}
 	}
 	setup, limits := file.executionOf(e.kind)
 	run, err := d.store.startExecution(e.id, d.now(), limits, start)

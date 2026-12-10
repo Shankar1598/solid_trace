@@ -95,6 +95,13 @@ func TestALogsTableThatIsNotValidFailsTheFactoryFile(t *testing.T) {
 		logs(good + "files = [\"log/../../etc/passwd\"]\n"): `logs.files: "log/../../etc/passwd" has a .. element`,
 		logs(good + "files = [\"..\"]\n"):                   `logs.files: ".." has a .. element`,
 		logs(good + "files = [\" \"]\n"):                    `logs.files: " " is not a path`,
+		logs(good + "files = [\"log/a\\u0000.log\"]\n"):     `logs.files: "log/a\x00.log" is not a path`,
+		logs(good + "files = [\"log/a\\n.log\"]\n"):         `logs.files: "log/a\n.log" is not a path`,
+		logs(good + "files = [\"log/a\\r.log\"]\n"):         `logs.files: "log/a\r.log" is not a path`,
+		logs(good + "files = [\" log/test.log\"]\n"):        `logs.files: " log/test.log" has a space at its start or end`,
+		logs(good + "files = [\"log/test.log \"]\n"):        `logs.files: "log/test.log " has a space at its start or end`,
+		logs(good + "files = [\"log/[a.log\"]\n"):           `logs.files: "log/[a.log" is not a valid glob`,
+		logs(good + "files = [\"log/*.log\\\\\"]\n"):        `logs.files: "log/*.log\\" is not a valid glob`,
 		logs(good + "url = \"https://example.com\"\n"):      "unknown key logs.url; the keys are",
 	} {
 		if _, problem := d.parseFactoryFile([]byte(body)); !strings.Contains(problem, want) {
@@ -181,6 +188,10 @@ func TestAWrapperFromBeforeRunLogsGetsNoLogsAndTheRunSaysWhy(t *testing.T) {
 	saveShopSettings(t, w)
 	setTestRunSecret(t, d.store, "7", "42", "RUN_LOGS_KEY", logsKey)
 	addFileExecution(t, w, "r1", factoryFile{Logs: runLogs})
+	addFileExecution(t, w, "r2", factoryFile{})
+	if rec := callTaskAs(t, d, "r2-e", `{"knows_mcp_servers":true}`); rec.Code != http.StatusOK {
+		t.Fatalf("the task call of the Run with no [logs]: %d %s", rec.Code, rec.Body)
+	}
 
 	for range 2 {
 		rec := callTaskAs(t, d, "r1-e", `{"knows_mcp_servers":true}`)
@@ -218,9 +229,10 @@ func TestADevEnvironmentGetsNoLogs(t *testing.T) {
 	}
 	saveShopSettings(t, w)
 
-	rec := callTaskAs(t, d, "e1", `{"knows_logs":true}`)
-	if task := decodedTask(t, rec); task.Logs != nil {
-		t.Errorf("the dev environment gets the Logs %+v, want none", task.Logs)
+	for _, body := range []string{`{}`, `{"knows_logs":true}`} {
+		if task := decodedTask(t, callTaskAs(t, d, "e1", body)); task.Logs != nil {
+			t.Errorf("with %s, the dev environment gets the Logs %+v, want none", body, task.Logs)
+		}
 	}
 	if events := eventsOf(t, d.store, eventLogsNotSent); len(events) != 0 {
 		t.Errorf("the dev environment has the logs_not_sent events %+v, want none", events)
