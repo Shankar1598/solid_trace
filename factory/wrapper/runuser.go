@@ -96,13 +96,6 @@ func (r runUser) share(path string, mode os.FileMode) error {
 	return os.Chmod(path, mode)
 }
 
-func (r runUser) own(path string, mode os.FileMode) error {
-	if err := r.give(path); err != nil {
-		return err
-	}
-	return os.Chmod(path, mode)
-}
-
 func (r runUser) mkdirAll(dir string) error {
 	if info, err := os.Lstat(dir); err == nil {
 		if !info.IsDir() {

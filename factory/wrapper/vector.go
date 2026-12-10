@@ -1,6 +1,7 @@
 package wrapper
 
 import (
+	"cmp"
 	"context"
 	_ "embed"
 	"encoding/json"
@@ -11,6 +12,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -51,6 +54,12 @@ const (
 
 const keyCheckWait = 10 * time.Second
 
+// The limit of what one Vector sends: at most 2 MB of Logs each second.
+const (
+	sendsPerSecond = 2
+	batchBytes     = 1_000_000
+)
+
 // vectorFile is the part of Vector's configuration that the wrapper
 // writes, as JSON.
 type vectorFile struct {
@@ -88,7 +97,10 @@ func newVectorFile(task dispatcherapi.Task, checkout, dataDir string, docker, co
 		if continues {
 			readFrom = "end"
 		}
-		f.Sources["files"] = map[string]any{"type": "file", "include": include, "read_from": readFrom}
+		// Two files with the same first lines have the same checksum, the
+		// fingerprint that Vector uses by default: it would read only one.
+		f.Sources["files"] = map[string]any{"type": "file", "include": include, "read_from": readFrom,
+			"fingerprint": map[string]any{"strategy": "device_and_inode"}}
 		// lines replaces the whole event, so the path relative to the
 		// checkout goes past it in the event's metadata.
 		f.Transforms["file_path"] = map[string]any{"type": "remap", "inputs": []string{"files"},
@@ -103,8 +115,13 @@ func newVectorFile(task dispatcherapi.Task, checkout, dataDir string, docker, co
 		// environment for a value in its configuration (0.63.0).
 		"auth":     map[string]any{"strategy": "bearer", "token": task.Logs.Key},
 		"encoding": map[string]any{"codec": "json"}, "framing": map[string]any{"method": "newline_delimited"},
-		"request":     map[string]any{"headers": map[string]any{"Content-Type": "application/x-ndjson"}},
-		"batch":       map[string]any{"timeout_secs": 1},
+		// The Run Logs share EventStore's ingest with the Logs of production.
+		// So one Vector sends at most sendsPerSecond requests of at most
+		// batchBytes each second. When its Run writes more, Vector reads
+		// the lines more slowly.
+		"request": map[string]any{"headers": map[string]any{"Content-Type": "application/x-ndjson"},
+			"rate_limit_num": sendsPerSecond, "rate_limit_duration_secs": 1},
+		"batch":       map[string]any{"timeout_secs": 1, "max_bytes": batchBytes},
 		"healthcheck": map[string]any{"enabled": false}}
 	return f
 }
@@ -113,14 +130,32 @@ func logsURL(task dispatcherapi.Task) string {
 	return strings.TrimRight(task.IngestURL, "/") + "/api/logs"
 }
 
-// runProgram is the VRL program that adds the Run's fields to each Log,
-// and the file of a line from a file.
+// runProgram is the VRL program that masks the Run secrets in each Log,
+// and adds the Run's fields to it, and the file of a line from a file.
 func runProgram(task dispatcherapi.Task) string {
-	return ".run_id = " + vrlString(task.RunID) + "\n" +
+	return maskProgram(task.Secrets) +
+		".run_id = " + vrlString(task.RunID) + "\n" +
 		".execution_id = " + vrlString(task.ExecutionID) + "\n" +
 		".repository = " + vrlString(task.Repository) + "\n" +
 		".branch = " + vrlString(task.Branch) + "\n" +
 		"if %file != null {\n  .file = %file\n  .service = \"file\"\n  del(.container)\n}\n"
+}
+
+// maskProgram does in each string of a Log what the wrapper's mask does.
+func maskProgram(secrets []string) string {
+	secrets = slices.DeleteFunc(slices.Clone(secrets), func(s string) bool { return s == "" })
+	if len(secrets) == 0 {
+		return ""
+	}
+	// A secret that has another secret in it goes first.
+	slices.SortFunc(secrets, func(a, b string) int { return cmp.Compare(len(b), len(a)) })
+	var b strings.Builder
+	b.WriteString(". = map_values(., recursive: true) -> |value| {\n  if is_string(value) {\n    text = string!(value)\n")
+	for _, s := range secrets {
+		fmt.Fprintf(&b, "    text = replace(text, %s, %s)\n", vrlString(s), vrlString(strings.Repeat("*", len(s))))
+	}
+	b.WriteString("    text\n  } else {\n    value\n  }\n}\n")
+	return b.String()
 }
 
 // vrlString is s as a VRL string. VRL reads {{ in a string as a template,
@@ -145,9 +180,10 @@ func vrlString(s string) string {
 
 // vector is the Vector process that sends an Execution's Run Logs.
 type vector struct {
-	cmd    *exec.Cmd
-	cgroup killBoundary
-	stderr tail
+	cmd     *exec.Cmd
+	cgroup  killBoundary
+	stderr  tail
+	dropped droppedRequests
 	// claimed is set one time: by the stop, or by an exit before the stop.
 	claimed atomic.Bool
 	// done closes when Vector has exited, after the logs event of an exit
@@ -177,10 +213,14 @@ func (e *execution) startVector(environ []string, continues bool) error {
 	if err != nil {
 		return fmt.Errorf("no Vector (%s) on the machine: %w", e.cfg.vector, err)
 	}
-	docker := e.cfg.docker != ""
+	// With no Docker, Vector would refuse its containers source and stop:
+	// the files would not go either. The end's container step does the
+	// same check.
+	_, err = exec.LookPath(e.cfg.docker)
+	docker := err == nil
 	if !docker && len(e.task.Logs.Files) == 0 {
-		return errors.New("nothing to send: the machine has no Docker program (" + EnvDocker +
-			" is not set), and the Factory file's logs.files is empty")
+		return errors.New("nothing to send: the machine has no Docker (" + EnvDocker +
+			"), and the Factory file's logs.files is empty")
 	}
 	checking, cancel := context.WithTimeout(context.Background(), keyCheckWait)
 	err = checkLogsKey(checking, logsURL(e.task), e.task.Logs.Key)
@@ -203,7 +243,10 @@ func (e *execution) startVector(environ []string, continues bool) error {
 		return err
 	}
 	config := e.cfg.vectorConfig()
-	if err := writeSecret(config, b, 0o400, e.runUser.own); err != nil {
+	// Vector runs as the run user, so the run user can read its
+	// configuration, but not change it: else the agent could make Vector
+	// start a program.
+	if err := writeSecret(config, b, 0o440, e.runUser.share); err != nil {
 		return fmt.Errorf("write the Vector configuration: %w", err)
 	}
 	cgroup, err := killboundary.Open("vector-" + e.cfg.execution)
@@ -215,7 +258,7 @@ func (e *execution) startVector(environ []string, continues bool) error {
 	v.cmd.Dir = data
 	v.cmd.Env = e.runUser.env(harnessEnv(environ, ""))
 	v.cmd.Stdout = e.log
-	v.cmd.Stderr = io.MultiWriter(e.log, &v.stderr)
+	v.cmd.Stderr = io.MultiWriter(e.log, &v.stderr, &v.dropped)
 	// Vector is not in the Execution's cgroup: it stops when the wrapper
 	// stops, also before the end.
 	v.cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGTERM}
@@ -255,8 +298,9 @@ func (e *execution) startVector(environ []string, continues bool) error {
 // so that Vector sends the last lines of the containers. It gives Vector
 // fileReadWait to read the last lines of the files. Then it sends SIGTERM.
 // Vector must send what it has and exit in vectorStopWait from the start
-// of the step. If not, the wrapper kills its cgroup. In a preemption, the
-// step has no fileReadWait and shorter waits.
+// of the step. If not, the wrapper kills its cgroup. In a preemption, also
+// one that comes during the step, the step has no fileReadWait and
+// shorter waits.
 func (e *execution) stopLogs() {
 	e.mu.Lock()
 	e.logsStopped = true
@@ -266,6 +310,11 @@ func (e *execution) stopLogs() {
 		return
 	}
 	defer func() {
+		// Vector runs as the run user, so the agent can make it start a
+		// process. Nothing in its cgroup outlives the end.
+		if err := v.cgroup.Kill(); err != nil {
+			fmt.Fprintln(e.log, "wrapper: cgroup.kill of Vector:", err)
+		}
 		if err := v.cgroup.Remove(emptyWait); err != nil {
 			fmt.Fprintln(e.log, "wrapper: remove the cgroup of Vector:", err)
 		}
@@ -278,34 +327,75 @@ func (e *execution) stopLogs() {
 		<-v.done
 		return
 	}
-	stopWait, readWait, callWait := e.vectorWait, fileReadWait, logsCallWait
-	if e.owner.Load() == ownerPreemption {
-		stopWait, readWait, callWait = min(stopWait, preemptVectorWait), 0, preemptLogsCallWait
-	}
 	stop := time.Now()
-	waited := time.After(stopWait)
-	if len(e.task.Logs.Files) > 0 {
-		select {
-		case <-time.After(readWait):
-		case <-v.done:
+	stopWait, readWait, callWait := e.vectorWait, fileReadWait, logsCallWait
+	preempting := e.marked.Done()
+	preempt := func() {
+		preempting = nil
+		if e.owner.Load() == ownerPreemption {
+			stopWait = min(stopWait, time.Since(stop)+preemptVectorWait)
+			readWait, callWait = 0, preemptLogsCallWait
 		}
 	}
+	if e.owner.Load() == ownerPreemption {
+		preempt()
+	}
+	// until waits until Vector exits (true), or until the time *wait from
+	// the start of the step. A preemption makes the wait shorter.
+	until := func(wait *time.Duration) bool {
+		for {
+			timer := time.NewTimer(time.Until(stop.Add(*wait)))
+			select {
+			case <-v.done:
+				timer.Stop()
+				return true
+			case <-timer.C:
+				return false
+			case <-preempting:
+				timer.Stop()
+				preempt()
+			}
+		}
+	}
+	if len(e.task.Logs.Files) > 0 {
+		until(&readWait)
+	}
 	_ = v.cmd.Process.Signal(syscall.SIGTERM)
-	ev := dispatcherapi.LogsEvent{Event: dispatcherapi.LogsStopped}
-	select {
-	case <-v.done:
-	case <-waited:
+	var reasons []string
+	if !until(&stopWait) {
 		if err := v.cgroup.Kill(); err != nil {
 			fmt.Fprintln(e.log, "wrapper: cgroup.kill of Vector:", err)
 			_ = v.cmd.Process.Kill()
 		}
 		<-v.done
-		ev.Reason = fmt.Sprintf("Vector did not stop in %s, so the wrapper killed it: the Logs that it had not sent are lost",
-			stopWait)
+		reasons = append(reasons, fmt.Sprintf("Vector did not stop in %s, so the wrapper killed it: "+
+			"the Logs that it had not sent are lost", stopWait))
 	}
-	ev.DrainSeconds = time.Since(stop).Seconds()
+	if v.dropped.reason != "" {
+		reasons = append(reasons, "the ingest refused some Logs ("+v.dropped.reason+"), and Vector dropped them")
+	}
+	ev := dispatcherapi.LogsEvent{Event: dispatcherapi.LogsStopped, Reason: strings.Join(reasons, "; "),
+		DrainSeconds: time.Since(stop).Seconds()}
 	fmt.Fprintf(e.log, "wrapper: Vector stopped in %.1fs\n", ev.DrainSeconds)
 	e.reportLogs(ev, callWait)
+}
+
+// droppedRequests keeps the reason of the first batch that the ingest
+// refused with an answer that Vector does not send again, such as 401 or
+// 413. Vector writes each line of its stderr in one write.
+type droppedRequests struct{ reason string }
+
+// droppedRequest is the line of Vector 0.63.0, such as: Not retriable;
+// dropping the request. reason="Default retry strategy: Unauthorized"
+var droppedRequest = regexp.MustCompile(`Not retriable; dropping the request\. reason="(?:Default retry strategy: )?([^"]*)"`)
+
+func (d *droppedRequests) Write(p []byte) (int, error) {
+	if d.reason == "" {
+		if m := droppedRequest.FindSubmatch(p); m != nil {
+			d.reason = string(m[1])
+		}
+	}
+	return len(p), nil
 }
 
 // reportLogs sends ev with the logs call. The call and its tries end in
