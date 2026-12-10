@@ -276,9 +276,8 @@ func TestATakeOverOfAnIssueRunKeepsSolidTracesMCPServerWithTheTakeOversToken(t *
 	}
 	leave(t, env, terminal)
 	waitFor(t, env, ana, id, dispatcherapi.StateWaitingOnPerson)
-	if tokens := mcpTokens(env); !tokens[1].Revoked {
-		t.Error("the end step did not revoke the take-over's MCP token")
-	}
+	// The end step revokes the token after the Execution shows ended.
+	waitUntil(t, "the end step revokes the take-over's MCP token", func() bool { return mcpTokens(env)[1].Revoked })
 }
 
 // The file with the interactive harness's environment (it has the account
