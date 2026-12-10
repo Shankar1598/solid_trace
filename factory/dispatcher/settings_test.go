@@ -287,6 +287,7 @@ func TestABitbucketConnectionKeepsTheEmailOfAnAPIToken(t *testing.T) {
 		"a NEL":            {Kind: "bitbucket", Token: "x", Email: "bot@example.com\u0085x"},
 		"a line separator": {Kind: "bitbucket", Token: "x", Email: "bot@exa\u2028mple.com"},
 		"a no-break space": {Kind: "bitbucket", Token: "x", Email: "bot@exa\u00a0mple.com"},
+		"only spaces":      {Kind: "bitbucket", Token: "x", Email: " \v\u00a0"},
 		"more than 254 B":  {Kind: "bitbucket", Token: "x", Email: "bot@" + strings.Repeat("e", 251)},
 	} {
 		if a := dana.API("PUT", "/api/v1/connections/other", save); a.Status != http.StatusBadRequest ||

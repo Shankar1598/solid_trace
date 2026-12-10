@@ -404,6 +404,7 @@ func (d *Dispatcher) saveConnection(w http.ResponseWriter, r *http.Request, p pe
 		return
 	}
 	save.Token = strings.TrimSpace(save.Token)
+	email := save.Email != ""
 	save.Email = strings.TrimSpace(save.Email)
 	switch {
 	case save.Kind == dispatcherapi.TrackerLinear:
@@ -417,13 +418,13 @@ func (d *Dispatcher) saveConnection(w http.ResponseWriter, r *http.Request, p pe
 	case save.Token == "" || len(save.Token) > maxToken:
 		writeProblem(w, http.StatusBadRequest, "a connection needs its token ("+atMostMaxToken+")")
 		return
-	case save.Email != "" && save.Kind != dispatcherapi.ForgeBitbucket:
+	case email && save.Kind != dispatcherapi.ForgeBitbucket:
 		writeProblem(w, http.StatusBadRequest, "only a "+dispatcherapi.ForgeBitbucket+
 			" connection takes an email (the email of the account of an Atlassian API token)")
 		return
-	case save.Email != "" && !validEmail(save.Email):
+	case email && !validEmail(save.Email):
 		writeProblem(w, http.StatusBadRequest, "the email of an Atlassian API token must be one line with an '@', and no space or control character "+
-			"(at most 254 characters), not "+quote(save.Email))
+			"(at most 254 bytes), not "+quote(save.Email))
 		return
 	}
 	made, err := d.store.saveConnection(p.organization.id, name, connection{kind: save.Kind, token: save.Token, email: save.Email}, p, d.now().UTC())

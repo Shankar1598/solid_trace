@@ -32,8 +32,7 @@ import (
 // edit of each comment that it got: a comment goes to the Run one time,
 // and again after an edit. On a Closed Run, the factory answers the
 // trigger comment one time: at most one answer on the PR in a day. The
-// answer never goes to a Run: it is not a trigger comment, and a Closed
-// Run takes no more messages.
+// answer never goes to a Run: readReview knows it by its start.
 
 // commentsEntityPrefix is the start of the entity of a PR's comments.
 const commentsEntityPrefix = "comments:"
@@ -170,7 +169,7 @@ func (k bitbucketWebhooks) prComments(ctx context.Context, source WebhookSource,
 	if err != nil {
 		return nil, fmt.Errorf("the Run %s: %w", run.id, err)
 	}
-	review := readReview(comments, d.config.triggerWord())
+	review := readReview(comments, d.config.triggerWord(), run.id)
 	if len(review.triggers) == 0 {
 		return nil, nil
 	}
@@ -234,8 +233,9 @@ type review struct {
 	thread map[int]int
 }
 
-// readReview sorts the comments of a PR.
-func readReview(comments []forge.Comment, word string) review {
+// readReview sorts the comments of the PR of the Run with runID. It
+// leaves out the factory's own answers to the Run's trigger comments.
+func readReview(comments []forge.Comment, word, runID string) review {
 	byID := make(map[int]forge.Comment, len(comments))
 	for _, c := range comments {
 		byID[c.ID] = c
@@ -253,7 +253,8 @@ func readReview(comments []forge.Comment, word string) review {
 			root, resolved = parent, resolved || parent.Resolved
 		}
 		r.thread[c.ID] = root.ID
-		if resolved || c.Deleted || c.Pending || !c.Author.Person() || strings.TrimSpace(c.Text) == "" {
+		if resolved || c.Deleted || c.Pending || !c.Author.Person() || strings.TrimSpace(c.Text) == "" ||
+			strings.HasPrefix(c.Text, closedAnswerStart(runID)) {
 			continue
 		}
 		if triggers(c.Text, word) {
@@ -450,6 +451,11 @@ func readPRComments(tx *sql.Tx, runID string) (map[int]string, error) {
 	return read, rows.Err()
 }
 
+// closedAnswerStart is the start of the factory's answer on the PR of the
+// Closed Run with runID. With an API token, the answer's author is a
+// person, so readReview knows the answer by this text.
+func closedAnswerStart(runID string) string { return "Run " + runID + " is closed: " }
+
 // answerClosed posts the answer comment of a Closed Run, as a reply to
 // the trigger comment. When the post fails, the trigger comment is unread
 // again, and the next try of the step answers it.
@@ -459,7 +465,7 @@ func (d *Dispatcher) answerClosed(ctx context.Context, f forge.Forge, repository
 	if err != nil {
 		return err
 	}
-	text := "Run " + runID + " is closed: its PR is merged or declined, or it had no activity for 30 days. " +
+	text := closedAnswerStart(runID) + "its PR is merged or declined, or it had no activity for 30 days. " +
 		"A comment cannot continue a Closed Run, so the factory did not act on this comment. To continue the work, " +
 		"start a new Run (for example with 'solidtrace start', or from a ticket). The factory gives this answer " +
 		"at most one time a day on this PR.\n\nThe Run: " + link
