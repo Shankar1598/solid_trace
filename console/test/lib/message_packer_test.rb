@@ -20,6 +20,20 @@ class MessagePackerTest < ActiveSupport::TestCase
     assert_equal data, loaded
   end
 
+  test "reads and writes the format of EventStore's msgpacker (event_store/pkg/msgpacker/testdata)" do
+    fixtures = Rails.root.join("../event_store/pkg/msgpacker/testdata")
+    message = { "issue_ids" => [ 1, 300, 70000 ] }
+
+    { "issue_ids.raw.msgpack" => 100.kilobytes, "issue_ids.zstd.msgpack" => 1 }.each do |name, threshold|
+      fixture = fixtures.join(name).binread
+      assert_equal message, MessagePacker::WithCompression.load(fixture), name
+
+      packed = MessagePacker::WithCompression.dump(message, compression_threshold: threshold)
+      assert_equal fixture.bytes.first, packed.bytes.first, "#{name}: the marker byte"
+      assert_equal message, MessagePacker::WithCompression.load(packed), name
+    end
+  end
+
   test "respects Zstd levels" do
     data = { "a" => "a" * 1000 }
     packed = MessagePacker::WithCompression.dump(data, compression_threshold: 10, level: 1)
