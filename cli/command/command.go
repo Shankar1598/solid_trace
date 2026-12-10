@@ -59,8 +59,9 @@ type Env struct {
 	// environment, and gives its exit code. Nil means that stdin or stdout
 	// is not a terminal, so the CLI prints the command.
 	RunAttach func(command string) (exitCode int, err error)
-	// TerminalWidth gives the width in columns of the terminal of stdout.
-	// Nil means that stdout is not a terminal, so the wait for a start
+	// TerminalWidth gives the width in columns of the terminal of stdout,
+	// or 0 when the terminal does not give it (the status block then uses
+	// its default width). Nil means that stdout is not a terminal, so the wait for a start
 	// prints one line for each change, and does not draw its status block
 	// again in place.
 	TerminalWidth func() int

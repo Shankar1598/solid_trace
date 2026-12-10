@@ -118,8 +118,8 @@ solidtrace capture status [--all]
     a terminal that you attach to, with no headless agent first: the
     agent works on PROMPT there. The command waits until the terminal
     is ready, and attaches you to it, as take-over does. While it
-    waits, it shows each step of the start with its time, and the
-    Run's reason while the Run is queued. With --no-attach, or when
+    waits, it shows each start step with its time, and the Run's
+    reason while the Run is queued. With --no-attach, or when
     stdin or stdout is not a terminal, it waits until the Execution
     runs, and prints the machine and the attach command. When you exit
     the Agent session, the Run ends as a take-over does. The first
@@ -140,12 +140,12 @@ solidtrace capture status [--all]
     [environment], and your shell. With no --project, the Project is
     the one whose Factory settings name the current git repository. It
     prints the Run's id and link, waits until the shell is ready, and
-    attaches you to it. While it waits, it shows each step of the start
+    attaches you to it. While it waits, it shows each start step
     (queued, VM created, placed, started, cloned, setup returned, shell
     ready) with its time, and the Run's reason while the Run is queued,
     such as a VM that its create command cannot make yet. On a terminal,
-    it draws these steps again each second; else it prints one line for
-    each change. When you leave the shell (Ctrl-\), the dev
+    it draws these start steps again each second; else it prints one
+    line for each change. When you leave the shell (Ctrl-\), the dev
     environment goes on: solidtrace attach RUN_ID attaches you again.
     With --no-attach, or when stdin or stdout is not a terminal, it
     prints the attach command when the shell is ready, and does not run
@@ -227,8 +227,8 @@ solidtrace env list [--dispatcher URL]
     machine. A Run that waits on an account limit refuses it, with the
     reset time. The command waits until the terminal is ready, and then
     attaches you to it with the attach command that the Dispatcher
-    gives. While it waits, it shows each step of the start with its
-    time. When you leave the terminal (Ctrl-\), the take-over goes
+    gives. While it waits, it shows each start step with its time.
+    When you leave the terminal (Ctrl-\), the take-over goes
     on: solidtrace attach RUN_ID attaches you again. With --no-attach,
     or when stdin or stdout is not a terminal, it does not wait: it
     prints the machine and the attach command, or that the Run is
@@ -245,8 +245,8 @@ solidtrace env list [--dispatcher URL]
     Attach to the terminal of a taken-over Run (its Agent session), or
     to the shell of a dev environment, with the attach command that the
     Dispatcher gives. When the terminal is not ready yet, the command
-    waits (Ctrl-C stops the wait), and shows each step of the start
-    with its time. A Run with no take-over or dev
+    waits (Ctrl-C stops the wait), and shows each start step with its
+    time. A Run with no take-over or dev
     environment that runs refuses it. When you leave the terminal
     (Ctrl-\), the take-over or the dev environment goes on. With
     --no-attach, or when stdin or stdout is not a terminal, it does not

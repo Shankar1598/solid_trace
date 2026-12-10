@@ -46,3 +46,22 @@ func TestTheCLIRunsNoAttachCommandWithAPipeAFileOrTheNullDevice(t *testing.T) {
 		}
 	}
 }
+
+func TestTerminalWidthIsNilForAPipeOrTheNullDevice(t *testing.T) {
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	defer writer.Close()
+	null, err := os.OpenFile(os.DevNull, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer null.Close()
+	for name, f := range map[string]*os.File{"a pipe": writer, os.DevNull: null} {
+		if terminalWidth(f) != nil {
+			t.Errorf("%s gives a terminal width: the status block would write cursor codes to it", name)
+		}
+	}
+}

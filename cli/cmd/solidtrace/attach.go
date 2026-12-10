@@ -18,8 +18,8 @@ func attachRunner(stdin, stdout *os.File) func(string) (int, error) {
 
 // terminalWidth gives a function that reads the width of the terminal of
 // f at each call (the person can make the window narrower during a wait),
-// or nil when f is not a terminal. A terminal that gives no width is 80
-// columns wide.
+// or nil when f is not a terminal. It gives 0 when the terminal gives no
+// width: the command package has the default width.
 func terminalWidth(f *os.File) func() int {
 	if !isTerminal(f) {
 		return nil
@@ -29,8 +29,8 @@ func terminalWidth(f *os.File) func() int {
 		var size struct{ rows, columns, x, y uint16 }
 		_, _, errno := syscall.Syscall(syscall.SYS_IOCTL, fd, uintptr(syscall.TIOCGWINSZ),
 			uintptr(unsafe.Pointer(&size)))
-		if errno != 0 || size.columns == 0 {
-			return 80
+		if errno != 0 {
+			return 0
 		}
 		return int(size.columns)
 	}

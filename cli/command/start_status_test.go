@@ -337,3 +337,127 @@ func TestOnATerminalAnOlderDispatcherWithNoStartStepsGivesTheWaitLine(t *testing
 		t.Errorf("exit %d\nstdout:\n%q\nwant exit 0, no cursor code, and the start:\n%s", got.code, got.stdout, want)
 	}
 }
+
+func TestWhenStdoutIsNotATerminalANewStartAfterALostVMPrintsItsStepsAgain(t *testing.T) {
+	withoutVM := []string{dispatcherapi.StepQueued, dispatcherapi.StepPlaced, dispatcherapi.StepStarted,
+		dispatcherapi.StepCloned, dispatcherapi.StepSetup, dispatcherapi.StepReady}
+	const preempted = "waiting for the VM to come back (preempted)"
+	// Each step of the new start takes as long as in the first start, so
+	// its lines are the same as the lines of the first start.
+	f := fakeRun{posted: queuedEnv(""), reads: []dispatcherapi.Run{
+		withSteps(shell(dispatcherapi.ExecutionRunning, false), withoutVM, sec(0), sec(1), sec(2), nil, nil, nil),
+		withSteps(queuedEnv(preempted), envStepNames, sec(20), nil, nil, nil, nil, nil, nil),
+		withSteps(shell(dispatcherapi.ExecutionRunning, true), withoutVM, sec(20), sec(21), sec(22), sec(23), sec(24),
+			sec(25)),
+	}}
+	got := f.run(t, nil, "env", "start", "--project", "shop", "--region", "asia-south1")
+
+	want := envQueuedLine + envHeader + "\n" +
+		"  ✓ queued              0s\n" +
+		"  ✓ placed              1s\n" +
+		"  ✓ started             1s\n" +
+		"  ✓ queued              0s\n" +
+		"  … VM created              " + preempted + "\n" +
+		"  ✓ placed              1s\n" +
+		"  ✓ started             1s\n" +
+		"  ✓ cloned              1s\n" +
+		"  ✓ setup returned      1s\n" +
+		"  ✓ shell ready         1s\n" +
+		"Dev environment r1 is ready on agent-vm-x1.\n"
+	if got.code != 0 || !strings.HasPrefix(got.stdout, want) {
+		t.Errorf("exit %d\nstdout:\n%s\nwant exit 0 and the start:\n%s", got.code, got.stdout, want)
+	}
+}
+
+func TestOnATerminalAReasonOfMoreThanOneLineIsOneLineOfTheBlock(t *testing.T) {
+	queued := withSteps(queuedEnv("no VM yet:\nno capacity in dev-region-1-a\n"), envStepNames, sec(0), sec(10), nil,
+		nil, nil, nil, nil)
+	now, sleep := clockFrom(74, 2)
+	f := fakeRun{posted: queuedEnv(""), now: now, sleep: sleep, width: 200, reads: []dispatcherapi.Run{queued}}
+	got := f.run(t, exitCode(0), "env", "start", "--project", "shop", "--region", "asia-south1")
+
+	// checkFrames also checks that the second draw goes up by the 8 lines of
+	// the first draw.
+	block := func(mark, took string) []string {
+		return []string{envHeader,
+			"  ✓ queued              0s",
+			"  ✓ VM created         10s",
+			"  " + mark + " placed          " + took + "  no VM yet: no capacity in dev-region-1-a",
+			"  · started",
+			"  · cloned",
+			"  · setup returned",
+			"  · shell ready",
+		}
+	}
+	checkFrames(t, got.stdout, envQueuedLine, block("⠋", "1m 04s"), block("⠙", "1m 05s"))
+	if got.code != 1 {
+		t.Errorf("exit %d, want 1: the wait stopped", got.code)
+	}
+}
+
+func TestAFailedRunWithNoReasonShowsItsStateOnTheFailedStep(t *testing.T) {
+	failed := dispatcherapi.Run{State: dispatcherapi.StateFailed, Kind: dispatcherapi.RunEnvironment,
+		MachineKind: "env-asia-south1"}
+	f := fakeRun{posted: queuedEnv(""), reads: []dispatcherapi.Run{
+		withSteps(queuedEnv(notPlaced), envStepNames, sec(0), sec(10), nil, nil, nil, nil, nil), failed}}
+	got := f.run(t, nil, "env", "start", "--project", "shop", "--region", "asia-south1")
+
+	want := envQueuedLine + envHeader + "\n" +
+		"  ✓ queued              0s\n" +
+		"  ✓ VM created         10s\n" +
+		"  … placed                  " + notPlaced + "\n" +
+		"  ✗ placed                  failed\n"
+	if got.code != 1 || got.stdout != want {
+		t.Errorf("exit %d\nstdout:\n%s\nwant exit 1 and:\n%s", got.code, got.stdout, want)
+	}
+}
+
+func TestAStepOfMoreThanAnHourShowsItsHoursAndMinutes(t *testing.T) {
+	now, sleep := clockFrom(7564, 1)
+	f := fakeRun{posted: queuedEnv(""), now: now, sleep: sleep, width: 200, reads: []dispatcherapi.Run{
+		withSteps(queuedEnv(notPlaced), envStepNames, sec(0), sec(7500), nil, nil, nil, nil, nil)}}
+	got := f.run(t, exitCode(0), "env", "start", "--project", "shop", "--region", "asia-south1")
+
+	checkFrames(t, got.stdout, envQueuedLine, []string{envHeader,
+		"  ✓ queued              0s",
+		"  ✓ VM created      2h 05m",
+		"  ⠋ placed          1m 04s  " + notPlaced,
+		"  · started",
+		"  · cloned",
+		"  · setup returned",
+		"  · shell ready",
+	})
+}
+
+func TestStartInteractiveWithNoAttachShowsTheCurrentStepWithAStillMarkWhenTheWaitEnds(t *testing.T) {
+	short := []string{dispatcherapi.StepQueued, dispatcherapi.StepVMCreated, dispatcherapi.StepPlaced,
+		dispatcherapi.StepStarted, dispatcherapi.StepReady}
+	queued := dispatcherapi.Run{State: dispatcherapi.StateQueued, Reason: "waiting for a VM"}
+	now, sleep := clockFrom(3, 0)
+	f := fakeRun{posted: dispatcherapi.Run{State: dispatcherapi.StateQueued}, now: now, sleep: sleep, width: 200,
+		reads: []dispatcherapi.Run{withSteps(queued, short, sec(0), nil, nil, nil, nil),
+			// The wait ends when the Run is taken over, before its terminal
+			// is ready.
+			withSteps(takenOver(takeOverExecution(dispatcherapi.ExecutionDispatched, false)), short, sec(0), sec(1),
+				sec(2), nil, nil)}}
+	got := f.run(t, exitCode(0), "start", "--project", "shop", "--interactive", "--no-attach", "Fix the cart")
+
+	after := checkFrames(t, got.stdout, "Run r1 is queued to start in a terminal.\n"+queuedRunURL+"\n", []string{runHeader,
+		"  ✓ queued           0s",
+		"  ⠋ VM created       3s  waiting for a VM",
+		"  · placed",
+		"  · started",
+		"  · shell ready",
+	}, []string{runHeader,
+		"  ✓ queued           0s",
+		"  ✓ VM created       1s",
+		"  ✓ placed           1s",
+		"  … started          2s",
+		"  · shell ready",
+	})
+	want := "Run r1 is taken over. Its Agent session starts in a terminal on agent-vm-x1.\n"
+	if got.code != 0 || len(got.ran) != 0 || !strings.HasPrefix(after, want) {
+		t.Errorf("exit %d, ran %q, and after the block:\n%s\nwant exit 0, no attach, and:\n%s", got.code, got.ran,
+			after, want)
+	}
+}

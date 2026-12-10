@@ -10,13 +10,13 @@ import (
 	"github.com/solidtrace/cli/dispatcherapi"
 )
 
-// waitForStart reads the Run once a second until done gives true, and shows
-// its start on stdout while it waits (startStatus). The first read is at
-// once: the answer of a start has no start steps, and the person sees the
-// steps sooner.
+// waitForStart reads the Run once a second until waitEnds gives true, and
+// shows its start on stdout while it waits (startStatus). The first read is
+// at once: the answer of a start has no start steps, and the person sees
+// the start steps sooner.
 func waitForStart(ctx context.Context, env Env, client *dispatcherapi.Client, run dispatcherapi.Run,
-	waitLine string, done func(dispatcherapi.Run) bool) (dispatcherapi.Run, error) {
-	if done(run) {
+	waitLine string, waitEnds func(dispatcherapi.Run) bool) (dispatcherapi.Run, error) {
+	if waitEnds(run) {
 		return run, nil
 	}
 	status := newStartStatus(env, run, waitLine)
@@ -33,9 +33,9 @@ func waitForStart(ctx context.Context, env Env, client *dispatcherapi.Client, ru
 			return run, err
 		}
 		run = got
-		finished := done(run)
-		status.show(run, finished)
-		if finished {
+		done := waitEnds(run)
+		status.show(run, done)
+		if done {
 			return run, nil
 		}
 	}
@@ -70,10 +70,10 @@ type stepRow struct {
 // started before the Dispatcher's upgrade). The step after it is current,
 // or failed when the Run is no longer queued or taken over.
 func startRows(run dispatcherapi.Run, steps []dispatcherapi.RunStep, now time.Time) []stepRow {
-	current := 0
+	currentIndex := 0
 	for i, s := range steps {
 		if s.At != nil {
-			current = i + 1
+			currentIndex = i + 1
 		}
 	}
 	rows := make([]stepRow, len(steps))
@@ -81,18 +81,18 @@ func startRows(run dispatcherapi.Run, steps []dispatcherapi.RunStep, now time.Ti
 	for i, s := range steps {
 		row := stepRow{step: s.Step, mark: stepNotReached}
 		switch {
-		case i < current:
+		case i < currentIndex:
 			row.mark = stepDone
 			if s.At != nil {
 				row.took = stepTime(s.At, last)
 				last = s.At
 			}
-		case i == current && startEnded(run):
+		case i == currentIndex && startEnded(run):
 			row.mark, row.note = stepFailed, run.Reason
 			if row.note == "" {
 				row.note = run.State
 			}
-		case i == current:
+		case i == currentIndex:
 			row.mark = stepCurrent
 			if last != nil {
 				row.took = stepTime(&now, last)
@@ -134,17 +134,19 @@ func stepTime(at, since *time.Time) string {
 
 var spinner = []rune("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏")
 
-var stepMarks = map[stepMark]string{stepDone: "✓", stepFailed: "✗", stepNotReached: "·"}
+// stepMarks are the marks of the rows. On a terminal, while the wait goes
+// on, a frame of the spinner replaces the mark of the current step.
+var stepMarks = map[stepMark]string{stepDone: "✓", stepCurrent: "…", stepFailed: "✗", stepNotReached: "·"}
 
 // blockLines gives the lines of the status block: the header, then one
-// line for each row. The current step has the spinner's frame.
-func blockLines(header string, rows []stepRow, frame int) []string {
+// line for each row. The current step has currentMark.
+func blockLines(header string, rows []stepRow, currentMark string) []string {
 	lines := []string{header}
 	width := stepWidth(rows)
 	for _, r := range rows {
 		mark := stepMarks[r.mark]
 		if r.mark == stepCurrent {
-			mark = string(spinner[frame%len(spinner)])
+			mark = currentMark
 		}
 		lines = append(lines, rowLine(r, mark, width))
 	}
@@ -175,7 +177,8 @@ func fitLine(line string, width int) string {
 	return string(runes[:max(width-2, 0)]) + "…"
 }
 
-// defaultWidth is the width of a terminal that does not give its width.
+// defaultWidth is the width of a terminal that does not give its width
+// (Env.TerminalWidth gives 0).
 const defaultWidth = 80
 
 // startStatus shows a Run's start while the CLI waits for its terminal.
@@ -197,9 +200,12 @@ type startStatus struct {
 	drawn int
 	frame int
 
-	// printed is the last line printed for each step, when stdout is not
-	// a terminal.
+	// printed is the last line printed for each step of the start whose
+	// queued step is at printedFor, when stdout is not a terminal. After a
+	// lost VM, the new start has a new queued time, and its steps print
+	// again.
 	printed       map[string]string
+	printedFor    *time.Time
 	headerPrinted bool
 
 	// waited and reason are for a Dispatcher from before the start steps.
@@ -226,7 +232,7 @@ func (s *startStatus) show(run dispatcherapi.Run, done bool) {
 	case s.steps == nil:
 		s.showWithNoSteps(run, done)
 	case s.width != nil:
-		s.draw(startRows(run, s.steps, s.now()))
+		s.draw(startRows(run, s.steps, s.now()), done)
 	default:
 		s.printChanges(startRows(run, s.steps, s.now()))
 	}
@@ -248,8 +254,10 @@ func (s *startStatus) showWithNoSteps(run dispatcherapi.Run, done bool) {
 
 // draw draws the block again in place: the cursor goes up to the start of
 // the last draw, and the screen is cleared from there, so that no line of a
-// longer earlier block stays.
-func (s *startStatus) draw(rows []stepRow) {
+// longer earlier block stays. The current step has a frame of the spinner;
+// at the last draw (done), the block stays on screen, so it has its still
+// mark.
+func (s *startStatus) draw(rows []stepRow, done bool) {
 	width := s.width()
 	if width <= 0 {
 		width = defaultWidth
@@ -259,7 +267,11 @@ func (s *startStatus) draw(rows []stepRow) {
 		fmt.Fprintf(&b, "\x1b[%dA", s.drawn)
 	}
 	b.WriteString("\r\x1b[J")
-	lines := blockLines(s.header, rows, s.frame)
+	currentMark := string(spinner[s.frame%len(spinner)])
+	if done {
+		currentMark = stepMarks[stepCurrent]
+	}
+	lines := blockLines(s.header, rows, currentMark)
 	for _, line := range lines {
 		b.WriteString(fitLine(line, width) + "\n")
 	}
@@ -275,14 +287,16 @@ func (s *startStatus) printChanges(rows []stepRow) {
 		s.headerPrinted = true
 		fmt.Fprintln(s.out, s.header)
 	}
+	if queuedAt := s.queuedAt(); !sameTime(queuedAt, s.printedFor) {
+		s.printed, s.printedFor = map[string]string{}, queuedAt
+	}
 	width := stepWidth(rows)
 	for _, r := range rows {
 		var line string
-		switch {
-		case r.mark == stepCurrent && r.note != "":
+		if r.mark == stepCurrent {
 			r.took = ""
-			line = rowLine(r, "…", width)
-		case r.mark == stepDone || r.mark == stepFailed:
+		}
+		if r.mark == stepDone || r.mark == stepFailed || r.mark == stepCurrent && r.note != "" {
 			line = rowLine(r, stepMarks[r.mark], width)
 		}
 		if line != "" && line != s.printed[r.step] {
@@ -290,4 +304,18 @@ func (s *startStatus) printChanges(rows []stepRow) {
 		}
 		s.printed[r.step] = line
 	}
+}
+
+// queuedAt is the time of the queued step in the last start steps, or nil.
+func (s *startStatus) queuedAt() *time.Time {
+	for _, step := range s.steps {
+		if step.Step == dispatcherapi.StepQueued {
+			return step.At
+		}
+	}
+	return nil
+}
+
+func sameTime(a, b *time.Time) bool {
+	return a == nil && b == nil || a != nil && b != nil && a.Equal(*b)
 }
