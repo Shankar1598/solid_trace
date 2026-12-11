@@ -28,7 +28,7 @@ class McpArtifactChangeToolsTest < ActiveSupport::TestCase
 
   test "the uploader replaces the file with Markdown and the caption, and the answer is the changed Artifact with its link" do
     text = "# Flow report\n\nAll passed.\n"
-    change = stub_request(:patch, "#{EventStore.base_url}/artifacts/#{SHOT}?caption=Flow%20report").with(body: text).to_return do
+    change = stub_request(:patch, "#{EventStore.base_url}/artifacts/#{SHOT}?caption=Flow%20report&text=1").with(body: text).to_return do
       Artifact.where(id: SHOT).update_all(caption: "Flow report", content_type: "text/markdown", byte_size: text.bytesize, changed_at: Time.utc(2026, 12, 11, 9))
       { status: 200, headers: { "Content-Type" => "application/json" }, body: "{}" }
     end
@@ -85,7 +85,7 @@ class McpArtifactChangeToolsTest < ActiveSupport::TestCase
   end
 
   test "update_artifact gives EventStore's refusal" do
-    stub_request(:patch, "#{EventStore.base_url}/artifacts/#{SHOT}").to_return(status: 409, body: { error: "Another Artifact of this Agent session has the same file. Send another file, or use the link of that Artifact." }.to_json)
+    stub_request(:patch, "#{EventStore.base_url}/artifacts/#{SHOT}?text=1").to_return(status: 409, body: { error: "Another Artifact of this Agent session has the same file. Send another file, or use the link of that Artifact." }.to_json)
 
     got = call_tool(:update_artifact, user: @uploader, organization: "acme", id: SHOT, text: "# Same\n")
 

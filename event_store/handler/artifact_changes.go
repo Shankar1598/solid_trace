@@ -14,7 +14,7 @@ import (
 	"github.com/solidtrace/event_store/storage"
 )
 
-func changeArtifact(c *fiber.Ctx, files Artifacts, id uuid.UUID, at time.Time) (storage.Artifact, bool, error) {
+func changeArtifact(c *fiber.Ctx, files Artifacts, id uuid.UUID, at time.Time, typeOf artifactTyping) (storage.Artifact, bool, error) {
 	change := storage.ArtifactChange{At: at}
 	if c.Context().QueryArgs().Has("caption") {
 		caption, ok, err := artifactCaption(c)
@@ -24,7 +24,7 @@ func changeArtifact(c *fiber.Ctx, files Artifacts, id uuid.UUID, at time.Time) (
 		change.Caption = &caption
 	}
 	if len(c.Request().Body()) > 0 {
-		file, ok, err := artifactFileOfBody(c)
+		file, ok, err := artifactFileOfBody(c, typeOf)
 		if !ok {
 			return storage.Artifact{}, false, err
 		}
@@ -76,7 +76,7 @@ func (h *AgentHandler) ChangeArtifact(c *fiber.Ctx) error {
 	if !ok {
 		return err
 	}
-	if file, ok, err = changeArtifact(c, h.artifacts, file.ID, h.clock.Now()); !ok {
+	if file, ok, err = changeArtifact(c, h.artifacts, file.ID, h.clock.Now(), storage.ArtifactContentType); !ok {
 		return err
 	}
 	link, ok, err := h.artifactLink(c, token, file.ID)
@@ -152,7 +152,11 @@ func (h *ArtifactsHandler) Change(c *fiber.Ctx) error {
 	if err != nil {
 		return answerNoArtifact(c, nil)
 	}
-	file, ok, err := changeArtifact(c, h.files, id, h.clock.Now())
+	typeOf := storage.ArtifactContentType
+	if c.QueryBool("text") {
+		typeOf = storage.TextArtifactContentType
+	}
+	file, ok, err := changeArtifact(c, h.files, id, h.clock.Now(), typeOf)
 	if !ok {
 		return err
 	}

@@ -50,7 +50,7 @@ func (h *AgentHandler) UploadArtifact(c *fiber.Ctx) error {
 	if len(c.Request().Body()) == 0 {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "The body is empty: send the bytes of the file."})
 	}
-	upload, ok, err := artifactFileOfBody(c)
+	upload, ok, err := artifactFileOfBody(c, storage.ArtifactContentType)
 	if !ok {
 		return err
 	}
@@ -106,13 +106,15 @@ func artifactCaption(c *fiber.Ctx) (string, bool, error) {
 	return caption, true, nil
 }
 
-func artifactFileOfBody(c *fiber.Ctx) (storage.ArtifactFile, bool, error) {
+type artifactTyping func(data []byte) (storage.ArtifactType, bool)
+
+func artifactFileOfBody(c *fiber.Ctx, typeOf artifactTyping) (storage.ArtifactFile, bool, error) {
 	body := c.Request().Body()
 	if len(body) > storage.MaxArtifactBytes {
 		return storage.ArtifactFile{}, false, c.Status(fiber.StatusRequestEntityTooLarge).JSON(fiber.Map{
 			"error": fmt.Sprintf("An Artifact is at most %d MiB; this one has %d bytes.", storage.MaxArtifactBytes>>20, len(body))})
 	}
-	contentType, known := storage.ArtifactContentType(body)
+	contentType, known := typeOf(body)
 	if coding, err := contentCoding(c.Get(fiber.HeaderContentEncoding)); err != nil || coding != "" || !known {
 		return storage.ArtifactFile{}, false, c.Status(fiber.StatusUnsupportedMediaType).JSON(fiber.Map{
 			"error": "An Artifact is a PNG, JPEG, WebP or GIF image, an MP4 or WebM video, an HTML page in UTF-8, or a Markdown text file in UTF-8, sent as its bytes with no Content-Encoding."})

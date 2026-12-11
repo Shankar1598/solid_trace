@@ -84,8 +84,10 @@ var artifactTypes = []artifactType{
 	{contentType: "image/webp", extension: "webp", name: "WebP", maxBytes: MaxArtifactBytes, matches: func(b []byte) bool { return len(b) >= 12 && prefix("RIFF")(b) && string(b[8:12]) == "WEBP" }},
 	{contentType: "video/mp4", extension: "mp4", name: "MP4", maxBytes: MaxArtifactBytes, matches: isMP4},
 	{contentType: "video/webm", extension: "webm", name: "WebM", maxBytes: MaxArtifactBytes, matches: isWebM},
-	{contentType: "text/html", extension: "html", name: "HTML", maxBytes: MaxHTMLArtifactBytes, matches: isHTML},
+	htmlType,
 }
+
+var htmlType = artifactType{contentType: "text/html", extension: "html", name: "HTML", maxBytes: MaxHTMLArtifactBytes, matches: isHTML}
 
 var markdownType = artifactType{contentType: "text/markdown", extension: "md", name: "Markdown", maxBytes: 1 << 20, matches: isText}
 
@@ -157,6 +159,18 @@ func ArtifactContentType(data []byte) (ArtifactType, bool) {
 		}
 	}
 	if markdownType.matches(data) {
+		return ArtifactType{&markdownType}, true
+	}
+	return ArtifactType{}, false
+}
+
+// TextArtifactContentType types a body that the sender says is text, so text
+// that starts with the magic bytes of an image stays text.
+func TextArtifactContentType(data []byte) (ArtifactType, bool) {
+	switch {
+	case isHTML(data):
+		return ArtifactType{&htmlType}, true
+	case isText(data):
 		return ArtifactType{&markdownType}, true
 	}
 	return ArtifactType{}, false

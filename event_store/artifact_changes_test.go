@@ -188,6 +188,13 @@ func TestArtifactChangesOverTheInternalAPI(t *testing.T) {
 	if big.body["byte_size"] != float64(len(page)) {
 		t.Errorf("Expected an HTML page of %d bytes, over Fiber's default limit of 4 MiB, got %s", len(page), big.raw)
 	}
+	gifText := "GIF89a and GIF87a are the two GIF headers.\n\nThis report checks both.\n"
+	text := callArtifact(t, env.QueryApp, "PATCH", "/artifacts/"+id+"?text=1", "", []byte(gifText))
+	expectStatus(t, text, 200)
+	if text.body["content_type"] != "text/markdown" {
+		t.Errorf("Expected text that starts with GIF89a, sent as text, to be Markdown, got %s", text.raw)
+	}
+	expectStatus(t, callArtifact(t, env.QueryApp, "PATCH", "/artifacts/"+id+"?text=1", "", []byte("# Text\x00")), 415)
 	expectStatus(t, callArtifact(t, env.QueryApp, "DELETE", "/artifacts/"+id, "", nil), 400)
 	deleted := callArtifact(t, env.QueryApp, "DELETE", fmt.Sprintf("/artifacts/%s?user_id=%d", id, o.otherUser), "", nil)
 	expectStatus(t, deleted, 200)

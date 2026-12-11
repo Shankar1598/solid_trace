@@ -204,7 +204,8 @@ class EventStore
     end
 
     def change_artifact!(id:, caption: nil, text: nil)
-      query = caption.nil? ? "" : "?#{URI.encode_www_form(caption: caption)}"
+      params = { caption: caption, text: (1 unless text.nil?) }.compact
+      query = params.empty? ? "" : "?#{URI.encode_www_form(params)}"
       artifact_write!(method: :patch, url: "#{artifact_url(id)}#{query}", payload: text.to_s)
     end
 
