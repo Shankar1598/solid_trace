@@ -254,7 +254,7 @@ func TestTheDataDiskStepKeepsNoDiskWithNoKeyAndEachVM(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := s.db.Exec(`UPDATE disks SET `+column+` = NULL WHERE name = 'd'`); err == nil {
+		if _, err := s.db.Exec(`UPDATE disks SET ` + column + ` = NULL WHERE name = 'd'`); err == nil {
 			t.Errorf("a disk can have no %s, want each column of the key NOT NULL", column)
 		}
 		if _, err := s.db.Exec(`DELETE FROM disks WHERE name = 'd'`); err != nil {
