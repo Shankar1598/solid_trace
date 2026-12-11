@@ -21,6 +21,30 @@ class Organization < ApplicationRecord
 
   validates :slug, presence: true, uniqueness: true, format: { with: /\A#{SLUG.source}\z/, message: "only allows lowercase letters, numbers, and hyphens" }
 
+  DISPATCHER_URL_FORMATS = {
+    dispatcher_url: "must be http:// or https:// and a host, with a port and a path if needed, like http://10.0.0.5:8080",
+    dispatcher_webhook_url: "must be http:// or https:// and a host, with a port and a path if needed, like " \
+                            "https://factory.example.com",
+  }.freeze
+
+  DispatcherUrlsSave = Data.define(:problems) do
+    def saved?
+      problems.empty?
+    end
+
+    def message
+      "Not saved: #{problems.map { |key, messages| "organizations #{key} #{messages.join(', ')}" }.join('; ')}."
+    end
+  end
+
+  scope :with_dispatcher, -> { where.not(dispatcher_url: nil) }
+
+  DISPATCHER_URL_FORMATS.each do |attribute, format|
+    normalizes attribute, with: ->(value) { PublicUrls.clean(value) }
+    validate -> { errors.add(attribute, format) unless PublicUrls.well_formed?(self[attribute], path: true) },
+      if: -> { self[attribute].present? }
+  end
+
   def self.make_for(user, name:)
     organization = new(name: name.to_s.strip)
     organization.slug = free_slug(organization.name)
@@ -38,6 +62,32 @@ class Organization < ApplicationRecord
 
   def self.top_level_paths
     Rails.application.routes.routes.filter_map { |route| route.path.spec.to_s[%r{\A/([a-z0-9_-]+)}, 1] }.to_set
+  end
+
+  def self.dispatcher_url_rows
+    order(:slug).map { |org| { slug: org.slug, **org.slice(*DISPATCHER_URL_FORMATS.keys).symbolize_keys } }
+  end
+
+  def self.save_dispatcher_urls(rows)
+    rows = rows.map { |row| row.to_h.symbolize_keys }
+    slugs = rows.map { |row| row[:slug].to_s }
+    found = where(slug: slugs).index_by(&:slug)
+    problems = {}
+    slugs.tally.each do |slug, count|
+      if !found.key?(slug)
+        problems["#{slug}.slug"] = [ "is not an Organization" ]
+      elsif count > 1
+        problems["#{slug}.slug"] = [ "is in the list more than once" ]
+      end
+    end
+    rows.each do |row|
+      organization = found[row[:slug].to_s] or next
+      organization.assign_attributes(row.slice(*DISPATCHER_URL_FORMATS.keys))
+      organization.validate
+      organization.errors.each { |error| (problems["#{organization.slug}.#{error.attribute}"] ||= []) << error.message }
+    end
+    transaction { found.each_value(&:save!) } if problems.empty?
+    DispatcherUrlsSave.new(problems)
   end
 
   def factory_project_choices

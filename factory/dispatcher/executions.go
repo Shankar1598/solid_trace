@@ -1,6 +1,7 @@
 package dispatcher
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -73,10 +74,11 @@ func (d *Dispatcher) wrapper(next executionHandler) http.HandlerFunc {
 			writeProblem(w, http.StatusBadGateway, "the Dispatcher could not reach the Runner")
 			return
 		}
-		if workload != e.workload {
+		if workload.Name != e.workload {
 			refuse("the JWT is of another workload")
 			return
 		}
+		e.vm, e.zone = workload.VM, workload.Zone
 		next(w, r, e)
 	}
 }
@@ -92,16 +94,18 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 		writeProblem(w, http.StatusConflict, errEnded.Error())
 		return
 	}
-	var place dispatcherapi.TaskRequest
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody)).Decode(&place); err != nil {
-		writeProblem(w, http.StatusBadRequest, "the body must be a JSON object with vm and attach")
+	var request dispatcherapi.TaskRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody)).Decode(&request); err != nil {
+		writeProblem(w, http.StatusBadRequest, "the body must be a JSON object with run_user")
 		return
 	}
-	if problem := checkPlace(place); problem != "" {
-		writeProblem(w, http.StatusBadRequest, problem)
+	if request.RunUser != "" && !dispatcherapi.PlaceName(request.RunUser) {
+		writeProblem(w, http.StatusBadRequest, "run_user must be empty or a name of at most 255 letters, digits, "+
+			"'.', '_' and '-' that starts with a letter or a digit")
 		return
 	}
-	if err := d.store.setPlace(e.id, place); err != nil {
+	machine := place{vm: e.vm, zone: e.zone, runUser: request.RunUser, terminal: terminalOf(e.kind, e.form)}
+	if err := d.store.setPlace(e.id, machine, machine.attach(d.config.takeOverAttach())); err != nil {
 		d.serverError(w, "keep the Execution's machine", err)
 		return
 	}
@@ -157,13 +161,13 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 		d.serverError(w, "read the Execution's factory file", err)
 		return
 	}
-	if len(file.mcpServersOf(e.kind)) > 0 && !place.KnowsMCPServers {
+	if len(file.mcpServersOf(e.kind)) > 0 && !request.KnowsMCPServers {
 		d.endByDispatcher(e.id, wrapperDoesNotKnowMCPServers, nil)
 		writeProblem(w, http.StatusConflict, wrapperDoesNotKnowMCPServers)
 		return
 	}
 	logs, logsNotSent := file.logsOf(e.kind), ""
-	if logs != nil && !place.KnowsLogs {
+	if logs != nil && !request.KnowsLogs {
 		logs, logsNotSent = nil, wrapperDoesNotKnowLogs
 	}
 	servers, serverSecrets, err := d.store.resolveMCPServers(e.organizationID, e.projectID, file.mcpServersOf(e.kind))
@@ -210,17 +214,7 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 	if repository == "" {
 		repository = settings.Repository
 	}
-	gitURL := strings.TrimRight(d.config.BitbucketGitURL, "/")
-	if gitURL == "" {
-		gitURL = forge.BitbucketGitURL
-	}
-	cloneURL, err := (&forge.Bitbucket{GitURL: gitURL}).CloneURL(repository)
-	if err != nil {
-		d.endByDispatcher(e.id, err.Error(), nil)
-		writeProblem(w, http.StatusConflict, err.Error())
-		return
-	}
-	wipRef, err := (&forge.Bitbucket{GitURL: gitURL, WIPRefs: d.config.WIPRefs}).WIPRef(e.runID)
+	f, cloneURL, wipRef, err := d.taskForge(repository, settings.Connection, access.connection, e.runID)
 	if err != nil {
 		d.endByDispatcher(e.id, err.Error(), nil)
 		writeProblem(w, http.StatusConflict, err.Error())
@@ -268,10 +262,10 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 		BaseBranch:        run.baseBranch,
 		TaskList:          run.taskList,
 		Branch:            dispatcherapi.RunBranch(e.runID),
-		GitURL:            gitURL,
+		GitURL:            f.GitBaseURL(),
 		Project:           run.project,
 		Folder:            run.folder,
-		ForgeUsername:     access.user,
+		ForgeUsername:     cmp.Or(access.user, f.GitUser()),
 		ForgeToken:        access.token,
 		Committer:         access.committer,
 		AccountToken:      accountToken,
@@ -295,16 +289,23 @@ func (d *Dispatcher) task(w http.ResponseWriter, r *http.Request, e storedExecut
 		Restore:           run.restore,
 		Kind:              e.kind,
 		LostMachine:       run.lostMachine,
-		PreviousDisk:      run.previousDisk,
 	})
 }
 
 type forgeAccess struct {
+	connection  connection
 	user, token string
 	committer   *dispatcherapi.Committer
 }
 
 func (d *Dispatcher) forgeAccess(e storedExecution, name string) (forgeAccess, error) {
+	var c connection
+	if name != "" {
+		var err error
+		if c, err = d.store.connection(e.organizationID, name); err != nil {
+			return forgeAccess{}, fmt.Errorf("open the connection's token: %w", err)
+		}
+	}
 	if e.kind == dispatcherapi.RunEnvironment {
 		own, err := d.store.starterForgeToken(e.runID)
 		if errors.Is(err, errNotFound) {
@@ -313,27 +314,47 @@ func (d *Dispatcher) forgeAccess(e storedExecution, name string) (forgeAccess, e
 		if err != nil {
 			return forgeAccess{}, fmt.Errorf("open the Personal Bitbucket token of the person who started the dev environment: %w", err)
 		}
-		return forgeAccess{user: forge.BitbucketAPITokenUser, token: own.token, committer: &own.committer}, nil
+		return forgeAccess{connection: c, user: forge.BitbucketAPITokenUser, token: own.token, committer: &own.committer}, nil
 	}
-	var c connection
-	if name != "" {
-		var err error
-		if c, err = d.store.connection(e.organizationID, name); err != nil {
-			return forgeAccess{}, fmt.Errorf("open the connection's token: %w", err)
-		}
-	}
-	return forgeAccess{user: d.bitbucket(c).GitUser(), token: c.token}, nil
+	return forgeAccess{connection: c, token: c.token}, nil
 }
 
-const maxPlace = 1024
+func (d *Dispatcher) taskForge(repository, name string, c connection, runID string) (f forge.Forge, cloneURL, wipRef string, err error) {
+	if f, err = d.forgeWith(repository, name, c); err != nil {
+		return nil, "", "", err
+	}
+	if cloneURL, err = f.CloneURL(repository); err != nil {
+		return nil, "", "", err
+	}
+	if wipRef, err = f.WIPRef(runID); err != nil {
+		return nil, "", "", err
+	}
+	return f, cloneURL, wipRef, nil
+}
 
-func checkPlace(p dispatcherapi.TaskRequest) string {
-	for _, v := range []string{p.VM, p.Attach} {
-		if len(v) > maxPlace || !utf8.ValidString(v) || strings.ContainsAny(v, "\n\r\x00") {
-			return "vm and attach must be one line of UTF-8 text of at most 1 KiB"
-		}
+type place struct {
+	vm, zone, runUser, terminal string
+}
+
+func terminalOf(kind dispatcherapi.RunKind, form string) string {
+	switch {
+	case kind == dispatcherapi.RunEnvironment:
+		return dispatcherapi.TerminalShell
+	case form == dispatcherapi.FormInteractive:
+		return dispatcherapi.TerminalTakeOver
 	}
 	return ""
+}
+
+// attach gives "" when the Runner names the machine with a name that is
+// not a dispatcherapi.PlaceName: the node reports its own zone.
+func (p place) attach(template string) string {
+	if !dispatcherapi.PlaceName(p.vm) || (p.zone != "" && !dispatcherapi.PlaceName(p.zone)) || p.runUser == "" ||
+		p.terminal == "" {
+		return ""
+	}
+	return strings.NewReplacer("{vm}", p.vm, "{zone}", p.zone, "{run_user}", p.runUser, "{terminal}", p.terminal).
+		Replace(template)
 }
 
 func (d *Dispatcher) report(w http.ResponseWriter, r *http.Request, e storedExecution) {

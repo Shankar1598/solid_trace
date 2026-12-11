@@ -43,7 +43,7 @@ class McpTest < ActionDispatch::IntegrationTest
     factory_tools = McpServer::TOOLS.select(&:needs_factory?).map(&:name_value)
     assert_equal McpServer::TOOLS.map(&:name_value).sort - factory_tools, names.sort
 
-    InstanceSetting.current.update!(dispatcher_url: "http://10.100.0.3:8080")
+    @organization.update!(dispatcher_url: "http://10.100.0.3:8080")
     mcp "tools/list"
     names = response.parsed_body.dig("result", "tools").map { |tool| tool["name"] }
     assert_equal McpServer::TOOLS.map(&:name_value).sort, names.sort

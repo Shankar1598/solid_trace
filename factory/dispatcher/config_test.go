@@ -105,10 +105,10 @@ func TestTheOperatorSetsTheKeepTimeOfADevVMsDisk(t *testing.T) {
 		t.Errorf("72h: %v, %v", c.EnvironmentDiskKeep, err)
 	}
 	if c, err := load(""); err != nil || c.EnvironmentDiskKeep != 0 {
-		t.Errorf("no value: %v, %v, want 0 (the default, 7 days)", c.EnvironmentDiskKeep, err)
+		t.Errorf("no value: %v, %v, want 0 (the default, 30 days)", c.EnvironmentDiskKeep, err)
 	}
-	if dispatcher.DefaultEnvironmentDiskKeep != 7*24*time.Hour {
-		t.Errorf("the default keep time is %v, want 7 days", dispatcher.DefaultEnvironmentDiskKeep)
+	if dispatcher.DefaultEnvironmentDiskKeep != 30*24*time.Hour {
+		t.Errorf("the default keep time is %v, want 30 days", dispatcher.DefaultEnvironmentDiskKeep)
 	}
 	for _, wrong := range []string{"7d", "-1h", "0"} {
 		if _, err := load(wrong); err == nil || !strings.Contains(err.Error(), dispatcher.EnvEnvironmentDiskKeep) {
@@ -128,6 +128,8 @@ func TestTheConfigurationNamesTheOneWrongForgeSetting(t *testing.T) {
 		{dispatcher.EnvWIPRefs, "refs/tags/wip"},
 		{dispatcher.EnvBitbucketAPIURL, "api.bitbucket.example"},
 		{dispatcher.EnvBitbucketGitURL, "ftp://bitbucket.example"},
+		{dispatcher.EnvGitHubAPIURL, "api.github.example"},
+		{dispatcher.EnvGitHubGitURL, "ftp://github.example"},
 		{dispatcher.EnvNotionAPIURL, "api.notion.example"},
 		{dispatcher.EnvIngestURL, "ingest.example.com:4443"},
 	}
@@ -158,8 +160,9 @@ func TestTheConfigurationNamesTheOneWrongForgeSetting(t *testing.T) {
 		}
 	}
 	if c, err := dispatcher.LoadConfig("", func(k string) string { return valid[k] }); err != nil ||
-		c.NotionAPIURL != dispatcher.NotionAPIURL {
-		t.Errorf("the default Notion API is %q (%v), want %s", c.NotionAPIURL, err, dispatcher.NotionAPIURL)
+		c.NotionAPIURL != dispatcher.NotionAPIURL || c.GitHubAPIURL != forge.GitHubAPIURL || c.GitHubGitURL != forge.GitHubGitURL {
+		t.Errorf("the default Notion API is %q, GitHub API %q and GitHub git URL %q (%v)", c.NotionAPIURL,
+			c.GitHubAPIURL, c.GitHubGitURL, err)
 	}
 }
 

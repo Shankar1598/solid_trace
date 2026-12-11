@@ -108,27 +108,31 @@ solidtrace capture status [--all]
 			name:     "start",
 			synopsis: "start PROMPT  Start a Run",
 			run:      start,
-			help: `solidtrace start [--project PROJECT] [--branch BRANCH] [--interactive] [--dispatcher URL]
-        PROMPT
+			help: `solidtrace start [--project PROJECT] [--branch BRANCH] [--interactive [--no-attach]]
+        [--dispatcher URL] PROMPT
     Start a Run: an agent works on PROMPT with the Factory settings of
     PROJECT. With no --project, the Project is the one whose Factory
     settings name the current git repository and a folder that holds
     the current folder (the deepest folder wins). It prints the Run's
     id and its link in Console. With --interactive, the Run starts in
     a terminal that you attach to, with no headless agent first: the
-    agent works on PROMPT there. The command waits until the Run's
-    Execution runs, and prints the machine and the command that
-    attaches you. When you leave the Agent session, the Run ends as a
-    take-over does. The first Dispatcher verb needs
-    --dispatcher with the Dispatcher's URL, which your operator gives;
-    later verbs use the same URL.
+    agent works on PROMPT there. The command waits until the terminal
+    is ready, and attaches you to it, as take-over does. While it
+    waits, it shows each start step with its time, and the Run's
+    reason while the Run is queued. With --no-attach, or when
+    stdin or stdout is not a terminal, it waits until the Execution
+    runs, and prints the machine and the attach command. When you exit
+    the Agent session, the Run ends as a take-over does. The first
+    Dispatcher verb needs --dispatcher with the Dispatcher's URL, which
+    your operator gives; later verbs use the same URL.
 `,
 		},
 		{
 			name:     "env",
 			synopsis: "env start|list  Start a dev environment (a shell on a new VM), or list yours",
 			run:      envCommand,
-			help: `solidtrace env start --region REGION [--project PROJECT] [--branch BRANCH] [--fresh] [--dispatcher URL]
+			help: `solidtrace env start --region REGION [--project PROJECT] [--branch BRANCH] [--fresh] [--no-attach]
+        [--dispatcher URL]
     Start a dev environment: a new VM of the environment machine kind
     REGION (its name, or the region at the end of one kind's name, such
     as us-east1), with the repository of PROJECT cloned on a new
@@ -136,21 +140,39 @@ solidtrace capture status [--all]
     [environment], and your shell. With no --project, the Project is
     the one whose Factory settings name the current git repository. It
     prints the Run's id and link, waits until the shell is ready, and
-    prints the command that attaches you. The dev environment ends at a
-    stop (solidtrace stop RUN_ID), after its idle limit with no one
+    attaches you to it. While it waits, it shows each start step
+    (queued, VM created, placed, started, cloned, setup returned, shell
+    ready) with its time, and the Run's reason while the Run is queued,
+    such as a VM that its create command cannot make yet. On a terminal,
+    it draws these start steps again each second; else it prints one
+    line for each change. When you leave the shell (Ctrl-\), the dev
+    environment goes on: solidtrace attach RUN_ID attaches you again.
+    When the setup command fails, you still get the shell, and its first
+    line says where the setup command's output is. With --no-attach, or when stdin or stdout is not a terminal, it
+    prints the attach command when the shell is ready, and does not run
+    it. The dev environment ends at a stop (solidtrace stop RUN_ID),
+    after its idle limit with no one
     attached or logged in (default 1 hour), or at its total limit
     (default 12 hours), with a warning in the shell 10 minutes before.
-    At the end, the work that you did not commit is saved to the Run's
-    WIP ref, and the database state is lost. The next dev environment
-    of the same Project and BRANCH restores that work, and its shell
-    says so. When BRANCH has commits that came after the save, the work
-    comes back on top of them with a 3-way merge; a conflict keeps it
-    in the Run's WIP ref with -kept at its end. With --fresh, it
-    restores nothing: a clean checkout.
+    The checkout, your home and the Docker data are on the dev
+    environment's data disk. At the end, the work that you did not
+    commit is saved to the Run's WIP ref, the VM is deleted, and the
+    data disk stays. The next dev environment of the same Project,
+    BRANCH and REGION gets that disk, with the checkout, the home and
+    the Docker data as you left them, and its shell says so. A data
+    disk that no dev environment uses is deleted after 30 days (by
+    default). A dev environment on a new data disk (your first one, or
+    a second one at the same time) clones the repository and restores
+    the work of the last save. When BRANCH has commits that came after
+    the save, the work comes back on top of them with a 3-way merge; a
+    conflict keeps it in the Run's WIP ref with -kept at its end. With
+    --fresh, it starts on a new empty data disk and restores nothing;
+    the old data disk stays until its delete time.
 solidtrace env list [--dispatcher URL]
     List your dev environments that are not ended, newest first, with
     the machine kind, the branch that each started from, the Run's
-    state, and the attach command when the shell is ready.
+    state, if the shell is ready, and the data disk. Attach to one with
+    solidtrace attach.
 `,
 		},
 		{
@@ -205,18 +227,39 @@ solidtrace env list [--dispatcher URL]
 			name:     "take-over",
 			synopsis: "take-over RUN_ID  Take over a Run in a terminal",
 			run:      takeOver,
-			help: `solidtrace take-over [--dispatcher URL] RUN_ID
+			help: `solidtrace take-over [--no-attach] [--dispatcher URL] RUN_ID
     Take over a Run. A running Run: its agent is interrupted, and the same
-    Agent session continues in a terminal on the same machine. It
-    prints the machine and the command that attaches you (for example
-    in the Herdr app). When you leave the Agent session, a report that
-    you made in it sets the Run's state; with no report, the Run waits
-    on a person. To give the Run back to the agent, use hand-back.
-    A Run that waits on a person, is done, failed or
-    stopped is queued: a new Execution continues its Agent session in a
-    terminal on a new machine, and the Run page shows the machine and
-    the command that attaches you. A Run that waits on an account
-    limit refuses it, with the reset time.
+    Agent session continues in a terminal on the same machine. A Run
+    that waits on a person, is done, failed or stopped is queued: a new
+    Execution continues its Agent session in a terminal on a new
+    machine. A Run that waits on an account limit refuses it, with the
+    reset time. The command waits until the terminal is ready, and then
+    attaches you to it with the attach command that the Dispatcher
+    gives. While it waits, it shows each start step with its time.
+    When you leave the terminal (Ctrl-\), the take-over goes
+    on: solidtrace attach RUN_ID attaches you again. With --no-attach,
+    or when stdin or stdout is not a terminal, it does not wait: it
+    prints the machine and the attach command, or that the Run is
+    queued. When you exit the Agent session, a report that you made in
+    it sets the Run's state; with no report, the Run waits on a person.
+    To give the Run back to the agent, use hand-back.
+`,
+		},
+		{
+			name:     "attach",
+			synopsis: "attach RUN_ID  Attach to the terminal of a taken-over Run or a dev environment",
+			run:      attach,
+			help: `solidtrace attach [--no-attach] [--dispatcher URL] RUN_ID
+    Attach to the terminal of a taken-over Run (its Agent session), or
+    to the shell of a dev environment, with the attach command that the
+    Dispatcher gives. When the terminal is not ready yet, the command
+    waits (Ctrl-C stops the wait), and shows each start step with its
+    time. A Run with no take-over or dev
+    environment that runs refuses it. When you leave the terminal
+    (Ctrl-\), the take-over or the dev environment goes on. With
+    --no-attach, or when stdin or stdout is not a terminal, it does not
+    wait: it prints the attach command when the Execution runs, else
+    that the command is not known yet.
 `,
 		},
 		{
@@ -307,17 +350,31 @@ solidtrace projects secrets delete [--dispatcher URL] PROJECT NAME
     List your Organization's connections (never their tokens or
     secrets), with the webhook URL of each connection that sends
     webhooks and the time of its last webhook.
-solidtrace connections set NAME [--kind bitbucket] [--email EMAIL] [--dispatcher URL] < TOKEN
+solidtrace connections set NAME [--kind bitbucket|github] [--email EMAIL] [--dispatcher URL] < TOKEN
     Save a connection with the token on stdin, or replace its token
-    (an Admin only). The Dispatcher keeps the token encrypted. With no
-    --email, the token is a Bitbucket access token (of a workspace, a
-    project or a repository). With --email, the token is the Atlassian
-    API token of the account with that email: use it when a repository
-    has submodules that are other repositories of the workspace, and
-    the workspace has no workspace or project access token. The agent
-    of each task Run can read the token, so give the account access
-    only to the repositories that the factory needs. A save with no
-    --email makes the token an access token again.
+    (an Admin only). The Dispatcher keeps the token encrypted. The kind
+    is bitbucket (the default) or github, and it must be the forge of
+    the repository of each Project that uses the connection.
+    bitbucket: with no --email, the token is a Bitbucket access token
+    (of a workspace, a project or a repository). With --email, the
+    token is the Atlassian API token of the account with that email:
+    use it when a repository has submodules that are other
+    repositories of the workspace, and the workspace has no workspace
+    or project access token. A save with no --email makes the token an
+    access token again.
+    github: the token is a fine-grained personal access token for one
+    repository, with Contents (read and write), Pull requests (read
+    and write) and Metadata (read). It takes no --email. The PRs show
+    the token's owner as their author. Set a new token before it
+    expires. With these permissions, a Run cannot push a change to
+    .github/workflows. Give the token Workflows (read and write) too
+    only by choice: then an agent's commit can change the CI.
+    The agent of each task Run can read the token, so give it access
+    only to the repositories that the factory needs. For github, add
+    rulesets that the token's account cannot bypass: on the default
+    branch, an approval of the most recent push before each merge; on
+    the release tags, no creation, update or deletion. Turn on
+    immutable releases. docs/factory.md gives the steps.
 solidtrace connections add linear NAME --client-id ID [--team KEY] [--port PORT]
         [--dispatcher URL] < CLIENT_SECRET
     Install the Linear OAuth app as the connection NAME (an Admin only),
@@ -588,7 +645,7 @@ solidtrace task list [--json] [--session ID]
 		},
 		{
 			name:     "artifact",
-			synopsis: "artifact add FILE...  Upload Artifacts that prove a PR",
+			synopsis: "artifact add|update|delete  Upload, change or delete Artifacts that prove a PR",
 			run:      artifact,
 			help: `solidtrace artifact add FILE... [--caption TEXT] [--session ID]
     Upload each FILE that proves a PR as an Artifact of the Agent
@@ -607,6 +664,19 @@ solidtrace task list [--json] [--session ID]
     Members of the Organization open the link after they sign in. The
     same FILE again gives the same link. A FILE that fails prints its
     error, and the next FILE uploads. Exit 1 when a FILE failed.
+solidtrace artifact update ID|LINK [FILE] [--caption TEXT]
+    Change an Artifact: replace its file with FILE (of a type above),
+    change its caption to TEXT (--caption "" removes it), or both. ID|LINK
+    is the Artifact's id or the link that artifact add prints. The id and
+    the link stay the same, so a link in a PR body shows the new file. It
+    prints the line of artifact add. The person who uploaded the
+    Artifact, a token of the Run of its Agent session and the Admins of
+    the Organization can change it.
+solidtrace artifact delete ID|LINK...
+    Delete each Artifact, by the same rule as update. Its page in Console
+    says when it was deleted and by whom. It prints the link of each and
+    "deleted". A delete of a deleted Artifact changes nothing. Exit 1
+    when a delete failed.
 `,
 		},
 		{

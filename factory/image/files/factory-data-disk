@@ -1,0 +1,87 @@
+#!/bin/sh
+set -eu
+
+disk="${FACTORY_DATA_DISK:-/dev/disk/by-id/google-data}"
+wait_seconds="${FACTORY_DATA_DISK_WAIT:-60}"
+data=/var/lib/factory-data
+run_user=agent
+
+fail() {
+  echo "factory-data-disk: $*" >&2
+  exit 1
+}
+
+if command -v udevadm >/dev/null 2>&1; then
+  udevadm settle --timeout=60 || true
+fi
+if disks="$(curl -fsS --noproxy '*' --max-time 5 --retry 3 -H 'Metadata-Flavor: Google' \
+  'http://metadata.google.internal/computeMetadata/v1/instance/disks/?recursive=true' 2>/dev/null)"; then
+  if ! printf '%s\n' "$disks" | grep -q '"deviceName" *: *"data"'; then
+    echo "factory-data-disk: the VM has no disk with the device name data: it mounts nothing"
+    exit 0
+  fi
+  waited=0
+  while [ ! -e "$disk" ]; do
+    [ "$waited" -lt "$wait_seconds" ] ||
+      fail "the VM has a disk with the device name data, but $disk is not there after $wait_seconds seconds"
+    sleep 1
+    waited=$((waited + 1))
+  done
+elif [ ! -e "$disk" ]; then
+  echo "factory-data-disk: no data disk at $disk, and no answer from the metadata server: the VM mounts nothing"
+  exit 0
+fi
+device="$(readlink -f "$disk")"
+[ -b "$device" ] || fail "the data disk $disk is not a block device"
+home="$(getent passwd "$run_user" | cut -d: -f6)"
+[ -n "$home" ] || fail "the image has no run user $run_user"
+
+if ! mountpoint -q "$data"; then
+  # blkid exits 2 when it finds no file system and no partition table, and also when it cannot
+  # read the device. So the script formats only a disk whose first MiB also reads as zeros, as
+  # a new disk of Google Cloud does. Each other exit, such as 8 for two file systems, is a
+  # failure.
+  status=0
+  probe="$(blkid -p -o export "$device")" || status=$?
+  if [ "$status" = 2 ]; then
+    cmp -s -n 1048576 "$device" /dev/zero ||
+      fail "blkid finds nothing on the data disk $device, but its first MiB is not zeros or cannot be read: the VM does not format it"
+    echo "factory-data-disk: the data disk $device is empty: making ext4 with the label factory-data"
+    mkfs.ext4 -q -L factory-data "$device" || fail "could not make a file system on the data disk $device"
+    status=0
+    probe="$(blkid -p -o export "$device")" || status=$?
+  fi
+  [ "$status" = 0 ] ||
+    fail "blkid cannot identify the data disk $device (exit $status): the VM does not format or use it"
+  type="$(printf '%s\n' "$probe" | sed -n 's/^TYPE=//p')"
+  label="$(printf '%s\n' "$probe" | sed -n 's/^LABEL=//p')"
+  table="$(printf '%s\n' "$probe" | sed -n 's/^PTTYPE=//p')"
+  [ -z "$table" ] && [ "$type" = ext4 ] && [ "$label" = factory-data ] ||
+    fail "the data disk $device is not empty and is not ext4 with the label factory-data" \
+      "(file system '$type', label '$label', partition table '$table'): the VM does not use it"
+  mkdir -p "$data"
+  mount -t ext4 "$device" "$data" || fail "could not mount the data disk $device at $data"
+fi
+
+if [ ! -d "$data/home" ]; then
+  rm -rf "$data/home.new"
+  cp -a "$home" "$data/home.new" || fail "could not copy $home to the data disk"
+  mv "$data/home.new" "$data/home"
+fi
+if [ ! -d "$data/workspace" ]; then
+  install -d -o "$run_user" -g "$(id -g "$run_user")" -m 755 "$data/workspace"
+fi
+install -d -o root -g root -m 710 "$data/docker"
+install -d -o root -g root -m 711 "$data/containerd"
+
+bind() {
+  mkdir -p "$2"
+  if ! mountpoint -q "$2"; then
+    mount --bind "$data/$1" "$2" || fail "could not mount $data/$1 at $2"
+  fi
+}
+bind workspace /workspace
+bind home "$home"
+bind docker /var/lib/docker
+bind containerd /var/lib/containerd
+echo "factory-data-disk: the data disk $device is at $data, with /workspace, $home, /var/lib/docker and /var/lib/containerd"

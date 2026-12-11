@@ -40,6 +40,7 @@ type Token struct {
 	Child            bool
 	ExpiresAt        *time.Time
 	TwoFactorMissing bool
+	Admin            bool
 }
 
 type Organization struct {
@@ -229,13 +230,14 @@ func (t *Tokens) withMembership(token Token, organizationID int64) (Token, bool,
 	var requireTwoFactor, twoFactor bool
 	err := t.db.QueryRow(`
 		SELECT o.id, COALESCE(o.name, ''), COALESCE(o.slug, ''), o.require_two_factor,
-			u.authenticator_confirmed_at IS NOT NULL OR EXISTS (SELECT 1 FROM passkeys p WHERE p.user_id = u.id)
+			u.authenticator_confirmed_at IS NOT NULL OR EXISTS (SELECT 1 FROM passkeys p WHERE p.user_id = u.id),
+			m.role = 1
 		FROM organizations_users m
 		JOIN organizations o ON o.id = m.organization_id
 		JOIN users u ON u.id = m.user_id
 		WHERE m.user_id = ? AND m.organization_id = ? AND m.discarded_at IS NULL`,
 		token.UserID, organizationID,
-	).Scan(&token.Organization.ID, &token.Organization.Name, &token.Organization.Slug, &requireTwoFactor, &twoFactor)
+	).Scan(&token.Organization.ID, &token.Organization.Name, &token.Organization.Slug, &requireTwoFactor, &twoFactor, &token.Admin)
 	if err == sql.ErrNoRows {
 		return Token{}, false, nil
 	}

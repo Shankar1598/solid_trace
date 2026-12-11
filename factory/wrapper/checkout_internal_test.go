@@ -209,11 +209,11 @@ func TestAGitConfigOfACommitterWithANewLineIsRefused(t *testing.T) {
 		if err := os.MkdirAll(cfg.home, 0o700); err != nil {
 			t.Fatal(err)
 		}
-		err := e.writeGitConfig(t.TempDir())
+		err := e.writeGitConfig(context.Background(), nil, t.TempDir())
 		if err == nil || !strings.Contains(err.Error(), "committer has a new line") {
 			t.Errorf("the git config of %+v: %v, want a refusal", c, err)
 		}
-		if _, err := os.Stat(cfg.gitConfig()); !os.IsNotExist(err) {
+		if _, err := os.Stat(cfg.factoryGitConfig()); !os.IsNotExist(err) {
 			t.Errorf("the git config of %+v is written: %v", c, err)
 		}
 	}

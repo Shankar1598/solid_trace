@@ -6,9 +6,10 @@ import { useShortcutListener } from '../useShortcut'
 
 interface DashboardLayoutProps {
   children: React.ReactNode
+  flush?: boolean
 }
 
-export default function DashboardLayout({ children }: DashboardLayoutProps) {
+export default function DashboardLayout({ children, flush = false }: DashboardLayoutProps) {
   useShortcutListener()
   return (
     <CommandPalette>
@@ -19,7 +20,7 @@ export default function DashboardLayout({ children }: DashboardLayoutProps) {
         <MobileNav />
 
         <div className="flex-1 flex flex-col min-w-0 min-h-0">
-          <main className="flex-1 overflow-y-auto p-4">
+          <main className={flush ? 'flex min-h-0 flex-1 flex-col' : 'flex-1 overflow-y-auto p-4'}>
             {children}
           </main>
         </div>

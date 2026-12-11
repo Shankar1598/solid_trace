@@ -18,7 +18,7 @@ class FactoryIntegrationTest < ActionDispatch::IntegrationTest
     @organization.organization_users.create!(user: @admin, role: :admin)
     @member = create(:user)
     @organization.organization_users.create!(user: @member, role: :member)
-    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    @organization.update!(dispatcher_url: DISPATCHER)
   end
 
   test "the provider shows only when the Dispatcher URL is set" do
@@ -27,7 +27,7 @@ class FactoryIntegrationTest < ActionDispatch::IntegrationTest
     assert_includes new_page.dig("props", "providers").keys, "factory"
     assert_equal "Factory", new_page.dig("props", "providers", "factory")
 
-    InstanceSetting.current.update!(dispatcher_url: nil)
+    @organization.update!(dispatcher_url: nil)
 
     assert_not_includes new_page.dig("props", "providers").keys, "factory"
   end
@@ -45,14 +45,14 @@ class FactoryIntegrationTest < ActionDispatch::IntegrationTest
   end
 
   test "with no Dispatcher URL a Factory Integration is refused, with no call to a Dispatcher" do
-    InstanceSetting.current.update!(dispatcher_url: nil)
+    @organization.update!(dispatcher_url: nil)
     sign_in_as(@admin)
 
     assert_no_difference -> { Integration.count } do
       post integrations_url(org_slug: @organization.slug), params: { integration: { provider: "factory" } }
     end
 
-    assert_equal [ "needs the Dispatcher URL, which an Instance admin sets in Settings → Instance" ],
+    assert_equal [ "needs the Organization's Dispatcher URL, which an Instance admin sets in Settings → Instance" ],
       inertia_errors["provider"]
     assert_not_requested :any, //
   end
@@ -225,7 +225,7 @@ class FactoryIntegrationTest < ActionDispatch::IntegrationTest
 
   test "with no Dispatcher URL any more, deleting the Integration warns that the sender stays" do
     integration = factory_integration
-    InstanceSetting.current.update!(dispatcher_url: nil)
+    @organization.update!(dispatcher_url: nil)
     sign_in_as(@admin)
 
     delete integration_url(integration, org_slug: @organization.slug)

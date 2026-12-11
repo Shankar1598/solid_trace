@@ -3,7 +3,6 @@ package wrapper
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -44,11 +43,11 @@ func (e *execution) runSetupCommand(ctx context.Context, environ []string) error
 		}
 	}
 	if err != nil {
-		text := fmt.Sprintf("the setup command (%s) failed: %v", e.task.Setup, err)
-		if tail := strings.TrimSpace(lastLines(out.String(), 20)); tail != "" {
-			text += ": " + tail
+		tail := strings.TrimSpace(lastLines(out.String(), 20))
+		if tail != "" {
+			tail = ": " + tail
 		}
-		return errors.New(text)
+		return fmt.Errorf("the setup command (%s) failed: %w%s", e.task.Setup, err, tail)
 	}
 	return nil
 }

@@ -27,7 +27,8 @@ func environmentEnv(t *testing.T, options ...factorytest.Option) *factorytest.En
 	t.Helper()
 	options = append([]factorytest.Option{func(e *factorytest.Env) {
 		e.Config.MachineKinds = environmentKinds
-		e.Config.EnvironmentCreate, e.Config.EnvironmentDelete, e.Config.EnvironmentDiskDelete = "true", "true", "true"
+		e.Config.EnvironmentCreate, e.Config.EnvironmentDelete, e.Config.EnvironmentDiskDelete = "true {data_disk}", "true",
+			"true"
 	}}, options...)
 	env := factorytest.New(t, options...)
 	env.Project("shop")
@@ -82,12 +83,12 @@ func TestADevEnvironmentStartsInATakeOverOnItsEnvironmentKind(t *testing.T) {
 		t.Errorf("the start with no branch: %d %s, want the title from develop", a.Status, a.Body)
 	}
 	list := ana.CLI("env", "list", "--dispatcher", env.URL())
-	if want := "environments[2]{id,kind,branch,state,attach}:\n  " + run.ID + ",dev-us-east1,develop,queued,\"\"\n  " +
-		first + ",dev-us-east1,feature/cart,queued,\"\"\n"; list.Code != 0 || !strings.Contains(list.Stdout, want) {
+	if want := "environments[2]{id,kind,branch,state,ready,data_disk}:\n  " + run.ID + ",dev-us-east1,develop,queued,no,\"\"\n  " +
+		first + ",dev-us-east1,feature/cart,queued,no,\"\"\n"; list.Code != 0 || !strings.Contains(list.Stdout, want) {
 		t.Errorf("solidtrace env list: exit %d\n%s%s\nwant %s", list.Code, list.Stdout, list.Stderr, want)
 	}
-	if !strings.Contains(list.Stdout, "the MCP tool get_run show it") {
-		t.Errorf("solidtrace env list does not say where the kept disks are:\n%s", list.Stdout)
+	if !strings.Contains(list.Stdout, "stay on the data disk after the end") {
+		t.Errorf("solidtrace env list does not say what stays on the data disk:\n%s", list.Stdout)
 	}
 
 	a = ana.API("POST", "/api/v1/runs", map[string]any{"project": "shop", "prompt": "Fix the cart"})
@@ -184,6 +185,36 @@ func TestAStartIsRefusedWithTheReason(t *testing.T) {
 	}
 }
 
+func TestADevEnvironmentOfAGitHubRepositoryIsRefusedAtItsStart(t *testing.T) {
+	env := environmentEnv(t)
+	env.SolidTraceProject("app")
+	if a := env.Admin().API("PUT", "/api/v1/projects/app/settings", map[string]string{"repository": "github.com/example/app"}); a.Status != http.StatusOK {
+		t.Fatalf("the settings of app: %d %s", a.Status, a.Body)
+	}
+	const want = "a dev environment clones and saves with your Personal Bitbucket token, so it works only on a " +
+		"Bitbucket Cloud repository, and the repository of the Project app is on GitHub (github.com/example/app)"
+	for _, c := range []struct {
+		name string
+		p    *factorytest.Person
+	}{
+		{"a person with a Personal Bitbucket token", developer(env, "Ana")},
+		{"a person with no Personal Bitbucket token", env.Member("Ben")},
+	} {
+		p := c.p
+		a := p.API("POST", "/api/v1/runs", map[string]any{"project": "app", "kind": "environment", "machine_kind": "dev-us-east1"})
+		var problem dispatcherapi.Problem
+		a.JSON(t, &problem)
+		if a.Status != http.StatusConflict || !strings.Contains(problem.Error, want) {
+			t.Errorf("the start of %s: %d %s, want 409 with %q", c.name, a.Status, a.Body, want)
+		}
+		var runs dispatcherapi.Runs
+		p.API("GET", "/api/v1/runs", nil).JSON(t, &runs)
+		if len(runs.Runs) != 0 {
+			t.Errorf("the refused start made %d Runs", len(runs.Runs))
+		}
+	}
+}
+
 func TestARegionSelectsTheOneEnvironmentKindWhoseNameEndsWithIt(t *testing.T) {
 	env := environmentEnv(t, func(e *factorytest.Env) {
 		e.Config.MachineKinds = append(append([]dispatcher.MachineKind{}, environmentKinds...),
@@ -262,7 +293,7 @@ func TestThePoolMaximumCountsTheVMsThatAreNotDeleted(t *testing.T) {
 	runner := &kindRunner{kinds: map[string]string{}, nodes: map[string]string{}}
 	log := filepath.Join(t.TempDir(), "log")
 	env := environmentEnv(t, factorytest.WithRunner(runner), func(e *factorytest.Env) {
-		e.Config.EnvironmentCreate = "echo create {vm} >>" + log
+		e.Config.EnvironmentCreate = "echo create {vm} {data_disk} >>" + log
 		e.Config.EnvironmentDelete = "echo delete-failed {vm} >>" + log + "; false"
 	})
 	ana := developer(env, "Ana")
@@ -350,8 +381,8 @@ func (r *kindRunner) node(run string) string {
 	return r.nodes[run]
 }
 
-func (r *kindRunner) Workload(context.Context, dispatcher.Identity) (string, error) {
-	return "", dispatcher.ErrUnknownWorkload
+func (r *kindRunner) Workload(context.Context, dispatcher.Identity) (dispatcher.Workload, error) {
+	return dispatcher.Workload{}, dispatcher.ErrUnknownWorkload
 }
 
 func (r *kindRunner) Events(ctx context.Context, _ int) ([]dispatcher.RunnerEvent, error) {
@@ -416,7 +447,7 @@ func TestADevEnvironmentGetsItsOwnVMAndItsExecutionGoesToIt(t *testing.T) {
 	runner := &kindRunner{kinds: map[string]string{}, nodes: map[string]string{}}
 	log := filepath.Join(t.TempDir(), "log")
 	env := environmentEnv(t, factorytest.WithRunner(runner), func(e *factorytest.Env) {
-		e.Config.EnvironmentCreate = "echo create {vm} {kind} >>" + log
+		e.Config.EnvironmentCreate = "echo create {vm} {kind} {data_disk} >>" + log
 		e.Config.EnvironmentDelete = "echo delete {vm} {kind} >>" + log
 	})
 	ana := developer(env, "Ana")
@@ -425,7 +456,8 @@ func TestADevEnvironmentGetsItsOwnVMAndItsExecutionGoesToIt(t *testing.T) {
 	var first, second, task dispatcherapi.Run
 	startEnvironment(ana, "dev-us-east1").JSON(t, &first)
 	vm := "env-" + first.ID
-	waitFor(t, "the create of the first VM", func() bool { return written() == "create "+vm+" dev-us-east1\n" })
+	disk := "data-" + first.ID
+	waitFor(t, "the create of the first VM", func() bool { return written() == "create "+vm+" dev-us-east1 "+disk+"\n" })
 	waitFor(t, "the dispatch of the first dev environment", func() bool { return runner.node(first.ID) != "" })
 	if got := runner.node(first.ID); got != vm {
 		t.Errorf("the dev environment's Execution goes to the node %q, want %q", got, vm)
@@ -439,12 +471,14 @@ func TestADevEnvironmentGetsItsOwnVMAndItsExecutionGoesToIt(t *testing.T) {
 	if a := ana.API("POST", "/api/v1/runs/"+first.ID+"/stop", nil); a.Status != http.StatusOK {
 		t.Fatalf("the stop: %d %s", a.Status, a.Body)
 	}
-	waitFor(t, "the delete of the first VM", func() bool {
-		return strings.HasSuffix(written(), "delete "+vm+" dev-us-east1\n")
+	waitFor(t, "the first VM's delete, which frees its data disk", func() bool {
+		var run dispatcherapi.Run
+		ana.API("GET", "/api/v1/runs/"+first.ID, nil).JSON(t, &run)
+		return run.DataDisk != nil && run.DataDisk.Name == disk && run.DataDisk.New && run.DataDisk.DeletesAt != nil
 	})
 	startEnvironment(ana, "dev-us-east1").JSON(t, &second)
-	waitFor(t, "the create of the second VM", func() bool {
-		return strings.HasSuffix(written(), "create env-"+second.ID+" dev-us-east1\n")
+	waitFor(t, "the create of the second VM with the first one's data disk", func() bool {
+		return strings.HasSuffix(written(), "create env-"+second.ID+" dev-us-east1 "+disk+"\n")
 	})
 	if second.ID == first.ID {
 		t.Error("the second dev environment has the first one's Run")

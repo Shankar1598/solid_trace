@@ -3,10 +3,13 @@
 class InstanceSetting < ApplicationRecord
   ID = 1
 
+  # Each Organization has its Dispatcher URLs now. The columns stay for a
+  # rollback to the previous release, and a later release removes them.
+  self.ignored_columns += %w[dispatcher_url dispatcher_webhook_url]
+
   EDITABLE = %i[sql_queries_enabled default_log_retention_days default_trace_retention_days log_all_reads
                 log_mcp_reads send_console_issues trace_console logs_text_match_budget_mb logs_read_threads
-                local_cache_hours console_url ingest_url dispatcher_url dispatcher_webhook_url
-                redaction_patterns].freeze
+                local_cache_hours console_url ingest_url redaction_patterns].freeze
 
   REDACTION_DEFAULTS = "Anthropic API keys and Claude OAuth tokens (sk-ant-…), Bitbucket access tokens and app " \
                        "passwords, and Atlassian API tokens"
@@ -45,10 +48,6 @@ class InstanceSetting < ApplicationRecord
   normalizes :console_url, :ingest_url, with: ->(value) { PublicUrls.clean(value) }
   validate -> { url_problem(:console_url, path: false) }, if: -> { console_url.present? }
   validate -> { url_problem(:ingest_url, path: true) }, if: -> { ingest_url.present? }
-  normalizes :dispatcher_url, with: ->(value) { PublicUrls.clean(value) }
-  validate -> { url_problem(:dispatcher_url, path: true) }, if: -> { dispatcher_url.present? }
-  normalizes :dispatcher_webhook_url, with: ->(value) { PublicUrls.clean(value) }
-  validate -> { url_problem(:dispatcher_webhook_url, path: true) }, if: -> { dispatcher_webhook_url.present? }
   validate :console_url_keeps_https_mode, on: :editable,
     if: -> { console_url.present? && will_save_change_to_console_url? && errors[:console_url].empty? }
 
@@ -147,19 +146,10 @@ class InstanceSetting < ApplicationRecord
   URL_FORMATS = {
     console_url: "must be http:// or https:// and a host, with a port if needed and no path, like https://console.example.com",
     ingest_url: "must be http:// or https:// and a host, with a port and a path if needed, like https://ingest.example.com:4443",
-    dispatcher_url: "must be http:// or https:// and a host, with a port and a path if needed, like http://10.0.0.5:8080",
-    dispatcher_webhook_url: "must be http:// or https:// and a host, with a port and a path if needed, like " \
-                            "https://factory.example.com",
   }.freeze
 
   def url_problem(attribute, path:)
-    uri = URI.parse(self[attribute])
-    return if uri.is_a?(URI::HTTP) && uri.host.present? && uri.userinfo.nil? && uri.query.nil? && uri.fragment.nil? &&
-      (path || uri.path.empty?)
-
-    errors.add(attribute, URL_FORMATS.fetch(attribute))
-  rescue URI::InvalidURIError
-    errors.add(attribute, URL_FORMATS.fetch(attribute))
+    errors.add(attribute, URL_FORMATS.fetch(attribute)) unless PublicUrls.well_formed?(self[attribute], path: path)
   end
 
   def redaction_patterns_pass_the_check

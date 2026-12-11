@@ -15,16 +15,18 @@ import { WarningNotice } from '@/components/WarningNotice'
 import {
   actorText,
   checkText,
+  dataDiskStateText,
+  dataDiskView,
   durationText,
   eventDetailText,
   eventKindText,
   executionDurationText,
   isEnvironment,
-  keptDiskText,
   startStepText,
   startedText,
   stateText,
   stateTone,
+  type RunDataDisk,
   type RunEnvironment,
   type RunEvent,
   type RunExecution,
@@ -66,6 +68,11 @@ function urlPath(url: string): string {
   }
 }
 
+interface RunDataDiskAnswer {
+  disk: RunDataDisk | null
+  error: string | null
+}
+
 function when(time: string | null): string {
   return time ? format(new Date(time), 'MMM d, HH:mm:ss') : '-'
 }
@@ -74,9 +81,10 @@ function None({ text = 'None' }: { text?: string }) {
   return <span className="text-muted-foreground">{text}</span>
 }
 
-export default function RunShow({ run: view, run_memory }: {
+export default function RunShow({ run: view, run_memory, run_data_disk }: {
   run: RunProps
   run_memory?: RunMemory | null
+  run_data_disk?: RunDataDiskAnswer | null
 }) {
   const run = view.run
   const tone = stateTone(run.state)
@@ -118,7 +126,7 @@ export default function RunShow({ run: view, run_memory }: {
           <div className="flex flex-col gap-4 xl:grid xl:grid-cols-[minmax(0,1fr)_22rem] xl:grid-rows-[auto_1fr] xl:items-start">
             <div className="min-w-0 space-y-4 max-xl:order-1 xl:col-start-1">
               {view.take_over && <TakeOver takeOver={view.take_over} />}
-              {view.environment && <Environment run={run} environment={view.environment} />}
+              {view.environment && <Environment run={run} environment={view.environment} dataDisk={run_data_disk} listPath={view.list_path} />}
               {!isEnvironment(run) && (view.report
                 ? <Report report={view.report} message={view.commands.message} />
                 : <Section title="Report"><None text={run.active ? 'No report yet. The agent writes one when it ends its work or needs a person.' : 'The agent wrote no report.'} /></Section>)}
@@ -227,7 +235,12 @@ function TakeOver({ takeOver }: { takeOver: RunTakeOver }) {
   )
 }
 
-function Environment({ run, environment }: { run: RunRow; environment: RunEnvironment }) {
+function Environment({ run, environment, dataDisk, listPath }: {
+  run: RunRow
+  environment: RunEnvironment
+  dataDisk?: RunDataDiskAnswer | null
+  listPath: string
+}) {
   return (
     <Section title="Dev environment">
       <dl className="mb-3 grid gap-x-6 gap-y-2 sm:grid-cols-[10rem_1fr]">
@@ -244,24 +257,9 @@ function Environment({ run, environment }: { run: RunRow; environment: RunEnviro
             <p className="mt-1 text-xs text-muted-foreground" data-environment="not-ready">The shell is not ready yet: the clone and the setup command run first.</p>
           )}
         </dd>
-        {environment.disks.length > 0 && (
-          <>
-            <dt className="text-muted-foreground">Kept disk</dt>
-            <dd className="min-w-0">
-              <ul className="space-y-1">
-                {environment.disks.map(disk => (
-                  <li key={disk.name} data-kept-disk={disk.name}>
-                    <span className="font-mono text-xs">{disk.name}</span>{' '}
-                    <span className="text-muted-foreground">{keptDiskText(disk, when)}</span>
-                  </li>
-                ))}
-              </ul>
-              {environment.disks.some(disk => !disk.deleted_at) && (
-                <p className="mt-1 text-xs text-muted-foreground">The next dev environment of this branch mounts the newest kept disk at ~/previous, read only.</p>
-              )}
-            </dd>
-          </>
-        )}
+        <Deferred data="run_data_disk" fallback={<><dt className="text-muted-foreground">Data disk</dt><dd><None text="Loading the data disk…" /></dd></>}>
+          {dataDisk ? <DataDisk answer={dataDisk} listPath={listPath} /> : <></>}
+        </Deferred>
       </dl>
       <h3 className="mb-1 font-medium">Start steps</h3>
       {environment.start_steps.length === 0 ? <None text="No step yet." /> : (
@@ -276,6 +274,34 @@ function Environment({ run, environment }: { run: RunRow; environment: RunEnviro
         </ol>
       )}
     </Section>
+  )
+}
+
+function DataDisk({ answer, listPath }: { answer: RunDataDiskAnswer; listPath: string }) {
+  const view = dataDiskView(answer)
+  return (
+    <>
+      <dt className="text-muted-foreground">Data disk</dt>
+      <dd className="min-w-0" data-environment="data-disk">
+        {view.kind === 'error' && <span className="text-destructive">The Dispatcher did not give the data disk: {view.error}</span>}
+        {view.kind === 'none' && <None text="No data disk yet: the Dispatcher gives one at the create of the VM." />}
+        {view.kind === 'disk' && (
+          <>
+            <span className="font-mono text-xs" data-data-disk={view.disk.name}>{view.disk.name}</span>{' '}
+            <span className="text-muted-foreground" data-data-disk-origin>
+              {view.disk.new
+                ? 'new: this Run made it'
+                : <>reused: made by Run <Link href={`${listPath}/${encodeURIComponent(view.disk.run)}`} className="font-mono text-xs underline">{view.disk.run}</Link></>}
+            </span>
+            {' · '}
+            <span className="text-muted-foreground" data-data-disk-state>{dataDiskStateText(view.disk, when)}</span>
+            {view.notes.length > 0 && (
+              <p className="mt-1 text-xs text-muted-foreground" data-data-disk-notes>{view.notes.join(' ')}</p>
+            )}
+          </>
+        )}
+      </dd>
+    </>
   )
 }
 

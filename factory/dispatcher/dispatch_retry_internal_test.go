@@ -71,7 +71,7 @@ func newRetryWorld(t *testing.T) *retryWorld {
 	d, err := Open(Config{SolidTraceURL: solidTrace.URL(), SolidTraceToken: adminCallerToken, Database: path,
 		EncryptionKey: testEncryptionKey, BitbucketAPIURL: "http://127.0.0.1:1",
 		MachineKinds:      []MachineKind{{Name: "dev-us-east1", MemoryMB: 1024, Purpose: PurposeEnvironment, Max: 15}},
-		EnvironmentCreate: "true", EnvironmentDelete: "true", EnvironmentDiskDelete: "true"},
+		EnvironmentCreate: "true {data_disk}", EnvironmentDelete: "true", EnvironmentDiskDelete: "true"},
 		Options{Now: func() time.Time { return time.UnixMicro(w.now.Load()).UTC() }, Runner: w.runner,
 			DispatchEvery: 10 * time.Millisecond})
 	if err != nil {

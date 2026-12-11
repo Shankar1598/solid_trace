@@ -498,6 +498,8 @@ func NewAgentAPI(oauth *OAuth) *AgentAPI {
 	mux.HandleFunc("GET /api/agent/v1/agent-sessions/{id}/files", f.files)
 	mux.HandleFunc("POST /api/agent/v1/agent-sessions/{id}/files", f.upload)
 	mux.HandleFunc("POST /api/agent/v1/agent-sessions/{id}/artifacts", f.addArtifact)
+	mux.HandleFunc("PATCH /api/agent/v1/artifacts/{id}", f.changeArtifact)
+	mux.HandleFunc("DELETE /api/agent/v1/artifacts/{id}", f.deleteArtifact)
 	mux.HandleFunc("GET /api/agent/v1/agent-sessions/{id}/download", f.download)
 	f.Server = httptest.NewServer(mux)
 	return f

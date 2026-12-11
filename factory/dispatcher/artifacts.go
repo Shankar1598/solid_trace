@@ -192,7 +192,7 @@ func (d *Dispatcher) writeEvidenceBlock(e storedExecution) {
 	if target.repository == "" {
 		target.repository = settings.Repository
 	}
-	f, err := d.projectForge(e.organizationID, settings.Connection)
+	f, err := d.connectedForge(e.organizationID, target.repository, settings.Connection)
 	if err != nil {
 		fail(err)
 		return

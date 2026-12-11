@@ -15,6 +15,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
@@ -183,6 +184,12 @@ type Run struct {
 	Summary string `json:"summary,omitempty"`
 	// Executions are the Run's Executions, oldest first.
 	Executions []Execution `json:"executions,omitempty"`
+	// StartSteps are the steps of the Run's current start in a terminal
+	// (a dev environment, a take-over, or a start in a terminal), in
+	// order. None for a Run that runs headless. An ended Run gives the
+	// steps of its last start only when that start ended before shell
+	// ready, so that the CLI shows the step that failed.
+	StartSteps []RunStep `json:"start_steps,omitempty"`
 	// PRURL is the link of the Run's PR, from the agent's first pr call
 	// ("" when the Run has no PR).
 	PRURL string `json:"pr_url,omitempty"`
@@ -198,8 +205,35 @@ type Run struct {
 	// Memory are the versions of the Factory memory that the Run wrote,
 	// oldest first, with no text. Only the read of one Run gives them.
 	Memory []MemoryVersion `json:"memory,omitempty"`
+	// DataDisk is the data disk of a dev environment's last VM (nil for a
+	// task Run, and before the create of its first VM).
+	DataDisk *DataDisk `json:"data_disk,omitempty"`
 	// URL is the Run's page in Console.
 	URL string `json:"url"`
+}
+
+// DataDisk is the persistent disk of a person's dev environments of one
+// Project, base branch and machine kind: the workspace, the home and the
+// Docker data.
+type DataDisk struct {
+	Name string `json:"name"`
+	// Run is the Run that made the disk.
+	Run string `json:"run"`
+	// New is true when this Run made the disk, and false when it reused
+	// the disk of an earlier Run.
+	New bool `json:"new"`
+	// Used is true when a VM used the disk. A disk that no VM used holds
+	// no data, and no dev environment gets it.
+	Used bool `json:"used"`
+	// Next is true when the next dev environment of the same person,
+	// Project, base branch and machine kind gets the disk now.
+	Next bool `json:"next"`
+	// DeletesAt is when the Dispatcher deletes the disk, while no VM has
+	// it (nil while a VM has it). A disk that no VM used is deleted soon
+	// after the delete of its VM.
+	DeletesAt *time.Time `json:"deletes_at,omitempty"`
+	// DeletedAt is when the Dispatcher deleted the disk (nil before).
+	DeletedAt *time.Time `json:"deleted_at,omitempty"`
 }
 
 // The flags of a done Run.
@@ -280,17 +314,22 @@ type Execution struct {
 	BackgroundTasksKilled int `json:"background_tasks_killed,omitempty"`
 	// Form is FormHeadless or FormInteractive (a take-over).
 	Form string `json:"form,omitempty"`
-	// VM is the machine that the Execution runs on, as its wrapper names
+	// VM is the machine that the Execution runs on, as its Runner names
 	// it, and Attach the command that attaches a person to a take-over on
-	// it (the wrapper's Take-over setting).
-	VM     string `json:"vm,omitempty"`
-	Attach string `json:"attach,omitempty"`
+	// it (the Dispatcher's Take-over setting). Terminal is the hc terminal
+	// that Attach attaches to (TerminalTakeOver or TerminalShell). A
+	// Dispatcher sets it only for an Attach that it made from its
+	// Take-over setting: an older Dispatcher gives the command that its
+	// wrapper sent, and no Terminal, and the CLI does not run that command.
+	VM       string `json:"vm,omitempty"`
+	Attach   string `json:"attach,omitempty"`
+	Terminal string `json:"terminal,omitempty"`
 	// TakenOverBy is the person who took the Run over, for an Execution
 	// in the interactive form.
 	TakenOverBy *Person `json:"taken_over_by,omitempty"`
-	// ReadyAt is when the shell of a dev environment's Execution was
-	// ready for a person to attach (StepReady). nil: not yet, or not a
-	// dev environment.
+	// ReadyAt is when the terminal of a take-over or of a dev
+	// environment's Execution was ready for a person to attach
+	// (StepReady). nil: not yet, or a headless Execution.
 	ReadyAt *time.Time `json:"ready_at,omitempty"`
 	// LogsProject is the slug of the Project that gets the Execution's Run
 	// Logs ("": the Execution sends none).
@@ -494,35 +533,10 @@ type Task struct {
 	// came back says why and when the VM went. Restore can be of another
 	// Run: it does not say it.
 	LostMachine *LostMachine `json:"lost_machine,omitempty"`
-	// PreviousDisk is the kept disk of an earlier dev environment's VM that the dev
-	// environment's VM has read only (nil: none). The wrapper mounts it at
-	// ~/previous, and the first shell says whose files are there.
-	PreviousDisk *PreviousDisk `json:"previous_disk,omitempty"`
 	// TaskList is the Run's value of the Project's switch of the same
 	// name: the first message tells the agent to keep its Agent tasks
 	// (CommandsNote).
 	TaskList bool `json:"task_list,omitempty"`
-}
-
-// PreviousDisk is the kept disk of an earlier VM of a dev environment: of the newest ended
-// dev environment of the same person, Project and base branch, or of the
-// Run's own VM that a new VM replaced.
-type PreviousDisk struct {
-	// Disk is the disk's name: the name of its VM.
-	Disk string `json:"disk"`
-	// Run is the dev environment whose VM had the disk.
-	Run string `json:"run"`
-	// KeptUntil is when the keep time of the disk ends. The Dispatcher
-	// deletes it then, or after the VM that mounts it, when that is later.
-	KeptUntil time.Time `json:"kept_until"`
-	// NotMounted is why the VM does not have the disk ("": it has it, as
-	// the device previous).
-	NotMounted string `json:"not_mounted,omitempty"`
-	// Skipped is a sentence for the first shell: which disk of an earlier
-	// VM this VM does not mount, because the delete of that VM did not end
-	// in the Dispatcher's wait, and why ("": none). With Skipped, Disk can
-	// be "": the VM mounts no disk.
-	Skipped string `json:"skipped,omitempty"`
 }
 
 // LostMachine is a machine of a Run that went: why, and when the
@@ -531,6 +545,10 @@ type LostMachine struct {
 	// Reason is EndPreempted, EndMachineStopped or MachineLost.
 	Reason string    `json:"reason"`
 	At     time.Time `json:"at"`
+	// NewVM is true when the lost VM did not come back, and this Execution
+	// runs on another VM: the new VM of the Run, with the lost VM's data
+	// disk when the dev pool has data disks.
+	NewVM bool `json:"new_vm,omitempty"`
 }
 
 // Restore tells a new Execution that the machine of the Run's last
@@ -592,18 +610,39 @@ const EnvironmentEnded = "dev environment ended"
 // wrapper ended with no end call.
 const WrapperLost = "wrapper lost"
 
-// TaskRequest is the body of the wrapper's task call: the machine that
-// the Execution runs on, and the command that attaches a person to a
-// take-over there. A wrapper from before MCP servers in Runs does not send
-// KnowsMCPServers: it gives the agent no server of Task.MCPServers. A
-// wrapper from before Run Logs does not send KnowsLogs: it gets no
-// Task.Logs.
+// The names of the hc terminals that the wrapper starts, and that a person
+// attaches to: the Agent session of a take-over, and the shell of a dev
+// environment. A headless Execution has no terminal.
+const (
+	TerminalTakeOver = "take-over"
+	TerminalShell    = "shell"
+)
+
+// TaskRequest is the body of the wrapper's task call. RunUser is the user
+// that runs the agent. The Dispatcher puts it, the Execution's terminal,
+// and the Runner's names of the machine and its zone in its Take-over
+// setting to make the Execution's Attach. The wrapper sends no machine
+// name and no command, because the agent can change what the wrapper
+// sends. RunUser must be empty or a PlaceName.
+//
+// A wrapper from before MCP servers in Runs does not send KnowsMCPServers:
+// it gives the agent no server of Task.MCPServers. A wrapper from before
+// Run Logs does not send KnowsLogs: it gets no Task.Logs.
 type TaskRequest struct {
-	VM              string `json:"vm,omitempty"`
-	Attach          string `json:"attach,omitempty"`
+	RunUser         string `json:"run_user,omitempty"`
 	KnowsMCPServers bool   `json:"knows_mcp_servers,omitempty"`
 	KnowsLogs       bool   `json:"knows_logs,omitempty"`
 }
+
+// PlaceName tells if name can be a VM, zone or run user name in an
+// attach command: at most 255 letters, digits, '.', '_' and '-', and the
+// first is a letter or a digit. A person's CLI runs the attach command with
+// these names in it, so a name is never a shell word or an option.
+func PlaceName(name string) bool {
+	return len(name) <= 255 && placeName.MatchString(name)
+}
+
+var placeName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
 // TaskLogs is where the wrapper sends an Execution's Run Logs: the
 // output of the machine's containers and of the files that Files
@@ -639,12 +678,35 @@ const (
 
 // The default limits of a dev environment's Execution. The factory
 // file's [environment] can change them. A dev environment is idle when no
-// person is attached to it (no hc connect) and no login session is open
-// on its VM.
+// person is attached to it (no hc attach or hc connect) and no login
+// session is open on its VM.
 const (
 	DefaultEnvironmentIdleLimit  = time.Hour
 	DefaultEnvironmentTotalLimit = 12 * time.Hour
 )
+
+// The steps of a Run's start that the Dispatcher sees (RunStep.Step). In
+// RunStep order, they come before the wrapper's steps StepCloned,
+// StepSetup and StepReady.
+const (
+	// StepQueued: a person asked for the start.
+	StepQueued = "queued"
+	// StepVMCreated: the create command of the start's VM returned. Only a
+	// start for which the Dispatcher creates a VM has it.
+	StepVMCreated = "VM created"
+	// StepPlaced: the Runner put the Execution on a machine.
+	StepPlaced = "placed"
+	// StepStarted: the wrapper took its task.
+	StepStarted = "started"
+)
+
+// RunStep is a step of a Run's start, with the Dispatcher's time when the
+// Run reached it. At is nil while the Run has not reached it. The Run API
+// gives RunStep; the wrapper sends StartStep for one of its own steps.
+type RunStep struct {
+	Step string     `json:"step"`
+	At   *time.Time `json:"at,omitempty"`
+}
 
 // The start steps of a dev environment's Execution (StartStep.Step), in
 // their order.
@@ -655,14 +717,16 @@ const (
 	// StepSetup: the environment setup command returned. It starts the
 	// background work and does not wait for it.
 	StepSetup = "setup returned"
-	// StepReady: the shell runs, and a person can attach.
+	// StepReady: the terminal runs, and a person can attach. A take-over
+	// reports it too, with no step before it.
 	StepReady = "shell ready"
 )
 
 // StartStep is the body of the wrapper's step call: a start step of a
-// dev environment's Execution ended at At, on the wrapper's clock. The
-// Dispatcher records a run event for each, so that a person sees which
-// step is slow, and StepReady sets the Execution's ReadyAt.
+// dev environment's or a take-over's Execution ended at At, on the
+// wrapper's clock. The Dispatcher records a run event for each, so that a
+// person sees which step is slow. Each of the three steps sets its own
+// time on the Execution.
 type StartStep struct {
 	Step string    `json:"step"`
 	At   time.Time `json:"at"`
@@ -1033,7 +1097,8 @@ type ExecutionEnd struct {
 	BackgroundTasksKilled int `json:"background_tasks_killed,omitempty"`
 	// ContainerStep is what the end's container step did: "skipped" with
 	// the cause (no Docker program on the machine), "no container ran",
-	// "killed N containers", or "failed" with the cause.
+	// "killed N containers" (a task Run), "stopped N containers ..." (a dev
+	// environment: docker stop), or "failed" with the cause.
 	ContainerStep string `json:"container_step,omitempty"`
 	// Preemption is what the preemption handler saved, for EndPreempted
 	// and EndMachineStopped.
@@ -1182,8 +1247,11 @@ type ProjectList struct {
 	Projects []FactorySettings `json:"projects"`
 }
 
-// ForgeBitbucket is the kind of a Bitbucket Cloud connection.
-const ForgeBitbucket = "bitbucket"
+// The kinds of forge connections.
+const (
+	ForgeBitbucket = "bitbucket"
+	ForgeGitHub    = "github"
+)
 
 // Connection is a forge or tracker connection of the Organization. The
 // Dispatcher never gives its token or its webhook secret.

@@ -87,10 +87,14 @@ class RunPageTest < ActionDispatch::IntegrationTest
   end
 
   def run_memory
+    deferred("run_memory")
+  end
+
+  def deferred(prop)
     get run_path(org_slug: "acme", id: "run_1"), headers: { "X-Inertia" => "true", "X-Inertia-Version" => ViteRuby.digest,
-      "X-Inertia-Partial-Component" => "Runs/Show", "X-Inertia-Partial-Data" => "run_memory" }
+      "X-Inertia-Partial-Component" => "Runs/Show", "X-Inertia-Partial-Data" => prop }
     assert_response :success
-    response.parsed_body.dig("props", "run_memory")
+    response.parsed_body.dig("props", prop)
   end
 
   test "a member sees each field of the Run from its events" do
@@ -132,7 +136,7 @@ class RunPageTest < ActionDispatch::IntegrationTest
   end
 
   test "a taken-over Run shows its VM and the attach command, and the take-over's Execution is interactive" do
-    attach = "docker exec -i -u engineer factory-local-agent-machine-1 sudo -u agent hc connect"
+    attach = "docker exec -it -u engineer factory-local-agent-machine-1 sudo -u agent hc attach take-over"
     place = { "execution.vm" => "agent-machine-1", "execution.attach" => attach }
     list = events(last_state: "running").first(4) + [
       event(5, "2026-10-03T11:00:00Z", "execution_ended", "running", "execution.id" => "x1", "execution.vm" => "agent-machine-1",
@@ -154,7 +158,7 @@ class RunPageTest < ActionDispatch::IntegrationTest
   end
 
   test "a Run that a take-over queued shows the VM and the attach command of its take-over Execution" do
-    attach = "docker exec -i -u engineer factory-local-agent-machine-2 sudo -u agent hc connect"
+    attach = "docker exec -it -u engineer factory-local-agent-machine-2 sudo -u agent hc attach take-over"
     dee = { kind: "person", id: "12", name: "Dee" }
     list = events + [
       event(7, "2026-10-03T11:00:00Z", "take_over", "queued", actor: dee, "run.continued_from" => "done"),
@@ -186,7 +190,7 @@ class RunPageTest < ActionDispatch::IntegrationTest
   end
 
   test "a dev environment shows its attach command, VM, machine kind and start steps, and no take-over, report or hand-back" do
-    attach = "docker exec -i -u engineer env-run_1 sudo -u agent hc connect"
+    attach = "ssh -t env-run_1 sudo -u agent hc attach shell"
     ana = { kind: "person", id: "7", name: "Ana" }
     list = [
       event(1, "2026-10-03T10:00:00Z", "created", "queued"),
@@ -208,23 +212,47 @@ class RunPageTest < ActionDispatch::IntegrationTest
     assert_equal [ attach, true ], view["environment"].values_at("attach", "ready")
     assert_equal [ [ "queued", nil ], [ "VM ready", 125 ], [ "cloned", 15 ], [ "setup returned", 1 ], [ "shell ready", 1 ] ],
       view.dig("environment", "start_steps").map { |s| s.values_at("name", "seconds") }
-    assert_equal [], view.dig("environment", "disks"), "the VM is not deleted: no disk is kept"
     assert_nil view["take_over"], "the dev environment's section has the attach command"
     assert_nil view["report"]
     assert_equal({ "stop" => "solidtrace stop run_1", "environments" => "solidtrace env list" }, view["commands"])
   end
 
-  test "a dev environment shows the kept disk of its deleted VM and when the Dispatcher deletes it" do
-    list = [
-      event(1, "2026-10-03T10:00:00Z", "created", "queued"),
-      event(2, "2026-10-03T11:00:00Z", "stop", "stopped"),
-      event(3, "2026-10-03T11:01:00Z", "disk_kept", "stopped", "disk.name" => "env-run_1", "disk.deletes_at" => "2026-10-10T11:01:00Z")
-    ]
-    stub_run(list, pr_url: "", run_kind: "environment", machine_kind: "dev-us-east1", vm: "env-run_1")
+  test "a dev environment shows its data disk from the Dispatcher after the page: the Run that made it, new or reused, used, next, and its delete time while it is free" do
+    @organization.update!(dispatcher_url: DISPATCHER)
+    stub_run([ event(1, "2026-10-03T10:00:00Z", "created", "queued"), event(2, "2026-10-03T11:00:00Z", "stop", "stopped") ],
+      pr_url: "", run_kind: "environment", machine_kind: "dev-us-east1", vm: "env-run_1")
+    dispatcher = ->(disk) do
+      stub_request(:get, "#{DISPATCHER}/api/v1/runs/run_1").to_return(status: 200, headers: { "Content-Type" => "application/json" },
+        body: { id: "run_1", data_disk: disk }.compact.to_json)
+    end
     sign_in_as(@member)
 
-    assert_equal [ { "name" => "env-run_1", "deletes_at" => "2026-10-10T11:01:00Z", "deleted_at" => nil } ],
-      page.dig("environment", "disks")
+    page
+    assert_equal [ "run_data_disk" ], response.parsed_body.dig("deferredProps", "default"), "an environment has no Factory memory"
+    assert_not page["environment"].key?("disks")
+
+    dispatcher.call({ name: "data-run_0", run: "run_0", new: false, used: true, next: true, deletes_at: "2026-11-02T11:00:00Z" })
+    assert_equal({ "disk" => { "name" => "data-run_0", "run" => "run_0", "new" => false, "used" => true, "next" => true,
+                               "deletes_at" => "2026-11-02T11:00:00Z", "deleted_at" => nil }, "error" => nil }, deferred("run_data_disk"))
+
+    dispatcher.call({ name: "data-run_1", run: "run_1", new: true, deletes_at: "2026-10-03T11:00:00Z" })
+    assert_equal [ false, false ], deferred("run_data_disk")["disk"].values_at("used", "next"),
+      "a disk that no VM used, and that the next dev environment does not get"
+
+    dispatcher.call({ name: "data-run_1", run: "run_1", new: true })
+    assert_equal [ "data-run_1", true, nil, nil ], deferred("run_data_disk")["disk"].values_at("name", "new", "deletes_at", "deleted_at"),
+      "a VM has the disk: no delete time"
+
+    dispatcher.call({ name: "data-run_1", run: "run_1", new: true, deleted_at: "2026-11-02T11:01:00Z" })
+    assert_equal "2026-11-02T11:01:00Z", deferred("run_data_disk").dig("disk", "deleted_at")
+
+    dispatcher.call(nil)
+    assert_equal({ "disk" => nil, "error" => nil }, deferred("run_data_disk"), "no VM create yet")
+
+    stub_request(:get, "#{DISPATCHER}/api/v1/runs/run_1").to_timeout
+    answer = deferred("run_data_disk")
+    assert_nil answer["disk"]
+    assert_match "did not answer in time", answer["error"]
   end
 
   test "an Execution that has not ended has no end and no duration" do
@@ -545,14 +573,14 @@ class RunPageTest < ActionDispatch::IntegrationTest
 
     assert_equal false, page.dig("stop", "can")
 
-    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    @organization.update!(dispatcher_url: DISPATCHER)
 
     assert_equal true, page.dig("stop", "can")
     assert_equal stop_run_path(org_slug: "acme", id: "run_1"), page.dig("stop", "path")
   end
 
   test "a Run that is done cannot stop" do
-    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    @organization.update!(dispatcher_url: DISPATCHER)
     stub_run
     stub_artifact("artifacts/report.md", "Fixed.", "text/markdown")
     sign_in_as(@member)
@@ -561,7 +589,7 @@ class RunPageTest < ActionDispatch::IntegrationTest
   end
 
   test "a closed Run cannot stop, also when its last state is running" do
-    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    @organization.update!(dispatcher_url: DISPATCHER)
     stub_run(events.first(4), pr_outcome: "declined", closed: true)
     sign_in_as(@member)
 
@@ -570,7 +598,7 @@ class RunPageTest < ActionDispatch::IntegrationTest
   end
 
   test "the Stop button sends a stop with a factory token for the signed-in user, and the page shows the stopped state" do
-    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    @organization.update!(dispatcher_url: DISPATCHER)
     stub_run(events.first(4))
     stop = stub_request(:post, "#{DISPATCHER}/api/v1/runs/run_1/stop")
       .to_return(status: 200, headers: { "Content-Type" => "application/json" }, body: { id: "run_1", state: "stopped" }.to_json)
@@ -588,7 +616,7 @@ class RunPageTest < ActionDispatch::IntegrationTest
   end
 
   test "a stop that the Dispatcher refuses shows its error" do
-    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    @organization.update!(dispatcher_url: DISPATCHER)
     stub_request(:post, "#{DISPATCHER}/api/v1/runs/run_1/stop")
       .to_return(status: 409, headers: { "Content-Type" => "application/json" }, body: { error: "the Run is closed" }.to_json)
     sign_in_as(@member)
@@ -608,7 +636,7 @@ class RunPageTest < ActionDispatch::IntegrationTest
   end
 
   test "the Memory list has each version of the Factory memory that the Run wrote, with a link to that version" do
-    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    @organization.update!(dispatcher_url: DISPATCHER)
     stub_run
     stub_artifact("artifacts/report.md", "Fixed.", "text/markdown")
     writer = { kind: "run", run_id: "run_1", execution_id: "x1" }
@@ -635,7 +663,7 @@ class RunPageTest < ActionDispatch::IntegrationTest
     page
     assert_nil response.parsed_body["props"].fetch("run_memory")
 
-    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    @organization.update!(dispatcher_url: DISPATCHER)
     assert_equal({ "versions" => [], "error" => nil }, run_memory)
 
     stub_request(:get, "#{DISPATCHER}/api/v1/runs/run_1").to_timeout
@@ -645,7 +673,7 @@ class RunPageTest < ActionDispatch::IntegrationTest
   end
 
   test "the page does not wait for the Dispatcher: the Factory memory loads after the page shows" do
-    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    @organization.update!(dispatcher_url: DISPATCHER)
     stub_run
     stub_artifact("artifacts/report.md", "Fixed.", "text/markdown")
     dispatcher = stub_request(:get, "#{DISPATCHER}/api/v1/runs/run_1").to_timeout
@@ -658,7 +686,7 @@ class RunPageTest < ActionDispatch::IntegrationTest
   end
 
   test "the Memory list says why when the Dispatcher refuses the Run with a status other than 404" do
-    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    @organization.update!(dispatcher_url: DISPATCHER)
     stub_run
     stub_artifact("artifacts/report.md", "Fixed.", "text/markdown")
     sign_in_as(@member)
@@ -672,7 +700,7 @@ class RunPageTest < ActionDispatch::IntegrationTest
   end
 
   test "a member who is not in the Organization gets 404 for the page, the Run artifacts and the stop" do
-    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    @organization.update!(dispatcher_url: DISPATCHER)
     sign_in_as(create(:user))
 
     get run_path(org_slug: "acme", id: "run_1")

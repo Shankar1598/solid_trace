@@ -38,28 +38,19 @@ class RunView
     return nil unless run["run_kind"] == RunKind::ENVIRONMENT
 
     live = run["state"] == "taken_over" ? live_execution(run, events) : nil
-    { attach: live&.dig(:attach), ready: !!live && shell_ready?(events, live[:id]), start_steps: start_steps(events),
-      disks: kept_disks(events) }
+    { attach: live&.dig(:attach), ready: !!live && shell_ready?(events, live[:id]), start_steps: start_steps(events) }
   end
 
-  DISK_KEPT = "disk_kept"
-  DISK_DELETED = "disk_deleted"
+  def self.dispatcher_run(user:, organization:, id:)
+    Dispatcher.new(user: user, organization: organization, limits: Dispatcher::SHORT).run(id) || {}
+  end
 
-  def self.kept_disks(events)
-    disks = {}
-    events.each do |log|
-      a = log["attributes"] || {}
-      name = a["disk.name"].presence
-      next unless name
+  def self.data_disk(dispatcher_run)
+    disk = dispatcher_run["data_disk"]
+    return nil unless disk.is_a?(Hash)
 
-      case a["event.kind"]
-      when DISK_KEPT
-        disks[name] ||= { name: name, deletes_at: a["disk.deletes_at"], deleted_at: nil }
-      when DISK_DELETED
-        (disks[name] ||= { name: name, deletes_at: nil, deleted_at: nil })[:deleted_at] = log["time"]
-      end
-    end
-    disks.values
+    { name: disk["name"], run: disk["run"], new: disk["new"] == true, used: disk["used"] == true, next: disk["next"] == true,
+      deletes_at: disk["deletes_at"], deleted_at: disk["deleted_at"] }
   end
 
   def self.start_steps(events)

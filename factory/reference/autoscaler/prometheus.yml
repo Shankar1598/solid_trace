@@ -1,0 +1,13 @@
+# The Prometheus of the Autoscaler (docs/factory.md, "The Prometheus policy"). It reads each
+# Dispatcher's count of Executions (GET /metrics, on the address of DISPATCHER_LISTEN) for the
+# Prometheus policies. Put it in /etc/nomad-autoscaler/prometheus.yml. Set SERVER_IP to the
+# server VM's private address, and give one target for each Dispatcher of the server VM, such as
+# SERVER_IP:7610 for a second Organization's Dispatcher.
+
+global:
+  scrape_interval: 15s
+
+scrape_configs:
+  - job_name: factory-dispatchers
+    static_configs:
+      - targets: ["SERVER_IP:7600"]

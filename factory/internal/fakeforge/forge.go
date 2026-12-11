@@ -62,21 +62,23 @@ type Forge struct {
 	server  *httptest.Server
 	url     string
 
-	mu           sync.Mutex
-	prs          map[string][]*PR
-	comments     map[string]map[int][]*Comment
-	nextID       int
-	failNext     *apiError
-	failAll      *apiError
-	failPosts    int
-	hanging      map[string]*hang
-	holdNext     *hang
-	refusedGit   map[string]bool
-	apiCalls     int
-	public       map[string]bool
-	personTokens map[string]string
-	apiTokens    map[string]string
-	pushes       []Push
+	mu             sync.Mutex
+	prs            map[string][]*PR
+	comments       map[string]map[int][]*Comment
+	nextID         int
+	failNext       *apiError
+	failNextAt     string
+	failAll        *apiError
+	failPosts      int
+	hanging        map[string]*hang
+	holdNext       *hang
+	refusedGit     map[string]int
+	apiCalls       int
+	public         map[string]bool
+	personTokens   map[string]string
+	apiTokens      map[string]string
+	pushes         []Push
+	githubRequests []string
 }
 
 func (f *Forge) AddPersonToken(token, person string) {
@@ -148,6 +150,7 @@ func start(t testing.TB, l net.Listener, url string) *Forge {
 	mux.HandleFunc("GET "+repository, f.api(f.getRepository))
 	mux.HandleFunc("GET "+repository+"/refs/branches/{name...}", f.api(f.getBranch))
 	mux.HandleFunc("GET "+repository+"/src/{commit}/{path...}", f.api(f.getSource))
+	f.serveGitHub(mux)
 	f.server = httptest.NewUnstartedServer(mux)
 	if l != nil {
 		f.server.Listener.Close()
@@ -395,13 +398,17 @@ func (f *Forge) Hang(repo string) <-chan struct{} {
 	return h.reached
 }
 
-func (f *Forge) RefuseGit(repo string) {
+func (f *Forge) RefuseGit(repo string) { f.refuseGitWith(repo, http.StatusUnauthorized) }
+
+func (f *Forge) ForbidGit(repo string) { f.refuseGitWith(repo, http.StatusForbidden) }
+
+func (f *Forge) refuseGitWith(repo string, status int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.refusedGit == nil {
-		f.refusedGit = map[string]bool{}
+		f.refusedGit = map[string]int{}
 	}
-	f.refusedGit["/git/"+repo+".git/"] = true
+	f.refusedGit["/git/"+repo+".git/"] = status
 }
 
 func (f *Forge) AcceptGit(repo string) {
@@ -428,24 +435,30 @@ func (f *Forge) git(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f.mu.Lock()
-	refused := false
-	for prefix := range f.refusedGit {
-		refused = refused || strings.HasPrefix(r.URL.Path, prefix)
+	refused := 0
+	for prefix, status := range f.refusedGit {
+		if strings.HasPrefix(r.URL.Path, prefix) {
+			refused = status
+		}
 	}
 	pusher := ""
 	switch user, password, ok := r.BasicAuth(); {
 	case !ok:
-	case user == TokenUser && password == f.Token:
+	case (user == TokenUser || user == GitHubTokenUser) && password == f.Token:
 		pusher = FactoryAuthor
 	case user == APITokenUser:
 		pusher = f.personTokens[password]
 	}
-	if pusher != "" && !refused && r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/git-receive-pack") {
+	if pusher != "" && refused == 0 && r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/git-receive-pack") {
 		repo, _, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/git/"), ".git/")
 		f.pushes = append(f.pushes, Push{Repo: repo, User: pusher})
 	}
 	f.mu.Unlock()
-	if pusher == "" || refused {
+	if pusher != "" && refused == http.StatusForbidden {
+		http.Error(w, "the token lacks a permission", http.StatusForbidden)
+		return
+	}
+	if pusher == "" || refused != 0 {
 		w.Header().Set("WWW-Authenticate", `Basic realm="fake forge"`)
 		http.Error(w, "the token is not valid", http.StatusUnauthorized)
 		return

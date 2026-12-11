@@ -93,6 +93,8 @@ func RegisterAgentRoutes(app *fiber.App, h *AgentHandler) {
 	api.Get("/agent-sessions/:session_id/files", h.requireScope(ScopeSessionsWrite, ScopeSessionsDownload), h.AgentSessionFiles)
 	api.Post("/agent-sessions/:session_id/files", h.requireScope(ScopeSessionsWrite), h.UploadAgentFile)
 	api.Post("/agent-sessions/:session_id/artifacts", h.requireScope(ScopeSessionsWrite), h.UploadArtifact)
+	api.Patch("/artifacts/:id", h.requireScope(ScopeSessionsWrite), h.ChangeArtifact)
+	api.Delete("/artifacts/:id", h.requireScope(ScopeSessionsWrite), h.DeleteArtifact)
 	api.Get("/agent-sessions/:session_id/download", h.requireScope(ScopeSessionsDownload, ScopeSessionsRead), h.DownloadAgentSession)
 	api.Get("/agent-session-totals", h.requireScope(ScopeSessionsRead), h.AgentSessionTotals)
 	api.Post("/run-events", h.requireScope(ScopeRunEventsWrite), h.SendRunEvents)

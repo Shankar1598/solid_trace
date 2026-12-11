@@ -21,6 +21,9 @@ type storedExecution struct {
 	form                                 string
 	follows                              string
 	kind                                 dispatcherapi.RunKind
+	// vm and zone name the machine of the wrapper that calls: the
+	// wrapper middleware sets them from the Runner.
+	vm, zone string
 }
 
 func (e storedExecution) interactive() bool { return e.form == dispatcherapi.FormInteractive }
@@ -85,8 +88,9 @@ func (s *store) addExecution(runID, id string, at time.Time) (bool, error) {
 			return false, tx.Commit()
 		}
 	}
-	if _, err := tx.Exec(`UPDATE runs SET reason = `+vmWaitReason+` WHERE id = ? AND vm_lost_at IS NULL`,
-		vmCreateFailed, reasonWaitingForVM, runID); err != nil {
+	reason, args := vmWaitReason()
+	if _, err := tx.Exec(`UPDATE runs SET reason = `+reason+` WHERE id = ? AND vm_lost_at IS NULL`,
+		append(args, runID)...); err != nil {
 		return false, err
 	}
 	if _, err := tx.Exec(`UPDATE runs SET next_account = '' WHERE id = ?`, runID); err != nil {
@@ -183,13 +187,21 @@ type startedRun struct {
 	cause                                   runCause
 	restore                                 *dispatcherapi.Restore
 	lostMachine                             *dispatcherapi.LostMachine
-	previousDisk                            *dispatcherapi.PreviousDisk
 }
 
-func (s *store) setPlace(id string, place dispatcherapi.TaskRequest) error {
+// setPlace keeps a VM and a zone only when they are dispatcherapi.PlaceName
+// names: the CLI prints the VM in the person's terminal.
+func (s *store) setPlace(id string, p place, attach string) error {
+	if !dispatcherapi.PlaceName(p.vm) {
+		p.vm = ""
+	}
+	if !dispatcherapi.PlaceName(p.zone) {
+		p.zone = ""
+	}
 	_, err := s.db.Exec(`UPDATE executions SET vm = CASE WHEN ? != '' THEN ? ELSE vm END,
+		zone = CASE WHEN ? != '' THEN ? ELSE zone END, run_user = CASE WHEN ? != '' THEN ? ELSE run_user END,
 		attach = CASE WHEN ? != '' THEN ? ELSE attach END WHERE id = ? AND state != ?`,
-		place.VM, place.VM, place.Attach, place.Attach, id, dispatcherapi.ExecutionEnded)
+		p.vm, p.vm, p.zone, p.zone, p.runUser, p.runUser, attach, attach, id, dispatcherapi.ExecutionEnded)
 	return err
 }
 
@@ -257,10 +269,7 @@ func (s *store) startExecution(id string, at time.Time, limits dispatcherapi.Lim
 	if run.restore, err = restoreOf(tx, runID, id); err != nil {
 		return run, err
 	}
-	if run.lostMachine, err = lastLostMachine(tx, runID); err != nil {
-		return run, err
-	}
-	if run.previousDisk, err = previousDiskOf(tx, runID, s.keep()); err != nil {
+	if run.lostMachine, err = lastLostMachine(tx, runID, id); err != nil {
 		return run, err
 	}
 	run.startedAt = time.UnixMicro(started).UTC()
@@ -758,12 +767,15 @@ func (s *store) executionsOf(runID string) ([]dispatcherapi.Execution, error) {
 	return executionsIn(context.Background(), s.db, runID)
 }
 
-func executionsIn(ctx context.Context, q interface {
+type contextQuerier interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
-}, runID string) ([]dispatcherapi.Execution, error) {
+}
+
+func executionsIn(ctx context.Context, q contextQuerier, runID string) ([]dispatcherapi.Execution, error) {
 	rows, err := q.QueryContext(ctx, `SELECT id, state, dispatched_at, started_at, ended_at, task_delivered_at, end_reason,
 		exit_code, background_tasks_killed, account, form, vm, attach, taken_over_by_id, taken_over_by_name, ready_at,
-		logs_project FROM executions WHERE run_id = ? ORDER BY dispatched_at, rowid`, runID)
+		logs_project, (SELECT kind FROM runs WHERE runs.id = executions.run_id) FROM executions WHERE run_id = ?
+		ORDER BY dispatched_at, rowid`, runID)
 	if err != nil {
 		return nil, err
 	}
@@ -774,10 +786,14 @@ func executionsIn(ctx context.Context, q interface {
 		var dispatched int64
 		var started, ended, delivered, exit, ready sql.NullInt64
 		var byID, byName string
+		var kind dispatcherapi.RunKind
 		if err := rows.Scan(&e.ID, &e.State, &dispatched, &started, &ended, &delivered, &e.EndReason, &exit,
 			&e.BackgroundTasksKilled, &e.Account, &e.Form, &e.VM, &e.Attach, &byID, &byName, &ready,
-			&e.LogsProject); err != nil {
+			&e.LogsProject, &kind); err != nil {
 			return nil, err
+		}
+		if e.Attach != "" {
+			e.Terminal = terminalOf(kind, e.Form)
 		}
 		if e.Form == "" {
 			e.Form = dispatcherapi.FormHeadless

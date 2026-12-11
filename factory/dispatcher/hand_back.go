@@ -81,7 +81,7 @@ func (d *Dispatcher) handBackRun(w http.ResponseWriter, r *http.Request, p perso
 		return
 	}
 	d.commandsAdded.wake()
-	run, err := d.store.runWithExecutions(p.organization.id, id)
+	run, err := d.store.runWithExecutions(p.organization.id, id, d.now())
 	if err != nil {
 		d.serverError(w, "read the Run", err)
 		return

@@ -19,7 +19,7 @@ class FactoryRoutesAndSchedulesTest < ActionDispatch::IntegrationTest
     @member = create(:user)
     @organization.organization_users.create!(user: @member, role: :member)
     @project = create(:project, organization: @organization, name: "Shop")
-    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    @organization.update!(dispatcher_url: DISPATCHER)
   end
 
   test "an Admin sees the routes, the tracker connections to choose from, and the paths that change them" do
@@ -227,7 +227,7 @@ class FactoryRoutesAndSchedulesTest < ActionDispatch::IntegrationTest
   end
 
   test "with no Dispatcher URL, the route and pause paths give 404 and call no Dispatcher" do
-    InstanceSetting.current.update!(dispatcher_url: nil)
+    @organization.update!(dispatcher_url: nil)
     calls = stub_request(:any, /:8080/)
     sign_in_as(@admin)
 

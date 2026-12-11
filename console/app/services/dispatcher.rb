@@ -17,19 +17,29 @@ class Dispatcher
     end
   end
 
+  Result = Data.define(:answer, :error, :status) do
+    def self.of
+      new(answer: yield, error: nil, status: nil)
+    rescue Refused => e
+      new(answer: nil, error: FactorySettings.message(e), status: e.status)
+    rescue Unavailable => e
+      new(answer: nil, error: e.message, status: nil)
+    end
+  end
+
   OPEN_TIMEOUT = 3
   READ_TIMEOUT = 10
   SHORT = { open_timeout: 1, read_timeout: 3, max_retries: 0 }.freeze
   STATUS_PATH = "/api/v1/status"
 
-  def self.on?(settings: InstanceSetting.current)
-    settings.dispatcher_url.present?
+  def self.on?(organization)
+    organization&.dispatcher_url.present?
   end
 
-  def initialize(user:, organization:, settings: InstanceSetting.current, limits: {})
+  def initialize(user:, organization:, limits: {})
     @user = user
     @organization = organization
-    @url = settings.dispatcher_url
+    @url = organization.dispatcher_url
     @limits = { open_timeout: OPEN_TIMEOUT, read_timeout: READ_TIMEOUT }.merge(limits)
   end
 
@@ -40,8 +50,16 @@ class Dispatcher
     parsed
   end
 
+  def run(id)
+    request(:get, "/api/v1/runs/#{ERB::Util.url_encode(id)}")
+  rescue Refused => e
+    raise unless e.status == 404
+
+    nil
+  end
+
   def status
-    code, parsed = call(:get, STATUS_PATH, nil)
+    code, parsed = call(:get, STATUS_PATH, nil, token: false)
     return parsed if [ 200, 503 ].include?(code) && parsed.is_a?(Hash) && parsed.key?("solidtrace")
 
     raise Refused.new(code, parsed)
@@ -49,12 +67,15 @@ class Dispatcher
 
   private
 
-  def call(method, path, body)
-    raise Unavailable, "No Dispatcher URL is set in Settings → Instance." if @url.blank?
+  def call(method, path, body, token: true)
+    if @url.blank?
+      raise Unavailable, "The Organization #{@organization.slug} has no Dispatcher URL. An Instance admin sets it in " \
+                         "Settings → Instance."
+    end
 
     uri = URI.join("#{@url.chomp("/")}/", path.delete_prefix("/"))
     request = Net::HTTP.const_get(method.to_s.capitalize).new(uri)
-    request["Authorization"] = "Bearer #{Oauth::ConsoleToken.issue(user: @user, organization: @organization)}"
+    request["Authorization"] = "Bearer #{Oauth::ConsoleToken.issue(user: @user, organization: @organization)}" if token
     request["Accept"] = "application/json"
     if body
       request["Content-Type"] = "application/json"

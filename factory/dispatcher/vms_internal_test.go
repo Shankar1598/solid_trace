@@ -66,33 +66,32 @@ func TestTheVMCommandsBringEachVMToWhatItsRunNeeds(t *testing.T) {
 		t.Errorf("at a retry: %+v, want %+v", got, want)
 	}
 
-	create := Config{EnvironmentCreate: "vm create {vm} --kind={kind} {vm} {previous_disk}"}
-	line, err := create.environmentCommand(vmCommand{op: vmCreate, vm: "env-queued", machineKind: "dev"}, "")
-	if err != nil || line != "vm create env-queued --kind=dev env-queued " {
-		t.Errorf("the create command is %q (%v)", line, err)
+	create := Config{EnvironmentCreate: "vm create {vm} --kind={kind} {vm} {data_disk}"}
+	line, err := create.environmentCommand(vmCommand{op: vmCreate, vm: "env-queued", machineKind: "dev",
+		dataDisk: "data-queued"})
+	if err != nil || line != "vm create env-queued --kind=dev env-queued data-queued" {
+		t.Errorf("the create command is %q (%v), want the VM, the kind and the data disk", line, err)
 	}
-	line, err = create.environmentCommand(vmCommand{op: vmCreate, vm: "env-queued", machineKind: "dev"}, "env-old")
-	if err != nil || line != "vm create env-queued --kind=dev env-queued env-old" {
-		t.Errorf("the create command with a kept disk is %q (%v)", line, err)
+	for _, disk := range []string{"", "data-x;reboot"} {
+		if _, err := create.environmentCommand(vmCommand{op: vmCreate, vm: "env-queued", machineKind: "dev",
+			dataDisk: disk}); err == nil || !strings.Contains(err.Error(), "the data disk") {
+			t.Errorf("a create with the data disk %q: %v, want an error that names the data disk", disk, err)
+		}
 	}
 	diskRemove := Config{EnvironmentDiskDelete: "disk rm {disk} {kind} {vm}"}
-	line, err = diskRemove.environmentCommand(vmCommand{op: diskDelete, disk: "env-old", machineKind: "dev"}, "")
+	line, err = diskRemove.environmentCommand(vmCommand{op: diskDelete, disk: "env-old", machineKind: "dev"})
 	if err != nil || line != "disk rm env-old dev {vm}" {
 		t.Errorf("the disk delete command is %q (%v)", line, err)
 	}
-	if _, err := diskRemove.environmentCommand(vmCommand{op: diskDelete, disk: "env-old;reboot", machineKind: "dev"},
-		""); err == nil || !strings.Contains(err.Error(), "the disk") {
+	if _, err := diskRemove.environmentCommand(vmCommand{op: diskDelete, disk: "env-old;reboot",
+		machineKind: "dev"}); err == nil || !strings.Contains(err.Error(), "the disk") {
 		t.Errorf("a disk delete of a disk name that sh does not read as itself: %v, want an error that names the disk",
 			err)
 	}
 	remove := Config{EnvironmentDelete: "rm {vm}"}
-	if _, err := remove.environmentCommand(vmCommand{op: vmDelete, vm: "env-x; rm -rf /", machineKind: "dev"},
-		""); err == nil || !strings.Contains(err.Error(), "the VM") {
+	if _, err := remove.environmentCommand(vmCommand{op: vmDelete, vm: "env-x; rm -rf /",
+		machineKind: "dev"}); err == nil || !strings.Contains(err.Error(), "the VM") {
 		t.Errorf("a VM name that sh does not read as itself: %v, want an error that names the VM", err)
-	}
-	if _, err := create.environmentCommand(vmCommand{op: vmCreate, vm: "env-x", machineKind: "dev"},
-		"env-old;reboot"); err == nil {
-		t.Error("a disk name that sh does not read as itself is in a command")
 	}
 }
 
@@ -263,8 +262,8 @@ func (w *vmWorld) log(t *testing.T, n int) []string {
 }
 
 func TestTheDispatcherMakesTheVMOfADevEnvironmentAndDeletesItAtTheEnd(t *testing.T) {
-	w := newVMWorld(t, "echo create {vm} {kind} >>LOG", "echo delete {vm} {kind} >>LOG", nil)
-	if got := w.log(t, 1); got[0] != "create env-r1 dev-us-east1" {
+	w := newVMWorld(t, "echo create {vm} {kind} {data_disk} >>LOG", "echo delete {vm} {kind} >>LOG", nil)
+	if got := w.log(t, 1); got[0] != "create env-r1 dev-us-east1 data-r1" {
 		t.Fatalf("the commands are %q, want the create of env-r1", got)
 	}
 	within(t, "the record of the create", func() bool { v := vmOf(t, w.s); return v.created && v.createError == "" })
@@ -284,7 +283,7 @@ func TestTheDispatcherMakesTheVMOfADevEnvironmentAndDeletesItAtTheEnd(t *testing
 }
 
 func TestAFailedCreateIsTriedAgain(t *testing.T) {
-	w := newVMWorld(t, "echo try >>LOG; test -e DIR/capacity || { echo no capacity in the zone; exit 1; }",
+	w := newVMWorld(t, "echo try {data_disk} >>LOG; test -e DIR/capacity || { echo no capacity in the zone; exit 1; }",
 		"true", nil)
 	w.log(t, 3)
 	v := vmOf(t, w.s)
@@ -311,32 +310,63 @@ func TestAFailedCreateIsTriedAgain(t *testing.T) {
 
 func TestAFailedCreateShowsNoCommandLine(t *testing.T) {
 	const secret = "marker-secret-7f3a"
-	w := newVMWorld(t, "TOKEN="+secret+"; echo no capacity in the zone; exit 3", "true", nil)
+	w := newVMWorld(t, "TOKEN="+secret+" DISK={data_disk}; echo no capacity in the zone; exit 3", "true", nil)
 	warnings := w.vmWarnings(t, 1)
 	v := vmOf(t, w.s)
 	var reason string
 	if err := w.s.db.QueryRow(`SELECT reason FROM runs WHERE id = 'r1'`).Scan(&reason); err != nil {
 		t.Fatal(err)
 	}
-	if v.createError != "exit status 3: no capacity in the zone" {
-		t.Errorf("the VM's create error is %q, want the exit status and the output", v.createError)
+	if v.createError != "no capacity in the zone" {
+		t.Errorf("the VM's create error is %q, want the output with no exit status", v.createError)
 	}
-	if want := vmCreateFailed + "exit status 3: no capacity in the zone"; reason != want {
+	if want := vmCreateFailed + "no capacity in the zone"; reason != want {
 		t.Errorf("the Run's reason is %q, want %q", reason, want)
 	}
-	if len(warnings) != 1 || warnings[0]["error"] != "exit status 3: no capacity in the zone" {
-		t.Errorf("the warning Logs are %v, want one with the exit status and the output", warnings)
+	if len(warnings) != 1 || warnings[0]["error"] != "no capacity in the zone" {
+		t.Errorf("the warning Logs are %v, want one with the output", warnings)
 	}
 	for _, text := range []string{v.createError, reason, fmt.Sprint(warnings),
-		reasonNoVMJoined(time.Minute, v.createError)} {
+		reasonNoVMJoined(time.Minute, v.createError, "")} {
 		if strings.Contains(text, secret) || strings.Contains(text, "TOKEN=") {
 			t.Errorf("%q has the command line", text)
 		}
 	}
 }
 
+func TestACommandWithNoOutputKeepsItsExitStatusAndAKilledCommandKeepsItsSignal(t *testing.T) {
+	for _, c := range []struct{ create, want string }{
+		{"exit 1", "exit status 1"},
+		{"echo partial; kill -9 $$", "signal: killed: partial"},
+	} {
+		w := newVMWorld(t, ": {data_disk}; "+c.create, "true", nil)
+		within(t, "the create error of "+c.create, func() bool { return vmOf(t, w.s).createError != "" })
+		if got := vmOf(t, w.s).createError; got != c.want {
+			t.Errorf("%s: the create error is %q, want %q", c.create, got, c.want)
+		}
+	}
+}
+
+func TestACreateThatWaitsForSpotCapacityDoesNotSayThatItFailed(t *testing.T) {
+	const wait = "waiting for Spot capacity in us-east1-b: the data disk data-r1 is in that zone"
+	w := newVMWorld(t, ": {data_disk}; echo '"+wait+"' >&2; exit 1", "true", nil)
+	within(t, "the reason of the wait", func() bool {
+		var reason string
+		if err := w.s.db.QueryRow(`SELECT reason FROM runs WHERE id = 'r1'`).Scan(&reason); err != nil {
+			t.Fatal(err)
+		}
+		return reason == "waiting for a VM: "+wait
+	})
+	if warnings := w.vmWarnings(t, 0); len(warnings) != 0 {
+		t.Errorf("the wait wrote the warning Logs %v, want none", warnings)
+	}
+	if got, want := reasonNoVMJoined(time.Minute, vmOf(t, w.s).createError, ""), "; the create of its VM was "+wait; !strings.HasSuffix(got, want) {
+		t.Errorf("the reason of the end with no VM is %q, want it to end with %q", got, want)
+	}
+}
+
 func TestTheDeleteOfAnEndedDevEnvironmentRunsAfterARestart(t *testing.T) {
-	w := newVMWorld(t, "echo create >>LOG", "echo delete {vm} >>LOG; test -e DIR/deletable",
+	w := newVMWorld(t, "echo create {data_disk} >>LOG", "echo delete {vm} >>LOG; test -e DIR/deletable",
 		func(s *store, at time.Time) {
 			if err := s.recordVMCommand(vmCommand{op: vmCreate, run: "r1", vm: "env-r1"}, nil, at); err != nil {
 				t.Fatal(err)
@@ -397,7 +427,8 @@ func (w *vmWorld) vmWarnings(t *testing.T, n int) []map[string]any {
 }
 
 func TestTheVMLoopRunsOneCommandAtATimeForEachVM(t *testing.T) {
-	w := newVMWorld(t, "echo start >>LOG; while [ ! -e DIR/go ]; do sleep 0.02; done; echo end >>LOG", "true", nil)
+	w := newVMWorld(t, "DISK={data_disk}; echo start >>LOG; while [ ! -e DIR/go ]; do sleep 0.02; done; "+
+		"echo end >>LOG", "true", nil)
 	w.log(t, 1)
 	for range 20 {
 		w.s.wakeVMs()
@@ -420,7 +451,7 @@ func TestTheVMLoopRunsOneCommandAtATimeForEachVM(t *testing.T) {
 }
 
 func TestACommandThatTheDispatchersCloseKillsKeepsNoError(t *testing.T) {
-	w := newVMWorld(t, "echo start >>LOG; exec sleep 30", "true", nil)
+	w := newVMWorld(t, "DISK={data_disk}; echo start >>LOG; exec sleep 30", "true", nil)
 	w.log(t, 1)
 	if err := w.d.Close(); err != nil {
 		t.Fatal(err)
@@ -485,39 +516,33 @@ func TestTheVMOfAnEndedDevEnvironmentIsDeletedWhenNoEnvironmentKindIsLeft(t *tes
 	}
 }
 
+func TestAFreeDataDiskIsDeletedWhenNoEnvironmentKindAndNoVMIsLeft(t *testing.T) {
+	w := newVMWorldOf(t, []MachineKind{{Name: "standard", MemoryMB: 1024}}, "", "true", func(s *store, at time.Time) {
+		if _, err := s.db.Exec(`UPDATE runs SET state = 'stopped' WHERE id = 'r1'`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.db.Exec(`UPDATE vms SET created_at = 1, deleted_at = 2, data_disk = 'data-r1'
+			WHERE name = 'env-r1'`); err != nil {
+			t.Fatal(err)
+		}
+		insertDataDisk(t, s, dataDiskRow{name: "data-r1", run: "r1", person: ana.id, project: "42", branch: "main",
+			kind: "dev-us-east1", lastUsed: at.Add(-DefaultEnvironmentDiskKeep - time.Hour)})
+	})
+	if err := os.WriteFile(filepath.Join(w.dir, "disk-deletable"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	diskDeleted(t, w.s, "data-r1")
+}
+
 func TestAVMCommandWithNoTemplateIsAnError(t *testing.T) {
 	c := Config{EnvironmentCreate: "make {vm}"}
-	vm := vmCommand{vm: "env-r1", machineKind: "dev-us-east1"}
+	vm := vmCommand{vm: "env-r1", machineKind: "dev-us-east1", dataDisk: "data-r1"}
 	vm.op = vmDelete
-	if _, err := c.environmentCommand(vm, ""); err == nil || !strings.Contains(err.Error(), EnvEnvironmentDelete) {
+	if _, err := c.environmentCommand(vm); err == nil || !strings.Contains(err.Error(), EnvEnvironmentDelete) {
 		t.Errorf("a delete with no template: %v, want an error that names %s", err, EnvEnvironmentDelete)
 	}
 	vm.op = vmCreate
-	if line, err := c.environmentCommand(vm, ""); err != nil || line != "make env-r1" {
+	if line, err := c.environmentCommand(vm); err != nil || line != "make env-r1" {
 		t.Errorf("a create: %q, %v", line, err)
-	}
-}
-
-func TestTheDefaultBranchIsReadOnceAMinuteForARun(t *testing.T) {
-	var reads branchReads
-	at := time.Date(2026, 12, 5, 9, 0, 0, 0, time.UTC)
-	for _, c := range []struct {
-		run  string
-		at   time.Duration
-		want bool
-	}{
-		{"r1", 0, true},
-		{"r1", time.Second, false},
-		{"r2", time.Second, true},
-		{"r1", vmRetryEvery - time.Second, false},
-		{"r1", vmRetryEvery, true},
-		{"r2", vmRetryEvery + time.Second, true},
-	} {
-		if got := reads.due(c.run, at.Add(c.at)); got != c.want {
-			t.Errorf("a read for %s at %s: %v, want %v", c.run, c.at, got, c.want)
-		}
-	}
-	if len(reads.runs) != 2 {
-		t.Errorf("the reads keep %d Runs, want 2", len(reads.runs))
 	}
 }

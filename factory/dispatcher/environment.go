@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 
@@ -268,11 +267,13 @@ func (run *storedRun) asEnvironment(k MachineKind, p person, fresh bool) {
 }
 
 // maxVMName is the longest VM name: the limit of a Google Cloud instance
-// name.
+// or disk name.
 const maxVMName = 63
 
-func environmentVM(runID string) string {
-	name := []byte("env-" + strings.ToLower(runID))
+func environmentVM(runID string) string { return instanceName("env-", runID) }
+
+func instanceName(prefix, runID string) string {
+	name := []byte(prefix + strings.ToLower(runID))
 	for i, c := range name {
 		if (c < 'a' || c > 'z') && (c < '0' || c > '9') {
 			name[i] = '-'
@@ -290,7 +291,7 @@ func (c Config) environmentProblems() []string {
 	for _, setting := range []struct{ name, value, what string }{
 		{EnvEnvironmentCreate, c.EnvironmentCreate, "makes the VM {vm}"},
 		{EnvEnvironmentDelete, c.EnvironmentDelete, "deletes the VM {vm}"},
-		{EnvEnvironmentDiskDelete, c.EnvironmentDiskDelete, "deletes the kept disk {disk} of a VM"},
+		{EnvEnvironmentDiskDelete, c.EnvironmentDiskDelete, "deletes the data disk {disk}"},
 	} {
 		if setting.value == "" {
 			problems = append(problems, fmt.Sprintf("%s (the shell command that %s of a dev "+
@@ -298,10 +299,17 @@ func (c Config) environmentProblems() []string {
 				setting.what, EnvMachineKinds, strings.Join(kinds, ", ")))
 		}
 	}
+	if c.EnvironmentCreate != "" && !strings.Contains(c.EnvironmentCreate, "{data_disk}") {
+		problems = append(problems, fmt.Sprintf("%s does not name {data_disk}, and %s has the environment kinds %s. "+
+			"Each VM of a dev environment gets a data disk, and a create command with no {data_disk} makes a VM "+
+			"with no data disk. Change it as the upgrade note of the data disk in the changelog says, such as %q",
+			EnvEnvironmentCreate, EnvMachineKinds, strings.Join(kinds, ", "),
+			"environment-vm create {vm} {kind} {data_disk}"))
+	}
 	return problems
 }
 
-func (c Config) environmentCommand(cmd vmCommand, previous string) (string, error) {
+func (c Config) environmentCommand(cmd vmCommand) (string, error) {
 	op := vmOps[cmd.op]
 	template := op.template(c)
 	if strings.TrimSpace(template) == "" {
@@ -309,14 +317,18 @@ func (c Config) environmentCommand(cmd vmCommand, previous string) (string, erro
 		return "", fmt.Errorf("%s is not set: the Dispatcher cannot run the %s command of the %s %s", op.setting,
 			cmd.op, op.noun, cmd.target())
 	}
-	for _, name := range []struct{ what, value string }{{op.noun, cmd.target()}, {"machine kind", cmd.machineKind},
-		{"kept disk", cmp.Or(previous, "none")}} {
-		if !shellSafe.MatchString(name.value) {
+	type name struct{ what, value string }
+	names := []name{{op.noun, cmd.target()}, {"machine kind", cmd.machineKind}}
+	if cmd.op == vmCreate {
+		names = append(names, name{"data disk", cmd.dataDisk})
+	}
+	for _, n := range names {
+		if !shellSafe.MatchString(n.value) {
 			return "", fmt.Errorf("the %s %q is empty or has a character that is not a letter, a digit, - or _",
-				name.what, name.value)
+				n.what, n.value)
 		}
 	}
-	return strings.NewReplacer(op.word, cmd.target(), "{kind}", cmd.machineKind, "{previous_disk}", previous).
+	return strings.NewReplacer(op.word, cmd.target(), "{kind}", cmd.machineKind, "{data_disk}", cmd.dataDisk).
 		Replace(template), nil
 }
 
@@ -324,15 +336,32 @@ var shellSafe = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
 
 const eventStartStep = "start_step"
 
-var startSteps = []string{dispatcherapi.StepCloned, dispatcherapi.StepSetup, dispatcherapi.StepReady}
+var wrapperSteps = []struct{ step, column string }{
+	{dispatcherapi.StepCloned, "cloned_at"},
+	{dispatcherapi.StepSetup, "setup_at"},
+	{dispatcherapi.StepReady, "ready_at"},
+}
+
+func wrapperStepColumn(step string) string {
+	for _, s := range wrapperSteps {
+		if s.step == step {
+			return s.column
+		}
+	}
+	return ""
+}
 
 func (d *Dispatcher) startStep(w http.ResponseWriter, r *http.Request, e storedExecution) {
 	var step dispatcherapi.StartStep
 	if !decode(w, r, &step, "the body must be a JSON object with step and at") {
 		return
 	}
-	if !slices.Contains(startSteps, step.Step) {
-		writeProblem(w, http.StatusBadRequest, "the step must be one of "+strings.Join(startSteps, ", "))
+	if wrapperStepColumn(step.Step) == "" {
+		names := make([]string, len(wrapperSteps))
+		for i, s := range wrapperSteps {
+			names[i] = s.step
+		}
+		writeProblem(w, http.StatusBadRequest, "the step must be one of "+strings.Join(names, ", "))
 		return
 	}
 	err := d.store.recordStartStep(e.id, step, d.now())
@@ -361,11 +390,10 @@ func (s *store) recordStartStep(executionID string, step dispatcherapi.StartStep
 	if state != dispatcherapi.ExecutionRunning {
 		return errEnded
 	}
-	if step.Step == dispatcherapi.StepReady {
-		if _, err := tx.Exec(`UPDATE executions SET ready_at = ? WHERE id = ? AND ready_at IS NULL`, at.UnixMicro(),
-			executionID); err != nil {
-			return err
-		}
+	column := wrapperStepColumn(step.Step)
+	if _, err := tx.Exec(`UPDATE executions SET `+column+` = ? WHERE id = ? AND `+column+` IS NULL`, at.UnixMicro(),
+		executionID); err != nil {
+		return err
 	}
 	details := map[string]any{"execution.id": executionID, "step.name": step.Step,
 		"step.wrapper_time": step.At.UTC().Format(time.RFC3339Nano)}
@@ -379,7 +407,7 @@ func (s *store) recordStartStep(executionID string, step dispatcherapi.StartStep
 }
 
 func (d *Dispatcher) listEnvironments(w http.ResponseWriter, r *http.Request, p person) {
-	runs, err := d.store.environments(p)
+	runs, err := d.store.environments(p, d.now())
 	if err != nil {
 		d.serverError(w, "list the dev environments", err)
 		return
@@ -390,7 +418,7 @@ func (d *Dispatcher) listEnvironments(w http.ResponseWriter, r *http.Request, p 
 	writeJSON(w, http.StatusOK, dispatcherapi.Runs{Runs: runs})
 }
 
-func (s *store) environments(p person) ([]dispatcherapi.Run, error) {
+func (s *store) environments(p person, at time.Time) ([]dispatcherapi.Run, error) {
 	rows, err := s.db.Query(`SELECT id FROM runs WHERE organization_id = ? AND kind = ? AND started_by_kind = ''
 		AND started_by_id = ? AND state NOT IN `+inList(len(endedStates))+` ORDER BY created_at DESC, id DESC`,
 		append([]any{p.organization.id, dispatcherapi.RunEnvironment, p.id}, anys(endedStates)...)...)
@@ -412,7 +440,7 @@ func (s *store) environments(p person) ([]dispatcherapi.Run, error) {
 	}
 	runs := []dispatcherapi.Run{}
 	for _, id := range ids {
-		run, err := s.runWithExecutions(p.organization.id, id)
+		run, err := s.runWithExecutions(p.organization.id, id, at)
 		if errors.Is(err, errNotFound) {
 			continue
 		}
@@ -431,9 +459,17 @@ func reasonWaitingForSave(run string) string {
 		"its end (at most %d minutes)", run, int(endSaveWait.Minutes()))
 }
 
-const sameKeySQL = `r.organization_id = me.organization_id AND r.project_id = me.project_id AND r.kind = me.kind
-	AND r.started_by_kind = me.started_by_kind AND r.started_by_id = me.started_by_id
-	AND r.base_branch = me.base_branch`
+var environmentKey = []string{"organization_id", "project_id", "started_by_kind", "started_by_id", "base_branch"}
+
+func sameEnvironmentKey(a, b string) string {
+	match := make([]string, len(environmentKey))
+	for i, c := range environmentKey {
+		match[i] = a + "." + c + " = " + b + "." + c
+	}
+	return strings.Join(match, " AND ")
+}
+
+var sameKeySQL = sameEnvironmentKey("r", "me") + " AND r.kind = me.kind"
 
 func savingEnvironment(tx *sql.Tx, runID string, at time.Time) (string, error) {
 	var run string

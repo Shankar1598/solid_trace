@@ -22,10 +22,11 @@ class RunsController < ApplicationController
       kind == :agent_session ? agent_session_path(org_slug: slug, id: value) : run_artifacts_path(org_slug: slug, id: params[:id], path: value)
     end
     props[:list_path] = runs_path(org_slug: slug)
-    props[:stop] = { can: Dispatcher.on? && view.stoppable?, path: stop_run_path(org_slug: slug, id: params[:id]),
+    props[:stop] = { can: Dispatcher.on?(@current_org) && view.stoppable?, path: stop_run_path(org_slug: slug, id: params[:id]),
                      sent_state: flash[:run_state].presence }
-    render inertia: "Runs/Show", props: { run: props,
-                                          run_memory: Dispatcher.on? ? InertiaRails.defer { memory(params[:id]) } : nil }
+    key, loader = props[:environment].present? ? [ :run_data_disk, method(:data_disk) ] : [ :run_memory, method(:memory) ]
+    later = Dispatcher.on?(@current_org) ? InertiaRails.defer { loader.call(params[:id]) } : nil
+    render inertia: "Runs/Show", props: { run: props, key => later }
   end
 
   def artifacts
@@ -48,7 +49,7 @@ class RunsController < ApplicationController
   end
 
   def stop
-    raise ActiveRecord::RecordNotFound unless Dispatcher.on?
+    raise ActiveRecord::RecordNotFound unless Dispatcher.on?(@current_org)
 
     answer = Dispatcher.new(user: current_user, organization: @current_org)
       .request(:post, "/api/v1/runs/#{ERB::Util.url_encode(params[:id])}/stop")
@@ -62,12 +63,21 @@ class RunsController < ApplicationController
   private
 
   def memory(id)
-    result = FactoryMemory::Result.of { FactoryMemory.new(user: current_user, organization: @current_org).run_versions(id) }
+    result = Dispatcher::Result.of { dispatcher_run(id)["memory"] }
     versions = Array(result.answer).map do |version|
       version.merge("path" => factory_memory_file_path(org_slug: @current_org.slug, project: version["project"],
         name: version["name"], version: version["version"]))
     end
     { versions: versions, error: result.error }
+  end
+
+  def data_disk(id)
+    result = Dispatcher::Result.of { RunView.data_disk(dispatcher_run(id)) }
+    { disk: result.answer, error: result.error }
+  end
+
+  def dispatcher_run(id)
+    RunView.dispatcher_run(user: current_user, organization: @current_org, id: id)
   end
 
   def range

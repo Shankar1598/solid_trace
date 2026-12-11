@@ -3,9 +3,11 @@
 class Artifact < ApplicationRecord
   belongs_to :organization
   belongs_to :uploaded_by_user, class_name: "User", optional: true
+  belongs_to :deleted_by_user, class_name: "User", optional: true
+  belongs_to :changed_by_user, class_name: "User", optional: true
 
   def self.list_rows
-    includes(:uploaded_by_user).order(:created_at, :id).map(&:listed)
+    includes(:uploaded_by_user, :deleted_by_user, :changed_by_user).order(:created_at, :id).map(&:listed)
   end
 
   def self.of_sessions(organization, session_ids)
@@ -28,11 +30,21 @@ class Artifact < ApplicationRecord
     content_type == "text/html"
   end
 
+  def changeable_by?(user)
+    uploaded_by_user_id == user.id || organization.admin?(user)
+  end
+
   def listed
     {
       id: id, caption: caption, content_type: content_type, byte_size: byte_size, agent_session_id: agent_session_id,
-      uploaded_by: uploaded_by_user&.then { |user| user.name.presence || user.email }, created_at: created_at, deleted_at: deleted_at,
-      chapters: chapters,
+      uploaded_by: person_name(uploaded_by_user), created_at: created_at, changed_at: changed_at, changed_by: person_name(changed_by_user),
+      deleted_at: deleted_at, deleted_by: person_name(deleted_by_user), chapters: chapters,
     }
+  end
+
+  private
+
+  def person_name(user)
+    user&.then { |person| person.name.presence || person.email }
   end
 end

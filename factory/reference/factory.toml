@@ -59,6 +59,8 @@ files = ["log/test.log"]
 # of setup, and its limits in place of [limits]. The setup command starts
 # the background work (such as the dev stack) and returns at once; its
 # output and that of the background work go to a log file of the wrapper.
+# The Docker data stays on the data disk for the next dev environment of
+# the branch: restore a database snapshot only when the database is empty.
 # A dev environment is idle when no person is attached to its shell (hc
 # connect) and no one is logged in to its VM (default 1h); its total
 # limit is from its start (default 12h). Each is 1m or more.

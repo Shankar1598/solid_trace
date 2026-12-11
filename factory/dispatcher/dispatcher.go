@@ -61,7 +61,6 @@ type Dispatcher struct {
 	allowlist   *allowlist
 	dispatching sync.Map
 	retries     dispatchRetries
-	branchReads branchReads
 	prLocks     runLocks
 	wake        chan struct{}
 
@@ -194,6 +193,7 @@ func Open(config Config, options Options) (*Dispatcher, error) {
 	mux.HandleFunc("PUT "+dispatcherapi.Path+"/projects/{project}/memory/{name}", d.person(d.updateMemory))
 	mux.HandleFunc("DELETE "+dispatcherapi.Path+"/projects/{project}/memory/{name}", d.person(d.deleteMemory))
 	mux.HandleFunc("GET "+dispatcherapi.Path+"/status", d.status)
+	mux.HandleFunc("GET /metrics", d.metrics)
 	if d.runner != nil {
 		d.identity = &identityCheck{jwksURL: d.runner.JWKSURL(), http: options.HTTP, now: options.Now}
 		mux.HandleFunc("POST "+dispatcherapi.Path+"/executions/{id}/task", d.wrapper(d.task))
@@ -233,11 +233,11 @@ func Open(config Config, options Options) (*Dispatcher, error) {
 		go func() { defer d.loops.Done(); d.dispatchLoop(ctx) }()
 		go func() { defer d.loops.Done(); d.watchLoop(ctx) }()
 		go func() { defer d.loops.Done(); d.executionBackstopLoop(ctx) }()
-		vms, err := d.store.runVMs()
+		left, err := d.store.vmWorkLeft(config.EnvironmentDiskDelete != "")
 		if err != nil {
-			d.log.Error("could not read the VMs of the dev environments", "error", err)
+			d.log.Error("could not read the VMs and data disks of the dev environments", "error", err)
 		}
-		if len(config.machineKindNames(PurposeEnvironment)) > 0 || len(vms) > 0 || err != nil {
+		if len(config.machineKindNames(PurposeEnvironment)) > 0 || left || err != nil {
 			d.loops.Add(1)
 			go func() { defer d.loops.Done(); d.vmLoop(ctx, cmp.Or(options.VMRetryEvery, vmRetryEvery)) }()
 		}
@@ -370,17 +370,6 @@ func (d *Dispatcher) startRun(w http.ResponseWriter, r *http.Request, p person) 
 		writeProblem(w, http.StatusBadRequest, problem)
 		return
 	}
-	if start.Kind == dispatcherapi.RunEnvironment {
-		hasToken, err := d.store.setStarterCommitter(p.organization.id, p.id, p.committer())
-		if err != nil {
-			d.serverError(w, "read your Personal Bitbucket token", err)
-			return
-		}
-		if !hasToken {
-			writeProblem(w, http.StatusConflict, noPersonForgeToken)
-			return
-		}
-	}
 	if problem := longPrompt(start.Prompt); problem != "" {
 		writeProblem(w, http.StatusBadRequest, problem)
 		return
@@ -393,6 +382,21 @@ func (d *Dispatcher) startRun(w http.ResponseWriter, r *http.Request, p person) 
 	settings, ok := d.triggerSettings(w, r, p.starter(), start.Project)
 	if !ok {
 		return
+	}
+	if start.Kind == dispatcherapi.RunEnvironment {
+		if problem := environmentForgeProblem(settings); problem != "" {
+			writeProblem(w, http.StatusConflict, problem)
+			return
+		}
+		hasToken, err := d.store.setStarterCommitter(p.organization.id, p.id, p.committer())
+		if err != nil {
+			d.serverError(w, "read your Personal Bitbucket token", err)
+			return
+		}
+		if !hasToken {
+			writeProblem(w, http.StatusConflict, noPersonForgeToken)
+			return
+		}
 	}
 	if branch == "" {
 		branch = settings.BaseBranch
@@ -441,7 +445,7 @@ func (d *Dispatcher) startRun(w http.ResponseWriter, r *http.Request, p person) 
 }
 
 func (d *Dispatcher) getRun(w http.ResponseWriter, r *http.Request, p person) {
-	run, err := d.store.runWithExecutions(p.organization.id, r.PathValue("id"))
+	run, err := d.store.runWithExecutions(p.organization.id, r.PathValue("id"), d.now())
 	if errors.Is(err, errNotFound) {
 		writeProblem(w, http.StatusNotFound, "no Run "+r.PathValue("id")+" in this Organization")
 		return

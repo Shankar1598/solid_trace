@@ -8,7 +8,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/gofiber/fiber/v2"
 	"github.com/solidtrace/event_store/agentprocessing"
 	"github.com/solidtrace/event_store/auth"
 	"github.com/solidtrace/event_store/config"
@@ -129,9 +128,7 @@ func run(ctx context.Context, cfg *config.Config) {
 		ConsoleURL: os.Getenv("CONSOLE_URL"), Clock: clock.System{}, Version: serverVersion(),
 	}))
 
-	queryApp := fiber.New(fiber.Config{
-		DisableStartupMessage: true,
-	})
+	queryApp := handler.NewQueryApp()
 	queryApp.Get("/health", healthHandler.Health)
 	queryApp.Use(start.serveQueries)
 

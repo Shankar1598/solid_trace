@@ -10,8 +10,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
 	"time"
 )
@@ -55,7 +53,6 @@ type Bitbucket struct {
 
 var _ Forge = (*Bitbucket)(nil)
 
-// GitUser is the git user name that goes with Token.
 func (b *Bitbucket) GitUser() string {
 	if b.Email != "" {
 		return BitbucketAPITokenUser
@@ -70,7 +67,7 @@ func (b *Bitbucket) apiURL() string {
 	return strings.TrimRight(b.APIURL, "/")
 }
 
-func (b *Bitbucket) gitURL() string {
+func (b *Bitbucket) GitBaseURL() string {
 	if b.GitURL == "" {
 		return BitbucketGitURL
 	}
@@ -99,22 +96,11 @@ func (b *Bitbucket) CloneURL(repository string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return b.gitURL() + "/" + url.PathEscape(workspace) + "/" + url.PathEscape(name) + ".git", nil
+	return b.GitBaseURL() + "/" + url.PathEscape(workspace) + "/" + url.PathEscape(name) + ".git", nil
 }
 
-// CredentialConfig gives a credential helper for GitURL only, with the
-// user name GitUser. It first clears each other helper for that URL, so
-// a helper of the machine cannot answer in its place. The helper reads
-// the file each time, so a new token in the file applies at the next git
-// command.
 func (b *Bitbucket) CredentialConfig(tokenFile string) ([]GitSetting, error) {
-	if !filepath.IsAbs(tokenFile) || strings.ContainsAny(tokenFile, "'\n\r") {
-		return nil, fmt.Errorf("the token file must be an absolute path with no ' and no line break, not %q", tokenFile)
-	}
-	key := "credential." + b.gitURL() + ".helper"
-	helper := `!f() { test "$1" = get || exit 0; echo username=` + b.GitUser() +
-		`; printf 'password=%s\n' "$(cat '` + tokenFile + `')"; }; f`
-	return []GitSetting{{Key: key, Value: ""}, {Key: key, Value: helper}}, nil
+	return credentialConfig(b.GitBaseURL(), b.GitUser(), tokenFile)
 }
 
 type prJSON struct {
@@ -321,17 +307,12 @@ func (b *Bitbucket) send(ctx context.Context, action, repository, method, path s
 		return nil, fail(0, "Bitbucket's answer stopped: "+b.scrub(err.Error()), "Try again later")
 	}
 	if resp.StatusCode/100 != 2 {
-		return nil, fail(resp.StatusCode, b.scrub(errorMessage(resp.StatusCode, data)), hint(resp.StatusCode))
+		return nil, fail(resp.StatusCode, b.scrub(errorMessage(resp.StatusCode, data)), bitbucketHint(resp.StatusCode))
 	}
 	return data, nil
 }
 
-func (b *Bitbucket) scrub(s string) string {
-	if b.Token == "" {
-		return s
-	}
-	return strings.ReplaceAll(s, b.Token, "[token]")
-}
+func (b *Bitbucket) scrub(s string) string { return scrub(b.Token, s) }
 
 func errorMessage(status int, data []byte) string {
 	var e struct {
@@ -362,7 +343,7 @@ func errorMessage(status int, data []byte) string {
 	return line
 }
 
-func hint(status int) string {
+func bitbucketHint(status int) string {
 	switch {
 	case status == http.StatusUnauthorized:
 		return "The connection's token is not valid or has expired: an Admin sets a new one with 'solidtrace connections set'"
@@ -383,23 +364,13 @@ func hint(status int) string {
 
 func (b *Bitbucket) WIPRef(runID string) (string, error) { return wipRef(b.WIPRefs, runID) }
 
+func (b *Bitbucket) git() gitRemote {
+	return gitRemote{forgeName: "Bitbucket", forge: b, token: b.Token, wipRefs: b.WIPRefs,
+		pushHint: func(out string) string { return bitbucketHint(gitStatus(out)) }}
+}
+
 func (b *Bitbucket) SaveWIP(ctx context.Context, dir, repository, runID, commit string) (string, error) {
-	ref, err := b.WIPRef(runID)
-	if err != nil {
-		return "", err
-	}
-	if commit == "" || strings.HasPrefix(commit, "-") {
-		return "", fmt.Errorf("a save needs a commit id, not %q", commit)
-	}
-	out, err := b.push(ctx, dir, repository, "--force", commit+":"+ref)
-	if err != nil {
-		hint := gitHint(out)
-		if hint == "" && b.WIPRefs != WIPInBranches && strings.Contains(out, "[remote rejected]") {
-			hint = "If the forge permits only branches, the operator sets the work-in-progress refs to " + WIPInBranches
-		}
-		return "", b.gitError("save the work-in-progress ref "+ref, repository, out, err, hint)
-	}
-	return ref, nil
+	return b.git().saveWIP(ctx, dir, repository, runID, commit)
 }
 
 func (b *Bitbucket) DeleteWIP(ctx context.Context, repository, runID string) error {
@@ -412,80 +383,15 @@ func (b *Bitbucket) DeleteWIP(ctx context.Context, repository, runID string) err
 		return err
 	}
 	defer os.RemoveAll(dir)
+	g := b.git()
 	if out, err := runGit(ctx, dir, nil, "init", "-q", "--bare"); err != nil {
-		return b.gitError("delete the work-in-progress ref "+ref, repository, out, err, "")
+		return g.gitError("delete the work-in-progress ref "+ref, repository, out, err, "")
 	}
 	// git sends the delete of a full ref name also when the ref is not
 	// there, and the server only warns.
-	out, err := b.push(ctx, dir, repository, ":"+ref, ":"+ref+"-kept")
+	out, err := g.push(ctx, dir, repository, ":"+ref, ":"+ref+"-kept")
 	if err != nil {
-		return b.gitError("delete the work-in-progress ref "+ref, repository, out, err, gitHint(out))
+		return g.gitError("delete the work-in-progress ref "+ref, repository, out, err, g.pushHint(out))
 	}
 	return nil
-}
-
-func gitHint(out string) string {
-	switch {
-	case strings.Contains(out, "Authentication failed") || strings.Contains(out, "returned error: 401"):
-		return hint(http.StatusUnauthorized)
-	case strings.Contains(out, "returned error: 403"):
-		return hint(http.StatusForbidden)
-	}
-	return ""
-}
-
-func (b *Bitbucket) push(ctx context.Context, dir, repository string, args ...string) (string, error) {
-	target, err := b.CloneURL(repository)
-	if err != nil {
-		return "", err
-	}
-	secrets, err := os.MkdirTemp("", "forge-token-")
-	if err != nil {
-		return "", err
-	}
-	defer os.RemoveAll(secrets)
-	tokenFile := filepath.Join(secrets, "token")
-	if err := os.WriteFile(tokenFile, []byte(b.Token), 0o600); err != nil {
-		return "", err
-	}
-	settings, err := b.CredentialConfig(tokenFile)
-	if err != nil {
-		return "", err
-	}
-	return runGit(ctx, dir, GitArgs(settings), append([]string{"push", "--no-verify", "--porcelain", target}, args...)...)
-}
-
-func (b *Bitbucket) gitError(action, repository, out string, err error, hint string) error {
-	message := b.scrub(lastLines(out, 3))
-	if message == "" {
-		message = err.Error()
-	}
-	var exit *exec.ExitError
-	if !errors.As(err, &exit) {
-		message = "git did not run: " + err.Error()
-	}
-	return &Error{Forge: "Bitbucket", Action: action, Repository: repository, Message: message, Hint: hint}
-}
-
-func lastLines(out string, n int) string {
-	var lines []string
-	for _, line := range strings.Split(out, "\n") {
-		if line = strings.TrimSpace(line); line != "" && line != "Done" && !strings.HasPrefix(line, "To ") {
-			lines = append(lines, line)
-		}
-	}
-	if len(lines) > n {
-		lines = lines[len(lines)-n:]
-	}
-	return strings.Join(lines, "; ")
-}
-
-func runGit(ctx context.Context, dir string, extra []string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "git", append(extra, args...)...)
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=", "SSH_ASKPASS=")
-	var out bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &out
-	err := cmd.Run()
-	return out.String(), err
 }

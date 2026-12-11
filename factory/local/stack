@@ -120,14 +120,14 @@ DISPATCHER_LISTEN=$(bridge_ip):7600
 DISPATCHER_NOMAD_ADDR=http://$(published nomad-api 4646)
 DISPATCHER_NOMAD_TOKEN=$nomad_token
 DISPATCHER_MACHINE_KINDS=default=1024,$environment_kind=1024:environment:2
-DISPATCHER_ENVIRONMENT_CREATE=environment-vm create {vm} {kind} {previous_disk}
+DISPATCHER_ENVIRONMENT_CREATE=environment-vm create {vm} {kind} {data_disk}
 DISPATCHER_ENVIRONMENT_DELETE=environment-vm delete {vm}
 DISPATCHER_ENVIRONMENT_DISK_DELETE=environment-vm delete-disk {disk}
-DISPATCHER_ENVIRONMENT_DISK_KEEP=${FACTORY_STACK_ENVIRONMENT_DISK_KEEP:-168h}
+DISPATCHER_ENVIRONMENT_DISK_KEEP=${FACTORY_STACK_ENVIRONMENT_DISK_KEEP:-720h}
 DISPATCHER_ENVIRONMENT_RETURN_WAIT=${FACTORY_STACK_ENVIRONMENT_RETURN_WAIT:-15m}
 FACTORY_STACK_PROJECT=$project
 DISPATCHER_WRAPPER_URL=http://dispatcher:7600
-DISPATCHER_TAKE_OVER_ATTACH=docker exec -i -u engineer $project-{vm} sudo -u {run_user} hc connect
+DISPATCHER_TAKE_OVER_ATTACH=docker exec -it -u engineer $project-{vm} sudo -u {run_user} hc attach {terminal}
 DISPATCHER_SQUID_ALLOWLIST=/etc/squid/factory/allowlist.txt
 DISPATCHER_DEFAULT_ALLOWLIST=/etc/solid-trace-factory/default-allowlist.txt
 DISPATCHER_SQUID_RELOAD=true
@@ -184,7 +184,7 @@ dispatcher_start() {
   write_dispatcher_env "$(nomad_dispatcher_token)"
   compose --profile dispatcher up --detach dispatcher
   wait_for_dispatcher
-  rails factory_demo:dispatcher_url DEMO_DISPATCHER_URL="$(dispatcher_url)" >/dev/null
+  rails factory_demo:dispatcher_url DEMO_ORG="$org" DEMO_DISPATCHER_URL="$(dispatcher_url)" >/dev/null
   echo "stack: the Dispatcher at $(dispatcher_url), for $console_url"
 }
 

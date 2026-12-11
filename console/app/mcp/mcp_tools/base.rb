@@ -135,9 +135,9 @@ module McpTools
         @reads_one_project || false
       end
 
-      def listed?
+      def listed?(factory_on:)
         (!needs_sql_queries? || InstanceSetting.current.sql_queries_enabled?) &&
-          (!needs_factory? || Dispatcher.on?)
+          (!needs_factory? || factory_on)
       end
 
       private

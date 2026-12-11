@@ -1,6 +1,7 @@
 package wrapper_test
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/solidtrace/cli/command"
 	"github.com/solidtrace/cli/dispatcherapi"
 	"github.com/solidtrace/factory/internal/factorytest"
 	"github.com/solidtrace/factory/internal/killboundary"
@@ -121,15 +123,19 @@ func leave(t *testing.T, env *factorytest.Env, terminal string) {
 }
 
 func TestATakeOverOfARunningRunContinuesTheAgentSessionInATerminalOnTheSameMachine(t *testing.T) {
-	env, ana := newEnv(t)
-	ben := env.Member("Ben")
+	env := factorytest.New(t, factorytest.Executions, func(e *factorytest.Env) {
+		e.Config.TakeOverAttach = "gcloud compute ssh {vm} --zone {zone} --tunnel-through-iap -- -t sudo -u {run_user} hc attach {terminal}"
+	})
+	env.Project("shop")
+	ana, ben := env.Member("Ana"), env.Member("Ben")
 	id := inToolCallRun(t, env, ana)
 	first := getRun(t, ana, id).Executions[0]
 
 	vm, attach := takeOverCLI(t, env, ben, id)
 
 	runUser := env.Runner.RunUser().Username
-	if want := "docker exec -i -u engineer " + factorytest.VM(first.ID) + " sudo -u " + runUser + " hc connect"; vm != factorytest.VM(first.ID) || attach != want {
+	if want := "gcloud compute ssh " + factorytest.VM(first.ID) + " --zone " + factorytest.Zone +
+		" --tunnel-through-iap -- -t sudo -u " + runUser + " hc attach take-over"; vm != factorytest.VM(first.ID) || attach != want {
 		t.Errorf("the take-over printed the machine %q and the attach command %q, want %q and %q", vm, attach,
 			factorytest.VM(first.ID), want)
 	}
@@ -175,6 +181,14 @@ func TestATakeOverOfARunningRunContinuesTheAgentSessionInATerminalOnTheSameMachi
 	if s := started[1]; s["actor.name"] != "ben@example.com" || s["execution.id"] != takeOver.ID ||
 		s["execution.form"] != dispatcherapi.FormInteractive || s["agent.session_id"] != started[0]["agent.session_id"] {
 		t.Errorf("the take-over Execution's start event: %v", s)
+	}
+	ready := waitForEvent(t, env, id, "start_step")
+	if ready["execution.id"] != takeOver.ID || ready["step.name"] != dispatcherapi.StepReady {
+		t.Errorf("the start step event: %v, want the take-over's terminal ready", ready)
+	}
+	if executions := getRun(t, ana, id).Executions; executions[0].ReadyAt != nil || executions[1].ReadyAt == nil {
+		t.Errorf("the headless Execution is ready at %v and the take-over at %v: want only the take-over ready",
+			executions[0].ReadyAt, executions[1].ReadyAt)
 	}
 	coreEnv, uid := env.Runner.TakeOver.Core()
 	if want, _ := strconv.Atoi(env.Runner.RunUser().Uid); uid != want {
@@ -239,7 +253,7 @@ func TestATakeOverOfAnIssueRunKeepsItsMCPServersWithTheTakeOversToken(t *testing
 	if servers, _ := init["mcp_servers"].([]any); len(servers) != 2 {
 		t.Errorf("the interactive harness has the MCP servers %v, want linear and solidtrace", init["mcp_servers"])
 	}
-	kept := filepath.Join(t.TempDir(), "mcp.json")
+	kept := sharedPath(t, env, "mcp.json")
 	typeLine(t, env, terminal, "!"+copyMCPConfig(kept)+" && echo kept", "kept")
 	wantHarnessLinear(t, keptMCPServers(t, kept), true)
 	mcp := mcpTokens(env)
@@ -268,11 +282,32 @@ func TestATakeOverOfAPersonsRunGetsTheFactoryFilesMCPServers(t *testing.T) {
 	if servers, _ := screenInit(t, env.Runner.TakeOver.Screen(terminal))["mcp_servers"].([]any); len(servers) != 1 {
 		t.Errorf("the interactive harness has the MCP servers %v, want linear", servers)
 	}
-	kept := filepath.Join(t.TempDir(), "mcp.json")
+	kept := sharedPath(t, env, "mcp.json")
 	typeLine(t, env, terminal, "!"+copyMCPConfig(kept)+" && echo kept", "kept")
 	wantHarnessLinear(t, keptMCPServers(t, kept), false)
 	if mcp := mcpTokens(env); len(mcp) != 0 {
 		t.Errorf("a person's Run got the MCP tokens %+v, want none", mcp)
+	}
+	leave(t, env, terminal)
+	waitFor(t, env, ana, id, dispatcherapi.StateWaitingOnPerson)
+}
+
+func TestTheTakeOversTerminalStartsInTheProjectsFolder(t *testing.T) {
+	env, ana := newEnv(t)
+	saveSettings(t, env, "apps/shop", "")
+	env.Forge.Push("example/shop", "main", map[string]string{"apps/shop/app.rb": "app"}, "The shop app")
+	id := inToolCallRun(t, env, ana)
+
+	takeOverCLI(t, env, ana, id)
+	_, terminal := takeOverTerminal(t, env, ana, id)
+
+	cwd, err := os.ReadFile(filepath.Join(env.Runner.TakeOver.Dir(), terminal, "cwd"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join("bitbucket.org", "example", "shop", "apps", "shop"); !strings.HasSuffix(string(cwd),
+		string(filepath.Separator)+want) {
+		t.Errorf("the take-over's terminal starts in %s, want the Project's folder %s of the checkout", cwd, want)
 	}
 	leave(t, env, terminal)
 	waitFor(t, env, ana, id, dispatcherapi.StateWaitingOnPerson)
@@ -573,6 +608,56 @@ func TestAnHcCoreOutsideTheExecutionsCgroupIsKilledAndTheTakeOverStartsItsOwnCor
 	}
 }
 
+// terminalControl is a control sequence of a terminal: CSI, OSC or one
+// escape and one letter.
+var terminalControl = regexp.MustCompile(`\x1b(\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(\x07|\x1b\\)|[@-Z\\-_])`)
+
+func attachAsPerson(t *testing.T, command, want string) {
+	t.Helper()
+	var screen lockedBuilder
+	cmd := exec.Command("runuser", "-u", "engineer", "--",
+		"script", "-qfec", "stty cols 200 rows 50; exec "+command, "/dev/null")
+	cmd.Env = append(os.Environ(), "TERM=xterm-256color")
+	cmd.Stdout, cmd.Stderr = &screen, &screen
+	// At the end of its input, script sends Ctrl+D to the command, and hc
+	// attach types it into the terminal. So the input stays open until
+	// script ends.
+	input, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("%s: %v", command, err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	defer func() {
+		cmd.Process.Signal(syscall.SIGTERM)
+		select {
+		case <-done:
+		case <-time.After(10 * time.Second):
+			cmd.Process.Kill()
+			<-done
+		}
+		input.Close()
+	}()
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(200 * time.Millisecond) {
+		shown := terminalControl.ReplaceAllString(screen.String(), "")
+		if strings.Contains(shown, want) {
+			return
+		}
+		select {
+		case err := <-done:
+			done <- err
+			t.Fatalf("%s ended (%v) before the screen showed %s:\n%q", command, err, want, shown)
+		default:
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("after 30 s the screen of %s does not show %s:\n%q", command, want, shown)
+		}
+	}
+}
+
 func connectAsPerson(t *testing.T, connect, method string, params map[string]any) (json.RawMessage, error) {
 	t.Helper()
 	request, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
@@ -683,10 +768,11 @@ func TestATakeOverOnTheAgentMachineRunsTheRealHcCoreThatAPersonAttachesTo(t *tes
 	id := inToolCallRun(t, env, ana)
 	vm, attach := takeOverCLI(t, env, ana, id)
 	runUser := env.Runner.RunUser()
-	connect, ok := strings.CutPrefix(attach, "docker exec -i -u engineer "+vm+" ")
-	if !ok || connect != "sudo -u "+runUser.Username+" hc connect" {
+	onMachine := "docker exec -it -u engineer " + vm + " "
+	if attach != onMachine+"sudo -u "+runUser.Username+" hc attach take-over" {
 		t.Fatalf("the attach command is %q", attach)
 	}
+	connect := "sudo -u " + runUser.Username + " hc connect"
 	run := takeOverRuns(t, env, ana, id)
 	takeOver := run.Executions[1]
 
@@ -768,6 +854,12 @@ func TestATakeOverOnTheAgentMachineRunsTheRealHcCoreThatAPersonAttachesTo(t *tes
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
+	attachAsPerson(t, strings.TrimPrefix(attach, onMachine), `"subtype":"init"`)
+	waitUntil(t, "the attach ended", func() bool {
+		return !slices.ContainsFunc(runUserHCOutside(t, runUser.Uid, nil), func(p string) bool {
+			return strings.HasSuffix(p, " attach take-over")
+		})
+	})
 	if _, err := connectAsPerson(t, connect, "terminal.send", map[string]any{"terminal": terminal, "text": "/exit"}); err != nil {
 		t.Fatal(err)
 	}
@@ -783,5 +875,62 @@ func TestATakeOverOnTheAgentMachineRunsTheRealHcCoreThatAPersonAttachesTo(t *tes
 		if alive(pid) {
 			t.Errorf("the hc process %d still runs after the end", pid)
 		}
+	}
+}
+
+func realSleep(ctx context.Context, d time.Duration) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(d):
+		return nil
+	}
+}
+
+func TestAfterThePersonExitsTheAgentSessionAttachSaysThatTheTakeOverEnded(t *testing.T) {
+	env, ana := newEnv(t)
+	id := inToolCallRun(t, env, ana)
+	takeOverCLI(t, env, ana, id)
+	_, terminal := takeOverTerminal(t, env, ana, id)
+	waitForEvent(t, env, id, "start_step")
+	got := ana.CLIWith(func(e *command.Env) {
+		e.Sleep = realSleep
+		e.RunAttach = func(string) (int, error) {
+			leave(t, env, terminal)
+			for !env.Runner.TakeOver.Finished(terminal) {
+				time.Sleep(5 * time.Millisecond)
+			}
+			return 0, nil
+		}
+	}, "attach", "--dispatcher", env.URL(), id)
+
+	if got.Code != 0 || !strings.Contains(got.Stdout, "\nThe take-over ended. Run "+id+" is waiting_on_person") ||
+		strings.Contains(got.Stdout, "goes on") {
+		t.Errorf("solidtrace attach: exit %d\nstdout:\n%s\nstderr:\n%s\nwant that the take-over ended", got.Code,
+			got.Stdout, got.Stderr)
+	}
+}
+
+func TestATakeOverReportsItsReadyStepAgainAfterTheDispatcherFailsTheCallForSomeSeconds(t *testing.T) {
+	env, ana := newEnv(t)
+	id := inToolCallRun(t, env, ana)
+	env.FailExecutionCalls("step", http.StatusServiceUnavailable, http.StatusServiceUnavailable,
+		http.StatusServiceUnavailable)
+	takeOverCLI(t, env, ana, id)
+	takeOverTerminal(t, env, ana, id)
+	polls, ran := 0, ""
+	got := ana.CLIWith(func(e *command.Env) {
+		e.RunAttach = func(command string) (int, error) { ran = command; return 0, nil }
+		e.Sleep = func(ctx context.Context, d time.Duration) error {
+			if polls++; polls > 300 {
+				return context.Canceled
+			}
+			return realSleep(ctx, 50*time.Millisecond)
+		}
+	}, "attach", "--dispatcher", env.URL(), id)
+
+	if ran == "" || env.FailingCalls("step") != 0 {
+		t.Errorf("solidtrace attach did not attach in 15 s (%d step calls still to fail): exit %d\nstdout:\n%s\nstderr:\n%s",
+			env.FailingCalls("step"), got.Code, got.Stdout, got.Stderr)
 	}
 }

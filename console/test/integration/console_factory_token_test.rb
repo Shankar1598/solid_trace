@@ -10,7 +10,6 @@ class ConsoleFactoryTokenTest < ActionDispatch::IntegrationTest
   include OauthTestHelper
 
   DISPATCHER = "http://10.100.0.3:8080"
-  STATUS = { version: "v0.3.0", solidtrace: { url: ISSUER, token_active: true } }.freeze
 
   setup do
     stub_request(:get, %r{/config\z}).to_return(status: 503)
@@ -22,11 +21,12 @@ class ConsoleFactoryTokenTest < ActionDispatch::IntegrationTest
     service = create(:user, name: "Dispatcher", email: "dispatcher@example.com")
     _, @caller = ApiToken.issue!(user: service, name: "Dispatcher")
     open_console_at
-    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    @acme.update!(dispatcher_url: DISPATCHER)
+    @beta.update!(dispatcher_url: DISPATCHER)
     @sent = []
-    stub_request(:get, "#{DISPATCHER}/api/v1/status").to_return do |request|
+    stub_request(:get, "#{DISPATCHER}/api/v1/me/forge-token").to_return do |request|
       @sent << request.headers["Authorization"]
-      { status: 200, body: STATUS.to_json, headers: { "Content-Type" => "application/json" } }
+      { status: 200, body: { set_at: nil }.to_json, headers: { "Content-Type" => "application/json" } }
     end
     sign_in_as(@user)
   end
@@ -153,9 +153,7 @@ class ConsoleFactoryTokenTest < ActionDispatch::IntegrationTest
 
   def token_sent_from(organization)
     before = @sent.size
-    get instance_settings_url(org_slug: organization.slug), headers: inertia.merge(
-      "X-Inertia-Partial-Component" => "Settings/Instance", "X-Inertia-Partial-Data" => "dispatcher",
-    )
+    get user_url(org_slug: organization.slug), headers: inertia
     assert_response :success
     assert_equal before + 1, @sent.size, "one call to the Dispatcher"
     header = @sent.last

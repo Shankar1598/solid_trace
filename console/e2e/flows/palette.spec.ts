@@ -8,11 +8,11 @@ test.use({ permissions: ['clipboard-read', 'clipboard-write'] })
 
 let dispatcherUrl = ''
 test.beforeAll(() => {
-  dispatcherUrl = rails('print InstanceSetting.current.dispatcher_url.to_s')
-  rails('InstanceSetting.current.update!(dispatcher_url: nil)')
+  dispatcherUrl = rails(`print Organization.find_by!(slug: ${JSON.stringify(ORG)}).dispatcher_url.to_s`)
+  rails(`Organization.find_by!(slug: ${JSON.stringify(ORG)}).update!(dispatcher_url: nil)`)
 })
 test.afterAll(() => {
-  rails(`InstanceSetting.current.update!(dispatcher_url: ${dispatcherUrl ? JSON.stringify(dispatcherUrl) : 'nil'})`)
+  rails(`Organization.find_by!(slug: ${JSON.stringify(ORG)}).update!(dispatcher_url: ${dispatcherUrl ? JSON.stringify(dispatcherUrl) : 'nil'})`)
 })
 
 const clipboard = (page: Page) => page.evaluate(() => navigator.clipboard.readText())

@@ -101,7 +101,7 @@ async function curlHeaders(context: BrowserContext, url: string, headers: string
   return execFileSync('curl', args).toString().split('\r\n').filter(line => !/^set-cookie:/i.test(line)).join('\n')
 }
 
-test('an HTML Artifact runs its script in a locked frame under a warning, and sends nothing to another host by fetch, image or navigation', async ({ browser }) => {
+test('an HTML Artifact runs its script in a locked frame that fills the page under its bar, and sends nothing to another host by fetch, image or navigation', async ({ browser }) => {
   test.setTimeout(120_000)
   await fetch(`${outsideUrl}/control`)
   expect(outsideHits).toEqual(['GET /control'])
@@ -122,7 +122,7 @@ test('an HTML Artifact runs its script in a locked frame under a warning, and se
   const pagePath = `/${ORG}/artifacts/${page.id}`
   await tab.goto(pagePath)
   await expect(tab.locator('[data-title]')).toHaveText(`Page: ${CAPTION}`)
-  await expect(tab.locator('[data-notice="artifact-runs-script"]')).toHaveText("This page runs the agent's script. Do not type a password in it.")
+  await expect(tab.getByText('Do not type a password')).toHaveCount(0)
   const frame = tab.locator('iframe[data-artifact="html"]')
   await expect(frame).toHaveAttribute('sandbox', 'allow-scripts')
   await expect(frame).toHaveAttribute('referrerpolicy', 'no-referrer')
@@ -136,11 +136,11 @@ test('an HTML Artifact runs its script in a locked frame under a warning, and se
   const look = await frame.evaluate(el => ({
     width: el.getBoundingClientRect().width,
     space: el.parentElement!.getBoundingClientRect().width,
-    height: el.getBoundingClientRect().height / window.innerHeight,
+    gapUnder: window.innerHeight - el.getBoundingClientRect().bottom,
     background: getComputedStyle(el).backgroundColor,
   }))
   expect(look.width).toBe(look.space)
-  expect(look.height).toBeCloseTo(0.8, 2)
+  expect(look.gapUnder).toBe(0)
   expect(look.background).toBe('rgb(255, 255, 255)')
   await tab.screenshot({ path: test.info().outputPath('html-artifact-page.png'), animations: 'disabled' })
 

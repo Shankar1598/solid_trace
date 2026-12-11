@@ -3,6 +3,7 @@ package dispatcher
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"os/exec"
 	"strings"
@@ -18,6 +19,7 @@ type runVM struct {
 	replaced                 bool
 	created                  bool
 	createError, deleteError string
+	diskOnOtherVM            bool
 }
 
 type vmOp string
@@ -31,8 +33,8 @@ const (
 type vmCommand struct {
 	op                   vmOp
 	run, vm, machineKind string
-	disk                 string
-	failed               bool
+	disk, dataDisk       string
+	failed, waited       bool
 	replaced             bool
 }
 
@@ -64,8 +66,8 @@ func vmCommands(vms []runVM, retry bool) []vmCommand {
 		switch {
 		case v.ended || v.replaced:
 			c.op, c.failed = vmDelete, v.deleteError != ""
-		case !v.created:
-			c.op, c.failed = vmCreate, v.createError != ""
+		case !v.created && !v.diskOnOtherVM:
+			c.op, c.failed, c.waited = vmCreate, v.createError != "", isCreateWait(v.createError)
 		default:
 			continue
 		}
@@ -104,7 +106,7 @@ func (d *Dispatcher) vmLoop(ctx context.Context, every time.Duration) {
 		}
 		disks, err := d.store.disksToDelete(d.now().Add(-d.store.keep()))
 		if err != nil {
-			d.log.Error("could not read the kept disks", "error", err)
+			d.log.Error("could not read the data disks to delete", "error", err)
 		}
 		for _, c := range append(vmCommands(vms, retry), diskCommands(disks, retry)...) {
 			key := c.key()
@@ -115,13 +117,11 @@ func (d *Dispatcher) vmLoop(ctx context.Context, every time.Duration) {
 			running.Add(1)
 			go func() {
 				defer running.Done()
-				ran := d.runVMCommand(ctx, c)
+				d.runVMCommand(ctx, c)
 				mu.Lock()
 				delete(busy, key)
 				mu.Unlock()
-				if ran {
-					d.store.wakeVMs()
-				}
+				d.store.wakeVMs()
 			}()
 		}
 		mu.Unlock()
@@ -136,26 +136,23 @@ func (d *Dispatcher) vmLoop(ctx context.Context, every time.Duration) {
 	}
 }
 
-func (d *Dispatcher) runVMCommand(ctx context.Context, c vmCommand) bool {
+func (d *Dispatcher) runVMCommand(ctx context.Context, c vmCommand) {
 	if c.op == vmDelete && !c.replaced {
 		d.stopWorkloads(ctx, c.run)
 	}
-	var previous, line string
 	var err error
 	if c.op == vmCreate {
-		var wait bool
-		if previous, wait, err = d.prepareCreate(ctx, c); wait {
-			return false
-		}
+		c.dataDisk, err = d.prepareCreate(ctx, c)
 	}
+	var line string
 	if err == nil {
-		line, err = d.config.environmentCommand(c, previous)
+		line, err = d.config.environmentCommand(c)
 	}
 	if err == nil {
 		err = runShell(ctx, line)
 	}
 	if ctx.Err() != nil {
-		return true
+		return
 	}
 	op := vmOps[c.op]
 	if err := op.record(d.store, c, err, d.now()); err != nil {
@@ -164,8 +161,11 @@ func (d *Dispatcher) runVMCommand(ctx context.Context, c vmCommand) bool {
 	switch {
 	case err == nil:
 		d.log.Info("the VM command is done", "command", string(c.op), "run", c.run, op.attribute, c.target(),
-			"machine_kind", c.machineKind)
-	case c.failed:
+			"machine_kind", c.machineKind, "data_disk", c.dataDisk)
+	case c.op == vmCreate && isCreateWait(err.Error()):
+		d.log.Info("the create of a dev environment's VM waits", "run", c.run, op.attribute, c.target(),
+			"reason", err.Error())
+	case c.failed && !c.waited:
 		d.log.Warn("the VM command failed again", "command", string(c.op), "run", c.run, op.attribute, c.target(),
 			"error", err)
 	default:
@@ -173,37 +173,19 @@ func (d *Dispatcher) runVMCommand(ctx context.Context, c vmCommand) bool {
 			"each minute", "factory.run", c.run, op.attribute, c.target(), "factory.machine_kind", c.machineKind,
 			"error", err.Error())
 	}
-	return true
 }
 
-func (d *Dispatcher) prepareCreate(ctx context.Context, c vmCommand) (previous string, wait bool, err error) {
-	if run, err := d.store.runCheckout(c.run); err == nil && run.baseBranch == "" && d.branchReads.due(c.run, d.now()) {
-		d.keepDefaultBranch(ctx, c.run, run)
+func (d *Dispatcher) prepareCreate(ctx context.Context, c vmCommand) (string, error) {
+	run, err := d.store.runCheckout(c.run)
+	if err != nil {
+		return "", err
 	}
-	return d.store.choosePreviousDisk(c.vm, d.now())
-}
-
-type branchReads struct {
-	mu   sync.Mutex
-	runs map[string]time.Time
-}
-
-func (b *branchReads) due(runID string, now time.Time) bool {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if last, ok := b.runs[runID]; ok && now.Sub(last) < vmRetryEvery {
-		return false
-	}
-	for run, last := range b.runs {
-		if now.Sub(last) >= vmRetryEvery {
-			delete(b.runs, run)
+	if run.baseBranch == "" {
+		if err := d.keepDefaultBranch(ctx, c.run, run); err != nil {
+			return "", err
 		}
 	}
-	if b.runs == nil {
-		b.runs = map[string]time.Time{}
-	}
-	b.runs[runID] = now
-	return true
+	return d.store.chooseDataDisk(c.vm, d.now())
 }
 
 func (d *Dispatcher) stopWorkloads(ctx context.Context, runID string) {
@@ -232,17 +214,39 @@ func runShell(ctx context.Context, line string) error {
 	cmd := exec.CommandContext(ctx, "sh", "-c", line)
 	cmd.WaitDelay = time.Second
 	out, err := cmd.CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("%v: %s", err, strings.TrimSpace(string(out)))
+	if err == nil {
+		return nil
 	}
-	return nil
+	// The output of a command that exits with a code says why; a command
+	// that a signal stopped keeps the signal.
+	var exit *exec.ExitError
+	switch text := strings.TrimSpace(string(out)); {
+	case text == "":
+		return err
+	case errors.As(err, &exit) && exit.ExitCode() > 0:
+		return errors.New(text)
+	default:
+		return fmt.Errorf("%w: %s", err, text)
+	}
+}
+
+// vmWorkLeft says whether the VM loop has work with no environment kind: a
+// VM that is not deleted, or, when disks is true, a data disk that is not
+// deleted.
+func (s *store) vmWorkLeft(disks bool) (bool, error) {
+	var left bool
+	err := s.db.QueryRow(`SELECT EXISTS (SELECT 1 FROM vms WHERE deleted_at IS NULL)
+		OR (? AND EXISTS (SELECT 1 FROM disks WHERE deleted_at IS NULL))`, disks).Scan(&left)
+	return left, err
 }
 
 func (s *store) runVMs() ([]runVM, error) {
 	rows, err := s.db.Query(`SELECT r.id, v.name, v.machine_kind,
 		r.state IN `+inList(len(endedStates))+` AND NOT EXISTS (SELECT 1 FROM executions e WHERE e.run_id = r.id
 			AND e.state != ?),
-		v.name != r.vm, v.created_at IS NOT NULL, v.create_error, v.delete_error
+		v.name != r.vm, v.created_at IS NOT NULL, v.create_error, v.delete_error,
+		v.data_disk != '' AND EXISTS (SELECT 1 FROM vms o WHERE o.data_disk = v.data_disk AND o.name != v.name
+			AND o.deleted_at IS NULL)
 		FROM vms v JOIN runs r ON r.id = v.run_id WHERE v.deleted_at IS NULL ORDER BY r.created_at, r.id, v.rowid`,
 		append(anys(endedStates), dispatcherapi.ExecutionEnded)...)
 	if err != nil {
@@ -253,7 +257,7 @@ func (s *store) runVMs() ([]runVM, error) {
 	for rows.Next() {
 		var v runVM
 		if err := rows.Scan(&v.run, &v.vm, &v.machineKind, &v.ended, &v.replaced, &v.created, &v.createError,
-			&v.deleteError); err != nil {
+			&v.deleteError, &v.diskOnOtherVM); err != nil {
 			return nil, err
 		}
 		vms = append(vms, v)
@@ -276,14 +280,7 @@ func (s *store) recordVMCommand(c vmCommand, result error, at time.Time) error {
 		if len(why) > maxVMError {
 			why = why[:maxVMError]
 		}
-		// A failed create with a kept disk counts toward
-		// maxCreatesWithDisk, and its error is why the VM does not mount the
-		// disk. A failed delete does not count. SQLite reads the old row in
-		// each expression of the SET.
-		withDisk := fmt.Sprintf(`(%t AND COALESCE(previous_disk, '') != '' AND previous_failures < %d)`,
-			c.op == vmCreate, maxCreatesWithDisk)
-		_, err = tx.Exec(`UPDATE vms SET `+failed+` = ?, previous_failures = previous_failures + `+withDisk+`,
-			previous_error = CASE WHEN `+withDisk+` THEN ? ELSE previous_error END WHERE name = ?`, why, why, c.vm)
+		_, err = tx.Exec(`UPDATE vms SET `+failed+` = ? WHERE name = ?`, why, c.vm)
 	} else {
 		_, err = tx.Exec(`UPDATE vms SET `+done+` = ?, `+failed+` = '' WHERE name = ?`, at.UnixMicro(), c.vm)
 	}
@@ -293,8 +290,16 @@ func (s *store) recordVMCommand(c vmCommand, result error, at time.Time) error {
 	switch {
 	case c.op == vmCreate:
 		err = setVMWaitReason(tx, c.vm, at)
+		if err == nil && result == nil {
+			err = recordDiskAttach(tx, c.vm, at)
+		}
 	case result == nil:
-		err = keepDisk(tx, c.vm, s.keep(), at)
+		err = freeDataDisk(tx, c.vm, at)
+		if err == nil {
+			err = setDiskWaitReason(tx, c.vm, at)
+		}
+	default:
+		err = setDiskWaitReason(tx, c.vm, at)
 	}
 	if err != nil {
 		return err

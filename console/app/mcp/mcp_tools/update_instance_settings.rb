@@ -5,9 +5,10 @@ module McpTools
     include InstanceSettingsTool
 
     description "Changes the install's settings that apply at once, with no restart. Only the settings given " \
-                "change. Sign-up and the settings that need a restart can't change here: Sign-up changes only from " \
-                "a shell on the server, so a stolen session or API token can't open the install. Answers the " \
-                "settings as get_instance_settings does. Only an instance admin can."
+                "change. organizations changes the Dispatcher URLs of the Organizations that it names. Sign-up " \
+                "and the settings that need a restart can't change here: Sign-up changes only from a shell on the " \
+                "server, so a stolen session or API token can't open the install. Answers the settings as " \
+                "get_instance_settings does. Only an instance admin can."
     writes!
     instance_admin_only!
     argument :sql_queries_enabled, { type: "boolean", description: "true turns SQL queries on. #{InstanceSetting::SQL_QUERIES_DESCRIPTION.squish}" }
@@ -55,16 +56,24 @@ module McpTools
                    "snippets and get_project_setup use from now on; DSNs already in apps don't change. An empty " \
                    "string clears it, falling back to PUBLIC_INGEST_URL, then Console's host at port 4000 " \
                    "(editable.ingest_url_fallback)." }
-    argument :dispatcher_url, { type: "string",
-      description: "The Dispatcher's private API, http(s)://host[:port][/path], as Console's server reaches it. " \
-                   "Console calls it as the signed-in user, with a token that works for 5 minutes and has only " \
-                   "the factory scope. The Factory's parts that need the Dispatcher show only while it is set. An " \
-                   "empty string clears it." }
-    argument :dispatcher_webhook_url, { type: "string",
-      description: "The Dispatcher's public webhook URL (its DISPATCHER_WEBHOOK_URL), http(s)://host[:port][/path], " \
-                   "for an install where Console's server has no private path to the Dispatcher. Only the Factory " \
-                   "Integration provider uses it: it then sends to /webhooks/generic/<sender id> under this URL, " \
-                   "not under dispatcher_url. An empty string clears it." }
+    argument :organizations, { type: "array",
+      description: "The Dispatcher URLs of the Organizations to change, one row for each, named by slug. The " \
+                   "Organizations that no row names, and the URLs that a row does not give, do not change. An " \
+                   "unknown slug is an error, and then nothing changes. get_instance_settings lists the slugs.",
+      items: { type: "object", required: [ "slug" ], properties: {
+        slug: { type: "string", description: "The Organization's slug." },
+        dispatcher_url: { type: "string",
+          description: "The private API of the Organization's Dispatcher, http(s)://host[:port][/path], as " \
+                       "Console's server reaches it. Console calls it as the user who uses the Factory, with a " \
+                       "token that works for 5 minutes and has only the factory scope. The Organization's Factory " \
+                       "parts that need the Dispatcher show only while it is set. An empty string clears it." },
+        dispatcher_webhook_url: { type: "string",
+          description: "The Dispatcher's public webhook URL (its DISPATCHER_WEBHOOK_URL), " \
+                       "http(s)://host[:port][/path], for an install where Console's server has no private path to " \
+                       "the Dispatcher. Only the Factory Integration provider uses it: it then sends to " \
+                       "/webhooks/generic/<sender id> under this URL, not under dispatcher_url. An empty string " \
+                       "clears it." },
+      } } }
     argument :redaction_patterns, { type: "array", items: { type: "string" },
       description: "The whole list of extra Redaction patterns, Go regular expressions (RE2 syntax), after the " \
                    "defaults (editable.redaction_defaults). Before EventStore stores a transcript unit of an Agent " \
@@ -79,13 +88,24 @@ module McpTools
 
     def run
       require_instance_admin!("change the instance settings")
+      moved = arguments.keys.map(&:to_s) & %w[dispatcher_url dispatcher_webhook_url]
+      if moved.any?
+        raise ToolError, "Not saved: update_instance_settings has no #{moved.join(' or ')} now. Each Organization has " \
+                         "its own Dispatcher URLs: give them in organizations, one row for each Organization, with its slug."
+      end
+
       settings = InstanceSetting.current
-      unless settings.update_editable(arguments, confirm_passkeys_stop_working: arguments[:confirm_passkeys_stop_working] == true)
-        if settings.errors.of_kind?(:base, :passkeys_stop_working)
-          raise ToolError, "Not saved: #{settings.errors[:base].first} Tell the user, and call again with " \
-                           "confirm_passkeys_stop_working: true to change it anyway."
+      InstanceSetting.transaction do
+        change = Organization.save_dispatcher_urls(Array(arguments[:organizations]))
+        raise ToolError, change.message unless change.saved?
+
+        unless settings.update_editable(arguments, confirm_passkeys_stop_working: arguments[:confirm_passkeys_stop_working] == true)
+          if settings.errors.of_kind?(:base, :passkeys_stop_working)
+            raise ToolError, "Not saved: #{settings.errors[:base].first} Tell the user, and call again with " \
+                             "confirm_passkeys_stop_working: true to change it anyway."
+          end
+          raise ToolError, "Not saved: #{settings.errors.full_messages.join('; ')}."
         end
-        raise ToolError, "Not saved: #{settings.errors.full_messages.join('; ')}."
       end
 
       settings_answer(settings)

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -15,18 +16,29 @@ const vmWaitWarning = 10 * time.Minute
 
 const reasonWaitingForVM = "waiting for a VM: the Runner has not placed the Execution on a machine yet"
 
-const waitingForVM = "waiting for a VM:"
+const vmWaitPrefix = "waiting for a VM:"
 
-const vmCreateFailed = "waiting for a VM: its create command failed, and the Dispatcher tries it again each minute: "
+const vmCreateFailed = vmWaitPrefix + " its create command failed, and the Dispatcher tries it again each minute: "
 
-const vmWaitReason = `COALESCE((SELECT ? || v.create_error FROM vms v WHERE v.name = runs.vm
-	AND v.create_error != ''), ?)`
+const createWaitPrefix = "waiting for "
+
+func createWait(what string) error { return errors.New(createWaitPrefix + what) }
+
+func isCreateWait(createError string) bool { return strings.HasPrefix(createError, createWaitPrefix) }
+
+func vmWaitReason() (string, []any) {
+	return `COALESCE((SELECT CASE WHEN substr(v.create_error, 1, ?) = ? THEN ? ELSE ? END || v.create_error
+		FROM vms v WHERE v.name = runs.vm AND v.create_error != ''), ?)`,
+		[]any{len(createWaitPrefix), createWaitPrefix, vmWaitPrefix + " ", vmCreateFailed, reasonWaitingForVM}
+}
 
 func setVMWaitReason(tx *sql.Tx, vm string, at time.Time) error {
 	var runID string
-	err := tx.QueryRow(`UPDATE runs SET reason = `+vmWaitReason+` WHERE vm = ? AND state = ?
-		AND substr(reason, 1, ?) = ? AND reason != `+vmWaitReason+` RETURNING id`, vmCreateFailed, reasonWaitingForVM,
-		vm, dispatcherapi.StateQueued, len(waitingForVM), waitingForVM, vmCreateFailed, reasonWaitingForVM).Scan(&runID)
+	reason, args := vmWaitReason()
+	err := tx.QueryRow(`UPDATE runs SET reason = `+reason+` WHERE vm = ? AND state = ?
+		AND substr(reason, 1, ?) = ? AND reason != `+reason+` RETURNING id`,
+		slices.Concat(args, []any{vm, dispatcherapi.StateQueued, len(vmWaitPrefix), vmWaitPrefix}, args)...).
+		Scan(&runID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -38,11 +50,17 @@ func setVMWaitReason(tx *sql.Tx, vm string, at time.Time) error {
 
 const DefaultEnvironmentStartWait = 30 * time.Minute
 
-func reasonNoVMJoined(wait time.Duration, createError string) string {
+func reasonNoVMJoined(wait time.Duration, createError, reusedDisk string) string {
 	reason := fmt.Sprintf("no VM joined in %s (%s): the dev environment ended", strings.TrimSuffix(wait.String(), "0s"),
 		EnvEnvironmentStartWait)
-	if createError != "" {
+	switch {
+	case isCreateWait(createError):
+		reason += "; the create of its VM was " + createError
+	case createError != "":
 		reason += "; the create command of its VM failed: " + createError
+	case reusedDisk != "":
+		reason += "; its data disk " + reusedDisk + " may not mount: a start with --fresh gets a new disk, and the " +
+			"operator finds the error on the serial console of the VM"
 	}
 	return reason
 }
@@ -81,8 +99,9 @@ func (s *store) endEnvironmentsWithNoVM(wait time.Duration, at time.Time) ([]end
 		return nil, err
 	}
 	defer tx.Rollback()
-	rows, err := tx.Query(`SELECT r.id, r.vm, COALESCE(v.create_error, '') FROM runs r
-		LEFT JOIN vms v ON v.name = r.vm
+	rows, err := tx.Query(`SELECT r.id, r.vm, COALESCE(v.create_error, ''),
+		CASE WHEN v.created_at IS NOT NULL AND d.run_id != r.id THEN d.name ELSE '' END FROM runs r
+		LEFT JOIN vms v ON v.name = r.vm LEFT JOIN disks d ON d.name = v.data_disk
 		WHERE r.kind = ? AND r.state = ? AND r.created_at <= ? AND r.vm_lost_at IS NULL
 			AND (SELECT count(*) FROM vms o WHERE o.run_id = r.id) = 1
 			AND NOT EXISTS (SELECT 1 FROM executions e WHERE e.run_id = r.id AND e.placed_at IS NOT NULL)
@@ -94,12 +113,12 @@ func (s *store) endEnvironmentsWithNoVM(wait time.Duration, at time.Time) ([]end
 	var ended []endedWithNoVM
 	for rows.Next() {
 		var e endedWithNoVM
-		var createError string
-		if err := rows.Scan(&e.run, &e.vm, &createError); err != nil {
+		var createError, reusedDisk string
+		if err := rows.Scan(&e.run, &e.vm, &createError, &reusedDisk); err != nil {
 			rows.Close()
 			return nil, err
 		}
-		e.reason = reasonNoVMJoined(wait, createError)
+		e.reason = reasonNoVMJoined(wait, createError, reusedDisk)
 		ended = append(ended, e)
 	}
 	rows.Close()
@@ -223,8 +242,8 @@ func (s *store) markPlaced(id string, at time.Time) error {
 	var runID string
 	err = tx.QueryRow(`UPDATE runs SET reason = ?, vm_lost_at = NULL WHERE id = (SELECT run_id FROM executions
 		WHERE id = ? AND state = ?) AND state = ? AND (substr(reason, 1, ?) = ? OR vm_lost_at IS NOT NULL)
-		RETURNING id`, reasonPlaced, id, dispatcherapi.ExecutionDispatched, dispatcherapi.StateQueued, len(waitingForVM),
-		waitingForVM).Scan(&runID)
+		RETURNING id`, reasonPlaced, id, dispatcherapi.ExecutionDispatched, dispatcherapi.StateQueued, len(vmWaitPrefix),
+		vmWaitPrefix).Scan(&runID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return tx.Commit()
 	}

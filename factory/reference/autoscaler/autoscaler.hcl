@@ -25,8 +25,8 @@ target "gce-mig" {
 }
 
 #
-# The fallback policy (fallback/) reads Prometheus: uncomment this block when you use it, and
-# put the address of your Prometheus in it.
+# The Prometheus policies (prometheus/) read the Prometheus of docker-compose.yml: uncomment this
+# block when you use one.
 #
 # apm "prometheus" {
 #   driver = "prometheus"

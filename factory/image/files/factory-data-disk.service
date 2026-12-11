@@ -1,0 +1,15 @@
+[Unit]
+Description=Mount the data disk of a dev environment
+Wants=network-online.target
+After=local-fs.target systemd-udevd.service network-online.target
+Before=containerd.service docker.service nomad.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/factory-data-disk
+StandardOutput=journal+console
+StandardError=journal+console
+
+[Install]
+WantedBy=multi-user.target

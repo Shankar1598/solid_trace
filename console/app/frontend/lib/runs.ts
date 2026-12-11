@@ -60,11 +60,14 @@ export interface RunEnvironment {
   attach: string | null
   ready: boolean
   start_steps: RunStartStep[]
-  disks: RunKeptDisk[]
 }
 
-export interface RunKeptDisk {
+export interface RunDataDisk {
   name: string
+  run: string
+  new: boolean
+  used: boolean
+  next: boolean
   deletes_at: string | null
   deleted_at: string | null
 }
@@ -206,9 +209,30 @@ export function eventDetailText(kind: string, detail: string): string {
   return kind === 'report' ? eventKindText(detail) : detail
 }
 
-export function keptDiskText(disk: Pick<RunKeptDisk, 'deletes_at' | 'deleted_at'>, time: (at: string) => string): string {
+export function dataDiskStateText(disk: Pick<RunDataDisk, 'deletes_at' | 'deleted_at'>, time: (at: string) => string): string {
   if (disk.deleted_at) return `deleted ${time(disk.deleted_at)}`
-  return disk.deletes_at ? `kept until ${time(disk.deletes_at)}` : 'kept'
+  return disk.deletes_at ? `free until ${time(disk.deletes_at)}, then deleted` : 'a VM has it'
+}
+
+export type DataDiskView =
+  | { kind: 'error'; error: string }
+  | { kind: 'none' }
+  | { kind: 'disk'; disk: RunDataDisk; notes: string[] }
+
+export function dataDiskView(answer: { disk: RunDataDisk | null; error: string | null }): DataDiskView {
+  if (answer.error) return { kind: 'error', error: answer.error }
+  if (!answer.disk) return { kind: 'none' }
+  return { kind: 'disk', disk: answer.disk, notes: dataDiskNotes(answer.disk) }
+}
+
+function dataDiskNotes({ used, next, deletes_at, deleted_at }: RunDataDisk): string[] {
+  if (deleted_at) return []
+  if (!used) return deletes_at ? ['No VM used it: it holds no data, and no dev environment gets it.'] : []
+  return [
+    'The checkout, the home and the Docker data stay on it.',
+    ...(next ? ['The next dev environment of the same Project, branch and machine kind gets it.'] : []),
+    ...(deletes_at ? ['A free data disk is deleted at its delete time, unless a dev environment gets it before.'] : []),
+  ]
 }
 
 export function checkText(check: Pick<RunCheck, 'passed' | 'exit_status'>): string {

@@ -15,13 +15,13 @@ class McpMemoryToolsTest < ActiveSupport::TestCase
     create(:organization_user, organization: @acme, user: @user, role: :member)
     @checkout = create(:project, organization: @acme, name: "Checkout", slug: "checkout")
     @theirs = create(:project, organization: create(:organization, slug: "theirs"), slug: "secret")
-    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    @acme.update!(dispatcher_url: DISPATCHER)
   end
 
   test "the five tools are listed only while the Factory is on" do
     assert_equal TOOLS, listed_tools.map { |tool| tool[:name] }.grep(/memor/).sort_by { |name| TOOLS.index(name) }
 
-    InstanceSetting.current.update!(dispatcher_url: nil)
+    @acme.update!(dispatcher_url: nil)
 
     assert_empty listed_tools.map { |tool| tool[:name] }.grep(/memor/)
   end
@@ -218,7 +218,7 @@ class McpMemoryToolsTest < ActiveSupport::TestCase
 
   test "the server instructions name the memory tools only while the Factory is on" do
     on = McpServer.build(user: @user, request_url: CONSOLE_URL).instructions
-    InstanceSetting.current.update!(dispatcher_url: nil)
+    @acme.update!(dispatcher_url: nil)
     off = McpServer.build(user: @user, request_url: CONSOLE_URL).instructions
 
     TOOLS.each { |tool| assert_includes on, tool }
@@ -226,7 +226,7 @@ class McpMemoryToolsTest < ActiveSupport::TestCase
   end
 
   test "get_run has no memory with no Dispatcher URL, and calls no Dispatcher" do
-    InstanceSetting.current.update!(dispatcher_url: nil)
+    @acme.update!(dispatcher_url: nil)
     agent = create(:project, organization: @acme, name: "Agent sessions", slug: "agent-sessions", agent: true)
     stub_run(agent, "r1")
 

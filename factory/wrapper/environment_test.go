@@ -20,13 +20,15 @@ import (
 	"github.com/solidtrace/factory/internal/fakeforge"
 )
 
-func environmentEnv(t *testing.T, factoryFile string) (*factorytest.Env, *factorytest.Person) {
+func environmentEnv(t *testing.T, factoryFile string, options ...factorytest.Option) (*factorytest.Env,
+	*factorytest.Person) {
 	t.Helper()
-	env := factorytest.New(t, factorytest.Executions, func(e *factorytest.Env) {
+	env := factorytest.New(t, append([]factorytest.Option{factorytest.Executions, func(e *factorytest.Env) {
 		e.Config.MachineKinds = append(slices.Clone(factorytest.MachineKinds),
 			dispatcher.MachineKind{Name: "dev-local", MemoryMB: 1024, Purpose: dispatcher.PurposeEnvironment, Max: 2})
-		e.Config.EnvironmentCreate, e.Config.EnvironmentDelete, e.Config.EnvironmentDiskDelete = "true", "true", "true"
-	})
+		e.Config.EnvironmentCreate, e.Config.EnvironmentDelete, e.Config.EnvironmentDiskDelete = "true {data_disk}", "true",
+			"true"
+	}}, options...)...)
 	env.Project("shop")
 	env.Forge.Push("example/shop", "main", map[string]string{".solidtrace/factory.toml": factoryFile}, "The factory file")
 	ana := env.Member("Ana")
@@ -50,7 +52,7 @@ func startNthEnvironment(t *testing.T, env *factorytest.Env, p *factorytest.Pers
 	if got.Code != 0 || m == nil {
 		t.Fatalf("solidtrace env start: exit %d\n%s%s\n%s", got.Code, got.Stdout, got.Stderr, env.Logs())
 	}
-	if !strings.HasSuffix(m[3], " sudo -u "+env.Runner.RunUser().Username+" hc connect") ||
+	if !strings.HasSuffix(m[3], " sudo -u "+env.Runner.RunUser().Username+" hc attach shell") ||
 		!strings.Contains(got.Stdout, "Run `solidtrace stop "+m[1]+"` to end it") {
 		t.Errorf("solidtrace env start:\n%s", got.Stdout)
 	}
@@ -117,8 +119,8 @@ func TestADevEnvironmentIsALoginShellAndItsStopSavesTheWorkOfItsSubmodule(t *tes
 		t.Errorf("the start steps are %v", names)
 	}
 	list := ana.CLI("env", "list")
-	if list.Code != 0 || !strings.Contains(list.Stdout, "environments[1]{id,kind,branch,state,attach}:\n  "+id+
-		",dev-local,main,taken_over,docker exec -i -u engineer "+run.Executions[0].VM) {
+	if list.Code != 0 || !strings.Contains(list.Stdout, "environments[1]{id,kind,branch,state,ready,data_disk}:\n  "+
+		id+",dev-local,main,taken_over,yes,data-"+id+"\n") {
 		t.Errorf("solidtrace env list: exit %d\n%s%s", list.Code, list.Stdout, list.Stderr)
 	}
 
@@ -239,6 +241,32 @@ func TestADevEnvironmentStartsANewShellWhenThePersonLeavesIt(t *testing.T) {
 	}
 }
 
+func TestANewShellStartsInTheCheckoutsRootWhenTheProjectsFolderIsGone(t *testing.T) {
+	env, ana := environmentEnv(t, "")
+	saveSettings(t, env, "app", "")
+	env.Forge.Push("example/shop", "main", map[string]string{"app/.solidtrace/factory.toml": ""}, "The app folder")
+	id, terminal := startEnvironment(t, env, ana)
+	typeLine(t, env, terminal, `cd .. && git checkout -q -b no-app && git rm -rq app && git commit -qm 'No app' && `+
+		`echo gone-$((1+1))`, "gone-2")
+	typeLine(t, env, terminal, "exit 3", "")
+	next, err := env.Runner.TakeOver.WaitForTerminal(2, 30*time.Second)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, env.Runner.Fake.Output(getRun(t, ana, id).Executions[0].ID))
+	}
+	note := regexp.MustCompile(`^SolidTrace: (/\S+)/app is not there, so the shell starts in (/\S+)\.$`).
+		FindStringSubmatch(shellNote(t, env, next))
+	if note == nil || note[1] != note[2] || filepath.Base(note[2]) != "shop" {
+		t.Errorf("the new shell's note is %q, want that it starts in the checkout's root", shellNote(t, env, next))
+	}
+	if screen := typeLine(t, env, next, `basename "$PWD"; echo here-$((1+1))`, "here-2"); !strings.Contains(screen,
+		"shop\nhere-2") {
+		t.Errorf("the new shell is not in the checkout's root:\n%s", screen)
+	}
+	if run := getRun(t, ana, id); run.State != dispatcherapi.StateTakenOver || len(run.Executions) != 1 {
+		t.Errorf("the dev environment is %s (%q) with %d Executions", run.State, run.Reason, len(run.Executions))
+	}
+}
+
 func TestADevEnvironmentEndsWhenItsShellExitsThreeTimesInARowAtOnce(t *testing.T) {
 	env, ana := environmentEnv(t, "")
 	id, terminal := startEnvironment(t, env, ana)
@@ -257,24 +285,23 @@ func TestADevEnvironmentEndsWhenItsShellExitsThreeTimesInARowAtOnce(t *testing.T
 	}
 }
 
-func TestADevEnvironmentWhoseSetupCommandFailsEndsWithItsOutput(t *testing.T) {
+func TestADevEnvironmentWhoseSetupCommandFailsGivesTheShellWithTheFailureFirst(t *testing.T) {
 	env, ana := environmentEnv(t, "[environment]\n"+`setup = "echo the-stack-did-not-start; exit 7"`+"\n")
-	got := ana.CLI("env", "start", "--dispatcher", env.URL(), "--project", "shop", "--region", "local")
-	const output = "the-stack-did-not-start"
-	if got.Code != 1 || !strings.Contains(got.Stderr, "solidtrace env start: the dev environment is stopped (") ||
-		!strings.Contains(got.Stderr, output) {
-		t.Errorf("solidtrace env start: exit %d\n%s%s", got.Code, got.Stdout, got.Stderr)
+	id, terminal := startEnvironment(t, env, ana)
+	run := getRun(t, ana, id)
+	if run.State != dispatcherapi.StateTakenOver || run.Executions[0].EndReason != "" {
+		t.Errorf("the dev environment is %s (%q), want taken over with the shell", run.State, run.Reason)
 	}
-	m := regexp.MustCompile(`Dev environment (\S+) is queued`).FindStringSubmatch(got.Stdout)
-	if m == nil {
-		t.Fatalf("solidtrace env start printed no Run:\n%s", got.Stdout)
+	log := filepath.Join(env.Runner.ExecutionDir(run.Executions[0].ID), "environment-setup.log")
+	var argv []string
+	b, _ := os.ReadFile(filepath.Join(env.Runner.TakeOver.Dir(), terminal, "argv"))
+	want := "SolidTrace: the setup command failed (exit status 7). Its output is in " + log + "."
+	if json.Unmarshal(b, &argv) != nil || len(argv) < 5 || argv[4] != want {
+		t.Errorf("the shell runs %q, want the note %q", argv, want)
 	}
-	run := waitFor(t, env, ana, m[1], dispatcherapi.StateStopped)
-	e := run.Executions[0]
-	const why = "the setup failed: the setup command (echo the-stack-did-not-start; exit 7) failed: exit status 7: " +
-		output
-	if e.EndReason != why || run.Reason != why {
-		t.Errorf("the dev environment ended with %q (%q), want %q", e.EndReason, run.Reason, why)
+	if screen := typeLine(t, env, terminal, "cat "+log+" && echo read-$((40+2))", "read-42"); !strings.Contains(screen,
+		"\nthe-stack-did-not-start") {
+		t.Errorf("the shell cannot read the setup command's output in %s:\n%s", log, screen)
 	}
 }
 
@@ -317,7 +344,7 @@ func logInOnPTS7(t *testing.T, env *factorytest.Env) string {
 
 const (
 	noOneLine    = "wrapper: no one is on the machine; the idle time counts"
-	pts7Line     = "wrapper: on the machine: 0 hc connect, the login sessions [pts/7]"
+	pts7Line     = "wrapper: on the machine: 0 hc attach or connect, the login sessions [pts/7]"
 	scanFailLine = "wrapper: read who is on the machine; no idle time counts until it works"
 )
 
@@ -373,7 +400,7 @@ func TestADevEnvironmentWithNoOneOnItsMachineEndsAtItsIdleLimitAfterAWarning(t *
 	typeLine(t, env, terminal, "echo work > app.txt && echo done-2", "done-2")
 	env.Clock.Advance(10 * time.Minute)
 	run := waitFor(t, env, ana, id, dispatcherapi.StateStopped)
-	const why = "timeout: the dev environment was idle for 15m (the idle limit): no hc connect and no login session"
+	const why = "timeout: the dev environment was idle for 15m (the idle limit): no hc attach or connect and no login session"
 	if !strings.Contains(run.Reason, why) || !strings.Contains(run.Executions[0].EndReason, why) {
 		t.Errorf("the dev environment ended with %q (%q), want %q", run.Reason, run.Executions[0].EndReason, why)
 	}
@@ -466,7 +493,8 @@ func TestTheTotalLimitWarningGoesToEachLoginSession(t *testing.T) {
 	login := logInOnPTS7(t, env)
 	env.Clock.Advance(21 * time.Minute)
 	waitForWarning(t, env, execution, login,
-		"*** SolidTrace: This dev environment ends in 9m, at its total limit of 30m.")
+		"*** SolidTrace: This dev environment ends in 9m, at its total limit of 30m. At the end, the work that you did "+
+			"not commit is saved, and the checkout, your home and the Docker data stay on the data disk.")
 }
 
 func stopEnvironment(t *testing.T, env *factorytest.Env, p *factorytest.Person, id string) {

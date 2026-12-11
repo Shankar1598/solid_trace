@@ -30,7 +30,7 @@ The reference configuration is in [`factory/reference/`](../factory/reference/RE
 ## Rules
 
 - **No agent runs on the SolidTrace VM.** Agents use much CPU and memory. They must not slow the ingest of Logs. Never run a Nomad client there. The Dispatcher, the Nomad server and Squid go on a server VM of their own: an e2-small is enough. You can put them on the SolidTrace VM, beside Console, but then each download of an agent goes through that VM ([ADR 0019](adr/0019-agents-run-on-nomad-and-the-factory-is-a-separable-module.md)). They use about 1 GB of memory there. That VM then holds the agents' secrets, and its Nomad server can run code on each agent VM.
-- **The factory is off unless you turn it on.** The files of a SolidTrace install (`deploy/`) have no part of the factory. A SolidTrace install with no Dispatcher URL (Settings → Instance) shows no part of the factory in Console: no Factory section, no Stop button and no Factory Integration provider. The Dispatcher itself refuses to start with no configuration.
+- **The factory is off unless you turn it on.** The files of a SolidTrace install (`deploy/`) have no part of the factory. An Organization with no Dispatcher URL (Settings → Instance) sees no part of the factory in Console: no Factory section, no Stop button and no Factory Integration provider. The Dispatcher itself refuses to start with no configuration.
 - **The Dispatcher's API is never public.** It listens only on the private address that you give. Only the webhook listener is public, and it serves only `POST /webhooks/<kind>/<id>`.
 - **One Run works on one VM.** The job of an Execution takes all the memory of the VM.
 
@@ -83,7 +83,7 @@ The VMs that you make from the image use `--service-account=factory-agent@PROJEC
 
 ## From an empty server VM to a first Run
 
-You need: an Organization with Agent sessions turned on ([Agent sessions](agent-sessions.md)), where you are an Admin; an Instance admin for step 6; a Bitbucket Cloud repository and a token for it (an access token, or the Atlassian API token of an account: see step 10); and a Claude subscription account for each account of the pool.
+You need: an Organization with Agent sessions turned on ([Agent sessions](agent-sessions.md)), where you are an Admin; an Instance admin for step 7; a Bitbucket Cloud or GitHub repository and a token for it (see step 10); and a Claude subscription account for each account of the pool.
 
 ### 1. Make the VMs and the network
 
@@ -149,7 +149,7 @@ An Admin of the Organization opens **Settings → API tokens & MCP**, and makes 
 
 ### 7. Turn on the factory in Console
 
-An Instance admin opens **Settings → Instance**, and sets **Dispatcher URL** to the private URL that Console's server uses (here `http://10.100.0.3:7600`). Set **Dispatcher public webhook URL** (optional) to the public name of step 4. From now on, Console shows the Factory section of each Project, the Runs page, the Stop button and the Factory Integration provider. Clear the Dispatcher URL to turn them off again.
+An Instance admin opens **Settings → Instance**. Under **Factory Dispatchers**, in the row of the Organization that this Dispatcher serves, set **Dispatcher URL** to the private URL that Console's server uses (here `http://10.100.0.3:7600`). Set **Dispatcher public webhook URL** (optional) to the public name of step 4. From now on, Console shows that Organization the Factory section of each Project, the Runs page, the Stop button and the Factory Integration provider. Clear the Dispatcher URL to turn them off again. A Dispatcher serves one Organization: give each Organization that uses the factory its own Dispatcher, and its own row. The Instance admin need not be a member of the Organization: the row shows the Dispatcher's status also then.
 
 ### 8. Add the subscription accounts
 
@@ -203,6 +203,25 @@ A connection holds one of two kinds of token:
    Use it when the repository has submodules that are other repositories of the workspace, and the workspace has no Premium plan (so it has no workspace or project access token). The token reads each repository that the account can read, and the agent of each task Run can read the token: an agent that a prompt tricks can use it on each of those repositories, also in other workspaces. So give the account access only to the repositories that the factory needs. Make it in the account's Atlassian settings, as an API token with scopes for the app Bitbucket: `read:repository:bitbucket`, `write:repository:bitbucket`, `read:pullrequest:bitbucket` and `write:pullrequest:bitbucket`. The PRs and the comments of the factory then show that account as their author. The comments of that account on a Run's PR continue the Run, as the comments of each other person do. A comment that the agent of a Run posts with the token is also that account's comment: it can continue the Run, and Console shows that person as its sender. So an agent that a prompt tricks can continue its own Run again and again, with no person in the loop. To stop it, stop the Run, and use a dedicated account for the factory if the team has one. An API token has an expiry date of at most one year. Write down the date, and set a new token before it.
 
 A save replaces the token and the email together: a save with no `--email` makes the token an access token again. `solidtrace connections list` shows the email of each connection that holds an API token.
+
+A repository on GitHub (`github.com/owner/name`) needs a connection of the kind `github`:
+
+```sh
+solidtrace connections set github-main --kind github < github-token-file
+solidtrace projects set my-project --repository github.com/owner/name --connection github-main
+```
+
+The token is a fine-grained personal access token (Settings → Developer settings → Fine-grained tokens). When an organization owns the repository, make the token on a dedicated account for the factory, and give that account the Write role on the repository, not Maintain or Admin. A fine-grained token cannot reach a repository that another user owns. So when a user owns the repository, the owner makes the token, and the token acts as the owner. It is better to move such a repository into an organization. As its resource owner, choose the owner of the repository: a user or an organization. Give it access to only that one repository, with these permissions: Contents (read and write), Pull requests (read and write) and Metadata (read). An organization can make a token wait for the approval of an organization owner before the token works: get that approval before you set the token. The connection takes no `--email`. The PRs of the factory show the token's owner as their author. A fine-grained token has an expiry date: write it down, and set a new token before it. The agent of each task Run can read the token, so give it access to no other repository.
+
+With Contents (read and write), the token can also push to the default branch, merge a PR and publish a release. An agent that a prompt injection controls can then change `.solidtrace/factory.toml` on the default branch, for example to add a host or an MCP server for the next Run, or publish a release that a release workflow builds. So add repository rulesets, and do not let the token's account bypass them:
+
+- On the default branch: require a PR before each merge, with one approval. Turn on "Dismiss stale pull request approvals when new commits are pushed" and "Require approval of the most recent reviewable push", so that a push of the agent after an approval needs a new approval of a person. Block force pushes.
+- On the tags of your releases (for example `v*`): restrict creations, updates and deletions. Only the people who release can bypass this ruleset. When the token acts as the owner, give this ruleset no bypass, and turn it off only while a person releases.
+- In the repository's settings, turn on immutable releases, so that nobody can change the assets of a published release.
+
+With these permissions, a Run cannot push a change to `.github/workflows`: GitHub refuses the push of the Run's branch, and gives the reason in the error. To let Runs change workflows, an Admin also gives the token the Workflows permission (read and write). This is a choice, and the default is no: with that permission, a commit of an agent can change the CI of the repository, such as what it runs and with which secrets. With no Workflows permission, a person pushes each change to the workflows.
+
+The kind of the connection must be the forge of the repository: the Dispatcher refuses a GitHub repository with a Bitbucket connection, and the reverse. A comment on a GitHub PR does not continue a Run, because the factory has no GitHub webhooks yet: start Runs from the CLI, MCP or Console. Dev environments work only on Bitbucket Cloud repositories, because they clone with the person's Personal Bitbucket token. The Dispatcher refuses the start of a dev environment of a GitHub repository.
 
 The first Dispatcher verb needs `--dispatcher`. Later verbs use the same URL. Each Project can also be set in Console, in the Project's **Factory** section ([Agent sessions](agent-sessions.md)). Add `.solidtrace/factory.toml` to the repository when the Run needs a setup command, checks, more hosts or [MCP servers](#mcp-servers-in-runs) ([an example](../factory/reference/factory.toml)). It applies after a person merges it into the default branch.
 
@@ -382,80 +401,492 @@ gcloud compute instance-groups managed create factory-agents-standard \
 
 The `min` and `max` of the policy file of each kind are the minimum and the maximum number of VMs of that kind. Change them, and restart the Autoscaler (`docker compose restart autoscaler`).
 
-- A minimum of 1 keeps one VM ready, so that the first Run does not wait for a VM to start (about two minutes). A minimum of 0 costs nothing when idle, and the first Run waits.
+- With the main policy, the minimum must be 1 or more. It reads the memory of the pool's VMs, so a pool with no VM stays at no VM, and its Runs wait for ever. A minimum of 1 also keeps one VM ready, so that the first Run does not wait for a VM to start (about two minutes).
+- For a pool that goes down to no VM when no Run works, use [the Prometheus policy](#the-prometheus-policy) with a minimum of 0. No VM costs money while the pool is idle, and the first Run waits about two minutes for its VM, or up to one minute more when the pool changed its size in the last minute (the policy's `cooldown`).
 - Runs over the maximum wait in the queue, and give the warning Log after 10 minutes. If you see the warning often, raise the maximum.
 - Keep the maximum under what your Google Cloud quota allows.
 
-### The fallback policy
+### The Prometheus policy
 
-If the Nomad APM does not scale a group in your cluster (cluster check 4 of the build fails), use [`autoscaler/fallback/standard.hcl`](../factory/reference/autoscaler/fallback/standard.hcl) in place of the main policy. It reads the busy VMs from Prometheus, with the pass-through strategy. It needs Nomad's metrics in your Prometheus, and the `apm "prometheus"` block of `autoscaler.hcl`.
+The Prometheus policy, [`autoscaler/prometheus/standard.hcl`](../factory/reference/autoscaler/prometheus/standard.hcl), reads the Dispatcher's count of Executions, not the memory of the VMs. So a pool can start from no VM. Use it for a pool with a minimum of 0, and also when the Nomad APM does not scale a group in your cluster (cluster check 4 of the build fails).
+
+- The Dispatcher gives the count at `GET /metrics` on its private address (`DISPATCHER_LISTEN`), as the gauge `solidtrace_factory_executions`. It counts the Executions of task Runs that the Runner has and that did not end, for each agent kind, with the label `placed`: `false` for an Execution that waits for a VM, and `true` for one on a VM. Dev environments are not in it. The route has no token, as `/api/v1/status`, and gives only these counts.
+- The policy wants one VM for each Execution of its kind, between `min` and `max` (the pass-through strategy). When an Execution ends, the Autoscaler removes a VM that has no allocation.
+
+1. Copy [`autoscaler/prometheus.yml`](../factory/reference/autoscaler/prometheus.yml) to `/etc/nomad-autoscaler/prometheus.yml`. Give one target for each Dispatcher of the server VM, with the address of its `DISPATCHER_LISTEN`.
+2. In `/etc/nomad-autoscaler/autoscaler.hcl`, remove the `#` from the lines of the `apm "prometheus"` block.
+3. Copy the policy to `/etc/nomad-autoscaler/policies/`, in place of the main policy of the kind. Change it as in step 3 of [Set up the Autoscaler](#set-up-the-autoscaler), and also set the kind's name in its query (`machine_kind="standard"`).
+4. In the Autoscaler's directory, start Prometheus, and restart the Autoscaler: `docker compose --profile prometheus up -d`, then `docker compose restart autoscaler`.
+5. Check the count. This gives two results for each agent kind of each Dispatcher:
+
+   ```sh
+   curl -sG http://127.0.0.1:9090/api/v1/query --data-urlencode 'query=solidtrace_factory_executions'
+   ```
 
 ## Environment pools
 
-A dev environment is a person's shell on a new VM of a dev pool, with no agent. Each dev environment gets its own VM, and the VM is deleted when the environment ends. The VM's disk is kept for 7 days, and the next dev environment of the same person and branch mounts it read only (step 6). The Dispatcher makes and deletes these VMs and disks itself, with three commands of yours. The Nomad Autoscaler does not scale a dev pool: it cannot add a VM to a pool that has none. How a person starts, attaches to and stops a dev environment is in [Work in a dev environment](agent-sessions.md#work-in-a-dev-environment).
+A dev environment is a person's shell on a new VM of a dev pool, with no agent. Each dev environment gets its own VM, and the VM is deleted when the environment ends. The VM boots from a new disk of the image, and has the data disk of the person, Project, base branch and kind, which keeps the workspace, the home and the Docker data from one dev environment to the next (step 6). The Dispatcher makes and deletes these VMs and disks itself, with three commands of yours. The Nomad Autoscaler does not scale a dev pool: it cannot add a VM to a pool that has none. How a person starts, attaches to and stops a dev environment is in [Work in a dev environment](agent-sessions.md#work-in-a-dev-environment).
 
-1. **The kind.** Add an environment kind to `DISPATCHER_MACHINE_KINDS` as `name=memory:environment:max`, such as `dev-us-east1=30000:environment:15`. The memory is what the task reserves (all of the VM). The Dispatcher refuses a start when the kind has `max` dev environments that are not ended, with the VMs of ended dev environments that are not deleted yet (a delete that fails, or a save at the end that runs) in the count. A kept disk (step 6) is not in the count: the maximum counts VMs. Only dev environments go to an environment kind, and a task Run never does.
+1. **The kind.** Add an environment kind to `DISPATCHER_MACHINE_KINDS` as `name=memory:environment:max`, such as `dev-us-east1=30000:environment:15`. The memory is what the task reserves (all of the VM). The Dispatcher refuses a start when the kind has `max` dev environments that are not ended, with the VMs of ended dev environments that are not deleted yet (a delete that fails, or a save at the end that runs) in the count. A data disk with no VM (step 6) is not in the count: the maximum counts VMs. Only dev environments go to an environment kind, and a task Run never does.
 2. **The node pool.** Make the Nomad node pool of the kind's name, as in step 2 (`nomad node pool apply`). Nomad registers a job only in a node pool that exists, and the pool has no node until the first dev environment.
-3. **The three commands.** Set `DISPATCHER_ENVIRONMENT_CREATE`, `DISPATCHER_ENVIRONMENT_DELETE` and `DISPATCHER_ENVIRONMENT_DISK_DELETE`. The Dispatcher runs each with `sh -c`, in its container, after it replaces `{vm}` with the VM's name, `{kind}` with the kind's name, `{previous_disk}` (in the create) with the kept disk that the new VM mounts (empty for none, step 6), and `{disk}` (in the disk delete) with the name of a kept disk. The VM's name is `env-<run id>`, and `env-<run id>-2`, `-3` and so on for a VM that replaces a lost one (step 5): lowercase letters, digits and `-`, at most 63 characters. A kept disk has the name of its VM. With an environment kind and no command, the Dispatcher does not start: with no disk delete, each kept disk costs money for ever.
-   - The Dispatcher runs the create when the dev environment is queued. It runs the delete when the environment ended and its Execution ended, after the wrapper saved the work. These ends are a stop, the idle or the total limit, and a failed start. It also runs the delete of a lost VM that a new VM replaced, also when the create of the new VM fails. It runs the disk delete when the keep time of a kept disk ended (step 6).
-   - **Exit 0 is done.** A create of a VM that exists and a delete of a VM that does not exist must exit 0. Any other exit is a failure: the Run keeps its exit status and its output, and the Dispatcher runs the command again each minute until it exits 0. The first failure of each command writes a warning Log (file `dispatcher`, the attributes `factory.run` and `factory.vm`, or `factory.disk` for a disk delete). Each member sees the Run's reason and the Log, so they never have the command line, which can have a secret of yours: do not let your command write a secret to its output. A command runs at most 10 minutes: then the Dispatcher kills it, and runs it again at the next minute. Give each network call of your command a time limit. The reference script ends in at most about 9 minutes. When you remove the last environment kind, keep `DISPATCHER_ENVIRONMENT_DELETE` and `DISPATCHER_ENVIRONMENT_DISK_DELETE` until the Dispatcher deleted each VM and each kept disk: with no delete command, the delete fails, and the Dispatcher tries it again each minute.
+3. **The three commands.** Set `DISPATCHER_ENVIRONMENT_CREATE`, `DISPATCHER_ENVIRONMENT_DELETE` and `DISPATCHER_ENVIRONMENT_DISK_DELETE`. The Dispatcher runs each with `sh -c`, in its container, after it replaces `{vm}` with the VM's name, `{kind}` with the kind's name, `{data_disk}` (in the create) with the name of the VM's data disk, and `{disk}` (in the disk delete) with the name of a data disk. The Dispatcher refuses a create command with no `{data_disk}`. The VM's name is `env-<run id>`, and `env-<run id>-2`, `-3` and so on for a VM that replaces a lost one (step 5): lowercase letters, digits and `-`, at most 63 characters. A new data disk has the name `data-<run id>` (`-2` for a second new disk of the same Run). With an environment kind and no command, the Dispatcher does not start: with no disk delete, each data disk costs money for ever.
+   - The Dispatcher runs the create when the dev environment is queued. It runs the delete when the environment ended and its Execution ended, after the wrapper saved the work. These ends are a stop, the idle or the total limit, and a failed start. It also runs the delete of a lost VM that a new VM replaced, also when the create of the new VM fails. It runs the disk delete when the keep time of a data disk with no VM ended (step 6).
+   - **Exit 0 is done.** A create of a VM that exists and a delete of a VM that does not exist must exit 0. Any other exit is a failure: the Run keeps the command's output (its exit status when it has no output), and the Dispatcher runs the command again each minute until it exits 0. The first failure of each command writes a warning Log (file `dispatcher`, the attributes `factory.run` and `factory.vm`, or `factory.disk` for a disk delete). A create that waits (step 4) writes none. Each member sees the Run's reason and the Log, so they never have the command line, which can have a secret of yours: do not let your command write a secret to its output. A command runs at most 10 minutes: then the Dispatcher kills it, and runs it again at the next minute. Give each network call of your command a time limit. The reference script ends in at most about 9 minutes. When you remove the last environment kind, keep `DISPATCHER_ENVIRONMENT_DELETE` and `DISPATCHER_ENVIRONMENT_DISK_DELETE` until the Dispatcher deleted each VM and each data disk: with no delete command, the delete fails, and the Dispatcher tries it again each minute.
    - The Dispatcher also runs, after a restart, each create and delete that did not run.
-4. **The VM.** The VM's Nomad node name must be the VM's name, in the node pool of the kind. Nomad's default node name is the host name, which is the instance's name on Google Cloud. The Dispatcher places the environment's Execution only on that node. Until it joins, the Run is "waiting for a VM", with the warning Log after 10 minutes. When the create command fails, the Run's reason (on its page, in `get_run` and in the CLI) has the command's error. When no VM joined in `DISPATCHER_ENVIRONMENT_START_WAIT` (a Go duration, `30m` when you set none), the dev environment ends with that reason and a warning Log, and the Dispatcher deletes its VM. The VM's Nomad client needs an introduction token, as an agent VM does (step 9). It must keep its Nomad state on the boot disk, so that it joins again after a restart.
-5. **A lost VM.** A lost machine does not end a dev environment. The Dispatcher queues it again for the same VM, and the Run is "waiting for the VM to come back". When the VM comes back with its disk, the wrapper keeps the checkout, the run user's home and the Docker volumes: no clone and no restore. It runs the setup command again, which starts the stack on the old data, and starts a new shell, which says that the VM came back. When the VM does not come back in `DISPATCHER_ENVIRONMENT_RETURN_WAIT` (a Go duration, `15m` when you set none), the Dispatcher deletes it and makes a new VM for the same Run. The new VM restores the Run's last work-in-progress save, and the setup command restores the mock data: the database state of the old VM is lost. The return does not count toward the 3 lost machines in a row of a task Run. A VM that is lost 4 times in a row before the shell is ready ends the dev environment. Each later Execution of a dev environment uses the factory file of its first Execution, with no read from the forge. When the Runner cannot start a later Execution, the dev environment stays queued, and the Dispatcher tries again each minute. Only failures in a row for the return wait end the dev environment.
-6. **The kept disk.** The delete of the VM of a dev environment keeps its disk, which holds the checkout with the files that git ignores, the run user's home and the Docker volumes. The Dispatcher records the disk, and deletes it with the disk delete command when `DISPATCHER_ENVIRONMENT_DISK_KEEP` (a Go duration, `168h` (7 days) when you set none) passed after the delete of its VM. The Run page and `get_run` show each kept disk of a dev environment and when the Dispatcher deletes it.
-   - **The next VM mounts it.** The create of a new VM of a dev environment gives it, as `{previous_disk}`, the newest kept disk of the same Organization, Project, person and base branch, never a disk of another person. For a VM that replaces a lost VM (step 5), that is the lost VM's disk. A dev environment started with `--fresh` (MCP: `fresh`) gets no disk of an earlier dev environment. A disk is on one VM at a time: the next dev environment gets the next newest disk. A disk whose keep time ended is not given. The create waits for the delete of the VM whose disk is to be the newest: the lost VM, or the VM of an ended dev environment of the same branch. It waits for at most 10 minutes, also while that delete fails (the Dispatcher tries it again each minute). After that, it chooses from the disks that are kept, and the first shell says which disk is not mounted and why. The wrapper mounts the disk read only at `~/previous`, and the first shell says whose files are there and until when.
-   - **A mounted disk stays.** The Dispatcher does not delete a disk while a VM that is not deleted has it. Its keep time does not start again: when that VM is deleted, the disk is deleted at the next minute if its keep time ended.
-   - **What a kept disk holds.** A kept disk holds the person's home and files for 7 days. The wrapper keeps the secrets of each Execution, such as the person's Personal Bitbucket token, on a tmpfs mount (in memory), so that they are never on the disk, also when a VM is lost before its end deletes them. A wrapper that cannot mount a tmpfs, such as on the local stack, keeps them on the disk and writes that to its log. The logins that a person makes in the home with a CLI (such as `gh auth login`) stay on the kept disk. So give the rights on disks, snapshots and images in the dev pool's project only to the Dispatcher's service account and to the operator: a person with these rights can read each kept disk.
-   - **The zone of the disk.** A disk is zonal, so a VM with it is made in the disk's zone, which can have no Spot capacity. After 2 failed creates with the disk, the Dispatcher makes the VM with no disk. With the reference script, each create with the disk waits at most 570 seconds for the VM, so the VM with no disk comes about 20 minutes after the start, before `DISPATCHER_ENVIRONMENT_START_WAIT` (30 minutes) ends. The first shell then says that the files of the earlier VM stayed on its disk until its delete time, and why they are not mounted, with the error of the last failed create.
-   - **The cost.** A kept disk costs its size at the price of a persistent disk for each day that it is kept: about the boot disk's size times 7 days for each dev environment. A shorter `DISPATCHER_ENVIRONMENT_DISK_KEEP` costs less.
+4. **The VM.** The VM's Nomad node name must be the VM's name, in the node pool of the kind. Nomad's default node name is the host name, which is the instance's name on Google Cloud. The Dispatcher places the environment's Execution only on that node. Until it joins, the Run is "waiting for a VM", with the warning Log after 10 minutes. When the create command fails, the Run's reason (on its page, in `get_run` and in the CLI) has the command's error: "waiting for a VM: its create command failed, and the Dispatcher tries it again each minute: <error>". An error that starts with `waiting for ` is a wait, not a failure, such as the reference script's `waiting for Spot capacity in <zone>`: the reason is then "waiting for a VM: <error>", and the wait writes no warning Log. The Dispatcher's own waits read the same: the wait for the delete of the old VM that has the data disk (step 5), the wait for the end of the dev environment that has the data disk (step 6), and the wait for the default branch of the Project's repository when the Run names no base branch and the repository has no default branch yet. A forge error at the read of the default branch, such as a token that is not valid, is a failure. When no VM joined in `DISPATCHER_ENVIRONMENT_START_WAIT` (a Go duration, `30m` when you set none), the dev environment ends with that reason and a warning Log, and the Dispatcher deletes its VM. When Google made the VM and it had the data disk of an earlier dev environment, the reason also says that the disk may not mount: a start with `--fresh` gets a new disk, and the error is on the VM's serial console (step 6). The VM's Nomad client needs an introduction token, as an agent VM does (step 9). It must keep its Nomad state on the boot disk, so that it joins again after a restart.
+5. **A lost VM.** A lost machine does not end a dev environment. The Dispatcher queues it again for the same VM. The Run is "waiting for the VM to come back".
+   - **The VM comes back.** The VM comes back with its data disk. The wrapper keeps the checkout, the run user's home and the Docker data. It does not clone and does not restore. It runs the setup command again, which starts the stack on the old data. The new shell says that the VM came back.
+   - **A new VM with the old disk.** The VM does not come back in `DISPATCHER_ENVIRONMENT_RETURN_WAIT`. This is a Go duration, `15m` when you set none. Then the Dispatcher deletes the VM and makes a new VM for the same Run. The new VM gets the data disk of the old VM (step 6). The wrapper keeps the checkout, the home and the Docker data, as on a VM that came back. So the database state stays. The new shell says that the VM did not come back. It also says that the changes outside the data disk are gone, such as the packages that the person installed.
+   - **The limits.** A return does not count toward the 3 lost machines in a row of a task Run. A VM that is lost 4 times in a row before the shell is ready ends the dev environment. Each later Execution of a dev environment uses the factory file of its first Execution. It does not read the factory file from the forge again. When the Runner cannot start a later Execution, the dev environment stays queued. The Dispatcher tries again each minute. Only failures in a row for the return wait end the dev environment.
+6. **The data disk.** Each VM of a dev environment has a data disk, read-write: the persistent disk of one person, Project, base branch and kind. The create command gets its name as `{data_disk}`. The Dispatcher gives a VM the disk of the Run's own earlier VM. Else it looks only at the disk of the same person, Project, base branch and kind that was used last. When a dev environment that is not ended has that disk, the create gives a new disk. When that disk is still on the VM of a dev environment that ended, the create waits until the delete of that VM is done, and then gives that disk. When that disk is free, the create gives it. When the key has no disk, the create gives a new disk. The create never gives an older disk of the key. For a free disk, the time of its last use is the delete of its last VM. For a disk that is still on the VM of a dev environment that ended, it is the end of that dev environment. For a disk that a dev environment which is not ended has, it is now. When two disks have the same time, the disk on the VM of a dev environment that ended comes first, then a free disk. So a create does not wait for an older disk whose VM delete fails, and a second dev environment at the same time does not get an older free disk with an old checkout. While a create waits, the Run's reason says that a stop and a new start with `--fresh` start at once on a new disk. When the delete of the VM failed, the reason also has the error of that delete. `--fresh` always gets a new disk. A disk is free only when each VM that had it is deleted. The delete of the VM keeps the data disk. The Dispatcher deletes a free data disk with the disk delete command after `DISPATCHER_ENVIRONMENT_DISK_KEEP` from the delete of its last VM. This is a Go duration, `720h` (30 days) when you set none. A free disk that no VM used holds no data, and the Dispatcher deletes it at once. The Dispatcher never deletes a disk that a VM has.
+   - **The VM mounts it.** The image has the boot unit `factory-data-disk.service` (the recipe [factory/image/agent-vm.sh](../factory/image/agent-vm.sh)). The unit asks the metadata server whether the VM has a disk with the device name `data`. Then it waits up to 60 seconds for its link. A VM with no data disk, such as an agent VM, mounts nothing. When the metadata server does not answer, the unit mounts the disk only when its link is there, and else mounts nothing. An empty disk gets ext4 on the whole device, with the label `factory-data` and no partition table. So it has no root partition that the kernel could take as the root. A disk is empty when `blkid` finds nothing on it and its first MiB is zeros. The unit mounts the disk at `/var/lib/factory-data`. It mounts the disk's folders at `/workspace`, the run user's home, `/var/lib/docker` and `/var/lib/containerd`, before containerd, Docker and Nomad start. At the first use, the home gets a copy of the image's home. Nomad requires the unit. When the disk does not come, or `blkid` cannot identify it, or its format or mount fails, Nomad does not start. Then no Execution writes to the boot disk, and the error is on the VM's serial console. The unit starts at boot by itself. containerd and Docker want it (`Wants=`) and start after it, also when you start Nomad later. When the unit fails, they start all the same, with their data on the boot disk, so that you can examine the VM. Nomad does not start then, so no Execution uses them. The wrapper of a dev environment also checks the mounts: when `/workspace` or the run user's home is not a mount point, the dev environment ends at once with "the VM has no data disk", before the wrapper writes to the workspace or the home. That is the case on a VM whose unit mounted nothing, or whose image has no unit, for example when the dev pool's instance template still names an image of an earlier release. Your own image must have the unit too. Bake it with the recipe, or copy the unit and its script and enable the unit. Then copy the drop-ins `factory-data-disk.conf` of `containerd.service.d`, `docker.service.d` and `nomad.service.d`.
+   - **What a data disk holds.** The person's checkout with the files that git ignores, the home and the Docker data. The wrapper keeps the secrets of each Execution on a tmpfs mount (in memory), such as the person's Personal Bitbucket token. So they are never on the disk, also when a VM is lost before its end deletes them. A wrapper that cannot mount a tmpfs, such as on the local stack, keeps them on the disk and writes that to its log. The logins that a person makes in the home with a CLI (such as `gh auth login`) stay on the data disk. A person with the rights on disks, snapshots or images in the dev pool's project can read each data disk. So give these rights only to the Dispatcher's service account and to the operator.
+   - **The next dev environment.** The data disk can have a checkout with the mark of an earlier Run. Then the wrapper keeps that checkout as the person left it. It keeps the branch, the changes that are not committed and the files that git ignores. It does not clone, does not restore the last work-in-progress save, and does not pull the base branch. It keeps the home and the Docker data too, and marks the checkout with the new Run. The shell's first line tells that the checkout, the home and the Docker data of the earlier Run are as the person left them. Then the setup command runs as usual. The save at the end saves the kept checkout to the WIP ref of the new Run.
+   - **A kept checkout that the wrapper cannot use well.** The wrapper never deletes a kept checkout, and the person always gets the shell. A checkout can have no Project's folder, for example when the person checked out a branch without it. Then the shell starts in the checkout's root, and the setup command does not run. The shell's note tells why. The wrapper can fail to write the mark, for example when a `.git/config.lock` stayed after a lost VM. Then it writes a warning to its log, and the checkout keeps the mark of the earlier Run.
+   - **A checkout with no mark.** A clone that did not end has no mark of a Run. A checkout that the person cloned again by hand has none too. The wrapper moves such a checkout to `<checkout>.unmarked-<UTC time>`, next to it. The home and the rest of the workspace stay. The shell's note tells where the checkout went. Then the wrapper clones and restores the last save, as on a new data disk. A task Run always starts with an empty workspace and home.
+   - **A new data disk.** The first dev environment of the key gets a new data disk. A second dev environment at the same time and `--fresh` get one too. On a new data disk, the wrapper clones and restores the last save when there is one. `--fresh` restores nothing.
+   - **The git settings.** The wrapper writes its git settings to `~/.gitconfig.factory` at each start. They are git over ssh rewritten to HTTPS, and the name and email of commits. The credential helper of the forge's git URL is not in a file: the wrapper gives it in the environment of git (`GIT_CONFIG_COUNT`), in the shell and in its own git commands. git reads that configuration after each file, and its empty helper first clears the helpers of the files for that URL. So a helper of the person, such as `helper = store`, does not get the forge token and does not write it to the disk, and it still works for other hosts. The token of the helper stays on the tmpfs mount. git with no such environment, for example in another login session on the VM, gets no forge token. `~/.gitconfig` includes the wrapper's file once, at its start, and the wrapper keeps the rest of `~/.gitconfig`. So the person's settings stay, such as aliases or the settings of `gh auth setup-git`. When a setting is in both files, the person's setting wins.
+   - **The setup command and the database.** The Docker data, with the database of the dev stack, stays on the data disk. So the next dev environment of the key finds the database as the person left it. A setup command that restores a database snapshot must do it only when the database has no data. Else it replaces the person's data at each start.
+   - **A setup command that fails.** The person still gets the shell. Its first line says that the setup command failed, with its exit status and the path of its output on the VM. The data disk keeps the data that made the setup fail, so the setup of each next dev environment of the key can fail the same way. The person fixes the cause in the shell, or starts with `--fresh`. A stop or a limit during the setup ends the dev environment, as before.
+   - **The cost.** Each person has one data disk for each Project, base branch and kind that they used in the last 30 days. They have one more for each dev environment that ran at the same time as another of the same key, or that started with `--fresh`. A disk costs its size at the price of its type, until its delete 30 days after its last use. The size is `FACTORY_ENVIRONMENT_DATA_DISK_SIZE` of the reference script, 100 GB when you set none. The type is `FACTORY_ENVIRONMENT_DATA_DISK_TYPE`, `pd-balanced` when you set none. A shorter `DISPATCHER_ENVIRONMENT_DISK_KEEP` or a smaller disk costs less. The boot disk is deleted with its VM.
 
 On Google Cloud, use one regional managed instance group (MIG) for each environment kind, with the kind's name:
 
 - **No autoscaler policy** on the group, of Google or of Nomad. The commands set its size. In Terraform, ignore the group's target size (`lifecycle { ignore_changes = [target_size] }`), or each apply deletes the dev environments' VMs.
-- **Spot VMs with a stateful boot disk.** The instance template has the provisioning model `SPOT`, the termination action `STOP` and a notice of 120 seconds, as the agent VMs' template has (the section "The instance template"). The group's stateful policy keeps the boot disk, also at the delete of the VM (`stateful_disk { device_name = ..., delete_rule = "NEVER" }`). So when Google takes a VM back, the group makes it again with the same name and the same disk, and the delete command keeps the disk: only the disk delete command deletes it (step 6). The boot disk has the VM's name. A new VM must not boot with a kept disk: the kept disk is a clone of the same image as the new boot disk, with the same root file system UUID, partition UUID and label, so the boot can take it as the root. So the create first makes the new VM's boot disk in the kept disk's zone, from the image of the instance template, and gives it to the group as the stateful boot disk in the VM's per-instance configuration: the group makes the VM in that zone. When the VM runs, the create attaches the kept disk read only, with the device name `previous` and no auto-delete: a delete of that VM keeps the disk too. A Spot VM that Google stops and starts again keeps the attached disk. In the notice, the wrapper makes the work-in-progress save: the new VM of step 5 restores it.
+- **Spot VMs with a stateful boot disk that is deleted with the VM.** The instance template has the provisioning model `SPOT`, the termination action `STOP` and a notice of 120 seconds. The agent VMs' template has the same (the section "The instance template"). The template has only the boot disk, from the image with the data disk's boot unit (step 6). The group's stateful policy has the boot disk with the delete rule `ON_PERMANENT_INSTANCE_DELETION` (`stateful_disk { device_name = ..., delete_rule = "ON_PERMANENT_INSTANCE_DELETION" }`). So when Google takes a VM back, the group makes it again with the same name, boot disk and data disk. The delete command deletes the boot disk with the VM. The data disk is not in the stateful policy. The create command gives it to each VM in the VM's per-instance configuration, with auto-delete `NEVER`. So the delete keeps it, and only the disk delete command deletes it (step 6). In the notice, the wrapper makes the work-in-progress save. A later dev environment of the key restores it when it gets a new data disk.
 - **No autohealing.** With a health check, the group makes a VM again from a new disk. A dev VM that does not come back is the Dispatcher's work (step 5).
 - **Its own service account**, not the agent VMs' account: it reads the dev pool's images, data and keys, and nothing else.
 - **Its own subnet and firewall rules**, as for the agent VMs (the section "The network"), with the inbound ssh that the people's attach needs.
 - **ssh and attach on each dev VM only for its starter.** A dev VM holds the Personal Bitbucket token of the person who started the dev environment, in a file that the run user's git reads. Each person who can log in to the VM can read that token: the attach is as the run user, and a person with sudo reads each file. So give the ssh login and the attach on each dev VM only to the person who started it. On Google Cloud, give OS Login on each instance (`roles/compute.osLogin` on the instance, not on the project or the subnet) to its starter only, and do not give `roles/compute.osAdminLogin`. A login to the dev pool for all developers lets each one read the token of each other one.
-- **The server VM's service account** calls three methods on each dev group: `instanceGroupManagers.createInstances`, `instanceGroupManagers.deleteInstances` and `instanceGroupManagers.listManagedInstances`. Give the account only these permissions, for example in a custom role: `compute.instanceGroupManagers.get` (for `listManagedInstances`) and `compute.instanceGroupManagers.update` (for `createInstances` and `deleteInstances`), with an IAM condition on the names of the dev groups, and `compute.regionOperations.get` for the wait on each operation. For the kept disks, it also needs `compute.disks.get`, `compute.disks.create`, `compute.disks.delete`, `compute.instances.get` and `compute.instances.attachDisk`, and likely `compute.disks.use` and `compute.disks.useReadOnly` (the boot disk and the kept disk of a create), with an IAM condition on the disk and instance names, as for the groups: `resource.name.extract("/disks/{name}").startsWith("env-") || resource.name.extract("/instances/{name}").startsWith("env-")`, because the Dispatcher names each VM, and so its disk, `env-<run id>`. The lookup of a disk in the region's zones needs `compute.disks.list`, and the wait `compute.zoneOperations.get`: Google checks a list on the project, not on a disk, so give these two with no condition. A list gives the names of the disks, not their data. The create with a kept disk also reads the group's instance template (`compute.instanceTemplates.get`) and makes the boot disk from its image (`compute.images.useReadOnly`). Give these two on the dev groups' templates and on the dev image only, not on the project: a template holds metadata, and the `env-` condition does not match a template or an image. The `env-` condition matches every disk and instance with that name in the project, so keep other disks and instances with names that start with `env-` out of the dev pool's project. These permissions are not proven yet: check them at the first create with a disk. Do not give `roles/compute.instanceAdmin.v1` on the project for this. The name of each group is the name of its environment kind, for example `dev-us-east1`. The group makes the VM with the dev pool's service account, so the server's account likely also needs `roles/iam.serviceAccountUser` on the dev pool's service account. This is not proven yet: check it at the first create on a real group.
+- **The server VM's service account** calls four methods on each dev group: `instanceGroupManagers.get` (the zones of the group), `instanceGroupManagers.createInstances`, `instanceGroupManagers.deleteInstances` and `instanceGroupManagers.listManagedInstances`. Give the account only these permissions, for example in a custom role:
+  - `compute.instanceGroupManagers.get` (for `get` and `listManagedInstances`) and `compute.instanceGroupManagers.update` (for `createInstances` and `deleteInstances`), with an IAM condition on the names of the dev groups. The name of each group is the name of its environment kind, for example `dev-us-east1`.
+  - `compute.regionOperations.get`, for the wait on each operation.
+  - For the data disks: `compute.disks.create`, `compute.disks.get` (the check that a VM used a disk), `compute.disks.delete`, and likely `compute.disks.use` (the group attaches the disk that the create gives it). Give them with an IAM condition on the disk names: `resource.name.extract("/disks/{name}").startsWith("data-")`. The Dispatcher names each data disk `data-<run id>`. The condition matches every disk with such a name in the project, so keep other disks with such names out of the dev pool's project.
+  - `compute.disks.list` (the lookup of a disk in the region's zones) and `compute.zoneOperations.get` (the wait on a disk's operation), with no condition. Google checks a list on the project, not on a disk. A list gives the names of the disks, not their data.
+  - Likely `roles/iam.serviceAccountUser` on the dev pool's service account, because the group makes the VM with that account.
+
+  Do not give `roles/compute.instanceAdmin.v1` on the project for this. No check on Google Cloud proved these yet: the disk permissions, `compute.disks.use`, the condition on `compute.disks.create` and `roles/iam.serviceAccountUser`. The test of the reference script proves only the calls that it makes. Check them at the first create on a real group.
 - **git 2.38 or later** on the dev VM's image. The restore of a save on a branch that moved after the save uses `git merge-tree --write-tree`, which came in git 2.38.
 
-The reference script [`environment-vm`](../factory/reference/environment-vm) makes and deletes the instance `{vm}` in the group of the kind, and deletes the kept disk `{disk}`. A create with a kept disk makes the boot disk in the kept disk's zone, waits until the VM runs, and then attaches the kept disk. It fails when the region does not have the kept disk, or when the VM is in another zone. When the kept disk's zone has no capacity, Google does not make the VM, and the group keeps the VM in that zone and tries again for ever. The create with the disk then fails, and says that the VM does not run in the zone of the disk. A create with no kept disk removes from the group a VM that Google did not make (its read answers 404) when the region has its boot disk and no VM used that disk. Then it deletes the boot disk of the VM's name that no VM used, and makes the VM in a zone that the group chooses. A VM that Google made, and a VM whose boot disk a VM used, stay in the group. A disk delete of a disk that the region does not have exits 0. Each command ends in at most 570 seconds: a create that is not done then fails, and the Dispatcher runs it again. It calls the Compute Engine API with `curl` and the server VM's token from the metadata server. The Dispatcher's image has `curl`, and it has no `gcloud`. It waits for Google's operation. A create exits 0 when the group already has the instance, and a delete exits 0 when the group does not have it. A lookup that fails is a failure, not an absent instance. Step 2 of the install copies it to `/etc/solid-trace-factory/environment-vm`, and the reference `docker-compose.yml` mounts it in the Dispatcher's container. Set:
+The reference script [`environment-vm`](../factory/reference/environment-vm) makes and deletes the instance `{vm}` in the group of the kind, and deletes the data disk `{disk}`. It calls the Compute Engine API with `curl` and the server VM's token from the metadata server. The Dispatcher's image has `curl`, and it has no `gcloud`. It waits for each of Google's operations. Each command ends in at most 570 seconds: a command that is not done then fails, and the Dispatcher runs it again. A lookup that fails is a failure, not an absent instance or disk. Step 2 of the install copies it to `/etc/solid-trace-factory/environment-vm`, and the reference `docker-compose.yml` mounts it in the Dispatcher's container.
+
+- **The create** makes the data disk `{data_disk}` when the region does not have it. The new disk is empty, in the zone of the group that the disk's name gives: its `cksum` modulo the count of zones. So new disks go to each zone. The create gives the disk to the group in the VM's per-instance configuration (device name `data`, auto-delete `NEVER`). So the group makes the VM in the disk's zone. Then the create waits until Google made the VM, and exits 0. A create of a VM that Google made exits 0 at once.
+- **No Spot capacity in the disk's zone.** Google may not make the VM in about 2 minutes, or its last try may have only errors that say the zone has no capacity. Then the group keeps the VM and tries again. These errors are `ZONE_RESOURCE_POOL_EXHAUSTED`, `ZONE_RESOURCE_POOL_EXHAUSTED_WITH_DETAILS`, `REGION_RESOURCE_POOL_EXHAUSTED_WITH_DETAILS`, `POOL_CAPACITY_INSUFFICIENT` and each code with `STOCKOUT` (the function `capacity` of the script).
+  - A disk that a VM used holds the person's files, so it stays in its zone. The create fails with an error that starts `waiting for Spot capacity in <zone>`, which the Run's reason shows. The Dispatcher runs the create again each minute until Google made the VM, or until the start wait ends. The person can stop the dev environment and start it with `--fresh`, which gets a new disk.
+  - A new disk that no VM used is empty. The create removes the VM from the group and deletes the disk. Then it makes the disk and the VM in the next zone of the group.
+  - Each other error of the last try fails the create with the error's codes, and the create does not move the disk.
+  - A create that is not done in 570 seconds fails with the codes of the errors that it saw.
+- **The delete** removes the VM from the group and waits until the group no longer has it: then the data disk is free for the next VM, and the group deleted the boot disk. A delete of a VM that the group does not have exits 0.
+- **The disk delete** deletes the data disk `{disk}` in a zone of the region. A disk delete of a disk that the region does not have exits 0.
+
+Set:
 
 ```sh
-DISPATCHER_ENVIRONMENT_CREATE=/etc/solid-trace-factory/environment-vm create {vm} {kind} {previous_disk}
+DISPATCHER_ENVIRONMENT_CREATE=/etc/solid-trace-factory/environment-vm create {vm} {kind} {data_disk}
 DISPATCHER_ENVIRONMENT_DELETE=/etc/solid-trace-factory/environment-vm delete {vm} {kind}
 DISPATCHER_ENVIRONMENT_DISK_DELETE=/etc/solid-trace-factory/environment-vm delete-disk {disk} {kind}
 FACTORY_ENVIRONMENT_POOLS=dev-us-east1=us-east1 dev-us-west1=us-west1
+FACTORY_ENVIRONMENT_DATA_DISK_TYPE=pd-balanced
+FACTORY_ENVIRONMENT_DATA_DISK_SIZE=100
 ```
 
-`FACTORY_ENVIRONMENT_POOLS` gives the region of each kind's group. With `gcloud` in your own image, the same commands are:
+`FACTORY_ENVIRONMENT_POOLS` gives the region of each kind's group. `FACTORY_ENVIRONMENT_DATA_DISK_TYPE` and `FACTORY_ENVIRONMENT_DATA_DISK_SIZE` (in GB) give the type and the size of a new data disk; the values above are the defaults. A change applies to new disks only. With `gcloud` in your own image, the same steps are:
 
 ```sh
-gcloud compute instance-groups managed create-instance dev-us-east1 --instance={vm} --region=us-east1
-# With a kept disk: the boot disk in the kept disk's zone, the VM on it, and the kept disk after the VM runs.
-gcloud compute disks create {vm} --zone=<the disk's zone> --image=<the template's image>
+gcloud compute disks create {data_disk} --zone=<a zone of the group> --type=pd-balanced --size=100GB
 gcloud compute instance-groups managed create-instance dev-us-east1 --instance={vm} --region=us-east1 \
-  --stateful-disk=device-name=<the boot disk's device name>,source=<the URL of the disk {vm}>,auto-delete=never
-gcloud compute instances attach-disk {vm} --zone=<the disk's zone> --disk={previous_disk} \
-  --device-name=previous --mode=ro
+  --stateful-disk=device-name=data,source=projects/<project>/zones/<the zone>/disks/{data_disk},auto-delete=never
 gcloud compute instance-groups managed delete-instances dev-us-east1 --instances={vm} --region=us-east1
 gcloud compute disks delete {disk} --zone=<the disk's zone> --quiet
 ```
 
-`gcloud` does not exit 0 for an instance that the group already has, or does not have, or for a disk that is not there: wrap it so that these exit 0.
+`gcloud` does not exit 0 for a disk or an instance that is already there, or for one that is not there: wrap it so that these exit 0, and so that a create waits for the VM and does not move a disk that a VM used.
+
+## Two Organizations on one server VM
+
+One server VM can run the factories of two Organizations. A Dispatcher serves one Organization only, so each Organization gets its own Dispatcher, Nomad namespace, node pool, Squid port, allowlist, agent VM tag and agent VMs. The two factories share the Nomad server, the Squid process and the Nomad Autoscaler.
+
+These steps add a second Organization to a server VM whose first factory works. The first factory changes in three places: the scope of its Nomad token (step 1), its Squid rule (step 2) and the Autoscaler (step 7: its Nomad policy, its Prometheus block and a restart). Do the steps in this order. Do the checks after steps 1 and 2: a mistake there stops the Runs of the first Organization.
+
+| Part | The first Organization | The second Organization |
+|---|---|---|
+| The Dispatcher | `/opt/solid-trace-factory`, port 7600 | `/opt/solid-trace-factory-<second-org>`, port 7610 |
+| The Nomad namespace | `default` | `<second-org>` |
+| The node pools | Its machine kinds | `<second-org>-large` |
+| The Squid port | 3128 | 3129 |
+| The allowlist | `/etc/squid/factory/allowlist.txt` | `/etc/squid/factory-<second-org>/allowlist.txt` |
+| The agent VM tag | `factory-agent` | `factory-agent-<second-org>` |
+| The scaling policy | Not changed | The Prometheus policy, from no VM |
+
+The placeholders are:
+
+- `<second-org>`: a short name that you choose for the second factory, such as the slug of the Organization.
+- `<first-pool>`: a node pool of the first Organization, such as `standard`.
+- `<server-ip>`: the address of the first Dispatcher's `DISPATCHER_LISTEN`. It is the server VM's private address.
+- `<server-tailnet-ip>`: the host of the first Organization's Dispatcher URL in Settings → Instance. Console's VM and the engineers reach the server VM at this address. It can be the same as `<server-ip>`.
+
+The first Dispatcher stays in the namespace `default`. A move to a new namespace changes its configuration and its running jobs, and it adds no separation.
+
+You need: an Admin of the second Organization, with Agent sessions turned on; an Instance admin for step 9; and Console and the first Dispatcher on a release that has a Dispatcher URL for each Organization in Settings → Instance (see [Operate](#operate) for the upgrade). The second Dispatcher uses the same release.
+
+### What the namespace separates
+
+The namespace separates the jobs of the two Dispatchers:
+
+- Job IDs are unique inside a namespace only. The two Dispatchers can use the same job names.
+- Each Dispatcher watches the allocations of its own namespace only.
+- A Dispatcher refuses the workload identity of a wrapper from the other namespace. So the wrapper of a Run of one Organization cannot get the secrets of a Run of the other Organization.
+- Each Dispatcher sees each Nomad node. When a node goes down, a Dispatcher marks only its own Executions as lost.
+
+The namespace does not separate the machines. Nodes belong to the cluster, and the node pool separates the machines. A Dispatcher sends jobs only to the kinds of its `DISPATCHER_MACHINE_KINDS`, and a Factory file that names another kind fails. Nomad Community 2.0.5 accepts a job in one namespace that names a node pool of the other Organization (a test on a Nomad dev agent). Then the Dispatcher's machine kinds are the only guard. That is acceptable, because the Nomad tokens stay on the server VM, and root on that VM already controls both factories. Item 4 of step 1 tests your own Nomad server.
+
+### 1. Nomad
+
+Run these commands on the server VM with the management token.
+
+1. Make the namespace and the node pool. A file `<second-org>-large.pool.hcl` has `node_pool "<second-org>-large" { description = "The machine kind of the second Organization" }`:
+
+   ```sh
+   nomad namespace apply -description "The second Organization" <second-org>
+   nomad node pool apply <second-org>-large.pool.hcl
+   ```
+
+2. Make the second Dispatcher's token. Copy [`nomad/dispatcher-policy.hcl`](../factory/reference/nomad/dispatcher-policy.hcl) to `dispatcher-<second-org>-policy.hcl`, and change `namespace "default"` to `namespace "<second-org>"`. Then run:
+
+   ```sh
+   nomad acl policy apply factory-dispatcher-<second-org> dispatcher-<second-org>-policy.hcl
+   nomad acl token create -name factory-dispatcher-<second-org> -policy factory-dispatcher-<second-org> -type client
+   ```
+
+3. Check the first Dispatcher's token:
+
+   ```sh
+   NOMAD_TOKEN=<the first Dispatcher's DISPATCHER_NOMAD_TOKEN> nomad acl token self
+   nomad acl policy info factory-dispatcher
+   ```
+
+   The token must have the type `client`, and its policies must name the namespace `default` only. A `management` token, or a policy with `namespace "*"`, lets the first Dispatcher stop the jobs of the second. In that case, do these steps:
+
+   1. Make a new token with the reference policy (step 2 of the install).
+   2. Set it as `DISPATCHER_NOMAD_TOKEN` in `/etc/solid-trace-factory/dispatcher.env`.
+   3. In `/opt/solid-trace-factory`, run `SOLIDTRACE_VERSION=<the first Dispatcher's release> docker compose up -d --force-recreate dispatcher`. Without the release, Compose uses `latest`, and the first Dispatcher can move to a release that its agent VM image does not have.
+   4. Start a Run of the first Organization, and check that it runs.
+   5. Check that no other service uses the old token, for example the Autoscaler in `/etc/solid-trace-factory/autoscaler.env`. This shows the accessor id of the Nomad token of each env file, and does not show the tokens:
+
+      ```sh
+      (
+        for f in $(sudo find /etc/solid-trace-factory -name '*.env'); do
+          for name in NOMAD_TOKEN DISPATCHER_NOMAD_TOKEN; do
+            token=$(sudo sed -n "s/^$name=//p" "$f")
+            [ -z "$token" ] || echo "$f $name $(NOMAD_TOKEN="$token" nomad acl token self | grep 'Accessor ID')"
+          done
+        done
+      )
+      ```
+
+      If a line shows the accessor id of the old token (the `nomad acl token self` at the start of this item shows it), give that service a new token first. For the Autoscaler, make a token as in step 1 of [Set up the Autoscaler](#set-up-the-autoscaler), set it as `NOMAD_TOKEN` in its env file, and run `docker compose up -d --force-recreate autoscaler` in its directory.
+   6. Delete the old token with `nomad acl token delete <accessor id>`. Never delete the management token of `nomad acl bootstrap`.
+
+4. Test the node pools. Put this job in a file `pool-test.nomad.hcl`. No node has the name of its constraint, so Nomad runs nothing:
+
+   ```hcl
+   job "pool-test" {
+     namespace = "<second-org>"
+     type      = "batch"
+     node_pool = "<first-pool>"
+
+     constraint {
+       attribute = "${node.unique.name}"
+       value     = "no-such-node"
+     }
+
+     group "test" {
+       task "test" {
+         driver = "raw_exec"
+         config {
+           command = "/bin/true"
+         }
+         resources {
+           cpu    = 10
+           memory = 16
+         }
+       }
+     }
+   }
+   ```
+
+   Submit it with the token of item 2, and then remove it:
+
+   ```sh
+   NOMAD_TOKEN=<the token of item 2> nomad job run -detach pool-test.nomad.hcl
+   NOMAD_TOKEN=<the token of item 2> nomad job stop -purge -namespace <second-org> pool-test
+   ```
+
+   Write down the Nomad version and whether Nomad refused the job. If Nomad accepts it, the Dispatcher's machine kinds are the only guard (see "What the namespace separates").
+
+### 2. Squid
+
+Squid gets a second port, and each port allows only the hosts of its own allowlist. A mistake in this step stops the Runs of the first Organization.
+
+1. Make the second allowlist from the reference allowlist, not from the first Organization's edited list. The reference list has `.github.com`, which covers `api.github.com`:
+
+   ```sh
+   install -d -o 10001 -g 10001 -m 755 /etc/squid/factory-<second-org>
+   install -d -m 755 /etc/solid-trace-factory/<second-org>
+   cp factory/reference/squid/allowlist.txt /etc/solid-trace-factory/<second-org>/default-allowlist.txt
+   cp factory/reference/squid/allowlist.txt /etc/squid/factory-<second-org>/allowlist.txt
+   chown 10001:10001 /etc/squid/factory-<second-org>/allowlist.txt
+   ```
+
+2. Edit `/etc/squid/squid.conf`. Change the line `http_port 3128` to these two lines:
+
+   ```
+   http_port 3128 name=first
+   http_port 3129 name=second
+   ```
+
+   Add these three lines after the line `acl allowlist dstdomain ...`:
+
+   ```
+   acl in_first myportname first
+   acl in_second myportname second
+   acl second_allowlist dstdomain -n "/etc/squid/factory-<second-org>/allowlist.txt"
+   ```
+
+   Change the line `http_access allow agent_net allowlist` to the two lines below. Without this change, a request on port 3129 matches the first Organization's allowlist.
+
+   ```
+   http_access allow agent_net in_first allowlist
+   http_access allow agent_net in_second second_allowlist
+   ```
+
+   Keep the `solidtrace_*` lines: the agent VMs of both Organizations upload to the same SolidTrace ingest. If the second Organization's agent VMs are in another subnet, add the line `acl agent_net src <their subnet>`.
+
+3. Check the file, and then load it. Do not restart Squid: a restart drops the open connections of the first Organization's Runs, and a reconfigure keeps them.
+
+   ```sh
+   squid -k parse
+   squid -k reconfigure
+   ```
+
+4. Make Squid reload when the second allowlist changes. Put this file at `/etc/systemd/system/squid-allowlist-<second-org>.path`. It starts the reload service of the install, `squid-allowlist.service`:
+
+   ```ini
+   [Unit]
+   Description=Watch the Squid allowlist of the second Organization
+
+   [Path]
+   PathChanged=/etc/squid/factory-<second-org>/allowlist.txt
+   Unit=squid-allowlist.service
+
+   [Install]
+   WantedBy=multi-user.target
+   ```
+
+   Then run `systemctl daemon-reload` and `systemctl enable --now squid-allowlist-<second-org>.path`.
+
+5. Start a Run of the first Organization, and check that it gets to its hosts. Each request that Squid refuses is a `TCP_DENIED` line in `/var/log/squid/access.log`.
+
+### 3. The second Dispatcher
+
+The second Dispatcher is a Compose project of its own. So a `docker compose` command in the directory of one Dispatcher never changes the other Dispatcher.
+
+1. An Admin of the second Organization makes **The Dispatcher's token** ([step 5 of the install](#5-make-the-dispatchers-token-in-solidtrace)).
+2. Copy [`docker-compose.yml`](../factory/reference/docker-compose.yml) to `/opt/solid-trace-factory-<second-org>/docker-compose.yml`, and change these four lines:
+
+   ```yaml
+   name: solid-trace-factory-<second-org>
+       env_file: /etc/solid-trace-factory/<second-org>/dispatcher.env
+         - /etc/squid/factory-<second-org>:/etc/squid/factory-<second-org>
+         - /etc/solid-trace-factory/<second-org>/default-allowlist.txt:/etc/solid-trace-factory/<second-org>/default-allowlist.txt:ro
+   ```
+
+   The project name gives the second Dispatcher its own data volume, `solid-trace-factory-<second-org>_dispatcher-data`. The container mounts only the directory of the second allowlist, so it cannot write the first allowlist. The directory is next to `/etc/squid/factory`, not in it, so the first Dispatcher cannot write the second allowlist.
+3. Copy [`dispatcher.env.example`](../factory/reference/dispatcher.env.example) to `/etc/solid-trace-factory/<second-org>/dispatcher.env`, with mode 600, and set these values:
+
+   ```sh
+   DISPATCHER_SOLIDTRACE_URL=<the same as the first Dispatcher>
+   DISPATCHER_SOLIDTRACE_INGEST_URL=<the same as the first Dispatcher>
+   DISPATCHER_SOLIDTRACE_TOKEN=<the token of item 1>
+   DISPATCHER_ENCRYPTION_KEY=<a new key, from openssl rand -base64 32>
+   DISPATCHER_LISTEN=<server-ip>:7610
+   DISPATCHER_WRAPPER_URL=http://<server-ip>:7610
+   DISPATCHER_NOMAD_ADDR=<the same as the first Dispatcher>
+   DISPATCHER_NOMAD_TOKEN=<the token of step 1, item 2>
+   DISPATCHER_NOMAD_NAMESPACE=<second-org>
+   DISPATCHER_MACHINE_KINDS=<second-org>-large=<memory in MB>
+   DISPATCHER_SQUID_ALLOWLIST=/etc/squid/factory-<second-org>/allowlist.txt
+   DISPATCHER_DEFAULT_ALLOWLIST=/etc/solid-trace-factory/<second-org>/default-allowlist.txt
+   DISPATCHER_SQUID_RELOAD=true
+   ```
+
+   Delete the lines `DISPATCHER_WEBHOOK_LISTEN` and `DISPATCHER_WEBHOOK_URL`. The first Dispatcher's webhook listener uses port 7601, so 7601 is not free. This guide gives the second Dispatcher no webhooks and no environment kind. Keep a copy of the new encryption key away from the VM.
+4. Start the second Dispatcher with the release of the first Dispatcher:
+
+   ```sh
+   cd /opt/solid-trace-factory-<second-org>
+   SOLIDTRACE_VERSION=<the first Dispatcher's release> docker compose up -d
+   docker compose logs dispatcher
+   curl http://<server-ip>:7610/api/v1/status
+   ```
+
+   The log shows "the Dispatcher serves the private listener" with `<server-ip>:7610`.
+
+### 4. The firewall
+
+Give the second Organization's agent VMs the tag `factory-agent-<second-org>`. Do not give them the tag `factory-agent`: that tag reaches the ports 3128 and 7600. The rules are the rules of [The network](#the-network), with the ports of the second Organization:
+
+```sh
+gcloud compute firewall-rules create factory-agent-<second-org>-egress-allow --network=factory --direction=EGRESS \
+  --priority=1000 --action=ALLOW --rules=tcp:3129,tcp:4647,tcp:7610 \
+  --destination-ranges=<server-ip>/32 --target-tags=factory-agent-<second-org>
+gcloud compute firewall-rules create factory-agent-<second-org>-egress-deny --network=factory --direction=EGRESS \
+  --priority=2000 --action=DENY --rules=all --destination-ranges=0.0.0.0/0 --target-tags=factory-agent-<second-org>
+gcloud compute firewall-rules create factory-agent-<second-org>-ssh-iap --network=factory --direction=INGRESS \
+  --priority=1000 --action=ALLOW --rules=tcp:22 --source-ranges=35.235.240.0/20 --target-tags=factory-agent-<second-org>
+gcloud compute firewall-rules create factory-server-from-agents-<second-org> --network=factory --direction=INGRESS \
+  --priority=1000 --action=ALLOW --rules=tcp:3129,tcp:4647,tcp:7610 \
+  --source-tags=factory-agent-<second-org> --target-tags=factory-server
+```
+
+### 5. Console's VM and the engineers' machines
+
+Console's server and each engineer's machine reach the second Dispatcher at `http://<server-tailnet-ip>:7610`. Allow port 7610 at each place where you allow 7600: in your VPN or tailnet rules, and in the cloud firewall. `--rules` replaces the whole list of ports of the rule. So first read the list with `gcloud compute firewall-rules describe factory-server-from-solidtrace`, and keep each port that it has. With the rules of [The network](#the-network), run:
+
+```sh
+gcloud compute firewall-rules update factory-server-from-solidtrace --rules=tcp:7600,tcp:7610
+```
+
+From Console's VM, check the API: `curl http://<server-tailnet-ip>:7610/api/v1/status`.
+
+### 6. The agent VM image
+
+Bake the image with the same recipe as the first image ([step 9 of the install](#9-bake-the-agent-vm-image-and-start-the-agent-vms)), with the second Squid port:
+
+```sh
+FACTORY_PROXY_URL=http://<server-ip>:3129 FACTORY_DISPATCHER_HOST=<server-ip> \
+FACTORY_BIN_DIR=/tmp/factory-bin ./agent-vm.sh
+```
+
+Your image pipeline installs Docker and Nomad, as for the first image. It also installs the tools of the second Organization's repository, so that a Run does not download them through Squid. For example, the SolidTrace repository needs mise with the tools of its `mise.toml` (Ruby, Bun, Go and Rust), the Docker images that `bin/dev` starts (ClickHouse and MinIO), and Chromium for the Playwright flows.
+
+### 7. The instance template, the MIG and the Autoscaler
+
+1. Make a template and a MIG as in [The instance template](#the-instance-template), with the tag of step 4 and the image of step 6. This example makes Spot VMs of the type `e2-standard-8` (8 vCPU and 32 GB). Check the size with the first Runs.
+
+   ```sh
+   gcloud compute instance-templates create factory-agent-<second-org>-large-spot \
+     --machine-type=e2-standard-8 --image=factory-agent-<second-org>-image --image-project=PROJECT \
+     --network=factory --subnet=factory --no-address --tags=factory-agent-<second-org> \
+     --service-account=factory-agent@PROJECT.iam.gserviceaccount.com --no-scopes \
+     --provisioning-model=SPOT --instance-termination-action=DELETE --preemption-notice-duration=120s
+   gcloud compute instance-groups managed create factory-agents-<second-org>-large \
+     --template=factory-agent-<second-org>-large-spot --size=0 --zone=europe-west1-b
+   ```
+
+   Each VM has [`nomad/client.hcl`](../factory/reference/nomad/client.hcl) at `/etc/nomad.d/client.hcl`, with `node_pool = "<second-org>-large"`, and an introduction token, as in step 9 of the install.
+2. Use [the Prometheus policy](#the-prometheus-policy), so that the pool has no VM when no Run works. Copy [`autoscaler/prometheus/standard.hcl`](../factory/reference/autoscaler/prometheus/standard.hcl) to `/etc/nomad-autoscaler/policies/<second-org>-large.hcl`. Set the policy's name to `factory-<second-org>-large`, `machine_kind` in the query and `node_pool` to `<second-org>-large`, `mig_name` to `factory-agents-<second-org>-large`, `project` to your project, `zone` to the zone of the MIG, `min` to 0 and `max` to 2. Then do steps 1, 2, 4 and 5 of the Prometheus policy, with the targets `<server-ip>:7600` and `<server-ip>:7610` in `prometheus.yml`. The policies of the first Organization's kinds do not change.
+3. Let the Autoscaler read the jobs of the new namespace. Do not apply the repository's [`nomad/autoscaler-policy.hcl`](../factory/reference/nomad/autoscaler-policy.hcl) over the deployed policy, because the deployed rules can have changes that the file does not have. Write the deployed rules (the lines after `Rules` in the output of `nomad acl policy info`) to a file, and look at it:
+
+   ```sh
+   nomad acl policy info -no-color factory-autoscaler | sed '1,/^Rules$/d' > autoscaler-policy.hcl
+   ```
+
+   Add this block to the file:
+
+   ```hcl
+   namespace "<second-org>" {
+     capabilities = ["list-jobs", "read-job"]
+   }
+   ```
+
+   Apply the policy again, and restart the Autoscaler in its directory. The Autoscaler's token keeps the policy's name, so it gets the change:
+
+   ```sh
+   nomad acl policy apply factory-autoscaler autoscaler-policy.hcl
+   docker compose restart autoscaler
+   ```
+
+4. If you gave the server VM's service account its rights on each group, and not on the project, give it the same rights on the new group.
+
+### 8. The Claude accounts
+
+The second Dispatcher can use the same Claude subscription accounts as the first. For each account, make a new token with `claude setup-token`. Do not copy the first Dispatcher's token: with a token for each Dispatcher, you can revoke the token of one Dispatcher, and the other Dispatcher keeps working.
+
+```sh
+cd /opt/solid-trace-factory-<second-org>
+docker compose exec dispatcher dispatcher accounts add alice@example.com    # paste the new token, then press Enter
+```
+
+Each Dispatcher keeps its own list of accounts and its own count of live Executions. So shared accounts have these risks:
+
+- A Dispatcher picks the account with the fewest of its own live Executions. It does not see the Executions of the other Dispatcher, so it can put a Run on an account that the other Dispatcher already uses.
+- A Dispatcher knows that an account is at its usage limit only after one of its own Executions hits the limit. So after a Run of the first Organization hits a limit, the next Run of the second Organization on that account hits it too. Then `DISPATCHER_AT_ACCOUNT_LIMIT` applies as usual.
+- The Runs of the two Organizations use the same usage limits. So the Runs of the first Organization can get to a limit sooner.
+
+With accounts of its own, the second Organization has none of these risks.
+
+### 9. Console
+
+An Instance admin opens **Settings → Instance**. Under **Factory Dispatchers**, in the row of the second Organization, set **Dispatcher URL** to `http://<server-tailnet-ip>:7610`. Leave **Dispatcher public webhook URL** empty. The row shows the status of the second Dispatcher.
+
+### 10. The Project
+
+An Admin of the second Organization connects the forge and a Project, as in [step 10 of the install](#10-connect-the-forge-and-a-project). For a GitHub repository, that step tells which token to make, with which permissions, and why a Run cannot change `.github/workflows`. The first verb gives the second Dispatcher's URL:
+
+```sh
+solidtrace connections set github-main --kind github --dispatcher http://<server-tailnet-ip>:7610 < github-token-file
+solidtrace projects set <project> --repository github.com/<owner>/<name> --connection github-main
+```
+
+GitHub accepts the work-in-progress refs `refs/agent-wip/<run>`, so `DISPATCHER_WIP_REFS` needs no change. The CLI keeps the last `--dispatcher` URL. A person in both Organizations gives `--dispatcher` again when they change to the other Organization.
+
+To check the second factory, start a Run of the Project (`solidtrace start --project <project> "..."`). `nomad job status -namespace <second-org>` shows its job.
+
+### Operate two factories
+
+- **Upgrade** each Dispatcher in its own directory, as [Operate](#operate) says. Then bake the agent VM image of that Organization.
+- **Back up** both volumes, `solid-trace-factory_dispatcher-data` and `solid-trace-factory-<second-org>_dispatcher-data`, and both encryption keys.
+- **Stop one factory** with `docker compose stop` in the directory of its Dispatcher.
+- **One VM for both.** An outage of Nomad, Squid or the server VM stops the Runs of both Organizations. Root on the server VM can read the secrets of both factories: the Claude tokens, the forge tokens, and both SQLite files and keys.
 
 ## Operate
 
 - **Upgrade:** set `SOLIDTRACE_VERSION` to the new release. Copy the new release's `factory/reference/environment-vm` to `/etc/solid-trace-factory/environment-vm` (`install -m 755 factory/reference/environment-vm /etc/solid-trace-factory/environment-vm`): the reference `docker-compose.yml` mounts it in the Dispatcher's container, also when you have no environment kind, and Docker makes a directory at a mount path that has no file. Then run `docker compose pull && docker compose up -d`. The Dispatcher changes its database by itself. Bake a new agent VM image with the same release's archives.
   For the first release after v0.28.0, upgrade the Dispatcher and the agent VM image together. In that release, the wrapper's report names its files in the field `artifacts`, not `evidence`. A wrapper and a Dispatcher of different releases refuse the reports of each other.
   For the first release after v0.29.3, bake the agent VM image again after you upgrade the Dispatcher. An older wrapper does not give the agent the [MCP servers](#mcp-servers-in-runs) of the Factory file: the Dispatcher fails each Run whose Factory file has an MCP server until the image has the new wrapper.
+  For the release with `hc attach` (see [The take-over setting](#the-take-over-setting)), bake the agent VM image again after you upgrade the Dispatcher. Change a `DISPATCHER_TAKE_OVER_ATTACH` that ends with `hc connect` to `-t ... hc attach {terminal}`. The Dispatcher now makes the attach command, with the VM and the zone from Nomad and the run user from the wrapper. A take-over on an older wrapper's VM has no attach command, and an older image refuses `hc attach`. The upgrade also clears the attach command of each Execution that started before it, because the older wrapper sent that command, not your template. So `solidtrace attach` cannot attach to a take-over or a dev environment that runs during the upgrade. Tell the people to stop each such dev environment (`solidtrace stop RUN_ID`) and start a new one: the stop saves the work that they did not commit, and the new dev environment restores it. A CLI of this release runs only an attach command from a Dispatcher of its release: with an older Dispatcher, it prints the command and does not run it.
   For the release with [Run Logs](#run-logs), bake the agent VM image again after you upgrade the Dispatcher: the image installs Vector, and the Run Logs of an older wrapper are not sent (a `logs_not_sent` event says why). Add `[logs]` to a Factory file only after the Dispatcher runs that release: an older Dispatcher refuses the unknown key `logs`, and then each Run of that repository fails at its start.
 - **Back up:** the Docker volume `solid-trace-factory_dispatcher-data` (the SQLite file) and the encryption key. Without the key, the secrets in the database are lost.
 - **Stop all work:** stop a Run with `solidtrace stop RUN_ID`, or the whole factory with `docker compose stop`.
-- **Turn the factory off:** clear the Dispatcher URL in Settings → Instance, and stop the Dispatcher. A SolidTrace install is as it was before.
+- **Turn the factory off:** clear the Organization's Dispatcher URL in Settings → Instance, and stop the Dispatcher. A SolidTrace install is as it was before.
 - **Logs:** the Dispatcher writes its own events as Logs in the Agent Project (file `dispatcher`), and its process log to `docker compose logs dispatcher`.
 
 ## The settings
 
 [`dispatcher.env.example`](../factory/reference/dispatcher.env.example) lists each setting of the Dispatcher with its meaning. `dispatcher accounts` and `dispatcher version` are the two commands of the binary, and the image's entry point runs them.
+
+### The take-over setting
+
+`DISPATCHER_TAKE_OVER_ATTACH` is the command that attaches a person to the terminal of a take-over or of a dev environment. `solidtrace take-over`, `solidtrace start --interactive`, `solidtrace env start` and `solidtrace attach` run it on the person's computer with `sh -c`, and `get_run` and the Run page show it. The Dispatcher makes it for each Execution from the template, with these names:
+
+- `{vm}`: the VM, as Nomad names the node of the Execution's allocation.
+- `{zone}`: the VM's zone, the node's `platform.gce.zone` attribute in Nomad. Off GCE, it is empty.
+- `{run_user}`: the run user.
+- `{terminal}`: the hc terminal, `take-over` or `shell` (a dev environment).
+
+The person runs the command on their computer, so the agent must not choose what it does or where it connects. The agent's run user is in the `docker` group, so an agent can become root on its VM and send the wrapper's calls with the VM's workload identity. So the command comes from your template only, and the Dispatcher takes the VM and the zone from Nomad, for the allocation that holds the caller's workload identity. The wrapper sends only the run user. The Dispatcher refuses a run user that is not only letters, digits, `.`, `_` and `-`, or that has more than 255 of them. Root on a VM can change the attributes that its Nomad client reports, such as the zone. So when Nomad gives a VM or a zone that is not such a name, the Execution has no attach command. The CLI runs the command only when it reaches the Dispatcher over `https`, on the person's own computer, or over the tailnet with no proxy: over plain `http` on another network or through a proxy (`HTTP_PROXY`), a person who can change the traffic can change the command. For any other Dispatcher URL, the CLI prints the command and says why. A headless Execution has no terminal and no command.
+
+Put `{zone}` and `{run_user}` only in an argument, such as `--zone {zone}` or `sudo -u {run_user}`, never in a host name such as `{vm}.{zone}.example.com`. Root on a pooled VM can change the zone that the node reports, and the wrapper sends the run user. In a host name, the agent could then choose the host that the person connects to.
+
+The default is `ssh -t {vm} sudo -u {run_user} hc attach {terminal}`. On Google Cloud, the agent VMs have no public address, and their names and zones change. Use IAP:
+
+```
+DISPATCHER_TAKE_OVER_ATTACH=gcloud compute ssh {vm} --project PROJECT --zone {zone} --tunnel-through-iap --strict-host-key-checking=no -- -t sudo -u {run_user} hc attach {terminal}
+```
+
+- `-t` is necessary: `hc attach` needs a terminal.
+- `--strict-host-key-checking=no` is a correct addition: a Spot VM comes back with new host keys, and the IAP tunnel already authenticates the connection to the VM.
+- A person who uses the Herdr app adds the VM with `hc machine add --via` and the same command, with `hc connect` in place of `hc attach {terminal}`. `hc connect` speaks the hc protocol, and shows nothing in a terminal.
+
+The image's take-over rule lets the access group run exactly `hc attach take-over`, `hc attach shell` and `hc connect` as the run user (see the [recipe's guide](../factory/image/README.md#the-take-over-rule)).

@@ -157,6 +157,40 @@ type Runner struct {
 	keepSessions bool
 	realHC       string
 	inAllocation []string
+	notMounted   bool
+}
+
+// NoDataDiskMount gives the wrappers of the next Executions a VM whose
+// workspace and home are not mount points, as on a dev VM whose data disk
+// is not mounted. Else the machine's mountinfo lists them, as a dev VM's
+// data disk does.
+func (r *Runner) NoDataDiskMount() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.notMounted = true
+}
+
+func (r *Runner) mount(dirs ...string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.notMounted {
+		dirs = nil
+	}
+	path := filepath.Join(r.MachineRoot(), "proc", "self", "mountinfo")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o644)
+	if err != nil {
+		return err
+	}
+	for _, dir := range dirs {
+		if _, err := fmt.Fprintf(f, "1 1 0:1 / %s rw - ext4 /dev/data rw\n", dir); err != nil {
+			f.Close()
+			return err
+		}
+	}
+	return f.Close()
 }
 
 func (r *Runner) InAllocation(execution string) {
@@ -310,14 +344,7 @@ func newRunner(e *Env, runUser *user.User) (*Runner, error) {
 			return nil, err
 		}
 	}
-	if err := os.MkdirAll(r.PreviousDisk(), 0o755); err != nil {
-		return nil, err
-	}
-	mount := "#!/bin/sh\nprintf '%s\\n' \"$*\" >>'" + r.Mounts() + "'\n" +
-		"[ \"$1 $2\" != '-t tmpfs' ] || exit 0\n" +
-		"for target; do :; done\n" +
-		"cp -R '" + r.PreviousDisk() + "/.' \"$target\"\n"
-	if err := os.WriteFile(filepath.Join(r.bin, "mount"), []byte(mount), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(r.bin, "mount"), []byte("#!/bin/sh\n"), 0o755); err != nil {
 		return nil, err
 	}
 	if r.key, err = rsa.GenerateKey(rand.Reader, 2048); err != nil {
@@ -379,9 +406,13 @@ func (r *Runner) Agent(lines ...string) {
 	r.scripts = append(r.scripts, f.Name())
 }
 
+// VM and Zone are the fake Runner's names of the machine of an Execution
+// and of its zone.
 func VM(execution string) string { return "agent-vm-" + execution }
 
-const TakeOverAttach = "docker exec -i -u engineer {vm} sudo -u {run_user} hc connect"
+const Zone = "us-central1-a"
+
+const TakeOverAttach = "docker exec -it -u engineer {vm} sudo -u {run_user} hc attach {terminal}"
 
 func Workload(execution string) string { return "fake-runner:" + execution }
 
@@ -448,9 +479,6 @@ func (r *Runner) Dispatch(ctx context.Context, x dispatcher.RunnerExecution) (st
 		fakehc.EnvDir + "=" + r.TakeOver.Dir(),
 		wrapper.EnvMachineRoot + "=" + r.MachineRoot(),
 		wrapper.EnvMount + "=" + filepath.Join(r.bin, "mount"),
-		wrapper.EnvPreviousDisk + "=" + r.PreviousDisk(),
-		wrapper.EnvVM + "=" + VM(x.Execution),
-		wrapper.EnvTakeOverAttach + "=" + TakeOverAttach,
 		wrapper.EnvWorkspace + "=" + r.Workspace(x.Execution),
 		wrapper.EnvHome + "=" + r.Home(x.Execution),
 		wrapper.EnvCache + "=" + r.Cache(),
@@ -482,6 +510,20 @@ func (r *Runner) Dispatch(ctx context.Context, x dispatcher.RunnerExecution) (st
 }
 
 func (r *Runner) startWrapper(ctx context.Context, x fakerunner.Execution) error {
+	if err := r.awaitNode(x.ID); err != nil {
+		return err
+	}
+	for i, kv := range x.Env {
+		switch {
+		case strings.HasPrefix(kv, wrapper.EnvWorkspace+"="):
+			x.Env[i] = wrapper.EnvWorkspace + "=" + r.Workspace(x.ID)
+		case strings.HasPrefix(kv, wrapper.EnvHome+"="):
+			x.Env[i] = wrapper.EnvHome + "=" + r.Home(x.ID)
+		}
+	}
+	if err := r.mount(r.Workspace(x.ID), r.Home(x.ID)); err != nil {
+		return err
+	}
 	path := filepath.Join(r.dir, "identity-"+x.ID+".jwt")
 	if err := os.WriteFile(path, []byte(r.Identity(Workload(x.ID))), 0o600); err != nil {
 		return err
@@ -590,15 +632,18 @@ func (r *Runner) Events(ctx context.Context, from int) ([]dispatcher.RunnerEvent
 	return out, err
 }
 
-func (r *Runner) Workload(_ context.Context, identity dispatcher.Identity) (string, error) {
+func (r *Runner) Workload(_ context.Context, identity dispatcher.Identity) (dispatcher.Workload, error) {
 	execution, ok := strings.CutPrefix(identity.Subject, Workload(""))
 	if !ok {
-		return "", dispatcher.ErrUnknownWorkload
+		return dispatcher.Workload{}, dispatcher.ErrUnknownWorkload
 	}
 	if _, known := r.Fake.State(execution); !known {
-		return "", dispatcher.ErrUnknownWorkload
+		return dispatcher.Workload{}, dispatcher.ErrUnknownWorkload
 	}
-	return identity.Subject, nil
+	r.mu.Lock()
+	vm := cmp.Or(r.nodes[execution], VM(execution))
+	r.mu.Unlock()
+	return dispatcher.Workload{Name: identity.Subject, VM: vm, Zone: Zone}, nil
 }
 
 func (r *Runner) Stop(ctx context.Context, workload string) error {
@@ -626,7 +671,38 @@ func (r *Runner) MachineKind(execution string) string {
 func (r *Runner) machine(execution string) string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return cmp.Or(r.nodes[execution], execution)
+	node := cmp.Or(r.nodes[execution], execution)
+	if disk := r.nodeDisk(node); disk != "" {
+		return "data-disk-" + disk
+	}
+	return node
+}
+
+func (r *Runner) nodeDisk(node string) string {
+	disk, _ := os.ReadFile(filepath.Join(r.dataDisks(), node))
+	return strings.TrimSpace(string(disk))
+}
+
+func (r *Runner) awaitNode(execution string) error {
+	r.mu.Lock()
+	node := r.nodes[execution]
+	r.mu.Unlock()
+	if node == "" || r.env.Config.EnvironmentCreate != r.DataDiskCreate() {
+		return nil
+	}
+	for deadline := time.Now().Add(30 * time.Second); r.nodeDisk(node) == ""; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			return fmt.Errorf("factorytest: the VM %s of %s has no data disk after 30s", node, execution)
+		}
+	}
+	return nil
+}
+
+func (r *Runner) dataDisks() string { return filepath.Join(r.dir, "data-disks") }
+
+func (r *Runner) DataDiskCreate() string {
+	dir := "'" + r.dataDisks() + "'"
+	return "mkdir -p " + dir + " && echo {data_disk} > " + dir + "/{vm}"
 }
 
 func (r *Runner) Workspace(execution string) string {
@@ -642,10 +718,6 @@ func (r *Runner) Home(execution string) string {
 	}
 	return filepath.Join(r.dir, "machines", r.machine(execution), "home")
 }
-
-func (r *Runner) PreviousDisk() string { return filepath.Join(r.dir, "previous-disk") }
-
-func (r *Runner) Mounts() string { return filepath.Join(r.dir, "mounts") }
 
 func (r *Runner) ExecutionDir(execution string) string {
 	return filepath.Join(r.dir, "executions", execution)
@@ -702,7 +774,10 @@ func sign(key *rsa.PrivateKey, alg string, claims map[string]any) string {
 	return signed + "." + base64.RawURLEncoding.EncodeToString(sig)
 }
 
-const ForgeConnection = "forge"
+const (
+	ForgeConnection  = "forge"
+	GitHubConnection = "github"
+)
 
 func (r *Runner) removeCgroups() {
 	r.mu.Lock()

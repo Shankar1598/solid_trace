@@ -18,7 +18,7 @@ namespace :factory_demo do
     abort "#{admin.email} is not an Admin of #{org.slug}" unless membership&.admin?
 
     settings = InstanceSetting.current
-    old = { console_url: value.(settings.console_url), dispatcher_url: value.(settings.dispatcher_url) }
+    old = { console_url: value.(settings.console_url), dispatcher_url: value.(org.dispatcher_url) }
     console_url = ENV.fetch("DEMO_CONSOLE_URL")
 
     turned_on = org.agent_project.nil?
@@ -36,10 +36,10 @@ namespace :factory_demo do
             person_token: { id: person.id, secret: person_secret } }.to_json)
   end
 
-  desc "Set the Dispatcher URL of the running demo: DEMO_DISPATCHER_URL"
+  desc "Set the demo Organization's Dispatcher URL: DEMO_ORG and DEMO_DISPATCHER_URL"
   task dispatcher_url: :environment do
     demo.call
-    InstanceSetting.current.update!(dispatcher_url: ENV.fetch("DEMO_DISPATCHER_URL"))
+    Organization.find_by!(slug: ENV.fetch("DEMO_ORG")).update!(dispatcher_url: ENV.fetch("DEMO_DISPATCHER_URL"))
   end
 
   desc "Put back what the demo changed: DEMO_STATE"
@@ -47,10 +47,11 @@ namespace :factory_demo do
     demo.call
     state = JSON.parse(ENV.fetch("DEMO_STATE"))
     settings = InstanceSetting.current
-    changes = {}
-    changes[:console_url] = state.dig("old", "console_url") if value.(settings.console_url) == state["console_url"]
-    changes[:dispatcher_url] = state.dig("old", "dispatcher_url") if state["dispatcher_url"] && value.(settings.dispatcher_url) == state["dispatcher_url"]
-    settings.update!(changes) if changes.any?
+    settings.update!(console_url: state.dig("old", "console_url")) if value.(settings.console_url) == state["console_url"]
+    org = Organization.find_by(slug: state["org"])
+    if org && state["dispatcher_url"] && value.(org.dispatcher_url) == state["dispatcher_url"]
+      org.update!(dispatcher_url: state.dig("old", "dispatcher_url"))
+    end
     ApiToken.where(id: [ state.dig("dispatcher_token", "id"), state.dig("person_token", "id") ].compact).destroy_all
   end
 end

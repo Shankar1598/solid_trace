@@ -123,3 +123,34 @@ func TestTheTakeOverHashIsOfTheNoteInTheFormOfTheRunsTaskList(t *testing.T) {
 		})
 	}
 }
+
+func TestATaskEndsTheExecutionWhenItsConnectionIsNoLongerOfTheRepositorysForgeKind(t *testing.T) {
+	w := newAdminWorld(t)
+	d := w.d
+	ana := person{id: "1", email: "ana@example.com"}
+	if _, err := d.store.saveConnection("7", "shop", connection{kind: dispatcherapi.ForgeBitbucket, token: "t"}, ana, w.clock()); err != nil {
+		t.Fatal(err)
+	}
+	id, _, err := d.store.connectionKind("7", "shop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.store.saveSettings("7", "42", "shop", dispatcherapi.SaveFactorySettings{
+		Repository: "bitbucket.org/example/shop"}, id, nil, ana, w.clock()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.store.saveConnection("7", "shop", connection{kind: NotionKind, token: "t"}, ana, w.clock()); err != nil {
+		t.Fatal(err)
+	}
+	addMCPExecution(t, w, "r1", nil)
+
+	rec := callTask(t, d, "r1-e")
+	want := `the connection shop is of the kind "notion", which this Dispatcher does not know as a forge`
+	var problem dispatcherapi.Problem
+	if err := json.Unmarshal(rec.Body.Bytes(), &problem); rec.Code != http.StatusConflict || err != nil || problem.Error != want {
+		t.Fatalf("the task call: %d %s, want 409 %q", rec.Code, rec.Body, want)
+	}
+	if run := runState(t, d.store, "r1"); run.State != dispatcherapi.StateFailed || run.Reason != want {
+		t.Errorf("the Run is %s with %q, want failed with %q", run.State, run.Reason, want)
+	}
+}

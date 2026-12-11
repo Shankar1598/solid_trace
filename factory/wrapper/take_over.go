@@ -43,7 +43,7 @@ func (e *execution) setupTakeOver(ctx context.Context, environ []string) error {
 		}
 		return e.setup(ctx, environ)
 	}
-	if err := e.renewSecrets(); err != nil {
+	if err := e.renewSecrets(ctx, environ); err != nil {
 		return err
 	}
 	if err := e.writeMCP(); err != nil {
@@ -72,7 +72,7 @@ func (e *execution) setupTakeOver(ctx context.Context, environ []string) error {
 	return nil
 }
 
-func (e *execution) renewSecrets() error {
+func (e *execution) renewSecrets(ctx context.Context, environ []string) error {
 	secrets := e.cfg.secrets()
 	if strings.ContainsAny(secrets, "'\n") {
 		return fmt.Errorf("the secrets directory %q has a quote or a new line", secrets)
@@ -83,10 +83,7 @@ func (e *execution) renewSecrets() error {
 	if err := e.makeSecrets(); err != nil {
 		return err
 	}
-	if err := os.Remove(e.cfg.gitConfig()); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("replace the git configuration: %w", err)
-	}
-	return e.writeGitConfig(secrets)
+	return e.writeGitConfig(ctx, environ, secrets)
 }
 
 func (e *execution) interactiveArgs() []string {
@@ -134,7 +131,7 @@ func (e *execution) runInteractive(environ []string) dispatcherapi.ExecutionEnd 
 	}
 	e.mu.Unlock()
 	argv := append([]string{program, HarnessEnvCommand, envFile, e.cfg.claudeTemplate, "--", e.cfg.harness}, e.interactiveArgs()...)
-	address, err := e.startTerminal("take-over", argv...)
+	address, err := e.startTerminal(dispatcherapi.TerminalTakeOver, e.terminalDir(), argv...)
 	if err != nil {
 		return failed(err)
 	}
@@ -152,17 +149,33 @@ func (e *execution) runInteractive(environ []string) dispatcherapi.ExecutionEnd 
 	stop := e.stopTerminal
 	endAsHandBack := e.handBackDue && !ending
 	e.mu.Unlock()
-	if ending {
+	ready, stopReady := context.WithCancel(e.marked)
+	defer stopReady()
+	switch {
+	case ending:
 		go stop()
-	}
-	if endAsHandBack {
+	case endAsHandBack:
 		e.beginEnd(dispatcherapi.EndHandedBack, "", true)
+	default:
+		go e.reportReady(ready)
 	}
 	return e.terminalEnded(e.waitForTerminal(address), dispatcherapi.EndSessionEnded, "")
 }
 
-func (e *execution) startTerminal(name string, argv ...string) (string, error) {
-	out, err := e.hc(append([]string{"run", "--bg", "--json", "--no-notify", "--name", name, "--cwd", e.workDir, "--"},
+// terminalDir is the folder of a new terminal: the Project's folder, else
+// the checkout's root, else the home. The person can delete the Project's
+// folder, for example with a checkout of a branch that does not have it.
+func (e *execution) terminalDir() string {
+	for _, dir := range []string{e.workDir, e.checkout} {
+		if info, err := os.Stat(dir); dir != "" && err == nil && info.IsDir() {
+			return dir
+		}
+	}
+	return e.cfg.home
+}
+
+func (e *execution) startTerminal(name, dir string, argv ...string) (string, error) {
+	out, err := e.hc(append([]string{"run", "--bg", "--json", "--no-notify", "--name", name, "--cwd", dir, "--"},
 		argv...)...)
 	if err != nil {
 		return "", fmt.Errorf("hc run: %v: %s", err, lastLines(out, 5))
@@ -209,16 +222,17 @@ func (e *execution) terminalEnded(code *int, reason, why string) dispatcherapi.E
 
 // startCore starts the hc core as the run user in the Execution's cgroup,
 // with the run user's names and home, and no secret. It is the wrapper's
-// child, so it has no SUDO_ variable (a core that 'sudo hc connect'
-// starts has them, and takes the person's user from them).
+// child, so it has no SUDO_ variable (a core that 'sudo hc attach' or
+// 'sudo hc connect' starts has them, and takes the person's user from
+// them).
 //
 // The core and its holders must be in the Execution's cgroup before a
-// terminal starts: a core that was there before (a person's early hc
-// connect, or systemd started it) runs its terminals outside it, and the
-// end would not kill the terminal's program. checkCore kills such a core,
-// and the next start is the wrapper's own: the early connection drops,
-// and the person attaches again. Only a core that starts again outside
-// each time fails the start.
+// terminal starts. A core that was there before (a person's early hc
+// attach or hc connect started it, or systemd did) runs its terminals
+// outside the cgroup, and the end would not kill the terminal's program.
+// checkCore kills such a core, and the next start is the wrapper's own:
+// the early connection drops, and the person attaches again. Only a core
+// that starts again outside each time fails the start.
 func (e *execution) startCore(environ []string) error {
 	e.coreEnv = coreEnv(e.gitEnv(environ, ""))
 	for try := 1; ; try++ {
@@ -361,7 +375,10 @@ func (e *execution) hc(args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), hcWait)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, e.cfg.hc, args...)
-	cmd.Dir = e.workDir
+	// Not e.workDir: the person can delete the Project's folder in the
+	// terminal, and then each hc call fails, and the terminal seems gone.
+	// "hc run" gets the terminal's folder with --cwd.
+	cmd.Dir = "/"
 	cmd.Env = e.coreEnv
 	e.runUser.start(cmd)
 	var out bytes.Buffer
@@ -444,8 +461,8 @@ func (e *execution) checkCore() error {
 	for deadline := time.Now().Add(hcWait); time.Now().Before(deadline) && slices.ContainsFunc(killed, runs); {
 		time.Sleep(10 * time.Millisecond)
 	}
-	return fmt.Errorf("%w (processes %v): a core started before the wrapper's, such as by an early hc connect, "+
-		"or by systemd; try the take-over again", errCoreOutside, outside)
+	return fmt.Errorf("%w (processes %v): a core started before the wrapper's, "+
+		"such as by an early hc attach or hc connect, or by systemd; try the take-over again", errCoreOutside, outside)
 }
 
 var errCoreOutside = errors.New("the hc core is not in the Execution's cgroup")

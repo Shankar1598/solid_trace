@@ -63,7 +63,7 @@ if [ "$phase" != system ]; then
   [ -n "$bin_dir" ] && [ -f "$bin_dir/factory-wrapper" ] && [ -f "$bin_dir/solidtrace" ] ||
     die "FACTORY_BIN_DIR '$bin_dir' has no factory-wrapper and solidtrace (factory/image/build makes them)"
 fi
-[ -f "$here/files/managed-settings.json" ] && [ -f "$here/files/claude.json" ] ||
+[ -f "$here/files/managed-settings.json" ] && [ -f "$here/files/claude.json" ] && [ -f "$here/files/factory-data-disk" ] ||
   die "no files/ beside the recipe ($here)"
 
 download() {
@@ -90,7 +90,7 @@ put() { install -o root -g root -m "$3" "$1" "$2"; }
 packages() {
   export DEBIAN_FRONTEND=noninteractive
   apt-get update -q
-  apt-get install -y -q --no-install-recommends ca-certificates curl git sudo procps
+  apt-get install -y -q --no-install-recommends ca-certificates curl git sudo procps e2fsprogs
   rm -rf /var/lib/apt/lists/*
 }
 
@@ -134,9 +134,10 @@ sudoers() {
   tmp="$(mktemp)"
   printf '%s\n' \
     '# The take-over rule: the one sudoers rule of an agent VM (factory/image/agent-vm.sh).' \
-    '# Members of the access group run exactly "hc connect" as the run user, with no' \
-    '# password, and nothing else.' \
-    "%$access_group ALL=($run_user) NOPASSWD: /usr/local/bin/hc connect" >"$tmp"
+    '# Members of the access group run exactly "hc attach take-over", "hc attach shell"' \
+    '# (a terminal) and "hc connect" (the Herdr app) as the run user, with no password,' \
+    '# and nothing else.' \
+    "%$access_group ALL=($run_user) NOPASSWD: /usr/local/bin/hc connect, /usr/local/bin/hc attach take-over, /usr/local/bin/hc attach shell" >"$tmp"
   visudo -c -q -f "$tmp" || die "visudo refuses the take-over rule"
   put "$tmp" /etc/sudoers.d/factory-take-over 440
   rm -f "$tmp"
@@ -228,6 +229,23 @@ nomad_settings() {
   chmod 644 /etc/nomad.d/factory.hcl
 }
 
+# The link in multi-user.target.wants is what "systemctl enable" makes; the recipe
+# makes it itself, because a container of the image test has no systemd.
+data_disk() {
+  put "$here/files/factory-data-disk" /usr/local/sbin/factory-data-disk 755
+  put "$here/files/factory-data-disk.service" /etc/systemd/system/factory-data-disk.service 644
+  install -d -o root -g root -m 755 /etc/systemd/system/multi-user.target.wants
+  ln -sfn /etc/systemd/system/factory-data-disk.service \
+    /etc/systemd/system/multi-user.target.wants/factory-data-disk.service
+  for unit in containerd:Wants docker:Wants nomad:Requires; do
+    install -d -o root -g root -m 755 "/etc/systemd/system/${unit%%:*}.service.d"
+    printf '%s\n' '# The data disk of a dev environment (factory/image/agent-vm.sh).' '[Unit]' \
+      "${unit#*:}=factory-data-disk.service" 'After=factory-data-disk.service' \
+      >"/etc/systemd/system/${unit%%:*}.service.d/factory-data-disk.conf"
+    chmod 644 "/etc/systemd/system/${unit%%:*}.service.d/factory-data-disk.conf"
+  done
+}
+
 factory_binaries() {
   put "$bin_dir/factory-wrapper" /usr/local/bin/factory-wrapper 755
   put "$bin_dir/solidtrace" /usr/local/bin/solidtrace 755
@@ -244,6 +262,7 @@ if [ "$phase" != factory ]; then
   git_settings
   proxy
   nomad_settings
+  data_disk
   sha256sum <"$0" | cut -d' ' -f1 >/etc/factory/image-recipe
   chmod 644 /etc/factory/image-recipe
 fi

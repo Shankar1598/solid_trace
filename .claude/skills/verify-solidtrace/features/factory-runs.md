@@ -16,7 +16,7 @@ A Run is one piece of work that the factory's Dispatcher gives to an agent. A me
 
 ## How to get to it (user POV)
 
-- Sidebar link `Runs`. It is there only when the install has a Dispatcher URL.
+- Sidebar link `Runs`. It is there only when the Organization has a Dispatcher URL.
 - `solidtrace start`, `solidtrace runs`, `solidtrace stop`, `solidtrace message`, `solidtrace take-over`, `solidtrace interrupt` and `solidtrace wait` in a terminal, after `solidtrace login --device`.
 - The Project page's Factory section (`/<org>/projects/<project>`).
 - Settings → Integrations → New, kind `Factory`, then a Monitor that tells it.
@@ -34,13 +34,13 @@ Preconditions:
 - **Resume in a second Execution.** `"$V" flow -- e2e/flows/runs.spec.ts` (the last test, which needs the first one). Pass: after `solidtrace message` to the done Run, the second Execution's token is for the same Agent session, its wrapper log (`second-execution-wrapper.log` in the test's evidence folder, from the control API's `GET /executions/<id>/output`) has no `wrapper: restore:` line, and its harness' arguments (`second-harness-args.txt`) have `--resume <session id>`.
 - **Integration and Issue Runs.** `"$V" flow -- e2e/flows/factory-integration.spec.ts`. Pass: one Run with the heading `Cause report`, and the Issue's `Comments` tab has a comment by the link `Factory`.
 - **Demo.** `"$V" flow -- e2e/flows/demo.spec.ts`. Pass: the six Runs show their states, and `down` puts back the settings.
-- **Side effects.** After a flow, read the Dispatcher's log in `console/tmp/e2e-runs-flowstack.log`. Also read the install settings that the flow put back: `"$V" run -- bin/rails runner 's = InstanceSetting.current; p [s.console_url, s.dispatcher_url]'`. The result is `["http://localhost:4511", nil]` on a fresh stack.
+- **Side effects.** After a flow, read the Dispatcher's log in `console/tmp/e2e-runs-flowstack.log`. Also read the settings that the flow put back: `"$V" run -- bin/rails runner 'p [InstanceSetting.current.console_url, Organization.find_by!(slug: "solid-trace-org").dispatcher_url]'`. The result is `["http://localhost:4511", nil]` on a fresh stack.
 - **Proof.** The flow's `trace.zip` files in `<run>/evidence/flow-<time>/playwright/`, and `output.txt` with `N passed`.
 
 ## Gotchas
 
 - The fakes are the Runner (each Execution is a local wrapper process), Claude Code (a scripted harness), the Forge and the Tracker. The Dispatcher, the wrapper, the CLI, Console, EventStore and ClickHouse are real. Do not report forge or tracker behavior as verified from these flows.
-- `factoryFlow.start` sets the install's `console_url` and `dispatcher_url` with `rails runner`, and `stop` puts them back. A flow that is killed in the middle leaves `dispatcher_url` set. Fix it with `"$V" run -- bin/rails runner 'InstanceSetting.current.update!(dispatcher_url: nil)'`, or use a new stack.
-- The Runs link is not in the sidebar until a Dispatcher URL is set. A page without the link on a fresh stack is correct.
+- `factoryFlow.start` sets the install's `console_url` and the flow Organization's `dispatcher_url` with `rails runner`, and `stop` puts them back. A flow that is killed in the middle leaves `dispatcher_url` set. Fix it with `"$V" run -- bin/rails runner 'Organization.find_by!(slug: "solid-trace-org").update!(dispatcher_url: nil)'`, or use a new stack.
+- The Runs link is not in the sidebar until the Organization's Dispatcher URL is set. A page without the link on a fresh stack is correct.
 - The first run of a factory flow builds Go binaries, which takes up to 4 minutes. The `beforeAll` timeout is 420 s.
 - `bin/factory-demo` uses `--console-url` and `--ingest-url` with the default dev ports. Always give the stack's own ports, or the demo changes the dev stack on :4001.

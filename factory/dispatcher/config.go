@@ -29,6 +29,8 @@ type Config struct {
 	SenderActiveRuns      int
 	BitbucketAPIURL       string
 	BitbucketGitURL       string
+	GitHubAPIURL          string
+	GitHubGitURL          string
 	LinearAPIURL          string
 	NotionAPIURL          string
 	WIPRefs               string
@@ -192,6 +194,8 @@ const (
 	EnvWebhookURL            = "DISPATCHER_WEBHOOK_URL"
 	EnvBitbucketAPIURL       = "DISPATCHER_BITBUCKET_API_URL"
 	EnvBitbucketGitURL       = "DISPATCHER_BITBUCKET_GIT_URL"
+	EnvGitHubAPIURL          = "DISPATCHER_GITHUB_API_URL"
+	EnvGitHubGitURL          = "DISPATCHER_GITHUB_GIT_URL"
 	EnvLinearAPIURL          = "DISPATCHER_LINEAR_API_URL"
 	EnvNotionAPIURL          = "DISPATCHER_NOTION_API_URL"
 	EnvWIPRefs               = "DISPATCHER_WIP_REFS"
@@ -228,6 +232,14 @@ const DefaultCheckpointInterval = 5 * time.Minute
 const DefaultTriggerWord = "/agent"
 
 func (c Config) triggerWord() string { return cmp.Or(c.TriggerWord, DefaultTriggerWord) }
+
+// DefaultTakeOverAttach is the Take-over setting when the operator sets
+// none. {vm}, {zone} and {run_user} are the names that the Execution's
+// wrapper sends ({zone} is empty off GCE), and {terminal} the name of the
+// Execution's hc terminal. hc attach needs a terminal, so ssh needs -t.
+const DefaultTakeOverAttach = "ssh -t {vm} sudo -u {run_user} hc attach {terminal}"
+
+func (c Config) takeOverAttach() string { return cmp.Or(c.TakeOverAttach, DefaultTakeOverAttach) }
 
 const (
 	EnvSenderStartsPerMinute = "DISPATCHER_SENDER_STARTS_PER_MINUTE"
@@ -293,6 +305,8 @@ func readConfig(path string, getenv func(string) string) (Config, error) {
 		WebhookURL:          strings.TrimRight(value(EnvWebhookURL), "/"),
 		BitbucketAPIURL:     strings.TrimRight(value(EnvBitbucketAPIURL), "/"),
 		BitbucketGitURL:     strings.TrimRight(value(EnvBitbucketGitURL), "/"),
+		GitHubAPIURL:        strings.TrimRight(value(EnvGitHubAPIURL), "/"),
+		GitHubGitURL:        strings.TrimRight(value(EnvGitHubGitURL), "/"),
 		LinearAPIURL:        strings.TrimRight(value(EnvLinearAPIURL), "/"),
 		NotionAPIURL:        strings.TrimRight(value(EnvNotionAPIURL), "/"),
 		WIPRefs:             value(EnvWIPRefs),
@@ -350,8 +364,8 @@ func readConfig(path string, getenv func(string) string) (Config, error) {
 	if v := value(EnvEnvironmentDiskKeep); v != "" {
 		d, err := time.ParseDuration(v)
 		if err != nil || d <= 0 {
-			c.diskKeepProblem = EnvEnvironmentDiskKeep + " (how long the Dispatcher keeps the disk of a dev environment's VM " +
-				"after the VM's delete) must be a duration such as 168h, not " + fmt.Sprintf("%q", v)
+			c.diskKeepProblem = EnvEnvironmentDiskKeep + " (how long the Dispatcher keeps a data disk that no VM has " +
+				"after its last use) must be a duration such as 720h, not " + fmt.Sprintf("%q", v)
 		}
 		c.EnvironmentDiskKeep = d
 	}
@@ -376,6 +390,12 @@ func readConfig(path string, getenv func(string) string) (Config, error) {
 	if c.BitbucketGitURL == "" {
 		c.BitbucketGitURL = forge.BitbucketGitURL
 	}
+	if c.GitHubAPIURL == "" {
+		c.GitHubAPIURL = forge.GitHubAPIURL
+	}
+	if c.GitHubGitURL == "" {
+		c.GitHubGitURL = forge.GitHubGitURL
+	}
 	if c.NotionAPIURL == "" {
 		c.NotionAPIURL = NotionAPIURL
 	}
@@ -396,7 +416,8 @@ func (c Config) Check() error {
 	if c.SolidTraceToken == "" {
 		problems = append(problems, EnvSolidTraceToken+" (the Dispatcher's API token) is not set")
 	}
-	for name, v := range map[string]string{EnvBitbucketAPIURL: c.BitbucketAPIURL, EnvBitbucketGitURL: c.BitbucketGitURL, EnvLinearAPIURL: c.LinearAPIURL,
+	for name, v := range map[string]string{EnvBitbucketAPIURL: c.BitbucketAPIURL, EnvBitbucketGitURL: c.BitbucketGitURL,
+		EnvGitHubAPIURL: c.GitHubAPIURL, EnvGitHubGitURL: c.GitHubGitURL, EnvLinearAPIURL: c.LinearAPIURL,
 		EnvNotionAPIURL: c.NotionAPIURL, EnvIngestURL: c.SolidTraceIngestURL, EnvWebhookURL: c.WebhookURL} {
 		if u, err := url.Parse(v); v != "" && (err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "") {
 			problems = append(problems, name+" must be an http:// or https:// URL, not "+fmt.Sprintf("%q", v))
@@ -432,6 +453,9 @@ func (c Config) Check() error {
 	if strings.ContainsFunc(c.TriggerWord, unicode.IsSpace) {
 		problems = append(problems, EnvTriggerWord+" (the word that starts a comment to a Run) must be one word "+
 			"with no spaces, not "+fmt.Sprintf("%q", c.TriggerWord))
+	}
+	if strings.ContainsAny(c.TakeOverAttach, "\n\x00") {
+		problems = append(problems, EnvTakeOverAttach+" must be one line")
 	}
 	if c.SquidAllowlist != "" && c.DefaultAllowlist == "" {
 		problems = append(problems, EnvDefaultAllowlist+" (the default allowlist, such as the reference "+
@@ -499,9 +523,6 @@ func (c Config) nomadProblems() []string {
 		problems = append(problems, EnvWrapperURL+" (the private listener's URL as an agent machine reaches it) is not set")
 	} else if u, err := url.Parse(c.WrapperURL); err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
 		problems = append(problems, EnvWrapperURL+" must be an http:// or https:// URL, not "+fmt.Sprintf("%q", c.WrapperURL))
-	}
-	if strings.ContainsAny(c.TakeOverAttach, "\n\x00") {
-		problems = append(problems, EnvTakeOverAttach+" must be one line")
 	}
 	if !strings.HasPrefix(c.WrapperCommand, "/") {
 		problems = append(problems, EnvWrapperCommand+" must be an absolute path, not "+fmt.Sprintf("%q", c.WrapperCommand))

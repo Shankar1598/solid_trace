@@ -32,6 +32,25 @@ func TestTheExampleFactoryFileIsValid(t *testing.T) {
 	}
 }
 
+func TestThisRepositorysFactoryFileIsValid(t *testing.T) {
+	body, err := os.ReadFile("../../.solidtrace/factory.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := &Dispatcher{config: Config{MachineKinds: []MachineKind{{Name: "solidtrace-large", MemoryMB: 30000}}}}
+	f, problem := d.parseFactoryFile(body)
+	if problem != "" {
+		t.Fatalf("the repository's factory file: %s", problem)
+	}
+	if f.MachineKind != "solidtrace-large" || len(f.AllowedHosts) == 0 {
+		t.Errorf("the repository's factory file gives %+v", f)
+	}
+	setup, err := os.Stat("../../" + f.Setup)
+	if err != nil || setup.Mode()&0o111 == 0 {
+		t.Errorf("the setup command %q is not an executable file of the repository: %v", f.Setup, err)
+	}
+}
+
 func TestTheEnvironmentTableGivesADevEnvironmentItsSetupAndLimits(t *testing.T) {
 	d := &Dispatcher{}
 	f, problem := d.parseFactoryFile([]byte("setup = \"bin/setup\"\n[limits]\nidle = \"45m\"\n" +

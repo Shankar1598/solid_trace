@@ -68,7 +68,7 @@ func TestTheAnswerOfAClosedRunNeverGoesToTheRun(t *testing.T) {
 				Repository: "bitbucket.org/example/shop", Connection: "bitbucket"}, connID, nil, dana, at); err != nil {
 				t.Fatal(err)
 			}
-			fg, err := d.projectForge("7", "bitbucket")
+			fg, err := d.connectedForge("7", "bitbucket.org/example/shop", "bitbucket")
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -19,7 +19,7 @@ const environmentWarning = 10 * time.Minute
 const presenceEvery = 15 * time.Second
 
 type presence struct {
-	connects      int
+	attached      int
 	logins        []string
 	idleSuspended bool
 	noShell       bool
@@ -40,7 +40,7 @@ func newEnvironmentClock(start time.Time, used time.Duration) environmentClock {
 type environmentStep struct{ warning, end string }
 
 func (c environmentClock) next(p presence, now time.Time, l environmentLimits) (environmentClock, environmentStep) {
-	if p.idleSuspended || p.connects > 0 || len(p.logins) > 0 {
+	if p.idleSuspended || p.attached > 0 || len(p.logins) > 0 {
 		c.idleSince, c.warnedIdle = now, false
 	}
 	total, idle := now.Sub(c.start), now.Sub(c.idleSince)
@@ -48,10 +48,11 @@ func (c environmentClock) next(p presence, now time.Time, l environmentLimits) (
 	case total >= l.total:
 		return c, environmentStep{end: fmt.Sprintf("the total limit of %s passed", span(l.total))}
 	case idle >= l.idle:
-		return c, environmentStep{end: fmt.Sprintf("the dev environment was idle for %s (the idle limit): no hc connect "+
-			"and no login session on its machine", span(l.idle))}
+		return c, environmentStep{end: fmt.Sprintf("the dev environment was idle for %s (the idle limit): no hc attach "+
+			"or connect and no login session on its machine", span(l.idle))}
 	}
-	const after = " At the end, the work that you did not commit is saved, and the database state is lost."
+	const after = " At the end, the work that you did not commit is saved, and the checkout, your home and the Docker " +
+		"data stay on the data disk."
 	var step environmentStep
 	switch {
 	case p.noShell:
@@ -104,8 +105,8 @@ func (m machine) people() (presence, error) {
 			continue
 		}
 		b, err := os.ReadFile(filepath.Join(m.path("proc"), entry.Name(), "cmdline"))
-		if err == nil && hcConnect(strings.Split(strings.TrimRight(string(b), "\x00"), "\x00")) {
-			p.connects++
+		if err == nil && hcAttached(strings.Split(strings.TrimRight(string(b), "\x00"), "\x00")) {
+			p.attached++
 		}
 	}
 	b, err := os.ReadFile(m.path("run/utmp"))
@@ -122,8 +123,8 @@ func (m machine) people() (presence, error) {
 	return p, nil
 }
 
-func hcConnect(args []string) bool {
-	if len(args) < 2 || args[1] != "connect" {
+func hcAttached(args []string) bool {
+	if len(args) < 2 || (args[1] != "attach" && args[1] != "connect") {
 		return false
 	}
 	program := filepath.Base(args[0])

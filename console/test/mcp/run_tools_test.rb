@@ -264,7 +264,7 @@ class McpRunToolsTest < ActiveSupport::TestCase
     events = [ event(1, "2026-11-15T10:00:00Z", "created"), event(2, "2026-11-15T10:00:00Z", "queued"),
                event(3, "2026-11-15T10:00:00Z", "take_over", "run.started_interactive" => true),
                event(4, "2026-11-15T10:01:30Z", "execution_started", "execution.id" => "x1", "execution.vm" => "env-r1",
-                     "execution.form" => "interactive", "execution.attach" => "ssh env-r1 -t hc connect"),
+                     "execution.form" => "interactive", "execution.attach" => "ssh -t env-r1 sudo -u agent hc attach shell"),
                event(5, "2026-11-15T10:01:40Z", "start_step", "execution.id" => "x1", "step.name" => "cloned", "step.seconds" => 10.2),
                event(6, "2026-11-15T10:01:43Z", "start_step", "execution.id" => "x1", "step.name" => "setup returned", "step.seconds" => 13.1) ]
     ready = event(7, "2026-11-15T10:01:44Z", "start_step", "execution.id" => "x1", "step.name" => "shell ready", "step.seconds" => 14.0)
@@ -278,39 +278,48 @@ class McpRunToolsTest < ActiveSupport::TestCase
       events + [ ready, event(8, "2026-11-15T11:00:00Z", "execution_ended", "execution.id" => "x1", "execution.reason" => "stopped") ])
     ended = call_tool(:get_run, user: @user, run: "r1").json
 
-    assert_equal %w[attach ready start_steps disks run], got.keys.first(5), "the attach command comes first"
-    assert_equal [ "ssh env-r1 -t hc connect", false ], starting.values_at("attach", "ready"), "the clone and the setup are done, the shell is not ready"
-    assert_equal [ "ssh env-r1 -t hc connect", true ], got.values_at("attach", "ready")
+    assert_equal %w[attach ready start_steps run], got.keys.first(4), "the attach command comes first"
+    assert_equal [ "ssh -t env-r1 sudo -u agent hc attach shell", false ], starting.values_at("attach", "ready"), "the clone and the setup are done, the shell is not ready"
+    assert_equal [ "ssh -t env-r1 sudo -u agent hc attach shell", true ], got.values_at("attach", "ready")
     assert_equal [ [ "queued", "2026-11-15T10:00:00Z", nil ], [ "VM ready", "2026-11-15T10:01:30Z", 90 ], [ "cloned", "2026-11-15T10:01:40Z", 10 ],
                    [ "setup returned", "2026-11-15T10:01:43Z", 3 ], [ "shell ready", "2026-11-15T10:01:44Z", 1 ] ],
       got["start_steps"].map { |s| s.values_at("name", "time", "seconds") }
     assert_equal [ "environment", "dev-us-east1", "env-r1" ], got["run"].values_at("run_kind", "machine_kind", "vm")
     assert_not got["run"].key?("kind"), "the kind of the last event is not a field of the Run"
     assert_equal [ nil, false ], ended.values_at("attach", "ready"), "an ended dev environment has no attach command"
-    assert_equal [], got["disks"], "a VM that is not deleted has no kept disk"
+    assert_not got.key?("data_disk"), "with the Factory off, no data disk"
   end
 
-  test "get_run gives the kept disks of a dev environment's VMs and when they are deleted" do
-    run = summary("r1", state: "stopped", run_kind: "environment").merge("machine_kind" => "dev-us-east1", "vm" => "env-r1-2")
-    stub_run("r1", run, [
-      event(1, "2026-11-15T10:00:00Z", "queued"),
-      event(2, "2026-11-15T10:30:00Z", "disk_kept", "disk.name" => "env-r1", "disk.deletes_at" => "2026-11-22T10:30:00Z"),
-      event(3, "2026-11-15T11:00:00Z", "disk_kept", "disk.name" => "env-r1-2", "disk.deletes_at" => "2026-11-22T11:00:00Z"),
-      event(4, "2026-11-22T10:31:00Z", "disk_deleted", "disk.name" => "env-r1")
-    ])
+  test "get_run gives a dev environment's data disk as the Dispatcher gives it, from one read with the memory" do
+    @acme.update!(dispatcher_url: DISPATCHER)
+    run = summary("r1", state: "stopped", run_kind: "environment").merge("machine_kind" => "dev-us-east1", "vm" => "env-r1")
+    stub_run("r1", run, [ event(1, "2026-11-15T10:00:00Z", "queued") ])
+    read = stub_request(:get, "#{DISPATCHER}/api/v1/runs/r1").to_return(status: 200, headers: { "Content-Type" => "application/json" },
+      body: { id: "r1", data_disk: { name: "data-r0", run: "r0", new: false, used: true, next: true,
+                                     deletes_at: "2026-12-15T11:00:00Z" } }.to_json)
 
     got = call_tool(:get_run, user: @user, run: "r1").json
 
-    assert_equal [ [ "env-r1", "2026-11-22T10:30:00Z", "2026-11-22T10:31:00Z" ], [ "env-r1-2", "2026-11-22T11:00:00Z", nil ] ],
-      got["disks"].map { |d| d.values_at("name", "deletes_at", "deleted_at") }
-    assert_match "disks lists the disks of its VMs that the delete of each VM kept", McpTools::GetRun.description
+    assert_equal %w[attach ready start_steps data_disk run], got.keys.first(5)
+    assert_equal({ "name" => "data-r0", "run" => "r0", "new" => false, "used" => true, "next" => true,
+                   "deletes_at" => "2026-12-15T11:00:00Z", "deleted_at" => nil }, got["data_disk"])
+    assert_equal [], got["memory"]
+    assert_requested read, times: 1
+    assert_match "data_disk has name, run (the Run that made it), new", McpTools::GetRun.description
+    assert_match(/used \(true when a VM used it.*next \(true\s+when the next dev environment/m, McpTools::GetRun.description)
+
+    stub_request(:get, "#{DISPATCHER}/api/v1/runs/r1").to_timeout
+    silent = call_tool(:get_run, user: @user, run: "r1")
+    assert_not silent.error?
+    assert_nil silent.json["data_disk"]
+    assert_match "did not answer in time", silent.json["data_disk_error"]
   end
 
   test "get_run gives no attach command for a Closed dev environment, also when its last state is taken_over" do
     stub_run("r1", summary("r1", state: "taken_over", closed: true, run_kind: "environment"),
       [ event(1, "2026-11-15T10:00:00Z", "queued"),
         event(2, "2026-11-15T10:01:30Z", "execution_started", "execution.id" => "x1", "execution.vm" => "env-r1",
-              "execution.form" => "interactive", "execution.attach" => "ssh env-r1 -t hc connect"),
+              "execution.form" => "interactive", "execution.attach" => "ssh -t env-r1 sudo -u agent hc attach shell"),
         event(3, "2026-11-15T10:01:44Z", "start_step", "execution.id" => "x1", "step.name" => "shell ready") ])
 
     got = call_tool(:get_run, user: @user, run: "r1").json
@@ -322,11 +331,11 @@ class McpRunToolsTest < ActiveSupport::TestCase
     stub_run("r1", summary("r1", state: "taken_over", active: true, run_kind: "environment"),
       [ event(1, "2026-11-15T10:00:00Z", "start_step", "execution.id" => "x0", "step.name" => "shell ready"),
         event(2, "2026-11-15T10:01:30Z", "execution_started", "execution.id" => "x1", "execution.vm" => "env-r1",
-              "execution.form" => "interactive", "execution.attach" => "ssh env-r1 -t hc connect") ])
+              "execution.form" => "interactive", "execution.attach" => "ssh -t env-r1 sudo -u agent hc attach shell") ])
 
     got = call_tool(:get_run, user: @user, run: "r1").json
 
-    assert_equal [ "ssh env-r1 -t hc connect", false ], got.values_at("attach", "ready"), "the shell of another Execution was ready"
+    assert_equal [ "ssh -t env-r1 sudo -u agent hc attach shell", false ], got.values_at("attach", "ready"), "the shell of another Execution was ready"
   end
 
   test "get_run gives a task Run its kind, and no attach command or start steps" do
@@ -382,11 +391,11 @@ class McpRunToolsTest < ActiveSupport::TestCase
         event(2, "2026-11-15T10:05:00Z", "execution_ended", "execution.id" => "x1", "execution.reason" => "taken over"),
         event(3, "2026-11-15T10:05:01Z", "take_over", "actor.name" => "Bo"),
         event(4, "2026-11-15T10:05:02Z", "execution_started", "execution.id" => "x2", "execution.vm" => "vm-a",
-              "execution.form" => "interactive", "execution.attach" => "ssh vm-a -t hc connect") ])
+              "execution.form" => "interactive", "execution.attach" => "ssh -t vm-a sudo -u agent hc attach take-over") ])
 
     got = call_tool(:get_run, user: @user, run: "r1")
 
-    assert_equal [ [ "x1", "headless", nil ], [ "x2", "interactive", "ssh vm-a -t hc connect" ] ],
+    assert_equal [ [ "x1", "headless", nil ], [ "x2", "interactive", "ssh -t vm-a sudo -u agent hc attach take-over" ] ],
       got.json["executions"].map { |e| e.values_at("id", "form", "attach") }
   end
 
@@ -394,7 +403,7 @@ class McpRunToolsTest < ActiveSupport::TestCase
     writers = %w[hand_back_run interrupt_run message_run start_run stop_run]
     assert_empty listed_tools.map { |tool| tool[:name] } & writers
 
-    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    @acme.update!(dispatcher_url: DISPATCHER)
     read = McpServer.build(user: @user, request_url: CONSOLE_URL, read_only: true).handle(
       { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} })[:result][:tools].map { |tool| tool[:name] }
     limited = McpServer.build(user: @user, request_url: CONSOLE_URL, project: @checkout).handle(
@@ -406,7 +415,7 @@ class McpRunToolsTest < ActiveSupport::TestCase
   end
 
   test "hand_back_run hands the Run back as the user, with the message or none, and links to its Run page" do
-    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    @acme.update!(dispatcher_url: DISPATCHER)
     queued = { "id" => "r9", "state" => "taken_over", "reason" => "taken over by Ana", "project" => "checkout" }
     with_message = stub_dispatcher_hand_back("r9", { "text" => "Open the PR" }, queued)
     no_message = stub_dispatcher_hand_back("r9", {}, queued)
@@ -426,7 +435,7 @@ class McpRunToolsTest < ActiveSupport::TestCase
   end
 
   test "hand_back_run gives the Dispatcher's refusal as a tool error, and refuses a Run id that is not one with no call" do
-    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    @acme.update!(dispatcher_url: DISPATCHER)
     stub_request(:post, "#{DISPATCHER}/api/v1/runs/r9/hand-back").to_return(status: 409,
       headers: { "Content-Type" => "application/json" },
       body: { error: "the Run is running: only a taken-over Run can be handed back" }.to_json)
@@ -442,7 +451,7 @@ class McpRunToolsTest < ActiveSupport::TestCase
   end
 
   test "message_run, interrupt_run and stop_run call the Dispatcher as the user, and link to the Run page" do
-    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    @acme.update!(dispatcher_url: DISPATCHER)
     message = stub_dispatcher_post("r9", "messages", { "text" => "Also fix the tax" },
       { "id" => "m1", "run_id" => "r9", "accepted_at" => "2026-11-15T12:00:00Z", "continued" => true })
     interrupt = stub_dispatcher_post("r9", "interrupt", { "text" => "Stop, use the cart API" },
@@ -469,8 +478,40 @@ class McpRunToolsTest < ActiveSupport::TestCase
     end
   end
 
+  test "a token with no Organization lists no Factory tool while only an Organization that the user is not in has a Dispatcher" do
+    Organization.find_by!(slug: "theirs").update!(dispatcher_url: DISPATCHER)
+    factory_tools = McpServer::TOOLS.select(&:needs_factory?).map(&:name_value)
+
+    assert_not_empty factory_tools
+    assert_empty listed_tools.map { |tool| tool[:name] } & factory_tools
+
+    @acme.update!(dispatcher_url: DISPATCHER)
+    assert_equal factory_tools.sort, (listed_tools.map { |tool| tool[:name] } & factory_tools).sort
+  end
+
+  test "a user in two Organizations gets the Factory tools while one has a Dispatcher, and each call goes to its Organization's own" do
+    beta = create(:organization, slug: "beta")
+    create(:organization_user, organization: beta, user: @user, role: :member)
+    @acme.update!(dispatcher_url: DISPATCHER)
+    any = stub_request(:any, /.*/)
+
+    names = McpServer.build(user: @user, request_url: CONSOLE_URL).handle(
+      { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} },
+    ).dig(:result, :tools).map { |tool| tool[:name] }
+    beta_only = McpServer.build(user: @user, request_url: CONSOLE_URL, organization: beta).handle(
+      { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} },
+    ).dig(:result, :tools).map { |tool| tool[:name] }
+    stopped = call_tool(:stop_run, user: @user, organization: "beta", run: "r9")
+
+    assert_includes names, "stop_run"
+    assert_not_includes beta_only, "stop_run"
+    assert stopped.error?
+    assert_equal "The Organization beta has no Dispatcher URL. An Instance admin sets it in Settings → Instance.", stopped.text
+    assert_not_requested any
+  end
+
   test "message_run, interrupt_run and stop_run give the Dispatcher's refusals as tool errors, and make no call for a Run id that is not one" do
-    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    @acme.update!(dispatcher_url: DISPATCHER)
     refuse = ->(run, verb, status, error, sent = nil) do
       stub = stub_request(:post, "#{DISPATCHER}/api/v1/runs/#{run}/#{verb}")
       stub = stub.with { |request| JSON.parse(request.body) == sent } if sent
@@ -507,7 +548,7 @@ class McpRunToolsTest < ActiveSupport::TestCase
   end
 
   test "message_run, interrupt_run and stop_run say when the Dispatcher does not answer in time" do
-    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    @acme.update!(dispatcher_url: DISPATCHER)
     stub_request(:post, %r{\A#{DISPATCHER}/api/v1/runs/r9/}).to_timeout
 
     answers = [ call_tool(:message_run, user: @user, run: "r9", message: "Hi"), call_tool(:interrupt_run, user: @user, run: "r9"),
@@ -521,7 +562,7 @@ class McpRunToolsTest < ActiveSupport::TestCase
 
   test "the server instructions name message_run, interrupt_run, stop_run and how to use solidtrace wait only while the Factory is on" do
     off = McpServer.build(user: @user, request_url: CONSOLE_URL).instructions
-    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    @acme.update!(dispatcher_url: DISPATCHER)
     on = McpServer.build(user: @user, request_url: CONSOLE_URL).instructions
 
     [ "message_run", "interrupt_run", "stop_run", "solidtrace wait", "as a background command", "run the wait again",
@@ -532,7 +573,7 @@ class McpRunToolsTest < ActiveSupport::TestCase
   end
 
   test "start_run starts a Run as the user, headless or interactive, and links to its Run page" do
-    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    @acme.update!(dispatcher_url: DISPATCHER)
     queued = { "id" => "r9", "state" => "queued", "reason" => "", "kind" => "task", "project" => "checkout", "prompt" => "Fix the cart" }
     headless = stub_dispatcher_start({ "project" => "checkout", "prompt" => "Fix the cart", "kind" => "task", "interactive" => false }, queued)
     interactive = stub_dispatcher_start(
@@ -555,7 +596,7 @@ class McpRunToolsTest < ActiveSupport::TestCase
   end
 
   test "start_run starts a dev environment on its machine kind with no prompt" do
-    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    @acme.update!(dispatcher_url: DISPATCHER)
     started = stub_dispatcher_start({ "project" => "checkout", "kind" => "environment", "machine_kind" => "us-east1", "branch" => "develop",
                                      "interactive" => false },
       { "id" => "r7", "state" => "queued", "reason" => "queued to start in a terminal for Ana", "kind" => "environment",
@@ -571,7 +612,7 @@ class McpRunToolsTest < ActiveSupport::TestCase
   end
 
   test "start_run starts a fresh dev environment, and sends fresh only when it is true" do
-    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    @acme.update!(dispatcher_url: DISPATCHER)
     queued = { "id" => "r8", "state" => "queued", "reason" => "", "kind" => "environment", "project" => "checkout", "prompt" => "" }
     fresh = stub_dispatcher_start({ "project" => "checkout", "kind" => "environment", "machine_kind" => "us-east1", "interactive" => false,
                                    "fresh" => true }, queued)
@@ -588,7 +629,7 @@ class McpRunToolsTest < ActiveSupport::TestCase
   end
 
   test "start_run gives the kind of a task Run as run_kind" do
-    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    @acme.update!(dispatcher_url: DISPATCHER)
     queued = { "id" => "r9", "state" => "queued", "reason" => "", "project" => "checkout", "prompt" => "Fix the cart" }
     stub_dispatcher_start({ "project" => "checkout", "prompt" => "Fix the cart", "kind" => "task", "interactive" => false },
       queued.merge("kind" => "task"))
@@ -597,7 +638,7 @@ class McpRunToolsTest < ActiveSupport::TestCase
   end
 
   test "start_run gives the Dispatcher's refusal of a dev environment as a tool error" do
-    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    @acme.update!(dispatcher_url: DISPATCHER)
     stub_request(:post, "#{DISPATCHER}/api/v1/runs").with { |sent| JSON.parse(sent.body)["kind"] == "environment" }
       .to_return(status: 409, headers: { "Content-Type" => "application/json" },
         body: { error: "dev-us-east1 is full (15 of 15): stop one of your environments, or select another region" }.to_json)
@@ -609,7 +650,7 @@ class McpRunToolsTest < ActiveSupport::TestCase
   end
 
   test "start_run gives the Dispatcher's refusal as a tool error, and refuses another Organization's Project with no call" do
-    InstanceSetting.current.update!(dispatcher_url: DISPATCHER)
+    @acme.update!(dispatcher_url: DISPATCHER)
     stub_request(:post, "#{DISPATCHER}/api/v1/runs").to_return(status: 400, headers: { "Content-Type" => "application/json" },
       body: { error: "the prompt is 65537 bytes; it is at most 64 KiB (65536 bytes)" }.to_json)
 
