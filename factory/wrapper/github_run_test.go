@@ -1,6 +1,7 @@
 package wrapper_test
 
 import (
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -70,5 +71,29 @@ func TestAPRThatChangesAWorkflowWithNoWorkflowsPermissionTellsTheAgentWhy(t *tes
 	pr := readRecorded(t, out, "pr")
 	if !strings.Contains(pr, "Workflows permission") || strings.Contains(pr, "pull, merge and try again") {
 		t.Errorf("the agent's pr output does not name the Workflows permission:\n%s", pr)
+	}
+}
+
+func TestTheDispatcherTriesAgainToDeleteAGitHubWIPRefThatGitHubKept(t *testing.T) {
+	env := factorytest.New(t, factorytest.Executions)
+	env.GitHubProject("shop")
+	ana := env.Member("Ana")
+	env.Restart()
+	id, pr := runWithPR(t, env, ana)
+	wip := addWIPRef(t, env, id)
+	env.Forge.SetState("example/shop", pr.ID, "MERGED")
+	env.Forge.FailNextOnPathContaining("/git/"+wip, http.StatusUnprocessableEntity, "Validation Failed")
+
+	env.Clock.Advance(prCheckEvery)
+	env.CheckClosedRuns()
+	closedEvent(t, env, id, dispatcherapi.StateDone, "merged", "pr_merged")
+	if _, ok := env.Forge.Ref("example/shop", wip); !ok {
+		t.Fatalf("GitHub refused the delete, but the WIP ref is gone")
+	}
+
+	env.Clock.Advance(prCheckEvery)
+	env.CheckClosedRuns()
+	if _, ok := env.Forge.Ref("example/shop", wip); ok {
+		t.Errorf("the WIP ref %s that GitHub kept is not deleted at the next check", wip)
 	}
 }

@@ -185,6 +185,28 @@ func TestAGitHubSaveToTheWorkInProgressRefAndItsDelete(t *testing.T) {
 	}
 }
 
+func TestAGitHubWorkInProgressRefThatGitHubKeepsIsAnError(t *testing.T) {
+	for _, message := range []string{"Validation Failed", "Cannot delete this protected branch"} {
+		t.Run(message, func(t *testing.T) {
+			f, g := newGitHub(t)
+			ctx := context.Background()
+			work := githubClone(t, g)
+			commit := commitWork(t, work)
+			if _, err := g.SaveWIP(ctx, work, githubRepository, "r1", commit); err != nil {
+				t.Fatal(err)
+			}
+			f.FailNext(http.StatusUnprocessableEntity, message)
+			err := g.DeleteWIP(ctx, githubRepository, "r1")
+			if err == nil || !strings.Contains(err.Error(), "422") || !strings.Contains(err.Error(), message) {
+				t.Errorf("a delete that GitHub refuses with 422 %q: %v; want the error", message, err)
+			}
+			if _, ok := f.Ref(fakeRepo, "refs/agent-wip/r1"); !ok {
+				t.Fatal("refs/agent-wip/r1 is not there; the fake did not refuse the delete")
+			}
+		})
+	}
+}
+
 func TestTheGitHubWorkInProgressRefCanBeABranch(t *testing.T) {
 	f, g := newGitHub(t)
 	ctx := context.Background()
@@ -396,6 +418,9 @@ func TestAGitHubAPIErrorGivesAClearReason(t *testing.T) {
 			[]string{"403", "rate limit exceeded", "GitHub limits the rate of requests"}},
 		{"the secondary rate limit", func(f *fakeforge.Forge, g *forge.GitHub) { f.SecondaryRateLimitNext() }, readPR,
 			[]string{"403", "secondary rate limit", "GitHub limits the rate of requests"}},
+		{"the secondary rate limit with no Retry-After", func(f *fakeforge.Forge, g *forge.GitHub) {
+			f.FailNext(http.StatusForbidden, "You have exceeded a secondary rate limit. Please wait a few minutes before you try again.")
+		}, readPR, []string{"403", "secondary rate limit", "GitHub limits the rate of requests"}},
 		{"GitHub is down", func(f *fakeforge.Forge, g *forge.GitHub) {
 			f.FailNext(http.StatusServiceUnavailable, "Service unavailable")
 		}, readPR, []string{"503", "Service unavailable", "try again"}},

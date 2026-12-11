@@ -225,8 +225,9 @@ func (g *GitHub) SaveWIP(ctx context.Context, dir, repository, runID, commit str
 	return g.git().saveWIP(ctx, dir, repository, runID, commit)
 }
 
-// GitHub answers 422 for a ref that is not there, and 404 when the token
-// cannot see the repository.
+// GitHub answers 422 "Reference does not exist" for a ref that is not there.
+// It also answers 422 for a ref that it keeps (a protected branch, a ruleset),
+// and that is an error, so that the Dispatcher tries again.
 func (g *GitHub) DeleteWIP(ctx context.Context, repository, runID string) error {
 	ref, err := g.WIPRef(runID)
 	if err != nil {
@@ -236,7 +237,7 @@ func (g *GitHub) DeleteWIP(ctx context.Context, repository, runID string) error 
 		path := "/git/" + escapePath(r)
 		_, err := g.send(ctx, "delete the work-in-progress ref "+r, repository, http.MethodDelete, path, nil)
 		var fe *Error
-		if errors.As(err, &fe) && fe.Status == http.StatusUnprocessableEntity {
+		if errors.As(err, &fe) && fe.Status == http.StatusUnprocessableEntity && fe.Message == "Reference does not exist" {
 			continue
 		}
 		if err != nil {
@@ -314,10 +315,12 @@ func (g *GitHub) send(ctx context.Context, action, repository, method, path stri
 	}
 	if resp.StatusCode/100 != 2 {
 		status := resp.StatusCode
-		if status == http.StatusForbidden && (resp.Header.Get("X-RateLimit-Remaining") == "0" || resp.Header.Get("Retry-After") != "") {
+		message := githubErrorMessage(resp.StatusCode, data)
+		if status == http.StatusForbidden && (resp.Header.Get("X-RateLimit-Remaining") == "0" ||
+			resp.Header.Get("Retry-After") != "" || strings.Contains(message, "secondary rate limit")) {
 			status = http.StatusTooManyRequests
 		}
-		return nil, fail(resp.StatusCode, scrub(g.Token, githubErrorMessage(resp.StatusCode, data)), githubHint(status))
+		return nil, fail(resp.StatusCode, scrub(g.Token, message), githubHint(status))
 	}
 	return data, nil
 }
