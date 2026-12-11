@@ -72,8 +72,7 @@ func (s *store) chooseDataDisk(vm string, at time.Time) (string, error) {
 	}
 	if disk == "" {
 		var n int
-		if err := tx.QueryRow(`SELECT count(*) FROM disks WHERE run_id = ?`, runID).
-			Scan(&n); err != nil {
+		if err := tx.QueryRow(`SELECT count(*) FROM disks WHERE run_id = ?`, runID).Scan(&n); err != nil {
 			return "", err
 		}
 		disk = dataDiskName(runID, n+1)
@@ -114,11 +113,14 @@ func recordDiskWait(tx *sql.Tx, old string) error {
 	var deleted bool
 	err := tx.QueryRow(`SELECT data_disk, deleted_at IS NOT NULL, delete_error FROM vms WHERE name = ?`, old).
 		Scan(&disk, &deleted, &deleteError)
-	if errors.Is(err, sql.ErrNoRows) || disk == "" {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
 		return err
+	}
+	if disk == "" {
+		return nil
 	}
 	why := ""
 	if !deleted {
