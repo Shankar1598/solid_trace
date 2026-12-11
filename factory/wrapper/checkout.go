@@ -167,6 +167,7 @@ func (e *execution) moveAsideCheckout(ctx context.Context, environ []string, che
 	}
 	fmt.Fprintf(e.log, "wrapper: the checkout %s has no mark of a Run: the wrapper moved it to %s and clones again\n",
 		checkout, aside)
+	e.movedAside = aside
 	e.addShellNote(movedAsideNote(aside))
 	return nil
 }

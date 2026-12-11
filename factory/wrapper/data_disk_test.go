@@ -139,6 +139,39 @@ func TestACheckoutWithNoMarkOfARunIsMovedAsideAndTheHomeStays(t *testing.T) {
 	}
 }
 
+func TestWhenTheCloneAfterTheMoveFailsTheRunsReasonSaysWhereTheCheckoutWent(t *testing.T) {
+	env, ana := dataDiskEnv(t, "")
+	first, terminal := startEnvironment(t, env, ana)
+	typeLine(t, env, terminal, `echo ignored > local.log && git config --local --unset factory.run && echo done-$((1+1))`,
+		"done-2")
+	disk := stopAndFreeDisk(t, env, ana, first)
+
+	env.Forge.RefuseGit("example/shop")
+	got := ana.CLI("env", "start", "--dispatcher", env.URL(), "--project", "shop", "--region", "local")
+	m := regexp.MustCompile(`(?m)^Dev environment (\S+) is queued`).FindStringSubmatch(got.Stdout)
+	if m == nil {
+		t.Fatalf("env start: exit %d\n%s%s", got.Code, got.Stdout, got.Stderr)
+	}
+	second := m[1]
+	run := waitFor(t, env, ana, second, dispatcherapi.StateStopped)
+	expectDisk(t, ana, second, disk, true)
+	moved := regexp.MustCompile(`no mark of a Run, so it is now in (\S+/shop\.unmarked-\d{8}T\d{6}Z)$`).
+		FindStringSubmatch(run.Reason)
+	if moved == nil {
+		t.Fatalf("the failed Run's reason %q does not say where the checkout went", run.Reason)
+	}
+	env.Forge.AcceptGit("example/shop")
+	deadline := time.Now().Add(30 * time.Second)
+	for ; getRun(t, ana, second).DataDisk.DeletesAt == nil; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the data disk of %s is not free after its end", second)
+		}
+	}
+
+	_, terminal = startNthEnvironment(t, env, ana, 2)
+	typeLine(t, env, terminal, `cat `+moved[1]+`/local.log && echo read-$((1+2))`, "ignored\nread-3")
+}
+
 func TestTheFilesThatThePersonKeepsInFactoryMemoryStayInTheKeptHome(t *testing.T) {
 	env, ana := dataDiskEnv(t, "")
 	first, terminal := startEnvironment(t, env, ana)

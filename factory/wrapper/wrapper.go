@@ -301,6 +301,7 @@ type execution struct {
 	resumed           bool
 	lostNote          string
 	shellNote         string
+	movedAside        string
 	restoring         atomic.Bool
 	prMu              sync.Mutex
 	remoteTip         atomic.Value

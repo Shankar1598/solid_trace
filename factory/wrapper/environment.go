@@ -42,6 +42,10 @@ func (e *execution) workEnvironment(ctx context.Context, environ []string) dispa
 		}
 	}
 	if err != nil {
+		if e.movedAside != "" {
+			err = fmt.Errorf("%w; the checkout on the data disk had no mark of a Run, so it is now in %s", err,
+				e.movedAside)
+		}
 		return setupFailed(err)
 	}
 	e.reportStep(dispatcherapi.StepCloned)
