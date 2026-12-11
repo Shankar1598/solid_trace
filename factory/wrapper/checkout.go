@@ -612,6 +612,7 @@ func (e *execution) gitEnv(environ []string, socket string) []string {
 	return append(append(e.runUser.env(harnessEnv(environ, socket)),
 		"HOME="+e.cfg.home,
 		"GIT_CONFIG_GLOBAL="+e.cfg.gitConfig(),
+		"XDG_CONFIG_HOME="+filepath.Join(e.cfg.home, ".config"),
 		"XDG_CACHE_HOME="+e.cfg.cache), e.credentialEnv()...)
 }
 
