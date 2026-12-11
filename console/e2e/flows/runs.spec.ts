@@ -463,7 +463,8 @@ test('a member sets their Personal Bitbucket token, starts a dev environment ove
   expect(errors).toEqual([])
 })
 
-test('the next dev environment of a branch gets the data disk of the last one and restores its save, and --fresh gets a new disk and does not', async ({ browser }) => {
+test('the Dispatcher gives the next dev environment of a branch the data disk record of the last one, and its new workspace restores the save; --fresh gets a new disk record and no restore', async ({ browser }) => {
+  // The flow stack's runner has no real disk: each Execution gets a new workspace, so the reused disk is only the Dispatcher's record.
   test.setTimeout(240_000)
   const memberPage = await signedInPage(browser, MEMBER)
   const errors = watchErrors(memberPage)
