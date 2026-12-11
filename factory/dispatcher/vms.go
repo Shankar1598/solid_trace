@@ -38,7 +38,9 @@ type vmCommand struct {
 	// disk is the disk of a disk delete, and dataDisk the data disk of a
 	// create.
 	disk, dataDisk string
-	failed         bool
+	// failed: the last try did not succeed, so the command runs again only
+	// each minute. waited: the last try was a wait (the wait rule).
+	failed, waited bool
 	replaced       bool
 }
 
@@ -71,7 +73,7 @@ func vmCommands(vms []runVM, retry bool) []vmCommand {
 		case v.ended || v.replaced:
 			c.op, c.failed = vmDelete, v.deleteError != ""
 		case !v.created && !v.diskOnOtherVM:
-			c.op, c.failed = vmCreate, v.createError != ""
+			c.op, c.failed, c.waited = vmCreate, v.createError != "", isCreateWait(v.createError)
 		default:
 			continue
 		}
@@ -166,7 +168,10 @@ func (d *Dispatcher) runVMCommand(ctx context.Context, c vmCommand) {
 	case err == nil:
 		d.log.Info("the VM command is done", "command", string(c.op), "run", c.run, op.attribute, c.target(),
 			"machine_kind", c.machineKind, "data_disk", c.dataDisk)
-	case c.failed:
+	case c.op == vmCreate && isCreateWait(err.Error()):
+		d.log.Info("the create of a dev environment's VM waits", "run", c.run, op.attribute, c.target(),
+			"reason", err.Error())
+	case c.failed && !c.waited:
 		d.log.Warn("the VM command failed again", "command", string(c.op), "run", c.run, op.attribute, c.target(),
 			"error", err)
 	default:
@@ -186,7 +191,7 @@ func (d *Dispatcher) prepareCreate(ctx context.Context, c vmCommand) (string, er
 	}
 	if run.baseBranch == "" {
 		if err := d.keepDefaultBranch(ctx, c.run, run); err != nil {
-			return "", fmt.Errorf("%w: %w", errNoBaseBranch, err)
+			return "", err
 		}
 	}
 	return d.store.chooseDataDisk(c.vm, d.now())
@@ -221,14 +226,17 @@ func runShell(ctx context.Context, line string) error {
 	if err == nil {
 		return nil
 	}
-	text := strings.TrimSpace(string(out))
 	// The output of a command that exits with a code says why; a command
 	// that a signal stopped keeps the signal.
 	var exit *exec.ExitError
-	if text != "" && errors.As(err, &exit) && exit.ExitCode() > 0 {
+	switch text := strings.TrimSpace(string(out)); {
+	case text == "":
+		return err
+	case errors.As(err, &exit) && exit.ExitCode() > 0:
 		return errors.New(text)
+	default:
+		return fmt.Errorf("%w: %s", err, text)
 	}
-	return fmt.Errorf("%v: %s", err, text)
 }
 
 func (s *store) runVMs() ([]runVM, error) {

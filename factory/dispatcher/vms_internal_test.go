@@ -334,16 +334,31 @@ func TestAFailedCreateShowsNoCommandLine(t *testing.T) {
 	}
 }
 
+func TestACommandWithNoOutputKeepsItsExitStatusAndAKilledCommandKeepsItsSignal(t *testing.T) {
+	for _, c := range []struct{ create, want string }{
+		{"exit 1", "exit status 1"},
+		{"echo partial; kill -9 $$", "signal: killed: partial"},
+	} {
+		w := newVMWorld(t, ": {data_disk}; "+c.create, "true", nil)
+		within(t, "the create error of "+c.create, func() bool { return vmOf(t, w.s).createError != "" })
+		if got := vmOf(t, w.s).createError; got != c.want {
+			t.Errorf("%s: the create error is %q, want %q", c.create, got, c.want)
+		}
+	}
+}
+
 func TestACreateThatWaitsForSpotCapacityDoesNotSayThatItFailed(t *testing.T) {
 	const wait = "waiting for Spot capacity in us-east1-b: the data disk data-r1 is in that zone"
 	w := newVMWorld(t, ": {data_disk}; echo '"+wait+"' >&2; exit 1", "true", nil)
-	w.vmWarnings(t, 1)
-	var reason string
-	if err := w.s.db.QueryRow(`SELECT reason FROM runs WHERE id = 'r1'`).Scan(&reason); err != nil {
-		t.Fatal(err)
-	}
-	if want := "waiting for a VM: " + wait; reason != want {
-		t.Errorf("the Run's reason is %q, want %q", reason, want)
+	within(t, "the reason of the wait", func() bool {
+		var reason string
+		if err := w.s.db.QueryRow(`SELECT reason FROM runs WHERE id = 'r1'`).Scan(&reason); err != nil {
+			t.Fatal(err)
+		}
+		return reason == "waiting for a VM: "+wait
+	})
+	if warnings := w.vmWarnings(t, 0); len(warnings) != 0 {
+		t.Errorf("the wait wrote the warning Logs %v, want none", warnings)
 	}
 	if got, want := reasonNoVMJoined(time.Minute, vmOf(t, w.s).createError), "; the create of its VM was "+wait; !strings.HasSuffix(got, want) {
 		t.Errorf("the reason of the end with no VM is %q, want it to end with %q", got, want)

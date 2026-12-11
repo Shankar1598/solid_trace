@@ -88,8 +88,9 @@ func (s *store) addExecution(runID, id string, at time.Time) (bool, error) {
 			return false, tx.Commit()
 		}
 	}
-	if _, err := tx.Exec(`UPDATE runs SET reason = `+vmWaitReason+` WHERE id = ? AND vm_lost_at IS NULL`,
-		append(append([]any{}, vmWaitArgs...), runID)...); err != nil {
+	reason, args := vmWaitReason()
+	if _, err := tx.Exec(`UPDATE runs SET reason = `+reason+` WHERE id = ? AND vm_lost_at IS NULL`,
+		append(args, runID)...); err != nil {
 		return false, err
 	}
 	if _, err := tx.Exec(`UPDATE runs SET next_account = '' WHERE id = ?`, runID); err != nil {

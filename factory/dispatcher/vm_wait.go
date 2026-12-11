@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -15,32 +16,39 @@ const vmWaitWarning = 10 * time.Minute
 
 const reasonWaitingForVM = "waiting for a VM: the Runner has not placed the Execution on a machine yet"
 
-const waitingForVM = "waiting for a VM:"
+// vmWaitPrefix starts the reason of each Run that waits for its VM.
+const vmWaitPrefix = "waiting for a VM:"
 
-const vmCreateFailed = "waiting for a VM: its create command failed, and the Dispatcher tries it again each minute: "
+const vmCreateFailed = vmWaitPrefix + " its create command failed, and the Dispatcher tries it again each minute: "
 
-// createWait starts the create error of a VM whose create waits and did
-// not fail: the delete of the VM that has its data disk, the default
-// branch, or Spot capacity in the zone of its data disk (the create
-// command's own error).
-const createWait = "waiting for "
+// The wait rule: a create error that starts with createWaitPrefix is a wait,
+// not a failure. The Run's reason is then the error after vmWaitPrefix, and
+// the wait writes no warning Log: the warning after vmWaitWarning and the
+// end at the start wait tell the operator of a long wait. The Dispatcher's
+// own waits are createWait errors. The create command's waits, such as
+// "waiting for Spot capacity in <zone>", are known only by this text.
+const createWaitPrefix = "waiting for "
 
-func isCreateWait(createError string) bool { return strings.HasPrefix(createError, createWait) }
+func createWait(what string) error { return errors.New(createWaitPrefix + what) }
 
-// vmWaitReason is the SQL of the reason of a Run whose VM is not made: the
-// create error of the VM after waitingForVM when it is a wait, else after
-// vmCreateFailed. Its arguments are vmWaitArgs.
-const vmWaitReason = `COALESCE((SELECT CASE WHEN substr(v.create_error, 1, ?) = ? THEN ? ELSE ? END || v.create_error
-	FROM vms v WHERE v.name = runs.vm AND v.create_error != ''), ?)`
+func isCreateWait(createError string) bool { return strings.HasPrefix(createError, createWaitPrefix) }
 
-var vmWaitArgs = []any{len(createWait), createWait, waitingForVM + " ", vmCreateFailed, reasonWaitingForVM}
+// vmWaitReason gives the SQL of the reason of a Run whose VM is not made,
+// and its arguments: the create error of the VM after vmWaitPrefix when it
+// is a wait (the wait rule), else after vmCreateFailed.
+func vmWaitReason() (string, []any) {
+	return `COALESCE((SELECT CASE WHEN substr(v.create_error, 1, ?) = ? THEN ? ELSE ? END || v.create_error
+		FROM vms v WHERE v.name = runs.vm AND v.create_error != ''), ?)`,
+		[]any{len(createWaitPrefix), createWaitPrefix, vmWaitPrefix + " ", vmCreateFailed, reasonWaitingForVM}
+}
 
 func setVMWaitReason(tx *sql.Tx, vm string, at time.Time) error {
 	var runID string
-	args := append(append(append([]any{}, vmWaitArgs...), vm, dispatcherapi.StateQueued, len(waitingForVM),
-		waitingForVM), vmWaitArgs...)
-	err := tx.QueryRow(`UPDATE runs SET reason = `+vmWaitReason+` WHERE vm = ? AND state = ?
-		AND substr(reason, 1, ?) = ? AND reason != `+vmWaitReason+` RETURNING id`, args...).Scan(&runID)
+	reason, args := vmWaitReason()
+	err := tx.QueryRow(`UPDATE runs SET reason = `+reason+` WHERE vm = ? AND state = ?
+		AND substr(reason, 1, ?) = ? AND reason != `+reason+` RETURNING id`,
+		slices.Concat(args, []any{vm, dispatcherapi.StateQueued, len(vmWaitPrefix), vmWaitPrefix}, args)...).
+		Scan(&runID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -240,8 +248,8 @@ func (s *store) markPlaced(id string, at time.Time) error {
 	var runID string
 	err = tx.QueryRow(`UPDATE runs SET reason = ?, vm_lost_at = NULL WHERE id = (SELECT run_id FROM executions
 		WHERE id = ? AND state = ?) AND state = ? AND (substr(reason, 1, ?) = ? OR vm_lost_at IS NOT NULL)
-		RETURNING id`, reasonPlaced, id, dispatcherapi.ExecutionDispatched, dispatcherapi.StateQueued, len(waitingForVM),
-		waitingForVM).Scan(&runID)
+		RETURNING id`, reasonPlaced, id, dispatcherapi.ExecutionDispatched, dispatcherapi.StateQueued, len(vmWaitPrefix),
+		vmWaitPrefix).Scan(&runID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return tx.Commit()
 	}

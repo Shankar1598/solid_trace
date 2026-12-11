@@ -26,7 +26,7 @@ func (s *store) keep() time.Duration {
 	return DefaultEnvironmentDiskKeep
 }
 
-var errNoBaseBranch = errors.New(createWait + "the default branch of the Project's repository")
+var errDefaultBranchWait = createWait("the default branch of the Project's repository")
 
 func dataDiskName(runID string, n int) string {
 	name := instanceName("data-", runID)
@@ -58,7 +58,7 @@ func (s *store) chooseDataDisk(vm string, at time.Time) (string, error) {
 		return disk, nil
 	}
 	if branch == "" {
-		return "", errNoBaseBranch
+		return "", errDefaultBranchWait
 	}
 	if !fresh {
 		err := tx.QueryRow(`SELECT d.name FROM vms v JOIN runs r ON r.id = v.run_id
@@ -122,7 +122,7 @@ func recordDiskWait(tx *sql.Tx, old string) error {
 	}
 	why := ""
 	if !deleted {
-		why = fmt.Sprintf("waiting for the delete of %s, which has the data disk %s", old, disk)
+		why = createWaitPrefix + fmt.Sprintf("the delete of %s, which has the data disk %s", old, disk)
 		if deleteError != "" {
 			why += ": its delete failed, and the Dispatcher tries it again each minute: " + deleteError
 		}

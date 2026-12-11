@@ -341,23 +341,24 @@ func TestADevVMGetsNoDataDiskWhileItsBaseBranchIsNotKnown(t *testing.T) {
 	insertDevRun(t, s, devRun{id: "r1", person: ana.id, project: "42", state: dispatcherapi.StateQueued, created: at})
 	insertDataDisk(t, s, dataDiskRow{name: "data-r0", run: "r0", person: ana.id, project: "42", kind: "dev-us-east1",
 		lastUsed: at.Add(-time.Hour)})
-	if disk, err := s.chooseDataDisk("env-r1", at); !errors.Is(err, errNoBaseBranch) {
+	if disk, err := s.chooseDataDisk("env-r1", at); !errors.Is(err, errDefaultBranchWait) {
 		t.Errorf("a create with no base branch gets the data disk %q (%v), want the error %q", disk, err,
-			errNoBaseBranch)
+			errDefaultBranchWait)
 	}
 	if n := count(t, s, `SELECT count(*) FROM disks WHERE name != 'data-r0' OR vm != ''`); n != 0 {
 		t.Errorf("%d disks are new or have a VM, want none", n)
 	}
 }
 
-func TestACreateWaitsForTheDefaultBranchOfItsDevEnvironment(t *testing.T) {
-	var known atomic.Bool
+func TestACreateWaitsForAnUnknownDefaultBranchAndFailsAtAForgeError(t *testing.T) {
+	var answer atomic.Value
+	answer.Store(`{"mainbranch": null}`)
 	forge := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		if !known.Load() {
-			http.Error(w, "the forge is down", http.StatusServiceUnavailable)
+		if a := answer.Load().(string); a != "" {
+			w.Write([]byte(a))
 			return
 		}
-		w.Write([]byte(`{"mainbranch": {"name": "main"}}`))
+		http.Error(w, `{"error": {"message": "the token is revoked"}}`, http.StatusUnauthorized)
 	}))
 	t.Cleanup(forge.Close)
 	w := newVMWorldOf(t, []MachineKind{{Name: "dev-us-east1", MemoryMB: 1024, Purpose: PurposeEnvironment, Max: 15}},
@@ -367,17 +368,37 @@ func TestACreateWaitsForTheDefaultBranchOfItsDevEnvironment(t *testing.T) {
 				t.Fatal(err)
 			}
 		}, func(c *Config) { c.BitbucketAPIURL = forge.URL })
-	within(t, "the create error of the unknown default branch", func() bool {
-		e := vmOf(t, w.s).createError
-		return strings.HasPrefix(e, errNoBaseBranch.Error()+": ") && strings.Contains(e, "the forge is down")
+	reason := func() string {
+		t.Helper()
+		var r string
+		if err := w.s.db.QueryRow(`SELECT reason FROM runs WHERE id = 'r1'`).Scan(&r); err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	const wait = "waiting for a VM: waiting for the default branch of the Project's repository"
+	within(t, "the reason of the unknown default branch", func() bool { return reason() == wait })
+	if warnings := w.vmWarnings(t, 0); len(warnings) != 0 {
+		t.Errorf("the wait for the default branch wrote the warning Logs %v", warnings)
+	}
+
+	answer.Store("")
+	const failed = "waiting for a VM: its create command failed, and the Dispatcher tries it again each minute: "
+	within(t, "the reason of the forge error", func() bool {
+		r := reason()
+		return strings.HasPrefix(r, failed) && strings.Contains(r, "HTTP 401")
 	})
+	if warnings := w.vmWarnings(t, 1); len(warnings) != 1 {
+		t.Errorf("the forge error wrote the warning Logs %v, want one", warnings)
+	}
 	if data, _ := os.ReadFile(filepath.Join(w.dir, "log")); len(data) != 0 {
 		t.Errorf("the create ran with no base branch: %q", data)
 	}
 	if n := count(t, w.s, `SELECT count(*) FROM disks`); n != 0 {
 		t.Errorf("%d data disks with no base branch, want none", n)
 	}
-	known.Store(true)
+
+	answer.Store(`{"mainbranch": {"name": "main"}}`)
 	if got := w.log(t, 1); got[0] != "create env-r1 data-r1" {
 		t.Fatalf("the commands are %q, want the create of env-r1 with data-r1", got)
 	}
